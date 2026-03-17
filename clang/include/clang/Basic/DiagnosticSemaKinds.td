@@ -7868,6 +7868,8 @@ def err_static_block_func : Error<
   "function declared in block scope cannot have 'static' storage class">;
 def err_typecheck_address_of : Error<"address of %select{bit-field"
   "|vector element|property expression|register variable|matrix element}0 requested">;
+def err_typecheck_address_of_scalar_storage_order : Error<
+  "cannot take address of scalar with reverse storage order">;
 def ext_typecheck_addrof_void : Extension<
   "ISO C forbids taking the address of an expression of type 'void'">;
 def err_unqualified_pointer_member_function : Error<
