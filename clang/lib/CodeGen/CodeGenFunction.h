@@ -4444,6 +4444,8 @@ public:
                       CGM.getTBAAAccessInfo(Ty), isInit, isNontemporal);
   }
 
+  llvm::Value *emitScalarByteSwap(llvm::Value *V, QualType Ty);
+
   void EmitStoreOfScalar(llvm::Value *Value, Address Addr, bool Volatile,
                          QualType Ty, LValueBaseInfo BaseInfo,
                          TBAAAccessInfo TBAAInfo, bool isInit = false,

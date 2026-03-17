@@ -242,6 +242,9 @@ class LValue {
   // this lvalue.
   bool Nontemporal : 1;
 
+  // Lvalue has reverse scalar storage order.
+  bool IsReverseScalarStorageOrder : 1;
+
   LValueBaseInfo BaseInfo;
   TBAAAccessInfo TBAAInfo;
 
@@ -268,6 +271,7 @@ private:
     this->Ivar = this->ObjIsArray = this->NonGC = this->GlobalObjCRef = false;
     this->ImpreciseLifetime = false;
     this->Nontemporal = false;
+    this->IsReverseScalarStorageOrder = false;
     this->ThreadLocalRef = false;
     this->BaseIvarExp = nullptr;
   }
@@ -329,6 +333,9 @@ public:
   }
   bool isNontemporal() const { return Nontemporal; }
   void setNontemporal(bool Value) { Nontemporal = Value; }
+
+  bool isReverseScalarStorageOrder() const { return IsReverseScalarStorageOrder; }
+  void setReverseScalarStorageOrder(bool Value) { IsReverseScalarStorageOrder = Value; }
 
   bool isObjCWeak() const {
     return Quals.getObjCGCAttr() == Qualifiers::Weak;
