@@ -3115,7 +3115,7 @@ def ScalarStorageOrder : InheritableAttr {
                            ["big-endian", "little-endian"],
                            ["BigEndian", "LittleEndian"]>];
   let LangOpts = [COnly];
-  let Documentation = [Undocumented];
+  let Documentation = [ScalarStorageOrderDocs];
 }
 
 def IntelOclBicc : DeclOrTypeAttr {
