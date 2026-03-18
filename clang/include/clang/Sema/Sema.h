@@ -1823,6 +1823,10 @@ public:
 
   bool MSStructPragmaOn; // True when \#pragma ms_struct on
 
+  /// Current default scalar storage order set by #pragma GCC scalar_storage_order.
+  std::optional<ScalarStorageOrderAttr::ScalarStorageOrderType>
+      ScalarStorageOrderDefault;
+
   /// Source location for newly created implicit MSInheritanceAttrs
   SourceLocation ImplicitMSInheritanceAttrLoc;
 
@@ -2160,6 +2164,9 @@ public:
   /// AddMsStructLayoutForRecord - Adds ms_struct layout attribute to record.
   void AddMsStructLayoutForRecord(RecordDecl *RD);
 
+  /// AddScalarStorageOrderAttrForRecord - Adds scalar_storage_order attribute to record.
+  void AddScalarStorageOrderAttrForRecord(RecordDecl *RD);
+
   /// Add gsl::Pointer attribute to std::container::iterator
   /// \param ND The declaration that introduces the name
   /// std::container::iterator. \param UnderlyingRecord The record named by ND.
@@ -2220,6 +2227,10 @@ public:
 
   /// ActOnPragmaMSStruct - Called on well formed \#pragma ms_struct [on|off].
   void ActOnPragmaMSStruct(PragmaMSStructKind Kind);
+
+  /// ActOnPragmaScalarStorageOrder - Called on well formed
+  /// \#pragma GCC scalar_storage_order [big-endian|little-endian|default].
+  void ActOnPragmaScalarStorageOrder(PragmaScalarStorageOrderKind Kind);
 
   /// ActOnPragmaMSComment - Called on well formed
   /// \#pragma comment(kind, "arg").

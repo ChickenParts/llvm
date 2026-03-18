@@ -72,6 +72,13 @@ struct PragmaMSStructHandler : public PragmaHandler {
                     Token &FirstToken) override;
 };
 
+struct PragmaGCCScalarStorageOrderHandler : public PragmaHandler {
+  explicit PragmaGCCScalarStorageOrderHandler()
+      : PragmaHandler("scalar_storage_order") {}
+  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
+                    Token &FirstToken) override;
+};
+
 struct PragmaUnusedHandler : public PragmaHandler {
   PragmaUnusedHandler() : PragmaHandler("unused") {}
   void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
@@ -434,6 +441,10 @@ void Parser::initializePragmaHandlers() {
   MSStructHandler = std::make_unique<PragmaMSStructHandler>();
   PP.AddPragmaHandler(MSStructHandler.get());
 
+  GCCScalarStorageOrderHandler =
+      std::make_unique<PragmaGCCScalarStorageOrderHandler>();
+  PP.AddPragmaHandler("GCC", GCCScalarStorageOrderHandler.get());
+
   UnusedHandler = std::make_unique<PragmaUnusedHandler>();
   PP.AddPragmaHandler(UnusedHandler.get());
 
@@ -588,6 +599,10 @@ void Parser::resetPragmaHandlers() {
   PackHandler.reset();
   PP.RemovePragmaHandler(MSStructHandler.get());
   MSStructHandler.reset();
+
+  PP.RemovePragmaHandler("GCC", GCCScalarStorageOrderHandler.get());
+  GCCScalarStorageOrderHandler.reset();
+
   PP.RemovePragmaHandler(UnusedHandler.get());
   UnusedHandler.reset();
   PP.RemovePragmaHandler(WeakHandler.get());
@@ -755,6 +770,14 @@ void Parser::HandlePragmaMSStruct() {
   PragmaMSStructKind Kind = static_cast<PragmaMSStructKind>(
       reinterpret_cast<uintptr_t>(Tok.getAnnotationValue()));
   Actions.ActOnPragmaMSStruct(Kind);
+  ConsumeAnnotationToken();
+}
+
+void Parser::HandlePragmaScalarStorageOrder() {
+  assert(Tok.is(tok::annot_pragma_scalar_storage_order));
+  PragmaScalarStorageOrderKind Kind = static_cast<PragmaScalarStorageOrderKind>(
+      reinterpret_cast<uintptr_t>(Tok.getAnnotationValue()));
+  Actions.ActOnPragmaScalarStorageOrder(Kind);
   ConsumeAnnotationToken();
 }
 
@@ -2376,6 +2399,62 @@ void PragmaMSStructHandler::HandlePragma(Preprocessor &PP,
   Toks[0].setAnnotationEndLoc(EndLoc);
   Toks[0].setAnnotationValue(reinterpret_cast<void*>(
                              static_cast<uintptr_t>(Kind)));
+  PP.EnterTokenStream(Toks, /*DisableMacroExpansion=*/true,
+                      /*IsReinject=*/false);
+}
+
+void PragmaGCCScalarStorageOrderHandler::HandlePragma(Preprocessor &PP,
+                                                      PragmaIntroducer Introducer,
+                                                      Token &Tok) {
+  SourceLocation Loc = Tok.getLocation();
+  PP.LexUnexpandedToken(Tok);
+  if (Tok.isNot(tok::identifier) && Tok.isNot(tok::kw_default)) {
+    PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_identifier)
+        << "GCC scalar_storage_order";
+    return;
+  }
+
+  std::optional<PragmaScalarStorageOrderKind> Kind;
+  if (Tok.is(tok::kw_default)) {
+    Kind = PSSO_Default;
+  } else {
+    IdentifierInfo *II = Tok.getIdentifierInfo();
+    if (II->isStr("default")) {
+      Kind = PSSO_Default;
+    } else if (II->isStr("big") || II->isStr("little")) {
+      bool Big = II->isStr("big");
+      PP.LexUnexpandedToken(Tok);
+      if (Tok.is(tok::minus)) {
+        PP.LexUnexpandedToken(Tok);
+        if (Tok.is(tok::identifier) && Tok.getIdentifierInfo()->isStr("endian")) {
+          Kind = Big ? PSSO_BigEndian : PSSO_LittleEndian;
+        }
+      }
+    }
+  }
+
+  if (!Kind) {
+    PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_identifier)
+        << "GCC scalar_storage_order";
+    return;
+  }
+
+  SourceLocation EndLoc = Tok.getLocation();
+  PP.LexUnexpandedToken(Tok);
+  if (Tok.isNot(tok::eod)) {
+    PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol)
+        << "GCC scalar_storage_order";
+    return;
+  }
+
+  MutableArrayRef<Token> Toks(PP.getPreprocessorAllocator().Allocate<Token>(1),
+                              1);
+  Toks[0].startToken();
+  Toks[0].setKind(tok::annot_pragma_scalar_storage_order);
+  Toks[0].setLocation(Loc);
+  Toks[0].setAnnotationEndLoc(EndLoc);
+  Toks[0].setAnnotationValue(
+      reinterpret_cast<void *>(static_cast<uintptr_t>(*Kind)));
   PP.EnterTokenStream(Toks, /*DisableMacroExpansion=*/true,
                       /*IsReinject=*/false);
 }

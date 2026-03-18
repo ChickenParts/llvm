@@ -4393,6 +4393,7 @@ public:
   }
 
   llvm::Value *emitScalarByteSwap(llvm::Value *V, QualType Ty);
+  llvm::Value *emitScalarByteSwap(llvm::Value *V, uint64_t SizeInBits);
 
   void EmitStoreOfScalar(llvm::Value *Value, Address Addr, bool Volatile,
                          QualType Ty, LValueBaseInfo BaseInfo,

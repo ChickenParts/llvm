@@ -937,6 +937,11 @@ PRAGMA_ANNOTATION(pragma_dump)
 // handles them.
 PRAGMA_ANNOTATION(pragma_msstruct)
 
+// Annotation for #pragma GCC scalar_storage_order...
+// The lexer produces these so that they only take effect when the parser
+// handles them.
+PRAGMA_ANNOTATION(pragma_scalar_storage_order)
+
 // Annotation for #pragma align...
 // The lexer produces these so that they only take effect when the parser
 // handles them.
