@@ -196,6 +196,12 @@ features cannot lower the translation-unit ABI level;
 
 ### C Language Changes
 
+- Added support for the GCC extension `__attribute__((scalar_storage_order("...")))`
+  and `#pragma GCC scalar_storage_order ...`. This allows specifying the
+  endianness of scalar fields and bitfields within structs and unions. Clang
+  automatically handles byte-swapping when accessing these fields. Taking
+  the address of a member with non-native storage order is prohibited.
+
 #### C2y Feature Support
 
 - Clang now supports C2y's new syntax for `if` and `switch` statements with
