@@ -115,7 +115,11 @@ struct CGRecordLowering {
   }
 
   /// Helper function to check if the target machine is BigEndian.
-  bool isBE() const { return Context.getTargetInfo().isBigEndian(); }
+  bool isBE() const {
+    if (const auto *SSOA = D->getAttr<ScalarStorageOrderAttr>())
+      return SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+    return Context.getTargetInfo().isBigEndian();
+  }
 
   /// The Itanium base layout rule allows virtual bases to overlap
   /// other bases, which complicates layout in specific ways.
@@ -251,7 +255,11 @@ void CGRecordLowering::setBitFieldInfo(
   // a bitfield as a single large integer load, we can imagine the bits
   // counting from the most-significant-bit instead of the
   // least-significant-bit.
-  if (DataLayout.isBigEndian())
+  bool UseBE = DataLayout.isBigEndian();
+  if (const auto *SSOA = D->getAttr<ScalarStorageOrderAttr>())
+    UseBE = (SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian);
+
+  if (UseBE)
     Info.Offset = Info.StorageSize - (Info.Offset + Info.Size);
 
   Info.VolatileStorageSize = 0;

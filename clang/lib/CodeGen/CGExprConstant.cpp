@@ -612,6 +612,28 @@ bool ConstStructBuilder::AppendField(
     bool AllowOverwrite) {
   const ASTContext &Context = CGM.getContext();
 
+  const RecordDecl *RD = Field->getParent();
+  if (const auto *SSOA = RD->getAttr<ScalarStorageOrderAttr>()) {
+    bool IsTargetBigEndian = Context.getTargetInfo().isBigEndian();
+    bool IsAttrBigEndian = SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+    if (IsTargetBigEndian != IsAttrBigEndian) {
+      if (auto *CI = dyn_cast<llvm::ConstantInt>(InitCst)) {
+        llvm::APInt Val = CI->getValue();
+        Val = Val.byteSwap();
+        InitCst = llvm::ConstantInt::get(CGM.getLLVMContext(), Val);
+      } else if (auto *CFP = dyn_cast<llvm::ConstantFP>(InitCst)) {
+        llvm::APInt Val = CFP->getValueAPF().bitcastToAPInt();
+        Val = Val.byteSwap();
+        llvm::Type *Ty = CFP->getType();
+        if (Ty->isFloatTy())
+          InitCst = llvm::ConstantFP::get(CGM.getLLVMContext(), llvm::APFloat(llvm::APFloat::IEEEsingle(), Val));
+        else if (Ty->isDoubleTy())
+          InitCst = llvm::ConstantFP::get(CGM.getLLVMContext(), llvm::APFloat(llvm::APFloat::IEEEdouble(), Val));
+        // TODO: Handle other FP types if needed
+      }
+    }
+  }
+
   CharUnits FieldOffsetInChars = Context.toCharUnitsFromBits(FieldOffset);
 
   return AppendBytes(FieldOffsetInChars, InitCst, AllowOverwrite);
@@ -624,8 +646,8 @@ bool ConstStructBuilder::AppendBytes(CharUnits FieldOffsetInChars,
 }
 
 bool ConstStructBuilder::AppendBitField(const FieldDecl *Field,
-                                        uint64_t FieldOffset, llvm::Constant *C,
-                                        bool AllowOverwrite) {
+                                         uint64_t FieldOffset, llvm::Constant *C,
+                                         bool AllowOverwrite) {
 
   llvm::ConstantInt *CI = dyn_cast<llvm::ConstantInt>(C);
   if (!CI) {
@@ -642,15 +664,12 @@ bool ConstStructBuilder::AppendBitField(const FieldDecl *Field,
       return false;
   }
 
-  const CGRecordLayout &RL =
-      CGM.getTypes().getCGRecordLayout(Field->getParent());
+  const RecordDecl *RD = Field->getParent();
+  const CGRecordLayout &RL = CGM.getTypes().getCGRecordLayout(RD);
   const CGBitFieldInfo &Info = RL.getBitFieldInfo(Field);
   llvm::APInt FieldValue = CI->getValue();
 
   // Promote the size of FieldValue if necessary
-  // FIXME: This should never occur, but currently it can because initializer
-  // constants are cast to bool, and because clang is not enforcing bitfield
-  // width limits.
   if (Info.Size > FieldValue.getBitWidth())
     FieldValue = FieldValue.zext(Info.Size);
 
@@ -658,11 +677,23 @@ bool ConstStructBuilder::AppendBitField(const FieldDecl *Field,
   if (Info.Size < FieldValue.getBitWidth())
     FieldValue = FieldValue.trunc(Info.Size);
 
+  uint64_t BitOffset = Info.Offset;
+  if (const auto *SSOA = RD->getAttr<ScalarStorageOrderAttr>()) {
+    bool IsTargetBigEndian = CGM.getContext().getTargetInfo().isBigEndian();
+    bool IsAttrBigEndian = SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+    if (IsTargetBigEndian != IsAttrBigEndian) {
+      uint64_t ByteIdx = BitOffset / 8;
+      uint64_t BitInByte = BitOffset % 8;
+      uint64_t StorageBytes = Info.StorageSize / 8;
+      uint64_t NewByteIdx = StorageBytes - 1 - ByteIdx;
+      BitOffset = NewByteIdx * 8 + BitInByte;
+    }
+  }
+
   return Builder.addBits(FieldValue,
-                         CGM.getContext().toBits(StartOffset) + FieldOffset,
+                         CGM.getContext().toBits(StartOffset + Info.StorageOffset) + BitOffset,
                          AllowOverwrite);
 }
-
 static bool EmitDesignatedInitUpdater(ConstantEmitter &Emitter,
                                       ConstantAggregateBuilder &Const,
                                       CharUnits Offset, QualType Type,
