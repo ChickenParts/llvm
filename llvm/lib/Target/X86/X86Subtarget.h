@@ -186,6 +186,9 @@ public:
   /// Is this x86_64 with the LP64 programming model (standard AMD64, no x32)?
   bool isTarget64BitLP64() const { return Is64Bit && !IsX32; }
 
+  /// Is this a real IA-16 target (not .code16gcc)?
+  bool isIA16() const;
+
   PICStyles::Style getPICStyle() const { return PICStyle; }
   void setPICStyle(PICStyles::Style Style)  { PICStyle = Style; }
 

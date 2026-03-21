@@ -51,6 +51,8 @@ std::string X86_MC::ParseX86Triple(const Triple &TT) {
   // explicitly.
   if (TT.isX86_64())
     FS = "+64bit-mode,-32bit-mode,-16bit-mode,+sse2";
+  else if (TT.getArch() == Triple::ia16)
+    FS = "-64bit-mode,-32bit-mode,+16bit-mode";
   else if (TT.getEnvironment() != Triple::CODE16)
     FS = "-64bit-mode,+32bit-mode,-16bit-mode";
   else
