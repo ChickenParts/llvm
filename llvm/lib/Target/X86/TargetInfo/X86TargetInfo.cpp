@@ -11,6 +11,10 @@
 #include "llvm/MC/TargetRegistry.h"
 using namespace llvm;
 
+Target &llvm::getTheIA16Target() {
+  static Target TheIA16Target;
+  return TheIA16Target;
+}
 Target &llvm::getTheX86_32Target() {
   static Target TheX86_32Target;
   return TheX86_32Target;
@@ -26,4 +30,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86TargetInfo() {
 
   RegisterTarget<Triple::x86_64, /*HasJIT=*/true> Y(
       getTheX86_64Target(), "x86-64", "64-bit X86: EM64T and AMD64", "X86");
+
+  RegisterTarget<Triple::ia16, /*HasJIT=*/false> Z(
+      getTheIA16Target(), "ia16", "16-bit X86: 8086 and above", "X86");
 }
