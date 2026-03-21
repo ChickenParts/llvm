@@ -72,6 +72,22 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
   if (!Triple.isX86())
     return ""; // This routine is only handling x86 targets.
 
+  // Handle IA-16 (16-bit x86) targets. Infer CPU from the arch component of
+  // the triple string; everything else defaults to 8086.
+  if (Triple.getArch() == llvm::Triple::ia16) {
+    StringRef ArchName = Triple.getArchName();
+    if (ArchName == "i80186")
+      return "80186";
+    if (ArchName == "i80286")
+      return "80286";
+    if (ArchName == "v20")
+      return "v20";
+    if (ArchName == "v30")
+      return "v30";
+    // ia16, i8086, or anything else → baseline 8086.
+    return "8086";
+  }
+
   bool Is64Bit = Triple.getArch() == llvm::Triple::x86_64;
 
   // FIXME: Need target hooks.

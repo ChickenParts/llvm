@@ -545,6 +545,12 @@ static MCAsmInfo *createX86MCAsmInfo(const MCRegisterInfo &MRI,
   if (MAI->getOutputAssemblerDialect() != 0)
     populateReservedIdentifiers(*MAI, MRI);
 
+  // IA-16 (8086/80286) has no standard DWARF CFI ABI defined yet; skip the
+  // initial frame state setup to avoid crashes from missing dwarf register
+  // mappings.  This will be filled in when a proper 16-bit ABI is defined.
+  if (TheTriple.getArch() == Triple::ia16)
+    return MAI;
+
   // Initialize initial frame state.
   // Calculate amount of bytes used for return address storing
   int stackGrowth = is64Bit ? -8 : -4;
