@@ -92,6 +92,7 @@ public:
     tcele64,
     thumb,          // Thumb (little endian): thumb, thumbv.*
     thumbeb,        // Thumb (big endian): thumbeb
+    ia16,           // IA-16: i8086, i80186, i80286, v20, v30, ia16
     x86,            // X86: i[3-9]86
     x86_64,         // X86-64: amd64, x86_64
     xcore,          // XCore: xcore
@@ -1195,7 +1196,8 @@ public:
 
   /// Tests whether the target is x86 (32- or 64-bit).
   bool isX86() const {
-    return getArch() == Triple::x86 || getArch() == Triple::x86_64;
+    return getArch() == Triple::x86 || getArch() == Triple::x86_64 ||
+           getArch() == Triple::ia16;
   }
 
   /// Tests whether the target is x86 (32-bit).
