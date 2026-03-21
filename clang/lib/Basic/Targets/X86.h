@@ -32,6 +32,35 @@ static constexpr LangASMap X86AddrSpaceMap = {
     {LangAS::ptr64, 272},
 };
 
+static const unsigned IA16AddrSpaceMap[] = {
+    0, // Default
+    0, // opencl_global
+    0, // opencl_local
+    0, // opencl_constant
+    0, // opencl_private
+    0, // opencl_generic
+    0, // opencl_global_device
+    0, // opencl_global_host
+    0, // cuda_device
+    0, // cuda_constant
+    0, // cuda_shared
+    0, // sycl_global
+    0, // sycl_global_device
+    0, // sycl_global_host
+    0, // sycl_local
+    0, // sycl_private
+    0, // ptr32_sptr
+    0, // ptr32_uptr
+    0, // ptr64
+    0, // hlsl_groupshared
+    0, // hlsl_constant
+    0, // hlsl_private
+    0, // hlsl_device
+    0, // hlsl_input
+    0, // hlsl_push_constant
+    0, // wasm_funcref
+};
+
 // X86 target abstract base class; x86-32 and x86-64 are very close, so
 // most of the implementation can be shared.
 class LLVM_LIBRARY_VISIBILITY X86TargetInfo : public TargetInfo {
@@ -1109,6 +1138,40 @@ public:
     LongDoubleFormat = &llvm::APFloat::IEEEquad();
   }
 };
+// IA-16 generic target (8086/80186/80286 small model)
+class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
+public:
+  IA16TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : X86TargetInfo(Triple, Opts) {
+    IntWidth = IntAlign = 16;
+    LongWidth = LongAlign = 32;
+    LongLongWidth = LongLongAlign = 64;
+    FloatWidth = FloatAlign = 32;
+    DoubleWidth = DoubleAlign = 64;
+    LongDoubleWidth = LongDoubleAlign = 64;
+    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+    SuitableAlign = 16;
+    PointerWidth = PointerAlign = 16;
+    SizeType = UnsignedInt;
+    PtrDiffType = SignedInt;
+    IntPtrType = SignedInt;
+    AddrSpaceMap = &IA16AddrSpaceMap;
+    resetDataLayout();
+    MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;
+    WCharType = SignedInt;
+  }
+
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override;
+  bool isValidCPUName(StringRef Name) const override;
+  void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  BuiltinVaListKind getBuiltinVaListKind() const override {
+    return TargetInfo::CharPtrBuiltinVaList;
+  }
+  llvm::SmallVector<Builtin::InfosShard>
+  getTargetBuiltins() const override;
+};
+
 } // namespace targets
 } // namespace clang
 #endif // LLVM_CLANG_LIB_BASIC_TARGETS_X86_H

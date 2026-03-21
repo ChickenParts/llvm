@@ -1903,3 +1903,39 @@ void MicrosoftX86_64TargetInfo::adjust(DiagnosticsEngine &Diags,
     LargeArrayAlign = 128;
   }
 }
+
+// IA-16 target implementation
+
+void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
+                                       MacroBuilder &Builder) const {
+  X86TargetInfo::getTargetDefines(Opts, Builder);
+  Builder.defineMacro("__ia16__");
+  Builder.defineMacro("__IA16__");
+  Builder.defineMacro("__8086__");
+  Builder.defineMacro("__SMALL__");
+  Builder.defineMacro("__NEAR_DATA__");
+  Builder.defineMacro("__NEAR_CODE__");
+}
+
+bool IA16TargetInfo::isValidCPUName(StringRef Name) const {
+  return llvm::StringSwitch<bool>(Name)
+      .Case("8086", true)
+      .Case("80186", true)
+      .Case("80286", true)
+      .Case("v20", true)
+      .Case("v30", true)
+      .Case("80386", true)
+      .Case("80486", true)
+      .Default(false);
+}
+
+void IA16TargetInfo::fillValidCPUList(
+    SmallVectorImpl<StringRef> &Values) const {
+  Values.append({"8086", "80186", "80286", "v20", "v30", "80386", "80486"});
+}
+
+llvm::SmallVector<Builtin::InfosShard>
+IA16TargetInfo::getTargetBuiltins() const {
+  // IA-16 has no target-specific builtins for MVP.
+  return {};
+}
