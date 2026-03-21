@@ -42,6 +42,7 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
   case hexagon:        return "hexagon";
   case hsail64:        return "hsail64";
   case hsail:          return "hsail";
+  case ia16:           return "ia16";
   case kalimba:        return "kalimba";
   case lanai:          return "lanai";
   case loongarch32:    return "loongarch32";
@@ -216,6 +217,7 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
 
   case systemz:     return "s390";
 
+  case ia16:
   case x86:
   case x86_64:      return "x86";
 
@@ -486,6 +488,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("riscv64", riscv64)
       .Case("riscv32be", riscv32be)
       .Case("riscv64be", riscv64be)
+      .Case("ia16", ia16)
       .Case("hexagon", hexagon)
       .Case("sparc", sparc)
       .Case("sparcel", sparcel)
@@ -595,6 +598,8 @@ static Triple::ArchType parseARMArch(StringRef ArchName) {
 static Triple::ArchType parseArch(StringRef ArchName) {
   auto AT =
       StringSwitch<Triple::ArchType>(ArchName)
+          .Cases({"ia16", "i8086", "i80186", "i80286", "v20", "v30"},
+                 Triple::ia16)
           .Cases({"i386", "i486", "i586", "i686"}, Triple::x86)
           // FIXME: Do we need to support these?
           .Cases({"i786", "i886", "i986"}, Triple::x86)
@@ -1005,6 +1010,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::hexagon:
   case Triple::hsail64:
   case Triple::hsail:
+  case Triple::ia16:
   case Triple::kalimba:
   case Triple::lanai:
   case Triple::loongarch32:
@@ -1737,6 +1743,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
     return 0;
 
   case llvm::Triple::avr:
+  case llvm::Triple::ia16:
   case llvm::Triple::msp430:
     return 16;
 
@@ -1890,6 +1897,7 @@ Triple Triple::get32BitArchVariant() const {
 
   case Triple::aarch64:        T.setArch(Triple::arm);     break;
   case Triple::aarch64_be:     T.setArch(Triple::armeb);   break;
+  case Triple::ia16:           T.setArch(Triple::x86);     break;
   case Triple::amdil64:        T.setArch(Triple::amdil);   break;
   case Triple::hsail64:        T.setArch(Triple::hsail);   break;
   case Triple::loongarch64:    T.setArch(Triple::loongarch32); break;
@@ -1994,6 +2002,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::spirv32:
     T.setArch(Triple::spirv64, getSubArch());
     break;
+  case Triple::ia16:            T.setArch(Triple::x86_64);     break;
   case Triple::thumb:           T.setArch(Triple::aarch64);    break;
   case Triple::thumbeb:         T.setArch(Triple::aarch64_be); break;
   case Triple::wasm32:          T.setArch(Triple::wasm64);     break;
@@ -2017,6 +2026,7 @@ Triple Triple::getBigEndianArchVariant() const {
   case Triple::hexagon:
   case Triple::hsail64:
   case Triple::hsail:
+  case Triple::ia16:
   case Triple::kalimba:
   case Triple::loongarch32:
   case Triple::loongarch64:
@@ -2130,6 +2140,7 @@ bool Triple::isLittleEndian() const {
   case Triple::hexagon:
   case Triple::hsail64:
   case Triple::hsail:
+  case Triple::ia16:
   case Triple::kalimba:
   case Triple::loongarch32:
   case Triple::loongarch64:

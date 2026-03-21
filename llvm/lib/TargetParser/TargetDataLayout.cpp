@@ -602,6 +602,7 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
     return computeSystemZDataLayout(*this);
   case Triple::tce:
   case Triple::tcele:
+  case Triple::ia16:
   case Triple::x86:
   case Triple::x86_64:
     return computeX86DataLayout(*this);
