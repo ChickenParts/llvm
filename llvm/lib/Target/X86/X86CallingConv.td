@@ -1126,6 +1126,9 @@ def CSR_NoRegs : CalleeSavedRegs<(add)>;
 def CSR_IPRA_32 : CalleeSavedRegs<(add EBP, ESI)>;
 def CSR_IPRA_64 : CalleeSavedRegs<(add RBP, RBX)>;
 
+// IA-16 callee-saved: SI, DI, BX, BP (16-bit equivalents of 32-bit CSR_32)
+def CSR_16 : CalleeSavedRegs<(add SI, DI, BX, BP)>;
+
 def CSR_32 : CalleeSavedRegs<(add ESI, EDI, EBX, EBP)>;
 def CSR_64 : CalleeSavedRegs<(add RBX, R12, R13, R14, R15, RBP)>;
 

@@ -65,6 +65,7 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
 
   // Cache some information.
   Is64Bit = TT.isX86_64();
+  IsIA16 = TT.getArch() == Triple::ia16;
   IsTarget64BitLP64 = Is64Bit && !TT.isX32();
   IsWin64 = Is64Bit && TT.isOSWindows();
   IsUEFI64 = Is64Bit && TT.isUEFI();
@@ -72,6 +73,7 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
   // Use a callee-saved register as the base pointer.  These registers must
   // not conflict with any ABI requirements.  For example, in 32-bit mode PIC
   // requires GOT in the EBX register before function calls via PLT GOT pointer.
+  bool IsIA16 = TT.getArch() == Triple::ia16;
   if (Is64Bit) {
     SlotSize = 8;
     // This matches the simplified 32-bit pointer code in the data layout
@@ -81,6 +83,11 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
     StackPtr = Use64BitReg ? X86::RSP : X86::ESP;
     FramePtr = Use64BitReg ? X86::RBP : X86::EBP;
     BasePtr = Use64BitReg ? X86::RBX : X86::EBX;
+  } else if (IsIA16) {
+    SlotSize = 2;
+    StackPtr = X86::SP;
+    FramePtr = X86::BP;
+    BasePtr = X86::BX;
   } else {
     SlotSize = 4;
     StackPtr = X86::ESP;
@@ -365,6 +372,9 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
       return CSR_64EHRet_SaveList;
     return CSR_64_SaveList;
   }
+
+  if (IsIA16)
+    return CSR_16_SaveList;
 
   return CallsEHReturn ? CSR_32EHRet_SaveList : CSR_32_SaveList;
 }
