@@ -545,23 +545,21 @@ static MCAsmInfo *createX86MCAsmInfo(const MCRegisterInfo &MRI,
   if (MAI->getOutputAssemblerDialect() != 0)
     populateReservedIdentifiers(*MAI, MRI);
 
-  // IA-16 (8086/80286) has no standard DWARF CFI ABI defined yet; skip the
-  // initial frame state setup to avoid crashes from missing dwarf register
-  // mappings.  This will be filled in when a proper 16-bit ABI is defined.
-  if (TheTriple.getArch() == Triple::ia16)
-    return MAI;
-
   // Initialize initial frame state.
-  // Calculate amount of bytes used for return address storing
-  int stackGrowth = is64Bit ? -8 : -4;
+  // Calculate amount of bytes used for return address storing.
+  bool is16Bit = TheTriple.getArch() == Triple::ia16;
+  int stackGrowth = is64Bit ? -8 : (is16Bit ? -2 : -4);
 
-  // Initial state of the frame pointer is esp+stackGrowth.
+  // Initial state of the frame pointer is sp/esp/rsp + stackGrowth.
+  // For DWARF CFI, use the 32-bit register names even in 16-bit mode —
+  // DWARF uses the i386 register numbering (SP doesn't have its own
+  // DwarfRegNum, ESP's number covers both).
   unsigned StackPtr = is64Bit ? X86::RSP : X86::ESP;
   MCCFIInstruction Inst = MCCFIInstruction::cfiDefCfa(
       nullptr, MRI.getDwarfRegNum(StackPtr, true), -stackGrowth);
   MAI->addInitialFrameState(Inst);
 
-  // Add return address to move list
+  // Add return address to move list.
   unsigned InstPtr = is64Bit ? X86::RIP : X86::EIP;
   MCCFIInstruction Inst2 = MCCFIInstruction::createOffset(
       nullptr, MRI.getDwarfRegNum(InstPtr, true), stackGrowth);
@@ -809,7 +807,8 @@ createX86MCLFIRewriter(MCContext &Ctx,
 
 // Force static initialization.
 extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
-  for (Target *T : {&getTheX86_32Target(), &getTheX86_64Target()}) {
+  for (Target *T :
+       {&getTheX86_32Target(), &getTheX86_64Target(), &getTheIA16Target()}) {
     // Register the MC asm info.
     RegisterMCAsmInfoFn X(*T, createX86MCAsmInfo);
 
@@ -857,6 +856,9 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
                                        createX86_32AsmBackend);
   TargetRegistry::RegisterMCAsmBackend(getTheX86_64Target(),
                                        createX86_64AsmBackend);
+  // IA-16 uses the 32-bit asm backend (ELF32/i386 object format).
+  TargetRegistry::RegisterMCAsmBackend(getTheIA16Target(),
+                                       createX86_32AsmBackend);
 }
 
 MCRegister llvm::getX86SubSuperRegister(MCRegister Reg, unsigned Size,

@@ -1906,6 +1906,24 @@ def : ProcModel<"generic", SandyBridgeModel,
                  TuningFast15ByteNOP,
                  TuningInsertVZEROUPPER]>;
 
+// IA-16 processor definitions (16-bit x86).
+// The +16bit-mode feature is set by ParseX86Triple(), not here.
+// 8086: strictest baseline — no x87, no 186+ instructions.
+def : Proc<"8086",             [],
+                               [TuningSlowUAMem16]>;
+// 80186: adds PUSH imm, ENTER/LEAVE, PUSHA/POPA, BOUND, IMUL reg,imm, INS/OUTS.
+def : Proc<"80186",            [],
+                               [TuningSlowUAMem16]>;
+// 80286: adds protected mode instructions (LGDT, LIDT, etc.).
+def : Proc<"80286",            [],
+                               [TuningSlowUAMem16]>;
+// NEC V20: 8086 pin-compatible + 80186 instructions + bit manipulation.
+def : Proc<"v20",              [],
+                               [TuningSlowUAMem16]>;
+// NEC V30: Same ISA as V20 (16-bit bus variant).
+def : Proc<"v30",              [],
+                               [TuningSlowUAMem16]>;
+
 def : Proc<"i386",            [FeatureX87],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : Proc<"i486",            [FeatureX87],

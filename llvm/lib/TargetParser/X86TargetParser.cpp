@@ -285,6 +285,12 @@ constexpr EnumStringDef<ProcInfo> ProcessorDefs[] = {
  // Empty processor. Include X87 and CMPXCHG8 for backwards compatibility.
   { {""}, {CK_None, ~0U, FeatureX87 | FeatureCMPXCHG8B, '\0', false} },
   { {"generic"}, {CK_None, ~0U, FeatureX87 | FeatureCMPXCHG8B | Feature64BIT, 'A', true} },
+  // IA-16 (16-bit x86) processors. No x87, no CMPXCHG8B, no 32-bit features.
+  { {"8086"}, {CK_8086, ~0U, FeatureBitset{}, '\0', false} },
+  { {"80186"}, {CK_80186, ~0U, FeatureBitset{}, '\0', false} },
+  { {"80286"}, {CK_80286, ~0U, FeatureBitset{}, '\0', false} },
+  { {"v20"}, {CK_V20, ~0U, FeatureBitset{}, '\0', false} },
+  { {"v30"}, {CK_V30, ~0U, FeatureBitset{}, '\0', false} },
   // i386-generation processors.
   { {"i386"}, {CK_i386, ~0U, FeatureX87, '\0', false} },
   // i486-generation processors.

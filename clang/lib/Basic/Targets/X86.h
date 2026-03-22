@@ -392,7 +392,8 @@ public:
   void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override;
 
   bool setCPU(StringRef Name) override {
-    bool Only64Bit = getTriple().getArch() != llvm::Triple::x86;
+    bool Only64Bit = getTriple().getArch() != llvm::Triple::x86 &&
+                     getTriple().getArch() != llvm::Triple::ia16;
     CPU = llvm::X86::parseArchX86(Name, Only64Bit);
     return CPU != llvm::X86::CK_None;
   }
@@ -1144,11 +1145,16 @@ public:
   IA16TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
       : X86TargetInfo(Triple, Opts) {
     IntWidth = IntAlign = 16;
-    LongWidth = LongAlign = 32;
-    LongLongWidth = LongLongAlign = 64;
-    FloatWidth = FloatAlign = 32;
-    DoubleWidth = DoubleAlign = 64;
-    LongDoubleWidth = LongDoubleAlign = 64;
+    LongWidth = 32;
+    LongAlign = 16;  // 2-byte aligned on 16-bit target (matches data layout i32:16:32)
+    LongLongWidth = 64;
+    LongLongAlign = 16;  // 2-byte aligned
+    FloatWidth = 32;
+    FloatAlign = 16;  // 2-byte aligned
+    DoubleWidth = 64;
+    DoubleAlign = 16;  // 2-byte aligned
+    LongDoubleWidth = 64;
+    LongDoubleAlign = 16;  // 2-byte aligned
     LongDoubleFormat = &llvm::APFloat::IEEEdouble();
     SuitableAlign = 16;
     PointerWidth = PointerAlign = 16;

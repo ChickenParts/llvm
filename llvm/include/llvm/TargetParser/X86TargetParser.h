@@ -52,6 +52,11 @@ enum ProcessorFeatures {
 
 enum CPUKind {
   CK_None,
+  CK_8086,
+  CK_80186,
+  CK_80286,
+  CK_V20,
+  CK_V30,
   CK_i386,
   CK_i486,
   CK_WinChipC6,
