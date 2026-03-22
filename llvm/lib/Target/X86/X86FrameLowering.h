@@ -47,7 +47,15 @@ public:
   /// instruction operands should be used to manipulate StackPtr and FramePtr.
   bool Uses64BitFramePtr;
 
+  /// IsIA16 - True for real 16-bit IA-16 targets.
+  bool IsIA16;
+
   Register StackPtr;
+
+  /// Return the MOV reg,reg opcode for frame pointer operations.
+  unsigned getFrameMOVrrOpcode() const;
+  /// Return the MOV mem,reg opcode for frame pointer spills.
+  unsigned getFrameMOVmrOpcode() const;
 
   /// Emit target stack probe code. This is required for all
   /// large stack allocations on Windows. The caller is required to materialize

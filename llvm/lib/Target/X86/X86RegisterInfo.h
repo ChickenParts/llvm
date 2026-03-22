@@ -28,6 +28,9 @@ private:
   ///
   bool Is64Bit;
 
+  /// IsIA16 - Is the target a real IA-16 (16-bit) target.
+  bool IsIA16;
+
   /// Is this x86_64 with the LP64 programming model (standard AMD64, no x32)?
   bool IsTarget64BitLP64;
 
