@@ -571,6 +571,14 @@ def GRH16 : RegisterClass<"X86", [i16], 16,
                          R9WH, R10WH, R11WH, R12WH, R13WH, R14WH, R15WH, R16WH,
                          R17WH, R18WH, R19WH, R20WH, R21WH, R22WH, R23WH, R24WH,
                          R25WH, R26WH, R27WH, R28WH, R29WH, R30WH, R31WH)>;
+// 16-bit address register classes for 8086 ModR/M addressing modes.
+// Only BX,BP can be base; only SI,DI can be index.
+def GR16_ADDR_BASE : RegisterClass<"X86", [i16], 16, (add BX, BP)>;
+def GR16_ADDR_IDX  : RegisterClass<"X86", [i16], 16, (add SI, DI)>;
+def GR16_ADDR      : RegisterClass<"X86", [i16], 16, (add BX, BP, SI, DI)>;
+def GR16_NOSP      : RegisterClass<"X86", [i16], 16,
+                                   (add AX, CX, DX, SI, DI, BX, BP)>;
+
 def GR32 : RegisterClass<"X86", [i32], 32,
                          (add EAX, ECX, EDX, ESI, EDI, EBX, EBP, ESP, R8D, R9D,
                               R10D, R11D, R16D, R17D, R18D, R19D, R22D, R23D,
