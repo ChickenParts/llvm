@@ -180,11 +180,6 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   addRegisterClass(MVT::i8, &X86::GR8RegClass);
   addRegisterClass(MVT::i16, &X86::GR16RegClass);
   addRegisterClass(MVT::i32, &X86::GR32RegClass);
-  // TODO: For strict 8086 targets, i32 should be TypeExpandInteger (like
-  // MSP430/AVR). Currently blocked by: (1) zeroext attribute generates i32
-  // zero-extension nodes that crash DAGCombiner, (2) X86-specific DAG
-  // combines that assume i32 is always legal. Needs: fix zeroext for 16-bit
-  // targets, guard X86 combines, then remove addRegisterClass(i32).
   if (Subtarget.is64Bit())
     addRegisterClass(MVT::i64, &X86::GR64RegClass);
 
