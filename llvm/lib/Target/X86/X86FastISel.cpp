@@ -3540,7 +3540,8 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   MachineInstrBuilder MIB;
   if (CalleeOp) {
     // Register-indirect call.
-    unsigned CallOpc = Is64Bit ? X86::CALL64r : X86::CALL32r;
+    unsigned CallOpc = Is64Bit ? X86::CALL64r
+                       : (Subtarget->is16Bit() ? X86::CALL16r : X86::CALL32r);
     MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(CallOpc))
       .addReg(CalleeOp);
   } else {
@@ -3559,9 +3560,13 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
                     OpFlags == X86II::MO_GOTPCREL ||
                     OpFlags == X86II::MO_GOTPCREL_NORELAX ||
                     OpFlags == X86II::MO_COFFSTUB;
-    unsigned CallOpc = NeedLoad
-                           ? (Is64Bit ? X86::CALL64m : X86::CALL32m)
-                           : (Is64Bit ? X86::CALL64pcrel32 : X86::CALLpcrel32);
+    unsigned CallOpc;
+    if (NeedLoad)
+      CallOpc = Is64Bit ? X86::CALL64m
+                : (Subtarget->is16Bit() ? X86::CALL16m : X86::CALL32m);
+    else
+      CallOpc = Is64Bit ? X86::CALL64pcrel32
+                : (Subtarget->is16Bit() ? X86::CALLpcrel16 : X86::CALLpcrel32);
 
     MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(CallOpc));
     if (NeedLoad)

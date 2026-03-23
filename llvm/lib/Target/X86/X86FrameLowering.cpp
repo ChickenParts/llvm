@@ -297,7 +297,8 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     // Rather than emit a long series of instructions for large offsets,
     // load the offset into a register and do one sub/add
     unsigned Reg = 0;
-    unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX : X86::EAX);
+    unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX
+                              : (IsIA16 ? X86::AX : X86::EAX));
 
     if (isSub && !isEAXLiveIn(MBB))
       Reg = Rax;
@@ -358,11 +359,12 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     if (Offset == SlotSize) {
       // Use push / pop for slot sized adjustments as a size optimization. We
       // need to find a dead register when using pop.
-      unsigned Reg = isSub ? (unsigned)(Is64Bit ? X86::RAX : X86::EAX)
+      unsigned Reg = isSub ? (unsigned)(Is64Bit ? X86::RAX
+                                       : (IsIA16 ? X86::AX : X86::EAX))
                            : TRI->findDeadCallerSavedReg(MBB, MBBI);
       if (Reg) {
-        unsigned Opc = isSub ? (Is64Bit ? X86::PUSH64r : X86::PUSH32r)
-                             : (Is64Bit ? X86::POP64r : X86::POP32r);
+        unsigned Opc = isSub ? getPUSHOpcode(STI)
+                             : getPOPOpcode(STI);
         BuildMI(MBB, MBBI, DL, TII.get(Opc))
             .addReg(Reg, getDefRegState(!isSub) | getUndefRegState(isSub))
             .setMIFlag(Flag);
@@ -429,12 +431,12 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
     // NF instructions define no EFLAGS, so there is nothing to mark dead.
   } else if (UseLEA) {
     MI = addRegOffset(BuildMI(MBB, MBBI, DL,
-                              TII.get(getLEArOpcode(Uses64BitFramePtr)),
+                              TII.get(getLEArOpcode(Uses64BitFramePtr, SlotSize)),
                               StackPtr),
                       StackPtr, false, Offset);
   } else {
-    unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr)
-                         : getADDriOpcode(Uses64BitFramePtr);
+    unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr, SlotSize)
+                         : getADDriOpcode(Uses64BitFramePtr, SlotSize);
     int64_t Imm = AbsOffset;
     // Prefer `add rsp, -128` over `sub rsp, 128` (and vice versa in the
     // epilogue): 128 is the one magnitude whose negation fits the
@@ -449,8 +451,8 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
     if (AbsOffset == 128 &&
         !(InEpilogue &&
           MBB.getParent()->getTarget().getMCAsmInfo().usesWindowsCFI())) {
-      Opc = IsSub ? getADDriOpcode(Uses64BitFramePtr)
-                  : getSUBriOpcode(Uses64BitFramePtr);
+      Opc = IsSub ? getADDriOpcode(Uses64BitFramePtr, SlotSize)
+                  : getSUBriOpcode(Uses64BitFramePtr, SlotSize);
       Imm = -128;
     }
     MI = BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr)
