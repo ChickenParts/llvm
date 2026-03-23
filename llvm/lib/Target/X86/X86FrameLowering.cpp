@@ -282,7 +282,8 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     // Rather than emit a long series of instructions for large offsets,
     // load the offset into a register and do one sub/add
     unsigned Reg = 0;
-    unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX : X86::EAX);
+    unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX
+                              : (IsIA16 ? X86::AX : X86::EAX));
 
     if (isSub && !isEAXLiveIn(MBB))
       Reg = Rax;
@@ -343,11 +344,12 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     if (Offset == SlotSize) {
       // Use push / pop for slot sized adjustments as a size optimization. We
       // need to find a dead register when using pop.
-      unsigned Reg = isSub ? (unsigned)(Is64Bit ? X86::RAX : X86::EAX)
+      unsigned Reg = isSub ? (unsigned)(Is64Bit ? X86::RAX
+                                       : (IsIA16 ? X86::AX : X86::EAX))
                            : TRI->findDeadCallerSavedReg(MBB, MBBI);
       if (Reg) {
-        unsigned Opc = isSub ? (Is64Bit ? X86::PUSH64r : X86::PUSH32r)
-                             : (Is64Bit ? X86::POP64r : X86::POP32r);
+        unsigned Opc = isSub ? getPUSHOpcode(STI)
+                             : getPOPOpcode(STI);
         BuildMI(MBB, MBBI, DL, TII.get(Opc))
             .addReg(Reg, getDefRegState(!isSub) | getUndefRegState(isSub))
             .setMIFlag(Flag);
@@ -396,14 +398,14 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
   MachineInstrBuilder MI;
   if (UseLEA) {
     MI = addRegOffset(BuildMI(MBB, MBBI, DL,
-                              TII.get(getLEArOpcode(Uses64BitFramePtr)),
+                              TII.get(getLEArOpcode(Uses64BitFramePtr, SlotSize)),
                               StackPtr),
                       StackPtr, false, Offset);
   } else {
     bool IsSub = Offset < 0;
     uint64_t AbsOffset = IsSub ? -Offset : Offset;
-    const unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr)
-                               : getADDriOpcode(Uses64BitFramePtr);
+    const unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr, SlotSize)
+                               : getADDriOpcode(Uses64BitFramePtr, SlotSize);
     MI = BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr)
              .addReg(StackPtr)
              .addImm(AbsOffset);
