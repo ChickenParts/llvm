@@ -268,5 +268,6 @@ def NotUseIndirectThunkCalls : Predicate<"!Subtarget->useIndirectThunkCalls()">;
 //===----------------------------------------------------------------------===//
 
 defvar X86_32 = DefaultMode;
+def X86_16 : HwMode<[In16BitMode]>;
 def X86_64 : HwMode<[In64BitMode, NotX32Mode]>;
 def X86_64_X32 : HwMode<[IsX32Mode]>;
