@@ -1489,6 +1489,10 @@ def : Pat<(X86tcret (i64 (X86Wrapper texternalsym:$dst)), timm:$off),
           Requires<[IsNotPIC, HasJMPABS]>;
 
 // Normal calls, with various flavors of addresses.
+def : Pat<(X86call (i16 tglobaladdr:$dst)),
+          (CALLpcrel16 tglobaladdr:$dst)>, Requires<[In16BitMode]>;
+def : Pat<(X86call (i16 texternalsym:$dst)),
+          (CALLpcrel16 texternalsym:$dst)>, Requires<[In16BitMode]>;
 def : Pat<(X86call (i32 tglobaladdr:$dst)),
           (CALLpcrel32 tglobaladdr:$dst)>;
 def : Pat<(X86call (i32 texternalsym:$dst)),
