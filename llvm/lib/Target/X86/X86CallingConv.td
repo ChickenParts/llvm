@@ -505,6 +505,13 @@ def RetCC_X86_64 : CallingConv<[
   CCDelegateTo<RetCC_X86_64_C>
 ]>;
 
+// IA-16 return convention: i8 in AL, i16 in AX.
+// i32 returns in DX:AX are handled via custom lowering (TODO).
+def RetCC_IA16 : CallingConv<[
+  CCIfType<[i8], CCAssignToReg<[AL]>>,
+  CCIfType<[i16], CCAssignToReg<[AX]>>
+]>;
+
 // This is the return-value convention used for the entire X86 backend.
 let Entry = 1 in
 def RetCC_X86 : CallingConv<[
@@ -513,6 +520,7 @@ def RetCC_X86 : CallingConv<[
   CCIfCC<"CallingConv::Intel_OCL_BI", CCDelegateTo<RetCC_Intel_OCL_BI>>,
 
   CCIfSubtarget<"is64Bit()", CCDelegateTo<RetCC_X86_64>>,
+  CCIfSubtarget<"is16Bit()", CCDelegateTo<RetCC_IA16>>,
   CCDelegateTo<RetCC_X86_32>
 ]>;
 
@@ -1109,11 +1117,20 @@ def CC_X86_64 : CallingConv<[
   CCDelegateTo<CC_X86_64_C>
 ]>;
 
+// IA-16 near cdecl: all args on stack with 2-byte slots, no promotion to i32.
+def CC_IA16 : CallingConv<[
+  CCIfType<[i1, i8], CCPromoteToType<i16>>,
+  CCIfType<[i16], CCAssignToStack<2, 2>>,
+  CCIfType<[i32], CCAssignToStack<4, 2>>,
+  CCIfType<[i64], CCAssignToStack<8, 2>>
+]>;
+
 // This is the argument convention used for the entire X86 backend.
 let Entry = 1 in
 def CC_X86 : CallingConv<[
   CCIfCC<"CallingConv::Intel_OCL_BI", CCDelegateTo<CC_Intel_OCL_BI>>,
   CCIfSubtarget<"is64Bit()", CCDelegateTo<CC_X86_64>>,
+  CCIfSubtarget<"is16Bit()", CCDelegateTo<CC_IA16>>,
   CCDelegateTo<CC_X86_32>
 ]>;
 
