@@ -2554,8 +2554,9 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
     if (Opc != X86::DBG_VALUE && !PI->isTerminator()) {
       if (!PI->getFlag(MachineInstr::FrameDestroy) ||
-          (Opc != X86::POP32r && Opc != X86::POP64r && Opc != X86::BTR64ri8 &&
-           Opc != X86::ADD64ri32 && Opc != X86::POPP64r && Opc != X86::POP2 &&
+          (Opc != X86::POP16r && Opc != X86::POP32r && Opc != X86::POP64r &&
+           Opc != X86::BTR64ri8 && Opc != X86::ADD64ri32 &&
+           Opc != X86::POPP64r && Opc != X86::POP2 &&
            Opc != X86::POP2P && Opc != X86::LEA64r))
         break;
       FirstCSPop = PI;
@@ -2616,6 +2617,11 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
       BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr).addReg(FramePtr);
       --MBBI;
     }
+  } else if (HasFP && IsIA16 && NumBytes) {
+    // In 16-bit mode with a frame pointer, emit ADD SP,N before the
+    // callee-saved pops to deallocate the frame FIRST, then pop the
+    // saved registers. This produces: ADD SP,N / POP regs / POP BP / RET.
+    emitSPUpdate(MBB, FirstCSPop, DL, NumBytes, /*InEpilogue=*/true);
   } else if (NumBytes) {
     // Adjust stack pointer back: ESP += numbytes.
     emitSPUpdate(MBB, MBBI, DL, NumBytes, /*InEpilogue=*/true);
@@ -2641,8 +2647,8 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
       MachineBasicBlock::iterator PI = MBBI;
       unsigned Opc = PI->getOpcode();
       ++MBBI;
-      if (Opc == X86::POP32r || Opc == X86::POP64r || Opc == X86::POPP64r ||
-          Opc == X86::POP2 || Opc == X86::POP2P) {
+      if (Opc == X86::POP16r || Opc == X86::POP32r || Opc == X86::POP64r ||
+          Opc == X86::POPP64r || Opc == X86::POP2 || Opc == X86::POP2P) {
         Offset += SlotSize;
         // Compared to pop, pop2 introduces more stack offset (one more
         // register).
@@ -2962,7 +2968,7 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
   for (CalleeSavedInfo &I : llvm::reverse(CSI)) {
     MCRegister Reg = I.getReg();
 
-    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg))
+    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) && !X86::GR16RegClass.contains(Reg))
       continue;
 
     // A CSR is a candidate for push2/pop2 when it's slot offset is 16B aligned
@@ -2999,7 +3005,7 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
   // Assign slots for XMMs.
   for (CalleeSavedInfo &I : llvm::reverse(CSI)) {
     MCRegister Reg = I.getReg();
-    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg))
+    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg) || X86::GR16RegClass.contains(Reg))
       continue;
 
     // If this is k-register make sure we lookup via the largest legal type.
@@ -3074,7 +3080,7 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
 
   for (auto RI = CSI.rbegin(), RE = CSI.rend(); RI != RE; ++RI) {
     MCRegister Reg = RI->getReg();
-    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg))
+    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) && !X86::GR16RegClass.contains(Reg))
       continue;
 
     if (X86FI->isCandidateForPush2Pop2(Reg)) {
@@ -3102,7 +3108,7 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
   // It can be done by spilling XMMs to stack frame.
   for (const CalleeSavedInfo &I : llvm::reverse(CSI)) {
     MCRegister Reg = I.getReg();
-    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg))
+    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg) || X86::GR16RegClass.contains(Reg))
       continue;
 
     // If this is k-register make sure we lookup via the largest legal type.
@@ -3178,7 +3184,7 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
   // Reload XMMs from stack frame.
   for (const CalleeSavedInfo &I : CSI) {
     MCRegister Reg = I.getReg();
-    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg))
+    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg) || X86::GR16RegClass.contains(Reg))
       continue;
 
     // If this is k-register make sure we lookup via the largest legal type.
@@ -3203,7 +3209,8 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
   // POP GPRs.
   for (auto I = CSI.begin(), E = CSI.end(); I != E; ++I) {
     MCRegister Reg = I->getReg();
-    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg))
+    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) && !X86::GR16RegClass.contains(Reg) &&
+        !X86::GR16RegClass.contains(Reg))
       continue;
 
     if (X86FI->isCandidateForPush2Pop2(Reg))
