@@ -2,9 +2,11 @@
 
 Things that need review, are uncertain, or need further investigation.
 
-## Frame Lowering
-- Frame prologue/epilogue uses `pushl %bp` / `movl %sp, %bp` instead of `pushw %bp` / `movw %sp, %bp`. The register names are correct (BP, SP) but the opcode suffixes are wrong (32-bit ops instead of 16-bit). The frame lowering code in `X86FrameLowering.cpp` selects opcodes like `PUSH32r`/`MOV32rr` based on `Is64Bit` flag — needs a `SlotSize == 2` path that selects `PUSH16r`/`MOV16rr`.
-- Stack alignment: `andl $-4, %sp` in prologue is wrong for 16-bit (should be 2-byte aligned, and the AND mask would be `$-2` if needed at all).
+## Frame Lowering (PARTIALLY FIXED)
+- ✅ PUSH/POP/MOV in prologue/epilogue now use 16-bit opcodes at -O0 (FastISel path)
+- ✅ Stack alignment AND uses 16-bit opcode
+- ❌ At -O1, the optimized pipeline still uses `movl %esp, %ebp` — the SelectionDAG ISel frame setup doesn't go through our getFrameMOVrrOpcode() helpers in all paths
+- ❌ FastISel generates 32-bit ops for call sequences (subl, movl for arg push, calll). Need 16-bit equivalents in X86FastISel.cpp call lowering.
 
 ## Register Info
 - Using `X86::EIP` as the PC register in `X86GenRegisterInfo` constructor even for ia16. `X86::IP` exists but lacks its own DwarfRegNum — inherits from EIP. This might cause issues later with DWARF debug info. Need to verify.
@@ -14,8 +16,13 @@ Things that need review, are uncertain, or need further investigation.
 - Using ESP/EIP DWARF register numbers for ia16 frame state (they share the same DWARF numbering as SP/IP). Works for now but may need i386 DWARF register mapping for proper 16-bit debug info later.
 - Stack growth set to -2 for ia16 in initial frame state. Need to verify this is correct for 16-bit CALL instruction (pushes 2-byte return address).
 
-## Calling Convention
-- No IA-16 specific calling convention defined yet. Currently falls through to default i386 CC which passes args in 32-bit stack slots. Need CC_IA16 / RetCC_IA16 with 16-bit stack slots and proper return register rules (AX for i16, DX:AX for i32).
+## Calling Convention (PARTIALLY FIXED)
+- ✅ CC_IA16 defined: i8 promoted to i16, all args in 2-byte stack slots
+- ✅ RetCC_IA16 defined: i8 in AL, i16 in AX
+- ❌ i32 return in DX:AX not yet implemented (needs custom lowering)
+- ❌ 64-bit return convention not defined
+- ❌ Caller-side arg pushing still uses 32-bit ops at -O0 (FastISel)
+- ❌ `callw` not emitted (uses `calll` at -O0)
 
 ## Addressing Modes
 - 8086 only allows BX, SI, DI, BP as base registers in memory operands. Currently the register allocator can pick any GPR for addressing, producing invalid 8086 code. Needs a constrained register class (GR16_ADDR) and modified ISel address matching.
