@@ -1301,13 +1301,23 @@ bool X86FastISel::X86SelectRet(const Instruction *I) {
 
   // Now emit the RET.
   MachineInstrBuilder MIB;
+  auto getRetOpc = [&]() {
+    if (Subtarget->is64Bit()) return X86::RET64;
+    if (Subtarget->is16Bit()) return X86::RET16;
+    return X86::RET32;
+  };
+  auto getRetIOpc = [&]() {
+    if (Subtarget->is64Bit()) return X86::RETI64;
+    if (Subtarget->is16Bit()) return X86::RETI16;
+    return X86::RETI32;
+  };
   if (X86MFInfo->getBytesToPopOnReturn()) {
     MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                  TII.get(Subtarget->is64Bit() ? X86::RETI64 : X86::RETI32))
+                  TII.get(getRetIOpc()))
               .addImm(X86MFInfo->getBytesToPopOnReturn());
   } else {
     MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                  TII.get(Subtarget->is64Bit() ? X86::RET64 : X86::RET32));
+                  TII.get(getRetOpc()));
   }
   for (Register Reg : RetRegs)
     MIB.addReg(Reg, RegState::Implicit);

@@ -1171,6 +1171,20 @@ public:
                         MacroBuilder &Builder) const override;
   bool isValidCPUName(StringRef Name) const override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  bool initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
+                      StringRef CPU,
+                      const std::vector<std::string> &FeaturesVec)
+      const override {
+    // Always inject 16-bit mode features for IA-16 targets so that
+    // per-function subtargets get the correct mode.
+    std::vector<std::string> UpdatedFeatures(FeaturesVec.begin(),
+                                             FeaturesVec.end());
+    UpdatedFeatures.push_back("+16bit-mode");
+    UpdatedFeatures.push_back("-32bit-mode");
+    UpdatedFeatures.push_back("-64bit-mode");
+    return X86TargetInfo::initFeatureMap(Features, Diags, CPU,
+                                         UpdatedFeatures);
+  }
   BuiltinVaListKind getBuiltinVaListKind() const override {
     return TargetInfo::CharPtrBuiltinVaList;
   }

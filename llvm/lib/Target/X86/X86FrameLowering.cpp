@@ -1384,7 +1384,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
                                           const DebugLoc &DL, Register Reg,
                                           uint64_t MaxAlign) const {
   uint64_t Val = -MaxAlign;
-  unsigned AndOp = getANDriOpcode(Uses64BitFramePtr, Val);
+  unsigned AndOp = getANDriOpcode(Uses64BitFramePtr, Val, SlotSize);
 
   MachineFunction &MF = *MBB.getParent();
   const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();

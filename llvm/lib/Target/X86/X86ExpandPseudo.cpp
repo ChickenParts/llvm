@@ -432,22 +432,33 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     // Adjust stack to erase error code
     int64_t StackAdj = MBBI->getOperand(0).getImm();
     MachineInstrBuilder MIB;
+    auto getRetOpcode = [&]() {
+      if (STI->is64Bit()) return X86::RET64;
+      if (STI->is16Bit()) return X86::RET16;
+      return X86::RET32;
+    };
+    auto getRetIOpcode = [&]() {
+      if (STI->is64Bit()) return X86::RETI64;
+      if (STI->is16Bit()) return X86::RETI16;
+      return X86::RETI32;
+    };
     if (StackAdj == 0) {
-      MIB = BuildMI(MBB, MBBI, DL,
-                    TII->get(STI->is64Bit() ? X86::RET64 : X86::RET32));
+      MIB = BuildMI(MBB, MBBI, DL, TII->get(getRetOpcode()));
     } else if (isUInt<16>(StackAdj)) {
-      MIB = BuildMI(MBB, MBBI, DL,
-                    TII->get(STI->is64Bit() ? X86::RETI64 : X86::RETI32))
+      MIB = BuildMI(MBB, MBBI, DL, TII->get(getRetIOpcode()))
                 .addImm(StackAdj);
     } else {
       assert(!STI->is64Bit() &&
              "shouldn't need to do this for x86_64 targets!");
       // A ret can only handle immediates as big as 2**16-1.  If we need to pop
       // off bytes before the return address, we must do it manually.
-      BuildMI(MBB, MBBI, DL, TII->get(X86::POP32r)).addReg(X86::ECX, RegState::Define);
+      unsigned PopOpc = STI->is16Bit() ? X86::POP16r : X86::POP32r;
+      unsigned PushOpc = STI->is16Bit() ? X86::PUSH16r : X86::PUSH32r;
+      Register TmpReg = STI->is16Bit() ? X86::CX : X86::ECX;
+      BuildMI(MBB, MBBI, DL, TII->get(PopOpc)).addReg(TmpReg, RegState::Define);
       X86FL->emitSPUpdate(MBB, MBBI, DL, StackAdj, /*InEpilogue=*/true);
-      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH32r)).addReg(X86::ECX);
-      MIB = BuildMI(MBB, MBBI, DL, TII->get(X86::RET32));
+      BuildMI(MBB, MBBI, DL, TII->get(PushOpc)).addReg(TmpReg);
+      MIB = BuildMI(MBB, MBBI, DL, TII->get(getRetOpcode()));
     }
     for (unsigned I = 1, E = MBBI->getNumOperands(); I != E; ++I)
       MIB.add(MBBI->getOperand(I));
