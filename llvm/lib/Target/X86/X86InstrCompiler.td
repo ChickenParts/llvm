@@ -1314,6 +1314,18 @@ def : Pat<(simple_store (i32 -1), addr:$dst), (OR32mi addr:$dst, -1)>;
 def : Pat<(simple_store (i64 -1), addr:$dst), (OR64mi32 addr:$dst, -1)>;
 }
 
+// IA-16: 16-bit global address materialization via MOV16ri.
+def : Pat<(i16 (X86Wrapper tglobaladdr:$dst)),
+          (MOV16ri tglobaladdr:$dst)>, Requires<[In16BitMode]>;
+def : Pat<(i16 (X86Wrapper texternalsym:$dst)),
+          (MOV16ri texternalsym:$dst)>, Requires<[In16BitMode]>;
+def : Pat<(i16 (X86Wrapper tblockaddress:$dst)),
+          (MOV16ri tblockaddress:$dst)>, Requires<[In16BitMode]>;
+def : Pat<(i16 (X86Wrapper tconstpool:$dst)),
+          (MOV16ri tconstpool:$dst)>, Requires<[In16BitMode]>;
+def : Pat<(i16 (X86Wrapper tjumptable:$dst)),
+          (MOV16ri tjumptable:$dst)>, Requires<[In16BitMode]>;
+
 // In kernel code model, we can get the address of a label
 // into a register with 'movq'.  FIXME: This is a hack, the 'imm' predicate of
 // the MOV64ri32 should accept these.
