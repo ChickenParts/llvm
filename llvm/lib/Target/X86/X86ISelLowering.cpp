@@ -3008,6 +3008,11 @@ X86TargetLowering::getPreferredVectorAction(MVT VT) const {
 FastISel *X86TargetLowering::createFastISel(
     FunctionLoweringInfo &funcInfo, const TargetLibraryInfo *libInfo,
     const LibcallLoweringInfo *libcallLowering) const {
+  // Disable FastISel for IA-16: FastISel uses 32-bit instructions and
+  // doesn't respect 8086 addressing mode constraints. Use SelectionDAG ISel
+  // at all optimization levels until FastISel is properly IA-16 aware.
+  if (Subtarget.is16Bit())
+    return nullptr;
   return X86::createFastISel(funcInfo, libInfo, libcallLowering);
 }
 
