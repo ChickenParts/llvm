@@ -1326,6 +1326,18 @@ def : Pat<(i16 (X86Wrapper tconstpool:$dst)),
 def : Pat<(i16 (X86Wrapper tjumptable:$dst)),
           (MOV16ri tjumptable:$dst)>, Requires<[In16BitMode]>;
 
+// In 16-bit mode, use MOVZX16rr8/rm8 for zero-extending i8 to i16
+// instead of MOVZX32rr8 which produces a 32-bit instruction.
+def : Pat<(i16 (zext GR8:$src)),
+          (MOVZX16rr8 GR8:$src)>, Requires<[In16BitMode]>;
+def : Pat<(i16 (zextloadi16i8 addr:$src)),
+          (MOVZX16rm8 addr:$src)>, Requires<[In16BitMode]>;
+// Also sign-extend
+def : Pat<(i16 (sext GR8:$src)),
+          (MOVSX16rr8 GR8:$src)>, Requires<[In16BitMode]>;
+def : Pat<(i16 (sextloadi16i8 addr:$src)),
+          (MOVSX16rm8 addr:$src)>, Requires<[In16BitMode]>;
+
 // In kernel code model, we can get the address of a label
 // into a register with 'movq'.  FIXME: This is a hack, the 'imm' predicate of
 // the MOV64ri32 should accept these.
