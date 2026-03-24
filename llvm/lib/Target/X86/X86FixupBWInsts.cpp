@@ -166,6 +166,11 @@ bool X86FixupBWInstImpl::runOnMachineFunction(MachineFunction &MF) {
   if (!FixupBWInsts)
     return false;
 
+  // In 16-bit mode, don't promote 16-bit instructions to 32-bit.
+  // 8086 doesn't support 32-bit operations.
+  if (MF.getSubtarget<X86Subtarget>().is16Bit())
+    return false;
+
   this->MF = &MF;
   TII = MF.getSubtarget<X86Subtarget>().getInstrInfo();
   TRI = MF.getRegInfo().getTargetRegisterInfo();
