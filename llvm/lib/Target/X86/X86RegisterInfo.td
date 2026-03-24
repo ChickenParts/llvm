@@ -190,10 +190,12 @@ def CX : X86Reg<"cx", 1, [CL,CH]>;
 def BX : X86Reg<"bx", 3, [BL,BH]>;
 }
 let SubRegIndices = [sub_8bit, sub_8bit_hi_phony], CoveredBySubRegs = 1 in {
-def SI : X86Reg<"si", 6, [SIL,SIH]>;
-def DI : X86Reg<"di", 7, [DIL,DIH]>;
-def BP : X86Reg<"bp", 5, [BPL,BPH]>;
-def SP : X86Reg<"sp", 4, [SPL,SPH]>;
+// 16-bit GPRs with DWARF register numbers (same as their 32-bit super-regs).
+// Needed for IA-16 CFI when BP/SP are used directly as frame/stack pointers.
+def SI : X86Reg<"si", 6, [SIL,SIH]>, DwarfRegNum<[-2, 6, 6]>;
+def DI : X86Reg<"di", 7, [DIL,DIH]>, DwarfRegNum<[-2, 7, 7]>;
+def BP : X86Reg<"bp", 5, [BPL,BPH]>, DwarfRegNum<[-2, 4, 5]>;
+def SP : X86Reg<"sp", 4, [SPL,SPH]>, DwarfRegNum<[-2, 5, 4]>;
 }
 def IP : X86Reg<"ip", 0>;
 
