@@ -324,9 +324,16 @@ def MOV32r0  : I<0, Pseudo, (outs GR32:$dst), (ins), "",
 // Other widths can also make use of the 32-bit xor, which may have a smaller
 // encoding and avoid partial register updates.
 let AddedComplexity = 10 in {
-def : Pat<(i8 0), (EXTRACT_SUBREG (MOV32r0), sub_8bit)>;
-def : Pat<(i16 0), (EXTRACT_SUBREG (MOV32r0), sub_16bit)>;
+def : Pat<(i8 0), (EXTRACT_SUBREG (MOV32r0), sub_8bit)>,
+      Requires<[Not16BitMode]>;
+def : Pat<(i16 0), (EXTRACT_SUBREG (MOV32r0), sub_16bit)>,
+      Requires<[Not16BitMode]>;
 def : Pat<(i64 0), (SUBREG_TO_REG (MOV32r0), sub_32bit)>;
+}
+// In 16-bit mode, use movw $0 instead of 32-bit xor for zeroing.
+let AddedComplexity = 10 in {
+def : Pat<(i16 0), (MOV16ri 0)>, Requires<[In16BitMode]>;
+def : Pat<(i8 0), (MOV8ri 0)>, Requires<[In16BitMode]>;
 }
 
 let Predicates = [OptForSize, Not64BitMode],

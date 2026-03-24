@@ -90,12 +90,12 @@ X86FrameLowering::X86FrameLowering(const X86Subtarget &STI,
 
 unsigned X86FrameLowering::getFrameMOVrrOpcode() const {
   if (IsIA16) return X86::MOV16rr;
-  return getFrameMOVrrOpcode();
+  return Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr;
 }
 
 unsigned X86FrameLowering::getFrameMOVmrOpcode() const {
   if (IsIA16) return X86::MOV16mr;
-  return getFrameMOVmrOpcode();
+  return Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
 }
 
 bool X86FrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {
