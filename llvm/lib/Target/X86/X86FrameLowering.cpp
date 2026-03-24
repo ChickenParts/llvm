@@ -134,6 +134,10 @@ bool X86FrameLowering::needsFrameIndexResolution(
 /// allocas or if frame pointer elimination is disabled.
 bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
+  // IA-16: 8086 can't use SP in memory addressing (no SIB byte).
+  // Always use frame pointer so all stack accesses go through BP.
+  if (IsIA16)
+    return true;
   return (MF.disableFramePointerElim() || TRI->hasStackRealignment(MF) ||
           MFI.hasVarSizedObjects() || MFI.isFrameAddressTaken() ||
           MFI.hasOpaqueSPAdjustment() ||
