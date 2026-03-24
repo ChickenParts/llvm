@@ -179,7 +179,8 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // Set up the register classes.
   addRegisterClass(MVT::i8, &X86::GR8RegClass);
   addRegisterClass(MVT::i16, &X86::GR16RegClass);
-  addRegisterClass(MVT::i32, &X86::GR32RegClass);
+  if (!Subtarget.is16Bit())
+    addRegisterClass(MVT::i32, &X86::GR32RegClass);
   if (Subtarget.is64Bit())
     addRegisterClass(MVT::i64, &X86::GR64RegClass);
 
@@ -64281,8 +64282,8 @@ bool X86TargetLowering::isTypeDesirableForOp(unsigned Opc, EVT VT) const {
     return false;
 
   // i16 instruction encodings are longer and some i16 instructions are slow,
-  // so those are not desirable.
-  if (VT == MVT::i16) {
+  // so those are not desirable — except in 16-bit mode where i16 is native.
+  if (VT == MVT::i16 && !Subtarget.is16Bit()) {
     switch (Opc) {
     default:
       break;
@@ -64364,6 +64365,9 @@ bool X86TargetLowering::IsDesirableToPromoteOp(SDValue Op, EVT &PVT) const {
   // and some i16 instructions are slow.
   // 8-bit multiply-by-constant can usually be expanded to something cheaper
   // using LEA and/or other ALU ops.
+  // In 16-bit mode, i16 IS the native type — don't promote it.
+  if (Subtarget.is16Bit())
+    return false;
   if (VT != MVT::i16 && !Is8BitMulByConstant)
     return false;
 
@@ -64977,6 +64981,24 @@ X86TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
              "Expecting 64, 32 or 16 bit subtarget");
       return std::make_pair(X86::EAX, &X86::GR32_ADRegClass);
 
+    // Specific GPR constraints: in 16-bit mode, return 16-bit registers
+    // to prevent the generic handler from widening to i32.
+    case 'a': case 'b': case 'c': case 'd': case 'S': case 'D':
+      if (Subtarget.is16Bit()) {
+        const struct { char C; unsigned Reg8; unsigned Reg16; } RegMap[] = {
+          {'a', X86::AL, X86::AX}, {'b', X86::BL, X86::BX},
+          {'c', X86::CL, X86::CX}, {'d', X86::DL, X86::DX},
+          {'S', 0,       X86::SI}, {'D', 0,       X86::DI},
+        };
+        for (const auto &M : RegMap) {
+          if (Constraint[0] == M.C) {
+            if (VT == MVT::i8 && M.Reg8)
+              return std::make_pair(M.Reg8, &X86::GR8RegClass);
+            return std::make_pair(M.Reg16, &X86::GR16RegClass);
+          }
+        }
+      }
+      break;
       // TODO: Slight differences here in allocation order and leaving
       // RIP in the class. Do they matter any more here than they do
       // in the normal allocation?
