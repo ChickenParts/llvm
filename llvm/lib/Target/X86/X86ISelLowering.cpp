@@ -179,10 +179,22 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // Set up the register classes.
   addRegisterClass(MVT::i8, &X86::GR8RegClass);
   addRegisterClass(MVT::i16, &X86::GR16RegClass);
-  if (!Subtarget.is16Bit())
-    addRegisterClass(MVT::i32, &X86::GR32RegClass);
+  // In 16-bit mode, i32 is still registered (needed for EFLAGS and inline
+  // asm clobber registers which are typed as i32), but all i32 ALU operations
+  // are marked as Expand so the type legalizer splits them to i16 pairs.
+  addRegisterClass(MVT::i32, &X86::GR32RegClass);
   if (Subtarget.is64Bit())
     addRegisterClass(MVT::i64, &X86::GR64RegClass);
+
+  // In 16-bit mode, expand all i32 arithmetic to i16 pairs.
+  // i32 stays "registered" (for EFLAGS clobbers and inline asm) but
+  // all user-facing operations are expanded.
+  if (Subtarget.is16Bit()) {
+    for (unsigned Op = 0; Op < ISD::BUILTIN_OP_END; ++Op) {
+      if (getOperationAction(Op, MVT::i32) == Legal)
+        setOperationAction(Op, MVT::i32, Expand);
+    }
+  }
 
   for (MVT VT : MVT::integer_valuetypes())
     setLoadExtAction(ISD::SEXTLOAD, VT, MVT::i1, Promote);
