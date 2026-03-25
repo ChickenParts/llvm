@@ -11,6 +11,24 @@
 //===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
+// IA-16 far pointer access intrinsics
+// These implement segmented memory access for 16-bit mode. The segment
+// is loaded into ES and the access uses an ES: segment override.
+let TargetPrefix = "x86" in {
+  // Far loads: llvm.x86.far.load.i16(seg, off) → value
+  def int_x86_far_load_i16 : Intrinsic<[llvm_i16_ty],
+      [llvm_i16_ty, llvm_i16_ty], [IntrReadMem]>;
+  def int_x86_far_load_i8 : Intrinsic<[llvm_i8_ty],
+      [llvm_i16_ty, llvm_i16_ty], [IntrReadMem]>;
+
+  // Far stores: llvm.x86.far.store.i16(seg, off, val)
+  def int_x86_far_store_i16 : Intrinsic<[],
+      [llvm_i16_ty, llvm_i16_ty, llvm_i16_ty], [IntrWriteMem]>;
+  def int_x86_far_store_i8 : Intrinsic<[],
+      [llvm_i16_ty, llvm_i16_ty, llvm_i8_ty], [IntrWriteMem]>;
+}
+
+//===----------------------------------------------------------------------===//
 // Interrupt traps
 let TargetPrefix = "x86" in {  // All intrinsics start with "llvm.x86.".
   def int_x86_int : Intrinsic<[], [llvm_i8_ty], [ImmArg<ArgIndex<0>>]>;
