@@ -146,19 +146,40 @@ mov  dx, cs           ; segment = current CS
 
 ### Type qualifiers
 
-| Syntax | C23 syntax | Effect |
-|---|---|---|
-| `__near` | `[[clang::near]]` | Force pointer to AS2 (data) or AS5 (code) |
-| `__far` | `[[clang::far]]` | Force pointer to AS3 (data) or AS6 (code) |
+`__far` and `__near` are compiler keywords. For compatibility with existing 16-bit code:
+
+| Keyword | Aliases (predefined macros) | C23 syntax | Effect |
+|---|---|---|---|
+| `__near` | `near`, `_near`, `NEAR` | `[[clang::near]]` | Force pointer to AS2 (data) or AS5 (code) |
+| `__far` | `far`, `_far`, `FAR` | `[[clang::far]]` | Force pointer to AS3 (data) or AS6 (code) |
+| `__huge` | `huge`, `_huge`, `HUGE` | `[[clang::huge]]` | Phase 4 — normalized far pointer |
 
 ### Application rules
 
 - `int __far *p` — `p` is a 32-bit far pointer (AS3). `*p` accessed via segment:offset.
 - `void __far func()` — `func` is a far function (AS6). Called via `CALL FAR`, returns via `RETF`.
-- `void (__far *fp)()` — `fp` is a 32-bit far function pointer (AS6).
+- `void (__far *fp)()` — `fp` is a 32-bit far function pointer (AS6). The `__far` goes INSIDE the parentheses with `*`, matching Watcom/MSVC syntax.
 - `int *p` — `p` is default pointer (AS0), size depends on memory model. In small model (Phase 2a default), this is 16-bit near.
 
-### Builtins
+### Multi-declarator behavior
+
+`char __far *a, *b;` — following Watcom/MSVC convention, only `a` is far; `b` uses the default pointer type. To make both far: `char __far *a, __far *b;`. This differs from gcc-ia16's named-address-space approach where both would be far.
+
+### Function pointer near/far matching
+
+The near/far-ness of a function pointer MUST match the function's calling convention. A near pointer to a far function or a far pointer to a near function is diagnosed as an error. This matches Watcom/MSVC/Digital Mars behavior.
+
+### Far pointer arithmetic
+
+Far pointer arithmetic only modifies the OFFSET. The segment is never changed. If offset wraps past 0xFFFF, it wraps to 0x0000 within the same segment. This means a single far pointer can address at most 64K within its segment. Normalized (huge) pointer arithmetic is Phase 4.
+
+### Far pointer comparison
+
+`==` and `!=` compare the raw 32-bit value (segment:offset). Two far pointers with different segment:offset values may point to the same physical address (e.g., 1000:0100 and 1010:0000 both = physical 0x10100). Relational operators (`<`, `>`) compare raw values. This matches Watcom/MSVC.
+
+### Builtins and compatibility macros
+
+Low-level builtins (always available):
 
 | Builtin | Signature | Purpose |
 |---|---|---|
@@ -171,9 +192,17 @@ These map to simple bit manipulation on the i32 far pointer value:
 - `segment(ptr)` = `ptr >> 16`
 - `offset(ptr)` = `ptr & 0xFFFF`
 
+Compatibility macros (provided in `<dos.h>` header, matching Watcom/MSVC/Borland):
+
+```c
+#define MK_FP(seg, off) __builtin_ia16_mkfp((seg), (off))
+#define FP_SEG(p)       __builtin_ia16_segment((p))
+#define FP_OFF(p)       __builtin_ia16_offset((p))
+```
+
 ### Attribute implementation
 
-Define `near` and `far` in `Attr.td` with GNU `__attribute__((near/far))` and C23 `[[clang::near/far]]` spellings. Sema maps them to the correct address space.
+Define `near` and `far` in `Attr.td` with GNU `__attribute__((near/far))` and C23 `[[clang::near/far]]` spellings. Sema maps them to the correct address space. Predefine `far`, `_far`, `near`, `_near` as macros expanding to `__far`/`__near`.
 
 ## Testing
 
