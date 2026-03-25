@@ -1333,6 +1333,27 @@ def : Pat<(i16 (X86Wrapper tconstpool:$dst)),
 def : Pat<(i16 (X86Wrapper tjumptable:$dst)),
           (MOV16ri tjumptable:$dst)>, Requires<[In16BitMode]>;
 
+// IA-16 far pointer access pseudos.
+// These expand to MOV ES, seg + ES:[off] memory access in X86ExpandPseudo.
+let isPseudo = 1, Defs = [ES], mayLoad = 1, hasSideEffects = 0,
+    hasNoSchedulingInfo = 1 in {
+def FAR_LOAD16 : PseudoI<(outs GR16:$dst), (ins GR16:$seg, GR16_ADDR:$off),
+    [(set GR16:$dst, (int_x86_far_load_i16 GR16:$seg, GR16_ADDR:$off))]>,
+    Requires<[In16BitMode]>;
+def FAR_LOAD8 : PseudoI<(outs GR8:$dst), (ins GR16:$seg, GR16_ADDR:$off),
+    [(set GR8:$dst, (int_x86_far_load_i8 GR16:$seg, GR16_ADDR:$off))]>,
+    Requires<[In16BitMode]>;
+}
+let isPseudo = 1, Defs = [ES], mayStore = 1, hasSideEffects = 0,
+    hasNoSchedulingInfo = 1 in {
+def FAR_STORE16 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR16:$val),
+    [(int_x86_far_store_i16 GR16:$seg, GR16_ADDR:$off, GR16:$val)]>,
+    Requires<[In16BitMode]>;
+def FAR_STORE8 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR8:$val),
+    [(int_x86_far_store_i8 GR16:$seg, GR16_ADDR:$off, GR8:$val)]>,
+    Requires<[In16BitMode]>;
+}
+
 // In 16-bit mode, use MOVZX16rr8/rm8 for zero-extending i8 to i16
 // instead of MOVZX32rr8 which produces a 32-bit instruction.
 def : Pat<(i16 (zext GR8:$src)),
