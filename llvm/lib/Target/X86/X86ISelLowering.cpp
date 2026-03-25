@@ -190,10 +190,15 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // i32 stays "registered" (for EFLAGS clobbers and inline asm) but
   // all user-facing operations are expanded.
   if (Subtarget.is16Bit()) {
+    // Expand all i32 operations to i16 pairs for 8086 targets.
     for (unsigned Op = 0; Op < ISD::BUILTIN_OP_END; ++Op) {
       if (getOperationAction(Op, MVT::i32) == Legal)
         setOperationAction(Op, MVT::i32, Expand);
     }
+    // TODO Phase 2a: Far pointer (AS3/AS6) loads will need Custom lowering
+    // for the LES/LDS + ES: access pattern. For now, i32 LOAD stays Expand
+    // which splits into two i16 loads (correct for i32 values, but won't
+    // produce the segment:offset access pattern for far pointers).
   }
 
   for (MVT VT : MVT::integer_valuetypes())
