@@ -1188,6 +1188,19 @@ public:
   BuiltinVaListKind getBuiltinVaListKind() const override {
     return TargetInfo::CharPtrBuiltinVaList;
   }
+  uint64_t getPointerWidthV(LangAS AS) const override {
+    unsigned TargetAS = getTargetAddressSpace(AS);
+    // Far pointer address spaces (AS3=far data, AS6=far code) are 32-bit.
+    if (TargetAS == 3 || TargetAS == 6)
+      return 32;
+    // Huge pointers (AS4) are also 32-bit.
+    if (TargetAS == 4)
+      return 32;
+    return PointerWidth; // 16 for default/near
+  }
+  uint64_t getPointerAlignV(LangAS AS) const override {
+    return getPointerWidthV(AS);
+  }
   llvm::SmallVector<Builtin::InfosShard>
   getTargetBuiltins() const override;
 };

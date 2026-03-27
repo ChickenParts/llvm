@@ -1915,6 +1915,17 @@ void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__SMALL__");
   Builder.defineMacro("__NEAR_DATA__");
   Builder.defineMacro("__NEAR_CODE__");
+  // Near/far pointer qualifiers — map to address spaces.
+  // __far for data pointers = AS3 (32-bit segment:offset)
+  // __near for data pointers = AS2 (16-bit offset only)
+  // TODO: __far on function pointers should be AS6, not AS3.
+  // Full Sema integration needed for proper data/code AS selection.
+  Builder.defineMacro("__far", "__attribute__((address_space(3)))");
+  Builder.defineMacro("__near", "__attribute__((address_space(2)))");
+  Builder.defineMacro("far", "__far");
+  Builder.defineMacro("_far", "__far");
+  Builder.defineMacro("near", "__near");
+  Builder.defineMacro("_near", "__near");
 }
 
 bool IA16TargetInfo::isValidCPUName(StringRef Name) const {
