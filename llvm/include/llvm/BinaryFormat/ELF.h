@@ -325,7 +325,7 @@ enum {
   EM_VE = 251,            // NEC SX-Aurora VE
   EM_CSKY = 252,          // C-SKY 32-bit processor
   EM_LOONGARCH = 258,     // LoongArch
-  EM_IA16 = 0xA116,       // Intel IA-16 (16-bit x86) - vendor-specific
+  EM_IA16 = 0xA116,       // Intel IA-16 (8086/80186/80286)
 };
 
 // Object file classes.
@@ -1048,6 +1048,11 @@ enum {
 // ELF Relocation type for VE.
 enum {
 #include "ELFRelocs/VE.def"
+};
+
+// ELF Relocation types for IA-16 (8086/80186/80286).
+enum {
+#include "ELFRelocs/IA16.def"
 };
 
 // CSKY Specific e_flags
