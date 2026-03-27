@@ -97,6 +97,7 @@ enum {
   S_TLVPPAGE,
   S_TLVPPAGEOFF,
   S_TPOFF,
+  S_SEG16,
 };
 } // namespace X86
 } // namespace llvm

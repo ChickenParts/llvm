@@ -63,6 +63,7 @@ const MCAsmInfo::AtSpecifier atSpecifiers[] = {
     {X86::S_TLVPPAGE, "TLVPPAGE"},
     {X86::S_TLVPPAGEOFF, "TLVPPAGEOFF"},
     {X86::S_TPOFF, "TPOFF"},
+    {X86::S_SEG16, "SEG16"},
 };
 
 void X86MCAsmInfoDarwin::anchor() { }
