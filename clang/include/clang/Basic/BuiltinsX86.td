@@ -5049,3 +5049,18 @@ let Features = "avx512bmm,avx512vl", Attributes = [NoThrow, Const, Constexpr, Re
   def bmacor16x16x16_v16hi : X86Builtin<"_Vector<16, short>(_Vector<16, short>, _Vector<16, short>, _Vector<16, short>)">;
   def bmacxor16x16x16_v16hi : X86Builtin<"_Vector<16, short>(_Vector<16, short>, _Vector<16, short>, _Vector<16, short>)">;
 }
+
+// IA-16 far pointer access builtins
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_far_load_i16 : X86NoPrefixBuiltin<"unsigned short(unsigned short, unsigned short)">;
+  def __builtin_ia16_far_load_i8 : X86NoPrefixBuiltin<"unsigned char(unsigned short, unsigned short)">;
+  def __builtin_ia16_far_store_i16 : X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned short)">;
+  def __builtin_ia16_far_store_i8 : X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned char)">;
+}
+
+// IA-16 far pointer construction/decomposition builtins
+let Attributes = [NoThrow, Const] in {
+  def __builtin_ia16_mkfp : X86NoPrefixBuiltin<"unsigned int(unsigned short, unsigned short)">;
+  def __builtin_ia16_segment : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
+  def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
+}

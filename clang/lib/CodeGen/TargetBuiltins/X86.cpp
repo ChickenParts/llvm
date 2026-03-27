@@ -3229,5 +3229,33 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
         CGM.getIntrinsic(Intrinsic::prefetch, Ops[0]->getType()),
         {Ops[0], llvm::ConstantInt::get(Int32Ty, 0), Ops[1],
          llvm::ConstantInt::get(Int32Ty, 0)});
+
+  // IA-16 far pointer builtins
+  case X86::BI__builtin_ia16_far_load_i16:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_far_load_i16), {Ops[0], Ops[1]});
+  case X86::BI__builtin_ia16_far_load_i8:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_far_load_i8), {Ops[0], Ops[1]});
+  case X86::BI__builtin_ia16_far_store_i16:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_far_store_i16),
+        {Ops[0], Ops[1], Ops[2]});
+  case X86::BI__builtin_ia16_far_store_i8:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_far_store_i8),
+        {Ops[0], Ops[1], Ops[2]});
+  case X86::BI__builtin_ia16_mkfp: {
+    // (seg << 16) | off
+    Value *Seg = Builder.CreateZExt(Ops[0], Int32Ty);
+    Value *Off = Builder.CreateZExt(Ops[1], Int32Ty);
+    return Builder.CreateOr(Builder.CreateShl(Seg, 16), Off);
+  }
+  case X86::BI__builtin_ia16_segment:
+    // ptr >> 16
+    return Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty);
+  case X86::BI__builtin_ia16_offset:
+    // ptr & 0xFFFF
+    return Builder.CreateTrunc(Ops[0], Int16Ty);
   }
 }

@@ -433,7 +433,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     Register Dst = MBBI->getOperand(0).getReg();
     Register Seg = MBBI->getOperand(1).getReg();
     Register Off = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::ES).addReg(Seg);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst)
         .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
     MBB.erase(MBBI);
@@ -443,7 +443,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     Register Dst = MBBI->getOperand(0).getReg();
     Register Seg = MBBI->getOperand(1).getReg();
     Register Off = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::ES).addReg(Seg);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV8rm), Dst)
         .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
     MBB.erase(MBBI);
@@ -453,7 +453,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     Register Seg = MBBI->getOperand(0).getReg();
     Register Off = MBBI->getOperand(1).getReg();
     Register Val = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::ES).addReg(Seg);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr))
         .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
         .addReg(Val);
@@ -464,7 +464,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     Register Seg = MBBI->getOperand(0).getReg();
     Register Off = MBBI->getOperand(1).getReg();
     Register Val = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::ES).addReg(Seg);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV8mr))
         .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
         .addReg(Val);
