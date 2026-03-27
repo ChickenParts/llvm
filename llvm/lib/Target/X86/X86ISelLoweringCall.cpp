@@ -2743,6 +2743,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     auto GA = DAG.getTargetGlobalAddress(ARCFn, dl, PtrVT);
     Ops.insert(Ops.begin() + 1, GA);
     Chain = DAG.getNode(X86ISD::CALL_RVMARKER, dl, NodeTys, Ops);
+  } else if (CallConv == CallingConv::X86_Far16) {
+    Chain = DAG.getNode(X86ISD::FARCALL, dl, NodeTys, Ops);
   } else {
     Chain = DAG.getNode(X86ISD::CALL, dl, NodeTys, Ops);
   }

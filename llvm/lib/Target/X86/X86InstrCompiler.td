@@ -1533,6 +1533,17 @@ def : Pat<(X86call (i16 tglobaladdr:$dst)),
           (CALLpcrel16 tglobaladdr:$dst)>, Requires<[In16BitMode]>;
 def : Pat<(X86call (i16 texternalsym:$dst)),
           (CALLpcrel16 texternalsym:$dst)>, Requires<[In16BitMode]>;
+// Far call patterns for 16-bit mode.
+// Indirect far call through a memory operand containing seg:off.
+def : Pat<(X86farcall (i16 (load addr:$dst))),
+          (FARCALL16m addr:$dst)>, Requires<[In16BitMode]>;
+// Direct far call: emit FARCALL16i with segment=0 and offset=symbol.
+// The linker fills in the correct segment via R_386_SEG16 relocation.
+def : Pat<(X86farcall (i16 tglobaladdr:$dst)),
+          (FARCALL16i tglobaladdr:$dst, 0)>, Requires<[In16BitMode]>;
+def : Pat<(X86farcall (i16 texternalsym:$dst)),
+          (FARCALL16i texternalsym:$dst, 0)>, Requires<[In16BitMode]>;
+
 def : Pat<(X86call (i32 tglobaladdr:$dst)),
           (CALLpcrel32 tglobaladdr:$dst)>;
 def : Pat<(X86call (i32 texternalsym:$dst)),
