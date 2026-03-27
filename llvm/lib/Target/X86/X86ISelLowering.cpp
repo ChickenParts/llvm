@@ -327,6 +327,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   }
 
   // Handle address space casts between mixed sized pointers.
+  setOperationAction(ISD::ADDRSPACECAST, MVT::i16, Custom);
   setOperationAction(ISD::ADDRSPACECAST, MVT::i32, Custom);
   setOperationAction(ISD::ADDRSPACECAST, MVT::i64, Custom);
 
@@ -34540,7 +34541,27 @@ static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
   assert(SrcAS != N->getDestAddressSpace() &&
          "addrspacecast must be between different address spaces");
 
-  if (SrcAS == X86AS::PTR32_UPTR && DstVT == MVT::i64) {
+  unsigned DstAS = N->getDestAddressSpace();
+
+  // IA-16: near (i16) → far (i32) conversion.
+  // Synthesize segment from DS (data) or CS (code), keep offset.
+  if (Src.getValueType() == MVT::i16 && DstVT == MVT::i32 &&
+      (DstAS == 3 || DstAS == 6)) {
+    // Read the current segment register (DS for data, CS for code)
+    unsigned SegReg = (DstAS == 6) ? X86::CS : X86::DS;
+    SDValue Seg = DAG.getCopyFromReg(DAG.getEntryNode(), dl, SegReg, MVT::i16);
+    // Build i32 as a pair of i16: lo=offset, hi=segment
+    Op = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Src, Seg);
+  }
+  // IA-16: far (i32) → near (i16) conversion.
+  // Drop segment, keep offset (extract low 16 bits).
+  else if (Src.getValueType() == MVT::i32 && DstVT == MVT::i16 &&
+           (SrcAS == 3 || SrcAS == 6)) {
+    Op = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Src,
+                     DAG.getIntPtrConstant(0, dl));
+  }
+  // Existing x86 address space casts (ptr32↔ptr64).
+  else if (SrcAS == X86AS::PTR32_UPTR && DstVT == MVT::i64) {
     Op = DAG.getNode(ISD::ZERO_EXTEND, dl, DstVT, Src);
   } else if (DstVT == MVT::i64) {
     Op = DAG.getNode(ISD::SIGN_EXTEND, dl, DstVT, Src);
