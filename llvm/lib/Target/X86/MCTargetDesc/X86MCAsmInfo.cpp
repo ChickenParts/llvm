@@ -64,6 +64,7 @@ constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> AtSpecifierDefs[] = {
     {{"TLVPPAGE"}, X86::S_TLVPPAGE},
     {{"TLVPPAGEOFF"}, X86::S_TLVPPAGEOFF},
     {{"TPOFF"}, X86::S_TPOFF},
+    {{"SEG16"}, X86::S_SEG16},
 };
 constexpr auto atSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 

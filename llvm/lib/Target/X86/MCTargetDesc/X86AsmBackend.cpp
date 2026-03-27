@@ -1271,6 +1271,18 @@ public:
   }
 };
 
+class ELFX86_IA16AsmBackend : public ELFX86AsmBackend {
+public:
+  ELFX86_IA16AsmBackend(const Target &T, uint8_t OSABI,
+                        const MCSubtargetInfo &STI)
+    : ELFX86AsmBackend(T, OSABI, STI) {}
+
+  std::unique_ptr<MCObjectTargetWriter>
+  createObjectTargetWriter() const override {
+    return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI, ELF::EM_IA16);
+  }
+};
+
 class ELFX86_64AsmBackend : public ELFX86AsmBackend {
 public:
   ELFX86_64AsmBackend(const Target &T, uint8_t OSABI,
@@ -1685,6 +1697,9 @@ MCAsmBackend *llvm::createX86_32AsmBackend(const Target &T,
 
   if (TheTriple.isOSIAMCU())
     return new ELFX86_IAMCUAsmBackend(T, OSABI, STI);
+
+  if (TheTriple.getArch() == Triple::ia16)
+    return new ELFX86_IA16AsmBackend(T, OSABI, STI);
 
   return new ELFX86_32AsmBackend(T, OSABI, STI);
 }

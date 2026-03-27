@@ -325,6 +325,7 @@ enum {
   EM_VE = 251,            // NEC SX-Aurora VE
   EM_CSKY = 252,          // C-SKY 32-bit processor
   EM_LOONGARCH = 258,     // LoongArch
+  EM_IA16 = 0xA116,       // Intel IA-16 (16-bit x86) - vendor-specific
 };
 
 // Object file classes.
@@ -402,6 +403,11 @@ enum {
 // i386 relocations.
 enum {
 #include "ELFRelocs/i386.def"
+};
+
+// IA-16 relocations.
+enum {
+#include "ELFRelocs/IA16.def"
 };
 
 // ELF Relocation types for PPC32

@@ -52,10 +52,11 @@ protected:
 X86ELFObjectWriter::X86ELFObjectWriter(bool IsELF64, uint8_t OSABI,
                                        uint16_t EMachine)
     : MCELFObjectTargetWriter(IsELF64, OSABI, EMachine,
-                              // Only i386 and IAMCU use Rel instead of RelA.
+                              // i386, IAMCU, and IA-16 use Rel instead of RelA.
                               /*HasRelocationAddend*/
                               (EMachine != ELF::EM_386) &&
-                                  (EMachine != ELF::EM_IAMCU)) {}
+                                  (EMachine != ELF::EM_IAMCU) &&
+                                  (EMachine != ELF::EM_IA16)) {}
 
 static X86_64RelType getType64(MCFixupKind Kind, X86::Specifier &Specifier,
                                bool &IsPCRel) {
@@ -359,6 +360,33 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
   X86_64RelType Type = getType64(Kind, Specifier, IsPCRel);
   if (getEMachine() == ELF::EM_X86_64)
     return getRelocType64(Fixup.getLoc(), Specifier, Type, IsPCRel, Kind);
+
+  // IA-16 relocations.
+  if (getEMachine() == ELF::EM_IA16) {
+    switch (Specifier) {
+    case X86::S_SEG16:
+      return ELF::R_IA16_SEG16;
+    default:
+      break;
+    }
+    switch (Type) {
+    case RT64_NONE:
+      return ELF::R_IA16_NONE;
+    case RT64_16:
+      return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+    case RT64_32:
+    case RT64_32S:
+      // 32-bit fixups in 16-bit mode shouldn't happen, but fall through
+      // to 16-bit relocation.
+      return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+    case RT64_64:
+      reportError(Fixup.getLoc(), "unsupported relocation type for IA-16");
+      return ELF::R_IA16_NONE;
+    case RT64_8:
+      reportError(Fixup.getLoc(), "unsupported 8-bit relocation for IA-16");
+      return ELF::R_IA16_NONE;
+    }
+  }
 
   assert((getEMachine() == ELF::EM_386 || getEMachine() == ELF::EM_IAMCU) &&
          "Unsupported ELF machine type.");
