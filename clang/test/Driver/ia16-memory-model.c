@@ -1,0 +1,43 @@
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=tiny -dM -E %s | FileCheck --check-prefix=TINY %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=small -dM -E %s | FileCheck --check-prefix=SMALL %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=medium -dM -E %s | FileCheck --check-prefix=MEDIUM %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=compact -dM -E %s | FileCheck --check-prefix=COMPACT %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=large -dM -E %s | FileCheck --check-prefix=LARGE %s
+// RUN: %clang -target ia16-unknown-elf -dM -E %s | FileCheck --check-prefix=DEFAULT %s
+
+// TINY: #define __NEAR_CODE__ 1
+// TINY: #define __NEAR_DATA__ 1
+// TINY: #define __TINY__ 1
+// TINY-NOT: #define __SMALL__
+// TINY-NOT: #define __FAR_CODE__
+// TINY-NOT: #define __FAR_DATA__
+
+// SMALL: #define __NEAR_CODE__ 1
+// SMALL: #define __NEAR_DATA__ 1
+// SMALL: #define __SMALL__ 1
+// SMALL-NOT: #define __TINY__
+// SMALL-NOT: #define __FAR_CODE__
+// SMALL-NOT: #define __FAR_DATA__
+
+// MEDIUM: #define __FAR_CODE__ 1
+// MEDIUM: #define __MEDIUM__ 1
+// MEDIUM: #define __NEAR_DATA__ 1
+// MEDIUM-NOT: #define __NEAR_CODE__
+// MEDIUM-NOT: #define __FAR_DATA__
+
+// COMPACT: #define __COMPACT__ 1
+// COMPACT: #define __FAR_DATA__ 1
+// COMPACT: #define __NEAR_CODE__ 1
+// COMPACT-NOT: #define __NEAR_DATA__
+// COMPACT-NOT: #define __FAR_CODE__
+
+// LARGE: #define __FAR_CODE__ 1
+// LARGE: #define __FAR_DATA__ 1
+// LARGE: #define __LARGE__ 1
+// LARGE-NOT: #define __NEAR_CODE__
+// LARGE-NOT: #define __NEAR_DATA__
+
+// Default should be small model
+// DEFAULT: #define __NEAR_CODE__ 1
+// DEFAULT: #define __NEAR_DATA__ 1
+// DEFAULT: #define __SMALL__ 1

@@ -110,6 +110,10 @@ public:
   // code model.
   std::string CodeModel;
 
+  /// If given, the IA-16 segmented memory model (tiny, small, medium,
+  /// compact, large).
+  std::string IA16MemoryModel;
+
   // The large data threshold used for certain code models on certain
   // architectures.
   uint64_t LargeDataThreshold;

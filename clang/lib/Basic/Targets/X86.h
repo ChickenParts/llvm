@@ -1139,7 +1139,7 @@ public:
     LongDoubleFormat = &llvm::APFloat::IEEEquad();
   }
 };
-// IA-16 generic target (8086/80186/80286 small model)
+// IA-16 generic target (8086/80186/80286)
 class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
 public:
   IA16TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)

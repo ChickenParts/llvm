@@ -1912,9 +1912,46 @@ void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__ia16__");
   Builder.defineMacro("__IA16__");
   Builder.defineMacro("__8086__");
-  Builder.defineMacro("__SMALL__");
-  Builder.defineMacro("__NEAR_DATA__");
-  Builder.defineMacro("__NEAR_CODE__");
+
+  // Memory model macros based on -mmemory-model= flag
+  StringRef MemModel = getTargetOpts().IA16MemoryModel;
+  if (MemModel.empty() || MemModel == "small")
+    MemModel = "small";
+
+  bool FarCode = false;
+  bool FarData = false;
+
+  if (MemModel == "tiny") {
+    Builder.defineMacro("__TINY__");
+  } else if (MemModel == "small") {
+    Builder.defineMacro("__SMALL__");
+  } else if (MemModel == "medium") {
+    Builder.defineMacro("__MEDIUM__");
+    FarCode = true;
+  } else if (MemModel == "compact") {
+    Builder.defineMacro("__COMPACT__");
+    FarData = true;
+  } else if (MemModel == "large") {
+    Builder.defineMacro("__LARGE__");
+    FarCode = true;
+    FarData = true;
+  } else {
+    // Unknown model, default to small
+    Builder.defineMacro("__SMALL__");
+  }
+
+  // Code pointer size macros
+  if (FarCode)
+    Builder.defineMacro("__FAR_CODE__");
+  else
+    Builder.defineMacro("__NEAR_CODE__");
+
+  // Data pointer size macros
+  if (FarData)
+    Builder.defineMacro("__FAR_DATA__");
+  else
+    Builder.defineMacro("__NEAR_DATA__");
+
   // Near/far pointer qualifiers — map to address spaces.
   // __far for data pointers = AS3 (32-bit segment:offset)
   // __near for data pointers = AS2 (16-bit offset only)
