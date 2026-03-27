@@ -1885,6 +1885,8 @@ void IA16TargetInfo::fillValidCPUList(
 
 llvm::SmallVector<Builtin::InfosShard>
 IA16TargetInfo::getTargetBuiltins() const {
-  // IA-16 has no target-specific builtins for MVP.
-  return {};
+  return {
+      {&X86::BuiltinStrings, X86::BuiltinInfos},
+      {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
+  };
 }

@@ -5056,3 +5056,18 @@ let Features = "avx10.2", Attributes = [NoThrow, Const, RequiredVectorWidth<256>
 let Features = "avx10.2", Attributes = [NoThrow, Const, RequiredVectorWidth<512>] in {
   def vgetmantbf16512_mask : X86Builtin<"_Vector<32, __bf16>(_Vector<32, __bf16>, _Constant int, _Vector<32, __bf16>, unsigned int)">;
 }
+
+// IA-16 far pointer access builtins
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_far_load_i16 : X86NoPrefixBuiltin<"unsigned short(unsigned short, unsigned short)">;
+  def __builtin_ia16_far_load_i8 : X86NoPrefixBuiltin<"unsigned char(unsigned short, unsigned short)">;
+  def __builtin_ia16_far_store_i16 : X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned short)">;
+  def __builtin_ia16_far_store_i8 : X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned char)">;
+}
+
+// IA-16 far pointer construction/decomposition builtins
+let Attributes = [NoThrow, Const] in {
+  def __builtin_ia16_mkfp : X86NoPrefixBuiltin<"unsigned int(unsigned short, unsigned short)">;
+  def __builtin_ia16_segment : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
+  def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
+}
