@@ -245,6 +245,13 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
       setOperationAction(ShiftOp           , MVT::i64  , ShiftDoubleAction);
   }
 
+  // On pre-386 in 16-bit mode, SHLD/SHRD don't exist, so expand FSHL/FSHR
+  // to the generic shift+or+select sequence instead.
+  if (!Subtarget.hasISA386() && Subtarget.is16Bit()) {
+    setOperationAction(ISD::FSHL, MVT::i16, Expand);
+    setOperationAction(ISD::FSHR, MVT::i16, Expand);
+  }
+
   if (!Subtarget.useSoftFloat()) {
     // Promote all UINT_TO_FP to larger SINT_TO_FP's, as X86 doesn't have this
     // operation.
@@ -483,6 +490,14 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   }
   for (auto VT : { MVT::i8, MVT::i16, MVT::i32, MVT::i64 }) {
     if (VT == MVT::i64 && !Subtarget.is64Bit())
+      continue;
+    // In 16-bit mode, i32 is not a legal type — the type legalizer splits it
+    // into i16 pairs.  Don't mark SELECT/SETCC as Custom for i32 because the
+    // custom lowering creates X86ISD nodes (SUB, CMP, CMOV) that produce i32
+    // results, which the type legalizer cannot handle.  Instead, let the
+    // generic type legalizer expand i32 SETCC/SELECT via
+    // ExpandIntOp_SETCC / SplitRes_Select before operation legalization.
+    if (VT == MVT::i32 && Subtarget.is16Bit())
       continue;
     setOperationAction(ISD::SELECT, VT, Custom);
     setOperationAction(ISD::SETCC,  VT, Custom);
@@ -39038,6 +39053,112 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case X86::CMOV_VK32:
   case X86::CMOV_VK64:
     return EmitLoweredSelect(MI, BB);
+
+  case X86::SETCC_IA16: {
+    // Expand SETcc pseudo for pre-386 16-bit mode into a branch sequence:
+    //   ThisMBB:
+    //     JCC_1 SinkMBB, CC
+    //   FalseMBB:
+    //     (fallthrough)
+    //   SinkMBB:
+    //     dst = PHI(1, ThisMBB, 0, FalseMBB)
+    const BasicBlock *LLVM_BB = BB->getBasicBlock();
+    MachineBasicBlock *FalseMBB = MF->CreateMachineBasicBlock(LLVM_BB);
+    MachineBasicBlock *SinkMBB = MF->CreateMachineBasicBlock(LLVM_BB);
+
+    MachineFunction::iterator It = ++BB->getIterator();
+    MF->insert(It, FalseMBB);
+    MF->insert(It, SinkMBB);
+
+    unsigned CallFrameSize = TII->getCallFrameSizeAt(MI);
+    FalseMBB->setCallFrameSize(CallFrameSize);
+    SinkMBB->setCallFrameSize(CallFrameSize);
+
+    // Transfer the remainder of BB and its successor edges to SinkMBB.
+    SinkMBB->splice(SinkMBB->end(), BB,
+                    std::next(MachineBasicBlock::iterator(MI)), BB->end());
+    SinkMBB->transferSuccessorsAndUpdatePHIs(BB);
+
+    BB->addSuccessor(SinkMBB);
+    BB->addSuccessor(FalseMBB);
+    FalseMBB->addSuccessor(SinkMBB);
+
+    X86::CondCode CC = X86::CondCode(MI.getOperand(1).getImm());
+    BuildMI(BB, MIMD, TII->get(X86::JCC_1)).addMBB(SinkMBB).addImm(CC);
+
+    // Materialize 0 and 1 constants.
+    Register DstReg = MI.getOperand(0).getReg();
+    Register ZeroReg = MF->getRegInfo().createVirtualRegister(&X86::GR8RegClass);
+    Register OneReg = MF->getRegInfo().createVirtualRegister(&X86::GR8RegClass);
+
+    // In FalseMBB: result is 0 (condition was false).
+    BuildMI(*FalseMBB, FalseMBB->end(), MIMD, TII->get(X86::MOV8ri), ZeroReg)
+        .addImm(0);
+
+    // BB already jumped to SinkMBB if condition was true, so the "true" value
+    // comes from BB. We materialize 1 before the branch.
+    BuildMI(*BB, BB->getFirstTerminator(), MIMD, TII->get(X86::MOV8ri), OneReg)
+        .addImm(1);
+
+    // Create PHI in SinkMBB.
+    BuildMI(*SinkMBB, SinkMBB->begin(), MIMD, TII->get(X86::PHI), DstReg)
+        .addReg(OneReg)
+        .addMBB(BB)
+        .addReg(ZeroReg)
+        .addMBB(FalseMBB);
+
+    MI.eraseFromParent();
+    return SinkMBB;
+  }
+
+  case X86::MOVZX16rr8_PSEUDO: {
+    // Expand zero-extend i8→i16 for pre-386: xor %dst, %dst + mov %src, %dstL
+    // Since we can't easily access sub-registers at this point, use:
+    // mov $0, %tmpHi; INSERT_SUBREG to combine. Actually, simpler:
+    // Just use XOR16rr to zero dst, then use a COPY to the low byte.
+    // But XOR clobbers flags. Let's use MOV8ri to zero the high byte.
+    //
+    // Actually the simplest: use a 16-bit immediate move with the value.
+    // But we don't know the value at this point (it's a register).
+    //
+    // Best approach: use two steps:
+    // 1. XOR16rr dst, dst (to zero the register) — but clobbers EFLAGS
+    // 2. Copy src into the low byte of dst
+    //
+    // Since this pseudo uses custom inserter (not expand pseudo), EFLAGS
+    // clobbering is OK as the register allocator hasn't run yet and
+    // the DAG already models EFLAGS correctly.
+    Register DstReg = MI.getOperand(0).getReg();
+    Register SrcReg = MI.getOperand(1).getReg();
+
+    // Zero the destination.
+    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV16ri), DstReg).addImm(0);
+    // Insert the source byte into the low byte of dst.
+    BuildMI(*BB, MI, MIMD, TII->get(X86::INSERT_SUBREG), DstReg)
+        .addReg(DstReg)
+        .addReg(SrcReg)
+        .addImm(X86::sub_8bit);
+
+    MI.eraseFromParent();
+    return BB;
+  }
+
+  case X86::MOVSX16rr8_PSEUDO: {
+    // Expand sign-extend i8→i16 for pre-386: copy to AL, then CBW.
+    // CBW sign-extends AL into AX.
+    Register DstReg = MI.getOperand(0).getReg();
+    Register SrcReg = MI.getOperand(1).getReg();
+
+    // Copy source to AL.
+    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), X86::AL).addReg(SrcReg);
+    // CBW: sign-extend AL → AX.
+    BuildMI(*BB, MI, MIMD, TII->get(X86::CBW));
+    // Copy AX to destination.
+    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg).addReg(X86::AX);
+
+    MI.eraseFromParent();
+    return BB;
+  }
 
   case X86::FP80_ADDr:
   case X86::FP80_ADDm32: {
