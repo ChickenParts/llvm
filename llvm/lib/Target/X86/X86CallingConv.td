@@ -1132,6 +1132,9 @@ let Entry = 1 in
 def CC_X86 : CallingConv<[
   CCIfCC<"CallingConv::Intel_OCL_BI", CCDelegateTo<CC_Intel_OCL_BI>>,
   CCIfSubtarget<"is64Bit()", CCDelegateTo<CC_X86_64>>,
+  // X86_Far16 uses the same arg layout as CC_IA16 (near cdecl).
+  // The 4-byte far return address is handled by frame lowering.
+  CCIfCC<"CallingConv::X86_Far16", CCDelegateTo<CC_IA16>>,
   CCIfSubtarget<"is16Bit()", CCDelegateTo<CC_IA16>>,
   CCDelegateTo<CC_X86_32>
 ]>;

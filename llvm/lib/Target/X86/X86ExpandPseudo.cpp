@@ -475,12 +475,16 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     // Adjust stack to erase error code
     int64_t StackAdj = MBBI->getOperand(0).getImm();
     MachineInstrBuilder MIB;
+    bool IsFarCall = MBB.getParent()->getFunction().getCallingConv() ==
+                     CallingConv::X86_Far16;
     auto getRetOpcode = [&]() {
+      if (IsFarCall && STI->is16Bit()) return X86::LRET16;
       if (STI->is64Bit()) return X86::RET64;
       if (STI->is16Bit()) return X86::RET16;
       return X86::RET32;
     };
     auto getRetIOpcode = [&]() {
+      if (IsFarCall && STI->is16Bit()) return X86::LRETI16;
       if (STI->is64Bit()) return X86::RETI64;
       if (STI->is16Bit()) return X86::RETI16;
       return X86::RETI32;
