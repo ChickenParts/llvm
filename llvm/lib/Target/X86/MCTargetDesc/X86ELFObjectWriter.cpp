@@ -363,6 +363,7 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
 
   // IA-16 relocations.
   if (getEMachine() == ELF::EM_IA16) {
+    // Check for segment relocation specifier first.
     switch (Specifier) {
     case X86::S_SEG16:
       return ELF::R_IA16_SEG16;
@@ -374,16 +375,12 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       return ELF::R_IA16_NONE;
     case RT64_16:
       return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+    case RT64_8:
+      return IsPCRel ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
     case RT64_32:
     case RT64_32S:
-      // 32-bit fixups in 16-bit mode shouldn't happen, but fall through
-      // to 16-bit relocation.
-      return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
     case RT64_64:
       reportError(Fixup.getLoc(), "unsupported relocation type for IA-16");
-      return ELF::R_IA16_NONE;
-    case RT64_8:
-      reportError(Fixup.getLoc(), "unsupported 8-bit relocation for IA-16");
       return ELF::R_IA16_NONE;
     }
   }

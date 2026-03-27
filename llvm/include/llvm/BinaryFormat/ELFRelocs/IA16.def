@@ -1,4 +1,3 @@
-
 #ifndef ELF_RELOC
 #error "ELF_RELOC must be defined"
 #endif
@@ -8,3 +7,5 @@ ELF_RELOC(R_IA16_16,       1)
 ELF_RELOC(R_IA16_SEG16,    2)
 ELF_RELOC(R_IA16_OFF16,    3)
 ELF_RELOC(R_IA16_PC16,     4)
+ELF_RELOC(R_IA16_8,        5)
+ELF_RELOC(R_IA16_PC8,      6)

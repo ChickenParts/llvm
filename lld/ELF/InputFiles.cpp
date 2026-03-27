@@ -1774,6 +1774,8 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
     return EM_MIPS;
   case Triple::msp430:
     return EM_MSP430;
+  case Triple::ia16:
+    return EM_IA16;
   case Triple::ppc:
   case Triple::ppcle:
     return EM_PPC;
