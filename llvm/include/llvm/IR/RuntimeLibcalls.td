@@ -3421,6 +3421,11 @@ def X86_64SystemLibrary
     : SystemRuntimeLibrary<isX86_64,
       (add X86CommonLibcalls, Int128RTLibcalls)>;
 
+def isIA16 : RuntimeLibcallPredicate<"TT.getArch() == Triple::ia16">;
+def IA16SystemLibrary
+    : SystemRuntimeLibrary<isIA16,
+      (add DefaultRuntimeLibcallImpls)>;
+
 //===----------------------------------------------------------------------===//
 // XCore Runtime Libcalls
 //===----------------------------------------------------------------------===//
