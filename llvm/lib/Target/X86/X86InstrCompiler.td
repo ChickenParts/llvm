@@ -1354,17 +1354,35 @@ def FAR_STORE8 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR8:$val),
     Requires<[In16BitMode]>;
 }
 
-// In 16-bit mode, use MOVZX16rr8/rm8 for zero-extending i8 to i16
+// In 16-bit mode with 386+, use MOVZX16rr8/rm8 for zero-extending i8 to i16
 // instead of MOVZX32rr8 which produces a 32-bit instruction.
 def : Pat<(i16 (zext GR8:$src)),
-          (MOVZX16rr8 GR8:$src)>, Requires<[In16BitMode]>;
+          (MOVZX16rr8 GR8:$src)>, Requires<[In16BitMode, Has386]>;
 def : Pat<(i16 (zextloadi16i8 addr:$src)),
-          (MOVZX16rm8 addr:$src)>, Requires<[In16BitMode]>;
+          (MOVZX16rm8 addr:$src)>, Requires<[In16BitMode, Has386]>;
 // Also sign-extend
 def : Pat<(i16 (sext GR8:$src)),
-          (MOVSX16rr8 GR8:$src)>, Requires<[In16BitMode]>;
+          (MOVSX16rr8 GR8:$src)>, Requires<[In16BitMode, Has386]>;
 def : Pat<(i16 (sextloadi16i8 addr:$src)),
-          (MOVSX16rm8 addr:$src)>, Requires<[In16BitMode]>;
+          (MOVSX16rm8 addr:$src)>, Requires<[In16BitMode, Has386]>;
+
+// Pre-386 16-bit mode: expand MOVZX/MOVSX via pseudos that get lowered
+// in EmitInstrWithCustomInserter.
+let usesCustomInserter = 1, hasNoSchedulingInfo = 1 in {
+def MOVZX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
+    [(set GR16:$dst, (zext GR8:$src))]>,
+    Requires<[In16BitMode, No386]>;
+def MOVSX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
+    [(set GR16:$dst, (sext GR8:$src))]>,
+    Requires<[In16BitMode, No386]>;
+}
+
+// SETcc pseudo for pre-386 16-bit mode.
+// Expands to a branch sequence: mov $0 / jCC / mov $1 / PHI at join point.
+let usesCustomInserter = 1, hasNoSchedulingInfo = 1, Uses = [EFLAGS] in
+def SETCC_IA16 : PseudoI<(outs GR8:$dst), (ins ccode:$cond),
+    [(set GR8:$dst, (X86setcc timm:$cond, EFLAGS))]>,
+    Requires<[In16BitMode, No386]>;
 
 // In kernel code model, we can get the address of a label
 // into a register with 'movq'.  FIXME: This is a hack, the 'imm' predicate of
@@ -1606,7 +1624,14 @@ def : Pat<(extloadi64i16 addr:$src),
 // anyext. Define these to do an explicit zero-extend to
 // avoid partial-register updates.
 def : Pat<(i16 (anyext GR8 :$src)), (EXTRACT_SUBREG
-                                     (MOVZX32rr8 GR8 :$src), sub_16bit)>;
+                                     (MOVZX32rr8 GR8 :$src), sub_16bit)>,
+      Requires<[Not16BitMode]>;
+// In 16-bit mode with 386+, anyext i8→i16 via MOVZX16rr8.
+def : Pat<(i16 (anyext GR8 :$src)), (MOVZX16rr8 GR8 :$src)>,
+      Requires<[In16BitMode, Has386]>;
+// In 16-bit mode without 386, anyext i8→i16 via pseudo.
+def : Pat<(i16 (anyext GR8 :$src)), (MOVZX16rr8_PSEUDO GR8 :$src)>,
+      Requires<[In16BitMode, No386]>;
 def : Pat<(i32 (anyext GR8 :$src)), (MOVZX32rr8  GR8 :$src)>;
 
 // Except for i16 -> i32 since isel expect i16 ops to be promoted to i32.
@@ -1844,7 +1869,14 @@ def : Pat<(and GR32:$src1, 0xff),
 // r & (2^8-1) ==> movz
 def : Pat<(and GR16:$src1, 0xff),
            (EXTRACT_SUBREG (MOVZX32rr8 (EXTRACT_SUBREG GR16:$src1, sub_8bit)),
-             sub_16bit)>;
+             sub_16bit)>,
+      Requires<[Not16BitMode]>;
+def : Pat<(and GR16:$src1, 0xff),
+           (MOVZX16rr8 (EXTRACT_SUBREG GR16:$src1, sub_8bit))>,
+      Requires<[In16BitMode, Has386]>;
+def : Pat<(and GR16:$src1, 0xff),
+           (MOVZX16rr8_PSEUDO (EXTRACT_SUBREG GR16:$src1, sub_8bit))>,
+      Requires<[In16BitMode, No386]>;
 
 // r & (2^32-1) ==> movz
 def : Pat<(and GR64:$src, 0x00000000FFFFFFFF),
@@ -1909,15 +1941,19 @@ def : Pat<(sext_inreg GR64:$src, i16),
 def : Pat<(sext_inreg GR64:$src, i8),
           (MOVSX64rr8 (EXTRACT_SUBREG GR64:$src, sub_8bit))>;
 
-// sext, sext_load, zext, zext_load
+// sext, sext_load, zext, zext_load (32-bit mode only; 16-bit uses dedicated patterns above)
 def: Pat<(i16 (sext GR8:$src)),
-          (EXTRACT_SUBREG (MOVSX32rr8 GR8:$src), sub_16bit)>;
+          (EXTRACT_SUBREG (MOVSX32rr8 GR8:$src), sub_16bit)>,
+     Requires<[Not16BitMode]>;
 def: Pat<(sextloadi16i8 addr:$src),
-          (EXTRACT_SUBREG (MOVSX32rm8 addr:$src), sub_16bit)>;
+          (EXTRACT_SUBREG (MOVSX32rm8 addr:$src), sub_16bit)>,
+     Requires<[Not16BitMode]>;
 def: Pat<(i16 (zext GR8:$src)),
-          (EXTRACT_SUBREG (MOVZX32rr8 GR8:$src), sub_16bit)>;
+          (EXTRACT_SUBREG (MOVZX32rr8 GR8:$src), sub_16bit)>,
+     Requires<[Not16BitMode]>;
 def: Pat<(zextloadi16i8 addr:$src),
-          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>;
+          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>,
+     Requires<[Not16BitMode]>;
 
 // trunc patterns
 def : Pat<(i16 (trunc GR32:$src)),

@@ -212,6 +212,9 @@ def In16BitMode  : Predicate<"Subtarget->is16Bit()">,
                              AssemblerPredicate<(all_of Is16Bit), "16-bit mode">;
 def Not16BitMode : Predicate<"!Subtarget->is16Bit()">,
                              AssemblerPredicate<(all_of (not Is16Bit)), "Not 16-bit mode">;
+def Has186       : Predicate<"Subtarget->hasISA186()">;
+def Has386       : Predicate<"Subtarget->hasISA386()">;
+def No386        : Predicate<"!Subtarget->hasISA386()">;
 def In32BitMode  : Predicate<"Subtarget->is32Bit()">,
                              AssemblerPredicate<(all_of Is32Bit), "32-bit mode">;
 def IsWin64      : Predicate<"Subtarget->isTargetWin64()">;

@@ -28,6 +28,13 @@ def Is16Bit : SubtargetFeature<"16bit-mode", "Is16Bit", "true",
 def IsX32 : SubtargetFeature<"x32", "IsX32", "true",
                              "64-bit with ILP32 programming model (e.g. x32 ABI)">;
 
+// ISA generation features for pre-386 targets.
+def Feature186 : SubtargetFeature<"isa-186", "HasISA186", "true",
+                                  "80186+ instructions (PUSH imm, ENTER/LEAVE, etc.)">;
+def Feature386 : SubtargetFeature<"isa-386", "HasISA386", "true",
+                                  "80386+ instructions (SETcc, MOVZX, SHLD/SHRD, etc.)",
+                                  [Feature186]>;
+
 //===----------------------------------------------------------------------===//
 // X86 Subtarget ISA features
 //===----------------------------------------------------------------------===//
@@ -961,7 +968,7 @@ def ProcessorFeatures {
   // x86-64 micro-architecture levels: x86-64 and x86-64-v[234]
   list<SubtargetFeature> X86_64V1Features = [
     FeatureX87, FeatureCX8, FeatureCMOV, FeatureMMX, FeatureSSE2,
-    FeatureFXSR, FeatureNOPL, FeatureX86_64,
+    FeatureFXSR, FeatureNOPL, FeatureX86_64, Feature386,
   ];
   list<SubtargetFeature> X86_64V1Tuning = [
     TuningMacroFusion,
@@ -1322,7 +1329,8 @@ def ProcessorFeatures {
                                          FeatureX86_64,
                                          FeatureCX16,
                                          FeatureMOVBE,
-                                         FeatureLAHFSAHF64];
+                                         FeatureLAHFSAHF64,
+                                         Feature386];
   list<SubtargetFeature> AtomTuning = [ProcIntelAtom,
                                        TuningSlowUAMem16,
                                        TuningLEAForSP,
@@ -1522,7 +1530,8 @@ def ProcessorFeatures {
                                         FeatureBMI,
                                         FeatureBMI2,
                                         FeatureFMA,
-                                        FeaturePRFCHW];
+                                        FeaturePRFCHW,
+                                        Feature386];
   list<SubtargetFeature> KNLTuning = [TuningSlowDivide64,
                                       TuningSlow3OpsLEA,
                                       TuningSlowIncDec,
@@ -1547,7 +1556,8 @@ def ProcessorFeatures {
                                               FeaturePOPCNT,
                                               FeatureLAHFSAHF64,
                                               FeatureCMOV,
-                                              FeatureX86_64];
+                                              FeatureX86_64,
+                                              Feature386];
   list<SubtargetFeature> BarcelonaTuning = [TuningFastScalarShiftMasks,
                                             TuningSlowDivide64,
                                             TuningSlowSHLD,
@@ -1568,7 +1578,8 @@ def ProcessorFeatures {
                                            FeaturePRFCHW,
                                            FeatureLZCNT,
                                            FeaturePOPCNT,
-                                           FeatureLAHFSAHF64];
+                                           FeatureLAHFSAHF64,
+                                           Feature386];
   list<SubtargetFeature> BtVer1Tuning = [TuningFast15ByteNOP,
                                          TuningFastScalarShiftMasks,
                                          TuningFastVectorShiftMasks,
@@ -1620,7 +1631,8 @@ def ProcessorFeatures {
                                            FeaturePOPCNT,
                                            FeatureXSAVE,
                                            FeatureLWP,
-                                           FeatureLAHFSAHF64];
+                                           FeatureLAHFSAHF64,
+                                           Feature386];
   list<SubtargetFeature> BdVer1Tuning = [TuningSlowSHLD,
                                          TuningSlowDivide64,
                                          TuningFast11ByteNOP,
@@ -1695,7 +1707,8 @@ def ProcessorFeatures {
                                        FeatureXSAVE,
                                        FeatureXSAVEC,
                                        FeatureXSAVEOPT,
-                                       FeatureXSAVES];
+                                       FeatureXSAVES,
+                                       Feature386];
   list<SubtargetFeature> ZNTuning = [TuningFastLZCNT,
                                      TuningFastBEXTR,
                                      TuningFast15ByteNOP,
@@ -1898,7 +1911,7 @@ class ProcModel<string Name, SchedMachineModel Model,
 // most common X86 processors. The tunings might be changed over time. It is
 // recommended to use "tune-cpu"="x86-64" in function attribute for consistency.
 def : ProcModel<"generic", SandyBridgeModel,
-                [FeatureX87, FeatureCX8, FeatureX86_64],
+                [FeatureX87, FeatureCX8, FeatureX86_64, Feature386],
                 [TuningSlow3OpsLEA,
                  TuningSlowDivide64,
                  TuningMacroFusion,
@@ -1912,10 +1925,10 @@ def : ProcModel<"generic", SandyBridgeModel,
 def : Proc<"8086",             [],
                                [TuningSlowUAMem16]>;
 // 80186: adds PUSH imm, ENTER/LEAVE, PUSHA/POPA, BOUND, IMUL reg,imm, INS/OUTS.
-def : Proc<"80186",            [],
+def : Proc<"80186",            [Feature186],
                                [TuningSlowUAMem16]>;
 // 80286: adds protected mode instructions (LGDT, LIDT, etc.).
-def : Proc<"80286",            [],
+def : Proc<"80286",            [Feature186],
                                [TuningSlowUAMem16]>;
 // NEC V20: 8086 pin-compatible + 80186 instructions + bit manipulation.
 def : Proc<"v20",              [],
@@ -1924,28 +1937,28 @@ def : Proc<"v20",              [],
 def : Proc<"v30",              [],
                                [TuningSlowUAMem16]>;
 
-def : Proc<"i386",            [FeatureX87],
+def : Proc<"i386",            [FeatureX87, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"i486",            [FeatureX87],
+def : Proc<"i486",            [FeatureX87, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"i586",            [FeatureX87, FeatureCX8],
+def : Proc<"i586",            [FeatureX87, FeatureCX8, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium", "i586">;
 
-def : Proc<"pentium-mmx", [FeatureX87, FeatureCX8, FeatureMMX],
+def : Proc<"pentium-mmx", [FeatureX87, FeatureCX8, FeatureMMX, Feature386],
                           [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium_mmx", "pentium-mmx">;
-def : Proc<"i686", [FeatureX87, FeatureCX8, FeatureCMOV],
+def : Proc<"i686", [FeatureX87, FeatureCX8, FeatureCMOV, Feature386],
                    [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"pentiumpro", [FeatureX87, FeatureCX8, FeatureCMOV, FeatureNOPL],
+def : Proc<"pentiumpro", [FeatureX87, FeatureCX8, FeatureCMOV, FeatureNOPL, Feature386],
                          [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium_pro", "pentiumpro">;
 def : Proc<"pentium2", [FeatureX87, FeatureCX8, FeatureMMX, FeatureCMOV,
-                        FeatureFXSR, FeatureNOPL],
+                        FeatureFXSR, FeatureNOPL, Feature386],
                        [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium_ii", "pentium2">;
 def : Proc<"pentium3", [FeatureX87, FeatureCX8, FeatureMMX,
-                        FeatureSSE1, FeatureFXSR, FeatureNOPL, FeatureCMOV],
+                        FeatureSSE1, FeatureFXSR, FeatureNOPL, FeatureCMOV, Feature386],
                        [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium3m", "pentium3">;
 def : ProcessorAlias<"pentium_iii_no_xmm_regs", "pentium3">;
@@ -1963,31 +1976,31 @@ def : ProcessorAlias<"pentium_iii", "pentium3">;
 
 def : ProcModel<"pentium_m", GenericPostRAModel,
                 [FeatureX87, FeatureCX8, FeatureMMX, FeatureSSE2,
-                FeatureFXSR, FeatureNOPL, FeatureCMOV],
+                FeatureFXSR, FeatureNOPL, FeatureCMOV, Feature386],
                 [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium-m", "pentium_m">;
 
 def : ProcModel<"pentium4", GenericPostRAModel,
                 [FeatureX87, FeatureCX8, FeatureMMX, FeatureSSE2,
-                 FeatureFXSR, FeatureNOPL, FeatureCMOV],
+                 FeatureFXSR, FeatureNOPL, FeatureCMOV, Feature386],
                 [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium4m", "pentium4">;
 def : ProcessorAlias<"pentium_4", "pentium4">;
 
 // Intel Quark.
-def : Proc<"lakemont", [FeatureCX8],
+def : Proc<"lakemont", [FeatureCX8, Feature386],
                        [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 
 // Intel Core Duo.
 def : ProcModel<"yonah", SandyBridgeModel,
                 [FeatureX87, FeatureCX8, FeatureMMX, FeatureSSE3,
-                 FeatureFXSR, FeatureNOPL, FeatureCMOV],
+                 FeatureFXSR, FeatureNOPL, FeatureCMOV, Feature386],
                 [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 
 // NetBurst.
 def : ProcModel<"prescott", GenericPostRAModel,
                 [FeatureX87, FeatureCX8, FeatureMMX, FeatureSSE3,
-                FeatureFXSR, FeatureNOPL, FeatureCMOV],
+                FeatureFXSR, FeatureNOPL, FeatureCMOV, Feature386],
                 [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"pentium_4_sse3", "prescott">;
 def : ProcModel<"nocona", GenericPostRAModel, [
@@ -2000,6 +2013,7 @@ def : ProcModel<"nocona", GenericPostRAModel, [
   FeatureNOPL,
   FeatureX86_64,
   FeatureCX16,
+  Feature386,
 ],
 [
   TuningSlowUAMem16,
@@ -2016,6 +2030,7 @@ def : ProcModel<"core2", SandyBridgeModel, [
   FeatureFXSR,
   FeatureNOPL,
   FeatureX86_64,
+  Feature386,
   FeatureCX16,
   FeatureLAHFSAHF64
 ],
@@ -2168,27 +2183,27 @@ def : ProcModel<"diamondrapids", SapphireRapidsModel,
 
 // AMD CPUs.
 
-def : Proc<"k6",   [FeatureX87, FeatureCX8, FeatureMMX],
+def : Proc<"k6",   [FeatureX87, FeatureCX8, FeatureMMX, Feature386],
                    [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"k6-2", [FeatureX87, FeatureCX8, FeatureMMX, FeaturePRFCHW],
+def : Proc<"k6-2", [FeatureX87, FeatureCX8, FeatureMMX, FeaturePRFCHW, Feature386],
                    [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"k6-3", [FeatureX87, FeatureCX8, FeatureMMX, FeaturePRFCHW],
+def : Proc<"k6-3", [FeatureX87, FeatureCX8, FeatureMMX, FeaturePRFCHW, Feature386],
                    [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 
 def : Proc<"athlon", [FeatureX87, FeatureCX8, FeatureCMOV, FeatureMMX,
-                      FeaturePRFCHW, FeatureNOPL],
+                      FeaturePRFCHW, FeatureNOPL, Feature386],
                      [TuningSlowSHLD, TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"athlon-tbird", "athlon">;
 
 def : Proc<"athlon-4", [FeatureX87, FeatureCX8, FeatureCMOV,
                         FeatureSSE1, FeatureMMX, FeaturePRFCHW, FeatureFXSR,
-                        FeatureNOPL],
+                        FeatureNOPL, Feature386],
                        [TuningSlowSHLD, TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"athlon-xp", "athlon-4">;
 def : ProcessorAlias<"athlon-mp", "athlon-4">;
 
 def : Proc<"k8", [FeatureX87, FeatureCX8, FeatureSSE2, FeatureMMX, FeaturePRFCHW,
-                  FeatureFXSR, FeatureNOPL, FeatureX86_64, FeatureCMOV],
+                  FeatureFXSR, FeatureNOPL, FeatureX86_64, FeatureCMOV, Feature386],
                  [TuningFastScalarShiftMasks, TuningSlowSHLD, TuningSlowUAMem16,
                   TuningSBBDepBreaking, TuningInsertVZEROUPPER]>;
 def : ProcessorAlias<"opteron", "k8">;
@@ -2197,7 +2212,7 @@ def : ProcessorAlias<"athlon-fx", "k8">;
 
 def : Proc<"k8-sse3", [FeatureX87, FeatureCX8, FeatureSSE3, FeatureMMX,
                        FeaturePRFCHW, FeatureFXSR, FeatureNOPL, FeatureCX16,
-                       FeatureCMOV, FeatureX86_64],
+                       FeatureCMOV, FeatureX86_64, Feature386],
                       [TuningFastScalarShiftMasks, TuningSlowSHLD,
                        TuningSlowUAMem16, TuningSBBDepBreaking,
                        TuningInsertVZEROUPPER]>;
@@ -2253,17 +2268,17 @@ def : ProcModel<"c86-4g-m7", C864GM7Model, ProcessorFeatures.C864GM7Features,
 def : ProcModel<"c86-4g-m8", C864GM8Model, ProcessorFeatures.C864GM8Features,
                 ProcessorFeatures.C864GM8Tuning>;
 
-def : Proc<"geode",           [FeatureX87, FeatureCX8, FeatureMMX, FeaturePRFCHW],
+def : Proc<"geode",           [FeatureX87, FeatureCX8, FeatureMMX, FeaturePRFCHW, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 
-def : Proc<"winchip-c6",      [FeatureX87, FeatureMMX],
+def : Proc<"winchip-c6",      [FeatureX87, FeatureMMX, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"winchip2",        [FeatureX87, FeatureMMX, FeaturePRFCHW],
+def : Proc<"winchip2",        [FeatureX87, FeatureMMX, FeaturePRFCHW, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"c3",              [FeatureX87, FeatureMMX, FeaturePRFCHW],
+def : Proc<"c3",              [FeatureX87, FeatureMMX, FeaturePRFCHW, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : Proc<"c3-2",            [FeatureX87, FeatureCX8, FeatureMMX,
-                               FeatureSSE1, FeatureFXSR, FeatureCMOV],
+                               FeatureSSE1, FeatureFXSR, FeatureCMOV, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 
 // We also provide a generic 64-bit specific x86 processor model which tries to
