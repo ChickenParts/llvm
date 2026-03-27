@@ -4412,6 +4412,24 @@ void X86InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   if (!Opc)
     Opc = CopyToFromAsymmetricReg(DestReg, SrcReg, Subtarget);
 
+  // Segment register ↔ GPR copies (used by IA-16 far pointer lowering).
+  if (!Opc && X86::SEGMENT_REGRegClass.contains(SrcReg)) {
+    if (X86::GR16RegClass.contains(DestReg))
+      Opc = X86::MOV16rs;
+    else if (X86::GR32RegClass.contains(DestReg))
+      Opc = X86::MOV32rs;
+    else if (X86::GR64RegClass.contains(DestReg))
+      Opc = X86::MOV64rs;
+  }
+  if (!Opc && X86::SEGMENT_REGRegClass.contains(DestReg)) {
+    if (X86::GR16RegClass.contains(SrcReg))
+      Opc = X86::MOV16sr;
+    else if (X86::GR32RegClass.contains(SrcReg))
+      Opc = X86::MOV32sr;
+    else if (X86::GR64RegClass.contains(SrcReg))
+      Opc = X86::MOV64sr;
+  }
+
   if (Opc) {
     BuildMI(MBB, MI, DL, get(Opc), DestReg)
         .addReg(SrcReg, getKillRegState(KillSrc));

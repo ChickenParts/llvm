@@ -505,13 +505,12 @@ def RetCC_X86_64 : CallingConv<[
   CCDelegateTo<RetCC_X86_64_C>
 ]>;
 
-// IA-16 return convention: i8 in AL, i16 in AX.
-// i32 returns in DX:AX are handled via custom lowering (TODO).
+// IA-16 return convention: i8 in AL, i16 in AX, i32 in DX:AX.
+// The type legalizer splits i32 into two i16 halves (lo first, hi second),
+// so assigning i16 to [AX, DX] gives us the standard DX:AX convention.
 def RetCC_IA16 : CallingConv<[
-  // Promote i8 returns to i16 in AX to avoid movzbl (32-bit zext).
-  // The caller gets the value in AX and truncates to i8 if needed.
   CCIfType<[i8], CCPromoteToType<i16>>,
-  CCIfType<[i16], CCAssignToReg<[AX]>>
+  CCIfType<[i16], CCAssignToReg<[AX, DX]>>
 ]>;
 
 // This is the return-value convention used for the entire X86 backend.

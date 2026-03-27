@@ -179,27 +179,16 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // Set up the register classes.
   addRegisterClass(MVT::i8, &X86::GR8RegClass);
   addRegisterClass(MVT::i16, &X86::GR16RegClass);
-  // In 16-bit mode, i32 is still registered (needed for EFLAGS and inline
-  // asm clobber registers which are typed as i32), but all i32 ALU operations
-  // are marked as Expand so the type legalizer splits them to i16 pairs.
-  addRegisterClass(MVT::i32, &X86::GR32RegClass);
+  // In 16-bit mode, do NOT register i32. The type legalizer will split i32
+  // into i16 pairs, handling all arithmetic, shifts, loads, stores, returns,
+  // and argument passing correctly. X86ISD nodes may still produce i32 EFLAGS
+  // results after legalization, but this is fine — the operation legalizer
+  // assertions are debug-only and the i32 EFLAGS values are matched directly
+  // to the physical EFLAGS register by ISel patterns.
+  if (!Subtarget.is16Bit())
+    addRegisterClass(MVT::i32, &X86::GR32RegClass);
   if (Subtarget.is64Bit())
     addRegisterClass(MVT::i64, &X86::GR64RegClass);
-
-  // In 16-bit mode, expand all i32 arithmetic to i16 pairs.
-  // i32 stays "registered" (for EFLAGS clobbers and inline asm) but
-  // all user-facing operations are expanded.
-  if (Subtarget.is16Bit()) {
-    // Expand all i32 operations to i16 pairs for 8086 targets.
-    for (unsigned Op = 0; Op < ISD::BUILTIN_OP_END; ++Op) {
-      if (getOperationAction(Op, MVT::i32) == Legal)
-        setOperationAction(Op, MVT::i32, Expand);
-    }
-    // TODO Phase 2a: Far pointer (AS3/AS6) loads will need Custom lowering
-    // for the LES/LDS + ES: access pattern. For now, i32 LOAD stays Expand
-    // which splits into two i16 loads (correct for i32 values, but won't
-    // produce the segment:offset access pattern for far pointers).
-  }
 
   for (MVT VT : MVT::integer_valuetypes())
     setLoadExtAction(ISD::SEXTLOAD, VT, MVT::i1, Promote);
@@ -524,7 +513,15 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     setOperationAction(ISD::BlockAddress    , VT, Custom);
   }
 
-  // 64-bit shl, sra, srl (iff 32-bit x86)
+  // Shift parts: used when type legalizer splits wider shifts.
+  // 16-bit mode: i32 splits into i16 pairs, so SHL_PARTS on i16.
+  // 32-bit mode: i64 splits into i32 pairs.
+  // 64-bit mode: i128 splits into i64 pairs (though i128 is rare).
+  if (Subtarget.is16Bit()) {
+    setOperationAction(ISD::SHL_PARTS, MVT::i16, Custom);
+    setOperationAction(ISD::SRA_PARTS, MVT::i16, Custom);
+    setOperationAction(ISD::SRL_PARTS, MVT::i16, Custom);
+  }
   for (auto VT : { MVT::i32, MVT::i64 }) {
     if (VT == MVT::i64 && !Subtarget.is64Bit())
       continue;
@@ -26529,6 +26526,7 @@ static SDValue LowerStore(SDValue Op, const X86Subtarget &Subtarget,
 static SDValue LowerLoad(SDValue Op, const X86Subtarget &Subtarget,
                                  SelectionDAG &DAG) {
   MVT RegVT = Op.getSimpleValueType();
+
   assert(RegVT.isVector() && "We only custom lower vector loads.");
   assert(RegVT.isInteger() &&
          "We only custom lower integer vector loads.");

@@ -797,9 +797,50 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   if (CallConv == CallingConv::X86_INTR && !Outs.empty())
     report_fatal_error("X86 interrupts may not return any value");
 
+  // IA-16: split i32 return values into two i16 halves (lo in AX, hi in DX).
+  // i32 is registered for EFLAGS but the CC only handles i16.
+  SmallVector<ISD::OutputArg, 4> SplitOuts;
+  SmallVector<SDValue, 4> SplitOutVals;
+  const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
+  const SmallVectorImpl<SDValue> *OutValsPtr = &OutVals;
+  if (Subtarget.is16Bit()) {
+    bool NeedSplit = false;
+    for (const auto &Out : Outs) {
+      if (Out.VT == MVT::i32) {
+        NeedSplit = true;
+        break;
+      }
+    }
+    if (NeedSplit) {
+      for (unsigned i = 0, e = Outs.size(); i != e; ++i) {
+        if (Outs[i].VT == MVT::i32) {
+          // Split i32 into lo/hi i16 halves.
+          ISD::OutputArg LoArg = Outs[i];
+          LoArg.VT = MVT::i16;
+          LoArg.ArgVT = EVT(MVT::i16);
+          ISD::OutputArg HiArg = LoArg;
+          SplitOuts.push_back(LoArg);
+          SplitOuts.push_back(HiArg);
+          SDValue Val = OutVals[i];
+          SDValue Lo = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+                                   Val, DAG.getIntPtrConstant(0, dl));
+          SDValue Hi = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+                                   Val, DAG.getIntPtrConstant(1, dl));
+          SplitOutVals.push_back(Lo);
+          SplitOutVals.push_back(Hi);
+        } else {
+          SplitOuts.push_back(Outs[i]);
+          SplitOutVals.push_back(OutVals[i]);
+        }
+      }
+      OutsPtr = &SplitOuts;
+      OutValsPtr = &SplitOutVals;
+    }
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, *DAG.getContext());
-  CCInfo.AnalyzeReturn(Outs, RetCC_X86);
+  CCInfo.AnalyzeReturn(*OutsPtr, RetCC_X86);
 
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
   for (unsigned I = 0, OutsIndex = 0, E = RVLocs.size(); I != E;
@@ -811,7 +852,7 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     if (ShouldDisableCalleeSavedRegister)
       MF.getRegInfo().disableCalleeSavedRegister(VA.getLocReg());
 
-    SDValue ValToCopy = OutVals[OutsIndex];
+    SDValue ValToCopy = (*OutValsPtr)[OutsIndex];
     EVT ValVT = ValToCopy.getValueType();
 
     // Promote values to the appropriate types.
