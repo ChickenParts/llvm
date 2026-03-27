@@ -297,6 +297,10 @@ namespace CallingConv {
     /// stateless compartment.
     CHERIoT_LibraryCall = 127,
 
+    /// X86 16-bit far call convention. Uses CALL FAR / RETF.
+    /// 4-byte return address (CS:IP), first arg at BP+6.
+    X86_Far16 = 128,
+
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
   };
