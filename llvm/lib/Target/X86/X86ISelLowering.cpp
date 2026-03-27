@@ -24132,7 +24132,8 @@ static SDValue EmitCmp(SDValue Op0, SDValue Op1, X86::CondCode X86CC,
   // with an immediate. 16 bit immediates are to be avoided unless the target
   // isn't slowed down by length changing prefixes, we're optimizing for
   // codesize or the comparison is with a folded load.
-  if (CmpVT == MVT::i16 && !Subtarget.hasFastImm16() &&
+  // Don't promote in 16-bit mode — i32 may not be legal.
+  if (CmpVT == MVT::i16 && !Subtarget.is16Bit() && !Subtarget.hasFastImm16() &&
       !X86::mayFoldLoad(Op0, Subtarget) && !X86::mayFoldLoad(Op1, Subtarget) &&
       !DAG.getMachineFunction().getFunction().hasMinSize()) {
     auto *COp0 = dyn_cast<ConstantSDNode>(Op0);
