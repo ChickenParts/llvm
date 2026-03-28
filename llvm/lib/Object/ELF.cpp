@@ -190,13 +190,6 @@ StringRef llvm::object::getELFRelocationTypeName(uint32_t Machine,
       break;
     }
     break;
-  case ELF::EM_IA16:
-    switch (Type) {
-#include "llvm/BinaryFormat/ELFRelocs/IA16.def"
-    default:
-      break;
-    }
-    break;
   default:
     break;
   }
