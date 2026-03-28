@@ -1283,18 +1283,6 @@ public:
   }
 };
 
-class ELFX86_IA16AsmBackend : public ELFX86AsmBackend {
-public:
-  ELFX86_IA16AsmBackend(const Target &T, uint8_t OSABI,
-                        const MCSubtargetInfo &STI)
-    : ELFX86AsmBackend(T, OSABI, STI) {}
-
-  std::unique_ptr<MCObjectTargetWriter>
-  createObjectTargetWriter() const override {
-    return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI, ELF::EM_IA16);
-  }
-};
-
 class ELFX86_64AsmBackend : public ELFX86AsmBackend {
 public:
   ELFX86_64AsmBackend(const Target &T, uint8_t OSABI,

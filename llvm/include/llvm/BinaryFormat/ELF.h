@@ -1050,10 +1050,6 @@ enum {
 #include "ELFRelocs/VE.def"
 };
 
-// ELF Relocation types for IA-16 (8086/80186/80286).
-enum {
-#include "ELFRelocs/IA16.def"
-};
 
 // CSKY Specific e_flags
 enum : unsigned {
