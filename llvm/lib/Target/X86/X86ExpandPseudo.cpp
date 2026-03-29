@@ -266,6 +266,55 @@ void X86ExpandPseudoImpl::expandCALL_RVMARKER(
                    std::next(RtCall->getIterator()));
 }
 
+/// Scan backward from \p From in \p MBB looking for the most recent
+/// instruction that defines physical register \p Reg via MOV16rm.
+/// Returns nullptr if not found or if Reg is clobbered in between.
+static MachineInstr *findDefiningMOV16rm(MachineBasicBlock &MBB,
+                                         MachineBasicBlock::iterator From,
+                                         Register Reg,
+                                         const X86RegisterInfo *TRI) {
+  for (auto It = From; It != MBB.begin();) {
+    --It;
+    MachineInstr &MI = *It;
+    // If this instruction defines Reg via MOV16rm, we found it.
+    if (MI.getOpcode() == X86::MOV16rm && MI.getOperand(0).getReg() == Reg)
+      return &MI;
+    // If this instruction clobbers Reg (defines it via something else, or
+    // has it as an implicit def), stop searching.
+    if (MI.modifiesRegister(Reg, TRI))
+      return nullptr;
+  }
+  return nullptr;
+}
+
+/// Check if two MOV16rm instructions load from adjacent memory locations
+/// (OffMI from [base+disp] and SegMI from [base+disp+2]), forming a
+/// far pointer load pattern suitable for LES/LDS.
+/// Returns true if the pattern matches.
+static bool isAdjacentFarPtrLoad(MachineInstr *OffMI, MachineInstr *SegMI) {
+  if (!OffMI || !SegMI)
+    return false;
+  // MOV16rm operands: 0=dst, 1=base, 2=scale, 3=index, 4=disp, 5=segment
+  // Check that both use the same base register.
+  Register OffBase = OffMI->getOperand(1).getReg();
+  Register SegBase = SegMI->getOperand(1).getReg();
+  if (OffBase != SegBase)
+    return false;
+  // Check same scale.
+  if (OffMI->getOperand(2).getImm() != SegMI->getOperand(2).getImm())
+    return false;
+  // Check same index register (both should be noreg for simple addressing).
+  if (OffMI->getOperand(3).getReg() != SegMI->getOperand(3).getReg())
+    return false;
+  // Check same segment override.
+  if (OffMI->getOperand(5).getReg() != SegMI->getOperand(5).getReg())
+    return false;
+  // Check that segment load is at offset+2.
+  int64_t OffDisp = OffMI->getOperand(4).getImm();
+  int64_t SegDisp = SegMI->getOperand(4).getImm();
+  return SegDisp == OffDisp + 2;
+}
+
 /// If \p MBBI is a pseudo instruction, this method expands
 /// it to the corresponding (sequence of) actual instruction(s).
 /// \returns true if \p MBBI has been expanded.
@@ -428,46 +477,77 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
-  case X86::FAR_LOAD16: {
-    // Expand to: MOV ES, seg; MOV dst, ES:[off]
-    Register Dst = MBBI->getOperand(0).getReg();
-    Register Seg = MBBI->getOperand(1).getReg();
-    Register Off = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst)
-        .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
-    MBB.erase(MBBI);
-    return true;
-  }
+  case X86::FAR_LOAD16:
   case X86::FAR_LOAD8: {
+    // Expand to: MOV ES, seg; MOV dst, ES:[off]
+    // Peephole: if seg and off come from adjacent MOV16rm loads (a far pointer
+    // load from memory), use LES16rm instead to combine them.
+    bool IsLoad8 = (Opcode == X86::FAR_LOAD8);
     Register Dst = MBBI->getOperand(0).getReg();
     Register Seg = MBBI->getOperand(1).getReg();
     Register Off = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV8rm), Dst)
-        .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
+
+    MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
+    MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
+
+    if (isAdjacentFarPtrLoad(OffMI, SegMI)) {
+      // Use LES16rm: loads [mem] into Off and [mem+2] into ES.
+      // Rewrite the offset load into LES16rm (reuses same memory operands).
+      BuildMI(MBB, MBBI, DL, TII->get(X86::LES16rm), Off)
+          .addReg(OffMI->getOperand(1).getReg())   // base
+          .addImm(OffMI->getOperand(2).getImm())    // scale
+          .addReg(OffMI->getOperand(3).getReg())     // index
+          .addImm(OffMI->getOperand(4).getImm())     // disp
+          .addReg(OffMI->getOperand(5).getReg());    // segment
+      // Now do the actual far memory access using ES:[Off].
+      BuildMI(MBB, MBBI, DL,
+              TII->get(IsLoad8 ? X86::MOV8rm : X86::MOV16rm), Dst)
+          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
+      // Erase the original MOV16rm instructions for seg and off.
+      SegMI->eraseFromParent();
+      OffMI->eraseFromParent();
+    } else {
+      // Default expansion: MOV ES, seg; MOV dst, ES:[off]
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
+      BuildMI(MBB, MBBI, DL,
+              TII->get(IsLoad8 ? X86::MOV8rm : X86::MOV16rm), Dst)
+          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
+    }
     MBB.erase(MBBI);
     return true;
   }
-  case X86::FAR_STORE16: {
-    Register Seg = MBBI->getOperand(0).getReg();
-    Register Off = MBBI->getOperand(1).getReg();
-    Register Val = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr))
-        .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
-        .addReg(Val);
-    MBB.erase(MBBI);
-    return true;
-  }
+  case X86::FAR_STORE16:
   case X86::FAR_STORE8: {
+    bool IsStore8 = (Opcode == X86::FAR_STORE8);
     Register Seg = MBBI->getOperand(0).getReg();
     Register Off = MBBI->getOperand(1).getReg();
     Register Val = MBBI->getOperand(2).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV8mr))
-        .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
-        .addReg(Val);
+
+    MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
+    MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
+
+    if (isAdjacentFarPtrLoad(OffMI, SegMI)) {
+      // Use LES16rm to load far pointer, then store through ES:[Off].
+      BuildMI(MBB, MBBI, DL, TII->get(X86::LES16rm), Off)
+          .addReg(OffMI->getOperand(1).getReg())
+          .addImm(OffMI->getOperand(2).getImm())
+          .addReg(OffMI->getOperand(3).getReg())
+          .addImm(OffMI->getOperand(4).getImm())
+          .addReg(OffMI->getOperand(5).getReg());
+      BuildMI(MBB, MBBI, DL,
+              TII->get(IsStore8 ? X86::MOV8mr : X86::MOV16mr))
+          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
+          .addReg(Val);
+      SegMI->eraseFromParent();
+      OffMI->eraseFromParent();
+    } else {
+      // Default expansion: MOV ES, seg; MOV val, ES:[off]
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
+      BuildMI(MBB, MBBI, DL,
+              TII->get(IsStore8 ? X86::MOV8mr : X86::MOV16mr))
+          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
+          .addReg(Val);
+    }
     MBB.erase(MBBI);
     return true;
   }
