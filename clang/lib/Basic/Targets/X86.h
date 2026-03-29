@@ -1218,6 +1218,11 @@ public:
                         MacroBuilder &Builder) const override;
   bool isValidCPUName(StringRef Name) const override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  bool setCPU(const std::string &Name) override {
+    // IA-16 CPU names (8086, 80186, etc.) are not in the standard X86
+    // Processors table. Validate against our own list.
+    return isValidCPUName(Name);
+  }
   bool initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
                       StringRef CPU,
                       const std::vector<std::string> &FeaturesVec)
@@ -1229,7 +1234,9 @@ public:
     UpdatedFeatures.push_back("+16bit-mode");
     UpdatedFeatures.push_back("-32bit-mode");
     UpdatedFeatures.push_back("-64bit-mode");
-    return X86TargetInfo::initFeatureMap(Features, Diags, CPU,
+    // Pass empty CPU to parent — IA-16 CPU names aren't in the X86
+    // Processors table. The 16-bit mode features are injected above.
+    return X86TargetInfo::initFeatureMap(Features, Diags, /*CPU=*/"",
                                          UpdatedFeatures);
   }
   BuiltinVaListKind getBuiltinVaListKind() const override {
