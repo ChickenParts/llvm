@@ -72,6 +72,7 @@ private:
                          unsigned pFlags);
   void assignFileOffsets();
   void assignFileOffsetsBinary();
+  void assignFileOffsetsMZ();
   void setPhdrs(Partition &part);
   void checkSections();
   void fixSectionAlignments();
@@ -80,6 +81,7 @@ private:
   void writeHeader();
   void writeSections();
   void writeSectionsBinary();
+  void writeSectionsMZ();
   void writeBuildId();
 
   Ctx &ctx;
@@ -93,6 +95,7 @@ private:
 
   uint64_t fileSize;
   uint64_t sectionHeaderOff;
+  uint64_t mzHeaderSize = 0;
 };
 } // anonymous namespace
 
@@ -338,7 +341,9 @@ template <class ELFT> void Writer<ELFT>::run() {
   for (Partition &part : ctx.partitions)
     removeEmptyPTLoad(ctx, part.phdrs);
 
-  if (!ctx.arg.oFormatBinary)
+  if (ctx.arg.oFormatMZ)
+    assignFileOffsetsMZ();
+  else if (!ctx.arg.oFormatBinary)
     assignFileOffsets();
   else
     assignFileOffsetsBinary();
@@ -369,7 +374,9 @@ template <class ELFT> void Writer<ELFT>::run() {
     if (errCount(ctx))
       return;
 
-    if (!ctx.arg.oFormatBinary) {
+    if (ctx.arg.oFormatMZ) {
+      writeSectionsMZ();
+    } else if (!ctx.arg.oFormatBinary) {
       if (ctx.arg.zSeparate != SeparateSegmentKind::None)
         writeTrapInstr();
       writeHeader();
@@ -2057,7 +2064,7 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   // Binary and relocatable output does not have PHDRS.
   // The headers have to be created before finalize as that can influence the
   // image base and the dynamic section on mips includes the image base.
-  if (!ctx.arg.relocatable && !ctx.arg.oFormatBinary) {
+  if (!ctx.arg.relocatable && !ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ) {
     for (Partition &part : ctx.partitions) {
       part.phdrs = ctx.script->hasPhdrsCommands() ? ctx.script->createPhdrs()
                                                   : createPhdrs(part);
@@ -2816,7 +2823,7 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   std::vector<SectionOffset> fileOffs;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->size > 0 && sec->type != SHT_NOBITS &&
-        (!ctx.arg.oFormatBinary || (sec->flags & SHF_ALLOC)))
+        ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ) || (sec->flags & SHF_ALLOC)))
       fileOffs.push_back({sec, sec->offset});
   checkOverlap(ctx, "file", fileOffs, false);
 
@@ -2953,6 +2960,116 @@ template <class ELFT> void Writer<ELFT>::openFile() {
 }
 
 template <class ELFT> void Writer<ELFT>::writeSectionsBinary() {
+  parallel::TaskGroup tg;
+  for (OutputSection *sec : ctx.outputSections)
+    if (sec->flags & SHF_ALLOC)
+      sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
+}
+
+// MZ EXE header structure (28 bytes).
+struct MZHeader {
+  uint16_t signature;     // 0x5A4D ('MZ')
+  uint16_t lastPageSize;  // bytes in last 512-byte page
+  uint16_t numPages;      // total 512-byte pages
+  uint16_t numRelocations;
+  uint16_t headerSize;    // header size in 16-byte paragraphs
+  uint16_t minAlloc;      // minimum extra paragraphs
+  uint16_t maxAlloc;      // maximum extra paragraphs
+  uint16_t initSS;        // initial SS relative to load segment
+  uint16_t initSP;        // initial SP
+  uint16_t checksum;
+  uint16_t initIP;        // entry point offset
+  uint16_t initCS;        // initial CS relative to load segment
+  uint16_t relocTableOfs; // offset to relocation table
+  uint16_t overlayNum;
+};
+
+template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
+  // MZ header is 28 bytes, padded to 16-byte paragraph boundary = 32 bytes.
+  // No relocations for the MVP, so the relocation table is empty and sits
+  // right after the header at offset 28 (inside the 32-byte padded area).
+  mzHeaderSize = 32;
+
+  auto needsOffset = [](OutputSection &sec) {
+    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
+  };
+
+  // Compute minimum LMA so sections are laid out relative to it.
+  uint64_t minAddr = UINT64_MAX;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec)) {
+      sec->offset = sec->getLMA();
+      minAddr = std::min(minAddr, sec->offset);
+    }
+
+  // Place sections after the MZ header.
+  fileSize = mzHeaderSize;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec)) {
+      sec->offset = (sec->offset - minAddr) + mzHeaderSize;
+      fileSize = std::max(fileSize, sec->offset + sec->size);
+    }
+}
+
+template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
+  uint8_t *buf = ctx.bufferStart;
+  auto needsOffset = [](OutputSection &sec) {
+    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
+  };
+
+  // Find the base address (addr of section with smallest file offset).
+  // In assignFileOffsetsMZ, the section with the minimum LMA gets file offset
+  // equal to mzHeaderSize, so its addr is the image base.
+  uint64_t baseAddr = 0;
+  uint64_t minOffset = UINT64_MAX;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec) && sec->offset < minOffset) {
+      minOffset = sec->offset;
+      baseAddr = sec->addr;
+    }
+
+  // Build the MZ header.
+  MZHeader hdr = {};
+  hdr.signature = 0x5A4D; // 'MZ'
+  hdr.headerSize = mzHeaderSize / 16; // in paragraphs
+  hdr.relocTableOfs = 28; // relocation table right after fixed header
+  hdr.numRelocations = 0; // no relocations for MVP
+
+  // File size in 512-byte pages.
+  hdr.numPages = (fileSize + 511) / 512;
+  hdr.lastPageSize = fileSize % 512;
+
+  // Entry point: CS:IP relative to load segment. For tiny model, CS=0 and
+  // IP is the entry address relative to the image base.
+  uint64_t entryAddr = getEntryAddr(ctx);
+  hdr.initIP = static_cast<uint16_t>(entryAddr - baseAddr);
+  hdr.initCS = 0;
+
+  // Stack at end of 64KB segment (tiny model: SS=CS=0).
+  hdr.initSS = 0;
+  hdr.initSP = 0xFFFE;
+
+  // Extra memory allocation.
+  hdr.minAlloc = 0;
+  hdr.maxAlloc = 0xFFFF;
+
+  // Write the header in little-endian.
+  write16le(buf + 0, hdr.signature);
+  write16le(buf + 2, hdr.lastPageSize);
+  write16le(buf + 4, hdr.numPages);
+  write16le(buf + 6, hdr.numRelocations);
+  write16le(buf + 8, hdr.headerSize);
+  write16le(buf + 10, hdr.minAlloc);
+  write16le(buf + 12, hdr.maxAlloc);
+  write16le(buf + 14, hdr.initSS);
+  write16le(buf + 16, hdr.initSP);
+  write16le(buf + 18, hdr.checksum);
+  write16le(buf + 20, hdr.initIP);
+  write16le(buf + 22, hdr.initCS);
+  write16le(buf + 24, hdr.relocTableOfs);
+  write16le(buf + 26, hdr.overlayNum);
+
+  // Write sections after the header.
   parallel::TaskGroup tg;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->flags & SHF_ALLOC)

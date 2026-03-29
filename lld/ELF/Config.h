@@ -349,6 +349,7 @@ struct Config {
   bool noinhibitExec;
   bool nostdlib;
   bool oFormatBinary;
+  bool oFormatMZ;
   bool omagic;
   bool optEB = false;
   bool optEL = false;
