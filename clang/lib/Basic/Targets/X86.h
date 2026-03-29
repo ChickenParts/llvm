@@ -32,8 +32,39 @@ static constexpr LangASMap X86AddrSpaceMap = {
     {LangAS::ptr64, 272},
 };
 
-static const unsigned IA16AddrSpaceMap[] = {
-    0, // Default
+// Near data model (tiny/small/medium): default pointers are near (AS0, 16-bit)
+static const unsigned IA16NearDataAddrSpaceMap[] = {
+    0, // Default -> AS0 (near)
+    0, // opencl_global
+    0, // opencl_local
+    0, // opencl_constant
+    0, // opencl_private
+    0, // opencl_generic
+    0, // opencl_global_device
+    0, // opencl_global_host
+    0, // cuda_device
+    0, // cuda_constant
+    0, // cuda_shared
+    0, // sycl_global
+    0, // sycl_global_device
+    0, // sycl_global_host
+    0, // sycl_local
+    0, // sycl_private
+    0, // ptr32_sptr
+    0, // ptr32_uptr
+    0, // ptr64
+    0, // hlsl_groupshared
+    0, // hlsl_constant
+    0, // hlsl_private
+    0, // hlsl_device
+    0, // hlsl_input
+    0, // hlsl_push_constant
+    0, // wasm_funcref
+};
+
+// Far data model (compact/large): default pointers are far (AS3, 32-bit seg:off)
+static const unsigned IA16FarDataAddrSpaceMap[] = {
+    3, // Default -> AS3 (far data)
     0, // opencl_global
     0, // opencl_local
     0, // opencl_constant
@@ -1161,7 +1192,23 @@ public:
     SizeType = UnsignedInt;
     PtrDiffType = SignedInt;
     IntPtrType = SignedInt;
-    AddrSpaceMap = &IA16AddrSpaceMap;
+
+    // Select address space map based on -mmemory-model= flag.
+    // compact/large models use far (32-bit seg:off) data pointers by default.
+    StringRef MemModel = Opts.IA16MemoryModel;
+    if (MemModel == "compact" || MemModel == "large") {
+      AddrSpaceMap = &IA16FarDataAddrSpaceMap;
+      UseAddrSpaceMapMangling = true;
+      // Default data pointers are far (32-bit) in compact/large models.
+      PointerWidth = PointerAlign = 32;
+      // size_t and ptrdiff_t must cover the full far address space.
+      SizeType = UnsignedLong;
+      PtrDiffType = SignedLong;
+      IntPtrType = SignedLong;
+    } else {
+      AddrSpaceMap = &IA16NearDataAddrSpaceMap;
+    }
+
     resetDataLayout();
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;
     WCharType = SignedInt;

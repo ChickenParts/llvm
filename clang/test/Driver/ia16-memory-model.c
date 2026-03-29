@@ -5,6 +5,17 @@
 // RUN: %clang -target ia16-unknown-elf -mmemory-model=large -dM -E %s | FileCheck --check-prefix=LARGE %s
 // RUN: %clang -target ia16-unknown-elf -dM -E %s | FileCheck --check-prefix=DEFAULT %s
 
+// Verify default pointer sizes per memory model.
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=tiny -fsyntax-only -DCHECK_PTR_SIZE=2 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=small -fsyntax-only -DCHECK_PTR_SIZE=2 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=medium -fsyntax-only -DCHECK_PTR_SIZE=2 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=compact -fsyntax-only -DCHECK_PTR_SIZE=4 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=large -fsyntax-only -DCHECK_PTR_SIZE=4 %s
+
+#ifdef CHECK_PTR_SIZE
+_Static_assert(sizeof(void *) == CHECK_PTR_SIZE, "wrong default pointer size");
+#endif
+
 // TINY: #define __NEAR_CODE__ 1
 // TINY: #define __NEAR_DATA__ 1
 // TINY: #define __TINY__ 1
