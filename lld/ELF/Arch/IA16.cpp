@@ -30,6 +30,7 @@ public:
   IA16(Ctx &ctx);
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
+  int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
 };
@@ -56,6 +57,20 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
     Err(ctx) << getErrorLoc(ctx, loc) << "unknown relocation (" << type
              << ") against symbol " << &s;
     return R_NONE;
+  }
+}
+
+int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
+  switch (type) {
+  case R_IA16_16:
+  case R_IA16_PC16:
+  case R_IA16_SEG16:
+    return SignExtend64<16>(read16le(buf));
+  case R_IA16_8:
+  case R_IA16_PC8:
+    return SignExtend64<8>(*buf);
+  default:
+    return 0;
   }
 }
 
