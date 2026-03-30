@@ -101,6 +101,10 @@ private:
   uint64_t fileSize;
   uint64_t sectionHeaderOff;
   uint64_t mzHeaderSize = 0;
+
+  // MZ relocation table entries: (fileOffset, segmentInImage).
+  // Each entry tells the DOS loader where to apply a segment fixup.
+  SmallVector<std::pair<uint16_t, uint16_t>, 0> mzRelocations;
 };
 } // anonymous namespace
 
@@ -2999,14 +3003,37 @@ struct MZHeader {
 };
 
 template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
-  // MZ header is 28 bytes, padded to 16-byte paragraph boundary = 32 bytes.
-  // No relocations for the MVP, so the relocation table is empty and sits
-  // right after the header at offset 28 (inside the 32-byte padded area).
-  mzHeaderSize = 32;
-
   auto needsOffset = [](OutputSection &sec) {
     return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
   };
+
+  // Collect R_IA16_SEG16 relocations from all allocatable input sections.
+  // These need MZ relocation table entries so the DOS loader can fix up
+  // segment references at load time.
+  //
+  // We do a two-pass approach: first lay out with a preliminary header size
+  // to determine section offsets, then collect relocation file offsets.
+
+  // Count segment relocations to determine header size.
+  unsigned numSegRelocs = 0;
+  for (OutputSection *osec : ctx.outputSections) {
+    if (!(osec->flags & SHF_ALLOC))
+      continue;
+    for (SectionCommand *cmd : osec->commands) {
+      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+      if (!isd)
+        continue;
+      for (InputSection *isec : isd->sections)
+        for (const Relocation &rel : isec->relocs())
+          if (rel.type == R_IA16_SEG16)
+            ++numSegRelocs;
+    }
+  }
+
+  // MZ header is 28 bytes. Relocation table starts at offset 28, each entry
+  // is 4 bytes. Pad the total to a 16-byte paragraph boundary.
+  uint64_t relocTableSize = numSegRelocs * 4;
+  mzHeaderSize = alignTo(28 + relocTableSize, 16);
 
   // Compute minimum LMA so sections are laid out relative to it.
   uint64_t minAddr = UINT64_MAX;
@@ -3023,6 +3050,39 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
       sec->offset = (sec->offset - minAddr) + mzHeaderSize;
       fileSize = std::max(fileSize, sec->offset + sec->size);
     }
+
+  // Now collect the actual relocation entries with correct file offsets.
+  // Each entry is (offset_in_file, segment_in_image) where segment_in_image
+  // is the paragraph offset from the start of the load image.
+  mzRelocations.clear();
+  for (OutputSection *osec : ctx.outputSections) {
+    if (!(osec->flags & SHF_ALLOC))
+      continue;
+    for (SectionCommand *cmd : osec->commands) {
+      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+      if (!isd)
+        continue;
+      for (InputSection *isec : isd->sections) {
+        for (const Relocation &rel : isec->relocs()) {
+          if (rel.type != R_IA16_SEG16)
+            continue;
+          // File offset of this relocation within the MZ load image.
+          uint64_t fileOff = osec->offset + isec->outSecOff + rel.offset;
+          uint64_t imageOff = fileOff - mzHeaderSize;
+          // MZ relocation entry: (offset, segment) within the load image.
+          // The DOS loader reads the 16-bit word at segment:offset in the
+          // loaded image and adds the actual load segment to it.
+          // For a flat (single-segment) image, segment=0 and offset is the
+          // byte offset from the start of the load image.
+          // TODO: For multi-segment models, normalize into segment:offset
+          // pairs where offset < 0x10 (paragraph-aligned segments).
+          uint16_t relocOfs = static_cast<uint16_t>(imageOff & 0xFFFF);
+          uint16_t relocSeg = 0;
+          mzRelocations.push_back({relocOfs, relocSeg});
+        }
+      }
+    }
+  }
 }
 
 template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
@@ -3047,7 +3107,7 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   hdr.signature = 0x5A4D; // 'MZ'
   hdr.headerSize = mzHeaderSize / 16; // in paragraphs
   hdr.relocTableOfs = 28; // relocation table right after fixed header
-  hdr.numRelocations = 0; // no relocations for MVP
+  hdr.numRelocations = static_cast<uint16_t>(mzRelocations.size());
 
   // File size in 512-byte pages.
   hdr.numPages = (fileSize + 511) / 512;
@@ -3067,7 +3127,7 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   hdr.minAlloc = 0;
   hdr.maxAlloc = 0xFFFF;
 
-  // Write the header in little-endian.
+  // Write the 28-byte fixed header in little-endian.
   write16le(buf + 0, hdr.signature);
   write16le(buf + 2, hdr.lastPageSize);
   write16le(buf + 4, hdr.numPages);
@@ -3082,6 +3142,19 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   write16le(buf + 22, hdr.initCS);
   write16le(buf + 24, hdr.relocTableOfs);
   write16le(buf + 26, hdr.overlayNum);
+
+  // Write the MZ relocation table entries right after the fixed header.
+  // Each entry is 4 bytes: (offset:u16, segment:u16).
+  // The DOS loader adds the actual load segment to the 16-bit word at each
+  // location specified by these entries.
+  uint8_t *relocBuf = buf + 28;
+  for (const auto &[offset, segment] : mzRelocations) {
+    write16le(relocBuf + 0, offset);
+    write16le(relocBuf + 2, segment);
+    relocBuf += 4;
+  }
+  // Remaining bytes between end of reloc table and mzHeaderSize are zero
+  // (buffer is already zero-initialized).
 
   // Write sections after the header.
   parallel::TaskGroup tg;
