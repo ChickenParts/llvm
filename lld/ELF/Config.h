@@ -710,6 +710,9 @@ struct Ctx : CommonLinkerContext {
     Defined *relaIpltStart;
     Defined *relaIpltEnd;
 
+    // __DGROUP__ for IA-16: paragraph address of the data segment base.
+    Defined *ia16Dgroup;
+
     // _TLS_MODULE_BASE_ on targets that support TLSDESC.
     Defined *tlsModuleBase;
   };

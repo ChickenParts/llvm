@@ -125,6 +125,8 @@ static std::unique_ptr<TargetLoweringObjectFile> createTLOF(const Triple &TT) {
 
   if (TT.isX86_64())
     return std::make_unique<X86_64ELFTargetObjectFile>();
+  if (TT.getArch() == Triple::ia16)
+    return std::make_unique<X86IA16ELFTargetObjectFile>();
   return std::make_unique<X86ELFTargetObjectFile>();
 }
 

@@ -9,6 +9,8 @@
 #include "X86TargetObjectFile.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
 #include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/IR/GlobalObject.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/Target/TargetMachine.h"
@@ -55,6 +57,44 @@ const MCExpr *X86_64MachoTargetObjectFile::getIndirectSymViaGOTPCRel(
 
 X86ELFTargetObjectFile::X86ELFTargetObjectFile() {
   PLTRelativeSpecifier = X86::S_PLT;
+}
+
+void X86IA16ELFTargetObjectFile::Initialize(MCContext &Ctx,
+                                            const TargetMachine &TM) {
+  X86ELFTargetObjectFile::Initialize(Ctx, TM);
+  // DOS has no separate read-only segment. All near data (including string
+  // literals and const globals) lives in DGROUP alongside .data.  Redirect
+  // .rodata (and mergeable-constant sections) to .data so the linker sees
+  // a single data section.
+  ReadOnlySection = DataSection;
+  ReadOnly8Section = DataSection;
+  ReadOnly16Section = DataSection;
+  MergeableConst4Section = DataSection;
+  MergeableConst8Section = DataSection;
+  MergeableConst16Section = DataSection;
+  MergeableConst32Section = DataSection;
+}
+
+MCSection *X86IA16ELFTargetObjectFile::SelectSectionForGlobal(
+    const GlobalObject *GO, SectionKind Kind, const TargetMachine &TM) const {
+  // On IA-16 (DOS), read-only data goes into .data (DGROUP), not .rodata.
+  if (Kind.isReadOnly())
+    return DataSection;
+  return X86ELFTargetObjectFile::SelectSectionForGlobal(GO, Kind, TM);
+}
+
+MCSection *X86IA16ELFTargetObjectFile::getSectionForConstant(
+    const DataLayout &DL, SectionKind Kind, const Constant *C,
+    Align &Alignment, const Function *F) const {
+  // All constants go into .data on IA-16 (DOS).
+  return DataSection;
+}
+
+MCSection *X86IA16ELFTargetObjectFile::getSectionForConstant(
+    const DataLayout &DL, SectionKind Kind, const Constant *C,
+    Align &Alignment, const Function *F, StringRef SectionSuffix) const {
+  // All constants go into .data on IA-16 (DOS), regardless of suffix.
+  return DataSection;
 }
 
 const MCExpr *X86ELFTargetObjectFile::getDebugThreadLocalSymbol(
