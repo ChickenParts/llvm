@@ -5064,3 +5064,15 @@ let Attributes = [NoThrow, Const] in {
   def __builtin_ia16_segment : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
   def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
 }
+
+// IA-16 system programming builtins (INT, CLI, STI, HLT, port I/O)
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_int : X86NoPrefixBuiltin<"void(unsigned char)">;
+  def __builtin_ia16_cli : X86NoPrefixBuiltin<"void()">;
+  def __builtin_ia16_sti : X86NoPrefixBuiltin<"void()">;
+  def __builtin_ia16_hlt : X86NoPrefixBuiltin<"void()">;
+  def __builtin_ia16_inb : X86NoPrefixBuiltin<"unsigned char(unsigned short)">;
+  def __builtin_ia16_inw : X86NoPrefixBuiltin<"unsigned short(unsigned short)">;
+  def __builtin_ia16_outb : X86NoPrefixBuiltin<"void(unsigned short, unsigned char)">;
+  def __builtin_ia16_outw : X86NoPrefixBuiltin<"void(unsigned short, unsigned short)">;
+}

@@ -1384,6 +1384,27 @@ def SETCC_IA16 : PseudoI<(outs GR8:$dst), (ins ccode:$cond),
     [(set GR8:$dst, (X86setcc timm:$cond, EFLAGS))]>,
     Requires<[In16BitMode, No386]>;
 
+// IA-16 system programming intrinsic patterns.
+def : Pat<(int_x86_cli), (CLI)>;
+def : Pat<(int_x86_sti), (STI)>;
+def : Pat<(int_x86_hlt), (HLT)>;
+
+// Port I/O pseudos — expand in X86ExpandPseudo to handle DX/AL/AX register setup.
+let hasSideEffects = 1, hasNoSchedulingInfo = 1 in {
+def IA16_INB : PseudoI<(outs GR8:$dst), (ins GR16:$port),
+    [(set GR8:$dst, (int_x86_inb GR16:$port))]>,
+    Requires<[In16BitMode]>;
+def IA16_INW : PseudoI<(outs GR16:$dst), (ins GR16:$port),
+    [(set GR16:$dst, (int_x86_inw GR16:$port))]>,
+    Requires<[In16BitMode]>;
+def IA16_OUTB : PseudoI<(outs), (ins GR16:$port, GR8:$val),
+    [(int_x86_outb GR16:$port, GR8:$val)]>,
+    Requires<[In16BitMode]>;
+def IA16_OUTW : PseudoI<(outs), (ins GR16:$port, GR16:$val),
+    [(int_x86_outw GR16:$port, GR16:$val)]>,
+    Requires<[In16BitMode]>;
+}
+
 // In kernel code model, we can get the address of a label
 // into a register with 'movq'.  FIXME: This is a hack, the 'imm' predicate of
 // the MOV64ri32 should accept these.

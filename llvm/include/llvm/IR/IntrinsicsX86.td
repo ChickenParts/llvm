@@ -29,9 +29,19 @@ let TargetPrefix = "x86" in {
 }
 
 //===----------------------------------------------------------------------===//
-// Interrupt traps
-let TargetPrefix = "x86" in {  // All intrinsics start with "llvm.x86.".
+// IA-16 system programming intrinsics
+let TargetPrefix = "x86" in {
+  // Software interrupt: INT n
   def int_x86_int : Intrinsic<[], [llvm_i8_ty], [ImmArg<ArgIndex<0>>]>;
+  // CLI, STI, HLT — side-effecting system instructions (empty props = has side effects)
+  def int_x86_cli : Intrinsic<[], [], []>;
+  def int_x86_sti : Intrinsic<[], [], []>;
+  def int_x86_hlt : Intrinsic<[], [], []>;
+  // Port I/O — side-effecting (reads/writes hardware)
+  def int_x86_inb : Intrinsic<[llvm_i8_ty], [llvm_i16_ty], []>;
+  def int_x86_inw : Intrinsic<[llvm_i16_ty], [llvm_i16_ty], []>;
+  def int_x86_outb : Intrinsic<[], [llvm_i16_ty, llvm_i8_ty], []>;
+  def int_x86_outw : Intrinsic<[], [llvm_i16_ty, llvm_i16_ty], []>;
 }
 
 //===----------------------------------------------------------------------===//

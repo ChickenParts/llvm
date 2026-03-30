@@ -3257,5 +3257,28 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_offset:
     // ptr & 0xFFFF
     return Builder.CreateTrunc(Ops[0], Int16Ty);
+
+  // IA-16 system programming builtins
+  case X86::BI__builtin_ia16_int:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_int), {Ops[0]});
+  case X86::BI__builtin_ia16_cli:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_cli));
+  case X86::BI__builtin_ia16_sti:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_sti));
+  case X86::BI__builtin_ia16_hlt:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_hlt));
+  case X86::BI__builtin_ia16_inb:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_inb), {Ops[0]});
+  case X86::BI__builtin_ia16_inw:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_inw), {Ops[0]});
+  case X86::BI__builtin_ia16_outb:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_outb), {Ops[0], Ops[1]});
+  case X86::BI__builtin_ia16_outw:
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_outw), {Ops[0], Ops[1]});
   }
 }
