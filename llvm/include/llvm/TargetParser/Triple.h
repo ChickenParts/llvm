@@ -258,7 +258,8 @@ public:
     Firmware,
     QURT,
     MSDOS,
-    LastOSType = MSDOS
+    ELKS,
+    LastOSType = ELKS
   };
   enum EnvironmentType {
     UnknownEnvironment,

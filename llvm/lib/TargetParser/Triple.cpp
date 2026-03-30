@@ -353,6 +353,8 @@ StringRef Triple::getOSTypeName(OSType Kind) {
     return "qurt";
   case MSDOS:
     return "msdos";
+  case ELKS:
+    return "elks";
   }
 
   llvm_unreachable("Invalid OSType");
@@ -772,6 +774,7 @@ static Triple::OSType parseOS(StringRef OSName) {
       .StartsWith("firmware", Triple::Firmware)
       .StartsWith("qurt", Triple::QURT)
       .StartsWith("msdos", Triple::MSDOS)
+      .StartsWith("elks", Triple::ELKS)
       .Default(Triple::UnknownOS);
 }
 
