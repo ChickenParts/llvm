@@ -1608,6 +1608,12 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
     AddSystemZTargetArgs(Args, CmdArgs);
     break;
 
+  case llvm::Triple::ia16:
+    // Forward -mmemory-model= to cc1 for IA-16 targets.
+    if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ))
+      A->render(Args, CmdArgs);
+    break;
+
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     AddX86TargetArgs(Args, CmdArgs);
