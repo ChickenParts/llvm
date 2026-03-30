@@ -351,7 +351,8 @@ public:
     Firmware,
     QURT,
     H2,
-    LastOSType = H2
+    MSDOS,
+    LastOSType = MSDOS
   };
   enum EnvironmentType {
     UnknownEnvironment,
