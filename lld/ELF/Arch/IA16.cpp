@@ -55,6 +55,7 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
   switch (type) {
   case R_IA16_16:
   case R_IA16_SEG16:
+  case R_IA16_SEGRELATIVE:
   case R_IA16_8:
     return R_ABS;
   case R_IA16_PC16:
@@ -72,6 +73,7 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
   case R_IA16_16:
   case R_IA16_PC16:
   case R_IA16_SEG16:
+  case R_IA16_SEGRELATIVE:
     return SignExtend64<16>(read16le(buf));
   case R_IA16_8:
   case R_IA16_PC8:
@@ -90,6 +92,11 @@ void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     break;
   case R_IA16_SEG16:
     // Segment relocation: value is a 16-bit segment selector
+    checkIntUInt(ctx, loc, val, 16, rel);
+    write16le(loc, val);
+    break;
+  case R_IA16_SEGRELATIVE:
+    // Offset relative to segment base (16-bit)
     checkIntUInt(ctx, loc, val, 16, rel);
     write16le(loc, val);
     break;

@@ -21,6 +21,7 @@ add_llvm_component_library(LLVMObject
   ModuleSymbolTable.cpp
   Object.cpp
   ObjectFile.cpp
+  OMFObjectFile.cpp
   OffloadBinary.cpp
   OffloadBundle.cpp
   RecordStreamer.cpp
