@@ -333,6 +333,8 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
       return CSR_64EHRet_SaveList;
     return CSR_64_SaveList;
   case CallingConv::X86_INTR:
+    if (IsIA16)
+      return CSR_16_AllRegs_SaveList;
     if (Is64Bit) {
       if (HasAVX512)
         return CSR_64_AllRegs_AVX512_SaveList;
@@ -477,6 +479,8 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   case CallingConv::X86_64_SysV:
     return CSR_64_RegMask;
   case CallingConv::X86_INTR:
+    if (IsIA16)
+      return CSR_16_AllRegs_RegMask;
     if (Is64Bit) {
       if (HasAVX512)
         return CSR_64_AllRegs_AVX512_RegMask;
@@ -853,7 +857,8 @@ bool X86RegisterInfo::shouldRealignStack(const MachineFunction &MF) const {
   if (TargetRegisterInfo::shouldRealignStack(MF))
     return true;
 
-  return !Is64Bit && MF.getFunction().getCallingConv() == CallingConv::X86_INTR;
+  return !Is64Bit && !IsIA16 &&
+         MF.getFunction().getCallingConv() == CallingConv::X86_INTR;
 }
 
 // tryOptimizeLEAtoMOV - helper function that tries to replace a LEA instruction

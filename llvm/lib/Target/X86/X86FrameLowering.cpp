@@ -1376,7 +1376,8 @@ X86FrameLowering::calculateMaxStackAlign(const MachineFunction &MF) const {
       MaxAlign = Align(SlotSize);
   }
 
-  if (!Is64Bit && MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+  if (!Is64Bit && !IsIA16 &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
     if (HasRealign)
       MaxAlign = (MaxAlign > 16) ? MaxAlign : Align(16);
     else
@@ -3305,6 +3306,15 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
     }
   }
 
+  // IA-16 interrupt handlers: push segment registers after GPRs.
+  if (STI.isIA16() &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+    BuildMI(MBB, MI, DL, TII.get(X86::PUSHDS16))
+        .setMIFlag(MachineInstr::FrameSetup);
+    BuildMI(MBB, MI, DL, TII.get(X86::PUSHES16))
+        .setMIFlag(MachineInstr::FrameSetup);
+  }
+
   if (X86FI->getRestoreBasePointer()) {
     unsigned Opc = STI.is64Bit() ? X86::PUSH64r : X86::PUSH32r;
     Register BaseReg = this->TRI->getBaseRegister();
@@ -3414,6 +3424,16 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
         .setMIFlag(MachineInstr::FrameDestroy);
   }
 
+  // IA-16 interrupt handlers: pop segment registers before GPRs (reverse of
+  // prologue push order).
+  if (STI.isIA16() &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+    BuildMI(MBB, MI, DL, TII.get(X86::POPES16))
+        .setMIFlag(MachineInstr::FrameDestroy);
+    BuildMI(MBB, MI, DL, TII.get(X86::POPDS16))
+        .setMIFlag(MachineInstr::FrameDestroy);
+  }
+
   // POP GPRs.
   for (auto I = CSI.begin(), E = CSI.end(); I != E; ++I) {
     MCRegister Reg = I->getReg();
@@ -3464,6 +3484,17 @@ void X86FrameLowering::determineCalleeSaves(MachineFunction &MF,
         SavedRegs.reset(Reg);
       }
     }
+  }
+
+  // IA-16 interrupt handlers must save all GPRs unconditionally.
+  if (STI.isIA16() &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+    SavedRegs.set(X86::AX);
+    SavedRegs.set(X86::CX);
+    SavedRegs.set(X86::DX);
+    SavedRegs.set(X86::BX);
+    SavedRegs.set(X86::SI);
+    SavedRegs.set(X86::DI);
   }
 }
 

@@ -1962,7 +1962,8 @@ SDValue X86TargetLowering::LowerFormalArguments(
   } else if (CallConv == CallingConv::X86_INTR && Ins.size() == 2) {
     // X86 interrupts must pop the error code (and the alignment padding) if
     // present.
-    FuncInfo->setBytesToPopOnReturn(Is64Bit ? 16 : 4);
+    FuncInfo->setBytesToPopOnReturn(
+        Is64Bit ? 16 : (Subtarget.is16Bit() ? 2 : 4));
   } else {
     FuncInfo->setBytesToPopOnReturn(0); // Callee pops nothing.
     // If this is an sret function, the return should pop the hidden pointer.
