@@ -31,6 +31,7 @@
 #include "ToolChains/LFILinux.h"
 #include "ToolChains/Lanai.h"
 #include "ToolChains/Linux.h"
+#include "ToolChains/ELKS.h"
 #include "ToolChains/MSDOS.h"
 #include "ToolChains/MSP430.h"
 #include "ToolChains/MSVC.h"
@@ -6332,6 +6333,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       break;
     case llvm::Triple::MSDOS:
       TC = std::make_unique<toolchains::MSDOSToolChain>(*this, Target, Args);
+      break;
+    case llvm::Triple::ELKS:
+      TC = std::make_unique<toolchains::ELKSToolChain>(*this, Target, Args);
       break;
     default:
       // Of these targets, Hexagon is the only one that might have

@@ -352,7 +352,8 @@ public:
     QURT,
     H2,
     MSDOS,
-    LastOSType = MSDOS
+    ELKS,
+    LastOSType = ELKS
   };
   enum EnvironmentType {
     UnknownEnvironment,

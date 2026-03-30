@@ -79,6 +79,7 @@ add_clang_library(clangDriver
   ToolChains/Managarm.cpp
   ToolChains/MipsLinux.cpp
   ToolChains/MinGW.cpp
+  ToolChains/ELKS.cpp
   ToolChains/MSDOS.cpp
   ToolChains/MSP430.cpp
   ToolChains/MSVC.cpp
