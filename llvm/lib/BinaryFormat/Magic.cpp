@@ -87,6 +87,15 @@ file_magic llvm::identify_magic(StringRef Magic) {
       return file_magic::offload_binary;
     break;
 
+  case 0x80: { // OMF THEADR record
+    // An OMF object file starts with a THEADR record: type 0x80, followed by
+    // a 16-bit little-endian length.  Validate that the record fits.
+    uint16_t Len = read16le(Magic.data() + 1);
+    if (Len > 0 && static_cast<size_t>(3) + Len <= Magic.size())
+      return file_magic::omf_object;
+    break;
+  }
+
   case 0xDE: // 0x0B17C0DE = BC wraper
     if (startswith(Magic, "\xDE\xC0\x17\x0B"))
       return file_magic::bitcode;
