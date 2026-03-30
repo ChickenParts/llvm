@@ -41,6 +41,13 @@ IA16::IA16(Ctx &ctx) : TargetInfo(ctx) {
   trapInstr = {0xcc, 0xcc, 0xcc, 0xcc};
   // No dynamic linking support for IA-16
   symbolicRel = R_IA16_16;
+  // DOS has no virtual memory / paging.  Pack sections contiguously with
+  // no page-alignment gaps.
+  defaultMaxPageSize = 1;
+  defaultCommonPageSize = 1;
+  // Image base 0 for DOS (MZ header sits before the load image; the
+  // loader places the image right after the header at segment:0000).
+  defaultImageBase = 0;
 }
 
 RelExpr IA16::getRelExpr(RelType type, const Symbol &s,

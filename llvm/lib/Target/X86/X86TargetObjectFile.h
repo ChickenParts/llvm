@@ -45,6 +45,25 @@ namespace llvm {
     const MCExpr *getDebugThreadLocalSymbol(const MCSymbol *Sym) const override;
   };
 
+  /// IA-16 ELF target: merges .rodata into .data (DOS has no separate
+  /// read-only segment; all near data lives in DGROUP).
+  class X86IA16ELFTargetObjectFile : public X86ELFTargetObjectFile {
+  public:
+    void Initialize(MCContext &Ctx, const TargetMachine &TM) override;
+
+    MCSection *SelectSectionForGlobal(const GlobalObject *GO, SectionKind Kind,
+                                      const TargetMachine &TM) const override;
+
+    MCSection *getSectionForConstant(const DataLayout &DL, SectionKind Kind,
+                                     const Constant *C, Align &Alignment,
+                                     const Function *F) const override;
+
+    MCSection *getSectionForConstant(const DataLayout &DL, SectionKind Kind,
+                                     const Constant *C, Align &Alignment,
+                                     const Function *F,
+                                     StringRef SectionSuffix) const override;
+  };
+
   /// This implementation is used for X86_64 ELF targets, and defers to
   /// X86ELFTargetObjectFile for commonalities with 32-bit targets.
   class X86_64ELFTargetObjectFile : public X86ELFTargetObjectFile {
