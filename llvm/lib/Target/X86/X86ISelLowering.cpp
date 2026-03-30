@@ -34558,20 +34558,21 @@ static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
 
   unsigned DstAS = N->getDestAddressSpace();
 
-  // IA-16: near (i16) → far (i32) conversion.
+  // IA-16: near (i16) → far/huge (i32) conversion.
   // Synthesize segment from DS (data) or CS (code), keep offset.
+  // AS3 = far data, AS4 = huge data, AS6 = far code.
   if (Src.getValueType() == MVT::i16 && DstVT == MVT::i32 &&
-      (DstAS == 3 || DstAS == 6)) {
+      (DstAS == 3 || DstAS == 4 || DstAS == 6)) {
     // Read the current segment register (DS for data, CS for code)
     unsigned SegReg = (DstAS == 6) ? X86::CS : X86::DS;
     SDValue Seg = DAG.getCopyFromReg(DAG.getEntryNode(), dl, SegReg, MVT::i16);
     // Build i32 as a pair of i16: lo=offset, hi=segment
     Op = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Src, Seg);
   }
-  // IA-16: far (i32) → near (i16) conversion.
+  // IA-16: far/huge (i32) → near (i16) conversion.
   // Drop segment, keep offset (extract low 16 bits).
   else if (Src.getValueType() == MVT::i32 && DstVT == MVT::i16 &&
-           (SrcAS == 3 || SrcAS == 6)) {
+           (SrcAS == 3 || SrcAS == 4 || SrcAS == 6)) {
     Op = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Src,
                      DAG.getIntPtrConstant(0, dl));
   }

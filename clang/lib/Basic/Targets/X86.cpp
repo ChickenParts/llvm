@@ -1963,6 +1963,15 @@ void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("_far", "__far");
   Builder.defineMacro("near", "__near");
   Builder.defineMacro("_near", "__near");
+
+  // __huge for data pointers = AS4 (32-bit normalized segment:offset)
+  // Huge pointers normalize: offset is kept in 0..0xF range, segment is
+  // adjusted so that (seg << 4) + off == linear address.
+  // MVP: arithmetic and comparison treated same as far pointers (no
+  // automatic normalization). Correct only for already-normalized pointers.
+  Builder.defineMacro("__huge", "__attribute__((address_space(4)))");
+  Builder.defineMacro("_huge", "__huge");
+  Builder.defineMacro("huge", "__huge");
 }
 
 bool IA16TargetInfo::isValidCPUName(StringRef Name) const {
