@@ -250,6 +250,36 @@ void LinkerDriver::addFile(StringRef path, bool withLOption) {
                         {},
                         {}});
   } else {
+    // Check for OMF library files (.lib) — these start with 0xF0 (LIBHDR).
+    if (omf::isOMFLibrary(mbref)) {
+      auto libOrErr = omf::OMFLibraryReader::create(mbref);
+      if (!libOrErr) {
+        ErrAlways(ctx) << path << ": " << toString(libOrErr.takeError());
+        return;
+      }
+      auto &lib = *libOrErr;
+      Msg(ctx) << path << ": OMF library detected (page size "
+               << lib->getPageSize() << ", " << lib->getMembers().size()
+               << " member modules)";
+      for (const auto &member : lib->getMembers()) {
+        auto objOrErr = omf::OMFObjectFile::create(member.buffer);
+        if (!objOrErr) {
+          ErrAlways(ctx) << path << " (offset " << member.offset
+                         << "): " << toString(objOrErr.takeError());
+          continue;
+        }
+        // TODO: full LLD integration — create InputSections from LEDATA,
+        // map PUBDEF to defined symbols, EXTDEF to undefined symbols, and
+        // apply FIXUPP relocations.  For now we parse each member and warn.
+        Warn(ctx) << path << ": OMF library member '"
+                  << (*objOrErr)->getModuleName() << "' ("
+                  << (*objOrErr)->getPubdefs().size() << " public symbols, "
+                  << (*objOrErr)->getFixups().size() << " fixups)"
+                  << " — OMF linking support is not yet complete";
+      }
+      return;
+    }
+
     // Check for OMF object files before the magic switch — OMF files start with
     // 0x80 (THEADR) which identify_magic does not recognise, so they fall into
     // the file_magic::unknown bucket.
@@ -269,7 +299,7 @@ void LinkerDriver::addFile(StringRef path, bool withLOption) {
                 << " — OMF linking support is not yet complete";
       return;
     }
-  
+
     auto magic = identify_magic(mbref.getBuffer());
     if (magic == file_magic::unknown) {
       readLinkerScript(ctx, mbref);
@@ -833,7 +863,7 @@ static bool isOutputFormatBinary(Ctx &ctx, opt::InputArgList &args) {
   StringRef s = args.getLastArgValue(OPT_oformat, "elf");
   if (s == "binary")
     return true;
-  if (s == "mz" || s == "elks" || s == "rom")
+  if (s == "mz" || s == "elks" || s == "rom" || s == "omf")
     return false; // handled separately
   if (!s.starts_with("elf"))
     ErrAlways(ctx) << "unknown --oformat value: " << s;
@@ -848,6 +878,11 @@ static bool isOutputFormatMZ(Ctx &ctx, opt::InputArgList &args) {
 static bool isOutputFormatELKS(Ctx &ctx, opt::InputArgList &args) {
   StringRef s = args.getLastArgValue(OPT_oformat, "elf");
   return s == "elks";
+}
+
+static bool isOutputFormatOMF(Ctx &ctx, opt::InputArgList &args) {
+  StringRef s = args.getLastArgValue(OPT_oformat, "elf");
+  return s == "omf";
 }
 
 static bool isOutputFormatROM(Ctx &ctx, opt::InputArgList &args) {
@@ -1561,6 +1596,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.oFormatBinary = isOutputFormatBinary(ctx, args);
   ctx.arg.oFormatELKS = isOutputFormatELKS(ctx, args);
   ctx.arg.oFormatMZ = isOutputFormatMZ(ctx, args);
+  ctx.arg.oFormatOMF = isOutputFormatOMF(ctx, args);
   ctx.arg.oFormatROM = isOutputFormatROM(ctx, args);
   ctx.arg.omagic = args.hasFlag(OPT_omagic, OPT_no_omagic, false);
   ctx.arg.optRemarksFilename = args.getLastArgValue(OPT_opt_remarks_filename);

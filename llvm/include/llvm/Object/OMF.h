@@ -212,6 +212,43 @@ private:
 /// Checks for a valid THEADR (0x80) or LHEADR (0x82) record at offset 0.
 bool isOMF(MemoryBufferRef buf);
 
+/// Return true if the buffer looks like an OMF library (.lib).
+/// Checks for a LIBHDR record (0xF0) at offset 0.
+bool isOMFLibrary(MemoryBufferRef buf);
+
+/// A single member (object module) within an OMF library.
+struct OMFLibraryMember {
+  MemoryBufferRef buffer; // the module's byte range within the library
+  size_t offset;          // byte offset of this module within the library
+};
+
+/// Reader for OMF .lib archive files (Watcom / Microsoft / Borland format).
+///
+/// An OMF library starts with a LIBHDR record (0xF0) that encodes the page
+/// size and dictionary location.  Object modules are stored back-to-back,
+/// each starting with a THEADR record and ending with a MODEND record,
+/// padded to the page size boundary.
+class OMFLibraryReader {
+public:
+  /// Parse the library header and enumerate all member modules.
+  static Expected<std::unique_ptr<OMFLibraryReader>>
+  create(MemoryBufferRef buf);
+
+  /// The members (object modules) found in the library.
+  ArrayRef<OMFLibraryMember> getMembers() const { return members; }
+
+  /// Page size from the LIBHDR record.
+  uint16_t getPageSize() const { return pageSize; }
+
+private:
+  OMFLibraryReader() = default;
+  Error parse(MemoryBufferRef buf);
+
+  MemoryBufferRef buffer;
+  uint16_t pageSize = 0;
+  std::vector<OMFLibraryMember> members;
+};
+
 } // namespace omf
 } // namespace object
 } // namespace llvm

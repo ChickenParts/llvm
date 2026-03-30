@@ -517,3 +517,122 @@ OMFObjectFile::create(MemoryBufferRef buf) {
     return std::move(e);
   return std::move(obj);
 }
+
+//===----------------------------------------------------------------------===//
+// OMF Library (.lib) support
+//===----------------------------------------------------------------------===//
+
+bool llvm::object::omf::isOMFLibrary(MemoryBufferRef buf) {
+  auto data = arrayRefFromStringRef(buf.getBuffer());
+  // A LIBHDR record is at least 3 bytes (type + 16-bit length) and starts
+  // with 0xF0.  The record payload must contain at least page_size(2) +
+  // dict_offset(4) + dict_size(2) = 8 bytes, plus the checksum byte, so
+  // the length field should be >= 7 (content) + 1 (checksum).
+  if (data.size() < 3)
+    return false;
+  if (data[0] != LIBHDR)
+    return false;
+  uint16_t len = read16le(data.data() + 1);
+  // Sanity: the record must fit in the buffer.
+  return static_cast<size_t>(3) + len <= data.size();
+}
+
+Error OMFLibraryReader::parse(MemoryBufferRef buf) {
+  buffer = buf;
+  auto data = arrayRefFromStringRef(buf.getBuffer());
+
+  if (data.size() < 3 || data[0] != LIBHDR)
+    return makeError("not an OMF library (missing LIBHDR)");
+
+  // LIBHDR record: type(1) + length(2) + payload(length).
+  uint16_t hdrLen = read16le(data.data() + 1);
+  size_t hdrRecordSize = 3 + static_cast<size_t>(hdrLen);
+  if (hdrRecordSize > data.size())
+    return makeError("LIBHDR record extends past end of file");
+
+  // The page size is the total LIBHDR record size (type + length + payload).
+  // All modules are aligned to this boundary.
+  pageSize = static_cast<uint16_t>(hdrRecordSize);
+  if (pageSize == 0)
+    return makeError("OMF library page size is zero");
+
+  // The payload contains: dict_offset(4) + dict_size(2) at minimum,
+  // but some libraries only have dict_offset(4). We mainly need it to
+  // know where modules end.
+  uint32_t dictOffset = 0;
+  if (hdrLen >= 4 + 1) { // 4 bytes offset + checksum
+    // payload starts at data[3]
+    dictOffset = read32le(data.data() + 3);
+  }
+
+  // Scan modules starting at the first page boundary after LIBHDR.
+  size_t pos = pageSize;
+  size_t endPos = dictOffset > 0 ? std::min(static_cast<size_t>(dictOffset),
+                                             data.size())
+                                 : data.size();
+
+  while (pos < endPos) {
+    // Check if we hit LIBEND (0xF1) — marks end of modules.
+    if (data[pos] == LIBEND)
+      break;
+
+    // Each module must start with THEADR (0x80) or LHEADR (0x82).
+    if (data[pos] != THEADR && data[pos] != LHEADR) {
+      // Could be padding; skip to next page.
+      size_t nextPage = ((pos / pageSize) + 1) * pageSize;
+      if (nextPage <= pos)
+        break;
+      pos = nextPage;
+      continue;
+    }
+
+    // Scan forward through records until we find MODEND to determine
+    // the module's extent.
+    size_t moduleStart = pos;
+    bool foundModend = false;
+    while (pos < endPos) {
+      if (pos + 3 > endPos)
+        break;
+      uint8_t recType = data[pos];
+      uint16_t recLen = read16le(data.data() + pos + 1);
+      size_t recEnd = pos + 3 + static_cast<size_t>(recLen);
+      if (recEnd > endPos)
+        break;
+
+      uint8_t baseType = recType & ~1;
+      pos = recEnd;
+
+      if (baseType == MODEND) {
+        foundModend = true;
+        break;
+      }
+    }
+
+    if (!foundModend && pos >= endPos)
+      break; // truncated last module — skip it
+
+    size_t moduleSize = pos - moduleStart;
+
+    // Create a MemoryBufferRef for this module's byte range.
+    StringRef moduleData(
+        reinterpret_cast<const char *>(data.data() + moduleStart), moduleSize);
+    OMFLibraryMember member;
+    member.buffer = MemoryBufferRef(moduleData, buf.getBufferIdentifier());
+    member.offset = moduleStart;
+    members.push_back(member);
+
+    // Advance to the next page boundary.
+    size_t nextPage = ((pos + pageSize - 1) / pageSize) * pageSize;
+    pos = nextPage;
+  }
+
+  return Error::success();
+}
+
+Expected<std::unique_ptr<OMFLibraryReader>>
+OMFLibraryReader::create(MemoryBufferRef buf) {
+  auto reader = std::unique_ptr<OMFLibraryReader>(new OMFLibraryReader());
+  if (Error e = reader->parse(buf))
+    return std::move(e);
+  return std::move(reader);
+}
