@@ -51,6 +51,7 @@
 #include "llvm/LTO/LTO.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/IRObjectFile.h"
+#include "llvm/Object/OMF.h"
 #include "llvm/Remarks/HotnessThresholdParser.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compression.h"
@@ -249,6 +250,26 @@ void LinkerDriver::addFile(StringRef path, bool withLOption) {
                         {},
                         {}});
   } else {
+    // Check for OMF object files before the magic switch — OMF files start with
+    // 0x80 (THEADR) which identify_magic does not recognise, so they fall into
+    // the file_magic::unknown bucket.
+    if (omf::isOMF(mbref)) {
+      // TODO: full LLD integration — create InputSections from LEDATA,
+      // map PUBDEF to defined symbols, EXTDEF to undefined symbols, and
+      // apply FIXUPP relocations.  For now we parse the file and warn.
+      auto objOrErr = omf::OMFObjectFile::create(mbref);
+      if (!objOrErr) {
+        ErrAlways(ctx) << path << ": " << toString(objOrErr.takeError());
+        return;
+      }
+      Warn(ctx) << path << ": OMF object file detected (module '"
+                << (*objOrErr)->getModuleName() << "', "
+                << (*objOrErr)->getPubdefs().size() << " public symbols, "
+                << (*objOrErr)->getFixups().size() << " fixups)"
+                << " — OMF linking support is not yet complete";
+      return;
+    }
+  
     auto magic = identify_magic(mbref.getBuffer());
     if (magic == file_magic::unknown) {
       readLinkerScript(ctx, mbref);
