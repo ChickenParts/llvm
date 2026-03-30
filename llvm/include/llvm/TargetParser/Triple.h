@@ -257,7 +257,8 @@ public:
     ChipStar,
     Firmware,
     QURT,
-    LastOSType = QURT
+    MSDOS,
+    LastOSType = MSDOS
   };
   enum EnvironmentType {
     UnknownEnvironment,
