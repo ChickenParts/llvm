@@ -1,7 +1,31 @@
-// TODO: implement __lshrdi3 for IA-16 (64-bit logical right shift)
+// __lshrdi3: 64-bit logical right shift for IA-16
+// Arguments: [BP+4..BP+11] = val (4 words, little-endian), [BP+12] = shift count
+// Result: DX:CX:BX:AX = val >> count (logical, zero-extending)
     .code16
     .text
     .globl __lshrdi3
 __lshrdi3:
-    int $3  // breakpoint trap - not yet implemented
+    pushw   %bp
+    movw    %sp, %bp
+    pushw   %si
+
+    movw    4(%bp), %ax     // val word 0 (LSW)
+    movw    6(%bp), %bx     // val word 1
+    movw    8(%bp), %cx     // val word 2
+    movw    10(%bp), %dx    // val word 3 (MSW)
+    movw    12(%bp), %si    // shift count
+    andw    $63, %si
+    jz      .Ldone_shr64
+
+.Lloop_shr64:
+    shrw    $1, %dx
+    rcrw    $1, %cx
+    rcrw    $1, %bx
+    rcrw    $1, %ax
+    decw    %si
+    jnz     .Lloop_shr64
+
+.Ldone_shr64:
+    popw    %si
+    popw    %bp
     retw
