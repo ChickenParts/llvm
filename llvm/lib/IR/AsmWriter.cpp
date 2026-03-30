@@ -394,6 +394,9 @@ static void printCallingConv(unsigned cc, raw_ostream &Out) {
   case CallingConv::Swift:         Out << "swiftcc"; break;
   case CallingConv::SwiftTail:     Out << "swifttailcc"; break;
   case CallingConv::X86_INTR:      Out << "x86_intrcc"; break;
+  case CallingConv::X86_Pascal16:  Out << "x86_pascal16cc"; break;
+  case CallingConv::X86_StdCall16: Out << "x86_stdcall16cc"; break;
+  case CallingConv::X86_WatCall:   Out << "x86_watcallcc"; break;
   case CallingConv::DUMMY_HHVM:
     Out << "hhvmcc";
     break;

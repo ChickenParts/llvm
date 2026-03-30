@@ -371,8 +371,11 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
     return CSR_64_SaveList;
   }
 
-  if (IsIA16)
+  if (IsIA16) {
+    if (CC == CallingConv::X86_WatCall)
+      return CSR_16_WatCall_SaveList;
     return CSR_16_SaveList;
+  }
 
   return CallsEHReturn ? CSR_32EHRet_SaveList : CSR_32_SaveList;
 }
@@ -495,6 +498,12 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
       return IsWin64 ? CSR_Win64_SwiftError_RegMask : CSR_64_SwiftError_RegMask;
 
     return (IsWin64 || IsUEFI64) ? CSR_Win64_RegMask : CSR_64_RegMask;
+  }
+
+  if (IsIA16) {
+    if (CC == CallingConv::X86_WatCall)
+      return CSR_16_WatCall_RegMask;
+    return CSR_16_RegMask;
   }
 
   return CSR_32_RegMask;
