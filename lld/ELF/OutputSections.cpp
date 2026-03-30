@@ -287,7 +287,8 @@ static void sortByOrder(MutableArrayRef<InputSection *> in,
 }
 
 uint64_t elf::getHeaderSize(Ctx &ctx) {
-  if (ctx.arg.oFormatBinary || ctx.arg.oFormatMZ)
+  if (ctx.arg.oFormatBinary || ctx.arg.oFormatMZ || ctx.arg.oFormatELKS ||
+      ctx.arg.oFormatROM)
     return 0;
   return ctx.out.elfHeader->size + ctx.out.programHeaders->size;
 }

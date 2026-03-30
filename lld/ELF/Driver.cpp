@@ -820,7 +820,7 @@ static bool isOutputFormatBinary(Ctx &ctx, opt::InputArgList &args) {
   StringRef s = args.getLastArgValue(OPT_oformat, "elf");
   if (s == "binary")
     return true;
-  if (s == "mz")
+  if (s == "mz" || s == "elks" || s == "rom")
     return false; // handled separately
   if (!s.starts_with("elf"))
     ErrAlways(ctx) << "unknown --oformat value: " << s;
@@ -830,6 +830,16 @@ static bool isOutputFormatBinary(Ctx &ctx, opt::InputArgList &args) {
 static bool isOutputFormatMZ(Ctx &ctx, opt::InputArgList &args) {
   StringRef s = args.getLastArgValue(OPT_oformat, "elf");
   return s == "mz";
+}
+
+static bool isOutputFormatELKS(Ctx &ctx, opt::InputArgList &args) {
+  StringRef s = args.getLastArgValue(OPT_oformat, "elf");
+  return s == "elks";
+}
+
+static bool isOutputFormatROM(Ctx &ctx, opt::InputArgList &args) {
+  StringRef s = args.getLastArgValue(OPT_oformat, "elf");
+  return s == "rom";
 }
 
 static DiscardPolicy getDiscard(opt::InputArgList &args) {
@@ -1497,7 +1507,9 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.noinhibitExec = args.hasArg(OPT_noinhibit_exec);
   ctx.arg.nostdlib = args.hasArg(OPT_nostdlib);
   ctx.arg.oFormatBinary = isOutputFormatBinary(ctx, args);
+  ctx.arg.oFormatELKS = isOutputFormatELKS(ctx, args);
   ctx.arg.oFormatMZ = isOutputFormatMZ(ctx, args);
+  ctx.arg.oFormatROM = isOutputFormatROM(ctx, args);
   ctx.arg.omagic = args.hasFlag(OPT_omagic, OPT_no_omagic, false);
   ctx.arg.optRemarksFilename = args.getLastArgValue(OPT_opt_remarks_filename);
   ctx.arg.optStatsFilename = args.getLastArgValue(OPT_plugin_opt_stats_file);
