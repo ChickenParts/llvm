@@ -35,7 +35,7 @@ bool llvm::object::omf::isOMF(MemoryBufferRef buf) {
     return false;
   // Sanity-check: record length must not exceed buffer.
   uint16_t len = read16le(data.data() + 1);
-  return 3 + len <= data.size();
+  return static_cast<size_t>(3) + len <= data.size();
 }
 
 Expected<StringRef> OMFObjectFile::readString(ArrayRef<uint8_t> data,
@@ -271,6 +271,176 @@ Error OMFObjectFile::parseLEDATA(const Record &rec) {
   return Error::success();
 }
 
+Error OMFObjectFile::parseFIXUPP(const Record &rec) {
+  auto content = rec.content();
+  bool is32 = rec.is32Bit();
+  size_t off = 0;
+
+  // FIXUPP records contain a sequence of THREAD and FIXUP sub-records.
+  // A sub-record starting with bit 7 = 1 is a FIXUP; bit 7 = 0 is a THREAD.
+  //
+  // We store per-thread state for frames and targets so that fixup sub-records
+  // can reference them indirectly.
+
+  // Thread state: up to 4 frame threads and 4 target threads.
+  struct ThreadEntry {
+    uint8_t method = 0;
+    uint16_t index = 0;
+  };
+  // These are local to this FIXUPP record per the OMF spec (threads persist
+  // across FIXUPP records in the module, but for MVP we keep them per-record;
+  // most real-world objects re-establish threads before each fixup).
+  // TODO: persist thread state across FIXUPP records if needed.
+  ThreadEntry frameThreads[4];
+  ThreadEntry targetThreads[4];
+
+  while (off < content.size()) {
+    uint8_t byte0 = content[off];
+
+    if ((byte0 & 0x80) == 0) {
+      // --- THREAD sub-record (TIS OMF spec) ---
+      // Byte layout: 0 D Method[2:0] xx Thred[1:0]
+      //   bit 7     = 0 (THREAD indicator)
+      //   bit 6     = D (0 = target thread, 1 = frame thread)
+      //   bits 5..2 = method (3-bit value in bits 4..2)
+      //   bits 1..0 = thread number (0..3)
+      bool isFrame = (byte0 >> 6) & 1;
+      uint8_t method = (byte0 >> 2) & 0x07;
+      uint8_t threadNum = byte0 & 0x03;
+      off++;
+
+      // If method < 3 (for target) or < 3 (for frame), an index field follows.
+      // Frame methods: 0=seg, 1=grp, 2=ext need index; 4=seg(no disp),
+      //   5=grp(no disp), 6=ext(no disp) reuse. Method 3 = frame from location.
+      // Target methods: 0=seg+disp, 1=grp+disp, 2=ext+disp, 3=frame+disp,
+      //   4=seg, 5=grp, 6=ext (same but no displacement).
+      bool hasIndex;
+      if (isFrame)
+        hasIndex = (method <= 2); // frame methods 0,1,2 have index
+      else
+        hasIndex = (method <= 2) || (method >= 4 && method <= 6);
+
+      uint16_t index = 0;
+      if (hasIndex) {
+        auto idx = readIndex(content, off);
+        if (!idx)
+          return idx.takeError();
+        index = *idx;
+      }
+
+      if (isFrame) {
+        frameThreads[threadNum].method = method;
+        frameThreads[threadNum].index = index;
+      } else {
+        targetThreads[threadNum].method = method;
+        targetThreads[threadNum].index = index;
+      }
+    } else {
+      // --- FIXUP sub-record ---
+      // Byte 0 (Locat byte, high):
+      //   bit 7 = 1 (FIXUP indicator)
+      //   bit 6 = M (1=segment-relative, 0=self-relative)
+      //     NOTE: confusingly, M=1 means NOT self-relative
+      //   bits 5..2 = Location type (4 bits)
+      //   bits 1..0 = high 2 bits of data record offset
+      // Byte 1 (Locat byte, low):
+      //   bits 7..0 = low 8 bits of data record offset
+      if (off + 1 >= content.size())
+        return makeError("FIXUPP: truncated locat field");
+
+      uint8_t byte1 = content[off + 1];
+      off += 2;
+
+      OMFFixup fix = {};
+      fix.isSelfRelative = !((byte0 >> 6) & 1); // M=0 means self-relative
+      fix.locationType = (byte0 >> 2) & 0x0F;
+      fix.locationOffset = ((uint16_t)(byte0 & 0x03) << 8) | byte1;
+
+      // Fix Data byte
+      if (off >= content.size())
+        return makeError("FIXUPP: truncated fix data byte");
+      uint8_t fixData = content[off++];
+
+      // Fix Data byte layout:
+      //   bit 7: F (0=frame given by field, 1=frame given by thread)
+      //   bits 6..4: Frame (frame method or thread number)
+      //   bit 3: T (0=target given by field, 1=target given by thread)
+      //   bit 2: P (0=target displacement present, 1=no displacement)
+      //   bits 1..0: Targt (target method[1..0] or thread number)
+      bool frameFromThread = (fixData >> 7) & 1;
+      uint8_t frameField = (fixData >> 4) & 0x07;
+      bool targetFromThread = (fixData >> 3) & 1;
+      bool noDisplacement = (fixData >> 2) & 1;
+      uint8_t targetField = fixData & 0x03;
+
+      // Resolve frame (we note it but don't heavily use it for MVP).
+      // uint8_t frameMethod;
+      // uint16_t frameIndex = 0;
+      if (frameFromThread) {
+        // frameMethod = frameThreads[frameField & 0x03].method;
+        // frameIndex = frameThreads[frameField & 0x03].index;
+      } else {
+        // frameMethod = frameField;
+        if (frameField <= 2) {
+          // Frame methods 0,1,2 have an index field.
+          auto idx = readIndex(content, off);
+          if (!idx)
+            return idx.takeError();
+          // frameIndex = *idx;
+        }
+        // Methods 3,4,5 have no index field.
+      }
+
+      // Resolve target.
+      uint8_t targetMethod;
+      uint16_t targetIndex;
+      if (targetFromThread) {
+        uint8_t threadNum = targetField & 0x03;
+        targetMethod = targetThreads[threadNum].method;
+        targetIndex = targetThreads[threadNum].index;
+      } else {
+        targetMethod = targetField; // only low 2 bits, P supplies bit 2
+        if (!noDisplacement)
+          targetMethod = targetField; // methods 0-3: with displacement
+        else
+          targetMethod = targetField + 4; // methods 4-7: no displacement
+        auto idx = readIndex(content, off);
+        if (!idx)
+          return idx.takeError();
+        targetIndex = *idx;
+      }
+
+      fix.fixMethod = targetMethod;
+      fix.targetIndex = targetIndex;
+
+      // Target displacement (16-bit for FIXUPP, 32-bit for FIXUPP32).
+      fix.displacement = 0;
+      if (!noDisplacement) {
+        if (is32) {
+          if (off + 4 > content.size())
+            return makeError("FIXUPP32: truncated target displacement");
+          fix.displacement =
+              static_cast<int32_t>(read32le(content.data() + off));
+          off += 4;
+        } else {
+          if (off + 2 > content.size())
+            return makeError("FIXUPP: truncated target displacement");
+          fix.displacement =
+              static_cast<int16_t>(read16le(content.data() + off));
+          off += 2;
+        }
+      }
+
+      // Associate this fixup with the most recent LEDATA record.
+      fix.ledataIndex =
+          ledataRecords.empty() ? 0 : ledataRecords.size() - 1;
+
+      fixups.push_back(fix);
+    }
+  }
+  return Error::success();
+}
+
 Error OMFObjectFile::parseRecord(const Record &rec) {
   // Strip the 32-bit flag for switching.
   uint8_t baseType = rec.type & ~1;
@@ -293,8 +463,10 @@ Error OMFObjectFile::parseRecord(const Record &rec) {
     return parseEXTDEF(rec);
   case LEDATA:
     return parseLEDATA(rec);
+  case FIXUPP:
+    return parseFIXUPP(rec);
   default:
-    // Skip unknown/unhandled records (COMENT, FIXUPP, LIDATA, etc.)
+    // Skip unknown/unhandled records (COMENT, LIDATA, etc.)
     return Error::success();
   }
 }

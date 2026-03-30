@@ -121,6 +121,25 @@ struct GrpdefEntry {
   SmallVector<uint16_t, 4> segIndices; // segment indices in the group
 };
 
+/// Fixup entry from FIXUPP record.
+///
+/// Each fixup describes a patch to be applied to the most recent LEDATA/LIDATA
+/// record.  The location type says how wide the patch is, the fix method says
+/// whether it is self-relative (like a near CALL) or segment-relative, and the
+/// target specification tells the linker which external, segment, or group
+/// supplies the value.
+struct OMFFixup {
+  uint16_t locationOffset; // offset within the preceding LEDATA data
+  uint8_t locationType;    // 0=lobyte, 1=offset, 2=base, 3=pointer,
+                           // 4=hibyte, 5=offset32 (loader-resolved),
+                           // 9=offset32, 11=pointer48
+  bool isSelfRelative;     // M bit: true = self-relative, false = seg-relative
+  uint8_t fixMethod;       // frame/target method from the Fix Data byte
+  uint16_t targetIndex;    // index into segments/groups/externals
+  int32_t displacement;    // target displacement (16- or 32-bit)
+  size_t ledataIndex;      // index into ledataRecords this fixup applies to
+};
+
 /// Minimal OMF object file parser.
 ///
 /// Reads an OMF .obj file and extracts names, segments, groups, and symbols.
@@ -152,6 +171,9 @@ public:
   /// LEDATA records.
   ArrayRef<LedataRecord> getLedataRecords() const { return ledataRecords; }
 
+  /// Fixup records (parsed from FIXUPP, each tied to a preceding LEDATA).
+  ArrayRef<OMFFixup> getFixups() const { return fixups; }
+
 private:
   OMFObjectFile() = default;
 
@@ -164,6 +186,7 @@ private:
   Error parsePUBDEF(const Record &rec);
   Error parseEXTDEF(const Record &rec);
   Error parseLEDATA(const Record &rec);
+  Error parseFIXUPP(const Record &rec);
 
   /// Read a length-prefixed string from data at the given offset.
   /// Advances offset past the string.
@@ -179,6 +202,7 @@ private:
   std::vector<PubdefSymbol> pubdefs;
   std::vector<ExtdefSymbol> extdefs;
   std::vector<LedataRecord> ledataRecords;
+  std::vector<OMFFixup> fixups;
 
   // Keep the memory buffer alive for ArrayRef<uint8_t> in LEDATA records.
   MemoryBufferRef buffer;
