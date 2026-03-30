@@ -430,11 +430,21 @@ static std::string computeSystemZDataLayout(const Triple &TT) {
   return Ret;
 }
 
-static std::string computeIA16DataLayout(const Triple &TT) {
-  // Small model MVP: all pointers 16-bit, AS2-6 fixed sizes
-  return "e-m:e-p:16:16-p1:16:16-p2:16:16-p3:32:32-p4:32:32-p5:16:16-p6:32:32"
-         "-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64"
-         "-f32:16:32-f64:16:64-a:0:16-n8:16-S16";
+static std::string computeIA16DataLayout(const Triple &TT,
+                                          StringRef ABIName) {
+  // ABIName encodes the IA-16 memory model: tiny, small, medium, compact, large.
+  // Default (empty or "small"/"tiny") uses near (16-bit) pointers for both
+  // data (p) and code (p1).
+  bool FarData = (ABIName == "compact" || ABIName == "large");
+  bool FarCode = (ABIName == "medium" || ABIName == "large");
+
+  std::string Ret = "e-m:e";
+  Ret += FarData ? "-p:32:32" : "-p:16:16";
+  Ret += FarCode ? "-p1:32:32" : "-p1:16:16";
+  Ret += "-p2:16:16-p3:32:32-p4:32:32-p5:16:16-p6:32:32";
+  Ret += "-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64";
+  Ret += "-f32:16:32-f64:16:64-a:0:16-n8:16-S16";
+  return Ret;
 }
 
 static std::string computeX86DataLayout(const Triple &TT) {
@@ -674,7 +684,7 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
   case Triple::x86_64:
     return computeX86DataLayout(*this);
   case Triple::ia16:
-    return computeIA16DataLayout(*this);
+    return computeIA16DataLayout(*this, ABIName);
   case Triple::xcore:
     return "e-m:e-p:32:32-i1:8:32-i8:8:32-i16:16:32-i64:32-f64:32-a:0:32-n32";
   case Triple::xtensa:

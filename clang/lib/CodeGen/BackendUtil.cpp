@@ -492,6 +492,11 @@ static bool initTargetOptions(const CompilerInstance &CI,
   if (CodeGenOpts.OutputAsmVariant != 3) // 3 (default): not specified
     Options.MCOptions.OutputAsmVariant = CodeGenOpts.OutputAsmVariant;
   Options.MCOptions.ABIName = TargetOpts.ABI;
+  // For IA-16, the memory model determines the DataLayout (pointer sizes).
+  // Pass it as ABIName so the backend's computeDataLayout picks it up.
+  if (llvm::Triple(TargetOpts.Triple).getArch() == llvm::Triple::ia16 &&
+      Options.MCOptions.ABIName.empty())
+    Options.MCOptions.ABIName = TargetOpts.IA16MemoryModel;
   for (const auto &Entry : HSOpts.UserEntries)
     if (!Entry.IsFramework &&
         (Entry.Group == frontend::IncludeDirGroup::Quoted ||

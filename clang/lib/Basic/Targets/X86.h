@@ -1172,6 +1172,8 @@ public:
 };
 // IA-16 generic target (8086/80186/80286)
 class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
+  std::string IA16MemModel;
+
 public:
   IA16TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
       : X86TargetInfo(Triple, Opts) {
@@ -1195,7 +1197,10 @@ public:
 
     // Select address space map based on -mmemory-model= flag.
     // compact/large models use far (32-bit seg:off) data pointers by default.
-    StringRef MemModel = Opts.IA16MemoryModel;
+    IA16MemModel = Opts.IA16MemoryModel;
+    if (IA16MemModel.empty())
+      IA16MemModel = "small";
+    StringRef MemModel = IA16MemModel;
     if (MemModel == "compact" || MemModel == "large") {
       AddrSpaceMap = &IA16FarDataAddrSpaceMap;
       UseAddrSpaceMapMangling = true;
@@ -1209,10 +1214,29 @@ public:
       AddrSpaceMap = &IA16NearDataAddrSpaceMap;
     }
 
-    resetDataLayout();
+    // Build per-model DataLayout string.
+    // The memory model determines default pointer sizes:
+    //   tiny/small: p:16:16, p1:16:16 (near data, near code)
+    //   medium:     p:16:16, p1:32:32 (near data, far code)
+    //   compact:    p:32:32, p1:16:16 (far data, near code)
+    //   large:      p:32:32, p1:32:32 (far data, far code)
+    {
+      bool FarData = (IA16MemModel == "compact" || IA16MemModel == "large");
+      bool FarCode = (IA16MemModel == "medium" || IA16MemModel == "large");
+
+      std::string DL = "e-m:e";
+      DL += FarData ? "-p:32:32" : "-p:16:16";
+      DL += FarCode ? "-p1:32:32" : "-p1:16:16";
+      DL += "-p2:16:16-p3:32:32-p4:32:32-p5:16:16-p6:32:32";
+      DL += "-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64";
+      DL += "-f32:16:32-f64:16:64-a:0:16-n8:16-S16";
+      resetDataLayout(DL);
+    }
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;
     WCharType = SignedInt;
   }
+
+  StringRef getABI() const override { return IA16MemModel; }
 
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;
