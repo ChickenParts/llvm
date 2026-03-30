@@ -1789,7 +1789,23 @@ SDValue X86TargetLowering::LowerFormalArguments(
   if (IsWin64)
     CCInfo.AllocateStack(32, Align(8));
 
-  CCInfo.AnalyzeArguments(Ins, CC_X86);
+  // For pascal calling convention, reverse arg order before analysis so that
+  // the last declared arg gets the lowest stack offset (closest to BP),
+  // matching L-to-R push order.
+  if (CallConv == CallingConv::X86_Pascal16) {
+    SmallVector<ISD::InputArg, 16> ReversedIns(Ins.rbegin(), Ins.rend());
+    CCInfo.AnalyzeArguments(ReversedIns, CC_X86);
+    // Reverse ArgLocs back so they correspond to original parameter order.
+    std::reverse(ArgLocs.begin(), ArgLocs.end());
+    // Fix up ValNo to match original ordering.
+    for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I)
+      ArgLocs[I] = CCValAssign::getMem(I, ArgLocs[I].getValVT(),
+                                       ArgLocs[I].getLocMemOffset(),
+                                       ArgLocs[I].getLocVT(),
+                                       ArgLocs[I].getLocInfo());
+  } else {
+    CCInfo.AnalyzeArguments(Ins, CC_X86);
+  }
 
   // In vectorcall calling convention a second pass is required for the HVA
   // types.
@@ -2183,7 +2199,27 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (IsWin64)
     CCInfo.AllocateStack(32, Align(8));
 
-  CCInfo.AnalyzeArguments(Outs, CC_X86);
+  // For pascal calling convention, reverse arg order before analysis so that
+  // args are laid out on the stack matching L-to-R push order.
+  SmallVector<SDValue, 8> PascalOutVals;
+  if (CallConv == CallingConv::X86_Pascal16) {
+    SmallVector<ISD::OutputArg, 16> ReversedOuts(Outs.rbegin(), Outs.rend());
+    PascalOutVals.assign(OutVals.rbegin(), OutVals.rend());
+    CCInfo.AnalyzeArguments(ReversedOuts, CC_X86);
+    // Reverse ArgLocs and fix ValNo to match original arg order.
+    std::reverse(ArgLocs.begin(), ArgLocs.end());
+    for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I)
+      ArgLocs[I] = CCValAssign::getMem(I, ArgLocs[I].getValVT(),
+                                       ArgLocs[I].getLocMemOffset(),
+                                       ArgLocs[I].getLocVT(),
+                                       ArgLocs[I].getLocInfo());
+    // Use the reversed OutVals so that OutVals[I] matches ArgLocs[I].
+    // Actually, since we reversed both and then reversed ArgLocs back,
+    // the original OutVals order now matches. No swap needed.
+    PascalOutVals.clear();
+  } else {
+    CCInfo.AnalyzeArguments(Outs, CC_X86);
+  }
 
   // In vectorcall calling convention a second pass is required for the HVA
   // types.
@@ -3240,5 +3276,9 @@ bool X86::isCalleePop(CallingConv::ID CallingConv,
   case CallingConv::X86_ThisCall:
   case CallingConv::X86_VectorCall:
     return !is64Bit;
+  case CallingConv::X86_Pascal16:
+  case CallingConv::X86_StdCall16:
+  case CallingConv::X86_WatCall:
+    return true;
   }
 }

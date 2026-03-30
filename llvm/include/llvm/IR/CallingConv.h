@@ -301,6 +301,18 @@ namespace CallingConv {
     /// 4-byte return address (CS:IP), first arg at BP+6.
     X86_Far16 = 128,
 
+    /// X86 16-bit pascal calling convention. Args pushed left-to-right,
+    /// callee cleans up stack. Used by Windows 3.x API.
+    X86_Pascal16 = 129,
+
+    /// X86 16-bit stdcall calling convention. Args pushed right-to-left,
+    /// callee cleans up stack.
+    X86_StdCall16 = 130,
+
+    /// Watcom register calling convention for 16-bit. First 4 args in
+    /// AX, DX, BX, CX; rest on stack. Callee cleans up stack portion.
+    X86_WatCall = 131,
+
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
   };

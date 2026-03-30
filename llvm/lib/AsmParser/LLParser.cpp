@@ -2439,6 +2439,9 @@ bool LLParser::parseOptionalCallingConv(unsigned &CC) {
   case lltok::kw_swiftcc:        CC = CallingConv::Swift; break;
   case lltok::kw_swifttailcc:    CC = CallingConv::SwiftTail; break;
   case lltok::kw_x86_intrcc:     CC = CallingConv::X86_INTR; break;
+  case lltok::kw_x86_pascal16cc: CC = CallingConv::X86_Pascal16; break;
+  case lltok::kw_x86_stdcall16cc: CC = CallingConv::X86_StdCall16; break;
+  case lltok::kw_x86_watcallcc:  CC = CallingConv::X86_WatCall; break;
   case lltok::kw_hhvmcc:
     CC = CallingConv::DUMMY_HHVM;
     break;

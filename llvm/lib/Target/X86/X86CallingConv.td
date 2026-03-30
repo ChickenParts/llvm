@@ -521,6 +521,10 @@ def RetCC_X86 : CallingConv<[
   CCIfCC<"CallingConv::Intel_OCL_BI", CCDelegateTo<RetCC_Intel_OCL_BI>>,
 
   CCIfSubtarget<"is64Bit()", CCDelegateTo<RetCC_X86_64>>,
+  // All IA-16 CCs return in AX / DX:AX.
+  CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<RetCC_IA16>>,
+  CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<RetCC_IA16>>,
+  CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<RetCC_IA16>>,
   CCIfSubtarget<"is16Bit()", CCDelegateTo<RetCC_IA16>>,
   CCDelegateTo<RetCC_X86_32>
 ]>;
@@ -1126,6 +1130,34 @@ def CC_IA16 : CallingConv<[
   CCIfType<[i64], CCAssignToStack<8, 2>>
 ]>;
 
+// IA-16 __pascal: same stack layout as CC_IA16, but arguments are pushed
+// left-to-right (handled by reversing args in LowerCall/LowerFormalArguments).
+// Callee cleans up stack.
+def CC_IA16_Pascal : CallingConv<[
+  CCIfType<[i1, i8], CCPromoteToType<i16>>,
+  CCIfType<[i16], CCAssignToStack<2, 2>>,
+  CCIfType<[i32], CCAssignToStack<4, 2>>,
+  CCIfType<[i64], CCAssignToStack<8, 2>>
+]>;
+
+// IA-16 __stdcall: same as cdecl but callee cleans up stack.
+def CC_IA16_StdCall : CallingConv<[
+  CCIfType<[i1, i8], CCPromoteToType<i16>>,
+  CCIfType<[i16], CCAssignToStack<2, 2>>,
+  CCIfType<[i32], CCAssignToStack<4, 2>>,
+  CCIfType<[i64], CCAssignToStack<8, 2>>
+]>;
+
+// IA-16 __watcall: first 4 args in AX, DX, BX, CX; rest on stack.
+// Callee cleans up the stack portion.
+def CC_IA16_WatCall : CallingConv<[
+  CCIfType<[i1, i8], CCPromoteToType<i16>>,
+  CCIfType<[i16], CCAssignToReg<[AX, DX, BX, CX]>>,
+  CCIfType<[i16], CCAssignToStack<2, 2>>,
+  CCIfType<[i32], CCAssignToStack<4, 2>>,
+  CCIfType<[i64], CCAssignToStack<8, 2>>
+]>;
+
 // This is the argument convention used for the entire X86 backend.
 let Entry = 1 in
 def CC_X86 : CallingConv<[
@@ -1134,6 +1166,9 @@ def CC_X86 : CallingConv<[
   // X86_Far16 uses the same arg layout as CC_IA16 (near cdecl).
   // The 4-byte far return address is handled by frame lowering.
   CCIfCC<"CallingConv::X86_Far16", CCDelegateTo<CC_IA16>>,
+  CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<CC_IA16_Pascal>>,
+  CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<CC_IA16_StdCall>>,
+  CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<CC_IA16_WatCall>>,
   CCIfSubtarget<"is16Bit()", CCDelegateTo<CC_IA16>>,
   CCDelegateTo<CC_X86_32>
 ]>;
@@ -1149,6 +1184,9 @@ def CSR_IPRA_64 : CalleeSavedRegs<(add RBP, RBX)>;
 
 // IA-16 callee-saved: SI, DI, BX, BP (16-bit equivalents of 32-bit CSR_32)
 def CSR_16 : CalleeSavedRegs<(add SI, DI, BX, BP)>;
+
+// IA-16 __watcall: AX, DX, BX, CX are arg/scratch regs; only SI, DI, BP saved
+def CSR_16_WatCall : CalleeSavedRegs<(add SI, DI, BP)>;
 
 // IA-16 interrupt handler: all GPRs are callee-saved
 def CSR_16_AllRegs : CalleeSavedRegs<(add AX, CX, DX, BX, BP, SI, DI)>;
