@@ -73,7 +73,9 @@ private:
   void addPhdrForSection(unsigned shType, unsigned pType, unsigned pFlags);
   void assignFileOffsets();
   void assignFileOffsetsBinary();
+  void assignFileOffsetsELKS();
   void assignFileOffsetsMZ();
+  void assignFileOffsetsROM();
   void setPhdrs();
   void checkSections();
   void fixSectionAlignments();
@@ -82,7 +84,9 @@ private:
   void writeHeader();
   void writeSections();
   void writeSectionsBinary();
+  void writeSectionsELKS();
   void writeSectionsMZ();
+  void writeSectionsROM();
   void writeBuildId();
 
   Ctx &ctx;
@@ -332,6 +336,10 @@ template <class ELFT> void Writer<ELFT>::run() {
 
   if (ctx.arg.oFormatMZ)
     assignFileOffsetsMZ();
+  else if (ctx.arg.oFormatELKS)
+    assignFileOffsetsELKS();
+  else if (ctx.arg.oFormatROM)
+    assignFileOffsetsROM();
   else if (!ctx.arg.oFormatBinary)
     assignFileOffsets();
   else
@@ -364,6 +372,10 @@ template <class ELFT> void Writer<ELFT>::run() {
 
     if (ctx.arg.oFormatMZ) {
       writeSectionsMZ();
+    } else if (ctx.arg.oFormatELKS) {
+      writeSectionsELKS();
+    } else if (ctx.arg.oFormatROM) {
+      writeSectionsROM();
     } else if (!ctx.arg.oFormatBinary) {
       if (ctx.arg.zSeparate != SeparateSegmentKind::None)
         writeTrapInstr();
@@ -2097,7 +2109,8 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   // Binary and relocatable output does not have PHDRS.
   // The headers have to be created before finalize as that can influence the
   // image base and the dynamic section on mips includes the image base.
-  if (!ctx.arg.relocatable && !ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ) {
+  if (!ctx.arg.relocatable && !ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ &&
+      !ctx.arg.oFormatELKS && !ctx.arg.oFormatROM) {
     ctx.phdrs = ctx.script->hasPhdrsCommands() ? ctx.script->createPhdrs()
                                                : createPhdrs();
     if (ctx.arg.emachine == EM_ARM) {
@@ -2818,7 +2831,7 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   std::vector<SectionOffset> fileOffs;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->size > 0 && sec->type != SHT_NOBITS &&
-        ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ) || (sec->flags & SHF_ALLOC)))
+        ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ && !ctx.arg.oFormatELKS && !ctx.arg.oFormatROM) || (sec->flags & SHF_ALLOC)))
       fileOffs.push_back({sec, sec->offset});
   checkOverlap(ctx, "file", fileOffs, false);
 
@@ -3075,6 +3088,147 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   for (OutputSection *sec : ctx.outputSections)
     if (sec->flags & SHF_ALLOC)
       sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
+}
+
+// ELKS a.out header size in bytes.
+static constexpr uint64_t elksHeaderSize = 32;
+
+template <class ELFT> void Writer<ELFT>::assignFileOffsetsELKS() {
+  // ELKS a.out header is 32 bytes, followed by text, then data.
+  auto needsOffset = [](OutputSection &sec) {
+    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
+  };
+
+  // Compute minimum LMA so sections are laid out relative to it.
+  uint64_t minAddr = UINT64_MAX;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec)) {
+      sec->offset = sec->getLMA();
+      minAddr = std::min(minAddr, sec->offset);
+    }
+
+  // Place sections after the ELKS header.
+  fileSize = elksHeaderSize;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec)) {
+      sec->offset = (sec->offset - minAddr) + elksHeaderSize;
+      fileSize = std::max(fileSize, sec->offset + sec->size);
+    }
+}
+
+template <class ELFT> void Writer<ELFT>::writeSectionsELKS() {
+  uint8_t *buf = ctx.bufferStart;
+
+  // Gather sizes for .text, .data, .bss by scanning output sections.
+  uint64_t textSize = 0, dataSize = 0, bssSize = 0;
+  for (OutputSection *sec : ctx.outputSections) {
+    if (!(sec->flags & SHF_ALLOC) || sec->size == 0)
+      continue;
+    if (sec->type == SHT_NOBITS) {
+      bssSize += sec->size;
+    } else if (sec->flags & SHF_EXECINSTR) {
+      textSize += sec->size;
+    } else {
+      dataSize += sec->size;
+    }
+  }
+
+  // Compute entry point relative to text segment base.
+  uint64_t entryAddr = getEntryAddr(ctx);
+  // Find base address of text (first executable alloc section).
+  uint64_t textBase = 0;
+  for (OutputSection *sec : ctx.outputSections) {
+    if ((sec->flags & SHF_ALLOC) && (sec->flags & SHF_EXECINSTR) &&
+        sec->size > 0) {
+      textBase = sec->addr;
+      break;
+    }
+  }
+
+  // Write the ELKS a.out header (32 bytes, little-endian).
+  //   uint32_t type        = 0x0301  (normal ELKS executable)
+  //   uint8_t  hlen        = 32
+  //   uint8_t  reserved    = 0
+  //   uint16_t version     = 1
+  //   uint16_t tseg        = text segment size
+  //   uint16_t dseg        = data segment size
+  //   uint16_t bseg        = bss segment size
+  //   uint16_t entry       = entry point offset in text
+  //   uint16_t chmem       = total memory (text+data+bss)
+  //   uint16_t minstack    = 0
+  //   uint32_t syms        = 0
+  write32le(buf + 0, 0x0301);           // type
+  buf[4] = 32;                          // hlen
+  buf[5] = 0;                           // reserved
+  write16le(buf + 6, 1);                // version
+  write16le(buf + 8, static_cast<uint16_t>(textSize));   // tseg
+  write16le(buf + 10, static_cast<uint16_t>(dataSize));  // dseg
+  write16le(buf + 12, static_cast<uint16_t>(bssSize));   // bseg
+  write16le(buf + 14, static_cast<uint16_t>(entryAddr - textBase)); // entry
+  write16le(buf + 16, static_cast<uint16_t>(textSize + dataSize + bssSize)); // chmem
+  write16le(buf + 18, 0);               // minstack
+  write32le(buf + 20, 0);               // syms
+  // Bytes 24-31 are padding (zero-initialized by FileOutputBuffer).
+
+  // Write sections after the header.
+  parallel::TaskGroup tg;
+  for (OutputSection *sec : ctx.outputSections)
+    if (sec->flags & SHF_ALLOC)
+      sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
+}
+
+template <class ELFT> void Writer<ELFT>::assignFileOffsetsROM() {
+  // BIOS option ROM: 55 AA <size> <code...> <checksum>
+  // Header is 3 bytes; entry point is at offset 3.
+  const uint64_t romHeaderSize = 3;
+
+  auto needsOffset = [](OutputSection &sec) {
+    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
+  };
+
+  uint64_t minAddr = UINT64_MAX;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec)) {
+      sec->offset = sec->getLMA();
+      minAddr = std::min(minAddr, sec->offset);
+    }
+
+  // Place sections after the 3-byte ROM header.
+  uint64_t rawSize = romHeaderSize;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec)) {
+      sec->offset = (sec->offset - minAddr) + romHeaderSize;
+      rawSize = std::max(rawSize, sec->offset + sec->size);
+    }
+
+  // Pad to 512-byte boundary (ROM size must be multiple of 512).
+  fileSize = alignTo(rawSize, 512);
+}
+
+template <class ELFT> void Writer<ELFT>::writeSectionsROM() {
+  uint8_t *buf = ctx.bufferStart;
+
+  // Write ROM signature.
+  buf[0] = 0x55;
+  buf[1] = 0xAA;
+  // Size in 512-byte blocks.
+  buf[2] = static_cast<uint8_t>(fileSize / 512);
+
+  // Write sections after the 3-byte header. Use a scoped TaskGroup so
+  // all parallel writes complete before we compute the checksum.
+  {
+    parallel::TaskGroup tg;
+    for (OutputSection *sec : ctx.outputSections)
+      if (sec->flags & SHF_ALLOC)
+        sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
+  }
+
+  // Compute checksum: all bytes in the ROM must sum to 0.
+  // Set the last byte to make the total sum zero.
+  uint8_t sum = 0;
+  for (uint64_t i = 0; i < fileSize - 1; ++i)
+    sum += buf[i];
+  buf[fileSize - 1] = static_cast<uint8_t>(0 - sum);
 }
 
 static void fillTrap(std::array<uint8_t, 4> trapInstr, uint8_t *i,
