@@ -39162,6 +39162,37 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     return BB;
   }
 
+  case X86::MOVZX16rm8_PSEUDO: {
+    // Zero-extending load i8→i16 for pre-386: load byte, then zero-extend.
+    Register DstReg = MI.getOperand(0).getReg();
+    // Load the byte into a temp GR8 register.
+    Register TmpReg = MF->getRegInfo().createVirtualRegister(&X86::GR8RegClass);
+    auto MIB = BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8rm), TmpReg);
+    // Copy all memory operands from the pseudo.
+    for (unsigned i = 1, e = MI.getNumOperands(); i < e; ++i)
+      MIB.add(MI.getOperand(i));
+    // Zero-extend: MOV16ri $0 + INSERT_SUBREG.
+    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV16ri), DstReg).addImm(0);
+    BuildMI(*BB, MI, MIMD, TII->get(X86::INSERT_SUBREG), DstReg)
+        .addReg(DstReg)
+        .addReg(TmpReg)
+        .addImm(X86::sub_8bit);
+    MI.eraseFromParent();
+    return BB;
+  }
+
+  case X86::MOVSX16rm8_PSEUDO: {
+    // Sign-extending load i8→i16 for pre-386: load byte to AL, CBW.
+    Register DstReg = MI.getOperand(0).getReg();
+    auto MIB = BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8rm), X86::AL);
+    for (unsigned i = 1, e = MI.getNumOperands(); i < e; ++i)
+      MIB.add(MI.getOperand(i));
+    BuildMI(*BB, MI, MIMD, TII->get(X86::CBW));
+    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg).addReg(X86::AX);
+    MI.eraseFromParent();
+    return BB;
+  }
+
   case X86::FP80_ADDr:
   case X86::FP80_ADDm32: {
     // Change the floating point control register to use double extended

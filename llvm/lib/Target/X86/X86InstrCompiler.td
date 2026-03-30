@@ -1375,6 +1375,12 @@ def MOVZX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
 def MOVSX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
     [(set GR16:$dst, (sext GR8:$src))]>,
     Requires<[In16BitMode, No386]>;
+def MOVZX16rm8_PSEUDO : PseudoI<(outs GR16:$dst), (ins i8mem:$src),
+    [(set GR16:$dst, (zextloadi16i8 addr:$src))]>,
+    Requires<[In16BitMode, No386]>;
+def MOVSX16rm8_PSEUDO : PseudoI<(outs GR16:$dst), (ins i8mem:$src),
+    [(set GR16:$dst, (sextloadi16i8 addr:$src))]>,
+    Requires<[In16BitMode, No386]>;
 }
 
 // SETcc pseudo for pre-386 16-bit mode.
