@@ -18,6 +18,7 @@
 #include "llvm/Object/DXContainer.h"
 #include "llvm/Object/Error.h"
 #include "llvm/Object/MachO.h"
+#include "llvm/Object/OMFObjectFileAdapter.h"
 #include "llvm/Object/Wasm.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -204,6 +205,14 @@ ObjectFile::createObjectFile(MemoryBufferRef Object, file_magic Type,
     return createDXContainerObjectFile(Object);
   case file_magic::goff_object:
     return createGOFFObjectFile(Object);
+  case file_magic::mz_executable:
+    return createMZObjectFile(Object);
+  case file_magic::elks_executable:
+    return createELKSObjectFile(Object);
+  case file_magic::ne_executable:
+    return createNEObjectFile(Object);
+  case file_magic::omf_object:
+    return OMFObjectFileAdapter::create(Object);
   }
   llvm_unreachable("Unexpected Object File Type");
 }

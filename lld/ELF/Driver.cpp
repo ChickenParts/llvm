@@ -890,6 +890,11 @@ static bool isOutputFormatROM(Ctx &ctx, opt::InputArgList &args) {
   return s == "rom";
 }
 
+static bool isOutputFormatNE(Ctx &ctx, opt::InputArgList &args) {
+  StringRef s = args.getLastArgValue(OPT_oformat, "elf");
+  return s == "ne";
+}
+
 static DiscardPolicy getDiscard(opt::InputArgList &args) {
   auto *arg =
       args.getLastArg(OPT_discard_all, OPT_discard_locals, OPT_discard_none);
@@ -1598,6 +1603,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.oFormatMZ = isOutputFormatMZ(ctx, args);
   ctx.arg.oFormatOMF = isOutputFormatOMF(ctx, args);
   ctx.arg.oFormatROM = isOutputFormatROM(ctx, args);
+  ctx.arg.oFormatNE = isOutputFormatNE(ctx, args);
   ctx.arg.omagic = args.hasFlag(OPT_omagic, OPT_no_omagic, false);
   ctx.arg.optRemarksFilename = args.getLastArgValue(OPT_opt_remarks_filename);
   ctx.arg.optStatsFilename = args.getLastArgValue(OPT_plugin_opt_stats_file);

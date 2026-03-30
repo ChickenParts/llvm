@@ -74,6 +74,11 @@ protected:
     ID_Wasm,
     ID_DXContainer,
 
+    ID_MZ,   // DOS MZ EXE
+    ID_ELKS, // ELKS a.out
+    ID_NE,   // NE (New Executable) - Windows 3.x / OS/2
+    ID_OMF,  // Intel/Microsoft OMF object file
+
     ID_EndObjects
   };
 
@@ -163,6 +168,14 @@ public:
   bool isWinRes() const { return TypeID == ID_WinRes; }
 
   bool isDXContainer() const { return TypeID == ID_DXContainer; }
+
+  bool isMZ() const { return TypeID == ID_MZ; }
+
+  bool isELKS() const { return TypeID == ID_ELKS; }
+
+  bool isNE() const { return TypeID == ID_NE; }
+
+  bool isOMF() const { return TypeID == ID_OMF; }
 
   Triple::ObjectFormatType getTripleObjectFormat() const {
     if (isCOFF())

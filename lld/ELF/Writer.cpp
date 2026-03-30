@@ -22,6 +22,7 @@
 #include "SyntheticSections.h"
 #include "Target.h"
 #include "lld/Common/Arrays.h"
+#include "llvm/Object/OMFWriter.h"
 #include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/Filesystem.h"
 #include "lld/Common/Strings.h"
@@ -75,7 +76,10 @@ private:
   void assignFileOffsetsBinary();
   void assignFileOffsetsELKS();
   void assignFileOffsetsMZ();
+  void assignFileOffsetsOMF();
   void assignFileOffsetsROM();
+  void assignFileOffsetsNE();
+  void writeSectionsNE();
   void setPhdrs();
   void checkSections();
   void fixSectionAlignments();
@@ -86,6 +90,7 @@ private:
   void writeSectionsBinary();
   void writeSectionsELKS();
   void writeSectionsMZ();
+  void writeSectionsOMF();
   void writeSectionsROM();
   void writeBuildId();
 
@@ -338,12 +343,16 @@ template <class ELFT> void Writer<ELFT>::run() {
   // we know the size of the sections.
   removeEmptyPTLoad(ctx, ctx.phdrs);
 
-  if (ctx.arg.oFormatMZ)
+  if (ctx.arg.oFormatOMF)
+    assignFileOffsetsOMF();
+  else if (ctx.arg.oFormatMZ)
     assignFileOffsetsMZ();
   else if (ctx.arg.oFormatELKS)
     assignFileOffsetsELKS();
   else if (ctx.arg.oFormatROM)
     assignFileOffsetsROM();
+  else if (ctx.arg.oFormatNE)
+    assignFileOffsetsNE();
   else if (!ctx.arg.oFormatBinary)
     assignFileOffsets();
   else
@@ -374,12 +383,16 @@ template <class ELFT> void Writer<ELFT>::run() {
     if (errCount(ctx))
       return;
 
-    if (ctx.arg.oFormatMZ) {
+    if (ctx.arg.oFormatOMF) {
+      writeSectionsOMF();
+    } else if (ctx.arg.oFormatMZ) {
       writeSectionsMZ();
     } else if (ctx.arg.oFormatELKS) {
       writeSectionsELKS();
     } else if (ctx.arg.oFormatROM) {
       writeSectionsROM();
+    } else if (ctx.arg.oFormatNE) {
+      writeSectionsNE();
     } else if (!ctx.arg.oFormatBinary) {
       if (ctx.arg.zSeparate != SeparateSegmentKind::None)
         writeTrapInstr();
@@ -400,13 +413,13 @@ template <class ELFT> void Writer<ELFT>::run() {
     // Otherwise, with -o -, write to lld::outs() (the stdoutOS argument of
     // link()) instead of committing the buffer, which would write to the
     // process's stdout.
-    if (ctx.inDynDbgLink)
+    if (ctx.inDynDbgLink && !ctx.arg.oFormatOMF)
       ctx.dynDbgOutput = std::move(buffer);
-    else if (ctx.arg.outputFile == "-") {
+    else if (ctx.arg.outputFile == "-" && !ctx.arg.oFormatOMF) {
       ctx.e.outs() << StringRef(
           reinterpret_cast<const char *>(buffer->getBufferStart()),
           buffer->getBufferSize());
-    } else if (!ctx.e.disableOutput) {
+    } else if (!ctx.e.disableOutput && !ctx.arg.oFormatOMF) {
       if (auto e = buffer->commit())
         Err(ctx) << "failed to write output '" << buffer->getPath()
                  << "': " << std::move(e);
@@ -2114,7 +2127,8 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   // The headers have to be created before finalize as that can influence the
   // image base and the dynamic section on mips includes the image base.
   if (!ctx.arg.relocatable && !ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ &&
-      !ctx.arg.oFormatELKS && !ctx.arg.oFormatROM) {
+      !ctx.arg.oFormatELKS && !ctx.arg.oFormatOMF && !ctx.arg.oFormatROM &&
+      !ctx.arg.oFormatNE) {
     ctx.phdrs = ctx.script->hasPhdrsCommands() ? ctx.script->createPhdrs()
                                                : createPhdrs();
     if (ctx.arg.emachine == EM_ARM) {
@@ -2835,7 +2849,7 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   std::vector<SectionOffset> fileOffs;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->size > 0 && sec->type != SHT_NOBITS &&
-        ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ && !ctx.arg.oFormatELKS && !ctx.arg.oFormatROM) || (sec->flags & SHF_ALLOC)))
+        ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ && !ctx.arg.oFormatELKS && !ctx.arg.oFormatOMF && !ctx.arg.oFormatROM && !ctx.arg.oFormatNE) || (sec->flags & SHF_ALLOC)))
       fileOffs.push_back({sec, sec->offset});
   checkOverlap(ctx, "file", fileOffs, false);
 
@@ -3247,6 +3261,457 @@ template <class ELFT> void Writer<ELFT>::writeSectionsELKS() {
   parallel::TaskGroup tg;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->flags & SHF_ALLOC)
+      sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
+}
+
+template <class ELFT> void Writer<ELFT>::assignFileOffsetsOMF() {
+  // OMF output is written entirely by writeSectionsOMF() using the OMFWriter.
+  // We don't use the normal file offset / mmap approach.  Instead, we set
+  // fileSize to 1 (the minimum to make openFile() succeed) and then
+  // writeSectionsOMF() writes directly to the output path via raw_fd_ostream,
+  // replacing the mmap'd file.
+  //
+  // We still need sections to have their addresses assigned (already done by
+  // assignAddresses), but file offsets are not meaningful for OMF.
+  fileSize = 1;
+}
+
+template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
+  using namespace llvm::object::omf;
+
+  OMFWriter omf;
+
+  // Module name from output file name.
+  omf.setModuleName(ctx.arg.outputFile);
+
+  // Map from OutputSection* to OMF segment index (1-based).
+  DenseMap<const OutputSection *, unsigned> secToSegIdx;
+
+  // Add segments for allocatable output sections.
+  for (OutputSection *osec : ctx.outputSections) {
+    if (!(osec->flags & SHF_ALLOC) || osec->size == 0)
+      continue;
+
+    // Determine class name from section flags.
+    StringRef className = "DATA";
+    if (osec->flags & SHF_EXECINSTR)
+      className = "CODE";
+    else if (osec->type == SHT_NOBITS)
+      className = "BSS";
+
+    // Determine alignment.
+    uint8_t alignment = SEGATTR_PARA; // default 16-byte
+    if (osec->addralign <= 1)
+      alignment = SEGATTR_BYTE;
+    else if (osec->addralign <= 2)
+      alignment = SEGATTR_WORD;
+    else if (osec->addralign <= 4)
+      alignment = SEGATTR_DWORD;
+    else if (osec->addralign <= 16)
+      alignment = SEGATTR_PARA;
+    else
+      alignment = SEGATTR_PAGE;
+
+    unsigned segIdx;
+    if (osec->type == SHT_NOBITS) {
+      // BSS: no data, just the length via SEGDEF.
+      segIdx = omf.addSegment(osec->name, className,
+                              ArrayRef<uint8_t>(), alignment, SEGCOMB_PUBLIC);
+    } else {
+      // Allocate a buffer and write section contents into it.
+      auto *sectionBuf = new uint8_t[osec->size];
+      memset(sectionBuf, 0, osec->size);
+      {
+        parallel::TaskGroup tg;
+        osec->writeTo<ELFT>(ctx, sectionBuf - osec->offset, tg);
+      }
+      segIdx = omf.addSegment(osec->name, className,
+                               ArrayRef<uint8_t>(sectionBuf, osec->size),
+                               alignment, SEGCOMB_PUBLIC);
+    }
+    secToSegIdx[osec] = segIdx;
+  }
+
+  // Add DGROUP containing data/bss segments (conventional for DOS small model).
+  SmallVector<unsigned, 4> dgroupSegs;
+  for (OutputSection *osec : ctx.outputSections) {
+    if (!(osec->flags & SHF_ALLOC) || osec->size == 0)
+      continue;
+    if (!(osec->flags & SHF_EXECINSTR)) {
+      auto it = secToSegIdx.find(osec);
+      if (it != secToSegIdx.end())
+        dgroupSegs.push_back(it->second);
+    }
+  }
+  unsigned dgroupIdx = 0;
+  if (!dgroupSegs.empty())
+    dgroupIdx = omf.addGroup("DGROUP", dgroupSegs);
+
+  // Map from Symbol* to external index for EXTDEF references.
+  DenseMap<const Symbol *, unsigned> symToExtIdx;
+
+  // Collect external symbols from relocations.
+  for (OutputSection *osec : ctx.outputSections) {
+    if (!(osec->flags & SHF_ALLOC))
+      continue;
+    for (SectionCommand *cmd : osec->commands) {
+      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+      if (!isd)
+        continue;
+      for (InputSection *isec : isd->sections) {
+        for (const Relocation &rel : isec->relocs()) {
+          if (!rel.sym || !rel.sym->isUndefined())
+            continue;
+          if (symToExtIdx.count(rel.sym))
+            continue;
+          unsigned extIdx = omf.addExternalSymbol(rel.sym->getName());
+          symToExtIdx[rel.sym] = extIdx;
+        }
+      }
+    }
+  }
+
+  // Add public symbols (global defined symbols).
+  for (Symbol *sym : ctx.symtab->getSymbols()) {
+    auto *d = dyn_cast<Defined>(sym);
+    if (!d || !d->isGlobal())
+      continue;
+    OutputSection *osec = d->getOutputSection();
+    if (!osec)
+      continue;
+    auto it = secToSegIdx.find(osec);
+    if (it == secToSegIdx.end())
+      continue;
+    unsigned segIdx = it->second;
+
+    // Determine if this segment is in DGROUP.
+    unsigned grpIdx = 0;
+    if (dgroupIdx) {
+      for (unsigned dsi : dgroupSegs) {
+        if (dsi == segIdx) {
+          grpIdx = dgroupIdx;
+          break;
+        }
+      }
+    }
+
+    uint16_t offset = static_cast<uint16_t>(d->getVA(ctx) - osec->addr);
+    omf.addPublicSymbol(d->getName(), segIdx, offset, grpIdx);
+  }
+
+  // Add fixups from relocations.
+  for (OutputSection *osec : ctx.outputSections) {
+    if (!(osec->flags & SHF_ALLOC))
+      continue;
+    auto secIt = secToSegIdx.find(osec);
+    if (secIt == secToSegIdx.end())
+      continue;
+    unsigned segIdx = secIt->second;
+
+    for (SectionCommand *cmd : osec->commands) {
+      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+      if (!isd)
+        continue;
+      for (InputSection *isec : isd->sections) {
+        for (const Relocation &rel : isec->relocs()) {
+          WriterFixup fix = {};
+          fix.segIndex = segIdx;
+          fix.dataOffset =
+              static_cast<uint16_t>(isec->outSecOff + rel.offset);
+          fix.displacement = 0;
+          fix.selfRelative = false;
+
+          if (rel.sym && rel.sym->isUndefined()) {
+            // External reference.
+            auto extIt = symToExtIdx.find(rel.sym);
+            if (extIt == symToExtIdx.end())
+              continue;
+            fix.targetMethod = FIXTGT_EXTIDX_NODISP;
+            fix.targetIndex = extIt->second;
+          } else if (rel.sym) {
+            // Reference to a defined symbol: target = its segment.
+            auto *d = dyn_cast<Defined>(rel.sym);
+            if (!d)
+              continue;
+            OutputSection *targetSec = d->getOutputSection();
+            if (!targetSec)
+              continue;
+            auto tgtIt = secToSegIdx.find(targetSec);
+            if (tgtIt == secToSegIdx.end())
+              continue;
+            fix.targetMethod = FIXTGT_SEGIDX_NODISP;
+            fix.targetIndex = tgtIt->second;
+          } else {
+            continue;
+          }
+
+          // Determine fixup location type from ELF relocation type.
+          if (rel.type == R_IA16_SEG16) {
+            fix.locationType = FIXLOC_BASE;  // 16-bit segment
+          } else if (rel.type == R_IA16_16 || rel.type == R_IA16_OFF16) {
+            fix.locationType = FIXLOC_OFFSET16; // 16-bit offset
+          } else if (rel.type == R_IA16_PC16) {
+            fix.locationType = FIXLOC_OFFSET16;
+            fix.selfRelative = true;
+          } else if (rel.type == R_IA16_8) {
+            fix.locationType = FIXLOC_LOBYTE;
+          } else {
+            // Unknown relocation type -- skip.
+            continue;
+          }
+
+          omf.addFixup(fix);
+        }
+      }
+    }
+  }
+
+  // Set entry point if _start is defined.
+  if (auto *startSym = dyn_cast_or_null<Defined>(ctx.symtab->find("_start"))) {
+    OutputSection *osec = startSym->getOutputSection();
+    if (osec) {
+      auto it = secToSegIdx.find(osec);
+      if (it != secToSegIdx.end()) {
+        uint16_t offset =
+            static_cast<uint16_t>(startSym->getVA(ctx) - osec->addr);
+        omf.setEntryPoint(it->second, offset);
+      }
+    }
+  }
+
+  // Write the OMF file.  We bypass the mmap'd buffer and write directly to
+  // the output file, since OMF has a completely different structure.
+  {
+    std::error_code ec;
+    raw_fd_ostream outFile(ctx.arg.outputFile, ec);
+    if (ec) {
+      ErrAlways(ctx) << "cannot open " << ctx.arg.outputFile << ": "
+                     << ec.message();
+      return;
+    }
+    if (Error e = omf.write(outFile)) {
+      ErrAlways(ctx) << "OMF write failed: " << toString(std::move(e));
+      return;
+    }
+  }
+}
+
+// --- NE (New Executable) output format ---
+//
+// NE output structure:
+//   MZ DOS stub (prints "This program requires Windows")
+//   NE header at paragraph boundary
+//   Segment table
+//   Resident name table (module name only)
+//   Entry table
+//   Code/data segments
+
+// Tiny MZ DOS stub that prints a message and exits.
+static const uint8_t NEDosStub[] = {
+  // MZ header (64 bytes to hold e_lfanew at 0x3C)
+  'M', 'Z',                   // 0x00: signature
+  0x90, 0x00,                 // 0x02: last page size (144 bytes)
+  0x01, 0x00,                 // 0x04: 1 page
+  0x00, 0x00,                 // 0x06: no relocations
+  0x04, 0x00,                 // 0x08: header size = 4 paragraphs (64 bytes)
+  0x00, 0x00,                 // 0x0A: minAlloc
+  0xFF, 0xFF,                 // 0x0C: maxAlloc
+  0x00, 0x00,                 // 0x0E: initSS
+  0x40, 0x00,                 // 0x10: initSP
+  0x00, 0x00,                 // 0x12: checksum
+  0x00, 0x00,                 // 0x14: initIP = 0 (start of stub code)
+  0x00, 0x00,                 // 0x16: initCS = 0
+  0x40, 0x00,                 // 0x18: relocation table at 0x40
+  0x00, 0x00,                 // 0x1A: overlay number
+  // Reserved words (0x1C..0x3B)
+  0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0,
+  0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0,
+  // 0x3C: e_lfanew - will be patched to point to NE header
+  0x00, 0x00, 0x00, 0x00,
+  // 0x40: stub code starts here (DOS stub program)
+  0x0E,                       // push cs
+  0x1F,                       // pop ds
+  0xBA, 0x0E, 0x00,           // mov dx, offset message (0x0E from cs)
+  0xB4, 0x09,                 // mov ah, 09h
+  0xCD, 0x21,                 // int 21h
+  0xB8, 0x01, 0x4C,           // mov ax, 4C01h
+  0xCD, 0x21,                 // int 21h
+  // message at offset 0x0E from code start (0x4E from file start):
+  'T','h','i','s',' ','p','r','o','g','r','a','m',' ',
+  'r','e','q','u','i','r','e','s',' ',
+  'M','i','c','r','o','s','o','f','t',' ',
+  'W','i','n','d','o','w','s','.','\r','\n','$',
+};
+
+template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
+  auto needsOffset = [](OutputSection &sec) {
+    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
+  };
+
+  // Count code and data segments.
+  unsigned numSegments = 0;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec))
+      ++numSegments;
+  if (numSegments == 0)
+    numSegments = 1;
+
+  // Layout:
+  //   [MZ stub] aligned to 16 bytes
+  //   [NE header] 64 bytes
+  //   [Segment table] numSegments * 8 bytes
+  //   [Resident name table] module name + terminator
+  //   [Entry table] minimal (1 byte terminator)
+  //   padding to sector boundary (512 bytes)
+  //   [Segments]
+
+  uint64_t mzStubSize = alignTo(sizeof(NEDosStub), 16);
+  uint64_t neHeaderOffset = mzStubSize;
+  uint64_t segTableSize = numSegments * 8;
+  uint64_t resNameTableSize = 1 + 6 + 2 + 1; // "\x06MODULE\x00\x00\x00"
+  uint64_t entryTableSize = 1;
+  uint64_t headerEnd = neHeaderOffset + 64 + segTableSize + resNameTableSize +
+                        entryTableSize;
+
+  // Align to 512-byte sector boundary for segment data.
+  uint64_t segmentDataStart = alignTo(headerEnd, 512);
+
+  // Lay out segments sequentially.
+  uint64_t currentOffset = segmentDataStart;
+  for (OutputSection *sec : ctx.outputSections) {
+    if (!needsOffset(*sec))
+      continue;
+    sec->offset = currentOffset;
+    currentOffset = alignTo(currentOffset + sec->size, 16);
+  }
+
+  fileSize = currentOffset;
+}
+
+template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
+  uint8_t *buf = ctx.bufferStart;
+
+  auto needsOffset = [](OutputSection &sec) {
+    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
+  };
+
+  // Write the MZ DOS stub.
+  memcpy(buf, NEDosStub, sizeof(NEDosStub));
+
+  uint64_t mzStubSize = alignTo(sizeof(NEDosStub), 16);
+  uint64_t neHeaderOffset = mzStubSize;
+
+  // Patch e_lfanew to point to NE header.
+  write32le(buf + 0x3C, neHeaderOffset);
+
+  // Collect segments in order: code first, then data.
+  SmallVector<OutputSection *, 8> codeSegs, dataSegs;
+  for (OutputSection *sec : ctx.outputSections) {
+    if (!needsOffset(*sec))
+      continue;
+    if (sec->flags & SHF_EXECINSTR)
+      codeSegs.push_back(sec);
+    else
+      dataSegs.push_back(sec);
+  }
+
+  SmallVector<OutputSection *, 16> allSegs;
+  allSegs.append(codeSegs.begin(), codeSegs.end());
+  allSegs.append(dataSegs.begin(), dataSegs.end());
+
+  unsigned numSegments = allSegs.size();
+  if (numSegments == 0)
+    numSegments = 1;
+
+  uint64_t segTableOffset = neHeaderOffset + 64;
+  uint64_t segTableSize = numSegments * 8;
+  uint64_t resNameTableOffset = segTableOffset + segTableSize;
+  uint64_t resNameTableSize = 1 + 6 + 2 + 1;
+  uint64_t entryTableOffset = resNameTableOffset + resNameTableSize;
+  uint64_t entryTableSize = 1;
+
+  // Compute entry point.
+  uint64_t entryAddr = getEntryAddr(ctx);
+  uint16_t entryCS = 1; // 1-based segment number
+  uint16_t entryIP = 0;
+  if (!codeSegs.empty())
+    entryIP = static_cast<uint16_t>(entryAddr - codeSegs[0]->addr);
+
+  // Sector alignment shift (9 = 512 bytes).
+  uint16_t alignShift = 9;
+
+  // Write the NE header (64 bytes at neHeaderOffset).
+  uint8_t *ne = buf + neHeaderOffset;
+  write16le(ne + 0x00, 0x454E);            // 'NE' signature
+  ne[0x02] = 5;                             // linker version
+  ne[0x03] = 0;                             // linker revision
+  write16le(ne + 0x04,                      // entry table offset (from NE header)
+            entryTableOffset - neHeaderOffset);
+  write16le(ne + 0x06, entryTableSize);     // entry table size
+  write32le(ne + 0x08, 0);                  // CRC
+  write16le(ne + 0x0C, 0x0000);            // flags: NOAUTODATA
+  uint16_t autoDataSeg = dataSegs.empty() ? 0
+                         : static_cast<uint16_t>(codeSegs.size() + 1);
+  write16le(ne + 0x0E, autoDataSeg);       // auto data segment number
+  write16le(ne + 0x10, 0x1000);            // initial heap size
+  write16le(ne + 0x12, 0x1000);            // initial stack size
+  write16le(ne + 0x14, entryIP);           // CS:IP (IP)
+  write16le(ne + 0x16, entryCS);           // CS:IP (CS, 1-based)
+  write16le(ne + 0x18, 0);                 // SS:SP (SP)
+  write16le(ne + 0x1A, autoDataSeg);       // SS:SP (SS)
+  write16le(ne + 0x1C, numSegments);       // segment table entries
+  write16le(ne + 0x1E, 0);                 // module reference count
+  write16le(ne + 0x20, resNameTableSize);  // non-resident name table size
+  write16le(ne + 0x22,                     // segment table offset (from NE)
+            segTableOffset - neHeaderOffset);
+  write16le(ne + 0x24,                     // resource table offset (= resident name = empty)
+            resNameTableOffset - neHeaderOffset);
+  write16le(ne + 0x26,                     // resident name table offset (from NE)
+            resNameTableOffset - neHeaderOffset);
+  write16le(ne + 0x28,                     // module reference table offset
+            resNameTableOffset - neHeaderOffset);
+  write16le(ne + 0x2A,                     // imported names table offset
+            resNameTableOffset - neHeaderOffset);
+  write32le(ne + 0x2C, 0);                // non-resident name table offset
+  write16le(ne + 0x30, 0);                // moveable entry count
+  write16le(ne + 0x32, alignShift);        // sector alignment shift
+  write16le(ne + 0x34, 0);                // resource segment count
+  ne[0x36] = 0x02;                         // target OS: Windows
+  ne[0x37] = 0;                            // additional flags
+
+  // Write segment table entries.
+  uint8_t *segTab = buf + segTableOffset;
+  for (unsigned i = 0; i < allSegs.size(); ++i) {
+    OutputSection *sec = allSegs[i];
+    uint16_t fileSector = sec->offset >> alignShift;
+    uint16_t length = static_cast<uint16_t>(
+        std::min(sec->size, static_cast<uint64_t>(0xFFFF)));
+    uint16_t flags = 0;
+    if (!(sec->flags & SHF_EXECINSTR))
+      flags |= 0x0001; // DATA segment
+    flags |= 0x0040;   // PRELOAD
+    uint16_t minAlloc = length;
+
+    write16le(segTab + i * 8 + 0, fileSector);
+    write16le(segTab + i * 8 + 2, length);
+    write16le(segTab + i * 8 + 4, flags);
+    write16le(segTab + i * 8 + 6, minAlloc);
+  }
+
+  // Write resident name table (module name).
+  uint8_t *rnt = buf + resNameTableOffset;
+  rnt[0] = 6;                              // length of "MODULE"
+  memcpy(rnt + 1, "MODULE", 6);
+  write16le(rnt + 7, 0);                   // ordinal 0 (module name)
+  rnt[9] = 0;                              // terminator
+
+  // Write entry table (just a terminator byte).
+  buf[entryTableOffset] = 0;
+
+  // Write section data.
+  parallel::TaskGroup tg;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec))
       sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
 }
 

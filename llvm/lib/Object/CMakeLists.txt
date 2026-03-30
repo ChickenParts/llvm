@@ -22,7 +22,12 @@ add_llvm_component_library(LLVMObject
   ModuleSymbolTable.cpp
   Object.cpp
   ObjectFile.cpp
+  MZObjectFile.cpp
+  ELKSObjectFile.cpp
+  NEObjectFile.cpp
   OMFObjectFile.cpp
+  OMFObjectFileAdapter.cpp
+  OMFWriter.cpp
   OffloadBinary.cpp
   OffloadBundle.cpp
   RecordStreamer.cpp

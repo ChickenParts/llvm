@@ -60,6 +60,10 @@ struct file_magic {
     offload_bundle,            ///< Clang offload bundle file
     offload_bundle_compressed, ///< Compressed clang offload bundle file
     spirv_object,              ///< A binary SPIR-V file
+    mz_executable,             ///< DOS MZ EXE
+    ne_executable,             ///< NE (New Executable) - Windows 3.x / OS/2
+    elks_executable,           ///< ELKS a.out executable
+    omf_object,                ///< Intel/Microsoft OMF object file
   };
 
   bool is_object() const { return V != unknown; }

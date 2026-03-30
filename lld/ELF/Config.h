@@ -388,6 +388,8 @@ struct Config {
   bool oFormatBinary;
   bool oFormatELKS;
   bool oFormatMZ;
+  bool oFormatNE;
+  bool oFormatOMF;
   bool oFormatROM;
   bool omagic;
   bool optEB = false;
