@@ -34,6 +34,8 @@ def Feature186 : SubtargetFeature<"isa-186", "HasISA186", "true",
 def Feature386 : SubtargetFeature<"isa-386", "HasISA386", "true",
                                   "80386+ instructions (SETcc, MOVZX, SHLD/SHRD, etc.)",
                                   [Feature186]>;
+def FeatureNECV20 : SubtargetFeature<"nec-v20", "HasNECV20", "true",
+                                     "NEC V20/V30 bit manipulation">;
 
 //===----------------------------------------------------------------------===//
 // X86 Subtarget ISA features
@@ -1931,10 +1933,10 @@ def : Proc<"80186",            [Feature186],
 def : Proc<"80286",            [Feature186],
                                [TuningSlowUAMem16]>;
 // NEC V20: 8086 pin-compatible + 80186 instructions + bit manipulation.
-def : Proc<"v20",              [],
+def : Proc<"v20",              [Feature186, FeatureNECV20],
                                [TuningSlowUAMem16]>;
 // NEC V30: Same ISA as V20 (16-bit bus variant).
-def : Proc<"v30",              [],
+def : Proc<"v30",              [Feature186, FeatureNECV20],
                                [TuningSlowUAMem16]>;
 
 def : Proc<"i386",            [FeatureX87, Feature386],
