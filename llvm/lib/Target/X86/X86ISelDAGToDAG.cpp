@@ -5296,6 +5296,27 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
 
   switch (Opcode) {
   default: break;
+
+  case ISD::FrameIndex: {
+    // In 16-bit mode, a standalone FrameIndex (address-of-local) must be
+    // materialized into a register via LEA16r. In 32/64-bit mode this is
+    // handled by tablegen patterns via lea32addr/lea64addr ComplexPatterns.
+    if (Subtarget->is16Bit()) {
+      int FI = cast<FrameIndexSDNode>(Node)->getIndex();
+      SDValue TFI = CurDAG->getTargetFrameIndex(FI, MVT::i16);
+      // LEA16r with base=FI, scale=1, index=noreg, disp=0, segment=noreg
+      SDValue Ops[] = {TFI, CurDAG->getTargetConstant(1, dl, MVT::i16),
+                       CurDAG->getRegister(0, MVT::i16),
+                       CurDAG->getTargetConstant(0, dl, MVT::i16),
+                       CurDAG->getRegister(0, MVT::i16)};
+      MachineSDNode *Res =
+          CurDAG->getMachineNode(X86::LEA16r, dl, MVT::i16, Ops);
+      ReplaceNode(Node, Res);
+      return;
+    }
+    break;
+  }
+
   case ISD::INTRINSIC_W_CHAIN: {
     unsigned IntNo = Node->getConstantOperandVal(1);
     switch (IntNo) {

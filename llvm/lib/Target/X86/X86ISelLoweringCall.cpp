@@ -2131,6 +2131,10 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (IsNoTrackIndirectCall)
     isTailCall = false;
 
+  // IA-16: no tail call optimization — no TC_RETURN ISel patterns for i16.
+  if (Subtarget.is16Bit())
+    isTailCall = false;
+
   MachineFunction::CallSiteInfo CSInfo;
   if (CallConv == CallingConv::X86_INTR)
     report_fatal_error("X86 interrupts may not be called directly");
