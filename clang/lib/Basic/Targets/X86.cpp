@@ -1972,6 +1972,16 @@ void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__huge", "__attribute__((address_space(4)))");
   Builder.defineMacro("_huge", "__huge");
   Builder.defineMacro("huge", "__huge");
+
+  // Watcom/Borland-compatible far pointer construction/decomposition macros.
+  // MK_FP(seg, off) returns void __far * (Watcom compat).
+  // FP_SEG/FP_OFF extract segment/offset from a far pointer.
+  Builder.defineMacro("MK_FP(s,o)",
+      "((void __far *)(unsigned long)__builtin_ia16_mkfp((s),(o)))");
+  Builder.defineMacro("FP_SEG(p)",
+      "__builtin_ia16_segment((unsigned int)(unsigned long)(p))");
+  Builder.defineMacro("FP_OFF(p)",
+      "__builtin_ia16_offset((unsigned int)(unsigned long)(p))");
 }
 
 bool IA16TargetInfo::isValidCPUName(StringRef Name) const {
