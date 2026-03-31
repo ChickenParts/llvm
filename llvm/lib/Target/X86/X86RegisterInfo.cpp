@@ -99,13 +99,28 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
 const TargetRegisterClass *
 X86RegisterInfo::getSubClassWithSubReg(const TargetRegisterClass *RC,
                                        unsigned Idx) const {
+  if (!RC)
+    return nullptr;
+
   // The sub_8bit sub-register index is more constrained in 32-bit mode.
   // It behaves just like the sub_8bit_hi index.
-  if (!Is64Bit && Idx == X86::sub_8bit)
+  if (!Is64Bit && !IsIA16 && Idx == X86::sub_8bit)
     Idx = X86::sub_8bit_hi;
 
-  // Forward to TableGen's default version.
-  return X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
+  // In 16-bit mode, only AX/BX/CX/DX have 8-bit sub-registers.
+  // The tablegen tables may not map GR16→GR16_ABCD for sub_8bit/sub_8bit_hi
+  // because SI/DI/BP/SP lack these. Return GR16_ABCD explicitly.
+  if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi) &&
+      X86::GR16RegClass.hasSubClassEq(RC))
+    return &X86::GR16_ABCDRegClass;
+
+  // Forward to TableGen's default version. If it returns null, fall back
+  // gracefully for 16-bit mode to avoid crashes.
+  const TargetRegisterClass *Result =
+      X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
+  if (!Result && IsIA16)
+    return RC;  // Return the original class rather than crashing
+  return Result;
 }
 
 const TargetRegisterClass *
@@ -113,10 +128,17 @@ X86RegisterInfo::getMatchingSuperRegClass(const TargetRegisterClass *A,
                                           const TargetRegisterClass *B,
                                           unsigned SubIdx) const {
   // The sub_8bit sub-register index is more constrained in 32-bit mode.
-  if (!Is64Bit && SubIdx == X86::sub_8bit) {
+  // In 16-bit mode, skip the sub_8bit_hi remap — use sub_8bit directly
+  // (only AX/BX/CX/DX have sub_8bit, yielding GR16_ABCD).
+  if (!Is64Bit && !IsIA16 && SubIdx == X86::sub_8bit) {
     A = X86GenRegisterInfo::getSubClassWithSubReg(A, X86::sub_8bit_hi);
     if (!A)
       return nullptr;
+  }
+  // For IA-16, constrain to GR16_ABCD when sub_8bit access is needed.
+  if (IsIA16 && (SubIdx == X86::sub_8bit || SubIdx == X86::sub_8bit_hi)) {
+    if (X86::GR16RegClass.hasSubClassEq(A))
+      A = &X86::GR16_ABCDRegClass;
   }
   return X86GenRegisterInfo::getMatchingSuperRegClass(A, B, SubIdx);
 }

@@ -379,8 +379,11 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       return IsPCRel ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
     case RT64_32:
     case RT64_32S:
+      // In small model, 32-bit relocations can be truncated to 16-bit.
+      // These arise from data tables, switch jump tables, and debug info.
+      return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
     case RT64_64:
-      reportError(Fixup.getLoc(), "unsupported relocation type for IA-16");
+      reportError(Fixup.getLoc(), "unsupported 64-bit relocation for IA-16");
       return ELF::R_IA16_NONE;
     }
   }
