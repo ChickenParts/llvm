@@ -322,8 +322,11 @@ def MORESTACK_RET_RESTORE_R10 : I<0, Pseudo, (outs), (ins), "", []>;
 // FIXME: remove when we can teach regalloc that xor reg, reg is ok.
 let Defs = [EFLAGS], isReMaterializable = 1, isAsCheapAsAMove = 1,
     isPseudo = 1, isMoveImm = 1, AddedComplexity = 10 in
+// MOV32r0 (xor eax,eax) is only valid in 32/64-bit mode.
+// In 16-bit mode, use MOV16ri/MOV8ri for zeroing.
 def MOV32r0  : I<0, Pseudo, (outs GR32:$dst), (ins), "",
-                 [(set GR32:$dst, 0)]>, Sched<[WriteZero]>;
+                 [(set GR32:$dst, 0)]>, Sched<[WriteZero]>,
+                 Requires<[Not16BitMode]>;
 
 // Other widths can also make use of the 32-bit xor, which may have a smaller
 // encoding and avoid partial register updates.
@@ -1838,8 +1841,10 @@ def : Pat<(and GR16:$src1, 0xff),
 def : Pat<(and GR16:$src1, 0xff),
            (MOVZX16rr8 (EXTRACT_SUBREG GR16:$src1, sub_8bit))>,
       Requires<[In16BitMode, Has386]>;
+// On 8086, SI/DI/BP/SP lack 8-bit sub-registers. Use AND16ri instead of
+// EXTRACT_SUBREG sub_8bit to avoid crashing on those registers.
 def : Pat<(and GR16:$src1, 0xff),
-           (MOVZX16rr8_PSEUDO (EXTRACT_SUBREG GR16:$src1, sub_8bit))>,
+           (AND16ri GR16:$src1, 0xff)>,
       Requires<[In16BitMode, No386]>;
 
 // r & (2^32-1) ==> movz

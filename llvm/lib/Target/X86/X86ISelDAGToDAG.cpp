@@ -6377,10 +6377,12 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       // either the sign bit in the shrunken mask is zero or the final test
       // size is equal to the original compare size.
 
-      if (isUInt<8>(Mask) &&
+      if (isUInt<8>(Mask) && !Subtarget->is16Bit() &&
           (!(Mask & 0x80) || CmpVT == MVT::i8 ||
            hasNoSignFlagUses(SDValue(Node, 0)))) {
         // For example, convert "testl %eax, $8" to "testb %al, $8"
+        // Skip in 16-bit mode: on 8086, SI/DI/BP/SP lack 8-bit sub-registers,
+        // so extracting sub_8bit can crash if the value is in one of those.
         VT = MVT::i8;
         SubRegOp = X86::sub_8bit;
         ROpc = X86::TEST8ri;
@@ -6533,10 +6535,34 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     break;
   }
 
-  case ISD::STORE:
+  case ISD::STORE: {
+    // In 16-bit mode, split widened i32 truncating stores back to i16.
+    StoreSDNode *ST = cast<StoreSDNode>(Node);
+    if (Subtarget->is16Bit() && ST->isTruncatingStore() &&
+        ST->getMemoryVT() == MVT::i32) {
+      SDValue Val = ST->getValue();
+      SDValue Ptr = ST->getBasePtr();
+      SDValue Chain = ST->getChain();
+      SDValue Lo = CurDAG->getStore(Chain, dl, Val, Ptr, ST->getPointerInfo(),
+                                    ST->getBaseAlign(),
+                                    ST->getMemOperand()->getFlags());
+      SDValue HiPtr = CurDAG->getNode(ISD::ADD, dl, MVT::i16, Ptr,
+                                      CurDAG->getConstant(2, dl, MVT::i16));
+      SDValue Zero = CurDAG->getConstant(0, dl, MVT::i16);
+      SDValue Hi = CurDAG->getStore(Lo, dl, Zero, HiPtr,
+                                    ST->getPointerInfo().getWithOffset(2),
+                                    commonAlignment(ST->getBaseAlign(), 2),
+                                    ST->getMemOperand()->getFlags());
+      CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 0), Hi);
+      CurDAG->RemoveDeadNode(Node);
+      SelectCode(Lo.getNode());
+      SelectCode(Hi.getNode());
+      return;
+    }
     if (foldLoadStoreIntoMemOperand(Node))
       return;
     break;
+  }
 
   case X86ISD::SETCC_CARRY: {
     MVT VT = Node->getSimpleValueType(0);
@@ -6857,6 +6883,24 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     ReplaceNode(Node, Copy.getNode());
     return;
   }
+  }
+
+  // In 16-bit mode, handle widened i32 extending loads by loading just i16.
+  if (Subtarget->is16Bit() && Opcode == ISD::LOAD) {
+    LoadSDNode *LD = cast<LoadSDNode>(Node);
+    if (LD->getExtensionType() != ISD::NON_EXTLOAD &&
+        LD->getMemoryVT() == MVT::i32 && LD->getValueType(0) == MVT::i16) {
+      SDValue Ptr = LD->getBasePtr();
+      SDValue Chain = LD->getChain();
+      SDValue Lo = CurDAG->getLoad(MVT::i16, dl, Chain, Ptr,
+                                   LD->getPointerInfo(), LD->getBaseAlign(),
+                                   LD->getMemOperand()->getFlags());
+      CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 0), Lo);
+      CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 1), Lo.getValue(1));
+      CurDAG->RemoveDeadNode(Node);
+      SelectCode(Lo.getNode());
+      return;
+    }
   }
 
   SelectCode(Node);

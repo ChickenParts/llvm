@@ -202,6 +202,13 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   setTruncStoreAction(MVT::i32, MVT::i8 , Expand);
   setTruncStoreAction(MVT::i16, MVT::i8,  Expand);
 
+  // In 16-bit mode, limit memory operation expansion to prevent i32 widening.
+  if (Subtarget.is16Bit()) {
+    MaxStoresPerMemset = 4;
+    MaxStoresPerMemcpy = 4;
+    MaxStoresPerMemmove = 4;
+  }
+
   setTruncStoreAction(MVT::f64, MVT::f32, Expand);
 
   // SETOEQ and SETUNE require checking two conditions.
@@ -24227,6 +24234,16 @@ static SDValue EmitTest(SDValue Op, X86::CondCode X86CC, const SDLoc &dl,
 static SDValue EmitCmp(SDValue Op0, SDValue Op1, X86::CondCode X86CC,
                        const SDLoc &dl, SelectionDAG &DAG,
                        const X86Subtarget &Subtarget) {
+  // In 16-bit mode, widen i8 comparisons to i16. On 8086, SI/DI/BP/SP lack
+  // 8-bit sub-registers, so an i8 CMP/TEST can crash if the register
+  // allocator places a value in one of those registers.
+  if (Subtarget.is16Bit() && Op0.getSimpleValueType() == MVT::i8) {
+    unsigned ExtOp =
+        isX86CCSigned(X86CC) ? ISD::SIGN_EXTEND : ISD::ZERO_EXTEND;
+    Op0 = DAG.getNode(ExtOp, dl, MVT::i16, Op0);
+    Op1 = DAG.getNode(ExtOp, dl, MVT::i16, Op1);
+  }
+
   if (isNullConstant(Op1))
     return EmitTest(Op0, X86CC, dl, DAG, Subtarget);
 
@@ -25933,6 +25950,13 @@ SDValue X86TargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
   }
 
   if (AddTest) {
+    // In 16-bit mode, if the condition is i8 (e.g. from an i1 promotion),
+    // widen it to i16 before testing. On 8086, SI/DI/BP/SP lack 8-bit
+    // sub-registers, so an i8 TEST/CMP can crash if the register allocator
+    // places the value in one of those registers.
+    if (Subtarget.is16Bit() && Cond.getSimpleValueType() == MVT::i8)
+      Cond = DAG.getNode(ISD::ZERO_EXTEND, DL, MVT::i16, Cond);
+
     CC = DAG.getTargetConstant(X86::COND_NE, DL, MVT::i8);
     Cond = EmitTest(Cond, X86::COND_NE, DL, DAG, Subtarget);
   }
@@ -25977,9 +26001,12 @@ SDValue X86TargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
   //        legal, but EmitLoweredSelect() can not deal with these extensions
   //        being inserted between two CMOV's. (in i16 case too TBN)
   //        https://bugs.llvm.org/show_bug.cgi?id=40974
-  if ((Op.getValueType() == MVT::i8 && Subtarget.canUseCMOV()) ||
-      (Op.getValueType() == MVT::i16 && !X86::mayFoldLoad(Op1, Subtarget) &&
-       !X86::mayFoldLoad(Op2, Subtarget))) {
+  // Promote i8/i16 cmovs to i32 to avoid partial register stalls — but NOT
+  // in 16-bit mode where i32 doesn't exist as a usable register class.
+  if (!Subtarget.is16Bit() &&
+      ((Op.getValueType() == MVT::i8 && Subtarget.canUseCMOV()) ||
+       (Op.getValueType() == MVT::i16 && !X86::mayFoldLoad(Op1, Subtarget) &&
+        !X86::mayFoldLoad(Op2, Subtarget)))) {
     Op1 = DAG.getNode(ISD::ANY_EXTEND, DL, MVT::i32, Op1);
     Op2 = DAG.getNode(ISD::ANY_EXTEND, DL, MVT::i32, Op2);
     SDValue Ops[] = { Op2, Op1, CC, Cond };
@@ -26548,6 +26575,14 @@ SDValue X86TargetLowering::LowerConditionalBranch(SDValue Op,
     Cond = Cond.getOperand(0);
 
   EVT CondVT = Cond.getValueType();
+
+  // In 16-bit mode, widen i8 conditions to i16 to avoid requiring sub_8bit
+  // extraction. On 8086, SI/DI/BP/SP lack 8-bit sub-registers, so an i8
+  // TEST/CMP can crash if the register allocator places the value there.
+  if (Subtarget.is16Bit() && CondVT == MVT::i8) {
+    Cond = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i16, Cond);
+    CondVT = MVT::i16;
+  }
 
   // Add an AND with 1 if we don't already have one.
   if (!(Cond.getOpcode() == ISD::AND && isOneConstant(Cond.getOperand(1))))
@@ -38358,32 +38393,22 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   }
 
   case X86::MOVZX16rr8_PSEUDO: {
-    // Expand zero-extend i8→i16 for pre-386: xor %dst, %dst + mov %src, %dstL
-    // Since we can't easily access sub-registers at this point, use:
-    // mov $0, %tmpHi; INSERT_SUBREG to combine. Actually, simpler:
-    // Just use XOR16rr to zero dst, then use a COPY to the low byte.
-    // But XOR clobbers flags. Let's use MOV8ri to zero the high byte.
+    // Expand zero-extend i8→i16 for pre-386.
+    // IMPORTANT: Do NOT use INSERT_SUBREG sub_8bit — on 8086, SI/DI/BP/SP
+    // lack sub_8bit sub-registers. Instead, use COPY to AL + CBW-style
+    // approach, or constrain to ABCD registers.
     //
-    // Actually the simplest: use a 16-bit immediate move with the value.
-    // But we don't know the value at this point (it's a register).
-    //
-    // Best approach: use two steps:
-    // 1. XOR16rr dst, dst (to zero the register) — but clobbers EFLAGS
-    // 2. Copy src into the low byte of dst
-    //
-    // Since this pseudo uses custom inserter (not expand pseudo), EFLAGS
-    // clobbering is OK as the register allocator hasn't run yet and
-    // the DAG already models EFLAGS correctly.
+    // Approach: copy src to AL, zero AH, copy AX to dst.
+    // This forces the value through AX (which has sub_8bit).
     Register DstReg = MI.getOperand(0).getReg();
     Register SrcReg = MI.getOperand(1).getReg();
 
-    // Zero the destination.
-    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV16ri), DstReg).addImm(0);
-    // Insert the source byte into the low byte of dst.
-    BuildMI(*BB, MI, MIMD, TII->get(X86::INSERT_SUBREG), DstReg)
-        .addReg(DstReg)
-        .addReg(SrcReg)
-        .addImm(X86::sub_8bit);
+    // Copy source to AL, zero AH, copy AX to destination.
+    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), X86::AL)
+        .addReg(SrcReg);
+    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8ri), X86::AH).addImm(0);
+    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg)
+        .addReg(X86::AX);
 
     MI.eraseFromParent();
     return BB;
