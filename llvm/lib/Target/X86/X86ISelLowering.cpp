@@ -55027,7 +55027,8 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
   // IA-16: convert loads through far pointers (AS3/AS6) to far load intrinsics.
   // Far pointers are i32 (seg:off) which is not a legal type in 16-bit mode.
   // The type legalizer can't expand the i32 pointer operand, so we must
-  // lower before type legalization.
+  // lower before type legalization. For values wider than i16, split into
+  // multiple i16/i8 far loads at sequential offsets and reassemble.
   if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
     unsigned AS = Ld->getAddressSpace();
     if (AS == 3 || AS == 4 || AS == 6) {
@@ -55037,15 +55038,78 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
                                 DAG.getIntPtrConstant(0, dl));
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
-      // Use the far load intrinsic.
-      unsigned IID = (RegVT == MVT::i8) ? Intrinsic::x86_far_load_i8
-                                        : Intrinsic::x86_far_load_i16;
-      SDValue Result = DAG.getNode(
-          ISD::INTRINSIC_W_CHAIN, dl,
-          DAG.getVTList(RegVT, MVT::Other),
-          {Ld->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32), Seg, Off});
+
+      unsigned LoadBytes = RegVT.getStoreSize();
+
+      if (LoadBytes <= 2) {
+        // i8 or i16: single far load.
+        unsigned IID = (RegVT == MVT::i8) ? Intrinsic::x86_far_load_i8
+                                          : Intrinsic::x86_far_load_i16;
+        SDValue Result = DAG.getNode(
+            ISD::INTRINSIC_W_CHAIN, dl,
+            DAG.getVTList(RegVT, MVT::Other),
+            {Ld->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
+             Seg, Off});
+        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
+        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Result.getValue(1));
+        return SDValue(N, 0);
+      }
+
+      // Wide load (i32, i64, etc.): load sequential i16 words and reassemble.
+      SmallVector<SDValue, 5> Chains;
+      SmallVector<SDValue, 4> Words;
+      SDValue Chain = Ld->getChain();
+      unsigned NumWords = LoadBytes / 2;
+      unsigned Remainder = LoadBytes % 2;
+
+      for (unsigned i = 0; i < NumWords; i++) {
+        SDValue CurOff = (i == 0)
+            ? Off
+            : DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+                          DAG.getConstant(i * 2, dl, MVT::i16));
+        SDValue WordLoad = DAG.getNode(
+            ISD::INTRINSIC_W_CHAIN, dl,
+            DAG.getVTList(MVT::i16, MVT::Other),
+            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_load_i16, dl,
+                                          MVT::i32),
+             Seg, CurOff});
+        Words.push_back(WordLoad);
+        Chains.push_back(WordLoad.getValue(1));
+      }
+
+      if (Remainder) {
+        SDValue CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+                                     DAG.getConstant(NumWords * 2, dl, MVT::i16));
+        SDValue ByteLoad = DAG.getNode(
+            ISD::INTRINSIC_W_CHAIN, dl,
+            DAG.getVTList(MVT::i8, MVT::Other),
+            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_load_i8, dl,
+                                          MVT::i32),
+             Seg, CurOff});
+        Words.push_back(DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i16, ByteLoad));
+        Chains.push_back(ByteLoad.getValue(1));
+      }
+
+      // Reassemble the value from the loaded words.
+      SDValue Result;
+      if (RegVT == MVT::i32 && NumWords == 2 && Remainder == 0) {
+        // i32: use BUILD_PAIR(lo, hi) to combine two i16 words.
+        Result = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+                             Words[0], Words[1]);
+      } else {
+        // General case: shift and OR.
+        Result = DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Words[0]);
+        for (unsigned i = 1; i < Words.size(); i++) {
+          SDValue Extended = DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Words[i]);
+          SDValue Shifted = DAG.getNode(ISD::SHL, dl, RegVT, Extended,
+                                        DAG.getConstant(i * 16, dl, RegVT));
+          Result = DAG.getNode(ISD::OR, dl, RegVT, Result, Shifted);
+        }
+      }
+
+      SDValue NewChain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Chains);
       DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
-      DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Result.getValue(1));
+      DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), NewChain);
       return SDValue(N, 0);
     }
   }
@@ -55714,6 +55778,9 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
 
   // IA-16: convert stores through far pointers (AS3/AS6) to far store intrinsics.
+  // Far pointers are i32 (seg:off) which is not a legal type in 16-bit mode.
+  // We must lower before type legalization. For values wider than i16, split
+  // into multiple i16/i8 far stores at sequential offsets.
   if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
     unsigned AS = St->getAddressSpace();
     if (AS == 3 || AS == 4 || AS == 6) {
@@ -55722,13 +55789,71 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
                                 DAG.getIntPtrConstant(0, dl));
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
-      unsigned IID = (VT == MVT::i8) ? Intrinsic::x86_far_store_i8
-                                     : Intrinsic::x86_far_store_i16;
-      SDValue Result = DAG.getNode(
-          ISD::INTRINSIC_VOID, dl, MVT::Other,
-          {St->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
-           Seg, Off, StoredVal});
-      return Result;
+
+      unsigned StoreBytes = VT.getStoreSize();
+
+      if (StoreBytes <= 2) {
+        // i8 or i16: single far store.
+        unsigned IID = (VT == MVT::i8) ? Intrinsic::x86_far_store_i8
+                                       : Intrinsic::x86_far_store_i16;
+        return DAG.getNode(
+            ISD::INTRINSIC_VOID, dl, MVT::Other,
+            {St->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
+             Seg, Off, StoredVal});
+      }
+
+      // Wide store (i32, i64, etc.): split into sequential i16 far stores.
+      // For odd-sized trailing byte, use i8 far store.
+      SmallVector<SDValue, 5> Chains;
+      SDValue Chain = St->getChain();
+      unsigned NumWords = StoreBytes / 2;
+      unsigned Remainder = StoreBytes % 2;
+
+      for (unsigned i = 0; i < NumWords; i++) {
+        // Extract the i-th 16-bit word from the value.
+        SDValue Word;
+        if (VT == MVT::i32) {
+          // For i32, use EXTRACT_ELEMENT to get lo/hi halves.
+          Word = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, StoredVal,
+                             DAG.getIntPtrConstant(i, dl));
+        } else {
+          // For i64 or wider, shift and truncate.
+          unsigned ShiftAmt = i * 16;
+          SDValue Shifted = (ShiftAmt > 0)
+              ? DAG.getNode(ISD::SRL, dl, VT, StoredVal,
+                            DAG.getConstant(ShiftAmt, dl, VT))
+              : StoredVal;
+          Word = DAG.getNode(ISD::TRUNCATE, dl, MVT::i16, Shifted);
+        }
+
+        SDValue CurOff = (i == 0)
+            ? Off
+            : DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+                          DAG.getConstant(i * 2, dl, MVT::i16));
+
+        Chains.push_back(DAG.getNode(
+            ISD::INTRINSIC_VOID, dl, MVT::Other,
+            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_store_i16, dl,
+                                          MVT::i32),
+             Seg, CurOff, Word}));
+      }
+
+      if (Remainder) {
+        // Trailing byte for odd-sized stores.
+        unsigned ShiftAmt = NumWords * 16;
+        SDValue Shifted = DAG.getNode(ISD::SRL, dl, VT, StoredVal,
+                                      DAG.getConstant(ShiftAmt, dl, VT));
+        SDValue Byte = DAG.getNode(ISD::TRUNCATE, dl, MVT::i8, Shifted);
+        SDValue CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+                                     DAG.getConstant(NumWords * 2, dl, MVT::i16));
+        Chains.push_back(DAG.getNode(
+            ISD::INTRINSIC_VOID, dl, MVT::Other,
+            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_store_i8, dl,
+                                          MVT::i32),
+             Seg, CurOff, Byte}));
+      }
+
+      return DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Chains);
     }
   }
 
