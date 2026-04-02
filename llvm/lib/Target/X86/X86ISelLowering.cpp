@@ -201,11 +201,13 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   setTruncStoreAction(MVT::i32, MVT::i8 , Expand);
   setTruncStoreAction(MVT::i16, MVT::i8,  Expand);
 
-  // In 16-bit mode, limit memory operation expansion to prevent i32 widening.
+  // In 16-bit mode, inline memcpy/memset/memmove aggressively.
+  // Cross-address-space memcpy (far→near or near→far) must be inlined
+  // because the libcall path can't handle i32 far pointers.
   if (Subtarget.is16Bit()) {
-    MaxStoresPerMemset = 4;
-    MaxStoresPerMemcpy = 4;
-    MaxStoresPerMemmove = 4;
+    MaxStoresPerMemset = 16;
+    MaxStoresPerMemcpy = 16;
+    MaxStoresPerMemmove = 16;
   }
 
   setTruncStoreAction(MVT::f64, MVT::f32, Expand);
