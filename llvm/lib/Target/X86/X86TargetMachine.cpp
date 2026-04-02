@@ -508,10 +508,15 @@ bool X86PassConfig::addILPOpts() {
 }
 
 bool X86PassConfig::addPreISel() {
-  // Only add this pass for 32-bit x86 Windows.
   const Triple &TT = TM->getTargetTriple();
+  // Only add this pass for 32-bit x86 Windows.
   if (TT.isOSWindows() && TT.isX86_32())
     addPass(createX86WinEHStateLegacyPass());
+  // IA-16: expand cross-address-space memcpy/memmove to byte loops.
+  // LLVM can't inline cross-AS memcpy and the libcall path crashes
+  // because i32 far pointers aren't legal in 16-bit mode.
+  if (TT.getArch() == Triple::ia16)
+    addPass(createX86ExpandCrossASMemcpyPass());
   return true;
 }
 
