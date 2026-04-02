@@ -53942,6 +53942,32 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
   SDLoc dl(Ld);
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
 
+  // IA-16: convert loads through far pointers (AS3/AS6) to far load intrinsics.
+  // Far pointers are i32 (seg:off) which is not a legal type in 16-bit mode.
+  // The type legalizer can't expand the i32 pointer operand, so we must
+  // lower before type legalization.
+  if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
+    unsigned AS = Ld->getAddressSpace();
+    if (AS == 3 || AS == 4 || AS == 6) {
+      SDValue Ptr = Ld->getBasePtr();
+      // Split the i32 far pointer into segment (hi) and offset (lo).
+      SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+                                DAG.getIntPtrConstant(0, dl));
+      SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+                                DAG.getIntPtrConstant(1, dl));
+      // Use the far load intrinsic.
+      unsigned IID = (RegVT == MVT::i8) ? Intrinsic::x86_far_load_i8
+                                        : Intrinsic::x86_far_load_i16;
+      SDValue Result = DAG.getNode(
+          ISD::INTRINSIC_W_CHAIN, dl,
+          DAG.getVTList(RegVT, MVT::Other),
+          {Ld->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32), Seg, Off});
+      DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
+      DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Result.getValue(1));
+      return SDValue(N, 0);
+    }
+  }
+
   // For chips with slow 32-byte unaligned loads, break the 32-byte operation
   // into two 16-byte operations. Also split non-temporal aligned loads on
   // pre-AVX2 targets as 32-byte loads will lower to regular temporal loads.
@@ -54515,6 +54541,25 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
   SDValue StoredVal = St->getValue();
   EVT VT = StoredVal.getValueType();
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+
+  // IA-16: convert stores through far pointers (AS3/AS6) to far store intrinsics.
+  if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
+    unsigned AS = St->getAddressSpace();
+    if (AS == 3 || AS == 4 || AS == 6) {
+      SDValue Ptr = St->getBasePtr();
+      SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+                                DAG.getIntPtrConstant(0, dl));
+      SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+                                DAG.getIntPtrConstant(1, dl));
+      unsigned IID = (VT == MVT::i8) ? Intrinsic::x86_far_store_i8
+                                     : Intrinsic::x86_far_store_i16;
+      SDValue Result = DAG.getNode(
+          ISD::INTRINSIC_VOID, dl, MVT::Other,
+          {St->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
+           Seg, Off, StoredVal});
+      return Result;
+    }
+  }
 
   // Convert a store of vXi1 into a store of iX and a bitcast.
   if (!Subtarget.hasAVX512() && VT == StVT && VT.isVector() &&
