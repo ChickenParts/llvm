@@ -277,14 +277,10 @@ void LinkerDriver::addFile(StringRef path, bool withLOption) {
                        << "): " << toString(objOrErr.takeError());
         continue;
       }
-      // TODO: full LLD integration — create InputSections from LEDATA,
-      // map PUBDEF to defined symbols, EXTDEF to undefined symbols, and
-      // apply FIXUPP relocations.  For now we parse each member and warn.
-      Warn(ctx) << path << ": OMF library member '"
-                << (*objOrErr)->getModuleName() << "' ("
-                << (*objOrErr)->getPubdefs().size() << " public symbols, "
-                << (*objOrErr)->getFixups().size() << " fixups)"
-                << " — OMF linking support is not yet complete";
+      auto omfFile = std::make_unique<OMFFile>(ctx, member.buffer,
+                                                std::move(*objOrErr));
+      omfFile->parse();
+      files.push_back(std::move(omfFile));
     }
     return;
   }
@@ -293,19 +289,16 @@ void LinkerDriver::addFile(StringRef path, bool withLOption) {
   // 0x80 (THEADR) which identify_magic does not recognise, so they fall into
   // the file_magic::unknown bucket.
   if (omf::isOMF(mbref)) {
-    // TODO: full LLD integration — create InputSections from LEDATA,
-    // map PUBDEF to defined symbols, EXTDEF to undefined symbols, and
-    // apply FIXUPP relocations.  For now we parse the file and warn.
     auto objOrErr = omf::OMFObjectFile::create(mbref);
     if (!objOrErr) {
       ErrAlways(ctx) << path << ": " << toString(objOrErr.takeError());
       return;
     }
-    Warn(ctx) << path << ": OMF object file detected (module '"
-              << (*objOrErr)->getModuleName() << "', "
-              << (*objOrErr)->getPubdefs().size() << " public symbols, "
-              << (*objOrErr)->getFixups().size() << " fixups)"
-              << " — OMF linking support is not yet complete";
+    // Create an OMFFile that synthesizes ELF sections and symbols from the
+    // OMF data, allowing OMF objects to participate in normal ELF linking.
+    auto omfFile = std::make_unique<OMFFile>(ctx, mbref, std::move(*objOrErr));
+    omfFile->parse();
+    files.push_back(std::move(omfFile));
     return;
   }
 
@@ -3459,6 +3452,9 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
       }
     }
     for (BinaryFile *f : ctx.binaryFiles)
+      for (InputSectionBase *s : f->getSections())
+        ctx.inputSections.push_back(cast<InputSection>(s));
+    for (OMFFile *f : ctx.omfFiles)
       for (InputSectionBase *s : f->getSections())
         ctx.inputSections.push_back(cast<InputSection>(s));
   }
