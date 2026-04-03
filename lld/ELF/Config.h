@@ -39,6 +39,7 @@ namespace lld::elf {
 
 class InputFile;
 class BinaryFile;
+class OMFFile;
 class BitcodeFile;
 class ELFFileBase;
 class SharedFile;
@@ -731,6 +732,7 @@ struct Ctx : CommonLinkerContext {
   SmallVector<ELFFileBase *, 0> objectFiles;
   SmallVector<SharedFile *, 0> sharedFiles;
   SmallVector<BinaryFile *, 0> binaryFiles;
+  SmallVector<OMFFile *, 0> omfFiles;
   SmallVector<BitcodeFile *, 0> bitcodeFiles;
   SmallVector<BitcodeFile *, 0> lazyBitcodeFiles;
   SmallVector<InputSectionBase *, 0> inputSections;

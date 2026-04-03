@@ -321,6 +321,9 @@ template <class ELFT> static void doParseFile(Ctx &ctx, InputFile *file) {
   } else if (auto *f = dyn_cast<BitcodeFile>(file)) {
     ctx.bitcodeFiles.push_back(f);
     f->parse();
+  } else if (auto *f = dyn_cast<OMFFile>(file)) {
+    // OMFFile was already parsed in the driver. Register for section collection.
+    ctx.omfFiles.push_back(f);
   } else {
     ctx.binaryFiles.push_back(cast<BinaryFile>(file));
     cast<BinaryFile>(file)->parse();
@@ -2052,6 +2055,111 @@ void BinaryFile::parse() {
   ctx.symtab->addAndCheckDuplicate(
       ctx, Defined{ctx, this, ss.save(s + "_size"), STB_GLOBAL, STV_DEFAULT,
                    STT_OBJECT, data.size(), 0, nullptr});
+}
+
+void OMFFile::parse() {
+  using namespace llvm::object::omf;
+  const auto &lnames = omfObj->getLNames();
+  const auto &segdefs = omfObj->getSegdefs();
+  const auto &ledataRecs = omfObj->getLedataRecords();
+  const auto &pubdefs = omfObj->getPubdefs();
+  const auto &extdefs = omfObj->getExtdefs();
+
+  // Build a per-segment data buffer from LEDATA records.
+  // segdefs are 1-based; index 0 is a dummy.
+  struct SegData {
+    std::string name;
+    std::string className;
+    uint32_t length = 0;
+    SmallVector<uint8_t, 256> data;
+    InputSection *section = nullptr;
+  };
+  std::vector<SegData> segs(segdefs.size());
+
+  for (size_t i = 1; i < segdefs.size(); i++) {
+    const auto &sd = segdefs[i];
+    segs[i].name = (sd.nameIndex < lnames.size()) ? lnames[sd.nameIndex] : "";
+    segs[i].className =
+        (sd.classIndex < lnames.size()) ? lnames[sd.classIndex] : "";
+    segs[i].length = sd.length;
+    segs[i].data.resize(sd.length, 0);
+  }
+
+  // Copy LEDATA bytes into segment buffers.
+  for (const auto &ld : ledataRecs) {
+    if (ld.segIndex == 0 || ld.segIndex >= segs.size())
+      continue;
+    auto &seg = segs[ld.segIndex];
+    size_t end = ld.offset + ld.data.size();
+    if (end > seg.data.size())
+      seg.data.resize(end, 0);
+    memcpy(seg.data.data() + ld.offset, ld.data.data(), ld.data.size());
+  }
+
+  // Create InputSections from non-empty segments.
+  // Map OMF class names to ELF section flags.
+  for (size_t i = 1; i < segs.size(); i++) {
+    auto &seg = segs[i];
+    if (seg.data.empty() && seg.length == 0)
+      continue;
+
+    uint64_t flags = SHF_ALLOC;
+    StringRef cls(seg.className);
+    if (cls.contains_insensitive("CODE") || cls.contains_insensitive("TEXT"))
+      flags |= SHF_EXECINSTR;
+    else
+      flags |= SHF_WRITE;
+
+    // Determine ELF section name from OMF segment/class name.
+    StringRef secName;
+    if (cls.contains_insensitive("CODE") || cls.contains_insensitive("TEXT"))
+      secName = ".text";
+    else if (cls.contains_insensitive("BSS"))
+      secName = ".bss";
+    else
+      secName = ".data";
+
+    // Copy data to stable allocation (make<> allocates in linker arena).
+    auto *stableData = make<SmallVector<uint8_t, 0>>(
+        SmallVector<uint8_t, 0>(seg.data.begin(), seg.data.end()));
+    ArrayRef<uint8_t> dataRef(*stableData);
+
+    auto *section = make<InputSection>(
+        this, ctx.saver.save(secName), SHT_PROGBITS, flags,
+        /*addralign=*/2, /*entsize=*/0, dataRef);
+    sections.push_back(section);
+    seg.section = section;
+  }
+
+  // Create defined symbols from PUBDEF.
+  // Count total symbols (pubdefs + extdefs) for the symbols array.
+  numSymbols = pubdefs.size() + extdefs.size();
+  symbols = std::make_unique<Symbol *[]>(numSymbols);
+
+  size_t symIdx = 0;
+  for (const auto &pub : pubdefs) {
+    InputSection *sec = nullptr;
+    if (pub.segIndex > 0 && pub.segIndex < segs.size())
+      sec = segs[pub.segIndex].section;
+
+    uint8_t type = STT_NOTYPE;
+    if (sec && (sec->flags & SHF_EXECINSTR))
+      type = STT_FUNC;
+
+    auto *sym = make<Defined>(ctx, this, ctx.saver.save(pub.name),
+                              STB_GLOBAL, STV_DEFAULT, type,
+                              pub.offset, /*size=*/0, sec);
+    symbols[symIdx++] = sym;
+    ctx.symtab->addAndCheckDuplicate(ctx, *sym);
+  }
+
+  // Create undefined symbols from EXTDEF.
+  for (const auto &ext : extdefs) {
+    auto *sym = make<Undefined>(this, ctx.saver.save(ext.name),
+                                STB_GLOBAL, STV_DEFAULT, STT_NOTYPE);
+    symbols[symIdx++] = sym;
+    ctx.symtab->addSymbol(*sym);
+  }
 }
 
 InputFile *elf::createInternalFile(Ctx &ctx, StringRef name) {

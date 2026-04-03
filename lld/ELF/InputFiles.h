@@ -17,6 +17,7 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/BinaryFormat/Magic.h"
 #include "llvm/Object/ELF.h"
+#include "llvm/Object/OMF.h"
 #include "llvm/Support/MemoryBufferRef.h"
 #include "llvm/Support/Threading.h"
 
@@ -62,6 +63,7 @@ public:
     SharedKind,
     BitcodeKind,
     BinaryKind,
+    OMFKind,
     InternalKind,
   };
 
@@ -81,7 +83,7 @@ public:
   // Returns sections. It is a runtime error to call this function
   // on files that don't have the notion of sections.
   ArrayRef<InputSectionBase *> getSections() const {
-    assert(fileKind == ObjKind || fileKind == BinaryKind);
+    assert(fileKind == ObjKind || fileKind == BinaryKind || fileKind == OMFKind);
     return sections;
   }
   void cacheDecodedCrel(size_t i, InputSectionBase *s) { sections[i] = s; }
@@ -90,13 +92,13 @@ public:
   // function on files of other types.
   ArrayRef<Symbol *> getSymbols() const {
     assert(fileKind == BinaryKind || fileKind == ObjKind ||
-           fileKind == BitcodeKind);
+           fileKind == BitcodeKind || fileKind == OMFKind);
     return {symbols.get(), numSymbols};
   }
 
   MutableArrayRef<Symbol *> getMutableSymbols() {
     assert(fileKind == BinaryKind || fileKind == ObjKind ||
-           fileKind == BitcodeKind);
+           fileKind == BitcodeKind || fileKind == OMFKind);
     return {symbols.get(), numSymbols};
   }
 
@@ -384,6 +386,21 @@ public:
       : InputFile(ctx, BinaryKind, m) {}
   static bool classof(const InputFile *f) { return f->kind() == BinaryKind; }
   void parse();
+};
+
+/// An OMF object file converted to synthetic ELF sections for IA-16 linking.
+/// Reads OMF SEGDEF/LEDATA/PUBDEF/EXTDEF and creates InputSections and
+/// symbols so OMF objects participate in normal ELF linking.
+class OMFFile : public InputFile {
+public:
+  explicit OMFFile(Ctx &ctx, MemoryBufferRef m,
+                   std::unique_ptr<llvm::object::omf::OMFObjectFile> obj)
+      : InputFile(ctx, OMFKind, m), omfObj(std::move(obj)) {}
+  static bool classof(const InputFile *f) { return f->kind() == OMFKind; }
+  void parse();
+
+private:
+  std::unique_ptr<llvm::object::omf::OMFObjectFile> omfObj;
 };
 
 InputFile *createInternalFile(Ctx &, StringRef name);
