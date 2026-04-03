@@ -2154,11 +2154,146 @@ void OMFFile::parse() {
   }
 
   // Create undefined symbols from EXTDEF.
+  // Build a map from 1-based EXTDEF index to Symbol* for fixup resolution.
+  // After addSymbol, look up the canonical symbol from the symtab — it may
+  // have been merged with a Defined from another object file.
+  std::vector<Symbol *> extdefSyms(1); // index 0 = dummy
   for (const auto &ext : extdefs) {
     auto *sym = make<Undefined>(this, ctx.saver.save(ext.name),
                                 STB_GLOBAL, STV_DEFAULT, STT_NOTYPE);
     symbols[symIdx++] = sym;
-    ctx.symtab->addSymbol(*sym);
+    Symbol *canonical = ctx.symtab->addSymbol(*sym);
+    extdefSyms.push_back(canonical);
+  }
+
+  // Apply FIXUPP relocations.
+  // Each fixup targets a LEDATA record (via ledataIndex) and patches bytes
+  // at locationOffset. We translate OMF fixups to LLD Relocation structs
+  // on the corresponding InputSection.
+  const auto &fixups = omfObj->getFixups();
+
+  // Build a map from LEDATA index to (segment index, base offset in segment).
+  // This lets us compute the absolute offset within the section for each fixup.
+  struct LedataInfo {
+    uint16_t segIndex;
+    uint32_t baseOffset;
+  };
+  std::vector<LedataInfo> ledataMap(ledataRecs.size());
+  for (size_t i = 0; i < ledataRecs.size(); i++) {
+    ledataMap[i] = {ledataRecs[i].segIndex, ledataRecs[i].offset};
+  }
+
+  // Build a map from 1-based segment index to the Defined symbols for that
+  // segment's start (for segment-relative fixups).
+  // We create anonymous section-start symbols for each segment.
+  std::vector<Defined *> segStartSyms(segs.size(), nullptr);
+  for (size_t i = 1; i < segs.size(); i++) {
+    if (segs[i].section) {
+      segStartSyms[i] = make<Defined>(ctx, this, StringRef(), STB_LOCAL,
+                                       STV_DEFAULT, STT_SECTION,
+                                       0, 0, segs[i].section);
+    }
+  }
+
+  for (const auto &fix : fixups) {
+    // Find the target section from the LEDATA record.
+    if (fix.ledataIndex >= ledataMap.size())
+      continue;
+    const auto &li = ledataMap[fix.ledataIndex];
+    if (li.segIndex == 0 || li.segIndex >= segs.size())
+      continue;
+    auto *sec = segs[li.segIndex].section;
+    if (!sec)
+      continue;
+
+    // Compute the offset within the section.
+    uint64_t offset = li.baseOffset + fix.locationOffset;
+
+    // Determine the target symbol.
+    Symbol *targetSym = nullptr;
+    int64_t addend = fix.displacement;
+    uint8_t method = fix.fixMethod & 0x03; // low 2 bits: 0=seg, 1=grp, 2=ext
+
+    if (method == 2) {
+      // External reference.
+      uint16_t extIdx = fix.targetIndex; // 1-based
+      if (extIdx > 0 && extIdx < extdefSyms.size())
+        targetSym = extdefSyms[extIdx];
+    } else if (method == 0) {
+      // Segment reference.
+      uint16_t segIdx = fix.targetIndex; // 1-based
+      if (segIdx > 0 && segIdx < segStartSyms.size())
+        targetSym = segStartSyms[segIdx];
+    } else if (method == 1) {
+      // Group reference — treat as the first segment in the group for now.
+      uint16_t grpIdx = fix.targetIndex;
+      const auto &grpdefs = omfObj->getGrpdefs();
+      if (grpIdx > 0 && grpIdx < grpdefs.size() &&
+          !grpdefs[grpIdx].segIndices.empty()) {
+        uint16_t segIdx = grpdefs[grpIdx].segIndices[0];
+        if (segIdx > 0 && segIdx < segStartSyms.size())
+          targetSym = segStartSyms[segIdx];
+      }
+    }
+
+    if (!targetSym)
+      continue;
+
+    // Map OMF location type to ELF relocation type.
+    // Note: NASM's OMF output uses M=0 for CALL/JMP fixups (which need
+    // PC-relative resolution) and M=1 for data references. This is the
+    // opposite of the naive interpretation. We detect CALL (E8) and JMP (E9)
+    // opcodes to force PC-relative, matching classic OMF linker behavior.
+    RelType relocType;
+    RelExpr relocExpr;
+
+    // Check if the byte before the fixup offset is a CALL or JMP opcode.
+    bool isCallOrJmp = false;
+    if (offset > 0 && li.segIndex < segs.size()) {
+      auto &segData = segs[li.segIndex].data;
+      if (offset - 1 < segData.size()) {
+        uint8_t opcode = segData[offset - 1];
+        isCallOrJmp = (opcode == 0xE8 || opcode == 0xE9);
+      }
+    }
+
+    switch (fix.locationType) {
+    case 0: // lobyte (8-bit)
+      relocType = fix.isSelfRelative ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
+      relocExpr = fix.isSelfRelative ? R_PC : R_ABS;
+      break;
+    case 1: { // offset (16-bit)
+      bool pcRel = fix.isSelfRelative || isCallOrJmp;
+      relocType = pcRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+      relocExpr = pcRel ? R_PC : R_ABS;
+      // For PC-relative, LLD computes S+A-P but x86 CALL/JMP need S+A-(P+2).
+      // Adjust addend by -2 for the instruction size.
+      if (pcRel)
+        addend -= 2;
+      break;
+    }
+    case 2: // base/segment (16-bit segment selector)
+      relocType = ELF::R_IA16_SEG16;
+      relocExpr = R_ABS;
+      break;
+    case 3: // pointer (32-bit seg:off far pointer)
+      // Emit offset reloc at current position, segment reloc at +2.
+      sec->addReloc({fix.isSelfRelative ? R_PC : R_ABS,
+                     fix.isSelfRelative ? (uint32_t)ELF::R_IA16_PC16
+                                        : (uint32_t)ELF::R_IA16_16,
+                     offset, addend, targetSym});
+      sec->addReloc({R_ABS, (uint32_t)ELF::R_IA16_SEG16,
+                     offset + 2, 0, targetSym});
+      continue; // already added both relocs
+    case 4: // hibyte (8-bit, high byte of 16-bit value)
+      // Rare — skip for now.
+      continue;
+    default:
+      // Unknown location type — skip.
+      continue;
+    }
+
+    sec->addReloc({relocExpr, relocType, offset, addend, targetSym});
   }
 }
 
