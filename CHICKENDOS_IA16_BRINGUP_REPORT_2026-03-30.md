@@ -535,3 +535,165 @@ If you want the next LLVM agent to focus on the highest-value remaining issues, 
 
 1. unsupported relocation type for direct static-data symbol references in IA-16 object emission
 2. far-pointer / far-memory address legalization for real segmented kernel access patterns
+
+## Update 2026-04-02
+
+I reran the same IA-16 compile probes against the latest local LLVM build:
+
+- `clang 23.0.0git (/home/blanham/projects/llvm-scalar_storage_order/clang 5a85fd96f7ed87a9221a0332ceb9103ce7c81407)`
+
+### Current per-file probe status
+
+All currently probed kernel C files now compile successfully with the latest LLVM build under:
+
+```sh
+clang --target=ia16-pc-msdos -mmemory-model=small -ffreestanding -fno-builtin -march=8086 -Oz -c ...
+```
+
+Green files:
+
+- `src/kernel/memory/memory_core.c`
+- `src/kernel/memory/memory_kernel_bridge.c`
+- `src/kernel/memory/memory_mcb_backend_kernel.c`
+- `src/kernel/memory/memory_ext.c`
+- `src/kernel/memory/xms_core.c`
+- `src/kernel/memory/xms_api_bridge.c`
+
+This clears the previously observed IA-16 backend/legalization failures in `memory_core.c`, `memory_kernel_bridge.c`, `memory_mcb_backend_kernel.c`, and `xms_api_bridge.c`.
+
+### What is still blocked
+
+The remaining blocker is now ChickenDOS-side build wiring, not LLVM codegen for these files.
+
+`make -j1 toolchain-smoke TOOLCHAIN=llvm` succeeds and reports `TOOLCHAIN=llvm`, but `make -n image TOOLCHAIN=llvm` shows that the kernel C object rules are still hardwired to Watcom:
+
+```make
+source /home/blanham/watcom/owsetenv.sh && wcc ... src/kernel/memory/memory_core.c
+source /home/blanham/watcom/owsetenv.sh && wcc ... src/kernel/memory/memory_mcb_backend_kernel.c
+source /home/blanham/watcom/owsetenv.sh && wcc ... src/kernel/memory/xms_core.c
+source /home/blanham/watcom/owsetenv.sh && wcc ... src/kernel/memory/xms_api_bridge.c
+...
+source /home/blanham/watcom/owsetenv.sh && wlink @.../msdos_sys_kernel.lnk
+```
+
+So the next bring-up task is not an LLVM backend fix. It is finishing the ChickenDOS Makefile migration so `TOOLCHAIN=llvm` actually routes kernel C compilation and linking through:
+
+- `$(LLVM_ROOT)/bin/clang`
+- `$(LLVM_ROOT)/bin/ld.lld`
+- `$(LLVM_ROOT)/bin/llvm-objdump`
+
+### Practical next step
+
+The highest-value next step is to replace the hardcoded `wcc` / `wlink` kernel rules with real `$(KERNEL_CC)` / `$(KERNEL_LD)` usage and then rerun the full `image` build under `TOOLCHAIN=llvm`.
+
+## Update 2026-04-04
+
+I continued the LLVM-primary ChickenDOS bring-up in the isolated `llvm-primary-toolchain` worktree after the earlier compiler-side fixes landed.
+
+### ChickenDOS-side progress that is now committed
+
+I committed a ChickenDOS linker-side fix in the worktree as:
+
+- `f6d6c38` `build: order llvm raw-kernel entry sections`
+
+This adds a dedicated linker script at `src/kernel/msdos_sys_llvm.ld` and routes the LLVM raw-kernel link through it so the kernel image begins with the assembly `start` stub from `msdos_sys.obj` instead of whatever object `ld.lld` happens to place first in `.text`.
+
+Fresh verification after that commit:
+
+```sh
+TOOLCHAIN=llvm make -j1 image
+```
+
+This now succeeds and produces a bootable floppy image.
+
+### What the linker-script fix resolved
+
+Before the linker script, the raw binary started with C code from `memory_core.obj`, not the assembly entrypoint. A map file showed:
+
+- `build/llvm/obj/memory_core.obj:(.text)` at `0x0000`
+- `build/llvm/obj/msdos_sys.obj:(.text)` later in the image
+
+After the linker script, the ordering is corrected. A current map (`/tmp/chd_llvm_good.map`) shows:
+
+- `build/llvm/obj/msdos_sys.obj:(.text)` at `0x0000`
+- `build/llvm/obj/memory_core.obj:(.text)` at `0x79f8`
+
+And the linked binary now starts with the expected entry stub:
+
+```text
+00000000  52                push dx
+00000001  0E                push cs
+00000002  1F                pop ds
+00000003  0E                push cs
+00000004  07                pop es
+00000005  5A                pop dx
+```
+
+So the previous section-order / entrypoint-placement bug is fixed.
+
+### New remaining blocker: OMF data relocations inside `msdos_sys.obj`
+
+Even with the correct entrypoint ordering, the LLVM-linked runtime still fails immediately after the boot sector handoff.
+
+Fresh runtime repro:
+
+```sh
+TOOLCHAIN=llvm python3 - <<'PY'
+import importlib.util
+from pathlib import Path
+mod_path = Path('test/run_tests.py')
+spec = importlib.util.spec_from_file_location('chickendos_run_tests', mod_path)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+runner = mod.DOSTestRunner()
+ok = runner.run_test_program('test_print', 'String printing functions (AH=09h)')
+print('RESULT', 'PASS' if ok else 'FAIL')
+PY
+```
+
+Observed result:
+
+- QEMU times out
+- `test_print` fails
+- debugcon tail only reaches `Booting from 0000:7c00`
+
+The linked binary now shows a stronger symptom that points at broken OMF data relocation rather than control-flow ordering.
+
+At the top of `src/kernel/msdos_sys.asm`, the code writes three distinct variables:
+
+```asm
+mov [boot_drive], dl
+mov [current_drive], dl
+mov [active_drive_phys], dl
+```
+
+Those are separate symbols in the assembly source. But in the LLVM-linked raw binary, the first three writes all resolve to the exact same address:
+
+```text
+00000006  8816AE9F          mov [0x9fae],dl
+0000000A  8816AE9F          mov [0x9fae],dl
+0000000E  8816AE9F          mov [0x9fae],dl
+```
+
+The current link map shows:
+
+- `.data` starts at `0x9fae`
+- `build/llvm/obj/msdos_sys.obj:(.data)` also starts at `0x9fae`
+
+That strongly suggests the OMF references to internal data symbols in `msdos_sys.obj` are collapsing to the base of the section rather than being relocated to each symbol's actual offset.
+
+### Current LLVM-side ask
+
+The next LLVM issue to inspect is no longer section ordering or general codegen. It is OMF data-symbol relocation correctness during the mixed raw-kernel link, specifically for internal data references emitted by NASM OMF objects like `msdos_sys.obj`.
+
+A good focused repro is:
+
+1. build ChickenDOS raw-kernel objects under `TOOLCHAIN=llvm`
+2. inspect the first few instructions in the linked `MSDOS.SYS`
+3. verify that distinct assembly symbols in `msdos_sys.obj` do not all relocate to the base of `.data`
+
+At this point:
+
+- LLVM C object compilation is green for the current kernel tranche
+- raw-binary image creation is green
+- the remaining failure is the runtime corruption caused by apparently bad OMF data relocations in the linked kernel image
