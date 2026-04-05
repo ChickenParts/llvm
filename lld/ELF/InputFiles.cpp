@@ -2142,6 +2142,7 @@ void OMFFile::parse() {
     Symbol *targetSym = nullptr;
     int64_t addend = fix.displacement;
     uint8_t method = fix.fixMethod & 0x03; // low 2 bits: 0=seg, 1=grp, 2=ext
+    bool noDisplacement = (fix.fixMethod >= 4);
 
     if (method == 2) {
       // External reference.
@@ -2162,6 +2163,32 @@ void OMFFile::parse() {
         uint16_t segIdx = grpdefs[grpIdx].segIndices[0];
         if (segIdx > 0 && segIdx < segStartSyms.size())
           targetSym = segStartSyms[segIdx];
+      }
+    }
+
+    // For no-displacement fixups (OMF methods 4-6), the target offset is
+    // already baked into the LEDATA data bytes rather than carried in the
+    // FIXUPP displacement field.  Since relocate() overwrites those bytes,
+    // we must read the existing value and fold it into the addend so the
+    // offset is preserved after relocation.
+    if (noDisplacement && (method == 0 || method == 1)) {
+      auto &segData = segs[li.segIndex].data;
+      switch (fix.locationType) {
+      case 1: // offset (16-bit)
+        if (offset + 2 <= segData.size())
+          addend += static_cast<int16_t>(read16le(segData.data() + offset));
+        break;
+      case 0: // lobyte (8-bit)
+      case 4: // hibyte (8-bit)
+        if (offset < segData.size())
+          addend += static_cast<int8_t>(segData[offset]);
+        break;
+      case 3: // pointer (32-bit seg:off) — offset part is low 16 bits
+        if (offset + 2 <= segData.size())
+          addend += static_cast<int16_t>(read16le(segData.data() + offset));
+        break;
+      default:
+        break;
       }
     }
 
