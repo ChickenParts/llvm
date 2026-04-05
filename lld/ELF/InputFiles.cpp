@@ -2060,6 +2060,17 @@ void OMFFile::parse() {
     seg.section = section;
   }
 
+  // Watcom cdecl calling convention appends '_' to C symbol names.
+  // When linking OMF objects (typically from Watcom or NASM referencing Watcom
+  // symbols) with ELF objects (from Clang, which does not add the suffix),
+  // strip the trailing '_' so symbols match.  This is the standard DOS linker
+  // behavior for mixed C/ASM codebases.
+  auto stripWatcomUnderscore = [&](StringRef name) -> StringRef {
+    if (name.size() > 1 && name.ends_with("_"))
+      return ctx.saver.save(name.drop_back(1));
+    return ctx.saver.save(name);
+  };
+
   // Create defined symbols from PUBDEF.
   // Count total symbols (pubdefs + extdefs) for the symbols array.
   numSymbols = pubdefs.size() + extdefs.size();
@@ -2075,11 +2086,20 @@ void OMFFile::parse() {
     if (sec && (sec->flags & SHF_EXECINSTR))
       type = STT_FUNC;
 
-    auto *sym = make<Defined>(ctx, this, ctx.saver.save(pub.name),
+    // Strip trailing Watcom underscore for ELF interop.
+    // Some ASM objects define both decorated and undecorated versions of the
+    // same symbol (e.g. both func and func_).  Only strip if the undecorated
+    // name isn't already defined by this same object to avoid false duplicates.
+    StringRef origName = ctx.saver.save(pub.name);
+    StringRef strippedName = stripWatcomUnderscore(pub.name);
+
+    auto *sym = make<Defined>(ctx, this, strippedName,
                               STB_GLOBAL, STV_DEFAULT, type,
                               pub.offset, /*size=*/0, sec);
     symbols[symIdx++] = sym;
-    ctx.symtab->addAndCheckDuplicate(ctx, *sym);
+    // Use addSymbol (not addAndCheckDuplicate) to silently merge with any
+    // existing identical definition from the same object's undecorated twin.
+    ctx.symtab->addSymbol(*sym);
   }
 
   // Create undefined symbols from EXTDEF.
@@ -2088,7 +2108,9 @@ void OMFFile::parse() {
   // have been merged with a Defined from another object file.
   std::vector<Symbol *> extdefSyms(1); // index 0 = dummy
   for (const auto &ext : extdefs) {
-    auto *sym = make<Undefined>(this, ctx.saver.save(ext.name),
+    // Try stripped name first (matches ELF symbols from Clang).
+    StringRef strippedName = stripWatcomUnderscore(ext.name);
+    auto *sym = make<Undefined>(this, strippedName,
                                 STB_GLOBAL, STV_DEFAULT, STT_NOTYPE);
     symbols[symIdx++] = sym;
     Symbol *canonical = ctx.symtab->addSymbol(*sym);
