@@ -2226,12 +2226,21 @@ void OMFFile::parse() {
     RelExpr relocExpr;
 
     // Check if the byte before the fixup offset is a CALL or JMP opcode.
+    // Only check in code segments — in data segments the preceding byte has
+    // no instruction semantics, and a coincidental 0xE8/0xE9 data value
+    // would cause an absolute data reference to be mis-resolved as
+    // PC-relative, producing layout-dependent corruption at runtime.
     bool isCallOrJmp = false;
     if (offset > 0 && li.segIndex < segs.size()) {
-      auto &segData = segs[li.segIndex].data;
-      if (offset - 1 < segData.size()) {
-        uint8_t opcode = segData[offset - 1];
-        isCallOrJmp = (opcode == 0xE8 || opcode == 0xE9);
+      StringRef cls(segs[li.segIndex].className);
+      bool isCodeSeg = cls.contains_insensitive("CODE") ||
+                       cls.contains_insensitive("TEXT");
+      if (isCodeSeg) {
+        auto &segData = segs[li.segIndex].data;
+        if (offset - 1 < segData.size()) {
+          uint8_t opcode = segData[offset - 1];
+          isCallOrJmp = (opcode == 0xE8 || opcode == 0xE9);
+        }
       }
     }
 
