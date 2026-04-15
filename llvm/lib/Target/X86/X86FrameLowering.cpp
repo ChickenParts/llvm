@@ -2073,8 +2073,12 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     if (MBBI == MBB.end() || !MBBI->getFlag(MachineInstr::FrameSetup))
       return false;
     unsigned Opc = MBBI->getOpcode();
-    return Opc == X86::PUSH32r || Opc == X86::PUSH64r || Opc == X86::PUSHP64r ||
-           Opc == X86::PUSH2 || Opc == X86::PUSH2P;
+    // PUSH16r must be recognized here for IA-16; otherwise the sub-sp for
+    // the local area is inserted BEFORE the callee-saved pushes, leaving the
+    // epilogue (which correctly skips POP16r) with a stack frame whose
+    // register-save slots and local area end up offset from each other.
+    return Opc == X86::PUSH16r || Opc == X86::PUSH32r || Opc == X86::PUSH64r ||
+           Opc == X86::PUSHP64r || Opc == X86::PUSH2 || Opc == X86::PUSH2P;
   };
 
   while (IsCSPush(MBBI)) {
