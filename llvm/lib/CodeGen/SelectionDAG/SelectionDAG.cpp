@@ -9605,30 +9605,67 @@ getMemcpyLoadsAndStores(SelectionDAG &DAG, const SDLoc &dl, SDValue Chain,
       // to Load/Store if NVT==VT.
       // FIXME does the case above also need this?
       EVT NVT = TLI.getTypeToTransformTo(C, VT);
-      assert(NVT.bitsGE(VT));
 
-      bool isDereferenceable =
-          SrcPtrInfo.getWithOffset(SrcOff).isDereferenceable(VTSize, C, DL);
-      MachineMemOperand::Flags SrcMMOFlags = MMOFlags;
-      if (isDereferenceable)
-        SrcMMOFlags |= MachineMemOperand::MODereferenceable;
-      if (isConstant)
-        SrcMMOFlags |= MachineMemOperand::MOInvariant;
+      if (NVT.bitsLT(VT)) {
+        // The legal type is *smaller* than the chosen memop type (e.g. i16 on
+        // an IA-16 target asked to copy i32 slots).  Emitting an
+        // EXTLOAD(memVT=i32, resultVT=i16) would silently truncate the load
+        // to the low half. Instead, split the single wide op into a sequence
+        // of legal-width load/store pairs that cover the full VTSize bytes.
+        unsigned NVTSize = NVT.getSizeInBits() / 8;
+        for (unsigned SubOff = 0; SubOff < VTSize; SubOff += NVTSize) {
+          bool isDereferenceable =
+              SrcPtrInfo.getWithOffset(SrcOff + SubOff)
+                  .isDereferenceable(NVTSize, C, DL);
+          MachineMemOperand::Flags SrcMMOFlags = MMOFlags;
+          if (isDereferenceable)
+            SrcMMOFlags |= MachineMemOperand::MODereferenceable;
+          if (isConstant)
+            SrcMMOFlags |= MachineMemOperand::MOInvariant;
 
-      Value = DAG.getExtLoad(
-          ISD::EXTLOAD, dl, NVT, Chain,
-          DAG.getObjectPtrOffset(dl, Src, TypeSize::getFixed(SrcOff)),
-          SrcPtrInfo.getWithOffset(SrcOff), VT,
-          commonAlignment(SrcAlign, SrcOff), SrcMMOFlags,
-          MMOMetadata(NewAAInfo, /*Ranges=*/nullptr, SrcMemCacheHint));
-      OutLoadChains.push_back(Value.getValue(1));
+          SDValue SubVal = DAG.getLoad(
+              NVT, dl, Chain,
+              DAG.getObjectPtrOffset(
+                  dl, Src, TypeSize::getFixed(SrcOff + SubOff)),
+              SrcPtrInfo.getWithOffset(SrcOff + SubOff),
+              commonAlignment(SrcAlign, SrcOff + SubOff), SrcMMOFlags,
+              MMOMetadata(NewAAInfo, /*Ranges=*/nullptr, SrcMemCacheHint));
+          OutLoadChains.push_back(SubVal.getValue(1));
 
-      Store = DAG.getTruncStore(
-          Chain, dl, Value,
-          DAG.getObjectPtrOffset(dl, Dst, TypeSize::getFixed(DstOff)),
-          DstPtrInfo.getWithOffset(DstOff), VT, DstAlign, MMOFlags,
-          MMOMetadata(NewAAInfo, /*Ranges=*/nullptr, DstMemCacheHint));
-      OutStoreChains.push_back(Store);
+          Store = DAG.getStore(
+              Chain, dl, SubVal,
+              DAG.getObjectPtrOffset(
+                  dl, Dst, TypeSize::getFixed(DstOff + SubOff)),
+              DstPtrInfo.getWithOffset(DstOff + SubOff), DstAlign, MMOFlags,
+              MMOMetadata(NewAAInfo, /*Ranges=*/nullptr, DstMemCacheHint));
+          OutStoreChains.push_back(Store);
+        }
+      } else {
+        assert(NVT.bitsGE(VT));
+
+        bool isDereferenceable =
+            SrcPtrInfo.getWithOffset(SrcOff).isDereferenceable(VTSize, C, DL);
+        MachineMemOperand::Flags SrcMMOFlags = MMOFlags;
+        if (isDereferenceable)
+          SrcMMOFlags |= MachineMemOperand::MODereferenceable;
+        if (isConstant)
+          SrcMMOFlags |= MachineMemOperand::MOInvariant;
+
+        Value = DAG.getExtLoad(
+            ISD::EXTLOAD, dl, NVT, Chain,
+            DAG.getObjectPtrOffset(dl, Src, TypeSize::getFixed(SrcOff)),
+            SrcPtrInfo.getWithOffset(SrcOff), VT,
+            commonAlignment(SrcAlign, SrcOff), SrcMMOFlags,
+            MMOMetadata(NewAAInfo, /*Ranges=*/nullptr, SrcMemCacheHint));
+        OutLoadChains.push_back(Value.getValue(1));
+
+        Store = DAG.getTruncStore(
+            Chain, dl, Value,
+            DAG.getObjectPtrOffset(dl, Dst, TypeSize::getFixed(DstOff)),
+            DstPtrInfo.getWithOffset(DstOff), VT, DstAlign, MMOFlags,
+            MMOMetadata(NewAAInfo, /*Ranges=*/nullptr, DstMemCacheHint));
+        OutStoreChains.push_back(Store);
+      }
     }
     SrcOff += VTSize;
     DstOff += VTSize;
