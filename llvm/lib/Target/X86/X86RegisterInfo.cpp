@@ -869,6 +869,15 @@ bool X86RegisterInfo::canRealignStack(const MachineFunction &MF) const {
   if (!TargetRegisterInfo::canRealignStack(MF))
     return false;
 
+  // IA-16: 8086 real-mode addressing has no SIB byte, so SP cannot be used
+  // as a memory base register. Stack realignment breaks the BP-to-local
+  // offset relationship and forces SP-based addressing for spills, which
+  // the 16-bit encoder silently rewrites to [BX+SI] (wrong!). Disable
+  // stack realignment entirely in IA-16 mode and rely on BP-relative
+  // addressing for all frame accesses.
+  if (IsIA16)
+    return false;
+
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   const MachineRegisterInfo *MRI = &MF.getRegInfo();
 
