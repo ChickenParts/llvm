@@ -1,0 +1,23 @@
+# RUN: not llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=verify -verify-machineinstrs -o - %s 2>&1 | FileCheck %s
+
+# Hand-authored MIR: a COPY between GR64 and GR16 in 16-bit mode is
+# invalid and must be rejected by the machine verifier. The verifier
+# check is implemented in the companion commit.
+
+# CHECK: GR64 register class is not available in 16-bit mode
+# CHECK-NOT: Cannot emit physreg copy instruction
+
+--- |
+  define i16 @bad_copy() {
+    ret i16 0
+  }
+...
+---
+name: bad_copy
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $rax = IMPLICIT_DEF
+    $ax = COPY $rax
+    RET 0, $ax
+...
