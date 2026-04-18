@@ -5888,6 +5888,15 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     bool UseMULXHi = UseMULX && SDValue(Node, 0).use_empty();
     switch (NVT.SimpleTy) {
     default: llvm_unreachable("Unsupported VT!");
+    case MVT::i16:
+      // 8086 has MUL r/m16 / IMUL r/m16 producing DX:AX.
+      // BMI2 (MULX) has no 16-bit form, so UseMULX/UseMULXHi are irrelevant
+      // here.
+      Opc = IsSigned ? X86::IMUL16r : X86::MUL16r;
+      MOpc = IsSigned ? X86::IMUL16m : X86::MUL16m;
+      LoReg = X86::AX;
+      HiReg = X86::DX;
+      break;
     case MVT::i32:
       Opc = UseMULXHi  ? X86::MULX32Hrr
             : UseMULX  ? GET_EGPR_IF_ENABLED(X86::MULX32rr)
