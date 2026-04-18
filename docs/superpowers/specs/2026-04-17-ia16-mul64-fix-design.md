@@ -115,11 +115,11 @@ The verifier check is the primary safety net. The allocation filter is added onl
 
 ### New tests
 
-- `llvm/test/CodeGen/X86/ia16-mul-u32-closed-form.ll` — `sum_to` repro; FileCheck for `mulw`, negative check for `mulq`, `%rax`, `%rdx`.
-- `llvm/test/CodeGen/X86/ia16-far-ptr-big-struct.ll` — `pick_tag` repro; same check pattern.
-- `llvm/test/CodeGen/X86/ia16-no-mul64.ll` — broad negative test across `-O0`/`-O1`/`-O2`/`-Oz` on several u32 patterns.
-- `llvm/test/CodeGen/X86/ia16-mul16-lohi.ll` — positive test: explicit `UMUL_LOHI i16` lowers to `MUL16r` with `DX:AX` result.
-- `llvm/test/CodeGen/X86/ia16-verifier-rejects-gr64.mir` — hand-authored MIR containing a GR64 operand in 16-bit mode; FileCheck the verifier diagnostic.
+- `llvm/test/CodeGen/X86/ia16/mul-u32-closed-form.ll` — `sum_to` repro; FileCheck for `mulw`, negative check for `mulq`, `%rax`, `%rdx`.
+- `llvm/test/CodeGen/X86/ia16/far-ptr-big-struct.ll` — `pick_tag` repro; same check pattern.
+- `llvm/test/CodeGen/X86/ia16/no-mul64.ll` — broad negative test across `-O0`/`-O1`/`-O2`/`-Oz` on several u32 patterns.
+- `llvm/test/CodeGen/X86/ia16/mul16-lohi.ll` — positive test: explicit `UMUL_LOHI i16` lowers to `MUL16r` with `DX:AX` result.
+- `llvm/test/CodeGen/X86/ia16/verifier-rejects-gr64.mir` — hand-authored MIR containing a GR64 operand in 16-bit mode; FileCheck the verifier diagnostic.
 
 ### External-project docs (outside this repo, but in scope for this project)
 
