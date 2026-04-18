@@ -4634,6 +4634,42 @@ X86InstrInfo::getAddrModeFromMemoryOp(const MachineInstr &MemI,
 
 bool X86InstrInfo::verifyInstruction(const MachineInstr &MI,
                                      StringRef &ErrInfo) const {
+  // In 16-bit mode (IA-16 / 8086), the GR64 and GR32 register classes are not
+  // available. Reject any explicit operands that reference these classes so
+  // bad codegen is caught here instead of manifesting later as a copyPhysReg
+  // crash (or as real-mode code that references 32/64-bit GPRs).
+  //
+  // Only explicit operands are inspected: implicit operand aliases like the
+  // %edx:%eax dividend of DIVW/IDIVW/MULW/IMULW are legitimate and must not
+  // trip this check.
+  const MachineFunction *MF = MI.getParent()->getParent();
+  const X86Subtarget &ST = MF->getSubtarget<X86Subtarget>();
+  if (ST.is16Bit()) {
+    const MachineRegisterInfo &MRI = MF->getRegInfo();
+    const TargetRegisterInfo &TRI = *ST.getRegisterInfo();
+
+    for (const MachineOperand &MO : MI.explicit_operands()) {
+      if (!MO.isReg() || !MO.getReg().isValid())
+        continue;
+      Register R = MO.getReg();
+      const TargetRegisterClass *RC = nullptr;
+      if (R.isVirtual())
+        RC = MRI.getRegClass(R);
+      else if (R.isPhysical())
+        RC = TRI.getMinimalPhysRegClass(R);
+      if (!RC)
+        continue;
+      if (X86::GR64RegClass.hasSubClassEq(RC)) {
+        ErrInfo = "GR64 register class is not available in 16-bit mode";
+        return false;
+      }
+      if (X86::GR32RegClass.hasSubClassEq(RC)) {
+        ErrInfo = "GR32 register class is not available in 16-bit mode";
+        return false;
+      }
+    }
+  }
+
   std::optional<ExtAddrMode> AMOrNone = getAddrModeFromMemoryOp(MI, nullptr);
   if (!AMOrNone)
     return true;
