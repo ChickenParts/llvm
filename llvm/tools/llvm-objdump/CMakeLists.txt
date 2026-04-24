@@ -34,6 +34,9 @@ add_llvm_tool(llvm-objdump
   MachODump.cpp
   OffloadDump.cpp
   OMFDump.cpp
+  MZDump.cpp
+  NEDump.cpp
+  ELKSDump.cpp
   WasmDump.cpp
   XCOFFDump.cpp
   DEPENDS

@@ -53,8 +53,11 @@
 #include "llvm/Object/ELFObjectFile.h"
 #include "llvm/Object/ELFTypes.h"
 #include "llvm/Object/FaultMapParser.h"
+#include "llvm/Object/ELKSObjectFile.h"
 #include "llvm/Object/MachO.h"
 #include "llvm/Object/MachOUniversal.h"
+#include "llvm/Object/MZObjectFile.h"
+#include "llvm/Object/NEObjectFile.h"
 #include "llvm/Object/OMFObjectFileAdapter.h"
 #include "llvm/Object/OffloadBinary.h"
 #include "llvm/Object/Wasm.h"
@@ -379,6 +382,12 @@ static Expected<std::unique_ptr<Dumper>> createDumper(const ObjectFile &Obj) {
     return createELFDumper(*O);
   if (const auto *O = dyn_cast<MachOObjectFile>(&Obj))
     return createMachODumper(*O);
+  if (const auto *O = dyn_cast<MZObjectFile>(&Obj))
+    return createMZDumper(*O);
+  if (const auto *O = dyn_cast<NEObjectFile>(&Obj))
+    return createNEDumper(*O);
+  if (const auto *O = dyn_cast<ELKSObjectFile>(&Obj))
+    return createELKSDumper(*O);
   if (const auto *O = dyn_cast<OMFObjectFileAdapter>(&Obj))
     return createOMFDumper(*O);
   if (const auto *O = dyn_cast<WasmObjectFile>(&Obj))
