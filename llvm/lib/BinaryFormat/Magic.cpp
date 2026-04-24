@@ -67,6 +67,9 @@ file_magic llvm::identify_magic(StringRef Magic) {
       return file_magic::xcoff_object_32;
     if (startswith(Magic, "\x01\xF7"))
       return file_magic::xcoff_object_64;
+    // ELKS a.out executable: magic word 0x0301 (little-endian "\x01\x03").
+    if (startswith(Magic, "\x01\x03"))
+      return file_magic::elks_executable;
     break;
 
   case 0x03:
@@ -244,7 +247,17 @@ file_magic llvm::identify_magic(StringRef Magic) {
       if (Magic.substr(off).starts_with(
               StringRef(COFF::PEMagic, sizeof(COFF::PEMagic))))
         return file_magic::pecoff_executable;
+      // NE (New Executable) — 16-bit Windows 3.x / OS/2 1.x.  Has an MZ stub
+      // followed by the "NE" signature at e_lfanew.
+      if (off >= 0x40 && Magic.substr(off).starts_with("NE"))
+        return file_magic::ne_executable;
+      // Plain DOS MZ executable — no PE and no NE header at e_lfanew.
+      return file_magic::mz_executable;
     }
+    // An MZ with a too-small header but still the MZ signature is still a
+    // plain DOS EXE.
+    if (startswith(Magic, "MZ"))
+      return file_magic::mz_executable;
     if (Magic.starts_with("Microsoft C/C++ MSF 7.00\r\n"))
       return file_magic::pdb;
     if (startswith(Magic, "MDMP"))
