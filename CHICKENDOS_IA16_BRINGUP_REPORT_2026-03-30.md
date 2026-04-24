@@ -697,3 +697,482 @@ At this point:
 - LLVM C object compilation is green for the current kernel tranche
 - raw-binary image creation is green
 - the remaining failure is the runtime corruption caused by apparently bad OMF data relocations in the linked kernel image
+
+## Update 2026-04-13
+
+Current ChickenDOS source baseline in `/home/blanham/projects/ChickenDOS/.worktrees/llvm-primary-toolchain`:
+
+- Watcom lane is green for the current memory/XMS tranche.
+- XMS probe passes, including successful XMS UMB request/release through the shared DOS memory core:
+  - `XMS_UMB_REQ=0001_CD80_0004`
+  - `XMS_UMB_REL=0001_CD80`
+- LLVM lane now compiles and links the same kernel tranche cleanly into `build/llvm/MSDOS.0.3.33.1.SYS`.
+- The remaining blocker is still runtime before DOS services become usable.
+
+### Current LLVM runtime repro
+
+Commands:
+
+```sh
+TOOLCHAIN=llvm make -j1 boot
+source .venv/bin/activate && TOOLCHAIN=llvm python3 tools/xms_probe.py --system chickendos --json-out /tmp/chickendos_xms_probe_llvm.json
+TOOLCHAIN=llvm python3 test/run_tests.py --smoke
+```
+
+Observed behavior:
+
+- `make -j1 boot` succeeds.
+- `tools/xms_probe.py` fails with `TIMEOUT_LOGS` and `failure_reason = NO_MARKERS`.
+- `test/run_tests.py --smoke` passes only the boot-sector test and fails all DOS function tests (`test_print`, `test_char`, `test_exec`, `test_fileio`, `test_create`, `test_mkdir`).
+- `debugcon.log` reaches `Booting from 0000:7c00` and then only emits early kernel debug bytes; no DOS-visible guest markers appear.
+
+This means the current LLVM failure is global kernel runtime breakage, not an XMS-specific regression.
+
+### Important change vs. the earlier 2026-04-04 blocker
+
+The older linker/runtime bug where distinct assembly data-symbol references collapsed to the base of `.data` appears to be fixed.
+
+Fresh disassembly of the current LLVM-linked kernel shows the first three stores now target distinct addresses:
+
+```text
+00000010  88166CB0          mov [0xb06c],dl
+00000014  88166EB0          mov [0xb06e],dl
+00000018  88166DB0          mov [0xb06d],dl
+```
+
+That matches the expected three-symbol pattern for:
+
+```asm
+mov [boot_drive], dl
+mov [current_drive], dl
+mov [active_drive_phys], dl
+```
+
+So the remaining issue is not the previous “all references collapse to section base” failure.
+
+### New concrete runtime blocker: selective bad internal data-symbol relocations from `msdos_sys.obj`
+
+The current LLVM-linked runtime still resolves some internal `msdos_sys.asm` data references to the wrong addresses.
+
+The first concrete bad read happens immediately after `initialize_mcb` in the early kernel boot path. Source:
+
+```asm
+call initialize_mcb
+...
+mov ax, [mcb_last_seg]
+call debug_emit_hex_word
+push ds
+mov ds, ax
+mov al, [ds:0]
+```
+
+In the current LLVM-linked binary this instruction becomes:
+
+```text
+0000006A  A11DB4            mov ax,[0xb41d]
+```
+
+(or, when temporarily forced to `cs:` in source, equivalently wrong as `mov ax,[cs:0xb425]`).
+
+Those addresses do not hold the live `mcb_last_seg` value in the linked binary. Example snapshot from the current image:
+
+```text
+0xb41d -> 00 00
+0xb425 -> not the live MCB state
+```
+
+By contrast, the working Watcom image uses:
+
+```text
+0000006A  A167B0            mov ax,[0xb067]
+```
+
+That lets the boot path continue.
+
+This pattern repeats for multiple early reads of `mcb_last_seg` in the LLVM-linked image:
+
+```text
+0000006A  A11DB4            mov ax,[0xb41d]
+00000089  A11DB4            mov ax,[0xb41d]
+00000335  A11DB4            mov ax,[0xb41d]
+00000405  A11DB4            mov ax,[0xb41d]
+00000416  A11DB4            mov ax,[0xb41d]
+```
+
+So the current blocker is now narrower and more specific:
+
+- some internal data references emitted from the NASM OMF `msdos_sys.obj` are still relocating incorrectly in the mixed LLVM raw-kernel link,
+- but not all of them,
+- and both plain and temporary `cs:`-prefixed source forms can still land on the wrong linked address.
+
+### Why this matters
+
+This is enough to kill the kernel before DOS services, COMMAND.COM, or the XMS probe ever become reachable.
+
+The current LLVM runtime problem is therefore not in the new C memory/XMS code. It is still in the raw-kernel mixed-link path for assembly-owned kernel state in `msdos_sys.obj`.
+
+### Recommended LLVM-side next check
+
+A focused repro should inspect why `mcb_last_seg` and similar late `_DATA` symbols in `msdos_sys.obj` resolve incorrectly while nearby earlier symbols like `boot_drive/current_drive/active_drive_phys` resolve correctly.
+
+Useful concrete checks:
+
+1. Build ChickenDOS with `TOOLCHAIN=llvm`.
+2. Disassemble the linked `build/llvm/MSDOS.0.3.33.1.SYS`.
+3. Compare the linked target addresses for:
+   - `boot_drive`
+   - `current_drive`
+   - `active_drive_phys`
+   - `mcb_last_seg`
+   - `command_psp_segment`
+   - `command_mem_top_segment`
+   - `current_psp`
+4. Verify whether the relocation class differs between the early-byte symbols that link correctly and the later word symbols that do not.
+5. Check whether OMF `_DATA` symbol offsets from `msdos_sys.obj` are being truncated, rebased incorrectly, or resolved against the wrong subsection once they get farther into the section.
+
+At this point:
+
+- LLVM compile is green.
+- LLVM raw-binary link is green.
+- Watcom runtime is green.
+- LLVM runtime is blocked by selective wrong-address internal data references out of `msdos_sys.obj` during the mixed raw-kernel link.
+
+## 2026-04-14: LLVM IA-16 runtime bug narrowed to `mem_alloc` failure path after large-query probe
+
+### Current status
+
+This is no longer an XMS-specific symptom. The current LLVM-only runtime blocker is a DOS conventional-memory allocation bug that can be reproduced without `COMMAND.COM` logic or the XMS bridge.
+
+The cleanest current guest repro is a focused DOS COM test in the ChickenDOS LLVM worktree:
+
+- `test/dos_tests/test_memory_exactfit.asm`
+
+That repro now:
+
+1. sets `DS=ES=CS` like the passing advanced-memory suite,
+2. issues `INT 21h AH=48h BX=FFFFh`,
+3. verifies that DOS reports `CF=1`, `AX=0008`, and a nonzero largest block in `BX`,
+4. retries allocation with exactly that returned `BX`,
+5. retries with `BX-1`,
+6. queries the strategy with `AH=58h AL=00h`,
+7. retries with a tiny allocation (`BX=0010h`).
+
+### Control vs failing lane
+
+Watcom lane:
+
+- `TOOLCHAIN=watcom` passes this focused repro.
+- `TOOLCHAIN=watcom` also still passes the existing `test_memory_advanced` suite.
+
+LLVM lane:
+
+- `TOOLCHAIN=llvm` fails the focused repro.
+- the failure is deterministic and occurs before any XMS-specific logic is reached.
+
+### Observed LLVM guest behavior
+
+The current debugcon tail from the LLVM lane is:
+
+```text
+MEQ_BEGIN MEQ_Q_CF=1 MEQ_Q_AX=0008 MEQ_Q_BX=82D4 \
+MEQ_A_CF=1 MEQ_A_AX=0008 MEQ_A_BX=82D4 \
+MEQ_B_CF=1 MEQ_B_AX=0008 MEQ_B_BX=82D4 \
+MEQ_S_CF=0 MEQ_S_AX=0000 \
+MEQ_C_CF=1 MEQ_C_AX=0008 MEQ_C_BX=82D4 MEMADVFAIL
+```
+
+Interpretation:
+
+- the initial huge allocation probe fails correctly,
+- the reported largest free block is `0x82D4` paragraphs,
+- retrying with exactly `0x82D4` fails,
+- retrying with `0x82D3` also fails,
+- the allocation strategy remains sane (`AX=0000`, first-fit),
+- even a tiny follow-up allocation (`0x0010`) fails,
+- and DOS still reports the same `largest free` value after those failures.
+
+That means the failure is **not**:
+
+- an off-by-one largest-block report,
+- a corrupted fit-policy strategy,
+- or an XMS integration bug.
+
+It is specifically: after one failed large `AH=48h` query, subsequent `AH=48h` allocations on the LLVM lane falsely return `AX=0008` while the MCB chain still appears intact enough for `largest free` reporting.
+
+### What was ruled out on the ChickenDOS side
+
+These experiments were done in the ChickenDOS LLVM worktree:
+
+- stale shell/exec/system debug scaffolding was removed so the repro is not relying on `COMMAND.COM` instrumentation,
+- a focused guest repro replaced the earlier shell/XMS path,
+- `mem_core_choose_free_block()` was simplified/split by strategy without changing the LLVM symptom,
+- the `mem_alloc()` chosen-block handoff was moved from a stack local to a resident scratch record without changing the LLVM symptom,
+- the host memory-core test still passes.
+
+So the remaining issue is not well explained by the higher-level DOS wrapper alone, and the failure survives targeted source cleanups that would normally fix a straightforward logic bug.
+
+### Where the bug is currently narrowed
+
+The best current narrowing is:
+
+- LLVM IA-16 code generated for `src/kernel/memory/memory_core.c`,
+- specifically the runtime behavior of `mem_alloc()` on the failed-large-query path,
+- with the likely bad region somewhere in the interaction between:
+  - the inlined/compiled `mem_core_choose_free_block()` path,
+  - the selected-block handoff into `mem_core_allocate_known_block()`, or
+  - the way the compiled function reuses resident scratch globals across the failure/success paths.
+
+This is narrowed to `mem_alloc` rather than the DOS wrapper for two reasons:
+
+1. the DOS-visible contract remains correct for the initial `BX=FFFFh` failure, including `largest free` reporting,
+2. the same high-level DOS path works on the Watcom lane with the same source.
+
+### Useful compiler-side evidence
+
+Current disassembly of the LLVM-built `memory_core.obj` still shows `mem_alloc` as a large inlined state machine with direct absolute accesses to resident scratch/global slots rather than clean helper calls.
+
+A representative fragment from the current object:
+
+```asm
+00000134 <mem_alloc>:
+    ...
+    190: ...                callw 0x621 <mem_core_read_block>
+    ...
+    1a9: movw 0x36, %ax     ; block->paragraphs
+    1af: cmpw 0x4(%bp), %ax ; requested paragraphs
+    ...
+    247: callw 0x296 <mem_core_largest_free_block>
+    ...
+    291: callw 0x2ef <mem_core_allocate_known_block>
+```
+
+The key point is not one obviously illegal instruction. The problem is that the compiled `mem_alloc` runtime behavior diverges from the Watcom lane in exactly the path where a failed `BX=FFFFh` probe is followed by later valid allocations.
+
+### Recommended LLVM-side next step
+
+A good LLVM-side reduction target is now:
+
+- one C file containing only the `mem_alloc`/MCB scan logic from ChickenDOS,
+- one tiny backend shim for `mem_core_read_block`/`mem_core_write_block`,
+- one guest-visible test shape equivalent to:
+  - failed huge allocation query,
+  - then exact returned-largest allocation,
+  - then tiny allocation.
+
+The expected behavior is:
+
+- huge query fails with `MEM_STATUS_NO_MEMORY` and reports largest,
+- exact returned-largest allocation succeeds,
+- tiny allocation succeeds.
+
+The current IA-16 LLVM behavior is:
+
+- huge query fails correctly,
+- all later allocations in that process fail with the same `NO_MEMORY` / `largest free` tuple.
+
+So the current handoff for LLVM is:
+
+- compile/link for the segmented kernel is working,
+- smoke boot/runtime is working,
+- the next real LLVM blocker is an IA-16 runtime miscompile or lowering bug affecting `mem_alloc()` after the failed-large-allocation path.
+
+
+## 2026-04-15: IA-16 jump-table lowering/linking bug in `xms_api_bridge_dispatch`
+
+Current status:
+- The earlier LLVM allocator/`AH=48h` issue is fixed on `clang 23.0.0git` `7beb20de8903ddb0c7cf3152a26e1be028ce0105`.
+- `TOOLCHAIN=llvm python3 test/run_tests.py --smoke` now passes `7/7`.
+- The remaining LLVM-only runtime failure is now the first callable XMS far-entry path.
+
+Observed runtime shape:
+- `tools/xms_probe.py` on `TOOLCHAIN=llvm` reaches:
+  - `XMS_BEGIN`
+  - `XMS4300_AX=0001`
+  - `XMS4310_AX=0001_BX=7BD0_ES=1200`
+- It never reaches `XMS_ENTRY_AH00_AX=`.
+- The stall therefore happens during or immediately after the first far call with `AH=00h` into `xms_entry -> xms_api_bridge_dispatch()`.
+
+Focused evidence:
+1. Source-level LLVM assembly is correct.
+
+   Command:
+   ```sh
+   /home/blanham/projects/llvm-scalar_storage_order/build_gemini/bin/clang      --target=ia16-pc-msdos -mmemory-model=small -ffreestanding -fno-builtin      -march=8086 -Oz -S -o /tmp/xms_api_bridge_llvm.s      src/kernel/memory/xms_api_bridge.c
+   ```
+
+   In `/tmp/xms_api_bridge_llvm.s`, the switch dispatch in `xms_api_bridge_dispatch` is emitted as:
+   ```asm
+   movzbl %ah, %esi
+   cmpw   $15, %si
+   ja     .LBB4_38
+   jmpw   *.LJTI4_0(%si,%si)
+   ```
+
+2. The final linked IA-16 kernel image is wrong.
+
+   Command:
+   ```sh
+   /home/blanham/projects/llvm-scalar_storage_order/build_gemini/bin/llvm-objdump      -d --triple=ia16-pc-msdos      /home/blanham/projects/ChickenDOS/.worktrees/llvm-primary-toolchain/build/llvm/MSDOS.0.3.33.1.elf      | sed -n '/<xms_api_bridge_dispatch>/,+25p'
+   ```
+
+   In the linked image, the first dispatch has become:
+   ```asm
+   863a: 66 0f b6 f4                   movzbl %ah, %esi
+   863e: 83 fe 0f                      cmpw   $0xf, %si
+   8641: 0f 87 7d 03                   ja     0x89c2
+   8645: ff a6 10 fa                   jmpw   *-0x5f0(%bp)
+   ```
+
+   This is not semantically equivalent to `jmpw *.LJTI4_0(%si,%si)`. It has lost the SI-scaled jump-table addressing and turned into a bogus BP-relative indirect jump.
+
+3. The object-file disassembly already hints at the breakage.
+
+   Disassembling `build/llvm/obj/xms_api_bridge.obj` shows the same area as unresolved/incorrect indirect control flow rather than a sane SI-indexed table dispatch.
+
+Why this is likely the root cause:
+- The first callable XMS function is `AH=00h` (`Get Version`).
+- `xms_api_bridge_dispatch()` begins by switching on `AH`.
+- If the switch dispatch jumps through a bad BP-relative target, the bridge will hang before it can write `AX=0300` and before the probe can emit `XMS_ENTRY_AH00_AX=`.
+- That matches the exact runtime failure boundary.
+
+Likely bug class:
+- IA-16 jump-table lowering / relocation / MC encoding bug across assembly or link, not a ChickenDOS logic bug in the XMS core itself.
+- The source-level `-S` output is correct, but the final linked code is not.
+
+Useful reduction target:
+- A minimal IA-16 C function that switches on a byte-sized selector and lowers to a jump table under `-Oz`, then inspect the linked ELF/OMF image to verify whether `jmpw *.LJTI...(%si,%si)` survives assembly/link.
+- `xms_api_bridge_dispatch()` from ChickenDOS is already a realistic repro if a standalone reduction is not yet available.
+
+Potential temporary workaround on the ChickenDOS side:
+- Compile `xms_api_bridge.c` with `-fno-jump-tables` on the LLVM lane.
+- That produces a compare/branch chain instead of a jump table in `-S` output.
+- I did not get a clean end-to-end runtime validation of this workaround yet because the experimental rebuild ran into a separate `ld.lld` IA-16 relocation-range issue in `memory_kernel_bridge.obj`.
+
+## 2026-04-16: runtime code corruption on LLVM lane after XMS init, before `AH=08h` bridge return
+
+Current status:
+- `TOOLCHAIN=llvm make -j1 image` succeeds.
+- `TOOLCHAIN=llvm python3 test/run_tests.py --smoke` passes `7/7`.
+- Earlier LLVM IA-16 issues already fixed and confirmed on the ChickenDOS side:
+  - `mem_alloc()` frame/layout issue
+  - `kernel_query_size` struct-copy issue
+  - jump-table breakage in `xms_api_bridge_dispatch()` / `xms_dispatch_request()` worked around with `-fno-jump-tables`
+- The remaining LLVM-only XMS failure is now in the DOS-visible `AH=08h` (`Query Free Extended Memory`) path.
+
+Observed runtime shape:
+- The LLVM XMS probe now reaches all of these markers successfully:
+  - `XMS_BEGIN`
+  - `XMS4300_AX=0001`
+  - `XMS4310_AX=0001_BX=7BD0_ES=1200`
+  - `XMS_ENTRY_AH00_AX=0300`
+  - `XMS_HMA_REQ=0001`
+  - `XMS_HMA_REL=0001`
+  - `XMS_A20_QUERY=0001`
+  - `XMS_A20_ENABLE=0001`
+  - `XMS_A20_DISABLE=0001`
+  - `XMS_INVALID_CF=0001`
+- The first bad marker is:
+  - `XMS_FREE_EXT=0800_6CBF`
+- That is wrong. The bridge should report both largest-free and total-free as `0x0800` KiB for the current backend state.
+
+What QEMU gdb proved:
+
+### 1. `xms_core_init()` leaves the backend-size fields correct in live memory
+
+After breaking immediately after `xms_core_init()` returns in `xms_api_bridge_init()`:
+- breakpoint address: physical `0x1a4ae`
+- core storage base: physical `0x21b60`
+- inspected bytes at `core + 0x0a` (`0x21b6a`)
+
+Observed words:
+```text
+0x21b6a: 0x0000 0x0020 0x0000 0x0020 0x0000 0x0020
+```
+
+That is correct: the three 32-bit size fields are all `0x00200000` bytes.
+
+### 2. `xms_query_free()` also writes the correct result scratch
+
+After breaking just after the `xms_query_free()` result-store sequence:
+- breakpoint address: physical `0x1bd7a`
+- query-free result scratch: physical `0x21b04`
+
+Observed words:
+```text
+0x21b6a: 0x0000 0x0020 0x0000 0x0020 0x0000 0x0020
+0x21b04: 0x0000 0x0020 0x0000 0x0020
+```
+
+So the core and the typed query-free result are both correct in RAM.
+
+### 3. The final raw image bytes are correct before boot
+
+Commands:
+```sh
+xxd -g 1 -l 32 -s 0x87b0 build/llvm/MSDOS.0.3.33.1.raw
+/home/blanham/projects/llvm-scalar_storage_order/build_gemini/bin/llvm-objdump \
+  -d --triple=ia16-pc-msdos --start-address=0x87b0 --stop-address=0x87d8 \
+  build/llvm/MSDOS.0.3.33.1.elf
+```
+
+Relevant bytes are correct in both the raw payload and the linked ELF:
+```text
+000087b0: 89 c6 73 0c 8b 36 08 fb c1 e2 06 c1 ee 0a 09 d6
+000087c0: 89 37 8b 16 06 fb 39 ca 73 0e 67 a1 04 fb 00 00
+```
+
+### 4. The same code bytes are still correct in RAM right after XMS init
+
+At the early post-init breakpoint (`0x1a4ae`), dumping runtime memory at physical `0x1a7b0` shows:
+```text
+0x1a7b0: 89 c6 73 0c 8b 36 08 fb c1 e2 06 c1 ee 0a 09 d6
+0x1a7c0: 89 37 8b 16 06 fb 39 ca 73 0e 67 a1 04 fb 00 00
+```
+
+So the loader did not initially corrupt this code.
+
+### 5. By the time `AH=08h` bridge conversion runs, the live instruction stream is corrupted in RAM
+
+Break just before the second result write in `xms_api_bridge_dispatch()`:
+- linked instruction address: `0x87d8`
+- physical address: `0x1a7d8`
+- at that point:
+  - `CS=DS=SS=0x1200`
+  - result scratch at `0x21b04` is still correct
+  - but registers are already wrong:
+    - `EAX = 0xffff6cbf`
+    - `EDX = 0x6c80`
+    - `ESI = 0x0800`
+
+Runtime memory dump of the bridge code at that breakpoint:
+```text
+0x1a7b0: 89 c6 73 0c 8b 36 08 fb c1 e2 06 c1 ee 0a 09 d6
+0x1a7c0: 89 37 8b 16 06 03 00 00 00 0e 67 a1 04 fb 00 00
+```
+
+Compare that with the correct bytes from the file image:
+```text
+0x1a7c0: 89 37 8b 16 06 fb 39 ca 73 0e 67 a1 04 fb 00 00
+```
+
+The bytes at offsets `0x87c4..0x87c9` have been overwritten in RAM after boot:
+- expected: `06 fb 39 ca 73 0e`
+- observed: `06 03 00 00 00 0e`
+
+That directly explains the bogus `EDX/EAX` seen at the breakpoint.
+
+Conclusion:
+- This is no longer an `xms_core` data bug.
+- It is not a raw-image emission bug.
+- It is not an initial segmented-loader copy bug.
+- It is a runtime code-overwrite bug in the live LLVM kernel image, occurring after XMS init and before or during the `AH=08h` bridge path.
+
+Important scope note:
+- The XMS trampoline stack is **not** the immediate cause.
+- `xms_entry.asm` currently places `xms_api_stack` in `.service_text`, but objdump shows `xms_api_stack_top = 0x8224`, while the corrupted bridge code is at `0x859f..0x89bc`. That stack grows downward from `0x8224`, so it does not reach the corrupted bridge bytes at `0x87c4`.
+
+Most useful next steps:
+1. Find the runtime writer that scribbles over physical `0x1a7c4..0x1a7c9`.
+2. Check for a bad store/copy range in the LLVM-linked service/core runtime, not just in `xms_core`.
+3. Compare the same live code bytes on the Watcom lane at the equivalent point to confirm this overwrite is LLVM-lane-specific.
+4. If needed, reduce further to a smaller LLVM/ChickenDOS repro where code in the service text segment is correct after init and later overwritten before use.
