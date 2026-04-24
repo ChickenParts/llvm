@@ -786,6 +786,10 @@ AsmParser::AsmParser(SourceMgr &SM, MCContext &Ctx, MCStreamer &Out,
   case MCContext::IsDXContainer:
     report_fatal_error("DXContainer is not supported yet");
     break;
+  case MCContext::IsOMF:
+    // OMF asm source uses standard ELF-style .section / .globl directives.
+    PlatformParser.reset(createELFAsmParser());
+    break;
   }
 
   PlatformParser->Initialize(*this);

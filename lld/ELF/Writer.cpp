@@ -22,7 +22,7 @@
 #include "SyntheticSections.h"
 #include "Target.h"
 #include "lld/Common/Arrays.h"
-#include "llvm/Object/OMFWriter.h"
+#include "llvm/MC/OMFWriter.h"
 #include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/Filesystem.h"
 #include "lld/Common/Strings.h"

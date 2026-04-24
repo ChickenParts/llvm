@@ -16,6 +16,7 @@
 #include "llvm/MC/MCLFI.h"
 #include "llvm/MC/MCObjectStreamer.h"
 #include "llvm/MC/MCObjectWriter.h"
+#include "llvm/MC/MCOMFStreamer.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <vector>
@@ -73,6 +74,10 @@ MCStreamer *Target::createMCObjectStreamer(
   case Triple::DXContainer:
     S = createDXContainerStreamer(Ctx, std::move(TAB), std::move(OW),
                                   std::move(Emitter));
+    break;
+  case Triple::OMF:
+    S = createOMFStreamer(Ctx, std::move(TAB), std::move(OW),
+                          std::move(Emitter));
     break;
   }
   if (ObjectTargetStreamerCtorFn)

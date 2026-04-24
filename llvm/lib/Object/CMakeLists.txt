@@ -26,7 +26,6 @@ add_llvm_component_library(LLVMObject
   NEObjectFile.cpp
   OMFObjectFile.cpp
   OMFObjectFileAdapter.cpp
-  OMFWriter.cpp
   OffloadBinary.cpp
   OffloadBundle.cpp
   RecordStreamer.cpp

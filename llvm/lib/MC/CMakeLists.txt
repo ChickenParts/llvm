@@ -41,6 +41,9 @@ add_llvm_component_library(LLVMMC
   MCObjectFileInfo.cpp
   MCObjectStreamer.cpp
   MCObjectWriter.cpp
+  MCOMFStreamer.cpp
+  OMFObjectWriter.cpp
+  OMFWriter.cpp
   MCPseudoProbe.cpp
   MCRegisterInfo.cpp
   MCSchedule.cpp

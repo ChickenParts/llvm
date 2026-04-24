@@ -334,6 +334,7 @@ public:
     ELF,
     GOFF,
     MachO,
+    OMF,
     SPIRV,
     Wasm,
     XCOFF,
@@ -834,6 +835,9 @@ public:
   bool isOSBinFormatDXContainer() const {
     return getObjectFormat() == Triple::DXContainer;
   }
+
+  /// Tests whether the object format is Intel/Microsoft OMF (16-bit DOS).
+  bool isOSBinFormatOMF() const { return getObjectFormat() == Triple::OMF; }
 
   /// Tests whether the target uses WALI Wasm
   bool isWALI() const {

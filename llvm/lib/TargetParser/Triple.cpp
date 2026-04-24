@@ -441,6 +441,7 @@ StringRef Triple::getObjectFormatTypeName(ObjectFormatType Kind) {
   case Wasm: return "wasm";
   case XCOFF: return "xcoff";
   case DXContainer: return "dxcontainer";
+  case OMF: return "omf";
   case SPIRV: return "spirv";
   }
   llvm_unreachable("unknown object format type");
@@ -845,6 +846,7 @@ static Triple::ObjectFormatType parseFormat(StringRef EnvironmentName) {
       .EndsWith("elf", Triple::ELF)
       .EndsWith("goff", Triple::GOFF)
       .EndsWith("macho", Triple::MachO)
+      .EndsWith("omf", Triple::OMF)
       .EndsWith("wasm", Triple::Wasm)
       .EndsWith("spirv", Triple::SPIRV)
       .Default(Triple::UnknownObjectFormat);
