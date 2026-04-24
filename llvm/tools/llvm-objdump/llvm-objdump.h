@@ -34,6 +34,7 @@ struct VersionEntry;
 class COFFObjectFile;
 class ELFObjectFileBase;
 class MachOObjectFile;
+class OMFObjectFileAdapter;
 class WasmObjectFile;
 class XCOFFObjectFile;
 class DXContainer;
@@ -115,6 +116,11 @@ public:
 std::unique_ptr<Dumper> createCOFFDumper(const object::COFFObjectFile &Obj);
 std::unique_ptr<Dumper> createELFDumper(const object::ELFObjectFileBase &Obj);
 std::unique_ptr<Dumper> createMachODumper(const object::MachOObjectFile &Obj);
+std::unique_ptr<Dumper>
+createOMFDumper(const object::OMFObjectFileAdapter &Obj);
+Error getOMFRelocationValueString(const object::OMFObjectFileAdapter *Obj,
+                                  const object::RelocationRef &Rel,
+                                  llvm::SmallVectorImpl<char> &Result);
 std::unique_ptr<Dumper> createWasmDumper(const object::WasmObjectFile &Obj);
 std::unique_ptr<Dumper> createXCOFFDumper(const object::XCOFFObjectFile &Obj);
 std::unique_ptr<Dumper>

@@ -57,6 +57,7 @@
 #include "llvm/Object/FaultMapParser.h"
 #include "llvm/Object/MachO.h"
 #include "llvm/Object/MachOUniversal.h"
+#include "llvm/Object/OMFObjectFileAdapter.h"
 #include "llvm/Object/OffloadBinary.h"
 #include "llvm/Object/Wasm.h"
 #include "llvm/Option/Arg.h"
@@ -351,6 +352,8 @@ static Expected<std::unique_ptr<Dumper>> createDumper(const ObjectFile &Obj) {
     return createELFDumper(*O);
   if (const auto *O = dyn_cast<MachOObjectFile>(&Obj))
     return createMachODumper(*O);
+  if (const auto *O = dyn_cast<OMFObjectFileAdapter>(&Obj))
+    return createOMFDumper(*O);
   if (const auto *O = dyn_cast<WasmObjectFile>(&Obj))
     return createWasmDumper(*O);
   if (const auto *O = dyn_cast<XCOFFObjectFile>(&Obj))
@@ -524,6 +527,8 @@ static Error getRelocationValueString(const RelocationRef &Rel,
   if (auto *XCOFF = dyn_cast<XCOFFObjectFile>(Obj))
     return getXCOFFRelocationValueString(*XCOFF, Rel, SymbolDescription,
                                          Result);
+  if (auto *OMF = dyn_cast<OMFObjectFileAdapter>(Obj))
+    return getOMFRelocationValueString(OMF, Rel, Result);
   llvm_unreachable("unknown object file format");
 }
 
@@ -3423,7 +3428,7 @@ void Dumper::printPrivateHeaders() {
 }
 
 static void printFileHeaders(const ObjectFile *O) {
-  if (!O->isELF() && !O->isCOFF() && !O->isXCOFF())
+  if (!O->isELF() && !O->isCOFF() && !O->isXCOFF() && !O->isOMF())
     reportError(O->getFileName(), "Invalid/Unsupported object file format");
 
   Triple::ArchType AT = O->getArch();

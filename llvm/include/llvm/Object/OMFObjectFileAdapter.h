@@ -39,6 +39,7 @@ public:
   StringRef getFileFormatName() const override;
   Triple::ArchType getArch() const override;
   Expected<SubtargetFeatures> getFeatures() const override;
+  Expected<uint64_t> getStartAddress() const override { return 0; }
   bool isRelocatableObject() const override { return true; }
   bool is64Bit() const override { return false; }
 

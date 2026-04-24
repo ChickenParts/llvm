@@ -1,0 +1,35 @@
+## Verify llvm-objdump can inspect OMF object files produced by ld.lld
+## --oformat=omf.  Covers file-format detection, private headers,
+## symbol table, and section headers.
+
+# REQUIRES: x86
+
+# RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %s -o %t.o
+# RUN: ld.lld -m elf_ia16 --oformat omf %t.o -o %t.omf
+
+## File-format tag must identify OMF-i86.
+# RUN: llvm-objdump --section-headers %t.omf | FileCheck --check-prefix=FMT %s
+# FMT: file format omf-i86
+
+## --private-headers must dump OMF-specific metadata.
+# RUN: llvm-objdump --private-headers %t.omf | FileCheck --check-prefix=PRIV %s
+# PRIV: Module name:
+# PRIV: LNAMES
+# PRIV: SEGDEFs
+# PRIV: PUBDEFs
+# PRIV: _start
+
+## Symbol table must surface PUBDEFs as global symbols.
+# RUN: llvm-objdump --syms %t.omf | FileCheck --check-prefix=SYMS %s
+# SYMS: SYMBOL TABLE:
+# SYMS: g{{.*}} _start
+
+## Section headers must list at least one section.
+# RUN: llvm-objdump --section-headers %t.omf | FileCheck --check-prefix=SECS %s
+# SECS: Sections:
+# SECS: Idx Name
+
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  ret
