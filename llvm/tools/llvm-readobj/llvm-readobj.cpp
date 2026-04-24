@@ -27,7 +27,10 @@
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/COFFImportFile.h"
 #include "llvm/Object/ELFObjectFile.h"
+#include "llvm/Object/ELKSObjectFile.h"
 #include "llvm/Object/MachOUniversal.h"
+#include "llvm/Object/MZObjectFile.h"
+#include "llvm/Object/NEObjectFile.h"
 #include "llvm/Object/OMFObjectFileAdapter.h"
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Object/Wasm.h"
@@ -368,6 +371,15 @@ createDumper(const ObjectFile &Obj, ScopedPrinter &Writer) {
   if (const OMFObjectFileAdapter *OMFObj =
           dyn_cast<OMFObjectFileAdapter>(&Obj))
     return createOMFDumper(*OMFObj, Writer);
+
+  if (const MZObjectFile *MZObj = dyn_cast<MZObjectFile>(&Obj))
+    return createMZDumper(*MZObj, Writer);
+
+  if (const NEObjectFile *NEObj = dyn_cast<NEObjectFile>(&Obj))
+    return createNEDumper(*NEObj, Writer);
+
+  if (const ELKSObjectFile *ELKSObj = dyn_cast<ELKSObjectFile>(&Obj))
+    return createELKSDumper(*ELKSObj, Writer);
 
   return createStringError(errc::invalid_argument,
                            "unsupported object file format");

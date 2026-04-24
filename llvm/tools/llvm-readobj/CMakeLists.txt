@@ -22,6 +22,9 @@ add_llvm_tool(llvm-readobj
   MachODumper.cpp
   ObjDumper.cpp
   OMFDumper.cpp
+  MZDumper.cpp
+  NEDumper.cpp
+  ELKSDumper.cpp
   WasmDumper.cpp
   Win64EHDumper.cpp
   WindowsResourceDumper.cpp
