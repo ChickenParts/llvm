@@ -26,6 +26,7 @@ namespace object {
 class Archive;
 class COFFImportFile;
 class ObjectFile;
+class OMFObjectFileAdapter;
 class XCOFFObjectFile;
 class ELFObjectFileBase;
 } // namespace object
@@ -221,6 +222,9 @@ std::unique_ptr<ObjDumper> createMachODumper(const object::MachOObjectFile &Obj,
 
 std::unique_ptr<ObjDumper> createWasmDumper(const object::WasmObjectFile &Obj,
                                             ScopedPrinter &Writer);
+
+std::unique_ptr<ObjDumper>
+createOMFDumper(const object::OMFObjectFileAdapter &Obj, ScopedPrinter &Writer);
 
 std::unique_ptr<ObjDumper> createXCOFFDumper(const object::XCOFFObjectFile &Obj,
                                              ScopedPrinter &Writer);
