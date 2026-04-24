@@ -864,7 +864,7 @@ static bool isOutputFormatBinary(Ctx &ctx, opt::InputArgList &args) {
   StringRef s = args.getLastArgValue(OPT_oformat, "elf");
   if (s == "binary")
     return true;
-  if (s == "mz" || s == "elks" || s == "rom" || s == "omf")
+  if (s == "mz" || s == "elks" || s == "rom" || s == "omf" || s == "ne")
     return false; // handled separately
   if (!s.starts_with("elf"))
     ErrAlways(ctx) << "unknown --oformat value: " << s;
