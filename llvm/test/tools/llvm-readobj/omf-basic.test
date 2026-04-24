@@ -1,0 +1,26 @@
+## Verify llvm-readobj can dump an Intel/Microsoft OMF object produced by
+## llvm-mc -triple=ia16-pc-msdos-omf.  Covers the standard flags (--all,
+## --file-headers, --sections, --symbols, --relocations).
+
+# REQUIRES: x86
+
+# RUN: llvm-mc -filetype=obj -triple=ia16-pc-msdos-omf \
+# RUN:   %S/Inputs/omf-basic.s -o %t.omf
+# RUN: llvm-readobj --all %t.omf | FileCheck %s
+
+# CHECK: Format: OMF-i86
+# CHECK: Module:
+# CHECK: LNAMES
+# CHECK-DAG: .text
+# CHECK-DAG: CODE
+# CHECK: Sections
+# CHECK: SEGDEF[1]
+# CHECK-DAG: Name: .text
+# CHECK-DAG: Class: CODE
+# CHECK: Symbols
+# CHECK: Kind: PUBDEF
+# CHECK: Name: greet
+# CHECK: Relocations
+# CHECK: InSegment: .text
+# CHECK: TargetMethod: EXTERNAL
+# CHECK: Target: printf

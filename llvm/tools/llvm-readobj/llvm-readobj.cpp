@@ -28,6 +28,7 @@
 #include "llvm/Object/COFFImportFile.h"
 #include "llvm/Object/ELFObjectFile.h"
 #include "llvm/Object/MachOUniversal.h"
+#include "llvm/Object/OMFObjectFileAdapter.h"
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Object/Wasm.h"
 #include "llvm/Object/WindowsResource.h"
@@ -355,6 +356,10 @@ createDumper(const ObjectFile &Obj, ScopedPrinter &Writer) {
 
   if (const XCOFFObjectFile *XObj = dyn_cast<XCOFFObjectFile>(&Obj))
     return createXCOFFDumper(*XObj, Writer);
+
+  if (const OMFObjectFileAdapter *OMFObj =
+          dyn_cast<OMFObjectFileAdapter>(&Obj))
+    return createOMFDumper(*OMFObj, Writer);
 
   return createStringError(errc::invalid_argument,
                            "unsupported object file format");
