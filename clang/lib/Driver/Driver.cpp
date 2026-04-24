@@ -917,6 +917,22 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
     }
   }
 
+  // -fobject-format= overrides the object-format component of the triple so
+  // users can flip between e.g. ELF and OMF without rewriting --target=.
+  if (const Arg *A = Args.getLastArg(options::OPT_fobject_format_EQ)) {
+    StringRef V = A->getValue();
+    llvm::Triple::ObjectFormatType OF =
+        llvm::StringSwitch<llvm::Triple::ObjectFormatType>(V)
+            .Case("elf", llvm::Triple::ELF)
+            .Case("omf", llvm::Triple::OMF)
+            .Default(llvm::Triple::UnknownObjectFormat);
+    if (OF == llvm::Triple::UnknownObjectFormat)
+      D.Diag(diag::err_drv_invalid_value)
+          << A->getAsString(Args) << V;
+    else
+      Target.setObjectFormat(OF);
+  }
+
   return Target;
 }
 

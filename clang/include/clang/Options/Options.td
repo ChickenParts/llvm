@@ -7179,6 +7179,10 @@ def fPIE : Flag<["-"], "fPIE">, Group<f_Group>;
 def fno_PIE : Flag<["-"], "fno-PIE">, Group<f_Group>;
 def fpic : Flag<["-"], "fpic">, Group<f_Group>;
 def fno_pic : Flag<["-"], "fno-pic">, Group<f_Group>;
+def fobject_format_EQ : Joined<["-"], "fobject-format=">,
+  Group<f_Group>, Flags<[NoXarchOption]>,
+  HelpText<"Select the object file format for -c output (elf, omf). "
+           "Takes precedence over the object-format component of the triple.">;
 def fpie : Flag<["-"], "fpie">, Group<f_Group>;
 def fno_pie : Flag<["-"], "fno-pie">, Group<f_Group>;
 def pie : Flag<["-"], "pie">, Group<Link_Group>;
