@@ -1225,6 +1225,11 @@ void MCObjectFileInfo::initMCObjectFileInfo(MCContext &MCCtx, bool PIC,
   case MCContext::IsDXContainer:
     initDXContainerObjectFileInfo(TheTriple);
     break;
+  case MCContext::IsOMF:
+    // OMF has no standardized debug-section layout; borrow the ELF
+    // section model so .text/.data/.bss and generic directives work.
+    initELFMCObjectFileInfo(TheTriple, LargeCodeModel);
+    break;
   }
 }
 

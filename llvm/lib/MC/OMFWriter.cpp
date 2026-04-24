@@ -16,7 +16,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Object/OMFWriter.h"
+#include "llvm/MC/OMFWriter.h"
 #include "llvm/Object/OMF.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
@@ -168,11 +168,12 @@ void OMFWriter::writeTHEADR(raw_ostream &OS) {
 }
 
 void OMFWriter::writeLNAMES(raw_ostream &OS) {
-  // Write all LNAMES in a single record.  If the record would exceed ~1024
-  // bytes we should split, but for typical IA-16 objects this is fine.
+  // LNAMES indices are 1-based in OMF.  We keep a dummy "" at internal
+  // index 0 so getOrAddName returns usable 1-based indices, but we must
+  // NOT emit that dummy into the on-wire record.
   SmallVector<uint8_t, 256> buf;
-  for (const auto &name : lnames)
-    encodeString(buf, name);
+  for (size_t i = 1; i < lnames.size(); ++i)
+    encodeString(buf, lnames[i]);
   writeRecord(OS, LNAMES, buf);
 }
 

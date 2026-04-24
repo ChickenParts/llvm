@@ -109,6 +109,9 @@ MCContext::MCContext(const Triple &TheTriple, const MCAsmInfo &mai,
   case Triple::DXContainer:
     Env = IsDXContainer;
     break;
+  case Triple::OMF:
+    Env = IsOMF;
+    break;
   case Triple::SPIRV:
     Env = IsSPIRV;
     break;

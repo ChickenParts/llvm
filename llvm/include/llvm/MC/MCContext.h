@@ -94,7 +94,8 @@ public:
     IsSPIRV,
     IsWasm,
     IsXCOFF,
-    IsDXContainer
+    IsDXContainer,
+    IsOMF
   };
 
 private:
@@ -389,6 +390,7 @@ public:
   Environment getObjectFileType() const { return Env; }
   bool isELF() const { return Env == IsELF; }
   bool isMachO() const { return Env == IsMachO; }
+  bool isOMF() const { return Env == IsOMF; }
   bool isXCOFF() const { return Env == IsXCOFF; }
 
   const StringRef &getSwift5ReflectionSegmentName() const {

@@ -1257,6 +1257,17 @@ public:
   }
 };
 
+class OMFX86_IA16AsmBackend : public X86AsmBackend {
+public:
+  OMFX86_IA16AsmBackend(const Target &T, const MCSubtargetInfo &STI)
+      : X86AsmBackend(T, STI) {}
+
+  std::unique_ptr<MCObjectTargetWriter>
+  createObjectTargetWriter() const override {
+    return createX86OMFObjectWriter();
+  }
+};
+
 class ELFX86_X32AsmBackend : public ELFX86AsmBackend {
 public:
   ELFX86_X32AsmBackend(const Target &T, uint8_t OSABI,
@@ -1692,6 +1703,9 @@ MCAsmBackend *llvm::createX86_32AsmBackend(const Target &T,
 
   if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
     return new WindowsX86AsmBackend(T, false, STI);
+
+  if (TheTriple.getArch() == Triple::ia16 && TheTriple.isOSBinFormatOMF())
+    return new OMFX86_IA16AsmBackend(T, STI);
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
 
