@@ -24,6 +24,9 @@ namespace llvm {
 namespace object {
 class Archive;
 class COFFImportFile;
+class ELKSObjectFile;
+class MZObjectFile;
+class NEObjectFile;
 class ObjectFile;
 class OMFObjectFileAdapter;
 class XCOFFObjectFile;
@@ -225,6 +228,13 @@ std::unique_ptr<ObjDumper> createWasmDumper(const object::WasmObjectFile &Obj,
 
 std::unique_ptr<ObjDumper>
 createOMFDumper(const object::OMFObjectFileAdapter &Obj, ScopedPrinter &Writer);
+
+std::unique_ptr<ObjDumper> createMZDumper(const object::MZObjectFile &Obj,
+                                          ScopedPrinter &Writer);
+std::unique_ptr<ObjDumper> createNEDumper(const object::NEObjectFile &Obj,
+                                          ScopedPrinter &Writer);
+std::unique_ptr<ObjDumper> createELKSDumper(const object::ELKSObjectFile &Obj,
+                                            ScopedPrinter &Writer);
 
 std::unique_ptr<ObjDumper> createXCOFFDumper(const object::XCOFFObjectFile &Obj,
                                              ScopedPrinter &Writer);
