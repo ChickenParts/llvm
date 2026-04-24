@@ -362,7 +362,7 @@ def o: JoinedOrSeparate<["-"], "o">, MetaVarName<"<path>">,
   HelpText<"Path to file to write output">;
 
 defm oformat: EEq<"oformat", "Specify the binary format for the output object file">,
-  MetaVarName<"[elf,binary]">;
+  MetaVarName<"[elf,binary,mz,ne,elks,rom,omf]">;
 
 def omagic: FF<"omagic">, MetaVarName<"<magic>">,
   HelpText<"Set the text and data sections to be readable and writable, do not page align sections, link against static libraries">;
