@@ -449,6 +449,7 @@ public:
     case CC_PreserveMost:
     case CC_Swift:
     case CC_X86Pascal:
+    case CC_X86WatCall:
     case CC_IntelOclBicc:
       return CCCR_OK;
     case CC_SwiftAsync:

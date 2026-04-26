@@ -283,6 +283,7 @@ namespace clang {
     CC_X86ThisCall,        // __attribute__((thiscall))
     CC_X86VectorCall,      // __attribute__((vectorcall))
     CC_X86Pascal,          // __attribute__((pascal))
+    CC_X86WatCall,         // __attribute__((watcall)) — Watcom IA-16 regs
     CC_Win64,              // __attribute__((ms_abi))
     CC_X86_64SysV,         // __attribute__((sysv_abi))
     CC_X86RegCall,         // __attribute__((regcall))
@@ -323,6 +324,7 @@ namespace clang {
     case CC_X86ThisCall:
     case CC_X86RegCall:
     case CC_X86Pascal:
+    case CC_X86WatCall:
     case CC_X86VectorCall:
     case CC_DeviceKernel:
     case CC_Swift:
