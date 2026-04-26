@@ -59,6 +59,12 @@ using namespace CodeGen;
 /***/
 
 unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
+  // On IA-16 (16-bit x86) the standard X86 calling-convention attributes
+  // re-use the same attribute names but lower to distinct backend CCs that
+  // know about 2-byte slots, callee-cleanup of pushed args, etc.  The 16-bit
+  // variants live alongside their 32-bit cousins in llvm::CallingConv.
+  bool IsIA16 =
+      getContext().getTargetInfo().getTriple().getArch() == llvm::Triple::ia16;
   switch (CC) {
   case CC_C:
     // On SPIR/SPIR-V, CC_C is the AST-level default calling convention, but
@@ -68,7 +74,8 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
       return llvm::CallingConv::SPIR_FUNC;
     return llvm::CallingConv::C;
   case CC_X86StdCall:
-    return llvm::CallingConv::X86_StdCall;
+    return IsIA16 ? llvm::CallingConv::X86_StdCall16
+                  : llvm::CallingConv::X86_StdCall;
   case CC_X86FastCall:
     return llvm::CallingConv::X86_FastCall;
   case CC_X86RegCall:
@@ -85,9 +92,11 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
     return llvm::CallingConv::ARM_AAPCS_VFP;
   case CC_IntelOclBicc:
     return llvm::CallingConv::Intel_OCL_BI;
-  // TODO: Add support for __pascal to LLVM.
   case CC_X86Pascal:
-    return llvm::CallingConv::C;
+    // 16-bit x86 has a real Pascal backend CC; non-16-bit targets fall
+    // back to the cdecl lowering since LLVM has no generic 32-bit Pascal
+    // ABI implementation.
+    return IsIA16 ? llvm::CallingConv::X86_Pascal16 : llvm::CallingConv::C;
   case CC_X86WatCall:
     return llvm::CallingConv::X86_WatCall;
   // TODO: Add support for __vectorcall to LLVM.
