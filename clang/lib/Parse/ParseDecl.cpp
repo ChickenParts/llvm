@@ -1031,12 +1031,14 @@ SourceLocation Parser::SkipExtendedMicrosoftTypeAttributes() {
 }
 
 void Parser::ParseBorlandTypeAttributes(ParsedAttributes &attrs) {
-  // Treat these like attributes
-  while (Tok.is(tok::kw___pascal)) {
+  // Treat these like attributes.  __watcall is the Open Watcom register-based
+  // calling convention; it's a single-token keyword like __pascal so it shares
+  // the parse path.
+  while (Tok.isOneOf(tok::kw___pascal, tok::kw___watcall)) {
     IdentifierInfo *AttrName = Tok.getIdentifierInfo();
+    auto Kind = Tok.getKind();
     SourceLocation AttrNameLoc = ConsumeToken();
-    attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0,
-                 tok::kw___pascal);
+    attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0, Kind);
   }
 }
 
@@ -4037,6 +4039,7 @@ void Parser::ParseDeclarationSpecifiers(
 
     // Borland single token adornments.
     case tok::kw___pascal:
+    case tok::kw___watcall:
       ParseBorlandTypeAttributes(DS.getAttributes());
       continue;
 
@@ -5688,6 +5691,7 @@ bool Parser::isTypeSpecifierQualifier() {
   case tok::kw___ptr64:
   case tok::kw___ptr32:
   case tok::kw___pascal:
+  case tok::kw___watcall:
   case tok::kw___unaligned:
   case tok::kw___ptrauth:
 
@@ -5972,6 +5976,7 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw___ptr32:
   case tok::kw___forceinline:
   case tok::kw___pascal:
+  case tok::kw___watcall:
   case tok::kw___unaligned:
   case tok::kw___ptrauth:
 
@@ -6287,6 +6292,7 @@ void Parser::ParseTypeQualifierListOpt(
       continue;
 
     case tok::kw___pascal:
+    case tok::kw___watcall:
       if (AttrReqs & AR_VendorAttributesParsed) {
         ParseBorlandTypeAttributes(DS.getAttributes());
         continue;

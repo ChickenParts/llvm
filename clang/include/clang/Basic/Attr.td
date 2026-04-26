@@ -3543,6 +3543,16 @@ def Pascal : DeclOrTypeAttr {
   let Documentation = [Undocumented];
 }
 
+def WatCall : DeclOrTypeAttr {
+  // Watcom register-based calling convention for 16-bit x86 / IA-16.
+  // First four integer args in AX, DX, BX, CX; the rest on the stack;
+  // callee cleans the stack of any spilled arguments.  Matches Open
+  // Watcom's __watcall (and IBM's / Microsoft's similar conventions).
+  let Spellings = [Clang<"watcall">, CustomKeyword<"__watcall">,
+                   CustomKeyword<"_watcall">];
+  let Documentation = [Undocumented];
+}
+
 def PreferredName : InheritableAttr {
   let Spellings = [Clang<"preferred_name", /*AllowInC*/0>];
   let Subjects = SubjectList<[ClassTmpl]>;

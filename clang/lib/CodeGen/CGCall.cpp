@@ -77,6 +77,8 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
   // TODO: Add support for __pascal to LLVM.
   case CC_X86Pascal:
     return llvm::CallingConv::C;
+  case CC_X86WatCall:
+    return llvm::CallingConv::X86_WatCall;
   // TODO: Add support for __vectorcall to LLVM.
   case CC_X86VectorCall:
     return llvm::CallingConv::X86_VectorCall;
@@ -275,6 +277,9 @@ static CallingConv getCallingConventionForDecl(const ObjCMethodDecl *D,
 
   if (D->hasAttr<PascalAttr>())
     return CC_X86Pascal;
+
+  if (D->hasAttr<WatCallAttr>())
+    return CC_X86WatCall;
 
   if (PcsAttr *PCS = D->getAttr<PcsAttr>())
     return (PCS->getPCS() == PcsAttr::AAPCS ? CC_AAPCS : CC_AAPCS_VFP);

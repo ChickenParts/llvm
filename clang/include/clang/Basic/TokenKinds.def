@@ -695,6 +695,9 @@ UNARY_EXPR_OR_TYPE_TRAIT(__builtin_omp_required_simd_align, OpenMPRequiredSimdAl
 // Borland Extensions.
 KEYWORD(__pascal                    , KEYALL)
 
+// Open Watcom register-based calling convention (16-bit x86).
+KEYWORD(__watcall                   , KEYALL)
+
 // Altivec Extension.
 KEYWORD(__vector                    , KEYALTIVEC|KEYZVECTOR)
 KEYWORD(__pixel                     , KEYALTIVEC)
@@ -808,6 +811,7 @@ ALIAS("_w64"             , __w64        , KEYMSCOMPAT)
 
 // Borland Extensions which should be disabled in strict conformance mode.
 ALIAS("_pascal"      , __pascal   , KEYBORLAND)
+ALIAS("_watcall"     , __watcall  , KEYALL)
 
 // Clang Extensions.
 KEYWORD(__builtin_convertvector          , KEYALL)

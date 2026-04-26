@@ -5584,6 +5584,9 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_Pascal:
     CC = CC_X86Pascal;
     break;
+  case ParsedAttr::AT_WatCall:
+    CC = CC_X86WatCall;
+    break;
   case ParsedAttr::AT_SwiftCall:
     CC = CC_Swift;
     break;

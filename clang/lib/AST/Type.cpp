@@ -3658,6 +3658,8 @@ StringRef FunctionType::getNameForCallConv(CallingConv CC) {
     return "thiscall";
   case CC_X86Pascal:
     return "pascal";
+  case CC_X86WatCall:
+    return "watcall";
   case CC_X86VectorCall:
     return "vectorcall";
   case CC_Win64:

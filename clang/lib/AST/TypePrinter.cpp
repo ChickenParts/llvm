@@ -1128,6 +1128,9 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_X86Pascal:
       OS << " __attribute__((pascal))";
       break;
+    case CC_X86WatCall:
+      OS << " __attribute__((watcall))";
+      break;
     case CC_AAPCS:
       OS << " __attribute__((pcs(\"aapcs\")))";
       break;
