@@ -411,11 +411,12 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
       OutMI.addOperand(Op);
 
   bool In64BitMode = AsmPrinter.getSubtarget().is64Bit();
+  bool In16BitMode = AsmPrinter.getSubtarget().is16Bit();
   if (X86::optimizeInstFromVEX3ToVEX2(OutMI, MI->getDesc()) ||
       X86::optimizeShiftRotateWithImmediateOne(OutMI) ||
       X86::optimizeVPCMPWithImmediateOneOrSix(OutMI) ||
       X86::optimizeMOVSX(OutMI) || X86::optimizeINCDEC(OutMI, In64BitMode) ||
-      X86::optimizeMOV(OutMI, In64BitMode) ||
+      X86::optimizeMOV(OutMI, In64BitMode, In16BitMode) ||
       X86::optimizeToFixedRegisterOrShortImmediateForm(OutMI))
     return;
 

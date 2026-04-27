@@ -335,7 +335,7 @@ static bool isARegister(MCRegister Reg) {
 }
 
 /// Simplify things like MOV32rm to MOV32o32a.
-bool X86::optimizeMOV(MCInst &MI, bool In64BitMode) {
+bool X86::optimizeMOV(MCInst &MI, bool In64BitMode, bool In16BitMode) {
   // Don't make these simplifications in 64-bit mode; other assemblers don't
   // perform them because they make the code larger.
   if (In64BitMode)
@@ -345,20 +345,42 @@ bool X86::optimizeMOV(MCInst &MI, bool In64BitMode) {
   // which have a short %eax, etc. form. Handle this by custom lowering, for
   // now.
   //
+  // In 16-bit (real-mode / IA-16) code we use the *ao16/*o16a forms so the
+  // emitted opcode uses a 2-byte absolute address and matches the default
+  // 16-bit address size — picking the *ao32/*o32a forms would inject a
+  // spurious 0x67 AdSize prefix and reserve a 4-byte displacement slot,
+  // which the linker then patches with garbage when the symbol is a 16-bit
+  // segment offset.
+  //
   // Note, we are currently not handling the following instructions:
   // MOV64ao8, MOV64o8a
   // XCHG16ar, XCHG32ar, XCHG64ar
-  switch (MI.getOpcode()) {
-  default:
-    return false;
-    FROM_TO(MOV8mr_NOREX, MOV8o32a)
-    FROM_TO(MOV8mr, MOV8o32a)
-    FROM_TO(MOV8rm_NOREX, MOV8ao32)
-    FROM_TO(MOV8rm, MOV8ao32)
-    FROM_TO(MOV16mr, MOV16o32a)
-    FROM_TO(MOV16rm, MOV16ao32)
-    FROM_TO(MOV32mr, MOV32o32a)
-    FROM_TO(MOV32rm, MOV32ao32)
+  if (In16BitMode) {
+    switch (MI.getOpcode()) {
+    default:
+      return false;
+      FROM_TO(MOV8mr_NOREX, MOV8o16a)
+      FROM_TO(MOV8mr, MOV8o16a)
+      FROM_TO(MOV8rm_NOREX, MOV8ao16)
+      FROM_TO(MOV8rm, MOV8ao16)
+      FROM_TO(MOV16mr, MOV16o16a)
+      FROM_TO(MOV16rm, MOV16ao16)
+      FROM_TO(MOV32mr, MOV32o16a)
+      FROM_TO(MOV32rm, MOV32ao16)
+    }
+  } else {
+    switch (MI.getOpcode()) {
+    default:
+      return false;
+      FROM_TO(MOV8mr_NOREX, MOV8o32a)
+      FROM_TO(MOV8mr, MOV8o32a)
+      FROM_TO(MOV8rm_NOREX, MOV8ao32)
+      FROM_TO(MOV8rm, MOV8ao32)
+      FROM_TO(MOV16mr, MOV16o32a)
+      FROM_TO(MOV16rm, MOV16ao32)
+      FROM_TO(MOV32mr, MOV32o32a)
+      FROM_TO(MOV32rm, MOV32ao32)
+    }
   }
   bool IsStore = MI.getOperand(0).isReg() && MI.getOperand(1).isReg();
   unsigned AddrBase = IsStore;
