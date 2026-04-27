@@ -1267,6 +1267,18 @@ public:
   BuiltinVaListKind getBuiltinVaListKind() const override {
     return TargetInfo::CharPtrBuiltinVaList;
   }
+  CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+    // IA-16 has its own dispatch for cdecl/pascal/stdcall/watcall in the
+    // backend.  The X86 32-bit fastcall ABI (ECX/EDX) has no IA-16
+    // analogue — the backend silently falls through to cdecl, which is a
+    // silent ABI mismatch with caller-side Watcom code.  Diagnose so users
+    // pick __watcall instead.
+    if (CC == CC_X86FastCall)
+      return CCCR_Warning;
+    if (CC == CC_X86VectorCall || CC == CC_X86RegCall)
+      return CCCR_Warning;
+    return X86TargetInfo::checkCallingConvention(CC);
+  }
   uint64_t getPointerWidthV(LangAS AS) const override {
     unsigned TargetAS = getTargetAddressSpace(AS);
     // Far pointer address spaces (AS3=far data, AS6=far code) are 32-bit.
