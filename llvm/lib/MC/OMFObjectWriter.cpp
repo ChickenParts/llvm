@@ -114,6 +114,37 @@ void OMFObjectWriterImpl::recordRelocation(const MCFragment &F,
   PF.SelfRelative = SelfRel;
   PF.Target = Sym;
   PF.Addend = static_cast<int32_t>(Target.getConstant());
+
+  // MC's PC-relative addend convention bakes in `-size_of_field` so that
+  // `final_bytes = (S - location) + addend = S - location - size`, which
+  // is what the CPU expects (next_pc + disp = location + size + disp = S).
+  //
+  // The OMF FIXUPP spec puts that `-size` term implicitly inside the
+  // linker's resolution math: `final_bytes = (S + Displacement) - (location
+  // + size)`. So a plain extern call needs Displacement=0 here, not -2.
+  // Strip the MC-framework adjustment by adding back the field size for
+  // self-relative fixups.
+  if (SelfRel) {
+    unsigned FieldSize = 0;
+    switch (LocType) {
+    case 0: // lobyte
+    case 4: // hibyte
+      FieldSize = 1;
+      break;
+    case 1: // 16-bit offset
+    case 2: // 16-bit base/seg selector
+      FieldSize = 2;
+      break;
+    case 3: // 16:16 far pointer
+      FieldSize = 4;
+      break;
+    case 5: // 32-bit offset
+      FieldSize = 4;
+      break;
+    }
+    PF.Addend += static_cast<int32_t>(FieldSize);
+  }
+
   Fixups.push_back(PF);
 
   // The fixup's displacement is emitted inside the LEDATA data; the linker
