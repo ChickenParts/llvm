@@ -36998,6 +36998,15 @@ bool X86TargetLowering::areJTsAllowed(const Function *Fn) const {
   if (Subtarget.useIndirectThunkBranches())
     return false;
 
+  // IA-16 has no SIB byte, so a jump table dispatched as
+  // `jmpw *table(%reg,%reg)` (the X86 codegen's preferred form) is
+  // unencodable in 16-bit ModRM and gets silently mis-encoded as
+  // `*table(%bp)` with the index dropped. Until the encoder either
+  // refuses or lowers this safely, force compare/branch trees on
+  // 16-bit X86.
+  if (Subtarget.is16Bit())
+    return false;
+
   // Otherwise, fallback on the generic logic.
   return TargetLowering::areJTsAllowed(Fn);
 }
