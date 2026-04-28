@@ -708,6 +708,19 @@ void X86MCCodeEmitter::emitMemModRMByte(
   // 16-bit addressing forms of the ModR/M byte have a different encoding for
   // the R/M field and are far more limited in which registers can be used.
   if (IsAdSize16 || X86_MC::is16BitMemOperand(MI, Op, STI)) {
+    // Helper: 16-bit ModRM has no SIB byte and silently mis-encoding an
+    // unrepresentable mode (e.g. [SI+SI]) is a real source of runtime
+    // miscompiles in IA-16 codegen.  Hard-fail in release builds too,
+    // not just the debug-only `assert`s further down.
+    auto fail16 = [&](const char *Reason) {
+      report_fatal_error(
+          Twine("16-bit X86 addressing mode is not encodable: ") + Reason +
+              " (no SIB byte exists in 16-bit ModRM, only [BX|BP]+[SI|DI]"
+              " pairs with scale=1 are valid; the IR producing this should be"
+              " expanded to explicit ALU before the load)",
+          /*GenCrashDiag=*/false);
+    };
+
     if (BaseReg) {
       // For 32-bit addressing, the row and column values in Table 2-2 are
       // basically the same. It's AX/CX/DX/BX/SP/BP/SI/DI in that order, with
@@ -723,15 +736,23 @@ void X86MCCodeEmitter::emitMemModRMByte(
       static const unsigned R16Table[] = {0, 0, 0, 7, 0, 6, 4, 5};
       unsigned RMfield = R16Table[BaseRegNo];
 
+      if (!RMfield)
+        fail16("base register is not BX/BP/SI/DI");
       assert(RMfield && "invalid 16-bit base register");
 
       if (IndexReg.getReg()) {
         unsigned IndexReg16 = R16Table[getX86RegNum(IndexReg)];
 
+        if (!IndexReg16)
+          fail16("index register is not SI/DI");
         assert(IndexReg16 && "invalid 16-bit index register");
         // We must have one of SI/DI (4,5), and one of BP/BX (6,7).
+        if (((IndexReg16 ^ RMfield) & 2) == 0)
+          fail16("base+index pair is not (BX|BP)+(SI|DI)");
         assert(((IndexReg16 ^ RMfield) & 2) &&
                "invalid 16-bit base/index register combination");
+        if (Scale.getImm() != 1)
+          fail16("scale must be 1");
         assert(Scale.getImm() == 1 &&
                "invalid scale for 16-bit memory reference");
 
@@ -757,6 +778,13 @@ void X86MCCodeEmitter::emitMemModRMByte(
       // This is the [REG]+disp16 case.
       emitByte(modRMByte(2, RegOpcodeField, RMfield), CB);
     } else {
+      // No base register.  An index register without a base is unencodable
+      // in 16-bit ModRM (the only register-less form is plain [disp16]).
+      // Earlier this fell through and silently emitted [disp16], dropping
+      // the index — that's how the IA-16 switch-table miscompile worked.
+      if (IndexReg.getReg())
+        fail16("index register without a base is unencodable "
+               "(use explicit ALU to materialize the address)");
       assert(!IndexReg.getReg() && "Unexpected index register!");
       // There is no BaseReg; this is the plain [disp16] case.
       emitByte(modRMByte(0, RegOpcodeField, 6), CB);
