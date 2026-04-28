@@ -118,6 +118,17 @@ public:
   /// @{
   TTI::PopcntSupportKind getPopcntSupport(unsigned TyWidth) const override;
 
+  /// IA-16 has no SIB byte, so a `[label + reg*scale]` switch lookup table
+  /// load has no encodable form (the encoder silently picks `[bp+disp16]`
+  /// and drops the index, which corrupts the switch result).  Tell
+  /// SimplifyCFG not to lower switches to lookup tables on 16-bit targets;
+  /// they stay as compare/branch trees instead.
+  bool shouldBuildLookupTables() const override {
+    if (ST->is16Bit())
+      return false;
+    return BaseT::shouldBuildLookupTables();
+  }
+
   /// @}
 
   /// \name Cache TTI Implementation
