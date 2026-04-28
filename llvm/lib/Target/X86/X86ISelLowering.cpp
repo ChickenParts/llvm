@@ -39200,20 +39200,30 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   }
 
   case X86::MOVZX16rm8_PSEUDO: {
-    // Zero-extending load i8→i16 for pre-386: load byte, then zero-extend.
+    // Zero-extending load i8→i16 for pre-386.
+    //
+    // Naive expansion via `MOV16ri 0` + `INSERT_SUBREG sub_8bit` is
+    // incorrect: the register coalescer eliminates the `MOV16ri 0`
+    // because INSERT_SUBREG with a tied def looks like a full
+    // redefinition of DstReg, and the byte load is treated as the
+    // initializer of DstReg's sub-8bit — but on 16-bit X86 a byte load
+    // does NOT zero-extend the high half of the parent 16-bit register.
+    // Result: AX = caller-leftover-AH:loaded-byte, which broke
+    // ChickenDOS's `g_state.initialized != 1` check at runtime.
+    //
+    // Same recipe as MOVZX16rr8_PSEUDO above: route through physical
+    // AL/AH/AX, with an explicit `mov ah, 0` that the coalescer can't
+    // eliminate (writes to a fixed physical reg, not a vreg).
     Register DstReg = MI.getOperand(0).getReg();
-    // Load the byte into a temp GR8 register.
-    Register TmpReg = MF->getRegInfo().createVirtualRegister(&X86::GR8RegClass);
-    auto MIB = BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8rm), TmpReg);
-    // Copy all memory operands from the pseudo.
+    // Load the byte directly into AL.
+    auto MIB = BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8rm), X86::AL);
     for (unsigned i = 1, e = MI.getNumOperands(); i < e; ++i)
       MIB.add(MI.getOperand(i));
-    // Zero-extend: MOV16ri $0 + INSERT_SUBREG.
-    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV16ri), DstReg).addImm(0);
-    BuildMI(*BB, MI, MIMD, TII->get(X86::INSERT_SUBREG), DstReg)
-        .addReg(DstReg)
-        .addReg(TmpReg)
-        .addImm(X86::sub_8bit);
+    // Explicitly zero AH (this is what the rr_PSEUDO does).
+    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8ri), X86::AH).addImm(0);
+    // Copy AX out to the virtual destination.
+    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg)
+        .addReg(X86::AX);
     MI.eraseFromParent();
     return BB;
   }
