@@ -2033,6 +2033,8 @@ bool X86DAGToDAGISel::matchWrapper(SDValue N, X86ISelAddressMode &AM) {
 
 /// Add the specified node to the specified addressing mode, returning true if
 /// it cannot be done. This just pattern matches for the addressing mode.
+static void insertDAGNode(SelectionDAG &DAG, SDValue Pos, SDValue N);
+
 bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   if (matchAddressRecursively(N, AM, 0))
     return true;
@@ -2063,6 +2065,29 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
     AM.Base_Reg = AM.IndexReg;
     AM.Scale = 1;
   }
+
+  // 16-bit ModRM has no SIB byte: only the four pairs (BX|BP)+(SI|DI) are
+  // encodable as base+index.  At SDISel time, GR16_ADDR (the BaseReg
+  // class) includes SI/DI too, so the register allocator can (and does)
+  // hand back unencodable [SI+DI] or [BX+BP] pairs.  Collapse any
+  // base+index pair on 16-bit into a single-register base by emitting an
+  // explicit ADD node, leaving Index=null.  The new ADD becomes a
+  // separate machine instruction; the load uses [singlereg+disp].
+  // Costs one extra ADD per base+index memory op, but is always
+  // encodable.
+  if (Subtarget->is16Bit() &&
+      AM.BaseType == X86ISelAddressMode::RegBase &&
+      AM.Base_Reg.getNode() != nullptr &&
+      AM.IndexReg.getNode() != nullptr) {
+    SDLoc DL(N);
+    SDValue Sum = CurDAG->getNode(ISD::ADD, DL, MVT::i16, AM.Base_Reg,
+                                  AM.IndexReg);
+    insertDAGNode(*CurDAG, N, Sum);
+    AM.Base_Reg = Sum;
+    AM.IndexReg = SDValue();
+    AM.Scale = 1;
+  }
+
 
   // Post-processing: Convert foo to foo(%rip), even in non-PIC mode,
   // because it has a smaller encoding.
