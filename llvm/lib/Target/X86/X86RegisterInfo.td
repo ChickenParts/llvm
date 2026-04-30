@@ -184,10 +184,17 @@ def R31WH : X86Reg<"", -1>;
 
 // 16-bit registers
 let SubRegIndices = [sub_8bit, sub_8bit_hi], CoveredBySubRegs = 1 in {
-def AX : X86Reg<"ax", 0, [AL,AH]>;
-def DX : X86Reg<"dx", 2, [DL,DH]>;
-def CX : X86Reg<"cx", 1, [CL,CH]>;
-def BX : X86Reg<"bx", 3, [BL,BH]>;
+// AX/CX/DX/BX need DWARF register numbers (same as their 32-bit super-regs)
+// for IA-16 CFI when these registers are saved directly without going
+// through their 32-bit parents (e.g. interrupt-handler register save).
+// Without these, getDwarfRegNum returns invalid for AX/CX/DX/BX, every
+// `.cfi_offset` directive gets a garbage register number, and the
+// CFIInstrInserter pass aborts with "Different saved locations for the same
+// CSR" because all the bogus entries collide on the same DWARF reg.
+def AX : X86Reg<"ax", 0, [AL,AH]>, DwarfRegNum<[-2, 0, 0]>;
+def DX : X86Reg<"dx", 2, [DL,DH]>, DwarfRegNum<[-2, 2, 2]>;
+def CX : X86Reg<"cx", 1, [CL,CH]>, DwarfRegNum<[-2, 1, 1]>;
+def BX : X86Reg<"bx", 3, [BL,BH]>, DwarfRegNum<[-2, 3, 3]>;
 }
 let SubRegIndices = [sub_8bit, sub_8bit_hi_phony], CoveredBySubRegs = 1 in {
 // 16-bit GPRs with DWARF register numbers (same as their 32-bit super-regs).
