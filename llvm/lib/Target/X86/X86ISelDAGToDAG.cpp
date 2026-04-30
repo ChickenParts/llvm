@@ -2036,24 +2036,42 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
     AM.Scale = 1;
   }
 
-  // 16-bit ModRM has no SIB byte: only the four pairs (BX|BP)+(SI|DI) are
-  // encodable as base+index.  At SDISel time, GR16_ADDR (the BaseReg
-  // class) includes SI/DI too, so the register allocator can (and does)
-  // hand back unencodable [SI+DI] or [BX+BP] pairs.  Collapse any
-  // base+index pair on 16-bit into a single-register base by emitting an
-  // explicit ADD node, leaving Index=null.  The new ADD becomes a
-  // separate machine instruction; the load uses [singlereg+disp].
-  // Costs one extra ADD per base+index memory op, but is always
-  // encodable.
+  // 16-bit ModRM has no SIB byte:
+  //  - The only valid base+index pairs are (BX|BP)+(SI|DI), scale=1.
+  //  - Index without base ([reg*scale]) has no encoding at all.
+  //  - Scale != 1 has no encoding at all.
+  //
+  // At SDISel time, GR16_ADDR (the BaseReg class) includes SI/DI too,
+  // so the register allocator can (and does) hand back unencodable
+  // [SI+DI] or [BX+BP] pairs.  And matchAddressRecursively freely folds
+  // [reg*scale] and [base+reg*scale] when scale fits a 386 SIB.
+  // Materialize all such cases into an explicit (possibly shifted) ADD
+  // node and use a single-register base of [singlereg+disp]. Costs at
+  // most one extra ADD/SHL per memory op, but is always encodable.
   if (Subtarget->is16Bit() &&
       AM.BaseType == X86ISelAddressMode::RegBase &&
-      AM.Base_Reg.getNode() != nullptr &&
-      AM.IndexReg.getNode() != nullptr) {
+      (AM.IndexReg.getNode() != nullptr || AM.Scale > 1)) {
     SDLoc DL(N);
-    SDValue Sum = CurDAG->getNode(ISD::ADD, DL, MVT::i16, AM.Base_Reg,
-                                  AM.IndexReg);
-    insertDAGNode(*CurDAG, N, Sum);
-    AM.Base_Reg = Sum;
+    SDValue Idx = AM.IndexReg;
+    // Apply scale via a SHL (scales are always powers of two: 1/2/4/8).
+    if (Idx.getNode() && AM.Scale > 1) {
+      unsigned ShAmt = Log2_32(AM.Scale);
+      SDValue ShAmtNode = CurDAG->getConstant(ShAmt, DL, MVT::i8);
+      SDValue Shifted =
+          CurDAG->getNode(ISD::SHL, DL, MVT::i16, Idx, ShAmtNode);
+      insertDAGNode(*CurDAG, N, ShAmtNode);
+      insertDAGNode(*CurDAG, N, Shifted);
+      Idx = Shifted;
+    }
+    if (AM.Base_Reg.getNode() && Idx.getNode()) {
+      SDValue Sum =
+          CurDAG->getNode(ISD::ADD, DL, MVT::i16, AM.Base_Reg, Idx);
+      insertDAGNode(*CurDAG, N, Sum);
+      AM.Base_Reg = Sum;
+    } else if (Idx.getNode()) {
+      // No base — Idx becomes the base directly (single-reg [reg+disp]).
+      AM.Base_Reg = Idx;
+    }
     AM.IndexReg = SDValue();
     AM.Scale = 1;
   }
