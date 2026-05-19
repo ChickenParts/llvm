@@ -39166,15 +39166,29 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     // lack sub_8bit sub-registers. Instead, use COPY to AL + CBW-style
     // approach, or constrain to ABCD registers.
     //
-    // Approach: copy src to AL, zero AH, copy AX to dst.
-    // This forces the value through AX (which has sub_8bit).
+    // Approach: zero AH, then copy src to AL, then copy AX to dst.
+    //
+    // ORDER MATTERS. The two partial writes of AH and AL together form AX
+    // for the subsequent COPY. LiveVariables attaches `implicit-def $ax` to
+    // whichever partial write comes second to mark AX as live. If the
+    // second write is `$ah = MOV8ri 0`, MachineCopyPropagation treats the
+    // implicit-def $ax as a clobber of the whole AX, kills its tracker
+    // entry for the prior `$al = COPY $src`, and then — because nothing in
+    // the tracker matches the successor's AX livein — deletes that COPY as
+    // dead. The byte value is lost; AX ends up as `zext(<whatever AL held
+    // before>)` and downstream consumers (e.g. SHL %ax, $2) silently read
+    // the wrong value.
+    //
+    // Writing AL last keeps the `$al = COPY $src` itself in the tracker
+    // (the implicit-def $ax lands on this COPY, then trackCopy re-inserts
+    // it under the AL register unit), so the successor-livein lookup sees
+    // it and preserves the COPY.
     Register DstReg = MI.getOperand(0).getReg();
     Register SrcReg = MI.getOperand(1).getReg();
 
-    // Copy source to AL, zero AH, copy AX to destination.
+    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8ri), X86::AH).addImm(0);
     BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), X86::AL)
         .addReg(SrcReg);
-    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8ri), X86::AH).addImm(0);
     BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg)
         .addReg(X86::AX);
 
