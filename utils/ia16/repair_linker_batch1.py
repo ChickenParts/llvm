@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Make the staged linker codemod tolerate the repository's current formatting."""
 
+# This helper is committed only long enough to apply the fixes directly to the
+# work branch; the validated source commit removes it.
+
 from pathlib import Path
 
 path = Path("utils/ia16/apply_linker_batch1.py")
