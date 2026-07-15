@@ -1,0 +1,63 @@
+name: IA-16 locate generic target hooks
+
+on:
+  push:
+    branches: ['agent/ia16-source-extract']
+    paths: ['.github/workflows/ia16-definitions-extract.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-source-extract
+          fetch-depth: 1
+          show-progress: false
+      - name: Locate and extract definitions
+        shell: python
+        run: |
+          from pathlib import Path
+
+          needles = [
+              'findRepresentativeClass',
+              'getOptimalMemOpType',
+              'getOptimalMemOpLLT',
+              'getTypeForExtReturn',
+              'getTypeForExtArgOrReturn',
+              'forwardMustTailParameters',
+              'markLibCallAttributes',
+          ]
+          out = []
+          for needle in needles:
+              out.append(f'===== {needle} =====')
+              for root_name in ('llvm', 'clang'):
+                  root = Path(root_name)
+                  for path in root.rglob('*'):
+                      if path.suffix not in {'.cpp', '.h', '.td', '.inc'}:
+                          continue
+                      try:
+                          lines = path.read_text(errors='replace').splitlines()
+                      except OSError:
+                          continue
+                      for i, line in enumerate(lines):
+                          if needle not in line:
+                              continue
+                          start = max(0, i - 25)
+                          end = min(len(lines), i + 80)
+                          out.append(f'--- {path}:{i + 1} ---')
+                          out.extend(f'{n + 1:6}: {lines[n]}' for n in range(start, end))
+              out.append('')
+          Path('ia16-definitions.txt').write_text('\n'.join(out) + '\n')
+      - name: Commit extraction
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-definitions.txt
+          git commit -m 'chore(ia16): capture generic target hook definitions'
+          git push origin HEAD:agent/ia16-source-extract
