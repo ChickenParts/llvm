@@ -38,6 +38,25 @@ jobs:
             third-party
             utils/ia16
 
+      - name: Materialize readable transformer sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import gzip
+          import re
+          from pathlib import Path
+
+          for stem in ("complete_omf", "complete_images"):
+              wrapper = Path(f"utils/ia16/{stem}.py").read_text(encoding="utf-8")
+              match = re.search(r"b85decode\(r'''(.*?)'''\)", wrapper, re.S)
+              if not match:
+                  raise RuntimeError(f"cannot locate compressed payload in {stem}.py")
+              source = gzip.decompress(base64.b85decode(match.group(1)))
+              Path(f"utils/ia16/{stem}_impl.py").write_bytes(source)
+          PY
+
       - name: Apply deterministic IA-16 fixes
         shell: bash
         run: |
@@ -57,10 +76,10 @@ jobs:
           }
           echo '=== complete_matrix.py ==='
           run_transformer utils/ia16/complete_matrix.py
-          echo '=== complete_omf.py ==='
-          run_transformer utils/ia16/complete_omf.py
-          echo '=== complete_images.py ==='
-          run_transformer utils/ia16/complete_images.py
+          echo '=== complete_omf_impl.py ==='
+          run_transformer utils/ia16/complete_omf_impl.py
+          echo '=== complete_images_impl.py ==='
+          run_transformer utils/ia16/complete_images_impl.py
           echo '=== git diff --check ==='
           git diff --check
 
@@ -110,6 +129,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -f utils/ia16/complete_omf_impl.py utils/ia16/complete_images_impl.py
           if git diff --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
             echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -122,6 +142,25 @@ jobs:
           git push origin HEAD:codex/ia16-matrix-completion-20260715
           echo 'changed=true' >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish diagnostics branch
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f /tmp/ia16-ci.log ]]; then
+            cp /tmp/ia16-ci.log utils/ia16/last-ci-failure.log
+          else
+            echo 'No IA-16 log file was produced.' > utils/ia16/last-ci-failure.log
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f \
+            utils/ia16/complete_omf_impl.py \
+            utils/ia16/complete_images_impl.py \
+            utils/ia16/last-ci-failure.log
+          git commit -m 'ci(ia16): publish completion diagnostics'
+          git push --force origin HEAD:codex/ia16-ci-diagnostics
 
       - name: Report success on the draft PR
         shell: bash
@@ -153,6 +192,8 @@ jobs:
             fi
             echo '```'
             echo '</details>'
+            echo
+            echo 'Readable transformer sources and the full failure log were published to `codex/ia16-ci-diagnostics`.'
             echo
             echo "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           } > /tmp/failure-comment.md
