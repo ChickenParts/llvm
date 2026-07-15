@@ -33,6 +33,7 @@ jobs:
           set -euo pipefail
           python3 utils/ia16/complete_matrix.py
           python3 utils/ia16/complete_omf.py
+          python3 utils/ia16/complete_images.py
           git diff --check
 
       - name: Configure and build the IA-16 toolchain surface
@@ -69,6 +70,8 @@ jobs:
             clang/test/CodeGen/X86/ia16-pascal-stdcall.c \
             clang/test/CodeGen/X86/ia16-watcall.c \
             lld/test/ELF/ia16-basic.s \
+            lld/test/ELF/ia16-com.s \
+            lld/test/ELF/ia16-mbr.s \
             lld/test/ELF/ia16-elks.s \
             lld/test/ELF/ia16-omf.s \
             lld/test/ELF/ia16-omf-extended.test \
@@ -87,7 +90,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
-          git commit -m 'fix(ia16): complete runtime, segmented relocation, and OMF foundations'
+          git commit -m 'fix(ia16): complete runtime, OMF, and executable-image foundations'
           git push origin HEAD:codex/ia16-matrix-completion-20260715
           echo 'changed=true' >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -96,11 +99,11 @@ jobs:
         shell: bash
         run: |
           cat > /tmp/comment.md <<EOF
-          IA-16 completion gate passed for the runtime, segmented-relocation, and OMF tranches.
+          IA-16 completion gate passed for the runtime, OMF, and executable-image tranches.
 
           - LLVM/Clang/LLD X86-only build: passed
           - all IA-16 compiler-rt assembly helpers: assembled for 8086
-          - targeted IA-16 LLVM, Clang, MC, LLD, and extended OMF tests: passed
+          - targeted IA-16 LLVM, Clang, MC, LLD, COM, MBR, ROM, and OMF tests: passed
           - tested commit: \`${{ steps.commit.outputs.sha }}\`
           EOF
           gh pr comment 1 --repo ChickenParts/llvm --body-file /tmp/comment.md
