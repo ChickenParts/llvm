@@ -1,6 +1,6 @@
 // __udivdi3: 64-bit unsigned divide for IA-16
 // Arguments: [BP+4..BP+11] = dividend, [BP+12..BP+19] = divisor
-// Result: DX:CX:BX:AX = dividend / divisor
+// Result: BX:CX:DX:AX = dividend / divisor
 //
 // Algorithm: binary long division (shift-and-subtract), 64 iterations.
 // Uses stack-local storage for quotient and remainder (4 words each).
@@ -102,11 +102,11 @@ __udivdi3:
     jnz     .Ludiv_loop
 
 .Ludiv_done:
-    // Load quotient into DX:CX:BX:AX
+    // Load quotient into BX:CX:DX:AX
     movw    -16(%bp), %ax   // quotient word 0 (LSW)
-    movw    -14(%bp), %bx   // quotient word 1
+    movw    -14(%bp), %dx   // quotient word 1
     movw    -12(%bp), %cx   // quotient word 2
-    movw    -10(%bp), %dx   // quotient word 3 (MSW)
+    movw    -10(%bp), %bx   // quotient word 3 (MSW)
 
     addw    $18, %sp
     popw    %di

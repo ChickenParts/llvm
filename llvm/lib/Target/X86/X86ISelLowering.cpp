@@ -35947,6 +35947,19 @@ bool X86TargetLowering::isLegalAddressingMode(const DataLayout &DL,
                                               const AddrMode &AM, Type *Ty,
                                               unsigned AS,
                                               Instruction *I) const {
+  // IA-16 ordinary memory operands use a 16-bit offset and have no SIB
+  // byte. Far/huge/code pointers are lowered to explicit segment operations
+  // before instruction selection and must never be folded as a flat address.
+  if (Subtarget.is16Bit()) {
+    if (AS == 3 || AS == 4 || AS == 6)
+      return false;
+    if (AM.Scale != 0 && AM.Scale != 1)
+      return false;
+    if (AM.BaseOffs < -static_cast<int64_t>(UINT16_MAX) ||
+        AM.BaseOffs > static_cast<int64_t>(UINT16_MAX))
+      return false;
+  }
+
   // X86 supports extremely general addressing modes.
   CodeModel::Model M = getTargetMachine().getCodeModel();
 
@@ -36256,6 +36269,10 @@ bool X86TargetLowering::areJTsAllowed(const Function *Fn) const {
 
 MVT X86TargetLowering::getPreferredSwitchConditionType(LLVMContext &Context,
                                                        EVT ConditionVT) const {
+  // IA-16 has no legal i32 register class. Keeping switch conditions in i16
+  // avoids manufacturing an illegal type only to split it again.
+  if (Subtarget.is16Bit())
+    return MVT::i16;
   // Avoid 8 and 16 bit types because they increase the chance for unnecessary
   // zero-extensions.
   if (ConditionVT.getSizeInBits() < 32)

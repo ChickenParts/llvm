@@ -673,9 +673,26 @@ bool X86TargetLowering::CanLowerReturn(
     CallingConv::ID CallConv, MachineFunction &MF, bool isVarArg,
     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
     const Type *RetTy) const {
+  SmallVector<ISD::OutputArg, 8> SplitOuts;
+  const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
+  if (Subtarget.is16Bit()) {
+    for (const ISD::OutputArg &Out : Outs) {
+      unsigned Parts = Out.VT == MVT::i64 ? 4 : Out.VT == MVT::i32 ? 2 : 1;
+      for (unsigned I = 0; I != Parts; ++I) {
+        ISD::OutputArg Part = Out;
+        if (Parts != 1) {
+          Part.VT = MVT::i16;
+          Part.ArgVT = EVT(MVT::i16);
+        }
+        SplitOuts.push_back(Part);
+      }
+    }
+    OutsPtr = &SplitOuts;
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, Context);
-  return CCInfo.CheckReturn(Outs, RetCC_X86);
+  return CCInfo.CheckReturn(*OutsPtr, RetCC_X86);
 }
 
 const MCPhysReg *X86TargetLowering::getScratchRegisters(CallingConv::ID) const {
@@ -762,45 +779,48 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   if (CallConv == CallingConv::X86_INTR && !Outs.empty())
     report_fatal_error("X86 interrupts may not return any value");
 
-  // IA-16: split i32 return values into two i16 halves (lo in AX, hi in DX).
-  // i32 is registered for EFLAGS but the CC only handles i16.
-  SmallVector<ISD::OutputArg, 4> SplitOuts;
-  SmallVector<SDValue, 4> SplitOutVals;
+  // IA-16: split scalar integer returns into 16-bit words. The return
+  // convention assigns these words to AX, DX, CX, BX in little-endian order.
+  SmallVector<ISD::OutputArg, 8> SplitOuts;
+  SmallVector<SDValue, 8> SplitOutVals;
   const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
   const SmallVectorImpl<SDValue> *OutValsPtr = &OutVals;
   if (Subtarget.is16Bit()) {
-    bool NeedSplit = false;
-    for (const auto &Out : Outs) {
-      if (Out.VT == MVT::i32) {
-        NeedSplit = true;
-        break;
+    for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
+      unsigned Parts = Outs[I].VT == MVT::i64 ? 4
+                       : Outs[I].VT == MVT::i32 ? 2
+                                                : 1;
+      if (Parts == 1) {
+        SplitOuts.push_back(Outs[I]);
+        SplitOutVals.push_back(OutVals[I]);
+        continue;
+      }
+
+      ISD::OutputArg PartArg = Outs[I];
+      PartArg.VT = MVT::i16;
+      PartArg.ArgVT = EVT(MVT::i16);
+      for (unsigned Part = 0; Part != Parts; ++Part)
+        SplitOuts.push_back(PartArg);
+
+      if (Parts == 2) {
+        SDValue Lo, Hi;
+        std::tie(Lo, Hi) =
+            DAG.SplitScalar(OutVals[I], dl, MVT::i16, MVT::i16);
+        SplitOutVals.push_back(Lo);
+        SplitOutVals.push_back(Hi);
+      } else {
+        SDValue Lo32, Hi32, Word0, Word1, Word2, Word3;
+        std::tie(Lo32, Hi32) =
+            DAG.SplitScalar(OutVals[I], dl, MVT::i32, MVT::i32);
+        std::tie(Word0, Word1) =
+            DAG.SplitScalar(Lo32, dl, MVT::i16, MVT::i16);
+        std::tie(Word2, Word3) =
+            DAG.SplitScalar(Hi32, dl, MVT::i16, MVT::i16);
+        SplitOutVals.append({Word0, Word1, Word2, Word3});
       }
     }
-    if (NeedSplit) {
-      for (unsigned i = 0, e = Outs.size(); i != e; ++i) {
-        if (Outs[i].VT == MVT::i32) {
-          // Split i32 into lo/hi i16 halves.
-          ISD::OutputArg LoArg = Outs[i];
-          LoArg.VT = MVT::i16;
-          LoArg.ArgVT = EVT(MVT::i16);
-          ISD::OutputArg HiArg = LoArg;
-          SplitOuts.push_back(LoArg);
-          SplitOuts.push_back(HiArg);
-          SDValue Val = OutVals[i];
-          SDValue Lo = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
-                                   Val, DAG.getIntPtrConstant(0, dl));
-          SDValue Hi = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
-                                   Val, DAG.getIntPtrConstant(1, dl));
-          SplitOutVals.push_back(Lo);
-          SplitOutVals.push_back(Hi);
-        } else {
-          SplitOuts.push_back(Outs[i]);
-          SplitOutVals.push_back(OutVals[i]);
-        }
-      }
-      OutsPtr = &SplitOuts;
-      OutValsPtr = &SplitOutVals;
-    }
+    OutsPtr = &SplitOuts;
+    OutValsPtr = &SplitOutVals;
   }
 
   SmallVector<CCValAssign, 16> RVLocs;
@@ -1164,14 +1184,34 @@ SDValue X86TargetLowering::LowerCallResult(
 
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
   // Assign locations to each value returned by this call.
+  SmallVector<ISD::InputArg, 8> SplitIns;
+  SmallVector<unsigned, 8> IA16PartCounts;
+  const SmallVectorImpl<ISD::InputArg> *InsPtr = &Ins;
+  if (Subtarget.is16Bit()) {
+    for (const ISD::InputArg &In : Ins) {
+      unsigned Parts = In.VT == MVT::i64 ? 4 : In.VT == MVT::i32 ? 2 : 1;
+      IA16PartCounts.push_back(Parts);
+      for (unsigned I = 0; I != Parts; ++I) {
+        ISD::InputArg Part = In;
+        if (Parts != 1) {
+          Part.VT = MVT::i16;
+          Part.ArgVT = EVT(MVT::i16);
+        }
+        SplitIns.push_back(Part);
+      }
+    }
+    InsPtr = &SplitIns;
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
-  CCInfo.AnalyzeCallResult(Ins, RetCC_X86);
+  CCInfo.AnalyzeCallResult(*InsPtr, RetCC_X86);
+
+  SmallVector<SDValue, 8> ResultParts;
 
   // Copy all of the result registers out of their specified physreg.
-  for (unsigned I = 0, InsIndex = 0, E = RVLocs.size(); I != E;
-       ++I, ++InsIndex) {
+  for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
     CCValAssign &VA = RVLocs[I];
     EVT CopyVT = VA.getLocVT();
 
@@ -1247,7 +1287,33 @@ SDValue X86TargetLowering::LowerCallResult(
     if (VA.getLocInfo() == CCValAssign::BCvt)
       Val = DAG.getBitcast(VA.getValVT(), Val);
 
-    InVals.push_back(Val);
+    ResultParts.push_back(Val);
+  }
+
+  if (!Subtarget.is16Bit()) {
+    InVals.append(ResultParts.begin(), ResultParts.end());
+    return Chain;
+  }
+
+  unsigned PartIndex = 0;
+  for (unsigned Parts : IA16PartCounts) {
+    if (Parts == 1) {
+      InVals.push_back(ResultParts[PartIndex++]);
+      continue;
+    }
+    SDValue Lo32 = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+                                ResultParts[PartIndex],
+                                ResultParts[PartIndex + 1]);
+    PartIndex += 2;
+    if (Parts == 2) {
+      InVals.push_back(Lo32);
+      continue;
+    }
+    SDValue Hi32 = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+                                ResultParts[PartIndex],
+                                ResultParts[PartIndex + 1]);
+    PartIndex += 2;
+    InVals.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i64, Lo32, Hi32));
   }
 
   return Chain;
@@ -2715,7 +2781,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // RegMask for calling conventions that disable only return registers (e.g.
   // preserve_most) will be modified later in LowerCallResult.
   bool ShouldDisableArgRegs = shouldDisableArgRegFromCSR(CallConv) || HasNCSR;
-  if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv)) {
+  if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv) ||
+      Subtarget.is16Bit()) {
     const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
 
     // Allocate a new Reg Mask and copy Mask.

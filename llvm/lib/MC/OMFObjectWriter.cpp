@@ -169,21 +169,29 @@ uint64_t OMFObjectWriterImpl::writeObject() {
     if (Size == 0)
       continue;
 
-    SectionBuffers.emplace_back();
-    auto &Buf = SectionBuffers.back();
-    if (!Sec.isBssSection()) {
-      raw_svector_ostream VecOS(Buf);
-      Asm->writeSectionData(VecOS, &Sec);
-    } else {
-      Buf.resize(Size, 0);
+    if (Size > 0x10000) {
+      Asm->getContext().reportError({},
+          "OMF segment exceeds the 64KB 16-bit segment limit");
+      continue;
     }
 
     StringRef Name = Sec.getName();
-    ArrayRef<uint8_t> Data(reinterpret_cast<const uint8_t *>(Buf.data()),
-                           Buf.size());
-    unsigned Idx = W.addSegment(Name, classForSection(Sec), Data,
-                                alignToSegAttr(Sec.getAlign()),
-                                omf::SEGCOMB_PUBLIC);
+    unsigned Idx;
+    if (Sec.isBssSection()) {
+      Idx = W.addUninitializedSegment(Name, classForSection(Sec), Size,
+                                      alignToSegAttr(Sec.getAlign()),
+                                      omf::SEGCOMB_PUBLIC);
+    } else {
+      SectionBuffers.emplace_back();
+      auto &Buf = SectionBuffers.back();
+      raw_svector_ostream VecOS(Buf);
+      Asm->writeSectionData(VecOS, &Sec);
+      ArrayRef<uint8_t> Data(reinterpret_cast<const uint8_t *>(Buf.data()),
+                             Buf.size());
+      Idx = W.addSegment(Name, classForSection(Sec), Data,
+                         alignToSegAttr(Sec.getAlign()),
+                         omf::SEGCOMB_PUBLIC);
+    }
     SecToSeg[&Sec] = Idx;
   }
 
@@ -210,6 +218,11 @@ uint64_t OMFObjectWriterImpl::writeObject() {
     if (It == SecToSeg.end())
       continue;
     uint64_t Off = Asm->getSymbolOffset(Sym);
+    if (Off > UINT16_MAX) {
+      Asm->getContext().reportError({},
+          "OMF public symbol offset exceeds 16 bits");
+      continue;
+    }
     W.addPublicSymbol(Sym.getName(), It->second, static_cast<uint16_t>(Off));
   }
 
@@ -231,7 +244,17 @@ uint64_t OMFObjectWriterImpl::writeObject() {
     if (SegIt == SecToSeg.end())
       continue;
     uint64_t FragOff = Asm->getFragmentOffset(*PF.Fragment);
-    uint32_t DataOff = static_cast<uint32_t>(FragOff + PF.FragmentOffset);
+    uint64_t DataOff = FragOff + PF.FragmentOffset;
+    if (DataOff > UINT16_MAX) {
+      Asm->getContext().reportError({},
+          "OMF fixup offset exceeds 16 bits");
+      continue;
+    }
+    if (!isInt<16>(PF.Addend)) {
+      Asm->getContext().reportError({},
+          "OMF fixup displacement exceeds 16 bits");
+      continue;
+    }
 
     omf::WriterFixup WF;
     WF.segIndex = SegIt->second;

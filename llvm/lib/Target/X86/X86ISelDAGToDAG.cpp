@@ -2051,6 +2051,10 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   if (Subtarget->is16Bit() &&
       AM.BaseType == X86ISelAddressMode::RegBase &&
       (AM.IndexReg.getNode() != nullptr || AM.Scale > 1)) {
+    // This late materialization can only create legal i16 registers. Far/huge
+    // i32 pointers must already have been decomposed by custom lowering.
+    if (N.getSimpleValueType() != MVT::i16)
+      return true;
     SDLoc DL(N);
     SDValue Idx = AM.IndexReg;
     // Apply scale via a SHL (scales are always powers of two: 1/2/4/8).

@@ -3019,6 +3019,27 @@ template <class ELFT> void Writer<ELFT>::writeSectionsBinary() {
 }
 
 // MZ EXE header structure (28 bytes).
+static bool encodeMZAddress(Ctx &ctx, uint64_t linear, StringRef what,
+                            uint16_t &segment, uint16_t &offset) {
+  // A 16:16 real-mode address can represent at most FFFF:FFFF. Prefer a
+  // canonical paragraph address while the paragraph fits; use FFFF:offset for
+  // the small high-memory tail.
+  constexpr uint64_t maxLinear = 0x10ffef;
+  if (linear > maxLinear) {
+    ErrAlways(ctx) << what << " at image offset 0x" << utohexstr(linear)
+                   << " is outside the 16:16 MZ address range";
+    return false;
+  }
+  if (linear <= 0xfffff) {
+    segment = static_cast<uint16_t>(linear >> 4);
+    offset = static_cast<uint16_t>(linear & 0xf);
+  } else {
+    segment = 0xffff;
+    offset = static_cast<uint16_t>(linear - 0xffff0);
+  }
+  return true;
+}
+
 struct MZHeader {
   uint16_t signature;     // 0x5A4D ('MZ')
   uint16_t lastPageSize;  // bytes in last 512-byte page
@@ -3066,8 +3087,17 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
 
   // MZ header is 28 bytes. Relocation table starts at offset 28, each entry
   // is 4 bytes. Pad the total to a 16-byte paragraph boundary.
-  uint64_t relocTableSize = numSegRelocs * 4;
+  if (numSegRelocs > UINT16_MAX) {
+    ErrAlways(ctx) << "MZ relocation table has " << numSegRelocs
+                   << " entries; the format limit is 65535";
+    return;
+  }
+  uint64_t relocTableSize = uint64_t(numSegRelocs) * 4;
   mzHeaderSize = alignTo(28 + relocTableSize, 16);
+  if (mzHeaderSize / 16 > UINT16_MAX) {
+    ErrAlways(ctx) << "MZ header exceeds the 16-bit paragraph field";
+    return;
+  }
 
   // Compute minimum LMA so sections are laid out relative to it.
   uint64_t minAddr = UINT64_MAX;
@@ -3076,6 +3106,11 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
       sec->offset = sec->getLMA();
       minAddr = std::min(minAddr, sec->offset);
     }
+
+  if (minAddr == UINT64_MAX) {
+    ErrAlways(ctx) << "MZ output has no initialized allocatable sections";
+    return;
+  }
 
   // Place sections after the MZ header.
   fileSize = mzHeaderSize;
@@ -3110,8 +3145,14 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
           // byte offset from the start of the load image.
           // TODO: For multi-segment models, normalize into segment:offset
           // pairs where offset < 0x10 (paragraph-aligned segments).
-          uint16_t relocOfs = static_cast<uint16_t>(imageOff & 0xFFFF);
-          uint16_t relocSeg = 0;
+          if (fileOff + 2 > fileSize) {
+            ErrAlways(ctx) << "MZ relocation site lies outside the load image";
+            return;
+          }
+          uint16_t relocSeg, relocOfs;
+          if (!encodeMZAddress(ctx, imageOff, "MZ relocation", relocSeg,
+                               relocOfs))
+            return;
           mzRelocations.push_back({relocOfs, relocSeg});
         }
       }
@@ -3139,27 +3180,63 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   // Build the MZ header.
   MZHeader hdr = {};
   hdr.signature = 0x5A4D; // 'MZ'
-  hdr.headerSize = mzHeaderSize / 16; // in paragraphs
-  hdr.relocTableOfs = 28; // relocation table right after fixed header
+  hdr.headerSize = static_cast<uint16_t>(mzHeaderSize / 16);
+  hdr.relocTableOfs = 28;
   hdr.numRelocations = static_cast<uint16_t>(mzRelocations.size());
 
-  // File size in 512-byte pages.
-  hdr.numPages = (fileSize + 511) / 512;
-  hdr.lastPageSize = fileSize % 512;
+  uint64_t pages = divideCeil(fileSize, uint64_t(512));
+  if (pages > UINT16_MAX) {
+    ErrAlways(ctx) << "MZ file needs " << pages
+                   << " pages; the header field is 16 bits";
+    return;
+  }
+  hdr.numPages = static_cast<uint16_t>(pages);
+  hdr.lastPageSize = static_cast<uint16_t>(fileSize % 512);
 
-  // Entry point: CS:IP relative to load segment. For tiny model, CS=0 and
-  // IP is the entry address relative to the image base.
   uint64_t entryAddr = getEntryAddr(ctx);
-  hdr.initIP = static_cast<uint16_t>(entryAddr - baseAddr);
-  hdr.initCS = 0;
+  if (entryAddr < baseAddr) {
+    ErrAlways(ctx) << "MZ entry point precedes the load image";
+    return;
+  }
+  if (!encodeMZAddress(ctx, entryAddr - baseAddr, "MZ entry point", hdr.initCS,
+                       hdr.initIP))
+    return;
 
-  // Stack at end of 64KB segment (tiny model: SS=CS=0).
-  hdr.initSS = 0;
-  hdr.initSP = 0xFFFE;
+  // Include NOBITS in the in-memory image and place a full 64KB stack after it.
+  uint64_t memoryEnd = 0;
+  for (OutputSection *sec : ctx.outputSections) {
+    if (!(sec->flags & SHF_ALLOC) || sec->size == 0)
+      continue;
+    if (sec->addr < baseAddr) {
+      ErrAlways(ctx) << "MZ section " << sec->name
+                     << " precedes the load image base";
+      return;
+    }
+    memoryEnd = std::max(memoryEnd, sec->addr - baseAddr + sec->size);
+  }
+  uint64_t stackBase = alignTo(memoryEnd, 16);
+  uint16_t unusedStackOffset;
+  if (!encodeMZAddress(ctx, stackBase, "MZ stack", hdr.initSS,
+                       unusedStackOffset) || unusedStackOffset != 0) {
+    if (!errCount(ctx))
+      ErrAlways(ctx) << "MZ stack base is not paragraph aligned";
+    return;
+  }
+  hdr.initSP = 0xfffe;
 
-  // Extra memory allocation.
-  hdr.minAlloc = 0;
-  hdr.maxAlloc = 0xFFFF;
+  uint64_t initializedBytes = fileSize - mzHeaderSize;
+  uint64_t requiredBytes = stackBase + 0x10000;
+  uint64_t extraBytes = requiredBytes > initializedBytes
+                            ? requiredBytes - initializedBytes
+                            : 0;
+  uint64_t minAlloc = divideCeil(extraBytes, uint64_t(16));
+  if (minAlloc > UINT16_MAX) {
+    ErrAlways(ctx) << "MZ image and default stack require " << minAlloc
+                   << " extra paragraphs; the format limit is 65535";
+    return;
+  }
+  hdr.minAlloc = static_cast<uint16_t>(minAlloc);
+  hdr.maxAlloc = 0xffff;
 
   // Write the 28-byte fixed header in little-endian.
   write16le(buf + 0, hdr.signature);
@@ -3252,6 +3329,21 @@ template <class ELFT> void Writer<ELFT>::writeSectionsELKS() {
     }
   }
 
+  if (textSize > UINT16_MAX || dataSize > UINT16_MAX ||
+      bssSize > UINT16_MAX) {
+    ErrAlways(ctx) << "ELKS text/data/bss segment exceeds the 64KB format limit";
+    return;
+  }
+  if (entryAddr < textBase || entryAddr - textBase > UINT16_MAX) {
+    ErrAlways(ctx) << "ELKS entry point is outside the 16-bit text segment";
+    return;
+  }
+  uint64_t totalMemory = textSize + dataSize + bssSize;
+  if (totalMemory > UINT16_MAX) {
+    ErrAlways(ctx) << "ELKS total memory exceeds the 16-bit chmem field";
+    return;
+  }
+
   // Write the ELKS a.out header (32 bytes, little-endian).
   //   uint32_t type        = 0x0301  (normal ELKS executable)
   //   uint8_t  hlen        = 32
@@ -3272,7 +3364,7 @@ template <class ELFT> void Writer<ELFT>::writeSectionsELKS() {
   write16le(buf + 10, static_cast<uint16_t>(dataSize));  // dseg
   write16le(buf + 12, static_cast<uint16_t>(bssSize));   // bseg
   write16le(buf + 14, static_cast<uint16_t>(entryAddr - textBase)); // entry
-  write16le(buf + 16, static_cast<uint16_t>(textSize + dataSize + bssSize)); // chmem
+  write16le(buf + 16, static_cast<uint16_t>(totalMemory)); // chmem
   write16le(buf + 18, 0);               // minstack
   write32le(buf + 20, 0);               // syms
   // Bytes 24-31 are padding (zero-initialized by FileOutputBuffer).
@@ -3332,22 +3424,24 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
     else
       alignment = SEGATTR_PAGE;
 
+    if (osec->size > 0x10000) {
+      ErrAlways(ctx) << "OMF section " << osec->name
+                     << " exceeds the 64KB 16-bit segment limit";
+      return;
+    }
+
     unsigned segIdx;
     if (osec->type == SHT_NOBITS) {
-      // BSS: no data, just the length via SEGDEF.
-      segIdx = omf.addSegment(osec->name, className,
-                              ArrayRef<uint8_t>(), alignment, SEGCOMB_PUBLIC);
+      segIdx = omf.addUninitializedSegment(osec->name, className, osec->size,
+                                           alignment, SEGCOMB_PUBLIC);
     } else {
-      // Allocate a buffer and write section contents into it.
-      auto *sectionBuf = new uint8_t[osec->size];
-      memset(sectionBuf, 0, osec->size);
+      SmallVector<uint8_t, 0> sectionBuf(osec->size, 0);
       {
         parallel::TaskGroup tg;
-        osec->writeTo<ELFT>(ctx, sectionBuf - osec->offset, tg);
+        osec->writeTo<ELFT>(ctx, sectionBuf.data(), tg);
       }
-      segIdx = omf.addSegment(osec->name, className,
-                               ArrayRef<uint8_t>(sectionBuf, osec->size),
-                               alignment, SEGCOMB_PUBLIC);
+      segIdx = omf.addSegment(osec->name, className, sectionBuf, alignment,
+                              SEGCOMB_PUBLIC);
     }
     secToSegIdx[osec] = segIdx;
   }
@@ -3415,8 +3509,14 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
       }
     }
 
-    uint16_t offset = static_cast<uint16_t>(d->getVA(ctx) - osec->addr);
-    omf.addPublicSymbol(d->getName(), segIdx, offset, grpIdx);
+    uint64_t symbolOffset = d->getVA(ctx) - osec->addr;
+    if (symbolOffset > UINT16_MAX) {
+      ErrAlways(ctx) << "OMF public symbol " << d->getName()
+                     << " has an offset that exceeds 16 bits";
+      return;
+    }
+    omf.addPublicSymbol(d->getName(), segIdx,
+                        static_cast<uint16_t>(symbolOffset), grpIdx);
   }
 
   // Add fixups from relocations.
@@ -3434,10 +3534,15 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
         continue;
       for (InputSection *isec : isd->sections) {
         for (const Relocation &rel : isec->relocs()) {
+          uint64_t dataOffset = isec->outSecOff + rel.offset;
+          if (dataOffset > UINT16_MAX) {
+            ErrAlways(ctx) << "OMF fixup offset in section " << osec->name
+                           << " exceeds 16 bits";
+            return;
+          }
           WriterFixup fix = {};
           fix.segIndex = segIdx;
-          fix.dataOffset =
-              static_cast<uint16_t>(isec->outSecOff + rel.offset);
+          fix.dataOffset = static_cast<uint16_t>(dataOffset);
           fix.displacement = 0;
           fix.selfRelative = false;
 
@@ -3476,8 +3581,9 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
           } else if (rel.type == R_IA16_8) {
             fix.locationType = FIXLOC_LOBYTE;
           } else {
-            // Unknown relocation type -- skip.
-            continue;
+            ErrAlways(ctx) << "cannot represent relocation " << rel.type
+                           << " in 16-bit OMF output";
+            return;
           }
 
           omf.addFixup(fix);
@@ -3492,9 +3598,13 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
     if (osec) {
       auto it = secToSegIdx.find(osec);
       if (it != secToSegIdx.end()) {
-        uint16_t offset =
-            static_cast<uint16_t>(startSym->getVA(ctx) - osec->addr);
-        omf.setEntryPoint(it->second, offset);
+        uint64_t entryOffset = startSym->getVA(ctx) - osec->addr;
+        if (entryOffset > UINT16_MAX) {
+          ErrAlways(ctx) << "OMF entry point offset exceeds 16 bits";
+          return;
+        }
+        omf.setEntryPoint(it->second,
+                          static_cast<uint16_t>(entryOffset));
       }
     }
   }
@@ -3759,8 +3869,19 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsROM() {
       rawSize = std::max(rawSize, sec->offset + sec->size);
     }
 
+  if (minAddr == UINT64_MAX) {
+    ErrAlways(ctx) << "option ROM output has no initialized allocatable sections";
+    return;
+  }
+
   // Pad to 512-byte boundary (ROM size must be multiple of 512).
   fileSize = alignTo(rawSize, 512);
+  uint64_t blocks = fileSize / 512;
+  if (blocks == 0 || blocks > UINT8_MAX) {
+    ErrAlways(ctx) << "BIOS option ROM needs " << blocks
+                   << " 512-byte blocks; the header limit is 255";
+    return;
+  }
 }
 
 template <class ELFT> void Writer<ELFT>::writeSectionsROM() {

@@ -224,6 +224,10 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
 const TargetRegisterClass *
 X86RegisterInfo::getPointerRegClass(unsigned Kind) const {
   assert(Kind == 0 && "this should only be used for default cases");
+  // IA-16 has no allocatable 32-bit GPRs. Near pointers are i16 and far/huge
+  // pointers are expanded by type legalization into segment/offset i16 parts.
+  if (IsIA16)
+    return &X86::GR16RegClass;
   if (IsTarget64BitLP64)
     return &X86::GR64RegClass;
   // If the target is 64bit but we have been told to use 32bit addresses,
@@ -238,8 +242,9 @@ X86RegisterInfo::getCrossCopyRegClass(const TargetRegisterClass *RC) const {
   if (RC == &X86::CCRRegClass) {
     if (Is64Bit)
       return &X86::GR64RegClass;
-    else
-      return &X86::GR32RegClass;
+    if (IsIA16)
+      return &X86::GR16RegClass;
+    return &X86::GR32RegClass;
   }
   return RC;
 }
@@ -253,6 +258,10 @@ X86RegisterInfo::getRegPressureLimit(const TargetRegisterClass *RC,
   switch (RC->getID()) {
   default:
     return 0;
+  case X86::GR16RegClassID:
+    // Seven architectural GPRs excluding SP, minus BP when used as the
+    // mandatory IA-16 frame pointer.
+    return 7 - FPDiff;
   case X86::GR32RegClassID:
     return 4 - FPDiff;
   case X86::GR64RegClassID:
@@ -404,6 +413,8 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
 const MCPhysReg *
 X86RegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
+  if (IsIA16)
+    return CSR_16_SaveList;
   return Is64Bit ? CSR_IPRA_64_SaveList : CSR_IPRA_32_SaveList;
 }
 
@@ -700,13 +711,22 @@ bool X86RegisterInfo::isArgumentRegister(const MachineFunction &MF,
     return TRI.isSuperOrSubRegisterEq(RegA, RegB);
   };
 
+  CallingConv::ID CC = MF.getFunction().getCallingConv();
+  if (ST.is16Bit()) {
+    // Normal IA-16 conventions pass arguments on the stack. Watcom register
+    // calling convention uses AX, DX, BX, CX in that order.
+    if (CC != CallingConv::X86_WatCall)
+      return false;
+    return llvm::any_of(
+        SmallVector<MCRegister>{X86::AX, X86::DX, X86::BX, X86::CX},
+        [&](MCRegister &RegA) { return IsSubReg(RegA, Reg); });
+  }
+
   if (!ST.is64Bit())
     return llvm::any_of(
                SmallVector<MCRegister>{X86::EAX, X86::ECX, X86::EDX},
                [&](MCRegister &RegA) { return IsSubReg(RegA, Reg); }) ||
            (ST.hasMMX() && X86::VR64RegClass.contains(Reg));
-
-  CallingConv::ID CC = MF.getFunction().getCallingConv();
 
   if (CC == CallingConv::X86_64_SysV && IsSubReg(X86::RAX, Reg))
     return true;

@@ -1,7 +1,7 @@
 // __divdi3: 64-bit signed divide for IA-16
 // Handles sign, then calls __udivdi3.
 // Arguments: [BP+4..BP+11] = dividend, [BP+12..BP+19] = divisor
-// Result: DX:CX:BX:AX = dividend / divisor (signed)
+// Result: BX:CX:DX:AX = dividend / divisor (signed)
     .code16
     .text
     .globl __divdi3
@@ -51,17 +51,17 @@ __divdi3:
     addw    $16, %sp
 
     // Negate result if signs differed.
-    // Return value is in DX:CX:BX:AX — all GPRs occupied.
+    // Return value is in BX:CX:DX:AX — all GPRs occupied.
     // The saved sign is at [BP-2]. We still have BP valid.
     testw   $0x8000, -2(%bp)
     jz      .Ldiv64_done
     negw    %ax
-    adcw    $0, %bx
-    negw    %bx
-    adcw    $0, %cx
-    negw    %cx
     adcw    $0, %dx
     negw    %dx
+    adcw    $0, %cx
+    negw    %cx
+    adcw    $0, %bx
+    negw    %bx
 
 .Ldiv64_done:
     movw    %bp, %sp        // clean up stack (drop saved sign)
