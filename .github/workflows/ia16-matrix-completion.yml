@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,18 +39,24 @@ jobs:
             utils/ia16
 
       - name: Apply deterministic IA-16 fixes
+        shell: bash
         run: |
           set -euo pipefail
+          exec > >(tee /tmp/ia16-ci.log) 2>&1
+          echo '=== complete_matrix.py ==='
           python3 utils/ia16/complete_matrix.py
+          echo '=== complete_omf.py ==='
           python3 utils/ia16/complete_omf.py
+          echo '=== complete_images.py ==='
           python3 utils/ia16/complete_images.py
+          echo '=== git diff --check ==='
           git diff --check
 
       - name: Configure and build the IA-16 toolchain surface
         shell: bash
         run: |
           set -euo pipefail
-          exec > >(tee /tmp/ia16-ci.log) 2>&1
+          exec > >(tee -a /tmp/ia16-ci.log) 2>&1
           cmake -S llvm -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_ASSERTIONS=ON \
@@ -124,13 +131,13 @@ jobs:
           {
             echo 'IA-16 completion gate failed.'
             echo
-            echo '<details><summary>Tail of build/test log</summary>'
+            echo '<details><summary>Tail of transformation/build/test log</summary>'
             echo
             echo '```text'
             if [[ -f /tmp/ia16-ci.log ]]; then
-              tail -n 240 /tmp/ia16-ci.log
+              tail -n 300 /tmp/ia16-ci.log
             else
-              echo 'The deterministic transformation step failed before the build log was created.'
+              echo 'No IA-16 log file was produced.'
             fi
             echo '```'
             echo '</details>'
