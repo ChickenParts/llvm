@@ -27,6 +27,15 @@ jobs:
         with:
           fetch-depth: 1
           ref: codex/ia16-matrix-completion-20260715
+          sparse-checkout-cone-mode: true
+          sparse-checkout: |
+            llvm
+            clang
+            lld
+            compiler-rt
+            cmake
+            third-party
+            utils/ia16
 
       - name: Apply deterministic IA-16 fixes
         run: |
