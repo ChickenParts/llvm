@@ -1,0 +1,80 @@
+name: IA-16 implementation inventory
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths:
+      - '.github/workflows/ia16-inventory.yml'
+  pull_request:
+    branches: [ia16]
+    paths:
+      - '.github/workflows/ia16-inventory.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate IA-16 implementation hooks
+        shell: bash
+        run: |
+          set -o pipefail
+          for f in \
+            clang/include/clang/Options/Options.td \
+            clang/lib/Driver/ToolChains/Arch/X86.cpp \
+            clang/lib/Driver/ToolChains/Clang.cpp \
+            clang/lib/Basic/Targets/X86.h \
+            clang/lib/Basic/Targets/X86.cpp \
+            clang/lib/CodeGen/BackendUtil.cpp \
+            llvm/lib/Target/X86/X86ISelLowering.cpp \
+            llvm/lib/Target/X86/X86ISelDAGToDAG.cpp \
+            llvm/lib/Target/X86/X86RegisterInfo.cpp \
+            llvm/lib/Target/X86/X86RegisterInfo.td \
+            llvm/lib/Target/X86/X86CallingConv.td \
+            llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+            lld/ELF/Arch/IA16.cpp \
+            lld/ELF/InputFiles.cpp \
+            lld/ELF/Writer.cpp \
+            llvm/lib/Object/OMFObjectFile.cpp; do
+            echo "===== $f ====="
+            grep -n -E 'IA16|ia16|Far|far|Huge|huge|SEG16|OFF16|SEGREL|FIXUPP|memory.model|MemoryModel|AddrSpace|address space|OMF|Watcom|MASM' "$f" || true
+          done
+
+      - name: Print key lowering snippets
+        shell: python
+        run: |
+          from pathlib import Path
+          import re
+
+          queries = {
+              'llvm/lib/Target/X86/X86ISelLowering.cpp': [
+                  r'isIA16', r'is16Bit', r'FAR', r'Far', r'addrspace',
+                  r'LowerCall', r'LowerFormalArguments', r'getPointerTy',
+              ],
+              'llvm/lib/Target/X86/X86RegisterInfo.cpp': [
+                  r'getPointerRegClass', r'getCrossCopyRegClass',
+                  r'getRegPressureLimit', r'eliminateFrameIndex',
+              ],
+              'lld/ELF/InputFiles.cpp': [r'OMFFile::parse', r'FIXUPP', r'R_IA16'],
+              'lld/ELF/Writer.cpp': [
+                  r'assignFileOffsetsMZ', r'writeSectionsMZ', r'writeSectionsOMF',
+                  r'writeSectionsELKS', r'writeSectionsROM', r'writeSectionsNE',
+              ],
+          }
+          for filename, patterns in queries.items():
+              lines = Path(filename).read_text(errors='replace').splitlines()
+              wanted = set()
+              for i, line in enumerate(lines):
+                  if any(re.search(p, line) for p in patterns):
+                      wanted.update(range(max(0, i - 12), min(len(lines), i + 24)))
+              print(f'===== SNIPPETS {filename} =====')
+              last = -2
+              for i in sorted(wanted):
+                  if i != last + 1:
+                      print('---')
+                  print(f'{i + 1:6}: {lines[i]}')
+                  last = i
