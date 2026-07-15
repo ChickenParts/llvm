@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: ia16-matrix-completion-bootstrap
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   apply-build-test:
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           ref: codex/ia16-matrix-completion-20260715
 
       - name: Apply deterministic IA-16 fixes
