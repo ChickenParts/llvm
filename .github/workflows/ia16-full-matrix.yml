@@ -1,0 +1,88 @@
+name: IA-16 full matrix
+
+on:
+  pull_request:
+    branches: [ia16]
+    paths:
+      - '.github/workflows/ia16-full-matrix.yml'
+      - 'clang/**'
+      - 'compiler-rt/**'
+      - 'lld/**'
+      - 'llvm/**'
+      - 'ia16-tests/**'
+  push:
+    branches: [ia16, 'agent/ia16-full-matrix']
+    paths:
+      - '.github/workflows/ia16-full-matrix.yml'
+      - 'clang/**'
+      - 'compiler-rt/**'
+      - 'lld/**'
+      - 'llvm/**'
+      - 'ia16-tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-full-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build and emulator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake qemu-system-x86 nasm dosbox
+
+      - name: Configure X86-only toolchain
+        run: |
+          cmake -S llvm -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build IA-16 toolchain and test utilities
+        run: |
+          cmake --build build --target \
+            clang llc lld llvm-mc llvm-readobj llvm-objdump llvm-ar \
+            FileCheck not count yaml2obj
+
+      - name: Run IA-16 LLVM, Clang and LLD tests
+        run: |
+          build/bin/llvm-lit -sv \
+            llvm/test/CodeGen/X86/ia16 \
+            llvm/test/MC/X86/ia16-relocs.s \
+            llvm/test/MC/X86/ia16-omf-pcrel-call.s \
+            llvm/test/MC/X86/ia16-omf-writer.s \
+            llvm/test/tools/llvm-readobj/ia16-image-formats.test \
+            llvm/test/tools/llvm-readobj/omf-basic.test \
+            llvm/test/tools/llvm-objdump/ia16-image-formats.test \
+            llvm/test/tools/llvm-objdump/omf-inspect.test \
+            clang/test/CodeGen/X86/ia16-pascal-stdcall.c \
+            clang/test/CodeGen/X86/ia16-watcall.c \
+            clang/test/Driver/ia16 \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/fobject-format-omf.c \
+            lld/test/ELF/ia16-basic.s \
+            lld/test/ELF/ia16-elks.s \
+            lld/test/ELF/ia16-omf.s \
+            lld/test/ELF/ia16-rom.s
+
+      - name: Run standalone IA-16 matrix harness
+        run: |
+          if test -x ia16-tests/run-matrix.sh; then
+            ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin"
+          else
+            echo 'run-matrix.sh not present yet; lit coverage completed'
+          fi
