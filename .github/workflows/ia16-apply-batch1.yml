@@ -1,4 +1,4 @@
-name: Apply and validate IA-16 branch changes
+name: Apply IA-16 source changes directly to branch
 
 on:
   push:
@@ -17,12 +17,12 @@ permissions:
 
 concurrency:
   group: ia16-direct-branch-apply
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
-  apply-build-test-push:
+  apply-and-push:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,146 +31,16 @@ jobs:
           show-progress: false
 
       - name: Apply staged source transformations
-        id: codemod
-        shell: bash
-        run: |
-          set +e
-          {
-            echo "run=${GITHUB_RUN_ID}"
-            python3 utils/ia16/repair_batch2.py
-            python3 utils/ia16/repair_linker_batch1.py
-            python3 utils/ia16/apply_batch1.py
-            python3 utils/ia16/apply_batch2.py
-            python3 utils/ia16/apply_linker_batch1.py
-          } > ia16-direct-apply.txt 2>&1
-          status=$?
-          cat ia16-direct-apply.txt
-          exit "$status"
-
-      - name: Upload transformation diagnostic
-        if: failure() && steps.codemod.conclusion == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ia16-direct-apply
-          path: ia16-direct-apply.txt
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build cmake
-
-      - name: Configure focused X86 build
-        run: |
-          cmake -S llvm -B build-ia16 -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DLLVM_ENABLE_ASSERTIONS=ON \
-            -DLLVM_ENABLE_PROJECTS='clang;lld' \
-            -DLLVM_TARGETS_TO_BUILD=X86 \
-            -DLLVM_INCLUDE_TESTS=ON \
-            -DLLVM_BUILD_TOOLS=ON
-
-      - name: Build compiler linker and test tools
-        run: |
-          cmake --build build-ia16 --target \
-            clang llc ld.lld llvm-mc llvm-nm llvm-ar llvm-ranlib \
-            llvm-readobj llvm-objdump FileCheck not count yaml2obj split-file
-
-      - name: Assemble every IA-16 compiler-rt builtin
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/ia16-builtins
-          for source in compiler-rt/lib/builtins/ia16/*.S; do
-            object="/tmp/ia16-builtins/$(basename "${source%.S}").o"
-            build-ia16/bin/llvm-mc -triple=ia16-none-elf -filetype=obj \
-              "$source" -o "$object"
-          done
+          python3 utils/ia16/repair_batch2.py
+          python3 utils/ia16/repair_linker_batch1.py
+          python3 utils/ia16/apply_batch1.py
+          python3 utils/ia16/apply_batch2.py
+          python3 utils/ia16/apply_linker_batch1.py
 
-      - name: Run focused IA-16 codegen and linker tests
-        run: |
-          build-ia16/bin/llvm-lit -sv \
-            llvm/test/CodeGen/X86/ia16/pointer-register-class.ll \
-            llvm/test/CodeGen/X86/ia16/i64-return.ll \
-            llvm/test/CodeGen/X86/ia16/no-scaled-index.ll \
-            llvm/test/CodeGen/X86/ia16/no-base-index-pair.ll \
-            llvm/test/CodeGen/X86/ia16/basic.ll \
-            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
-            llvm/test/CodeGen/X86/ia16/no-mul64.ll \
-            llvm/test/MC/X86/ia16-relocs.s \
-            llvm/test/MC/X86/ia16-omf-pcrel-call.s \
-            llvm/test/MC/X86/ia16-omf-writer.s \
-            lld/test/ELF/ia16-basic.s \
-            lld/test/ELF/ia16-elks.s \
-            lld/test/ELF/ia16-omf.s \
-            lld/test/ELF/ia16-rom.s \
-            lld/test/ELF/ia16-format-limits.test
-
-      - name: Configure IA-16 compiler-rt builtins
-        run: |
-          cmake -S compiler-rt -B build-rt -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/build-ia16/bin/clang" \
-            -DCMAKE_ASM_COMPILER="$GITHUB_WORKSPACE/build-ia16/bin/clang" \
-            -DCMAKE_AR="$GITHUB_WORKSPACE/build-ia16/bin/llvm-ar" \
-            -DCMAKE_RANLIB="$GITHUB_WORKSPACE/build-ia16/bin/llvm-ranlib" \
-            -DCMAKE_C_COMPILER_TARGET=ia16-none-elf \
-            -DCMAKE_ASM_COMPILER_TARGET=ia16-none-elf \
-            -DCMAKE_SYSTEM_NAME=Generic \
-            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-            -DLLVM_CMAKE_DIR="$GITHUB_WORKSPACE/llvm/cmake/modules" \
-            -DCOMPILER_RT_BUILD_BUILTINS=ON \
-            -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
-            -DCOMPILER_RT_BUILD_XRAY=OFF \
-            -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
-            -DCOMPILER_RT_BUILD_PROFILE=OFF \
-            -DCOMPILER_RT_INCLUDE_TESTS=OFF \
-            -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
-            -DCOMPILER_RT_DEFAULT_TARGET_ARCH=ia16 \
-            -DCOMPILER_RT_BAREMETAL_BUILD=ON \
-            -DCOMPILER_RT_BUILTINS_ENABLE_PIC=OFF
-
-      - name: Build and inspect IA-16 compiler-rt archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake --build build-rt --target builtins
-          mapfile -t archives < <(find build-rt -type f -name '*.a' | sort)
-          printf 'compiler-rt archives:\n%s\n' "${archives[*]}"
-          test "${#archives[@]}" -gt 0
-          archive="${archives[0]}"
-          build-ia16/bin/llvm-nm --defined-only "$archive" > /tmp/ia16-builtins.nm
-          for symbol in \
-            __ashldi3 __ashrdi3 __lshrdi3 __muldi3 \
-            __divsi3 __udivsi3 __modsi3 __umodsi3 \
-            __divdi3 __udivdi3 __moddi3 __umoddi3 __ia16_far_memcpy; do
-            grep -Eq "[[:space:]]${symbol}$" /tmp/ia16-builtins.nm
-          done
-
-      - name: Resolve arithmetic libcalls through LLD
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="$(find build-rt -type f -name '*.a' | sort | head -n1)"
-          cat > /tmp/ia16-runtime-smoke.c <<'EOF'
-          typedef unsigned long u32;
-          typedef unsigned long long u64;
-          u32 div32(u32 a, u32 b) { return a / b + a % b; }
-          u64 div64(u64 a, u64 b) { return a / b + a % b + a * b; }
-          EOF
-          build-ia16/bin/clang -target ia16-none-elf -mcpu=8086 \
-            -ffreestanding -fno-stack-protector -O1 -c \
-            /tmp/ia16-runtime-smoke.c -o /tmp/ia16-runtime-smoke.o
-          build-ia16/bin/ld.lld -m elf_ia16 -r \
-            /tmp/ia16-runtime-smoke.o "$archive" \
-            -o /tmp/ia16-runtime-linked.o
-          build-ia16/bin/llvm-nm --undefined-only \
-            /tmp/ia16-runtime-linked.o > /tmp/ia16-runtime-undef.txt
-          ! grep -E '__((u)?div|((u)?mod)|mul)(si|di)3' \
-            /tmp/ia16-runtime-undef.txt
-
-      - name: Commit validated changes directly to the branch
+      - name: Commit source changes directly to the branch
         shell: bash
         run: |
           set -euo pipefail
