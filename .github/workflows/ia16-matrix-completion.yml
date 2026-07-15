@@ -1,0 +1,126 @@
+name: IA-16 matrix completion gate
+
+on:
+  push:
+    branches:
+      - codex/ia16-matrix-completion-20260715
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: ia16-matrix-completion
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: codex/ia16-matrix-completion-20260715
+
+      - name: Apply deterministic IA-16 fixes
+        run: |
+          set -euo pipefail
+          python3 utils/ia16/complete_matrix.py
+          git diff --check
+
+      - name: Configure and build the IA-16 toolchain surface
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee /tmp/ia16-ci.log) 2>&1
+          cmake -S llvm -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_PARALLEL_LINK_JOBS=1
+          ninja -C build -j2 \
+            clang lld llc llvm-mc llvm-readobj llvm-objdump FileCheck not
+
+          mkdir -p build/ia16-builtins
+          for source in compiler-rt/lib/builtins/ia16/*.S; do
+            output="build/ia16-builtins/$(basename "${source%.S}").o"
+            build/bin/clang --target=ia16-none-elf -mcpu=8086 \
+              -c "$source" -o "$output"
+          done
+
+          build/bin/llvm-lit -sv \
+            llvm/test/CodeGen/X86/ia16 \
+            llvm/test/MC/X86/ia16-segmented-relocs.s \
+            llvm/test/MC/X86/ia16-omf-pcrel-call.s \
+            llvm/test/MC/X86/ia16-omf-writer.s \
+            llvm/test/MC/X86/ia16-relocs.s \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/ia16/triple.c \
+            clang/test/CodeGen/X86/ia16-pascal-stdcall.c \
+            clang/test/CodeGen/X86/ia16-watcall.c \
+            lld/test/ELF/ia16-basic.s \
+            lld/test/ELF/ia16-elks.s \
+            lld/test/ELF/ia16-omf.s \
+            lld/test/ELF/ia16-rom.s
+
+      - name: Commit tested changes
+        id: commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'fix(ia16): repair runtime, relocation, and legacy image foundations'
+          git push origin HEAD:codex/ia16-matrix-completion-20260715
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Report success on the draft PR
+        shell: bash
+        run: |
+          cat > /tmp/comment.md <<EOF
+          IA-16 completion gate passed for tranche 1.
+
+          - LLVM/Clang/LLD X86-only build: passed
+          - all IA-16 compiler-rt assembly helpers: assembled for 8086
+          - targeted IA-16 LLVM, Clang, MC, and LLD tests: passed
+          - tested commit: \`${{ steps.commit.outputs.sha }}\`
+          EOF
+          gh pr comment 1 --repo ChickenParts/llvm --body-file /tmp/comment.md
+
+      - name: Report failure on the draft PR
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo 'IA-16 completion gate failed for tranche 1.'
+            echo
+            echo '<details><summary>Tail of build/test log</summary>'
+            echo
+            echo '```text'
+            if [[ -f /tmp/ia16-ci.log ]]; then
+              tail -n 240 /tmp/ia16-ci.log
+            else
+              echo 'The patch application step failed before the build log was created.'
+            fi
+            echo '```'
+            echo '</details>'
+            echo
+            echo "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > /tmp/failure-comment.md
+          gh pr comment 1 --repo ChickenParts/llvm --body-file /tmp/failure-comment.md
