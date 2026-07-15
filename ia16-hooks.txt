@@ -1,0 +1,2635 @@
+===== getTypeForExtReturn =====
+--- llvm/lib/Target/X86/X86ISelLoweringCall.cpp:1036 ---
+  1016:   for (const SDNode *U : Copy->users()) {
+  1017:     if (U->getOpcode() != X86ISD::RET_GLUE)
+  1018:       return false;
+  1019:     // If we are returning more than one value, we can definitely
+  1020:     // not make a tail call see PR19530
+  1021:     if (U->getNumOperands() > 4)
+  1022:       return false;
+  1023:     if (U->getNumOperands() == 4 &&
+  1024:         U->getOperand(U->getNumOperands() - 1).getValueType() != MVT::Glue)
+  1025:       return false;
+  1026:     HasRet = true;
+  1027:   }
+  1028: 
+  1029:   if (!HasRet)
+  1030:     return false;
+  1031: 
+  1032:   Chain = TCChain;
+  1033:   return true;
+  1034: }
+  1035: 
+  1036: EVT X86TargetLowering::getTypeForExtReturn(LLVMContext &Context, EVT VT,
+  1037:                                            ISD::NodeType ExtendKind) const {
+  1038:   MVT ReturnMVT = MVT::i32;
+  1039: 
+  1040:   bool Darwin = Subtarget.getTargetTriple().isOSDarwin();
+  1041:   if (VT == MVT::i1 || (!Darwin && (VT == MVT::i8 || VT == MVT::i16))) {
+  1042:     // The ABI does not require i1, i8 or i16 to be extended.
+  1043:     //
+  1044:     // On Darwin, there is code in the wild relying on Clang's old behaviour of
+  1045:     // always extending i8/i16 return values, so keep doing that for now.
+  1046:     // (PR26665).
+  1047:     ReturnMVT = MVT::i8;
+  1048:   }
+  1049: 
+  1050:   EVT MinVT = getRegisterType(Context, ReturnMVT);
+  1051:   return VT.bitsLT(MinVT) ? MinVT : VT;
+  1052: }
+  1053: 
+  1054: /// Reads two 32 bit registers and creates a 64 bit mask value.
+  1055: /// \param VA The current 32 bit value that need to be assigned.
+  1056: /// \param NextVA The next 32 bit value that need to be assigned.
+  1057: /// \param Root The parent DAG node.
+  1058: /// \param [in,out] InGlue Represents SDvalue in the parent DAG node for
+  1059: ///                        glue purposes. In the case the DAG is already using
+  1060: ///                        physical register instead of virtual, we should glue
+  1061: ///                        our new SDValue to InGlue SDvalue.
+  1062: /// \return a new SDvalue of size 64bit.
+  1063: static SDValue getv64i1Argument(CCValAssign &VA, CCValAssign &NextVA,
+  1064:                                 SDValue &Root, SelectionDAG &DAG,
+  1065:                                 const SDLoc &DL, const X86Subtarget &Subtarget,
+  1066:                                 SDValue *InGlue = nullptr) {
+  1067:   assert((Subtarget.hasBWI()) && "Expected AVX512BW target!");
+  1068:   assert(Subtarget.is32Bit() && "Expecting 32 bit target");
+  1069:   assert(VA.getValVT() == MVT::v64i1 &&
+  1070:          "Expecting first location of 64 bit width type");
+  1071:   assert(NextVA.getValVT() == VA.getValVT() &&
+  1072:          "The locations should have the same type");
+  1073:   assert(VA.isRegLoc() && NextVA.isRegLoc() &&
+  1074:          "The values should reside in two registers");
+  1075: 
+  1076:   SDValue Lo, Hi;
+  1077:   SDValue ArgValueLo, ArgValueHi;
+  1078: 
+  1079:   MachineFunction &MF = DAG.getMachineFunction();
+  1080:   const TargetRegisterClass *RC = &X86::GR32RegClass;
+  1081: 
+  1082:   // Read a 32 bit value from the registers.
+  1083:   if (nullptr == InGlue) {
+  1084:     // When no physical register is present,
+  1085:     // create an intermediate virtual register.
+  1086:     Register Reg = MF.addLiveIn(VA.getLocReg(), RC);
+  1087:     ArgValueLo = DAG.getCopyFromReg(Root, DL, Reg, MVT::i32);
+  1088:     Reg = MF.addLiveIn(NextVA.getLocReg(), RC);
+  1089:     ArgValueHi = DAG.getCopyFromReg(Root, DL, Reg, MVT::i32);
+  1090:   } else {
+  1091:     // When a physical register is available read the value from it and glue
+  1092:     // the reads together.
+  1093:     ArgValueLo =
+  1094:       DAG.getCopyFromReg(Root, DL, VA.getLocReg(), MVT::i32, *InGlue);
+  1095:     *InGlue = ArgValueLo.getValue(2);
+  1096:     ArgValueHi =
+  1097:       DAG.getCopyFromReg(Root, DL, NextVA.getLocReg(), MVT::i32, *InGlue);
+  1098:     *InGlue = ArgValueHi.getValue(2);
+  1099:   }
+  1100: 
+--- llvm/lib/Target/X86/X86ISelLowering.h:865 ---
+   845:                       SmallVectorImpl<SDValue> &InVals) const override;
+   846: 
+   847:     SDValue LowerReturn(SDValue Chain, CallingConv::ID CallConv, bool isVarArg,
+   848:                         const SmallVectorImpl<ISD::OutputArg> &Outs,
+   849:                         const SmallVectorImpl<SDValue> &OutVals,
+   850:                         const SDLoc &dl, SelectionDAG &DAG) const override;
+   851: 
+   852:     bool supportSplitCSR(MachineFunction *MF) const override {
+   853:       return MF->getFunction().getCallingConv() == CallingConv::CXX_FAST_TLS &&
+   854:           MF->getFunction().hasFnAttribute(Attribute::NoUnwind);
+   855:     }
+   856:     void initializeSplitCSR(MachineBasicBlock *Entry) const override;
+   857:     void insertCopiesSplitCSR(
+   858:       MachineBasicBlock *Entry,
+   859:       const SmallVectorImpl<MachineBasicBlock *> &Exits) const override;
+   860: 
+   861:     bool isUsedByReturnOnly(SDNode *N, SDValue &Chain) const override;
+   862: 
+   863:     bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
+   864: 
+   865:     EVT getTypeForExtReturn(LLVMContext &Context, EVT VT,
+   866:                             ISD::NodeType ExtendKind) const override;
+   867: 
+   868:     bool CanLowerReturn(CallingConv::ID CallConv, MachineFunction &MF,
+   869:                         bool isVarArg,
+   870:                         const SmallVectorImpl<ISD::OutputArg> &Outs,
+   871:                         LLVMContext &Context,
+   872:                         const Type *RetTy) const override;
+   873: 
+   874:     const MCPhysReg *getScratchRegisters(CallingConv::ID CC) const override;
+   875:     ArrayRef<MCPhysReg> getRoundingControlRegisters() const override;
+   876: 
+   877:     TargetLoweringBase::AtomicExpansionKind
+   878:     shouldExpandAtomicLoadInIR(LoadInst *LI) const override;
+   879:     TargetLoweringBase::AtomicExpansionKind
+   880:     shouldExpandAtomicStoreInIR(StoreInst *SI) const override;
+   881:     TargetLoweringBase::AtomicExpansionKind
+   882:     shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const override;
+   883:     TargetLoweringBase::AtomicExpansionKind
+   884:     shouldExpandLogicAtomicRMWInIR(const AtomicRMWInst *AI) const;
+   885:     void emitBitTestAtomicRMWIntrinsic(AtomicRMWInst *AI) const override;
+   886:     void emitCmpArithAtomicRMWIntrinsic(AtomicRMWInst *AI) const override;
+   887: 
+   888:     LoadInst *
+   889:     lowerIdempotentRMWIntoFencedLoad(AtomicRMWInst *AI) const override;
+   890: 
+   891:     bool needsCmpXchgNb(Type *MemType) const;
+   892: 
+   893:     void SetupEntryBlockForSjLj(MachineInstr &MI, MachineBasicBlock *MBB,
+   894:                                 MachineBasicBlock *DispatchBB, int FI) const;
+   895: 
+   896:     // Utility function to emit the low-level va_arg code for X86-64.
+   897:     MachineBasicBlock *
+   898:     EmitVAARGWithCustomInserter(MachineInstr &MI, MachineBasicBlock *MBB) const;
+   899: 
+   900:     /// Utility function to emit the xmm reg save portion of va_start.
+   901:     MachineBasicBlock *EmitLoweredCascadedSelect(MachineInstr &MI1,
+   902:                                                  MachineInstr &MI2,
+   903:                                                  MachineBasicBlock *BB) const;
+   904: 
+   905:     MachineBasicBlock *EmitLoweredSelect(MachineInstr &I,
+   906:                                          MachineBasicBlock *BB) const;
+   907: 
+   908:     MachineBasicBlock *EmitLoweredCatchRet(MachineInstr &MI,
+   909:                                            MachineBasicBlock *BB) const;
+   910: 
+   911:     MachineBasicBlock *EmitLoweredSegAlloca(MachineInstr &MI,
+   912:                                             MachineBasicBlock *BB) const;
+   913: 
+   914:     MachineBasicBlock *EmitLoweredProbedAlloca(MachineInstr &MI,
+   915:                                                MachineBasicBlock *BB) const;
+   916: 
+   917:     MachineBasicBlock *EmitLoweredTLSCall(MachineInstr &MI,
+   918:                                           MachineBasicBlock *BB) const;
+   919: 
+   920:     MachineBasicBlock *EmitLoweredIndirectThunk(MachineInstr &MI,
+   921:                                                 MachineBasicBlock *BB) const;
+   922: 
+   923:     MachineBasicBlock *emitEHSjLjSetJmp(MachineInstr &MI,
+   924:                                         MachineBasicBlock *MBB) const;
+   925: 
+   926:     void emitSetJmpShadowStackFix(MachineInstr &MI,
+   927:                                   MachineBasicBlock *MBB) const;
+   928: 
+   929:     MachineBasicBlock *emitEHSjLjLongJmp(MachineInstr &MI,
+--- llvm/include/llvm/CodeGen/TargetLowering.h:5084 ---
+  5064:   /// call. This is used by optimization passes to determine if it's profitable
+  5065:   /// to duplicate return instructions to enable tailcall optimization.
+  5066:   virtual bool mayBeEmittedAsTailCall(const CallInst *) const {
+  5067:     return false;
+  5068:   }
+  5069: 
+  5070:   /// Return the register ID of the name passed in. Used by named register
+  5071:   /// global variables extension. There is no target-independent behaviour
+  5072:   /// so the default action is to bail.
+  5073:   virtual Register getRegisterByName(const char* RegName, LLT Ty,
+  5074:                                      const MachineFunction &MF) const {
+  5075:     report_fatal_error("Named registers not implemented for this target");
+  5076:   }
+  5077: 
+  5078:   /// Return the type that should be used to zero or sign extend a
+  5079:   /// zeroext/signext integer return value.  FIXME: Some C calling conventions
+  5080:   /// require the return type to be promoted, but this is not true all the time,
+  5081:   /// e.g. i1/i8/i16 on x86/x86_64. It is also not necessary for non-C calling
+  5082:   /// conventions. The frontend should handle this and include all of the
+  5083:   /// necessary information.
+  5084:   virtual EVT getTypeForExtReturn(LLVMContext &Context, EVT VT,
+  5085:                                        ISD::NodeType /*ExtendKind*/) const {
+  5086:     EVT MinVT = getRegisterType(MVT::i32);
+  5087:     return VT.bitsLT(MinVT) ? MinVT : VT;
+  5088:   }
+  5089: 
+  5090:   /// For some targets, an LLVM struct type must be broken down into multiple
+  5091:   /// simple types, but the calling convention specifies that the entire struct
+  5092:   /// must be passed in a block of consecutive registers.
+  5093:   virtual bool
+  5094:   functionArgumentNeedsConsecutiveRegisters(Type *Ty, CallingConv::ID CallConv,
+  5095:                                             bool isVarArg,
+  5096:                                             const DataLayout &DL) const {
+  5097:     return false;
+  5098:   }
+  5099: 
+  5100:   /// For most targets, an LLVM type must be broken down into multiple
+  5101:   /// smaller types. Usually the halves are ordered according to the endianness
+  5102:   /// but for some platform that would break. So this method will default to
+  5103:   /// matching the endianness but can be overridden.
+  5104:   virtual bool
+  5105:   shouldSplitFunctionArgumentsAsLittleEndian(const DataLayout &DL) const {
+  5106:     return DL.isLittleEndian();
+  5107:   }
+  5108: 
+  5109:   /// Returns a 0 terminated array of registers that can be safely used as
+  5110:   /// scratch registers.
+  5111:   virtual const MCPhysReg *getScratchRegisters(CallingConv::ID CC) const {
+  5112:     return nullptr;
+  5113:   }
+  5114: 
+  5115:   /// Returns a 0 terminated array of rounding control registers that can be
+  5116:   /// attached into strict FP call.
+  5117:   virtual ArrayRef<MCPhysReg> getRoundingControlRegisters() const {
+  5118:     return ArrayRef<MCPhysReg>();
+  5119:   }
+  5120: 
+  5121:   /// This callback is used to prepare for a volatile or atomic load.
+  5122:   /// It takes a chain node as input and returns the chain for the load itself.
+  5123:   ///
+  5124:   /// Having a callback like this is necessary for targets like SystemZ,
+  5125:   /// which allows a CPU to reuse the result of a previous load indefinitely,
+  5126:   /// even if a cache-coherent store is performed by another CPU.  The default
+  5127:   /// implementation does nothing.
+  5128:   virtual SDValue prepareVolatileOrAtomicLoad(SDValue Chain, const SDLoc &DL,
+  5129:                                               SelectionDAG &DAG) const {
+  5130:     return Chain;
+  5131:   }
+  5132: 
+  5133:   /// This callback is invoked by the type legalizer to legalize nodes with an
+  5134:   /// illegal operand type but legal result types.  It replaces the
+  5135:   /// LowerOperation callback in the type Legalizer.  The reason we can not do
+  5136:   /// away with LowerOperation entirely is that LegalizeDAG isn't yet ready to
+  5137:   /// use this callback.
+  5138:   ///
+  5139:   /// TODO: Consider merging with ReplaceNodeResults.
+  5140:   ///
+  5141:   /// The target places new result values for the node in Results (their number
+  5142:   /// and types must exactly match those of the original return values of
+  5143:   /// the node), or leaves Results empty, which indicates that the node is not
+  5144:   /// to be custom lowered after all.
+  5145:   /// The default implementation calls LowerOperation.
+  5146:   virtual void LowerOperationWrapper(SDNode *N,
+  5147:                                      SmallVectorImpl<SDValue> &Results,
+  5148:                                      SelectionDAG &DAG) const;
+--- llvm/lib/CodeGen/TargetLoweringBase.cpp:2101 ---
+  2081: /// TODO: Move this out of TargetLowering.cpp.
+  2082: void llvm::GetReturnInfo(CallingConv::ID CC, Type *ReturnType,
+  2083:                          AttributeList attr,
+  2084:                          SmallVectorImpl<ISD::OutputArg> &Outs,
+  2085:                          const TargetLowering &TLI, const DataLayout &DL) {
+  2086:   SmallVector<Type *, 4> Types;
+  2087:   ComputeValueTypes(DL, ReturnType, Types);
+  2088:   unsigned NumValues = Types.size();
+  2089:   if (NumValues == 0) return;
+  2090: 
+  2091:   for (Type *Ty : Types) {
+  2092:     EVT VT = TLI.getValueType(DL, Ty);
+  2093:     ISD::NodeType ExtendKind = ISD::ANY_EXTEND;
+  2094: 
+  2095:     if (attr.hasRetAttr(Attribute::SExt))
+  2096:       ExtendKind = ISD::SIGN_EXTEND;
+  2097:     else if (attr.hasRetAttr(Attribute::ZExt))
+  2098:       ExtendKind = ISD::ZERO_EXTEND;
+  2099: 
+  2100:     if (ExtendKind != ISD::ANY_EXTEND && VT.isInteger())
+  2101:       VT = TLI.getTypeForExtReturn(ReturnType->getContext(), VT, ExtendKind);
+  2102: 
+  2103:     unsigned NumParts =
+  2104:         TLI.getNumRegistersForCallingConv(ReturnType->getContext(), CC, VT);
+  2105:     MVT PartVT =
+  2106:         TLI.getRegisterTypeForCallingConv(ReturnType->getContext(), CC, VT);
+  2107: 
+  2108:     // 'inreg' on function refers to return value
+  2109:     ISD::ArgFlagsTy Flags = ISD::ArgFlagsTy();
+  2110:     if (attr.hasRetAttr(Attribute::InReg))
+  2111:       Flags.setInReg();
+  2112: 
+  2113:     // Propagate extension type if any
+  2114:     if (attr.hasRetAttr(Attribute::SExt))
+  2115:       Flags.setSExt();
+  2116:     else if (attr.hasRetAttr(Attribute::ZExt))
+  2117:       Flags.setZExt();
+  2118: 
+  2119:     for (unsigned i = 0; i < NumParts; ++i)
+  2120:       Outs.push_back(ISD::OutputArg(Flags, PartVT, VT, Ty, 0, 0));
+  2121:   }
+  2122: }
+  2123: 
+  2124: Align TargetLoweringBase::getByValTypeAlignment(Type *Ty,
+  2125:                                                 const DataLayout &DL) const {
+  2126:   return DL.getABITypeAlign(Ty);
+  2127: }
+  2128: 
+  2129: bool TargetLoweringBase::allowsMemoryAccessForAlignment(
+  2130:     LLVMContext &Context, const DataLayout &DL, EVT VT, unsigned AddrSpace,
+  2131:     Align Alignment, MachineMemOperand::Flags Flags, unsigned *Fast) const {
+  2132:   // Check if the specified alignment is sufficient based on the data layout.
+  2133:   // TODO: While using the data layout works in practice, a better solution
+  2134:   // would be to implement this check directly (make this a virtual function).
+  2135:   // For example, the ABI alignment may change based on software platform while
+  2136:   // this function should only be affected by hardware implementation.
+  2137:   Type *Ty = VT.getTypeForEVT(Context);
+  2138:   if (VT.isZeroSized() || Alignment >= DL.getABITypeAlign(Ty)) {
+  2139:     // Assume that an access that meets the ABI-specified alignment is fast.
+  2140:     if (Fast != nullptr)
+  2141:       *Fast = 1;
+  2142:     return true;
+  2143:   }
+  2144: 
+  2145:   // This is a misaligned access.
+  2146:   return allowsMisalignedMemoryAccesses(VT, AddrSpace, Alignment, Flags, Fast);
+  2147: }
+  2148: 
+  2149: bool TargetLoweringBase::allowsMemoryAccessForAlignment(
+  2150:     LLVMContext &Context, const DataLayout &DL, EVT VT,
+  2151:     const MachineMemOperand &MMO, unsigned *Fast) const {
+  2152:   return allowsMemoryAccessForAlignment(Context, DL, VT, MMO.getAddrSpace(),
+  2153:                                         MMO.getAlign(), MMO.getFlags(), Fast);
+  2154: }
+  2155: 
+  2156: bool TargetLoweringBase::allowsMemoryAccess(LLVMContext &Context,
+  2157:                                             const DataLayout &DL, EVT VT,
+  2158:                                             unsigned AddrSpace, Align Alignment,
+  2159:                                             MachineMemOperand::Flags Flags,
+  2160:                                             unsigned *Fast) const {
+  2161:   return allowsMemoryAccessForAlignment(Context, DL, VT, AddrSpace, Alignment,
+  2162:                                         Flags, Fast);
+  2163: }
+  2164: 
+  2165: bool TargetLoweringBase::allowsMemoryAccess(LLVMContext &Context,
+--- llvm/lib/CodeGen/SelectionDAG/SelectionDAGBuilder.cpp:2276 ---
+  2256: 
+  2257:       const Function *F = I.getParent()->getParent();
+  2258: 
+  2259:       bool NeedsRegBlock = TLI.functionArgumentNeedsConsecutiveRegisters(
+  2260:           I.getOperand(0)->getType(), F->getCallingConv(),
+  2261:           /*IsVarArg*/ false, DL);
+  2262: 
+  2263:       ISD::NodeType ExtendKind = ISD::ANY_EXTEND;
+  2264:       if (F->getAttributes().hasRetAttr(Attribute::SExt))
+  2265:         ExtendKind = ISD::SIGN_EXTEND;
+  2266:       else if (F->getAttributes().hasRetAttr(Attribute::ZExt))
+  2267:         ExtendKind = ISD::ZERO_EXTEND;
+  2268: 
+  2269:       LLVMContext &Context = F->getContext();
+  2270:       bool RetInReg = F->getAttributes().hasRetAttr(Attribute::InReg);
+  2271: 
+  2272:       for (unsigned j = 0; j != NumValues; ++j) {
+  2273:         EVT VT = TLI.getValueType(DL, Types[j]);
+  2274: 
+  2275:         if (ExtendKind != ISD::ANY_EXTEND && VT.isInteger())
+  2276:           VT = TLI.getTypeForExtReturn(Context, VT, ExtendKind);
+  2277: 
+  2278:         CallingConv::ID CC = F->getCallingConv();
+  2279: 
+  2280:         unsigned NumParts = TLI.getNumRegistersForCallingConv(Context, CC, VT);
+  2281:         MVT PartVT = TLI.getRegisterTypeForCallingConv(Context, CC, VT);
+  2282:         SmallVector<SDValue, 4> Parts(NumParts);
+  2283:         getCopyToParts(DAG, getCurSDLoc(),
+  2284:                        SDValue(RetOp.getNode(), RetOp.getResNo() + j),
+  2285:                        &Parts[0], NumParts, PartVT, &I, CC, ExtendKind);
+  2286: 
+  2287:         // 'inreg' on function refers to return value
+  2288:         ISD::ArgFlagsTy Flags = ISD::ArgFlagsTy();
+  2289:         if (RetInReg)
+  2290:           Flags.setInReg();
+  2291: 
+  2292:         if (I.getOperand(0)->getType()->isPointerTy()) {
+  2293:           Flags.setPointer();
+  2294:           Flags.setPointerAddrSpace(
+  2295:               cast<PointerType>(I.getOperand(0)->getType())->getAddressSpace());
+  2296:         }
+  2297: 
+  2298:         if (NeedsRegBlock) {
+  2299:           Flags.setInConsecutiveRegs();
+  2300:           if (j == NumValues - 1)
+  2301:             Flags.setInConsecutiveRegsLast();
+  2302:         }
+  2303: 
+  2304:         // Propagate extension type if any
+  2305:         if (ExtendKind == ISD::SIGN_EXTEND)
+  2306:           Flags.setSExt();
+  2307:         else if (ExtendKind == ISD::ZERO_EXTEND)
+  2308:           Flags.setZExt();
+  2309:         else if (F->getAttributes().hasRetAttr(Attribute::NoExt))
+  2310:           Flags.setNoExt();
+  2311: 
+  2312:         for (unsigned i = 0; i < NumParts; ++i) {
+  2313:           Outs.push_back(ISD::OutputArg(Flags,
+  2314:                                         Parts[i].getValueType().getSimpleVT(),
+  2315:                                         VT, Types[j], 0, 0));
+  2316:           OutVals.push_back(Parts[i]);
+  2317:         }
+  2318:       }
+  2319:     }
+  2320:   }
+  2321: 
+  2322:   // Push in swifterror virtual register as the last element of Outs. This makes
+  2323:   // sure swifterror virtual register will be returned in the swifterror
+  2324:   // physical register.
+  2325:   const Function *F = I.getParent()->getParent();
+  2326:   if (TLI.supportSwiftError() &&
+  2327:       F->getAttributes().hasAttrSomewhere(Attribute::SwiftError)) {
+  2328:     assert(SwiftError.getFunctionArg() && "Need a swift error argument");
+  2329:     ISD::ArgFlagsTy Flags = ISD::ArgFlagsTy();
+  2330:     Flags.setSwiftError();
+  2331:     Outs.push_back(ISD::OutputArg(Flags, /*vt=*/TLI.getPointerTy(DL),
+  2332:                                   /*argvt=*/EVT(TLI.getPointerTy(DL)),
+  2333:                                   PointerType::getUnqual(*DAG.getContext()),
+  2334:                                   /*origidx=*/1, /*partOffs=*/0));
+  2335:     // Create SDNode for the swifterror virtual register.
+  2336:     OutVals.push_back(
+  2337:         DAG.getRegister(SwiftError.getOrCreateVRegUseAt(
+  2338:                             &I, FuncInfo.MBB, SwiftError.getFunctionArg()),
+  2339:                         EVT(TLI.getPointerTy(DL))));
+  2340:   }
+
+===== getTypeForExtArgOrReturn =====
+
+===== forwardMustTailParameters =====
+--- llvm/lib/Target/X86/X86ISelLoweringCall.cpp:1535 ---
+  1515: /// This is a helper class for lowering variable arguments parameters.
+  1516: class VarArgsLoweringHelper {
+  1517: public:
+  1518:   VarArgsLoweringHelper(X86MachineFunctionInfo *FuncInfo, const SDLoc &Loc,
+  1519:                         SelectionDAG &DAG, const X86Subtarget &Subtarget,
+  1520:                         CallingConv::ID CallConv, CCState &CCInfo)
+  1521:       : FuncInfo(FuncInfo), DL(Loc), DAG(DAG), Subtarget(Subtarget),
+  1522:         TheMachineFunction(DAG.getMachineFunction()),
+  1523:         TheFunction(TheMachineFunction.getFunction()),
+  1524:         FrameInfo(TheMachineFunction.getFrameInfo()),
+  1525:         FrameLowering(*Subtarget.getFrameLowering()),
+  1526:         TargLowering(DAG.getTargetLoweringInfo()), CallConv(CallConv),
+  1527:         CCInfo(CCInfo) {}
+  1528: 
+  1529:   // Lower variable arguments parameters.
+  1530:   void lowerVarArgsParameters(SDValue &Chain, unsigned StackSize);
+  1531: 
+  1532: private:
+  1533:   void createVarArgAreaAndStoreRegisters(SDValue &Chain, unsigned StackSize);
+  1534: 
+  1535:   void forwardMustTailParameters(SDValue &Chain);
+  1536: 
+  1537:   bool is64Bit() const { return Subtarget.is64Bit(); }
+  1538:   bool isWin64() const { return Subtarget.isCallingConvWin64(CallConv); }
+  1539: 
+  1540:   X86MachineFunctionInfo *FuncInfo;
+  1541:   const SDLoc &DL;
+  1542:   SelectionDAG &DAG;
+  1543:   const X86Subtarget &Subtarget;
+  1544:   MachineFunction &TheMachineFunction;
+  1545:   const Function &TheFunction;
+  1546:   MachineFrameInfo &FrameInfo;
+  1547:   const TargetFrameLowering &FrameLowering;
+  1548:   const TargetLowering &TargLowering;
+  1549:   CallingConv::ID CallConv;
+  1550:   CCState &CCInfo;
+  1551: };
+  1552: } // namespace
+  1553: 
+  1554: void VarArgsLoweringHelper::createVarArgAreaAndStoreRegisters(
+  1555:     SDValue &Chain, unsigned StackSize) {
+  1556:   // If the function takes variable number of arguments, make a frame index for
+  1557:   // the start of the first vararg value... for expansion of llvm.va_start. We
+  1558:   // can skip this if there are no va_start calls.
+  1559:   if (is64Bit() || (CallConv != CallingConv::X86_FastCall &&
+  1560:                     CallConv != CallingConv::X86_ThisCall)) {
+  1561:     FuncInfo->setVarArgsFrameIndex(
+  1562:         FrameInfo.CreateFixedObject(1, StackSize, true));
+  1563:   }
+  1564: 
+  1565:   // 64-bit calling conventions support varargs and register parameters, so we
+  1566:   // have to do extra work to spill them in the prologue.
+  1567:   if (is64Bit()) {
+  1568:     // Find the first unallocated argument registers.
+  1569:     ArrayRef<MCPhysReg> ArgGPRs = get64BitArgumentGPRs(CallConv, Subtarget);
+  1570:     ArrayRef<MCPhysReg> ArgXMMs =
+  1571:         get64BitArgumentXMMs(TheMachineFunction, CallConv, Subtarget);
+  1572:     unsigned NumIntRegs = CCInfo.getFirstUnallocated(ArgGPRs);
+  1573:     unsigned NumXMMRegs = CCInfo.getFirstUnallocated(ArgXMMs);
+  1574: 
+  1575:     assert(!(NumXMMRegs && !Subtarget.hasSSE1()) &&
+  1576:            "SSE register cannot be used when SSE is disabled!");
+  1577: 
+  1578:     if (isWin64()) {
+  1579:       // Get to the caller-allocated home save location.  Add 8 to account
+  1580:       // for the return address.
+  1581:       int HomeOffset = FrameLowering.getOffsetOfLocalArea() + 8;
+  1582:       FuncInfo->setRegSaveFrameIndex(
+  1583:           FrameInfo.CreateFixedObject(1, NumIntRegs * 8 + HomeOffset, false));
+  1584:       // Fixup to set vararg frame on shadow area (4 x i64).
+  1585:       if (NumIntRegs < 4)
+  1586:         FuncInfo->setVarArgsFrameIndex(FuncInfo->getRegSaveFrameIndex());
+  1587:     } else {
+  1588:       // For X86-64, if there are vararg parameters that are passed via
+  1589:       // registers, then we must store them to their spots on the stack so
+  1590:       // they may be loaded by dereferencing the result of va_next.
+  1591:       FuncInfo->setVarArgsGPOffset(NumIntRegs * 8);
+  1592:       FuncInfo->setVarArgsFPOffset(ArgGPRs.size() * 8 + NumXMMRegs * 16);
+  1593:       FuncInfo->setRegSaveFrameIndex(FrameInfo.CreateStackObject(
+  1594:           ArgGPRs.size() * 8 + ArgXMMs.size() * 16, Align(16), false));
+  1595:     }
+  1596: 
+  1597:     SmallVector<SDValue, 6>
+  1598:         LiveGPRs; // list of SDValue for GPR registers keeping live input value
+  1599:     SmallVector<SDValue, 8> LiveXMMRegs; // list of SDValue for XMM registers
+--- llvm/lib/Target/X86/X86ISelLoweringCall.cpp:1666 ---
+  1646:       SaveXMMOps.push_back(RSFIN);
+  1647:       SaveXMMOps.push_back(
+  1648:           DAG.getTargetConstant(FuncInfo->getVarArgsFPOffset(), DL, MVT::i32));
+  1649:       llvm::append_range(SaveXMMOps, LiveXMMRegs);
+  1650:       MachineMemOperand *StoreMMO =
+  1651:           DAG.getMachineFunction().getMachineMemOperand(
+  1652:               MachinePointerInfo::getFixedStack(
+  1653:                   DAG.getMachineFunction(), FuncInfo->getRegSaveFrameIndex(),
+  1654:                   Offset),
+  1655:               MachineMemOperand::MOStore, 128, Align(16));
+  1656:       MemOps.push_back(DAG.getMemIntrinsicNode(X86ISD::VASTART_SAVE_XMM_REGS,
+  1657:                                                DL, DAG.getVTList(MVT::Other),
+  1658:                                                SaveXMMOps, MVT::i8, StoreMMO));
+  1659:     }
+  1660: 
+  1661:     if (!MemOps.empty())
+  1662:       Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOps);
+  1663:   }
+  1664: }
+  1665: 
+  1666: void VarArgsLoweringHelper::forwardMustTailParameters(SDValue &Chain) {
+  1667:   // Find the largest legal vector type.
+  1668:   MVT VecVT = MVT::Other;
+  1669:   // FIXME: Only some x86_32 calling conventions support AVX512.
+  1670:   if (Subtarget.useAVX512Regs() &&
+  1671:       (is64Bit() || (CallConv == CallingConv::X86_VectorCall ||
+  1672:                      CallConv == CallingConv::Intel_OCL_BI)))
+  1673:     VecVT = MVT::v16f32;
+  1674:   else if (Subtarget.hasAVX())
+  1675:     VecVT = MVT::v8f32;
+  1676:   else if (Subtarget.hasSSE2())
+  1677:     VecVT = MVT::v4f32;
+  1678: 
+  1679:   // We forward some GPRs and some vector types.
+  1680:   SmallVector<MVT, 2> RegParmTypes;
+  1681:   MVT IntVT = is64Bit() ? MVT::i64 : MVT::i32;
+  1682:   RegParmTypes.push_back(IntVT);
+  1683:   if (VecVT != MVT::Other)
+  1684:     RegParmTypes.push_back(VecVT);
+  1685: 
+  1686:   // Compute the set of forwarded registers. The rest are scratch.
+  1687:   SmallVectorImpl<ForwardedRegister> &Forwards =
+  1688:       FuncInfo->getForwardedMustTailRegParms();
+  1689:   CCInfo.analyzeMustTailForwardedRegisters(Forwards, RegParmTypes, CC_X86);
+  1690: 
+  1691:   // Forward AL for SysV x86_64 targets, since it is used for varargs.
+  1692:   if (is64Bit() && !isWin64() && !CCInfo.isAllocated(X86::AL)) {
+  1693:     Register ALVReg = TheMachineFunction.addLiveIn(X86::AL, &X86::GR8RegClass);
+  1694:     Forwards.push_back(ForwardedRegister(ALVReg, X86::AL, MVT::i8));
+  1695:   }
+  1696: 
+  1697:   // Copy all forwards from physical to virtual registers.
+  1698:   for (ForwardedRegister &FR : Forwards) {
+  1699:     // FIXME: Can we use a less constrained schedule?
+  1700:     SDValue RegVal = DAG.getCopyFromReg(Chain, DL, FR.VReg, FR.VT);
+  1701:     FR.VReg = TheMachineFunction.getRegInfo().createVirtualRegister(
+  1702:         TargLowering.getRegClassFor(FR.VT));
+  1703:     Chain = DAG.getCopyToReg(Chain, DL, FR.VReg, RegVal);
+  1704:   }
+  1705: }
+  1706: 
+  1707: void VarArgsLoweringHelper::lowerVarArgsParameters(SDValue &Chain,
+  1708:                                                    unsigned StackSize) {
+  1709:   // Set FrameIndex to the 0xAAAAAAA value to mark unset state.
+  1710:   // If necessary, it would be set into the correct value later.
+  1711:   FuncInfo->setVarArgsFrameIndex(0xAAAAAAA);
+  1712:   FuncInfo->setRegSaveFrameIndex(0xAAAAAAA);
+  1713: 
+  1714:   if (FrameInfo.hasVAStart())
+  1715:     createVarArgAreaAndStoreRegisters(Chain, StackSize);
+  1716: 
+  1717:   if (FrameInfo.hasMustTailInVarArgFunc())
+  1718:     forwardMustTailParameters(Chain);
+  1719: }
+  1720: 
+  1721: SDValue X86TargetLowering::LowerFormalArguments(
+  1722:     SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
+  1723:     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
+  1724:     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  1725:   MachineFunction &MF = DAG.getMachineFunction();
+  1726:   X86MachineFunctionInfo *FuncInfo = MF.getInfo<X86MachineFunctionInfo>();
+  1727: 
+  1728:   const Function &F = MF.getFunction();
+  1729:   if (F.hasExternalLinkage() && Subtarget.isTargetCygMing() &&
+  1730:       F.getName() == "main")
+--- llvm/lib/Target/X86/X86ISelLoweringCall.cpp:1718 ---
+  1698:   for (ForwardedRegister &FR : Forwards) {
+  1699:     // FIXME: Can we use a less constrained schedule?
+  1700:     SDValue RegVal = DAG.getCopyFromReg(Chain, DL, FR.VReg, FR.VT);
+  1701:     FR.VReg = TheMachineFunction.getRegInfo().createVirtualRegister(
+  1702:         TargLowering.getRegClassFor(FR.VT));
+  1703:     Chain = DAG.getCopyToReg(Chain, DL, FR.VReg, RegVal);
+  1704:   }
+  1705: }
+  1706: 
+  1707: void VarArgsLoweringHelper::lowerVarArgsParameters(SDValue &Chain,
+  1708:                                                    unsigned StackSize) {
+  1709:   // Set FrameIndex to the 0xAAAAAAA value to mark unset state.
+  1710:   // If necessary, it would be set into the correct value later.
+  1711:   FuncInfo->setVarArgsFrameIndex(0xAAAAAAA);
+  1712:   FuncInfo->setRegSaveFrameIndex(0xAAAAAAA);
+  1713: 
+  1714:   if (FrameInfo.hasVAStart())
+  1715:     createVarArgAreaAndStoreRegisters(Chain, StackSize);
+  1716: 
+  1717:   if (FrameInfo.hasMustTailInVarArgFunc())
+  1718:     forwardMustTailParameters(Chain);
+  1719: }
+  1720: 
+  1721: SDValue X86TargetLowering::LowerFormalArguments(
+  1722:     SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
+  1723:     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
+  1724:     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  1725:   MachineFunction &MF = DAG.getMachineFunction();
+  1726:   X86MachineFunctionInfo *FuncInfo = MF.getInfo<X86MachineFunctionInfo>();
+  1727: 
+  1728:   const Function &F = MF.getFunction();
+  1729:   if (F.hasExternalLinkage() && Subtarget.isTargetCygMing() &&
+  1730:       F.getName() == "main")
+  1731:     FuncInfo->setForceFramePointer(true);
+  1732: 
+  1733:   MachineFrameInfo &MFI = MF.getFrameInfo();
+  1734:   bool Is64Bit = Subtarget.is64Bit();
+  1735:   bool IsWin64 = Subtarget.isCallingConvWin64(CallConv);
+  1736: 
+  1737:   assert(
+  1738:       !(IsVarArg && canGuaranteeTCO(CallConv)) &&
+  1739:       "Var args not supported with calling conv' regcall, fastcc, ghc or hipe");
+  1740: 
+  1741:   // Assign locations to all of the incoming arguments.
+  1742:   SmallVector<CCValAssign, 16> ArgLocs;
+  1743:   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
+  1744: 
+  1745:   // Allocate shadow area for Win64.
+  1746:   if (IsWin64)
+  1747:     CCInfo.AllocateStack(32, Align(8));
+  1748: 
+  1749:   // For pascal calling convention, reverse arg order before analysis so that
+  1750:   // the last declared arg gets the lowest stack offset (closest to BP),
+  1751:   // matching L-to-R push order.
+  1752:   if (CallConv == CallingConv::X86_Pascal16) {
+  1753:     SmallVector<ISD::InputArg, 16> ReversedIns(Ins.rbegin(), Ins.rend());
+  1754:     CCInfo.AnalyzeArguments(ReversedIns, CC_X86);
+  1755:     // Reverse ArgLocs back so they correspond to original parameter order.
+  1756:     std::reverse(ArgLocs.begin(), ArgLocs.end());
+  1757:     // Fix up ValNo to match original ordering.
+  1758:     for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I)
+  1759:       ArgLocs[I] = CCValAssign::getMem(I, ArgLocs[I].getValVT(),
+  1760:                                        ArgLocs[I].getLocMemOffset(),
+  1761:                                        ArgLocs[I].getLocVT(),
+  1762:                                        ArgLocs[I].getLocInfo());
+  1763:   } else {
+  1764:     CCInfo.AnalyzeArguments(Ins, CC_X86);
+  1765:   }
+  1766: 
+  1767:   // In vectorcall calling convention a second pass is required for the HVA
+  1768:   // types.
+  1769:   if (CallingConv::X86_VectorCall == CallConv) {
+  1770:     CCInfo.AnalyzeArgumentsSecondPass(Ins, CC_X86);
+  1771:   }
+  1772: 
+  1773:   // The next loop assumes that the locations are in the same order of the
+  1774:   // input arguments.
+  1775:   assert(isSortedByValueNo(ArgLocs) &&
+  1776:          "Argument Location list must be sorted before lowering");
+  1777: 
+  1778:   SDValue ArgValue;
+  1779:   for (unsigned I = 0, InsIndex = 0, E = ArgLocs.size(); I != E;
+  1780:        ++I, ++InsIndex) {
+  1781:     assert(InsIndex < Ins.size() && "Invalid Ins index");
+  1782:     CCValAssign &VA = ArgLocs[I];
+
+===== supportsExtendIntArgs =====
+--- clang/lib/Basic/Targets/X86.h:454 ---
+   434:     // Allow 32-bit only CPUs regardless of 64-bit mode unlike isValidCPUName.
+   435:     // NOTE: gcc rejects 32-bit mtune CPUs in 64-bit mode. But being lenient
+   436:     // since mtune was ignored by clang for so long.
+   437:     return llvm::X86::parseTuneCPU(Name) != llvm::X86::CK_None;
+   438:   }
+   439: 
+   440:   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+   441:   void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override;
+   442: 
+   443:   bool setCPU(const std::string &Name) override {
+   444:     bool Only64Bit = getTriple().getArch() != llvm::Triple::x86 &&
+   445:                      getTriple().getArch() != llvm::Triple::ia16;
+   446:     CPU = llvm::X86::parseArchX86(Name, Only64Bit);
+   447:     return CPU != llvm::X86::CK_None;
+   448:   }
+   449: 
+   450:   llvm::APInt getFMVPriority(ArrayRef<StringRef> Features) const override;
+   451: 
+   452:   bool setFPMath(StringRef Name) override;
+   453: 
+   454:   bool supportsExtendIntArgs() const override {
+   455:     return getTriple().getArch() != llvm::Triple::x86;
+   456:   }
+   457: 
+   458:   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+   459:     // Most of the non-ARM calling conventions are i386 conventions.
+   460:     switch (CC) {
+   461:     case CC_X86ThisCall:
+   462:     case CC_X86FastCall:
+   463:     case CC_X86StdCall:
+   464:     case CC_X86VectorCall:
+   465:     case CC_X86RegCall:
+   466:     case CC_C:
+   467:     case CC_PreserveMost:
+   468:     case CC_Swift:
+   469:     case CC_X86Pascal:
+   470:     case CC_X86WatCall:
+   471:     case CC_IntelOclBicc:
+   472:       return CCCR_OK;
+   473:     case CC_SwiftAsync:
+   474:       return CCCR_Error;
+   475:     case CC_DeviceKernel:
+   476:       return IsOpenCL ? CCCR_OK : CCCR_Warning;
+   477:     default:
+   478:       return CCCR_Warning;
+   479:     }
+   480:   }
+   481: 
+   482:   bool checkArithmeticFenceSupported() const override { return true; }
+   483: 
+   484:   CallingConv getDefaultCallingConv() const override {
+   485:     return CC_C;
+   486:   }
+   487: 
+   488:   bool hasSjLjLowering() const override { return true; }
+   489: 
+   490:   void setSupportedOpenCLOpts() override { supportAllOpenCLOpts(); }
+   491: 
+   492:   uint64_t getPointerWidthV(LangAS AS) const override {
+   493:     unsigned TargetAddrSpace = getTargetAddressSpace(AS);
+   494:     if (TargetAddrSpace == ptr32_sptr || TargetAddrSpace == ptr32_uptr)
+   495:       return 32;
+   496:     if (TargetAddrSpace == ptr64)
+   497:       return 64;
+   498:     return PointerWidth;
+   499:   }
+   500: 
+   501:   uint64_t getPointerAlignV(LangAS AddrSpace) const override {
+   502:     return getPointerWidthV(AddrSpace);
+   503:   }
+   504:   void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
+   505:               const TargetInfo *Aux) override {
+   506:     TargetInfo::adjust(Diags, Opts, Aux);
+   507:     IsOpenCL = Opts.OpenCL;
+   508:   }
+   509: 
+   510: private:
+   511:   bool IsOpenCL = false;
+   512: };
+   513: 
+   514: // X86-32 generic target
+   515: class LLVM_LIBRARY_VISIBILITY X86_32TargetInfo : public X86TargetInfo {
+   516: public:
+   517:   X86_32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   518:       : X86TargetInfo(Triple, Opts) {
+
+===== isSPRegName =====
+--- clang/lib/Basic/Targets/X86.h:286 ---
+   266:     return LongDoubleFormat == &llvm::APFloat::IEEEquad() ? "g" : "e";
+   267:   }
+   268: 
+   269:   LangOptions::FPEvalMethodKind getFPEvalMethod() const override {
+   270:     // X87 evaluates with 80 bits "long double" precision.
+   271:     return SSELevel == NoSSE ? LangOptions::FPEvalMethodKind::FEM_Extended
+   272:                              : LangOptions::FPEvalMethodKind::FEM_Source;
+   273:   }
+   274: 
+   275:   // EvalMethod `source` is not supported for targets with `NoSSE` feature.
+   276:   bool supportSourceEvalMethod() const override { return SSELevel > NoSSE; }
+   277: 
+   278:   ArrayRef<const char *> getGCCRegNames() const override;
+   279: 
+   280:   ArrayRef<TargetInfo::GCCRegAlias> getGCCRegAliases() const override {
+   281:     return {};
+   282:   }
+   283: 
+   284:   ArrayRef<TargetInfo::AddlRegName> getGCCAddlRegNames() const override;
+   285: 
+   286:   bool isSPRegName(StringRef RegName) const override {
+   287:     return RegName == "esp" || RegName == "rsp";
+   288:   }
+   289: 
+   290:   bool supportsCpuSupports() const override { return true; }
+   291:   bool supportsCpuIs() const override { return true; }
+   292:   bool supportsCpuInit() const override { return true; }
+   293: 
+   294:   bool validateCpuSupports(StringRef FeatureStr) const override;
+   295: 
+   296:   bool validateCpuIs(StringRef FeatureStr) const override;
+   297: 
+   298:   bool validateCPUSpecificCPUDispatch(StringRef Name) const override;
+   299: 
+   300:   char CPUSpecificManglingCharacter(StringRef Name) const override;
+   301: 
+   302:   void getCPUSpecificCPUDispatchFeatures(
+   303:       StringRef Name,
+   304:       llvm::SmallVectorImpl<StringRef> &Features) const override;
+   305: 
+   306:   std::optional<unsigned> getCPUCacheLineSize() const override;
+   307: 
+   308:   bool validateAsmConstraint(const char *&Name,
+   309:                              TargetInfo::ConstraintInfo &info) const override;
+   310: 
+   311:   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+   312:                                       bool &HasSizeMismatch) const override {
+   313:     // esp and ebp are the only 32-bit registers the x86 backend can currently
+   314:     // handle.
+   315:     if (RegName == "esp" || RegName == "ebp") {
+   316:       // Check that the register size is 32-bit.
+   317:       HasSizeMismatch = RegSize != 32;
+   318:       return true;
+   319:     }
+   320: 
+   321:     return false;
+   322:   }
+   323: 
+   324:   bool validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+   325:                           StringRef Constraint, unsigned Size) const override;
+   326: 
+   327:   bool validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+   328:                          StringRef Constraint, unsigned Size) const override;
+   329: 
+   330:   bool
+   331:   checkCFProtectionReturnSupported(DiagnosticsEngine &Diags) const override {
+   332:     if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
+   333:       return true;
+   334:     return TargetInfo::checkCFProtectionReturnSupported(Diags);
+   335:   };
+   336: 
+   337:   bool
+   338:   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const override {
+   339:     if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
+   340:       return true;
+   341:     return TargetInfo::checkCFProtectionBranchSupported(Diags);
+   342:   };
+   343: 
+   344:   virtual bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   345:                                    StringRef Constraint, unsigned Size) const;
+   346: 
+   347:   std::string convertConstraint(const char *&Constraint) const override;
+   348:   std::string_view getClobbers() const override {
+   349:     return "~{dirflag},~{fpsr},~{flags}";
+   350:   }
+--- clang/lib/Basic/Targets/PPC.h:360 ---
+   340:       return 3;
+   341:     if (RegNo == 1)
+   342:       return 4;
+   343:     return -1;
+   344:   }
+   345: 
+   346:   bool hasSjLjLowering() const override { return true; }
+   347: 
+   348:   const char *getLongDoubleMangling() const override {
+   349:     if (LongDoubleWidth == 64)
+   350:       return "e";
+   351:     return LongDoubleFormat == &llvm::APFloat::PPCDoubleDouble()
+   352:                ? "g"
+   353:                : "u9__ieee128";
+   354:   }
+   355:   const char *getFloat128Mangling() const override { return "u9__ieee128"; }
+   356:   const char *getIbm128Mangling() const override { return "g"; }
+   357: 
+   358:   bool hasBitIntType() const override { return true; }
+   359: 
+   360:   bool isSPRegName(StringRef RegName) const override {
+   361:     return RegName == "r1" || RegName == "x1";
+   362:   }
+   363: 
+   364:   // We support __builtin_cpu_supports/__builtin_cpu_is on targets that
+   365:   // have Glibc since it is Glibc that provides the HWCAP[2] in the auxv.
+   366:   static constexpr int MINIMUM_AIX_OS_MAJOR = 7;
+   367:   static constexpr int MINIMUM_AIX_OS_MINOR = 2;
+   368:   bool supportsCpuSupports() const override {
+   369:     llvm::Triple Triple = getTriple();
+   370:     // AIX 7.2 is the minimum requirement to support __builtin_cpu_supports().
+   371:     return Triple.isOSGlibc() || Triple.isMusl() ||
+   372:            (Triple.isOSAIX() &&
+   373:             !Triple.isOSVersionLT(MINIMUM_AIX_OS_MAJOR, MINIMUM_AIX_OS_MINOR));
+   374:   }
+   375: 
+   376:   bool supportsCpuIs() const override {
+   377:     llvm::Triple Triple = getTriple();
+   378:     // AIX 7.2 is the minimum requirement to support __builtin_cpu_is().
+   379:     return Triple.isOSGlibc() || Triple.isMusl() ||
+   380:            (Triple.isOSAIX() &&
+   381:             !Triple.isOSVersionLT(MINIMUM_AIX_OS_MAJOR, MINIMUM_AIX_OS_MINOR));
+   382:   }
+   383:   bool validateCpuSupports(StringRef Feature) const override;
+   384:   bool validateCpuIs(StringRef Name) const override;
+   385: };
+   386: 
+   387: class LLVM_LIBRARY_VISIBILITY PPC32TargetInfo : public PPCTargetInfo {
+   388: public:
+   389:   PPC32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   390:       : PPCTargetInfo(Triple, Opts) {
+   391:     resetDataLayout();
+   392: 
+   393:     switch (getTriple().getOS()) {
+   394:     case llvm::Triple::Linux:
+   395:     case llvm::Triple::FreeBSD:
+   396:     case llvm::Triple::NetBSD:
+   397:       SizeType = UnsignedInt;
+   398:       PtrDiffType = SignedInt;
+   399:       IntPtrType = SignedInt;
+   400:       break;
+   401:     case llvm::Triple::AIX:
+   402:       SizeType = UnsignedLong;
+   403:       PtrDiffType = SignedLong;
+   404:       IntPtrType = SignedLong;
+   405:       LongDoubleWidth = 64;
+   406:       LongDoubleAlign = DoubleAlign = 32;
+   407:       LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+   408:       break;
+   409:     default:
+   410:       break;
+   411:     }
+   412: 
+   413:     if (Triple.isOSFreeBSD() || Triple.isOSNetBSD() || Triple.isOSOpenBSD() ||
+   414:         Triple.isMusl()) {
+   415:       LongDoubleWidth = LongDoubleAlign = 64;
+   416:       LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+   417:     }
+   418: 
+   419:     // PPC32 supports atomics up to 4 bytes.
+   420:     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 32;
+   421:   }
+   422: 
+   423:   BuiltinVaListKind getBuiltinVaListKind() const override {
+   424:     // This is the ELF definition
+--- clang/lib/Basic/Targets/SystemZ.h:125 ---
+   105:   }
+   106: 
+   107:   unsigned getMinGlobalAlign(uint64_t Size, bool HasNonWeakDef) const override;
+   108: 
+   109:   bool useFP16ConversionIntrinsics() const override { return false; }
+   110: 
+   111:   void getTargetDefines(const LangOptions &Opts,
+   112:                         MacroBuilder &Builder) const override;
+   113: 
+   114:   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+   115: 
+   116:   ArrayRef<const char *> getGCCRegNames() const override;
+   117: 
+   118:   ArrayRef<TargetInfo::GCCRegAlias> getGCCRegAliases() const override {
+   119:     // No aliases.
+   120:     return {};
+   121:   }
+   122: 
+   123:   ArrayRef<TargetInfo::AddlRegName> getGCCAddlRegNames() const override;
+   124: 
+   125:   bool isSPRegName(StringRef RegName) const override {
+   126:     return RegName == "r15";
+   127:   }
+   128: 
+   129:   bool validateAsmConstraint(const char *&Name,
+   130:                              TargetInfo::ConstraintInfo &info) const override;
+   131: 
+   132:   std::string convertConstraint(const char *&Constraint) const override {
+   133:     switch (Constraint[0]) {
+   134:     case '@': // Flag output operand.
+   135:       if (llvm::StringRef(Constraint) == "@cc") {
+   136:         Constraint += 2;
+   137:         return std::string("{@cc}");
+   138:       }
+   139:       break;
+   140:     case 'p': // Keep 'p' constraint.
+   141:       return std::string("p");
+   142:     case 'Z':
+   143:       switch (Constraint[1]) {
+   144:       case 'Q': // Address with base and unsigned 12-bit displacement
+   145:       case 'R': // Likewise, plus an index
+   146:       case 'S': // Address with base and signed 20-bit displacement
+   147:       case 'T': // Likewise, plus an index
+   148:         // "^" hints llvm that this is a 2 letter constraint.
+   149:         // "Constraint++" is used to promote the string iterator
+   150:         // to the next constraint.
+   151:         return std::string("^") + std::string(Constraint++, 2);
+   152:       default:
+   153:         break;
+   154:       }
+   155:       break;
+   156:     default:
+   157:       break;
+   158:     }
+   159:     return TargetInfo::convertConstraint(Constraint);
+   160:   }
+   161: 
+   162:   std::string_view getClobbers() const override {
+   163:     // FIXME: Is this really right?
+   164:     return "";
+   165:   }
+   166: 
+   167:   BuiltinVaListKind getBuiltinVaListKind() const override {
+   168:     return TargetInfo::SystemZBuiltinVaList;
+   169:   }
+   170: 
+   171:   int getISARevision(StringRef Name) const;
+   172: 
+   173:   bool isValidCPUName(StringRef Name) const override {
+   174:     return getISARevision(Name) != -1;
+   175:   }
+   176: 
+   177:   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+   178: 
+   179:   bool isValidTuneCPUName(StringRef Name) const override {
+   180:     return isValidCPUName(Name);
+   181:   }
+   182: 
+   183:   void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override {
+   184:     fillValidCPUList(Values);
+   185:   }
+   186: 
+   187:   bool setCPU(const std::string &Name) override {
+   188:     ISARevision = getISARevision(Name);
+   189:     return ISARevision != -1;
+--- clang/lib/CodeGen/CGStmt.cpp:3126 ---
+  3106:         Constraints += "!i";
+  3107:       }
+  3108:       Fallthrough = createBasicBlock("asm.fallthrough");
+  3109:     }
+  3110:   }
+  3111: 
+  3112:   bool HasUnwindClobber = false;
+  3113: 
+  3114:   // Clobbers
+  3115:   for (unsigned i = 0, e = S.getNumClobbers(); i != e; i++) {
+  3116:     std::string Clobber = S.getClobber(i);
+  3117: 
+  3118:     if (Clobber == "memory")
+  3119:       ReadOnly = ReadNone = false;
+  3120:     else if (Clobber == "unwind") {
+  3121:       HasUnwindClobber = true;
+  3122:       continue;
+  3123:     } else if (Clobber != "cc") {
+  3124:       Clobber = getTarget().getNormalizedGCCRegisterName(Clobber);
+  3125:       if (CGM.getCodeGenOpts().StackClashProtector &&
+  3126:           getTarget().isSPRegName(Clobber)) {
+  3127:         CGM.getDiags().Report(S.getAsmLoc(),
+  3128:                               diag::warn_stack_clash_protection_inline_asm);
+  3129:       }
+  3130:     }
+  3131: 
+  3132:     if (isa<MSAsmStmt>(&S)) {
+  3133:       if (Clobber == "eax" || Clobber == "edx") {
+  3134:         if (Constraints.find("=&A") != std::string::npos)
+  3135:           continue;
+  3136:         std::string::size_type position1 =
+  3137:             Constraints.find("={" + Clobber + "}");
+  3138:         if (position1 != std::string::npos) {
+  3139:           Constraints.insert(position1 + 1, "&");
+  3140:           continue;
+  3141:         }
+  3142:         std::string::size_type position2 = Constraints.find("=A");
+  3143:         if (position2 != std::string::npos) {
+  3144:           Constraints.insert(position2 + 1, "&");
+  3145:           continue;
+  3146:         }
+  3147:       }
+  3148:     }
+  3149:     if (!Constraints.empty())
+  3150:       Constraints += ',';
+  3151: 
+  3152:     Constraints += "~{";
+  3153:     Constraints += Clobber;
+  3154:     Constraints += '}';
+  3155:   }
+  3156: 
+  3157:   assert(!(HasUnwindClobber && IsGCCAsmGoto) &&
+  3158:          "unwind clobber can't be used with asm goto");
+  3159: 
+  3160:   // Add machine specific clobbers
+  3161:   std::string_view MachineClobbers = getTarget().getClobbers();
+  3162:   if (!MachineClobbers.empty()) {
+  3163:     if (!Constraints.empty())
+  3164:       Constraints += ',';
+  3165:     Constraints += MachineClobbers;
+  3166:   }
+  3167: 
+  3168:   llvm::Type *ResultType;
+  3169:   if (ResultRegTypes.empty())
+  3170:     ResultType = VoidTy;
+  3171:   else if (ResultRegTypes.size() == 1)
+  3172:     ResultType = ResultRegTypes[0];
+  3173:   else
+  3174:     ResultType = llvm::StructType::get(getLLVMContext(), ResultRegTypes);
+  3175: 
+  3176:   llvm::FunctionType *FTy =
+  3177:     llvm::FunctionType::get(ResultType, ArgTypes, false);
+  3178: 
+  3179:   bool HasSideEffect = S.isVolatile() || S.getNumOutputs() == 0;
+  3180: 
+  3181:   llvm::InlineAsm::AsmDialect GnuAsmDialect =
+  3182:       CGM.getCodeGenOpts().getInlineAsmDialect() == CodeGenOptions::IAD_ATT
+  3183:           ? llvm::InlineAsm::AD_ATT
+  3184:           : llvm::InlineAsm::AD_Intel;
+  3185:   llvm::InlineAsm::AsmDialect AsmDialect = isa<MSAsmStmt>(&S) ?
+  3186:     llvm::InlineAsm::AD_Intel : GnuAsmDialect;
+  3187: 
+  3188:   llvm::InlineAsm *IA = llvm::InlineAsm::get(
+  3189:       FTy, AsmString, Constraints, HasSideEffect,
+  3190:       /* IsAlignStack */ false, AsmDialect, HasUnwindClobber);
+
+===== validateGlobalRegisterVariable =====
+--- clang/lib/Basic/Targets/X86.h:311 ---
+   291:   bool supportsCpuIs() const override { return true; }
+   292:   bool supportsCpuInit() const override { return true; }
+   293: 
+   294:   bool validateCpuSupports(StringRef FeatureStr) const override;
+   295: 
+   296:   bool validateCpuIs(StringRef FeatureStr) const override;
+   297: 
+   298:   bool validateCPUSpecificCPUDispatch(StringRef Name) const override;
+   299: 
+   300:   char CPUSpecificManglingCharacter(StringRef Name) const override;
+   301: 
+   302:   void getCPUSpecificCPUDispatchFeatures(
+   303:       StringRef Name,
+   304:       llvm::SmallVectorImpl<StringRef> &Features) const override;
+   305: 
+   306:   std::optional<unsigned> getCPUCacheLineSize() const override;
+   307: 
+   308:   bool validateAsmConstraint(const char *&Name,
+   309:                              TargetInfo::ConstraintInfo &info) const override;
+   310: 
+   311:   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+   312:                                       bool &HasSizeMismatch) const override {
+   313:     // esp and ebp are the only 32-bit registers the x86 backend can currently
+   314:     // handle.
+   315:     if (RegName == "esp" || RegName == "ebp") {
+   316:       // Check that the register size is 32-bit.
+   317:       HasSizeMismatch = RegSize != 32;
+   318:       return true;
+   319:     }
+   320: 
+   321:     return false;
+   322:   }
+   323: 
+   324:   bool validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+   325:                           StringRef Constraint, unsigned Size) const override;
+   326: 
+   327:   bool validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+   328:                          StringRef Constraint, unsigned Size) const override;
+   329: 
+   330:   bool
+   331:   checkCFProtectionReturnSupported(DiagnosticsEngine &Diags) const override {
+   332:     if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
+   333:       return true;
+   334:     return TargetInfo::checkCFProtectionReturnSupported(Diags);
+   335:   };
+   336: 
+   337:   bool
+   338:   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const override {
+   339:     if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
+   340:       return true;
+   341:     return TargetInfo::checkCFProtectionBranchSupported(Diags);
+   342:   };
+   343: 
+   344:   virtual bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   345:                                    StringRef Constraint, unsigned Size) const;
+   346: 
+   347:   std::string convertConstraint(const char *&Constraint) const override;
+   348:   std::string_view getClobbers() const override {
+   349:     return "~{dirflag},~{fpsr},~{flags}";
+   350:   }
+   351: 
+   352:   StringRef getConstraintRegister(StringRef Constraint,
+   353:                                   StringRef Expression) const override {
+   354:     StringRef::iterator I, E;
+   355:     for (I = Constraint.begin(), E = Constraint.end(); I != E; ++I) {
+   356:       if (isalpha(*I) || *I == '@')
+   357:         break;
+   358:     }
+   359:     if (I == E)
+   360:       return "";
+   361:     switch (*I) {
+   362:     // For the register constraints, return the matching register name
+   363:     case 'a':
+   364:       return "ax";
+   365:     case 'b':
+   366:       return "bx";
+   367:     case 'c':
+   368:       return "cx";
+   369:     case 'd':
+   370:       return "dx";
+   371:     case 'S':
+   372:       return "si";
+   373:     case 'D':
+   374:       return "di";
+   375:     // In case the constraint is 'r' we need to return Expression
+--- clang/lib/Basic/Targets/X86.h:863 ---
+   843:     case CC_X86RegCall:
+   844:       return CCCR_OK;
+   845:     case CC_DeviceKernel:
+   846:       return IsOpenCL ? CCCR_OK : CCCR_Warning;
+   847:     default:
+   848:       return CCCR_Warning;
+   849:     }
+   850:   }
+   851: 
+   852:   CallingConv getDefaultCallingConv() const override {
+   853:     return CC_C;
+   854:   }
+   855: 
+   856:   // for x32 we need it here explicitly
+   857:   bool hasInt128Type() const override { return true; }
+   858: 
+   859:   unsigned getUnwindWordWidth() const override { return 64; }
+   860: 
+   861:   unsigned getRegisterWidth() const override { return 64; }
+   862: 
+   863:   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+   864:                                       bool &HasSizeMismatch) const override {
+   865:     // rsp and rbp are the only 64-bit registers the x86 backend can currently
+   866:     // handle.
+   867:     if (RegName == "rsp" || RegName == "rbp") {
+   868:       // Check that the register size is 64-bit.
+   869:       HasSizeMismatch = RegSize != 64;
+   870:       return true;
+   871:     }
+   872: 
+   873:     // -ffixed-r8 through -ffixed-r31 are lowered to reserve-r8 through
+   874:     // reserve-r31 target features, so canonicalize subregister spellings
+   875:     // like r15d/r15w/r15b back to the corresponding 64-bit register first.
+   876:     StringRef Reg64 = RegName;
+   877:     if (Reg64.back() == 'd' || Reg64.back() == 'w' || Reg64.back() == 'b') {
+   878:       Reg64 = Reg64.substr(0, Reg64.size() - 1);
+   879:     }
+   880:     if (getTargetOpts().FeatureMap.lookup(("reserve-" + Reg64).str()))
+   881:       return true;
+   882: 
+   883:     // Check if the register is a 32-bit register the backend can handle.
+   884:     return X86TargetInfo::validateGlobalRegisterVariable(RegName, RegSize,
+   885:                                                          HasSizeMismatch);
+   886:   }
+   887:   void setMaxAtomicWidth() override {
+   888:     if (hasFeature("cx16"))
+   889:       MaxAtomicInlineWidth = 128;
+   890:   }
+   891: 
+   892:   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+   893: 
+   894:   bool hasBitIntType() const override { return true; }
+   895:   size_t getMaxBitIntWidth() const override {
+   896:     return llvm::IntegerType::MAX_INT_BITS;
+   897:   }
+   898: 
+   899:   void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
+   900:               const TargetInfo *Aux) override {
+   901:     TargetInfo::adjust(Diags, Opts, Aux);
+   902:     IsOpenCL = Opts.OpenCL;
+   903:   }
+   904: 
+   905: private:
+   906:   bool IsOpenCL = false;
+   907: };
+   908: 
+   909: // x86-64 UEFI target
+   910: class LLVM_LIBRARY_VISIBILITY UEFIX86_64TargetInfo
+   911:     : public UEFITargetInfo<X86_64TargetInfo> {
+   912: public:
+   913:   UEFIX86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   914:       : UEFITargetInfo<X86_64TargetInfo>(Triple, Opts) {
+   915:     // The UEFI spec does not mandate specific C++ ABI, integer widths, or
+   916:     // alignment. We are setting these defaults to match the Windows target as
+   917:     // it is the only way to build EFI applications with Clang/LLVM today. We
+   918:     // intend to offer flexibility by supporting choices that are not default in
+   919:     // Windows target in the future.
+   920:     this->TheCXXABI.set(TargetCXXABI::Microsoft);
+   921:     LongWidth = LongAlign = 32;
+   922:     DoubleAlign = LongLongAlign = 64;
+   923:     LongDoubleWidth = LongDoubleAlign = 64;
+   924:     LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+   925:     IntMaxType = SignedLongLong;
+   926:     Int64Type = SignedLongLong;
+   927:     SizeType = UnsignedLongLong;
+--- clang/lib/Basic/Targets/X86.h:884 ---
+   864:                                       bool &HasSizeMismatch) const override {
+   865:     // rsp and rbp are the only 64-bit registers the x86 backend can currently
+   866:     // handle.
+   867:     if (RegName == "rsp" || RegName == "rbp") {
+   868:       // Check that the register size is 64-bit.
+   869:       HasSizeMismatch = RegSize != 64;
+   870:       return true;
+   871:     }
+   872: 
+   873:     // -ffixed-r8 through -ffixed-r31 are lowered to reserve-r8 through
+   874:     // reserve-r31 target features, so canonicalize subregister spellings
+   875:     // like r15d/r15w/r15b back to the corresponding 64-bit register first.
+   876:     StringRef Reg64 = RegName;
+   877:     if (Reg64.back() == 'd' || Reg64.back() == 'w' || Reg64.back() == 'b') {
+   878:       Reg64 = Reg64.substr(0, Reg64.size() - 1);
+   879:     }
+   880:     if (getTargetOpts().FeatureMap.lookup(("reserve-" + Reg64).str()))
+   881:       return true;
+   882: 
+   883:     // Check if the register is a 32-bit register the backend can handle.
+   884:     return X86TargetInfo::validateGlobalRegisterVariable(RegName, RegSize,
+   885:                                                          HasSizeMismatch);
+   886:   }
+   887:   void setMaxAtomicWidth() override {
+   888:     if (hasFeature("cx16"))
+   889:       MaxAtomicInlineWidth = 128;
+   890:   }
+   891: 
+   892:   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+   893: 
+   894:   bool hasBitIntType() const override { return true; }
+   895:   size_t getMaxBitIntWidth() const override {
+   896:     return llvm::IntegerType::MAX_INT_BITS;
+   897:   }
+   898: 
+   899:   void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
+   900:               const TargetInfo *Aux) override {
+   901:     TargetInfo::adjust(Diags, Opts, Aux);
+   902:     IsOpenCL = Opts.OpenCL;
+   903:   }
+   904: 
+   905: private:
+   906:   bool IsOpenCL = false;
+   907: };
+   908: 
+   909: // x86-64 UEFI target
+   910: class LLVM_LIBRARY_VISIBILITY UEFIX86_64TargetInfo
+   911:     : public UEFITargetInfo<X86_64TargetInfo> {
+   912: public:
+   913:   UEFIX86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   914:       : UEFITargetInfo<X86_64TargetInfo>(Triple, Opts) {
+   915:     // The UEFI spec does not mandate specific C++ ABI, integer widths, or
+   916:     // alignment. We are setting these defaults to match the Windows target as
+   917:     // it is the only way to build EFI applications with Clang/LLVM today. We
+   918:     // intend to offer flexibility by supporting choices that are not default in
+   919:     // Windows target in the future.
+   920:     this->TheCXXABI.set(TargetCXXABI::Microsoft);
+   921:     LongWidth = LongAlign = 32;
+   922:     DoubleAlign = LongLongAlign = 64;
+   923:     LongDoubleWidth = LongDoubleAlign = 64;
+   924:     LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+   925:     IntMaxType = SignedLongLong;
+   926:     Int64Type = SignedLongLong;
+   927:     SizeType = UnsignedLongLong;
+   928:     PtrDiffType = SignedLongLong;
+   929:     IntPtrType = SignedLongLong;
+   930:     WCharType = UnsignedShort;
+   931:     WIntType = UnsignedShort;
+   932:     this->resetDataLayout();
+   933:   }
+   934: 
+   935:   BuiltinVaListKind getBuiltinVaListKind() const override {
+   936:     return TargetInfo::CharPtrBuiltinVaList;
+   937:   }
+   938: 
+   939:   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+   940:     switch (CC) {
+   941:     case CC_C:
+   942:     case CC_Win64:
+   943:     case CC_X86_64SysV:
+   944:       return CCCR_OK;
+   945:     default:
+   946:       return CCCR_Warning;
+   947:     }
+   948:   }
+--- clang/lib/Basic/Targets/RISCV.h:139 ---
+   119: 
+   120:   bool isValidCPUName(StringRef Name) const override;
+   121:   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+   122:   bool isValidTuneCPUName(StringRef Name) const override;
+   123:   void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override;
+   124:   bool supportsTargetAttributeTune() const override { return true; }
+   125:   ParsedTargetAttr parseTargetAttr(StringRef Str) const override;
+   126:   llvm::APInt getFMVPriority(ArrayRef<StringRef> Features) const override;
+   127: 
+   128:   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
+   129:     return std::make_pair(64, 64);
+   130:   }
+   131: 
+   132:   bool supportsCpuSupports() const override { return getTriple().isOSLinux(); }
+   133:   bool supportsCpuIs() const override { return getTriple().isOSLinux(); }
+   134:   bool supportsCpuInit() const override { return getTriple().isOSLinux(); }
+   135:   bool validateCpuSupports(StringRef Feature) const override;
+   136:   bool validateCpuIs(StringRef CPUName) const override;
+   137:   bool isValidFeatureName(StringRef Name) const override;
+   138: 
+   139:   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+   140:                                       bool &HasSizeMismatch) const override;
+   141: 
+   142:   bool checkCFProtectionBranchSupported(DiagnosticsEngine &) const override {
+   143:     // Always generate Zicfilp lpad insns
+   144:     // Non-zicfilp CPUs would read them as NOP
+   145:     return true;
+   146:   }
+   147: 
+   148:   bool
+   149:   checkCFProtectionReturnSupported(DiagnosticsEngine &Diags) const override {
+   150:     if (ISAInfo->hasExtension("zimop"))
+   151:       return true;
+   152:     return TargetInfo::checkCFProtectionReturnSupported(Diags);
+   153:   }
+   154: 
+   155:   CFBranchLabelSchemeKind getDefaultCFBranchLabelScheme() const override {
+   156:     return CFBranchLabelSchemeKind::FuncSig;
+   157:   }
+   158: 
+   159:   bool
+   160:   checkCFBranchLabelSchemeSupported(const CFBranchLabelSchemeKind Scheme,
+   161:                                     DiagnosticsEngine &Diags) const override {
+   162:     switch (Scheme) {
+   163:     case CFBranchLabelSchemeKind::Default:
+   164:     case CFBranchLabelSchemeKind::Unlabeled:
+   165:     case CFBranchLabelSchemeKind::FuncSig:
+   166:       return true;
+   167:     }
+   168:     return TargetInfo::checkCFBranchLabelSchemeSupported(Scheme, Diags);
+   169:   }
+   170: };
+   171: class LLVM_LIBRARY_VISIBILITY RISCV32TargetInfo : public RISCVTargetInfo {
+   172: public:
+   173:   RISCV32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   174:       : RISCVTargetInfo(Triple, Opts) {
+   175:     IntPtrType = SignedInt;
+   176:     PtrDiffType = SignedInt;
+   177:     SizeType = UnsignedInt;
+   178:     resetDataLayout();
+   179:   }
+   180: 
+   181:   bool setABI(const std::string &Name) override {
+   182:     if (Name == "ilp32e") {
+   183:       ABI = Name;
+   184:       resetDataLayout();
+   185:       return true;
+   186:     }
+   187: 
+   188:     if (Name == "ilp32" || Name == "ilp32f" || Name == "ilp32d") {
+   189:       ABI = Name;
+   190:       return true;
+   191:     }
+   192:     return false;
+   193:   }
+   194: 
+   195:   void setMaxAtomicWidth() override {
+   196:     MaxAtomicPromoteWidth = 128;
+   197: 
+   198:     // "a" implies "zalrsc" which is sufficient to inline atomics
+   199:     if (ISAInfo->hasExtension("zalrsc"))
+   200:       MaxAtomicInlineWidth = 32;
+   201:   }
+   202: };
+   203: class LLVM_LIBRARY_VISIBILITY RISCV64TargetInfo : public RISCVTargetInfo {
+--- clang/lib/Basic/Targets/AArch64.cpp:226 ---
+   206: StringRef AArch64TargetInfo::getABI() const { return ABI; }
+   207: 
+   208: bool AArch64TargetInfo::setABI(const std::string &Name) {
+   209:   if (Name != "aapcs" && Name != "aapcs-soft" && Name != "darwinpcs")
+   210:     return false;
+   211: 
+   212:   ABI = Name;
+   213:   return true;
+   214: }
+   215: 
+   216: bool AArch64TargetInfo::validateTarget(DiagnosticsEngine &Diags) const {
+   217:   if (hasFeature("fp") && ABI == "aapcs-soft") {
+   218:     // aapcs-soft is not allowed for targets with an FPU, to avoid there being
+   219:     // two incomatible ABIs.
+   220:     Diags.Report(diag::err_target_unsupported_abi_with_fpu) << ABI;
+   221:     return false;
+   222:   }
+   223:   return true;
+   224: }
+   225: 
+   226: bool AArch64TargetInfo::validateGlobalRegisterVariable(
+   227:     StringRef RegName, unsigned RegSize, bool &HasSizeMismatch) const {
+   228:   if (RegName == "sp") {
+   229:     HasSizeMismatch = RegSize != 64;
+   230:     return true;
+   231:   }
+   232:   if (RegName.starts_with("w"))
+   233:     HasSizeMismatch = RegSize != 32;
+   234:   else if (RegName.starts_with("x"))
+   235:     HasSizeMismatch = RegSize != 64;
+   236:   else
+   237:     return false;
+   238:   StringRef RegNum = RegName.drop_front();
+   239:   // Check if the register is reserved. See also
+   240:   // AArch64TargetLowering::getRegisterByName().
+   241:   return RegNum == "0" ||
+   242:          (RegNum == "18" &&
+   243:           llvm::AArch64::isX18ReservedByDefault(getTriple())) ||
+   244:          getTargetOpts().FeatureMap.lookup(("reserve-x" + RegNum).str());
+   245: }
+   246: 
+   247: bool AArch64TargetInfo::validateBranchProtection(StringRef Spec, StringRef,
+   248:                                                  BranchProtectionInfo &BPI,
+   249:                                                  const LangOptions &LO,
+   250:                                                  StringRef &Err) const {
+   251:   llvm::ARM::ParsedBranchProtection PBP;
+   252:   if (!llvm::ARM::parseBranchProtection(Spec, PBP, Err, HasPAuthLR))
+   253:     return false;
+   254: 
+   255:   // GCS is currently untested with ptrauth-returns, but enabling this could be
+   256:   // allowed in future after testing with a suitable system.
+   257:   if (LO.PointerAuthReturns &&
+   258:       (PBP.Scope != "none" || PBP.BranchProtectionPAuthLR ||
+   259:        PBP.GuardedControlStack))
+   260:     return false;
+   261: 
+   262:   BPI.SignReturnAddr =
+   263:       llvm::StringSwitch<LangOptions::SignReturnAddressScopeKind>(PBP.Scope)
+   264:           .Case("non-leaf", LangOptions::SignReturnAddressScopeKind::NonLeaf)
+   265:           .Case("all", LangOptions::SignReturnAddressScopeKind::All)
+   266:           .Default(LangOptions::SignReturnAddressScopeKind::None);
+   267: 
+   268:   if (PBP.Key == "a_key")
+   269:     BPI.SignKey = LangOptions::SignReturnAddressKeyKind::AKey;
+   270:   else
+   271:     BPI.SignKey = LangOptions::SignReturnAddressKeyKind::BKey;
+   272: 
+   273:   BPI.BranchTargetEnforcement = PBP.BranchTargetEnforcement;
+   274:   BPI.BranchProtectionPAuthLR = PBP.BranchProtectionPAuthLR;
+   275:   BPI.GuardedControlStack = PBP.GuardedControlStack;
+   276:   return true;
+   277: }
+   278: 
+   279: bool AArch64TargetInfo::isValidCPUName(StringRef Name) const {
+   280:   return llvm::AArch64::parseCpu(Name).has_value();
+   281: }
+   282: 
+   283: bool AArch64TargetInfo::setCPU(const std::string &Name) {
+   284:   return isValidCPUName(Name);
+   285: }
+   286: 
+   287: void AArch64TargetInfo::fillValidCPUList(
+   288:     SmallVectorImpl<StringRef> &Values) const {
+   289:   llvm::AArch64::fillValidCPUArchList(Values);
+   290: }
+--- clang/lib/Basic/Targets/RISCV.cpp:628 ---
+   608:   case CC_RISCVVLSCall_2048:
+   609:   case CC_RISCVVLSCall_4096:
+   610:   case CC_RISCVVLSCall_8192:
+   611:   case CC_RISCVVLSCall_16384:
+   612:   case CC_RISCVVLSCall_32768:
+   613:   case CC_RISCVVLSCall_65536:
+   614:     return CCCR_OK;
+   615:   }
+   616: }
+   617: 
+   618: bool RISCVTargetInfo::validateCpuSupports(StringRef Feature) const {
+   619:   // Only allow extensions we have a known bit position for in the
+   620:   // __riscv_feature_bits structure.
+   621:   return -1 != llvm::RISCVISAInfo::getRISCVFeaturesBitsInfo(Feature).second;
+   622: }
+   623: 
+   624: bool RISCVTargetInfo::isValidFeatureName(StringRef Name) const {
+   625:   return llvm::RISCVISAInfo::isSupportedExtensionFeature(Name);
+   626: }
+   627: 
+   628: bool RISCVTargetInfo::validateGlobalRegisterVariable(
+   629:     StringRef RegName, unsigned RegSize, bool &HasSizeMismatch) const {
+   630:   if (RegName == "ra" || RegName == "sp" || RegName == "gp" ||
+   631:       RegName == "tp" || RegName.starts_with("x") || RegName.starts_with("a") ||
+   632:       RegName.starts_with("s") || RegName.starts_with("t")) {
+   633:     unsigned XLen = getTriple().isArch64Bit() ? 64 : 32;
+   634:     HasSizeMismatch = RegSize != XLen;
+   635:     return true;
+   636:   }
+   637:   return false;
+   638: }
+   639: 
+   640: bool RISCVTargetInfo::validateCpuIs(StringRef CPUName) const {
+   641:   assert(getTriple().isOSLinux() &&
+   642:          "__builtin_cpu_is() is only supported for Linux.");
+   643: 
+   644:   return llvm::RISCV::hasValidCPUModel(CPUName);
+   645: }
+--- clang/lib/Basic/Targets/AArch64.h:272 ---
+   252:                                   StringRef Expression) const override {
+   253:     return Expression;
+   254:   }
+   255: 
+   256:   int getEHDataRegisterNumber(unsigned RegNo) const override;
+   257: 
+   258:   bool validatePointerAuthKey(const llvm::APSInt &value) const override;
+   259: 
+   260:   const char *getBFloat16Mangling() const override { return "u6__bf16"; };
+   261: 
+   262:   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
+   263:     return std::make_pair(256, 64);
+   264:   }
+   265: 
+   266:   bool hasInt128Type() const override;
+   267: 
+   268:   bool hasBitIntType() const override { return true; }
+   269: 
+   270:   bool validateTarget(DiagnosticsEngine &Diags) const override;
+   271: 
+   272:   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+   273:                                       bool &HasSizeMismatch) const override;
+   274: 
+   275:   uint64_t getPointerWidthV(LangAS AddrSpace) const override {
+   276:     if (AddrSpace == LangAS::ptr32_sptr || AddrSpace == LangAS::ptr32_uptr)
+   277:       return 32;
+   278:     if (AddrSpace == LangAS::ptr64)
+   279:       return 64;
+   280:     return PointerWidth;
+   281:   }
+   282: 
+   283:   uint64_t getPointerAlignV(LangAS AddrSpace) const override {
+   284:     return getPointerWidthV(AddrSpace);
+   285:   }
+   286: };
+   287: 
+   288: class LLVM_LIBRARY_VISIBILITY AArch64leTargetInfo : public AArch64TargetInfo {
+   289: public:
+   290:   AArch64leTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts);
+   291: 
+   292:   void getTargetDefines(const LangOptions &Opts,
+   293:                         MacroBuilder &Builder) const override;
+   294: };
+   295: 
+   296: template <>
+   297: inline bool
+   298: LinuxTargetInfo<AArch64leTargetInfo>::setABI(const std::string &Name) {
+   299:   if (Name == "pauthtest") {
+   300:     ABI = Name;
+   301:     return true;
+   302:   }
+   303:   return AArch64leTargetInfo::setABI(Name);
+   304: }
+   305: 
+   306: class LLVM_LIBRARY_VISIBILITY WindowsARM64TargetInfo
+   307:     : public WindowsTargetInfo<AArch64leTargetInfo> {
+   308:   const llvm::Triple Triple;
+   309: 
+   310: public:
+   311:   WindowsARM64TargetInfo(const llvm::Triple &Triple,
+   312:                          const TargetOptions &Opts);
+   313: 
+   314:   BuiltinVaListKind getBuiltinVaListKind() const override;
+   315: 
+   316:   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override;
+   317: };
+   318: 
+   319: // Windows ARM, MS (C++) ABI
+   320: class LLVM_LIBRARY_VISIBILITY MicrosoftARM64TargetInfo
+   321:     : public WindowsARM64TargetInfo {
+   322: public:
+   323:   MicrosoftARM64TargetInfo(const llvm::Triple &Triple,
+   324:                            const TargetOptions &Opts);
+   325: 
+   326:   void getTargetDefines(const LangOptions &Opts,
+   327:                         MacroBuilder &Builder) const override;
+   328:   TargetInfo::CallingConvKind
+   329:   getCallingConvKind(bool ClangABICompat4) const override;
+   330: 
+   331:   unsigned getMinGlobalAlign(uint64_t TypeSize,
+   332:                              bool HasNonWeakDef) const override;
+   333: };
+   334: 
+   335: // ARM64 MinGW target
+   336: class LLVM_LIBRARY_VISIBILITY MinGWARM64TargetInfo
+
+===== validateOperandSize =====
+--- clang/lib/Basic/Targets/X86.h:344 ---
+   324:   bool validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+   325:                           StringRef Constraint, unsigned Size) const override;
+   326: 
+   327:   bool validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+   328:                          StringRef Constraint, unsigned Size) const override;
+   329: 
+   330:   bool
+   331:   checkCFProtectionReturnSupported(DiagnosticsEngine &Diags) const override {
+   332:     if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
+   333:       return true;
+   334:     return TargetInfo::checkCFProtectionReturnSupported(Diags);
+   335:   };
+   336: 
+   337:   bool
+   338:   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const override {
+   339:     if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
+   340:       return true;
+   341:     return TargetInfo::checkCFProtectionBranchSupported(Diags);
+   342:   };
+   343: 
+   344:   virtual bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   345:                                    StringRef Constraint, unsigned Size) const;
+   346: 
+   347:   std::string convertConstraint(const char *&Constraint) const override;
+   348:   std::string_view getClobbers() const override {
+   349:     return "~{dirflag},~{fpsr},~{flags}";
+   350:   }
+   351: 
+   352:   StringRef getConstraintRegister(StringRef Constraint,
+   353:                                   StringRef Expression) const override {
+   354:     StringRef::iterator I, E;
+   355:     for (I = Constraint.begin(), E = Constraint.end(); I != E; ++I) {
+   356:       if (isalpha(*I) || *I == '@')
+   357:         break;
+   358:     }
+   359:     if (I == E)
+   360:       return "";
+   361:     switch (*I) {
+   362:     // For the register constraints, return the matching register name
+   363:     case 'a':
+   364:       return "ax";
+   365:     case 'b':
+   366:       return "bx";
+   367:     case 'c':
+   368:       return "cx";
+   369:     case 'd':
+   370:       return "dx";
+   371:     case 'S':
+   372:       return "si";
+   373:     case 'D':
+   374:       return "di";
+   375:     // In case the constraint is 'r' we need to return Expression
+   376:     case 'r':
+   377:       return Expression;
+   378:     // Double letters Y<x> constraints
+   379:     case 'Y':
+   380:       if ((++I != E) && ((*I == '0') || (*I == 'z')))
+   381:         return "xmm0";
+   382:       break;
+   383:     default:
+   384:       break;
+   385:     }
+   386:     return "";
+   387:   }
+   388: 
+   389:   bool useFP16ConversionIntrinsics() const override {
+   390:     return false;
+   391:   }
+   392: 
+   393:   void getTargetDefines(const LangOptions &Opts,
+   394:                         MacroBuilder &Builder) const override;
+   395: 
+   396:   void setFeatureEnabled(llvm::StringMap<bool> &Features, StringRef Name,
+   397:                          bool Enabled) const final;
+   398: 
+   399:   bool
+   400:   initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
+   401:                  StringRef CPU,
+   402:                  const std::vector<std::string> &FeaturesVec) const override;
+   403: 
+   404:   bool isValidFeatureName(StringRef Name) const override;
+   405: 
+   406:   bool hasFeature(StringRef Feature) const final;
+   407: 
+   408:   bool handleTargetFeatures(std::vector<std::string> &Features,
+--- clang/lib/Basic/Targets/X86.h:551 ---
+   531:         (unsigned)(FloatModeKind::Float | FloatModeKind::Double |
+   532:                    FloatModeKind::LongDouble);
+   533: 
+   534:     // x86-32 has atomics up to 8 bytes
+   535:     MaxAtomicPromoteWidth = 64;
+   536:     MaxAtomicInlineWidth = 32;
+   537:   }
+   538: 
+   539:   BuiltinVaListKind getBuiltinVaListKind() const override {
+   540:     return TargetInfo::CharPtrBuiltinVaList;
+   541:   }
+   542: 
+   543:   int getEHDataRegisterNumber(unsigned RegNo) const override {
+   544:     if (RegNo == 0)
+   545:       return 0;
+   546:     if (RegNo == 1)
+   547:       return 2;
+   548:     return -1;
+   549:   }
+   550: 
+   551:   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   552:                            StringRef Constraint, unsigned Size) const override {
+   553:     switch (Constraint[0]) {
+   554:     default:
+   555:       break;
+   556:     case 'R':
+   557:     case 'q':
+   558:     case 'Q':
+   559:     case 'a':
+   560:     case 'b':
+   561:     case 'c':
+   562:     case 'd':
+   563:     case 'S':
+   564:     case 'D':
+   565:       return Size <= 32;
+   566:     case 'A':
+   567:       return Size <= 64;
+   568:     }
+   569: 
+   570:     return X86TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
+   571:   }
+   572: 
+   573:   void setMaxAtomicWidth() override {
+   574:     if (hasFeature("cx8"))
+   575:       MaxAtomicInlineWidth = 64;
+   576:   }
+   577: 
+   578:   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+   579: 
+   580:   bool hasBitIntType() const override { return true; }
+   581:   size_t getMaxBitIntWidth() const override {
+   582:     return llvm::IntegerType::MAX_INT_BITS;
+   583:   }
+   584: };
+   585: 
+   586: class LLVM_LIBRARY_VISIBILITY NetBSDI386TargetInfo
+   587:     : public NetBSDTargetInfo<X86_32TargetInfo> {
+   588: public:
+   589:   NetBSDI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   590:       : NetBSDTargetInfo<X86_32TargetInfo>(Triple, Opts) {}
+   591: };
+   592: 
+   593: class LLVM_LIBRARY_VISIBILITY OpenBSDI386TargetInfo
+   594:     : public OpenBSDTargetInfo<X86_32TargetInfo> {
+   595: public:
+   596:   OpenBSDI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   597:       : OpenBSDTargetInfo<X86_32TargetInfo>(Triple, Opts) {
+   598:     SizeType = UnsignedLong;
+   599:     IntPtrType = SignedLong;
+   600:     PtrDiffType = SignedLong;
+   601:   }
+   602: };
+   603: 
+   604: class LLVM_LIBRARY_VISIBILITY AppleMachOI386TargetInfo
+   605:     : public AppleMachOTargetInfo<X86_32TargetInfo> {
+   606: public:
+   607:   AppleMachOI386TargetInfo(const llvm::Triple &Triple,
+   608:                            const TargetOptions &Opts)
+   609:       : AppleMachOTargetInfo<X86_32TargetInfo>(Triple, Opts) {}
+   610: };
+   611: 
+   612: class LLVM_LIBRARY_VISIBILITY DarwinI386TargetInfo
+   613:     : public DarwinTargetInfo<X86_32TargetInfo> {
+   614: public:
+   615:   DarwinI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+--- clang/lib/Basic/Targets/X86.h:570 ---
+   550: 
+   551:   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   552:                            StringRef Constraint, unsigned Size) const override {
+   553:     switch (Constraint[0]) {
+   554:     default:
+   555:       break;
+   556:     case 'R':
+   557:     case 'q':
+   558:     case 'Q':
+   559:     case 'a':
+   560:     case 'b':
+   561:     case 'c':
+   562:     case 'd':
+   563:     case 'S':
+   564:     case 'D':
+   565:       return Size <= 32;
+   566:     case 'A':
+   567:       return Size <= 64;
+   568:     }
+   569: 
+   570:     return X86TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
+   571:   }
+   572: 
+   573:   void setMaxAtomicWidth() override {
+   574:     if (hasFeature("cx8"))
+   575:       MaxAtomicInlineWidth = 64;
+   576:   }
+   577: 
+   578:   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+   579: 
+   580:   bool hasBitIntType() const override { return true; }
+   581:   size_t getMaxBitIntWidth() const override {
+   582:     return llvm::IntegerType::MAX_INT_BITS;
+   583:   }
+   584: };
+   585: 
+   586: class LLVM_LIBRARY_VISIBILITY NetBSDI386TargetInfo
+   587:     : public NetBSDTargetInfo<X86_32TargetInfo> {
+   588: public:
+   589:   NetBSDI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   590:       : NetBSDTargetInfo<X86_32TargetInfo>(Triple, Opts) {}
+   591: };
+   592: 
+   593: class LLVM_LIBRARY_VISIBILITY OpenBSDI386TargetInfo
+   594:     : public OpenBSDTargetInfo<X86_32TargetInfo> {
+   595: public:
+   596:   OpenBSDI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   597:       : OpenBSDTargetInfo<X86_32TargetInfo>(Triple, Opts) {
+   598:     SizeType = UnsignedLong;
+   599:     IntPtrType = SignedLong;
+   600:     PtrDiffType = SignedLong;
+   601:   }
+   602: };
+   603: 
+   604: class LLVM_LIBRARY_VISIBILITY AppleMachOI386TargetInfo
+   605:     : public AppleMachOTargetInfo<X86_32TargetInfo> {
+   606: public:
+   607:   AppleMachOI386TargetInfo(const llvm::Triple &Triple,
+   608:                            const TargetOptions &Opts)
+   609:       : AppleMachOTargetInfo<X86_32TargetInfo>(Triple, Opts) {}
+   610: };
+   611: 
+   612: class LLVM_LIBRARY_VISIBILITY DarwinI386TargetInfo
+   613:     : public DarwinTargetInfo<X86_32TargetInfo> {
+   614: public:
+   615:   DarwinI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   616:       : DarwinTargetInfo<X86_32TargetInfo>(Triple, Opts) {
+   617:     LongDoubleWidth = 128;
+   618:     LongDoubleAlign = 128;
+   619:     SuitableAlign = 128;
+   620:     MaxVectorAlign = 256;
+   621:     // The watchOS simulator uses the builtin bool type for Objective-C.
+   622:     llvm::Triple T = llvm::Triple(Triple);
+   623:     if (T.isWatchOS())
+   624:       UseSignedCharForObjCBool = false;
+   625:     SizeType = UnsignedLong;
+   626:     IntPtrType = SignedLong;
+   627:     resetDataLayout();
+   628:     HasAlignMac68kSupport = true;
+   629:   }
+   630: 
+   631:   bool handleTargetFeatures(std::vector<std::string> &Features,
+   632:                             DiagnosticsEngine &Diags) override {
+   633:     if (!DarwinTargetInfo<X86_32TargetInfo>::handleTargetFeatures(Features,
+   634:                                                                   Diags))
+--- clang/lib/Basic/Targets/X86.cpp:1684 ---
+  1664:     case CK_x86_64_v4:
+  1665:     case CK_Yonah:
+  1666:     case CK_Penryn:
+  1667:     case CK_Core2:
+  1668:       return 64;
+  1669: 
+  1670:     // The following currently have unknown cache line sizes (but they are probably all 64):
+  1671:     // Core
+  1672:     case CK_None:
+  1673:       return std::nullopt;
+  1674:   }
+  1675:   llvm_unreachable("Unknown CPU kind");
+  1676: }
+  1677: 
+  1678: bool X86TargetInfo::validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+  1679:                                        StringRef Constraint,
+  1680:                                        unsigned Size) const {
+  1681:   // Strip off constraint modifiers.
+  1682:   Constraint = Constraint.ltrim("=+&");
+  1683: 
+  1684:   return validateOperandSize(FeatureMap, Constraint, Size);
+  1685: }
+  1686: 
+  1687: bool X86TargetInfo::validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+  1688:                                       StringRef Constraint,
+  1689:                                       unsigned Size) const {
+  1690:   return validateOperandSize(FeatureMap, Constraint, Size);
+  1691: }
+  1692: 
+  1693: bool X86TargetInfo::validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+  1694:                                         StringRef Constraint,
+  1695:                                         unsigned Size) const {
+  1696:   switch (Constraint[0]) {
+  1697:   default:
+  1698:     break;
+  1699:   case 'k':
+  1700:   // Registers k0-k7 (AVX512) size limit is 64 bit.
+  1701:   case 'y':
+  1702:     return Size <= 64;
+  1703:   case 'f':
+  1704:   case 't':
+  1705:   case 'u':
+  1706:     return Size <= 128;
+  1707:   case 'Y':
+  1708:     // 'Y' is the first character for several 2-character constraints.
+  1709:     switch (Constraint[1]) {
+  1710:     default:
+  1711:       return false;
+  1712:     case 'm':
+  1713:       // 'Ym' is synonymous with 'y'.
+  1714:     case 'k':
+  1715:       return Size <= 64;
+  1716:     case 'z':
+  1717:       // XMM0/YMM/ZMM0
+  1718:       if (hasFeatureEnabled(FeatureMap, "avx512f"))
+  1719:         // ZMM0 can be used if target supports AVX512F.
+  1720:         return Size <= 512U;
+  1721:       else if (hasFeatureEnabled(FeatureMap, "avx"))
+  1722:         // YMM0 can be used if target supports AVX.
+  1723:         return Size <= 256U;
+  1724:       else if (hasFeatureEnabled(FeatureMap, "sse"))
+  1725:         return Size <= 128U;
+  1726:       return false;
+  1727:     case 'i':
+  1728:     case 't':
+  1729:     case '2':
+  1730:       // 'Yi','Yt','Y2' are synonymous with 'x' when SSE2 is enabled.
+  1731:       if (SSELevel < SSE2)
+  1732:         return false;
+  1733:       break;
+  1734:     }
+  1735:     break;
+  1736:   case 'v':
+  1737:   case 'x':
+  1738:     if (hasFeatureEnabled(FeatureMap, "avx512f"))
+  1739:       // 512-bit zmm registers can be used if target supports AVX512F.
+  1740:       return Size <= 512U;
+  1741:     else if (hasFeatureEnabled(FeatureMap, "avx"))
+  1742:       // 256-bit ymm registers can be used if target supports AVX.
+  1743:       return Size <= 256U;
+  1744:     return Size <= 128U;
+  1745: 
+  1746:   }
+  1747: 
+  1748:   return true;
+--- clang/lib/Basic/Targets/X86.cpp:1690 ---
+  1670:     // The following currently have unknown cache line sizes (but they are probably all 64):
+  1671:     // Core
+  1672:     case CK_None:
+  1673:       return std::nullopt;
+  1674:   }
+  1675:   llvm_unreachable("Unknown CPU kind");
+  1676: }
+  1677: 
+  1678: bool X86TargetInfo::validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+  1679:                                        StringRef Constraint,
+  1680:                                        unsigned Size) const {
+  1681:   // Strip off constraint modifiers.
+  1682:   Constraint = Constraint.ltrim("=+&");
+  1683: 
+  1684:   return validateOperandSize(FeatureMap, Constraint, Size);
+  1685: }
+  1686: 
+  1687: bool X86TargetInfo::validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+  1688:                                       StringRef Constraint,
+  1689:                                       unsigned Size) const {
+  1690:   return validateOperandSize(FeatureMap, Constraint, Size);
+  1691: }
+  1692: 
+  1693: bool X86TargetInfo::validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+  1694:                                         StringRef Constraint,
+  1695:                                         unsigned Size) const {
+  1696:   switch (Constraint[0]) {
+  1697:   default:
+  1698:     break;
+  1699:   case 'k':
+  1700:   // Registers k0-k7 (AVX512) size limit is 64 bit.
+  1701:   case 'y':
+  1702:     return Size <= 64;
+  1703:   case 'f':
+  1704:   case 't':
+  1705:   case 'u':
+  1706:     return Size <= 128;
+  1707:   case 'Y':
+  1708:     // 'Y' is the first character for several 2-character constraints.
+  1709:     switch (Constraint[1]) {
+  1710:     default:
+  1711:       return false;
+  1712:     case 'm':
+  1713:       // 'Ym' is synonymous with 'y'.
+  1714:     case 'k':
+  1715:       return Size <= 64;
+  1716:     case 'z':
+  1717:       // XMM0/YMM/ZMM0
+  1718:       if (hasFeatureEnabled(FeatureMap, "avx512f"))
+  1719:         // ZMM0 can be used if target supports AVX512F.
+  1720:         return Size <= 512U;
+  1721:       else if (hasFeatureEnabled(FeatureMap, "avx"))
+  1722:         // YMM0 can be used if target supports AVX.
+  1723:         return Size <= 256U;
+  1724:       else if (hasFeatureEnabled(FeatureMap, "sse"))
+  1725:         return Size <= 128U;
+  1726:       return false;
+  1727:     case 'i':
+  1728:     case 't':
+  1729:     case '2':
+  1730:       // 'Yi','Yt','Y2' are synonymous with 'x' when SSE2 is enabled.
+  1731:       if (SSELevel < SSE2)
+  1732:         return false;
+  1733:       break;
+  1734:     }
+  1735:     break;
+  1736:   case 'v':
+  1737:   case 'x':
+  1738:     if (hasFeatureEnabled(FeatureMap, "avx512f"))
+  1739:       // 512-bit zmm registers can be used if target supports AVX512F.
+  1740:       return Size <= 512U;
+  1741:     else if (hasFeatureEnabled(FeatureMap, "avx"))
+  1742:       // 256-bit ymm registers can be used if target supports AVX.
+  1743:       return Size <= 256U;
+  1744:     return Size <= 128U;
+  1745: 
+  1746:   }
+  1747: 
+  1748:   return true;
+  1749: }
+  1750: 
+  1751: std::string X86TargetInfo::convertConstraint(const char *&Constraint) const {
+  1752:   switch (*Constraint) {
+  1753:   case '@':
+  1754:     if (auto Len = matchAsmCCConstraint(Constraint)) {
+--- clang/lib/Basic/Targets/X86.cpp:1693 ---
+  1673:       return std::nullopt;
+  1674:   }
+  1675:   llvm_unreachable("Unknown CPU kind");
+  1676: }
+  1677: 
+  1678: bool X86TargetInfo::validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+  1679:                                        StringRef Constraint,
+  1680:                                        unsigned Size) const {
+  1681:   // Strip off constraint modifiers.
+  1682:   Constraint = Constraint.ltrim("=+&");
+  1683: 
+  1684:   return validateOperandSize(FeatureMap, Constraint, Size);
+  1685: }
+  1686: 
+  1687: bool X86TargetInfo::validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+  1688:                                       StringRef Constraint,
+  1689:                                       unsigned Size) const {
+  1690:   return validateOperandSize(FeatureMap, Constraint, Size);
+  1691: }
+  1692: 
+  1693: bool X86TargetInfo::validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+  1694:                                         StringRef Constraint,
+  1695:                                         unsigned Size) const {
+  1696:   switch (Constraint[0]) {
+  1697:   default:
+  1698:     break;
+  1699:   case 'k':
+  1700:   // Registers k0-k7 (AVX512) size limit is 64 bit.
+  1701:   case 'y':
+  1702:     return Size <= 64;
+  1703:   case 'f':
+  1704:   case 't':
+  1705:   case 'u':
+  1706:     return Size <= 128;
+  1707:   case 'Y':
+  1708:     // 'Y' is the first character for several 2-character constraints.
+  1709:     switch (Constraint[1]) {
+  1710:     default:
+  1711:       return false;
+  1712:     case 'm':
+  1713:       // 'Ym' is synonymous with 'y'.
+  1714:     case 'k':
+  1715:       return Size <= 64;
+  1716:     case 'z':
+  1717:       // XMM0/YMM/ZMM0
+  1718:       if (hasFeatureEnabled(FeatureMap, "avx512f"))
+  1719:         // ZMM0 can be used if target supports AVX512F.
+  1720:         return Size <= 512U;
+  1721:       else if (hasFeatureEnabled(FeatureMap, "avx"))
+  1722:         // YMM0 can be used if target supports AVX.
+  1723:         return Size <= 256U;
+  1724:       else if (hasFeatureEnabled(FeatureMap, "sse"))
+  1725:         return Size <= 128U;
+  1726:       return false;
+  1727:     case 'i':
+  1728:     case 't':
+  1729:     case '2':
+  1730:       // 'Yi','Yt','Y2' are synonymous with 'x' when SSE2 is enabled.
+  1731:       if (SSELevel < SSE2)
+  1732:         return false;
+  1733:       break;
+  1734:     }
+  1735:     break;
+  1736:   case 'v':
+  1737:   case 'x':
+  1738:     if (hasFeatureEnabled(FeatureMap, "avx512f"))
+  1739:       // 512-bit zmm registers can be used if target supports AVX512F.
+  1740:       return Size <= 512U;
+  1741:     else if (hasFeatureEnabled(FeatureMap, "avx"))
+  1742:       // 256-bit ymm registers can be used if target supports AVX.
+  1743:       return Size <= 256U;
+  1744:     return Size <= 128U;
+  1745: 
+  1746:   }
+  1747: 
+  1748:   return true;
+  1749: }
+  1750: 
+  1751: std::string X86TargetInfo::convertConstraint(const char *&Constraint) const {
+  1752:   switch (*Constraint) {
+  1753:   case '@':
+  1754:     if (auto Len = matchAsmCCConstraint(Constraint)) {
+  1755:       std::string Converted = "{" + std::string(Constraint, Len) + "}";
+  1756:       Constraint += Len - 1;
+  1757:       return Converted;
+
+===== markLibCallAttributes =====
+--- llvm/lib/Target/X86/X86ISelLoweringCall.cpp:451 ---
+   431: /// current function.  The returned value is a member of the
+   432: /// MachineJumpTableInfo::JTEntryKind enum.
+   433: unsigned X86TargetLowering::getJumpTableEncoding() const {
+   434:   // In GOT pic mode, each entry in the jump table is emitted as a @GOTOFF
+   435:   // symbol.
+   436:   if (isPositionIndependent() && Subtarget.isPICStyleGOT())
+   437:     return MachineJumpTableInfo::EK_Custom32;
+   438:   if (isPositionIndependent() &&
+   439:       getTargetMachine().getCodeModel() == CodeModel::Large &&
+   440:       !Subtarget.isTargetCOFF())
+   441:     return MachineJumpTableInfo::EK_LabelDifference64;
+   442: 
+   443:   // Otherwise, use the normal jump table encoding heuristics.
+   444:   return TargetLowering::getJumpTableEncoding();
+   445: }
+   446: 
+   447: bool X86TargetLowering::useSoftFloat() const {
+   448:   return Subtarget.useSoftFloat();
+   449: }
+   450: 
+   451: void X86TargetLowering::markLibCallAttributes(MachineFunction *MF, unsigned CC,
+   452:                                               ArgListTy &Args) const {
+   453: 
+   454:   // Only relabel X86-32 for C / Stdcall CCs.
+   455:   if (Subtarget.is64Bit())
+   456:     return;
+   457:   if (CC != CallingConv::C && CC != CallingConv::X86_StdCall)
+   458:     return;
+   459:   unsigned ParamRegs = 0;
+   460:   if (auto *M = MF->getFunction().getParent())
+   461:     ParamRegs = M->getNumberRegisterParameters();
+   462: 
+   463:   // Mark the first N int arguments as having reg
+   464:   for (auto &Arg : Args) {
+   465:     Type *T = Arg.Ty;
+   466:     if (T->isIntOrPtrTy())
+   467:       if (MF->getDataLayout().getTypeAllocSize(T) <= 8) {
+   468:         unsigned numRegs = 1;
+   469:         if (MF->getDataLayout().getTypeAllocSize(T) > 4)
+   470:           numRegs = 2;
+   471:         if (ParamRegs < numRegs)
+   472:           return;
+   473:         ParamRegs -= numRegs;
+   474:         Arg.IsInReg = true;
+   475:       }
+   476:   }
+   477: }
+   478: 
+   479: const MCExpr *
+   480: X86TargetLowering::LowerCustomJumpTableEntry(const MachineJumpTableInfo *MJTI,
+   481:                                              const MachineBasicBlock *MBB,
+   482:                                              unsigned uid,MCContext &Ctx) const{
+   483:   assert(isPositionIndependent() && Subtarget.isPICStyleGOT());
+   484:   // In 32-bit ELF systems, our jump table entries are formed with @GOTOFF
+   485:   // entries.
+   486:   return MCSymbolRefExpr::create(MBB->getSymbol(), X86::S_GOTOFF, Ctx);
+   487: }
+   488: 
+   489: /// Returns relocation base for the given PIC jumptable.
+   490: SDValue X86TargetLowering::getPICJumpTableRelocBase(SDValue Table,
+   491:                                                     SelectionDAG &DAG) const {
+   492:   if (!Subtarget.is64Bit())
+   493:     // This doesn't have SDLoc associated with it, but is not really the
+   494:     // same as a Register.
+   495:     return DAG.getNode(X86ISD::GlobalBaseReg, SDLoc(),
+   496:                        getPointerTy(DAG.getDataLayout()));
+   497:   return Table;
+   498: }
+   499: 
+   500: /// This returns the relocation base for the given PIC jumptable,
+   501: /// the same as getPICJumpTableRelocBase, but as an MCExpr.
+   502: const MCExpr *X86TargetLowering::
+   503: getPICJumpTableRelocBaseExpr(const MachineFunction *MF, unsigned JTI,
+   504:                              MCContext &Ctx) const {
+   505:   // X86-64 uses RIP relative addressing based on the jump table label.
+   506:   if (Subtarget.isPICStyleRIPRel() ||
+   507:       (Subtarget.is64Bit() &&
+   508:        getTargetMachine().getCodeModel() == CodeModel::Large))
+   509:     return TargetLowering::getPICJumpTableRelocBaseExpr(MF, JTI, Ctx);
+   510: 
+   511:   // Otherwise, the reference is relative to the PIC base.
+   512:   return MCSymbolRefExpr::create(MF->getPICBaseSymbol(), Ctx);
+   513: }
+   514: 
+   515: std::pair<const TargetRegisterClass *, uint8_t>
+--- llvm/lib/Target/X86/X86ISelLowering.h:114 ---
+    94:     // Copying needed for an outgoing byval argument.
+    95:     enum ByValCopyKind {
+    96:       // Argument is already in the correct location, no copy needed.
+    97:       NoCopy,
+    98:       // Argument value is currently in the local stack frame, needs copying to
+    99:       // outgoing arguemnt area.
+   100:       CopyOnce,
+   101:       // Argument value is currently in the outgoing argument area, but not at
+   102:       // the correct offset, so needs copying via a temporary in local stack
+   103:       // space.
+   104:       CopyViaTemp,
+   105:     };
+   106: 
+   107:   public:
+   108:     explicit X86TargetLowering(const X86TargetMachine &TM,
+   109:                                const X86Subtarget &STI);
+   110: 
+   111:     unsigned getJumpTableEncoding() const override;
+   112:     bool useSoftFloat() const override;
+   113: 
+   114:     void markLibCallAttributes(MachineFunction *MF, unsigned CC,
+   115:                                ArgListTy &Args) const override;
+   116: 
+   117:     MVT getScalarShiftAmountTy(const DataLayout &, EVT VT) const override {
+   118:       return MVT::i8;
+   119:     }
+   120: 
+   121:     const MCExpr *
+   122:     LowerCustomJumpTableEntry(const MachineJumpTableInfo *MJTI,
+   123:                               const MachineBasicBlock *MBB, unsigned uid,
+   124:                               MCContext &Ctx) const override;
+   125: 
+   126:     /// Returns relocation base for the given PIC jumptable.
+   127:     SDValue getPICJumpTableRelocBase(SDValue Table,
+   128:                                      SelectionDAG &DAG) const override;
+   129:     const MCExpr *
+   130:     getPICJumpTableRelocBaseExpr(const MachineFunction *MF,
+   131:                                  unsigned JTI, MCContext &Ctx) const override;
+   132: 
+   133:     /// Return the desired alignment for ByVal aggregate
+   134:     /// function arguments in the caller parameter area. For X86, aggregates
+   135:     /// that contains are placed at 16-byte boundaries while the rest are at
+   136:     /// 4-byte boundaries.
+   137:     Align getByValTypeAlignment(Type *Ty, const DataLayout &DL) const override;
+   138: 
+   139:     EVT getOptimalMemOpType(LLVMContext &Context, const MemOp &Op,
+   140:                             const AttributeList &FuncAttributes) const override;
+   141: 
+   142:     /// Returns true if it's safe to use load / store of the
+   143:     /// specified type to expand memcpy / memset inline. This is mostly true
+   144:     /// for all types except for some special cases. For example, on X86
+   145:     /// targets without SSE2 f64 load / store are done with fldl / fstpl which
+   146:     /// also does type conversion. Note the specified type doesn't have to be
+   147:     /// legal as the hook is used before type legalization.
+   148:     bool isSafeMemOpType(MVT VT) const override;
+   149: 
+   150:     bool isMemoryAccessFast(EVT VT, Align Alignment) const;
+   151: 
+   152:     /// Returns true if the target allows unaligned memory accesses of the
+   153:     /// specified type. Returns whether it is "fast" in the last argument.
+   154:     bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AS, Align Alignment,
+   155:                                         MachineMemOperand::Flags Flags,
+   156:                                         unsigned *Fast) const override;
+   157: 
+   158:     /// This function returns true if the memory access is aligned or if the
+   159:     /// target allows this specific unaligned memory access. If the access is
+   160:     /// allowed, the optional final parameter returns a relative speed of the
+   161:     /// access (as defined by the target).
+   162:     bool allowsMemoryAccess(
+   163:         LLVMContext &Context, const DataLayout &DL, EVT VT, unsigned AddrSpace,
+   164:         Align Alignment,
+   165:         MachineMemOperand::Flags Flags = MachineMemOperand::MONone,
+   166:         unsigned *Fast = nullptr) const override;
+   167: 
+   168:     bool allowsMemoryAccess(LLVMContext &Context, const DataLayout &DL, EVT VT,
+   169:                             const MachineMemOperand &MMO,
+   170:                             unsigned *Fast) const {
+   171:       return allowsMemoryAccess(Context, DL, VT, MMO.getAddrSpace(),
+   172:                                 MMO.getAlign(), MMO.getFlags(), Fast);
+   173:     }
+   174: 
+   175:     /// Provide custom lowering hooks for some operations.
+   176:     ///
+   177:     SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+   178: 
+--- llvm/include/llvm/CodeGen/TargetLowering.h:4741 ---
+  4721:   }
+  4722: 
+  4723:   /// This hook must be implemented to lower the incoming (formal) arguments,
+  4724:   /// described by the Ins array, into the specified DAG. The implementation
+  4725:   /// should fill in the InVals array with legal-type argument values, and
+  4726:   /// return the resulting token chain value.
+  4727:   virtual SDValue LowerFormalArguments(
+  4728:       SDValue /*Chain*/, CallingConv::ID /*CallConv*/, bool /*isVarArg*/,
+  4729:       const SmallVectorImpl<ISD::InputArg> & /*Ins*/, const SDLoc & /*dl*/,
+  4730:       SelectionDAG & /*DAG*/, SmallVectorImpl<SDValue> & /*InVals*/) const {
+  4731:     llvm_unreachable("Not Implemented");
+  4732:   }
+  4733: 
+  4734:   /// Optional target hook to add target-specific actions when entering EH pad
+  4735:   /// blocks. The implementation should return the resulting token chain value.
+  4736:   virtual SDValue lowerEHPadEntry(SDValue Chain, const SDLoc &DL,
+  4737:                                   SelectionDAG &DAG) const {
+  4738:     return SDValue();
+  4739:   }
+  4740: 
+  4741:   virtual void markLibCallAttributes(MachineFunction *MF, unsigned CC,
+  4742:                                      ArgListTy &Args) const {}
+  4743: 
+  4744:   /// This structure contains the information necessary for lowering
+  4745:   /// pointer-authenticating indirect calls.  It is equivalent to the "ptrauth"
+  4746:   /// operand bundle found on the call instruction, if any.
+  4747:   struct PtrAuthInfo {
+  4748:     uint64_t Key;
+  4749:     SDValue Discriminator;
+  4750:   };
+  4751: 
+  4752:   /// This structure contains all information that is necessary for lowering
+  4753:   /// calls. It is passed to TLI::LowerCallTo when the SelectionDAG builder
+  4754:   /// needs to lower a call, and targets will see this struct in their LowerCall
+  4755:   /// implementation.
+  4756:   struct CallLoweringInfo {
+  4757:     SDValue Chain;
+  4758:     /// Original unlegalized return type.
+  4759:     Type *OrigRetTy = nullptr;
+  4760:     /// Same as OrigRetTy, or partially legalized for soft float libcalls.
+  4761:     Type *RetTy = nullptr;
+  4762:     bool RetSExt           : 1;
+  4763:     bool RetZExt           : 1;
+  4764:     bool IsVarArg          : 1;
+  4765:     bool IsInReg           : 1;
+  4766:     bool DoesNotReturn     : 1;
+  4767:     bool IsReturnValueUsed : 1;
+  4768:     bool IsConvergent      : 1;
+  4769:     bool IsPatchPoint      : 1;
+  4770:     bool IsPreallocated : 1;
+  4771:     bool NoMerge           : 1;
+  4772: 
+  4773:     // IsTailCall should be modified by implementations of
+  4774:     // TargetLowering::LowerCall that perform tail call conversions.
+  4775:     bool IsTailCall = false;
+  4776: 
+  4777:     // Is Call lowering done post SelectionDAG type legalization.
+  4778:     bool IsPostTypeLegalization = false;
+  4779: 
+  4780:     unsigned NumFixedArgs = -1;
+  4781:     CallingConv::ID CallConv = CallingConv::C;
+  4782:     SDValue Callee;
+  4783:     ArgListTy Args;
+  4784:     SelectionDAG &DAG;
+  4785:     SDLoc DL;
+  4786:     const CallBase *CB = nullptr;
+  4787:     SmallVector<ISD::OutputArg, 32> Outs;
+  4788:     SmallVector<SDValue, 32> OutVals;
+  4789:     SmallVector<ISD::InputArg, 32> Ins;
+  4790:     SmallVector<SDValue, 4> InVals;
+  4791:     const ConstantInt *CFIType = nullptr;
+  4792:     SDValue ConvergenceControlToken;
+  4793:     GlobalValue *DeactivationSymbol = nullptr;
+  4794: 
+  4795:     std::optional<PtrAuthInfo> PAI;
+  4796: 
+  4797:     CallLoweringInfo(SelectionDAG &DAG)
+  4798:         : RetSExt(false), RetZExt(false), IsVarArg(false), IsInReg(false),
+  4799:           DoesNotReturn(false), IsReturnValueUsed(true), IsConvergent(false),
+  4800:           IsPatchPoint(false), IsPreallocated(false), NoMerge(false),
+  4801:           DAG(DAG) {}
+  4802: 
+  4803:     CallLoweringInfo &setDebugLoc(const SDLoc &dl) {
+  4804:       DL = dl;
+  4805:       return *this;
+--- llvm/include/llvm/CodeGen/TargetLowering.h:4830 ---
+  4810:       return *this;
+  4811:     }
+  4812: 
+  4813:     // setCallee with target/module-specific attributes
+  4814:     CallLoweringInfo &setLibCallee(CallingConv::ID CC, Type *ResultType,
+  4815:                                    SDValue Target, ArgListTy &&ArgsList) {
+  4816:       return setLibCallee(CC, ResultType, ResultType, Target,
+  4817:                           std::move(ArgsList));
+  4818:     }
+  4819: 
+  4820:     CallLoweringInfo &setLibCallee(CallingConv::ID CC, Type *ResultType,
+  4821:                                    Type *OrigResultType, SDValue Target,
+  4822:                                    ArgListTy &&ArgsList) {
+  4823:       OrigRetTy = OrigResultType;
+  4824:       RetTy = ResultType;
+  4825:       Callee = Target;
+  4826:       CallConv = CC;
+  4827:       NumFixedArgs = ArgsList.size();
+  4828:       Args = std::move(ArgsList);
+  4829: 
+  4830:       DAG.getTargetLoweringInfo().markLibCallAttributes(
+  4831:           &(DAG.getMachineFunction()), CC, Args);
+  4832:       return *this;
+  4833:     }
+  4834: 
+  4835:     CallLoweringInfo &setCallee(CallingConv::ID CC, Type *ResultType,
+  4836:                                 SDValue Target, ArgListTy &&ArgsList,
+  4837:                                 AttributeSet ResultAttrs = {}) {
+  4838:       RetTy = OrigRetTy = ResultType;
+  4839:       IsInReg = ResultAttrs.hasAttribute(Attribute::InReg);
+  4840:       RetSExt = ResultAttrs.hasAttribute(Attribute::SExt);
+  4841:       RetZExt = ResultAttrs.hasAttribute(Attribute::ZExt);
+  4842:       NoMerge = ResultAttrs.hasAttribute(Attribute::NoMerge);
+  4843: 
+  4844:       Callee = Target;
+  4845:       CallConv = CC;
+  4846:       NumFixedArgs = ArgsList.size();
+  4847:       Args = std::move(ArgsList);
+  4848:       return *this;
+  4849:     }
+  4850: 
+  4851:     CallLoweringInfo &setCallee(Type *ResultType, FunctionType *FTy,
+  4852:                                 SDValue Target, ArgListTy &&ArgsList,
+  4853:                                 const CallBase &Call) {
+  4854:       RetTy = OrigRetTy = ResultType;
+  4855: 
+  4856:       IsInReg = Call.hasRetAttr(Attribute::InReg);
+  4857:       DoesNotReturn =
+  4858:           Call.doesNotReturn() ||
+  4859:           (!isa<InvokeInst>(Call) && isa<UnreachableInst>(Call.getNextNode()));
+  4860:       IsVarArg = FTy->isVarArg();
+  4861:       IsReturnValueUsed = !Call.use_empty();
+  4862:       RetSExt = Call.hasRetAttr(Attribute::SExt);
+  4863:       RetZExt = Call.hasRetAttr(Attribute::ZExt);
+  4864:       NoMerge = Call.hasFnAttr(Attribute::NoMerge);
+  4865: 
+  4866:       Callee = Target;
+  4867: 
+  4868:       CallConv = Call.getCallingConv();
+  4869:       NumFixedArgs = FTy->getNumParams();
+  4870:       Args = std::move(ArgsList);
+  4871: 
+  4872:       CB = &Call;
+  4873: 
+  4874:       return *this;
+  4875:     }
+  4876: 
+  4877:     CallLoweringInfo &setInRegister(bool Value = true) {
+  4878:       IsInReg = Value;
+  4879:       return *this;
+  4880:     }
+  4881: 
+  4882:     CallLoweringInfo &setNoReturn(bool Value = true) {
+  4883:       DoesNotReturn = Value;
+  4884:       return *this;
+  4885:     }
+  4886: 
+  4887:     CallLoweringInfo &setVarArg(bool Value = true) {
+  4888:       IsVarArg = Value;
+  4889:       return *this;
+  4890:     }
+  4891: 
+  4892:     CallLoweringInfo &setTailCall(bool Value = true) {
+  4893:       IsTailCall = Value;
+  4894:       return *this;
+--- llvm/lib/CodeGen/SelectionDAG/FastISel.cpp:983 ---
+   963: 
+   964: bool FastISel::lowerCallTo(const CallInst *CI, MCSymbol *Symbol,
+   965:                            unsigned NumArgs) {
+   966:   FunctionType *FTy = CI->getFunctionType();
+   967:   Type *RetTy = CI->getType();
+   968: 
+   969:   ArgListTy Args;
+   970:   Args.reserve(NumArgs);
+   971: 
+   972:   // Populate the argument list.
+   973:   // Attributes for args start at offset 1, after the return attribute.
+   974:   for (unsigned ArgI = 0; ArgI != NumArgs; ++ArgI) {
+   975:     Value *V = CI->getOperand(ArgI);
+   976: 
+   977:     assert(!V->getType()->isEmptyTy() && "Empty type passed to intrinsic.");
+   978: 
+   979:     ArgListEntry Entry(V);
+   980:     Entry.setAttributes(CI, ArgI);
+   981:     Args.push_back(Entry);
+   982:   }
+   983:   TLI.markLibCallAttributes(MF, CI->getCallingConv(), Args);
+   984: 
+   985:   CallLoweringInfo CLI;
+   986:   CLI.setCallee(RetTy, FTy, Symbol, std::move(Args), *CI, NumArgs);
+   987: 
+   988:   return lowerCallTo(CLI);
+   989: }
+   990: 
+   991: bool FastISel::lowerCallTo(CallLoweringInfo &CLI) {
+   992:   // Handle the incoming return values from the call.
+   993:   CLI.clearIns();
+   994:   SmallVector<EVT, 4> RetTys;
+   995:   ComputeValueVTs(TLI, DL, CLI.RetTy, RetTys);
+   996: 
+   997:   SmallVector<ISD::OutputArg, 4> Outs;
+   998:   GetReturnInfo(CLI.CallConv, CLI.RetTy, getReturnAttrs(CLI), Outs, TLI, DL);
+   999: 
+  1000:   bool CanLowerReturn = TLI.CanLowerReturn(
+  1001:       CLI.CallConv, *FuncInfo.MF, CLI.IsVarArg, Outs, CLI.RetTy->getContext(), CLI.RetTy);
+  1002: 
+  1003:   // FIXME: sret demotion isn't supported yet - bail out.
+  1004:   if (!CanLowerReturn)
+  1005:     return false;
+  1006: 
+  1007:   for (EVT VT : RetTys) {
+  1008:     MVT RegisterVT = TLI.getRegisterType(CLI.RetTy->getContext(), VT);
+  1009:     unsigned NumRegs = TLI.getNumRegisters(CLI.RetTy->getContext(), VT);
+  1010:     for (unsigned i = 0; i != NumRegs; ++i) {
+  1011:       ISD::ArgFlagsTy Flags;
+  1012:       if (CLI.RetSExt)
+  1013:         Flags.setSExt();
+  1014:       if (CLI.RetZExt)
+  1015:         Flags.setZExt();
+  1016:       if (CLI.IsInReg)
+  1017:         Flags.setInReg();
+  1018:       ISD::InputArg Ret(Flags, RegisterVT, VT, CLI.RetTy, CLI.IsReturnValueUsed,
+  1019:                         ISD::InputArg::NoArgIndex, 0);
+  1020:       CLI.Ins.push_back(Ret);
+  1021:     }
+  1022:   }
+  1023: 
+  1024:   // Handle all of the outgoing arguments.
+  1025:   CLI.clearOuts();
+  1026:   for (auto &Arg : CLI.getArgs()) {
+  1027:     Type *FinalType = Arg.Ty;
+  1028:     if (Arg.IsByVal)
+  1029:       FinalType = Arg.IndirectType;
+  1030:     bool NeedsRegBlock = TLI.functionArgumentNeedsConsecutiveRegisters(
+  1031:         FinalType, CLI.CallConv, CLI.IsVarArg, DL);
+  1032: 
+  1033:     ISD::ArgFlagsTy Flags;
+  1034:     if (Arg.IsZExt)
+  1035:       Flags.setZExt();
+  1036:     if (Arg.IsSExt)
+  1037:       Flags.setSExt();
+  1038:     if (Arg.IsInReg)
+  1039:       Flags.setInReg();
+  1040:     if (Arg.IsSRet)
+  1041:       Flags.setSRet();
+  1042:     if (Arg.IsSwiftSelf)
+  1043:       Flags.setSwiftSelf();
+  1044:     if (Arg.IsSwiftAsync)
+  1045:       Flags.setSwiftAsync();
+  1046:     if (Arg.IsSwiftError)
+  1047:       Flags.setSwiftError();
+
