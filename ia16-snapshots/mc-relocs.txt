@@ -1,0 +1,1327 @@
+===== llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def (12 lines) =====
+---
+     1: #ifndef ELF_RELOC
+     2: #error "ELF_RELOC must be defined"
+     3: #endif
+     4: 
+     5: ELF_RELOC(R_IA16_NONE,     0)
+     6: ELF_RELOC(R_IA16_16,       1)
+     7: ELF_RELOC(R_IA16_SEG16,    2)
+     8: ELF_RELOC(R_IA16_OFF16,    3)
+     9: ELF_RELOC(R_IA16_PC16,     4)
+    10: ELF_RELOC(R_IA16_8,        5)
+    11: ELF_RELOC(R_IA16_PC8,      6)
+    12: ELF_RELOC(R_IA16_SEGRELATIVE, 7)
+
+===== llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp (431 lines) =====
+---
+    41:   void checkIs64(SMLoc Loc, X86_64RelType Type) const;
+    42:   unsigned getRelocType32(SMLoc Loc, X86::Specifier Specifier,
+    43:                           X86_32RelType Type, bool IsPCRel,
+    44:                           MCFixupKind Kind) const;
+    45:   unsigned getRelocType64(SMLoc Loc, X86::Specifier Specifier,
+    46:                           X86_64RelType Type, bool IsPCRel,
+    47:                           MCFixupKind Kind) const;
+    48: };
+    49: 
+    50: } // end anonymous namespace
+    51: 
+    52: X86ELFObjectWriter::X86ELFObjectWriter(bool IsELF64, uint8_t OSABI,
+    53:                                        uint16_t EMachine)
+    54:     : MCELFObjectTargetWriter(IsELF64, OSABI, EMachine,
+    55:                               // i386, IAMCU, and IA-16 use Rel instead of RelA.
+    56:                               /*HasRelocationAddend*/
+    57:                               (EMachine != ELF::EM_386) &&
+    58:                                   (EMachine != ELF::EM_IAMCU) &&
+    59:                                   (EMachine != ELF::EM_IA16)) {}
+    60: 
+    61: static X86_64RelType getType64(MCFixupKind Kind, X86::Specifier &Specifier,
+    62:                                bool &IsPCRel) {
+    63:   switch (unsigned(Kind)) {
+    64:   default:
+    65:     llvm_unreachable("Unimplemented");
+    66:   case FK_NONE:
+    67:     return RT64_NONE;
+    68:   case FK_Data_8:
+    69:     return RT64_64;
+    70:   case X86::reloc_signed_4byte:
+    71:   case X86::reloc_signed_4byte_relax:
+    72:     if (Specifier == X86::S_None && !IsPCRel)
+    73:       return RT64_32S;
+    74:     return RT64_32;
+    75:   case X86::reloc_global_offset_table:
+    76:     Specifier = X86::S_GOT;
+    77:     IsPCRel = true;
+    78:     return RT64_32;
+    79:   case FK_Data_4:
+    80:   case X86::reloc_riprel_4byte:
+    81:   case X86::reloc_riprel_4byte_relax:
+    82:   case X86::reloc_riprel_4byte_relax_rex:
+    83:   case X86::reloc_riprel_4byte_relax_rex2:
+    84:   case X86::reloc_riprel_4byte_movq_load:
+    85:   case X86::reloc_riprel_4byte_movq_load_rex2:
+    86:   case X86::reloc_riprel_4byte_relax_evex:
+    87:     return RT64_32;
+    88:   case X86::reloc_branch_4byte_pcrel:
+    89:     Specifier = X86::S_PLT;
+    90:     return RT64_32;
+    91:   case FK_Data_2:
+    92:     return RT64_16;
+    93:   case FK_Data_1:
+    94:     return RT64_8;
+    95:   }
+    96: }
+    97: 
+    98: void X86ELFObjectWriter::checkIs32(SMLoc Loc, X86_64RelType Type) const {
+    99:   if (Type != RT64_32)
+   100:     reportError(Loc, "32 bit reloc applied to a field with a different size");
+   101: }
+   102: 
+   103: void X86ELFObjectWriter::checkIs64(SMLoc Loc, X86_64RelType Type) const {
+   104:   if (Type != RT64_64)
+   105:     reportError(Loc, "64 bit reloc applied to a field with a different size");
+   106: }
+   107: 
+   108: unsigned X86ELFObjectWriter::getRelocType64(SMLoc Loc, X86::Specifier Specifier,
+   109:                                             X86_64RelType Type, bool IsPCRel,
+   110:                                             MCFixupKind Kind) const {
+   111:   switch (Specifier) {
+   112:   default:
+   113:     llvm_unreachable("Unimplemented");
+   114:   case X86::S_None:
+   115:   case X86::S_ABS8:
+   116:     switch (Type) {
+   117:     case RT64_NONE:
+   118:       if (Specifier == X86::S_None)
+   119:         return ELF::R_X86_64_NONE;
+   120:       llvm_unreachable("Unimplemented");
+   121:     case RT64_64:
+   122:       return IsPCRel ? ELF::R_X86_64_PC64 : ELF::R_X86_64_64;
+   123:     case RT64_32:
+   124:       return IsPCRel ? ELF::R_X86_64_PC32 : ELF::R_X86_64_32;
+   125:     case RT64_32S:
+   126:       return ELF::R_X86_64_32S;
+   127:     case RT64_16:
+   128:       return IsPCRel ? ELF::R_X86_64_PC16 : ELF::R_X86_64_16;
+   129:     case RT64_8:
+   130:       return IsPCRel ? ELF::R_X86_64_PC8 : ELF::R_X86_64_8;
+   131:     }
+   132:     llvm_unreachable("unexpected relocation type!");
+   133:   case X86::S_GOT:
+   134:     switch (Type) {
+   135:     case RT64_64:
+   136:       return IsPCRel ? ELF::R_X86_64_GOTPC64 : ELF::R_X86_64_GOT64;
+   137:     case RT64_32:
+   138:       return IsPCRel ? ELF::R_X86_64_GOTPC32 : ELF::R_X86_64_GOT32;
+   139:     case RT64_32S:
+   140:     case RT64_16:
+   141:     case RT64_8:
+   142:     case RT64_NONE:
+   143:       llvm_unreachable("Unimplemented");
+   144:     }
+   145:     llvm_unreachable("unexpected relocation type!");
+   146:   case X86::S_GOTOFF:
+   147:     assert(!IsPCRel);
+   148:     if (Type != RT64_64)
+   149:       reportError(Loc, "unsupported relocation type");
+---
+   347:   case X86::S_TLSDESC:
+   348:   case X86::S_TLSGD:
+   349:   case X86::S_TLSLD:
+   350:   case X86::S_TLSLDM:
+   351:   case X86::S_TPOFF:
+   352:   case X86::S_DTPOFF:
+   353:     if (auto *S = const_cast<MCSymbol *>(Target.getAddSym()))
+   354:       static_cast<MCSymbolELF *>(S)->setType(ELF::STT_TLS);
+   355:     break;
+   356:   default:
+   357:     break;
+   358:   }
+   359: 
+   360:   X86_64RelType Type = getType64(Kind, Specifier, IsPCRel);
+   361:   if (getEMachine() == ELF::EM_X86_64)
+   362:     return getRelocType64(Fixup.getLoc(), Specifier, Type, IsPCRel, Kind);
+   363: 
+   364:   // IA-16 relocations.
+   365:   if (getEMachine() == ELF::EM_IA16) {
+   366:     // Check for segment relocation specifier first.
+   367:     switch (Specifier) {
+   368:     case X86::S_SEG16:
+   369:       return ELF::R_IA16_SEG16;
+   370:     default:
+   371:       break;
+   372:     }
+   373:     switch (Type) {
+   374:     case RT64_NONE:
+   375:       return ELF::R_IA16_NONE;
+   376:     case RT64_16:
+   377:       return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+   378:     case RT64_8:
+   379:       return IsPCRel ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
+   380:     case RT64_32:
+   381:     case RT64_32S:
+   382:       // In small model, 32-bit relocations can be truncated to 16-bit.
+   383:       // These arise from data tables, switch jump tables, and debug info.
+   384:       return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+   385:     case RT64_64:
+   386:       reportError(Fixup.getLoc(), "unsupported 64-bit relocation for IA-16");
+   387:       return ELF::R_IA16_NONE;
+   388:     }
+   389:   }
+   390: 
+   391:   assert((getEMachine() == ELF::EM_386 || getEMachine() == ELF::EM_IAMCU) &&
+   392:          "Unsupported ELF machine type.");
+   393: 
+   394:   X86_32RelType RelType = RT32_NONE;
+   395:   switch (Type) {
+   396:   case RT64_NONE:
+   397:     break;
+   398:   case RT64_64:
+   399:     reportError(Fixup.getLoc(), "unsupported relocation type");
+   400:     return ELF::R_386_NONE;
+   401:   case RT64_32:
+   402:   case RT64_32S:
+   403:     RelType = RT32_32;
+   404:     break;
+   405:   case RT64_16:
+   406:     RelType = RT32_16;
+   407:     break;
+   408:   case RT64_8:
+   409:     RelType = RT32_8;
+   410:     break;
+   411:   }
+   412:   return getRelocType32(Fixup.getLoc(), Specifier, RelType, IsPCRel, Kind);
+   413: }
+   414: 
+   415: bool X86ELFObjectWriter::needsRelocateWithSymbol(const MCValue &V,
+   416:                                                  unsigned Type) const {
+   417:   switch (V.getSpecifier()) {
+   418:   case X86::S_GOT:
+   419:   case X86::S_PLT:
+   420:   case X86::S_GOTPCREL:
+   421:   case X86::S_GOTPCREL_NORELAX:
+   422:     return true;
+   423:   default:
+   424:     return false;
+   425:   }
+   426: }
+   427: 
+   428: std::unique_ptr<MCObjectTargetWriter>
+   429: llvm::createX86ELFObjectWriter(bool IsELF64, uint8_t OSABI, uint16_t EMachine) {
+   430:   return std::make_unique<X86ELFObjectWriter>(IsELF64, OSABI, EMachine);
+   431: }
+
+===== llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp (1566 lines) =====
+---
+  1034: public:
+  1035:   uint8_t OSABI;
+  1036:   ELFX86AsmBackend(const Target &T, uint8_t OSABI, const MCSubtargetInfo &STI)
+  1037:       : X86AsmBackend(T, STI), OSABI(OSABI) {}
+  1038: };
+  1039: 
+  1040: class ELFX86_32AsmBackend : public ELFX86AsmBackend {
+  1041: public:
+  1042:   ELFX86_32AsmBackend(const Target &T, uint8_t OSABI,
+  1043:                       const MCSubtargetInfo &STI)
+  1044:     : ELFX86AsmBackend(T, OSABI, STI) {}
+  1045: 
+  1046:   std::unique_ptr<MCObjectTargetWriter>
+  1047:   createObjectTargetWriter() const override {
+  1048:     return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI, ELF::EM_386);
+  1049:   }
+  1050: };
+  1051: 
+  1052: class ELFX86_IA16AsmBackend : public ELFX86AsmBackend {
+  1053: public:
+  1054:   ELFX86_IA16AsmBackend(const Target &T, uint8_t OSABI,
+  1055:                         const MCSubtargetInfo &STI)
+  1056:     : ELFX86AsmBackend(T, OSABI, STI) {}
+  1057: 
+  1058:   std::unique_ptr<MCObjectTargetWriter>
+  1059:   createObjectTargetWriter() const override {
+  1060:     return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI, ELF::EM_IA16);
+  1061:   }
+  1062: };
+  1063: 
+  1064: class OMFX86_IA16AsmBackend : public X86AsmBackend {
+  1065: public:
+  1066:   OMFX86_IA16AsmBackend(const Target &T, const MCSubtargetInfo &STI)
+  1067:       : X86AsmBackend(T, STI) {}
+  1068: 
+  1069:   std::unique_ptr<MCObjectTargetWriter>
+  1070:   createObjectTargetWriter() const override {
+  1071:     return createX86OMFObjectWriter();
+  1072:   }
+  1073: };
+  1074: 
+  1075: class ELFX86_X32AsmBackend : public ELFX86AsmBackend {
+  1076: public:
+  1077:   ELFX86_X32AsmBackend(const Target &T, uint8_t OSABI,
+  1078:                        const MCSubtargetInfo &STI)
+  1079:       : ELFX86AsmBackend(T, OSABI, STI) {}
+  1080: 
+  1081:   std::unique_ptr<MCObjectTargetWriter>
+  1082:   createObjectTargetWriter() const override {
+  1083:     return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI,
+  1084:                                     ELF::EM_X86_64);
+  1085:   }
+  1086: };
+  1087: 
+  1088: class ELFX86_IAMCUAsmBackend : public ELFX86AsmBackend {
+  1089: public:
+  1090:   ELFX86_IAMCUAsmBackend(const Target &T, uint8_t OSABI,
+  1091:                          const MCSubtargetInfo &STI)
+  1092:       : ELFX86AsmBackend(T, OSABI, STI) {}
+  1093: 
+  1094:   std::unique_ptr<MCObjectTargetWriter>
+  1095:   createObjectTargetWriter() const override {
+  1096:     return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI,
+  1097:                                     ELF::EM_IAMCU);
+  1098:   }
+  1099: };
+  1100: 
+  1101: class ELFX86_64AsmBackend : public ELFX86AsmBackend {
+  1102: public:
+  1103:   ELFX86_64AsmBackend(const Target &T, uint8_t OSABI,
+  1104:                       const MCSubtargetInfo &STI)
+  1105:     : ELFX86AsmBackend(T, OSABI, STI) {}
+  1106: 
+  1107:   std::unique_ptr<MCObjectTargetWriter>
+  1108:   createObjectTargetWriter() const override {
+  1109:     return createX86ELFObjectWriter(/*IsELF64*/ true, OSABI, ELF::EM_X86_64);
+  1110:   }
+  1111: };
+  1112: 
+  1113: class WindowsX86AsmBackend : public X86AsmBackend {
+  1114:   bool Is64Bit;
+  1115: 
+  1116: public:
+  1117:   WindowsX86AsmBackend(const Target &T, bool is64Bit,
+  1118:                        const MCSubtargetInfo &STI)
+  1119:     : X86AsmBackend(T, STI)
+  1120:     , Is64Bit(is64Bit) {
+  1121:   }
+  1122: 
+  1123:   std::optional<MCFixupKind> getFixupKind(StringRef Name) const override {
+  1124:     return StringSwitch<std::optional<MCFixupKind>>(Name)
+  1125:         .Case("dir32", FK_Data_4)
+  1126:         .Case("secrel32", FK_SecRel_4)
+  1127:         .Case("secidx", FK_SecRel_2)
+  1128:         .Default(MCAsmBackend::getFixupKind(Name));
+  1129:   }
+  1130: 
+  1131:   std::unique_ptr<MCObjectTargetWriter>
+  1132:   createObjectTargetWriter() const override {
+  1133:     return createX86WinCOFFObjectWriter(Is64Bit);
+  1134:   }
+  1135: };
+  1136: 
+  1137: namespace CU {
+  1138: 
+  1139:   /// Compact unwind encoding values.
+  1140:   enum CompactUnwindEncodings {
+  1141:     /// [RE]BP based frame where [RE]BP is pused on the stack immediately after
+  1142:     /// the return address, then [RE]SP is moved to [RE]BP.
+  1143:     UNWIND_MODE_BP_FRAME                   = 0x01000000,
+  1144: 
+  1145:     /// A frameless function with a small constant stack size.
+  1146:     UNWIND_MODE_STACK_IMMD                 = 0x02000000,
+  1147: 
+  1148:     /// A frameless function with a large constant stack size.
+  1149:     UNWIND_MODE_STACK_IND                  = 0x03000000,
+  1150: 
+  1151:     /// No compact unwind encoding is available.
+  1152:     UNWIND_MODE_DWARF                      = 0x04000000,
+  1153: 
+  1154:     /// Mask for encoding the frame registers.
+  1155:     UNWIND_BP_FRAME_REGISTERS              = 0x00007FFF,
+  1156: 
+  1157:     /// Mask for encoding the frameless registers.
+  1158:     UNWIND_FRAMELESS_STACK_REG_PERMUTATION = 0x000003FF
+  1159:   };
+  1160: 
+  1161: } // namespace CU
+---
+  1486: 
+  1487:     return CompactUnwindEncoding;
+  1488:   }
+  1489: };
+  1490: 
+  1491: } // end anonymous namespace
+  1492: 
+  1493: MCAsmBackend *llvm::createX86_32AsmBackend(const Target &T,
+  1494:                                            const MCSubtargetInfo &STI,
+  1495:                                            const MCRegisterInfo &MRI,
+  1496:                                            const MCTargetOptions &Options) {
+  1497:   const Triple &TheTriple = STI.getTargetTriple();
+  1498:   if (TheTriple.isOSBinFormatMachO())
+  1499:     return new DarwinX86AsmBackend(T, MRI, STI);
+  1500: 
+  1501:   if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
+  1502:     return new WindowsX86AsmBackend(T, false, STI);
+  1503: 
+  1504:   if (TheTriple.getArch() == Triple::ia16 && TheTriple.isOSBinFormatOMF())
+  1505:     return new OMFX86_IA16AsmBackend(T, STI);
+  1506: 
+  1507:   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
+  1508: 
+  1509:   if (TheTriple.isOSIAMCU())
+  1510:     return new ELFX86_IAMCUAsmBackend(T, OSABI, STI);
+  1511: 
+  1512:   if (TheTriple.getArch() == Triple::ia16)
+  1513:     return new ELFX86_IA16AsmBackend(T, OSABI, STI);
+  1514: 
+  1515:   return new ELFX86_32AsmBackend(T, OSABI, STI);
+  1516: }
+  1517: 
+  1518: MCAsmBackend *llvm::createX86_64AsmBackend(const Target &T,
+  1519:                                            const MCSubtargetInfo &STI,
+  1520:                                            const MCRegisterInfo &MRI,
+  1521:                                            const MCTargetOptions &Options) {
+  1522:   const Triple &TheTriple = STI.getTargetTriple();
+  1523:   if (TheTriple.isOSBinFormatMachO())
+  1524:     return new DarwinX86AsmBackend(T, MRI, STI);
+  1525: 
+  1526:   if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
+  1527:     return new WindowsX86AsmBackend(T, true, STI);
+  1528: 
+  1529:   if (TheTriple.isUEFI()) {
+  1530:     assert(TheTriple.isOSBinFormatCOFF() &&
+  1531:          "Only COFF format is supported in UEFI environment.");
+  1532:     return new WindowsX86AsmBackend(T, true, STI);
+  1533:   }
+  1534: 
+  1535:   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
+  1536: 
+  1537:   if (TheTriple.isX32())
+  1538:     return new ELFX86_X32AsmBackend(T, OSABI, STI);
+  1539:   return new ELFX86_64AsmBackend(T, OSABI, STI);
+  1540: }
+  1541: 
+  1542: namespace {
+  1543: class X86ELFStreamer : public MCELFStreamer {
+  1544: public:
+  1545:   X86ELFStreamer(MCContext &Context, std::unique_ptr<MCAsmBackend> TAB,
+  1546:                  std::unique_ptr<MCObjectWriter> OW,
+  1547:                  std::unique_ptr<MCCodeEmitter> Emitter)
+  1548:       : MCELFStreamer(Context, std::move(TAB), std::move(OW),
+  1549:                       std::move(Emitter)) {}
+  1550: 
+  1551:   void emitInstruction(const MCInst &Inst, const MCSubtargetInfo &STI) override;
+  1552: };
+  1553: } // end anonymous namespace
+  1554: 
+  1555: void X86ELFStreamer::emitInstruction(const MCInst &Inst,
+  1556:                                      const MCSubtargetInfo &STI) {
+  1557:   X86_MC::emitInstruction(*this, Inst, STI);
+  1558: }
+  1559: 
+  1560: MCStreamer *llvm::createX86ELFStreamer(const Triple &T, MCContext &Context,
+  1561:                                        std::unique_ptr<MCAsmBackend> &&MAB,
+  1562:                                        std::unique_ptr<MCObjectWriter> &&MOW,
+  1563:                                        std::unique_ptr<MCCodeEmitter> &&MCE) {
+  1564:   return new X86ELFStreamer(Context, std::move(MAB), std::move(MOW),
+  1565:                             std::move(MCE));
+  1566: }
+
+===== llvm/lib/Target/X86/MCTargetDesc/X86MCCodeEmitter.cpp (2066 lines) =====
+---
+   691:     // expression to emit.
+   692:     // Note: rip-relative addressing using immediate displacement values should
+   693:     // not be adjusted, assuming it was the user's intent.
+   694:     int ImmSize = !Disp.isImm() && X86II::hasImm(TSFlags)
+   695:                       ? X86II::getSizeOfImm(TSFlags)
+   696:                       : 0;
+   697: 
+   698:     emitImmediate(Disp, MI.getLoc(), FixupKind, true, StartByte, CB, Fixups,
+   699:                   -ImmSize);
+   700:     return;
+   701:   }
+   702: 
+   703:   unsigned BaseRegNo = BaseReg ? getX86RegNum(Base) : -1U;
+   704: 
+   705:   bool IsAdSize16 = STI.hasFeature(X86::Is32Bit) &&
+   706:                     (TSFlags & X86II::AdSizeMask) == X86II::AdSize16;
+   707: 
+   708:   // 16-bit addressing forms of the ModR/M byte have a different encoding for
+   709:   // the R/M field and are far more limited in which registers can be used.
+   710:   if (IsAdSize16 || X86_MC::is16BitMemOperand(MI, Op, STI)) {
+   711:     // Helper: 16-bit ModRM has no SIB byte and silently mis-encoding an
+   712:     // unrepresentable mode (e.g. [SI+SI]) is a real source of runtime
+   713:     // miscompiles in IA-16 codegen.  Hard-fail in release builds too,
+   714:     // not just the debug-only `assert`s further down.
+   715:     auto fail16 = [&](const char *Reason) {
+   716:       report_fatal_error(
+   717:           Twine("16-bit X86 addressing mode is not encodable: ") + Reason +
+   718:               " (no SIB byte exists in 16-bit ModRM, only [BX|BP]+[SI|DI]"
+   719:               " pairs with scale=1 are valid; the IR producing this should be"
+   720:               " expanded to explicit ALU before the load)",
+   721:           /*GenCrashDiag=*/false);
+   722:     };
+   723: 
+   724:     if (BaseReg) {
+   725:       // For 32-bit addressing, the row and column values in Table 2-2 are
+   726:       // basically the same. It's AX/CX/DX/BX/SP/BP/SI/DI in that order, with
+   727:       // some special cases. And getX86RegNum reflects that numbering.
+   728:       // For 16-bit addressing it's more fun, as shown in the SDM Vol 2A,
+   729:       // Table 2-1 "16-Bit Addressing Forms with the ModR/M byte". We can only
+   730:       // use SI/DI/BP/BX, which have "row" values 4-7 in no particular order,
+   731:       // while values 0-3 indicate the allowed combinations (base+index) of
+   732:       // those: 0 for BX+SI, 1 for BX+DI, 2 for BP+SI, 3 for BP+DI.
+   733:       //
+   734:       // R16Table[] is a lookup from the normal RegNo, to the row values from
+   735:       // Table 2-1 for 16-bit addressing modes. Where zero means disallowed.
+   736:       static const unsigned R16Table[] = {0, 0, 0, 7, 0, 6, 4, 5};
+   737:       unsigned RMfield = R16Table[BaseRegNo];
+   738: 
+   739:       if (!RMfield)
+   740:         fail16("base register is not BX/BP/SI/DI");
+   741:       assert(RMfield && "invalid 16-bit base register");
+   742: 
+   743:       if (IndexReg.getReg()) {
+   744:         unsigned IndexReg16 = R16Table[getX86RegNum(IndexReg)];
+   745: 
+   746:         if (!IndexReg16)
+   747:           fail16("index register is not SI/DI");
+   748:         assert(IndexReg16 && "invalid 16-bit index register");
+   749:         // We must have one of SI/DI (4,5), and one of BP/BX (6,7).
+   750:         if (((IndexReg16 ^ RMfield) & 2) == 0)
+   751:           fail16("base+index pair is not (BX|BP)+(SI|DI)");
+   752:         assert(((IndexReg16 ^ RMfield) & 2) &&
+   753:                "invalid 16-bit base/index register combination");
+   754:         if (Scale.getImm() != 1)
+   755:           fail16("scale must be 1");
+   756:         assert(Scale.getImm() == 1 &&
+   757:                "invalid scale for 16-bit memory reference");
+   758: 
+   759:         // Allow base/index to appear in either order (although GAS doesn't).
+   760:         if (IndexReg16 & 2)
+   761:           RMfield = (RMfield & 1) | ((7 - IndexReg16) << 1);
+   762:         else
+   763:           RMfield = (IndexReg16 & 1) | ((7 - RMfield) << 1);
+   764:       }
+   765: 
+   766:       if (Disp.isImm() && isInt<8>(Disp.getImm())) {
+   767:         if (Disp.getImm() == 0 && RMfield != 6) {
+   768:           // There is no displacement; just the register.
+   769:           emitByte(modRMByte(0, RegOpcodeField, RMfield), CB);
+   770:           return;
+   771:         }
+   772:         // Use the [REG]+disp8 form, including for [BP] which cannot be encoded.
+   773:         emitByte(modRMByte(1, RegOpcodeField, RMfield), CB);
+   774:         emitImmediate(Disp, MI.getLoc(), FK_Data_1, false, StartByte, CB,
+   775:                       Fixups);
+   776:         return;
+   777:       }
+   778:       // This is the [REG]+disp16 case.
+   779:       emitByte(modRMByte(2, RegOpcodeField, RMfield), CB);
+   780:     } else {
+   781:       // No base register.  An index register without a base is unencodable
+   782:       // in 16-bit ModRM (the only register-less form is plain [disp16]).
+   783:       // Earlier this fell through and silently emitted [disp16], dropping
+   784:       // the index — that's how the IA-16 switch-table miscompile worked.
+   785:       if (IndexReg.getReg())
+   786:         fail16("index register without a base is unencodable "
+   787:                "(use explicit ALU to materialize the address)");
+   788:       assert(!IndexReg.getReg() && "Unexpected index register!");
+   789:       // There is no BaseReg; this is the plain [disp16] case.
+   790:       emitByte(modRMByte(0, RegOpcodeField, 6), CB);
+   791:     }
+   792: 
+   793:     // Emit 16-bit displacement for plain disp16 or [REG]+disp16 cases.
+   794:     emitImmediate(Disp, MI.getLoc(), FK_Data_2, false, StartByte, CB, Fixups);
+   795:     return;
+   796:   }
+   797: 
+   798:   // Check for presence of {disp8} or {disp32} pseudo prefixes.
+   799:   bool UseDisp8 = MI.getFlags() & X86::IP_USE_DISP8;
+
+===== llvm/lib/Target/X86/MCTargetDesc/X86OMFObjectWriter.cpp (52 lines) =====
+---
+     1: //===-- X86OMFObjectWriter.cpp - X86 OMF Writer ---------------------------===//
+     2: //
+     3: // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+     4: // See https://llvm.org/LICENSE.txt for license information.
+     5: // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+     6: //
+     7: //===----------------------------------------------------------------------===//
+     8: //
+     9: // Target-specific bits of the OMF object writer for IA-16.  The generic MC
+    10: // OMF machinery lives in llvm/lib/MC/OMFObjectWriter.cpp; this file only
+    11: // classifies MC fixups into the corresponding OMF location types.
+    12: //
+    13: //===----------------------------------------------------------------------===//
+    14: 
+    15: #include "MCTargetDesc/X86MCTargetDesc.h"
+    16: #include "llvm/MC/MCFixup.h"
+    17: #include "llvm/MC/MCOMFObjectWriter.h"
+    18: #include "llvm/MC/OMFWriter.h"
+    19: 
+    20: using namespace llvm;
+    21: using namespace llvm::object;
+    22: 
+    23: namespace {
+    24: class X86OMFObjectWriter final : public MCOMFObjectTargetWriter {
+    25: public:
+    26:   bool translateFixup(const MCFixup &Fixup, uint8_t &LocationType,
+    27:                       bool &SelfRelative) const override {
+    28:     SelfRelative = Fixup.isPCRel();
+    29:     switch (Fixup.getKind()) {
+    30:     case FK_Data_1:
+    31:       LocationType = omf::FIXLOC_LOBYTE;
+    32:       return true;
+    33:     case FK_Data_2:
+    34:       LocationType = omf::FIXLOC_OFFSET16;
+    35:       return true;
+    36:     case FK_Data_4:
+    37:       // 16:16 far pointer (seg:offs).  OMF POINTER.
+    38:       LocationType = omf::FIXLOC_POINTER;
+    39:       return true;
+    40:     case FK_SecRel_2:
+    41:       LocationType = omf::FIXLOC_BASE;
+    42:       return true;
+    43:     default:
+    44:       return false;
+    45:     }
+    46:   }
+    47: };
+    48: } // namespace
+    49: 
+    50: std::unique_ptr<MCObjectTargetWriter> llvm::createX86OMFObjectWriter() {
+    51:   return std::make_unique<X86OMFObjectWriter>();
+    52: }
+
+===== llvm/lib/MC/OMFObjectWriter.cpp (281 lines) =====
+---
+     1: //===- lib/MC/OMFObjectWriter.cpp - OMF Object File Writer ---------------===//
+     2: //
+     3: // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+     4: // See https://llvm.org/LICENSE.txt for license information.
+     5: // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+     6: //
+     7: //===----------------------------------------------------------------------===//
+     8: //
+     9: // MC-level writer that translates MCAssembler state into Intel/Microsoft OMF
+    10: // records and emits a .obj file.  The byte-level OMF encoding is provided by
+    11: // llvm::object::omf::OMFWriter; this translator's job is to iterate MC
+    12: // sections/symbols/fixups and feed them to the OMF writer.
+    13: //
+    14: // Supported fixup handling is target-specific: the paired
+    15: // MCOMFObjectTargetWriter maps each MC fixup kind to an OMF location type.
+    16: //
+    17: //===----------------------------------------------------------------------===//
+    18: 
+    19: #include "llvm/MC/MCOMFObjectWriter.h"
+    20: #include "llvm/ADT/DenseMap.h"
+    21: #include "llvm/ADT/DenseSet.h"
+    22: #include "llvm/ADT/SmallString.h"
+    23: #include "llvm/ADT/SmallVector.h"
+    24: #include "llvm/MC/MCAsmBackend.h"
+    25: #include "llvm/MC/MCAssembler.h"
+    26: #include "llvm/MC/MCContext.h"
+    27: #include "llvm/MC/MCFixup.h"
+    28: #include "llvm/MC/MCSection.h"
+    29: #include "llvm/MC/MCSymbol.h"
+    30: #include "llvm/MC/MCValue.h"
+    31: #include "llvm/MC/OMFWriter.h"
+    32: #include <memory>
+    33: #include <string>
+    34: 
+    35: using namespace llvm;
+    36: using namespace llvm::object;
+    37: 
+    38: namespace {
+    39: class OMFObjectWriterImpl final : public OMFObjectWriter {
+    40:   std::unique_ptr<MCOMFObjectTargetWriter> TargetWriter;
+    41:   raw_pwrite_stream &OS;
+    42:   DenseSet<const MCSymbol *> Globals;
+    43: 
+    44:   struct PendingFixup {
+    45:     const MCFragment *Fragment;
+    46:     uint32_t FragmentOffset;
+    47:     uint8_t LocationType;
+    48:     bool SelfRelative;
+    49:     const MCSymbol *Target; // symbol (or null for section-relative)
+    50:     int32_t Addend;
+    51:   };
+    52:   SmallVector<PendingFixup, 16> Fixups;
+    53: 
+    54: public:
+    55:   OMFObjectWriterImpl(std::unique_ptr<MCOMFObjectTargetWriter> MOTW,
+    56:                       raw_pwrite_stream &OutS)
+    57:       : TargetWriter(std::move(MOTW)), OS(OutS) {}
+    58: 
+    59:   void markGlobal(const MCSymbol *Sym) override { Globals.insert(Sym); }
+    60: 
+    61:   void recordRelocation(const MCFragment &F, const MCFixup &Fixup,
+    62:                         MCValue Target, uint64_t &FixedValue) override;
+    63: 
+    64:   uint64_t writeObject() override;
+    65: 
+    66: private:
+    67:   /// Classify a section name into an OMF class string.
+    68:   static StringRef classForSection(const MCSection &Sec) {
+    69:     if (Sec.isText())
+    70:       return "CODE";
+    71:     if (Sec.isBssSection())
+    72:       return "BSS";
+    73:     StringRef Name = Sec.getName();
+    74:     if (Name.starts_with(".rodata") || Name == "CONST")
+    75:       return "CONST";
+    76:     return "DATA";
+    77:   }
+    78: 
+    79:   /// Map MC alignment to OMF alignment code.
+    80:   static uint8_t alignToSegAttr(Align A) {
+    81:     uint64_t V = A.value();
+    82:     if (V <= 1)
+    83:       return omf::SEGATTR_BYTE;
+    84:     if (V <= 2)
+    85:       return omf::SEGATTR_WORD;
+    86:     if (V <= 4)
+    87:       return omf::SEGATTR_DWORD;
+    88:     if (V <= 16)
+    89:       return omf::SEGATTR_PARA;
+    90:     return omf::SEGATTR_PAGE;
+    91:   }
+    92: };
+    93: } // namespace
+    94: 
+    95: void OMFObjectWriterImpl::recordRelocation(const MCFragment &F,
+    96:                                            const MCFixup &Fixup, MCValue Target,
+    97:                                            uint64_t &FixedValue) {
+    98:   uint8_t LocType = 0;
+    99:   bool SelfRel = false;
+   100:   if (!TargetWriter->translateFixup(Fixup, LocType, SelfRel)) {
+   101:     Asm->reportError(Fixup.getLoc(),
+   102:                      "unsupported fixup for OMF object output");
+   103:     return;
+   104:   }
+   105: 
+   106:   const MCSymbol *Sym = nullptr;
+   107:   if (const auto *SA = Target.getAddSym())
+   108:     Sym = SA;
+   109: 
+   110:   PendingFixup PF;
+   111:   PF.Fragment = &F;
+   112:   PF.FragmentOffset = Fixup.getOffset();
+   113:   PF.LocationType = LocType;
+   114:   PF.SelfRelative = SelfRel;
+   115:   PF.Target = Sym;
+   116:   PF.Addend = static_cast<int32_t>(Target.getConstant());
+   117: 
+   118:   // MC's PC-relative addend convention bakes in `-size_of_field` so that
+   119:   // `final_bytes = (S - location) + addend = S - location - size`, which
+   120:   // is what the CPU expects (next_pc + disp = location + size + disp = S).
+   121:   //
+   122:   // The OMF FIXUPP spec puts that `-size` term implicitly inside the
+   123:   // linker's resolution math: `final_bytes = (S + Displacement) - (location
+   124:   // + size)`. So a plain extern call needs Displacement=0 here, not -2.
+   125:   // Strip the MC-framework adjustment by adding back the field size for
+   126:   // self-relative fixups.
+   127:   if (SelfRel) {
+   128:     unsigned FieldSize = 0;
+   129:     switch (LocType) {
+   130:     case 0: // lobyte
+   131:     case 4: // hibyte
+   132:       FieldSize = 1;
+   133:       break;
+   134:     case 1: // 16-bit offset
+   135:     case 2: // 16-bit base/seg selector
+   136:       FieldSize = 2;
+   137:       break;
+   138:     case 3: // 16:16 far pointer
+   139:       FieldSize = 4;
+   140:       break;
+   141:     case 5: // 32-bit offset
+   142:       FieldSize = 4;
+   143:       break;
+   144:     }
+   145:     PF.Addend += static_cast<int32_t>(FieldSize);
+   146:   }
+   147: 
+   148:   Fixups.push_back(PF);
+   149: 
+   150:   // The fixup's displacement is emitted inside the LEDATA data; the linker
+   151:   // will adjust it.  Zero out the patched bytes so we don't leak whatever
+   152:   // the code emitter put there before the actual displacement is known.
+   153:   FixedValue = 0;
+   154: }
+   155: 
+   156: uint64_t OMFObjectWriterImpl::writeObject() {
+   157:   omf::OMFWriter W;
+   158: 
+   159:   // Module name from the MC context's main file name when available.
+   160:   StringRef Main = Asm->getContext().getMainFileName();
+   161:   W.setModuleName(Main.empty() ? "out.obj" : Main);
+   162: 
+   163:   // Assign each MC section an OMF segment index.  Also collect its bytes.
+   164:   DenseMap<const MCSection *, unsigned> SecToSeg;
+   165:   SmallVector<SmallVector<char, 64>, 4> SectionBuffers;
+   166: 
+   167:   for (MCSection &Sec : *Asm) {
+   168:     uint64_t Size = Asm->getSectionAddressSize(Sec);
+   169:     if (Size == 0)
+   170:       continue;
+   171: 
+   172:     SectionBuffers.emplace_back();
+   173:     auto &Buf = SectionBuffers.back();
+   174:     if (!Sec.isBssSection()) {
+   175:       raw_svector_ostream VecOS(Buf);
+   176:       Asm->writeSectionData(VecOS, &Sec);
+   177:     } else {
+   178:       Buf.resize(Size, 0);
+   179:     }
+   180: 
+   181:     StringRef Name = Sec.getName();
+   182:     ArrayRef<uint8_t> Data(reinterpret_cast<const uint8_t *>(Buf.data()),
+   183:                            Buf.size());
+   184:     unsigned Idx = W.addSegment(Name, classForSection(Sec), Data,
+   185:                                 alignToSegAttr(Sec.getAlign()),
+   186:                                 omf::SEGCOMB_PUBLIC);
+   187:     SecToSeg[&Sec] = Idx;
+   188:   }
+   189: 
+   190:   // Walk symbols: defined globals become PUBDEFs, undefined referenced
+   191:   // symbols become EXTDEFs.  We also remember each external symbol's index
+   192:   // so we can resolve fixup targets below.
+   193:   DenseMap<const MCSymbol *, unsigned> ExtIndex;
+   194: 
+   195:   for (const MCSymbol &Sym : Asm->symbols()) {
+   196:     if (Sym.isTemporary())
+   197:       continue;
+   198:     if (Sym.isUndefined()) {
+   199:       // Only emit EXTDEF for symbols actually used by a fixup.  We scan
+   200:       // fixups after sections so we know which undefined symbols are
+   201:       // referenced; do a two-pass here.
+   202:       continue;
+   203:     }
+   204:     // Only emit PUBDEF for symbols explicitly flagged .globl / .weak.
+   205:     if (!Globals.count(&Sym) && !Sym.isCommon())
+   206:       continue;
+   207: 
+   208:     const MCSection &Sec = Sym.getSection();
+   209:     auto It = SecToSeg.find(&Sec);
+   210:     if (It == SecToSeg.end())
+   211:       continue;
+   212:     uint64_t Off = Asm->getSymbolOffset(Sym);
+   213:     W.addPublicSymbol(Sym.getName(), It->second, static_cast<uint16_t>(Off));
+   214:   }
+   215: 
+   216:   // First pass over fixups: register any undefined-symbol references as
+   217:   // externals so we know their 1-based index.
+   218:   for (const auto &PF : Fixups) {
+   219:     if (PF.Target && PF.Target->isUndefined()) {
+   220:       if (!ExtIndex.count(PF.Target)) {
+   221:         unsigned Idx = W.addExternalSymbol(PF.Target->getName());
+   222:         ExtIndex[PF.Target] = Idx;
+   223:       }
+   224:     }
+   225:   }
+   226: 
+   227:   // Second pass: emit a WriterFixup for each pending relocation.
+   228:   for (const auto &PF : Fixups) {
+   229:     const MCSection *SrcSec = PF.Fragment->getParent();
+   230:     auto SegIt = SecToSeg.find(SrcSec);
+   231:     if (SegIt == SecToSeg.end())
+   232:       continue;
+   233:     uint64_t FragOff = Asm->getFragmentOffset(*PF.Fragment);
+   234:     uint32_t DataOff = static_cast<uint32_t>(FragOff + PF.FragmentOffset);
+   235: 
+   236:     omf::WriterFixup WF;
+   237:     WF.segIndex = SegIt->second;
+   238:     WF.dataOffset = static_cast<uint16_t>(DataOff);
+   239:     WF.locationType = PF.LocationType;
+   240:     WF.selfRelative = PF.SelfRelative;
+   241:     WF.displacement = static_cast<int16_t>(PF.Addend);
+   242: 
+   243:     if (PF.Target && PF.Target->isUndefined()) {
+   244:       WF.targetMethod = omf::FIXTGT_EXTIDX;
+   245:       WF.targetIndex = ExtIndex.lookup(PF.Target);
+   246:     } else if (PF.Target && PF.Target->isDefined()) {
+   247:       // Target resolves to a segment within this object.  Use the target
+   248:       // symbol's containing segment; add the symbol's offset to the
+   249:       // displacement so the linker patches to the correct spot.
+   250:       auto It = SecToSeg.find(&PF.Target->getSection());
+   251:       if (It == SecToSeg.end())
+   252:         continue;
+   253:       WF.targetMethod = omf::FIXTGT_SEGIDX;
+---
+   260:       WF.targetIndex = SegIt->second;
+   261:     }
+   262: 
+   263:     W.addFixup(WF);
+   264:   }
+   265: 
+   266:   // Write to a scratch buffer, then to the output stream.
+   267:   SmallVector<char, 256> Buffer;
+   268:   raw_svector_ostream VecOS(Buffer);
+   269:   if (auto E = W.write(VecOS)) {
+   270:     Asm->getContext().reportError({}, toString(std::move(E)));
+   271:     return 0;
+   272:   }
+   273:   OS.write(Buffer.data(), Buffer.size());
+   274:   return Buffer.size();
+   275: }
+   276: 
+   277: std::unique_ptr<MCObjectWriter>
+   278: llvm::createOMFObjectWriter(std::unique_ptr<MCOMFObjectTargetWriter> MOTW,
+   279:                             raw_pwrite_stream &OS) {
+   280:   return std::make_unique<OMFObjectWriterImpl>(std::move(MOTW), OS);
+   281: }
+
+===== llvm/lib/MC/OMFWriter.cpp (452 lines) =====
+---
+     1: //===- OMFWriter.cpp - OMF object file writer -----------------------------===//
+     2: //
+     3: // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+     4: // See https://llvm.org/LICENSE.txt for license information.
+     5: // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+     6: //
+     7: //===----------------------------------------------------------------------===//
+     8: //
+     9: // Writer for Intel/Microsoft Object Module Format (OMF) object files.
+    10: // Produces 16-bit OMF files compatible with Watcom wlink, Microsoft LINK,
+    11: // Borland TLINK, and other DOS-era linkers.
+    12: //
+    13: // OMF record format:
+    14: //   type:u8, length:u16le, data[length-1], checksum:u8
+    15: //   Checksum = negated sum of all bytes (type + length bytes + data), or 0.
+    16: //
+    17: //===----------------------------------------------------------------------===//
+    18: 
+    19: #include "llvm/MC/OMFWriter.h"
+    20: #include "llvm/Object/OMF.h"
+    21: #include "llvm/Support/Endian.h"
+    22: #include "llvm/Support/Error.h"
+    23: 
+    24: using namespace llvm;
+    25: using namespace llvm::object::omf;
+    26: using namespace llvm::support::endian;
+    27: 
+    28: /// Maximum data payload in a single LEDATA record.  The OMF spec allows
+    29: /// up to 1024 bytes of data per record (plus header overhead), but some
+    30: /// linkers are happier with smaller records.
+    31: static constexpr unsigned MaxLEDATASize = 1024;
+    32: 
+    33: //===----------------------------------------------------------------------===//
+    34: // Helper: encode an OMF index field (1 or 2 bytes)
+    35: //===----------------------------------------------------------------------===//
+    36: void OMFWriter::encodeIndex(SmallVectorImpl<uint8_t> &buf, uint16_t index) {
+    37:   if (index < 0x80) {
+    38:     buf.push_back(static_cast<uint8_t>(index));
+    39:   } else {
+    40:     // Two-byte form: high byte has bit 7 set, contains upper 7 bits.
+    41:     buf.push_back(static_cast<uint8_t>(0x80 | ((index >> 8) & 0x7F)));
+    42:     buf.push_back(static_cast<uint8_t>(index & 0xFF));
+    43:   }
+    44: }
+    45: 
+    46: //===----------------------------------------------------------------------===//
+    47: // Helper: encode a length-prefixed string
+    48: //===----------------------------------------------------------------------===//
+    49: void OMFWriter::encodeString(SmallVectorImpl<uint8_t> &buf, StringRef s) {
+    50:   assert(s.size() <= 255 && "OMF string too long");
+    51:   buf.push_back(static_cast<uint8_t>(s.size()));
+    52:   buf.append(s.bytes_begin(), s.bytes_end());
+    53: }
+    54: 
+    55: //===----------------------------------------------------------------------===//
+    56: // Helper: write a complete OMF record with checksum
+    57: //===----------------------------------------------------------------------===//
+    58: void OMFWriter::writeRecord(raw_ostream &OS, uint8_t type,
+    59:                             ArrayRef<uint8_t> data) {
+    60:   // Length field includes the data bytes plus the checksum byte.
+    61:   uint16_t length = static_cast<uint16_t>(data.size() + 1);
+    62: 
+    63:   // Compute checksum: negate sum of type + length_lo + length_hi + data bytes.
+    64:   uint8_t sum = type;
+    65:   sum += static_cast<uint8_t>(length & 0xFF);
+    66:   sum += static_cast<uint8_t>((length >> 8) & 0xFF);
+    67:   for (uint8_t b : data)
+    68:     sum += b;
+    69:   uint8_t checksum = static_cast<uint8_t>(0 - sum);
+    70: 
+    71:   // Write: type, length (LE16), data, checksum.
+    72:   OS.write(static_cast<char>(type));
+    73:   uint8_t lenBytes[2];
+    74:   write16le(lenBytes, length);
+    75:   OS.write(reinterpret_cast<char *>(lenBytes), 2);
+    76:   OS.write(reinterpret_cast<const char *>(data.data()), data.size());
+    77:   OS.write(static_cast<char>(checksum));
+    78: }
+    79: 
+    80: //===----------------------------------------------------------------------===//
+    81: // Name management
+    82: //===----------------------------------------------------------------------===//
+    83: unsigned OMFWriter::getOrAddName(StringRef name) {
+    84:   // Linear search is fine for the small number of names we expect.
+    85:   for (unsigned i = 0; i < lnames.size(); ++i)
+    86:     if (lnames[i] == name)
+    87:       return i;
+    88:   lnames.push_back(name.str());
+    89:   return lnames.size() - 1;
+    90: }
+    91: 
+    92: //===----------------------------------------------------------------------===//
+    93: // Public API: addSegment
+    94: //===----------------------------------------------------------------------===//
+    95: unsigned OMFWriter::addSegment(StringRef name, StringRef className,
+    96:                                ArrayRef<uint8_t> data, uint8_t alignment,
+    97:                                uint8_t combination) {
+    98:   SegmentInfo seg;
+    99:   seg.nameIndex = getOrAddName(name);
+   100:   seg.classIndex = getOrAddName(className);
+   101:   seg.overlayIndex = 0; // always ""
+   102:   seg.data = data;
+   103:   seg.alignment = alignment;
+   104:   seg.combination = combination;
+   105:   seg.use32 = false;
+   106:   segments.push_back(seg);
+   107:   return segments.size(); // 1-based
+   108: }
+   109: 
+   110: //===----------------------------------------------------------------------===//
+   111: // Public API: addGroup
+   112: //===----------------------------------------------------------------------===//
+   113: unsigned OMFWriter::addGroup(StringRef name, ArrayRef<unsigned> segIndices) {
+   114:   GroupInfo grp;
+   115:   grp.nameIndex = getOrAddName(name);
+   116:   grp.segIndices.assign(segIndices.begin(), segIndices.end());
+   117:   groups.push_back(std::move(grp));
+   118:   return groups.size(); // 1-based
+   119: }
+   120: 
+   121: //===----------------------------------------------------------------------===//
+   122: // Public API: addPublicSymbol
+   123: //===----------------------------------------------------------------------===//
+   124: void OMFWriter::addPublicSymbol(StringRef name, unsigned segIndex,
+   125:                                 uint16_t offset, unsigned grpIndex) {
+   126:   PubSymbol sym;
+   127:   sym.name = name.str();
+   128:   sym.segIndex = segIndex;
+   129:   sym.grpIndex = grpIndex;
+   130:   sym.offset = offset;
+   131:   pubSymbols.push_back(std::move(sym));
+   132: }
+   133: 
+   134: //===----------------------------------------------------------------------===//
+   135: // Public API: addExternalSymbol
+   136: //===----------------------------------------------------------------------===//
+   137: unsigned OMFWriter::addExternalSymbol(StringRef name) {
+   138:   ExtSymbol sym;
+   139:   sym.name = name.str();
+   140:   extSymbols.push_back(std::move(sym));
+   141:   return extSymbols.size(); // 1-based
+   142: }
+   143: 
+   144: //===----------------------------------------------------------------------===//
+   145: // Public API: addFixup
+   146: //===----------------------------------------------------------------------===//
+   147: void OMFWriter::addFixup(const WriterFixup &fixup) {
+   148:   fixups.push_back(fixup);
+   149: }
+   150: 
+   151: //===----------------------------------------------------------------------===//
+   152: // Public API: setEntryPoint
+   153: //===----------------------------------------------------------------------===//
+   154: void OMFWriter::setEntryPoint(unsigned segIndex, uint16_t offset) {
+   155:   hasEntryPoint = true;
+   156:   entrySegIndex = segIndex;
+   157:   entryOffset = offset;
+   158: }
+   159: 
+   160: //===----------------------------------------------------------------------===//
+   161: // Record writers
+   162: //===----------------------------------------------------------------------===//
+   163: 
+   164: void OMFWriter::writeTHEADR(raw_ostream &OS) {
+   165:   SmallVector<uint8_t, 64> buf;
+   166:   encodeString(buf, moduleName);
+   167:   writeRecord(OS, THEADR, buf);
+   168: }
+   169: 
+   170: void OMFWriter::writeLNAMES(raw_ostream &OS) {
+   171:   // LNAMES indices are 1-based in OMF.  We keep a dummy "" at internal
+   172:   // index 0 so getOrAddName returns usable 1-based indices, but we must
+   173:   // NOT emit that dummy into the on-wire record.
+   174:   SmallVector<uint8_t, 256> buf;
+   175:   for (size_t i = 1; i < lnames.size(); ++i)
+   176:     encodeString(buf, lnames[i]);
+   177:   writeRecord(OS, LNAMES, buf);
+   178: }
+   179: 
+   180: void OMFWriter::writeSEGDEFs(raw_ostream &OS) {
+   181:   for (const auto &seg : segments) {
+   182:     SmallVector<uint8_t, 16> buf;
+   183: 
+   184:     // ACBP byte:
+   185:     //   bits 7-5: alignment
+   186:     //   bits 4-2: combination
+   187:     //   bit 1:    big (segment = 64KB)
+   188:     //   bit 0:    use32 (P bit)
+   189:     uint8_t acbp = 0;
+   190:     acbp |= (seg.alignment & 0x07) << 5;
+   191:     acbp |= (seg.combination & 0x07) << 2;
+   192:     // Big bit: set if segment is exactly 64KB (length field = 0).
+   193:     bool big = (seg.data.size() == 0x10000);
+   194:     if (big)
+   195:       acbp |= 0x02;
+   196:     if (seg.use32)
+   197:       acbp |= 0x01;
+   198:     buf.push_back(acbp);
+   199: 
+   200:     // Segment length (16-bit).
+   201:     uint16_t segLen = big ? 0 : static_cast<uint16_t>(seg.data.size());
+   202:     uint8_t lenBytes[2];
+   203:     write16le(lenBytes, segLen);
+   204:     buf.push_back(lenBytes[0]);
+   205:     buf.push_back(lenBytes[1]);
+   206: 
+   207:     // Name, class, overlay indices.
+   208:     encodeIndex(buf, static_cast<uint16_t>(seg.nameIndex));
+   209:     encodeIndex(buf, static_cast<uint16_t>(seg.classIndex));
+   210:     encodeIndex(buf, static_cast<uint16_t>(seg.overlayIndex));
+   211: 
+   212:     writeRecord(OS, SEGDEF, buf);
+   213:   }
+   214: }
+   215: 
+   216: void OMFWriter::writeGRPDEFs(raw_ostream &OS) {
+   217:   for (const auto &grp : groups) {
+   218:     SmallVector<uint8_t, 32> buf;
+   219:     encodeIndex(buf, static_cast<uint16_t>(grp.nameIndex));
+   220:     for (unsigned segIdx : grp.segIndices) {
+   221:       buf.push_back(0xFF); // Descriptor type: always 0xFF for segment index
+   222:       encodeIndex(buf, static_cast<uint16_t>(segIdx));
+   223:     }
+   224:     writeRecord(OS, GRPDEF, buf);
+   225:   }
+   226: }
+   227: 
+   228: void OMFWriter::writePUBDEFs(raw_ostream &OS) {
+   229:   if (pubSymbols.empty())
+   230:     return;
+   231: 
+   232:   // Group public symbols by (grpIndex, segIndex) since each PUBDEF record
+   233:   // has a single group/segment header.
+   234:   // For MVP, just emit one PUBDEF per unique (grp, seg) pair.
+   235:   struct Key {
+   236:     unsigned grpIndex;
+   237:     unsigned segIndex;
+   238:     bool operator==(const Key &o) const {
+   239:       return grpIndex == o.grpIndex && segIndex == o.segIndex;
+   240:     }
+   241:   };
+   242: 
+   243:   SmallVector<Key, 4> keys;
+   244:   for (const auto &sym : pubSymbols) {
+   245:     Key k{sym.grpIndex, sym.segIndex};
+   246:     bool found = false;
+   247:     for (const auto &existing : keys)
+   248:       if (existing == k) { found = true; break; }
+   249:     if (!found)
+   250:       keys.push_back(k);
+   251:   }
+   252: 
+   253:   for (const auto &key : keys) {
+   254:     SmallVector<uint8_t, 256> buf;
+   255:     encodeIndex(buf, static_cast<uint16_t>(key.grpIndex));
+   256:     encodeIndex(buf, static_cast<uint16_t>(key.segIndex));
+   257:     // If segIndex == 0, a base frame word follows. We don't support that case.
+   258: 
+   259:     for (const auto &sym : pubSymbols) {
+   260:       if (sym.grpIndex != key.grpIndex || sym.segIndex != key.segIndex)
+   261:         continue;
+   262:       encodeString(buf, sym.name);
+   263:       uint8_t ofsBytes[2];
+   264:       write16le(ofsBytes, sym.offset);
+   265:       buf.push_back(ofsBytes[0]);
+   266:       buf.push_back(ofsBytes[1]);
+   267:       encodeIndex(buf, 0); // Type index = 0
+   268:     }
+   269: 
+   270:     writeRecord(OS, PUBDEF, buf);
+   271:   }
+   272: }
+   273: 
+   274: void OMFWriter::writeEXTDEFs(raw_ostream &OS) {
+   275:   if (extSymbols.empty())
+   276:     return;
+   277: 
+   278:   SmallVector<uint8_t, 256> buf;
+   279:   for (const auto &sym : extSymbols) {
+   280:     encodeString(buf, sym.name);
+   281:     encodeIndex(buf, 0); // Type index = 0
+   282:   }
+   283:   writeRecord(OS, EXTDEF, buf);
+   284: }
+   285: 
+   286: void OMFWriter::writeLEDATAandFIXUPP(raw_ostream &OS) {
+   287:   for (unsigned si = 0; si < segments.size(); ++si) {
+   288:     const auto &seg = segments[si];
+   289:     unsigned segIdx = si + 1; // 1-based
+   290: 
+   291:     if (seg.data.empty())
+   292:       continue;
+   293: 
+   294:     // Split data into chunks of MaxLEDATASize bytes.
+   295:     size_t dataSize = seg.data.size();
+   296:     for (size_t offset = 0; offset < dataSize; offset += MaxLEDATASize) {
+   297:       size_t chunkSize = std::min<size_t>(MaxLEDATASize, dataSize - offset);
+   298: 
+   299:       // Build LEDATA record.
+   300:       SmallVector<uint8_t, 1040> buf;
+   301:       encodeIndex(buf, static_cast<uint16_t>(segIdx));
+   302:       uint8_t ofsBytes[2];
+   303:       write16le(ofsBytes, static_cast<uint16_t>(offset));
+   304:       buf.push_back(ofsBytes[0]);
+   305:       buf.push_back(ofsBytes[1]);
+   306:       buf.append(seg.data.data() + offset,
+   307:                  seg.data.data() + offset + chunkSize);
+   308: 
+   309:       writeRecord(OS, LEDATA, buf);
+   310: 
+   311:       // Collect fixups that fall within this LEDATA chunk.
+   312:       SmallVector<uint8_t, 128> fixBuf;
+   313:       for (const auto &fix : fixups) {
+   314:         if (fix.segIndex != segIdx)
+   315:           continue;
+   316:         // The fixup's dataOffset is relative to the segment start.
+   317:         // Check if it falls within this LEDATA chunk.
+   318:         if (fix.dataOffset < offset ||
+   319:             fix.dataOffset >= offset + chunkSize)
+   320:           continue;
+   321: 
+   322:         // Offset within this LEDATA record's data portion.
+   323:         uint16_t recordOffset = static_cast<uint16_t>(fix.dataOffset - offset);
+   324: 
+   325:         // Locat word (big-endian within the record):
+   326:         //   bit 15 = 1 (FIXUP, not THREAD)
+   327:         //   bit 14 = M (0 = self-relative, 1 = segment-relative)
+   328:         //   bits 13-10 = location type (4 bits)
+   329:         //   bits 9-0 = data record offset (10 bits)
+   330:         uint16_t locat = 0x8000; // bit 15 = 1
+   331:         if (!fix.selfRelative)
+   332:           locat |= 0x4000; // M=1 = segment-relative
+   333:         locat |= (static_cast<uint16_t>(fix.locationType) & 0x0F) << 10;
+   334:         locat |= recordOffset & 0x03FF;
+   335: 
+   336:         // Locat is stored big-endian (high byte first).
+   337:         fixBuf.push_back(static_cast<uint8_t>((locat >> 8) & 0xFF));
+   338:         fixBuf.push_back(static_cast<uint8_t>(locat & 0xFF));
+   339: 
+   340:         // Fix Data byte:
+   341:         //   bit 7: F (0 = frame given by field)
+   342:         //   bits 6-4: Frame method (we use frame=target's segment method)
+   343:         //   bit 3: T (0 = target given by field)
+   344:         //   bit 2: P (0 = displacement present, 1 = no displacement)
+   345:         //   bits 1-0: Target method low 2 bits
+   346:         uint8_t targetMethodLow = fix.targetMethod & 0x03;
+   347:         bool noDisp = (fix.targetMethod >= 4); // methods 4-6 = no displacement
+   348:         uint8_t frameMethod;
+   349:         // Use "frame determined by target" (method 4 in the frame field
+   350:         // encoding is "frame = target segment"). We encode frame method = 4
+   351:         // which means frame = same as target's segment. But the actual frame
+   352:         // field in fixData uses method 1 (frame = target index) or we can
+   353:         // use a simpler approach: frame = target.
+   354:         //
+   355:         // For segment targets, use frame method 0 (frame = SEGDEF).
+   356:         // For external targets, use frame method 2 (frame = EXTDEF).
+   357:         // For group targets, use frame method 1 (frame = GRPDEF).
+   358:         if (fix.targetMethod == FIXTGT_EXTIDX ||
+   359:             fix.targetMethod == FIXTGT_EXTIDX_NODISP)
+   360:           frameMethod = 2; // Frame = EXTDEF
+   361:         else if (fix.targetMethod == FIXTGT_GRPIDX ||
+   362:                  fix.targetMethod == FIXTGT_GRPIDX_NODISP)
+   363:           frameMethod = 1; // Frame = GRPDEF
+   364:         else
+   365:           frameMethod = 0; // Frame = SEGDEF
+   366: 
+   367:         uint8_t fixData = 0;
+   368:         fixData |= (frameMethod & 0x07) << 4;
+   369:         if (noDisp)
+   370:           fixData |= 0x04; // P=1
+   371:         fixData |= targetMethodLow;
+   372:         fixBuf.push_back(fixData);
+   373: 
+   374:         // Frame index (for frame methods 0-2).
+   375:         encodeIndex(fixBuf, fix.targetIndex);
+   376: 
+   377:         // Target index.
+   378:         encodeIndex(fixBuf, fix.targetIndex);
+   379: 
+   380:         // Displacement (16-bit, only if P=0).
+   381:         if (!noDisp) {
+   382:           uint8_t dispBytes[2];
+   383:           write16le(dispBytes, static_cast<uint16_t>(fix.displacement));
+   384:           fixBuf.push_back(dispBytes[0]);
+   385:           fixBuf.push_back(dispBytes[1]);
+   386:         }
+   387:       }
+   388: 
+   389:       // If there are fixups, write FIXUPP immediately after LEDATA.
+   390:       if (!fixBuf.empty())
+   391:         writeRecord(OS, FIXUPP, fixBuf);
+   392:     }
+   393:   }
+   394: }
+   395: 
+   396: void OMFWriter::writeMODEND(raw_ostream &OS) {
+   397:   SmallVector<uint8_t, 8> buf;
+   398:   if (hasEntryPoint) {
+   399:     // Module type: 0xC1 = main module with start address, logical start.
+   400:     // Actually the standard encoding:
+   401:     //   bit 7: 1 = main module
+   402:     //   bit 6: 1 = start address present
+   403:     //   bit 0: 1 = logical start address (vs physical)
+   404:     buf.push_back(0xC1);
+   405: 
+   406:     // Fix Data byte for start address:
+   407:     //   Frame = segment (method 0), Target = segment (method 0, no disp)
+   408:     // Frame method 0, Target method 0 with P=1 (no displacement).
+   409:     uint8_t fixData = 0;
+   410:     fixData |= (0 & 0x07) << 4; // Frame method 0 = SEGDEF
+   411:     fixData |= 0x04;            // P=1 = no displacement
+   412:     fixData |= 0x00;            // Target method 0 = SEGDEF
+   413:     buf.push_back(fixData);
+   414: 
+   415:     // Frame index = segment index.
+   416:     encodeIndex(buf, static_cast<uint16_t>(entrySegIndex));
+   417:     // Target index = segment index.
+   418:     encodeIndex(buf, static_cast<uint16_t>(entrySegIndex));
+   419:     // Entry offset.
+   420:     uint8_t ofsBytes[2];
+   421:     write16le(ofsBytes, entryOffset);
+   422:     buf.push_back(ofsBytes[0]);
+   423:     buf.push_back(ofsBytes[1]);
+   424:   } else {
+   425:     buf.push_back(0x00); // Non-main module, no start address.
+   426:   }
+   427:   writeRecord(OS, MODEND, buf);
+   428: }
+   429: 
+   430: //===----------------------------------------------------------------------===//
+   431: // Public API: write
+   432: //===----------------------------------------------------------------------===//
+   433: Error OMFWriter::write(raw_ostream &OS) {
+   434:   // Validate basic constraints.
+   435:   for (const auto &seg : segments) {
+   436:     if (seg.data.size() > 0x10000)
+   437:       return make_error<StringError>(
+   438:           "OMF segment too large (max 64KB for 16-bit)",
+   439:           inconvertibleErrorCode());
+   440:   }
+   441: 
+   442:   writeTHEADR(OS);
+   443:   writeLNAMES(OS);
+   444:   writeSEGDEFs(OS);
+   445:   writeGRPDEFs(OS);
+   446:   writeEXTDEFs(OS);
+   447:   writePUBDEFs(OS);
+   448:   writeLEDATAandFIXUPP(OS);
+   449:   writeMODEND(OS);
+   450: 
+   451:   return Error::success();
+   452: }
+
