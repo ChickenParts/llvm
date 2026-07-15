@@ -1,8 +1,11 @@
-run=29459620834
-sha=868c4cc2745f8aa582924d1e1463ee89709ce3bf
+run=29459931466
+sha=d5aa035ff8dfcaa585c4c21cd329e5d4c31816db
 job=failure
 install=success
 configure=success
 build=failure
 tests=skipped
 harness=skipped
+
+===== tail: ia16-build.log =====
+ninja: error: unknown target 'ld.lld', did you mean 'lld'?
