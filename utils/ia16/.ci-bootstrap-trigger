@@ -1,2 +1,2 @@
 Trigger the same-repository pull_request workflow that applies and validates the IA-16 completion tranches.
-Run generation 8 normalizes cross-tranche source contexts before applying the image transformer.
+Run generation 9 fixes normalizer idempotency ordering before applying the image transformer.
