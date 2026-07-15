@@ -1,0 +1,90 @@
+name: IA-16 segmented pointer extraction
+
+on:
+  push:
+    branches: ['agent/ia16-source-extract']
+    paths: ['.github/workflows/ia16-segmented-extract.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-source-extract
+          fetch-depth: 1
+          show-progress: false
+      - name: Extract segmented-pointer and relocation code
+        shell: python
+        run: |
+          from pathlib import Path
+          import re
+
+          files = [
+              'clang/include/clang/Basic/Attr.td',
+              'clang/include/clang/Basic/Specifiers.h',
+              'clang/lib/AST/Type.cpp',
+              'clang/lib/AST/TypePrinter.cpp',
+              'clang/lib/Parse/ParseDecl.cpp',
+              'clang/lib/Sema/SemaType.cpp',
+              'clang/lib/Sema/SemaDeclAttr.cpp',
+              'clang/lib/CodeGen/CGBuiltin.cpp',
+              'clang/lib/CodeGen/TargetBuiltins/X86.cpp',
+              'clang/lib/Basic/Targets/X86.h',
+              'llvm/lib/Target/X86/X86ISelLowering.cpp',
+              'llvm/lib/Target/X86/X86ISelLoweringCall.cpp',
+              'llvm/lib/Target/X86/X86ISelDAGToDAG.cpp',
+              'llvm/lib/Target/X86/X86ExpandPseudo.cpp',
+              'llvm/lib/Target/X86/X86InstrInfo.cpp',
+              'llvm/lib/Target/X86/X86InstrCompiler.td',
+              'llvm/lib/Target/X86/X86InstrInfo.td',
+              'llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp',
+              'llvm/lib/Target/X86/MCTargetDesc/X86OMFObjectWriter.cpp',
+              'lld/ELF/Arch/IA16.cpp',
+              'lld/ELF/InputFiles.cpp',
+              'lld/ELF/Writer.cpp',
+          ]
+          patterns = [
+              r'IA16', r'ia16', r'__far', r'__huge', r'Far', r'far',
+              r'Huge', r'huge', r'AddrSpace', r'AddressSpace', r'address space',
+              r'AS == [23456]', r'AS[23456]', r'X86_Far16', r'FARCALL',
+              r'RETF', r'LES', r'LDS', r'SEG16', r'OFF16', r'SEGREL',
+              r'R_IA16', r'BUILD_PAIR', r'EXTRACT_ELEMENT', r'FIXUP',
+          ]
+
+          out = []
+          for filename in files:
+              path = Path(filename)
+              if not path.exists():
+                  out += [f'===== MISSING {filename} =====', '']
+                  continue
+              lines = path.read_text(errors='replace').splitlines()
+              hits = [i for i, line in enumerate(lines)
+                      if any(re.search(p, line, re.I) for p in patterns)]
+              ranges = []
+              for i in hits:
+                  start = max(0, i - 18)
+                  end = min(len(lines), i + 45)
+                  if ranges and start <= ranges[-1][1]:
+                      ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
+                  else:
+                      ranges.append((start, end))
+              out.append(f'===== {filename} ({len(lines)} lines, {len(hits)} hits) =====')
+              for start, end in ranges:
+                  out.append(f'--- source lines {start + 1}-{end} ---')
+                  out.extend(f'{i + 1:6}: {lines[i]}' for i in range(start, end))
+              out.append('')
+
+          Path('ia16-segmented-extract.txt').write_text('\n'.join(out) + '\n')
+      - name: Commit extraction
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-segmented-extract.txt
+          git commit -m 'chore(ia16): capture segmented-pointer paths'
+          git push origin HEAD:agent/ia16-source-extract
