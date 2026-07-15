@@ -53,7 +53,7 @@ jobs:
         run: |
           set -o pipefail
           cmake --build build --target \
-            clang llc ld.lld llvm-mc llvm-readobj llvm-objdump llvm-ar \
+            clang llc lld llvm-mc llvm-readobj llvm-objdump llvm-ar \
             FileCheck not count yaml2obj split-file 2>&1 | tee ia16-build.log
 
       - name: Run IA-16 LLVM Clang and LLD tests
