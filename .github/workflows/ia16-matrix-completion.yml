@@ -32,6 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 utils/ia16/complete_matrix.py
+          python3 utils/ia16/complete_omf.py
           git diff --check
 
       - name: Configure and build the IA-16 toolchain surface
@@ -70,6 +71,7 @@ jobs:
             lld/test/ELF/ia16-basic.s \
             lld/test/ELF/ia16-elks.s \
             lld/test/ELF/ia16-omf.s \
+            lld/test/ELF/ia16-omf-extended.test \
             lld/test/ELF/ia16-rom.s
 
       - name: Commit tested changes
@@ -85,7 +87,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
-          git commit -m 'fix(ia16): repair runtime, relocation, and legacy image foundations'
+          git commit -m 'fix(ia16): complete runtime, segmented relocation, and OMF foundations'
           git push origin HEAD:codex/ia16-matrix-completion-20260715
           echo 'changed=true' >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -94,11 +96,11 @@ jobs:
         shell: bash
         run: |
           cat > /tmp/comment.md <<EOF
-          IA-16 completion gate passed for tranche 1.
+          IA-16 completion gate passed for the runtime, segmented-relocation, and OMF tranches.
 
           - LLVM/Clang/LLD X86-only build: passed
           - all IA-16 compiler-rt assembly helpers: assembled for 8086
-          - targeted IA-16 LLVM, Clang, MC, and LLD tests: passed
+          - targeted IA-16 LLVM, Clang, MC, LLD, and extended OMF tests: passed
           - tested commit: \`${{ steps.commit.outputs.sha }}\`
           EOF
           gh pr comment 1 --repo ChickenParts/llvm --body-file /tmp/comment.md
@@ -108,7 +110,7 @@ jobs:
         shell: bash
         run: |
           {
-            echo 'IA-16 completion gate failed for tranche 1.'
+            echo 'IA-16 completion gate failed.'
             echo
             echo '<details><summary>Tail of build/test log</summary>'
             echo
@@ -116,7 +118,7 @@ jobs:
             if [[ -f /tmp/ia16-ci.log ]]; then
               tail -n 240 /tmp/ia16-ci.log
             else
-              echo 'The patch application step failed before the build log was created.'
+              echo 'The deterministic transformation step failed before the build log was created.'
             fi
             echo '```'
             echo '</details>'
