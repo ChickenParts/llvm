@@ -1,0 +1,72 @@
+name: IA-16 exact X86 hook extraction
+
+on:
+  push:
+    branches: ['agent/ia16-source-extract']
+    paths: ['.github/workflows/ia16-hook-extract.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-source-extract
+          fetch-depth: 1
+          show-progress: false
+      - name: Extract exact hooks
+        shell: python
+        run: |
+          from pathlib import Path
+
+          roots = [
+              Path('llvm/lib/Target/X86'),
+              Path('llvm/include/llvm/CodeGen'),
+              Path('llvm/lib/CodeGen'),
+              Path('clang/lib/Basic/Targets'),
+              Path('clang/lib/CodeGen'),
+          ]
+          needles = [
+              'getTypeForExtReturn',
+              'getTypeForExtArgOrReturn',
+              'forwardMustTailParameters',
+              'supportsExtendIntArgs',
+              'isSPRegName',
+              'validateGlobalRegisterVariable',
+              'validateOperandSize',
+              'markLibCallAttributes',
+          ]
+          out = []
+          for needle in needles:
+              out.append(f'===== {needle} =====')
+              matches = []
+              for root in roots:
+                  for path in root.rglob('*'):
+                      if path.suffix not in {'.cpp', '.h', '.td', '.inc'}:
+                          continue
+                      try:
+                          lines = path.read_text(errors='replace').splitlines()
+                      except OSError:
+                          continue
+                      for i, line in enumerate(lines):
+                          if needle in line:
+                              matches.append((path, lines, i))
+              for path, lines, i in matches[:12]:
+                  start = max(0, i - 20)
+                  end = min(len(lines), i + 65)
+                  out.append(f'--- {path}:{i + 1} ---')
+                  out.extend(f'{n + 1:6}: {lines[n]}' for n in range(start, end))
+              out.append('')
+          Path('ia16-hooks.txt').write_text('\n'.join(out) + '\n')
+      - name: Commit extraction
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-hooks.txt
+          git commit -m 'chore(ia16): capture exact X86 hook definitions'
+          git push origin HEAD:agent/ia16-source-extract
