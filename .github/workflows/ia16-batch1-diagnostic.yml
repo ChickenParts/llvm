@@ -7,6 +7,7 @@ on:
       - '.github/workflows/ia16-batch1-diagnostic.yml'
       - 'utils/ia16/apply_batch1.py'
       - 'utils/ia16/apply_batch2.py'
+      - 'utils/ia16/repair_batch2_diagnostic.py'
   workflow_dispatch:
 
 permissions:
@@ -32,6 +33,7 @@ jobs:
         run: |
           set +e
           {
+            python3 utils/ia16/repair_batch2_diagnostic.py
             python3 utils/ia16/apply_batch1.py
             python3 utils/ia16/apply_batch2.py
           } > ia16-codemod-diagnostic.txt 2>&1
