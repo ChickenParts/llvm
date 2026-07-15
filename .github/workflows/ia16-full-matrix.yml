@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ia16-full-matrix-${{ github.ref }}
@@ -31,11 +31,13 @@ jobs:
           show-progress: false
 
       - name: Install build and emulator dependencies
+        id: install
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build cmake qemu-system-x86 nasm dosbox
 
       - name: Configure X86-only toolchain
+        id: configure
         run: |
           cmake -S llvm -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -46,12 +48,14 @@ jobs:
             -DLLVM_BUILD_TOOLS=ON
 
       - name: Build IA-16 toolchain and test utilities
+        id: build
         run: |
           cmake --build build --target \
             clang llc ld.lld llvm-mc llvm-readobj llvm-objdump llvm-ar \
             FileCheck not count yaml2obj split-file
 
       - name: Run IA-16 LLVM Clang and LLD tests
+        id: tests
         run: |
           build/bin/llvm-lit -sv \
             llvm/test/CodeGen/X86/ia16 \
@@ -74,9 +78,30 @@ jobs:
             lld/test/ELF/ia16-format-limits.test
 
       - name: Run standalone IA-16 matrix harness
+        id: harness
         run: |
           if test -x ia16-tests/run-matrix.sh; then
             ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin"
           else
             echo 'run-matrix.sh not present; lit coverage completed'
           fi
+
+      - name: Persist branch-only matrix status
+        if: always()
+        shell: bash
+        run: |
+          cat > ia16-matrix-status.txt <<'EOF'
+          run=${{ github.run_id }}
+          sha=${{ github.sha }}
+          job=${{ job.status }}
+          install=${{ steps.install.conclusion }}
+          configure=${{ steps.configure.conclusion }}
+          build=${{ steps.build.conclusion }}
+          tests=${{ steps.tests.conclusion }}
+          harness=${{ steps.harness.conclusion }}
+          EOF
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-matrix-status.txt
+          git commit -m 'chore(ia16): record branch matrix status [skip ci]'
+          git push origin HEAD:agent/ia16-full-matrix
