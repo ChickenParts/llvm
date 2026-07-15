@@ -64,6 +64,7 @@ jobs:
                   )
               Path(f"utils/ia16/{stem}_impl.py").write_text(source, encoding="utf-8")
           PY
+          python3 utils/ia16/normalize_materialized_transformers.py
 
       - name: Apply deterministic IA-16 fixes
         shell: bash
