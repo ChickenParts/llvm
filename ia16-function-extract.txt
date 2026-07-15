@@ -1,0 +1,3006 @@
+===== FILE llvm/lib/Target/X86/X86ISelLowering.cpp =====
+===== SYMBOL getOptimalMemOpType (0 matches) =====
+===== SYMBOL findRepresentativeClass (0 matches) =====
+===== SYMBOL getTypeForExtReturn (0 matches) =====
+===== SYMBOL getTypeForExtArgOrReturn (0 matches) =====
+===== SYMBOL isLegalAddressingMode (1 matches) =====
+--- match 1, source line 35946 ---
+ 35938:     Results.push_back(Split);
+ 35939:     return;
+ 35940:   }
+ 35941:   }
+ 35942: }
+ 35943: 
+ 35944: /// Return true if the addressing mode represented by AM is legal for this
+ 35945: /// target, for a load/store of the specified type.
+ 35946: bool X86TargetLowering::isLegalAddressingMode(const DataLayout &DL,
+ 35947:                                               const AddrMode &AM, Type *Ty,
+ 35948:                                               unsigned AS,
+ 35949:                                               Instruction *I) const {
+ 35950:   // X86 supports extremely general addressing modes.
+ 35951:   CodeModel::Model M = getTargetMachine().getCodeModel();
+ 35952: 
+ 35953:   // X86 allows a sign-extended 32-bit immediate field as a displacement.
+ 35954:   if (!X86::isOffsetSuitableForCodeModel(AM.BaseOffs, M, AM.BaseGV != nullptr))
+ 35955:     return false;
+ 35956: 
+ 35957:   if (AM.BaseGV) {
+ 35958:     unsigned GVFlags = Subtarget.classifyGlobalReference(AM.BaseGV);
+ 35959: 
+ 35960:     // If a reference to this global requires an extra load, we can't fold it.
+ 35961:     if (isGlobalStubReference(GVFlags))
+ 35962:       return false;
+ 35963: 
+ 35964:     // If BaseGV requires a register for the PIC base, we cannot also have a
+ 35965:     // BaseReg specified.
+ 35966:     if (AM.HasBaseReg && isGlobalRelativeToPICBase(GVFlags))
+ 35967:       return false;
+ 35968: 
+ 35969:     // If lower 4G is not available, then we must use rip-relative addressing.
+ 35970:     if ((M != CodeModel::Small || isPositionIndependent()) &&
+ 35971:         Subtarget.is64Bit() && (AM.BaseOffs || AM.Scale > 1))
+ 35972:       return false;
+ 35973:   }
+ 35974: 
+ 35975:   switch (AM.Scale) {
+ 35976:   case 0:
+ 35977:   case 1:
+ 35978:   case 2:
+ 35979:   case 4:
+ 35980:   case 8:
+ 35981:     // These scales always work.
+ 35982:     break;
+ 35983:   case 3:
+ 35984:   case 5:
+ 35985:   case 9:
+ 35986:     // These scales are formed with basereg+scalereg.  Only accept if there is
+ 35987:     // no basereg yet.
+ 35988:     if (AM.HasBaseReg)
+ 35989:       return false;
+ 35990:     break;
+ 35991:   default:  // Other stuff never works.
+ 35992:     return false;
+ 35993:   }
+ 35994: 
+ 35995:   return true;
+ 35996: }
+
+===== SYMBOL LowerADDRSPACECAST (3 matches) =====
+--- match 1, source line 33998 ---
+ 33990:   SDValue NewGather = DAG.getMemIntrinsicNode(
+ 33991:       X86ISD::MGATHER, dl, DAG.getVTList(VT, MVT::Other), Ops, N->getMemoryVT(),
+ 33992:       N->getMemOperand());
+ 33993:   SDValue Extract = DAG.getNode(ISD::EXTRACT_SUBVECTOR, dl, OrigVT, NewGather,
+ 33994:                                 DAG.getVectorIdxConstant(0, dl));
+ 33995:   return DAG.getMergeValues({Extract, NewGather.getValue(1)}, dl);
+ 33996: }
+ 33997: 
+ 33998: static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
+ 33999:   SDLoc dl(Op);
+ 34000:   SDValue Src = Op.getOperand(0);
+ 34001:   MVT DstVT = Op.getSimpleValueType();
+ 34002: 
+ 34003:   AddrSpaceCastSDNode *N = cast<AddrSpaceCastSDNode>(Op.getNode());
+ 34004:   unsigned SrcAS = N->getSrcAddressSpace();
+ 34005: 
+ 34006:   assert(SrcAS != N->getDestAddressSpace() &&
+ 34007:          "addrspacecast must be between different address spaces");
+ 34008: 
+ 34009:   unsigned DstAS = N->getDestAddressSpace();
+ 34010: 
+ 34011:   // IA-16: near (i16) → far/huge (i32) conversion.
+ 34012:   // Synthesize segment from DS (data) or CS (code), keep offset.
+ 34013:   // AS3 = far data, AS4 = huge data, AS6 = far code.
+ 34014:   if (Src.getValueType() == MVT::i16 && DstVT == MVT::i32 &&
+ 34015:       (DstAS == 3 || DstAS == 4 || DstAS == 6)) {
+ 34016:     // Read the current segment register (DS for data, CS for code)
+ 34017:     unsigned SegReg = (DstAS == 6) ? X86::CS : X86::DS;
+ 34018:     SDValue Seg = DAG.getCopyFromReg(DAG.getEntryNode(), dl, SegReg, MVT::i16);
+ 34019:     // Build i32 as a pair of i16: lo=offset, hi=segment
+ 34020:     Op = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Src, Seg);
+ 34021:   }
+ 34022:   // IA-16: far/huge (i32) → near (i16) conversion.
+ 34023:   // Drop segment, keep offset (extract low 16 bits).
+ 34024:   else if (Src.getValueType() == MVT::i32 && DstVT == MVT::i16 &&
+ 34025:            (SrcAS == 3 || SrcAS == 4 || SrcAS == 6)) {
+ 34026:     Op = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Src,
+ 34027:                      DAG.getIntPtrConstant(0, dl));
+ 34028:   }
+ 34029:   // Existing x86 address space casts (ptr32↔ptr64).
+ 34030:   else if (SrcAS == X86AS::PTR32_UPTR && DstVT == MVT::i64) {
+ 34031:     Op = DAG.getNode(ISD::ZERO_EXTEND, dl, DstVT, Src);
+ 34032:   } else if (DstVT == MVT::i64) {
+ 34033:     Op = DAG.getNode(ISD::SIGN_EXTEND, dl, DstVT, Src);
+ 34034:   } else if (DstVT == MVT::i32) {
+ 34035:     Op = DAG.getNode(ISD::TRUNCATE, dl, DstVT, Src);
+ 34036:   } else {
+ 34037:     report_fatal_error("Bad address space in addrspacecast");
+ 34038:   }
+ 34039:   return Op;
+ 34040: }
+--- match 2, source line 34365 ---
+ 34357:   case ISD::ABDU:               return LowerABD(Op, Subtarget, DAG);
+ 34358:   case ISD::AVGCEILU:           return LowerAVG(Op, Subtarget, DAG);
+ 34359:   case ISD::MLOAD:              return LowerMLOAD(Op, Subtarget, DAG);
+ 34360:   case ISD::MSTORE:             return LowerMSTORE(Op, Subtarget, DAG);
+ 34361:   case ISD::MGATHER:            return LowerMGATHER(Op, Subtarget, DAG);
+ 34362:   case ISD::MSCATTER:           return LowerMSCATTER(Op, Subtarget, DAG);
+ 34363:   case ISD::GC_TRANSITION_START:
+ 34364:   case ISD::GC_TRANSITION_END:  return LowerGC_TRANSITION(Op, DAG);
+ 34365:   case ISD::ADDRSPACECAST:      return LowerADDRSPACECAST(Op, DAG);
+ 34366:   case X86ISD::CVTPS2PH:        return LowerCVTPS2PH(Op, DAG);
+ 34367:   case ISD::PREFETCH:           return LowerPREFETCH(Op, Subtarget, DAG);
+ 34368:   case ISD::FLDEXP:             return LowerFLDEXP(Op, Subtarget, DAG);
+ 34369:     // clang-format on
+ 34370:   }
+ 34371: }
+ 34372: 
+ 34373: /// Replace a node with an illegal result type with a new node built out of
+ 34374: /// custom code.
+ 34375: void X86TargetLowering::ReplaceNodeResults(SDNode *N,
+ 34376:                                            SmallVectorImpl<SDValue>&Results,
+ 34377:                                            SelectionDAG &DAG) const {
+ 34378:   SDLoc dl(N);
+ 34379:   unsigned Opc = N->getOpcode();
+ 34380:   bool NoImplicitFloatOps =
+ 34381:       DAG.getMachineFunction().getFunction().hasFnAttribute(
+ 34382:           Attribute::NoImplicitFloat);
+ 34383: 
+ 34384:   switch (Opc) {
+ 34385:   default:
+ 34386: #ifndef NDEBUG
+ 34387:     dbgs() << "ReplaceNodeResults: ";
+ 34388:     N->dump(&DAG);
+ 34389: #endif
+ 34390:     llvm_unreachable("Do not know how to custom type legalize this operation!");
+ 34391:   case X86ISD::CVTPH2PS: {
+ 34392:     EVT VT = N->getValueType(0);
+ 34393:     SDValue Lo, Hi;
+ 34394:     std::tie(Lo, Hi) = DAG.SplitVectorOperand(N, 0);
+ 34395:     EVT LoVT, HiVT;
+ 34396:     std::tie(LoVT, HiVT) = DAG.GetSplitDestVTs(VT);
+ 34397:     Lo = DAG.getNode(X86ISD::CVTPH2PS, dl, LoVT, Lo);
+ 34398:     Hi = DAG.getNode(X86ISD::CVTPH2PS, dl, HiVT, Hi);
+ 34399:     SDValue Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, VT, Lo, Hi);
+ 34400:     Results.push_back(Res);
+ 34401:     return;
+ 34402:   }
+ 34403:   case X86ISD::VPMADD52L: {
+ 34404:     SDLoc dl(N);
+ 34405:     EVT VT = N->getValueType(0);
+ 34406: 
+ 34407:     SDValue Op0Lo, Op0Hi, Op1Lo, Op1Hi, Op2Lo, Op2Hi;
+ 34408:     std::tie(Op0Lo, Op0Hi) = DAG.SplitVectorOperand(N, 0);
+ 34409:     std::tie(Op1Lo, Op1Hi) = DAG.SplitVectorOperand(N, 1);
+ 34410:     std::tie(Op2Lo, Op2Hi) = DAG.SplitVectorOperand(N, 2);
+ 34411: 
+ 34412:     EVT HalfVT = Op0Lo.getValueType();
+ 34413:     SDValue ResLo =
+ 34414:         DAG.getNode(N->getOpcode(), dl, HalfVT, Op0Lo, Op1Lo, Op2Lo);
+ 34415:     SDValue ResHi =
+ 34416:         DAG.getNode(N->getOpcode(), dl, HalfVT, Op0Hi, Op1Hi, Op2Hi);
+ 34417: 
+ 34418:     Results.push_back(DAG.getNode(ISD::CONCAT_VECTORS, dl, VT, ResLo, ResHi));
+ 34419:     return;
+ 34420:   }
+ 34421:   case X86ISD::STRICT_CVTPH2PS: {
+ 34422:     EVT VT = N->getValueType(0);
+ 34423:     SDValue Lo, Hi;
+ 34424:     std::tie(Lo, Hi) = DAG.SplitVectorOperand(N, 1);
+ 34425:     EVT LoVT, HiVT;
+ 34426:     std::tie(LoVT, HiVT) = DAG.GetSplitDestVTs(VT);
+ 34427:     Lo = DAG.getNode(X86ISD::STRICT_CVTPH2PS, dl, {LoVT, MVT::Other},
+ 34428:                      {N->getOperand(0), Lo});
+ 34429:     Hi = DAG.getNode(X86ISD::STRICT_CVTPH2PS, dl, {HiVT, MVT::Other},
+ 34430:                      {N->getOperand(0), Hi});
+ 34431:     SDValue Chain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other,
+ 34432:                                 Lo.getValue(1), Hi.getValue(1));
+ 34433:     SDValue Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, VT, Lo, Hi);
+ 34434:     Results.push_back(Res);
+ 34435:     Results.push_back(Chain);
+ 34436:     return;
+ 34437:   }
+ 34438:   case X86ISD::CVTPS2PH:
+ 34439:     Results.push_back(LowerCVTPS2PH(SDValue(N, 0), DAG));
+ 34440:     return;
+ 34441:   case ISD::AND:
+ 34442:   case ISD::OR:
+ 34443:   case ISD::XOR: {
+ 34444:     SDValue N0 = N->getOperand(0);
+ 34445:     SDValue N1 = N->getOperand(1);
+ 34446:     EVT VT = N->getValueType(0);
+ 34447:     assert((VT == MVT::i128 || VT == MVT::i256 || VT == MVT::i512) &&
+ 34448:            "Unexpected VT!");
+ 34449:     // See if this is free to perform on the FPU to avoid splitting.
+ 34450:     MVT VecVT = MVT::getVectorVT(MVT::i64, VT.getSizeInBits() / 64);
+ 34451:     if (!mayFoldIntoVector(N0, DAG, Subtarget) ||
+ 34452:         !mayFoldIntoVector(N1, DAG, Subtarget))
+ 34453:       return;
+ 34454:     SDValue Op = DAG.getNode(Opc, dl, VecVT, DAG.getBitcast(VecVT, N0),
+ 34455:                              DAG.getBitcast(VecVT, N1));
+ 34456:     Results.push_back(DAG.getBitcast(VT, Op));
+ 34457:     return;
+ 34458:   }
+ 34459:   case ISD::SELECT: {
+ 34460:     SDValue Cond = N->getOperand(0);
+ 34461:     SDValue TVal = N->getOperand(1);
+ 34462:     SDValue FVal = N->getOperand(2);
+ 34463:     EVT VT = N->getValueType(0);
+ 34464:     assert((VT == MVT::i128 || VT == MVT::i256 || VT == MVT::i512) &&
+ 34465:            "Unexpected VT!");
+ 34466:     // See if this is free to perform on the FPU to avoid splitting.
+ 34467:     if (Cond.getValueType() != MVT::i1 ||
+ 34468:         !mayFoldIntoVector(TVal, DAG, Subtarget) ||
+ 34469:         !mayFoldIntoVector(FVal, DAG, Subtarget))
+ 34470:       return;
+ 34471:     // Splat selection bit to all-bit selection mask.
+ 34472:     MVT VecVT = MVT::getVectorVT(MVT::i32, VT.getSizeInBits() / 32);
+ 34473:     MVT CondVT = VecVT.changeVectorElementType(MVT::i1);
+ 34474:     if (isTypeLegal(CondVT)) {
+ 34475:       MVT CondIntVT = MVT::getIntegerVT(CondVT.getVectorNumElements());
+ 34476:       Cond = DAG.getNode(ISD::SIGN_EXTEND, dl, CondIntVT, Cond);
+ 34477:       Cond = DAG.getBitcast(CondVT, Cond);
+ 34478:     } else {
+ 34479:       Cond = DAG.getNode(ISD::SIGN_EXTEND, dl, MVT::i32, Cond);
+ 34480:       Cond = DAG.getSetCC(dl, CondVT, DAG.getConstant(0, dl, VecVT),
+ 34481:                           DAG.getSplatBuildVector(VecVT, dl, Cond),
+ 34482:                           ISD::CondCode::SETGT);
+ 34483:     }
+ 34484:     SDValue Op = DAG.getSelect(dl, VecVT, Cond, DAG.getBitcast(VecVT, TVal),
+ 34485:                                DAG.getBitcast(VecVT, FVal));
+ 34486:     Results.push_back(DAG.getBitcast(VT, Op));
+ 34487:     return;
+ 34488:   }
+ 34489:   case ISD::ADD:
+ 34490:   case ISD::SUB: {
+ 34491:     // TODO: ISD::UADDO_CARRY
+ 34492:     SDValue LHS = N->getOperand(0);
+ 34493:     SDValue RHS = N->getOperand(1);
+ 34494:     EVT VT = N->getValueType(0);
+ 34495:     bool IsAdd = Opc == ISD::ADD;
+ 34496:     assert(Subtarget.useAVX512Regs() && "AVX512 required");
+ 34497:     assert(VT == MVT::i512 && "Unexpected VT!");
+ 34498: 
+ 34499:     if (!mayFoldIntoVector(LHS, DAG, Subtarget) ||
+ 34500:         !mayFoldIntoVector(RHS, DAG, Subtarget))
+ 34501:       return;
+ 34502: 
+ 34503:     MVT VecVT = MVT::v8i64;
+ 34504:     MVT BoolVT = MVT::v8i1;
+ 34505: 
+ 34506:     if (isOneConstant(RHS)) {
+ 34507:       RHS = DAG.getAllOnesConstant(dl, VecVT);
+ 34508:       ;
+ 34509:       Opc = (IsAdd ? ISD::SUB : ISD::ADD);
+ 34510:       IsAdd = !IsAdd;
+ 34511:       // LHS + 1 => LHS - (- 1 , LHS - 1 => LHS + (- 1)
+ 34512:       // we utilize var `AllOnes` to do less work, this optimization makes snese
+ 34513:       // since inc/dec operations are common :)
+ 34514:     }
+ 34515: 
+ 34516:     SDValue Vec0 = DAG.getBitcast(VecVT, LHS);
+ 34517:     SDValue Vec1 = DAG.getBitcast(VecVT, RHS);
+ 34518: 
+ 34519:     SDValue Partial = DAG.getNode(Opc, dl, VecVT, Vec0, Vec1);
+ 34520: 
+ 34521:     ISD::CondCode CarryCC = IsAdd ? ISD::SETULT : ISD::SETUGT;
+ 34522:     SDValue Carry = DAG.getSetCC(dl, BoolVT, Partial, Vec0, CarryCC);
+ 34523: 
+ 34524:     SDValue PropCmp = IsAdd ? DAG.getAllOnesConstant(dl, VecVT)
+ 34525:                             : DAG.getConstant(0, dl, VecVT);
+ 34526:     SDValue Propagate = DAG.getSetCC(dl, BoolVT, Partial, PropCmp, ISD::SETEQ);
+ 34527: 
+ 34528:     SDValue CarryIn = DAG.getBitcast(MVT::i8, Carry);
+ 34529:     SDValue PropIn = DAG.getBitcast(MVT::i8, Propagate);
+ 34530:     CarryIn = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i32, CarryIn);
+ 34531:     PropIn = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i32, PropIn);
+ 34532: 
+ 34533:     SDValue ShiftedCarry =
+ 34534:         DAG.getNode(ISD::SHL, dl, MVT::i32, CarryIn,
+ 34535:                     DAG.getShiftAmountConstant(1, MVT::i8, dl));
+ 34536:     SDValue CarryOut =
+ 34537:         DAG.getNode(ISD::ADD, dl, MVT::i32, ShiftedCarry, PropIn);
+ 34538: 
+ 34539:     SDValue CorrMask = DAG.getNode(ISD::XOR, dl, MVT::i32, PropIn, CarryOut);
+ 34540:     CorrMask = DAG.getNode(ISD::TRUNCATE, dl, MVT::i8, CorrMask);
+ 34541:     SDValue CorrVec = DAG.getBitcast(BoolVT, CorrMask);
+ 34542: 
+ 34543:     unsigned AdjustOpc = IsAdd ? ISD::SUB : ISD::ADD;
+ 34544:     SDValue Adjusted = DAG.getNode(AdjustOpc, dl, VecVT, Partial,
+ 34545:                                    DAG.getAllOnesConstant(dl, VecVT));
+ 34546:     SDValue Res =
+ 34547:         DAG.getNode(ISD::VSELECT, dl, VecVT, CorrVec, Adjusted, Partial);
+ 34548: 
+ 34549:     Results.push_back(DAG.getBitcast(VT, Res));
+ 34550:     return;
+ 34551:   }
+ 34552:   case ISD::SHL:
+ 34553:   case ISD::SRL:
+ 34554:   case ISD::SRA: {
+ 34555:     EVT VT = N->getValueType(0);
+ 34556:     SDValue Src = N->getOperand(0);
+ 34557:     SDValue Amt = N->getOperand(1);
+ 34558:     assert(Subtarget.useAVX512Regs() && "AVX512F required");
+ 34559:     assert(VT == MVT::i512 && "Unexpected VT!");
+ 34560:     unsigned BW = VT.getSizeInBits();
+ 34561:     unsigned NumElts = BW / 64;
+ 34562:     MVT VecVT = MVT::getVectorVT(MVT::i64, NumElts);
+ 34563:     MVT BoolVT = MVT::getVectorVT(MVT::i1, NumElts);
+ 34564: 
+ 34565:     if (!mayFoldIntoVector(Src, DAG, Subtarget))
+ 34566:       return;
+ 34567: 
+ 34568:     // Early out if this will fold to a constant shift of whole byte elements.
+ 34569:     // TODO: Directly lower to a shuffle?
+ 34570:     if (auto *AmtC = dyn_cast<ConstantSDNode>(Amt)) {
+ 34571:       assert(AmtC->getAPIntValue().ult(BW) && "Out of bounds shift amount");
+ 34572:       if (AmtC->getAPIntValue().urem(8) == 0)
+ 34573:         return;
+ 34574:     }
+ 34575: 
+ 34576:     SDValue AmtLane = DAG.getNode(ISD::SRL, dl, MVT::i32,
+ 34577:                                   DAG.getZExtOrTrunc(Amt, dl, MVT::i32),
+ 34578:                                   DAG.getShiftAmountConstant(6, MVT::i32, dl));
+ 34579:     AmtLane = DAG.getZExtOrTrunc(AmtLane, dl, MVT::i8);
+ 34580: 
+ 34581:     if (auto *SrcC = dyn_cast<ConstantSDNode>(Src)) {
+ 34582:       // SHL(1,Amt) --> SELECT(1<<(Amt/64), SPLAT(1<<(Amt%64)), 0)
+ 34583:       // SRL(MSB,Amt) --> SELECT(MSB8>>u(Amt/64), SPLAT(MSB64>>u(Amt%64)), 0)
+ 34584:       if ((Opc == ISD::SHL && SrcC->getAPIntValue() == 1) ||
+ 34585:           (Opc == ISD::SRL && SrcC->getAPIntValue().isSignMask())) {
+ 34586:         APInt EltBitVal = APInt::getOneBitSet(64, Opc == ISD::SHL ? 0 : 63);
+ 34587:         APInt LaneBitVal =
+ 34588:             APInt::getOneBitSet(64, Opc == ISD::SHL ? 0 : (NumElts - 1));
+ 34589:         SDValue EltBit = DAG.getConstant(EltBitVal, dl, MVT::i64);
+ 34590:         SDValue LaneBit = DAG.getConstant(LaneBitVal, dl, MVT::i64);
+ 34591:         SDValue AmtMod = DAG.getNode(ISD::AND, dl, MVT::i64,
+ 34592:                                      DAG.getZExtOrTrunc(Amt, dl, MVT::i64),
+ 34593:                                      DAG.getConstant(63, dl, MVT::i64));
+ 34594:         SDValue LaneMask = DAG.getNode(Opc, dl, MVT::i64, LaneBit, AmtLane);
+ 34595:         LaneMask =
+ 34596:             DAG.getBitcast(BoolVT, DAG.getZExtOrTrunc(LaneMask, dl, MVT::i8));
+ 34597:         SDValue Elt = DAG.getNode(Opc, dl, MVT::i64, EltBit, AmtMod);
+ 34598:         SDValue Res =
+ 34599:             DAG.getSelect(dl, VecVT, LaneMask, DAG.getSplat(VecVT, dl, Elt),
+ 34600:                           DAG.getConstant(0, dl, VecVT));
+ 34601:         Results.push_back(DAG.getBitcast(VT, Res));
+ 34602:         return;
+ 34603:       }
+ 34604:     }
+ 34605: 
+ 34606:     // Use EXPAND/COMPRESS to shuffle the i64 elements left/right with the
+ 34607:     // ShiftAmt/64 'laneshift', and then shuffle one element along to get the
+ 34608:     // shifted in bits from the neighbouring element. Finally use a funnel shift
+ 34609:     // with the ShiftAmt%64 'elementshift' to get the final result.
+ 34610:     SDValue Mask =
+ 34611:         DAG.getNode(ISD::TRUNCATE, dl, MVT::i8,
+ 34612:                     DAG.getNode(ISD::SHL, dl, MVT::i32,
+ 34613:                                 DAG.getAllOnesConstant(dl, MVT::i32), AmtLane));
+ 34614:     Mask = DAG.getBitcast(BoolVT, Mask);
+ 34615:     Src = DAG.getBitcast(VecVT, Src);
+ 34616: 
+ 34617:     SmallVector<int, 8> ShufMask(NumElts);
+ 34618:     SDValue PassThrough;
+ 34619:     if (Opc == ISD::SRA) {
+ 34620:       // Splat the MSB sign bit across the vector.
+ 34621:       std::fill(ShufMask.begin(), ShufMask.end(), NumElts - 1);
+ 34622:       PassThrough = DAG.getNode(ISD::SRA, dl, VecVT, Src,
+ 34623:                                 DAG.getShiftAmountConstant(63, VecVT, dl));
+ 34624:       PassThrough =
+ 34625:           DAG.getVectorShuffle(VecVT, dl, PassThrough, PassThrough, ShufMask);
+ 34626:     } else {
+ 34627:       PassThrough = DAG.getConstant(0, dl, VecVT);
+ 34628:     }
+ 34629:     SDValue A, B;
+ 34630:     if (Opc == ISD::SHL) {
+ 34631:       std::iota(ShufMask.begin(), ShufMask.end(), NumElts - 1);
+ 34632:       A = DAG.getNode(X86ISD::EXPAND, dl, VecVT, Src, PassThrough, Mask);
+ 34633:       B = DAG.getVectorShuffle(VecVT, dl, PassThrough, A, ShufMask);
+ 34634:     } else {
+ 34635:       std::iota(ShufMask.begin(), ShufMask.end(), 1);
+ 34636:       B = DAG.getNode(X86ISD::COMPRESS, dl, VecVT, Src, PassThrough, Mask);
+ 34637:       A = DAG.getVectorShuffle(VecVT, dl, B, PassThrough, ShufMask);
+ 34638:     }
+ 34639:     // Funnel shifts use modulo shift amount so no need to explicitly mask it.
+ 34640:     SDValue Res =
+ 34641:         DAG.getNode(Opc == ISD::SHL ? ISD::FSHL : ISD::FSHR, dl, VecVT, A, B,
+ 34642:                     DAG.getSplatBuildVector(
+ 34643:                         VecVT, dl, DAG.getZExtOrTrunc(Amt, dl, MVT::i64)));
+ 34644:     Results.push_back(DAG.getBitcast(VT, Res));
+ 34645:     return;
+ 34646:   }
+ 34647:   case ISD::FSHL:
+ 34648:   case ISD::FSHR: {
+ 34649:     EVT VT = N->getValueType(0);
+ 34650:     SDValue Op0 = N->getOperand(0);
+ 34651:     SDValue Op1 = N->getOperand(1);
+ 34652:     SDValue Amt = N->getOperand(2);
+ 34653:     assert(Subtarget.useAVX512Regs() && "AVX512F required");
+ 34654:     assert((VT == MVT::i256 || VT == MVT::i512) && "Unexpected VT!");
+ 34655:     if (!mayFoldIntoVector(Op0, DAG, Subtarget) ||
+ 34656:         !mayFoldIntoVector(Op1, DAG, Subtarget))
+ 34657:       return;
+ 34658: 
+ 34659:     bool IsFSHL = Opc == ISD::FSHL;
+ 34660:     unsigned BW = VT.getSizeInBits();
+ 34661:     MVT AmtVT = MVT::i64;
+ 34662:     MVT VecVT = MVT::getVectorVT(MVT::i64, BW / 64);
+ 34663:     MVT BoolVT = MVT::getVectorVT(MVT::i1, BW / 64);
+ 34664:     Amt = DAG.getNode(ISD::AND, dl, AmtVT, DAG.getZExtOrTrunc(Amt, dl, AmtVT),
+ 34665:                       DAG.getConstant(BW - 1, dl, AmtVT));
+ 34666: 
+ 34667:     // fshl(x,y,z) -> (((aext(x) << bw) | zext(y)) << (z & (bw-1))) >> bw.
+ 34668:     // fshr(x,y,z) -> (((aext(x) << bw) | zext(y)) >> (z & (bw-1))).
+ 34669:     if (VT == MVT::i256) {
+ 34670:       SDValue Res = concatSubVectors(DAG.getBitcast(MVT::v4i64, Op1),
+ 34671:                                      DAG.getBitcast(MVT::v4i64, Op0), DAG, dl);
+ 34672:       Res = DAG.getBitcast(MVT::i512, Res);
+ 34673:       if (IsFSHL) {
+ 34674:         Res = DAG.getNode(ISD::SHL, dl, MVT::i512, Res, Amt);
+ 34675:         Res = DAG.getNode(ISD::SRL, dl, MVT::i512, Res,
+ 34676:                           DAG.getConstant(256, dl, AmtVT));
+ 34677:       } else {
+ 34678:         Res = DAG.getNode(ISD::SRL, dl, MVT::i512, Res, Amt);
+ 34679:       }
+ 34680:       Results.push_back(DAG.getNode(ISD::TRUNCATE, dl, MVT::i256, Res));
+ 34681:       return;
+ 34682:     }
+ 34683: 
+ 34684:     // fshl: z == 0 ? x : (x << (z % bw) | y >> (bw - (z % bw)))
+ 34685:     // fshr: z == 0 ? y : (x << (bw - (z % bw)) | y >> (z % bw))
+ 34686:     SDValue AmtZ = DAG.getSetCC(dl, MVT::i1, Amt, DAG.getConstant(0, dl, AmtVT),
+ 34687:                                 ISD::SETNE);
+ 34688:     SDValue Sel = DAG.getNode(ISD::SIGN_EXTEND, dl, MVT::i8, AmtZ);
+ 34689:     SDValue InvAmt =
+ 34690:         DAG.getNode(ISD::SUB, dl, AmtVT, DAG.getConstant(BW, dl, AmtVT), Amt);
+ 34691:     SDValue ShX = DAG.getNode(ISD::SHL, dl, VT, Op0, IsFSHL ? Amt : InvAmt);
+ 34692:     SDValue ShY = DAG.getNode(ISD::SRL, dl, VT, Op1, IsFSHL ? InvAmt : Amt);
+ 34693:     SDValue Res = DAG.getNode(ISD::OR, dl, VecVT, DAG.getBitcast(VecVT, ShX),
+ 34694:                               DAG.getBitcast(VecVT, ShY));
+ 34695:     Res = DAG.getSelect(dl, VecVT, DAG.getBitcast(BoolVT, Sel), Res,
+ 34696:                         DAG.getBitcast(VecVT, IsFSHL ? Op0 : Op1));
+ 34697:     Results.push_back(DAG.getBitcast(VT, Res));
+ 34698:     return;
+ 34699:   }
+ 34700:   case ISD::CTPOP: {
+ 34701:     SDValue N0 = N->getOperand(0);
+ 34702:     EVT VT = N->getValueType(0);
+ 34703: 
+ 34704:     if (VT == MVT::i256 || VT == MVT::i512) {
+ 34705:       // Fold i256/i512 CTPOP patterns, attempt to lower as
+ 34706:       // vec_reduce_add(ctpop(vXi64 bitcast(src)))
+ 34707:       assert(Subtarget.hasVPOPCNTDQ() && "AVX512VPOPCNTDQ required");
+ 34708:       if (!mayFoldIntoVector(N0, DAG, Subtarget))
+ 34709:         return;
+ 34710: 
+ 34711:       unsigned SizeInBits = VT.getSizeInBits();
+ 34712:       MVT VecVT = MVT::getVectorVT(MVT::i64, SizeInBits / 64);
+ 34713:       SDValue Vec = DAG.getBitcast(VecVT, N0);
+ 34714: 
+ 34715:       // Without VLX, (zero) widen to v8i64 - the upper results will be zero and
+ 34716:       // won't affect the final value.
+ 34717:       if (SizeInBits == 256 && !Subtarget.hasVLX())
+ 34718:         Vec = widenSubVector(Vec, /*ZeroNewElements=*/true, Subtarget, DAG, dl,
+ 34719:                              512);
+ 34720: 
+ 34721:       SDValue Cnt = DAG.getNode(ISD::CTPOP, dl, Vec.getValueType(), Vec);
+ 34722:       Cnt = DAG.getNode(X86ISD::VTRUNC, dl, MVT::v16i8, Cnt);
+ 34723:       Cnt = DAG.getNode(X86ISD::PSADBW, dl, MVT::v2i64, Cnt,
+ 34724:                         getZeroVector(MVT::v16i8, Subtarget, DAG, dl));
+ 34725:       Cnt = DAG.getExtractVectorElt(dl, MVT::i64, Cnt, 0);
+ 34726:       Results.push_back(DAG.getNode(ISD::ZERO_EXTEND, dl, VT, Cnt));
+ 34727:       return;
+ 34728:     }
+ 34729: 
+ 34730:     assert(VT == MVT::i64 && "Unexpected VT!");
+ 34731:     // If we have at most 32 active bits, then perform as i32 CTPOP.
+ 34732:     // TODO: Perform this in generic legalizer?
+ 34733:     KnownBits Known = DAG.computeKnownBits(N0);
+ 34734:     unsigned LZ = Known.countMinLeadingZeros();
+ 34735:     unsigned TZ = Known.countMinTrailingZeros();
+ 34736:     if ((LZ + TZ) >= 32) {
+ 34737:       SDValue Op = DAG.getNode(ISD::SRL, dl, MVT::i64, N0,
+ 34738:                                DAG.getShiftAmountConstant(TZ, MVT::i64, dl));
+ 34739:       Op = DAG.getNode(ISD::TRUNCATE, dl, MVT::i32, Op);
+ 34740:       Op = DAG.getNode(ISD::CTPOP, dl, MVT::i32, Op);
+ 34741:       Op = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i64, Op);
+ 34742:       Results.push_back(Op);
+ 34743:       return;
+ 34744:     }
+ 34745:     // Use a v2i64 if possible.
+ 34746:     if (isTypeLegal(MVT::v2i64) && !NoImplicitFloatOps) {
+ 34747:       SDValue Wide = DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64, N0);
+ 34748:       Wide = DAG.getNode(ISD::CTPOP, dl, MVT::v2i64, Wide);
+ 34749:       // Bit count should fit in 32-bits, extract it as that and then zero
+ 34750:       // extend to i64. Otherwise we end up extracting bits 63:32 separately.
+ 34751:       Wide = DAG.getNode(ISD::BITCAST, dl, MVT::v4i32, Wide);
+ 34752:       Wide = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i32, Wide,
+ 34753:                          DAG.getVectorIdxConstant(0, dl));
+ 34754:       Wide = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i64, Wide);
+ 34755:       Results.push_back(Wide);
+ 34756:     }
+ 34757:     return;
+ 34758:   }
+ 34759:   case ISD::CTLZ:
+ 34760:   case ISD::CTTZ:
+ 34761:   case ISD::CTLZ_ZERO_UNDEF:
+ 34762:   case ISD::CTTZ_ZERO_UNDEF: {
+ 34763:     // Fold i256/i512 CTLZ/CTTZ patterns to make use of AVX512
+ 34764:     // vXi64 CTLZ/CTTZ and VECTOR_COMPRESS.
+ 34765:     // Compute the CTLZ/CTTZ of each element, add the element's bit offset,
+ 34766:     // compress the result to remove all zero elements (passthru is set to
+ 34767:     // scalar bitwidth if all elements are zero) and extract the lowest
+ 34768:     // compressed element.
+ 34769:     SDValue N0 = N->getOperand(0);
+ 34770:     EVT VT = N->getValueType(0);
+ 34771:     assert(Subtarget.hasCDI() && "AVX512CD required");
+ 34772:     assert((VT == MVT::i256 || VT == MVT::i512) && "Unexpected VT!");
+ 34773:     if (VT == MVT::i256 && !mayFoldIntoVector(N0, DAG, Subtarget))
+ 34774:       return;
+ 34775: 
+ 34776:     unsigned SizeInBits = VT.getSizeInBits();
+ 34777:     MVT VecVT = MVT::getVectorVT(MVT::i64, SizeInBits / 64);
+ 34778:     MVT BoolVT = VecVT.changeVectorElementType(MVT::i1);
+ 34779:     SDValue Vec = DAG.getBitcast(VecVT, N0);
+ 34780: 
+ 34781:     SmallVector<int, 8> RevMask;
+ 34782:     SmallVector<SDValue, 8> Offsets;
+ 34783:     for (unsigned I = 0, E = VecVT.getVectorNumElements(); I != E; ++I) {
+ 34784:       RevMask.push_back((int)((E - 1) - I));
+ 34785:       Offsets.push_back(DAG.getConstant(I * 64, dl, MVT::i64));
+ 34786:     }
+ 34787: 
+ 34788:     // CTLZ - reverse the elements as we want the top non-zero element at the
+ 34789:     // bottom for compression.
+ 34790:     unsigned VecOpc = ISD::CTTZ;
+ 34791:     if (Opc == ISD::CTLZ || Opc == ISD::CTLZ_ZERO_UNDEF) {
+ 34792:       VecOpc = ISD::CTLZ;
+ 34793:       Vec = DAG.getVectorShuffle(VecVT, dl, Vec, Vec, RevMask);
+ 34794:     }
+ 34795: 
+ 34796:     SDValue PassThrough = DAG.getUNDEF(VecVT);
+ 34797:     if (Opc == ISD::CTLZ || Opc == ISD::CTTZ)
+ 34798:       PassThrough = DAG.getConstant(SizeInBits, dl, VecVT);
+ 34799: 
+ 34800:     SDValue IsNonZero = DAG.getSetCC(dl, BoolVT, Vec,
+ 34801:                                      DAG.getConstant(0, dl, VecVT), ISD::SETNE);
+ 34802:     SDValue Cnt = DAG.getNode(VecOpc, dl, VecVT, Vec);
+ 34803:     Cnt = DAG.getNode(ISD::ADD, dl, VecVT, Cnt,
+ 34804:                       DAG.getBuildVector(VecVT, dl, Offsets));
+ 34805:     Cnt = DAG.getNode(ISD::VECTOR_COMPRESS, dl, VecVT, Cnt, IsNonZero,
+ 34806:                       PassThrough);
+ 34807:     Cnt = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Cnt,
+ 34808:                       DAG.getVectorIdxConstant(0, dl));
+ 34809:     Results.push_back(DAG.getZExtOrTrunc(Cnt, dl, VT));
+ 34810:     return;
+ 34811:   }
+ 34812:   case ISD::MUL: {
+ 34813:     EVT VT = N->getValueType(0);
+ 34814:     assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 34815:            VT.getVectorElementType() == MVT::i8 && "Unexpected VT!");
+ 34816:     // Pre-promote these to vXi16 to avoid op legalization thinking all 16
+ 34817:     // elements are needed.
+ 34818:     MVT MulVT = MVT::getVectorVT(MVT::i16, VT.getVectorNumElements());
+ 34819:     SDValue Op0 = DAG.getNode(ISD::ANY_EXTEND, dl, MulVT, N->getOperand(0));
+ 34820:     SDValue Op1 = DAG.getNode(ISD::ANY_EXTEND, dl, MulVT, N->getOperand(1));
+ 34821:     SDValue Res = DAG.getNode(ISD::MUL, dl, MulVT, Op0, Op1);
+ 34822:     Res = DAG.getNode(ISD::TRUNCATE, dl, VT, Res);
+ 34823:     unsigned NumConcats = 16 / VT.getVectorNumElements();
+ 34824:     SmallVector<SDValue, 8> ConcatOps(NumConcats, DAG.getUNDEF(VT));
+ 34825:     ConcatOps[0] = Res;
+ 34826:     Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v16i8, ConcatOps);
+ 34827:     Results.push_back(Res);
+ 34828:     return;
+ 34829:   }
+ 34830:   case ISD::SMULO:
+ 34831:   case ISD::UMULO: {
+ 34832:     EVT VT = N->getValueType(0);
+ 34833:     assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 34834:            VT == MVT::v2i32 && "Unexpected VT!");
+ 34835:     bool IsSigned = Opc == ISD::SMULO;
+ 34836:     unsigned ExtOpc = IsSigned ? ISD::SIGN_EXTEND : ISD::ZERO_EXTEND;
+ 34837:     SDValue Op0 = DAG.getNode(ExtOpc, dl, MVT::v2i64, N->getOperand(0));
+ 34838:     SDValue Op1 = DAG.getNode(ExtOpc, dl, MVT::v2i64, N->getOperand(1));
+ 34839:     SDValue Res = DAG.getNode(ISD::MUL, dl, MVT::v2i64, Op0, Op1);
+ 34840:     // Extract the high 32 bits from each result using PSHUFD.
+ 34841:     // TODO: Could use SRL+TRUNCATE but that doesn't become a PSHUFD.
+ 34842:     SDValue Hi = DAG.getBitcast(MVT::v4i32, Res);
+ 34843:     Hi = DAG.getVectorShuffle(MVT::v4i32, dl, Hi, Hi, {1, 3, -1, -1});
+ 34844:     Hi = DAG.getNode(ISD::EXTRACT_SUBVECTOR, dl, VT, Hi,
+ 34845:                      DAG.getVectorIdxConstant(0, dl));
+ 34846: 
+ 34847:     // Truncate the low bits of the result. This will become PSHUFD.
+ 34848:     Res = DAG.getNode(ISD::TRUNCATE, dl, VT, Res);
+ 34849: 
+ 34850:     SDValue HiCmp;
+ 34851:     if (IsSigned) {
+ 34852:       // SMULO overflows if the high bits don't match the sign of the low.
+ 34853:       HiCmp = DAG.getNode(ISD::SRA, dl, VT, Res, DAG.getConstant(31, dl, VT));
+ 34854:     } else {
+ 34855:       // UMULO overflows if the high bits are non-zero.
+ 34856:       HiCmp = DAG.getConstant(0, dl, VT);
+ 34857:     }
+ 34858:     SDValue Ovf = DAG.getSetCC(dl, N->getValueType(1), Hi, HiCmp, ISD::SETNE);
+ 34859: 
+ 34860:     // Widen the result with by padding with undef.
+ 34861:     Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4i32, Res,
+ 34862:                       DAG.getUNDEF(VT));
+ 34863:     Results.push_back(Res);
+ 34864:     Results.push_back(Ovf);
+ 34865:     return;
+ 34866:   }
+ 34867:   case X86ISD::VPMADDWD: {
+ 34868:     // Legalize types for X86ISD::VPMADDWD by widening.
+ 34869:     assert(Subtarget.hasSSE2() && "Requires at least SSE2!");
+ 34870: 
+ 34871:     EVT VT = N->getValueType(0);
+ 34872:     EVT InVT = N->getOperand(0).getValueType();
+ 34873:     assert(VT.getSizeInBits() < 128 && 128 % VT.getSizeInBits() == 0 &&
+ 34874:            "Expected a VT that divides into 128 bits.");
+ 34875:     assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 34876:            "Unexpected type action!");
+ 34877:     unsigned NumConcat = 128 / InVT.getSizeInBits();
+ 34878: 
+ 34879:     EVT InWideVT = EVT::getVectorVT(*DAG.getContext(),
+ 34880:                                     InVT.getVectorElementType(),
+ 34881:                                     NumConcat * InVT.getVectorNumElements());
+ 34882:     EVT WideVT = EVT::getVectorVT(*DAG.getContext(),
+ 34883:                                   VT.getVectorElementType(),
+ 34884:                                   NumConcat * VT.getVectorNumElements());
+ 34885: 
+ 34886:     SmallVector<SDValue, 16> Ops(NumConcat, DAG.getUNDEF(InVT));
+ 34887:     Ops[0] = N->getOperand(0);
+ 34888:     SDValue InVec0 = DAG.getNode(ISD::CONCAT_VECTORS, dl, InWideVT, Ops);
+ 34889:     Ops[0] = N->getOperand(1);
+ 34890:     SDValue InVec1 = DAG.getNode(ISD::CONCAT_VECTORS, dl, InWideVT, Ops);
+ 34891: 
+ 34892:     SDValue Res = DAG.getNode(Opc, dl, WideVT, InVec0, InVec1);
+ 34893:     Results.push_back(Res);
+ 34894:     return;
+ 34895:   }
+ 34896:   case ISD::CLMUL:
+ 34897:   case ISD::CLMULH: {
+ 34898:     assert(Subtarget.hasPCLMUL() && "PCLMUL required for CLMUL lowering");
+ 34899:     assert(N->getValueType(0) == MVT::i64 && "Unexpected VT!");
+ 34900:     if (NoImplicitFloatOps)
+ 34901:       return;
+ 34902:     SDValue LHS = N->getOperand(0);
+ 34903:     SDValue RHS = N->getOperand(1);
+ 34904:     bool IsHigh = Opc == ISD::CLMULH;
+ 34905:     SDValue Res =
+ 34906:         DAG.getNode(X86ISD::PCLMULQDQ, dl, MVT::v2i64,
+ 34907:                     DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64, LHS),
+ 34908:                     DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64, RHS),
+ 34909:                     DAG.getTargetConstant(0, dl, MVT::i8));
+ 34910:     Res = DAG.getExtractVectorElt(dl, MVT::i64, Res, IsHigh ? 1 : 0);
+ 34911:     Results.push_back(Res);
+ 34912:     return;
+ 34913:   }
+ 34914:   // We might have generated v2f32 FMIN/FMAX operations. Widen them to v4f32.
+ 34915:   case X86ISD::FMINC:
+ 34916:   case X86ISD::FMIN:
+ 34917:   case X86ISD::FMAXC:
+ 34918:   case X86ISD::FMAX:
+ 34919:   case X86ISD::STRICT_FMIN:
+ 34920:   case X86ISD::STRICT_FMAX: {
+ 34921:     EVT VT = N->getValueType(0);
+ 34922:     assert(VT == MVT::v2f32 && "Unexpected type (!= v2f32) on FMIN/FMAX.");
+ 34923:     bool IsStrict = Opc == X86ISD::STRICT_FMIN || Opc == X86ISD::STRICT_FMAX;
+ 34924:     SDValue UNDEF = DAG.getUNDEF(VT);
+ 34925:     SDValue LHS = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4f32,
+ 34926:                               N->getOperand(IsStrict ? 1 : 0), UNDEF);
+ 34927:     SDValue RHS = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4f32,
+ 34928:                               N->getOperand(IsStrict ? 2 : 1), UNDEF);
+ 34929:     SDValue Res;
+ 34930:     if (IsStrict)
+ 34931:       Res = DAG.getNode(Opc, dl, {MVT::v4f32, MVT::Other},
+ 34932:                         {N->getOperand(0), LHS, RHS});
+ 34933:     else
+ 34934:       Res = DAG.getNode(Opc, dl, MVT::v4f32, LHS, RHS);
+ 34935:     Results.push_back(Res);
+ 34936:     if (IsStrict)
+ 34937:       Results.push_back(Res.getValue(1));
+ 34938:     return;
+ 34939:   }
+ 34940:   case ISD::SDIV:
+ 34941:   case ISD::UDIV:
+ 34942:   case ISD::SREM:
+ 34943:   case ISD::UREM: {
+ 34944:     EVT VT = N->getValueType(0);
+ 34945:     if (VT.isVector()) {
+ 34946:       assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 34947:              "Unexpected type action!");
+ 34948:       // If this RHS is a constant splat vector we can widen this and let
+ 34949:       // division/remainder by constant optimize it.
+ 34950:       // TODO: Can we do something for non-splat?
+ 34951:       APInt SplatVal;
+ 34952:       if (ISD::isConstantSplatVector(N->getOperand(1).getNode(), SplatVal)) {
+ 34953:         unsigned NumConcats = 128 / VT.getSizeInBits();
+ 34954:         SmallVector<SDValue, 8> Ops0(NumConcats, DAG.getUNDEF(VT));
+ 34955:         Ops0[0] = N->getOperand(0);
+ 34956:         EVT ResVT = getTypeToTransformTo(*DAG.getContext(), VT);
+ 34957:         SDValue N0 = DAG.getNode(ISD::CONCAT_VECTORS, dl, ResVT, Ops0);
+ 34958:         SDValue N1 = DAG.getConstant(SplatVal, dl, ResVT);
+ 34959:         SDValue Res = DAG.getNode(Opc, dl, ResVT, N0, N1);
+ 34960:         Results.push_back(Res);
+ 34961:       }
+ 34962:       return;
+ 34963:     }
+ 34964: 
+ 34965:     SDValue V = LowerWin64_i128OP(SDValue(N,0), DAG);
+ 34966:     Results.push_back(V);
+ 34967:     return;
+ 34968:   }
+ 34969:   case ISD::TRUNCATE: {
+ 34970:     MVT VT = N->getSimpleValueType(0);
+ 34971:     if (getTypeAction(*DAG.getContext(), VT) != TypeWidenVector)
+ 34972:       return;
+ 34973: 
+ 34974:     // The generic legalizer will try to widen the input type to the same
+ 34975:     // number of elements as the widened result type. But this isn't always
+ 34976:     // the best thing so do some custom legalization to avoid some cases.
+ 34977:     MVT WidenVT = getTypeToTransformTo(*DAG.getContext(), VT).getSimpleVT();
+ 34978:     SDValue In = N->getOperand(0);
+ 34979:     EVT InVT = In.getValueType();
+ 34980:     EVT InEltVT = InVT.getVectorElementType();
+ 34981:     EVT EltVT = VT.getVectorElementType();
+ 34982:     unsigned MinElts = VT.getVectorNumElements();
+ 34983:     unsigned WidenNumElts = WidenVT.getVectorNumElements();
+ 34984:     unsigned InBits = InVT.getSizeInBits();
+ 34985: 
+ 34986:     // See if there are sufficient leading bits to perform a PACKUS/PACKSS.
+ 34987:     unsigned PackOpcode;
+ 34988:     if (SDValue Src = matchTruncateWithPACK(PackOpcode, VT, In, dl, DAG,
+ 34989:                                             Subtarget, N->getFlags())) {
+ 34990:       if (SDValue Res =
+ 34991:               truncateVectorWithPACK(PackOpcode, VT, Src, dl, DAG, Subtarget)) {
+ 34992:         Res = widenSubVector(WidenVT, Res, false, Subtarget, DAG, dl);
+ 34993:         Results.push_back(Res);
+ 34994:         return;
+ 34995:       }
+ 34996:     }
+ 34997: 
+ 34998:     if ((128 % InBits) == 0 && WidenVT.is128BitVector()) {
+ 34999:       // 128 bit and smaller inputs should avoid truncate all together and
+ 35000:       // use a shuffle.
+ 35001:       if ((InEltVT.getSizeInBits() % EltVT.getSizeInBits()) == 0) {
+ 35002:         int Scale = InEltVT.getSizeInBits() / EltVT.getSizeInBits();
+ 35003:         SmallVector<int, 16> TruncMask(WidenNumElts, -1);
+ 35004:         for (unsigned I = 0; I < MinElts; ++I)
+ 35005:           TruncMask[I] = Scale * I;
+ 35006:         SDValue WidenIn = widenSubVector(In, false, Subtarget, DAG, dl, 128);
+ 35007:         assert(isTypeLegal(WidenVT) && isTypeLegal(WidenIn.getValueType()) &&
+ 35008:                "Illegal vector type in truncation");
+ 35009:         WidenIn = DAG.getBitcast(WidenVT, WidenIn);
+ 35010:         Results.push_back(
+ 35011:             DAG.getVectorShuffle(WidenVT, dl, WidenIn, WidenIn, TruncMask));
+ 35012:         return;
+ 35013:       }
+ 35014:     }
+ 35015: 
+ 35016:     // With AVX512 there are some cases that can use a target specific
+ 35017:     // truncate node to go from 256/512 to less than 128 with zeros in the
+ 35018:     // upper elements of the 128 bit result.
+ 35019:     if (Subtarget.hasAVX512() && isTypeLegal(InVT)) {
+ 35020:       // We can use VTRUNC directly if for 256 bits with VLX or for any 512.
+ 35021:       if ((InBits == 256 && Subtarget.hasVLX()) || InBits == 512) {
+ 35022:         Results.push_back(DAG.getNode(X86ISD::VTRUNC, dl, WidenVT, In));
+ 35023:         return;
+ 35024:       }
+ 35025:       // There's one case we can widen to 512 bits and use VTRUNC.
+ 35026:       if (InVT == MVT::v4i64 && VT == MVT::v4i8 && isTypeLegal(MVT::v8i64)) {
+ 35027:         In = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v8i64, In,
+ 35028:                          DAG.getUNDEF(MVT::v4i64));
+ 35029:         Results.push_back(DAG.getNode(X86ISD::VTRUNC, dl, WidenVT, In));
+ 35030:         return;
+ 35031:       }
+ 35032:     }
+ 35033:     if (Subtarget.hasVLX() && InVT == MVT::v8i64 && VT == MVT::v8i8 &&
+ 35034:         getTypeAction(*DAG.getContext(), InVT) == TypeSplitVector &&
+ 35035:         isTypeLegal(MVT::v4i64)) {
+ 35036:       // Input needs to be split and output needs to widened. Let's use two
+ 35037:       // VTRUNCs, and shuffle their results together into the wider type.
+ 35038:       SDValue Lo, Hi;
+ 35039:       std::tie(Lo, Hi) = DAG.SplitVector(In, dl);
+ 35040: 
+ 35041:       Lo = DAG.getNode(X86ISD::VTRUNC, dl, MVT::v16i8, Lo);
+ 35042:       Hi = DAG.getNode(X86ISD::VTRUNC, dl, MVT::v16i8, Hi);
+ 35043:       SDValue Res = DAG.getVectorShuffle(MVT::v16i8, dl, Lo, Hi,
+ 35044:                                          { 0,  1,  2,  3, 16, 17, 18, 19,
+ 35045:                                           -1, -1, -1, -1, -1, -1, -1, -1 });
+ 35046:       Results.push_back(Res);
+ 35047:       return;
+ 35048:     }
+ 35049: 
+ 35050:     // Attempt to widen the truncation input vector to let LowerTRUNCATE handle
+ 35051:     // this via type legalization.
+ 35052:     if ((InEltVT == MVT::i16 || InEltVT == MVT::i32 || InEltVT == MVT::i64) &&
+ 35053:         (EltVT == MVT::i8 || EltVT == MVT::i16 || EltVT == MVT::i32) &&
+ 35054:         (!Subtarget.hasSSSE3() ||
+ 35055:          (!isTypeLegal(InVT) &&
+ 35056:           !(MinElts <= 4 && InEltVT == MVT::i64 && EltVT == MVT::i8)))) {
+ 35057:       SDValue WidenIn = widenSubVector(In, false, Subtarget, DAG, dl,
+ 35058:                                        InEltVT.getSizeInBits() * WidenNumElts);
+ 35059:       Results.push_back(DAG.getNode(ISD::TRUNCATE, dl, WidenVT, WidenIn));
+ 35060:       return;
+ 35061:     }
+ 35062: 
+ 35063:     return;
+ 35064:   }
+ 35065:   case ISD::ANY_EXTEND:
+ 35066:     // Right now, only MVT::v8i8 has Custom action for an illegal type.
+ 35067:     // It's intended to custom handle the input type.
+ 35068:     assert(N->getValueType(0) == MVT::v8i8 &&
+ 35069:            "Do not know how to legalize this Node");
+ 35070:     return;
+ 35071:   case ISD::SIGN_EXTEND:
+ 35072:   case ISD::ZERO_EXTEND: {
+ 35073:     EVT VT = N->getValueType(0);
+ 35074:     SDValue In = N->getOperand(0);
+ 35075:     EVT InVT = In.getValueType();
+ 35076:     if (!Subtarget.hasSSE41() && VT == MVT::v4i64 &&
+ 35077:         (InVT == MVT::v4i16 || InVT == MVT::v4i8)){
+ 35078:       assert(getTypeAction(*DAG.getContext(), InVT) == TypeWidenVector &&
+ 35079:              "Unexpected type action!");
+ 35080:       assert(Opc == ISD::SIGN_EXTEND && "Unexpected opcode");
+ 35081:       // Custom split this so we can extend i8/i16->i32 invec. This is better
+ 35082:       // since sign_extend_inreg i8/i16->i64 requires an extend to i32 using
+ 35083:       // sra. Then extending from i32 to i64 using pcmpgt. By custom splitting
+ 35084:       // we allow the sra from the extend to i32 to be shared by the split.
+ 35085:       In = DAG.getNode(ISD::SIGN_EXTEND, dl, MVT::v4i32, In);
+ 35086: 
+ 35087:       // Fill a vector with sign bits for each element.
+ 35088:       SDValue Zero = DAG.getConstant(0, dl, MVT::v4i32);
+ 35089:       SDValue SignBits = DAG.getSetCC(dl, MVT::v4i32, Zero, In, ISD::SETGT);
+ 35090: 
+ 35091:       // Create an unpackl and unpackh to interleave the sign bits then bitcast
+ 35092:       // to v2i64.
+ 35093:       SDValue Lo = DAG.getVectorShuffle(MVT::v4i32, dl, In, SignBits,
+ 35094:                                         {0, 4, 1, 5});
+ 35095:       Lo = DAG.getNode(ISD::BITCAST, dl, MVT::v2i64, Lo);
+ 35096:       SDValue Hi = DAG.getVectorShuffle(MVT::v4i32, dl, In, SignBits,
+ 35097:                                         {2, 6, 3, 7});
+ 35098:       Hi = DAG.getNode(ISD::BITCAST, dl, MVT::v2i64, Hi);
+ 35099: 
+ 35100:       SDValue Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, VT, Lo, Hi);
+ 35101:       Results.push_back(Res);
+ 35102:       return;
+ 35103:     }
+ 35104: 
+ 35105:     if (VT == MVT::v16i32 || VT == MVT::v8i64) {
+ 35106:       if (!InVT.is128BitVector()) {
+ 35107:         // Not a 128 bit vector, but maybe type legalization will promote
+ 35108:         // it to 128 bits.
+ 35109:         if (getTypeAction(*DAG.getContext(), InVT) != TypePromoteInteger)
+ 35110:           return;
+ 35111:         InVT = getTypeToTransformTo(*DAG.getContext(), InVT);
+ 35112:         if (!InVT.is128BitVector())
+ 35113:           return;
+ 35114: 
+ 35115:         // Promote the input to 128 bits. Type legalization will turn this into
+ 35116:         // zext_inreg/sext_inreg.
+ 35117:         In = DAG.getNode(Opc, dl, InVT, In);
+ 35118:       }
+ 35119: 
+ 35120:       // Perform custom splitting instead of the two stage extend we would get
+ 35121:       // by default.
+ 35122:       EVT LoVT, HiVT;
+ 35123:       std::tie(LoVT, HiVT) = DAG.GetSplitDestVTs(N->getValueType(0));
+ 35124:       assert(isTypeLegal(LoVT) && "Split VT not legal?");
+ 35125: 
+ 35126:       SDValue Lo = getEXTEND_VECTOR_INREG(Opc, dl, LoVT, In, DAG);
+ 35127: 
+ 35128:       // We need to shift the input over by half the number of elements.
+ 35129:       unsigned NumElts = InVT.getVectorNumElements();
+ 35130:       unsigned HalfNumElts = NumElts / 2;
+ 35131:       SmallVector<int, 16> ShufMask(NumElts, SM_SentinelUndef);
+ 35132:       for (unsigned i = 0; i != HalfNumElts; ++i)
+ 35133:         ShufMask[i] = i + HalfNumElts;
+ 35134: 
+ 35135:       SDValue Hi = DAG.getVectorShuffle(InVT, dl, In, In, ShufMask);
+ 35136:       Hi = getEXTEND_VECTOR_INREG(Opc, dl, HiVT, Hi, DAG);
+ 35137: 
+ 35138:       SDValue Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, VT, Lo, Hi);
+ 35139:       Results.push_back(Res);
+ 35140:     }
+ 35141:     return;
+ 35142:   }
+ 35143:   case ISD::FP_TO_SINT_SAT:
+ 35144:   case ISD::FP_TO_UINT_SAT: {
+ 35145:     if (!Subtarget.hasAVX10_2())
+ 35146:       return;
+ 35147: 
+ 35148:     bool IsSigned = Opc == ISD::FP_TO_SINT_SAT;
+ 35149:     EVT VT = N->getValueType(0);
+ 35150:     SDValue Op = N->getOperand(0);
+ 35151:     EVT OpVT = Op.getValueType();
+ 35152:     SDValue Res;
+ 35153: 
+ 35154:     if (VT == MVT::v2i32 && OpVT == MVT::v2f64) {
+ 35155:       if (IsSigned)
+ 35156:         Res = DAG.getNode(X86ISD::FP_TO_SINT_SAT, dl, MVT::v4i32, Op);
+ 35157:       else
+ 35158:         Res = DAG.getNode(X86ISD::FP_TO_UINT_SAT, dl, MVT::v4i32, Op);
+ 35159:       Results.push_back(Res);
+ 35160:     }
+ 35161:     return;
+ 35162:   }
+ 35163:   case ISD::FP_TO_SINT:
+ 35164:   case ISD::STRICT_FP_TO_SINT:
+ 35165:   case ISD::FP_TO_UINT:
+ 35166:   case ISD::STRICT_FP_TO_UINT: {
+ 35167:     bool IsStrict = N->isStrictFPOpcode();
+ 35168:     bool IsSigned = Opc == ISD::FP_TO_SINT || Opc == ISD::STRICT_FP_TO_SINT;
+ 35169:     EVT VT = N->getValueType(0);
+ 35170:     SDValue Src = N->getOperand(IsStrict ? 1 : 0);
+ 35171:     SDValue Chain = IsStrict ? N->getOperand(0) : SDValue();
+ 35172:     EVT SrcVT = Src.getValueType();
+ 35173: 
+ 35174:     SDValue Res;
+ 35175:     if (isSoftF16(SrcVT, Subtarget)) {
+ 35176:       EVT NVT = VT.changeElementType(*DAG.getContext(), MVT::f32);
+ 35177:       if (IsStrict) {
+ 35178:         Res =
+ 35179:             DAG.getNode(Opc, dl, {VT, MVT::Other},
+ 35180:                         {Chain, DAG.getNode(ISD::STRICT_FP_EXTEND, dl,
+ 35181:                                             {NVT, MVT::Other}, {Chain, Src})});
+ 35182:         Chain = Res.getValue(1);
+ 35183:       } else {
+ 35184:         Res =
+ 35185:             DAG.getNode(Opc, dl, VT, DAG.getNode(ISD::FP_EXTEND, dl, NVT, Src));
+ 35186:       }
+ 35187:       Results.push_back(Res);
+ 35188:       if (IsStrict)
+ 35189:         Results.push_back(Chain);
+ 35190: 
+ 35191:       return;
+ 35192:     }
+ 35193: 
+ 35194:     if (VT.isVector() && Subtarget.hasFP16() && Subtarget.hasVLX() &&
+ 35195:         SrcVT.getVectorElementType() == MVT::f16) {
+ 35196:       EVT EleVT = VT.getVectorElementType();
+ 35197:       EVT ResVT = EleVT == MVT::i32 ? MVT::v4i32 : MVT::v8i16;
+ 35198: 
+ 35199:       if (SrcVT != MVT::v8f16) {
+ 35200:         SDValue Tmp =
+ 35201:             IsStrict ? DAG.getConstantFP(0.0, dl, SrcVT) : DAG.getUNDEF(SrcVT);
+ 35202:         SmallVector<SDValue, 4> Ops(SrcVT == MVT::v2f16 ? 4 : 2, Tmp);
+ 35203:         Ops[0] = Src;
+ 35204:         Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v8f16, Ops);
+ 35205:       }
+ 35206: 
+ 35207:       if (IsStrict) {
+ 35208:         Opc = IsSigned ? X86ISD::STRICT_CVTTP2SI : X86ISD::STRICT_CVTTP2UI;
+ 35209:         Res =
+ 35210:             DAG.getNode(Opc, dl, {ResVT, MVT::Other}, {N->getOperand(0), Src});
+ 35211:         Chain = Res.getValue(1);
+ 35212:       } else {
+ 35213:         Opc = IsSigned ? X86ISD::CVTTP2SI : X86ISD::CVTTP2UI;
+ 35214:         Res = DAG.getNode(Opc, dl, ResVT, Src);
+ 35215:       }
+ 35216: 
+ 35217:       // TODO: Need to add exception check code for strict FP.
+ 35218:       if (EleVT.getSizeInBits() < 16) {
+ 35219:         MVT TmpVT = MVT::getVectorVT(EleVT.getSimpleVT(), 8);
+ 35220:         Res = DAG.getNode(ISD::TRUNCATE, dl, TmpVT, Res);
+ 35221: 
+ 35222:         // Now widen to 128 bits.
+ 35223:         unsigned NumConcats = 128 / TmpVT.getSizeInBits();
+ 35224:         MVT ConcatVT = MVT::getVectorVT(EleVT.getSimpleVT(), 8 * NumConcats);
+ 35225:         SmallVector<SDValue, 8> ConcatOps(NumConcats, DAG.getUNDEF(TmpVT));
+ 35226:         ConcatOps[0] = Res;
+ 35227:         Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, ConcatVT, ConcatOps);
+ 35228:       }
+ 35229: 
+ 35230:       Results.push_back(Res);
+ 35231:       if (IsStrict)
+ 35232:         Results.push_back(Chain);
+ 35233: 
+ 35234:       return;
+ 35235:     }
+ 35236: 
+ 35237:     if (VT.isVector() && VT.getScalarSizeInBits() < 32) {
+ 35238:       assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 35239:              "Unexpected type action!");
+ 35240: 
+ 35241:       // Try to create a 128 bit vector, but don't exceed a 32 bit element.
+ 35242:       unsigned NewEltWidth = std::min(128 / VT.getVectorNumElements(), 32U);
+ 35243:       MVT PromoteVT = MVT::getVectorVT(MVT::getIntegerVT(NewEltWidth),
+ 35244:                                        VT.getVectorNumElements());
+ 35245:       SDValue Res;
+ 35246:       SDValue Chain;
+ 35247:       if (IsStrict) {
+ 35248:         Res = DAG.getNode(ISD::STRICT_FP_TO_SINT, dl, {PromoteVT, MVT::Other},
+ 35249:                           {N->getOperand(0), Src});
+ 35250:         Chain = Res.getValue(1);
+ 35251:       } else
+ 35252:         Res = DAG.getNode(ISD::FP_TO_SINT, dl, PromoteVT, Src);
+ 35253: 
+ 35254:       // Preserve what we know about the size of the original result. If the
+ 35255:       // result is v2i32, we have to manually widen the assert.
+ 35256:       if (PromoteVT == MVT::v2i32)
+ 35257:         Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4i32, Res,
+ 35258:                           DAG.getUNDEF(MVT::v2i32));
+ 35259: 
+ 35260:       Res = DAG.getNode(!IsSigned ? ISD::AssertZext : ISD::AssertSext, dl,
+ 35261:                         Res.getValueType(), Res,
+ 35262:                         DAG.getValueType(VT.getVectorElementType()));
+ 35263: 
+ 35264:       if (PromoteVT == MVT::v2i32)
+ 35265:         Res = DAG.getNode(ISD::EXTRACT_SUBVECTOR, dl, MVT::v2i32, Res,
+ 35266:                           DAG.getVectorIdxConstant(0, dl));
+ 35267: 
+ 35268:       // Truncate back to the original width.
+ 35269:       Res = DAG.getNode(ISD::TRUNCATE, dl, VT, Res);
+ 35270: 
+ 35271:       // Now widen to 128 bits.
+ 35272:       unsigned NumConcats = 128 / VT.getSizeInBits();
+ 35273:       MVT ConcatVT = MVT::getVectorVT(VT.getSimpleVT().getVectorElementType(),
+ 35274:                                       VT.getVectorNumElements() * NumConcats);
+ 35275:       SmallVector<SDValue, 8> ConcatOps(NumConcats, DAG.getUNDEF(VT));
+ 35276:       ConcatOps[0] = Res;
+ 35277:       Res = DAG.getNode(ISD::CONCAT_VECTORS, dl, ConcatVT, ConcatOps);
+ 35278:       Results.push_back(Res);
+ 35279:       if (IsStrict)
+ 35280:         Results.push_back(Chain);
+ 35281:       return;
+ 35282:     }
+ 35283: 
+ 35284: 
+ 35285:     if (VT == MVT::v2i32) {
+ 35286:       assert((!IsStrict || IsSigned || Subtarget.hasAVX512()) &&
+ 35287:              "Strict unsigned conversion requires AVX512");
+ 35288:       assert(Subtarget.hasSSE2() && "Requires at least SSE2!");
+ 35289:       assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 35290:              "Unexpected type action!");
+ 35291:       if (Src.getValueType() == MVT::v2f64) {
+ 35292:         if (!IsSigned && !Subtarget.hasAVX512()) {
+ 35293:           SDValue Res =
+ 35294:               expandFP_TO_UINT_SSE(MVT::v4i32, Src, dl, DAG, Subtarget);
+ 35295:           Results.push_back(Res);
+ 35296:           return;
+ 35297:         }
+ 35298: 
+ 35299:         if (IsStrict)
+ 35300:           Opc = IsSigned ? X86ISD::STRICT_CVTTP2SI : X86ISD::STRICT_CVTTP2UI;
+ 35301:         else
+ 35302:           Opc = IsSigned ? X86ISD::CVTTP2SI : X86ISD::CVTTP2UI;
+ 35303: 
+ 35304:         // If we have VLX we can emit a target specific FP_TO_UINT node,.
+ 35305:         if (!IsSigned && !Subtarget.hasVLX()) {
+ 35306:           // Otherwise we can defer to the generic legalizer which will widen
+ 35307:           // the input as well. This will be further widened during op
+ 35308:           // legalization to v8i32<-v8f64.
+ 35309:           // For strict nodes we'll need to widen ourselves.
+ 35310:           // FIXME: Fix the type legalizer to safely widen strict nodes?
+ 35311:           if (!IsStrict)
+ 35312:             return;
+ 35313:           Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4f64, Src,
+ 35314:                             DAG.getConstantFP(0.0, dl, MVT::v2f64));
+ 35315:           Opc = N->getOpcode();
+ 35316:         }
+ 35317:         SDValue Res;
+ 35318:         SDValue Chain;
+ 35319:         if (IsStrict) {
+ 35320:           Res = DAG.getNode(Opc, dl, {MVT::v4i32, MVT::Other},
+ 35321:                             {N->getOperand(0), Src});
+ 35322:           Chain = Res.getValue(1);
+ 35323:         } else {
+ 35324:           Res = DAG.getNode(Opc, dl, MVT::v4i32, Src);
+ 35325:         }
+ 35326:         Results.push_back(Res);
+ 35327:         if (IsStrict)
+ 35328:           Results.push_back(Chain);
+ 35329:         return;
+ 35330:       }
+ 35331: 
+ 35332:       // Custom widen strict v2f32->v2i32 by padding with zeros.
+ 35333:       // FIXME: Should generic type legalizer do this?
+ 35334:       if (Src.getValueType() == MVT::v2f32 && IsStrict) {
+ 35335:         Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4f32, Src,
+ 35336:                           DAG.getConstantFP(0.0, dl, MVT::v2f32));
+ 35337:         SDValue Res = DAG.getNode(Opc, dl, {MVT::v4i32, MVT::Other},
+ 35338:                                   {N->getOperand(0), Src});
+ 35339:         Results.push_back(Res);
+ 35340:         Results.push_back(Res.getValue(1));
+ 35341:         return;
+ 35342:       }
+ 35343: 
+ 35344:       // The FP_TO_INTHelper below only handles f32/f64/f80 scalar inputs,
+ 35345:       // so early out here.
+ 35346:       return;
+ 35347:     }
+ 35348: 
+ 35349:     assert(!VT.isVector() && "Vectors should have been handled above!");
+ 35350: 
+ 35351:     if ((Subtarget.hasDQI() && VT == MVT::i64 &&
+ 35352:          (SrcVT == MVT::f32 || SrcVT == MVT::f64)) ||
+ 35353:         (Subtarget.hasFP16() && SrcVT == MVT::f16)) {
+ 35354:       assert(!Subtarget.is64Bit() && "i64 should be legal");
+ 35355:       unsigned NumElts = Subtarget.hasVLX() ? 2 : 8;
+ 35356:       // If we use a 128-bit result we might need to use a target specific node.
+ 35357:       unsigned SrcElts =
+ 35358:           std::max(NumElts, 128U / (unsigned)SrcVT.getSizeInBits());
+ 35359:       MVT VecVT = MVT::getVectorVT(MVT::i64, NumElts);
+ 35360:       MVT VecInVT = MVT::getVectorVT(SrcVT.getSimpleVT(), SrcElts);
+ 35361:       if (NumElts != SrcElts) {
+ 35362:         if (IsStrict)
+ 35363:           Opc = IsSigned ? X86ISD::STRICT_CVTTP2SI : X86ISD::STRICT_CVTTP2UI;
+ 35364:         else
+ 35365:           Opc = IsSigned ? X86ISD::CVTTP2SI : X86ISD::CVTTP2UI;
+ 35366:       }
+ 35367: 
+ 35368:       SDValue ZeroIdx = DAG.getVectorIdxConstant(0, dl);
+ 35369:       SDValue Res = DAG.getNode(ISD::INSERT_VECTOR_ELT, dl, VecInVT,
+ 35370:                                 DAG.getConstantFP(0.0, dl, VecInVT), Src,
+ 35371:                                 ZeroIdx);
+ 35372:       SDValue Chain;
+ 35373:       if (IsStrict) {
+ 35374:         SDVTList Tys = DAG.getVTList(VecVT, MVT::Other);
+ 35375:         Res = DAG.getNode(Opc, SDLoc(N), Tys, N->getOperand(0), Res);
+ 35376:         Chain = Res.getValue(1);
+ 35377:       } else
+ 35378:         Res = DAG.getNode(Opc, SDLoc(N), VecVT, Res);
+ 35379:       Res = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, VT, Res, ZeroIdx);
+ 35380:       Results.push_back(Res);
+ 35381:       if (IsStrict)
+ 35382:         Results.push_back(Chain);
+ 35383:       return;
+ 35384:     }
+ 35385: 
+ 35386:     if (VT == MVT::i128 && Subtarget.isTargetWin64()) {
+ 35387:       SDValue Chain;
+ 35388:       SDValue V = LowerWin64_FP_TO_INT128(SDValue(N, 0), DAG, Chain);
+ 35389:       Results.push_back(V);
+ 35390:       if (IsStrict)
+ 35391:         Results.push_back(Chain);
+ 35392:       return;
+ 35393:     }
+ 35394: 
+ 35395:     if (SDValue V = FP_TO_INTHelper(SDValue(N, 0), DAG, IsSigned, Chain)) {
+ 35396:       Results.push_back(V);
+ 35397:       if (IsStrict)
+ 35398:         Results.push_back(Chain);
+ 35399:     }
+ 35400:     return;
+ 35401:   }
+ 35402:   case ISD::LRINT:
+ 35403:     if (N->getValueType(0) == MVT::v2i32) {
+ 35404:       SDValue Src = N->getOperand(0);
+ 35405:       if (Subtarget.hasFP16() && Src.getValueType() == MVT::v2f16) {
+ 35406:         Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4f16, Src,
+ 35407:                           DAG.getUNDEF(MVT::v2f16));
+ 35408:         Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v8f16, Src,
+ 35409:                           DAG.getUNDEF(MVT::v4f16));
+ 35410:       } else if (Src.getValueType() != MVT::v2f64) {
+ 35411:         return;
+ 35412:       }
+ 35413:       Results.push_back(DAG.getNode(X86ISD::CVTP2SI, dl, MVT::v4i32, Src));
+ 35414:       return;
+ 35415:     }
+ 35416:     [[fallthrough]];
+ 35417:   case ISD::LLRINT: {
+ 35418:     if (SDValue V = LRINT_LLRINTHelper(N, DAG))
+ 35419:       Results.push_back(V);
+ 35420:     return;
+ 35421:   }
+ 35422: 
+ 35423:   case ISD::SINT_TO_FP:
+ 35424:   case ISD::STRICT_SINT_TO_FP:
+ 35425:   case ISD::UINT_TO_FP:
+ 35426:   case ISD::STRICT_UINT_TO_FP: {
+ 35427:     bool IsStrict = N->isStrictFPOpcode();
+ 35428:     bool IsSigned = Opc == ISD::SINT_TO_FP || Opc == ISD::STRICT_SINT_TO_FP;
+ 35429:     EVT VT = N->getValueType(0);
+ 35430:     SDValue Src = N->getOperand(IsStrict ? 1 : 0);
+ 35431:     if (VT.getVectorElementType() == MVT::f16 && Subtarget.hasFP16() &&
+ 35432:         Subtarget.hasVLX()) {
+ 35433:       if (Src.getValueType().getVectorElementType() == MVT::i16)
+ 35434:         return;
+ 35435: 
+ 35436:       if (VT == MVT::v2f16 && Src.getValueType() == MVT::v2i32)
+ 35437:         Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4i32, Src,
+ 35438:                           IsStrict ? DAG.getConstant(0, dl, MVT::v2i32)
+ 35439:                                    : DAG.getUNDEF(MVT::v2i32));
+ 35440:       if (IsStrict) {
+ 35441:         unsigned Opc =
+ 35442:             IsSigned ? X86ISD::STRICT_CVTSI2P : X86ISD::STRICT_CVTUI2P;
+ 35443:         SDValue Res = DAG.getNode(Opc, dl, {MVT::v8f16, MVT::Other},
+ 35444:                                   {N->getOperand(0), Src});
+ 35445:         Results.push_back(Res);
+ 35446:         Results.push_back(Res.getValue(1));
+ 35447:       } else {
+ 35448:         unsigned Opc = IsSigned ? X86ISD::CVTSI2P : X86ISD::CVTUI2P;
+ 35449:         Results.push_back(DAG.getNode(Opc, dl, MVT::v8f16, Src));
+ 35450:       }
+ 35451:       return;
+ 35452:     }
+ 35453:     if (VT != MVT::v2f32)
+ 35454:       return;
+ 35455:     EVT SrcVT = Src.getValueType();
+ 35456:     if (Subtarget.hasDQI() && Subtarget.hasVLX() && SrcVT == MVT::v2i64) {
+ 35457:       if (IsStrict) {
+ 35458:         unsigned Opc = IsSigned ? X86ISD::STRICT_CVTSI2P
+ 35459:                                 : X86ISD::STRICT_CVTUI2P;
+ 35460:         SDValue Res = DAG.getNode(Opc, dl, {MVT::v4f32, MVT::Other},
+ 35461:                                   {N->getOperand(0), Src});
+ 35462:         Results.push_back(Res);
+ 35463:         Results.push_back(Res.getValue(1));
+ 35464:       } else {
+ 35465:         unsigned Opc = IsSigned ? X86ISD::CVTSI2P : X86ISD::CVTUI2P;
+ 35466:         Results.push_back(DAG.getNode(Opc, dl, MVT::v4f32, Src));
+ 35467:       }
+ 35468:       return;
+ 35469:     }
+ 35470:     if (SrcVT == MVT::v2i64 && !IsSigned && Subtarget.is64Bit() &&
+ 35471:         Subtarget.hasSSE41() && !Subtarget.hasAVX512()) {
+ 35472:       SDValue Zero = DAG.getConstant(0, dl, SrcVT);
+ 35473:       SDValue One  = DAG.getConstant(1, dl, SrcVT);
+ 35474:       SDValue Sign = DAG.getNode(ISD::OR, dl, SrcVT,
+ 35475:                                  DAG.getNode(ISD::SRL, dl, SrcVT, Src, One),
+ 35476:                                  DAG.getNode(ISD::AND, dl, SrcVT, Src, One));
+ 35477:       SDValue IsNeg = DAG.getSetCC(dl, MVT::v2i64, Src, Zero, ISD::SETLT);
+ 35478:       SDValue SignSrc = DAG.getSelect(dl, SrcVT, IsNeg, Sign, Src);
+ 35479:       SmallVector<SDValue, 4> SignCvts(4, DAG.getConstantFP(0.0, dl, MVT::f32));
+ 35480:       for (int i = 0; i != 2; ++i) {
+ 35481:         SDValue Elt = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64,
+ 35482:                                   SignSrc, DAG.getVectorIdxConstant(i, dl));
+ 35483:         if (IsStrict)
+ 35484:           SignCvts[i] =
+ 35485:               DAG.getNode(ISD::STRICT_SINT_TO_FP, dl, {MVT::f32, MVT::Other},
+ 35486:                           {N->getOperand(0), Elt});
+ 35487:         else
+ 35488:           SignCvts[i] = DAG.getNode(ISD::SINT_TO_FP, dl, MVT::f32, Elt);
+ 35489:       };
+ 35490:       SDValue SignCvt = DAG.getBuildVector(MVT::v4f32, dl, SignCvts);
+ 35491:       SDValue Slow, Chain;
+ 35492:       if (IsStrict) {
+ 35493:         Chain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other,
+ 35494:                             SignCvts[0].getValue(1), SignCvts[1].getValue(1));
+ 35495:         Slow = DAG.getNode(ISD::STRICT_FADD, dl, {MVT::v4f32, MVT::Other},
+ 35496:                            {Chain, SignCvt, SignCvt});
+ 35497:         Chain = Slow.getValue(1);
+ 35498:       } else {
+ 35499:         Slow = DAG.getNode(ISD::FADD, dl, MVT::v4f32, SignCvt, SignCvt);
+ 35500:       }
+ 35501:       IsNeg = DAG.getBitcast(MVT::v4i32, IsNeg);
+ 35502:       IsNeg =
+ 35503:           DAG.getVectorShuffle(MVT::v4i32, dl, IsNeg, IsNeg, {1, 3, -1, -1});
+ 35504:       SDValue Cvt = DAG.getSelect(dl, MVT::v4f32, IsNeg, Slow, SignCvt);
+ 35505:       Results.push_back(Cvt);
+ 35506:       if (IsStrict)
+ 35507:         Results.push_back(Chain);
+ 35508:       return;
+ 35509:     }
+ 35510: 
+ 35511:     if (SrcVT != MVT::v2i32)
+ 35512:       return;
+ 35513: 
+ 35514:     if (IsSigned || Subtarget.hasAVX512()) {
+ 35515:       if (!IsStrict)
+ 35516:         return;
+ 35517: 
+ 35518:       // Custom widen strict v2i32->v2f32 to avoid scalarization.
+ 35519:       // FIXME: Should generic type legalizer do this?
+ 35520:       Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4i32, Src,
+ 35521:                         DAG.getConstant(0, dl, MVT::v2i32));
+ 35522:       SDValue Res = DAG.getNode(Opc, dl, {MVT::v4f32, MVT::Other},
+ 35523:                                 {N->getOperand(0), Src});
+ 35524:       Results.push_back(Res);
+ 35525:       Results.push_back(Res.getValue(1));
+ 35526:       return;
+ 35527:     }
+ 35528: 
+ 35529:     assert(Subtarget.hasSSE2() && "Requires at least SSE2!");
+ 35530:     SDValue ZExtIn = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::v2i64, Src);
+ 35531:     SDValue VBias = DAG.getConstantFP(
+ 35532:         llvm::bit_cast<double>(0x4330000000000000ULL), dl, MVT::v2f64);
+ 35533:     SDValue Or = DAG.getNode(ISD::OR, dl, MVT::v2i64, ZExtIn,
+ 35534:                              DAG.getBitcast(MVT::v2i64, VBias));
+ 35535:     Or = DAG.getBitcast(MVT::v2f64, Or);
+ 35536:     if (IsStrict) {
+ 35537:       SDValue Sub = DAG.getNode(ISD::STRICT_FSUB, dl, {MVT::v2f64, MVT::Other},
+ 35538:                                 {N->getOperand(0), Or, VBias});
+ 35539:       SDValue Res = DAG.getNode(X86ISD::STRICT_VFPROUND, dl,
+ 35540:                                 {MVT::v4f32, MVT::Other},
+ 35541:                                 {Sub.getValue(1), Sub});
+ 35542:       Results.push_back(Res);
+ 35543:       Results.push_back(Res.getValue(1));
+ 35544:     } else {
+ 35545:       // TODO: Are there any fast-math-flags to propagate here?
+ 35546:       SDValue Sub = DAG.getNode(ISD::FSUB, dl, MVT::v2f64, Or, VBias);
+ 35547:       Results.push_back(DAG.getNode(X86ISD::VFPROUND, dl, MVT::v4f32, Sub));
+ 35548:     }
+ 35549:     return;
+ 35550:   }
+ 35551:   case ISD::STRICT_FP_ROUND:
+ 35552:   case ISD::FP_ROUND: {
+ 35553:     bool IsStrict = N->isStrictFPOpcode();
+ 35554:     SDValue Chain = IsStrict ? N->getOperand(0) : SDValue();
+ 35555:     SDValue Src = N->getOperand(IsStrict ? 1 : 0);
+ 35556:     EVT SrcVT = Src.getValueType();
+ 35557:     EVT VT = N->getValueType(0);
+ 35558:     SDValue V;
+ 35559:     if (VT == MVT::v2f16 && Src.getValueType() == MVT::v2f32) {
+ 35560:       SDValue Ext = IsStrict ? DAG.getConstantFP(0.0, dl, MVT::v2f32)
+ 35561:                              : DAG.getUNDEF(MVT::v2f32);
+ 35562:       Src = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4f32, Src, Ext);
+ 35563:     }
+ 35564:     if (!Subtarget.hasFP16() && VT.getVectorElementType() == MVT::f16) {
+ 35565:       assert(Subtarget.hasF16C() && "Cannot widen f16 without F16C");
+ 35566:       if (SrcVT.getVectorElementType() != MVT::f32)
+ 35567:         return;
+ 35568: 
+ 35569:       if (IsStrict)
+ 35570:         V = DAG.getNode(
+ 35571:             X86ISD::STRICT_CVTPS2PH, dl, {MVT::v8i16, MVT::Other},
+ 35572:             {Chain, Src,
+ 35573:              DAG.getTargetConstant(X86::STATIC_ROUNDING::CUR_DIRECTION, dl,
+ 35574:                                    MVT::i32)});
+ 35575:       else
+ 35576:         V = DAG.getNode(X86ISD::CVTPS2PH, dl, MVT::v8i16, Src,
+ 35577:                         DAG.getTargetConstant(
+ 35578:                             X86::STATIC_ROUNDING::CUR_DIRECTION, dl, MVT::i32));
+ 35579: 
+ 35580:       Results.push_back(DAG.getBitcast(MVT::v8f16, V));
+ 35581:       if (IsStrict)
+ 35582:         Results.push_back(V.getValue(1));
+ 35583:       return;
+ 35584:     }
+ 35585:     if (!isTypeLegal(Src.getValueType()))
+ 35586:       return;
+ 35587:     EVT NewVT = VT.getVectorElementType() == MVT::f16 ? MVT::v8f16 : MVT::v4f32;
+ 35588:     if (IsStrict)
+ 35589:       V = DAG.getNode(X86ISD::STRICT_VFPROUND, dl, {NewVT, MVT::Other},
+ 35590:                       {Chain, Src});
+ 35591:     else
+ 35592:       V = DAG.getNode(X86ISD::VFPROUND, dl, NewVT, Src);
+ 35593:     Results.push_back(V);
+ 35594:     if (IsStrict)
+ 35595:       Results.push_back(V.getValue(1));
+ 35596:     return;
+ 35597:   }
+ 35598:   case ISD::FP_EXTEND:
+ 35599:   case ISD::STRICT_FP_EXTEND: {
+ 35600:     // Right now, only MVT::v2f32 has OperationAction for FP_EXTEND.
+ 35601:     // No other ValueType for FP_EXTEND should reach this point.
+ 35602:     assert(N->getValueType(0) == MVT::v2f32 &&
+ 35603:            "Do not know how to legalize this Node");
+ 35604:     if (!Subtarget.hasFP16() || !Subtarget.hasVLX())
+ 35605:       return;
+ 35606:     bool IsStrict = N->isStrictFPOpcode();
+ 35607:     SDValue Src = N->getOperand(IsStrict ? 1 : 0);
+ 35608:     if (Src.getValueType().getVectorElementType() != MVT::f16)
+ 35609:       return;
+ 35610:     SDValue Ext = IsStrict ? DAG.getConstantFP(0.0, dl, MVT::v2f16)
+ 35611:                            : DAG.getUNDEF(MVT::v2f16);
+ 35612:     SDValue V = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4f16, Src, Ext);
+ 35613:     if (IsStrict)
+ 35614:       V = DAG.getNode(ISD::STRICT_FP_EXTEND, dl, {MVT::v4f32, MVT::Other},
+ 35615:                       {N->getOperand(0), V});
+ 35616:     else
+ 35617:       V = DAG.getNode(ISD::FP_EXTEND, dl, MVT::v4f32, V);
+ 35618:     Results.push_back(V);
+ 35619:     if (IsStrict)
+ 35620:       Results.push_back(V.getValue(1));
+ 35621:     return;
+ 35622:   }
+ 35623:   case ISD::INTRINSIC_W_CHAIN: {
+ 35624:     unsigned IntNo = N->getConstantOperandVal(1);
+ 35625:     switch (IntNo) {
+ 35626:     default : llvm_unreachable("Do not know how to custom type "
+ 35627:                                "legalize this intrinsic operation!");
+ 35628:     case Intrinsic::x86_rdtsc:
+ 35629:       return getReadTimeStampCounter(N, dl, X86::RDTSC, DAG, Subtarget,
+ 35630:                                      Results);
+ 35631:     case Intrinsic::x86_rdtscp:
+ 35632:       return getReadTimeStampCounter(N, dl, X86::RDTSCP, DAG, Subtarget,
+ 35633:                                      Results);
+ 35634:     case Intrinsic::x86_rdpmc:
+ 35635:       expandIntrinsicWChainHelper(N, dl, DAG, X86::RDPMC, X86::ECX, Subtarget,
+ 35636:                                   Results);
+ 35637:       return;
+ 35638:     case Intrinsic::x86_rdpru:
+ 35639:       expandIntrinsicWChainHelper(N, dl, DAG, X86::RDPRU, X86::ECX, Subtarget,
+ 35640:         Results);
+ 35641:       return;
+ 35642:     case Intrinsic::x86_xgetbv:
+ 35643:       expandIntrinsicWChainHelper(N, dl, DAG, X86::XGETBV, X86::ECX, Subtarget,
+ 35644:                                   Results);
+ 35645:       return;
+ 35646:     }
+ 35647:   }
+ 35648:   case ISD::READCYCLECOUNTER: {
+ 35649:     return getReadTimeStampCounter(N, dl, X86::RDTSC, DAG, Subtarget, Results);
+ 35650:   }
+ 35651:   case ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS: {
+ 35652:     EVT T = N->getValueType(0);
+ 35653:     assert((T == MVT::i64 || T == MVT::i128) && "can only expand cmpxchg pair");
+ 35654:     bool Regs64bit = T == MVT::i128;
+ 35655:     assert((!Regs64bit || Subtarget.canUseCMPXCHG16B()) &&
+ 35656:            "64-bit ATOMIC_CMP_SWAP_WITH_SUCCESS requires CMPXCHG16B");
+ 35657:     MVT HalfT = Regs64bit ? MVT::i64 : MVT::i32;
+ 35658:     SDValue cpInL, cpInH;
+ 35659:     std::tie(cpInL, cpInH) =
+ 35660:         DAG.SplitScalar(N->getOperand(2), dl, HalfT, HalfT);
+ 35661:     cpInL = DAG.getCopyToReg(N->getOperand(0), dl,
+ 35662:                              Regs64bit ? X86::RAX : X86::EAX, cpInL, SDValue());
+ 35663:     cpInH =
+ 35664:         DAG.getCopyToReg(cpInL.getValue(0), dl, Regs64bit ? X86::RDX : X86::EDX,
+ 35665:                          cpInH, cpInL.getValue(1));
+ 35666:     SDValue swapInL, swapInH;
+ 35667:     std::tie(swapInL, swapInH) =
+ 35668:         DAG.SplitScalar(N->getOperand(3), dl, HalfT, HalfT);
+ 35669:     swapInH =
+ 35670:         DAG.getCopyToReg(cpInH.getValue(0), dl, Regs64bit ? X86::RCX : X86::ECX,
+ 35671:                          swapInH, cpInH.getValue(1));
+ 35672: 
+ 35673:     // In 64-bit mode we might need the base pointer in RBX, but we can't know
+ 35674:     // until later. So we keep the RBX input in a vreg and use a custom
+ 35675:     // inserter.
+ 35676:     // Since RBX will be a reserved register the register allocator will not
+ 35677:     // make sure its value will be properly saved and restored around this
+ 35678:     // live-range.
+ 35679:     SDValue Result;
+ 35680:     SDVTList Tys = DAG.getVTList(MVT::Other, MVT::Glue);
+ 35681:     MachineMemOperand *MMO = cast<AtomicSDNode>(N)->getMemOperand();
+ 35682:     if (Regs64bit) {
+ 35683:       SDValue Ops[] = {swapInH.getValue(0), N->getOperand(1), swapInL,
+ 35684:                        swapInH.getValue(1)};
+ 35685:       Result =
+ 35686:           DAG.getMemIntrinsicNode(X86ISD::LCMPXCHG16_DAG, dl, Tys, Ops, T, MMO);
+ 35687:     } else {
+ 35688:       swapInL = DAG.getCopyToReg(swapInH.getValue(0), dl, X86::EBX, swapInL,
+ 35689:                                  swapInH.getValue(1));
+ 35690:       SDValue Ops[] = {swapInL.getValue(0), N->getOperand(1),
+ 35691:                        swapInL.getValue(1)};
+ 35692:       Result =
+ 35693:           DAG.getMemIntrinsicNode(X86ISD::LCMPXCHG8_DAG, dl, Tys, Ops, T, MMO);
+ 35694:     }
+ 35695: 
+ 35696:     SDValue cpOutL = DAG.getCopyFromReg(Result.getValue(0), dl,
+ 35697:                                         Regs64bit ? X86::RAX : X86::EAX,
+ 35698:                                         HalfT, Result.getValue(1));
+ 35699:     SDValue cpOutH = DAG.getCopyFromReg(cpOutL.getValue(1), dl,
+ 35700:                                         Regs64bit ? X86::RDX : X86::EDX,
+ 35701:                                         HalfT, cpOutL.getValue(2));
+ 35702:     SDValue OpsF[] = { cpOutL.getValue(0), cpOutH.getValue(0)};
+ 35703: 
+ 35704:     SDValue EFLAGS = DAG.getCopyFromReg(cpOutH.getValue(1), dl, X86::EFLAGS,
+ 35705:                                         MVT::i32, cpOutH.getValue(2));
+ 35706:     SDValue Success = getSETCC(X86::COND_E, EFLAGS, dl, DAG);
+ 35707:     Success = DAG.getZExtOrTrunc(Success, dl, N->getValueType(1));
+ 35708: 
+ 35709:     Results.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, T, OpsF));
+ 35710:     Results.push_back(Success);
+ 35711:     Results.push_back(EFLAGS.getValue(1));
+ 35712:     return;
+ 35713:   }
+ 35714:   case ISD::ATOMIC_LOAD: {
+ 35715:     assert(
+ 35716:         (N->getValueType(0) == MVT::i64 || N->getValueType(0) == MVT::i128) &&
+ 35717:         "Unexpected VT!");
+ 35718:     if (!Subtarget.useSoftFloat() && !NoImplicitFloatOps) {
+ 35719:       auto *Node = cast<AtomicSDNode>(N);
+ 35720: 
+ 35721:       if (N->getValueType(0) == MVT::i128) {
+ 35722:         if (Subtarget.is64Bit() && Subtarget.hasAVX()) {
+ 35723:           SDValue Ld = DAG.getLoad(MVT::v2i64, dl, Node->getChain(),
+ 35724:                                    Node->getBasePtr(), Node->getMemOperand());
+ 35725:           SDValue ResL = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
+ 35726:                                      DAG.getVectorIdxConstant(0, dl));
+ 35727:           SDValue ResH = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
+ 35728:                                      DAG.getVectorIdxConstant(1, dl));
+ 35729:           Results.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, N->getValueType(0),
+ 35730:                                         {ResL, ResH}));
+ 35731:           Results.push_back(Ld.getValue(1));
+ 35732:           return;
+ 35733:         }
+ 35734:         break;
+ 35735:       }
+ 35736:       if (Subtarget.hasSSE1()) {
+ 35737:         // Use a VZEXT_LOAD which will be selected as MOVQ or XORPS+MOVLPS.
+ 35738:         // Then extract the lower 64-bits.
+ 35739:         MVT LdVT = Subtarget.hasSSE2() ? MVT::v2i64 : MVT::v4f32;
+ 35740:         SDVTList Tys = DAG.getVTList(LdVT, MVT::Other);
+ 35741:         SDValue Ops[] = { Node->getChain(), Node->getBasePtr() };
+ 35742:         SDValue Ld = DAG.getMemIntrinsicNode(X86ISD::VZEXT_LOAD, dl, Tys, Ops,
+ 35743:                                              MVT::i64, Node->getMemOperand());
+ 35744:         if (Subtarget.hasSSE2()) {
+ 35745:           SDValue Res = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
+ 35746:                                     DAG.getVectorIdxConstant(0, dl));
+ 35747:           Results.push_back(Res);
+ 35748:           Results.push_back(Ld.getValue(1));
+ 35749:           return;
+ 35750:         }
+ 35751:         // We use an alternative sequence for SSE1 that extracts as v2f32 and
+ 35752:         // then casts to i64. This avoids a 128-bit stack temporary being
+ 35753:         // created by type legalization if we were to cast v4f32->v2i64.
+ 35754:         SDValue Res = DAG.getNode(ISD::EXTRACT_SUBVECTOR, dl, MVT::v2f32, Ld,
+ 35755:                                   DAG.getVectorIdxConstant(0, dl));
+ 35756:         Res = DAG.getBitcast(MVT::i64, Res);
+ 35757:         Results.push_back(Res);
+ 35758:         Results.push_back(Ld.getValue(1));
+ 35759:         return;
+ 35760:       }
+ 35761:       if (Subtarget.hasX87()) {
+ 35762:         // First load this into an 80-bit X87 register. This will put the whole
+ 35763:         // integer into the significand.
+ 35764:         SDVTList Tys = DAG.getVTList(MVT::f80, MVT::Other);
+ 35765:         SDValue Ops[] = { Node->getChain(), Node->getBasePtr() };
+ 35766:         SDValue Result = DAG.getMemIntrinsicNode(X86ISD::FILD,
+ 35767:                                                  dl, Tys, Ops, MVT::i64,
+ 35768:                                                  Node->getMemOperand());
+ 35769:         SDValue Chain = Result.getValue(1);
+ 35770: 
+ 35771:         // Now store the X87 register to a stack temporary and convert to i64.
+ 35772:         // This store is not atomic and doesn't need to be.
+ 35773:         // FIXME: We don't need a stack temporary if the result of the load
+ 35774:         // is already being stored. We could just directly store there.
+ 35775:         SDValue StackPtr = DAG.CreateStackTemporary(MVT::i64);
+ 35776:         int SPFI = cast<FrameIndexSDNode>(StackPtr.getNode())->getIndex();
+ 35777:         MachinePointerInfo MPI =
+ 35778:             MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), SPFI);
+ 35779:         SDValue StoreOps[] = { Chain, Result, StackPtr };
+ 35780:         Chain = DAG.getMemIntrinsicNode(
+ 35781:             X86ISD::FIST, dl, DAG.getVTList(MVT::Other), StoreOps, MVT::i64,
+ 35782:             MPI, std::nullopt /*Align*/, MachineMemOperand::MOStore);
+ 35783: 
+ 35784:         // Finally load the value back from the stack temporary and return it.
+ 35785:         // This load is not atomic and doesn't need to be.
+ 35786:         // This load will be further type legalized.
+ 35787:         Result = DAG.getLoad(MVT::i64, dl, Chain, StackPtr, MPI);
+ 35788:         Results.push_back(Result);
+ 35789:         Results.push_back(Result.getValue(1));
+ 35790:         return;
+ 35791:       }
+ 35792:     }
+ 35793:     // TODO: Use MOVLPS when SSE1 is available?
+ 35794:     // Delegate to generic TypeLegalization. Situations we can really handle
+ 35795:     // should have already been dealt with by AtomicExpandPass.cpp.
+ 35796:     break;
+ 35797:   }
+ 35798:   case ISD::ATOMIC_SWAP:
+ 35799:   case ISD::ATOMIC_LOAD_ADD:
+ 35800:   case ISD::ATOMIC_LOAD_SUB:
+ 35801:   case ISD::ATOMIC_LOAD_AND:
+ 35802:   case ISD::ATOMIC_LOAD_OR:
+ 35803:   case ISD::ATOMIC_LOAD_XOR:
+ 35804:   case ISD::ATOMIC_LOAD_NAND:
+ 35805:   case ISD::ATOMIC_LOAD_MIN:
+ 35806:   case ISD::ATOMIC_LOAD_MAX:
+ 35807:   case ISD::ATOMIC_LOAD_UMIN:
+ 35808:   case ISD::ATOMIC_LOAD_UMAX:
+ 35809:     // Delegate to generic TypeLegalization. Situations we can really handle
+ 35810:     // should have already been dealt with by AtomicExpandPass.cpp.
+ 35811:     break;
+ 35812: 
+ 35813:   case ISD::BITCAST: {
+ 35814:     assert(Subtarget.hasSSE2() && "Requires at least SSE2!");
+ 35815:     EVT DstVT = N->getValueType(0);
+ 35816:     EVT SrcVT = N->getOperand(0).getValueType();
+ 35817: 
+ 35818:     // If this is a bitcast from a v64i1 k-register to a i64 on a 32-bit target
+ 35819:     // we can split using the k-register rather than memory.
+ 35820:     if (SrcVT == MVT::v64i1 && DstVT == MVT::i64 && Subtarget.hasBWI()) {
+ 35821:       assert(!Subtarget.is64Bit() && "Expected 32-bit mode");
+ 35822:       SDValue Lo, Hi;
+ 35823:       std::tie(Lo, Hi) = DAG.SplitVectorOperand(N, 0);
+ 35824:       Lo = DAG.getBitcast(MVT::i32, Lo);
+ 35825:       Hi = DAG.getBitcast(MVT::i32, Hi);
+ 35826:       SDValue Res = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i64, Lo, Hi);
+ 35827:       Results.push_back(Res);
+ 35828:       return;
+ 35829:     }
+ 35830: 
+ 35831:     if (DstVT.isVector() && SrcVT == MVT::x86mmx) {
+ 35832:       // FIXME: Use v4f32 for SSE1?
+ 35833:       assert(Subtarget.hasSSE2() && "Requires SSE2");
+ 35834:       assert(getTypeAction(*DAG.getContext(), DstVT) == TypeWidenVector &&
+ 35835:              "Unexpected type action!");
+ 35836:       EVT WideVT = getTypeToTransformTo(*DAG.getContext(), DstVT);
+ 35837:       SDValue Res = DAG.getNode(X86ISD::MOVQ2DQ, dl, MVT::v2i64,
+ 35838:                                 N->getOperand(0));
+ 35839:       Res = DAG.getBitcast(WideVT, Res);
+ 35840:       Results.push_back(Res);
+ 35841:       return;
+ 35842:     }
+ 35843: 
+ 35844:     return;
+ 35845:   }
+ 35846:   case ISD::MGATHER: {
+ 35847:     EVT VT = N->getValueType(0);
+ 35848:     if ((VT == MVT::v2f32 || VT == MVT::v2i32) &&
+ 35849:         (Subtarget.hasVLX() || !Subtarget.hasAVX512())) {
+ 35850:       auto *Gather = cast<MaskedGatherSDNode>(N);
+ 35851:       SDValue Index = Gather->getIndex();
+ 35852:       if (Index.getValueType() != MVT::v2i64)
+ 35853:         return;
+ 35854:       assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 35855:              "Unexpected type action!");
+ 35856:       EVT WideVT = getTypeToTransformTo(*DAG.getContext(), VT);
+ 35857:       SDValue Mask = Gather->getMask();
+ 35858:       assert(Mask.getValueType() == MVT::v2i1 && "Unexpected mask type");
+ 35859:       SDValue PassThru = DAG.getNode(ISD::CONCAT_VECTORS, dl, WideVT,
+ 35860:                                      Gather->getPassThru(),
+ 35861:                                      DAG.getUNDEF(VT));
+ 35862:       if (!Subtarget.hasVLX()) {
+ 35863:         // We need to widen the mask, but the instruction will only use 2
+ 35864:         // of its elements. So we can use undef.
+ 35865:         Mask = DAG.getNode(ISD::CONCAT_VECTORS, dl, MVT::v4i1, Mask,
+ 35866:                            DAG.getUNDEF(MVT::v2i1));
+ 35867:         Mask = DAG.getNode(ISD::SIGN_EXTEND, dl, MVT::v4i32, Mask);
+ 35868:       }
+ 35869:       SDValue Ops[] = { Gather->getChain(), PassThru, Mask,
+ 35870:                         Gather->getBasePtr(), Index, Gather->getScale() };
+ 35871:       SDValue Res = DAG.getMemIntrinsicNode(
+ 35872:           X86ISD::MGATHER, dl, DAG.getVTList(WideVT, MVT::Other), Ops,
+ 35873:           Gather->getMemoryVT(), Gather->getMemOperand());
+ 35874:       Results.push_back(Res);
+ 35875:       Results.push_back(Res.getValue(1));
+ 35876:       return;
+ 35877:     }
+ 35878:     return;
+ 35879:   }
+ 35880:   case ISD::LOAD: {
+ 35881:     // Use an f64/i64 load and a scalar_to_vector for v2f32/v2i32 loads. This
+ 35882:     // avoids scalarizing in 32-bit mode. In 64-bit mode this avoids a int->fp
+ 35883:     // cast since type legalization will try to use an i64 load.
+ 35884:     MVT VT = N->getSimpleValueType(0);
+ 35885:     assert(VT.isVector() && VT.getSizeInBits() == 64 && "Unexpected VT");
+ 35886:     assert(getTypeAction(*DAG.getContext(), VT) == TypeWidenVector &&
+ 35887:            "Unexpected type action!");
+ 35888:     if (!ISD::isNON_EXTLoad(N))
+ 35889:       return;
+ 35890:     auto *Ld = cast<LoadSDNode>(N);
+ 35891:     if (Subtarget.hasSSE2()) {
+ 35892:       MVT LdVT = Subtarget.is64Bit() && VT.isInteger() ? MVT::i64 : MVT::f64;
+ 35893:       SDValue Res = DAG.getLoad(LdVT, dl, Ld->getChain(), Ld->getBasePtr(),
+ 35894:                                 Ld->getPointerInfo(), Ld->getBaseAlign(),
+ 35895:                                 Ld->getMemOperand()->getFlags());
+ 35896:       SDValue Chain = Res.getValue(1);
+ 35897:       MVT VecVT = MVT::getVectorVT(LdVT, 2);
+ 35898:       Res = DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, VecVT, Res);
+ 35899:       EVT WideVT = getTypeToTransformTo(*DAG.getContext(), VT);
+ 35900:       Res = DAG.getBitcast(WideVT, Res);
+ 35901:       Results.push_back(Res);
+ 35902:       Results.push_back(Chain);
+ 35903:       return;
+ 35904:     }
+ 35905:     assert(Subtarget.hasSSE1() && "Expected SSE");
+ 35906:     SDVTList Tys = DAG.getVTList(MVT::v4f32, MVT::Other);
+ 35907:     SDValue Ops[] = {Ld->getChain(), Ld->getBasePtr()};
+ 35908:     SDValue Res = DAG.getMemIntrinsicNode(X86ISD::VZEXT_LOAD, dl, Tys, Ops,
+ 35909:                                           MVT::i64, Ld->getMemOperand());
+ 35910:     Results.push_back(Res);
+ 35911:     Results.push_back(Res.getValue(1));
+ 35912:     return;
+ 35913:   }
+ 35914:   case ISD::ADDRSPACECAST: {
+ 35915:     SDValue V = LowerADDRSPACECAST(SDValue(N,0), DAG);
+ 35916:     Results.push_back(V);
+ 35917:     return;
+ 35918:   }
+ 35919:   case ISD::BITREVERSE: {
+ 35920:     assert(N->getValueType(0) == MVT::i64 && "Unexpected VT!");
+ 35921:     assert((Subtarget.hasXOP() || Subtarget.hasGFNI()) && "Expected XOP/GFNI");
+ 35922:     // We can use VPPERM/GF2P8AFFINEQB by copying to a vector register and back.
+ 35923:     // We'll need to move the scalar in two i32 pieces.
+ 35924:     Results.push_back(LowerBITREVERSE(SDValue(N, 0), Subtarget, DAG));
+ 35925:     return;
+ 35926:   }
+ 35927:   case ISD::EXTRACT_VECTOR_ELT: {
+ 35928:     // f16 = extract vXf16 %vec, i64 %idx
+ 35929:     assert(N->getSimpleValueType(0) == MVT::f16 &&
+ 35930:            "Unexpected Value type of EXTRACT_VECTOR_ELT!");
+ 35931:     assert(Subtarget.hasFP16() && "Expected FP16");
+ 35932:     SDValue VecOp = N->getOperand(0);
+ 35933:     EVT ExtVT = VecOp.getValueType().changeVectorElementTypeToInteger();
+ 35934:     SDValue Split = DAG.getBitcast(ExtVT, N->getOperand(0));
+ 35935:     Split = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i16, Split,
+ 35936:                         N->getOperand(1));
+ 35937:     Split = DAG.getBitcast(MVT::f16, Split);
+ 35938:     Results.push_back(Split);
+ 35939:     return;
+ 35940:   }
+ 35941:   }
+ 35942: }
+--- match 3, source line 35915 ---
+ 35907:     SDValue Ops[] = {Ld->getChain(), Ld->getBasePtr()};
+ 35908:     SDValue Res = DAG.getMemIntrinsicNode(X86ISD::VZEXT_LOAD, dl, Tys, Ops,
+ 35909:                                           MVT::i64, Ld->getMemOperand());
+ 35910:     Results.push_back(Res);
+ 35911:     Results.push_back(Res.getValue(1));
+ 35912:     return;
+ 35913:   }
+ 35914:   case ISD::ADDRSPACECAST: {
+ 35915:     SDValue V = LowerADDRSPACECAST(SDValue(N,0), DAG);
+ 35916:     Results.push_back(V);
+ 35917:     return;
+ 35918:   }
+ 35919:   case ISD::BITREVERSE: {
+ 35920:     assert(N->getValueType(0) == MVT::i64 && "Unexpected VT!");
+ 35921:     assert((Subtarget.hasXOP() || Subtarget.hasGFNI()) && "Expected XOP/GFNI");
+ 35922:     // We can use VPPERM/GF2P8AFFINEQB by copying to a vector register and back.
+ 35923:     // We'll need to move the scalar in two i32 pieces.
+ 35924:     Results.push_back(LowerBITREVERSE(SDValue(N, 0), Subtarget, DAG));
+ 35925:     return;
+ 35926:   }
+ 35927:   case ISD::EXTRACT_VECTOR_ELT: {
+ 35928:     // f16 = extract vXf16 %vec, i64 %idx
+ 35929:     assert(N->getSimpleValueType(0) == MVT::f16 &&
+ 35930:            "Unexpected Value type of EXTRACT_VECTOR_ELT!");
+ 35931:     assert(Subtarget.hasFP16() && "Expected FP16");
+ 35932:     SDValue VecOp = N->getOperand(0);
+ 35933:     EVT ExtVT = VecOp.getValueType().changeVectorElementTypeToInteger();
+ 35934:     SDValue Split = DAG.getBitcast(ExtVT, N->getOperand(0));
+
+===== SYMBOL LowerLOAD (0 matches) =====
+===== SYMBOL LowerSTORE (0 matches) =====
+
+===== FILE llvm/lib/Target/X86/X86ISelLoweringCall.cpp =====
+===== SYMBOL CanLowerReturn (2 matches) =====
+--- match 1, source line 672 ---
+   664: 
+   665:   return TargetLowering::getSafeStackPointerLocation(IRB, Libcalls);
+   666: }
+   667: 
+   668: //===----------------------------------------------------------------------===//
+   669: //               Return Value Calling Convention Implementation
+   670: //===----------------------------------------------------------------------===//
+   671: 
+   672: bool X86TargetLowering::CanLowerReturn(
+   673:     CallingConv::ID CallConv, MachineFunction &MF, bool isVarArg,
+   674:     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
+   675:     const Type *RetTy) const {
+   676:   SmallVector<CCValAssign, 16> RVLocs;
+   677:   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, Context);
+   678:   return CCInfo.CheckReturn(Outs, RetCC_X86);
+   679: }
+   680: 
+   681: const MCPhysReg *X86TargetLowering::getScratchRegisters(CallingConv::ID) const {
+   682:   static const MCPhysReg ScratchRegs[] = { X86::R11, 0 };
+   683:   return ScratchRegs;
+   684: }
+   685: 
+   686: ArrayRef<MCPhysReg> X86TargetLowering::getRoundingControlRegisters() const {
+   687:   static const MCPhysReg RCRegs[] = {X86::FPCW, X86::MXCSR};
+   688:   return RCRegs;
+   689: }
+   690: 
+   691: /// Lowers masks values (v*i1) to the local register values
+--- match 2, source line 931 ---
+   923:   // into %rax/%eax for the return, and SRetReturnReg is not set for Swift.
+   924: 
+   925:   // All x86 ABIs require that for returning structs by value we copy
+   926:   // the sret argument into %rax/%eax (depending on ABI) for the return.
+   927:   // We saved the argument into a virtual register in the entry block,
+   928:   // so now we copy the value out and into %rax/%eax.
+   929:   //
+   930:   // Checking Function.hasStructRetAttr() here is insufficient because the IR
+   931:   // may not have an explicit sret argument. If FuncInfo.CanLowerReturn is
+   932:   // false, then an sret argument may be implicitly inserted in the SelDAG. In
+   933:   // either case FuncInfo->setSRetReturnReg() will have been called.
+   934:   if (Register SRetReg = FuncInfo->getSRetReturnReg()) {
+   935:     // When we have both sret and another return value, we should use the
+   936:     // original Chain stored in RetOps[0], instead of the current Chain updated
+   937:     // in the above loop. If we only have sret, RetOps[0] equals to Chain.
+   938: 
+   939:     // For the case of sret and another return value, we have
+   940:     //   Chain_0 at the function entry
+   941:     //   Chain_1 = getCopyToReg(Chain_0) in the above loop
+   942:     // If we use Chain_1 in getCopyFromReg, we will have
+   943:     //   Val = getCopyFromReg(Chain_1)
+   944:     //   Chain_2 = getCopyToReg(Chain_1, Val) from below
+   945: 
+   946:     // getCopyToReg(Chain_0) will be glued together with
+   947:     // getCopyToReg(Chain_1, Val) into Unit A, getCopyFromReg(Chain_1) will be
+   948:     // in Unit B, and we will have cyclic dependency between Unit A and Unit B:
+   949:     //   Data dependency from Unit B to Unit A due to usage of Val in
+   950:     //     getCopyToReg(Chain_1, Val)
+   951:     //   Chain dependency from Unit A to Unit B
+   952: 
+   953:     // So here, we use RetOps[0] (i.e Chain_0) for getCopyFromReg.
+   954:     SDValue Val = DAG.getCopyFromReg(RetOps[0], dl, SRetReg,
+   955:                                      getPointerTy(MF.getDataLayout()));
+   956: 
+   957:     Register RetValReg
+   958:         = (Subtarget.is64Bit() && !Subtarget.isTarget64BitILP32()) ?
+   959:           X86::RAX : X86::EAX;
+   960:     Chain = DAG.getCopyToReg(Chain, dl, RetValReg, Val, Glue);
+   961:     Glue = Chain.getValue(1);
+   962: 
+   963:     // RAX/EAX now acts like a return value.
+   964:     RetOps.push_back(
+   965:         DAG.getRegister(RetValReg, getPointerTy(DAG.getDataLayout())));
+   966: 
+   967:     // Add the returned register to the CalleeSaveDisableRegs list. Don't do
+   968:     // this however for preserve_most/preserve_all to minimize the number of
+   969:     // callee-saved registers for these CCs.
+   970:     if (ShouldDisableCalleeSavedRegister &&
+   971:         CallConv != CallingConv::PreserveAll &&
+   972:         CallConv != CallingConv::PreserveMost)
+   973:       MF.getRegInfo().disableCalleeSavedRegister(RetValReg);
+   974:   }
+
+===== SYMBOL LowerReturn (4 matches) =====
+--- match 1, source line 672 ---
+   664: 
+   665:   return TargetLowering::getSafeStackPointerLocation(IRB, Libcalls);
+   666: }
+   667: 
+   668: //===----------------------------------------------------------------------===//
+   669: //               Return Value Calling Convention Implementation
+   670: //===----------------------------------------------------------------------===//
+   671: 
+   672: bool X86TargetLowering::CanLowerReturn(
+   673:     CallingConv::ID CallConv, MachineFunction &MF, bool isVarArg,
+   674:     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
+   675:     const Type *RetTy) const {
+   676:   SmallVector<CCValAssign, 16> RVLocs;
+   677:   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, Context);
+   678:   return CCInfo.CheckReturn(Outs, RetCC_X86);
+   679: }
+   680: 
+   681: const MCPhysReg *X86TargetLowering::getScratchRegisters(CallingConv::ID) const {
+   682:   static const MCPhysReg ScratchRegs[] = { X86::R11, 0 };
+   683:   return ScratchRegs;
+   684: }
+   685: 
+   686: ArrayRef<MCPhysReg> X86TargetLowering::getRoundingControlRegisters() const {
+   687:   static const MCPhysReg RCRegs[] = {X86::FPCW, X86::MXCSR};
+   688:   return RCRegs;
+   689: }
+   690: 
+   691: /// Lowers masks values (v*i1) to the local register values
+--- match 2, source line 747 ---
+   739:   std::tie(Lo, Hi) = DAG.SplitScalar(Arg, DL, MVT::i32, MVT::i32);
+   740: 
+   741:   // Attach the two i32 types into corresponding registers
+   742:   RegsToPass.push_back(std::make_pair(VA.getLocReg(), Lo));
+   743:   RegsToPass.push_back(std::make_pair(NextVA.getLocReg(), Hi));
+   744: }
+   745: 
+   746: SDValue
+   747: X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
+   748:                                bool isVarArg,
+   749:                                const SmallVectorImpl<ISD::OutputArg> &Outs,
+   750:                                const SmallVectorImpl<SDValue> &OutVals,
+   751:                                const SDLoc &dl, SelectionDAG &DAG) const {
+   752:   MachineFunction &MF = DAG.getMachineFunction();
+   753:   X86MachineFunctionInfo *FuncInfo = MF.getInfo<X86MachineFunctionInfo>();
+   754: 
+   755:   // In some cases we need to disable registers from the default CSR list.
+   756:   // For example, when they are used as return registers (preserve_* and X86's
+   757:   // regcall) or for argument passing (X86's regcall).
+   758:   bool ShouldDisableCalleeSavedRegister =
+   759:       shouldDisableRetRegFromCSR(CallConv) ||
+   760:       MF.getFunction().hasFnAttribute("no_caller_saved_registers");
+   761: 
+   762:   if (CallConv == CallingConv::X86_INTR && !Outs.empty())
+   763:     report_fatal_error("X86 interrupts may not return any value");
+   764: 
+   765:   // IA-16: split i32 return values into two i16 halves (lo in AX, hi in DX).
+   766:   // i32 is registered for EFLAGS but the CC only handles i16.
+   767:   SmallVector<ISD::OutputArg, 4> SplitOuts;
+   768:   SmallVector<SDValue, 4> SplitOutVals;
+   769:   const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
+   770:   const SmallVectorImpl<SDValue> *OutValsPtr = &OutVals;
+   771:   if (Subtarget.is16Bit()) {
+   772:     bool NeedSplit = false;
+   773:     for (const auto &Out : Outs) {
+   774:       if (Out.VT == MVT::i32) {
+   775:         NeedSplit = true;
+   776:         break;
+   777:       }
+   778:     }
+   779:     if (NeedSplit) {
+   780:       for (unsigned i = 0, e = Outs.size(); i != e; ++i) {
+   781:         if (Outs[i].VT == MVT::i32) {
+   782:           // Split i32 into lo/hi i16 halves.
+   783:           ISD::OutputArg LoArg = Outs[i];
+   784:           LoArg.VT = MVT::i16;
+   785:           LoArg.ArgVT = EVT(MVT::i16);
+   786:           ISD::OutputArg HiArg = LoArg;
+   787:           SplitOuts.push_back(LoArg);
+   788:           SplitOuts.push_back(HiArg);
+   789:           SDValue Val = OutVals[i];
+   790:           SDValue Lo = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+   791:                                    Val, DAG.getIntPtrConstant(0, dl));
+   792:           SDValue Hi = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+   793:                                    Val, DAG.getIntPtrConstant(1, dl));
+   794:           SplitOutVals.push_back(Lo);
+   795:           SplitOutVals.push_back(Hi);
+   796:         } else {
+   797:           SplitOuts.push_back(Outs[i]);
+   798:           SplitOutVals.push_back(OutVals[i]);
+   799:         }
+   800:       }
+   801:       OutsPtr = &SplitOuts;
+   802:       OutValsPtr = &SplitOutVals;
+   803:     }
+   804:   }
+   805: 
+   806:   SmallVector<CCValAssign, 16> RVLocs;
+   807:   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, *DAG.getContext());
+   808:   CCInfo.AnalyzeReturn(*OutsPtr, RetCC_X86);
+   809: 
+   810:   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
+   811:   for (unsigned I = 0, OutsIndex = 0, E = RVLocs.size(); I != E;
+   812:        ++I, ++OutsIndex) {
+   813:     CCValAssign &VA = RVLocs[I];
+   814:     assert(VA.isRegLoc() && "Can only return in registers!");
+   815: 
+   816:     // Add the register to the CalleeSaveDisableRegs list.
+   817:     if (ShouldDisableCalleeSavedRegister)
+   818:       MF.getRegInfo().disableCalleeSavedRegister(VA.getLocReg());
+   819: 
+   820:     SDValue ValToCopy = (*OutValsPtr)[OutsIndex];
+   821:     EVT ValVT = ValToCopy.getValueType();
+   822: 
+   823:     // Promote values to the appropriate types.
+   824:     if (VA.getLocInfo() == CCValAssign::SExt)
+   825:       ValToCopy = DAG.getNode(ISD::SIGN_EXTEND, dl, VA.getLocVT(), ValToCopy);
+   826:     else if (VA.getLocInfo() == CCValAssign::ZExt)
+   827:       ValToCopy = DAG.getNode(ISD::ZERO_EXTEND, dl, VA.getLocVT(), ValToCopy);
+   828:     else if (VA.getLocInfo() == CCValAssign::AExt) {
+   829:       if (ValVT.isVector() && ValVT.getVectorElementType() == MVT::i1)
+   830:         ValToCopy = lowerMasksToReg(ValToCopy, VA.getLocVT(), dl, DAG);
+   831:       else if (Subtarget.is16Bit())
+   832:         // In 16-bit mode, use ZERO_EXTEND instead of ANY_EXTEND to avoid
+   833:         // INSERT_SUBREG sub_8bit which crashes on SI/DI/BP/SP (no sub_8bit).
+   834:         ValToCopy = DAG.getNode(ISD::ZERO_EXTEND, dl, VA.getLocVT(), ValToCopy);
+   835:       else
+   836:         ValToCopy = DAG.getNode(ISD::ANY_EXTEND, dl, VA.getLocVT(), ValToCopy);
+   837:     }
+   838:     else if (VA.getLocInfo() == CCValAssign::BCvt)
+   839:       ValToCopy = DAG.getBitcast(VA.getLocVT(), ValToCopy);
+   840: 
+   841:     assert(VA.getLocInfo() != CCValAssign::FPExt &&
+   842:            "Unexpected FP-extend for return value.");
+   843: 
+   844:     // Report an error if we have attempted to return a value via an XMM
+   845:     // register and SSE was disabled.
+   846:     if (!Subtarget.hasSSE1() && X86::FR32XRegClass.contains(VA.getLocReg())) {
+   847:       errorUnsupported(DAG, dl, "SSE register return with SSE disabled");
+   848:       VA.convertToReg(X86::FP0); // Set reg to FP0, avoid hitting asserts.
+   849:     } else if (!Subtarget.hasSSE2() &&
+   850:                X86::FR64XRegClass.contains(VA.getLocReg()) &&
+   851:                ValVT == MVT::f64) {
+   852:       // When returning a double via an XMM register, report an error if SSE2 is
+   853:       // not enabled.
+   854:       errorUnsupported(DAG, dl, "SSE2 register return with SSE2 disabled");
+   855:       VA.convertToReg(X86::FP0); // Set reg to FP0, avoid hitting asserts.
+   856:     }
+   857: 
+   858:     // Returns in ST0/ST1 are handled specially: these are pushed as operands to
+   859:     // the RET instruction and handled by the FP Stackifier.
+   860:     if (VA.getLocReg() == X86::FP0 ||
+   861:         VA.getLocReg() == X86::FP1) {
+   862:       // If this is a copy from an xmm register to ST(0), use an FPExtend to
+   863:       // change the value to the FP stack register class.
+   864:       if (isScalarFPTypeInSSEReg(VA.getValVT()))
+   865:         ValToCopy = DAG.getNode(ISD::FP_EXTEND, dl, MVT::f80, ValToCopy);
+   866:       RetVals.push_back(std::make_pair(VA.getLocReg(), ValToCopy));
+   867:       // Don't emit a copytoreg.
+   868:       continue;
+   869:     }
+   870: 
+   871:     // 64-bit vector (MMX) values are returned in XMM0 / XMM1 except for v1i64
+   872:     // which is returned in RAX / RDX.
+   873:     if (Subtarget.is64Bit()) {
+   874:       if (ValVT == MVT::x86mmx) {
+   875:         if (VA.getLocReg() == X86::XMM0 || VA.getLocReg() == X86::XMM1) {
+   876:           ValToCopy = DAG.getBitcast(MVT::i64, ValToCopy);
+   877:           ValToCopy = DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64,
+   878:                                   ValToCopy);
+   879:           // If we don't have SSE2 available, convert to v4f32 so the generated
+   880:           // register is legal.
+   881:           if (!Subtarget.hasSSE2())
+   882:             ValToCopy = DAG.getBitcast(MVT::v4f32, ValToCopy);
+   883:         }
+   884:       }
+   885:     }
+   886: 
+   887:     if (VA.needsCustom()) {
+   888:       assert(VA.getValVT() == MVT::v64i1 &&
+   889:              "Currently the only custom case is when we split v64i1 to 2 regs");
+   890: 
+   891:       Passv64i1ArgInRegs(dl, DAG, ValToCopy, RetVals, VA, RVLocs[++I],
+   892:                          Subtarget);
+   893: 
+   894:       // Add the second register to the CalleeSaveDisableRegs list.
+   895:       if (ShouldDisableCalleeSavedRegister)
+   896:         MF.getRegInfo().disableCalleeSavedRegister(RVLocs[I].getLocReg());
+   897:     } else {
+   898:       RetVals.push_back(std::make_pair(VA.getLocReg(), ValToCopy));
+   899:     }
+   900:   }
+   901: 
+   902:   SDValue Glue;
+   903:   SmallVector<SDValue, 6> RetOps;
+   904:   RetOps.push_back(Chain); // Operand #0 = Chain (updated below)
+   905:   // Operand #1 = Bytes To Pop
+   906:   RetOps.push_back(DAG.getTargetConstant(FuncInfo->getBytesToPopOnReturn(), dl,
+   907:                    MVT::i32));
+   908: 
+   909:   // Copy the result values into the output registers.
+   910:   for (auto &RetVal : RetVals) {
+   911:     if (RetVal.first == X86::FP0 || RetVal.first == X86::FP1) {
+   912:       RetOps.push_back(RetVal.second);
+   913:       continue; // Don't emit a copytoreg.
+   914:     }
+   915: 
+   916:     Chain = DAG.getCopyToReg(Chain, dl, RetVal.first, RetVal.second, Glue);
+   917:     Glue = Chain.getValue(1);
+   918:     RetOps.push_back(
+   919:         DAG.getRegister(RetVal.first, RetVal.second.getValueType()));
+   920:   }
+   921: 
+   922:   // Swift calling convention does not require we copy the sret argument
+   923:   // into %rax/%eax for the return, and SRetReturnReg is not set for Swift.
+   924: 
+   925:   // All x86 ABIs require that for returning structs by value we copy
+   926:   // the sret argument into %rax/%eax (depending on ABI) for the return.
+   927:   // We saved the argument into a virtual register in the entry block,
+   928:   // so now we copy the value out and into %rax/%eax.
+   929:   //
+   930:   // Checking Function.hasStructRetAttr() here is insufficient because the IR
+   931:   // may not have an explicit sret argument. If FuncInfo.CanLowerReturn is
+   932:   // false, then an sret argument may be implicitly inserted in the SelDAG. In
+   933:   // either case FuncInfo->setSRetReturnReg() will have been called.
+   934:   if (Register SRetReg = FuncInfo->getSRetReturnReg()) {
+   935:     // When we have both sret and another return value, we should use the
+   936:     // original Chain stored in RetOps[0], instead of the current Chain updated
+   937:     // in the above loop. If we only have sret, RetOps[0] equals to Chain.
+   938: 
+   939:     // For the case of sret and another return value, we have
+   940:     //   Chain_0 at the function entry
+   941:     //   Chain_1 = getCopyToReg(Chain_0) in the above loop
+   942:     // If we use Chain_1 in getCopyFromReg, we will have
+   943:     //   Val = getCopyFromReg(Chain_1)
+   944:     //   Chain_2 = getCopyToReg(Chain_1, Val) from below
+   945: 
+   946:     // getCopyToReg(Chain_0) will be glued together with
+   947:     // getCopyToReg(Chain_1, Val) into Unit A, getCopyFromReg(Chain_1) will be
+   948:     // in Unit B, and we will have cyclic dependency between Unit A and Unit B:
+   949:     //   Data dependency from Unit B to Unit A due to usage of Val in
+   950:     //     getCopyToReg(Chain_1, Val)
+   951:     //   Chain dependency from Unit A to Unit B
+   952: 
+   953:     // So here, we use RetOps[0] (i.e Chain_0) for getCopyFromReg.
+   954:     SDValue Val = DAG.getCopyFromReg(RetOps[0], dl, SRetReg,
+   955:                                      getPointerTy(MF.getDataLayout()));
+   956: 
+   957:     Register RetValReg
+   958:         = (Subtarget.is64Bit() && !Subtarget.isTarget64BitILP32()) ?
+   959:           X86::RAX : X86::EAX;
+   960:     Chain = DAG.getCopyToReg(Chain, dl, RetValReg, Val, Glue);
+   961:     Glue = Chain.getValue(1);
+   962: 
+   963:     // RAX/EAX now acts like a return value.
+   964:     RetOps.push_back(
+   965:         DAG.getRegister(RetValReg, getPointerTy(DAG.getDataLayout())));
+   966: 
+   967:     // Add the returned register to the CalleeSaveDisableRegs list. Don't do
+   968:     // this however for preserve_most/preserve_all to minimize the number of
+   969:     // callee-saved registers for these CCs.
+   970:     if (ShouldDisableCalleeSavedRegister &&
+   971:         CallConv != CallingConv::PreserveAll &&
+   972:         CallConv != CallingConv::PreserveMost)
+   973:       MF.getRegInfo().disableCalleeSavedRegister(RetValReg);
+   974:   }
+   975: 
+   976:   const X86RegisterInfo *TRI = Subtarget.getRegisterInfo();
+   977:   const MCPhysReg *I =
+   978:       TRI->getCalleeSavedRegsViaCopy(&DAG.getMachineFunction());
+   979:   if (I) {
+   980:     for (; *I; ++I) {
+   981:       if (X86::GR64RegClass.contains(*I))
+   982:         RetOps.push_back(DAG.getRegister(*I, MVT::i64));
+   983:       else
+   984:         llvm_unreachable("Unexpected register class in CSRsViaCopy!");
+   985:     }
+   986:   }
+   987: 
+   988:   RetOps[0] = Chain;  // Update chain.
+   989: 
+   990:   // Add the glue if we have it.
+   991:   if (Glue.getNode())
+   992:     RetOps.push_back(Glue);
+   993: 
+   994:   unsigned RetOpcode = X86ISD::RET_GLUE;
+   995:   if (CallConv == CallingConv::X86_INTR)
+   996:     RetOpcode = X86ISD::IRET;
+   997:   return DAG.getNode(RetOpcode, dl, MVT::Other, RetOps);
+   998: }
+--- match 3, source line 931 ---
+   923:   // into %rax/%eax for the return, and SRetReturnReg is not set for Swift.
+   924: 
+   925:   // All x86 ABIs require that for returning structs by value we copy
+   926:   // the sret argument into %rax/%eax (depending on ABI) for the return.
+   927:   // We saved the argument into a virtual register in the entry block,
+   928:   // so now we copy the value out and into %rax/%eax.
+   929:   //
+   930:   // Checking Function.hasStructRetAttr() here is insufficient because the IR
+   931:   // may not have an explicit sret argument. If FuncInfo.CanLowerReturn is
+   932:   // false, then an sret argument may be implicitly inserted in the SelDAG. In
+   933:   // either case FuncInfo->setSRetReturnReg() will have been called.
+   934:   if (Register SRetReg = FuncInfo->getSRetReturnReg()) {
+   935:     // When we have both sret and another return value, we should use the
+   936:     // original Chain stored in RetOps[0], instead of the current Chain updated
+   937:     // in the above loop. If we only have sret, RetOps[0] equals to Chain.
+   938: 
+   939:     // For the case of sret and another return value, we have
+   940:     //   Chain_0 at the function entry
+   941:     //   Chain_1 = getCopyToReg(Chain_0) in the above loop
+   942:     // If we use Chain_1 in getCopyFromReg, we will have
+   943:     //   Val = getCopyFromReg(Chain_1)
+   944:     //   Chain_2 = getCopyToReg(Chain_1, Val) from below
+   945: 
+   946:     // getCopyToReg(Chain_0) will be glued together with
+   947:     // getCopyToReg(Chain_1, Val) into Unit A, getCopyFromReg(Chain_1) will be
+   948:     // in Unit B, and we will have cyclic dependency between Unit A and Unit B:
+   949:     //   Data dependency from Unit B to Unit A due to usage of Val in
+   950:     //     getCopyToReg(Chain_1, Val)
+   951:     //   Chain dependency from Unit A to Unit B
+   952: 
+   953:     // So here, we use RetOps[0] (i.e Chain_0) for getCopyFromReg.
+   954:     SDValue Val = DAG.getCopyFromReg(RetOps[0], dl, SRetReg,
+   955:                                      getPointerTy(MF.getDataLayout()));
+   956: 
+   957:     Register RetValReg
+   958:         = (Subtarget.is64Bit() && !Subtarget.isTarget64BitILP32()) ?
+   959:           X86::RAX : X86::EAX;
+   960:     Chain = DAG.getCopyToReg(Chain, dl, RetValReg, Val, Glue);
+   961:     Glue = Chain.getValue(1);
+   962: 
+   963:     // RAX/EAX now acts like a return value.
+   964:     RetOps.push_back(
+   965:         DAG.getRegister(RetValReg, getPointerTy(DAG.getDataLayout())));
+   966: 
+   967:     // Add the returned register to the CalleeSaveDisableRegs list. Don't do
+   968:     // this however for preserve_most/preserve_all to minimize the number of
+   969:     // callee-saved registers for these CCs.
+   970:     if (ShouldDisableCalleeSavedRegister &&
+   971:         CallConv != CallingConv::PreserveAll &&
+   972:         CallConv != CallingConv::PreserveMost)
+   973:       MF.getRegInfo().disableCalleeSavedRegister(RetValReg);
+   974:   }
+--- match 4, source line 3079 ---
+  3071:   // Can't do sibcall if stack needs to be dynamically re-aligned. PEI needs to
+  3072:   // emit a special epilogue.
+  3073:   const X86RegisterInfo *RegInfo = Subtarget.getRegisterInfo();
+  3074:   if (RegInfo->hasStackRealignment(MF))
+  3075:     return false;
+  3076: 
+  3077:   // Avoid sibcall optimization if we are an sret return function and the callee
+  3078:   // is incompatible, unless such premises are proven wrong. See comment in
+  3079:   // LowerReturn about why hasStructRetAttr is insufficient.
+  3080:   if (Register SRetReg = FuncInfo->getSRetReturnReg()) {
+  3081:     // For a compatible tail call the callee must return our sret pointer. So it
+  3082:     // needs to be (a) an sret function itself and (b) we pass our sret as its
+  3083:     // sret. Condition #b is harder to determine.
+  3084:     if (!mayBeSRetTailCallCompatible(CLI, SRetReg))
+  3085:       return false;
+  3086:   } else if (hasCalleePopSRet(Outs, ArgLocs, Subtarget))
+  3087:     // The callee pops an sret, so we cannot tail-call, as our caller doesn't
+  3088:     // expect that.
+  3089:     return false;
+  3090: 
+  3091:   // Do not sibcall optimize vararg calls unless all arguments are passed via
+  3092:   // registers.
+  3093:   LLVMContext &C = *DAG.getContext();
+  3094:   if (isVarArg && !Outs.empty()) {
+  3095:     // Optimizing for varargs on Win64 is unlikely to be safe without
+  3096:     // additional testing.
+  3097:     if (IsCalleeWin64 || IsCallerWin64)
+  3098:       return false;
+
+===== SYMBOL LowerCallResult (3 matches) =====
+--- match 1, source line 1159 ---
+  1151:   SDValue Ops[] = {Chain, DAG.getRegister(Reg, VT), Glue};
+  1152:   return DAG.getNode(X86ISD::POP_FROM_X87_REG, dl, VTs,
+  1153:                      ArrayRef(Ops, Glue.getNode() ? 3 : 2));
+  1154: }
+  1155: 
+  1156: /// Lower the result values of a call into the
+  1157: /// appropriate copies out of appropriate physical registers.
+  1158: ///
+  1159: SDValue X86TargetLowering::LowerCallResult(
+  1160:     SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool isVarArg,
+  1161:     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
+  1162:     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals,
+  1163:     uint32_t *RegMask) const {
+  1164: 
+  1165:   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  1166:   // Assign locations to each value returned by this call.
+  1167:   SmallVector<CCValAssign, 16> RVLocs;
+  1168:   CCState CCInfo(CallConv, isVarArg, DAG.getMachineFunction(), RVLocs,
+  1169:                  *DAG.getContext());
+  1170:   CCInfo.AnalyzeCallResult(Ins, RetCC_X86);
+  1171: 
+  1172:   // Copy all of the result registers out of their specified physreg.
+  1173:   for (unsigned I = 0, InsIndex = 0, E = RVLocs.size(); I != E;
+  1174:        ++I, ++InsIndex) {
+  1175:     CCValAssign &VA = RVLocs[I];
+  1176:     EVT CopyVT = VA.getLocVT();
+  1177: 
+  1178:     // In some calling conventions we need to remove the used registers
+  1179:     // from the register mask.
+  1180:     if (RegMask) {
+  1181:       for (MCPhysReg SubReg : TRI->subregs_inclusive(VA.getLocReg()))
+  1182:         RegMask[SubReg / 32] &= ~(1u << (SubReg % 32));
+  1183:     }
+  1184: 
+  1185:     // Report an error if there was an attempt to return FP values via XMM
+  1186:     // registers.
+  1187:     if (!Subtarget.hasSSE1() && X86::FR32XRegClass.contains(VA.getLocReg())) {
+  1188:       errorUnsupported(DAG, dl, "SSE register return with SSE disabled");
+  1189:       if (VA.getLocReg() == X86::XMM1)
+  1190:         VA.convertToReg(X86::FP1); // Set reg to FP1, avoid hitting asserts.
+  1191:       else
+  1192:         VA.convertToReg(X86::FP0); // Set reg to FP0, avoid hitting asserts.
+  1193:     } else if (!Subtarget.hasSSE2() &&
+  1194:                X86::FR64XRegClass.contains(VA.getLocReg()) &&
+  1195:                CopyVT == MVT::f64) {
+  1196:       errorUnsupported(DAG, dl, "SSE2 register return with SSE2 disabled");
+  1197:       if (VA.getLocReg() == X86::XMM1)
+  1198:         VA.convertToReg(X86::FP1); // Set reg to FP1, avoid hitting asserts.
+  1199:       else
+  1200:         VA.convertToReg(X86::FP0); // Set reg to FP0, avoid hitting asserts.
+  1201:     }
+  1202: 
+  1203:     // If we prefer to use the value in xmm registers, copy it out as f80 and
+  1204:     // use a truncate to move it from fp stack reg to xmm reg.
+  1205:     bool RoundAfterCopy = false;
+  1206:     bool X87Result = VA.getLocReg() == X86::FP0 || VA.getLocReg() == X86::FP1;
+  1207:     if (X87Result && isScalarFPTypeInSSEReg(VA.getValVT())) {
+  1208:       if (!Subtarget.hasX87())
+  1209:         report_fatal_error("X87 register return with X87 disabled");
+  1210:       CopyVT = MVT::f80;
+  1211:       RoundAfterCopy = (CopyVT != VA.getLocVT());
+  1212:     }
+  1213: 
+  1214:     SDValue Val;
+  1215:     if (VA.needsCustom()) {
+  1216:       assert(VA.getValVT() == MVT::v64i1 &&
+  1217:              "Currently the only custom case is when we split v64i1 to 2 regs");
+  1218:       Val =
+  1219:           getv64i1Argument(VA, RVLocs[++I], Chain, DAG, dl, Subtarget, &InGlue);
+  1220:     } else {
+  1221:       Chain =
+  1222:           X87Result
+  1223:               ? getPopFromX87Reg(DAG, Chain, dl, VA.getLocReg(), CopyVT, InGlue)
+  1224:                     .getValue(1)
+  1225:               : DAG.getCopyFromReg(Chain, dl, VA.getLocReg(), CopyVT, InGlue)
+  1226:                     .getValue(1);
+  1227:       Val = Chain.getValue(0);
+  1228:       InGlue = Chain.getValue(2);
+  1229:     }
+  1230: 
+  1231:     if (RoundAfterCopy)
+  1232:       Val = DAG.getNode(ISD::FP_ROUND, dl, VA.getValVT(), Val,
+  1233:                         // This truncation won't change the value.
+  1234:                         DAG.getIntPtrConstant(1, dl, /*isTarget=*/true));
+  1235: 
+  1236:     if (VA.isExtInLoc()) {
+  1237:       if (VA.getValVT().isVector() &&
+  1238:           VA.getValVT().getScalarType() == MVT::i1 &&
+  1239:           ((VA.getLocVT() == MVT::i64) || (VA.getLocVT() == MVT::i32) ||
+  1240:            (VA.getLocVT() == MVT::i16) || (VA.getLocVT() == MVT::i8))) {
+  1241:         // promoting a mask type (v*i1) into a register of type i64/i32/i16/i8
+  1242:         Val = lowerRegToMasks(Val, VA.getValVT(), VA.getLocVT(), dl, DAG);
+  1243:       } else
+  1244:         Val = DAG.getNode(ISD::TRUNCATE, dl, VA.getValVT(), Val);
+  1245:     }
+  1246: 
+  1247:     if (VA.getLocInfo() == CCValAssign::BCvt)
+  1248:       Val = DAG.getBitcast(VA.getValVT(), Val);
+  1249: 
+  1250:     InVals.push_back(Val);
+  1251:   }
+  1252: 
+  1253:   return Chain;
+  1254: }
+--- match 2, source line 2716 ---
+  2708:   }
+  2709: 
+  2710:   // Define a new register mask from the existing mask.
+  2711:   uint32_t *RegMask = nullptr;
+  2712: 
+  2713:   // In some calling conventions we need to remove the used physical registers
+  2714:   // from the reg mask. Create a new RegMask for such calling conventions.
+  2715:   // RegMask for calling conventions that disable only return registers (e.g.
+  2716:   // preserve_most) will be modified later in LowerCallResult.
+  2717:   bool ShouldDisableArgRegs = shouldDisableArgRegFromCSR(CallConv) || HasNCSR;
+  2718:   if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv)) {
+  2719:     const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  2720: 
+  2721:     // Allocate a new Reg Mask and copy Mask.
+  2722:     RegMask = MF.allocateRegMask();
+  2723:     unsigned RegMaskSize = MachineOperand::getRegMaskSize(TRI->getNumRegs());
+  2724:     memcpy(RegMask, Mask, sizeof(RegMask[0]) * RegMaskSize);
+  2725: 
+  2726:     // Make sure all sub registers of the argument registers are reset
+  2727:     // in the RegMask.
+  2728:     if (ShouldDisableArgRegs) {
+  2729:       for (auto const &RegPair : RegsToPass)
+  2730:         for (MCPhysReg SubReg : TRI->subregs_inclusive(RegPair.first))
+  2731:           RegMask[SubReg / 32] &= ~(1u << (SubReg % 32));
+  2732:     }
+  2733: 
+  2734:     // Create the RegMask Operand according to our updated mask.
+  2735:     Ops.push_back(DAG.getRegisterMask(RegMask));
+  2736:   } else {
+  2737:     // Create the RegMask Operand according to the static mask.
+  2738:     Ops.push_back(DAG.getRegisterMask(Mask));
+  2739:   }
+--- match 3, source line 2835 ---
+  2827:         errorUnsupported(DAG, dl,
+  2828:                          "Swift attributes can't be used with preserve_none");
+  2829:         break;
+  2830:       }
+  2831:     }
+  2832: 
+  2833:   // Handle result values, copying them out of physregs into vregs that we
+  2834:   // return.
+  2835:   return LowerCallResult(Chain, InGlue, CallConv, isVarArg, Ins, dl, DAG,
+  2836:                          InVals, RegMask);
+  2837: }
+  2838: 
+  2839: //===----------------------------------------------------------------------===//
+  2840: //                Fast Calling Convention (tail call) implementation
+  2841: //===----------------------------------------------------------------------===//
+  2842: 
+  2843: //  Like std call, callee cleans arguments, convention except that ECX is
+  2844: //  reserved for storing the tail called function address. Only 2 registers are
+  2845: //  free for argument passing (inreg). Tail call optimization is performed
+  2846: //  provided:
+  2847: //                * tailcallopt is enabled
+  2848: //                * caller/callee are fastcc
+  2849: //  On X86_64 architecture with GOT-style position independent code only local
+  2850: //  (within module) calls are supported at the moment.
+  2851: //  To keep the stack aligned according to platform abi the function
+  2852: //  GetAlignedArgumentStackSize ensures that argument delta is always multiples
+  2853: //  of stack alignment. (Dynamic linkers need this - Darwin's dyld for example)
+  2854: //  If a tail called function callee has more arguments than the caller the
+  2855: //  caller needs to make sure that there is room to move the RETADDR to. This is
+  2856: //  achieved by reserving an area the size of the argument delta right after the
+  2857: //  original RETADDR, but before the saved framepointer or the spilled registers
+  2858: //  e.g. caller(arg1, arg2) calls callee(arg1, arg2,arg3,arg4)
+  2859: //  stack layout:
+  2860: //    arg1
+  2861: //    arg2
+  2862: //    RETADDR
+  2863: //    [ new RETADDR
+  2864: //      move area ]
+  2865: //    (possible EBP)
+  2866: //    ESI
+  2867: //    EDI
+  2868: //    local1 ..
+  2869: 
+  2870: /// Make the stack size align e.g 16n + 12 aligned for a 16-byte align
+  2871: /// requirement.
+  2872: unsigned
+  2873: X86TargetLowering::GetAlignedArgumentStackSize(const unsigned StackSize,
+  2874:                                                SelectionDAG &DAG) const {
+  2875:   const Align StackAlignment = Subtarget.getFrameLowering()->getStackAlign();
+  2876:   const uint64_t SlotSize = Subtarget.getRegisterInfo()->getSlotSize();
+  2877:   assert(StackSize % SlotSize == 0 &&
+  2878:          "StackSize must be a multiple of SlotSize");
+  2879:   return alignTo(StackSize + SlotSize, StackAlignment) - SlotSize;
+  2880: }
+
+===== SYMBOL forwardMustTailParameters (3 matches) =====
+--- match 1, source line 1535 ---
+  1527:         CCInfo(CCInfo) {}
+  1528: 
+  1529:   // Lower variable arguments parameters.
+  1530:   void lowerVarArgsParameters(SDValue &Chain, unsigned StackSize);
+  1531: 
+  1532: private:
+  1533:   void createVarArgAreaAndStoreRegisters(SDValue &Chain, unsigned StackSize);
+  1534: 
+  1535:   void forwardMustTailParameters(SDValue &Chain);
+  1536: 
+  1537:   bool is64Bit() const { return Subtarget.is64Bit(); }
+  1538:   bool isWin64() const { return Subtarget.isCallingConvWin64(CallConv); }
+  1539: 
+  1540:   X86MachineFunctionInfo *FuncInfo;
+  1541:   const SDLoc &DL;
+  1542:   SelectionDAG &DAG;
+  1543:   const X86Subtarget &Subtarget;
+  1544:   MachineFunction &TheMachineFunction;
+  1545:   const Function &TheFunction;
+  1546:   MachineFrameInfo &FrameInfo;
+  1547:   const TargetFrameLowering &FrameLowering;
+  1548:   const TargetLowering &TargLowering;
+  1549:   CallingConv::ID CallConv;
+  1550:   CCState &CCInfo;
+  1551: };
+  1552: } // namespace
+  1553: 
+  1554: void VarArgsLoweringHelper::createVarArgAreaAndStoreRegisters(
+--- match 2, source line 1666 ---
+  1658:                                                SaveXMMOps, MVT::i8, StoreMMO));
+  1659:     }
+  1660: 
+  1661:     if (!MemOps.empty())
+  1662:       Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOps);
+  1663:   }
+  1664: }
+  1665: 
+  1666: void VarArgsLoweringHelper::forwardMustTailParameters(SDValue &Chain) {
+  1667:   // Find the largest legal vector type.
+  1668:   MVT VecVT = MVT::Other;
+  1669:   // FIXME: Only some x86_32 calling conventions support AVX512.
+  1670:   if (Subtarget.useAVX512Regs() &&
+  1671:       (is64Bit() || (CallConv == CallingConv::X86_VectorCall ||
+  1672:                      CallConv == CallingConv::Intel_OCL_BI)))
+  1673:     VecVT = MVT::v16f32;
+  1674:   else if (Subtarget.hasAVX())
+  1675:     VecVT = MVT::v8f32;
+  1676:   else if (Subtarget.hasSSE2())
+  1677:     VecVT = MVT::v4f32;
+  1678: 
+  1679:   // We forward some GPRs and some vector types.
+  1680:   SmallVector<MVT, 2> RegParmTypes;
+  1681:   MVT IntVT = is64Bit() ? MVT::i64 : MVT::i32;
+  1682:   RegParmTypes.push_back(IntVT);
+  1683:   if (VecVT != MVT::Other)
+  1684:     RegParmTypes.push_back(VecVT);
+  1685: 
+  1686:   // Compute the set of forwarded registers. The rest are scratch.
+  1687:   SmallVectorImpl<ForwardedRegister> &Forwards =
+  1688:       FuncInfo->getForwardedMustTailRegParms();
+  1689:   CCInfo.analyzeMustTailForwardedRegisters(Forwards, RegParmTypes, CC_X86);
+  1690: 
+  1691:   // Forward AL for SysV x86_64 targets, since it is used for varargs.
+  1692:   if (is64Bit() && !isWin64() && !CCInfo.isAllocated(X86::AL)) {
+  1693:     Register ALVReg = TheMachineFunction.addLiveIn(X86::AL, &X86::GR8RegClass);
+  1694:     Forwards.push_back(ForwardedRegister(ALVReg, X86::AL, MVT::i8));
+  1695:   }
+  1696: 
+  1697:   // Copy all forwards from physical to virtual registers.
+  1698:   for (ForwardedRegister &FR : Forwards) {
+  1699:     // FIXME: Can we use a less constrained schedule?
+  1700:     SDValue RegVal = DAG.getCopyFromReg(Chain, DL, FR.VReg, FR.VT);
+  1701:     FR.VReg = TheMachineFunction.getRegInfo().createVirtualRegister(
+  1702:         TargLowering.getRegClassFor(FR.VT));
+  1703:     Chain = DAG.getCopyToReg(Chain, DL, FR.VReg, RegVal);
+  1704:   }
+  1705: }
+--- match 3, source line 1718 ---
+  1710:   // If necessary, it would be set into the correct value later.
+  1711:   FuncInfo->setVarArgsFrameIndex(0xAAAAAAA);
+  1712:   FuncInfo->setRegSaveFrameIndex(0xAAAAAAA);
+  1713: 
+  1714:   if (FrameInfo.hasVAStart())
+  1715:     createVarArgAreaAndStoreRegisters(Chain, StackSize);
+  1716: 
+  1717:   if (FrameInfo.hasMustTailInVarArgFunc())
+  1718:     forwardMustTailParameters(Chain);
+  1719: }
+  1720: 
+  1721: SDValue X86TargetLowering::LowerFormalArguments(
+  1722:     SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
+  1723:     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
+  1724:     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  1725:   MachineFunction &MF = DAG.getMachineFunction();
+  1726:   X86MachineFunctionInfo *FuncInfo = MF.getInfo<X86MachineFunctionInfo>();
+  1727: 
+  1728:   const Function &F = MF.getFunction();
+  1729:   if (F.hasExternalLinkage() && Subtarget.isTargetCygMing() &&
+  1730:       F.getName() == "main")
+  1731:     FuncInfo->setForceFramePointer(true);
+  1732: 
+  1733:   MachineFrameInfo &MFI = MF.getFrameInfo();
+  1734:   bool Is64Bit = Subtarget.is64Bit();
+  1735:   bool IsWin64 = Subtarget.isCallingConvWin64(CallConv);
+  1736: 
+  1737:   assert(
+  1738:       !(IsVarArg && canGuaranteeTCO(CallConv)) &&
+  1739:       "Var args not supported with calling conv' regcall, fastcc, ghc or hipe");
+  1740: 
+  1741:   // Assign locations to all of the incoming arguments.
+  1742:   SmallVector<CCValAssign, 16> ArgLocs;
+  1743:   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
+  1744: 
+  1745:   // Allocate shadow area for Win64.
+  1746:   if (IsWin64)
+  1747:     CCInfo.AllocateStack(32, Align(8));
+  1748: 
+  1749:   // For pascal calling convention, reverse arg order before analysis so that
+  1750:   // the last declared arg gets the lowest stack offset (closest to BP),
+  1751:   // matching L-to-R push order.
+  1752:   if (CallConv == CallingConv::X86_Pascal16) {
+  1753:     SmallVector<ISD::InputArg, 16> ReversedIns(Ins.rbegin(), Ins.rend());
+  1754:     CCInfo.AnalyzeArguments(ReversedIns, CC_X86);
+  1755:     // Reverse ArgLocs back so they correspond to original parameter order.
+  1756:     std::reverse(ArgLocs.begin(), ArgLocs.end());
+  1757:     // Fix up ValNo to match original ordering.
+  1758:     for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I)
+  1759:       ArgLocs[I] = CCValAssign::getMem(I, ArgLocs[I].getValVT(),
+  1760:                                        ArgLocs[I].getLocMemOffset(),
+  1761:                                        ArgLocs[I].getLocVT(),
+  1762:                                        ArgLocs[I].getLocInfo());
+  1763:   } else {
+  1764:     CCInfo.AnalyzeArguments(Ins, CC_X86);
+  1765:   }
+  1766: 
+  1767:   // In vectorcall calling convention a second pass is required for the HVA
+  1768:   // types.
+  1769:   if (CallingConv::X86_VectorCall == CallConv) {
+  1770:     CCInfo.AnalyzeArgumentsSecondPass(Ins, CC_X86);
+  1771:   }
+  1772: 
+  1773:   // The next loop assumes that the locations are in the same order of the
+  1774:   // input arguments.
+  1775:   assert(isSortedByValueNo(ArgLocs) &&
+  1776:          "Argument Location list must be sorted before lowering");
+  1777: 
+  1778:   SDValue ArgValue;
+  1779:   for (unsigned I = 0, InsIndex = 0, E = ArgLocs.size(); I != E;
+  1780:        ++I, ++InsIndex) {
+  1781:     assert(InsIndex < Ins.size() && "Invalid Ins index");
+  1782:     CCValAssign &VA = ArgLocs[I];
+  1783: 
+  1784:     if (VA.isRegLoc()) {
+  1785:       EVT RegVT = VA.getLocVT();
+  1786:       if (VA.needsCustom()) {
+  1787:         assert(
+  1788:             VA.getValVT() == MVT::v64i1 &&
+  1789:             "Currently the only custom case is when we split v64i1 to 2 regs");
+  1790: 
+  1791:         // v64i1 values, in regcall calling convention, that are
+  1792:         // compiled to 32 bit arch, are split up into two registers.
+  1793:         ArgValue =
+  1794:             getv64i1Argument(VA, ArgLocs[++I], Chain, DAG, dl, Subtarget);
+  1795:       } else {
+  1796:         const TargetRegisterClass *RC;
+  1797:         if (RegVT == MVT::i8)
+  1798:           RC = &X86::GR8RegClass;
+  1799:         else if (RegVT == MVT::i16)
+  1800:           RC = &X86::GR16RegClass;
+  1801:         else if (RegVT == MVT::i32)
+  1802:           RC = &X86::GR32RegClass;
+  1803:         else if (Is64Bit && RegVT == MVT::i64)
+  1804:           RC = &X86::GR64RegClass;
+  1805:         else if (RegVT == MVT::f16)
+  1806:           RC = Subtarget.hasAVX512() ? &X86::FR16XRegClass : &X86::FR16RegClass;
+  1807:         else if (RegVT == MVT::f32)
+  1808:           RC = Subtarget.hasAVX512() ? &X86::FR32XRegClass : &X86::FR32RegClass;
+  1809:         else if (RegVT == MVT::f64)
+  1810:           RC = Subtarget.hasAVX512() ? &X86::FR64XRegClass : &X86::FR64RegClass;
+  1811:         else if (RegVT == MVT::f80)
+  1812:           RC = &X86::RFP80RegClass;
+  1813:         else if (RegVT == MVT::f128)
+  1814:           RC = &X86::VR128RegClass;
+  1815:         else if (RegVT.is512BitVector())
+  1816:           RC = &X86::VR512RegClass;
+  1817:         else if (RegVT.is256BitVector())
+  1818:           RC = Subtarget.hasVLX() ? &X86::VR256XRegClass : &X86::VR256RegClass;
+  1819:         else if (RegVT.is128BitVector())
+  1820:           RC = Subtarget.hasVLX() ? &X86::VR128XRegClass : &X86::VR128RegClass;
+  1821:         else if (RegVT == MVT::x86mmx)
+  1822:           RC = &X86::VR64RegClass;
+  1823:         else if (RegVT == MVT::v1i1)
+  1824:           RC = &X86::VK1RegClass;
+  1825:         else if (RegVT == MVT::v8i1)
+  1826:           RC = &X86::VK8RegClass;
+  1827:         else if (RegVT == MVT::v16i1)
+  1828:           RC = &X86::VK16RegClass;
+  1829:         else if (RegVT == MVT::v32i1)
+  1830:           RC = &X86::VK32RegClass;
+  1831:         else if (RegVT == MVT::v64i1)
+  1832:           RC = &X86::VK64RegClass;
+  1833:         else
+  1834:           llvm_unreachable("Unknown argument type!");
+  1835: 
+  1836:         Register Reg = MF.addLiveIn(VA.getLocReg(), RC);
+  1837:         ArgValue = DAG.getCopyFromReg(Chain, dl, Reg, RegVT);
+  1838:       }
+  1839: 
+  1840:       // If this is an 8 or 16-bit value, it is really passed promoted to 32
+  1841:       // bits.  Insert an assert[sz]ext to capture this, then truncate to the
+  1842:       // right size.
+  1843:       if (VA.getLocInfo() == CCValAssign::SExt)
+  1844:         ArgValue = DAG.getNode(ISD::AssertSext, dl, RegVT, ArgValue,
+  1845:                                DAG.getValueType(VA.getValVT()));
+  1846:       else if (VA.getLocInfo() == CCValAssign::ZExt)
+  1847:         ArgValue = DAG.getNode(ISD::AssertZext, dl, RegVT, ArgValue,
+  1848:                                DAG.getValueType(VA.getValVT()));
+  1849:       else if (VA.getLocInfo() == CCValAssign::BCvt)
+  1850:         ArgValue = DAG.getBitcast(VA.getValVT(), ArgValue);
+  1851: 
+  1852:       if (VA.isExtInLoc()) {
+  1853:         // Handle MMX values passed in XMM regs.
+  1854:         if (RegVT.isVector() && VA.getValVT().getScalarType() != MVT::i1)
+  1855:           ArgValue = DAG.getNode(X86ISD::MOVDQ2Q, dl, VA.getValVT(), ArgValue);
+  1856:         else if (VA.getValVT().isVector() &&
+  1857:                  VA.getValVT().getScalarType() == MVT::i1 &&
+  1858:                  ((VA.getLocVT() == MVT::i64) || (VA.getLocVT() == MVT::i32) ||
+  1859:                   (VA.getLocVT() == MVT::i16) || (VA.getLocVT() == MVT::i8))) {
+  1860:           // Promoting a mask type (v*i1) into a register of type i64/i32/i16/i8
+  1861:           ArgValue = lowerRegToMasks(ArgValue, VA.getValVT(), RegVT, dl, DAG);
+  1862:         } else
+  1863:           ArgValue = DAG.getNode(ISD::TRUNCATE, dl, VA.getValVT(), ArgValue);
+  1864:       }
+  1865:     } else {
+  1866:       assert(VA.isMemLoc());
+  1867:       ArgValue =
+  1868:           LowerMemArgument(Chain, CallConv, Ins, dl, DAG, VA, MFI, InsIndex);
+  1869:     }
+  1870: 
+  1871:     // If value is passed via pointer - do a load.
+  1872:     if (VA.getLocInfo() == CCValAssign::Indirect &&
+  1873:         !(Ins[I].Flags.isByVal() && VA.isRegLoc())) {
+  1874:       ArgValue =
+  1875:           DAG.getLoad(VA.getValVT(), dl, Chain, ArgValue, MachinePointerInfo());
+  1876:     }
+  1877: 
+  1878:     InVals.push_back(ArgValue);
+  1879:   }
+  1880: 
+  1881:   for (unsigned I = 0, E = Ins.size(); I != E; ++I) {
+  1882:     if (Ins[I].Flags.isSwiftAsync()) {
+  1883:       auto X86FI = MF.getInfo<X86MachineFunctionInfo>();
+  1884:       if (X86::isExtendedSwiftAsyncFrameSupported(Subtarget, MF))
+  1885:         X86FI->setHasSwiftAsyncContext(true);
+  1886:       else {
+  1887:         int PtrSize = Subtarget.is64Bit() ? 8 : 4;
+  1888:         int FI =
+  1889:             MF.getFrameInfo().CreateStackObject(PtrSize, Align(PtrSize), false);
+  1890:         X86FI->setSwiftAsyncContextFrameIdx(FI);
+  1891:         SDValue St = DAG.getStore(
+  1892:             DAG.getEntryNode(), dl, InVals[I],
+  1893:             DAG.getFrameIndex(FI, PtrSize == 8 ? MVT::i64 : MVT::i32),
+  1894:             MachinePointerInfo::getFixedStack(MF, FI));
+  1895:         Chain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other, St, Chain);
+  1896:       }
+  1897:     }
+  1898: 
+  1899:     // Swift calling convention does not require we copy the sret argument
+  1900:     // into %rax/%eax for the return. We don't set SRetReturnReg for Swift.
+  1901:     if (CallConv == CallingConv::Swift || CallConv == CallingConv::SwiftTail)
+  1902:       continue;
+  1903: 
+  1904:     // All x86 ABIs require that for returning structs by value we copy the
+  1905:     // sret argument into %rax/%eax (depending on ABI) for the return. Save
+  1906:     // the argument into a virtual register so that we can access it from the
+  1907:     // return points.
+  1908:     if (Ins[I].Flags.isSRet()) {
+  1909:       assert(!FuncInfo->getSRetReturnReg() &&
+  1910:              "SRet return has already been set");
+  1911:       MVT PtrTy = getPointerTy(DAG.getDataLayout());
+  1912:       Register Reg =
+  1913:           MF.getRegInfo().createVirtualRegister(getRegClassFor(PtrTy));
+  1914:       FuncInfo->setSRetReturnReg(Reg);
+  1915:       SDValue Copy = DAG.getCopyToReg(DAG.getEntryNode(), dl, Reg, InVals[I]);
+  1916:       Chain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Copy, Chain);
+  1917:       break;
+  1918:     }
+  1919:   }
+  1920: 
+  1921:   unsigned StackSize = CCInfo.getStackSize();
+  1922:   // Align stack specially for tail calls.
+  1923:   if (shouldGuaranteeTCO(CallConv,
+  1924:                          MF.getTarget().Options.GuaranteedTailCallOpt))
+  1925:     StackSize = GetAlignedArgumentStackSize(StackSize, DAG);
+  1926: 
+  1927:   if (IsVarArg)
+  1928:     VarArgsLoweringHelper(FuncInfo, dl, DAG, Subtarget, CallConv, CCInfo)
+  1929:         .lowerVarArgsParameters(Chain, StackSize);
+  1930: 
+  1931:   // Some CCs need callee pop.
+  1932:   if (X86::isCalleePop(CallConv, Is64Bit, IsVarArg,
+  1933:                        MF.getTarget().Options.GuaranteedTailCallOpt)) {
+  1934:     FuncInfo->setBytesToPopOnReturn(StackSize); // Callee pops everything.
+  1935:   } else if (CallConv == CallingConv::X86_INTR && Ins.size() == 2) {
+  1936:     // X86 interrupts must pop the error code (and the alignment padding) if
+  1937:     // present.
+  1938:     FuncInfo->setBytesToPopOnReturn(
+  1939:         Is64Bit ? 16 : (Subtarget.is16Bit() ? 2 : 4));
+  1940:   } else {
+  1941:     FuncInfo->setBytesToPopOnReturn(0); // Callee pops nothing.
+  1942:     // If this is an sret function, the return should pop the hidden pointer.
+  1943:     if (hasCalleePopSRet(Ins, ArgLocs, Subtarget))
+  1944:       FuncInfo->setBytesToPopOnReturn(4);
+  1945:   }
+  1946: 
+  1947:   if (!Is64Bit) {
+  1948:     // RegSaveFrameIndex is X86-64 only.
+  1949:     FuncInfo->setRegSaveFrameIndex(0xAAAAAAA);
+  1950:   }
+  1951: 
+  1952:   FuncInfo->setArgumentStackSize(StackSize);
+  1953: 
+  1954:   if (WinEHFuncInfo *EHInfo = MF.getWinEHFuncInfo()) {
+  1955:     EHPersonality Personality = classifyEHPersonality(F.getPersonalityFn());
+  1956:     if (Personality == EHPersonality::CoreCLR) {
+  1957:       assert(Is64Bit);
+  1958:       // TODO: Add a mechanism to frame lowering that will allow us to indicate
+  1959:       // that we'd prefer this slot be allocated towards the bottom of the frame
+  1960:       // (i.e. near the stack pointer after allocating the frame).  Every
+  1961:       // funclet needs a copy of this slot in its (mostly empty) frame, and the
+  1962:       // offset from the bottom of this and each funclet's frame must be the
+  1963:       // same, so the size of funclets' (mostly empty) frames is dictated by
+  1964:       // how far this slot is from the bottom (since they allocate just enough
+  1965:       // space to accommodate holding this slot at the correct offset).
+  1966:       int PSPSymFI = MFI.CreateStackObject(8, Align(8), /*isSpillSlot=*/false);
+  1967:       EHInfo->PSPSymFrameIdx = PSPSymFI;
+  1968:     }
+  1969:   }
+  1970: 
+  1971:   if (shouldDisableArgRegFromCSR(CallConv) ||
+  1972:       F.hasFnAttribute("no_caller_saved_registers")) {
+  1973:     MachineRegisterInfo &MRI = MF.getRegInfo();
+  1974:     for (std::pair<MCRegister, Register> Pair : MRI.liveins())
+  1975:       MRI.disableCalleeSavedRegister(Pair.first);
+  1976:   }
+  1977: 
+  1978:   if (CallingConv::PreserveNone == CallConv)
+  1979:     for (const ISD::InputArg &In : Ins) {
+  1980:       if (In.Flags.isSwiftSelf() || In.Flags.isSwiftAsync() ||
+  1981:           In.Flags.isSwiftError()) {
+  1982:         errorUnsupported(DAG, dl,
+  1983:                          "Swift attributes can't be used with preserve_none");
+  1984:         break;
+  1985:       }
+  1986:     }
+  1987: 
+  1988:   return Chain;
+  1989: }
+
+
+===== FILE clang/lib/CodeGen/TargetInfo.cpp =====
+===== SYMBOL markLibCallAttributes (0 matches) =====
+
+===== FILE clang/lib/Basic/Targets/X86.h =====
+===== SYMBOL supportsExtendIntArgs (1 matches) =====
+--- match 1, source line 454 ---
+   446:     CPU = llvm::X86::parseArchX86(Name, Only64Bit);
+   447:     return CPU != llvm::X86::CK_None;
+   448:   }
+   449: 
+   450:   llvm::APInt getFMVPriority(ArrayRef<StringRef> Features) const override;
+   451: 
+   452:   bool setFPMath(StringRef Name) override;
+   453: 
+   454:   bool supportsExtendIntArgs() const override {
+   455:     return getTriple().getArch() != llvm::Triple::x86;
+   456:   }
+   457: 
+   458:   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+   459:     // Most of the non-ARM calling conventions are i386 conventions.
+   460:     switch (CC) {
+   461:     case CC_X86ThisCall:
+   462:     case CC_X86FastCall:
+   463:     case CC_X86StdCall:
+   464:     case CC_X86VectorCall:
+   465:     case CC_X86RegCall:
+   466:     case CC_C:
+   467:     case CC_PreserveMost:
+   468:     case CC_Swift:
+   469:     case CC_X86Pascal:
+   470:     case CC_X86WatCall:
+   471:     case CC_IntelOclBicc:
+   472:       return CCCR_OK;
+   473:     case CC_SwiftAsync:
+
+===== SYMBOL isSPRegName (1 matches) =====
+--- match 1, source line 286 ---
+   278:   ArrayRef<const char *> getGCCRegNames() const override;
+   279: 
+   280:   ArrayRef<TargetInfo::GCCRegAlias> getGCCRegAliases() const override {
+   281:     return {};
+   282:   }
+   283: 
+   284:   ArrayRef<TargetInfo::AddlRegName> getGCCAddlRegNames() const override;
+   285: 
+   286:   bool isSPRegName(StringRef RegName) const override {
+   287:     return RegName == "esp" || RegName == "rsp";
+   288:   }
+   289: 
+   290:   bool supportsCpuSupports() const override { return true; }
+   291:   bool supportsCpuIs() const override { return true; }
+   292:   bool supportsCpuInit() const override { return true; }
+   293: 
+   294:   bool validateCpuSupports(StringRef FeatureStr) const override;
+   295: 
+   296:   bool validateCpuIs(StringRef FeatureStr) const override;
+   297: 
+   298:   bool validateCPUSpecificCPUDispatch(StringRef Name) const override;
+   299: 
+   300:   char CPUSpecificManglingCharacter(StringRef Name) const override;
+   301: 
+   302:   void getCPUSpecificCPUDispatchFeatures(
+   303:       StringRef Name,
+   304:       llvm::SmallVectorImpl<StringRef> &Features) const override;
+   305: 
+
+===== SYMBOL validateGlobalRegisterVariable (3 matches) =====
+--- match 1, source line 311 ---
+   303:       StringRef Name,
+   304:       llvm::SmallVectorImpl<StringRef> &Features) const override;
+   305: 
+   306:   std::optional<unsigned> getCPUCacheLineSize() const override;
+   307: 
+   308:   bool validateAsmConstraint(const char *&Name,
+   309:                              TargetInfo::ConstraintInfo &info) const override;
+   310: 
+   311:   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+   312:                                       bool &HasSizeMismatch) const override {
+   313:     // esp and ebp are the only 32-bit registers the x86 backend can currently
+   314:     // handle.
+   315:     if (RegName == "esp" || RegName == "ebp") {
+   316:       // Check that the register size is 32-bit.
+   317:       HasSizeMismatch = RegSize != 32;
+   318:       return true;
+   319:     }
+   320: 
+   321:     return false;
+   322:   }
+   323: 
+   324:   bool validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+   325:                           StringRef Constraint, unsigned Size) const override;
+   326: 
+   327:   bool validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+   328:                          StringRef Constraint, unsigned Size) const override;
+   329: 
+   330:   bool
+--- match 2, source line 863 ---
+   855: 
+   856:   // for x32 we need it here explicitly
+   857:   bool hasInt128Type() const override { return true; }
+   858: 
+   859:   unsigned getUnwindWordWidth() const override { return 64; }
+   860: 
+   861:   unsigned getRegisterWidth() const override { return 64; }
+   862: 
+   863:   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+   864:                                       bool &HasSizeMismatch) const override {
+   865:     // rsp and rbp are the only 64-bit registers the x86 backend can currently
+   866:     // handle.
+   867:     if (RegName == "rsp" || RegName == "rbp") {
+   868:       // Check that the register size is 64-bit.
+   869:       HasSizeMismatch = RegSize != 64;
+   870:       return true;
+   871:     }
+   872: 
+   873:     // -ffixed-r8 through -ffixed-r31 are lowered to reserve-r8 through
+   874:     // reserve-r31 target features, so canonicalize subregister spellings
+   875:     // like r15d/r15w/r15b back to the corresponding 64-bit register first.
+   876:     StringRef Reg64 = RegName;
+   877:     if (Reg64.back() == 'd' || Reg64.back() == 'w' || Reg64.back() == 'b') {
+   878:       Reg64 = Reg64.substr(0, Reg64.size() - 1);
+   879:     }
+   880:     if (getTargetOpts().FeatureMap.lookup(("reserve-" + Reg64).str()))
+   881:       return true;
+   882: 
+   883:     // Check if the register is a 32-bit register the backend can handle.
+   884:     return X86TargetInfo::validateGlobalRegisterVariable(RegName, RegSize,
+   885:                                                          HasSizeMismatch);
+   886:   }
+--- match 3, source line 884 ---
+   876:     StringRef Reg64 = RegName;
+   877:     if (Reg64.back() == 'd' || Reg64.back() == 'w' || Reg64.back() == 'b') {
+   878:       Reg64 = Reg64.substr(0, Reg64.size() - 1);
+   879:     }
+   880:     if (getTargetOpts().FeatureMap.lookup(("reserve-" + Reg64).str()))
+   881:       return true;
+   882: 
+   883:     // Check if the register is a 32-bit register the backend can handle.
+   884:     return X86TargetInfo::validateGlobalRegisterVariable(RegName, RegSize,
+   885:                                                          HasSizeMismatch);
+   886:   }
+   887:   void setMaxAtomicWidth() override {
+   888:     if (hasFeature("cx16"))
+   889:       MaxAtomicInlineWidth = 128;
+   890:   }
+   891: 
+   892:   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+   893: 
+   894:   bool hasBitIntType() const override { return true; }
+   895:   size_t getMaxBitIntWidth() const override {
+   896:     return llvm::IntegerType::MAX_INT_BITS;
+   897:   }
+   898: 
+   899:   void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
+   900:               const TargetInfo *Aux) override {
+   901:     TargetInfo::adjust(Diags, Opts, Aux);
+   902:     IsOpenCL = Opts.OpenCL;
+   903:   }
+
+===== SYMBOL validateOperandSize (3 matches) =====
+--- match 1, source line 344 ---
+   336: 
+   337:   bool
+   338:   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const override {
+   339:     if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
+   340:       return true;
+   341:     return TargetInfo::checkCFProtectionBranchSupported(Diags);
+   342:   };
+   343: 
+   344:   virtual bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   345:                                    StringRef Constraint, unsigned Size) const;
+   346: 
+   347:   std::string convertConstraint(const char *&Constraint) const override;
+   348:   std::string_view getClobbers() const override {
+   349:     return "~{dirflag},~{fpsr},~{flags}";
+   350:   }
+   351: 
+   352:   StringRef getConstraintRegister(StringRef Constraint,
+   353:                                   StringRef Expression) const override {
+   354:     StringRef::iterator I, E;
+   355:     for (I = Constraint.begin(), E = Constraint.end(); I != E; ++I) {
+   356:       if (isalpha(*I) || *I == '@')
+   357:         break;
+   358:     }
+   359:     if (I == E)
+   360:       return "";
+   361:     switch (*I) {
+   362:     // For the register constraints, return the matching register name
+   363:     case 'a':
+--- match 2, source line 551 ---
+   543:   int getEHDataRegisterNumber(unsigned RegNo) const override {
+   544:     if (RegNo == 0)
+   545:       return 0;
+   546:     if (RegNo == 1)
+   547:       return 2;
+   548:     return -1;
+   549:   }
+   550: 
+   551:   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   552:                            StringRef Constraint, unsigned Size) const override {
+   553:     switch (Constraint[0]) {
+   554:     default:
+   555:       break;
+   556:     case 'R':
+   557:     case 'q':
+   558:     case 'Q':
+   559:     case 'a':
+   560:     case 'b':
+   561:     case 'c':
+   562:     case 'd':
+   563:     case 'S':
+   564:     case 'D':
+   565:       return Size <= 32;
+   566:     case 'A':
+   567:       return Size <= 64;
+   568:     }
+   569: 
+   570:     return X86TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
+   571:   }
+--- match 3, source line 570 ---
+   562:     case 'd':
+   563:     case 'S':
+   564:     case 'D':
+   565:       return Size <= 32;
+   566:     case 'A':
+   567:       return Size <= 64;
+   568:     }
+   569: 
+   570:     return X86TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
+   571:   }
+   572: 
+   573:   void setMaxAtomicWidth() override {
+   574:     if (hasFeature("cx8"))
+   575:       MaxAtomicInlineWidth = 64;
+   576:   }
+   577: 
+   578:   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+   579: 
+   580:   bool hasBitIntType() const override { return true; }
+   581:   size_t getMaxBitIntWidth() const override {
+   582:     return llvm::IntegerType::MAX_INT_BITS;
+   583:   }
+   584: };
+   585: 
+   586: class LLVM_LIBRARY_VISIBILITY NetBSDI386TargetInfo
+   587:     : public NetBSDTargetInfo<X86_32TargetInfo> {
+   588: public:
+   589:   NetBSDI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+
+
