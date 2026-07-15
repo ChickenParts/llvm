@@ -1,0 +1,899 @@
+===== clang/include/clang/Options/Options.td (10041 lines) =====
+---
+  5338: def mconsole : Joined<["-"], "mconsole">, Group<m_Group>;
+  5339: def mwindows : Joined<["-"], "mwindows">, Group<m_Group>;
+  5340: def mdll : Joined<["-"], "mdll">, Group<m_Group>;
+  5341: def municode : Joined<["-"], "municode">, Group<m_Group>;
+  5342: def mthreads : Joined<["-"], "mthreads">, Group<m_Group>;
+  5343: def marm64x : Joined<["-"], "marm64x">, Group<m_Group>,
+  5344:   Visibility<[ClangOption, CLOption]>,
+  5345:   HelpText<"Link as a hybrid ARM64X image">;
+  5346: def mguard_EQ : Joined<["-"], "mguard=">, Group<m_Group>,
+  5347:   HelpText<"Enable or disable Control Flow Guard checks and guard tables emission">,
+  5348:   Values<"none,cf,cf-nochecks">;
+  5349: def mmcu_EQ : Joined<["-"], "mmcu=">, Group<m_Group>;
+  5350: def mmemory_model_EQ : Joined<["-"], "mmemory-model=">, Group<m_Group>,
+  5351:   Visibility<[ClangOption, CC1Option]>,
+  5352:   HelpText<"Select IA-16 segmented memory model (tiny, small, medium, compact, large)">,
+  5353:   Values<"tiny,small,medium,compact,large">,
+  5354:   MarshallingInfoString<TargetOpts<"IA16MemoryModel">, [{"small"}]>;
+  5355: def msim : Flag<["-"], "msim">, Group<m_Group>;
+  5356: def mfix_and_continue : Flag<["-"], "mfix-and-continue">, Group<clang_ignored_m_Group>;
+  5357: def mieee_fp : Flag<["-"], "mieee-fp">, Group<clang_ignored_m_Group>;
+  5358: def minline_all_stringops : Flag<["-"], "minline-all-stringops">, Group<clang_ignored_m_Group>;
+  5359: def mno_inline_all_stringops : Flag<["-"], "mno-inline-all-stringops">, Group<clang_ignored_m_Group>;
+  5360: } // let Flags = [TargetSpecific]
+  5361: def malign_double : Flag<["-"], "malign-double">, Group<m_Group>,
+  5362:   Visibility<[ClangOption, CC1Option]>,
+  5363:   HelpText<"Align doubles to two words in structs (x86 only)">,
+  5364:   MarshallingInfoFlag<LangOpts<"AlignDouble">>;
+  5365: let Flags = [TargetSpecific] in {
+  5366: def mfloat_abi_EQ : Joined<["-"], "mfloat-abi=">, Group<m_Group>, Values<"soft,softfp,hard">;
+  5367: def mfpmath_EQ : Joined<["-"], "mfpmath=">, Group<m_Group>;
+  5368: def mfpu_EQ : Joined<["-"], "mfpu=">, Group<m_Group>;
+  5369: def mhwdiv_EQ : Joined<["-"], "mhwdiv=">, Group<m_Group>;
+  5370: def mhwmult_EQ : Joined<["-"], "mhwmult=">, Group<m_Group>;
+  5371: } // let Flags = [TargetSpecific]
+  5372: def mglobal_merge : Flag<["-"], "mglobal-merge">, Group<m_Group>,
+  5373:   Visibility<[ClangOption, CC1Option]>,
+  5374:   HelpText<"Enable merging of globals">;
+  5375: let Flags = [TargetSpecific] in {
+  5376: def mhard_float : Flag<["-"], "mhard-float">, Group<m_Group>;
+  5377: def mios_version_min_EQ : Joined<["-"], "mios-version-min=">,
+  5378:   Group<m_Group>, HelpText<"Set iOS deployment target">;
+  5379: def : Joined<["-"], "miphoneos-version-min=">,
+  5380:   Group<m_Group>, Alias<mios_version_min_EQ>;
+  5381: def mios_simulator_version_min_EQ : Joined<["-"], "mios-simulator-version-min=">, Group<m_Group>;
+  5382: def : Joined<["-"], "miphonesimulator-version-min=">, Alias<mios_simulator_version_min_EQ>;
+  5383: def mkernel : Flag<["-"], "mkernel">, Group<m_Group>;
+  5384: def mlinker_version_EQ : Joined<["-"], "mlinker-version=">, Group<m_Group>,
+  5385:   Flags<[NoXarchOption]>;
+  5386: } // let Flags = [TargetSpecific]
+  5387: def mllvm : Separate<["-"], "mllvm">,
+  5388:   Visibility<[ClangOption, CC1Option, CC1AsOption, CLOption, DXCOption, FC1Option, FlangOption]>,
+  5389:   HelpText<"Additional arguments to forward to LLVM's option processing">,
+  5390:   MarshallingInfoStringVector<FrontendOpts<"LLVMArgs">>;
+  5391: def : Joined<["-"], "mllvm=">,
+  5392:   Visibility<[ClangOption, CLOption, DXCOption, FlangOption]>, Alias<mllvm>,
+  5393:   HelpText<"Alias for -mllvm">, MetaVarName<"<arg>">;
+  5394: def mmlir : Separate<["-"], "mmlir">,
+  5395:   Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  5396:   HelpText<"Additional arguments to forward to MLIR's option processing">,
+  5397:   MarshallingInfoStringVector<FrontendOpts<"MLIRArgs">>;
+  5398: def ffuchsia_api_level_EQ : Joined<["-"], "ffuchsia-api-level=">,
+  5399:   Group<m_Group>, Visibility<[ClangOption, CC1Option]>,
+  5400:   HelpText<"Set Fuchsia API level">,
+  5401:   MarshallingInfoInt<LangOpts<"FuchsiaAPILevel">>;
+  5402: def mmacos_version_min_EQ : Joined<["-"], "mmacos-version-min=">,
+  5403:   Visibility<[ClangOption, CC1Option, FlangOption]>,
+  5404:   Group<m_Group>, HelpText<"Set macOS deployment target">;
+
+===== clang/lib/Driver/ToolChains/Arch/X86.cpp (420 lines) =====
+---
+    65:           << join(ValidArchs, ", ");
+    66:     }
+    67:     return std::string(CPU);
+    68:   }
+    69: 
+    70:   // Select the default CPU if none was given (or detection failed).
+    71: 
+    72:   if (!Triple.isX86())
+    73:     return ""; // This routine is only handling x86 targets.
+    74: 
+    75:   // Handle IA-16 (16-bit x86) targets. Infer CPU from the arch component of
+    76:   // the triple string; everything else defaults to 8086.
+    77:   if (Triple.getArch() == llvm::Triple::ia16) {
+    78:     StringRef ArchName = Triple.getArchName();
+    79:     if (ArchName == "i80186")
+    80:       return "80186";
+    81:     if (ArchName == "i80286")
+    82:       return "80286";
+    83:     if (ArchName == "v20")
+    84:       return "v20";
+    85:     if (ArchName == "v30")
+    86:       return "v30";
+    87:     // ia16, i8086, or anything else → baseline 8086.
+    88:     return "8086";
+    89:   }
+    90: 
+    91:   bool Is64Bit = Triple.getArch() == llvm::Triple::x86_64;
+    92: 
+    93:   // FIXME: Need target hooks.
+    94:   if (Triple.isOSDarwin()) {
+    95:     if (Triple.getArchName() == "x86_64h")
+    96:       return "core-avx2";
+    97:     // macosx10.12 drops support for all pre-Penryn Macs.
+    98:     // Simulators can still run on 10.11 though, like Xcode.
+    99:     if (Triple.isMacOSX() && !Triple.isOSVersionLT(10, 12))
+   100:       return "penryn";
+   101: 
+   102:     if (Triple.isDriverKit())
+   103:       return "nehalem";
+   104: 
+   105:     // The oldest x86_64 Macs have core2/Merom; the oldest x86 Macs have Yonah.
+   106:     return Is64Bit ? "core2" : "yonah";
+   107:   }
+   108: 
+   109:   // Set up default CPU name for PS4/PS5 compilers.
+   110:   if (Triple.isPS4())
+   111:     return "btver2";
+   112:   if (Triple.isPS5())
+   113:     return "znver2";
+   114: 
+   115:   // On Android use targets compatible with gcc
+   116:   if (Triple.isAndroid())
+   117:     return Is64Bit ? "x86-64" : "i686";
+   118: 
+   119:   // Everything else goes to x86-64 in 64-bit mode.
+   120:   if (Is64Bit)
+   121:     return "x86-64";
+   122: 
+   123:   switch (Triple.getOS()) {
+   124:   case llvm::Triple::NetBSD:
+   125:     return "i486";
+   126:   case llvm::Triple::Haiku:
+   127:   case llvm::Triple::OpenBSD:
+   128:     return "i586";
+   129:   case llvm::Triple::FreeBSD:
+   130:     return "i686";
+   131:   default:
+   132:     // Fallback to p4.
+   133:     return "pentium4";
+   134:   }
+   135: }
+   136: 
+   137: void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
+
+===== clang/lib/Driver/ToolChains/Clang.cpp (9599 lines) =====
+---
+  1574:     break;
+  1575: 
+  1576:   case llvm::Triple::sparc:
+  1577:   case llvm::Triple::sparcel:
+  1578:   case llvm::Triple::sparcv9:
+  1579:     AddSparcTargetArgs(Args, CmdArgs);
+  1580:     break;
+  1581: 
+  1582:   case llvm::Triple::systemz:
+  1583:     AddSystemZTargetArgs(Args, CmdArgs);
+  1584:     break;
+  1585: 
+  1586:   case llvm::Triple::ia16:
+  1587:     // Forward -mmemory-model= to cc1 for IA-16 targets.
+  1588:     if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ))
+  1589:       A->render(Args, CmdArgs);
+  1590:     break;
+  1591: 
+  1592:   case llvm::Triple::x86:
+  1593:   case llvm::Triple::x86_64:
+  1594:     AddX86TargetArgs(Args, CmdArgs);
+  1595:     break;
+  1596: 
+  1597:   case llvm::Triple::lanai:
+  1598:     AddLanaiTargetArgs(Args, CmdArgs);
+  1599:     break;
+  1600: 
+  1601:   case llvm::Triple::hexagon:
+  1602:     AddHexagonTargetArgs(Args, CmdArgs);
+  1603:     break;
+  1604: 
+  1605:   case llvm::Triple::wasm32:
+  1606:   case llvm::Triple::wasm64:
+  1607:     AddWebAssemblyTargetArgs(Args, CmdArgs);
+  1608:     break;
+  1609: 
+  1610:   case llvm::Triple::ve:
+  1611:     AddVETargetArgs(Args, CmdArgs);
+  1612:     break;
+  1613:   }
+  1614: }
+  1615: 
+  1616: namespace {
+  1617: void RenderAArch64ABI(const llvm::Triple &Triple, const ArgList &Args,
+  1618:                       ArgStringList &CmdArgs) {
+  1619:   const char *ABIName = nullptr;
+  1620:   if (Arg *A = Args.getLastArg(options::OPT_mabi_EQ))
+  1621:     ABIName = A->getValue();
+  1622:   else if (Triple.isOSDarwin())
+  1623:     ABIName = "darwinpcs";
+  1624:   // TODO: we probably want to have some target hook here.
+  1625:   else if (Triple.isOSLinux() &&
+  1626:            Triple.getEnvironment() == llvm::Triple::PAuthTest)
+  1627:     ABIName = "pauthtest";
+  1628:   else
+  1629:     ABIName = "aapcs";
+  1630: 
+  1631:   CmdArgs.push_back("-target-abi");
+  1632:   CmdArgs.push_back(ABIName);
+  1633: }
+  1634: }
+  1635: 
+  1636: void Clang::AddAArch64TargetArgs(const ArgList &Args,
+  1637:                                  ArgStringList &CmdArgs) const {
+  1638:   const llvm::Triple &Triple = getToolChain().getEffectiveTriple();
+
+===== clang/lib/Basic/Targets/X86.h (1292 lines) =====
+---
+    16: #include "OSTargets.h"
+    17: #include "clang/Basic/BitmaskEnum.h"
+    18: #include "clang/Basic/TargetInfo.h"
+    19: #include "clang/Basic/TargetOptions.h"
+    20: #include "llvm/Support/Compiler.h"
+    21: #include "llvm/TargetParser/Triple.h"
+    22: #include "llvm/TargetParser/X86TargetParser.h"
+    23: #include <optional>
+    24: 
+    25: namespace clang {
+    26: namespace targets {
+    27: 
+    28: static const unsigned X86AddrSpaceMap[] = {
+    29:     0,   // Default
+    30:     0,   // opencl_global
+    31:     0,   // opencl_local
+    32:     0,   // opencl_constant
+    33:     0,   // opencl_private
+    34:     0,   // opencl_generic
+    35:     0,   // opencl_global_device
+    36:     0,   // opencl_global_host
+    37:     0,   // cuda_device
+    38:     0,   // cuda_constant
+    39:     0,   // cuda_shared
+    40:     0,   // sycl_global
+    41:     0,   // sycl_global_device
+    42:     0,   // sycl_global_host
+    43:     0,   // sycl_local
+    44:     0,   // sycl_private
+    45:     270, // ptr32_sptr
+    46:     271, // ptr32_uptr
+    47:     272, // ptr64
+    48:     0,   // hlsl_groupshared
+    49:     0,   // hlsl_constant
+    50:     0,   // hlsl_private
+    51:     0,   // hlsl_device
+    52:     0,   // hlsl_input
+    53:     0,   // hlsl_push_constant
+    54:     // Wasm address space values for this target are dummy values,
+    55:     // as it is only enabled for Wasm targets.
+    56:     20, // wasm_funcref
+    57: };
+    58: 
+    59: // Near data model (tiny/small/medium): default pointers are near (AS0, 16-bit)
+    60: static const unsigned IA16NearDataAddrSpaceMap[] = {
+    61:     0, // Default -> AS0 (near)
+    62:     0, // opencl_global
+    63:     0, // opencl_local
+    64:     0, // opencl_constant
+    65:     0, // opencl_private
+    66:     0, // opencl_generic
+    67:     0, // opencl_global_device
+    68:     0, // opencl_global_host
+    69:     0, // cuda_device
+    70:     0, // cuda_constant
+    71:     0, // cuda_shared
+    72:     0, // sycl_global
+    73:     0, // sycl_global_device
+    74:     0, // sycl_global_host
+    75:     0, // sycl_local
+    76:     0, // sycl_private
+    77:     0, // ptr32_sptr
+    78:     0, // ptr32_uptr
+    79:     0, // ptr64
+    80:     0, // hlsl_groupshared
+    81:     0, // hlsl_constant
+    82:     0, // hlsl_private
+    83:     0, // hlsl_device
+    84:     0, // hlsl_input
+    85:     0, // hlsl_push_constant
+    86:     0, // wasm_funcref
+    87: };
+    88: 
+    89: // Far data model (compact/large): default pointers are far (AS3, 32-bit seg:off)
+    90: static const unsigned IA16FarDataAddrSpaceMap[] = {
+    91:     3, // Default -> AS3 (far data)
+    92:     0, // opencl_global
+    93:     0, // opencl_local
+    94:     0, // opencl_constant
+    95:     0, // opencl_private
+    96:     0, // opencl_generic
+    97:     0, // opencl_global_device
+    98:     0, // opencl_global_host
+    99:     0, // cuda_device
+   100:     0, // cuda_constant
+   101:     0, // cuda_shared
+   102:     0, // sycl_global
+   103:     0, // sycl_global_device
+   104:     0, // sycl_global_host
+   105:     0, // sycl_local
+   106:     0, // sycl_private
+   107:     0, // ptr32_sptr
+   108:     0, // ptr32_uptr
+   109:     0, // ptr64
+   110:     0, // hlsl_groupshared
+   111:     0, // hlsl_constant
+   112:     0, // hlsl_private
+   113:     0, // hlsl_device
+   114:     0, // hlsl_input
+   115:     0, // hlsl_push_constant
+   116:     0, // wasm_funcref
+   117: };
+   118: 
+   119: // X86 target abstract base class; x86-32 and x86-64 are very close, so
+   120: // most of the implementation can be shared.
+   121: class LLVM_LIBRARY_VISIBILITY X86TargetInfo : public TargetInfo {
+   122: 
+   123:   enum X86SSEEnum {
+   124:     NoSSE,
+   125:     SSE1,
+   126:     SSE2,
+   127:     SSE3,
+   128:     SSSE3,
+   129:     SSE41,
+   130:     SSE42,
+   131:     AVX,
+   132:     AVX2,
+   133:     AVX512F
+   134:   } SSELevel = NoSSE;
+   135:   bool HasMMX = false;
+   136:   enum XOPEnum { NoXOP, SSE4A, FMA4, XOP } XOPLevel = NoXOP;
+   137:   enum AddrSpace { ptr32_sptr = 270, ptr32_uptr = 271, ptr64 = 272 };
+   138: 
+   139:   bool HasAES = false;
+   140:   bool HasVAES = false;
+   141:   bool HasPCLMUL = false;
+   142:   bool HasVPCLMULQDQ = false;
+   143:   bool HasGFNI = false;
+   144:   bool HasLZCNT = false;
+   145:   bool HasRDRND = false;
+   146:   bool HasFSGSBASE = false;
+   147:   bool HasBMI = false;
+   148:   bool HasBMI2 = false;
+   149:   bool HasPOPCNT = false;
+   150:   bool HasRTM = false;
+   151:   bool HasPRFCHW = false;
+   152:   bool HasRDSEED = false;
+   153:   bool HasADX = false;
+   154:   bool HasTBM = false;
+   155:   bool HasLWP = false;
+   156:   bool HasFMA = false;
+   157:   bool HasF16C = false;
+   158:   bool HasAVX10_1 = false;
+   159:   bool HasAVX10_2 = false;
+   160:   bool HasAVX512CD = false;
+   161:   bool HasAVX512VPOPCNTDQ = false;
+   162:   bool HasAVX512VNNI = false;
+   163:   bool HasAVX512FP16 = false;
+   164:   bool HasAVX512BF16 = false;
+   165:   bool HasAVX512DQ = false;
+   166:   bool HasAVX512BITALG = false;
+   167:   bool HasAVX512BW = false;
+   168:   bool HasAVX512VL = false;
+   169:   bool HasAVX512VBMI = false;
+   170:   bool HasAVX512VBMI2 = false;
+   171:   bool HasAVXIFMA = false;
+   172:   bool HasAVX512IFMA = false;
+   173:   bool HasAVX512VP2INTERSECT = false;
+   174:   bool HasSHA = false;
+   175:   bool HasSHA512 = false;
+   176:   bool HasSHSTK = false;
+   177:   bool HasSM3 = false;
+   178:   bool HasSGX = false;
+   179:   bool HasSM4 = false;
+   180:   bool HasCX8 = false;
+   181:   bool HasCX16 = false;
+   182:   bool HasFXSR = false;
+   183:   bool HasXSAVE = false;
+   184:   bool HasXSAVEOPT = false;
+   185:   bool HasXSAVEC = false;
+   186:   bool HasXSAVES = false;
+   187:   bool HasMWAITX = false;
+---
+   243: 
+   244: protected:
+   245:   llvm::X86::CPUKind CPU = llvm::X86::CK_None;
+   246: 
+   247:   enum FPMathKind { FP_Default, FP_SSE, FP_387 } FPMath = FP_Default;
+   248: 
+   249: public:
+   250:   X86TargetInfo(const llvm::Triple &Triple, const TargetOptions &)
+   251:       : TargetInfo(Triple) {
+   252:     BFloat16Width = BFloat16Align = 16;
+   253:     BFloat16Format = &llvm::APFloat::BFloat();
+   254:     LongDoubleFormat = &llvm::APFloat::x87DoubleExtended();
+   255:     AddrSpaceMap = &X86AddrSpaceMap;
+   256:     HasStrictFP = true;
+   257:     HasUnalignedAccess = true;
+   258: 
+   259:     bool IsWinCOFF =
+   260:         getTriple().isOSWindows() && getTriple().isOSBinFormatCOFF();
+   261:     if (IsWinCOFF)
+   262:       MaxVectorAlign = MaxTLSAlign = 8192u * getCharWidth();
+   263:   }
+   264: 
+   265:   const char *getLongDoubleMangling() const override {
+   266:     return LongDoubleFormat == &llvm::APFloat::IEEEquad() ? "g" : "e";
+   267:   }
+   268: 
+   269:   LangOptions::FPEvalMethodKind getFPEvalMethod() const override {
+   270:     // X87 evaluates with 80 bits "long double" precision.
+   271:     return SSELevel == NoSSE ? LangOptions::FPEvalMethodKind::FEM_Extended
+   272:                              : LangOptions::FPEvalMethodKind::FEM_Source;
+   273:   }
+   274: 
+   275:   // EvalMethod `source` is not supported for targets with `NoSSE` feature.
+   276:   bool supportSourceEvalMethod() const override { return SSELevel > NoSSE; }
+   277: 
+   278:   ArrayRef<const char *> getGCCRegNames() const override;
+   279: 
+   280:   ArrayRef<TargetInfo::GCCRegAlias> getGCCRegAliases() const override {
+   281:     return {};
+   282:   }
+   283: 
+   284:   ArrayRef<TargetInfo::AddlRegName> getGCCAddlRegNames() const override;
+   285: 
+   286:   bool isSPRegName(StringRef RegName) const override {
+   287:     return RegName == "esp" || RegName == "rsp";
+   288:   }
+   289: 
+   290:   bool supportsCpuSupports() const override { return true; }
+   291:   bool supportsCpuIs() const override { return true; }
+   292:   bool supportsCpuInit() const override { return true; }
+   293: 
+   294:   bool validateCpuSupports(StringRef FeatureStr) const override;
+   295: 
+   296:   bool validateCpuIs(StringRef FeatureStr) const override;
+   297: 
+   298:   bool validateCPUSpecificCPUDispatch(StringRef Name) const override;
+   299: 
+   300:   char CPUSpecificManglingCharacter(StringRef Name) const override;
+   301: 
+   302:   void getCPUSpecificCPUDispatchFeatures(
+   303:       StringRef Name,
+   304:       llvm::SmallVectorImpl<StringRef> &Features) const override;
+   305: 
+---
+   433: 
+   434:     // Allow 32-bit only CPUs regardless of 64-bit mode unlike isValidCPUName.
+   435:     // NOTE: gcc rejects 32-bit mtune CPUs in 64-bit mode. But being lenient
+   436:     // since mtune was ignored by clang for so long.
+   437:     return llvm::X86::parseTuneCPU(Name) != llvm::X86::CK_None;
+   438:   }
+   439: 
+   440:   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+   441:   void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override;
+   442: 
+   443:   bool setCPU(const std::string &Name) override {
+   444:     bool Only64Bit = getTriple().getArch() != llvm::Triple::x86 &&
+   445:                      getTriple().getArch() != llvm::Triple::ia16;
+   446:     CPU = llvm::X86::parseArchX86(Name, Only64Bit);
+   447:     return CPU != llvm::X86::CK_None;
+   448:   }
+   449: 
+   450:   llvm::APInt getFMVPriority(ArrayRef<StringRef> Features) const override;
+   451: 
+   452:   bool setFPMath(StringRef Name) override;
+   453: 
+   454:   bool supportsExtendIntArgs() const override {
+   455:     return getTriple().getArch() != llvm::Triple::x86;
+   456:   }
+   457: 
+   458:   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+   459:     // Most of the non-ARM calling conventions are i386 conventions.
+   460:     switch (CC) {
+   461:     case CC_X86ThisCall:
+   462:     case CC_X86FastCall:
+   463:     case CC_X86StdCall:
+   464:     case CC_X86VectorCall:
+   465:     case CC_X86RegCall:
+   466:     case CC_C:
+   467:     case CC_PreserveMost:
+   468:     case CC_Swift:
+   469:     case CC_X86Pascal:
+   470:     case CC_X86WatCall:
+   471:     case CC_IntelOclBicc:
+   472:       return CCCR_OK;
+   473:     case CC_SwiftAsync:
+   474:       return CCCR_Error;
+   475:     case CC_DeviceKernel:
+   476:       return IsOpenCL ? CCCR_OK : CCCR_Warning;
+   477:     default:
+   478:       return CCCR_Warning;
+   479:     }
+   480:   }
+   481: 
+   482:   bool checkArithmeticFenceSupported() const override { return true; }
+   483: 
+   484:   CallingConv getDefaultCallingConv() const override {
+   485:     return CC_C;
+   486:   }
+   487: 
+   488:   bool hasSjLjLowering() const override { return true; }
+   489: 
+   490:   void setSupportedOpenCLOpts() override { supportAllOpenCLOpts(); }
+   491: 
+   492:   uint64_t getPointerWidthV(LangAS AS) const override {
+   493:     unsigned TargetAddrSpace = getTargetAddressSpace(AS);
+   494:     if (TargetAddrSpace == ptr32_sptr || TargetAddrSpace == ptr32_uptr)
+   495:       return 32;
+   496:     if (TargetAddrSpace == ptr64)
+   497:       return 64;
+   498:     return PointerWidth;
+   499:   }
+   500: 
+   501:   uint64_t getPointerAlignV(LangAS AddrSpace) const override {
+   502:     return getPointerWidthV(AddrSpace);
+   503:   }
+   504:   void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
+   505:               const TargetInfo *Aux) override {
+   506:     TargetInfo::adjust(Diags, Opts, Aux);
+   507:     IsOpenCL = Opts.OpenCL;
+   508:   }
+   509: 
+   510: private:
+   511:   bool IsOpenCL = false;
+   512: };
+   513: 
+   514: // X86-32 generic target
+   515: class LLVM_LIBRARY_VISIBILITY X86_32TargetInfo : public X86TargetInfo {
+   516: public:
+   517:   X86_32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+   518:       : X86TargetInfo(Triple, Opts) {
+   519:     DoubleAlign = LongLongAlign = 32;
+   520:     LongDoubleWidth = 96;
+   521:     LongDoubleAlign = 32;
+   522:     SuitableAlign = 128;
+   523:     resetDataLayout();
+   524:     SizeType = UnsignedInt;
+   525:     PtrDiffType = SignedInt;
+   526:     IntPtrType = SignedInt;
+   527:     RegParmMax = 3;
+   528: 
+   529:     // Use fpret for all types.
+   530:     RealTypeUsesObjCFPRetMask =
+   531:         (unsigned)(FloatModeKind::Float | FloatModeKind::Double |
+   532:                    FloatModeKind::LongDouble);
+   533: 
+   534:     // x86-32 has atomics up to 8 bytes
+   535:     MaxAtomicPromoteWidth = 64;
+   536:     MaxAtomicInlineWidth = 32;
+   537:   }
+   538: 
+   539:   BuiltinVaListKind getBuiltinVaListKind() const override {
+   540:     return TargetInfo::CharPtrBuiltinVaList;
+   541:   }
+   542: 
+   543:   int getEHDataRegisterNumber(unsigned RegNo) const override {
+   544:     if (RegNo == 0)
+   545:       return 0;
+   546:     if (RegNo == 1)
+   547:       return 2;
+   548:     return -1;
+   549:   }
+   550: 
+   551:   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+   552:                            StringRef Constraint, unsigned Size) const override {
+---
+  1154: };
+  1155: 
+  1156: // x86_64 OHOS target
+  1157: class LLVM_LIBRARY_VISIBILITY OHOSX86_64TargetInfo
+  1158:     : public OHOSTargetInfo<X86_64TargetInfo> {
+  1159: public:
+  1160:   OHOSX86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+  1161:       : OHOSTargetInfo<X86_64TargetInfo>(Triple, Opts) {
+  1162:     LongDoubleFormat = &llvm::APFloat::IEEEquad();
+  1163:   }
+  1164: };
+  1165: // IA-16 generic target (8086/80186/80286)
+  1166: class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
+  1167:   std::string IA16MemModel;
+  1168: 
+  1169: public:
+  1170:   IA16TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+  1171:       : X86TargetInfo(Triple, Opts) {
+  1172:     IntWidth = IntAlign = 16;
+  1173:     LongWidth = 32;
+  1174:     LongAlign = 16;  // 2-byte aligned on 16-bit target (matches data layout i32:16:32)
+  1175:     LongLongWidth = 64;
+  1176:     LongLongAlign = 16;  // 2-byte aligned
+  1177:     FloatWidth = 32;
+  1178:     FloatAlign = 16;  // 2-byte aligned
+  1179:     DoubleWidth = 64;
+  1180:     DoubleAlign = 16;  // 2-byte aligned
+  1181:     LongDoubleWidth = 64;
+  1182:     LongDoubleAlign = 16;  // 2-byte aligned
+  1183:     LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+  1184:     SuitableAlign = 16;
+  1185:     PointerWidth = PointerAlign = 16;
+  1186:     SizeType = UnsignedInt;
+  1187:     PtrDiffType = SignedInt;
+  1188:     IntPtrType = SignedInt;
+  1189: 
+  1190:     // Select address space map based on -mmemory-model= flag.
+  1191:     // compact/large models use far (32-bit seg:off) data pointers by default.
+  1192:     IA16MemModel = Opts.IA16MemoryModel;
+  1193:     if (IA16MemModel.empty())
+  1194:       IA16MemModel = "small";
+  1195:     StringRef MemModel = IA16MemModel;
+  1196:     if (MemModel == "compact" || MemModel == "large") {
+  1197:       AddrSpaceMap = &IA16FarDataAddrSpaceMap;
+  1198:       UseAddrSpaceMapMangling = true;
+  1199:       // Default data pointers are far (32-bit) in compact/large models.
+  1200:       PointerWidth = PointerAlign = 32;
+  1201:       // size_t and ptrdiff_t must cover the full far address space.
+  1202:       SizeType = UnsignedLong;
+  1203:       PtrDiffType = SignedLong;
+  1204:       IntPtrType = SignedLong;
+  1205:     } else {
+  1206:       AddrSpaceMap = &IA16NearDataAddrSpaceMap;
+  1207:     }
+  1208: 
+  1209:     // Build per-model DataLayout string.
+  1210:     // The memory model determines default pointer sizes:
+  1211:     //   tiny/small: p:16:16, p1:16:16 (near data, near code)
+  1212:     //   medium:     p:16:16, p1:32:32 (near data, far code)
+  1213:     //   compact:    p:32:32, p1:16:16 (far data, near code)
+  1214:     //   large:      p:32:32, p1:32:32 (far data, far code)
+  1215:     {
+  1216:       bool FarData = (IA16MemModel == "compact" || IA16MemModel == "large");
+  1217:       bool FarCode = (IA16MemModel == "medium" || IA16MemModel == "large");
+  1218: 
+  1219:       std::string DL = "e-m:e";
+  1220:       DL += FarData ? "-p:32:32" : "-p:16:16";
+  1221:       DL += FarCode ? "-p1:32:32" : "-p1:16:16";
+  1222:       DL += "-p2:16:16-p3:32:32-p4:32:32-p5:16:16-p6:32:32";
+  1223:       DL += "-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64";
+  1224:       DL += "-f32:16:32-f64:16:64-a:0:16-n8:16-S16";
+  1225:       resetDataLayout(DL);
+  1226:     }
+  1227:     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;
+  1228:     WCharType = SignedInt;
+  1229:   }
+  1230: 
+  1231:   StringRef getABI() const override { return IA16MemModel; }
+  1232: 
+  1233:   void getTargetDefines(const LangOptions &Opts,
+  1234:                         MacroBuilder &Builder) const override;
+  1235:   bool isValidCPUName(StringRef Name) const override;
+  1236:   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  1237:   bool setCPU(const std::string &Name) override {
+  1238:     // IA-16 CPU names (8086, 80186, etc.) are not in the standard X86
+  1239:     // Processors table. Validate against our own list.
+  1240:     return isValidCPUName(Name);
+  1241:   }
+  1242:   bool initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
+  1243:                       StringRef CPU,
+  1244:                       const std::vector<std::string> &FeaturesVec)
+  1245:       const override {
+  1246:     // Always inject 16-bit mode features for IA-16 targets so that
+  1247:     // per-function subtargets get the correct mode.
+  1248:     std::vector<std::string> UpdatedFeatures(FeaturesVec.begin(),
+  1249:                                              FeaturesVec.end());
+  1250:     UpdatedFeatures.push_back("+16bit-mode");
+  1251:     UpdatedFeatures.push_back("-32bit-mode");
+  1252:     UpdatedFeatures.push_back("-64bit-mode");
+  1253:     // Pass empty CPU to parent — IA-16 CPU names aren't in the X86
+  1254:     // Processors table. The 16-bit mode features are injected above.
+  1255:     return X86TargetInfo::initFeatureMap(Features, Diags, /*CPU=*/"",
+  1256:                                          UpdatedFeatures);
+  1257:   }
+  1258:   BuiltinVaListKind getBuiltinVaListKind() const override {
+  1259:     return TargetInfo::CharPtrBuiltinVaList;
+  1260:   }
+  1261:   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+  1262:     // IA-16 has its own dispatch for cdecl/pascal/stdcall/watcall in the
+  1263:     // backend.  The X86 32-bit fastcall ABI (ECX/EDX) has no IA-16
+  1264:     // analogue — the backend silently falls through to cdecl, which is a
+  1265:     // silent ABI mismatch with caller-side Watcom code.  Diagnose so users
+  1266:     // pick __watcall instead.
+  1267:     if (CC == CC_X86FastCall)
+  1268:       return CCCR_Warning;
+  1269:     if (CC == CC_X86VectorCall || CC == CC_X86RegCall)
+  1270:       return CCCR_Warning;
+  1271:     return X86TargetInfo::checkCallingConvention(CC);
+  1272:   }
+  1273:   uint64_t getPointerWidthV(LangAS AS) const override {
+  1274:     unsigned TargetAS = getTargetAddressSpace(AS);
+  1275:     // Far pointer address spaces (AS3=far data, AS6=far code) are 32-bit.
+  1276:     if (TargetAS == 3 || TargetAS == 6)
+  1277:       return 32;
+  1278:     // Huge pointers (AS4) are also 32-bit.
+  1279:     if (TargetAS == 4)
+  1280:       return 32;
+  1281:     return PointerWidth; // 16 for default/near
+  1282:   }
+  1283:   uint64_t getPointerAlignV(LangAS AS) const override {
+  1284:     return getPointerWidthV(AS);
+  1285:   }
+  1286:   llvm::SmallVector<Builtin::InfosShard>
+  1287:   getTargetBuiltins() const override;
+  1288: };
+  1289: 
+  1290: } // namespace targets
+  1291: } // namespace clang
+  1292: #endif // LLVM_CLANG_LIB_BASIC_TARGETS_X86_H
+
+===== clang/lib/Basic/Targets/X86.cpp (1959 lines) =====
+---
+  1846: X86_64TargetInfo::getTargetBuiltins() const {
+  1847:   return {
+  1848:       {&X86::BuiltinStrings, X86::BuiltinInfos},
+  1849:       {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
+  1850:       {&X86_64::BuiltinStrings, X86_64::BuiltinInfos},
+  1851:       {&X86_64::BuiltinStrings, X86_64::PrefixedBuiltinInfos,
+  1852:        "__builtin_ia32_"},
+  1853:   };
+  1854: }
+  1855: 
+  1856: // IA-16 target implementation
+  1857: 
+  1858: void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
+  1859:                                        MacroBuilder &Builder) const {
+  1860:   X86TargetInfo::getTargetDefines(Opts, Builder);
+  1861:   Builder.defineMacro("__ia16__");
+  1862:   Builder.defineMacro("__IA16__");
+  1863:   Builder.defineMacro("__8086__");
+  1864: 
+  1865:   // Memory model macros based on -mmemory-model= flag
+  1866:   StringRef MemModel = getTargetOpts().IA16MemoryModel;
+  1867:   if (MemModel.empty() || MemModel == "small")
+  1868:     MemModel = "small";
+  1869: 
+  1870:   bool FarCode = false;
+  1871:   bool FarData = false;
+  1872: 
+  1873:   if (MemModel == "tiny") {
+  1874:     Builder.defineMacro("__TINY__");
+  1875:   } else if (MemModel == "small") {
+  1876:     Builder.defineMacro("__SMALL__");
+  1877:   } else if (MemModel == "medium") {
+  1878:     Builder.defineMacro("__MEDIUM__");
+  1879:     FarCode = true;
+  1880:   } else if (MemModel == "compact") {
+  1881:     Builder.defineMacro("__COMPACT__");
+  1882:     FarData = true;
+  1883:   } else if (MemModel == "large") {
+  1884:     Builder.defineMacro("__LARGE__");
+  1885:     FarCode = true;
+  1886:     FarData = true;
+  1887:   } else {
+  1888:     // Unknown model, default to small
+  1889:     Builder.defineMacro("__SMALL__");
+  1890:   }
+  1891: 
+  1892:   // Code pointer size macros
+  1893:   if (FarCode)
+  1894:     Builder.defineMacro("__FAR_CODE__");
+  1895:   else
+  1896:     Builder.defineMacro("__NEAR_CODE__");
+  1897: 
+  1898:   // Data pointer size macros
+  1899:   if (FarData)
+  1900:     Builder.defineMacro("__FAR_DATA__");
+  1901:   else
+  1902:     Builder.defineMacro("__NEAR_DATA__");
+  1903: 
+  1904:   // Near/far pointer qualifiers — map to address spaces.
+  1905:   // __far for data pointers = AS3 (32-bit segment:offset)
+  1906:   // __near for data pointers = AS2 (16-bit offset only)
+  1907:   // TODO: __far on function pointers should be AS6, not AS3.
+  1908:   // Full Sema integration needed for proper data/code AS selection.
+  1909:   Builder.defineMacro("__far", "__attribute__((address_space(3)))");
+  1910:   Builder.defineMacro("__near", "__attribute__((address_space(2)))");
+  1911:   Builder.defineMacro("far", "__far");
+  1912:   Builder.defineMacro("_far", "__far");
+  1913:   Builder.defineMacro("near", "__near");
+  1914:   Builder.defineMacro("_near", "__near");
+  1915: 
+  1916:   // __huge for data pointers = AS4 (32-bit normalized segment:offset)
+  1917:   // Huge pointers normalize: offset is kept in 0..0xF range, segment is
+  1918:   // adjusted so that (seg << 4) + off == linear address.
+  1919:   // MVP: arithmetic and comparison treated same as far pointers (no
+  1920:   // automatic normalization). Correct only for already-normalized pointers.
+  1921:   Builder.defineMacro("__huge", "__attribute__((address_space(4)))");
+  1922:   Builder.defineMacro("_huge", "__huge");
+  1923:   Builder.defineMacro("huge", "__huge");
+  1924: 
+  1925:   // Watcom/Borland-compatible far pointer construction/decomposition macros.
+  1926:   // MK_FP(seg, off) returns void __far * (Watcom compat).
+  1927:   // FP_SEG/FP_OFF extract segment/offset from a far pointer.
+  1928:   Builder.defineMacro("MK_FP(s,o)",
+  1929:       "((void __far *)(unsigned long)__builtin_ia16_mkfp((s),(o)))");
+  1930:   Builder.defineMacro("FP_SEG(p)",
+  1931:       "__builtin_ia16_segment((unsigned int)(unsigned long)(p))");
+  1932:   Builder.defineMacro("FP_OFF(p)",
+  1933:       "__builtin_ia16_offset((unsigned int)(unsigned long)(p))");
+  1934: }
+  1935: 
+  1936: bool IA16TargetInfo::isValidCPUName(StringRef Name) const {
+  1937:   return llvm::StringSwitch<bool>(Name)
+  1938:       .Case("8086", true)
+  1939:       .Case("80186", true)
+  1940:       .Case("80286", true)
+  1941:       .Case("v20", true)
+  1942:       .Case("v30", true)
+  1943:       .Case("80386", true)
+  1944:       .Case("80486", true)
+  1945:       .Default(false);
+  1946: }
+  1947: 
+  1948: void IA16TargetInfo::fillValidCPUList(
+  1949:     SmallVectorImpl<StringRef> &Values) const {
+  1950:   Values.append({"8086", "80186", "80286", "v20", "v30", "80386", "80486"});
+  1951: }
+  1952: 
+  1953: llvm::SmallVector<Builtin::InfosShard>
+  1954: IA16TargetInfo::getTargetBuiltins() const {
+  1955:   return {
+  1956:       {&X86::BuiltinStrings, X86::BuiltinInfos},
+  1957:       {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
+  1958:   };
+  1959: }
+
+===== clang/lib/CodeGen/BackendUtil.cpp (1519 lines) =====
+---
+   503:   Options.MCOptions.PreserveAsmComments = CodeGenOpts.PreserveAsmComments;
+   504:   Options.MCOptions.Crel = CodeGenOpts.Crel;
+   505:   Options.MCOptions.RelocSectionSym = CodeGenOpts.getRelocSectionSym();
+   506:   Options.MCOptions.ImplicitMapSyms = CodeGenOpts.ImplicitMapSyms;
+   507:   Options.MCOptions.X86RelaxRelocations = CodeGenOpts.X86RelaxRelocations;
+   508:   Options.MCOptions.CompressDebugSections =
+   509:       CodeGenOpts.getCompressDebugSections();
+   510:   if (CodeGenOpts.OutputAsmVariant != 3) // 3 (default): not specified
+   511:     Options.MCOptions.OutputAsmVariant = CodeGenOpts.OutputAsmVariant;
+   512:   Options.MCOptions.ABIName = TargetOpts.ABI;
+   513:   // For IA-16, the memory model determines the DataLayout (pointer sizes).
+   514:   // Pass it as ABIName so the backend's computeDataLayout picks it up.
+   515:   if (llvm::Triple(TargetOpts.Triple).getArch() == llvm::Triple::ia16 &&
+   516:       Options.MCOptions.ABIName.empty())
+   517:     Options.MCOptions.ABIName = TargetOpts.IA16MemoryModel;
+   518:   for (const auto &Entry : HSOpts.UserEntries)
+   519:     if (!Entry.IsFramework &&
+   520:         (Entry.Group == frontend::IncludeDirGroup::Quoted ||
+   521:          Entry.Group == frontend::IncludeDirGroup::Angled ||
+   522:          Entry.Group == frontend::IncludeDirGroup::System))
+   523:       Options.MCOptions.IASSearchPaths.push_back(
+   524:           Entry.IgnoreSysRoot ? Entry.Path : HSOpts.Sysroot + Entry.Path);
+   525:   Options.MCOptions.Argv0 = CodeGenOpts.Argv0 ? CodeGenOpts.Argv0 : "";
+   526:   Options.MCOptions.CommandlineArgs = flattenClangCommandLine(
+   527:       CodeGenOpts.CommandLineArgs, CodeGenOpts.MainFileName);
+   528:   Options.MCOptions.AsSecureLogFile = CodeGenOpts.AsSecureLogFile;
+   529:   Options.MCOptions.PPCUseFullRegisterNames =
+   530:       CodeGenOpts.PPCUseFullRegisterNames;
+   531:   Options.MisExpect = CodeGenOpts.MisExpect;
+   532: 
+   533:   return true;
+   534: }
+   535: 
+   536: static std::optional<GCOVOptions>
+   537: getGCOVOptions(const CodeGenOptions &CodeGenOpts, const LangOptions &LangOpts) {
+   538:   if (CodeGenOpts.CoverageNotesFile.empty() &&
+   539:       CodeGenOpts.CoverageDataFile.empty())
+   540:     return std::nullopt;
+   541:   // Not using 'GCOVOptions::getDefault' allows us to avoid exiting if
+   542:   // LLVM's -default-gcov-version flag is set to something invalid.
+   543:   GCOVOptions Options;
+   544:   Options.EmitNotes = !CodeGenOpts.CoverageNotesFile.empty();
+   545:   Options.EmitData = !CodeGenOpts.CoverageDataFile.empty();
+   546:   llvm::copy(CodeGenOpts.CoverageVersion, std::begin(Options.Version));
+   547:   Options.NoRedZone = CodeGenOpts.DisableRedZone;
+   548:   Options.Filter = CodeGenOpts.ProfileFilterFiles;
+   549:   Options.Exclude = CodeGenOpts.ProfileExcludeFiles;
+   550:   Options.Atomic = CodeGenOpts.AtomicProfileUpdate;
+   551:   return Options;
+   552: }
+   553: 
+   554: static std::optional<InstrProfOptions>
+   555: getInstrProfOptions(const CodeGenOptions &CodeGenOpts,
+   556:                     const LangOptions &LangOpts) {
+   557:   if (!CodeGenOpts.hasProfileClangInstr())
+   558:     return std::nullopt;
+   559:   InstrProfOptions Options;
+   560:   Options.NoRedZone = CodeGenOpts.DisableRedZone;
+   561:   Options.InstrProfileOutput = CodeGenOpts.ContinuousProfileSync
+   562:                                    ? ("%c" + CodeGenOpts.InstrProfileOutput)
+   563:                                    : CodeGenOpts.InstrProfileOutput;
+   564:   Options.Atomic = CodeGenOpts.AtomicProfileUpdate;
+   565:   return Options;
+   566: }
+   567: 
+
