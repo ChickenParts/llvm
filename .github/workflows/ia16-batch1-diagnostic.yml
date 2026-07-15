@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ia16-core-runtime-diagnostic-${{ github.ref }}
@@ -23,13 +23,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: agent/ia16-diagnostics
           fetch-depth: 1
           show-progress: false
 
       - name: Apply exact source transformations
+        shell: bash
         run: |
-          python3 utils/ia16/apply_batch1.py
-          python3 utils/ia16/apply_batch2.py
+          set +e
+          {
+            python3 utils/ia16/apply_batch1.py
+            python3 utils/ia16/apply_batch2.py
+          } > ia16-codemod-diagnostic.txt 2>&1
+          status=$?
+          cat ia16-codemod-diagnostic.txt
+          if test "$status" -ne 0; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add ia16-codemod-diagnostic.txt
+            git commit -m 'chore(ia16): capture codemod failure [skip ci]'
+            git push origin HEAD:agent/ia16-diagnostics
+            exit "$status"
+          fi
+          rm ia16-codemod-diagnostic.txt
 
       - name: Install build dependencies
         run: |
