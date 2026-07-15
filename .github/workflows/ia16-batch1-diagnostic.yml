@@ -1,4 +1,4 @@
-name: IA-16 batch1 diagnostic
+name: IA-16 core and runtime diagnostic
 
 on:
   pull_request:
@@ -6,10 +6,15 @@ on:
     paths:
       - '.github/workflows/ia16-batch1-diagnostic.yml'
       - 'utils/ia16/apply_batch1.py'
+      - 'utils/ia16/apply_batch2.py'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ia16-core-runtime-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apply-build-test:
@@ -22,7 +27,9 @@ jobs:
           show-progress: false
 
       - name: Apply exact source transformations
-        run: python3 utils/ia16/apply_batch1.py
+        run: |
+          python3 utils/ia16/apply_batch1.py
+          python3 utils/ia16/apply_batch2.py
 
       - name: Install build dependencies
         run: |
@@ -31,7 +38,7 @@ jobs:
 
       - name: Configure focused X86 build
         run: |
-          cmake -S llvm -B build-batch1 -G Ninja \
+          cmake -S llvm -B build-ia16 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_ASSERTIONS=ON \
             -DLLVM_ENABLE_PROJECTS='clang;lld' \
@@ -39,10 +46,10 @@ jobs:
             -DLLVM_INCLUDE_TESTS=ON \
             -DLLVM_BUILD_TOOLS=ON
 
-      - name: Build affected backend and test tools
+      - name: Build affected compiler, linker and test tools
         run: |
-          cmake --build build-batch1 --target \
-            llc llvm-mc FileCheck not count
+          cmake --build build-ia16 --target \
+            clang llc lld llvm-mc llvm-nm llvm-ar FileCheck not count
 
       - name: Assemble every IA-16 compiler-rt builtin
         shell: bash
@@ -51,16 +58,78 @@ jobs:
           mkdir -p /tmp/ia16-builtins
           for source in compiler-rt/lib/builtins/ia16/*.S; do
             object="/tmp/ia16-builtins/$(basename "${source%.S}").o"
-            build-batch1/bin/llvm-mc -triple=ia16-none-elf -filetype=obj \
+            build-ia16/bin/llvm-mc -triple=ia16-none-elf -filetype=obj \
               "$source" -o "$object"
           done
 
       - name: Run focused IA-16 codegen tests
         run: |
-          build-batch1/bin/llvm-lit -sv \
+          build-ia16/bin/llvm-lit -sv \
             llvm/test/CodeGen/X86/ia16/pointer-register-class.ll \
+            llvm/test/CodeGen/X86/ia16/i64-return.ll \
             llvm/test/CodeGen/X86/ia16/no-scaled-index.ll \
             llvm/test/CodeGen/X86/ia16/no-base-index-pair.ll \
             llvm/test/CodeGen/X86/ia16/basic.ll \
             llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
             llvm/test/CodeGen/X86/ia16/no-mul64.ll
+
+      - name: Configure IA-16 compiler-rt builtins
+        run: |
+          cmake -S compiler-rt -B build-rt -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/build-ia16/bin/clang" \
+            -DCMAKE_ASM_COMPILER="$GITHUB_WORKSPACE/build-ia16/bin/clang" \
+            -DCMAKE_C_COMPILER_TARGET=ia16-none-elf \
+            -DCMAKE_ASM_COMPILER_TARGET=ia16-none-elf \
+            -DCMAKE_SYSTEM_NAME=Generic \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+            -DLLVM_CMAKE_DIR="$GITHUB_WORKSPACE/llvm/cmake/modules" \
+            -DCOMPILER_RT_BUILD_BUILTINS=ON \
+            -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+            -DCOMPILER_RT_BUILD_XRAY=OFF \
+            -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+            -DCOMPILER_RT_BUILD_PROFILE=OFF \
+            -DCOMPILER_RT_INCLUDE_TESTS=OFF \
+            -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+            -DCOMPILER_RT_DEFAULT_TARGET_ARCH=ia16 \
+            -DCOMPILER_RT_BAREMETAL_BUILD=ON \
+            -DCOMPILER_RT_BUILTINS_ENABLE_PIC=OFF
+
+      - name: Build and inspect IA-16 compiler-rt archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build-rt --target builtins
+          mapfile -t archives < <(find build-rt -type f -name '*.a' | sort)
+          printf 'compiler-rt archives:\n%s\n' "${archives[*]}"
+          test "${#archives[@]}" -gt 0
+          archive="${archives[0]}"
+          build-ia16/bin/llvm-nm --defined-only "$archive" > /tmp/ia16-builtins.nm
+          for symbol in \
+            __ashldi3 __ashrdi3 __lshrdi3 __muldi3 \
+            __divsi3 __udivsi3 __modsi3 __umodsi3 \
+            __divdi3 __udivdi3 __moddi3 __umoddi3 __ia16_far_memcpy; do
+            grep -Eq "[[:space:]]${symbol}$" /tmp/ia16-builtins.nm
+          done
+
+      - name: Resolve real arithmetic libcalls through LLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$(find build-rt -type f -name '*.a' | sort | head -n1)"
+          cat > /tmp/ia16-runtime-smoke.c <<'EOF'
+          typedef unsigned long u32;
+          typedef unsigned long long u64;
+          u32 div32(u32 a, u32 b) { return a / b + a % b; }
+          u64 div64(u64 a, u64 b) { return a / b + a % b + a * b; }
+          EOF
+          build-ia16/bin/clang -target ia16-none-elf -mcpu=8086 \
+            -ffreestanding -fno-stack-protector -O1 -c \
+            /tmp/ia16-runtime-smoke.c -o /tmp/ia16-runtime-smoke.o
+          build-ia16/bin/ld.lld -m elf_ia16 -r \
+            /tmp/ia16-runtime-smoke.o "$archive" \
+            -o /tmp/ia16-runtime-linked.o
+          build-ia16/bin/llvm-nm --undefined-only \
+            /tmp/ia16-runtime-linked.o > /tmp/ia16-runtime-undef.txt
+          ! grep -E '__((u)?div|((u)?mod)|mul)(si|di)3' \
+            /tmp/ia16-runtime-undef.txt
