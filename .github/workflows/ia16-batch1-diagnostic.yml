@@ -1,0 +1,66 @@
+name: IA-16 batch1 diagnostic
+
+on:
+  pull_request:
+    branches: [ia16]
+    paths:
+      - '.github/workflows/ia16-batch1-diagnostic.yml'
+      - 'utils/ia16/apply_batch1.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply-build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Apply exact source transformations
+        run: python3 utils/ia16/apply_batch1.py
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Configure focused X86 build
+        run: |
+          cmake -S llvm -B build-batch1 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build affected backend and test tools
+        run: |
+          cmake --build build-batch1 --target \
+            llc llvm-mc FileCheck not count
+
+      - name: Assemble every IA-16 compiler-rt builtin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ia16-builtins
+          for source in compiler-rt/lib/builtins/ia16/*.S; do
+            object="/tmp/ia16-builtins/$(basename "${source%.S}").o"
+            build-batch1/bin/llvm-mc -triple=ia16-none-elf -filetype=obj \
+              "$source" -o "$object"
+          done
+
+      - name: Run focused IA-16 codegen tests
+        run: |
+          build-batch1/bin/llvm-lit -sv \
+            llvm/test/CodeGen/X86/ia16/pointer-register-class.ll \
+            llvm/test/CodeGen/X86/ia16/no-scaled-index.ll \
+            llvm/test/CodeGen/X86/ia16/no-base-index-pair.ll \
+            llvm/test/CodeGen/X86/ia16/basic.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/CodeGen/X86/ia16/no-mul64.ll
