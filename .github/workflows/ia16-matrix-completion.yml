@@ -43,12 +43,24 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee /tmp/ia16-ci.log) 2>&1
+          run_transformer() {
+            local script="$1"
+            local output
+            output="$(mktemp)"
+            set +e
+            python3 "$script" >"$output" 2>&1
+            local rc=$?
+            set -e
+            awk 'length($0) > 500 { print "[omitted generated wrapper source line]"; next } { print }' "$output"
+            rm -f "$output"
+            return "$rc"
+          }
           echo '=== complete_matrix.py ==='
-          python3 utils/ia16/complete_matrix.py
+          run_transformer utils/ia16/complete_matrix.py
           echo '=== complete_omf.py ==='
-          python3 utils/ia16/complete_omf.py
+          run_transformer utils/ia16/complete_omf.py
           echo '=== complete_images.py ==='
-          python3 utils/ia16/complete_images.py
+          run_transformer utils/ia16/complete_images.py
           echo '=== git diff --check ==='
           git diff --check
 
