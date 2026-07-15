@@ -1,0 +1,103 @@
+name: IA-16 linker format hardening
+
+on:
+  pull_request:
+    branches: ['agent/ia16-full-matrix']
+    paths:
+      - '.github/workflows/ia16-linker-batch1.yml'
+      - 'utils/ia16/apply_linker_batch1.py'
+  push:
+    branches: ['agent/ia16-linker-formats']
+    paths:
+      - '.github/workflows/ia16-linker-batch1.yml'
+      - 'utils/ia16/apply_linker_batch1.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-linker-batch1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apply-build-test-push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-linker-formats
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Apply exact source transformations
+        id: codemod
+        shell: bash
+        run: |
+          set +e
+          python3 utils/ia16/apply_linker_batch1.py \
+            > ia16-linker-codemod.txt 2>&1
+          status=$?
+          cat ia16-linker-codemod.txt
+          exit "$status"
+
+      - name: Upload codemod diagnostic
+        if: failure() && steps.codemod.conclusion == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-linker-codemod
+          path: ia16-linker-codemod.txt
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Configure X86 linker build
+        run: |
+          cmake -S llvm -B build-linker -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=lld \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build linker and object tools
+        run: |
+          cmake --build build-linker --target \
+            lld llvm-mc llvm-objdump llvm-readobj yaml2obj \
+            FileCheck not split-file
+
+      - name: Run focused IA-16 linker tests
+        run: |
+          build-linker/bin/llvm-lit -sv \
+            lld/test/ELF/ia16-basic.s \
+            lld/test/ELF/ia16-elks.s \
+            lld/test/ELF/ia16-omf.s \
+            lld/test/ELF/ia16-rom.s \
+            lld/test/ELF/ia16-format-limits.test \
+            llvm/test/MC/X86/ia16-omf-writer.s \
+            llvm/test/MC/X86/ia16-omf-pcrel-call.s \
+            llvm/test/tools/llvm-readobj/ia16-image-formats.test \
+            llvm/test/tools/llvm-objdump/ia16-image-formats.test
+
+      - name: Commit validated linker changes
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          rm -f ia16-linker-codemod.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            llvm/include/llvm/MC/OMFWriter.h \
+            llvm/lib/MC/OMFWriter.cpp \
+            llvm/lib/MC/OMFObjectWriter.cpp \
+            lld/ELF/Writer.cpp \
+            lld/test/ELF/ia16-omf.s \
+            lld/test/ELF/ia16-format-limits.test
+          git commit -m 'fix(ia16): harden DOS and OMF output formats'
+          git push origin HEAD:agent/ia16-linker-formats
