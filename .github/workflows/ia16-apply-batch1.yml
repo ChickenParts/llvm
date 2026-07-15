@@ -31,14 +31,32 @@ jobs:
           show-progress: false
 
       - name: Apply staged source transformations
+        id: codemod
+        shell: bash
+        run: |
+          set +e
+          {
+            echo "run=${GITHUB_RUN_ID}"
+            python3 utils/ia16/repair_batch2.py
+            python3 utils/ia16/repair_linker_batch1.py
+            python3 utils/ia16/apply_batch1.py
+            python3 utils/ia16/apply_batch2.py
+            python3 utils/ia16/apply_linker_batch1.py
+          } > ia16-direct-apply.txt 2>&1
+          status=$?
+          cat ia16-direct-apply.txt
+          exit "$status"
+
+      - name: Persist transformation failure on the branch
+        if: failure() && steps.codemod.conclusion == 'failure'
         shell: bash
         run: |
           set -euo pipefail
-          python3 utils/ia16/repair_batch2.py
-          python3 utils/ia16/repair_linker_batch1.py
-          python3 utils/ia16/apply_batch1.py
-          python3 utils/ia16/apply_batch2.py
-          python3 utils/ia16/apply_linker_batch1.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-direct-apply.txt
+          git commit -m 'chore(ia16): capture direct-apply failure [skip ci]'
+          git push origin HEAD:agent/ia16-full-matrix
 
       - name: Commit source changes directly to the branch
         shell: bash
