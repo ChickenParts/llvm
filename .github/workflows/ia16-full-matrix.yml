@@ -4,6 +4,7 @@ on:
   push:
     branches: ['agent/ia16-full-matrix']
     paths:
+      - '.github/workflows/ia16-full-matrix.yml'
       - 'clang/**'
       - 'compiler-rt/**'
       - 'lld/**'
