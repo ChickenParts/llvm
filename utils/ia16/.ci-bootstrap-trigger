@@ -1,2 +1,2 @@
 Trigger the same-repository pull_request workflow that applies and validates the IA-16 completion tranches.
-Run generation 6 publishes readable transformer sources and a full diagnostics log.
+Run generation 7 preserves the C++ newline escape in the readable image transformer.
