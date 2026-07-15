@@ -18,36 +18,46 @@ jobs:
           ref: agent/ia16-source-extract
           fetch-depth: 1
           show-progress: false
-      - name: Extract exact function bodies
+      - name: Extract exact function bodies and definitions
         shell: python
         run: |
           from pathlib import Path
+          import re
 
           requests = {
               'llvm/lib/Target/X86/X86ISelLowering.cpp': [
-                  'getOptimalMemOpType',
-                  'findRepresentativeClass',
-                  'getTypeForExtReturn',
-                  'getTypeForExtArgOrReturn',
-                  'isLegalAddressingMode',
-                  'LowerADDRSPACECAST',
-                  'LowerLOAD',
-                  'LowerSTORE',
+                  'isLegalAddressingMode', 'LowerADDRSPACECAST',
+                  'getOptimalMemOp', 'Representative', 'ExtReturn',
+                  'ExtArgOrReturn', 'LowerLOAD', 'LowerSTORE',
+                  'getPreferredSwitchConditionType',
+              ],
+              'llvm/lib/Target/X86/X86ISelLowering.h': [
+                  'isLegalAddressingMode', 'getOptimalMemOp', 'Representative',
+                  'ExtReturn', 'ExtArgOrReturn', 'LowerLOAD', 'LowerSTORE',
               ],
               'llvm/lib/Target/X86/X86ISelLoweringCall.cpp': [
-                  'CanLowerReturn',
-                  'LowerReturn',
-                  'LowerCallResult',
-                  'forwardMustTailParameters',
+                  'CanLowerReturn', 'LowerReturn', 'LowerCallResult',
+                  'forwardMustTailParameters', 'musttail',
+              ],
+              'llvm/include/llvm/CodeGen/TargetLowering.h': [
+                  'getOptimalMemOp', 'Representative', 'ExtReturn',
+                  'ExtArgOrReturn', 'findRepresentativeClass',
+              ],
+              'llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp': [
+                  'getOptimalMemOp', 'Representative', 'ExtReturn',
+                  'ExtArgOrReturn', 'findRepresentativeClass',
               ],
               'clang/lib/CodeGen/TargetInfo.cpp': [
-                  'markLibCallAttributes',
+                  'markLibCallAttributes', 'RegParm', 'regparm',
               ],
               'clang/lib/Basic/Targets/X86.h': [
-                  'supportsExtendIntArgs',
-                  'isSPRegName',
-                  'validateGlobalRegisterVariable',
-                  'validateOperandSize',
+                  'supportsExtendIntArgs', 'isSPRegName',
+                  'validateGlobalRegisterVariable', 'validateOperandSize',
+                  'IA16TargetInfo',
+              ],
+              'clang/lib/Basic/Targets/X86.cpp': [
+                  'validateOperandSize', 'validateGlobalRegisterVariable',
+                  'IA16TargetInfo', 'markLibCallAttributes',
               ],
           }
 
@@ -68,7 +78,7 @@ jobs:
                           depth -= 1
                   if seen and depth == 0:
                       return i + 1
-              return min(len(lines), begin + 300)
+              return min(len(lines), begin + 350)
 
           out = []
           for filename, names in requests.items():
@@ -78,18 +88,46 @@ jobs:
                   continue
               lines = path.read_text(errors='replace').splitlines()
               out.append(f'===== FILE {filename} =====')
+              seen_ranges = set()
               for name in names:
-                  matches = [i for i, line in enumerate(lines) if name in line]
-                  out.append(f'===== SYMBOL {name} ({len(matches)} matches) =====')
-                  if not matches:
-                      continue
+                  matches = [i for i, line in enumerate(lines)
+                             if re.search(re.escape(name), line, re.I)]
+                  out.append(f'===== SYMBOL/PATTERN {name} ({len(matches)} matches) =====')
                   for n, index in enumerate(matches):
-                      start = max(0, index - 8)
+                      start = max(0, index - 12)
                       end = brace_extent(lines, index)
-                      end = min(len(lines), max(end, index + 20))
+                      end = min(len(lines), max(end, index + 35))
+                      key = (start, end)
+                      if key in seen_ranges:
+                          continue
+                      seen_ranges.add(key)
                       out.append(f'--- match {n + 1}, source line {index + 1} ---')
                       out.extend(f'{i + 1:6}: {lines[i]}' for i in range(start, end))
                   out.append('')
+              out.append('')
+
+          # Also search the source tree for the definitions whose filenames are
+          # not obvious from the declaration names.
+          needles = [
+              'findRepresentativeClass', 'getOptimalMemOpType',
+              'getTypeForExtReturn', 'getTypeForExtArgOrReturn',
+              'forwardMustTailParameters', 'markLibCallAttributes',
+          ]
+          out.append('===== GLOBAL DEFINITION SEARCH =====')
+          roots = [Path('llvm'), Path('clang')]
+          for needle in needles:
+              out.append(f'===== {needle} =====')
+              for root in roots:
+                  for path in root.rglob('*'):
+                      if path.suffix not in {'.cpp', '.h', '.td', '.inc'}:
+                          continue
+                      try:
+                          lines = path.read_text(errors='replace').splitlines()
+                      except OSError:
+                          continue
+                      for i, line in enumerate(lines):
+                          if needle in line:
+                              out.append(f'{path}:{i + 1}: {line}')
               out.append('')
 
           Path('ia16-function-extract.txt').write_text('\n'.join(out) + '\n')
@@ -99,5 +137,8 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add ia16-function-extract.txt
-          git commit -m 'chore(ia16): capture exact lowering functions'
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m 'chore(ia16): widen exact lowering extraction'
           git push origin HEAD:agent/ia16-source-extract
