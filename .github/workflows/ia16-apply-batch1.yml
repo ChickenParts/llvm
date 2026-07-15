@@ -1,0 +1,87 @@
+name: Apply IA-16 core ABI fixes
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths:
+      - '.github/workflows/ia16-apply-batch1.yml'
+      - 'utils/ia16/apply_batch1.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-apply-batch1
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-full-matrix
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Apply exact source transformations
+        run: python3 utils/ia16/apply_batch1.py
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Configure focused X86 build
+        run: |
+          cmake -S llvm -B build-batch1 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build affected backend and test tools
+        run: |
+          cmake --build build-batch1 --target \
+            llc llvm-mc FileCheck not count
+
+      - name: Assemble every IA-16 compiler-rt builtin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ia16-builtins
+          for source in compiler-rt/lib/builtins/ia16/*.S; do
+            object="/tmp/ia16-builtins/$(basename "${source%.S}").o"
+            build-batch1/bin/llvm-mc -triple=ia16-none-elf -filetype=obj \
+              "$source" -o "$object"
+          done
+
+      - name: Run focused IA-16 codegen tests
+        run: |
+          build-batch1/bin/llvm-lit -sv \
+            llvm/test/CodeGen/X86/ia16/pointer-register-class.ll \
+            llvm/test/CodeGen/X86/ia16/no-scaled-index.ll \
+            llvm/test/CodeGen/X86/ia16/no-base-index-pair.ll \
+            llvm/test/CodeGen/X86/ia16/basic.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/CodeGen/X86/ia16/no-mul64.ll
+
+      - name: Commit validated fixes
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            llvm/lib/Target/X86/X86RegisterInfo.cpp \
+            llvm/lib/Target/X86/X86ISelLowering.cpp \
+            llvm/lib/Target/X86/X86ISelDAGToDAG.cpp \
+            compiler-rt/lib/builtins/ia16/udivsi3.S \
+            compiler-rt/lib/builtins/ia16/umodsi3.S \
+            compiler-rt/lib/builtins/ia16/mulsi3.S \
+            llvm/test/CodeGen/X86/ia16/pointer-register-class.ll
+          git commit -m 'fix(ia16): correct pointer hooks and bounded 32-bit division'
+          git push origin HEAD:agent/ia16-full-matrix
