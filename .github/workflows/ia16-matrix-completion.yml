@@ -53,8 +53,16 @@ jobs:
               match = re.search(r"b85decode\(r'''(.*?)'''\)", wrapper, re.S)
               if not match:
                   raise RuntimeError(f"cannot locate compressed payload in {stem}.py")
-              source = gzip.decompress(base64.b85decode(match.group(1)))
-              Path(f"utils/ia16/{stem}_impl.py").write_bytes(source)
+              source = gzip.decompress(base64.b85decode(match.group(1))).decode("utf-8")
+              if stem == "complete_images":
+                  # Preserve the backslash in the C++ help string. The original
+                  # generated Python source turned C++'s \n into a literal line
+                  # break before replace_once() compared it with DriverUtils.cpp.
+                  source = source.replace(
+                      'rom omf\\n";\n',
+                      'rom omf\\\\n";\n',
+                  )
+              Path(f"utils/ia16/{stem}_impl.py").write_text(source, encoding="utf-8")
           PY
 
       - name: Apply deterministic IA-16 fixes
