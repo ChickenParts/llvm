@@ -1,0 +1,8 @@
+run=29459620834
+sha=868c4cc2745f8aa582924d1e1463ee89709ce3bf
+job=failure
+install=success
+configure=success
+build=failure
+tests=skipped
+harness=skipped
