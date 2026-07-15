@@ -1,0 +1,77 @@
+name: IA-16 far-pointer function extraction
+
+on:
+  push:
+    branches: ['agent/ia16-source-extract']
+    paths: ['.github/workflows/ia16-far-functions.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-source-extract
+          fetch-depth: 1
+          show-progress: false
+      - name: Extract exact far-pointer code
+        shell: python
+        run: |
+          from pathlib import Path
+          import re
+
+          specs = {
+              'llvm/lib/Target/X86/X86ISelLowering.cpp': [
+                  r'LowerADDRSPACECAST', r'ADDRSPACECAST', r'far_load',
+                  r'far_store', r'IA16', r'is16Bit\(\).*Addr',
+                  r'AddressSpace == [23456]', r'AS == [23456]',
+              ],
+              'llvm/lib/Target/X86/X86ISelLowering.h': [
+                  r'ADDRSPACECAST', r'far_load', r'far_store', r'IA16',
+              ],
+              'llvm/lib/Target/X86/X86ExpandPseudo.cpp': [
+                  r'FAR', r'Far', r'far', r'LES', r'LDS', r'IA16',
+              ],
+              'llvm/lib/Target/X86/X86InstrCompiler.td': [
+                  r'FAR', r'Far', r'far', r'LES', r'LDS', r'IA16',
+              ],
+              'llvm/lib/Target/X86/X86InstrInfo.td': [
+                  r'FAR', r'Far', r'far', r'LES', r'LDS', r'IA16',
+              ],
+              'llvm/lib/Target/X86/X86ISelLoweringCall.cpp': [
+                  r'X86_Far16', r'FARCALL', r'RETF', r'is16Bit', r'IA16',
+              ],
+          }
+
+          out = []
+          for filename, patterns in specs.items():
+              path = Path(filename)
+              lines = path.read_text(errors='replace').splitlines()
+              hits = [i for i, line in enumerate(lines)
+                      if any(re.search(p, line) for p in patterns)]
+              ranges = []
+              for i in hits:
+                  start = max(0, i - 35)
+                  end = min(len(lines), i + 100)
+                  if ranges and start <= ranges[-1][1]:
+                      ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
+                  else:
+                      ranges.append((start, end))
+              out.append(f'===== {filename} =====')
+              for start, end in ranges:
+                  out.append(f'--- {start + 1}-{end} ---')
+                  out.extend(f'{n + 1:6}: {lines[n]}' for n in range(start, end))
+              out.append('')
+          Path('ia16-far-functions.txt').write_text('\n'.join(out) + '\n')
+      - name: Commit extraction
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-far-functions.txt
+          git commit -m 'chore(ia16): capture far-pointer lowering functions'
+          git push origin HEAD:agent/ia16-source-extract
