@@ -49,14 +49,18 @@ jobs:
 
       - name: Build IA-16 toolchain and test utilities
         id: build
+        shell: bash
         run: |
+          set -o pipefail
           cmake --build build --target \
             clang llc ld.lld llvm-mc llvm-readobj llvm-objdump llvm-ar \
-            FileCheck not count yaml2obj split-file
+            FileCheck not count yaml2obj split-file 2>&1 | tee ia16-build.log
 
       - name: Run IA-16 LLVM Clang and LLD tests
         id: tests
+        shell: bash
         run: |
+          set -o pipefail
           build/bin/llvm-lit -sv \
             llvm/test/CodeGen/X86/ia16 \
             llvm/test/MC/X86/ia16-relocs.s \
@@ -75,15 +79,19 @@ jobs:
             lld/test/ELF/ia16-elks.s \
             lld/test/ELF/ia16-omf.s \
             lld/test/ELF/ia16-rom.s \
-            lld/test/ELF/ia16-format-limits.test
+            lld/test/ELF/ia16-format-limits.test 2>&1 | tee ia16-tests.log
 
       - name: Run standalone IA-16 matrix harness
         id: harness
+        shell: bash
         run: |
+          set -o pipefail
           if test -x ia16-tests/run-matrix.sh; then
-            ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin"
+            ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin" \
+              2>&1 | tee ia16-harness.log
           else
-            echo 'run-matrix.sh not present; lit coverage completed'
+            echo 'run-matrix.sh not present; lit coverage completed' \
+              | tee ia16-harness.log
           fi
 
       - name: Persist branch-only matrix status
@@ -100,6 +108,15 @@ jobs:
           tests=${{ steps.tests.conclusion }}
           harness=${{ steps.harness.conclusion }}
           EOF
+          for log in ia16-build.log ia16-tests.log ia16-harness.log; do
+            if test -f "$log"; then
+              {
+                echo
+                echo "===== tail: $log ====="
+                tail -n 240 "$log"
+              } >> ia16-matrix-status.txt
+            fi
+          done
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add ia16-matrix-status.txt
