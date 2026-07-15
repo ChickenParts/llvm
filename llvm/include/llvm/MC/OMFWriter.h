@@ -98,9 +98,16 @@ public:
 
   /// Add a segment and return its 1-based index.
   unsigned addSegment(StringRef name, StringRef className,
-                      ArrayRef<uint8_t> data,
-                      uint8_t alignment = SEGATTR_PARA,
-                      uint8_t combination = SEGCOMB_PUBLIC);
+                       ArrayRef<uint8_t> data,
+                       uint8_t alignment = SEGATTR_PARA,
+                       uint8_t combination = SEGCOMB_PUBLIC);
+
+  /// Add an uninitialized segment. SEGDEF records its logical length, but no
+  /// LEDATA records are emitted. This is the OMF representation of BSS.
+  unsigned addUninitializedSegment(
+      StringRef name, StringRef className, uint32_t length,
+      uint8_t alignment = SEGATTR_PARA,
+      uint8_t combination = SEGCOMB_PUBLIC);
 
   /// Add a group containing the given segment indices (1-based).
   /// Returns the 1-based group index.
@@ -152,7 +159,8 @@ private:
     unsigned nameIndex;    // Index into lnames
     unsigned classIndex;   // Index into lnames
     unsigned overlayIndex; // Index into lnames (always 0 = "")
-    ArrayRef<uint8_t> data;
+    SmallVector<uint8_t, 0> data;
+    uint32_t length;
     uint8_t alignment;
     uint8_t combination;
     bool use32;

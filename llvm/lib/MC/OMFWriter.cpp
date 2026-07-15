@@ -99,12 +99,30 @@ unsigned OMFWriter::addSegment(StringRef name, StringRef className,
   seg.nameIndex = getOrAddName(name);
   seg.classIndex = getOrAddName(className);
   seg.overlayIndex = 0; // always ""
-  seg.data = data;
+  seg.data.assign(data.begin(), data.end());
+  seg.length = data.size();
   seg.alignment = alignment;
   seg.combination = combination;
   seg.use32 = false;
   segments.push_back(seg);
   return segments.size(); // 1-based
+}
+
+unsigned OMFWriter::addUninitializedSegment(StringRef name,
+                                             StringRef className,
+                                             uint32_t length,
+                                             uint8_t alignment,
+                                             uint8_t combination) {
+  SegmentInfo seg;
+  seg.nameIndex = getOrAddName(name);
+  seg.classIndex = getOrAddName(className);
+  seg.overlayIndex = 0;
+  seg.length = length;
+  seg.alignment = alignment;
+  seg.combination = combination;
+  seg.use32 = false;
+  segments.push_back(std::move(seg));
+  return segments.size();
 }
 
 //===----------------------------------------------------------------------===//
@@ -190,7 +208,7 @@ void OMFWriter::writeSEGDEFs(raw_ostream &OS) {
     acbp |= (seg.alignment & 0x07) << 5;
     acbp |= (seg.combination & 0x07) << 2;
     // Big bit: set if segment is exactly 64KB (length field = 0).
-    bool big = (seg.data.size() == 0x10000);
+    bool big = (seg.length == 0x10000);
     if (big)
       acbp |= 0x02;
     if (seg.use32)
@@ -198,7 +216,7 @@ void OMFWriter::writeSEGDEFs(raw_ostream &OS) {
     buf.push_back(acbp);
 
     // Segment length (16-bit).
-    uint16_t segLen = big ? 0 : static_cast<uint16_t>(seg.data.size());
+    uint16_t segLen = big ? 0 : static_cast<uint16_t>(seg.length);
     uint8_t lenBytes[2];
     write16le(lenBytes, segLen);
     buf.push_back(lenBytes[0]);
@@ -431,11 +449,31 @@ void OMFWriter::writeMODEND(raw_ostream &OS) {
 // Public API: write
 //===----------------------------------------------------------------------===//
 Error OMFWriter::write(raw_ostream &OS) {
-  // Validate basic constraints.
+  auto stringTooLong = [](StringRef S) { return S.size() > UINT8_MAX; };
+  if (stringTooLong(moduleName))
+    return make_error<StringError>("OMF module name exceeds 255 bytes",
+                                   inconvertibleErrorCode());
+  for (StringRef Name : lnames)
+    if (stringTooLong(Name))
+      return make_error<StringError>("OMF logical name exceeds 255 bytes",
+                                     inconvertibleErrorCode());
+  for (const auto &Sym : pubSymbols)
+    if (stringTooLong(Sym.name))
+      return make_error<StringError>("OMF public symbol exceeds 255 bytes",
+                                     inconvertibleErrorCode());
+  for (const auto &Sym : extSymbols)
+    if (stringTooLong(Sym.name))
+      return make_error<StringError>("OMF external symbol exceeds 255 bytes",
+                                     inconvertibleErrorCode());
+
   for (const auto &seg : segments) {
-    if (seg.data.size() > 0x10000)
+    if (seg.length > 0x10000)
       return make_error<StringError>(
           "OMF segment too large (max 64KB for 16-bit)",
+          inconvertibleErrorCode());
+    if (seg.data.size() > seg.length)
+      return make_error<StringError>(
+          "OMF initialized data exceeds segment length",
           inconvertibleErrorCode());
   }
 

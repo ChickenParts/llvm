@@ -1,0 +1,77 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/mz.yaml -o %t/mz.o
+# RUN: ld.lld -m elf_ia16 --oformat mz -T %t/mz.ld -e _start %t/mz.o -o %t/mz.exe
+# RUN: od -An -v -t x1 -j 28 -N 4 %t/mz.exe | FileCheck --check-prefix=MZ-RELOC %s
+# RUN: od -An -v -t x2 -j 20 -N 4 %t/mz.exe | FileCheck --check-prefix=MZ-ENTRY %s
+# MZ-RELOC: 00 00 02 10
+# MZ-ENTRY: 0000 0000
+
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/large-rom.s -o %t/large-rom.o
+# RUN: not ld.lld -m elf_ia16 --oformat rom %t/large-rom.o -o /dev/null 2>&1 | FileCheck --check-prefix=ROM-LIMIT %s
+# ROM-LIMIT: BIOS option ROM needs 256 512-byte blocks; the header limit is 255
+
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/large-elks.s -o %t/large-elks.o
+# RUN: not ld.lld -m elf_ia16 --oformat elks %t/large-elks.o -o /dev/null 2>&1 | FileCheck --check-prefix=ELKS-LIMIT %s
+# ELKS-LIMIT: ELKS text/data/bss segment exceeds the 64KB format limit
+
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/large-omf.s -o %t/large-omf.o
+# RUN: not ld.lld -m elf_ia16 --oformat omf %t/large-omf.o -o /dev/null 2>&1 | FileCheck --check-prefix=OMF-LIMIT %s
+# OMF-LIMIT: OMF section .data exceeds the 64KB 16-bit segment limit
+
+#--- mz.yaml
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_IA16
+Sections:
+  - Name:  .text
+    Type:  SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: C3
+  - Name:  .data
+    Type:  SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: '0000'
+  - Name:  .rel.data
+    Type:  SHT_REL
+    Info:  .data
+    Relocations:
+      - Offset: 0
+        Symbol: target
+        Type:   R_IA16_SEG16
+Symbols:
+  - Name:    _start
+    Type:    STT_FUNC
+    Section: .text
+  - Name:    target
+    Type:    STT_OBJECT
+    Section: .data
+
+#--- mz.ld
+SECTIONS {
+  . = 0;
+  .text : { *(.text) }
+  . = 0x10020;
+  .data : { *(.data) }
+}
+
+#--- large-rom.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  .space 130558
+
+#--- large-elks.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  .space 65536
+
+#--- large-omf.s
+.section .data,"aw",@progbits
+.globl object
+object:
+  .space 65537

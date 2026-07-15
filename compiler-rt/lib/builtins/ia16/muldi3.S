@@ -1,6 +1,6 @@
 // __muldi3: 64-bit multiply for IA-16
 // Arguments: [BP+4..BP+11] = a (4 words), [BP+12..BP+19] = b (4 words)
-// Result: DX:CX:BX:AX = a * b (low 64 bits)
+// Result: BX:CX:DX:AX = a * b (low 64 bits)
 //
 // Strategy: treat a and b as pairs of 32-bit halves:
 //   a = a_hi:a_lo, b = b_hi:b_lo  (each 32 bits)
@@ -101,11 +101,11 @@ __muldi3:
     mulw    18(%bp)          // AX = lo(a_lo_0 * b_hi_1)
     addw    %ax, -6(%bp)
 
-    // Load result into DX:CX:BX:AX
+    // Load result into BX:CX:DX:AX
     movw    -12(%bp), %ax   // word 0 (LSW)
-    movw    -10(%bp), %bx   // word 1
+    movw    -10(%bp), %dx   // word 1
     movw    -8(%bp), %cx    // word 2
-    movw    -6(%bp), %dx    // word 3 (MSW)
+    movw    -6(%bp), %bx    // word 3 (MSW)
 
     addw    $8, %sp
     popw    %di

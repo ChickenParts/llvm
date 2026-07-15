@@ -1,7 +1,7 @@
 // __moddi3: 64-bit signed modulo for IA-16
 // Result has same sign as dividend.
 // Arguments: [BP+4..BP+11] = dividend, [BP+12..BP+19] = divisor
-// Result: DX:CX:BX:AX = dividend % divisor (signed)
+// Result: BX:CX:DX:AX = dividend % divisor (signed)
     .code16
     .text
     .globl __moddi3
@@ -52,12 +52,12 @@ __moddi3:
     testw   $0x8000, -2(%bp)
     jz      .Lmod64_done
     negw    %ax
-    adcw    $0, %bx
-    negw    %bx
-    adcw    $0, %cx
-    negw    %cx
     adcw    $0, %dx
     negw    %dx
+    adcw    $0, %cx
+    negw    %cx
+    adcw    $0, %bx
+    negw    %bx
 
 .Lmod64_done:
     movw    %bp, %sp        // clean up stack
