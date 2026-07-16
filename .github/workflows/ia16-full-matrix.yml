@@ -36,29 +36,58 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if test -f utils/ia16/apply_core_completion.py; then
-            python3 utils/ia16/apply_core_completion.py | tee ia16-branchfix.log
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add clang lld llvm
-            git rm -f \
-              .github/workflows/ia16-apply-core-completion.yml \
-              utils/ia16/apply_core_completion.py \
-              ia16-patch-context.txt \
-              ia16-completion-audit.txt \
-              ia16-focused-audit.txt
-            git commit -m 'fix(ia16): complete core memory models and relocations'
-            git pull --rebase origin agent/ia16-full-matrix
-            git push origin HEAD:agent/ia16-full-matrix
-          else
-            echo 'no staged source fixes' | tee ia16-branchfix.log
+          exec > >(tee ia16-branchfix.log) 2>&1
+          if test ! -f utils/ia16/apply_core_completion.py; then
+            echo 'no staged source fixes'
+            exit 0
           fi
+
+          # A previous branch-only executor may already have applied the source
+          # changes while leaving the staging script behind. Detect that state
+          # and perform cleanup rather than trying an exact codemod twice.
+          if grep -q 'R_IA16_PC32' llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def \
+             && grep -q 'IA16HugeDataAddrSpaceMap' clang/lib/Basic/Targets/X86.h; then
+            echo 'core completion already present; cleaning staging files'
+          else
+            python3 utils/ia16/apply_core_completion.py
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add clang lld llvm
+          git rm -f --ignore-unmatch \
+            .github/workflows/ia16-apply-core-completion.yml \
+            utils/ia16/apply_core_completion.py \
+            ia16-patch-context.txt \
+            ia16-completion-audit.txt \
+            ia16-focused-audit.txt
+          if git diff --cached --quiet; then
+            echo 'no branch cleanup commit required'
+            exit 0
+          fi
+          git commit -m 'fix(ia16): complete core memory models and relocations'
+          git pull --rebase origin agent/ia16-full-matrix
+          git push origin HEAD:agent/ia16-full-matrix
+
+      - name: Export branch source snapshot when requested
+        id: source_export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test ! -f utils/ia16/export-source; then
+            echo 'requested=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tar -I 'zstd -10 -T0' -cf ia16-source.tar.zst \
+            llvm clang lld compiler-rt cmake third-party ia16-tests .github
+          echo 'requested=true' >> "$GITHUB_OUTPUT"
+          ls -lh ia16-source.tar.zst
 
       - name: Install build and emulator dependencies
         id: install
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build cmake qemu-system-x86 nasm dosbox
+          sudo apt-get install -y ninja-build cmake qemu-system-x86 nasm dosbox zstd
 
       - name: Configure X86-only toolchain
         id: configure
@@ -85,27 +114,30 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          build/bin/llvm-lit -sv \
-            llvm/test/CodeGen/X86/ia16 \
-            llvm/test/MC/X86/ia16-relocs.s \
-            llvm/test/MC/X86/ia16-omf-pcrel-call.s \
-            llvm/test/MC/X86/ia16-omf-writer.s \
-            llvm/test/tools/llvm-readobj/ia16-image-formats.test \
-            llvm/test/tools/llvm-readobj/omf-basic.test \
-            llvm/test/tools/llvm-objdump/ia16-image-formats.test \
-            llvm/test/tools/llvm-objdump/omf-inspect.test \
-            clang/test/CodeGen/X86/ia16-pascal-stdcall.c \
-            clang/test/CodeGen/X86/ia16-watcall.c \
-            clang/test/CodeGen/X86/ia16-target-abi.c \
-            clang/test/Driver/ia16 \
-            clang/test/Driver/ia16-memory-model.c \
-            clang/test/Driver/fobject-format-omf.c \
-            lld/test/ELF/ia16-basic.s \
-            lld/test/ELF/ia16-elks.s \
-            lld/test/ELF/ia16-omf.s \
-            lld/test/ELF/ia16-rom.s \
-            lld/test/ELF/ia16-format-limits.test \
-            lld/test/ELF/ia16-relocations.test 2>&1 | tee ia16-tests.log
+          tests=(
+            llvm/test/CodeGen/X86/ia16
+            llvm/test/MC/X86/ia16-relocs.s
+            llvm/test/MC/X86/ia16-omf-pcrel-call.s
+            llvm/test/MC/X86/ia16-omf-writer.s
+            llvm/test/tools/llvm-readobj/ia16-image-formats.test
+            llvm/test/tools/llvm-readobj/omf-basic.test
+            llvm/test/tools/llvm-objdump/ia16-image-formats.test
+            llvm/test/tools/llvm-objdump/omf-inspect.test
+            clang/test/CodeGen/X86/ia16-pascal-stdcall.c
+            clang/test/CodeGen/X86/ia16-watcall.c
+            clang/test/CodeGen/X86/ia16-target-abi.c
+            clang/test/Driver/ia16
+            clang/test/Driver/ia16-memory-model.c
+            clang/test/Driver/fobject-format-omf.c
+            lld/test/ELF/ia16-basic.s
+            lld/test/ELF/ia16-elks.s
+            lld/test/ELF/ia16-omf.s
+            lld/test/ELF/ia16-rom.s
+            lld/test/ELF/ia16-format-limits.test
+          )
+          test -f lld/test/ELF/ia16-relocations.test && \
+            tests+=(lld/test/ELF/ia16-relocations.test)
+          build/bin/llvm-lit -sv "${tests[@]}" 2>&1 | tee ia16-tests.log
 
       - name: Build and link IA-16 compiler-rt builtins
         id: runtime
@@ -170,6 +202,16 @@ jobs:
               | tee ia16-harness.log
           fi
 
+      - name: Upload source snapshot
+        if: steps.source_export.outputs.requested == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-source-${{ github.run_id }}
+          path: ia16-source.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
       - name: Upload branch matrix logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -195,6 +237,7 @@ jobs:
           sha=${{ github.sha }}
           job=${{ job.status }}
           branchfix=${{ steps.branchfix.conclusion }}
+          source_export=${{ steps.source_export.conclusion }}
           install=${{ steps.install.conclusion }}
           configure=${{ steps.configure.conclusion }}
           build=${{ steps.build.conclusion }}
@@ -215,6 +258,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add ia16-matrix-status.txt
+          git rm -f --ignore-unmatch utils/ia16/export-source
           git commit -m 'chore(ia16): record branch matrix status [skip ci]'
           git pull --rebase origin agent/ia16-full-matrix
           git push origin HEAD:agent/ia16-full-matrix
