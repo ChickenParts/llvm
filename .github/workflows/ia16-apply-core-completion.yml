@@ -1,0 +1,92 @@
+name: Apply IA-16 core completion directly to branch
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths:
+      - '.github/workflows/ia16-apply-core-completion.yml'
+      - 'utils/ia16/apply_core_completion.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-core-completion
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-full-matrix
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Apply core source fixes
+        run: python3 utils/ia16/apply_core_completion.py
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Configure focused build
+        run: |
+          cmake -S llvm -B build-core -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build affected tools
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-core --target \
+            clang llc lld llvm-mc llvm-readobj yaml2obj FileCheck not split-file \
+            2>&1 | tee ia16-core-build.log
+
+      - name: Run focused tests
+        shell: bash
+        run: |
+          set -o pipefail
+          build-core/bin/llvm-lit -sv \
+            clang/test/Driver/ia16-memory-model.c \
+            llvm/test/MC/X86/ia16-relocs.s \
+            lld/test/ELF/ia16-relocations.test \
+            llvm/test/CodeGen/X86/ia16/segmented-memmove.ll \
+            llvm/test/CodeGen/X86/ia16/huge-pointers.ll \
+            2>&1 | tee ia16-core-tests.log
+
+      - name: Commit source changes directly
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add clang lld llvm
+          git rm -f \
+            .github/workflows/ia16-apply-core-completion.yml \
+            utils/ia16/apply_core_completion.py \
+            ia16-patch-context.txt \
+            ia16-completion-audit.txt \
+            ia16-focused-audit.txt
+          git commit -m 'fix(ia16): complete core memory models and relocations'
+          git pull --rebase origin agent/ia16-full-matrix
+          git push origin HEAD:agent/ia16-full-matrix
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-core-completion-${{ github.run_id }}
+          path: |
+            ia16-core-build.log
+            ia16-core-tests.log
+          if-no-files-found: ignore
+          retention-days: 3
