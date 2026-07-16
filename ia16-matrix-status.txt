@@ -1,9 +1,16 @@
-run=29460929992
-sha=f70033bdd11128dabb99d310e7fefedf3fcc125d
+run=29461137404
+sha=21b3dac44d5728f4504b7f96ee6538eaca917372
 applied=
 job=failure
+branchfix=failure
 install=skipped
 configure=skipped
 build=skipped
 tests=skipped
 harness=skipped
+
+===== tail: ia16-branchfix.log =====
+Traceback (most recent call last):
+  File "/home/runner/work/llvm/llvm/utils/ia16/apply_followup.py", line 13, in <module>
+    raise RuntimeError(f"expected one OMF symbol-offset addition, found {count}")
+RuntimeError: expected one OMF symbol-offset addition, found 0
