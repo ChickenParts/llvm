@@ -268,7 +268,8 @@ uint64_t OMFObjectWriterImpl::writeObject() {
         continue;
       WF.targetMethod = omf::FIXTGT_SEGIDX;
       WF.targetIndex = It->second;
-      Displacement += Asm->getSymbolOffset(*PF.Target);
+      Displacement +=
+          static_cast<int64_t>(Asm->getSymbolOffset(*PF.Target));
     } else {
       // Section-relative fixup: target is the source segment.
       WF.targetMethod = omf::FIXTGT_SEGIDX;
