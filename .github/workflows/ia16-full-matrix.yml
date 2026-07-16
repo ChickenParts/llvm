@@ -5,7 +5,6 @@ on:
     branches: ['agent/ia16-full-matrix']
     paths:
       - '.github/workflows/ia16-full-matrix.yml'
-      - 'utils/ia16/apply_followup.py'
       - 'clang/**'
       - 'compiler-rt/**'
       - 'lld/**'
@@ -18,7 +17,7 @@ permissions:
 
 concurrency:
   group: ia16-full-matrix-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
@@ -30,30 +29,6 @@ jobs:
           ref: agent/ia16-full-matrix
           fetch-depth: 1
           show-progress: false
-
-      - name: Apply pending follow-up directly to the branch
-        id: branchfix
-        shell: bash
-        run: |
-          set -euo pipefail
-          exec > >(tee ia16-branchfix.log) 2>&1
-          if test ! -f utils/ia16/apply_followup.py; then
-            echo 'No pending branch follow-up.'
-            echo 'applied=false' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          python3 utils/ia16/apply_followup.py
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add clang compiler-rt lld llvm
-          git rm -f --ignore-unmatch \
-            .github/workflows/ia16-apply-followup.yml \
-            utils/ia16/apply_followup.py
-          git commit -m 'fix(ia16): correct frontend ABI and generic lowering'
-          git pull --rebase origin agent/ia16-full-matrix
-          git push origin HEAD:agent/ia16-full-matrix
-          echo 'applied=true' >> "$GITHUB_OUTPUT"
 
       - name: Install build and emulator dependencies
         id: install
@@ -78,7 +53,7 @@ jobs:
         run: |
           set -o pipefail
           cmake --build build --target \
-            clang llc lld llvm-mc llvm-readobj llvm-objdump llvm-ar \
+            clang llc lld llvm-mc llvm-readobj llvm-objdump llvm-ar llvm-nm \
             FileCheck not count yaml2obj split-file 2>&1 | tee ia16-build.log
 
       - name: Run IA-16 LLVM Clang and LLD tests
@@ -107,6 +82,56 @@ jobs:
             lld/test/ELF/ia16-rom.s \
             lld/test/ELF/ia16-format-limits.test 2>&1 | tee ia16-tests.log
 
+      - name: Build and link IA-16 compiler-rt builtins
+        id: runtime
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake -S compiler-rt -B build-rt -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/build/bin/clang" \
+            -DCMAKE_ASM_COMPILER="$GITHUB_WORKSPACE/build/bin/clang" \
+            -DCMAKE_C_COMPILER_TARGET=ia16-none-elf \
+            -DCMAKE_ASM_COMPILER_TARGET=ia16-none-elf \
+            -DCMAKE_SYSTEM_NAME=Generic \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+            -DLLVM_CMAKE_DIR="$GITHUB_WORKSPACE/llvm/cmake/modules" \
+            -DCOMPILER_RT_BUILD_BUILTINS=ON \
+            -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+            -DCOMPILER_RT_BUILD_XRAY=OFF \
+            -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+            -DCOMPILER_RT_BUILD_PROFILE=OFF \
+            -DCOMPILER_RT_INCLUDE_TESTS=OFF \
+            -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+            -DCOMPILER_RT_DEFAULT_TARGET_ARCH=ia16 \
+            -DCOMPILER_RT_BAREMETAL_BUILD=ON \
+            -DCOMPILER_RT_BUILTINS_ENABLE_PIC=OFF 2>&1 | tee ia16-runtime.log
+          cmake --build build-rt --target builtins 2>&1 | tee -a ia16-runtime.log
+          archive="$(find build-rt -type f -name '*.a' | sort | head -n1)"
+          test -n "$archive"
+          build/bin/llvm-nm --defined-only "$archive" > ia16-runtime-symbols.txt
+          for symbol in \
+            __ashldi3 __ashrdi3 __lshrdi3 __muldi3 \
+            __divsi3 __udivsi3 __modsi3 __umodsi3 \
+            __divdi3 __udivdi3 __moddi3 __umoddi3 __ia16_far_memcpy; do
+            grep -Eq "[[:space:]]${symbol}$" ia16-runtime-symbols.txt
+          done
+          cat > ia16-runtime-smoke.c <<'EOF'
+          typedef unsigned long u32;
+          typedef unsigned long long u64;
+          u32 div32(u32 a, u32 b) { return a / b + a % b; }
+          u64 div64(u64 a, u64 b) { return a / b + a % b + a * b; }
+          EOF
+          build/bin/clang -target ia16-none-elf -mcpu=8086 \
+            -ffreestanding -fno-stack-protector -O1 -c \
+            ia16-runtime-smoke.c -o ia16-runtime-smoke.o
+          build/bin/ld.lld -m elf_ia16 -r \
+            ia16-runtime-smoke.o "$archive" -o ia16-runtime-linked.o
+          build/bin/llvm-nm --undefined-only ia16-runtime-linked.o \
+            > ia16-runtime-undefined.txt
+          ! grep -E '__((u)?div|((u)?mod)|mul)(si|di)3' \
+            ia16-runtime-undefined.txt
+
       - name: Run standalone IA-16 matrix harness
         id: harness
         shell: bash
@@ -120,6 +145,21 @@ jobs:
               | tee ia16-harness.log
           fi
 
+      - name: Upload branch matrix logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-matrix-${{ github.run_id }}
+          path: |
+            ia16-build.log
+            ia16-tests.log
+            ia16-runtime.log
+            ia16-runtime-symbols.txt
+            ia16-runtime-undefined.txt
+            ia16-harness.log
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Persist branch-only matrix status
         if: always()
         shell: bash
@@ -127,16 +167,15 @@ jobs:
           cat > ia16-matrix-status.txt <<'EOF'
           run=${{ github.run_id }}
           sha=${{ github.sha }}
-          applied=${{ steps.branchfix.outputs.applied }}
           job=${{ job.status }}
-          branchfix=${{ steps.branchfix.conclusion }}
           install=${{ steps.install.conclusion }}
           configure=${{ steps.configure.conclusion }}
           build=${{ steps.build.conclusion }}
           tests=${{ steps.tests.conclusion }}
+          runtime=${{ steps.runtime.conclusion }}
           harness=${{ steps.harness.conclusion }}
           EOF
-          for log in ia16-branchfix.log ia16-build.log ia16-tests.log ia16-harness.log; do
+          for log in ia16-build.log ia16-tests.log ia16-runtime.log ia16-harness.log; do
             if test -f "$log"; then
               {
                 echo
