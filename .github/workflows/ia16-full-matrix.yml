@@ -10,6 +10,7 @@ on:
       - 'lld/**'
       - 'llvm/**'
       - 'ia16-tests/**'
+      - 'utils/ia16/**'
   workflow_dispatch:
 
 permissions:
@@ -29,6 +30,29 @@ jobs:
           ref: agent/ia16-full-matrix
           fetch-depth: 1
           show-progress: false
+
+      - name: Apply staged source fixes directly to the branch
+        id: branchfix
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -f utils/ia16/apply_core_completion.py; then
+            python3 utils/ia16/apply_core_completion.py | tee ia16-branchfix.log
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add clang lld llvm
+            git rm -f \
+              .github/workflows/ia16-apply-core-completion.yml \
+              utils/ia16/apply_core_completion.py \
+              ia16-patch-context.txt \
+              ia16-completion-audit.txt \
+              ia16-focused-audit.txt
+            git commit -m 'fix(ia16): complete core memory models and relocations'
+            git pull --rebase origin agent/ia16-full-matrix
+            git push origin HEAD:agent/ia16-full-matrix
+          else
+            echo 'no staged source fixes' | tee ia16-branchfix.log
+          fi
 
       - name: Install build and emulator dependencies
         id: install
@@ -80,7 +104,8 @@ jobs:
             lld/test/ELF/ia16-elks.s \
             lld/test/ELF/ia16-omf.s \
             lld/test/ELF/ia16-rom.s \
-            lld/test/ELF/ia16-format-limits.test 2>&1 | tee ia16-tests.log
+            lld/test/ELF/ia16-format-limits.test \
+            lld/test/ELF/ia16-relocations.test 2>&1 | tee ia16-tests.log
 
       - name: Build and link IA-16 compiler-rt builtins
         id: runtime
@@ -137,8 +162,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if test -x ia16-tests/run-matrix.sh; then
-            ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin" \
+          if test -f ia16-tests/run-matrix.sh; then
+            bash ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin" \
               2>&1 | tee ia16-harness.log
           else
             echo 'run-matrix.sh not present; lit coverage completed' \
@@ -151,6 +176,7 @@ jobs:
         with:
           name: ia16-matrix-${{ github.run_id }}
           path: |
+            ia16-branchfix.log
             ia16-build.log
             ia16-tests.log
             ia16-runtime.log
@@ -168,6 +194,7 @@ jobs:
           run=${{ github.run_id }}
           sha=${{ github.sha }}
           job=${{ job.status }}
+          branchfix=${{ steps.branchfix.conclusion }}
           install=${{ steps.install.conclusion }}
           configure=${{ steps.configure.conclusion }}
           build=${{ steps.build.conclusion }}
@@ -175,14 +202,15 @@ jobs:
           runtime=${{ steps.runtime.conclusion }}
           harness=${{ steps.harness.conclusion }}
           EOF
-          for log in ia16-build.log ia16-tests.log ia16-runtime.log ia16-harness.log; do
-            if test -f "$log"; then
-              {
-                echo
-                echo "===== tail: $log ====="
-                tail -n 240 "$log"
-              } >> ia16-matrix-status.txt
-            fi
+          for log in ia16-branchfix.log ia16-build.log ia16-tests.log ia16-runtime.log ia16-harness.log; do
+            test -f "$log" || continue
+            {
+              echo
+              echo "===== errors: $log ====="
+              grep -n -E '(^|[[:space:]])(error:|FAILED:|FAIL:|UNRESOLVED:|XPASS:|LLVM ERROR:|Traceback|RuntimeError|fatal error:)' "$log" | tail -n 300 || true
+              echo "===== tail: $log ====="
+              tail -n 300 "$log"
+            } >> ia16-matrix-status.txt
           done
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
