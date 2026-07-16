@@ -46,18 +46,11 @@ jobs:
           python3 utils/ia16/apply_followup.py
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add \
-            lld/ELF/Writer.cpp \
-            llvm/include/llvm/MC/OMFWriter.h \
-            llvm/lib/MC/OMFObjectWriter.cpp \
-            llvm/lib/MC/OMFWriter.cpp \
-            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
-            llvm/lib/Target/X86/X86RegisterInfo.cpp \
-            llvm/test/CodeGen/X86/ia16/i64-return.ll
+          git add clang compiler-rt lld llvm
           git rm -f --ignore-unmatch \
             .github/workflows/ia16-apply-followup.yml \
             utils/ia16/apply_followup.py
-          git commit -m 'fix(ia16): correct return preservation and OMF narrowing'
+          git commit -m 'fix(ia16): correct frontend ABI and generic lowering'
           git pull --rebase origin agent/ia16-full-matrix
           git push origin HEAD:agent/ia16-full-matrix
           echo 'applied=true' >> "$GITHUB_OUTPUT"
@@ -104,6 +97,7 @@ jobs:
             llvm/test/tools/llvm-objdump/omf-inspect.test \
             clang/test/CodeGen/X86/ia16-pascal-stdcall.c \
             clang/test/CodeGen/X86/ia16-watcall.c \
+            clang/test/CodeGen/X86/ia16-target-abi.c \
             clang/test/Driver/ia16 \
             clang/test/Driver/ia16-memory-model.c \
             clang/test/Driver/fobject-format-omf.c \
