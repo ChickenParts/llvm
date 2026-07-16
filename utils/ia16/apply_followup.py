@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the final OMF arithmetic follow-up directly on the work branch."""
+"""Confirm the final OMF arithmetic fix, applying it only when needed."""
 
 from pathlib import Path
 
@@ -8,8 +8,13 @@ text = path.read_text()
 old = "      Displacement += Asm->getSymbolOffset(*PF.Target);\n"
 new = ("      Displacement +=\n"
        "          static_cast<int64_t>(Asm->getSymbolOffset(*PF.Target));\n")
-count = text.count(old)
-if count != 1:
-    raise RuntimeError(f"expected one OMF symbol-offset addition, found {count}")
-path.write_text(text.replace(old, new, 1))
-print("OMF symbol-offset arithmetic kept signed until validation")
+old_count = text.count(old)
+new_count = text.count(new)
+if old_count == 1 and new_count == 0:
+    path.write_text(text.replace(old, new, 1))
+elif old_count == 0 and new_count == 1:
+    pass
+else:
+    raise RuntimeError(
+        f"unexpected OMF offset forms: old={old_count}, new={new_count}")
+print("OMF symbol-offset arithmetic is signed until range validation")
