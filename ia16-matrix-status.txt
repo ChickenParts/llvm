@@ -1,264 +1,341 @@
-run=29461226613
-sha=a7577bcae2f8d7bc76809a614b94ab94347ac927
+run=29461838451
+sha=03dea351d67a1f31d819c9ef63078cdcf219389e
 applied=true
-job=cancelled
+job=failure
 branchfix=success
 install=success
 configure=success
-build=cancelled
-tests=skipped
+build=success
+tests=failure
 harness=skipped
 
 ===== tail: ia16-branchfix.log =====
-OMF symbol-offset arithmetic is signed until range validation
+IA-16 frontend and generic-lowering fixes applied
 rm 'utils/ia16/apply_followup.py'
-[agent/ia16-full-matrix cbdfcf137] fix(ia16): correct return preservation and OMF narrowing
- 1 file changed, 20 deletions(-)
+[agent/ia16-full-matrix 7331c5c10] fix(ia16): correct frontend ABI and generic lowering
+ 6 files changed, 116 insertions(+), 286 deletions(-)
+ create mode 100644 clang/test/CodeGen/X86/ia16-target-abi.c
+ create mode 100644 llvm/test/CodeGen/X86/ia16/memops.ll
  delete mode 100644 utils/ia16/apply_followup.py
 From https://github.com/ChickenParts/llvm
  * branch                agent/ia16-full-matrix -> FETCH_HEAD
 Current branch agent/ia16-full-matrix is up to date.
 To https://github.com/ChickenParts/llvm
-   a7577bcae..cbdfcf137  HEAD -> agent/ia16-full-matrix
+   4dcdf4f23..7331c5c10  HEAD -> agent/ia16-full-matrix
 
 ===== tail: ia16-build.log =====
-[386/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmBackend.cpp.o
-[387/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmInfoCOFF.cpp.o
-[388/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmInfo.cpp.o
-[389/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmInfoDarwin.cpp.o
-[390/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmInfoGOFF.cpp.o
-[391/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmInfoELF.cpp.o
-[392/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmInfoWasm.cpp.o
-[393/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmInfoXCOFF.cpp.o
-[394/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmMacro.cpp.o
-[395/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAssembler.cpp.o
-[396/3425] Building CXX object lib/Bitcode/Reader/CMakeFiles/LLVMBitReader.dir/BitcodeReader.cpp.o
-[397/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCCodeEmitter.cpp.o
-[398/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCAsmStreamer.cpp.o
-[399/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCCodeView.cpp.o
-[400/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCDXContainerStreamer.cpp.o
-[401/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCDwarf.cpp.o
-[402/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCDXContainerWriter.cpp.o
-[403/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCELFObjectTargetWriter.cpp.o
-[404/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCContext.cpp.o
-/home/runner/work/llvm/llvm/llvm/lib/MC/MCContext.cpp: In member function ‘llvm::MCSymbol* llvm::MCContext::createSymbolImpl(const llvm::MCSymbolTableEntry*, bool)’:
-/home/runner/work/llvm/llvm/llvm/lib/MC/MCContext.cpp:290:10: warning: enumeration value ‘IsOMF’ not handled in switch [-Wswitch]
-  290 |   switch (getObjectFileType()) {
-      |          ^
-[405/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCELFStreamer.cpp.o
-[406/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCExpr.cpp.o
-[407/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCFragment.cpp.o
-[408/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCInstPrinter.cpp.o
-[409/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCGOFFStreamer.cpp.o
-[410/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCInst.cpp.o
-[411/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCInstrAnalysis.cpp.o
-[412/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCInstrDesc.cpp.o
-[413/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCInstrInfo.cpp.o
-[414/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCLabel.cpp.o
-[415/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCLFIRewriter.cpp.o
-[416/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCLFI.cpp.o
-[417/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCLinkerOptimizationHint.cpp.o
-[418/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCMachObjectTargetWriter.cpp.o
-[419/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCNullStreamer.cpp.o
-[420/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCMachOStreamer.cpp.o
-[421/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCObjectFileInfo.cpp.o
-/home/runner/work/llvm/llvm/llvm/lib/MC/MCObjectFileInfo.cpp: In member function ‘llvm::MCSection* llvm::MCObjectFileInfo::getDwarfComdatSection(const char*, uint64_t) const’:
-/home/runner/work/llvm/llvm/llvm/lib/MC/MCObjectFileInfo.cpp:1202:10: warning: enumeration value ‘OMF’ not handled in switch [-Wswitch]
- 1202 |   switch (Ctx->getTargetTriple().getObjectFormat()) {
-      |          ^
-[422/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCObjectWriter.cpp.o
-[423/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCObjectStreamer.cpp.o
-[424/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCOMFStreamer.cpp.o
-[425/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/OMFWriter.cpp.o
-[426/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCRegisterInfo.cpp.o
-[427/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/OMFObjectWriter.cpp.o
-[428/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSchedule.cpp.o
-[429/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSectionMachO.cpp.o
-[430/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSection.cpp.o
-[431/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCPseudoProbe.cpp.o
-[432/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSPIRVStreamer.cpp.o
-[433/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSFrame.cpp.o
-[434/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSubtargetInfo.cpp.o
-[435/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSymbol.cpp.o
-[436/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSymbolELF.cpp.o
-[437/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSymbolGOFF.cpp.o
-[438/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCStreamer.cpp.o
-[439/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCSymbolXCOFF.cpp.o
-[440/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCTargetOptions.cpp.o
-[441/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCValue.cpp.o
-[442/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCWasmObjectTargetWriter.cpp.o
-[443/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCTargetOptionsCommandFlags.cpp.o
-[444/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCWasmStreamer.cpp.o
-[445/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCWinEH.cpp.o
-[446/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCXCOFFObjectTargetWriter.cpp.o
-[447/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCWinCOFFStreamer.cpp.o
-[448/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCWin64EH.cpp.o
-[449/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MCXCOFFStreamer.cpp.o
-[450/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/SPIRVObjectWriter.cpp.o
-[451/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/StringTableBuilder.cpp.o
-[452/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/TargetRegistry.cpp.o
-[453/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/MachObjectWriter.cpp.o
-[454/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/WasmObjectWriter.cpp.o
-[455/3425] Linking CXX static library lib/libLLVMDebugInfoDWARFLowLevel.a
-[456/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/WinCOFFObjectWriter.cpp.o
-[457/3425] Building CXX object lib/MC/CMakeFiles/LLVMMC.dir/XCOFFObjectWriter.cpp.o
-[458/3425] Building CXX object lib/AsmParser/CMakeFiles/LLVMAsmParser.dir/LLLexer.cpp.o
-[459/3425] Building CXX object lib/AsmParser/CMakeFiles/LLVMAsmParser.dir/AsmParserContext.cpp.o
-[460/3425] Building CXX object lib/IRReader/CMakeFiles/LLVMIRReader.dir/IRReader.cpp.o
-[461/3425] Linking CXX static library lib/libLLVMBitReader.a
-[462/3425] Linking CXX static library lib/libLLVMMC.a
-[463/3425] Building CXX object lib/AsmParser/CMakeFiles/LLVMAsmParser.dir/Parser.cpp.o
-[464/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/AsmLexer.cpp.o
-[465/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/COFFAsmParser.cpp.o
-[466/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/COFFMasmParser.cpp.o
-[467/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/GOFFAsmParser.cpp.o
-[468/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/AsmParser.cpp.o
-[469/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/DarwinAsmParser.cpp.o
-[470/3425] Building CXX object lib/AsmParser/CMakeFiles/LLVMAsmParser.dir/LLParser.cpp.o
-[471/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/ELFAsmParser.cpp.o
-[472/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/LFIAsmParser.cpp.o
-[473/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/MCAsmParser.cpp.o
-[474/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/MCAsmParserExtension.cpp.o
-[475/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/MCTargetAsmParser.cpp.o
-[476/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/XCOFFAsmParser.cpp.o
-[477/3425] Linking CXX static library lib/libLLVMAsmParser.a
-[478/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/WasmAsmParser.cpp.o
-[479/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/Architecture.cpp.o
-[480/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/ArchitectureSet.cpp.o
-[481/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/InterfaceFile.cpp.o
-[482/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/PackedVersion.cpp.o
-[483/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/Platform.cpp.o
-[484/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/TextStubV5.cpp.o
-[485/3425] Building CXX object lib/MC/MCParser/CMakeFiles/LLVMMCParser.dir/MasmParser.cpp.o
-[486/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/RecordsSlice.cpp.o
-[487/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/RecordVisitor.cpp.o
-[488/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/Symbol.cpp.o
-[489/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/TextAPIError.cpp.o
-[490/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/SymbolSet.cpp.o
-[491/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/Target.cpp.o
-[492/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/Utils.cpp.o
-[493/3425] Linking CXX static library lib/libLLVMIRReader.a
-[494/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/TextStubCommon.cpp.o
-[495/3425] Linking CXX static library lib/libLLVMMCParser.a
-[496/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/Archive.cpp.o
-[497/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/ArchiveWriter.cpp.o
-[498/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/Binary.cpp.o
-[499/3425] Building CXX object lib/TextAPI/CMakeFiles/LLVMTextAPI.dir/TextStub.cpp.o
-[500/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/COFFModuleDefinition.cpp.o
-[501/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/COFFImportFile.cpp.o
-[502/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/Decompressor.cpp.o
-[503/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/BuildID.cpp.o
-[504/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/DXContainer.cpp.o
-[505/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/COFFObjectFile.cpp.o
-[506/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/Error.cpp.o
-[507/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/GOFFObjectFile.cpp.o
-[508/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/FaultMapParser.cpp.o
-[509/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/IRObjectFile.cpp.o
-[510/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/IRSymtab.cpp.o
-[511/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/ELFObjectFile.cpp.o
-[512/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/MachOUniversal.cpp.o
-[513/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/Minidump.cpp.o
-[514/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/ELF.cpp.o
-[515/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/MachOObjectFile.cpp.o
-[516/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/Object.cpp.o
-[517/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/ModuleSymbolTable.cpp.o
-[518/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/ObjectFile.cpp.o
-[519/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/MZObjectFile.cpp.o
-[520/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/ELKSObjectFile.cpp.o
-[521/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/NEObjectFile.cpp.o
-[522/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/OMFObjectFileAdapter.cpp.o
-[523/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/OMFObjectFile.cpp.o
-[524/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/OffloadBinary.cpp.o
-[525/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/RecordStreamer.cpp.o
-[526/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/OffloadBundle.cpp.o
-[527/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/RelocationResolver.cpp.o
-[528/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/SymbolicFile.cpp.o
-[529/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/SFrameParser.cpp.o
-[530/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/SymbolSize.cpp.o
-[531/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/TapiFile.cpp.o
-[532/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/TapiUniversal.cpp.o
-[533/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/WindowsMachineFlag.cpp.o
-[534/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/MachOUniversalWriter.cpp.o
-[535/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/WindowsResource.cpp.o
-[536/3425] Linking CXX static library lib/libLLVMTextAPI.a
-[537/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/WasmObjectFile.cpp.o
-[538/3425] Building CXX object lib/Object/CMakeFiles/LLVMObject.dir/XCOFFObjectFile.cpp.o
-[539/3425] Linking CXX static library lib/libLLVMObject.a
-[540/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFAbbreviationDeclaration.cpp.o
-[541/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFAddressRange.cpp.o
-[542/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFCFIPrinter.cpp.o
-[543/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFCompileUnit.cpp.o
-[544/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugAbbrev.cpp.o
-[545/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugAddr.cpp.o
-[546/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFAcceleratorTable.cpp.o
-[547/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugArangeSet.cpp.o
-[548/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugAranges.cpp.o
-[549/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugInfoEntry.cpp.o
-[550/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFContext.cpp.o
-[551/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugFrame.cpp.o
-[552/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugMacro.cpp.o
-[553/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugLoc.cpp.o
-[554/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugLine.cpp.o
-[555/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugPubTable.cpp.o
-[556/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugRangeList.cpp.o
-[557/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDebugRnglists.cpp.o
-[558/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFExpressionPrinter.cpp.o
-[559/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFGdbIndex.cpp.o
-[560/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFDie.cpp.o
-[561/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFFormValue.cpp.o
-[562/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFLocationExpression.cpp.o
-[563/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFTypeUnit.cpp.o
-[564/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFListTable.cpp.o
-[565/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFUnitIndex.cpp.o
-[566/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFUnwindTablePrinter.cpp.o
-[567/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFUnit.cpp.o
-[568/3425] Building CXX object lib/DebugInfo/MSF/CMakeFiles/LLVMDebugInfoMSF.dir/MSFBuilder.cpp.o
-[569/3425] Building CXX object lib/DebugInfo/MSF/CMakeFiles/LLVMDebugInfoMSF.dir/MSFCommon.cpp.o
-[570/3425] Building CXX object lib/DebugInfo/MSF/CMakeFiles/LLVMDebugInfoMSF.dir/MSFError.cpp.o
-[571/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/CodeViewError.cpp.o
-[572/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/AppendingTypeTableBuilder.cpp.o
-[573/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/CodeViewRecordIO.cpp.o
-[574/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/ContinuationRecordBuilder.cpp.o
-[575/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/CVSymbolVisitor.cpp.o
-[576/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugChecksumsSubsection.cpp.o
-[577/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/CVTypeVisitor.cpp.o
-[578/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugCrossExSubsection.cpp.o
-[579/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugCrossImpSubsection.cpp.o
-[580/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugFrameDataSubsection.cpp.o
-[581/3425] Building CXX object lib/DebugInfo/DWARF/CMakeFiles/LLVMDebugInfoDWARF.dir/DWARFVerifier.cpp.o
-[582/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugInlineeLinesSubsection.cpp.o
-[583/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugLinesSubsection.cpp.o
-[584/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugSubsection.cpp.o
-[585/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugStringTableSubsection.cpp.o
-[586/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugSubsectionRecord.cpp.o
-[587/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugSymbolRVASubsection.cpp.o
-[588/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugSubsectionVisitor.cpp.o
-[589/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/DebugSymbolsSubsection.cpp.o
-[590/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/Formatters.cpp.o
-[591/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/GlobalTypeTableBuilder.cpp.o
-[592/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/Line.cpp.o
-[593/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/LazyRandomTypeCollection.cpp.o
-[594/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/MergingTypeTableBuilder.cpp.o
-[595/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/RecordName.cpp.o
-[596/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/RecordSerialization.cpp.o
-[597/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/SimpleTypeSerializer.cpp.o
-[598/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/StringsAndChecksums.cpp.o
-[599/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/EnumTables.cpp.o
-[600/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/SymbolRecordHelpers.cpp.o
-[601/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/SymbolDumper.cpp.o
-[602/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/SymbolSerializer.cpp.o
-[603/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/SymbolRecordMapping.cpp.o
-[604/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeIndex.cpp.o
-[605/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeHashing.cpp.o
-[606/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeIndexDiscovery.cpp.o
-[607/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeRecordHelpers.cpp.o
-[608/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeDumpVisitor.cpp.o
-[609/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeTableCollection.cpp.o
-[610/3425] Linking CXX static library lib/libLLVMDebugInfoDWARF.a
-[611/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeStreamMerger.cpp.o
-[612/3425] Building CXX object lib/DebugInfo/GSYM/CMakeFiles/LLVMDebugInfoGSYM.dir/Header.cpp.o
-[613/3425] Building CXX object lib/DebugInfo/CodeView/CMakeFiles/LLVMDebugInfoCodeView.dir/TypeRecordMapping.cpp.o
-[614/3425] Building CXX object lib/DebugInfo/GSYM/CMakeFiles/LLVMDebugInfoGSYM.dir/FileWriter.cpp.o
-[615/3425] Building CXX object lib/DebugInfo/GSYM/CMakeFiles/LLVMDebugInfoGSYM.dir/DwarfTransformer.cpp.o
-[616/3425] Building CXX object lib/DebugInfo/GSYM/CMakeFiles/LLVMDebugInfoGSYM.dir/FunctionInfo.cpp.o
-[617/3425] Building CXX object lib/DebugInfo/GSYM/CMakeFiles/LLVMDebugInfoGSYM.dir/GsymContext.cpp.o
+[3190/3425] Copying clang's spirvintrin.h...
+[3191/3425] Copying clang's wasm_simd128.h...
+[3192/3425] Copying clang's intrin0.h...
+[3193/3425] Copying clang's intrin.h...
+[3194/3425] Copying clang's vadefs.h...
+[3195/3425] Copying clang's yvals_core.h...
+[3196/3425] Copying clang's mm_malloc.h...
+[3197/3425] Copying clang's cuda_wrappers/algorithm...
+[3198/3425] Copying clang's cuda_wrappers/cmath...
+[3199/3425] Copying clang's cuda_wrappers/complex...
+[3200/3425] Copying clang's cuda_wrappers/new...
+[3201/3425] Copying clang's cuda_wrappers/bits/c++config.h...
+[3202/3425] Copying clang's cuda_wrappers/bits/shared_ptr_base.h...
+[3203/3425] Copying clang's cuda_wrappers/bits/basic_string.h...
+[3204/3425] Copying clang's cuda_wrappers/bits/basic_string.tcc...
+[3205/3425] Copying clang's cuda_wrappers/__utility/declval.h...
+[3206/3425] Copying clang's ppc_wrappers/mmintrin.h...
+[3207/3425] Copying clang's ppc_wrappers/xmmintrin.h...
+[3208/3425] Copying clang's ppc_wrappers/mm_malloc.h...
+[3209/3425] Copying clang's ppc_wrappers/emmintrin.h...
+[3210/3425] Copying clang's ppc_wrappers/pmmintrin.h...
+[3211/3425] Copying clang's ppc_wrappers/tmmintrin.h...
+[3212/3425] Copying clang's ppc_wrappers/smmintrin.h...
+[3213/3425] Copying clang's ppc_wrappers/nmmintrin.h...
+[3214/3425] Copying clang's ppc_wrappers/bmiintrin.h...
+[3215/3425] Copying clang's ppc_wrappers/bmi2intrin.h...
+[3216/3425] Copying clang's ppc_wrappers/immintrin.h...
+[3217/3425] Copying clang's ppc_wrappers/x86intrin.h...
+[3218/3425] Copying clang's ppc_wrappers/x86gprintrin.h...
+[3219/3425] Copying clang's openmp_wrappers/math.h...
+[3220/3425] Copying clang's openmp_wrappers/cmath...
+[3221/3425] Copying clang's openmp_wrappers/complex...
+[3222/3425] Copying clang's openmp_wrappers/complex.h...
+[3223/3425] Copying clang's openmp_wrappers/__clang_openmp_device_functions.h...
+[3224/3425] Copying clang's openmp_wrappers/complex_cmath.h...
+[3225/3425] Copying clang's openmp_wrappers/new...
+[3226/3425] Copying clang's zos_wrappers/builtins.h...
+[3227/3425] Copying clang's hlsl.h...
+[3228/3425] Copying clang's hlsl/hlsl_basic_types.h...
+[3229/3425] Copying clang's hlsl/hlsl_alias_intrinsics.h...
+[3230/3425] Copying clang's hlsl/hlsl_compat_overloads.h...
+[3231/3425] Copying clang's hlsl/hlsl_intrinsic_helpers.h...
+[3232/3425] Copying clang's hlsl/hlsl_intrinsics.h...
+[3233/3425] Copying clang's hlsl/hlsl_detail.h...
+[3234/3425] Copying clang's hlsl/hlsl_spirv.h...
+[3235/3425] Copying clang's llvm_libc_wrappers/assert.h...
+[3236/3425] Copying clang's llvm_libc_wrappers/stdio.h...
+[3237/3425] Copying clang's llvm_libc_wrappers/stdlib.h...
+[3238/3425] Copying clang's llvm_libc_wrappers/string.h...
+[3239/3425] Copying clang's llvm_libc_wrappers/ctype.h...
+[3240/3425] Copying clang's llvm_libc_wrappers/inttypes.h...
+[3241/3425] Copying clang's llvm_libc_wrappers/time.h...
+[3242/3425] Copying clang's llvm_offload_wrappers/__llvm_offload.h...
+[3243/3425] Copying clang's llvm_offload_wrappers/__llvm_offload_host.h...
+[3244/3425] Copying clang's llvm_offload_wrappers/__llvm_offload_device.h...
+[3245/3425] Linking CXX static library lib/libclangCodeGen.a
+[3246/3425] Linking CXX static library lib/libclangExtractAPI.a
+[3247/3425] Linking CXX static library lib/libclangRewriteFrontend.a
+[3248/3425] Building CXX object tools/lld/COFF/CMakeFiles/lldCOFF.dir/SymbolTable.cpp.o
+[3249/3425] Linking CXX static library lib/libclangStaticAnalyzerFrontend.a
+[3250/3425] Building ObjdumpOpts.inc...
+[3251/3425] Linking CXX static library lib/libLLVMSupportHTTP.a
+[3252/3425] Building CXX object tools/lld/COFF/CMakeFiles/lldCOFF.dir/Writer.cpp.o
+[3253/3425] Building CXX object lib/CodeGen/MIRParser/CMakeFiles/LLVMMIRParser.dir/MILexer.cpp.o
+[3254/3425] Building CXX object lib/FileCheck/CMakeFiles/LLVMFileCheck.dir/FileCheck.cpp.o
+[3255/3425] Building CXX object tools/clang/lib/FrontendTool/CMakeFiles/obj.clangFrontendTool.dir/ExecuteCompilerInvocation.cpp.o
+[3256/3425] Building CXX object lib/Debuginfod/CMakeFiles/LLVMDebuginfod.dir/BuildIDFetcher.cpp.o
+[3257/3425] Building CXX object lib/CodeGen/MIRParser/CMakeFiles/LLVMMIRParser.dir/MIParser.cpp.o
+[3258/3425] Building CXX object lib/Debuginfod/CMakeFiles/LLVMDebuginfod.dir/Debuginfod.cpp.o
+[3259/3425] Building CXX object lib/DWARFCFIChecker/CMakeFiles/LLVMDWARFCFIChecker.dir/DWARFCFIAnalysis.cpp.o
+[3260/3425] Building CXX object lib/DWARFCFIChecker/CMakeFiles/LLVMDWARFCFIChecker.dir/DWARFCFIFunctionFrameAnalyzer.cpp.o
+[3261/3425] Building CXX object lib/CodeGen/MIRParser/CMakeFiles/LLVMMIRParser.dir/MIRParser.cpp.o
+[3262/3425] Building CXX object lib/DWARFCFIChecker/CMakeFiles/LLVMDWARFCFIChecker.dir/DWARFCFIFunctionFrameStreamer.cpp.o
+[3263/3425] Linking CXX static library lib/liblldCOFF.a
+[3264/3425] Building CXX object lib/DWARFCFIChecker/CMakeFiles/LLVMDWARFCFIChecker.dir/DWARFCFIState.cpp.o
+[3265/3425] Building CXX object lib/ToolDrivers/llvm-dlltool/CMakeFiles/LLVMDlltoolDriver.dir/DlltoolDriver.cpp.o
+[3266/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/AMDGPU.cpp.o
+[3267/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/AArch64ErrataFix.cpp.o
+[3268/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/AVR.cpp.o
+[3269/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/AArch64.cpp.o
+[3270/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/IA16.cpp.o
+[3271/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/Hexagon.cpp.o
+[3272/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/ARM.cpp.o
+[3273/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/MipsArchTree.cpp.o
+[3274/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/LoongArch.cpp.o
+[3275/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/MSP430.cpp.o
+[3276/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/Mips.cpp.o
+[3277/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/PPC.cpp.o
+[3278/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/PPC64.cpp.o
+[3279/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/SPARCV9.cpp.o
+[3280/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/RISCV.cpp.o
+[3281/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/SystemZ.cpp.o
+[3282/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/X86.cpp.o
+[3283/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/ARMErrataFix.cpp.o
+[3284/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/X86_64.cpp.o
+[3285/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/CallGraphSort.cpp.o
+[3286/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/DWARF.cpp.o
+[3287/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/BPSectionOrderer.cpp.o
+[3288/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/DriverUtils.cpp.o
+[3289/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/EhFrame.cpp.o
+[3290/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/ICF.cpp.o
+[3291/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/InputSection.cpp.o
+[3292/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/InputFiles.cpp.o
+/home/runner/work/llvm/llvm/lld/ELF/InputFiles.cpp: In member function ‘void lld::elf::OMFFile::parse()’:
+/home/runner/work/llvm/llvm/lld/ELF/InputFiles.cpp:2093:15: warning: variable ‘origName’ set but not used [-Wunused-but-set-variable]
+ 2093 |     StringRef origName = ctx.saver.save(pub.name);
+      |               ^~~~~~~~
+[3293/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Driver.cpp.o
+[3294/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/LTO.cpp.o
+[3295/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/MapFile.cpp.o
+[3296/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/LinkerScript.cpp.o
+[3297/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/MarkLive.cpp.o
+[3298/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/ScriptLexer.cpp.o
+[3299/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/OutputSections.cpp.o
+[3300/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/SymbolTable.cpp.o
+[3301/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Relocations.cpp.o
+[3302/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Symbols.cpp.o
+[3303/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/ScriptParser.cpp.o
+[3304/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Target.cpp.o
+[3305/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Thunks.cpp.o
+[3306/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Arch/ARM64.cpp.o
+[3307/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Arch/ARM64Common.cpp.o
+[3308/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Arch/ARM64_32.cpp.o
+[3309/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Arch/X86_64.cpp.o
+[3310/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/ConcatOutputSection.cpp.o
+[3311/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/Writer.cpp.o
+[3312/3425] Building CXX object tools/lld/ELF/CMakeFiles/lldELF.dir/SyntheticSections.cpp.o
+[3313/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Dwarf.cpp.o
+[3314/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/EhFrame.cpp.o
+[3315/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/ExportTrie.cpp.o
+[3316/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/DriverUtils.cpp.o
+[3317/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/ICF.cpp.o
+[3318/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Driver.cpp.o
+[3319/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/LinkerOptimizationHints.cpp.o
+[3320/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/InputSection.cpp.o
+[3321/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/MapFile.cpp.o
+[3322/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/MarkLive.cpp.o
+[3323/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/InputFiles.cpp.o
+[3324/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/LTO.cpp.o
+[3325/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/ObjC.cpp.o
+[3326/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/OutputSection.cpp.o
+[3327/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/OutputSegment.cpp.o
+[3328/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Relocations.cpp.o
+[3329/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Sections.cpp.o
+[3330/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/SectionPriorities.cpp.o
+[3331/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/BPSectionOrderer.cpp.o
+[3332/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/SymbolTable.cpp.o
+[3333/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Symbols.cpp.o
+[3334/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Target.cpp.o
+[3335/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/UnwindInfoSection.cpp.o
+[3336/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/Writer.cpp.o
+[3337/3425] Building CXX object tools/lld/MinGW/CMakeFiles/lldMinGW.dir/Driver.cpp.o
+[3338/3425] Building CXX object tools/lld/MachO/CMakeFiles/lldMachO.dir/SyntheticSections.cpp.o
+[3339/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/InputChunks.cpp.o
+[3340/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/InputFiles.cpp.o
+[3341/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/Driver.cpp.o
+[3342/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/LTO.cpp.o
+[3343/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/MarkLive.cpp.o
+[3344/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/MapFile.cpp.o
+[3345/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/OutputSections.cpp.o
+[3346/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/OutputSegment.cpp.o
+[3347/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/Relocations.cpp.o
+[3348/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/SymbolTable.cpp.o
+[3349/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/Symbols.cpp.o
+[3350/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/WriterUtils.cpp.o
+[3351/3425] Linking CXX static library lib/libclangFrontendTool.a
+[3352/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/SyntheticSections.cpp.o
+[3353/3425] Building CXX object tools/clang/tools/driver/CMakeFiles/clang.dir/driver.cpp.o
+[3354/3425] Building CXX object tools/clang/tools/driver/CMakeFiles/clang.dir/cc1as_main.cpp.o
+[3355/3425] Building CXX object tools/lld/wasm/CMakeFiles/lldWasm.dir/Writer.cpp.o
+[3356/3425] Building CXX object tools/clang/tools/driver/CMakeFiles/clang.dir/clang-driver.cpp.o
+[3357/3425] Building OtoolOpts.inc...
+[3358/3425] Building Opts.inc...
+[3359/3425] Building CXX object tools/clang/tools/driver/CMakeFiles/clang.dir/cc1_main.cpp.o
+[3360/3425] Linking CXX static library lib/libLLVMFileCheck.a
+[3361/3425] Linking CXX static library lib/libLLVMMIRParser.a
+[3362/3425] Linking CXX static library lib/libLLVMDebuginfod.a
+[3363/3425] Linking CXX static library lib/libLLVMDWARFCFIChecker.a
+[3364/3425] Linking CXX static library lib/libLLVMDlltoolDriver.a
+[3365/3425] Building C object utils/count/CMakeFiles/count.dir/count.c.o
+[3366/3425] Building CXX object utils/not/CMakeFiles/not.dir/not.cpp.o
+[3367/3425] Building CXX object tools/clang/tools/driver/CMakeFiles/clang.dir/cc1gen_reproducer_main.cpp.o
+[3368/3425] Building CXX object utils/split-file/CMakeFiles/split-file.dir/split-file.cpp.o
+[3369/3425] Building CXX object tools/llvm-ar/CMakeFiles/llvm-ar.dir/llvm-ar-driver.cpp.o
+[3370/3425] Building CXX object utils/FileCheck/CMakeFiles/FileCheck.dir/FileCheck.cpp.o
+[3371/3425] Building CXX object tools/lld/tools/lld/CMakeFiles/lld.dir/lld-driver.cpp.o
+[3372/3425] Linking CXX static library lib/liblldELF.a
+[3373/3425] Linking CXX static library lib/liblldMachO.a
+[3374/3425] Linking CXX static library lib/liblldMinGW.a
+[3375/3425] Building CXX object tools/lld/tools/lld/CMakeFiles/lld.dir/lld.cpp.o
+[3376/3425] Linking CXX static library lib/liblldWasm.a
+[3377/3425] Building CXX object tools/llvm-ar/CMakeFiles/llvm-ar.dir/llvm-ar.cpp.o
+[3378/3425] Building CXX object tools/llc/CMakeFiles/llc.dir/llc.cpp.o
+[3379/3425] Building CXX object tools/llc/CMakeFiles/llc.dir/NewPMDriver.cpp.o
+[3380/3425] Building CXX object tools/llvm-mc/CMakeFiles/llvm-mc.dir/Disassembler.cpp.o
+[3381/3425] Building CXX object tools/llvm-mc/CMakeFiles/llvm-mc.dir/llvm-mc.cpp.o
+[3382/3425] Linking CXX executable bin/clang-23
+[3383/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/SourcePrinter.cpp.o
+[3384/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/COFFDump.cpp.o
+[3385/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/DXContainerDump.cpp.o
+[3386/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/ELFDump.cpp.o
+[3387/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/llvm-objdump.cpp.o
+[3388/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/OffloadDump.cpp.o
+[3389/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/OMFDump.cpp.o
+[3390/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/MZDump.cpp.o
+[3391/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/NEDump.cpp.o
+[3392/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/ELKSDump.cpp.o
+[3393/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/WasmDump.cpp.o
+[3394/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/llvm-objdump-driver.cpp.o
+[3395/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/XCOFFDump.cpp.o
+[3396/3425] Building CXX object tools/llvm-objdump/CMakeFiles/llvm-objdump.dir/MachODump.cpp.o
+[3397/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/COFFImportDumper.cpp.o
+[3398/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/ARMWinEHPrinter.cpp.o
+[3399/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/llvm-readobj.cpp.o
+[3400/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/COFFDumper.cpp.o
+[3401/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/MachODumper.cpp.o
+[3402/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/ObjDumper.cpp.o
+[3403/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/MZDumper.cpp.o
+[3404/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/OMFDumper.cpp.o
+[3405/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/NEDumper.cpp.o
+[3406/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/ELKSDumper.cpp.o
+[3407/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/WasmDumper.cpp.o
+[3408/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/Win64EHDumper.cpp.o
+[3409/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/WindowsResourceDumper.cpp.o
+[3410/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/llvm-readobj-driver.cpp.o
+[3411/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/XCOFFDumper.cpp.o
+[3412/3425] Linking CXX executable bin/FileCheck
+[3413/3425] Linking CXX executable bin/count
+[3414/3425] Linking CXX executable bin/not
+[3415/3425] Linking CXX executable bin/split-file
+[3416/3425] Linking CXX executable bin/llvm-ar
+[3417/3425] Building CXX object tools/yaml2obj/CMakeFiles/yaml2obj.dir/yaml2obj.cpp.o
+[3418/3425] Creating executable symlink bin/clang
+[3419/3425] Linking CXX executable bin/llc
+[3420/3425] Linking CXX executable bin/llvm-mc
+[3421/3425] Linking CXX executable bin/lld
+[3422/3425] Linking CXX executable bin/yaml2obj
+[3423/3425] Linking CXX executable bin/llvm-objdump
+[3424/3425] Building CXX object tools/llvm-readobj/CMakeFiles/llvm-readobj.dir/ELFDumper.cpp.o
+[3425/3425] Linking CXX executable bin/llvm-readobj
+
+===== tail: ia16-tests.log =====
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find lli in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-objcopy in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-strip in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-install-name-tool in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-bitcode-strip in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find dsymutil in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find lli in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find lli-child-target in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llubi in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-as in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-addr2line in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-bcanalyzer in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-bitcode-strip in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-cas in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-cgdata in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-config in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-cov in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-ctxprof-util in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-cxxdump in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-cvtres in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-debuginfod-find in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-debuginfo-analyzer in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-diff in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-dis in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-dwarfdump in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-dwarfutil in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-dwp in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-dlltool in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-exegesis in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-extract in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-ir2vec in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-isel-fuzzer in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-ifs in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-install-name-tool in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-jitlink in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-opt-fuzzer in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-lib in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-link in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-lto in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-lto2 in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-mca in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-modextract in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-nm in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-objcopy in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-otool in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-pdbutil in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-profdata in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-profgen in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-ranlib in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-rc in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-readelf in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-rtdyld in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-sim in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-size in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-split in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-stress in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-strings in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-strip in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-readtapi in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-undname in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-windres in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-c-test in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-cxxfilt in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-xray in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find obj2yaml in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find yaml-bench in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find verify-uselistorder in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-symbolizer in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find opt in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find sancov in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find sanstats in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/subst.py:130: note: Did not find llvm-remarkutil in /home/runner/work/llvm/llvm/build/bin
+llvm-lit: /home/runner/work/llvm/llvm/llvm/utils/lit/lit/llvm/config.py:295: fatal: Could not run process ['/home/runner/work/llvm/llvm/build/bin/llvm-config', '--assertion-mode', '--build-mode']
