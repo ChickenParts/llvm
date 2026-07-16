@@ -250,39 +250,37 @@ uint64_t OMFObjectWriterImpl::writeObject() {
           "OMF fixup offset exceeds 16 bits");
       continue;
     }
-    if (!isInt<16>(PF.Addend)) {
-      Asm->getContext().reportError({},
-          "OMF fixup displacement exceeds 16 bits");
-      continue;
-    }
-
     omf::WriterFixup WF;
     WF.segIndex = SegIt->second;
     WF.dataOffset = static_cast<uint16_t>(DataOff);
     WF.locationType = PF.LocationType;
     WF.selfRelative = PF.SelfRelative;
-    WF.displacement = static_cast<int16_t>(PF.Addend);
 
+    int64_t Displacement = PF.Addend;
     if (PF.Target && PF.Target->isUndefined()) {
       WF.targetMethod = omf::FIXTGT_EXTIDX;
       WF.targetIndex = ExtIndex.lookup(PF.Target);
     } else if (PF.Target && PF.Target->isDefined()) {
-      // Target resolves to a segment within this object.  Use the target
-      // symbol's containing segment; add the symbol's offset to the
-      // displacement so the linker patches to the correct spot.
+      // Target resolves to a segment within this object. Use the target
+      // symbol's containing segment and retain the full offset until checked.
       auto It = SecToSeg.find(&PF.Target->getSection());
       if (It == SecToSeg.end())
         continue;
       WF.targetMethod = omf::FIXTGT_SEGIDX;
       WF.targetIndex = It->second;
-      WF.displacement = static_cast<int16_t>(
-          PF.Addend + Asm->getSymbolOffset(*PF.Target));
+      Displacement += Asm->getSymbolOffset(*PF.Target);
     } else {
       // Section-relative fixup: target is the source segment.
       WF.targetMethod = omf::FIXTGT_SEGIDX;
       WF.targetIndex = SegIt->second;
     }
 
+    if (Displacement < -32768 || Displacement > 65535) {
+      Asm->getContext().reportError({},
+          "OMF fixup displacement exceeds the 16-bit field");
+      continue;
+    }
+    WF.displacement = static_cast<int32_t>(Displacement);
     W.addFixup(WF);
   }
 
