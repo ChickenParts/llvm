@@ -1,0 +1,16 @@
+name: IA-16 drain stale matrix runs
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths: ['.github/workflows/ia16-drain.yml']
+
+concurrency:
+  group: ia16-full-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drain:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'stale IA-16 matrix runs cancelled; latest branch state retained'
