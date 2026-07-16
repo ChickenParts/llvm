@@ -52,7 +52,7 @@ jobs:
             llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
             llvm/lib/Target/X86/X86RegisterInfo.cpp \
             llvm/test/CodeGen/X86/ia16/i64-return.ll
-          git rm -f \
+          git rm -f --ignore-unmatch \
             .github/workflows/ia16-apply-followup.yml \
             utils/ia16/apply_followup.py
           git commit -m 'fix(ia16): correct return preservation and OMF narrowing'
@@ -60,14 +60,12 @@ jobs:
           echo 'applied=true' >> "$GITHUB_OUTPUT"
 
       - name: Install build and emulator dependencies
-        if: steps.branchfix.outputs.applied != 'true'
         id: install
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build cmake qemu-system-x86 nasm dosbox
 
       - name: Configure X86-only toolchain
-        if: steps.branchfix.outputs.applied != 'true'
         id: configure
         run: |
           cmake -S llvm -B build -G Ninja \
@@ -79,7 +77,6 @@ jobs:
             -DLLVM_BUILD_TOOLS=ON
 
       - name: Build IA-16 toolchain and test utilities
-        if: steps.branchfix.outputs.applied != 'true'
         id: build
         shell: bash
         run: |
@@ -89,7 +86,6 @@ jobs:
             FileCheck not count yaml2obj split-file 2>&1 | tee ia16-build.log
 
       - name: Run IA-16 LLVM Clang and LLD tests
-        if: steps.branchfix.outputs.applied != 'true'
         id: tests
         shell: bash
         run: |
@@ -115,7 +111,6 @@ jobs:
             lld/test/ELF/ia16-format-limits.test 2>&1 | tee ia16-tests.log
 
       - name: Run standalone IA-16 matrix harness
-        if: steps.branchfix.outputs.applied != 'true'
         id: harness
         shell: bash
         run: |
@@ -129,12 +124,13 @@ jobs:
           fi
 
       - name: Persist branch-only matrix status
-        if: always() && steps.branchfix.outputs.applied != 'true'
+        if: always()
         shell: bash
         run: |
           cat > ia16-matrix-status.txt <<'EOF'
           run=${{ github.run_id }}
           sha=${{ github.sha }}
+          applied=${{ steps.branchfix.outputs.applied }}
           job=${{ job.status }}
           install=${{ steps.install.conclusion }}
           configure=${{ steps.configure.conclusion }}
