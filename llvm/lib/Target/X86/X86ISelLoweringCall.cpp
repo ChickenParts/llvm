@@ -285,6 +285,8 @@ Align X86TargetLowering::getByValTypeAlignment(Type *Ty,
                                                const DataLayout &DL) const {
   if (Subtarget.is64Bit())
     return std::max(DL.getABITypeAlign(Ty), Align::Constant<8>());
+  if (Subtarget.is16Bit())
+    return std::max(DL.getABITypeAlign(Ty), Align::Constant<2>());
 
   Align Alignment(4);
   if (Subtarget.hasSSE1())
@@ -299,6 +301,8 @@ Align X86TargetLowering::getByValTypeAlignment(Type *Ty,
 EVT X86TargetLowering::getOptimalMemOpType(
     LLVMContext &Context, const MemOp &Op,
     const AttributeList &FuncAttributes) const {
+  if (Subtarget.is16Bit())
+    return MVT::i16;
   if (!FuncAttributes.hasFnAttr(Attribute::NoImplicitFloat)) {
     if (Op.size() >= 16 &&
         (!Subtarget.isUnalignedMem16Slow() || Op.isAligned(Align(16)))) {
@@ -451,8 +455,9 @@ bool X86TargetLowering::useSoftFloat() const {
 void X86TargetLowering::markLibCallAttributes(MachineFunction *MF, unsigned CC,
                                               ArgListTy &Args) const {
 
-  // Only relabel X86-32 for C / Stdcall CCs.
-  if (Subtarget.is64Bit())
+  // Only relabel X86-32 for C / Stdcall CCs. IA-16 has separate
+  // calling conventions and must not inherit the i386 regparm policy.
+  if (Subtarget.is16Bit() || Subtarget.is64Bit())
     return;
   if (CC != CallingConv::C && CC != CallingConv::X86_StdCall)
     return;
@@ -521,7 +526,9 @@ X86TargetLowering::findRepresentativeClass(const TargetRegisterInfo *TRI,
   default:
     return TargetLowering::findRepresentativeClass(TRI, VT);
   case MVT::i8: case MVT::i16: case MVT::i32: case MVT::i64:
-    RRC = Subtarget.is64Bit() ? &X86::GR64RegClass : &X86::GR32RegClass;
+    RRC = Subtarget.is16Bit() ? &X86::GR16RegClass
+          : Subtarget.is64Bit() ? &X86::GR64RegClass
+                                : &X86::GR32RegClass;
     break;
   case MVT::x86mmx:
     RRC = &X86::VR64RegClass;
