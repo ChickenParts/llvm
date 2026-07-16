@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/ia16-apply-core-completion.yml'
       - 'utils/ia16/apply_core_completion.py'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -26,6 +27,7 @@ jobs:
           show-progress: false
 
       - name: Apply core source fixes
+        id: apply
         run: python3 utils/ia16/apply_core_completion.py
 
       - name: Install dependencies
@@ -80,6 +82,22 @@ jobs:
           git pull --rebase origin agent/ia16-full-matrix
           git push origin HEAD:agent/ia16-full-matrix
 
+      - name: Summarize failure
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "apply=${{ steps.apply.conclusion }}"
+            for log in ia16-core-build.log ia16-core-tests.log; do
+              test -f "$log" || continue
+              echo "===== $log errors ====="
+              grep -n -E '(^|[[:space:]])(error:|FAILED:|FAIL:|UNRESOLVED:|XPASS:|LLVM ERROR:|Traceback|RuntimeError|fatal error:)' "$log" | tail -n 300 || true
+              echo "===== $log tail ====="
+              tail -n 300 "$log"
+            done
+          } > ia16-core-summary.txt
+          cat ia16-core-summary.txt
+
       - name: Upload diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -88,5 +106,6 @@ jobs:
           path: |
             ia16-core-build.log
             ia16-core-tests.log
+            ia16-core-summary.txt
           if-no-files-found: ignore
           retention-days: 3
