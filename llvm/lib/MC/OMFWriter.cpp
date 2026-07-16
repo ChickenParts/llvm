@@ -466,6 +466,12 @@ Error OMFWriter::write(raw_ostream &OS) {
       return make_error<StringError>("OMF external symbol exceeds 255 bytes",
                                      inconvertibleErrorCode());
 
+  for (const auto &Fix : fixups)
+    if (Fix.displacement < -32768 || Fix.displacement > 65535)
+      return make_error<StringError>(
+          "OMF fixup displacement exceeds the 16-bit field",
+          inconvertibleErrorCode());
+
   for (const auto &seg : segments) {
     if (seg.length > 0x10000)
       return make_error<StringError>(

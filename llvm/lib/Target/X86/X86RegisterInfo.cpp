@@ -260,8 +260,9 @@ X86RegisterInfo::getRegPressureLimit(const TargetRegisterClass *RC,
     return 0;
   case X86::GR16RegClassID:
     // Seven architectural GPRs excluding SP, minus BP when used as the
-    // mandatory IA-16 frame pointer.
-    return 7 - FPDiff;
+    // mandatory IA-16 frame pointer. Other x86 modes retain the generic
+    // no-target-specific-limit behavior.
+    return IsIA16 ? 7 - FPDiff : 0;
   case X86::GR32RegClassID:
     return 4 - FPDiff;
   case X86::GR64RegClassID:

@@ -3217,9 +3217,10 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   uint64_t stackBase = alignTo(memoryEnd, 16);
   uint16_t unusedStackOffset;
   if (!encodeMZAddress(ctx, stackBase, "MZ stack", hdr.initSS,
-                       unusedStackOffset) || unusedStackOffset != 0) {
-    if (!errCount(ctx))
-      ErrAlways(ctx) << "MZ stack base is not paragraph aligned";
+                       unusedStackOffset))
+    return;
+  if (unusedStackOffset != 0) {
+    ErrAlways(ctx) << "MZ stack base is not paragraph aligned";
     return;
   }
   hdr.initSP = 0xfffe;

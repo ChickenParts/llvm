@@ -56,7 +56,7 @@ struct WriterFixup {
   bool selfRelative;       // true = self-relative (IP-relative)
   uint8_t targetMethod;    // FixupTargetMethod
   uint16_t targetIndex;    // Index of target (segment/group/external, 1-based)
-  int16_t displacement;    // Target displacement
+  int32_t displacement;    // Target displacement before 16-bit encoding
 };
 
 /// Segment alignment values for the ACBP byte.

@@ -8,6 +8,7 @@
 ; CHECK-DAG: movw $2, %dx
 ; CHECK-DAG: movw $3, %cx
 ; CHECK-DAG: movw $4, %bx
+; CHECK-NOT: popw %bx
 ; CHECK: retw
 
 define i64 @ret64() {
