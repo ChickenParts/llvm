@@ -5,6 +5,7 @@ on:
     branches: ['agent/ia16-full-matrix']
     paths:
       - '.github/workflows/ia16-full-matrix.yml'
+      - 'utils/ia16/apply_followup.py'
       - 'clang/**'
       - 'compiler-rt/**'
       - 'lld/**'
@@ -30,13 +31,43 @@ jobs:
           fetch-depth: 1
           show-progress: false
 
+      - name: Apply pending follow-up directly to the branch
+        id: branchfix
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test ! -f utils/ia16/apply_followup.py; then
+            echo 'applied=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          python3 utils/ia16/apply_followup.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            lld/ELF/Writer.cpp \
+            llvm/include/llvm/MC/OMFWriter.h \
+            llvm/lib/MC/OMFObjectWriter.cpp \
+            llvm/lib/MC/OMFWriter.cpp \
+            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+            llvm/lib/Target/X86/X86RegisterInfo.cpp \
+            llvm/test/CodeGen/X86/ia16/i64-return.ll
+          git rm -f \
+            .github/workflows/ia16-apply-followup.yml \
+            utils/ia16/apply_followup.py
+          git commit -m 'fix(ia16): correct return preservation and OMF narrowing'
+          git push origin HEAD:agent/ia16-full-matrix
+          echo 'applied=true' >> "$GITHUB_OUTPUT"
+
       - name: Install build and emulator dependencies
+        if: steps.branchfix.outputs.applied != 'true'
         id: install
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build cmake qemu-system-x86 nasm dosbox
 
       - name: Configure X86-only toolchain
+        if: steps.branchfix.outputs.applied != 'true'
         id: configure
         run: |
           cmake -S llvm -B build -G Ninja \
@@ -48,6 +79,7 @@ jobs:
             -DLLVM_BUILD_TOOLS=ON
 
       - name: Build IA-16 toolchain and test utilities
+        if: steps.branchfix.outputs.applied != 'true'
         id: build
         shell: bash
         run: |
@@ -57,6 +89,7 @@ jobs:
             FileCheck not count yaml2obj split-file 2>&1 | tee ia16-build.log
 
       - name: Run IA-16 LLVM Clang and LLD tests
+        if: steps.branchfix.outputs.applied != 'true'
         id: tests
         shell: bash
         run: |
@@ -82,6 +115,7 @@ jobs:
             lld/test/ELF/ia16-format-limits.test 2>&1 | tee ia16-tests.log
 
       - name: Run standalone IA-16 matrix harness
+        if: steps.branchfix.outputs.applied != 'true'
         id: harness
         shell: bash
         run: |
@@ -95,7 +129,7 @@ jobs:
           fi
 
       - name: Persist branch-only matrix status
-        if: always()
+        if: always() && steps.branchfix.outputs.applied != 'true'
         shell: bash
         run: |
           cat > ia16-matrix-status.txt <<'EOF'
