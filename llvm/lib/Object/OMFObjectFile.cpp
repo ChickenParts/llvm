@@ -5,17 +5,14 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-//
-// Read-only parser for Intel/Microsoft OMF object files (.obj).
-// Extracts LNAMES, SEGDEF, GRPDEF, PUBDEF, EXTDEF, and LEDATA records.
-//
-//===----------------------------------------------------------------------===//
 
 #include "llvm/Object/OMF.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/MathExtras.h"
+#include <algorithm>
+#include <limits>
 
 using namespace llvm;
 using namespace llvm::object::omf;
@@ -25,614 +22,957 @@ static Error makeError(const Twine &msg) {
   return make_error<StringError>(msg, inconvertibleErrorCode());
 }
 
+static bool recordFits(ArrayRef<uint8_t> data, size_t offset) {
+  if (offset + 3 > data.size())
+    return false;
+  uint16_t length = read16le(data.data() + offset + 1);
+  return offset + 3 + static_cast<size_t>(length) <= data.size();
+}
+
 bool llvm::object::omf::isOMF(MemoryBufferRef buf) {
-  auto data = arrayRefFromStringRef(buf.getBuffer());
-  if (data.size() < 3)
+  ArrayRef<uint8_t> data = arrayRefFromStringRef(buf.getBuffer());
+  if (!recordFits(data, 0))
     return false;
-  uint8_t type = data[0];
-  // An OMF file starts with THEADR (0x80) or LHEADR (0x82).
-  if (type != THEADR && type != LHEADR)
-    return false;
-  // Sanity-check: record length must not exceed buffer.
-  uint16_t len = read16le(data.data() + 1);
-  return static_cast<size_t>(3) + len <= data.size();
+  return data[0] == THEADR || data[0] == LHEADR;
 }
 
 Expected<StringRef> OMFObjectFile::readString(ArrayRef<uint8_t> data,
                                               size_t &offset) {
   if (offset >= data.size())
-    return makeError("unexpected end of record reading string length");
-  uint8_t len = data[offset++];
-  if (offset + len > data.size())
-    return makeError("string extends past end of record");
-  StringRef s(reinterpret_cast<const char *>(data.data() + offset), len);
-  offset += len;
-  return s;
+    return makeError("unexpected end of OMF record reading string length");
+  uint8_t length = data[offset++];
+  if (offset + length > data.size())
+    return makeError("OMF string extends past end of record");
+  StringRef result(reinterpret_cast<const char *>(data.data() + offset), length);
+  offset += length;
+  return result;
 }
 
 Expected<uint16_t> OMFObjectFile::readIndex(ArrayRef<uint8_t> data,
                                             size_t &offset) {
   if (offset >= data.size())
-    return makeError("unexpected end of record reading index");
+    return makeError("unexpected end of OMF record reading index");
   uint8_t first = data[offset++];
   if (first < 0x80)
-    return static_cast<uint16_t>(first);
-  // Two-byte index: high 7 bits of first byte, then low 8 bits.
+    return first;
   if (offset >= data.size())
-    return makeError("unexpected end of record reading 2-byte index");
-  uint8_t second = data[offset++];
-  return static_cast<uint16_t>(((first & 0x7F) << 8) | second);
+    return makeError("truncated two-byte OMF index");
+  return static_cast<uint16_t>(((first & 0x7f) << 8) | data[offset++]);
+}
+
+Expected<uint64_t> OMFObjectFile::readLeaf(ArrayRef<uint8_t> data,
+                                           size_t &offset) {
+  if (offset >= data.size())
+    return makeError("truncated OMF communal leaf");
+  uint8_t leaf = data[offset++];
+  if (leaf <= 0x80)
+    return leaf;
+
+  unsigned width = 0;
+  switch (leaf) {
+  case 0x81:
+    width = 2;
+    break;
+  case 0x84:
+    width = 3;
+    break;
+  case 0x88:
+    width = 4;
+    break;
+  default:
+    return makeError("invalid OMF communal leaf code " + Twine(leaf));
+  }
+  if (offset + width > data.size())
+    return makeError("truncated OMF communal leaf value");
+
+  uint64_t value = 0;
+  for (unsigned i = 0; i != width; ++i)
+    value |= uint64_t(data[offset++]) << (i * 8);
+  return value;
+}
+
+Error OMFObjectFile::validateRecord(const Record &rec) {
+  if (rec.data.empty())
+    return makeError("OMF record at offset " + Twine(rec.fileOffset) +
+                     " has no checksum byte");
+
+  // A zero checksum byte explicitly disables validation in classic OMF.
+  if (rec.data.back() == 0)
+    return Error::success();
+
+  uint16_t length = rec.data.size();
+  uint8_t sum = rec.type;
+  sum += static_cast<uint8_t>(length);
+  sum += static_cast<uint8_t>(length >> 8);
+  for (uint8_t byte : rec.data)
+    sum += byte;
+  if (sum != 0)
+    return makeError("bad OMF checksum in record at offset " +
+                     Twine(rec.fileOffset));
+  return Error::success();
 }
 
 Error OMFObjectFile::parseTHEADR(const Record &rec) {
-  auto content = rec.content();
-  size_t off = 0;
-  auto nameOrErr = readString(content, off);
-  if (!nameOrErr)
-    return nameOrErr.takeError();
-  moduleName = nameOrErr->str();
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  Expected<StringRef> name = readString(content, offset);
+  if (!name)
+    return name.takeError();
+  moduleName = name->str();
   return Error::success();
 }
 
 Error OMFObjectFile::parseLNAMES(const Record &rec) {
-  auto content = rec.content();
-  size_t off = 0;
-  while (off < content.size()) {
-    auto nameOrErr = readString(content, off);
-    if (!nameOrErr)
-      return nameOrErr.takeError();
-    lnames.push_back(nameOrErr->str());
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  while (offset < content.size()) {
+    Expected<StringRef> name = readString(content, offset);
+    if (!name)
+      return name.takeError();
+    lnames.push_back(name->str());
   }
   return Error::success();
 }
 
 Error OMFObjectFile::parseSEGDEF(const Record &rec) {
-  auto content = rec.content();
-  bool is32 = rec.is32Bit();
-  size_t off = 0;
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  if (content.empty())
+    return makeError("SEGDEF record is empty");
 
-  if (off >= content.size())
-    return makeError("SEGDEF record too short");
+  uint8_t acbp = content[offset++];
+  SegdefEntry segment;
+  segment.alignment = (acbp >> 5) & 7;
+  segment.combination = (acbp >> 2) & 7;
+  segment.big = acbp & 2;
+  segment.use32 = acbp & 1;
 
-  // ACBP byte
-  uint8_t acbp = content[off++];
-  SegdefEntry seg = {};
-  seg.alignment = (acbp >> 5) & 0x07;
-  seg.combination = (acbp >> 2) & 0x07;
-  seg.big = (acbp >> 1) & 0x01;
-  seg.use32 = acbp & 0x01;
-
-  // If alignment is 0 (absolute segment), skip frame and offset fields.
-  if (seg.alignment == 0) {
-    if (off + 3 > content.size())
-      return makeError("SEGDEF absolute segment fields truncated");
-    off += 3; // frame (2) + offset (1)
+  if (segment.alignment == 0) {
+    if (offset + 3 > content.size())
+      return makeError("truncated absolute SEGDEF");
+    segment.absoluteFrame = read16le(content.data() + offset);
+    offset += 2;
+    segment.absoluteOffset = content[offset++];
   }
 
-  // Segment length
-  if (is32) {
-    if (off + 4 > content.size())
-      return makeError("SEGDEF32 length truncated");
-    seg.length = read32le(content.data() + off);
-    off += 4;
-  } else {
-    if (off + 2 > content.size())
-      return makeError("SEGDEF length truncated");
-    seg.length = read16le(content.data() + off);
-    off += 2;
+  unsigned width = rec.is32Bit() ? 4 : 2;
+  if (offset + width > content.size())
+    return makeError("truncated SEGDEF length");
+  segment.length = width == 4 ? read32le(content.data() + offset)
+                              : read16le(content.data() + offset);
+  offset += width;
+  if (segment.big)
+    segment.length = rec.is32Bit() ? uint64_t(1) << 32 : uint64_t(1) << 16;
+
+  Expected<uint16_t> name = readIndex(content, offset);
+  if (!name)
+    return name.takeError();
+  Expected<uint16_t> cls = readIndex(content, offset);
+  if (!cls)
+    return cls.takeError();
+  Expected<uint16_t> overlay = readIndex(content, offset);
+  if (!overlay)
+    return overlay.takeError();
+  segment.nameIndex = *name;
+  segment.classIndex = *cls;
+  segment.overlayIndex = *overlay;
+
+  // Easy OMF appends one access-attribute byte to SEGDEF. Preserve it so
+  // tools can round-trip and diagnose the extension without rejecting valid
+  // Watcom/Phar Lap objects.
+  if (offset < content.size()) {
+    if (content.size() - offset != 1)
+      return makeError("unexpected trailing bytes in SEGDEF");
+    segment.hasAccessAttribute = true;
+    segment.accessAttribute = content[offset++];
   }
-  if (seg.big)
-    seg.length = is32 ? 0x100000000ULL : 0x10000;
-
-  // Name, class, overlay indices
-  auto nameIdx = readIndex(content, off);
-  if (!nameIdx)
-    return nameIdx.takeError();
-  seg.nameIndex = *nameIdx;
-
-  auto classIdx = readIndex(content, off);
-  if (!classIdx)
-    return classIdx.takeError();
-  seg.classIndex = *classIdx;
-
-  auto overlayIdx = readIndex(content, off);
-  if (!overlayIdx)
-    return overlayIdx.takeError();
-  seg.overlayIndex = *overlayIdx;
-
-  segdefs.push_back(seg);
+  segdefs.push_back(segment);
   return Error::success();
 }
 
 Error OMFObjectFile::parseGRPDEF(const Record &rec) {
-  auto content = rec.content();
-  size_t off = 0;
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  Expected<uint16_t> name = readIndex(content, offset);
+  if (!name)
+    return name.takeError();
 
-  GrpdefEntry grp = {};
-  auto nameIdx = readIndex(content, off);
-  if (!nameIdx)
-    return nameIdx.takeError();
-  grp.nameIndex = *nameIdx;
-
-  // Remaining bytes are (type, segIndex) pairs where type is always 0xFF.
-  while (off < content.size()) {
-    if (off + 1 > content.size())
-      return makeError("GRPDEF truncated at descriptor type");
-    uint8_t descType = content[off++];
-    (void)descType; // should be 0xFF
-    auto segIdx = readIndex(content, off);
-    if (!segIdx)
-      return segIdx.takeError();
-    grp.segIndices.push_back(*segIdx);
+  GrpdefEntry group;
+  group.nameIndex = *name;
+  while (offset < content.size()) {
+    uint8_t descriptor = content[offset++];
+    Expected<uint16_t> index = readIndex(content, offset);
+    if (!index)
+      return index.takeError();
+    if (descriptor == 0xff)
+      group.segIndices.push_back(*index);
+    else if (descriptor == 0xfe)
+      group.extIndices.push_back(*index);
+    else
+      return makeError("unsupported GRPDEF descriptor " + Twine(descriptor));
   }
-
-  grpdefs.push_back(std::move(grp));
+  grpdefs.push_back(std::move(group));
   return Error::success();
 }
 
 Error OMFObjectFile::parsePUBDEF(const Record &rec) {
-  auto content = rec.content();
-  bool is32 = rec.is32Bit();
-  size_t off = 0;
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  Expected<uint16_t> group = readIndex(content, offset);
+  if (!group)
+    return group.takeError();
+  Expected<uint16_t> segment = readIndex(content, offset);
+  if (!segment)
+    return segment.takeError();
 
-  auto grpIdx = readIndex(content, off);
-  if (!grpIdx)
-    return grpIdx.takeError();
-  auto segIdx = readIndex(content, off);
-  if (!segIdx)
-    return segIdx.takeError();
-
-  // If segIndex is 0, there's a 16-bit base frame field.
-  if (*segIdx == 0) {
-    if (off + 2 > content.size())
-      return makeError("PUBDEF base frame truncated");
-    off += 2;
+  uint16_t frame = 0;
+  if (*group == 0 && *segment == 0) {
+    if (offset + 2 > content.size())
+      return makeError("truncated PUBDEF absolute frame");
+    frame = read16le(content.data() + offset);
+    offset += 2;
   }
 
-  while (off < content.size()) {
-    PubdefSymbol sym = {};
-    sym.grpIndex = *grpIdx;
-    sym.segIndex = *segIdx;
+  while (offset < content.size()) {
+    PubdefSymbol symbol;
+    symbol.grpIndex = *group;
+    symbol.segIndex = *segment;
+    symbol.frame = frame;
+    symbol.isLocal = (rec.type & 0xfe) == LPUBDEF;
 
-    auto nameOrErr = readString(content, off);
-    if (!nameOrErr)
-      return nameOrErr.takeError();
-    sym.name = nameOrErr->str();
+    Expected<StringRef> name = readString(content, offset);
+    if (!name)
+      return name.takeError();
+    symbol.name = name->str();
 
-    if (is32) {
-      if (off + 4 > content.size())
-        return makeError("PUBDEF32 offset truncated");
-      sym.offset = read32le(content.data() + off);
-      off += 4;
-    } else {
-      if (off + 2 > content.size())
-        return makeError("PUBDEF offset truncated");
-      sym.offset = read16le(content.data() + off);
-      off += 2;
-    }
+    unsigned width = rec.is32Bit() ? 4 : 2;
+    if (offset + width > content.size())
+      return makeError("truncated PUBDEF offset");
+    symbol.offset = width == 4 ? read32le(content.data() + offset)
+                               : read16le(content.data() + offset);
+    offset += width;
 
-    auto typeIdx = readIndex(content, off);
-    if (!typeIdx)
-      return typeIdx.takeError();
-    sym.typeIndex = static_cast<uint8_t>(*typeIdx);
-
-    pubdefs.push_back(std::move(sym));
+    Expected<uint16_t> type = readIndex(content, offset);
+    if (!type)
+      return type.takeError();
+    symbol.typeIndex = *type;
+    pubdefs.push_back(std::move(symbol));
   }
   return Error::success();
 }
 
 Error OMFObjectFile::parseEXTDEF(const Record &rec) {
-  auto content = rec.content();
-  size_t off = 0;
-
-  while (off < content.size()) {
-    ExtdefSymbol sym = {};
-    auto nameOrErr = readString(content, off);
-    if (!nameOrErr)
-      return nameOrErr.takeError();
-    sym.name = nameOrErr->str();
-
-    auto typeIdx = readIndex(content, off);
-    if (!typeIdx)
-      return typeIdx.takeError();
-    sym.typeIndex = static_cast<uint8_t>(*typeIdx);
-
-    extdefs.push_back(std::move(sym));
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  while (offset < content.size()) {
+    ExtdefSymbol symbol;
+    Expected<StringRef> name = readString(content, offset);
+    if (!name)
+      return name.takeError();
+    Expected<uint16_t> type = readIndex(content, offset);
+    if (!type)
+      return type.takeError();
+    symbol.name = name->str();
+    symbol.typeIndex = *type;
+    symbol.isLocal = (rec.type & 0xfe) == LEXTDEF;
+    extdefs.push_back(std::move(symbol));
   }
+  return Error::success();
+}
+
+Error OMFObjectFile::parseCOMDEF(const Record &rec) {
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  while (offset < content.size()) {
+    ExtdefSymbol symbol;
+    Expected<StringRef> name = readString(content, offset);
+    if (!name)
+      return name.takeError();
+    Expected<uint16_t> type = readIndex(content, offset);
+    if (!type)
+      return type.takeError();
+    if (offset >= content.size())
+      return makeError("truncated COMDEF kind");
+
+    symbol.name = name->str();
+    symbol.typeIndex = *type;
+    symbol.kind = ExtdefKind::Communal;
+    symbol.isLocal = rec.type == LCOMDEF;
+    uint8_t kind = content[offset++];
+    if (kind != 0x61 && kind != 0x62)
+      return makeError("invalid COMDEF allocation kind " + Twine(kind));
+
+    Expected<uint64_t> first = readLeaf(content, offset);
+    if (!first)
+      return first.takeError();
+    symbol.isFarCommunal = kind == 0x61;
+    if (symbol.isFarCommunal) {
+      Expected<uint64_t> second = readLeaf(content, offset);
+      if (!second)
+        return second.takeError();
+      uint64_t product = 0;
+      if (llvm::MulOverflow(*first, *second, product))
+        return makeError("COMDEF size overflows 64 bits");
+      symbol.size = product;
+    } else {
+      symbol.size = *first;
+    }
+    extdefs.push_back(std::move(symbol));
+  }
+  return Error::success();
+}
+
+Error OMFObjectFile::parseCEXTDEF(const Record &rec) {
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  while (offset < content.size()) {
+    Expected<uint16_t> nameIndex = readIndex(content, offset);
+    if (!nameIndex)
+      return nameIndex.takeError();
+    Expected<uint16_t> type = readIndex(content, offset);
+    if (!type)
+      return type.takeError();
+    if (*nameIndex == 0 || *nameIndex >= lnames.size())
+      return makeError("CEXTDEF references invalid LNAMES index " +
+                       Twine(*nameIndex));
+
+    ExtdefSymbol symbol;
+    symbol.name = lnames[*nameIndex];
+    symbol.typeIndex = *type;
+    symbol.kind = ExtdefKind::ComdatReference;
+    extdefs.push_back(std::move(symbol));
+  }
+  return Error::success();
+}
+
+Error OMFObjectFile::expandIteratedBlock(
+    ArrayRef<uint8_t> encoded, size_t &offset, bool is32, unsigned depth,
+    SmallVectorImpl<uint8_t> &output,
+    SmallVectorImpl<SmallVector<uint32_t, 2>> &mapping) {
+  if (depth > 64)
+    return makeError("LIDATA nesting exceeds 64 levels");
+
+  unsigned repeatWidth = is32 ? 4 : 2;
+  if (offset + repeatWidth + 2 > encoded.size())
+    return makeError("truncated LIDATA block header");
+  uint64_t repeat = is32 ? read32le(encoded.data() + offset)
+                         : read16le(encoded.data() + offset);
+  offset += repeatWidth;
+  uint16_t blockCount = read16le(encoded.data() + offset);
+  offset += 2;
+
+  SmallVector<uint8_t, 0> unit;
+  SmallVector<SmallVector<uint32_t, 2>, 0> unitMap(encoded.size());
+  if (blockCount == 0) {
+    if (offset >= encoded.size())
+      return makeError("truncated LIDATA literal length");
+    uint8_t length = encoded[offset++];
+    if (offset + length > encoded.size())
+      return makeError("truncated LIDATA literal bytes");
+    size_t literalOffset = offset;
+    unit.append(encoded.begin() + offset, encoded.begin() + offset + length);
+    for (unsigned i = 0; i != length; ++i)
+      unitMap[literalOffset + i].push_back(i);
+    offset += length;
+  } else {
+    for (unsigned i = 0; i != blockCount; ++i) {
+      SmallVector<uint8_t, 0> child;
+      SmallVector<SmallVector<uint32_t, 2>, 0> childMap(encoded.size());
+      if (Error e = expandIteratedBlock(encoded, offset, is32, depth + 1,
+                                        child, childMap))
+        return e;
+      uint32_t base = unit.size();
+      unit.append(child.begin(), child.end());
+      for (size_t source = 0; source != childMap.size(); ++source)
+        for (uint32_t position : childMap[source])
+          unitMap[source].push_back(base + position);
+    }
+  }
+
+  constexpr uint64_t MaxExpandedSize = uint64_t(256) << 20;
+  if (unit.size() && repeat > (MaxExpandedSize - output.size()) / unit.size())
+    return makeError("LIDATA expansion exceeds 256 MiB safety limit");
+
+  for (uint64_t iteration = 0; iteration != repeat; ++iteration) {
+    uint32_t base = output.size();
+    output.append(unit.begin(), unit.end());
+    for (size_t source = 0; source != unitMap.size(); ++source)
+      for (uint32_t position : unitMap[source])
+        mapping[source].push_back(base + position);
+  }
+  return Error::success();
+}
+
+Error OMFObjectFile::expandIterated(
+    ArrayRef<uint8_t> encoded, bool is32, SmallVectorImpl<uint8_t> &output,
+    SmallVectorImpl<SmallVector<uint32_t, 2>> &mapping) {
+  mapping.clear();
+  mapping.resize(encoded.size());
+  size_t offset = 0;
+  while (offset < encoded.size())
+    if (Error e =
+            expandIteratedBlock(encoded, offset, is32, 0, output, mapping))
+      return e;
   return Error::success();
 }
 
 Error OMFObjectFile::parseLEDATA(const Record &rec) {
-  auto content = rec.content();
-  bool is32 = rec.is32Bit();
-  size_t off = 0;
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  Expected<uint16_t> segment = readIndex(content, offset);
+  if (!segment)
+    return segment.takeError();
 
-  auto segIdx = readIndex(content, off);
-  if (!segIdx)
-    return segIdx.takeError();
+  LedataRecord data;
+  data.segIndex = *segment;
+  unsigned width = rec.is32Bit() ? 4 : 2;
+  if (offset + width > content.size())
+    return makeError("truncated LEDATA offset");
+  data.offset = width == 4 ? read32le(content.data() + offset)
+                           : read16le(content.data() + offset);
+  offset += width;
+  ArrayRef<uint8_t> bytes = content.drop_front(offset);
+  data.data.append(bytes.begin(), bytes.end());
+  data.sourceOffsets.resize(bytes.size());
+  for (uint32_t i = 0; i != bytes.size(); ++i)
+    data.sourceOffsets[i].push_back(i);
 
-  LedataRecord lr = {};
-  lr.segIndex = *segIdx;
-
-  if (is32) {
-    if (off + 4 > content.size())
-      return makeError("LEDATA32 offset truncated");
-    lr.offset = read32le(content.data() + off);
-    off += 4;
-  } else {
-    if (off + 2 > content.size())
-      return makeError("LEDATA offset truncated");
-    lr.offset = read16le(content.data() + off);
-    off += 2;
-  }
-
-  lr.data = content.slice(off);
-  ledataRecords.push_back(lr);
+  ledataRecords.push_back(std::move(data));
+  lastDataRecord = ledataRecords.size() - 1;
   return Error::success();
 }
 
+Error OMFObjectFile::parseLIDATA(const Record &rec) {
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  Expected<uint16_t> segment = readIndex(content, offset);
+  if (!segment)
+    return segment.takeError();
+
+  LedataRecord data;
+  data.segIndex = *segment;
+  data.iterated = true;
+  unsigned width = rec.is32Bit() ? 4 : 2;
+  if (offset + width > content.size())
+    return makeError("truncated LIDATA offset");
+  data.offset = width == 4 ? read32le(content.data() + offset)
+                           : read16le(content.data() + offset);
+  offset += width;
+
+  ArrayRef<uint8_t> encoded = content.drop_front(offset);
+  if (Error e =
+          expandIterated(encoded, rec.is32Bit(), data.data, data.sourceOffsets))
+    return e;
+  ledataRecords.push_back(std::move(data));
+  lastDataRecord = ledataRecords.size() - 1;
+  return Error::success();
+}
+
+Error OMFObjectFile::parseCOMDAT(const Record &rec) {
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  if (content.size() < 3)
+    return makeError("COMDAT record is too short");
+
+  ComdatRecord comdat;
+  comdat.flags = content[offset++];
+  comdat.attributes = content[offset++];
+  comdat.alignment = content[offset++];
+  comdat.is32Bit = rec.is32Bit();
+  comdat.iterated = comdat.flags & 0x02;
+  comdat.continuation = comdat.flags & 0x01;
+  comdat.isLocal = comdat.flags & 0x04;
+
+  unsigned width = rec.is32Bit() ? 4 : 2;
+  if (offset + width > content.size())
+    return makeError("truncated COMDAT data offset");
+  comdat.offset = width == 4 ? read32le(content.data() + offset)
+                             : read16le(content.data() + offset);
+  offset += width;
+
+  Expected<uint16_t> type = readIndex(content, offset);
+  if (!type)
+    return type.takeError();
+  comdat.typeIndex = *type;
+
+  if ((comdat.attributes & 0x0f) == 0) {
+    Expected<uint16_t> group = readIndex(content, offset);
+    if (!group)
+      return group.takeError();
+    Expected<uint16_t> segment = readIndex(content, offset);
+    if (!segment)
+      return segment.takeError();
+    comdat.baseGroupIndex = *group;
+    comdat.baseSegmentIndex = *segment;
+    if (!*group && !*segment) {
+      if (offset + 2 > content.size())
+        return makeError("truncated absolute COMDAT frame");
+      comdat.baseFrame = read16le(content.data() + offset);
+      offset += 2;
+    }
+  }
+
+  Expected<uint16_t> publicName = readIndex(content, offset);
+  if (!publicName)
+    return publicName.takeError();
+  if (*publicName == 0 || *publicName >= lnames.size())
+    return makeError("COMDAT references invalid LNAMES index " +
+                     Twine(*publicName));
+  comdat.publicNameIndex = *publicName;
+
+  uint16_t comdatIndex = 0;
+  if (comdat.continuation) {
+    for (size_t i = comdats.size(); i > 1; --i)
+      if (comdats[i - 1].publicNameIndex == comdat.publicNameIndex) {
+        comdatIndex = static_cast<uint16_t>(i - 1);
+        break;
+      }
+    if (!comdatIndex)
+      return makeError("COMDAT continuation has no preceding definition");
+  } else {
+    comdats.push_back(comdat);
+    comdatIndex = static_cast<uint16_t>(comdats.size() - 1);
+  }
+
+  LedataRecord data;
+  data.offset = comdat.offset;
+  data.comdatIndex = comdatIndex;
+  data.iterated = comdat.iterated;
+  ArrayRef<uint8_t> payload = content.drop_front(offset);
+  if (comdat.iterated) {
+    if (Error e = expandIterated(payload, rec.is32Bit(), data.data,
+                                 data.sourceOffsets))
+      return e;
+  } else {
+    data.data.append(payload.begin(), payload.end());
+    data.sourceOffsets.resize(payload.size());
+    for (uint32_t i = 0; i != payload.size(); ++i)
+      data.sourceOffsets[i].push_back(i);
+  }
+  ledataRecords.push_back(std::move(data));
+  lastDataRecord = ledataRecords.size() - 1;
+  return Error::success();
+}
+
+static bool methodHasDatum(bool frame, uint8_t method) {
+  // Frame: SEG/GRP/EXT/ABS carry a datum; LOC/TARG/NONE do not.
+  // Target: SEG/GRP/EXT/ABS always carry a datum. P controls only the
+  // displacement that follows a FIXUP, not the target datum itself.
+  return method <= 3;
+}
+
 Error OMFObjectFile::parseFIXUPP(const Record &rec) {
-  auto content = rec.content();
-  bool is32 = rec.is32Bit();
-  size_t off = 0;
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  if (lastDataRecord == static_cast<size_t>(-1))
+    return makeError("FIXUPP appears before LEDATA, LIDATA or COMDAT");
 
-  // FIXUPP records contain a sequence of THREAD and FIXUP sub-records.
-  // A sub-record starting with bit 7 = 1 is a FIXUP; bit 7 = 0 is a THREAD.
-  //
-  // We store per-thread state for frames and targets so that fixup sub-records
-  // can reference them indirectly.
-
-  // Thread state: up to 4 frame threads and 4 target threads.
-  struct ThreadEntry {
-    uint8_t method = 0;
-    uint16_t index = 0;
+  auto readThreadDatum = [&](bool frame, uint8_t method,
+                             uint16_t &datum) -> Error {
+    datum = 0;
+    if (!methodHasDatum(frame, method))
+      return Error::success();
+    if (method == 3) {
+      if (offset + 2 > content.size())
+        return makeError("truncated absolute FIXUPP datum");
+      datum = read16le(content.data() + offset);
+      offset += 2;
+      return Error::success();
+    }
+    Expected<uint16_t> index = readIndex(content, offset);
+    if (!index)
+      return index.takeError();
+    datum = *index;
+    return Error::success();
   };
-  // These are local to this FIXUPP record per the OMF spec (threads persist
-  // across FIXUPP records in the module, but for MVP we keep them per-record;
-  // most real-world objects re-establish threads before each fixup).
-  // TODO: persist thread state across FIXUPP records if needed.
-  ThreadEntry frameThreads[4];
-  ThreadEntry targetThreads[4];
 
-  while (off < content.size()) {
-    uint8_t byte0 = content[off];
+  while (offset < content.size()) {
+    uint8_t first = content[offset++];
+    if ((first & 0x80) == 0) {
+      bool frame = first & 0x40;
+      uint8_t method = (first >> 2) & (frame ? 7 : 3);
+      if (frame && method == 7)
+        return makeError("THREAD uses reserved frame method 7");
+      uint8_t number = first & 3;
+      ThreadEntry &thread =
+          frame ? frameThreads[number] : targetThreads[number];
+      thread.method = method;
+      if (Error e = readThreadDatum(frame, method, thread.index))
+        return e;
+      thread.valid = true;
+      continue;
+    }
 
-    if ((byte0 & 0x80) == 0) {
-      // --- THREAD sub-record (TIS OMF spec) ---
-      // Byte layout: 0 D Method[2:0] xx Thred[1:0]
-      //   bit 7     = 0 (THREAD indicator)
-      //   bit 6     = D (0 = target thread, 1 = frame thread)
-      //   bits 5..2 = method (3-bit value in bits 4..2)
-      //   bits 1..0 = thread number (0..3)
-      bool isFrame = (byte0 >> 6) & 1;
-      uint8_t method = (byte0 >> 2) & 0x07;
-      uint8_t threadNum = byte0 & 0x03;
-      off++;
+    if (offset >= content.size())
+      return makeError("truncated FIXUPP LOCAT field");
+    uint32_t sourceLocation = ((first & 3) << 8) | content[offset++];
+    uint8_t locationType = (first >> 2) & 0x0f;
+    bool selfRelative = !(first & 0x40);
+    if (offset >= content.size())
+      return makeError("truncated FIXUPP Fix Data byte");
+    uint8_t fixData = content[offset++];
 
-      // If method < 3 (for target) or < 3 (for frame), an index field follows.
-      // Frame methods: 0=seg, 1=grp, 2=ext need index; 4=seg(no disp),
-      //   5=grp(no disp), 6=ext(no disp) reuse. Method 3 = frame from location.
-      // Target methods: 0=seg+disp, 1=grp+disp, 2=ext+disp, 3=frame+disp,
-      //   4=seg, 5=grp, 6=ext (same but no displacement).
-      bool hasIndex;
-      if (isFrame)
-        hasIndex = (method <= 2); // frame methods 0,1,2 have index
-      else
-        hasIndex = (method <= 2) || (method >= 4 && method <= 6);
-
-      uint16_t index = 0;
-      if (hasIndex) {
-        auto idx = readIndex(content, off);
-        if (!idx)
-          return idx.takeError();
-        index = *idx;
-      }
-
-      if (isFrame) {
-        frameThreads[threadNum].method = method;
-        frameThreads[threadNum].index = index;
-      } else {
-        targetThreads[threadNum].method = method;
-        targetThreads[threadNum].index = index;
-      }
+    uint8_t frameMethod;
+    uint16_t frameIndex;
+    if (fixData & 0x80) {
+      ThreadEntry &thread = frameThreads[(fixData >> 4) & 3];
+      if (!thread.valid)
+        return makeError("FIXUPP references an undefined frame thread");
+      frameMethod = thread.method;
+      frameIndex = thread.index;
     } else {
-      // --- FIXUP sub-record ---
-      // Byte 0 (Locat byte, high):
-      //   bit 7 = 1 (FIXUP indicator)
-      //   bit 6 = M (1=segment-relative, 0=self-relative)
-      //     NOTE: confusingly, M=1 means NOT self-relative
-      //   bits 5..2 = Location type (4 bits)
-      //   bits 1..0 = high 2 bits of data record offset
-      // Byte 1 (Locat byte, low):
-      //   bits 7..0 = low 8 bits of data record offset
-      if (off + 1 >= content.size())
-        return makeError("FIXUPP: truncated locat field");
+      frameMethod = (fixData >> 4) & 7;
+      if (frameMethod == 7)
+        return makeError("FIXUPP uses reserved frame method 7");
+      if (Error e = readThreadDatum(true, frameMethod, frameIndex))
+        return e;
+    }
 
-      uint8_t byte1 = content[off + 1];
-      off += 2;
+    uint8_t targetMethod;
+    uint16_t targetIndex;
+    if (fixData & 0x08) {
+      ThreadEntry &thread = targetThreads[fixData & 3];
+      if (!thread.valid)
+        return makeError("FIXUPP references an undefined target thread");
+      targetMethod = thread.method;
+      targetIndex = thread.index;
+    } else {
+      targetMethod = fixData & 3;
+      if (Error e = readThreadDatum(false, targetMethod, targetIndex))
+        return e;
+    }
 
-      OMFFixup fix = {};
-      fix.isSelfRelative = !((byte0 >> 6) & 1); // M=0 means self-relative
-      fix.locationType = (byte0 >> 2) & 0x0F;
-      fix.locationOffset = ((uint16_t)(byte0 & 0x03) << 8) | byte1;
+    bool noDisplacement = fixData & 0x04;
+    int32_t displacement = 0;
+    if (!noDisplacement) {
+      unsigned width = rec.is32Bit() ? 4 : 2;
+      if (offset + width > content.size())
+        return makeError("truncated FIXUPP target displacement");
+      displacement =
+          width == 4
+              ? static_cast<int32_t>(read32le(content.data() + offset))
+              : static_cast<int16_t>(read16le(content.data() + offset));
+      offset += width;
+    }
 
-      // Fix Data byte
-      if (off >= content.size())
-        return makeError("FIXUPP: truncated fix data byte");
-      uint8_t fixData = content[off++];
+    const LedataRecord &data = ledataRecords[lastDataRecord];
+    if (sourceLocation >= data.sourceOffsets.size() ||
+        data.sourceOffsets[sourceLocation].empty())
+      return makeError("FIXUPP location does not identify an emitted data byte");
 
-      // Fix Data byte layout:
-      //   bit 7: F (0=frame given by field, 1=frame given by thread)
-      //   bits 6..4: Frame (frame method or thread number)
-      //   bit 3: T (0=target given by field, 1=target given by thread)
-      //   bit 2: P (0=target displacement present, 1=no displacement)
-      //   bits 1..0: Targt (target method[1..0] or thread number)
-      bool frameFromThread = (fixData >> 7) & 1;
-      uint8_t frameField = (fixData >> 4) & 0x07;
-      bool targetFromThread = (fixData >> 3) & 1;
-      bool noDisplacement = (fixData >> 2) & 1;
-      uint8_t targetField = fixData & 0x03;
-
-      // Resolve frame (we note it but don't heavily use it for MVP).
-      // uint8_t frameMethod;
-      // uint16_t frameIndex = 0;
-      if (frameFromThread) {
-        // frameMethod = frameThreads[frameField & 0x03].method;
-        // frameIndex = frameThreads[frameField & 0x03].index;
-      } else {
-        // frameMethod = frameField;
-        if (frameField <= 2) {
-          // Frame methods 0,1,2 have an index field.
-          auto idx = readIndex(content, off);
-          if (!idx)
-            return idx.takeError();
-          // frameIndex = *idx;
-        }
-        // Methods 3,4,5 have no index field.
-      }
-
-      // Resolve target.
-      uint8_t targetMethod;
-      uint16_t targetIndex;
-      if (targetFromThread) {
-        uint8_t threadNum = targetField & 0x03;
-        targetMethod = targetThreads[threadNum].method;
-        targetIndex = targetThreads[threadNum].index;
-      } else {
-        targetMethod = targetField; // only low 2 bits, P supplies bit 2
-        if (!noDisplacement)
-          targetMethod = targetField; // methods 0-3: with displacement
-        else
-          targetMethod = targetField + 4; // methods 4-7: no displacement
-        auto idx = readIndex(content, off);
-        if (!idx)
-          return idx.takeError();
-        targetIndex = *idx;
-      }
-
-      fix.fixMethod = targetMethod;
-      fix.targetIndex = targetIndex;
-
-      // Target displacement (16-bit for FIXUPP, 32-bit for FIXUPP32).
-      fix.displacement = 0;
-      if (!noDisplacement) {
-        if (is32) {
-          if (off + 4 > content.size())
-            return makeError("FIXUPP32: truncated target displacement");
-          fix.displacement =
-              static_cast<int32_t>(read32le(content.data() + off));
-          off += 4;
-        } else {
-          if (off + 2 > content.size())
-            return makeError("FIXUPP: truncated target displacement");
-          fix.displacement =
-              static_cast<int16_t>(read16le(content.data() + off));
-          off += 2;
-        }
-      }
-
-      // Associate this fixup with the most recent LEDATA record.
-      fix.ledataIndex =
-          ledataRecords.empty() ? 0 : ledataRecords.size() - 1;
-
-      fixups.push_back(fix);
+    for (uint32_t expandedLocation : data.sourceOffsets[sourceLocation]) {
+      OMFFixup fixup;
+      fixup.locationOffset = expandedLocation;
+      fixup.locationType = locationType;
+      fixup.isSelfRelative = selfRelative;
+      fixup.loaderResolved = locationType == 5 || locationType == 13;
+      fixup.frameMethod = frameMethod;
+      fixup.frameIndex = frameIndex;
+      fixup.targetMethod = targetMethod;
+      fixup.targetIndex = targetIndex;
+      fixup.noDisplacement = noDisplacement;
+      fixup.fixMethod = targetMethod | (noDisplacement ? 4 : 0);
+      fixup.displacement = displacement;
+      fixup.ledataIndex = lastDataRecord;
+      fixups.push_back(fixup);
     }
   }
   return Error::success();
 }
 
-Error OMFObjectFile::parseRecord(const Record &rec) {
-  // Strip the 32-bit flag for switching.
-  uint8_t baseType = rec.type & ~1;
+Error OMFObjectFile::parseCOMENT(const Record &rec) {
+  ArrayRef<uint8_t> content = rec.content();
+  if (content.size() < 2)
+    return makeError("COMENT record is too short");
+  uint8_t commentClass = content[1];
+  if (commentClass != 0xa8 && commentClass != 0xa9)
+    return Error::success();
 
-  switch (baseType) {
+  size_t offset = 2;
+  while (offset < content.size()) {
+    Expected<uint16_t> weak = readIndex(content, offset);
+    if (!weak)
+      return weak.takeError();
+    Expected<uint16_t> fallback = readIndex(content, offset);
+    if (!fallback)
+      return fallback.takeError();
+    weakExternals.push_back({*weak, *fallback, commentClass == 0xa9});
+  }
+  return Error::success();
+}
+
+Error OMFObjectFile::parseALIAS(const Record &rec) {
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  while (offset < content.size()) {
+    Expected<StringRef> alias = readString(content, offset);
+    if (!alias)
+      return alias.takeError();
+    Expected<StringRef> target = readString(content, offset);
+    if (!target)
+      return target.takeError();
+    aliases.push_back({alias->str(), target->str()});
+  }
+  return Error::success();
+}
+
+Error OMFObjectFile::parseBAKPAT(const Record &rec) {
+  ArrayRef<uint8_t> content = rec.content();
+  size_t offset = 0;
+  BackpatchRecord patch;
+  patch.is32Bit = rec.is32Bit();
+  patch.named = (rec.type & 0xfe) == NBKPAT;
+
+  if (patch.named) {
+    if (content.empty())
+      return makeError("NBKPAT record is empty");
+    patch.locationType = content[offset++];
+    Expected<uint16_t> name = readIndex(content, offset);
+    if (!name)
+      return name.takeError();
+    patch.targetIndex = *name;
+  } else {
+    Expected<uint16_t> segment = readIndex(content, offset);
+    if (!segment)
+      return segment.takeError();
+    patch.targetIndex = *segment;
+    if (offset >= content.size())
+      return makeError("truncated BAKPAT location type");
+    patch.locationType = content[offset++];
+  }
+
+  unsigned width = rec.is32Bit() ? 4 : 2;
+  while (offset < content.size()) {
+    if (offset + 2 * width > content.size())
+      return makeError("truncated BAKPAT pair");
+    uint32_t location = width == 4 ? read32le(content.data() + offset)
+                                   : read16le(content.data() + offset);
+    offset += width;
+    uint32_t value = width == 4 ? read32le(content.data() + offset)
+                                : read16le(content.data() + offset);
+    offset += width;
+    patch.patches.push_back({location, value});
+  }
+  backpatches.push_back(std::move(patch));
+  return Error::success();
+}
+
+Error OMFObjectFile::parseRecord(const Record &rec) {
+  if (Error e = validateRecord(rec))
+    return e;
+
+  switch (rec.type) {
   case THEADR:
   case LHEADR:
     return parseTHEADR(rec);
   case LNAMES:
+  case LLNAMES:
     return parseLNAMES(rec);
   case SEGDEF:
+  case SEGDEF32:
     return parseSEGDEF(rec);
   case GRPDEF:
     return parseGRPDEF(rec);
   case PUBDEF:
+  case PUBDEF32:
   case LPUBDEF:
+  case LPUBDEF32:
     return parsePUBDEF(rec);
   case EXTDEF:
   case LEXTDEF:
+  case LEXTDEF32:
     return parseEXTDEF(rec);
+  case COMDEF:
+  case LCOMDEF:
+    return parseCOMDEF(rec);
+  case CEXTDEF:
+    return parseCEXTDEF(rec);
   case LEDATA:
+  case LEDATA32:
     return parseLEDATA(rec);
+  case LIDATA:
+  case LIDATA32:
+    return parseLIDATA(rec);
+  case COMDAT:
+  case COMDAT32:
+    return parseCOMDAT(rec);
   case FIXUPP:
+  case FIXUPP32:
     return parseFIXUPP(rec);
-  default:
-    // Skip unknown/unhandled records (COMENT, LIDATA, etc.)
+  case COMENT:
+    return parseCOMENT(rec);
+  case ALIAS:
+    return parseALIAS(rec);
+  case BAKPAT:
+  case BAKPAT32:
+  case NBKPAT:
+  case NBKPAT32:
+    return parseBAKPAT(rec);
+
+  // Known metadata and debug records do not affect linking.
+  case MODEND:
+  case MODEND32:
+  case TYPDEF:
+  case LOCSYM:
+  case LINNUM:
+  case LINNUM32:
+  case LINSYM:
+  case LINSYM32:
+  case DEBSYM:
+  case VERNUM:
+  case VENDEXT:
     return Error::success();
+
+  // These are physical-load or library-internal records and are not valid as
+  // relocatable logical content inside an object module handled by this parser.
+  case PEDATA:
+  case PIDATA:
+  case RHEADR:
+  case REGINT:
+  case REDATA:
+  case RIDATA:
+  case OVLDEF:
+  case ENDREC:
+  case BLKDEF:
+  case BLKEND:
+  case LIBHED:
+  case LIBNAM:
+  case LIBLOC:
+  case LIBDIC:
+  case LIBHDR:
+  case LIBEND:
+    return makeError("unsupported non-relocatable OMF record type 0x" +
+                     utohexstr(rec.type));
   }
+  return makeError("unknown OMF record type 0x" + utohexstr(rec.type));
 }
 
 Error OMFObjectFile::parse(MemoryBufferRef buf) {
   buffer = buf;
-  auto data = arrayRefFromStringRef(buf.getBuffer());
+  ArrayRef<uint8_t> data = arrayRefFromStringRef(buf.getBuffer());
 
-  // Initialise index-0 placeholders for 1-based arrays.
-  lnames.push_back(""); // LNAMES index 0 = empty
-  segdefs.push_back(SegdefEntry{}); // SEGDEF index 0 = dummy
-  grpdefs.push_back(GrpdefEntry{}); // GRPDEF index 0 = dummy
+  lnames.push_back("");
+  segdefs.push_back(SegdefEntry{});
+  grpdefs.push_back(GrpdefEntry{});
+  comdats.push_back(ComdatRecord{});
 
-  size_t pos = 0;
-  while (pos < data.size()) {
-    if (pos + 3 > data.size())
+  size_t position = 0;
+  bool sawHeader = false;
+  bool sawEnd = false;
+  while (position < data.size()) {
+    if (position + 3 > data.size())
       return makeError("truncated OMF record header at offset " +
-                        Twine(pos));
-    uint8_t type = data[pos];
-    uint16_t len = read16le(data.data() + pos + 1);
-    pos += 3;
+                       Twine(position));
+    size_t recordOffset = position;
+    uint8_t type = data[position];
+    uint16_t length = read16le(data.data() + position + 1);
+    position += 3;
+    if (length == 0)
+      return makeError("zero-length OMF record at offset " +
+                       Twine(recordOffset));
+    if (position + length > data.size())
+      return makeError("OMF record at offset " + Twine(recordOffset) +
+                       " extends past end of file");
 
-    if (pos + len > data.size())
-      return makeError("OMF record at offset " + Twine(pos - 3) +
-                        " extends past end of file");
-
-    Record rec;
-    rec.type = type;
-    rec.data = data.slice(pos, len);
-    pos += len;
-
-    if (Error e = parseRecord(rec))
+    Record record{type, data.slice(position, length), recordOffset};
+    position += length;
+    if (!sawHeader) {
+      if (type != THEADR && type != LHEADR)
+        return makeError("OMF object does not start with THEADR/LHEADR");
+      sawHeader = true;
+    }
+    if (Error e = parseRecord(record))
       return e;
-
-    // MODEND terminates the module.
-    uint8_t baseType = type & ~1;
-    if (baseType == MODEND)
+    if ((type & 0xfe) == MODEND) {
+      sawEnd = true;
       break;
+    }
   }
 
+  if (!sawHeader)
+    return makeError("empty OMF object");
+  if (!sawEnd)
+    return makeError("OMF object has no MODEND record");
   return Error::success();
 }
 
 Expected<std::unique_ptr<OMFObjectFile>>
 OMFObjectFile::create(MemoryBufferRef buf) {
-  auto obj = std::unique_ptr<OMFObjectFile>(new OMFObjectFile());
-  if (Error e = obj->parse(buf))
-    return std::move(e);
-  return std::move(obj);
+  std::unique_ptr<OMFObjectFile> object(new OMFObjectFile());
+  if (Error error = object->parse(buf))
+    return std::move(error);
+  return std::move(object);
 }
 
-//===----------------------------------------------------------------------===//
-// OMF Library (.lib) support
-//===----------------------------------------------------------------------===//
-
 bool llvm::object::omf::isOMFLibrary(MemoryBufferRef buf) {
-  auto data = arrayRefFromStringRef(buf.getBuffer());
-  // A LIBHDR record is at least 3 bytes (type + 16-bit length) and starts
-  // with 0xF0.  The record payload must contain at least page_size(2) +
-  // dict_offset(4) + dict_size(2) = 8 bytes, plus the checksum byte, so
-  // the length field should be >= 7 (content) + 1 (checksum).
-  if (data.size() < 3)
-    return false;
-  if (data[0] != LIBHDR)
-    return false;
-  uint16_t len = read16le(data.data() + 1);
-  // Sanity: the record must fit in the buffer.
-  return static_cast<size_t>(3) + len <= data.size();
+  ArrayRef<uint8_t> data = arrayRefFromStringRef(buf.getBuffer());
+  return recordFits(data, 0) && data[0] == LIBHDR;
 }
 
 Error OMFLibraryReader::parse(MemoryBufferRef buf) {
   buffer = buf;
-  auto data = arrayRefFromStringRef(buf.getBuffer());
+  ArrayRef<uint8_t> data = arrayRefFromStringRef(buf.getBuffer());
+  if (!recordFits(data, 0) || data[0] != LIBHDR)
+    return makeError("not an OMF library");
 
-  if (data.size() < 3 || data[0] != LIBHDR)
-    return makeError("not an OMF library (missing LIBHDR)");
-
-  // LIBHDR record: type(1) + length(2) + payload(length).
-  uint16_t hdrLen = read16le(data.data() + 1);
-  size_t hdrRecordSize = 3 + static_cast<size_t>(hdrLen);
-  if (hdrRecordSize > data.size())
-    return makeError("LIBHDR record extends past end of file");
-
-  // The page size is the total LIBHDR record size (type + length + payload).
-  // All modules are aligned to this boundary.
-  pageSize = static_cast<uint16_t>(hdrRecordSize);
-  if (pageSize == 0)
+  uint16_t headerLength = read16le(data.data() + 1);
+  size_t headerSize = 3 + static_cast<size_t>(headerLength);
+  if (headerSize > std::numeric_limits<uint16_t>::max())
+    return makeError("OMF library page size exceeds 16 bits");
+  pageSize = headerSize;
+  if (!pageSize)
     return makeError("OMF library page size is zero");
 
-  // The payload contains: dict_offset(4) + dict_size(2) at minimum,
-  // but some libraries only have dict_offset(4). We mainly need it to
-  // know where modules end.
-  uint32_t dictOffset = 0;
-  if (hdrLen >= 4 + 1) { // 4 bytes offset + checksum
-    // payload starts at data[3]
-    dictOffset = read32le(data.data() + 3);
-  }
+  uint32_t dictionaryOffset = 0;
+  if (headerLength >= 5)
+    dictionaryOffset = read32le(data.data() + 3);
+  size_t end = dictionaryOffset
+                   ? std::min<size_t>(dictionaryOffset, data.size())
+                   : data.size();
 
-  // Scan modules starting at the first page boundary after LIBHDR.
-  size_t pos = pageSize;
-  size_t endPos = dictOffset > 0 ? std::min(static_cast<size_t>(dictOffset),
-                                             data.size())
-                                 : data.size();
-
-  while (pos < endPos) {
-    // Check if we hit LIBEND (0xF1) — marks end of modules.
-    if (data[pos] == LIBEND)
+  size_t position = pageSize;
+  while (position < end) {
+    if (data[position] == LIBEND)
       break;
-
-    // Each module must start with THEADR (0x80) or LHEADR (0x82).
-    if (data[pos] != THEADR && data[pos] != LHEADR) {
-      // Could be padding; skip to next page.
-      size_t nextPage = ((pos / pageSize) + 1) * pageSize;
-      if (nextPage <= pos)
+    if (data[position] != THEADR && data[position] != LHEADR) {
+      size_t next = alignTo(position + 1, pageSize);
+      if (next <= position)
         break;
-      pos = nextPage;
+      position = next;
       continue;
     }
 
-    // Scan forward through records until we find MODEND to determine
-    // the module's extent.
-    size_t moduleStart = pos;
-    bool foundModend = false;
-    while (pos < endPos) {
-      if (pos + 3 > endPos)
-        break;
-      uint8_t recType = data[pos];
-      uint16_t recLen = read16le(data.data() + pos + 1);
-      size_t recEnd = pos + 3 + static_cast<size_t>(recLen);
-      if (recEnd > endPos)
-        break;
-
-      uint8_t baseType = recType & ~1;
-      pos = recEnd;
-
-      if (baseType == MODEND) {
-        foundModend = true;
+    size_t start = position;
+    bool sawEnd = false;
+    while (position < end) {
+      if (!recordFits(data, position))
+        return makeError("truncated OMF library member at offset " +
+                         Twine(start));
+      uint8_t type = data[position];
+      uint16_t length = read16le(data.data() + position + 1);
+      position += 3 + static_cast<size_t>(length);
+      if ((type & 0xfe) == MODEND) {
+        sawEnd = true;
         break;
       }
     }
+    if (!sawEnd)
+      return makeError("OMF library member has no MODEND at offset " +
+                       Twine(start));
 
-    if (!foundModend && pos >= endPos)
-      break; // truncated last module — skip it
-
-    size_t moduleSize = pos - moduleStart;
-
-    // Create a MemoryBufferRef for this module's byte range.
-    StringRef moduleData(
-        reinterpret_cast<const char *>(data.data() + moduleStart), moduleSize);
-    OMFLibraryMember member;
-    member.buffer = MemoryBufferRef(moduleData, buf.getBufferIdentifier());
-    member.offset = moduleStart;
-    members.push_back(member);
-
-    // Advance to the next page boundary.
-    size_t nextPage = ((pos + pageSize - 1) / pageSize) * pageSize;
-    pos = nextPage;
+    StringRef bytes(reinterpret_cast<const char *>(data.data() + start),
+                    position - start);
+    members.push_back(
+        {MemoryBufferRef(bytes, buf.getBufferIdentifier()), start});
+    position = alignTo(position, pageSize);
   }
-
   return Error::success();
 }
 
 Expected<std::unique_ptr<OMFLibraryReader>>
 OMFLibraryReader::create(MemoryBufferRef buf) {
-  auto reader = std::unique_ptr<OMFLibraryReader>(new OMFLibraryReader());
-  if (Error e = reader->parse(buf))
-    return std::move(e);
+  std::unique_ptr<OMFLibraryReader> reader(new OMFLibraryReader());
+  if (Error error = reader->parse(buf))
+    return std::move(error);
   return std::move(reader);
 }
