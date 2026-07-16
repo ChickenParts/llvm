@@ -1,0 +1,58 @@
+name: IA-16 focused gap audit
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths: ['.github/workflows/ia16-focused-audit.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-full-matrix
+          fetch-depth: 1
+          show-progress: false
+      - name: Scan only IA-16 and OMF implementation files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(git grep -Il -E 'IA-16|IA16|ia16|OMF|MZ|ELKS|option ROM|__far|__huge' -- \
+            clang/include/clang/Basic clang/include/clang/Options \
+            clang/lib/Basic/Targets clang/lib/CodeGen clang/lib/Driver/ToolChains \
+            compiler-rt/cmake compiler-rt/lib/builtins \
+            lld/ELF llvm/include/llvm/BinaryFormat llvm/include/llvm/MC \
+            llvm/include/llvm/Object llvm/lib/MC llvm/lib/Object \
+            llvm/lib/Target/X86 llvm/lib/TargetParser)
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo '===== Explicit markers in relevant files ====='
+            grep -nH -E 'TODO|FIXME|MVP|not implemented|not yet supported|unsupported|skip for now|skip unknown|unknown.*skip|first segment|whole.archive|whole archive|silently|temporary|hack' "${files[@]}" || true
+            echo
+            echo '===== Potential silent continuation/error loss ====='
+            grep -nH -E 'continue;.*(unknown|unsupported)|Unknown.*continue|skip.*continue|return Error::success\(\).*unknown|default:.*continue' "${files[@]}" || true
+            echo
+            echo '===== 32-bit x86 fallbacks in IA-16-touched target files ====='
+            grep -nH -E 'MOV32|GR32|EAX|EBX|ECX|EDX|ESI|EDI|EBP|ESP|MVT::i32' \
+              llvm/lib/Target/X86/X86FrameLowering.cpp \
+              llvm/lib/Target/X86/X86RegisterInfo.cpp \
+              llvm/lib/Target/X86/X86ISelLowering.cpp \
+              llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+              llvm/lib/Target/X86/X86ISelDAGToDAG.cpp || true
+          } > ia16-focused-audit.txt
+      - name: Commit report and remove workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-focused-audit.txt
+          git rm .github/workflows/ia16-focused-audit.yml
+          git commit -m 'chore(ia16): capture focused implementation gaps [skip ci]'
+          git pull --rebase origin agent/ia16-full-matrix
+          git push origin HEAD:agent/ia16-full-matrix
