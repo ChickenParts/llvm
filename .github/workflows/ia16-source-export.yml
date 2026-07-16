@@ -1,0 +1,49 @@
+name: IA-16 source export
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths: ['.github/workflows/ia16-source-export.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-full-matrix
+          fetch-depth: 1
+          show-progress: false
+      - name: Create compressed source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zstd
+          tar -I 'zstd -8 -T0' -cf ia16-source.tar.zst \
+            llvm clang lld compiler-rt cmake third-party ia16-tests .github utils
+          ls -lh ia16-source.tar.zst
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-source-${{ github.run_id }}
+          path: ia16-source.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - name: Record export run
+        shell: bash
+        run: |
+          printf 'run=%s\nsha=%s\n' '${{ github.run_id }}' '$(git rev-parse HEAD)' \
+            > ia16-source-export-status.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-source-export-status.txt
+          git rm .github/workflows/ia16-source-export.yml
+          git commit -m 'chore(ia16): record source export [skip ci]'
+          git pull --rebase origin agent/ia16-full-matrix
+          git push origin HEAD:agent/ia16-full-matrix
