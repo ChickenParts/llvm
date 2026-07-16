@@ -1,0 +1,72 @@
+name: IA-16 completion audit
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths: ['.github/workflows/ia16-audit.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-full-matrix
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Generate completion audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo 'IA-16 completion audit'
+            echo "sha=$(git rev-parse HEAD)"
+            echo
+            echo '===== IA16/OMF source files ====='
+            git grep -Il -E 'IA-16|IA16|ia16|OMF|MZ-DOS|ELKS|option ROM' -- \
+              clang llvm lld compiler-rt | sort
+            echo
+            echo '===== Explicit incompleteness markers ====='
+            git grep -n -E 'TODO|FIXME|MVP|not implemented|unsupported|silently|skip(ped|ping)?|whole.archive|whole archive|first segment|does not support|unhandled|unknown relocation' -- \
+              clang llvm lld compiler-rt \
+              | grep -Ei 'ia16|ia-16|omf|mz|elks|rom|far|huge|segment|16-bit|watcom|masm|fixupp|lidata|comdat|comdef' || true
+            echo
+            echo '===== OMF record/parser coverage ====='
+            git grep -n -E 'THEADR|COMENT|MODEND|EXTDEF|PUBDEF|SEGDEF|GRPDEF|FIXUPP|LEDATA|LIDATA|COMDEF|COMDAT|ALIAS|WKEXT|BAKPAT|NBKPAT|LINNUM|TYPDEF|LIBHDR|LIBEND' -- \
+              llvm/include/llvm/Object llvm/lib/Object llvm/include/llvm/MC llvm/lib/MC lld/ELF || true
+            echo
+            echo '===== IA-16 relocations ====='
+            git grep -n -E 'R_IA16_|FK_SecRel|SEG16|OFF16|SEGREL|far pointer|16:16' -- \
+              llvm lld clang | head -n 3000 || true
+            echo
+            echo '===== IA-16 address spaces and memory models ====='
+            git grep -n -E 'mmemory-model|IA16MemoryModel|IA16MemModel|__far|__huge|X86_Far16|AddressSpace == [0-9]|AS == [0-9]|AddrSpaceMap' -- \
+              clang llvm lld | head -n 4000 || true
+            echo
+            echo '===== Generic x86 32-bit fallbacks near IA-16 hooks ====='
+            git grep -n -E 'is16Bit\(\)|isIA16\(\)|Triple::ia16|IsIA16' -- \
+              llvm/lib/Target/X86 clang/lib/Basic/Targets clang/lib/CodeGen \
+              | head -n 5000 || true
+            echo
+            echo '===== Tests present ====='
+            find clang/test compiler-rt/test lld/test llvm/test ia16-tests -type f \
+              \( -iname '*ia16*' -o -path '*/ia16/*' -o -iname '*omf*' \) \
+              2>/dev/null | sort
+          } > ia16-completion-audit.txt
+
+      - name: Commit audit and remove one-shot workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-completion-audit.txt
+          git rm .github/workflows/ia16-audit.yml
+          git commit -m 'chore(ia16): capture completion audit [skip ci]'
+          git pull --rebase origin agent/ia16-full-matrix
+          git push origin HEAD:agent/ia16-full-matrix
