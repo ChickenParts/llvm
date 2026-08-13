@@ -19,6 +19,7 @@
 #include "CodeGenTBAA.h"
 #include "EHScopeStack.h"
 #include "clang/AST/ASTContext.h"
+#include "clang/AST/ScalarStorageOrder.h"
 #include "clang/AST/Type.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
@@ -334,8 +335,13 @@ public:
   bool isNontemporal() const { return Nontemporal; }
   void setNontemporal(bool Value) { Nontemporal = Value; }
 
-  bool isReverseScalarStorageOrder() const { return IsReverseScalarStorageOrder; }
-  void setReverseScalarStorageOrder(bool Value) { IsReverseScalarStorageOrder = Value; }
+  bool isReverseScalarStorageOrder() const {
+    return IsReverseScalarStorageOrder &&
+           isScalarStorageOrderAffectedType(Type);
+  }
+  void setReverseScalarStorageOrder(bool Value) {
+    IsReverseScalarStorageOrder = Value;
+  }
 
   bool isObjCWeak() const {
     return Quals.getObjCGCAttr() == Qualifiers::Weak;
