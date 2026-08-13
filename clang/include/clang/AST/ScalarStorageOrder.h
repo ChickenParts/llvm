@@ -10,7 +10,6 @@
 #define LLVM_CLANG_AST_SCALARSTORAGEORDER_H
 
 #include "clang/AST/Type.h"
-#include "llvm/Support/Casting.h"
 
 namespace clang {
 
@@ -32,13 +31,16 @@ inline ScalarStorageOrderTypeClass
 classifyScalarStorageOrderType(QualType Ty) {
   bool IsArray = false;
 
-  while (const auto *AT = llvm::dyn_cast<ArrayType>(Ty.getTypePtr())) {
+  // Use the array-specific sugar-stripping helper so typedefs and qualified
+  // array types are classified the same way as directly-spelled arrays.
+  while (const auto *AT = Ty->getAsArrayTypeUnsafe()) {
     IsArray = true;
     Ty = AT->getElementType();
   }
 
-  // Atomic arithmetic fields have the storage order of their value type.
-  if (const auto *AT = llvm::dyn_cast<AtomicType>(Ty.getTypePtr()))
+  // Atomic arithmetic fields have the storage order of their value type. Use
+  // getAs<> here as well so a typedef of _Atomic(T) is not missed.
+  if (const auto *AT = Ty->getAs<AtomicType>())
     Ty = AT->getValueType();
 
   const Type *T = Ty.getTypePtr();
