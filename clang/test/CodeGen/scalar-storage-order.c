@@ -1,10 +1,16 @@
 // RUN: %clang_cc1 -emit-llvm -o - -triple x86_64-unknown-linux-gnu %s | FileCheck %s
 
+typedef int v4i __attribute__((vector_size(16)));
+typedef unsigned short u16_pair[2];
+
 struct __attribute__((scalar_storage_order("big-endian"))) S {
   int i;
   float f;
   int *p;
   int arr[4];
+  v4i v;
+  int *ptrs[2];
+  u16_pair words;
 };
 
 // CHECK-LABEL: define dso_local i32 @load_int
@@ -35,21 +41,40 @@ float load_float(struct S *s) { return s->f; }
 // CHECK: store float [[BC2]], ptr
 void store_float(struct S *s, float x) { s->f = x; }
 
+// Pointers retain the target's native representation. In particular, a
+// segmented target must never reverse or exchange the offset and segment words.
 // CHECK-LABEL: define dso_local ptr @load_ptr
-// CHECK: [[VAL:%.*]] = load ptr, ptr %p
-// CHECK: [[PTR2INT:%.*]] = ptrtoint ptr [[VAL]] to i64
-// CHECK: [[SWAP:%.*]] = call i64 @llvm.bswap.i64(i64 [[PTR2INT]])
-// CHECK: [[INT2PTR:%.*]] = inttoptr i64 [[SWAP]] to ptr
-// CHECK: ret ptr [[INT2PTR]]
+// CHECK: [[VAL:%.*]] = load ptr, ptr
+// CHECK-NOT: llvm.bswap
+// CHECK: ret ptr [[VAL]]
 int *load_ptr(struct S *s) { return s->p; }
 
 // CHECK-LABEL: define dso_local void @store_ptr
 // CHECK: [[VAL:%.*]] = load ptr, ptr %x.addr
-// CHECK: [[PTR2INT:%.*]] = ptrtoint ptr [[VAL]] to i64
-// CHECK: [[SWAP:%.*]] = call i64 @llvm.bswap.i64(i64 [[PTR2INT]])
-// CHECK: [[INT2PTR:%.*]] = inttoptr i64 [[SWAP]] to ptr
-// CHECK: store ptr [[INT2PTR]], ptr
+// CHECK-NOT: llvm.bswap
+// CHECK: store ptr [[VAL]], ptr
 void store_ptr(struct S *s, int *x) { s->p = x; }
+
+// Vectors are also excluded by GCC's scalar_storage_order semantics.
+// CHECK-LABEL: define dso_local <4 x i32> @load_vector
+// CHECK: [[VAL:%.*]] = load <4 x i32>, ptr
+// CHECK-NOT: llvm.bswap
+// CHECK: ret <4 x i32> [[VAL]]
+v4i load_vector(struct S *s) { return s->v; }
+
+// Arrays whose ultimate element type is a pointer are unaffected.
+// CHECK-LABEL: define dso_local ptr @load_ptr_array
+// CHECK: [[VAL:%.*]] = load ptr, ptr
+// CHECK-NOT: llvm.bswap
+// CHECK: ret ptr [[VAL]]
+int *load_ptr_array(struct S *s, int i) { return s->ptrs[i]; }
+
+// Typedef sugar must not hide an affected arithmetic array element.
+// CHECK-LABEL: define dso_local i16 @load_typedef_array
+// CHECK: [[VAL:%.*]] = load i16, ptr
+// CHECK: [[SWAP:%.*]] = call i16 @llvm.bswap.i16(i16 [[VAL]])
+// CHECK: ret i16 [[SWAP]]
+unsigned short load_typedef_array(struct S *s, int i) { return s->words[i]; }
 
 struct __attribute__((scalar_storage_order("big-endian"))) BF {
   unsigned int a : 1;
@@ -96,6 +121,8 @@ struct __attribute__((scalar_storage_order("big-endian"))) Outer {
   struct Inner { int i; } inner;
 };
 
+// Nested records keep their own storage order rather than inheriting the
+// enclosing record's order.
 // CHECK-LABEL: define dso_local i32 @load_nested
 // CHECK: [[INNER:%.*]] = getelementptr inbounds nuw %struct.Outer, ptr {{.*}}, i32 0, i32 0
 // CHECK: [[I:%.*]] = getelementptr inbounds nuw %struct.Inner, ptr [[INNER]], i32 0, i32 0
@@ -103,6 +130,3 @@ struct __attribute__((scalar_storage_order("big-endian"))) Outer {
 // CHECK-NOT: bswap
 // CHECK: ret i32 [[VAL]]
 int load_nested(struct Outer *s) { return s->inner.i; }
-
-
-
