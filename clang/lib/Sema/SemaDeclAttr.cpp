@@ -1206,6 +1206,22 @@ static void handlePackedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     S.Diag(AL.getLoc(), diag::warn_attribute_ignored) << AL;
 }
 
+static void handleScalarStorageOrderAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  StringRef Str;
+  SourceLocation LiteralLoc;
+  if (!S.checkStringLiteralArgumentAttr(AL, 0, Str, &LiteralLoc))
+    return;
+
+  ScalarStorageOrderAttr::ScalarStorageOrderType Type;
+  if (!ScalarStorageOrderAttr::ConvertStrToScalarStorageOrderType(Str, Type)) {
+    S.Diag(LiteralLoc, diag::warn_attribute_type_not_supported) << AL << Str;
+    return;
+  }
+
+  D->addAttr(::new (S.Context)
+             ScalarStorageOrderAttr(S.Context, AL, Type));
+}
+
 static void handlePreferredName(Sema &S, Decl *D, const ParsedAttr &AL) {
   auto *RD = cast<CXXRecordDecl>(D);
   ClassTemplateDecl *CTD = RD->getDescribedClassTemplate();
@@ -7742,6 +7758,9 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_Packed:
     handlePackedAttr(S, D, AL);
+    break;
+  case ParsedAttr::AT_ScalarStorageOrder:
+    handleScalarStorageOrderAttr(S, D, AL);
     break;
   case ParsedAttr::AT_PreferredName:
     handlePreferredName(S, D, AL);

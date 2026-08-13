@@ -48,6 +48,38 @@ This page lists the attributes currently supported by Clang.
 }];
 }
 
+def ScalarStorageOrderDocs : Documentation {
+  let Category = DocCatType;
+  let Content = [{
+The ``scalar_storage_order`` attribute, when attached to a ``struct`` or
+``union`` definition, allows you to specify the endianness of the scalar
+fields within that record.
+
+Supported arguments are ``"big-endian"`` and ``"little-endian"``.
+
+When a record has this attribute, all scalar fields (integers, floats, enums,
+and pointers) and bit-fields are stored in memory using the specified
+endianness. The compiler automatically handles the necessary byte-swapping
+when these fields are accessed.
+
+Key restrictions and behaviors:
+*   Taking the address of a scalar field within a record with a non-native
+    storage order is prohibited and will result in a compilation error.
+*   Taking the address of an array of scalars within such a record is also
+    prohibited.
+*   The attribute is not inherited by nested structures.
+*   In C++, this attribute is currently ignored with a warning, matching GCC's
+    behavior.
+
+This attribute is primarily used for mapping structures directly to network
+packets or file formats with a specific byte order.
+
+The default storage order for all records in a translation unit can be set
+using the ``#pragma GCC scalar_storage_order`` directive.
+  }];
+  let Heading = "scalar_storage_order";
+}
+
 def SectionDocs : Documentation {
   let Category = DocCatVariable;
   let Content = [{

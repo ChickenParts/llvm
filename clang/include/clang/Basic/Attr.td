@@ -3019,6 +3019,16 @@ def Packed : InheritableAttr {
   let Documentation = [Undocumented];
 }
 
+def ScalarStorageOrder : InheritableAttr {
+  let Spellings = [GCC<"scalar_storage_order">];
+  let Subjects = SubjectList<[Record]>;
+  let Args = [EnumArgument<"ScalarStorageOrder", "ScalarStorageOrderType", /*is_string=*/true,
+                           ["big-endian", "little-endian"],
+                           ["BigEndian", "LittleEndian"]>];
+  let LangOpts = [COnly];
+  let Documentation = [ScalarStorageOrderDocs];
+}
+
 def IntelOclBicc : DeclOrTypeAttr {
   let Spellings = [Clang<"intel_ocl_bicc", 0>];
 //  let Subjects = [Function, ObjCMethod];

@@ -2044,11 +2044,47 @@ llvm::Value *CodeGenFunction::emitScalarConstant(
   return Constant.getValue();
 }
 
+llvm::Value *CodeGenFunction::emitScalarByteSwap(llvm::Value *V, QualType Ty) {
+  uint64_t Size = CGM.getContext().getTypeSize(Ty);
+  return emitScalarByteSwap(V, Size);
+}
+
+llvm::Value *CodeGenFunction::emitScalarByteSwap(llvm::Value *V, uint64_t SizeInBits) {
+  if (SizeInBits <= 8) return V;
+
+  llvm::Type *ValueTy = V->getType();
+  llvm::Type *IntTy = llvm::IntegerType::get(getLLVMContext(), SizeInBits);
+
+  llvm::Value *IntV = V;
+  if (ValueTy->isPointerTy()) {
+    IntV = Builder.CreatePtrToInt(V, IntTy, "bswap.ptrtoint");
+  } else if (!ValueTy->isIntegerTy()) {
+    IntV = Builder.CreateBitCast(V, IntTy, "bswap.bitcast");
+  } else if (IntV->getType() != IntTy) {
+    IntV = Builder.CreateIntCast(IntV, IntTy, /*isSigned=*/false, "bswap.cast");
+  }
+
+  llvm::Function *F = CGM.getIntrinsic(llvm::Intrinsic::bswap, IntTy);
+  llvm::Value *Swapped = Builder.CreateCall(F, IntV, "bswap");
+
+  if (ValueTy->isPointerTy()) {
+    return Builder.CreateIntToPtr(Swapped, ValueTy, "bswap.inttoptr");
+  } else if (!ValueTy->isIntegerTy()) {
+    return Builder.CreateBitCast(Swapped, ValueTy, "bswap.bitcast");
+  } else if (Swapped->getType() != ValueTy) {
+    return Builder.CreateIntCast(Swapped, ValueTy, /*isSigned=*/false, "bswap.cast");
+  }
+  return Swapped;
+}
+
 llvm::Value *CodeGenFunction::EmitLoadOfScalar(LValue lvalue,
                                                SourceLocation Loc) {
-  return EmitLoadOfScalar(lvalue.getAddress(), lvalue.isVolatile(),
-                          lvalue.getType(), Loc, lvalue.getBaseInfo(),
-                          lvalue.getTBAAInfo(), lvalue.isNontemporal());
+  llvm::Value *V = EmitLoadOfScalar(lvalue.getAddress(), lvalue.isVolatile(),
+                                    lvalue.getType(), Loc, lvalue.getBaseInfo(),
+                                    lvalue.getTBAAInfo(), lvalue.isNontemporal());
+  if (lvalue.isReverseScalarStorageOrder())
+    V = emitScalarByteSwap(V, lvalue.getType());
+  return V;
 }
 
 static bool getRangeForType(CodeGenFunction &CGF, QualType Ty,
@@ -2447,6 +2483,9 @@ void CodeGenFunction::EmitStoreOfScalar(llvm::Value *Value, Address Addr,
 
 void CodeGenFunction::EmitStoreOfScalar(llvm::Value *value, LValue lvalue,
                                         bool isInit) {
+  if (lvalue.isReverseScalarStorageOrder())
+    value = emitScalarByteSwap(value, lvalue.getType());
+
   if (lvalue.getType()->isConstantMatrixType()) {
     EmitStoreOfMatrixScalar(value, lvalue, isInit, *this);
     return;
@@ -2622,9 +2661,13 @@ RValue CodeGenFunction::EmitLoadOfBitfieldLValue(LValue LV,
 
   bool UseVolatile = LV.isVolatileQualified() &&
                      Info.VolatileStorageSize != 0 && isAAPCS(CGM.getTarget());
-  const unsigned Offset = UseVolatile ? Info.VolatileOffset : Info.Offset;
   const unsigned StorageSize =
       UseVolatile ? Info.VolatileStorageSize : Info.StorageSize;
+
+  if (LV.isReverseScalarStorageOrder())
+    Val = emitScalarByteSwap(Val, StorageSize);
+
+  const unsigned Offset = UseVolatile ? Info.VolatileOffset : Info.Offset;
   if (Info.IsSigned) {
     assert(static_cast<unsigned>(Offset + Info.Size) <= StorageSize);
     unsigned HighBits = StorageSize - Offset - Info.Size;
@@ -3024,6 +3067,9 @@ void CodeGenFunction::EmitStoreThroughBitfieldLValue(RValue Src, LValue Dst,
     llvm::Value *Val =
         Builder.CreateLoad(Ptr, Dst.isVolatileQualified(), "bf.load");
 
+    if (Dst.isReverseScalarStorageOrder())
+      Val = emitScalarByteSwap(Val, StorageSize);
+
     // Mask the source value as needed.
     if (!Dst.getType()->hasBooleanRepresentation())
       SrcVal = Builder.CreateAnd(
@@ -3040,6 +3086,9 @@ void CodeGenFunction::EmitStoreThroughBitfieldLValue(RValue Src, LValue Dst,
 
     // Or together the unchanged values and the source value.
     SrcVal = Builder.CreateOr(Val, SrcVal, "bf.set");
+
+    if (Dst.isReverseScalarStorageOrder())
+      SrcVal = emitScalarByteSwap(SrcVal, StorageSize);
   } else {
     assert(Offset == 0);
     // According to the AACPS:
@@ -3050,6 +3099,9 @@ void CodeGenFunction::EmitStoreThroughBitfieldLValue(RValue Src, LValue Dst,
     if (Dst.isVolatileQualified() && isAAPCS(CGM.getTarget()) &&
         CGM.getCodeGenOpts().ForceAAPCSBitfieldLoad)
       Builder.CreateLoad(Ptr, true, "bf.load");
+
+    if (Dst.isReverseScalarStorageOrder())
+      SrcVal = emitScalarByteSwap(SrcVal, StorageSize);
   }
 
   // Write the new value back out.
@@ -5013,6 +5065,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
   LValueBaseInfo EltBaseInfo;
   TBAAAccessInfo EltTBAAInfo;
   Address Addr = Address::invalid();
+  bool IsReverseSSO = false;
   if (const VariableArrayType *vla =
            getContext().getAsVariableArrayType(E->getType())) {
     // The base must be a pointer, which is not an aggregate.  Emit
@@ -5092,6 +5145,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
         E->getType(), !getLangOpts().PointerOverflowDefined, SignedIndices,
         E->getExprLoc(), &arrayType, E->getBase());
     EltBaseInfo = ArrayLV.getBaseInfo();
+    IsReverseSSO = ArrayLV.isReverseScalarStorageOrder();
     if (!CGM.getCodeGenOpts().NewStructPathTBAA) {
       // Since CodeGenTBAA::getTypeInfoHelper only handles array types for
       // new struct path TBAA, we must a use a plain access.
@@ -5142,6 +5196,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
   }
 
   LValue LV = MakeAddrLValue(Addr, E->getType(), EltBaseInfo, EltTBAAInfo);
+  LV.setReverseScalarStorageOrder(IsReverseSSO);
 
   if (getLangOpts().ObjC &&
       getLangOpts().getGC() != LangOptions::NonGC) {
@@ -5772,8 +5827,14 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
         field->getType().withCVRQualifiers(base.getVRQualifiers());
     // TODO: Support TBAA for bit fields.
     LValueBaseInfo FieldBaseInfo(BaseInfo.getAlignmentSource());
-    return LValue::MakeBitfield(Addr, Info, fieldType, FieldBaseInfo,
+    LValue LV = LValue::MakeBitfield(Addr, Info, fieldType, FieldBaseInfo,
                                 TBAAAccessInfo());
+    if (const auto *SSOA = rec->getAttr<ScalarStorageOrderAttr>()) {
+      bool IsTargetBigEndian = getContext().getTargetInfo().isBigEndian();
+      bool IsAttrBigEndian = SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+      LV.setReverseScalarStorageOrder(IsTargetBigEndian != IsAttrBigEndian);
+    }
+    return LV;
   }
 
   // Fields of may-alias structures are may-alias themselves.
@@ -5781,6 +5842,7 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
   // and unions.
   QualType FieldType = field->getType();
   const RecordDecl *rec = field->getParent();
+
   AlignmentSource BaseAlignSource = BaseInfo.getAlignmentSource();
   LValueBaseInfo FieldBaseInfo(getFieldAlignmentSource(BaseAlignSource));
   TBAAAccessInfo FieldTBAAInfo;
@@ -5889,6 +5951,12 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
   // __weak attribute on a field is ignored.
   if (LV.getQuals().getObjCGCAttr() == Qualifiers::Weak)
     LV.getQuals().removeObjCGCAttr();
+
+  if (const auto *SSOA = rec->getAttr<ScalarStorageOrderAttr>()) {
+    bool IsTargetBigEndian = getContext().getTargetInfo().isBigEndian();
+    bool IsAttrBigEndian = SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+    LV.setReverseScalarStorageOrder(IsTargetBigEndian != IsAttrBigEndian);
+  }
 
   return LV;
 }

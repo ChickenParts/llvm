@@ -14836,6 +14836,31 @@ bool Sema::CheckUseOfCXXMethodAsAddressOfOperand(SourceLocation OpLoc,
          << FixItHint::CreateInsertion(DRE->getSourceRange().getBegin(), Qual);
 }
 
+static bool isReverseScalarStorageOrder(const ASTContext &Ctx, const Expr *E) {
+  E = E->IgnoreParenImpCasts();
+  if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+    if (const auto *FD = dyn_cast<FieldDecl>(ME->getMemberDecl())) {
+      QualType T = FD->getType();
+      while (const auto *AT = Ctx.getAsArrayType(T))
+        T = AT->getElementType();
+      if (T->isScalarType()) {
+        if (const auto *RD = FD->getParent()) {
+          if (const auto *SSOA = RD->getAttr<ScalarStorageOrderAttr>()) {
+            bool IsTargetBigEndian = Ctx.getTargetInfo().isBigEndian();
+            bool IsAttrBigEndian = SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+            return IsTargetBigEndian != IsAttrBigEndian;
+          }
+        }
+      }
+    }
+    return false;
+  }
+  if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+    return isReverseScalarStorageOrder(Ctx, ASE->getBase());
+  }
+  return false;
+}
+
 QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
   if (const BuiltinType *PTy = OrigOp.get()->getType()->getAsPlaceholderType()){
     if (PTy->getKind() == BuiltinType::Overload) {
@@ -15004,6 +15029,9 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
   } else if (op->getObjectKind() == OK_MatrixComponent) {
     // The operand cannot be an element of a matrix.
     AddressOfError = AO_Matrix_Element;
+  } else if (isReverseScalarStorageOrder(Context, op)) {
+    Diag(OpLoc, diag::err_typecheck_address_of_scalar_storage_order);
+    return QualType();
   } else if (dcl) { // C99 6.5.3.2p1
     // We have an lvalue with a decl. Make sure the decl is not declared
     // with the register storage-class specifier.
