@@ -1,0 +1,38 @@
+name: Scalar storage order source export
+
+on:
+  push:
+    branches:
+      - tmp/sso-source-export-20260813
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: tmp/sso-source-export-20260813
+          fetch-depth: 1
+          show-progress: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scalar-storage-order-focused-sources
+          path: |
+            clang/include/clang/AST/ScalarStorageOrder.h
+            clang/include/clang/Basic/AttrDocs.td
+            clang/include/clang/Basic/DiagnosticSemaKinds.td
+            clang/lib/Sema/SemaExpr.cpp
+            clang/lib/CodeGen/CGExpr.cpp
+            clang/lib/CodeGen/CGExprComplex.cpp
+            clang/lib/CodeGen/CGExprConstant.cpp
+            clang/lib/CodeGen/CGValue.h
+            clang/lib/CodeGen/CodeGenFunction.h
+            clang/test/CodeGen/scalar-storage-order.c
+            clang/test/Sema/scalar-storage-order.c
+            clang/test/Sema/pragma-scalar-storage-order.c
+          compression-level: 0
+          retention-days: 1
