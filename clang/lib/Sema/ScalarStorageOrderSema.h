@@ -12,6 +12,16 @@
 #include "clang/AST/ScalarStorageOrder.h"
 #include "clang/Lex/Lexer.h"
 #include <cstddef>
+#include <optional>
+
+// SemaExpr.cpp renames the legacy four-argument helper to the declaration
+// below and appends decltype(nullptr)(). In a parameter list that spelling is
+// adjusted to this function-pointer type; at a call site it is a nullptr_t
+// value, selecting the exact-match overload in scalar_storage_order_detail.
+using ScalarStorageOrderPointerAssignmentMarker = std::nullptr_t (*)();
+static clang::AssignConvertType scalarStorageOrderPointerAssignmentCheck(
+    clang::Sema &, clang::QualType, clang::QualType, clang::SourceLocation,
+    ScalarStorageOrderPointerAssignmentMarker);
 
 namespace clang::scalar_storage_order_detail {
 
@@ -136,6 +146,245 @@ inline void diagnoseArrayAddress(Sema &S, SourceLocation OpLoc, const Expr *E) {
   S.Diag(OpLoc,
          diag::warn_typecheck_address_of_scalar_storage_order_array)
       << E->getSourceRange();
+}
+
+struct PointerConversionState {
+  const Sema *SemaInstance = nullptr;
+  SourceLocation Loc;
+  bool IsNullPointer = false;
+};
+
+inline PointerConversionState &pointerConversionState() {
+  static thread_local PointerConversionState State;
+  return State;
+}
+
+/// CheckSingleAssignmentConstraints sends null pointer constants through a
+/// special pointer-conversion path before consulting pointer compatibility.
+/// Record that fact so an explicit (void *)0 remains compatible with either
+/// scalar storage order, matching GCC and the C null-pointer rules.
+inline void notePointerConversion(Sema &S, const Expr *E) {
+  PointerConversionState &State = pointerConversionState();
+  State = PointerConversionState();
+  if (!E)
+    return;
+
+  State.SemaInstance = &S;
+  State.Loc = E->getExprLoc();
+  State.IsNullPointer = E->isNullPointerConstant(
+      S.Context, Expr::NPC_ValueDependentIsNull);
+}
+
+inline bool consumeMatchingNullPointerConversion(Sema &S,
+                                                 SourceLocation Loc) {
+  PointerConversionState &State = pointerConversionState();
+  const bool Matches = State.SemaInstance == &S && State.Loc == Loc;
+  const bool IsNullPointer = Matches && State.IsNullPointer;
+  if (State.SemaInstance == &S)
+    State = PointerConversionState();
+  return IsNullPointer;
+}
+
+inline const RecordDecl *getAggregateRecord(QualType Type) {
+  Type = Type.getCanonicalType();
+  while (!Type.isNull()) {
+    if (const auto *Atomic = Type->getAs<AtomicType>()) {
+      Type = Atomic->getValueType();
+      continue;
+    }
+    if (const auto *Array = Type->getAsArrayTypeUnsafe()) {
+      Type = Array->getElementType();
+      continue;
+    }
+    break;
+  }
+  return Type.isNull() ? nullptr : Type->getAsRecordDecl();
+}
+
+inline bool pointerTargetsReverseAggregate(const ASTContext &Ctx,
+                                           QualType PointerType) {
+  const auto *Pointer = PointerType->getAs<PointerType>();
+  if (!Pointer)
+    return false;
+  return hasReverseOrder(Ctx, getAggregateRecord(Pointer->getPointeeType()));
+}
+
+inline std::optional<Token> getRawTokenAt(const ASTContext &Ctx,
+                                          SourceLocation Loc) {
+  if (Loc.isInvalid())
+    return std::nullopt;
+
+  const SourceManager &SM = Ctx.getSourceManager();
+  Loc = SM.getExpansionLoc(Loc);
+  Token Tok;
+  if (Loc.isInvalid() ||
+      Lexer::getRawToken(Loc, Tok, SM, Ctx.getLangOpts(),
+                         /*IgnoreWhiteSpace=*/true))
+    return std::nullopt;
+  return Tok;
+}
+
+inline const IdentifierInfo *getDirectCallIdentifier(const ASTContext &Ctx,
+                                                      SourceLocation Loc) {
+  std::optional<Token> Tok = getRawTokenAt(Ctx, Loc);
+  if (!Tok || !Tok->is(tok::identifier))
+    return nullptr;
+
+  const SourceManager &SM = Ctx.getSourceManager();
+  std::optional<Token> Next =
+      Lexer::findNextToken(Tok->getLocation(), SM, Ctx.getLangOpts());
+  return Next && Next->is(tok::l_paren) ? Tok->getIdentifierInfo() : nullptr;
+}
+
+/// Find the direct call whose argument begins at Loc. This deliberately uses
+/// tokens because the CallExpr parent does not exist yet while argument
+/// conversions are being formed.
+inline const IdentifierInfo *
+getEnclosingCallIdentifier(const ASTContext &Ctx, SourceLocation Loc) {
+  if (Loc.isInvalid())
+    return nullptr;
+
+  const SourceManager &SM = Ctx.getSourceManager();
+  const LangOptions &LangOpts = Ctx.getLangOpts();
+  SourceLocation Cursor = SM.getExpansionLoc(Loc);
+  unsigned ParenDepth = 0;
+  unsigned BracketDepth = 0;
+  unsigned BraceDepth = 0;
+
+  for (unsigned Count = 0; Count != 128 && Cursor.isValid(); ++Count) {
+    std::optional<Token> Previous =
+        Lexer::findPreviousToken(Cursor, SM, LangOpts,
+                                 /*IncludeComments=*/false);
+    if (!Previous)
+      return nullptr;
+    Cursor = Previous->getLocation();
+
+    if (Previous->is(tok::r_paren)) {
+      ++ParenDepth;
+      continue;
+    }
+    if (Previous->is(tok::l_paren)) {
+      if (ParenDepth) {
+        --ParenDepth;
+        continue;
+      }
+      if (BracketDepth || BraceDepth)
+        continue;
+
+      std::optional<Token> Callee =
+          Lexer::findPreviousToken(Previous->getLocation(), SM, LangOpts,
+                                   /*IncludeComments=*/false);
+      if (Callee && Callee->is(tok::identifier))
+        return Callee->getIdentifierInfo();
+      continue;
+    }
+    if (Previous->is(tok::r_square)) {
+      ++BracketDepth;
+      continue;
+    }
+    if (Previous->is(tok::l_square)) {
+      if (BracketDepth)
+        --BracketDepth;
+      continue;
+    }
+    if (Previous->is(tok::r_brace)) {
+      ++BraceDepth;
+      continue;
+    }
+    if (Previous->is(tok::l_brace)) {
+      if (BraceDepth)
+        --BraceDepth;
+      else if (!ParenDepth && !BracketDepth)
+        return nullptr;
+      continue;
+    }
+    if (Previous->is(tok::semi) && !ParenDepth && !BracketDepth &&
+        !BraceDepth)
+      return nullptr;
+  }
+
+  return nullptr;
+}
+
+inline const FunctionDecl *lookupDirectFunction(Sema &S,
+                                                const IdentifierInfo *II,
+                                                SourceLocation Loc) {
+  if (!II || !S.TUScope)
+    return nullptr;
+  NamedDecl *D = S.LookupSingleName(S.TUScope,
+                                    const_cast<IdentifierInfo *>(II), Loc,
+                                    Sema::LookupOrdinaryName);
+  if (const auto *FD = dyn_cast_or_null<FunctionDecl>(D))
+    return FD;
+  if (const auto *FTD = dyn_cast_or_null<FunctionTemplateDecl>(D))
+    return FTD->getTemplatedDecl();
+  return nullptr;
+}
+
+inline bool isBuiltinFunction(Sema &S, const IdentifierInfo *II,
+                              SourceLocation Loc) {
+  if (!II)
+    return false;
+  if (II->getName().starts_with("__builtin_"))
+    return true;
+  const FunctionDecl *FD = lookupDirectFunction(S, II, Loc);
+  return FD && FD->getBuiltinID() != 0;
+}
+
+inline bool isMallocLikeFunction(Sema &S, const IdentifierInfo *II,
+                                 SourceLocation Loc) {
+  const FunctionDecl *FD = lookupDirectFunction(S, II, Loc);
+  return FD && FD->hasAttr<RestrictAttr>();
+}
+
+inline bool isReturnExpression(const ASTContext &Ctx, SourceLocation Loc) {
+  if (Loc.isInvalid())
+    return false;
+  const SourceManager &SM = Ctx.getSourceManager();
+  std::optional<Token> Previous = Lexer::findPreviousToken(
+      SM.getExpansionLoc(Loc), SM, Ctx.getLangOpts(),
+      /*IncludeComments=*/false);
+  return Previous && Previous->is(tok::kw_return);
+}
+
+inline bool suppressPointerOrderDiagnostic(Sema &S, SourceLocation Loc) {
+  if (consumeMatchingNullPointerConversion(S, Loc))
+    return true;
+
+  // GCC deliberately permits builtins such as memcpy to move the object
+  // representation without diagnosing the argument conversion.
+  if (const IdentifierInfo *Callee =
+          getEnclosingCallIdentifier(S.Context, Loc))
+    return isBuiltinFunction(S, Callee, Loc);
+
+  // Allocation calls marked malloc are exempt for assignment and
+  // initialization, but not for returns.
+  if (isReturnExpression(S.Context, Loc))
+    return false;
+  if (const IdentifierInfo *Callee = getDirectCallIdentifier(S.Context, Loc))
+    return isBuiltinFunction(S, Callee, Loc) ||
+           isMallocLikeFunction(S, Callee, Loc);
+
+  return false;
+}
+
+/// Exact-match overload selected by pointer-assignment calls in SemaExpr. The
+/// transformed legacy helper remains responsible for ordinary C compatibility;
+/// this layer adds only GCC's target-relative scalar-storage-order warning.
+inline AssignConvertType scalarStorageOrderPointerAssignmentCheck(
+    Sema &S, QualType LHSType, QualType RHSType, SourceLocation Loc,
+    std::nullptr_t) {
+  if (!S.getLangOpts().CPlusPlus &&
+      !suppressPointerOrderDiagnostic(S, Loc) &&
+      pointerTargetsReverseAggregate(S.Context, LHSType) !=
+          pointerTargetsReverseAggregate(S.Context, RHSType)) {
+    S.Diag(Loc, diag::warn_scalar_storage_order_incompatible_pointer)
+        << LHSType << RHSType;
+  }
+
+  return ::scalarStorageOrderPointerAssignmentCheck(
+      S, LHSType, RHSType, Loc,
+      static_cast<::ScalarStorageOrderPointerAssignmentMarker>(nullptr));
 }
 
 } // namespace clang::scalar_storage_order_detail

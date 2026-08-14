@@ -9,3 +9,7 @@ def warn_typecheck_address_of_scalar_storage_order_array : Warning<
 def warn_scalar_storage_order_type_punning : Warning<
   "type punning toggles scalar storage order">,
   InGroup<DiagGroup<"scalar-storage-order">>;
+
+def warn_scalar_storage_order_incompatible_pointer : Warning<
+  "converting from pointer type %1 to pointer type %0 with incompatible scalar storage order">,
+  InGroup<DiagGroup<"scalar-storage-order">>;

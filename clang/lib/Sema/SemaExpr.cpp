@@ -114,10 +114,34 @@
   SSO_SELECT_IMPCAST(__VA_ARGS__, SSO_IMPCAST_6, SSO_IMPCAST_5,             \
                      SSO_IMPCAST_4, SSO_IMPCAST_3, SSO_UNUSED)(__VA_ARGS__)
 
+// Preserve the existing pointer-compatibility result while adding GCC's
+// target-relative scalar-storage-order warning. The legacy helper definition
+// receives a function-pointer marker; expression calls receive nullptr_t and
+// therefore select the exact-match overload in ScalarStorageOrderSema.h.
+#define checkPointerTypesForAssignment(S, LHSType, RHSType, Loc)             \
+  scalarStorageOrderPointerAssignmentCheck(                                  \
+      S, LHSType, RHSType, Loc, decltype(nullptr)())
+
+// Null pointer constants take a special path before the pointer-assignment
+// helper is called. Record the source expression so explicit (void *)0 does not
+// acquire the new warning. CheckPointerConversion has no definition in this
+// translation unit, so this interposes only its two expression calls.
+#define CheckPointerConversion(E, ...)                                       \
+  ([&]() {                                                                   \
+    ::clang::Expr *SSOExpr = (E);                                            \
+    ::clang::scalar_storage_order_detail::notePointerConversion(*this,       \
+                                                                 SSOExpr);   \
+    return this->CheckPointerConversion(SSOExpr, __VA_ARGS__);               \
+  }())
+
 using ::clang::scalar_storage_order_detail::scalarStorageOrderAddressCheck;
+using ::clang::scalar_storage_order_detail::
+    scalarStorageOrderPointerAssignmentCheck;
 
 #include "SemaExpr.inc"
 
+#undef CheckPointerConversion
+#undef checkPointerTypesForAssignment
 #undef ImpCastExprToType
 #undef SSO_SELECT_IMPCAST
 #undef SSO_IMPCAST_6
