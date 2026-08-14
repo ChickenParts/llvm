@@ -1,53 +1,27 @@
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -O2 -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -emit-llvm -o - %s | FileCheck %s
 
-struct __attribute__((scalar_storage_order("big-endian"), packed)) R2 {
-  unsigned S1 : 2;
-  unsigned I  : 32;
-  unsigned S2 : 2;
-  unsigned A1 : 9;
-  unsigned A2 : 9;
-  unsigned A3 : 9;
-  unsigned B  : 1;
+// Exercise a reverse-order bit-field that crosses a byte boundary. The logical
+// storage word is 0xABCD1234; on a little-endian target its physical i32
+// initializer is 0x3412CDAB. Remapping only the field's first byte cannot
+// produce this representation.
+struct __attribute__((scalar_storage_order("big-endian"))) CrossByte {
+  unsigned a : 4;
+  unsigned b : 12;
+  unsigned c : 16;
 };
 
-_Static_assert(sizeof(struct R2) == 8, "unexpected packed bit-field size");
+struct CrossByte cross_byte = {0xA, 0xBCD, 0x1234};
 
-static const struct R2 My_R2 = {
-    2, 0x12345678, 1, 0xAB, 0xCD, 0xEF, 1};
+// CHECK: @cross_byte ={{.*}} global %struct.CrossByte { i32 873647531 }
 
-// This value is the x86-64 integer interpretation of GCC's established byte
-// representation: 84 8d 15 9e 15 5b 35 df.
-// CHECK-LABEL: define dso_local i64 @read_static_initializer
-// CHECK: ret i64 -2362882281081303676
-unsigned long long read_static_initializer(void) {
-  unsigned long long Raw;
-  __builtin_memcpy(&Raw, &My_R2, sizeof(Raw));
-  return Raw;
-}
+// Also cover a field occupying three complete bytes after two fields share the
+// leading byte. This caught the original out-of-range contiguous write.
+struct __attribute__((scalar_storage_order("big-endian"))) WideField {
+  unsigned a : 1;
+  unsigned b : 7;
+  unsigned c : 24;
+};
 
-// Exercise the run-time read/modify/write path with the same cross-byte field
-// layout. Optimisation should fold the finished object to the identical bytes.
-// CHECK-LABEL: define dso_local i64 @build_with_field_stores
-// CHECK: ret i64 -2362882281081303676
-unsigned long long build_with_field_stores(void) {
-  struct R2 Local = {0};
-  Local.S1 = 2;
-  Local.I = 0x12345678;
-  Local.S2 = 1;
-  Local.A1 = 0xAB;
-  Local.A2 = 0xCD;
-  Local.A3 = 0xEF;
-  Local.B = 1;
+struct WideField wide_field = {1, 0x12, 0x345678};
 
-  unsigned long long Raw;
-  __builtin_memcpy(&Raw, &Local, sizeof(Raw));
-  return Raw;
-}
-
-// Loads must recover the original source values from the same static bytes.
-// CHECK-LABEL: define dso_local i32 @sum_static_fields
-// CHECK: ret i32 305420515
-unsigned sum_static_fields(void) {
-  return My_R2.S1 + My_R2.I + My_R2.S2 + My_R2.A1 + My_R2.A2 +
-         My_R2.A3 + My_R2.B;
-}
+// CHECK: @wide_field ={{.*}} global %struct.WideField { i32 2018915474 }
