@@ -139,6 +139,7 @@ bool ConstStructBuilder::AppendBitField(const FieldDecl *Field,
   assert(Info.StorageSize % ByteWidth == 0 &&
          "scalar storage order requires byte-sized bit-field storage");
   const uint64_t StorageBytes = Info.StorageSize / ByteWidth;
+  const bool TargetBigEndian = CGM.getDataLayout().isBigEndian();
 
   for (unsigned I = 0; I != Info.Size; ++I) {
     const uint64_t CanonicalBit = Info.Offset + I;
@@ -146,8 +147,14 @@ bool ConstStructBuilder::AppendBitField(const FieldDecl *Field,
     const uint64_t BitInByte = CanonicalBit % ByteWidth;
     assert(CanonicalByte < StorageBytes && "bit-field exceeds storage unit");
 
-    const uint64_t PhysicalByte = StorageBytes - 1 - CanonicalByte;
-    const uint64_t PhysicalBit = PhysicalByte * ByteWidth + BitInByte;
+    // ConstantAggregateBuilder::addBits numbers bits in target memory order:
+    // LSB-first within a byte on little-endian targets, MSB-first on big-endian
+    // targets. Convert the post-bswap integer coordinate to that target memory
+    // coordinate explicitly.
+    const uint64_t PhysicalBit =
+        TargetBigEndian
+            ? CanonicalByte * ByteWidth + (ByteWidth - 1 - BitInByte)
+            : (StorageBytes - 1 - CanonicalByte) * ByteWidth + BitInByte;
     llvm::APInt Bit(1, FieldValue[I] ? 1 : 0);
     if (!Builder.addBits(Bit, StorageBase + PhysicalBit, AllowOverwrite))
       return false;
