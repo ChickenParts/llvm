@@ -7,9 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // The main implementation remains in SemaDecl.inc. The narrowly scoped hook
-// below runs after scalar_storage_order's implicit pragma attribute has been
-// attached to a completed record, allowing union type-punning diagnostics to
-// compare each aggregate member's effective order with the union's final order.
+// below applies the command-line scalar-storage-order default before the
+// existing pragma machinery and then checks union type-punning compatibility.
 //
 //===----------------------------------------------------------------------===//
 
@@ -73,6 +72,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/TargetParser/Triple.h"
 #include <algorithm>
@@ -125,8 +125,31 @@ inline void diagnoseScalarStorageOrderUnionTypePunning(Sema &S,
   }
 }
 
+inline std::optional<ScalarStorageOrderAttr::ScalarStorageOrderType>
+getCommandLineScalarStorageOrder(const LangOptions &LangOpts) {
+  switch (LangOpts.getScalarStorageOrder()) {
+  case ScalarStorageOrderKind::Native:
+    return std::nullopt;
+  case ScalarStorageOrderKind::BigEndian:
+    return ScalarStorageOrderAttr::BigEndian;
+  case ScalarStorageOrderKind::LittleEndian:
+    return ScalarStorageOrderAttr::LittleEndian;
+  }
+  llvm_unreachable("invalid scalar storage order option");
+}
+
 inline void finishScalarStorageOrderRecord(Sema &S, RecordDecl *Record) {
+  // A pragma overrides -fsso-struct. The pragma's `default` spelling clears
+  // ScalarStorageOrderDefault, which intentionally exposes the command-line
+  // default again rather than forcing native order.
+  const auto SavedPragmaDefault = S.ScalarStorageOrderDefault;
+  if (!SavedPragmaDefault)
+    S.ScalarStorageOrderDefault =
+        getCommandLineScalarStorageOrder(S.getLangOpts());
+
   S.AddScalarStorageOrderAttrForRecord(Record);
+  S.ScalarStorageOrderDefault = SavedPragmaDefault;
+
   diagnoseScalarStorageOrderUnionTypePunning(S, Record);
 }
 
