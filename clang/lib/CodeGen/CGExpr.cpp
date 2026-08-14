@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // The preserved implementation is in CGExpr.inc. Include all dependencies
-// before narrowly interposing on IRBuilder bitcasts so scalar_storage_order can
-// use the real SSA width of padded floating-point values such as x86_fp80.
+// before narrowly interposing on IRBuilder casts so scalar_storage_order uses
+// the real SSA precision of padded floating-point and partial integer values.
 //
 //===----------------------------------------------------------------------===//
 
@@ -79,8 +79,26 @@
                             SSO_CREATE_BITCAST_2, SSO_CREATE_BITCAST_UNUSED)( \
       __VA_ARGS__)
 
+#define SSO_CREATE_INT_CAST_3(Value, Type, Signed)                           \
+  CreateIntCast(Value, Type, Signed)
+#define SSO_CREATE_INT_CAST_4(Value, Type, Signed, Name)                     \
+  CreateIntCast(                                                             \
+      Value,                                                                 \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          adjustScalarStorageOrderIntCastType(Value, Type, Name),            \
+      Signed, Name)
+#define SSO_SELECT_CREATE_INT_CAST(_1, _2, _3, _4, Name, ...) Name
+#define CreateIntCast(...)                                                   \
+  SSO_SELECT_CREATE_INT_CAST(__VA_ARGS__, SSO_CREATE_INT_CAST_4,             \
+                             SSO_CREATE_INT_CAST_3,                          \
+                             SSO_CREATE_INT_CAST_UNUSED)(__VA_ARGS__)
+
 #include "CGExpr.inc"
 
+#undef CreateIntCast
+#undef SSO_SELECT_CREATE_INT_CAST
+#undef SSO_CREATE_INT_CAST_4
+#undef SSO_CREATE_INT_CAST_3
 #undef CreateBitCast
 #undef SSO_SELECT_CREATE_BITCAST
 #undef SSO_CREATE_BITCAST_3

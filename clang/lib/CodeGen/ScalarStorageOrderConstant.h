@@ -190,8 +190,13 @@ inline llvm::Constant *convertBitIntConstant(CodeGenModule &CGM, QualType Ty,
   if (!CI)
     return C;
 
-  llvm::APInt Value = CI->getValue();
-  if (Value.getBitWidth() <= 8 || Value.getBitWidth() % 8 != 0)
+  // GCC reverses the precision of a scalar mode rather than its padded object
+  // size. Trim the memory representation to the declared _BitInt precision,
+  // reverse those value bytes, then let normal memory emission recreate the
+  // target's padding and sign/zero extension.
+  const unsigned Precision = CGM.getContext().getIntWidth(Ty);
+  llvm::APInt Value = CI->getValue().zextOrTrunc(Precision);
+  if (Precision <= 8 || Precision % 8 != 0)
     return C;
 
   Value = reverseConstantBytes(Value);

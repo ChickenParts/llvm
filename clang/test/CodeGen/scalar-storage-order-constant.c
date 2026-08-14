@@ -49,13 +49,14 @@ struct NestedConstant nested_constant = {
     {0x12345678U}, 0, {0, 0}, {1, 2}};
 // CHECK: @nested_constant ={{.*}} global %struct.NestedConstant { %struct.NativeConstant { i32 305419896 }, ptr null, [2 x ptr] zeroinitializer, <2 x i32> <i32 1, i32 2> }
 
-// Exercise scalar representations that are not plain iN/float constants. The
-// x86-64 ABI stores _BitInt(40) in 64 bits, so all eight storage bytes reverse.
-// The long-double check primarily guards against the previous float/double-only
-// path crashing or silently leaving x87 constants native-endian.
+// Exercise scalar representations that are not plain iN/float constants.
+// _BitInt(40) has 40 value bits in a padded 64-bit memory object: reverse the
+// five value bytes and let ordinary memory emission recreate the padding.
+// The long-double check guards against the previous float/double-only path
+// crashing or silently leaving x87 constants native-endian.
 struct __attribute__((scalar_storage_order("big-endian"))) ExtendedConstant {
   _BitInt(40) bitint_value;
   long double long_double_value;
 };
 struct ExtendedConstant extended_constant = {0x0102030405, 1.0L};
-// CHECK: @extended_constant ={{.*}} global %struct.ExtendedConstant { i64 361417177238077440, x86_fp80 {{.*}} }
+// CHECK: @extended_constant ={{.*}} global %struct.ExtendedConstant { i64 21542142465, x86_fp80 {{.*}} }

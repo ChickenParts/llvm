@@ -1,4 +1,4 @@
-//===-- ScalarStorageOrderBitCast.h - SSO bitcast repair -------*- C++ -*-===//
+//===-- ScalarStorageOrderBitCast.h - SSO cast repair ----------*- C++ -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,18 +6,19 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Reverse-order scalar conversion normally uses the AST storage width. Some
-// floating types, notably x86_fp80, have tail padding and therefore have fewer
-// SSA value bits than AST storage bits. Adjust the temporary integer type to
-// the actual fixed-width SSA representation before forming a bitcast. The
-// caller's type variable is updated so the following bswap intrinsic uses the
-// same corrected integer type.
+// Reverse-order scalar conversion must operate on a value's actual precision,
+// not padded AST object size. This matters for x86_fp80 and for partial-width
+// integers such as _BitInt(40). Adjust only the temporary conversion named
+// "bswap.cast" (and invalid mismatched floating bitcasts) to the actual fixed
+// SSA width. The caller's type variable is updated so the following bswap
+// intrinsic uses the same corrected integer type.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERBITCAST_H
 #define LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERBITCAST_H
 
+#include "llvm/ADT/Twine.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
@@ -25,10 +26,9 @@
 
 namespace clang::CodeGen::scalar_storage_order_detail {
 
-inline llvm::Type *adjustScalarStorageOrderBitCastType(llvm::Value *Value,
-                                                       llvm::Type *&DestTy) {
-  if (!Value || !DestTy || Value->getType()->isIntegerTy() ||
-      !DestTy->isIntegerTy())
+inline llvm::Type *integerTypeForScalarStorageOrderValue(llvm::Value *Value,
+                                                         llvm::Type *&DestTy) {
+  if (!Value || !DestTy || !DestTy->isIntegerTy())
     return DestTy;
 
   llvm::TypeSize SourceBits = Value->getType()->getPrimitiveSizeInBits();
@@ -45,9 +45,30 @@ inline llvm::Type *adjustScalarStorageOrderBitCastType(llvm::Value *Value,
   return DestTy;
 }
 
+inline llvm::Type *adjustScalarStorageOrderBitCastType(llvm::Value *Value,
+                                                       llvm::Type *&DestTy) {
+  if (!Value || Value->getType()->isIntegerTy())
+    return DestTy;
+  return integerTypeForScalarStorageOrderValue(Value, DestTy);
+}
+
 template <typename TypeT>
 inline llvm::Type *adjustScalarStorageOrderBitCastType(llvm::Value *,
                                                        TypeT *DestTy) {
+  return DestTy;
+}
+
+inline llvm::Type *adjustScalarStorageOrderIntCastType(
+    llvm::Value *Value, llvm::Type *&DestTy, const llvm::Twine &Name) {
+  if (!Value || !Value->getType()->isIntegerTy() ||
+      Name.str() != "bswap.cast")
+    return DestTy;
+  return integerTypeForScalarStorageOrderValue(Value, DestTy);
+}
+
+template <typename TypeT>
+inline llvm::Type *adjustScalarStorageOrderIntCastType(
+    llvm::Value *, TypeT *DestTy, const llvm::Twine &) {
   return DestTy;
 }
 
