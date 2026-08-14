@@ -6,18 +6,19 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Reverse-order scalar conversion must operate on a value's actual precision,
-// not padded AST object size. This matters for x86_fp80 and for partial-width
-// integers such as _BitInt(40). Adjust only the temporary conversion named
-// "bswap.cast" (and invalid mismatched floating bitcasts) to the actual fixed
-// SSA width. The caller's type variable is updated so the following bswap
-// intrinsic uses the same corrected integer type.
+// Padded floating values such as x86_fp80 must be byte-swapped through their
+// fixed-width SSA representation rather than their larger AST object size.
+// Partial-width _BitInt values are different: GCC reverses their complete
+// scalar storage mode, including padding, so their temporary integer retains
+// the AST storage width and is extended according to the signedness of the
+// declared value before the byte swap.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERBITCAST_H
 #define LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERBITCAST_H
 
+#include "clang/AST/Type.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Type.h"
@@ -25,6 +26,25 @@
 #include <cstdint>
 
 namespace clang::CodeGen::scalar_storage_order_detail {
+
+struct PendingScalarStorageOrderType {
+  QualType ValueType;
+};
+
+inline PendingScalarStorageOrderType &pendingScalarStorageOrderType() {
+  static thread_local PendingScalarStorageOrderType State;
+  return State;
+}
+
+inline QualType rememberScalarStorageOrderType(QualType Ty) {
+  QualType ValueTy = Ty;
+  if (const auto *AT = ValueTy->getAs<AtomicType>())
+    ValueTy = AT->getValueType();
+
+  PendingScalarStorageOrderType &State = pendingScalarStorageOrderType();
+  State.ValueType = ValueTy->isBitIntType() ? ValueTy : QualType();
+  return Ty;
+}
 
 inline llvm::Type *integerTypeForScalarStorageOrderValue(llvm::Value *Value,
                                                          llvm::Type *&DestTy) {
@@ -59,17 +79,39 @@ inline llvm::Type *adjustScalarStorageOrderBitCastType(llvm::Value *,
 }
 
 inline llvm::Type *adjustScalarStorageOrderIntCastType(
-    llvm::Value *Value, llvm::Type *&DestTy, const llvm::Twine &Name) {
-  if (!Value || !Value->getType()->isIntegerTy() ||
-      Name.str() != "bswap.cast")
-    return DestTy;
-  return integerTypeForScalarStorageOrderValue(Value, DestTy);
+    llvm::Value *, llvm::Type *&DestTy, const llvm::Twine &) {
+  // Integer scalar modes, including padded _BitInt values, deliberately retain
+  // the AST object width. Only floating bitcasts use the narrower SSA width.
+  return DestTy;
 }
 
 template <typename TypeT>
 inline llvm::Type *adjustScalarStorageOrderIntCastType(
     llvm::Value *, TypeT *DestTy, const llvm::Twine &) {
   return DestTy;
+}
+
+inline bool adjustScalarStorageOrderIntCastSigned(
+    llvm::Value *Value, llvm::Type *DestTy, bool IsSigned,
+    const llvm::Twine &Name) {
+  const QualType ValueType = pendingScalarStorageOrderType().ValueType;
+  if (!Value || !DestTy || ValueType.isNull() ||
+      Name.str() != "bswap.cast")
+    return IsSigned;
+
+  llvm::TypeSize SourceBits = Value->getType()->getPrimitiveSizeInBits();
+  llvm::TypeSize DestBits = DestTy->getPrimitiveSizeInBits();
+  if (SourceBits.isScalable() || DestBits.isScalable() ||
+      SourceBits.getFixedValue() >= DestBits.getFixedValue())
+    return IsSigned;
+
+  return ValueType->isSignedIntegerOrEnumerationType();
+}
+
+template <typename TypeT>
+inline bool adjustScalarStorageOrderIntCastSigned(
+    llvm::Value *, TypeT *, bool IsSigned, const llvm::Twine &) {
+  return IsSigned;
 }
 
 } // namespace clang::CodeGen::scalar_storage_order_detail

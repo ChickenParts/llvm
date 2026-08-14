@@ -49,14 +49,17 @@ struct NestedConstant nested_constant = {
     {0x12345678U}, 0, {0, 0}, {1, 2}};
 // CHECK: @nested_constant ={{.*}} global %struct.NestedConstant { %struct.NativeConstant { i32 305419896 }, ptr null, [2 x ptr] zeroinitializer, <2 x i32> <i32 1, i32 2> }
 
-// Exercise scalar representations that are not plain iN/float constants.
-// _BitInt(40) has 40 value bits in a padded 64-bit memory object: reverse the
-// five value bytes and let ordinary memory emission recreate the padding.
-// The long-double check guards against the previous float/double-only path
-// crashing or silently leaving x87 constants native-endian.
+// Partial-width _BitInt values reverse their complete scalar storage modes.
+// This includes the ordinary sign/zero-extension padding, so 20-/24-bit values
+// use 32-bit storage and 40-bit values use 64-bit storage.
 struct __attribute__((scalar_storage_order("big-endian"))) ExtendedConstant {
-  _BitInt(40) bitint_value;
+  unsigned _BitInt(20) u20;
+  unsigned _BitInt(24) u24;
+  _BitInt(24) s24;
+  unsigned _BitInt(40) u40;
+  _BitInt(40) s40;
   long double long_double_value;
 };
-struct ExtendedConstant extended_constant = {0x0102030405, 1.0L};
-// CHECK: @extended_constant ={{.*}} global %struct.ExtendedConstant { i64 21542142465, x86_fp80 {{.*}} }
+struct ExtendedConstant extended_constant = {
+    0x12345, 0x010203, -2, 0x0102030405, -2, 1.0L};
+// CHECK: @extended_constant ={{.*}} global %struct.ExtendedConstant { i32 1159921920, i32 50462976, i32 -16777217, i64 361417177238077440, i64 -72057594037927937, x86_fp80 {{.*}} }

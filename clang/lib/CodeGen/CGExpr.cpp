@@ -7,8 +7,9 @@
 //===----------------------------------------------------------------------===//
 //
 // The preserved implementation is in CGExpr.inc. Include all dependencies
-// before narrowly interposing on IRBuilder casts so scalar_storage_order uses
-// the real SSA precision of padded floating-point and partial integer values.
+// before narrowly interposing on the casts used by scalar_storage_order. Padded
+// floating-point values use their fixed-width SSA representation, while padded
+// _BitInt values retain and correctly extend to their complete storage mode.
 //
 //===----------------------------------------------------------------------===//
 
@@ -62,17 +63,30 @@
 
 #include "ScalarStorageOrderBitCast.h"
 
+#define getTypeSize(Type)                                                    \
+  getTypeSize(::clang::CodeGen::scalar_storage_order_detail::                \
+                  rememberScalarStorageOrderType(Type))
+
 #define SSO_CREATE_BITCAST_2(Value, Type)                                    \
-  CreateBitCast(                                                             \
-      Value,                                                                 \
-      ::clang::CodeGen::scalar_storage_order_detail::                        \
-          adjustScalarStorageOrderBitCastType(Value, Type))
+  ([&]() {                                                                   \
+    llvm::Value *SSOValue = (Value);                                         \
+    llvm::Type *SSOType = (Type);                                            \
+    return CreateBitCast(                                                    \
+        SSOValue,                                                            \
+        ::clang::CodeGen::scalar_storage_order_detail::                      \
+            adjustScalarStorageOrderBitCastType(SSOValue, SSOType));         \
+  }())
 #define SSO_CREATE_BITCAST_3(Value, Type, Name)                              \
-  CreateBitCast(                                                             \
-      Value,                                                                 \
-      ::clang::CodeGen::scalar_storage_order_detail::                        \
-          adjustScalarStorageOrderBitCastType(Value, Type),                  \
-      Name)
+  ([&]() {                                                                   \
+    llvm::Value *SSOValue = (Value);                                         \
+    llvm::Type *SSOType = (Type);                                            \
+    const llvm::Twine &SSOName = (Name);                                     \
+    return CreateBitCast(                                                    \
+        SSOValue,                                                            \
+        ::clang::CodeGen::scalar_storage_order_detail::                      \
+            adjustScalarStorageOrderBitCastType(SSOValue, SSOType),          \
+        SSOName);                                                            \
+  }())
 #define SSO_SELECT_CREATE_BITCAST(_1, _2, _3, Name, ...) Name
 #define CreateBitCast(...)                                                   \
   SSO_SELECT_CREATE_BITCAST(__VA_ARGS__, SSO_CREATE_BITCAST_3,               \
@@ -82,11 +96,20 @@
 #define SSO_CREATE_INT_CAST_3(Value, Type, Signed)                           \
   CreateIntCast(Value, Type, Signed)
 #define SSO_CREATE_INT_CAST_4(Value, Type, Signed, Name)                     \
-  CreateIntCast(                                                             \
-      Value,                                                                 \
-      ::clang::CodeGen::scalar_storage_order_detail::                        \
-          adjustScalarStorageOrderIntCastType(Value, Type, Name),            \
-      Signed, Name)
+  ([&]() {                                                                   \
+    llvm::Value *SSOValue = (Value);                                         \
+    llvm::Type *SSOType = (Type);                                            \
+    const bool SSOSigned = (Signed);                                         \
+    const llvm::Twine &SSOName = (Name);                                     \
+    return CreateIntCast(                                                    \
+        SSOValue,                                                            \
+        ::clang::CodeGen::scalar_storage_order_detail::                      \
+            adjustScalarStorageOrderIntCastType(SSOValue, SSOType, SSOName), \
+        ::clang::CodeGen::scalar_storage_order_detail::                      \
+            adjustScalarStorageOrderIntCastSigned(                           \
+                SSOValue, SSOType, SSOSigned, SSOName),                      \
+        SSOName);                                                            \
+  }())
 #define SSO_SELECT_CREATE_INT_CAST(_1, _2, _3, _4, Name, ...) Name
 #define CreateIntCast(...)                                                   \
   SSO_SELECT_CREATE_INT_CAST(__VA_ARGS__, SSO_CREATE_INT_CAST_4,             \
@@ -103,3 +126,4 @@
 #undef SSO_SELECT_CREATE_BITCAST
 #undef SSO_CREATE_BITCAST_3
 #undef SSO_CREATE_BITCAST_2
+#undef getTypeSize

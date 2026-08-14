@@ -179,30 +179,28 @@ inline llvm::APInt reverseConstantBytes(llvm::APInt Value) {
 
 inline llvm::Constant *convertBitIntConstant(CodeGenModule &CGM, QualType Ty,
                                              llvm::Constant *C) {
+  // GCC reverses the complete scalar storage mode, not just the declared
+  // precision. Thus _BitInt(24) uses a 32-bit byte swap and _BitInt(40) uses a
+  // 64-bit byte swap, including the sign/zero-extension padding that ordinary
+  // memory lowering places around the value.
+  const unsigned StorageBits = CGM.getContext().getTypeSize(Ty);
+  if (StorageBits <= 8 || StorageBits % 8 != 0)
+    return C;
+
+  llvm::Type *StorageType =
+      llvm::IntegerType::get(CGM.getLLVMContext(), StorageBits);
   llvm::ConstantInt *CI = llvm::dyn_cast<llvm::ConstantInt>(C);
-  if (!CI) {
-    llvm::Type *LoadType =
-        CGM.getTypes().convertTypeForLoadStore(Ty, C->getType());
+  if (!CI || CI->getBitWidth() != StorageBits) {
     llvm::Constant *Folded = llvm::ConstantFoldLoadFromConst(
-        C, LoadType, llvm::APInt::getZero(32), CGM.getDataLayout());
+        C, StorageType, llvm::APInt::getZero(32), CGM.getDataLayout());
     CI = llvm::dyn_cast_if_present<llvm::ConstantInt>(Folded);
   }
   if (!CI)
     return C;
 
-  // GCC reverses the precision of a scalar mode rather than its padded object
-  // size. Trim the memory representation to the declared _BitInt precision,
-  // reverse those value bytes, then let normal memory emission recreate the
-  // target's padding and sign/zero extension.
-  const unsigned Precision = CGM.getContext().getIntWidth(Ty);
-  llvm::APInt Value = CI->getValue().zextOrTrunc(Precision);
-  if (Precision <= 8 || Precision % 8 != 0)
-    return C;
-
-  Value = reverseConstantBytes(Value);
-  llvm::Constant *Swapped =
-      llvm::ConstantInt::get(CGM.getLLVMContext(), Value);
-  return ConstantEmitter::emitForMemory(CGM, Swapped, Ty);
+  llvm::APInt Value = CI->getValue().zextOrTrunc(StorageBits);
+  return llvm::ConstantInt::get(CGM.getLLVMContext(),
+                                reverseConstantBytes(Value));
 }
 
 inline llvm::Constant *convertScalarConstant(CodeGenModule &CGM, QualType Ty,
