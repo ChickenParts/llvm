@@ -127,6 +127,12 @@ inline void diagnoseScalarStorageOrderUnionTypePunning(Sema &S,
 
 inline std::optional<ScalarStorageOrderAttr::ScalarStorageOrderType>
 getCommandLineScalarStorageOrder(const LangOptions &LangOpts) {
+  // GCC accepts -fsso-struct only for C-family modes whose aggregate semantics
+  // are C-compatible. In particular, the option must not silently alter C++
+  // class layout or member access.
+  if (LangOpts.CPlusPlus)
+    return std::nullopt;
+
   switch (LangOpts.getScalarStorageOrder()) {
   case ScalarStorageOrderKind::Native:
     return std::nullopt;
