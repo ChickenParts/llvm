@@ -135,6 +135,23 @@ static llvm::DIType *cloneDebugTypeWithEndian(llvm::DIBuilder &DBuilder,
   }
 
   if (auto *Composite = llvm::dyn_cast<llvm::DICompositeType>(DebugType)) {
+    if (Composite->getTag() == llvm::dwarf::DW_TAG_enumeration_type) {
+      // Enumerations are arithmetic scalar leaves, but unlike ordinary integer
+      // types they are represented by DICompositeType. Give an endian-adjusted
+      // enum a private distinct node with no ODR identifier; retaining the
+      // canonical identifier would allow type-unit uniquing to merge native and
+      // reverse-order views back into one signature.
+      return llvm::DICompositeType::getDistinct(
+          Composite->getContext(), Composite->getTag(), Composite->getName(),
+          Composite->getFile(), Composite->getLine(), Composite->getScope(),
+          Composite->getBaseType(), Composite->getSizeInBits(),
+          Composite->getAlignInBits(), Composite->getOffsetInBits(),
+          replaceDebugEndianFlag(Composite->getFlags(), EndianFlag),
+          Composite->getElements(), Composite->getRuntimeLang(),
+          Composite->getEnumKind(), Composite->getVTableHolder(),
+          /*TemplateParams=*/nullptr, /*Identifier=*/"");
+    }
+
     if (Composite->getTag() != llvm::dwarf::DW_TAG_array_type)
       return DebugType;
 
