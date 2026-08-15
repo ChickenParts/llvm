@@ -68,13 +68,36 @@
 #include "llvm/TargetParser/RISCVTargetParser.h"
 #include <cctype>
 
+namespace {
+
+static void addScalarStorageOrderArgs(
+    const clang::driver::Driver &D, const llvm::opt::ArgList &Args,
+    clang::driver::types::ID InputType, llvm::opt::ArgStringList &CmdArgs) {
+  llvm::opt::Arg *A =
+      Args.getLastArg(clang::driver::options::OPT_fsso_struct_EQ);
+  if (!A)
+    return;
+
+  if (clang::driver::types::isCXX(InputType)) {
+    D.Diag(clang::diag::warn_drv_option_valid_for_c_objc_only)
+        << A->getAsString(Args);
+    A->claim();
+    return;
+  }
+
+  Args.AddLastArg(CmdArgs, clang::driver::options::OPT_fsso_struct_EQ);
+}
+
+} // namespace
+
 // The preserved implementation has one direct-forwarding site for
-// -fstrict-flex-arrays=. Expand that single option token into two complete
-// AddLastArg calls, forwarding -fsso-struct= immediately before it without
-// copying or otherwise perturbing the large driver job builder.
+// -fstrict-flex-arrays=. Keep that call, insert language-aware handling of
+// -fsso-struct= immediately after it, then consume the original call suffix in
+// a harmless sizeof expression. This avoids copying the large driver builder.
 #define OPT_fstrict_flex_arrays_EQ                                           \
-  OPT_fsso_struct_EQ);                                                       \
-  Args.AddLastArg(CmdArgs, options::OPT_fstrict_flex_arrays_EQ
+  OPT_fstrict_flex_arrays_EQ);                                               \
+  addScalarStorageOrderArgs(D, Args, InputType, CmdArgs);                    \
+  (void)sizeof(options::OPT_fstrict_flex_arrays_EQ
 
 #include "Clang.inc"
 
