@@ -83,6 +83,35 @@ inline bool reverseScalarStorageOrderForObject(CodeGenFunction &CGF,
   return hasReverseScalarStorageOrder(CGF.getContext(), ObjectType);
 }
 
+/// Used only while the preserved EmitLValueForField implementation is being
+/// included. Substituting this type into its two legacy RecordDecl::getAttr
+/// checks makes those branches unreachable, so the typedef-aware lvalue tags
+/// are not overwritten by the shared RecordDecl's order.
+class SuppressedScalarStorageOrderAttr final : public Attr {
+public:
+  using ScalarStorageOrderType =
+      ScalarStorageOrderAttr::ScalarStorageOrderType;
+  static constexpr ScalarStorageOrderType BigEndian =
+      ScalarStorageOrderAttr::BigEndian;
+
+  SuppressedScalarStorageOrderAttr() = delete;
+  static bool classof(const Attr *) { return false; }
+  ScalarStorageOrderType getScalarStorageOrder() const { return BigEndian; }
+};
+
+/// Forward either MakeAddrLValue overload used by EmitLValueForField and tag
+/// the result with the effective order of the immediate aggregate object.
+template <typename... Args>
+inline LValue makeScalarStorageOrderAddrLValue(CodeGenFunction &CGF,
+                                               QualType ObjectType,
+                                               Args &&...Values) {
+  LValue Value =
+      CGF.MakeAddrLValue(std::forward<Args>(Values)...);
+  Value.setReverseScalarStorageOrder(
+      reverseScalarStorageOrderForObject(CGF, ObjectType));
+  return Value;
+}
+
 struct ScalarStorageOrderLValueTag {
   bool Reverse = false;
 };

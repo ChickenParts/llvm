@@ -118,54 +118,32 @@
                              SSO_CREATE_INT_CAST_3,                          \
                              SSO_CREATE_INT_CAST_UNUSED)(__VA_ARGS__)
 
-// EmitLValueForField contains two MakeAddrLValue calls after its unique
-// MakeBitfield call: one for a reference field and one for the final field
-// lvalue. Prepare two one-shot stages and activate the first from MakeBitfield,
-// leaving every other MakeAddrLValue call in CGExpr.inc untouched.
+// EmitLValueForField's unique MakeBitfield call marks the start of the narrow
+// source range that needs typedef-aware field handling. In that range route
+// both MakeAddrLValue calls through a distinct helper and hide the shared
+// RecordDecl attribute from the two legacy overwrite blocks. Restore both
+// identifiers at the following function definition.
 #pragma push_macro("MakeAddrLValue")
 #undef MakeAddrLValue
 #define MakeAddrLValue(...)                                                  \
-  _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
-      MakeAddrLValue(__VA_ARGS__) |                                          \
-      ::clang::CodeGen::scalar_storage_order_detail::                        \
-          scalarStorageOrderLValueTag(*this, base.getType())
-#pragma push_macro("MakeAddrLValue")
-#undef MakeAddrLValue
-#define MakeAddrLValue(...)                                                  \
-  _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
-      MakeAddrLValue(__VA_ARGS__) |                                          \
-      ::clang::CodeGen::scalar_storage_order_detail::                        \
-          scalarStorageOrderLValueTag(*this, base.getType())
+  ::clang::CodeGen::scalar_storage_order_detail::                            \
+      makeScalarStorageOrderAddrLValue(*this, base.getType(), __VA_ARGS__)
 #pragma push_macro("MakeAddrLValue")
 #undef MakeAddrLValue
 
-// The preserved field builder sets reverse storage order twice after its
-// unique MakeBitfield call. Stage those two setters exactly like the lvalue
-// constructors above. This is intentionally not a translation-unit-wide macro:
-// an earlier array-subscript setter has no `base` variable and must retain its
-// original propagated value.
-#pragma push_macro("setReverseScalarStorageOrder")
-#undef setReverseScalarStorageOrder
-#define setReverseScalarStorageOrder(Value)                                  \
-  _Pragma("pop_macro(\"setReverseScalarStorageOrder\")")                  \
-      setReverseScalarStorageOrder(                                          \
-          ::clang::CodeGen::scalar_storage_order_detail::                    \
-              reverseScalarStorageOrderForObject(*this, base.getType()))
-#pragma push_macro("setReverseScalarStorageOrder")
-#undef setReverseScalarStorageOrder
-#define setReverseScalarStorageOrder(Value)                                  \
-  _Pragma("pop_macro(\"setReverseScalarStorageOrder\")")                  \
-      setReverseScalarStorageOrder(                                          \
-          ::clang::CodeGen::scalar_storage_order_detail::                    \
-              reverseScalarStorageOrderForObject(*this, base.getType()))
-#pragma push_macro("setReverseScalarStorageOrder")
-#undef setReverseScalarStorageOrder
+#pragma push_macro("ScalarStorageOrderAttr")
+#undef ScalarStorageOrderAttr
+#define ScalarStorageOrderAttr                                               \
+  ::clang::CodeGen::scalar_storage_order_detail::                            \
+      SuppressedScalarStorageOrderAttr
+#pragma push_macro("ScalarStorageOrderAttr")
+#undef ScalarStorageOrderAttr
 
 #pragma push_macro("MakeBitfield")
 #undef MakeBitfield
 #define MakeBitfield(Addr, Info, Type, BaseInfo, TBAAInfo)                   \
   _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
-  _Pragma("pop_macro(\"setReverseScalarStorageOrder\")")                 \
+  _Pragma("pop_macro(\"ScalarStorageOrderAttr\")")                       \
   _Pragma("pop_macro(\"MakeBitfield\")")                                 \
       MakeBitfield(                                                          \
           Addr,                                                              \
@@ -176,10 +154,19 @@
       ::clang::CodeGen::scalar_storage_order_detail::                        \
           scalarStorageOrderLValueTag(*this, base.getType())
 
+#pragma push_macro("EmitLValueForFieldInitialization")
+#undef EmitLValueForFieldInitialization
+#define EmitLValueForFieldInitialization                                    \
+  _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
+  _Pragma("pop_macro(\"ScalarStorageOrderAttr\")")                       \
+  _Pragma("pop_macro(\"EmitLValueForFieldInitialization\")")             \
+      EmitLValueForFieldInitialization
+
 #include "CGExpr.inc"
 
+#undef EmitLValueForFieldInitialization
 #undef MakeBitfield
-#undef setReverseScalarStorageOrder
+#undef ScalarStorageOrderAttr
 #undef MakeAddrLValue
 #undef CreateIntCast
 #undef SSO_SELECT_CREATE_INT_CAST
