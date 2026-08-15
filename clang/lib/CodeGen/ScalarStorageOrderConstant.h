@@ -11,15 +11,16 @@
 // their element order while each affected element is converted; complex values
 // keep real/imaginary order while each component is converted independently.
 //
-// This header also contains the narrowly scoped interception used by
-// CGExprConstant.cpp while that translation unit remains split into a wrapper
-// and preserved implementation file.
+// Typedef views are scoped by the wrapper around ConstStructBuilder. That keeps
+// the destination QualType, including outer typedef sugar, available while the
+// shared RecordDecl layout is populated.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERCONSTANT_H
 #define LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERCONSTANT_H
 
+#include "CGRecordLayout.h"
 #include "ConstantEmitter.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/ScalarStorageOrder.h"
@@ -28,54 +29,78 @@
 #include "llvm/IR/Constants.h"
 #include <cassert>
 #include <cstdint>
-#include <type_traits>
-#include <utility>
 
 namespace clang::CodeGen::scalar_storage_order_detail {
 
-struct PendingConstantTransform {
-  const FieldDecl *Field = nullptr;
+struct ConstantAggregateViewState {
   CodeGenModule *CGM = nullptr;
-  unsigned SuppressLegacyCasts = 0;
-  bool Active = false;
+  QualType ObjectType;
 };
 
-inline PendingConstantTransform &pendingConstantTransform() {
-  static thread_local PendingConstantTransform State;
+inline ConstantAggregateViewState &constantAggregateViewState() {
+  static thread_local ConstantAggregateViewState State;
   return State;
 }
 
-inline void clearPendingConstantTransform() {
-  pendingConstantTransform() = PendingConstantTransform();
+class ScopedConstantAggregateView {
+  ConstantAggregateViewState Previous;
+
+public:
+  ScopedConstantAggregateView(CodeGenModule &CGM, QualType ObjectType)
+      : Previous(constantAggregateViewState()) {
+    constantAggregateViewState() = {&CGM, ObjectType};
+  }
+
+  ~ScopedConstantAggregateView() {
+    constantAggregateViewState() = Previous;
+  }
+};
+
+inline QualType getConstantAggregateObjectType(CodeGenModule &CGM,
+                                               const RecordDecl *Record) {
+  if (!Record)
+    return QualType();
+
+  const ConstantAggregateViewState &State = constantAggregateViewState();
+  if (State.CGM == &CGM && !State.ObjectType.isNull()) {
+    const RecordDecl *ViewRecord =
+        getScalarStorageOrderRecord(CGM.getContext(), State.ObjectType);
+    if (ViewRecord &&
+        ViewRecord->getCanonicalDecl() == Record->getCanonicalDecl())
+      return State.ObjectType;
+  }
+
+  return CGM.getContext().getCanonicalTagType(Record);
 }
 
-inline bool hasReverseOrder(CodeGenModule &CGM, const RecordDecl *RD) {
-  const auto *Attr = RD ? RD->getAttr<ScalarStorageOrderAttr>() : nullptr;
-  if (!Attr)
-    return false;
-
-  const bool AttrIsBigEndian =
-      Attr->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
-  return CGM.getContext().getTargetInfo().isBigEndian() != AttrIsBigEndian;
+inline bool constantRecordLayoutUsesBigEndian(const ASTContext &Context,
+                                              const RecordDecl *Record) {
+  if (const auto *Attr =
+          Record ? Record->getAttr<ScalarStorageOrderAttr>() : nullptr)
+    return Attr->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+  return Context.getTargetInfo().isBigEndian();
 }
 
-inline const RecordDecl *rememberField(const FieldDecl *Field,
-                                       CodeGenModule &CGM) {
-  clearPendingConstantTransform();
-  const RecordDecl *Parent = Field ? Field->getParent() : nullptr;
-  if (!Field || Field->isBitField() || !hasReverseOrder(CGM, Parent))
-    return Parent;
-
-  PendingConstantTransform &State = pendingConstantTransform();
-  State.Field = Field;
-  State.CGM = &CGM;
-  State.Active = true;
-  return Parent;
+inline bool hasReverseOrder(CodeGenModule &CGM, const RecordDecl *Record) {
+  QualType ObjectType = getConstantAggregateObjectType(CGM, Record);
+  return !ObjectType.isNull() &&
+         hasReverseScalarStorageOrder(CGM.getContext(), ObjectType);
 }
 
-inline const RecordDecl *rememberField(const FieldDecl &Field,
-                                       CodeGenModule &CGM) {
-  return rememberField(&Field, CGM);
+inline CGBitFieldInfo
+getConstantBitFieldInfo(CodeGenModule &CGM, const RecordDecl *Record,
+                        const CGBitFieldInfo &RawInfo) {
+  CGBitFieldInfo Info = RawInfo;
+  QualType ObjectType = getConstantAggregateObjectType(CGM, Record);
+  if (ObjectType.isNull())
+    return Info;
+
+  const bool DesiredBigEndian =
+      scalarStorageOrderUsesBigEndian(CGM.getContext(), ObjectType);
+  if (DesiredBigEndian !=
+      constantRecordLayoutUsesBigEndian(CGM.getContext(), Record))
+    Info.Offset = Info.StorageSize - (Info.Offset + Info.Size);
+  return Info;
 }
 
 inline llvm::Constant *convertConstantForStorageOrder(CodeGenModule &CGM,
@@ -253,42 +278,6 @@ inline llvm::Constant *convertConstantForStorageOrder(CodeGenModule &CGM,
     return convertScalarConstant(CGM, Ty, C);
   }
   llvm_unreachable("invalid scalar storage order type class");
-}
-
-// Generic forwarding replacement for dyn_cast while CGExprConstant.cpp is
-// included under its narrow interception macro.
-template <typename To, typename From>
-inline auto scalarStorageOrderDynCast(From &&Value)
-    -> decltype(llvm::dyn_cast<To>(std::forward<From>(Value))) {
-  return llvm::dyn_cast<To>(std::forward<From>(Value));
-}
-
-// The first legacy scalar cast in ConstStructBuilder::AppendField is the one
-// stable interception point available in the preserved implementation. Convert
-// the complete field constant there, then suppress both legacy scalar-only
-// branches so the transformed aggregate reaches AppendBytes unchanged.
-template <typename To>
-inline To *scalarStorageOrderDynCast(llvm::Constant *&C) {
-  PendingConstantTransform &State = pendingConstantTransform();
-  if constexpr (std::is_same_v<To, llvm::ConstantInt>) {
-    if (State.Active && State.Field && State.CGM) {
-      C = convertConstantForStorageOrder(*State.CGM, State.Field->getType(), C);
-      State.Active = false;
-      State.SuppressLegacyCasts = 2;
-    }
-  }
-
-  if constexpr (std::is_same_v<To, llvm::ConstantInt> ||
-                std::is_same_v<To, llvm::ConstantFP>) {
-    if (State.SuppressLegacyCasts != 0) {
-      --State.SuppressLegacyCasts;
-      if (State.SuppressLegacyCasts == 0)
-        clearPendingConstantTransform();
-      return nullptr;
-    }
-  }
-
-  return llvm::dyn_cast<To>(C);
 }
 
 } // namespace clang::CodeGen::scalar_storage_order_detail
