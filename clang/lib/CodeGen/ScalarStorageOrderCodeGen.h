@@ -83,6 +83,18 @@ inline bool reverseScalarStorageOrderForObject(CodeGenFunction &CGF,
   return hasReverseScalarStorageOrder(CGF.getContext(), ObjectType);
 }
 
+/// Only arithmetic scalar fields and arrays whose ultimate element is an
+/// arithmetic scalar participate in scalar_storage_order. The enclosing
+/// aggregate's order must never leak into pointer, pointer-array, vector, or
+/// nested-record lvalues: doing so would byte-swap native representations (and
+/// can corrupt segmented pointers by exchanging their offset and segment).
+inline bool reverseScalarStorageOrderForField(CodeGenFunction &CGF,
+                                              QualType ObjectType,
+                                              QualType FieldType) {
+  return isScalarStorageOrderAffectedType(FieldType) &&
+         reverseScalarStorageOrderForObject(CGF, ObjectType);
+}
+
 /// Used only while the preserved EmitLValueForField implementation is being
 /// included. Substituting this type into its two legacy RecordDecl::getAttr
 /// checks makes those branches unreachable, so the typedef-aware lvalue tags
@@ -100,15 +112,16 @@ public:
 };
 
 /// Forward either MakeAddrLValue overload used by EmitLValueForField and tag
-/// the result with the effective order of the immediate aggregate object.
+/// the result only when the field's own type participates in the effective
+/// order of the immediate aggregate object.
 template <typename... Args>
 inline LValue makeScalarStorageOrderAddrLValue(CodeGenFunction &CGF,
                                                QualType ObjectType,
+                                               QualType FieldType,
                                                Args &&...Values) {
-  LValue Value =
-      CGF.MakeAddrLValue(std::forward<Args>(Values)...);
+  LValue Value = CGF.MakeAddrLValue(std::forward<Args>(Values)...);
   Value.setReverseScalarStorageOrder(
-      reverseScalarStorageOrderForObject(CGF, ObjectType));
+      reverseScalarStorageOrderForField(CGF, ObjectType, FieldType));
   return Value;
 }
 
@@ -117,8 +130,9 @@ struct ScalarStorageOrderLValueTag {
 };
 
 inline ScalarStorageOrderLValueTag
-scalarStorageOrderLValueTag(CodeGenFunction &CGF, QualType ObjectType) {
-  return {reverseScalarStorageOrderForObject(CGF, ObjectType)};
+scalarStorageOrderLValueTag(CodeGenFunction &CGF, QualType ObjectType,
+                            QualType FieldType) {
+  return {reverseScalarStorageOrderForField(CGF, ObjectType, FieldType)};
 }
 
 inline LValue operator|(LValue Value, ScalarStorageOrderLValueTag Tag) {

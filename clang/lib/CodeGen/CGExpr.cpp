@@ -127,7 +127,8 @@
 #undef MakeAddrLValue
 #define MakeAddrLValue(...)                                                  \
   ::clang::CodeGen::scalar_storage_order_detail::                            \
-      makeScalarStorageOrderAddrLValue(*this, base.getType(), __VA_ARGS__)
+      makeScalarStorageOrderAddrLValue(                                      \
+          *this, base.getType(), field->getType(), __VA_ARGS__)
 #pragma push_macro("MakeAddrLValue")
 #undef MakeAddrLValue
 
@@ -152,7 +153,7 @@
                                                     Info),                    \
           Type, BaseInfo, TBAAInfo) |                                        \
       ::clang::CodeGen::scalar_storage_order_detail::                        \
-          scalarStorageOrderLValueTag(*this, base.getType())
+          scalarStorageOrderLValueTag(*this, base.getType(), Type)
 
 #pragma push_macro("EmitLValueForFieldInitialization")
 #undef EmitLValueForFieldInitialization
