@@ -82,41 +82,24 @@
 
 namespace clang::scalar_storage_order_detail {
 
-inline bool recordUsesBigEndianStorage(const ASTContext &Context,
-                                       const RecordDecl *Record) {
-  if (const auto *Attr =
-          Record ? Record->getAttr<ScalarStorageOrderAttr>() : nullptr)
-    return Attr->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
-  return Context.getTargetInfo().isBigEndian();
-}
-
-inline const RecordDecl *getAggregateElementRecord(QualType Type) {
-  while (!Type.isNull()) {
-    if (const auto *Atomic = Type->getAs<AtomicType>()) {
-      Type = Atomic->getValueType();
-      continue;
-    }
-    if (const auto *Array = Type->getAsArrayTypeUnsafe()) {
-      Type = Array->getElementType();
-      continue;
-    }
-    break;
-  }
-  return Type.isNull() ? nullptr : Type->getAsRecordDecl();
-}
-
 inline void diagnoseScalarStorageOrderUnionTypePunning(Sema &S,
                                                        RecordDecl *Record) {
   if (!Record || !Record->isUnion() || S.getLangOpts().CPlusPlus)
     return;
 
+  // The union itself has no surrounding typedef view while its definition is
+  // being completed, so its effective order comes from the just-attached
+  // RecordDecl attribute (or the target default). Field types, however, must
+  // retain typedef sugar: two fields can name opposite-order views of the same
+  // underlying RecordDecl.
+  QualType UnionType = S.Context.getCanonicalTagType(Record);
   const bool UnionIsBigEndian =
-      recordUsesBigEndianStorage(S.Context, Record);
+      scalarStorageOrderUsesBigEndian(S.Context, UnionType);
+
   for (const FieldDecl *Field : Record->fields()) {
-    const RecordDecl *ElementRecord =
-        getAggregateElementRecord(Field->getType());
-    if (!ElementRecord ||
-        recordUsesBigEndianStorage(S.Context, ElementRecord) ==
+    QualType FieldType = Field->getType();
+    if (!getScalarStorageOrderRecord(S.Context, FieldType) ||
+        scalarStorageOrderUsesBigEndian(S.Context, FieldType) ==
             UnionIsBigEndian)
       continue;
 
