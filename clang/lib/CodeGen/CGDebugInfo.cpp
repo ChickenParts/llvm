@@ -9,7 +9,8 @@
 // The preserved implementation is in CGDebugInfo.inc. The helpers below clone
 // only the debug type leaves used by affected fields, allowing ordinary and
 // reverse-order aggregates to coexist without changing Clang's canonical type
-// cache.
+// cache. Attributed typedef views receive a private non-ODR record composite
+// whose member leaves reflect that immediate view.
 //
 //===----------------------------------------------------------------------===//
 
@@ -147,6 +148,114 @@ static llvm::DIType *cloneDebugTypeWithEndian(llvm::DIBuilder &DBuilder,
   return DebugType;
 }
 
+static llvm::DIDerivedType *
+cloneDerivedDebugTypeWithBase(llvm::DIDerivedType *Derived,
+                              llvm::Metadata *Scope, llvm::DIType *Base) {
+  return llvm::DIDerivedType::get(
+      Derived->getContext(), Derived->getTag(), Derived->getRawName(),
+      Derived->getFile(), Derived->getLine(), Scope, Base,
+      Derived->getRawSizeInBits(), Derived->getAlignInBits(),
+      Derived->getRawOffsetInBits(), Derived->getDWARFAddressSpace(),
+      Derived->getPtrAuthData(), Derived->getFlags(), Derived->getExtraData(),
+      Derived->getRawAnnotations());
+}
+
+static llvm::DICompositeType *cloneRecordCompositeWithEndian(
+    llvm::DIBuilder &DBuilder, llvm::DICompositeType *Composite,
+    llvm::DINode::DIFlags EndianFlag) {
+  if (!Composite || Composite->isForwardDecl())
+    return Composite;
+
+  const unsigned Tag = Composite->getTag();
+  if (Tag != llvm::dwarf::DW_TAG_structure_type &&
+      Tag != llvm::dwarf::DW_TAG_class_type &&
+      Tag != llvm::dwarf::DW_TAG_union_type)
+    return Composite;
+
+  // A scalar_storage_order typedef is a C-family extension; do not reuse the
+  // original record's identifier or canonical composite. The temporary gives
+  // cloned members the correct parent in the cyclic metadata graph.
+  llvm::DICompositeType *View = DBuilder.createReplaceableCompositeType(
+      Tag, Composite->getName(), Composite->getScope(), Composite->getFile(),
+      Composite->getLine(), Composite->getRuntimeLang(),
+      Composite->getSizeInBits(), Composite->getAlignInBits(),
+      Composite->getFlags(), /*UniqueIdentifier=*/"",
+      Composite->getAnnotations(), Composite->getEnumKind());
+
+  llvm::SmallVector<llvm::Metadata *, 16> Elements;
+  Elements.reserve(Composite->getElements().size());
+  for (llvm::DINode *Element : Composite->getElements()) {
+    auto *Member = llvm::dyn_cast<llvm::DIDerivedType>(Element);
+    if (!Member || Member->getTag() != llvm::dwarf::DW_TAG_member ||
+        !Member->getBaseType()) {
+      Elements.push_back(Element);
+      continue;
+    }
+
+    llvm::DIType *Base =
+        cloneDebugTypeWithEndian(DBuilder, Member->getBaseType(), EndianFlag);
+    Elements.push_back(cloneDerivedDebugTypeWithBase(Member, View, Base));
+  }
+
+  llvm::DINodeArray MemberArray = DBuilder.getOrCreateArray(Elements);
+  DBuilder.replaceArrays(View, MemberArray);
+  if (View->isTemporary())
+    View = llvm::MDNode::replaceWithPermanent(llvm::TempDICompositeType(View));
+  return View;
+}
+
+static llvm::DIType *cloneRecordViewDebugType(
+    llvm::DIBuilder &DBuilder, llvm::DIType *DebugType,
+    llvm::DINode::DIFlags EndianFlag) {
+  if (auto *Composite = llvm::dyn_cast_or_null<llvm::DICompositeType>(DebugType))
+    return cloneRecordCompositeWithEndian(DBuilder, Composite, EndianFlag);
+
+  auto *Derived = llvm::dyn_cast_or_null<llvm::DIDerivedType>(DebugType);
+  if (!Derived || !Derived->getBaseType())
+    return DebugType;
+
+  switch (Derived->getTag()) {
+  case llvm::dwarf::DW_TAG_typedef:
+  case llvm::dwarf::DW_TAG_const_type:
+  case llvm::dwarf::DW_TAG_volatile_type:
+  case llvm::dwarf::DW_TAG_restrict_type:
+  case llvm::dwarf::DW_TAG_atomic_type: {
+    llvm::DIType *Base = cloneRecordViewDebugType(
+        DBuilder, Derived->getBaseType(), EndianFlag);
+    return cloneDerivedDebugTypeWithBase(Derived, Derived->getScope(), Base);
+  }
+  default:
+    return DebugType;
+  }
+}
+
+static llvm::DIType *applyScalarStorageOrderTypedefDebugType(
+    llvm::DIBuilder &DBuilder, const ASTContext &Context,
+    const TypedefNameDecl *Typedef, llvm::DIType *Underlying) {
+  const auto *Attr =
+      Typedef ? Typedef->getAttr<ScalarStorageOrderAttr>() : nullptr;
+  if (!Attr || !Underlying)
+    return Underlying;
+
+  QualType UnderlyingType = Typedef->getUnderlyingType();
+  if (!getScalarStorageOrderRecord(Context, UnderlyingType))
+    return Underlying;
+
+  const bool DesiredBigEndian =
+      Attr->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+  const bool UnderlyingBigEndian =
+      scalarStorageOrderUsesBigEndian(Context, UnderlyingType);
+  if (DesiredBigEndian == UnderlyingBigEndian)
+    return Underlying;
+
+  // Native views strip an inherited endianity flag; reverse views replace it.
+  llvm::DINode::DIFlags EndianFlag = llvm::DINode::FlagZero;
+  if (DesiredBigEndian != Context.getTargetInfo().isBigEndian())
+    EndianFlag = DesiredBigEndian ? llvm::DINode::FlagBigEndian
+                                  : llvm::DINode::FlagLittleEndian;
+  return cloneRecordViewDebugType(DBuilder, Underlying, EndianFlag);
+}
+
 static llvm::DIType *applyScalarStorageOrderDebugType(
     llvm::DIBuilder &DBuilder, const ASTContext &Context, QualType FieldType,
     const RecordDecl *Record, llvm::DIType *DebugType) {
@@ -185,6 +294,31 @@ static llvm::DIType *applyScalarStorageOrderDebugType(
 #pragma push_macro("getOrCreateType")
 #undef getOrCreateType
 
+// Scope a fifth transformation to CreateType(TypedefType). It sits above the
+// four field-generation states on the macro stack, is activated at the unique
+// preceding getAccessFlag definition, and is removed at getDwarfCC before any
+// record-field hook is reached.
+#pragma push_macro("getOrCreateType")
+#undef getOrCreateType
+#define getOrCreateType(Type, Unit)                                          \
+  applyScalarStorageOrderTypedefDebugType(                                   \
+      DBuilder, CGM.getContext(), Ty->getDecl(),                             \
+      getOrCreateType(Type, Unit))
+#pragma push_macro("getOrCreateType")
+#undef getOrCreateType
+
+#pragma push_macro("getAccessFlag")
+#undef getAccessFlag
+#define getAccessFlag(...)                                                   \
+  _Pragma("pop_macro(\"getOrCreateType\")")                              \
+  _Pragma("pop_macro(\"getAccessFlag\")") getAccessFlag(__VA_ARGS__)
+
+#pragma push_macro("getDwarfCC")
+#undef getDwarfCC
+#define getDwarfCC(...)                                                      \
+  _Pragma("pop_macro(\"getOrCreateType\")")                              \
+  _Pragma("pop_macro(\"getDwarfCC\")") getDwarfCC(__VA_ARGS__)
+
 #pragma push_macro("createBitFieldType")
 #undef createBitFieldType
 #define createBitFieldType                                                   \
@@ -219,4 +353,6 @@ static llvm::DIType *applyScalarStorageOrderDebugType(
 #undef createFieldType
 #undef createBitFieldSeparatorIfNeeded
 #undef createBitFieldType
+#undef getDwarfCC
+#undef getAccessFlag
 #undef getOrCreateType
