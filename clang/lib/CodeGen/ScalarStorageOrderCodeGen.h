@@ -1,0 +1,90 @@
+//===-- ScalarStorageOrderCodeGen.h - SSO lvalue helpers --------*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERCODEGEN_H
+#define LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERCODEGEN_H
+
+#include "CGRecordLayout.h"
+#include "CodeGenFunction.h"
+#include "clang/AST/ScalarStorageOrder.h"
+#include <map>
+#include <tuple>
+
+namespace clang::CodeGen::scalar_storage_order_detail {
+
+inline bool recordLayoutUsesBigEndian(const ASTContext &Context,
+                                      const RecordDecl *Record) {
+  if (const auto *Attr =
+          Record ? Record->getAttr<ScalarStorageOrderAttr>() : nullptr)
+    return Attr->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+  return Context.getTargetInfo().isBigEndian();
+}
+
+/// A CGBitFieldInfo is cached by FieldDecl and therefore by RecordDecl. When a
+/// typedef gives that record a different effective order, mirror the logical
+/// extraction offset while retaining the shared storage size and location.
+/// References returned from the thread-local map are stable for the lifetime of
+/// the compilation thread, which is required because LValue stores a pointer to
+/// the descriptor.
+inline const CGBitFieldInfo &
+adjustScalarStorageOrderBitFieldInfo(const ASTContext &Context,
+                                     QualType ObjectType,
+                                     const CGBitFieldInfo &Info) {
+  const RecordDecl *Record =
+      getScalarStorageOrderRecord(Context, ObjectType);
+  if (!Record)
+    return Info;
+
+  const bool DesiredBigEndian =
+      scalarStorageOrderUsesBigEndian(Context, ObjectType);
+  if (DesiredBigEndian == recordLayoutUsesBigEndian(Context, Record))
+    return Info;
+
+  using CacheKey =
+      std::tuple<const ASTContext *, const CGBitFieldInfo *, bool>;
+  static thread_local std::map<CacheKey, CGBitFieldInfo> Cache;
+  CacheKey Key(&Context, &Info, DesiredBigEndian);
+  auto [It, Inserted] = Cache.emplace(Key, Info);
+  if (Inserted) {
+    CGBitFieldInfo &Adjusted = It->second;
+    Adjusted.Offset =
+        Adjusted.StorageSize - (Adjusted.Offset + Adjusted.Size);
+  }
+  return It->second;
+}
+
+inline const CGBitFieldInfo &
+adjustScalarStorageOrderBitFieldInfo(CodeGenFunction &CGF,
+                                     QualType ObjectType,
+                                     const CGBitFieldInfo &Info) {
+  return adjustScalarStorageOrderBitFieldInfo(CGF.getContext(), ObjectType,
+                                              Info);
+}
+
+inline bool reverseScalarStorageOrderForObject(CodeGenFunction &CGF,
+                                               QualType ObjectType) {
+  return hasReverseScalarStorageOrder(CGF.getContext(), ObjectType);
+}
+
+struct ScalarStorageOrderLValueTag {
+  bool Reverse = false;
+};
+
+inline ScalarStorageOrderLValueTag
+scalarStorageOrderLValueTag(CodeGenFunction &CGF, QualType ObjectType) {
+  return {reverseScalarStorageOrderForObject(CGF, ObjectType)};
+}
+
+inline LValue operator|(LValue Value, ScalarStorageOrderLValueTag Tag) {
+  Value.setReverseScalarStorageOrder(Tag.Reverse);
+  return Value;
+}
+
+} // namespace clang::CodeGen::scalar_storage_order_detail
+
+#endif // LLVM_CLANG_LIB_CODEGEN_SCALARSTORAGEORDERCODEGEN_H

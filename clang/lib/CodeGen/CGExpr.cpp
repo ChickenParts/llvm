@@ -7,9 +7,10 @@
 //===----------------------------------------------------------------------===//
 //
 // The preserved implementation is in CGExpr.inc. Include all dependencies
-// before narrowly interposing on the casts used by scalar_storage_order. Padded
-// floating-point values use their fixed-width SSA representation, while padded
-// _BitInt values retain and correctly extend to their complete storage mode.
+// before narrowly interposing on the casts and lvalue construction used by
+// scalar_storage_order. Padded floating-point values use their fixed-width SSA
+// representation, while padded _BitInt values retain and correctly extend to
+// their complete storage mode.
 //
 //===----------------------------------------------------------------------===//
 
@@ -62,6 +63,7 @@
 #include <string>
 
 #include "ScalarStorageOrderBitCast.h"
+#include "ScalarStorageOrderCodeGen.h"
 
 #define getTypeSize(Type)                                                    \
   getTypeSize(::clang::CodeGen::scalar_storage_order_detail::                \
@@ -116,8 +118,54 @@
                              SSO_CREATE_INT_CAST_3,                          \
                              SSO_CREATE_INT_CAST_UNUSED)(__VA_ARGS__)
 
+// EmitLValueForField contains two MakeAddrLValue calls after its unique
+// MakeBitfield call: one for a reference field and one for the final field
+// lvalue. Prepare two one-shot stages and activate the first from MakeBitfield,
+// leaving every other MakeAddrLValue call in CGExpr.inc untouched.
+#pragma push_macro("MakeAddrLValue")
+#undef MakeAddrLValue
+#define MakeAddrLValue(...)                                                  \
+  _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
+      MakeAddrLValue(__VA_ARGS__) |                                          \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          scalarStorageOrderLValueTag(*this, base.getType())
+#pragma push_macro("MakeAddrLValue")
+#undef MakeAddrLValue
+#define MakeAddrLValue(...)                                                  \
+  _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
+      MakeAddrLValue(__VA_ARGS__) |                                          \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          scalarStorageOrderLValueTag(*this, base.getType())
+#pragma push_macro("MakeAddrLValue")
+#undef MakeAddrLValue
+
+#pragma push_macro("MakeBitfield")
+#undef MakeBitfield
+#define MakeBitfield(Addr, Info, Type, BaseInfo, TBAAInfo)                   \
+  _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
+  _Pragma("pop_macro(\"MakeBitfield\")")                                 \
+      MakeBitfield(                                                          \
+          Addr,                                                              \
+          ::clang::CodeGen::scalar_storage_order_detail::                    \
+              adjustScalarStorageOrderBitFieldInfo(*this, base.getType(),    \
+                                                    Info),                    \
+          Type, BaseInfo, TBAAInfo) |                                        \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          scalarStorageOrderLValueTag(*this, base.getType())
+
+// The preserved record-attribute blocks remain useful for their control-flow
+// placement, but a typedef may override the RecordDecl's order. Recompute the
+// value from the immediate object's sugared type whenever those setters run.
+#define setReverseScalarStorageOrder(Value)                                  \
+  setReverseScalarStorageOrder(                                              \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          reverseScalarStorageOrderForObject(*this, base.getType()))
+
 #include "CGExpr.inc"
 
+#undef setReverseScalarStorageOrder
+#undef MakeBitfield
+#undef MakeAddrLValue
 #undef CreateIntCast
 #undef SSO_SELECT_CREATE_INT_CAST
 #undef SSO_CREATE_INT_CAST_4
