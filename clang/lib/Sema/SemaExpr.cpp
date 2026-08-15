@@ -74,6 +74,72 @@
 
 #include "ScalarStorageOrderSema.h"
 
+namespace clang::scalar_storage_order_detail {
+
+struct ArraySubscriptConversionState {
+  const Sema *SemaInstance = nullptr;
+  unsigned Depth = 0;
+};
+
+inline ArraySubscriptConversionState &arraySubscriptConversionState() {
+  static thread_local ArraySubscriptConversionState State;
+  return State;
+}
+
+class ScopedArraySubscriptConversion {
+  ArraySubscriptConversionState Previous;
+
+public:
+  explicit ScopedArraySubscriptConversion(Sema &S)
+      : Previous(arraySubscriptConversionState()) {
+    ArraySubscriptConversionState &State = arraySubscriptConversionState();
+    if (State.SemaInstance == &S)
+      ++State.Depth;
+    else
+      State = {&S, 1};
+  }
+
+  ~ScopedArraySubscriptConversion() {
+    arraySubscriptConversionState() = Previous;
+  }
+};
+
+inline bool isArraySubscriptConversion(const Sema &S) {
+  const ArraySubscriptConversionState &State = arraySubscriptConversionState();
+  return State.SemaInstance == &S && State.Depth != 0;
+}
+
+/// Diagnose observable decay of an affected array. The parser explicitly
+/// scopes the two conversions used to build builtin subscripting, so this does
+/// not need to infer future AST parents from adjacent source tokens.
+inline void diagnoseArrayDecayOutsideSubscript(Sema &S, const Expr *E) {
+  if (!E || !E->getType()->isArrayType() || isArraySubscriptConversion(S))
+    return;
+
+  if (classifyAddressOperand(S.Context, E) !=
+      ScalarStorageOrderTypeClass::ScalarArray)
+    return;
+
+  S.Diag(E->getExprLoc(),
+         diag::warn_typecheck_address_of_scalar_storage_order_array)
+      << E->getSourceRange();
+}
+
+inline ExprResult
+arraySubscriptDefaultFunctionArrayLvalueConversion(Sema &S, Expr *E) {
+  ScopedArraySubscriptConversion Scope(S);
+  return S.DefaultFunctionArrayLvalueConversion(E);
+}
+
+inline ExprResult arraySubscriptImpCastExprToType(Sema &S, Expr *E,
+                                                  QualType Ty,
+                                                  CastKind Kind) {
+  ScopedArraySubscriptConversion Scope(S);
+  return S.ImpCastExprToType(E, Ty, Kind);
+}
+
+} // namespace clang::scalar_storage_order_detail
+
 // In the legacy helper definition, decltype(nullptr)() is parsed as an unnamed
 // function-pointer parameter. At the expression call site it is a nullptr_t
 // value, selecting the exact-match overload in ScalarStorageOrderSema.h. This
@@ -99,7 +165,8 @@
 #define SSO_DIAGNOSE_ARRAY_DECAY(E)                                          \
   ([&]() -> ::clang::Expr * {                                                \
     ::clang::Expr *SSOExpr = (E);                                            \
-    ::clang::scalar_storage_order_detail::diagnoseArrayDecay(SSOExpr);       \
+    ::clang::scalar_storage_order_detail::                                   \
+        diagnoseArrayDecayOutsideSubscript(*this, SSOExpr);                  \
     return SSOExpr;                                                          \
   }())
 #define SSO_IMPCAST_3(E, Ty, Kind)                                           \
@@ -113,6 +180,45 @@
 #define ImpCastExprToType(...)                                               \
   SSO_SELECT_IMPCAST(__VA_ARGS__, SSO_IMPCAST_6, SSO_IMPCAST_5,             \
                      SSO_IMPCAST_4, SSO_IMPCAST_3, SSO_UNUSED)(__VA_ARGS__)
+
+// Keep the normal decay hook active before and after the builtin-subscript
+// builder, but replace it over that lexical range. The range starts at the
+// first unique function definition preceding CreateBuiltinArraySubscriptExpr
+// and ends at the immediately following CheckCXXDefaultArgExpr definition.
+#pragma push_macro("ImpCastExprToType")
+#undef ImpCastExprToType
+#define ImpCastExprToType(E, Ty, Kind)                                       \
+  ::clang::scalar_storage_order_detail::arraySubscriptImpCastExprToType(     \
+      *this, E, Ty, Kind)
+#pragma push_macro("ImpCastExprToType")
+#undef ImpCastExprToType
+#define ImpCastExprToType(...)                                               \
+  SSO_SELECT_IMPCAST(__VA_ARGS__, SSO_IMPCAST_6, SSO_IMPCAST_5,             \
+                     SSO_IMPCAST_4, SSO_IMPCAST_3, SSO_UNUSED)(__VA_ARGS__)
+
+#pragma push_macro("DefaultFunctionArrayLvalueConversion")
+#undef DefaultFunctionArrayLvalueConversion
+#define DefaultFunctionArrayLvalueConversion(E)                              \
+  ::clang::scalar_storage_order_detail::                                     \
+      arraySubscriptDefaultFunctionArrayLvalueConversion(*this, E)
+#pragma push_macro("DefaultFunctionArrayLvalueConversion")
+#undef DefaultFunctionArrayLvalueConversion
+
+#pragma push_macro("CheckAddressOfNoDeref")
+#undef CheckAddressOfNoDeref
+#define CheckAddressOfNoDeref                                                \
+  _Pragma("pop_macro(\"ImpCastExprToType\")")                            \
+  _Pragma("pop_macro(\"DefaultFunctionArrayLvalueConversion\")")         \
+  _Pragma("pop_macro(\"CheckAddressOfNoDeref\")")                       \
+      CheckAddressOfNoDeref
+
+#pragma push_macro("CheckCXXDefaultArgExpr")
+#undef CheckCXXDefaultArgExpr
+#define CheckCXXDefaultArgExpr                                               \
+  _Pragma("pop_macro(\"ImpCastExprToType\")")                            \
+  _Pragma("pop_macro(\"DefaultFunctionArrayLvalueConversion\")")         \
+  _Pragma("pop_macro(\"CheckCXXDefaultArgExpr\")")                       \
+      CheckCXXDefaultArgExpr
 
 // Preserve the existing pointer-compatibility result while adding GCC's
 // target-relative scalar-storage-order warning. The legacy helper definition
