@@ -139,10 +139,33 @@
 #pragma push_macro("MakeAddrLValue")
 #undef MakeAddrLValue
 
+// The preserved field builder sets reverse storage order twice after its
+// unique MakeBitfield call. Stage those two setters exactly like the lvalue
+// constructors above. This is intentionally not a translation-unit-wide macro:
+// an earlier array-subscript setter has no `base` variable and must retain its
+// original propagated value.
+#pragma push_macro("setReverseScalarStorageOrder")
+#undef setReverseScalarStorageOrder
+#define setReverseScalarStorageOrder(Value)                                  \
+  _Pragma("pop_macro(\"setReverseScalarStorageOrder\")")                  \
+      setReverseScalarStorageOrder(                                          \
+          ::clang::CodeGen::scalar_storage_order_detail::                    \
+              reverseScalarStorageOrderForObject(*this, base.getType()))
+#pragma push_macro("setReverseScalarStorageOrder")
+#undef setReverseScalarStorageOrder
+#define setReverseScalarStorageOrder(Value)                                  \
+  _Pragma("pop_macro(\"setReverseScalarStorageOrder\")")                  \
+      setReverseScalarStorageOrder(                                          \
+          ::clang::CodeGen::scalar_storage_order_detail::                    \
+              reverseScalarStorageOrderForObject(*this, base.getType()))
+#pragma push_macro("setReverseScalarStorageOrder")
+#undef setReverseScalarStorageOrder
+
 #pragma push_macro("MakeBitfield")
 #undef MakeBitfield
 #define MakeBitfield(Addr, Info, Type, BaseInfo, TBAAInfo)                   \
   _Pragma("pop_macro(\"MakeAddrLValue\")")                                \
+  _Pragma("pop_macro(\"setReverseScalarStorageOrder\")")                 \
   _Pragma("pop_macro(\"MakeBitfield\")")                                 \
       MakeBitfield(                                                          \
           Addr,                                                              \
@@ -153,18 +176,10 @@
       ::clang::CodeGen::scalar_storage_order_detail::                        \
           scalarStorageOrderLValueTag(*this, base.getType())
 
-// The preserved record-attribute blocks remain useful for their control-flow
-// placement, but a typedef may override the RecordDecl's order. Recompute the
-// value from the immediate object's sugared type whenever those setters run.
-#define setReverseScalarStorageOrder(Value)                                  \
-  setReverseScalarStorageOrder(                                              \
-      ::clang::CodeGen::scalar_storage_order_detail::                        \
-          reverseScalarStorageOrderForObject(*this, base.getType()))
-
 #include "CGExpr.inc"
 
-#undef setReverseScalarStorageOrder
 #undef MakeBitfield
+#undef setReverseScalarStorageOrder
 #undef MakeAddrLValue
 #undef CreateIntCast
 #undef SSO_SELECT_CREATE_INT_CAST

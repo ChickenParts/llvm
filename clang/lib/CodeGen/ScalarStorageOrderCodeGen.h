@@ -13,7 +13,7 @@
 #include "CodeGenFunction.h"
 #include "clang/AST/ScalarStorageOrder.h"
 #include <map>
-#include <tuple>
+#include <utility>
 
 namespace clang::CodeGen::scalar_storage_order_detail {
 
@@ -45,17 +45,29 @@ adjustScalarStorageOrderBitFieldInfo(const ASTContext &Context,
   if (DesiredBigEndian == recordLayoutUsesBigEndian(Context, Record))
     return Info;
 
-  using CacheKey =
-      std::tuple<const ASTContext *, const CGBitFieldInfo *, bool>;
-  static thread_local std::map<CacheKey, CGBitFieldInfo> Cache;
-  CacheKey Key(&Context, &Info, DesiredBigEndian);
-  auto [It, Inserted] = Cache.emplace(Key, Info);
-  if (Inserted) {
-    CGBitFieldInfo &Adjusted = It->second;
-    Adjusted.Offset =
-        Adjusted.StorageSize - (Adjusted.Offset + Adjusted.Size);
+  using CacheKey = std::pair<const CGBitFieldInfo *, bool>;
+  struct CacheState {
+    const ASTContext *Context = nullptr;
+    std::map<CacheKey, CGBitFieldInfo> Entries;
+  };
+  static thread_local CacheState Cache;
+
+  // Clang tools can compile many translation units in one process. Bound the
+  // stable-node cache to the current ASTContext, and refresh an existing node
+  // on every lookup so allocator address reuse cannot expose a stale layout.
+  if (Cache.Context != &Context) {
+    Cache.Context = &Context;
+    Cache.Entries.clear();
   }
-  return It->second;
+
+  CacheKey Key(&Info, DesiredBigEndian);
+  auto [It, Inserted] = Cache.Entries.emplace(Key, Info);
+  (void)Inserted;
+  CGBitFieldInfo &Adjusted = It->second;
+  Adjusted = Info;
+  Adjusted.Offset =
+      Adjusted.StorageSize - (Adjusted.Offset + Adjusted.Size);
+  return Adjusted;
 }
 
 inline const CGBitFieldInfo &
