@@ -6,9 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The main implementation remains in SemaDecl.inc. The narrowly scoped hook
-// below applies the command-line scalar-storage-order default before the
-// existing pragma machinery and then checks union type-punning compatibility.
+// The main implementation remains in SemaDecl.inc. The narrowly scoped hooks
+// below apply the command-line scalar-storage-order default, check union
+// type-punning compatibility, and preserve GCC's static-initializer rules.
 //
 //===----------------------------------------------------------------------===//
 
@@ -142,12 +142,151 @@ inline void finishScalarStorageOrderRecord(Sema &S, RecordDecl *Record) {
   diagnoseScalarStorageOrderUnionTypePunning(S, Record);
 }
 
+inline const Expr *getScalarStorageOrderInitializer(const Expr *Init) {
+  while (Init) {
+    Init = Init->IgnoreParenImpCasts();
+
+    if (const auto *CE = dyn_cast<ConstantExpr>(Init)) {
+      Init = CE->getSubExpr();
+      continue;
+    }
+
+    if (const auto *CLE = dyn_cast<CompoundLiteralExpr>(Init)) {
+      Init = CLE->getInitializer();
+      continue;
+    }
+
+    if (const auto *DIE = dyn_cast<DesignatedInitUpdateExpr>(Init)) {
+      Init = DIE->getUpdater();
+      continue;
+    }
+
+    break;
+  }
+  return Init;
+}
+
+inline const InitListExpr *getScalarStorageOrderInitList(const Expr *Init) {
+  const auto *ILE =
+      dyn_cast_or_null<InitListExpr>(getScalarStorageOrderInitializer(Init));
+  if (!ILE)
+    return nullptr;
+  if (const InitListExpr *Semantic = ILE->getSemanticForm())
+    return Semantic;
+  return ILE;
+}
+
+/// GCC deliberately leaves pointer fields in their native representation, but
+/// rejects a non-null relocatable pointer in a static initializer for an
+/// opposite-order aggregate. Such an initializer cannot be represented by its
+/// constant scalar-storage-order path. Automatic initialization remains valid.
+inline const Expr *findNonConstantScalarStorageOrderPointer(
+    Sema &S, QualType Type, const Expr *Init, bool InReverseRecord) {
+  if (!Init || Type.isNull())
+    return nullptr;
+
+  Init = getScalarStorageOrderInitializer(Init);
+  if (!Init || isa<NoInitExpr>(Init) || isa<ImplicitValueInitExpr>(Init))
+    return nullptr;
+
+  while (const auto *Atomic = Type->getAs<AtomicType>())
+    Type = Atomic->getValueType();
+
+  if (Type->isPointerType()) {
+    if (!InReverseRecord)
+      return nullptr;
+    return Init->isNullPointerConstant(
+               S.Context, Expr::NPC_ValueDependentIsNull)
+               ? nullptr
+               : Init;
+  }
+
+  if (const ArrayType *Array = S.Context.getAsArrayType(Type)) {
+    const InitListExpr *ILE = getScalarStorageOrderInitList(Init);
+    if (!ILE)
+      return nullptr;
+
+    QualType ElementType = Array->getElementType();
+    for (const Expr *ElementInit : ILE->inits())
+      if (const Expr *Culprit = findNonConstantScalarStorageOrderPointer(
+              S, ElementType, ElementInit, InReverseRecord))
+        return Culprit;
+
+    if (const Expr *Filler = ILE->getArrayFiller())
+      return findNonConstantScalarStorageOrderPointer(
+          S, ElementType, Filler, InReverseRecord);
+    return nullptr;
+  }
+
+  const RecordDecl *Record = getScalarStorageOrderRecord(S.Context, Type);
+  if (!Record)
+    return nullptr;
+
+  const InitListExpr *ILE = getScalarStorageOrderInitList(Init);
+  if (!ILE)
+    return nullptr;
+
+  const bool ThisRecordIsReverse =
+      hasReverseScalarStorageOrder(S.Context, Type);
+  unsigned ElementNo = 0;
+  for (const FieldDecl *Field : Record->fields()) {
+    if (Record->isUnion() &&
+        !declaresSameEntity(ILE->getInitializedFieldInUnion(), Field))
+      continue;
+    if (Field->isUnnamedBitField())
+      continue;
+
+    const Expr *FieldInit =
+        ElementNo < ILE->getNumInits() ? ILE->getInit(ElementNo++) : nullptr;
+    if (const Expr *Culprit = findNonConstantScalarStorageOrderPointer(
+            S, Field->getType(), FieldInit, ThisRecordIsReverse))
+      return Culprit;
+  }
+
+  return nullptr;
+}
+
+inline void diagnoseScalarStorageOrderStaticPointerInitializer(Sema &S,
+                                                               VarDecl *Var) {
+  if (!Var || S.getLangOpts().CPlusPlus || !Var->hasInit() ||
+      !Var->hasGlobalStorage())
+    return;
+
+  if (const Expr *Culprit = findNonConstantScalarStorageOrderPointer(
+          S, Var->getType(), Var->getInit(), /*InReverseRecord=*/false))
+    S.Diag(Culprit->getExprLoc(), diag::err_init_element_not_constant)
+        << Culprit->getSourceRange();
+}
+
 } // namespace clang::scalar_storage_order_detail
 
 #define AddScalarStorageOrderAttrForRecord(Record)                            \
   ::clang::scalar_storage_order_detail::finishScalarStorageOrderRecord(       \
       *this, Record)
 
+// CheckCompleteVariableDeclaration has a single early CUDA() call immediately
+// after its invalid-declaration guard. Activate a one-shot wrapper at the
+// function definition and consume it at that call, keeping every other CUDA()
+// use in SemaDecl.inc untouched.
+#pragma push_macro("CUDA")
+#undef CUDA
+#define CUDA()                                                               \
+  _Pragma("pop_macro(\"CUDA\")")                                            \
+      (::clang::scalar_storage_order_detail::                                \
+           diagnoseScalarStorageOrderStaticPointerInitializer(*this, var),   \
+       CUDA())
+#pragma push_macro("CUDA")
+#undef CUDA
+
+#pragma push_macro("CheckCompleteVariableDeclaration")
+#undef CheckCompleteVariableDeclaration
+#define CheckCompleteVariableDeclaration                                     \
+  _Pragma("pop_macro(\"CUDA\")")                                            \
+  _Pragma("pop_macro(\"CheckCompleteVariableDeclaration\")")                \
+      CheckCompleteVariableDeclaration
+
 #include "SemaDecl.inc"
 
+#undef CheckCompleteVariableDeclaration
+#undef CUDA
 #undef AddScalarStorageOrderAttrForRecord
