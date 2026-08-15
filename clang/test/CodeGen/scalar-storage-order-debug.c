@@ -1,0 +1,57 @@
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -debug-info-kind=standalone -dwarf-version=5 -emit-llvm -o - %s | FileCheck %s --check-prefix=LE
+// RUN: %clang_cc1 -triple powerpc64-unknown-linux-gnu -debug-info-kind=standalone -dwarf-version=5 -emit-llvm -o - %s | FileCheck %s --check-prefix=BE
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -debug-info-kind=standalone -dwarf-version=5 -emit-obj -o %t.le %s
+// RUN: llvm-dwarfdump %t.le | FileCheck %s --check-prefix=DWARF-LE
+// RUN: %clang_cc1 -triple powerpc64-unknown-linux-gnu -debug-info-kind=standalone -dwarf-version=5 -emit-obj -o %t.be %s
+// RUN: llvm-dwarfdump %t.be | FileCheck %s --check-prefix=DWARF-BE
+
+typedef unsigned short word_t;
+
+struct Native {
+  int value;
+};
+
+struct __attribute__((scalar_storage_order("big-endian"))) BigEndian {
+  int scalar;
+  word_t values[2][2];
+  _Atomic(unsigned int) atomic_value;
+  int _Complex complex_value;
+  unsigned int bits : 7;
+  int *pointer;
+  struct Native nested;
+};
+
+struct __attribute__((scalar_storage_order("little-endian"))) LittleEndian {
+  int scalar;
+  word_t values[2][2];
+  _Atomic(unsigned int) atomic_value;
+  int _Complex complex_value;
+  unsigned int bits : 7;
+  int *pointer;
+  struct Native nested;
+};
+
+struct Native native_object;
+struct BigEndian big_object;
+struct LittleEndian little_object;
+
+// A little-endian target needs explicit big-endian scalar leaves only.
+// LE-DAG: [[BE_INT:![0-9]+]] = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed, flags: DIFlagBigEndian)
+// LE-DAG: [[BE_WORD:![0-9]+]] = !DIBasicType(name: "unsigned short", size: 16, encoding: DW_ATE_unsigned, flags: DIFlagBigEndian)
+// LE-DAG: [[BE_UINT:![0-9]+]] = !DIBasicType(name: "unsigned int", size: 32, encoding: DW_ATE_unsigned, flags: DIFlagBigEndian)
+// LE-DAG: !DICompositeType(tag: DW_TAG_array_type, baseType: [[BE_WORD]]
+// LE-DAG: !DIDerivedType(tag: DW_TAG_atomic_type, baseType: [[BE_UINT]])
+// LE-NOT: DIFlagLittleEndian
+
+// A big-endian target needs explicit little-endian scalar leaves only.
+// BE-DAG: [[LE_INT:![0-9]+]] = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed, flags: DIFlagLittleEndian)
+// BE-DAG: [[LE_WORD:![0-9]+]] = !DIBasicType(name: "unsigned short", size: 16, encoding: DW_ATE_unsigned, flags: DIFlagLittleEndian)
+// BE-DAG: [[LE_UINT:![0-9]+]] = !DIBasicType(name: "unsigned int", size: 32, encoding: DW_ATE_unsigned, flags: DIFlagLittleEndian)
+// BE-DAG: !DICompositeType(tag: DW_TAG_array_type, baseType: [[LE_WORD]]
+// BE-DAG: !DIDerivedType(tag: DW_TAG_atomic_type, baseType: [[LE_UINT]])
+// BE-NOT: DIFlagBigEndian
+
+// DWARF-LE: DW_AT_endianity (DW_END_big)
+// DWARF-LE-NOT: DW_END_little
+// DWARF-BE: DW_AT_endianity (DW_END_little)
+// DWARF-BE-NOT: DW_END_big
