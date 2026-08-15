@@ -18,6 +18,14 @@ struct Native {
 
 extern int consume_object(void *);
 extern void *allocate_object(unsigned long) __attribute__((malloc));
+extern void *memcpy(void *, const void *, __SIZE_TYPE__);
+
+#define CONSUME_OBJECT(Value) consume_object(Value)
+#define ALLOCATE_OBJECT(Size) allocate_object(Size)
+#define NESTED_ALLOCATE_OBJECT(Size) ALLOCATE_OBJECT(Size)
+#define BUILTIN_COPY(Dst, Src, Size) __builtin_memcpy(Dst, Src, Size)
+#define NESTED_BUILTIN_COPY(Dst, Src, Size) BUILTIN_COPY(Dst, Src, Size)
+#define LIBRARY_COPY(Dst, Src, Size) memcpy(Dst, Src, Size)
 
 int incompatible_call_big(struct BigEndian *value) {
   return consume_object(value); // le-warning {{incompatible scalar storage order}}
@@ -25,6 +33,14 @@ int incompatible_call_big(struct BigEndian *value) {
 
 int incompatible_call_little(struct LittleEndian *value) {
   return consume_object(value); // be-warning {{incompatible scalar storage order}}
+}
+
+int incompatible_macro_call_big(struct BigEndian *value) {
+  return CONSUME_OBJECT(value); // le-warning {{incompatible scalar storage order}}
+}
+
+int incompatible_macro_call_little(struct LittleEndian *value) {
+  return CONSUME_OBJECT(value); // be-warning {{incompatible scalar storage order}}
 }
 
 void incompatible_assignment(struct BigEndian *big,
@@ -80,6 +96,8 @@ struct LittleEndian *null_little_c23 = nullptr;
 // void-pointer argument conversions.
 void builtin_copy(struct BigEndian *big, struct LittleEndian *little) {
   __builtin_memcpy(big, little, sizeof(*big));
+  NESTED_BUILTIN_COPY(big, little, sizeof(*big));
+  LIBRARY_COPY(little, big, sizeof(*little));
 }
 
 // GCC exempts malloc-like calls for assignment and initialization because the
@@ -88,10 +106,28 @@ void allocation_is_untyped(struct BigEndian **big_out,
                            struct LittleEndian **little_out) {
   struct BigEndian *big = allocate_object(sizeof(*big));
   struct LittleEndian *little = allocate_object(sizeof(*little));
+  struct BigEndian *macro_big =
+      NESTED_ALLOCATE_OBJECT(sizeof(*macro_big));
+  struct LittleEndian *macro_little =
+      NESTED_ALLOCATE_OBJECT(sizeof(*macro_little));
   *big_out = allocate_object(sizeof(**big_out));
   *little_out = allocate_object(sizeof(**little_out));
+  *big_out = NESTED_ALLOCATE_OBJECT(sizeof(**big_out));
+  *little_out = NESTED_ALLOCATE_OBJECT(sizeof(**little_out));
   (void)big;
   (void)little;
+  (void)macro_big;
+  (void)macro_little;
+}
+
+void take_big(struct BigEndian *);
+void take_little(struct LittleEndian *);
+
+// Allocation remains typed when converted as an argument to a declared
+// parameter; the malloc exemption is limited to assignment and initialization.
+void allocation_argument_is_typed(void) {
+  take_big(NESTED_ALLOCATE_OBJECT(sizeof(struct BigEndian))); // le-warning {{incompatible scalar storage order}}
+  take_little(NESTED_ALLOCATE_OBJECT(sizeof(struct LittleEndian))); // be-warning {{incompatible scalar storage order}}
 }
 
 // The malloc exemption does not apply to a function's declared return type.
@@ -101,4 +137,12 @@ struct BigEndian *return_allocated_big(void) {
 
 struct LittleEndian *return_allocated_little(void) {
   return allocate_object(sizeof(struct LittleEndian)); // be-warning {{incompatible scalar storage order}}
+}
+
+struct BigEndian *return_macro_allocated_big(void) {
+  return NESTED_ALLOCATE_OBJECT(sizeof(struct BigEndian)); // le-warning {{incompatible scalar storage order}}
+}
+
+struct LittleEndian *return_macro_allocated_little(void) {
+  return NESTED_ALLOCATE_OBJECT(sizeof(struct LittleEndian)); // be-warning {{incompatible scalar storage order}}
 }

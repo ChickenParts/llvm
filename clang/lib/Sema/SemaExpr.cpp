@@ -138,6 +138,109 @@ inline ExprResult arraySubscriptImpCastExprToType(Sema &S, Expr *E,
   return S.ImpCastExprToType(E, Ty, Kind);
 }
 
+/// Argument conversions are performed before the containing CallExpr exists,
+/// but GatherArgumentsForCall already knows the resolved callee. Preserve that
+/// semantic information across parameter copy-initialization so macro-expanded
+/// builtins are recognized without guessing their spelling from source tokens.
+struct CallArgumentConversionState {
+  const Sema *SemaInstance = nullptr;
+  const FunctionDecl *Callee = nullptr;
+};
+
+inline CallArgumentConversionState &callArgumentConversionState() {
+  static thread_local CallArgumentConversionState State;
+  return State;
+}
+
+class ScopedCallArgumentConversion {
+  CallArgumentConversionState Previous;
+
+public:
+  ScopedCallArgumentConversion(Sema &S, const FunctionDecl *Callee)
+      : Previous(callArgumentConversionState()) {
+    callArgumentConversionState() = {&S, Callee};
+  }
+
+  ~ScopedCallArgumentConversion() {
+    callArgumentConversionState() = Previous;
+  }
+};
+
+inline bool isScalarStorageOrderBuiltin(const FunctionDecl *Callee) {
+  if (!Callee)
+    return false;
+  if (const IdentifierInfo *II = Callee->getIdentifier())
+    if (II->getName().starts_with("__builtin_"))
+      return true;
+  return Callee->getBuiltinID() != 0;
+}
+
+inline bool isScalarStorageOrderMallocLike(const FunctionDecl *Callee) {
+  return Callee && Callee->hasAttr<RestrictAttr>();
+}
+
+inline const FunctionDecl *getScalarStorageOrderDirectCallee(const Expr *E) {
+  E = E ? E->IgnoreParenImpCasts() : nullptr;
+  if (const auto *Call = dyn_cast_or_null<CallExpr>(E))
+    return Call->getDirectCallee();
+  return nullptr;
+}
+
+/// Prefer semantic call information to the token fallback in
+/// ScalarStorageOrderSema.h. Malloc-like calls are exempt only for assignment
+/// and initialization; when one is itself a function argument or return value,
+/// GCC still diagnoses the incompatible pointer order.
+inline bool suppressSemanticPointerOrderDiagnostic(Sema &S, const Expr *RHS,
+                                                   SourceLocation Loc) {
+  if (consumeMatchingNullPointerConversion(S, Loc))
+    return true;
+
+  const CallArgumentConversionState &State = callArgumentConversionState();
+  if (State.SemaInstance == &S)
+    return isScalarStorageOrderBuiltin(State.Callee);
+
+  const FunctionDecl *Callee = getScalarStorageOrderDirectCallee(RHS);
+  if (isScalarStorageOrderBuiltin(Callee))
+    return true;
+  return !isReturnExpression(S.Context, Loc) &&
+         isScalarStorageOrderMallocLike(Callee);
+}
+
+/// Preserve typedef sugar exactly as the shared helper does, while consulting
+/// the resolved call state before emitting its pointer-order warning. Mark the
+/// compatibility path as checked even when the warning is semantically exempt,
+/// preventing the later canonicalized pointer helper from diagnosing it again.
+inline AssignConvertType scalarStorageOrderAssignmentConstraintsWithCallee(
+    Sema &S, QualType LHSType, ExprResult &RHS, CastKind &Kind,
+    bool ConvertRHS) {
+  QualType RHSType = RHS.get()->getType();
+
+  if (!S.getLangOpts().CPlusPlus &&
+      haveIncompatibleScalarStorageOrder(S.Context, LHSType, RHSType)) {
+    Kind = CK_NoOp;
+    return AssignConvertType::Incompatible;
+  }
+
+  const bool CheckPointers =
+      LHSType->isPointerType() && RHSType->isPointerType();
+  SourceLocation Loc = RHS.get()->getBeginLoc();
+  if (CheckPointers &&
+      !suppressSemanticPointerOrderDiagnostic(S, RHS.get(), Loc))
+    diagnosePointerOrderMismatch(S, LHSType, RHSType, Loc);
+  ScopedPointerOrderCheck Checked(S, Loc, CheckPointers);
+
+  return S.CheckAssignmentConstraints(LHSType, RHS, Kind, ConvertRHS);
+}
+
+inline ExprResult performScalarStorageOrderCopyInitialization(
+    Sema &S, const FunctionDecl *Callee, const InitializedEntity &Entity,
+    SourceLocation EqualLoc, Expr *Init, bool TopLevelOfInitList,
+    bool AllowExplicit) {
+  ScopedCallArgumentConversion Scope(S, Callee);
+  return S.PerformCopyInitialization(Entity, EqualLoc, Init,
+                                     TopLevelOfInitList, AllowExplicit);
+}
+
 } // namespace clang::scalar_storage_order_detail
 
 // In the legacy helper definition, decltype(nullptr)() is parsed as an unnamed
@@ -250,7 +353,8 @@ inline ExprResult arraySubscriptImpCastExprToType(Sema &S, Expr *E,
 #define CheckAssignmentConstraints(...)                                      \
   _Pragma("pop_macro(\"CheckAssignmentConstraints\")")                    \
       ::clang::scalar_storage_order_detail::                                 \
-          scalarStorageOrderAssignmentConstraints(*this, __VA_ARGS__)
+          scalarStorageOrderAssignmentConstraintsWithCallee(*this,           \
+                                                             __VA_ARGS__)
 #pragma push_macro("CheckAssignmentConstraints")
 #undef CheckAssignmentConstraints
 
@@ -261,12 +365,44 @@ inline ExprResult arraySubscriptImpCastExprToType(Sema &S, Expr *E,
   _Pragma("pop_macro(\"CheckSingleAssignmentConstraints\")")             \
       CheckSingleAssignmentConstraints(__VA_ARGS__)
 
+// Activate semantic callee tracking only inside GatherArgumentsForCall. The
+// first marker restores the replacement immediately after the call from
+// ConvertArgumentsForCall; the second marker removes it at the next function
+// definition, so unrelated copy-initialization paths remain untouched.
+#pragma push_macro("PerformCopyInitialization")
+#undef PerformCopyInitialization
+#define PerformCopyInitialization(Entity, EqualLoc, Init,                    \
+                                  TopLevelOfInitList, AllowExplicit)          \
+  ::clang::scalar_storage_order_detail::                                     \
+      performScalarStorageOrderCopyInitialization(                           \
+          *this, FDecl, Entity, EqualLoc, Init, TopLevelOfInitList,           \
+          AllowExplicit)
+#pragma push_macro("PerformCopyInitialization")
+#undef PerformCopyInitialization
+
+#pragma push_macro("GatherArgumentsForCall")
+#undef GatherArgumentsForCall
+#define GatherArgumentsForCall                                               \
+  _Pragma("pop_macro(\"PerformCopyInitialization\")")                  \
+  _Pragma("pop_macro(\"GatherArgumentsForCall\")")                    \
+      GatherArgumentsForCall
+
+#pragma push_macro("DiagnoseCalleeStaticArrayParam")
+#undef DiagnoseCalleeStaticArrayParam
+#define DiagnoseCalleeStaticArrayParam                                       \
+  _Pragma("pop_macro(\"PerformCopyInitialization\")")                  \
+  _Pragma("pop_macro(\"DiagnoseCalleeStaticArrayParam\")")            \
+      DiagnoseCalleeStaticArrayParam
+
 using ::clang::scalar_storage_order_detail::scalarStorageOrderAddressCheck;
 using ::clang::scalar_storage_order_detail::
     scalarStorageOrderPointerAssignmentCheck;
 
 #include "SemaExpr.inc"
 
+#undef DiagnoseCalleeStaticArrayParam
+#undef GatherArgumentsForCall
+#undef PerformCopyInitialization
 #undef CheckPointerConversion
 #undef checkPointerTypesForAssignment
 #undef ImpCastExprToType
