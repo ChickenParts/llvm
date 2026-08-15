@@ -9,6 +9,9 @@
 #ifndef LLVM_CLANG_AST_SCALARSTORAGEORDER_H
 #define LLVM_CLANG_AST_SCALARSTORAGEORDER_H
 
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/Attr.h"
+#include "clang/AST/Decl.h"
 #include "clang/AST/Type.h"
 
 namespace clang {
@@ -55,6 +58,106 @@ classifyScalarStorageOrderType(QualType Ty) {
 inline bool isScalarStorageOrderAffectedType(QualType Ty) {
   return classifyScalarStorageOrderType(Ty) !=
          ScalarStorageOrderTypeClass::Unaffected;
+}
+
+/// Find the effective scalar-storage-order attribute without discarding typedef
+/// sugar. The outermost attributed typedef wins, followed by any attributed
+/// typedef it names, and finally by the underlying record declaration.
+///
+/// This ordering is what permits two typedef views of one RecordDecl to carry
+/// opposite storage orders at the same time. Canonicalizing before this walk
+/// would collapse those views and silently choose the record's order.
+inline const ScalarStorageOrderAttr *
+getScalarStorageOrderAttr(const ASTContext &Context, QualType Ty) {
+  Ty = Ty.getNonReferenceType();
+  while (!Ty.isNull()) {
+    const Type *T = Ty.getTypePtr();
+
+    if (const auto *TT = dyn_cast<TypedefType>(T))
+      if (const auto *Attr =
+              TT->getDecl()->getAttr<ScalarStorageOrderAttr>())
+        return Attr;
+
+    if (const auto *AT = dyn_cast<AtomicType>(T)) {
+      Ty = AT->getValueType();
+      continue;
+    }
+
+    if (const auto *AT = dyn_cast<ArrayType>(T)) {
+      Ty = AT->getElementType();
+      continue;
+    }
+
+    if (const auto *RT = dyn_cast<RecordType>(T))
+      return RT->getDecl()->getAttr<ScalarStorageOrderAttr>();
+
+    QualType Desugared = Ty.getSingleStepDesugaredType(Context);
+    if (Desugared == Ty)
+      break;
+    Ty = Desugared;
+  }
+
+  return nullptr;
+}
+
+/// Return the record represented by a possibly sugared, atomic, or array type.
+/// Typedef sugar is deliberately retained by getScalarStorageOrderAttr(), but
+/// record identity itself is canonicalized by callers through the declaration.
+inline const RecordDecl *getScalarStorageOrderRecord(const ASTContext &Context,
+                                                      QualType Ty) {
+  Ty = Ty.getNonReferenceType();
+  while (!Ty.isNull()) {
+    const Type *T = Ty.getTypePtr();
+
+    if (const auto *AT = dyn_cast<AtomicType>(T)) {
+      Ty = AT->getValueType();
+      continue;
+    }
+
+    if (const auto *AT = dyn_cast<ArrayType>(T)) {
+      Ty = AT->getElementType();
+      continue;
+    }
+
+    if (const auto *RT = dyn_cast<RecordType>(T))
+      return RT->getDecl();
+
+    QualType Desugared = Ty.getSingleStepDesugaredType(Context);
+    if (Desugared == Ty)
+      break;
+    Ty = Desugared;
+  }
+
+  return nullptr;
+}
+
+inline bool scalarStorageOrderUsesBigEndian(const ASTContext &Context,
+                                            QualType Ty) {
+  if (const auto *Attr = getScalarStorageOrderAttr(Context, Ty))
+    return Attr->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
+  return Context.getTargetInfo().isBigEndian();
+}
+
+inline bool hasReverseScalarStorageOrder(const ASTContext &Context,
+                                         QualType Ty) {
+  return getScalarStorageOrderRecord(Context, Ty) &&
+         scalarStorageOrderUsesBigEndian(Context, Ty) !=
+             Context.getTargetInfo().isBigEndian();
+}
+
+/// Two typedef views of the same aggregate are assignment-incompatible when
+/// their effective orders differ. Different records remain the responsibility
+/// of ordinary C type compatibility diagnostics.
+inline bool haveIncompatibleScalarStorageOrder(const ASTContext &Context,
+                                               QualType LHS, QualType RHS) {
+  const RecordDecl *LRecord = getScalarStorageOrderRecord(Context, LHS);
+  const RecordDecl *RRecord = getScalarStorageOrderRecord(Context, RHS);
+  if (!LRecord || !RRecord ||
+      LRecord->getCanonicalDecl() != RRecord->getCanonicalDecl())
+    return false;
+
+  return scalarStorageOrderUsesBigEndian(Context, LHS) !=
+         scalarStorageOrderUsesBigEndian(Context, RHS);
 }
 
 } // namespace clang

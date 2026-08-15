@@ -25,16 +25,6 @@ static clang::AssignConvertType scalarStorageOrderPointerAssignmentCheck(
 
 namespace clang::scalar_storage_order_detail {
 
-inline bool hasReverseOrder(const ASTContext &Ctx, const RecordDecl *RD) {
-  const auto *Attr = RD ? RD->getAttr<ScalarStorageOrderAttr>() : nullptr;
-  if (!Attr)
-    return false;
-
-  const bool AttrIsBigEndian =
-      Attr->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
-  return Ctx.getTargetInfo().isBigEndian() != AttrIsBigEndian;
-}
-
 /// Return the field that introduced storage denoted by E. Indirect fields use
 /// the final declaration in their chain, so an attribute on an anonymous
 /// struct or union is handled while an attribute on its containing record does
@@ -56,14 +46,45 @@ inline const FieldDecl *getScalarStorageOrderField(const Expr *E) {
   return nullptr;
 }
 
+/// Recover the immediate aggregate object used for a member access without
+/// canonicalizing away an attributed typedef view. Nested records therefore
+/// retain their own order instead of inheriting the order of an enclosing
+/// aggregate. Anonymous-field access keeps using the anonymous record itself.
+inline QualType getScalarStorageOrderObjectType(const ASTContext &Ctx,
+                                                const Expr *E) {
+  E = E->IgnoreParenImpCasts();
+
+  if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+    if (const auto *IFD = dyn_cast<IndirectFieldDecl>(ME->getMemberDecl()))
+      return IFD->getAnonField()->getType();
+
+    if (!isa<FieldDecl>(ME->getMemberDecl()))
+      return QualType();
+
+    QualType BaseType = ME->getBase()->getType();
+    if (ME->isArrow()) {
+      const auto *PT = BaseType->getAs<PointerType>();
+      if (!PT)
+        return QualType();
+      BaseType = PT->getPointeeType();
+    }
+    return BaseType;
+  }
+
+  if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E))
+    return getScalarStorageOrderObjectType(Ctx, ASE->getBase());
+
+  return QualType();
+}
+
 /// Classify storage denoted by an expression reached through a field of a
-/// reverse-order record. Array subscripts retain the association with the
+/// reverse-order aggregate. Array subscripts retain the association with the
 /// originating field while their current result type identifies a subarray or
 /// scalar leaf.
 inline ScalarStorageOrderTypeClass
 classifyAddressOperand(const ASTContext &Ctx, const Expr *E) {
-  const FieldDecl *FD = getScalarStorageOrderField(E);
-  if (!FD || !hasReverseOrder(Ctx, FD->getParent()))
+  QualType ObjectType = getScalarStorageOrderObjectType(Ctx, E);
+  if (ObjectType.isNull() || !hasReverseScalarStorageOrder(Ctx, ObjectType))
     return ScalarStorageOrderTypeClass::Unaffected;
   return classifyScalarStorageOrderType(E->IgnoreParenImpCasts()->getType());
 }
@@ -185,28 +206,14 @@ inline bool consumeMatchingNullPointerConversion(Sema &S,
   return IsNullPointer;
 }
 
-inline const RecordDecl *getAggregateRecord(QualType Type) {
-  Type = Type.getCanonicalType();
-  while (!Type.isNull()) {
-    if (const auto *Atomic = Type->getAs<AtomicType>()) {
-      Type = Atomic->getValueType();
-      continue;
-    }
-    if (const auto *Array = Type->getAsArrayTypeUnsafe()) {
-      Type = Array->getElementType();
-      continue;
-    }
-    break;
-  }
-  return Type.isNull() ? nullptr : Type->getAsRecordDecl();
-}
-
 inline bool pointerTargetsReverseAggregate(const ASTContext &Ctx,
                                            QualType PointerType) {
   const auto *Pointer = PointerType->getAs<PointerType>();
   if (!Pointer)
     return false;
-  return hasReverseOrder(Ctx, getAggregateRecord(Pointer->getPointeeType()));
+  QualType Pointee = Pointer->getPointeeType();
+  return getScalarStorageOrderRecord(Ctx, Pointee) &&
+         hasReverseScalarStorageOrder(Ctx, Pointee);
 }
 
 inline std::optional<Token> getRawTokenAt(const ASTContext &Ctx,
@@ -368,23 +375,91 @@ inline bool suppressPointerOrderDiagnostic(Sema &S, SourceLocation Loc) {
   return false;
 }
 
+inline void diagnosePointerOrderMismatch(Sema &S, QualType LHSType,
+                                         QualType RHSType,
+                                         SourceLocation Loc) {
+  if (S.getLangOpts().CPlusPlus ||
+      suppressPointerOrderDiagnostic(S, Loc))
+    return;
+
+  if (pointerTargetsReverseAggregate(S.Context, LHSType) !=
+      pointerTargetsReverseAggregate(S.Context, RHSType))
+    S.Diag(Loc, diag::warn_scalar_storage_order_incompatible_pointer)
+        << LHSType << RHSType;
+}
+
+struct PointerOrderCheckState {
+  const Sema *SemaInstance = nullptr;
+  SourceLocation Loc;
+};
+
+inline PointerOrderCheckState &pointerOrderCheckState() {
+  static thread_local PointerOrderCheckState State;
+  return State;
+}
+
+class ScopedPointerOrderCheck {
+  PointerOrderCheckState Previous;
+  bool Active = false;
+
+public:
+  ScopedPointerOrderCheck(Sema &S, SourceLocation Loc, bool ShouldActivate)
+      : Previous(pointerOrderCheckState()), Active(ShouldActivate) {
+    if (Active)
+      pointerOrderCheckState() = {&S, Loc};
+  }
+
+  ~ScopedPointerOrderCheck() {
+    if (Active)
+      pointerOrderCheckState() = Previous;
+  }
+};
+
+inline bool pointerOrderAlreadyChecked(Sema &S, SourceLocation Loc) {
+  const PointerOrderCheckState &State = pointerOrderCheckState();
+  return State.SemaInstance == &S && State.Loc == Loc;
+}
+
 /// Exact-match overload selected by pointer-assignment calls in SemaExpr. The
 /// transformed legacy helper remains responsible for ordinary C compatibility;
-/// this layer adds only GCC's target-relative scalar-storage-order warning.
+/// this layer adds GCC's target-relative scalar-storage-order warning. Calls
+/// routed through CheckSingleAssignmentConstraints have already been checked
+/// with their original typedef sugar and are not diagnosed twice here.
 inline AssignConvertType scalarStorageOrderPointerAssignmentCheck(
     Sema &S, QualType LHSType, QualType RHSType, SourceLocation Loc,
     std::nullptr_t) {
-  if (!S.getLangOpts().CPlusPlus &&
-      !suppressPointerOrderDiagnostic(S, Loc) &&
-      pointerTargetsReverseAggregate(S.Context, LHSType) !=
-          pointerTargetsReverseAggregate(S.Context, RHSType)) {
-    S.Diag(Loc, diag::warn_scalar_storage_order_incompatible_pointer)
-        << LHSType << RHSType;
-  }
+  if (!pointerOrderAlreadyChecked(S, Loc))
+    diagnosePointerOrderMismatch(S, LHSType, RHSType, Loc);
 
   return ::scalarStorageOrderPointerAssignmentCheck(
       S, LHSType, RHSType, Loc,
       static_cast<::ScalarStorageOrderPointerAssignmentMarker>(nullptr));
+}
+
+/// Preserve typedef sugar until scalar-storage-order compatibility has been
+/// checked. CheckAssignmentConstraints canonicalizes immediately, so performing
+/// this step there would make opposite-order views of one record indistinguish-
+/// able. This shared path covers assignment, initialization, arguments, and
+/// returns through CheckSingleAssignmentConstraints.
+inline AssignConvertType scalarStorageOrderAssignmentConstraints(
+    Sema &S, QualType LHSType, ExprResult &RHS, CastKind &Kind,
+    bool ConvertRHS) {
+  QualType RHSType = RHS.get()->getType();
+
+  if (!S.getLangOpts().CPlusPlus &&
+      haveIncompatibleScalarStorageOrder(S.Context, LHSType, RHSType)) {
+    Kind = CK_NoOp;
+    return AssignConvertType::Incompatible;
+  }
+
+  const bool CheckPointers =
+      LHSType->isPointerType() && RHSType->isPointerType();
+  SourceLocation Loc = RHS.get()->getBeginLoc();
+  if (CheckPointers)
+    diagnosePointerOrderMismatch(S, LHSType, RHSType, Loc);
+  ScopedPointerOrderCheck Checked(S, Loc, CheckPointers);
+
+  return S.CheckAssignmentConstraints(LHSType, RHS, Kind, ConvertRHS);
 }
 
 } // namespace clang::scalar_storage_order_detail

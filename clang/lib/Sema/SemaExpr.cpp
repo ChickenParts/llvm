@@ -134,6 +134,27 @@
     return this->CheckPointerConversion(SSOExpr, __VA_ARGS__);               \
   }())
 
+// CheckAssignmentConstraints canonicalizes both operands before comparing
+// them. Arm a one-shot replacement only while the body of
+// CheckSingleAssignmentConstraints is being preprocessed, so attributed
+// typedef views are checked before that canonicalization. The replacement
+// restores the original macro state at its first call.
+#pragma push_macro("CheckAssignmentConstraints")
+#undef CheckAssignmentConstraints
+#define CheckAssignmentConstraints(...)                                      \
+  _Pragma("pop_macro(\"CheckAssignmentConstraints\")")                    \
+      ::clang::scalar_storage_order_detail::                                 \
+          scalarStorageOrderAssignmentConstraints(*this, __VA_ARGS__)
+#pragma push_macro("CheckAssignmentConstraints")
+#undef CheckAssignmentConstraints
+
+#pragma push_macro("CheckSingleAssignmentConstraints")
+#undef CheckSingleAssignmentConstraints
+#define CheckSingleAssignmentConstraints(...)                                \
+  _Pragma("pop_macro(\"CheckAssignmentConstraints\")")                    \
+  _Pragma("pop_macro(\"CheckSingleAssignmentConstraints\")")             \
+      CheckSingleAssignmentConstraints(__VA_ARGS__)
+
 using ::clang::scalar_storage_order_detail::scalarStorageOrderAddressCheck;
 using ::clang::scalar_storage_order_detail::
     scalarStorageOrderPointerAssignmentCheck;
