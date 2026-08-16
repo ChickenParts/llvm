@@ -12,8 +12,11 @@ def read(rel: str) -> str:
 
 
 def write(rel: str, text: str) -> None:
-    p = ROOT / rel
-    p.write_text(text if text.endswith("\n") else text + "\n")
+    # Folding a wrapper changes the full-file diff identity. Normalize trailing
+    # whitespace in only those merged outputs so git diff --check does not
+    # report unrelated legacy whitespace as newly introduced by the fold.
+    text = "\n".join(line.rstrip() for line in text.splitlines()) + "\n"
+    (ROOT / rel).write_text(text)
 
 
 def remove(rel: str) -> None:
