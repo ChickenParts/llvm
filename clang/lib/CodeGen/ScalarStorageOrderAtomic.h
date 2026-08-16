@@ -85,7 +85,7 @@ inline llvm::Value *emitScalarStorageOrderAtomicLoadBits(
            CGF.getContext().getSizeType());
   Args.add(RValue::get(StorageAddress.emitRawPointer(CGF)),
            CGF.getContext().VoidPtrTy);
-  Args.add(RValue::get(Temp.emitRawPointer(CGF)),
+  Args.add(RValue::get(Temp.getPointer()),
            CGF.getContext().VoidPtrTy);
   Args.add(RValue::get(llvm::ConstantInt::get(
                CGF.IntTy,
@@ -129,7 +129,7 @@ inline void emitScalarStorageOrderAtomicStoreBits(
            CGF.getContext().getSizeType());
   Args.add(RValue::get(StorageAddress.emitRawPointer(CGF)),
            CGF.getContext().VoidPtrTy);
-  Args.add(RValue::get(Temp.emitRawPointer(CGF)),
+  Args.add(RValue::get(Temp.getPointer()),
            CGF.getContext().VoidPtrTy);
   Args.add(RValue::get(llvm::ConstantInt::get(
                CGF.IntTy,

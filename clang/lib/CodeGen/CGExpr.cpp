@@ -254,9 +254,11 @@ static void emitScalarStorageOrderStore(
 
 // Interpose only the seven-argument address load inside the two-argument
 // simple-lvalue overload. Earlier address loads keep their normal path.
-#define SSO_LOAD_ADDRESS_CALL(...)                                           \
+#define SSO_LOAD_ADDRESS_CALL(Addr, Volatile, Ty, OriginalLoc, BaseInfo,     \
+                              TBAAInfo, IsNontemporal)                        \
   ::clang::CodeGen::scalar_storage_order_detail::emitScalarStorageOrderLoad( \
-      *this, lvalue, Loc, __VA_ARGS__)
+      *this, lvalue, OriginalLoc, Addr, Volatile, Ty, BaseInfo, TBAAInfo,     \
+      IsNontemporal)
 #pragma push_macro("SSO_LOAD_ADDRESS_CALL")
 #undef SSO_LOAD_ADDRESS_CALL
 #define SSO_LOAD_ADDRESS_CALL(...) EmitLoadOfScalar(__VA_ARGS__)

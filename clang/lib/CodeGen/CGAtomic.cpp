@@ -275,7 +275,7 @@ void ScalarStorageOrderAtomicInfo::emitUpdate(
     const llvm::function_ref<RValue(RValue)> &Update,
     bool IsVolatile) {
   llvm::AtomicOrdering Failure =
-      llvm::getStrongestFailureOrdering(Order);
+      llvm::AtomicCmpXchgInst::getStrongestFailureOrdering(Order);
   llvm::Value *Initial = loadRaw(Failure, IsVolatile);
 
   llvm::BasicBlock *Entry = CGF.Builder.GetInsertBlock();

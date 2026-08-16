@@ -207,8 +207,8 @@ inline bool consumeMatchingNullPointerConversion(Sema &S,
 }
 
 inline bool pointerTargetsReverseAggregate(const ASTContext &Ctx,
-                                           QualType PointerType) {
-  const auto *Pointer = PointerType->getAs<PointerType>();
+                                           QualType PointerTy) {
+  const auto *Pointer = PointerTy->getAs<clang::PointerType>();
   if (!Pointer)
     return false;
   QualType Pointee = Pointer->getPointeeType();

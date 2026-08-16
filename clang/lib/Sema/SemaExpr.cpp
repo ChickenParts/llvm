@@ -260,34 +260,22 @@ inline ExprResult performScalarStorageOrderCopyInitialization(
           *this, OpLoc, op),                                                 \
       (Ctx)))
 
-// All array-to-pointer conversions in this implementation use the canonical
-// three-argument ImpCastExprToType form. Interpose only that arity so affected
-// arrays diagnose implicit address requests while every other overload is
-// forwarded without extra work. The lambda evaluates the source expression
-// exactly once.
-#define SSO_DIAGNOSE_ARRAY_DECAY(E)                                          \
+// DefaultFunctionArrayConversion is the semantic choke point for observable
+// array decay. Scope a three-argument cast wrapper to that member function only;
+// qualified calls in unrelated static helpers remain untouched.
+#define SSO_DIAGNOSE_DEFAULT_ARRAY_DECAY(E)                                  \
   ([&]() -> ::clang::Expr * {                                                \
     ::clang::Expr *SSOExpr = (E);                                            \
-    ::clang::scalar_storage_order_detail::                                   \
-        diagnoseArrayDecayOutsideSubscript(*this, SSOExpr);                  \
+    if (Diagnose)                                                            \
+      ::clang::scalar_storage_order_detail::                                 \
+          diagnoseArrayDecayOutsideSubscript(*this, SSOExpr);                \
     return SSOExpr;                                                          \
   }())
-#define SSO_IMPCAST_3(E, Ty, Kind)                                           \
-  ImpCastExprToType(SSO_DIAGNOSE_ARRAY_DECAY(E), Ty, Kind)
-#define SSO_IMPCAST_4(E, Ty, Kind, VK) ImpCastExprToType(E, Ty, Kind, VK)
-#define SSO_IMPCAST_5(E, Ty, Kind, VK, BasePath)                             \
-  ImpCastExprToType(E, Ty, Kind, VK, BasePath)
-#define SSO_IMPCAST_6(E, Ty, Kind, VK, BasePath, CCK)                        \
-  ImpCastExprToType(E, Ty, Kind, VK, BasePath, CCK)
-#define SSO_SELECT_IMPCAST(_1, _2, _3, _4, _5, _6, NAME, ...) NAME
-#define ImpCastExprToType(...)                                               \
-  SSO_SELECT_IMPCAST(__VA_ARGS__, SSO_IMPCAST_6, SSO_IMPCAST_5,             \
-                     SSO_IMPCAST_4, SSO_IMPCAST_3, SSO_UNUSED)(__VA_ARGS__)
 
-// Keep the normal decay hook active before and after the builtin-subscript
-// builder, but replace it over that lexical range. The range starts at the
-// first unique function definition preceding CreateBuiltinArraySubscriptExpr
-// and ends at the immediately following CheckCXXDefaultArgExpr definition.
+// Build the ImpCastExprToType macro stack in reverse source order. Successive
+// pops while preprocessing SemaExpr.inc yield:
+//   DefaultFunctionArrayConversion: diagnostic wrapper, then inactive;
+//   CreateBuiltinArraySubscriptExpr: scoped-subscript wrapper, then inactive.
 #pragma push_macro("ImpCastExprToType")
 #undef ImpCastExprToType
 #define ImpCastExprToType(E, Ty, Kind)                                       \
@@ -295,32 +283,52 @@ inline ExprResult performScalarStorageOrderCopyInitialization(
       *this, E, Ty, Kind)
 #pragma push_macro("ImpCastExprToType")
 #undef ImpCastExprToType
-#define ImpCastExprToType(...)                                               \
-  SSO_SELECT_IMPCAST(__VA_ARGS__, SSO_IMPCAST_6, SSO_IMPCAST_5,             \
-                     SSO_IMPCAST_4, SSO_IMPCAST_3, SSO_UNUSED)(__VA_ARGS__)
+#pragma push_macro("ImpCastExprToType")
+#define ImpCastExprToType(E, Ty, Kind)                                       \
+  this->ImpCastExprToType(SSO_DIAGNOSE_DEFAULT_ARRAY_DECAY(E), Ty, Kind)
+#pragma push_macro("ImpCastExprToType")
+#undef ImpCastExprToType
 
+#pragma push_macro("DefaultFunctionArrayConversion")
+#undef DefaultFunctionArrayConversion
+#define DefaultFunctionArrayConversion                                      \
+  _Pragma("pop_macro(\"ImpCastExprToType\")")                           \
+  _Pragma("pop_macro(\"DefaultFunctionArrayConversion\")")              \
+      DefaultFunctionArrayConversion
+
+#pragma push_macro("CheckForNullPointerDereference")
+#undef CheckForNullPointerDereference
+#define CheckForNullPointerDereference                                      \
+  _Pragma("pop_macro(\"ImpCastExprToType\")")                           \
+  _Pragma("pop_macro(\"CheckForNullPointerDereference\")")              \
+      CheckForNullPointerDereference
+
+// Array-to-pointer conversion is an implementation detail of subscripting. For
+// the exact lexical range containing CreateBuiltinArraySubscriptExpr, scope both
+// direct casts and DefaultFunctionArrayLvalueConversion calls so the shared
+// decay diagnostic recognizes and suppresses those internal conversions.
 #pragma push_macro("DefaultFunctionArrayLvalueConversion")
 #undef DefaultFunctionArrayLvalueConversion
-#define DefaultFunctionArrayLvalueConversion(E)                              \
-  ::clang::scalar_storage_order_detail::                                     \
+#define DefaultFunctionArrayLvalueConversion(E)                             \
+  ::clang::scalar_storage_order_detail::                                    \
       arraySubscriptDefaultFunctionArrayLvalueConversion(*this, E)
 #pragma push_macro("DefaultFunctionArrayLvalueConversion")
 #undef DefaultFunctionArrayLvalueConversion
 
 #pragma push_macro("CheckAddressOfNoDeref")
 #undef CheckAddressOfNoDeref
-#define CheckAddressOfNoDeref                                                \
-  _Pragma("pop_macro(\"ImpCastExprToType\")")                            \
-  _Pragma("pop_macro(\"DefaultFunctionArrayLvalueConversion\")")         \
+#define CheckAddressOfNoDeref                                               \
+  _Pragma("pop_macro(\"ImpCastExprToType\")")                           \
+  _Pragma("pop_macro(\"DefaultFunctionArrayLvalueConversion\")")        \
   _Pragma("pop_macro(\"CheckAddressOfNoDeref\")")                       \
       CheckAddressOfNoDeref
 
 #pragma push_macro("CheckCXXDefaultArgExpr")
 #undef CheckCXXDefaultArgExpr
-#define CheckCXXDefaultArgExpr                                               \
-  _Pragma("pop_macro(\"ImpCastExprToType\")")                            \
-  _Pragma("pop_macro(\"DefaultFunctionArrayLvalueConversion\")")         \
-  _Pragma("pop_macro(\"CheckCXXDefaultArgExpr\")")                       \
+#define CheckCXXDefaultArgExpr                                              \
+  _Pragma("pop_macro(\"ImpCastExprToType\")")                           \
+  _Pragma("pop_macro(\"DefaultFunctionArrayLvalueConversion\")")        \
+  _Pragma("pop_macro(\"CheckCXXDefaultArgExpr\")")                      \
       CheckCXXDefaultArgExpr
 
 // Preserve the existing pointer-compatibility result while adding GCC's
@@ -406,11 +414,6 @@ using ::clang::scalar_storage_order_detail::
 #undef CheckPointerConversion
 #undef checkPointerTypesForAssignment
 #undef ImpCastExprToType
-#undef SSO_SELECT_IMPCAST
-#undef SSO_IMPCAST_6
-#undef SSO_IMPCAST_5
-#undef SSO_IMPCAST_4
-#undef SSO_IMPCAST_3
-#undef SSO_DIAGNOSE_ARRAY_DECAY
+#undef SSO_DIAGNOSE_DEFAULT_ARRAY_DECAY
 #undef ClassifyLValue
 #undef isReverseScalarStorageOrder
