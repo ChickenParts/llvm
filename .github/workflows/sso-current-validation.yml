@@ -1,0 +1,66 @@
+name: Scalar storage order current validation
+
+on:
+  push:
+    branches:
+      - feature/scalar-storage-order-validation
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scalar-storage-order-current-validation
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Configure assertions build
+        run: >-
+          cmake -G Ninja -S llvm -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DLLVM_ENABLE_ASSERTIONS=ON
+          -DLLVM_ENABLE_PROJECTS=clang
+          -DLLVM_TARGETS_TO_BUILD='X86;PowerPC'
+          -DLLVM_INCLUDE_TESTS=ON
+
+      - name: Build Clang and test tools
+        run: ninja -C build clang FileCheck llvm-dwarfdump llvm-readobj llvm-objdump
+
+      - name: Run scalar storage order tests
+        run: |
+          set -euxo pipefail
+          mapfile -t tests < <(
+            find clang/test -type f \(
+              -iname '*scalar-storage-order*' -o
+              -iname '*scalar_storage_order*' -o
+              -iname '*fsso-struct*'
+            \) | sort
+          )
+          test "${#tests[@]}" -gt 0
+          printf 'Running %d scalar-storage-order tests\n' "${#tests[@]}"
+          build/bin/llvm-lit -sv "${tests[@]}"
+
+      - name: Compile representative C and C++ modes
+        run: |
+          set -euxo pipefail
+          cat > /tmp/sso-smoke.c <<'EOF'
+          struct __attribute__((scalar_storage_order("big-endian"))) S {
+            _Atomic(unsigned int) atomic_value;
+            long double padded;
+            unsigned int values[2];
+            void *pointer;
+          };
+          unsigned int load(struct S *s) { return s->values[1]; }
+          unsigned int update(struct S *s) { return ++s->atomic_value; }
+          EOF
+          build/bin/clang -target x86_64-unknown-linux-gnu -std=c11 -O0 -S -emit-llvm /tmp/sso-smoke.c -o /tmp/sso-O0.ll
+          build/bin/clang -target x86_64-unknown-linux-gnu -std=c11 -O2 -S -emit-llvm /tmp/sso-smoke.c -o /tmp/sso-O2.ll
+          build/bin/clang -target powerpc64-unknown-linux-gnu -std=c11 -O2 -S -emit-llvm /tmp/sso-smoke.c -o /tmp/sso-be.ll
+          build/bin/clang -x c++ -std=c++20 -fsyntax-only /tmp/sso-smoke.c
