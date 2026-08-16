@@ -62,4 +62,7 @@ struct __attribute__((scalar_storage_order("big-endian"))) ExtendedConstant {
 };
 struct ExtendedConstant extended_constant = {
     0x12345, 0x010203, -2, 0x0102030405, -2, 1.0L};
-// CHECK: @extended_constant ={{.*}} global %struct.ExtendedConstant { i32 1159921920, i32 50462976, i32 -16777217, i64 361417177238077440, i64 -72057594037927937, x86_fp80 {{.*}} }
+// x86_fp80 occupies a 128-bit C object. The expected integer is the complete
+// little-endian object after all sixteen bytes have been reversed:
+// 00 00 00 00 00 00 3f ff 80 00 00 00 00 00 00 00.
+// CHECK: @extended_constant ={{.*}} i32 1159921920, i32 50462976, i32 -16777217, i64 361417177238077440, i64 -72057594037927937, i128 2379575660838027001856
