@@ -34,30 +34,22 @@ cmake --build "$build_dir" --target \
   clang llvm-dwarfdump llvm-lit
 
 lit="$build_dir/bin/llvm-lit"
+test_site="$build_dir/tools/clang/test"
 if [[ ! -x "$lit" ]]; then
   echo "error: llvm-lit was not generated at $lit" >&2
   exit 1
 fi
-
-shopt -s nullglob
-cases=(
-  "$build_dir/tools/clang/test/AST/"*scalar-storage-order*
-  "$build_dir/tools/clang/test/CodeGen/"*scalar-storage-order*
-  "$build_dir/tools/clang/test/CodeGenCXX/"*scalar-storage-order*
-  "$build_dir/tools/clang/test/Driver/"*sso-struct*
-  "$build_dir/tools/clang/test/Modules/"*scalar-storage-order*
-  "$build_dir/tools/clang/test/PCH/"*scalar-storage-order*
-  "$build_dir/tools/clang/test/Sema/"*scalar-storage-order*
-)
-shopt -u nullglob
-
-if (( ${#cases[@]} == 0 )); then
-  echo "error: no generated scalar_storage_order tests found under $build_dir" >&2
+if [[ ! -f "$test_site/lit.site.cfg.py" ]]; then
+  echo "error: Clang lit site configuration is missing at $test_site" >&2
   exit 1
 fi
 
-printf 'Running %d scalar_storage_order tests\n' "${#cases[@]}"
-"$lit" -sv "${cases[@]}"
+# The build-tree test directory contains lit.site.cfg.py and redirects discovery
+# to the source tree; test files are not copied into the build directory. Let lit
+# perform that discovery, then retain only this feature's tests by basename.
+"$lit" -sv \
+  --filter='(scalar-storage-order|fsso-struct)' \
+  "$test_site"
 
 git -C "$repo_root" diff --check
 printf 'scalar_storage_order validation passed at %s\n' \
