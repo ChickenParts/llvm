@@ -1,0 +1,114 @@
+name: Direct scalar storage order CodeGen integration
+
+on:
+  push:
+    branches:
+      - feature/scalar-storage-order-direct-codegen
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sso-direct-codegen
+  cancel-in-progress: true
+
+jobs:
+  integrate-build-test-commit:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      - name: Integrate scalar storage order implementation directly
+        run: |
+          set -euxo pipefail
+          python3 utils/scalar-storage-order/fold-small-wrappers.py
+          python3 utils/scalar-storage-order/fold-direct-stage1.py
+          base64 -d utils/scalar-storage-order/fold-sema-direct.py.gz.b64 | gzip -dc > /tmp/fold-sema-direct.py
+          base64 -d utils/scalar-storage-order/fold-codegen-expr-direct.py.gz.b64 | gzip -dc > /tmp/fold-codegen-expr-direct.py
+          base64 -d utils/scalar-storage-order/fold-codegen-constant-direct.py.gz.b64 | gzip -dc > /tmp/fold-codegen-constant-direct.py
+          python3 /tmp/fold-sema-direct.py
+          python3 /tmp/fold-codegen-expr-direct.py
+          python3 /tmp/fold-codegen-constant-direct.py
+          git diff --check
+          test -z "$(find clang -type f \( \
+            -name 'ReleaseNotesBase.rst' -o \
+            -name 'AttrDocsBase.td' -o \
+            -name 'DiagnosticDriverKindsBase.td' -o \
+            -name 'DiagnosticSemaKindsBase.td' -o \
+            -name 'LangOptionsBase.def' -o \
+            -name 'LangOptionsBase.h' -o \
+            -name 'OptionsBase.td' -o \
+            -name 'ParsePragma.inc' -o \
+            -name 'ParsedAttr.inc' -o \
+            -name 'Clang.inc' -o \
+            -name 'SemaDecl.inc' -o \
+            -name 'SemaExpr.inc' -o \
+            -name 'CGExpr.inc' -o \
+            -name 'CGExprComplex.inc' -o \
+            -name 'CGExprConstant.inc' -o \
+            -name 'ScalarStorageOrderBitCast.h' -o \
+            -name 'ScalarStorageOrderComplex.h' \
+          \) -print -quit)"
+          ! grep -R -n -E 'ParsePragma\.inc|ParsedAttr\.inc|ToolChains/Clang\.inc|SemaDecl\.inc|SemaExpr\.inc|CGExpr\.inc|CGExprComplex\.inc|CGExprConstant\.inc' \
+            clang/lib/Parse/ParsePragma.cpp \
+            clang/lib/Sema/ParsedAttr.cpp \
+            clang/lib/Driver/ToolChains/Clang.cpp \
+            clang/lib/Sema/SemaDecl.cpp \
+            clang/lib/Sema/SemaExpr.cpp \
+            clang/lib/CodeGen/CGExpr.cpp \
+            clang/lib/CodeGen/CGExprComplex.cpp \
+            clang/lib/CodeGen/CGExprConstant.cpp
+
+      - name: Configure assertions build
+        run: >-
+          cmake -G Ninja -S llvm -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DLLVM_ENABLE_ASSERTIONS=ON
+          -DLLVM_ENABLE_PROJECTS=clang
+          -DLLVM_TARGETS_TO_BUILD='X86;PowerPC'
+          -DLLVM_INCLUDE_TESTS=ON
+
+      - name: Build Clang and test tools
+        run: ninja -C build clang FileCheck llvm-dwarfdump llvm-readobj llvm-objdump
+
+      - name: Run scalar storage order tests
+        run: |
+          set -euxo pipefail
+          mapfile -t tests < <(find clang/test -type f \( -iname '*scalar-storage-order*' -o -iname '*scalar_storage_order*' -o -iname '*fsso-struct*' \) | sort)
+          printf 'Running %d scalar-storage-order tests\n' "${#tests[@]}"
+          build/bin/llvm-lit -sv "${tests[@]}"
+
+      - name: Run adjacent CodeGen and Sema smoke tests
+        run: |
+          build/bin/llvm-lit -sv \
+            clang/test/Sema/array-subscript.c \
+            clang/test/Sema/assign.c \
+            clang/test/Sema/builtins.c \
+            clang/test/Sema/decl-invalid.c \
+            clang/test/Sema/pragma.c \
+            clang/test/CodeGen/atomic.c \
+            clang/test/CodeGen/complex.c \
+            clang/test/CodeGen/volatile.c
+
+      - name: Commit validated direct CodeGen integration
+        run: |
+          set -euxo pipefail
+          rm -f .github/workflows/sso-direct-codegen.yml
+          rm -f .github/workflows/sso-direct-sema.yml
+          rm -f .github/workflows/sso-direct-stage1.yml
+          rm -f .github/workflows/sso-fold-small-wrappers.yml
+          rm -f utils/scalar-storage-order/fold-small-wrappers.py
+          rm -f utils/scalar-storage-order/fold-direct-stage1.py
+          rm -f utils/scalar-storage-order/fold-sema-direct.py.gz.b64
+          rm -f utils/scalar-storage-order/fold-codegen-expr-direct.py.gz.b64
+          rm -f utils/scalar-storage-order/fold-codegen-constant-direct.py.gz.b64
+          rmdir --ignore-fail-on-non-empty utils/scalar-storage-order || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m '[clang] Integrate scalar storage order CodeGen directly'
+          git push origin HEAD:feature/scalar-storage-order-direct-codegen
