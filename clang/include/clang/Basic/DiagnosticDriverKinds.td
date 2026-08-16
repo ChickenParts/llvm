@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-include "DiagnosticDriverKindsBase.td"
+include "clang/Basic/DiagnosticDriverKindsBase.td"
 
 let Component = "Driver" in {
 def warn_drv_option_valid_for_c_objc_only : Warning<

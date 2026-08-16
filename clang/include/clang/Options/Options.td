@@ -11,7 +11,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-include "OptionsBase.td"
+include "clang/Options/OptionsBase.td"
 
 // GCC exposes -fsso-struct through the driver. The joined spelling is visible
 // to both the driver and cc1 so arbitrary values are recognized by the driver,

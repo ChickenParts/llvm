@@ -13,7 +13,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-include "AttrDocsBase.td"
+include "clang/Basic/AttrDocsBase.td"
 
 def ScalarStorageOrderDocs : Documentation {
   let Category = DocCatType;

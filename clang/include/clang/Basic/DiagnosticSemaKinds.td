@@ -1,6 +1,6 @@
 // Keep the upstream-sized diagnostic table intact and append the focused
 // scalar_storage_order diagnostics used by the correctness repairs.
-include "DiagnosticSemaKindsBase.td"
+include "clang/Basic/DiagnosticSemaKindsBase.td"
 
 // Define this group once and share it across all scalar_storage_order
 // diagnostics. Repeating an inline DiagGroup definition is rejected by
