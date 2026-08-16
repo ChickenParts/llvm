@@ -24,9 +24,12 @@
 #include "ConstantEmitter.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/ScalarStorageOrder.h"
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DataLayout.h"
+#include "llvm/IR/DerivedTypes.h"
 #include <cassert>
 #include <cstdint>
 
@@ -113,6 +116,95 @@ inline llvm::Constant *getAggregateElement(llvm::Constant *C, unsigned I) {
   return C->getAggregateElement(I);
 }
 
+/// Padded scalar representations can change the LLVM constant element type
+/// while retaining the exact C object layout. For example, x86_fp80 occupies
+/// 12 or 16 bytes in memory, and reverse-order emission represents those bytes
+/// as i96 or i128 so the padding participates in the reversal. Rebuild an
+/// aggregate only when the replacement has identical size, alignment, and (for
+/// structures) member offsets. This prevents ConstantArray/ConstantStruct from
+/// asserting on type-mismatched elements without permitting a layout change.
+inline bool haveEquivalentAggregateLayout(CodeGenModule &CGM,
+                                          llvm::Type *Original,
+                                          llvm::Type *Replacement) {
+  if (Original == Replacement)
+    return true;
+
+  const llvm::DataLayout &DL = CGM.getDataLayout();
+  if (DL.getTypeAllocSize(Original) != DL.getTypeAllocSize(Replacement) ||
+      DL.getABITypeAlign(Original) != DL.getABITypeAlign(Replacement))
+    return false;
+
+  auto *OriginalStruct = llvm::dyn_cast<llvm::StructType>(Original);
+  auto *ReplacementStruct = llvm::dyn_cast<llvm::StructType>(Replacement);
+  if (!OriginalStruct || !ReplacementStruct)
+    return !OriginalStruct && !ReplacementStruct;
+  if (OriginalStruct->isOpaque() || ReplacementStruct->isOpaque() ||
+      OriginalStruct->getNumElements() != ReplacementStruct->getNumElements())
+    return false;
+
+  const llvm::StructLayout *OriginalLayout =
+      DL.getStructLayout(OriginalStruct);
+  const llvm::StructLayout *ReplacementLayout =
+      DL.getStructLayout(ReplacementStruct);
+  for (unsigned I = 0; I != OriginalStruct->getNumElements(); ++I)
+    if (OriginalLayout->getElementOffset(I) !=
+        ReplacementLayout->getElementOffset(I))
+      return false;
+  return true;
+}
+
+inline llvm::Constant *
+rebuildArrayConstant(CodeGenModule &CGM, llvm::ArrayType *OriginalType,
+                     llvm::ArrayRef<llvm::Constant *> Elements) {
+  if (!OriginalType || OriginalType->getNumElements() != Elements.size())
+    return nullptr;
+  if (Elements.empty())
+    return llvm::ConstantArray::get(OriginalType, Elements);
+
+  llvm::Type *ElementType = Elements.front()->getType();
+  for (llvm::Constant *Element : Elements)
+    if (!Element || Element->getType() != ElementType)
+      return nullptr;
+
+  llvm::ArrayType *ReplacementType = OriginalType;
+  if (ElementType != OriginalType->getElementType()) {
+    ReplacementType =
+        llvm::ArrayType::get(ElementType, OriginalType->getNumElements());
+    if (!haveEquivalentAggregateLayout(CGM, OriginalType, ReplacementType))
+      return nullptr;
+  }
+  return llvm::ConstantArray::get(ReplacementType, Elements);
+}
+
+inline llvm::Constant *
+rebuildStructConstant(CodeGenModule &CGM, llvm::StructType *OriginalType,
+                      llvm::ArrayRef<llvm::Constant *> Elements) {
+  if (!OriginalType || OriginalType->isOpaque() ||
+      OriginalType->getNumElements() != Elements.size())
+    return nullptr;
+
+  llvm::SmallVector<llvm::Type *, 8> ElementTypes;
+  ElementTypes.reserve(Elements.size());
+  bool Changed = false;
+  for (unsigned I = 0; I != Elements.size(); ++I) {
+    llvm::Constant *Element = Elements[I];
+    if (!Element)
+      return nullptr;
+    llvm::Type *ElementType = Element->getType();
+    ElementTypes.push_back(ElementType);
+    Changed |= ElementType != OriginalType->getElementType(I);
+  }
+
+  llvm::StructType *ReplacementType = OriginalType;
+  if (Changed) {
+    ReplacementType = llvm::StructType::get(
+        CGM.getLLVMContext(), ElementTypes, OriginalType->isPacked());
+    if (!haveEquivalentAggregateLayout(CGM, OriginalType, ReplacementType))
+      return nullptr;
+  }
+  return llvm::ConstantStruct::get(ReplacementType, Elements);
+}
+
 inline llvm::APInt reverseConstantBytes(llvm::APInt Value) {
   const unsigned BitWidth = Value.getBitWidth();
   assert(BitWidth % 8 == 0 && "byte reversal requires a byte-sized value");
@@ -147,7 +239,10 @@ inline llvm::Constant *convertArrayConstant(CodeGenModule &CGM, QualType Ty,
     Elements.push_back(convertConstantForStorageOrder(
         CGM, AT->getElementType(), Element));
   }
-  return llvm::ConstantArray::get(LLArray, Elements);
+  if (llvm::Constant *Converted =
+          rebuildArrayConstant(CGM, LLArray, Elements))
+    return Converted;
+  return C;
 }
 
 inline llvm::Constant *convertComplexConstant(CodeGenModule &CGM,
@@ -169,7 +264,10 @@ inline llvm::Constant *convertComplexConstant(CodeGenModule &CGM,
     Elements.push_back(convertConstantForStorageOrder(
         CGM, CT->getElementType(), Element));
   }
-  return llvm::ConstantStruct::get(ST, Elements);
+  if (llvm::Constant *Converted =
+          rebuildStructConstant(CGM, ST, Elements))
+    return Converted;
+  return C;
 }
 
 inline llvm::Constant *convertPaddedFloatingConstant(
@@ -219,7 +317,10 @@ inline llvm::Constant *convertAtomicConstant(CodeGenModule &CGM,
           return C;
         Elements.push_back(Padding);
       }
-      return llvm::ConstantStruct::get(ST, Elements);
+      if (llvm::Constant *Converted =
+              rebuildStructConstant(CGM, ST, Elements))
+        return Converted;
+      return C;
     }
     return convertComplexConstant(CGM, CT, C);
   }
