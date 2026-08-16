@@ -2,14 +2,19 @@
 // scalar_storage_order diagnostics used by the correctness repairs.
 include "DiagnosticSemaKindsBase.td"
 
+// Define this group once and share it across all scalar_storage_order
+// diagnostics. Repeating an inline DiagGroup definition is rejected by
+// clang-tblgen and made the assertions build fail before Clang compilation.
+def ScalarStorageOrder : DiagGroup<"scalar-storage-order">;
+
 def warn_typecheck_address_of_scalar_storage_order_array : Warning<
   "address of array with reverse scalar storage order requested">,
-  InGroup<DiagGroup<"scalar-storage-order">>;
+  InGroup<ScalarStorageOrder>;
 
 def warn_scalar_storage_order_type_punning : Warning<
   "type punning toggles scalar storage order">,
-  InGroup<DiagGroup<"scalar-storage-order">>;
+  InGroup<ScalarStorageOrder>;
 
 def warn_scalar_storage_order_incompatible_pointer : Warning<
   "converting from pointer type %1 to pointer type %0 with incompatible scalar storage order">,
-  InGroup<DiagGroup<"scalar-storage-order">>;
+  InGroup<ScalarStorageOrder>;
