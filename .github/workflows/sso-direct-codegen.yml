@@ -29,10 +29,9 @@ jobs:
           python3 utils/scalar-storage-order/fold-direct-stage1.py
           base64 -d utils/scalar-storage-order/fold-sema-direct.py.gz.b64 | gzip -dc > /tmp/fold-sema-direct.py
           base64 -d utils/scalar-storage-order/fold-codegen-expr-direct.py.gz.b64 | gzip -dc > /tmp/fold-codegen-expr-direct.py
-          base64 -d utils/scalar-storage-order/fold-codegen-constant-direct.py.gz.b64 | gzip -dc > /tmp/fold-codegen-constant-direct.py
           python3 /tmp/fold-sema-direct.py
           python3 /tmp/fold-codegen-expr-direct.py
-          python3 /tmp/fold-codegen-constant-direct.py
+          python3 utils/scalar-storage-order/fold-codegen-constant-direct.py
           git diff --check
           test -z "$(find clang -type f \( \
             -name 'ReleaseNotesBase.rst' -o \
@@ -106,6 +105,7 @@ jobs:
           rm -f utils/scalar-storage-order/fold-sema-direct.py.gz.b64
           rm -f utils/scalar-storage-order/fold-codegen-expr-direct.py.gz.b64
           rm -f utils/scalar-storage-order/fold-codegen-constant-direct.py.gz.b64
+          rm -f utils/scalar-storage-order/fold-codegen-constant-direct.py
           rmdir --ignore-fail-on-non-empty utils/scalar-storage-order || true
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
