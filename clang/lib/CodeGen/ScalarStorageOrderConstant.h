@@ -113,6 +113,19 @@ inline llvm::Constant *getAggregateElement(llvm::Constant *C, unsigned I) {
   return C->getAggregateElement(I);
 }
 
+inline llvm::APInt reverseConstantBytes(llvm::APInt Value) {
+  const unsigned BitWidth = Value.getBitWidth();
+  assert(BitWidth % 8 == 0 && "byte reversal requires a byte-sized value");
+
+  const unsigned ByteCount = BitWidth / 8;
+  llvm::APInt Result(BitWidth, 0);
+  for (unsigned SourceByte = 0; SourceByte != ByteCount; ++SourceByte) {
+    llvm::APInt Byte = Value.lshr(SourceByte * 8).trunc(8).zext(BitWidth);
+    Result |= Byte.shl((ByteCount - SourceByte - 1) * 8);
+  }
+  return Result;
+}
+
 inline llvm::Constant *convertArrayConstant(CodeGenModule &CGM, QualType Ty,
                                             llvm::Constant *C) {
   const auto *AT = CGM.getContext().getAsConstantArrayType(Ty);
@@ -137,36 +150,6 @@ inline llvm::Constant *convertArrayConstant(CodeGenModule &CGM, QualType Ty,
   return llvm::ConstantArray::get(LLArray, Elements);
 }
 
-inline llvm::Constant *convertAtomicConstant(CodeGenModule &CGM,
-                                             const AtomicType *AT,
-                                             llvm::Constant *C) {
-  QualType ValueTy = AT->getValueType();
-  if (C->isNullValue() || llvm::isa<llvm::UndefValue>(C) ||
-      llvm::isa<llvm::PoisonValue>(C))
-    return C;
-
-  // Atomics with tail padding are emitted as { value, padding }. Convert the
-  // value representation and leave padding bytes in their normal state.
-  if (auto *ST = llvm::dyn_cast<llvm::StructType>(C->getType())) {
-    if (ST->getNumElements() == 0)
-      return C;
-
-    llvm::SmallVector<llvm::Constant *, 4> Elements;
-    Elements.reserve(ST->getNumElements());
-    for (unsigned I = 0; I != ST->getNumElements(); ++I) {
-      llvm::Constant *Element = getAggregateElement(C, I);
-      if (!Element)
-        return C;
-      Elements.push_back(I == 0 ? convertConstantForStorageOrder(
-                                      CGM, ValueTy, Element)
-                                : Element);
-    }
-    return llvm::ConstantStruct::get(ST, Elements);
-  }
-
-  return convertConstantForStorageOrder(CGM, ValueTy, C);
-}
-
 inline llvm::Constant *convertComplexConstant(CodeGenModule &CGM,
                                               const ComplexType *CT,
                                               llvm::Constant *C) {
@@ -189,17 +172,75 @@ inline llvm::Constant *convertComplexConstant(CodeGenModule &CGM,
   return llvm::ConstantStruct::get(ST, Elements);
 }
 
-inline llvm::APInt reverseConstantBytes(llvm::APInt Value) {
-  const unsigned BitWidth = Value.getBitWidth();
-  assert(BitWidth % 8 == 0 && "byte reversal requires a byte-sized value");
+inline llvm::Constant *convertPaddedFloatingConstant(
+    CodeGenModule &CGM, QualType Ty, llvm::ConstantFP *CFP) {
+  llvm::APInt Value = CFP->getValueAPF().bitcastToAPInt();
+  const unsigned ValueBits = Value.getBitWidth();
+  const unsigned StorageBits = CGM.getContext().getTypeSize(Ty);
+  if (StorageBits <= ValueBits)
+    return nullptr;
+  if (ValueBits % 8 != 0 || StorageBits % 8 != 0)
+    return nullptr;
 
-  const unsigned ByteCount = BitWidth / 8;
-  llvm::APInt Result(BitWidth, 0);
-  for (unsigned SourceByte = 0; SourceByte != ByteCount; ++SourceByte) {
-    llvm::APInt Byte = Value.lshr(SourceByte * 8).trunc(8).zext(BitWidth);
-    Result |= Byte.shl((ByteCount - SourceByte - 1) * 8);
+  // Place the semantic bits in their native object position, zeroing padding,
+  // then reverse the complete object. For x86_fp80 on x86-64 this reverses all
+  // 16 bytes, matching GCC's static object representation rather than merely
+  // applying bswap.i80 to the ten semantic bytes.
+  Value = Value.zext(StorageBits);
+  if (CGM.getDataLayout().isBigEndian())
+    Value <<= StorageBits - ValueBits;
+  Value = reverseConstantBytes(Value);
+  return llvm::ConstantInt::get(CGM.getLLVMContext(), Value);
+}
+
+inline llvm::Constant *convertAtomicConstant(CodeGenModule &CGM,
+                                             const AtomicType *AT,
+                                             llvm::Constant *C) {
+  QualType ValueTy = AT->getValueType();
+  if (C->isNullValue() || llvm::isa<llvm::UndefValue>(C) ||
+      llvm::isa<llvm::PoisonValue>(C))
+    return C;
+
+  // Complex values are two independently converted scalar components; never
+  // reverse the complete object and exchange the real and imaginary halves.
+  if (const auto *CT = ValueTy->getAs<ComplexType>()) {
+    if (auto *ST = llvm::dyn_cast<llvm::StructType>(C->getType())) {
+      if (ST->getNumElements() == 0)
+        return C;
+      llvm::Constant *Value = getAggregateElement(C, 0);
+      if (!Value)
+        return C;
+      llvm::SmallVector<llvm::Constant *, 4> Elements;
+      Elements.reserve(ST->getNumElements());
+      Elements.push_back(convertComplexConstant(CGM, CT, Value));
+      for (unsigned I = 1; I != ST->getNumElements(); ++I) {
+        llvm::Constant *Padding = getAggregateElement(C, I);
+        if (!Padding)
+          return C;
+        Elements.push_back(Padding);
+      }
+      return llvm::ConstantStruct::get(ST, Elements);
+    }
+    return convertComplexConstant(CGM, CT, C);
   }
-  return Result;
+
+  // Scalar atomic modes, including a padded floating mode, are one object for
+  // storage-order purposes. Fold the complete constant object to an integer so
+  // padding is included in the byte reversal.
+  QualType AtomicTy(AT, 0);
+  const unsigned StorageBits = CGM.getContext().getTypeSize(AtomicTy);
+  if (StorageBits > 8 && StorageBits % 8 == 0) {
+    llvm::IntegerType *StorageType =
+        llvm::IntegerType::get(CGM.getLLVMContext(), StorageBits);
+    if (auto *Folded = llvm::dyn_cast_if_present<llvm::ConstantInt>(
+            llvm::ConstantFoldLoadFromConst(
+                C, StorageType, llvm::APInt::getZero(32),
+                CGM.getDataLayout())))
+      return llvm::ConstantInt::get(
+          CGM.getLLVMContext(), reverseConstantBytes(Folded->getValue()));
+  }
+
+  return convertConstantForStorageOrder(CGM, ValueTy, C);
 }
 
 inline llvm::Constant *convertBitIntConstant(CodeGenModule &CGM, QualType Ty,
@@ -250,6 +291,10 @@ inline llvm::Constant *convertScalarConstant(CodeGenModule &CGM, QualType Ty,
   }
 
   if (auto *CFP = llvm::dyn_cast<llvm::ConstantFP>(C)) {
+    if (llvm::Constant *Padded =
+            convertPaddedFloatingConstant(CGM, Ty, CFP))
+      return Padded;
+
     llvm::APInt Value = CFP->getValueAPF().bitcastToAPInt();
     if (Value.getBitWidth() <= 8 || Value.getBitWidth() % 8 != 0)
       return C;
