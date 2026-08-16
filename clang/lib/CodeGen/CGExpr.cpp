@@ -65,58 +65,62 @@
 #include "ScalarStorageOrderBitCast.h"
 #include "ScalarStorageOrderCodeGen.h"
 
+// Activate the representation-aware casts only for the two
+// emitScalarByteSwap overloads. The previous implementation defined these
+// macros for the entire translation unit and replaced Builder.CreateBitCast
+// with a lambda expression, which preprocesses to invalid `Builder.([&]...)`
+// syntax. Replacements below begin with the original member name, preserving a
+// qualified call, and the macro stack brackets the exact source range.
+#pragma push_macro("getTypeSize")
+#undef getTypeSize
 #define getTypeSize(Type)                                                    \
   getTypeSize(::clang::CodeGen::scalar_storage_order_detail::                \
                   rememberScalarStorageOrderType(Type))
+#pragma push_macro("getTypeSize")
+#undef getTypeSize
 
-#define SSO_CREATE_BITCAST_2(Value, Type)                                    \
-  ([&]() {                                                                   \
-    llvm::Value *SSOValue = (Value);                                         \
-    llvm::Type *SSOType = (Type);                                            \
-    return CreateBitCast(                                                    \
-        SSOValue,                                                            \
-        ::clang::CodeGen::scalar_storage_order_detail::                      \
-            adjustScalarStorageOrderBitCastType(SSOValue, SSOType));         \
-  }())
-#define SSO_CREATE_BITCAST_3(Value, Type, Name)                              \
-  ([&]() {                                                                   \
-    llvm::Value *SSOValue = (Value);                                         \
-    llvm::Type *SSOType = (Type);                                            \
-    const llvm::Twine &SSOName = (Name);                                     \
-    return CreateBitCast(                                                    \
-        SSOValue,                                                            \
-        ::clang::CodeGen::scalar_storage_order_detail::                      \
-            adjustScalarStorageOrderBitCastType(SSOValue, SSOType),          \
-        SSOName);                                                            \
-  }())
-#define SSO_SELECT_CREATE_BITCAST(_1, _2, _3, Name, ...) Name
-#define CreateBitCast(...)                                                   \
-  SSO_SELECT_CREATE_BITCAST(__VA_ARGS__, SSO_CREATE_BITCAST_3,               \
-                            SSO_CREATE_BITCAST_2, SSO_CREATE_BITCAST_UNUSED)( \
-      __VA_ARGS__)
+#pragma push_macro("CreateBitCast")
+#undef CreateBitCast
+#define CreateBitCast(Value, Type, Name)                                     \
+  CreateBitCast(                                                             \
+      (Value),                                                               \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          adjustScalarStorageOrderBitCastType((Value), (Type)),              \
+      (Name))
+#pragma push_macro("CreateBitCast")
+#undef CreateBitCast
 
-#define SSO_CREATE_INT_CAST_3(Value, Type, Signed)                           \
-  CreateIntCast(Value, Type, Signed)
-#define SSO_CREATE_INT_CAST_4(Value, Type, Signed, Name)                     \
-  ([&]() {                                                                   \
-    llvm::Value *SSOValue = (Value);                                         \
-    llvm::Type *SSOType = (Type);                                            \
-    const bool SSOSigned = (Signed);                                         \
-    const llvm::Twine &SSOName = (Name);                                     \
-    return CreateIntCast(                                                    \
-        SSOValue,                                                            \
-        ::clang::CodeGen::scalar_storage_order_detail::                      \
-            adjustScalarStorageOrderIntCastType(SSOValue, SSOType, SSOName), \
-        ::clang::CodeGen::scalar_storage_order_detail::                      \
-            adjustScalarStorageOrderIntCastSigned(                           \
-                SSOValue, SSOType, SSOSigned, SSOName),                      \
-        SSOName);                                                            \
-  }())
-#define SSO_SELECT_CREATE_INT_CAST(_1, _2, _3, _4, Name, ...) Name
-#define CreateIntCast(...)                                                   \
-  SSO_SELECT_CREATE_INT_CAST(__VA_ARGS__, SSO_CREATE_INT_CAST_4,             \
-                             SSO_CREATE_INT_CAST_3,                          \
-                             SSO_CREATE_INT_CAST_UNUSED)(__VA_ARGS__)
+#pragma push_macro("CreateIntCast")
+#undef CreateIntCast
+#define CreateIntCast(Value, Type, Signed, Name)                             \
+  CreateIntCast(                                                             \
+      (Value),                                                               \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          adjustScalarStorageOrderIntCastType((Value), (Type), (Name)),      \
+      ::clang::CodeGen::scalar_storage_order_detail::                        \
+          adjustScalarStorageOrderIntCastSigned((Value), (Type), (Signed),   \
+                                                (Name)),                      \
+      (Name))
+#pragma push_macro("CreateIntCast")
+#undef CreateIntCast
+
+#pragma push_macro("emitScalarByteSwap")
+#undef emitScalarByteSwap
+#define emitScalarByteSwap                                                   \
+  _Pragma("pop_macro(\"getTypeSize\")")                                  \
+  _Pragma("pop_macro(\"CreateBitCast\")")                               \
+  _Pragma("pop_macro(\"CreateIntCast\")")                                \
+  _Pragma("pop_macro(\"emitScalarByteSwap\")")                           \
+      emitScalarByteSwap
+
+#pragma push_macro("getRangeForType")
+#undef getRangeForType
+#define getRangeForType                                                      \
+  _Pragma("pop_macro(\"getTypeSize\")")                                  \
+  _Pragma("pop_macro(\"CreateBitCast\")")                               \
+  _Pragma("pop_macro(\"CreateIntCast\")")                                \
+  _Pragma("pop_macro(\"getRangeForType\")")                              \
+      getRangeForType
 
 // EmitLValueForField's unique MakeBitfield call marks the start of the narrow
 // source range that needs typedef-aware field handling. In that range route
@@ -169,12 +173,3 @@
 #undef MakeBitfield
 #undef ScalarStorageOrderAttr
 #undef MakeAddrLValue
-#undef CreateIntCast
-#undef SSO_SELECT_CREATE_INT_CAST
-#undef SSO_CREATE_INT_CAST_4
-#undef SSO_CREATE_INT_CAST_3
-#undef CreateBitCast
-#undef SSO_SELECT_CREATE_BITCAST
-#undef SSO_CREATE_BITCAST_3
-#undef SSO_CREATE_BITCAST_2
-#undef getTypeSize
