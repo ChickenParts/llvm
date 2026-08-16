@@ -62,6 +62,7 @@
 #include <optional>
 #include <string>
 
+#include "ScalarStorageOrderAtomic.h"
 #include "ScalarStorageOrderBitCast.h"
 #include "ScalarStorageOrderCodeGen.h"
 
@@ -117,19 +118,24 @@ static llvm::Value *emitScalarStorageOrderLoad(
       llvm::IntegerType::get(CGF.getLLVMContext(), ValueBits);
 
   Address StorageAddress = Addr.withElementType(StorageType);
-  llvm::LoadInst *Load = CGF.Builder.CreateLoad(StorageAddress, Volatile,
-                                                "sso.padded.load");
-  if (Ty->isAtomicType())
-    Load->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
-
-  if (IsNontemporal) {
-    llvm::MDNode *Node = llvm::MDNode::get(
-        Load->getContext(), llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(1)));
-    Load->setMetadata(llvm::LLVMContext::MD_nontemporal, Node);
+  llvm::Value *Bits;
+  if (Ty->isAtomicType()) {
+    Bits = emitScalarStorageOrderAtomicLoadBits(
+        CGF, StorageAddress, StorageBits, Volatile, TBAAInfo,
+        IsNontemporal);
+  } else {
+    llvm::LoadInst *Load = CGF.Builder.CreateLoad(StorageAddress, Volatile,
+                                                  "sso.padded.load");
+    if (IsNontemporal) {
+      llvm::MDNode *Node = llvm::MDNode::get(
+          Load->getContext(),
+          llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(1)));
+      Load->setMetadata(llvm::LLVMContext::MD_nontemporal, Node);
+    }
+    CGF.CGM.DecorateInstructionWithTBAA(Load, TBAAInfo);
+    Bits = Load;
   }
-  CGF.CGM.DecorateInstructionWithTBAA(Load, TBAAInfo);
 
-  llvm::Value *Bits = Load;
   const uint64_t PaddingBits = StorageBits - ValueBits;
   // In a native object the x87-style value occupies the low integer bits on a
   // little-endian target and the high integer bits on a big-endian target.
@@ -149,7 +155,6 @@ static void emitScalarStorageOrderStore(
     CodeGenFunction &CGF, LValue LV, llvm::Value *Value, Address Addr,
     bool Volatile, QualType Ty, LValueBaseInfo BaseInfo,
     TBAAAccessInfo TBAAInfo, bool IsInit, bool IsNontemporal) {
-  (void)BaseInfo;
   if (!LV.isReverseScalarStorageOrder() ||
       !hasPaddedFloatingStorage(CGF, Ty, Value->getType())) {
     CGF.EmitStoreOfScalar(Value, Addr, Volatile, Ty, BaseInfo, TBAAInfo,
@@ -179,15 +184,21 @@ static void emitScalarStorageOrderStore(
     Bits = CGF.Builder.CreateShl(Bits, PaddingBits, "sso.padded.pad");
 
   Address StorageAddress = Addr.withElementType(StorageType);
+  if (Ty->isAtomicType() && !IsInit) {
+    emitScalarStorageOrderAtomicStoreBits(
+        CGF, StorageAddress, Bits, StorageBits, Volatile, TBAAInfo,
+        IsNontemporal);
+    return;
+  }
+
   llvm::StoreInst *Store =
       CGF.Builder.CreateStore(Bits, StorageAddress, Volatile);
-  if (Ty->isAtomicType() && !IsInit)
-    Store->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
   CGF.addInstToCurrentSourceAtom(Store, Bits);
 
   if (IsNontemporal) {
     llvm::MDNode *Node = llvm::MDNode::get(
-        Store->getContext(), llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(1)));
+        Store->getContext(),
+        llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(1)));
     Store->setMetadata(llvm::LLVMContext::MD_nontemporal, Node);
   }
   CGF.CGM.DecorateInstructionWithTBAA(Store, TBAAInfo);
