@@ -24,6 +24,7 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
 #include <cstdint>
+#include <utility>
 
 namespace clang::CodeGen::scalar_storage_order_detail {
 
@@ -94,9 +95,15 @@ inline llvm::Type *adjustScalarStorageOrderIntCastType(
 inline bool adjustScalarStorageOrderIntCastSigned(
     llvm::Value *Value, llvm::Type *DestTy, bool IsSigned,
     const llvm::Twine &Name) {
-  const QualType ValueType = pendingScalarStorageOrderType().ValueType;
-  if (!Value || !DestTy || ValueType.isNull() ||
-      Name.str() != "bswap.cast")
+  if (Name.str() != "bswap.cast")
+    return IsSigned;
+
+  // The pending QualType belongs to this one cast. Consuming it prevents a
+  // future bswap cast from inheriting signedness if control flow or a new
+  // overload changes the exact sequence of helper calls.
+  const QualType ValueType =
+      std::exchange(pendingScalarStorageOrderType().ValueType, QualType());
+  if (!Value || !DestTy || ValueType.isNull())
     return IsSigned;
 
   llvm::TypeSize SourceBits = Value->getType()->getPrimitiveSizeInBits();
