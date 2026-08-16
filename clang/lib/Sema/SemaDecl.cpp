@@ -157,10 +157,9 @@ inline const Expr *getScalarStorageOrderInitializer(const Expr *Init) {
     }
 
     // DesignatedInitUpdateExpr carries two semantically relevant pieces: a
-    // complete base value and an updater that overrides selected subobjects.
-    // Do not discard the base here. The recursive checker below must examine
-    // both halves so a relocatable pointer inherited from the base cannot evade
-    // the reverse-order static-initializer restriction.
+    // complete base value and an updater containing NoInitExpr placeholders for
+    // subobjects that retain the base. Leave it intact so the recursive merge
+    // below can distinguish inherited values from real overrides.
     break;
   }
   return Init;
@@ -176,6 +175,127 @@ inline const InitListExpr *getScalarStorageOrderInitList(const Expr *Init) {
   return ILE;
 }
 
+inline const Expr *findNonConstantScalarStorageOrderPointer(
+    Sema &S, QualType Type, const Expr *Init, bool InReverseRecord);
+
+inline const Expr *getScalarStorageOrderArrayElement(const InitListExpr *ILE,
+                                                     unsigned Index) {
+  if (!ILE)
+    return nullptr;
+  if (Index < ILE->getNumInits())
+    return ILE->getInit(Index);
+  return ILE->getArrayFiller();
+}
+
+/// Examine the final value of a DesignatedInitUpdateExpr rather than treating
+/// its base and updater as two independent initializers. A NoInitExpr in the
+/// updater preserves the corresponding base subobject; every other updater
+/// expression replaces it. This both catches inherited relocatable pointers and
+/// accepts a base pointer that is subsequently overridden with null.
+inline const Expr *findNonConstantScalarStorageOrderPointerAfterUpdate(
+    Sema &S, QualType Type, const Expr *Base, const Expr *Update,
+    bool InReverseRecord) {
+  Update = getScalarStorageOrderInitializer(Update);
+  if (!Update || isa<NoInitExpr>(Update))
+    return findNonConstantScalarStorageOrderPointer(S, Type, Base,
+                                                    InReverseRecord);
+  if (isa<ImplicitValueInitExpr>(Update))
+    return nullptr;
+
+  // A nested designated update already contains the exact base that its
+  // NoInitExpr entries refer to, so let the normal entry point merge it.
+  if (isa<DesignatedInitUpdateExpr>(Update))
+    return findNonConstantScalarStorageOrderPointer(S, Type, Update,
+                                                    InReverseRecord);
+
+  while (const auto *Atomic = Type->getAs<AtomicType>())
+    Type = Atomic->getValueType();
+
+  if (Type->isPointerType())
+    return findNonConstantScalarStorageOrderPointer(S, Type, Update,
+                                                    InReverseRecord);
+
+  if (const ArrayType *Array = S.Context.getAsArrayType(Type)) {
+    const InitListExpr *UpdateList = getScalarStorageOrderInitList(Update);
+    if (!UpdateList)
+      return findNonConstantScalarStorageOrderPointer(S, Type, Update,
+                                                      InReverseRecord);
+
+    const InitListExpr *BaseList = getScalarStorageOrderInitList(Base);
+    const unsigned NumExplicit =
+        std::max(BaseList ? BaseList->getNumInits() : 0U,
+                 UpdateList->getNumInits());
+    QualType ElementType = Array->getElementType();
+    for (unsigned I = 0; I != NumExplicit; ++I)
+      if (const Expr *Culprit =
+              findNonConstantScalarStorageOrderPointerAfterUpdate(
+                  S, ElementType,
+                  getScalarStorageOrderArrayElement(BaseList, I),
+                  getScalarStorageOrderArrayElement(UpdateList, I),
+                  InReverseRecord))
+        return Culprit;
+
+    // Fillers describe all remaining elements. Checking the merged filler once
+    // is sufficient regardless of the array bound.
+    return findNonConstantScalarStorageOrderPointerAfterUpdate(
+        S, ElementType, BaseList ? BaseList->getArrayFiller() : nullptr,
+        UpdateList->getArrayFiller(), InReverseRecord);
+  }
+
+  const RecordDecl *Record = getScalarStorageOrderRecord(S.Context, Type);
+  if (!Record)
+    return findNonConstantScalarStorageOrderPointer(S, Type, Update,
+                                                    InReverseRecord);
+
+  const InitListExpr *UpdateList = getScalarStorageOrderInitList(Update);
+  if (!UpdateList)
+    return findNonConstantScalarStorageOrderPointer(S, Type, Update,
+                                                    InReverseRecord);
+  const InitListExpr *BaseList = getScalarStorageOrderInitList(Base);
+  const bool ThisRecordIsReverse =
+      hasReverseScalarStorageOrder(S.Context, Type);
+
+  if (Record->isUnion()) {
+    const FieldDecl *UpdateField = UpdateList->getInitializedFieldInUnion();
+    if (!UpdateField || UpdateList->getNumInits() == 0 ||
+        isa<NoInitExpr>(UpdateList->getInit(0)))
+      return findNonConstantScalarStorageOrderPointer(S, Type, Base,
+                                                      InReverseRecord);
+
+    const Expr *BaseInit = nullptr;
+    if (BaseList && BaseList->getNumInits() != 0 &&
+        declaresSameEntity(BaseList->getInitializedFieldInUnion(),
+                           UpdateField))
+      BaseInit = BaseList->getInit(0);
+    return findNonConstantScalarStorageOrderPointerAfterUpdate(
+        S, UpdateField->getType(), BaseInit, UpdateList->getInit(0),
+        ThisRecordIsReverse);
+  }
+
+  unsigned ElementNo = 0;
+  for (const FieldDecl *Field : Record->fields()) {
+    if (Field->isUnnamedBitField())
+      continue;
+
+    const Expr *BaseInit =
+        BaseList && ElementNo < BaseList->getNumInits()
+            ? BaseList->getInit(ElementNo)
+            : nullptr;
+    const Expr *UpdateInit =
+        ElementNo < UpdateList->getNumInits()
+            ? UpdateList->getInit(ElementNo)
+            : nullptr;
+    ++ElementNo;
+
+    if (const Expr *Culprit =
+            findNonConstantScalarStorageOrderPointerAfterUpdate(
+                S, Field->getType(), BaseInit, UpdateInit,
+                ThisRecordIsReverse))
+      return Culprit;
+  }
+  return nullptr;
+}
+
 /// GCC deliberately leaves pointer fields in their native representation, but
 /// rejects a non-null relocatable pointer in a static initializer for an
 /// opposite-order aggregate. Such an initializer cannot be represented by its
@@ -189,13 +309,9 @@ inline const Expr *findNonConstantScalarStorageOrderPointer(
   if (!Init || isa<NoInitExpr>(Init) || isa<ImplicitValueInitExpr>(Init))
     return nullptr;
 
-  if (const auto *DIE = dyn_cast<DesignatedInitUpdateExpr>(Init)) {
-    if (const Expr *Culprit = findNonConstantScalarStorageOrderPointer(
-            S, Type, DIE->getBase(), InReverseRecord))
-      return Culprit;
-    return findNonConstantScalarStorageOrderPointer(
-        S, Type, DIE->getUpdater(), InReverseRecord);
-  }
+  if (const auto *DIE = dyn_cast<DesignatedInitUpdateExpr>(Init))
+    return findNonConstantScalarStorageOrderPointerAfterUpdate(
+        S, Type, DIE->getBase(), DIE->getUpdater(), InReverseRecord);
 
   while (const auto *Atomic = Type->getAs<AtomicType>())
     Type = Atomic->getValueType();
