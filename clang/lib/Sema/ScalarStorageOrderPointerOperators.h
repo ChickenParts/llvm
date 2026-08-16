@@ -53,21 +53,23 @@ inline QualType scalarStorageOrderConditionalConversions(
 } // namespace clang::scalar_storage_order_detail
 
 // Diagnose the original pointer types once, before CheckCompareOperands starts
-// canonicalizing and converting them. diagnoseDistinctPointerComparison is a
-// local helper defined earlier in SemaExpr.inc.
+// canonicalizing and converting them. The wrapped function receives Expr*
+// arguments, while the enclosing method still owns the original ExprResults
+// named LHS and RHS; use those results for typedef-preserving type recovery and
+// for diagnoseDistinctPointerComparison.
 #pragma push_macro("diagnoseTautologicalComparison")
 #undef diagnoseTautologicalComparison
-#define diagnoseTautologicalComparison(S, Loc, LHS, RHS, Opc)                \
+#define diagnoseTautologicalComparison(S, LocArg, LHSExpr, RHSExpr, OpcArg)   \
   _Pragma("pop_macro(\"diagnoseTautologicalComparison\")")              \
   (::clang::scalar_storage_order_detail::                                    \
            haveIncompatibleScalarStorageOrderPointerTargets(                 \
-               (S).Context, (LHS).get()->getType(),                           \
-               (RHS).get()->getType())                                       \
-       ? (diagnoseDistinctPointerComparison((S), (Loc), (LHS), (RHS),        \
+               (S).Context, LHS.get()->getType(), RHS.get()->getType())       \
+       ? (diagnoseDistinctPointerComparison((S), (LocArg), LHS, RHS,          \
                                              /*IsError=*/false),               \
           void())                                                            \
        : void(),                                                             \
-   diagnoseTautologicalComparison((S), (Loc), (LHS), (RHS), (Opc)))
+   diagnoseTautologicalComparison((S), (LocArg), (LHSExpr), (RHSExpr),       \
+                                  (OpcArg)))
 #pragma push_macro("diagnoseTautologicalComparison")
 #undef diagnoseTautologicalComparison
 
