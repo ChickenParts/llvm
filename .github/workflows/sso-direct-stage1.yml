@@ -1,0 +1,79 @@
+name: Direct scalar storage order integration stage 1
+
+on:
+  push:
+    branches:
+      - feature/scalar-storage-order-direct-integration
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sso-direct-stage1
+  cancel-in-progress: true
+
+jobs:
+  integrate-build-test-commit:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      - name: Fold wrapper pairs into ordinary sources
+        run: |
+          set -euxo pipefail
+          python3 utils/scalar-storage-order/fold-small-wrappers.py
+          python3 utils/scalar-storage-order/fold-direct-stage1.py
+          git diff --check
+          test -z "$(find clang -type f \( \
+            -name 'ReleaseNotesBase.rst' -o \
+            -name 'AttrDocsBase.td' -o \
+            -name 'DiagnosticDriverKindsBase.td' -o \
+            -name 'DiagnosticSemaKindsBase.td' -o \
+            -name 'LangOptionsBase.def' -o \
+            -name 'LangOptionsBase.h' -o \
+            -name 'OptionsBase.td' -o \
+            -name 'ParsePragma.inc' -o \
+            -name 'ParsedAttr.inc' -o \
+            -name 'Clang.inc' \
+          \) -print -quit)"
+          ! grep -R -n -E 'ParsePragma\.inc|ParsedAttr\.inc|ToolChains/Clang\.inc' \
+            clang/lib/Parse/ParsePragma.cpp \
+            clang/lib/Sema/ParsedAttr.cpp \
+            clang/lib/Driver/ToolChains/Clang.cpp
+
+      - name: Configure assertions build
+        run: >-
+          cmake -G Ninja -S llvm -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DLLVM_ENABLE_ASSERTIONS=ON
+          -DLLVM_ENABLE_PROJECTS=clang
+          -DLLVM_TARGETS_TO_BUILD='X86;PowerPC'
+          -DLLVM_INCLUDE_TESTS=ON
+
+      - name: Build Clang and test tools
+        run: ninja -C build clang FileCheck llvm-dwarfdump llvm-readobj llvm-objdump
+
+      - name: Run scalar storage order tests
+        run: |
+          set -euxo pipefail
+          mapfile -t tests < <(find clang/test -type f \( -iname '*scalar-storage-order*' -o -iname '*scalar_storage_order*' -o -iname '*fsso-struct*' \) | sort)
+          printf 'Running %d scalar-storage-order tests\n' "${#tests[@]}"
+          build/bin/llvm-lit -sv "${tests[@]}"
+
+      - name: Commit validated direct integration
+        run: |
+          set -euxo pipefail
+          rm -f .github/workflows/sso-direct-stage1.yml
+          rm -f .github/workflows/sso-fold-small-wrappers.yml
+          rm -f utils/scalar-storage-order/fold-small-wrappers.py
+          rm -f utils/scalar-storage-order/fold-direct-stage1.py
+          rmdir --ignore-fail-on-non-empty utils/scalar-storage-order || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m '[clang] Fold scalar storage order wrappers into normal sources'
+          git push origin HEAD:feature/scalar-storage-order-direct-integration
