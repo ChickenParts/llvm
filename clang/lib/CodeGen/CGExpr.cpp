@@ -8,9 +8,9 @@
 //
 // The preserved implementation is in CGExpr.inc. Include all dependencies
 // before narrowly interposing on the casts and lvalue construction used by
-// scalar_storage_order. Padded floating-point values use their fixed-width SSA
-// representation, while padded _BitInt values retain and correctly extend to
-// their complete storage mode.
+// scalar_storage_order. Padded floating-point values are loaded and stored
+// through their complete object representation, while padded _BitInt values
+// retain and correctly extend to their complete scalar storage mode.
 //
 //===----------------------------------------------------------------------===//
 
@@ -65,12 +65,140 @@
 #include "ScalarStorageOrderBitCast.h"
 #include "ScalarStorageOrderCodeGen.h"
 
+namespace clang::CodeGen::scalar_storage_order_detail {
+
+static QualType getUnqualifiedScalarStorageType(QualType Ty) {
+  if (const auto *Atomic = Ty->getAs<AtomicType>())
+    Ty = Atomic->getValueType();
+  return Ty;
+}
+
+static bool hasPaddedFloatingStorage(CodeGenFunction &CGF, QualType Ty,
+                                     llvm::Type *ValueType) {
+  Ty = getUnqualifiedScalarStorageType(Ty);
+  if (!Ty->isRealFloatingType() || !ValueType ||
+      !ValueType->isFloatingPointTy())
+    return false;
+
+  llvm::TypeSize ValueSize = ValueType->getPrimitiveSizeInBits();
+  if (ValueSize.isScalable())
+    return false;
+
+  const uint64_t ValueBits = ValueSize.getFixedValue();
+  const uint64_t StorageBits = CGF.getContext().getTypeSize(Ty);
+  return ValueBits != 0 && ValueBits % 8 == 0 && StorageBits % 8 == 0 &&
+         StorageBits > ValueBits;
+}
+
+/// Load the complete reversed object representation of a padded floating type.
+/// Return the still-byte-reversed SSA-width value; the preserved lvalue wrapper
+/// immediately applies emitScalarByteSwap to obtain the logical value.
+static llvm::Value *emitScalarStorageOrderLoad(
+    CodeGenFunction &CGF, LValue LV, SourceLocation Loc, Address Addr,
+    bool Volatile, QualType Ty, LValueBaseInfo BaseInfo,
+    TBAAAccessInfo TBAAInfo, bool IsNontemporal) {
+  llvm::Type *ValueType = CGF.ConvertType(getUnqualifiedScalarStorageType(Ty));
+  if (!LV.isReverseScalarStorageOrder() ||
+      !hasPaddedFloatingStorage(CGF, Ty, ValueType))
+    return CGF.EmitLoadOfScalar(Addr, Volatile, Ty, Loc, BaseInfo, TBAAInfo,
+                                IsNontemporal);
+
+  if (auto *GV = llvm::dyn_cast<llvm::GlobalValue>(Addr.getBasePointer()))
+    if (GV->isThreadLocal())
+      Addr = Addr.withPointer(CGF.Builder.CreateThreadLocalAddress(GV),
+                              NotKnownNonNull);
+
+  const uint64_t StorageBits = CGF.getContext().getTypeSize(Ty);
+  const uint64_t ValueBits =
+      ValueType->getPrimitiveSizeInBits().getFixedValue();
+  llvm::IntegerType *StorageType =
+      llvm::IntegerType::get(CGF.getLLVMContext(), StorageBits);
+  llvm::IntegerType *ValueIntegerType =
+      llvm::IntegerType::get(CGF.getLLVMContext(), ValueBits);
+
+  Address StorageAddress = Addr.withElementType(StorageType);
+  llvm::LoadInst *Load = CGF.Builder.CreateLoad(StorageAddress, Volatile,
+                                                "sso.padded.load");
+  if (Ty->isAtomicType())
+    Load->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+
+  if (IsNontemporal) {
+    llvm::MDNode *Node = llvm::MDNode::get(
+        Load->getContext(), llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(1)));
+    Load->setMetadata(llvm::LLVMContext::MD_nontemporal, Node);
+  }
+  CGF.CGM.DecorateInstructionWithTBAA(Load, TBAAInfo);
+
+  llvm::Value *Bits = Load;
+  const uint64_t PaddingBits = StorageBits - ValueBits;
+  // In a native object the x87-style value occupies the low integer bits on a
+  // little-endian target and the high integer bits on a big-endian target.
+  // Reversed storage exchanges those positions.
+  if (CGF.CGM.getDataLayout().isLittleEndian())
+    Bits = CGF.Builder.CreateLShr(Bits, PaddingBits, "sso.padded.unpad");
+  Bits = CGF.Builder.CreateTrunc(Bits, ValueIntegerType,
+                                 "sso.padded.value.bits");
+  return CGF.Builder.CreateBitCast(Bits, ValueType,
+                                   "sso.padded.value");
+}
+
+/// Store a padded floating value after the preserved wrapper has byte-swapped
+/// its SSA-width representation. Expand that value into the complete reversed
+/// object representation, including the ABI padding bytes.
+static void emitScalarStorageOrderStore(
+    CodeGenFunction &CGF, LValue LV, llvm::Value *Value, Address Addr,
+    bool Volatile, QualType Ty, LValueBaseInfo BaseInfo,
+    TBAAAccessInfo TBAAInfo, bool IsInit, bool IsNontemporal) {
+  (void)BaseInfo;
+  if (!LV.isReverseScalarStorageOrder() ||
+      !hasPaddedFloatingStorage(CGF, Ty, Value->getType())) {
+    CGF.EmitStoreOfScalar(Value, Addr, Volatile, Ty, BaseInfo, TBAAInfo,
+                          IsInit, IsNontemporal);
+    return;
+  }
+
+  if (auto *GV = llvm::dyn_cast<llvm::GlobalValue>(Addr.getBasePointer()))
+    if (GV->isThreadLocal())
+      Addr = Addr.withPointer(CGF.Builder.CreateThreadLocalAddress(GV),
+                              NotKnownNonNull);
+
+  const uint64_t StorageBits = CGF.getContext().getTypeSize(Ty);
+  const uint64_t ValueBits =
+      Value->getType()->getPrimitiveSizeInBits().getFixedValue();
+  const uint64_t PaddingBits = StorageBits - ValueBits;
+  llvm::IntegerType *StorageType =
+      llvm::IntegerType::get(CGF.getLLVMContext(), StorageBits);
+  llvm::IntegerType *ValueIntegerType =
+      llvm::IntegerType::get(CGF.getLLVMContext(), ValueBits);
+
+  llvm::Value *Bits =
+      CGF.Builder.CreateBitCast(Value, ValueIntegerType,
+                                "sso.padded.value.bits");
+  Bits = CGF.Builder.CreateZExt(Bits, StorageType, "sso.padded.extend");
+  if (CGF.CGM.getDataLayout().isLittleEndian())
+    Bits = CGF.Builder.CreateShl(Bits, PaddingBits, "sso.padded.pad");
+
+  Address StorageAddress = Addr.withElementType(StorageType);
+  llvm::StoreInst *Store =
+      CGF.Builder.CreateStore(Bits, StorageAddress, Volatile);
+  if (Ty->isAtomicType() && !IsInit)
+    Store->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+  CGF.addInstToCurrentSourceAtom(Store, Bits);
+
+  if (IsNontemporal) {
+    llvm::MDNode *Node = llvm::MDNode::get(
+        Store->getContext(), llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(1)));
+    Store->setMetadata(llvm::LLVMContext::MD_nontemporal, Node);
+  }
+  CGF.CGM.DecorateInstructionWithTBAA(Store, TBAAInfo);
+}
+
+} // namespace clang::CodeGen::scalar_storage_order_detail
+
 // Activate the representation-aware casts only for the two
-// emitScalarByteSwap overloads. The previous implementation defined these
-// macros for the entire translation unit and replaced Builder.CreateBitCast
-// with a lambda expression, which preprocesses to invalid `Builder.([&]...)`
-// syntax. Replacements below begin with the original member name, preserving a
-// qualified call, and the macro stack brackets the exact source range.
+// emitScalarByteSwap overloads. Replacements begin with the original member
+// name, preserving qualified Builder calls, and the macro stack brackets the
+// exact source range.
 #pragma push_macro("getTypeSize")
 #undef getTypeSize
 #define getTypeSize(Type)                                                    \
@@ -113,20 +241,84 @@
   _Pragma("pop_macro(\"emitScalarByteSwap\")")                           \
       emitScalarByteSwap
 
+// Interpose only the seven-argument address load inside the two-argument
+// simple-lvalue overload. Earlier address loads keep their normal path.
+#define SSO_LOAD_ADDRESS_CALL(...)                                           \
+  ::clang::CodeGen::scalar_storage_order_detail::emitScalarStorageOrderLoad( \
+      *this, lvalue, Loc, __VA_ARGS__)
+#pragma push_macro("SSO_LOAD_ADDRESS_CALL")
+#undef SSO_LOAD_ADDRESS_CALL
+#define SSO_LOAD_ADDRESS_CALL(...) EmitLoadOfScalar(__VA_ARGS__)
+
+#define SSO_LOAD_1(A) EmitLoadOfScalar(A)
+#define SSO_LOAD_2(A, B)                                                     \
+  _Pragma("pop_macro(\"SSO_LOAD_ADDRESS_CALL\")") EmitLoadOfScalar(A, B)
+#define SSO_LOAD_3(...) EmitLoadOfScalar(__VA_ARGS__)
+#define SSO_LOAD_4(...) EmitLoadOfScalar(__VA_ARGS__)
+#define SSO_LOAD_5(...) EmitLoadOfScalar(__VA_ARGS__)
+#define SSO_LOAD_6(...) EmitLoadOfScalar(__VA_ARGS__)
+#define SSO_LOAD_7(...) SSO_LOAD_ADDRESS_CALL(__VA_ARGS__)
+#define SSO_LOAD_8(...) EmitLoadOfScalar(__VA_ARGS__)
+#define SSO_SELECT_LOAD(_1, _2, _3, _4, _5, _6, _7, _8, Name, ...) Name
+#pragma push_macro("EmitLoadOfScalar")
+#undef EmitLoadOfScalar
+#define EmitLoadOfScalar(...)                                               \
+  SSO_SELECT_LOAD(__VA_ARGS__, SSO_LOAD_8, SSO_LOAD_7, SSO_LOAD_6,          \
+                  SSO_LOAD_5, SSO_LOAD_4, SSO_LOAD_3, SSO_LOAD_2,           \
+                  SSO_LOAD_1)(__VA_ARGS__)
+
 #pragma push_macro("getRangeForType")
 #undef getRangeForType
 #define getRangeForType                                                      \
   _Pragma("pop_macro(\"getTypeSize\")")                                  \
   _Pragma("pop_macro(\"CreateBitCast\")")                               \
   _Pragma("pop_macro(\"CreateIntCast\")")                                \
+  _Pragma("pop_macro(\"EmitLoadOfScalar\")")                            \
   _Pragma("pop_macro(\"getRangeForType\")")                              \
       getRangeForType
+
+// Before the simple-lvalue store overload, eight-argument calls retain the
+// ordinary address-store implementation. Entering the three-argument overload
+// switches the one final address-store call to the full-storage helper.
+#define SSO_STORE_ADDRESS_CALL(...) EmitStoreOfScalar(__VA_ARGS__)
+#pragma push_macro("SSO_STORE_ADDRESS_CALL")
+#undef SSO_STORE_ADDRESS_CALL
+#define SSO_STORE_ADDRESS_CALL(...)                                          \
+  ::clang::CodeGen::scalar_storage_order_detail::emitScalarStorageOrderStore(\
+      *this, lvalue, __VA_ARGS__)
+#pragma push_macro("SSO_STORE_ADDRESS_CALL")
+#undef SSO_STORE_ADDRESS_CALL
+#define SSO_STORE_ADDRESS_CALL(...) EmitStoreOfScalar(__VA_ARGS__)
+
+#define SSO_STORE_1(A) EmitStoreOfScalar(A)
+#define SSO_STORE_2(...) EmitStoreOfScalar(__VA_ARGS__)
+#define SSO_STORE_3(A, B, C)                                                 \
+  _Pragma("pop_macro(\"SSO_STORE_ADDRESS_CALL\")")                       \
+      EmitStoreOfScalar(A, B, C)
+#define SSO_STORE_4(...) EmitStoreOfScalar(__VA_ARGS__)
+#define SSO_STORE_5(...) EmitStoreOfScalar(__VA_ARGS__)
+#define SSO_STORE_6(...) EmitStoreOfScalar(__VA_ARGS__)
+#define SSO_STORE_7(...) EmitStoreOfScalar(__VA_ARGS__)
+#define SSO_STORE_8(...) SSO_STORE_ADDRESS_CALL(__VA_ARGS__)
+#define SSO_SELECT_STORE(_1, _2, _3, _4, _5, _6, _7, _8, Name, ...) Name
+#pragma push_macro("EmitStoreOfScalar")
+#undef EmitStoreOfScalar
+#define EmitStoreOfScalar(...)                                              \
+  SSO_SELECT_STORE(__VA_ARGS__, SSO_STORE_8, SSO_STORE_7, SSO_STORE_6,      \
+                   SSO_STORE_5, SSO_STORE_4, SSO_STORE_3, SSO_STORE_2,      \
+                   SSO_STORE_1)(__VA_ARGS__)
+
+#pragma push_macro("EmitLoadOfMatrixLValue")
+#undef EmitLoadOfMatrixLValue
+#define EmitLoadOfMatrixLValue                                               \
+  _Pragma("pop_macro(\"EmitStoreOfScalar\")")                            \
+  _Pragma("pop_macro(\"EmitLoadOfMatrixLValue\")")                       \
+      EmitLoadOfMatrixLValue
 
 // EmitLValueForField's unique MakeBitfield call marks the start of the narrow
 // source range that needs typedef-aware field handling. In that range route
 // both MakeAddrLValue calls through a distinct helper and hide the shared
-// RecordDecl attribute from the two legacy overwrite blocks. Restore both
-// identifiers at the following function definition.
+// RecordDecl attribute from the two legacy overwrite blocks.
 #pragma push_macro("MakeAddrLValue")
 #undef MakeAddrLValue
 #define MakeAddrLValue(...)                                                  \
@@ -169,6 +361,26 @@
 
 #include "CGExpr.inc"
 
+#undef SSO_SELECT_STORE
+#undef SSO_STORE_8
+#undef SSO_STORE_7
+#undef SSO_STORE_6
+#undef SSO_STORE_5
+#undef SSO_STORE_4
+#undef SSO_STORE_3
+#undef SSO_STORE_2
+#undef SSO_STORE_1
+#undef SSO_STORE_ADDRESS_CALL
+#undef SSO_SELECT_LOAD
+#undef SSO_LOAD_8
+#undef SSO_LOAD_7
+#undef SSO_LOAD_6
+#undef SSO_LOAD_5
+#undef SSO_LOAD_4
+#undef SSO_LOAD_3
+#undef SSO_LOAD_2
+#undef SSO_LOAD_1
+#undef SSO_LOAD_ADDRESS_CALL
 #undef EmitLValueForFieldInitialization
 #undef MakeBitfield
 #undef ScalarStorageOrderAttr
