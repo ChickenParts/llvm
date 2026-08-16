@@ -24,6 +24,36 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+      - name: Correct the two-occurrence raw-address anchor
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('utils/scalar-storage-order/apply-validated-source-fixes.py')
+          text = path.read_text()
+          old = '''replace_once(
+              "clang/lib/CodeGen/ScalarStorageOrderAtomic.h",
+              "Temp.emitRawPointer(CGF)",
+              "Temp.getPointer()",
+          )
+          replace_once(
+              "clang/lib/CodeGen/ScalarStorageOrderAtomic.h",
+              "Temp.emitRawPointer(CGF)",
+              "Temp.getPointer()",
+          )'''
+          new = '''atomic_path = "clang/lib/CodeGen/ScalarStorageOrderAtomic.h"
+          atomic_text = read(atomic_path)
+          atomic_old = "Temp.emitRawPointer(CGF)"
+          if atomic_text.count(atomic_old) != 2:
+              raise RuntimeError(
+                  f"{atomic_path}: expected two raw temporary pointers, "
+                  f"found {atomic_text.count(atomic_old)}"
+              )
+          write(atomic_path, atomic_text.replace(atomic_old, "Temp.getPointer()"))'''
+          if text.count(old) != 1:
+              raise RuntimeError('atomic replacement block did not match exactly once')
+          path.write_text(text.replace(old, new, 1))
+          PY
       - name: Apply validated replacements
         run: python3 utils/scalar-storage-order/apply-validated-source-fixes.py
       - name: Commit source changes and remove staging machinery
