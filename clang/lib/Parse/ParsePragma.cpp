@@ -9,9 +9,15 @@
 // Keep the main implementation in ParsePragma.inc. The narrowly scoped
 // registration hooks below install the scalar_storage_order handler under
 // GCC's canonical top-level spelling as well as the historical prefixed
-// spelling. GCC does not support either pragma spelling in C++, so leave the
-// handler unregistered there and let the ordinary unknown-pragma diagnostic
-// fire instead of silently applying a C-only layout extension.
+// spelling. GCC does not support either pragma spelling in C++, so both
+// registrations are absent while parsing C++.
+//
+// The macros deliberately expand back to the original member-call identifier.
+// A function-like macro is expanded even when its name follows `PP.`, so a
+// replacement beginning with a qualified free function would produce invalid
+// `PP.::namespace::function(...)` syntax. The comma-expression and argument
+// shims below preserve the original member call and perform the extra
+// registration work around it.
 //
 //===----------------------------------------------------------------------===//
 
@@ -25,52 +31,76 @@ inline bool isScalarStorageOrderHandler(StringRef Namespace,
          Handler->getName() == "scalar_storage_order";
 }
 
-inline void addPragmaHandler(Preprocessor &PP, PragmaHandler *Handler) {
-  PP.AddPragmaHandler(Handler);
-}
+inline void afterAddPragmaHandler(Preprocessor &, PragmaHandler *) {}
 
-inline void addPragmaHandler(Preprocessor &PP, StringRef Namespace,
-                             PragmaHandler *Handler) {
-  if (!isScalarStorageOrderHandler(Namespace, Handler)) {
-    PP.AddPragmaHandler(Namespace, Handler);
-    return;
-  }
-
-  if (PP.getLangOpts().CPlusPlus)
+inline void afterAddPragmaHandler(Preprocessor &PP, StringRef Namespace,
+                                  PragmaHandler *Handler) {
+  if (!isScalarStorageOrderHandler(Namespace, Handler))
     return;
 
-  PP.AddPragmaHandler(Namespace, Handler);
-  PP.AddPragmaHandler(Handler);
-}
-
-inline void removePragmaHandler(Preprocessor &PP, PragmaHandler *Handler) {
-  PP.RemovePragmaHandler(Handler);
-}
-
-inline void removePragmaHandler(Preprocessor &PP, StringRef Namespace,
-                                PragmaHandler *Handler) {
-  if (!isScalarStorageOrderHandler(Namespace, Handler)) {
+  if (PP.getLangOpts().CPlusPlus) {
+    // The preserved implementation has just installed the compatibility
+    // spelling. Remove it immediately so both spellings receive Clang's normal
+    // unknown-pragma diagnostic in C++.
     PP.RemovePragmaHandler(Namespace, Handler);
     return;
   }
 
-  if (PP.getLangOpts().CPlusPlus)
-    return;
+  // In C and Objective-C, retain the existing `GCC` registration and add GCC's
+  // canonical top-level spelling.
+  PP.AddPragmaHandler(Handler);
+}
 
-  PP.RemovePragmaHandler(Handler);
-  PP.RemovePragmaHandler(Namespace, Handler);
+inline PragmaHandler *prepareRemovePragmaHandler(Preprocessor &,
+                                                 PragmaHandler *Handler) {
+  return Handler;
+}
+
+inline StringRef prepareRemovePragmaHandler(Preprocessor &PP,
+                                            StringRef Namespace,
+                                            PragmaHandler *Handler) {
+  if (!isScalarStorageOrderHandler(Namespace, Handler))
+    return Namespace;
+
+  if (PP.getLangOpts().CPlusPlus) {
+    // initializePragmaHandlers removed this registration after installing it.
+    // Reinstall it just long enough for the preserved reset path to remove it
+    // normally, keeping Preprocessor's handler bookkeeping balanced.
+    PP.AddPragmaHandler(Namespace, Handler);
+  } else {
+    // Remove the additional canonical registration before the preserved reset
+    // path removes the existing compatibility registration.
+    PP.RemovePragmaHandler(Handler);
+  }
+  return Namespace;
 }
 
 } // namespace clang::scalar_storage_order_pragma_detail
 
 #define AddPragmaHandler(...)                                                \
-  ::clang::scalar_storage_order_pragma_detail::addPragmaHandler(PP,          \
-                                                                  __VA_ARGS__)
+  AddPragmaHandler(__VA_ARGS__),                                             \
+      ::clang::scalar_storage_order_pragma_detail::afterAddPragmaHandler(    \
+          PP, __VA_ARGS__)
+
+#define SSO_REMOVE_PRAGMA_HANDLER_1(Handler)                                 \
+  RemovePragmaHandler(                                                       \
+      ::clang::scalar_storage_order_pragma_detail::                          \
+          prepareRemovePragmaHandler(PP, Handler))
+#define SSO_REMOVE_PRAGMA_HANDLER_2(Namespace, Handler)                      \
+  RemovePragmaHandler(                                                       \
+      ::clang::scalar_storage_order_pragma_detail::                          \
+          prepareRemovePragmaHandler(PP, Namespace, Handler),                \
+      Handler)
+#define SSO_SELECT_REMOVE_PRAGMA_HANDLER(_1, _2, Name, ...) Name
 #define RemovePragmaHandler(...)                                             \
-  ::clang::scalar_storage_order_pragma_detail::removePragmaHandler(          \
-      PP, __VA_ARGS__)
+  SSO_SELECT_REMOVE_PRAGMA_HANDLER(__VA_ARGS__,                              \
+                                   SSO_REMOVE_PRAGMA_HANDLER_2,               \
+                                   SSO_REMOVE_PRAGMA_HANDLER_1)(__VA_ARGS__)
 
 #include "ParsePragma.inc"
 
 #undef RemovePragmaHandler
+#undef SSO_SELECT_REMOVE_PRAGMA_HANDLER
+#undef SSO_REMOVE_PRAGMA_HANDLER_2
+#undef SSO_REMOVE_PRAGMA_HANDLER_1
 #undef AddPragmaHandler
