@@ -7,9 +7,9 @@
 //===----------------------------------------------------------------------===//
 //
 // The main implementation remains in CGExprComplex.inc. The narrowly scoped
-// aliases below route its four complex-memory operations through the shared
-// scalar-storage-order conversion helpers. All headers are included first so
-// the aliases cannot affect declarations in those headers.
+// aliases below route its complex-memory operations through the shared
+// scalar-storage-order conversion helpers and route reverse-order atomic complex
+// compound assignments through CodeGenFunction::EmitAtomicUpdate.
 //
 //===----------------------------------------------------------------------===//
 
@@ -44,8 +44,54 @@
           CGF, (LV), (Value)),                                                \
       (LV), (IsInit))
 
+// EmitCompoundAssignLValue computes PromotionTypeLHS immediately before its
+// first LHSTy->isAnyComplexType() branch. Keep the method name untouched for all
+// earlier occurrences, then expose a one-shot replacement at that declaration.
+// The replacement emits the reverse-order atomic complex case and reconstructs
+// the original branch for every other complex lvalue.
+#pragma push_macro("isAnyComplexType")
+#undef isAnyComplexType
+#define isAnyComplexType()                                                    \
+  _Pragma("pop_macro(\"isAnyComplexType\")")                             \
+  isAnyComplexType()) {                                                       \
+    if (E->getLHS()->getType()->isAtomicType() &&                            \
+        LHS.isReverseScalarStorageOrder()) {                                  \
+      ComplexPairTy Stored;                                                   \
+      CGF.EmitAtomicUpdate(                                                   \
+          LHS, llvm::AtomicOrdering::SequentiallyConsistent,                  \
+          [&](RValue OldValue) -> RValue {                                    \
+            ComplexPairTy Old = OldValue.getComplexVal();                     \
+            if (!PromotionTypeLHS.isNull())                                   \
+              OpInfo.LHS = EmitComplexToComplexCast(                          \
+                  Old, LHSTy, PromotionTypeLHS, Loc);                         \
+            else                                                              \
+              OpInfo.LHS =                                                    \
+                  EmitComplexToComplexCast(Old, LHSTy, OpInfo.Ty, Loc);       \
+                                                                            \
+            ComplexPairTy Result = (this->*Func)(OpInfo);                    \
+            Stored =                                                         \
+                EmitComplexToComplexCast(Result, OpInfo.Ty, LHSTy, Loc);      \
+            return RValue::getComplex(Stored);                                \
+          },                                                                  \
+          LHS.isVolatileQualified());                                         \
+      Val = RValue::getComplex(Stored);                                       \
+      return LHS;                                                             \
+    }                                                                         \
+  }                                                                           \
+  if (LHSTy->isAnyComplexType()
+#pragma push_macro("isAnyComplexType")
+#undef isAnyComplexType
+
+#pragma push_macro("PromotionTypeLHS")
+#undef PromotionTypeLHS
+#define PromotionTypeLHS                                                      \
+  _Pragma("pop_macro(\"isAnyComplexType\")")                             \
+  _Pragma("pop_macro(\"PromotionTypeLHS\")") PromotionTypeLHS
+
 #include "CGExprComplex.inc"
 
+#undef PromotionTypeLHS
+#undef isAnyComplexType
 #undef EmitAtomicStore
 #undef EmitAtomicLoad
 #undef CreateStore
