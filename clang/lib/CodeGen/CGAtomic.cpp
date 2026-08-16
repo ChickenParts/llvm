@@ -126,8 +126,11 @@ ScalarStorageOrderAtomicInfo::ScalarStorageOrderAtomicInfo(
   else
     ValueType = AtomicType;
 
+  // Scalar and complex reverse-order objects can both be decoded through an
+  // LValue and re-encoded into their complete raw object representation.
+  // Aggregate atomics retain Clang's ordinary lowering.
   Reverse = LValue.isSimple() && LValue.isReverseScalarStorageOrder() &&
-            CGF.getEvaluationKind(ValueType) == TEK_Scalar;
+            CGF.getEvaluationKind(ValueType) != TEK_Aggregate;
 
   RawLValue.setReverseScalarStorageOrder(false);
   Legacy = std::make_unique<AtomicInfo>(CGF, RawLValue);
