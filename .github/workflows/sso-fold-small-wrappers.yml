@@ -1,0 +1,62 @@
+name: Fold scalar storage order small wrappers
+
+on:
+  push:
+    branches:
+      - feature/scalar-storage-order-cleanup
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sso-fold-small-wrappers
+  cancel-in-progress: true
+
+jobs:
+  fold-build-test-commit:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      - name: Fold wrapper pairs
+        run: |
+          set -euxo pipefail
+          python3 utils/scalar-storage-order/fold-small-wrappers.py
+          git diff --check
+          test -z "$(find clang -type f \( -name 'ReleaseNotesBase.rst' -o -name 'AttrDocsBase.td' -o -name 'DiagnosticDriverKindsBase.td' -o -name 'DiagnosticSemaKindsBase.td' -o -name 'LangOptionsBase.def' -o -name 'LangOptionsBase.h' -o -name 'OptionsBase.td' \) -print -quit)"
+          ! grep -R -n -E 'ReleaseNotesBase|AttrDocsBase|DiagnosticDriverKindsBase|DiagnosticSemaKindsBase|LangOptionsBase\.(def|h)|OptionsBase\.td' \
+            clang/docs/ReleaseNotes.rst clang/include/clang/Basic clang/include/clang/Options
+
+      - name: Configure assertions build
+        run: >-
+          cmake -G Ninja -S llvm -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DLLVM_ENABLE_ASSERTIONS=ON
+          -DLLVM_ENABLE_PROJECTS=clang
+          -DLLVM_TARGETS_TO_BUILD='X86;PowerPC'
+          -DLLVM_INCLUDE_TESTS=ON
+
+      - name: Build Clang and test tools
+        run: ninja -C build clang FileCheck llvm-dwarfdump llvm-readobj llvm-objdump
+
+      - name: Run scalar storage order tests
+        run: |
+          set -euxo pipefail
+          mapfile -t tests < <(find clang/test -type f \( -iname '*scalar-storage-order*' -o -iname '*scalar_storage_order*' -o -iname '*fsso-struct*' \) | sort)
+          build/bin/llvm-lit -sv "${tests[@]}"
+
+      - name: Commit validated cleanup directly
+        run: |
+          set -euxo pipefail
+          rm -f .github/workflows/sso-fold-small-wrappers.yml
+          rm -f utils/scalar-storage-order/fold-small-wrappers.py
+          rmdir --ignore-fail-on-non-empty utils/scalar-storage-order || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m '[clang] Fold scalar storage order table and docs wrappers'
+          git push origin HEAD:feature/scalar-storage-order-cleanup
