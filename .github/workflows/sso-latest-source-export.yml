@@ -1,0 +1,87 @@
+name: Latest scalar storage order source export
+
+on:
+  push:
+    branches:
+      - feature/scalar-storage-order-latest-export
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 60
+      - name: Collect scalar storage order sources
+        run: |
+          set -euxo pipefail
+          mkdir -p export
+          paths=(
+            clang/include/clang/AST/ScalarStorageOrder.h
+            clang/include/clang/Basic/Attr.td
+            clang/include/clang/Basic/AttrDocs.td
+            clang/include/clang/Basic/AttrDocsBase.td
+            clang/include/clang/Basic/DiagnosticDriverKinds.td
+            clang/include/clang/Basic/DiagnosticDriverKindsBase.td
+            clang/include/clang/Basic/DiagnosticSemaKinds.td
+            clang/include/clang/Basic/DiagnosticSemaKindsBase.td
+            clang/include/clang/Basic/LangOptions.def
+            clang/include/clang/Basic/LangOptionsBase.def
+            clang/include/clang/Basic/LangOptions.h
+            clang/include/clang/Basic/LangOptionsBase.h
+            clang/include/clang/Options/Options.td
+            clang/include/clang/Options/OptionsBase.td
+            clang/lib/CodeGen/CGAtomic.cpp
+            clang/lib/CodeGen/CGAtomic.inc
+            clang/lib/CodeGen/CGDebugInfo.cpp
+            clang/lib/CodeGen/CGDebugInfo.inc
+            clang/lib/CodeGen/CGExpr.cpp
+            clang/lib/CodeGen/CGExpr.inc
+            clang/lib/CodeGen/CGExprComplex.cpp
+            clang/lib/CodeGen/CGExprComplex.inc
+            clang/lib/CodeGen/CGExprConstant.cpp
+            clang/lib/CodeGen/CGExprConstant.inc
+            clang/lib/CodeGen/CodeGenFunction.h
+            clang/lib/CodeGen/ScalarStorageOrderAtomic.h
+            clang/lib/CodeGen/ScalarStorageOrderBitCast.h
+            clang/lib/CodeGen/ScalarStorageOrderCodeGen.h
+            clang/lib/CodeGen/ScalarStorageOrderComplex.h
+            clang/lib/CodeGen/ScalarStorageOrderConstant.h
+            clang/lib/Driver/ToolChains/Clang.cpp
+            clang/lib/Driver/ToolChains/Clang.inc
+            clang/lib/Parse/ParsePragma.cpp
+            clang/lib/Parse/ParsePragma.inc
+            clang/lib/Sema/ParsedAttr.cpp
+            clang/lib/Sema/ParsedAttr.inc
+            clang/lib/Sema/ScalarStorageOrderSema.h
+            clang/lib/Sema/SemaDecl.cpp
+            clang/lib/Sema/SemaDecl.inc
+            clang/lib/Sema/SemaExpr.cpp
+            clang/lib/Sema/SemaExpr.inc
+            clang/docs/ReleaseNotes.rst
+            clang/docs/ReleaseNotesBase.rst
+          )
+          for path in "${paths[@]}"; do
+            if test -e "$path"; then
+              mkdir -p "export/$(dirname "$path")"
+              cp -a "$path" "export/$path"
+            fi
+          done
+          find clang/test -type f \( -iname '*scalar-storage-order*' -o -iname '*scalar_storage_order*' -o -iname '*fsso-struct*' \) -print0 |
+            while IFS= read -r -d '' path; do
+              mkdir -p "export/$(dirname "$path")"
+              cp -a "$path" "export/$path"
+            done
+          git log --oneline --decorate --reverse 1b8db068ed27351a00d71e511e55bb5ce88ac893..HEAD > export/SCALAR_STORAGE_ORDER_HISTORY.txt
+          git diff --stat 1b8db068ed27351a00d71e511e55bb5ce88ac893..HEAD > export/SCALAR_STORAGE_ORDER_STAT.txt
+          git diff --binary 1b8db068ed27351a00d71e511e55bb5ce88ac893..HEAD > export/SCALAR_STORAGE_ORDER.patch
+          tar -C export -czf scalar-storage-order-latest-source.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scalar-storage-order-latest-source
+          path: scalar-storage-order-latest-source.tar.gz
+          if-no-files-found: error
+          retention-days: 3
