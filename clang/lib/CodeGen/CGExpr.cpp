@@ -91,6 +91,50 @@ static bool hasPaddedFloatingStorage(CodeGenFunction &CGF, QualType Ty,
          StorageBits > ValueBits;
 }
 
+static bool needsLogicalRangeCheck(CodeGenFunction &CGF, QualType Ty) {
+  Ty = getUnqualifiedScalarStorageType(Ty);
+  const bool IsBool =
+      Ty->hasBooleanRepresentation() && !Ty->isVectorType();
+  return (IsBool && CGF.SanOpts.has(SanitizerKind::Bool)) ||
+         (Ty->isEnumeralType() && CGF.SanOpts.has(SanitizerKind::Enum));
+}
+
+static void emitLogicalRangeCheck(CodeGenFunction &CGF, llvm::Value *Raw,
+                                  QualType Ty, SourceLocation Loc) {
+  if (!needsLogicalRangeCheck(CGF, Ty))
+    return;
+  llvm::Value *Logical = CGF.emitScalarByteSwap(Raw, Ty);
+  CGF.EmitScalarRangeCheck(Logical, getUnqualifiedScalarStorageType(Ty), Loc);
+}
+
+/// Load a reverse-order non-padded scalar without attaching range information
+/// to its encoded memory representation. Bool/enum sanitizers are evaluated on
+/// a decoded logical value; the preserved simple-lvalue wrapper performs the
+/// final decode returned to the caller.
+static llvm::Value *emitReverseScalarStorageOrderLoad(
+    CodeGenFunction &CGF, Address Addr, bool Volatile, QualType Ty,
+    SourceLocation Loc, TBAAAccessInfo TBAAInfo, bool IsNontemporal) {
+  if (auto *GV = llvm::dyn_cast<llvm::GlobalValue>(Addr.getBasePointer()))
+    if (GV->isThreadLocal())
+      Addr = Addr.withPointer(CGF.Builder.CreateThreadLocalAddress(GV),
+                              NotKnownNonNull);
+
+  Addr = Addr.withElementType(CGF.ConvertTypeForMem(Ty));
+  llvm::LoadInst *Load =
+      CGF.Builder.CreateLoad(Addr, Volatile, "sso.raw.load");
+  if (IsNontemporal) {
+    llvm::MDNode *Node = llvm::MDNode::get(
+        Load->getContext(),
+        llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(1)));
+    Load->setMetadata(llvm::LLVMContext::MD_nontemporal, Node);
+  }
+  CGF.CGM.DecorateInstructionWithTBAA(Load, TBAAInfo);
+
+  llvm::Value *Raw = CGF.EmitFromMemory(Load, Ty);
+  emitLogicalRangeCheck(CGF, Raw, Ty, Loc);
+  return Raw;
+}
+
 /// Load the complete reversed object representation of a padded floating type.
 /// Return the still-byte-reversed SSA-width value; the preserved lvalue wrapper
 /// immediately applies emitScalarByteSwap to obtain the logical value.
@@ -99,10 +143,21 @@ static llvm::Value *emitScalarStorageOrderLoad(
     bool Volatile, QualType Ty, LValueBaseInfo BaseInfo,
     TBAAAccessInfo TBAAInfo, bool IsNontemporal) {
   llvm::Type *ValueType = CGF.ConvertType(getUnqualifiedScalarStorageType(Ty));
-  if (!LV.isReverseScalarStorageOrder() ||
-      !hasPaddedFloatingStorage(CGF, Ty, ValueType))
+  if (!LV.isReverseScalarStorageOrder())
     return CGF.EmitLoadOfScalar(Addr, Volatile, Ty, Loc, BaseInfo, TBAAInfo,
                                 IsNontemporal);
+
+  if (!hasPaddedFloatingStorage(CGF, Ty, ValueType)) {
+    if (Ty->isAtomicType()) {
+      llvm::Value *Raw =
+          CGF.EmitLoadOfScalar(Addr, Volatile, Ty, Loc, BaseInfo, TBAAInfo,
+                               IsNontemporal);
+      emitLogicalRangeCheck(CGF, Raw, Ty, Loc);
+      return Raw;
+    }
+    return emitReverseScalarStorageOrderLoad(CGF, Addr, Volatile, Ty, Loc,
+                                             TBAAInfo, IsNontemporal);
+  }
 
   if (auto *GV = llvm::dyn_cast<llvm::GlobalValue>(Addr.getBasePointer()))
     if (GV->isThreadLocal())
