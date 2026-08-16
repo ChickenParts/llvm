@@ -156,11 +156,11 @@ inline const Expr *getScalarStorageOrderInitializer(const Expr *Init) {
       continue;
     }
 
-    if (const auto *DIE = dyn_cast<DesignatedInitUpdateExpr>(Init)) {
-      Init = DIE->getUpdater();
-      continue;
-    }
-
+    // DesignatedInitUpdateExpr carries two semantically relevant pieces: a
+    // complete base value and an updater that overrides selected subobjects.
+    // Do not discard the base here. The recursive checker below must examine
+    // both halves so a relocatable pointer inherited from the base cannot evade
+    // the reverse-order static-initializer restriction.
     break;
   }
   return Init;
@@ -188,6 +188,14 @@ inline const Expr *findNonConstantScalarStorageOrderPointer(
   Init = getScalarStorageOrderInitializer(Init);
   if (!Init || isa<NoInitExpr>(Init) || isa<ImplicitValueInitExpr>(Init))
     return nullptr;
+
+  if (const auto *DIE = dyn_cast<DesignatedInitUpdateExpr>(Init)) {
+    if (const Expr *Culprit = findNonConstantScalarStorageOrderPointer(
+            S, Type, DIE->getBase(), InReverseRecord))
+      return Culprit;
+    return findNonConstantScalarStorageOrderPointer(
+        S, Type, DIE->getUpdater(), InReverseRecord);
+  }
 
   while (const auto *Atomic = Type->getAs<AtomicType>())
     Type = Atomic->getValueType();
