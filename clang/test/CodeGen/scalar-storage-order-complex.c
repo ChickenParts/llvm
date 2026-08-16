@@ -6,6 +6,8 @@ typedef int _Complex cint;
 struct __attribute__((scalar_storage_order("big-endian"))) S {
   cfloat f;
   cint i;
+  volatile cfloat vf;
+  _Atomic(cint) ai;
 };
 
 // A complex object consists of two scalar components. Reverse scalar storage
@@ -43,3 +45,33 @@ cint load_integer_complex(struct S *s) { return s->i; }
 // CHECK: store i32
 // CHECK: ret void
 void store_integer_complex(struct S *s, cint value) { s->i = value; }
+
+// CHECK-LABEL: define{{.*}} @load_volatile_complex(
+// CHECK: load volatile float
+// CHECK: load volatile float
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: ret
+cfloat load_volatile_complex(struct S *s) { return s->vf; }
+
+// CHECK-LABEL: define{{.*}} @store_volatile_complex(
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: store volatile float
+// CHECK: store volatile float
+// CHECK: ret void
+void store_volatile_complex(struct S *s, cfloat value) { s->vf = value; }
+
+// CHECK-LABEL: define{{.*}} @load_atomic_complex(
+// CHECK: load atomic i64
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: ret
+cint load_atomic_complex(struct S *s) { return s->ai; }
+
+// CHECK-LABEL: define{{.*}} @store_atomic_complex(
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: store atomic i64
+// CHECK: ret void
+void store_atomic_complex(struct S *s, cint value) { s->ai = value; }
