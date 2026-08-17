@@ -43,12 +43,15 @@
 // Leave the real Sema::isIncompatibleTypedef definition untouched. The first
 // MergeTypedefNameDecl occurrence is its later function definition; use that
 // source point to activate the attributed-typedef compatibility wrapper for
-// the call within the merge body.
+// the call within the merge body. The self-reference in this function-like
+// macro is not recursively expanded, so the ordinary member call stays inside
+// Sema while the added predicate remains a focused free helper.
 #pragma push_macro("isIncompatibleTypedef")
 #undef isIncompatibleTypedef
 #define isIncompatibleTypedef(...)                                           \
-  ::clang::scalar_storage_order_detail::                                     \
-      isIncompatibleScalarStorageOrderTypedef(*this, __VA_ARGS__)
+  (::clang::scalar_storage_order_detail::                                    \
+       diagnoseIncompatibleScalarStorageOrderTypedef(*this, __VA_ARGS__) ||  \
+   isIncompatibleTypedef(__VA_ARGS__))
 #pragma push_macro("isIncompatibleTypedef")
 #undef isIncompatibleTypedef
 
