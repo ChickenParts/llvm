@@ -49,11 +49,12 @@ cmake "${cmake_args[@]}"
 # in this LLVM revision. Build every executable referenced by the focused
 # tests, including split-file used by the modules regression.
 cmake --build "$build_dir" --target \
-  clang FileCheck llvm-dwarfdump split-file
+  clang FileCheck llvm-dwarfdump split-file not
 
 lit="$build_dir/bin/llvm-lit"
 test_site="$build_dir/tools/clang/test"
 lit_log="$build_dir/scalar-storage-order-lit.log"
+required_tools=(clang FileCheck llvm-dwarfdump split-file not)
 if [[ ! -x "$lit" ]]; then
   echo "error: llvm-lit was not generated at $lit" >&2
   exit 1
@@ -62,6 +63,12 @@ if [[ ! -f "$test_site/lit.site.cfg.py" ]]; then
   echo "error: Clang lit site configuration is missing at $test_site" >&2
   exit 1
 fi
+for tool in "${required_tools[@]}"; do
+  if [[ ! -x "$build_dir/bin/$tool" ]]; then
+    echo "error: required test tool is missing: $build_dir/bin/$tool" >&2
+    exit 1
+  fi
+done
 
 # The build-tree test directory contains lit.site.cfg.py and redirects discovery
 # to the source tree; test files are not copied into the build directory. Let lit
