@@ -67,6 +67,15 @@ adjustScalarStorageOrderBitFieldInfo(const ASTContext &Context,
   Adjusted = Info;
   Adjusted.Offset =
       Adjusted.StorageSize - (Adjusted.Offset + Adjusted.Size);
+
+  // AAPCS volatile bit-fields can use a separate container and offset from the
+  // ordinary field access. A typedef view with the opposite effective order
+  // must mirror both descriptions; adjusting only Offset makes volatile loads
+  // and stores address the wrong bits while non-volatile accesses appear fine.
+  if (Adjusted.VolatileStorageSize != 0)
+    Adjusted.VolatileOffset =
+        Adjusted.VolatileStorageSize -
+        (Adjusted.VolatileOffset + Adjusted.Size);
   return Adjusted;
 }
 
