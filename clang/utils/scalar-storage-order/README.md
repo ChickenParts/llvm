@@ -7,10 +7,16 @@ bash clang/utils/scalar-storage-order/run-tests.sh
 ```
 
 Pass an existing or alternate build directory as the first argument. The script
-configures an assertions-enabled Clang build with X86, PowerPC, and ARM
-targets when needed, builds the tools used by the tests, discovers all generated
-`scalar-storage-order` and `fsso-struct` lit tests, runs them verbosely, and
-finishes with `git diff --check`.
+configures, or reconfigures, an assertions-enabled Clang build with X86,
+PowerPC, and ARM targets, builds every executable referenced by the tests
+(`clang`, `FileCheck`, `llvm-dwarfdump`, `split-file`, and `not`), discovers all
+generated `scalar-storage-order`, `scalar_storage_order`, and `fsso-struct` lit
+tests, runs them verbosely, and finishes with `git diff --check`.
+
+Reconfiguration is intentional: an existing cache is not trusted to have
+assertions, Clang tests, or all three target backends enabled. The script keeps
+the cache's existing generator; `CMAKE_GENERATOR` is used only when creating a
+new build directory.
 
 The target families are intentional. X86 exercises reverse big-endian
 storage on a little-endian host ABI, including padded x87 values. PowerPC
