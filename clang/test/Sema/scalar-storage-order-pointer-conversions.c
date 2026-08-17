@@ -146,3 +146,13 @@ struct BigEndian *return_macro_allocated_big(void) {
 struct LittleEndian *return_macro_allocated_little(void) {
   return NESTED_ALLOCATE_OBJECT(sizeof(struct LittleEndian)); // be-warning {{incompatible scalar storage order}}
 }
+
+// Parentheses do not turn a return conversion into assignment-like untyped
+// allocation. GCC diagnoses both singly and multiply parenthesized forms.
+struct BigEndian *return_parenthesized_allocated_big(void) {
+  return (allocate_object(sizeof(struct BigEndian))); // le-warning {{incompatible scalar storage order}}
+}
+
+struct LittleEndian *return_parenthesized_allocated_little(void) {
+  return ((allocate_object(sizeof(struct LittleEndian)))); // be-warning {{incompatible scalar storage order}}
+}
