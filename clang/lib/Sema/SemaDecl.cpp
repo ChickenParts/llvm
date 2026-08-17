@@ -40,9 +40,11 @@
   _Pragma("pop_macro(\"CheckCompleteVariableDeclaration\")")             \
       CheckCompleteVariableDeclaration
 
-// Leave the real Sema::MergeTypedefNameDecl definition untouched. Activate
-// the attributed-typedef wrapper at ActOnTypedefNameDecl so the later merge
-// call observes storage-order sugar before ordinary type canonicalization.
+// Leave the real Sema::MergeTypedefNameDecl definition untouched, then keep
+// the attributed-typedef wrapper active for its later call from
+// ActOnTypedefNameDecl. The first expansion is the definition itself; a
+// one-shot self-restoring macro consumes that occurrence without requiring a
+// source-order marker that may also be called earlier in the file.
 #pragma push_macro("MergeTypedefNameDecl")
 #undef MergeTypedefNameDecl
 #define MergeTypedefNameDecl(...)                                            \
@@ -50,13 +52,9 @@
       mergeScalarStorageOrderTypedefNameDecl(*this, __VA_ARGS__)
 #pragma push_macro("MergeTypedefNameDecl")
 #undef MergeTypedefNameDecl
-
-#pragma push_macro("ActOnTypedefNameDecl")
-#undef ActOnTypedefNameDecl
-#define ActOnTypedefNameDecl                                                 \
+#define MergeTypedefNameDecl(...)                                            \
   _Pragma("pop_macro(\"MergeTypedefNameDecl\")")                         \
-  _Pragma("pop_macro(\"ActOnTypedefNameDecl\")")                        \
-      ActOnTypedefNameDecl
+      MergeTypedefNameDecl(__VA_ARGS__)
 
 // Leave the real Sema::MergeVarDeclTypes definition untouched. The first
 // MergeVarDecl occurrence is the later function definition; activate the
