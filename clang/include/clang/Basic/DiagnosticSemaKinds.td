@@ -22,4 +22,7 @@ def warn_scalar_storage_order_incompatible_pointer : Warning<
 
 def err_scalar_storage_order_argument_not_supported : Error<
   "'%0' attribute argument must be 'big-endian' or 'little-endian', not %1">;
+
+def err_scalar_storage_order_typedef_redefinition : Error<
+  "redefinition of typedef %0 with incompatible scalar storage order">;
 }
