@@ -1,5 +1,6 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=COMMON,LE
 // RUN: %clang_cc1 -triple powerpc64-unknown-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=COMMON,BE
+// RUN: %clang_cc1 -triple armv7-none-eabi -target-abi aapcs -emit-llvm -o - %s | FileCheck %s --check-prefixes=COMMON,LE,ARM
 
 struct Shared {
   int value;
@@ -88,3 +89,32 @@ int load_nested_big(struct Outer *value) { return value->big.value; }
 // COMMON-NOT: llvm.bswap
 // COMMON: ret i32
 int load_nested_native(struct Outer *value) { return value->native.value; }
+
+// AAPCS volatile bit-fields carry a separate container offset. Typedef views
+// must mirror that offset as well as the ordinary CGBitFieldInfo::Offset.
+struct VolatileBits {
+  volatile unsigned int prefix : 3;
+  volatile unsigned int middle : 17;
+  volatile unsigned int suffix : 12;
+};
+
+typedef struct VolatileBits
+    __attribute__((scalar_storage_order("big-endian"))) BigVolatileBits;
+typedef struct VolatileBits
+    __attribute__((scalar_storage_order("little-endian"))) LittleVolatileBits;
+
+// ARM-LABEL: define{{.*}} i32 @load_big_volatile_bits
+// ARM: load volatile i32
+// ARM: call i32 @llvm.bswap.i32
+// ARM: lshr i32 {{.*}}, 12
+unsigned int load_big_volatile_bits(volatile BigVolatileBits *value) {
+  return value->middle;
+}
+
+// ARM-LABEL: define{{.*}} i32 @load_little_volatile_bits
+// ARM: load volatile i32
+// ARM-NOT: llvm.bswap
+// ARM: lshr i32 {{.*}}, 3
+unsigned int load_little_volatile_bits(volatile LittleVolatileBits *value) {
+  return value->middle;
+}
