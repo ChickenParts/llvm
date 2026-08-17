@@ -1,64 +1,62 @@
-// Test semantic analysis without a PCH.
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -include %s -fsyntax-only -verify %s
+// Test both textual inclusion and PCH deserialization.
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -include %s -DSYNTAX -Wscalar-storage-order -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -include %s -DCODEGEN -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -emit-pch -o %t %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -include-pch %t -DSYNTAX -Wscalar-storage-order -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -include-pch %t -DCODEGEN -emit-llvm -o - %s | FileCheck %s
 
-// Test semantic analysis after serializing both record and typedef attributes.
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -emit-pch -o %t.sema %s
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -include-pch %t.sema -fsyntax-only -verify %s
+#ifndef SCALAR_STORAGE_ORDER_PCH_HEADER
+#define SCALAR_STORAGE_ORDER_PCH_HEADER
 
-// Test CodeGen both textually and through a PCH built under the same macro
-// environment. Both reverse-order views must still produce byte swaps.
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -DCODEGEN -include %s -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -DCODEGEN -emit-pch -o %t.codegen %s
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -DCODEGEN -include-pch %t.codegen -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
-
-#ifndef HEADER
-#define HEADER
-
-struct __attribute__((scalar_storage_order("big-endian"))) RecordAttr {
-  int value;
+struct Payload {
+  unsigned value;
+  unsigned short words[2];
 };
 
-struct Shared {
-  int value;
-};
+typedef struct Payload
+    __attribute__((scalar_storage_order("big-endian"))) BigPayload;
+typedef struct Payload
+    __attribute__((scalar_storage_order("little-endian"))) LittlePayload;
 
-typedef struct Shared
-    __attribute__((scalar_storage_order("big-endian"))) BigView;
-
-extern struct RecordAttr record_object;
-extern BigView view_object;
-
-void take_native(struct Shared *);
+// Leave the pragma active deliberately. A PCH must be semantically equivalent
+// to a textual include, so records declared after -include-pch must inherit it.
+#pragma scalar_storage_order big-endian
 
 #else
 
-#ifndef CODEGEN
+struct AfterPCH {
+  unsigned short value;
+};
 
-int *bad_record_address(void) {
-  return &record_object.value; // expected-error {{cannot take address of scalar with reverse storage order}}
+#ifdef SYNTAX
+BigPayload *big_payload;
+LittlePayload *little_payload;
+
+void test_conversions(BigPayload *big, LittlePayload *little) {
+  big_payload = little; // expected-warning {{incompatible scalar storage order}}
+  little_payload = big; // expected-warning {{incompatible scalar storage order}}
 }
 
-int *bad_typedef_address(void) {
-  return &view_object.value; // expected-error {{cannot take address of scalar with reverse storage order}}
+void test_addresses(BigPayload *value) {
+  unsigned short *words = value->words; // expected-warning {{address of array with reverse scalar storage order requested}}
+  (void)words;
+  (void)&value->value; // expected-error {{cannot take address of scalar with reverse storage order}}
 }
-
-void bad_pointer_conversion(BigView *view) {
-  take_native(view); // expected-warning {{incompatible scalar storage order}}
-}
-
-#else
-
-// IR-LABEL: define{{.*}} i32 @load_record
-// IR: [[RECORD:%.*]] = load i32, ptr
-// IR: [[RECORD_SWAP:%.*]] = call i32 @llvm.bswap.i32(i32 [[RECORD]])
-// IR: ret i32 [[RECORD_SWAP]]
-int load_record(void) { return record_object.value; }
-
-// IR-LABEL: define{{.*}} i32 @load_typedef
-// IR: [[TYPEDEF:%.*]] = load i32, ptr
-// IR: [[TYPEDEF_SWAP:%.*]] = call i32 @llvm.bswap.i32(i32 [[TYPEDEF]])
-// IR: ret i32 [[TYPEDEF_SWAP]]
-int load_typedef(void) { return view_object.value; }
-
 #endif
+
+#ifdef CODEGEN
+// CHECK: @after_pch ={{.*}} i16 513
+struct AfterPCH after_pch = {0x0102};
+
+// CHECK-LABEL: define{{.*}} i32 @load_pch_big
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: ret i32
+unsigned load_pch_big(BigPayload *value) { return value->value; }
+
+// CHECK-LABEL: define{{.*}} i32 @load_pch_little
+// CHECK-NOT: llvm.bswap
+// CHECK: ret i32
+unsigned load_pch_little(LittlePayload *value) { return value->value; }
+#endif
+
 #endif
