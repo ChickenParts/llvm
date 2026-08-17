@@ -40,21 +40,24 @@
   _Pragma("pop_macro(\"CheckCompleteVariableDeclaration\")")             \
       CheckCompleteVariableDeclaration
 
-// Leave the real Sema::MergeTypedefNameDecl definition untouched, then keep
-// the attributed-typedef wrapper active for its later call from
-// ActOnTypedefNameDecl. The first expansion is the definition itself; a
-// one-shot self-restoring macro consumes that occurrence without requiring a
-// source-order marker that may also be called earlier in the file.
-#pragma push_macro("MergeTypedefNameDecl")
-#undef MergeTypedefNameDecl
-#define MergeTypedefNameDecl(...)                                            \
+// Leave the real Sema::isIncompatibleTypedef definition untouched. The first
+// MergeTypedefNameDecl occurrence is its later function definition; use that
+// source point to activate the attributed-typedef compatibility wrapper for
+// the call within the merge body.
+#pragma push_macro("isIncompatibleTypedef")
+#undef isIncompatibleTypedef
+#define isIncompatibleTypedef(...)                                           \
   ::clang::scalar_storage_order_detail::                                     \
-      mergeScalarStorageOrderTypedefNameDecl(*this, __VA_ARGS__)
+      isIncompatibleScalarStorageOrderTypedef(*this, __VA_ARGS__)
+#pragma push_macro("isIncompatibleTypedef")
+#undef isIncompatibleTypedef
+
 #pragma push_macro("MergeTypedefNameDecl")
 #undef MergeTypedefNameDecl
-#define MergeTypedefNameDecl(...)                                            \
-  _Pragma("pop_macro(\"MergeTypedefNameDecl\")")                         \
-      MergeTypedefNameDecl(__VA_ARGS__)
+#define MergeTypedefNameDecl                                                 \
+  _Pragma("pop_macro(\"isIncompatibleTypedef\")")                        \
+  _Pragma("pop_macro(\"MergeTypedefNameDecl\")")                        \
+      MergeTypedefNameDecl
 
 // Leave the real Sema::MergeVarDeclTypes definition untouched. The first
 // MergeVarDecl occurrence is the later function definition; activate the
@@ -100,6 +103,6 @@
 #pragma pop_macro("MergeFunctionDecl")
 #undef MergeVarDeclTypes
 #pragma pop_macro("MergeVarDeclTypes")
-#undef MergeTypedefNameDecl
-#pragma pop_macro("MergeTypedefNameDecl")
+#undef isIncompatibleTypedef
+#pragma pop_macro("isIncompatibleTypedef")
 #undef AddScalarStorageOrderAttrForRecord
