@@ -152,6 +152,13 @@ static llvm::DIType *cloneDebugTypeWithEndian(llvm::DIBuilder &DBuilder,
           /*TemplateParams=*/nullptr, /*Identifier=*/"");
     }
 
+    // LLVM models vectors as array-shaped DICompositeType nodes carrying
+    // DIFlagVector. Vectors are not affected by scalar_storage_order, so do not
+    // recurse through their element type merely because the DWARF tag happens
+    // to be DW_TAG_array_type.
+    if ((Composite->getFlags() & llvm::DINode::FlagVector) != 0)
+      return DebugType;
+
     if (Composite->getTag() != llvm::dwarf::DW_TAG_array_type)
       return DebugType;
 
