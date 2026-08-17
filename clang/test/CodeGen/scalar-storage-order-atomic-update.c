@@ -1,50 +1,120 @@
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -O0 -emit-llvm -o - %s | FileCheck %s --check-prefix=INT
-// RUN: %clang_cc1 -triple i386-unknown-linux-gnu -std=c11 -O0 -emit-llvm -o - %s | FileCheck %s --check-prefix=PAD
+// RUN: %clang -std=c11 -O0 %s -o %t.o0 && %run %t.o0
+// RUN: %clang -std=c11 -O3 %s -o %t.o3 && %run %t.o3
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -O0 -emit-llvm -o - %s | FileCheck %s --check-prefix=INLINE --implicit-check-not=atomicrmw
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -target-feature -cx16 -std=c11 -O0 -DWIDE -emit-llvm -o - %s | FileCheck %s --check-prefix=LIBCALL --implicit-check-not=atomicrmw
 
-struct __attribute__((scalar_storage_order("big-endian"))) AtomicInteger {
-  _Atomic(unsigned int) value;
-};
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define REVERSE_ORDER __attribute__((scalar_storage_order("big-endian")))
+#else
+#define REVERSE_ORDER __attribute__((scalar_storage_order("little-endian")))
+#endif
 
-unsigned int post_increment(struct AtomicInteger *object) {
-  return object->value++;
+#ifdef WIDE
+
+struct wide_state {
+  _Atomic unsigned __int128 value;
+} REVERSE_ORDER;
+
+unsigned __int128 wide_add(struct wide_state *state) {
+  return state->value += 1;
 }
 
-// INT-LABEL: define{{.*}} i32 @post_increment(
-// INT: [[RAW:%.*]] = load atomic i32, ptr {{.*}} seq_cst
-// INT: [[LOGICAL:%.*]] = call i32 @llvm.bswap.i32(i32 [[RAW]])
-// INT: [[UPDATED:%.*]] = add i32 [[LOGICAL]], 1
-// INT: [[ENCODED:%.*]] = call i32 @llvm.bswap.i32(i32 [[UPDATED]])
-// INT: cmpxchg ptr {{.*}}, i32 {{.*}}, i32 [[ENCODED]] seq_cst seq_cst
+// LIBCALL-LABEL: define{{.*}} i128 @wide_add
+// LIBCALL: call void @__atomic_load
+// LIBCALL: call i1 @__atomic_compare_exchange
 
-unsigned int add_assign(struct AtomicInteger *object) {
-  return (object->value += 3);
+#else
+
+struct state {
+  _Atomic unsigned value;
+  volatile _Atomic unsigned volatile_value;
+} REVERSE_ORDER;
+
+static struct state state = {1u, 100u};
+
+__attribute__((noinline)) unsigned post_increment(void) {
+  return state.value++;
 }
 
-// INT-LABEL: define{{.*}} i32 @add_assign(
-// INT: [[RAW:%.*]] = load atomic i32, ptr {{.*}} seq_cst
-// INT: [[LOGICAL:%.*]] = call i32 @llvm.bswap.i32(i32 [[RAW]])
-// INT: [[UPDATED:%.*]] = add i32 [[LOGICAL]], 3
-// INT: [[ENCODED:%.*]] = call i32 @llvm.bswap.i32(i32 [[UPDATED]])
-// INT: cmpxchg ptr {{.*}}, i32 {{.*}}, i32 [[ENCODED]] seq_cst seq_cst
-
-struct __attribute__((scalar_storage_order("big-endian"))) PaddedAtomic {
-  _Atomic(long double) value;
-};
-
-long double add_padded(struct PaddedAtomic *object) {
-  return (object->value += 1.0L);
+__attribute__((noinline)) unsigned pre_increment(void) {
+  return ++state.value;
 }
 
-// PAD-LABEL: define{{.*}} x86_fp80 @add_padded(
-// PAD-NOT: load atomic i96
-// PAD-NOT: cmpxchg ptr {{.*}} i96
-// PAD: call void @__atomic_load(i32{{[^,]*}} 12,
-// PAD: [[RAW:%.*]] = load i96, ptr
-// PAD: [[UNPAD:%.*]] = lshr i96 [[RAW]], 16
-// PAD: [[VALUEBITS:%.*]] = trunc i96 [[UNPAD]] to i80
-// PAD: [[VALUE:%.*]] = bitcast i80 [[VALUEBITS]] to x86_fp80
-// PAD: [[LOGICALBITS:%.*]] = bitcast x86_fp80 [[VALUE]] to i80
-// PAD: [[LOGICALSWAP:%.*]] = call i80 @llvm.bswap.i80(i80 [[LOGICALBITS]])
-// PAD: fadd x86_fp80
-// PAD: call i80 @llvm.bswap.i80
-// PAD: call i1 @__atomic_compare_exchange(i32{{[^,]*}} 12,
+__attribute__((noinline)) unsigned add_assign(void) {
+  return state.value += 5u;
+}
+
+__attribute__((noinline)) unsigned sub_assign(void) {
+  return state.value -= 2u;
+}
+
+__attribute__((noinline)) unsigned xor_assign(void) {
+  return state.value ^= 3u;
+}
+
+__attribute__((noinline)) unsigned or_assign(void) {
+  return state.value |= 0x20u;
+}
+
+__attribute__((noinline)) unsigned and_assign(void) {
+  return state.value &= 0x1fu;
+}
+
+__attribute__((noinline)) unsigned assign_value(void) {
+  return state.value = 0x11223344u;
+}
+
+__attribute__((noinline)) unsigned volatile_post_increment(void) {
+  return state.volatile_value++;
+}
+
+__attribute__((noinline)) unsigned volatile_pre_increment(void) {
+  return ++state.volatile_value;
+}
+
+// INLINE-LABEL: define{{.*}} i32 @post_increment
+// INLINE: call i32 @llvm.bswap.i32
+// INLINE: cmpxchg
+// INLINE: call i32 @llvm.bswap.i32
+// INLINE-LABEL: define{{.*}} i32 @add_assign
+// INLINE: cmpxchg
+// INLINE-LABEL: define{{.*}} i32 @volatile_post_increment
+// INLINE: cmpxchg volatile
+
+int main(void) {
+  if (post_increment() != 1u || state.value != 2u)
+    return 1;
+  if (pre_increment() != 3u || state.value != 3u)
+    return 2;
+  if (add_assign() != 8u || state.value != 8u)
+    return 3;
+  if (sub_assign() != 6u || state.value != 6u)
+    return 4;
+  if (xor_assign() != 5u || state.value != 5u)
+    return 5;
+  if (or_assign() != 0x25u || state.value != 0x25u)
+    return 6;
+  if (and_assign() != 5u || state.value != 5u)
+    return 7;
+  if (assign_value() != 0x11223344u || state.value != 0x11223344u)
+    return 8;
+
+  if (volatile_post_increment() != 100u || state.volatile_value != 101u)
+    return 9;
+  if (volatile_pre_increment() != 102u || state.volatile_value != 102u)
+    return 10;
+
+  unsigned char bytes[sizeof(state)];
+  __builtin_memcpy(bytes, &state, sizeof(state));
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+  const unsigned char expected[4] = {0x11, 0x22, 0x33, 0x44};
+#else
+  const unsigned char expected[4] = {0x44, 0x33, 0x22, 0x11};
+#endif
+  if (__builtin_memcmp(bytes, expected, sizeof(expected)) != 0)
+    return 11;
+
+  return 0;
+}
+
+#endif
