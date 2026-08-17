@@ -20,26 +20,31 @@ inline QualType getScalarStorageOrderTypedefType(
                                 Decl->getUnderlyingType());
 }
 
-inline bool isIncompatibleScalarStorageOrderTypedef(
+/// Diagnose only the additional scalar-storage-order incompatibility. The
+/// ordinary Sema::isIncompatibleTypedef call remains at its original call site
+/// inside Sema, where private/member access and all existing language rules are
+/// preserved.
+inline bool diagnoseIncompatibleScalarStorageOrderTypedef(
     Sema &S, const TypeDecl *Old, TypedefNameDecl *New) {
-  if (New && !S.getLangOpts().CPlusPlus)
-    if (const auto *OldTypedef = dyn_cast_or_null<TypedefNameDecl>(Old)) {
-      QualType NewType = getScalarStorageOrderTypedefType(S.Context, New);
-      QualType OldType =
-          getScalarStorageOrderTypedefType(S.Context, OldTypedef);
-      if (haveIncompatibleScalarStorageOrderType(S.Context, NewType,
-                                                 OldType)) {
-        S.Diag(New->getLocation(),
-               diag::err_scalar_storage_order_typedef_redefinition)
-            << New->getDeclName();
-        if (OldTypedef->getLocation().isValid())
-          S.Diag(OldTypedef->getLocation(), diag::note_previous_declaration);
-        New->setInvalidDecl();
-        return true;
-      }
-    }
+  if (!New || S.getLangOpts().CPlusPlus)
+    return false;
 
-  return S.isIncompatibleTypedef(Old, New);
+  const auto *OldTypedef = dyn_cast_or_null<TypedefNameDecl>(Old);
+  if (!OldTypedef)
+    return false;
+
+  QualType NewType = getScalarStorageOrderTypedefType(S.Context, New);
+  QualType OldType =
+      getScalarStorageOrderTypedefType(S.Context, OldTypedef);
+  if (!haveIncompatibleScalarStorageOrderType(S.Context, NewType, OldType))
+    return false;
+
+  S.Diag(New->getLocation(), diag::err_scalar_storage_order_typedef_redefinition)
+      << New->getDeclName();
+  if (OldTypedef->getLocation().isValid())
+    S.Diag(OldTypedef->getLocation(), diag::note_previous_declaration);
+  New->setInvalidDecl();
+  return true;
 }
 
 } // namespace clang::scalar_storage_order_detail
