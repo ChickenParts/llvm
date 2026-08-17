@@ -24,19 +24,21 @@
 
 namespace {
 
-static unsigned encodeScalarStorageOrderPragma(const clang::Sema &S) {
-  if (!S.ScalarStorageOrderDefault)
-    return 0;
-  return *S.ScalarStorageOrderDefault ==
-                 clang::ScalarStorageOrderAttr::BigEndian
-             ? 1
-             : 2;
-}
-
 static constexpr unsigned ScalarStorageOrderPMSSTOn = clang::PMSST_ON;
 static constexpr unsigned ScalarStorageOrderPMSSTOff = clang::PMSST_OFF;
 
 } // namespace
+
+// Evaluate the Sema state inside ASTWriter::WriteMSStructPragmaOptions. This
+// preserves the access context of the original member function instead of
+// routing private/friend-sensitive state through a free helper.
+#define SCALAR_STORAGE_ORDER_PRAGMA_ENCODING                                \
+  (!SemaRef.ScalarStorageOrderDefault                                        \
+       ? 0u                                                                  \
+       : (*SemaRef.ScalarStorageOrderDefault ==                              \
+                  clang::ScalarStorageOrderAttr::BigEndian                   \
+              ? 1u                                                          \
+              : 2u))
 
 // Keep the replacement macros inactive through the include block and record
 // abbreviation tables. Activate them at the WriteMSStructPragmaOptions
@@ -44,14 +46,15 @@ static constexpr unsigned ScalarStorageOrderPMSSTOff = clang::PMSST_OFF;
 // writer definition.
 #pragma push_macro("PMSST_ON")
 #define PMSST_ON                                                            \
-  (ScalarStorageOrderPMSSTOn | (encodeScalarStorageOrderPragma(SemaRef) << 2))
+  (ScalarStorageOrderPMSSTOn |                                               \
+   (SCALAR_STORAGE_ORDER_PRAGMA_ENCODING << 2))
 #pragma push_macro("PMSST_ON")
 #undef PMSST_ON
 
 #pragma push_macro("PMSST_OFF")
 #define PMSST_OFF                                                           \
   (ScalarStorageOrderPMSSTOff |                                              \
-   (encodeScalarStorageOrderPragma(SemaRef) << 2))
+   (SCALAR_STORAGE_ORDER_PRAGMA_ENCODING << 2))
 #pragma push_macro("PMSST_OFF")
 #undef PMSST_OFF
 
@@ -72,3 +75,5 @@ static constexpr unsigned ScalarStorageOrderPMSSTOff = clang::PMSST_OFF;
       WriteMSPointersToMembersPragmaOptions
 
 #include "ASTWriter.inc"
+
+#undef SCALAR_STORAGE_ORDER_PRAGMA_ENCODING
