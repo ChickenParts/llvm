@@ -19,40 +19,37 @@
 
 namespace {
 
-static clang::PragmaMSStructKind
-unpackMSStructPragmaState(clang::PragmaMSStructKind PackedState) {
-  unsigned Packed = static_cast<unsigned>(PackedState);
-  return static_cast<clang::PragmaMSStructKind>(Packed & 0xffu);
-}
-
-static void restoreScalarStorageOrderPragmaState(
+static clang::PragmaMSStructKind restoreAndUnpackPragmaState(
     clang::Sema &SemaRef, clang::PragmaMSStructKind PackedState) {
-  unsigned ScalarState = static_cast<unsigned>(PackedState) >> 8;
+  unsigned Packed = static_cast<unsigned>(PackedState);
+  unsigned ScalarState = Packed >> 8;
   switch (ScalarState) {
   case 0:
     SemaRef.ScalarStorageOrderDefault.reset();
-    return;
+    break;
   case 1:
     SemaRef.ScalarStorageOrderDefault =
         clang::ScalarStorageOrderAttr::BigEndian;
-    return;
+    break;
   case 2:
     SemaRef.ScalarStorageOrderDefault =
         clang::ScalarStorageOrderAttr::LittleEndian;
-    return;
+    break;
   default:
     llvm_unreachable("invalid serialized scalar storage order pragma state");
   }
+
+  return static_cast<clang::PragmaMSStructKind>(Packed & 0xffu);
 }
 
 } // namespace
 
 // This method has a single call site in ASTReader.cpp. Interpose there after
-// Sema.h has declared it, mask the legacy ms_struct value, and restore the
-// scalar-order state from the same serialized word.
+// Sema.h has declared it. The helper both restores the scalar-order state and
+// returns the masked legacy value, keeping the expansion one statement under
+// the preserved implementation's unbraced `if`.
 #define ActOnPragmaMSStruct(State)                                           \
-  ActOnPragmaMSStruct(unpackMSStructPragmaState(State));                     \
-  restoreScalarStorageOrderPragmaState(*SemaObj, State)
+  ActOnPragmaMSStruct(restoreAndUnpackPragmaState(*SemaObj, State))
 
 #include "ASTReader.inc"
 
