@@ -6,6 +6,7 @@
 // RUN: llvm-dwarfdump %t.be | FileCheck %s --check-prefix=DWARF-BE
 
 typedef unsigned short word_t;
+typedef int int4 __attribute__((vector_size(16)));
 
 enum ByteOrderTag {
   TagZero,
@@ -24,6 +25,7 @@ struct __attribute__((scalar_storage_order("big-endian"))) BigEndian {
   int _Complex complex_value;
   unsigned int bits : 7;
   int *pointer;
+  int4 vector_value;
   struct Native nested;
 };
 
@@ -35,6 +37,7 @@ struct __attribute__((scalar_storage_order("little-endian"))) LittleEndian {
   int _Complex complex_value;
   unsigned int bits : 7;
   int *pointer;
+  int4 vector_value;
   struct Native nested;
 };
 
@@ -44,6 +47,7 @@ struct SharedView {
   word_t values[2];
   unsigned int bits : 7;
   int *pointer;
+  int4 vector_value;
   struct Native nested;
 };
 
@@ -80,6 +84,7 @@ BigOverride big_override_object;
 // LE-DAG: [[BE_ENUM:![0-9]+]] = !DICompositeType(tag: DW_TAG_enumeration_type, name: "ByteOrderTag",{{.*}}flags: DIFlagBigEndian
 // LE-DAG: !DICompositeType(tag: DW_TAG_array_type, baseType: [[BE_WORD]]
 // LE-DAG: !DIDerivedType(tag: DW_TAG_atomic_type, baseType: [[BE_UINT]])
+// LE-DAG: !DICompositeType(tag: DW_TAG_array_type, baseType: [[NATIVE_INT]], size: 128,{{.*}}flags: DIFlagVector
 // LE-DAG: [[BIG_VIEW_TYPE:![0-9]+]] = !DIDerivedType(tag: DW_TAG_typedef, name: "BigView",{{.*}}baseType: [[BIG_VIEW_RECORD:![0-9]+]]
 // LE-DAG: [[BIG_VIEW_RECORD]] = !DICompositeType(tag: DW_TAG_structure_type, name: "SharedView",{{.*}}elements: [[BIG_VIEW_ELEMENTS:![0-9]+]]
 // LE-DAG: [[BIG_VIEW_ELEMENTS]] = !{[[BIG_VIEW_SCALAR:![0-9]+]], [[BIG_VIEW_TAG:![0-9]+]]{{.*}}
@@ -103,6 +108,7 @@ BigOverride big_override_object;
 // BE-DAG: [[LE_ENUM:![0-9]+]] = !DICompositeType(tag: DW_TAG_enumeration_type, name: "ByteOrderTag",{{.*}}flags: DIFlagLittleEndian
 // BE-DAG: !DICompositeType(tag: DW_TAG_array_type, baseType: [[LE_WORD]]
 // BE-DAG: !DIDerivedType(tag: DW_TAG_atomic_type, baseType: [[LE_UINT]])
+// BE-DAG: !DICompositeType(tag: DW_TAG_array_type, baseType: [[NATIVE_INT]], size: 128,{{.*}}flags: DIFlagVector
 // BE-DAG: [[LITTLE_VIEW_TYPE:![0-9]+]] = !DIDerivedType(tag: DW_TAG_typedef, name: "LittleView",{{.*}}baseType: [[LITTLE_VIEW_RECORD:![0-9]+]]
 // BE-DAG: [[LITTLE_VIEW_RECORD]] = !DICompositeType(tag: DW_TAG_structure_type, name: "SharedView",{{.*}}elements: [[LITTLE_VIEW_ELEMENTS:![0-9]+]]
 // BE-DAG: [[LITTLE_VIEW_ELEMENTS]] = !{[[LITTLE_VIEW_SCALAR:![0-9]+]], [[LITTLE_VIEW_TAG:![0-9]+]]{{.*}}
