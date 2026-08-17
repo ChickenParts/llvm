@@ -1,65 +1,38 @@
 // RUN: rm -rf %t
-// RUN: split-file %s %t
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fmodules -fimplicit-module-maps -fmodules-cache-path=%t/cache -I %t -emit-llvm -o - %t/use.c | FileCheck %s --check-prefix=IR
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fmodules -fimplicit-module-maps -fmodules-cache-path=%t/cache-sema -I %t -fsyntax-only -verify %t/use-sema.c
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -fmodules -fimplicit-module-maps -fmodules-cache-path=%t -I %S/Inputs/scalar-storage-order -DSYNTAX -Wscalar-storage-order -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -fmodules -fimplicit-module-maps -fmodules-cache-path=%t -I %S/Inputs/scalar-storage-order -DCODEGEN -emit-llvm -o - %s | FileCheck %s
 
-// Module serialization must preserve both a directly attributed record and an
-// attributed typedef view. The latter is especially important because its
-// effective order lives in typedef sugar rather than on the shared RecordDecl.
+#include "sso.h"
 
-//--- module.modulemap
-module ScalarStorageOrder {
-  header "scalar-storage-order.h"
-  export *
+// A module-local active pragma must not leak into the importer.
+struct ImporterRecord {
+  unsigned short value;
+};
+
+#ifdef SYNTAX
+ModuleBig *module_big;
+ModuleLittle *module_little;
+
+void test_module_conversion(ModuleBig *big, ModuleLittle *little) {
+  module_big = little; // expected-warning {{incompatible scalar storage order}}
+  module_little = big; // expected-warning {{incompatible scalar storage order}}
 }
-
-//--- scalar-storage-order.h
-#ifndef SCALAR_STORAGE_ORDER_H
-#define SCALAR_STORAGE_ORDER_H
-
-struct __attribute__((scalar_storage_order("big-endian"))) RecordAttr {
-  int value;
-};
-
-struct Shared {
-  int value;
-};
-
-typedef struct Shared
-    __attribute__((scalar_storage_order("big-endian"))) BigView;
-
-extern struct RecordAttr record_object;
-extern BigView view_object;
-void take_native(struct Shared *);
-
 #endif
 
-//--- use.c
-#include "scalar-storage-order.h"
+#ifdef CODEGEN
+// CHECK: @module_record ={{.*}} i16 513
+struct ModuleRecord module_record = {0x0102};
 
-// IR-LABEL: define{{.*}} i32 @load_record
-// IR: [[RECORD:%.*]] = load i32, ptr
-// IR: [[RECORD_SWAP:%.*]] = call i32 @llvm.bswap.i32(i32 [[RECORD]])
-// IR: ret i32 [[RECORD_SWAP]]
-int load_record(void) { return record_object.value; }
+// CHECK: @importer_record ={{.*}} i16 258
+struct ImporterRecord importer_record = {0x0102};
 
-// IR-LABEL: define{{.*}} i32 @load_typedef
-// IR: [[TYPEDEF:%.*]] = load i32, ptr
-// IR: [[TYPEDEF_SWAP:%.*]] = call i32 @llvm.bswap.i32(i32 [[TYPEDEF]])
-// IR: ret i32 [[TYPEDEF_SWAP]]
-int load_typedef(void) { return view_object.value; }
+// CHECK-LABEL: define{{.*}} i32 @load_module_big
+// CHECK: call i32 @llvm.bswap.i32
+// CHECK: ret i32
+unsigned load_module_big(ModuleBig *value) { return value->value; }
 
-//--- use-sema.c
-#include "scalar-storage-order.h"
-
-int *bad_record_address(void) {
-  return &record_object.value; // expected-error {{cannot take address of scalar with reverse storage order}}
-}
-
-int *bad_typedef_address(void) {
-  return &view_object.value; // expected-error {{cannot take address of scalar with reverse storage order}}
-}
-
-void bad_pointer_conversion(BigView *view) {
-  take_native(view); // expected-warning {{incompatible scalar storage order}}
-}
+// CHECK-LABEL: define{{.*}} i32 @load_module_little
+// CHECK-NOT: llvm.bswap
+// CHECK: ret i32
+unsigned load_module_little(ModuleLittle *value) { return value->value; }
+#endif

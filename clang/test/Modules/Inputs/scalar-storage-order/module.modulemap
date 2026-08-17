@@ -1,0 +1,4 @@
+module ScalarStorageOrder {
+  header "sso.h"
+  export *
+}
