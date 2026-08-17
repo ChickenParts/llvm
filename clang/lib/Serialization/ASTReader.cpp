@@ -20,8 +20,7 @@
 namespace {
 
 static clang::PragmaMSStructKind restoreAndUnpackPragmaState(
-    clang::Sema &SemaRef, clang::PragmaMSStructKind PackedState) {
-  unsigned Packed = static_cast<unsigned>(PackedState);
+    clang::Sema &SemaRef, unsigned Packed) {
   unsigned ScalarState = Packed >> 8;
   switch (ScalarState) {
   case 0:
@@ -44,13 +43,17 @@ static clang::PragmaMSStructKind restoreAndUnpackPragmaState(
 
 } // namespace
 
-// This method has a single call site in ASTReader.cpp. Interpose there after
-// Sema.h has declared it. The helper both restores the scalar-order state and
-// returns the masked legacy value, keeping the expansion one statement under
-// the preserved implementation's unbraced `if`.
+// The preserved reader has exactly one PragmaMSStructKind cast: the value read
+// from MSSTRUCT_PRAGMA_OPTIONS just before ActOnPragmaMSStruct. Replace that
+// cast with unsigned so the packed high bits never form an out-of-range enum;
+// restoreAndUnpackPragmaState converts only the validated low byte back to the
+// real enum. The ActOn interposition stays a single statement under the
+// preserved implementation's unbraced `if`.
+#define PragmaMSStructKind unsigned
 #define ActOnPragmaMSStruct(State)                                           \
   ActOnPragmaMSStruct(restoreAndUnpackPragmaState(*SemaObj, State))
 
 #include "ASTReader.inc"
 
 #undef ActOnPragmaMSStruct
+#undef PragmaMSStructKind
