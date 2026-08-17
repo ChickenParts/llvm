@@ -1,4 +1,4 @@
-//===- ASTWriter.cpp - scalar_storage_order PCH state wrapper -------------===//
+//===- ASTWriter.cpp - AST file writer with SSO pragma state --------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,74 +6,48 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Preserve the upstream-sized implementation in ASTWriter.inc.  The existing
-// one-word ms_struct pragma record has spare high bits, so use them to carry
-// the active scalar_storage_order default in PCH files without adding another
-// AST record kind or changing the record's shape.
-//
-// Bits 0-1 retain PragmaMSStructKind. Bits 2-3 encode scalar storage order:
-//   0: no active override, 1: big-endian, 2: little-endian.
-// Modules deliberately do not export either pragma state; WriteAST already
-// emits this record only for PCH/non-module AST files.
+// Preserve the upstream-sized implementation in ASTWriter.inc. Extend the
+// existing one-word ms_struct pragma record with scalar_storage_order state in
+// otherwise-unused high bits, keeping the record shape and AST record numbers
+// stable.
 //
 //===----------------------------------------------------------------------===//
 
-#include "clang/AST/Attr.h"
+#include "ASTWriter.h"
 #include "clang/Basic/PragmaKinds.h"
 #include "clang/Sema/Sema.h"
+#include "clang/Serialization/ASTBitCodes.h"
 
 namespace {
 
-static constexpr unsigned ScalarStorageOrderPMSSTOn = clang::PMSST_ON;
-static constexpr unsigned ScalarStorageOrderPMSSTOff = clang::PMSST_OFF;
+enum ScalarStorageOrderPragmaEncoding : unsigned {
+  SSOPE_Default = 0,
+  SSOPE_BigEndian = 1,
+  SSOPE_LittleEndian = 2,
+};
+
+static unsigned packScalarStorageOrderPragmaState(
+    clang::Sema &SemaRef, unsigned MSStructState) {
+  unsigned ScalarState = SSOPE_Default;
+  if (SemaRef.ScalarStorageOrderDefault) {
+    ScalarState =
+        *SemaRef.ScalarStorageOrderDefault ==
+                clang::ScalarStorageOrderAttr::BigEndian
+            ? SSOPE_BigEndian
+            : SSOPE_LittleEndian;
+  }
+  return (MSStructState & 0xffu) | (ScalarState << 8);
+}
 
 } // namespace
 
-// Evaluate the Sema state inside ASTWriter::WriteMSStructPragmaOptions. This
-// preserves the access context of the original member function instead of
-// routing private/friend-sensitive state through a free helper.
-#define SCALAR_STORAGE_ORDER_PRAGMA_ENCODING                                \
-  (!SemaRef.ScalarStorageOrderDefault                                        \
-       ? 0u                                                                  \
-       : (*SemaRef.ScalarStorageOrderDefault ==                              \
-                  clang::ScalarStorageOrderAttr::BigEndian                   \
-              ? 1u                                                          \
-              : 2u))
-
-// Keep the replacement macros inactive through the include block and record
-// abbreviation tables. Activate them at the WriteMSStructPragmaOptions
-// definition, then restore the original enum names at the following pragma
-// writer definition.
-#pragma push_macro("PMSST_ON")
-#define PMSST_ON                                                            \
-  (ScalarStorageOrderPMSSTOn |                                               \
-   (SCALAR_STORAGE_ORDER_PRAGMA_ENCODING << 2))
-#pragma push_macro("PMSST_ON")
-#undef PMSST_ON
-
-#pragma push_macro("PMSST_OFF")
-#define PMSST_OFF                                                           \
-  (ScalarStorageOrderPMSSTOff |                                              \
-   (SCALAR_STORAGE_ORDER_PRAGMA_ENCODING << 2))
-#pragma push_macro("PMSST_OFF")
-#undef PMSST_OFF
-
-#pragma push_macro("WriteMSStructPragmaOptions")
-#undef WriteMSStructPragmaOptions
-#define WriteMSStructPragmaOptions                                          \
-  _Pragma("pop_macro(\"PMSST_ON\")")                                    \
-  _Pragma("pop_macro(\"PMSST_OFF\")")                                   \
-  _Pragma("pop_macro(\"WriteMSStructPragmaOptions\")")                  \
-      WriteMSStructPragmaOptions
-
-#pragma push_macro("WriteMSPointersToMembersPragmaOptions")
-#undef WriteMSPointersToMembersPragmaOptions
-#define WriteMSPointersToMembersPragmaOptions                               \
-  _Pragma("pop_macro(\"PMSST_ON\")")                                    \
-  _Pragma("pop_macro(\"PMSST_OFF\")")                                   \
-  _Pragma("pop_macro(\"WriteMSPointersToMembersPragmaOptions\")")       \
-      WriteMSPointersToMembersPragmaOptions
+// PMSST_ON and PMSST_OFF occur only in WriteMSStructPragmaOptions after their
+// declarations have been included above. Self-reference leaves the original
+// enum constant as the helper argument while replacing the emitted value.
+#define PMSST_ON packScalarStorageOrderPragmaState(SemaRef, PMSST_ON)
+#define PMSST_OFF packScalarStorageOrderPragmaState(SemaRef, PMSST_OFF)
 
 #include "ASTWriter.inc"
 
-#undef SCALAR_STORAGE_ORDER_PRAGMA_ENCODING
+#undef PMSST_OFF
+#undef PMSST_ON
