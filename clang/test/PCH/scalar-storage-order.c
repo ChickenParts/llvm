@@ -11,6 +11,29 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -DCODEGEN -emit-pch -o %t.codegen %s
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -DCODEGEN -include-pch %t.codegen -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
 
+// A PCH is a precompiled textual prefix. Pragma state active at the end of the
+// header must therefore be restored for declarations parsed after the PCH.
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -DPRAGMA_HEADER -emit-pch -o %t.pragma %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -DPRAGMA_USE -include-pch %t.pragma -emit-llvm -o - %s | FileCheck %s --check-prefix=PRAGMA
+
+#if defined(PRAGMA_HEADER)
+
+#pragma scalar_storage_order big-endian
+
+#elif defined(PRAGMA_USE)
+
+struct AfterPCH {
+  int value;
+};
+
+// PRAGMA-LABEL: define{{.*}} i32 @load_after_pch
+// PRAGMA: [[RAW:%.*]] = load i32, ptr
+// PRAGMA: [[SWAP:%.*]] = call i32 @llvm.bswap.i32(i32 [[RAW]])
+// PRAGMA: ret i32 [[SWAP]]
+int load_after_pch(struct AfterPCH *object) { return object->value; }
+
+#else
+
 #ifndef HEADER
 #define HEADER
 
@@ -60,5 +83,6 @@ int load_record(void) { return record_object.value; }
 // IR: ret i32 [[TYPEDEF_SWAP]]
 int load_typedef(void) { return view_object.value; }
 
+#endif
 #endif
 #endif
