@@ -19,4 +19,7 @@ def warn_scalar_storage_order_type_punning : Warning<
 def warn_scalar_storage_order_incompatible_pointer : Warning<
   "converting from pointer type %1 to pointer type %0 with incompatible scalar storage order">,
   InGroup<ScalarStorageOrder>;
+
+def err_scalar_storage_order_argument_not_supported : Error<
+  "'%0' attribute argument must be 'big-endian' or 'little-endian', not %1">;
 }
