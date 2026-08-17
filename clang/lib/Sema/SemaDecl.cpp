@@ -13,7 +13,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ScalarStorageOrderVarDecl.h"
+#include "ScalarStorageOrderTypedefDecl.h"
 
 #define AddScalarStorageOrderAttrForRecord(Record)                           \
   ::clang::scalar_storage_order_detail::finishScalarStorageOrderRecord(      \
@@ -39,6 +39,24 @@
   _Pragma("pop_macro(\"CUDA\")")                                         \
   _Pragma("pop_macro(\"CheckCompleteVariableDeclaration\")")             \
       CheckCompleteVariableDeclaration
+
+// Leave the real Sema::MergeTypedefNameDecl definition untouched. Activate
+// the attributed-typedef wrapper at ActOnTypedefNameDecl so the later merge
+// call observes storage-order sugar before ordinary type canonicalization.
+#pragma push_macro("MergeTypedefNameDecl")
+#undef MergeTypedefNameDecl
+#define MergeTypedefNameDecl(...)                                            \
+  ::clang::scalar_storage_order_detail::                                     \
+      mergeScalarStorageOrderTypedefNameDecl(*this, __VA_ARGS__)
+#pragma push_macro("MergeTypedefNameDecl")
+#undef MergeTypedefNameDecl
+
+#pragma push_macro("ActOnTypedefNameDecl")
+#undef ActOnTypedefNameDecl
+#define ActOnTypedefNameDecl                                                 \
+  _Pragma("pop_macro(\"MergeTypedefNameDecl\")")                         \
+  _Pragma("pop_macro(\"ActOnTypedefNameDecl\")")                        \
+      ActOnTypedefNameDecl
 
 // Leave the real Sema::MergeVarDeclTypes definition untouched. The first
 // MergeVarDecl occurrence is the later function definition; activate the
@@ -84,4 +102,6 @@
 #pragma pop_macro("MergeFunctionDecl")
 #undef MergeVarDeclTypes
 #pragma pop_macro("MergeVarDeclTypes")
+#undef MergeTypedefNameDecl
+#pragma pop_macro("MergeTypedefNameDecl")
 #undef AddScalarStorageOrderAttrForRecord
