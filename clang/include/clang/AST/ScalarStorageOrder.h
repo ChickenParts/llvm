@@ -31,6 +31,18 @@ enum class ScalarStorageOrderTypeClass {
   ScalarArray,
 };
 
+/// Return whether Ty is one of the scalar categories whose object bytes are
+/// controlled by scalar_storage_order. Spell the categories out rather than
+/// depending on Type::isArithmeticType(): that broad language predicate has
+/// historically differed between C and C++ around enumerations, and it is too
+/// easy for a future predicate change to pull vectors or another non-object
+/// representation into this extension accidentally.
+inline bool isScalarStorageOrderScalarType(QualType Ty) {
+  const Type *T = Ty.getTypePtrOrNull();
+  return T && (T->isIntegralOrEnumerationType() || T->isRealFloatingType() ||
+               T->isFixedPointType() || T->isAnyComplexType());
+}
+
 inline ScalarStorageOrderTypeClass
 classifyScalarStorageOrderType(QualType Ty) {
   bool IsArray = false;
@@ -47,9 +59,9 @@ classifyScalarStorageOrderType(QualType Ty) {
   if (const auto *AT = Ty->getAs<AtomicType>())
     Ty = AT->getValueType();
 
-  const Type *T = Ty.getTypePtr();
+  const Type *T = Ty.getTypePtrOrNull();
   if (!T || T->isPointerType() || T->isMemberPointerType() ||
-      T->isVectorType() || !T->isArithmeticType())
+      T->isVectorType() || !isScalarStorageOrderScalarType(Ty))
     return ScalarStorageOrderTypeClass::Unaffected;
 
   return IsArray ? ScalarStorageOrderTypeClass::ScalarArray
