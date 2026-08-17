@@ -155,6 +155,13 @@ static llvm::DIType *cloneDebugTypeWithEndian(llvm::DIBuilder &DBuilder,
     if (Composite->getTag() != llvm::dwarf::DW_TAG_array_type)
       return DebugType;
 
+    // LLVM models vectors as array composites carrying DIFlagVector. GCC's
+    // scalar_storage_order explicitly excludes vectors, so their element debug
+    // type must retain the target's native endianity even inside a typedef view
+    // whose arithmetic scalar members are cloned with the opposite order.
+    if (Composite->getFlags() & llvm::DINode::FlagVector)
+      return DebugType;
+
     llvm::DIType *EndianElement = cloneDebugTypeWithEndian(
         DBuilder, Composite->getBaseType(), EndianFlag);
     return DBuilder.createArrayType(
