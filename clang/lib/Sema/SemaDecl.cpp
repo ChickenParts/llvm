@@ -7,13 +7,13 @@
 //===----------------------------------------------------------------------===//
 //
 // The upstream-sized implementation remains in SemaDecl.inc. Keep the
-// scalar_storage_order declaration hooks in a focused companion header so they
+// scalar_storage_order declaration hooks in focused companion headers so they
 // can preserve attributed typedef sugar without duplicating or rewriting the
 // surrounding declaration machinery.
 //
 //===----------------------------------------------------------------------===//
 
-#include "ScalarStorageOrderDecl.h"
+#include "ScalarStorageOrderVarDecl.h"
 
 #define AddScalarStorageOrderAttrForRecord(Record)                           \
   ::clang::scalar_storage_order_detail::finishScalarStorageOrderRecord(      \
@@ -40,6 +40,25 @@
   _Pragma("pop_macro(\"CheckCompleteVariableDeclaration\")")             \
       CheckCompleteVariableDeclaration
 
+// Leave the real Sema::MergeVarDeclTypes definition untouched. The first
+// MergeVarDecl occurrence is the later function definition; activate the
+// typedef-aware wrapper there so every subsequent variable merge is checked
+// before canonicalization erases scalar-order views.
+#pragma push_macro("MergeVarDeclTypes")
+#undef MergeVarDeclTypes
+#define MergeVarDeclTypes(...)                                               \
+  ::clang::scalar_storage_order_detail::                                     \
+      mergeScalarStorageOrderVarDeclTypes(*this, __VA_ARGS__)
+#pragma push_macro("MergeVarDeclTypes")
+#undef MergeVarDeclTypes
+
+#pragma push_macro("MergeVarDecl")
+#undef MergeVarDecl
+#define MergeVarDecl(...)                                                    \
+  _Pragma("pop_macro(\"MergeVarDeclTypes\")")                            \
+  _Pragma("pop_macro(\"MergeVarDecl\")")                                \
+      MergeVarDecl(__VA_ARGS__)
+
 // Leave the real Sema::MergeFunctionDecl definition untouched. At the later
 // MergeCompatibleFunctionDecls definition, restore a wrapper for all subsequent
 // calls so opposite-order typedef views are checked before ordinary Clang type
@@ -63,4 +82,6 @@
 
 #undef MergeFunctionDecl
 #pragma pop_macro("MergeFunctionDecl")
+#undef MergeVarDeclTypes
+#pragma pop_macro("MergeVarDeclTypes")
 #undef AddScalarStorageOrderAttrForRecord
