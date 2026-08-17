@@ -8,7 +8,8 @@ usage: bash clang/utils/scalar-storage-order/run-tests.sh [build-directory]
 
 The default build directory is build-scalar-storage-order at the repository
 root. Set CMAKE_GENERATOR or CMAKE_BUILD_TYPE in the environment to override
-the defaults. Existing configured build directories are reused.
+the defaults. Existing configured build directories are reconfigured with the
+feature's required assertions, projects, tests, and target backends.
 EOF
 }
 
@@ -26,14 +27,23 @@ build_dir=${1:-"$repo_root/build-scalar-storage-order"}
 generator=${CMAKE_GENERATOR:-Ninja}
 build_type=${CMAKE_BUILD_TYPE:-Release}
 
+cmake_args=(
+  -S "$repo_root/llvm"
+  -B "$build_dir"
+  -DCMAKE_BUILD_TYPE="$build_type"
+  -DLLVM_ENABLE_ASSERTIONS=ON
+  -DLLVM_ENABLE_PROJECTS=clang
+  '-DLLVM_TARGETS_TO_BUILD=X86;PowerPC;ARM'
+  -DLLVM_INCLUDE_TESTS=ON
+)
 if [[ ! -f "$build_dir/CMakeCache.txt" ]]; then
-  cmake -S "$repo_root/llvm" -B "$build_dir" -G "$generator" \
-    -DCMAKE_BUILD_TYPE="$build_type" \
-    -DLLVM_ENABLE_ASSERTIONS=ON \
-    -DLLVM_ENABLE_PROJECTS=clang \
-    -DLLVM_TARGETS_TO_BUILD='X86;PowerPC;ARM' \
-    -DLLVM_INCLUDE_TESTS=ON
+  cmake_args+=(-G "$generator")
 fi
+
+# Always reconfigure. Reusing an arbitrary cache without enforcing these values
+# can silently omit ARM, assertions, or the Clang test site while still finding
+# stale binaries from an older build.
+cmake "${cmake_args[@]}"
 
 # Build every executable referenced by the focused tests. A stale build tree
 # must not make validation appear green merely because FileCheck, split-file,
@@ -64,7 +74,7 @@ done
 # to the source tree; test files are not copied into the build directory. Let lit
 # perform that discovery, then retain only this feature's tests by basename.
 "$lit" -sv \
-  --filter='(scalar-storage-order|fsso-struct)' \
+  --filter='(scalar[-_]storage[-_]order|fsso-struct)' \
   "$test_site"
 
 if git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1; then
