@@ -128,15 +128,20 @@ inline llvm::APInt reverseConstantBytes(llvm::APInt Value) {
 
 inline llvm::Constant *convertArrayConstant(CodeGenModule &CGM, QualType Ty,
                                             llvm::Constant *C) {
-  const auto *AT = CGM.getContext().getAsConstantArrayType(Ty);
+  const auto *AT = Ty->getAsArrayTypeUnsafe();
   auto *LLArray = llvm::dyn_cast<llvm::ArrayType>(C->getType());
   if (!AT || !LLArray || C->isNullValue() ||
       llvm::isa<llvm::UndefValue>(C) || llvm::isa<llvm::PoisonValue>(C))
     return C;
 
-  const uint64_t NumElements = AT->getZExtSize();
-  if (LLArray->getNumElements() != NumElements)
-    return C;
+  // Flexible and incomplete array fields acquire their concrete element count
+  // only in the emitted LLVM constant. Use that count while retaining the AST
+  // element type for recursive conversion. Constant-sized arrays still require
+  // an exact agreement between the AST and IR shapes.
+  const uint64_t NumElements = LLArray->getNumElements();
+  if (const auto *CAT = CGM.getContext().getAsConstantArrayType(Ty))
+    if (CAT->getZExtSize() != NumElements)
+      return C;
 
   llvm::SmallVector<llvm::Constant *, 16> Elements;
   Elements.reserve(NumElements);
