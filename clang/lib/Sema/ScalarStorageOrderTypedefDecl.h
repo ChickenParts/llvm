@@ -10,48 +10,36 @@
 #define LLVM_CLANG_LIB_SEMA_SCALARSTORAGEORDERTYPEDEFDECL_H
 
 #include "ScalarStorageOrderVarDecl.h"
-#include "clang/Sema/Lookup.h"
 
 namespace clang::scalar_storage_order_detail {
 
-inline QualType getScalarStorageOrderTypedefType(ASTContext &Context,
-                                                 TypedefNameDecl *Decl) {
+inline QualType getScalarStorageOrderTypedefType(
+    ASTContext &Context, const TypedefNameDecl *Decl) {
   return Context.getTypedefType(ElaboratedTypeKeyword::None,
                                 /*Qualifier=*/std::nullopt, Decl,
                                 Decl->getUnderlyingType());
 }
 
-inline bool diagnoseScalarStorageOrderTypedefRedeclaration(
-    Sema &S, TypedefNameDecl *New, LookupResult &OldDecls) {
-  if (!New || S.getLangOpts().CPlusPlus)
-    return false;
+inline bool isIncompatibleScalarStorageOrderTypedef(
+    Sema &S, const TypeDecl *Old, TypedefNameDecl *New) {
+  if (New && !S.getLangOpts().CPlusPlus)
+    if (const auto *OldTypedef = dyn_cast_or_null<TypedefNameDecl>(Old)) {
+      QualType NewType = getScalarStorageOrderTypedefType(S.Context, New);
+      QualType OldType =
+          getScalarStorageOrderTypedefType(S.Context, OldTypedef);
+      if (haveIncompatibleScalarStorageOrderType(S.Context, NewType,
+                                                 OldType)) {
+        S.Diag(New->getLocation(),
+               diag::err_scalar_storage_order_typedef_redefinition)
+            << New->getDeclName();
+        if (OldTypedef->getLocation().isValid())
+          S.Diag(OldTypedef->getLocation(), diag::note_previous_declaration);
+        New->setInvalidDecl();
+        return true;
+      }
+    }
 
-  QualType NewType = getScalarStorageOrderTypedefType(S.Context, New);
-  for (NamedDecl *Candidate : OldDecls) {
-    auto *Old = dyn_cast<TypedefNameDecl>(Candidate);
-    if (!Old || Old->isInvalidDecl())
-      continue;
-
-    QualType OldType = getScalarStorageOrderTypedefType(S.Context, Old);
-    if (!haveIncompatibleScalarStorageOrderType(S.Context, NewType, OldType))
-      continue;
-
-    S.Diag(New->getLocation(),
-           diag::err_scalar_storage_order_typedef_redefinition)
-        << New->getDeclName();
-    if (Old->getLocation().isValid())
-      S.Diag(Old->getLocation(), diag::note_previous_declaration);
-    New->setInvalidDecl();
-    return true;
-  }
-  return false;
-}
-
-inline void mergeScalarStorageOrderTypedefNameDecl(
-    Sema &S, Scope *Scope, TypedefNameDecl *New, LookupResult &OldDecls) {
-  if (diagnoseScalarStorageOrderTypedefRedeclaration(S, New, OldDecls))
-    return;
-  S.MergeTypedefNameDecl(Scope, New, OldDecls);
+  return S.isIncompatibleTypedef(Old, New);
 }
 
 } // namespace clang::scalar_storage_order_detail
