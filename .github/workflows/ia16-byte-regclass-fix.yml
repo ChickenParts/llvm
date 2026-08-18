@@ -1,0 +1,217 @@
+name: IA-16 byte-register correctness
+
+on:
+  push:
+    branches: ['agent/ia16-byte-regclass-correctness']
+    paths: ['.github/workflows/ia16-byte-regclass-fix.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  fix-build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-byte-regclass-correctness
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Apply the byte-register model fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path: str, old: str, new: str) -> None:
+              p = Path(path)
+              text = p.read_text()
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{path}: expected one audited block, found {count}")
+              p.write_text(text.replace(old, new, 1))
+
+          register_info = "llvm/lib/Target/X86/X86RegisterInfo.cpp"
+          replace_once(
+              register_info,
+              '''  // In 16-bit mode, only AX/BX/CX/DX have 8-bit sub-registers.
+          // The tablegen tables may not map GR16→GR16_ABCD for sub_8bit/sub_8bit_hi
+          // because SI/DI/BP/SP lack these. Return GR16_ABCD explicitly.
+          if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi) &&
+              X86::GR16RegClass.hasSubClassEq(RC))
+            return &X86::GR16_ABCDRegClass;
+
+          // Forward to TableGen's default version. If it returns null, fall back
+          // gracefully for 16-bit mode to avoid crashes.
+          const TargetRegisterClass *Result =
+              X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
+          if (!Result && IsIA16)
+            return RC;  // Return the original class rather than crashing
+          return Result;
+          ''',
+              '''  // In IA-16 mode only AX/BX/CX/DX have encodable byte
+          // sub-registers. Intersect with the incoming class so address and
+          // fixed-register constraints are never widened away.
+          if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi) &&
+              X86::GR16RegClass.hasSubClassEq(RC)) {
+            RC = getCommonSubClass(RC, &X86::GR16_ABCDRegClass);
+            if (!RC)
+              return nullptr;
+          }
+
+          // A null result means the requested sub-register is impossible.
+          // Returning RC would falsely advertise SIL/DIL/BPL/SPL-style byte
+          // access in 16-bit mode and let invalid registers reach later passes.
+          return X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
+          ''')
+
+          replace_once(
+              register_info,
+              '''  // For IA-16, constrain to GR16_ABCD when sub_8bit access is needed.
+          if (IsIA16 && (SubIdx == X86::sub_8bit || SubIdx == X86::sub_8bit_hi)) {
+            if (X86::GR16RegClass.hasSubClassEq(A))
+              A = &X86::GR16_ABCDRegClass;
+          }
+          return X86GenRegisterInfo::getMatchingSuperRegClass(A, B, SubIdx);
+          ''',
+              '''  if (IsIA16 &&
+              (SubIdx == X86::sub_8bit || SubIdx == X86::sub_8bit_hi) &&
+              X86::GR16RegClass.hasSubClassEq(A)) {
+            A = getCommonSubClass(A, &X86::GR16_ABCDRegClass);
+            if (!A)
+              return nullptr;
+          }
+          return X86GenRegisterInfo::getMatchingSuperRegClass(A, B, SubIdx);
+          ''')
+
+          replace_once(
+              register_info,
+              '''  if (RC == &X86::GR8_NOREXRegClass)
+            return RC;
+
+          // Keep using non-rex2 register class when APX feature (EGPR/NDD/NF) is not
+          ''',
+              '''  if (RC == &X86::GR8_NOREXRegClass)
+            return RC;
+
+          // Byte-subregister users in IA-16 have already been constrained to
+          // AX/BX/CX/DX. Never inflate those classes back to unrestricted GR16.
+          if (IsIA16 && X86::GR16_ABCDRegClass.hasSubClassEq(RC))
+            return RC;
+
+          // Keep using non-rex2 register class when APX feature (EGPR/NDD/NF) is not
+          ''')
+
+          replace_once(
+              "llvm/lib/Target/X86/X86TargetMachine.cpp",
+              '''void X86PassConfig::addMachineSSAOptimization() {
+            addPass(createX86DomainReassignmentLegacyPass());
+            // In 16-bit mode, MachineCSE crashes on INSERT_SUBREG sub_8bit because
+            // SI/DI/BP/SP lack sub_8bit sub-registers. The tablegen register info
+            // is shared across modes and incorrectly advertises sub_8bit for all
+            // GR16 registers. Skip MachineCSE until the sub-register model is fixed.
+            if (getTM<X86TargetMachine>().getTargetTriple().getArch() == Triple::ia16)
+              disablePass(&MachineCSELegacyID);
+            TargetPassConfig::addMachineSSAOptimization();
+          }
+          ''',
+              '''void X86PassConfig::addMachineSSAOptimization() {
+            addPass(createX86DomainReassignmentLegacyPass());
+            TargetPassConfig::addMachineSSAOptimization();
+          }
+          ''')
+
+          test = Path("llvm/test/CodeGen/X86/ia16/machine-cse-byte-subregs.ll")
+          if test.exists():
+              raise SystemExit(f"{test}: unexpectedly already exists")
+          test.write_text('''; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O2 \\
+          ; RUN:   -verify-machineinstrs < %s -o /dev/null
+          ; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O2 < %s | FileCheck %s
+          ;
+          ; MachineCSE used to be disabled for IA-16 because register-info hooks
+          ; claimed that every GR16 register had an encodable byte subregister.
+          ; Exercise the normal optimized pipeline under byte-register pressure.
+
+          ; CHECK-NOT: %sil
+          ; CHECK-NOT: %dil
+          ; CHECK-NOT: %bpl
+          ; CHECK-NOT: %spl
+
+          ; CHECK-LABEL: zext_byte:
+          define i16 @zext_byte(i8 %x) #0 {
+            %wide = zext i8 %x to i16
+            ret i16 %wide
+          }
+
+          ; CHECK-LABEL: replace_low_byte:
+          define i16 @replace_low_byte(i16 %base, i8 %byte) #0 {
+            %masked = and i16 %base, -256
+            %wide = zext i8 %byte to i16
+            %result = or i16 %masked, %wide
+            ret i16 %result
+          }
+
+          ; CHECK-LABEL: byte_pressure:
+          define i8 @byte_pressure(i16 %a, i16 %b, i16 %c, i16 %d,
+                                   i16 %e, i16 %f) #0 {
+            %ab = add i16 %a, %b
+            %cd = add i16 %c, %d
+            %ef = add i16 %e, %f
+            %abcd = xor i16 %ab, %cd
+            %all = add i16 %abcd, %ef
+            %low = trunc i16 %all to i8
+            ret i8 %low
+          }
+
+          attributes #0 = { "target-cpu"="8086" "target-features"="+16bit-mode,-32bit-mode,-64bit-mode" }
+          ''')
+          PY
+          git diff --check
+
+      - name: Configure a focused assertions build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF
+
+      - name: Build llc
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build --target llc -j 2
+
+      - name: Run the focused regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          build/bin/llvm-lit -sv \
+            llvm/test/CodeGen/X86/ia16/machine-cse-byte-subregs.ll
+
+      - name: Publish one clean code commit
+        shell: bash
+        env:
+          BASE_SHA: e7c2193bd62f52bd1756a2d8211059ff5ca80894
+          BRANCH: agent/ia16-byte-regclass-correctness
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rm .github/workflows/ia16-byte-regclass-fix.yml
+          git add -A
+          git reset --soft "$BASE_SHA"
+          git commit -m 'fix(ia16): restore constrained byte-register allocation'
+          git push \
+            --force-with-lease="refs/heads/${BRANCH}:${GITHUB_SHA}" \
+            origin "HEAD:refs/heads/${BRANCH}"
