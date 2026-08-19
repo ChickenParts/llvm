@@ -18,6 +18,7 @@
 #include "X86.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
@@ -128,61 +129,38 @@ private:
     Value *Offset = Builder.CreateAnd(Packed, 0xffff, Name + ".offset");
     Value *Linear = Builder.CreateAdd(Builder.CreateShl(Segment, 4), Offset,
                                       Name + ".linear.unmasked");
-    // Normalized huge pointers use the 20-bit real-mode address domain.
     return Builder.CreateAnd(Linear, 0xfffff, Name + ".linear");
   }
 
   static Value *buildCopyBackward(IRBuilder<> &Builder, Value *Dst, Value *Src,
                                   Value *Len, const DataLayout &DL) {
-    Value *DstAddr = getPackedFarAddress(Builder, Dst, DL);
-    Value *SrcAddr = getPackedFarAddress(Builder, Src, DL);
-    Value *DstSeg = Builder.CreateLShr(DstAddr, 16, "memmove.dst.seg");
-    Value *SrcSeg = Builder.CreateLShr(SrcAddr, 16, "memmove.src.seg");
-    Value *DstOff = Builder.CreateAnd(DstAddr, 0xffff, "memmove.dst.off");
-    Value *SrcOff = Builder.CreateAnd(SrcAddr, 0xffff, "memmove.src.off");
+    Value *DstPacked = getPackedFarAddress(Builder, Dst, DL);
+    Value *SrcPacked = getPackedFarAddress(Builder, Src, DL);
+    Value *DstLinear =
+        linearizePackedAddress(Builder, DstPacked, "memmove.dst");
+    Value *SrcLinear =
+        linearizePackedAddress(Builder, SrcPacked, "memmove.src");
 
-    unsigned DstAS = cast<PointerType>(Dst->getType())->getAddressSpace();
-    unsigned SrcAS = cast<PointerType>(Src->getType())->getAddressSpace();
-    bool HasHugePointer = DstAS == HugeDataAS || SrcAS == HugeDataAS;
-
-    Value *SameAddressDomain;
-    Value *DstPosition;
-    Value *SrcPosition;
-    if (HasHugePointer) {
-      // Huge pointers are normalized and may cross segment boundaries, so use
-      // their real-mode linear positions for overlap detection.
-      SameAddressDomain = Builder.getTrue();
-      DstPosition = linearizePackedAddress(Builder, DstAddr, "memmove.dst");
-      SrcPosition = linearizePackedAddress(Builder, SrcAddr, "memmove.src");
-    } else {
-      // Far objects are confined to one segment. Different segments are
-      // distinct language-level object domains even though real-mode physical
-      // addresses can have non-normalized aliases.
-      SameAddressDomain =
-          Builder.CreateICmpEQ(DstSeg, SrcSeg, "memmove.same.segment");
-      DstPosition = DstOff;
-      SrcPosition = SrcOff;
-    }
-
-    Value *DstAfterSrc = Builder.CreateICmpUGT(
-        DstPosition, SrcPosition, "memmove.dst.after.src");
+    // IA-16 addresses form a circular 20-bit physical domain. The destination
+    // must be copied backward exactly when it starts inside the source range in
+    // the forward direction. This also recognizes segment aliases such as
+    // 1000:0010 and 1001:0000 and handles overlap across the 1 MiB wrap.
+    Value *Distance = Builder.CreateAnd(
+        Builder.CreateSub(DstLinear, SrcLinear, "memmove.distance.unmasked"),
+        0xfffff, "memmove.distance");
+    Value *NonZeroDistance = Builder.CreateICmpNE(
+        Distance, Builder.getInt32(0), "memmove.dst.differs");
 
     auto *LenTy = cast<IntegerType>(Len->getType());
     unsigned CompareBits = std::max(32u, LenTy->getBitWidth());
     Type *CompareTy = IntegerType::get(Builder.getContext(), CompareBits);
-    Value *DstPositionWide =
-        Builder.CreateZExtOrTrunc(DstPosition, CompareTy);
-    Value *SrcPositionWide =
-        Builder.CreateZExtOrTrunc(SrcPosition, CompareTy);
+    Value *DistanceWide = Builder.CreateZExtOrTrunc(Distance, CompareTy);
     Value *LenWide = Builder.CreateZExtOrTrunc(Len, CompareTy);
-    Value *Distance = Builder.CreateSub(DstPositionWide, SrcPositionWide,
-                                        "memmove.distance");
     Value *RangesOverlap =
-        Builder.CreateICmpULT(Distance, LenWide, "memmove.overlap");
+        Builder.CreateICmpULT(DistanceWide, LenWide, "memmove.overlap");
 
-    return Builder.CreateAnd(
-        SameAddressDomain, Builder.CreateAnd(DstAfterSrc, RangesOverlap),
-        "memmove.copy.backward");
+    return Builder.CreateAnd(NonZeroDistance, RangesOverlap,
+                             "memmove.copy.backward");
   }
 
   static Value *offsetBytePointer(IRBuilder<> &Builder, Value *Ptr,
@@ -342,6 +320,13 @@ private:
     MSI->eraseFromParent();
   }
 
+  static void diagnoseUnsupportedAtomic(Function &F, const Instruction &I) {
+    F.getContext().diagnose(DiagnosticInfoUnsupported(
+        F, "atomic access through an IA-16 segmented data pointer is not "
+           "supported",
+        DiagnosticLocation(I.getDebugLoc())));
+  }
+
   static bool canonicalizeDefaultFarAccesses(Function &F,
                                              const DataLayout &DL) {
     if (DL.getPointerSizeInBits(DefaultDataAS) != 32)
@@ -351,30 +336,34 @@ private:
     for (BasicBlock &BB : F) {
       for (Instruction &I : BB) {
         if (auto *LI = dyn_cast<LoadInst>(&I)) {
-          if (LI->getPointerAddressSpace() == DefaultDataAS)
-            Accesses.push_back(LI);
+          if (LI->getPointerAddressSpace() != DefaultDataAS)
+            continue;
+          if (LI->isAtomic()) {
+            diagnoseUnsupportedAtomic(F, I);
+            continue;
+          }
+          Accesses.push_back(LI);
         } else if (auto *SI = dyn_cast<StoreInst>(&I)) {
-          if (SI->getPointerAddressSpace() == DefaultDataAS)
-            Accesses.push_back(SI);
+          if (SI->getPointerAddressSpace() != DefaultDataAS)
+            continue;
+          if (SI->isAtomic()) {
+            diagnoseUnsupportedAtomic(F, I);
+            continue;
+          }
+          Accesses.push_back(SI);
+        } else if (auto *RMW = dyn_cast<AtomicRMWInst>(&I)) {
+          if (RMW->getPointerAddressSpace() == DefaultDataAS)
+            diagnoseUnsupportedAtomic(F, I);
+        } else if (auto *CX = dyn_cast<AtomicCmpXchgInst>(&I)) {
+          if (CX->getPointerAddressSpace() == DefaultDataAS)
+            diagnoseUnsupportedAtomic(F, I);
         }
       }
     }
 
     for (Instruction *I : Accesses) {
-      Value *Ptr;
-      if (auto *LI = dyn_cast<LoadInst>(I)) {
-        if (LI->isAtomic())
-          report_fatal_error(
-              "atomic load through an IA-16 far data pointer is unsupported");
-        Ptr = LI->getPointerOperand();
-      } else {
-        auto *SI = cast<StoreInst>(I);
-        if (SI->isAtomic())
-          report_fatal_error(
-              "atomic store through an IA-16 far data pointer is unsupported");
-        Ptr = SI->getPointerOperand();
-      }
-
+      Value *Ptr = isa<LoadInst>(I) ? cast<LoadInst>(I)->getPointerOperand()
+                                    : cast<StoreInst>(I)->getPointerOperand();
       IRBuilder<> Builder(I);
       Builder.SetCurrentDebugLocation(I->getDebugLoc());
       Value *Packed = Builder.CreatePtrToInt(
