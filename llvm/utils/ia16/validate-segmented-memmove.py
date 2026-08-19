@@ -43,8 +43,9 @@ def should_copy_backward(src: int, dst: int, length: int, mask: int) -> bool:
 
 def simulate(domain_size: int, src: int, dst: int, length: int) -> bool:
     mask = domain_size - 1
-    original = bytearray(((i * 73) ^ (i >> 1) ^ 0xA5) & 0xFF
-                         for i in range(domain_size))
+    original = bytearray(
+        ((i * 73) ^ (i >> 1) ^ 0xA5) & 0xFF for i in range(domain_size)
+    )
 
     expected = original[:]
     temporary = [original[(src + i) & mask] for i in range(length)]
@@ -52,8 +53,11 @@ def simulate(domain_size: int, src: int, dst: int, length: int) -> bool:
         expected[(dst + i) & mask] = value
 
     actual = original[:]
-    indices = range(length - 1, -1, -1) if should_copy_backward(
-        src, dst, length, mask) else range(length)
+    indices = (
+        range(length - 1, -1, -1)
+        if should_copy_backward(src, dst, length, mask)
+        else range(length)
+    )
     for i in indices:
         actual[(dst + i) & mask] = actual[(src + i) & mask]
 
@@ -62,8 +66,8 @@ def simulate(domain_size: int, src: int, dst: int, length: int) -> bool:
 
 def random_alias(rng: random.Random, physical: int) -> tuple[int, int]:
     # Pick a segment close enough to the canonical segment that the resulting
-    # offset remains representable in 16 bits. Rejection sampling keeps the
-    # implementation simple and covers both normalized and non-normalized forms.
+    # offset remains representable in 16 bits. Rejection sampling covers both
+    # normalized and non-normalized forms without assuming a preferred alias.
     canonical_segment = physical >> 4
     while True:
         delta = rng.randint(-4095, 4095)
@@ -76,13 +80,16 @@ def random_alias(rng: random.Random, physical: int) -> tuple[int, int]:
 def validate(random_cases: int, seed: int) -> Results:
     results = Results(seed=seed)
 
-    # Exhaustively validate a smaller power-of-two ring. The direction rule is
-    # independent of the domain width, so this catches wrap and overlap errors
-    # while keeping runtime small enough for routine acceptance runs.
-    domain_size = 32
+    # Exhaustively validate a smaller power-of-two ring while preserving the
+    # IA-16 ratio between the largest C transfer (64 KiB) and the physical
+    # address domain (1 MiB): the tested transfer length is at most 1/16 of the
+    # ring. This includes aliases, both overlap directions, and wraparound
+    # without introducing impossible full-domain moves.
+    domain_size = 128
+    max_length = domain_size // 16
     for src in range(domain_size):
         for dst in range(domain_size):
-            for length in range(domain_size + 1):
+            for length in range(max_length + 1):
                 results.exhaustive_cases += 1
                 if should_copy_backward(src, dst, length, domain_size - 1):
                     results.backward_cases += 1
