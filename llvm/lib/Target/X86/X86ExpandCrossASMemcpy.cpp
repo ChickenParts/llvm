@@ -183,7 +183,13 @@ private:
     Value *Offset = Builder.CreateAnd(Linear, 0xf, Name + ".new.offset");
     Value *Normalized = Builder.CreateOr(
         Builder.CreateShl(Segment, 16), Offset, Name + ".normalized");
-    return Builder.CreateIntToPtr(Normalized, Ptr->getType(), Name + ".ptr");
+
+    // AS4 describes the arithmetic and comparison semantics of a normalized
+    // huge pointer. Once the byte address has been normalized, perform the
+    // physical access through the equivalent AS3 far pointer. General AS4
+    // typed dereference is not a prerequisite for the memory-intrinsic path.
+    return Builder.CreateIntToPtr(Normalized, Builder.getPtrTy(FarDataAS),
+                                  Name + ".far.ptr");
   }
 
   static void emitByteCopy(IRBuilder<> &Builder, Value *Dst, Value *Src,
