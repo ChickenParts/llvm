@@ -69,7 +69,6 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
   // Use a callee-saved register as the base pointer.  These registers must
   // not conflict with any ABI requirements.  For example, in 32-bit mode PIC
   // requires GOT in the EBX register before function calls via PLT GOT pointer.
-  bool IsIA16 = TT.getArch() == Triple::ia16;
   if (Is64Bit) {
     SlotSize = 8;
     // This matches the simplified 32-bit pointer code in the data layout
@@ -103,20 +102,13 @@ X86RegisterInfo::getSubClassWithSubReg(const TargetRegisterClass *RC,
   if (!Is64Bit && !IsIA16 && Idx == X86::sub_8bit)
     Idx = X86::sub_8bit_hi;
 
-  // In 16-bit mode, only AX/BX/CX/DX have 8-bit sub-registers.
-  // The tablegen tables may not map GR16→GR16_ABCD for sub_8bit/sub_8bit_hi
-  // because SI/DI/BP/SP lack these. Return GR16_ABCD explicitly.
-  if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi) &&
-      X86::GR16RegClass.hasSubClassEq(RC))
-    return &X86::GR16_ABCDRegClass;
+  // Only AX/BX/CX/DX have encodable byte subregisters in IA-16 mode. Preserve
+  // any narrower incoming constraint and fail closed when the intersection is
+  // empty; returning RC here would falsely advertise SI/DI/BP/SP byte access.
+  if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi))
+    return getCommonSubClass(RC, &X86::GR16_ABCDRegClass);
 
-  // Forward to TableGen's default version. If it returns null, fall back
-  // gracefully for 16-bit mode to avoid crashes.
-  const TargetRegisterClass *Result =
-      X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
-  if (!Result && IsIA16)
-    return RC;  // Return the original class rather than crashing
-  return Result;
+  return X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
 }
 
 const TargetRegisterClass *
@@ -131,10 +123,10 @@ X86RegisterInfo::getMatchingSuperRegClass(const TargetRegisterClass *A,
     if (!A)
       return nullptr;
   }
-  // For IA-16, constrain to GR16_ABCD when sub_8bit access is needed.
   if (IsIA16 && (SubIdx == X86::sub_8bit || SubIdx == X86::sub_8bit_hi)) {
-    if (X86::GR16RegClass.hasSubClassEq(A))
-      A = &X86::GR16_ABCDRegClass;
+    A = getCommonSubClass(A, &X86::GR16_ABCDRegClass);
+    if (!A)
+      return nullptr;
   }
   return X86GenRegisterInfo::getMatchingSuperRegClass(A, B, SubIdx);
 }
@@ -151,6 +143,11 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
   // sub-class, so sub-classes like GR8_ABCD_L are allowed to expand to the
   // full GR8 class.
   if (RC == &X86::GR8_NOREXRegClass)
+    return RC;
+
+  // A byte-capable IA-16 word class must never inflate back to unrestricted
+  // GR16, which would reintroduce SI/DI/BP/SP as apparent byte registers.
+  if (IsIA16 && X86::GR16_ABCDRegClass.hasSubClassEq(RC))
     return RC;
 
   // Keep using non-rex2 register class when APX feature (EGPR/NDD/NF) is not
@@ -777,7 +774,6 @@ void X86RegisterInfo::adjustStackMapLiveOutMask(uint32_t *Mask) const {
   // Check if the EFLAGS register is marked as live-out. This shouldn't happen,
   // because the calling convention defines the EFLAGS register as NOT
   // preserved.
-  //
   // Unfortunatelly the EFLAGS show up as live-out after branch folding. Adding
   // an assert to track this and clear the register afterwards to avoid
   // unnecessary crashes during release builds.
