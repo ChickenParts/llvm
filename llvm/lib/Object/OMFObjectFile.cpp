@@ -10,7 +10,6 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/MathExtras.h"
 #include <algorithm>
 #include <limits>
 
@@ -310,10 +309,10 @@ Error OMFObjectFile::parseCOMDEF(const Record &rec) {
       Expected<uint64_t> second = readLeaf(content, offset);
       if (!second)
         return second.takeError();
-      uint64_t product = 0;
-      if (llvm::MulOverflow(*first, *second, product))
+      if (*second != 0 &&
+          *first > std::numeric_limits<uint64_t>::max() / *second)
         return makeError("COMDEF size overflows 64 bits");
-      symbol.size = product;
+      symbol.size = *first * *second;
     } else {
       symbol.size = *first;
     }
