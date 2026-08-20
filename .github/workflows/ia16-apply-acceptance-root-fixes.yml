@@ -6,6 +6,7 @@ on:
       - agent/ia16-acceptance-fixes
     paths:
       - utils/ia16/apply_acceptance_root_fixes.py
+      - utils/ia16/fix_acceptance_root_test.py
       - .github/workflows/ia16-apply-acceptance-root-fixes.yml
   workflow_dispatch:
 
@@ -37,7 +38,10 @@ jobs:
       - name: Apply drift-detecting source transformation
         run: |
           python3 utils/ia16/apply_acceptance_root_fixes.py
-          python3 -m py_compile utils/ia16/apply_acceptance_root_fixes.py
+          python3 utils/ia16/fix_acceptance_root_test.py
+          python3 -m py_compile \
+            utils/ia16/apply_acceptance_root_fixes.py \
+            utils/ia16/fix_acceptance_root_test.py
           git diff --check
 
       - name: Configure assertions build
@@ -57,7 +61,7 @@ jobs:
       - name: Run OMF parser unit regression
         run: |
           build-ia16-root-fixes/unittests/Object/ObjectTests \
-            --gtest_filter=OMFObjectFileTest.RejectsFarCommunalSizeOverflow
+            --gtest_filter=OMFObjectFileTest.ParsesMaximumFarCommunalSize
 
       - name: Validate IA-16 CPU floors
         run: |
@@ -106,6 +110,7 @@ jobs:
       - name: Commit one clean root-fix tranche
         run: |
           rm -f utils/ia16/apply_acceptance_root_fixes.py
+          rm -f utils/ia16/fix_acceptance_root_test.py
           rm -f .github/workflows/ia16-apply-acceptance-root-fixes.yml
           rm -rf utils/ia16/__pycache__
           git reset --soft "$BASE_SHA"
