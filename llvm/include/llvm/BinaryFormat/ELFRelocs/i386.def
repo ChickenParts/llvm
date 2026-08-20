@@ -45,3 +45,11 @@ ELF_RELOC(R_386_TLS_DESC_CALL,  40)
 ELF_RELOC(R_386_TLS_DESC,       41)
 ELF_RELOC(R_386_IRELATIVE,      42)
 ELF_RELOC(R_386_GOT32X,         43)
+
+// GNU IA-16 extensions used by binutils-ia16. IA-16 objects retain the
+// standard EM_386 ELF identity and use these relocation numbers for segmented
+// addresses.
+ELF_RELOC(R_386_SEG16,          45)
+ELF_RELOC(R_386_SUB16,          46)
+ELF_RELOC(R_386_SUB32,          47)
+ELF_RELOC(R_386_SEGRELATIVE,    48)
