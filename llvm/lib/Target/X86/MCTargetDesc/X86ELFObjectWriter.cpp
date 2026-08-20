@@ -363,13 +363,16 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
 
   // IA-16 relocations.
   if (getEMachine() == ELF::EM_IA16) {
-    // Check for segment relocation specifier first.
-    switch (Specifier) {
-    case X86::S_SEG16:
+    if (Specifier == X86::S_SEG16) {
+      if (Type != RT64_16 || IsPCRel)
+        reportError(Fixup.getLoc(),
+                    "R_IA16_SEG16 requires an absolute 16-bit field");
       return ELF::R_IA16_SEG16;
-    default:
-      break;
     }
+    if (Specifier != X86::S_None)
+      reportError(Fixup.getLoc(),
+                  "unsupported symbol modifier for IA-16 ELF relocation");
+
     switch (Type) {
     case RT64_NONE:
       return ELF::R_IA16_NONE;
@@ -379,13 +382,12 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       return IsPCRel ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
     case RT64_32:
     case RT64_32S:
-      // In small model, 32-bit relocations can be truncated to 16-bit.
-      // These arise from data tables, switch jump tables, and debug info.
-      return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+      return IsPCRel ? ELF::R_IA16_PC32 : ELF::R_IA16_32;
     case RT64_64:
       reportError(Fixup.getLoc(), "unsupported 64-bit relocation for IA-16");
       return ELF::R_IA16_NONE;
     }
+    llvm_unreachable("unexpected IA-16 relocation type");
   }
 
   assert((getEMachine() == ELF::EM_386 || getEMachine() == ELF::EM_IAMCU) &&
