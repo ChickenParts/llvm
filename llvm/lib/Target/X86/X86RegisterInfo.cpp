@@ -145,9 +145,12 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
   if (RC == &X86::GR8_NOREXRegClass)
     return RC;
 
-  // A byte-capable IA-16 word class must never inflate back to unrestricted
-  // GR16, which would reintroduce SI/DI/BP/SP as apparent byte registers.
-  if (IsIA16 && X86::GR16_ABCDRegClass.hasSubClassEq(RC))
+  // IA-16 byte values and byte-capable word values must never inflate
+  // back to unrestricted GR8/GR16, which would reintroduce SI/DI/BP/SP as
+  // apparent byte registers and make scheduler pressure sets inconsistent.
+  if (IsIA16 &&
+      (X86::GR8_ABCD_LRegClass.hasSubClassEq(RC) ||
+       X86::GR16_ABCDRegClass.hasSubClassEq(RC)))
     return RC;
 
   // Keep using non-rex2 register class when APX feature (EGPR/NDD/NF) is not
