@@ -6,9 +6,10 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// IA-16 is a 16-bit x86 target (8086/80186/80286). This provides minimal
-// linker support for linking IA-16 ELF objects into flat binaries (e.g. .COM
-// files for DOS). No dynamic linking, GOT, PLT, or TLS support is needed.
+// IA-16 is a 16-bit x86 target (8086/80186/80286). This provides linker
+// support for GNU-compatible IA-16 ELF objects and DOS-oriented output formats.
+// GNU IA-16 reuses the EM_386 ELF identity and extends the R_386 relocation
+// namespace with segmented-address relocation types.
 //
 //===----------------------------------------------------------------------===//
 
@@ -37,35 +38,28 @@ public:
 } // namespace
 
 IA16::IA16(Ctx &ctx) : TargetInfo(ctx) {
-  // INT3 (0xCC) as trap instruction, repeated to fill 4 bytes
   trapInstr = {0xcc, 0xcc, 0xcc, 0xcc};
-  // No dynamic linking support for IA-16
-  symbolicRel = R_IA16_16;
-  // DOS has no virtual memory / paging.  Pack sections contiguously with
-  // no page-alignment gaps.
+  symbolicRel = R_386_16;
   defaultMaxPageSize = 1;
   defaultCommonPageSize = 1;
-  // Image base 0 for DOS (MZ header sits before the load image; the
-  // loader places the image right after the header at segment:0000).
   defaultImageBase = 0;
 }
 
 RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
                          const uint8_t *loc) const {
   switch (type) {
-  case R_IA16_32:
-  case R_IA16_16:
-  case R_IA16_OFF16:
-  case R_IA16_SEG16:
-  case R_IA16_SEGRELATIVE:
-  case R_IA16_8:
+  case R_386_32:
+  case R_386_16:
+  case R_386_SEG16:
+  case R_386_SEGRELATIVE:
+  case R_386_8:
     return R_ABS;
-  case R_IA16_PC32:
-  case R_IA16_PC16:
-  case R_IA16_PC8:
+  case R_386_PC32:
+  case R_386_PC16:
+  case R_386_PC8:
     return R_PC;
   default:
-    Err(ctx) << getErrorLoc(ctx, loc) << "unknown relocation (" << type
+    Err(ctx) << getErrorLoc(ctx, loc) << "unknown IA-16 relocation (" << type
              << ") against symbol " << &s;
     return R_NONE;
   }
@@ -73,17 +67,16 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
 
 int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
   switch (type) {
-  case R_IA16_32:
-  case R_IA16_PC32:
+  case R_386_32:
+  case R_386_PC32:
     return SignExtend64<32>(read32le(buf));
-  case R_IA16_16:
-  case R_IA16_OFF16:
-  case R_IA16_PC16:
-  case R_IA16_SEG16:
-  case R_IA16_SEGRELATIVE:
+  case R_386_16:
+  case R_386_PC16:
+  case R_386_SEG16:
+  case R_386_SEGRELATIVE:
     return SignExtend64<16>(read16le(buf));
-  case R_IA16_8:
-  case R_IA16_PC8:
+  case R_386_8:
+  case R_386_PC8:
     return SignExtend64<8>(*buf);
   default:
     return 0;
@@ -92,35 +85,47 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
 
 void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   switch (rel.type) {
-  case R_IA16_32:
-  case R_IA16_PC32:
-    checkIntUInt(ctx, loc, val, 32, rel);
+  case R_386_32:
+    checkUInt(ctx, loc, val, 32, rel);
     write32le(loc, val);
     break;
-  case R_IA16_16:
-  case R_IA16_OFF16:
-  case R_IA16_PC16:
+  case R_386_PC32:
+    checkInt(ctx, loc, val, 32, rel);
+    write32le(loc, val);
+    break;
+  case R_386_16:
     checkIntUInt(ctx, loc, val, 16, rel);
     write16le(loc, val);
     break;
-  case R_IA16_SEG16:
-    // Segment relocation: value is a 16-bit segment selector
-    checkIntUInt(ctx, loc, val, 16, rel);
+  case R_386_PC16:
+    checkInt(ctx, loc, val, 16, rel);
     write16le(loc, val);
     break;
-  case R_IA16_SEGRELATIVE:
-    // Offset relative to segment base (16-bit)
-    checkIntUInt(ctx, loc, val, 16, rel);
-    write16le(loc, val);
+  case R_386_SEG16:
+  case R_386_SEGRELATIVE:
+    // Match GNU binutils: both relocation types shift the linear value right
+    // by four before writing the 16-bit paragraph value.
+    checkUInt(ctx, loc, val >> 4, 16, rel);
+    write16le(loc, val >> 4);
     break;
-  case R_IA16_8:
-  case R_IA16_PC8:
+  case R_386_8:
     checkIntUInt(ctx, loc, val, 8, rel);
     *loc = val;
     break;
+  case R_386_PC8:
+    checkInt(ctx, loc, val, 8, rel);
+    *loc = val;
+    break;
   default:
-    Err(ctx) << getErrorLoc(ctx, loc) << "unrecognized relocation " << rel.type;
+    Err(ctx) << getErrorLoc(ctx, loc) << "unrecognized IA-16 relocation "
+             << rel.type;
   }
 }
 
-void elf::setIA16TargetInfo(Ctx &ctx) { ctx.target.reset(new IA16(ctx)); }
+void elf::setIA16TargetInfo(Ctx &ctx) {
+  ctx.target.reset(new IA16(ctx));
+  // `elf_ia16` is an internal emulation selector. GNU IA-16 objects and output
+  // files use the standard EM_386 identity, so normalize the public identity
+  // after target selection and before input compatibility checks/output.
+  ctx.arg.emachine = EM_386;
+}
