@@ -19,7 +19,9 @@
 #undef createX86MCCodeEmitter
 
 #include "MCTargetDesc/X86IA16CPUFloor.h"
+#include "llvm/ADT/Twine.h"
 #include <memory>
+#include <utility>
 
 namespace llvm {
 MCCodeEmitter *createX86MCCodeEmitter(const MCInstrInfo &MCII,
