@@ -31,9 +31,12 @@ def IsX32 : SubtargetFeature<"x32", "IsX32", "true",
 // ISA generation features for pre-386 targets.
 def Feature186 : SubtargetFeature<"isa-186", "HasISA186", "true",
                                   "80186+ instructions (PUSH imm, ENTER/LEAVE, etc.)">;
+def Feature286 : SubtargetFeature<"isa-286", "HasISA286", "true",
+                                  "80286+ protected-mode instructions",
+                                  [Feature186]>;
 def Feature386 : SubtargetFeature<"isa-386", "HasISA386", "true",
                                   "80386+ instructions (SETcc, MOVZX, SHLD/SHRD, etc.)",
-                                  [Feature186]>;
+                                  [Feature286]>;
 def FeatureNECV20 : SubtargetFeature<"nec-v20", "HasNECV20", "true",
                                      "NEC V20/V30 bit manipulation">;
 
@@ -1707,7 +1710,7 @@ def : Proc<"8086",             [],
 def : Proc<"80186",            [Feature186],
                                [TuningSlowUAMem16]>;
 // 80286: adds protected mode instructions (LGDT, LIDT, etc.).
-def : Proc<"80286",            [Feature186],
+def : Proc<"80286",            [Feature286],
                                [TuningSlowUAMem16]>;
 // NEC V20: 8086 pin-compatible + 80186 instructions + bit manipulation.
 def : Proc<"v20",              [Feature186, FeatureNECV20],

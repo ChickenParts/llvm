@@ -215,6 +215,10 @@ def Has186 : Predicate<"Subtarget->hasISA186()">,
   AssemblerPredicate<(all_of Feature186), "80186 or later">;
 def No186 : Predicate<"!Subtarget->hasISA186()">,
   AssemblerPredicate<(all_of (not Feature186)), "8086/8088">;
+def Has286 : Predicate<"Subtarget->hasISA286()">,
+  AssemblerPredicate<(all_of Feature286), "80286 or later">;
+def No286 : Predicate<"!Subtarget->hasISA286()">,
+  AssemblerPredicate<(all_of (not Feature286)), "pre-80286">;
 def Has386 : Predicate<"Subtarget->hasISA386()">,
   AssemblerPredicate<(all_of Feature386), "80386 or later">;
 def No386 : Predicate<"!Subtarget->hasISA386()">,

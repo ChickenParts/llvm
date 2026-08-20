@@ -3964,6 +3964,81 @@ bool X86AsmParser::validateInstruction(MCInst &Inst, const OperandVector &Ops) {
   const MCRegisterInfo *MRI = getContext().getRegisterInfo();
   unsigned Opcode = Inst.getOpcode();
   uint64_t TSFlags = MII.get(Opcode).TSFlags;
+
+  if (is16BitMode()) {
+    const bool Has186 = getSTI().hasFeature(X86::Feature186);
+    const bool Has286 = getSTI().hasFeature(X86::Feature286);
+    const bool Has386 = getSTI().hasFeature(X86::Feature386);
+    const unsigned OpMap = TSFlags & X86II::OpMapMask;
+    const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
+
+    auto Requires = [&](StringRef Generation) {
+      return Error(Ops[0]->getStartLoc(),
+                   Twine("instruction requires: ") + Generation);
+    };
+
+    // A 32-bit operand or address-size encoding is intrinsically 80386+ even
+    // when the mnemonic also has a 16-bit spelling.
+    if (!Has386 &&
+        (((TSFlags & X86II::OpSizeMask) == X86II::OpSize32) ||
+         ((TSFlags & X86II::AdSizeMask) == X86II::AdSize32)))
+      return Requires("80386 or later");
+
+    if (OpMap == X86II::OB) {
+      // 80186 additions in the one-byte opcode map.  C0/C1 with an immediate
+      // count of one are allowed through because processInstruction rewrites
+      // them to the 8086 D0/D1 encoding.
+      bool Is186Opcode =
+          (BaseOpcode >= 0x60 && BaseOpcode <= 0x62) ||
+          (BaseOpcode >= 0x68 && BaseOpcode <= 0x6f) ||
+          BaseOpcode == 0xc8 || BaseOpcode == 0xc9;
+      if ((BaseOpcode == 0xc0 || BaseOpcode == 0xc1) && !Has186) {
+        bool HasNonOneImmediate = false;
+        for (unsigned I = 0; I != Inst.getNumOperands(); ++I)
+          if (Inst.getOperand(I).isImm() && Inst.getOperand(I).getImm() != 1)
+            HasNonOneImmediate = true;
+        if (HasNonOneImmediate)
+          return Requires("80186 or later");
+      } else if (Is186Opcode && !Has186) {
+        return Requires("80186 or later");
+      }
+
+      // ARPL and the 80286 protected-mode instruction family are the only
+      // generation boundary in the one-byte map.
+      if (BaseOpcode == 0x63 && !Has286)
+        return Requires("80286 or later");
+
+      // FS/GS override prefixes were introduced with the 80386.
+      if ((BaseOpcode == 0x64 || BaseOpcode == 0x65) && !Has386)
+        return Requires("80386 or later");
+    }
+
+    if (OpMap == X86II::TB && !Has386) {
+      // 80286 two-byte protected-mode encodings occupy 0F 00 through 0F 06.
+      // Every other two-byte opcode needs at least an 80386.
+      bool Is286Opcode = BaseOpcode <= 0x06;
+      if (!Is286Opcode)
+        return Requires("80386 or later");
+      if (!Has286)
+        return Requires("80286 or later");
+    }
+
+    // Segment operands can carry FS/GS without a standalone prefix MCInst.
+    // Control and debug registers are also 80386 architectural state.
+    if (!Has386) {
+      for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
+        const MCOperand &MO = Inst.getOperand(I);
+        if (!MO.isReg())
+          continue;
+        MCRegister Reg = MO.getReg();
+        if (Reg == X86::FS || Reg == X86::GS ||
+            X86MCRegisterClasses[X86::DEBUG_REGRegClassID].contains(Reg) ||
+            X86MCRegisterClasses[X86::CONTROL_REGRegClassID].contains(Reg))
+          return Requires("80386 or later");
+      }
+    }
+  }
+
   if (isVFCMADDCPH(Opcode) || isVFCMADDCSH(Opcode) || isVFMADDCPH(Opcode) ||
       isVFMADDCSH(Opcode)) {
     MCRegister Dest = Inst.getOperand(0).getReg();
