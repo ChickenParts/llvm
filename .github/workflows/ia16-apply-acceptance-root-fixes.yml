@@ -1,0 +1,115 @@
+name: IA-16 acceptance root-fix applicator
+
+on:
+  push:
+    branches:
+      - agent/ia16-acceptance-fixes
+    paths:
+      - utils/ia16/apply_acceptance_root_fixes.py
+      - .github/workflows/ia16-apply-acceptance-root-fixes.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-acceptance-root-fixes
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      BASE_SHA: e7c2193bd62f52bd1756a2d8211059ff5ca80894
+      BRANCH: agent/ia16-acceptance-fixes
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-acceptance-fixes
+          fetch-depth: 0
+
+      - name: Configure commit identity
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+
+      - name: Apply drift-detecting source transformation
+        run: |
+          python3 utils/ia16/apply_acceptance_root_fixes.py
+          python3 -m py_compile utils/ia16/apply_acceptance_root_fixes.py
+          git diff --check
+
+      - name: Configure assertions build
+        run: |
+          cmake -S llvm -B build-ia16-root-fixes -G Ninja \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build affected tools and unit tests
+        run: |
+          cmake --build build-ia16-root-fixes --parallel 2 --target \
+            llvm-mc llvm-readobj llvm-objcopy llc lld ObjectTests FileCheck
+
+      - name: Run OMF parser unit regression
+        run: |
+          build-ia16-root-fixes/unittests/Object/ObjectTests \
+            --gtest_filter=OMFObjectFileTest.RejectsFarCommunalSizeOverflow
+
+      - name: Validate IA-16 CPU floors
+        run: |
+          set -euo pipefail
+          MC=build-ia16-root-fixes/bin/llvm-mc
+          if "$MC" -triple ia16-none-elf -mcpu=8086 -filetype=null \
+              llvm/test/MC/X86/ia16-cpu-186.s >cpu186.out 2>cpu186.err; then
+            echo '8086 unexpectedly accepted 80186 instructions' >&2
+            exit 1
+          fi
+          grep -q 'instruction requires: 80186 or later' cpu186.err
+          "$MC" -triple ia16-none-elf -mcpu=80186 -filetype=obj \
+            llvm/test/MC/X86/ia16-cpu-186.s -o /dev/null
+
+          if "$MC" -triple ia16-none-elf -mcpu=80286 -filetype=null \
+              llvm/test/MC/X86/ia16-cpu-386.s >cpu386.out 2>cpu386.err; then
+            echo '80286 unexpectedly accepted 80386 instructions' >&2
+            exit 1
+          fi
+          grep -q 'instruction requires: 80386 or later' cpu386.err
+          "$MC" -triple ia16-none-elf -mcpu=80386 -filetype=obj \
+            llvm/test/MC/X86/ia16-cpu-386.s -o /dev/null
+
+      - name: Validate ELF identity and relocation widths
+        run: |
+          set -euo pipefail
+          BIN=build-ia16-root-fixes/bin
+          "$BIN/llvm-mc" -triple ia16-none-elf -filetype=obj \
+            llvm/test/MC/X86/ia16-elf-relocations.s -o reloc.o
+          "$BIN/llvm-readobj" -h -r reloc.o | tee reloc.txt
+          grep -q 'Machine: EM_386' reloc.txt
+          grep -q 'R_386_32' reloc.txt
+          grep -q 'R_386_16' reloc.txt
+          "$BIN/llvm-objcopy" reloc.o reloc-copy.o
+          "$BIN/llvm-readobj" -r reloc-copy.o | tee reloc-copy.txt
+          grep -q 'R_386_32' reloc-copy.txt
+          grep -q 'R_386_16' reloc-copy.txt
+
+      - name: Validate MachineCSE byte-subregister path
+        run: |
+          build-ia16-root-fixes/bin/llc \
+            -mtriple=ia16-none-elf -mcpu=8086 -O2 -verify-machineinstrs \
+            llvm/test/CodeGen/X86/ia16/machine-cse-byte-subregs.ll \
+            -o /dev/null
+
+      - name: Commit one clean root-fix tranche
+        run: |
+          rm -f utils/ia16/apply_acceptance_root_fixes.py
+          rm -f .github/workflows/ia16-apply-acceptance-root-fixes.yml
+          rm -rf utils/ia16/__pycache__
+          git reset --soft "$BASE_SHA"
+          git add -A
+          git diff --cached --check
+          git commit -m 'fix(ia16): repair acceptance-reported root blockers'
+          git push --force-with-lease origin HEAD:"$BRANCH"
