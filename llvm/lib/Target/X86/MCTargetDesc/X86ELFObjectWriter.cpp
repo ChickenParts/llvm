@@ -28,6 +28,8 @@ enum X86_32RelType { RT32_NONE, RT32_32, RT32_16, RT32_8 };
 enum X86_64RelType { RT64_NONE, RT64_64, RT64_32, RT64_32S, RT64_16, RT64_8 };
 
 class X86ELFObjectWriter : public MCELFObjectTargetWriter {
+  bool IsIA16;
+
 public:
   X86ELFObjectWriter(bool IsELF64, uint8_t OSABI, uint16_t EMachine);
   ~X86ELFObjectWriter() override = default;
@@ -51,12 +53,17 @@ protected:
 
 X86ELFObjectWriter::X86ELFObjectWriter(bool IsELF64, uint8_t OSABI,
                                        uint16_t EMachine)
-    : MCELFObjectTargetWriter(IsELF64, OSABI, EMachine,
-                              // i386, IAMCU, and IA-16 use Rel instead of RelA.
-                              /*HasRelocationAddend*/
-                              (EMachine != ELF::EM_386) &&
-                                  (EMachine != ELF::EM_IAMCU) &&
-                                  (EMachine != ELF::EM_IA16)) {}
+    : MCELFObjectTargetWriter(
+          IsELF64, OSABI,
+          // GNU IA-16 ELF uses the ordinary EM_386 identity. Keep the private
+          // selector internal to LLVM so existing target registration does not
+          // accidentally change ordinary i386 behavior.
+          EMachine == ELF::EM_IA16 ? ELF::EM_386 : EMachine,
+          // i386, IAMCU, and IA-16 use Rel instead of RelA.
+          /*HasRelocationAddend*/
+          (EMachine != ELF::EM_386) && (EMachine != ELF::EM_IAMCU) &&
+              (EMachine != ELF::EM_IA16)),
+      IsIA16(EMachine == ELF::EM_IA16) {}
 
 static X86_64RelType getType64(MCFixupKind Kind, X86::Specifier &Specifier,
                                bool &IsPCRel) {
@@ -361,13 +368,14 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
   if (getEMachine() == ELF::EM_X86_64)
     return getRelocType64(Fixup.getLoc(), Specifier, Type, IsPCRel, Kind);
 
-  // IA-16 relocations.
-  if (getEMachine() == ELF::EM_IA16) {
+  // LLVM selects IA-16 internally with EM_IA16, but new objects use the GNU
+  // EM_386 identity and the established R_386 segmented extensions.
+  if (IsIA16) {
     if (Specifier == X86::S_SEG16) {
       if (Type != RT64_16 || IsPCRel)
         reportError(Fixup.getLoc(),
-                    "R_IA16_SEG16 requires an absolute 16-bit field");
-      return ELF::R_IA16_SEG16;
+                    "R_386_SEG16 requires an absolute 16-bit field");
+      return ELF::R_386_SEG16;
     }
     if (Specifier != X86::S_None)
       reportError(Fixup.getLoc(),
@@ -375,17 +383,17 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
 
     switch (Type) {
     case RT64_NONE:
-      return ELF::R_IA16_NONE;
+      return ELF::R_386_NONE;
     case RT64_16:
-      return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+      return IsPCRel ? ELF::R_386_PC16 : ELF::R_386_16;
     case RT64_8:
-      return IsPCRel ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
+      return IsPCRel ? ELF::R_386_PC8 : ELF::R_386_8;
     case RT64_32:
     case RT64_32S:
-      return IsPCRel ? ELF::R_IA16_PC32 : ELF::R_IA16_32;
+      return IsPCRel ? ELF::R_386_PC32 : ELF::R_386_32;
     case RT64_64:
       reportError(Fixup.getLoc(), "unsupported 64-bit relocation for IA-16");
-      return ELF::R_IA16_NONE;
+      return ELF::R_386_NONE;
     }
     llvm_unreachable("unexpected IA-16 relocation type");
   }
