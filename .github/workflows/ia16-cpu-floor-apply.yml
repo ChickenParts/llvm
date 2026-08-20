@@ -1,0 +1,50 @@
+name: Apply IA-16 CPU-floor validation
+
+on:
+  push:
+    branches: ['agent/ia16-release-blockers']
+    paths:
+      - '.github/workflows/ia16-cpu-floor-apply.yml'
+      - 'utils/ia16/apply_cpu_floor_validation.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-cpu-floor-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-release-blockers
+          fetch-depth: 2
+
+      - name: Apply exact source transformation
+        run: |
+          set -euo pipefail
+          python3 utils/ia16/apply_cpu_floor_validation.py
+          git diff --check
+
+      - name: Commit source and tests, remove executor
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- \
+            llvm/lib/Target/X86/X86.td \
+            llvm/lib/Target/X86/X86InstrPredicates.td \
+            llvm/lib/Target/X86/AsmParser/X86AsmParser.cpp \
+            llvm/test/MC/X86/ia16-cpu-floor-186.s \
+            llvm/test/MC/X86/ia16-cpu-floor-286.s \
+            llvm/test/MC/X86/ia16-cpu-floor-386.s
+          git rm -- \
+            utils/ia16/apply_cpu_floor_validation.py \
+            .github/workflows/ia16-cpu-floor-apply.yml
+          git commit -m 'fix(ia16): enforce 8086 186 286 and 386 CPU floors'
+          git push origin HEAD:agent/ia16-release-blockers
