@@ -1222,7 +1222,7 @@ public:
       DL += FarCode ? "-p1:32:16" : "-p1:16:16";
       DL += "-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16";
       DL += "-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64";
-      DL += "-f32:16:32-f64:16:64-a:0:16-n8:16-S16";
+      DL += "-f32:16:32-f64:16:64-a:0:16-A2-n8:16-S16";
       resetDataLayout(DL);
     }
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;

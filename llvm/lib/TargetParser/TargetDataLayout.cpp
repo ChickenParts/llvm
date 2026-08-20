@@ -406,7 +406,7 @@ static std::string computeIA16DataLayout(const Triple &TT,
   Ret += FarCode ? "-p1:32:16" : "-p1:16:16";
   Ret += "-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16";
   Ret += "-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64";
-  Ret += "-f32:16:32-f64:16:64-a:0:16-n8:16-S16";
+  Ret += "-f32:16:32-f64:16:64-a:0:16-A2-n8:16-S16";
   return Ret;
 }
 
