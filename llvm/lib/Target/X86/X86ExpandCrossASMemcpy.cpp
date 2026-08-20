@@ -24,7 +24,7 @@
 
 #include "X86.h"
 #include "llvm/ADT/APInt.h"
-#include "llvm/ADT/SmallMapVector.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DiagnosticInfo.h"
