@@ -1,0 +1,46 @@
+name: Apply IA-16 release-blocker phase 3
+
+on:
+  push:
+    branches:
+      - agent/ia16-release-blockers
+    paths:
+      - .github/workflows/ia16-release-blockers-phase3.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-release-blockers
+          fetch-depth: 0
+      - name: Apply any pending earlier phases
+        run: |
+          if test -f utils/ia16/apply_release_blockers_phase1.py; then
+            python3 utils/ia16/apply_release_blockers_phase1.py "$GITHUB_WORKSPACE"
+          fi
+          if test -f utils/ia16/apply_release_blockers_phase2.py; then
+            python3 utils/ia16/apply_release_blockers_phase2.py "$GITHUB_WORKSPACE"
+          fi
+      - name: Apply regression cleanup
+        run: python3 utils/ia16/apply_release_blockers_phase3.py "$GITHUB_WORKSPACE"
+      - name: Remove one-shot staging machinery
+        run: |
+          rm -f utils/ia16/apply_release_blockers_phase1.py
+          rm -f utils/ia16/apply_release_blockers_phase2.py
+          rm -f utils/ia16/apply_release_blockers_phase3.py
+          rm -f .github/workflows/ia16-release-blockers-apply.yml
+          rm -f .github/workflows/ia16-release-blockers-phase2.yml
+          rm -f .github/workflows/ia16-release-blockers-phase3.yml
+      - name: Validate and commit
+        run: |
+          git diff --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "test(ia16): lock release-blocker regressions"
+          git push origin HEAD:agent/ia16-release-blockers
