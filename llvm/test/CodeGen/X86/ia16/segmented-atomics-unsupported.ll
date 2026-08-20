@@ -1,12 +1,12 @@
 ; RUN: not llc -mtriple=ia16-none-elf -mcpu=8086 -O0 < %s -o /dev/null 2>&1 | FileCheck %s
 ;
-; There is no atomic segmented-memory ABI yet. Reject far/default-far and huge
+; There is no atomic segmented-memory ABI yet. Reject default-far and huge
 ; operations deliberately instead of silently emitting non-atomic byte loops or
 ; reaching SelectionDAG with an illegal packed pointer.
 ;
 ; CHECK: atomic access through an IA-16 {{(segmented data|huge)}} pointer is not supported
 
-target datalayout = "e-m:e-p:32:32-p1:16:16-p2:16:16-p3:32:32-p4:32:32-p5:16:16-p6:32:32-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64-f32:16:32-f64:16:64-a:0:16-n8:16-S16"
+target datalayout = "e-m:e-A2-p:32:16-p1:16:16-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64-f32:16:32-f64:16:64-a:0:16-n8:16-S16"
 target triple = "ia16-none-elf"
 
 define i16 @atomic_default_far_load(ptr %p) #0 {
