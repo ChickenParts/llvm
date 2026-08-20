@@ -53,11 +53,14 @@ IA16::IA16(Ctx &ctx) : TargetInfo(ctx) {
 RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
                          const uint8_t *loc) const {
   switch (type) {
+  case R_IA16_32:
   case R_IA16_16:
+  case R_IA16_OFF16:
   case R_IA16_SEG16:
   case R_IA16_SEGRELATIVE:
   case R_IA16_8:
     return R_ABS;
+  case R_IA16_PC32:
   case R_IA16_PC16:
   case R_IA16_PC8:
     return R_PC;
@@ -70,7 +73,11 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
 
 int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
   switch (type) {
+  case R_IA16_32:
+  case R_IA16_PC32:
+    return SignExtend64<32>(read32le(buf));
   case R_IA16_16:
+  case R_IA16_OFF16:
   case R_IA16_PC16:
   case R_IA16_SEG16:
   case R_IA16_SEGRELATIVE:
@@ -85,7 +92,13 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
 
 void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   switch (rel.type) {
+  case R_IA16_32:
+  case R_IA16_PC32:
+    checkIntUInt(ctx, loc, val, 32, rel);
+    write32le(loc, val);
+    break;
   case R_IA16_16:
+  case R_IA16_OFF16:
   case R_IA16_PC16:
     checkIntUInt(ctx, loc, val, 16, rel);
     write16le(loc, val);
