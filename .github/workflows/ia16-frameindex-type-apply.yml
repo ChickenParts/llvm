@@ -1,0 +1,46 @@
+name: Apply IA-16 frame-index type fix
+
+on:
+  push:
+    branches: ['agent/ia16-release-blockers']
+    paths:
+      - '.github/workflows/ia16-frameindex-type-apply.yml'
+      - 'utils/ia16/apply_frameindex_type.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-frameindex-type-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-release-blockers
+          fetch-depth: 2
+
+      - name: Apply exact source transformation
+        run: |
+          set -euo pipefail
+          python3 utils/ia16/apply_frameindex_type.py
+          git diff --check
+
+      - name: Commit source and tests, remove executor
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- \
+            llvm/lib/Target/X86/X86ISelDAGToDAG.cpp \
+            llvm/test/CodeGen/X86/ia16/stack-address-space.ll
+          git rm -- \
+            utils/ia16/apply_frameindex_type.py \
+            .github/workflows/ia16-frameindex-type-apply.yml
+          git commit -m 'fix(ia16): preserve near frame-index type'
+          git push origin HEAD:agent/ia16-release-blockers
