@@ -1,0 +1,76 @@
+name: IA-16 acceptance RC1 repair
+
+on:
+  push:
+    branches:
+      - agent/ia16-acceptance-fixes
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-acceptance-rc1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repair:
+    if: ${{ !contains(github.event.head_commit.message, '[ia16-fix-bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Apply, build, and commit the RC1 repair
+        shell: bash
+        run: |
+          set -uo pipefail
+          LOG="$RUNNER_TEMP/ia16-rc1.log"
+          STATUS=0
+
+          python3 utils/ia16/apply-acceptance-fixes.py >"$LOG" 2>&1 || STATUS=$?
+          if (( STATUS == 0 )); then
+            git diff --check >>"$LOG" 2>&1 || STATUS=$?
+          fi
+          if (( STATUS == 0 )); then
+            cmake -G Ninja -S llvm -B build-ia16-rc1 \
+              -DLLVM_TARGETS_TO_BUILD=X86 \
+              -DLLVM_ENABLE_PROJECTS='clang;lld' \
+              -DLLVM_ENABLE_ASSERTIONS=ON \
+              -DLLVM_INCLUDE_TESTS=ON \
+              -DCMAKE_BUILD_TYPE=Release >>"$LOG" 2>&1 || STATUS=$?
+          fi
+          if (( STATUS == 0 )); then
+            cmake --build build-ia16-rc1 --parallel 2 \
+              --target LLVMObject llvm-readobj >>"$LOG" 2>&1 || STATUS=$?
+          fi
+
+          if (( STATUS == 0 )); then
+            rm -f .github/workflows/ia16-acceptance-rc1.yml \
+                  utils/ia16/apply-acceptance-fixes.py \
+                  utils/ia16/README.acceptance-fixes.tmp
+            git add -A
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m '[ia16-fix-bot] fix(object): make OMF expansion overflow-safe'
+            git push origin HEAD:agent/ia16-acceptance-fixes
+          else
+            {
+              echo '# IA-16 acceptance RC1 repair failed'
+              echo
+              echo "Exit status: $STATUS"
+              echo
+              echo '```text'
+              tail -n 300 "$LOG"
+              echo '```'
+            } > ia16-acceptance-rc1-failure.md
+            git add ia16-acceptance-rc1-failure.md
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m '[ia16-fix-bot] record RC1 repair failure' || true
+            git push origin HEAD:agent/ia16-acceptance-fixes || true
+          fi
+
+          cat "$LOG"
+          exit "$STATUS"
