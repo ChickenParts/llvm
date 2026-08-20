@@ -3,11 +3,11 @@
 # RUN: llvm-objcopy %t.o %t.copy.o
 # RUN: llvm-readobj -r %t.copy.o | FileCheck %s --check-prefix=RELOCS
 
-# CHECK: Machine: EM_IA16
-# CHECK: R_IA16_32 external 0x0
-# CHECK: R_IA16_16 external 0x0
-# RELOCS: R_IA16_32 external 0x0
-# RELOCS: R_IA16_16 external 0x0
+# CHECK: Machine: EM_386
+# CHECK: R_386_32 external 0x0
+# CHECK: R_386_16 external 0x0
+# RELOCS: R_386_32 external 0x0
+# RELOCS: R_386_16 external 0x0
 
 .data
 .long external
