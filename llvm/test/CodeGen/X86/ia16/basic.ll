@@ -1,4 +1,5 @@
-; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O0 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O2 -verify-machineinstrs < %s | FileCheck %s
 
 ; Basic function — pure 16-bit output
 define i16 @return_42() #0 {
@@ -35,7 +36,9 @@ define i16 @band(i16 %a, i16 %b) #0 {
   ret i16 %r
 }
 
-; 8-bit addition
+; Keep the optimized MI scheduler and byte-register pressure model honest.
+; This used to assert in RegisterPressure.cpp after byte-register constraints
+; were tightened for IA-16.
 define i8 @add8(i8 %a, i8 %b) #0 {
 ; CHECK-LABEL: add8:
 ; CHECK: addb
