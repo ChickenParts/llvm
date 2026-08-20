@@ -262,10 +262,18 @@ namespace {
                                    MVT VT, SDValue &Base, SDValue &Scale,
                                    SDValue &Index, SDValue &Disp,
                                    SDValue &Segment) {
-      if (AM.BaseType == X86ISelAddressMode::FrameIndexBase)
-        Base = CurDAG->getTargetFrameIndex(
-            AM.Base_FrameIndex, TLI->getPointerTy(CurDAG->getDataLayout()));
-      else if (AM.Base_Reg.getNode())
+      if (AM.BaseType == X86ISelAddressMode::FrameIndexBase) {
+        // IA-16 compact/large models use a far AS0 data pointer, but stack
+        // objects are explicitly near AS2 values.  Recreating the frame index
+        // with the default pointer type turns a legal i16 stack address into an
+        // illegal i32 value.  Preserve the address VT selected for this memory
+        // operand; retain the historical default-pointer behavior elsewhere.
+        MVT FrameIndexVT =
+            Subtarget->is16Bit()
+                ? VT
+                : TLI->getPointerTy(CurDAG->getDataLayout());
+        Base = CurDAG->getTargetFrameIndex(AM.Base_FrameIndex, FrameIndexVT);
+      } else if (AM.Base_Reg.getNode())
         Base = AM.Base_Reg;
       else
         Base = CurDAG->getRegister(0, VT);
