@@ -1,0 +1,41 @@
+name: Apply IA-16 release-blocker phase 4
+
+on:
+  push:
+    branches:
+      - agent/ia16-release-blockers
+    paths:
+      - .github/workflows/ia16-release-blockers-phase4.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-release-blockers
+          fetch-depth: 0
+      - name: Apply all pending release-blocker phases
+        run: |
+          for phase in 1 2 3 4; do
+            script="utils/ia16/apply_release_blockers_phase${phase}.py"
+            if test -f "$script"; then
+              python3 "$script" "$GITHUB_WORKSPACE"
+            fi
+          done
+      - name: Remove one-shot staging machinery
+        run: |
+          rm -f utils/ia16/apply_release_blockers_phase*.py
+          rm -f .github/workflows/ia16-release-blockers-apply.yml
+          rm -f .github/workflows/ia16-release-blockers-phase*.yml
+      - name: Validate and commit
+        run: |
+          git diff --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix(ia16): close legalization and CPU-floor blockers"
+          git push origin HEAD:agent/ia16-release-blockers
