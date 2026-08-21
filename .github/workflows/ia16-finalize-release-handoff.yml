@@ -1,0 +1,35 @@
+name: Finalize IA-16 release-blocker handoff
+
+on:
+  push:
+    branches:
+      - agent/ia16-release-blockers
+    paths:
+      - .github/workflows/ia16-finalize-release-handoff.yml
+
+permissions:
+  contents: write
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-release-blockers
+          fetch-depth: 0
+      - name: Correct acceptance prompt
+        run: python3 utils/ia16/finalize_release_blocker_handoff.py "$GITHUB_WORKSPACE"
+      - name: Remove one-shot finalizer
+        run: |
+          rm -f utils/ia16/finalize_release_blocker_handoff.py
+          rm -f .github/workflows/ia16-finalize-release-handoff.yml
+      - name: Commit and publish immutable acceptance branch
+        run: |
+          git diff --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs(ia16): finalize release-blocker acceptance handoff"
+          git push origin HEAD:agent/ia16-release-blockers
+          git push --force origin HEAD:agent/ia16-release-blockers-acceptance
