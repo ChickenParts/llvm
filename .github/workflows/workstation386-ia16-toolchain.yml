@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: workstation386-ia16-toolchain
@@ -124,3 +125,23 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 90
+
+      - name: Publish successful run locator
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Workstation386 IA-16 artifact ready: run $GITHUB_RUN_ID" \
+            --body "Pinned source: \`$IA16_SOURCE_COMMIT\`\n\nArtifact: \`$PACKAGE_NAME\`\n\nRun ID: \`$GITHUB_RUN_ID\`\n\nRun: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Publish failed run locator
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Workstation386 IA-16 artifact failed: run $GITHUB_RUN_ID" \
+            --body "Pinned source: \`$IA16_SOURCE_COMMIT\`\n\nRun ID: \`$GITHUB_RUN_ID\`\n\nRun: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
