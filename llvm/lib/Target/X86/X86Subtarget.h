@@ -429,8 +429,12 @@ public:
     return useIndirectThunkBranches();
   }
 
-  /// Enable the MachineScheduler pass for all X86 subtargets.
-  bool enableMachineScheduler() const override { return true; }
+  /// IA-16 has only four byte-capable registers, all overlapping their
+  /// 16-bit parents. The generic pre-RA pressure scheduler assumes a regular
+  /// pressure-set hierarchy and can underflow while tracking this overlap.
+  /// Keep the SelectionDAG source scheduler for real IA-16 targets; retain the
+  /// MachineScheduler for ordinary 32/64-bit X86 and .code16gcc.
+  bool enableMachineScheduler() const override { return !isIA16(); }
 
   bool enableEarlyIfConversion() const override;
 
