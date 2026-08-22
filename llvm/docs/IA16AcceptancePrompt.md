@@ -6,7 +6,7 @@ the immutable candidate SHA supplied by the development session.
 
 ---
 
-Test `ChickenParts/llvm` branch `agent/ia16-acceptance-candidate` at exactly
+Test `ChickenParts/llvm` branch `agent/ia16-release-blockers-acceptance` at exactly
 `EXPECTED_SHA`.
 
 This is an acceptance run, not a development run:
@@ -32,7 +32,7 @@ REMOTE=$(
 )
 test -n "$REMOTE"
 
-BRANCH=agent/ia16-acceptance-candidate
+BRANCH=agent/ia16-release-blockers-acceptance
 EXPECTED_SHA=EXPECTED_SHA
 
 git fetch "$REMOTE" "$BRANCH"
