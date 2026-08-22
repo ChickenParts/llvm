@@ -45,7 +45,7 @@ jobs:
           OUTPUT_DIR: ${{ github.workspace }}/out-ia16-artifact
           JOBS: '2'
         run: |
-          utils/workstation386/build-ia16-toolchain-artifact.sh
+          bash utils/workstation386/build-ia16-toolchain-artifact.sh
 
       - name: Record artifact paths
         id: artifact
