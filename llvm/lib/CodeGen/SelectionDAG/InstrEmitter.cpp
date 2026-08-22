@@ -98,11 +98,30 @@ void InstrEmitter::EmitCopyFromReg(SDValue Op, bool IsClone, Register SrcReg,
     return;
   }
 
+  MVT VT = Op.getSimpleValueType();
+
+  // Some targets model opaque physical machine state with a value type that is
+  // deliberately illegal for virtual registers.  X86 EFLAGS is the canonical
+  // example: its SelectionDAG value is i32, but an IA-16 target must still
+  // expand every ordinary i32 value into i16 pieces.  Such state may flow only
+  // through a non-copyable physical register class; keep it physical rather
+  // than asking the target for a virtual-register class for an illegal type.
+  if (VT != MVT::Untyped && !TLI->isTypeLegal(VT)) {
+    const TargetRegisterClass *SrcRC =
+        TRI->getMinimalPhysRegClass(SrcReg, VT);
+    assert(SrcRC && SrcRC->expensiveOrImpossibleToCopy() &&
+           "Illegal CopyFromReg type must denote opaque physical state");
+    if (IsClone)
+      VRBaseMap.erase(Op);
+    bool IsNew = VRBaseMap.insert(std::make_pair(Op, SrcReg)).second;
+    (void)IsNew;
+    assert(IsNew && "Node emitted out of order - early");
+    return;
+  }
+
   // If the node is only used by a CopyToReg and the dest reg is a vreg, use
   // the CopyToReg'd destination register instead of creating a new vreg.
   bool MatchReg = true;
-
-  MVT VT = Op.getSimpleValueType();
 
   // FIXME: The Untyped check is a workaround for SystemZ i128 inline assembly
   // using i128, when it should probably be using v2i64.
