@@ -1,0 +1,63 @@
+//===-- MacTypes.h - Minimal classic 68K Macintosh scalar types -*- C -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// This is intentionally a small clean-room compatibility header, not a copy of
+// Apple's Universal Interfaces.  It defines the stable scalar and geometry
+// types needed by bootstrap code while the complete Toolbox ABI is developed.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_UTILS_MAC68K_INCLUDE_MACTYPES_H
+#define LLVM_UTILS_MAC68K_INCLUDE_MACTYPES_H
+
+#if !defined(__m68k__)
+#error "MacTypes.h requires an M68k target"
+#endif
+
+typedef signed char SInt8;
+typedef unsigned char UInt8;
+typedef signed short SInt16;
+typedef unsigned short UInt16;
+typedef signed int SInt32;
+typedef unsigned int UInt32;
+
+typedef UInt8 Boolean;
+typedef SInt16 OSErr;
+typedef SInt32 OSStatus;
+typedef SInt32 Fixed;
+typedef SInt32 Size;
+typedef UInt32 OSType;
+
+typedef char *Ptr;
+typedef Ptr *Handle;
+
+typedef struct Point {
+  SInt16 v;
+  SInt16 h;
+} Point;
+
+typedef struct Rect {
+  SInt16 top;
+  SInt16 left;
+  SInt16 bottom;
+  SInt16 right;
+} Rect;
+
+#if defined(__cplusplus)
+static_assert(sizeof(SInt8) == 1, "classic Mac byte type must be 8 bits");
+static_assert(sizeof(SInt16) == 2, "classic Mac word type must be 16 bits");
+static_assert(sizeof(SInt32) == 4, "classic Mac long type must be 32 bits");
+static_assert(sizeof(void *) == 4, "classic 68K pointers must be 32 bits");
+#else
+_Static_assert(sizeof(SInt8) == 1, "classic Mac byte type must be 8 bits");
+_Static_assert(sizeof(SInt16) == 2, "classic Mac word type must be 16 bits");
+_Static_assert(sizeof(SInt32) == 4, "classic Mac long type must be 32 bits");
+_Static_assert(sizeof(void *) == 4, "classic 68K pointers must be 32 bits");
+#endif
+
+#endif

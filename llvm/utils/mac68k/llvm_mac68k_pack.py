@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# ===----------------------------------------------------------------------===
+#
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#
+# ===----------------------------------------------------------------------===
+
+"""Package a static M68k ELF image as a classic Mac OS application.
+
+This module intentionally uses only Python's standard library. It consumes the
+single-segment ELF contract described by mac68k.ld and emits both a raw resource
+fork and a MacBinary III container. The ELF file remains the linker's native,
+inspectable intermediate format; classic Mac OS only sees CODE resources.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _datetime
+import pathlib
+from typing import Sequence
+
+# Re-export the format vocabulary so the script remains useful as a small Python
+# library and existing tests can inspect its contracts without private imports.
+from mac68k_common import (
+    EM_68K,
+    ET_EXEC,
+    R_68K_NONE,
+    R_68K_PC16,
+    R_68K_PC32,
+    R_68K_PC8,
+    R_68K_PLT16,
+    R_68K_PLT32,
+    R_68K_PLT8,
+    SHF_ALLOC,
+    SHF_EXECINSTR,
+    SHF_WRITE,
+    SHT_NOBITS,
+    SHT_NULL,
+    SHT_PROGBITS,
+    SHT_RELA,
+    SHT_STRTAB,
+    SHT_SYMTAB,
+    PackError,
+    _MAC_EPOCH,
+)
+from mac68k_elf import ELF32M68k, ELFRelocation, ELFSection
+from mac68k_formats import (
+    Resource,
+    _mac_time,
+    build_code_resources,
+    build_macbinary,
+    build_resource_fork,
+    build_size_resource,
+    macbinary_crc,
+    source_date_epoch,
+)
+
+
+def package_elf(
+    elf: ELF32M68k,
+    *,
+    name: str,
+    creator: str,
+    preferred_size: int,
+    minimum_size: int,
+    size_flags: int,
+    allow_unsafe_relocations: bool = False,
+    timestamp: _datetime.datetime | None = None,
+) -> tuple[bytes, bytes]:
+    code, entry_offset = elf.extract_code(
+        allow_unsafe_relocations=allow_unsafe_relocations
+    )
+    code0, code1 = build_code_resources(code, entry_offset)
+    size = build_size_resource(
+        preferred_size=preferred_size,
+        minimum_size=minimum_size,
+        flags=size_flags,
+    )
+    resource_fork = build_resource_fork((code0, code1, size))
+    macbinary = build_macbinary(
+        resource_fork,
+        name=name,
+        creator=creator,
+        file_type="APPL",
+        created=timestamp,
+        modified=timestamp,
+    )
+    return resource_fork, macbinary
+
+
+def _int_argument(text: str) -> int:
+    try:
+        return int(text, 0)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid integer: {text!r}") from exc
+
+
+def build_argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="llvm-mac68k-pack",
+        description=(
+            "Serialize a linked M68k ELF image into classic Mac OS CODE resources "
+            "and a MacBinary III application."
+        ),
+    )
+    parser.add_argument("input", type=pathlib.Path, help="linked ELF32 M68k image")
+    parser.add_argument(
+        "-o", "--output", type=pathlib.Path, required=True, help="output .bin"
+    )
+    parser.add_argument(
+        "--resource-fork",
+        type=pathlib.Path,
+        help="also write the unpackaged resource fork to this path",
+    )
+    parser.add_argument(
+        "--name",
+        help="classic filename stored in MacBinary (defaults to output stem)",
+    )
+    parser.add_argument(
+        "--creator",
+        default="LLVM",
+        help="four-character Finder creator code (default: LLVM)",
+    )
+    parser.add_argument(
+        "--preferred-size",
+        type=_int_argument,
+        default=512 * 1024,
+        help="preferred application partition size (default: 524288)",
+    )
+    parser.add_argument(
+        "--minimum-size",
+        type=_int_argument,
+        default=128 * 1024,
+        help="minimum application partition size (default: 131072)",
+    )
+    parser.add_argument(
+        "--size-flags",
+        type=_int_argument,
+        default=0,
+        help="raw 16-bit SIZE resource flags (default: 0)",
+    )
+    parser.add_argument(
+        "--allow-unsafe-relocations",
+        action="store_true",
+        help="permit absolute/GOT relocations in movable CODE 1 (normally rejected)",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_argument_parser()
+    args = parser.parse_args(argv)
+    name = args.name or args.output.stem
+    try:
+        elf = ELF32M68k.read(args.input)
+        resource_fork, macbinary = package_elf(
+            elf,
+            name=name,
+            creator=args.creator,
+            preferred_size=args.preferred_size,
+            minimum_size=args.minimum_size,
+            size_flags=args.size_flags,
+            allow_unsafe_relocations=args.allow_unsafe_relocations,
+            timestamp=source_date_epoch(),
+        )
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_bytes(macbinary)
+        if args.resource_fork is not None:
+            args.resource_fork.parent.mkdir(parents=True, exist_ok=True)
+            args.resource_fork.write_bytes(resource_fork)
+    except (PackError, OSError) as exc:
+        parser.exit(1, f"llvm-mac68k-pack: error: {exc}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
