@@ -249,6 +249,13 @@ if (LLVM_INCLUDE_SPIRV_TOOLS_TESTS)
   list(APPEND LLVM_TEST_DEPENDS spirv-link)
 endif()
 
+# Acceptance and downstream test drivers sometimes need the complete lit
+# tool dependency set without building unit-test executables. Keep this target
+# separate from llvm-test-depends: the latter intentionally includes UnitTests.
+add_custom_target(llvm-test-depends-no-unit-tests DEPENDS ${LLVM_TEST_DEPENDS})
+set_target_properties(llvm-test-depends-no-unit-tests PROPERTIES
+  FOLDER "LLVM/Tests")
+
 add_custom_target(llvm-test-depends DEPENDS ${LLVM_TEST_DEPENDS} UnitTests)
 set_target_properties(llvm-test-depends PROPERTIES FOLDER "LLVM/Tests")
 
