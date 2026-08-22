@@ -34,10 +34,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install build prerequisites
+      - name: Reclaim runner disk and install prerequisites
         run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup || true
           sudo apt-get update
           sudo apt-get install --yes cmake ninja-build python3 xz-utils
+          df -h /
 
       - name: Build, smoke-test, and package
         env:
@@ -45,7 +47,7 @@ jobs:
           OUTPUT_DIR: ${{ github.workspace }}/out-ia16-artifact
           JOBS: '2'
         run: |
-          bash utils/workstation386/build-ia16-toolchain-artifact.sh
+          bash utils/workstation386/build-ia16-toolchain-artifact-v2.sh
 
       - name: Record artifact paths
         id: artifact
@@ -82,7 +84,7 @@ jobs:
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" \
               --title "IA-16 LLVM toolchain ${tag}" \
-              --notes "Reproducible Linux x86_64 convenience snapshot from ChickenParts/llvm commit ${GITHUB_SHA}. The source commit and utils/workstation386/build-ia16-toolchain-artifact.sh remain authoritative." \
+              --notes "Reproducible Linux x86_64 convenience snapshot from ChickenParts/llvm commit ${GITHUB_SHA}. The source commit and v2 Workstation386 build recipe remain authoritative." \
               --prerelease
           fi
           gh release upload "$tag" "$ARCHIVE" "$CHECKSUM" --clobber
