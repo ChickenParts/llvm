@@ -54,7 +54,7 @@ BUILD_TARGETS = (
     "llvm-ranlib",
     "llvm-nm",
     "llvm-config",
-    "lld",
+    "ld.lld",
     "FileCheck",
 )
 
