@@ -29,9 +29,26 @@ enum class X86IA16CPUFloor : unsigned {
 
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
                                           const MCInstrInfo &MII) {
-  const uint64_t TSFlags = MII.get(Inst.getOpcode()).TSFlags;
+  const unsigned Opcode = Inst.getOpcode();
+  const uint64_t TSFlags = MII.get(Opcode).TSFlags;
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
+
+  // String port I/O uses RawFrmSrc/RawFrmDst.  Those formats do not reliably
+  // expose the ordinary one-byte opcode-map classification through TSFlags, so
+  // classify the family by its final MC opcode rather than relying on a byte
+  // range alone.  All forms were introduced with the 80186.
+  switch (Opcode) {
+  case X86::INSB:
+  case X86::INSW:
+  case X86::INSL:
+  case X86::OUTSB:
+  case X86::OUTSW:
+  case X86::OUTSL:
+    return X86IA16CPUFloor::I80186;
+  default:
+    break;
+  }
 
   // Operand- and address-size overrides selecting 32-bit state require a 386,
   // regardless of the mnemonic's other properties.
