@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# A second push after workflow creation ensures GitHub evaluates the one-shot job.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
