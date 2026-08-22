@@ -1,0 +1,36 @@
+name: IA-16 post-acceptance MC floor unification
+
+on:
+  push:
+    branches:
+      - agent/ia16-post-acceptance-fixes
+    paths:
+      - .github/workflows/ia16-post-acceptance-mc-floor.yml
+      - utils/ia16/apply_post_acceptance_mc_floor.py
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-post-acceptance-fixes
+          fetch-depth: 0
+      - name: Apply exact parser refactor
+        run: python3 utils/ia16/apply_post_acceptance_mc_floor.py
+      - name: Check patch hygiene
+        run: git diff --check
+      - name: Commit and remove one-shot machinery
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -- \
+            llvm/lib/Target/X86/AsmParser/X86AsmParser.cpp
+          git rm -- \
+            utils/ia16/apply_post_acceptance_mc_floor.py \
+            .github/workflows/ia16-post-acceptance-mc-floor.yml
+          git commit -m 'refactor(ia16): share assembler CPU-floor validation'
+          git push origin HEAD:agent/ia16-post-acceptance-fixes
