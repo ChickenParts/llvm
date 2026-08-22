@@ -38,6 +38,10 @@ using namespace llvm::ELF;
 using namespace lld;
 using namespace lld::elf;
 
+namespace lld::elf {
+void setM68kTargetInfo(Ctx &);
+}
+
 std::string elf::toStr(Ctx &ctx, RelType type) {
   StringRef s = getELFRelocationTypeName(ctx.arg.emachine, type);
   if (s == "Unknown")
@@ -67,6 +71,8 @@ void elf::setTarget(Ctx &ctx) {
     return setHexagonTargetInfo(ctx);
   case EM_LOONGARCH:
     return setLoongArchTargetInfo(ctx);
+  case EM_68K:
+    return setM68kTargetInfo(ctx);
   case EM_MIPS:
     return setMipsTargetInfo(ctx);
   case EM_MSP430:

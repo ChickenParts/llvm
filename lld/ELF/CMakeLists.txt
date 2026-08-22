@@ -1,5 +1,5 @@
 set(LLVM_TARGET_DEFINITIONS Options.td)
-tablegen(LLVM Options.inc -gen-opt-parser-defs)
+tablegen(LLVM Options.ing -gen-opt-parser-defs)
 add_public_tablegen_target(ELFOptionsTableGen)
 
 if(LLVM_ENABLE_ZLIB)
@@ -26,6 +26,7 @@ add_lld_library(lldELF
   Arch/AVR.cpp
   Arch/Hexagon.cpp
   Arch/LoongArch.cpp
+  Arch/M68k.cpp
   Arch/Mips.cpp
   Arch/MipsArchTree.cpp
   Arch/MSP430.cpp
