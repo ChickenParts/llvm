@@ -14,12 +14,12 @@ permissions:
 
 concurrency:
   group: workstation386-ia16-toolchain
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-linux-x86_64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       IA16_SOURCE_COMMIT: 0137a5c688cb4822956a09f3c00614375997fa71
       PACKAGE_NAME: w386-ia16-llvm-0137a5c688cb-linux-x86_64
@@ -65,20 +65,26 @@ jobs:
             clang lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-ranlib \
             llvm-readelf llvm-readobj llvm-size llvm-strip
 
-      - name: Smoke-test both IA-16 triples
+      - name: Smoke-test both IA-16 triples and stack-frame lowering
         run: |
           mkdir -p smoke
           cat > smoke/ia16-smoke.c <<'EOF'
           unsigned short w386_ia16_smoke(unsigned short value) {
-              return (unsigned short)((value << 1u) ^ 0x386u);
+              volatile unsigned short local = (unsigned short)(value ^ 0x386u);
+              volatile unsigned short *address = &local;
+              return (unsigned short)((*address << 1u) | (*address >> 15u));
           }
           EOF
-          build/bin/clang --target=ia16-pc-none-elf -march=i386 -ffreestanding \
-            -fno-builtin -Oz -c smoke/ia16-smoke.c -o smoke/none-elf.o
-          build/bin/clang --target=ia16-pc-msdos -march=8086 -ffreestanding \
-            -fno-builtin -Oz -c smoke/ia16-smoke.c -o smoke/msdos.o
+          build/bin/clang --target=ia16-pc-none-elf -mmemory-model=small -march=i386 \
+            -std=gnu2x -ffreestanding -fno-builtin -fno-optimize-sibling-calls -Oz \
+            -c smoke/ia16-smoke.c -o smoke/none-elf.o
+          build/bin/clang --target=ia16-pc-msdos -mmemory-model=small -march=8086 \
+            -std=gnu2x -ffreestanding -fno-builtin -fno-optimize-sibling-calls -Oz \
+            -c smoke/ia16-smoke.c -o smoke/msdos.o
           build/bin/llvm-readobj --file-headers smoke/none-elf.o smoke/msdos.o \
             | tee smoke/readobj.txt
+          build/bin/llvm-objdump -dr smoke/none-elf.o smoke/msdos.o \
+            | tee smoke/objdump.txt
           build/bin/clang --version | tee smoke/clang-version.txt
           build/bin/ld.lld --version | tee smoke/lld-version.txt
 
@@ -101,7 +107,8 @@ jobs:
             "sourceBranch": "ia16",
             "sourceCommit": "$IA16_SOURCE_COMMIT",
             "host": "ubuntu-24.04-x86_64",
-            "requiredTriples": ["ia16-pc-none-elf", "ia16-pc-msdos"]
+            "requiredTriples": ["ia16-pc-none-elf", "ia16-pc-msdos"],
+            "memoryModel": "small"
           }
           EOF
           strip --strip-unneeded "$stage/bin/"* || true
