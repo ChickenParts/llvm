@@ -1,0 +1,13 @@
+## Keep the maximum OMF far-COMDEF parser regression independent of the
+## ObjectTests host unit-test binary. This allows an IA-16 acceptance build to
+## run with host compilers that cannot build unrelated LLVM object unit tests.
+
+# RUN: %python %S/Inputs/omf-maximum-communal.py %t.omf
+# RUN: llvm-readobj --symbols %t.omf | FileCheck %s
+
+# CHECK: Symbols [
+# CHECK: Symbol {
+# CHECK-NEXT: Kind: COMDEF
+# CHECK-NEXT: Name: x
+# CHECK-NEXT: FarCommunal: Yes
+# CHECK-NEXT: Size: 0xFFFFFFFE00000001

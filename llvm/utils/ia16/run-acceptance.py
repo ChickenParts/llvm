@@ -28,6 +28,36 @@ HOOKS = {
     "real hardware": "IA16_REAL_HW_TEST_CMD",
 }
 
+REQUIRED_TOOLS = (
+    "llc",
+    "clang",
+    "llvm-mc",
+    "llvm-readobj",
+    "llvm-objdump",
+    "llvm-objcopy",
+    "llvm-ar",
+    "llvm-ranlib",
+    "llvm-nm",
+    "llvm-config",
+    "ld.lld",
+    "FileCheck",
+)
+
+BUILD_TARGETS = (
+    "llc",
+    "clang",
+    "llvm-mc",
+    "llvm-readobj",
+    "llvm-objdump",
+    "llvm-objcopy",
+    "llvm-ar",
+    "llvm-ranlib",
+    "llvm-nm",
+    "llvm-config",
+    "lld",
+    "FileCheck",
+)
+
 
 @dataclass
 class Result:
@@ -53,26 +83,52 @@ def parse_args() -> argparse.Namespace:
     source = find_source_root()
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-dir", "--source", dest="source_dir",
-                        type=Path, default=source)
-    parser.add_argument("--build-dir", "--build", dest="build_dir", type=Path,
-                        default=source.parent / f"{source.name}-build-ia16-acceptance")
-    parser.add_argument("--report-dir", "--out", dest="report_dir", type=Path,
-                        default=source.parent / "ia16-acceptance-results" / stamp)
-    parser.add_argument("--jobs", type=int,
-                        default=max(1, min(os.cpu_count() or 1, 8)))
-    parser.add_argument("--build-type", choices=("Release", "RelWithDebInfo", "Debug"),
-                        default=os.environ.get("IA16_ACCEPTANCE_BUILD_TYPE", "Release"))
-    parser.add_argument("--configure", action="store_true",
-                        help="force a CMake configure even when a cache exists")
-    parser.add_argument("--skip-configure", action="store_true",
-                        help="require and reuse an existing CMake cache")
-    parser.add_argument("--skip-build", action="store_true",
-                        help="reuse an already-built acceptance toolchain")
+    parser.add_argument(
+        "--source-dir", "--source", dest="source_dir", type=Path, default=source
+    )
+    parser.add_argument(
+        "--build-dir",
+        "--build",
+        dest="build_dir",
+        type=Path,
+        default=source.parent / f"{source.name}-build-ia16-acceptance",
+    )
+    parser.add_argument(
+        "--report-dir",
+        "--out",
+        dest="report_dir",
+        type=Path,
+        default=source.parent / "ia16-acceptance-results" / stamp,
+    )
+    parser.add_argument(
+        "--jobs", type=int, default=max(1, min(os.cpu_count() or 1, 8))
+    )
+    parser.add_argument(
+        "--build-type",
+        choices=("Release", "RelWithDebInfo", "Debug"),
+        default=os.environ.get("IA16_ACCEPTANCE_BUILD_TYPE", "Release"),
+    )
+    parser.add_argument(
+        "--configure", action="store_true", help="force CMake configuration"
+    )
+    parser.add_argument(
+        "--skip-configure",
+        action="store_true",
+        help="require and reuse an existing CMake cache",
+    )
+    parser.add_argument(
+        "--skip-build",
+        action="store_true",
+        help="reuse an already-built acceptance toolchain",
+    )
     parser.add_argument("--broad", action="store_true")
     parser.add_argument("--external", action="store_true")
-    parser.add_argument("--require-external", "--strict-external",
-                        dest="require_external", action="store_true")
+    parser.add_argument(
+        "--require-external",
+        "--strict-external",
+        dest="require_external",
+        action="store_true",
+    )
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--expected-head")
     parser.add_argument("--expected-branch")
@@ -103,9 +159,14 @@ class AcceptanceRun:
 
     def capture(self, *command: str) -> str:
         try:
-            result = subprocess.run(command, cwd=self.source, text=True,
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, check=False)
+            result = subprocess.run(
+                command,
+                cwd=self.source,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
             return result.stdout.strip() if result.returncode == 0 else ""
         except OSError:
             return ""
@@ -118,22 +179,36 @@ class AcceptanceRun:
         print(f"{result.status.upper():11} {result.name}{suffix}")
         return result
 
-    def check(self, name: str, condition: bool, note: str,
-              required: bool = True) -> Result:
-        return self.add(Result(name, required,
-                               "passed" if condition else "failed", [], None,
-                               returncode=0 if condition else 1, note=note))
+    def check(
+        self, name: str, condition: bool, note: str, required: bool = True
+    ) -> Result:
+        return self.add(
+            Result(
+                name,
+                required,
+                "passed" if condition else "failed",
+                [],
+                None,
+                returncode=0 if condition else 1,
+                note=note,
+            )
+        )
 
     def skip(self, name: str, note: str, required: bool = False) -> Result:
         return self.add(Result(name, required, "skipped", [], None, note=note))
 
-    def unavailable(self, name: str, note: str,
-                    required: bool = False) -> Result:
-        return self.add(Result(name, required, "unavailable", [], None,
-                               note=note))
+    def unavailable(self, name: str, note: str, required: bool = False) -> Result:
+        return self.add(
+            Result(name, required, "unavailable", [], None, note=note)
+        )
 
-    def run(self, name: str, command: list[str], required: bool = True,
-            env: dict[str, str] | None = None) -> Result:
+    def run(
+        self,
+        name: str,
+        command: list[str],
+        required: bool = True,
+        env: dict[str, str] | None = None,
+    ) -> Result:
         self.sequence += 1
         safe_name = "-".join(name.lower().replace("/", " ").split())
         log = self.logs / f"{self.sequence:02d}-{safe_name}.log"
@@ -144,11 +219,15 @@ class AcceptanceRun:
             stream.write(f"cwd: {self.source}\ncommand: {shlex.join(command)}\n\n")
             stream.flush()
             try:
-                process = subprocess.run(command, cwd=self.source,
-                                         env=merged_env, text=True,
-                                         stdout=stream,
-                                         stderr=subprocess.STDOUT,
-                                         check=False)
+                process = subprocess.run(
+                    command,
+                    cwd=self.source,
+                    env=merged_env,
+                    text=True,
+                    stdout=stream,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
                 returncode = process.returncode
                 status = "passed" if returncode == 0 else "failed"
                 note = ""
@@ -157,10 +236,18 @@ class AcceptanceRun:
                 status = "failed"
                 note = str(error)
                 stream.write(f"\n{error}\n")
-        return self.add(Result(
-            name, required, status, command,
-            str(log.relative_to(self.output)),
-            round(time.monotonic() - started, 3), returncode, note))
+        return self.add(
+            Result(
+                name,
+                required,
+                status,
+                command,
+                str(log.relative_to(self.output)),
+                round(time.monotonic() - started, 3),
+                returncode,
+                note,
+            )
+        )
 
     def write_provenance(self) -> None:
         commands = {
@@ -187,10 +274,14 @@ class AcceptanceRun:
         }
         for key, command in commands.items():
             try:
-                process = subprocess.run(command, cwd=self.source, text=True,
-                                         stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT,
-                                         check=False)
+                process = subprocess.run(
+                    command,
+                    cwd=self.source,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
                 data["commands"][key] = {
                     "returncode": process.returncode,
                     "output": process.stdout.strip(),
@@ -198,7 +289,8 @@ class AcceptanceRun:
             except OSError as error:
                 data["commands"][key] = {"error": str(error)}
         (self.output / "provenance.json").write_text(
-            json.dumps(data, indent=2) + "\n")
+            json.dumps(data, indent=2) + "\n"
+        )
 
     def validate_checkout(self) -> None:
         self.check(
@@ -215,24 +307,37 @@ class AcceptanceRun:
         )
         self.run("git diff check", ["git", "diff", "--check"])
         dirty = self.capture("git", "status", "--porcelain=v1")
-        self.check("clean checkout", not dirty,
-                   "clean" if not dirty else dirty,
-                   required=not self.args.allow_dirty)
+        self.check(
+            "clean checkout",
+            not dirty,
+            "clean" if not dirty else dirty,
+            required=not self.args.allow_dirty,
+        )
 
     def configure_and_build(self) -> bool:
         cache = self.build / "CMakeCache.txt"
         if self.args.skip_configure and not cache.exists():
-            self.check("existing CMake cache", False,
-                       f"missing {cache}; remove --skip-configure")
+            self.check(
+                "existing CMake cache",
+                False,
+                f"missing {cache}; remove --skip-configure",
+            )
             return False
 
-        if not self.args.skip_configure and (self.args.configure or not cache.exists()):
+        if not self.args.skip_configure and (
+            self.args.configure or not cache.exists()
+        ):
             self.build.mkdir(parents=True, exist_ok=True)
             result = self.run(
                 "configure assertions build",
                 [
-                    "cmake", "-S", str(self.source / "llvm"),
-                    "-B", str(self.build), "-G", "Ninja",
+                    "cmake",
+                    "-S",
+                    str(self.source / "llvm"),
+                    "-B",
+                    str(self.build),
+                    "-G",
+                    "Ninja",
                     "-DLLVM_ENABLE_PROJECTS=clang;lld",
                     "-DLLVM_TARGETS_TO_BUILD=X86",
                     "-DLLVM_ENABLE_ASSERTIONS=ON",
@@ -243,32 +348,34 @@ class AcceptanceRun:
             if result.status != "passed":
                 return False
 
-        required_tools = (
-            "llc", "clang", "llvm-mc", "llvm-readobj", "llvm-objdump",
-            "llvm-objcopy", "llvm-ar", "llvm-ranlib", "llvm-nm", "ld.lld",
-            "FileCheck",
-        )
         if self.args.skip_build:
-            missing = [name for name in required_tools
-                       if not (self.build / "bin" / name).is_file()]
-            missing_object_tests = not (
-                self.build / "unittests/Object/ObjectTests").is_file()
-            if missing_object_tests:
-                missing.append("unittests/Object/ObjectTests")
-            self.check("existing acceptance tools", not missing,
-                       "all present" if not missing else "missing: " + ", ".join(missing))
+            missing = [
+                name
+                for name in REQUIRED_TOOLS
+                if not (self.build / "bin" / name).is_file()
+            ]
+            self.check(
+                "existing acceptance tools",
+                not missing,
+                "all present" if not missing else "missing: " + ", ".join(missing),
+            )
             return not missing
 
-        targets = [
-            "llc", "clang", "llvm-mc", "llvm-readobj", "llvm-objdump",
-            "llvm-objcopy", "llvm-ar", "llvm-ranlib", "llvm-nm", "lld",
-            "FileCheck", "ObjectTests",
-        ]
-        return self.run(
-            "build IA-16 toolchain",
-            ["cmake", "--build", str(self.build), "--parallel",
-             str(self.args.jobs), "--target", *targets],
-        ).status == "passed"
+        return (
+            self.run(
+                "build IA-16 toolchain",
+                [
+                    "cmake",
+                    "--build",
+                    str(self.build),
+                    "--parallel",
+                    str(self.args.jobs),
+                    "--target",
+                    *BUILD_TARGETS,
+                ],
+            ).status
+            == "passed"
+        )
 
     def lit_command(self) -> list[str] | None:
         candidates = (
@@ -285,7 +392,17 @@ class AcceptanceRun:
         return None
 
     def discover_ia16_tests(self, *roots: Path) -> list[str]:
-        suffixes = {".c", ".cc", ".cpp", ".ll", ".m", ".mm", ".s", ".S", ".test"}
+        suffixes = {
+            ".c",
+            ".cc",
+            ".cpp",
+            ".ll",
+            ".m",
+            ".mm",
+            ".s",
+            ".S",
+            ".test",
+        }
         found: list[str] = []
         for base in roots:
             if not base.exists():
@@ -294,8 +411,10 @@ class AcceptanceRun:
                 if not path.is_file() or path.suffix not in suffixes:
                     continue
                 try:
-                    relevant = ("ia16" in str(path).lower() or
-                                "ia16" in path.read_text(errors="replace").lower())
+                    relevant = (
+                        "ia16" in str(path).lower()
+                        or "ia16" in path.read_text(errors="replace").lower()
+                    )
                 except OSError:
                     relevant = False
                 if relevant:
@@ -303,34 +422,58 @@ class AcceptanceRun:
         return sorted(set(found))
 
     def run_tests(self) -> None:
-        object_tests = self.build / "unittests/Object/ObjectTests"
-        self.run(
-            "OMF maximum communal regression",
-            [str(object_tests),
-             "--gtest_filter=OMFObjectFileTest.ParsesMaximumFarCommunalSize"],
-        )
-
         lit = self.lit_command()
         if not lit:
             self.unavailable("locate llvm-lit", "llvm-lit was not found", True)
             return
 
-        self.run("IA-16 CodeGen", [
-            *lit, "-sv", str(self.source / "llvm/test/CodeGen/X86/ia16")])
+        communal_test = (
+            self.source
+            / "llvm/test/tools/llvm-readobj/ia16-omf-maximum-communal.test"
+        )
+        if communal_test.is_file():
+            self.run(
+                "OMF maximum communal regression",
+                [*lit, "-sv", str(communal_test)],
+            )
+        else:
+            self.unavailable(
+                "OMF maximum communal regression",
+                f"missing {communal_test}",
+                True,
+            )
+
+        self.run(
+            "IA-16 CodeGen",
+            [*lit, "-sv", str(self.source / "llvm/test/CodeGen/X86/ia16")],
+        )
         suites = (
-            ("IA-16 MC/object", self.discover_ia16_tests(
-                self.source / "llvm/test/MC/X86"), True),
-            ("IA-16 Clang", self.discover_ia16_tests(
-                self.source / "clang/test/CodeGen",
-                self.source / "clang/test/Driver",
-                self.source / "clang/test/Preprocessor",
-                self.source / "clang/test/Sema",
-                self.source / "clang/test/SemaCXX"), True),
-            ("IA-16 linker/archive", self.discover_ia16_tests(
-                self.source / "lld/test",
-                self.source / "llvm/test/tools/llvm-ar",
-                self.source / "llvm/test/tools/llvm-objcopy",
-                self.source / "llvm/test/tools/llvm-readobj"), True),
+            (
+                "IA-16 MC/object",
+                self.discover_ia16_tests(self.source / "llvm/test/MC/X86"),
+                True,
+            ),
+            (
+                "IA-16 Clang",
+                self.discover_ia16_tests(
+                    self.source / "clang/test/CodeGen",
+                    self.source / "clang/test/Driver",
+                    self.source / "clang/test/Preprocessor",
+                    self.source / "clang/test/Sema",
+                    self.source / "clang/test/SemaCXX",
+                ),
+                True,
+            ),
+            (
+                "IA-16 linker/archive",
+                self.discover_ia16_tests(
+                    self.source / "lld/test",
+                    self.source / "llvm/test/tools/llvm-ar",
+                    self.source / "llvm/test/tools/llvm-objcopy",
+                    self.source / "llvm/test/tools/llvm-readobj",
+                ),
+                True,
+            ),
         )
         for name, files, required in suites:
             if files:
@@ -339,34 +482,36 @@ class AcceptanceRun:
                 self.unavailable(name, "no IA-16 tests discovered", required)
 
         if self.args.broad:
-            self.run("broad X86 CodeGen", [
-                *lit, "-sv", str(self.source / "llvm/test/CodeGen/X86")])
-            self.run("broad X86 MC", [
-                *lit, "-sv", str(self.source / "llvm/test/MC/X86")])
+            self.run(
+                "broad X86 CodeGen",
+                [*lit, "-sv", str(self.source / "llvm/test/CodeGen/X86")],
+            )
+            self.run(
+                "broad X86 MC",
+                [*lit, "-sv", str(self.source / "llvm/test/MC/X86")],
+            )
 
     def write_tool_hashes(self) -> None:
         rows = []
-        for name in (
-            "llc", "clang", "llvm-mc", "llvm-readobj", "llvm-objdump",
-            "llvm-objcopy", "llvm-ar", "llvm-ranlib", "llvm-nm", "ld.lld",
-            "FileCheck",
-        ):
+        for name in REQUIRED_TOOLS:
             path = self.build / "bin" / name
             if path.is_file():
-                rows.append({
-                    "path": str(path),
-                    "size": path.stat().st_size,
-                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                })
+                rows.append(
+                    {
+                        "path": str(path),
+                        "size": path.stat().st_size,
+                        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    }
+                )
         (self.output / "tool-hashes.json").write_text(
-            json.dumps(rows, indent=2) + "\n")
+            json.dumps(rows, indent=2) + "\n"
+        )
 
     def run_external_hooks(self) -> None:
         for label, variable in HOOKS.items():
             command = os.environ.get(variable)
             if not command:
-                self.unavailable(label, f"set {variable}",
-                                 self.args.require_external)
+                self.unavailable(label, f"set {variable}", self.args.require_external)
                 continue
             self.run(
                 label,
@@ -381,11 +526,16 @@ class AcceptanceRun:
             )
 
     def write_report(self) -> None:
-        counts = {status: sum(result.status == status for result in self.results)
-                  for status in ("passed", "failed", "skipped", "unavailable")}
-        skipped_external = [result for result in self.results
-                            if result.name in HOOKS and
-                            result.status in {"skipped", "unavailable"}]
+        counts = {
+            status: sum(result.status == status for result in self.results)
+            for status in ("passed", "failed", "skipped", "unavailable")
+        }
+        skipped_external = [
+            result
+            for result in self.results
+            if result.name in HOOKS
+            and result.status in {"skipped", "unavailable"}
+        ]
         if self.failed:
             scope = "failed"
         elif self.args.external and not skipped_external:
@@ -403,7 +553,8 @@ class AcceptanceRun:
             "steps": [asdict(result) for result in self.results],
         }
         (self.output / "manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n")
+            json.dumps(manifest, indent=2) + "\n"
+        )
 
         rows = [
             "| Gate | Required | Status | Log or note |",
@@ -413,19 +564,28 @@ class AcceptanceRun:
             evidence = (result.log or result.note).replace("|", "\\|")
             rows.append(
                 f"| {result.name} | {'yes' if result.required else 'no'} | "
-                f"{result.status} | {evidence} |")
+                f"{result.status} | {evidence} |"
+            )
 
-        summary = "\n".join([
-            "# IA-16 acceptance result", "",
-            f"Required gates: **{'FAIL' if self.failed else 'PASS'}**",
-            f"Scope: **{scope}**",
-            f"Commit: `{self.head or 'unknown'}`", "",
-            f"PASS {counts['passed']} · FAIL {counts['failed']} · "
-            f"SKIPPED {counts['skipped']} · UNAVAILABLE {counts['unavailable']}",
-            "", *rows, "",
-            "Return the archive and checksum plus exact expected/actual "
-            "behavior for every failure.", "",
-        ])
+        summary = "\n".join(
+            [
+                "# IA-16 acceptance result",
+                "",
+                f"Required gates: **{'FAIL' if self.failed else 'PASS'}**",
+                f"Scope: **{scope}**",
+                f"Commit: `{self.head or 'unknown'}`",
+                "",
+                f"PASS {counts['passed']} · FAIL {counts['failed']} · "
+                f"SKIPPED {counts['skipped']} · "
+                f"UNAVAILABLE {counts['unavailable']}",
+                "",
+                *rows,
+                "",
+                "Return the archive and checksum plus exact expected/actual "
+                "behavior for every failure.",
+                "",
+            ]
+        )
         (self.output / "ACCEPTANCE_SUMMARY.md").write_text(summary)
         (self.output / "summary.md").write_text(summary)
 
@@ -448,13 +608,19 @@ def main() -> int:
         if property_test.is_file():
             run.run(
                 "segmented memmove properties",
-                [sys.executable, str(property_test),
-                 "--random-cases", str(args.property_cases),
-                 "--json", str(run.output / "segmented-memmove-property.json")],
+                [
+                    sys.executable,
+                    str(property_test),
+                    "--random-cases",
+                    str(args.property_cases),
+                    "--json",
+                    str(run.output / "segmented-memmove-property.json"),
+                ],
             )
         else:
-            run.unavailable("segmented memmove properties",
-                            f"missing {property_test}", True)
+            run.unavailable(
+                "segmented memmove properties", f"missing {property_test}", True
+            )
 
         if run.configure_and_build():
             run.write_tool_hashes()
@@ -472,8 +638,16 @@ def main() -> int:
     except Exception as error:
         path = run.logs / "harness-exception.log"
         path.write_text("".join(traceback.format_exception(error)))
-        run.add(Result("acceptance harness", True, "failed", [],
-                       str(path.relative_to(run.output)), note=str(error)))
+        run.add(
+            Result(
+                "acceptance harness",
+                True,
+                "failed",
+                [],
+                str(path.relative_to(run.output)),
+                note=str(error),
+            )
+        )
     finally:
         run.write_report()
     return int(run.failed)
