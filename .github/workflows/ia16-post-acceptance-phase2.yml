@@ -1,0 +1,39 @@
+name: IA-16 post-acceptance scheduler and return fixes
+
+on:
+  push:
+    branches:
+      - agent/ia16-post-acceptance-fixes
+    paths:
+      - .github/workflows/ia16-post-acceptance-phase2.yml
+      - utils/ia16/apply_post_acceptance_phase2.py
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-post-acceptance-fixes
+          fetch-depth: 0
+      - name: Apply exact target-local fixes
+        run: python3 utils/ia16/apply_post_acceptance_phase2.py
+      - name: Check patch hygiene
+        run: git diff --check
+      - name: Commit and remove one-shot machinery
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -- \
+            llvm/lib/Target/X86/X86Subtarget.h \
+            llvm/lib/Target/X86/X86InstrControl.td \
+            llvm/utils/ia16/run-acceptance.py \
+            llvm/test/CodeGen/X86/ia16/return-register-operands.ll
+          git rm -- \
+            utils/ia16/apply_post_acceptance_phase2.py \
+            .github/workflows/ia16-post-acceptance-phase2.yml
+          git commit -m 'fix(ia16): repair scheduler and return contracts'
+          git push origin HEAD:agent/ia16-post-acceptance-fixes
