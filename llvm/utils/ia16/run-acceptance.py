@@ -44,18 +44,9 @@ REQUIRED_TOOLS = (
 )
 
 BUILD_TARGETS = (
-    "llc",
+    "llvm-test-depends-no-unit-tests",
     "clang",
-    "llvm-mc",
-    "llvm-readobj",
-    "llvm-objdump",
-    "llvm-objcopy",
-    "llvm-ar",
-    "llvm-ranlib",
-    "llvm-nm",
-    "llvm-config",
     "ld.lld",
-    "FileCheck",
 )
 
 
