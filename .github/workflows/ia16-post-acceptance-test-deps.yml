@@ -1,0 +1,31 @@
+name: IA-16 post-acceptance test dependencies
+
+on:
+  push:
+    branches:
+      - agent/ia16-post-acceptance-fixes
+    paths:
+      - .github/workflows/ia16-post-acceptance-test-deps.yml
+      - utils/ia16/apply_post_acceptance_test_deps.py
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-post-acceptance-fixes
+          fetch-depth: 0
+      - run: python3 utils/ia16/apply_post_acceptance_test_deps.py
+      - run: git diff --check
+      - name: Commit and remove one-shot machinery
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -- llvm/test/CMakeLists.txt llvm/utils/ia16/run-acceptance.py
+          git rm -- utils/ia16/apply_post_acceptance_test_deps.py .github/workflows/ia16-post-acceptance-test-deps.yml
+          git commit -m 'test(ia16): build lit dependencies without unit tests'
+          git push origin HEAD:agent/ia16-post-acceptance-fixes
