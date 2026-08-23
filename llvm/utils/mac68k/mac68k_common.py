@@ -26,18 +26,34 @@ SHT_SYMTAB = 2
 SHT_STRTAB = 3
 SHT_RELA = 4
 SHT_NOBITS = 8
+SHT_REL = 9
 SHF_WRITE = 0x1
 SHF_ALLOC = 0x2
 SHF_EXECINSTR = 0x4
+SHN_UNDEF = 0
+SHN_ABS = 0xFFF1
 
 # M68k relocations that remain position-independent after a static link.
 R_68K_NONE = 0
+R_68K_32 = 1
+R_68K_16 = 2
+R_68K_8 = 3
 R_68K_PC32 = 4
 R_68K_PC16 = 5
 R_68K_PC8 = 6
+R_68K_GOTPCREL32 = 7
+R_68K_GOTPCREL16 = 8
+R_68K_GOTPCREL8 = 9
+R_68K_GOTOFF32 = 10
+R_68K_GOTOFF16 = 11
+R_68K_GOTOFF8 = 12
 R_68K_PLT32 = 13
 R_68K_PLT16 = 14
 R_68K_PLT8 = 15
+R_68K_PLTOFF32 = 16
+R_68K_PLTOFF16 = 17
+R_68K_PLTOFF8 = 18
+
 _SAFE_CODE_RELOCS = {
     R_68K_NONE,
     R_68K_PC32,
@@ -47,29 +63,52 @@ _SAFE_CODE_RELOCS = {
     R_68K_PLT16,
     R_68K_PLT8,
 }
-_RELOC_NAMES = {
-    0: "R_68K_NONE",
-    1: "R_68K_32",
-    2: "R_68K_16",
-    3: "R_68K_8",
-    4: "R_68K_PC32",
-    5: "R_68K_PC16",
-    6: "R_68K_PC8",
-    7: "R_68K_GOTPCREL32",
-    8: "R_68K_GOTPCREL16",
-    9: "R_68K_GOTPCREL8",
-    10: "R_68K_GOTOFF32",
-    11: "R_68K_GOTOFF16",
-    12: "R_68K_GOTOFF8",
-    13: "R_68K_PLT32",
-    14: "R_68K_PLT16",
-    15: "R_68K_PLT8",
-    16: "R_68K_PLTOFF32",
-    17: "R_68K_PLTOFF16",
-    18: "R_68K_PLTOFF8",
+
+_RELOC_WIDTHS = {
+    R_68K_NONE: 0,
+    R_68K_32: 4,
+    R_68K_16: 2,
+    R_68K_8: 1,
+    R_68K_PC32: 4,
+    R_68K_PC16: 2,
+    R_68K_PC8: 1,
+    R_68K_GOTPCREL32: 4,
+    R_68K_GOTPCREL16: 2,
+    R_68K_GOTPCREL8: 1,
+    R_68K_GOTOFF32: 4,
+    R_68K_GOTOFF16: 2,
+    R_68K_GOTOFF8: 1,
+    R_68K_PLT32: 4,
+    R_68K_PLT16: 2,
+    R_68K_PLT8: 1,
+    R_68K_PLTOFF32: 4,
+    R_68K_PLTOFF16: 2,
+    R_68K_PLTOFF8: 1,
 }
 
-# Classic near-model segment limits.  CODE resource 1 begins with a four-byte
+_RELOC_NAMES = {
+    R_68K_NONE: "R_68K_NONE",
+    R_68K_32: "R_68K_32",
+    R_68K_16: "R_68K_16",
+    R_68K_8: "R_68K_8",
+    R_68K_PC32: "R_68K_PC32",
+    R_68K_PC16: "R_68K_PC16",
+    R_68K_PC8: "R_68K_PC8",
+    R_68K_GOTPCREL32: "R_68K_GOTPCREL32",
+    R_68K_GOTPCREL16: "R_68K_GOTPCREL16",
+    R_68K_GOTPCREL8: "R_68K_GOTPCREL8",
+    R_68K_GOTOFF32: "R_68K_GOTOFF32",
+    R_68K_GOTOFF16: "R_68K_GOTOFF16",
+    R_68K_GOTOFF8: "R_68K_GOTOFF8",
+    R_68K_PLT32: "R_68K_PLT32",
+    R_68K_PLT16: "R_68K_PLT16",
+    R_68K_PLT8: "R_68K_PLT8",
+    R_68K_PLTOFF32: "R_68K_PLTOFF32",
+    R_68K_PLTOFF16: "R_68K_PLTOFF16",
+    R_68K_PLTOFF8: "R_68K_PLTOFF8",
+}
+
+# Classic near-model segment limits. CODE resource 1 begins with a four-byte
 # segment header, so payload code has four fewer bytes than the resource limit.
 _NEAR_CODE_LIMIT = 0x8000
 _SEGMENT_HEADER_SIZE = 4
@@ -81,3 +120,13 @@ _MACBINARY_BLOCK_SIZE = 128
 _MACBINARY_VERSION = 130
 _MACBINARY_MIN_VERSION = 129
 _MAC_EPOCH = _datetime.datetime(1904, 1, 1, tzinfo=_datetime.timezone.utc)
+
+# AppleSingle version 2 constants.
+_APPLESINGLE_MAGIC = 0x00051600
+_APPLESINGLE_VERSION = 0x00020000
+_APPLESINGLE_DATA_FORK = 1
+_APPLESINGLE_RESOURCE_FORK = 2
+_APPLESINGLE_REAL_NAME = 3
+_APPLESINGLE_FILE_DATES = 8
+_APPLESINGLE_FINDER_INFO = 9
+_APPLESINGLE_EPOCH = _datetime.datetime(2000, 1, 1, tzinfo=_datetime.timezone.utc)
