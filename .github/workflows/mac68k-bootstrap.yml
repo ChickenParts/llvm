@@ -1,0 +1,87 @@
+name: Classic Mac 68K bootstrap
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Configure LLVM, Clang, and LLD
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build required tools
+        run: |
+          ninja -C build clang ld.lld llvm-mc llvm-readobj llvm-objdump llvm-lit FileCheck
+
+      - name: Run focused unit and LLD tests
+        run: |
+          build/bin/llvm-lit -sv \
+            lld/test/ELF/m68k-relocations.s \
+            llvm/test/tools/llvm-mac68k-pack/python-unit.test
+
+      - name: Compile, link, and package a real 68000 application
+        run: |
+          mkdir -p mac68k-smoke
+          build/bin/llvm-mc \
+            -triple=m68k-unknown-elf \
+            -filetype=obj \
+            llvm/utils/mac68k/crt0.s \
+            -o mac68k-smoke/crt0.o
+
+          build/bin/clang \
+            --target=m68k-unknown-elf \
+            -mcpu=M68000 \
+            -mcmodel=small \
+            -ffreestanding \
+            -ffixed-a5 \
+            -fno-pic \
+            -fvisibility=hidden \
+            -fno-asynchronous-unwind-tables \
+            -fno-unwind-tables \
+            -fno-exceptions \
+            -nostdinc \
+            -Illvm/utils/mac68k/include \
+            -c llvm/utils/mac68k/examples/minimal.c \
+            -o mac68k-smoke/minimal.o
+
+          build/bin/ld.lld \
+            --emit-relocs \
+            --gc-sections \
+            -T llvm/utils/mac68k/mac68k.ld \
+            mac68k-smoke/crt0.o \
+            mac68k-smoke/minimal.o \
+            -o mac68k-smoke/minimal.elf
+
+          SOURCE_DATE_EPOCH=946684800 \
+            python3 llvm/utils/mac68k/llvm_mac68k_pack.py \
+              mac68k-smoke/minimal.elf \
+              -o mac68k-smoke/Minimal.bin \
+              --resource-fork mac68k-smoke/Minimal.rsrc \
+              --name Minimal
+
+          test -s mac68k-smoke/minimal.elf
+          test -s mac68k-smoke/Minimal.bin
+          test -s mac68k-smoke/Minimal.rsrc
+          build/bin/llvm-readobj --file-headers --relocations mac68k-smoke/minimal.elf
