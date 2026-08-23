@@ -1,0 +1,20 @@
+# RUN: %clang -target m68k-unknown-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
+# RUN: %clang -target m68k-unknown-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
+
+#include <MacTraps.h>
+
+static Point point;
+static Rect rectangle;
+static Str255 message;
+
+void exercise_headers(void) {
+  point.h = 1;
+  point.v = 2;
+  rectangle.left = 0;
+  rectangle.top = 0;
+  rectangle.right = 10;
+  rectangle.bottom = 10;
+  message[0] = 0;
+  SysBeep(1);
+  DebugStr(message);
+}
