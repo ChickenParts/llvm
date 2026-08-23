@@ -1,0 +1,52 @@
+#!/bin/sh
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+set -eu
+
+if [ "$#" -gt 1 ]; then
+  echo "usage: $0 [prefix]" >&2
+  exit 2
+fi
+
+prefix=${1:-/usr/local}
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+runtime_dir="$prefix/lib/llvm/mac68k"
+bin_dir="$prefix/bin"
+
+mkdir -p "$runtime_dir/include" "$runtime_dir/tests" "$bin_dir"
+
+for file in \
+  crt0.s \
+  mac68k.ld \
+  mac68k_common.py \
+  mac68k_elf.py \
+  mac68k_formats.py \
+  llvm_mac68k_pack.py \
+  mac68k-clang \
+  DRIVER.md \
+  README.md
+do
+  install -m 0644 "$script_dir/$file" "$runtime_dir/$file"
+done
+
+for file in "$script_dir"/include/*.h; do
+  install -m 0644 "$file" "$runtime_dir/include/$(basename "$file")"
+done
+
+cat >"$bin_dir/mac68k-clang" <<EOF
+#!/bin/sh
+export MAC68K_RUNTIME_DIR='$runtime_dir'
+exec python3 '$runtime_dir/mac68k-clang' "\$@"
+EOF
+chmod 0755 "$bin_dir/mac68k-clang"
+
+cat >"$bin_dir/llvm-mac68k-pack" <<EOF
+#!/bin/sh
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/llvm_mac68k_pack.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-pack"
+
+echo "installed classic Mac 68K support under $prefix"
