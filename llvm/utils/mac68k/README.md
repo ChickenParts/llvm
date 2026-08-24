@@ -2,7 +2,7 @@
 
 This directory provides an end-to-end classic Mac OS path for LLVM's M68k
 backend. LLVM keeps normal big-endian ELF32/M68k objects and deterministic
-archives through compilation and static linking, then serializes one movable
+archives through compilation and static linking, then serializes a movable
 runtime image into the `CODE` resources loaded by the classic Segment Manager.
 
 This is deliberately **not** a Mach-O target. Classic 68K Segment Manager
@@ -53,9 +53,15 @@ Clang at `llvm/utils/mac68k`. The source-side `mac68k-clang` wrapper remains a
 compatibility and development frontend around the same ELF-to-resource
 pipeline; it is not required by an installed native target.
 
-## Output containers
+The source, runtime, SDK, and host tools can all remain in the LLVM monorepo.
+Only materials which cannot be redistributed as clean-room source—Macintosh ROM
+images, System software, and any proprietary historical SDK—belong outside the
+toolchain installation.
 
-A final link can emit any of four representations:
+## Output representations
+
+Normal Clang links emit one of four single-path representations. The installed
+packer additionally emits AppleDouble pairs:
 
 | Format | Native Clang option | Wrapper/packer option | Typical use |
 |---|---|---|---|
@@ -63,6 +69,7 @@ A final link can emit any of four representations:
 | MacBinary II | `-Wl,--mac68k-format,macbinary2` | `--mac68k-format macbinary2` / `--format macbinary2` | Older transfer tools and conservative System 6-era workflows |
 | AppleSingle v2 | `-Wl,--mac68k-format,applesingle` | `--mac68k-format applesingle` / `--format applesingle` | Single-file fork and Finder metadata transport |
 | Raw resource fork | `-Wl,--mac68k-format,resource-fork` | `--mac68k-format resource-fork` / `--format resource-fork` | Disk-image and resource-editing tools that accept a fork directly |
+| AppleDouble v2 | use the installed packer | `--format appledouble` | Unix/NFS-style data file plus `._name` metadata header |
 
 Examples:
 
@@ -87,19 +94,21 @@ llvm/utils/mac68k/mac68k-clang \
   hello.c \
   -o Hello.rsrc
 
-# Repackage an inspectable linked ELF image.
+# Repackage an inspectable linked ELF image as AppleDouble. This writes an
+# empty resource-only data fork named Linked and a sibling ._Linked header.
 llvm-mac68k-pack \
-  --format applesingle \
+  --format appledouble \
   linked.elf \
-  -o Linked.as
+  -o Linked
 ```
 
-`llvm-mac68k-verify` auto-detects all four representations and reads the
-resource fork, `CODE` resources, runtime header, and load-time rebase table back
-before a normal driver link reports success.
+`llvm-mac68k-verify` auto-detects MacBinary II/III, AppleSingle, raw resource
+forks, AppleDouble headers, and AppleDouble pairs. It reads the resource fork,
+`CODE` resources, runtime header, and load-time rebase table back before a
+normal driver link reports success.
 
-Set `SOURCE_DATE_EPOCH` for byte-for-byte reproducible MacBinary and AppleSingle
-output.
+Set `SOURCE_DATE_EPOCH` for byte-for-byte reproducible MacBinary, AppleSingle,
+and AppleDouble metadata output.
 
 ## Application resources
 
@@ -215,16 +224,24 @@ therefore uses static non-PIC code, reserves A4/A5, hides symbols, retains stati
 relocations, and converts only internal 32-bit absolute references into the
 small load-time rebase table.
 
-## Next compiler-facing milestones
+## Remaining turnkey work
 
-1. Add far-model and multi-segment `CODE` generation with cross-segment jump
-   table entries.
-2. Add a clean-room Rez-compatible resource compiler and decompiler.
-3. Complete Pascal result slots, aggregates, procedure pointers, callbacks, and
-   Toolbox ABI bridges.
-4. Grow clean-room Toolbox headers and libraries around tested trap glue.
-5. Add compiler-rt coverage for 64-bit integer and soft-float operations, then a
-   small libc/libc++ profile.
-6. Add HFS deployment images and automated System 6/System 7 launch tests.
-7. Add optional MPW-object import, AppleDouble/BinHex transport, MacsBug symbol
-   export, and a distinct later CFM-68K/PEF target where useful.
+The format chain required for LLVM-native source builds is present. The largest
+remaining gaps are not additional object formats:
+
+1. far-model and multi-segment `CODE` generation with cross-segment jump table
+   entries;
+2. a clean-room Rez-compatible resource compiler and decompiler;
+3. complete Pascal result slots, aggregates, procedure pointers, callbacks, and
+   Toolbox ABI bridges;
+4. broader clean-room Toolbox headers and libraries around tested trap glue;
+5. compiler-rt coverage for 64-bit integer and soft-float operations, then a
+   small libc/libc++ profile;
+6. HFS deployment images and automated System 6/System 7 launch tests;
+7. code-resource output profiles such as `DRVR`, `INIT`, definition procedures,
+   and HyperCard externals;
+8. optional MPW-object import, BinHex transport, and MacsBug symbol export;
+9. a distinct later CFM-68K/PEF target rather than mixing that loader and ABI
+   into the Segment Manager target;
+10. a native C++ replacement for the installed Python linker/packager/verifier
+    so the final installed toolchain has no non-LLVM runtime dependency.
