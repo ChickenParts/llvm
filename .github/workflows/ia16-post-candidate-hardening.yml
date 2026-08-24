@@ -75,6 +75,7 @@ jobs:
             llvm/test/MC/X86/ia16-cpu-floor-matrix.s \
             llvm/test/MC/X86/ia16-cpu-floor-486.s \
             llvm/test/MC/X86/ia16-cpu-ceiling.s \
+            llvm/test/CodeGen/X86/ia16/atomic-cpu-floor.ll \
             llvm/test/CodeGen/X86/ia16/numeric-cpu-aliases.ll \
             llvm/test/CodeGen/X86/ia16/zext-load-i8-i16.ll \
             clang/test/Driver/ia16-cpu-state.c \
