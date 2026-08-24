@@ -1,0 +1,152 @@
+name: Classic Mac 68K segmented application
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-segments.yml'
+      - 'clang/lib/Driver/**'
+      - 'clang/test/Driver/m68k-classic-segments.c'
+      - 'lld/ELF/**'
+      - 'llvm/lib/Target/M68k/**'
+      - 'llvm/test/tools/llvm-mac68k-pack/**'
+      - 'llvm/utils/mac68k/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-segmented-link:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Configure LLVM, Clang, and LLD
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build the focused toolchain
+        run: |
+          ninja -C build \
+            clang ld.lld llvm-mc llvm-nm llvm-readobj llvm-objdump \
+            llvm-lit FileCheck mac68k-toolchain
+
+      - name: Run segment unit and driver tests
+        env:
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+        run: |
+          build/bin/llvm-lit -sv \
+            clang/test/Driver/m68k-classic-segments.c \
+            llvm/test/tools/llvm-mac68k-pack/segments.test \
+            llvm/test/tools/llvm-mac68k-pack/python-unit.test \
+            llvm/test/tools/llvm-mac68k-pack/header-syntax.test
+
+      - name: Build and inspect a native multi-CODE application
+        env:
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          PYTHONPATH: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          mkdir -p mac68k-segment-smoke
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -c llvm/utils/mac68k/examples/segmented-extension.c \
+            -o mac68k-segment-smoke/extension.o
+
+          cat > mac68k-segment-smoke/segments.json <<EOF
+          {
+            "version": 1,
+            "segments": [
+              {
+                "id": 2,
+                "elf": "$GITHUB_WORKSPACE/mac68k-segment-smoke/segment2.elf",
+                "exports": [
+                  {
+                    "name": "SegmentedAdd",
+                    "symbol": "__mac68k_segment_2_SegmentedAdd"
+                  }
+                ]
+              }
+            ]
+          }
+          EOF
+
+          python3 llvm/utils/mac68k/mac68k_segments.py \
+            link mac68k-segment-smoke/segments.json \
+            --segment 2 \
+            --ld-lld "$GITHUB_WORKSPACE/build/bin/ld.lld" \
+            -- mac68k-segment-smoke/extension.o
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-segment-manifest,$GITHUB_WORKSPACE/mac68k-segment-smoke/segments.json \
+            -Wl,--mac68k-emit-elf,$GITHUB_WORKSPACE/mac68k-segment-smoke/resident.elf \
+            -Wl,--mac68k-resource-fork,$GITHUB_WORKSPACE/mac68k-segment-smoke/Application.rsrc \
+            llvm/utils/mac68k/examples/segmented-main.c \
+            -o mac68k-segment-smoke/Application.bin \
+            2>&1 | tee mac68k-segment-smoke/link.log
+
+          test -s mac68k-segment-smoke/segment2.elf
+          test -s mac68k-segment-smoke/resident.elf
+          test -s mac68k-segment-smoke/Application.rsrc
+          test -s mac68k-segment-smoke/Application.bin
+
+          python3 llvm/utils/mac68k/mac68k_verify_dispatch.py \
+            mac68k-segment-smoke/Application.bin \
+            | tee mac68k-segment-smoke/verify.log
+          grep -q '2 CODE segments, 2 jump-table entries' \
+            mac68k-segment-smoke/verify.log
+
+          build/bin/llvm-readobj --sections --relocations --symbols \
+            mac68k-segment-smoke/segment2.elf \
+            | tee mac68k-segment-smoke/segment-readobj.txt
+          grep -q '.mac68k.segment' mac68k-segment-smoke/segment-readobj.txt
+          grep -q '__mac68k_segment_2_SegmentedAdd' \
+            mac68k-segment-smoke/segment-readobj.txt
+
+          build/bin/llvm-nm mac68k-segment-smoke/resident.elf \
+            | tee mac68k-segment-smoke/resident-symbols.txt
+          grep -q 'SegmentedAdd' mac68k-segment-smoke/resident-symbols.txt
+
+          python3 - <<'PY'
+          import pathlib
+          import struct
+
+          from mac68k_resources import parse_resource_fork
+          from mac68k_segment_container import read_container
+
+          image = read_container(pathlib.Path('mac68k-segment-smoke/Application.bin'))
+          resources = {
+              (resource.resource_type, resource.resource_id): resource
+              for resource in parse_resource_fork(image.resource_fork)
+          }
+          assert (b'CODE', 0) in resources
+          assert (b'CODE', 1) in resources
+          assert (b'CODE', 2) in resources
+
+          code0 = resources[(b'CODE', 0)].data
+          code1 = resources[(b'CODE', 1)].data
+          code2 = resources[(b'CODE', 2)].data
+          assert struct.unpack_from('>IIII', code0) == (48, 0, 16, 32)
+          assert struct.unpack_from('>HH', code1) == (0, 1)
+          assert struct.unpack_from('>HH', code2) == (8, 1)
+          assert struct.unpack_from('>H', code0, 20)[0] == 1
+          assert struct.unpack_from('>H', code0, 28)[0] == 2
+          PY
