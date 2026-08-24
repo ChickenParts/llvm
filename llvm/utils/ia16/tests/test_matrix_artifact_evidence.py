@@ -49,12 +49,14 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
     def _restore_matrix(self, original: tuple[object, object]) -> None:
         self.verifier.MATRIX, self.verifier.MATRIX_CELLS = original
 
-    def _create_matrix(self, root: Path) -> Path:
+    def _run_matrix(
+        self, root: Path, *, assembly_instruction: str = "nop"
+    ) -> tuple[Path, subprocess.CompletedProcess[str]]:
         source = root / "matrix-smoke.c"
         source.write_text("void matrix_entry(void) {}\n", encoding="utf-8")
         bin_dir = root / "bin"
         bin_dir.mkdir()
-        self._write_fake_tools(bin_dir)
+        self._write_fake_tools(bin_dir, assembly_instruction)
         output = root / "matrix"
         environment = os.environ.copy()
         environment.update(
@@ -80,6 +82,10 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
             stderr=subprocess.STDOUT,
             check=False,
         )
+        return output, result
+
+    def _create_matrix(self, root: Path) -> Path:
+        output, result = self._run_matrix(root)
         self.assertEqual(result.returncode, 0, result.stdout)
         return output
 
@@ -112,7 +118,8 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
             provenance = json.loads(
                 (output / "provenance.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(provenance["schema"], 2)
+            self.assertEqual(provenance["schema"], 3)
+            self.assertIn("llvm-mc", provenance["tools"])
 
             _, rows = self._read_rows(output)
             self.assertEqual(len(rows), 1)
@@ -132,6 +139,18 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
                     "disassembly_bytes",
                     "disassembly_sha256",
                 ),
+                (
+                    output / "assembly" / f"{cell}.s",
+                    "assembly",
+                    "assembly_bytes",
+                    "assembly_sha256",
+                ),
+                (
+                    output / "cpu-audit" / f"{cell}.log",
+                    "cpu_audit",
+                    "cpu_audit_bytes",
+                    "cpu_audit_sha256",
+                ),
             )
             for path, path_field, size_field, hash_field in artifacts:
                 self.assertTrue(path.is_file(), path)
@@ -140,9 +159,59 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
                 self.assertEqual(int(row[size_field]), path.stat().st_size)
                 self.assertEqual(row[hash_field], self._digest(path))
 
+            audit_log = (output / "cpu-audit" / f"{cell}.log").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("assembly emission", audit_log)
+            self.assertIn("CPU-floor reassembly", audit_log)
+            self.assertIn("-mcpu=8086", audit_log)
+
             notes: list[str] = []
             verifier = object.__new__(self.verifier.Run)
             self.assertTrue(verifier._verify_matrix_rows(output, notes), notes)
+
+    def test_verifier_binds_llvm_mc_to_the_selected_build(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = self._create_matrix(Path(directory))
+            provenance = json.loads(
+                (output / "provenance.json").read_text(encoding="utf-8")
+            )
+            verifier = object.__new__(self.verifier.Run)
+            verifier.build = output.parent
+            notes: list[str] = []
+            self.assertTrue(
+                verifier._verify_tool_provenance(provenance, notes), notes
+            )
+
+            llvm_mc = output.parent / "bin/llvm-mc"
+            llvm_mc.write_text(
+                llvm_mc.read_text(encoding="utf-8") + "# tampered\n",
+                encoding="utf-8",
+            )
+            notes = []
+            self.assertFalse(
+                verifier._verify_tool_provenance(provenance, notes), notes
+            )
+            self.assertTrue(
+                any("llvm-mc hash does not match" in note for note in notes), notes
+            )
+
+    def test_cpu_floor_reassembly_rejects_386_opcode_without_32_bit_registers(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output, result = self._run_matrix(
+                Path(directory), assembly_instruction="sete %al"
+            )
+            self.assertEqual(result.returncode, 1, result.stdout)
+            _, rows = self._read_rows(output)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["status"], "failed")
+            self.assertIn("llvm-mc CPU-floor audit exited 1", row["reason"])
+            self.assertNotIn("32-bit or FS/GS registers", row["reason"])
+            audit_log = Path(row["cpu_audit"]).read_text(encoding="utf-8")
+            self.assertIn("instruction requires 80386", audit_log)
 
     def test_verifier_rejects_tampered_or_non_finite_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -163,6 +232,18 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
                     "recorded disassembly hash does not match artifact",
                 ),
                 (
+                    "assembly hash",
+                    "assembly_sha256",
+                    "f" * 64,
+                    "recorded assembly hash does not match artifact",
+                ),
+                (
+                    "CPU audit hash",
+                    "cpu_audit_sha256",
+                    "f" * 64,
+                    "recorded CPU audit hash does not match artifact",
+                ),
+                (
                     "log size",
                     "log_bytes",
                     "1",
@@ -173,6 +254,12 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
                     "disassembly",
                     original["log"],
                     "disassembly path does not match the matrix output",
+                ),
+                (
+                    "CPU audit path",
+                    "cpu_audit",
+                    original["log"],
+                    "CPU audit path does not match the matrix output",
                 ),
                 ("elapsed time", "seconds", "nan", "invalid elapsed time"),
             )
@@ -191,16 +278,44 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
                     )
 
     @staticmethod
-    def _write_fake_tools(bin_dir: Path) -> None:
-        clang = r'''#!/usr/bin/env bash
-if [[ ${1:-} == --version ]]; then echo 'fake clang'; exit 0; fi
+    def _write_fake_tools(bin_dir: Path, assembly_instruction: str) -> None:
+        clang = f'''#!/usr/bin/env bash
+if [[ ${{1:-}} == --version ]]; then echo 'fake clang'; exit 0; fi
 output=
+emit_assembly=0
 while (($#)); do
   if [[ $1 == -o ]]; then output=$2; shift 2; continue; fi
+  if [[ $1 == -S ]]; then emit_assembly=1; fi
   shift
 done
 [[ -n $output ]] || exit 2
-printf object > "$output"
+if ((emit_assembly)); then
+  cat > "$output" <<'EOF'
+.text
+matrix_entry:
+  {assembly_instruction}
+EOF
+else
+  printf object > "$output"
+fi
+'''
+        llvm_mc = r'''#!/usr/bin/env bash
+if [[ ${1:-} == --version ]]; then echo 'fake llvm-mc'; exit 0; fi
+cpu=
+input=
+for argument in "$@"; do
+  case $argument in
+    -mcpu=*) cpu=${argument#-mcpu=} ;;
+    -*) ;;
+    *) input=$argument ;;
+  esac
+done
+[[ -n $input && -f $input ]] || exit 2
+if [[ $cpu != 80386 ]] && grep -Eq '^[[:space:]]*sete[[:space:]]+%al' "$input"; then
+  echo 'error: instruction requires 80386'
+  exit 1
+fi
+exit 0
 '''
         objdump = r'''#!/usr/bin/env bash
 if [[ ${1:-} == --version ]]; then echo 'fake llvm-objdump'; exit 0; fi
@@ -221,6 +336,7 @@ echo '0000 T matrix_entry'
 '''
         for name, content in (
             ("clang", clang),
+            ("llvm-mc", llvm_mc),
             ("llvm-objdump", objdump),
             ("llvm-nm", nm),
         ):

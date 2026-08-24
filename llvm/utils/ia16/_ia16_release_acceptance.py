@@ -43,6 +43,12 @@ REQUIRED_MATRIX_FIELDS = frozenset(
         "disassembly",
         "disassembly_bytes",
         "disassembly_sha256",
+        "assembly",
+        "assembly_bytes",
+        "assembly_sha256",
+        "cpu_audit",
+        "cpu_audit_bytes",
+        "cpu_audit_sha256",
         "reason",
     }
 )
@@ -170,7 +176,9 @@ class Run(core.Run):
                         notes.append(str(exception))
                     if archived is None or current is None or archived != current:
                         archive_valid = False
-                        notes.append(f"archive {relative} does not match report directory")
+                        notes.append(
+                            f"archive {relative} does not match report directory"
+                        )
         except (OSError, IndexError, tarfile.TarError) as exception:
             archive_valid = False
             notes.append(str(exception))
@@ -193,7 +201,7 @@ class Run(core.Run):
             notes.append("matrix tool provenance is missing")
             return False
         bin_dir = self.build / "bin"
-        for name in ("clang", "llvm-objdump", "llvm-nm"):
+        for name in ("clang", "llvm-mc", "llvm-objdump", "llvm-nm"):
             entry = tools.get(name)
             if not isinstance(entry, dict):
                 valid = False
@@ -209,10 +217,15 @@ class Run(core.Run):
             reported_path = entry.get("path")
             reported_hash = entry.get("sha256")
             version = entry.get("version")
-            if not isinstance(reported_path, str) or _normalized_path(reported_path) != _normalized_path(actual):
+            if not isinstance(reported_path, str) or _normalized_path(
+                reported_path
+            ) != _normalized_path(actual):
                 valid = False
                 notes.append(f"{name} path does not identify the built tool")
-            if not isinstance(reported_hash, str) or reported_hash.lower() != actual_hash:
+            if (
+                not isinstance(reported_hash, str)
+                or reported_hash.lower() != actual_hash
+            ):
                 valid = False
                 notes.append(f"{name} hash does not match the built tool")
             if not isinstance(version, str) or not version.strip():
@@ -237,7 +250,9 @@ class Run(core.Run):
         missing_fields = sorted(REQUIRED_MATRIX_FIELDS - fieldnames)
         if missing_fields:
             valid = False
-            notes.append("matrix manifest is missing fields: " + ", ".join(missing_fields))
+            notes.append(
+                "matrix manifest is missing fields: " + ", ".join(missing_fields)
+            )
 
         expected = _expected_rows()
         cells = [row.get("cell", "") for row in rows]
@@ -275,6 +290,8 @@ class Run(core.Run):
             object_path = directory / "objects" / f"{cell}.o"
             log_path = directory / "logs" / f"{cell}.log"
             disassembly_path = directory / "disassembly" / f"{cell}.txt"
+            assembly_path = directory / "assembly" / f"{cell}.s"
+            cpu_audit_path = directory / "cpu-audit" / f"{cell}.log"
             artifacts = (
                 ("object", object_path, None, "bytes", "sha256"),
                 ("log", log_path, "log", "log_bytes", "log_sha256"),
@@ -284,6 +301,20 @@ class Run(core.Run):
                     "disassembly",
                     "disassembly_bytes",
                     "disassembly_sha256",
+                ),
+                (
+                    "assembly",
+                    assembly_path,
+                    "assembly",
+                    "assembly_bytes",
+                    "assembly_sha256",
+                ),
+                (
+                    "CPU audit",
+                    cpu_audit_path,
+                    "cpu_audit",
+                    "cpu_audit_bytes",
+                    "cpu_audit_sha256",
                 ),
             )
             for label, artifact, path_field, size_field, hash_field in artifacts:
@@ -333,15 +364,23 @@ class Run(core.Run):
         provenance, provenance_error = core.json_object(directory / "provenance.json")
         self.matrix_summary, self.matrix_provenance = summary, provenance
         notes = [note for note in (summary_error, provenance_error) if note]
-        valid = step["returncode"] == 0 and summary is not None and provenance is not None
+        valid = (
+            step["returncode"] == 0
+            and summary is not None
+            and provenance is not None
+        )
 
-        for key, expected in (("total", MATRIX_CELLS), ("passed", MATRIX_CELLS), ("failed", 0)):
+        for key, expected in (
+            ("total", MATRIX_CELLS),
+            ("passed", MATRIX_CELLS),
+            ("failed", 0),
+        ):
             value = summary.get(key) if summary else None
             if type(value) is not int or value != expected:
                 valid = False
                 notes.append(f"{key}={value!r}, expected integer {expected}")
 
-        if not provenance or provenance.get("schema") != 2:
+        if not provenance or provenance.get("schema") != 3:
             valid = False
             notes.append("unsupported or missing matrix provenance schema")
         if not provenance or provenance.get("cell_count") != MATRIX_CELLS:
@@ -353,7 +392,10 @@ class Run(core.Run):
         if not provenance or provenance.get("output") != str(directory.resolve()):
             valid = False
             notes.append("matrix output provenance does not match the report")
-        if not provenance or provenance.get("timeout_seconds") != self.args.matrix_timeout:
+        if (
+            not provenance
+            or provenance.get("timeout_seconds") != self.args.matrix_timeout
+        ):
             valid = False
             notes.append("matrix timeout provenance does not match the invocation")
         if not provenance or provenance.get("discard_objects") is not False:
@@ -372,7 +414,9 @@ class Run(core.Run):
         valid &= self._verify_tool_provenance(provenance, notes)
 
         try:
-            failures = json.loads((directory / "failures.json").read_text(encoding="utf-8"))
+            failures = json.loads(
+                (directory / "failures.json").read_text(encoding="utf-8")
+            )
         except (OSError, json.JSONDecodeError) as exception:
             failures = None
             notes.append(str(exception))
@@ -384,7 +428,7 @@ class Run(core.Run):
         self.check(
             "full compiler matrix",
             valid,
-            f"{MATRIX_CELLS}/{MATRIX_CELLS} cells and artifacts verified"
+            f"{MATRIX_CELLS}/{MATRIX_CELLS} cells, CPU audits, and artifacts verified"
             if valid
             else "; ".join(notes[:32]),
         )
@@ -400,7 +444,11 @@ class Run(core.Run):
                 continue
             try:
                 result.append(
-                    {"path": str(path), "bytes": path.stat().st_size, "sha256": core.sha256(path)}
+                    {
+                        "path": str(path),
+                        "bytes": path.stat().st_size,
+                        "sha256": core.sha256(path),
+                    }
                 )
             except OSError as error:
                 result.append({"path": str(path), "error": str(error)})
@@ -410,6 +458,11 @@ class Run(core.Run):
 def main(argv: list[str] | None = None) -> int:
     try:
         return Run(core.parse_args(argv)).execute()
-    except (FileExistsError, FileNotFoundError, NotADirectoryError, ValueError) as error:
+    except (
+        FileExistsError,
+        FileNotFoundError,
+        NotADirectoryError,
+        ValueError,
+    ) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

@@ -41,13 +41,24 @@ Exercise at least:
 | Integer width | 8, 16, 32, 64 bits, signed and unsigned |
 | Floating point | soft-float helpers and every implemented x87 floor |
 
-The release compiler matrix uses provenance schema 2. Its `manifest.tsv` is
+The release compiler matrix uses provenance schema 3. Its `manifest.tsv` is
 evidence, not merely a summary: every passing row must identify the retained
-object, command log, and disassembly, with a positive byte count and SHA-256
-digest for each artifact. Recorded paths must resolve to the report directory,
-and elapsed time must be finite and non-negative. A missing, moved, truncated,
-or modified artifact invalidates the run even when the matrix process exited
-successfully.
+object, command log, disassembly, compiler-emitted assembly, and CPU-floor audit
+log, with a positive byte count and SHA-256 digest for each artifact. Recorded
+paths must resolve to the report directory, elapsed time must be finite and
+non-negative, and provenance must bind `clang`, `llvm-mc`, `llvm-objdump`, and
+`llvm-nm` to the binaries in the selected build directory. A missing, moved,
+truncated, or modified artifact invalidates the run even when the matrix process
+exited successfully.
+
+For each cell the runner emits assembly from the same corpus and driver flags,
+then reparses that assembly with `llvm-mc` using the cell's exact target triple
+and `-mcpu` floor. Any assembler rejection fails the cell. This is the normative
+opcode-floor audit: unlike a register-name scan, it catches 80386-only
+instructions such as `sete %al`, `movzbw %al, %ax`, `bsfw %ax, %bx`, and
+`shldw $1, %ax, %bx`, even though those spellings contain no 32-bit register.
+The disassembly register scan remains a supplemental guard against 32-bit
+operand/address forms and FS/GS use on pre-80386 cells.
 
 For every model verify data/function pointer sizes and address spaces; direct and
 indirect near/far calls; returns; varargs; structure passing; interrupt and all

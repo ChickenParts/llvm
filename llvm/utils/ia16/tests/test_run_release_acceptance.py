@@ -161,7 +161,9 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             manifest["checkouts"]["initial"],
             manifest["checkouts"]["matrix"],
         )
-        self.assertTrue(all(check["status"] == "passed" for check in manifest["checks"]))
+        self.assertTrue(
+            all(check["status"] == "passed" for check in manifest["checks"])
+        )
 
         archive = report.with_suffix(".tar.gz")
         checksum = archive.with_name(f"{archive.name}.sha256")
@@ -242,7 +244,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         bin_dir = self.build / "bin"
         bin_dir.mkdir(parents=True)
         suffix = ".exe" if os.name == "nt" else ""
-        for name in ("clang", "llvm-objdump", "llvm-nm"):
+        for name in ("clang", "llvm-mc", "llvm-objdump", "llvm-nm"):
             path = bin_dir / f"{name}{suffix}"
             path.write_text(f"fake {name}\n", encoding="utf-8")
             if os.name != "nt":
@@ -320,7 +322,7 @@ parser.add_argument("--out", type=Path, required=True)
 parser.add_argument("--timeout", type=int, required=True)
 args = parser.parse_args()
 args.out = args.out.resolve()
-for child in ("objects", "logs", "disassembly"):
+for child in ("objects", "logs", "disassembly", "assembly", "cpu-audit"):
     (args.out / child).mkdir(parents=True)
 
 def words(name):
@@ -347,7 +349,7 @@ if mode == "reduced":
     cells = cells[:1]
 
 tools = {}
-for name in ("clang", "llvm-objdump", "llvm-nm"):
+for name in ("clang", "llvm-mc", "llvm-objdump", "llvm-nm"):
     path = resolve_tool(name)
     tools[name] = {
         "path": str(path),
@@ -358,7 +360,7 @@ if mode == "bad-tool-hash":
     tools["clang"]["sha256"] = "0" * 64
 
 provenance = {
-    "schema": 2,
+    "schema": 3,
     "source": os.environ["IA16_MATRIX_SOURCE"],
     "source_sha256": digest(Path(os.environ["IA16_MATRIX_SOURCE"])),
     "output": str(args.out),
@@ -376,10 +378,19 @@ fieldnames = (
     "cell", "cpu", "model", "optimization", "debug", "format",
     "float_mode", "status", "object_format", "bytes", "sha256",
     "seconds", "log", "log_bytes", "log_sha256", "disassembly",
-    "disassembly_bytes", "disassembly_sha256", "reason",
+    "disassembly_bytes", "disassembly_sha256", "assembly",
+    "assembly_bytes", "assembly_sha256", "cpu_audit", "cpu_audit_bytes",
+    "cpu_audit_sha256", "reason",
 )
 rows = []
-for index, (cpu, model, optimization, debug, object_format, float_mode) in enumerate(cells):
+for index, (
+    cpu,
+    model,
+    optimization,
+    debug,
+    object_format,
+    float_mode,
+) in enumerate(cells):
     opt_name = optimization[1:] if optimization.startswith("-") else optimization
     cell = "-".join((cpu, model, opt_name, debug, object_format, float_mode))
     if mode == "fabricated-cell" and index == len(cells) - 1:
@@ -387,9 +398,13 @@ for index, (cpu, model, optimization, debug, object_format, float_mode) in enume
     object_path = args.out / "objects" / f"{cell}.o"
     log_path = args.out / "logs" / f"{cell}.log"
     disassembly_path = args.out / "disassembly" / f"{cell}.txt"
+    assembly_path = args.out / "assembly" / f"{cell}.s"
+    cpu_audit_path = args.out / "cpu-audit" / f"{cell}.log"
     object_path.write_bytes((cell + "\n").encode())
     log_path.write_text("fake log\n", encoding="utf-8")
     disassembly_path.write_text("fake disassembly\n", encoding="utf-8")
+    assembly_path.write_text(".text\nnop\n", encoding="utf-8")
+    cpu_audit_path.write_text("fake CPU-floor audit\n", encoding="utf-8")
     object_hash = digest(object_path)
     if mode == "bad-object-hash" and index == len(cells) - 1:
         object_hash = "f" * 64
@@ -412,6 +427,12 @@ for index, (cpu, model, optimization, debug, object_format, float_mode) in enume
         "disassembly": str(disassembly_path),
         "disassembly_bytes": disassembly_path.stat().st_size,
         "disassembly_sha256": digest(disassembly_path),
+        "assembly": str(assembly_path),
+        "assembly_bytes": assembly_path.stat().st_size,
+        "assembly_sha256": digest(assembly_path),
+        "cpu_audit": str(cpu_audit_path),
+        "cpu_audit_bytes": cpu_audit_path.stat().st_size,
+        "cpu_audit_sha256": digest(cpu_audit_path),
         "reason": "",
     })
 
