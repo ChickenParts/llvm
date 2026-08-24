@@ -7,7 +7,7 @@
 #
 # ===----------------------------------------------------------------------===
 
-"""Structural verifier for MacBinary applications emitted by llvm-mac68k-pack."""
+"""Structural verifier for classic Mac application transport containers."""
 
 from __future__ import annotations
 
@@ -16,8 +16,11 @@ import pathlib
 import struct
 import sys
 
+from mac68k_applesingle import parse_applesingle
 from mac68k_common import (
     PackError,
+    _APPLESINGLE_FINDER_INFO,
+    _APPLESINGLE_MAGIC,
     _MACBINARY_MIN_VERSION,
     _MAIN_CODE_ATTRIBUTES,
     _MACBINARY_VERSION,
@@ -167,12 +170,39 @@ def verify_code_zero(code_zero: bytes, code_one: bytes) -> int:
     return entry_offset
 
 
+def _extract_container(
+    data: bytes, *, fallback_name: str
+) -> tuple[bytes, str, str]:
+    if len(data) >= 4 and struct.unpack_from(">I", data)[0] == _APPLESINGLE_MAGIC:
+        applefile = parse_applesingle(data)
+        finder = applefile.entries.get(_APPLESINGLE_FINDER_INFO)
+        if finder is not None and finder[:4] != b"APPL":
+            raise PackError("AppleSingle Finder Info is not an APPL file")
+        return (
+            applefile.resource_fork,
+            applefile.real_name or fallback_name,
+            "AppleSingle",
+        )
+
+    if len(data) >= 106 and data[102:106] == b"mBIN":
+        if len(data) < 128:
+            raise PackError("truncated MacBinary header")
+        name = data[2 : 2 + data[1]].decode("mac_roman", errors="replace")
+        return extract_resource_fork(data), name, "MacBinary"
+
+    return data, fallback_name, "resource fork"
+
+
 def verify(path: pathlib.Path) -> str:
     try:
-        macbinary = path.read_bytes()
+        data = path.read_bytes()
     except OSError as error:
         raise PackError(f"{path}: {error.strerror}") from error
-    records = parse_resource_records(extract_resource_fork(macbinary))
+
+    resource_fork, name, container = _extract_container(
+        data, fallback_name=path.stem
+    )
+    records = parse_resource_records(resource_fork)
     for key in ((b"CODE", 0), (b"CODE", 1), (b"SIZE", -1)):
         if key not in records:
             raise PackError(f"missing resource {key[0]!r} {key[1]}")
@@ -184,9 +214,8 @@ def verify(path: pathlib.Path) -> str:
     image_size, relocation_count = verify_runtime(resources[(b"CODE", 1)])
     if len(resources[(b"SIZE", -1)]) != 10:
         raise PackError("unexpected SIZE -1 resource length")
-    name = macbinary[2 : 2 + macbinary[1]].decode("mac_roman", errors="replace")
     return (
-        f"{path}: {name!r}, runtime image {image_size} bytes, "
+        f"{path}: {container} {name!r}, runtime image {image_size} bytes, "
         f"{relocation_count} load-time rebases"
     )
 
