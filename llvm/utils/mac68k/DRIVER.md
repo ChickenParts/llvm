@@ -2,8 +2,8 @@
 
 ## Native `m68k-apple-classic` target
 
-Clang now recognizes `m68k-apple-classic` as the native spelling for the
-current classic Macintosh 68000 ABI slice:
+Clang recognizes `m68k-apple-classic` as the native spelling for the current
+classic Macintosh 68000 ABI slice:
 
 ```sh
 clang --target=m68k-apple-classic hello.c -o Hello.bin
@@ -12,6 +12,9 @@ clang --target=m68k-apple-classic hello.c -o Hello.bin
 The target compiles normal ELF32/M68k objects, reserves A4 for the movable
 runtime image and A5 for the Macintosh application world, invokes the bundled
 `mac68k-link` frontend, packages the linked image, and verifies the result.
+A normal CMake install places the complete payload in Clang's resource
+directory, so an installed Clang does not need an environment variable or a
+second repository.
 
 Container selection is passed to the linker frontend through ordinary `-Wl`
 arguments:
@@ -28,6 +31,40 @@ clang --target=m68k-apple-classic \
 
 MacBinary III remains the default.
 
+Resource forks can be merged at the same final-link boundary:
+
+```sh
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-input-resource-fork,Menus.rsrc \
+  -Wl,--mac68k-input-resource-fork,Icons.rsrc \
+  hello.c -o Hello.bin
+```
+
+The option is repeatable. Imported names, attributes, types, signed IDs, and
+payloads are preserved. Collisions are diagnosed, including attempts to replace
+the generated `CODE` or `SIZE` resources.
+
+## Objects and archives
+
+Compile-only modes produce ordinary big-endian ELF32/M68k:
+
+```sh
+clang --target=m68k-apple-classic -c helper.c -o helper.o
+clang --target=m68k-apple-classic -S helper.c -o helper.s
+```
+
+Static libraries are deterministic `llvm-ar` archives containing those ELF
+objects:
+
+```sh
+llvm-ar rcsD libhelper.a helper.o
+clang --target=m68k-apple-classic main.c libhelper.a -o Application.bin
+```
+
+Relocatable partial links remain ELF. The historical MPW object format is not
+required for LLVM-native projects; a future importer can provide binary-library
+interoperability without replacing the primary object format.
+
 ## `mac68k-clang`
 
 `mac68k-clang` is the source-side compatibility and development wrapper for the
@@ -37,13 +74,7 @@ same ABI and ELF-to-resource pipeline:
 mac68k-clang hello.c -o Hello.bin
 mac68k-clang --mac68k-format applesingle hello.c -o Hello.as
 mac68k-clang --mac68k-format resource-fork hello.c -o Hello.rsrc
-```
-
-Compile-only modes remain ordinary Clang operations:
-
-```sh
-mac68k-clang -c hello.c -o hello.o
-mac68k-clang -S hello.c -o hello.s
+mac68k-clang --mac68k-input-resource-fork Menus.rsrc hello.c -o Hello.bin
 ```
 
 The native target and wrapper supply these ABI defaults:
@@ -55,7 +86,7 @@ The native target and wrapper supply these ABI defaults:
   application world;
 - hidden visibility and no implicit unwind or exception metadata;
 - clean-room headers, `crt0.s`, compiler/memory helpers, `mac68k.ld`, LLD, the
-  resource serializer, and the structural verifier.
+  resource merger and serializer, and the structural verifier.
 
 Namespaced wrapper output controls:
 
@@ -63,7 +94,8 @@ Namespaced wrapper output controls:
 --mac68k-name NAME
 --mac68k-creator FOURCC
 --mac68k-format {macbinary,applesingle,resource-fork}
---mac68k-resource-fork PATH
+--mac68k-input-resource-fork PATH   (repeatable input)
+--mac68k-resource-fork PATH         (final merged fork output)
 --mac68k-emit-elf PATH
 --mac68k-preferred-size BYTES
 --mac68k-minimum-size BYTES
@@ -76,15 +108,19 @@ Namespaced wrapper output controls:
 ## `mac68k-link`
 
 `mac68k-link` is the linker-compatible half of the pipeline. It accepts
-ELF32/M68k object files and GNU-style linker arguments, compiles the bundled
-runtime, invokes `ld.lld`, packages the retained relocation image, and verifies
-the resulting application. The native Clang target invokes this command rather
-than teaching the generic ELF linker about resource forks.
+ELF32/M68k objects, `llvm-ar` archives, and GNU-style linker arguments, compiles
+the bundled runtime, invokes `ld.lld`, packages the retained relocation image,
+merges application resources, and verifies the resulting application. The
+native Clang target invokes this command rather than teaching the generic ELF
+linker about resource forks.
 
 ```sh
-mac68k-clang -c hello.c -o hello.o
+clang --target=m68k-apple-classic -c hello.c -o hello.o
 mac68k-link --mac68k-name Hello -o Hello.bin -- hello.o
 mac68k-link --mac68k-format applesingle -o Hello.as -- hello.o
+mac68k-link \
+  --mac68k-input-resource-fork Menus.rsrc \
+  -o Hello.bin -- hello.o
 ```
 
 Relocatable links are passed directly through to LLD:
@@ -113,6 +149,10 @@ The packer converts a linked ELF intermediate into a chosen transport format:
 llvm-mac68k-pack --format macbinary linked.elf -o App.bin
 llvm-mac68k-pack --format applesingle linked.elf -o App.as
 llvm-mac68k-pack --format resource-fork linked.elf -o App.rsrc
+llvm-mac68k-pack \
+  --input-resource-fork Menus.rsrc \
+  --input-resource-fork Icons.rsrc \
+  linked.elf -o App.bin
 ```
 
 The verifier auto-detects all three representations:
@@ -123,8 +163,8 @@ llvm-mac68k-verify App.as
 llvm-mac68k-verify App.rsrc
 ```
 
-`--mac68k-resource-fork PATH` may be used with either single-file container to
-also retain a raw fork. `--mac68k-no-verify` is intended only for packager
+`--mac68k-resource-fork PATH` or packer's `--resource-fork PATH` retains the
+final merged raw fork. `--mac68k-no-verify` is intended only for packager
 debugging; normal links fail if the generated container, resources, runtime
 header, or rebase table cannot be read back.
 
