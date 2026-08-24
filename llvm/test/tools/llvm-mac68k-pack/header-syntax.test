@@ -1,7 +1,14 @@
-# RUN: %clang -target m68k-unknown-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
-# RUN: %clang -target m68k-unknown-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
+# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
+# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
 
 #include <MacTraps.h>
+
+#ifndef __MACOS_CLASSIC__
+#error classic Macintosh target macro is missing
+#endif
+#ifdef __MACH__
+#error classic Macintosh target must not claim the Mach ABI
+#endif
 
 static Point point;
 static Rect rectangle;
