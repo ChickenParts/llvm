@@ -8,6 +8,7 @@ on:
       - '.github/workflows/ia16-code-address-space-fix.yml'
       - 'utils/ia16/apply_code_address_space_fix.py'
       - 'utils/ia16/apply_far_call_address_space_fix.py'
+      - 'utils/ia16/apply_far_call_operand_fix.py'
 
 permissions:
   contents: write
@@ -40,9 +41,11 @@ jobs:
           set -euo pipefail
           python3 -m py_compile \
             utils/ia16/apply_code_address_space_fix.py \
-            utils/ia16/apply_far_call_address_space_fix.py
+            utils/ia16/apply_far_call_address_space_fix.py \
+            utils/ia16/apply_far_call_operand_fix.py
           python3 utils/ia16/apply_code_address_space_fix.py
           python3 utils/ia16/apply_far_call_address_space_fix.py
+          python3 utils/ia16/apply_far_call_operand_fix.py
           git diff --check
           git diff --stat
 
@@ -82,6 +85,7 @@ jobs:
             llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
             llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
             llvm/test/CodeGen/X86/ia16/far-ptr-big-struct.ll \
+            llvm/test/CodeGen/X86/ia16/far-pointers.ll \
             llvm/test/CodeGen/X86/ia16/huge-pointers.ll \
             2>&1 | tee ia16-code-as-tests.log
 
@@ -174,6 +178,8 @@ jobs:
               llvm/lib/Target/X86/X86FrameLowering.cpp \
               llvm/lib/Target/X86/X86IA16CallUtils.h \
               llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+              llvm/lib/Target/X86/X86InstrCompiler.td \
+              llvm/lib/Target/X86/X86InstrFragments.td \
               llvm/lib/TargetParser/TargetDataLayout.cpp \
               llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
               "$status_file"
