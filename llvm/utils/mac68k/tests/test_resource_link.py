@@ -116,5 +116,69 @@ class ResourceLinkArgumentTests(unittest.TestCase):
         )
 
 
+class RuntimeObjectTests(unittest.TestCase):
+    def test_prefers_complete_prebuilt_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            runtime = temporary / "runtime"
+            runtime.mkdir()
+            expected = []
+            for name in link._PREBUILT_RUNTIME_OBJECTS:
+                path = runtime / name
+                path.write_bytes(b"object")
+                expected.append(path)
+
+            with mock.patch.object(link, "_compile_runtime") as compile_runtime:
+                actual = link._runtime_objects(
+                    clang="clang-test",
+                    runtime=runtime,
+                    temporary=temporary,
+                    echo=False,
+                )
+
+        self.assertEqual(actual, expected)
+        compile_runtime.assert_not_called()
+
+    def test_rejects_partial_prebuilt_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            runtime = temporary / "runtime"
+            runtime.mkdir()
+            (runtime / link._PREBUILT_RUNTIME_OBJECTS[0]).write_bytes(b"object")
+
+            with self.assertRaisesRegex(link.LinkError, "partial prebuilt"):
+                link._runtime_objects(
+                    clang="clang-test",
+                    runtime=runtime,
+                    temporary=temporary,
+                    echo=False,
+                )
+
+    def test_compiles_source_fallback_when_no_objects_exist(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            runtime = temporary / "runtime"
+            runtime.mkdir()
+            expected = [temporary / "crt0.o"]
+
+            with mock.patch.object(
+                link, "_compile_runtime", return_value=expected
+            ) as compile_runtime:
+                actual = link._runtime_objects(
+                    clang="clang-test",
+                    runtime=runtime,
+                    temporary=temporary,
+                    echo=True,
+                )
+
+        self.assertEqual(actual, expected)
+        compile_runtime.assert_called_once_with(
+            clang="clang-test",
+            runtime=runtime,
+            temporary=temporary,
+            echo=True,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
