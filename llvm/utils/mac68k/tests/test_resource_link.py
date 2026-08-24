@@ -35,6 +35,13 @@ class ResourceLinkArgumentTests(unittest.TestCase):
         )
         self.assertEqual(unknown, [])
 
+    def test_parser_accepts_macbinary_ii_output(self) -> None:
+        options, unknown = link._parser().parse_known_args(
+            ["--mac68k-format", "macbinary2"]
+        )
+        self.assertEqual(options.mac68k_format, "macbinary2")
+        self.assertEqual(unknown, [])
+
     def test_hoists_repeated_resource_inputs_from_wl_arguments(self) -> None:
         self.assertEqual(
             link._hoist_frontend_options(
