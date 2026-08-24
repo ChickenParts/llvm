@@ -54,6 +54,7 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "runtime.s",
         result / "cxxabi.c",
         result / "mac68k.ld",
+        result / "mac68k_applesingle.py",
         result / "llvm_mac68k_pack.py",
         result / "mac68k_verify.py",
         result / "include" / "MacTypes.h",
@@ -69,6 +70,11 @@ def _split_wrapper_args(argv: Sequence[str]) -> tuple[argparse.Namespace, list[s
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--mac68k-name")
     parser.add_argument("--mac68k-creator", default="LLVM")
+    parser.add_argument(
+        "--mac68k-format",
+        choices=("macbinary", "applesingle", "resource-fork"),
+        default="macbinary",
+    )
     parser.add_argument("--mac68k-resource-fork")
     parser.add_argument("--mac68k-emit-elf")
     parser.add_argument("--mac68k-preferred-size", default="524288")
@@ -143,10 +149,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             "usage: mac68k-clang [classic-Mac options] [clang options] input...\n\n"
             "The normal Clang command line is accepted. Links produce a verified "
-            "MacBinary APPL.\n"
+            "classic Mac application container.\n"
             "Classic-Mac options:\n"
             "  --mac68k-name NAME\n"
             "  --mac68k-creator FOURCC\n"
+            "  --mac68k-format {macbinary,applesingle,resource-fork}\n"
             "  --mac68k-resource-fork PATH\n"
             "  --mac68k-emit-elf PATH\n"
             "  --mac68k-preferred-size BYTES\n"
@@ -231,6 +238,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             str(elf_path),
             "-o",
             str(output),
+            "--format",
+            options.mac68k_format,
             "--name",
             options.mac68k_name or output.stem,
             "--creator",
