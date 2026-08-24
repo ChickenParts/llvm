@@ -1,0 +1,124 @@
+name: IA-16 expand release matrix
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-8
+    paths:
+      - '.github/workflows/ia16-expand-release-matrix.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  expand:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Expand the canonical release matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch=${GITHUB_REF_NAME}
+          git fetch origin "$branch"
+          git checkout -B "$branch" "origin/$branch"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace(path: str, old: str, new: str, count: int = 1) -> None:
+              file = Path(path)
+              text = file.read_text(encoding="utf-8")
+              actual = text.count(old)
+              if actual != count:
+                  raise SystemExit(
+                      f"{path}: expected {count} copies of {old!r}, found {actual}"
+                  )
+              file.write_text(text.replace(old, new), encoding="utf-8")
+
+          replace(
+              "llvm/utils/ia16/_ia16_release_acceptance_core.py",
+              '    "cpus": ["8086", "80186", "80286", "80386"],',
+              '    "cpus": ["8086", "80186", "80286", "80386", "80486"],',
+          )
+          replace(
+              "ia16-tests/run-matrix.py",
+              'DEFAULT_CPUS = ("8086", "80186", "80286", "80386")',
+              'DEFAULT_CPUS = ("8086", "80186", "80286", "80386", "80486")',
+          )
+          replace(
+              "llvm/utils/ia16/tests/test_run_matrix.py",
+              '''            self.runner.validate_values(
+                  "CPU values", ("8086", "80386"), set(self.runner.DEFAULT_CPUS)
+              )
+              with self.assertRaises(ValueError):
+                  self.runner.validate_values(
+                      "CPU values", ("80486",), set(self.runner.DEFAULT_CPUS)
+                  )''',
+              '''            self.runner.validate_values(
+                  "CPU values",
+                  ("8086", "80386", "80486"),
+                  set(self.runner.DEFAULT_CPUS),
+              )
+              with self.assertRaises(ValueError):
+                  self.runner.validate_values(
+                      "CPU values", ("80586",), set(self.runner.DEFAULT_CPUS)
+                  )''',
+          )
+          replace(
+              "llvm/docs/IA16AcceptanceTesting.md",
+              "| CPU floor | 8086, 80186, 80286, 80386 in 16-bit mode |",
+              "| CPU floor | 8086, 80186, 80286, 80386, 80486 in 16-bit mode |",
+          )
+          replace(
+              "llvm/docs/IA16AcceptanceTesting.md",
+              "In particular, an 8086 selection must reject immediate `push`, `enter`, `leave`,\n`pusha`, immediate three-operand `imul`, and 80386-only 0F-map instructions.",
+              "In particular, an 8086 selection must reject immediate `push`, `enter`, `leave`,\n`pusha`, immediate three-operand `imul`, and 80386-only 0F-map instructions.\nAn 80386 selection must reject BSWAP, XADD, CMPXCHG, INVLPG, INVD, and WBINVD;\nan 80486 selection must reject every instruction above the advertised CPU\nceiling unless a later processor is deliberately added to the target contract.",
+          )
+          replace(
+              "llvm/docs/IA16AcceptancePrompt.md",
+              "1,440",
+              "1,800",
+              count=2,
+          )
+          replace(
+              "llvm/docs/IA16AcceptancePrompt.md",
+              "6. 8086, 80186, 80286, and 80386 assembler CPU floors.",
+              "6. 8086, 80186, 80286, 80386, and 80486 assembler CPU floors.",
+          )
+          PY
+
+          python3 -m py_compile \
+            ia16-tests/run-matrix.py \
+            llvm/utils/ia16/_ia16_release_acceptance_core.py \
+            llvm/utils/ia16/_ia16_release_acceptance.py \
+            llvm/utils/ia16/run-release-acceptance.py
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' -v
+          git diff --check
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            ia16-tests/run-matrix.py \
+            llvm/utils/ia16/_ia16_release_acceptance_core.py \
+            llvm/utils/ia16/tests/test_run_matrix.py \
+            llvm/docs/IA16AcceptanceTesting.md \
+            llvm/docs/IA16AcceptancePrompt.md
+          git rm .github/workflows/ia16-expand-release-matrix.yml
+          git commit -m 'test(ia16): add 80486 to release acceptance matrix'
+
+          for attempt in 1 2 3; do
+            if git pull --rebase origin "$branch" && \
+               git push origin "HEAD:$branch"; then
+              exit 0
+            fi
+          done
+          echo 'unable to push release-matrix expansion' >&2
+          exit 1
