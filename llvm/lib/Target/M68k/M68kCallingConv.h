@@ -227,11 +227,20 @@ inline bool CC_M68k_Pascal_AssignToStack(
   return true;
 }
 
+/// Reject values which do not match the initial fixed-scalar Pascal slice.
+inline bool CC_M68k_Pascal_RejectArgument(
+    unsigned &, MVT &, MVT &, CCValAssign::LocInfo &, ISD::ArgFlagsTy &,
+    CCState &) {
+  report_fatal_error(
+      "classic M68k Pascal calling convention currently supports only "
+      "integer and pointer arguments up to 32 bits");
+}
+
 /// Reject non-void results until the classic Pascal caller-allocated result
 /// slot is modeled explicitly.
 inline bool CC_M68k_Pascal_RejectReturn(
-    unsigned &ValNo, MVT &ValVT, MVT &LocVT,
-    CCValAssign::LocInfo &LocInfo, ISD::ArgFlagsTy &ArgFlags, CCState &State) {
+    unsigned &, MVT &, MVT &, CCValAssign::LocInfo &, ISD::ArgFlagsTy &,
+    CCState &) {
   report_fatal_error(
       "classic Macintosh Pascal return values are not supported yet");
 }
