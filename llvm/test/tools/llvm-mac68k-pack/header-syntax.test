@@ -7,6 +7,10 @@ static Point point;
 static Rect rectangle;
 static Str255 message;
 
+pascal void PascalCallback(SInt16 word, SInt32 long_value, Ptr pointer);
+PASCAL void UppercasePascalCallback(UInt16 word, UInt32 long_value,
+                                    ConstPtr pointer);
+
 void exercise_headers(void) {
   point.h = 1;
   point.v = 2;
