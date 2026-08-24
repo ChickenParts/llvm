@@ -1,0 +1,154 @@
+name: IA-16 post-candidate hardening
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-8
+    paths:
+      - '.github/workflows/ia16-post-candidate-hardening.yml'
+      - 'clang/**'
+      - 'llvm/**'
+      - 'ia16-tests/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-post-candidate-hardening-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  focused-build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Install build dependencies
+        id: install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Run harness unit tests
+        id: harness_unit
+        run: |
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' -v
+
+      - name: Configure assertions build
+        id: configure
+        run: |
+          cmake -S llvm -B build-ia16-focused -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build affected tools
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-ia16-focused --target \
+            clang llc lld llvm-mc llvm-objdump llvm-nm \
+            FileCheck not split-file \
+            2>&1 | tee ia16-focused-build.log
+
+      - name: Run focused LIT tests
+        id: lit
+        shell: bash
+        run: |
+          set -o pipefail
+          build-ia16-focused/bin/llvm-lit -sv \
+            llvm/test/Other/ia16-acceptance-harness.test \
+            llvm/test/MC/X86/ia16-default-cpu.s \
+            llvm/test/MC/X86/ia16-numeric-cpu-aliases.s \
+            llvm/test/MC/X86/ia16-cpu-floor-matrix.s \
+            llvm/test/CodeGen/X86/ia16/numeric-cpu-aliases.ll \
+            llvm/test/CodeGen/X86/ia16/zext-load-i8-i16.ll \
+            clang/test/Driver/ia16-cpu-state.c \
+            clang/test/Driver/ia16-numeric-cpu-aliases.c \
+            2>&1 | tee ia16-focused-tests.log
+
+      - name: Run reduced real-tool matrix
+        id: matrix
+        shell: bash
+        env:
+          IA16_MATRIX_CPUS: '8086 80186 80286 80386'
+          IA16_MATRIX_MODELS: 'small large'
+          IA16_MATRIX_OPT_LEVELS: '-O0 -Oz'
+          IA16_MATRIX_DEBUG_LEVELS: 'none'
+          IA16_MATRIX_FORMATS: 'elf omf'
+          IA16_MATRIX_FLOAT_MODES: 'default'
+          IA16_MATRIX_OUT: ${{ github.workspace }}/ia16-focused-matrix
+        run: |
+          set -o pipefail
+          rm -rf "$IA16_MATRIX_OUT"
+          python3 ia16-tests/run-matrix.py \
+            "$GITHUB_WORKSPACE/build-ia16-focused/bin" \
+            2>&1 | tee ia16-focused-matrix.log
+
+      - name: Persist focused validation status
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          status_file=ia16-post-candidate-hardening-status.txt
+          cat > "$status_file" <<EOF
+          run=${{ github.run_id }}
+          source_sha=${{ github.sha }}
+          job=${{ job.status }}
+          install=${{ steps.install.conclusion }}
+          harness_unit=${{ steps.harness_unit.conclusion }}
+          configure=${{ steps.configure.conclusion }}
+          build=${{ steps.build.conclusion }}
+          lit=${{ steps.lit.conclusion }}
+          matrix=${{ steps.matrix.conclusion }}
+          EOF
+          for log in \
+            ia16-focused-build.log \
+            ia16-focused-tests.log \
+            ia16-focused-matrix.log; do
+            test -f "$log" || continue
+            {
+              echo
+              echo "===== errors: $log ====="
+              grep -n -E '(^|[[:space:]])(error:|FAILED:|FAIL:|UNRESOLVED:|XPASS:|LLVM ERROR:|Traceback|RuntimeError|fatal error:)' "$log" | tail -n 200 || true
+              echo "===== tail: $log ====="
+              tail -n 200 "$log"
+            } >> "$status_file"
+          done
+          if test -f ia16-focused-matrix/summary.json; then
+            {
+              echo
+              echo '===== matrix summary ====='
+              cat ia16-focused-matrix/summary.json
+            } >> "$status_file"
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$status_file"
+          git commit -m 'chore(ia16): record focused hardening status [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-8
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-post-candidate-hardening-${{ github.run_id }}
+          path: |
+            ia16-focused-build.log
+            ia16-focused-tests.log
+            ia16-focused-matrix.log
+            ia16-focused-matrix/
+            ia16-post-candidate-hardening-status.txt
+          if-no-files-found: ignore
+          retention-days: 3
