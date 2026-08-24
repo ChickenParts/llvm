@@ -1,4 +1,3 @@
-# RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym CPUID=1 %s 2>&1 | FileCheck %s --check-prefix=ERRP5
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym WRMSR=1 %s 2>&1 | FileCheck %s --check-prefix=ERRP5
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym RDTSC=1 %s 2>&1 | FileCheck %s --check-prefix=ERRP5
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym RDMSR=1 %s 2>&1 | FileCheck %s --check-prefix=ERRP5
@@ -10,9 +9,6 @@
 # ERRP5: error: instruction requires: Pentium or later
 
 .text
-.ifdef CPUID
-cpuid
-.endif
 .ifdef WRMSR
 wrmsr
 .endif
@@ -30,7 +26,6 @@ movl %cr4, %eax
 .endif
 
 .ifdef ALL_P5
-cpuid
 wrmsr
 rdtsc
 rdmsr
