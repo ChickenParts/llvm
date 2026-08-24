@@ -112,6 +112,42 @@ class ArgumentTests(unittest.TestCase):
                 self.assertEqual(options.mac68k_format, container_format)
                 self.assertEqual(unknown, [])
 
+    def test_hoists_namespaced_options_after_linker_delimiter(self) -> None:
+        self.assertEqual(
+            link._hoist_frontend_options(
+                [
+                    "--mac68k-runtime-dir",
+                    "/runtime",
+                    "--",
+                    "one.o",
+                    "--mac68k-format",
+                    "applesingle",
+                    "-Llibrary",
+                ]
+            ),
+            [
+                "--mac68k-runtime-dir",
+                "/runtime",
+                "--mac68k-format",
+                "applesingle",
+                "--",
+                "one.o",
+                "-Llibrary",
+            ],
+        )
+
+    def test_hoist_preserves_unknown_linker_arguments(self) -> None:
+        self.assertEqual(
+            link._hoist_frontend_options(
+                ["--", "--start-group", "one.o", "-lfoo", "--end-group"]
+            ),
+            ["--", "--start-group", "one.o", "-lfoo", "--end-group"],
+        )
+
+    def test_hoist_rejects_missing_frontend_option_value(self) -> None:
+        with self.assertRaisesRegex(link.LinkError, "requires an argument"):
+            link._hoist_frontend_options(["--", "one.o", "--mac68k-format"])
+
 
 class CommandTests(unittest.TestCase):
     def test_compile_runtime_uses_68000_abi_defaults(self) -> None:
@@ -218,8 +254,6 @@ class MainTests(unittest.TestCase):
                         str(runtime),
                         "--mac68k-name",
                         "Native",
-                        "--mac68k-format",
-                        "applesingle",
                         "--mac68k-resource-fork",
                         str(raw_fork),
                         "--mac68k-emit-elf",
@@ -228,6 +262,8 @@ class MainTests(unittest.TestCase):
                         str(output),
                         "--",
                         "one.o",
+                        "--mac68k-format",
+                        "applesingle",
                         "-Llibrary",
                         "-lfoo",
                     ]
