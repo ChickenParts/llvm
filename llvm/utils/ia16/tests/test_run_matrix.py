@@ -36,6 +36,14 @@ class MatrixRunnerTests(unittest.TestCase):
         self.assertTrue(RUNNER_PATH.is_file())
         self.assertTrue(WRAPPER_PATH.is_file())
         self.assertTrue(SOURCE_PATH.is_file())
+        self.assertEqual(
+            self.runner.DEFAULT_CPUS,
+            ("8086", "80186", "80286", "80386", "80486"),
+        )
+        self.assertEqual(
+            self.runner.PRE386_CPUS,
+            frozenset(("8086", "80186", "80286", "v20", "v30")),
+        )
 
         old = os.environ.get("IA16_MATRIX_CPUS")
         try:
@@ -45,11 +53,13 @@ class MatrixRunnerTests(unittest.TestCase):
                 ("8086", "80186"),
             )
             self.runner.validate_values(
-                "CPU values", ("8086", "80386"), set(self.runner.DEFAULT_CPUS)
+                "CPU values",
+                ("8086", "80386", "80486"),
+                set(self.runner.DEFAULT_CPUS),
             )
             with self.assertRaises(ValueError):
                 self.runner.validate_values(
-                    "CPU values", ("80486",), set(self.runner.DEFAULT_CPUS)
+                    "CPU values", ("80586",), set(self.runner.DEFAULT_CPUS)
                 )
         finally:
             if old is None:
@@ -96,11 +106,27 @@ class MatrixRunnerTests(unittest.TestCase):
             self.assertEqual(len(failures), 1)
             self.assertIn("pre-386 output", failures[0]["reason"])
 
+            allowed_output = root / "pass-80486"
+            allowed = self._run_matrix(
+                fake_bin,
+                allowed_output,
+                cpus="80486",
+                formats="elf",
+                float_modes="default",
+            )
+            self.assertEqual(allowed.returncode, 0, allowed.stdout)
+            allowed_summary = json.loads(
+                (allowed_output / "summary.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(allowed_summary["total"], 1)
+            self.assertEqual(allowed_summary["passed"], 1)
+
     def _run_matrix(
         self,
         fake_bin: Path,
         output: Path,
         *,
+        cpus: str = "8086",
         formats: str = "elf omf",
         float_modes: str = "default soft",
     ) -> subprocess.CompletedProcess[str]:
@@ -109,7 +135,7 @@ class MatrixRunnerTests(unittest.TestCase):
             {
                 "IA16_MATRIX_SOURCE": str(SOURCE_PATH),
                 "IA16_MATRIX_OUT": str(output),
-                "IA16_MATRIX_CPUS": "8086",
+                "IA16_MATRIX_CPUS": cpus,
                 "IA16_MATRIX_MODELS": "tiny",
                 "IA16_MATRIX_OPT_LEVELS": "-O0",
                 "IA16_MATRIX_DEBUG_LEVELS": "none",
@@ -131,12 +157,34 @@ class MatrixRunnerTests(unittest.TestCase):
         clang = r'''#!/usr/bin/env bash
 if [[ ${1:-} == --version ]]; then echo 'fake clang'; exit 0; fi
 output=
+emit_assembly=0
 while (($#)); do
   if [[ $1 == -o ]]; then output=$2; shift 2; continue; fi
+  if [[ $1 == -S ]]; then emit_assembly=1; fi
   shift
 done
 [[ -n $output ]] || exit 2
-printf object > "$output"
+if ((emit_assembly)); then
+  cat > "$output" <<'EOF'
+.text
+matrix_entry:
+  nop
+EOF
+else
+  printf object > "$output"
+fi
+'''
+        llvm_mc = r'''#!/usr/bin/env bash
+if [[ ${1:-} == --version ]]; then echo 'fake llvm-mc'; exit 0; fi
+input=
+for argument in "$@"; do
+  case $argument in
+    -*) ;;
+    *) input=$argument ;;
+  esac
+done
+[[ -n $input && -f $input ]] || exit 2
+exit 0
 '''
         disassembly = "  0: mov %eax, %ebx" if forbidden_register else "  0: nop"
         objdump = f'''#!/usr/bin/env bash
@@ -158,6 +206,7 @@ echo '0000 T matrix_entry'
 '''
         for name, content in (
             ("clang", clang),
+            ("llvm-mc", llvm_mc),
             ("llvm-objdump", objdump),
             ("llvm-nm", nm),
         ):
