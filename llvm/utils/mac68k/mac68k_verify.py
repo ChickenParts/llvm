@@ -21,15 +21,17 @@ from mac68k_common import (
     PackError,
     _APPLESINGLE_FINDER_INFO,
     _APPLESINGLE_MAGIC,
+    _MACBINARY_II_VERSION,
     _MACBINARY_MIN_VERSION,
-    _MAIN_CODE_ATTRIBUTES,
     _MACBINARY_VERSION,
+    _MAIN_CODE_ATTRIBUTES,
     _RUNTIME_HEADER,
     _RUNTIME_HEADER_SIZE,
     _RUNTIME_MAGIC,
     _RUNTIME_VERSION,
 )
 from mac68k_formats import macbinary_crc
+from mac68k_resources import parse_resource_fork
 
 
 def _align(value: int, alignment: int) -> int:
@@ -50,11 +52,18 @@ def extract_resource_fork(macbinary: bytes) -> bytes:
         raise PackError("invalid MacBinary file-name header")
     if header[74] != 0 or header[82] != 0:
         raise PackError("invalid MacBinary compatibility bytes")
-    if header[102:106] != b"mBIN":
-        raise PackError("missing MacBinary III signature")
-    if header[122] != _MACBINARY_VERSION:
-        raise PackError(f"unsupported MacBinary version {header[122]}")
-    if not _MACBINARY_MIN_VERSION <= header[123] <= _MACBINARY_VERSION:
+
+    version = header[122]
+    if version == _MACBINARY_II_VERSION:
+        if header[102:106] != bytes(4):
+            raise PackError("MacBinary II reserved signature bytes are not zero")
+    elif version == _MACBINARY_VERSION:
+        if header[102:106] != b"mBIN":
+            raise PackError("missing MacBinary III signature")
+    else:
+        raise PackError(f"unsupported MacBinary version {version}")
+
+    if not _MACBINARY_MIN_VERSION <= header[123] <= version:
         raise PackError(f"unsupported minimum MacBinary version {header[123]}")
     expected_crc = struct.unpack_from(">H", header, 124)[0]
     if expected_crc != macbinary_crc(header[:124]):
@@ -66,52 +75,39 @@ def extract_resource_fork(macbinary: bytes) -> bytes:
 
     data_length = struct.unpack_from(">I", header, 83)[0]
     resource_length = struct.unpack_from(">I", header, 87)[0]
+    data_end = 128 + data_length
     resource_offset = 128 + _align(data_length, 128)
-    return _slice(macbinary, resource_offset, resource_length, "MacBinary resource fork")
+    resource_end = resource_offset + resource_length
+    container_end = _align(resource_end, 128)
+
+    _slice(macbinary, 128, data_length, "MacBinary data fork")
+    if any(macbinary[data_end:resource_offset]):
+        raise PackError("MacBinary data-fork padding is not zero")
+    resource_fork = _slice(
+        macbinary,
+        resource_offset,
+        resource_length,
+        "MacBinary resource fork",
+    )
+    if len(macbinary) != container_end:
+        if len(macbinary) < container_end:
+            raise PackError("truncated MacBinary resource-fork padding")
+        raise PackError("unexpected bytes after MacBinary resource fork")
+    if any(macbinary[resource_end:container_end]):
+        raise PackError("MacBinary resource-fork padding is not zero")
+    return resource_fork
 
 
 def parse_resource_records(
     resource_fork: bytes,
 ) -> dict[tuple[bytes, int], tuple[bytes, int]]:
-    if len(resource_fork) < 256:
-        raise PackError("truncated resource fork header")
-    data_offset, map_offset, data_length, map_length = struct.unpack_from(
-        ">IIII", resource_fork
-    )
-    _slice(resource_fork, data_offset, data_length, "resource data area")
-    resource_map = _slice(resource_fork, map_offset, map_length, "resource map")
-    if len(resource_map) < 28:
-        raise PackError("truncated resource map header")
-    if resource_map[:16] != resource_fork[:16]:
-        raise PackError("resource map does not repeat the resource header")
-
-    _attributes, type_offset, _name_offset = struct.unpack_from(">HHH", resource_map, 22)
-    type_list = type_offset
-    if type_list + 2 > len(resource_map):
-        raise PackError("truncated resource type list")
-    type_count = struct.unpack_from(">H", resource_map, type_list)[0] + 1
-    resources: dict[tuple[bytes, int], tuple[bytes, int]] = {}
-    for type_index in range(type_count):
-        entry = type_list + 2 + type_index * 8
-        resource_type, count_minus_one, reference_offset = struct.unpack(
-            ">4sHH", _slice(resource_map, entry, 8, "resource type entry")
+    return {
+        (resource.resource_type, resource.resource_id): (
+            resource.data,
+            resource.attributes,
         )
-        for reference_index in range(count_minus_one + 1):
-            reference = type_list + reference_offset + reference_index * 12
-            ref_data = _slice(resource_map, reference, 12, "resource reference")
-            resource_id, _name, attributes_and_offset = struct.unpack_from(">hHI", ref_data)
-            attributes = attributes_and_offset >> 24
-            relative_data_offset = attributes_and_offset & 0xFFFFFF
-            block = data_offset + relative_data_offset
-            length = struct.unpack(
-                ">I", _slice(resource_fork, block, 4, "resource length")
-            )[0]
-            payload = _slice(resource_fork, block + 4, length, "resource payload")
-            key = (resource_type, resource_id)
-            if key in resources:
-                raise PackError(f"duplicate resource {resource_type!r} {resource_id}")
-            resources[key] = (payload, attributes)
-    return resources
+        for resource in parse_resource_fork(resource_fork)
+    }
 
 
 def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
@@ -184,11 +180,14 @@ def _extract_container(
             "AppleSingle",
         )
 
-    if len(data) >= 106 and data[102:106] == b"mBIN":
-        if len(data) < 128:
-            raise PackError("truncated MacBinary header")
+    if (
+        len(data) >= 128
+        and 1 <= data[1] <= 63
+        and data[122] in (_MACBINARY_II_VERSION, _MACBINARY_VERSION)
+    ):
         name = data[2 : 2 + data[1]].decode("mac_roman", errors="replace")
-        return extract_resource_fork(data), name, "MacBinary"
+        revision = "II" if data[122] == _MACBINARY_II_VERSION else "III"
+        return extract_resource_fork(data), name, f"MacBinary {revision}"
 
     return data, fallback_name, "resource fork"
 
