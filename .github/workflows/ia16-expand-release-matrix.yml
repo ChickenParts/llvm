@@ -1,6 +1,7 @@
 name: IA-16 expand release matrix
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/ia16-post-candidate-hardening-13
@@ -9,6 +10,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: ia16-expand-release-matrix-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   expand:
@@ -20,7 +25,7 @@ jobs:
           fetch-depth: 0
           show-progress: false
 
-      - name: Expand the canonical release matrix
+      - name: Promote 80486 into canonical acceptance dimensions
         shell: bash
         run: |
           set -euo pipefail
@@ -31,27 +36,29 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          def replace(path: str, old: str, new: str, count: int = 1) -> None:
+          def replace_once(path: str, old: str, new: str) -> None:
               file = Path(path)
               text = file.read_text(encoding="utf-8")
-              actual = text.count(old)
-              if actual != count:
+              if new in text:
+                  return
+              count = text.count(old)
+              if count != 1:
                   raise SystemExit(
-                      f"{path}: expected {count} copies of {old!r}, found {actual}"
+                      f"{path}: expected one copy of {old!r}, found {count}"
                   )
               file.write_text(text.replace(old, new), encoding="utf-8")
 
-          replace(
+          replace_once(
               "llvm/utils/ia16/_ia16_release_acceptance_core.py",
               '    "cpus": ["8086", "80186", "80286", "80386"],',
               '    "cpus": ["8086", "80186", "80286", "80386", "80486"],',
           )
-          replace(
+          replace_once(
               "ia16-tests/run-matrix.py",
               'DEFAULT_CPUS = ("8086", "80186", "80286", "80386")',
               'DEFAULT_CPUS = ("8086", "80186", "80286", "80386", "80486")',
           )
-          replace(
+          replace_once(
               "llvm/utils/ia16/tests/test_run_matrix.py",
               '''            self.runner.validate_values(
                   "CPU values", ("8086", "80386"), set(self.runner.DEFAULT_CPUS)
@@ -70,26 +77,38 @@ jobs:
                       "CPU values", ("80586",), set(self.runner.DEFAULT_CPUS)
                   )''',
           )
-          replace(
+          replace_once(
               "llvm/docs/IA16AcceptanceTesting.md",
               "| CPU floor | 8086, 80186, 80286, 80386 in 16-bit mode |",
               "| CPU floor | 8086, 80186, 80286, 80386, 80486 in 16-bit mode |",
           )
-          replace(
+          replace_once(
               "llvm/docs/IA16AcceptanceTesting.md",
               "In particular, an 8086 selection must reject immediate `push`, `enter`, `leave`,\n`pusha`, immediate three-operand `imul`, and 80386-only 0F-map instructions.",
               "In particular, an 8086 selection must reject immediate `push`, `enter`, `leave`,\n`pusha`, immediate three-operand `imul`, and 80386-only 0F-map instructions.\nAn 80386 selection must reject BSWAP, XADD, CMPXCHG, INVLPG, INVD, and WBINVD;\nan 80486 selection must reject every instruction above the advertised CPU\nceiling unless a later processor is deliberately added to the target contract.",
           )
-          replace(
-              "llvm/docs/IA16AcceptancePrompt.md",
-              "1,440",
-              "1,800",
-              count=2,
-          )
-          replace(
-              "llvm/docs/IA16AcceptancePrompt.md",
-              "6. 8086, 80186, 80286, and 80386 assembler CPU floors.",
-              "6. 8086, 80186, 80286, 80386, and 80486 assembler CPU floors.",
+
+          prompt = Path("llvm/docs/IA16AcceptancePrompt.md")
+          prompt_text = prompt.read_text(encoding="utf-8")
+          if "1,800" not in prompt_text:
+              count = prompt_text.count("1,440")
+              if count != 2:
+                  raise SystemExit(
+                      f"IA16AcceptancePrompt.md: expected two 1,440 values, found {count}"
+                  )
+              prompt_text = prompt_text.replace("1,440", "1,800")
+          old_floor = "6. 8086, 80186, 80286, and 80386 assembler CPU floors."
+          new_floor = "6. 8086, 80186, 80286, 80386, and 80486 assembler CPU floors."
+          if new_floor not in prompt_text:
+              if prompt_text.count(old_floor) != 1:
+                  raise SystemExit("IA16AcceptancePrompt.md: CPU-floor sentence drifted")
+              prompt_text = prompt_text.replace(old_floor, new_floor)
+          prompt.write_text(prompt_text, encoding="utf-8")
+
+          replace_once(
+              ".github/workflows/ia16-post-candidate-hardening.yml",
+              "          IA16_MATRIX_CPUS: '8086 80186 80286 80386'",
+              "          IA16_MATRIX_CPUS: '8086 80186 80286 80386 80486'",
           )
           PY
 
@@ -106,6 +125,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add \
+            .github/workflows/ia16-post-candidate-hardening.yml \
             ia16-tests/run-matrix.py \
             llvm/utils/ia16/_ia16_release_acceptance_core.py \
             llvm/utils/ia16/tests/test_run_matrix.py \
