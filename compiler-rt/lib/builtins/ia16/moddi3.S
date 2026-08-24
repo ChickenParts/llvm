@@ -12,28 +12,32 @@ __moddi3:
     // Save dividend sign
     pushw   10(%bp)         // dividend word 3 (sign bit) [BP-2]
 
-    // Make dividend positive if negative
+    // Make the dividend positive if negative.  Complement all four limbs and
+    // add one with a single carry chain; alternating NEG/ADC loses carry when
+    // an intermediate limb is 0xffff.
     testw   $0x8000, 10(%bp)
     jz      .Lmod64_pos_a
-    negw    4(%bp)
+    notw    4(%bp)
+    notw    6(%bp)
+    notw    8(%bp)
+    notw    10(%bp)
+    addw    $1, 4(%bp)
     adcw    $0, 6(%bp)
-    negw    6(%bp)
     adcw    $0, 8(%bp)
-    negw    8(%bp)
     adcw    $0, 10(%bp)
-    negw    10(%bp)
 .Lmod64_pos_a:
 
-    // Make divisor positive if negative
+    // Make the divisor positive if negative using the same carry-safe form.
     testw   $0x8000, 18(%bp)
     jz      .Lmod64_pos_b
-    negw    12(%bp)
+    notw    12(%bp)
+    notw    14(%bp)
+    notw    16(%bp)
+    notw    18(%bp)
+    addw    $1, 12(%bp)
     adcw    $0, 14(%bp)
-    negw    14(%bp)
     adcw    $0, 16(%bp)
-    negw    16(%bp)
     adcw    $0, 18(%bp)
-    negw    18(%bp)
 .Lmod64_pos_b:
 
     // Call unsigned modulo
@@ -48,16 +52,17 @@ __moddi3:
     callw   __umoddi3
     addw    $16, %sp
 
-    // Negate result if dividend was negative
+    // Negate result if dividend was negative.
     testw   $0x8000, -2(%bp)
     jz      .Lmod64_done
-    negw    %ax
+    notw    %ax
+    notw    %dx
+    notw    %cx
+    notw    %bx
+    addw    $1, %ax
     adcw    $0, %dx
-    negw    %dx
     adcw    $0, %cx
-    negw    %cx
     adcw    $0, %bx
-    negw    %bx
 
 .Lmod64_done:
     movw    %bp, %sp        // clean up stack
