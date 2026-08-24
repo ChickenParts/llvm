@@ -1,16 +1,56 @@
 # IA-16 testing and acceptance
 
-This document defines the evidence required before
-`agent/ia16-acceptance-candidate` may be fast-forwarded into
-`agent/ia16-full-matrix`.
+This document defines the evidence required before a designated immutable
+IA-16 release candidate may be fast-forwarded into `ia16`.
+
+## Candidate lifecycle
+
+Acceptance applies to one immutable branch at one immutable commit:
+
+1. Finish all source, test, harness, and documentation changes on the current
+   development/hardening line.
+2. Record the new candidate branch name in `IA16ReleaseBlockerStatus.md`.
+3. Create that branch at the final development commit.
+4. Supply the full lowercase 40-digit SHA separately with the handoff.
+5. Never repoint the candidate branch after publication.
+
+Any source, test, harness, documentation, dependency, emulator, firmware, or
+configuration change invalidates the evidence. Fixes require a new candidate
+branch and a complete rerun; use a new dated or revision-suffixed name rather
+than moving the old ref.
+
+Historical matrix, development, and acceptance branches are not evidence merely
+because their names contain `candidate`, `acceptance`, or `full-matrix`.
+
+## Canonical release runner
+
+The only canonical release entry point is:
+
+```text
+llvm/utils/ia16/run-release-acceptance.py
+```
+
+It combines the in-tree acceptance harness with the retained compiler matrix
+and verifies both evidence sets against one pinned checkout. Running
+`run-acceptance.py` or `ia16-tests/run-matrix.py` alone is useful for
+development, but cannot produce a release verdict.
+
+The command must pin both `--expected-branch` and the full
+`--expected-head`. A release run uses a cold configure/build, `--broad`, the
+default one million property cases, and `--external`. Use
+`--require-external` only when every required external hook is genuinely
+configured.
 
 ## Provenance
 
-Acceptance applies to one immutable commit. The report must record the full SHA,
-branch, remote URLs, clean status, submodule state, host OS/CPU/RAM/disk, build
-configuration, tool versions, and SHA-256 hashes of the tested LLVM binaries.
-A source, dependency, emulator, firmware, or configuration change requires a new
-report.
+The report must record the full SHA, branch, remote URLs, clean status,
+submodule state, host OS/CPU/RAM/disk, build configuration, tool versions, and
+SHA-256 hashes of the tested LLVM binaries. The combined wrapper must also
+verify the exact compiler-matrix dimensions, row order, schema, summary paths,
+and every retained object, log, and disassembly artifact.
+
+A source, dependency, emulator, firmware, or configuration change requires a
+new report from a new immutable candidate.
 
 ## Required in-tree gates
 
@@ -23,26 +63,34 @@ LLVM assertions enabled. Required gates are:
 - IA-16 LLD, archive, `llvm-objcopy`, and `llvm-readobj` tests;
 - broad X86 CodeGen and MC before release acceptance;
 - the segmented-memory property model at its default one million cases;
+- the complete retained compiler matrix;
+- all IA-16 acceptance-harness unit tests;
 - `git diff --check` and a clean worktree.
 
-A crash, assertion, verifier error, silent timeout, unexplained XFAIL, or
-silently narrowed relocation is a failure.
+A crash, assertion, verifier error, silent timeout, unexplained XFAIL, forged or
+missing artifact, or silently narrowed relocation is a failure.
 
 ## Compiler matrix
 
-Exercise at least:
+Exercise exactly:
 
 | Dimension | Values |
 |---|---|
 | CPU floor | 8086, 80186, 80286, 80386 in 16-bit mode |
 | Memory model | tiny, small, medium, compact, large |
-| Optimization | `-O0`, `-O1`, `-O2`, `-O3` stress, `-Os`, `-Oz` |
+| Optimization | `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz` |
 | Debug | none, line tables, full debug information |
-| Integer width | 8, 16, 32, 64 bits, signed and unsigned |
-| Floating point | soft-float helpers and every implemented x87 floor |
+| Object format | ELF, OMF |
+| Floating point | default implemented mode, soft-float |
 
-For every model verify data/function pointer sizes and address spaces; direct and
-indirect near/far calls; returns; varargs; structure passing; interrupt and all
+This is 2,880 retained cells. Every row must identify its exact CPU, model,
+optimization, debug level, object format, and floating-point mode and must
+retain a non-empty object, compile log, and disassembly with verified sizes and
+SHA-256 hashes.
+
+Across the corpus verify 8-, 16-, 32-, and 64-bit signed and unsigned integer
+operations; data/function pointer sizes and address spaces; direct and indirect
+near/far calls; returns; varargs; structure passing; interrupt and all
 implemented calling conventions; large/dynamic stack frames; spills; switch
 lowering; inline assembly constraints; fixed/global registers; and compiler-rt
 helper resolution.
@@ -60,8 +108,8 @@ pointer values.
 
 Test `memcpy`, `memcpy.inline`, `memmove`, `memset`, and `memset.inline` for
 same- and cross-address-space operands, zero and 64 KiB lengths, volatile
-operations, forward/backward overlap, segment aliases, 64 KiB boundary crossing,
-and one-megabyte wrap.
+operations, forward/backward overlap, segment aliases, 64 KiB boundary
+crossing, and one-megabyte wrap.
 
 Segmented atomics are currently an intentional unsupported case. They must fail
 with the stable documented diagnostic. A crash, hang, or non-atomic lowering is
@@ -70,23 +118,23 @@ a failure.
 ## Object and linker gates
 
 Use independent producers and consumers. Inspect relocations, records, linker
-maps, and final bytes, not merely exit status. Cover ELF and OMF public/external
-symbols, near/far calls, offset/segment pairs, genuine 32-bit fields, common/BSS,
-groups, COMDAT/communal data, weak/alias records where supported, index growth,
-FIXUPP splitting, exact 64 KiB BSS, large initialized segments, archives, and
-mixed-producer libraries.
+maps, and final bytes, not merely exit status. Cover ELF and OMF
+public/external symbols, near/far calls, offset/segment pairs, genuine 32-bit
+fields, common/BSS, groups, COMDAT/communal data, weak/alias records where
+supported, index growth, FIXUPP splitting, exact 64 KiB BSS, large initialized
+segments, archives, and mixed-producer libraries.
 
 ## Executable and runtime gates
 
 Produce and execute:
 
-- 512-byte MBR/boot sector with `55 aa` and deterministic marker;
-- BIOS option ROM with size byte, zero checksum, valid entry, and marker;
-- DOS `.COM` program;
+- a 512-byte MBR/boot sector with `55 aa` and a deterministic marker;
+- a BIOS option ROM with size byte, zero checksum, valid entry, and marker;
+- a DOS `.COM` program;
 - DOS MZ executables in every applicable model;
 - mixed LLVM/Watcom and LLVM/MASM-family executables;
 - a multi-segment application;
-- near/far function-pointer and huge-pointer boundary probes;
+- near/far function-pointer and huge-pointer boundary probes; and
 - a DOS-extender probe where supported.
 
 Use DOSBox-X, QEMU, 86Box, a second BIOS/boot emulator such as Bochs where
@@ -107,5 +155,5 @@ phase, expected and actual behavior, reproducibility, and evidence paths.
 `ACCEPT` requires every required in-tree, foreign-tool, executable, emulator,
 and hardware gate to pass with none skipped. `CONDITIONAL` means the in-tree
 candidate passes but named external gates are unavailable. Any reproducible
-required failure is `REJECT`; broken provenance or harness execution is
-`INVALID RUN`.
+required failure is `REJECT`; broken provenance, a moving candidate ref, a
+dirty checkout, or incomplete combined-wrapper execution is `INVALID RUN`.
