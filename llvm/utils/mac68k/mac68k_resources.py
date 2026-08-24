@@ -27,6 +27,25 @@ def _slice(data: bytes, offset: int, size: int, description: str) -> bytes:
     return data[offset : offset + size]
 
 
+def _bounded_slice(
+    data: bytes,
+    offset: int,
+    size: int,
+    region_start: int,
+    region_end: int,
+    description: str,
+) -> bytes:
+    if (
+        offset < region_start
+        or size < 0
+        or region_end < region_start
+        or offset > region_end
+        or size > region_end - offset
+    ):
+        raise PackError(f"{description} is outside its declared region")
+    return data[offset : offset + size]
+
+
 def parse_resource_fork(data: bytes) -> tuple[Resource, ...]:
     """Parse a resource fork without discarding names or attributes.
 
@@ -39,8 +58,14 @@ def parse_resource_fork(data: bytes) -> tuple[Resource, ...]:
     if len(data) < _HEADER.size:
         raise PackError("truncated resource fork header")
     data_offset, map_offset, data_length, map_length = _HEADER.unpack_from(data)
+    data_end = data_offset + data_length
+    map_end = map_offset + map_length
     _slice(data, data_offset, data_length, "resource data area")
     resource_map = _slice(data, map_offset, map_length, "resource map")
+    if data_length and map_length and not (
+        data_end <= map_offset or map_end <= data_offset
+    ):
+        raise PackError("resource data area and map overlap")
     if len(resource_map) < 28:
         raise PackError("truncated resource map header")
     if resource_map[:16] not in (data[:16], bytes(16)):
@@ -49,14 +74,14 @@ def parse_resource_fork(data: bytes) -> tuple[Resource, ...]:
     _next_map, _file_ref, _attributes, type_offset, name_offset = struct.unpack_from(
         ">IHHHH", resource_map, 16
     )
-    if type_offset + 2 > len(resource_map):
+    if type_offset < 28 or type_offset + 2 > len(resource_map):
         raise PackError("resource type list is outside the map")
-    if name_offset > len(resource_map):
+    if name_offset < type_offset + 2 or name_offset > len(resource_map):
         raise PackError("resource name list is outside the map")
 
     type_count = struct.unpack_from(">H", resource_map, type_offset)[0] + 1
     type_entries_end = type_offset + 2 + type_count * _TYPE_ENTRY.size
-    if type_entries_end > len(resource_map):
+    if type_entries_end > name_offset:
         raise PackError("truncated resource type entries")
 
     resources: list[Resource] = []
@@ -69,7 +94,7 @@ def parse_resource_fork(data: bytes) -> tuple[Resource, ...]:
         reference_base = type_offset + reference_offset
         reference_count = count_minus_one + 1
         reference_end = reference_base + reference_count * _REFERENCE.size
-        if reference_base < type_entries_end or reference_end > len(resource_map):
+        if reference_base < type_entries_end or reference_end > name_offset:
             raise PackError(
                 f"resource reference list for {resource_type!r} is outside the map"
             )
@@ -81,23 +106,47 @@ def parse_resource_fork(data: bytes) -> tuple[Resource, ...]:
             )
             attributes = attributes_and_offset >> 24
             relative_data_offset = attributes_and_offset & 0xFFFFFF
+            if relative_data_offset > data_length:
+                raise PackError(
+                    f"resource data offset for {resource_type!r} {resource_id} "
+                    "is outside the data area"
+                )
             block_offset = data_offset + relative_data_offset
-            length_data = _slice(data, block_offset, 4, "resource length")
+            length_data = _bounded_slice(
+                data,
+                block_offset,
+                4,
+                data_offset,
+                data_end,
+                "resource length",
+            )
             payload_length = struct.unpack(">I", length_data)[0]
-            payload = _slice(
-                data, block_offset + 4, payload_length, "resource payload"
+            payload = _bounded_slice(
+                data,
+                block_offset + 4,
+                payload_length,
+                data_offset,
+                data_end,
+                "resource payload",
             )
 
             name: bytes | None = None
             if resource_name != 0xFFFF:
                 name_position = name_offset + resource_name
-                name_length = _slice(
-                    resource_map, name_position, 1, "resource name length"
+                name_length = _bounded_slice(
+                    resource_map,
+                    name_position,
+                    1,
+                    name_offset,
+                    len(resource_map),
+                    "resource name length",
                 )[0]
-                name = _slice(
+                name = _bounded_slice(
                     resource_map,
                     name_position + 1,
                     name_length,
+                    name_offset,
+                    len(resource_map),
                     "resource name",
                 )
 
