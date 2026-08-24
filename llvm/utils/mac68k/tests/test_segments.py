@@ -36,7 +36,7 @@ def make_segment_elf(*, relocation_type: int = common.R_68K_PC16) -> bytes:
     strtab = b"\0__mac68k_segment_2_Foo\0local\0"
     symtab = bytes(16)
     symtab += struct.pack(
-        ">IIIBBH‚,
+        ">IIIBBH",
         strtab.index(b"__mac68k_segment_2_Foo"),
         2,
         2,
