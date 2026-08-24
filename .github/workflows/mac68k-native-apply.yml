@@ -1,5 +1,7 @@
 name: Apply native classic Mac 68K toolchain
 
+# Direct integration run requested 2026-08-24. This workflow commits tested
+# source straight to feature/mac68k-bootstrap; it never creates a pull request.
 on:
   push:
     branches:
