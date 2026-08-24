@@ -216,6 +216,69 @@ def _expand_response_files(
     return expanded
 
 
+_FRONTEND_VALUE_OPTIONS = {
+    "--mac68k-clang",
+    "--mac68k-ld-lld",
+    "--mac68k-runtime-dir",
+    "--mac68k-name",
+    "--mac68k-creator",
+    "--mac68k-format",
+    "--mac68k-resource-fork",
+    "--mac68k-emit-elf",
+    "--mac68k-preferred-size",
+    "--mac68k-minimum-size",
+    "--mac68k-size-flags",
+}
+_FRONTEND_FLAG_OPTIONS = {
+    "--mac68k-no-verify",
+    "--mac68k-print-commands",
+}
+
+
+def _hoist_frontend_options(arguments: Sequence[str]) -> list[str]:
+    """Move namespaced frontend options found after ``--`` before it.
+
+    Clang places ``-Wl,`` arguments after the delimiter that separates this
+    frontend's own command line from normal linker inputs. Only the explicitly
+    namespaced ``--mac68k-*`` options are hoisted; every other linker argument
+    remains after ``--`` in its original order.
+    """
+
+    values = list(arguments)
+    try:
+        delimiter = values.index("--")
+    except ValueError:
+        return values
+
+    frontend = values[:delimiter]
+    linker = values[delimiter + 1 :]
+    remaining: list[str] = []
+    index = 0
+    while index < len(linker):
+        argument = linker[index]
+        spelling = argument.split("=", 1)[0]
+        if spelling in _FRONTEND_FLAG_OPTIONS:
+            if "=" in argument:
+                raise LinkError(f"{spelling} does not accept a value")
+            frontend.append(argument)
+            index += 1
+            continue
+        if spelling in _FRONTEND_VALUE_OPTIONS:
+            frontend.append(argument)
+            if "=" not in argument:
+                if index + 1 == len(linker):
+                    raise LinkError(f"{spelling} requires an argument")
+                frontend.append(linker[index + 1])
+                index += 2
+            else:
+                index += 1
+            continue
+        remaining.append(argument)
+        index += 1
+
+    return [*frontend, "--", *remaining]
+
+
 def _split_output(arguments: Sequence[str]) -> tuple[pathlib.Path | None, list[str]]:
     """Remove GNU ``-o`` forms and return their last value plus the other args."""
 
@@ -376,8 +439,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    raw_arguments = _expand_response_files(
-        list(argv if argv is not None else sys.argv[1:])
+    raw_arguments = _hoist_frontend_options(
+        _expand_response_files(list(argv if argv is not None else sys.argv[1:]))
     )
     options, linker_args = _parser().parse_known_args(raw_arguments)
     linker_args = list(linker_args)
