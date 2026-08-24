@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/ia16-code-address-space-fix.yml'
       - 'utils/ia16/apply_code_address_space_fix.py'
+      - 'utils/ia16/apply_far_call_address_space_fix.py'
 
 permissions:
   contents: write
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   apply-build-and-test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,13 +33,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build cmake
 
-      - name: Apply source patch
+      - name: Apply source patches
         id: apply
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile utils/ia16/apply_code_address_space_fix.py
+          python3 -m py_compile \
+            utils/ia16/apply_code_address_space_fix.py \
+            utils/ia16/apply_far_call_address_space_fix.py
           python3 utils/ia16/apply_code_address_space_fix.py
+          python3 utils/ia16/apply_far_call_address_space_fix.py
           git diff --check
           git diff --stat
 
@@ -70,9 +74,12 @@ jobs:
           set -o pipefail
           build-ia16-code-as/bin/llvm-lit -sv \
             clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
             clang/test/CodeGen/X86/ia16-stack-address-space.c \
             clang/test/Driver/ia16-memory-model.c \
             clang/test/Driver/ia16-datalayout-backend.c \
+            llvm/test/CodeGen/X86/ia16/calling-conv.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
             llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
             llvm/test/CodeGen/X86/ia16/far-ptr-big-struct.ll \
             llvm/test/CodeGen/X86/ia16/huge-pointers.ll \
@@ -160,12 +167,17 @@ jobs:
               clang/lib/CodeGen/CodeGenTypes.cpp \
               clang/lib/Sema/SemaType.cpp \
               clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+              clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
               clang/test/Driver/ia16-memory-model.c \
               ia16-tests/matrix-smoke.c \
+              llvm/lib/Target/X86/X86ExpandPseudo.cpp \
+              llvm/lib/Target/X86/X86FrameLowering.cpp \
+              llvm/lib/Target/X86/X86IA16CallUtils.h \
+              llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
               llvm/lib/TargetParser/TargetDataLayout.cpp \
               llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
               "$status_file"
-            git commit -m 'fix(ia16): model default and explicit code address spaces [skip ci]'
+            git commit -m 'fix(ia16): model code pointers and far control flow [skip ci]'
           else
             {
               echo
