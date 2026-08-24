@@ -260,7 +260,9 @@ def _base_code_resources(
     return code_zero, code_one
 
 
-def _packaged_runtime_image(code_one: bytes) -> bytes:
+def _packaged_runtime_identity(
+    code_one: bytes,
+) -> tuple[bytes, tuple[int, ...]]:
     if len(code_one) < _SEGMENT_HEADER_SIZE + _RUNTIME_HEADER_SIZE:
         raise PackError("base CODE 1 is truncated")
     runtime = code_one[_SEGMENT_HEADER_SIZE:]
@@ -273,9 +275,34 @@ def _packaged_runtime_image(code_one: bytes) -> bytes:
         raise PackError("base CODE 1 has an invalid runtime image size")
     if table_offset != image_size:
         raise PackError("base CODE 1 has an invalid relocation-table offset")
-    if table_offset + relocation_count * 2 != len(runtime):
+    table_size = relocation_count * 2
+    if table_offset + table_size != len(runtime):
         raise PackError("base CODE 1 has an invalid relocation table")
-    return runtime[_RUNTIME_HEADER_SIZE:image_size]
+
+    rebases: list[int] = []
+    previous = -1
+    table = runtime[table_offset : table_offset + table_size]
+    for (runtime_offset,) in struct.iter_unpack(">H", table):
+        if runtime_offset <= previous:
+            raise PackError(
+                "base CODE 1 relocation offsets are not strictly increasing"
+            )
+        if (
+            runtime_offset < _RUNTIME_HEADER_SIZE
+            or runtime_offset & 1
+            or runtime_offset + 4 > image_size
+        ):
+            raise PackError(
+                f"base CODE 1 has invalid relocation offset "
+                f"0x{runtime_offset:x}"
+            )
+        rebases.append(runtime_offset - _RUNTIME_HEADER_SIZE)
+        previous = runtime_offset
+
+    return (
+        runtime[_RUNTIME_HEADER_SIZE:image_size],
+        tuple(rebases),
+    )
 
 
 def repack_application(
@@ -323,13 +350,36 @@ def repack_application(
                 "ELF sidecar was provided"
             )
         resident = ELF32M68k.read(resident_elf)
-        resident_image, _entry, _rebases = resident.extract_runtime_image()
-        expected_image = _packaged_runtime_image(code_one.data)
+        resident_image, resident_entry, resident_rebases = (
+            resident.extract_runtime_image()
+        )
+        expected_image, expected_rebases = _packaged_runtime_identity(
+            code_one.data
+        )
+        expected_entry = (
+            entry_offset
+            - _SEGMENT_HEADER_SIZE
+            - _RUNTIME_HEADER_SIZE
+        )
+        if not 0 <= expected_entry < len(expected_image):
+            raise PackError(
+                "base CODE 0 launch entry is outside the linked resident image"
+            )
         if resident_image != expected_image:
             raise PackError(
                 f"{resident.source}: resident ELF image does not match "
                 "packaged CODE 1; the sidecar is stale or belongs to "
                 "another application"
+            )
+        if resident_entry != expected_entry:
+            raise PackError(
+                f"{resident.source}: resident ELF entry point does not match "
+                "the packaged CODE 0 launch entry"
+            )
+        if tuple(resident_rebases) != expected_rebases:
+            raise PackError(
+                f"{resident.source}: resident ELF load-time rebases do not "
+                "match packaged CODE 1"
             )
         resolved_resident = resolve_resident_exports(resident, manifest)
     elif resident_elf is not None:
