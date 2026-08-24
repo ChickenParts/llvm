@@ -44,7 +44,8 @@ jobs:
       - name: Build required tools
         run: |
           ninja -C build \
-            clang ld.lld llc llvm-mc llvm-nm llvm-readobj llvm-objdump llvm-lit FileCheck
+            clang ld.lld llc llvm-ar llvm-mc llvm-nm llvm-readobj \
+            llvm-objdump llvm-lit FileCheck
 
       - name: Run focused unit, driver, ABI, header, and linker tests
         env:
@@ -53,7 +54,10 @@ jobs:
           build/bin/llvm-lit -sv \
             clang/test/Preprocessor/init-m68k-classic.c \
             clang/test/Driver/m68k-classic.c \
+            clang/test/CodeGen/m68k-classic-pascal.c \
             lld/test/ELF/m68k-relocations.s \
+            llvm/test/CodeGen/M68k/CConv/rtd-call.ll \
+            llvm/test/CodeGen/M68k/CConv/rtd-ret.ll \
             llvm/test/CodeGen/M68k/CConv/classic-pascal.ll \
             llvm/test/CodeGen/M68k/CConv/classic-pascal-errors.ll \
             llvm/test/tools/llvm-mac68k-pack/python-unit.test \
@@ -170,6 +174,95 @@ jobs:
           grep -q 'AppleSingle' mac68k-smoke/native-applesingle-verify.log
           grep -Eq '[1-9][0-9]* load-time rebases' \
             mac68k-smoke/native-applesingle-verify.log
+
+      - name: Link deterministic archives and merge application resources
+        env:
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          PYTHONPATH: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+
+          cat > mac68k-smoke/helper.c <<'EOF'
+          int helper(void) { return 7; }
+          EOF
+          cat > mac68k-smoke/archive-main.c <<'EOF'
+          int helper(void);
+          int main(void) { return helper() == 7 ? 0 : 1; }
+          EOF
+          build/bin/clang --target=m68k-apple-classic \
+            -c mac68k-smoke/helper.c -o mac68k-smoke/helper.o
+          build/bin/clang --target=m68k-apple-classic \
+            -c mac68k-smoke/archive-main.c -o mac68k-smoke/archive-main.o
+          build/bin/llvm-ar rcsD mac68k-smoke/libhelper.a mac68k-smoke/helper.o
+
+          python3 - <<'PY'
+          import pathlib
+          from mac68k_formats import Resource, build_resource_fork
+
+          output = pathlib.Path('mac68k-smoke/Application.rsrc')
+          output.write_bytes(build_resource_fork((
+              Resource(b'MENU', 128, b'menu-payload', attributes=0x20,
+                       name=b'File'),
+              Resource(b'STR#', 128, b'string-payload', name=b'Commands'),
+          )))
+          PY
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-input-resource-fork,$PWD/mac68k-smoke/Application.rsrc \
+            mac68k-smoke/archive-main.o mac68k-smoke/libhelper.a \
+            -o mac68k-smoke/ArchiveResources.bin
+
+          python3 - <<'PY'
+          import pathlib
+          from mac68k_verify import extract_resource_fork, parse_resource_records
+
+          container = pathlib.Path('mac68k-smoke/ArchiveResources.bin').read_bytes()
+          records = parse_resource_records(extract_resource_fork(container))
+          assert records[(b'MENU', 128)][0] == b'menu-payload'
+          assert records[(b'MENU', 128)][1] == 0x20
+          assert records[(b'STR#', 128)][0] == b'string-payload'
+          assert (b'CODE', 0) in records and (b'CODE', 1) in records
+          PY
+
+      - name: Stage-install and use the turnkey toolchain payload
+        env:
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          cmake --install build \
+            --prefix "$GITHUB_WORKSPACE/stage" \
+            --component mac68k-toolchain
+
+          runtime_script=$(find stage -type f \
+            -path '*/mac68k/mac68k_link.py' -print -quit)
+          test -n "$runtime_script"
+          runtime_dir=$(dirname "$runtime_script")
+          test -f "$runtime_dir/mac68k_resources.py"
+          test -f "$runtime_dir/include/MacTypes.h"
+          test -x stage/bin/mac68k-link
+          test -x stage/bin/llvm-mac68k-pack
+          test -x stage/bin/llvm-mac68k-verify
+
+          stage/bin/mac68k-link --help >/dev/null
+          stage/bin/llvm-mac68k-pack --help >/dev/null
+          stage/bin/llvm-mac68k-verify --help >/dev/null
+
+          # Copy the just-built host tools into the staged prefix. This tests
+          # that Clang discovers ResourceDir/mac68k without MAC68K_RUNTIME_DIR.
+          cp build/bin/clang stage/bin/clang
+          cp build/bin/ld.lld stage/bin/ld.lld
+          unset MAC68K_RUNTIME_DIR
+          PATH="$GITHUB_WORKSPACE/stage/bin:$PATH" \
+            stage/bin/clang \
+              --target=m68k-apple-classic \
+              llvm/utils/mac68k/examples/runtime.c \
+              -o mac68k-smoke/Staged.bin
+          stage/bin/llvm-mac68k-verify mac68k-smoke/Staged.bin \
+            | tee mac68k-smoke/staged-verify.log
+          grep -q 'MacBinary' mac68k-smoke/staged-verify.log
 
       - name: Build C++ global and local-static lifetime smoke image
         env:
