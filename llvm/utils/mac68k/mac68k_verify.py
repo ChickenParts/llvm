@@ -16,9 +16,11 @@ import pathlib
 import struct
 import sys
 
+from mac68k_appledouble import appledouble_header_path, parse_appledouble
 from mac68k_applesingle import parse_applesingle
 from mac68k_common import (
     PackError,
+    _APPLEDOUBLE_MAGIC,
     _APPLESINGLE_FINDER_INFO,
     _APPLESINGLE_MAGIC,
     _MACBINARY_II_VERSION,
@@ -166,19 +168,35 @@ def verify_code_zero(code_zero: bytes, code_one: bytes) -> int:
     return entry_offset
 
 
+def _validate_finder_file_type(
+    entries: dict[int, bytes], *, container: str
+) -> None:
+    finder = entries.get(_APPLESINGLE_FINDER_INFO)
+    if finder is not None and finder[:4] != b"APPL":
+        raise PackError(f"{container} Finder Info is not an APPL file")
+
+
 def _extract_container(
     data: bytes, *, fallback_name: str
 ) -> tuple[bytes, str, str]:
-    if len(data) >= 4 and struct.unpack_from(">I", data)[0] == _APPLESINGLE_MAGIC:
-        applefile = parse_applesingle(data)
-        finder = applefile.entries.get(_APPLESINGLE_FINDER_INFO)
-        if finder is not None and finder[:4] != b"APPL":
-            raise PackError("AppleSingle Finder Info is not an APPL file")
-        return (
-            applefile.resource_fork,
-            applefile.real_name or fallback_name,
-            "AppleSingle",
-        )
+    if len(data) >= 4:
+        magic = struct.unpack_from(">I", data)[0]
+        if magic == _APPLESINGLE_MAGIC:
+            applefile = parse_applesingle(data)
+            _validate_finder_file_type(applefile.entries, container="AppleSingle")
+            return (
+                applefile.resource_fork,
+                applefile.real_name or fallback_name,
+                "AppleSingle",
+            )
+        if magic == _APPLEDOUBLE_MAGIC:
+            applefile = parse_appledouble(data)
+            _validate_finder_file_type(applefile.entries, container="AppleDouble")
+            return (
+                applefile.resource_fork,
+                applefile.real_name or fallback_name,
+                "AppleDouble header",
+            )
 
     if (
         len(data) >= 128
@@ -192,15 +210,43 @@ def _extract_container(
     return data, fallback_name, "resource fork"
 
 
+def _extract_path(path: pathlib.Path, data: bytes) -> tuple[bytes, str, str]:
+    fallback_name = path.name[2:] if path.name.startswith("._") else path.stem
+
+    # When the ordinary data-fork path is supplied, automatically discover its
+    # conventional AppleDouble ``._name`` metadata sibling. Passing the header
+    # path directly remains valid as well.
+    if not path.name.startswith("._"):
+        header_path = appledouble_header_path(path)
+        if header_path.is_file():
+            try:
+                header_data = header_path.read_bytes()
+            except OSError as error:
+                raise PackError(f"{header_path}: {error.strerror}") from error
+            if (
+                len(header_data) >= 4
+                and struct.unpack_from(">I", header_data)[0] == _APPLEDOUBLE_MAGIC
+            ):
+                applefile = parse_appledouble(header_data)
+                _validate_finder_file_type(
+                    applefile.entries, container="AppleDouble"
+                )
+                return (
+                    applefile.resource_fork,
+                    applefile.real_name or fallback_name,
+                    f"AppleDouble pair ({header_path.name})",
+                )
+
+    return _extract_container(data, fallback_name=fallback_name)
+
+
 def verify(path: pathlib.Path) -> str:
     try:
         data = path.read_bytes()
     except OSError as error:
         raise PackError(f"{path}: {error.strerror}") from error
 
-    resource_fork, name, container = _extract_container(
-        data, fallback_name=path.stem
-    )
+    resource_fork, name, container = _extract_path(path, data)
     records = parse_resource_records(resource_fork)
     for key in ((b"CODE", 0), (b"CODE", 1), (b"SIZE", -1)):
         if key not in records:
