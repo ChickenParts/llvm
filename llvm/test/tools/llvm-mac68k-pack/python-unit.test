@@ -5,3 +5,4 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_appledouble.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_resources.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segments.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_segment_verify_dispatch.py
