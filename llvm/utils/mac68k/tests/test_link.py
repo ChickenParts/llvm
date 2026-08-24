@@ -19,7 +19,7 @@ from unittest import mock
 MODULE_PATH = pathlib.Path(__file__).resolve().parents[1] / "mac68k_link.py"
 sys.path.insert(0, str(MODULE_PATH.parent))
 
-# The linker frontend imports the packer and verifier at module load time.  The
+# The linker frontend imports the packer and verifier at module load time. The
 # behavioral tests below mock their boundaries, so tiny placeholders are enough
 # when this test is run in isolation.
 for module_name in ("llvm_mac68k_pack", "mac68k_verify"):
@@ -52,6 +52,49 @@ class ArgumentTests(unittest.TestCase):
                 ["one.o", "--sysroot=/unused", "-Llibrary", "-lfoo", "two.o"]
             ),
             ["one.o", "-Llibrary", "-lfoo", "two.o"],
+        )
+
+    def test_expands_nested_response_files_and_literal_at(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            nested = temporary / "nested.rsp"
+            nested.write_text('"two words.o" @@literal-at.o', encoding="utf-8")
+            outer = temporary / "outer.rsp"
+            outer.write_text(
+                f"one.o @{nested.name} -Llibrary", encoding="utf-8"
+            )
+
+            expanded = link._expand_response_files(
+                [f"@{outer.name}", "tail.o"], cwd=temporary
+            )
+
+        self.assertEqual(
+            expanded,
+            ["one.o", "two words.o", "@literal-at.o", "-Llibrary", "tail.o"],
+        )
+
+    def test_rejects_recursive_response_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            response = temporary / "recursive.rsp"
+            response.write_text(f"@{response.name}", encoding="utf-8")
+            with self.assertRaisesRegex(link.LinkError, "recursive response file"):
+                link._expand_response_files([f"@{response.name}"], cwd=temporary)
+
+    def test_rejects_malformed_response_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            response = temporary / "malformed.rsp"
+            response.write_text('"unterminated', encoding="utf-8")
+            with self.assertRaisesRegex(link.LinkError, "unterminated|malformed"):
+                link._expand_response_files([f"@{response.name}"], cwd=temporary)
+
+    def test_windows_response_tokenizer(self) -> None:
+        self.assertEqual(
+            link._split_windows_command_line(
+                'one.o "two words.o" C:\\objects\\three.o ""'
+            ),
+            ["one.o", "two words.o", "C:\\objects\\three.o", ""],
         )
 
 
