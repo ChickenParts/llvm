@@ -52,6 +52,7 @@ _RUNTIME_FILES = (
     "llvm_mac68k_pack.py",
     "mac68k_verify.py",
 )
+_PREBUILT_RUNTIME_OBJECTS = ("crt0.o", "runtime.o", "cxxabi.o")
 
 _COMPILE_DEFAULTS = (
     "--target=m68k-unknown-elf",
@@ -340,6 +341,36 @@ def _compile_runtime(
     return outputs
 
 
+def _runtime_objects(
+    *,
+    clang: str,
+    runtime: pathlib.Path,
+    temporary: pathlib.Path,
+    echo: bool,
+) -> list[pathlib.Path]:
+    objects = [runtime / name for name in _PREBUILT_RUNTIME_OBJECTS]
+    existing = [path.is_file() for path in objects]
+    if all(existing):
+        if echo:
+            print(
+                "+ using prebuilt classic Macintosh runtime objects: "
+                + " ".join(str(path) for path in objects),
+                file=sys.stderr,
+            )
+        return objects
+    if any(existing):
+        missing = [str(path) for path, present in zip(objects, existing) if not present]
+        raise LinkError(
+            "partial prebuilt classic Mac runtime; missing " + ", ".join(missing)
+        )
+    return _compile_runtime(
+        clang=clang,
+        runtime=runtime,
+        temporary=temporary,
+        echo=echo,
+    )
+
+
 def _link_elf(
     *,
     linker: str,
@@ -481,7 +512,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="mac68k-link-") as temporary_name:
         temporary = pathlib.Path(temporary_name)
         elf_path = temporary / "application.elf"
-        runtime_objects = _compile_runtime(
+        runtime_objects = _runtime_objects(
             clang=clang,
             runtime=runtime,
             temporary=temporary,
