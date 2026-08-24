@@ -14,16 +14,19 @@ Clang's driver invokes this program as its linker for the experimental
 link-time format, adds the freestanding runtime, asks LLD to retain static
 relocations, and serializes the result into a MacBinary III ``APPL``.
 
-The command also has an explicit interface for tests and standalone use.  GNU
+The command also has an explicit interface for tests and standalone use. GNU
 linker arguments are accepted after ``--``; when invoked by Clang, ordinary
-linker arguments can be supplied directly.
+linker arguments can be supplied directly. LLVM-style ``@response`` files are
+expanded recursively before the frontend parses its own options.
 """
 
 from __future__ import annotations
 
 import argparse
+import locale
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -108,6 +111,109 @@ def _run(command: Sequence[str], *, echo: bool) -> None:
         raise SystemExit(process.returncode)
 
 
+def _split_windows_command_line(text: str) -> list[str]:
+    """Tokenize a Windows response file using CommandLineToArgvW rules."""
+
+    result: list[str] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        while index < length and text[index] in " \t\r\n":
+            index += 1
+        if index == length:
+            break
+
+        argument: list[str] = []
+        quoted = False
+        while index < length:
+            if text[index] in " \t\r\n" and not quoted:
+                break
+
+            backslashes = 0
+            while index < length and text[index] == "\\":
+                backslashes += 1
+                index += 1
+
+            if index < length and text[index] == '"':
+                argument.extend("\\" * (backslashes // 2))
+                if backslashes % 2:
+                    argument.append('"')
+                elif quoted and index + 1 < length and text[index + 1] == '"':
+                    argument.append('"')
+                    index += 1
+                else:
+                    quoted = not quoted
+                index += 1
+                continue
+
+            argument.extend("\\" * backslashes)
+            if index == length:
+                break
+            argument.append(text[index])
+            index += 1
+
+        if quoted:
+            raise LinkError("unterminated quote in response file")
+        result.append("".join(argument))
+        while index < length and text[index] in " \t\r\n":
+            index += 1
+    return result
+
+
+def _tokenize_response_file(text: str) -> list[str]:
+    if os.name == "nt":
+        return _split_windows_command_line(text)
+    try:
+        return shlex.split(text, comments=False, posix=True)
+    except ValueError as error:
+        raise LinkError(f"malformed response file: {error}") from error
+
+
+def _expand_response_files(
+    arguments: Sequence[str],
+    *,
+    cwd: pathlib.Path | None = None,
+    active: frozenset[pathlib.Path] = frozenset(),
+    depth: int = 0,
+) -> list[str]:
+    """Expand nested ``@file`` arguments with cycle and depth protection."""
+
+    if depth > 32:
+        raise LinkError("response-file nesting exceeds 32 levels")
+    working_directory = (cwd or pathlib.Path.cwd()).resolve()
+    expanded: list[str] = []
+    for argument in arguments:
+        if argument.startswith("@@"):
+            expanded.append(argument[1:])
+            continue
+        if not argument.startswith("@") or len(argument) == 1:
+            expanded.append(argument)
+            continue
+
+        response_path = pathlib.Path(argument[1:])
+        if not response_path.is_absolute():
+            response_path = working_directory / response_path
+        response_path = response_path.resolve()
+        if response_path in active:
+            raise LinkError(f"recursive response file: {response_path}")
+        try:
+            text = response_path.read_text(
+                encoding=locale.getpreferredencoding(False)
+            )
+        except (OSError, UnicodeError) as error:
+            raise LinkError(f"cannot read response file {response_path}: {error}") from error
+        nested = _tokenize_response_file(text)
+        expanded.extend(
+            _expand_response_files(
+                nested,
+                cwd=working_directory,
+                active=active | {response_path},
+                depth=depth + 1,
+            )
+        )
+    return expanded
+
+
 def _split_output(arguments: Sequence[str]) -> tuple[pathlib.Path | None, list[str]]:
     """Remove GNU ``-o`` forms and return their last value plus the other args."""
 
@@ -136,7 +242,7 @@ def _strip_driver_only(arguments: Sequence[str]) -> list[str]:
 
     result: list[str] = []
     for argument in arguments:
-        # Clang may pass its target sysroot to a linker frontend.  The current
+        # Clang may pass its target sysroot to a linker frontend. The current
         # classic runtime is self-contained and has no separate linker sysroot.
         if argument.startswith("--sysroot="):
             continue
@@ -255,7 +361,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    raw_arguments = list(argv if argv is not None else sys.argv[1:])
+    raw_arguments = _expand_response_files(
+        list(argv if argv is not None else sys.argv[1:])
+    )
     options, linker_args = _parser().parse_known_args(raw_arguments)
     linker_args = list(linker_args)
     if linker_args[:1] == ["--"]:
@@ -271,7 +379,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     runtime = options.mac68k_runtime_dir or _runtime_dir(pathlib.Path(__file__))
     runtime = runtime.resolve()
 
-    # Preserve the expected GNU linker behavior for relocatable links.  This is
+    # Preserve expected GNU linker behavior for relocatable links. This is
     # useful for build systems that combine objects before the final APPL link.
     if "-r" in linker_args or "--relocatable" in linker_args:
         _run(
