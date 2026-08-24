@@ -1,6 +1,7 @@
 name: IA-16 post-candidate hardening
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/ia16-post-candidate-hardening-8
@@ -102,9 +103,11 @@ jobs:
         run: |
           set -euo pipefail
           status_file=ia16-post-candidate-hardening-status.txt
+          target_branch=${GITHUB_REF_NAME:-feature/ia16-post-candidate-hardening-8}
           cat > "$status_file" <<EOF
           run=${{ github.run_id }}
           source_sha=${{ github.sha }}
+          source_ref=${GITHUB_REF_NAME}
           job=${{ job.status }}
           install=${{ steps.install.conclusion }}
           harness_unit=${{ steps.harness_unit.conclusion }}
@@ -137,7 +140,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add "$status_file"
           git commit -m 'chore(ia16): record focused hardening status [skip ci]'
-          git push origin HEAD:feature/ia16-post-candidate-hardening-8
+          git push origin "HEAD:${target_branch}"
 
       - name: Upload diagnostics
         if: always()
