@@ -52,10 +52,11 @@ jobs:
           build/bin/llvm-lit -sv \
             clang/test/Driver/m68k-classic-segments.c \
             llvm/test/tools/llvm-mac68k-pack/segments.test \
+            llvm/test/tools/llvm-mac68k-pack/segment-imports.test \
             llvm/test/tools/llvm-mac68k-pack/python-unit.test \
             llvm/test/tools/llvm-mac68k-pack/header-syntax.test
 
-      - name: Build and inspect a native multi-CODE application
+      - name: Build and inspect resident-to-extension and extension-to-resident calls
         env:
           MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
           PYTHONPATH: ${{ github.workspace }}/llvm/utils/mac68k
@@ -73,6 +74,7 @@ jobs:
           cat > mac68k-segment-smoke/segments.json <<EOF
           {
             "version": 1,
+            "resident_exports": ["ResidentBump"],
             "segments": [
               {
                 "id": 2,
@@ -82,7 +84,8 @@ jobs:
                     "name": "SegmentedAdd",
                     "symbol": "__mac68k_segment_2_SegmentedAdd"
                   }
-                ]
+                ],
+                "imports": ["ResidentBump"]
               }
             ]
           }
@@ -91,8 +94,13 @@ jobs:
           python3 llvm/utils/mac68k/mac68k_segments.py \
             link mac68k-segment-smoke/segments.json \
             --segment 2 \
+            --clang "$GITHUB_WORKSPACE/build/bin/clang" \
             --ld-lld "$GITHUB_WORKSPACE/build/bin/ld.lld" \
-            -- mac68k-segment-smoke/extension.o
+            --print-commands \
+            -- mac68k-segment-smoke/extension.o \
+            2>&1 | tee mac68k-segment-smoke/segment-link.log
+          grep -q '1 exports, 1 imports' \
+            mac68k-segment-smoke/segment-link.log
 
           build/bin/clang \
             --target=m68k-apple-classic \
@@ -111,7 +119,7 @@ jobs:
           python3 llvm/utils/mac68k/mac68k_verify_dispatch.py \
             mac68k-segment-smoke/Application.bin \
             | tee mac68k-segment-smoke/verify.log
-          grep -q '2 CODE segments, 2 jump-table entries' \
+          grep -q '2 CODE segments, 3 jump-table entries' \
             mac68k-segment-smoke/verify.log
 
           build/bin/llvm-readobj --sections --relocations --symbols \
@@ -120,9 +128,11 @@ jobs:
           grep -q '.mac68k.segment' mac68k-segment-smoke/segment-readobj.txt
           grep -q '__mac68k_segment_2_SegmentedAdd' \
             mac68k-segment-smoke/segment-readobj.txt
+          grep -q 'ResidentBump' mac68k-segment-smoke/segment-readobj.txt
 
           build/bin/llvm-nm mac68k-segment-smoke/resident.elf \
             | tee mac68k-segment-smoke/resident-symbols.txt
+          grep -q 'ResidentBump' mac68k-segment-smoke/resident-symbols.txt
           grep -q 'SegmentedAdd' mac68k-segment-smoke/resident-symbols.txt
 
           python3 - <<'PY'
@@ -144,9 +154,11 @@ jobs:
           code0 = resources[(b'CODE', 0)].data
           code1 = resources[(b'CODE', 1)].data
           code2 = resources[(b'CODE', 2)].data
-          assert struct.unpack_from('>IIII', code0) == (48, 0, 16, 32)
-          assert struct.unpack_from('>HH', code1) == (0, 1)
-          assert struct.unpack_from('>HH', code2) == (8, 1)
-          assert struct.unpack_from('>H', code0, 20)[0] == 1
-          assert struct.unpack_from('>H', code0, 28)[0] == 2
+          assert struct.unpack_from('>IIII', code0) == (56, 0, 24, 32)
+          assert struct.unpack_from('>HH', code1) == (0, 2)
+          assert struct.unpack_from('>HH', code2) == (16, 1)
+          assert [
+              struct.unpack_from('>H', code0, 20 + index * 8)[0]
+              for index in range(3)
+          ] == [1, 1, 2]
           PY
