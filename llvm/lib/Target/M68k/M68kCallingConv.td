@@ -44,9 +44,19 @@ def RetCC_M68k_Fast : CallingConv<[
   CCIfType<[i32],  CCAssignToReg<[D0, D1, A0, A1]>>,
 ]>;
 
+/// Generic M68k_RTD returns retain the C register convention. The classic
+/// Macintosh specialization rejects values until caller-allocated Pascal
+/// result slots are represented explicitly.
+def RetCC_M68k_RTD : CallingConv<[
+  CCIfSubtarget<"isClassicMacOS()",
+                CCCustom<"CC_M68k_Pascal_RejectReturn">>,
+  CCDelegateTo<RetCC_M68k_C>
+]>;
+
 /// This is the root return-value convention for the M68k backend.
 def RetCC_M68k : CallingConv<[
   CCIfCC<"CallingConv::Fast", CCDelegateTo<RetCC_M68k_Fast>>,
+  CCIfCC<"CallingConv::M68k_RTD", CCDelegateTo<RetCC_M68k_RTD>>,
   CCDelegateTo<RetCC_M68k_C>
 ]>;
 
