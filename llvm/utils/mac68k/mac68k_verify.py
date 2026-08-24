@@ -119,15 +119,19 @@ def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
     }
 
 
-def verify_runtime(code_one: bytes) -> tuple[int, int]:
+def verify_runtime(
+    code_one: bytes, *, expected_entry_count: int = 1
+) -> tuple[int, int]:
+    if not 1 <= expected_entry_count <= 0xFFFF:
+        raise PackError("expected CODE 1 entry count is invalid")
     if len(code_one) < 4 + _RUNTIME_HEADER_SIZE:
         raise PackError("CODE 1 is too short")
     first_entry, entry_count = struct.unpack_from(">HH", code_one)
-    if first_entry != 0 or entry_count != 1:
+    if first_entry != 0 or entry_count != expected_entry_count:
         raise PackError("unexpected CODE 1 Segment Manager header")
     runtime = code_one[4:]
-    magic, version, image_size, table_offset, relocation_count = _RUNTIME_HEADER.unpack_from(
-        runtime
+    magic, version, image_size, table_offset, relocation_count = (
+        _RUNTIME_HEADER.unpack_from(runtime)
     )
     if magic != _RUNTIME_MAGIC:
         raise PackError("CODE 1 has no classic Mac runtime header")
@@ -152,7 +156,12 @@ def verify_runtime(code_one: bytes) -> tuple[int, int]:
     return image_size, relocation_count
 
 
-def verify_code_zero(code_zero: bytes, code_one: bytes) -> int:
+def verify_code_zero(
+    code_zero: bytes,
+    code_one: bytes,
+    *,
+    image_size: int | None = None,
+) -> int:
     if len(code_zero) != 24:
         raise PackError("unexpected CODE 0 size")
     above_a5, below_a5, jump_table_size, jump_table_offset = struct.unpack_from(
@@ -163,7 +172,13 @@ def verify_code_zero(code_zero: bytes, code_one: bytes) -> int:
     entry_offset, instruction, segment, trap = struct.unpack_from(">HHHH", code_zero, 16)
     if instruction != 0x3F3C or segment != 1 or trap != 0xA9F0:
         raise PackError("unexpected CODE 0 jump-table entry")
-    if not 4 + _RUNTIME_HEADER_SIZE <= entry_offset < len(code_one):
+
+    runtime_end = len(code_one)
+    if image_size is not None:
+        runtime_end = 4 + image_size
+        if runtime_end > len(code_one):
+            raise PackError("runtime image extends beyond CODE 1")
+    if not 4 + _RUNTIME_HEADER_SIZE <= entry_offset < runtime_end:
         raise PackError("CODE 0 entry offset does not point into the runtime image")
     return entry_offset
 
@@ -255,8 +270,12 @@ def verify(path: pathlib.Path) -> str:
     code_one_attributes = records[(b"CODE", 1)][1]
     if code_one_attributes & _MAIN_CODE_ATTRIBUTES != _MAIN_CODE_ATTRIBUTES:
         raise PackError("CODE 1 must be locked and preloaded")
-    verify_code_zero(resources[(b"CODE", 0)], resources[(b"CODE", 1)])
     image_size, relocation_count = verify_runtime(resources[(b"CODE", 1)])
+    verify_code_zero(
+        resources[(b"CODE", 0)],
+        resources[(b"CODE", 1)],
+        image_size=image_size,
+    )
     if len(resources[(b"SIZE", -1)]) != 10:
         raise PackError("unexpected SIZE -1 resource length")
     return (
