@@ -143,8 +143,9 @@ _MACBINARY_VERSION = 130
 _MACBINARY_MIN_VERSION = _MACBINARY_II_VERSION
 _MAC_EPOCH = _datetime.datetime(1904, 1, 1, tzinfo=_datetime.timezone.utc)
 
-# AppleSingle version 2 constants.
+# AppleSingle/AppleDouble version 2 constants.
 _APPLESINGLE_MAGIC = 0x00051600
+_APPLEDOUBLE_MAGIC = 0x00051607
 _APPLESINGLE_VERSION = 0x00020000
 _APPLESINGLE_DATA_FORK = 1
 _APPLESINGLE_RESOURCE_FORK = 2
