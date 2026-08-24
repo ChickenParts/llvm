@@ -3,7 +3,9 @@
 // Result: BX:CX:DX:AX = dividend / divisor
 //
 // Algorithm: binary long division (shift-and-subtract), 64 iterations.
-// Uses stack-local storage for quotient and remainder (4 words each).
+// Uses stack-local storage for quotient and remainder (4 words each).  The
+// implementation needs no SI/DI temporaries, so those callee-saved registers
+// remain untouched rather than sharing slots with BP-relative locals.
 //
 // Stack frame layout (after prologue):
 //   BP-8 .. BP-1  = remainder (4 words, little-endian)
@@ -15,8 +17,6 @@
 __udivdi3:
     pushw   %bp
     movw    %sp, %bp
-    pushw   %si
-    pushw   %di
     subw    $18, %sp        // 8 remainder + 8 quotient + 2 counter
 
     // Zero out remainder and quotient
@@ -108,8 +108,6 @@ __udivdi3:
     movw    -12(%bp), %cx   // quotient word 2
     movw    -10(%bp), %bx   // quotient word 3 (MSW)
 
-    addw    $18, %sp
-    popw    %di
-    popw    %si
+    movw    %bp, %sp
     popw    %bp
     retw
