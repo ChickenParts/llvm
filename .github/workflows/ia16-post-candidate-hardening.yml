@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/ia16-post-candidate-hardening-8
+      - 'feature/ia16-post-candidate-hardening-*'
     paths:
       - '.github/workflows/ia16-post-candidate-hardening.yml'
       - 'clang/**'
@@ -74,6 +74,7 @@ jobs:
             llvm/test/MC/X86/ia16-numeric-cpu-aliases.s \
             llvm/test/MC/X86/ia16-cpu-floor-matrix.s \
             llvm/test/MC/X86/ia16-cpu-floor-486.s \
+            llvm/test/MC/X86/ia16-cpu-ceiling.s \
             llvm/test/CodeGen/X86/ia16/numeric-cpu-aliases.ll \
             llvm/test/CodeGen/X86/ia16/zext-load-i8-i16.ll \
             clang/test/Driver/ia16-cpu-state.c \
@@ -104,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           status_file=ia16-post-candidate-hardening-status.txt
-          target_branch=${GITHUB_REF_NAME:-feature/ia16-post-candidate-hardening-8}
+          target_branch=${GITHUB_REF_NAME}
           temporary_status=$(mktemp)
           cat > "$temporary_status" <<EOF
           run=${{ github.run_id }}
