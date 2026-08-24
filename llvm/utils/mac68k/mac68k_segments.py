@@ -108,9 +108,7 @@ def _compile_import_stubs(
 ) -> pathlib.Path | None:
     """Assemble one segment's local A5 veneers for imported public entries."""
 
-    assembly = generate_import_stub_assembly(
-        manifest, spec.segment_id
-    )
+    assembly = generate_import_stub_assembly(manifest, spec.segment_id)
     if not assembly:
         return None
 
@@ -144,9 +142,7 @@ def _parser() -> argparse.ArgumentParser:
         "stubs", help="generate resident A5 jump-table veneers"
     )
     stubs.add_argument("manifest", type=_manifest_argument)
-    stubs.add_argument(
-        "-o", "--output", type=pathlib.Path, required=True
-    )
+    stubs.add_argument("-o", "--output", type=pathlib.Path, required=True)
 
     imports = subparsers.add_parser(
         "imports",
@@ -154,9 +150,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     imports.add_argument("manifest", type=_manifest_argument)
     imports.add_argument("--segment", type=int, required=True)
-    imports.add_argument(
-        "-o", "--output", type=pathlib.Path, required=True
-    )
+    imports.add_argument("-o", "--output", type=pathlib.Path, required=True)
 
     link = subparsers.add_parser(
         "link", help="link and validate one extension segment"
@@ -174,8 +168,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     pack_parser.add_argument("input", type=pathlib.Path)
     pack_parser.add_argument("manifest", type=_manifest_argument)
+    pack_parser.add_argument("-o", "--output", type=pathlib.Path, required=True)
     pack_parser.add_argument(
-        "-o", "--output", type=pathlib.Path, required=True
+        "--resident-elf",
+        type=pathlib.Path,
+        help=(
+            "resident ELF sidecar used to resolve resident_exports; its "
+            "runtime image must exactly match packaged CODE 1"
+        ),
     )
     pack_parser.add_argument(
         "--format",
@@ -221,9 +221,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             if inputs[:1] == ["--"]:
                 inputs.pop(0)
 
-            script = args.script or pathlib.Path(
-                __file__
-            ).resolve().with_name("mac68k-segment.ld")
+            script = args.script or pathlib.Path(__file__).resolve().with_name(
+                "mac68k-segment.ld"
+            )
             linker = _find_tool(
                 args.ld_lld,
                 "MAC68K_LD_LLD",
@@ -266,17 +266,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "pack":
-            if args.manifest.resident_exports:
-                raise PackError(
-                    "low-level pack cannot resolve resident_exports; "
-                    "use clang -Wl,--mac68k-segment-manifest or omit them"
-                )
             base = read_container(args.input)
             resource_fork, linked = repack_application(
-                base, args.manifest
+                base,
+                args.manifest,
+                resident_elf=args.resident_elf,
             )
-            segment_count, entry_count = (
-                verify_segmented_resource_fork(resource_fork)
+            segment_count, entry_count = verify_segmented_resource_fork(
+                resource_fork
             )
             output_format = args.format or base.container_format
             written = write_container(
@@ -298,10 +295,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "verify":
             container = read_container(args.input)
-            segment_count, entry_count = (
-                verify_segmented_resource_fork(
-                    container.resource_fork
-                )
+            segment_count, entry_count = verify_segmented_resource_fork(
+                container.resource_fork
             )
             print(
                 f"{args.input}: {container.container_format} "
