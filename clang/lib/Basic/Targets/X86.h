@@ -1162,7 +1162,7 @@ public:
     LongDoubleFormat = &llvm::APFloat::IEEEquad();
   }
 };
-// IA-16 generic target (8086/80186/80286)
+// IA-16 target (8086 through 80486, plus NEC V20/V30)
 class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
   std::string IA16MemModel;
 
@@ -1278,9 +1278,10 @@ public:
   bool isValidCPUName(StringRef Name) const override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
   bool setCPU(const std::string &Name) override {
-    // IA-16 CPU names (8086, 80186, etc.) are not in the standard X86
-    // Processors table. Validate against our own list.
-    return isValidCPUName(Name);
+    if (!isValidCPUName(Name))
+      return false;
+    CPU = llvm::X86::parseArchX86(Name);
+    return CPU != llvm::X86::CK_None;
   }
   bool initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
                       StringRef CPU,
@@ -1293,8 +1294,8 @@ public:
     UpdatedFeatures.push_back("+16bit-mode");
     UpdatedFeatures.push_back("-32bit-mode");
     UpdatedFeatures.push_back("-64bit-mode");
-    // Pass empty CPU to parent — IA-16 CPU names aren't in the X86
-    // Processors table. The 16-bit mode features are injected above.
+    // The backend receives the selected CPU separately. Keep the generic X86
+    // frontend feature table out of IA-16 while injecting the mode here.
     return X86TargetInfo::initFeatureMap(Features, Diags, /*CPU=*/"",
                                          UpdatedFeatures);
   }
