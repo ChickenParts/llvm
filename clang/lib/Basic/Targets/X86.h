@@ -19,6 +19,7 @@
 #include "clang/Basic/TargetOptions.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 #include "llvm/TargetParser/X86TargetParser.h"
 #include <optional>
 
@@ -1186,6 +1187,7 @@ public:
     SizeType = UnsignedInt;
     PtrDiffType = SignedInt;
     IntPtrType = SignedInt;
+    CPU = llvm::X86::CK_8086;
 
     // Select address space map based on -mmemory-model= flag.
     // compact/large models use far (32-bit seg:off) data pointers by default.
@@ -1277,10 +1279,18 @@ public:
                         MacroBuilder &Builder) const override;
   bool isValidCPUName(StringRef Name) const override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  bool isValidTuneCPUName(StringRef Name) const override {
+    return Name == "generic" || isValidCPUName(Name);
+  }
+  void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override {
+    Values.push_back("generic");
+    fillValidCPUList(Values);
+  }
   bool setCPU(const std::string &Name) override {
     if (!isValidCPUName(Name))
       return false;
-    CPU = llvm::X86::parseArchX86(Name);
+    CPU = llvm::X86::parseArchX86(
+        llvm::X86::canonicalizeIA16CPUName(Name));
     return CPU != llvm::X86::CK_None;
   }
   bool initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
@@ -1294,9 +1304,8 @@ public:
     UpdatedFeatures.push_back("+16bit-mode");
     UpdatedFeatures.push_back("-32bit-mode");
     UpdatedFeatures.push_back("-64bit-mode");
-    // The backend receives the selected CPU separately. Keep the generic X86
-    // frontend feature table out of IA-16 while injecting the mode here.
-    return X86TargetInfo::initFeatureMap(Features, Diags, /*CPU=*/"",
+    StringRef EffectiveCPU = llvm::X86::canonicalizeIA16CPUName(CPU);
+    return X86TargetInfo::initFeatureMap(Features, Diags, EffectiveCPU,
                                          UpdatedFeatures);
   }
   BuiltinVaListKind getBuiltinVaListKind() const override {

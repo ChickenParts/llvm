@@ -34,6 +34,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -53,6 +54,17 @@ static cl::opt<bool>
 X86EarlyIfConv("x86-early-ifcvt", cl::Hidden,
                cl::desc("Enable early if-conversion on X86"));
 
+static StringRef getCPUForTriple(const Triple &TT, StringRef CPU) {
+  return TT.getArch() == Triple::ia16 ? X86::canonicalizeIA16CPUName(CPU)
+                                      : CPU;
+}
+
+static StringRef getTuneCPUForTriple(const Triple &TT, StringRef CPU,
+                                     StringRef TuneCPU) {
+  return TT.getArch() == Triple::ia16
+             ? X86::canonicalizeIA16TuneCPUName(CPU, TuneCPU)
+             : TuneCPU;
+}
 
 bool X86Subtarget::isIA16() const {
   return TargetTriple.getArch() == Triple::ia16;
@@ -323,12 +335,14 @@ X86Subtarget::X86Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
                            MaybeAlign StackAlignOverride,
                            unsigned PreferVectorWidthOverride,
                            unsigned RequiredVectorWidth)
-    : X86GenSubtargetInfo(TT, CPU, TuneCPU, FS),
+    : X86GenSubtargetInfo(TT, getCPUForTriple(TT, CPU),
+                          getTuneCPUForTriple(TT, CPU, TuneCPU), FS),
       PICStyle(PICStyles::Style::None), TM(TM), TargetTriple(TT),
       StackAlignOverride(StackAlignOverride),
       PreferVectorWidthOverride(PreferVectorWidthOverride),
       RequiredVectorWidth(RequiredVectorWidth),
-      InstrInfo(initializeSubtargetDependencies(CPU, TuneCPU, FS)),
+      InstrInfo(initializeSubtargetDependencies(
+          getCPUForTriple(TT, CPU), getTuneCPUForTriple(TT, CPU, TuneCPU), FS)),
       TLInfo(TM, *this), FrameLowering(*this, getStackAlignment()) {
   // Determine the PICStyle based on the target selected.
   if (!isPositionIndependent() || TM.getCodeModel() == CodeModel::Large)

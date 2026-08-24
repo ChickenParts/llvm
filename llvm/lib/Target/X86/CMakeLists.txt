@@ -1,8 +1,6 @@
 add_llvm_component_group(X86 HAS_JIT)
 
-# X86IA16.td includes the canonical X86.td and appends fork-specific IA-16
-# processor aliases. Keeping the overlay separate reduces rebase conflicts.
-set(LLVM_TARGET_DEFINITIONS X86IA16.td)
+set(LLVM_TARGET_DEFINITIONS X86.td)
 
 tablegen(LLVM X86GenAsmMatcher.inc -gen-asm-matcher)
 tablegen(LLVM X86GenAsmWriter.inc -gen-asm-writer)
