@@ -41,11 +41,16 @@ try:
     from mac68k_common import _MACBINARY_II_VERSION
 except ImportError:
     _MACBINARY_II_VERSION = _MACBINARY_MIN_VERSION
+
 from mac68k_segment_code import (
     build_segmented_code_resources,
     verify_segmented_resource_fork,
 )
-from mac68k_segment_elf import LinkedSegment, resolve_manifest
+from mac68k_segment_elf import (
+    LinkedSegment,
+    ResolvedExport,
+    resolve_manifest,
+)
 from mac68k_segment_manifest import SegmentManifest
 
 try:
@@ -62,7 +67,6 @@ except ImportError:
     _APPLEDOUBLE_MAGIC = -1
 
 
-
 @dataclasses.dataclass(frozen=True)
 class ContainerImage:
     resource_fork: bytes
@@ -70,6 +74,7 @@ class ContainerImage:
     creator: str
     container_format: str
     finder_flags: int = 0
+
 
 def _finder_metadata(
     entries: dict[int, bytes], default_creator: str = "LLVM"
@@ -85,6 +90,7 @@ def _finder_metadata(
     flags = struct.unpack_from(">H", finder, 8)[0]
     return creator, flags
 
+
 def _require_empty_data_fork(
     entries: dict[int, bytes], *, container: str
 ) -> None:
@@ -94,7 +100,10 @@ def _require_empty_data_fork(
             "segmented repacking currently supports resource-only applications"
         )
 
-def _macbinary_resource_fork(data: bytes) -> tuple[bytes, str, str, str, int]:
+
+def _macbinary_resource_fork(
+    data: bytes,
+) -> tuple[bytes, str, str, str, int]:
     if len(data) < 128:
         raise PackError("truncated MacBinary header")
     header = data[:128]
@@ -103,36 +112,50 @@ def _macbinary_resource_fork(data: bytes) -> tuple[bytes, str, str, str, int]:
         raise PackError("invalid MacBinary filename header")
     if header[74] != 0 or header[82] != 0:
         raise PackError("invalid MacBinary compatibility bytes")
+
     version = header[122]
     if version == _MACBINARY_II_VERSION:
         if header[102:106] != bytes(4):
-            raise PackError("MacBinary II reserved signature bytes are not zero")
+            raise PackError(
+                "MacBinary II reserved signature bytes are not zero"
+            )
     elif version == _MACBINARY_VERSION:
         if header[102:106] != b"mBIN":
             raise PackError("missing MacBinary III signature")
     else:
         raise PackError(f"unsupported MacBinary version {version}")
+
     if not _MACBINARY_MIN_VERSION <= header[123] <= version:
-        raise PackError(f"unsupported minimum MacBinary version {header[123]}")
-    if struct.unpack_from(">H", header, 124)[0] != macbinary_crc(header[:124]):
+        raise PackError(
+            f"unsupported minimum MacBinary version {header[123]}"
+        )
+    if struct.unpack_from(">H", header, 124)[0] != macbinary_crc(
+        header[:124]
+    ):
         raise PackError("MacBinary header CRC mismatch")
     if header[65:69] != b"APPL":
-        raise PackError("segmented base MacBinary file is not an APPL file")
+        raise PackError(
+            "segmented base MacBinary file is not an APPL file"
+        )
     if struct.unpack_from(">H", header, 99)[0] != 0:
         raise PackError("MacBinary comments are not supported")
     if struct.unpack_from(">H", header, 120)[0] != 0:
         raise PackError("MacBinary secondary headers are not supported")
+
     data_length = struct.unpack_from(">I", header, 83)[0]
     resource_length = struct.unpack_from(">I", header, 87)[0]
     if data_length:
         raise PackError(
-            "MacBinary base application has a non-empty data fork; segmented "
-            "repacking currently supports resource-only applications"
+            "MacBinary base application has a non-empty data fork; "
+            "segmented repacking currently supports resource-only applications"
         )
     resource_offset = 128 + ((data_length + 127) & -128)
     resource_end = resource_offset + resource_length
     container_end = (resource_end + 127) & -128
-    if resource_offset > len(data) or resource_length > len(data) - resource_offset:
+    if (
+        resource_offset > len(data)
+        or resource_length > len(data) - resource_offset
+    ):
         raise PackError("truncated MacBinary resource fork")
     if len(data) != container_end:
         raise PackError("unexpected MacBinary length")
@@ -140,11 +163,25 @@ def _macbinary_resource_fork(data: bytes) -> tuple[bytes, str, str, str, int]:
         raise PackError("MacBinary data-fork padding is not zero")
     if any(data[resource_end:container_end]):
         raise PackError("MacBinary resource-fork padding is not zero")
-    name = header[2 : 2 + name_length].decode("mac_roman", errors="replace")
+
+    name = header[2 : 2 + name_length].decode(
+        "mac_roman", errors="replace"
+    )
     creator = header[69:73].decode("mac_roman", errors="replace")
     finder_flags = (header[73] << 8) | header[101]
-    fmt = "macbinary2" if version == _MACBINARY_II_VERSION else "macbinary"
-    return data[resource_offset:resource_end], name, creator, fmt, finder_flags
+    container_format = (
+        "macbinary2"
+        if version == _MACBINARY_II_VERSION
+        else "macbinary"
+    )
+    return (
+        data[resource_offset:resource_end],
+        name,
+        creator,
+        container_format,
+        finder_flags,
+    )
+
 
 def read_container(path: pathlib.Path) -> ContainerImage:
     path = path.resolve()
@@ -153,17 +190,27 @@ def read_container(path: pathlib.Path) -> ContainerImage:
     except OSError as error:
         raise PackError(f"cannot read {path}: {error}") from error
 
-    fallback_name = path.name[2:] if path.name.startswith("._") else path.stem
-    if not path.name.startswith("._") and appledouble_header_path is not None:
+    fallback_name = (
+        path.name[2:] if path.name.startswith("._") else path.stem
+    )
+    if (
+        not path.name.startswith("._")
+        and appledouble_header_path is not None
+    ):
         header_path = appledouble_header_path(path)
         if header_path.is_file():
             header_data = header_path.read_bytes()
-            if len(header_data) >= 4 and struct.unpack_from(">I", header_data)[0] == _APPLEDOUBLE_MAGIC:
+            if (
+                len(header_data) >= 4
+                and struct.unpack_from(">I", header_data)[0]
+                == _APPLEDOUBLE_MAGIC
+            ):
                 assert parse_appledouble is not None
                 if data:
                     raise PackError(
-                        "AppleDouble base application has a non-empty data fork; "
-                        "segmented repacking currently supports resource-only applications"
+                        "AppleDouble base application has a non-empty data "
+                        "fork; segmented repacking currently supports "
+                        "resource-only applications"
                     )
                 parsed = parse_appledouble(header_data)
                 creator, finder_flags = _finder_metadata(parsed.entries)
@@ -179,7 +226,9 @@ def read_container(path: pathlib.Path) -> ContainerImage:
         magic = struct.unpack_from(">I", data)[0]
         if magic == _APPLESINGLE_MAGIC:
             parsed = parse_applesingle(data)
-            _require_empty_data_fork(parsed.entries, container="AppleSingle")
+            _require_empty_data_fork(
+                parsed.entries, container="AppleSingle"
+            )
             creator, finder_flags = _finder_metadata(parsed.entries)
             return ContainerImage(
                 parsed.resource_fork,
@@ -200,20 +249,45 @@ def read_container(path: pathlib.Path) -> ContainerImage:
             )
 
     if len(data) >= 128 and 1 <= data[1] <= 63:
-        resource_fork, name, creator, fmt, finder_flags = _macbinary_resource_fork(data)
-        return ContainerImage(resource_fork, name, creator, fmt, finder_flags)
+        (
+            resource_fork,
+            name,
+            creator,
+            container_format,
+            finder_flags,
+        ) = _macbinary_resource_fork(data)
+        return ContainerImage(
+            resource_fork,
+            name,
+            creator,
+            container_format,
+            finder_flags,
+        )
 
-    # parse_resource_fork performs the structural validation.
     parse_resource_fork(data)
-    return ContainerImage(data, fallback_name, "LLVM", "resource-fork")
+    return ContainerImage(
+        data,
+        fallback_name,
+        "LLVM",
+        "resource-fork",
+    )
 
-def _base_code_resources(resources: Sequence[Resource]) -> tuple[Resource, Resource]:
-    by_key = {(resource.resource_type, resource.resource_id): resource for resource in resources}
+
+def _base_code_resources(
+    resources: Sequence[Resource],
+) -> tuple[Resource, Resource]:
+    by_key = {
+        (resource.resource_type, resource.resource_id): resource
+        for resource in resources
+    }
     try:
         code_zero = by_key[(b"CODE", 0)]
         code_one = by_key[(b"CODE", 1)]
     except KeyError as error:
-        raise PackError("base application is missing CODE 0 or CODE 1") from error
+        raise PackError(
+            "base application is missing CODE 0 or CODE 1"
+        ) from error
+
     other_segments = sorted(
         resource.resource_id
         for resource in resources
@@ -221,11 +295,16 @@ def _base_code_resources(resources: Sequence[Resource]) -> tuple[Resource, Resou
     )
     if other_segments:
         raise PackError(
-            "base application is already segmented; repack from its original single-segment output"
+            "base application is already segmented; repack from its "
+            "original single-segment output"
         )
     if len(code_zero.data) != 16 + _JUMP_TABLE_ENTRY_SIZE:
-        raise PackError("base CODE 0 does not contain exactly one jump-table entry")
-    above_a5, below_a5, jump_size, jump_offset = struct.unpack_from(">IIII", code_zero.data)
+        raise PackError(
+            "base CODE 0 does not contain exactly one jump-table entry"
+        )
+    above_a5, below_a5, jump_size, jump_offset = struct.unpack_from(
+        ">IIII", code_zero.data
+    )
     if (above_a5, below_a5, jump_size, jump_offset) != (
         _JUMP_TABLE_OFFSET + _JUMP_TABLE_ENTRY_SIZE,
         0,
@@ -235,38 +314,53 @@ def _base_code_resources(resources: Sequence[Resource]) -> tuple[Resource, Resou
         raise PackError("base CODE 0 has an unsupported layout")
     return code_zero, code_one
 
+
 def repack_application(
     base: ContainerImage,
     manifest: SegmentManifest,
+    *,
+    resident_exports: Sequence[ResolvedExport] = (),
 ) -> tuple[bytes, tuple[LinkedSegment, ...]]:
     resources = list(parse_resource_fork(base.resource_fork))
     code_zero, code_one = _base_code_resources(resources)
-    entry_offset, instruction, segment_id, trap = struct.unpack_from(">HHHH", code_zero.data, 16)
+    (
+        entry_offset,
+        instruction,
+        segment_id,
+        trap,
+    ) = struct.unpack_from(">HHHH", code_zero.data, 16)
     if (instruction, segment_id, trap) != (0x3F3C, 1, 0xA9F0):
-        raise PackError("base CODE 0 launch entry is not the standard unloaded entry")
+        raise PackError(
+            "base CODE 0 launch entry is not the standard unloaded entry"
+        )
     if len(code_one.data) < _SEGMENT_HEADER_SIZE:
         raise PackError("base CODE 1 is truncated")
     first_entry, entry_count = struct.unpack_from(">HH", code_one.data)
     if (first_entry, entry_count) != (0, 1):
-        raise PackError("base CODE 1 does not describe the launch entry")
+        raise PackError(
+            "base CODE 1 does not describe the launch entry"
+        )
 
     linked = resolve_manifest(manifest)
     generated = build_segmented_code_resources(
         code_one.data[_SEGMENT_HEADER_SIZE:],
         entry_offset,
         linked,
+        resident_exports=resident_exports,
         main_attributes=code_one.attributes,
     )
     preserved = [
         resource
         for resource in resources
         if not (
-            resource.resource_type == b"CODE" and resource.resource_id in (0, 1)
+            resource.resource_type == b"CODE"
+            and resource.resource_id in (0, 1)
         )
     ]
     resource_fork = build_resource_fork((*generated, *preserved))
     verify_segmented_resource_fork(resource_fork)
     return resource_fork, linked
+
 
 def write_container(
     output: pathlib.Path,
@@ -282,7 +376,11 @@ def write_container(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(resource_fork)
         return (output,)
-    if container_format == "macbinary":
+
+    if container_format in {"macbinary", "macbinary2"}:
+        kwargs: dict[str, object] = {}
+        if container_format == "macbinary2":
+            kwargs["version"] = _MACBINARY_II_VERSION
         data = build_macbinary(
             resource_fork,
             name=name,
@@ -290,23 +388,12 @@ def write_container(
             finder_flags=finder_flags,
             created=timestamp,
             modified=timestamp,
+            **kwargs,
         )
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
         return (output,)
-    if container_format == "macbinary2":
-        data = build_macbinary(
-            resource_fork,
-            name=name,
-            creator=creator,
-            finder_flags=finder_flags,
-            version=_MACBINARY_II_VERSION,
-            created=timestamp,
-            modified=timestamp,
-        )
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(data)
-        return (output,)
+
     if container_format == "applesingle":
         data = build_applesingle(
             resource_fork,
@@ -319,9 +406,12 @@ def write_container(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
         return (output,)
+
     if container_format == "appledouble":
         if write_appledouble_pair is None:
-            raise PackError("this toolchain build does not include AppleDouble support")
+            raise PackError(
+                "this toolchain build does not include AppleDouble support"
+            )
         header = write_appledouble_pair(
             output,
             resource_fork,
@@ -332,4 +422,5 @@ def write_container(
             modified=timestamp,
         )
         return output, header
+
     raise PackError(f"unsupported output format {container_format!r}")
