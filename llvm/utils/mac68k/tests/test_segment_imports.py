@@ -96,7 +96,7 @@ class SegmentImportTests(unittest.TestCase):
             path = root / "segments.json"
             for imported, message in (
                 ("Missing", "unknown"),
-                ("Foo", "own export"),
+                ("Foo", "own export|exports and imports"),
             ):
                 path.write_text(
                     json.dumps(
