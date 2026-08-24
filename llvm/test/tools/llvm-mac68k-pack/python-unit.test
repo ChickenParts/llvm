@@ -1,2 +1,3 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_runtime.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_link.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_applesingle.py
