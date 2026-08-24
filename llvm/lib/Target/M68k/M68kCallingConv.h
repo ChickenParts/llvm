@@ -20,8 +20,8 @@
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/Function.h"
-#include "llvm/IR/Module.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Target/TargetMachine.h"
 #include "llvm/TargetParser/Triple.h"
 
 namespace llvm {
@@ -46,10 +46,7 @@ private:
   bool PascalStackAllocated = false;
 
   static bool isClassicMacOSTarget(const MachineFunction &MF) {
-    const Module *M = MF.getFunction().getParent();
-    if (!M)
-      return false;
-    Triple TT(M->getTargetTriple());
+    const Triple &TT = MF.getTarget().getTargetTriple();
     return TT.getArch() == Triple::m68k && TT.getVendor() == Triple::Apple &&
            (TT.getOSName().starts_with("classic") ||
             TT.getEnvironmentName().starts_with("classic"));
