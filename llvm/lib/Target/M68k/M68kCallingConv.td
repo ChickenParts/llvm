@@ -110,7 +110,8 @@ def CC_M68k_C : CallingConv<[
 /// in reverse source order because the caller pushes parameters left-to-right.
 def CC_M68k_ClassicPascal : CallingConv<[
   CCIfType<[i1, i8, i16, i32],
-           CCCustom<"CC_M68k_Pascal_AssignToStack">>
+           CCCustom<"CC_M68k_Pascal_AssignToStack">>,
+  CCCustom<"CC_M68k_Pascal_RejectArgument">
 ]>;
 
 /// M68k_RTD retains its established C-layout behavior on generic M68k targets,
