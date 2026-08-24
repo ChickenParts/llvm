@@ -7,10 +7,10 @@
 //===----------------------------------------------------------------------===//
 //
 // Keep the numeric 80386/80486 spellings accepted by the IA-16 frontend as
-// true aliases of the canonical i386/i486 processor records. The underlying
-// target-parser implementation is compiled with its exported entry points
-// renamed to *Base; these wrappers normalize only the IA-16 aliases and leave
-// every other CPU spelling unchanged.
+// true aliases of the canonical i386/i486 processor records. The canonical
+// parser is included behind private *Base entry points by X86TargetParser.cpp;
+// these wrappers normalize only the IA-16 aliases and leave every other CPU
+// spelling unchanged.
 //
 //===----------------------------------------------------------------------===//
 

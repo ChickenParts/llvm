@@ -13,17 +13,6 @@ if ("${CMAKE_SYSTEM_NAME}" MATCHES "SunOS")
   set(system_libs kstat)
 endif()
 
-# Compile the canonical parser behind private entry-point names. The small
-# IA-16 overlay exports the public names after normalizing numeric 386/486
-# spellings, avoiding invasive edits to the upstream-sized parser source.
-set_property(SOURCE X86TargetParser.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  parseArchX86=parseArchX86Base
-  parseTuneCPU=parseTuneCPUBase
-  fillValidCPUArchList=fillValidCPUArchListBase
-  fillValidTuneCPUList=fillValidTuneCPUListBase
-  getFeaturesForCPU=getFeaturesForCPUBase
-  )
-
 add_llvm_component_library(LLVMTargetParser
   AArch64TargetParser.cpp
   ARMTargetParserCommon.cpp

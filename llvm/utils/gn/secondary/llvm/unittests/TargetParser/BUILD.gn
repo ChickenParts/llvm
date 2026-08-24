@@ -13,5 +13,6 @@ unittest("TargetParserTests") {
     "RISCVTargetParserTest.cpp",
     "TargetParserTest.cpp",
     "TripleTest.cpp",
+    "X86TargetParserTest.cpp",
   ]
 }

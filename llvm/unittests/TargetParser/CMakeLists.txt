@@ -10,6 +10,7 @@ add_llvm_unittest(TargetParserTests
   RISCVTargetParserTest.cpp
   TargetParserTest.cpp
   TripleTest.cpp
+  X86TargetParserTest.cpp
   )
 
 target_link_libraries(TargetParserTests PRIVATE LLVMTestingSupport)

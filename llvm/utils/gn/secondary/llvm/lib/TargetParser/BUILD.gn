@@ -21,6 +21,7 @@ static_library("TargetParser") {
     "TargetDataLayout.cpp",
     "TargetParser.cpp",
     "Triple.cpp",
+    "X86IA16CPUAliases.cpp",
     "X86TargetParser.cpp",
     "XtensaTargetParser.cpp",
   ]

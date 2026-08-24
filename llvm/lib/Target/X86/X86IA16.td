@@ -1,4 +1,4 @@
-//===-- X86IA16.td - IA-16 additions to the X86 target -------*- tablegen -*-===//
+//===-- X86IA16.td - Legacy IA-16 TableGen entry point ------*- tablegen -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,18 +6,11 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Keep fork-specific processor aliases outside the upstream-sized X86.td so
-// rebases can update the canonical target description without interleaving
-// local records throughout that file.
+// CMake historically selected this file directly. Keep it as a compatibility
+// entry point while sharing both the canonical target description and alias
+// records with GN and Bazel.
 //
 //===----------------------------------------------------------------------===//
 
-include "X86.td"
-
-// Numeric spellings are accepted by the IA-16 frontend and are used by the
-// release matrix. Keep them as true backend aliases rather than relying on an
-// unknown-CPU fallback to the generic processor.
-def : Proc<"80386", [FeatureX87, Feature386],
-           [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
-def : Proc<"80486", [FeatureX87, Feature386],
-           [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
+include "X86Base.td"
+include "X86IA16Aliases.td"
