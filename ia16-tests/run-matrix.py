@@ -58,6 +58,10 @@ class CellResult:
     sha256: str = ""
     seconds: float = 0.0
     log: str = ""
+    log_bytes: int = 0
+    log_sha256: str = ""
+    disassembly_bytes: int = 0
+    disassembly_sha256: str = ""
     reason: str = ""
 
 
@@ -378,9 +382,6 @@ def main(argv: list[str] | None = None) -> int:
                                 result.object_format = expected_format
                                 result.bytes = object_path.stat().st_size
                                 result.sha256 = file_sha256(object_path)
-                                if args.discard_objects:
-                                    object_path.unlink(missing_ok=True)
-                                    disassembly_path.unlink(missing_ok=True)
                 log_path.write_text(log_text, encoding="utf-8")
             except subprocess.TimeoutExpired as error:
                 result.reason = f"tool timed out after {args.timeout}s: {error.cmd}"
@@ -393,6 +394,22 @@ def main(argv: list[str] | None = None) -> int:
                 log_path.write_text(
                     command_log(command, str(error)), encoding="utf-8"
                 )
+
+            try:
+                if log_path.is_file():
+                    result.log_bytes = log_path.stat().st_size
+                    result.log_sha256 = file_sha256(log_path)
+                if disassembly_path.is_file():
+                    result.disassembly_bytes = disassembly_path.stat().st_size
+                    result.disassembly_sha256 = file_sha256(disassembly_path)
+            except OSError as error:
+                result.status = "failed"
+                result.reason = f"failed to hash retained evidence: {error}"
+
+            if result.status == "passed" and args.discard_objects:
+                object_path.unlink(missing_ok=True)
+                disassembly_path.unlink(missing_ok=True)
+
             result.seconds = round(time.monotonic() - started, 3)
             results.append(result)
             if result.status != "passed":
