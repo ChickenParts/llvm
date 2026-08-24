@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-'''Unit tests for the combined IA-16 release acceptance wrapper.'''
+"""Unit tests for the combined IA-16 release acceptance wrapper."""
 from __future__ import annotations
 
 import hashlib
@@ -17,6 +17,15 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 WRAPPER_PATH = REPO_ROOT / "llvm/utils/ia16/run-release-acceptance.py"
+TEST_MATRIX = {
+    "cpus": ["8086"],
+    "models": ["tiny", "large"],
+    "optimizations": ["-O0"],
+    "debug_levels": ["none"],
+    "formats": ["elf", "omf"],
+    "float_modes": ["default"],
+}
+TEST_MATRIX_CELLS = 4
 
 
 def load_wrapper():
@@ -34,6 +43,23 @@ def load_wrapper():
 class ReleaseAcceptanceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.wrapper = load_wrapper()
+        import _ia16_release_acceptance as implementation
+        import _ia16_release_acceptance_core as core
+
+        self.implementation = implementation
+        self.core = core
+        original = (
+            implementation.MATRIX,
+            implementation.MATRIX_CELLS,
+            core.MATRIX,
+            core.MATRIX_CELLS,
+        )
+        implementation.MATRIX = TEST_MATRIX
+        implementation.MATRIX_CELLS = TEST_MATRIX_CELLS
+        core.MATRIX = TEST_MATRIX
+        core.MATRIX_CELLS = TEST_MATRIX_CELLS
+        self.addCleanup(self._restore_matrix, original)
+
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -52,6 +78,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.matrix = self.root / "fake-matrix.py"
         self._write_fake_harness()
         self._write_fake_matrix()
+        self._write_fake_tools()
         self._git("init")
         self._git("config", "user.name", "IA16 Test")
         self._git("config", "user.email", "ia16-test@example.invalid")
@@ -59,6 +86,14 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self._git("add", ".")
         self._git("commit", "-m", "test fixture")
         self.head = self._git("rev-parse", "HEAD").strip()
+
+    def _restore_matrix(self, original: tuple[object, ...]) -> None:
+        (
+            self.implementation.MATRIX,
+            self.implementation.MATRIX_CELLS,
+            self.core.MATRIX,
+            self.core.MATRIX_CELLS,
+        ) = original
 
     def _git(self, *args: str) -> str:
         result = subprocess.run(
@@ -92,6 +127,25 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             str(self.matrix),
         ]
 
+    def _run_mode(self, report: Path, name: str, value: str) -> int:
+        old = os.environ.get(name)
+        os.environ[name] = value
+        try:
+            return self.wrapper.main(self._arguments(report))
+        finally:
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+    @staticmethod
+    def _check(manifest: dict[str, object], name: str) -> dict[str, str]:
+        return next(
+            check
+            for check in manifest["checks"]  # type: ignore[index]
+            if check["name"] == name
+        )
+
     def test_combines_pinned_harness_and_full_matrix_evidence(self) -> None:
         report = self.root / "release"
         result = self.wrapper.main(self._arguments(report))
@@ -102,7 +156,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(manifest["status"], "passed")
         self.assertEqual(manifest["expected_head"], self.head)
-        self.assertEqual(manifest["matrix_cell_count"], 1440)
+        self.assertEqual(manifest["matrix_cell_count"], TEST_MATRIX_CELLS)
         self.assertEqual(
             manifest["checkouts"]["initial"],
             manifest["checkouts"]["matrix"],
@@ -130,31 +184,69 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(manifest["status"], "failed")
         self.assertFalse(manifest["steps"])
-        clean = next(
-            check for check in manifest["checks"] if check["name"] == "clean checkout"
-        )
-        self.assertEqual(clean["status"], "failed")
+        self.assertEqual(self._check(manifest, "clean checkout")["status"], "failed")
 
     def test_rejects_reduced_matrix_even_when_child_exits_zero(self) -> None:
         report = self.root / "reduced-release"
-        old = os.environ.get("FAKE_MATRIX_TOTAL")
-        os.environ["FAKE_MATRIX_TOTAL"] = "1"
-        try:
-            result = self.wrapper.main(self._arguments(report))
-        finally:
-            if old is None:
-                os.environ.pop("FAKE_MATRIX_TOTAL", None)
-            else:
-                os.environ["FAKE_MATRIX_TOTAL"] = old
+        result = self._run_mode(report, "FAKE_MATRIX_MODE", "reduced")
         self.assertEqual(result, 1)
         manifest = json.loads(
             (report / "release-manifest.json").read_text(encoding="utf-8")
         )
-        matrix = next(
-            check for check in manifest["checks"] if check["name"] == "full compiler matrix"
-        )
+        matrix = self._check(manifest, "full compiler matrix")
         self.assertEqual(matrix["status"], "failed")
-        self.assertIn("expected 1440", matrix["note"])
+        self.assertIn(f"expected integer {TEST_MATRIX_CELLS}", matrix["note"])
+
+    def test_rejects_fabricated_unique_matrix_cells(self) -> None:
+        report = self.root / "fabricated-cells"
+        result = self._run_mode(report, "FAKE_MATRIX_MODE", "fabricated-cell")
+        self.assertEqual(result, 1)
+        manifest = json.loads(
+            (report / "release-manifest.json").read_text(encoding="utf-8")
+        )
+        note = self._check(manifest, "full compiler matrix")["note"]
+        self.assertIn("omits 1 release cells", note)
+        self.assertIn("contains 1 unexpected cells", note)
+
+    def test_rejects_falsified_tool_digest(self) -> None:
+        report = self.root / "bad-tool"
+        result = self._run_mode(report, "FAKE_MATRIX_MODE", "bad-tool-hash")
+        self.assertEqual(result, 1)
+        manifest = json.loads(
+            (report / "release-manifest.json").read_text(encoding="utf-8")
+        )
+        note = self._check(manifest, "full compiler matrix")["note"]
+        self.assertIn("clang hash does not match the built tool", note)
+
+    def test_rejects_object_digest_that_does_not_match_evidence(self) -> None:
+        report = self.root / "bad-object"
+        result = self._run_mode(report, "FAKE_MATRIX_MODE", "bad-object-hash")
+        self.assertEqual(result, 1)
+        manifest = json.loads(
+            (report / "release-manifest.json").read_text(encoding="utf-8")
+        )
+        note = self._check(manifest, "full compiler matrix")["note"]
+        self.assertIn("recorded object hash does not match artifact", note)
+
+    def test_rejects_harness_archive_that_differs_from_report(self) -> None:
+        report = self.root / "bad-harness-archive"
+        result = self._run_mode(report, "FAKE_HARNESS_MODE", "archive-mismatch")
+        self.assertEqual(result, 1)
+        manifest = json.loads(
+            (report / "release-manifest.json").read_text(encoding="utf-8")
+        )
+        note = self._check(manifest, "baseline harness evidence")["note"]
+        self.assertIn("does not match report directory", note)
+
+    def _write_fake_tools(self) -> None:
+        bin_dir = self.build / "bin"
+        bin_dir.mkdir(parents=True)
+        suffix = ".exe" if os.name == "nt" else ""
+        for name in ("clang", "llvm-objdump", "llvm-nm"):
+            path = bin_dir / f"{name}{suffix}"
+            path.write_text(f"fake {name}\n", encoding="utf-8")
+            if os.name != "nt":
+                path.chmod(0o755)
 
     def _write_fake_harness(self) -> None:
         self.harness.write_text(
@@ -163,6 +255,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import tarfile
 from pathlib import Path
@@ -192,7 +285,8 @@ manifest = {
 (args.report_dir / "manifest.json").write_text(
     json.dumps(manifest) + "\n", encoding="utf-8"
 )
-(args.report_dir / "provenance.json").write_text("{}\n", encoding="utf-8")
+provenance = args.report_dir / "provenance.json"
+provenance.write_text('{"schema": 1}\n', encoding="utf-8")
 archive = args.report_dir.parent / f"{args.report_dir.name}.tar.gz"
 with tarfile.open(archive, "w:gz") as output:
     output.add(args.report_dir, arcname=args.report_dir.name)
@@ -200,6 +294,8 @@ digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 archive.with_name(f"{archive.name}.sha256").write_text(
     f"{digest}  {archive.name}\n", encoding="utf-8"
 )
+if os.environ.get("FAKE_HARNESS_MODE") == "archive-mismatch":
+    provenance.write_text('{"schema": 2}\n', encoding="utf-8")
 '''
             ),
             encoding="utf-8",
@@ -212,50 +308,116 @@ archive.with_name(f"{archive.name}.sha256").write_text(
 import argparse
 import csv
 import hashlib
+import itertools
 import json
 import os
+import shlex
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument("bin_dir")
+parser.add_argument("bin_dir", type=Path)
 parser.add_argument("--out", type=Path, required=True)
-parser.add_argument("--timeout")
+parser.add_argument("--timeout", type=int, required=True)
 args = parser.parse_args()
-args.out.mkdir(parents=True)
-total = int(os.environ.get("FAKE_MATRIX_TOTAL", "1440"))
+args.out = args.out.resolve()
+for child in ("objects", "logs", "disassembly"):
+    (args.out / child).mkdir(parents=True)
+
+def words(name):
+    return shlex.split(os.environ[name])
+
+def resolve_tool(name):
+    suffix = ".exe" if os.name == "nt" else ""
+    return (args.bin_dir.resolve() / f"{name}{suffix}").resolve()
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
 dimensions = {
-    "cpus": ["8086", "80186", "80286", "80386"],
-    "models": ["tiny", "small", "medium", "compact", "large"],
-    "optimizations": ["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"],
-    "debug_levels": ["none", "line", "full"],
-    "formats": ["elf", "omf"],
-    "float_modes": ["default", "soft"],
+    "cpus": words("IA16_MATRIX_CPUS"),
+    "models": words("IA16_MATRIX_MODELS"),
+    "optimizations": words("IA16_MATRIX_OPT_LEVELS"),
+    "debug_levels": words("IA16_MATRIX_DEBUG_LEVELS"),
+    "formats": words("IA16_MATRIX_FORMATS"),
+    "float_modes": words("IA16_MATRIX_FLOAT_MODES"),
 }
-source = Path.cwd() / "ia16-tests/matrix-smoke.c"
+cells = list(itertools.product(*dimensions.values()))
+mode = os.environ.get("FAKE_MATRIX_MODE", "")
+if mode == "reduced":
+    cells = cells[:1]
+
+tools = {}
+for name in ("clang", "llvm-objdump", "llvm-nm"):
+    path = resolve_tool(name)
+    tools[name] = {
+        "path": str(path),
+        "sha256": digest(path),
+        "version": f"fake {name} 1.0",
+    }
+if mode == "bad-tool-hash":
+    tools["clang"]["sha256"] = "0" * 64
+
 provenance = {
     "schema": 1,
-    "source": str(source.resolve()),
-    "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    "source": os.environ["IA16_MATRIX_SOURCE"],
+    "source_sha256": digest(Path(os.environ["IA16_MATRIX_SOURCE"])),
+    "output": str(args.out),
     "dimensions": dimensions,
-    "cell_count": total,
-    "tools": {
-        name: {"sha256": "0" * 64}
-        for name in ("clang", "llvm-objdump", "llvm-nm")
-    },
+    "cell_count": len(cells),
+    "timeout_seconds": args.timeout,
+    "discard_objects": False,
+    "tools": tools,
 }
 (args.out / "provenance.json").write_text(
     json.dumps(provenance) + "\n", encoding="utf-8"
 )
-summary = {"total": total, "passed": total, "failed": 0}
+
+fieldnames = (
+    "cell", "cpu", "model", "optimization", "debug", "format",
+    "float_mode", "status", "object_format", "bytes", "sha256",
+    "seconds", "log", "reason",
+)
+rows = []
+for index, (cpu, model, optimization, debug, object_format, float_mode) in enumerate(cells):
+    opt_name = optimization[1:] if optimization.startswith("-") else optimization
+    cell = "-".join((cpu, model, opt_name, debug, object_format, float_mode))
+    if mode == "fabricated-cell" and index == len(cells) - 1:
+        cell = "fabricated-cell"
+    object_path = args.out / "objects" / f"{cell}.o"
+    log_path = args.out / "logs" / f"{cell}.log"
+    disassembly_path = args.out / "disassembly" / f"{cell}.txt"
+    object_path.write_bytes((cell + "\n").encode())
+    log_path.write_text("fake log\n", encoding="utf-8")
+    disassembly_path.write_text("fake disassembly\n", encoding="utf-8")
+    object_hash = digest(object_path)
+    if mode == "bad-object-hash" and index == len(cells) - 1:
+        object_hash = "f" * 64
+    rows.append({
+        "cell": cell,
+        "cpu": cpu,
+        "model": model,
+        "optimization": optimization,
+        "debug": debug,
+        "format": object_format,
+        "float_mode": float_mode,
+        "status": "passed",
+        "object_format": "elf32-ia16" if object_format == "elf" else "omf-i86",
+        "bytes": object_path.stat().st_size,
+        "sha256": object_hash,
+        "seconds": 0.001,
+        "log": str(log_path),
+        "reason": "",
+    })
+
+summary = {"total": len(rows), "passed": len(rows), "failed": 0}
 (args.out / "summary.json").write_text(
     json.dumps(summary) + "\n", encoding="utf-8"
 )
 (args.out / "failures.json").write_text("[]\n", encoding="utf-8")
 with (args.out / "manifest.tsv").open("w", encoding="utf-8", newline="") as stream:
-    writer = csv.DictWriter(stream, fieldnames=("cell", "status"), delimiter="\t")
+    writer = csv.DictWriter(stream, fieldnames=fieldnames, delimiter="\t")
     writer.writeheader()
-    for index in range(total):
-        writer.writerow({"cell": f"cell-{index}", "status": "passed"})
+    writer.writerows(rows)
 '''
             ),
             encoding="utf-8",
