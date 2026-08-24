@@ -1,7 +1,9 @@
 /*
- * Bootstrap linker script for a single-segment classic 68K Macintosh
- * application.  The resulting ELF file is an inspectable intermediate; run
- * llvm-mac68k-pack to serialize .mac68k.code as CODE 0/CODE 1 resources.
+ * Single-segment classic 68K Macintosh runtime image.
+ *
+ * The ELF executable is linked at VMA zero and remains an inspectable
+ * intermediate. llvm-mac68k-pack prepends a runtime header, records every
+ * internal R_68K_32 relocation, and serializes the image as CODE 0/CODE 1.
  */
 OUTPUT_FORMAT("elf32-m68k")
 OUTPUT_ARCH(m68k)
@@ -11,36 +13,57 @@ SECTIONS
 {
   . = 0;
 
-  .mac68k.code : ALIGN(2)
+  .mac68k.image : ALIGN(2)
   {
-    __mac68k_code_start = .;
+    __mac68k_image_start = .;
     KEEP(*(.mac68k.start))
     *(.text .text.*)
+
+    . = ALIGN(4);
     *(.rodata .rodata.*)
     *(.const .const.*)
-    __mac68k_code_end = .;
-  }
 
-  /*
-   * The bootstrap ABI deliberately has no A5 global-data world.  Collect every
-   * construct that would need one and fail the link instead of producing a
-   * subtly non-relocatable CODE resource.
-   */
-  .mac68k.unsupported (NOLOAD) : ALIGN(2)
-  {
+    . = ALIGN(4);
+    __mac68k_preinit_array_start = .;
+    KEEP(*(.preinit_array .preinit_array.*))
+    __mac68k_preinit_array_end = .;
+
+    __mac68k_init_array_start = .;
+    KEEP(*(.init_array .init_array.*))
+    __mac68k_init_array_end = .;
+
+    __mac68k_fini_array_start = .;
+    KEEP(*(.fini_array .fini_array.*))
+    __mac68k_fini_array_end = .;
+
+    . = ALIGN(4);
+    __mac68k_data_start = .;
     *(.data .data.*)
     *(.sdata .sdata.*)
+    *(.data.rel.ro .data.rel.ro.*)
+    __mac68k_data_end = .;
+
+    . = ALIGN(4);
+    __mac68k_bss_start = .;
     *(.bss .bss.*)
     *(.sbss .sbss.*)
     *(COMMON)
+    __mac68k_bss_end = .;
+
+    . = ALIGN(2);
+    __mac68k_image_end = .;
+  }
+
+  /* These require ABI or loader machinery that the single-image runtime does
+   * not yet implement. Fail the link instead of silently emitting a bad app. */
+  .mac68k.unsupported (NOLOAD) : ALIGN(2)
+  {
     *(.got .got.* .got.plt)
     *(.plt .plt.* .iplt .iplt.*)
-    *(.data.rel.ro .data.rel.ro.*)
-    *(.init_array .init_array.*)
-    *(.fini_array .fini_array.*)
-    *(.preinit_array .preinit_array.*)
     *(.tdata .tdata.*)
     *(.tbss .tbss.*)
+    *(.ctors .ctors.*)
+    *(.dtors .dtors.*)
   }
 
   /DISCARD/ :
@@ -49,17 +72,18 @@ SECTIONS
     *(.note .note.*)
     *(.eh_frame .eh_frame_hdr)
     *(.gcc_except_table .gcc_except_table.*)
+    *(.jcr)
     *(.llvm_addrsig)
     *(.debug .debug_*)
   }
 
-  __mac68k_code_size = SIZEOF(.mac68k.code);
+  __mac68k_image_size = SIZEOF(.mac68k.image);
 
-  ASSERT(DEFINED(_start), "classic Mac bootstrap is missing _start")
+  ASSERT(DEFINED(_start), "classic Mac runtime is missing _start")
   ASSERT(SIZEOF(.mac68k.unsupported) == 0,
-         "classic Mac bootstrap does not yet support writable globals, TLS, constructors, or PLT/GOT sections")
-  ASSERT(SIZEOF(.mac68k.code) > 0,
-         "classic Mac bootstrap produced an empty CODE segment")
-  ASSERT(SIZEOF(.mac68k.code) + 4 <= 0x8000,
-         "classic Mac near-model CODE 1 exceeds 32768 bytes including its segment header")
+         "classic Mac runtime does not support GOT/PLT, TLS, or legacy ctor sections")
+  ASSERT(SIZEOF(.mac68k.image) > 0,
+         "classic Mac runtime produced an empty image")
+  ASSERT(SIZEOF(.mac68k.image) + 24 <= 0x8000,
+         "classic Mac near-model image exceeds the minimum CODE 1 envelope")
 }

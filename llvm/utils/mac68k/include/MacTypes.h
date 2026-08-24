@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // This is intentionally a small clean-room compatibility header, not a copy of
-// Apple's Universal Interfaces.  It defines the stable scalar and geometry
-// types needed by bootstrap code while the complete Toolbox ABI is developed.
+// Apple's Universal Interfaces. It defines stable scalar, string, pointer, and
+// geometry types needed while the complete Toolbox ABI is developed.
 //
 //===----------------------------------------------------------------------===//
 
@@ -34,7 +34,13 @@ typedef SInt32 Size;
 typedef UInt32 OSType;
 
 typedef char *Ptr;
+typedef const char *ConstPtr;
 typedef Ptr *Handle;
+
+typedef UInt8 Str255[256];
+typedef UInt8 *StringPtr;
+typedef const UInt8 *ConstStringPtr;
+typedef ConstStringPtr ConstStr255Param;
 
 typedef struct Point {
   SInt16 v;
@@ -53,11 +59,15 @@ static_assert(sizeof(SInt8) == 1, "classic Mac byte type must be 8 bits");
 static_assert(sizeof(SInt16) == 2, "classic Mac word type must be 16 bits");
 static_assert(sizeof(SInt32) == 4, "classic Mac long type must be 32 bits");
 static_assert(sizeof(void *) == 4, "classic 68K pointers must be 32 bits");
+static_assert(sizeof(Point) == 4, "classic Mac Point layout changed");
+static_assert(sizeof(Rect) == 8, "classic Mac Rect layout changed");
 #else
 _Static_assert(sizeof(SInt8) == 1, "classic Mac byte type must be 8 bits");
 _Static_assert(sizeof(SInt16) == 2, "classic Mac word type must be 16 bits");
 _Static_assert(sizeof(SInt32) == 4, "classic Mac long type must be 32 bits");
 _Static_assert(sizeof(void *) == 4, "classic 68K pointers must be 32 bits");
+_Static_assert(sizeof(Point) == 4, "classic Mac Point layout changed");
+_Static_assert(sizeof(Rect) == 8, "classic Mac Rect layout changed");
 #endif
 
 #endif
