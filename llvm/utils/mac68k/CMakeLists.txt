@@ -6,7 +6,10 @@
 #
 # ===----------------------------------------------------------------------===
 
-set(mac68k_runtime_install_dir "${CMAKE_INSTALL_LIBDIR}/llvm/mac68k")
+# Put the SDK beside Clang's built-in headers. This follows CLANG_RESOURCE_DIR,
+# works with lib, lib64, versioned layouts, and relocatable staged installs, and
+# matches the native driver's ResourceDir/mac68k fallback exactly.
+get_clang_resource_dir(mac68k_runtime_install_dir SUBDIR mac68k)
 
 set(mac68k_runtime_files
   crt0.s
@@ -50,8 +53,8 @@ install(
   COMPONENT mac68k-toolchain)
 
 # Also expose relocatable command-line entry points in the installation's bin
-# directory. They locate the runtime from CMAKE_INSTALL_LIBDIR rather than
-# baking the configured prefix into the script, so a staged tree can be moved.
+# directory. They locate the runtime through the installed Clang resource path
+# rather than baking CMAKE_INSTALL_PREFIX into the scripts.
 set(MAC68K_RUNTIME_INSTALL_DIR "${mac68k_runtime_install_dir}")
 
 set(MAC68K_TOOL_MODULE "llvm_mac68k_pack")
