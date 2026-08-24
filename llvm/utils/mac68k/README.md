@@ -1,31 +1,54 @@
 # Classic 68K Macintosh support
 
 This directory provides an end-to-end classic Mac OS path for LLVM's M68k
-backend. LLVM keeps normal big-endian ELF32/M68k objects through compilation and
-static linking, then serializes one movable runtime image into the `CODE`
-resources loaded by the classic Segment Manager.
+backend. LLVM keeps normal big-endian ELF32/M68k objects and deterministic
+archives through compilation and static linking, then serializes one movable
+runtime image into the `CODE` resources loaded by the classic Segment Manager.
 
-This is deliberately **not** a Mach-O target. Classic 68K Mac OS does not load
-Mach-O executables, while retaining ELF until the final packaging step keeps
-LLD, LTO, `llvm-readobj`, `llvm-nm`, and `llvm-objdump` useful.
+This is deliberately **not** a Mach-O target. Classic 68K Segment Manager
+applications are resource-fork executables. Retaining ELF until the final
+packaging step keeps LLD, LTO, `llvm-ar`, `llvm-readobj`, `llvm-nm`, and
+`llvm-objdump` useful without putting an ELF parser on the old Macintosh.
 
-## Native Clang target
+See [FORMATS.md](FORMATS.md) for the object, executable, resource, container,
+and compatibility-format boundary.
 
-The in-tree driver recognizes `m68k-apple-classic` and supplies the current
-runtime ABI defaults, headers, linker frontend, and packager:
+## Turnkey in-tree toolchain
+
+A separate repository is not required. The compiler changes, driver, linker
+frontend, startup/runtime sources, clean-room headers, resource-fork tools,
+packager, verifier, tests, and install rules live together in this LLVM tree.
+When Clang is configured with the M68k backend, a normal install includes the
+classic Macintosh payload beneath Clang's resource directory and exposes:
+
+```text
+clang --target=m68k-apple-classic
+mac68k-link
+llvm-mac68k-pack
+llvm-mac68k-verify
+```
+
+Typical configuration and installation:
 
 ```sh
-export MAC68K_RUNTIME_DIR="$PWD/llvm/utils/mac68k"
-export PATH="$PWD/build/bin:$PATH"
+cmake -G Ninja -S llvm -B build \
+  -DLLVM_ENABLE_PROJECTS='clang;lld' \
+  -DLLVM_TARGETS_TO_BUILD='X86' \
+  -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+  -DCMAKE_BUILD_TYPE=Release
+ninja -C build clang ld.lld llvm-ar llvm-mac68k-pack
+cmake --install build --prefix "$HOME/.local"
 
-build/bin/clang \
+"$HOME/.local/bin/clang" \
   --target=m68k-apple-classic \
   hello.c \
   -o Hello.bin
 ```
 
-The source-side `mac68k-clang` command remains available as a compatibility and
-development wrapper around the same ELF-to-resource pipeline.
+For source-tree development, `MAC68K_RUNTIME_DIR` can still point the build-tree
+Clang at `llvm/utils/mac68k`. The source-side `mac68k-clang` wrapper remains a
+compatibility and development frontend around the same ELF-to-resource
+pipeline; it is not required by an installed native target.
 
 ## Output containers
 
@@ -34,14 +57,14 @@ A final link can emit any of three representations:
 | Format | Native Clang option | Wrapper/packer option | Typical use |
 |---|---|---|---|
 | MacBinary III | default | `--mac68k-format macbinary` / `--format macbinary` | Transport through ordinary modern filesystems |
-| AppleSingle v2 | `-Wl,--mac68k-format,applesingle` | `--mac68k-format applesingle` / `--format applesingle` | Standards-based single-file fork and Finder metadata transport |
+| AppleSingle v2 | `-Wl,--mac68k-format,applesingle` | `--mac68k-format applesingle` / `--format applesingle` | Single-file fork and Finder metadata transport |
 | Raw resource fork | `-Wl,--mac68k-format,resource-fork` | `--mac68k-format resource-fork` / `--format resource-fork` | Disk-image and resource-editing tools that accept a fork directly |
 
 Examples:
 
 ```sh
 # Native Clang to AppleSingle.
-build/bin/clang \
+clang \
   --target=m68k-apple-classic \
   -Wl,--mac68k-format,applesingle \
   hello.c \
@@ -54,7 +77,7 @@ llvm/utils/mac68k/mac68k-clang \
   -o Hello.rsrc
 
 # Repackage an inspectable linked ELF image.
-llvm/utils/mac68k/llvm-mac68k-pack \
+llvm-mac68k-pack \
   --format applesingle \
   linked.elf \
   -o Linked.as
@@ -66,6 +89,48 @@ normal driver link reports success.
 
 Set `SOURCE_DATE_EPOCH` for byte-for-byte reproducible MacBinary and AppleSingle
 output.
+
+## Application resources
+
+Menus, icons, dialogs, strings, version records, and private resource types are
+part of the application, not an afterthought. Repeatable resource-fork inputs
+are merged with the linker-generated `CODE 0`, `CODE 1`, and `SIZE -1`
+resources:
+
+```sh
+clang \
+  --target=m68k-apple-classic \
+  -Wl,--mac68k-input-resource-fork,Menus.rsrc \
+  -Wl,--mac68k-input-resource-fork,Icons.rsrc \
+  hello.c \
+  -o Hello.bin
+
+llvm-mac68k-pack \
+  --input-resource-fork Menus.rsrc \
+  --input-resource-fork Icons.rsrc \
+  linked.elf \
+  -o Hello.bin
+```
+
+Resource types, signed IDs, names, attributes, and payloads are preserved.
+Duplicate keys and attempts to replace generated `CODE` or `SIZE` resources are
+errors. This provides a binary resource-input path now; a clean-room
+Rez-compatible source compiler remains a separate milestone.
+
+## Objects and static libraries
+
+Compile-only output is ordinary ELF32/M68k, and `llvm-ar` archives work without
+a target-specific library container:
+
+```sh
+clang --target=m68k-apple-classic -c helper.c -o helper.o
+llvm-ar rcsD libhelper.a helper.o
+clang --target=m68k-apple-classic main.c libhelper.a -o Application.bin
+```
+
+Relocatable partial links remain ELF as well. Historical MPW object-library
+import is an interoperability feature, not a prerequisite for an LLVM-native
+turnkey toolchain.
 
 ## Current runtime contract
 
@@ -89,11 +154,13 @@ The current slice is mechanically checked and intentionally bounded:
 - Clang's freestanding builtin C headers alongside the clean-room Macintosh
   headers;
 - clean-room scalar/string types and a small set of manually bridged Toolbox
-  traps (`SysBeep`, `DebugStr`, `Debugger`, and `ExitToShell`).
+  traps (`SysBeep`, `DebugStr`, `Debugger`, and `ExitToShell`);
+- an initial classic Pascal ABI slice for fixed non-variadic scalar and pointer
+  parameters up to 32 bits, with left-to-right argument order and callee pop.
 
 GOT/PLT code, TLS, exceptions, legacy `.ctors`/`.dtors`, multiple code segments,
-and general Pascal callbacks are rejected or not yet exposed rather than being
-silently approximated.
+Pascal result slots and aggregates, and general callback thunking are rejected
+or not yet exposed rather than being silently approximated.
 
 ## Inspectable intermediates
 
@@ -106,9 +173,9 @@ llvm/utils/mac68k/mac68k-clang \
   runtime.c \
   -o Runtime.bin
 
-build/bin/llvm-readobj --sections --relocations --symbols Runtime.elf
-build/bin/llvm-objdump -d Runtime.elf
-llvm/utils/mac68k/llvm-mac68k-verify Runtime.bin
+llvm-readobj --sections --relocations --symbols Runtime.elf
+llvm-objdump -d Runtime.elf
+llvm-mac68k-verify Runtime.bin
 ```
 
 ## Runtime image format
@@ -135,11 +202,14 @@ small load-time rebase table.
 
 ## Next compiler-facing milestones
 
-1. Add an explicit classic Pascal calling convention and callback thunks.
-2. Add far-model and multi-segment `CODE` generation with cross-segment jump
+1. Add far-model and multi-segment `CODE` generation with cross-segment jump
    table entries.
-3. Grow clean-room Toolbox headers and libraries around tested trap glue.
-4. Add compiler-rt coverage for 64-bit integer and soft-float operations, then a
+2. Add a clean-room Rez-compatible resource compiler and decompiler.
+3. Complete Pascal result slots, aggregates, procedure pointers, callbacks, and
+   Toolbox ABI bridges.
+4. Grow clean-room Toolbox headers and libraries around tested trap glue.
+5. Add compiler-rt coverage for 64-bit integer and soft-float operations, then a
    small libc/libc++ profile.
-5. Launch generated applications in automated System 6 and System 7 emulator
-   tests and on physical 68000 hardware.
+6. Add HFS deployment images and automated System 6/System 7 launch tests.
+7. Add optional MPW-object import, AppleDouble/BinHex transport, and a distinct
+   later CFM-68K/PEF target where useful.
