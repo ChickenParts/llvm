@@ -22,6 +22,7 @@ from mac68k_common import (
     _JUMP_TABLE_ENTRY_SIZE,
     _JUMP_TABLE_OFFSET,
     _MACBINARY_BLOCK_SIZE,
+    _MACBINARY_II_VERSION,
     _MACBINARY_MIN_VERSION,
     _MACBINARY_VERSION,
     _MAC_EPOCH,
@@ -297,6 +298,7 @@ def build_macbinary(
     creator: str = "LLVM",
     data_fork: bytes = b"",
     finder_flags: int = 0,
+    version: int = _MACBINARY_VERSION,
     created: _datetime.datetime | None = None,
     modified: _datetime.datetime | None = None,
 ) -> bytes:
@@ -308,6 +310,8 @@ def build_macbinary(
         raise PackError("MacBinary filename must contain 1 to 63 MacRoman bytes")
     if not 0 <= finder_flags <= 0xFFFF:
         raise PackError("Finder flags must fit in an unsigned 16-bit integer")
+    if version not in (_MACBINARY_II_VERSION, _MACBINARY_VERSION):
+        raise PackError(f"unsupported MacBinary output version {version}")
     if len(data_fork) > 0x7FFFFFFF or len(resource_fork) > 0x7FFFFFFF:
         raise PackError("MacBinary fork length exceeds the portable format limit")
 
@@ -320,8 +324,9 @@ def build_macbinary(
     header[101] = finder_flags & 0xFF
     struct.pack_into(">II", header, 83, len(data_fork), len(resource_fork))
     struct.pack_into(">II", header, 91, _mac_time(created), _mac_time(modified))
-    header[102:106] = b"mBIN"
-    header[122] = _MACBINARY_VERSION
+    if version == _MACBINARY_VERSION:
+        header[102:106] = b"mBIN"
+    header[122] = version
     header[123] = _MACBINARY_MIN_VERSION
     struct.pack_into(">H", header, 124, macbinary_crc(header[:124]))
 
