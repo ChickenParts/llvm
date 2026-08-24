@@ -2,6 +2,18 @@ create_subdirectory_options(CLANG TOOL)
 
 add_clang_subdirectory(diagtool)
 add_clang_subdirectory(driver)
+
+# A Clang build with the experimental M68k backend should install everything
+# needed by --target=m68k-apple-classic. Keeping this in the monorepo makes a
+# normal CMake install a complete cross-toolchain rather than requiring a
+# separately versioned SDK bundle.
+if("M68k" IN_LIST LLVM_TARGETS_TO_BUILD OR
+   "M68k" IN_LIST LLVM_EXPERIMENTAL_TARGETS_TO_BUILD)
+  add_subdirectory(
+    "${LLVM_MAIN_SRC_DIR}/utils/mac68k"
+    "${CMAKE_CURRENT_BINARY_DIR}/mac68k")
+endif()
+
 if(CLANG_ENABLE_CIR)
   add_clang_subdirectory(cir-opt)
   add_clang_subdirectory(cir-translate)
