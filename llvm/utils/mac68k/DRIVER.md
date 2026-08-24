@@ -21,6 +21,10 @@ arguments:
 
 ```sh
 clang --target=m68k-apple-classic \
+  -Wl,--mac68k-format,macbinary2 \
+  hello.c -o Hello-II.bin
+
+clang --target=m68k-apple-classic \
   -Wl,--mac68k-format,applesingle \
   hello.c -o Hello.as
 
@@ -29,7 +33,8 @@ clang --target=m68k-apple-classic \
   hello.c -o Hello.rsrc
 ```
 
-MacBinary III remains the default.
+MacBinary III remains the default; MacBinary II is an explicit compatibility
+choice for older transfer tools.
 
 Resource forks can be merged at the same final-link boundary:
 
@@ -72,6 +77,7 @@ same ABI and ELF-to-resource pipeline:
 
 ```sh
 mac68k-clang hello.c -o Hello.bin
+mac68k-clang --mac68k-format macbinary2 hello.c -o Hello-II.bin
 mac68k-clang --mac68k-format applesingle hello.c -o Hello.as
 mac68k-clang --mac68k-format resource-fork hello.c -o Hello.rsrc
 mac68k-clang --mac68k-input-resource-fork Menus.rsrc hello.c -o Hello.bin
@@ -93,7 +99,7 @@ Namespaced wrapper output controls:
 ```text
 --mac68k-name NAME
 --mac68k-creator FOURCC
---mac68k-format {macbinary,applesingle,resource-fork}
+--mac68k-format {macbinary,macbinary2,applesingle,resource-fork}
 --mac68k-input-resource-fork PATH   (repeatable input)
 --mac68k-resource-fork PATH         (final merged fork output)
 --mac68k-emit-elf PATH
@@ -117,6 +123,7 @@ linker about resource forks.
 ```sh
 clang --target=m68k-apple-classic -c hello.c -o hello.o
 mac68k-link --mac68k-name Hello -o Hello.bin -- hello.o
+mac68k-link --mac68k-format macbinary2 -o Hello-II.bin -- hello.o
 mac68k-link --mac68k-format applesingle -o Hello.as -- hello.o
 mac68k-link \
   --mac68k-input-resource-fork Menus.rsrc \
@@ -147,6 +154,7 @@ The packer converts a linked ELF intermediate into a chosen transport format:
 
 ```sh
 llvm-mac68k-pack --format macbinary linked.elf -o App.bin
+llvm-mac68k-pack --format macbinary2 linked.elf -o App-II.bin
 llvm-mac68k-pack --format applesingle linked.elf -o App.as
 llvm-mac68k-pack --format resource-fork linked.elf -o App.rsrc
 llvm-mac68k-pack \
@@ -155,18 +163,21 @@ llvm-mac68k-pack \
   linked.elf -o App.bin
 ```
 
-The verifier auto-detects all three representations:
+The verifier auto-detects all four representations and reports the MacBinary
+revision where applicable:
 
 ```sh
 llvm-mac68k-verify App.bin
+llvm-mac68k-verify App-II.bin
 llvm-mac68k-verify App.as
 llvm-mac68k-verify App.rsrc
 ```
 
 `--mac68k-resource-fork PATH` or packer's `--resource-fork PATH` retains the
-final merged raw fork. `--mac68k-no-verify` is intended only for packager
-debugging; normal links fail if the generated container, resources, runtime
-header, or rebase table cannot be read back.
+final merged raw fork. `--mac68k-emit-elf PATH` retains the linked ELF staging
+image as the host-side symbols/DWARF sidecar. `--mac68k-no-verify` is intended
+only for packager debugging; normal links fail if the generated container,
+resources, runtime header, or rebase table cannot be read back.
 
 `ld.lld` and Python 3 must be discoverable beside the selected Clang or through
 `PATH`.
