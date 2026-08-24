@@ -1,0 +1,83 @@
+diff --git a/llvm/utils/ia16/_ia16_release_acceptance.py b/llvm/utils/ia16/_ia16_release_acceptance.py
+index 6717e808715b..000000000000 100755
+--- a/llvm/utils/ia16/_ia16_release_acceptance.py
++++ b/llvm/utils/ia16/_ia16_release_acceptance.py
+@@ -218,6 +218,27 @@ class Run(core.Run):
+                 notes.append(f"{name} version provenance is empty")
+         return valid
+ 
++    def _verify_summary_paths(
++        self, summary: dict[str, Any] | None, directory: Path, notes: list[str]
++    ) -> bool:
++        if summary is None:
++            notes.append("matrix summary is missing")
++            return False
++
++        valid = True
++        for field, expected in (
++            ("manifest", directory / "manifest.tsv"),
++            ("failures", directory / "failures.json"),
++            ("provenance", directory / "provenance.json"),
++        ):
++            reported = summary.get(field)
++            if not isinstance(reported, str) or _normalized_path(
++                reported
++            ) != _normalized_path(expected):
++                valid = False
++                notes.append(
++                    f"summary {field} path does not match the matrix output"
++                )
++        return valid
++
+     def _verify_matrix_rows(
+         self, directory: Path, notes: list[str]
+     ) -> bool:
+@@ -379,6 +400,8 @@ class Run(core.Run):
+                 valid = False
+                 notes.append(f"{key}={value!r}, expected integer {expected}")
+ 
++        valid &= self._verify_summary_paths(summary, directory, notes)
++
+         if not provenance or provenance.get("schema") != 3:
+             valid = False
+             notes.append("unsupported or missing matrix provenance schema")
+diff --git a/llvm/utils/ia16/tests/test_matrix_artifact_evidence.py b/llvm/utils/ia16/tests/test_matrix_artifact_evidence.py
+index b10fa23ddbaa..000000000000 100755
+--- a/llvm/utils/ia16/tests/test_matrix_artifact_evidence.py
++++ b/llvm/utils/ia16/tests/test_matrix_artifact_evidence.py
+@@ -169,6 +169,35 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
+             verifier = object.__new__(self.verifier.Run)
+             self.assertTrue(verifier._verify_matrix_rows(output, notes), notes)
+ 
++    def test_verifier_binds_summary_paths_to_matrix_output(self) -> None:
++        with tempfile.TemporaryDirectory() as directory:
++            output = self._create_matrix(Path(directory))
++            summary = json.loads(
++                (output / "summary.json").read_text(encoding="utf-8")
++            )
++            verifier = object.__new__(self.verifier.Run)
++            notes: list[str] = []
++            self.assertTrue(
++                verifier._verify_summary_paths(summary, output, notes), notes
++            )
++
++            for field in ("manifest", "failures", "provenance"):
++                with self.subTest(field=field):
++                    tampered = dict(summary)
++                    tampered[field] = str(output / "logs" / f"forged-{field}")
++                    notes = []
++                    self.assertFalse(
++                        verifier._verify_summary_paths(tampered, output, notes),
++                        notes,
++                    )
++                    self.assertTrue(
++                        any(
++                            f"summary {field} path does not match" in note
++                            for note in notes
++                        ),
++                        notes,
++                    )
++
+     def test_verifier_binds_llvm_mc_to_the_selected_build(self) -> None:
+         with tempfile.TemporaryDirectory() as directory:
+             output = self._create_matrix(Path(directory))
