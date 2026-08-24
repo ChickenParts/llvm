@@ -125,6 +125,8 @@ void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
     // not the Darwin/Mach-O ABI. These spellings cover the conventional
     // Macintosh compiler macro and an explicit, unambiguous modern spelling.
     Builder.defineMacro("__APPLE__", "1");
+    Builder.defineMacro("__MACOS__", "1");
+    Builder.defineMacro("__MAC_OS_CLASSIC__", "1");
     Builder.defineMacro("macintosh", "1");
     Builder.defineMacro("__macintosh", "1");
     Builder.defineMacro("__macintosh__", "1");
