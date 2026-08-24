@@ -36,7 +36,7 @@ cmake -G Ninja -S llvm -B build \
   -DLLVM_TARGETS_TO_BUILD='X86' \
   -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
   -DCMAKE_BUILD_TYPE=Release
-ninja -C build clang ld.lld llvm-ar llvm-mac68k-pack
+ninja -C build clang ld.lld llvm-ar mac68k-toolchain
 cmake --install build --prefix "$HOME/.local"
 
 "$HOME/.local/bin/clang" \
@@ -44,6 +44,9 @@ cmake --install build --prefix "$HOME/.local"
   hello.c \
   -o Hello.bin
 ```
+
+`ninja -C build install-mac68k-toolchain` is also available for component-only
+installation under the configured prefix.
 
 For source-tree development, `MAC68K_RUNTIME_DIR` can still point the build-tree
 Clang at `llvm/utils/mac68k`. The source-side `mac68k-clang` wrapper remains a
