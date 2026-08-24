@@ -11,6 +11,8 @@
 ; which broke ChickenDOS's `g_state.initialized != 1` check and looked
 ; like the C runtime ignored mem_init.
 
+; RUN: llc -mtriple=ia16-pc-msdos -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=generic -O2 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O0 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 -verify-machineinstrs < %s | FileCheck %s
 
