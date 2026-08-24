@@ -28,6 +28,7 @@ enum class X86IA16CPUFloor : unsigned {
   I80386,
   I80486,
   Post80486,
+  InvalidSpecialRegister,
 };
 
 inline bool isX86IA16TwoByte286Opcode(unsigned BaseOpcode, unsigned Form) {
@@ -112,6 +113,47 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
       (OpMap != X86II::OB && OpMap != X86II::TB))
     return X86IA16CPUFloor::Post80486;
 
+  // The register classes shared with modern X86 contain architectural holes
+  // and 64-bit-only register numbers. IA-16 can access CR0/CR2/CR3 and DR0-DR7
+  // on a 386 or 486. DR4 and DR5 retain their historical aliases. CR4 first
+  // appeared with the Pentium, while all other listed CR/DR numbers are not
+  // defined for the supported IA-16 CPU range.
+  for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
+    const MCOperand &Operand = Inst.getOperand(I);
+    if (!Operand.isReg())
+      continue;
+    const MCRegister Reg = Operand.getReg();
+
+    if (X86MCRegisterClasses[X86::CONTROL_REGRegClassID].contains(Reg)) {
+      switch (Reg.id()) {
+      case X86::CR0:
+      case X86::CR2:
+      case X86::CR3:
+        break;
+      case X86::CR4:
+        return X86IA16CPUFloor::Post80486;
+      default:
+        return X86IA16CPUFloor::InvalidSpecialRegister;
+      }
+    }
+
+    if (X86MCRegisterClasses[X86::DEBUG_REGRegClassID].contains(Reg)) {
+      switch (Reg.id()) {
+      case X86::DR0:
+      case X86::DR1:
+      case X86::DR2:
+      case X86::DR3:
+      case X86::DR4:
+      case X86::DR5:
+      case X86::DR6:
+      case X86::DR7:
+        break;
+      default:
+        return X86IA16CPUFloor::InvalidSpecialRegister;
+      }
+    }
+  }
+
   // The 486 extended the 0F map with cache and page invalidation plus atomic
   // read-modify-write and byte-swap instructions. Check these before the
   // 386 allowlist because BSWAP32 also selects 32-bit operand state.
@@ -123,12 +165,6 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
        BaseOpcode == 0xc0 || BaseOpcode == 0xc1 ||
        (BaseOpcode >= 0xc8 && BaseOpcode <= 0xcf)))
     return X86IA16CPUFloor::I80486;
-
-  // CR4 was introduced with the 486. Its MOV encodings use ordinary 32-bit
-  // operands and would otherwise look like the 386 control-register family.
-  for (unsigned I = 0; I != Inst.getNumOperands(); ++I)
-    if (Inst.getOperand(I).isReg() && Inst.getOperand(I).getReg() == X86::CR4)
-      return X86IA16CPUFloor::I80486;
 
   if (OpMap == X86II::TB) {
     if (isX86IA16TwoByte286Opcode(BaseOpcode, Form))
@@ -217,6 +253,7 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
     // alias before enforcing this otherwise featureless generation boundary.
     return X86::canonicalizeIA16CPUName(STI.getCPU()) == "i486";
   case X86IA16CPUFloor::Post80486:
+  case X86IA16CPUFloor::InvalidSpecialRegister:
     return false;
   }
   llvm_unreachable("unknown IA-16 CPU floor");
@@ -236,6 +273,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "80486 or later";
   case X86IA16CPUFloor::Post80486:
     return "a processor newer than 80486";
+  case X86IA16CPUFloor::InvalidSpecialRegister:
+    return "a defined IA-16 control or debug register";
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
