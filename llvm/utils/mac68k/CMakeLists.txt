@@ -25,6 +25,7 @@ set(mac68k_runtime_files
   mac68k_verify.py
   mac68k_link.py
   DRIVER.md
+  FORMATS.md
   INSTALL.md
   README.md
   )
