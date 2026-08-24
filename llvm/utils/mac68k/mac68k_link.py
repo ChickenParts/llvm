@@ -48,6 +48,7 @@ _RUNTIME_FILES = (
     "cxxabi.c",
     "mac68k.ld",
     "mac68k_applesingle.py",
+    "mac68k_resources.py",
     "llvm_mac68k_pack.py",
     "mac68k_verify.py",
 )
@@ -223,6 +224,7 @@ _FRONTEND_VALUE_OPTIONS = {
     "--mac68k-name",
     "--mac68k-creator",
     "--mac68k-format",
+    "--mac68k-input-resource-fork",
     "--mac68k-resource-fork",
     "--mac68k-emit-elf",
     "--mac68k-preferred-size",
@@ -372,10 +374,12 @@ def _package(
     preferred_size: int,
     minimum_size: int,
     size_flags: int,
+    input_resource_forks: Sequence[pathlib.Path],
     resource_fork_path: pathlib.Path | None,
 ) -> None:
     timestamp = pack.source_date_epoch()
     elf = pack.ELF32M68k.read(elf_path)
+    imported = tuple(path.read_bytes() for path in input_resource_forks)
     resource_fork, macbinary = pack.package_elf(
         elf,
         name=name,
@@ -383,6 +387,7 @@ def _package(
         preferred_size=preferred_size,
         minimum_size=minimum_size,
         size_flags=size_flags,
+        resource_forks=imported,
         timestamp=timestamp,
     )
     container = pack.build_container(
@@ -422,6 +427,14 @@ def _parser() -> argparse.ArgumentParser:
         "--mac68k-format",
         choices=pack._CONTAINER_FORMATS,
         default="macbinary",
+    )
+    parser.add_argument(
+        "--mac68k-input-resource-fork",
+        action="append",
+        default=[],
+        type=pathlib.Path,
+        metavar="PATH",
+        help="merge all resources from PATH; may be repeated",
     )
     parser.add_argument("--mac68k-resource-fork", type=pathlib.Path)
     parser.add_argument("--mac68k-emit-elf", type=pathlib.Path)
@@ -496,6 +509,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             preferred_size=options.mac68k_preferred_size,
             minimum_size=options.mac68k_minimum_size,
             size_flags=options.mac68k_size_flags,
+            input_resource_forks=options.mac68k_input_resource_fork,
             resource_fork_path=options.mac68k_resource_fork,
         )
 
