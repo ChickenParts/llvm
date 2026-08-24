@@ -19,6 +19,7 @@ from mac68k_common import (
     _JUMP_TABLE_ENTRY_SIZE,
     _JUMP_TABLE_OFFSET,
     _NEAR_CODE_LIMIT,
+    _RUNTIME_HEADER_SIZE,
     _SEGMENT_HEADER_SIZE,
 )
 
@@ -31,6 +32,23 @@ from mac68k_formats import Resource
 from mac68k_resources import parse_resource_fork
 from mac68k_segment_elf import LinkedSegment, ResolvedExport
 from mac68k_segment_manifest import _validate_jump_table_capacity
+
+
+def _resident_routine_bounds(
+    main_payload: bytes, entry_count: int
+) -> tuple[int, int]:
+    """Return the valid CODE 1 routine interval, excluding runtime metadata."""
+
+    from mac68k_verify import verify_runtime
+
+    image_size, _relocation_count = verify_runtime(
+        struct.pack(">HH", 0, entry_count) + main_payload,
+        expected_entry_count=entry_count,
+    )
+    return (
+        _SEGMENT_HEADER_SIZE + _RUNTIME_HEADER_SIZE,
+        _SEGMENT_HEADER_SIZE + image_size,
+    )
 
 
 def build_segmented_code_resources(
@@ -87,6 +105,20 @@ def build_segmented_code_resources(
         len(segment.exports) for segment in linked
     )
     _validate_jump_table_capacity(entry_count)
+
+    resident_start, resident_end = _resident_routine_bounds(
+        main_payload, len(main_offsets)
+    )
+    for index, routine_offset in enumerate(main_offsets):
+        if not resident_start <= routine_offset < resident_end:
+            description = (
+                "launch entry"
+                if index == 0
+                else f"resident export {resident[index - 1].name!r}"
+            )
+            raise PackError(
+                f"CODE 1 {description} does not point into the runtime image"
+            )
 
     jump_table = bytearray()
     code_resources: list[Resource] = []
@@ -183,15 +215,18 @@ def verify_segmented_resource_fork(
     if len(code_one.data) < _SEGMENT_HEADER_SIZE:
         raise PackError("CODE 1 is truncated")
 
-    # Reuse the original runtime-image verifier, but normalize only the
-    # Segment Manager count field for that call. The segmented checks below
-    # independently validate CODE 1's real first-entry offset and count.
-    try:
-        from mac68k_verify import verify_runtime
-    except ImportError:
-        verify_runtime = None
-    if verify_runtime is not None:
-        verify_runtime(struct.pack(">HH", 0, 1) + code_one.data[4:])
+    resident_first, resident_count = struct.unpack_from(">HH", code_one.data)
+    if resident_first != 0 or resident_count == 0:
+        raise PackError("CODE 1 has an invalid Segment Manager header")
+
+    from mac68k_verify import verify_runtime
+
+    image_size, _relocation_count = verify_runtime(
+        code_one.data,
+        expected_entry_count=resident_count,
+    )
+    resident_start = _SEGMENT_HEADER_SIZE + _RUNTIME_HEADER_SIZE
+    resident_end = _SEGMENT_HEADER_SIZE + image_size
 
     if len(code_zero.data) < 16:
         raise PackError("CODE 0 is truncated")
@@ -272,6 +307,13 @@ def verify_segmented_resource_fork(
             if routine_offset & 1:
                 raise PackError(
                     f"jump-table entry {index} is not word aligned"
+                )
+            if segment_id == 1 and not (
+                resident_start <= routine_offset < resident_end
+            ):
+                raise PackError(
+                    f"jump-table entry {index} points into CODE 1 runtime "
+                    "metadata instead of the linked image"
                 )
 
     referenced = set(entries_by_segment)
