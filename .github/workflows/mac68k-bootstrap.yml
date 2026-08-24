@@ -11,6 +11,7 @@ on:
       - 'lld/ELF/**'
       - 'lld/test/ELF/m68k-relocations.s'
       - 'llvm/lib/Target/M68k/**'
+      - 'llvm/test/CodeGen/M68k/**'
       - 'llvm/test/tools/llvm-mac68k-pack/**'
       - 'llvm/utils/mac68k/**'
   workflow_dispatch:
@@ -43,9 +44,9 @@ jobs:
       - name: Build required tools
         run: |
           ninja -C build \
-            clang ld.lld llvm-mc llvm-nm llvm-readobj llvm-objdump llvm-lit FileCheck
+            clang ld.lld llc llvm-mc llvm-nm llvm-readobj llvm-objdump llvm-lit FileCheck
 
-      - name: Run focused unit, driver, header, and linker tests
+      - name: Run focused unit, driver, ABI, header, and linker tests
         env:
           MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
         run: |
@@ -53,6 +54,8 @@ jobs:
             clang/test/Preprocessor/init-m68k-classic.c \
             clang/test/Driver/m68k-classic.c \
             lld/test/ELF/m68k-relocations.s \
+            llvm/test/CodeGen/M68k/CConv/classic-pascal.ll \
+            llvm/test/CodeGen/M68k/CConv/classic-pascal-errors.ll \
             llvm/test/tools/llvm-mac68k-pack/python-unit.test \
             llvm/test/tools/llvm-mac68k-pack/header-syntax.test
 
