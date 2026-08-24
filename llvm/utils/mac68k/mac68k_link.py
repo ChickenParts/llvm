@@ -9,16 +9,15 @@
 
 """GNU-linker-compatible frontend for classic Macintosh 68K applications.
 
-Clang's driver invokes this program as its linker for the experimental
-``m68k-apple-classic`` target. The program keeps ELF32/M68k as the inspectable
-link-time format, adds the freestanding runtime, asks LLD to retain static
-relocations, and serializes the result into a transport-safe classic Mac
-application container.
+Clang invokes this program as the linker for the experimental
+``m68k-apple-classic`` target. The frontend keeps ELF32/M68k as the
+inspectable link-time format, adds the freestanding runtime, retains static
+relocations, and serializes the result as a classic Macintosh application.
 
-The command also has an explicit interface for tests and standalone use. GNU
-linker arguments are accepted after ``--``; when invoked by Clang, ordinary
-linker arguments can be supplied directly. LLVM-style ``@response`` files are
-expanded recursively before the frontend parses its own options.
+A versioned segment manifest may additionally turn separately linked ELF
+images into near-model ``CODE`` resources. In that mode this frontend creates
+resident A5 jump-table veneers, links the resident ``CODE 1`` image, repacks it
+with the extension segments, and verifies the complete application.
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
+from typing import Any
 
 import llvm_mac68k_pack as pack
 import mac68k_verify as verify
@@ -47,10 +47,16 @@ _RUNTIME_FILES = (
     "runtime.s",
     "cxxabi.c",
     "mac68k.ld",
+    "mac68k-segment.ld",
     "mac68k_applesingle.py",
     "mac68k_resources.py",
     "llvm_mac68k_pack.py",
     "mac68k_verify.py",
+    "mac68k_verify_dispatch.py",
+    "mac68k_segment_manifest.py",
+    "mac68k_segment_elf.py",
+    "mac68k_segment_code.py",
+    "mac68k_segment_container.py",
 )
 _PREBUILT_RUNTIME_OBJECTS = ("crt0.o", "runtime.o", "cxxabi.o")
 
@@ -228,6 +234,7 @@ _FRONTEND_VALUE_OPTIONS = {
     "--mac68k-input-resource-fork",
     "--mac68k-resource-fork",
     "--mac68k-emit-elf",
+    "--mac68k-segment-manifest",
     "--mac68k-preferred-size",
     "--mac68k-minimum-size",
     "--mac68k-size-flags",
@@ -239,13 +246,7 @@ _FRONTEND_FLAG_OPTIONS = {
 
 
 def _hoist_frontend_options(arguments: Sequence[str]) -> list[str]:
-    """Move namespaced frontend options found after ``--`` before it.
-
-    Clang places ``-Wl,`` arguments after the delimiter that separates this
-    frontend's own command line from normal linker inputs. Only the explicitly
-    namespaced ``--mac68k-*`` options are hoisted; every other linker argument
-    remains after ``--`` in its original order.
-    """
+    """Move namespaced frontend options found after ``--`` before it."""
 
     values = list(arguments)
     try:
@@ -283,7 +284,7 @@ def _hoist_frontend_options(arguments: Sequence[str]) -> list[str]:
 
 
 def _split_output(arguments: Sequence[str]) -> tuple[pathlib.Path | None, list[str]]:
-    """Remove GNU ``-o`` forms and return their last value plus the other args."""
+    """Remove GNU ``-o`` forms and return their last value plus other args."""
 
     output: pathlib.Path | None = None
     result: list[str] = []
@@ -308,12 +309,11 @@ def _split_output(arguments: Sequence[str]) -> tuple[pathlib.Path | None, list[s
 def _strip_driver_only(arguments: Sequence[str]) -> list[str]:
     """Drop flags understood by this frontend rather than by LLD."""
 
-    result: list[str] = []
-    for argument in arguments:
-        if argument.startswith("--sysroot="):
-            continue
-        result.append(argument)
-    return result
+    return [
+        argument
+        for argument in arguments
+        if not argument.startswith("--sysroot=")
+    ]
 
 
 def _compile_runtime(
@@ -359,7 +359,11 @@ def _runtime_objects(
             )
         return objects
     if any(existing):
-        missing = [str(path) for path, present in zip(objects, existing) if not present]
+        missing = [
+            str(path)
+            for path, present in zip(objects, existing)
+            if not present
+        ]
         raise LinkError(
             "partial prebuilt classic Mac runtime; missing " + ", ".join(missing)
         )
@@ -369,6 +373,40 @@ def _runtime_objects(
         temporary=temporary,
         echo=echo,
     )
+
+
+def _load_segment_manifest(path: pathlib.Path) -> Any:
+    from mac68k_segment_manifest import load_manifest
+
+    return load_manifest(path)
+
+
+def _compile_segment_stubs(
+    *,
+    clang: str,
+    manifest: Any,
+    temporary: pathlib.Path,
+    echo: bool,
+) -> pathlib.Path:
+    """Generate and assemble resident A5 veneers for manifest exports."""
+
+    from mac68k_segment_manifest import generate_stub_assembly
+
+    source = temporary / "mac68k-segment-stubs.s"
+    output = temporary / "mac68k-segment-stubs.o"
+    source.write_text(generate_stub_assembly(manifest), encoding="utf-8")
+    _run(
+        [
+            clang,
+            *_COMPILE_DEFAULTS,
+            "-c",
+            str(source),
+            "-o",
+            str(output),
+        ],
+        echo=echo,
+    )
+    return output
 
 
 def _link_elf(
@@ -407,7 +445,10 @@ def _package(
     size_flags: int,
     input_resource_forks: Sequence[pathlib.Path],
     resource_fork_path: pathlib.Path | None,
-) -> None:
+    segment_manifest: Any | None = None,
+) -> tuple[int, int] | None:
+    """Package one resident ELF, optionally adding manifest CODE segments."""
+
     timestamp = pack.source_date_epoch()
     elf = pack.ELF32M68k.read(elf_path)
     imported = tuple(path.read_bytes() for path in input_resource_forks)
@@ -421,26 +462,58 @@ def _package(
         resource_forks=imported,
         timestamp=timestamp,
     )
-    container = pack.build_container(
-        resource_fork,
-        macbinary,
-        container_format=container_format,
-        name=name,
-        creator=creator,
-        timestamp=timestamp,
-    )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(container)
+
+    if segment_manifest is None:
+        container = pack.build_container(
+            resource_fork,
+            macbinary,
+            container_format=container_format,
+            name=name,
+            creator=creator,
+            timestamp=timestamp,
+        )
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(container)
+        final_resource_fork = resource_fork
+        result = None
+    else:
+        from mac68k_segment_code import verify_segmented_resource_fork
+        from mac68k_segment_container import (
+            ContainerImage,
+            repack_application,
+            write_container,
+        )
+
+        base = ContainerImage(
+            resource_fork=resource_fork,
+            name=name,
+            creator=creator,
+            container_format="resource-fork",
+        )
+        final_resource_fork, _linked = repack_application(
+            base,
+            segment_manifest,
+        )
+        result = verify_segmented_resource_fork(final_resource_fork)
+        write_container(
+            output,
+            final_resource_fork,
+            container_format=container_format,
+            name=name,
+            creator=creator,
+        )
+
     if resource_fork_path is not None:
         resource_fork_path.parent.mkdir(parents=True, exist_ok=True)
-        resource_fork_path.write_bytes(resource_fork)
+        resource_fork_path.write_bytes(final_resource_fork)
+    return result
 
 
 def _int_argument(text: str) -> int:
     try:
         return int(text, 0)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"invalid integer: {text!r}") from exc
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"invalid integer: {text!r}") from error
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -469,6 +542,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--mac68k-resource-fork", type=pathlib.Path)
     parser.add_argument("--mac68k-emit-elf", type=pathlib.Path)
+    parser.add_argument("--mac68k-segment-manifest", type=pathlib.Path)
     parser.add_argument(
         "--mac68k-preferred-size", type=_int_argument, default=512 * 1024
     )
@@ -492,16 +566,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         linker_args.pop(0)
 
     embedded_output, linker_args = _split_output(linker_args)
-    output = options.output or embedded_output
-    if output is None:
-        output = pathlib.Path("a.out")
+    output = options.output or embedded_output or pathlib.Path("a.out")
 
     clang = _find_tool(options.clang, "MAC68K_CLANG", ("clang",))
     linker = _find_tool(options.linker, "MAC68K_LD_LLD", ("ld.lld", "lld"))
     runtime = options.mac68k_runtime_dir or _runtime_dir(pathlib.Path(__file__))
     runtime = runtime.resolve()
 
+    manifest = None
+    if options.mac68k_segment_manifest is not None:
+        manifest = _load_segment_manifest(options.mac68k_segment_manifest)
+
     if "-r" in linker_args or "--relocatable" in linker_args:
+        if manifest is not None:
+            raise LinkError(
+                "--mac68k-segment-manifest is incompatible with relocatable links"
+            )
         _run(
             [linker, *linker_args, "-o", str(output)],
             echo=options.mac68k_print_commands,
@@ -518,11 +598,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             temporary=temporary,
             echo=options.mac68k_print_commands,
         )
+
+        resident_arguments = list(linker_args)
+        if manifest is not None:
+            resident_arguments.append(
+                str(
+                    _compile_segment_stubs(
+                        clang=clang,
+                        manifest=manifest,
+                        temporary=temporary,
+                        echo=options.mac68k_print_commands,
+                    )
+                )
+            )
+
         _link_elf(
             linker=linker,
             runtime=runtime,
             runtime_objects=runtime_objects,
-            user_arguments=linker_args,
+            user_arguments=resident_arguments,
             output=elf_path,
             echo=options.mac68k_print_commands,
         )
@@ -542,10 +636,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             size_flags=options.mac68k_size_flags,
             input_resource_forks=options.mac68k_input_resource_fork,
             resource_fork_path=options.mac68k_resource_fork,
+            segment_manifest=manifest,
         )
 
     if not options.mac68k_no_verify:
-        print(verify.verify(output))
+        if manifest is None:
+            message = verify.verify(output)
+        else:
+            from mac68k_verify_dispatch import verify as verify_application
+
+            message = verify_application(output)
+        print(message)
     return 0
 
 
