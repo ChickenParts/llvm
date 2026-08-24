@@ -3,6 +3,7 @@ name: Classic Mac 68K runtime image
 on:
   push:
     branches:
+      - feature/mac68k-bootstrap
       - feature/mac68k-runtime-image
     paths:
       - '.github/workflows/mac68k-bootstrap.yml'
@@ -64,10 +65,12 @@ jobs:
           MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
           SOURCE_DATE_EPOCH: '946684800'
         run: |
+          set -euo pipefail
           export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
           chmod +x llvm/utils/mac68k/mac68k-clang
           mkdir -p mac68k-smoke
           llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name Runtime \
             --mac68k-print-commands \
             --mac68k-resource-fork mac68k-smoke/Runtime.rsrc \
             --mac68k-emit-elf mac68k-smoke/Runtime.elf \
@@ -98,8 +101,10 @@ jobs:
           MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
           SOURCE_DATE_EPOCH: '946684800'
         run: |
+          set -euo pipefail
           export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
           llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name CxxLifetime \
             --mac68k-resource-fork mac68k-smoke/CxxLifetime.rsrc \
             --mac68k-emit-elf mac68k-smoke/CxxLifetime.elf \
             llvm/utils/mac68k/examples/cxx-lifetime.cpp \
@@ -125,8 +130,10 @@ jobs:
           MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
           SOURCE_DATE_EPOCH: '946684800'
         run: |
+          set -euo pipefail
           export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
           llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name Runtime \
             llvm/utils/mac68k/examples/runtime.c \
             -o mac68k-smoke/Runtime-2.bin
           cmp mac68k-smoke/Runtime.bin mac68k-smoke/Runtime-2.bin
