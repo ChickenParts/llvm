@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+# ===----------------------------------------------------------------------===
+#
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#
+# ===----------------------------------------------------------------------===
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+MODULE_PATH = pathlib.Path(__file__).resolve().parents[1] / "mac68k_link.py"
+sys.path.insert(0, str(MODULE_PATH.parent))
+
+# The linker frontend imports the packer and verifier at module load time.  The
+# behavioral tests below mock their boundaries, so tiny placeholders are enough
+# when this test is run in isolation.
+for module_name in ("llvm_mac68k_pack", "mac68k_verify"):
+    if module_name not in sys.modules:
+        module = mock.MagicMock()
+        module.PackError = ValueError
+        sys.modules[module_name] = module
+
+SPEC = importlib.util.spec_from_file_location("mac68k_link", MODULE_PATH)
+assert SPEC is not None and SPEC.loader is not None
+link = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(link)
+
+
+class ArgumentTests(unittest.TestCase):
+    def test_split_output_accepts_separate_and_joined_forms(self) -> None:
+        output, arguments = link._split_output(
+            ["one.o", "-o", "first.bin", "two.o", "-osecond.bin", "three.o"]
+        )
+        self.assertEqual(output, pathlib.Path("second.bin"))
+        self.assertEqual(arguments, ["one.o", "two.o", "three.o"])
+
+    def test_split_output_rejects_missing_value(self) -> None:
+        with self.assertRaisesRegex(link.LinkError, "requires an argument"):
+            link._split_output(["input.o", "-o"])
+
+    def test_strip_driver_only_preserves_linker_order(self) -> None:
+        self.assertEqual(
+            link._strip_driver_only(
+                ["one.o", "--sysroot=/unused", "-Llibrary", "-lfoo", "two.o"]
+            ),
+            ["one.o", "-Llibrary", "-lfoo", "two.o"],
+        )
+
+
+class CommandTests(unittest.TestCase):
+    def test_compile_runtime_uses_68000_abi_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            runtime = temporary / "runtime"
+            runtime.mkdir()
+            (runtime / "include").mkdir()
+            for source in ("crt0.s", "runtime.s", "cxxabi.c"):
+                (runtime / source).write_text("\n")
+
+            commands: list[list[str]] = []
+            with mock.patch.object(
+                link,
+                "_run",
+                side_effect=lambda command, *, echo: commands.append(list(command)),
+            ):
+                outputs = link._compile_runtime(
+                    clang="clang-test",
+                    runtime=runtime,
+                    temporary=temporary,
+                    echo=True,
+                )
+
+        self.assertEqual(
+            [path.name for path in outputs], ["crt0.o", "runtime.o", "cxxabi.o"]
+        )
+        self.assertEqual(len(commands), 3)
+        for command in commands:
+            self.assertEqual(command[0], "clang-test")
+            self.assertIn("--target=m68k-unknown-elf", command)
+            self.assertIn("-mcpu=M68000", command)
+            self.assertIn("-ffixed-a4", command)
+            self.assertIn("-ffixed-a5", command)
+            self.assertIn("-fno-pic", command)
+            self.assertIn("-c", command)
+        self.assertIn("-std=c11", commands[-1])
+
+    def test_link_elf_adds_runtime_before_user_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            runtime = temporary / "runtime"
+            runtime.mkdir()
+            command: list[str] = []
+            with mock.patch.object(
+                link, "_run", side_effect=lambda value, *, echo: command.extend(value)
+            ):
+                link._link_elf(
+                    linker="ld.lld-test",
+                    runtime=runtime,
+                    runtime_objects=[temporary / "crt0.o", temporary / "runtime.o"],
+                    user_arguments=["one.o", "--sysroot=/ignored", "two.o"],
+                    output=temporary / "image.elf",
+                    echo=False,
+                )
+
+        self.assertEqual(command[0], "ld.lld-test")
+        self.assertIn("--emit-relocs", command)
+        self.assertIn("--gc-sections", command)
+        self.assertNotIn("--sysroot=/ignored", command)
+        self.assertLess(
+            command.index(str(temporary / "runtime.o")), command.index("one.o")
+        )
+        self.assertEqual(command[-2:], ["-o", str(temporary / "image.elf")])
+
+
+class MainTests(unittest.TestCase):
+    def test_final_link_packages_and_verifies(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            runtime = temporary / "runtime"
+            runtime.mkdir()
+            (runtime / "include").mkdir()
+            for name in link._RUNTIME_FILES:
+                (runtime / name).write_text("\n")
+            output = temporary / "Classic.bin"
+            raw_fork = temporary / "Classic.rsrc"
+            copied_elf = temporary / "Classic.elf"
+
+            def make_elf(**kwargs: object) -> None:
+                pathlib.Path(kwargs["output"]).write_bytes(b"ELF")
+
+            with (
+                mock.patch.object(
+                    link,
+                    "_compile_runtime",
+                    return_value=[temporary / "crt0.o"],
+                ),
+                mock.patch.object(
+                    link, "_link_elf", side_effect=make_elf
+                ) as link_elf,
+                mock.patch.object(link, "_package") as package,
+                mock.patch.object(
+                    link.verify, "verify", return_value="verified"
+                ) as verify,
+            ):
+                result = link.main(
+                    [
+                        "--mac68k-clang",
+                        "clang-test",
+                        "--mac68k-ld-lld",
+                        "ld.lld-test",
+                        "--mac68k-runtime-dir",
+                        str(runtime),
+                        "--mac68k-name",
+                        "Native",
+                        "--mac68k-resource-fork",
+                        str(raw_fork),
+                        "--mac68k-emit-elf",
+                        str(copied_elf),
+                        "-o",
+                        str(output),
+                        "--",
+                        "one.o",
+                        "-Llibrary",
+                        "-lfoo",
+                    ]
+                )
+
+        self.assertEqual(result, 0)
+        link_elf.assert_called_once()
+        self.assertEqual(
+            link_elf.call_args.kwargs["user_arguments"],
+            ["one.o", "-Llibrary", "-lfoo"],
+        )
+        package.assert_called_once()
+        self.assertEqual(package.call_args.kwargs["output"], output.resolve())
+        self.assertEqual(package.call_args.kwargs["name"], "Native")
+        self.assertEqual(package.call_args.kwargs["resource_fork_path"], raw_fork)
+        verify.assert_called_once_with(output.resolve())
+
+    def test_relocatable_link_is_passed_straight_to_lld(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_name:
+            temporary = pathlib.Path(temporary_name)
+            runtime = temporary / "runtime"
+            runtime.mkdir()
+            (runtime / "include").mkdir()
+            for name in link._RUNTIME_FILES:
+                (runtime / name).write_text("\n")
+            output = temporary / "combined.o"
+
+            with mock.patch.object(link, "_run") as run:
+                result = link.main(
+                    [
+                        "--mac68k-clang",
+                        "clang-test",
+                        "--mac68k-ld-lld",
+                        "ld.lld-test",
+                        "--mac68k-runtime-dir",
+                        str(runtime),
+                        "-r",
+                        "one.o",
+                        "two.o",
+                        "-o",
+                        str(output),
+                    ]
+                )
+
+        self.assertEqual(result, 0)
+        run.assert_called_once_with(
+            ["ld.lld-test", "-r", "one.o", "two.o", "-o", str(output)],
+            echo=False,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
