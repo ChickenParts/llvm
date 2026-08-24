@@ -39,12 +39,15 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
 
-  // Pentium system-state, identification, timestamp, and MSR operations do
-  // not all carry ordinary TableGen predicates. CMPXCHG8B shares opcode
-  // 0f c7 with later families, but its /1 memory form is the original Pentium
-  // encoding.
+  // CPUID was implemented by late 486 parts and is accepted by the GNU i486
+  // floor. Keep it separate from the genuinely Pentium-only system operations.
+  if (Opcode == X86::CPUID)
+    return X86IA16CPUFloor::I80486;
+
+  // Pentium system-state, timestamp, and MSR operations do not all carry
+  // ordinary TableGen predicates. CMPXCHG8B shares opcode 0f c7 with later
+  // families, but its /1 memory form is the original Pentium encoding.
   switch (Opcode) {
-  case X86::CPUID:
   case X86::RDTSC:
   case X86::RDMSR:
   case X86::WRMSR:
@@ -65,6 +68,11 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
       return X86IA16CPUFloor::I80586;
   }
 
+  // RSM is present on the 386SL, 486SL/later 486, and Pentium families. The
+  // generic 386 floor follows GNU assembler practice and accepts it.
+  if (Opcode == X86::RSM)
+    return X86IA16CPUFloor::I80386;
+
   // Keep later or vendor-specific system instructions rejected until a
   // corresponding modeled IA-16 CPU is exposed.
   switch (Opcode) {
@@ -73,7 +81,6 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   case X86::SYSEXIT:
   case X86::SYSCALL:
   case X86::SYSRET:
-  case X86::RSM:
     return X86IA16CPUFloor::Post80586;
   default:
     break;
