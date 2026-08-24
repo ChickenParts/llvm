@@ -70,6 +70,13 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
        (BaseOpcode >= 0xc8 && BaseOpcode <= 0xcf)))
     return X86IA16CPUFloor::I80486;
 
+  // CR4 was introduced with the 486. Its MOV encodings use ordinary 32-bit
+  // operands and would otherwise be accepted by the generic 386 operand-size
+  // rule below. Check the register itself before classifying all 32-bit forms.
+  for (unsigned I = 0; I != Inst.getNumOperands(); ++I)
+    if (Inst.getOperand(I).isReg() && Inst.getOperand(I).getReg() == X86::CR4)
+      return X86IA16CPUFloor::I80486;
+
   // Operand- and address-size overrides selecting 32-bit state require a 386,
   // regardless of the mnemonic's other properties. Keep this before family
   // checks so INSL/OUTSL cannot be mistaken for their 80186 byte/word forms.

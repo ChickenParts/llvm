@@ -4,6 +4,8 @@
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym INVLPG=1 %s 2>&1 | FileCheck --check-prefix=ERR486 %s
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym INVD=1 %s 2>&1 | FileCheck --check-prefix=ERR486 %s
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym WBINVD=1 %s 2>&1 | FileCheck --check-prefix=ERR486 %s
+# RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym READ_CR4=1 %s 2>&1 | FileCheck --check-prefix=ERR486 %s
+# RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym WRITE_CR4=1 %s 2>&1 | FileCheck --check-prefix=ERR486 %s
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym ALL_486=1 %s
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym CPUID=1 %s 2>&1 | FileCheck --check-prefix=ERRPOST %s
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym RDTSC=1 %s 2>&1 | FileCheck --check-prefix=ERRPOST %s
@@ -34,6 +36,12 @@ invd
 .ifdef WBINVD
 wbinvd
 .endif
+.ifdef READ_CR4
+movl %cr4, %eax
+.endif
+.ifdef WRITE_CR4
+movl %eax, %cr4
+.endif
 
 .ifdef ALL_486
 bswapl %eax
@@ -42,6 +50,8 @@ cmpxchgw %ax, %bx
 invlpg (%bx)
 invd
 wbinvd
+movl %cr4, %eax
+movl %eax, %cr4
 .endif
 
 .ifdef CPUID
