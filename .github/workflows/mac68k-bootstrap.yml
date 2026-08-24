@@ -1,9 +1,17 @@
-name: Classic Mac 68K bootstrap
+name: Classic Mac 68K runtime image
 
 on:
   push:
     branches:
-      - feature/mac68k-bootstrap
+      - feature/mac68k-runtime-image
+    paths:
+      - '.github/workflows/mac68k-bootstrap.yml'
+      - 'clang/**'
+      - 'lld/ELF/**'
+      - 'lld/test/ELF/m68k-relocations.s'
+      - 'llvm/lib/Target/M68k/**'
+      - 'llvm/test/tools/llvm-mac68k-pack/**'
+      - 'llvm/utils/mac68k/**'
   workflow_dispatch:
 
 permissions:
@@ -33,55 +41,58 @@ jobs:
 
       - name: Build required tools
         run: |
-          ninja -C build clang ld.lld llvm-mc llvm-readobj llvm-objdump llvm-lit FileCheck
+          ninja -C build \
+            clang ld.lld llvm-mc llvm-readobj llvm-objdump llvm-lit FileCheck
 
-      - name: Run focused unit and LLD tests
+      - name: Run focused unit, header, and linker tests
         run: |
           build/bin/llvm-lit -sv \
             lld/test/ELF/m68k-relocations.s \
-            llvm/test/tools/llvm-mac68k-pack/python-unit.test
+            llvm/test/tools/llvm-mac68k-pack/python-unit.test \
+            llvm/test/tools/llvm-mac68k-pack/header-syntax.test
 
-      - name: Compile, link, and package a real 68000 application
+      - name: Build a relocatable runtime image with globals and constructors
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
         run: |
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          chmod +x llvm/utils/mac68k/mac68k-clang
           mkdir -p mac68k-smoke
-          build/bin/llvm-mc \
-            -triple=m68k-unknown-elf \
-            -filetype=obj \
-            llvm/utils/mac68k/crt0.s \
-            -o mac68k-smoke/crt0.o
+          llvm/utils/mac68k/mac68k-clang \
+            --mac68k-print-commands \
+            --mac68k-resource-fork mac68k-smoke/Runtime.rsrc \
+            --mac68k-emit-elf mac68k-smoke/Runtime.elf \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Runtime.bin \
+            2>&1 | tee mac68k-smoke/build.log
 
-          build/bin/clang \
-            --target=m68k-unknown-elf \
-            -mcpu=M68000 \
-            -mcmodel=small \
-            -ffreestanding \
-            -ffixed-a5 \
-            -fno-pic \
-            -fvisibility=hidden \
-            -fno-asynchronous-unwind-tables \
-            -fno-unwind-tables \
-            -fno-exceptions \
-            -nostdinc \
-            -Illvm/utils/mac68k/include \
-            -c llvm/utils/mac68k/examples/minimal.c \
-            -o mac68k-smoke/minimal.o
+          test -s mac68k-smoke/Runtime.bin
+          test -s mac68k-smoke/Runtime.rsrc
+          test -s mac68k-smoke/Runtime.elf
+          grep -Eq '[1-9][0-9]* load-time rebases' mac68k-smoke/build.log
 
-          build/bin/ld.lld \
-            --emit-relocs \
-            --gc-sections \
-            -T llvm/utils/mac68k/mac68k.ld \
-            mac68k-smoke/crt0.o \
-            mac68k-smoke/minimal.o \
-            -o mac68k-smoke/minimal.elf
+          build/bin/llvm-readobj \
+            --file-headers --sections --relocations --symbols \
+            mac68k-smoke/Runtime.elf | tee mac68k-smoke/readobj.txt
+          grep -q '.mac68k.image' mac68k-smoke/readobj.txt
+          grep -q 'R_68K_32' mac68k-smoke/readobj.txt
+          grep -q '__udivsi3' mac68k-smoke/readobj.txt
+          grep -q 'memset' mac68k-smoke/readobj.txt
 
-          SOURCE_DATE_EPOCH=946684800 \
-            python3 llvm/utils/mac68k/llvm_mac68k_pack.py \
-              mac68k-smoke/minimal.elf \
-              -o mac68k-smoke/Minimal.bin \
-              --resource-fork mac68k-smoke/Minimal.rsrc \
-              --name Minimal
+          build/bin/llvm-objdump -d mac68k-smoke/Runtime.elf \
+            > mac68k-smoke/disassembly.txt
+          grep -q '<_start>:' mac68k-smoke/disassembly.txt
 
-          test -s mac68k-smoke/minimal.elf
-          test -s mac68k-smoke/Minimal.bin
-          test -s mac68k-smoke/Minimal.rsrc
-          build/bin/llvm-readobj --file-headers --relocations mac68k-smoke/minimal.elf
+      - name: Verify reproducibility
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          llvm/utils/mac68k/mac68k-clang \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Runtime-2.bin
+          cmp mac68k-smoke/Runtime.bin mac68k-smoke/Runtime-2.bin

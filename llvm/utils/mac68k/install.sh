@@ -19,13 +19,16 @@ mkdir -p "$runtime_dir/include" "$runtime_dir/tests" "$bin_dir"
 
 for file in \
   crt0.s \
+  runtime.s \
   mac68k.ld \
   mac68k_common.py \
   mac68k_elf.py \
   mac68k_formats.py \
   llvm_mac68k_pack.py \
+  mac68k_verify.py \
   mac68k-clang \
   DRIVER.md \
+  INSTALL.md \
   README.md
 do
   install -m 0644 "$script_dir/$file" "$runtime_dir/$file"
@@ -48,5 +51,12 @@ export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
 exec python3 '$runtime_dir/llvm_mac68k_pack.py' "\$@"
 EOF
 chmod 0755 "$bin_dir/llvm-mac68k-pack"
+
+cat >"$bin_dir/llvm-mac68k-verify" <<EOF
+#!/bin/sh
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_verify.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-verify"
 
 echo "installed classic Mac 68K support under $prefix"

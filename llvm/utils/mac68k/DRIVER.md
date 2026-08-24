@@ -1,34 +1,33 @@
 # `mac68k-clang`
 
-`mac68k-clang` is the integrated driver for the first classic Macintosh 68000
-ABI slice. It keeps normal LLVM ELF32/M68k objects and an ELF executable as the
-inspectable intermediate format, then serializes a successful link into a
-classic MacBinary `APPL` file.
-
-A minimal build is one command:
+`mac68k-clang` is the integrated driver for the current classic Macintosh 68000
+ABI slice. It compiles and statically links ordinary ELF32/M68k inputs, packages
+the resulting movable runtime image as a MacBinary `APPL`, and verifies the
+container before reporting success.
 
 ```sh
-llvm/utils/mac68k/mac68k-clang hello.c -o Hello.bin
+mac68k-clang hello.c -o Hello.bin
 ```
 
 Compile-only modes remain ordinary Clang operations:
 
 ```sh
-llvm/utils/mac68k/mac68k-clang -c hello.c -o hello.o
-llvm/utils/mac68k/mac68k-clang -S hello.c -o hello.s
+mac68k-clang -c hello.c -o hello.o
+mac68k-clang -S hello.c -o hello.s
 ```
 
-The driver supplies the bootstrap ABI defaults automatically:
+The driver supplies these ABI defaults:
 
 - `m68k-unknown-elf`, `M68000`, and the small code model;
-- freestanding, static, non-PIC code;
-- A4 reserved for runtime expansion and A5 reserved for the Macintosh global
-  world;
-- hidden symbol visibility and no implicit unwind or exception metadata;
-- the clean-room bootstrap headers;
-- `crt0.s`, `mac68k.ld`, LLD, and the classic resource serializer.
+- freestanding, static, non-PIC code with builtins disabled;
+- function/data sections and LLD garbage collection;
+- A4 reserved for the runtime image base and A5 reserved for the Macintosh
+  application world;
+- hidden visibility and no implicit unwind or exception metadata;
+- clean-room headers, `crt0.s`, compiler/memory helpers, `mac68k.ld`, LLD, the
+  resource serializer, and the structural verifier.
 
-Additional output controls are deliberately namespaced:
+Namespaced output controls:
 
 ```text
 --mac68k-name NAME
@@ -38,18 +37,19 @@ Additional output controls are deliberately namespaced:
 --mac68k-preferred-size BYTES
 --mac68k-minimum-size BYTES
 --mac68k-size-flags INTEGER
+--mac68k-no-verify
 --mac68k-print-commands
+--mac68k-help
 ```
 
-The following environment variables override tool discovery for staged builds
-and CI:
+`--mac68k-no-verify` is intended only for packager debugging. Normal links fail
+if the emitted MacBinary/resource/runtime structure cannot be read back.
+
+Environment overrides for staged builds and CI:
 
 ```text
 MAC68K_CLANG
 MAC68K_RUNTIME_DIR
 ```
 
-This driver currently targets the mechanically checked, single-segment
-bootstrap ABI. It will grow in place as writable globals, runtime relocation,
-constructors, Toolbox bindings, and additional segments are enabled; callers do
-not need to replace their front-end command when those capabilities arrive.
+`ld.lld` must be discoverable beside the selected Clang or through `PATH`.
