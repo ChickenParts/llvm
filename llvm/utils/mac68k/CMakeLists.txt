@@ -80,10 +80,27 @@ configure_file(
   "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
   @ONLY)
 
+set(mac68k_generated_programs
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-verify"
+  "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
+  )
+
+add_custom_target(mac68k-toolchain
+  DEPENDS ${mac68k_generated_programs}
+  SOURCES
+    ${mac68k_runtime_files}
+    ${mac68k_programs}
+    mac68k-tool-launcher.py.in)
+set_target_properties(mac68k-toolchain PROPERTIES FOLDER "Clang/Resources")
+
 install(
-  PROGRAMS
-    "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
-    "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-verify"
-    "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
+  PROGRAMS ${mac68k_generated_programs}
   DESTINATION "${CMAKE_INSTALL_BINDIR}"
   COMPONENT mac68k-toolchain)
+
+if(NOT LLVM_ENABLE_IDE)
+  add_llvm_install_targets(install-mac68k-toolchain
+    DEPENDS mac68k-toolchain
+    COMPONENT mac68k-toolchain)
+endif()
