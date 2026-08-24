@@ -1,0 +1,5 @@
+# RUN: %python %S/../../utils/ia16/tests/test_run_acceptance.py
+
+# Keep the acceptance harness's Python unit tests in the normal LLVM LIT gate.
+# The harness invokes this test explicitly, so its absence must never silently
+# turn a source-complete candidate into an uncertifiable one.
