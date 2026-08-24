@@ -1,151 +1,143 @@
 # Classic Macintosh format strategy
 
 The classic Macintosh target deliberately uses different formats at different
-stages of the toolchain. No single historical file format is suitable for every
-stage, and forcing the compiler to emit a legacy object format would discard a
-large amount of LLVM infrastructure for no runtime benefit.
+stages. No single historical format is suitable for the entire modern LLVM
+pipeline, and making Clang emit a legacy object format would discard LTO, LLD,
+DWARF, archives, and ordinary LLVM inspection tools for no runtime benefit.
 
-## Required, implemented formats
+## Required and implemented formats
 
 ### LLVM IR and bitcode
 
-Clang, LTO, optimizers, and LLVM tooling continue to use normal LLVM IR and
-bitcode. Nothing classic-Mac-specific is needed here.
+Clang, optimizers, and LTO use normal LLVM IR and bitcode. No classic-Mac
+container is involved at this stage.
 
 ### Big-endian ELF32/M68k relocatable objects
 
 Compilation emits standard ELF32/M68k `ET_REL` objects. Relocatable partial
-links also remain ELF. This gives the target normal support from `llvm-ar`,
-`llvm-nm`, `llvm-objdump`, `llvm-readobj`, LTO, CMake, Ninja, and other modern
-build systems.
+links also remain ELF. Static libraries are deterministic Unix archives
+containing ELF objects or LLVM bitcode.
 
-Static libraries are deterministic Unix archives containing those ELF objects.
-There is no need for a second archive format in an LLVM-native project. Bitcode
-members in an archive remain valid for LTO builds as well.
+This keeps `llvm-ar`, `llvm-nm`, `llvm-objdump`, `llvm-readobj`, CMake, Ninja,
+and LTO directly useful. A second primary object or archive format is not
+needed for LLVM-native source builds.
 
-### Linked ELF staging image and debug sidecar
+### Linked ELF staging images
 
-LLD produces an ELF32/M68k `ET_EXEC` staging image whose VMA starts at zero.
-Static relocation records are retained. The packager extracts the movable
-runtime image and converts internal absolute longwords into the compact
-load-time rebase table used by startup code.
+LLD produces host-side ELF32/M68k `ET_EXEC` images whose relevant VMAs start at
+zero. Static relocation records are retained.
 
-The classic Macintosh never sees or parses this ELF file. It is an inspectable
-link product for the host toolchain, and it is also the natural sidecar for
-symbols and DWARF while the shipped application remains a normal forked classic
-Mac file. `--mac68k-emit-elf` retains it.
+The resident image contains startup, code, constants, writable data, BSS, and
+C/C++ initialization state. Extension images are separately linked pure-code
+and read-only-constant images. The classic Macintosh never parses ELF; these
+files are inspectable link products and symbol/DWARF sidecars.
 
-### Classic resource fork
+### Classic Segment Manager executable resources
 
-The native final executable is a resource fork containing at least:
+The final native application is a resource fork containing at least:
 
-- `CODE 0`, the Segment Manager sizing header and jump table;
-- `CODE 1`, the movable executable image and relocation metadata;
+- `CODE 0`, the A5 sizing header and jump table;
+- locked and preloaded `CODE 1`, the resident image;
+- optional `CODE 2` and later near-model extension segments;
 - `SIZE -1`, the application partition request.
 
+Without a segment manifest, `CODE 0` contains one launch entry. With an explicit
+manifest, jump-table order is:
+
+1. the launch entry;
+2. explicitly exported resident functions;
+3. extension exports grouped by numeric segment ID.
+
+Each `CODE` resource's four-byte header identifies its contiguous run of
+jump-table entries. Resident and extension code call those entries through
+A5-relative tail veneers. This supports resident-to-extension,
+extension-to-resident, and extension-to-extension C calls without changing the
+ordinary stack ABI.
+
 Application resources such as `MENU`, `DLOG`, `DITL`, `STR#`, `ICN#`, `icl8`,
-and arbitrary private types can be merged from repeatable input resource forks.
-Names, resource attributes, IDs, types, and payloads are preserved. Collisions
-with generated `CODE` and `SIZE` resources are rejected.
+and private types are merged into the same fork. Names, signed IDs, attributes,
+types, and payloads are preserved.
 
 ### Transport and filesystem representations
 
-The same resource fork can currently be emitted as:
+The same resource fork can be emitted as:
 
-| Representation | Shape | Status | Primary purpose |
+| Representation | Shape | Status | Primary use |
 |---|---:|---|---|
-| MacBinary III | one file | implemented; default link output | modern single-file transfer |
-| MacBinary II | one file | implemented | conservative vintage-tool compatibility |
-| AppleSingle v2 | one file | implemented | fork and Finder metadata transfer |
-| AppleDouble v2 | data file plus `._name` header | implemented by `llvm-mac68k-pack` | Unix/NFS-style paired files |
-| raw resource fork | one fork byte stream | implemented | image builders and resource editors |
+| MacBinary III | one file | implemented; default | modern single-file transfer |
+| MacBinary II | one file | implemented | older transfer tools |
+| AppleSingle v2 | one file | implemented | fork plus Finder metadata |
+| AppleDouble v2 | data file plus `._name` header | implemented by the packer | Unix/NFS-style paired files |
+| raw resource fork | one byte stream | implemented | image builders and resource editors |
 
-AppleDouble is intentionally a packer output rather than an ordinary Clang
-linker output: its data fork and metadata header are two paths, while a compiler
-linker's `-o` contract names one path. Segment Manager applications have an
-empty data fork, so the packer writes an empty primary file and places the
-executable resource fork and Finder metadata in the sibling header.
+AppleDouble remains a packer output rather than a conventional Clang link
+output because it inherently writes two paths.
 
-These are transport or filesystem representations, not alternative compiler
-object formats.
+These are transport or filesystem representations, not compiler object formats.
 
 ## Useful additions that are not compiler blockers
 
 ### BinHex 4.0
 
-BinHex is a text transfer encoding with its own fork records, CRCs, RLE layer,
-and six-bit text alphabet. It remains useful for period-authentic exchange and
-a few vintage tools, but it belongs as a converter around the final forked file,
-not as an object format or link model.
+BinHex is a text transfer encoding with fork records, CRCs, RLE, and a six-bit
+alphabet. It belongs as a converter around a completed forked application, not
+as an object or executable model.
 
 ### HFS and disk-image output
 
-An HFS volume or Disk Copy image is valuable for booting an emulator and moving
-an application onto old media. It is a deployment artifact above the compiler
-and linker. A future image tool can place the generated forked file into HFS
-without changing any code-generation decisions.
-
-Useful deployment targets include a plain HFS volume image, Disk Copy 4.2/DC42
-images for 400/800 KiB media, and a larger emulator-oriented image. They should
-all consume the same resource fork and Finder metadata.
+Plain HFS volumes and Disk Copy 4.2/DC42 images would simplify emulator and
+real-media deployment. They should consume the existing resource fork and
+Finder metadata without changing code generation or linking.
 
 ### MPW object and library import
 
-MPW object-module compatibility would permit linking selected historical
-prebuilt libraries. It is not required for source builds, and it should be an
-importer or converter into ELF rather than the primary LLVM object format.
-Historical object libraries may also encode ABI assumptions, initialization
-records, and segment organization that require more than syntactic conversion.
+An MPW importer could make selected historical binary libraries available. It
+should translate into the LLVM-native ELF world rather than make MPW the
+primary Clang output. Historical modules may also encode ABI, initialization,
+and segment-layout assumptions that require semantic adaptation.
 
-### MacsBug and MPW symbol exports
+### MacsBug and MPW symbols
 
-The retained ELF file already provides complete host-side symbols and DWARF.
-MacsBug/MPW symbol resources or `.SYM`-style output would improve debugging on a
-real classic system, but they are a symbol-export feature rather than an object
-or executable format required to build and launch an application.
+The retained ELF already provides complete host-side symbols and DWARF.
+MacsBug symbol resources or MPW-style symbol files would improve target-side
+debugging but are symbol-export features, not required link formats.
 
 ### PEF / CFM-68K
 
 Preferred Executable Format belongs to the later Code Fragment Manager model.
-It is useful for a separate System 7+/Mac OS 8/9 CFM-68K target, shared
-libraries, and Mixed Mode interoperability. It is not the executable format for
-the current 68000 Segment Manager target and should not be mixed into this ABI.
-A future target can reuse the M68k backend while selecting a different ABI,
-linker, loader metadata, and runtime contract.
+It should be a distinct System 7+/Mac OS 8/9 target with its own loader, import
+model, runtime contract, and likely CPU baseline—not an option grafted onto the
+current 68000 Segment Manager ABI.
 
 ### Mach-O
 
-Mach-O is not a classic 68K Segment Manager executable format. Adding it would
-only replace a well-supported host-side ELF intermediate and would not remove
-the need to build `CODE` resources. It is therefore not on the critical path.
+Mach-O is not a classic 68K Segment Manager executable format. Substituting it
+for the well-supported ELF staging format would still leave the need to create
+`CODE` resources and would reduce current host-tool compatibility.
 
-## Output kinds that are not new object formats
+## Executable-resource profiles are not object formats
 
-A complete classic-Mac development kit eventually needs more than `APPL`
-applications. Desk accessories, extensions, drivers, definition procedures,
-and HyperCard externals are executable resource *profiles* rather than new
-compiler object formats. Likely profiles include `DRVR`, `INIT`, `cdev`,
-`WDEF`, `CDEF`, `MDEF`, `LDEF`, `PACK`, `XCMD`, and `XFCN` resources.
+Desk accessories, extensions, drivers, definition procedures, packages, and
+HyperCard externals are executable resource profiles. Candidates include
+`DRVR`, `INIT`, `cdev`, `WDEF`, `CDEF`, `MDEF`, `LDEF`, `PACK`, `XCMD`, and
+`XFCN`.
 
 They can continue to compile from ELF objects and archives. What changes is the
-entry ABI, startup glue, allowed global state, generated resource type/ID, and
-packaging policy. They should be modeled as explicit link output modes rather
-than by proliferating object formats.
+entry ABI, startup glue, permitted global state, resource type/ID, and packaging
+policy.
 
-## Larger completeness gaps that are not new file formats
+## Remaining layout and runtime work
 
-The most important remaining work is semantic and executable-layout work:
+The important remaining gaps are semantic rather than missing file formats:
 
-1. far-model and multi-segment `CODE` generation, including cross-segment jump
-   table entries and unload/reload-safe calls;
-2. a clean-room Rez-compatible resource compiler and decompiler;
-3. broader Toolbox headers, import glue, callback thunks, and explicit code-
-   resource output profiles;
-4. compiler-rt coverage, a small libc, and a usable libc++ profile;
-5. Pascal result slots, aggregates, procedure pointers, callbacks, and complete
-   Toolbox ABI bridging;
-6. automated System 6/System 7 launch tests and HFS deployment tooling;
-7. optional MPW-object import, BinHex, MacsBug symbols, and a separate
-   CFM-68K/PEF target;
-8. replacement of the installed Python packaging pipeline with native LLVM
-   tools so the final toolchain has no non-LLVM runtime dependency.
+1. automatic compiler/linker partitioning rather than explicit manifests;
+2. a distinct far-model ABI and substantially larger jump tables;
+3. unload/reload-safe procedure descriptors and address-taking;
+4. segment-aware writable data, initialization, and destruction;
+5. a clean-room Rez-compatible compiler/decompiler;
+6. broader Toolbox ABI glue, callbacks, and executable-resource profiles;
+7. compiler-rt, libc, and libc++ coverage;
+8. automated System 6/System 7 launch tests and HFS deployment tooling;
+9. optional MPW imports, BinHex, MacsBug symbols, and a separate CFM-68K/PEF
+   target;
+10. native LLVM host tools replacing the installed Python packaging pipeline.
