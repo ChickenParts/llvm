@@ -214,7 +214,7 @@ class SegmentImportTests(unittest.TestCase):
             sections=(image, table),
             sections_by_name={image.name: image},
             symbols_for=lambda requested: (
-                symbol if requested is table else ()
+                (symbol,) if requested is table else ()
             ),
         )
         with tempfile.TemporaryDirectory() as directory_name:
