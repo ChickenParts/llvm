@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import itertools
 import json
+import math
 import os
 import re
 import subprocess
@@ -37,6 +38,11 @@ REQUIRED_MATRIX_FIELDS = frozenset(
         "sha256",
         "seconds",
         "log",
+        "log_bytes",
+        "log_sha256",
+        "disassembly",
+        "disassembly_bytes",
+        "disassembly_sha256",
         "reason",
     }
 )
@@ -259,49 +265,66 @@ class Run(core.Run):
                     notes.append(f"{cell}: {key}={row.get(key)!r}, expected {value!r}")
                     break
             try:
-                recorded_bytes = int(row.get("bytes", ""))
-            except (TypeError, ValueError):
-                recorded_bytes = -1
-            try:
                 seconds = float(row.get("seconds", ""))
             except (TypeError, ValueError):
                 seconds = -1.0
-            if recorded_bytes <= 0:
-                valid = False
-                notes.append(f"{cell}: invalid object size")
-            if seconds < 0:
+            if not math.isfinite(seconds) or seconds < 0:
                 valid = False
                 notes.append(f"{cell}: invalid elapsed time")
 
             object_path = directory / "objects" / f"{cell}.o"
             log_path = directory / "logs" / f"{cell}.log"
             disassembly_path = directory / "disassembly" / f"{cell}.txt"
-            if row.get("log") is None or _normalized_path(row["log"]) != _normalized_path(log_path):
-                valid = False
-                notes.append(f"{cell}: log path does not match the matrix output")
-            for artifact, label in (
-                (object_path, "object"),
-                (log_path, "log"),
-                (disassembly_path, "disassembly"),
-            ):
+            artifacts = (
+                ("object", object_path, None, "bytes", "sha256"),
+                ("log", log_path, "log", "log_bytes", "log_sha256"),
+                (
+                    "disassembly",
+                    disassembly_path,
+                    "disassembly",
+                    "disassembly_bytes",
+                    "disassembly_sha256",
+                ),
+            )
+            for label, artifact, path_field, size_field, hash_field in artifacts:
+                if path_field:
+                    reported_path = row.get(path_field)
+                    if not isinstance(reported_path, str) or _normalized_path(
+                        reported_path
+                    ) != _normalized_path(artifact):
+                        valid = False
+                        notes.append(
+                            f"{cell}: {label} path does not match the matrix output"
+                        )
+                try:
+                    recorded_size = int(row.get(size_field, ""))
+                except (TypeError, ValueError):
+                    recorded_size = -1
+                if recorded_size <= 0:
+                    valid = False
+                    notes.append(f"{cell}: invalid {label} size")
                 if not artifact.is_file():
                     valid = False
                     notes.append(f"{cell}: missing {label} artifact")
-            if object_path.is_file():
+                    continue
                 try:
-                    actual_size = object_path.stat().st_size
-                    actual_hash = core.sha256(object_path)
+                    actual_size = artifact.stat().st_size
+                    actual_hash = core.sha256(artifact)
                 except OSError as exception:
                     valid = False
                     notes.append(f"{cell}: {exception}")
-                else:
-                    if recorded_bytes != actual_size:
-                        valid = False
-                        notes.append(f"{cell}: recorded object size does not match artifact")
-                    recorded_hash = str(row.get("sha256") or "").lower()
-                    if recorded_hash != actual_hash:
-                        valid = False
-                        notes.append(f"{cell}: recorded object hash does not match artifact")
+                    continue
+                if recorded_size != actual_size:
+                    valid = False
+                    notes.append(
+                        f"{cell}: recorded {label} size does not match artifact"
+                    )
+                recorded_hash = str(row.get(hash_field) or "").lower()
+                if recorded_hash != actual_hash:
+                    valid = False
+                    notes.append(
+                        f"{cell}: recorded {label} hash does not match artifact"
+                    )
         return valid
 
     def verify_matrix(self, step: dict[str, Any]) -> None:
@@ -318,7 +341,7 @@ class Run(core.Run):
                 valid = False
                 notes.append(f"{key}={value!r}, expected integer {expected}")
 
-        if not provenance or provenance.get("schema") != 1:
+        if not provenance or provenance.get("schema") != 2:
             valid = False
             notes.append("unsupported or missing matrix provenance schema")
         if not provenance or provenance.get("cell_count") != MATRIX_CELLS:

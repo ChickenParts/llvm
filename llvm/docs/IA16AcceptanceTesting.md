@@ -41,6 +41,14 @@ Exercise at least:
 | Integer width | 8, 16, 32, 64 bits, signed and unsigned |
 | Floating point | soft-float helpers and every implemented x87 floor |
 
+The release compiler matrix uses provenance schema 2. Its `manifest.tsv` is
+evidence, not merely a summary: every passing row must identify the retained
+object, command log, and disassembly, with a positive byte count and SHA-256
+digest for each artifact. Recorded paths must resolve to the report directory,
+and elapsed time must be finite and non-negative. A missing, moved, truncated,
+or modified artifact invalidates the run even when the matrix process exited
+successfully.
+
 For every model verify data/function pointer sizes and address spaces; direct and
 indirect near/far calls; returns; varargs; structure passing; interrupt and all
 implemented calling conventions; large/dynamic stack frames; spills; switch

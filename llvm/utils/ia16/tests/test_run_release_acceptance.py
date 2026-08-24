@@ -358,7 +358,7 @@ if mode == "bad-tool-hash":
     tools["clang"]["sha256"] = "0" * 64
 
 provenance = {
-    "schema": 1,
+    "schema": 2,
     "source": os.environ["IA16_MATRIX_SOURCE"],
     "source_sha256": digest(Path(os.environ["IA16_MATRIX_SOURCE"])),
     "output": str(args.out),
@@ -375,7 +375,8 @@ provenance = {
 fieldnames = (
     "cell", "cpu", "model", "optimization", "debug", "format",
     "float_mode", "status", "object_format", "bytes", "sha256",
-    "seconds", "log", "reason",
+    "seconds", "log", "log_bytes", "log_sha256", "disassembly",
+    "disassembly_bytes", "disassembly_sha256", "reason",
 )
 rows = []
 for index, (cpu, model, optimization, debug, object_format, float_mode) in enumerate(cells):
@@ -406,6 +407,11 @@ for index, (cpu, model, optimization, debug, object_format, float_mode) in enume
         "sha256": object_hash,
         "seconds": 0.001,
         "log": str(log_path),
+        "log_bytes": log_path.stat().st_size,
+        "log_sha256": digest(log_path),
+        "disassembly": str(disassembly_path),
+        "disassembly_bytes": disassembly_path.stat().st_size,
+        "disassembly_sha256": digest(disassembly_path),
         "reason": "",
     })
 
