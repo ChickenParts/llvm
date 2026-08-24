@@ -17,6 +17,7 @@
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 
 namespace llvm {
 
@@ -25,6 +26,7 @@ enum class X86IA16CPUFloor : unsigned {
   I80186,
   I80286,
   I80386,
+  I80486,
 };
 
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
@@ -34,16 +36,29 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
 
+  // The 486 extended the 0F map with cache and page invalidation plus atomic
+  // read-modify-write and byte-swap instructions. Check these before the
+  // operand-size rule because BSWAP32 otherwise looks like an ordinary 386
+  // instruction merely because it selects a 32-bit operand.
+  if (Opcode == X86::INVLPG)
+    return X86IA16CPUFloor::I80486;
+  if (OpMap == X86II::TB &&
+      (BaseOpcode == 0x08 || BaseOpcode == 0x09 ||
+       BaseOpcode == 0xb0 || BaseOpcode == 0xb1 ||
+       BaseOpcode == 0xc0 || BaseOpcode == 0xc1 ||
+       (BaseOpcode >= 0xc8 && BaseOpcode <= 0xcf)))
+    return X86IA16CPUFloor::I80486;
+
   // Operand- and address-size overrides selecting 32-bit state require a 386,
-  // regardless of the mnemonic's other properties.  Keep this before family
+  // regardless of the mnemonic's other properties. Keep this before family
   // checks so INSL/OUTSL cannot be mistaken for their 80186 byte/word forms.
   if ((TSFlags & X86II::OpSizeMask) == X86II::OpSize32 ||
       (TSFlags & X86II::AdSizeMask) == X86II::AdSize32)
     return X86IA16CPUFloor::I80386;
 
-  // String port I/O uses RawFrmSrc/RawFrmDst.  Those formats do not reliably
+  // String port I/O uses RawFrmSrc/RawFrmDst. Those formats do not reliably
   // expose the ordinary one-byte opcode-map classification through TSFlags, so
-  // classify the byte and word forms by their final MC opcode.  Their dword
+  // classify the byte and word forms by their final MC opcode. Their dword
   // forms have already been classified as 80386 by the operand-size check.
   switch (Opcode) {
   case X86::INSB:
@@ -56,8 +71,9 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   }
 
   if (OpMap == X86II::TB) {
-    // 0F 00 through 0F 06 are the 286 protected-mode family.  The remaining
-    // two-byte map was introduced by the 386 or later.
+    // 0F 00 through 0F 06 are the 286 protected-mode family. The remaining
+    // two-byte map was introduced by the 386 or later. The 486 additions have
+    // already been separated above.
     if (BaseOpcode <= 0x06)
       return X86IA16CPUFloor::I80286;
     return X86IA16CPUFloor::I80386;
@@ -72,7 +88,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     if (BaseOpcode == 0x63)
       return X86IA16CPUFloor::I80286;
 
-    // The arbitrary-count shift encodings are 186+.  An immediate count of
+    // The arbitrary-count shift encodings are 186+. An immediate count of
     // one is rewritten to the 8086 D0/D1 form before emission.
     if (BaseOpcode == 0xc0 || BaseOpcode == 0xc1) {
       for (unsigned I = 0; I != Inst.getNumOperands(); ++I)
@@ -113,6 +129,11 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
     return STI.hasFeature(X86::Feature286);
   case X86IA16CPUFloor::I80386:
     return STI.hasFeature(X86::Feature386);
+  case X86IA16CPUFloor::I80486:
+    // IA-16 currently exposes 80486 as its highest historical CPU. The shared
+    // X86 target tables spell that processor i486, so normalize the frontend
+    // alias before enforcing this otherwise featureless generation boundary.
+    return X86::canonicalizeIA16CPUName(STI.getCPU()) == "i486";
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
@@ -127,6 +148,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "80286 or later";
   case X86IA16CPUFloor::I80386:
     return "80386 or later";
+  case X86IA16CPUFloor::I80486:
+    return "80486 or later";
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
