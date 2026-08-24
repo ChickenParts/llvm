@@ -20,7 +20,9 @@
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Module.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/TargetParser/Triple.h"
 
 namespace llvm {
 
@@ -29,21 +31,92 @@ struct M68kCCState : public CCState {
   ArrayRef<Type *> ArgTypeList;
 
 private:
+  enum class AnalysisKind {
+    None,
+    FormalArguments,
+    CallOperands,
+  };
+
+  AnalysisKind Analysis = AnalysisKind::None;
+  bool ClassicPascal = false;
   SmallVector<unsigned, 8> PascalArgOffsets;
   unsigned PascalStackSize = 0;
   unsigned PascalStackBase = 0;
   bool PascalLayoutInitialized = false;
   bool PascalStackAllocated = false;
 
+  static bool isClassicMacOSTarget(const MachineFunction &MF) {
+    const Module *M = MF.getFunction().getParent();
+    if (!M)
+      return false;
+    Triple TT(M->getTargetTriple());
+    return TT.getArch() == Triple::m68k && TT.getVendor() == Triple::Apple &&
+           (TT.getOSName().starts_with("classic") ||
+            TT.getEnvironmentName().starts_with("classic"));
+  }
+
+  class AnalysisScope {
+    M68kCCState &State;
+
+  public:
+    AnalysisScope(M68kCCState &State, AnalysisKind Kind) : State(State) {
+      assert(State.Analysis == AnalysisKind::None &&
+             "nested M68k calling-convention analysis");
+      State.Analysis = Kind;
+    }
+
+    ~AnalysisScope() { State.Analysis = AnalysisKind::None; }
+  };
+
 public:
   M68kCCState(ArrayRef<Type *> ArgTypes, CallingConv::ID CC, bool IsVarArg,
               MachineFunction &MF, SmallVectorImpl<CCValAssign> &Locs,
               LLVMContext &C)
-      : CCState(CC, IsVarArg, MF, Locs, C), ArgTypeList(ArgTypes) {}
+      : CCState(CC, IsVarArg, MF, Locs, C), ArgTypeList(ArgTypes),
+        ClassicPascal(CC == CallingConv::M68k_RTD &&
+                      isClassicMacOSTarget(MF)) {
+    if (ClassicPascal && IsVarArg)
+      report_fatal_error(
+          "classic Macintosh Pascal variadic functions are not supported");
+  }
+
+  void AnalyzeFormalArguments(const SmallVectorImpl<ISD::InputArg> &Ins,
+                              CCAssignFn Fn) {
+    AnalysisScope Scope(*this, AnalysisKind::FormalArguments);
+    CCState::AnalyzeFormalArguments(Ins, Fn);
+  }
+
+  void AnalyzeCallOperands(const SmallVectorImpl<ISD::OutputArg> &Outs,
+                           CCAssignFn Fn) {
+    AnalysisScope Scope(*this, AnalysisKind::CallOperands);
+    CCState::AnalyzeCallOperands(Outs, Fn);
+  }
+
+  void AnalyzeCallOperands(SmallVectorImpl<MVT> &ArgVTs,
+                           SmallVectorImpl<ISD::ArgFlagsTy> &Flags,
+                           SmallVectorImpl<Type *> &OrigTys, CCAssignFn Fn) {
+    AnalysisScope Scope(*this, AnalysisKind::CallOperands);
+    CCState::AnalyzeCallOperands(ArgVTs, Flags, OrigTys, Fn);
+  }
+
+  void AnalyzeArguments(const SmallVectorImpl<ISD::InputArg> &Ins,
+                        CCAssignFn Fn) {
+    AnalyzeFormalArguments(Ins, Fn);
+  }
+
+  void AnalyzeArguments(const SmallVectorImpl<ISD::OutputArg> &Outs,
+                        CCAssignFn Fn) {
+    AnalyzeCallOperands(Outs, Fn);
+  }
+
+  bool isClassicPascal() const { return ClassicPascal; }
 
   void initializePascalLayout() {
     if (PascalLayoutInitialized)
       return;
+    if (!ClassicPascal)
+      report_fatal_error(
+          "classic Pascal layout requested for a non-classic M68k target");
 
     PascalArgOffsets.resize(ArgTypeList.size());
     for (size_t I = ArgTypeList.size(); I != 0; --I) {
@@ -53,6 +126,9 @@ public:
         SlotSize = 4;
       } else if (Ty->isIntegerTy()) {
         unsigned Width = Ty->getIntegerBitWidth();
+        if (Width == 1)
+          report_fatal_error(
+              "classic Macintosh Pascal _Bool arguments are not supported");
         if (Width <= 16)
           SlotSize = 2;
         else if (Width <= 32)
@@ -75,12 +151,24 @@ public:
     return PascalStackSize;
   }
 
-  unsigned getPascalArgOffset(unsigned ValNo) const {
+  int64_t getPascalArgOffset(unsigned ValNo, MVT ValVT) const {
     assert(PascalLayoutInitialized && "Pascal layout was not initialized");
     if (ValNo >= PascalArgOffsets.size())
       report_fatal_error(
           "classic M68k Pascal argument was split into unsupported values");
-    return PascalStackBase + PascalArgOffsets[ValNo];
+
+    int64_t Offset = PascalStackBase + PascalArgOffsets[ValNo];
+
+    // LowerMemArgument historically adjusts i8/i16 formal stack offsets for
+    // the generic C ABI's four-byte big-endian slots. Pascal stores these
+    // values in two-byte slots. Bias the formal assignment so the existing
+    // adjustment lands on the actual Pascal slot; outgoing stores retain the
+    // unmodified physical offset.
+    if (Analysis == AnalysisKind::FormalArguments &&
+        (ValVT == MVT::i8 || ValVT == MVT::i16))
+      Offset -= 2;
+
+    return Offset;
   }
 
   bool isPascalStackAllocated() const { return PascalStackAllocated; }
@@ -113,11 +201,15 @@ inline bool CC_M68k_Pascal_AssignToStack(
     CCInfo.setPascalStackBase(Base);
   }
 
-  if (ValVT == MVT::i1 || ValVT == MVT::i8) {
+  if (ValVT == MVT::i1)
+    report_fatal_error(
+        "classic Macintosh Pascal _Bool arguments are not supported");
+
+  if (ValVT == MVT::i8) {
     LocVT = MVT::i16;
     if (ArgFlags.isSExt())
       LocInfo = CCValAssign::SExt;
-    else if (ArgFlags.isZExt() || ValVT == MVT::i1)
+    else if (ArgFlags.isZExt())
       LocInfo = CCValAssign::ZExt;
     else
       LocInfo = CCValAssign::AExt;
@@ -130,10 +222,18 @@ inline bool CC_M68k_Pascal_AssignToStack(
         "integer and pointer arguments up to 32 bits");
   }
 
-  State.addLoc(CCValAssign::getMem(ValNo, ValVT,
-                                   CCInfo.getPascalArgOffset(ValNo), LocVT,
-                                   LocInfo));
+  State.addLoc(CCValAssign::getMem(
+      ValNo, ValVT, CCInfo.getPascalArgOffset(ValNo, ValVT), LocVT, LocInfo));
   return true;
+}
+
+/// Reject non-void results until the classic Pascal caller-allocated result
+/// slot is modeled explicitly.
+inline bool CC_M68k_Pascal_RejectReturn(
+    unsigned &ValNo, MVT &ValVT, MVT &LocVT,
+    CCValAssign::LocInfo &LocInfo, ISD::ArgFlagsTy &ArgFlags, CCState &State) {
+  report_fatal_error(
+      "classic Macintosh Pascal return values are not supported yet");
 }
 
 /// NOTE this function is used to select registers for formal arguments and call
