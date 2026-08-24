@@ -26,6 +26,12 @@ for module_name in ("llvm_mac68k_pack", "mac68k_verify"):
     if module_name not in sys.modules:
         module = mock.MagicMock()
         module.PackError = ValueError
+        if module_name == "llvm_mac68k_pack":
+            module._CONTAINER_FORMATS = (
+                "macbinary",
+                "applesingle",
+                "resource-fork",
+            )
         sys.modules[module_name] = module
 
 SPEC = importlib.util.spec_from_file_location("mac68k_link", MODULE_PATH)
@@ -96,6 +102,15 @@ class ArgumentTests(unittest.TestCase):
             ),
             ["one.o", "two words.o", "C:\\objects\\three.o", ""],
         )
+
+    def test_parser_accepts_all_container_formats(self) -> None:
+        for container_format in link.pack._CONTAINER_FORMATS:
+            with self.subTest(container_format=container_format):
+                options, unknown = link._parser().parse_known_args(
+                    ["--mac68k-format", container_format]
+                )
+                self.assertEqual(options.mac68k_format, container_format)
+                self.assertEqual(unknown, [])
 
 
 class CommandTests(unittest.TestCase):
@@ -172,7 +187,7 @@ class MainTests(unittest.TestCase):
             (runtime / "include").mkdir()
             for name in link._RUNTIME_FILES:
                 (runtime / name).write_text("\n")
-            output = temporary / "Classic.bin"
+            output = temporary / "Classic.as"
             raw_fork = temporary / "Classic.rsrc"
             copied_elf = temporary / "Classic.elf"
 
@@ -203,6 +218,8 @@ class MainTests(unittest.TestCase):
                         str(runtime),
                         "--mac68k-name",
                         "Native",
+                        "--mac68k-format",
+                        "applesingle",
                         "--mac68k-resource-fork",
                         str(raw_fork),
                         "--mac68k-emit-elf",
@@ -224,6 +241,7 @@ class MainTests(unittest.TestCase):
         )
         package.assert_called_once()
         self.assertEqual(package.call_args.kwargs["output"], output.resolve())
+        self.assertEqual(package.call_args.kwargs["container_format"], "applesingle")
         self.assertEqual(package.call_args.kwargs["name"], "Native")
         self.assertEqual(package.call_args.kwargs["resource_fork_path"], raw_fork)
         verify.assert_called_once_with(output.resolve())
