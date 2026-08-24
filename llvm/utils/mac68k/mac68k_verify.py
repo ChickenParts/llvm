@@ -19,6 +19,7 @@ import sys
 from mac68k_common import (
     PackError,
     _MACBINARY_MIN_VERSION,
+    _MAIN_CODE_ATTRIBUTES,
     _MACBINARY_VERSION,
     _RUNTIME_HEADER,
     _RUNTIME_HEADER_SIZE,
@@ -66,7 +67,9 @@ def extract_resource_fork(macbinary: bytes) -> bytes:
     return _slice(macbinary, resource_offset, resource_length, "MacBinary resource fork")
 
 
-def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
+def parse_resource_records(
+    resource_fork: bytes,
+) -> dict[tuple[bytes, int], tuple[bytes, int]]:
     if len(resource_fork) < 256:
         raise PackError("truncated resource fork header")
     data_offset, map_offset, data_length, map_length = struct.unpack_from(
@@ -84,7 +87,7 @@ def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
     if type_list + 2 > len(resource_map):
         raise PackError("truncated resource type list")
     type_count = struct.unpack_from(">H", resource_map, type_list)[0] + 1
-    resources: dict[tuple[bytes, int], bytes] = {}
+    resources: dict[tuple[bytes, int], tuple[bytes, int]] = {}
     for type_index in range(type_count):
         entry = type_list + 2 + type_index * 8
         resource_type, count_minus_one, reference_offset = struct.unpack(
@@ -94,15 +97,25 @@ def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
             reference = type_list + reference_offset + reference_index * 12
             ref_data = _slice(resource_map, reference, 12, "resource reference")
             resource_id, _name, attributes_and_offset = struct.unpack_from(">hHI", ref_data)
+            attributes = attributes_and_offset >> 24
             relative_data_offset = attributes_and_offset & 0xFFFFFF
             block = data_offset + relative_data_offset
-            length = struct.unpack(">I", _slice(resource_fork, block, 4, "resource length"))[0]
+            length = struct.unpack(
+                ">I", _slice(resource_fork, block, 4, "resource length")
+            )[0]
             payload = _slice(resource_fork, block + 4, length, "resource payload")
             key = (resource_type, resource_id)
             if key in resources:
                 raise PackError(f"duplicate resource {resource_type!r} {resource_id}")
-            resources[key] = payload
+            resources[key] = (payload, attributes)
     return resources
+
+
+def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
+    return {
+        key: payload
+        for key, (payload, _attributes) in parse_resource_records(resource_fork).items()
+    }
 
 
 def verify_runtime(code_one: bytes) -> tuple[int, int]:
@@ -159,10 +172,14 @@ def verify(path: pathlib.Path) -> str:
         macbinary = path.read_bytes()
     except OSError as error:
         raise PackError(f"{path}: {error.strerror}") from error
-    resources = parse_resources(extract_resource_fork(macbinary))
+    records = parse_resource_records(extract_resource_fork(macbinary))
     for key in ((b"CODE", 0), (b"CODE", 1), (b"SIZE", -1)):
-        if key not in resources:
+        if key not in records:
             raise PackError(f"missing resource {key[0]!r} {key[1]}")
+    resources = {key: payload for key, (payload, _attributes) in records.items()}
+    code_one_attributes = records[(b"CODE", 1)][1]
+    if code_one_attributes & _MAIN_CODE_ATTRIBUTES != _MAIN_CODE_ATTRIBUTES:
+        raise PackError("CODE 1 must be locked and preloaded")
     verify_code_zero(resources[(b"CODE", 0)], resources[(b"CODE", 1)])
     image_size, relocation_count = verify_runtime(resources[(b"CODE", 1)])
     if len(resources[(b"SIZE", -1)]) != 10:
