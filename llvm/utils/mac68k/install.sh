@@ -32,6 +32,7 @@ for file in \
   mac68k_link.py \
   mac68k-clang \
   DRIVER.md \
+  FORMATS.md \
   INSTALL.md \
   README.md
 do
