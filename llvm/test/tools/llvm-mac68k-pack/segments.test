@@ -1,0 +1,12 @@
+# RUN: rm -rf %t && mkdir -p %t
+# RUN: %python %S/../../../utils/mac68k/mac68k_segments.py \
+# RUN:   stubs %S/Inputs/segment-manifest.json -o %t/stubs.s
+# RUN: FileCheck %s < %t/stubs.s
+# RUN: llvm-mc -triple=m68k -filetype=obj %t/stubs.s -o %t/stubs.o
+
+# CHECK: .globl Foo
+# CHECK: Foo:
+# CHECK-NEXT: jmp{{[[:space:]]+}}42(%a5)
+# CHECK: .globl Bar
+# CHECK: Bar:
+# CHECK-NEXT: jmp{{[[:space:]]+}}50(%a5)

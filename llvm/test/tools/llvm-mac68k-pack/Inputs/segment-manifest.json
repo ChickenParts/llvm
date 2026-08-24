@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "segments": [
+    {
+      "id": 2,
+      "elf": "segment2.elf",
+      "exports": [
+        {
+          "name": "Foo",
+          "symbol": "__mac68k_segment_2_Foo"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "elf": "segment3.elf",
+      "exports": [
+        "Bar"
+      ]
+    }
+  ]
+}
