@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 MATRIX = {
-    "cpus": ["8086", "80186", "80286", "80386"],
+    "cpus": ["8086", "80186", "80286", "80386", "80486"],
     "models": ["tiny", "small", "medium", "compact", "large"],
     "optimizations": ["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"],
     "debug_levels": ["none", "line", "full"],
