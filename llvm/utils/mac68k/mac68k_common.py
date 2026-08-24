@@ -142,7 +142,7 @@ _MACBINARY_VERSION = 130
 _MACBINARY_MIN_VERSION = 129
 _MAC_EPOCH = _datetime.datetime(1904, 1, 1, tzinfo=_datetime.timezone.utc)
 
-# AppleSingle version 2 constants, retained for the next serializer front end.
+# AppleSingle version 2 constants.
 _APPLESINGLE_MAGIC = 0x00051600
 _APPLESINGLE_VERSION = 0x00020000
 _APPLESINGLE_DATA_FORK = 1
