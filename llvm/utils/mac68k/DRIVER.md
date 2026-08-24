@@ -1,14 +1,42 @@
 # Classic Macintosh driver tools
 
+## Native `m68k-apple-classic` target
+
+Clang now recognizes `m68k-apple-classic` as the native spelling for the
+current classic Macintosh 68000 ABI slice:
+
+```sh
+clang --target=m68k-apple-classic hello.c -o Hello.bin
+```
+
+The target compiles normal ELF32/M68k objects, reserves A4 for the movable
+runtime image and A5 for the Macintosh application world, invokes the bundled
+`mac68k-link` frontend, packages the linked image, and verifies the result.
+
+Container selection is passed to the linker frontend through ordinary `-Wl`
+arguments:
+
+```sh
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-format,applesingle \
+  hello.c -o Hello.as
+
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-format,resource-fork \
+  hello.c -o Hello.rsrc
+```
+
+MacBinary III remains the default.
+
 ## `mac68k-clang`
 
-`mac68k-clang` is the integrated source driver for the current classic
-Macintosh 68000 ABI slice. It compiles and statically links ordinary
-ELF32/M68k inputs, packages the resulting movable runtime image as a MacBinary
-`APPL`, and verifies the container before reporting success.
+`mac68k-clang` is the source-side compatibility and development wrapper for the
+same ABI and ELF-to-resource pipeline:
 
 ```sh
 mac68k-clang hello.c -o Hello.bin
+mac68k-clang --mac68k-format applesingle hello.c -o Hello.as
+mac68k-clang --mac68k-format resource-fork hello.c -o Hello.rsrc
 ```
 
 Compile-only modes remain ordinary Clang operations:
@@ -18,9 +46,9 @@ mac68k-clang -c hello.c -o hello.o
 mac68k-clang -S hello.c -o hello.s
 ```
 
-The driver supplies these ABI defaults:
+The native target and wrapper supply these ABI defaults:
 
-- `m68k-unknown-elf`, `M68000`, and the small code model;
+- M68000 and the small code model;
 - freestanding, static, non-PIC code with builtins disabled;
 - function/data sections and LLD garbage collection;
 - A4 reserved for the runtime image base and A5 reserved for the Macintosh
@@ -29,11 +57,12 @@ The driver supplies these ABI defaults:
 - clean-room headers, `crt0.s`, compiler/memory helpers, `mac68k.ld`, LLD, the
   resource serializer, and the structural verifier.
 
-Namespaced output controls:
+Namespaced wrapper output controls:
 
 ```text
 --mac68k-name NAME
 --mac68k-creator FOURCC
+--mac68k-format {macbinary,applesingle,resource-fork}
 --mac68k-resource-fork PATH
 --mac68k-emit-elf PATH
 --mac68k-preferred-size BYTES
@@ -46,16 +75,16 @@ Namespaced output controls:
 
 ## `mac68k-link`
 
-`mac68k-link` is the linker-compatible half of the same pipeline. It accepts
+`mac68k-link` is the linker-compatible half of the pipeline. It accepts
 ELF32/M68k object files and GNU-style linker arguments, compiles the bundled
 runtime, invokes `ld.lld`, packages the retained relocation image, and verifies
-the resulting application. This is the interface used by the in-tree native
-Clang toolchain work rather than teaching Clang's generic ELF linker about
-resource forks.
+the resulting application. The native Clang target invokes this command rather
+than teaching the generic ELF linker about resource forks.
 
 ```sh
 mac68k-clang -c hello.c -o hello.o
 mac68k-link --mac68k-name Hello -o Hello.bin -- hello.o
+mac68k-link --mac68k-format applesingle -o Hello.as -- hello.o
 ```
 
 Relocatable links are passed directly through to LLD:
@@ -76,7 +105,28 @@ MAC68K_LD_LLD
 MAC68K_RUNTIME_DIR
 ```
 
-`--mac68k-no-verify` is intended only for packager debugging. Normal links fail
-if the emitted MacBinary/resource/runtime structure cannot be read back.
+## `llvm-mac68k-pack` and `llvm-mac68k-verify`
 
-`ld.lld` must be discoverable beside the selected Clang or through `PATH`.
+The packer converts a linked ELF intermediate into a chosen transport format:
+
+```sh
+llvm-mac68k-pack --format macbinary linked.elf -o App.bin
+llvm-mac68k-pack --format applesingle linked.elf -o App.as
+llvm-mac68k-pack --format resource-fork linked.elf -o App.rsrc
+```
+
+The verifier auto-detects all three representations:
+
+```sh
+llvm-mac68k-verify App.bin
+llvm-mac68k-verify App.as
+llvm-mac68k-verify App.rsrc
+```
+
+`--mac68k-resource-fork PATH` may be used with either single-file container to
+also retain a raw fork. `--mac68k-no-verify` is intended only for packager
+debugging; normal links fail if the generated container, resources, runtime
+header, or rebase table cannot be read back.
+
+`ld.lld` and Python 3 must be discoverable beside the selected Clang or through
+`PATH`.
