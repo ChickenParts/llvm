@@ -82,9 +82,3 @@ install(
     "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
   DESTINATION "${CMAKE_INSTALL_BINDIR}"
   COMPONENT mac68k-toolchain)
-
-# The compatibility compiler wrapper has its own installed-runtime discovery.
-install(
-  PROGRAMS mac68k-clang
-  DESTINATION "${CMAKE_INSTALL_BINDIR}"
-  COMPONENT mac68k-toolchain)
