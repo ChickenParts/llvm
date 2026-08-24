@@ -15,8 +15,22 @@ cmake -G Ninja -S llvm -B build \
   -DLLVM_TARGETS_TO_BUILD='X86' \
   -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k'
 
-ninja -C build clang ld.lld llvm-ar llvm-mac68k-pack
+ninja -C build clang ld.lld llvm-ar mac68k-toolchain
 cmake --install build --prefix "$HOME/.local"
+```
+
+For a component-only install under the configured prefix:
+
+```sh
+ninja -C build install-mac68k-toolchain
+```
+
+Or select the component explicitly at install time:
+
+```sh
+cmake --install build \
+  --prefix "$HOME/.local" \
+  --component mac68k-toolchain
 ```
 
 When M68k is enabled, the installation includes the runtime, linker script,
