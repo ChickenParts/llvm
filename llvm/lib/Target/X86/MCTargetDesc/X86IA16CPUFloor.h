@@ -30,37 +30,91 @@ enum class X86IA16CPUFloor : unsigned {
   Post80486,
 };
 
+inline bool isX86IA16TwoByte286Opcode(unsigned BaseOpcode, unsigned Form) {
+  if (BaseOpcode == 0x00 || BaseOpcode == 0x02 ||
+      BaseOpcode == 0x03 || BaseOpcode == 0x06)
+    return true;
+
+  if (BaseOpcode != 0x01)
+    return false;
+
+  // The 0F 01 group mixes the original 286 descriptor-table and machine-
+  // status operations with fixed ModR/M encodings added by much later CPUs.
+  // Admit only the original /0-/4 and /6 forms here. INVLPG (/7) is handled
+  // separately as a 486 instruction.
+  switch (Form) {
+  case X86II::MRM0m:
+  case X86II::MRM1m:
+  case X86II::MRM2m:
+  case X86II::MRM3m:
+  case X86II::MRM4r:
+  case X86II::MRM4m:
+  case X86II::MRM6r:
+  case X86II::MRM6m:
+    return true;
+  default:
+    return false;
+  }
+}
+
+inline bool isX86IA16TwoByte386Opcode(unsigned BaseOpcode) {
+  if (BaseOpcode >= 0x80 && BaseOpcode <= 0x9f)
+    return true; // near Jcc and SETcc
+
+  if (BaseOpcode >= 0xb2 && BaseOpcode <= 0xb7)
+    return true; // LSS/LFS/LGS and MOVZX
+
+  if (BaseOpcode >= 0xb9 && BaseOpcode <= 0xbf)
+    return true; // UD1, bit-test/scan, and MOVSX
+
+  switch (BaseOpcode) {
+  case 0x0b: // UD2 remains a usable invalid-opcode trap on a 386.
+  case 0x20:
+  case 0x21:
+  case 0x22:
+  case 0x23:
+  case 0x24:
+  case 0x26: // control, debug, and historical test-register moves
+  case 0xa0:
+  case 0xa1:
+  case 0xa3:
+  case 0xa4:
+  case 0xa5:
+  case 0xa8:
+  case 0xa9:
+  case 0xab:
+  case 0xac:
+  case 0xad:
+  case 0xaf:
+    return true;
+  default:
+    return false;
+  }
+}
+
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
                                           const MCInstrInfo &MII) {
   const unsigned Opcode = Inst.getOpcode();
   const uint64_t TSFlags = MII.get(Opcode).TSFlags;
+  const unsigned Form = TSFlags & X86II::FormMask;
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
+  const bool Uses32BitState =
+      (TSFlags & X86II::OpSizeMask) == X86II::OpSize32 ||
+      (TSFlags & X86II::AdSizeMask) == X86II::AdSize32;
 
-  // The currently supported IA-16 CPU range ends at the 80486. Several later
-  // system instructions have no ordinary TableGen feature predicate and would
-  // otherwise be mistaken for 286/386 instructions solely from their 0F-map
-  // opcode. Reject them explicitly until the frontend exposes a later CPU.
-  switch (Opcode) {
-  case X86::CPUID:
-  case X86::RDTSC:
-  case X86::RDPMC:
-  case X86::RDMSR:
-  case X86::WRMSR:
-  case X86::SYSENTER:
-  case X86::SYSEXIT:
-  case X86::SYSCALL:
-  case X86::SYSRET:
-  case X86::RSM:
+  // No processor through the 486 has an opcode-extension prefix (66/F2/F3 as
+  // part of the opcode) or an opcode map beyond the one-byte and 0F maps.
+  // Reject these encodings before the generic 32-bit operand rule; otherwise
+  // unpredicated CET, PadLock, and other modern instructions can masquerade as
+  // ordinary 386 forms.
+  if ((TSFlags & X86II::OpPrefixMask) != 0 ||
+      (OpMap != X86II::OB && OpMap != X86II::TB))
     return X86IA16CPUFloor::Post80486;
-  default:
-    break;
-  }
 
   // The 486 extended the 0F map with cache and page invalidation plus atomic
   // read-modify-write and byte-swap instructions. Check these before the
-  // operand-size rule because BSWAP32 otherwise looks like an ordinary 386
-  // instruction merely because it selects a 32-bit operand.
+  // 386 allowlist because BSWAP32 also selects 32-bit operand state.
   if (Opcode == X86::INVLPG)
     return X86IA16CPUFloor::I80486;
   if (OpMap == X86II::TB &&
@@ -71,17 +125,28 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     return X86IA16CPUFloor::I80486;
 
   // CR4 was introduced with the 486. Its MOV encodings use ordinary 32-bit
-  // operands and would otherwise be accepted by the generic 386 operand-size
-  // rule below. Check the register itself before classifying all 32-bit forms.
+  // operands and would otherwise look like the 386 control-register family.
   for (unsigned I = 0; I != Inst.getNumOperands(); ++I)
     if (Inst.getOperand(I).isReg() && Inst.getOperand(I).getReg() == X86::CR4)
       return X86IA16CPUFloor::I80486;
 
-  // Operand- and address-size overrides selecting 32-bit state require a 386,
-  // regardless of the mnemonic's other properties. Keep this before family
-  // checks so INSL/OUTSL cannot be mistaken for their 80186 byte/word forms.
-  if ((TSFlags & X86II::OpSizeMask) == X86II::OpSize32 ||
-      (TSFlags & X86II::AdSizeMask) == X86II::AdSize32)
+  if (OpMap == X86II::TB) {
+    if (isX86IA16TwoByte286Opcode(BaseOpcode, Form))
+      return Uses32BitState ? X86IA16CPUFloor::I80386
+                            : X86IA16CPUFloor::I80286;
+
+    if (isX86IA16TwoByte386Opcode(BaseOpcode))
+      return X86IA16CPUFloor::I80386;
+
+    // The historical target has an explicit ceiling. Do not infer "386" from
+    // the mere presence of a 0F escape: the same map contains hundreds of
+    // later, sometimes deliberately unpredicated, instructions.
+    return X86IA16CPUFloor::Post80486;
+  }
+
+  // For the original one-byte map, selecting 32-bit operand or address state
+  // is itself the 386 generation boundary.
+  if (Uses32BitState)
     return X86IA16CPUFloor::I80386;
 
   // String port I/O uses RawFrmSrc/RawFrmDst. Those formats do not reliably
@@ -96,15 +161,6 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     return X86IA16CPUFloor::I80186;
   default:
     break;
-  }
-
-  if (OpMap == X86II::TB) {
-    // 0F 00 through 0F 06 are the 286 protected-mode family. The remaining
-    // two-byte map was introduced by the 386 or later. The 486 and later
-    // additions have already been separated above.
-    if (BaseOpcode <= 0x06)
-      return X86IA16CPUFloor::I80286;
-    return X86IA16CPUFloor::I80386;
   }
 
   if (OpMap == X86II::OB) {
@@ -137,9 +193,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     if (!MO.isReg())
       continue;
     MCRegister Reg = MO.getReg();
-    if (Reg == X86::FS || Reg == X86::GS ||
-        X86MCRegisterClasses[X86::DEBUG_REGRegClassID].contains(Reg) ||
-        X86MCRegisterClasses[X86::CONTROL_REGRegClassID].contains(Reg))
+    if (Reg == X86::FS || Reg == X86::GS)
       return X86IA16CPUFloor::I80386;
   }
 
