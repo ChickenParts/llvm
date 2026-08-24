@@ -34,10 +34,10 @@ cmake --install build \
 ```
 
 When M68k is enabled, the installation includes the runtime, linker script,
-clean-room headers, resource-fork parser/merger, MacBinary and AppleSingle
-serializers, linker frontend, packager, verifier, and documentation beneath
-Clang's versioned resource directory. Relocatable command-line entry points are
-installed in `bin`:
+clean-room headers, resource-fork parser/merger, MacBinary, AppleSingle, and
+AppleDouble serializers, linker frontend, packager, verifier, and documentation
+beneath Clang's versioned resource directory. Relocatable command-line entry
+points are installed in `bin`:
 
 ```text
 mac68k-link
@@ -55,6 +55,22 @@ clang --target=m68k-apple-classic \
   -Wl,--mac68k-format,applesingle \
   hello.c -o Hello.as
 ```
+
+AppleDouble is a paired-file packer output:
+
+```sh
+llvm-mac68k-pack --format appledouble linked.elf -o Hello
+# Produces Hello and ._Hello.
+llvm-mac68k-verify Hello
+```
+
+## Host dependencies
+
+The installed target currently requires Python 3 at application link and
+packaging time. Clang, LLD, runtime objects, headers, scripts, and serializers
+are installed together; Python is the only host runtime not supplied by LLVM.
+Replacing the Python linker/packer/verifier with native C++ tools is a planned
+turnkey-completion step.
 
 ## Resource inputs
 
@@ -103,8 +119,8 @@ llvm-mac68k-pack
 llvm-mac68k-verify
 ```
 
-The compatibility wrapper exposes the same output and resource controls without
-`-Wl`:
+The compatibility wrapper exposes the same single-file output and resource
+controls without `-Wl`:
 
 ```sh
 mac68k-clang hello.c -o Hello.bin
@@ -123,7 +139,8 @@ mac68k-link --mac68k-name Hello -o Hello.bin -- hello.o
 ```
 
 Successful links are read back through `llvm-mac68k-verify`, which auto-detects
-MacBinary III, AppleSingle v2, and raw resource forks.
+MacBinary II/III, AppleSingle v2, raw resource forks, AppleDouble headers, and
+AppleDouble pairs.
 
 The installation contains only clean-room material from this tree. It does not
 install Apple SDK headers, ROMs, system software, or Retro68 components.
