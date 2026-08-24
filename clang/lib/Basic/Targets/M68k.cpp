@@ -24,6 +24,17 @@
 namespace clang {
 namespace targets {
 
+static bool isClassicMacOSTarget(const llvm::Triple &Triple) {
+  if (Triple.getVendor() != llvm::Triple::Apple)
+    return false;
+
+  // Keep the initial target spelling independent of Triple::OSType so the
+  // compiler, driver, and runtime can evolve together without pretending that
+  // classic Mac OS is Darwin or Mach-O.
+  return Triple.getOSName().starts_with("classic") ||
+         Triple.getEnvironmentName().starts_with("classic");
+}
+
 M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
                                const TargetOptions &Opts)
     : TargetInfo(Triple), TargetOpts(Opts) {
@@ -56,6 +67,13 @@ void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__m68k__");
 
   DefineStd(Builder, "mc68000", Opts);
+
+  if (isClassicMacOSTarget(getTriple())) {
+    Builder.defineMacro("__APPLE__");
+    Builder.defineMacro("macintosh");
+    Builder.defineMacro("__MACOS__");
+    Builder.defineMacro("__MAC_OS_CLASSIC__");
+  }
 
   // For sub-architecture
   switch (CPU) {
