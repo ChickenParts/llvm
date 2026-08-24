@@ -22,7 +22,7 @@ build systems.
 Static libraries are deterministic Unix archives containing those ELF objects.
 There is no need for a second archive format in an LLVM-native project.
 
-### Linked ELF staging image
+### Linked ELF staging image and debug sidecar
 
 LLD produces an ELF32/M68k `ET_EXEC` staging image whose VMA starts at zero.
 Static relocation records are retained. The packager extracts the one movable
@@ -30,7 +30,9 @@ runtime image and converts internal absolute longwords into the compact
 load-time rebase table used by the startup code.
 
 The classic Macintosh never sees or parses this ELF file. It is an inspectable
-link product for the host toolchain.
+link product for the host toolchain, and it is also the natural sidecar for
+symbols and DWARF while the shipped application remains a normal forked classic
+Mac file. `--mac68k-emit-elf` retains it.
 
 ### Classic resource fork
 
@@ -50,6 +52,7 @@ with generated `CODE` and `SIZE` resources are rejected.
 The same resource fork can currently be emitted as:
 
 - MacBinary III, the default single-file transport;
+- MacBinary II, available explicitly for older transfer tools;
 - AppleSingle version 2;
 - a raw resource fork.
 
@@ -62,9 +65,9 @@ object formats.
 
 AppleDouble keeps the data fork as an ordinary file and stores Finder metadata
 and the resource fork in a companion header file. It is useful for Unix/NFS and
-`._name` workflows, but a resource-only classic application is already carried
-cleanly by MacBinary or AppleSingle. AppleDouble support is therefore a
-convenience feature rather than a prerequisite for the compiler.
+`._name` workflows. The current applications have an empty data fork, for which
+AppleSingle or MacBinary is the cleaner one-file representation; AppleDouble is
+therefore a deployment convenience rather than a compiler prerequisite.
 
 ### BinHex 4.0
 
@@ -86,6 +89,13 @@ prebuilt libraries. It is not required for source builds, and it should be an
 importer or converter into ELF rather than the primary LLVM object format.
 Historical object libraries may also encode ABI assumptions that require more
 than syntactic conversion.
+
+### MacsBug and MPW symbol exports
+
+The retained ELF file already provides complete host-side symbols and DWARF.
+MacsBug/MPW symbol resources or `.SYM`-style output would improve debugging on a
+real classic system, but they are a symbol-export feature rather than an object
+or executable format required to build and launch an application.
 
 ### PEF / CFM-68K
 
@@ -111,4 +121,5 @@ The most important remaining work is semantic rather than another container:
 5. Pascal result slots, aggregates, callbacks, and complete Toolbox ABI
    bridging;
 6. automated System 6/System 7 launch tests and HFS deployment tooling;
-7. optional MPW-object, AppleDouble, BinHex, and CFM-68K compatibility layers.
+7. optional MPW-object, AppleDouble, BinHex, MacsBug-symbol, and CFM-68K
+   compatibility layers.
