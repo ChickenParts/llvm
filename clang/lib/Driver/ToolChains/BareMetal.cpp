@@ -22,6 +22,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/VirtualFileSystem.h"
 
 #include <sstream>
@@ -49,6 +50,28 @@ static bool isRISCVBareMetal(const llvm::Triple &Triple) {
 static bool isPPCBareMetal(const llvm::Triple &Triple) {
   return Triple.isPPC() && Triple.getOS() == llvm::Triple::UnknownOS &&
          Triple.getEnvironment() == llvm::Triple::EABI;
+}
+
+static bool isClassicMacOSTarget(const llvm::Triple &Triple) {
+  return Triple.getArch() == llvm::Triple::m68k &&
+         Triple.getVendor() == llvm::Triple::Apple &&
+         (Triple.getOSName().starts_with("classic") ||
+          Triple.getEnvironmentName().starts_with("classic"));
+}
+
+static std::string getClassicMacRuntimeDir(const Driver &D) {
+  if (std::optional<std::string> Path =
+          llvm::sys::Process::GetEnv("MAC68K_RUNTIME_DIR"))
+    return *Path;
+
+  SmallString<128> Installed(D.Dir);
+  llvm::sys::path::append(Installed, "..", "lib", "llvm", "mac68k");
+  if (D.getVFS().exists(Installed))
+    return std::string(Installed);
+
+  SmallString<128> Resource(D.ResourceDir);
+  llvm::sys::path::append(Resource, "mac68k");
+  return std::string(Resource);
 }
 
 static bool findRISCVMultilibs(const Driver &D,
@@ -218,6 +241,13 @@ static void addMultilibsFilePaths(const Driver &D, const MultilibSet &Multilibs,
 BareMetal::BareMetal(const Driver &D, const llvm::Triple &Triple,
                      const ArgList &Args)
     : Generic_ELF(D, Triple, Args) {
+  if (isClassicMacOSTarget(Triple)) {
+    IsGCCInstallationValid = false;
+    getProgramPaths().push_back(D.Dir);
+    getFilePaths().push_back(getClassicMacRuntimeDir(D));
+    return;
+  }
+
   IsGCCInstallationValid = initGCCInstallation(Triple, Args);
   std::string ComputedSysRoot = computeSysRoot();
   if (IsGCCInstallationValid) {
@@ -322,6 +352,9 @@ getMultilibConfigPath(const Driver &D, const llvm::Triple &Triple,
 
 void BareMetal::findMultilibs(const Driver &D, const llvm::Triple &Triple,
                               const ArgList &Args) {
+  if (isClassicMacOSTarget(Triple))
+    return;
+
   DetectedMultilibs Result;
   // Look for a multilib.yaml before trying target-specific hardwired logic.
   // If it exists, always do what it specifies.
@@ -351,7 +384,7 @@ void BareMetal::findMultilibs(const Driver &D, const llvm::Triple &Triple,
 bool BareMetal::handlesTarget(const llvm::Triple &Triple) {
   return arm::isARMEABIBareMetal(Triple) ||
          aarch64::isAArch64BareMetal(Triple) || isRISCVBareMetal(Triple) ||
-         isPPCBareMetal(Triple);
+         isPPCBareMetal(Triple) || isClassicMacOSTarget(Triple);
 }
 
 Tool *BareMetal::buildLinker() const {
@@ -388,7 +421,7 @@ ToolChain::RuntimeLibType BareMetal::GetDefaultRuntimeLibType() const {
 //       If valid, use `UNW_Libgcc`; otherwise, use `UNW_None`.
 ToolChain::UnwindLibType
 BareMetal::GetUnwindLibType(const llvm::opt::ArgList &Args) const {
-  if (getTriple().isRISCV())
+  if (getTriple().isRISCV() || isClassicMacOSTarget(getTriple()))
     return ToolChain::UNW_None;
 
   return ToolChain::GetUnwindLibType(Args);
@@ -398,6 +431,21 @@ void BareMetal::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
                                           ArgStringList &CC1Args) const {
   if (DriverArgs.hasArg(options::OPT_nostdinc))
     return;
+
+  if (isClassicMacOSTarget(getTriple())) {
+    if (!DriverArgs.hasArg(options::OPT_nobuiltininc)) {
+      SmallString<128> Dir(getDriver().ResourceDir);
+      llvm::sys::path::append(Dir, "include");
+      addSystemInclude(DriverArgs, CC1Args, Dir.str());
+    }
+
+    if (!DriverArgs.hasArg(options::OPT_nostdlibinc)) {
+      SmallString<128> Dir(getClassicMacRuntimeDir(getDriver()));
+      llvm::sys::path::append(Dir, "include");
+      addSystemInclude(DriverArgs, CC1Args, Dir.str());
+    }
+    return;
+  }
 
   if (!DriverArgs.hasArg(options::OPT_nobuiltininc)) {
     SmallString<128> Dir(getDriver().ResourceDir);
@@ -434,6 +482,12 @@ void BareMetal::addClangTargetOptions(const ArgList &DriverArgs,
                                       ArgStringList &CC1Args,
                                       Action::OffloadKind) const {
   CC1Args.push_back("-nostdsysteminc");
+  if (!isClassicMacOSTarget(getTriple()))
+    return;
+
+  CC1Args.append({"-ffreestanding", "-fno-builtin", "-ffunction-sections",
+                  "-fdata-sections", "-target-feature", "+reserve-a4",
+                  "-target-feature", "+reserve-a5", "-fvisibility=hidden"});
 }
 
 void BareMetal::addLibStdCxxIncludePaths(
@@ -451,6 +505,9 @@ void BareMetal::addLibStdCxxIncludePaths(
 
 void BareMetal::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
                                              ArgStringList &CC1Args) const {
+  if (isClassicMacOSTarget(getTriple()))
+    return;
+
   if (DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc,
                         options::OPT_nostdincxx))
     return;
@@ -603,6 +660,45 @@ void baremetal::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   auto &TC = static_cast<const toolchains::BareMetal &>(getToolChain());
   const Driver &D = getToolChain().getDriver();
+
+  if (isClassicMacOSTarget(TC.getTriple())) {
+    const std::string RuntimeDir = getClassicMacRuntimeDir(D);
+    SmallString<128> Script(RuntimeDir);
+    llvm::sys::path::append(Script, "mac68k_link.py");
+    if (!D.getVFS().exists(Script)) {
+      D.Diag(diag::err_drv_no_such_file) << Script.str();
+      return;
+    }
+
+    CmdArgs.push_back(Args.MakeArgString(Script));
+    CmdArgs.push_back("--mac68k-clang");
+    CmdArgs.push_back(D.getClangProgramPath());
+    CmdArgs.push_back("--mac68k-ld-lld");
+    CmdArgs.push_back(Args.MakeArgString(D.GetProgramPath("ld.lld", TC)));
+    CmdArgs.push_back("--mac68k-runtime-dir");
+    CmdArgs.push_back(Args.MakeArgString(RuntimeDir));
+    CmdArgs.push_back("-o");
+    CmdArgs.push_back(Output.getFilename());
+    CmdArgs.push_back("--");
+
+    Args.addAllArgs(CmdArgs, {options::OPT_L, options::OPT_u,
+                              options::OPT_s, options::OPT_t, options::OPT_r});
+    AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
+
+    Args.ClaimAllArgs(options::OPT_nostdlib);
+    Args.ClaimAllArgs(options::OPT_nodefaultlibs);
+    Args.ClaimAllArgs(options::OPT_nostartfiles);
+    Args.ClaimAllArgs(options::OPT_static);
+    Args.ClaimAllArgs(options::OPT_static_libstdcxx);
+    Args.ClaimAllArgs(options::OPT_stdlib_EQ);
+
+    C.addCommand(std::make_unique<Command>(
+        JA, *this, ResponseFileSupport::AtFileCurCP(),
+        Args.MakeArgString(D.GetProgramPath("python3", TC)), CmdArgs, Inputs,
+        Output));
+    return;
+  }
+
   const llvm::Triple::ArchType Arch = TC.getArch();
   const llvm::Triple &Triple = getToolChain().getEffectiveTriple();
   const bool IsStaticPIE = getStaticPIE(Args, TC);
@@ -729,6 +825,9 @@ void baremetal::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 // code, ignoring all runtime library support issues on the assumption that
 // baremetal targets typically implement their own runtime support.
 SanitizerMask BareMetal::getSupportedSanitizers() const {
+  if (isClassicMacOSTarget(getTriple()))
+    return ToolChain::getSupportedSanitizers();
+
   const bool IsX86_64 = getTriple().getArch() == llvm::Triple::x86_64;
   const bool IsAArch64 = getTriple().getArch() == llvm::Triple::aarch64 ||
                          getTriple().getArch() == llvm::Triple::aarch64_be;
