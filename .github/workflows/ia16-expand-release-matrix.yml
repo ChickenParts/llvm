@@ -1,6 +1,7 @@
 name: IA-16 expand release matrix
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/ia16-post-candidate-hardening-12
@@ -69,38 +70,23 @@ jobs:
 
           test_path = Path("llvm/utils/ia16/tests/test_run_matrix.py")
           test_text = test_path.read_text(encoding="utf-8")
-          old_validation = '''            self.runner.validate_values(
-                  "CPU values", ("8086", "80386"), set(self.runner.DEFAULT_CPUS)
-              )
-              with self.assertRaises(ValueError):
-                  self.runner.validate_values(
-                      "CPU values", ("80486",), set(self.runner.DEFAULT_CPUS)
-                  )'''
-          new_validation = '''            self.runner.validate_values(
-                  "CPU values",
-                  ("8086", "80386", "80486"),
-                  set(self.runner.DEFAULT_CPUS),
-              )
-              with self.assertRaises(ValueError):
-                  self.runner.validate_values(
-                      "CPU values", ("80586",), set(self.runner.DEFAULT_CPUS)
-                  )'''
-          if test_text.count(old_validation) != 1:
-              raise SystemExit("test_run_matrix.py: CPU validation block changed")
-          test_text = test_text.replace(old_validation, new_validation)
-
-          old_signature = '''        *,
-              formats: str = "elf omf",
-              float_modes: str = "default soft",
-          ) -> subprocess.CompletedProcess[str]:'''
-          new_signature = '''        *,
-              cpus: str = "8086",
-              formats: str = "elf omf",
-              float_modes: str = "default soft",
-          ) -> subprocess.CompletedProcess[str]:'''
-          if test_text.count(old_signature) != 1:
+          if test_text.count('(\"8086\", \"80386\")') != 1:
+              raise SystemExit("test_run_matrix.py: CPU acceptance tuple changed")
+          test_text = test_text.replace(
+              '("8086", "80386")', '("8086", "80386", "80486")'
+          )
+          if test_text.count('(\"80486\",), set(self.runner.DEFAULT_CPUS)') != 1:
+              raise SystemExit("test_run_matrix.py: rejected CPU tuple changed")
+          test_text = test_text.replace(
+              '("80486",), set(self.runner.DEFAULT_CPUS)',
+              '("80586",), set(self.runner.DEFAULT_CPUS)',
+          )
+          if test_text.count('        *,\n        formats: str = "elf omf",') != 1:
               raise SystemExit("test_run_matrix.py: matrix helper signature changed")
-          test_text = test_text.replace(old_signature, new_signature)
+          test_text = test_text.replace(
+              '        *,\n        formats: str = "elf omf",',
+              '        *,\n        cpus: str = "8086",\n        formats: str = "elf omf",',
+          )
           if test_text.count('"IA16_MATRIX_CPUS": "8086",') != 1:
               raise SystemExit("test_run_matrix.py: CPU environment assignment changed")
           test_text = test_text.replace(
@@ -108,90 +94,92 @@ jobs:
               '"IA16_MATRIX_CPUS": cpus,',
           )
 
-          old_failure = '''            self.assertEqual(len(failures), 1)
-              self.assertIn("pre-386 output", failures[0]["reason"])
-          '''
-          new_failure = '''            self.assertEqual(len(failures), 1)
-              self.assertIn("pre-386 output", failures[0]["reason"])
+          failure_marker = (
+              '            self.assertIn("pre-386 output", failures[0]["reason"])\n'
+          )
+          if test_text.count(failure_marker) != 1:
+              raise SystemExit("test_run_matrix.py: pre-386 failure marker changed")
+          test_text = test_text.replace(
+              failure_marker,
+              failure_marker
+              + '''
 
-              allowed_output = root / "pass-80486"
-              allowed = self._run_matrix(
-                  fake_bin,
-                  allowed_output,
-                  cpus="80486",
-                  formats="elf",
-                  float_modes="default",
-              )
-              self.assertEqual(allowed.returncode, 0, allowed.stdout)
-          '''
-          if test_text.count(old_failure) != 1:
-              raise SystemExit("test_run_matrix.py: pre-386 failure block changed")
-          test_text = test_text.replace(old_failure, new_failure)
+            allowed_output = root / "pass-80486"
+            allowed = self._run_matrix(
+                fake_bin,
+                allowed_output,
+                cpus="80486",
+                formats="elf",
+                float_modes="default",
+            )
+            self.assertEqual(allowed.returncode, 0, allowed.stdout)
+''',
+          )
 
           function_start = test_text.index(
               "    def _write_fake_tools(self, bin_dir: Path, *, forbidden_register: bool) -> None:\n"
           )
           function_end = test_text.index("\n\n\nif __name__ == \"__main__\":", function_start)
-          fake_tools = r'''    def _write_fake_tools(self, bin_dir: Path, *, forbidden_register: bool) -> None:
-              clang = r'''#!/usr/bin/env bash
-          if [[ ${1:-} == --version ]]; then echo 'fake clang'; exit 0; fi
-          output=
-          emit_assembly=0
-          while (($#)); do
-            if [[ $1 == -o ]]; then output=$2; shift 2; continue; fi
-            if [[ $1 == -S ]]; then emit_assembly=1; fi
-            shift
-          done
-          [[ -n $output ]] || exit 2
-          if ((emit_assembly)); then
-            cat > "$output" <<'EOF'
-          .text
-          matrix_entry:
-            nop
-          EOF
-          else
-            printf object > "$output"
-          fi
-          '''
-              llvm_mc = r'''#!/usr/bin/env bash
-          if [[ ${1:-} == --version ]]; then echo 'fake llvm-mc'; exit 0; fi
-          input=
-          for argument in "$@"; do
-            case $argument in
-              -*) ;;
-              *) input=$argument ;;
-            esac
-          done
-          [[ -n $input && -f $input ]] || exit 2
-          exit 0
-          '''
-              disassembly = "  0: mov %eax, %ebx" if forbidden_register else "  0: nop"
-              objdump = f'''#!/usr/bin/env bash
-          if [[ ${{1:-}} == --version ]]; then echo 'fake llvm-objdump'; exit 0; fi
-          if [[ $1 == --file-headers ]]; then
-            case $2 in *-omf-*.o) echo 'file format omf-i86';; *) echo 'file format elf32-ia16';; esac
-            exit 0
-          fi
-          if [[ $1 == -d ]]; then
-            echo '0000 <matrix_entry>:'
-            echo '{disassembly}'
-            exit 0
-          fi
-          exit 2
-          '''
-              nm = r'''#!/usr/bin/env bash
-          if [[ ${1:-} == --version ]]; then echo 'fake llvm-nm'; exit 0; fi
-          echo '0000 T matrix_entry'
-          '''
-              for name, content in (
-                  ("clang", clang),
-                  ("llvm-mc", llvm_mc),
-                  ("llvm-objdump", objdump),
-                  ("llvm-nm", nm),
-              ):
-                  path = bin_dir / name
-                  path.write_text(textwrap.dedent(content), encoding="utf-8")
-                  path.chmod(0o755)'''
+          fake_tools = r"""    def _write_fake_tools(self, bin_dir: Path, *, forbidden_register: bool) -> None:
+        clang = r'''#!/usr/bin/env bash
+if [[ ${1:-} == --version ]]; then echo 'fake clang'; exit 0; fi
+output=
+emit_assembly=0
+while (($#)); do
+  if [[ $1 == -o ]]; then output=$2; shift 2; continue; fi
+  if [[ $1 == -S ]]; then emit_assembly=1; fi
+  shift
+done
+[[ -n $output ]] || exit 2
+if ((emit_assembly)); then
+  cat > "$output" <<'EOF'
+.text
+matrix_entry:
+  nop
+EOF
+else
+  printf object > "$output"
+fi
+'''
+        llvm_mc = r'''#!/usr/bin/env bash
+if [[ ${1:-} == --version ]]; then echo 'fake llvm-mc'; exit 0; fi
+input=
+for argument in "$@"; do
+  case $argument in
+    -*) ;;
+    *) input=$argument ;;
+  esac
+done
+[[ -n $input && -f $input ]] || exit 2
+exit 0
+'''
+        disassembly = "  0: mov %eax, %ebx" if forbidden_register else "  0: nop"
+        objdump = f'''#!/usr/bin/env bash
+if [[ ${{1:-}} == --version ]]; then echo 'fake llvm-objdump'; exit 0; fi
+if [[ $1 == --file-headers ]]; then
+  case $2 in *-omf-*.o) echo 'file format omf-i86';; *) echo 'file format elf32-ia16';; esac
+  exit 0
+fi
+if [[ $1 == -d ]]; then
+  echo '0000 <matrix_entry>:'
+  echo '{disassembly}'
+  exit 0
+fi
+exit 2
+'''
+        nm = r'''#!/usr/bin/env bash
+if [[ ${1:-} == --version ]]; then echo 'fake llvm-nm'; exit 0; fi
+echo '0000 T matrix_entry'
+'''
+        for name, content in (
+            ("clang", clang),
+            ("llvm-mc", llvm_mc),
+            ("llvm-objdump", objdump),
+            ("llvm-nm", nm),
+        ):
+            path = bin_dir / name
+            path.write_text(textwrap.dedent(content), encoding="utf-8")
+            path.chmod(0o755)"""
           test_text = test_text[:function_start] + fake_tools + test_text[function_end:]
           test_path.write_text(test_text, encoding="utf-8")
 
