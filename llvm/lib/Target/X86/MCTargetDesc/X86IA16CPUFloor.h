@@ -27,6 +27,7 @@ enum class X86IA16CPUFloor : unsigned {
   I80286,
   I80386,
   I80486,
+  Post80486,
 };
 
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
@@ -35,6 +36,26 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   const uint64_t TSFlags = MII.get(Opcode).TSFlags;
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
+
+  // The currently supported IA-16 CPU range ends at the 80486. Several later
+  // system instructions have no ordinary TableGen feature predicate and would
+  // otherwise be mistaken for 286/386 instructions solely from their 0F-map
+  // opcode. Reject them explicitly until the frontend exposes a later CPU.
+  switch (Opcode) {
+  case X86::CPUID:
+  case X86::RDTSC:
+  case X86::RDPMC:
+  case X86::RDMSR:
+  case X86::WRMSR:
+  case X86::SYSENTER:
+  case X86::SYSEXIT:
+  case X86::SYSCALL:
+  case X86::SYSRET:
+  case X86::RSM:
+    return X86IA16CPUFloor::Post80486;
+  default:
+    break;
+  }
 
   // The 486 extended the 0F map with cache and page invalidation plus atomic
   // read-modify-write and byte-swap instructions. Check these before the
@@ -72,8 +93,8 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
 
   if (OpMap == X86II::TB) {
     // 0F 00 through 0F 06 are the 286 protected-mode family. The remaining
-    // two-byte map was introduced by the 386 or later. The 486 additions have
-    // already been separated above.
+    // two-byte map was introduced by the 386 or later. The 486 and later
+    // additions have already been separated above.
     if (BaseOpcode <= 0x06)
       return X86IA16CPUFloor::I80286;
     return X86IA16CPUFloor::I80386;
@@ -134,6 +155,8 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
     // X86 target tables spell that processor i486, so normalize the frontend
     // alias before enforcing this otherwise featureless generation boundary.
     return X86::canonicalizeIA16CPUName(STI.getCPU()) == "i486";
+  case X86IA16CPUFloor::Post80486:
+    return false;
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
@@ -150,6 +173,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "80386 or later";
   case X86IA16CPUFloor::I80486:
     return "80486 or later";
+  case X86IA16CPUFloor::Post80486:
+    return "a processor newer than 80486";
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
