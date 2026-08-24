@@ -1,5 +1,6 @@
-# RUN: %python %S/../../utils/ia16/tests/test_run_acceptance.py
+# RUN: %python -m unittest discover -s %S/../../utils/ia16/tests -p 'test_*.py'
 
-# Keep the acceptance harness's Python unit tests in the normal LLVM LIT gate.
-# The harness invokes this test explicitly, so its absence must never silently
-# turn a source-complete candidate into an uncertifiable one.
+# Keep every IA-16 acceptance and matrix harness unit test in the normal LLVM
+# LIT gate. The acceptance harness invokes this test explicitly, so neither a
+# missing test module nor an unwired runner may silently produce a certifiable
+# candidate.
