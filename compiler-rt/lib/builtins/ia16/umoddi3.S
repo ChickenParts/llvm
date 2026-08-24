@@ -2,7 +2,9 @@
 // Arguments: [BP+4..BP+11] = dividend, [BP+12..BP+19] = divisor
 // Result: BX:CX:DX:AX = dividend % divisor
 //
-// Algorithm: identical to __udivdi3 but returns the remainder instead.
+// Algorithm: identical to __udivdi3 but returns the remainder instead.  No
+// SI/DI temporaries are required, so BP-relative locals begin immediately
+// below the saved frame pointer without overlapping callee-saved registers.
 //
 // Stack frame layout (after prologue):
 //   BP-8 .. BP-1  = remainder (4 words, little-endian)
@@ -13,8 +15,6 @@
 __umoddi3:
     pushw   %bp
     movw    %sp, %bp
-    pushw   %si
-    pushw   %di
     subw    $10, %sp        // 8 remainder + 2 counter
 
     // Zero out remainder
@@ -91,8 +91,6 @@ __umoddi3:
     movw    -4(%bp), %cx    // remainder word 2
     movw    -2(%bp), %bx    // remainder word 3 (MSW)
 
-    addw    $10, %sp
-    popw    %di
-    popw    %si
+    movw    %bp, %sp
     popw    %bp
     retw
