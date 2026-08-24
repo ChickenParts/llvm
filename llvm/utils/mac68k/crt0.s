@@ -16,6 +16,7 @@
         .globl  _start
         .type   _start,@function
         .hidden main
+        .hidden __cxa_finalize
 _start:
         /* A4 is reserved by mac68k-clang and is callee-saved by the ABI. */
         lea     __mac68k_image_start(%pc),%a4
@@ -66,6 +67,14 @@ _start:
         bsr.w   .Lcall_array_forward
 
         bsr.w   main
+
+        /* Clang's Itanium C++ ABI registers static destructors through
+         * __cxa_atexit. Finalize all registrations before the remaining
+         * linker-provided fini array. */
+        moveq   #0,%d0
+        move.l  %d0,-(%sp)
+        bsr.w   __cxa_finalize
+        addq.l  #4,%sp
 
         lea     __mac68k_fini_array_start(%pc),%a2
         lea     __mac68k_fini_array_end(%pc),%a3

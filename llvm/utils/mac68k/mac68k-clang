@@ -52,6 +52,7 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
     required = [
         result / "crt0.s",
         result / "runtime.s",
+        result / "cxxabi.c",
         result / "mac68k.ld",
         result / "llvm_mac68k_pack.py",
         result / "mac68k_verify.py",
@@ -176,7 +177,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "-fno-asynchronous-unwind-tables",
         "-fno-unwind-tables",
         "-fno-exceptions",
-        "-nostdinc",
+        "-nostdlibinc",
         "-isystem",
         str(runtime / "include"),
     ]
@@ -191,6 +192,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="mac68k-clang-") as temporary:
         temporary_path = pathlib.Path(temporary)
         elf_path = temporary_path / "application.elf"
+        cxxabi_object = temporary_path / "cxxabi.o"
+        _run(
+            [
+                *common,
+                "-std=c11",
+                "-c",
+                str(runtime / "cxxabi.c"),
+                "-o",
+                str(cxxabi_object),
+            ],
+            echo=options.mac68k_print_commands,
+        )
         link_args = _replace_output(user_args, elf_path)
         link_command = [
             *common,
@@ -198,6 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "-fuse-ld=lld",
             str(runtime / "crt0.s"),
             str(runtime / "runtime.s"),
+            str(cxxabi_object),
             *link_args,
             "-Wl,--emit-relocs",
             "-Wl,--gc-sections",

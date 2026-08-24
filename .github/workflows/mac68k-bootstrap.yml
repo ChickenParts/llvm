@@ -42,7 +42,7 @@ jobs:
       - name: Build required tools
         run: |
           ninja -C build \
-            clang ld.lld llvm-mc llvm-readobj llvm-objdump llvm-lit FileCheck
+            clang ld.lld llvm-mc llvm-nm llvm-readobj llvm-objdump llvm-lit FileCheck
 
       - name: Run focused unit, header, and linker tests
         run: |
@@ -50,6 +50,13 @@ jobs:
             lld/test/ELF/m68k-relocations.s \
             llvm/test/tools/llvm-mac68k-pack/python-unit.test \
             llvm/test/tools/llvm-mac68k-pack/header-syntax.test
+
+      - name: Test the target-independent C++ lifetime registry
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror \
+            llvm/utils/mac68k/tests/test_cxxabi.c \
+            -o mac68k-cxxabi-test
+          ./mac68k-cxxabi-test
 
       - name: Build a relocatable runtime image with globals and constructors
         env:
@@ -84,6 +91,33 @@ jobs:
           build/bin/llvm-objdump -d mac68k-smoke/Runtime.elf \
             > mac68k-smoke/disassembly.txt
           grep -q '<_start>:' mac68k-smoke/disassembly.txt
+
+      - name: Build C++ global and local-static lifetime smoke image
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          llvm/utils/mac68k/mac68k-clang \
+            --mac68k-resource-fork mac68k-smoke/CxxLifetime.rsrc \
+            --mac68k-emit-elf mac68k-smoke/CxxLifetime.elf \
+            llvm/utils/mac68k/examples/cxx-lifetime.cpp \
+            -o mac68k-smoke/CxxLifetime.bin
+
+          test -s mac68k-smoke/CxxLifetime.bin
+          test -s mac68k-smoke/CxxLifetime.elf
+          if build/bin/llvm-nm -u mac68k-smoke/CxxLifetime.elf | grep .; then
+            echo 'unexpected undefined symbols in C++ lifetime image' >&2
+            exit 1
+          fi
+          build/bin/llvm-nm mac68k-smoke/CxxLifetime.elf \
+            | tee mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_atexit' mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_finalize' mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_guard_acquire' mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_guard_release' mac68k-smoke/cxx-symbols.txt
+          grep -q '__dso_handle' mac68k-smoke/cxx-symbols.txt
 
       - name: Verify reproducibility
         env:

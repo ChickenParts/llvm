@@ -16,6 +16,8 @@ The current slice is mechanically checked and intentionally bounded:
 - one movable near-model `CODE 1` segment, at most 32 KiB including its segment
   header, runtime header, image, and rebase table;
 - one `CODE 0` jump-table entry that loads segment 1 and enters `_start`;
+- `CODE 1` is marked preloaded and locked, making the A4-based image/data world
+  permanently resident for the lifetime of the application;
 - text, read-only data, initialized data, zero-initialized data, and
   `.preinit_array`/`.init_array`/`.fini_array` in one ELF output section;
 - load-time rebasing of internal `R_68K_32` references retained by LLD's
@@ -24,6 +26,10 @@ The current slice is mechanically checked and intentionally bounded:
   application world;
 - a freestanding helper runtime providing 32-bit multiply/divide/remainder and
   the core memory/string routines needed by ordinary C;
+- single-process Itanium C++ ABI support for global and function-local static
+  construction/destruction (`__cxa_atexit`, finalization, and guard variables);
+- Clang's freestanding builtin C headers remain available alongside the
+  clean-room Macintosh headers;
 - structural verification of the MacBinary header, resource map, `CODE`
   resources, runtime header, and relocation table after every driver link;
 - clean-room scalar/string types and a small set of manually bridged Toolbox
