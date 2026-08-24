@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+# ===----------------------------------------------------------------------===
+#
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#
+# ===----------------------------------------------------------------------===
+
+"""GNU-linker-compatible frontend for classic Macintosh 68K applications.
+
+Clang's driver invokes this program as its linker for the experimental
+``m68k-apple-classic`` target.  The program keeps ELF32/M68k as the inspectable
+link-time format, adds the freestanding runtime, asks LLD to retain static
+relocations, and serializes the result into a MacBinary III ``APPL``.
+
+The command also has an explicit interface for tests and standalone use.  GNU
+linker arguments are accepted after ``--``; when invoked by Clang, ordinary
+linker arguments can be supplied directly.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+
+import llvm_mac68k_pack as pack
+import mac68k_verify as verify
+
+
+class LinkError(RuntimeError):
+    """Raised when the classic Mac linker frontend cannot continue."""
+
+
+_RUNTIME_FILES = (
+    "crt0.s",
+    "runtime.s",
+    "cxxabi.c",
+    "mac68k.ld",
+    "llvm_mac68k_pack.py",
+    "mac68k_verify.py",
+)
+
+_COMPILE_DEFAULTS = (
+    "--target=m68k-unknown-elf",
+    "-mcpu=M68000",
+    "-mcmodel=small",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-ffunction-sections",
+    "-fdata-sections",
+    "-ffixed-a4",
+    "-ffixed-a5",
+    "-fno-pic",
+    "-fvisibility=hidden",
+    "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
+    "-fno-exceptions",
+    "-nostdlibinc",
+)
+
+
+def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
+    configured = os.environ.get("MAC68K_RUNTIME_DIR")
+    result = pathlib.Path(configured) if configured else script.resolve().parent
+    missing = [
+        str(result / name)
+        for name in _RUNTIME_FILES
+        if not (result / name).is_file()
+    ]
+    include = result / "include"
+    if not include.is_dir():
+        missing.append(str(include))
+    if missing:
+        raise LinkError(
+            "incomplete classic Mac runtime: missing " + ", ".join(missing)
+        )
+    return result
+
+
+def _find_tool(explicit: str | None, env_name: str, names: Sequence[str]) -> str:
+    if explicit:
+        return explicit
+    configured = os.environ.get(env_name)
+    if configured:
+        return configured
+    for name in names:
+        resolved = shutil.which(name)
+        if resolved:
+            return resolved
+    raise LinkError(
+        f"unable to locate {' or '.join(repr(name) for name in names)}; "
+        f"pass an explicit option or set {env_name}"
+    )
+
+
+def _run(command: Sequence[str], *, echo: bool) -> None:
+    if echo:
+        print("+ " + " ".join(command), file=sys.stderr)
+    process = subprocess.run(command, check=False)
+    if process.returncode:
+        raise SystemExit(process.returncode)
+
+
+def _split_output(arguments: Sequence[str]) -> tuple[pathlib.Path | None, list[str]]:
+    """Remove GNU ``-o`` forms and return their last value plus the other args."""
+
+    output: pathlib.Path | None = None
+    result: list[str] = []
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "-o":
+            if index + 1 == len(arguments):
+                raise LinkError("-o requires an argument")
+            output = pathlib.Path(arguments[index + 1])
+            index += 2
+            continue
+        if argument.startswith("-o") and len(argument) > 2:
+            output = pathlib.Path(argument[2:])
+            index += 1
+            continue
+        result.append(argument)
+        index += 1
+    return output, result
+
+
+def _strip_driver_only(arguments: Sequence[str]) -> list[str]:
+    """Drop flags understood by this frontend rather than by LLD."""
+
+    result: list[str] = []
+    for argument in arguments:
+        # Clang may pass its target sysroot to a linker frontend.  The current
+        # classic runtime is self-contained and has no separate linker sysroot.
+        if argument.startswith("--sysroot="):
+            continue
+        result.append(argument)
+    return result
+
+
+def _compile_runtime(
+    *,
+    clang: str,
+    runtime: pathlib.Path,
+    temporary: pathlib.Path,
+    echo: bool,
+) -> list[pathlib.Path]:
+    common = [
+        clang,
+        *_COMPILE_DEFAULTS,
+        "-isystem",
+        str(runtime / "include"),
+    ]
+    outputs: list[pathlib.Path] = []
+    for source in ("crt0.s", "runtime.s", "cxxabi.c"):
+        output = temporary / (pathlib.Path(source).stem + ".o")
+        command = [*common]
+        if source.endswith(".c"):
+            command.extend(("-std=c11", "-Wno-unused-command-line-argument"))
+        command.extend(("-c", str(runtime / source), "-o", str(output)))
+        _run(command, echo=echo)
+        outputs.append(output)
+    return outputs
+
+
+def _link_elf(
+    *,
+    linker: str,
+    runtime: pathlib.Path,
+    runtime_objects: Sequence[pathlib.Path],
+    user_arguments: Sequence[str],
+    output: pathlib.Path,
+    echo: bool,
+) -> None:
+    command = [
+        linker,
+        "--emit-relocs",
+        "--gc-sections",
+        "--no-warn-rwx-segments",
+        "-T",
+        str(runtime / "mac68k.ld"),
+        *(str(path) for path in runtime_objects),
+        *_strip_driver_only(user_arguments),
+        "-o",
+        str(output),
+    ]
+    _run(command, echo=echo)
+
+
+def _package(
+    *,
+    elf_path: pathlib.Path,
+    output: pathlib.Path,
+    name: str,
+    creator: str,
+    preferred_size: int,
+    minimum_size: int,
+    size_flags: int,
+    resource_fork_path: pathlib.Path | None,
+) -> None:
+    elf = pack.ELF32M68k.read(elf_path)
+    resource_fork, macbinary = pack.package_elf(
+        elf,
+        name=name,
+        creator=creator,
+        preferred_size=preferred_size,
+        minimum_size=minimum_size,
+        size_flags=size_flags,
+        timestamp=pack.source_date_epoch(),
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(macbinary)
+    if resource_fork_path is not None:
+        resource_fork_path.parent.mkdir(parents=True, exist_ok=True)
+        resource_fork_path.write_bytes(resource_fork)
+
+
+def _int_argument(text: str) -> int:
+    try:
+        return int(text, 0)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid integer: {text!r}") from exc
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="mac68k-link",
+        description="Link ELF32/M68k inputs and emit a classic Macintosh application",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--mac68k-clang", dest="clang")
+    parser.add_argument("--mac68k-ld-lld", dest="linker")
+    parser.add_argument("--mac68k-runtime-dir", type=pathlib.Path)
+    parser.add_argument("--mac68k-name")
+    parser.add_argument("--mac68k-creator", default="LLVM")
+    parser.add_argument("--mac68k-resource-fork", type=pathlib.Path)
+    parser.add_argument("--mac68k-emit-elf", type=pathlib.Path)
+    parser.add_argument(
+        "--mac68k-preferred-size", type=_int_argument, default=512 * 1024
+    )
+    parser.add_argument(
+        "--mac68k-minimum-size", type=_int_argument, default=128 * 1024
+    )
+    parser.add_argument("--mac68k-size-flags", type=_int_argument, default=0)
+    parser.add_argument("--mac68k-no-verify", action="store_true")
+    parser.add_argument("--mac68k-print-commands", action="store_true")
+    parser.add_argument("-o", dest="output", type=pathlib.Path)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    raw_arguments = list(argv if argv is not None else sys.argv[1:])
+    options, linker_args = _parser().parse_known_args(raw_arguments)
+    linker_args = list(linker_args)
+    if linker_args[:1] == ["--"]:
+        linker_args.pop(0)
+
+    embedded_output, linker_args = _split_output(linker_args)
+    output = options.output or embedded_output
+    if output is None:
+        output = pathlib.Path("a.out")
+
+    clang = _find_tool(options.clang, "MAC68K_CLANG", ("clang",))
+    linker = _find_tool(options.linker, "MAC68K_LD_LLD", ("ld.lld", "lld"))
+    runtime = options.mac68k_runtime_dir or _runtime_dir(pathlib.Path(__file__))
+    runtime = runtime.resolve()
+
+    # Preserve the expected GNU linker behavior for relocatable links.  This is
+    # useful for build systems that combine objects before the final APPL link.
+    if "-r" in linker_args or "--relocatable" in linker_args:
+        _run(
+            [linker, *linker_args, "-o", str(output)],
+            echo=options.mac68k_print_commands,
+        )
+        return 0
+
+    output = output.resolve()
+    with tempfile.TemporaryDirectory(prefix="mac68k-link-") as temporary_name:
+        temporary = pathlib.Path(temporary_name)
+        elf_path = temporary / "application.elf"
+        runtime_objects = _compile_runtime(
+            clang=clang,
+            runtime=runtime,
+            temporary=temporary,
+            echo=options.mac68k_print_commands,
+        )
+        _link_elf(
+            linker=linker,
+            runtime=runtime,
+            runtime_objects=runtime_objects,
+            user_arguments=linker_args,
+            output=elf_path,
+            echo=options.mac68k_print_commands,
+        )
+
+        if options.mac68k_emit_elf is not None:
+            options.mac68k_emit_elf.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(elf_path, options.mac68k_emit_elf)
+
+        _package(
+            elf_path=elf_path,
+            output=output,
+            name=options.mac68k_name or output.stem,
+            creator=options.mac68k_creator,
+            preferred_size=options.mac68k_preferred_size,
+            minimum_size=options.mac68k_minimum_size,
+            size_flags=options.mac68k_size_flags,
+            resource_fork_path=options.mac68k_resource_fork,
+        )
+
+    if not options.mac68k_no_verify:
+        print(verify.verify(output))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (LinkError, pack.PackError, OSError) as error:
+        print(f"mac68k-link: error: {error}", file=sys.stderr)
+        raise SystemExit(1)
