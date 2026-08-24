@@ -65,11 +65,10 @@ inline bool isX86IA16TwoByte386Opcode(unsigned BaseOpcode) {
   if (BaseOpcode >= 0xb2 && BaseOpcode <= 0xb7)
     return true; // LSS/LFS/LGS and MOVZX
 
-  if (BaseOpcode >= 0xb9 && BaseOpcode <= 0xbf)
-    return true; // UD1, bit-test/scan, and MOVSX
+  if (BaseOpcode >= 0xba && BaseOpcode <= 0xbf)
+    return true; // bit-test/scan and MOVSX
 
   switch (BaseOpcode) {
-  case 0x0b: // UD2 remains a usable invalid-opcode trap on a 386.
   case 0x20:
   case 0x21:
   case 0x22:
@@ -176,7 +175,9 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
 
     // The historical target has an explicit ceiling. Do not infer "386" from
     // the mere presence of a 0F escape: the same map contains hundreds of
-    // later, sometimes deliberately unpredicated, instructions.
+    // later, sometimes deliberately unpredicated, instructions. Named UD1 and
+    // UD2 forms are also above the ceiling; users who need an intentional
+    // historical invalid opcode can still emit the raw bytes explicitly.
     return X86IA16CPUFloor::Post80486;
   }
 
