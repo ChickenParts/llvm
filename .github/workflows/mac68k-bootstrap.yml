@@ -95,6 +95,38 @@ jobs:
             > mac68k-smoke/disassembly.txt
           grep -q '<_start>:' mac68k-smoke/disassembly.txt
 
+      - name: Exercise the linker-compatible frontend
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_LD_LLD: ${{ github.workspace }}/build/bin/ld.lld
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+
+          llvm/utils/mac68k/mac68k-clang \
+            -c llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/runtime-link.o
+
+          python3 llvm/utils/mac68k/mac68k_link.py \
+            --mac68k-name LinkFrontend \
+            --mac68k-print-commands \
+            --mac68k-resource-fork mac68k-smoke/LinkFrontend.rsrc \
+            --mac68k-emit-elf mac68k-smoke/LinkFrontend.elf \
+            -o mac68k-smoke/LinkFrontend.bin \
+            -- mac68k-smoke/runtime-link.o \
+            2>&1 | tee mac68k-smoke/link-frontend.log
+
+          test -s mac68k-smoke/LinkFrontend.bin
+          test -s mac68k-smoke/LinkFrontend.rsrc
+          test -s mac68k-smoke/LinkFrontend.elf
+          grep -Eq '[1-9][0-9]* load-time rebases' \
+            mac68k-smoke/link-frontend.log
+          build/bin/llvm-nm -u mac68k-smoke/LinkFrontend.elf \
+            > mac68k-smoke/link-undefined.txt
+          test ! -s mac68k-smoke/link-undefined.txt
+
       - name: Build C++ global and local-static lifetime smoke image
         env:
           MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
