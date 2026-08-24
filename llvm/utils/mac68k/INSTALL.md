@@ -1,19 +1,22 @@
-# Installing the classic Mac 68K bootstrap tools
+# Installing the classic Mac 68K tools
 
-After building Clang and LLD with the M68k target, install the source-side
-runtime and launchers under a prefix:
+Build Clang and LLD with the M68k target, then install the source-side runtime
+and launchers under a prefix:
 
 ```sh
 sh llvm/utils/mac68k/install.sh "$HOME/.local"
 ```
 
-Place the prefix's `bin` directory ahead of other compilers in `PATH`. The
-installed `mac68k-clang` launcher locates the runtime, invokes the LLVM Clang and
-LLD found in `PATH`, and packages successful links as classic MacBinary
-applications.
+The installer provides:
 
-A staged LLVM build can be selected explicitly without installing the compiler
-itself:
+```text
+mac68k-clang
+llvm-mac68k-pack
+llvm-mac68k-verify
+```
+
+Place the prefix's `bin` directory in `PATH`. A staged LLVM build can be selected
+without installing the compiler itself:
 
 ```sh
 export MAC68K_CLANG="$PWD/build/bin/clang"
@@ -21,6 +24,7 @@ export PATH="$PWD/build/bin:$HOME/.local/bin:$PATH"
 mac68k-clang hello.c -o Hello.bin
 ```
 
-The installer copies only clean-room bootstrap material from this tree. It does
-not install Apple SDK headers, ROM files, system software, or any Retro68
-component.
+The installed driver locates its runtime automatically, invokes Clang and LLD,
+packages successful links, and reads the generated application back through the
+verifier. The installer copies only clean-room material from this tree; it does
+not install Apple SDK headers, ROMs, system software, or Retro68 components.

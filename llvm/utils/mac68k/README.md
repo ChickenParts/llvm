@@ -1,100 +1,92 @@
-# Classic 68K Macintosh bootstrap
+# Classic 68K Macintosh support
 
-This directory is the first self-contained classic Mac OS path for LLVM's M68k
-backend.  It keeps LLVM's normal ELF32 object model as the build-time
-intermediate and serializes the linked image into the format the classic
-Segment Manager actually loads: `CODE` resources in a resource fork.  The
-portable output is a MacBinary III file containing an `APPL` resource fork.
+This directory is a self-contained classic Mac OS path for LLVM's M68k backend.
+LLVM keeps its normal ELF32 object model through compilation and static linking,
+then serializes one movable runtime image into the `CODE` resources loaded by
+the classic Segment Manager. The portable output is a MacBinary III `APPL` file.
 
-This is deliberately **not** a Mach-O target.  Classic 68K Mac OS did not load
-Mach-O executables, and representing `CODE` resources as ELF until the final
-serialization step keeps `llvm-readobj`, `llvm-objdump`, LTO, and LLD useful.
+This is deliberately **not** a Mach-O target. Classic 68K Mac OS does not load
+Mach-O executables, while retaining ELF until the final packaging step keeps
+LLD, LTO, `llvm-readobj`, and `llvm-objdump` useful.
 
-## Bootstrap contract
+## Current runtime contract
 
-The first slice is intentionally narrow and mechanically checked:
+The current slice is mechanically checked and intentionally bounded:
 
-* one movable near-model `CODE 1` segment, with a maximum resource size of
-  32 KiB including its four-byte segment header;
-* one `CODE 0` jump-table entry that loads segment 1 and enters `_start`;
-* PC-relative code only; absolute, GOT, TLS, and other unsafe relocations are
-  rejected by the packer;
-* no writable globals, BSS, constructors, exceptions, or separate segments;
-* `main(void)` is called using LLVM's existing M68k C ABI, then `_ExitToShell`
-  terminates the process;
-* only clean-room scalar types and no-argument traps are provided.  A complete
-  Pascal Toolbox calling convention and Universal Interfaces compatibility are
-  separate compiler work, not papered over by incorrect prototypes.
+- one movable near-model `CODE 1` segment, at most 32 KiB including its segment
+  header, runtime header, image, and rebase table;
+- one `CODE 0` jump-table entry that loads segment 1 and enters `_start`;
+- text, read-only data, initialized data, zero-initialized data, and
+  `.preinit_array`/`.init_array`/`.fini_array` in one ELF output section;
+- load-time rebasing of internal `R_68K_32` references retained by LLD's
+  `--emit-relocs`; PC-relative references need no runtime work;
+- A4 reserved as the image base and A5 preserved as the Segment Manager
+  application world;
+- a freestanding helper runtime providing 32-bit multiply/divide/remainder and
+  the core memory/string routines needed by ordinary C;
+- structural verification of the MacBinary header, resource map, `CODE`
+  resources, runtime header, and relocation table after every driver link;
+- clean-room scalar/string types and a small set of manually bridged Toolbox
+  traps (`SysBeep`, `DebugStr`, `Debugger`, and `ExitToShell`).
 
-These restrictions make the generated application genuinely movable instead of
-silently baking an ELF link address into a relocatable Macintosh code resource.
+GOT/PLT code, TLS, exceptions, legacy `.ctors`/`.dtors`, multiple code segments,
+and general Pascal callbacks are rejected or not yet exposed rather than being
+silently approximated.
 
-## Build a minimal application
+## Build an application
 
-Assuming an LLVM build with the M68k target and the M68k LLD backend enabled:
+Assuming Clang and LLD were built with the experimental M68k target:
 
 ```sh
-build/bin/llvm-mc \
-  -triple=m68k-unknown-elf \
-  -filetype=obj \
-  llvm/utils/mac68k/crt0.s \
-  -o crt0.o
+export MAC68K_CLANG="$PWD/build/bin/clang"
+export PATH="$PWD/build/bin:$PATH"
 
-build/bin/clang \
-  --target=m68k-unknown-elf \
-  -mcpu=M68000 \
-  -mcmodel=small \
-  -ffreestanding \
-  -fno-pic \
-  -fvisibility=hidden \
-  -fno-asynchronous-unwind-tables \
-  -fno-unwind-tables \
-  -fno-exceptions \
-  -nostdinc \
-  -Illvm/utils/mac68k/include \
-  -c llvm/utils/mac68k/examples/minimal.c \
-  -o minimal.o
-
-build/bin/ld.lld \
-  --emit-relocs \
-  --gc-sections \
-  -T llvm/utils/mac68k/mac68k.ld \
-  crt0.o minimal.o \
-  -o minimal.elf
-
-llvm/utils/mac68k/llvm-mac68k-pack \
-  minimal.elf \
-  -o Minimal.bin \
-  --resource-fork Minimal.rsrc \
-  --name Minimal
+llvm/utils/mac68k/mac68k-clang \
+  llvm/utils/mac68k/examples/runtime.c \
+  --mac68k-resource-fork Runtime.rsrc \
+  --mac68k-emit-elf Runtime.elf \
+  -o Runtime.bin
 ```
 
-`Minimal.bin` is suitable for transfer through a modern filesystem or archive
-without losing the resource fork.  Decode the MacBinary file on a classic Mac,
-or import it into an emulator disk with a tool that understands MacBinary.  The
-optional `Minimal.rsrc` is useful for inspection and for disk-image tooling that
-accepts a resource fork directly.
+`Runtime.bin` is a MacBinary III container suitable for transport through a
+modern filesystem without losing its resource fork. `Runtime.rsrc` is useful
+for disk-image tooling, and `Runtime.elf` remains available for disassembly and
+symbol inspection.
 
-The output is reproducible when `SOURCE_DATE_EPOCH` is set.  The packer uses no
-third-party Python modules.
+Set `SOURCE_DATE_EPOCH` for byte-for-byte reproducible output. The packer and
+verifier use only Python's standard library.
 
-## Why `-fno-pic`?
+## Runtime image format
 
-For the current M68k backend, the small static code model emits direct
-PC-relative references for local code and data.  Generic ELF PIC, by contrast,
-uses a GOT that the bootstrap A5 world does not yet provide.  Hidden visibility
-prevents unnecessary PLT/GOT indirection across translation units.  The final
-`--emit-relocs` link retains enough relocation metadata for the packer to reject
-anything that would stop `CODE 1` from moving safely.
+The `CODE 1` segment payload consists of:
+
+1. a fixed big-endian header (`M68K`, version, image size, table offset, count),
+2. the ELF-linked image whose VMA starts at zero, and
+3. a sorted table of 16-bit offsets identifying internal absolute longwords.
+
+At launch, `_start` locates the ELF image using a PC-relative reference, keeps
+that address in A4, adds A4 to every recorded longword, clears BSS, runs
+initializers, calls `main(void)`, runs finalizers, and invokes `_ExitToShell`.
+The table records locations, not symbol names, so no ELF parser exists on the
+classic machine.
+
+## Why static non-PIC ELF?
+
+The M68000 small code model already emits PC-relative control flow. Generic ELF
+PIC introduces a GOT that is unrelated to the classic Mac A5 world. The driver
+therefore uses static non-PIC code, reserves A4/A5, hides symbols, retains static
+relocations, and converts only internal 32-bit absolute references into the
+small load-time rebase table.
 
 ## Next compiler-facing milestones
 
-1. Add a dedicated `m68k-apple-macos-elf` Clang driver toolchain and install
-   this runtime as a sysroot.
-2. Add an explicit classic Pascal calling convention with 16-bit stack slots,
-   reverse parameter order, callee cleanup, and documented result placement.
-3. Add A5-relative writable globals and multi-segment jump-table generation.
-4. Grow clean-room Toolbox headers around tested trap wrappers rather than
-   importing Retro68's GCC/binutils patches or GPL implementation.
-5. Add an emulator smoke test that launches the generated MacBinary application
-   under a System 6/7 machine.
+1. Replace the wrapper with a native Clang `m68k-apple-classic` toolchain and a
+   packaged sysroot while retaining the same ELF-to-resource pipeline.
+2. Add an explicit classic Pascal calling convention and callback thunks.
+3. Add far-model and multi-segment `CODE` generation with cross-segment jump
+   table entries.
+4. Grow clean-room Toolbox headers and libraries around tested trap glue.
+5. Add compiler-rt coverage for 64-bit integer and soft-float operations, then a
+   small libc/libc++ profile.
+6. Launch generated applications in automated System 6 and System 7 emulator
+   tests and on physical 68000 hardware.
