@@ -101,7 +101,7 @@
  
    if (!DriverArgs.hasArg(options::OPT_nobuiltininc)) {
      SmallString<128> Dir(getDriver().ResourceDir);
-@@ -434,6 +482,13 @@
+@@ -434,6 +482,12 @@
                                        ArgStringList &CC1Args,
                                        Action::OffloadKind) const {
    CC1Args.push_back("-nostdsysteminc");
@@ -109,13 +109,12 @@
 +    return;
 +
 +  CC1Args.append({"-ffreestanding", "-fno-builtin", "-ffunction-sections",
-+                  "-fdata-sections", "-ffixed-a4", "-ffixed-a5",
-+                  "-fvisibility=hidden", "-fno-asynchronous-unwind-tables",
-+                  "-fno-unwind-tables", "-fno-exceptions"});
++                  "-fdata-sections", "-target-feature", "+reserve-a4",
++                  "-target-feature", "+reserve-a5", "-fvisibility=hidden"});
  }
  
  void BareMetal::addLibStdCxxIncludePaths(
-@@ -451,6 +506,9 @@
+@@ -451,6 +505,9 @@
  
  void BareMetal::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
                                               ArgStringList &CC1Args) const {
@@ -125,7 +124,7 @@
    if (DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc,
                          options::OPT_nostdincxx))
      return;
-@@ -603,6 +661,45 @@
+@@ -603,6 +660,45 @@
  
    auto &TC = static_cast<const toolchains::BareMetal &>(getToolChain());
    const Driver &D = getToolChain().getDriver();
@@ -171,7 +170,7 @@
    const llvm::Triple::ArchType Arch = TC.getArch();
    const llvm::Triple &Triple = getToolChain().getEffectiveTriple();
    const bool IsStaticPIE = getStaticPIE(Args, TC);
-@@ -729,6 +826,9 @@
+@@ -729,6 +825,9 @@
  // code, ignoring all runtime library support issues on the assumption that
  // baremetal targets typically implement their own runtime support.
  SanitizerMask BareMetal::getSupportedSanitizers() const {
