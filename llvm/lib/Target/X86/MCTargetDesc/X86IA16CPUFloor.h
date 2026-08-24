@@ -17,6 +17,7 @@
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 
 namespace llvm {
 
@@ -25,14 +26,36 @@ enum class X86IA16CPUFloor : unsigned {
   I80186,
   I80286,
   I80386,
+  I80486,
 };
 
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
                                           const MCInstrInfo &MII) {
   const unsigned Opcode = Inst.getOpcode();
   const uint64_t TSFlags = MII.get(Opcode).TSFlags;
+  const unsigned Form = TSFlags & X86II::FormMask;
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
+
+  // These encodings were added by the 80486.  Test them before the generic
+  // operand-size rule because BSWAP and the dword CMPXCHG/XADD forms also carry
+  // OpSize32 and would otherwise be mistaken for ordinary 80386 instructions.
+  if (Opcode == X86::INVLPG ||
+      (OpMap == X86II::TB &&
+       (BaseOpcode == 0x08 || BaseOpcode == 0x09 ||
+        BaseOpcode == 0xb0 || BaseOpcode == 0xb1 ||
+        BaseOpcode == 0xc0 || BaseOpcode == 0xc1 ||
+        (BaseOpcode >= 0xc8 && BaseOpcode <= 0xcf))))
+    return X86IA16CPUFloor::I80486;
+
+  // CR0 through CR3 are 80386 state.  CR4 first appeared on the 80486 and is
+  // encoded through the same MOV opcode, so the register operand is the only
+  // reliable generation discriminator.
+  for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
+    const MCOperand &MO = Inst.getOperand(I);
+    if (MO.isReg() && MO.getReg() == X86::CR4)
+      return X86IA16CPUFloor::I80486;
+  }
 
   // Operand- and address-size overrides selecting 32-bit state require a 386,
   // regardless of the mnemonic's other properties.  Keep this before family
@@ -56,10 +79,27 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   }
 
   if (OpMap == X86II::TB) {
-    // 0F 00 through 0F 06 are the 286 protected-mode family.  The remaining
-    // two-byte map was introduced by the 386 or later.
-    if (BaseOpcode <= 0x06)
+    // The 0F 00 group, LAR/LSL, and CLTS are 80286 instructions.  The 0F 01
+    // map is shared with many much later fixed-ModR/M instructions, so accept
+    // only the original descriptor-table and machine-status forms here.
+    if (BaseOpcode == 0x00 || BaseOpcode == 0x02 ||
+        BaseOpcode == 0x03 || BaseOpcode == 0x06)
       return X86IA16CPUFloor::I80286;
+    if (BaseOpcode == 0x01) {
+      switch (Form) {
+      case X86II::MRM0m: // SGDT
+      case X86II::MRM1m: // SIDT
+      case X86II::MRM2m: // LGDT
+      case X86II::MRM3m: // LIDT
+      case X86II::MRM4m: // SMSW memory
+      case X86II::MRM4r: // SMSW register
+      case X86II::MRM6m: // LMSW memory
+      case X86II::MRM6r: // LMSW register
+        return X86IA16CPUFloor::I80286;
+      default:
+        break;
+      }
+    }
     return X86IA16CPUFloor::I80386;
   }
 
@@ -113,6 +153,13 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
     return STI.hasFeature(X86::Feature286);
   case X86IA16CPUFloor::I80386:
     return STI.hasFeature(X86::Feature386);
+  case X86IA16CPUFloor::I80486: {
+    if (!STI.hasFeature(X86::Feature386))
+      return false;
+    StringRef CPU = X86::canonicalizeIA16CPUName(STI.getCPU());
+    return CPU != "8086" && CPU != "80186" && CPU != "80286" &&
+           CPU != "v20" && CPU != "v30" && CPU != "i386";
+  }
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
@@ -127,6 +174,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "80286 or later";
   case X86IA16CPUFloor::I80386:
     return "80386 or later";
+  case X86IA16CPUFloor::I80486:
+    return "80486 or later";
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
