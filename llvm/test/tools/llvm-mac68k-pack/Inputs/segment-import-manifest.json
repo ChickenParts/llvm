@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "resident_exports": [
+    "ResidentBump"
+  ],
+  "segments": [
+    {
+      "id": 2,
+      "elf": "segment2.elf",
+      "exports": [
+        "Foo"
+      ],
+      "imports": [
+        "ResidentBump"
+      ]
+    },
+    {
+      "id": 3,
+      "elf": "segment3.elf",
+      "exports": [
+        "Bar"
+      ],
+      "imports": [
+        "Foo"
+      ]
+    }
+  ]
+}

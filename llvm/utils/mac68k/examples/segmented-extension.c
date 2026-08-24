@@ -3,6 +3,8 @@
 
 #include <MacSegments.h>
 
+int ResidentBump(int value);
+
 int MAC68K_SEGMENT_IMPLEMENTATION(2, SegmentedAdd)(int left, int right) {
-  return left + right;
+  return ResidentBump(left + right - 1);
 }

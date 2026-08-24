@@ -6,20 +6,24 @@ separately linked, position-independent extension images. The classic Mac
 linker frontend then generates A5 jump-table veneers, links the resident
 `CODE 1` image, emits additional `CODE` resources, and rebuilds `CODE 0`.
 
-This is a deliberately conservative near-model implementation. It removes the
-requirement that every routine fit in `CODE 1` while preserving the existing
-resident A4 data world and the ordinary M68k C stack ABI. It does not yet
-automatically partition one program or implement the far model.
+The current implementation supports ordinary C calls in every useful direction:
+
+- resident `CODE 1` code calling an extension export;
+- an extension calling an explicitly exported resident function;
+- an extension calling an export in another extension segment.
+
+All three use the same M68k C stack ABI. The toolchain creates local tail-jump
+veneers where needed; user code declares and calls normal C functions.
 
 ## Why generated veneers use `JMP`
 
 Classic near-model intersegment calls enter the application jump table through
-A5. A public veneer is called normally by generated C code, but the veneer
+A5. A veneer is called normally by generated C code, but the veneer
 **tail-jumps** to the executable portion of the corresponding jump-table entry:
 
 ```asm
 SegmentedAdd:
-        jmp     42(%a5)
+        jmp     50(%a5)
 ```
 
 Using `JSR` in the veneer would push a second return address and move all
@@ -29,11 +33,15 @@ address and argument layout while allowing `_LoadSeg` to load the destination
 
 ## Manifest
 
-A JSON manifest defines each extension segment and its public entries:
+A JSON manifest defines resident entries, extension images, exports, and
+imports:
 
 ```json
 {
   "version": 1,
+  "resident_exports": [
+    "ResidentBump"
+  ],
   "segments": [
     {
       "id": 2,
@@ -42,22 +50,52 @@ A JSON manifest defines each extension segment and its public entries:
         {
           "name": "DrawScene",
           "symbol": "__mac68k_segment_2_DrawScene"
-        },
+        }
+      ],
+      "imports": [
+        "ResidentBump"
+      ]
+    },
+    {
+      "id": 3,
+      "elf": "build/measurement-segment.elf",
+      "exports": [
         "MeasureScene"
+      ],
+      "imports": [
+        "DrawScene"
       ]
     }
   ]
 }
 ```
 
-Segment IDs start at 2 because `CODE 1` is the resident main runtime image.
-Segments are sorted by numeric ID, while export order within a segment is kept
-exactly as written. This makes every segment's jump-table entries contiguous,
-as required by the Segment Manager header.
+Segment IDs start at 2 because `CODE 1` is the resident runtime image. Jump-table
+order is deterministic:
 
-A string export uses the same public and implementation symbol. The object form
-lets the extension implementation use a private collision-free name.
-`MacSegments.h` supplies the common naming pattern:
+1. the application launch entry;
+2. `resident_exports`, in manifest order;
+3. extension exports, grouped by numeric segment ID and then manifest order.
+
+Every segment therefore receives one contiguous run of jump-table entries, as
+required by its four-byte Segment Manager header.
+
+A string export or import uses the same public and implementation/local symbol.
+The object form can provide a distinct symbol:
+
+```json
+{
+  "name": "DrawScene",
+  "symbol": "__mac68k_segment_2_DrawScene"
+}
+```
+
+For an export, `name` is the public jump-table name and `symbol` is the actual
+implementation in that ELF image. For an import, `name` selects a public entry
+and `symbol` names the local veneer to satisfy the extension's undefined
+reference.
+
+`MacSegments.h` supplies a collision-free implementation naming helper:
 
 ```c
 #include <MacSegments.h>
@@ -69,9 +107,27 @@ int MAC68K_SEGMENT_IMPLEMENTATION(2, DrawScene)(int mode) {
 }
 ```
 
+Resident exports are ordinary functions. The final linker retains them even if
+they are referenced only by extension import veneers:
+
+```c
+int ResidentBump(int value) { return value + 1; }
+```
+
+An extension simply declares and calls the imported function:
+
+```c
+int ResidentBump(int value);
+
+int MAC68K_SEGMENT_IMPLEMENTATION(2, DrawScene)(int mode) {
+  return ResidentBump(mode);
+}
+```
+
 ## Preferred build flow
 
-Compile and link each extension image first:
+Compile and link each extension image first. The `link` command automatically
+generates and assembles that segment's import veneers before invoking LLD:
 
 ```sh
 clang --target=m68k-apple-classic \
@@ -81,10 +137,10 @@ llvm-mac68k-segment link segments.json \
   --segment 2 -- graphics.o
 ```
 
-Then pass the manifest directly through the normal Clang link. The linker
-frontend generates and assembles the resident veneers automatically, retains
-the resident ELF/DWARF sidecar when requested, packages all `CODE` resources,
-and runs the unified verifier:
+Then pass the manifest through the normal Clang final link. The frontend keeps
+resident exports, generates resident veneers for extension exports, resolves
+resident symbol offsets, packages all `CODE` resources, and runs the unified
+verifier:
 
 ```sh
 clang --target=m68k-apple-classic \
@@ -113,39 +169,28 @@ Imported menus, icons, dialogs, strings, and private resources are preserved.
 MacBinary II/III, AppleSingle, and raw resource-fork outputs use the same
 manifest pipeline.
 
-## Low-level build flow
+## Low-level tools
 
-The individual stages remain exposed for debugging, alternative build systems,
-and inspection.
+The individual stages remain exposed for debugging and alternative build
+systems.
 
-Generate and assemble the resident A5 veneers:
-
-```sh
-llvm-mac68k-segment stubs segments.json -o segment-stubs.s
-clang --target=m68k-unknown-elf -mcpu=M68000 \
-  -c segment-stubs.s -o segment-stubs.o
-```
-
-Link an ordinary single-segment application containing those veneers:
+Generate resident extension-export veneers:
 
 ```sh
-clang --target=m68k-apple-classic \
-  main.o segment-stubs.o -o Application.base.bin
+llvm-mac68k-segment stubs segments.json -o resident-stubs.s
 ```
 
-Repack it with the extension images named by the manifest:
+Generate one extension's import veneers:
 
 ```sh
-llvm-mac68k-segment pack \
-  Application.base.bin segments.json \
-  -o Application.bin
-
-llvm-mac68k-segment verify Application.bin
+llvm-mac68k-segment imports segments.json \
+  --segment 2 -o code2-imports.s
 ```
 
-The repacker preserves non-`CODE` resources, Finder name and creator metadata,
-and the original single-file transport by default. `--format` can explicitly
-select MacBinary II/III, AppleSingle, AppleDouble, or a raw resource fork.
+A low-level `pack` can add extension segments to an existing single-segment
+application when the manifest has no `resident_exports`. Resolving resident
+symbol offsets requires the retained resident ELF, so manifests containing
+resident exports must use the normal Clang final link.
 
 ## Current restrictions
 
@@ -154,14 +199,16 @@ including its four-byte Segment Manager header. The complete jump table must
 remain within signed 16-bit A5 displacement range.
 
 Extension images may contain executable code and read-only constants. Every
-retained relocation must be PC-relative and resolve within the same segment.
-The tool rejects writable globals, BSS, constructors, TLS, GOT/PLT state,
-absolute references, unresolved imports, and cross-segment references. Calls
-from the resident main image enter extension segments through generated
-veneers; calls inside an extension segment may currently target only that same
-segment.
+retained relocation must be PC-relative and resolve within the same linked
+segment. Import references satisfy this rule because the linker resolves them
+to local A5 veneers before the ELF is validated.
 
-The next stages are resident and cross-segment import veneers, segment-aware
-constant/data placement, automatic compiler/linker partitioning,
-unload/reload-safe address-taking, and a distinct far-model ABI for
-substantially larger jump tables.
+The tool still rejects writable globals, BSS, constructors, TLS, GOT/PLT state,
+absolute references, and unresolved symbols in extension segments. Resident
+functions and data remain in the permanently resident A4 image.
+
+Function pointers to import veneers are valid only while the containing
+extension segment remains loaded; exporting such pointers for long-lived use is
+not yet unload/reload safe. Automatic compiler partitioning, segment-aware
+writable data, unload-safe procedure descriptors, and a distinct far-model ABI
+remain later milestones.

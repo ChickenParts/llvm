@@ -1,0 +1,21 @@
+# RUN: rm -rf %t && mkdir -p %t
+# RUN: %python %S/../../../utils/mac68k/mac68k_segments.py \
+# RUN:   imports %S/Inputs/segment-import-manifest.json \
+# RUN:   --segment 2 -o %t/code2-imports.s
+# RUN: FileCheck --check-prefix=CODE2 %s < %t/code2-imports.s
+# RUN: llvm-mc -triple=m68k -filetype=obj \
+# RUN:   %t/code2-imports.s -o %t/code2-imports.o
+# RUN: %python %S/../../../utils/mac68k/mac68k_segments.py \
+# RUN:   imports %S/Inputs/segment-import-manifest.json \
+# RUN:   --segment 3 -o %t/code3-imports.s
+# RUN: FileCheck --check-prefix=CODE3 %s < %t/code3-imports.s
+# RUN: llvm-mc -triple=m68k -filetype=obj \
+# RUN:   %t/code3-imports.s -o %t/code3-imports.o
+
+# CODE2: .globl ResidentBump
+# CODE2: ResidentBump:
+# CODE2-NEXT: jmp{{[[:space:]]+}}42(%a5)
+
+# CODE3: .globl Foo
+# CODE3: Foo:
+# CODE3-NEXT: jmp{{[[:space:]]+}}50(%a5)

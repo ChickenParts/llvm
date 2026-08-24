@@ -3,4 +3,6 @@
 
 int SegmentedAdd(int left, int right);
 
+int ResidentBump(int value) { return value + 1; }
+
 int main(void) { return SegmentedAdd(19, 23) == 42 ? 0 : 1; }
