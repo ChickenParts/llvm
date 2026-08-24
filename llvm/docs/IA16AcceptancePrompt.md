@@ -6,8 +6,9 @@ the immutable candidate SHA supplied by the development session.
 
 ---
 
-Test `ChickenParts/llvm` branch `agent/ia16-post-acceptance-candidate` at exactly
-`EXPECTED_SHA`.
+Test `ChickenParts/llvm` branch `CANDIDATE_BRANCH` at exactly
+`EXPECTED_SHA`. Replace both placeholders with the branch and immutable commit
+supplied by the development session.
 
 This is an acceptance run, not a development run:
 
@@ -34,7 +35,7 @@ REMOTE=$(
 )
 test -n "$REMOTE"
 
-BRANCH=agent/ia16-post-acceptance-candidate
+BRANCH=CANDIDATE_BRANCH
 EXPECTED_SHA=EXPECTED_SHA
 
 git fetch "$REMOTE" "$BRANCH"
@@ -46,28 +47,37 @@ test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 test -z "$(git status --porcelain=v1)"
 ```
 
-Run the in-tree acceptance suite from a cold build directory:
+Run the canonical combined release suite from a cold build directory. This runs
+the assertions-enabled baseline harness and the complete 1,440-cell compiler
+matrix against the same pinned checkout:
 
 ```sh
 rm -rf "$PWD/build-ia16-acceptance"
-python3 llvm/utils/ia16/run-acceptance.py \
+python3 llvm/utils/ia16/run-release-acceptance.py \
   --source-dir "$PWD" \
   --build-dir "$PWD/build-ia16-acceptance" \
-  --report-dir "$PWD/../ia16-acceptance-results/host" \
+  --report-dir "$PWD/../ia16-release-results/candidate" \
   --configure \
   --build-type Release \
   --broad \
+  --external \
   --expected-branch "$BRANCH" \
   --expected-head "$EXPECTED_SHA"
 ```
 
-`Release` still enables LLVM assertions through the harness and is preferred on
-space-constrained hosts. The harness builds LLVM's canonical lit dependency set
-without `UnitTests`, then builds Clang and `ld.lld`; the unrelated GCC 16
-ObjectTests compile failure must therefore not block acceptance. The aliases
-`--source`, `--build`, `--out`, and `--strict-external` are supported.
+`Release` still enables LLVM assertions through the baseline harness and is
+preferred on space-constrained hosts. The harness builds LLVM's canonical lit
+dependency set without `UnitTests`, then builds Clang and `ld.lld`; the unrelated
+GCC 16 ObjectTests compile failure must therefore not block acceptance.
 `--skip-configure` and `--skip-build` may be used only when the corresponding
 cache and every required tool already exist.
+
+The compiler matrix must report all 1,440 cells passing and emit schema-3
+evidence. Each cell retains and hashes its object, compiler log, disassembly,
+emitted assembly, and CPU-floor audit log. The audit must reparse the assembly
+with the built `llvm-mc` at the exact cell triple and CPU. A missing, redirected,
+or modified artifact, a mismatched tool hash, or a failed CPU-floor reparse is a
+release failure.
 
 Before interpreting wider failures, confirm the former rejection signatures no
 longer reproduce:
@@ -97,24 +107,10 @@ IA16_REAL_HW_TEST_CMD
 ```
 
 Each hook must return zero only when its complete assigned matrix passes and
-must copy evidence into `$IA16_ACCEPTANCE_REPORT_DIR`. Run configured hooks with:
-
-```sh
-python3 llvm/utils/ia16/run-acceptance.py \
-  --source "$PWD" \
-  --build "$PWD/build-ia16-acceptance" \
-  --out "$PWD/../ia16-acceptance-results/external" \
-  --skip-configure \
-  --skip-build \
-  --broad \
-  --external \
-  --expected-branch "$BRANCH" \
-  --expected-head "$EXPECTED_SHA"
-```
-
-Use `--strict-external` only when all eight hooks are genuinely configured.
-Unset hooks must remain `UNAVAILABLE`; never replace one with a fake passing
-command.
+must copy evidence into `$IA16_ACCEPTANCE_REPORT_DIR`. The combined command above
+runs every configured hook. Use `--require-external` instead of `--external`
+only when all eight hooks are genuinely configured. Unset hooks must remain
+`UNAVAILABLE`; never replace one with a fake passing command.
 
 Follow `IA16AcceptanceTesting.md`, `IA16InteroperabilityTesting.md`, and
 `IA16HugePointerSemantics.md`. Re-run the full acceptance root-cause probes:
