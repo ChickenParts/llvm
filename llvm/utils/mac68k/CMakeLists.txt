@@ -164,13 +164,12 @@ set(mac68k_generated_programs
   )
 
 add_custom_target(mac68k-toolchain ALL
-  DEPENDS
-    mac68k-runtime-objects
-    ${mac68k_generated_programs}
+  DEPENDS ${mac68k_generated_programs}
   SOURCES
     ${mac68k_runtime_files}
     ${mac68k_programs}
     mac68k-tool-launcher.py.in)
+add_dependencies(mac68k-toolchain mac68k-runtime-objects)
 set_target_properties(mac68k-toolchain PROPERTIES FOLDER "Clang/Resources")
 
 install(
