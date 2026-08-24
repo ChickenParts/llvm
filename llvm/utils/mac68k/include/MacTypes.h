@@ -19,6 +19,21 @@
 #error "MacTypes.h requires an M68k target"
 #endif
 
+/*
+ * Classic Toolbox entry points use the Pascal stack convention. On the classic
+ * target, LLVM's established m68k_rtd calling-convention ID is specialized to
+ * the Pascal parameter layout while remaining RTD/C-layout compatible on other
+ * M68k targets. The first supported slice is intentionally limited to void
+ * functions with fixed integer and pointer parameters no wider than 32 bits.
+ */
+#define MAC68K_PASCAL __attribute__((m68k_rtd))
+#ifndef pascal
+#define pascal MAC68K_PASCAL
+#endif
+#ifndef PASCAL
+#define PASCAL MAC68K_PASCAL
+#endif
+
 typedef signed char SInt8;
 typedef unsigned char UInt8;
 typedef signed short SInt16;
