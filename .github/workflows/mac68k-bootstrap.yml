@@ -131,7 +131,7 @@ jobs:
             > mac68k-smoke/link-undefined.txt
           test ! -s mac68k-smoke/link-undefined.txt
 
-      - name: Exercise the native Clang classic target
+      - name: Exercise the native Clang classic target and containers
         env:
           MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
           SOURCE_DATE_EPOCH: '946684800'
@@ -149,8 +149,24 @@ jobs:
           python3 llvm/utils/mac68k/mac68k_verify.py \
             mac68k-smoke/Native.bin \
             | tee mac68k-smoke/native-verify.log
+          grep -q 'MacBinary' mac68k-smoke/native-verify.log
           grep -Eq '[1-9][0-9]* load-time rebases' \
             mac68k-smoke/native-verify.log
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-format,applesingle \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Native.as \
+            2>&1 | tee mac68k-smoke/native-applesingle.log
+
+          test -s mac68k-smoke/Native.as
+          python3 llvm/utils/mac68k/mac68k_verify.py \
+            mac68k-smoke/Native.as \
+            | tee mac68k-smoke/native-applesingle-verify.log
+          grep -q 'AppleSingle' mac68k-smoke/native-applesingle-verify.log
+          grep -Eq '[1-9][0-9]* load-time rebases' \
+            mac68k-smoke/native-applesingle-verify.log
 
       - name: Build C++ global and local-static lifetime smoke image
         env:
@@ -194,3 +210,16 @@ jobs:
             llvm/utils/mac68k/examples/runtime.c \
             -o mac68k-smoke/Runtime-2.bin
           cmp mac68k-smoke/Runtime.bin mac68k-smoke/Runtime-2.bin
+
+          llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name Runtime \
+            --mac68k-format applesingle \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Runtime.as
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-name,Runtime \
+            -Wl,--mac68k-format,applesingle \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Runtime-native.as
+          cmp mac68k-smoke/Runtime.as mac68k-smoke/Runtime-native.as
