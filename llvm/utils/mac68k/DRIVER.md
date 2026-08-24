@@ -1,9 +1,11 @@
-# `mac68k-clang`
+# Classic Macintosh driver tools
 
-`mac68k-clang` is the integrated driver for the current classic Macintosh 68000
-ABI slice. It compiles and statically links ordinary ELF32/M68k inputs, packages
-the resulting movable runtime image as a MacBinary `APPL`, and verifies the
-container before reporting success.
+## `mac68k-clang`
+
+`mac68k-clang` is the integrated source driver for the current classic
+Macintosh 68000 ABI slice. It compiles and statically links ordinary
+ELF32/M68k inputs, packages the resulting movable runtime image as a MacBinary
+`APPL`, and verifies the container before reporting success.
 
 ```sh
 mac68k-clang hello.c -o Hello.bin
@@ -42,14 +44,39 @@ Namespaced output controls:
 --mac68k-help
 ```
 
-`--mac68k-no-verify` is intended only for packager debugging. Normal links fail
-if the emitted MacBinary/resource/runtime structure cannot be read back.
+## `mac68k-link`
 
-Environment overrides for staged builds and CI:
+`mac68k-link` is the linker-compatible half of the same pipeline. It accepts
+ELF32/M68k object files and GNU-style linker arguments, compiles the bundled
+runtime, invokes `ld.lld`, packages the retained relocation image, and verifies
+the resulting application. This is the interface used by the in-tree native
+Clang toolchain work rather than teaching Clang's generic ELF linker about
+resource forks.
+
+```sh
+mac68k-clang -c hello.c -o hello.o
+mac68k-link --mac68k-name Hello -o Hello.bin -- hello.o
+```
+
+Relocatable links are passed directly through to LLD:
+
+```sh
+mac68k-link -r one.o two.o -o combined.o
+```
+
+The linker frontend accepts the common output controls under their
+`--mac68k-*` names. Its tool and runtime overrides are:
 
 ```text
+--mac68k-clang PATH
+--mac68k-ld-lld PATH
+--mac68k-runtime-dir PATH
 MAC68K_CLANG
+MAC68K_LD_LLD
 MAC68K_RUNTIME_DIR
 ```
+
+`--mac68k-no-verify` is intended only for packager debugging. Normal links fail
+if the emitted MacBinary/resource/runtime structure cannot be read back.
 
 `ld.lld` must be discoverable beside the selected Clang or through `PATH`.
