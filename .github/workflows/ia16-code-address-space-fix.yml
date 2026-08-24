@@ -1,0 +1,196 @@
+name: IA-16 code address-space fix
+
+on:
+  push:
+    branches:
+      - feature/ia16-code-address-space-fix
+    paths:
+      - '.github/workflows/ia16-code-address-space-fix.yml'
+      - 'utils/ia16/apply_code_address_space_fix.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-code-address-space-fix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply-build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Install build dependencies
+        id: install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Apply source patch
+        id: apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile utils/ia16/apply_code_address_space_fix.py
+          python3 utils/ia16/apply_code_address_space_fix.py
+          git diff --check
+          git diff --stat
+
+      - name: Configure assertions build
+        id: configure
+        run: |
+          cmake -S llvm -B build-ia16-code-as -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build affected tools
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-ia16-code-as --target \
+            clang llc lld llvm-mc llvm-objdump llvm-nm \
+            FileCheck not split-file \
+            2>&1 | tee ia16-code-as-build.log
+
+      - name: Run focused LIT tests
+        id: lit
+        shell: bash
+        run: |
+          set -o pipefail
+          build-ia16-code-as/bin/llvm-lit -sv \
+            clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+            clang/test/CodeGen/X86/ia16-stack-address-space.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/ia16-datalayout-backend.c \
+            llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            llvm/test/CodeGen/X86/ia16/far-ptr-big-struct.ll \
+            llvm/test/CodeGen/X86/ia16/huge-pointers.ll \
+            2>&1 | tee ia16-code-as-tests.log
+
+      - name: Run all-model real-tool matrix
+        id: matrix
+        shell: bash
+        env:
+          IA16_MATRIX_CPUS: '8086 80386'
+          IA16_MATRIX_MODELS: 'tiny small medium compact large'
+          IA16_MATRIX_OPT_LEVELS: '-O0 -Oz'
+          IA16_MATRIX_DEBUG_LEVELS: 'none'
+          IA16_MATRIX_FORMATS: 'elf omf'
+          IA16_MATRIX_FLOAT_MODES: 'default'
+          IA16_MATRIX_OUT: ${{ github.workspace }}/ia16-code-as-matrix
+        run: |
+          set -o pipefail
+          rm -rf "$IA16_MATRIX_OUT"
+          python3 ia16-tests/run-matrix.py \
+            "$GITHUB_WORKSPACE/build-ia16-code-as/bin" \
+            2>&1 | tee ia16-code-as-matrix.log
+
+      - name: Commit validated fix or failure record
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          status_file=ia16-code-address-space-status.txt
+          success=true
+          for conclusion in \
+            '${{ steps.install.conclusion }}' \
+            '${{ steps.apply.conclusion }}' \
+            '${{ steps.configure.conclusion }}' \
+            '${{ steps.build.conclusion }}' \
+            '${{ steps.lit.conclusion }}' \
+            '${{ steps.matrix.conclusion }}'; do
+            test "$conclusion" = success || success=false
+          done
+
+          cat > "$status_file" <<EOF
+          run=${{ github.run_id }}
+          source_sha=${{ github.sha }}
+          validated=$success
+          job=${{ job.status }}
+          install=${{ steps.install.conclusion }}
+          apply=${{ steps.apply.conclusion }}
+          configure=${{ steps.configure.conclusion }}
+          build=${{ steps.build.conclusion }}
+          lit=${{ steps.lit.conclusion }}
+          matrix=${{ steps.matrix.conclusion }}
+          EOF
+
+          if test -f ia16-code-as-matrix/summary.json; then
+            {
+              echo
+              echo '===== matrix summary ====='
+              cat ia16-code-as-matrix/summary.json
+            } >> "$status_file"
+          fi
+          if test -f ia16-code-as-matrix/failures.json; then
+            {
+              echo
+              echo '===== matrix failures ====='
+              cat ia16-code-as-matrix/failures.json
+            } >> "$status_file"
+          fi
+          for log in ia16-code-as-build.log ia16-code-as-tests.log ia16-code-as-matrix.log; do
+            test -f "$log" || continue
+            {
+              echo
+              echo "===== errors: $log ====="
+              grep -n -E '(^|[[:space:]])(error:|FAILED:|FAIL:|UNRESOLVED:|XPASS:|LLVM ERROR:|Traceback|RuntimeError|fatal error:)' "$log" | tail -n 240 || true
+              echo "===== tail: $log ====="
+              tail -n 240 "$log"
+            } >> "$status_file"
+          done
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if test "$success" = true; then
+            git add \
+              clang/lib/Basic/Targets/X86.cpp \
+              clang/lib/Basic/Targets/X86.h \
+              clang/lib/CodeGen/CodeGenTypes.cpp \
+              clang/lib/Sema/SemaType.cpp \
+              clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+              clang/test/Driver/ia16-memory-model.c \
+              ia16-tests/matrix-smoke.c \
+              llvm/lib/TargetParser/TargetDataLayout.cpp \
+              llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+              "$status_file"
+            git commit -m 'fix(ia16): model default and explicit code address spaces [skip ci]'
+          else
+            {
+              echo
+              echo '===== proposed diffstat ====='
+              git diff --stat
+              echo
+              echo '===== proposed diff check ====='
+              git diff --check || true
+            } >> "$status_file"
+            git reset --hard HEAD
+            git add "$status_file"
+            git commit -m 'chore(ia16): record code-address-space failure [skip ci]'
+          fi
+          git push origin HEAD:feature/ia16-code-address-space-fix
+
+      - name: Upload validation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-code-address-space-${{ github.run_id }}
+          path: |
+            ia16-code-as-build.log
+            ia16-code-as-tests.log
+            ia16-code-as-matrix.log
+            ia16-code-as-matrix/
+            ia16-code-address-space-status.txt
+          if-no-files-found: ignore
+          retention-days: 3
