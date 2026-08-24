@@ -20,6 +20,7 @@ mkdir -p "$runtime_dir/include" "$runtime_dir/tests" "$bin_dir"
 for file in \
   crt0.s \
   runtime.s \
+  cxxabi.c \
   mac68k.ld \
   mac68k_common.py \
   mac68k_elf.py \
