@@ -48,7 +48,7 @@ test -z "$(git status --porcelain=v1)"
 ```
 
 Run the canonical combined release suite from a cold build directory. This runs
-the assertions-enabled baseline harness and the complete 1,440-cell compiler
+the assertions-enabled baseline harness and the complete 1,800-cell compiler
 matrix against the same pinned checkout:
 
 ```sh
@@ -72,7 +72,7 @@ GCC 16 ObjectTests compile failure must therefore not block acceptance.
 `--skip-configure` and `--skip-build` may be used only when the corresponding
 cache and every required tool already exist.
 
-The compiler matrix must report all 1,440 cells passing and emit schema-3
+The compiler matrix must report all 1,800 cells passing and emit schema-3
 evidence. Each cell retains and hashes its object, compiler log, disassembly,
 emitted assembly, and CPU-floor audit log. The audit must reparse the assembly
 with the built `llvm-mc` at the exact cell triple and CPU. A missing, redirected,
@@ -87,11 +87,15 @@ longer reproduce:
 2. `byte-scheduler-pressure.ll` must not hit a pressure-set overflow/underflow.
 3. Near/far `RET16`, `RETI16`, `LRET16`, and `LRETI16` must pass the machine
    verifier with return-register operands.
-4. `ia16-cpu-floor-matrix.s` must reject all nine 80186 cases on 8086,
-   including `insb` and `outsb`, and reject all 32-bit string-I/O forms before
-   80386.
+4. `ia16-cpu-floor-matrix.s`, `ia16-cpu-floor-386.s`, and
+   `ia16-cpu-floor-486.s` must enforce the 8086, 80186, 80286, 80386, and 80486
+   ceilings, while the Pentium probe must continue to reject every operation
+   above the highest modeled processor.
 5. The two former expectation-only failures must pass without requiring one
    optimizer-specific instruction sequence.
+6. The IA-16 64-bit division and modulo builtins must preserve callee-saved
+   registers and pass adversarial two's-complement cases with `0xffff` middle
+   limbs.
 
 External hooks:
 
@@ -120,9 +124,12 @@ Follow `IA16AcceptanceTesting.md`, `IA16InteroperabilityTesting.md`, and
 3. Arbitrary typed AS4 huge-pointer operations, not only memory loops.
 4. Byte-register MachineCSE and register-allocation paths.
 5. GNU IA-16 ELF identity and foreign `ia16-elf-ld` consumption.
-6. 8086, 80186, 80286, and 80386 assembler CPU floors.
+6. 8086, 80186, 80286, 80386, and 80486 assembler CPU floors.
 7. Watcom, JWlink, and MASM-family OMF consumers now that Clang can reach
    object emission.
+8. Signed and unsigned 32- and 64-bit compiler-rt arithmetic helpers under an
+   emulator with deterministic quotient, remainder, shift, and multiplication
+   vectors.
 
 Return the generated archive and checksum, PASS/FAIL/SKIPPED/UNAVAILABLE counts,
 failures grouped by root cause, minimized reproducers, and exactly one verdict:
