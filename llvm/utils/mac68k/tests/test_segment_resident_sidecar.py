@@ -158,6 +158,38 @@ class ResidentSidecarTests(unittest.TestCase):
                 )
         resolve_manifest.assert_not_called()
 
+    def test_rejects_mismatched_entry_or_rebases(self) -> None:
+        image = b"\x4e\x71\x4e\x75"
+        cases = (
+            ((image, 2, ()), "entry point"),
+            ((image, 0, (0,)), "load-time rebases"),
+        )
+        for identity, message in cases:
+            with self.subTest(message=message):
+                resident = SimpleNamespace(
+                    source="Wrong.elf",
+                    extract_runtime_image=lambda value=identity: value,
+                )
+                with (
+                    mock.patch.object(
+                        container.ELF32M68k,
+                        "read",
+                        return_value=resident,
+                    ),
+                    mock.patch.object(
+                        container, "resolve_manifest"
+                    ) as resolve_manifest,
+                ):
+                    with self.assertRaisesRegex(
+                        common.PackError, message
+                    ):
+                        container.repack_application(
+                            self._base(image),
+                            self._manifest(),
+                            resident_elf=pathlib.Path("Wrong.elf"),
+                        )
+                resolve_manifest.assert_not_called()
+
     def test_resident_exports_require_sidecar(self) -> None:
         with self.assertRaisesRegex(
             common.PackError, "no resident ELF sidecar"
