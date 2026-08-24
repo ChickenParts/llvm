@@ -6,6 +6,8 @@ on:
       - feature/mac68k-bootstrap
     paths:
       - '.github/workflows/mac68k-native-apply.yml'
+      - 'clang/test/Driver/m68k-classic.c'
+      - 'llvm/utils/mac68k/native-toolchain.patch'
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,7 @@ jobs:
 
       - name: Apply the staged toolchain patch
         run: |
+          set -o pipefail
           git apply --check llvm/utils/mac68k/native-toolchain.patch
           git apply llvm/utils/mac68k/native-toolchain.patch
           git diff --check
@@ -34,36 +37,44 @@ jobs:
 
       - name: Configure LLVM, Clang, and LLD
         run: |
+          set -o pipefail
           cmake -G Ninja -S llvm -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_PROJECTS='clang;lld' \
             -DLLVM_TARGETS_TO_BUILD='X86' \
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
             -DLLVM_INCLUDE_TESTS=ON \
-            -DLLVM_BUILD_TOOLS=ON
+            -DLLVM_BUILD_TOOLS=ON \
+            2>&1 | tee mac68k-native-configure.log
 
       - name: Build the native driver path
         run: |
-          ninja -C build clang ld.lld llvm-lit FileCheck
+          set -o pipefail
+          ninja -C build clang ld.lld llvm-lit FileCheck \
+            2>&1 | tee mac68k-native-build.log
 
       - name: Run native target and runtime tests
         run: |
+          set -o pipefail
           build/bin/llvm-lit -sv \
             clang/test/Preprocessor/init-m68k-classic.c \
             clang/test/Driver/m68k-classic.c \
-            llvm/test/tools/llvm-mac68k-pack/python-unit.test
+            llvm/test/tools/llvm-mac68k-pack/python-unit.test \
+            2>&1 | tee mac68k-native-tests.log
 
       - name: Link a classic application through Clang
         env:
           MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
           SOURCE_DATE_EPOCH: '946684800'
         run: |
+          set -o pipefail
           export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
           mkdir -p mac68k-native-smoke
           build/bin/clang \
             --target=m68k-apple-classic \
             llvm/utils/mac68k/examples/runtime.c \
-            -o mac68k-native-smoke/Native.bin
+            -o mac68k-native-smoke/Native.bin \
+            2>&1 | tee mac68k-native-smoke/link.log
           test -s mac68k-native-smoke/Native.bin
           python3 llvm/utils/mac68k/mac68k_verify.py \
             mac68k-native-smoke/Native.bin \
@@ -77,4 +88,34 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add clang/lib/Driver/ToolChains/BareMetal.cpp
           git commit -m 'clang: add native classic Macintosh M68k toolchain'
+          git push origin HEAD:feature/mac68k-bootstrap
+
+      - name: Record failure diagnostics on the branch
+        if: failure()
+        run: |
+          git restore clang/lib/Driver/ToolChains/BareMetal.cpp || true
+          {
+            echo '# Native classic Mac toolchain validation failure'
+            echo
+            echo "Workflow source commit: $GITHUB_SHA"
+            for log in \
+              mac68k-native-configure.log \
+              mac68k-native-build.log \
+              mac68k-native-tests.log \
+              mac68k-native-smoke/link.log
+            do
+              if test -f "$log"; then
+                echo
+                echo "## $log"
+                echo '```text'
+                tail -n 200 "$log"
+                echo '```'
+              fi
+            done
+          } > llvm/utils/mac68k/native-toolchain-failure.md
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add llvm/utils/mac68k/native-toolchain-failure.md
+          git commit -m 'ci: record native Mac68k toolchain failure'
+          git pull --rebase origin feature/mac68k-bootstrap
           git push origin HEAD:feature/mac68k-bootstrap
