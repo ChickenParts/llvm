@@ -21,6 +21,9 @@ import tempfile
 from collections.abc import Sequence
 
 
+TARGET_TRIPLE = "m68k-apple-classic-elf"
+
+
 class DriverError(RuntimeError):
     pass
 
@@ -142,8 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if options.mac68k_help:
         print(
             "usage: mac68k-clang [classic-Mac options] [clang options] input...\n\n"
-            "The normal Clang command line is accepted. Links produce a verified "
-            "MacBinary APPL.\n"
+            f"Compiles for {TARGET_TRIPLE}. Links produce a verified MacBinary APPL.\n"
             "Classic-Mac options:\n"
             "  --mac68k-name NAME\n"
             "  --mac68k-creator FOURCC\n"
@@ -163,7 +165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     common = [
         clang,
-        "--target=m68k-unknown-elf",
+        f"--target={TARGET_TRIPLE}",
         "-mcpu=M68000",
         "-mcmodel=small",
         "-ffreestanding",
