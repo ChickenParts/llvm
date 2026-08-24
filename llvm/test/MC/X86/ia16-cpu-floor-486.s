@@ -4,7 +4,6 @@
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym INVD=1 %s 2>&1 | FileCheck %s --check-prefix=ERR486
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym WBINVD=1 %s 2>&1 | FileCheck %s --check-prefix=ERR486
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym INVLPG=1 %s 2>&1 | FileCheck %s --check-prefix=ERR486
-# RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80386 -filetype=obj -o /dev/null --defsym CR4=1 %s 2>&1 | FileCheck %s --check-prefix=ERR486
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym ALL_486=1 %s
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=i486 -filetype=obj -o /dev/null --defsym ALL_486=1 %s
 
@@ -29,9 +28,6 @@ wbinvd
 .ifdef INVLPG
 invlpg (%bx)
 .endif
-.ifdef CR4
-movl %cr4, %eax
-.endif
 
 .ifdef ALL_486
 bswapl %eax
@@ -40,5 +36,4 @@ xaddw %cx, %bx
 invd
 wbinvd
 invlpg (%bx)
-movl %cr4, %eax
 .endif

@@ -27,6 +27,7 @@ enum class X86IA16CPUFloor : unsigned {
   I80286,
   I80386,
   I80486,
+  I80586,
 };
 
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
@@ -36,6 +37,24 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   const unsigned Form = TSFlags & X86II::FormMask;
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
+
+  // Pentium system state and timestamp/MSR operations have no ordinary
+  // TableGen feature predicate.  Classify them before the generic two-byte-map
+  // rule.  CMPXCHG8B shares opcode 0f c7 with later families, but its /1
+  // memory form is the original Pentium encoding.
+  if ((OpMap == X86II::TB &&
+       (BaseOpcode == 0x30 || BaseOpcode == 0x31 || BaseOpcode == 0x32 ||
+        (BaseOpcode == 0xc7 && Form == X86II::MRM1m))))
+    return X86IA16CPUFloor::I80586;
+
+  // CR0 through CR3 are 80386 state.  CR4 was introduced with the Pentium and
+  // is encoded through the same MOV opcode, so the register operand is the
+  // only reliable generation discriminator.
+  for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
+    const MCOperand &MO = Inst.getOperand(I);
+    if (MO.isReg() && MO.getReg() == X86::CR4)
+      return X86IA16CPUFloor::I80586;
+  }
 
   // These encodings were added by the 80486.  Test them before the generic
   // operand-size rule because BSWAP and the dword CMPXCHG/XADD forms also carry
@@ -47,15 +66,6 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
         BaseOpcode == 0xc0 || BaseOpcode == 0xc1 ||
         (BaseOpcode >= 0xc8 && BaseOpcode <= 0xcf))))
     return X86IA16CPUFloor::I80486;
-
-  // CR0 through CR3 are 80386 state.  CR4 first appeared on the 80486 and is
-  // encoded through the same MOV opcode, so the register operand is the only
-  // reliable generation discriminator.
-  for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
-    const MCOperand &MO = Inst.getOperand(I);
-    if (MO.isReg() && MO.getReg() == X86::CR4)
-      return X86IA16CPUFloor::I80486;
-  }
 
   // Operand- and address-size overrides selecting 32-bit state require a 386,
   // regardless of the mnemonic's other properties.  Keep this before family
@@ -160,6 +170,8 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
     return CPU != "8086" && CPU != "80186" && CPU != "80286" &&
            CPU != "v20" && CPU != "v30" && CPU != "i386";
   }
+  case X86IA16CPUFloor::I80586:
+    return STI.hasFeature(X86::FeatureCX8);
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
@@ -176,6 +188,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "80386 or later";
   case X86IA16CPUFloor::I80486:
     return "80486 or later";
+  case X86IA16CPUFloor::I80586:
+    return "Pentium or later";
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
