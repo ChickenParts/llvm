@@ -14,6 +14,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import mac68k_common as common
+
 
 def load(name: str, filename: str):
     spec = importlib.util.spec_from_file_location(name, ROOT / filename)
@@ -34,7 +36,7 @@ def make_elf(relocation: int | None = None, *, symbol_section: int = 1) -> bytes
     shstr = b"\0" + b"\0".join(name.encode() for name in names) + b"\0"
     shname = {name: shstr.index(name.encode()) for name in names}
     strtab = b"\0target\0"
-    symtab = struct.pack(">IIIBBH", 0, 0, 0, 0, 0, 0) + struct.pack(
+    symtab = struct.pack(">IIIBBH‚, 0, 0, 0, 0, 0, 0) + struct.pack(
         ">IIIBBH", 1, 2, 0, pack.STT_SECTION, 0, symbol_section
     )
     rela = b"" if relocation is None else struct.pack(">IIi", 4, (1 << 8) | relocation, 0)
@@ -66,7 +68,58 @@ def make_elf(relocation: int | None = None, *, symbol_section: int = 1) -> bytes
     return bytes(result)
 
 
+MASK32 = 0xFFFFFFFF
+
+
+def model_mulsi3(lhs: int, rhs: int) -> int:
+    lhs &= MASK32
+    rhs &= MASK32
+    result = 0
+    while rhs:
+        if rhs & 1:
+            result = (result + lhs) & MASK32
+        lhs = (lhs << 1) & MASK32
+        rhs >>= 1
+    return result
+
+
+def model_udivmodsi4(numerator: int, denominator: int) -> tuple[int, int]:
+    numerator &= MASK32
+    denominator &= MASK32
+    if denominator == 0:
+        return MASK32, numerator
+    remainder = 0
+    quotient = 0
+    for _ in range(32):
+        carry = numerator >> 31
+        numerator = (numerator << 1) & MASK32
+        remainder = ((remainder << 1) | carry) & MASK32
+        quotient = (quotient << 1) & MASK32
+        if remainder >= denominator:
+            remainder = (remainder - denominator) & MASK32
+            quotient = (quotient + 1) & MASK32
+    return quotient, remainder
+
+
 class RuntimeTests(unittest.TestCase):
+    def test_runtime_multiply_model_matches_32_bit_arithmetic(self) -> None:
+        values = (0, 1, 2, 3, 7, 0x7FFF, 0x80000000, 0xFFFFFFFF)
+        for lhs in values:
+            for rhs in values:
+                with self.subTest(lhs=lhs, rhs=rhs):
+                    self.assertEqual(model_mulsi3(lhs, rhs), (lhs * rhs) & MASK32)
+
+    def test_runtime_unsigned_division_model_matches_python(self) -> None:
+        numerators = (0, 1, 2, 7, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFE, 0xFFFFFFFF)
+        denominators = (1, 2, 3, 7, 0x7FFF, 0x80000000, 0xFFFFFFFF)
+        for numerator in numerators:
+            for denominator in denominators:
+                with self.subTest(numerator=numerator, denominator=denominator):
+                    quotient, remainder = model_udivmodsi4(numerator, denominator)
+                    self.assertEqual(quotient, numerator // denominator)
+                    self.assertEqual(remainder, numerator % denominator)
+        self.assertEqual(model_udivmodsi4(0x12345678, 0), (MASK32, 0x12345678))
+
     def test_internal_longword_becomes_rebase(self) -> None:
         elf = pack.ELF32M68k(make_elf(pack.R_68K_32), source="test.elf")
         image, entry, rebases = elf.extract_runtime_image()
@@ -93,14 +146,26 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((image_size, table_offset), (pack._RUNTIME_HEADER_SIZE + 8,) * 2)
         self.assertEqual(struct.unpack_from(">H", runtime, table_offset)[0], 24)
 
+    def test_main_code_resource_is_locked_and_preloaded(self) -> None:
+        runtime = pack.build_runtime_image(b"\x4e\x75", ())
+        _code_zero, code_one = pack.build_code_resources(
+            runtime, pack._SEGMENT_HEADER_SIZE + pack._RUNTIME_HEADER_SIZE
+        )
+        self.assertEqual(code_one.attributes, common._MAIN_CODE_ATTRIBUTES)
+
     def test_end_to_end_package_and_verify(self) -> None:
         elf = pack.ELF32M68k(make_elf(pack.R_68K_32), source="test.elf")
         resource_fork, macbinary = pack.package_elf(
             elf, name="Hello", creator="LLVM", preferred_size=0x80000,
             minimum_size=0x20000, size_flags=0, timestamp=pack._MAC_EPOCH
         )
-        resources = verify.parse_resources(resource_fork)
+        records = verify.parse_resource_records(resource_fork)
+        resources = {key: payload for key, (payload, _attributes) in records.items()}
         self.assertEqual(set(resources), {(b"CODE", 0), (b"CODE", 1), (b"SIZE", -1)})
+        self.assertEqual(
+            records[(b"CODE", 1)][1] & common._MAIN_CODE_ATTRIBUTES,
+            common._MAIN_CODE_ATTRIBUTES,
+        )
         self.assertEqual(verify.verify_runtime(resources[(b"CODE", 1)])[1], 1)
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "Hello.bin"

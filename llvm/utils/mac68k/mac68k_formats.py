@@ -25,6 +25,7 @@ from mac68k_common import (
     _MACBINARY_MIN_VERSION,
     _MACBINARY_VERSION,
     _MAC_EPOCH,
+    _MAIN_CODE_ATTRIBUTES,
     _NEAR_CODE_LIMIT,
     _RUNTIME_HEADER,
     _RUNTIME_HEADER_SIZE,
@@ -120,7 +121,10 @@ def build_code_resources(payload: bytes, entry_offset: int) -> tuple[Resource, R
 
     # Near-model segment header: first jump-table entry offset and entry count.
     code1 = struct.pack(">HH", 0, 1) + payload
-    return Resource(b"CODE", 0, code0), Resource(b"CODE", 1, code1)
+    return (
+        Resource(b"CODE", 0, code0),
+        Resource(b"CODE", 1, code1, attributes=_MAIN_CODE_ATTRIBUTES),
+    )
 
 
 def build_size_resource(
