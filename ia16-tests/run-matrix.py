@@ -63,6 +63,12 @@ class CellResult:
     disassembly: str = ""
     disassembly_bytes: int = 0
     disassembly_sha256: str = ""
+    assembly: str = ""
+    assembly_bytes: int = 0
+    assembly_sha256: str = ""
+    cpu_audit: str = ""
+    cpu_audit_bytes: int = 0
+    cpu_audit_sha256: str = ""
     reason: str = ""
 
 
@@ -133,7 +139,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         nargs="?",
         type=Path,
         default=Path(os.environ.get("LLVM_BIN_DIR", "build/bin")),
-        help="directory containing clang, llvm-objdump, and llvm-nm",
+        help="directory containing clang, llvm-mc, llvm-objdump, and llvm-nm",
     )
     parser.add_argument(
         "--source",
@@ -157,7 +163,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--discard-objects",
         action="store_true",
         default=not env_bool("IA16_MATRIX_KEEP_OBJECTS", True),
-        help="remove successful objects and disassemblies after hashing",
+        help="remove successful object, disassembly, and assembly files after hashing",
     )
     parser.add_argument(
         "--timeout",
@@ -183,7 +189,7 @@ def prepare_output(path: Path, allow_existing: bool) -> Path:
                 f"output directory is not empty: {output} ({names}); "
                 "remove it or pass --allow-existing for development"
             )
-    for child in ("objects", "logs", "disassembly"):
+    for child in ("objects", "logs", "disassembly", "assembly", "cpu-audit"):
         (output / child).mkdir(parents=True, exist_ok=True)
     return output
 
@@ -208,7 +214,9 @@ def main(argv: list[str] | None = None) -> int:
 
         validate_values("CPU values", cpus, set(DEFAULT_CPUS))
         validate_values("memory models", models, set(POINTER_SIZES))
-        validate_values("optimization levels", optimizations, set(DEFAULT_OPTIMIZATIONS))
+        validate_values(
+            "optimization levels", optimizations, set(DEFAULT_OPTIMIZATIONS)
+        )
         validate_values("debug levels", debug_levels, set(DEBUG_FLAGS))
         validate_values("object formats", formats, set(FORMAT_CONFIG))
         validate_values("floating-point modes", float_modes, set(FLOAT_FLAGS))
@@ -216,12 +224,14 @@ def main(argv: list[str] | None = None) -> int:
         output = prepare_output(args.out, args.allow_existing)
         bin_dir = args.bin_dir.resolve()
         clang = resolve_tool(bin_dir, "clang")
+        llvm_mc = resolve_tool(bin_dir, "llvm-mc")
         objdump = resolve_tool(bin_dir, "llvm-objdump")
         nm = resolve_tool(bin_dir, "llvm-nm")
 
         tools: dict[str, dict[str, object]] = {}
         for name, path in (
             ("clang", clang),
+            ("llvm-mc", llvm_mc),
             ("llvm-objdump", objdump),
             ("llvm-nm", nm),
         ):
@@ -255,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         provenance = {
-            "schema": 2,
+            "schema": 3,
             "argv": sys.argv if argv is None else [str(Path(__file__)), *argv],
             "platform": platform.platform(),
             "machine": platform.machine(),
@@ -285,15 +295,18 @@ def main(argv: list[str] | None = None) -> int:
         ) in enumerate(cells, 1):
             data_pointer_size, code_pointer_size = POINTER_SIZES[model]
             triple, format_flag, expected_format = FORMAT_CONFIG[object_format]
-            opt_name = optimization[1:] if optimization.startswith("-") else optimization
+            opt_name = (
+                optimization[1:] if optimization.startswith("-") else optimization
+            )
             cell = "-".join(
                 (cpu, model, opt_name, debug, object_format, float_mode)
             )
             object_path = output / "objects" / f"{cell}.o"
             log_path = output / "logs" / f"{cell}.log"
             disassembly_path = output / "disassembly" / f"{cell}.txt"
-            command = [
-                str(clang),
+            assembly_path = output / "assembly" / f"{cell}.s"
+            cpu_audit_path = output / "cpu-audit" / f"{cell}.log"
+            driver_flags = [
                 f"--target={triple}",
                 f"-mcpu={cpu}",
                 f"-mmemory-model={model}",
@@ -309,10 +322,29 @@ def main(argv: list[str] | None = None) -> int:
                 "-Werror",
                 f"-DEXPECT_DATA_PTR_SIZE={data_pointer_size}",
                 f"-DEXPECT_CODE_PTR_SIZE={code_pointer_size}",
+            ]
+            object_command = [
+                str(clang),
+                *driver_flags,
                 "-c",
                 str(source),
                 "-o",
                 str(object_path),
+            ]
+            assembly_command = [
+                str(clang),
+                *driver_flags,
+                "-S",
+                str(source),
+                "-o",
+                str(assembly_path),
+            ]
+            audit_command = [
+                str(llvm_mc),
+                f"-triple={triple}",
+                f"-mcpu={cpu}",
+                "-filetype=null",
+                str(assembly_path),
             ]
             started = time.monotonic()
             result = CellResult(
@@ -326,20 +358,44 @@ def main(argv: list[str] | None = None) -> int:
                 "failed",
                 log=str(log_path),
                 disassembly=str(disassembly_path),
+                assembly=str(assembly_path),
+                cpu_audit=str(cpu_audit_path),
             )
+            log_sections: list[str] = []
+            audit_sections: list[str] = []
+            active_command = object_command
+            active_heading = "object compile"
+            active_is_audit = False
+
+            def run_step(
+                step_command: list[str], heading: str, *, audit: bool = False
+            ) -> subprocess.CompletedProcess[str]:
+                nonlocal active_command, active_heading, active_is_audit
+                active_command = step_command
+                active_heading = heading
+                active_is_audit = audit
+                completed = run_capture(step_command, args.timeout)
+                entry = f"{heading}:\n{command_log(step_command, completed.stdout)}"
+                log_sections.append(entry)
+                if audit:
+                    audit_sections.append(entry)
+                return completed
+
             try:
-                compile_result = run_capture(command, args.timeout)
-                log_text = command_log(command, compile_result.stdout)
+                compile_result = run_step(object_command, "object compile")
                 if compile_result.returncode != 0:
-                    result.reason = f"clang exited {compile_result.returncode}"
+                    result.reason = (
+                        "clang object compile exited "
+                        f"{compile_result.returncode}"
+                    )
                 elif not object_path.is_file() or object_path.stat().st_size == 0:
                     result.reason = "compiler produced no non-empty object"
-                else:
-                    header_result = run_capture(
+
+                if not result.reason:
+                    header_result = run_step(
                         [str(objdump), "--file-headers", str(object_path)],
-                        args.timeout,
+                        "object headers",
                     )
-                    log_text += "\nobject headers:\n" + header_result.stdout
                     if header_result.returncode != 0:
                         result.reason = (
                             "llvm-objdump --file-headers exited "
@@ -347,83 +403,148 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     elif f"file format {expected_format}" not in header_result.stdout:
                         result.reason = f"expected object format {expected_format}"
-                    else:
-                        nm_result = run_capture([str(nm), str(object_path)], args.timeout)
-                        log_text += "\nllvm-nm:\n" + nm_result.stdout
-                        if nm_result.returncode != 0:
-                            result.reason = f"llvm-nm exited {nm_result.returncode}"
-                        else:
-                            disassembly_result = run_capture(
-                                [str(objdump), "-d", str(object_path)], args.timeout
-                            )
-                            disassembly_path.write_text(
-                                disassembly_result.stdout, encoding="utf-8"
-                            )
-                            if disassembly_result.returncode != 0:
-                                result.reason = (
-                                    "llvm-objdump -d exited "
-                                    f"{disassembly_result.returncode}"
+
+                if not result.reason:
+                    nm_result = run_step(
+                        [str(nm), str(object_path)], "symbol table"
+                    )
+                    if nm_result.returncode != 0:
+                        result.reason = f"llvm-nm exited {nm_result.returncode}"
+
+                if not result.reason:
+                    disassembly_result = run_step(
+                        [str(objdump), "-d", str(object_path)], "disassembly"
+                    )
+                    disassembly_path.write_text(
+                        disassembly_result.stdout, encoding="utf-8"
+                    )
+                    if disassembly_result.returncode != 0:
+                        result.reason = (
+                            "llvm-objdump -d exited "
+                            f"{disassembly_result.returncode}"
+                        )
+                    elif disassembly_path.stat().st_size == 0:
+                        result.reason = "llvm-objdump produced no disassembly evidence"
+                    elif cpu != "80386" and PRE386_REGISTER.search(
+                        disassembly_result.stdout
+                    ):
+                        matches = sorted(
+                            {
+                                match.group(2)
+                                for match in PRE386_REGISTER.finditer(
+                                    disassembly_result.stdout
                                 )
-                            elif disassembly_path.stat().st_size == 0:
-                                result.reason = (
-                                    "llvm-objdump produced no disassembly evidence"
-                                )
-                            elif cpu != "80386" and PRE386_REGISTER.search(
-                                disassembly_result.stdout
-                            ):
-                                matches = sorted(
-                                    {
-                                        match.group(2)
-                                        for match in PRE386_REGISTER.finditer(
-                                            disassembly_result.stdout
-                                        )
-                                    }
-                                )
-                                result.reason = (
-                                    "pre-386 output contains 32-bit or FS/GS "
-                                    "registers: " + ", ".join(matches)
-                                )
-                            else:
-                                result.status = "passed"
-                                result.object_format = expected_format
-                                result.bytes = object_path.stat().st_size
-                                result.sha256 = file_sha256(object_path)
-                                result.disassembly_bytes = (
-                                    disassembly_path.stat().st_size
-                                )
-                                result.disassembly_sha256 = file_sha256(
-                                    disassembly_path
-                                )
-                                if args.discard_objects:
-                                    object_path.unlink(missing_ok=True)
-                                    disassembly_path.unlink(missing_ok=True)
-                log_path.write_text(log_text, encoding="utf-8")
+                            }
+                        )
+                        result.reason = (
+                            "pre-386 output contains 32-bit or FS/GS registers: "
+                            + ", ".join(matches)
+                        )
+
+                if not result.reason:
+                    assembly_result = run_step(
+                        assembly_command, "assembly emission", audit=True
+                    )
+                    if assembly_result.returncode != 0:
+                        result.reason = (
+                            "clang assembly emission exited "
+                            f"{assembly_result.returncode}"
+                        )
+                    elif (
+                        not assembly_path.is_file()
+                        or assembly_path.stat().st_size == 0
+                    ):
+                        result.reason = (
+                            "compiler produced no non-empty assembly audit input"
+                        )
+
+                if not result.reason:
+                    audit_result = run_step(
+                        audit_command, "CPU-floor reassembly", audit=True
+                    )
+                    if audit_result.returncode != 0:
+                        result.reason = (
+                            "llvm-mc CPU-floor audit exited "
+                            f"{audit_result.returncode}"
+                        )
             except subprocess.TimeoutExpired as error:
-                result.status = "failed"
                 result.reason = f"tool timed out after {args.timeout}s: {error.cmd}"
                 partial = error.stdout or ""
                 if isinstance(partial, bytes):
                     partial = partial.decode(errors="replace")
-                log_path.write_text(command_log(command, partial), encoding="utf-8")
-            except OSError as error:
-                result.status = "failed"
-                result.reason = str(error)
-                log_path.write_text(
-                    command_log(command, str(error)), encoding="utf-8"
+                entry = (
+                    f"{active_heading} (timed out):\n"
+                    f"{command_log(active_command, partial)}"
                 )
+                log_sections.append(entry)
+                if active_is_audit:
+                    audit_sections.append(entry)
+            except OSError as error:
+                result.reason = str(error)
+                entry = (
+                    f"{active_heading} (operating-system error):\n"
+                    f"{command_log(active_command, str(error))}"
+                )
+                log_sections.append(entry)
+                if active_is_audit:
+                    audit_sections.append(entry)
+
+            try:
+                if audit_sections:
+                    cpu_audit_path.write_text(
+                        "\n\n".join(audit_sections) + "\n", encoding="utf-8"
+                    )
+                log_path.write_text(
+                    "\n\n".join(log_sections) + "\n", encoding="utf-8"
+                )
+            except OSError as error:
+                evidence_error = f"failed to retain command evidence: {error}"
+                result.reason = (
+                    f"{result.reason}; {evidence_error}"
+                    if result.reason
+                    else evidence_error
+                )
+
             try:
                 result.log_bytes = log_path.stat().st_size
                 result.log_sha256 = file_sha256(log_path)
                 if result.log_bytes == 0:
                     raise ValueError("retained log is empty")
             except (OSError, ValueError) as error:
-                result.status = "failed"
                 evidence_error = f"failed to retain log evidence: {error}"
                 result.reason = (
                     f"{result.reason}; {evidence_error}"
                     if result.reason
                     else evidence_error
                 )
+
+            if not result.reason:
+                try:
+                    result.object_format = expected_format
+                    result.bytes = object_path.stat().st_size
+                    result.sha256 = file_sha256(object_path)
+                    result.disassembly_bytes = disassembly_path.stat().st_size
+                    result.disassembly_sha256 = file_sha256(disassembly_path)
+                    result.assembly_bytes = assembly_path.stat().st_size
+                    result.assembly_sha256 = file_sha256(assembly_path)
+                    result.cpu_audit_bytes = cpu_audit_path.stat().st_size
+                    result.cpu_audit_sha256 = file_sha256(cpu_audit_path)
+                    if min(
+                        result.bytes,
+                        result.disassembly_bytes,
+                        result.assembly_bytes,
+                        result.cpu_audit_bytes,
+                    ) <= 0:
+                        raise ValueError("retained matrix artifact is empty")
+                    result.status = "passed"
+                except (OSError, ValueError) as error:
+                    result.reason = f"failed to retain matrix evidence: {error}"
+
+            if result.status == "passed" and args.discard_objects:
+                object_path.unlink(missing_ok=True)
+                disassembly_path.unlink(missing_ok=True)
+                assembly_path.unlink(missing_ok=True)
+
             result.seconds = round(time.monotonic() - started, 3)
             results.append(result)
             if result.status != "passed":
