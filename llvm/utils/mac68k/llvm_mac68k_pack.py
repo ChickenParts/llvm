@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 
 # Re-export the format vocabulary so the script remains useful as a small Python
 # library and unit tests can inspect its contracts without private imports.
+from mac68k_appledouble import write_appledouble_pair
 from mac68k_applesingle import build_applesingle
 from mac68k_common import (
     EM_68K,
@@ -67,12 +68,16 @@ from mac68k_formats import (
 )
 from mac68k_resources import merge_resources
 
+# These formats produce one byte stream and therefore fit a conventional linker
+# output. AppleDouble is intentionally exposed by the standalone packer because
+# it produces a raw data-fork file plus a sibling ``._name`` header file.
 _CONTAINER_FORMATS = (
     "macbinary",
     "macbinary2",
     "applesingle",
     "resource-fork",
 )
+_PACKER_FORMATS = (*_CONTAINER_FORMATS, "appledouble")
 
 
 def package_elf(
@@ -143,7 +148,49 @@ def build_container(
         )
     if container_format == "resource-fork":
         return resource_fork
-    raise PackError(f"unsupported classic Mac container format {container_format!r}")
+    raise PackError(f"unsupported single-file classic Mac format {container_format!r}")
+
+
+def write_output(
+    output_path: pathlib.Path,
+    resource_fork: bytes,
+    macbinary: bytes,
+    *,
+    container_format: str,
+    name: str,
+    creator: str,
+    timestamp: _datetime.datetime | None,
+) -> tuple[pathlib.Path, ...]:
+    """Write one container or an AppleDouble data/header pair.
+
+    Classic Segment Manager applications have an empty data fork, so the
+    AppleDouble primary file is intentionally empty and the executable resource
+    fork lives in the conventional sibling ``._name`` header file.
+    """
+
+    if container_format == "appledouble":
+        header_path = write_appledouble_pair(
+            output_path,
+            resource_fork,
+            name=name,
+            creator=creator,
+            file_type="APPL",
+            created=timestamp,
+            modified=timestamp,
+        )
+        return output_path, header_path
+
+    output = build_container(
+        resource_fork,
+        macbinary,
+        container_format=container_format,
+        name=name,
+        creator=creator,
+        timestamp=timestamp,
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(output)
+    return (output_path,)
 
 
 def _int_argument(text: str) -> int:
@@ -167,11 +214,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--format",
-        choices=_CONTAINER_FORMATS,
+        choices=_PACKER_FORMATS,
         default="macbinary",
         help=(
-            "output container: MacBinary III (macbinary, default), MacBinary II "
-            "(macbinary2), AppleSingle, or a raw resource fork"
+            "output representation: MacBinary III (macbinary, default), "
+            "MacBinary II (macbinary2), AppleSingle, AppleDouble paired files, "
+            "or a raw resource fork"
         ),
     )
     parser.add_argument(
@@ -247,7 +295,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             allow_unsafe_relocations=args.allow_unsafe_relocations,
             timestamp=timestamp,
         )
-        output = build_container(
+        write_output(
+            args.output,
             resource_fork,
             macbinary,
             container_format=args.format,
@@ -255,8 +304,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             creator=args.creator,
             timestamp=timestamp,
         )
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_bytes(output)
         if args.resource_fork is not None:
             args.resource_fork.parent.mkdir(parents=True, exist_ok=True)
             args.resource_fork.write_bytes(resource_fork)
