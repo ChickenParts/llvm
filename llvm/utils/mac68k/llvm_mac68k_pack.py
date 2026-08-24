@@ -7,13 +7,7 @@
 #
 # ===----------------------------------------------------------------------===
 
-"""Package a static M68k ELF image as a classic Mac OS application.
-
-This module intentionally uses only Python's standard library. It consumes the
-single-segment ELF contract described by mac68k.ld and emits both a raw resource
-fork and a MacBinary III container. The ELF file remains the linker's native,
-inspectable intermediate format; classic Mac OS only sees CODE resources.
-"""
+"""Package a static M68k ELF image as a classic Mac OS application."""
 
 from __future__ import annotations
 
@@ -23,11 +17,14 @@ import pathlib
 from typing import Sequence
 
 # Re-export the format vocabulary so the script remains useful as a small Python
-# library and existing tests can inspect its contracts without private imports.
+# library and unit tests can inspect its contracts without private imports.
 from mac68k_common import (
     EM_68K,
     ET_EXEC,
     R_68K_NONE,
+    R_68K_8,
+    R_68K_16,
+    R_68K_32,
     R_68K_PC16,
     R_68K_PC32,
     R_68K_PC8,
@@ -37,22 +34,31 @@ from mac68k_common import (
     SHF_ALLOC,
     SHF_EXECINSTR,
     SHF_WRITE,
+    SHN_ABS,
+    SHN_UNDEF,
     SHT_NOBITS,
     SHT_NULL,
     SHT_PROGBITS,
     SHT_RELA,
     SHT_STRTAB,
     SHT_SYMTAB,
+    STT_SECTION,
     PackError,
     _MAC_EPOCH,
+    _RUNTIME_HEADER,
+    _RUNTIME_HEADER_SIZE,
+    _RUNTIME_MAGIC,
+    _RUNTIME_VERSION,
+    _SEGMENT_HEADER_SIZE,
 )
-from mac68k_elf import ELF32M68k, ELFRelocation, ELFSection
+from mac68k_elf import ELF32M68k, ELFRelocation, ELFSection, ELFSymbol
 from mac68k_formats import (
     Resource,
     _mac_time,
     build_code_resources,
     build_macbinary,
     build_resource_fork,
+    build_runtime_image,
     build_size_resource,
     macbinary_crc,
     source_date_epoch,
@@ -70,10 +76,12 @@ def package_elf(
     allow_unsafe_relocations: bool = False,
     timestamp: _datetime.datetime | None = None,
 ) -> tuple[bytes, bytes]:
-    code, entry_offset = elf.extract_code(
+    image, entry_in_image, rebases = elf.extract_runtime_image(
         allow_unsafe_relocations=allow_unsafe_relocations
     )
-    code0, code1 = build_code_resources(code, entry_offset)
+    runtime = build_runtime_image(image, rebases)
+    entry_offset = _SEGMENT_HEADER_SIZE + _RUNTIME_HEADER_SIZE + entry_in_image
+    code0, code1 = build_code_resources(runtime, entry_offset)
     size = build_size_resource(
         preferred_size=preferred_size,
         minimum_size=minimum_size,
@@ -102,8 +110,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="llvm-mac68k-pack",
         description=(
-            "Serialize a linked M68k ELF image into classic Mac OS CODE resources "
-            "and a MacBinary III application."
+            "Serialize a linked M68k ELF runtime image into classic Mac OS CODE "
+            "resources and a MacBinary III application."
         ),
     )
     parser.add_argument("input", type=pathlib.Path, help="linked ELF32 M68k image")
@@ -145,7 +153,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--allow-unsafe-relocations",
         action="store_true",
-        help="permit absolute/GOT relocations in movable CODE 1 (normally rejected)",
+        help=(
+            "permit unmodelled absolute/GOT relocations (dangerous; internal "
+            "R_68K_32 references are handled automatically)"
+        ),
     )
     return parser
 

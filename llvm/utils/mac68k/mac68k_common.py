@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import datetime as _datetime
+import struct
 
 
 class PackError(ValueError):
@@ -32,8 +33,12 @@ SHF_ALLOC = 0x2
 SHF_EXECINSTR = 0x4
 SHN_UNDEF = 0
 SHN_ABS = 0xFFF1
+STT_NOTYPE = 0
+STT_OBJECT = 1
+STT_FUNC = 2
+STT_SECTION = 3
 
-# M68k relocations that remain position-independent after a static link.
+# M68k relocation numbers used by LLVM's ELF backend.
 R_68K_NONE = 0
 R_68K_32 = 1
 R_68K_16 = 2
@@ -54,7 +59,8 @@ R_68K_PLTOFF32 = 16
 R_68K_PLTOFF16 = 17
 R_68K_PLTOFF8 = 18
 
-_SAFE_CODE_RELOCS = {
+# These relocations are already position independent after the static link.
+_POSITION_INDEPENDENT_RELOCS = {
     R_68K_NONE,
     R_68K_PC32,
     R_68K_PC16,
@@ -108,8 +114,18 @@ _RELOC_NAMES = {
     R_68K_PLTOFF8: "R_68K_PLTOFF8",
 }
 
+# Runtime image wrapped around the statically linked ELF output section.
+# Offsets in the relocation table are measured from the start of this header;
+# the values at those offsets are rebased by adding the address of the ELF image
+# immediately following the header.
+_RUNTIME_MAGIC = b"M68K"
+_RUNTIME_VERSION = 1
+_RUNTIME_HEADER = struct.Struct(">4sIIII")
+_RUNTIME_HEADER_SIZE = _RUNTIME_HEADER.size
+
 # Classic near-model segment limits. CODE resource 1 begins with a four-byte
-# segment header, so payload code has four fewer bytes than the resource limit.
+# segment header, so all runtime-image bytes and relocation records must fit in
+# the remaining space.
 _NEAR_CODE_LIMIT = 0x8000
 _SEGMENT_HEADER_SIZE = 4
 _JUMP_TABLE_OFFSET = 32
@@ -121,7 +137,7 @@ _MACBINARY_VERSION = 130
 _MACBINARY_MIN_VERSION = 129
 _MAC_EPOCH = _datetime.datetime(1904, 1, 1, tzinfo=_datetime.timezone.utc)
 
-# AppleSingle version 2 constants.
+# AppleSingle version 2 constants, retained for the next serializer front end.
 _APPLESINGLE_MAGIC = 0x00051600
 _APPLESINGLE_VERSION = 0x00020000
 _APPLESINGLE_DATA_FORK = 1

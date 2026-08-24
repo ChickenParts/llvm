@@ -7,13 +7,7 @@
 #
 # ===----------------------------------------------------------------------===
 
-"""Clang driver wrapper for the classic Macintosh 68000 bootstrap ABI.
-
-The compiler and linker continue to use ELF32/M68k as an inspectable
-intermediate.  Successful links are serialized into a classic MacBinary APPL by
-llvm-mac68k-pack.  Compile-only invocations are passed straight through after
-adding the target ABI defaults.
-"""
+"""Clang driver wrapper for the classic Macintosh 68000 runtime ABI."""
 
 from __future__ import annotations
 
@@ -54,15 +48,15 @@ def _tool(name: str, script_dir: pathlib.Path) -> str:
 
 def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
     configured = os.environ.get("MAC68K_RUNTIME_DIR")
-    if configured:
-        result = pathlib.Path(configured)
-    else:
-        result = script.resolve().parent
+    result = pathlib.Path(configured) if configured else script.resolve().parent
     required = [
         result / "crt0.s",
+        result / "runtime.s",
         result / "mac68k.ld",
         result / "llvm_mac68k_pack.py",
+        result / "mac68k_verify.py",
         result / "include" / "MacTypes.h",
+        result / "include" / "MacTraps.h",
     ]
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
@@ -80,6 +74,7 @@ def _split_wrapper_args(argv: Sequence[str]) -> tuple[argparse.Namespace, list[s
     parser.add_argument("--mac68k-minimum-size", default="131072")
     parser.add_argument("--mac68k-size-flags", default="0")
     parser.add_argument("--mac68k-print-commands", action="store_true")
+    parser.add_argument("--mac68k-no-verify", action="store_true")
     parser.add_argument("--mac68k-help", action="store_true")
     options, clang_args = parser.parse_known_args(argv)
     return options, clang_args
@@ -146,7 +141,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if options.mac68k_help:
         print(
             "usage: mac68k-clang [classic-Mac options] [clang options] input...\n\n"
-            "The normal Clang command line is accepted. Links produce a MacBinary APPL.\n"
+            "The normal Clang command line is accepted. Links produce a verified "
+            "MacBinary APPL.\n"
             "Classic-Mac options:\n"
             "  --mac68k-name NAME\n"
             "  --mac68k-creator FOURCC\n"
@@ -155,6 +151,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "  --mac68k-preferred-size BYTES\n"
             "  --mac68k-minimum-size BYTES\n"
             "  --mac68k-size-flags INTEGER\n"
+            "  --mac68k-no-verify\n"
             "  --mac68k-print-commands\n"
         )
         return 0
@@ -169,6 +166,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "-mcpu=M68000",
         "-mcmodel=small",
         "-ffreestanding",
+        "-fno-builtin",
+        "-ffunction-sections",
+        "-fdata-sections",
         "-ffixed-a4",
         "-ffixed-a5",
         "-fno-pic",
@@ -176,6 +176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "-fno-asynchronous-unwind-tables",
         "-fno-unwind-tables",
         "-fno-exceptions",
+        "-nostdinc",
         "-isystem",
         str(runtime / "include"),
     ]
@@ -196,9 +197,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "-nostdlib",
             "-fuse-ld=lld",
             str(runtime / "crt0.s"),
+            str(runtime / "runtime.s"),
             *link_args,
             "-Wl,--emit-relocs",
             "-Wl,--gc-sections",
+            "-Wl,--no-warn-rwx-segments",
             f"-Wl,-T,{runtime / 'mac68k.ld'}",
         ]
         _run(link_command, echo=options.mac68k_print_commands)
@@ -208,10 +211,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             elf_copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(elf_path, elf_copy)
 
-        packer = runtime / "llvm_mac68k_pack.py"
         pack_command = [
             sys.executable,
-            str(packer),
+            str(runtime / "llvm_mac68k_pack.py"),
             str(elf_path),
             "-o",
             str(output),
@@ -229,6 +231,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if options.mac68k_resource_fork:
             pack_command.extend(("--resource-fork", options.mac68k_resource_fork))
         _run(pack_command, echo=options.mac68k_print_commands)
+
+        if not options.mac68k_no_verify:
+            _run(
+                [sys.executable, str(runtime / "mac68k_verify.py"), str(output)],
+                echo=options.mac68k_print_commands,
+            )
 
     return 0
 

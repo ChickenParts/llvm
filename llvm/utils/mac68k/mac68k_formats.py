@@ -6,7 +6,7 @@
 #
 # ===----------------------------------------------------------------------===
 
-"""Classic resource-fork and MacBinary serialization."""
+"""Classic resource-fork, runtime-image, and MacBinary serialization."""
 
 from __future__ import annotations
 
@@ -26,6 +26,10 @@ from mac68k_common import (
     _MACBINARY_VERSION,
     _MAC_EPOCH,
     _NEAR_CODE_LIMIT,
+    _RUNTIME_HEADER,
+    _RUNTIME_HEADER_SIZE,
+    _RUNTIME_MAGIC,
+    _RUNTIME_VERSION,
     _SEGMENT_HEADER_SIZE,
 )
 
@@ -53,18 +57,55 @@ def _align(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
 
-def build_code_resources(code: bytes, entry_offset: int) -> tuple[Resource, Resource]:
-    if len(code) + _SEGMENT_HEADER_SIZE > _NEAR_CODE_LIMIT:
+def build_runtime_image(image: bytes, relocation_offsets: Iterable[int]) -> bytes:
+    """Wrap an ELF-linked image with the startup header and rebase table."""
+    offsets = list(relocation_offsets)
+    if len(offsets) != len(set(offsets)):
+        raise PackError("runtime relocation offsets must be unique")
+    offsets.sort()
+
+    runtime_offsets: list[int] = []
+    for offset in offsets:
+        if offset < 0 or offset + 4 > len(image):
+            raise PackError(f"runtime relocation offset 0x{offset:x} is outside the image")
+        if offset & 1:
+            raise PackError(f"runtime relocation offset 0x{offset:x} is not word aligned")
+        runtime_offset = _RUNTIME_HEADER_SIZE + offset
+        if runtime_offset > 0xFFFF:
+            raise PackError("runtime relocation offset exceeds the 16-bit table format")
+        runtime_offsets.append(runtime_offset)
+
+    image_size = _RUNTIME_HEADER_SIZE + len(image)
+    table_offset = image_size
+    header = _RUNTIME_HEADER.pack(
+        _RUNTIME_MAGIC,
+        _RUNTIME_VERSION,
+        image_size,
+        table_offset,
+        len(runtime_offsets),
+    )
+    table = b"".join(struct.pack(">H", offset) for offset in runtime_offsets)
+    runtime = header + image + table
+    if _SEGMENT_HEADER_SIZE + len(runtime) > _NEAR_CODE_LIMIT:
+        raise PackError(
+            "CODE 1 exceeds the near-model limit after adding the runtime header "
+            "and load-time relocation table"
+        )
+    return runtime
+
+
+def build_code_resources(payload: bytes, entry_offset: int) -> tuple[Resource, Resource]:
+    if len(payload) + _SEGMENT_HEADER_SIZE > _NEAR_CODE_LIMIT:
         raise PackError("CODE 1 exceeds the near-model segment limit")
-    if not _SEGMENT_HEADER_SIZE <= entry_offset < len(code) + _SEGMENT_HEADER_SIZE:
+    if not _SEGMENT_HEADER_SIZE <= entry_offset < len(payload) + _SEGMENT_HEADER_SIZE:
         raise PackError("entry offset does not point into CODE 1")
 
-    # CODE 0 is a sizing header followed physically by the jump table.  The
-    # jump table is copied to A5+32 at launch; its in-resource offset is 16.
+    # CODE 0 is a sizing header followed physically by the jump table. The jump
+    # table is copied to A5+32 at launch; its in-resource offset is 16.
     code0_header = struct.pack(
         ">IIII",
         _JUMP_TABLE_OFFSET + _JUMP_TABLE_ENTRY_SIZE,
-        0,  # no below-A5 globals in the bootstrap ABI
+        0,  # no application-owned storage below A5 in the single-image ABI
         _JUMP_TABLE_ENTRY_SIZE,
         _JUMP_TABLE_OFFSET,
     )
@@ -78,7 +119,7 @@ def build_code_resources(code: bytes, entry_offset: int) -> tuple[Resource, Reso
     code0 = code0_header + unloaded_entry
 
     # Near-model segment header: first jump-table entry offset and entry count.
-    code1 = struct.pack(">HH", 0, 1) + code
+    code1 = struct.pack(">HH", 0, 1) + payload
     return Resource(b"CODE", 0, code0), Resource(b"CODE", 1, code1)
 
 
@@ -117,8 +158,7 @@ def build_resource_fork(resources: Iterable[Resource]) -> bytes:
             )
         seen.add(key)
 
-    # Deterministic ordering is important for reproducible builds.
-    resource_list.sort(key=lambda r: (r.resource_type, r.resource_id))
+    resource_list.sort(key=lambda resource: (resource.resource_type, resource.resource_id))
 
     data_area = bytearray()
     data_offsets: dict[tuple[bytes, int], int] = {}
@@ -191,9 +231,6 @@ def build_resource_fork(resources: Iterable[Resource]) -> bytes:
     file_header = struct.pack(
         ">IIII", data_offset, map_offset, len(data_area), len(resource_map)
     )
-    # Resource maps reserve their first 16 bytes for the header copy.  Writing
-    # the copy is accepted by both classic Resource Manager implementations and
-    # modern parsers, and makes the fork self-describing when inspected in RAM.
     resource_map[:16] = file_header
 
     return file_header + bytes(data_offset - len(file_header)) + data_area + resource_map
@@ -230,7 +267,11 @@ def macbinary_crc(data: bytes) -> int:
     for byte in data:
         crc ^= byte << 8
         for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+            crc = (
+                ((crc << 1) ^ 0x1021) & 0xFFFF
+                if crc & 0x8000
+                else (crc << 1) & 0xFFFF
+            )
     return crc
 
 
@@ -286,5 +327,3 @@ def build_macbinary(
     result += resource_fork
     result += bytes(_align(len(result), _MACBINARY_BLOCK_SIZE) - len(result))
     return bytes(result)
-
-

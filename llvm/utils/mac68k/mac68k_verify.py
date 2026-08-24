@@ -16,7 +16,16 @@ import pathlib
 import struct
 import sys
 
-from mac68k_common import PackError, _RUNTIME_HEADER_SIZE, _RUNTIME_MAGIC, _RUNTIME_VERSION
+from mac68k_common import (
+    PackError,
+    _MACBINARY_MIN_VERSION,
+    _MACBINARY_VERSION,
+    _RUNTIME_HEADER,
+    _RUNTIME_HEADER_SIZE,
+    _RUNTIME_MAGIC,
+    _RUNTIME_VERSION,
+)
+from mac68k_formats import macbinary_crc
 
 
 def _align(value: int, alignment: int) -> int:
@@ -32,12 +41,27 @@ def _slice(data: bytes, offset: int, size: int, description: str) -> bytes:
 def extract_resource_fork(macbinary: bytes) -> bytes:
     if len(macbinary) < 128:
         raise PackError("truncated MacBinary header")
-    if macbinary[0] != 0 or not 1 <= macbinary[1] <= 63:
+    header = macbinary[:128]
+    if header[0] != 0 or not 1 <= header[1] <= 63:
         raise PackError("invalid MacBinary file-name header")
-    if macbinary[123] != 130 or macbinary[124] > 130:
-        raise PackError("unsupported MacBinary version")
-    data_length = struct.unpack_from(">I", macbinary, 83)[0]
-    resource_length = struct.unpack_from(">I", macbinary, 87)[0]
+    if header[74] != 0 or header[82] != 0:
+        raise PackError("invalid MacBinary compatibility bytes")
+    if header[102:106] != b"mBIN":
+        raise PackError("missing MacBinary III signature")
+    if header[122] != _MACBINARY_VERSION:
+        raise PackError(f"unsupported MacBinary version {header[122]}")
+    if not _MACBINARY_MIN_VERSION <= header[123] <= _MACBINARY_VERSION:
+        raise PackError(f"unsupported minimum MacBinary version {header[123]}")
+    expected_crc = struct.unpack_from(">H", header, 124)[0]
+    if expected_crc != macbinary_crc(header[:124]):
+        raise PackError("MacBinary header CRC mismatch")
+    if struct.unpack_from(">H", header, 99)[0] != 0:
+        raise PackError("MacBinary comments are not supported by this verifier")
+    if struct.unpack_from(">H", header, 120)[0] != 0:
+        raise PackError("MacBinary secondary headers are not supported")
+
+    data_length = struct.unpack_from(">I", header, 83)[0]
+    resource_length = struct.unpack_from(">I", header, 87)[0]
     resource_offset = 128 + _align(data_length, 128)
     return _slice(macbinary, resource_offset, resource_length, "MacBinary resource fork")
 
@@ -50,6 +74,8 @@ def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
     )
     _slice(resource_fork, data_offset, data_length, "resource data area")
     resource_map = _slice(resource_fork, map_offset, map_length, "resource map")
+    if len(resource_map) < 28:
+        raise PackError("truncated resource map header")
     if resource_map[:16] != resource_fork[:16]:
         raise PackError("resource map does not repeat the resource header")
 
@@ -61,15 +87,14 @@ def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
     resources: dict[tuple[bytes, int], bytes] = {}
     for type_index in range(type_count):
         entry = type_list + 2 + type_index * 8
-        resource_type, count_minus_one, reference_offset = struct.unpack_from(
-            ">4sHH", resource_map, entry
+        resource_type, count_minus_one, reference_offset = struct.unpack(
+            ">4sHH", _slice(resource_map, entry, 8, "resource type entry")
         )
         for reference_index in range(count_minus_one + 1):
             reference = type_list + reference_offset + reference_index * 12
-            resource_id, _name, _attributes = struct.unpack_from(">hhB", resource_map, reference)
-            relative_data_offset = int.from_bytes(
-                _slice(resource_map, reference + 5, 3, "resource data offset"), "big"
-            )
+            ref_data = _slice(resource_map, reference, 12, "resource reference")
+            resource_id, _name, attributes_and_offset = struct.unpack_from(">hHI", ref_data)
+            relative_data_offset = attributes_and_offset & 0xFFFFFF
             block = data_offset + relative_data_offset
             length = struct.unpack(">I", _slice(resource_fork, block, 4, "resource length"))[0]
             payload = _slice(resource_fork, block + 4, length, "resource payload")
@@ -87,11 +112,11 @@ def verify_runtime(code_one: bytes) -> tuple[int, int]:
     if first_entry != 0 or entry_count != 1:
         raise PackError("unexpected CODE 1 Segment Manager header")
     runtime = code_one[4:]
-    if runtime[:4] != _RUNTIME_MAGIC:
-        raise PackError("CODE 1 has no classic Mac runtime header")
-    version, image_size, table_offset, relocation_count = struct.unpack_from(
-        ">IIII", runtime, 4
+    magic, version, image_size, table_offset, relocation_count = _RUNTIME_HEADER.unpack_from(
+        runtime
     )
+    if magic != _RUNTIME_MAGIC:
+        raise PackError("CODE 1 has no classic Mac runtime header")
     if version != _RUNTIME_VERSION:
         raise PackError(f"unsupported runtime version {version}")
     if image_size < _RUNTIME_HEADER_SIZE or image_size > len(runtime):
@@ -107,10 +132,26 @@ def verify_runtime(code_one: bytes) -> tuple[int, int]:
     for (offset,) in struct.iter_unpack(">H", table):
         if offset <= previous:
             raise PackError("runtime relocation offsets are not strictly increasing")
-        if offset & 1 or offset + 4 > image_size:
+        if offset < _RUNTIME_HEADER_SIZE or offset & 1 or offset + 4 > image_size:
             raise PackError(f"invalid runtime relocation offset 0x{offset:x}")
         previous = offset
     return image_size, relocation_count
+
+
+def verify_code_zero(code_zero: bytes, code_one: bytes) -> int:
+    if len(code_zero) != 24:
+        raise PackError("unexpected CODE 0 size")
+    above_a5, below_a5, jump_table_size, jump_table_offset = struct.unpack_from(
+        ">IIII", code_zero
+    )
+    if (above_a5, below_a5, jump_table_size, jump_table_offset) != (40, 0, 8, 32):
+        raise PackError("unexpected CODE 0 sizing header")
+    entry_offset, instruction, segment, trap = struct.unpack_from(">HHHH", code_zero, 16)
+    if instruction != 0x3F3C or segment != 1 or trap != 0xA9F0:
+        raise PackError("unexpected CODE 0 jump-table entry")
+    if not 4 + _RUNTIME_HEADER_SIZE <= entry_offset < len(code_one):
+        raise PackError("CODE 0 entry offset does not point into the runtime image")
+    return entry_offset
 
 
 def verify(path: pathlib.Path) -> str:
@@ -122,10 +163,13 @@ def verify(path: pathlib.Path) -> str:
     for key in ((b"CODE", 0), (b"CODE", 1), (b"SIZE", -1)):
         if key not in resources:
             raise PackError(f"missing resource {key[0]!r} {key[1]}")
+    verify_code_zero(resources[(b"CODE", 0)], resources[(b"CODE", 1)])
     image_size, relocation_count = verify_runtime(resources[(b"CODE", 1)])
+    if len(resources[(b"SIZE", -1)]) != 10:
+        raise PackError("unexpected SIZE -1 resource length")
     name = macbinary[2 : 2 + macbinary[1]].decode("mac_roman", errors="replace")
     return (
-        f"{path}: {name!r}, CODE 1 image {image_size} bytes, "
+        f"{path}: {name!r}, runtime image {image_size} bytes, "
         f"{relocation_count} load-time rebases"
     )
 

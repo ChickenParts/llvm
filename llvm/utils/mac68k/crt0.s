@@ -1,12 +1,15 @@
 /*
- * Minimal classic 68K Macintosh entry point.
+ * Classic 68K Macintosh single-segment startup.
  *
- * The Segment Manager enters through the first CODE 0 jump-table entry.  It
- * has already established the application's A5 world.  The bootstrap runtime
- * aligns the stack to LLVM's current M68k ABI expectation, calls C main(), and
- * terminates with the _ExitToShell trap.  ExitToShell does not return, so the
- * launch-time stack frame does not need to be preserved while aligning SP.
+ * CODE 1 contains a small serialization header before this ELF-linked image.
+ * The startup locates the image with a PC-relative reference, applies every
+ * internal R_68K_32 rebase recorded by llvm-mac68k-pack, clears BSS, runs C/C++
+ * initialization arrays, calls main(), runs fini arrays, and returns to the
+ * Finder with _ExitToShell. A4 remains the image base for the lifetime of the
+ * process and A5 remains the Segment Manager application world.
  */
+
+        .set    MAC68K_RUNTIME_HEADER_SIZE,20
 
         .section .mac68k.start,"ax",@progbits
         .p2align 1
@@ -14,11 +17,86 @@
         .type   _start,@function
         .hidden main
 _start:
+        /* A4 is reserved by mac68k-clang and is callee-saved by the ABI. */
+        lea     __mac68k_image_start(%pc),%a4
+        lea     -MAC68K_RUNTIME_HEADER_SIZE(%a4),%a3
+
+        /* Header fields: magic, version, image size, table offset, count. */
+        move.l  16(%a3),%d0
+        move.l  12(%a3),%d1
+        move.l  %a3,%a0
+        adda.l  %d1,%a0
+
+.Lrebase_loop:
+        tst.l   %d0
+        beq     .Lrebases_done
+        moveq   #0,%d1
+        move.w  (%a0)+,%d1
+        move.l  %a3,%a1
+        adda.l  %d1,%a1
+        move.l  %a4,%d1
+        add.l   %d1,(%a1)
+        subq.l  #1,%d0
+        bra     .Lrebase_loop
+
+.Lrebases_done:
+        /* The Resource Manager supplies zeroed memory, but clear BSS explicitly
+         * so the contract remains valid if the container is copied by another
+         * loader in the future. */
+        lea     __mac68k_bss_start(%pc),%a0
+        lea     __mac68k_bss_end(%pc),%a1
+.Lclear_bss:
+        cmpa.l  %a1,%a0
+        beq     .Lbss_done
+        clr.b   (%a0)+
+        bra     .Lclear_bss
+
+.Lbss_done:
+        /* LLVM's M68k call lowering expects an eight-byte aligned call frame. */
         move.l  %sp,%d0
         and.l   #-8,%d0
         move.l  %d0,%sp
+
+        lea     __mac68k_preinit_array_start(%pc),%a2
+        lea     __mac68k_preinit_array_end(%pc),%a3
+        bsr.w   .Lcall_array_forward
+
+        lea     __mac68k_init_array_start(%pc),%a2
+        lea     __mac68k_init_array_end(%pc),%a3
+        bsr.w   .Lcall_array_forward
+
         bsr.w   main
+
+        lea     __mac68k_fini_array_start(%pc),%a2
+        lea     __mac68k_fini_array_end(%pc),%a3
+        bsr.w   .Lcall_array_reverse
+
         .word   0xA9F4                  /* _ExitToShell */
 .Lunexpected_return:
         bra.b   .Lunexpected_return
+
+/* A2 is the cursor and A3 is the end. Both are callee-saved by C callees. */
+.Lcall_array_forward:
+        cmpa.l  %a3,%a2
+        beq     .Lcall_array_forward_done
+        move.l  (%a2)+,%a0
+        tst.l   %a0
+        beq     .Lcall_array_forward
+        jsr     (%a0)
+        bra     .Lcall_array_forward
+.Lcall_array_forward_done:
+        rts
+
+/* A2 is the beginning and A3 is the cursor/end. */
+.Lcall_array_reverse:
+        cmpa.l  %a2,%a3
+        beq     .Lcall_array_reverse_done
+        move.l  -(%a3),%a0
+        tst.l   %a0
+        beq     .Lcall_array_reverse
+        jsr     (%a0)
+        bra     .Lcall_array_reverse
+.Lcall_array_reverse_done:
+        rts
+
         .size   _start,.-_start

@@ -6,7 +6,7 @@
 #
 # ===----------------------------------------------------------------------===
 
-"""Bounds-checked ELF32/M68k reader for classic Mac CODE packaging."""
+"""Bounds-checked ELF32/M68k reader for classic Mac runtime images."""
 
 from __future__ import annotations
 
@@ -17,16 +17,23 @@ import struct
 from mac68k_common import (
     EM_68K,
     ET_EXEC,
+    R_68K_32,
+    R_68K_NONE,
     SHF_ALLOC,
     SHF_EXECINSTR,
-    SHF_WRITE,
+    SHN_ABS,
+    SHN_UNDEF,
     SHT_NOBITS,
     SHT_PROGBITS,
     SHT_RELA,
+    SHT_STRTAB,
+    SHT_SYMTAB,
     PackError,
     _NEAR_CODE_LIMIT,
+    _POSITION_INDEPENDENT_RELOCS,
     _RELOC_NAMES,
-    _SAFE_CODE_RELOCS,
+    _RELOC_WIDTHS,
+    _RUNTIME_HEADER_SIZE,
     _SEGMENT_HEADER_SIZE,
 )
 
@@ -47,6 +54,22 @@ class ELFSection:
 
 
 @dataclasses.dataclass(frozen=True)
+class ELFSymbol:
+    table: ELFSection
+    index: int
+    name: str
+    value: int
+    size: int
+    info: int
+    other: int
+    section_index: int
+
+    @property
+    def symbol_type(self) -> int:
+        return self.info & 0x0F
+
+
+@dataclasses.dataclass(frozen=True)
 class ELFRelocation:
     section: ELFSection
     target: ELFSection
@@ -54,6 +77,7 @@ class ELFRelocation:
     symbol_index: int
     relocation_type: int
     addend: int
+    symbol: ELFSymbol
 
 
 class ELF32M68k:
@@ -62,6 +86,7 @@ class ELF32M68k:
     _EHDR = struct.Struct(">16sHHIIIIIHHHHHH")
     _SHDR = struct.Struct(">IIIIIIIIII")
     _RELA = struct.Struct(">IIi")
+    _SYM = struct.Struct(">IIIBBH")
 
     def __init__(self, data: bytes, *, source: str = "<memory>") -> None:
         self.data = data
@@ -164,6 +189,7 @@ class ELF32M68k:
 
         self.sections = tuple(sections)
         self.sections_by_name = {section.name: section for section in sections}
+        self._symbol_cache: dict[int, tuple[ELFSymbol, ...]] = {}
 
     @classmethod
     def read(cls, path: pathlib.Path) -> "ELF32M68k":
@@ -195,6 +221,47 @@ class ELF32M68k:
             return b"\0" * section.size
         return self.data[section.offset : section.offset + section.size]
 
+    def symbols_for(self, table: ELFSection) -> tuple[ELFSymbol, ...]:
+        cached = self._symbol_cache.get(table.index)
+        if cached is not None:
+            return cached
+        if table.section_type != SHT_SYMTAB:
+            raise PackError(f"{self.source}: {table.name!r} is not a symbol table")
+        if table.entry_size not in (0, self._SYM.size):
+            raise PackError(
+                f"{self.source}: {table.name} has unsupported symbol entry size {table.entry_size}"
+            )
+        if table.size % self._SYM.size:
+            raise PackError(f"{self.source}: malformed symbol table {table.name}")
+        if table.link >= len(self.sections):
+            raise PackError(f"{self.source}: {table.name} has an invalid string-table link")
+        strings = self.sections[table.link]
+        if strings.section_type != SHT_STRTAB:
+            raise PackError(f"{self.source}: {table.name} does not link to a string table")
+        names = self.section_data(strings)
+        payload = self.section_data(table)
+        result: list[ELFSymbol] = []
+        for index, off in enumerate(range(0, len(payload), self._SYM.size)):
+            name_offset, value, size, info, other, section_index = self._SYM.unpack_from(
+                payload, off
+            )
+            name = self._read_c_string(names, name_offset, f"symbol {index} name")
+            result.append(
+                ELFSymbol(
+                    table=table,
+                    index=index,
+                    name=name,
+                    value=value,
+                    size=size,
+                    info=info,
+                    other=other,
+                    section_index=section_index,
+                )
+            )
+        symbols = tuple(result)
+        self._symbol_cache[table.index] = symbols
+        return symbols
+
     def relocations_for(self, target: ELFSection) -> tuple[ELFRelocation, ...]:
         result: list[ELFRelocation] = []
         for section in self.sections:
@@ -205,87 +272,147 @@ class ELF32M68k:
                     f"{self.source}: {section.name} has unsupported RELA entry size {section.entry_size}"
                 )
             if section.size % self._RELA.size:
-                raise PackError(
-                    f"{self.source}: malformed relocation section {section.name}"
-                )
+                raise PackError(f"{self.source}: malformed relocation section {section.name}")
+            if section.link >= len(self.sections):
+                raise PackError(f"{self.source}: {section.name} has an invalid symbol-table link")
+            symbol_table = self.sections[section.link]
+            symbols = self.symbols_for(symbol_table)
             payload = self.section_data(section)
             for off in range(0, len(payload), self._RELA.size):
                 r_offset, r_info, r_addend = self._RELA.unpack_from(payload, off)
+                symbol_index = r_info >> 8
+                if symbol_index >= len(symbols):
+                    raise PackError(
+                        f"{self.source}: {section.name} references invalid symbol {symbol_index}"
+                    )
                 result.append(
                     ELFRelocation(
                         section=section,
                         target=target,
                         offset=r_offset,
-                        symbol_index=r_info >> 8,
+                        symbol_index=symbol_index,
                         relocation_type=r_info & 0xFF,
                         addend=r_addend,
+                        symbol=symbols[symbol_index],
                     )
                 )
         return tuple(result)
 
-    def extract_code(self, *, allow_unsafe_relocations: bool = False) -> tuple[bytes, int]:
-        try:
-            code = self.sections_by_name[".mac68k.code"]
-        except KeyError as exc:
+    def _image_section(self) -> ELFSection:
+        image = self.sections_by_name.get(".mac68k.image")
+        if image is None:
+            # Accept the original bootstrap name long enough for old linked ELF
+            # intermediates to produce a useful migration diagnostic.
+            image = self.sections_by_name.get(".mac68k.code")
+        if image is None:
             raise PackError(
-                f"{self.source}: missing .mac68k.code; link with utils/mac68k/mac68k.ld"
-            ) from exc
+                f"{self.source}: missing .mac68k.image; link with utils/mac68k/mac68k.ld"
+            )
+        return image
 
+    @staticmethod
+    def _relative_relocation_offset(relocation: ELFRelocation, image: ELFSection) -> int:
+        # In ET_EXEC files r_offset is normally a virtual address. Some tools
+        # preserve section-relative offsets when --emit-relocs is used, so
+        # accept both representations when the distinction is unambiguous.
+        if image.address <= relocation.offset < image.address + image.size:
+            return relocation.offset - image.address
+        if relocation.offset < image.size:
+            return relocation.offset
+        return -1
+
+    def extract_runtime_image(
+        self, *, allow_unsafe_relocations: bool = False
+    ) -> tuple[bytes, int, tuple[int, ...]]:
+        image = self._image_section()
         expected_flags = SHF_ALLOC | SHF_EXECINSTR
-        if (code.flags & expected_flags) != expected_flags:
+        if (image.flags & expected_flags) != expected_flags:
             raise PackError(
-                f"{self.source}: .mac68k.code is not both allocatable and executable"
+                f"{self.source}: {image.name} is not both allocatable and executable"
             )
-        if code.flags & SHF_WRITE:
-            raise PackError(f"{self.source}: .mac68k.code must be read-only")
-        if code.section_type != SHT_PROGBITS:
-            raise PackError(f"{self.source}: .mac68k.code is not PROGBITS")
-        if code.size == 0:
-            raise PackError(f"{self.source}: .mac68k.code is empty")
-        if code.size + _SEGMENT_HEADER_SIZE > _NEAR_CODE_LIMIT:
+        if image.section_type != SHT_PROGBITS:
+            raise PackError(f"{self.source}: {image.name} is not PROGBITS")
+        if image.address != 0:
             raise PackError(
-                f"{self.source}: CODE 1 would be {code.size + _SEGMENT_HEADER_SIZE} bytes; "
-                f"the classic near-model limit is {_NEAR_CODE_LIMIT}"
+                f"{self.source}: {image.name} must be linked at address zero, found 0x{image.address:x}"
             )
-        if not (code.address <= self.entry < code.address + code.size):
+        if image.size == 0:
+            raise PackError(f"{self.source}: {image.name} is empty")
+        if image.size + _SEGMENT_HEADER_SIZE + _RUNTIME_HEADER_SIZE > _NEAR_CODE_LIMIT:
             raise PackError(
-                f"{self.source}: entry point 0x{self.entry:x} is outside .mac68k.code"
+                f"{self.source}: runtime image is already too large for classic near-model CODE 1"
+            )
+        if not (image.address <= self.entry < image.address + image.size):
+            raise PackError(
+                f"{self.source}: entry point 0x{self.entry:x} is outside {image.name}"
             )
 
-        # The bootstrap contract has no A5 global-data world yet.  Reject any
-        # other allocated payload rather than silently dropping it.
         for section in self.sections:
-            if (
-                section.index == code.index
-                or not (section.flags & SHF_ALLOC)
-                or section.size == 0
-            ):
+            if section.index == image.index or not (section.flags & SHF_ALLOC) or section.size == 0:
                 continue
-            # GNU/LLVM metadata sections may carry SHF_ALLOC but are not runtime
-            # payload.  The linker script normally discards all of these.
             if section.name in {".note.gnu.build-id"}:
                 continue
             raise PackError(
-                f"{self.source}: allocated section {section.name!r} is outside .mac68k.code; "
-                "the bootstrap ABI does not yet support writable globals or separate segments"
-           )
+                f"{self.source}: allocated section {section.name!r} is outside {image.name}; "
+                "all runtime code and data must be collected into one movable image"
+            )
 
-        unsafe = [
-            reloc
-            for reloc in self.relocations_for(code)
-            if reloc.relocation_type not in _SAFE_CODE_RELOCS
-        ]
-        if unsafe and not allow_unsafe_relocations:
-            first = unsafe[0]
-            name = _RELOC_NAMES.get(first.relocation_type, str(first.relocation_type))
+        rebases: list[int] = []
+        for relocation in self.relocations_for(image):
+            relocation_name = _RELOC_NAMES.get(
+                relocation.relocation_type, str(relocation.relocation_type)
+            )
+            relative_offset = self._relative_relocation_offset(relocation, image)
+            width = _RELOC_WIDTHS.get(relocation.relocation_type)
+            if relative_offset < 0 or width is None or relative_offset + width > image.size:
+                raise PackError(
+                    f"{self.source}: invalid {relocation_name} offset 0x{relocation.offset:x}"
+                )
+            if relocation.relocation_type == R_68K_NONE:
+                continue
+            if relocation.relocation_type == R_68K_32:
+                symbol = relocation.symbol
+                if symbol.section_index == SHN_UNDEF:
+                    raise PackError(
+                        f"{self.source}: R_68K_32 at 0x{relative_offset:x} references "
+                        f"undefined symbol {symbol.name or symbol.index!r}"
+                    )
+                if symbol.section_index == SHN_ABS:
+                    if allow_unsafe_relocations:
+                        continue
+                    raise PackError(
+                        f"{self.source}: absolute symbol {symbol.name or symbol.index!r} "
+                        "cannot be load-time rebased"
+                    )
+                if symbol.section_index != image.index:
+                    if allow_unsafe_relocations:
+                        continue
+                    raise PackError(
+                        f"{self.source}: R_68K_32 at 0x{relative_offset:x} targets symbol "
+                        f"{symbol.name or symbol.index!r} outside {image.name}"
+                    )
+                if relative_offset & 1:
+                    raise PackError(
+                        f"{self.source}: R_68K_32 at 0x{relative_offset:x} is not word aligned"
+                    )
+                rebases.append(relative_offset)
+                continue
+            if relocation.relocation_type in _POSITION_INDEPENDENT_RELOCS:
+                continue
+            if allow_unsafe_relocations:
+                continue
             raise PackError(
-                f"{self.source}: movable CODE 1 contains unsafe relocation {name} "
-                f"at 0x{first.offset:x}; compile position-independently or pass "
-                "--allow-unsafe-relocations only for deliberate fixed-address experiments"
-           )
+                f"{self.source}: movable image contains unsupported relocation "
+                f"{relocation_name} at 0x{relative_offset:x}"
+            )
 
-        entry_offset = _SEGMENT_HEADER_SIZE + (self.entry - code.address)
-        if not 0 <= entry_offset <= 0xFFFF:
-            raise PackError(f"{self.source}: entry point cannot fit in a near-model jump entry")
-        return self.section_data(code), entry_offset
+        if len(rebases) != len(set(rebases)):
+            raise PackError(f"{self.source}: multiple load-time relocations target one word")
+        return self.section_data(image), self.entry - image.address, tuple(sorted(rebases))
 
+    def extract_code(self, *, allow_unsafe_relocations: bool = False) -> tuple[bytes, int]:
+        """Compatibility shim for the original raw-CODE bootstrap API."""
+        image, entry, _rebases = self.extract_runtime_image(
+            allow_unsafe_relocations=allow_unsafe_relocations
+        )
+        return image, _SEGMENT_HEADER_SIZE + entry
