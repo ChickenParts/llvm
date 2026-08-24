@@ -36,8 +36,85 @@ set(mac68k_programs
   llvm-mac68k-verify
   )
 
+# Build the target runtime once with this Clang rather than recompiling it at
+# every application link. Source files remain installed for auditing, rebuilds,
+# and source-tree fallback use.
+set(mac68k_runtime_object_dir "${CMAKE_CURRENT_BINARY_DIR}/runtime")
+set(mac68k_common_compile_flags
+  --target=m68k-unknown-elf
+  -mcpu=M68000
+  -mcmodel=small
+  -ffreestanding
+  -fno-builtin
+  -ffunction-sections
+  -fdata-sections
+  -ffixed-a4
+  -ffixed-a5
+  -fno-pic
+  -fvisibility=hidden
+  -fno-asynchronous-unwind-tables
+  -fno-unwind-tables
+  -fno-exceptions
+  -nostdlibinc
+  -isystem "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+
+set(mac68k_runtime_objects
+  "${mac68k_runtime_object_dir}/crt0.o"
+  "${mac68k_runtime_object_dir}/runtime.o"
+  "${mac68k_runtime_object_dir}/cxxabi.o"
+  )
+
+add_custom_command(
+  OUTPUT "${mac68k_runtime_object_dir}/crt0.o"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${mac68k_runtime_object_dir}"
+  COMMAND $<TARGET_FILE:clang>
+          ${mac68k_common_compile_flags}
+          -c "${CMAKE_CURRENT_SOURCE_DIR}/crt0.s"
+          -o "${mac68k_runtime_object_dir}/crt0.o"
+  DEPENDS clang crt0.s
+  COMMENT "Building classic Macintosh crt0.o"
+  COMMAND_EXPAND_LISTS
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${mac68k_runtime_object_dir}/runtime.o"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${mac68k_runtime_object_dir}"
+  COMMAND $<TARGET_FILE:clang>
+          ${mac68k_common_compile_flags}
+          -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime.s"
+          -o "${mac68k_runtime_object_dir}/runtime.o"
+  DEPENDS clang runtime.s
+  COMMENT "Building classic Macintosh runtime.o"
+  COMMAND_EXPAND_LISTS
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${mac68k_runtime_object_dir}/cxxabi.o"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${mac68k_runtime_object_dir}"
+  COMMAND $<TARGET_FILE:clang>
+          ${mac68k_common_compile_flags}
+          -std=c11
+          -Wno-unused-command-line-argument
+          -c "${CMAKE_CURRENT_SOURCE_DIR}/cxxabi.c"
+          -o "${mac68k_runtime_object_dir}/cxxabi.o"
+  DEPENDS clang cxxabi.c
+  COMMENT "Building classic Macintosh cxxabi.o"
+  COMMAND_EXPAND_LISTS
+  VERBATIM)
+
+add_custom_target(mac68k-runtime-objects
+  DEPENDS ${mac68k_runtime_objects})
+set_target_properties(mac68k-runtime-objects
+  PROPERTIES FOLDER "Clang/Resources")
+
 install(
   FILES ${mac68k_runtime_files}
+  DESTINATION "${mac68k_runtime_install_dir}"
+  COMPONENT mac68k-toolchain)
+
+install(
+  FILES ${mac68k_runtime_objects}
   DESTINATION "${mac68k_runtime_install_dir}"
   COMPONENT mac68k-toolchain)
 
@@ -86,8 +163,10 @@ set(mac68k_generated_programs
   "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
   )
 
-add_custom_target(mac68k-toolchain
-  DEPENDS ${mac68k_generated_programs}
+add_custom_target(mac68k-toolchain ALL
+  DEPENDS
+    mac68k-runtime-objects
+    ${mac68k_generated_programs}
   SOURCES
     ${mac68k_runtime_files}
     ${mac68k_programs}
