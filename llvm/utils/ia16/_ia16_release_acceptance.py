@@ -37,6 +37,10 @@ MATRIX_FIELDS = (
     "sha256",
     "seconds",
     "log",
+    "log_bytes",
+    "log_sha256",
+    "disassembly_bytes",
+    "disassembly_sha256",
     "reason",
 )
 REQUIRED_MATRIX_FIELDS = frozenset(MATRIX_FIELDS)
@@ -240,7 +244,9 @@ class Run(core.Run):
         missing_fields = sorted(REQUIRED_MATRIX_FIELDS - field_set)
         if missing_fields:
             valid = False
-            notes.append("matrix manifest is missing fields: " + ", ".join(missing_fields))
+            notes.append(
+                "matrix manifest is missing fields: " + ", ".join(missing_fields)
+            )
         unexpected_fields = sorted(field_set - REQUIRED_MATRIX_FIELDS)
         if unexpected_fields:
             valid = False
@@ -270,6 +276,7 @@ class Run(core.Run):
             notes.append(f"matrix manifest has malformed rows at lines {rendered}")
 
         expected = _expected_rows()
+        expected_cells = list(expected)
         cells = [row.get("cell", "") for row in rows]
         actual_cells = set(cells)
         if len(rows) != MATRIX_CELLS or len(actual_cells) != MATRIX_CELLS:
@@ -283,6 +290,9 @@ class Run(core.Run):
         if unexpected:
             valid = False
             notes.append(f"matrix manifest contains {len(unexpected)} unexpected cells")
+        if cells != expected_cells:
+            valid = False
+            notes.append("matrix manifest rows are not in release matrix order")
 
         for row in rows:
             cell = row.get("cell", "")
@@ -294,17 +304,11 @@ class Run(core.Run):
                     valid = False
                     notes.append(f"{cell}: {key}={row.get(key)!r}, expected {value!r}")
                     break
-            try:
-                recorded_bytes = int(row.get("bytes", ""))
-            except (TypeError, ValueError):
-                recorded_bytes = -1
+
             try:
                 seconds = float(row.get("seconds", ""))
             except (TypeError, ValueError):
                 seconds = -1.0
-            if recorded_bytes <= 0:
-                valid = False
-                notes.append(f"{cell}: invalid object size")
             if not math.isfinite(seconds) or seconds < 0:
                 valid = False
                 notes.append(f"{cell}: invalid elapsed time")
@@ -312,32 +316,63 @@ class Run(core.Run):
             object_path = directory / "objects" / f"{cell}.o"
             log_path = directory / "logs" / f"{cell}.log"
             disassembly_path = directory / "disassembly" / f"{cell}.txt"
-            if row.get("log") is None or _normalized_path(row["log"]) != _normalized_path(log_path):
+            reported_log = row.get("log")
+            if (
+                not isinstance(reported_log, str)
+                or _normalized_path(reported_log) != _normalized_path(log_path)
+            ):
                 valid = False
                 notes.append(f"{cell}: log path does not match the matrix output")
-            for artifact, label in (
-                (object_path, "object"),
-                (log_path, "log"),
-                (disassembly_path, "disassembly"),
+
+            for artifact, label, size_field, hash_field in (
+                (object_path, "object", "bytes", "sha256"),
+                (log_path, "log", "log_bytes", "log_sha256"),
+                (
+                    disassembly_path,
+                    "disassembly",
+                    "disassembly_bytes",
+                    "disassembly_sha256",
+                ),
             ):
+                try:
+                    recorded_size = int(row.get(size_field, ""))
+                except (TypeError, ValueError):
+                    recorded_size = -1
+                if recorded_size <= 0:
+                    valid = False
+                    notes.append(f"{cell}: invalid {label} size")
+
+                if artifact.is_symlink():
+                    valid = False
+                    notes.append(f"{cell}: {label} artifact is a symlink")
+                    continue
                 if not artifact.is_file():
                     valid = False
                     notes.append(f"{cell}: missing {label} artifact")
-            if object_path.is_file():
+                    continue
+
                 try:
-                    actual_size = object_path.stat().st_size
-                    actual_hash = core.sha256(object_path)
+                    actual_size = artifact.stat().st_size
+                    actual_hash = core.sha256(artifact)
                 except OSError as exception:
                     valid = False
                     notes.append(f"{cell}: {exception}")
-                else:
-                    if recorded_bytes != actual_size:
-                        valid = False
-                        notes.append(f"{cell}: recorded object size does not match artifact")
-                    recorded_hash = str(row.get("sha256") or "").lower()
-                    if recorded_hash != actual_hash:
-                        valid = False
-                        notes.append(f"{cell}: recorded object hash does not match artifact")
+                    continue
+
+                if recorded_size != actual_size:
+                    valid = False
+                    notes.append(
+                        f"{cell}: recorded {label} size does not match artifact"
+                    )
+                recorded_hash = row.get(hash_field)
+                if (
+                    not isinstance(recorded_hash, str)
+                    or recorded_hash.lower() != actual_hash
+                ):
+                    valid = False
+                    notes.append(
+                        f"{cell}: recorded {label} hash does not match artifact"
+                    )
         return valid
 
     def verify_matrix(self, step: dict[str, Any]) -> None:
@@ -348,11 +383,37 @@ class Run(core.Run):
         notes = [note for note in (summary_error, provenance_error) if note]
         valid = step["returncode"] == 0 and summary is not None and provenance is not None
 
-        for key, expected in (("total", MATRIX_CELLS), ("passed", MATRIX_CELLS), ("failed", 0)):
+        for key, expected in (
+            ("total", MATRIX_CELLS),
+            ("passed", MATRIX_CELLS),
+            ("failed", 0),
+        ):
             value = summary.get(key) if summary else None
             if type(value) is not int or value != expected:
                 valid = False
                 notes.append(f"{key}={value!r}, expected integer {expected}")
+
+        expected_summary = {
+            "manifest": str(directory / "manifest.tsv"),
+            "failures": str(directory / "failures.json"),
+            "provenance": str(directory / "provenance.json"),
+        }
+        if summary is not None:
+            expected_fields = {
+                "total",
+                "passed",
+                "failed",
+                *expected_summary,
+            }
+            if set(summary) != expected_fields:
+                valid = False
+                notes.append("matrix summary does not match the release schema")
+            for key, expected in expected_summary.items():
+                if summary.get(key) != expected:
+                    valid = False
+                    notes.append(
+                        f"summary {key}={summary.get(key)!r}, expected {expected!r}"
+                    )
 
         if not provenance or provenance.get("schema") != 1:
             valid = False
@@ -426,3 +487,7 @@ def main(argv: list[str] | None = None) -> int:
     except (FileExistsError, FileNotFoundError, NotADirectoryError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

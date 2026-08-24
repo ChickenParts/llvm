@@ -146,6 +146,12 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             if check["name"] == name
         )
 
+    def _matrix_note(self, report: Path) -> str:
+        manifest = json.loads(
+            (report / "release-manifest.json").read_text(encoding="utf-8")
+        )
+        return self._check(manifest, "full compiler matrix")["note"]
+
     def test_combines_pinned_harness_and_full_matrix_evidence(self) -> None:
         report = self.root / "release"
         result = self.wrapper.main(self._arguments(report))
@@ -161,7 +167,9 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             manifest["checkouts"]["initial"],
             manifest["checkouts"]["matrix"],
         )
-        self.assertTrue(all(check["status"] == "passed" for check in manifest["checks"]))
+        self.assertTrue(
+            all(check["status"] == "passed" for check in manifest["checks"])
+        )
 
         archive = report.with_suffix(".tar.gz")
         checksum = archive.with_name(f"{archive.name}.sha256")
@@ -190,21 +198,13 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         report = self.root / "reduced-release"
         result = self._run_mode(report, "FAKE_MATRIX_MODE", "reduced")
         self.assertEqual(result, 1)
-        manifest = json.loads(
-            (report / "release-manifest.json").read_text(encoding="utf-8")
-        )
-        matrix = self._check(manifest, "full compiler matrix")
-        self.assertEqual(matrix["status"], "failed")
-        self.assertIn(f"expected integer {TEST_MATRIX_CELLS}", matrix["note"])
+        self.assertIn(f"expected integer {TEST_MATRIX_CELLS}", self._matrix_note(report))
 
     def test_rejects_fabricated_unique_matrix_cells(self) -> None:
         report = self.root / "fabricated-cells"
         result = self._run_mode(report, "FAKE_MATRIX_MODE", "fabricated-cell")
         self.assertEqual(result, 1)
-        manifest = json.loads(
-            (report / "release-manifest.json").read_text(encoding="utf-8")
-        )
-        note = self._check(manifest, "full compiler matrix")["note"]
+        note = self._matrix_note(report)
         self.assertIn("omits 1 release cells", note)
         self.assertIn("contains 1 unexpected cells", note)
 
@@ -212,21 +212,43 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         report = self.root / "bad-tool"
         result = self._run_mode(report, "FAKE_MATRIX_MODE", "bad-tool-hash")
         self.assertEqual(result, 1)
-        manifest = json.loads(
-            (report / "release-manifest.json").read_text(encoding="utf-8")
+        self.assertIn(
+            "clang hash does not match the built tool", self._matrix_note(report)
         )
-        note = self._check(manifest, "full compiler matrix")["note"]
-        self.assertIn("clang hash does not match the built tool", note)
 
     def test_rejects_object_digest_that_does_not_match_evidence(self) -> None:
         report = self.root / "bad-object"
         result = self._run_mode(report, "FAKE_MATRIX_MODE", "bad-object-hash")
         self.assertEqual(result, 1)
-        manifest = json.loads(
-            (report / "release-manifest.json").read_text(encoding="utf-8")
+        self.assertIn(
+            "recorded object hash does not match artifact",
+            self._matrix_note(report),
         )
-        note = self._check(manifest, "full compiler matrix")["note"]
-        self.assertIn("recorded object hash does not match artifact", note)
+
+    def test_rejects_log_digest_that_does_not_match_evidence(self) -> None:
+        report = self.root / "bad-log"
+        result = self._run_mode(report, "FAKE_MATRIX_MODE", "bad-log-hash")
+        self.assertEqual(result, 1)
+        self.assertIn(
+            "recorded log hash does not match artifact", self._matrix_note(report)
+        )
+
+    def test_rejects_disassembly_digest_that_does_not_match_evidence(self) -> None:
+        report = self.root / "bad-disassembly"
+        result = self._run_mode(
+            report, "FAKE_MATRIX_MODE", "bad-disassembly-hash"
+        )
+        self.assertEqual(result, 1)
+        self.assertIn(
+            "recorded disassembly hash does not match artifact",
+            self._matrix_note(report),
+        )
+
+    def test_rejects_summary_path_that_does_not_match_evidence(self) -> None:
+        report = self.root / "bad-summary"
+        result = self._run_mode(report, "FAKE_MATRIX_MODE", "bad-summary-path")
+        self.assertEqual(result, 1)
+        self.assertIn("summary manifest=", self._matrix_note(report))
 
     def test_rejects_harness_archive_that_differs_from_report(self) -> None:
         report = self.root / "bad-harness-archive"
@@ -375,7 +397,8 @@ provenance = {
 fieldnames = (
     "cell", "cpu", "model", "optimization", "debug", "format",
     "float_mode", "status", "object_format", "bytes", "sha256",
-    "seconds", "log", "reason",
+    "seconds", "log", "log_bytes", "log_sha256", "disassembly_bytes",
+    "disassembly_sha256", "reason",
 )
 rows = []
 for index, (cpu, model, optimization, debug, object_format, float_mode) in enumerate(cells):
@@ -390,8 +413,15 @@ for index, (cpu, model, optimization, debug, object_format, float_mode) in enume
     log_path.write_text("fake log\n", encoding="utf-8")
     disassembly_path.write_text("fake disassembly\n", encoding="utf-8")
     object_hash = digest(object_path)
-    if mode == "bad-object-hash" and index == len(cells) - 1:
-        object_hash = "f" * 64
+    log_hash = digest(log_path)
+    disassembly_hash = digest(disassembly_path)
+    if index == len(cells) - 1:
+        if mode == "bad-object-hash":
+            object_hash = "f" * 64
+        elif mode == "bad-log-hash":
+            log_hash = "f" * 64
+        elif mode == "bad-disassembly-hash":
+            disassembly_hash = "f" * 64
     rows.append({
         "cell": cell,
         "cpu": cpu,
@@ -406,10 +436,23 @@ for index, (cpu, model, optimization, debug, object_format, float_mode) in enume
         "sha256": object_hash,
         "seconds": 0.001,
         "log": str(log_path),
+        "log_bytes": log_path.stat().st_size,
+        "log_sha256": log_hash,
+        "disassembly_bytes": disassembly_path.stat().st_size,
+        "disassembly_sha256": disassembly_hash,
         "reason": "",
     })
 
-summary = {"total": len(rows), "passed": len(rows), "failed": 0}
+summary = {
+    "total": len(rows),
+    "passed": len(rows),
+    "failed": 0,
+    "manifest": str(args.out / "manifest.tsv"),
+    "failures": str(args.out / "failures.json"),
+    "provenance": str(args.out / "provenance.json"),
+}
+if mode == "bad-summary-path":
+    summary["manifest"] = str(args.out / "forged.tsv")
 (args.out / "summary.json").write_text(
     json.dumps(summary) + "\n", encoding="utf-8"
 )

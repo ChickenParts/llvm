@@ -59,6 +59,10 @@ class ReleaseMatrixManifestTest(unittest.TestCase):
             "sha256": core.sha256(self.object_path),
             "seconds": "0.125",
             "log": str(self.log_path),
+            "log_bytes": str(self.log_path.stat().st_size),
+            "log_sha256": core.sha256(self.log_path),
+            "disassembly_bytes": str(self.disassembly_path.stat().st_size),
+            "disassembly_sha256": core.sha256(self.disassembly_path),
             "reason": "",
         }
         self.run = release.Run.__new__(release.Run)
@@ -134,6 +138,61 @@ class ReleaseMatrixManifestTest(unittest.TestCase):
                 valid, notes = self.verify()
                 self.assertFalse(valid)
                 self.assertIn(f"{CELL}: invalid elapsed time", notes)
+
+    def test_rejects_falsified_log_evidence(self) -> None:
+        for field, value, expected in (
+            ("log_bytes", "1", "recorded log size does not match artifact"),
+            ("log_sha256", "0" * 64, "recorded log hash does not match artifact"),
+        ):
+            with self.subTest(field=field):
+                original = self.row[field]
+                self.row[field] = value
+                try:
+                    self.write_manifest()
+                    valid, notes = self.verify()
+                finally:
+                    self.row[field] = original
+                self.assertFalse(valid)
+                self.assertTrue(any(expected in note for note in notes), notes)
+
+    def test_rejects_falsified_disassembly_evidence(self) -> None:
+        for field, value, expected in (
+            (
+                "disassembly_bytes",
+                "1",
+                "recorded disassembly size does not match artifact",
+            ),
+            (
+                "disassembly_sha256",
+                "0" * 64,
+                "recorded disassembly hash does not match artifact",
+            ),
+        ):
+            with self.subTest(field=field):
+                original = self.row[field]
+                self.row[field] = value
+                try:
+                    self.write_manifest()
+                    valid, notes = self.verify()
+                finally:
+                    self.row[field] = original
+                self.assertFalse(valid)
+                self.assertTrue(any(expected in note for note in notes), notes)
+
+    def test_rejects_symlinked_evidence(self) -> None:
+        replacement = self.directory / "outside.log"
+        replacement.write_text("compiler log\n", encoding="utf-8")
+        self.log_path.unlink()
+        try:
+            self.log_path.symlink_to(replacement)
+        except (NotImplementedError, OSError):
+            self.skipTest("symlinks are unavailable")
+        self.row["log_bytes"] = str(replacement.stat().st_size)
+        self.row["log_sha256"] = core.sha256(replacement)
+        self.write_manifest()
+        valid, notes = self.verify()
+        self.assertFalse(valid)
+        self.assertIn(f"{CELL}: log artifact is a symlink", notes)
 
 
 if __name__ == "__main__":
