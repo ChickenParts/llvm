@@ -1,0 +1,61 @@
+name: Apply classic Mac resident ELF sidecar support
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-resident-sidecar-apply.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac68k-resident-sidecar-apply
+  cancel-in-progress: false
+
+jobs:
+  apply-test-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/mac68k-bootstrap
+          fetch-depth: 0
+
+      - name: Apply the live-tree transformation
+        run: python3 llvm/utils/mac68k/apply_resident_sidecar.py
+
+      - name: Validate Python and focused segment tests
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            llvm/utils/mac68k/mac68k_segment_container.py \
+            llvm/utils/mac68k/mac68k_segments.py \
+            llvm/utils/mac68k/tests/test_segment_resident_sidecar.py
+          python3 llvm/utils/mac68k/tests/test_segment_resident_sidecar.py
+          python3 llvm/utils/mac68k/tests/test_segment_link_frontend.py
+          python3 llvm/utils/mac68k/tests/test_segment_imports.py
+          python3 llvm/utils/mac68k/tests/test_segments.py
+          python3 llvm/utils/mac68k/tests/test_segment_verify_dispatch.py
+          git diff --check
+
+      - name: Commit directly to the feature branch
+        run: |
+          set -euo pipefail
+          git rm \
+            llvm/utils/mac68k/apply_resident_sidecar.py \
+            .github/workflows/mac68k-resident-sidecar-apply.yml
+          git add \
+            llvm/utils/mac68k/mac68k_segment_container.py \
+            llvm/utils/mac68k/mac68k_segments.py \
+            llvm/utils/mac68k/SEGMENTS.md \
+            llvm/utils/mac68k/tests/test_segment_resident_sidecar.py \
+            llvm/test/tools/llvm-mac68k-pack/python-unit.test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'mac68k: support resident sidecars in low-level pack'
+          git pull --rebase origin feature/mac68k-bootstrap
+          git push origin HEAD:feature/mac68k-bootstrap
