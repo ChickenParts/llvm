@@ -31,6 +31,7 @@ for file in \
   mac68k_resources.py \
   llvm_mac68k_pack.py \
   mac68k_verify.py \
+  mac68k_verify_dispatch.py \
   mac68k_link.py \
   mac68k_segments.py \
   mac68k_segment_manifest.py \
@@ -77,7 +78,7 @@ chmod 0755 "$bin_dir/llvm-mac68k-pack"
 cat >"$bin_dir/llvm-mac68k-verify" <<EOF
 #!/bin/sh
 export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
-exec python3 '$runtime_dir/mac68k_verify.py' "\$@"
+exec python3 '$runtime_dir/mac68k_verify_dispatch.py' "\$@"
 EOF
 chmod 0755 "$bin_dir/llvm-mac68k-verify"
 
