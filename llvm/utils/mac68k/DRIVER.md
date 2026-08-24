@@ -16,8 +16,8 @@ A normal CMake install places the complete payload in Clang's resource
 directory, so an installed Clang does not need an environment variable or a
 second repository.
 
-Container selection is passed to the linker frontend through ordinary `-Wl`
-arguments:
+Single-file container selection is passed to the linker frontend through
+ordinary `-Wl` arguments:
 
 ```sh
 clang --target=m68k-apple-classic \
@@ -34,7 +34,9 @@ clang --target=m68k-apple-classic \
 ```
 
 MacBinary III remains the default; MacBinary II is an explicit compatibility
-choice for older transfer tools.
+choice for older transfer tools. AppleDouble is available from the installed
+packer because it intentionally creates two filesystem paths rather than one
+linker output.
 
 Resource forks can be merged at the same final-link boundary:
 
@@ -115,10 +117,10 @@ Namespaced wrapper output controls:
 
 `mac68k-link` is the linker-compatible half of the pipeline. It accepts
 ELF32/M68k objects, `llvm-ar` archives, and GNU-style linker arguments, compiles
-the bundled runtime, invokes `ld.lld`, packages the retained relocation image,
-merges application resources, and verifies the resulting application. The
-native Clang target invokes this command rather than teaching the generic ELF
-linker about resource forks.
+or selects the bundled runtime, invokes `ld.lld`, packages the retained
+relocation image, merges application resources, and verifies the resulting
+application. The native Clang target invokes this command rather than teaching
+the generic ELF linker about resource forks.
 
 ```sh
 clang --target=m68k-apple-classic -c hello.c -o hello.o
@@ -136,7 +138,7 @@ Relocatable links are passed directly through to LLD:
 mac68k-link -r one.o two.o -o combined.o
 ```
 
-The linker frontend accepts the common output controls under their
+The linker frontend accepts the common single-file output controls under their
 `--mac68k-*` names. Its tool and runtime overrides are:
 
 ```text
@@ -150,27 +152,36 @@ MAC68K_RUNTIME_DIR
 
 ## `llvm-mac68k-pack` and `llvm-mac68k-verify`
 
-The packer converts a linked ELF intermediate into a chosen transport format:
+The packer converts a linked ELF intermediate into a chosen transport or
+filesystem representation:
 
 ```sh
 llvm-mac68k-pack --format macbinary linked.elf -o App.bin
 llvm-mac68k-pack --format macbinary2 linked.elf -o App-II.bin
 llvm-mac68k-pack --format applesingle linked.elf -o App.as
 llvm-mac68k-pack --format resource-fork linked.elf -o App.rsrc
+
+# Writes an empty resource-only data fork named App and an AppleDouble
+# metadata/resource header named ._App beside it.
+llvm-mac68k-pack --format appledouble linked.elf -o App
+
 llvm-mac68k-pack \
   --input-resource-fork Menus.rsrc \
   --input-resource-fork Icons.rsrc \
   linked.elf -o App.bin
 ```
 
-The verifier auto-detects all four representations and reports the MacBinary
-revision where applicable:
+The verifier auto-detects MacBinary II/III, AppleSingle, raw resource forks,
+AppleDouble header files, and AppleDouble pairs when given their ordinary data
+path:
 
 ```sh
 llvm-mac68k-verify App.bin
 llvm-mac68k-verify App-II.bin
 llvm-mac68k-verify App.as
 llvm-mac68k-verify App.rsrc
+llvm-mac68k-verify App
+llvm-mac68k-verify ._App
 ```
 
 `--mac68k-resource-fork PATH` or packer's `--resource-fork PATH` retains the
@@ -179,5 +190,14 @@ image as the host-side symbols/DWARF sidecar. `--mac68k-no-verify` is intended
 only for packager debugging; normal links fail if the generated container,
 resources, runtime header, or rebase table cannot be read back.
 
-`ld.lld` and Python 3 must be discoverable beside the selected Clang or through
-`PATH`.
+## Turnkey dependency boundary
+
+All target-specific source, headers, runtime objects, link scripts, packagers,
+verifiers, tests, and installation rules are in this LLVM tree. The remaining
+host dependency is Python 3: the native Clang link job currently invokes the
+installed Python linker/packaging frontend. A complete native C++ port of those
+host tools is the final step needed for a toolchain whose installed runtime
+dependency set is only LLVM/Clang/LLD itself.
+
+Until that port lands, `ld.lld` and Python 3 must be discoverable beside the
+selected Clang or through `PATH`.
