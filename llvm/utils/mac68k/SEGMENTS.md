@@ -211,11 +211,12 @@ llvm-mac68k-segment verify Application.bin
 ```
 
 `--resident-elf` is required when the manifest contains `resident_exports`.
-The repacker compares the sidecar's exact `.mac68k.image` bytes with the runtime
-image already packaged in `CODE 1` before resolving any resident symbol offset.
-A stale sidecar or an ELF belonging to another application is rejected rather
-than producing a subtly corrupted jump table. A manifest without
-`resident_exports` must omit the option.
+Before trusting any resident symbol offset, the repacker compares the sidecar's
+exact `.mac68k.image` bytes, entry point, and complete load-time rebase set with
+the already packaged `CODE 0`/`CODE 1` runtime identity. A stale sidecar, an ELF
+belonging to another application, or a sidecar with different relocation
+semantics is rejected. A manifest without `resident_exports` must omit the
+option.
 
 The repacker preserves non-`CODE` resources, Finder name and creator metadata,
 and the original single-file transport by default. `--format` can explicitly
