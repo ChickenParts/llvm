@@ -63,7 +63,10 @@ imports:
         "MeasureScene"
       ],
       "imports": [
-        "DrawScene"
+        {
+          "name": "DrawScene",
+          "symbol": "CallDrawScene"
+        }
       ]
     }
   ]
@@ -92,8 +95,7 @@ The object form can provide a distinct symbol:
 
 For an export, `name` is the public jump-table name and `symbol` is the actual
 implementation in that ELF image. For an import, `name` selects a public entry
-and `symbol` names the local veneer to satisfy the extension's undefined
-reference.
+and `symbol` names the local veneer that satisfies the extension's reference.
 
 `MacSegments.h` supplies a collision-free implementation naming helper:
 
@@ -169,10 +171,10 @@ Imported menus, icons, dialogs, strings, and private resources are preserved.
 MacBinary II/III, AppleSingle, and raw resource-fork outputs use the same
 manifest pipeline.
 
-## Low-level tools
+## Low-level build flow
 
-The individual stages remain exposed for debugging and alternative build
-systems.
+The individual stages remain exposed for debugging, inspection, and alternative
+build systems.
 
 Generate resident extension-export veneers:
 
@@ -187,10 +189,37 @@ llvm-mac68k-segment imports segments.json \
   --segment 2 -o code2-imports.s
 ```
 
-A low-level `pack` can add extension segments to an existing single-segment
-application when the manifest has no `resident_exports`. Resolving resident
-symbol offsets requires the retained resident ELF, so manifests containing
-resident exports must use the normal Clang final link.
+Link an ordinary single-segment application containing the resident veneers and
+retain its resident ELF sidecar:
+
+```sh
+clang --target=m68k-apple-classic \
+  main.o resident-stubs.o \
+  -Wl,--mac68k-emit-elf,$PWD/Application.elf \
+  -o Application.base.bin
+```
+
+Repack the base application with the extension images named by the manifest:
+
+```sh
+llvm-mac68k-segment pack \
+  Application.base.bin segments.json \
+  --resident-elf Application.elf \
+  -o Application.bin
+
+llvm-mac68k-segment verify Application.bin
+```
+
+`--resident-elf` is required when the manifest contains `resident_exports`.
+The repacker compares the sidecar's exact `.mac68k.image` bytes with the runtime
+image already packaged in `CODE 1` before resolving any resident symbol offset.
+A stale sidecar or an ELF belonging to another application is rejected rather
+than producing a subtly corrupted jump table. A manifest without
+`resident_exports` must omit the option.
+
+The repacker preserves non-`CODE` resources, Finder name and creator metadata,
+and the original single-file transport by default. `--format` can explicitly
+select MacBinary II/III, AppleSingle, AppleDouble, or a raw resource fork.
 
 ## Current restrictions
 
@@ -203,7 +232,7 @@ retained relocation must be PC-relative and resolve within the same linked
 segment. Import references satisfy this rule because the linker resolves them
 to local A5 veneers before the ELF is validated.
 
-The tool still rejects writable globals, BSS, constructors, TLS, GOT/PLT state,
+The tool rejects writable globals, BSS, constructors, TLS, GOT/PLT state,
 absolute references, and unresolved symbols in extension segments. Resident
 functions and data remain in the permanently resident A4 image.
 
