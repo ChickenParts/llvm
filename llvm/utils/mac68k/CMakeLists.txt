@@ -25,6 +25,7 @@ set(mac68k_runtime_files
   mac68k_resources.py
   llvm_mac68k_pack.py
   mac68k_verify.py
+  mac68k_verify_dispatch.py
   mac68k_link.py
   mac68k_segments.py
   mac68k_segment_manifest.py
@@ -152,7 +153,7 @@ configure_file(
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
   @ONLY)
 
-set(MAC68K_TOOL_MODULE "mac68k_verify")
+set(MAC68K_TOOL_MODULE "mac68k_verify_dispatch")
 set(MAC68K_TOOL_NAME "llvm-mac68k-verify")
 configure_file(
   mac68k-tool-launcher.py.in
