@@ -1,13 +1,71 @@
 # Classic 68K Macintosh support
 
-This directory is a self-contained classic Mac OS path for LLVM's M68k backend.
-LLVM keeps its normal ELF32 object model through compilation and static linking,
-then serializes one movable runtime image into the `CODE` resources loaded by
-the classic Segment Manager. The portable output is a MacBinary III `APPL` file.
+This directory provides an end-to-end classic Mac OS path for LLVM's M68k
+backend. LLVM keeps normal big-endian ELF32/M68k objects through compilation and
+static linking, then serializes one movable runtime image into the `CODE`
+resources loaded by the classic Segment Manager.
 
 This is deliberately **not** a Mach-O target. Classic 68K Mac OS does not load
 Mach-O executables, while retaining ELF until the final packaging step keeps
-LLD, LTO, `llvm-readobj`, and `llvm-objdump` useful.
+LLD, LTO, `llvm-readobj`, `llvm-nm`, and `llvm-objdump` useful.
+
+## Native Clang target
+
+The in-tree driver recognizes `m68k-apple-classic` and supplies the current
+runtime ABI defaults, headers, linker frontend, and packager:
+
+```sh
+export MAC68K_RUNTIME_DIR="$PWD/llvm/utils/mac68k"
+export PATH="$PWD/build/bin:$PATH"
+
+build/bin/clang \
+  --target=m68k-apple-classic \
+  hello.c \
+  -o Hello.bin
+```
+
+The source-side `mac68k-clang` command remains available as a compatibility and
+development wrapper around the same ELF-to-resource pipeline.
+
+## Output containers
+
+A final link can emit any of three representations:
+
+| Format | Native Clang option | Wrapper/packer option | Typical use |
+|---|---|---|---|
+| MacBinary III | default | `--mac68k-format macbinary` / `--format macbinary` | Transport through ordinary modern filesystems |
+| AppleSingle v2 | `-Wl,--mac68k-format,applesingle` | `--mac68k-format applesingle` / `--format applesingle` | Standards-based single-file fork and Finder metadata transport |
+| Raw resource fork | `-Wl,--mac68k-format,resource-fork` | `--mac68k-format resource-fork` / `--format resource-fork` | Disk-image and resource-editing tools that accept a fork directly |
+
+Examples:
+
+```sh
+# Native Clang to AppleSingle.
+build/bin/clang \
+  --target=m68k-apple-classic \
+  -Wl,--mac68k-format,applesingle \
+  hello.c \
+  -o Hello.as
+
+# Compatibility wrapper to a raw resource fork.
+llvm/utils/mac68k/mac68k-clang \
+  --mac68k-format resource-fork \
+  hello.c \
+  -o Hello.rsrc
+
+# Repackage an inspectable linked ELF image.
+llvm/utils/mac68k/llvm-mac68k-pack \
+  --format applesingle \
+  linked.elf \
+  -o Linked.as
+```
+
+`llvm-mac68k-verify` auto-detects all three formats and reads the resource fork,
+`CODE` resources, runtime header, and load-time rebase table back before a
+normal driver link reports success.
+
+Set `SOURCE_DATE_EPOCH` for byte-for-byte reproducible MacBinary and AppleSingle
+output.
 
 ## Current runtime contract
 
@@ -28,10 +86,8 @@ The current slice is mechanically checked and intentionally bounded:
   the core memory/string routines needed by ordinary C;
 - single-process Itanium C++ ABI support for global and function-local static
   construction/destruction (`__cxa_atexit`, finalization, and guard variables);
-- Clang's freestanding builtin C headers remain available alongside the
-  clean-room Macintosh headers;
-- structural verification of the MacBinary header, resource map, `CODE`
-  resources, runtime header, and relocation table after every driver link;
+- Clang's freestanding builtin C headers alongside the clean-room Macintosh
+  headers;
 - clean-room scalar/string types and a small set of manually bridged Toolbox
   traps (`SysBeep`, `DebugStr`, `Debugger`, and `ExitToShell`).
 
@@ -39,28 +95,21 @@ GOT/PLT code, TLS, exceptions, legacy `.ctors`/`.dtors`, multiple code segments,
 and general Pascal callbacks are rejected or not yet exposed rather than being
 silently approximated.
 
-## Build an application
+## Inspectable intermediates
 
-Assuming Clang and LLD were built with the experimental M68k target:
+The wrapper and linker frontend can retain both useful intermediate forms:
 
 ```sh
-export MAC68K_CLANG="$PWD/build/bin/clang"
-export PATH="$PWD/build/bin:$PATH"
-
 llvm/utils/mac68k/mac68k-clang \
-  llvm/utils/mac68k/examples/runtime.c \
   --mac68k-resource-fork Runtime.rsrc \
   --mac68k-emit-elf Runtime.elf \
+  runtime.c \
   -o Runtime.bin
+
+build/bin/llvm-readobj --sections --relocations --symbols Runtime.elf
+build/bin/llvm-objdump -d Runtime.elf
+llvm/utils/mac68k/llvm-mac68k-verify Runtime.bin
 ```
-
-`Runtime.bin` is a MacBinary III container suitable for transport through a
-modern filesystem without losing its resource fork. `Runtime.rsrc` is useful
-for disk-image tooling, and `Runtime.elf` remains available for disassembly and
-symbol inspection.
-
-Set `SOURCE_DATE_EPOCH` for byte-for-byte reproducible output. The packer and
-verifier use only Python's standard library.
 
 ## Runtime image format
 
@@ -86,13 +135,11 @@ small load-time rebase table.
 
 ## Next compiler-facing milestones
 
-1. Replace the wrapper with a native Clang `m68k-apple-classic` toolchain and a
-   packaged sysroot while retaining the same ELF-to-resource pipeline.
-2. Add an explicit classic Pascal calling convention and callback thunks.
-3. Add far-model and multi-segment `CODE` generation with cross-segment jump
+1. Add an explicit classic Pascal calling convention and callback thunks.
+2. Add far-model and multi-segment `CODE` generation with cross-segment jump
    table entries.
-4. Grow clean-room Toolbox headers and libraries around tested trap glue.
-5. Add compiler-rt coverage for 64-bit integer and soft-float operations, then a
+3. Grow clean-room Toolbox headers and libraries around tested trap glue.
+4. Add compiler-rt coverage for 64-bit integer and soft-float operations, then a
    small libc/libc++ profile.
-6. Launch generated applications in automated System 6 and System 7 emulator
+5. Launch generated applications in automated System 6 and System 7 emulator
    tests and on physical 68000 hardware.
