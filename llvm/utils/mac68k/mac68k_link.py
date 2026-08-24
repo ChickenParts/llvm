@@ -10,9 +10,10 @@
 """GNU-linker-compatible frontend for classic Macintosh 68K applications.
 
 Clang's driver invokes this program as its linker for the experimental
-``m68k-apple-classic`` target.  The program keeps ELF32/M68k as the inspectable
+``m68k-apple-classic`` target. The program keeps ELF32/M68k as the inspectable
 link-time format, adds the freestanding runtime, asks LLD to retain static
-relocations, and serializes the result into a MacBinary III ``APPL``.
+relocations, and serializes the result into a transport-safe classic Mac
+application container.
 
 The command also has an explicit interface for tests and standalone use. GNU
 linker arguments are accepted after ``--``; when invoked by Clang, ordinary
@@ -46,6 +47,7 @@ _RUNTIME_FILES = (
     "runtime.s",
     "cxxabi.c",
     "mac68k.ld",
+    "mac68k_applesingle.py",
     "llvm_mac68k_pack.py",
     "mac68k_verify.py",
 )
@@ -242,8 +244,6 @@ def _strip_driver_only(arguments: Sequence[str]) -> list[str]:
 
     result: list[str] = []
     for argument in arguments:
-        # Clang may pass its target sysroot to a linker frontend. The current
-        # classic runtime is self-contained and has no separate linker sysroot.
         if argument.startswith("--sysroot="):
             continue
         result.append(argument)
@@ -303,6 +303,7 @@ def _package(
     *,
     elf_path: pathlib.Path,
     output: pathlib.Path,
+    container_format: str,
     name: str,
     creator: str,
     preferred_size: int,
@@ -310,6 +311,7 @@ def _package(
     size_flags: int,
     resource_fork_path: pathlib.Path | None,
 ) -> None:
+    timestamp = pack.source_date_epoch()
     elf = pack.ELF32M68k.read(elf_path)
     resource_fork, macbinary = pack.package_elf(
         elf,
@@ -318,10 +320,18 @@ def _package(
         preferred_size=preferred_size,
         minimum_size=minimum_size,
         size_flags=size_flags,
-        timestamp=pack.source_date_epoch(),
+        timestamp=timestamp,
+    )
+    container = pack.build_container(
+        resource_fork,
+        macbinary,
+        container_format=container_format,
+        name=name,
+        creator=creator,
+        timestamp=timestamp,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(macbinary)
+    output.write_bytes(container)
     if resource_fork_path is not None:
         resource_fork_path.parent.mkdir(parents=True, exist_ok=True)
         resource_fork_path.write_bytes(resource_fork)
@@ -345,6 +355,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--mac68k-runtime-dir", type=pathlib.Path)
     parser.add_argument("--mac68k-name")
     parser.add_argument("--mac68k-creator", default="LLVM")
+    parser.add_argument(
+        "--mac68k-format",
+        choices=pack._CONTAINER_FORMATS,
+        default="macbinary",
+    )
     parser.add_argument("--mac68k-resource-fork", type=pathlib.Path)
     parser.add_argument("--mac68k-emit-elf", type=pathlib.Path)
     parser.add_argument(
@@ -379,8 +394,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     runtime = options.mac68k_runtime_dir or _runtime_dir(pathlib.Path(__file__))
     runtime = runtime.resolve()
 
-    # Preserve expected GNU linker behavior for relocatable links. This is
-    # useful for build systems that combine objects before the final APPL link.
     if "-r" in linker_args or "--relocatable" in linker_args:
         _run(
             [linker, *linker_args, "-o", str(output)],
@@ -414,6 +427,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _package(
             elf_path=elf_path,
             output=output,
+            container_format=options.mac68k_format,
             name=options.mac68k_name or output.stem,
             creator=options.mac68k_creator,
             preferred_size=options.mac68k_preferred_size,
