@@ -55,11 +55,12 @@ pipeline; it is not required by an installed native target.
 
 ## Output containers
 
-A final link can emit any of three representations:
+A final link can emit any of four representations:
 
 | Format | Native Clang option | Wrapper/packer option | Typical use |
 |---|---|---|---|
-| MacBinary III | default | `--mac68k-format macbinary` / `--format macbinary` | Transport through ordinary modern filesystems |
+| MacBinary III | default | `--mac68k-format macbinary` / `--format macbinary` | Default single-file transport through modern filesystems |
+| MacBinary II | `-Wl,--mac68k-format,macbinary2` | `--mac68k-format macbinary2` / `--format macbinary2` | Older transfer tools and conservative System 6-era workflows |
 | AppleSingle v2 | `-Wl,--mac68k-format,applesingle` | `--mac68k-format applesingle` / `--format applesingle` | Single-file fork and Finder metadata transport |
 | Raw resource fork | `-Wl,--mac68k-format,resource-fork` | `--mac68k-format resource-fork` / `--format resource-fork` | Disk-image and resource-editing tools that accept a fork directly |
 
@@ -72,6 +73,13 @@ clang \
   -Wl,--mac68k-format,applesingle \
   hello.c \
   -o Hello.as
+
+# Native Clang to MacBinary II.
+clang \
+  --target=m68k-apple-classic \
+  -Wl,--mac68k-format,macbinary2 \
+  hello.c \
+  -o Hello.bin
 
 # Compatibility wrapper to a raw resource fork.
 llvm/utils/mac68k/mac68k-clang \
@@ -86,9 +94,9 @@ llvm-mac68k-pack \
   -o Linked.as
 ```
 
-`llvm-mac68k-verify` auto-detects all three formats and reads the resource fork,
-`CODE` resources, runtime header, and load-time rebase table back before a
-normal driver link reports success.
+`llvm-mac68k-verify` auto-detects all four representations and reads the
+resource fork, `CODE` resources, runtime header, and load-time rebase table back
+before a normal driver link reports success.
 
 Set `SOURCE_DATE_EPOCH` for byte-for-byte reproducible MacBinary and AppleSingle
 output.
@@ -181,6 +189,10 @@ llvm-objdump -d Runtime.elf
 llvm-mac68k-verify Runtime.bin
 ```
 
+The retained ELF is also the host-side debug/symbol sidecar for DWARF-aware
+tools while the shipped application stays a normal classic Macintosh forked
+file.
+
 ## Runtime image format
 
 The `CODE 1` segment payload consists of:
@@ -214,5 +226,5 @@ small load-time rebase table.
 5. Add compiler-rt coverage for 64-bit integer and soft-float operations, then a
    small libc/libc++ profile.
 6. Add HFS deployment images and automated System 6/System 7 launch tests.
-7. Add optional MPW-object import, AppleDouble/BinHex transport, and a distinct
-   later CFM-68K/PEF target where useful.
+7. Add optional MPW-object import, AppleDouble/BinHex transport, MacsBug symbol
+   export, and a distinct later CFM-68K/PEF target where useful.
