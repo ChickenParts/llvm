@@ -45,6 +45,7 @@ from mac68k_common import (
     SHT_SYMTAB,
     STT_SECTION,
     PackError,
+    _MACBINARY_II_VERSION,
     _MAC_EPOCH,
     _RUNTIME_HEADER,
     _RUNTIME_HEADER_SIZE,
@@ -66,7 +67,12 @@ from mac68k_formats import (
 )
 from mac68k_resources import merge_resources
 
-_CONTAINER_FORMATS = ("macbinary", "applesingle", "resource-fork")
+_CONTAINER_FORMATS = (
+    "macbinary",
+    "macbinary2",
+    "applesingle",
+    "resource-fork",
+)
 
 
 def package_elf(
@@ -116,6 +122,16 @@ def build_container(
 ) -> bytes:
     if container_format == "macbinary":
         return macbinary
+    if container_format == "macbinary2":
+        return build_macbinary(
+            resource_fork,
+            name=name,
+            creator=creator,
+            file_type="APPL",
+            version=_MACBINARY_II_VERSION,
+            created=timestamp,
+            modified=timestamp,
+        )
     if container_format == "applesingle":
         return build_applesingle(
             resource_fork,
@@ -154,7 +170,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
         choices=_CONTAINER_FORMATS,
         default="macbinary",
         help=(
-            "output container: macbinary (default), applesingle, or resource-fork"
+            "output container: MacBinary III (macbinary, default), MacBinary II "
+            "(macbinary2), AppleSingle, or a raw resource fork"
         ),
     )
     parser.add_argument(
