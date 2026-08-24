@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import datetime as _datetime
 import pathlib
-from typing import Sequence
+from collections.abc import Iterable, Sequence
 
 # Re-export the format vocabulary so the script remains useful as a small Python
 # library and unit tests can inspect its contracts without private imports.
@@ -64,6 +64,7 @@ from mac68k_formats import (
     macbinary_crc,
     source_date_epoch,
 )
+from mac68k_resources import merge_resources
 
 _CONTAINER_FORMATS = ("macbinary", "applesingle", "resource-fork")
 
@@ -76,6 +77,7 @@ def package_elf(
     preferred_size: int,
     minimum_size: int,
     size_flags: int,
+    resource_forks: Iterable[bytes] = (),
     allow_unsafe_relocations: bool = False,
     timestamp: _datetime.datetime | None = None,
 ) -> tuple[bytes, bytes]:
@@ -90,7 +92,8 @@ def package_elf(
         minimum_size=minimum_size,
         flags=size_flags,
     )
-    resource_fork = build_resource_fork((code0, code1, size))
+    resources = merge_resources((code0, code1, size), resource_forks)
+    resource_fork = build_resource_fork(resources)
     macbinary = build_macbinary(
         resource_fork,
         name=name,
@@ -155,9 +158,20 @@ def build_argument_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--input-resource-fork",
+        action="append",
+        default=[],
+        type=pathlib.Path,
+        metavar="PATH",
+        help=(
+            "merge all resources from PATH; may be repeated (generated CODE and "
+            "SIZE resources cannot be replaced)"
+        ),
+    )
+    parser.add_argument(
         "--resource-fork",
         type=pathlib.Path,
-        help="also write the unpackaged resource fork to this path",
+        help="also write the final merged resource fork to this path",
     )
     parser.add_argument(
         "--name",
@@ -204,6 +218,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         timestamp = source_date_epoch()
         elf = ELF32M68k.read(args.input)
+        resource_forks = tuple(path.read_bytes() for path in args.input_resource_fork)
         resource_fork, macbinary = package_elf(
             elf,
             name=name,
@@ -211,6 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             preferred_size=args.preferred_size,
             minimum_size=args.minimum_size,
             size_flags=args.size_flags,
+            resource_forks=resource_forks,
             allow_unsafe_relocations=args.allow_unsafe_relocations,
             timestamp=timestamp,
         )
