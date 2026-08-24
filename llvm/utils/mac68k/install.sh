@@ -27,6 +27,7 @@ for file in \
   mac68k_formats.py \
   llvm_mac68k_pack.py \
   mac68k_verify.py \
+  mac68k_link.py \
   mac68k-clang \
   DRIVER.md \
   INSTALL.md \
@@ -45,6 +46,14 @@ export MAC68K_RUNTIME_DIR='$runtime_dir'
 exec python3 '$runtime_dir/mac68k-clang' "\$@"
 EOF
 chmod 0755 "$bin_dir/mac68k-clang"
+
+cat >"$bin_dir/mac68k-link" <<EOF
+#!/bin/sh
+export MAC68K_RUNTIME_DIR='$runtime_dir'
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_link.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/mac68k-link"
 
 cat >"$bin_dir/llvm-mac68k-pack" <<EOF
 #!/bin/sh
