@@ -58,6 +58,11 @@ class CellResult:
     sha256: str = ""
     seconds: float = 0.0
     log: str = ""
+    log_bytes: int = 0
+    log_sha256: str = ""
+    disassembly: str = ""
+    disassembly_bytes: int = 0
+    disassembly_sha256: str = ""
     reason: str = ""
 
 
@@ -250,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         provenance = {
-            "schema": 1,
+            "schema": 2,
             "argv": sys.argv if argv is None else [str(Path(__file__)), *argv],
             "platform": platform.platform(),
             "machine": platform.machine(),
@@ -320,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
                 float_mode,
                 "failed",
                 log=str(log_path),
+                disassembly=str(disassembly_path),
             )
             try:
                 compile_result = run_capture(command, args.timeout)
@@ -358,6 +364,10 @@ def main(argv: list[str] | None = None) -> int:
                                     "llvm-objdump -d exited "
                                     f"{disassembly_result.returncode}"
                                 )
+                            elif disassembly_path.stat().st_size == 0:
+                                result.reason = (
+                                    "llvm-objdump produced no disassembly evidence"
+                                )
                             elif cpu != "80386" and PRE386_REGISTER.search(
                                 disassembly_result.stdout
                             ):
@@ -378,20 +388,41 @@ def main(argv: list[str] | None = None) -> int:
                                 result.object_format = expected_format
                                 result.bytes = object_path.stat().st_size
                                 result.sha256 = file_sha256(object_path)
+                                result.disassembly_bytes = (
+                                    disassembly_path.stat().st_size
+                                )
+                                result.disassembly_sha256 = file_sha256(
+                                    disassembly_path
+                                )
                                 if args.discard_objects:
                                     object_path.unlink(missing_ok=True)
                                     disassembly_path.unlink(missing_ok=True)
                 log_path.write_text(log_text, encoding="utf-8")
             except subprocess.TimeoutExpired as error:
+                result.status = "failed"
                 result.reason = f"tool timed out after {args.timeout}s: {error.cmd}"
                 partial = error.stdout or ""
                 if isinstance(partial, bytes):
                     partial = partial.decode(errors="replace")
                 log_path.write_text(command_log(command, partial), encoding="utf-8")
             except OSError as error:
+                result.status = "failed"
                 result.reason = str(error)
                 log_path.write_text(
                     command_log(command, str(error)), encoding="utf-8"
+                )
+            try:
+                result.log_bytes = log_path.stat().st_size
+                result.log_sha256 = file_sha256(log_path)
+                if result.log_bytes == 0:
+                    raise ValueError("retained log is empty")
+            except (OSError, ValueError) as error:
+                result.status = "failed"
+                evidence_error = f"failed to retain log evidence: {error}"
+                result.reason = (
+                    f"{result.reason}; {evidence_error}"
+                    if result.reason
+                    else evidence_error
                 )
             result.seconds = round(time.monotonic() - started, 3)
             results.append(result)
