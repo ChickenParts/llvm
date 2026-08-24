@@ -25,6 +25,7 @@ for file in \
   mac68k_common.py \
   mac68k_elf.py \
   mac68k_formats.py \
+  mac68k_applesingle.py \
   llvm_mac68k_pack.py \
   mac68k_verify.py \
   mac68k_link.py \
