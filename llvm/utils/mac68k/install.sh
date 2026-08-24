@@ -1,5 +1,6 @@
 #!/bin/sh
 # Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 set -eu
@@ -21,6 +22,7 @@ for file in \
   runtime.s \
   cxxabi.c \
   mac68k.ld \
+  mac68k-segment.ld \
   mac68k_common.py \
   mac68k_elf.py \
   mac68k_formats.py \
@@ -30,11 +32,18 @@ for file in \
   llvm_mac68k_pack.py \
   mac68k_verify.py \
   mac68k_link.py \
+  mac68k_segments.py \
+  mac68k_segment_manifest.py \
+  mac68k_segment_elf.py \
+  mac68k_segment_code.py \
+  mac68k_segment_container.py \
   mac68k-clang \
+  llvm-mac68k-segment \
   DRIVER.md \
   FORMATS.md \
   INSTALL.md \
-  README.md
+  README.md \
+  SEGMENTS.md
 do
   install -m 0644 "$script_dir/$file" "$runtime_dir/$file"
 done
@@ -71,5 +80,13 @@ export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
 exec python3 '$runtime_dir/mac68k_verify.py' "\$@"
 EOF
 chmod 0755 "$bin_dir/llvm-mac68k-verify"
+
+cat >"$bin_dir/llvm-mac68k-segment" <<EOF
+#!/bin/sh
+export MAC68K_RUNTIME_DIR='$runtime_dir'
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_segments.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-segment"
 
 echo "installed classic Mac 68K support under $prefix"
