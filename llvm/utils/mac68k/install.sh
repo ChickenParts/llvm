@@ -1,6 +1,5 @@
 #!/bin/sh
 # Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
-# See https://llvm.org/LICENSE.txt for license information.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 set -eu
@@ -26,6 +25,7 @@ for file in \
   mac68k_elf.py \
   mac68k_formats.py \
   mac68k_applesingle.py \
+  mac68k_appledouble.py \
   mac68k_resources.py \
   llvm_mac68k_pack.py \
   mac68k_verify.py \
