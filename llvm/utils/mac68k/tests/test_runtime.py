@@ -282,7 +282,38 @@ class RuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "Hello.bin"
             path.write_bytes(macbinary)
-            self.assertIn("1 load-time rebases", verify.verify(path))
+            verification = verify.verify(path)
+            self.assertIn("MacBinary III", verification)
+            self.assertIn("1 load-time rebases", verification)
+
+    def test_macbinary_ii_container_and_verify(self) -> None:
+        elf = pack.ELF32M68k(make_elf(pack.R_68K_32), source="test.elf")
+        resource_fork, macbinary_three = pack.package_elf(
+            elf,
+            name="System6",
+            creator="LLVM",
+            preferred_size=0x80000,
+            minimum_size=0x20000,
+            size_flags=0,
+            timestamp=pack._MAC_EPOCH,
+        )
+        macbinary_two = pack.build_container(
+            resource_fork,
+            macbinary_three,
+            container_format="macbinary2",
+            name="System6",
+            creator="LLVM",
+            timestamp=pack._MAC_EPOCH,
+        )
+        self.assertEqual(macbinary_two[102:106], bytes(4))
+        self.assertEqual(macbinary_two[122], common._MACBINARY_II_VERSION)
+        self.assertEqual(macbinary_two[123], common._MACBINARY_MIN_VERSION)
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "System6.bin"
+            path.write_bytes(macbinary_two)
+            verification = verify.verify(path)
+            self.assertIn("MacBinary II", verification)
+            self.assertIn("1 load-time rebases", verification)
 
     def test_macbinary_crc_is_checked(self) -> None:
         output = bytearray(
@@ -297,6 +328,17 @@ class RuntimeTests(unittest.TestCase):
         output[69] ^= 1
         with self.assertRaisesRegex(pack.PackError, "CRC"):
             verify.extract_resource_fork(bytes(output))
+
+    def test_macbinary_rejects_unknown_output_version(self) -> None:
+        with self.assertRaisesRegex(pack.PackError, "unsupported MacBinary"):
+            pack.build_macbinary(
+                b"fork",
+                name="Hello",
+                creator="LLVM",
+                version=128,
+                created=pack._MAC_EPOCH,
+                modified=pack._MAC_EPOCH,
+            )
 
 
 if __name__ == "__main__":
