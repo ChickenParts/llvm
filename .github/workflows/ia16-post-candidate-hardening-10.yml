@@ -1,0 +1,48 @@
+name: IA-16 post-candidate hardening 10
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-10
+    paths:
+      - .github/workflows/ia16-post-candidate-hardening-10.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: feature/ia16-post-candidate-hardening-10
+
+      - name: Apply the staged change to the immutable parent
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show HEAD:.github/ia16-post-candidate-hardening-10.patch > /tmp/ia16.patch
+          git reset --hard bc03bea88c9b9fa9da973c57e4968d6d5bcf333c
+          git apply --index /tmp/ia16.patch
+          git diff --cached --check
+
+      - name: Run IA-16 evidence regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_matrix_artifact_evidence.py'
+
+      - name: Publish the verified commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'Bryce Lanham'
+          git config user.email 'blanham@gmail.com'
+          git commit -m 'test(ia16): bind matrix summary to retained evidence' \
+            -m 'Require summary.json to identify the exact manifest, failure list, and provenance files retained in the compiler-matrix report. Reject redirected or fabricated summary paths even when the referenced report totals and per-cell artifacts otherwise look valid.' \
+            -m 'Add regression coverage for each summary path so a release result cannot substitute unrelated evidence after the matrix run.'
+          git push origin HEAD:refs/heads/feature/ia16-post-candidate-hardening-10 --force
