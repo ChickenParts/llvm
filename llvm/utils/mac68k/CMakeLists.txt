@@ -42,28 +42,32 @@ install(
   COMPONENT mac68k-toolchain
   FILES_MATCHING PATTERN "*.h")
 
-# These entry points also remain in the runtime directory so the installed
-# native Clang driver can invoke the linker frontend without PATH assumptions.
+# Keep the source-tree entry points with the runtime payload. The native Clang
+# driver invokes mac68k_link.py directly and therefore has no PATH dependency.
 install(
   PROGRAMS ${mac68k_programs}
   DESTINATION "${mac68k_runtime_install_dir}"
   COMPONENT mac68k-toolchain)
 
-# mac68k-clang can discover the adjacent installed runtime when invoked from
-# this directory. The two llvm-mac68k-* launchers are installed here primarily
-# for SDK tooling; their relocatable bin-directory launchers are added below.
-
+# Also expose relocatable command-line entry points in the installation's bin
+# directory. They locate the runtime from CMAKE_INSTALL_LIBDIR rather than
+# baking the configured prefix into the script, so a staged tree can be moved.
 set(MAC68K_RUNTIME_INSTALL_DIR "${mac68k_runtime_install_dir}")
+
+set(MAC68K_TOOL_MODULE "llvm_mac68k_pack")
+set(MAC68K_TOOL_NAME "llvm-mac68k-pack")
 configure_file(
   mac68k-tool-launcher.py.in
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
   @ONLY)
+
 set(MAC68K_TOOL_MODULE "mac68k_verify")
 set(MAC68K_TOOL_NAME "llvm-mac68k-verify")
 configure_file(
   mac68k-tool-launcher.py.in
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-verify"
   @ONLY)
+
 set(MAC68K_TOOL_MODULE "mac68k_link")
 set(MAC68K_TOOL_NAME "mac68k-link")
 configure_file(
@@ -79,8 +83,7 @@ install(
   DESTINATION "${CMAKE_INSTALL_BINDIR}"
   COMPONENT mac68k-toolchain)
 
-# The compatibility compiler wrapper is useful outside the native driver too.
-# It discovers lib/llvm/mac68k relative to the installed bin directory.
+# The compatibility compiler wrapper has its own installed-runtime discovery.
 install(
   PROGRAMS mac68k-clang
   DESTINATION "${CMAKE_INSTALL_BINDIR}"
