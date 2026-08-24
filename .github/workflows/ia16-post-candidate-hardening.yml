@@ -4,10 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/ia16-post-candidate-hardening-8
+      - feature/ia16-post-candidate-hardening-12
     paths:
       - '.github/workflows/ia16-post-candidate-hardening.yml'
       - 'clang/**'
+      - 'compiler-rt/lib/builtins/ia16/**'
       - 'llvm/**'
       - 'ia16-tests/**'
 
@@ -63,6 +64,28 @@ jobs:
             FileCheck not split-file \
             2>&1 | tee ia16-focused-build.log
 
+      - name: Assemble IA-16 compiler-rt division builtins
+        id: builtins
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ia16-focused-builtins
+          : > ia16-focused-builtins.log
+          for source in \
+            compiler-rt/lib/builtins/ia16/divdi3.S \
+            compiler-rt/lib/builtins/ia16/moddi3.S \
+            compiler-rt/lib/builtins/ia16/udivdi3.S \
+            compiler-rt/lib/builtins/ia16/umoddi3.S; do
+            object="ia16-focused-builtins/$(basename "${source%.S}").o"
+            build-ia16-focused/bin/clang \
+              --target=ia16-none-elf \
+              -c "$source" \
+              -o "$object" \
+              2>&1 | tee -a ia16-focused-builtins.log
+            build-ia16-focused/bin/llvm-nm "$object" \
+              2>&1 | tee -a ia16-focused-builtins.log
+          done
+
       - name: Run focused LIT tests
         id: lit
         shell: bash
@@ -74,6 +97,7 @@ jobs:
             llvm/test/MC/X86/ia16-numeric-cpu-aliases.s \
             llvm/test/MC/X86/ia16-cpu-floor-matrix.s \
             llvm/test/MC/X86/ia16-cpu-floor-486.s \
+            llvm/test/MC/X86/ia16-cpu-floor-pentium.s \
             llvm/test/CodeGen/X86/ia16/numeric-cpu-aliases.ll \
             llvm/test/CodeGen/X86/ia16/zext-load-i8-i16.ll \
             clang/test/Driver/ia16-cpu-state.c \
@@ -104,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           status_file=ia16-post-candidate-hardening-status.txt
-          target_branch=${GITHUB_REF_NAME:-feature/ia16-post-candidate-hardening-8}
+          target_branch=${GITHUB_REF_NAME:-feature/ia16-post-candidate-hardening-12}
           temporary_status=$(mktemp)
           cat > "$temporary_status" <<EOF
           run=${{ github.run_id }}
@@ -115,11 +139,13 @@ jobs:
           harness_unit=${{ steps.harness_unit.conclusion }}
           configure=${{ steps.configure.conclusion }}
           build=${{ steps.build.conclusion }}
+          builtins=${{ steps.builtins.conclusion }}
           lit=${{ steps.lit.conclusion }}
           matrix=${{ steps.matrix.conclusion }}
           EOF
           for log in \
             ia16-focused-build.log \
+            ia16-focused-builtins.log \
             ia16-focused-tests.log \
             ia16-focused-matrix.log; do
             test -f "$log" || continue
@@ -163,6 +189,8 @@ jobs:
           name: ia16-post-candidate-hardening-${{ github.run_id }}
           path: |
             ia16-focused-build.log
+            ia16-focused-builtins.log
+            ia16-focused-builtins/
             ia16-focused-tests.log
             ia16-focused-matrix.log
             ia16-focused-matrix/
