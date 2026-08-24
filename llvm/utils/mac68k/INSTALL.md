@@ -3,10 +3,10 @@
 The classic target is part of this LLVM tree. A separate SDK repository or
 post-install bundle is not required.
 
-## Normal LLVM/Clang install
+## Normal LLVM/Clang installation
 
-Configure Clang and LLD with the experimental M68k backend, build the tools, and
-run the ordinary CMake installation:
+Configure Clang and LLD with the experimental M68k backend, build the target
+payload, and use the ordinary CMake installation:
 
 ```sh
 cmake -G Ninja -S llvm -B build \
@@ -19,33 +19,37 @@ ninja -C build clang ld.lld llvm-ar mac68k-toolchain
 cmake --install build --prefix "$HOME/.local"
 ```
 
-For a component-only install under the configured prefix:
+Component-only installation is also available:
 
 ```sh
 ninja -C build install-mac68k-toolchain
-```
 
-Or select the component explicitly at install time:
-
-```sh
+# Or:
 cmake --install build \
   --prefix "$HOME/.local" \
   --component mac68k-toolchain
 ```
 
-When M68k is enabled, the installation includes the runtime, linker script,
-clean-room headers, resource-fork parser/merger, MacBinary, AppleSingle, and
-AppleDouble serializers, linker frontend, packager, verifier, and documentation
-beneath Clang's versioned resource directory. Relocatable command-line entry
-points are installed in `bin`:
+The installed component includes:
+
+- `crt0.o`, the helper runtime, C++ lifetime support, and linker scripts;
+- clean-room Macintosh headers;
+- resource-fork parsing and merging;
+- MacBinary II/III, AppleSingle, and AppleDouble serializers;
+- the native Clang final-link frontend;
+- the segment builder/repacker;
+- packers, unified verification, documentation, and examples.
+
+Relocatable command-line entry points are installed in `bin`:
 
 ```text
 mac68k-link
 llvm-mac68k-pack
 llvm-mac68k-verify
+llvm-mac68k-segment
 ```
 
-The installed Clang discovers its adjacent classic Macintosh payload without
+The installed Clang discovers the adjacent target payload without
 `MAC68K_RUNTIME_DIR`:
 
 ```sh
@@ -56,26 +60,37 @@ clang --target=m68k-apple-classic \
   hello.c -o Hello.as
 ```
 
-AppleDouble is a paired-file packer output:
+## Explicit multi-CODE applications
+
+Create a manifest, link each extension image, and pass the manifest through the
+normal final link:
 
 ```sh
-llvm-mac68k-pack --format appledouble linked.elf -o Hello
-# Produces Hello and ._Hello.
-llvm-mac68k-verify Hello
+clang --target=m68k-apple-classic \
+  -c segmented-extension.c -o extension.o
+
+llvm-mac68k-segment link segments.json \
+  --segment 2 -- extension.o
+
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-segment-manifest,$PWD/segments.json \
+  -Wl,--mac68k-emit-elf,$PWD/Application.elf \
+  segmented-main.c -o Application.bin
+
+llvm-mac68k-verify Application.bin
 ```
 
-## Host dependencies
+The segment tool automatically assembles local import veneers while linking an
+extension. The final Clang link generates resident veneers, retains and resolves
+`resident_exports`, constructs the complete `CODE 0` table, and packages all
+`CODE` resources.
 
-The installed target currently requires Python 3 at application link and
-packaging time. Clang, LLD, runtime objects, headers, scripts, and serializers
-are installed together; Python is the only host runtime not supplied by LLVM.
-Replacing the Python linker/packer/verifier with native C++ tools is a planned
-turnkey-completion step.
+See `SEGMENTS.md` for manifest syntax and restrictions.
 
 ## Resource inputs
 
-Repeat resource-fork options to add menus, icons, dialogs, strings, and other
-application resources:
+Repeat resource-fork options to add menus, icons, dialogs, strings, and private
+resources:
 
 ```sh
 clang --target=m68k-apple-classic \
@@ -84,8 +99,17 @@ clang --target=m68k-apple-classic \
   hello.c -o Hello.bin
 ```
 
-The linker rejects any input that collides with generated `CODE 0`, `CODE 1`,
-or `SIZE -1` resources.
+The linker rejects collisions with generated `CODE` or `SIZE` resources.
+
+## AppleDouble
+
+AppleDouble is a paired-file packer output:
+
+```sh
+llvm-mac68k-pack --format appledouble linked.elf -o Hello
+# Produces Hello and ._Hello.
+llvm-mac68k-verify Hello
+```
 
 ## Source-tree development
 
@@ -100,8 +124,8 @@ build/bin/clang --target=m68k-apple-classic hello.c -o Hello.bin
 
 ## Compatibility installer
 
-`install.sh` remains useful for installing only the source-side helpers against
-an existing Clang/LLD build:
+`install.sh` can install the source-side helpers against an existing Clang/LLD
+build:
 
 ```sh
 sh llvm/utils/mac68k/install.sh "$HOME/.local"
@@ -117,30 +141,20 @@ mac68k-clang
 mac68k-link
 llvm-mac68k-pack
 llvm-mac68k-verify
+llvm-mac68k-segment
 ```
 
-The compatibility wrapper exposes the same single-file output and resource
-controls without `-Wl`:
+`mac68k-clang` remains a compatibility frontend for the single-resident-image
+pipeline. Native `clang --target=m68k-apple-classic` is the installed turnkey
+interface and is required for integrated segment manifests and resident symbol
+resolution.
 
-```sh
-mac68k-clang hello.c -o Hello.bin
-mac68k-clang --mac68k-format applesingle hello.c -o Hello.as
-mac68k-clang --mac68k-format resource-fork hello.c -o Hello.rsrc
-mac68k-clang \
-  --mac68k-input-resource-fork Menus.rsrc \
-  hello.c -o HelloWithMenus.bin
-```
+## Host dependencies
 
-`mac68k-link` exposes the final-link pipeline to other build systems:
+The target-specific source and runtime are all installed from this tree. The
+host-side linker, packer, verifier, and segment tools currently require Python
+3 in addition to Clang and LLD. Replacing those Python programs with native C++
+LLVM tools is a planned turnkey-completion step.
 
-```sh
-mac68k-clang -c hello.c -o hello.o
-mac68k-link --mac68k-name Hello -o Hello.bin -- hello.o
-```
-
-Successful links are read back through `llvm-mac68k-verify`, which auto-detects
-MacBinary II/III, AppleSingle v2, raw resource forks, AppleDouble headers, and
-AppleDouble pairs.
-
-The installation contains only clean-room material from this tree. It does not
-install Apple SDK headers, ROMs, system software, or Retro68 components.
+The installation contains only clean-room material. It does not install Apple
+SDK headers, ROMs, System software, or Retro68 components.
