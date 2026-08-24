@@ -16,6 +16,7 @@ set(mac68k_runtime_files
   runtime.s
   cxxabi.c
   mac68k.ld
+  mac68k-segment.ld
   mac68k_common.py
   mac68k_elf.py
   mac68k_formats.py
@@ -25,16 +26,23 @@ set(mac68k_runtime_files
   llvm_mac68k_pack.py
   mac68k_verify.py
   mac68k_link.py
+  mac68k_segments.py
+  mac68k_segment_manifest.py
+  mac68k_segment_elf.py
+  mac68k_segment_code.py
+  mac68k_segment_container.py
   DRIVER.md
   FORMATS.md
   INSTALL.md
   README.md
+  SEGMENTS.md
   )
 
 set(mac68k_programs
   mac68k-clang
   llvm-mac68k-pack
   llvm-mac68k-verify
+  llvm-mac68k-segment
   )
 
 # Build the target runtime once with this Clang rather than recompiling it at
@@ -158,10 +166,18 @@ configure_file(
   "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
   @ONLY)
 
+set(MAC68K_TOOL_MODULE "mac68k_segments")
+set(MAC68K_TOOL_NAME "llvm-mac68k-segment")
+configure_file(
+  mac68k-tool-launcher.py.in
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-segment"
+  @ONLY)
+
 set(mac68k_generated_programs
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-verify"
   "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-segment"
   )
 
 add_custom_target(mac68k-toolchain ALL
