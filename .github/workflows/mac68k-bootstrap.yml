@@ -41,11 +41,11 @@ jobs:
             -DLLVM_INCLUDE_TESTS=ON \
             -DLLVM_BUILD_TOOLS=ON
 
-      - name: Build required tools
+      - name: Build required tools and installed runtime objects
         run: |
           ninja -C build \
             clang ld.lld llc llvm-ar llvm-mc llvm-nm llvm-readobj \
-            llvm-objdump llvm-lit FileCheck
+            llvm-objdump llvm-lit FileCheck mac68k-toolchain
 
       - name: Run focused unit, driver, ABI, header, and linker tests
         env:
@@ -156,9 +156,22 @@ jobs:
           python3 llvm/utils/mac68k/mac68k_verify.py \
             mac68k-smoke/Native.bin \
             | tee mac68k-smoke/native-verify.log
-          grep -q 'MacBinary' mac68k-smoke/native-verify.log
+          grep -q 'MacBinary III' mac68k-smoke/native-verify.log
           grep -Eq '[1-9][0-9]* load-time rebases' \
             mac68k-smoke/native-verify.log
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-format,macbinary2 \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Native-II.bin \
+            2>&1 | tee mac68k-smoke/native-macbinary2.log
+
+          test -s mac68k-smoke/Native-II.bin
+          python3 llvm/utils/mac68k/mac68k_verify.py \
+            mac68k-smoke/Native-II.bin \
+            | tee mac68k-smoke/native-macbinary2-verify.log
+          grep -q 'MacBinary II' mac68k-smoke/native-macbinary2-verify.log
 
           build/bin/clang \
             --target=m68k-apple-classic \
@@ -242,6 +255,9 @@ jobs:
           runtime_dir=$(dirname "$runtime_script")
           test -f "$runtime_dir/mac68k_resources.py"
           test -f "$runtime_dir/include/MacTypes.h"
+          test -s "$runtime_dir/crt0.o"
+          test -s "$runtime_dir/runtime.o"
+          test -s "$runtime_dir/cxxabi.o"
           test -x stage/bin/mac68k-link
           test -x stage/bin/llvm-mac68k-pack
           test -x stage/bin/llvm-mac68k-verify
@@ -258,11 +274,15 @@ jobs:
           PATH="$GITHUB_WORKSPACE/stage/bin:$PATH" \
             stage/bin/clang \
               --target=m68k-apple-classic \
+              -Wl,--mac68k-print-commands \
               llvm/utils/mac68k/examples/runtime.c \
-              -o mac68k-smoke/Staged.bin
+              -o mac68k-smoke/Staged.bin \
+              2>&1 | tee mac68k-smoke/staged-build.log
+          grep -q 'using prebuilt classic Macintosh runtime objects' \
+            mac68k-smoke/staged-build.log
           stage/bin/llvm-mac68k-verify mac68k-smoke/Staged.bin \
             | tee mac68k-smoke/staged-verify.log
-          grep -q 'MacBinary' mac68k-smoke/staged-verify.log
+          grep -q 'MacBinary III' mac68k-smoke/staged-verify.log
 
       - name: Build C++ global and local-static lifetime smoke image
         env:
