@@ -17,7 +17,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-DEFAULT_CPUS = ("8086", "80186", "80286", "80386")
+DEFAULT_CPUS = ("8086", "80186", "80286", "80386", "80486")
 DEFAULT_MODELS = ("tiny", "small", "medium", "compact", "large")
 DEFAULT_OPTIMIZATIONS = ("-O0", "-O1", "-O2", "-O3", "-Os", "-Oz")
 DEFAULT_DEBUG_LEVELS = ("none", "line", "full")
@@ -37,6 +37,7 @@ FORMAT_CONFIG = {
     "omf": ("ia16-pc-msdos", "omf", "omf-i86"),
 }
 FLOAT_FLAGS = {"default": (), "soft": ("-msoft-float",)}
+PRE386_CPUS = frozenset(("8086", "80186", "80286", "v20", "v30"))
 PRE386_REGISTER = re.compile(
     r"(^|[\s,(])(%?e(ax|bx|cx|dx|si|di|bp|sp)|%?(fs|gs))([\s,)]|$)",
     re.IGNORECASE | re.MULTILINE,
@@ -425,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     elif disassembly_path.stat().st_size == 0:
                         result.reason = "llvm-objdump produced no disassembly evidence"
-                    elif cpu != "80386" and PRE386_REGISTER.search(
+                    elif cpu in PRE386_CPUS and PRE386_REGISTER.search(
                         disassembly_result.stdout
                     ):
                         matches = sorted(
