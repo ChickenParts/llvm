@@ -14,28 +14,32 @@ __divdi3:
     xorw    18(%bp), %ax    // XOR with divisor word 3 (sign)
     pushw   %ax             // save sign on stack [BP-2]
 
-    // Negate dividend if negative
+    // Negate the dividend if negative.  Complement every word and then add
+    // one from the least-significant word so carry propagates correctly across
+    // any run of 0xffff limbs.
     testw   $0x8000, 10(%bp)
     jz      .Ldiv64_pos_a
-    negw    4(%bp)
+    notw    4(%bp)
+    notw    6(%bp)
+    notw    8(%bp)
+    notw    10(%bp)
+    addw    $1, 4(%bp)
     adcw    $0, 6(%bp)
-    negw    6(%bp)
     adcw    $0, 8(%bp)
-    negw    8(%bp)
     adcw    $0, 10(%bp)
-    negw    10(%bp)
 .Ldiv64_pos_a:
 
-    // Negate divisor if negative
+    // Negate the divisor if negative using the same full-width carry chain.
     testw   $0x8000, 18(%bp)
     jz      .Ldiv64_pos_b
-    negw    12(%bp)
+    notw    12(%bp)
+    notw    14(%bp)
+    notw    16(%bp)
+    notw    18(%bp)
+    addw    $1, 12(%bp)
     adcw    $0, 14(%bp)
-    negw    14(%bp)
     adcw    $0, 16(%bp)
-    negw    16(%bp)
     adcw    $0, 18(%bp)
-    negw    18(%bp)
 .Ldiv64_pos_b:
 
     // Call unsigned divide
@@ -50,18 +54,18 @@ __divdi3:
     callw   __udivdi3
     addw    $16, %sp
 
-    // Negate result if signs differed.
-    // Return value is in BX:CX:DX:AX — all GPRs occupied.
-    // The saved sign is at [BP-2]. We still have BP valid.
+    // Negate result if signs differed.  The return value occupies
+    // BX:CX:DX:AX, so complement all four limbs before one ADD/ADC chain.
     testw   $0x8000, -2(%bp)
     jz      .Ldiv64_done
-    negw    %ax
+    notw    %ax
+    notw    %dx
+    notw    %cx
+    notw    %bx
+    addw    $1, %ax
     adcw    $0, %dx
-    negw    %dx
     adcw    $0, %cx
-    negw    %cx
     adcw    $0, %bx
-    negw    %bx
 
 .Ldiv64_done:
     movw    %bp, %sp        // clean up stack (drop saved sign)
