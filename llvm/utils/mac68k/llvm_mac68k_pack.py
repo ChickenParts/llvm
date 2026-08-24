@@ -18,6 +18,7 @@ from typing import Sequence
 
 # Re-export the format vocabulary so the script remains useful as a small Python
 # library and unit tests can inspect its contracts without private imports.
+from mac68k_applesingle import build_applesingle
 from mac68k_common import (
     EM_68K,
     ET_EXEC,
@@ -64,6 +65,8 @@ from mac68k_formats import (
     source_date_epoch,
 )
 
+_CONTAINER_FORMATS = ("macbinary", "applesingle", "resource-fork")
+
 
 def package_elf(
     elf: ELF32M68k,
@@ -99,6 +102,31 @@ def package_elf(
     return resource_fork, macbinary
 
 
+def build_container(
+    resource_fork: bytes,
+    macbinary: bytes,
+    *,
+    container_format: str,
+    name: str,
+    creator: str,
+    timestamp: _datetime.datetime | None,
+) -> bytes:
+    if container_format == "macbinary":
+        return macbinary
+    if container_format == "applesingle":
+        return build_applesingle(
+            resource_fork,
+            name=name,
+            creator=creator,
+            file_type="APPL",
+            created=timestamp,
+            modified=timestamp,
+        )
+    if container_format == "resource-fork":
+        return resource_fork
+    raise PackError(f"unsupported classic Mac container format {container_format!r}")
+
+
 def _int_argument(text: str) -> int:
     try:
         return int(text, 0)
@@ -111,12 +139,20 @@ def build_argument_parser() -> argparse.ArgumentParser:
         prog="llvm-mac68k-pack",
         description=(
             "Serialize a linked M68k ELF runtime image into classic Mac OS CODE "
-            "resources and a MacBinary III application."
+            "resources and a transport container."
         ),
     )
     parser.add_argument("input", type=pathlib.Path, help="linked ELF32 M68k image")
     parser.add_argument(
-        "-o", "--output", type=pathlib.Path, required=True, help="output .bin"
+        "-o", "--output", type=pathlib.Path, required=True, help="output file"
+    )
+    parser.add_argument(
+        "--format",
+        choices=_CONTAINER_FORMATS,
+        default="macbinary",
+        help=(
+            "output container: macbinary (default), applesingle, or resource-fork"
+        ),
     )
     parser.add_argument(
         "--resource-fork",
@@ -125,7 +161,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--name",
-        help="classic filename stored in MacBinary (defaults to output stem)",
+        help="classic filename stored in the container (defaults to output stem)",
     )
     parser.add_argument(
         "--creator",
@@ -166,6 +202,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     name = args.name or args.output.stem
     try:
+        timestamp = source_date_epoch()
         elf = ELF32M68k.read(args.input)
         resource_fork, macbinary = package_elf(
             elf,
@@ -175,10 +212,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             minimum_size=args.minimum_size,
             size_flags=args.size_flags,
             allow_unsafe_relocations=args.allow_unsafe_relocations,
-            timestamp=source_date_epoch(),
+            timestamp=timestamp,
+        )
+        output = build_container(
+            resource_fork,
+            macbinary,
+            container_format=args.format,
+            name=name,
+            creator=args.creator,
+            timestamp=timestamp,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_bytes(macbinary)
+        args.output.write_bytes(output)
         if args.resource_fork is not None:
             args.resource_fork.parent.mkdir(parents=True, exist_ok=True)
             args.resource_fork.write_bytes(resource_fork)
