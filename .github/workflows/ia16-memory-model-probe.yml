@@ -1,0 +1,143 @@
+name: IA-16 memory-model probe
+
+on:
+  push:
+    branches:
+      - feature/ia16-far-code-address-spaces
+    paths:
+      - '.github/workflows/ia16-memory-model-probe.yml'
+      - 'clang/**'
+      - 'llvm/**'
+      - 'ia16-tests/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-memory-model-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Install dependencies
+        id: install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Configure assertions build
+        id: configure
+        run: |
+          cmake -S llvm -B build-ia16-probe -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build probe tools
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-ia16-probe --target \
+            clang llc llvm-mc llvm-objdump llvm-nm FileCheck not \
+            2>&1 | tee ia16-probe-build.log
+
+      - name: Run pointer-layout tests
+        id: lit
+        shell: bash
+        run: |
+          set -o pipefail
+          build-ia16-probe/bin/llvm-lit -sv \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/ia16-datalayout-backend.c \
+            2>&1 | tee ia16-probe-lit.log
+
+      - name: Run all-model matrix probe
+        id: matrix
+        shell: bash
+        env:
+          IA16_MATRIX_CPUS: '8086'
+          IA16_MATRIX_MODELS: 'tiny small medium compact large'
+          IA16_MATRIX_OPT_LEVELS: '-O0'
+          IA16_MATRIX_DEBUG_LEVELS: 'none'
+          IA16_MATRIX_FORMATS: 'elf'
+          IA16_MATRIX_FLOAT_MODES: 'default'
+          IA16_MATRIX_OUT: ${{ github.workspace }}/ia16-memory-model-matrix
+        run: |
+          set -o pipefail
+          rm -rf "$IA16_MATRIX_OUT"
+          python3 ia16-tests/run-matrix.py \
+            "$GITHUB_WORKSPACE/build-ia16-probe/bin" \
+            2>&1 | tee ia16-probe-matrix.log
+
+      - name: Record probe result
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          status_file=ia16-memory-model-probe-status.txt
+          cat > "$status_file" <<EOF
+          run=${{ github.run_id }}
+          source_sha=${{ github.sha }}
+          job=${{ job.status }}
+          install=${{ steps.install.conclusion }}
+          configure=${{ steps.configure.conclusion }}
+          build=${{ steps.build.conclusion }}
+          lit=${{ steps.lit.conclusion }}
+          matrix=${{ steps.matrix.conclusion }}
+          EOF
+          if test -f ia16-memory-model-matrix/summary.json; then
+            {
+              echo
+              echo '===== matrix summary ====='
+              cat ia16-memory-model-matrix/summary.json
+            } >> "$status_file"
+          fi
+          if test -f ia16-memory-model-matrix/failures.json; then
+            {
+              echo
+              echo '===== matrix failures ====='
+              cat ia16-memory-model-matrix/failures.json
+            } >> "$status_file"
+          fi
+          for log in ia16-probe-build.log ia16-probe-lit.log ia16-probe-matrix.log; do
+            test -f "$log" || continue
+            {
+              echo
+              echo "===== errors: $log ====="
+              grep -n -E '(^|[[:space:]])(error:|FAILED:|FAIL:|UNRESOLVED:|XPASS:|LLVM ERROR:|Traceback|RuntimeError|fatal error:)' "$log" | tail -n 200 || true
+              echo "===== tail: $log ====="
+              tail -n 200 "$log"
+            } >> "$status_file"
+          done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$status_file"
+          git commit -m 'chore(ia16): record memory-model probe [skip ci]'
+          git push origin HEAD:feature/ia16-far-code-address-spaces
+
+      - name: Upload probe diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-memory-model-probe-${{ github.run_id }}
+          path: |
+            ia16-probe-build.log
+            ia16-probe-lit.log
+            ia16-probe-matrix.log
+            ia16-memory-model-matrix/
+            ia16-memory-model-probe-status.txt
+          if-no-files-found: ignore
+          retention-days: 3
