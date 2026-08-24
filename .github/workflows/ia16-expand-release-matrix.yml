@@ -3,7 +3,7 @@ name: IA-16 expand release matrix
 on:
   push:
     branches:
-      - feature/ia16-post-candidate-hardening-8
+      - feature/ia16-post-candidate-hardening-13
     paths:
       - '.github/workflows/ia16-expand-release-matrix.yml'
 
