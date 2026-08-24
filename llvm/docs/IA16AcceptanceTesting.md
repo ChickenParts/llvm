@@ -34,12 +34,17 @@ Exercise at least:
 
 | Dimension | Values |
 |---|---|
-| CPU floor | 8086, 80186, 80286, 80386 in 16-bit mode |
+| CPU floor | 8086, 80186, 80286, 80386, 80486 in 16-bit mode |
 | Memory model | tiny, small, medium, compact, large |
 | Optimization | `-O0`, `-O1`, `-O2`, `-O3` stress, `-Os`, `-Oz` |
 | Debug | none, line tables, full debug information |
 | Integer width | 8, 16, 32, 64 bits, signed and unsigned |
 | Floating point | soft-float helpers and every implemented x87 floor |
+
+The canonical release matrix contains 1,800 cells: five CPU floors, five memory
+models, six optimization levels, three debug modes, two object formats, and two
+floating-point modes. A reduced development matrix is useful for diagnosis but
+cannot produce release evidence.
 
 The release compiler matrix uses provenance schema 3. Its `manifest.tsv` is
 evidence, not merely a summary: every passing row must identify the retained
@@ -68,7 +73,11 @@ helper resolution.
 
 The assembler must reject instructions above the selected CPU floor. In
 particular, an 8086 selection must reject immediate `push`, `enter`, `leave`,
-`pusha`, immediate three-operand `imul`, and 80386-only 0F-map instructions.
+`pusha`, immediate three-operand `imul`, and 80386-only 0F-map instructions. An
+80386 selection must reject BSWAP, XADD, CMPXCHG, INVLPG, INVD, WBINVD, and
+CPUID. The 80486 floor must reject Pentium-only RDTSC, RDMSR, WRMSR, CMPXCHG8B,
+and CR4 forms, and every instruction above the highest modeled processor must
+remain an explicit diagnostic rather than silently assembling.
 
 ## Segmented pointers and memory
 
