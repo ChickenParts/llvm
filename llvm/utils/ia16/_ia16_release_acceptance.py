@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import itertools
 import json
+import math
 import os
 import re
 import subprocess
@@ -22,24 +23,23 @@ import _ia16_release_acceptance_core as core
 MATRIX = core.MATRIX
 MATRIX_CELLS = core.MATRIX_CELLS
 OBJECT_FORMATS = {"elf": "elf32-ia16", "omf": "omf-i86"}
-REQUIRED_MATRIX_FIELDS = frozenset(
-    {
-        "cell",
-        "cpu",
-        "model",
-        "optimization",
-        "debug",
-        "format",
-        "float_mode",
-        "status",
-        "object_format",
-        "bytes",
-        "sha256",
-        "seconds",
-        "log",
-        "reason",
-    }
+MATRIX_FIELDS = (
+    "cell",
+    "cpu",
+    "model",
+    "optimization",
+    "debug",
+    "format",
+    "float_mode",
+    "status",
+    "object_format",
+    "bytes",
+    "sha256",
+    "seconds",
+    "log",
+    "reason",
 )
+REQUIRED_MATRIX_FIELDS = frozenset(MATRIX_FIELDS)
 
 
 def _normalized_path(path: str | Path) -> str:
@@ -221,17 +221,53 @@ class Run(core.Run):
         try:
             with manifest_path.open("r", encoding="utf-8", newline="") as stream:
                 reader = csv.DictReader(stream, delimiter="\t")
-                fieldnames = frozenset(reader.fieldnames or ())
+                fieldnames = tuple(reader.fieldnames or ())
                 rows = list(reader)
         except (OSError, csv.Error) as exception:
             notes.append(str(exception))
             return False
 
         valid = True
-        missing_fields = sorted(REQUIRED_MATRIX_FIELDS - fieldnames)
+        field_set = frozenset(fieldnames)
+        duplicate_fields = sorted(
+            {field for field in fieldnames if fieldnames.count(field) > 1}
+        )
+        if duplicate_fields:
+            valid = False
+            notes.append(
+                "matrix manifest has duplicate fields: " + ", ".join(duplicate_fields)
+            )
+        missing_fields = sorted(REQUIRED_MATRIX_FIELDS - field_set)
         if missing_fields:
             valid = False
             notes.append("matrix manifest is missing fields: " + ", ".join(missing_fields))
+        unexpected_fields = sorted(field_set - REQUIRED_MATRIX_FIELDS)
+        if unexpected_fields:
+            valid = False
+            notes.append(
+                "matrix manifest has unexpected fields: "
+                + ", ".join(unexpected_fields)
+            )
+        if (
+            not duplicate_fields
+            and not missing_fields
+            and not unexpected_fields
+            and fieldnames != MATRIX_FIELDS
+        ):
+            valid = False
+            notes.append("matrix manifest fields are not in release schema order")
+
+        malformed_rows = [
+            line_number
+            for line_number, row in enumerate(rows, start=2)
+            if None in row or any(value is None for value in row.values())
+        ]
+        if malformed_rows:
+            valid = False
+            rendered = ", ".join(str(line) for line in malformed_rows[:8])
+            if len(malformed_rows) > 8:
+                rendered += ", ..."
+            notes.append(f"matrix manifest has malformed rows at lines {rendered}")
 
         expected = _expected_rows()
         cells = [row.get("cell", "") for row in rows]
@@ -269,7 +305,7 @@ class Run(core.Run):
             if recorded_bytes <= 0:
                 valid = False
                 notes.append(f"{cell}: invalid object size")
-            if seconds < 0:
+            if not math.isfinite(seconds) or seconds < 0:
                 valid = False
                 notes.append(f"{cell}: invalid elapsed time")
 
