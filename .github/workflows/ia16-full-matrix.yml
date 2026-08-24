@@ -115,6 +115,7 @@ jobs:
         run: |
           set -o pipefail
           tests=(
+            llvm/test/Other/ia16-acceptance-harness.test
             llvm/test/CodeGen/X86/ia16
             llvm/test/MC/X86/ia16-relocs.s
             llvm/test/MC/X86/ia16-omf-pcrel-call.s
@@ -189,18 +190,22 @@ jobs:
           ! grep -E '__((u)?div|((u)?mod)|mul)(si|di)3' \
             ia16-runtime-undefined.txt
 
-      - name: Run standalone IA-16 matrix harness
+      - name: Run standalone IA-16 compiler matrix
         id: harness
         shell: bash
+        env:
+          IA16_MATRIX_OUT: ${{ github.workspace }}/ia16-matrix-results
         run: |
-          set -o pipefail
-          if test -f ia16-tests/run-matrix.sh; then
-            bash ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin" \
-              2>&1 | tee ia16-harness.log
-          else
-            echo 'run-matrix.sh not present; lit coverage completed' \
-              | tee ia16-harness.log
-          fi
+          set -euo pipefail
+          test -f ia16-tests/run-matrix.sh
+          test -f ia16-tests/run-matrix.py
+          test -f ia16-tests/matrix-smoke.c
+          rm -rf "$IA16_MATRIX_OUT"
+          bash ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin" \
+            2>&1 | tee ia16-harness.log
+          tar -czf ia16-matrix-results.tar.gz ia16-matrix-results
+          sha256sum ia16-matrix-results.tar.gz \
+            > ia16-matrix-results.tar.gz.sha256
 
       - name: Upload source snapshot
         if: steps.source_export.outputs.requested == 'true'
@@ -225,6 +230,9 @@ jobs:
             ia16-runtime-symbols.txt
             ia16-runtime-undefined.txt
             ia16-harness.log
+            ia16-matrix-results/
+            ia16-matrix-results.tar.gz
+            ia16-matrix-results.tar.gz.sha256
           if-no-files-found: ignore
           retention-days: 3
 
@@ -245,6 +253,20 @@ jobs:
           runtime=${{ steps.runtime.conclusion }}
           harness=${{ steps.harness.conclusion }}
           EOF
+          if test -f ia16-matrix-results/summary.json; then
+            {
+              echo
+              echo '===== compiler matrix summary ====='
+              cat ia16-matrix-results/summary.json
+            } >> ia16-matrix-status.txt
+          fi
+          if test -s ia16-matrix-results/failures.json; then
+            {
+              echo
+              echo '===== compiler matrix failures ====='
+              cat ia16-matrix-results/failures.json
+            } >> ia16-matrix-status.txt
+          fi
           for log in ia16-branchfix.log ia16-build.log ia16-tests.log ia16-runtime.log ia16-harness.log; do
             test -f "$log" || continue
             {
