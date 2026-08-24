@@ -1,6 +1,7 @@
 # RUN: %clang -target m68k-unknown-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
 # RUN: %clang -target m68k-unknown-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
 
+#include <MacSegments.h>
 #include <MacTraps.h>
 
 static Point point;
@@ -10,6 +11,17 @@ static Str255 message;
 pascal void PascalCallback(SInt16 word, SInt32 long_value, Ptr pointer);
 PASCAL void UppercasePascalCallback(UInt16 word, UInt32 long_value,
                                     ConstPtr pointer);
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+SInt32 SegmentedFunction(SInt16 value);
+SInt32 MAC68K_SEGMENT_IMPLEMENTATION(2, SegmentedFunction)(SInt16 value) {
+  return value;
+}
+#if defined(__cplusplus)
+}
+#endif
 
 void exercise_headers(void) {
   point.h = 1;
