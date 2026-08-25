@@ -156,7 +156,13 @@ class CommandTests(unittest.TestCase):
             runtime = temporary / "runtime"
             runtime.mkdir()
             (runtime / "include").mkdir()
-            for source in ("crt0.s", "runtime.s", "cxxabi.c", "softfloat.c"):
+            for source in (
+                "crt0.s",
+                "runtime.s",
+                "cxxabi.c",
+                "softfloat.c",
+                "softdouble.c",
+            ):
                 (runtime / source).write_text("\n")
 
             commands: list[list[str]] = []
@@ -174,9 +180,15 @@ class CommandTests(unittest.TestCase):
 
         self.assertEqual(
             [path.name for path in outputs],
-            ["crt0.o", "runtime.o", "cxxabi.o", "softfloat.o"],
+            [
+                "crt0.o",
+                "runtime.o",
+                "cxxabi.o",
+                "softfloat.o",
+                "softdouble.o",
+            ],
         )
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 5)
         for command in commands:
             self.assertEqual(command[0], "clang-test")
             self.assertIn("--target=m68k-unknown-elf", command)
@@ -187,7 +199,9 @@ class CommandTests(unittest.TestCase):
             self.assertIn("-c", command)
         self.assertIn("-std=c11", commands[2])
         self.assertIn("-std=c11", commands[3])
+        self.assertIn("-std=c11", commands[4])
         self.assertIn(str(runtime / "softfloat.c"), commands[3])
+        self.assertIn(str(runtime / "softdouble.c"), commands[4])
 
     def test_link_elf_adds_runtime_before_user_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_name:
