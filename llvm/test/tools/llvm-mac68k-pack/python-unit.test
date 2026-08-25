@@ -16,6 +16,10 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_verify_dispatch.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_resident_sidecar.py
 # RUN: %clang -std=c11 -O2 -Wall -Wextra -Werror \
+# RUN:   -I %S/../../../utils/mac68k \
+# RUN:   %S/../../../utils/mac68k/tests/test_fpcompare.c -o %t-fpcompare
+# RUN: %t-fpcompare
+# RUN: %clang -std=c11 -O2 -Wall -Wextra -Werror \
 # RUN:   %S/../../../utils/mac68k/int64.c \
 # RUN:   %S/../../../utils/mac68k/tests/test_int64.c -o %t-int64
 # RUN: %t-int64
@@ -45,6 +49,12 @@
 # RUN: grep -q '__fixunsdfdi' %t-builtins.nm
 # RUN: grep -q '__extendsfdf2' %t-builtins.nm
 # RUN: grep -q '__truncdfsf2' %t-builtins.nm
+# RUN: grep -q '__lesf2' %t-builtins.nm
+# RUN: grep -q '__gesf2' %t-builtins.nm
+# RUN: grep -q '__unordsf2' %t-builtins.nm
+# RUN: grep -q '__ledf2' %t-builtins.nm
+# RUN: grep -q '__gedf2' %t-builtins.nm
+# RUN: grep -q '__unorddf2' %t-builtins.nm
 # RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
 # RUN:   -S -emit-llvm %S/../../../utils/mac68k/bitops.c -o %t-bitops.ll
 # RUN: not grep -E '@llvm\.(ctlz|cttz|ctpop|bswap)' %t-bitops.ll
@@ -54,3 +64,6 @@
 # RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
 # RUN:   -S -emit-llvm %S/../../../utils/mac68k/fpconv.c -o %t-fpconv.ll
 # RUN: not grep -E 'sitofp|uitofp|fptosi|fptoui|fpext|fptrunc' %t-fpconv.ll
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/fpcompare.c -o %t-fpcompare.ll
+# RUN: not grep -E 'f(add|sub|mul|div|rem|cmp)' %t-fpcompare.ll
