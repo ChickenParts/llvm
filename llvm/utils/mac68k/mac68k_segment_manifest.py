@@ -26,6 +26,18 @@ _MANIFEST_VERSION = 1
 _RESIDENT_STUB_SECTION = ".text.mac68k.jumptable"
 _IMPORT_STUB_SECTION = ".text.mac68k.imports"
 _SYMBOL_RE = re.compile(r"[A-Za-z_.$][A-Za-z0-9_.$]*\Z")
+_FORBIDDEN_LINK_INPUTS = {
+    "-o",
+    "--output",
+    "-r",
+    "--relocatable",
+    "-shared",
+    "--shared",
+    "-pie",
+    "--pie",
+    "-T",
+    "--script",
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -69,6 +81,7 @@ class SegmentSpec:
     exports: tuple[SegmentExport, ...]
     attributes: int = 0
     imports: tuple[SegmentImport, ...] = ()
+    inputs: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not 2 <= self.segment_id <= 0x7FFF:
@@ -101,6 +114,29 @@ class SegmentSpec:
                 f"segment {self.segment_id} uses symbols as both exports and "
                 f"imports: {names}"
             )
+
+        for value in self.inputs:
+            if not value or "\0" in value:
+                raise PackError(
+                    f"segment {self.segment_id} has an invalid linker input"
+                )
+            spelling = value.split("=", 1)[0]
+            if (
+                spelling in _FORBIDDEN_LINK_INPUTS
+                or (value.startswith("-o") and value != "-o")
+                or (value.startswith("-T") and value != "-T")
+            ):
+                raise PackError(
+                    f"segment {self.segment_id} linker input {value!r} "
+                    "would override the managed segment link"
+                )
+            if (
+                not value.startswith(("-", "@"))
+                and pathlib.Path(value) == self.elf_path
+            ):
+                raise PackError(
+                    f"segment {self.segment_id} uses its output ELF as an input"
+                )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -227,6 +263,40 @@ def _parse_import(value: object, *, segment_id: int) -> SegmentImport:
     return SegmentImport(name, symbol)
 
 
+def _resolve_link_input(value: str, base: pathlib.Path) -> str:
+    """Resolve path-bearing LLD inputs relative to the manifest directory."""
+
+    if not value or "\0" in value:
+        raise PackError("segment linker inputs must be non-empty strings")
+
+    if value.startswith("@") and len(value) > 1:
+        response = pathlib.Path(value[1:])
+        if not response.is_absolute():
+            response = base / response
+        return "@" + str(response.resolve())
+
+    if value.startswith("-L") and len(value) > 2:
+        directory = pathlib.Path(value[2:])
+        if not directory.is_absolute():
+            directory = base / directory
+        return "-L" + str(directory.resolve())
+
+    prefix = "--library-path="
+    if value.startswith(prefix):
+        directory = pathlib.Path(value[len(prefix) :])
+        if not directory.is_absolute():
+            directory = base / directory
+        return prefix + str(directory.resolve())
+
+    if value.startswith("-"):
+        return value
+
+    path = pathlib.Path(value)
+    if not path.is_absolute():
+        path = base / path
+    return str(path.resolve())
+
+
 def load_manifest(path: pathlib.Path) -> SegmentManifest:
     """Load and strictly validate a versioned segment JSON manifest."""
 
@@ -271,6 +341,7 @@ def load_manifest(path: pathlib.Path) -> SegmentManifest:
             "elf",
             "exports",
             "imports",
+            "inputs",
             "attributes",
         }
         if unknown:
@@ -307,6 +378,18 @@ def load_manifest(path: pathlib.Path) -> SegmentManifest:
                 item.get("imports", []), f"segment {segment_id} imports"
             )
         )
+        raw_inputs = _expect_list(
+            item.get("inputs", []), f"segment {segment_id} inputs"
+        )
+        if not all(isinstance(value, str) for value in raw_inputs):
+            raise PackError(
+                f"segment {segment_id} inputs must contain only strings"
+            )
+        inputs = tuple(
+            _resolve_link_input(value, path.parent)
+            for value in raw_inputs
+        )
+
         elf_path = pathlib.Path(elf_name)
         if not elf_path.is_absolute():
             elf_path = path.parent / elf_path
@@ -317,6 +400,7 @@ def load_manifest(path: pathlib.Path) -> SegmentManifest:
                 exports=exports,
                 attributes=attributes,
                 imports=imports,
+                inputs=inputs,
             )
         )
 
