@@ -6,17 +6,18 @@ release baseline to the original Pentium and Pentium MMX.
 
 ## CPU spellings
 
-The backend and MC layer accept `i586`, `pentium`, `80586`, `pentium-mmx`, and
-`pentium_mmx`. Until Clang's IA-16 frontend accepts the two MMX CPU spellings
-directly, invoke the compiler as:
+Clang, LLVM CodeGen, and MC accept `i586`, `pentium`, `80586`,
+`pentium-mmx`, and `pentium_mmx`. Selecting `pentium-mmx` or `pentium_mmx`
+enables the original MMX feature set directly:
 
 ```text
--mcpu=80586 -mmmx
+-mcpu=pentium-mmx
 ```
 
-The expanded matrix runner translates only its `pentium-mmx` compiler cell to
-that pair. It leaves the CPU spelling intact for `llvm-mc`, so the assembly
-audit still proves the declared MMX floor.
+Scalar Pentium remains available as `-mcpu=80586` or `-mcpu=pentium`.
+`-mcpu=80586 -mmmx` remains an explicit feature-selection equivalent, but the
+expanded matrix no longer rewrites the declared CPU. Compiler, CodeGen, and
+assembly-audit evidence therefore retain the exact Pentium-MMX identity.
 
 ## Current MMX contract
 
@@ -40,8 +41,18 @@ registers. Both Intel `_mm_*` and historical `_m_*` spellings are available.
 The IA-16 `__m64` type uses two-byte ABI alignment, matching the target data
 layout. The implementation deliberately uses MMX memory operands and `%mm0`
 rather than `MOVD` through a 32-bit general register, so it remains compatible
-with the backend's split-`i32` design. Compile with `-mcpu=80586 -mmmx` until the
-native `pentium-mmx` Clang spelling lands.
+with the backend's split-`i32` design. Per-function `target("mmx")` also enables
+the `y` and `Ym` inline-assembly constraints without changing the translation
+unit's default scalar Pentium floor.
+
+## Atomic boundary
+
+The frontend's lock-free contract follows the available instruction set.
+Processors before 80486 do not claim always-lock-free byte or word C atomics,
+because the complete operation set requires `XADD` and `CMPXCHG`. From 80486
+through Pentium MMX, aligned 8- and 16-bit atomics are advertised as lock-free.
+Ordinary 32- and 64-bit atomics remain library-backed because IA-16 keeps
+ordinary `i32` and `i64` split across 16-bit registers.
 
 ## Dogfood matrix
 
@@ -60,12 +71,12 @@ Its default Cartesian product contains 2,520 cells:
 - ELF and OMF;
 - hardware and soft-float modes.
 
-The Pentium-MMX hardware-floating-point cells enable `-mmmx` and the
-freestanding matrix corpus emits a real `MOVQ`/`PADDW`/`MOVQ`/`EMMS` sequence.
-Soft-float cells retain the Pentium-MMX CPU floor but do not force MMX use,
-matching the backend policy that disables the MMX register class under
-`-msoft-float`. Every emitted assembly file is still reparsed by `llvm-mc` at
-the exact CPU floor.
+The Pentium-MMX hardware-floating-point cells define
+`IA16_MATRIX_USE_MMX=1`, and the freestanding matrix corpus emits a real
+`MOVQ`/`PADDW`/`MOVQ`/`EMMS` sequence. Soft-float cells retain the
+Pentium-MMX CPU floor but do not force MMX use, matching the backend policy that
+disables the MMX register class under `-msoft-float`. Every emitted assembly
+file is reparsed by `llvm-mc` at the exact CPU floor.
 
 The matching combined runner is:
 
@@ -79,5 +90,5 @@ python3 llvm/utils/ia16/run-retro-release-acceptance.py \
 ```
 
 This extended runner supplements the existing 1,800-cell 8086–80486 release
-contract. It is intended for development and dogfooding while Pentium/MMX
-frontend integration is completed.
+contract. It is intended for development and dogfooding of the strengthened
+retro X86 toolchain.
