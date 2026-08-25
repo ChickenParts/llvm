@@ -15,6 +15,7 @@
 #include "clang/Basic/Diagnostic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/TargetParser/M68kTargetParser.h"
 #include "llvm/TargetParser/TargetParser.h"
 #include <cstdint>
 #include <cstring>
@@ -38,12 +39,24 @@ static bool isClassicMacOSTarget(const llvm::Triple &Triple) {
 M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
                                const TargetOptions &Opts)
     : TargetInfo(Triple), TargetOpts(Opts) {
-  resetDataLayout();
-
   SizeType = UnsignedInt;
   PtrDiffType = SignedInt;
   IntPtrType = SignedInt;
-  IntAlign = LongAlign = PointerAlign = 16;
+
+  // M68k permits every multi-byte scalar on a word boundary. The previous
+  // TargetInfo changed only int, long, and pointer alignment after computing
+  // the LLVM data layout, leaving long long, floating-point values, records,
+  // and IR disagreeing with one another. Keep the complete frontend model in
+  // lockstep with the backend data layout.
+  IntAlign = LongAlign = LongLongAlign = 16;
+  Int128Align = 16;
+  FloatAlign = DoubleAlign = LongDoubleAlign = 16;
+  Float128Align = Ibm128Align = 16;
+  PointerAlign = 16;
+  SuitableAlign = 16;
+  DefaultAlignForAttributeAligned = 16;
+
+  resetDataLayout(llvm::getM68kDataLayout());
 }
 
 bool M68kTargetInfo::setCPU(const std::string &Name) {
@@ -176,7 +189,7 @@ bool M68kTargetInfo::validateAsmConstraint(
     case '0': // constant integer 0
       info.setRequiresImmediate(0);
       return true;
-    case 'i': // constant integer
+    case 'i': // integer constant
     case 'j': // integer constant that doesn't fit in 16 bits
       info.setRequiresImmediate();
       return true;
