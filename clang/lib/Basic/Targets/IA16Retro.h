@@ -12,6 +12,7 @@
 #include "X86.h"
 #include "clang/Basic/MacroBuilder.h"
 #include "llvm/ADT/StringSwitch.h"
+#include <optional>
 
 namespace clang {
 namespace targets {
@@ -66,6 +67,23 @@ public:
   bool supportsCpuIs() const override { return false; }
   bool supportsCpuInit() const override { return false; }
 
+  // The shared X86 cache metadata switch predates the IA-16 CPU kinds and
+  // reaches llvm_unreachable for the cacheless pre-386 floors. Their optional
+  // external caches had no architectural line-size contract, so report unknown
+  // rather than manufacturing target metadata.
+  std::optional<unsigned> getCPUCacheLineSize() const override {
+    switch (CPU) {
+    case llvm::X86::CK_8086:
+    case llvm::X86::CK_80186:
+    case llvm::X86::CK_80286:
+    case llvm::X86::CK_V20:
+    case llvm::X86::CK_V30:
+      return std::nullopt;
+    default:
+      return X86TargetInfo::getCPUCacheLineSize();
+    }
+  }
+
   bool isValidCPUName(StringRef Name) const override {
     return llvm::StringSwitch<bool>(normalizeCPUName(Name))
         .Cases("8086", "80186", "80286", true)
@@ -103,9 +121,9 @@ public:
   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
                            StringRef Constraint,
                            unsigned Size) const override {
-    // "y" and its "Ym" synonym select an MMX register.  Consult the feature
-    // map supplied for this particular function so target("mmx") works even
-    // when the translation unit's default CPU is scalar Pentium.
+    // "y" and its "Ym" synonym select an MMX register. Consult the feature map
+    // supplied for this particular function so target("mmx") works even when
+    // the translation unit's default CPU is scalar Pentium.
     if (Constraint == "y" || Constraint == "Ym")
       return FeatureMap.lookup("mmx") && Size <= 64;
     return IA16TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
@@ -116,13 +134,13 @@ public:
     IA16TargetInfo::getTargetDefines(Opts, Builder);
 
     // IA16TargetInfo historically used __8086__ as an architecture-family
-    // marker.  __ia16__ and __IA16__ carry that meaning; __8086__ is a CPU
-    // claim and must disappear as soon as a later processor is selected.
+    // marker. __ia16__ and __IA16__ carry that meaning; __8086__ is a CPU claim
+    // and must disappear as soon as a later processor is selected.
     if (CPU != llvm::X86::CK_8086)
       Builder.undefineMacro("__8086__");
 
     // The generic 32-bit X86 frontend defines i386 and FS/GS spellings for
-    // every non-x86_64 target.  They are false for the actual
+    // every non-x86_64 target. They are false for the actual
     // 8086/186/286/V20/V30 floors and can select incompatible source code.
     if (CPU < llvm::X86::CK_i386) {
       Builder.undefineMacro("i386");
@@ -135,7 +153,7 @@ public:
     }
 
     // Generic X86 advertises 32- and 64-bit sync CAS from the architectural
-    // CPU alone.  IA-16 keeps ordinary i32 illegal and currently promises only
+    // CPU alone. IA-16 keeps ordinary i32 illegal and currently promises only
     // byte/word lock-free operations from 486 onward.
     Builder.undefineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_4");
     Builder.undefineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_8");
