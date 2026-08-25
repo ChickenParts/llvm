@@ -15,6 +15,7 @@
 #include "clang/Basic/Diagnostic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/TargetParser/M68kTargetParser.h"
 #include "llvm/TargetParser/TargetParser.h"
 #include <cstdint>
 #include <cstring>
@@ -77,7 +78,10 @@ void M68kTargetInfo::setAlignmentsForABI() {
   // getABI() straight to computeM68kDataLayout(), so they are driven from this
   // one string rather than being two constants that must be kept in sync.
   unsigned Align = ABI == "align-int" ? 32 : 16;
-  IntAlign = LongAlign = PointerAlign = Align;
+  IntAlign = LongAlign = LongLongAlign = Int128Align = Align;
+  FloatAlign = DoubleAlign = LongDoubleAlign = Align;
+  Float128Align = Ibm128Align = PointerAlign = Align;
+  SuitableAlign = DefaultAlignForAttributeAligned = Align;
   resetDataLayout();
 }
 
@@ -236,7 +240,7 @@ bool M68kTargetInfo::validateAsmConstraint(
     case '0': // constant integer 0
       info.setRequiresImmediate(0);
       return true;
-    case 'i': // constant integer
+    case 'i': // integer constant
     case 'j': // integer constant that doesn't fit in 16 bits
       info.setRequiresImmediate();
       return true;
