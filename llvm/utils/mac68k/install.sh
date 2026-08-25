@@ -23,6 +23,7 @@ for file in \
   cxxabi.c \
   int64.c \
   bitops.c \
+  fpconv.c \
   overflow.c \
   mac68k.ld \
   mac68k-segment.ld \
