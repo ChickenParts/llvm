@@ -50,11 +50,13 @@ MacBinary III is the default. AppleDouble is intentionally a standalone packer
 output because it writes a data path and a sibling `._name` header rather than
 one linker output path.
 
-Application resources are repeatable final-link inputs:
+Application resources are repeatable final-link inputs. Source and prebuilt
+forks may be mixed:
 
 ```sh
 clang --target=m68k-apple-classic \
-  -Wl,--mac68k-input-resource-fork,Menus.rsrc \
+  -Wl,--mac68k-input-resource-source,Menus.r \
+  -Wl,--mac68k-input-resource-source,Strings.r \
   -Wl,--mac68k-input-resource-fork,Icons.rsrc \
   hello.c -o Hello.bin
 ```
@@ -68,7 +70,8 @@ Useful output controls include:
 --mac68k-name NAME
 --mac68k-creator FOURCC
 --mac68k-format {macbinary,macbinary2,applesingle,resource-fork}
---mac68k-input-resource-fork PATH   (repeatable)
+--mac68k-input-resource-source PATH (repeatable; compile raw-data source)
+--mac68k-input-resource-fork PATH   (repeatable; merge a raw fork)
 --mac68k-resource-fork PATH         (retain the final raw resource fork)
 --mac68k-emit-elf PATH              (retain the resident ELF/DWARF sidecar)
 --mac68k-segment-manifest PATH      (enable explicit near-model CODE segments)
@@ -79,8 +82,10 @@ Useful output controls include:
 --mac68k-print-commands
 ```
 
-`--mac68k-segment-manifest` is incompatible with `-r` and `--relocatable`,
-because an ELF partial link has no classic resource-packaging stage.
+`--mac68k-segment-manifest` and
+`--mac68k-input-resource-source` are incompatible with `-r` and
+`--relocatable`, because an ELF partial link has no classic resource-packaging
+stage.
 
 ## Explicit near-model CODE segments
 
@@ -147,12 +152,15 @@ compatibility is an optional importer rather than the target's primary format.
 
 `mac68k-link` is the linker-compatible final-link frontend used by native Clang.
 It accepts ELF objects, `llvm-ar` archives, GNU-style linker inputs, response
-files, resource forks, and an optional segment manifest. It selects or builds
-the bundled runtime, invokes LLD, packages the result, and verifies the emitted
-application.
+files, resource source, resource forks, and an optional segment manifest. It
+selects or builds the bundled runtime, invokes LLD, packages the result, and
+verifies the emitted application.
 
 ```sh
-mac68k-link --mac68k-name Hello -o Hello.bin -- hello.o
+mac68k-link \
+  --mac68k-input-resource-source Resources.r \
+  --mac68k-name Hello -o Hello.bin -- hello.o
+
 mac68k-link \
   --mac68k-segment-manifest segments.json \
   --mac68k-emit-elf Hello.elf \
@@ -170,6 +178,20 @@ MAC68K_LD_LLD
 MAC68K_RUNTIME_DIR
 ```
 
+## `llvm-mac68k-rez`
+
+The clean-room resource compiler provides a deterministic, lossless raw-data
+language for arbitrary classic resources:
+
+```sh
+llvm-mac68k-rez compile Resources.r More.r -o Resources.rsrc
+llvm-mac68k-rez decompile Resources.rsrc -o Resources.canonical.r
+```
+
+The compiler preserves all payload bytes, signed IDs, names, and resource
+attribute bits. See `RESOURCES.md` for syntax, escaping, comments, canonical
+output, and the boundary between the raw-data layer and future typed templates.
+
 ## `llvm-mac68k-segment`
 
 The segment tool exposes the individual multi-`CODE` stages:
@@ -186,14 +208,19 @@ llvm-mac68k-segment imports segments.json \
 llvm-mac68k-segment link segments.json \
   --segment 2 -- extension.o
 
-# Low-level repack for manifests without resident_exports.
-llvm-mac68k-segment pack Base.bin segments.json -o Application.bin
+# Repack a retained single-segment application.
+llvm-mac68k-segment pack \
+  Base.bin segments.json \
+  --resident-elf Base.elf \
+  -o Application.bin
 
 llvm-mac68k-segment verify Application.bin
 ```
 
-The normal Clang final link is preferred. Low-level `pack` cannot resolve
-`resident_exports` because it has no resident ELF symbol table.
+The normal Clang final link is preferred. Low-level `pack` can resolve
+`resident_exports` when supplied the exact retained resident ELF; the repacker
+checks its image bytes, entry point, and rebase set against packaged `CODE 0`
+and `CODE 1` before trusting symbol offsets.
 
 ## `llvm-mac68k-pack` and `llvm-mac68k-verify`
 
@@ -218,17 +245,3 @@ llvm-mac68k-verify App.as
 llvm-mac68k-verify App
 llvm-mac68k-verify ._App
 ```
-
-## Compatibility wrapper
-
-`mac68k-clang` remains a source-tree and compatibility frontend around the same
-single-resident-image pipeline. Native `clang --target=m68k-apple-classic` is
-the installed turnkey interface and is required for integrated segment
-manifests and resident symbol resolution.
-
-## Dependency boundary
-
-Everything target-specific is in this LLVM tree. The installed host tools still
-require Python 3 at link and packaging time. Replacing those Python frontends
-with native LLVM C++ tools is the remaining step toward a toolchain whose host
-runtime dependency set is only LLVM, Clang, and LLD.
