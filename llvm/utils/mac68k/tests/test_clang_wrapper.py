@@ -39,6 +39,7 @@ class ClangWrapperTests(unittest.TestCase):
             "int64.c",
             "bitops.c",
             "fpconv.c",
+            "fpcompare.c",
             "overflow.c",
             "mac68k.ld",
             "mac68k_applesingle.py",
@@ -80,9 +81,9 @@ class ClangWrapperTests(unittest.TestCase):
                     wrapper._runtime_dir(ROOT / "mac68k-clang"),
                     runtime,
                 )
-                (runtime / "fpconv.c").unlink()
+                (runtime / "fpcompare.c").unlink()
                 with self.assertRaisesRegex(
-                    wrapper.DriverError, "fpconv.c"
+                    wrapper.DriverError, "fpcompare.c"
                 ):
                     wrapper._runtime_dir(ROOT / "mac68k-clang")
 
