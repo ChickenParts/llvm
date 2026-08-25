@@ -31,6 +31,7 @@ _ATTRIBUTE_BITS = {
     "changed": 0x02,
 }
 _ATTRIBUTE_ORDER = tuple(_ATTRIBUTE_BITS)
+_IDENTIFIER_EXTRA = frozenset("_.$")
 _PUNCTUATION = frozenset("(){};,=")
 _HEX_DIGITS = frozenset(string.hexdigits)
 
@@ -122,16 +123,21 @@ class _Lexer:
 
     def _read_identifier(self) -> str:
         start = self.index
-        while self._peek().isalnum() or self._peek() in "_.$":
+        while True:
+            character = self._peek()
+            if not character or not (
+                character.isalnum() or character in _IDENTIFIER_EXTRA
+            ):
+                break
             self._advance()
         return self.text[start : self.index]
 
     def _read_integer(self) -> int:
         start = self.index
-        if self._peek() in "+-":
+        if self._peek() in ("+", "-"):
             self._advance()
 
-        if self._peek() == "0" and self._peek(1) in "xX":
+        if self._peek() == "0" and self._peek(1) in ("x", "X"):
             self._advance()
             self._advance()
             digits = self.index
@@ -285,7 +291,7 @@ class _Lexer:
             character in "+-" and self._peek(1).isdigit()
         ):
             return _Token("integer", self._read_integer(), line, column)
-        if character.isalpha() or character in "_.$":
+        if character.isalpha() or character in _IDENTIFIER_EXTRA:
             return _Token(
                 "identifier", self._read_identifier(), line, column
             )
