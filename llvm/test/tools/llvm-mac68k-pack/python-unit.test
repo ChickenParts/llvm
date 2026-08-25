@@ -11,6 +11,7 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_rez.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_applesingle.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_appledouble.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_binhex.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_resources.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segments.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_verify_dispatch.py
