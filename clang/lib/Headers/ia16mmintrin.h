@@ -53,28 +53,22 @@ typedef union {
 #define __IA16_MMX_FN_ATTRS                                                   \
   __attribute__((__always_inline__, __nodebug__, __target__("mmx")))
 
+/* Keep the MMX operations visible to LLVM's register allocator.  The tied
+ * read/write operand models the architectural two-operand instruction while
+ * allowing any MM0-MM7 register; unlike the original fixed-MM0 memory bridge,
+ * this does not force a stack round trip around every packed operation. */
 #define __IA16_MMX_BINARY(__name, __opcode)                                   \
   static __inline__ __m64 __IA16_MMX_FN_ATTRS __name(__m64 __left,            \
                                                       __m64 __right) {          \
-    __m64 __result;                                                            \
-    __asm__("movq %1, %%mm0\n\t" __opcode " %2, %%mm0\n\t"                 \
-            "movq %%mm0, %0"                                                 \
-            : "=m"(__result)                                                  \
-            : "m"(__left), "m"(__right)                                     \
-            : "mm0");                                                        \
-    return __result;                                                           \
+    __asm__(__opcode " %1, %0" : "+y"(__left) : "y"(__right));              \
+    return __left;                                                             \
   }
 
 #define __IA16_MMX_SHIFT(__name, __opcode)                                    \
   static __inline__ __m64 __IA16_MMX_FN_ATTRS __name(__m64 __value,           \
                                                       __m64 __count) {          \
-    __m64 __result;                                                            \
-    __asm__("movq %1, %%mm0\n\t" __opcode " %2, %%mm0\n\t"                 \
-            "movq %%mm0, %0"                                                 \
-            : "=m"(__result)                                                  \
-            : "m"(__value), "m"(__count)                                    \
-            : "mm0");                                                        \
-    return __result;                                                           \
+    __asm__(__opcode " %1, %0" : "+y"(__value) : "y"(__count));             \
+    return __value;                                                            \
   }
 
 static __inline__ void __IA16_MMX_FN_ATTRS _mm_empty(void) {
