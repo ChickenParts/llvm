@@ -41,9 +41,11 @@ class ClangWrapperTests(unittest.TestCase):
             "fpconv.c",
             "fpcompare.c",
             "softfloat.c",
+            "softdouble.c",
             "overflow.c",
             "mac68k.ld",
             "mac68k_applesingle.py",
+            "mac68k_binhex.py",
             "mac68k_resources.py",
             "mac68k_rez.py",
             "llvm_mac68k_pack.py",
@@ -156,17 +158,20 @@ class ClangWrapperTests(unittest.TestCase):
                     0,
                 )
 
-        self.assertEqual(len(commands), 5)
+        self.assertEqual(len(commands), 6)
         self.assertEqual(commands[0][commands[0].index("-c") + 1],
                          str(runtime / "cxxabi.c"))
         self.assertEqual(commands[1][commands[1].index("-c") + 1],
                          str(runtime / "softfloat.c"))
+        self.assertEqual(commands[2][commands[2].index("-c") + 1],
+                         str(runtime / "softdouble.c"))
 
-        link_command = commands[2]
+        link_command = commands[3]
         self.assertTrue(any(value.endswith("cxxabi.o") for value in link_command))
         self.assertTrue(any(value.endswith("softfloat.o") for value in link_command))
+        self.assertTrue(any(value.endswith("softdouble.o") for value in link_command))
 
-        rez_command = commands[3]
+        rez_command = commands[4]
         self.assertEqual(rez_command[0], sys.executable)
         self.assertEqual(
             rez_command[1], str(runtime / "mac68k_rez.py")
@@ -174,7 +179,7 @@ class ClangWrapperTests(unittest.TestCase):
         self.assertEqual(rez_command[2:5], ["compile", "One.r", "Two.r"])
         self.assertEqual(rez_command[-2], "-o")
 
-        pack_command = commands[4]
+        pack_command = commands[5]
         self.assertEqual(
             pack_command[1], str(runtime / "llvm_mac68k_pack.py")
         )
