@@ -1,0 +1,2 @@
+# RUN: %python %S/../../../utils/mac68k/tests/test_dc42.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_image.py

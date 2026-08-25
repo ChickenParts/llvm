@@ -14,7 +14,12 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 runtime_dir="$prefix/lib/llvm/mac68k"
 bin_dir="$prefix/bin"
 
-mkdir -p "$runtime_dir/include" "$runtime_dir/tests" "$bin_dir"
+mkdir -p \
+  "$runtime_dir/include" \
+  "$runtime_dir/tests" \
+  "$runtime_dir/api" \
+  "$runtime_dir/third_party" \
+  "$bin_dir"
 
 for file in \
   crt0.s \
@@ -35,6 +40,9 @@ for file in \
   mac68k_applesingle.py \
   mac68k_appledouble.py \
   mac68k_binhex.py \
+  mac68k_api.py \
+  mac68k_dc42.py \
+  mac68k_image.py \
   mac68k_resources.py \
   mac68k_rez.py \
   llvm_mac68k_pack.py \
@@ -48,10 +56,14 @@ for file in \
   mac68k_segment_code.py \
   mac68k_segment_container.py \
   mac68k-clang \
+  llvm-mac68k-api \
+  llvm-mac68k-image \
   llvm-mac68k-rez \
   llvm-mac68k-segment \
+  API_REFERENCE.md \
   DRIVER.md \
   FORMATS.md \
+  IMAGES.md \
   INSTALL.md \
   README.md \
   RESOURCES.md \
@@ -63,6 +75,9 @@ done
 for file in "$script_dir"/include/*.h; do
   install -m 0644 "$file" "$runtime_dir/include/$(basename "$file")"
 done
+
+cp -R "$script_dir/api/." "$runtime_dir/api/"
+cp -R "$script_dir/third_party/." "$runtime_dir/third_party/"
 
 cat >"$bin_dir/mac68k-clang" <<EOF
 #!/bin/sh
@@ -78,6 +93,20 @@ export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
 exec python3 '$runtime_dir/mac68k_link.py' "\$@"
 EOF
 chmod 0755 "$bin_dir/mac68k-link"
+
+cat >"$bin_dir/llvm-mac68k-api" <<EOF
+#!/bin/sh
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_api.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-api"
+
+cat >"$bin_dir/llvm-mac68k-image" <<EOF
+#!/bin/sh
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_image.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-image"
 
 cat >"$bin_dir/llvm-mac68k-pack" <<EOF
 #!/bin/sh

@@ -30,6 +30,9 @@ set(mac68k_runtime_files
   mac68k_applesingle.py
   mac68k_appledouble.py
   mac68k_binhex.py
+  mac68k_api.py
+  mac68k_dc42.py
+  mac68k_image.py
   mac68k_resources.py
   mac68k_rez.py
   llvm_mac68k_pack.py
@@ -42,8 +45,10 @@ set(mac68k_runtime_files
   mac68k_segment_elf.py
   mac68k_segment_code.py
   mac68k_segment_container.py
+  API_REFERENCE.md
   DRIVER.md
   FORMATS.md
+  IMAGES.md
   INSTALL.md
   README.md
   RESOURCES.md
@@ -52,6 +57,8 @@ set(mac68k_runtime_files
 
 set(mac68k_programs
   mac68k-clang
+  llvm-mac68k-api
+  llvm-mac68k-image
   llvm-mac68k-pack
   llvm-mac68k-rez
   llvm-mac68k-verify
@@ -176,6 +183,16 @@ install(
   COMPONENT mac68k-toolchain
   FILES_MATCHING PATTERN "*.h")
 
+install(
+  DIRECTORY api/
+  DESTINATION "${mac68k_runtime_install_dir}/api"
+  COMPONENT mac68k-toolchain)
+
+install(
+  DIRECTORY third_party/
+  DESTINATION "${mac68k_runtime_install_dir}/third_party"
+  COMPONENT mac68k-toolchain)
+
 # Keep the source-tree entry points with the runtime payload. The native Clang
 # driver invokes mac68k_link.py directly and therefore has no PATH dependency.
 install(
@@ -187,6 +204,20 @@ install(
 # directory. They locate the runtime through the installed Clang resource path
 # rather than baking CMAKE_INSTALL_PREFIX into the scripts.
 set(MAC68K_RUNTIME_INSTALL_DIR "${mac68k_runtime_install_dir}")
+
+set(MAC68K_TOOL_MODULE "mac68k_api")
+set(MAC68K_TOOL_NAME "llvm-mac68k-api")
+configure_file(
+  mac68k-tool-launcher.py.in
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-api"
+  @ONLY)
+
+set(MAC68K_TOOL_MODULE "mac68k_image")
+set(MAC68K_TOOL_NAME "llvm-mac68k-image")
+configure_file(
+  mac68k-tool-launcher.py.in
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-image"
+  @ONLY)
 
 set(MAC68K_TOOL_MODULE "llvm_mac68k_pack")
 set(MAC68K_TOOL_NAME "llvm-mac68k-pack")
@@ -224,6 +255,8 @@ configure_file(
   @ONLY)
 
 set(mac68k_generated_programs
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-api"
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-image"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-rez"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-verify"
