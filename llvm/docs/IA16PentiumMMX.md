@@ -26,24 +26,30 @@ intrinsics and inline assembly. The initial IA-16 coverage deliberately uses
 memory-to-MMX, packed arithmetic, MMX-to-memory, and `EMMS`; it does not depend
 on unavailable 32-bit general registers for `MOVD` transfers.
 
-The stock `mmintrin.h` remains oriented around modern 32- and 64-bit X86 and
-routes many classic names through SSE2. IA-16 instead exposes its native MMX
-surface through `<x86intrin.h>`.
+Both `<mmintrin.h>` and `<x86intrin.h>` select the same IA-16-native MMX
+implementation. The ordinary i386/x86-64 `mmintrin.h` remains unchanged behind
+the target dispatcher; it is not parsed on IA-16 and therefore cannot route
+classic MMX names through SSE2 instructions or impose eight-byte `__m64`
+alignment.
 
 ## Public intrinsic header
 
-`<x86intrin.h>` has a dedicated IA-16 path when `__MMX__` is enabled. It
-provides the classic MMX constructors, conversions, packed arithmetic,
-saturating arithmetic, pack/unpack, multiply, bitwise, compare, shift, and
-`EMMS` interfaces without including SSE/SSE2 headers or assuming 32-bit general
-registers. Both Intel `_mm_*` and historical `_m_*` spellings are available.
+The IA-16 MMX surface provides the classic constructors, conversions, packed
+arithmetic, saturating arithmetic, pack/unpack, multiply, bitwise, compare,
+shift, and `EMMS` interfaces without including SSE/SSE2 headers or assuming
+32-bit general registers. Both Intel `_mm_*` and historical `_m_*` spellings are
+available.
 
-The IA-16 `__m64` type uses two-byte ABI alignment, matching the target data
-layout. The implementation deliberately uses MMX memory operands and `%mm0`
-rather than `MOVD` through a 32-bit general register, so it remains compatible
-with the backend's split-`i32` design. Per-function `target("mmx")` also enables
-the `y` and `Ym` inline-assembly constraints without changing the translation
-unit's default scalar Pentium floor.
+The IA-16 `__m64` type and its internal lane aliases use two-byte ABI alignment,
+matching the target data layout. The implementation deliberately uses MMX memory
+operands and `%mm0` rather than `MOVD` through a 32-bit general register, so it
+remains compatible with the backend's split-`i32` design.
+
+The headers remain available when the translation unit's default CPU is scalar
+Pentium or even an earlier IA-16 floor. A function-local `target("mmx")`
+attribute can therefore enable MMX intrinsics and the `y`/`Ym` inline-assembly
+constraints without requiring global `-mmmx`. Actual MMX instructions still
+pass through the final Pentium-MMX opcode-floor check.
 
 ## Atomic boundary
 
