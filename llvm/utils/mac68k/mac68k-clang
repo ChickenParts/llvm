@@ -53,9 +53,14 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "crt0.s",
         result / "runtime.s",
         result / "cxxabi.c",
+        result / "int64.c",
+        result / "bitops.c",
+        result / "fpconv.c",
+        result / "overflow.c",
         result / "mac68k.ld",
         result / "mac68k_applesingle.py",
         result / "mac68k_resources.py",
+        result / "mac68k_rez.py",
         result / "llvm_mac68k_pack.py",
         result / "mac68k_verify.py",
         result / "include" / "MacTypes.h",
@@ -75,6 +80,12 @@ def _split_wrapper_args(argv: Sequence[str]) -> tuple[argparse.Namespace, list[s
         "--mac68k-format",
         choices=("macbinary", "macbinary2", "applesingle", "resource-fork"),
         default="macbinary",
+    )
+    parser.add_argument(
+        "--mac68k-input-resource-source",
+        action="append",
+        default=[],
+        metavar="PATH",
     )
     parser.add_argument(
         "--mac68k-input-resource-fork",
@@ -161,6 +172,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "  --mac68k-name NAME\n"
             "  --mac68k-creator FOURCC\n"
             "  --mac68k-format {macbinary,macbinary2,applesingle,resource-fork}\n"
+            "  --mac68k-input-resource-source PATH (repeatable)\n"
             "  --mac68k-input-resource-fork PATH (repeatable)\n"
             "  --mac68k-resource-fork PATH\n"
             "  --mac68k-emit-elf PATH\n"
@@ -198,6 +210,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
 
     if _is_compile_only(user_args):
+        if options.mac68k_input_resource_source:
+            raise DriverError(
+                "--mac68k-input-resource-source is a final-link option"
+            )
         _run([*common, *user_args], echo=options.mac68k_print_commands)
         return 0
 
@@ -240,6 +256,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             elf_copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(elf_path, elf_copy)
 
+        compiled_source_fork: pathlib.Path | None = None
+        if options.mac68k_input_resource_source:
+            compiled_source_fork = temporary_path / "source-resources.rsrc"
+            _run(
+                [
+                    sys.executable,
+                    str(runtime / "mac68k_rez.py"),
+                    "compile",
+                    *options.mac68k_input_resource_source,
+                    "-o",
+                    str(compiled_source_fork),
+                ],
+                echo=options.mac68k_print_commands,
+            )
+
         pack_command = [
             sys.executable,
             str(runtime / "llvm_mac68k_pack.py"),
@@ -261,6 +292,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         ]
         for resource_fork in options.mac68k_input_resource_fork:
             pack_command.extend(("--input-resource-fork", resource_fork))
+        if compiled_source_fork is not None:
+            pack_command.extend(
+                ("--input-resource-fork", str(compiled_source_fork))
+            )
         if options.mac68k_resource_fork:
             pack_command.extend(("--resource-fork", options.mac68k_resource_fork))
         _run(pack_command, echo=options.mac68k_print_commands)
