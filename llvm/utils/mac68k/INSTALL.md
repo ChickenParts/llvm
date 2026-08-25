@@ -32,14 +32,15 @@ cmake --install build \
 
 The installed component includes:
 
-- `crt0.o`, the helper runtime, C++ lifetime support, and linker scripts;
+- `crt0.o`, `runtime.o`, `cxxabi.o`, `softfloat.o`, and `softdouble.o`, plus
+  linker scripts and auditable runtime sources;
 - clean-room Macintosh headers;
 - deterministic resource-source compilation plus resource-fork parsing and
   merging;
-- MacBinary II/III, AppleSingle, and AppleDouble serializers;
+- MacBinary II/III, AppleSingle, AppleDouble, and BinHex 4.0 serializers;
 - the native Clang final-link frontend;
 - the segment builder/repacker;
-- packers, unified verification, documentation, and examples.
+- packers, unified verification, and documentation.
 
 Relocatable command-line entry points are installed in `bin`:
 
@@ -60,6 +61,9 @@ clang --target=m68k-apple-classic hello.c -o Hello.bin
 clang --target=m68k-apple-classic \
   -Wl,--mac68k-format,applesingle \
   hello.c -o Hello.as
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-format,binhex \
+  hello.c -o Hello.hqx
 ```
 
 ## Explicit multi-CODE applications
@@ -131,6 +135,18 @@ llvm-mac68k-pack --format appledouble linked.elf -o Hello
 llvm-mac68k-verify Hello
 ```
 
+## BinHex
+
+BinHex 4.0 is available from both native Clang and the packer:
+
+```sh
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-format,binhex \
+  hello.c -o Hello.hqx
+
+llvm-mac68k-verify Hello.hqx
+```
+
 ## Source-tree development
 
 A build-tree Clang does not normally have the runtime installed beside its
@@ -168,7 +184,8 @@ llvm-mac68k-segment
 `mac68k-clang` remains a compatibility frontend for the single-resident-image
 pipeline. Native `clang --target=m68k-apple-classic` is the installed turnkey
 interface and is required for integrated segment manifests and resident symbol
-resolution.
+resolution. Both paths compile or select the same binary32 and binary64
+soft-float runtime objects.
 
 ## Host dependencies
 
