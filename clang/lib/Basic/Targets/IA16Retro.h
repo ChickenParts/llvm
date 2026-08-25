@@ -23,8 +23,6 @@ namespace targets {
 class LLVM_LIBRARY_VISIBILITY IA16RetroTargetInfo final
     : public IA16TargetInfo {
   static StringRef normalizeCPUName(StringRef Name) {
-    if (Name == "pentium_mmx")
-      return "pentium-mmx";
     return llvm::X86::canonicalizeIA16CPUName(Name);
   }
 
@@ -82,8 +80,11 @@ public:
   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
                            StringRef Constraint,
                            unsigned Size) const override {
-    if (Constraint == "y")
-      return hasFeature("mmx") && Size <= 64;
+    // "y" and its "Ym" synonym select an MMX register.  Consult the feature
+    // map supplied for this particular function so target("mmx") works even
+    // when the translation unit's default CPU is scalar Pentium.
+    if (Constraint == "y" || Constraint == "Ym")
+      return FeatureMap.lookup("mmx") && Size <= 64;
     return IA16TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
   }
 
@@ -91,13 +92,17 @@ public:
                         MacroBuilder &Builder) const override {
     IA16TargetInfo::getTargetDefines(Opts, Builder);
 
-    // The generic 32-bit X86 frontend defines i386 spellings for every
-    // non-x86_64 target.  They are false for the actual 8086/186/286/V20/V30
-    // floors and can select incompatible source and library code.
+    // The generic 32-bit X86 frontend defines i386 and FS/GS spellings for
+    // every non-x86_64 target.  They are false for the actual
+    // 8086/186/286/V20/V30 floors and can select incompatible source code.
     if (CPU < llvm::X86::CK_i386) {
       Builder.undefineMacro("i386");
       Builder.undefineMacro("__i386");
       Builder.undefineMacro("__i386__");
+      Builder.undefineMacro("__SEG_FS");
+      Builder.undefineMacro("__SEG_GS");
+      Builder.undefineMacro("__seg_fs");
+      Builder.undefineMacro("__seg_gs");
     }
 
     // Generic X86 advertises 32- and 64-bit sync CAS from the architectural
