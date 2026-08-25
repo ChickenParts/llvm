@@ -25,6 +25,7 @@ for file in \
   fpconv.c \
   fpcompare.c \
   softfloat.c \
+  softdouble.c \
   overflow.c \
   mac68k.ld \
   mac68k-segment.ld \
