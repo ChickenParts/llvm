@@ -15,14 +15,26 @@ RETRO_CPUS = (
     "80586",
     "pentium-mmx",
 )
+_PENTIUM_CPUS = frozenset(
+    ("80586", "i586", "pentium", "pentium-mmx", "pentium_mmx")
+)
 _MMX_CPUS = frozenset(("pentium-mmx", "pentium_mmx"))
+_SYSTEM_DOGFOOD_HEADER = Path(__file__).resolve().with_name(
+    "matrix-pentium-dogfood.h"
+)
 _MMX_DOGFOOD_HEADER = Path(__file__).resolve().with_name(
     "matrix-mmx-dogfood.h"
 )
 
 
+def _append_include(command: list[str], additions: list[str], header: Path) -> None:
+    value = str(header)
+    if value not in command:
+        additions.extend(("-include", value))
+
+
 def augment_clang_command(command: list[str]) -> None:
-    """Make Pentium-MMX hardware cells exercise headers and the native ABI."""
+    """Make Pentium cells exercise public system and MMX interfaces."""
     if not command:
         return
     executable = Path(command[0]).name.lower()
@@ -32,18 +44,19 @@ def augment_clang_command(command: list[str]) -> None:
     for index, argument in enumerate(command[1:], start=1):
         if not argument.startswith("-mcpu="):
             continue
-        if argument.partition("=")[2] not in _MMX_CPUS:
-            return
-        if "-msoft-float" in command:
+        cpu = argument.partition("=")[2]
+        if cpu not in _PENTIUM_CPUS:
             return
 
         additions: list[str] = []
-        if "-DIA16_MATRIX_USE_MMX=1" not in command:
-            additions.append("-DIA16_MATRIX_USE_MMX=1")
+        if "-DIA16_MATRIX_USE_PENTIUM=1" not in command:
+            additions.append("-DIA16_MATRIX_USE_PENTIUM=1")
+        _append_include(command, additions, _SYSTEM_DOGFOOD_HEADER)
 
-        header = str(_MMX_DOGFOOD_HEADER)
-        if header not in command:
-            additions.extend(("-include", header))
+        if cpu in _MMX_CPUS and "-msoft-float" not in command:
+            if "-DIA16_MATRIX_USE_MMX=1" not in command:
+                additions.append("-DIA16_MATRIX_USE_MMX=1")
+            _append_include(command, additions, _MMX_DOGFOOD_HEADER)
 
         command[index + 1 : index + 1] = additions
         return
@@ -74,10 +87,9 @@ _base.run_capture = _run_capture
 
 
 def main(argv: list[str] | None = None) -> int:
-    if not _MMX_DOGFOOD_HEADER.is_file():
-        raise FileNotFoundError(
-            f"Pentium-MMX dogfood header is missing: {_MMX_DOGFOOD_HEADER}"
-        )
+    for header in (_SYSTEM_DOGFOOD_HEADER, _MMX_DOGFOOD_HEADER):
+        if not header.is_file():
+            raise FileNotFoundError(f"retro dogfood header is missing: {header}")
     return _base.main(argv)
 
 
