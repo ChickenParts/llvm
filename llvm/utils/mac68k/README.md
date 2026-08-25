@@ -57,7 +57,7 @@ images, System software, and proprietary historical SDK snapshots.
 
 ## Output representations
 
-Normal Clang links emit one of four single-path representations. The installed
+Normal Clang links emit one of five single-path representations. The installed
 packer additionally emits AppleDouble pairs:
 
 | Format | Native Clang option | Packer option |
@@ -65,6 +65,7 @@ packer additionally emits AppleDouble pairs:
 | MacBinary III | default | `--format macbinary` |
 | MacBinary II | `-Wl,--mac68k-format,macbinary2` | `--format macbinary2` |
 | AppleSingle v2 | `-Wl,--mac68k-format,applesingle` | `--format applesingle` |
+| BinHex 4.0 | `-Wl,--mac68k-format,binhex` | `--format binhex` |
 | Raw resource fork | `-Wl,--mac68k-format,resource-fork` | `--format resource-fork` |
 | AppleDouble v2 | use the installed packer | `--format appledouble` |
 
@@ -75,15 +76,19 @@ clang --target=m68k-apple-classic \
   -Wl,--mac68k-format,applesingle \
   hello.c -o Hello.as
 
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-format,binhex \
+  hello.c -o Hello.hqx
+
 llvm-mac68k-pack \
   --format appledouble \
   linked.elf -o Linked
 # Produces Linked and ._Linked.
 ```
 
-`llvm-mac68k-verify` auto-detects MacBinary II/III, AppleSingle, raw resource
-forks, AppleDouble headers, and AppleDouble pairs. Set `SOURCE_DATE_EPOCH` for
-reproducible metadata output.
+`llvm-mac68k-verify` auto-detects MacBinary II/III, AppleSingle, BinHex 4.0,
+raw resource forks, AppleDouble headers, and AppleDouble pairs. Set
+`SOURCE_DATE_EPOCH` for reproducible metadata output.
 
 ## Objects, archives, and LTO
 
@@ -211,9 +216,9 @@ The current target includes:
   find-first-set, and byte swaps;
 - reporting signed multiply overflow plus trapping add, subtract, multiply,
   negate, and absolute-value helpers for 32- and 64-bit integers;
-- integer-only IEEE-754 binary32 addition, subtraction, multiplication,
-  division, and negation with round-to-nearest, ties-to-even, including signed
-  zero, subnormal, infinity, and quiet-NaN handling;
+- integer-only IEEE-754 binary32 and binary64 addition, subtraction,
+  multiplication, division, and negation with round-to-nearest, ties-to-even,
+  including signed zero, subnormal, infinity, and quiet-NaN handling;
 - integer-only IEEE-754 binary32/binary64 ordered and unordered comparisons;
 - integer-only IEEE-754 binary32/binary64 conversions for signed and unsigned
   32/64-bit values, floating-to-integer conversion, and float/double widening
@@ -233,9 +238,8 @@ intentionally split operations into recursive compiler libcalls, floating
 operations/conversions, or bit/overflow intrinsics. LLD function-section
 garbage collection removes helpers an application does not use.
 
-Binary32 arithmetic currently implements the default IEEE rounding direction
-only and does not expose floating-point exception/status flags. Binary64
-arithmetic remains a later runtime slice.
+Binary32 and binary64 arithmetic currently implement the default IEEE rounding
+direction only and do not expose floating-point exception/status flags.
 
 GOT/PLT code, TLS, exceptions, Pascal result slots/aggregates, and general
 Toolbox callback thunks remain intentionally rejected or unimplemented rather
@@ -270,11 +274,10 @@ largest remaining gaps are:
 4. complete Pascal results, aggregates, procedure pointers, callbacks, and
    Toolbox ABI bridges;
 5. broader Toolbox headers and tested libraries;
-6. binary64 arithmetic, floating-environment/status support, then small
-   libc/libc++ profiles;
+6. floating-environment/status support, then small libc/libc++ profiles;
 7. HFS/DC42 deployment images and automated System 6/System 7 launch tests;
 8. executable-resource profiles such as `DRVR`, `INIT`, definition procedures,
    and HyperCard externals;
-9. optional MPW imports, BinHex, and MacsBug symbols;
+9. optional MPW imports and MacsBug symbols;
 10. a separate later CFM-68K/PEF target;
 11. native C++ replacements for the installed Python host tools.
