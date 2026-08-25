@@ -17,6 +17,7 @@ import struct
 from collections.abc import Sequence
 
 from mac68k_applesingle import build_applesingle, parse_applesingle
+from mac68k_binhex import build_binhex, looks_like_binhex, parse_binhex
 from mac68k_common import (
     PackError,
     _APPLESINGLE_DATA_FORK,
@@ -163,6 +164,23 @@ def read_container(path: pathlib.Path) -> ContainerImage:
         raise PackError(f"cannot read {path}: {error}") from error
 
     fallback_name = path.name[2:] if path.name.startswith("._") else path.stem
+    if path.suffix.lower() == ".hqx" or looks_like_binhex(data):
+        parsed = parse_binhex(data)
+        if parsed.file_type != "APPL":
+            raise PackError("segmented base BinHex file is not an APPL file")
+        if parsed.data_fork:
+            raise PackError(
+                "BinHex base application has a non-empty data fork; "
+                "segmented repacking currently supports resource-only applications"
+            )
+        return ContainerImage(
+            parsed.resource_fork,
+            parsed.name or fallback_name,
+            parsed.creator,
+            "binhex",
+            parsed.finder_flags,
+        )
+
     if not path.name.startswith("._") and appledouble_header_path is not None:
         header_path = appledouble_header_path(path)
         if header_path.is_file():
@@ -455,6 +473,17 @@ def write_container(
             finder_flags=finder_flags,
             created=timestamp,
             modified=timestamp,
+        )
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(data)
+        return (output,)
+    if container_format == "binhex":
+        data = build_binhex(
+            resource_fork,
+            name=name,
+            creator=creator,
+            file_type="APPL",
+            finder_flags=finder_flags,
         )
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
