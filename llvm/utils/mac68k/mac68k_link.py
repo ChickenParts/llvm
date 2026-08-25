@@ -55,7 +55,15 @@ _RESOURCE_SOURCES: list[pathlib.Path] = []
 
 _RUNTIME_FILES = tuple(
     dict.fromkeys(
-        (*_RUNTIME_FILES, "mac68k_link_core.py", "mac68k_rez.py")
+        (
+            *_RUNTIME_FILES,
+            "int64.c",
+            "bitops.c",
+            "fpconv.c",
+            "overflow.c",
+            "mac68k_link_core.py",
+            "mac68k_rez.py",
+        )
     )
 )
 _FRONTEND_VALUE_OPTIONS.add("--mac68k-input-resource-source")
