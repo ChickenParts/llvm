@@ -33,6 +33,7 @@ for file in \
   mac68k_formats.py \
   mac68k_applesingle.py \
   mac68k_appledouble.py \
+  mac68k_binhex.py \
   mac68k_resources.py \
   mac68k_rez.py \
   llvm_mac68k_pack.py \
