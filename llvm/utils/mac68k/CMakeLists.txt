@@ -19,6 +19,7 @@ set(mac68k_runtime_files
   bitops.c
   fpconv.c
   fpcompare.c
+  softfloat.c
   overflow.c
   mac68k.ld
   mac68k-segment.ld
@@ -82,6 +83,7 @@ set(mac68k_runtime_objects
   "${mac68k_runtime_object_dir}/crt0.o"
   "${mac68k_runtime_object_dir}/runtime.o"
   "${mac68k_runtime_object_dir}/cxxabi.o"
+  "${mac68k_runtime_object_dir}/softfloat.o"
   )
 
 add_custom_command(
@@ -119,6 +121,20 @@ add_custom_command(
           -o "${mac68k_runtime_object_dir}/cxxabi.o"
   DEPENDS clang cxxabi.c int64.c bitops.c fpconv.c fpcompare.c overflow.c
   COMMENT "Building classic Macintosh C/C++ language runtime"
+  COMMAND_EXPAND_LISTS
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${mac68k_runtime_object_dir}/softfloat.o"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${mac68k_runtime_object_dir}"
+  COMMAND $<TARGET_FILE:clang>
+          ${mac68k_common_compile_flags}
+          -std=c11
+          -Wno-unused-command-line-argument
+          -c "${CMAKE_CURRENT_SOURCE_DIR}/softfloat.c"
+          -o "${mac68k_runtime_object_dir}/softfloat.o"
+  DEPENDS clang softfloat.c
+  COMMENT "Building classic Macintosh binary32 soft-float arithmetic"
   COMMAND_EXPAND_LISTS
   VERBATIM)
 
