@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   finalize:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 180
 
     steps:
@@ -65,8 +65,6 @@ jobs:
           path.write_text(text, encoding='utf-8')
           PY
 
-          # Fetch the reviewed codemod histories explicitly.  The old workflow
-          # relied on an invalid object id and never reached this point.
           git fetch --no-tags origin \
             feature/ia16-code-address-space-fix \
             feature/ia16-far-code-address-spaces
@@ -93,10 +91,6 @@ jobs:
               path.write_text(text.replace(root, 'ROOT = Path.cwd()', 1),
                               encoding='utf-8')
 
-          # The program-AS slice may already have performed the first layout
-          # replacement expected by the code-AS codemod.  Make only that
-          # codemod idempotent; the two FARCALL codemods must still match every
-          # intended current-tree site exactly and therefore fail closed.
           path = scripts[0]
           text = path.read_text(encoding='utf-8')
           old = '''    count = text.count(old)\n    if count != 1:\n        raise RuntimeError(f"{path}: expected one replacement site, found {count}")\n    target.write_text(text.replace(old, new), encoding="utf-8")\n'''
@@ -110,9 +104,6 @@ jobs:
           python3 /tmp/apply_far_call_address_space_fix.py
           python3 /tmp/apply_far_call_operand_fix.py
 
-          # The obsolete completion script attempted to replace these newer,
-          # deliberately GNU-compatible implementations.  They are guards, not
-          # targets of this tranche.
           git diff --exit-code HEAD -- \
             llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp \
             llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
@@ -123,17 +114,9 @@ jobs:
           from pathlib import Path
 
           required = {
-              'llvm/lib/TargetParser/TargetDataLayout.cpp': [
-                  'e-m:e-P1',
-                  'FarCode',
-              ],
-              'clang/lib/Basic/Targets/X86.h': [
-                  'e-m:e-P1',
-                  'getProgramAddressSpace',
-              ],
-              'clang/lib/Sema/SemaType.cpp': [
-                  'llvm::Triple::ia16',
-              ],
+              'llvm/lib/TargetParser/TargetDataLayout.cpp': ['e-m:e-P1', 'FarCode'],
+              'clang/lib/Basic/Targets/X86.h': ['e-m:e-P1', 'getProgramAddressSpace'],
+              'clang/lib/Sema/SemaType.cpp': ['llvm::Triple::ia16'],
               'llvm/lib/Target/X86/X86IA16CallUtils.h': [
                   'isIA16FarCodeAddressSpace',
                   'isIA16FarCallFunction',
@@ -143,9 +126,7 @@ jobs:
                   'const bool IsFarCall',
                   'isIA16FarCallCall',
               ],
-              'llvm/lib/Target/X86/X86InstrFragments.td': [
-                  'SDT_X86FarCall',
-              ],
+              'llvm/lib/Target/X86/X86InstrFragments.td': ['SDT_X86FarCall'],
               'llvm/lib/Target/X86/X86InstrCompiler.td': [
                   'X86farcall (i32 tglobaladdr:$dst)',
               ],
