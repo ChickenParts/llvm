@@ -43,6 +43,14 @@ public:
 
   void setMaxAtomicWidth() override { updateAtomicWidths(); }
 
+  // The generic X86 implementation lowers these builtins through the GCC
+  // runtime's __cpu_indicator_init/__cpu_model ABI.  IA-16 neither ships that
+  // runtime contract nor has CPUID on most supported processors, so accepting
+  // the builtins would compile cleanly and fail only at link or run time.
+  bool supportsCpuSupports() const override { return false; }
+  bool supportsCpuIs() const override { return false; }
+  bool supportsCpuInit() const override { return false; }
+
   bool isValidCPUName(StringRef Name) const override {
     return llvm::StringSwitch<bool>(normalizeCPUName(Name))
         .Cases("8086", "80186", "80286", true)
@@ -91,6 +99,12 @@ public:
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override {
     IA16TargetInfo::getTargetDefines(Opts, Builder);
+
+    // IA16TargetInfo historically used __8086__ as an architecture-family
+    // marker.  __ia16__ and __IA16__ carry that meaning; __8086__ is a CPU
+    // claim and must disappear as soon as a later processor is selected.
+    if (CPU != llvm::X86::CK_8086)
+      Builder.undefineMacro("__8086__");
 
     // The generic 32-bit X86 frontend defines i386 and FS/GS spellings for
     // every non-x86_64 target.  They are false for the actual
