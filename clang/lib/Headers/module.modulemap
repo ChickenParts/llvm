@@ -98,6 +98,7 @@ module _Builtin_intrinsics [system] [extern_c] {
 
     explicit module mmx {
       header "mmintrin.h"
+      textual header "__mmintrin_x86.h"
     }
 
     explicit module sse {
