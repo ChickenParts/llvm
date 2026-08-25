@@ -2,8 +2,9 @@
 // RUN: split-file %s %t
 // RUN: %clang -target ia16-none-elf -mcpu=80586 -E -dM %t/include-only.c | FileCheck %s --check-prefix=PENTIUM-MACRO
 // RUN: %clang -target ia16-none-elf -mcpu=pentium_mmx -E -dM %t/include-only.c | FileCheck %s --check-prefix=PMMX-MACRO
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -O2 -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -O2 -c %t/pentium.c -o %t.o
+// RUN: %clang -target ia16-none-elf -mcpu=pentium -Werror=incompatible-pointer-types -O0 -S -emit-llvm %t/pentium.c -o - | FileCheck %s --check-prefix=IR
+// RUN: %clang -target ia16-none-elf -mcpu=pentium -Werror=incompatible-pointer-types -O2 -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang -target ia16-none-elf -mcpu=pentium -Werror=incompatible-pointer-types -O2 -c %t/pentium.c -o %t.o
 // RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
 // RUN: %clang -target ia16-none-elf -mcpu=8086 -O2 -S %t/local-target.c -o - | FileCheck %s --check-prefix=LOCAL
 // RUN: not %clang -target ia16-none-elf -mcpu=80486 -c %t/rdtsc-486.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDS586
@@ -14,6 +15,15 @@
 // PENTIUM-MACRO: #define __pentium__ 1
 // PMMX-MACRO: #define __MMX__ 1
 // PMMX-MACRO: #define __pentium_mmx__ 1
+
+// The IA-16 C data model makes unsigned int i16 and unsigned long i32. Keep
+// every architectural 32-bit scalar in the public intrinsic ABI at i32.
+// IR-LABEL: define{{.*}} void @cpuid_leaf(i32
+// IR-LABEL: define{{.*}} void @cpuid_subleaf(i32
+// IR-LABEL: define{{.*}} i64 @read_msr(i32
+// IR-LABEL: define{{.*}} void @write_msr(i32
+// IR-LABEL: define{{.*}} i32 @read_cr4(
+// IR-LABEL: define{{.*}} void @write_cr4(i32
 
 // ASM-LABEL: cpuid_leaf:
 // ASM: cpuid
@@ -62,27 +72,36 @@
 //--- pentium.c
 #include <x86intrin.h>
 
-void cpuid_leaf(unsigned int leaf, unsigned int *a, unsigned int *b,
-                unsigned int *c, unsigned int *d) {
+_Static_assert(sizeof(unsigned int) == 2,
+               "IA-16 unsigned int must remain 16 bits");
+_Static_assert(sizeof(__ia16_u32) == 4,
+               "Pentium scalar intrinsic operands must be 32 bits");
+_Static_assert(__builtin_types_compatible_p(__ia16_u32, unsigned long),
+               "the IA-16 architectural u32 type must use unsigned long");
+
+void cpuid_leaf(__ia16_u32 leaf, __ia16_u32 *a, __ia16_u32 *b,
+                __ia16_u32 *c, __ia16_u32 *d) {
   __ia16_cpuid(leaf, a, b, c, d);
 }
 
-void cpuid_subleaf(unsigned int leaf, unsigned int subleaf, unsigned int *a,
-                   unsigned int *b, unsigned int *c, unsigned int *d) {
+void cpuid_subleaf(__ia16_u32 leaf, __ia16_u32 subleaf, __ia16_u32 *a,
+                   __ia16_u32 *b, __ia16_u32 *c, __ia16_u32 *d) {
   __ia16_cpuid_count(leaf, subleaf, a, b, c, d);
 }
 
 unsigned long long read_tsc(void) { return __ia16_rdtsc(); }
 
-unsigned long long read_msr(unsigned int index) { return __ia16_rdmsr(index); }
+unsigned long long read_msr(__ia16_u32 index) {
+  return __ia16_rdmsr(index);
+}
 
-void write_msr(unsigned int index, unsigned long long value) {
+void write_msr(__ia16_u32 index, unsigned long long value) {
   __ia16_wrmsr(index, value);
 }
 
-unsigned int read_cr4(void) { return __ia16_read_cr4(); }
+__ia16_u32 read_cr4(void) { return __ia16_read_cr4(); }
 
-void write_cr4(unsigned int value) { __ia16_write_cr4(value); }
+void write_cr4(__ia16_u32 value) { __ia16_write_cr4(value); }
 
 unsigned char compare_exchange_qword(volatile unsigned long long *address,
                                      unsigned long long *expected,
@@ -99,7 +118,7 @@ unsigned long long local_tsc(void) {
 }
 
 __attribute__((target("arch=pentium")))
-unsigned int local_cr4(void) {
+__ia16_u32 local_cr4(void) {
   return __ia16_read_cr4();
 }
 
