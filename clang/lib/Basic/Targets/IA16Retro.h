@@ -51,6 +51,23 @@ public:
   bool supportsCpuIs() const override { return false; }
   bool supportsCpuInit() const override { return false; }
 
+  // The shared X86 cache metadata switch predates the IA-16 CPU kinds and
+  // reaches llvm_unreachable for the cacheless pre-386 floors.  Their optional
+  // external caches had no architectural line-size contract, so report unknown
+  // rather than manufacturing target metadata.
+  std::optional<unsigned> getCPUCacheLineSize() const override {
+    switch (CPU) {
+    case llvm::X86::CK_8086:
+    case llvm::X86::CK_80186:
+    case llvm::X86::CK_80286:
+    case llvm::X86::CK_V20:
+    case llvm::X86::CK_V30:
+      return std::nullopt;
+    default:
+      return X86TargetInfo::getCPUCacheLineSize();
+    }
+  }
+
   bool isValidCPUName(StringRef Name) const override {
     return llvm::StringSwitch<bool>(normalizeCPUName(Name))
         .Cases("8086", "80186", "80286", true)
