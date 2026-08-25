@@ -19,6 +19,41 @@ Scalar Pentium remains available as `-mcpu=80586` or `-mcpu=pentium`.
 expanded matrix no longer rewrites the declared CPU. Compiler, CodeGen, and
 assembly-audit evidence therefore retain the exact Pentium-MMX identity.
 
+## Scalar system intrinsics
+
+`<x86intrin.h>` selects the IA-16-native `ia16intrin.h` implementation. It
+bridges instructions with architectural 32-bit registers through memory
+operands so the ordinary IA-16 allocator never has to materialize a general
+`GR32` value.
+
+The IA-16 C data model makes `unsigned int` 16 bits and `unsigned long` 32 bits.
+Accordingly, the header exposes `__ia16_u32` as an `unsigned long` architectural
+lane and uses it for CPUID inputs and outputs, MSR indices, and CR4 values. A
+CPUID output array must contain four `__ia16_u32` lanes; using an
+`unsigned int[4]` is diagnosed rather than silently truncating all four results.
+
+The canonical interfaces are:
+
+- `__ia16_cpuid` and `__ia16_cpuid_count`, with one output pointer per
+  EAX/EBX/ECX/EDX lane;
+- `__ia16_rdtsc`, `__ia16_rdmsr`, and `__ia16_wrmsr`;
+- `__ia16_read_cr4` and `__ia16_write_cr4`;
+- `__ia16_cmpxchg8b`, which returns success and updates the caller's expected
+  qword with the observed memory value.
+
+For source compatibility, the header also provides `__cpuid`, `__cpuidex`,
+`__rdtsc`, `_rdtsc`, `__readmsr`, `__writemsr`, `__readcr4`, and `__writecr4`,
+plus the original `__ia16_readmsr`, `__ia16_writemsr`, `__ia16_readcr4`, and
+`__ia16_writecr4` wrapper names. These aliases retain the same explicit 32-bit
+type contract; they do not restore the erroneous 16-bit `unsigned int` ABI.
+
+The wrappers carry the minimum compiler CPU attributes required by their
+instruction class. A lower-floor translation unit can use them from a function
+with a matching local `target("arch=...")` attribute. CPU detection, privilege
+level, and operating-system permission remain the caller's responsibility:
+CPUID is not universal on every early 486-class implementation, and MSR/CR4
+access is privileged.
+
 ## Current MMX contract
 
 MMX register allocation and instructions are available through the X86 MMX
@@ -78,6 +113,11 @@ because the complete operation set requires `XADD` and `CMPXCHG`. From 80486
 through Pentium MMX, aligned 8- and 16-bit atomics are advertised as lock-free.
 Ordinary 32- and 64-bit atomics remain library-backed because IA-16 keeps
 ordinary `i32` and `i64` split across 16-bit registers.
+
+`__ia16_cmpxchg8b` is an explicit Pentium operation, not a declaration that
+ordinary 64-bit C atomics are lock-free. It bridges the architectural
+EAX:EDX/EBX:ECX register pairs through the existing split-`i64` ABI while the
+generic atomic-width contract remains capped at 16 bits.
 
 ## Dogfood matrix
 
