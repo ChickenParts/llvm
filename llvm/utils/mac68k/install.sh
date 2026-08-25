@@ -33,6 +33,7 @@ for file in \
   mac68k_applesingle.py \
   mac68k_appledouble.py \
   mac68k_resources.py \
+  mac68k_rez.py \
   llvm_mac68k_pack.py \
   mac68k_verify.py \
   mac68k_verify_dispatch.py \
@@ -43,11 +44,13 @@ for file in \
   mac68k_segment_code.py \
   mac68k_segment_container.py \
   mac68k-clang \
+  llvm-mac68k-rez \
   llvm-mac68k-segment \
   DRIVER.md \
   FORMATS.md \
   INSTALL.md \
   README.md \
+  RESOURCES.md \
   SEGMENTS.md
 do
   install -m 0644 "$script_dir/$file" "$runtime_dir/$file"
@@ -78,6 +81,13 @@ export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
 exec python3 '$runtime_dir/llvm_mac68k_pack.py' "\$@"
 EOF
 chmod 0755 "$bin_dir/llvm-mac68k-pack"
+
+cat >"$bin_dir/llvm-mac68k-rez" <<EOF
+#!/bin/sh
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_rez.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-rez"
 
 cat >"$bin_dir/llvm-mac68k-verify" <<EOF
 #!/bin/sh
