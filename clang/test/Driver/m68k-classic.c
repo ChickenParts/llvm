@@ -6,6 +6,11 @@
 // RUN:   %clang -### --target=m68k-apple-classic \
 // RUN:     -Wl,--mac68k-format,applesingle %s -o %t.as 2>&1 \
 // RUN:   | FileCheck --check-prefix=APPLESINGLE %s
+// RUN: env MAC68K_RUNTIME_DIR=%S/../../../llvm/utils/mac68k \
+// RUN:   %clang -### --target=m68k-apple-classic \
+// RUN:     -Wl,--mac68k-input-resource-source,Resources.r \
+// RUN:     %s -o %t-resources.bin 2>&1 \
+// RUN:   | FileCheck --check-prefix=RESOURCES %s
 
 // DEFAULT: "-cc1"
 // DEFAULT-SAME: "-triple" "m68k-apple-classic"
@@ -37,5 +42,10 @@
 // APPLESINGLE-SAME: "--mac68k-format"
 // APPLESINGLE-SAME: "applesingle"
 // APPLESINGLE-SAME: "{{.*}}\.o"
+
+// RESOURCES: "{{.*}}python3{{.*}}"
+// RESOURCES-SAME: "{{.*}}llvm/utils/mac68k/mac68k_link.py"
+// RESOURCES-SAME: "--mac68k-input-resource-source"
+// RESOURCES-SAME: "Resources.r"
 
 int main(void) { return 0; }
