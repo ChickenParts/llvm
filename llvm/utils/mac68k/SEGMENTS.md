@@ -184,14 +184,14 @@ The normal output controls continue to work for segmented links:
 ```sh
 clang --target=m68k-apple-classic \
   -Wl,--mac68k-segment-manifest,$PWD/segments.json \
-  -Wl,--mac68k-format,applesingle \
+  -Wl,--mac68k-format,binhex \
   -Wl,--mac68k-resource-fork,$PWD/Application.rsrc \
-  main.c -o Application.as
+  main.c -o Application.hqx
 ```
 
 Imported menus, icons, dialogs, strings, and private resources are preserved.
-MacBinary II/III, AppleSingle, and raw resource-fork outputs use the same
-manifest pipeline.
+MacBinary II/III, AppleSingle, BinHex 4.0, and raw resource-fork outputs use the
+same manifest pipeline. AppleDouble remains available from the low-level packer.
 
 ## Explicit and low-level build flow
 
@@ -253,9 +253,10 @@ Repack the base application with the extension images named by the manifest:
 llvm-mac68k-segment pack \
   Application.base.bin segments.json \
   --resident-elf Application.elf \
-  -o Application.bin
+  --format binhex \
+  -o Application.hqx
 
-llvm-mac68k-segment verify Application.bin
+llvm-mac68k-segment verify Application.hqx
 ```
 
 `pack` also honors manifest `inputs`, rebuilding those extension images before
@@ -269,7 +270,8 @@ with different relocation semantics is rejected. A manifest without
 
 The repacker preserves non-`CODE` resources, Finder name and creator metadata,
 and the original single-file transport by default. `--format` can explicitly
-select MacBinary II/III, AppleSingle, AppleDouble, or a raw resource fork.
+select MacBinary II/III, AppleSingle, BinHex 4.0, AppleDouble, or a raw resource
+fork.
 
 ## Current restrictions
 
