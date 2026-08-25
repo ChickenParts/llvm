@@ -51,6 +51,25 @@ attribute can therefore enable MMX intrinsics and the `y`/`Ym` inline-assembly
 constraints without requiring global `-mmmx`. Actual MMX instructions still
 pass through the final Pentium-MMX opcode-floor check.
 
+## `__m64` function ABI
+
+Clang represents public `__m64` values as `<1 x i64>` in LLVM IR. LLVM always
+scalarizes a one-element vector before calling-convention assignment. IA-16 then
+applies its established illegal-`i64` split rather than inventing a second MMX
+calling convention:
+
+- by-value arguments occupy four consecutive little-endian 16-bit stack slots,
+  with two-byte alignment;
+- by-value results use AX, DX, CX, and BX from least- to most-significant word;
+- MM0–MM7 are never C ABI argument or return registers;
+- no hidden `sret` or `byval` pointer is inserted merely because the source type
+  is `__m64`.
+
+This keeps scalar Pentium code, Pentium-MMX code, hand-written assembly, and
+foreign 16-bit objects on the same function ABI. MMX registers remain an
+implementation detail inside a function; callers still issue `EMMS` at the
+normal architectural boundary after MMX use.
+
 ## Atomic boundary
 
 The frontend's lock-free contract follows the available instruction set.
@@ -78,8 +97,10 @@ Its default Cartesian product contains 2,520 cells:
 - hardware and soft-float modes.
 
 The Pentium-MMX hardware-floating-point cells define
-`IA16_MATRIX_USE_MMX=1`, and the freestanding matrix corpus emits a real
-`MOVQ`/`PADDW`/`MOVQ`/`EMMS` sequence. Soft-float cells retain the
+`IA16_MATRIX_USE_MMX=1` and forcibly include
+`ia16-tests/matrix-mmx-dogfood.h`. That additional corpus uses the standard
+`<mmintrin.h>` interface, emits a real packed add, and passes and returns
+`__m64` through a noinline C function boundary. Soft-float cells retain the
 Pentium-MMX CPU floor but do not force MMX use, matching the backend policy that
 disables the MMX register class under `-msoft-float`. Every emitted assembly
 file is reparsed by `llvm-mc` at the exact CPU floor.

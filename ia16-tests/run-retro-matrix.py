@@ -16,10 +16,13 @@ RETRO_CPUS = (
     "pentium-mmx",
 )
 _MMX_CPUS = frozenset(("pentium-mmx", "pentium_mmx"))
+_MMX_DOGFOOD_HEADER = Path(__file__).resolve().with_name(
+    "matrix-mmx-dogfood.h"
+)
 
 
 def augment_clang_command(command: list[str]) -> None:
-    """Make Pentium-MMX hardware cells exercise the native MMX path."""
+    """Make Pentium-MMX hardware cells exercise headers and the native ABI."""
     if not command:
         return
     executable = Path(command[0]).name.lower()
@@ -31,11 +34,18 @@ def augment_clang_command(command: list[str]) -> None:
             continue
         if argument.partition("=")[2] not in _MMX_CPUS:
             return
-        if (
-            "-msoft-float" not in command
-            and "-DIA16_MATRIX_USE_MMX=1" not in command
-        ):
-            command.insert(index + 1, "-DIA16_MATRIX_USE_MMX=1")
+        if "-msoft-float" in command:
+            return
+
+        additions: list[str] = []
+        if "-DIA16_MATRIX_USE_MMX=1" not in command:
+            additions.append("-DIA16_MATRIX_USE_MMX=1")
+
+        header = str(_MMX_DOGFOOD_HEADER)
+        if header not in command:
+            additions.extend(("-include", header))
+
+        command[index + 1 : index + 1] = additions
         return
 
 
@@ -64,6 +74,10 @@ _base.run_capture = _run_capture
 
 
 def main(argv: list[str] | None = None) -> int:
+    if not _MMX_DOGFOOD_HEADER.is_file():
+        raise FileNotFoundError(
+            f"Pentium-MMX dogfood header is missing: {_MMX_DOGFOOD_HEADER}"
+        )
     return _base.main(argv)
 
 
