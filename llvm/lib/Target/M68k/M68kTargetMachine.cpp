@@ -26,6 +26,7 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/PassRegistry.h"
+#include "llvm/TargetParser/M68kTargetParser.h"
 #include <memory>
 #include <optional>
 
