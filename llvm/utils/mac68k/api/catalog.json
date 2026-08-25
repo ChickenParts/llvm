@@ -1,0 +1,445 @@
+{
+  "format": "llvm-mac68k-api",
+  "schema_version": 1,
+  "target": {
+    "triple": "m68k-apple-classic",
+    "byte_order": "big",
+    "pointer_bits": 32,
+    "pointer_alignment": 2,
+    "aggregate_alignment": 2,
+    "default_cpu": "M68000",
+    "description": "Classic 68K Macintosh Segment Manager ABI"
+  },
+  "profiles": [
+    {
+      "id": "system6-m68000",
+      "system": "System 6",
+      "cpu": "M68000",
+      "description": "Baseline 68000 Toolbox interface profile."
+    },
+    {
+      "id": "system7-m68000",
+      "system": "System 7",
+      "cpu": "M68000",
+      "description": "System 7 Toolbox interface profile on the 68000 ABI."
+    }
+  ],
+  "references": {
+    "inside-macintosh": {
+      "title": "Inside Macintosh",
+      "publisher": "Apple Computer, Inc.",
+      "note": "Consult the manager-specific routine or data-structure reference for the selected System profile."
+    },
+    "universal-interfaces": {
+      "title": "Universal Interfaces",
+      "publisher": "Apple Computer, Inc.",
+      "note": "Optional importer and ABI-conformance input; original headers are not redistributed by this toolchain."
+    }
+  },
+  "provenance": {
+    "mode": "curated-bootstrap",
+    "policy": "semantic-interface-facts-only",
+    "interface_sources": [
+      "inside-macintosh",
+      "universal-interfaces"
+    ],
+    "retained": [
+      "public names",
+      "type widths and signedness",
+      "record fields and layout",
+      "function and callback types",
+      "calling conventions",
+      "trap words and selectors",
+      "availability",
+      "bibliographic references"
+    ],
+    "discarded": [
+      "source comments",
+      "formatting",
+      "declaration order",
+      "header guards",
+      "helper-macro implementations",
+      "original include topology"
+    ]
+  },
+  "modules": [
+    {
+      "id": "MacTypes",
+      "header": "MacTypes.h",
+      "guard": "LLVM_UTILS_MAC68K_INCLUDE_MACTYPES_H",
+      "title": "Core Macintosh ABI types",
+      "summary": "Fixed-width scalar, pointer, string, and geometry types used by the classic 68K Toolbox ABI.",
+      "references": [
+        "inside-macintosh",
+        "universal-interfaces"
+      ],
+      "integer_types": [
+        {
+          "id": "i8",
+          "name": "SInt8",
+          "c_type": "int8_t",
+          "bits": 8,
+          "signed": true,
+          "size": 1,
+          "alignment": 1,
+          "summary": "Signed 8-bit integer."
+        },
+        {
+          "id": "u8",
+          "name": "UInt8",
+          "c_type": "uint8_t",
+          "bits": 8,
+          "signed": false,
+          "size": 1,
+          "alignment": 1,
+          "summary": "Unsigned 8-bit integer."
+        },
+        {
+          "id": "i16",
+          "name": "SInt16",
+          "c_type": "int16_t",
+          "bits": 16,
+          "signed": true,
+          "size": 2,
+          "alignment": 2,
+          "summary": "Signed 16-bit integer."
+        },
+        {
+          "id": "u16",
+          "name": "UInt16",
+          "c_type": "uint16_t",
+          "bits": 16,
+          "signed": false,
+          "size": 2,
+          "alignment": 2,
+          "summary": "Unsigned 16-bit integer."
+        },
+        {
+          "id": "i32",
+          "name": "SInt32",
+          "c_type": "int32_t",
+          "bits": 32,
+          "signed": true,
+          "size": 4,
+          "alignment": 2,
+          "summary": "Signed 32-bit integer with classic word alignment."
+        },
+        {
+          "id": "u32",
+          "name": "UInt32",
+          "c_type": "uint32_t",
+          "bits": 32,
+          "signed": false,
+          "size": 4,
+          "alignment": 2,
+          "summary": "Unsigned 32-bit integer with classic word alignment."
+        }
+      ],
+      "aliases": [
+        {
+          "name": "Boolean",
+          "target": "UInt8",
+          "size": 1,
+          "alignment": 1,
+          "semantic": "toolbox-boolean-byte",
+          "summary": "Toolbox Boolean byte; intentionally not C _Bool or C++ bool."
+        },
+        {
+          "name": "OSErr",
+          "target": "SInt16",
+          "size": 2,
+          "alignment": 2,
+          "semantic": "os-error",
+          "summary": "Classic 16-bit operating-system error code."
+        },
+        {
+          "name": "OSStatus",
+          "target": "SInt32",
+          "size": 4,
+          "alignment": 2,
+          "semantic": "os-status",
+          "summary": "Signed 32-bit status value."
+        },
+        {
+          "name": "Fixed",
+          "target": "SInt32",
+          "size": 4,
+          "alignment": 2,
+          "semantic": "fixed-16.16",
+          "summary": "Signed 16.16 fixed-point value."
+        },
+        {
+          "name": "Size",
+          "target": "SInt32",
+          "size": 4,
+          "alignment": 2,
+          "semantic": "signed-byte-count",
+          "summary": "Signed classic Macintosh byte count; intentionally not size_t."
+        },
+        {
+          "name": "OSType",
+          "target": "UInt32",
+          "size": 4,
+          "alignment": 2,
+          "semantic": "fourcc",
+          "summary": "Four-character code stored as a big-endian 32-bit value."
+        },
+        {
+          "name": "ConstStr255Param",
+          "target": "ConstStringPtr",
+          "size": 4,
+          "alignment": 2,
+          "semantic": "pascal-string-parameter",
+          "summary": "Read-only Pascal-string parameter."
+        }
+      ],
+      "pointer_types": [
+        {
+          "name": "Ptr",
+          "pointee": "char",
+          "const_pointee": false,
+          "size": 4,
+          "alignment": 2,
+          "semantic": "nonrelocatable-pointer",
+          "summary": "Nonrelocatable byte pointer."
+        },
+        {
+          "name": "ConstPtr",
+          "pointee": "char",
+          "const_pointee": true,
+          "size": 4,
+          "alignment": 2,
+          "semantic": "const-nonrelocatable-pointer",
+          "summary": "Read-only nonrelocatable byte pointer."
+        },
+        {
+          "name": "Handle",
+          "pointee": "Ptr",
+          "const_pointee": false,
+          "size": 4,
+          "alignment": 2,
+          "semantic": "relocatable-handle",
+          "summary": "Pointer to a relocatable Macintosh master pointer."
+        },
+        {
+          "name": "StringPtr",
+          "pointee": "UInt8",
+          "const_pointee": false,
+          "size": 4,
+          "alignment": 2,
+          "semantic": "pascal-string-pointer",
+          "summary": "Writable Pascal-string pointer."
+        },
+        {
+          "name": "ConstStringPtr",
+          "pointee": "UInt8",
+          "const_pointee": true,
+          "size": 4,
+          "alignment": 2,
+          "semantic": "const-pascal-string-pointer",
+          "summary": "Read-only Pascal-string pointer."
+        }
+      ],
+      "array_types": [
+        {
+          "name": "Str255",
+          "element": "UInt8",
+          "count": 256,
+          "size": 256,
+          "alignment": 1,
+          "semantic": "pascal-string-255",
+          "summary": "Length-prefixed Pascal string with at most 255 payload bytes."
+        }
+      ],
+      "records": [
+        {
+          "name": "Point",
+          "size": 4,
+          "alignment": 2,
+          "summary": "QuickDraw point in vertical-then-horizontal field order.",
+          "fields": [
+            {
+              "name": "v",
+              "type": "SInt16",
+              "offset": 0
+            },
+            {
+              "name": "h",
+              "type": "SInt16",
+              "offset": 2
+            }
+          ]
+        },
+        {
+          "name": "Rect",
+          "size": 8,
+          "alignment": 2,
+          "summary": "QuickDraw rectangle using top, left, bottom, and right edges.",
+          "fields": [
+            {
+              "name": "top",
+              "type": "SInt16",
+              "offset": 0
+            },
+            {
+              "name": "left",
+              "type": "SInt16",
+              "offset": 2
+            },
+            {
+              "name": "bottom",
+              "type": "SInt16",
+              "offset": 4
+            },
+            {
+              "name": "right",
+              "type": "SInt16",
+              "offset": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MacTraps",
+      "header": "MacTraps.h",
+      "guard": "LLVM_UTILS_MAC68K_INCLUDE_MACTRAPS_H",
+      "title": "Bootstrap Toolbox trap bridges",
+      "summary": "C ABI wrappers for the initial direct-trap surface used by the runtime and smoke tests.",
+      "references": [
+        "inside-macintosh",
+        "universal-interfaces"
+      ],
+      "includes": [
+        "MacTypes.h"
+      ],
+      "routines": [
+        {
+          "name": "SysBeep",
+          "system_name": "SysBeep",
+          "manager": "Sound Manager",
+          "summary": "Sounds the system alert for a duration expressed in ticks.",
+          "return_type": "void",
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "SInt16",
+              "push": "word",
+              "constraint": "d"
+            }
+          ],
+          "bridge": {
+            "kind": "direct-trap",
+            "trap_words": [
+              "0xA9C8"
+            ],
+            "callee_pops_arguments": true,
+            "clobbers": [
+              "cc",
+              "memory",
+              "d0",
+              "d1",
+              "d2",
+              "a0",
+              "a1"
+            ]
+          },
+          "availability": {
+            "minimum_system": "System 1.0"
+          },
+          "references": [
+            "inside-macintosh"
+          ]
+        },
+        {
+          "name": "DebugStr",
+          "system_name": "DebugStr",
+          "manager": "Debugging Utilities",
+          "summary": "Passes a Pascal string to the active low-level debugger.",
+          "return_type": "void",
+          "parameters": [
+            {
+              "name": "message",
+              "type": "ConstStr255Param",
+              "push": "long",
+              "constraint": "a"
+            }
+          ],
+          "bridge": {
+            "kind": "direct-trap",
+            "trap_words": [
+              "0xABFF"
+            ],
+            "callee_pops_arguments": true,
+            "clobbers": [
+              "cc",
+              "memory",
+              "d0",
+              "d1",
+              "d2",
+              "a0",
+              "a1"
+            ]
+          },
+          "availability": {
+            "minimum_system": "System 1.0"
+          },
+          "references": [
+            "inside-macintosh"
+          ]
+        },
+        {
+          "name": "Debugger",
+          "system_name": "Debugger",
+          "manager": "Debugging Utilities",
+          "summary": "Enters the active low-level debugger.",
+          "return_type": "void",
+          "parameters": [],
+          "bridge": {
+            "kind": "direct-trap",
+            "trap_words": [
+              "0xA9FF"
+            ],
+            "callee_pops_arguments": true,
+            "clobbers": [
+              "cc",
+              "memory"
+            ]
+          },
+          "availability": {
+            "minimum_system": "System 1.0"
+          },
+          "references": [
+            "inside-macintosh"
+          ]
+        },
+        {
+          "name": "MacExitToShell",
+          "system_name": "ExitToShell",
+          "manager": "Process and launch services",
+          "summary": "Terminates the current application and returns control to the shell.",
+          "return_type": "void",
+          "parameters": [],
+          "noreturn": true,
+          "bridge": {
+            "kind": "direct-trap",
+            "trap_words": [
+              "0xA9F4"
+            ],
+            "callee_pops_arguments": true,
+            "clobbers": [
+              "cc",
+              "memory"
+            ]
+          },
+          "availability": {
+            "minimum_system": "System 1.0"
+          },
+          "references": [
+            "inside-macintosh"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,15 @@
 // REQUIRES: clang
+// RUN: %python %S/../../../utils/mac68k/mac68k_api.py \
+// RUN:   --root %S/../../../utils/mac68k check
+// RUN: %python %S/../../../utils/mac68k/tests/test_api.py
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c \
+// RUN:   %S/../../../utils/mac68k/api/generated/abi_conformance.c
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c++ \
+// RUN:   %S/../../../utils/mac68k/api/generated/abi_conformance.c
 // RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
 // RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
 

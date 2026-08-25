@@ -1,0 +1,613 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://llvm.org/mac68k/api/catalog.schema.json",
+  "title": "LLVM classic Macintosh API/ABI catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "target",
+    "profiles",
+    "references",
+    "provenance",
+    "modules"
+  ],
+  "properties": {
+    "format": {
+      "const": "llvm-mac68k-api"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "triple",
+        "byte_order",
+        "pointer_bits",
+        "pointer_alignment",
+        "aggregate_alignment",
+        "default_cpu",
+        "description"
+      ],
+      "properties": {
+        "triple": {
+          "type": "string",
+          "minLength": 1
+        },
+        "byte_order": {
+          "enum": [
+            "big",
+            "little"
+          ]
+        },
+        "pointer_bits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pointer_alignment": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "aggregate_alignment": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "default_cpu": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "system",
+          "cpu",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "system": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cpu": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "references": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/reference"
+      }
+    },
+    "modules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/module"
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "policy",
+        "interface_sources",
+        "retained",
+        "discarded"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "policy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "interface_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "retained": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "discarded": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+    },
+    "c_identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "publisher",
+        "note"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "publisher": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "integer_type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "c_type",
+        "bits",
+        "signed",
+        "size",
+        "alignment",
+        "summary"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "c_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "signed": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alignment": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        }
+      }
+    },
+    "alias": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "target",
+        "size",
+        "alignment",
+        "semantic",
+        "summary"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "target": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alignment": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "semantic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        }
+      }
+    },
+    "pointer_type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "pointee",
+        "const_pointee",
+        "size",
+        "alignment",
+        "semantic",
+        "summary"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "pointee": {
+          "type": "string",
+          "minLength": 1
+        },
+        "const_pointee": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alignment": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "semantic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        }
+      }
+    },
+    "array_type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "element",
+        "count",
+        "size",
+        "alignment",
+        "semantic",
+        "summary"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "element": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alignment": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "semantic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "offset"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "type": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "size",
+        "alignment",
+        "summary",
+        "fields"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alignment": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        }
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "push",
+        "constraint"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "type": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "push": {
+          "enum": [
+            "word",
+            "long"
+          ]
+        },
+        "constraint": {
+          "enum": [
+            "d",
+            "a"
+          ]
+        }
+      }
+    },
+    "bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "trap_words",
+        "callee_pops_arguments",
+        "clobbers"
+      ],
+      "properties": {
+        "kind": {
+          "const": "direct-trap"
+        },
+        "trap_words": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^0x[0-9A-Fa-f]{4}$"
+          }
+        },
+        "callee_pops_arguments": {
+          "type": "boolean"
+        },
+        "clobbers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "routine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "system_name",
+        "manager",
+        "summary",
+        "return_type",
+        "parameters",
+        "bridge",
+        "availability",
+        "references"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "system_name": {
+          "$ref": "#/$defs/c_identifier"
+        },
+        "manager": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "return_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameter"
+          }
+        },
+        "noreturn": {
+          "type": "boolean"
+        },
+        "bridge": {
+          "$ref": "#/$defs/bridge"
+        },
+        "availability": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minimum_system"
+          ],
+          "properties": {
+            "minimum_system": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "header",
+        "guard",
+        "title",
+        "summary",
+        "references"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "header": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+\\.h$"
+        },
+        "guard": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "integer_types": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/integer_type"
+          }
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/alias"
+          }
+        },
+        "pointer_types": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pointer_type"
+          }
+        },
+        "array_types": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/array_type"
+          }
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/record"
+          }
+        },
+        "routines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/routine"
+          }
+        }
+      }
+    }
+  }
+}
