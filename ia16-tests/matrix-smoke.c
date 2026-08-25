@@ -53,6 +53,23 @@ volatile long double matrix_sink_long_double;
 void __far *matrix_far_null = (void __far *)0;
 void __huge *matrix_huge_null = (void __huge *)0;
 
+#if defined(IA16_MATRIX_USE_MMX)
+volatile u64 matrix_sink_mmx;
+u64 matrix_mmx_left = 0x0004000300020001ULL;
+u64 matrix_mmx_right = 0x0008000700060005ULL;
+
+__attribute__((noinline)) void matrix_mmx_add_words(void) {
+  __asm__ volatile(
+      "movq %1, %%mm0\n\t"
+      "paddw %2, %%mm0\n\t"
+      "movq %%mm0, %0\n\t"
+      "emms"
+      : "=m"(matrix_sink_mmx)
+      : "m"(matrix_mmx_left), "m"(matrix_mmx_right)
+      : "mm0", "memory");
+}
+#endif
+
 __attribute__((noinline)) u16 matrix_near_leaf(u16 value) {
   return (u16)((value << 3) ^ (value >> 2) ^ 0x5a5aU);
 }
@@ -218,4 +235,7 @@ void matrix_entry(u16 seed, void *near_pointer, void __far *far_pointer,
   matrix_sink16 ^= (u16)(far_pointer != (void __far *)0);
   matrix_sink16 ^= (u16)(huge_pointer != (void __huge *)0);
   matrix_dynamic_stack((u16)(seed & 63U));
+#if defined(IA16_MATRIX_USE_MMX)
+  matrix_mmx_add_words();
+#endif
 }
