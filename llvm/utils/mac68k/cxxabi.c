@@ -290,3 +290,8 @@ MAC68K_NORETURN void MAC68K_PURE_VIRTUAL(void) {
 
 #undef MAC68K_EXIT_FAILURE
 #undef MAC68K_NORETURN
+
+/* Keep the compiler-rt-style integer module independently testable while
+ * compiling it into the existing language-runtime object. This preserves the
+ * installed three-object contract and the source-fallback linker path. */
+#include "int64.c"
