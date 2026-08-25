@@ -37,6 +37,7 @@
 #include "Targets/TCE.h"
 #include "Targets/VE.h"
 #include "Targets/WebAssembly.h"
+#include "Targets/IA16Retro.h"
 #include "Targets/X86.h"
 #include "Targets/XCore.h"
 #include "Targets/Xtensa.h"
@@ -548,7 +549,7 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
   case llvm::Triple::ia16:
     switch (os) {
     default:
-      return std::make_unique<IA16TargetInfo>(Triple, Opts);
+      return std::make_unique<IA16RetroTargetInfo>(Triple, Opts);
     }
 
   case llvm::Triple::x86:
