@@ -9,27 +9,43 @@ any resource type, signed ID, name, attributes byte, and payload. Higher-level
 resource templates for menus, dialogs, controls, icons, and version records can
 be layered on this raw form without changing the resource-fork serializer.
 
-## Compile and link
+## Link source directly
 
-Compile one or more source files into one raw resource fork:
+The normal Clang final link can compile and merge resource source in one step:
+
+```sh
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-input-resource-source,$PWD/Resources.r \
+  -Wl,--mac68k-input-resource-source,$PWD/MoreResources.r \
+  main.c -o Application.bin
+```
+
+`--mac68k-input-resource-source` is repeatable. All supplied source files are
+compiled into one deterministic fork before it is merged with any repeatable
+`--mac68k-input-resource-fork` inputs. Duplicate resource keys and collisions
+with generated records such as `CODE 0`, `CODE 1`, extension `CODE` segments,
+and `SIZE -1` are errors.
+
+Resource source is a final-application input and is rejected with `-r` or
+`--relocatable`, because an ELF partial link has no resource-fork packaging
+stage.
+
+## Standalone compile and link
+
+The compiler remains available separately for build systems that want an
+explicit `.rsrc` intermediate:
 
 ```sh
 llvm-mac68k-rez compile Resources.r MoreResources.r \
   -o Application.rsrc
-```
 
-Pass the result through the normal Clang final link:
-
-```sh
 clang --target=m68k-apple-classic \
   -Wl,--mac68k-input-resource-fork,$PWD/Application.rsrc \
   main.c -o Application.bin
 ```
 
 The final linker preserves resource type, signed ID, name, attributes, and
-payload. It diagnoses collisions between source files and with generated
-resources such as `CODE 0`, `CODE 1`, later extension `CODE` segments, and
-`SIZE -1`.
+payload regardless of whether the input began as source or a raw fork.
 
 ## Raw-data syntax
 
