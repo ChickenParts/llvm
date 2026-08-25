@@ -92,6 +92,12 @@ public:
                         MacroBuilder &Builder) const override {
     IA16TargetInfo::getTargetDefines(Opts, Builder);
 
+    // IA16TargetInfo historically used __8086__ as an architecture-family
+    // marker.  __ia16__ and __IA16__ carry that meaning; __8086__ is a CPU
+    // claim and must disappear as soon as a later processor is selected.
+    if (CPU != llvm::X86::CK_8086)
+      Builder.undefineMacro("__8086__");
+
     // The generic 32-bit X86 frontend defines i386 and FS/GS spellings for
     // every non-x86_64 target.  They are false for the actual
     // 8086/186/286/V20/V30 floors and can select incompatible source code.
