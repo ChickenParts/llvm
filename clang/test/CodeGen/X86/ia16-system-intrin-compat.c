@@ -10,6 +10,8 @@
 // RUN:   -Werror=incompatible-pointer-types -O2 -c \
 // RUN:   %t/compat.c -o %t.o
 // RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
+// RUN: %clang -target ia16-none-elf -mcpu=pentium -x c++ -std=c++17 \
+// RUN:   -Werror -fsyntax-only %t/compat.c
 // RUN: not %clang -target ia16-none-elf -mcpu=pentium \
 // RUN:   -Werror=incompatible-pointer-types -fsyntax-only \
 // RUN:   %t/int-array.c 2>&1 | FileCheck %s --check-prefix=BAD-ARRAY
@@ -70,10 +72,17 @@
 //--- compat.c
 #include <x86intrin.h>
 
+#if defined(__cplusplus)
+static_assert(sizeof(unsigned int) == 2,
+              "IA-16 unsigned int must remain 16 bits");
+static_assert(sizeof(__ia16_u32) == 4,
+              "IA-16 system intrinsics require 32-bit scalar lanes");
+#else
 _Static_assert(sizeof(unsigned int) == 2,
                "IA-16 unsigned int must remain 16 bits");
 _Static_assert(sizeof(__ia16_u32) == 4,
                "IA-16 system intrinsics require 32-bit scalar lanes");
+#endif
 
 void compat_cpuid(__ia16_u32 registers[4], __ia16_u32 leaf) {
   __cpuid(registers, leaf);
