@@ -10,7 +10,7 @@
 // floor policy.  The wrapper validates the final MCInst, after instruction
 // selection, pseudo expansion, assembler matching, and encoding optimization,
 // so neither direct assembly nor compiler-generated code can silently emit an
-// instruction newer than the selected 8086/186/286/386 floor.
+// instruction newer than the selected 8086 through Pentium MMX floor.
 //
 //===----------------------------------------------------------------------===//
 

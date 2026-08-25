@@ -1,5 +1,9 @@
 ; RUN: llc -mtriple=ia16-none-elf -mcpu=pentium-mmx -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=ia16-none-elf -mcpu=pentium_mmx -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=pentium-mmx -verify-machineinstrs -filetype=obj < %s -o %t.hyphen.o
+; RUN: llvm-objdump -d %t.hyphen.o | FileCheck %s --check-prefix=OBJECT
+; RUN: llc -mtriple=ia16-none-elf -mcpu=80586 -mattr=+mmx -verify-machineinstrs -filetype=obj < %s -o %t.feature.o
+; RUN: llvm-objdump -d %t.feature.o | FileCheck %s --check-prefix=OBJECT
 
 ; CHECK-LABEL: add_words:
 ; CHECK-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
@@ -11,6 +15,12 @@
 ; CHECK-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
 ; CHECK: emms
 ; CHECK-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
+
+; OBJECT: movq
+; OBJECT: movq
+; OBJECT: paddw
+; OBJECT: movq
+; OBJECT: emms
 
 target triple = "ia16-none-elf"
 

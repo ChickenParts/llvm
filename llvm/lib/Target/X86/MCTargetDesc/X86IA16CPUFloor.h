@@ -28,7 +28,8 @@ enum class X86IA16CPUFloor : unsigned {
   I80386,
   I80486,
   I80586,
-  Post80586,
+  PentiumMMX,
+  PostPentiumMMX,
   InvalidSpecialRegister,
 };
 
@@ -93,6 +94,53 @@ inline bool isX86IA16TwoByte386Opcode(unsigned BaseOpcode) {
   }
 }
 
+inline bool isX86IA16PentiumMMXOpcode(unsigned BaseOpcode) {
+  // Original Pentium MMX instructions use the unprefixed 0F map. Keep this
+  // list deliberately closed: later MMX extensions reuse nearby opcodes, and
+  // SSE-family forms commonly reuse these opcodes with a mandatory prefix.
+  if (BaseOpcode >= 0x60 && BaseOpcode <= 0x6b)
+    return true; // unpack, pack, and compare
+  if (BaseOpcode == 0x6e || BaseOpcode == 0x6f ||
+      (BaseOpcode >= 0x71 && BaseOpcode <= 0x77) ||
+      BaseOpcode == 0x7e || BaseOpcode == 0x7f)
+    return true; // moves, immediate shifts, compares, and EMMS
+
+  switch (BaseOpcode) {
+  case 0xd1:
+  case 0xd2:
+  case 0xd3:
+  case 0xd5:
+  case 0xd8:
+  case 0xd9:
+  case 0xdb:
+  case 0xdc:
+  case 0xdd:
+  case 0xdf:
+  case 0xe1:
+  case 0xe2:
+  case 0xe5:
+  case 0xe8:
+  case 0xe9:
+  case 0xeb:
+  case 0xec:
+  case 0xed:
+  case 0xef:
+  case 0xf1:
+  case 0xf2:
+  case 0xf3:
+  case 0xf5:
+  case 0xf8:
+  case 0xf9:
+  case 0xfa:
+  case 0xfc:
+  case 0xfd:
+  case 0xfe:
+    return true;
+  default:
+    return false;
+  }
+}
+
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
                                           const MCInstrInfo &MII) {
   const unsigned Opcode = Inst.getOpcode();
@@ -104,14 +152,14 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
       (TSFlags & X86II::OpSizeMask) == X86II::OpSize32 ||
       (TSFlags & X86II::AdSizeMask) == X86II::AdSize32;
 
-  // No processor through the modeled Pentium floor has an opcode-extension
+  // No processor through the modeled Pentium MMX floor has an opcode-extension
   // prefix (66/F2/F3 as part of the opcode) or an opcode map beyond the
   // one-byte and 0F maps. Reject these encodings before generic operand-size
   // handling so unpredicated modern instructions cannot masquerade as 386
   // forms.
   if ((TSFlags & X86II::OpPrefixMask) != 0 ||
       (OpMap != X86II::OB && OpMap != X86II::TB))
-    return X86IA16CPUFloor::Post80586;
+    return X86IA16CPUFloor::PostPentiumMMX;
 
   // The shared X86 control/debug register classes contain architectural holes
   // and register numbers unavailable to every modeled IA-16 CPU. CR0/CR2/CR3
@@ -186,7 +234,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   case X86::SYSEXIT:
   case X86::SYSCALL:
   case X86::SYSRET:
-    return X86IA16CPUFloor::Post80586;
+    return X86IA16CPUFloor::PostPentiumMMX;
   default:
     break;
   }
@@ -204,6 +252,9 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     return X86IA16CPUFloor::I80486;
 
   if (OpMap == X86II::TB) {
+    if (isX86IA16PentiumMMXOpcode(BaseOpcode))
+      return X86IA16CPUFloor::PentiumMMX;
+
     if (isX86IA16TwoByte286Opcode(BaseOpcode, Form))
       return Uses32BitState ? X86IA16CPUFloor::I80386
                             : X86IA16CPUFloor::I80286;
@@ -213,9 +264,9 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
 
     // The 0F escape is not itself proof of a 386 instruction: the map contains
     // hundreds of later, sometimes deliberately unpredicated, operations.
-    // Named UD1 and UD2 forms are likewise post-Pentium instructions; callers
-    // that need a historical invalid-opcode trap can emit raw bytes.
-    return X86IA16CPUFloor::Post80586;
+    // Named UD1 and UD2 forms are likewise newer than Pentium MMX; callers that
+    // need a historical invalid-opcode trap can emit raw bytes.
+    return X86IA16CPUFloor::PostPentiumMMX;
   }
 
   // For the original one-byte map, selecting 32-bit operand or address state
@@ -294,7 +345,9 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
   }
   case X86IA16CPUFloor::I80586:
     return STI.hasFeature(X86::FeatureCX8);
-  case X86IA16CPUFloor::Post80586:
+  case X86IA16CPUFloor::PentiumMMX:
+    return STI.hasFeature(X86::FeatureMMX);
+  case X86IA16CPUFloor::PostPentiumMMX:
   case X86IA16CPUFloor::InvalidSpecialRegister:
     return false;
   }
@@ -315,8 +368,10 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "80486 or later";
   case X86IA16CPUFloor::I80586:
     return "Pentium or later";
-  case X86IA16CPUFloor::Post80586:
-    return "a processor newer than the modeled Pentium floor";
+  case X86IA16CPUFloor::PentiumMMX:
+    return "Pentium MMX or later";
+  case X86IA16CPUFloor::PostPentiumMMX:
+    return "a processor newer than the modeled Pentium MMX floor";
   case X86IA16CPUFloor::InvalidSpecialRegister:
     return "a defined IA-16 control or debug register";
   }
