@@ -319,6 +319,7 @@ def _parser() -> argparse.ArgumentParser:
             "macbinary",
             "macbinary2",
             "applesingle",
+            "binhex",
             "appledouble",
             "resource-fork",
         ),
