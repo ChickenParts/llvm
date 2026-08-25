@@ -15,6 +15,7 @@ set(mac68k_runtime_files
   crt0.s
   runtime.s
   cxxabi.c
+  int64.c
   mac68k.ld
   mac68k-segment.ld
   mac68k_common.py
@@ -108,8 +109,8 @@ add_custom_command(
           -Wno-unused-command-line-argument
           -c "${CMAKE_CURRENT_SOURCE_DIR}/cxxabi.c"
           -o "${mac68k_runtime_object_dir}/cxxabi.o"
-  DEPENDS clang cxxabi.c
-  COMMENT "Building classic Macintosh cxxabi.o"
+  DEPENDS clang cxxabi.c int64.c
+  COMMENT "Building classic Macintosh C/C++ language runtime"
   COMMAND_EXPAND_LISTS
   VERBATIM)
 
