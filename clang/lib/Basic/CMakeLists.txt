@@ -54,6 +54,12 @@ if(CLANG_VENDOR)
     PROPERTIES COMPILE_DEFINITIONS "CLANG_VENDOR=\"${CLANG_VENDOR} \"")
 endif()
 
+# Targets.cpp owns the TargetInfo factory.  Keep the IA-16 adapter alias local
+# to that translation unit so the shared X86 target implementation continues to
+# compile against the ordinary IA16TargetInfo class.
+set_source_files_properties(Targets.cpp
+  PROPERTIES COMPILE_DEFINITIONS CLANG_IA16_RETRO_TARGET_FACTORY)
+
 add_clang_library(clangBasic
   ASTSourceDescriptor.cpp
   Attributes.cpp
