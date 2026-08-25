@@ -1163,7 +1163,7 @@ public:
     LongDoubleFormat = &llvm::APFloat::IEEEquad();
   }
 };
-// IA-16 target (8086 through 80486, plus NEC V20/V30)
+// IA-16 target (8086 through Pentium MMX, plus NEC V20/V30)
 class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
   std::string IA16MemModel;
 
@@ -1227,8 +1227,18 @@ public:
       DL += "-f32:16:32-f64:16:64-a:0:16-A2-n8:16-S16";
       resetDataLayout(DL);
     }
-    MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;
+    // XCHG is available before the 80486, but the full C atomic contract is
+    // not: compare/exchange and fetch arithmetic require CMPXCHG/XADD. Do not
+    // advertise any always-lock-free integer type until those instructions are
+    // available. setMaxAtomicWidth() enables the tested 8/16-bit contract for
+    // 80486 and later targets after CPU selection.
+    MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 0;
     WCharType = SignedInt;
+  }
+
+  void setMaxAtomicWidth() override {
+    if (CPU >= llvm::X86::CK_i486)
+      MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;
   }
 
   StringRef getABI() const override { return IA16MemModel; }
@@ -1264,9 +1274,10 @@ public:
     case 'l':
     case 'r':
       return Size <= 16;
+    case 'y':
+      return Size <= 64 && FeatureMap.lookup("mmx");
     case 'x':
     case 'v':
-    case 'y':
     case 'k':
     case 'Y':
       return false;
