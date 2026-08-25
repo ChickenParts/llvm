@@ -25,11 +25,23 @@ intrinsics and inline assembly. The initial IA-16 coverage deliberately uses
 memory-to-MMX, packed arithmetic, MMX-to-memory, and `EMMS`; it does not depend
 on unavailable 32-bit general registers for `MOVD` transfers.
 
-The stock `mmintrin.h` is not yet the IA-16 public API. It currently rejects the
-IA-16 architecture, and many of its classic MMX entry points are implemented
-with SSE2 target attributes for modern 32- and 64-bit X86. IA-16 code should use
-LLVM MMX intrinsics or carefully bounded inline assembly until the header is
-split into a genuine MMX implementation that does not assume SSE2.
+The stock `mmintrin.h` remains oriented around modern 32- and 64-bit X86 and
+routes many classic names through SSE2. IA-16 instead exposes its native MMX
+surface through `<x86intrin.h>`.
+
+## Public intrinsic header
+
+`<x86intrin.h>` has a dedicated IA-16 path when `__MMX__` is enabled. It
+provides the classic MMX constructors, conversions, packed arithmetic,
+saturating arithmetic, pack/unpack, multiply, bitwise, compare, shift, and
+`EMMS` interfaces without including SSE/SSE2 headers or assuming 32-bit general
+registers. Both Intel `_mm_*` and historical `_m_*` spellings are available.
+
+The IA-16 `__m64` type uses two-byte ABI alignment, matching the target data
+layout. The implementation deliberately uses MMX memory operands and `%mm0`
+rather than `MOVD` through a 32-bit general register, so it remains compatible
+with the backend's split-`i32` design. Compile with `-mcpu=80586 -mmmx` until the
+native `pentium-mmx` Clang spelling lands.
 
 ## Dogfood matrix
 
@@ -68,4 +80,4 @@ python3 llvm/utils/ia16/run-retro-release-acceptance.py \
 
 This extended runner supplements the existing 1,800-cell 8086–80486 release
 contract. It is intended for development and dogfooding while Pentium/MMX
-frontend and header integration are completed.
+frontend integration is completed.
