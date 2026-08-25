@@ -1,0 +1,58 @@
+{
+  "format": "llvm-mac68k-import-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "id": "system6-m68000",
+      "target": "m68k-apple-classic",
+      "description": "System 6 Toolbox interfaces for the 68000 ABI.",
+      "predefines": {
+        "ACCESSOR_CALLS_ARE_FUNCTIONS": 0,
+        "GENERATINGCFM": 0,
+        "OLDROUTINENAMES": 0,
+        "OPAQUE_TOOLBOX_STRUCTS": 0,
+        "TARGET_API_MAC_CARBON": 0,
+        "TARGET_CPU_68K": 1,
+        "TARGET_CPU_68000": 1,
+        "TARGET_OS_MAC": 1,
+        "TARGET_RT_MAC_CFM": 0,
+        "TARGET_RT_MAC_MACHO": 0
+      }
+    },
+    {
+      "id": "system7-m68000",
+      "target": "m68k-apple-classic",
+      "description": "System 7 Toolbox interfaces for the 68000 ABI.",
+      "predefines": {
+        "ACCESSOR_CALLS_ARE_FUNCTIONS": 0,
+        "GENERATINGCFM": 0,
+        "OLDROUTINENAMES": 0,
+        "OPAQUE_TOOLBOX_STRUCTS": 0,
+        "TARGET_API_MAC_CARBON": 0,
+        "TARGET_CPU_68K": 1,
+        "TARGET_CPU_68000": 1,
+        "TARGET_OS_MAC": 1,
+        "TARGET_RT_MAC_CFM": 0,
+        "TARGET_RT_MAC_MACHO": 0
+      }
+    },
+    {
+      "id": "system7-m68020",
+      "target": "m68k-apple-classic",
+      "description": "System 7 Toolbox interfaces for a 68020-or-later 68K ABI profile.",
+      "predefines": {
+        "ACCESSOR_CALLS_ARE_FUNCTIONS": 0,
+        "GENERATINGCFM": 0,
+        "OLDROUTINENAMES": 0,
+        "OPAQUE_TOOLBOX_STRUCTS": 0,
+        "TARGET_API_MAC_CARBON": 0,
+        "TARGET_CPU_68K": 1,
+        "TARGET_CPU_68000": 0,
+        "TARGET_CPU_68020": 1,
+        "TARGET_OS_MAC": 1,
+        "TARGET_RT_MAC_CFM": 0,
+        "TARGET_RT_MAC_MACHO": 0
+      }
+    }
+  ]
+}

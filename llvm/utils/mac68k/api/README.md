@@ -25,8 +25,24 @@ generation.
 
 ## Semantic boundary
 
-Future importers may read user-supplied Universal Interfaces or MPW headers
-through Clang. They should retain only normalized interface requirements:
+The Clang-driven importer in `mac68k_importer/` reads user-supplied Universal
+Interfaces or MPW C headers under an explicit System/CPU profile. It emits a
+separate normalized import document for review; it never edits `catalog.json`
+automatically. Run it from a source tree with:
+
+```sh
+llvm/utils/mac68k/llvm-mac68k-import import \
+  --sdk-root /path/to/Interfaces/CIncludes \
+  --profile system7-m68000 \
+  /path/to/Interfaces/CIncludes/Memory.h \
+  -o imported/Memory.json
+```
+
+The installed `api/` payload also contains an `llvm-mac68k-import` entry point.
+See [IMPORTING.md](IMPORTING.md) for the record format, profile handling, and
+SDK comparison workflow.
+
+Importers retain only normalized interface requirements:
 
 - public names and aliases;
 - exact scalar widths and signedness;
@@ -34,13 +50,14 @@ through Clang. They should retain only normalized interface requirements:
 - function and callback types;
 - calling conventions;
 - trap words and dispatcher selectors;
+- register parameter and result locations;
 - constants and availability;
 - bibliographic provenance.
 
-They should discard source comments, formatting, declaration ordering, header
-guards, helper-macro implementations, and original include topology. Original
-headers remain optional importer and conformance inputs and are not installed
-with this toolchain.
+They discard source comments, formatting, declaration ordering, header guards,
+helper-macro implementations, and original include topology. Original headers
+remain optional importer and conformance inputs and are not installed with this
+toolchain.
 
 ## Type policy
 
