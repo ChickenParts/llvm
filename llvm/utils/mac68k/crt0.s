@@ -4,9 +4,9 @@
  * CODE 1 contains a small serialization header before this ELF-linked image.
  * The startup locates the image with a PC-relative reference, applies every
  * internal R_68K_32 rebase recorded by llvm-mac68k-pack, clears BSS, runs C/C++
- * initialization arrays, calls main(), runs fini arrays, and returns to the
- * Finder with _ExitToShell. A4 remains the image base for the lifetime of the
- * process and A5 remains the Segment Manager application world.
+ * initialization arrays, calls main(), and enters the shared C/C++ exit path.
+ * A4 remains the image base for the lifetime of the process and A5 remains the
+ * Segment Manager application world.
  */
 
         .set    MAC68K_RUNTIME_HEADER_SIZE,20
@@ -16,7 +16,7 @@
         .globl  _start
         .type   _start,@function
         .hidden main
-        .hidden __cxa_finalize
+        .hidden exit
 _start:
         /* A4 is reserved by mac68k-clang and is callee-saved by the ABI. */
         lea     __mac68k_image_start(%pc),%a4
@@ -67,20 +67,10 @@ _start:
         bsr.w   .Lcall_array_forward
 
         bsr.w   main
-
-        /* Clang's Itanium C++ ABI registers static destructors through
-         * __cxa_atexit. Finalize all registrations before the remaining
-         * linker-provided fini array. */
-        moveq   #0,%d0
         move.l  %d0,-(%sp)
-        bsr.w   __cxa_finalize
-        addq.l  #4,%sp
+        bsr.w   exit
 
-        lea     __mac68k_fini_array_start(%pc),%a2
-        lea     __mac68k_fini_array_end(%pc),%a3
-        bsr.w   .Lcall_array_reverse
-
-        .word   0xA9F4                  /* _ExitToShell */
+/* A conforming exit() never returns. Keep a hard stop if a replacement does. */
 .Lunexpected_return:
         bra.b   .Lunexpected_return
 
@@ -94,18 +84,6 @@ _start:
         jsr     (%a0)
         bra     .Lcall_array_forward
 .Lcall_array_forward_done:
-        rts
-
-/* A2 is the beginning and A3 is the cursor/end. */
-.Lcall_array_reverse:
-        cmpa.l  %a2,%a3
-        beq     .Lcall_array_reverse_done
-        move.l  -(%a3),%a0
-        tst.l   %a0
-        beq     .Lcall_array_reverse
-        jsr     (%a0)
-        bra     .Lcall_array_reverse
-.Lcall_array_reverse_done:
         rts
 
         .size   _start,.-_start
