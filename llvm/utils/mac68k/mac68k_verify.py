@@ -18,6 +18,7 @@ import sys
 
 from mac68k_appledouble import appledouble_header_path, parse_appledouble
 from mac68k_applesingle import parse_applesingle
+from mac68k_binhex import looks_like_binhex, parse_binhex
 from mac68k_common import (
     PackError,
     _APPLEDOUBLE_MAGIC,
@@ -194,6 +195,12 @@ def _validate_finder_file_type(
 def _extract_container(
     data: bytes, *, fallback_name: str
 ) -> tuple[bytes, str, str]:
+    if looks_like_binhex(data):
+        decoded = parse_binhex(data)
+        if decoded.file_type != "APPL":
+            raise PackError("BinHex Finder type is not APPL")
+        return decoded.resource_fork, decoded.name or fallback_name, "BinHex 4.0"
+
     if len(data) >= 4:
         magic = struct.unpack_from(">I", data)[0]
         if magic == _APPLESINGLE_MAGIC:
@@ -227,6 +234,11 @@ def _extract_container(
 
 def _extract_path(path: pathlib.Path, data: bytes) -> tuple[bytes, str, str]:
     fallback_name = path.name[2:] if path.name.startswith("._") else path.stem
+
+    if path.suffix.lower() == ".hqx" and not looks_like_binhex(data):
+        # Force a BinHex diagnostic instead of misidentifying a damaged .hqx
+        # file as a raw resource fork.
+        parse_binhex(data)
 
     # When the ordinary data-fork path is supplied, automatically discover its
     # conventional AppleDouble ``._name`` metadata sibling. Passing the header
