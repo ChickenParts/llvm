@@ -30,3 +30,8 @@ class X86LibBuiltin<string prototype> : TargetLibBuiltin {
   let Spellings = [NAME];
   let Prototype = prototype;
 }
+
+// LLVM deliberately removed the legacy MMX-only builtin surface when the
+// public header switched to SSE2.  The strengthened retro-X86 toolchain keeps
+// that surface available for genuine Pentium-MMX through Pentium-III targets.
+include "clang/Basic/BuiltinsX86LegacyMMX.td"
