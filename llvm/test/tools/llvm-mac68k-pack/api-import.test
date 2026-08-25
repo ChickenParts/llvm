@@ -1,6 +1,8 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_api_import.py
 # RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import print-prelude \
 # RUN:   | FileCheck --check-prefix=PRELUDE %s
+# RUN: %python %S/../../../utils/mac68k/mac68k_import.py print-prelude \
+# RUN:   | FileCheck --check-prefix=PRELUDE %s
 # RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import import \
 # RUN:   --clang %clang \
 # RUN:   --target=x86_64-unknown-linux-gnu \
