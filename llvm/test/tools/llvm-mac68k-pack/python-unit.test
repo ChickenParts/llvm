@@ -17,3 +17,6 @@
 # RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
 # RUN:   -S -emit-llvm %S/../../../utils/mac68k/int64.c -o %t-int64.ll
 # RUN: not grep -E ' (mul|[us]div|[us]rem|shl|lshr|ashr) i64' %t-int64.ll
+# RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
+# RUN:   -verify-machineinstrs < %S/../../CodeGen/M68k/int64-libcalls.ll \
+# RUN:   | FileCheck %S/../../CodeGen/M68k/int64-libcalls.ll
