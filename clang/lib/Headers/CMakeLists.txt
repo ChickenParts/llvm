@@ -19,8 +19,11 @@ foreach(_header IN LISTS _retro_x86_mmx_internal_headers)
   list(APPEND _retro_x86_mmx_outputs ${_new_outputs})
 endforeach()
 
-target_sources(clang-resource-headers INTERFACE ${_retro_x86_mmx_outputs})
-target_sources(x86-resource-headers INTERFACE ${_retro_x86_mmx_outputs})
+# INTERFACE libraries with sources are real build targets in this tree.  These
+# copied headers are implementation sources of the resource-header targets,
+# not usage requirements to propagate into every consumer.
+target_sources(clang-resource-headers PRIVATE ${_retro_x86_mmx_outputs})
+target_sources(x86-resource-headers PRIVATE ${_retro_x86_mmx_outputs})
 
 install(
   FILES ${_retro_x86_mmx_internal_headers}
