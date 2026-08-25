@@ -297,6 +297,7 @@ MAC68K_NORETURN void MAC68K_PURE_VIRTUAL(void) {
 #include "int64.c"
 #include "bitops.c"
 #include "fpconv.c"
+#include "fpcompare.c"
 #define MAC68K_BUILTINS_ABORT() MAC68K_ABORT()
 #include "overflow.c"
 #undef MAC68K_BUILTINS_ABORT
