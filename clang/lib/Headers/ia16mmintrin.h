@@ -78,7 +78,7 @@ typedef union {
   }
 
 static __inline__ void __IA16_MMX_FN_ATTRS _mm_empty(void) {
-  __asm__ volatile("emms" ::: "memory");
+  __builtin_ia32_emms();
 }
 
 static __inline__ __m64 __IA16_MMX_FN_ATTRS _mm_setzero_si64(void) {
