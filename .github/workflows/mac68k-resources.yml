@@ -1,0 +1,205 @@
+name: Classic Mac 68K application resources
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-resources.yml'
+      - 'clang/lib/Driver/**'
+      - 'clang/test/Driver/m68k-classic-resources.c'
+      - 'llvm/test/tools/llvm-mac68k-pack/**'
+      - 'llvm/utils/mac68k/CMakeLists.txt'
+      - 'llvm/utils/mac68k/install.sh'
+      - 'llvm/utils/mac68k/llvm-mac68k-rez'
+      - 'llvm/utils/mac68k/mac68k-clang'
+      - 'llvm/utils/mac68k/mac68k-tool-launcher.py.in'
+      - 'llvm/utils/mac68k/mac68k_link.py'
+      - 'llvm/utils/mac68k/mac68k_link_core.py'
+      - 'llvm/utils/mac68k/mac68k_rez.py'
+      - 'llvm/utils/mac68k/mac68k_resources.py'
+      - 'llvm/utils/mac68k/tests/test_clang_wrapper.py'
+      - 'llvm/utils/mac68k/tests/test_link_resources.py'
+      - 'llvm/utils/mac68k/tests/test_rez.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-link-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Configure LLVM, Clang, and LLD
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build the focused toolchain
+        run: |
+          ninja -C build \
+            clang ld.lld llc llvm-mc llvm-nm llvm-readobj llvm-objdump \
+            llvm-lit FileCheck mac68k-toolchain
+
+      - name: Run resource compiler, linker, wrapper, and driver tests
+        env:
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          PYTHONPATH: ${{ github.workspace }}/llvm/utils/mac68k
+        run: |
+          set -euo pipefail
+          python3 llvm/utils/mac68k/tests/test_rez.py
+          python3 llvm/utils/mac68k/tests/test_link_resources.py
+          python3 llvm/utils/mac68k/tests/test_clang_wrapper.py
+          build/bin/llvm-lit -sv \
+            clang/test/Driver/m68k-classic-resources.c
+
+      - name: Compile resources during a native Clang final link
+        env:
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          PYTHONPATH: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          mkdir -p mac68k-resources-smoke
+
+          cat > mac68k-resources-smoke/Resources.r <<'EOF'
+          data 'STR ' (128, "Greeting", locked) {
+            "Hello from source resources"
+          };
+          data 'ICON' (129, preload) {
+            $"DEADBEEF"
+          };
+          EOF
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-name,ResourceSource \
+            -Wl,--mac68k-input-resource-source,$PWD/mac68k-resources-smoke/Resources.r \
+            -Wl,--mac68k-resource-fork,$PWD/mac68k-resources-smoke/ResourceSource.rsrc \
+            llvm/utils/mac68k/examples/minimal.c \
+            -o mac68k-resources-smoke/ResourceSource.bin
+
+          python3 llvm/utils/mac68k/mac68k_verify_dispatch.py \
+            mac68k-resources-smoke/ResourceSource.bin \
+            | tee mac68k-resources-smoke/verify.log
+          grep -q 'MacBinary III' mac68k-resources-smoke/verify.log
+
+          python3 - <<'PY'
+          import pathlib
+
+          from mac68k_resources import parse_resource_fork
+          from mac68k_segment_container import read_container
+
+          image = read_container(
+              pathlib.Path('mac68k-resources-smoke/ResourceSource.bin')
+          )
+          resources = {
+              (item.resource_type, item.resource_id): item
+              for item in parse_resource_fork(image.resource_fork)
+          }
+          greeting = resources[(b'STR ', 128)]
+          assert greeting.name == b'Greeting'
+          assert greeting.attributes == 0x10
+          assert greeting.data == b'Hello from source resources'
+          icon = resources[(b'ICON', 129)]
+          assert icon.name is None
+          assert icon.attributes == 0x04
+          assert icon.data == bytes.fromhex('DEADBEEF')
+          assert (b'CODE', 0) in resources
+          assert (b'CODE', 1) in resources
+          assert (b'SIZE', -1) in resources
+          PY
+
+          llvm/utils/mac68k/llvm-mac68k-rez \
+            decompile mac68k-resources-smoke/ResourceSource.rsrc \
+            -o mac68k-resources-smoke/ResourceSource.canonical.r
+          llvm/utils/mac68k/llvm-mac68k-rez \
+            compile mac68k-resources-smoke/ResourceSource.canonical.r \
+            -o mac68k-resources-smoke/ResourceSource.roundtrip.rsrc
+          cmp \
+            mac68k-resources-smoke/ResourceSource.rsrc \
+            mac68k-resources-smoke/ResourceSource.roundtrip.rsrc
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-name,ResourceSource \
+            -Wl,--mac68k-input-resource-source,$PWD/mac68k-resources-smoke/Resources.r \
+            llvm/utils/mac68k/examples/minimal.c \
+            -o mac68k-resources-smoke/ResourceSource-2.bin
+          cmp \
+            mac68k-resources-smoke/ResourceSource.bin \
+            mac68k-resources-smoke/ResourceSource-2.bin
+
+      - name: Stage-install and exercise the relocatable resource toolchain
+        env:
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          cmake --install build \
+            --prefix "$GITHUB_WORKSPACE/stage" \
+            --component mac68k-toolchain
+
+          runtime_script=$(find stage -type f \
+            -path '*/mac68k/mac68k_link.py' -print -quit)
+          test -n "$runtime_script"
+          runtime_dir=$(dirname "$runtime_script")
+          test -f "$runtime_dir/mac68k_rez.py"
+          test -f "$runtime_dir/mac68k_resources.py"
+          test -x stage/bin/llvm-mac68k-rez
+          test -x stage/bin/mac68k-link
+          test -x stage/bin/llvm-mac68k-verify
+
+          stage/bin/llvm-mac68k-rez --help >/dev/null
+          stage/bin/mac68k-link --help >/dev/null
+          stage/bin/llvm-mac68k-verify --help >/dev/null
+
+          cp build/bin/clang stage/bin/clang
+          cp build/bin/ld.lld stage/bin/ld.lld
+          unset MAC68K_RUNTIME_DIR
+
+          cat > mac68k-resources-smoke/Staged.r <<'EOF'
+          data 'STR ' (200, "Installed") { "staged toolchain" };
+          EOF
+
+          PATH="$GITHUB_WORKSPACE/stage/bin:$PATH" \
+            stage/bin/clang \
+              --target=m68k-apple-classic \
+              -Wl,--mac68k-name,StagedResources \
+              -Wl,--mac68k-input-resource-source,$PWD/mac68k-resources-smoke/Staged.r \
+              -Wl,--mac68k-resource-fork,$PWD/mac68k-resources-smoke/Staged.rsrc \
+              llvm/utils/mac68k/examples/minimal.c \
+              -o mac68k-resources-smoke/StagedResources.bin
+
+          stage/bin/llvm-mac68k-verify \
+            mac68k-resources-smoke/StagedResources.bin \
+            | tee mac68k-resources-smoke/staged-verify.log
+          grep -q 'MacBinary III' mac68k-resources-smoke/staged-verify.log
+
+          PYTHONPATH="$runtime_dir" python3 - <<'PY'
+          import pathlib
+          from mac68k_resources import parse_resource_fork
+
+          resources = {
+              (item.resource_type, item.resource_id): item
+              for item in parse_resource_fork(
+                  pathlib.Path('mac68k-resources-smoke/Staged.rsrc').read_bytes()
+              )
+          }
+          installed = resources[(b'STR ', 200)]
+          assert installed.name == b'Installed'
+          assert installed.data == b'staged toolchain'
+          PY
