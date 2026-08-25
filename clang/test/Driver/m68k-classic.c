@@ -8,6 +8,10 @@
 // RUN:   | FileCheck --check-prefix=APPLESINGLE %s
 // RUN: env MAC68K_RUNTIME_DIR=%S/../../../llvm/utils/mac68k \
 // RUN:   %clang -### --target=m68k-apple-classic \
+// RUN:     -Wl,--mac68k-format,binhex %s -o %t.hqx 2>&1 \
+// RUN:   | FileCheck --check-prefix=BINHEX %s
+// RUN: env MAC68K_RUNTIME_DIR=%S/../../../llvm/utils/mac68k \
+// RUN:   %clang -### --target=m68k-apple-classic \
 // RUN:     -Wl,--mac68k-input-resource-source,Resources.r \
 // RUN:     %s -o %t-resources.bin 2>&1 \
 // RUN:   | FileCheck --check-prefix=RESOURCES %s
@@ -42,6 +46,14 @@
 // APPLESINGLE-SAME: "--mac68k-format"
 // APPLESINGLE-SAME: "applesingle"
 // APPLESINGLE-SAME: "{{.*}}\.o"
+
+// BINHEX: "{{.*}}python3{{.*}}"
+// BINHEX-SAME: "{{.*}}llvm/utils/mac68k/mac68k_link.py"
+// BINHEX-SAME: "-o" "{{.*}}\.hqx"
+// BINHEX-SAME: "--"
+// BINHEX-SAME: "--mac68k-format"
+// BINHEX-SAME: "binhex"
+// BINHEX-SAME: "{{.*}}\.o"
 
 // RESOURCES: "{{.*}}python3{{.*}}"
 // RESOURCES-SAME: "{{.*}}llvm/utils/mac68k/mac68k_link.py"
