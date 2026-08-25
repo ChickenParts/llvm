@@ -29,7 +29,69 @@ enum class X86IA16CPUFloor : unsigned {
   I80486,
   I80586,
   Post80586,
+  InvalidSpecialRegister,
 };
+
+inline bool isX86IA16TwoByte286Opcode(unsigned BaseOpcode, unsigned Form) {
+  if (BaseOpcode == 0x00 || BaseOpcode == 0x02 ||
+      BaseOpcode == 0x03 || BaseOpcode == 0x06)
+    return true;
+
+  if (BaseOpcode != 0x01)
+    return false;
+
+  // The 0F 01 group mixes the original 286 descriptor-table and machine-
+  // status operations with fixed ModR/M encodings added by much later CPUs.
+  // Admit only the original /0-/4 and /6 forms here. INVLPG (/7) is handled
+  // separately as a 486 instruction.
+  switch (Form) {
+  case X86II::MRM0m:
+  case X86II::MRM1m:
+  case X86II::MRM2m:
+  case X86II::MRM3m:
+  case X86II::MRM4r:
+  case X86II::MRM4m:
+  case X86II::MRM6r:
+  case X86II::MRM6m:
+    return true;
+  default:
+    return false;
+  }
+}
+
+inline bool isX86IA16TwoByte386Opcode(unsigned BaseOpcode) {
+  if (BaseOpcode >= 0x80 && BaseOpcode <= 0x9f)
+    return true; // near Jcc and SETcc
+
+  if (BaseOpcode >= 0xb2 && BaseOpcode <= 0xb7)
+    return true; // LSS/LFS/LGS and MOVZX
+
+  if (BaseOpcode >= 0xba && BaseOpcode <= 0xbf)
+    return true; // bit-test/scan and MOVSX
+
+  switch (BaseOpcode) {
+  case 0x20:
+  case 0x21:
+  case 0x22:
+  case 0x23:
+  case 0x24:
+  case 0x26: // control, debug, and historical test-register moves
+  case 0xa0:
+  case 0xa1:
+  case 0xa3:
+  case 0xa4:
+  case 0xa5:
+  case 0xa8:
+  case 0xa9:
+  case 0xab:
+  case 0xac:
+  case 0xad:
+  case 0xaf:
+    return true;
+  default:
+    return false;
+  }
+}
 
 inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
                                           const MCInstrInfo &MII) {
@@ -38,6 +100,58 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   const unsigned Form = TSFlags & X86II::FormMask;
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
+  const bool Uses32BitState =
+      (TSFlags & X86II::OpSizeMask) == X86II::OpSize32 ||
+      (TSFlags & X86II::AdSizeMask) == X86II::AdSize32;
+
+  // No processor through the modeled Pentium floor has an opcode-extension
+  // prefix (66/F2/F3 as part of the opcode) or an opcode map beyond the
+  // one-byte and 0F maps. Reject these encodings before generic operand-size
+  // handling so unpredicated modern instructions cannot masquerade as 386
+  // forms.
+  if ((TSFlags & X86II::OpPrefixMask) != 0 ||
+      (OpMap != X86II::OB && OpMap != X86II::TB))
+    return X86IA16CPUFloor::Post80586;
+
+  // The shared X86 control/debug register classes contain architectural holes
+  // and register numbers unavailable to every modeled IA-16 CPU. CR0/CR2/CR3
+  // and DR0-DR7 are 386 state; CR4 is a Pentium boundary. DR4 and DR5 retain
+  // their historical aliases.
+  for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
+    const MCOperand &Operand = Inst.getOperand(I);
+    if (!Operand.isReg())
+      continue;
+    const MCRegister Reg = Operand.getReg();
+
+    if (X86MCRegisterClasses[X86::CONTROL_REGRegClassID].contains(Reg)) {
+      switch (Reg.id()) {
+      case X86::CR0:
+      case X86::CR2:
+      case X86::CR3:
+        break;
+      case X86::CR4:
+        return X86IA16CPUFloor::I80586;
+      default:
+        return X86IA16CPUFloor::InvalidSpecialRegister;
+      }
+    }
+
+    if (X86MCRegisterClasses[X86::DEBUG_REGRegClassID].contains(Reg)) {
+      switch (Reg.id()) {
+      case X86::DR0:
+      case X86::DR1:
+      case X86::DR2:
+      case X86::DR3:
+      case X86::DR4:
+      case X86::DR5:
+      case X86::DR6:
+      case X86::DR7:
+        break;
+      default:
+        return X86IA16CPUFloor::InvalidSpecialRegister;
+      }
+    }
+  }
 
   // CPUID was implemented by late 486 parts and is accepted by the GNU i486
   // floor. Keep it separate from the genuinely Pentium-only system operations.
@@ -45,7 +159,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     return X86IA16CPUFloor::I80486;
 
   // Pentium system-state, timestamp, and MSR operations do not all carry
-  // ordinary TableGen predicates. CMPXCHG8B shares opcode 0f c7 with later
+  // ordinary TableGen predicates. CMPXCHG8B shares opcode 0F C7 with later
   // families, but its /1 memory form is the original Pentium encoding.
   switch (Opcode) {
   case X86::RDTSC:
@@ -58,15 +172,6 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   if (OpMap == X86II::TB && BaseOpcode == 0xc7 &&
       Form == X86II::MRM1m)
     return X86IA16CPUFloor::I80586;
-
-  // CR0 through CR3 are 80386 state. CR4 was introduced with the Pentium and
-  // is encoded through the same MOV opcode, so the register operand is the
-  // reliable generation discriminator.
-  for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
-    const MCOperand &MO = Inst.getOperand(I);
-    if (MO.isReg() && MO.getReg() == X86::CR4)
-      return X86IA16CPUFloor::I80586;
-  }
 
   // RSM is present on the 386SL, 486SL/later 486, and Pentium families. The
   // generic 386 floor follows GNU assembler practice and accepts it.
@@ -87,22 +192,35 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   }
 
   // The 486 extended the 0F map with cache and page invalidation plus atomic
-  // read-modify-write and byte-swap instructions. Check these before the
-  // operand-size rule because BSWAP32 otherwise looks like an ordinary 386
-  // instruction merely because it selects a 32-bit operand.
+  // read-modify-write and byte-swap instructions. Check these before the 386
+  // allowlist because BSWAP32 also selects 32-bit operand state.
   if (Opcode == X86::INVLPG)
     return X86IA16CPUFloor::I80486;
   if (OpMap == X86II::TB &&
-      (BaseOpcode == 0x08 || BaseOpcode == 0x09 || BaseOpcode == 0xb0 ||
-       BaseOpcode == 0xb1 || BaseOpcode == 0xc0 || BaseOpcode == 0xc1 ||
+      (BaseOpcode == 0x08 || BaseOpcode == 0x09 ||
+       BaseOpcode == 0xb0 || BaseOpcode == 0xb1 ||
+       BaseOpcode == 0xc0 || BaseOpcode == 0xc1 ||
        (BaseOpcode >= 0xc8 && BaseOpcode <= 0xcf)))
     return X86IA16CPUFloor::I80486;
 
-  // Operand- and address-size overrides selecting 32-bit state require a 386,
-  // regardless of the mnemonic's other properties. Keep this before family
-  // checks so INSL/OUTSL cannot be mistaken for their 80186 byte/word forms.
-  if ((TSFlags & X86II::OpSizeMask) == X86II::OpSize32 ||
-      (TSFlags & X86II::AdSizeMask) == X86II::AdSize32)
+  if (OpMap == X86II::TB) {
+    if (isX86IA16TwoByte286Opcode(BaseOpcode, Form))
+      return Uses32BitState ? X86IA16CPUFloor::I80386
+                            : X86IA16CPUFloor::I80286;
+
+    if (isX86IA16TwoByte386Opcode(BaseOpcode))
+      return X86IA16CPUFloor::I80386;
+
+    // The 0F escape is not itself proof of a 386 instruction: the map contains
+    // hundreds of later, sometimes deliberately unpredicated, operations.
+    // Named UD1 and UD2 forms are likewise post-Pentium instructions; callers
+    // that need a historical invalid-opcode trap can emit raw bytes.
+    return X86IA16CPUFloor::Post80586;
+  }
+
+  // For the original one-byte map, selecting 32-bit operand or address state
+  // is itself the 386 generation boundary.
+  if (Uses32BitState)
     return X86IA16CPUFloor::I80386;
 
   // String port I/O uses RawFrmSrc/RawFrmDst. Those formats do not reliably
@@ -117,31 +235,6 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     return X86IA16CPUFloor::I80186;
   default:
     break;
-  }
-
-  if (OpMap == X86II::TB) {
-    // The 0F 00 group, LAR/LSL, and CLTS are 80286 instructions. The 0F 01
-    // map is shared with many later fixed-ModR/M instructions, so accept only
-    // the original descriptor-table and machine-status forms here.
-    if (BaseOpcode == 0x00 || BaseOpcode == 0x02 || BaseOpcode == 0x03 ||
-        BaseOpcode == 0x06)
-      return X86IA16CPUFloor::I80286;
-    if (BaseOpcode == 0x01) {
-      switch (Form) {
-      case X86II::MRM0m: // SGDT
-      case X86II::MRM1m: // SIDT
-      case X86II::MRM2m: // LGDT
-      case X86II::MRM3m: // LIDT
-      case X86II::MRM4m: // SMSW memory
-      case X86II::MRM4r: // SMSW register
-      case X86II::MRM6m: // LMSW memory
-      case X86II::MRM6r: // LMSW register
-        return X86IA16CPUFloor::I80286;
-      default:
-        break;
-      }
-    }
-    return X86IA16CPUFloor::I80386;
   }
 
   if (OpMap == X86II::OB) {
@@ -173,10 +266,8 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     const MCOperand &MO = Inst.getOperand(I);
     if (!MO.isReg())
       continue;
-    MCRegister Reg = MO.getReg();
-    if (Reg == X86::FS || Reg == X86::GS ||
-        X86MCRegisterClasses[X86::DEBUG_REGRegClassID].contains(Reg) ||
-        X86MCRegisterClasses[X86::CONTROL_REGRegClassID].contains(Reg))
+    const MCRegister Reg = MO.getReg();
+    if (Reg == X86::FS || Reg == X86::GS)
       return X86IA16CPUFloor::I80386;
   }
 
@@ -197,13 +288,14 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
   case X86IA16CPUFloor::I80486: {
     if (!STI.hasFeature(X86::Feature386))
       return false;
-    StringRef CPU = X86::canonicalizeIA16CPUName(STI.getCPU());
+    const StringRef CPU = X86::canonicalizeIA16CPUName(STI.getCPU());
     return CPU != "8086" && CPU != "80186" && CPU != "80286" &&
            CPU != "v20" && CPU != "v30" && CPU != "i386";
   }
   case X86IA16CPUFloor::I80586:
     return STI.hasFeature(X86::FeatureCX8);
   case X86IA16CPUFloor::Post80586:
+  case X86IA16CPUFloor::InvalidSpecialRegister:
     return false;
   }
   llvm_unreachable("unknown IA-16 CPU floor");
@@ -225,6 +317,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "Pentium or later";
   case X86IA16CPUFloor::Post80586:
     return "a processor newer than the modeled Pentium floor";
+  case X86IA16CPUFloor::InvalidSpecialRegister:
+    return "a defined IA-16 control or debug register";
   }
   llvm_unreachable("unknown IA-16 CPU floor");
 }
