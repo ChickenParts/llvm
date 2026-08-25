@@ -28,6 +28,7 @@ enum class X86IA16CPUFloor : unsigned {
   I80386,
   I80486,
   I80586,
+  CX8,
   PentiumMMX,
   PostPentiumMMX,
   InvalidSpecialRegister,
@@ -207,8 +208,9 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     return X86IA16CPUFloor::I80486;
 
   // Pentium system-state, timestamp, and MSR operations do not all carry
-  // ordinary TableGen predicates. CMPXCHG8B shares opcode 0F C7 with later
-  // families, but its /1 memory form is the original Pentium encoding.
+  // ordinary TableGen predicates. CMPXCHG8B is a separable CPUID capability:
+  // disabling +cx8 must not suppress RDTSC/MSR/CR4, and adding +cx8 to an
+  // earlier CPU must not admit those unrelated Pentium instructions.
   switch (Opcode) {
   case X86::RDTSC:
   case X86::RDMSR:
@@ -219,7 +221,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   }
   if (OpMap == X86II::TB && BaseOpcode == 0xc7 &&
       Form == X86II::MRM1m)
-    return X86IA16CPUFloor::I80586;
+    return X86IA16CPUFloor::CX8;
 
   // RSM is present on the 386SL, 486SL/later 486, and Pentium families. The
   // generic 386 floor follows GNU assembler practice and accepts it.
@@ -325,6 +327,16 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   return X86IA16CPUFloor::Baseline8086;
 }
 
+inline bool isX86IA16PentiumOrLater(const MCSubtargetInfo &STI) {
+  if (!STI.hasFeature(X86::Feature386))
+    return false;
+
+  const StringRef CPU = X86::canonicalizeIA16CPUName(STI.getCPU());
+  return CPU != "8086" && CPU != "80186" && CPU != "80286" &&
+         CPU != "v20" && CPU != "v30" && CPU != "i386" &&
+         CPU != "i486";
+}
+
 inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
                                        const MCSubtargetInfo &STI) {
   switch (Floor) {
@@ -344,6 +356,8 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
            CPU != "v20" && CPU != "v30" && CPU != "i386";
   }
   case X86IA16CPUFloor::I80586:
+    return isX86IA16PentiumOrLater(STI);
+  case X86IA16CPUFloor::CX8:
     return STI.hasFeature(X86::FeatureCX8);
   case X86IA16CPUFloor::PentiumMMX:
     return STI.hasFeature(X86::FeatureMMX);
@@ -368,6 +382,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "80486 or later";
   case X86IA16CPUFloor::I80586:
     return "Pentium or later";
+  case X86IA16CPUFloor::CX8:
+    return "CMPXCHG8B support (+cx8)";
   case X86IA16CPUFloor::PentiumMMX:
     return "Pentium MMX or later";
   case X86IA16CPUFloor::PostPentiumMMX:
