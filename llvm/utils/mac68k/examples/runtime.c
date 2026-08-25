@@ -1,6 +1,7 @@
 #include <MacTraps.h>
-
-extern void *memset(void *destination, int value, UInt32 length);
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
 
 static int initialized_data = 7;
 static int zero_initialized_data;
@@ -19,9 +20,16 @@ static void before_main(void) {
   memset(scratch, 0x5A, sizeof(scratch));
 }
 
+static void after_main(void) { scratch[1] = 0xA5; }
+
 int main(void) {
-  if (constructor_ran == 7 && initialized_data == 7 &&
-      zero_initialized_data == 5 && quotient == 7 && scratch[0] == 0x5A)
-    SysBeep(30);
-  return 0;
+  int ready = constructor_ran == 7 && initialized_data == 7 &&
+              zero_initialized_data == 5 && quotient == 7 &&
+              scratch[0] == 0x5A;
+
+  assert(ready);
+  if (atexit(after_main) != 0)
+    return EXIT_FAILURE;
+  SysBeep(30);
+  return EXIT_SUCCESS;
 }
