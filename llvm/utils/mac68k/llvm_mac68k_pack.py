@@ -20,6 +20,7 @@ from collections.abc import Iterable, Sequence
 # library and unit tests can inspect its contracts without private imports.
 from mac68k_appledouble import write_appledouble_pair
 from mac68k_applesingle import build_applesingle
+from mac68k_binhex import build_binhex
 from mac68k_common import (
     EM_68K,
     ET_EXEC,
@@ -75,6 +76,7 @@ _CONTAINER_FORMATS = (
     "macbinary",
     "macbinary2",
     "applesingle",
+    "binhex",
     "resource-fork",
 )
 _PACKER_FORMATS = (*_CONTAINER_FORMATS, "appledouble")
@@ -145,6 +147,13 @@ def build_container(
             file_type="APPL",
             created=timestamp,
             modified=timestamp,
+        )
+    if container_format == "binhex":
+        return build_binhex(
+            resource_fork,
+            name=name,
+            creator=creator,
+            file_type="APPL",
         )
     if container_format == "resource-fork":
         return resource_fork
@@ -218,8 +227,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
         default="macbinary",
         help=(
             "output representation: MacBinary III (macbinary, default), "
-            "MacBinary II (macbinary2), AppleSingle, AppleDouble paired files, "
-            "or a raw resource fork"
+            "MacBinary II (macbinary2), AppleSingle, BinHex 4.0 text, "
+            "AppleDouble paired files, or a raw resource fork"
         ),
     )
     parser.add_argument(
