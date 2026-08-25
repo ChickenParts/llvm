@@ -1,0 +1,52 @@
+name: IA-16 apply 80586 Clang frontend
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-15
+    paths:
+      - '.github/workflows/ia16-apply-80586-clang-frontend.yml'
+      - 'utils/ia16/apply_80586_clang_frontend.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-apply-80586-clang-frontend-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-post-candidate-hardening-15
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Apply exact frontend and regression changes
+        run: |
+          set -euo pipefail
+          python3 utils/ia16/apply_80586_clang_frontend.py
+          git diff --check
+          git diff -- \
+            clang/lib/Basic/Targets/X86.cpp \
+            clang/test/Driver/ia16-numeric-cpu-aliases.c
+
+      - name: Commit directly to the hardening branch
+        run: |
+          set -euo pipefail
+          branch=feature/ia16-post-candidate-hardening-15
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            clang/lib/Basic/Targets/X86.cpp \
+            clang/test/Driver/ia16-numeric-cpu-aliases.c
+          git rm -f \
+            .github/workflows/ia16-apply-80586-clang-frontend.yml \
+            utils/ia16/apply_80586_clang_frontend.py
+          git commit -m 'fix(ia16): expose 80586 through Clang frontend'
+          git pull --rebase origin "$branch"
+          git push origin "HEAD:$branch"
