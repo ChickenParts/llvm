@@ -1,0 +1,135 @@
+name: IA-16 code address-space completion
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-33
+    paths:
+      - '.github/workflows/ia16-code-address-space-completion.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-code-address-space-completion-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Recover and apply the source codemods
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p utils/ia16
+          git show a3dae79d5779823f5df956ac7bcd0380c11e100c:utils/ia16/apply_code_address_space_fix.py \
+            > utils/ia16/apply_code_address_space_fix.py
+          git show 48f54c7099436b8661558dbb4ca396c5fc41c838:utils/ia16/apply_far_call_address_space_fix.py \
+            > utils/ia16/apply_far_call_address_space_fix.py
+          git show 3de044b0b4d43182296d82f2f423a9f5bcf122d8:utils/ia16/apply_far_call_operand_fix.py \
+            > utils/ia16/apply_far_call_operand_fix.py
+
+          python3 -m py_compile \
+            utils/ia16/apply_code_address_space_fix.py \
+            utils/ia16/apply_far_call_address_space_fix.py \
+            utils/ia16/apply_far_call_operand_fix.py
+
+          python3 utils/ia16/apply_code_address_space_fix.py
+          python3 utils/ia16/apply_far_call_address_space_fix.py
+          python3 utils/ia16/apply_far_call_operand_fix.py
+
+          rm -f \
+            utils/ia16/apply_code_address_space_fix.py \
+            utils/ia16/apply_far_call_address_space_fix.py \
+            utils/ia16/apply_far_call_operand_fix.py
+          rm -rf utils/ia16/__pycache__
+
+          git diff --check
+          git diff --stat
+
+      - name: Configure assertions build
+        run: |
+          cmake -S llvm -B build-ia16-code-as -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build affected tools
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-ia16-code-as --target \
+            clang llc lld llvm-mc llvm-objdump llvm-nm \
+            FileCheck not split-file \
+            2>&1 | tee ia16-code-address-space-build.log
+
+      - name: Run focused frontend and backend tests
+        shell: bash
+        run: |
+          set -o pipefail
+          build-ia16-code-as/bin/llvm-lit -sv \
+            clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/ia16-datalayout-backend.c \
+            llvm/test/CodeGen/X86/ia16 \
+            2>&1 | tee ia16-code-address-space-tests.log
+
+      - name: Exercise every memory model with real tools
+        shell: bash
+        env:
+          IA16_MATRIX_CPUS: '8086 80386'
+          IA16_MATRIX_MODELS: 'tiny small medium compact large'
+          IA16_MATRIX_OPT_LEVELS: '-O0 -Oz'
+          IA16_MATRIX_DEBUG_LEVELS: 'none'
+          IA16_MATRIX_FORMATS: 'elf omf'
+          IA16_MATRIX_FLOAT_MODES: 'default'
+          IA16_MATRIX_OUT: ${{ github.workspace }}/ia16-code-address-space-matrix
+        run: |
+          set -o pipefail
+          rm -rf "$IA16_MATRIX_OUT"
+          python3 ia16-tests/run-matrix.py \
+            "$GITHUB_WORKSPACE/build-ia16-code-as/bin" \
+            2>&1 | tee ia16-code-address-space-matrix.log
+
+      - name: Commit the validated root-cause fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f .github/workflows/ia16-code-address-space-completion.yml
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'fix(ia16): make code address spaces drive far control flow [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-33
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-code-address-space-${{ github.run_id }}
+          path: |
+            ia16-code-address-space-build.log
+            ia16-code-address-space-tests.log
+            ia16-code-address-space-matrix.log
+            ia16-code-address-space-matrix/
+          if-no-files-found: ignore
+          retention-days: 3
