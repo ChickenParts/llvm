@@ -11,8 +11,9 @@ applications are resource-fork executables. Retaining ELF until the final
 packaging step keeps LLD, LTO, `llvm-ar`, `llvm-readobj`, `llvm-nm`, and
 `llvm-objdump` useful without putting an ELF parser on the old Macintosh.
 
-See [FORMATS.md](FORMATS.md) for the format boundary and [SEGMENTS.md](SEGMENTS.md)
-for the near-model multi-`CODE` pipeline.
+See [FORMATS.md](FORMATS.md) for the format boundary,
+[RESOURCES.md](RESOURCES.md) for source-controlled application resources, and
+[SEGMENTS.md](SEGMENTS.md) for the near-model multi-`CODE` pipeline.
 
 ## Turnkey in-tree toolchain
 
@@ -25,6 +26,7 @@ When Clang is configured with the M68k backend, a normal installation exposes:
 clang --target=m68k-apple-classic
 mac68k-link
 llvm-mac68k-pack
+llvm-mac68k-rez
 llvm-mac68k-verify
 llvm-mac68k-segment
 ```
@@ -99,19 +101,38 @@ optional importer problem, not a prerequisite for an LLVM-native project.
 
 ## Application resources
 
-Repeatable resource-fork inputs add menus, icons, dialogs, strings, versions,
-and private resource types at final link:
+The clean-room resource compiler accepts deterministic raw-data declarations
+for arbitrary resource types, signed IDs, names, attributes, and payloads.
+Source files can be compiled as part of the normal final link:
 
 ```sh
 clang --target=m68k-apple-classic \
-  -Wl,--mac68k-input-resource-fork,Menus.rsrc \
+  -Wl,--mac68k-input-resource-source,Resources.r \
+  -Wl,--mac68k-input-resource-source,MoreResources.r \
+  hello.c -o Hello.bin
+```
+
+Prebuilt resource forks remain repeatable inputs and may be mixed with source:
+
+```sh
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-input-resource-source,Menus.r \
   -Wl,--mac68k-input-resource-fork,Icons.rsrc \
   hello.c -o Hello.bin
 ```
 
+An explicit intermediate is also available:
+
+```sh
+llvm-mac68k-rez compile Resources.r -o Resources.rsrc
+llvm-mac68k-rez decompile Resources.rsrc -o Resources.canonical.r
+```
+
 Types, signed IDs, names, attributes, and payloads are preserved. Collisions,
 including attempts to replace generated `CODE` or `SIZE` records, are errors.
-A clean-room Rez-compatible source compiler remains a later milestone.
+Resource source is rejected with `-r` or `--relocatable`, because a partial ELF
+link has no classic resource-packaging stage. See [RESOURCES.md](RESOURCES.md)
+for the language and round-trip contract.
 
 ## Single resident image
 
@@ -190,6 +211,9 @@ The current target includes:
   find-first-set, and byte swaps;
 - reporting signed multiply overflow plus trapping add, subtract, multiply,
   negate, and absolute-value helpers for 32- and 64-bit integers;
+- integer-only IEEE-754 binary32/binary64 conversions for signed and unsigned
+  32/64-bit values, floating-to-integer conversion, and float/double widening
+  and narrowing with round-to-nearest, ties-to-even;
 - C `atexit`, `exit`, `_Exit`, `abort`, assertion diagnostics, and propagation
   of a returning `main` through the common teardown path;
 - global and function-local C++ construction/destruction support, including
@@ -199,10 +223,11 @@ The current target includes:
   layout and callee pop;
 - manually bridged `SysBeep`, `DebugStr`, `Debugger`, and `ExitToShell` traps.
 
-The integer modules disable Clang optimization locally so an optimized toolchain
-build cannot recombine deliberately split operations into recursive compiler
-libcalls or bit/overflow intrinsics. LLD function-section garbage collection
-removes helpers an application does not use.
+The integer and conversion modules disable Clang optimization locally so an
+optimized toolchain build cannot recombine deliberately split operations into
+recursive compiler libcalls, floating conversions, or bit/overflow intrinsics.
+LLD function-section garbage collection removes helpers an application does not
+use.
 
 GOT/PLT code, TLS, exceptions, Pascal result slots/aggregates, and general
 Toolbox callback thunks remain intentionally rejected or unimplemented rather
@@ -232,12 +257,12 @@ largest remaining gaps are:
 
 1. automatic compiler/linker partitioning and a distinct far-model ABI;
 2. unload/reload-safe procedure descriptors and segment-aware writable data;
-3. a clean-room Rez-compatible compiler/decompiler;
+3. typed resource templates, includes, expressions, and macro preprocessing on
+   top of the lossless raw-data compiler;
 4. complete Pascal results, aggregates, procedure pointers, callbacks, and
    Toolbox ABI bridges;
 5. broader Toolbox headers and tested libraries;
-6. compiler-rt soft-float and conversion coverage, then small libc/libc++
-   profiles;
+6. soft-float arithmetic helpers, then small libc/libc++ profiles;
 7. HFS/DC42 deployment images and automated System 6/System 7 launch tests;
 8. executable-resource profiles such as `DRVR`, `INIT`, definition procedures,
    and HyperCard externals;
