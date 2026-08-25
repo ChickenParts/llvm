@@ -24,6 +24,7 @@ for file in \
   int64.c \
   bitops.c \
   fpconv.c \
+  fpcompare.c \
   overflow.c \
   mac68k.ld \
   mac68k-segment.ld \
