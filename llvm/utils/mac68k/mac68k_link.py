@@ -63,6 +63,7 @@ _RUNTIME_FILES = tuple(
             "fpconv.c",
             "fpcompare.c",
             "softfloat.c",
+            "softdouble.c",
             "overflow.c",
             "mac68k_link_core.py",
             "mac68k_rez.py",
@@ -72,6 +73,7 @@ _RUNTIME_FILES = tuple(
 _PREBUILT_RUNTIME_OBJECTS = (
     *_PREBUILT_RUNTIME_OBJECTS,
     "softfloat.o",
+    "softdouble.o",
 )
 _FRONTEND_VALUE_OPTIONS.add("--mac68k-input-resource-source")
 
@@ -122,23 +124,27 @@ def _compile_runtime(
         temporary=temporary,
         echo=echo,
     )
-    softfloat = temporary / "softfloat.o"
-    _run(
-        [
-            clang,
-            *_COMPILE_DEFAULTS,
-            "-isystem",
-            str(runtime / "include"),
-            "-std=c11",
-            "-Wno-unused-command-line-argument",
-            "-c",
-            str(runtime / "softfloat.c"),
-            "-o",
-            str(softfloat),
-        ],
-        echo=echo,
-    )
-    return [*outputs, softfloat]
+    arithmetic: list[pathlib.Path] = []
+    for source_name in ("softfloat.c", "softdouble.c"):
+        source = runtime / source_name
+        output = temporary / (source.stem + ".o")
+        _run(
+            [
+                clang,
+                *_COMPILE_DEFAULTS,
+                "-isystem",
+                str(runtime / "include"),
+                "-std=c11",
+                "-Wno-unused-command-line-argument",
+                "-c",
+                str(source),
+                "-o",
+                str(output),
+            ],
+            echo=echo,
+        )
+        arithmetic.append(output)
+    return [*outputs, *arithmetic]
 
 
 def _run(command: Sequence[str], *, echo: bool) -> None:
