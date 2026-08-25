@@ -13,11 +13,17 @@
 #error "This header is only supported when targeting IA-16"
 #endif
 
+/* IA-16 follows the conventional 16-bit C data model: unsigned int is only
+ * 16 bits, while the architectural EAX/EBX/ECX/EDX, CR4, and MSR-index values
+ * exposed by these intrinsics are 32 bits. Keep every public scalar operand
+ * that crosses a 32-bit architectural register explicitly unsigned long. */
+typedef unsigned long __ia16_u32;
+
 typedef union {
   unsigned long long value;
   struct {
-    unsigned long low;
-    unsigned long high;
+    __ia16_u32 low;
+    __ia16_u32 high;
   } halves;
 } __ia16_u64_parts;
 
@@ -27,9 +33,9 @@ typedef union {
   __attribute__((__always_inline__, __nodebug__, __target__("arch=pentium")))
 
 static __inline__ void __IA16_I486_FN_ATTRS
-__ia16_cpuid(unsigned int __leaf, unsigned int *__eax, unsigned int *__ebx,
-             unsigned int *__ecx, unsigned int *__edx) {
-  unsigned int __a, __b, __c, __d;
+__ia16_cpuid(__ia16_u32 __leaf, __ia16_u32 *__eax, __ia16_u32 *__ebx,
+             __ia16_u32 *__ecx, __ia16_u32 *__edx) {
+  __ia16_u32 __a, __b, __c, __d;
   __asm__ volatile("movl %4, %%eax\n\t"
                    "cpuid\n\t"
                    "movl %%eax, %0\n\t"
@@ -46,10 +52,10 @@ __ia16_cpuid(unsigned int __leaf, unsigned int *__eax, unsigned int *__ebx,
 }
 
 static __inline__ void __IA16_I486_FN_ATTRS
-__ia16_cpuid_count(unsigned int __leaf, unsigned int __subleaf,
-                   unsigned int *__eax, unsigned int *__ebx,
-                   unsigned int *__ecx, unsigned int *__edx) {
-  unsigned int __a, __b, __c, __d;
+__ia16_cpuid_count(__ia16_u32 __leaf, __ia16_u32 __subleaf,
+                   __ia16_u32 *__eax, __ia16_u32 *__ebx,
+                   __ia16_u32 *__ecx, __ia16_u32 *__edx) {
+  __ia16_u32 __a, __b, __c, __d;
   __asm__ volatile("movl %4, %%eax\n\t"
                    "movl %5, %%ecx\n\t"
                    "cpuid\n\t"
@@ -78,7 +84,7 @@ static __inline__ unsigned long long __IA16_PENTIUM_FN_ATTRS __ia16_rdtsc(void) 
 }
 
 static __inline__ unsigned long long __IA16_PENTIUM_FN_ATTRS
-__ia16_rdmsr(unsigned int __index) {
+__ia16_rdmsr(__ia16_u32 __index) {
   __ia16_u64_parts __result;
   __asm__ volatile("movl %2, %%ecx\n\t"
                    "rdmsr\n\t"
@@ -91,7 +97,7 @@ __ia16_rdmsr(unsigned int __index) {
 }
 
 static __inline__ void __IA16_PENTIUM_FN_ATTRS
-__ia16_wrmsr(unsigned int __index, unsigned long long __value) {
+__ia16_wrmsr(__ia16_u32 __index, unsigned long long __value) {
   __ia16_u64_parts __input;
   __input.value = __value;
   __asm__ volatile("movl %0, %%ecx\n\t"
@@ -104,8 +110,8 @@ __ia16_wrmsr(unsigned int __index, unsigned long long __value) {
                    : "eax", "ecx", "edx", "memory");
 }
 
-static __inline__ unsigned int __IA16_PENTIUM_FN_ATTRS __ia16_read_cr4(void) {
-  unsigned int __value;
+static __inline__ __ia16_u32 __IA16_PENTIUM_FN_ATTRS __ia16_read_cr4(void) {
+  __ia16_u32 __value;
   __asm__ volatile("movl %%cr4, %%eax\n\t"
                    "movl %%eax, %0"
                    : "=m"(__value)
@@ -115,7 +121,7 @@ static __inline__ unsigned int __IA16_PENTIUM_FN_ATTRS __ia16_read_cr4(void) {
 }
 
 static __inline__ void __IA16_PENTIUM_FN_ATTRS
-__ia16_write_cr4(unsigned int __value) {
+__ia16_write_cr4(__ia16_u32 __value) {
   __asm__ volatile("movl %0, %%eax\n\t"
                    "movl %%eax, %%cr4"
                    :
