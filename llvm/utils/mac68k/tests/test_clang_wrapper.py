@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import importlib.util
+from importlib.machinery import SourceFileLoader
 import pathlib
 import sys
 import tempfile
@@ -13,12 +14,15 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "mac68k-clang"
-SPEC = importlib.util.spec_from_file_location(
-    "mac68k_clang_wrapper", MODULE_PATH
+LOADER = SourceFileLoader(
+    "mac68k_clang_wrapper", str(MODULE_PATH)
 )
-assert SPEC is not None and SPEC.loader is not None
+SPEC = importlib.util.spec_from_loader(
+    LOADER.name, LOADER
+)
+assert SPEC is not None
 wrapper = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(wrapper)
+LOADER.exec_module(wrapper)
 
 
 class ClangWrapperTests(unittest.TestCase):
