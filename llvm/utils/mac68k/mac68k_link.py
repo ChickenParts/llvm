@@ -123,7 +123,7 @@ def _compile_runtime(
         echo=echo,
     )
     softfloat = temporary / "softfloat.o"
-    _BASE_RUN(
+    _run(
         [
             clang,
             *_COMPILE_DEFAULTS,
