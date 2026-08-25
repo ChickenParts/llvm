@@ -2,9 +2,11 @@
 
 The multi-segment pipeline keeps LLVM's normal ELF32/M68k objects and archives
 through compilation and static linking. A versioned manifest describes
-separately linked, position-independent extension images. The classic Mac
-linker frontend then generates A5 jump-table veneers, links the resident
-`CODE 1` image, emits additional `CODE` resources, and rebuilds `CODE 0`.
+position-independent extension images, their exports and imports, and optionally
+the ordered LLD inputs used to build each image. The classic Mac linker frontend
+then generates A5 jump-table veneers, links the resident `CODE 1` image, builds
+or validates every extension image, emits the additional `CODE` resources, and
+rebuilds `CODE 0`.
 
 The current implementation supports ordinary C calls in every useful direction:
 
@@ -33,8 +35,8 @@ address and argument layout while allowing `_LoadSeg` to load the destination
 
 ## Manifest
 
-A JSON manifest defines resident entries, extension images, exports, and
-imports:
+A JSON manifest defines resident entries, extension images, exports, imports,
+and optional build inputs:
 
 ```json
 {
@@ -46,6 +48,11 @@ imports:
     {
       "id": 2,
       "elf": "build/graphics-segment.elf",
+      "inputs": [
+        "build/graphics.o",
+        "-Lbuild/lib",
+        "-lgeometry"
+      ],
       "exports": [
         {
           "name": "DrawScene",
@@ -59,6 +66,9 @@ imports:
     {
       "id": 3,
       "elf": "build/measurement-segment.elf",
+      "inputs": [
+        "build/measurement.o"
+      ],
       "exports": [
         "MeasureScene"
       ],
@@ -97,6 +107,17 @@ For an export, `name` is the public jump-table name and `symbol` is the actual
 implementation in that ELF image. For an import, `name` selects a public entry
 and `symbol` names the local veneer that satisfies the extension's reference.
 
+`inputs` is an ordered list of arguments passed to LLD before the managed output
+option. Ordinary object, archive, and response-file paths are resolved relative
+to the manifest directory. Relative `-Lpath` and `--library-path=path` values are
+also normalized there. Other linker options, including archive groups and
+`-lfoo`, retain their order and spelling. The manifest cannot override the
+managed output, linker script, link mode, or executable type.
+
+Omitting `inputs` keeps the historical prelinked-sidecar behavior: the `elf`
+path must already exist and is read and validated without being rebuilt. A
+single manifest may mix rebuilt and prelinked extension segments.
+
 `MacSegments.h` supplies a collision-free implementation naming helper:
 
 ```c
@@ -128,21 +149,18 @@ int MAC68K_SEGMENT_IMPLEMENTATION(2, DrawScene)(int mode) {
 
 ## Preferred build flow
 
-Compile and link each extension image first. The `link` command automatically
-generates and assembles that segment's import veneers before invoking LLD:
+Compile extension translation units to ordinary ELF objects:
 
 ```sh
 clang --target=m68k-apple-classic \
-  -c graphics.c -o graphics.o
-
-llvm-mac68k-segment link segments.json \
-  --segment 2 -- graphics.o
+  -c graphics.c -o build/graphics.o
+clang --target=m68k-apple-classic \
+  -c measurement.c -o build/measurement.o
 ```
 
-Then pass the manifest through the normal Clang final link. The frontend keeps
-resident exports, generates resident veneers for extension exports, resolves
-resident symbol offsets, packages all `CODE` resources, and runs the unified
-verifier:
+When those paths are listed in each segment's `inputs`, the normal Clang final
+link automatically builds the extension ELFs before packaging the application.
+No separate segment-link command is required:
 
 ```sh
 clang --target=m68k-apple-classic \
@@ -152,6 +170,10 @@ clang --target=m68k-apple-classic \
 
 llvm-mac68k-verify Application.bin
 ```
+
+The linker frontend reuses the exact Clang and LLD paths supplied by the native
+Clang driver. Standalone tools can instead use `--clang`, `--ld-lld`,
+`MAC68K_CLANG`, or `MAC68K_LD_LLD`.
 
 `--mac68k-segment-manifest` is a final-application option. It is rejected with
 `-r` or `--relocatable`, because a partial ELF link has no resource-fork
@@ -171,18 +193,44 @@ Imported menus, icons, dialogs, strings, and private resources are preserved.
 MacBinary II/III, AppleSingle, and raw resource-fork outputs use the same
 manifest pipeline.
 
-## Low-level build flow
+## Explicit and low-level build flow
 
-The individual stages remain exposed for debugging, inspection, and alternative
-build systems.
+The individual stages remain exposed for debugging, inspection, CI, and
+alternative build systems.
 
-Generate resident extension-export veneers:
+Build every segment which has manifest `inputs`, while validating existing ELF
+sidecars for entries without them:
+
+```sh
+llvm-mac68k-segment build segments.json \
+  --print-commands
+```
+
+Build only one segment from its manifest inputs:
+
+```sh
+llvm-mac68k-segment link segments.json \
+  --segment 2
+```
+
+The older command-line input form remains available, but it is mutually
+exclusive with an `inputs` array for that segment:
+
+```sh
+llvm-mac68k-segment link segments.json \
+  --segment 2 -- build/graphics.o -Lbuild/lib -lgeometry
+```
+
+Both `build` and `link` automatically generate and assemble local import veneers
+before invoking LLD.
+
+Generate resident extension-export veneers directly:
 
 ```sh
 llvm-mac68k-segment stubs segments.json -o resident-stubs.s
 ```
 
-Generate one extension's import veneers:
+Generate one extension's import veneers directly:
 
 ```sh
 llvm-mac68k-segment imports segments.json \
@@ -210,13 +258,14 @@ llvm-mac68k-segment pack \
 llvm-mac68k-segment verify Application.bin
 ```
 
-`--resident-elf` is required when the manifest contains `resident_exports`.
-Before trusting any resident symbol offset, the repacker compares the sidecar's
-exact `.mac68k.image` bytes, entry point, and complete load-time rebase set with
-the already packaged `CODE 0`/`CODE 1` runtime identity. A stale sidecar, an ELF
-belonging to another application, or a sidecar with different relocation
-semantics is rejected. A manifest without `resident_exports` must omit the
-option.
+`pack` also honors manifest `inputs`, rebuilding those extension images before
+resource serialization. `--resident-elf` is required when the manifest contains
+`resident_exports`. Before trusting any resident symbol offset, the repacker
+compares the sidecar's exact `.mac68k.image` bytes, entry point, and complete
+load-time rebase set with the already packaged `CODE 0`/`CODE 1` runtime
+identity. A stale sidecar, an ELF belonging to another application, or a sidecar
+with different relocation semantics is rejected. A manifest without
+`resident_exports` must omit the option.
 
 The repacker preserves non-`CODE` resources, Finder name and creator metadata,
 and the original single-file transport by default. `--format` can explicitly
