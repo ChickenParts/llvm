@@ -324,6 +324,14 @@ def resolve_segment(spec: SegmentSpec) -> LinkedSegment:
 def resolve_manifest(
     manifest: SegmentManifest,
 ) -> tuple[LinkedSegment, ...]:
+    """Resolve all manifest segments, building declared inputs when present."""
+
+    if any(spec.inputs for spec in manifest.segments):
+        # Import lazily to avoid a module cycle: the CLI frontend imports this
+        # module for the primitive ELF operations used by the builder.
+        from mac68k_segments import build_manifest_segments
+
+        return build_manifest_segments(manifest)
     return tuple(resolve_segment(spec) for spec in manifest.segments)
 
 
