@@ -1,20 +1,14 @@
 # IA-16 release-blocker status
 
-This document records the current development state of the IA-16 backend after
-post-candidate hardening. It is an engineering status record, not release
-evidence and not a substitute for the archive produced by
-`run-release-acceptance.py`.
+This document records the current engineering state of the IA-16 backend and
+its strengthened retro X86 envelope. It is a source-status record, not a
+substitute for project-level dogfooding or an immutable acceptance archive.
 
 The active development lineage is:
 
 ```text
-feature/ia16-post-candidate-hardening-12
+feature/ia16-retro-x86-completion
 ```
-
-Do not certify that moving branch directly. Resolve a clean immutable candidate
-branch and exact full SHA immediately before acceptance, then follow
-`IA16AcceptancePrompt.md`. Any source change after the run starts invalidates
-the run.
 
 ## Closed implementation blockers
 
@@ -40,9 +34,9 @@ than globally legalizing `i32` or disabling assertions.
 ### Byte-register scheduler and copy propagation
 
 IA-16 retains the corrected AX/BX/CX/DX byte-register constraints and uses
-source-order scheduling for its small, overlapping register file. The
-pre-386 `MOVZX16rr8_PSEUDO` expansion writes AL last so Machine Copy Propagation
-cannot erase the live byte copy through an implicit AX definition.
+source-order scheduling for its small, overlapping register file. The pre-386
+`MOVZX16rr8_PSEUDO` expansion writes AL last so Machine Copy Propagation cannot
+erase the live byte copy through an implicit AX definition.
 
 ### Large far- and huge-pointer access
 
@@ -51,9 +45,10 @@ materialized as segment-preserving 16-bit offset arithmetic. Huge-pointer GEPs
 use normalized 20-bit linear arithmetic. The segmented memory property model
 covers typed operations, aliases, overlap direction, and one-megabyte wrap.
 
-### Historical CPU floors
+### Historical CPU floors through Pentium MMX
 
-The assembler and CodeGen now model the implemented generation boundaries:
+The assembler, CodeGen, and final encoder model the implemented generation
+boundaries:
 
 - 8086 baseline;
 - 80186 immediate-count shifts/rotates, immediate push/IMUL, ENTER/LEAVE,
@@ -63,15 +58,25 @@ The assembler and CodeGen now model the implemented generation boundaries:
   SHLD/SHRD, SETcc, LFS/LGS, FS/GS forms, JECXZ, CWDE/CDQ, INSD/OUTSD,
   PUSHAD/POPAD, and RSM;
 - 80486 BSWAP, XADD, CMPXCHG, INVLPG, INVD, WBINVD, and CPUID;
-- a diagnostic Pentium boundary for RDTSC, RDMSR, WRMSR, CMPXCHG8B, and CR4;
-- an explicit unsupported-above-modeled boundary for later system operations.
+- Pentium RDTSC, RDMSR, WRMSR, CMPXCHG8B, and CR4;
+- the original Pentium MMX packed-integer instruction set and EMMS;
+- an explicit unsupported-above-Pentium-MMX boundary for later opcodes.
 
-The canonical release matrix currently certifies through 80486. Pentium is an
-assembler diagnostic boundary, not yet a sixth compiler-matrix CPU.
+Clang accepts numeric, canonical, Pentium, and Pentium-MMX CPU spellings
+natively. Pre-386 targets no longer advertise false i386 macros, and MMX inline
+assembly constraints are enabled only when the MMX feature is active.
+
+### C atomic capability contract
+
+Clang advertises always-lock-free byte and word atomics only from 80486 onward,
+where CMPXCHG and XADD complete the generic operation set. Earlier targets may
+still lower a direct LLVM IR atomic exchange through XCHG, but do not make a
+false type-wide C/C++ lock-free claim. IA-16 removes generic X86's 32-bit and
+wider sync-CAS macros because ordinary `i32` remains split.
 
 ### Compiler-rt 64-bit division and modulo
 
-The IA-16 signed helpers now negate multiword values with one full-width
+The IA-16 signed helpers negate multiword values with one full-width
 NOT/ADD/ADC chain. The previous alternating NEG/ADC sequence lost carry through
 `0xffff` middle limbs. The unsigned helpers no longer place BP-relative locals
 on top of saved SI/DI slots, which could corrupt their own state and restore bad
@@ -80,58 +85,54 @@ adversarial multiword values.
 
 ### Release evidence integrity
 
-The combined release runner binds every claimed compiler-matrix cell to the
-actual retained object, compiler log, disassembly, emitted assembly, and
-CPU-floor audit log. Paths, byte counts, SHA-256 digests, finite elapsed times,
-tool provenance, checkout identity, and the complete Cartesian product are
-verified independently.
+The combined runners bind each compiler-matrix cell to its retained object,
+compiler log, disassembly, emitted assembly, and CPU-floor audit log. Paths,
+byte counts, SHA-256 digests, finite elapsed times, tool provenance, checkout
+identity, and the complete Cartesian product are verified independently.
 
 Every cell reparses compiler-emitted assembly with the selected build's
-`llvm-mc` at the cell's exact triple and CPU floor. This catches later-generation
-instructions that contain only byte or word register spellings and therefore
-escape a simple disassembly register scan.
+`llvm-mc` at the exact triple and CPU floor. This catches later-generation
+instructions whose textual operands contain only byte or word registers.
 
-## Canonical release matrix
+## Dogfood matrices
 
-The current release contract contains 1,800 cells:
+The extended retro matrix contains 2,520 cells:
 
-- five CPU floors: 8086, 80186, 80286, 80386, 80486;
+- seven CPU floors: 8086, 80186, 80286, 80386, 80486, Pentium, Pentium MMX;
 - five memory models: tiny, small, medium, compact, large;
 - six optimization levels: `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz`;
 - three debug modes: none, line tables, full;
 - ELF and OMF;
 - default and soft-float modes.
 
-A reduced matrix is a development probe only. It cannot establish release
-acceptance.
+The earlier 1,800-cell matrix through 80486 remains available for comparison
+with retained evidence. The 2,520-cell runner is now the preferred development
+and project-dogfood surface.
 
-## Previously completed pre-acceptance evidence
+## Previously completed engineering evidence
 
 Earlier immutable candidates completed assertions-enabled tool builds, IA-16
 CodeGen and MC tests, Clang/LLD/object-format tests, compiler-rt archive linkage,
 foreign OMF consumption, mixed LLVM/MASM-family linkage, and DOSBox-X execution.
-Those results remain useful engineering evidence, but they predate the current
-hardening branch and do not certify its changed source.
+Those results remain useful engineering evidence, but source changed afterward
+and they are not a certification of this branch.
 
 ## Intentionally unsupported boundary
 
-Segmented atomic accesses remain an explicit diagnosed unsupported feature. A
-stable diagnostic is acceptable for the current candidate; a crash, hang,
-silently non-atomic lowering, or ordinary non-atomic access is not.
+Segmented atomic accesses remain explicitly diagnosed as unsupported. A stable
+diagnostic is acceptable until a real cross-segment atomic implementation
+exists; a crash, hang, silently non-atomic lowering, or ordinary load/store
+fallback is not.
 
-## Required before release
+## Remaining implementation work
 
-Cut a clean immutable candidate from the current hardening lineage and run the
-complete procedure in `IA16AcceptancePrompt.md`. Required evidence includes:
+The principal code cleanup still visible in the supported envelope is to expose
+the native IA-16 MMX implementation through standalone `<mmintrin.h>` as well
+as `<x86intrin.h>` without importing SSE2 assumptions. Further work should be
+driven by project dogfooding, especially ChickenDOS and the blocked boot,
+firmware, and retro-runtime consumers.
 
-- a cold assertions-enabled LLVM/Clang/LLD/MC build;
-- all focused and broad in-tree gates;
-- all 1,800 compiler-matrix cells with schema-3 evidence;
-- compiler-rt arithmetic execution vectors, not assembly and linkage alone;
-- Watcom, JWlink, MASM-family, and GNU consumer matrices;
-- DOSBox-X, QEMU, 86Box, and final real-hardware probes where required;
-- PASS, FAIL, SKIPPED, and UNAVAILABLE reported separately.
-
-Do not merge merely because source review and reduced development checks pass.
-Only an evidence-backed `ACCEPT` verdict on the exact immutable candidate closes
-the release gate.
+The full local matrix, foreign-toolchain interoperability, emulator execution,
+and eventual hardware smoke tests remain the final confidence gates. Hardware
+availability is deferred and is not treated as a source-code blocker for the
+current integration work.

@@ -46,19 +46,20 @@ class RetroMatrixTests(unittest.TestCase):
         )
         self.assertEqual(self.matrix._base.DEFAULT_CPUS, self.matrix.RETRO_CPUS)
 
-    def test_clang_mmx_floor_translation_is_narrow(self) -> None:
+    def test_clang_mmx_floor_uses_native_cpu_spelling(self) -> None:
         command = ["/tmp/bin/clang", "-mcpu=pentium-mmx", "-O2", "-c", "x.c"]
         self.matrix.rewrite_clang_command(command)
         self.assertEqual(
-            command[1:4],
-            ["-mcpu=80586", "-mmmx", "-DIA16_MATRIX_USE_MMX=1"],
+            command[1:3],
+            ["-mcpu=pentium-mmx", "-DIA16_MATRIX_USE_MMX=1"],
         )
+        self.assertNotIn("-mmmx", command)
 
         underscore = ["clang.exe", "-mcpu=pentium_mmx", "-c", "x.c"]
         self.matrix.rewrite_clang_command(underscore)
         self.assertEqual(
-            underscore[1:4],
-            ["-mcpu=80586", "-mmmx", "-DIA16_MATRIX_USE_MMX=1"],
+            underscore[1:3],
+            ["-mcpu=pentium_mmx", "-DIA16_MATRIX_USE_MMX=1"],
         )
 
         soft = [
@@ -69,8 +70,16 @@ class RetroMatrixTests(unittest.TestCase):
             "x.c",
         ]
         self.matrix.rewrite_clang_command(soft)
-        self.assertEqual(soft[1:3], ["-mcpu=80586", "-mmmx"])
-        self.assertNotIn("-DIA16_MATRIX_USE_MMX=1", soft)
+        self.assertEqual(
+            soft,
+            [
+                "clang",
+                "-mcpu=pentium-mmx",
+                "-msoft-float",
+                "-c",
+                "x.c",
+            ],
+        )
 
         scalar = ["clang", "-mcpu=80586", "-c", "x.c"]
         self.matrix.rewrite_clang_command(scalar)
@@ -79,6 +88,17 @@ class RetroMatrixTests(unittest.TestCase):
         assembler = ["llvm-mc", "-mcpu=pentium-mmx", "x.s"]
         self.matrix.rewrite_clang_command(assembler)
         self.assertEqual(assembler, ["llvm-mc", "-mcpu=pentium-mmx", "x.s"])
+
+    def test_existing_mmx_define_is_not_duplicated(self) -> None:
+        command = [
+            "clang",
+            "-mcpu=pentium-mmx",
+            "-DIA16_MATRIX_USE_MMX=1",
+            "-c",
+            "x.c",
+        ]
+        self.matrix.rewrite_clang_command(command)
+        self.assertEqual(command.count("-DIA16_MATRIX_USE_MMX=1"), 1)
 
     def test_retro_release_matrix_has_2520_cells(self) -> None:
         self.assertEqual(self.release.RETRO_CPUS[-2:], ["80586", "pentium-mmx"])

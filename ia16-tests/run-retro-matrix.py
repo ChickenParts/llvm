@@ -15,11 +15,16 @@ RETRO_CPUS = (
     "80586",
     "pentium-mmx",
 )
-_MM_CPUS = frozenset(("pentium-mmx", "pentium_mmx"))
+_MMX_CPUS = frozenset(("pentium-mmx", "pentium_mmx"))
 
 
 def rewrite_clang_command(command: list[str]) -> None:
-    """Map the user-facing MMX floor onto Clang's currently accepted spelling."""
+    """Enable the MMX dogfood corpus for native Pentium-MMX compiler cells.
+
+    Clang accepts the Pentium-MMX CPU spellings directly. The matrix therefore
+    leaves the declared CPU untouched and adds only the corpus switch that
+    forces representative MMX code in hardware-floating-point cells.
+    """
     if not command:
         return
     executable = Path(command[0]).name.lower()
@@ -29,15 +34,11 @@ def rewrite_clang_command(command: list[str]) -> None:
     for index, argument in enumerate(command[1:], start=1):
         if not argument.startswith("-mcpu="):
             continue
-        if argument.partition("=")[2] not in _MM_CPUS:
+        if argument.partition("=")[2] not in _MMX_CPUS:
             return
-        command[index] = "-mcpu=80586"
-        insertion = index + 1
-        if "-mmmx" not in command:
-            command.insert(insertion, "-mmmx")
-            insertion += 1
-        if "-msoft-float" not in command and "-DIA16_MATRIX_USE_MMX=1" not in command:
-            command.insert(insertion, "-DIA16_MATRIX_USE_MMX=1")
+        if "-msoft-float" in command or "-DIA16_MATRIX_USE_MMX=1" in command:
+            return
+        command.insert(index + 1, "-DIA16_MATRIX_USE_MMX=1")
         return
 
 
