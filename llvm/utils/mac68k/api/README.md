@@ -38,9 +38,10 @@ llvm/utils/mac68k/llvm-mac68k-import import \
   -o imported/Memory.json
 ```
 
-The installed `api/` payload also contains an `llvm-mac68k-import` entry point.
-See [IMPORTING.md](IMPORTING.md) for the record format, profile handling, and
-SDK comparison workflow.
+A normal toolchain installation exposes `llvm-mac68k-import` in `bin`. The
+installed `api/` payload retains the importer package, profile database, and
+reference documentation. See [IMPORTING.md](IMPORTING.md) for the record
+format, profile handling, and SDK comparison workflow.
 
 Importers retain only normalized interface requirements:
 
