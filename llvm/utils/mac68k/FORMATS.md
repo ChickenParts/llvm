@@ -67,21 +67,19 @@ The same resource fork can be emitted as:
 | MacBinary III | one file | implemented; default | modern single-file transfer |
 | MacBinary II | one file | implemented | older transfer tools |
 | AppleSingle v2 | one file | implemented | fork plus Finder metadata |
+| BinHex 4.0 / HQX | one text file | implemented | period transfer, mail, and archives |
 | AppleDouble v2 | data file plus `._name` header | implemented by the packer | Unix/NFS-style paired files |
 | raw resource fork | one byte stream | implemented | image builders and resource editors |
 
 AppleDouble remains a packer output rather than a conventional Clang link
-output because it inherently writes two paths.
+output because it inherently writes two paths. BinHex is a single-path Clang
+and packer output. It carries the classic name, Finder type and creator,
+Finder flags, data and resource forks, independent CRC-16 values, RLE90
+compression, and HQX text armor.
 
 These are transport or filesystem representations, not compiler object formats.
 
 ## Useful additions that are not compiler blockers
-
-### BinHex 4.0
-
-BinHex is a text transfer encoding with fork records, CRCs, RLE, and a six-bit
-alphabet. It belongs as a converter around a completed forked application, not
-as an object or executable model.
 
 ### HFS and disk-image output
 
@@ -130,14 +128,14 @@ policy.
 
 The important remaining gaps are semantic rather than missing file formats:
 
-1. automatic compiler/linker partitioning rather than explicit manifests;
-2. a distinct far-model ABI and substantially larger jump tables;
-3. unload/reload-safe procedure descriptors and address-taking;
-4. segment-aware writable data, initialization, and destruction;
-5. a clean-room Rez-compatible compiler/decompiler;
-6. broader Toolbox ABI glue, callbacks, and executable-resource profiles;
-7. compiler-rt, libc, and libc++ coverage;
-8. automated System 6/System 7 launch tests and HFS deployment tooling;
-9. optional MPW imports, BinHex, MacsBug symbols, and a separate CFM-68K/PEF
-   target;
+1. automated System 6/System 7 launch tests and HFS/DC42 deployment tooling;
+2. automatic compiler/linker partitioning rather than explicit manifests;
+3. a distinct far-model ABI and substantially larger jump tables;
+4. unload/reload-safe procedure descriptors and address-taking;
+5. segment-aware writable data, initialization, and destruction;
+6. typed Rez templates and preprocessing above the implemented lossless raw-data
+   resource compiler;
+7. broader Toolbox ABI glue, callbacks, and executable-resource profiles;
+8. floating-environment support and small hosted libc/libc++ profiles;
+9. optional MPW imports, MacsBug/MPW symbols, and a separate CFM-68K/PEF target;
 10. native LLVM host tools replacing the installed Python packaging pipeline.
