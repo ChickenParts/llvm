@@ -1,4 +1,5 @@
 // RUN: %clang_cc1 -fsyntax-only -triple x86_64-pc-linux-gnu -verify %s
+// RUN: %clang_cc1 -fsyntax-only -triple ia16-none-elf -verify %s
 // RUN: %clang_cc1 -fsyntax-only -triple aarch64-linux-gnu -verify %s
 // RUN: %clang_cc1 -fsyntax-only -triple riscv32-linux-gnu -verify %s
 // RUN: %clang_cc1 -fsyntax-only -triple riscv64-linux-gnu -verify %s
@@ -31,6 +32,16 @@ int main(void) {
   (void)__builtin_cpu_supports("x86-64-v3");
   (void)__builtin_cpu_supports("x86-64-v4");
   (void)__builtin_cpu_supports("x86-64-v5"); // expected-warning {{invalid cpu feature string for builtin}}
+#endif
+
+#ifdef __ia16__
+  if (__builtin_cpu_supports("mmx")) // expected-error {{builtin is not supported on this target}}
+    a("mmx");
+
+  if (__builtin_cpu_is("pentium-mmx")) // expected-error {{builtin is not supported on this target}}
+    a("pentium-mmx");
+
+  __builtin_cpu_init(); // expected-error {{builtin is not supported on this target}}
 #endif
 
 #ifdef __aarch64__
