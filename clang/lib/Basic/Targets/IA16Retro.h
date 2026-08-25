@@ -26,12 +26,27 @@ class LLVM_LIBRARY_VISIBILITY IA16RetroTargetInfo final
     return llvm::X86::canonicalizeIA16CPUName(Name);
   }
 
+  bool hasNativeWordAtomics() const {
+    // Keep this list explicit. CPUKind is a parser identity, not an ordered ISA
+    // lattice, and relying on enum ordering can silently grant IA-16 atomic
+    // guarantees to a newly inserted or unrelated X86 processor kind.
+    switch (CPU) {
+    case llvm::X86::CK_i486:
+    case llvm::X86::CK_i586:
+    case llvm::X86::CK_Pentium:
+    case llvm::X86::CK_PentiumMMX:
+      return true;
+    default:
+      return false;
+    }
+  }
+
   void updateAtomicWidths() {
     // XCHG provides an atomic exchange on the earliest processors, but the C
     // lock-free contract covers the complete generic atomic operation set.
     // XADD and CMPXCHG arrive with the 486, so pre-486 targets must not claim
     // that even byte or word atomics are always lock-free.
-    const unsigned Width = CPU >= llvm::X86::CK_i486 ? 16 : 0;
+    const unsigned Width = hasNativeWordAtomics() ? 16 : 0;
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = Width;
   }
 
