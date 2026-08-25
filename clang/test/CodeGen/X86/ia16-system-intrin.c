@@ -1,24 +1,26 @@
+// REQUIRES: x86-registered-target
 // RUN: split-file %s %t
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -ffreestanding -O2 \
-// RUN:   -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -ffreestanding -O2 \
-// RUN:   -c %t/pentium.c -o %t.pentium.o
-// RUN: llvm-objdump -d %t.pentium.o | FileCheck %s --check-prefix=OBJECT
-// RUN: %clang -target ia16-none-elf -mcpu=8086 -ffreestanding -O2 \
-// RUN:   -c %t/local-target.c -o %t.local.o
-// RUN: llvm-objdump -d %t.local.o | FileCheck %s --check-prefix=LOCAL
-// RUN: %clang -target ia16-none-elf -mcpu=8086 -ffreestanding \
-// RUN:   -fsyntax-only %t/include-only.c
+// RUN: %clang -target ia16-none-elf -mcpu=80586 -E -dM %t/include-only.c | FileCheck %s --check-prefix=PENTIUM-MACRO
+// RUN: %clang -target ia16-none-elf -mcpu=pentium_mmx -E -dM %t/include-only.c | FileCheck %s --check-prefix=PMMX-MACRO
+// RUN: %clang -target ia16-none-elf -mcpu=pentium -O2 -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang -target ia16-none-elf -mcpu=pentium -O2 -c %t/pentium.c -o %t.o
+// RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
+// RUN: %clang -target ia16-none-elf -mcpu=8086 -O2 -S %t/local-target.c -o - | FileCheck %s --check-prefix=LOCAL
+// RUN: not %clang -target ia16-none-elf -mcpu=80486 -c %t/rdtsc-486.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDS586
+// RUN: not %clang -target ia16-none-elf -mcpu=80486 -c %t/cmpxchg8b-486.c -o %t.bad-cx8.o 2>&1 | FileCheck %s --check-prefix=NEEDSCX8
+// RUN: not %clang -target ia16-none-elf -mcpu=pentium -c %t/mmx-pentium.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDSPMMX
 
-// The public IA-16 scalar intrinsics use explicit architectural 32-bit
-// registers only inside their inline-assembly bridge.  Ordinary C values stay
-// in memory or in the established split-i32/split-i64 ABI.
+// PENTIUM-MACRO: #define __i586__ 1
+// PENTIUM-MACRO: #define __pentium__ 1
+// PMMX-MACRO: #define __MMX__ 1
+// PMMX-MACRO: #define __pentium_mmx__ 1
 
+// ASM-LABEL: cpuid_leaf:
+// ASM: cpuid
+// ASM-LABEL: cpuid_subleaf:
+// ASM: cpuid
 // ASM-LABEL: read_tsc:
 // ASM: rdtsc
-// ASM: movl %eax,
-// ASM: movl %edx,
-// ASM-NOT: call
 // ASM-LABEL: read_msr:
 // ASM: rdmsr
 // ASM-LABEL: write_msr:
@@ -27,73 +29,98 @@
 // ASM: movl %cr4, %eax
 // ASM-LABEL: write_cr4:
 // ASM: movl %eax, %cr4
-// ASM-LABEL: read_cpuid:
-// ASM: cpuid
-// ASM-LABEL: read_cpuid_subleaf:
-// ASM: cpuid
+// ASM-LABEL: compare_exchange_qword:
+// ASM-NOT: call
+// ASM: lock{{.*}}cmpxchg8b
+// ASM: set{{e|z}}
+// ASM-NOT: call
 
+// OBJECT: cpuid
 // OBJECT: rdtsc
 // OBJECT: rdmsr
 // OBJECT: wrmsr
 // OBJECT: movl %cr4, %eax
 // OBJECT: movl %eax, %cr4
-// OBJECT: cpuid
+// OBJECT: lock{{.*}}cmpxchg8b
+// OBJECT: set{{e|z}}
 
-// A translation unit may remain at the 8086 floor while explicitly marked
-// functions opt in to the required generation.
 // LOCAL: rdtsc
-// LOCAL: rdmsr
-// LOCAL: wrmsr
-// LOCAL: cpuid
+// LOCAL: movl %cr4, %eax
+// LOCAL-LABEL: local_compare_exchange_qword:
+// LOCAL-NOT: call
+// LOCAL: lock{{.*}}cmpxchg8b
+// LOCAL: set{{e|z}}
+// LOCAL-NOT: call
+
+// NEEDS586: error: instruction requires: Pentium
+// NEEDSCX8: error: instruction requires:
+// NEEDSPMMX: error: instruction requires: Pentium MMX
+
+//--- include-only.c
+#include <x86intrin.h>
 
 //--- pentium.c
 #include <x86intrin.h>
 
-unsigned long long read_tsc(void) { return __rdtsc(); }
-
-unsigned long long read_msr(unsigned long reg) { return __readmsr(reg); }
-
-void write_msr(unsigned long reg, unsigned long long value) {
-  __writemsr(reg, value);
+void cpuid_leaf(unsigned int leaf, unsigned int *a, unsigned int *b,
+                unsigned int *c, unsigned int *d) {
+  __ia16_cpuid(leaf, a, b, c, d);
 }
 
-unsigned long read_cr4(void) { return __readcr4(); }
-
-void write_cr4(unsigned long value) { __writecr4(value); }
-
-void read_cpuid(unsigned long registers[4], unsigned long leaf) {
-  __cpuid(registers, leaf);
+void cpuid_subleaf(unsigned int leaf, unsigned int subleaf, unsigned int *a,
+                   unsigned int *b, unsigned int *c, unsigned int *d) {
+  __ia16_cpuid_count(leaf, subleaf, a, b, c, d);
 }
 
-void read_cpuid_subleaf(unsigned long registers[4], unsigned long leaf,
-                        unsigned long subleaf) {
-  __cpuidex(registers, leaf, subleaf);
+unsigned long long read_tsc(void) { return __ia16_rdtsc(); }
+
+unsigned long long read_msr(unsigned int index) { return __ia16_rdmsr(index); }
+
+void write_msr(unsigned int index, unsigned long long value) {
+  __ia16_wrmsr(index, value);
+}
+
+unsigned int read_cr4(void) { return __ia16_read_cr4(); }
+
+void write_cr4(unsigned int value) { __ia16_write_cr4(value); }
+
+unsigned char compare_exchange_qword(volatile unsigned long long *address,
+                                     unsigned long long *expected,
+                                     unsigned long long desired) {
+  return __ia16_cmpxchg8b(address, expected, desired);
 }
 
 //--- local-target.c
 #include <x86intrin.h>
 
 __attribute__((target("arch=pentium")))
-unsigned long long local_read_tsc(void) {
-  return __rdtsc();
+unsigned long long local_tsc(void) {
+  return __ia16_rdtsc();
 }
 
 __attribute__((target("arch=pentium")))
-unsigned long long local_read_msr(unsigned long reg) {
-  return __readmsr(reg);
+unsigned int local_cr4(void) {
+  return __ia16_read_cr4();
 }
 
 __attribute__((target("arch=pentium")))
-void local_write_msr(unsigned long reg, unsigned long long value) {
-  __writemsr(reg, value);
+unsigned char
+local_compare_exchange_qword(volatile unsigned long long *address,
+                             unsigned long long *expected,
+                             unsigned long long desired) {
+  return __ia16_cmpxchg8b(address, expected, desired);
 }
 
-__attribute__((target("arch=i486")))
-void local_cpuid(unsigned long registers[4], unsigned long leaf) {
-  __cpuid(registers, leaf);
+//--- rdtsc-486.c
+void reject_rdtsc(void) { __asm__ volatile("rdtsc"); }
+
+//--- cmpxchg8b-486.c
+void reject_cmpxchg8b(volatile unsigned long long *address) {
+  __asm__ volatile("cmpxchg8b %0"
+                   : "+m"(*address)
+                   :
+                   : "eax", "ebx", "ecx", "edx", "cc", "memory");
 }
 
-//--- include-only.c
-#include <x86intrin.h>
-
-unsigned short scalar_identity(unsigned short value) { return value; }
+//--- mmx-pentium.c
+void reject_mmx(void) { __asm__ volatile("paddw %mm0, %mm1"); }
