@@ -34,7 +34,8 @@ The installed component includes:
 
 - `crt0.o`, the helper runtime, C++ lifetime support, and linker scripts;
 - clean-room Macintosh headers;
-- resource-fork parsing and merging;
+- deterministic resource-source compilation plus resource-fork parsing and
+  merging;
 - MacBinary II/III, AppleSingle, and AppleDouble serializers;
 - the native Clang final-link frontend;
 - the segment builder/repacker;
@@ -45,6 +46,7 @@ Relocatable command-line entry points are installed in `bin`:
 ```text
 mac68k-link
 llvm-mac68k-pack
+llvm-mac68k-rez
 llvm-mac68k-verify
 llvm-mac68k-segment
 ```
@@ -89,17 +91,35 @@ See `SEGMENTS.md` for manifest syntax and restrictions.
 
 ## Resource inputs
 
-Repeat resource-fork options to add menus, icons, dialogs, strings, and private
-resources:
+Source-controlled resources can be compiled during the normal final link:
 
 ```sh
 clang --target=m68k-apple-classic \
-  -Wl,--mac68k-input-resource-fork,Menus.rsrc \
+  -Wl,--mac68k-input-resource-source,Menus.r \
+  -Wl,--mac68k-input-resource-source,Strings.r \
+  hello.c -o Hello.bin
+```
+
+The option is repeatable and may be mixed with prebuilt resource forks:
+
+```sh
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-input-resource-source,Menus.r \
   -Wl,--mac68k-input-resource-fork,Icons.rsrc \
   hello.c -o Hello.bin
 ```
 
-The linker rejects collisions with generated `CODE` or `SIZE` resources.
+For an explicit build intermediate or canonical round trip:
+
+```sh
+llvm-mac68k-rez compile Menus.r Strings.r -o Application.rsrc
+llvm-mac68k-rez decompile Application.rsrc -o Application.canonical.r
+```
+
+The linker rejects duplicate keys and collisions with generated `CODE` or
+`SIZE` resources. Source resources are final-link inputs and are incompatible
+with `-r` and `--relocatable`. See `RESOURCES.md` for syntax and exact
+round-trip behavior.
 
 ## AppleDouble
 
@@ -140,6 +160,7 @@ It provides:
 mac68k-clang
 mac68k-link
 llvm-mac68k-pack
+llvm-mac68k-rez
 llvm-mac68k-verify
 llvm-mac68k-segment
 ```
@@ -152,9 +173,9 @@ resolution.
 ## Host dependencies
 
 The target-specific source and runtime are all installed from this tree. The
-host-side linker, packer, verifier, and segment tools currently require Python
-3 in addition to Clang and LLD. Replacing those Python programs with native C++
-LLVM tools is a planned turnkey-completion step.
+host-side linker, resource compiler, packer, verifier, and segment tools
+currently require Python 3 in addition to Clang and LLD. Replacing those Python
+programs with native C++ LLVM tools is a planned turnkey-completion step.
 
 The installation contains only clean-room material. It does not install Apple
 SDK headers, ROMs, System software, or Retro68 components.
