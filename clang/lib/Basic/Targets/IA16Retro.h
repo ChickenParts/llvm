@@ -67,13 +67,58 @@ class LLVM_LIBRARY_VISIBILITY IA16RetroTargetInfo final
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = Width;
   }
 
+  bool hasFarCodePointers() const {
+    StringRef Model = getABI();
+    return Model == "medium" || Model == "large";
+  }
+
+  void updateProgramAddressSpaceLayout() {
+    std::string Layout = getDataLayoutString();
+    assert(StringRef(Layout).starts_with("e-m:e") &&
+           "unexpected IA-16 data-layout prefix");
+    if (!StringRef(Layout).contains("-P1"))
+      Layout.insert(5, "-P1");
+    resetDataLayout(Layout);
+  }
+
 public:
   IA16RetroTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
       : IA16TargetInfo(Triple, Opts) {
+    updateProgramAddressSpaceLayout();
     updateAtomicWidths();
   }
 
   void setMaxAtomicWidth() override { updateAtomicWidths(); }
+
+  uint64_t getPointerWidthV(LangAS AS) const override {
+    switch (getTargetAddressSpace(AS)) {
+    case 1: // Program/default code address space.
+      return hasFarCodePointers() ? 32 : 16;
+    case 2: // Explicit near data.
+    case 5: // Explicit near code.
+      return 16;
+    case 3: // Explicit far data.
+    case 4: // Huge data.
+    case 6: // Explicit far code.
+      return 32;
+    default:
+      return IA16TargetInfo::getPointerWidthV(AS);
+    }
+  }
+
+  uint64_t getPointerAlignV(LangAS AS) const override {
+    switch (getTargetAddressSpace(AS)) {
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+    case 6:
+      return 16;
+    default:
+      return IA16TargetInfo::getPointerAlignV(AS);
+    }
+  }
 
   // The generic X86 implementation lowers these builtins through the GCC
   // runtime's __cpu_indicator_init/__cpu_model ABI.  IA-16 neither ships that
