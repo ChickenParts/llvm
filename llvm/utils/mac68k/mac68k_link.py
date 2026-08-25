@@ -67,6 +67,7 @@ _RUNTIME_FILES = tuple(
             "overflow.c",
             "mac68k_link_core.py",
             "mac68k_rez.py",
+            "mac68k_binhex.py",
         )
     )
 )
