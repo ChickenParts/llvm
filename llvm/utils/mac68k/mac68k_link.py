@@ -60,6 +60,7 @@ _RUNTIME_FILES = tuple(
             "int64.c",
             "bitops.c",
             "fpconv.c",
+            "fpcompare.c",
             "overflow.c",
             "mac68k_link_core.py",
             "mac68k_rez.py",
