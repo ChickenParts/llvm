@@ -1,12 +1,13 @@
 add_subdirectory(Headers)
 
-# IA-16 keeps a target-specific MMX implementation and the preserved ordinary
-# x86 implementation behind the public mmintrin.h dispatcher.  Reuse the
-# resource-header subdirectory's normal build-time copy helper so incremental,
-# multi-config, component-install, and distribution targets all see the same
-# generated outputs.
+# IA-16 keeps target-specific scalar-system and MMX implementations plus the
+# preserved ordinary x86 MMX implementation behind the public dispatchers.
+# Reuse the resource-header subdirectory's normal build-time copy helper so
+# incremental, multi-config, component-install, and distribution targets all
+# see the same generated outputs.
 set(ia16_retro_resource_headers
   "${CMAKE_CURRENT_SOURCE_DIR}/Headers/__mmintrin_x86.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/Headers/ia16intrin.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/Headers/ia16mmintrin.h"
 )
 
