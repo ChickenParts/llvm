@@ -5,6 +5,7 @@
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80486 -filetype=obj -o /dev/null --defsym CR4=1 %s 2>&1 | FileCheck %s --check-prefix=ERRP5
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=i586 -filetype=obj -o /dev/null --defsym ALL_P5=1 %s
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=pentium -filetype=obj -o /dev/null --defsym ALL_P5=1 %s
+# RUN: llvm-mc -triple=ia16-none-elf -mcpu=80586 -filetype=obj -o /dev/null --defsym ALL_P5=1 %s
 
 # ERRP5: error: instruction requires: Pentium or later
 
