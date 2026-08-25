@@ -40,6 +40,7 @@ class ClangWrapperTests(unittest.TestCase):
             "bitops.c",
             "fpconv.c",
             "fpcompare.c",
+            "softfloat.c",
             "overflow.c",
             "mac68k.ld",
             "mac68k_applesingle.py",
@@ -81,9 +82,9 @@ class ClangWrapperTests(unittest.TestCase):
                     wrapper._runtime_dir(ROOT / "mac68k-clang"),
                     runtime,
                 )
-                (runtime / "fpcompare.c").unlink()
+                (runtime / "softfloat.c").unlink()
                 with self.assertRaisesRegex(
-                    wrapper.DriverError, "fpcompare.c"
+                    wrapper.DriverError, "softfloat.c"
                 ):
                     wrapper._runtime_dir(ROOT / "mac68k-clang")
 
@@ -116,7 +117,7 @@ class ClangWrapperTests(unittest.TestCase):
                     )
                 run.assert_not_called()
 
-    def test_final_link_compiles_sources_before_packaging(self) -> None:
+    def test_final_link_compiles_language_runtime_and_resources(self) -> None:
         with tempfile.TemporaryDirectory() as directory_name:
             root = pathlib.Path(directory_name)
             runtime = self._runtime(root)
@@ -155,8 +156,17 @@ class ClangWrapperTests(unittest.TestCase):
                     0,
                 )
 
-        self.assertEqual(len(commands), 4)
-        rez_command = commands[2]
+        self.assertEqual(len(commands), 5)
+        self.assertEqual(commands[0][commands[0].index("-c") + 1],
+                         str(runtime / "cxxabi.c"))
+        self.assertEqual(commands[1][commands[1].index("-c") + 1],
+                         str(runtime / "softfloat.c"))
+
+        link_command = commands[2]
+        self.assertTrue(any(value.endswith("cxxabi.o") for value in link_command))
+        self.assertTrue(any(value.endswith("softfloat.o") for value in link_command))
+
+        rez_command = commands[3]
         self.assertEqual(rez_command[0], sys.executable)
         self.assertEqual(
             rez_command[1], str(runtime / "mac68k_rez.py")
@@ -164,7 +174,7 @@ class ClangWrapperTests(unittest.TestCase):
         self.assertEqual(rez_command[2:5], ["compile", "One.r", "Two.r"])
         self.assertEqual(rez_command[-2], "-o")
 
-        pack_command = commands[3]
+        pack_command = commands[4]
         self.assertEqual(
             pack_command[1], str(runtime / "llvm_mac68k_pack.py")
         )
