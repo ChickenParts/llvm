@@ -22,6 +22,8 @@ for file in \
   runtime.s \
   cxxabi.c \
   int64.c \
+  bitops.c \
+  overflow.c \
   mac68k.ld \
   mac68k-segment.ld \
   mac68k_common.py \
