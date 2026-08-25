@@ -42,6 +42,10 @@ clang --target=m68k-apple-classic \
   hello.c -o Hello.as
 
 clang --target=m68k-apple-classic \
+  -Wl,--mac68k-format,binhex \
+  hello.c -o Hello.hqx
+
+clang --target=m68k-apple-classic \
   -Wl,--mac68k-format,resource-fork \
   hello.c -o Hello.rsrc
 ```
@@ -69,7 +73,7 @@ Useful output controls include:
 ```text
 --mac68k-name NAME
 --mac68k-creator FOURCC
---mac68k-format {macbinary,macbinary2,applesingle,resource-fork}
+--mac68k-format {macbinary,macbinary2,applesingle,binhex,resource-fork}
 --mac68k-input-resource-source PATH (repeatable; compile raw-data source)
 --mac68k-input-resource-fork PATH   (repeatable; merge a raw fork)
 --mac68k-resource-fork PATH         (retain the final raw resource fork)
@@ -162,6 +166,10 @@ mac68k-link \
   --mac68k-name Hello -o Hello.bin -- hello.o
 
 mac68k-link \
+  --mac68k-format binhex \
+  --mac68k-name Hello -o Hello.hqx -- hello.o
+
+mac68k-link \
   --mac68k-segment-manifest segments.json \
   --mac68k-emit-elf Hello.elf \
   -o Hello.bin -- main.o
@@ -208,13 +216,14 @@ llvm-mac68k-segment imports segments.json \
 llvm-mac68k-segment link segments.json \
   --segment 2 -- extension.o
 
-# Repack a retained single-segment application.
+# Repack a retained single-segment application as BinHex.
 llvm-mac68k-segment pack \
   Base.bin segments.json \
   --resident-elf Base.elf \
-  -o Application.bin
+  --format binhex \
+  -o Application.hqx
 
-llvm-mac68k-segment verify Application.bin
+llvm-mac68k-segment verify Application.hqx
 ```
 
 The normal Clang final link is preferred. Low-level `pack` can resolve
@@ -231,17 +240,19 @@ representation:
 llvm-mac68k-pack --format macbinary linked.elf -o App.bin
 llvm-mac68k-pack --format macbinary2 linked.elf -o App-II.bin
 llvm-mac68k-pack --format applesingle linked.elf -o App.as
+llvm-mac68k-pack --format binhex linked.elf -o App.hqx
 llvm-mac68k-pack --format resource-fork linked.elf -o App.rsrc
 llvm-mac68k-pack --format appledouble linked.elf -o App
 ```
 
-The verifier auto-detects MacBinary II/III, AppleSingle, raw resource forks,
-AppleDouble headers, AppleDouble pairs, and both single- and multi-segment
-applications:
+The verifier auto-detects MacBinary II/III, AppleSingle, BinHex 4.0, raw
+resource forks, AppleDouble headers, AppleDouble pairs, and both single- and
+multi-segment applications:
 
 ```sh
 llvm-mac68k-verify App.bin
 llvm-mac68k-verify App.as
+llvm-mac68k-verify App.hqx
 llvm-mac68k-verify App
 llvm-mac68k-verify ._App
 ```
