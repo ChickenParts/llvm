@@ -16,10 +16,10 @@ namespace llvm::X86 {
 /// Return the canonical X86 processor spelling for an IA-16 target.
 ///
 /// Clang's IA-16 interface deliberately accepts the historically natural
-/// numeric spellings 80386 and 80486. The shared X86 TableGen and target-parser
-/// tables use i386 and i486. Normalize only those aliases and make an omitted
-/// or generic IA-16 CPU mean the strict 8086 baseline rather than generic
-/// modern X86.
+/// numeric spellings 80386, 80486, and 80586. The shared X86 TableGen and
+/// target-parser tables use i386, i486, and i586. Normalize only those aliases
+/// and make an omitted or generic IA-16 CPU mean the strict 8086 baseline
+/// rather than generic modern X86.
 inline StringRef canonicalizeIA16CPUName(StringRef CPU) {
   if (CPU.empty() || CPU == "generic")
     return "8086";
@@ -27,6 +27,8 @@ inline StringRef canonicalizeIA16CPUName(StringRef CPU) {
     return "i386";
   if (CPU == "80486")
     return "i486";
+  if (CPU == "80586")
+    return "i586";
   return CPU;
 }
 
