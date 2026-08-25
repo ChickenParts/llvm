@@ -6,6 +6,7 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_imports.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_build.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_resource_link.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_rez.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_applesingle.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_appledouble.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_resources.py
