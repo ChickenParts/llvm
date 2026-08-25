@@ -1,0 +1,57 @@
+name: Apply classic Mac resource-source follow-up
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-resource-source-followup.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac68k-resource-source-followup
+  cancel-in-progress: false
+
+jobs:
+  apply-test-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/mac68k-bootstrap
+          fetch-depth: 0
+
+      - name: Apply live-tree transformation
+        run: python3 llvm/utils/mac68k/apply_resource_source_followup.py
+
+      - name: Validate focused host-side behavior
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            llvm/utils/mac68k/mac68k-clang \
+            llvm/utils/mac68k/tests/test_wrapper_resources.py
+          python3 llvm/utils/mac68k/tests/test_wrapper_resources.py
+          python3 llvm/utils/mac68k/tests/test_link_resources.py
+          python3 llvm/utils/mac68k/tests/test_resource_link.py
+          python3 llvm/utils/mac68k/tests/test_rez.py
+          python3 llvm/utils/mac68k/mac68k-clang --mac68k-help >/dev/null
+          grep -q -- '--mac68k-input-resource-source' \
+            clang/test/Driver/m68k-classic-resources.c
+          git diff --check
+
+      - name: Commit directly to the feature branch
+        run: |
+          set -euo pipefail
+          git rm \
+            llvm/utils/mac68k/apply_resource_source_followup.py \
+            .github/workflows/mac68k-resource-source-followup.yml
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'mac68k: complete source-resource turnkey integration'
+          git pull --rebase origin feature/mac68k-bootstrap
+          git push origin HEAD:feature/mac68k-bootstrap
