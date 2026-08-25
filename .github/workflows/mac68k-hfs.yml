@@ -1,0 +1,67 @@
+name: Classic Mac HFS deployment images
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-hfs.yml'
+      - 'llvm/test/tools/llvm-mac68k-pack/hfs-image.test'
+      - 'llvm/utils/mac68k/CMakeLists.txt'
+      - 'llvm/utils/mac68k/install.sh'
+      - 'llvm/utils/mac68k/llvm-mac68k-image'
+      - 'llvm/utils/mac68k/mac68k_dc42.py'
+      - 'llvm/utils/mac68k/mac68k_image.py'
+      - 'llvm/utils/mac68k/mac68k_common.py'
+      - 'llvm/utils/mac68k/mac68k_formats.py'
+      - 'llvm/utils/mac68k/mac68k_segment_container.py'
+      - 'llvm/utils/mac68k/tests/test_dc42.py'
+      - 'llvm/utils/mac68k/tests/test_image.py'
+      - 'llvm/utils/mac68k/third_party/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hfs-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile the image tools and vendored HFS implementation
+        run: |
+          python3 -m py_compile \
+            llvm/utils/mac68k/mac68k_dc42.py \
+            llvm/utils/mac68k/mac68k_image.py \
+            llvm/utils/mac68k/third_party/machfs/*.py \
+            llvm/utils/mac68k/third_party/macresources/__init__.py \
+            llvm/utils/mac68k/tests/test_dc42.py \
+            llvm/utils/mac68k/tests/test_image.py
+
+      - name: Run deterministic DC42 and HFS round-trip tests
+        env:
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          python3 llvm/utils/mac68k/tests/test_dc42.py
+          python3 llvm/utils/mac68k/tests/test_image.py
+
+      - name: Validate source-side launchers and installation
+        run: |
+          set -euo pipefail
+          sh -n llvm/utils/mac68k/llvm-mac68k-image
+          sh -n llvm/utils/mac68k/install.sh
+
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          sh llvm/utils/mac68k/install.sh "$stage"
+
+          test -x "$stage/bin/llvm-mac68k-image"
+          test -x "$stage/bin/llvm-mac68k-api"
+          test -f "$stage/lib/llvm/mac68k/mac68k_dc42.py"
+          test -f "$stage/lib/llvm/mac68k/mac68k_image.py"
+          test -f "$stage/lib/llvm/mac68k/third_party/machfs/LICENSE"
+          test -f "$stage/lib/llvm/mac68k/api/toolbox.json"
+          "$stage/bin/llvm-mac68k-image" --help >/dev/null
+          "$stage/bin/llvm-mac68k-api" --help >/dev/null
