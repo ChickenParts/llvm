@@ -1,0 +1,79 @@
+name: Apply classic Mac HFS deployment support
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-hfs-apply.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac68k-hfs-apply
+  cancel-in-progress: false
+
+jobs:
+  apply-test-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/mac68k-bootstrap
+          fetch-depth: 0
+
+      - name: Apply, test, and commit directly
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch=feature/mac68k-bootstrap
+
+          for attempt in 1 2 3; do
+            git fetch origin "$branch"
+            git reset --hard "origin/$branch"
+
+            python3 .github/apply_hfs_dc42.py
+
+            python3 -m py_compile \
+              llvm/utils/mac68k/mac68k_dc42.py \
+              llvm/utils/mac68k/mac68k_image.py \
+              llvm/utils/mac68k/third_party/machfs/*.py \
+              llvm/utils/mac68k/third_party/macresources/__init__.py \
+              llvm/utils/mac68k/tests/test_dc42.py \
+              llvm/utils/mac68k/tests/test_image.py
+            python3 llvm/utils/mac68k/tests/test_dc42.py
+            python3 llvm/utils/mac68k/tests/test_image.py
+            sh -n llvm/utils/mac68k/llvm-mac68k-image
+            sh -n llvm/utils/mac68k/install.sh
+            git diff --check
+
+            stage=$(mktemp -d)
+            sh llvm/utils/mac68k/install.sh "$stage"
+            test -x "$stage/bin/llvm-mac68k-image"
+            test -f "$stage/lib/llvm/mac68k/third_party/machfs/LICENSE"
+            "$stage/bin/llvm-mac68k-image" --help >/dev/null
+            rm -rf "$stage"
+
+            git rm \
+              .github/apply_hfs_dc42.py \
+              .github/mac68k-hfs-payload.tar.gz \
+              .github/workflows/mac68k-hfs-apply.yml
+            git add \
+              .github/workflows/mac68k-bootstrap.yml \
+              llvm/test/tools/llvm-mac68k-pack/python-unit.test \
+              llvm/utils/mac68k
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'mac68k: add HFS and Disk Copy deployment images'
+
+            if git push origin "HEAD:$branch"; then
+              exit 0
+            fi
+            echo "branch advanced during validation; retrying on the new head" >&2
+          done
+
+          echo "unable to land HFS support after three fast-forward attempts" >&2
+          exit 1
