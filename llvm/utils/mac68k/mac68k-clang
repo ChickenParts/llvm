@@ -57,6 +57,7 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "bitops.c",
         result / "fpconv.c",
         result / "fpcompare.c",
+        result / "softfloat.c",
         result / "overflow.c",
         result / "mac68k.ld",
         result / "mac68k_applesingle.py",
@@ -225,17 +226,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         temporary_path = pathlib.Path(temporary)
         elf_path = temporary_path / "application.elf"
         cxxabi_object = temporary_path / "cxxabi.o"
-        _run(
-            [
-                *common,
-                "-std=c11",
-                "-c",
-                str(runtime / "cxxabi.c"),
-                "-o",
-                str(cxxabi_object),
-            ],
-            echo=options.mac68k_print_commands,
-        )
+        softfloat_object = temporary_path / "softfloat.o"
+        for source, object_path in (
+            (runtime / "cxxabi.c", cxxabi_object),
+            (runtime / "softfloat.c", softfloat_object),
+        ):
+            _run(
+                [
+                    *common,
+                    "-std=c11",
+                    "-c",
+                    str(source),
+                    "-o",
+                    str(object_path),
+                ],
+                echo=options.mac68k_print_commands,
+            )
         link_args = _replace_output(user_args, elf_path)
         link_command = [
             *common,
@@ -244,6 +250,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             str(runtime / "crt0.s"),
             str(runtime / "runtime.s"),
             str(cxxabi_object),
+            str(softfloat_object),
             *link_args,
             "-Wl,--emit-relocs",
             "-Wl,--gc-sections",
