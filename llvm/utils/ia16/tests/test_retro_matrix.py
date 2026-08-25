@@ -46,20 +46,33 @@ class RetroMatrixTests(unittest.TestCase):
         )
         self.assertEqual(self.matrix._base.DEFAULT_CPUS, self.matrix.RETRO_CPUS)
 
-    def test_mmx_dogfood_header_exists(self) -> None:
+    def test_retro_dogfood_headers_exist(self) -> None:
+        self.assertEqual(
+            self.matrix._SYSTEM_DOGFOOD_HEADER.name,
+            "matrix-pentium-dogfood.h",
+        )
         self.assertEqual(
             self.matrix._MMX_DOGFOOD_HEADER.name, "matrix-mmx-dogfood.h"
         )
+        self.assertTrue(self.matrix._SYSTEM_DOGFOOD_HEADER.is_file())
         self.assertTrue(self.matrix._MMX_DOGFOOD_HEADER.is_file())
 
     def test_clang_mmx_floor_keeps_exact_cpu_identity(self) -> None:
-        header = str(self.matrix._MMX_DOGFOOD_HEADER)
+        system_header = str(self.matrix._SYSTEM_DOGFOOD_HEADER)
+        mmx_header = str(self.matrix._MMX_DOGFOOD_HEADER)
         command = ["/tmp/bin/clang", "-mcpu=pentium-mmx", "-O2", "-c", "x.c"]
         self.matrix.augment_clang_command(command)
         self.assertEqual(command[1], "-mcpu=pentium-mmx")
         self.assertEqual(
-            command[2:5],
-            ["-DIA16_MATRIX_USE_MMX=1", "-include", header],
+            command[2:8],
+            [
+                "-DIA16_MATRIX_USE_PENTIUM=1",
+                "-include",
+                system_header,
+                "-DIA16_MATRIX_USE_MMX=1",
+                "-include",
+                mmx_header,
+            ],
         )
         self.assertNotIn("-mmmx", command)
 
@@ -67,8 +80,15 @@ class RetroMatrixTests(unittest.TestCase):
         self.matrix.augment_clang_command(underscore)
         self.assertEqual(underscore[1], "-mcpu=pentium_mmx")
         self.assertEqual(
-            underscore[2:5],
-            ["-DIA16_MATRIX_USE_MMX=1", "-include", header],
+            underscore[2:8],
+            [
+                "-DIA16_MATRIX_USE_PENTIUM=1",
+                "-include",
+                system_header,
+                "-DIA16_MATRIX_USE_MMX=1",
+                "-include",
+                mmx_header,
+            ],
         )
         self.assertNotIn("-mmmx", underscore)
 
@@ -82,32 +102,58 @@ class RetroMatrixTests(unittest.TestCase):
         self.matrix.augment_clang_command(soft)
         self.assertEqual(
             soft,
-            ["clang", "-mcpu=pentium-mmx", "-msoft-float", "-c", "x.c"],
+            [
+                "clang",
+                "-mcpu=pentium-mmx",
+                "-DIA16_MATRIX_USE_PENTIUM=1",
+                "-include",
+                system_header,
+                "-msoft-float",
+                "-c",
+                "x.c",
+            ],
         )
 
         scalar = ["clang", "-mcpu=80586", "-c", "x.c"]
         self.matrix.augment_clang_command(scalar)
-        self.assertEqual(scalar, ["clang", "-mcpu=80586", "-c", "x.c"])
+        self.assertEqual(
+            scalar,
+            [
+                "clang",
+                "-mcpu=80586",
+                "-DIA16_MATRIX_USE_PENTIUM=1",
+                "-include",
+                system_header,
+                "-c",
+                "x.c",
+            ],
+        )
 
         assembler = ["llvm-mc", "-mcpu=pentium-mmx", "x.s"]
         self.matrix.augment_clang_command(assembler)
         self.assertEqual(assembler, ["llvm-mc", "-mcpu=pentium-mmx", "x.s"])
 
-    def test_existing_mmx_inputs_are_not_duplicated(self) -> None:
-        header = str(self.matrix._MMX_DOGFOOD_HEADER)
+    def test_existing_retro_inputs_are_not_duplicated(self) -> None:
+        system_header = str(self.matrix._SYSTEM_DOGFOOD_HEADER)
+        mmx_header = str(self.matrix._MMX_DOGFOOD_HEADER)
         command = [
             "clang",
             "-mcpu=pentium-mmx",
+            "-DIA16_MATRIX_USE_PENTIUM=1",
+            "-include",
+            system_header,
             "-DIA16_MATRIX_USE_MMX=1",
             "-include",
-            header,
+            mmx_header,
             "-c",
             "x.c",
         ]
         self.matrix.augment_clang_command(command)
+        self.assertEqual(command.count("-DIA16_MATRIX_USE_PENTIUM=1"), 1)
         self.assertEqual(command.count("-DIA16_MATRIX_USE_MMX=1"), 1)
-        self.assertEqual(command.count(header), 1)
-        self.assertEqual(command.count("-include"), 1)
+        self.assertEqual(command.count(system_header), 1)
+        self.assertEqual(command.count(mmx_header), 1)
+        self.assertEqual(command.count("-include"), 2)
 
     def test_retro_release_matrix_has_2520_cells(self) -> None:
         self.assertEqual(self.release.RETRO_CPUS[-2:], ["80586", "pentium-mmx"])
