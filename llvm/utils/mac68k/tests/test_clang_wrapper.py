@@ -72,6 +72,13 @@ class ClangWrapperTests(unittest.TestCase):
         )
         self.assertEqual(clang_args, ["main.c"])
 
+    def test_split_wrapper_args_accepts_binhex(self) -> None:
+        options, clang_args = wrapper._split_wrapper_args(
+            ["--mac68k-format", "binhex", "main.c"]
+        )
+        self.assertEqual(options.mac68k_format, "binhex")
+        self.assertEqual(clang_args, ["main.c"])
+
     def test_runtime_check_covers_all_language_modules(self) -> None:
         with tempfile.TemporaryDirectory() as directory_name:
             root = pathlib.Path(directory_name)
