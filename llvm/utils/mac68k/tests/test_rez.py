@@ -159,6 +159,7 @@ second" // line continuation
     def test_rejects_bad_source(self) -> None:
         cases = (
             ("", "empty"),
+            ("data", "expected"),
             ("data 'BAD' (1) { $\"00\" };", "exactly four"),
             ("data 'TEST' (1) { $\"0\" };", "odd"),
             ("data 'TEST' (1, mystery) { };", "unknown"),
