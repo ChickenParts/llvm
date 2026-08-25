@@ -21,3 +21,23 @@
 # RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
 # RUN:   -verify-machineinstrs < %S/../../CodeGen/M68k/int64-libcalls.ll \
 # RUN:   | FileCheck %S/../../CodeGen/M68k/int64-libcalls.ll
+# RUN: %clang --target=m68k-unknown-elf -mcpu=M68000 -ffreestanding \
+# RUN:   -fno-builtin -ffunction-sections -fdata-sections -ffixed-a4 \
+# RUN:   -ffixed-a5 -fno-pic -fvisibility=hidden -nostdlibinc \
+# RUN:   -isystem %S/../../../utils/mac68k/include -std=c11 \
+# RUN:   -c %S/../../../utils/mac68k/cxxabi.c -o %t-builtins.o
+# RUN: llvm-nm --defined-only %t-builtins.o > %t-builtins.nm
+# RUN: grep -q '__clzsi2' %t-builtins.nm
+# RUN: grep -q '__ctzdi2' %t-builtins.nm
+# RUN: grep -q '__popcountdi2' %t-builtins.nm
+# RUN: grep -q '__bswapdi2' %t-builtins.nm
+# RUN: grep -q '__mulosi4' %t-builtins.nm
+# RUN: grep -q '__mulodi4' %t-builtins.nm
+# RUN: grep -q '__addvsi3' %t-builtins.nm
+# RUN: grep -q '__mulvdi3' %t-builtins.nm
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/bitops.c -o %t-bitops.ll
+# RUN: not grep -E '@llvm\.(ctlz|cttz|ctpop|bswap)' %t-bitops.ll
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/overflow.c -o %t-overflow.ll
+# RUN: not grep -E '@llvm\.[su](add|sub|mul)\.with\.overflow' %t-overflow.ll
