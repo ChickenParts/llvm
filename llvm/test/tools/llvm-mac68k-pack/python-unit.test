@@ -3,6 +3,7 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_fpconv.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_link.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_link_resources.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_clang_wrapper.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_link_frontend.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_imports.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_segment_build.py
