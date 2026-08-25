@@ -38,6 +38,7 @@ for file in \
   mac68k_verify.py \
   mac68k_verify_dispatch.py \
   mac68k_link.py \
+  mac68k_link_core.py \
   mac68k_segments.py \
   mac68k_segment_manifest.py \
   mac68k_segment_elf.py \
