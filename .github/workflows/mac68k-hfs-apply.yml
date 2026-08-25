@@ -1,5 +1,6 @@
 name: Apply classic Mac HFS deployment support
 
+# Retried after the API-catalog and generated-SDK tranche landed.
 on:
   push:
     branches:
