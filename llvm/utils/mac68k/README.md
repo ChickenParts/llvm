@@ -184,11 +184,21 @@ The current target includes:
 - M68000 static non-PIC code generation;
 - load-time rebasing of internal `R_68K_32` references in the resident image;
 - 32-bit multiply/divide/remainder and core memory/string helpers;
-- global and function-local C++ construction/destruction support;
+- self-contained 64-bit multiply, signed/unsigned divide and remainder,
+  shifts, negation, and comparisons implemented entirely on 32-bit halves;
+- C `atexit`, `exit`, `_Exit`, `abort`, assertion diagnostics, and propagation
+  of a returning `main` through the common teardown path;
+- global and function-local C++ construction/destruction support, including
+  reverse registration order shared with C `atexit` callbacks;
 - Clang freestanding headers plus clean-room Macintosh scalar/string types;
 - initial classic Pascal fixed scalar/pointer parameters with left-to-right
   layout and callee pop;
 - manually bridged `SysBeep`, `DebugStr`, `Debugger`, and `ExitToShell` traps.
+
+The 64-bit module disables Clang optimization locally so an optimized toolchain
+build cannot recombine its deliberately split word operations into recursive
+64-bit libcalls. LLD function-section garbage collection removes helpers an
+application does not use.
 
 GOT/PLT code, TLS, exceptions, Pascal result slots/aggregates, and general
 Toolbox callback thunks remain intentionally rejected or unimplemented rather
@@ -222,8 +232,8 @@ largest remaining gaps are:
 4. complete Pascal results, aggregates, procedure pointers, callbacks, and
    Toolbox ABI bridges;
 5. broader Toolbox headers and tested libraries;
-6. compiler-rt 64-bit integer and soft-float coverage, then small libc/libc++
-   profiles;
+6. compiler-rt soft-float, conversion, and checked-overflow coverage, then
+   small libc/libc++ profiles;
 7. HFS/DC42 deployment images and automated System 6/System 7 launch tests;
 8. executable-resource profiles such as `DRVR`, `INIT`, definition procedures,
    and HyperCard externals;
