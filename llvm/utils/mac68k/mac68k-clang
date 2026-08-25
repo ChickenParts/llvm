@@ -56,6 +56,7 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "int64.c",
         result / "bitops.c",
         result / "fpconv.c",
+        result / "fpcompare.c",
         result / "overflow.c",
         result / "mac68k.ld",
         result / "mac68k_applesingle.py",
