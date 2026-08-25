@@ -60,6 +60,7 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "bitops.c",
         result / "fpconv.c",
         result / "fpcompare.c",
+        result / "softfloat.c",
         result / "overflow.c",
         result / "mac68k.ld",
         result / "mac68k_applesingle.py",
@@ -255,17 +256,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         temporary_path = pathlib.Path(temporary)
         elf_path = temporary_path / "application.elf"
         cxxabi_object = temporary_path / "cxxabi.o"
-        _run(
-            [
-                *common,
-                "-std=c11",
-                "-c",
-                str(runtime / "cxxabi.c"),
-                "-o",
-                str(cxxabi_object),
-            ],
-            echo=options.mac68k_print_commands,
-        )
+        softfloat_object = temporary_path / "softfloat.o"
+        for source, object_path in (
+            (runtime / "cxxabi.c", cxxabi_object),
+            (runtime / "softfloat.c", softfloat_object),
+        ):
+            _run(
+                [
+                    *common,
+                    "-std=c11",
+                    "-c",
+                    str(source),
+                    "-o",
+                    str(object_path),
+                ],
+                echo=options.mac68k_print_commands,
+            )
         # The classic triple has no native linker toolchain yet: asking Clang
         # to link falls back to host GCC. Compile sources with Clang, then use
         # the companion LLD directly, retaining input/archive/link-option order.
@@ -297,7 +303,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _run(
             [linker, "-m", "m68kelf", "--emit-relocs", "--gc-sections",
              "-T", str(runtime / "mac68k.ld"), "-o", str(elf_path),
-             *runtime_objects, str(cxxabi_object), *linked_inputs],
+             *runtime_objects, str(cxxabi_object), str(softfloat_object), *linked_inputs],
             echo=options.mac68k_print_commands,
         )
 
