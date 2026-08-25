@@ -25,6 +25,7 @@ _FORMAT_NAMES = {
     "macbinary": "MacBinary III",
     "macbinary2": "MacBinary II",
     "applesingle": "AppleSingle",
+    "binhex": "BinHex 4.0",
     "appledouble": "AppleDouble",
     "resource-fork": "resource fork",
 }
