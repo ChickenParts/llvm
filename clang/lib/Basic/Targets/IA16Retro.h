@@ -43,6 +43,14 @@ public:
 
   void setMaxAtomicWidth() override { updateAtomicWidths(); }
 
+  // The generic X86 implementation lowers these builtins through the GCC
+  // runtime's __cpu_indicator_init/__cpu_model ABI.  IA-16 neither ships that
+  // runtime contract nor has CPUID on most supported processors, so accepting
+  // the builtins would compile cleanly and fail only at link or run time.
+  bool supportsCpuSupports() const override { return false; }
+  bool supportsCpuIs() const override { return false; }
+  bool supportsCpuInit() const override { return false; }
+
   bool isValidCPUName(StringRef Name) const override {
     return llvm::StringSwitch<bool>(normalizeCPUName(Name))
         .Cases("8086", "80186", "80286", true)
