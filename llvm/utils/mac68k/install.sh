@@ -21,6 +21,7 @@ for file in \
   crt0.s \
   runtime.s \
   cxxabi.c \
+  int64.c \
   mac68k.ld \
   mac68k-segment.ld \
   mac68k_common.py \
