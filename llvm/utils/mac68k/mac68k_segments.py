@@ -50,6 +50,11 @@ from mac68k_segment_manifest import (
     load_manifest,
 )
 
+_FRONTEND_TOOL_OPTIONS = {
+    "MAC68K_CLANG": "--mac68k-clang",
+    "MAC68K_LD_LLD": "--mac68k-ld-lld",
+}
+
 _IMPORT_COMPILE_FLAGS = (
     "--target=m68k-unknown-elf",
     "-mcpu=M68000",
@@ -70,6 +75,17 @@ def _find_tool(
     configured = os.environ.get(environment)
     if configured:
         return configured
+
+    frontend_option = _FRONTEND_TOOL_OPTIONS.get(environment)
+    if frontend_option is not None:
+        arguments = sys.argv[1:]
+        for index, argument in enumerate(arguments):
+            if argument == frontend_option and index + 1 < len(arguments):
+                return arguments[index + 1]
+            prefix = frontend_option + "="
+            if argument.startswith(prefix):
+                return argument[len(prefix) :]
+
     for name in names:
         path = shutil.which(name)
         if path:
@@ -129,6 +145,116 @@ def _compile_import_stubs(
     return output
 
 
+def _command_line_inputs(
+    spec: SegmentSpec, values: Sequence[str]
+) -> list[str]:
+    inputs = list(values)
+    if inputs[:1] == ["--"]:
+        inputs.pop(0)
+    if inputs and spec.inputs:
+        raise PackError(
+            f"segment {spec.segment_id} has inputs in both the manifest "
+            "and the command line"
+        )
+    return inputs or list(spec.inputs)
+
+
+def _link_one_segment(
+    manifest: SegmentManifest,
+    spec: SegmentSpec,
+    inputs: Sequence[str],
+    *,
+    clang: str | None,
+    linker: str,
+    script: pathlib.Path,
+    temporary: pathlib.Path,
+    echo: bool,
+) -> LinkedSegment:
+    link_inputs = list(inputs)
+    if not link_inputs:
+        raise PackError(
+            f"segment {spec.segment_id} has no linker inputs; add manifest "
+            "inputs or pass objects after --"
+        )
+
+    if spec.imports:
+        compiler = clang or _find_tool(
+            None,
+            "MAC68K_CLANG",
+            ("clang",),
+        )
+        import_object = _compile_import_stubs(
+            manifest,
+            spec,
+            clang=compiler,
+            temporary=temporary,
+            echo=echo,
+        )
+        assert import_object is not None
+        link_inputs.append(str(import_object))
+
+    return link_segment(
+        spec,
+        link_inputs,
+        linker=linker,
+        script=script,
+        echo=echo,
+    )
+
+
+def build_manifest_segments(
+    manifest: SegmentManifest,
+    *,
+    clang: str | None = None,
+    linker: str | None = None,
+    script: pathlib.Path | None = None,
+    echo: bool = False,
+) -> tuple[LinkedSegment, ...]:
+    """Link manifest-backed inputs and validate every resulting CODE image.
+
+    A segment with an ``inputs`` array is rebuilt into its declared ``elf``
+    path. A segment without ``inputs`` is treated as a prelinked sidecar and is
+    only read and validated. This makes a single manifest usable by both normal
+    incremental builds and archival repacking workflows.
+    """
+
+    needs_link = any(spec.inputs for spec in manifest.segments)
+    resolved_linker = linker
+    if needs_link:
+        resolved_linker = resolved_linker or _find_tool(
+            None,
+            "MAC68K_LD_LLD",
+            ("ld.lld", "lld"),
+        )
+    resolved_script = script or pathlib.Path(__file__).resolve().with_name(
+        "mac68k-segment.ld"
+    )
+
+    linked: list[LinkedSegment] = []
+    with tempfile.TemporaryDirectory(
+        prefix="mac68k-segment-build-"
+    ) as temporary_name:
+        temporary = pathlib.Path(temporary_name)
+        for spec in manifest.segments:
+            if spec.inputs:
+                assert resolved_linker is not None
+                linked.append(
+                    _link_one_segment(
+                        manifest,
+                        spec,
+                        spec.inputs,
+                        clang=clang,
+                        linker=resolved_linker,
+                        script=resolved_script,
+                        temporary=temporary,
+                        echo=echo,
+                    )
+                )
+            else:
+                linked.append(resolve_segment(spec))
+    return tuple(linked)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="llvm-mac68k-segment",
@@ -152,6 +278,16 @@ def _parser() -> argparse.ArgumentParser:
     imports.add_argument("--segment", type=int, required=True)
     imports.add_argument("-o", "--output", type=pathlib.Path, required=True)
 
+    build = subparsers.add_parser(
+        "build",
+        help="link manifest inputs and validate every extension segment",
+    )
+    build.add_argument("manifest", type=_manifest_argument)
+    build.add_argument("--clang")
+    build.add_argument("--ld-lld")
+    build.add_argument("--script", type=pathlib.Path)
+    build.add_argument("--print-commands", action="store_true")
+
     link = subparsers.add_parser(
         "link", help="link and validate one extension segment"
     )
@@ -161,7 +297,7 @@ def _parser() -> argparse.ArgumentParser:
     link.add_argument("--ld-lld")
     link.add_argument("--script", type=pathlib.Path)
     link.add_argument("--print-commands", action="store_true")
-    link.add_argument("inputs", nargs=argparse.REMAINDER)
+    link.add_argument("inputs", nargs="*")
 
     pack_parser = subparsers.add_parser(
         "pack", help="add manifest segments to a base application"
@@ -215,12 +351,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.output.write_text(assembly, encoding="utf-8")
             return 0
 
+        if args.command == "build":
+            linked = build_manifest_segments(
+                args.manifest,
+                clang=args.clang,
+                linker=args.ld_lld,
+                script=args.script,
+                echo=args.print_commands,
+            )
+            for spec, segment in zip(args.manifest.segments, linked):
+                action = "linked" if spec.inputs else "validated"
+                print(
+                    f"{action} CODE {segment.segment_id}: "
+                    f"{len(segment.payload)} payload bytes, "
+                    f"{len(segment.exports)} exports, "
+                    f"{len(spec.imports)} imports"
+                )
+            return 0
+
         if args.command == "link":
             spec = args.manifest.segment(args.segment)
-            inputs = list(args.inputs)
-            if inputs[:1] == ["--"]:
-                inputs.pop(0)
-
+            inputs = _command_line_inputs(spec, args.inputs)
             script = args.script or pathlib.Path(__file__).resolve().with_name(
                 "mac68k-segment.ld"
             )
@@ -233,28 +384,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             with tempfile.TemporaryDirectory(
                 prefix=f"mac68k-segment-{spec.segment_id}-"
             ) as temporary_name:
-                temporary = pathlib.Path(temporary_name)
-                if spec.imports:
-                    clang = _find_tool(
-                        args.clang,
-                        "MAC68K_CLANG",
-                        ("clang",),
-                    )
-                    import_object = _compile_import_stubs(
-                        args.manifest,
-                        spec,
-                        clang=clang,
-                        temporary=temporary,
-                        echo=args.print_commands,
-                    )
-                    assert import_object is not None
-                    inputs.append(str(import_object))
-
-                linked = link_segment(
+                linked = _link_one_segment(
+                    args.manifest,
                     spec,
                     inputs,
+                    clang=args.clang,
                     linker=linker,
                     script=script,
+                    temporary=pathlib.Path(temporary_name),
                     echo=args.print_commands,
                 )
 
