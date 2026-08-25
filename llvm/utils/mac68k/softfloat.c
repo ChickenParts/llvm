@@ -14,7 +14,8 @@
 //
 // The algorithms are deliberately expressed without floating arithmetic so
 // compiling this file for a soft-float target cannot recursively call the
-// routines it defines.
+// routines it defines. Comparison entry points live in fpcompare.c so binary32
+// and binary64 ordering share one implementation.
 //
 //===----------------------------------------------------------------------===//
 
@@ -34,17 +35,13 @@ union mac68k_sf_bits {
   mac68k_sf_u32 bits;
 };
 
-enum {
-  MAC68K_SF_SIGN = 0x80000000u,
-  MAC68K_SF_ABS = 0x7fffffffu,
-  MAC68K_SF_EXPONENT = 0x7f800000u,
-  MAC68K_SF_FRACTION = 0x007fffffu,
-  MAC68K_SF_IMPLICIT = 0x00800000u,
-  MAC68K_SF_QUIET = 0x00400000u,
-  MAC68K_SF_INFINITY = 0x7f800000u,
-  MAC68K_SF_QNAN = 0x7fc00000u,
-};
-
+#define MAC68K_SF_SIGN 0x80000000u
+#define MAC68K_SF_ABS 0x7fffffffu
+#define MAC68K_SF_FRACTION 0x007fffffu
+#define MAC68K_SF_IMPLICIT 0x00800000u
+#define MAC68K_SF_QUIET 0x00400000u
+#define MAC68K_SF_INFINITY 0x7f800000u
+#define MAC68K_SF_QNAN 0x7fc00000u
 #define MAC68K_SF_EXTENDED_IMPLICIT                                         \
   ((mac68k_sf_u64)MAC68K_SF_IMPLICIT << 3)
 
@@ -148,7 +145,7 @@ static mac68k_sf_u32 mac68k_sf_round_pack(mac68k_sf_u32 sign, int exponent,
   if (exponent == -126 && rounded < MAC68K_SF_IMPLICIT)
     return sign | rounded;
 
-  return sign | (mac68k_sf_u32)(exponent + 127) << 23 |
+  return sign | ((mac68k_sf_u32)(exponent + 127) << 23) |
          (rounded & MAC68K_SF_FRACTION);
 }
 
@@ -316,49 +313,15 @@ float __negsf2(float value) {
   return mac68k_sf_from_bits(mac68k_sf_to_bits(value) ^ MAC68K_SF_SIGN);
 }
 
-static int mac68k_sf_compare_numbers(mac68k_sf_u32 a_bits,
-                                     mac68k_sf_u32 b_bits) {
-  mac68k_sf_u32 a_abs = a_bits & MAC68K_SF_ABS;
-  mac68k_sf_u32 b_abs = b_bits & MAC68K_SF_ABS;
-  int a_negative = (a_bits & MAC68K_SF_SIGN) != 0u;
-  int b_negative = (b_bits & MAC68K_SF_SIGN) != 0u;
-
-  if ((a_abs | b_abs) == 0u)
-    return 0;
-  if (a_negative != b_negative)
-    return a_negative ? -1 : 1;
-  if (a_abs == b_abs)
-    return 0;
-  if (a_negative)
-    return a_abs > b_abs ? -1 : 1;
-  return a_abs < b_abs ? -1 : 1;
-}
-
-int __lesf2(float a, float b) {
-  mac68k_sf_u32 a_bits = mac68k_sf_to_bits(a);
-  mac68k_sf_u32 b_bits = mac68k_sf_to_bits(b);
-  if (mac68k_sf_is_nan(a_bits) || mac68k_sf_is_nan(b_bits))
-    return 1;
-  return mac68k_sf_compare_numbers(a_bits, b_bits);
-}
-
-int __gesf2(float a, float b) {
-  mac68k_sf_u32 a_bits = mac68k_sf_to_bits(a);
-  mac68k_sf_u32 b_bits = mac68k_sf_to_bits(b);
-  if (mac68k_sf_is_nan(a_bits) || mac68k_sf_is_nan(b_bits))
-    return -1;
-  return mac68k_sf_compare_numbers(a_bits, b_bits);
-}
-
-int __unordsf2(float a, float b) {
-  return mac68k_sf_is_nan(mac68k_sf_to_bits(a)) ||
-         mac68k_sf_is_nan(mac68k_sf_to_bits(b));
-}
-
-int __cmpsf2(float a, float b) { return __lesf2(a, b); }
-int __eqsf2(float a, float b) { return __lesf2(a, b); }
-int __ltsf2(float a, float b) { return __lesf2(a, b); }
-int __nesf2(float a, float b) { return __lesf2(a, b); }
-int __gtsf2(float a, float b) { return __gesf2(a, b); }
-
 #undef MAC68K_SF_EXTENDED_IMPLICIT
+#undef MAC68K_SF_QNAN
+#undef MAC68K_SF_INFINITY
+#undef MAC68K_SF_QUIET
+#undef MAC68K_SF_IMPLICIT
+#undef MAC68K_SF_FRACTION
+#undef MAC68K_SF_ABS
+#undef MAC68K_SF_SIGN
+
+#if defined(__clang__)
+#pragma clang optimize on
+#endif
