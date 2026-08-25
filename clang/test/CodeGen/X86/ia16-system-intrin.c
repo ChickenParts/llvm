@@ -25,10 +25,14 @@
 // IR-LABEL: define{{.*}} i32 @read_cr4(
 // IR-LABEL: define{{.*}} void @write_cr4(i32
 
+// The leaf-only interface has the conventional subleaf-zero contract. Do not
+// let an arbitrary incoming ECX value select a different CPUID subleaf.
 // ASM-LABEL: cpuid_leaf:
-// ASM: cpuid
+// ASM: xorl %ecx, %ecx
+// ASM-NEXT: cpuid
 // ASM-LABEL: cpuid_subleaf:
-// ASM: cpuid
+// ASM: movl {{.*}}, %ecx
+// ASM-NEXT: cpuid
 // ASM-LABEL: read_tsc:
 // ASM: rdtsc
 // ASM-LABEL: read_msr:
@@ -45,7 +49,12 @@
 // ASM: set{{e|z}}
 // ASM-NOT: call
 
-// OBJECT: cpuid
+// OBJECT-LABEL: <cpuid_leaf>:
+// OBJECT: xorl %ecx, %ecx
+// OBJECT-NEXT: cpuid
+// OBJECT-LABEL: <cpuid_subleaf>:
+// OBJECT: movl {{.*}}, %ecx
+// OBJECT-NEXT: cpuid
 // OBJECT: rdtsc
 // OBJECT: rdmsr
 // OBJECT: wrmsr
