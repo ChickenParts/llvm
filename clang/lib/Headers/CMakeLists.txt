@@ -241,6 +241,8 @@ set(x86_files
   fxsrintrin.h
   gfniintrin.h
   hresetintrin.h
+  ia16intrin.h
+  ia16mmintrin.h
   ia32intrin.h
   immintrin.h
   invpcidintrin.h
@@ -284,6 +286,7 @@ set(x86_files
   vpclmulqdqintrin.h
   waitpkgintrin.h
   wbnoinvdintrin.h
+  __mmintrin_x86.h
   __wmmintrin_aes.h
   wmmintrin.h
   __wmmintrin_pclmul.h
