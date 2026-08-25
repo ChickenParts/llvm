@@ -37,6 +37,9 @@
 # RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
 # RUN:   -verify-machineinstrs < %S/../../CodeGen/M68k/int64-libcalls.ll \
 # RUN:   | FileCheck %S/../../CodeGen/M68k/int64-libcalls.ll
+# RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
+# RUN:   -verify-machineinstrs < %S/../../CodeGen/M68k/softfloat-libcalls.ll \
+# RUN:   | FileCheck %S/../../CodeGen/M68k/softfloat-libcalls.ll
 # RUN: %clang --target=m68k-unknown-elf -mcpu=M68000 -ffreestanding \
 # RUN:   -fno-builtin -ffunction-sections -fdata-sections -ffixed-a4 \
 # RUN:   -ffixed-a5 -fno-pic -fvisibility=hidden -nostdlibinc \
