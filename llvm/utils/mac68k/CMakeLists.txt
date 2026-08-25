@@ -27,6 +27,7 @@ set(mac68k_runtime_files
   mac68k_applesingle.py
   mac68k_appledouble.py
   mac68k_resources.py
+  mac68k_rez.py
   llvm_mac68k_pack.py
   mac68k_verify.py
   mac68k_verify_dispatch.py
@@ -40,12 +41,14 @@ set(mac68k_runtime_files
   FORMATS.md
   INSTALL.md
   README.md
+  RESOURCES.md
   SEGMENTS.md
   )
 
 set(mac68k_programs
   mac68k-clang
   llvm-mac68k-pack
+  llvm-mac68k-rez
   llvm-mac68k-verify
   llvm-mac68k-segment
   )
@@ -157,6 +160,13 @@ configure_file(
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
   @ONLY)
 
+set(MAC68K_TOOL_MODULE "mac68k_rez")
+set(MAC68K_TOOL_NAME "llvm-mac68k-rez")
+configure_file(
+  mac68k-tool-launcher.py.in
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-rez"
+  @ONLY)
+
 set(MAC68K_TOOL_MODULE "mac68k_verify_dispatch")
 set(MAC68K_TOOL_NAME "llvm-mac68k-verify")
 configure_file(
@@ -180,6 +190,7 @@ configure_file(
 
 set(mac68k_generated_programs
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-rez"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-verify"
   "${CMAKE_CURRENT_BINARY_DIR}/mac68k-link"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-segment"
