@@ -74,15 +74,27 @@ static_assert(sizeof(SInt8) == 1, "classic Mac byte type must be 8 bits");
 static_assert(sizeof(SInt16) == 2, "classic Mac word type must be 16 bits");
 static_assert(sizeof(SInt32) == 4, "classic Mac long type must be 32 bits");
 static_assert(sizeof(void *) == 4, "classic 68K pointers must be 32 bits");
+static_assert(alignof(SInt8) == 1, "classic Mac byte alignment changed");
+static_assert(alignof(SInt16) == 2, "classic Mac word alignment changed");
+static_assert(alignof(SInt32) == 2, "classic Mac long alignment changed");
+static_assert(alignof(void *) == 2, "classic Mac pointer alignment changed");
 static_assert(sizeof(Point) == 4, "classic Mac Point layout changed");
+static_assert(alignof(Point) == 2, "classic Mac Point alignment changed");
 static_assert(sizeof(Rect) == 8, "classic Mac Rect layout changed");
+static_assert(alignof(Rect) == 2, "classic Mac Rect alignment changed");
 #else
 _Static_assert(sizeof(SInt8) == 1, "classic Mac byte type must be 8 bits");
 _Static_assert(sizeof(SInt16) == 2, "classic Mac word type must be 16 bits");
 _Static_assert(sizeof(SInt32) == 4, "classic Mac long type must be 32 bits");
 _Static_assert(sizeof(void *) == 4, "classic 68K pointers must be 32 bits");
+_Static_assert(_Alignof(SInt8) == 1, "classic Mac byte alignment changed");
+_Static_assert(_Alignof(SInt16) == 2, "classic Mac word alignment changed");
+_Static_assert(_Alignof(SInt32) == 2, "classic Mac long alignment changed");
+_Static_assert(_Alignof(void *) == 2, "classic Mac pointer alignment changed");
 _Static_assert(sizeof(Point) == 4, "classic Mac Point layout changed");
+_Static_assert(_Alignof(Point) == 2, "classic Mac Point alignment changed");
 _Static_assert(sizeof(Rect) == 8, "classic Mac Rect layout changed");
+_Static_assert(_Alignof(Rect) == 2, "classic Mac Rect alignment changed");
 #endif
 
 #endif
