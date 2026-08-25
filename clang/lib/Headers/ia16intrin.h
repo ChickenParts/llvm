@@ -129,6 +129,77 @@ __ia16_write_cr4(__ia16_u32 __value) {
                    : "eax", "memory");
 }
 
+/* Preserve the scalar wrapper spellings shipped by the original IA-16
+ * system-intrinsic header. The underscored names below are the canonical
+ * implementation API; these wrappers keep existing source building without
+ * weakening the explicit 32-bit C type contract. */
+static __inline__ unsigned long long __IA16_PENTIUM_FN_ATTRS
+__ia16_readmsr(__ia16_u32 __index) {
+  return __ia16_rdmsr(__index);
+}
+
+static __inline__ void __IA16_PENTIUM_FN_ATTRS
+__ia16_writemsr(__ia16_u32 __index, unsigned long long __value) {
+  __ia16_wrmsr(__index, __value);
+}
+
+static __inline__ __ia16_u32 __IA16_PENTIUM_FN_ATTRS
+__ia16_readcr4(void) {
+  return __ia16_read_cr4();
+}
+
+static __inline__ void __IA16_PENTIUM_FN_ATTRS
+__ia16_writecr4(__ia16_u32 __value) {
+  __ia16_write_cr4(__value);
+}
+
+/* Familiar Clang/MSVC-style spellings. Because IA-16 int is 16 bits, CPUID
+ * output arrays must contain four __ia16_u32 (unsigned long) lanes rather than
+ * four unsigned-int lanes. The temporary pointer evaluates the array argument
+ * once and deliberately leaves incompatible 16-bit arrays diagnosable. */
+#ifndef __cpuid
+#define __cpuid(__registers, __leaf)                                         \
+  do {                                                                       \
+    __ia16_u32 *__ia16_cpuid_registers__ = (__registers);                    \
+    __ia16_cpuid((__ia16_u32)(__leaf), &__ia16_cpuid_registers__[0],         \
+                   &__ia16_cpuid_registers__[1],                             \
+                   &__ia16_cpuid_registers__[2],                             \
+                   &__ia16_cpuid_registers__[3]);                            \
+  } while (0)
+#endif
+
+#ifndef __cpuidex
+#define __cpuidex(__registers, __leaf, __subleaf)                            \
+  do {                                                                       \
+    __ia16_u32 *__ia16_cpuid_registers__ = (__registers);                    \
+    __ia16_cpuid_count((__ia16_u32)(__leaf), (__ia16_u32)(__subleaf),        \
+                         &__ia16_cpuid_registers__[0],                        \
+                         &__ia16_cpuid_registers__[1],                        \
+                         &__ia16_cpuid_registers__[2],                        \
+                         &__ia16_cpuid_registers__[3]);                       \
+  } while (0)
+#endif
+
+#ifndef __rdtsc
+#define __rdtsc() __ia16_rdtsc()
+#endif
+#ifndef _rdtsc
+#define _rdtsc() __ia16_rdtsc()
+#endif
+#ifndef __readmsr
+#define __readmsr(__index) __ia16_rdmsr((__ia16_u32)(__index))
+#endif
+#ifndef __writemsr
+#define __writemsr(__index, __value)                                         \
+  __ia16_wrmsr((__ia16_u32)(__index), (unsigned long long)(__value))
+#endif
+#ifndef __readcr4
+#define __readcr4() __ia16_read_cr4()
+#endif
+#ifndef __writecr4
+#define __writecr4(__value) __ia16_write_cr4((__ia16_u32)(__value))
+#endif
+
 /// Atomically compare the qword at __address with *__expected.  On equality,
 /// replace it with __desired and return nonzero.  In either case, store the
 /// observed memory value back through __expected.  The caller is responsible
