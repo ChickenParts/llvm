@@ -17,7 +17,7 @@ namespace clang {
 namespace targets {
 
 /// Frontend adapter for the strengthened 8086-through-Pentium-MMX IA-16
-/// target.  The underlying IA16TargetInfo remains shared with the X86 target
+/// target. The underlying IA16TargetInfo remains shared with the X86 target
 /// implementation; this adapter narrows frontend capability claims to what the
 /// 16-bit backend can actually lower and exposes the complete retro CPU set.
 class LLVM_LIBRARY_VISIBILITY IA16RetroTargetInfo final
@@ -28,12 +28,25 @@ class LLVM_LIBRARY_VISIBILITY IA16RetroTargetInfo final
     return llvm::X86::canonicalizeIA16CPUName(Name);
   }
 
+  bool hasNativeWordAtomics() const {
+    using namespace llvm::X86;
+    switch (CPU) {
+    case CK_i486:
+    case CK_i586:
+    case CK_Pentium:
+    case CK_PentiumMMX:
+      return true;
+    default:
+      return false;
+    }
+  }
+
   void updateAtomicWidths() {
     // XCHG provides an atomic exchange on the earliest processors, but the C
     // lock-free contract covers the complete generic atomic operation set.
     // XADD and CMPXCHG arrive with the 486, so pre-486 targets must not claim
     // that even byte or word atomics are always lock-free.
-    const unsigned Width = CPU >= llvm::X86::CK_i486 ? 16 : 0;
+    const unsigned Width = hasNativeWordAtomics() ? 16 : 0;
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = Width;
   }
 
@@ -61,10 +74,9 @@ public:
   }
 
   bool setCPU(const std::string &Name) override {
-    StringRef EffectiveCPU = normalizeCPUName(Name);
-    if (!isValidCPUName(EffectiveCPU))
+    if (!isValidCPUName(Name))
       return false;
-    CPU = llvm::X86::parseArchX86(EffectiveCPU);
+    CPU = llvm::X86::parseArchX86(normalizeCPUName(Name));
     if (CPU == llvm::X86::CK_None)
       return false;
     updateAtomicWidths();
@@ -82,8 +94,8 @@ public:
   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
                            StringRef Constraint,
                            unsigned Size) const override {
-    if (Constraint == "y")
-      return hasFeature("mmx") && Size <= 64;
+    if (Constraint == "y" || Constraint == "Ym")
+      return FeatureMap.lookup("mmx") && Size <= 64;
     return IA16TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
   }
 
@@ -92,7 +104,7 @@ public:
     IA16TargetInfo::getTargetDefines(Opts, Builder);
 
     // The generic 32-bit X86 frontend defines i386 spellings for every
-    // non-x86_64 target.  They are false for the actual 8086/186/286/V20/V30
+    // non-x86_64 target. They are false for the actual 8086/186/286/V20/V30
     // floors and can select incompatible source and library code.
     if (CPU < llvm::X86::CK_i386) {
       Builder.undefineMacro("i386");
@@ -101,8 +113,8 @@ public:
     }
 
     // Generic X86 advertises 32- and 64-bit sync CAS from the architectural
-    // CPU alone.  IA-16 keeps ordinary i32 illegal and currently promises only
-    // byte/word lock-free operations from 486 onward.
+    // CPU alone. IA-16 keeps ordinary i32 illegal and promises only byte/word
+    // lock-free operations from 486 onward.
     Builder.undefineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_4");
     Builder.undefineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_8");
     Builder.undefineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16");
