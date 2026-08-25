@@ -211,6 +211,10 @@ The current target includes:
   find-first-set, and byte swaps;
 - reporting signed multiply overflow plus trapping add, subtract, multiply,
   negate, and absolute-value helpers for 32- and 64-bit integers;
+- integer-only IEEE-754 binary32 addition, subtraction, multiplication,
+  division, and negation with round-to-nearest, ties-to-even, including signed
+  zero, subnormal, infinity, and quiet-NaN handling;
+- integer-only IEEE-754 binary32/binary64 ordered and unordered comparisons;
 - integer-only IEEE-754 binary32/binary64 conversions for signed and unsigned
   32/64-bit values, floating-to-integer conversion, and float/double widening
   and narrowing with round-to-nearest, ties-to-even;
@@ -223,11 +227,15 @@ The current target includes:
   layout and callee pop;
 - manually bridged `SysBeep`, `DebugStr`, `Debugger`, and `ExitToShell` traps.
 
-The integer and conversion modules disable Clang optimization locally so an
-optimized toolchain build cannot recombine deliberately split operations into
-recursive compiler libcalls, floating conversions, or bit/overflow intrinsics.
-LLD function-section garbage collection removes helpers an application does not
-use.
+The integer, conversion, comparison, and soft-float modules disable Clang
+optimization locally so an optimized toolchain build cannot recombine
+intentionally split operations into recursive compiler libcalls, floating
+operations/conversions, or bit/overflow intrinsics. LLD function-section
+garbage collection removes helpers an application does not use.
+
+Binary32 arithmetic currently implements the default IEEE rounding direction
+only and does not expose floating-point exception/status flags. Binary64
+arithmetic remains a later runtime slice.
 
 GOT/PLT code, TLS, exceptions, Pascal result slots/aggregates, and general
 Toolbox callback thunks remain intentionally rejected or unimplemented rather
@@ -262,7 +270,8 @@ largest remaining gaps are:
 4. complete Pascal results, aggregates, procedure pointers, callbacks, and
    Toolbox ABI bridges;
 5. broader Toolbox headers and tested libraries;
-6. soft-float arithmetic helpers, then small libc/libc++ profiles;
+6. binary64 arithmetic, floating-environment/status support, then small
+   libc/libc++ profiles;
 7. HFS/DC42 deployment images and automated System 6/System 7 launch tests;
 8. executable-resource profiles such as `DRVR`, `INIT`, definition procedures,
    and HyperCard externals;
