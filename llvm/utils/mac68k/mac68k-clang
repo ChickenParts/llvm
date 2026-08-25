@@ -58,6 +58,7 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "fpconv.c",
         result / "fpcompare.c",
         result / "softfloat.c",
+        result / "softdouble.c",
         result / "overflow.c",
         result / "mac68k.ld",
         result / "mac68k_applesingle.py",
@@ -235,9 +236,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         elf_path = temporary_path / "application.elf"
         cxxabi_object = temporary_path / "cxxabi.o"
         softfloat_object = temporary_path / "softfloat.o"
+        softdouble_object = temporary_path / "softdouble.o"
         for source, object_path in (
             (runtime / "cxxabi.c", cxxabi_object),
             (runtime / "softfloat.c", softfloat_object),
+            (runtime / "softdouble.c", softdouble_object),
         ):
             _run(
                 [
@@ -259,6 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             str(runtime / "runtime.s"),
             str(cxxabi_object),
             str(softfloat_object),
+            str(softdouble_object),
             *link_args,
             "-Wl,--emit-relocs",
             "-Wl,--gc-sections",
