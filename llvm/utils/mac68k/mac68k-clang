@@ -61,6 +61,7 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "overflow.c",
         result / "mac68k.ld",
         result / "mac68k_applesingle.py",
+        result / "mac68k_binhex.py",
         result / "mac68k_resources.py",
         result / "mac68k_rez.py",
         result / "llvm_mac68k_pack.py",
@@ -80,7 +81,13 @@ def _split_wrapper_args(argv: Sequence[str]) -> tuple[argparse.Namespace, list[s
     parser.add_argument("--mac68k-creator", default="LLVM")
     parser.add_argument(
         "--mac68k-format",
-        choices=("macbinary", "macbinary2", "applesingle", "resource-fork"),
+        choices=(
+            "macbinary",
+            "macbinary2",
+            "applesingle",
+            "binhex",
+            "resource-fork",
+        ),
         default="macbinary",
     )
     parser.add_argument(
@@ -173,7 +180,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "Classic-Mac options:\n"
             "  --mac68k-name NAME\n"
             "  --mac68k-creator FOURCC\n"
-            "  --mac68k-format {macbinary,macbinary2,applesingle,resource-fork}\n"
+            "  --mac68k-format "
+            "{macbinary,macbinary2,applesingle,binhex,resource-fork}\n"
             "  --mac68k-input-resource-source PATH (repeatable)\n"
             "  --mac68k-input-resource-fork PATH (repeatable)\n"
             "  --mac68k-resource-fork PATH\n"
