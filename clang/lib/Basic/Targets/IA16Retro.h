@@ -26,6 +26,22 @@ class LLVM_LIBRARY_VISIBILITY IA16RetroTargetInfo final
     return llvm::X86::canonicalizeIA16CPUName(Name);
   }
 
+  bool isPre386CPU() const {
+    // CPUKind is a parser identity rather than an ordered ISA lattice. Keep the
+    // architectural classification explicit so future X86 enum insertions do
+    // not accidentally change IA-16 source macros or cache metadata.
+    switch (CPU) {
+    case llvm::X86::CK_8086:
+    case llvm::X86::CK_80186:
+    case llvm::X86::CK_80286:
+    case llvm::X86::CK_V20:
+    case llvm::X86::CK_V30:
+      return true;
+    default:
+      return false;
+    }
+  }
+
   bool hasNativeWordAtomics() const {
     // Keep this list explicit. CPUKind is a parser identity, not an ordered ISA
     // lattice, and relying on enum ordering can silently grant IA-16 atomic
@@ -71,16 +87,9 @@ public:
   // external caches had no architectural line-size contract, so report unknown
   // rather than manufacturing target metadata.
   std::optional<unsigned> getCPUCacheLineSize() const override {
-    switch (CPU) {
-    case llvm::X86::CK_8086:
-    case llvm::X86::CK_80186:
-    case llvm::X86::CK_80286:
-    case llvm::X86::CK_V20:
-    case llvm::X86::CK_V30:
+    if (isPre386CPU())
       return std::nullopt;
-    default:
-      return X86TargetInfo::getCPUCacheLineSize();
-    }
+    return X86TargetInfo::getCPUCacheLineSize();
   }
 
   bool isValidCPUName(StringRef Name) const override {
@@ -141,7 +150,7 @@ public:
     // The generic 32-bit X86 frontend defines i386 and FS/GS spellings for
     // every non-x86_64 target.  They are false for the actual
     // 8086/186/286/V20/V30 floors and can select incompatible source code.
-    if (CPU < llvm::X86::CK_i386) {
+    if (isPre386CPU()) {
       Builder.undefineMacro("i386");
       Builder.undefineMacro("__i386");
       Builder.undefineMacro("__i386__");
