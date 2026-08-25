@@ -13,10 +13,11 @@
 #if defined(__ia16__) || defined(__IA16__)
 
 /*
- * IA-16 has its own MMX implementation.  It stays visible even when the
- * translation unit's default CPU is scalar so target("mmx") functions can use
- * the standard intrinsic surface without requiring global -mmmx.
+ * IA-16 has target-native scalar system and MMX implementations.  The MMX
+ * surface stays visible even when the translation unit's default CPU is
+ * scalar, so target("mmx") functions do not require global -mmmx.
  */
+#include <ia16intrin.h>
 #include <ia16mmintrin.h>
 
 #else
