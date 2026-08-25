@@ -47,26 +47,29 @@
 // RUN:     --implicit-check-not=__GCC_HAVE_SYNC_COMPARE_AND_SWAP_4 \
 // RUN:     --implicit-check-not=__GCC_HAVE_SYNC_COMPARE_AND_SWAP_8
 
+// A value of 1 is the standard C/C++ "sometimes lock-free" contract.  The
+// target still folds __atomic_always_lock_free false before 80486; a runtime
+// may provide a lock-free implementation on a later processor.
 // I8086-DAG: #define __8086__ 1
-// I8086-DAG: #define __CLANG_ATOMIC_CHAR_LOCK_FREE 0
-// I8086-DAG: #define __CLANG_ATOMIC_SHORT_LOCK_FREE 0
-// I8086-DAG: #define __CLANG_ATOMIC_INT_LOCK_FREE 0
-// I8086-DAG: #define __CLANG_ATOMIC_POINTER_LOCK_FREE 0
+// I8086-DAG: #define __CLANG_ATOMIC_CHAR_LOCK_FREE 1
+// I8086-DAG: #define __CLANG_ATOMIC_SHORT_LOCK_FREE 1
+// I8086-DAG: #define __CLANG_ATOMIC_INT_LOCK_FREE 1
+// I8086-DAG: #define __CLANG_ATOMIC_POINTER_LOCK_FREE 1
 
 // PRE386-LATER-DAG: #define __ia16__ 1
 // PRE386-LATER-DAG: #define __IA16__ 1
-// PRE386-LATER-DAG: #define __CLANG_ATOMIC_CHAR_LOCK_FREE 0
-// PRE386-LATER-DAG: #define __CLANG_ATOMIC_SHORT_LOCK_FREE 0
-// PRE386-LATER-DAG: #define __CLANG_ATOMIC_INT_LOCK_FREE 0
-// PRE386-LATER-DAG: #define __CLANG_ATOMIC_POINTER_LOCK_FREE 0
+// PRE386-LATER-DAG: #define __CLANG_ATOMIC_CHAR_LOCK_FREE 1
+// PRE386-LATER-DAG: #define __CLANG_ATOMIC_SHORT_LOCK_FREE 1
+// PRE386-LATER-DAG: #define __CLANG_ATOMIC_INT_LOCK_FREE 1
+// PRE386-LATER-DAG: #define __CLANG_ATOMIC_POINTER_LOCK_FREE 1
 
 // I386-DAG: #define __i386__ 1
 // I386-DAG: #define __SEG_FS 1
 // I386-DAG: #define __SEG_GS 1
-// I386-DAG: #define __CLANG_ATOMIC_CHAR_LOCK_FREE 0
-// I386-DAG: #define __CLANG_ATOMIC_SHORT_LOCK_FREE 0
-// I386-DAG: #define __CLANG_ATOMIC_INT_LOCK_FREE 0
-// I386-DAG: #define __CLANG_ATOMIC_POINTER_LOCK_FREE 0
+// I386-DAG: #define __CLANG_ATOMIC_CHAR_LOCK_FREE 1
+// I386-DAG: #define __CLANG_ATOMIC_SHORT_LOCK_FREE 1
+// I386-DAG: #define __CLANG_ATOMIC_INT_LOCK_FREE 1
+// I386-DAG: #define __CLANG_ATOMIC_POINTER_LOCK_FREE 1
 
 // I486-DAG: #define __i486__ 1
 // I486-DAG: #define __CLANG_ATOMIC_CHAR_LOCK_FREE 2

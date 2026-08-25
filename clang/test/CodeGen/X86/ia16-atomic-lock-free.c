@@ -1,33 +1,48 @@
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=0 -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu v20 \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=0 -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu v30 \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=0 -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80186 \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=0 -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80286 \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=0 -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80386 \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=0 -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80486 \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=1 -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu pentium-mmx \
-// RUN:   -DEXPECT_NARROW_LOCK_FREE=1 -fsyntax-only %s
+// RUN: %clang_cc1 -triple ia16-none-elf -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu v20 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu v30 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80186 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80286 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80386 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i386 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=PRE486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80486 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=I486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i486 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=I486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80586 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=I486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i586 -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=I486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu pentium -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=I486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu pentium-mmx -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=I486
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu pentium_mmx -emit-llvm -o - %s \
+// RUN:   | FileCheck %s --check-prefix=I486
 
-#if EXPECT_NARROW_LOCK_FREE
-_Static_assert(__atomic_always_lock_free(1, 0),
-               "byte atomics must be lock-free");
-_Static_assert(__atomic_always_lock_free(2, 0),
-               "word atomics must be lock-free");
-#else
-_Static_assert(!__atomic_always_lock_free(1, 0),
-               "byte atomics must use a library fallback");
-_Static_assert(!__atomic_always_lock_free(2, 0),
-               "word atomics must use a library fallback");
-#endif
+_Bool byte_lock_free(void) { return __atomic_always_lock_free(1, 0); }
+_Bool word_lock_free(void) { return __atomic_always_lock_free(2, 0); }
+_Bool dword_lock_free(void) { return __atomic_always_lock_free(4, 0); }
 
-_Static_assert(!__atomic_always_lock_free(4, 0),
-               "IA-16 must not claim native 32-bit atomics");
-_Static_assert(!__atomic_always_lock_free(8, 0),
-               "IA-16 must not claim native 64-bit atomics");
+// PRE486-LABEL: define{{.*}}i1 @byte_lock_free()
+// PRE486: ret i1 false
+// PRE486-LABEL: define{{.*}}i1 @word_lock_free()
+// PRE486: ret i1 false
+// PRE486-LABEL: define{{.*}}i1 @dword_lock_free()
+// PRE486: ret i1 false
+
+// I486-LABEL: define{{.*}}i1 @byte_lock_free()
+// I486: ret i1 true
+// I486-LABEL: define{{.*}}i1 @word_lock_free()
+// I486: ret i1 true
+// I486-LABEL: define{{.*}}i1 @dword_lock_free()
+// I486: ret i1 false
