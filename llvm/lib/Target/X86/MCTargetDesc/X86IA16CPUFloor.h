@@ -358,9 +358,11 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
   case X86IA16CPUFloor::I80586:
     return isX86IA16PentiumOrLater(STI);
   case X86IA16CPUFloor::CX8:
-    return STI.hasFeature(X86::FeatureCX8);
+    return STI.hasFeature(X86::Feature386) &&
+           STI.hasFeature(X86::FeatureCX8);
   case X86IA16CPUFloor::PentiumMMX:
-    return STI.hasFeature(X86::FeatureMMX);
+    return isX86IA16PentiumOrLater(STI) &&
+           STI.hasFeature(X86::FeatureMMX);
   case X86IA16CPUFloor::PostPentiumMMX:
   case X86IA16CPUFloor::InvalidSpecialRegister:
     return false;
