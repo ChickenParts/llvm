@@ -7,7 +7,7 @@
 #
 # ===----------------------------------------------------------------------===
 
-"""Classic Macintosh linker frontend with source-resource integration.
+"""Classic Macintosh linker frontend with target integration overlays.
 
 The stable linker implementation lives in ``mac68k_link_core.py``. Executing it
 in this module's namespace preserves the established import, monkeypatch, and
@@ -50,6 +50,7 @@ del _CORE_SOURCE
 _BASE_PARSER = _parser
 _BASE_PACKAGE = _package
 _BASE_RUN = _run
+_BASE_COMPILE_RUNTIME = _compile_runtime
 _BASE_MAIN = main
 _RESOURCE_SOURCES: list[pathlib.Path] = []
 
@@ -61,11 +62,16 @@ _RUNTIME_FILES = tuple(
             "bitops.c",
             "fpconv.c",
             "fpcompare.c",
+            "softfloat.c",
             "overflow.c",
             "mac68k_link_core.py",
             "mac68k_rez.py",
         )
     )
+)
+_PREBUILT_RUNTIME_OBJECTS = (
+    *_PREBUILT_RUNTIME_OBJECTS,
+    "softfloat.o",
 )
 _FRONTEND_VALUE_OPTIONS.add("--mac68k-input-resource-source")
 
@@ -101,6 +107,38 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     return parser
+
+
+def _compile_runtime(
+    *,
+    clang: str,
+    runtime: pathlib.Path,
+    temporary: pathlib.Path,
+    echo: bool,
+) -> list[pathlib.Path]:
+    outputs = _BASE_COMPILE_RUNTIME(
+        clang=clang,
+        runtime=runtime,
+        temporary=temporary,
+        echo=echo,
+    )
+    softfloat = temporary / "softfloat.o"
+    _BASE_RUN(
+        [
+            clang,
+            *_COMPILE_DEFAULTS,
+            "-isystem",
+            str(runtime / "include"),
+            "-std=c11",
+            "-Wno-unused-command-line-argument",
+            "-c",
+            str(runtime / "softfloat.c"),
+            "-o",
+            str(softfloat),
+        ],
+        echo=echo,
+    )
+    return [*outputs, softfloat]
 
 
 def _run(command: Sequence[str], *, echo: bool) -> None:
