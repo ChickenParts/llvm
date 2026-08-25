@@ -1,0 +1,179 @@
+name: Finalize IA-16 source implementation
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-36
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-finalize-source-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out the exact branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-post-candidate-hardening-36
+          fetch-depth: 0
+
+      - name: Configure repository identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Land program address-space and live frontend contracts
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 utils/ia16/apply_program_address_space_slice.py
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('clang/lib/Basic/Targets.cpp')
+          text = path.read_text(encoding='utf-8')
+          if '#include "Targets/IA16Retro.h"' not in text:
+              anchor = '#include "Targets/X86.h"\n'
+              if text.count(anchor) != 1:
+                  raise SystemExit(f'unexpected X86 include count: {text.count(anchor)}')
+              text = text.replace(anchor,
+                                  '#include "Targets/IA16Retro.h"\n' + anchor,
+                                  1)
+          old = 'return std::make_unique<IA16TargetInfo>(Triple, Opts);'
+          new = 'return std::make_unique<IA16RetroTargetInfo>(Triple, Opts);'
+          if old in text:
+              if text.count(old) != 1:
+                  raise SystemExit(f'unexpected IA16 target factory count: {text.count(old)}')
+              text = text.replace(old, new, 1)
+          elif new not in text:
+              raise SystemExit('IA16 target factory site not found')
+          path.write_text(text, encoding='utf-8')
+          PY
+          git diff --check
+          git add clang/lib/Basic/Targets.cpp \
+                  clang/lib/Basic/Targets/IA16Retro.h \
+                  clang/test/Driver/ia16-program-address-space.c \
+                  llvm/lib/TargetParser/TargetDataLayout.cpp \
+                  llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+                  llvm/unittests/TargetParser/CMakeLists.txt \
+                  llvm/unittests/TargetParser/IA16DataLayoutTest.cpp
+          git commit -m 'fix(ia16): activate frontend contracts and program address space [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-36
+
+      - name: Land code address-space and far-control-flow lowering
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git show a3dae79d5779823f5df956ac7bcd0380c11e100c:utils/ia16/apply_code_address_space_fix.py > /tmp/apply_code_address_space_fix.py
+          git show 48f54c7099436b8661558dbb4ca396c5fc41c838:utils/ia16/apply_far_call_address_space_fix.py > /tmp/apply_far_call_address_space_fix.py
+          git show 3de044b0b4d43182296f82f2f423a9f5bcf122d8:utils/ia16/apply_far_call_operand_fix.py > /tmp/apply_far_call_operand_fix.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('/tmp/apply_code_address_space_fix.py')
+          s = p.read_text(encoding='utf-8')
+          old = '''    count = text.count(old)\n    if count != 1:\n        raise RuntimeError(f"{path}: expected one replacement site, found {count}")\n    target.write_text(text.replace(old, new), encoding="utf-8")\n'''
+          new = '''    count = text.count(old)\n    if count == 0 and new in text:\n        return\n    if count != 1:\n        raise RuntimeError(f"{path}: expected one replacement site, found {count}")\n    target.write_text(text.replace(old, new), encoding="utf-8")\n'''
+          if old not in s:
+              raise SystemExit('unable to make code-address-space codemod idempotent')
+          p.write_text(s.replace(old, new, 1), encoding='utf-8')
+          PY
+          chmod +x /tmp/apply_*_fix.py
+          python3 /tmp/apply_code_address_space_fix.py
+          python3 /tmp/apply_far_call_address_space_fix.py
+          python3 /tmp/apply_far_call_operand_fix.py
+          git diff --check
+          git add clang/lib/Basic/Targets/X86.h \
+                  clang/lib/Basic/Targets/X86.cpp \
+                  clang/lib/CodeGen/CodeGenTypes.cpp \
+                  clang/lib/Sema/SemaType.cpp \
+                  clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+                  clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+                  clang/test/Driver/ia16-memory-model.c \
+                  ia16-tests/matrix-smoke.c \
+                  llvm/lib/Target/X86/X86ExpandPseudo.cpp \
+                  llvm/lib/Target/X86/X86FrameLowering.cpp \
+                  llvm/lib/Target/X86/X86IA16CallUtils.h \
+                  llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+                  llvm/lib/Target/X86/X86InstrCompiler.td \
+                  llvm/lib/Target/X86/X86InstrFragments.td \
+                  llvm/lib/TargetParser/TargetDataLayout.cpp
+          git commit -m 'fix(ia16): make code address spaces drive far control flow [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-36
+
+      - name: Apply remaining core compiler and linker completion
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cp utils/ia16/apply_core_completion.py /tmp/apply_core_completion.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('/tmp/apply_core_completion.py')
+          s = p.read_text(encoding='utf-8')
+          s = s.replace("ROOT = Path(__file__).resolve().parents[2]",
+                        "ROOT = Path.cwd()", 1)
+          p.write_text(s, encoding='utf-8')
+          PY
+          python3 /tmp/apply_core_completion.py
+          git diff --check
+          git add -A
+          git commit -m 'feat(ia16): complete huge-model relocations and cross-space memory lowering [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-36
+
+      - name: Configure focused build
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S llvm -B build-ia16-final \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_INCLUDE_TESTS=ON
+
+      - name: Build focused toolchain and tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ninja -C build-ia16-final \
+            clang llc llvm-mc llvm-objdump ld.lld \
+            TargetParserTests
+
+      - name: Run focused IA-16 validation
+        shell: bash
+        run: |
+          set -euxo pipefail
+          build-ia16-final/bin/llvm-lit -v \
+            clang/test/Driver/ia16-program-address-space.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            llvm/test/CodeGen/X86/ia16/segmented-memmove.ll \
+            llvm/test/MC/ELF/ia16-relocations.s \
+            lld/test/ELF/ia16-relocations.s
+          build-ia16-final/unittests/TargetParser/TargetParserTests \
+            --gtest_filter='IA16*'
+
+      - name: Remove one-shot machinery after successful validation
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -f .github/workflows/ia16-finalize-source.yml
+          rm -f .github/workflows/ia16-program-address-space-slice.yml
+          rm -f utils/ia16/apply_program_address_space_slice.py
+          rm -f utils/ia16/apply_core_completion.py
+          rm -f utils/ia16/apply_followup.py
+          git diff --check
+          git add -A
+          git commit -m 'chore(ia16): remove completed one-shot source machinery [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-36
