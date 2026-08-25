@@ -6,6 +6,13 @@
 # RUN:   -filetype=obj %t/pentium-core.s -o /dev/null 2>&1 \
 # RUN:   | FileCheck %s --check-prefix=PENTIUM
 #
+# RUN: not llvm-mc -triple=ia16-none-elf -mcpu=8086 -mattr=+cx8 \
+# RUN:   -filetype=obj %t/cmpxchg8b.s -o /dev/null 2>&1 \
+# RUN:   | FileCheck %s --check-prefix=CX8
+# RUN: not llvm-mc -triple=ia16-none-elf -mcpu=80286 -mattr=+cx8 \
+# RUN:   -filetype=obj %t/cmpxchg8b.s -o /dev/null 2>&1 \
+# RUN:   | FileCheck %s --check-prefix=CX8
+#
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=pentium -mattr=-cx8 \
 # RUN:   -filetype=obj %t/pentium-core.s -o %t.pentium-no-cx8.o
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=pentium -mattr=-cx8 \
@@ -22,10 +29,11 @@
 # RUN:   -filetype=obj %t/cr4.s -o /dev/null 2>&1 \
 # RUN:   | FileCheck %s --check-prefix=PENTIUM
 
-# CX8 is an independently selectable instruction capability. It must not be
-# used as a proxy for the complete Pentium generation floor: +cx8 on a 486
-# admits CMPXCHG8B only, while -cx8 on Pentium leaves RDTSC, RDMSR, WRMSR, and
-# CR4 available.
+# CX8 is an independently selectable instruction capability, but it extends
+# only a processor with 386 architectural state. It must not be used as a proxy
+# for the complete Pentium generation floor: +cx8 on a 386/486 admits
+# CMPXCHG8B only, while -cx8 on Pentium leaves RDTSC, RDMSR, WRMSR, and CR4
+# available. Adding +cx8 to 8086/286 must not synthesize an impossible CPU.
 
 # PENTIUM: error: instruction requires: Pentium or later
 # CX8: error: instruction requires: CMPXCHG8B support (+cx8)
