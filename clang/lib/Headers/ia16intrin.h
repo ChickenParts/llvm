@@ -37,6 +37,7 @@ __ia16_cpuid(__ia16_u32 __leaf, __ia16_u32 *__eax, __ia16_u32 *__ebx,
              __ia16_u32 *__ecx, __ia16_u32 *__edx) {
   __ia16_u32 __a, __b, __c, __d;
   __asm__ volatile("movl %4, %%eax\n\t"
+                   "xorl %%ecx, %%ecx\n\t"
                    "cpuid\n\t"
                    "movl %%eax, %0\n\t"
                    "movl %%ebx, %1\n\t"
