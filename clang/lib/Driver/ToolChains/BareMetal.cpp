@@ -189,8 +189,8 @@ static bool detectGCCToolchainAdjacent(const Driver &D) {
 }
 
 // If no sysroot is provided the driver will first attempt to infer it from the
-// values provided through the `--gcc-install-dir` or `--gcc-toolchain`, which
-// specify the location of a GCC toolchain.
+// values of `--gcc-install-dir` or `--gcc-toolchain`, which specify the
+// location of a GCC toolchain.
 // If neither flag is used, the sysroot defaults to either:
 //    - `bin/../<target-triple>`
 //    - `bin/../lib/clang-runtimes/<target-triple>`
@@ -217,7 +217,8 @@ std::string BareMetal::computeSysRoot() const {
   } else if (detectGCCToolchainAdjacent(D)) {
     // Use the triple as provided to the driver. Unlike the parsed triple
     // this has not been normalized to always contain every field.
-    llvm::sys::path::append(inferredSysRoot, D.Dir, "..", D.getTargetTriple());
+    llvm::sys::path::append(inferredSysRoot, D.Dir, "..", D.getTargetTriple(),
+                            "lib/crt0.o");
   }
   // If a valid sysroot was inferred and exists, use it
   if (!inferredSysRoot.empty() && llvm::sys::fs::exists(inferredSysRoot))
@@ -321,20 +322,26 @@ findMultilibsFromYAML(const ToolChain &TC, const Driver &D,
   D.Diag(clang::diag::warn_drv_missing_multilib) << llvm::join(Flags, " ");
   std::stringstream ss;
 
-  // If there was no multilib matching the flags, print all the flags and add
-  // a more user friendly hint to the error message.
-  if (!Result.SelectedMultilibs.empty()) {
-    for (const Multilib &M : Result.SelectedMultilibs) {
-      if (M.isError())
-        ss << "\n" << M.getErrorMessage();
-    }
-  } else {
-    for (const Multilib &M : Result.Multilibs) {
-      if (!M.isError())
-        ss << "\n" << llvm::join(M.flags(), " ");
-    }
-  }
-  D.Diag(clang::diag::err_drv_multilib_error) << ss.str();
+  // If multilib selection didn't complete successfully, report a list
+  // of all the configurations the user could have provided.
+  for (const Multilib &Multilib : Result.Multilibs)
+    if (!Multilib.isError())
+      ss << "\n" << llvm::join(Multilib.flags(), " ");
+  D.Diag(clang::diag::note_drv_available_multilibs) << ss.str();
+
+  // Now report any custom error messages requested by the YAML. We do
+  // this after displaying the list of available multilibs, because
+  // that list is probably large, and (in interactive use) risks
+  // scrolling the useful error message off the top of the user's
+  // terminal.
+  for (const Multilib &Multilib : Result.SelectedMultilibs)
+    if (Multilib.isError())
+      D.Diag(clang::diag::err_drv_multilib_custom_error)
+          << Multilib.getErrorMessage();
+
+  // If there was an error, clear the SelectedMultilibs vector, in
+  // case it contains partial data.
+  Result.SelectedMultilibs.clear();
 }
 
 static constexpr llvm::StringLiteral MultilibFilename = "multilib.yaml";
