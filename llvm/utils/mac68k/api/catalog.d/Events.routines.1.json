@@ -1,0 +1,333 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "schema_version": 1,
+  "module_id": "Events",
+  "routines": [
+    {
+      "name": "GetNextEvent",
+      "system_name": "GetNextEvent",
+      "manager": "Event Manager",
+      "summary": "Removes and returns the next matching event from the event queue.",
+      "return_type": "Boolean",
+      "parameters": [
+        {
+          "name": "eventMask",
+          "type": "EventMask",
+          "passing": {
+            "kind": "stack",
+            "width": "word",
+            "constraint": "d"
+          }
+        },
+        {
+          "name": "theEvent",
+          "type": "EventRecordPtr",
+          "passing": {
+            "kind": "stack",
+            "width": "long",
+            "constraint": "a"
+          }
+        }
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA970"
+        ],
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ]
+      },
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "references": [
+        "inside-macintosh-event-manager",
+        "universal-interfaces-2.2-events"
+      ]
+    },
+    {
+      "name": "WaitNextEvent",
+      "system_name": "WaitNextEvent",
+      "manager": "Event Manager",
+      "summary": "Waits for a matching event while allowing the system to schedule other cooperative tasks.",
+      "return_type": "Boolean",
+      "parameters": [
+        {
+          "name": "eventMask",
+          "type": "EventMask",
+          "passing": {
+            "kind": "stack",
+            "width": "word",
+            "constraint": "d"
+          }
+        },
+        {
+          "name": "theEvent",
+          "type": "EventRecordPtr",
+          "passing": {
+            "kind": "stack",
+            "width": "long",
+            "constraint": "a"
+          }
+        },
+        {
+          "name": "sleep",
+          "type": "UInt32",
+          "passing": {
+            "kind": "stack",
+            "width": "long",
+            "constraint": "d"
+          }
+        },
+        {
+          "name": "mouseRgn",
+          "type": "RgnHandle",
+          "passing": {
+            "kind": "stack",
+            "width": "long",
+            "constraint": "a"
+          }
+        }
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA860"
+        ],
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ]
+      },
+      "availability": {
+        "minimum_system": "System 6"
+      },
+      "references": [
+        "inside-macintosh-event-manager",
+        "universal-interfaces-2.2-events"
+      ]
+    },
+    {
+      "name": "EventAvail",
+      "system_name": "EventAvail",
+      "manager": "Event Manager",
+      "summary": "Reports the next matching event without removing it from the event queue.",
+      "return_type": "Boolean",
+      "parameters": [
+        {
+          "name": "eventMask",
+          "type": "EventMask",
+          "passing": {
+            "kind": "stack",
+            "width": "word",
+            "constraint": "d"
+          }
+        },
+        {
+          "name": "theEvent",
+          "type": "EventRecordPtr",
+          "passing": {
+            "kind": "stack",
+            "width": "long",
+            "constraint": "a"
+          }
+        }
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA971"
+        ],
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ]
+      },
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "references": [
+        "inside-macintosh-event-manager",
+        "universal-interfaces-2.2-events"
+      ]
+    },
+    {
+      "name": "GetMouse",
+      "system_name": "GetMouse",
+      "manager": "Event Manager",
+      "summary": "Returns the current mouse position in local coordinates.",
+      "return_type": "void",
+      "parameters": [
+        {
+          "name": "mouseLoc",
+          "type": "PointPtr",
+          "passing": {
+            "kind": "stack",
+            "width": "long",
+            "constraint": "a"
+          }
+        }
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA972"
+        ],
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ]
+      },
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "references": [
+        "inside-macintosh-event-manager",
+        "universal-interfaces-2.2-events"
+      ]
+    },
+    {
+      "name": "Button",
+      "system_name": "Button",
+      "manager": "Event Manager",
+      "summary": "Reports whether the mouse button is currently down.",
+      "return_type": "Boolean",
+      "parameters": [],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA974"
+        ],
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ]
+      },
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "references": [
+        "inside-macintosh-event-manager",
+        "universal-interfaces-2.2-events"
+      ]
+    },
+    {
+      "name": "StillDown",
+      "system_name": "StillDown",
+      "manager": "Event Manager",
+      "summary": "Reports whether the mouse button remains down without a queued mouse-up event.",
+      "return_type": "Boolean",
+      "parameters": [],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA973"
+        ],
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ]
+      },
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "references": [
+        "inside-macintosh-event-manager",
+        "universal-interfaces-2.2-events"
+      ]
+    },
+    {
+      "name": "WaitMouseUp",
+      "system_name": "WaitMouseUp",
+      "manager": "Event Manager",
+      "summary": "Waits for and reports a mouse-button release.",
+      "return_type": "Boolean",
+      "parameters": [],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA977"
+        ],
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ]
+      },
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "references": [
+        "inside-macintosh-event-manager",
+        "universal-interfaces-2.2-events"
+      ]
+    }
+  ]
+}

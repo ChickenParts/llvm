@@ -1,0 +1,272 @@
+{
+  "format": "llvm-mac68k-api-module",
+  "schema_version": 1,
+  "module": {
+    "id": "Quickdraw",
+    "header": "Quickdraw.h",
+    "guard": "LLVM_UTILS_MAC68K_INCLUDE_QUICKDRAW_H",
+    "title": "QuickDraw foundational types",
+    "summary": "Exact-width foundational records and pointer types shared by classic monochrome QuickDraw, the Event Manager, and the Window Manager.",
+    "includes": [
+      "MacTypes.h"
+    ],
+    "references": [
+      "inside-macintosh-quickdraw",
+      "universal-interfaces-2.2-quickdraw"
+    ],
+    "opaque_records": [
+      {
+        "name": "GrafPort",
+        "summary": "Opaque classic QuickDraw graphics port record."
+      }
+    ],
+    "aliases": [
+      {
+        "name": "GrafVerb",
+        "target": "SInt8",
+        "size": 1,
+        "alignment": 1,
+        "semantic": "quickdraw-verb",
+        "summary": "QuickDraw drawing verb selecting frame, paint, erase, invert, or fill."
+      },
+      {
+        "name": "QDErr",
+        "target": "SInt16",
+        "size": 2,
+        "alignment": 2,
+        "semantic": "quickdraw-error",
+        "summary": "Classic QuickDraw error code."
+      }
+    ],
+    "pointer_types": [
+      {
+        "name": "VoidPtr",
+        "pointee": "void",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "untyped-pointer",
+        "summary": "Writable untyped pointer used by low-level QuickDraw initialization."
+      },
+      {
+        "name": "RectPtr",
+        "pointee": "Rect",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "rectangle-pointer",
+        "summary": "Writable pointer to a QuickDraw rectangle."
+      },
+      {
+        "name": "ConstRectPtr",
+        "pointee": "Rect",
+        "const_pointee": true,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "const-rectangle-pointer",
+        "summary": "Read-only pointer to a QuickDraw rectangle."
+      },
+      {
+        "name": "PointPtr",
+        "pointee": "Point",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "point-pointer",
+        "summary": "Writable pointer to a QuickDraw point."
+      },
+      {
+        "name": "ConstPointPtr",
+        "pointee": "Point",
+        "const_pointee": true,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "const-point-pointer",
+        "summary": "Read-only pointer to a QuickDraw point."
+      },
+      {
+        "name": "PatPtr",
+        "pointee": "Pattern",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "pattern-pointer",
+        "summary": "Writable pointer to an eight-byte QuickDraw pattern."
+      },
+      {
+        "name": "ConstPatternParam",
+        "pointee": "Pattern",
+        "const_pointee": true,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "const-pattern-parameter",
+        "summary": "Read-only pattern pointer used by drawing routines."
+      },
+      {
+        "name": "PatHandle",
+        "pointee": "PatPtr",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "pattern-handle",
+        "summary": "Relocatable handle to a QuickDraw pattern."
+      },
+      {
+        "name": "BitMapPtr",
+        "pointee": "BitMap",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "bitmap-pointer",
+        "summary": "Writable pointer to a classic QuickDraw bitmap."
+      },
+      {
+        "name": "BitMapHandle",
+        "pointee": "BitMapPtr",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "bitmap-handle",
+        "summary": "Relocatable handle to a QuickDraw bitmap."
+      },
+      {
+        "name": "CursPtr",
+        "pointee": "Cursor",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "cursor-pointer",
+        "summary": "Writable pointer to a monochrome QuickDraw cursor."
+      },
+      {
+        "name": "CursHandle",
+        "pointee": "CursPtr",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "cursor-handle",
+        "summary": "Relocatable handle to a QuickDraw cursor."
+      },
+      {
+        "name": "RgnPtr",
+        "pointee": "Region",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "region-pointer",
+        "summary": "Writable pointer to a QuickDraw region record."
+      },
+      {
+        "name": "RgnHandle",
+        "pointee": "RgnPtr",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "region-handle",
+        "summary": "Relocatable handle to a QuickDraw region."
+      },
+      {
+        "name": "GrafPtr",
+        "pointee": "GrafPort",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "graphics-port-pointer",
+        "summary": "Pointer to a classic QuickDraw graphics port."
+      },
+      {
+        "name": "GrafPtrPtr",
+        "pointee": "GrafPtr",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "graphics-port-pointer-output",
+        "summary": "Writable pointer receiving a QuickDraw graphics-port pointer."
+      }
+    ],
+    "array_types": [
+      {
+        "name": "PatternBytes",
+        "element": "UInt8",
+        "count": 8,
+        "size": 8,
+        "alignment": 1,
+        "semantic": "pattern-bits",
+        "summary": "Eight rows of one-bit QuickDraw pattern data."
+      },
+      {
+        "name": "Bits16",
+        "element": "SInt16",
+        "count": 16,
+        "size": 32,
+        "alignment": 2,
+        "semantic": "cursor-bits",
+        "summary": "Sixteen 16-bit rows of monochrome cursor data."
+      }
+    ],
+    "records": [
+      {
+        "name": "Pattern",
+        "size": 8,
+        "alignment": 1,
+        "summary": "Eight-by-eight one-bit QuickDraw pattern.",
+        "fields": [
+          {"name": "pat", "type": "PatternBytes", "offset": 0}
+        ]
+      },
+      {
+        "name": "BitMap",
+        "size": 14,
+        "alignment": 2,
+        "summary": "Classic QuickDraw bitmap with base address, row stride, and bounds.",
+        "fields": [
+          {"name": "baseAddr", "type": "Ptr", "offset": 0},
+          {"name": "rowBytes", "type": "SInt16", "offset": 4},
+          {"name": "bounds", "type": "Rect", "offset": 6}
+        ]
+      },
+      {
+        "name": "Cursor",
+        "size": 68,
+        "alignment": 2,
+        "summary": "Monochrome 16-by-16 cursor image, mask, and hot spot.",
+        "fields": [
+          {"name": "data", "type": "Bits16", "offset": 0},
+          {"name": "mask", "type": "Bits16", "offset": 32},
+          {"name": "hotSpot", "type": "Point", "offset": 64}
+        ]
+      },
+      {
+        "name": "PenState",
+        "size": 18,
+        "alignment": 2,
+        "summary": "QuickDraw pen location, dimensions, transfer mode, and pattern.",
+        "fields": [
+          {"name": "pnLoc", "type": "Point", "offset": 0},
+          {"name": "pnSize", "type": "Point", "offset": 4},
+          {"name": "pnMode", "type": "SInt16", "offset": 8},
+          {"name": "pnPat", "type": "Pattern", "offset": 10}
+        ]
+      },
+      {
+        "name": "Region",
+        "size": 10,
+        "alignment": 2,
+        "summary": "QuickDraw region header containing its byte size and bounding rectangle.",
+        "fields": [
+          {"name": "rgnSize", "type": "SInt16", "offset": 0},
+          {"name": "rgnBBox", "type": "Rect", "offset": 2}
+        ]
+      }
+    ],
+    "callbacks": [],
+    "constants": [
+      {"name": "srcCopy", "type": "SInt16", "value": 0, "summary": "Copy source pixels to the destination."},
+      {"name": "srcOr", "type": "SInt16", "value": 1, "summary": "OR source pixels with the destination."},
+      {"name": "srcXor", "type": "SInt16", "value": 2, "summary": "XOR source pixels with the destination."},
+      {"name": "patCopy", "type": "SInt16", "value": 8, "summary": "Copy the active pattern to the destination."},
+      {"name": "blackColor", "type": "SInt32", "value": 33, "summary": "Classic QuickDraw black color value."},
+      {"name": "whiteColor", "type": "SInt32", "value": 30, "summary": "Classic QuickDraw white color value."}
+    ]
+  }
+}
