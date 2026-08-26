@@ -2,32 +2,49 @@
 # Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-"""Import and audit an entire classic Macintosh SDK in one command."""
+"""Import, generate, and audit an entire classic Macintosh SDK."""
 
 from __future__ import annotations
 
 import argparse
+import copy
 import os
 import pathlib
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from .cli import import_header
-from .common import ImportFailure
+from .common import ImportFailure, stable_json
 from .sdk import (
     import_sdk,
+    load_scope,
     load_sdk_document,
     render_coverage,
     write_sdk_bundle,
 )
 from .sdk_enrich import enrich_document
-from .sdkgen import generate_from_path
+from .sdkgen_complete import generate_from_path
 
 
-def _add_import_options(parser: argparse.ArgumentParser) -> None:
+def _add_import_options(
+    parser: argparse.ArgumentParser, *, repeat_profiles: bool = False
+) -> None:
     parser.add_argument("--clang", default="clang")
     parser.add_argument("--sdk-root", type=pathlib.Path, required=True)
-    parser.add_argument("--profile", default="system7-m68000")
+    if repeat_profiles:
+        parser.add_argument(
+            "--profile",
+            dest="profile_ids",
+            action="append",
+            default=[],
+            help=(
+                "profile to import; repeat this option, or omit it to use the "
+                "primary and comparison profiles from sdk-scope.json"
+            ),
+        )
+    else:
+        parser.add_argument("--profile", default="system7-m68000")
     parser.add_argument(
         "--profiles",
         type=pathlib.Path,
@@ -56,8 +73,112 @@ def _add_import_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--allow-errors",
         action="store_true",
-        help="write the complete bundle and return success despite failures",
+        help=(
+            "write outputs and return success despite failed headers, error "
+            "diagnostics, or semantic conflicts"
+        ),
     )
+
+
+def _import_complete(args: argparse.Namespace):
+    def import_complete_header(local_args: argparse.Namespace):
+        return enrich_document(local_args, import_header(local_args))
+
+    return import_sdk(args, import_complete_header)
+
+
+def _coverage_problems(document: Mapping[str, Any]) -> list[str]:
+    coverage = document["coverage"]
+    problems: list[str] = []
+    for key, label in (
+        ("failed_headers", "failed headers"),
+        ("error_diagnostics", "error diagnostics"),
+        ("conflicts", "semantic conflicts"),
+    ):
+        count = int(coverage.get(key, 0))
+        if count:
+            problems.append(f"{count} {label}")
+    return problems
+
+
+def _summary(document: Mapping[str, Any]) -> str:
+    coverage = document["coverage"]
+    declarations = coverage["declarations"]
+    return (
+        f"{coverage['imported_headers']}/{coverage['requested_headers']} headers, "
+        f"{declarations['typedefs']} typedefs, "
+        f"{declarations['records']} records, "
+        f"{declarations['enums']} enums, "
+        f"{declarations['routines']} routines, "
+        f"{declarations['variables']} variables, "
+        f"{declarations['macros']} macros, "
+        f"{coverage['conflicts']} conflicts"
+    )
+
+
+def _write_build_manifest(
+    output: pathlib.Path,
+    *,
+    document: Mapping[str, Any],
+    generation: Mapping[str, Any] | None,
+    status: str,
+) -> None:
+    value = {
+        "format": "llvm-mac68k-sdk-build",
+        "version": 1,
+        "status": status,
+        "profile": document["profile"],
+        "source_aggregate_sha256": document["source"]["aggregate_sha256"],
+        "coverage": document["coverage"],
+        "generation": generation,
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "build.json").write_text(
+        stable_json(value), encoding="utf-8", newline="\n"
+    )
+
+
+def _matrix_profiles(args: argparse.Namespace) -> list[str]:
+    requested = list(args.profile_ids)
+    if not requested:
+        scope = load_scope(args.scope)
+        primary = scope.get("primary_profile")
+        comparisons = scope.get("comparison_profiles", [])
+        if isinstance(primary, str) and primary:
+            requested.append(primary)
+        if isinstance(comparisons, list):
+            requested.extend(
+                value for value in comparisons if isinstance(value, str) and value
+            )
+    unique: list[str] = []
+    for value in requested:
+        if value not in unique:
+            unique.append(value)
+    if not unique:
+        raise ImportFailure("profile matrix selected no profiles")
+    return unique
+
+
+def _render_matrix_markdown(rows: Sequence[Mapping[str, Any]]) -> str:
+    lines = [
+        "# Classic Macintosh SDK profile matrix",
+        "",
+        "| Profile | Headers | Failed | Routines | Variables | Macros | Conflicts | Generated bridges | Unsupported |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in rows:
+        coverage = row["coverage"]
+        declarations = coverage["declarations"]
+        generation = row.get("generation") or {}
+        bridges = generation.get("bridges", {})
+        lines.append(
+            f"| `{row['profile']}` | {coverage['imported_headers']}/"
+            f"{coverage['requested_headers']} | {coverage['failed_headers']} | "
+            f"{declarations['routines']} | {declarations['variables']} | "
+            f"{declarations['macros']} | {coverage['conflicts']} | "
+            f"{bridges.get('generated', 0)} | {generation.get('unsupported', 0)} |"
+        )
+    return "\n".join(lines) + "\n"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -65,7 +186,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="llvm-mac68k-sdk",
         description=(
             "Import every selected Universal Interfaces or MPW header, merge "
-            "the semantic API/ABI surface, and emit deterministic coverage."
+            "the semantic API/ABI surface, and generate the complete "
+            "compatibility SDK."
         ),
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -75,6 +197,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_import_options(importer)
     importer.add_argument("-o", "--output", type=pathlib.Path, required=True)
+
+    builder = subcommands.add_parser(
+        "build", help="import and generate one complete SDK profile in one command"
+    )
+    _add_import_options(builder)
+    builder.add_argument("-o", "--output", type=pathlib.Path, required=True)
+
+    matrix = subcommands.add_parser(
+        "matrix",
+        help="import and generate the complete SDK for every release profile",
+    )
+    _add_import_options(matrix, repeat_profiles=True)
+    matrix.add_argument("-o", "--output", type=pathlib.Path, required=True)
 
     validator = subcommands.add_parser("validate", help="validate an SDK bundle")
     validator.add_argument("input", type=pathlib.Path)
@@ -90,6 +225,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     generator.add_argument("input", type=pathlib.Path)
     generator.add_argument("-o", "--output", type=pathlib.Path, required=True)
+    generator.add_argument(
+        "--allow-incomplete",
+        action="store_true",
+        help="generate despite failed headers, error diagnostics, or conflicts",
+    )
     return parser
 
 
@@ -98,40 +238,135 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "import":
-            def import_complete_header(local_args: argparse.Namespace):
-                return enrich_document(local_args, import_header(local_args))
-
-            result = import_sdk(args, import_complete_header)
+            result = _import_complete(args)
             write_sdk_bundle(result, args.output.resolve())
-            coverage = result.document["coverage"]
-            print(
-                f"{args.output}: {coverage['imported_headers']}/"
-                f"{coverage['requested_headers']} headers, "
-                f"{coverage['declarations']['routines']} routines, "
-                f"{coverage['conflicts']} conflicts"
+            problems = _coverage_problems(result.document)
+            print(f"{args.output}: {_summary(result.document)}")
+            if problems and not args.allow_errors:
+                print(
+                    "llvm-mac68k-sdk: incomplete import: " + ", ".join(problems),
+                    file=sys.stderr,
+                )
+                return 1
+            return 0
+
+        if args.command == "build":
+            output = args.output.resolve()
+            imported = output / "imported"
+            generated_root = output / "generated"
+            result = _import_complete(args)
+            write_sdk_bundle(result, imported)
+            problems = _coverage_problems(result.document)
+            if problems and not args.allow_errors:
+                _write_build_manifest(
+                    output,
+                    document=result.document,
+                    generation=None,
+                    status="incomplete-import",
+                )
+                print(
+                    "llvm-mac68k-sdk: incomplete import: " + ", ".join(problems),
+                    file=sys.stderr,
+                )
+                return 1
+            generated = generate_from_path(imported, generated_root)
+            _write_build_manifest(
+                output,
+                document=result.document,
+                generation=generated.manifest,
+                status="complete" if not problems else "generated-with-errors",
             )
-            return 0 if args.allow_errors or not result.has_errors else 1
-        if args.command == "validate":
-            document = load_sdk_document(args.input)
-            coverage = document["coverage"]
             print(
-                f"{args.input}: {coverage['imported_headers']} headers, "
-                f"{coverage['declarations']['typedefs']} typedefs, "
-                f"{coverage['declarations']['records']} records, "
-                f"{coverage['declarations']['enums']} enums, "
-                f"{coverage['declarations']['routines']} routines, "
-                f"{coverage['declarations']['variables']} variables, "
-                f"{coverage['declarations']['macros']} macros"
+                f"{output}: {_summary(result.document)}, "
+                f"{generated.manifest['bridges'].get('generated', 0)} generated "
+                f"bridges, {generated.manifest['unsupported']} unsupported"
             )
             return 0
+
+        if args.command == "matrix":
+            output = args.output.resolve()
+            rows: list[dict[str, Any]] = []
+            incomplete = False
+            for profile in _matrix_profiles(args):
+                local = copy.copy(args)
+                local.profile = profile
+                profile_root = output / profile
+                imported = profile_root / "imported"
+                generated_root = profile_root / "generated"
+                result = _import_complete(local)
+                write_sdk_bundle(result, imported)
+                problems = _coverage_problems(result.document)
+                incomplete = incomplete or bool(problems)
+                generation: Mapping[str, Any] | None = None
+                if not problems or args.allow_errors:
+                    generation = generate_from_path(imported, generated_root).manifest
+                _write_build_manifest(
+                    profile_root,
+                    document=result.document,
+                    generation=generation,
+                    status=(
+                        "complete"
+                        if not problems
+                        else "generated-with-errors"
+                        if generation is not None
+                        else "incomplete-import"
+                    ),
+                )
+                rows.append(
+                    {
+                        "profile": profile,
+                        "coverage": result.document["coverage"],
+                        "source_aggregate_sha256": result.document["source"][
+                            "aggregate_sha256"
+                        ],
+                        "problems": problems,
+                        "generation": generation,
+                    }
+                )
+                print(f"{profile_root}: {_summary(result.document)}")
+            matrix_document = {
+                "format": "llvm-mac68k-sdk-profile-matrix",
+                "version": 1,
+                "profiles": rows,
+            }
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "matrix.json").write_text(
+                stable_json(matrix_document), encoding="utf-8", newline="\n"
+            )
+            (output / "PROFILE_MATRIX.md").write_text(
+                _render_matrix_markdown(rows), encoding="utf-8", newline="\n"
+            )
+            return 0 if args.allow_errors or not incomplete else 1
+
+        if args.command == "validate":
+            document = load_sdk_document(args.input)
+            print(f"{args.input}: {_summary(document)}")
+            problems = _coverage_problems(document)
+            if problems:
+                print(
+                    "llvm-mac68k-sdk: incomplete bundle: " + ", ".join(problems),
+                    file=sys.stderr,
+                )
+                return 1
+            return 0
+
         if args.command == "generate":
+            document = load_sdk_document(args.input)
+            problems = _coverage_problems(document)
+            if problems and not args.allow_incomplete:
+                raise ImportFailure(
+                    "refusing to generate an incomplete SDK bundle: "
+                    + ", ".join(problems)
+                )
             generated = generate_from_path(args.input, args.output.resolve())
             print(
                 f"{args.output}: {generated.manifest['headers']} headers, "
-                f"{generated.manifest['bridges'].get('generated', 0)} generated bridges, "
-                f"{generated.manifest['unsupported']} unsupported declarations"
+                f"{generated.manifest['bridges'].get('generated', 0)} generated "
+                f"bridges, {generated.manifest['unsupported']} unsupported "
+                "declarations"
             )
             return 0
+
         document = load_sdk_document(args.input)
         text = render_coverage(document)
         if args.output is None:
