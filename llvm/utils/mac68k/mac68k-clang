@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import shutil
@@ -90,12 +91,29 @@ def _sdk_root(explicit: pathlib.Path | None) -> pathlib.Path | None:
     required = (
         root / "include" / "MacToolbox.h",
         root / "runtime" / "toolbox_stubs.s",
+        root / "generation.json",
     )
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise DriverError(
             "incomplete generated classic Mac SDK: missing "
             + ", ".join(missing)
+        )
+    try:
+        manifest = json.loads(
+            (root / "generation.json").read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise DriverError(
+            f"cannot read generated classic Mac SDK manifest: {error}"
+        ) from error
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("format") != "llvm-mac68k-sdk-generation"
+        or manifest.get("version") != 1
+    ):
+        raise DriverError(
+            "generated classic Mac SDK has an unsupported generation manifest"
         )
     return root
 
