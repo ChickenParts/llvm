@@ -75,6 +75,24 @@ class WholeSDKCommandTests(unittest.TestCase):
             "mac68k_importer.sdkgen_complete",
         )
 
+    def test_publish_directory_rolls_back_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            output = root / "output"
+            output.mkdir()
+            (output / "old.txt").write_text("old", encoding="utf-8")
+
+            with self.assertRaises(RuntimeError):
+                with sdk_cli._publish_directory(output) as staged:
+                    (staged / "new.txt").write_text("new", encoding="utf-8")
+                    raise RuntimeError("stop publication")
+
+            self.assertEqual(
+                (output / "old.txt").read_text(encoding="utf-8"),
+                "old",
+            )
+            self.assertFalse((output / "new.txt").exists())
+
     def test_build_imports_and_generates_in_one_command(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
@@ -106,10 +124,13 @@ class WholeSDKCommandTests(unittest.TestCase):
 
             self.assertEqual(status, 0)
             write_bundle.assert_called_once()
-            self.assertEqual(write_bundle.call_args.args[1], output / "imported")
-            generate.assert_called_once_with(
-                output / "imported", output / "generated"
-            )
+            staged_import = write_bundle.call_args.args[1]
+            self.assertEqual(staged_import.name, "imported")
+            generate.assert_called_once()
+            generated_input, staged_generated = generate.call_args.args
+            self.assertEqual(generated_input, staged_import)
+            self.assertEqual(staged_generated.name, "generated")
+            self.assertEqual(staged_generated.parent, staged_import.parent)
             manifest = json.loads((output / "build.json").read_text())
             self.assertEqual(manifest["status"], "complete")
             self.assertEqual(manifest["generation"]["bridges"]["generated"], 8)
@@ -120,6 +141,9 @@ class WholeSDKCommandTests(unittest.TestCase):
             sdk_root = root / "sdk"
             output = root / "output"
             sdk_root.mkdir()
+            stale = output / "generated" / "stale.txt"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("obsolete", encoding="utf-8")
             with (
                 mock.patch.object(
                     sdk_cli,
@@ -141,9 +165,49 @@ class WholeSDKCommandTests(unittest.TestCase):
 
             self.assertEqual(status, 1)
             generate.assert_not_called()
+            self.assertFalse((output / "generated").exists())
             manifest = json.loads((output / "build.json").read_text())
             self.assertEqual(manifest["status"], "incomplete-import")
             self.assertEqual(manifest["coverage"]["conflicts"], 2)
+
+    def test_failed_generation_preserves_previous_complete_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sdk_root = root / "sdk"
+            output = root / "output"
+            sdk_root.mkdir()
+            output.mkdir()
+            marker = output / "previous.txt"
+            marker.write_text("complete", encoding="utf-8")
+            with (
+                mock.patch.object(
+                    sdk_cli,
+                    "_import_complete",
+                    return_value=imported(document()),
+                ),
+                mock.patch.object(sdk_cli, "write_sdk_bundle"),
+                mock.patch.object(
+                    sdk_cli,
+                    "generate_from_path",
+                    side_effect=RuntimeError("generation failed"),
+                ),
+            ):
+                with self.assertRaises(RuntimeError):
+                    sdk_cli.main(
+                        [
+                            "build",
+                            "--sdk-root",
+                            str(sdk_root),
+                            "-o",
+                            str(output),
+                        ]
+                    )
+
+            self.assertEqual(marker.read_text(encoding="utf-8"), "complete")
+            self.assertEqual(
+                sorted(path.name for path in output.iterdir()),
+                ["previous.txt"],
+            )
 
     def test_generate_rejects_an_incomplete_bundle_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -197,7 +261,12 @@ class WholeSDKCommandTests(unittest.TestCase):
                 )
 
             self.assertEqual(status, 0)
-            generate.assert_called_once_with(imported_root, generated_root)
+            generate.assert_called_once()
+            generated_input, staged_output = generate.call_args.args
+            self.assertEqual(generated_input, imported_root)
+            self.assertEqual(staged_output.parent, generated_root.parent)
+            self.assertTrue(staged_output.name.startswith(".generated.tmp-"))
+            self.assertTrue(generated_root.is_dir())
 
     def test_matrix_builds_every_requested_profile(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -205,6 +274,9 @@ class WholeSDKCommandTests(unittest.TestCase):
             sdk_root = root / "sdk"
             output = root / "matrix"
             sdk_root.mkdir()
+            obsolete = output / "obsolete-profile" / "generated" / "stale.txt"
+            obsolete.parent.mkdir(parents=True)
+            obsolete.write_text("obsolete", encoding="utf-8")
 
             def import_profile(args: object) -> SimpleNamespace:
                 return imported(document(getattr(args, "profile")))
@@ -237,6 +309,7 @@ class WholeSDKCommandTests(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual(write_bundle.call_count, 2)
             self.assertEqual(generate.call_count, 2)
+            self.assertFalse((output / "obsolete-profile").exists())
             matrix = json.loads((output / "matrix.json").read_text())
             self.assertEqual(
                 [row["profile"] for row in matrix["profiles"]],

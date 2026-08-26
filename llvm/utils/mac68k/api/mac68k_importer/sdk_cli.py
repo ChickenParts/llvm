@@ -7,11 +7,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import os
 import pathlib
+import shutil
 import sys
-from collections.abc import Mapping, Sequence
+import tempfile
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from .cli import import_header
@@ -114,6 +117,44 @@ def _summary(document: Mapping[str, Any]) -> str:
         f"{declarations['macros']} macros, "
         f"{coverage['conflicts']} conflicts"
     )
+
+
+def _absolute(path: pathlib.Path) -> pathlib.Path:
+    return pathlib.Path(os.path.abspath(path))
+
+
+@contextlib.contextmanager
+def _publish_directory(output: pathlib.Path) -> Iterator[pathlib.Path]:
+    """Build a complete directory beside its destination, then publish it."""
+
+    output = _absolute(output)
+    if output == output.parent:
+        raise ImportFailure(f"refusing to replace filesystem root {output}")
+    if output.exists() and (output.is_symlink() or not output.is_dir()):
+        raise ImportFailure(f"output path is not a replaceable directory: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    stage = pathlib.Path(
+        tempfile.mkdtemp(prefix=f".{output.name}.tmp-", dir=output.parent)
+    )
+    previous = stage.with_name(stage.name + ".previous")
+    try:
+        yield stage
+        if output.exists():
+            os.replace(output, previous)
+        try:
+            os.replace(stage, output)
+        except OSError:
+            if previous.exists() and not output.exists():
+                os.replace(previous, output)
+            raise
+        if previous.exists():
+            shutil.rmtree(previous, ignore_errors=True)
+    except BaseException:
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)
+        if previous.exists() and not output.exists():
+            os.replace(previous, output)
+        raise
 
 
 def _write_build_manifest(
@@ -239,9 +280,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "import":
             result = _import_complete(args)
-            write_sdk_bundle(result, args.output.resolve())
+            output = _absolute(args.output)
+            with _publish_directory(output) as staged:
+                write_sdk_bundle(result, staged)
             problems = _coverage_problems(result.document)
-            print(f"{args.output}: {_summary(result.document)}")
+            print(f"{output}: {_summary(result.document)}")
             if problems and not args.allow_errors:
                 print(
                     "llvm-mac68k-sdk: incomplete import: " + ", ".join(problems),
@@ -251,91 +294,101 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "build":
-            output = args.output.resolve()
-            imported = output / "imported"
-            generated_root = output / "generated"
+            output = _absolute(args.output)
             result = _import_complete(args)
-            write_sdk_bundle(result, imported)
             problems = _coverage_problems(result.document)
+            generated_manifest: Mapping[str, Any] | None = None
+            with _publish_directory(output) as staged:
+                imported = staged / "imported"
+                generated_root = staged / "generated"
+                write_sdk_bundle(result, imported)
+                if problems and not args.allow_errors:
+                    _write_build_manifest(
+                        staged,
+                        document=result.document,
+                        generation=None,
+                        status="incomplete-import",
+                    )
+                else:
+                    generated = generate_from_path(imported, generated_root)
+                    generated_manifest = generated.manifest
+                    _write_build_manifest(
+                        staged,
+                        document=result.document,
+                        generation=generated_manifest,
+                        status=(
+                            "complete" if not problems else "generated-with-errors"
+                        ),
+                    )
             if problems and not args.allow_errors:
-                _write_build_manifest(
-                    output,
-                    document=result.document,
-                    generation=None,
-                    status="incomplete-import",
-                )
                 print(
                     "llvm-mac68k-sdk: incomplete import: " + ", ".join(problems),
                     file=sys.stderr,
                 )
                 return 1
-            generated = generate_from_path(imported, generated_root)
-            _write_build_manifest(
-                output,
-                document=result.document,
-                generation=generated.manifest,
-                status="complete" if not problems else "generated-with-errors",
-            )
+            assert generated_manifest is not None
             print(
                 f"{output}: {_summary(result.document)}, "
-                f"{generated.manifest['bridges'].get('generated', 0)} generated "
-                f"bridges, {generated.manifest['unsupported']} unsupported"
+                f"{generated_manifest['bridges'].get('generated', 0)} generated "
+                f"bridges, {generated_manifest['unsupported']} unsupported"
             )
             return 0
 
         if args.command == "matrix":
-            output = args.output.resolve()
+            output = _absolute(args.output)
             rows: list[dict[str, Any]] = []
             incomplete = False
-            for profile in _matrix_profiles(args):
-                local = copy.copy(args)
-                local.profile = profile
-                profile_root = output / profile
-                imported = profile_root / "imported"
-                generated_root = profile_root / "generated"
-                result = _import_complete(local)
-                write_sdk_bundle(result, imported)
-                problems = _coverage_problems(result.document)
-                incomplete = incomplete or bool(problems)
-                generation: Mapping[str, Any] | None = None
-                if not problems or args.allow_errors:
-                    generation = generate_from_path(imported, generated_root).manifest
-                _write_build_manifest(
-                    profile_root,
-                    document=result.document,
-                    generation=generation,
-                    status=(
-                        "complete"
-                        if not problems
-                        else "generated-with-errors"
-                        if generation is not None
-                        else "incomplete-import"
-                    ),
+            with _publish_directory(output) as staged_output:
+                for profile in _matrix_profiles(args):
+                    local = copy.copy(args)
+                    local.profile = profile
+                    profile_root = staged_output / profile
+                    imported = profile_root / "imported"
+                    generated_root = profile_root / "generated"
+                    result = _import_complete(local)
+                    write_sdk_bundle(result, imported)
+                    problems = _coverage_problems(result.document)
+                    incomplete = incomplete or bool(problems)
+                    generation: Mapping[str, Any] | None = None
+                    if not problems or args.allow_errors:
+                        generation = generate_from_path(
+                            imported, generated_root
+                        ).manifest
+                    _write_build_manifest(
+                        profile_root,
+                        document=result.document,
+                        generation=generation,
+                        status=(
+                            "complete"
+                            if not problems
+                            else "generated-with-errors"
+                            if generation is not None
+                            else "incomplete-import"
+                        ),
+                    )
+                    rows.append(
+                        {
+                            "profile": profile,
+                            "coverage": result.document["coverage"],
+                            "source_aggregate_sha256": result.document["source"][
+                                "aggregate_sha256"
+                            ],
+                            "problems": problems,
+                            "generation": generation,
+                        }
+                    )
+                    print(f"{output / profile}: {_summary(result.document)}")
+                matrix_document = {
+                    "format": "llvm-mac68k-sdk-profile-matrix",
+                    "version": 1,
+                    "profiles": rows,
+                }
+                (staged_output / "matrix.json").write_text(
+                    stable_json(matrix_document), encoding="utf-8", newline="\n"
                 )
-                rows.append(
-                    {
-                        "profile": profile,
-                        "coverage": result.document["coverage"],
-                        "source_aggregate_sha256": result.document["source"][
-                            "aggregate_sha256"
-                        ],
-                        "problems": problems,
-                        "generation": generation,
-                    }
+                (staged_output / "PROFILE_MATRIX.md").write_text(
+                    _render_matrix_markdown(rows), encoding="utf-8", newline="\n"
                 )
-                print(f"{profile_root}: {_summary(result.document)}")
-            matrix_document = {
-                "format": "llvm-mac68k-sdk-profile-matrix",
-                "version": 1,
-                "profiles": rows,
-            }
-            output.mkdir(parents=True, exist_ok=True)
-            (output / "matrix.json").write_text(
-                stable_json(matrix_document), encoding="utf-8", newline="\n"
-            )
-            (output / "PROFILE_MATRIX.md").write_text(
-                _render_matrix_markdown(rows), encoding="utf-8", newline="\n"
-            )
             return 0 if args.allow_errors or not incomplete else 1
 
         if args.command == "validate":
@@ -358,9 +411,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "refusing to generate an incomplete SDK bundle: "
                     + ", ".join(problems)
                 )
-            generated = generate_from_path(args.input, args.output.resolve())
+            output = _absolute(args.output)
+            with _publish_directory(output) as staged:
+                generated = generate_from_path(args.input, staged)
             print(
-                f"{args.output}: {generated.manifest['headers']} headers, "
+                f"{output}: {generated.manifest['headers']} headers, "
                 f"{generated.manifest['bridges'].get('generated', 0)} generated "
                 f"bridges, {generated.manifest['unsupported']} unsupported "
                 "declarations"
