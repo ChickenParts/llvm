@@ -199,8 +199,8 @@ static bool detectGCCToolchainAdjacent(const Driver &D) {
 }
 
 // If no sysroot is provided the driver will first attempt to infer it from the
-// values provided through the `--gcc-install-dir` or `--gcc-toolchain`, which
-// specify the location of a GCC toolchain.
+// values of `--gcc-install-dir` or `--gcc-toolchain`, which specify the
+// location of a GCC toolchain.
 // If neither flag is used, the sysroot defaults to either:
 //    - `bin/../<target-triple>`
 //    - `bin/../lib/clang-runtimes/<target-triple>`
@@ -227,7 +227,8 @@ std::string BareMetal::computeSysRoot() const {
   } else if (detectGCCToolchainAdjacent(D)) {
     // Use the triple as provided to the driver. Unlike the parsed triple
     // this has not been normalized to always contain every field.
-    llvm::sys::path::append(inferredSysRoot, D.Dir, "..", D.getTargetTriple());
+    llvm::sys::path::append(inferredSysRoot, D.Dir, "..", D.getTargetTriple(),
+                            "lib/crt0.o");
   }
   // If a valid sysroot was inferred and exists, use it
   if (!inferredSysRoot.empty() && llvm::sys::fs::exists(inferredSysRoot))
