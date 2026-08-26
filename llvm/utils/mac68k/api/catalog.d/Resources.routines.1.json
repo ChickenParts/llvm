@@ -1,0 +1,235 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Resources",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA995"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "InitResources",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "ResFileRefNum",
+      "summary": "Initializes the Resource Manager and opens the application resource file.",
+      "system_name": "InitResources"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA994"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "CurResFile",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "ResFileRefNum",
+      "summary": "Returns the current resource-file reference number.",
+      "system_name": "CurResFile"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA9AF"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "ResError",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "OSErr",
+      "summary": "Returns the most recent Resource Manager error.",
+      "system_name": "ResError"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA998"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "UseResFile",
+      "parameters": [
+        {
+          "name": "refNum",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "ResFileRefNum"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Makes an open resource file current.",
+      "system_name": "UseResFile"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA99A"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "CloseResFile",
+      "parameters": [
+        {
+          "name": "refNum",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "ResFileRefNum"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Closes an open resource file.",
+      "system_name": "CloseResFile"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA99B"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "SetResLoad",
+      "parameters": [
+        {
+          "name": "load",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "Boolean"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Enables or disables automatic resource loading.",
+      "system_name": "SetResLoad"
+    }
+  ],
+  "schema_version": 1
+}
