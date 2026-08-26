@@ -33,6 +33,11 @@ def document() -> dict[str, object]:
             "canonical_type": "void (*[2])(struct Value *)",
         },
         {"name": "Consumer", "type": "struct Consumer", "canonical_type": "struct Consumer"},
+        {
+            "name": "QDGlobals",
+            "type": "struct QDGlobals",
+            "canonical_type": "struct QDGlobals",
+        },
     ]
     records = [
         {
@@ -47,6 +52,15 @@ def document() -> dict[str, object]:
         },
         {"name": "Node", "tag": "struct", "fields": [{"name": "next", "type": "Node *"}]},
         {"name": "Value", "tag": "struct", "fields": [{"name": "raw", "type": "UInt32"}]},
+        {
+            "name": "QDGlobals",
+            "tag": "struct",
+            "size": 206,
+            "alignment": 2,
+            "fields": [
+                {"name": "privateWords", "type": "unsigned short [103]"}
+            ],
+        },
     ]
     enums = [{"name": "Mode", "constants": [{"name": "kModeZero", "value": 0}]}]
     routines = [
@@ -63,7 +77,14 @@ def document() -> dict[str, object]:
         "records": records,
         "enums": enums,
         "routines": routines,
-        "variables": [{"name": "gConsumer", "type": "Consumer *"}],
+        "variables": [
+            {"name": "gConsumer", "type": "Consumer *"},
+            {
+                "name": "qd",
+                "type": "QDGlobals",
+                "canonical_type": "struct QDGlobals",
+            },
+        ],
         "macros": [],
     }
     counts = {name: len(values) for name, values in declarations.items()}
@@ -136,6 +157,7 @@ class GenerationTests(unittest.TestCase):
         self.assertLess(header.index("struct Value {"), header.index("typedef Value ValueArray[2];"))
         self.assertIn("typedef void (*CallbackArray[2])(Value *);", header)
         self.assertIn("extern Consumer *gConsumer;", header)
+        self.assertIn("extern QDGlobals qd;", header)
 
         compilers = [("c", shutil.which("clang"), "c11"), ("c++", shutil.which("clang++"), "c++17")]
         if any(compiler is None for _, compiler, _ in compilers):
@@ -164,6 +186,46 @@ class GenerationTests(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(completed.returncode, 0, f"{language}:\n{completed.stderr}")
+
+    def test_application_owned_qd_storage_is_generated(self) -> None:
+        generated = generate_sdk(document())
+        stubs = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
+        self.assertIn('.section .bss.mac68k.quickdraw,"aw",@nobits', stubs)
+        self.assertIn(".p2align 1", stubs)
+        self.assertIn(".globl  qd", stubs)
+        self.assertIn(".hidden qd", stubs)
+        self.assertIn("qd:\n        .space  206", stubs)
+        self.assertEqual(
+            generated.manifest["runtime_objects"],
+            {
+                "configured": 1,
+                "defined": ["qd"],
+                "absent": [],
+                "rejected": [],
+            },
+        )
+        reference = generated.files[pathlib.Path("API_REFERENCE.md")]
+        self.assertIn("Generated application-owned storage", reference)
+        self.assertIn("`.bss.mac68k.quickdraw`", reference)
+
+    def test_runtime_object_type_mismatch_is_not_guessed(self) -> None:
+        value = document()
+        declarations = value["declarations"]
+        assert isinstance(declarations, dict)
+        variables = declarations["variables"]
+        assert isinstance(variables, list)
+        qd = next(item for item in variables if item["name"] == "qd")
+        qd["canonical_type"] = "Consumer *"
+        qd["type"] = "Consumer *"
+
+        generated = generate_sdk(value)
+        stubs = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
+        self.assertNotIn("\nqd:\n", stubs)
+        self.assertEqual(generated.manifest["runtime_objects"]["defined"], [])
+        self.assertEqual(generated.manifest["runtime_objects"]["rejected"], ["qd"])
+        unsupported = generated.files[pathlib.Path("UNSUPPORTED.md")]
+        self.assertIn("runtime-object", unsupported)
+        self.assertIn("Consumer *", unsupported)
 
     def test_unorderable_generation_fails_explicitly(self) -> None:
         value = document()
