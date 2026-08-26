@@ -1,0 +1,130 @@
+name: Apply classic Mac QuickDraw runtime tranche
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-quickdraw-apply.yml'
+      - 'llvm/utils/mac68k/.quickdraw-stage/**'
+
+permissions:
+  contents: write
+
+jobs:
+  apply-test-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/mac68k-bootstrap
+          fetch-depth: 0
+
+      - name: Apply QuickDraw runtime tranche
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage_dir=llvm/utils/mac68k/.quickdraw-stage
+          test -d "$stage_dir"
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          unpacked=$(mktemp -d)
+          cat "$stage_dir"/part-* | base64 --decode > "$unpacked/tranche.zip"
+          unzip -q "$unpacked/tranche.zip" -d "$unpacked"
+          stage="$unpacked/mac68k-quickdraw-tranche"
+          test -d "$stage"
+
+          cp "$stage/files/llvm/utils/mac68k/api/catalog.d/Quickdraw.routines.1.json" \
+             llvm/utils/mac68k/api/catalog.d/Quickdraw.routines.1.json
+          cp "$stage/files/llvm/utils/mac68k/api/catalog.d/Quickdraw.routines.2.json" \
+             llvm/utils/mac68k/api/catalog.d/Quickdraw.routines.2.json
+          cp "$stage/files/llvm/utils/mac68k/quickdraw_globals.s" \
+             llvm/utils/mac68k/quickdraw_globals.s
+          cp "$stage/files/llvm/utils/mac68k/tests/test_quickdraw_runtime.py" \
+             llvm/utils/mac68k/tests/test_quickdraw_runtime.py
+          cp "$stage/files/llvm/utils/mac68k/tests/test_quickdraw_catalog.py" \
+             llvm/utils/mac68k/tests/test_quickdraw_catalog.py
+          cp "$stage/files/llvm/utils/mac68k/tests/test_event_catalog.py" \
+             llvm/utils/mac68k/tests/test_event_catalog.py
+          cp "$stage/files/llvm/test/tools/llvm-mac68k-pack/header-syntax.test" \
+             llvm/test/tools/llvm-mac68k-pack/header-syntax.test
+
+          python3 "$stage/patch_tree.py" "$GITHUB_WORKSPACE"
+
+      - name: Regenerate and validate manager surfaces
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime=llvm/utils/mac68k
+          python3 "$runtime/api/modulegen.py" --root "$runtime" --module Quickdraw generate
+          python3 "$runtime/api/modulegen.py" --root "$runtime" --module Events generate
+          python3 "$runtime/api/modulegen.py" --root "$runtime" --module Quickdraw check
+          python3 "$runtime/api/modulegen.py" --root "$runtime" --module Events check
+          python3 "$runtime/tests/test_quickdraw_catalog.py"
+          python3 "$runtime/tests/test_quickdraw_runtime.py"
+          python3 "$runtime/tests/test_event_catalog.py"
+          python3 "$runtime/tests/test_link.py"
+          python3 -m py_compile \
+            "$runtime/api/mac68k_modulegen/model.py" \
+            "$runtime/api/mac68k_modulegen/render.py" \
+            "$runtime/tests/test_quickdraw_catalog.py" \
+            "$runtime/tests/test_quickdraw_runtime.py" \
+            "$runtime/tests/test_event_catalog.py" \
+            "$runtime/tests/test_link.py"
+          sh -n "$runtime/install.sh"
+          git diff --check
+
+      - name: Build focused M68k objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -G Ninja -S llvm -B build-quickdraw \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+          ninja -C build-quickdraw clang llvm-lit FileCheck
+          build-quickdraw/bin/llvm-lit -sv \
+            llvm/test/tools/llvm-mac68k-pack/header-syntax.test
+
+      - name: Commit directly to the feature branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          git add \
+            llvm/utils/mac68k/api/mac68k_modulegen/model.py \
+            llvm/utils/mac68k/api/mac68k_modulegen/render.py \
+            llvm/utils/mac68k/api/catalog.d/Quickdraw.index.json \
+            llvm/utils/mac68k/api/catalog.d/Quickdraw.types.json \
+            llvm/utils/mac68k/api/catalog.d/Quickdraw.routines.1.json \
+            llvm/utils/mac68k/api/catalog.d/Quickdraw.routines.2.json \
+            llvm/utils/mac68k/api/catalog.d/Events.routines.1.json \
+            llvm/utils/mac68k/api/catalog.d/Events.routines.2.json \
+            llvm/utils/mac68k/include/Quickdraw.h \
+            llvm/utils/mac68k/api/generated/Quickdraw.md \
+            llvm/utils/mac68k/api/generated/Quickdraw.abi.jSon \
+            llvm/utils/mac68k/include/Events.h \
+            llvm/utils/mac68k/api/generated/Events.md \
+            llvm/utils/mac68k/api/generated/Events.abi.json \
+            llvm/utils/mac68k/quickdraw_globals.s \
+            llvm/utils/mac68k/CMakeLists.txt \
+            llvm/utils/mac68k/install.sh \
+            llvm/utils/mac68k/mac68k_link_core.py \
+            llvm/utils/mac68k/tests/test_link.py \
+            llvm/utils/mac68k/tests/test_quickdraw_catalog.py \
+            llvm/utils/mac68k/tests/test_quickdraw_runtime.py \
+            llvm/utils/mac68k/tests/test_event_catalog.py \
+            llvm/test/tools/llvm-mac68k-pack/header-syntax.test
+          git rm -r \
+            llvm/utils/mac68k/.quickdraw-stage \
+            .github/workflows/mac68k-quickdraw-apply.yml
+          git commit -m 'mac68k: add QuickDraw runtime primitives'
+
+          git fetch origin feature/mac68k-bootstrap
+          test "$(git rev-parse origin/feature/mac68k-bootstrap)" = "$GITHUB_SHA"
+          git push origin HEAD:feature/mac68k-bootstrap
