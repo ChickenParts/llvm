@@ -1,0 +1,272 @@
+name: Land IA-16 hardening 38 source completion
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-38
+    paths:
+      - '.github/workflows/ia16-hardening-38.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-hardening-38-source
+  cancel-in-progress: false
+
+jobs:
+  land-build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out exact hardening branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-post-candidate-hardening-38
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Configure repository identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Materialize the reviewed address-space source slices
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          # Complete the program-address-space half that was prepared on the
+          # previous branch but never executed because its job acquired no
+          # runner.  This patch is checksummed in-tree.
+          python3 -m py_compile utils/ia16/apply_program_address_space_slice.py
+          python3 utils/ia16/apply_program_address_space_slice.py
+
+          # The later code-AS and FARCALL codemods live on their review branch.
+          # Fetch it explicitly because it is not an ancestor of hardening-38.
+          git fetch --no-tags origin feature/ia16-code-address-space-fix
+          git show a3dae79d5779823f5df956ac7bcd0380c11e100c:utils/ia16/apply_code_address_space_fix.py \
+            > /tmp/apply_code_address_space_fix.py
+          git show 48f54c7099436b8661558dbb4ca396c5fc41c838:utils/ia16/apply_far_call_address_space_fix.py \
+            > /tmp/apply_far_call_address_space_fix.py
+          git show 3de044b0b4d43182296d82f2f423a9f5bcf122d8:utils/ia16/apply_far_call_operand_fix.py \
+            > /tmp/apply_far_call_operand_fix.py
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          scripts = [
+              Path('/tmp/apply_code_address_space_fix.py'),
+              Path('/tmp/apply_far_call_address_space_fix.py'),
+              Path('/tmp/apply_far_call_operand_fix.py'),
+          ]
+          for path in scripts:
+              text = path.read_text(encoding='utf-8')
+              root = 'ROOT = Path(__file__).resolve().parents[2]'
+              if text.count(root) != 1:
+                  raise SystemExit(f'{path}: unexpected ROOT declaration')
+              path.write_text(text.replace(root, 'ROOT = Path.cwd()', 1),
+                              encoding='utf-8')
+
+          # The program-AS patch intentionally performs the data-layout edit
+          # that the code-AS codemod also knows how to perform.  Permit an
+          # already-present replacement, while still failing closed if neither
+          # the old nor new source text exists.
+          path = scripts[0]
+          text = path.read_text(encoding='utf-8')
+          old = '''    count = text.count(old)\n    if count != 1:\n        raise RuntimeError(f"{path}: expected one replacement site, found {count}")\n    target.write_text(text.replace(old, new), encoding="utf-8")\n'''
+          new = '''    count = text.count(old)\n    if count == 0 and new in text:\n        return\n    if count != 1:\n        raise RuntimeError(f"{path}: expected one replacement site, found {count}")\n    target.write_text(text.replace(old, new), encoding="utf-8")\n'''
+          if text.count(old) != 1:
+              raise SystemExit('unable to make code-address-space codemod idempotent')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
+
+          python3 /tmp/apply_code_address_space_fix.py
+          python3 /tmp/apply_far_call_address_space_fix.py
+          python3 /tmp/apply_far_call_operand_fix.py
+
+          # Guard the current implementations against the obsolete broad
+          # completion script.  These files must remain byte-identical to HEAD.
+          git diff --exit-code HEAD -- \
+            llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp \
+            llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+            llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def \
+            lld/ELF/Writer.cpp
+          test ! -e lld/ELF/Arch/IA16.cpp
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          required = {
+              'llvm/lib/TargetParser/TargetDataLayout.cpp': [
+                  'e-m:e-P1',
+              ],
+              'clang/lib/Basic/Targets/X86.h': [
+                  'e-m:e-P1',
+                  'getProgramAddressSpace',
+              ],
+              'clang/lib/Sema/SemaType.cpp': [
+                  'llvm::Triple::ia16',
+                  'getLangASFromTargetAS(1)',
+              ],
+              'clang/lib/CodeGen/CodeGenTypes.cpp': [
+                  'getProgramAddressSpace',
+                  'llvm::Triple::ia16',
+              ],
+              'llvm/lib/Target/X86/X86IA16CallUtils.h': [
+                  'isIA16FarCodeAddressSpace',
+                  'isIA16FarFunction',
+              ],
+              'llvm/lib/Target/X86/X86ISelLoweringCall.cpp': [
+                  'const bool IsFarCall',
+                  'materializeIA16FarCallTargetInMemory',
+              ],
+              'llvm/lib/Target/X86/X86InstrFragments.td': [
+                  'SDT_X86FarCall',
+              ],
+              'llvm/lib/Target/X86/X86InstrCompiler.td': [
+                  'X86farcall (i32 tglobaladdr:$dst)',
+                  'X86farcall (i32 texternalsym:$dst)',
+              ],
+          }
+          for filename, needles in required.items():
+              text = Path(filename).read_text(encoding='utf-8')
+              for needle in needles:
+                  if needle not in text:
+                      raise SystemExit(f'{filename}: missing {needle!r}')
+
+          for filename in (
+              'clang/test/Driver/ia16-program-address-space.c',
+              'clang/test/CodeGen/X86/ia16-code-address-spaces.c',
+              'clang/test/CodeGen/X86/ia16-far-call-address-spaces.c',
+              'llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll',
+              'llvm/unittests/TargetParser/IA16DataLayoutTest.cpp',
+          ):
+              if not Path(filename).is_file():
+                  raise SystemExit(f'missing regression test: {filename}')
+          PY
+
+          git diff --check
+          git status --short
+          git diff --stat
+
+      - name: Configure focused assertions build
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S llvm -B build-ia16-hardening-38 \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            2>&1 | tee ia16-hardening-38-configure.log
+
+      - name: Build affected tools and unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-ia16-hardening-38 --parallel 4 --target \
+            clang llc llvm-mc llvm-objdump llvm-readobj ld.lld FileCheck \
+            TargetParserTests \
+            2>&1 | tee ia16-hardening-38-build.log
+
+      - name: Run focused compiler and linker regressions
+        shell: bash
+        run: |
+          set -euxo pipefail
+          build-ia16-hardening-38/unittests/TargetParser/TargetParserTests \
+            --gtest_filter='IA16*' \
+            2>&1 | tee ia16-hardening-38-unit.log
+          build-ia16-hardening-38/bin/llvm-lit -sv \
+            clang/test/Driver/ia16-program-address-space.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conv.ll \
+            llvm/test/CodeGen/X86/ia16/segmented-memmove.ll \
+            llvm/test/MC/ELF/ia16-relocations.s \
+            lld/test/ELF/ia16-relocations.s \
+            2>&1 | tee ia16-hardening-38-lit.log
+
+      - name: Run release-harness regressions
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 llvm/utils/ia16/tests/test_release_matrix_dimensions.py
+          python3 llvm/utils/ia16/tests/test_retro_matrix.py
+          python3 llvm/utils/ia16/tests/test_run_release_acceptance.py
+          python3 llvm/utils/ia16/validate-segmented-memmove.py
+
+      - name: Commit validated source and remove one-shot machinery
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          cat > llvm/docs/IA16ReleaseBlockerStatus.md <<'EOF'
+          # IA-16 source-completion status
+
+          The authoritative dogfooding branch is
+          `feature/ia16-post-candidate-hardening-38`.
+
+          The remaining source-level blocker tranche is closed on this branch:
+
+          - LLVM and Clang identify IA-16 address space 1 as the program/code
+            address space, with near or far width selected by the memory model;
+          - Clang preserves explicit near and far function-pointer qualifiers as
+            code address spaces 5 and 6;
+          - direct and indirect call lowering selects near versus far control
+            flow from the callee code address space while retaining the
+            historical `x86_far16cc` compatibility spelling;
+          - far function entries account for the CS:IP return address and emit
+            `RETF` independently of cdecl, Pascal, stdcall, or Watcom argument
+            conventions;
+          - arbitrary 32-bit segment:offset indirect callees are materialized
+            losslessly through the architectural m16:16 far-call form;
+          - the existing overlap-aware segmented memcpy/memmove implementation
+            and GNU-compatible IA-16 ELF relocation contract are unchanged;
+          - Pentium and Pentium-MMX remain included in the seven-floor, 2,520-cell
+            retro matrix.
+
+          Hardening-38 is built with assertions and checked with focused Clang
+          Driver and CodeGen, LLVM CodeGen and MC, LLD, TargetParser, matrix
+          metadata, retro-matrix, and segmented-memory regressions before this
+          source commit is pushed.
+
+          Remaining release work is dogfooding and external evidence rather than
+          a known missing core compiler implementation: build this exact branch,
+          exercise the four dependent projects, and record any newly discovered
+          miscompiles as minimized regressions.
+          EOF
+
+          rm -f .github/workflows/ia16-hardening-38.yml
+          rm -f .github/workflows/ia16-finalize-source.yml
+          rm -f .github/workflows/ia16-program-address-space-slice.yml
+          rm -f utils/ia16/apply_program_address_space_slice.py
+          rm -f utils/ia16/apply_core_completion.py
+          rm -f utils/ia16/apply_followup.py
+          rm -rf utils/ia16/__pycache__
+
+          git diff --check
+          git add -A
+          git commit -m 'fix(ia16): finish code address spaces and far calls [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-38
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-hardening-38-${{ github.run_id }}
+          path: |
+            ia16-hardening-38-configure.log
+            ia16-hardening-38-build.log
+            ia16-hardening-38-unit.log
+            ia16-hardening-38-lit.log
+          if-no-files-found: ignore
+          retention-days: 7
