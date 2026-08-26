@@ -1,0 +1,19 @@
+{
+  "format": "llvm-mac68k-sdk-runtime-objects",
+  "version": 1,
+  "objects": [
+    {
+      "name": "qd",
+      "accepted_types": [
+        "QDGlobals",
+        "struct QDGlobals"
+      ],
+      "size": 206,
+      "alignment": 2,
+      "section": ".bss.mac68k.quickdraw",
+      "storage": "bss",
+      "visibility": "hidden",
+      "summary": "Application-owned QuickDraw global state initialized by passing &qd.thePort to InitGraf."
+    }
+  ]
+}
