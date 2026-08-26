@@ -84,6 +84,18 @@ static std::string getClassicMacRuntimeDir(const Driver &D) {
   return std::string(Resource);
 }
 
+static std::optional<std::string> getClassicMacSDKRoot(const Driver &D) {
+  // Treat an explicit --sysroot as the generated SDK overlay. This makes the
+  // ordinary Clang spelling work for both compile-only and final-link jobs.
+  if (!D.SysRoot.empty())
+    return D.SysRoot;
+
+  // Preserve the environment-based selection used by mac68k-clang and the
+  // Python linker frontend, but make it visible to native Clang compilation as
+  // well. The linker performs the full manifest and runtime validation.
+  return llvm::sys::Process::GetEnv("MAC68K_SDK_ROOT");
+}
+
 static bool findRISCVMultilibs(const Driver &D,
                                const llvm::Triple &TargetTriple,
                                const ArgList &Args, DetectedMultilibs &Result) {
@@ -187,8 +199,8 @@ static bool detectGCCToolchainAdjacent(const Driver &D) {
 }
 
 // If no sysroot is provided the driver will first attempt to infer it from the
-// values of `--gcc-install-dir` or `--gcc-toolchain`, which specify the
-// location of a GCC toolchain.
+// values provided through the `--gcc-install-dir` or `--gcc-toolchain`, which
+// specify the location of a GCC toolchain.
 // If neither flag is used, the sysroot defaults to either:
 //    - `bin/../<target-triple>`
 //    - `bin/../lib/clang-runtimes/<target-triple>`
@@ -367,6 +379,13 @@ void BareMetal::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     }
 
     if (!DriverArgs.hasArg(options::OPT_nostdlibinc)) {
+      if (std::optional<std::string> SDKRoot =
+              getClassicMacSDKRoot(getDriver())) {
+        SmallString<128> SDKInclude(*SDKRoot);
+        llvm::sys::path::append(SDKInclude, "include");
+        addSystemInclude(DriverArgs, CC1Args, SDKInclude.str());
+      }
+
       SmallString<128> Dir(getClassicMacRuntimeDir(getDriver()));
       llvm::sys::path::append(Dir, "include");
       addSystemInclude(DriverArgs, CC1Args, Dir.str());
@@ -605,6 +624,10 @@ void baremetal::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(Args.MakeArgString(D.GetProgramPath("ld.lld", TC)));
     CmdArgs.push_back("--mac68k-runtime-dir");
     CmdArgs.push_back(Args.MakeArgString(RuntimeDir));
+    if (std::optional<std::string> SDKRoot = getClassicMacSDKRoot(D)) {
+      CmdArgs.push_back("--mac68k-sdk-root");
+      CmdArgs.push_back(Args.MakeArgString(*SDKRoot));
+    }
     CmdArgs.push_back("-o");
     CmdArgs.push_back(Output.getFilename());
     CmdArgs.push_back("--");
