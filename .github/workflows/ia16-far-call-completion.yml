@@ -3,7 +3,7 @@ name: IA-16 caller-side far-call completion
 on:
   push:
     branches:
-      - feature/ia16-post-candidate-hardening-42
+      - feature/ia16-dogfood-unblock-44
     paths:
       - '.github/workflows/ia16-far-call-completion.yml'
   workflow_dispatch:
@@ -21,10 +21,10 @@ jobs:
     timeout-minutes: 180
 
     steps:
-      - name: Check out exact hardening branch
+      - name: Check out exact dogfood branch
         uses: actions/checkout@v4
         with:
-          ref: feature/ia16-post-candidate-hardening-42
+          ref: feature/ia16-dogfood-unblock-44
           fetch-depth: 0
           show-progress: false
 
@@ -110,7 +110,7 @@ jobs:
           git diff --check
           git add -A
           git commit -m 'fix(ia16): complete direct and indirect far calls [skip ci]'
-          git push origin HEAD:feature/ia16-post-candidate-hardening-42
+          git push origin HEAD:feature/ia16-dogfood-unblock-44
 
       - name: Upload diagnostics
         if: always()
