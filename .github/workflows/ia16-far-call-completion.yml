@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   apply-build-test-and-commit:
-    runs-on: ubuntu-latest
+    runs-on: macos-14
     timeout-minutes: 180
 
     steps:
