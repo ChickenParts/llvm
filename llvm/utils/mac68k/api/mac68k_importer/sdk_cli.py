@@ -83,6 +83,17 @@ def _add_import_options(
     )
 
 
+def _add_generation_strictness(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--fail-on-unsupported",
+        action="store_true",
+        help=(
+            "return failure when generation retains any declaration in "
+            "UNSUPPORTED.md"
+        ),
+    )
+
+
 def _import_complete(args: argparse.Namespace):
     def import_complete_header(local_args: argparse.Namespace):
         return enrich_document(local_args, import_header(local_args))
@@ -102,6 +113,25 @@ def _coverage_problems(document: Mapping[str, Any]) -> list[str]:
         if count:
             problems.append(f"{count} {label}")
     return problems
+
+
+def _generation_problems(generation: Mapping[str, Any] | None) -> list[str]:
+    if generation is None:
+        return []
+    unsupported = int(generation.get("unsupported", 0))
+    return [f"{unsupported} unsupported declarations"] if unsupported else []
+
+
+def _build_status(
+    import_problems: Sequence[str], generation: Mapping[str, Any] | None
+) -> str:
+    if generation is None:
+        return "incomplete-import"
+    if import_problems:
+        return "generated-with-errors"
+    if _generation_problems(generation):
+        return "generated-with-unsupported"
+    return "complete"
 
 
 def _summary(document: Mapping[str, Any]) -> str:
@@ -243,6 +273,7 @@ def build_parser() -> argparse.ArgumentParser:
         "build", help="import and generate one complete SDK profile in one command"
     )
     _add_import_options(builder)
+    _add_generation_strictness(builder)
     builder.add_argument("-o", "--output", type=pathlib.Path, required=True)
 
     matrix = subcommands.add_parser(
@@ -250,6 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="import and generate the complete SDK for every release profile",
     )
     _add_import_options(matrix, repeat_profiles=True)
+    _add_generation_strictness(matrix)
     matrix.add_argument("-o", "--output", type=pathlib.Path, required=True)
 
     validator = subcommands.add_parser("validate", help="validate an SDK bundle")
@@ -266,6 +298,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     generator.add_argument("input", type=pathlib.Path)
     generator.add_argument("-o", "--output", type=pathlib.Path, required=True)
+    _add_generation_strictness(generator)
     generator.add_argument(
         "--allow-incomplete",
         action="store_true",
@@ -316,9 +349,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         staged,
                         document=result.document,
                         generation=generated_manifest,
-                        status=(
-                            "complete" if not problems else "generated-with-errors"
-                        ),
+                        status=_build_status(problems, generated_manifest),
                     )
             if problems and not args.allow_errors:
                 print(
@@ -332,6 +363,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{generated_manifest['bridges'].get('generated', 0)} generated "
                 f"bridges, {generated_manifest['unsupported']} unsupported"
             )
+            generation_problems = _generation_problems(generated_manifest)
+            if generation_problems and args.fail_on_unsupported:
+                print(
+                    "llvm-mac68k-sdk: incomplete generation: "
+                    + ", ".join(generation_problems),
+                    file=sys.stderr,
+                )
+                return 1
             return 0
 
         if args.command == "matrix":
@@ -358,13 +397,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         profile_root,
                         document=result.document,
                         generation=generation,
-                        status=(
-                            "complete"
-                            if not problems
-                            else "generated-with-errors"
-                            if generation is not None
-                            else "incomplete-import"
-                        ),
+                        status=_build_status(problems, generation),
                     )
                     rows.append(
                         {
@@ -389,7 +422,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 (staged_output / "PROFILE_MATRIX.md").write_text(
                     _render_matrix_markdown(rows), encoding="utf-8", newline="\n"
                 )
-            return 0 if args.allow_errors or not incomplete else 1
+            unsupported = any(
+                _generation_problems(row.get("generation")) for row in rows
+            )
+            if incomplete and not args.allow_errors:
+                return 1
+            if unsupported and args.fail_on_unsupported:
+                return 1
+            return 0
 
         if args.command == "validate":
             document = load_sdk_document(args.input)
@@ -420,6 +460,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"bridges, {generated.manifest['unsupported']} unsupported "
                 "declarations"
             )
+            generation_problems = _generation_problems(generated.manifest)
+            if generation_problems and args.fail_on_unsupported:
+                print(
+                    "llvm-mac68k-sdk: incomplete generation: "
+                    + ", ".join(generation_problems),
+                    file=sys.stderr,
+                )
+                return 1
             return 0
 
         document = load_sdk_document(args.input)
