@@ -7,10 +7,11 @@ import difflib
 import hashlib
 import json
 import pathlib
+import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from .model import ABI_FORMAT, LoadedModule, read_json, require
+from .model import ABI_FORMAT, LoadedModule, TYPE_CATEGORIES, read_json, require
 
 
 def reference_label(reference: Mapping[str, Any]) -> str:
@@ -34,7 +35,10 @@ def comments(loaded: LoadedModule, summary: str, references: Sequence[str]) -> l
 def literal(item: Mapping[str, Any]) -> str:
     value = int(item["value"])
     if item.get("radix") == 16:
-        text = f"0x{value:0{int(item.get('hex_width', 1))}X}"
+        if value < 0:
+            text = f"-0x{-value:0{int(item.get('hex_width', 1))}X}"
+        else:
+            text = f"0x{value:0{int(item.get('hex_width', 1))}X}"
     else:
         text = str(value)
     return text + str(item.get("suffix", ""))
@@ -121,6 +125,62 @@ def render_routine(loaded: LoadedModule, routine: Mapping[str, Any]) -> list[str
     return [*lines, "}", ""]
 
 
+def type_dependencies(category: str, item: Mapping[str, Any]) -> set[str]:
+    if category == "aliases":
+        return {str(item["target"])}
+    if category == "pointer_types":
+        return {str(item["pointee"])}
+    if category == "array_types":
+        return {str(item["element"])}
+    if category == "records":
+        return {str(field["type"]) for field in item["fields"]}
+    if category == "callbacks":
+        return {str(item["return_type"]),
+                *(str(parameter["type"]) for parameter in item["parameters"])}
+    raise AssertionError(category)
+
+
+def ordered_types(loaded: LoadedModule) -> list[tuple[str, Mapping[str, Any]]]:
+    pending = [(category, item) for category in TYPE_CATEGORIES
+               for item in loaded.module.get(category, ())]
+    declared = set(loaded.layouts) - {item["name"] for _category, item in pending}
+    declared.update(item["name"] for item in loaded.module.get("opaque_records", ()))
+    result: list[tuple[str, Mapping[str, Any]]] = []
+    while pending:
+        for index, (category, item) in enumerate(pending):
+            if type_dependencies(category, item) <= declared:
+                result.append((category, item))
+                declared.add(item["name"])
+                pending.pop(index)
+                break
+        else:
+            raise ValueError("unresolved type dependency cycle: " +
+                             ", ".join(item["name"] for _category, item in pending))
+    return result
+
+
+def render_type_declaration(loaded: LoadedModule, category: str,
+                            item: Mapping[str, Any]) -> list[str]:
+    lines = comments(loaded, item["summary"], loaded.module["references"])
+    if category == "aliases":
+        lines.append(f"typedef {item['target']} {item['name']};")
+    elif category == "pointer_types":
+        qualifier = "const " if item["const_pointee"] else ""
+        lines.append(f"typedef {qualifier}{item['pointee']} *{item['name']};")
+    elif category == "array_types":
+        lines.append(f"typedef {item['element']} {item['name']}[{item['count']}];")
+    elif category == "records":
+        lines.append(f"typedef struct {item['name']} {{")
+        lines.extend(f"  {field['type']} {field['name']};" for field in item["fields"])
+        lines.append(f"}} {item['name']};")
+    else:
+        parameters = ", ".join(f"{x['type']} {x['name']}" for x in item["parameters"])
+        convention = "MAC68K_PASCAL " if item["calling_convention"] == "pascal" else ""
+        lines.append(f"typedef {item['return_type']} ({convention}*{item['name']})"
+                     f"({parameters or 'void'});")
+    return [*lines, ""]
+
+
 def render_header(loaded: LoadedModule) -> str:
     module = loaded.module
     filename, title = module["header"], module["title"]
@@ -139,29 +199,42 @@ def render_header(loaded: LoadedModule) -> str:
         "#if !defined(__m68k__)", f'#error "{filename} requires an M68k target"', "#endif", "",
     ]
     lines += [f'#include "{name}"' for name in module.get("includes", ())]
-    if module.get("includes"):
+    if module.get("records"):
+        lines.append("#include <stddef.h>")
+    if module.get("includes") or module.get("records"):
         lines.append("")
     lines += ["/**", " * Interface references:"]
     for key in module["references"]:
         reference = loaded.references[key]
         lines.append(f" * - {reference_label(reference)} ({reference['publisher']}).")
     lines += [" */", ""]
-    aliases = module.get("aliases", ())
-    for item in aliases:
+
+    for item in module.get("opaque_records", ()):
         lines += comments(loaded, item["summary"], module["references"])
-        lines += [f"typedef {item['target']} {item['name']};", ""]
-    if aliases:
+        lines += [f"typedef struct {item['name']} {item['name']};", ""]
+    declarations = ordered_types(loaded)
+    for category, item in declarations:
+        lines += render_type_declaration(loaded, category, item)
+
+    asserted = [item for category in TYPE_CATEGORIES
+                for item in module.get(category, ())]
+    if asserted:
         lines += ["#if defined(__cplusplus)", "#define MAC68K_MODULE_STATIC_ASSERT static_assert",
                   "#define MAC68K_MODULE_ALIGNOF(type) alignof(type)", "#else",
                   "#define MAC68K_MODULE_STATIC_ASSERT _Static_assert",
                   "#define MAC68K_MODULE_ALIGNOF(type) _Alignof(type)", "#endif", ""]
-        for item in aliases:
+        for item in asserted:
             lines += [
                 f'MAC68K_MODULE_STATIC_ASSERT(sizeof({item["name"]}) == {item["size"]}, '
                 f'"{item["name"]} size");',
                 f'MAC68K_MODULE_STATIC_ASSERT(MAC68K_MODULE_ALIGNOF({item["name"]}) == '
                 f'{item["alignment"]}, "{item["name"]} alignment");',
             ]
+            for field in item.get("fields", ()):
+                lines.append(
+                    f'MAC68K_MODULE_STATIC_ASSERT(offsetof({item["name"]}, {field["name"]}) == '
+                    f'{field["offset"]}, "{item["name"]}.{field["name"]} offset");'
+                )
         lines += ["", "#undef MAC68K_MODULE_ALIGNOF", "#undef MAC68K_MODULE_STATIC_ASSERT", ""]
     constants = module.get("constants", ())
     if constants:
@@ -175,6 +248,19 @@ def render_header(loaded: LoadedModule) -> str:
     return "\n".join([*lines, f"#endif // {module['guard']}", ""])
 
 
+def type_form(category: str, item: Mapping[str, Any]) -> str:
+    if category == "aliases":
+        return f"alias of `{item['target']}`"
+    if category == "pointer_types":
+        return f"{'const ' if item['const_pointee'] else ''}{item['pointee']} *"
+    if category == "array_types":
+        return f"{item['element']}[{item['count']}]"
+    if category == "records":
+        return "record"
+    parameters = ", ".join(x["type"] for x in item["parameters"])
+    return f"{item['calling_convention']} {item['return_type']} ({parameters or 'void'})"
+
+
 def render_docs(loaded: LoadedModule) -> str:
     module = loaded.module
     lines = [f"# {module['title']} API/ABI reference", "",
@@ -182,9 +268,17 @@ def render_docs(loaded: LoadedModule) -> str:
              "", module["summary"], "", "## Types", "",
              "| Name | ABI form | Size | Alignment | Meaning |",
              "|---|---|---:|---:|---|"]
-    for item in module.get("aliases", ()):
-        lines.append(f"| `{item['name']}` | alias of `{item['target']}` | {item['size']} | "
-                     f"{item['alignment']} | {item['summary']} |")
+    for item in module.get("opaque_records", ()):
+        lines.append(f"| `{item['name']}` | opaque record | — | — | {item['summary']} |")
+    for category in TYPE_CATEGORIES:
+        for item in module.get(category, ()):
+            lines.append(f"| `{item['name']}` | {type_form(category, item)} | {item['size']} | "
+                         f"{item['alignment']} | {item['summary']} |")
+    for record in module.get("records", ()):
+        lines += ["", f"### `{record['name']}` layout", "", record["summary"], "",
+                  "| Offset | Field | Type |", "|---:|---|---|"]
+        lines.extend(f"| {field['offset']} | `{field['name']}` | `{field['type']}` |"
+                     for field in record["fields"])
     lines += ["", "## Constants", "", "| Name | Value | Meaning |", "|---|---:|---|"]
     for item in module.get("constants", ()):
         lines.append(f"| `{item['name']}` | `{literal(item)}` | {item['summary']} |")
@@ -210,13 +304,39 @@ def render_abi(loaded: LoadedModule) -> str:
         fragments.append({"path": path.name,
                           "sha256": hashlib.sha256(canonical).hexdigest()})
     strip = lambda item, removed: {k: v for k, v in item.items() if k not in removed}
+    extended_types = bool(loaded.module.get("opaque_records")) or any(
+        loaded.module.get(category) for category in TYPE_CATEGORIES if category != "aliases"
+    )
+    if extended_types:
+        kind_names = {
+            "aliases": "alias",
+            "pointer_types": "pointer_type",
+            "array_types": "array_type",
+            "records": "record",
+            "callbacks": "callback",
+        }
+        types = []
+        for item in loaded.module.get("opaque_records", ()):
+            types.append({"kind": "opaque_record",
+                          **strip(item, {"summary", "references"})})
+        for category in TYPE_CATEGORIES:
+            for item in loaded.module.get(category, ()):
+                types.append({"kind": kind_names[category],
+                              **strip(item, {"summary", "references"})})
+    else:
+        # Preserve the v1 alias-only ABI encoding used by the Resource Manager.
+        types = [strip(item, {"summary", "references"})
+                 for item in loaded.module.get("aliases", ())]
     value = {
         "format": ABI_FORMAT, "schema_version": 1, "module_id": loaded.module_id,
         "header": loaded.module["header"], "fragments": fragments,
-        "types": [strip(x, {"summary", "references"}) for x in loaded.module.get("aliases", ())],
+        "types": types,
         "constants": [strip(x, {"summary", "references"}) for x in loaded.module.get("constants", ())],
         "routines": [strip(x, {"summary", "references", "manager"}) for x in loaded.routines],
     }
+    dependencies = list(loaded.index.get("dependencies", ()))
+    if dependencies:
+        value["dependencies"] = dependencies
     return json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
 
 
