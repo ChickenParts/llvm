@@ -15,6 +15,20 @@
 // RUN:     -Wl,--mac68k-input-resource-source,Resources.r \
 // RUN:     %s -o %t-resources.bin 2>&1 \
 // RUN:   | FileCheck --check-prefix=RESOURCES %s
+// RUN: rm -rf %t-sdk
+// RUN: mkdir -p %t-sdk/include %t-sdk/runtime
+// RUN: touch %t-sdk/include/MacToolbox.h %t-sdk/runtime/toolbox_stubs.s
+// RUN: echo '{"format":"llvm-mac68k-sdk-generation","version":1}' \
+// RUN:   > %t-sdk/generation.json
+// RUN: env MAC68K_RUNTIME_DIR=%S/../../../llvm/utils/mac68k \
+// RUN:     MAC68K_SDK_ROOT=%t-sdk \
+// RUN:   %clang -### --target=m68k-apple-classic \
+// RUN:     %s -o %t-sdk-env.bin 2>&1 \
+// RUN:   | FileCheck --check-prefix=SDK-ENV %s
+// RUN: env MAC68K_RUNTIME_DIR=%S/../../../llvm/utils/mac68k \
+// RUN:   %clang -### --target=m68k-apple-classic \
+// RUN:     --sysroot=%t-sdk %s -o %t-sdk-sysroot.bin 2>&1 \
+// RUN:   | FileCheck --check-prefix=SDK-SYSROOT %s
 
 // DEFAULT: "-cc1"
 // DEFAULT-SAME: "-triple" "m68k-apple-classic"
@@ -59,5 +73,22 @@
 // RESOURCES-SAME: "{{.*}}llvm/utils/mac68k/mac68k_link.py"
 // RESOURCES-SAME: "--mac68k-input-resource-source"
 // RESOURCES-SAME: "Resources.r"
+
+// SDK-ENV: "-cc1"
+// SDK-ENV-SAME: "-internal-isystem" "{{.*}}-sdk/include"
+// SDK-ENV-SAME: "-internal-isystem" "{{.*}}llvm/utils/mac68k/include"
+// SDK-ENV: "{{.*}}python3{{.*}}"
+// SDK-ENV-SAME: "{{.*}}llvm/utils/mac68k/mac68k_link.py"
+// SDK-ENV-SAME: "--mac68k-sdk-root"
+// SDK-ENV-SAME: "{{.*}}-sdk"
+
+// SDK-SYSROOT: "-cc1"
+// SDK-SYSROOT-SAME: "-isysroot" "{{.*}}-sdk"
+// SDK-SYSROOT-SAME: "-internal-isystem" "{{.*}}-sdk/include"
+// SDK-SYSROOT-SAME: "-internal-isystem" "{{.*}}llvm/utils/mac68k/include"
+// SDK-SYSROOT: "{{.*}}python3{{.*}}"
+// SDK-SYSROOT-SAME: "{{.*}}llvm/utils/mac68k/mac68k_link.py"
+// SDK-SYSROOT-SAME: "--mac68k-sdk-root"
+// SDK-SYSROOT-SAME: "{{.*}}-sdk"
 
 int main(void) { return 0; }
