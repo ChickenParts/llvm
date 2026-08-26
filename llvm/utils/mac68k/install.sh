@@ -44,6 +44,7 @@ for file in \
   mac68k_dc42.py \
   mac68k_image.py \
   mac68k_import.py \
+  mac68k_sdk.py \
   mac68k_resources.py \
   mac68k_rez.py \
   llvm_mac68k_pack.py \
@@ -60,6 +61,7 @@ for file in \
   llvm-mac68k-api \
   llvm-mac68k-image \
   llvm-mac68k-import \
+  llvm-mac68k-sdk \
   llvm-mac68k-rez \
   llvm-mac68k-segment \
   API_REFERENCE.md \
@@ -109,6 +111,13 @@ export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
 exec python3 '$runtime_dir/mac68k_import.py' "\$@"
 EOF
 chmod 0755 "$bin_dir/llvm-mac68k-import"
+
+cat >"$bin_dir/llvm-mac68k-sdk" <<EOF
+#!/bin/sh
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_sdk.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-sdk"
 
 cat >"$bin_dir/llvm-mac68k-image" <<EOF
 #!/bin/sh
