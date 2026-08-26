@@ -227,6 +227,24 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("runtime-object", unsupported)
         self.assertIn("Consumer *", unsupported)
 
+    def test_runtime_object_layout_mismatch_is_not_guessed(self) -> None:
+        value = document()
+        declarations = value["declarations"]
+        assert isinstance(declarations, dict)
+        records = declarations["records"]
+        assert isinstance(records, list)
+        qd_globals = next(item for item in records if item["name"] == "QDGlobals")
+        qd_globals["size"] = 204
+
+        generated = generate_sdk(value)
+        stubs = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
+        self.assertNotIn("\nqd:\n", stubs)
+        self.assertEqual(generated.manifest["runtime_objects"]["defined"], [])
+        self.assertEqual(generated.manifest["runtime_objects"]["rejected"], ["qd"])
+        unsupported = generated.files[pathlib.Path("UNSUPPORTED.md")]
+        self.assertIn("size/alignment 204/2", unsupported)
+        self.assertIn("configured 206/2", unsupported)
+
     def test_unorderable_generation_fails_explicitly(self) -> None:
         value = document()
         declarations = value["declarations"]
