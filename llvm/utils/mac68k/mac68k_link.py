@@ -18,6 +18,7 @@ copying the whole linker frontend for each feature tranche.
 from __future__ import annotations
 
 import pathlib as _bootstrap_pathlib
+import json as _bootstrap_json
 
 _CORE_PATH = _bootstrap_pathlib.Path(__file__).with_name(
     "mac68k_link_core.py"
@@ -110,12 +111,29 @@ def _validate_sdk_root(value: str | pathlib.Path) -> pathlib.Path:
     required = (
         root / "include" / "MacToolbox.h",
         root / "runtime" / "toolbox_stubs.s",
+        root / "generation.json",
     )
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise LinkError(
             "incomplete generated classic Mac SDK: missing "
             + ", ".join(missing)
+        )
+    try:
+        manifest = _bootstrap_json.loads(
+            (root / "generation.json").read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeError, _bootstrap_json.JSONDecodeError) as error:
+        raise LinkError(
+            f"cannot read generated classic Mac SDK manifest: {error}"
+        ) from error
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("format") != "llvm-mac68k-sdk-generation"
+        or manifest.get("version") != 1
+    ):
+        raise LinkError(
+            "generated classic Mac SDK has an unsupported generation manifest"
         )
     return root
 
