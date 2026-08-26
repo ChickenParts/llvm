@@ -45,6 +45,129 @@ class Diagnostic:
         return result
 
 
+def _profile_boolean(value: object, context: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value in (0, 1):
+            return bool(value)
+        raise ImportFailure(f"{context} must be 0 or 1")
+    if isinstance(value, str):
+        text = value.strip()
+        if text in {"0", "1"}:
+            return text == "1"
+    raise ImportFailure(f"{context} must be an explicit Boolean 0 or 1")
+
+
+def _validate_profile_invariants(
+    profile_id: str,
+    target: str,
+    predefines: Mapping[str, str | int | bool],
+) -> None:
+    """Reject contradictory Universal Interfaces profile selections.
+
+    Historical ConditionalMacros.h derives these values from compiler-specific
+    predefines.  The importer instead makes them explicit so a nominal System 7
+    sweep cannot silently select a System 6 or CFM surface.
+    """
+
+    required = (
+        "GENERATING68K",
+        "GENERATINGPOWERPC",
+        "GENERATING68881",
+        "GENERATINGCFM",
+        "CFMSYSTEMCALLS",
+        "SystemSixOrLater",
+        "SystemSevenOrLater",
+        "SystemSevenFiveOrLater",
+        "TARGET_CPU_68K",
+        "TARGET_OS_MAC",
+        "TARGET_RT_MAC_CFM",
+        "TARGET_RT_MAC_MACHO",
+        "USES68KINLINES",
+        "USESCODEFRAGMENTS",
+        "USESROUTINEDESCRIPTORS",
+    )
+    missing = [name for name in required if name not in predefines]
+    if missing:
+        raise ImportFailure(
+            f"profile {profile_id!r} must explicitly define: {', '.join(missing)}"
+        )
+
+    flag = {
+        name: _profile_boolean(
+            predefines[name], f"profile {profile_id!r} macro {name!r}"
+        )
+        for name in required
+    }
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            raise ImportFailure(f"profile {profile_id!r}: {message}")
+
+    require(
+        flag["GENERATING68K"] != flag["GENERATINGPOWERPC"],
+        "exactly one of GENERATING68K and GENERATINGPOWERPC must be true",
+    )
+    require(
+        not flag["GENERATING68881"] or flag["GENERATING68K"],
+        "GENERATING68881 requires GENERATING68K",
+    )
+    require(
+        not flag["GENERATINGPOWERPC"]
+        or (flag["GENERATINGCFM"] and flag["CFMSYSTEMCALLS"]),
+        "GENERATINGPOWERPC requires GENERATINGCFM and CFMSYSTEMCALLS",
+    )
+    require(
+        not flag["CFMSYSTEMCALLS"] or flag["GENERATINGCFM"],
+        "CFMSYSTEMCALLS requires GENERATINGCFM",
+    )
+    require(
+        not flag["SystemSevenFiveOrLater"] or flag["SystemSevenOrLater"],
+        "SystemSevenFiveOrLater requires SystemSevenOrLater",
+    )
+    require(
+        not flag["SystemSevenOrLater"] or flag["SystemSixOrLater"],
+        "SystemSevenOrLater requires SystemSixOrLater",
+    )
+    require(
+        flag["TARGET_CPU_68K"] == flag["GENERATING68K"],
+        "TARGET_CPU_68K must agree with GENERATING68K",
+    )
+    require(flag["TARGET_OS_MAC"], "TARGET_OS_MAC must be true")
+    require(
+        flag["TARGET_RT_MAC_CFM"] == flag["GENERATINGCFM"],
+        "TARGET_RT_MAC_CFM must agree with GENERATINGCFM",
+    )
+    require(
+        not flag["TARGET_RT_MAC_MACHO"],
+        "the classic Macintosh import profile cannot select Mach-O",
+    )
+    require(
+        flag["USESCODEFRAGMENTS"] == flag["GENERATINGCFM"],
+        "USESCODEFRAGMENTS must agree with GENERATINGCFM",
+    )
+    require(
+        flag["USESROUTINEDESCRIPTORS"] == flag["GENERATINGCFM"],
+        "USESROUTINEDESCRIPTORS must agree with GENERATINGCFM",
+    )
+    require(
+        not target.startswith("m68k-") or flag["GENERATING68K"],
+        "an m68k target triple requires GENERATING68K",
+    )
+
+    cpu_flags = [
+        name
+        for name, value in predefines.items()
+        if name.startswith("TARGET_CPU_68") and name != "TARGET_CPU_68K"
+        and _profile_boolean(value, f"profile {profile_id!r} macro {name!r}")
+    ]
+    require(
+        len(cpu_flags) <= 1,
+        "multiple concrete 68K CPU profiles are active: " + ", ".join(cpu_flags),
+    )
+
+
 @dataclass(frozen=True)
 class ImportProfile:
     profile_id: str
@@ -94,6 +217,7 @@ class ImportProfile:
                 raise ImportFailure(
                     f"profile {profile_id!r} macro {key!r} has unsupported value"
                 )
+        _validate_profile_invariants(profile_id, target, predefines)
         return cls(profile_id, target, description, predefines)
 
     def as_json(self) -> dict[str, Any]:
