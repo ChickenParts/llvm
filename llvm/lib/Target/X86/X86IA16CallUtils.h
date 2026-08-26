@@ -11,15 +11,16 @@
 
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 
 namespace llvm {
 
 /// Return whether \p AddressSpace denotes far IA-16 code in \p DL.
 ///
-/// Address space 6 is the canonical explicit far-code space.  Address space 1
+/// Address space 6 is the canonical explicit far-code space. Address space 1
 /// is the model-dependent program space and is far only in medium and large
-/// models.  Address space 3 remains accepted for source compatibility with the
+/// models. Address space 3 remains accepted for source compatibility with the
 /// historical `__far` macro, which predates the separate code address spaces;
 /// it is interpreted as code only at call/function sites.
 inline bool isIA16FarCodeAddressSpace(unsigned AddressSpace,
@@ -43,6 +44,26 @@ inline bool isIA16FarFunction(const Function &F) {
   const Module *M = F.getParent();
   return M && isIA16FarCodeAddressSpace(F.getAddressSpace(),
                                         M->getDataLayout());
+}
+
+/// Return whether \p CB must use CALL FAR.
+///
+/// The called operand, rather than the caller's ABI or the argument calling
+/// convention, owns the near/far decision. This also covers indirect calls,
+/// whose only reliable distance information is the function-pointer address
+/// space.
+inline bool isIA16FarCall(const CallBase &CB) {
+  if (CB.getCallingConv() == CallingConv::X86_Far16)
+    return true;
+
+  const Function *Caller = CB.getFunction();
+  if (!Caller || !Caller->getParent())
+    return false;
+
+  unsigned AddressSpace =
+      CB.getCalledOperand()->getType()->getPointerAddressSpace();
+  return isIA16FarCodeAddressSpace(
+      AddressSpace, Caller->getParent()->getDataLayout());
 }
 
 } // namespace llvm
