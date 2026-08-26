@@ -1,0 +1,67 @@
+name: Classic Mac 68K LLVM-libc
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-libc.yml'
+      - 'clang/**'
+      - 'libc/**'
+      - 'llvm/lib/Target/M68k/**'
+      - 'llvm/utils/mac68k/api/**'
+      - 'llvm/utils/mac68k/include/**'
+      - 'llvm/utils/mac68k/mac68k_api.py'
+      - 'llvm/utils/mac68k/tests/test_api.py'
+      - 'llvm/utils/mac68k/tests/test_libc_classic.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Validate generated Macintosh API and allocator behavior
+        run: |
+          python3 llvm/utils/mac68k/mac68k_api.py \
+            --root llvm/utils/mac68k check
+          python3 llvm/utils/mac68k/tests/test_api.py
+          python3 llvm/utils/mac68k/tests/test_libc_classic.py
+
+      - name: Build Clang and LLD with M68k
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+            -DLLVM_INCLUDE_TESTS=OFF
+          ninja -C build clang ld.lld
+
+      - name: Configure full LLVM-libc cross build
+        run: |
+          cmake -G Ninja -S runtimes -B build-libc \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_RUNTIMES=libc \
+            -DLLVM_LIBC_FULL_BUILD=ON \
+            -DLIBC_TARGET_TRIPLE=m68k-apple-classic \
+            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/build/bin/clang" \
+            -DCMAKE_CXX_COMPILER="$GITHUB_WORKSPACE/build/bin/clang++" \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+
+      - name: Build selected classic Macintosh libc
+        run: |
+          ninja -C build-libc libc
+          find build-libc -type f \( -name 'libc.a' -o -name 'libc-*.a' \) \
+            -print | tee build-libc/classic-libc-archives.txt
+          test -s build-libc/classic-libc-archives.txt

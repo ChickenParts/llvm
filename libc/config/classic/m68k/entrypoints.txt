@@ -1,0 +1,50 @@
+set(TARGET_LIBC_ENTRYPOINTS
+    # ctype.h: locale-independent C/POSIX byte classification.
+    libc.src.ctype.isalnum
+    libc.src.ctype.isalpha
+    libc.src.ctype.isascii
+    libc.src.ctype.isblank
+    libc.src.ctype.iscntrl
+    libc.src.ctype.isdigit
+    libc.src.ctype.isgraph
+    libc.src.ctype.islower
+    libc.src.ctype.isprint
+    libc.src.ctype.ispunct
+    libc.src.ctype.isspace
+    libc.src.ctype.isupper
+    libc.src.ctype.isxdigit
+    libc.src.ctype.toascii
+    libc.src.ctype.tolower
+    libc.src.ctype.toupper
+
+    # string.h: pure memory and byte-string operations.
+    libc.src.string.memchr
+    libc.src.string.memcmp
+    libc.src.string.memcpy
+    libc.src.string.memmove
+    libc.src.string.memset
+    libc.src.string.strchr
+    libc.src.string.strcmp
+    libc.src.string.strcpy
+    libc.src.string.strlen
+    libc.src.string.strncmp
+    libc.src.string.strncpy
+    libc.src.string.strrchr
+    libc.src.string.strstr
+
+    # stdlib.h: pure integer, search, sort, and division operations.
+    libc.src.stdlib.abs
+    libc.src.stdlib.bsearch
+    libc.src.stdlib.div
+    libc.src.stdlib.labs
+    libc.src.stdlib.ldiv
+    libc.src.stdlib.llabs
+    libc.src.stdlib.lldiv
+    libc.src.stdlib.qsort
+
+    # stdlib.h: Memory Manager-backed application-heap allocation.
+    libc.src.stdlib.classic.malloc
+    libc.src.stdlib.classic.calloc
+    libc.src.stdlib.classic.realloc
+    libc.src.stdlib.classic.free
+)
