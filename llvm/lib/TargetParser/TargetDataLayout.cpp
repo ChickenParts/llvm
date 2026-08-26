@@ -50,7 +50,7 @@ static std::string computeARMDataLayout(const Triple &TT, StringRef ABIName) {
     Ret += "-i64:64";
 
   // We have 64 bits floats. The APCS ABI requires them to be aligned to 32
-  // bits, others to 64 bits. We always try to align to 64 bits.
+  // bits, others to 64. We always try to align to 64 bits.
   if (ABI == ARM::ARM_ABI_APCS)
     Ret += "-f64:32:64";
 
@@ -401,7 +401,8 @@ static std::string computeIA16DataLayout(const Triple &TT,
   bool FarData = (ABIName == "compact" || ABIName == "large");
   bool FarCode = (ABIName == "medium" || ABIName == "large");
 
-  std::string Ret = "e-m:e";
+  // Address space 1 is the model-dependent program/code address space.
+  std::string Ret = "e-m:e-P1";
   Ret += FarData ? "-p:32:16" : "-p:16:16";
   Ret += FarCode ? "-p1:32:16" : "-p1:16:16";
   Ret += "-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16";
@@ -504,7 +505,7 @@ static std::string computeSPIRVDataLayout(const Triple &TT) {
 }
 
 static std::string computeLanaiDataLayout() {
-  // Data layout (keep in sync with clang/lib/Basic/Targets.cpp)
+  // DataLayout (keep in sync with clang/lib/Basic/Targets.cpp)
   return "E"        // Big endian
          "-m:e"     // ELF name manging
          "-p:32:32" // 32-bit pointers, 32 bit aligned
