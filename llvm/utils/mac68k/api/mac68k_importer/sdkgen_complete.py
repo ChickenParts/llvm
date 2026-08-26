@@ -18,9 +18,9 @@ from .sdkgen import (
     GeneratedSDK,
     TypeResolver,
     _declarator,
-    generate_sdk as generate_base_sdk,
     write_generated_sdk,
 )
+from .sdkgen_aggregate import generate_sdk as generate_base_sdk
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SECTION = re.compile(r"^\.[A-Za-z0-9_.]+$")
