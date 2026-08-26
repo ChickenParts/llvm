@@ -211,7 +211,7 @@ llvm::Type *CodeGenTypes::convertTypeForLoadStore(QualType T,
 /// completely laid out.
 bool CodeGenTypes::isRecordLayoutComplete(const Type *Ty) const {
   llvm::DenseMap<const Type*, llvm::StructType *>::const_iterator I =
-  RecordDeclTypes.find(Ty);
+      RecordDeclTypes.find(Ty);
   return I != RecordDeclTypes.end() && !I->second->isOpaque();
 }
 
@@ -226,12 +226,12 @@ bool CodeGenTypes::isFuncParamTypeConvertible(QualType Ty) {
 
   // If this isn't a tagged type, we can convert it!
   const TagType *TT = Ty->getAs<TagType>();
-  if (!TT) return true;
+  if (!TT)
+    return true;
 
   // Incomplete types cannot be converted.
   return !TT->isIncompleteType();
 }
-
 
 /// Code to verify a given function type is complete, i.e. the return type
 /// and all of the parameter types are complete.  Also check to see if we are in
@@ -243,8 +243,8 @@ bool CodeGenTypes::isFuncTypeConvertible(const FunctionType *FT) {
     return false;
 
   if (const FunctionProtoType *FPT = dyn_cast<FunctionProtoType>(FT))
-    for (unsigned i = 0, e = FPT->getNumParams(); i != e; i++)
-      if (!isFuncParamTypeConvertible(FPT->getParamType(i)))
+    for (unsigned I = 0, E = FPT->getNumParams(); I != E; I++)
+      if (!isFuncParamTypeConvertible(FPT->getParamType(I)))
         return false;
 
   return true;
@@ -276,7 +276,8 @@ void CodeGenTypes::UpdateCompletedType(const TagDecl *TD) {
   // If we completed a RecordDecl that we previously used and converted to an
   // anonymous type, then go ahead and complete it now.
   const RecordDecl *RD = cast<RecordDecl>(TD);
-  if (RD->isDependentType()) return;
+  if (RD->isDependentType())
+    return;
 
   // Only complete it if we converted it already.  If we haven't converted it
   // yet, we'll just do it lazily.
@@ -301,25 +302,24 @@ void CodeGenTypes::RefreshTypeCacheForClass(const CXXRecordDecl *RD) {
 }
 
 static llvm::Type *getTypeForFormat(llvm::LLVMContext &VMContext,
-                                    const llvm::fltSemantics &format,
+                                    const llvm::fltSemantics &Format,
                                     bool UseNativeHalf = false) {
-  if (&format == &llvm::APFloat::IEEEhalf()) {
+  if (&Format == &llvm::APFloat::IEEEhalf()) {
     if (UseNativeHalf)
       return llvm::Type::getHalfTy(VMContext);
-    else
-      return llvm::Type::getInt16Ty(VMContext);
+    return llvm::Type::getInt16Ty(VMContext);
   }
-  if (&format == &llvm::APFloat::BFloat())
+  if (&Format == &llvm::APFloat::BFloat())
     return llvm::Type::getBFloatTy(VMContext);
-  if (&format == &llvm::APFloat::IEEEsingle())
+  if (&Format == &llvm::APFloat::IEEEsingle())
     return llvm::Type::getFloatTy(VMContext);
-  if (&format == &llvm::APFloat::IEEEdouble())
+  if (&Format == &llvm::APFloat::IEEEdouble())
     return llvm::Type::getDoubleTy(VMContext);
-  if (&format == &llvm::APFloat::IEEEquad())
+  if (&Format == &llvm::APFloat::IEEEquad())
     return llvm::Type::getFP128Ty(VMContext);
-  if (&format == &llvm::APFloat::PPCDoubleDouble())
+  if (&Format == &llvm::APFloat::PPCDoubleDouble())
     return llvm::Type::getPPC_FP128Ty(VMContext);
-  if (&format == &llvm::APFloat::x87DoubleExtended())
+  if (&Format == &llvm::APFloat::x87DoubleExtended())
     return llvm::Type::getX86_FP80Ty(VMContext);
   llvm_unreachable("Unknown float format!");
 }
@@ -338,8 +338,8 @@ llvm::Type *CodeGenTypes::ConvertFunctionTypeInternal(QualType QFT) {
     if (const auto *RD = FT->getReturnType()->getAsRecordDecl())
       ConvertRecordDeclType(RD);
     if (const FunctionProtoType *FPT = dyn_cast<FunctionProtoType>(FT))
-      for (unsigned i = 0, e = FPT->getNumParams(); i != e; i++)
-        if (const auto *RD = FPT->getParamType(i)->getAsRecordDecl())
+      for (unsigned I = 0, E = FPT->getNumParams(); I != E; I++)
+        if (const auto *RD = FPT->getParamType(I)->getAsRecordDecl())
           ConvertRecordDeclType(RD);
 
     SkippedLayout = true;
@@ -364,11 +364,9 @@ llvm::Type *CodeGenTypes::ConvertFunctionTypeInternal(QualType QFT) {
   // If there is something higher level prodding our CGFunctionInfo, then
   // don't recurse into it again.
   if (FunctionsBeingProcessed.count(FI)) {
-
     ResultType = llvm::StructType::get(getLLVMContext());
     SkippedLayout = true;
   } else {
-
     // Otherwise, we're good to go, go ahead and convert it.
     ResultType = GetFunctionType(*FI);
   }
@@ -386,12 +384,12 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   // may be represented in different types.
   if (Context.getLangOpts().CUDAIsDevice) {
     if (T->isCUDADeviceBuiltinSurfaceType()) {
-      if (auto *Ty = CGM.getTargetCodeGenInfo()
-                         .getCUDADeviceBuiltinSurfaceDeviceType())
+      if (auto *Ty =
+              CGM.getTargetCodeGenInfo().getCUDADeviceBuiltinSurfaceDeviceType())
         return Ty;
     } else if (T->isCUDADeviceBuiltinTextureType()) {
-      if (auto *Ty = CGM.getTargetCodeGenInfo()
-                         .getCUDADeviceBuiltinTextureDeviceType())
+      if (auto *Ty =
+              CGM.getTargetCodeGenInfo().getCUDADeviceBuiltinTextureDeviceType())
         return Ty;
     }
   }
@@ -404,8 +402,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   auto TCI = TypeCache.find(Ty);
   if (TCI != TypeCache.end())
     CachedType = TCI->second;
-    // With expensive checks, check that the type we compute matches the
-    // cached type.
 #ifndef EXPENSIVE_CHECKS
   if (CachedType)
     return CachedType;
@@ -480,8 +476,8 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     case BuiltinType::SatUShortFract:
     case BuiltinType::SatUFract:
     case BuiltinType::SatULongFract:
-      ResultType = llvm::IntegerType::get(getLLVMContext(),
-                                 static_cast<unsigned>(Context.getTypeSize(T)));
+      ResultType = llvm::IntegerType::get(
+          getLLVMContext(), static_cast<unsigned>(Context.getTypeSize(T)));
       break;
 
     case BuiltinType::Float16:
@@ -491,7 +487,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
       break;
 
     case BuiltinType::Half:
-      // Half FP can either be storage-only (lowered to i16) or native.
       ResultType = getTypeForFormat(
           getLLVMContext(), Context.getFloatTypeSemantics(T),
           Context.getLangOpts().NativeHalfType ||
@@ -511,7 +506,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
       break;
 
     case BuiltinType::NullPtr:
-      // Model std::nullptr_t as i8*
       ResultType = llvm::PointerType::getUnqual(getLLVMContext());
       break;
 
@@ -520,11 +514,9 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
       ResultType = llvm::IntegerType::get(getLLVMContext(), 128);
       break;
 
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-    case BuiltinType::Id:
+#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) case BuiltinType::Id:
 #include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-    case BuiltinType::Id:
+#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) case BuiltinType::Id:
 #include "clang/Basic/OpenCLExtensionTypes.def"
     case BuiltinType::OCLSampler:
     case BuiltinType::OCLEvent:
@@ -533,17 +525,12 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     case BuiltinType::OCLReserveID:
       ResultType = CGM.getOpenCLRuntime().convertOpenCLSpecificType(Ty);
       break;
-#define SVE_VECTOR_TYPE(Name, MangledName, Id, SingletonId)                    \
-  case BuiltinType::Id:
-#define SVE_PREDICATE_TYPE(Name, MangledName, Id, SingletonId)                 \
-  case BuiltinType::Id:
+#define SVE_VECTOR_TYPE(Name, MangledName, Id, SingletonId) case BuiltinType::Id:
+#define SVE_PREDICATE_TYPE(Name, MangledName, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
       {
         ASTContext::BuiltinVectorTypeInfo Info =
             Context.getBuiltinVectorTypeInfo(cast<BuiltinType>(Ty));
-        // The `__mfp8` type maps to `<1 x i8>` which can't be used to build
-        // a <N x i8> vector type, hence bypass the call to `ConvertType` for
-        // the element type and create the vector type directly.
         auto *EltTy = Info.ElementType->isMFloat8Type()
                           ? llvm::Type::getInt8Ty(getLLVMContext())
                           : ConvertType(Info.ElementType);
@@ -566,11 +553,11 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     case BuiltinType::MFloat8:
       return llvm::VectorType::get(llvm::Type::getInt8Ty(getLLVMContext()), 1,
                                    false);
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-    case BuiltinType::Id: \
-      ResultType = \
-        llvm::FixedVectorType::get(ConvertType(Context.BoolTy), Size); \
-      break;
+#define PPC_VECTOR_TYPE(Name, Id, Size)                                        \
+  case BuiltinType::Id:                                                        \
+    ResultType =                                                               \
+        llvm::FixedVectorType::get(ConvertType(Context.BoolTy), Size);         \
+    break;
 #include "clang/Basic/PPCTypes.def"
 #define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/RISCVVTypes.def"
@@ -612,8 +599,7 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
       break;
     case BuiltinType::Dependent:
 #define BUILTIN_TYPE(Id, SingletonId)
-#define PLACEHOLDER_TYPE(Id, SingletonId) \
-    case BuiltinType::Id:
+#define PLACEHOLDER_TYPE(Id, SingletonId) case BuiltinType::Id:
 #include "clang/AST/BuiltinTypes.def"
       llvm_unreachable("Unexpected placeholder builtin type!");
     }
@@ -647,8 +633,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     const VariableArrayType *A = cast<VariableArrayType>(Ty);
     assert(A->getIndexTypeCVRQualifiers() == 0 &&
            "FIXME: We only handle trivial array types so far!");
-    // VLAs resolve to the innermost element type; this matches
-    // the return of alloca, and there isn't any obviously better choice.
     ResultType = ConvertTypeForMem(A->getElementType());
     break;
   }
@@ -656,8 +640,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     const IncompleteArrayType *A = cast<IncompleteArrayType>(Ty);
     assert(A->getIndexTypeCVRQualifiers() == 0 &&
            "FIXME: We only handle trivial array types so far!");
-    // int X[] -> [0 x int], unless the element type is not sized.  If it is
-    // unsized (e.g. an incomplete struct) just use [0 x i8].
     ResultType = ConvertTypeForMem(A->getElementType());
     if (!ResultType->isSized()) {
       SkippedLayout = true;
@@ -670,27 +652,23 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   case Type::ConstantArray: {
     const ConstantArrayType *A = cast<ConstantArrayType>(Ty);
     llvm::Type *EltTy = ConvertTypeForMem(A->getElementType());
-
-    // Lower arrays of undefined struct type to arrays of i8 just to have a
-    // concrete type.
     if (!EltTy->isSized()) {
       SkippedLayout = true;
       EltTy = llvm::Type::getInt8Ty(getLLVMContext());
     }
-
     ResultType = llvm::ArrayType::get(EltTy, A->getZExtSize());
     break;
   }
   case Type::ExtVector:
   case Type::Vector: {
     const auto *VT = cast<VectorType>(Ty);
-    // An ext_vector_type of Bool is really a vector of bits.
     llvm::Type *IRElemTy = VT->isPackedVectorBoolType(Context)
                                ? llvm::Type::getInt1Ty(getLLVMContext())
                            : VT->getElementType()->isMFloat8Type()
                                ? llvm::Type::getInt8Ty(getLLVMContext())
                                : ConvertType(VT->getElementType());
-    ResultType = llvm::FixedVectorType::get(IRElemTy, VT->getNumElements());
+    ResultType =
+        llvm::FixedVectorType::get(IRElemTy, VT->getNumElements());
     break;
   }
   case Type::ConstantMatrix: {
@@ -709,9 +687,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     break;
 
   case Type::ObjCInterface: {
-    // Objective-C interfaces are always opaque (outside of the
-    // runtime, which can do whatever it likes); we never refine
-    // these.
     llvm::Type *&T = InterfaceTypes[cast<ObjCInterfaceType>(Ty)];
     if (!T)
       T = llvm::StructType::create(getLLVMContext());
@@ -727,20 +702,11 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     const auto *ED = Ty->castAsEnumDecl();
     if (ED->isCompleteDefinition() || ED->isFixed())
       return ConvertType(ED->getIntegerType());
-    // Return a placeholder 'i32' type.  This can be changed later when the
-    // type is defined (see UpdateCompletedType), but is likely to be the
-    // "right" answer.
     ResultType = llvm::Type::getInt32Ty(getLLVMContext());
     break;
   }
 
   case Type::BlockPointer: {
-    // Block pointers lower to function type. For function type,
-    // getTargetAddressSpace() returns default address space for
-    // function pointer i.e. program address space. Therefore, for block
-    // pointers, it is important to pass the pointee AST address space when
-    // calling getTargetAddressSpace(), to ensure that we get the LLVM IR
-    // address space for data pointers and not function pointers.
     const QualType FTy = cast<BlockPointerType>(Ty)->getPointeeType();
     unsigned AS = Context.getTargetAddressSpace(FTy.getAddressSpace());
     ResultType = llvm::PointerType::get(getLLVMContext(), AS);
@@ -764,27 +730,24 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   }
 
   case Type::Atomic: {
-    QualType valueType = cast<AtomicType>(Ty)->getValueType();
-    ResultType = ConvertTypeForMem(valueType);
+    QualType ValueType = cast<AtomicType>(Ty)->getValueType();
+    ResultType = ConvertTypeForMem(ValueType);
 
-    // Pad out to the inflated size if necessary.
-    uint64_t valueSize = Context.getTypeSize(valueType);
-    uint64_t atomicSize = Context.getTypeSize(Ty);
-    if (valueSize != atomicSize) {
-      assert(valueSize < atomicSize);
-      llvm::Type *elts[] = {
-        ResultType,
-        llvm::ArrayType::get(CGM.Int8Ty, (atomicSize - valueSize) / 8)
-      };
+    uint64_t ValueSize = Context.getTypeSize(ValueType);
+    uint64_t AtomicSize = Context.getTypeSize(Ty);
+    if (ValueSize != AtomicSize) {
+      assert(ValueSize < AtomicSize);
+      llvm::Type *Elts[] = {
+          ResultType,
+          llvm::ArrayType::get(CGM.Int8Ty, (AtomicSize - ValueSize) / 8)};
       ResultType =
-          llvm::StructType::get(getLLVMContext(), llvm::ArrayRef(elts));
+          llvm::StructType::get(getLLVMContext(), llvm::ArrayRef(Elts));
     }
     break;
   }
-  case Type::Pipe: {
+  case Type::Pipe:
     ResultType = CGM.getOpenCLRuntime().getPipeType(cast<PipeType>(Ty));
     break;
-  }
   case Type::BitInt: {
     const auto &EIT = cast<BitIntType>(Ty);
     ResultType = llvm::Type::getIntNTy(getLLVMContext(), EIT->getNumBits());
@@ -808,70 +771,54 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   return ResultType;
 }
 
-bool CodeGenModule::isPaddedAtomicType(QualType type) {
-  return isPaddedAtomicType(type->castAs<AtomicType>());
+bool CodeGenModule::isPaddedAtomicType(QualType Type) {
+  return isPaddedAtomicType(Type->castAs<AtomicType>());
 }
 
-bool CodeGenModule::isPaddedAtomicType(const AtomicType *type) {
-  return Context.getTypeSize(type) != Context.getTypeSize(type->getValueType());
+bool CodeGenModule::isPaddedAtomicType(const AtomicType *Type) {
+  return Context.getTypeSize(Type) != Context.getTypeSize(Type->getValueType());
 }
 
-/// ConvertRecordDeclType - Lay out a tagged decl type like struct or union.
 llvm::StructType *CodeGenTypes::ConvertRecordDeclType(const RecordDecl *RD) {
-  // TagDecl's are not necessarily unique, instead use the (clang)
-  // type connected to the decl.
   const Type *Key = Context.getCanonicalTagType(RD).getTypePtr();
-
   llvm::StructType *&Entry = RecordDeclTypes[Key];
 
-  // If we don't have a StructType at all yet, create the forward declaration.
   if (!Entry) {
     Entry = llvm::StructType::create(getLLVMContext());
     addRecordTypeName(RD, Entry, "");
   }
   llvm::StructType *Ty = Entry;
 
-  // If this is still a forward declaration, or the LLVM type is already
-  // complete, there's nothing more to do.
   RD = RD->getDefinition();
   if (!RD || !RD->isCompleteDefinition() || !Ty->isOpaque())
     return Ty;
 
-  // Force conversion of non-virtual base classes recursively.
   if (const CXXRecordDecl *CRD = dyn_cast<CXXRecordDecl>(RD)) {
     for (const auto &I : CRD->bases()) {
-      if (I.isVirtual()) continue;
+      if (I.isVirtual())
+        continue;
       ConvertRecordDeclType(I.getType()->castAsRecordDecl());
     }
   }
 
-  // Layout fields.
   std::unique_ptr<CGRecordLayout> Layout = ComputeRecordLayout(RD, Ty);
   CGRecordLayouts[Key] = std::move(Layout);
 
-  // If this struct blocked a FunctionType conversion, then recompute whatever
-  // was derived from that.
-  // FIXME: This is hugely overconservative.
   if (SkippedLayout)
     TypeCache.clear();
 
   return Ty;
 }
 
-/// getCGRecordLayout - Return record layout info for the given record decl.
-const CGRecordLayout &
-CodeGenTypes::getCGRecordLayout(const RecordDecl *RD) {
+const CGRecordLayout &CodeGenTypes::getCGRecordLayout(const RecordDecl *RD) {
   const Type *Key = Context.getCanonicalTagType(RD).getTypePtr();
 
   auto I = CGRecordLayouts.find(Key);
   if (I != CGRecordLayouts.end())
     return *I->second;
-  // Compute the type information.
   ConvertRecordDeclType(RD);
 
-  // Now try again.
   I = CGRecordLayouts.find(Key);
-
   assert(I != CGRecordLayouts.end() &&
          "Unable to find record layout information for type");
   return *I->second;
@@ -897,20 +844,15 @@ bool CodeGenTypes::isZeroInitializable(QualType T) {
     T = Context.getBaseElementType(T);
   }
 
-  // Records are non-zero-initializable if they contain any
-  // non-zero-initializable subobjects.
   if (const auto *RD = T->getAsRecordDecl())
     return isZeroInitializable(RD);
 
-  // We have to ask the ABI about member pointers.
   if (const MemberPointerType *MPT = T->getAs<MemberPointerType>())
     return getCXXABI().isZeroInitializable(MPT);
 
-  // HLSL Inline SPIR-V types are non-zero-initializable.
   if (T->getAs<HLSLInlineSpirvType>())
     return false;
 
-  // Everything else is okay.
   return true;
 }
 
@@ -919,11 +861,21 @@ bool CodeGenTypes::isZeroInitializable(const RecordDecl *RD) {
 }
 
 unsigned CodeGenTypes::getTargetAddressSpace(QualType T) const {
-  // Return the address space for the type. If the type is a
-  // function type without an address space qualifier, the
-  // program address space is used. Otherwise, the target picks
-  // the best address space based on the type information
-  return T->isFunctionType() && !T.hasAddressSpace()
-             ? getDataLayout().getProgramAddressSpace()
-             : getContext().getTargetAddressSpace(T.getAddressSpace());
+  unsigned AS = T->isFunctionType() && !T.hasAddressSpace()
+                    ? getDataLayout().getProgramAddressSpace()
+                    : getContext().getTargetAddressSpace(T.getAddressSpace());
+
+  // Older serialized ASTs and clients may still put the IA-16 data-space
+  // spellings on a function type. Keep code generation defensive while Sema
+  // canonicalizes new source to AS5 (near code) and AS6 (far code).
+  if (T->isFunctionType() &&
+      getContext().getTargetInfo().getTriple().getArch() ==
+          llvm::Triple::ia16) {
+    if (AS == 2)
+      return 5;
+    if (AS == 3)
+      return 6;
+  }
+
+  return AS;
 }
