@@ -1,0 +1,175 @@
+name: Classic Mac 68K reference SDK
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-sdk-reference.yml'
+      - 'clang/**'
+      - 'llvm/lib/Target/M68k/**'
+      - 'llvm/utils/mac68k/api/**'
+      - 'llvm/utils/mac68k/mac68k_import.py'
+      - 'llvm/utils/mac68k/mac68k_sdk.py'
+      - 'llvm/utils/mac68k/llvm-mac68k-import'
+      - 'llvm/utils/mac68k/llvm-mac68k-sdk'
+      - 'llvm/utils/mac68k/tests/test_api_import.py'
+      - 'llvm/utils/mac68k/tests/test_sdk_import.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac68k-reference-sdk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UNIVERSAL_INTERFACES_REVISION: 328d38f2b72b2d4ceda30170eea32ca6b9de218a
+
+jobs:
+  import-generate-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out LLVM toolchain
+        uses: actions/checkout@v4
+
+      - name: Check out pinned Universal Interfaces
+        uses: actions/checkout@v4
+        with:
+          repository: elliotnunn/UniversalInterfaces
+          ref: ${{ env.UNIVERSAL_INTERFACES_REVISION }}
+          path: universal-interfaces
+          fetch-depth: 1
+
+      - name: Verify reference source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual=$(git -C universal-interfaces rev-parse HEAD)
+          test "$actual" = "$UNIVERSAL_INTERFACES_REVISION"
+          test -d universal-interfaces/2.2/Interfaces/CIncludes
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Build M68k-capable Clang
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=M68k \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_BUILD_TOOLS=ON
+          ninja -C build clang
+          build/bin/clang --target=m68k-apple-classic -dM -E -x c /dev/null \
+            | grep -q '__MACOS_CLASSIC__'
+
+      - name: Run importer and whole-SDK unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 llvm/utils/mac68k/tests/test_api_import.py
+          python3 llvm/utils/mac68k/tests/test_sdk_import.py
+          python3 -m py_compile \
+            llvm/utils/mac68k/api/mac68k_importer/*.py \
+            llvm/utils/mac68k/mac68k_import.py \
+            llvm/utils/mac68k/mac68k_sdk.py
+
+      - name: Import and generate every release profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 llvm/utils/mac68k/llvm-mac68k-sdk matrix \
+            --clang "$GITHUB_WORKSPACE/build/bin/clang" \
+            --sdk-root "$GITHUB_WORKSPACE/universal-interfaces/2.2/Interfaces/CIncludes" \
+            --scope "$GITHUB_WORKSPACE/llvm/utils/mac68k/api/sdk-scope.json" \
+            --allow-errors \
+            -j "$(nproc)" \
+            -o "$GITHUB_WORKSPACE/mac68k-reference-sdk"
+
+      - name: Validate complete output set
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/mac68k-reference-sdk"
+          test -s "$root/matrix.json"
+          test -s "$root/PROFILE_MATRIX.md"
+          for profile in system6-m68000 system7-m68000 system7-m68020; do
+            test -s "$root/$profile/build.json"
+            test -s "$root/$profile/imported/sdk.json"
+            test -s "$root/$profile/imported/SDK_COVERAGE.md"
+            test -s "$root/$profile/generated/generation.json"
+            test -s "$root/$profile/generated/API_REFERENCE.md"
+            test -s "$root/$profile/generated/UNSUPPORTED.md"
+            test -s "$root/$profile/generated/runtime/toolbox_stubs.s"
+            test -s "$root/$profile/generated/include/MacToolbox.h"
+          done
+
+      - name: Write machine-readable reference audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          root = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'mac68k-reference-sdk'
+          matrix = json.loads((root / 'matrix.json').read_text(encoding='utf-8'))
+          profiles = []
+          for row in matrix['profiles']:
+              profile = row['profile']
+              build = json.loads((root / profile / 'build.json').read_text(encoding='utf-8'))
+              generation = build.get('generation') or {}
+              profiles.append({
+                  'profile': profile,
+                  'status': build['status'],
+                  'source_aggregate_sha256': build['source_aggregate_sha256'],
+                  'coverage': build['coverage'],
+                  'generated_headers': generation.get('headers', 0),
+                  'generated_bridges': generation.get('bridges', {}).get('generated', 0),
+                  'unsupported': generation.get('unsupported', 0),
+              })
+          audit = {
+              'format': 'llvm-mac68k-reference-sdk-audit',
+              'version': 1,
+              'llvm_commit': os.environ['GITHUB_SHA'],
+              'universal_interfaces_repository': 'elliotnunn/UniversalInterfaces',
+              'universal_interfaces_revision': os.environ['UNIVERSAL_INTERFACES_REVISION'],
+              'profiles': profiles,
+          }
+          (root / 'reference-audit.json').write_text(
+              json.dumps(audit, indent=2, sort_keys=True) + '\n',
+              encoding='utf-8',
+              newline='\n',
+          )
+          PY
+
+      - name: Publish coverage in the job summary
+        shell: bash
+        run: |
+          {
+            echo '# Classic Macintosh reference SDK audit'
+            echo
+            echo "LLVM commit: \`$GITHUB_SHA\`"
+            echo
+            echo "Universal Interfaces: \`$UNIVERSAL_INTERFACES_REVISION\`"
+            echo
+            cat mac68k-reference-sdk/PROFILE_MATRIX.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload complete semantic and generated SDK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac68k-reference-sdk-${{ github.sha }}
+          path: mac68k-reference-sdk/
+          if-no-files-found: error
+          compression-level: 9
+          retention-days: 30
