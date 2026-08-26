@@ -1,0 +1,118 @@
+name: IA-16 dogfood unblock
+
+on:
+  push:
+    branches:
+      - feature/ia16-dogfood-unblock-42
+    paths:
+      - '.github/workflows/ia16-dogfood-unblock.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-dogfood-unblock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-42
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Apply the deterministic source transformation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile utils/ia16/apply_dogfood_unblock.py
+          python3 utils/ia16/apply_dogfood_unblock.py
+          git diff --check
+          git diff --stat
+
+      - name: Configure focused assertions build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llvm -B build-ia16-dogfood -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            2>&1 | tee ia16-dogfood-configure.log
+
+      - name: Build affected tools
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-ia16-dogfood --parallel 4 --target \
+            clang llc llvm-mc llvm-objdump llvm-readobj ld.lld FileCheck \
+            2>&1 | tee ia16-dogfood-build.log
+
+      - name: Run focused IA-16 frontend and backend tests
+        shell: bash
+        run: |
+          set -o pipefail
+          build-ia16-dogfood/bin/llvm-lit -sv \
+            llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
+            llvm/test/CodeGen/X86/ia16/far-pointers.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/CodeGen/X86/ia16 \
+            clang/test/CodeGen/X86/ia16-basic-intrin.c \
+            clang/test/CodeGen/X86/ia16-system-intrin.c \
+            clang/test/CodeGen/X86/ia16-system-intrin-compat.c \
+            clang/test/CodeGen/X86/ia16-mmintrin.c \
+            clang/test/CodeGen/X86/ia16-mmx-call-abi.c \
+            clang/test/CodeGen/X86/ia16-mmx-target-attribute.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/ia16-program-address-space.c \
+            2>&1 | tee ia16-dogfood-lit.log
+
+      - name: Exercise all supported memory models
+        shell: bash
+        run: |
+          set -euo pipefail
+          for model in tiny small medium compact large; do
+            build-ia16-dogfood/bin/llc \
+              -mtriple=ia16-none-elf -mabi="$model" -O2 \
+              llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
+              -o "far-call-$model.s"
+            build-ia16-dogfood/bin/llvm-mc \
+              -triple=ia16-none-elf -mcpu=8086 -filetype=obj \
+              "far-call-$model.s" -o "far-call-$model.o"
+          done 2>&1 | tee ia16-dogfood-models.log
+
+      - name: Commit the validated source slice
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f \
+            .github/workflows/ia16-dogfood-unblock.yml \
+            utils/ia16/apply_dogfood_unblock.py
+          rm -rf utils/ia16/__pycache__
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'fix(ia16): unblock far-call and system-intrinsic dogfooding [skip ci]'
+          git push origin HEAD:feature/ia16-dogfood-unblock-42
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-dogfood-unblock-${{ github.run_id }}
+          path: |
+            ia16-dogfood-configure.log
+            ia16-dogfood-build.log
+            ia16-dogfood-lit.log
+            ia16-dogfood-models.log
+            far-call-*.s
+          if-no-files-found: ignore
+          retention-days: 5
