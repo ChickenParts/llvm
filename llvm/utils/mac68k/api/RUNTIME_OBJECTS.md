@@ -11,8 +11,8 @@ are true:
 
 1. the active SDK profile imported a public variable with the configured name;
 2. its normalized type matches one of the configured accepted types;
-3. the object size, alignment, section, storage class, and visibility pass
-   generator validation.
+3. the imported type resolves to the configured size and alignment;
+4. the section, storage class, and visibility pass generator validation.
 
 A mismatch is reported in `UNSUPPORTED.md`; the generator never guesses a size
 or silently emits storage for an unfamiliar declaration.
