@@ -1,8 +1,9 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_sdk_import.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_sdk_build.py
 # RUN: %python %S/../../../utils/mac68k/llvm-mac68k-sdk --help \
 # RUN:   | FileCheck --check-prefix=HELP %s
 # RUN: %python %S/../../../utils/mac68k/mac68k_sdk.py --help \
 # RUN:   | FileCheck --check-prefix=HELP %s
 
 # HELP: usage: llvm-mac68k-sdk
-# HELP: {import,validate,coverage,generate}
+# HELP: {import,build,matrix,validate,coverage,generate}
