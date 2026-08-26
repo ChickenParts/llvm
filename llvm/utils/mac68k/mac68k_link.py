@@ -51,8 +51,10 @@ _BASE_PARSER = _parser
 _BASE_PACKAGE = _package
 _BASE_RUN = _run
 _BASE_COMPILE_RUNTIME = _compile_runtime
+_BASE_RUNTIME_OBJECTS = _runtime_objects
 _BASE_MAIN = main
 _RESOURCE_SOURCES: list[pathlib.Path] = []
+_SDK_ROOT: pathlib.Path | None = None
 
 _RUNTIME_FILES = tuple(
     dict.fromkeys(
@@ -76,7 +78,12 @@ _PREBUILT_RUNTIME_OBJECTS = (
     "softfloat.o",
     "softdouble.o",
 )
-_FRONTEND_VALUE_OPTIONS.add("--mac68k-input-resource-source")
+_FRONTEND_VALUE_OPTIONS.update(
+    {
+        "--mac68k-input-resource-source",
+        "--mac68k-sdk-root",
+    }
+)
 
 
 class _ResourceSourceAction(argparse.Action):
@@ -96,7 +103,41 @@ class _ResourceSourceAction(argparse.Action):
         _RESOURCE_SOURCES.append(path)
 
 
+def _validate_sdk_root(value: str | pathlib.Path) -> pathlib.Path:
+    """Return a complete generated SDK root or raise a linker diagnostic."""
+
+    root = pathlib.Path(value).expanduser().resolve()
+    required = (
+        root / "include" / "MacToolbox.h",
+        root / "runtime" / "toolbox_stubs.s",
+    )
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise LinkError(
+            "incomplete generated classic Mac SDK: missing "
+            + ", ".join(missing)
+        )
+    return root
+
+
+class _SDKRootAction(argparse.Action):
+    """Validate and record the generated SDK overlay selected by the caller."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: pathlib.Path,
+        option_string: str | None = None,
+    ) -> None:
+        global _SDK_ROOT
+        _SDK_ROOT = _validate_sdk_root(values)
+        setattr(namespace, self.dest, _SDK_ROOT)
+
+
 def _parser() -> argparse.ArgumentParser:
+    global _SDK_ROOT
+
     parser = _BASE_PARSER()
     parser.add_argument(
         "--mac68k-input-resource-source",
@@ -107,6 +148,23 @@ def _parser() -> argparse.ArgumentParser:
         help=(
             "compile and merge raw-data resource source from PATH; "
             "may be repeated"
+        ),
+    )
+
+    default_sdk: pathlib.Path | None = None
+    configured_sdk = os.environ.get("MAC68K_SDK_ROOT")
+    if configured_sdk:
+        default_sdk = _validate_sdk_root(configured_sdk)
+        _SDK_ROOT = default_sdk
+    parser.add_argument(
+        "--mac68k-sdk-root",
+        action=_SDKRootAction,
+        default=default_sdk,
+        type=pathlib.Path,
+        metavar="PATH",
+        help=(
+            "link generated Toolbox bridges from PATH/runtime and pair them "
+            "with headers from PATH/include"
         ),
     )
     return parser
@@ -148,14 +206,52 @@ def _compile_runtime(
     return [*outputs, *arithmetic]
 
 
+def _runtime_objects(
+    *,
+    clang: str,
+    runtime: pathlib.Path,
+    temporary: pathlib.Path,
+    echo: bool,
+) -> list[pathlib.Path]:
+    outputs = _BASE_RUNTIME_OBJECTS(
+        clang=clang,
+        runtime=runtime,
+        temporary=temporary,
+        echo=echo,
+    )
+    if _SDK_ROOT is None:
+        return outputs
+
+    source = _SDK_ROOT / "runtime" / "toolbox_stubs.s"
+    output = temporary / "mac68k-sdk-toolbox.o"
+    _run(
+        [
+            clang,
+            *_COMPILE_DEFAULTS,
+            "-c",
+            str(source),
+            "-o",
+            str(output),
+        ],
+        echo=echo,
+    )
+    return [*outputs, output]
+
+
 def _run(command: Sequence[str], *, echo: bool) -> None:
-    if _RESOURCE_SOURCES and any(
+    is_relocatable = any(
         argument in ("-r", "--relocatable")
         for argument in command[1:]
-    ):
+    )
+    if _RESOURCE_SOURCES and is_relocatable:
         raise LinkError(
             "--mac68k-input-resource-source is incompatible with "
             "relocatable links"
+        )
+    if _SDK_ROOT is not None and is_relocatable:
+        raise LinkError(
+            "--mac68k-sdk-root is a final-link option and is incompatible "
+            "with relocatable links"
         )
     _BASE_RUN(command, echo=echo)
 
@@ -212,11 +308,15 @@ def _package(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    global _SDK_ROOT
+
     _RESOURCE_SOURCES.clear()
+    _SDK_ROOT = None
     try:
         return _BASE_MAIN(argv)
     finally:
         _RESOURCE_SOURCES.clear()
+        _SDK_ROOT = None
 
 
 if __name__ == "__main__":
