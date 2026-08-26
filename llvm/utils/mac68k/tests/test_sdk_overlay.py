@@ -56,6 +56,10 @@ def make_sdk(root: pathlib.Path) -> pathlib.Path:
     (sdk / "runtime" / "toolbox_stubs.s").write_text(
         "\n", encoding="utf-8"
     )
+    (sdk / "generation.json").write_text(
+        '{"format":"llvm-mac68k-sdk-generation","version":1}\n',
+        encoding="utf-8",
+    )
     return sdk
 
 
@@ -108,6 +112,23 @@ class LinkOverlayTests(unittest.TestCase):
                 link.LinkError, "toolbox_stubs.s"
             ):
                 link._validate_sdk_root(sdk)
+
+    def test_rejects_unsupported_generation_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as directory_name:
+            root = pathlib.Path(directory_name)
+            sdk = make_sdk(root)
+            (sdk / "generation.json").write_text(
+                '{"format":"llvm-mac68k-sdk-generation","version":99}\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(
+                link.LinkError, "unsupported"
+            ):
+                link._validate_sdk_root(sdk)
+            with self.assertRaisesRegex(
+                wrapper.DriverError, "unsupported"
+            ):
+                wrapper._sdk_root(sdk)
 
     def test_runtime_objects_compile_generated_toolbox_stubs(self) -> None:
         with tempfile.TemporaryDirectory() as directory_name:
