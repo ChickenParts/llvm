@@ -23,7 +23,9 @@ SDK_FORMAT = "llvm-mac68k-sdk-import"
 SDK_VERSION = 1
 SDK_SCOPE_FORMAT = "llvm-mac68k-sdk-scope"
 SDK_SCOPE_VERSION = 1
-DECLARATION_CATEGORIES = ("typedefs", "records", "enums", "routines")
+DECLARATION_CATEGORIES = (
+    "typedefs", "records", "enums", "routines", "variables", "macros"
+)
 
 
 @dataclass(frozen=True)
@@ -213,7 +215,7 @@ def merge_header_documents(
 
         counts: dict[str, int] = {}
         for category in DECLARATION_CATEGORIES:
-            values = document["declarations"][category]
+            values = document["declarations"].get(category, [])
             counts[category] = len(values)
             for item in values:
                 name = item["name"]
@@ -458,16 +460,17 @@ def render_coverage(document: Mapping[str, Any]) -> str:
         "",
         "## Headers",
         "",
-        "| Header | Typedefs | Records | Enums | Routines | Errors | Warnings |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| Header | Typedefs | Records | Enums | Routines | Variables | Macros | Errors | Warnings |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for header in document["headers"]:
         counts = header["declarations"]
         diagnostics = header["diagnostics"]
         lines.append(
             f"| `{header['path']}` | {counts['typedefs']} | {counts['records']} | "
-            f"{counts['enums']} | {counts['routines']} | {diagnostics['errors']} | "
-            f"{diagnostics['warnings']} |"
+            f"{counts['enums']} | {counts['routines']} | "
+            f"{counts['variables']} | {counts['macros']} | "
+            f"{diagnostics['errors']} | {diagnostics['warnings']} |"
         )
     if document["failed_headers"]:
         lines += ["", "## Failed headers", ""]

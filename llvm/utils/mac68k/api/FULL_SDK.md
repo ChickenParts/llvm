@@ -15,10 +15,10 @@ headers/<historical path>.json
 ```
 
 The import retains only interface facts: normalized types, record layouts,
-enum values, calling conventions, register pragmas, inline instruction words,
-A-traps, selectors, availability profile, source identity, and hashes. It does
-not retain comments, formatting, declaration order, header guards, or helper
-macro implementation.
+enum values, active macros, public globals, record bitfields, calling
+conventions, register pragmas, inline instruction words, A-traps, selectors,
+availability profile, source identity, and hashes. It does not retain comments,
+formatting, declaration order, header guards, or inactive preprocessor branches.
 
 ## Import Universal Interfaces 2.2 in one command
 
@@ -66,8 +66,11 @@ generation.json
 Each historical header is a deterministic forwarding header into the complete
 semantic surface. Automatically bridgeable traps receive one assembly section
 per routine so normal `--gc-sections` links retain only APIs that an application
-uses. Declarations that need more ABI knowledge remain named and explained in
-`UNSUPPORTED.md`; nothing silently disappears.
+uses. Active object-like and function-like compatibility macros are reconstructed
+from the preprocessor profile after compiler and importer baseline macros are
+subtracted. Public globals are emitted with C linkage. Declarations that need
+more ABI knowledge remain named and explained in `UNSUPPORTED.md`; nothing
+silently disappears.
 
 ## Profile comparison
 
@@ -81,7 +84,7 @@ historical preprocessor machinery in generated headers.
 `SDK_COVERAGE.md` reports:
 
 - every requested and successfully imported header;
-- unique typedef, record, enum, and routine counts;
+- unique typedef, record, enum, routine, public-variable, and macro counts;
 - routine ABI kinds (`stack-trap`, `register-trap`, `inline-sequence`,
   `external`, and others);
 - failed headers and diagnostics;

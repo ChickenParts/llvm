@@ -22,7 +22,8 @@ from mac68k_importer.sdk import (
     merge_header_documents,
     write_sdk_bundle,
 )
-from mac68k_importer.sdkgen import TypeResolver, generate_sdk, write_generated_sdk
+from mac68k_importer.sdkgen import TypeResolver
+from mac68k_importer.sdkgen_complete import generate_sdk, write_generated_sdk
 
 
 def import_document(
@@ -237,6 +238,7 @@ class SDKCLIIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             document = load_sdk_document(output)
+            generated_root = pathlib.Path(directory) / "generated"
             generate = subprocess.run(
                 [
                     sys.executable,
@@ -244,7 +246,7 @@ class SDKCLIIntegrationTests(unittest.TestCase):
                     "generate",
                     str(output),
                     "-o",
-                    str(pathlib.Path(directory) / "generated"),
+                    str(generated_root),
                 ],
                 text=True,
                 stdout=subprocess.PIPE,
@@ -252,12 +254,35 @@ class SDKCLIIntegrationTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(generate.returncode, 0, generate.stderr)
+            generated_header = (generated_root / "include/MacToolbox.h").read_text(
+                encoding="utf-8"
+            )
         self.assertGreaterEqual(document["coverage"]["imported_headers"], 2)
         routines = {
             item["name"] for item in document["declarations"]["routines"]
         }
         self.assertIn("NewPtr", routines)
         self.assertIn("ExtraTrap", routines)
+        variables = {
+            item["name"] for item in document["declarations"]["variables"]
+        }
+        self.assertIn("gExtraPointer", variables)
+        macros = {
+            item["name"]: item for item in document["declarations"]["macros"]
+        }
+        self.assertEqual(macros["kExtraInterfaceValue"]["replacement"], "0x1234")
+        self.assertTrue(macros["ExtraAlias"]["function_like"])
+        records = {
+            item["name"]: item for item in document["declarations"]["records"]
+        }
+        bitfields = {
+            field["name"]: field.get("bit_width")
+            for field in records["ExtraBitRecord"]["fields"]
+        }
+        self.assertEqual(bitfields, {"active": 1, "mode": 3, "reserved": 12})
+        self.assertIn("extern Ptr gExtraPointer;", generated_header)
+        self.assertIn("#define kExtraInterfaceValue 0x1234", generated_header)
+        self.assertIn("#define ExtraAlias(value) ExtraTrap(value)", generated_header)
         self.assertEqual(document["coverage"]["conflicts"], 0)
 
 

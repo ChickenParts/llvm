@@ -20,6 +20,7 @@ from .sdk import (
     render_coverage,
     write_sdk_bundle,
 )
+from .sdk_enrich import enrich_document
 from .sdkgen import generate_from_path
 
 
@@ -97,7 +98,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "import":
-            result = import_sdk(args, import_header)
+            def import_complete_header(local_args: argparse.Namespace):
+                return enrich_document(local_args, import_header(local_args))
+
+            result = import_sdk(args, import_complete_header)
             write_sdk_bundle(result, args.output.resolve())
             coverage = result.document["coverage"]
             print(
@@ -115,7 +119,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{coverage['declarations']['typedefs']} typedefs, "
                 f"{coverage['declarations']['records']} records, "
                 f"{coverage['declarations']['enums']} enums, "
-                f"{coverage['declarations']['routines']} routines"
+                f"{coverage['declarations']['routines']} routines, "
+                f"{coverage['declarations']['variables']} variables, "
+                f"{coverage['declarations']['macros']} macros"
             )
             return 0
         if args.command == "generate":
