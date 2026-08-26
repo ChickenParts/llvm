@@ -12,9 +12,9 @@ GeneratedSDK/
 │   └── historical forwarding headers
 ├── runtime/
 │   └── toolbox_stubs.s
-├── docs/
-├── metadata/
-└── unsupported/
+├── API_REFERENCE.md
+├── UNSUPPORTED.md
+└── generation.json
 ```
 
 A typical whole-SDK flow is:
@@ -54,9 +54,11 @@ export MAC68K_SDK_ROOT="$PWD/GeneratedSDK"
 mac68k-clang Application.c -o Application.bin
 ```
 
-The selected root must contain both `include/MacToolbox.h` and
-`runtime/toolbox_stubs.s`. An incomplete or stale output is rejected rather
-than silently compiling declarations without their ABI bridges.
+The selected root must contain `include/MacToolbox.h`,
+`runtime/toolbox_stubs.s`, and a version-1 `generation.json` with format
+`llvm-mac68k-sdk-generation`. An incomplete, malformed, or incompatible output
+is rejected rather than silently compiling declarations without matching ABI
+bridges.
 
 ## Use the native Clang target
 
@@ -87,9 +89,12 @@ finished resident application and is section-garbage-collected there.
 
 ## Reproducibility and provenance
 
-The generated metadata records the import profile, source identities, content
-hashes, normalized declarations, supported/unsupported decisions, and output
-hashes. Original comments, formatting, header guards, include topology, and
-helper-macro implementations are not emitted. Detailed behavioral guidance in
-generated docs cites the corresponding historical reference rather than
-copying its prose.
+The whole-SDK import document records the profile, source identities, content
+hashes, and normalized declarations. `generation.json` identifies that import,
+records declaration and bridge counts, and lists the deterministic generated
+outputs. `UNSUPPORTED.md` names every declaration that still needs a manual ABI
+rule; nothing is silently discarded.
+
+Original comments, formatting, header guards, include topology, and helper-macro
+implementations are not emitted. Detailed behavioral guidance in generated docs
+cites the corresponding historical reference rather than copying its prose.
