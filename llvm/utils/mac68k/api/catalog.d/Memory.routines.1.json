@@ -1,0 +1,151 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Memory",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "address": 304,
+        "inline_words": [
+          "0x2EB8",
+          "0x0130"
+        ],
+        "kind": "low-memory-read",
+        "width": "long"
+      },
+      "manager": "Memory Manager",
+      "name": "GetApplLimit",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Ptr",
+      "summary": "Returns the current application heap limit.",
+      "system_name": "GetApplLimit"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "address": 678,
+        "inline_words": [
+          "0x2EB8",
+          "0x02A6"
+        ],
+        "kind": "low-memory-read",
+        "width": "long"
+      },
+      "manager": "Memory Manager",
+      "name": "SystemZone",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "THz",
+      "summary": "Returns the system heap zone.",
+      "system_name": "SystemZone"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "address": 682,
+        "inline_words": [
+          "0x2EB8",
+          "0x02AA"
+        ],
+        "kind": "low-memory-read",
+        "width": "long"
+      },
+      "manager": "Memory Manager",
+      "name": "ApplicationZone",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "THz",
+      "summary": "Returns the application heap zone.",
+      "system_name": "ApplicationZone"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "address": 808,
+        "inline_words": [
+          "0x2EB8",
+          "0x0328"
+        ],
+        "kind": "low-memory-read",
+        "width": "long"
+      },
+      "manager": "Memory Manager",
+      "name": "GZSaveHnd",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Handle",
+      "summary": "Returns the handle most recently saved by the grow-zone mechanism.",
+      "system_name": "GZSaveHnd"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "address": 264,
+        "inline_words": [
+          "0x2EB8",
+          "0x0108"
+        ],
+        "kind": "low-memory-read",
+        "width": "long"
+      },
+      "manager": "Memory Manager",
+      "name": "TopMem",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Ptr",
+      "summary": "Returns the top of physical memory recorded by the system.",
+      "system_name": "TopMem"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "address": 544,
+        "inline_words": [
+          "0x3EB8",
+          "0x0220"
+        ],
+        "kind": "low-memory-read",
+        "width": "word"
+      },
+      "manager": "Memory Manager",
+      "name": "MemError",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "OSErr",
+      "summary": "Returns the most recent Memory Manager error.",
+      "system_name": "MemError"
+    }
+  ],
+  "schema_version": 1
+}

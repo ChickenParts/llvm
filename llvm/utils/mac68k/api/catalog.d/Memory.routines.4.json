@@ -1,0 +1,235 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Memory",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "D0",
+        "trap_words": [
+          "0xA025"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "GetHandleSize",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Size",
+      "summary": "Returns the logical size of a relocatable block.",
+      "system_name": "InlineGetHandleSize"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA029"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "HLock",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Locks a relocatable block so its data does not move.",
+      "system_name": "HLock"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA02A"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "HUnlock",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Unlocks a relocatable block.",
+      "system_name": "HUnlock"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA049"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "HPurge",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Marks a relocatable block purgeable.",
+      "system_name": "HPurge"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA04A"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "HNoPurge",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Marks a relocatable block nonpurgeable.",
+      "system_name": "HNoPurge"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA064"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "MoveHHi",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Moves a relocatable block as high as possible in its zone.",
+      "system_name": "MoveHHi"
+    }
+  ],
+  "schema_version": 1
+}
