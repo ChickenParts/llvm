@@ -1,4 +1,5 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_api_import.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_legacy_profiles.py
 # RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import print-prelude \
 # RUN:   | FileCheck --check-prefix=PRELUDE %s
 # RUN: %python %S/../../../utils/mac68k/mac68k_import.py print-prelude \
@@ -16,9 +17,11 @@
 # RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import compare \
 # RUN:   %t.json %t.json | FileCheck --check-prefix=COMPARE %s
 
+# PRELUDE: #define __CONDITIONALMACROS__ 1
+# PRELUDE: #define GENERATING68K 1
 # PRELUDE: #define ONEWORDINLINE(a)
 # PRELUDE: mac68k.inline:
-# PRELUDE: #define SIXWORDINLINE
+# PRELUDE: #define TWELVEWORDINLINE
 # VALIDATE: 5 typedefs
 # VALIDATE-SAME: 1 records
 # VALIDATE-SAME: 2 enums

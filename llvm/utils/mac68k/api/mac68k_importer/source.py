@@ -67,23 +67,139 @@ def predefine_arguments(profile: ImportProfile, overrides: Iterable[str]) -> lis
 
 def compatibility_prelude() -> str:
     """Return declarations-only macro shims used while parsing historical SDKs."""
-    return r'''#ifndef LLVM_MAC68K_IMPORT_PRELUDE
+    return r"""#ifndef LLVM_MAC68K_IMPORT_PRELUDE
 #define LLVM_MAC68K_IMPORT_PRELUDE 1
 
+/*
+ * Universal Interfaces 2.x ConditionalMacros.h emits MPW/compiler-specific
+ * inline syntax such as "= {0xAxxx}" that Clang cannot parse.  Mask that
+ * implementation and recreate its profile switches and inline declarations as
+ * semantic annotations.  Command-line/profile definitions win through the
+ * #ifndef guards below.
+ */
+#ifndef __CONDITIONALMACROS__
+#define __CONDITIONALMACROS__ 1
+#endif
+#ifndef UNIVERSAL_INTERFACES_VERSION
+#define UNIVERSAL_INTERFACES_VERSION 0x0214
+#endif
+
+#ifndef GENERATINGPOWERPC
+#define GENERATINGPOWERPC 0
+#endif
+#ifndef GENERATING68K
+#define GENERATING68K 1
+#endif
+#ifndef GENERATING68881
+#define GENERATING68881 0
+#endif
+#ifndef GENERATINGCFM
+#define GENERATINGCFM 0
+#endif
+#ifndef CFMSYSTEMCALLS
+#define CFMSYSTEMCALLS GENERATINGCFM
+#endif
+#ifndef SystemSevenFiveOrLater
+#define SystemSevenFiveOrLater 0
+#endif
+#ifndef SystemSevenOrLater
+#define SystemSevenOrLater 0
+#endif
+#ifndef SystemSixOrLater
+#define SystemSixOrLater 1
+#endif
+#ifndef OLDROUTINENAMES
+#define OLDROUTINENAMES 0
+#endif
+#ifndef OLDROUTINELOCATIONS
+#define OLDROUTINELOCATIONS 1
+#endif
+#ifndef CGLUESUPPORTED
+#define CGLUESUPPORTED 1
+#endif
+#ifndef USES68KINLINES
+#define USES68KINLINES GENERATING68K
+#endif
+#ifndef USESCODEFRAGMENTS
+#define USESCODEFRAGMENTS GENERATINGCFM
+#endif
+#ifndef USESROUTINEDESCRIPTORS
+#define USESROUTINEDESCRIPTORS GENERATINGCFM
+#endif
+
+#ifndef pascal
 #define pascal __attribute__((annotate("mac68k.callconv:pascal")))
+#endif
+#ifndef PASCAL
 #define PASCAL pascal
+#endif
+#ifndef EXTERN_API
 #define EXTERN_API(result) extern result
+#endif
+#ifndef EXTERN_API_C
 #define EXTERN_API_C(result) extern result
+#endif
+#ifndef EXTERN_API_STDCALL
 #define EXTERN_API_STDCALL(result) extern result
+#endif
+#ifndef CALLBACK_API
 #define CALLBACK_API(result, name) result (*name)
+#endif
+#ifndef CALLBACK_API_C
 #define CALLBACK_API_C(result, name) result (*name)
+#endif
+#ifndef CALLBACK_API_STDCALL
 #define CALLBACK_API_STDCALL(result, name) result (*name)
+#endif
+#ifndef CALLBACK_API_REGISTER68K
+#define CALLBACK_API_REGISTER68K(result, name) result (*name)
+#endif
+#ifndef STACK_UPP_TYPE
+#define STACK_UPP_TYPE(name) name
+#endif
+#ifndef REGISTER_UPP_TYPE
+#define REGISTER_UPP_TYPE(name) name
+#endif
+#ifndef TVECTOR_UPP_TYPE
+#define TVECTOR_UPP_TYPE(name) name
+#endif
+
+#ifndef ONEWORDINLINE
 #define ONEWORDINLINE(a) __attribute__((annotate("mac68k.inline:" #a)))
+#endif
+#ifndef TWOWORDINLINE
 #define TWOWORDINLINE(a, b) __attribute__((annotate("mac68k.inline:" #a "," #b)))
+#endif
+#ifndef THREEWORDINLINE
 #define THREEWORDINLINE(a, b, c) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c)))
+#endif
+#ifndef FOURWORDINLINE
 #define FOURWORDINLINE(a, b, c, d) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d)))
+#endif
+#ifndef FIVEWORDINLINE
 #define FIVEWORDINLINE(a, b, c, d, e) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e)))
+#endif
+#ifndef SIXWORDINLINE
 #define SIXWORDINLINE(a, b, c, d, e, f) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e "," #f)))
+#endif
+#ifndef SEVENWORDINLINE
+#define SEVENWORDINLINE(a, b, c, d, e, f, g) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e "," #f "," #g)))
+#endif
+#ifndef EIGHTWORDINLINE
+#define EIGHTWORDINLINE(a, b, c, d, e, f, g, h) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e "," #f "," #g "," #h)))
+#endif
+#ifndef NINEWORDINLINE
+#define NINEWORDINLINE(a, b, c, d, e, f, g, h, i) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e "," #f "," #g "," #h "," #i)))
+#endif
+#ifndef TENWORDINLINE
+#define TENWORDINLINE(a, b, c, d, e, f, g, h, i, j) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e "," #f "," #g "," #h "," #i "," #j)))
+#endif
+#ifndef ELEVENWORDINLINE
+#define ELEVENWORDINLINE(a, b, c, d, e, f, g, h, i, j, k) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e "," #f "," #g "," #h "," #i "," #j "," #k)))
+#endif
+#ifndef TWELVEWORDINLINE
+#define TWELVEWORDINLINE(a, b, c, d, e, f, g, h, i, j, k, l) __attribute__((annotate("mac68k.inline:" #a "," #b "," #c "," #d "," #e "," #f "," #g "," #h "," #i "," #j "," #k "," #l)))
+#endif
 
 #ifndef PRAGMA_ALIGN_SUPPORTED
 #define PRAGMA_ALIGN_SUPPORTED 0
@@ -106,21 +222,15 @@ def compatibility_prelude() -> str:
 #ifndef FUNCTION_PASCAL
 #define FUNCTION_PASCAL 1
 #endif
-#ifndef OLDROUTINENAMES
-#define OLDROUTINENAMES 0
-#endif
 #ifndef ACCESSOR_CALLS_ARE_FUNCTIONS
 #define ACCESSOR_CALLS_ARE_FUNCTIONS 0
 #endif
 #ifndef OPAQUE_TOOLBOX_STRUCTS
 #define OPAQUE_TOOLBOX_STRUCTS 0
 #endif
-#ifndef GENERATINGCFM
-#define GENERATINGCFM 0
-#endif
 
 #endif
-'''
+"""
 
 
 def parse_register_pragmas(
