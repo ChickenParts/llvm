@@ -1,0 +1,34 @@
+{
+  "format": "llvm-mac68k-api-catalog-extension",
+  "schema_version": 1,
+  "module_id": "Resources",
+  "generator": "llvm-mac68k-modulegen-v1",
+  "fragments": [
+    "Resources.types.json",
+    "Resources.routines.1.json",
+    "Resources.routines.2.json",
+    "Resources.routines.3.json",
+    "Resources.routines.4.json"
+  ],
+  "outputs": {
+    "header": "include/Resources.h",
+    "documentation": "api/generated/Resources.md",
+    "abi_manifest": "api/generated/Resources.abi.json"
+  },
+  "references": {
+    "inside-macintosh-resource-manager": {
+      "title": "Inside Macintosh: More Macintosh Toolbox Essentials",
+      "edition": "1993 edition",
+      "publisher": "Apple Computer, Inc.",
+      "locator": "Resource Manager chapters",
+      "note": "Behavioral reference for resource maps, search order, attributes, and handle ownership."
+    },
+    "universal-interfaces-2.2-resources": {
+      "title": "Universal Interfaces 2.2: Resources.h",
+      "edition": "Universal Interfaces 2.2",
+      "publisher": "Apple Computer, Inc.",
+      "locator": "2.2/Interfaces/CIncludes/Resources.h at revision 328d38f2b72b2d4ceda30170eea32ca6b9de218a",
+      "note": "Interface reference used for names, signatures, constants, and inline trap words."
+    }
+  }
+}

@@ -1,0 +1,311 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Resources",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA9A7"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "SetResAttrs",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        },
+        {
+          "name": "attrs",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "ResAttributes"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Changes the in-memory attributes of a resource.",
+      "system_name": "SetResAttrs"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA9AA"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "ChangedResource",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Marks a resource as changed so an update writes it.",
+      "system_name": "ChangedResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA9AD"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "RemoveResource",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Removes a resource entry from its resource map.",
+      "system_name": "RemoveResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA999"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "UpdateResFile",
+      "parameters": [
+        {
+          "name": "refNum",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "ResFileRefNum"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Writes changed resources and map information to a resource file.",
+      "system_name": "UpdateResFile"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA9B0"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "WriteResource",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Writes one changed resource to disk.",
+      "system_name": "WriteResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "long"
+        },
+        "trap_words": [
+          "0xA9A5"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "GetResourceSizeOnDisk",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "Size",
+      "summary": "Returns the resource data size stored in its resource file.",
+      "system_name": "GetResourceSizeOnDisk"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "long"
+        },
+        "trap_words": [
+          "0xA821"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "GetMaxResourceSize",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "Size",
+      "summary": "Returns the largest size to which a resource can grow in place.",
+      "system_name": "GetMaxResourceSize"
+    }
+  ],
+  "schema_version": 1
+}

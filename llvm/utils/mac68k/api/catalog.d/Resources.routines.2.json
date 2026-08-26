@@ -1,0 +1,303 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Resources",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA99E"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "CountTypes",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "SInt16",
+      "summary": "Counts resource types visible through the current resource chain.",
+      "system_name": "CountTypes"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA99C"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "CountResources",
+      "parameters": [
+        {
+          "name": "theType",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ResType"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "SInt16",
+      "summary": "Counts resources of a type visible through the current resource chain.",
+      "system_name": "CountResources"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "long"
+        },
+        "trap_words": [
+          "0xA99D"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "GetIndResource",
+      "parameters": [
+        {
+          "name": "theType",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ResType"
+        },
+        {
+          "name": "index",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "SInt16"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "Handle",
+      "summary": "Returns a resource by one-based index within a type.",
+      "system_name": "GetIndResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "long"
+        },
+        "trap_words": [
+          "0xA9A0"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "GetResource",
+      "parameters": [
+        {
+          "name": "theType",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ResType"
+        },
+        {
+          "name": "theID",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "ResourceID"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "Handle",
+      "summary": "Finds a resource by type and ID through the current resource chain.",
+      "system_name": "GetResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "long"
+        },
+        "trap_words": [
+          "0xA81F"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "Get1Resource",
+      "parameters": [
+        {
+          "name": "theType",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ResType"
+        },
+        {
+          "name": "theID",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "word"
+          },
+          "type": "ResourceID"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "Handle",
+      "summary": "Finds a resource by type and ID only in the current resource file.",
+      "system_name": "Get1Resource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "long"
+        },
+        "trap_words": [
+          "0xA9A1"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "GetNamedResource",
+      "parameters": [
+        {
+          "name": "theType",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ResType"
+        },
+        {
+          "name": "name",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ConstStr255Param"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "Handle",
+      "summary": "Finds a named resource through the current resource chain.",
+      "system_name": "GetNamedResource"
+    }
+  ],
+  "schema_version": 1
+}

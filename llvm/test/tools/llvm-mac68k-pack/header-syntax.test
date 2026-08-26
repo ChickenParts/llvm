@@ -3,6 +3,9 @@
 // RUN:   --root %S/../../../utils/mac68k check
 // RUN: %python %S/../../../utils/mac68k/tests/test_api.py
 // RUN: %python %S/../../../utils/mac68k/tests/test_memory_catalog.py
+// RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
+// RUN:   --root %S/../../../utils/mac68k --module Resources check
+// RUN: %python %S/../../../utils/mac68k/tests/test_resource_catalog.py
 // RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
 // RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
 // RUN:   -fsyntax-only -x c \
@@ -27,6 +30,7 @@
 #include <MacSegments.h>
 #include <MacTraps.h>
 #include <Memory.h>
+#include <Resources.h>
 
 #ifndef __MACOS_CLASSIC__
 #error classic Macintosh target macro is missing
@@ -82,4 +86,18 @@ void exercise_headers(void) {
 
   (void)GetZone();
   (void)CompactMem(0);
+
+  SetResLoad((Boolean)1);
+  (void)CurResFile();
+  (void)ResError();
+  (void)CountTypes();
+  (void)CountResources((ResType)0x53545220u);
+  handle = GetResource((ResType)0x53545220u, (ResourceID)128);
+  if (handle != (Handle)0) {
+    LoadResource(handle);
+    (void)HomeResFile(handle);
+    (void)GetResAttrs(handle);
+    (void)GetResourceSizeOnDisk(handle);
+    ReleaseResource(handle);
+  }
 }

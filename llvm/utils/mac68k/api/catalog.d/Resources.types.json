@@ -1,0 +1,202 @@
+{
+  "format": "llvm-mac68k-api-module",
+  "schema_version": 1,
+  "module": {
+    "id": "Resources",
+    "header": "Resources.h",
+    "guard": "LLVM_UTILS_MAC68K_INCLUDE_RESOURCES_H",
+    "title": "Resource Manager",
+    "summary": "Exact-width compatibility types, constants, and Pascal stack-trap bridges for classic resource files and resource handles.",
+    "includes": [
+      "MacTypes.h"
+    ],
+    "references": [
+      "inside-macintosh-resource-manager",
+      "universal-interfaces-2.2-resources"
+    ],
+    "aliases": [
+      {
+        "name": "ResType",
+        "target": "OSType",
+        "size": 4,
+        "alignment": 2,
+        "semantic": "resource-type-code",
+        "summary": "Four-character resource type code."
+      },
+      {
+        "name": "ResFileRefNum",
+        "target": "SInt16",
+        "size": 2,
+        "alignment": 2,
+        "semantic": "resource-file-reference",
+        "summary": "Resource Manager file reference number."
+      },
+      {
+        "name": "ResourceID",
+        "target": "SInt16",
+        "size": 2,
+        "alignment": 2,
+        "semantic": "resource-id",
+        "summary": "Signed 16-bit resource identifier."
+      },
+      {
+        "name": "ResAttributes",
+        "target": "SInt16",
+        "size": 2,
+        "alignment": 2,
+        "semantic": "resource-attribute-bits",
+        "summary": "Resource or resource-map attribute bit set."
+      }
+    ],
+    "pointer_types": [],
+    "array_types": [],
+    "records": [],
+    "callbacks": [],
+    "constants": [
+      {
+        "name": "resSysHeap",
+        "type": "ResAttributes",
+        "value": 64,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Load a resource into the system heap."
+      },
+      {
+        "name": "resPurgeable",
+        "type": "ResAttributes",
+        "value": 32,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Mark a loaded resource purgeable."
+      },
+      {
+        "name": "resLocked",
+        "type": "ResAttributes",
+        "value": 16,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Load a resource locked."
+      },
+      {
+        "name": "resProtected",
+        "type": "ResAttributes",
+        "value": 8,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Protect a resource from modification."
+      },
+      {
+        "name": "resPreload",
+        "type": "ResAttributes",
+        "value": 4,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Load a resource when its resource file opens."
+      },
+      {
+        "name": "resChanged",
+        "type": "ResAttributes",
+        "value": 2,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Record that a resource changed in memory."
+      },
+      {
+        "name": "mapReadOnly",
+        "type": "ResAttributes",
+        "value": 128,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Resource map is read-only."
+      },
+      {
+        "name": "mapCompact",
+        "type": "ResAttributes",
+        "value": 64,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Resource file needs compaction."
+      },
+      {
+        "name": "mapChanged",
+        "type": "ResAttributes",
+        "value": 32,
+        "radix": 16,
+        "hex_width": 2,
+        "summary": "Resource map must be written at update time."
+      },
+      {
+        "name": "resSysRefBit",
+        "type": "SInt16",
+        "value": 7,
+        "summary": "Bit number selecting a system versus local resource reference."
+      },
+      {
+        "name": "resSysHeapBit",
+        "type": "SInt16",
+        "value": 6,
+        "summary": "Bit number for the system-heap resource attribute."
+      },
+      {
+        "name": "resPurgeableBit",
+        "type": "SInt16",
+        "value": 5,
+        "summary": "Bit number for the purgeable resource attribute."
+      },
+      {
+        "name": "resLockedBit",
+        "type": "SInt16",
+        "value": 4,
+        "summary": "Bit number for the locked resource attribute."
+      },
+      {
+        "name": "resProtectedBit",
+        "type": "SInt16",
+        "value": 3,
+        "summary": "Bit number for the protected resource attribute."
+      },
+      {
+        "name": "resPreloadBit",
+        "type": "SInt16",
+        "value": 2,
+        "summary": "Bit number for the preload resource attribute."
+      },
+      {
+        "name": "resChangedBit",
+        "type": "SInt16",
+        "value": 1,
+        "summary": "Bit number for the changed resource attribute."
+      },
+      {
+        "name": "mapReadOnlyBit",
+        "type": "SInt16",
+        "value": 7,
+        "summary": "Bit number for the read-only map attribute."
+      },
+      {
+        "name": "mapCompactBit",
+        "type": "SInt16",
+        "value": 6,
+        "summary": "Bit number for the compact-map attribute."
+      },
+      {
+        "name": "mapChangedBit",
+        "type": "SInt16",
+        "value": 5,
+        "summary": "Bit number for the changed-map attribute."
+      },
+      {
+        "name": "kResFileNotOpened",
+        "type": "ResFileRefNum",
+        "value": -1,
+        "summary": "Resource-file open failure result."
+      },
+      {
+        "name": "kSystemResFile",
+        "type": "ResFileRefNum",
+        "value": 0,
+        "summary": "Resource-file reference for the System file."
+      }
+    ]
+  }
+}
