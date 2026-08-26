@@ -1,0 +1,117 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "schema_version": 1,
+  "module_id": "Events",
+  "routines": [
+    {
+      "name": "GetKeys",
+      "system_name": "GetKeys",
+      "manager": "Event Manager",
+      "summary": "Copies the current keyboard state into a four-word KeyMap.",
+      "return_type": "void",
+      "parameters": [
+        {"name": "theKeys", "type": "KeyMapPtr", "passing": {"kind": "stack", "width": "long", "constraint": "a"}}
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "trap_words": ["0xA976"],
+        "callee_pops_arguments": true,
+        "clobbers": ["cc", "memory", "d0", "d1", "d2", "a0", "a1"]
+      },
+      "availability": {"minimum_system": "System 1.0"},
+      "references": ["inside-macintosh-event-manager", "universal-interfaces-2.2-events"]
+    },
+    {
+      "name": "KeyTranslate",
+      "system_name": "KeyTranslate",
+      "manager": "Event Manager",
+      "summary": "Translates a virtual-key code through a keyboard translation table and updates dead-key state.",
+      "return_type": "UInt32",
+      "parameters": [
+        {"name": "transData", "type": "ConstVoidPtr", "passing": {"kind": "stack", "width": "long", "constraint": "a"}},
+        {"name": "keycode", "type": "UInt16", "passing": {"kind": "stack", "width": "word", "constraint": "d"}},
+        {"name": "state", "type": "UInt32Ptr", "passing": {"kind": "stack", "width": "long", "constraint": "a"}}
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {"kind": "stack", "width": "long"},
+        "trap_words": ["0xA9C3"],
+        "callee_pops_arguments": true,
+        "clobbers": ["cc", "memory", "d0", "d1", "d2", "a0", "a1"]
+      },
+      "availability": {"minimum_system": "System 1.0"},
+      "references": ["inside-macintosh-event-manager", "universal-interfaces-2.2-events"]
+    },
+    {
+      "name": "TickCount",
+      "system_name": "TickCount",
+      "manager": "Event Manager",
+      "summary": "Returns the number of sixtieth-second ticks since system startup.",
+      "return_type": "UInt32",
+      "parameters": [],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {"kind": "stack", "width": "long"},
+        "trap_words": ["0xA975"],
+        "callee_pops_arguments": true,
+        "clobbers": ["cc", "memory", "d0", "d1", "d2", "a0", "a1"]
+      },
+      "availability": {"minimum_system": "System 1.0"},
+      "references": ["inside-macintosh-event-manager", "universal-interfaces-2.2-events"]
+    },
+    {
+      "name": "FlushEvents",
+      "system_name": "FlushEvents",
+      "manager": "Event Manager",
+      "summary": "Discards queued events selected by a mask until an event matching the stop mask is encountered.",
+      "return_type": "void",
+      "parameters": [
+        {"name": "whichMask", "type": "EventMask", "passing": {"kind": "stack", "width": "word", "constraint": "d"}},
+        {"name": "stopMask", "type": "EventMask", "passing": {"kind": "stack", "width": "word", "constraint": "d"}}
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "trap_words": ["0x201F", "0xA032"],
+        "callee_pops_arguments": true,
+        "clobbers": ["cc", "memory", "d0", "d1", "d2", "a0", "a1"]
+      },
+      "availability": {"minimum_system": "System 1.0"},
+      "references": ["inside-macintosh-event-manager", "universal-interfaces-2.2-events"]
+    },
+    {
+      "name": "SystemTask",
+      "system_name": "SystemTask",
+      "manager": "Event Manager",
+      "summary": "Gives desk accessories and other system software time to perform periodic work.",
+      "return_type": "void",
+      "parameters": [],
+      "bridge": {
+        "kind": "stack-trap",
+        "trap_words": ["0xA9B4"],
+        "callee_pops_arguments": true,
+        "clobbers": ["cc", "memory", "d0", "d1", "d2", "a0", "a1"]
+      },
+      "availability": {"minimum_system": "System 1.0"},
+      "references": ["inside-macintosh-event-manager", "universal-interfaces-2.2-events"]
+    },
+    {
+      "name": "SystemEvent",
+      "system_name": "SystemEvent",
+      "manager": "Event Manager",
+      "summary": "Lets system software handle an event before the application processes it.",
+      "return_type": "Boolean",
+      "parameters": [
+        {"name": "theEvent", "type": "ConstEventRecordPtr", "passing": {"kind": "stack", "width": "long", "constraint": "a"}}
+      ],
+      "bridge": {
+        "kind": "stack-trap",
+        "result": {"kind": "stack", "width": "word"},
+        "trap_words": ["0xA9B2"],
+        "callee_pops_arguments": true,
+        "clobbers": ["cc", "memory", "d0", "d1", "d2", "a0", "a1"]
+      },
+      "availability": {"minimum_system": "System 1.0"},
+      "references": ["inside-macintosh-event-manager", "universal-interfaces-2.2-events"]
+    }
+  ]
+}

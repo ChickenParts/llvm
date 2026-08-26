@@ -6,6 +6,12 @@
 // RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
 // RUN:   --root %S/../../../utils/mac68k --module Resources check
 // RUN: %python %S/../../../utils/mac68k/tests/test_resource_catalog.py
+// RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
+// RUN:   --root %S/../../../utils/mac68k --module Quickdraw check
+// RUN: %python %S/../../../utils/mac68k/tests/test_quickdraw_catalog.py
+// RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
+// RUN:   --root %S/../../../utils/mac68k --module Events check
+// RUN: %python %S/../../../utils/mac68k/tests/test_event_catalog.py
 // RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
 // RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
 // RUN:   -fsyntax-only -x c \
@@ -27,9 +33,11 @@
 // RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
 // RUN:   -c -x c++ %s -o %t-cxx.o
 
+#include <Events.h>
 #include <MacSegments.h>
 #include <MacTraps.h>
 #include <Memory.h>
+#include <Quickdraw.h>
 #include <Resources.h>
 
 #ifndef __MACOS_CLASSIC__
@@ -42,10 +50,16 @@
 static Point point;
 static Rect rectangle;
 static Str255 message;
+static BitMap bitmap;
+static Pattern pattern;
+static Region region;
+static EventRecord event;
+static KeyMap keys;
 
 pascal void PascalCallback(SInt16 word, SInt32 long_value, Ptr pointer);
 PASCAL void UppercasePascalCallback(UInt16 word, UInt32 long_value,
                                     ConstPtr pointer);
+FKEYProcPtr function_key_callback;
 
 #if defined(__cplusplus)
 extern "C" {
@@ -66,6 +80,9 @@ void exercise_headers(void) {
   rectangle.right = 10;
   rectangle.bottom = 10;
   message[0] = 0;
+  bitmap.bounds = rectangle;
+  pattern.pat[0] = 0xAA;
+  region.rgnBBox = rectangle;
   SysBeep(1);
   DebugStr(message);
 
@@ -100,4 +117,15 @@ void exercise_headers(void) {
     (void)GetResourceSizeOnDisk(handle);
     ReleaseResource(handle);
   }
+
+  (void)GetNextEvent(everyEvent, &event);
+  (void)WaitNextEvent(everyEvent, &event, 1, (RgnHandle)0);
+  (void)EventAvail(updateMask, &event);
+  GetMouse(&point);
+  GetKeys(keys);
+  (void)Button();
+  (void)TickCount();
+  SystemTask();
+  (void)SystemEvent(&event);
+  (void)function_key_callback;
 }

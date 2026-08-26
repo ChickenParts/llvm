@@ -1,0 +1,456 @@
+{
+  "format": "llvm-mac68k-api-module",
+  "schema_version": 1,
+  "module": {
+    "id": "Events",
+    "header": "Events.h",
+    "guard": "LLVM_UTILS_MAC68K_INCLUDE_EVENTS_H",
+    "title": "Event Manager",
+    "summary": "Exact-width event records, masks, modifier constants, callback types, and Pascal stack-trap bridges for the classic Macintosh application event loop.",
+    "includes": [
+      "Quickdraw.h"
+    ],
+    "references": [
+      "inside-macintosh-event-manager",
+      "universal-interfaces-2.2-events"
+    ],
+    "opaque_records": [],
+    "aliases": [
+      {
+        "name": "EventKind",
+        "target": "UInt16",
+        "size": 2,
+        "alignment": 2,
+        "semantic": "event-kind",
+        "summary": "Classic Event Manager event code."
+      },
+      {
+        "name": "EventMask",
+        "target": "UInt16",
+        "size": 2,
+        "alignment": 2,
+        "semantic": "event-mask",
+        "summary": "Bit mask selecting classes of events."
+      },
+      {
+        "name": "EventModifiers",
+        "target": "UInt16",
+        "size": 2,
+        "alignment": 2,
+        "semantic": "event-modifiers",
+        "summary": "Keyboard, mouse-button, and activation modifier bits attached to an event."
+      },
+      {
+        "name": "FKEYUPP",
+        "target": "FKEYProcPtr",
+        "size": 4,
+        "alignment": 2,
+        "semantic": "non-cfm-fkey-procedure",
+        "summary": "Non-CFM 68K function-key procedure pointer."
+      }
+    ],
+    "pointer_types": [
+      {
+        "name": "EventRecordPtr",
+        "pointee": "EventRecord",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "event-record-pointer",
+        "summary": "Writable pointer to an EventRecord."
+      },
+      {
+        "name": "ConstEventRecordPtr",
+        "pointee": "EventRecord",
+        "const_pointee": true,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "const-event-record-pointer",
+        "summary": "Read-only pointer to an EventRecord."
+      },
+      {
+        "name": "KeyMapPtr",
+        "pointee": "UInt32",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "key-map-pointer",
+        "summary": "Pointer to the first word of a four-word keyboard bitmap."
+      },
+      {
+        "name": "ConstVoidPtr",
+        "pointee": "void",
+        "const_pointee": true,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "const-untyped-pointer",
+        "summary": "Read-only untyped pointer used by keyboard translation tables."
+      },
+      {
+        "name": "UInt32Ptr",
+        "pointee": "UInt32",
+        "const_pointee": false,
+        "size": 4,
+        "alignment": 2,
+        "semantic": "uint32-pointer",
+        "summary": "Writable pointer to a 32-bit Event Manager state value."
+      }
+    ],
+    "array_types": [
+      {
+        "name": "KeyMap",
+        "element": "UInt32",
+        "count": 4,
+        "size": 16,
+        "alignment": 2,
+        "semantic": "keyboard-bitmap",
+        "summary": "128-bit bitmap containing the current state of all virtual keys."
+      }
+    ],
+    "records": [
+      {
+        "name": "EventRecord",
+        "size": 16,
+        "alignment": 2,
+        "summary": "Classic Event Manager record containing the event kind, message, timestamp, location, and modifiers.",
+        "fields": [
+          {
+            "name": "what",
+            "type": "EventKind",
+            "offset": 0
+          },
+          {
+            "name": "message",
+            "type": "UInt32",
+            "offset": 2
+          },
+          {
+            "name": "when",
+            "type": "UInt32",
+            "offset": 6
+          },
+          {
+            "name": "where",
+            "type": "Point",
+            "offset": 10
+          },
+          {
+            "name": "modifiers",
+            "type": "EventModifiers",
+            "offset": 14
+          }
+        ]
+      }
+    ],
+    "callbacks": [
+      {
+        "name": "FKEYProcPtr",
+        "return_type": "void",
+        "parameters": [],
+        "calling_convention": "pascal",
+        "size": 4,
+        "alignment": 2,
+        "semantic": "function-key-callback",
+        "summary": "Pascal callback used by classic function-key resources."
+      }
+    ],
+    "constants": [
+      {
+        "name": "nullEvent",
+        "type": "EventKind",
+        "value": 0,
+        "summary": "No event is available."
+      },
+      {
+        "name": "mouseDown",
+        "type": "EventKind",
+        "value": 1,
+        "summary": "Mouse button press event."
+      },
+      {
+        "name": "mouseUp",
+        "type": "EventKind",
+        "value": 2,
+        "summary": "Mouse button release event."
+      },
+      {
+        "name": "keyDown",
+        "type": "EventKind",
+        "value": 3,
+        "summary": "Key press event."
+      },
+      {
+        "name": "keyUp",
+        "type": "EventKind",
+        "value": 4,
+        "summary": "Key release event."
+      },
+      {
+        "name": "autoKey",
+        "type": "EventKind",
+        "value": 5,
+        "summary": "Repeated-key event."
+      },
+      {
+        "name": "updateEvt",
+        "type": "EventKind",
+        "value": 6,
+        "summary": "Window update event."
+      },
+      {
+        "name": "diskEvt",
+        "type": "EventKind",
+        "value": 7,
+        "summary": "Disk insertion event."
+      },
+      {
+        "name": "activateEvt",
+        "type": "EventKind",
+        "value": 8,
+        "summary": "Window activation event."
+      },
+      {
+        "name": "osEvt",
+        "type": "EventKind",
+        "value": 15,
+        "summary": "Operating-system event."
+      },
+      {
+        "name": "kHighLevelEvent",
+        "type": "EventKind",
+        "value": 23,
+        "summary": "High-level event, including Apple events."
+      },
+      {
+        "name": "mDownMask",
+        "type": "EventMask",
+        "value": 2,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select mouse-button press events."
+      },
+      {
+        "name": "mUpMask",
+        "type": "EventMask",
+        "value": 4,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select mouse-button release events."
+      },
+      {
+        "name": "keyDownMask",
+        "type": "EventMask",
+        "value": 8,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select key press events."
+      },
+      {
+        "name": "keyUpMask",
+        "type": "EventMask",
+        "value": 16,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select key release events."
+      },
+      {
+        "name": "autoKeyMask",
+        "type": "EventMask",
+        "value": 32,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select repeated-key events."
+      },
+      {
+        "name": "updateMask",
+        "type": "EventMask",
+        "value": 64,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select window update events."
+      },
+      {
+        "name": "diskMask",
+        "type": "EventMask",
+        "value": 128,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select disk insertion events."
+      },
+      {
+        "name": "activMask",
+        "type": "EventMask",
+        "value": 256,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select window activation events."
+      },
+      {
+        "name": "highLevelEventMask",
+        "type": "EventMask",
+        "value": 1024,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select high-level events."
+      },
+      {
+        "name": "osMask",
+        "type": "EventMask",
+        "value": 32768,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select operating-system events."
+      },
+      {
+        "name": "everyEvent",
+        "type": "EventMask",
+        "value": 65535,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Select every classic event class."
+      },
+      {
+        "name": "charCodeMask",
+        "type": "UInt32",
+        "value": 255,
+        "radix": 16,
+        "hex_width": 8,
+        "suffix": "UL",
+        "summary": "Mask selecting the character code in a key-event message."
+      },
+      {
+        "name": "keyCodeMask",
+        "type": "UInt32",
+        "value": 65280,
+        "radix": 16,
+        "hex_width": 8,
+        "suffix": "UL",
+        "summary": "Mask selecting the virtual-key code in a key-event message."
+      },
+      {
+        "name": "adbAddrMask",
+        "type": "UInt32",
+        "value": 16711680,
+        "radix": 16,
+        "hex_width": 8,
+        "suffix": "UL",
+        "summary": "Mask selecting the ADB address in an event message."
+      },
+      {
+        "name": "osEvtMessageMask",
+        "type": "UInt32",
+        "value": 4278190080,
+        "radix": 16,
+        "hex_width": 8,
+        "suffix": "UL",
+        "summary": "Mask selecting the operating-system event subtype."
+      },
+      {
+        "name": "mouseMovedMessage",
+        "type": "UInt16",
+        "value": 250,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Operating-system message code for mouse movement."
+      },
+      {
+        "name": "suspendResumeMessage",
+        "type": "UInt16",
+        "value": 1,
+        "summary": "Operating-system message code for suspend and resume."
+      },
+      {
+        "name": "resumeFlag",
+        "type": "UInt16",
+        "value": 1,
+        "summary": "Message flag distinguishing resume from suspend."
+      },
+      {
+        "name": "convertClipboardFlag",
+        "type": "UInt16",
+        "value": 2,
+        "summary": "Resume-message flag indicating clipboard conversion."
+      },
+      {
+        "name": "activeFlag",
+        "type": "EventModifiers",
+        "value": 1,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Activation-state modifier."
+      },
+      {
+        "name": "btnState",
+        "type": "EventModifiers",
+        "value": 128,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Mouse-button state modifier."
+      },
+      {
+        "name": "cmdKey",
+        "type": "EventModifiers",
+        "value": 256,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Command-key modifier."
+      },
+      {
+        "name": "shiftKey",
+        "type": "EventModifiers",
+        "value": 512,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Shift-key modifier."
+      },
+      {
+        "name": "alphaLock",
+        "type": "EventModifiers",
+        "value": 1024,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Caps Lock modifier."
+      },
+      {
+        "name": "optionKey",
+        "type": "EventModifiers",
+        "value": 2048,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Option-key modifier."
+      },
+      {
+        "name": "controlKey",
+        "type": "EventModifiers",
+        "value": 4096,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Control-key modifier."
+      },
+      {
+        "name": "rightShiftKey",
+        "type": "EventModifiers",
+        "value": 8192,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Right Shift modifier."
+      },
+      {
+        "name": "rightOptionKey",
+        "type": "EventModifiers",
+        "value": 16384,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Right Option modifier."
+      },
+      {
+        "name": "rightControlKey",
+        "type": "EventModifiers",
+        "value": 32768,
+        "radix": 16,
+        "hex_width": 4,
+        "summary": "Right Control modifier."
+      }
+    ]
+  }
+}
