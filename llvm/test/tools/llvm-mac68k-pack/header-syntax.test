@@ -2,6 +2,7 @@
 // RUN: %python %S/../../../utils/mac68k/mac68k_api.py \
 // RUN:   --root %S/../../../utils/mac68k check
 // RUN: %python %S/../../../utils/mac68k/tests/test_api.py
+// RUN: %python %S/../../../utils/mac68k/tests/test_memory_catalog.py
 // RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
 // RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
 // RUN:   -fsyntax-only -x c \
@@ -10,11 +11,22 @@
 // RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
 // RUN:   -fsyntax-only -x c++ \
 // RUN:   %S/../../../utils/mac68k/api/generated/abi_conformance.c
-// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
-// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c %s
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c++ %s
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -c -x c %s -o %t-c.o
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -c -x c++ %s -o %t-cxx.o
 
 #include <MacSegments.h>
 #include <MacTraps.h>
+#include <Memory.h>
 
 #ifndef __MACOS_CLASSIC__
 #error classic Macintosh target macro is missing
@@ -52,4 +64,22 @@ void exercise_headers(void) {
   message[0] = 0;
   SysBeep(1);
   DebugStr(message);
+
+  Ptr pointer = NewPtrClear(32);
+  if (pointer != (Ptr)0) {
+    (void)GetPtrSize(pointer);
+    SetPtrSize(pointer, 64);
+    DisposePtr(pointer);
+  }
+
+  Handle handle = NewHandleClear(32);
+  if (handle != (Handle)0) {
+    HLock(handle);
+    HUnlock(handle);
+    (void)GetHandleSize(handle);
+    DisposeHandle(handle);
+  }
+
+  (void)GetZone();
+  (void)CompactMem(0);
 }

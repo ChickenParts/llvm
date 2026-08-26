@@ -1,0 +1,234 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Memory",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "D0",
+        "trap_words": [
+          "0xA021"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "GetPtrSize",
+      "parameters": [
+        {
+          "name": "pointer",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Ptr"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Size",
+      "summary": "Returns the logical size of a nonrelocatable block.",
+      "system_name": "GetPtrSize"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA122"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "NewHandle",
+      "parameters": [
+        {
+          "name": "byteCount",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Handle",
+      "summary": "Allocates a relocatable block in the current heap.",
+      "system_name": "NewHandle"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA322"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "NewHandleClear",
+      "parameters": [
+        {
+          "name": "byteCount",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Handle",
+      "summary": "Allocates and clears a relocatable block in the current heap.",
+      "system_name": "NewHandleClear"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA166"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "NewEmptyHandle",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Handle",
+      "summary": "Allocates an empty relocatable master pointer.",
+      "system_name": "NewEmptyHandle"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA023"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "DisposeHandle",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Releases a relocatable block and its master pointer.",
+      "system_name": "DisposeHandle"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA024"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "SetHandleSize",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        },
+        {
+          "name": "newSize",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Changes the logical size of a relocatable block.",
+      "system_name": "SetHandleSize"
+    }
+  ],
+  "schema_version": 1
+}

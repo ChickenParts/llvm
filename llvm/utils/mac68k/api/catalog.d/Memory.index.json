@@ -1,0 +1,17 @@
+{
+  "format": "llvm-mac68k-api-catalog-extension",
+  "fragments": [
+    "Memory.types.json",
+    "Memory.routines.1.json",
+    "Memory.routines.2.json",
+    "Memory.routines.3.json",
+    "Memory.routines.4.json",
+    "Memory.routines.5.json",
+    "Memory.routines.6.json"
+  ],
+  "generated_header": "include/Memory.h",
+  "generated_header_sha256": "1f8d4d8df0088e95aaf57e2bac601cf22de0c9a68d4e5386eb5e4fd6cfdec76f",
+  "module_id": "Memory",
+  "note": "Transitional catalog extension consumed by tests while the main generator migrates to schema v2.",
+  "schema_version": 1
+}

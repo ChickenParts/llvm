@@ -1,0 +1,143 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Memory",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA04D"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "PurgeMem",
+      "parameters": [
+        {
+          "name": "neededBytes",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Purges and compacts the current heap to satisfy a requested block size.",
+      "system_name": "PurgeMem"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "D0",
+        "trap_words": [
+          "0xA01C"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "FreeMem",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "SInt32",
+      "summary": "Returns the total free memory in the current heap.",
+      "system_name": "FreeMem"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA040"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "ReserveMem",
+      "parameters": [
+        {
+          "name": "neededBytes",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Reserves space for a future nonrelocatable allocation.",
+      "system_name": "ReserveMem"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA02C"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "InitApplZone",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Initializes the application heap zone.",
+      "system_name": "InitApplZone"
+    }
+  ],
+  "schema_version": 1
+}

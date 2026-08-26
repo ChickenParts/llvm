@@ -1,0 +1,223 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Memory",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA126"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "HandleZone",
+      "parameters": [
+        {
+          "name": "handle",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "THz",
+      "summary": "Returns the heap zone containing a relocatable block.",
+      "system_name": "HandleZone"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA128"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "RecoverHandle",
+      "parameters": [
+        {
+          "name": "pointer",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Ptr"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Handle",
+      "summary": "Recovers a master pointer for a pointer into a relocatable block.",
+      "system_name": "RecoverHandle"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA148"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "PtrZone",
+      "parameters": [
+        {
+          "name": "pointer",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Ptr"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "THz",
+      "summary": "Returns the heap zone containing a nonrelocatable block.",
+      "system_name": "PtrZone"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "D0",
+        "trap_words": [
+          "0xA061"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "MaxBlock",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "SInt32",
+      "summary": "Returns the size of the largest allocatable block in the current heap.",
+      "system_name": "MaxBlock"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "D0",
+        "trap_words": [
+          "0xA065"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "StackSpace",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "SInt32",
+      "summary": "Returns the current free stack space.",
+      "system_name": "StackSpace"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "D0",
+        "trap_words": [
+          "0xA04C"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "CompactMem",
+      "parameters": [
+        {
+          "name": "neededBytes",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Size",
+      "summary": "Compacts the current heap and returns its largest free block.",
+      "system_name": "CompactMem"
+    }
+  ],
+  "schema_version": 1
+}
