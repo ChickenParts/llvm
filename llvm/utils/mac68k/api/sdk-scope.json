@@ -1,0 +1,23 @@
+{
+  "format": "llvm-mac68k-sdk-scope",
+  "version": 1,
+  "description": "Complete classic non-CFM 68K C interface sweep. Every .h file is attempted; failures and ambiguities are reported rather than silently excluded.",
+  "reference_source": {
+    "repository": "elliotnunn/UniversalInterfaces",
+    "revision": "328d38f2b72b2d4ceda30170eea32ca6b9de218a",
+    "sdk_path": "2.2/Interfaces/CIncludes"
+  },
+  "primary_profile": "system7-m68000",
+  "comparison_profiles": [
+    "system6-m68000",
+    "system7-m68020"
+  ],
+  "header_roots": [
+    "."
+  ],
+  "include": [
+    "*.h",
+    "**/*.h"
+  ],
+  "exclude": []
+}
