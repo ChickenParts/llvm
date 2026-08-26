@@ -14,6 +14,7 @@
 
 #include "X86.h"
 #include "X86FrameLowering.h"
+#include "X86IA16CallUtils.h"
 #include "X86InstrInfo.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
@@ -574,8 +575,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     // Adjust stack to erase error code
     int64_t StackAdj = MBBI->getOperand(0).getImm();
     MachineInstrBuilder MIB;
-    bool IsFarCall = MBB.getParent()->getFunction().getCallingConv() ==
-                     CallingConv::X86_Far16;
+    bool IsFarCall = isIA16FarFunction(MBB.getParent()->getFunction());
     auto getRetOpcode = [&]() {
       if (IsFarCall && STI->is16Bit()) return X86::LRET16;
       if (STI->is64Bit()) return X86::RET64;
