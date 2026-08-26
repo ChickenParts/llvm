@@ -8,6 +8,7 @@ on:
       - '.github/workflows/mac68k-sdk-reference.yml'
       - 'clang/**'
       - 'llvm/lib/Target/M68k/**'
+      - 'llvm/test/CodeGen/M68k/CConv/byval-args.ll'
       - 'llvm/utils/mac68k/api/**'
       - 'llvm/utils/mac68k/mac68k_import.py'
       - 'llvm/utils/mac68k/mac68k_sdk.py'
@@ -15,6 +16,7 @@ on:
       - 'llvm/utils/mac68k/llvm-mac68k-sdk'
       - 'llvm/utils/mac68k/tests/test_api_import.py'
       - 'llvm/utils/mac68k/tests/test_sdk_import.py'
+      - 'llvm/utils/mac68k/tests/test_sdk_aggregate_bridges.py'
   workflow_dispatch:
 
 permissions:
@@ -56,7 +58,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build python3
 
-      - name: Build M68k-capable Clang
+      - name: Build M68k-capable compiler tools
         shell: bash
         run: |
           set -euo pipefail
@@ -67,16 +69,22 @@ jobs:
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=M68k \
             -DLLVM_INCLUDE_TESTS=OFF \
             -DLLVM_BUILD_TOOLS=ON
-          ninja -C build clang
+          ninja -C build clang llc FileCheck
           build/bin/clang --target=m68k-apple-classic -dM -E -x c /dev/null \
             | grep -q '__MACOS_CLASSIC__'
 
-      - name: Run importer and whole-SDK unit tests
+      - name: Run importer, generator, and ABI tests
         shell: bash
         run: |
           set -euo pipefail
           python3 llvm/utils/mac68k/tests/test_api_import.py
           python3 llvm/utils/mac68k/tests/test_sdk_import.py
+          python3 llvm/utils/mac68k/tests/test_sdk_aggregate_bridges.py
+          build/bin/llc \
+            -mtriple=m68k-pc-linux \
+            -verify-machineinstrs \
+            llvm/test/CodeGen/M68k/CConv/byval-args.ll \
+            | build/bin/FileCheck llvm/test/CodeGen/M68k/CConv/byval-args.ll
           python3 -m py_compile \
             llvm/utils/mac68k/api/mac68k_importer/*.py \
             llvm/utils/mac68k/mac68k_import.py \
