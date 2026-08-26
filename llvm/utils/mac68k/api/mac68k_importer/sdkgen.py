@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import pathlib
 import re
 from collections import Counter
@@ -15,7 +14,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .c_declarator import DeclaratorSyntaxError, render_declarator
 from .common import ImportFailure, stable_json
+from .declaration_order import plan_declarations
 from .sdk import DECLARATION_CATEGORIES, load_sdk_document, validate_sdk_document
 
 GENERATION_FORMAT = "llvm-mac68k-sdk-generation"
@@ -155,19 +156,10 @@ class TypeResolver:
 
 
 def _declarator(type_text: str, name: str) -> str:
-    if not _IDENTIFIER.fullmatch(name):
-        raise ImportFailure(f"invalid generated C identifier {name!r}")
-    function = _FUNCTION_POINTER.search(type_text)
-    if function:
-        return (
-            type_text[: function.start()]
-            + f"(*{name})"
-            + type_text[function.end() :]
-        )
-    array = _ARRAY.match(type_text)
-    if array:
-        return f"{array.group(1).rstrip()} {name}{array.group(2).replace(' ', '')}"
-    return f"{type_text} {name}"
+    try:
+        return render_declarator(type_text, name)
+    except DeclaratorSyntaxError as error:
+        raise ImportFailure(str(error)) from error
 
 
 def _typedef_declarator(item: Mapping[str, Any]) -> str:
@@ -230,30 +222,97 @@ def _render_master_header(
         "",
     ]
 
-    for record in declarations["records"]:
+    for record in sorted(
+        declarations["records"],
+        key=lambda item: (_record_tag(item), str(item.get("name", ""))),
+    ):
         name = record["name"]
         if _IDENTIFIER.fullmatch(name):
             lines.append(f"{_record_tag(record)} {name};")
     lines.append("")
 
-    for typedef in declarations["typedefs"]:
-        name = typedef["name"]
-        type_text = typedef.get("type")
-        if not isinstance(type_text, str) or not type_text:
-            unsupported.append(
-                {"category": "typedef", "name": name, "reason": "missing type spelling"}
-            )
+    constant_values: dict[str, int | None] = {}
+    for enum in sorted(
+        declarations["enums"], key=lambda item: str(item.get("name", ""))
+    ):
+        values = enum.get("constants")
+        if not isinstance(values, list) or not values:
             continue
-        try:
-            lines.append("typedef " + _typedef_declarator(typedef) + ";")
-        except ImportFailure as error:
-            unsupported.append(
-                {"category": "typedef", "name": name, "reason": str(error)}
+        rendered = []
+        for constant in values:
+            name = constant.get("name")
+            value = constant.get("value")
+            if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
+                continue
+            normalized_value = value if isinstance(value, int) else None
+            if name in constant_values:
+                if constant_values[name] != normalized_value:
+                    unsupported.append(
+                        {
+                            "category": "constant",
+                            "name": name,
+                            "reason": "conflicting enum values across headers",
+                        }
+                    )
+                continue
+            constant_values[name] = normalized_value
+            rendered.append(
+                f"  {name}" + (f" = {value}" if isinstance(value, int) else "")
             )
-    lines.append("")
+        if not rendered:
+            continue
+        named = not enum.get("anonymous") and _IDENTIFIER.fullmatch(enum["name"])
+        lines.append(f"enum {enum['name']} {{" if named else "enum {")
+        lines.append(",\n".join(rendered))
+        lines += ["};", ""]
 
+    plan = plan_declarations(
+        declarations["typedefs"], declarations["records"]
+    )
+    if plan.unresolved:
+        details = []
+        for unresolved in plan.unresolved:
+            reasons: list[str] = []
+            if unresolved.error is not None:
+                reasons.append(unresolved.error)
+            if unresolved.dependencies:
+                reasons.append(
+                    "waiting for "
+                    + ", ".join(
+                        value.label for value in unresolved.dependencies
+                    )
+                )
+            details.append(
+                f"{unresolved.key.label}: "
+                + ("; ".join(reasons) or "cyclic dependencies")
+            )
+        raise ImportFailure(
+            "cannot order generated C declarations: " + "; ".join(details)
+        )
     assertable_records: list[Mapping[str, Any]] = []
-    for record in declarations["records"]:
+    for planned in plan.ordered:
+        if planned.key.category == "typedef":
+            typedef = planned.declaration
+            name = typedef["name"]
+            type_text = typedef.get("type")
+            if not isinstance(type_text, str) or not type_text:
+                unsupported.append(
+                    {
+                        "category": "typedef",
+                        "name": name,
+                        "reason": "missing type spelling",
+                    }
+                )
+                continue
+            try:
+                lines.append("typedef " + _typedef_declarator(typedef) + ";")
+            except ImportFailure as error:
+                unsupported.append(
+                    {"category": "typedef", "name": name, "reason": str(error)}
+                )
+            continue
+
+        record = planned.declaration
         name = record["name"]
         fields = record.get("fields")
         if not isinstance(fields, list):
@@ -283,6 +342,8 @@ def _render_master_header(
         else:
             lines.append("  unsigned char __mac68k_unrendered_record[1];")
         lines += ["};", ""]
+
+    lines.append("")
 
     if assertable_records:
         lines += [
@@ -324,37 +385,6 @@ def _render_master_header(
             "#undef MAC68K_SDK_STATIC_ASSERT",
             "",
         ]
-
-    constant_values: dict[str, int | None] = {}
-    for enum in declarations["enums"]:
-        values = enum.get("constants")
-        if not isinstance(values, list) or not values:
-            continue
-        rendered = []
-        for constant in values:
-            name = constant.get("name")
-            value = constant.get("value")
-            if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
-                continue
-            normalized_value = value if isinstance(value, int) else None
-            if name in constant_values:
-                if constant_values[name] != normalized_value:
-                    unsupported.append({
-                        "category": "constant",
-                        "name": name,
-                        "reason": "conflicting enum values across headers",
-                    })
-                continue
-            constant_values[name] = normalized_value
-            rendered.append(
-                f"  {name}" + (f" = {value}" if isinstance(value, int) else "")
-            )
-        if not rendered:
-            continue
-        named = not enum.get("anonymous") and _IDENTIFIER.fullmatch(enum["name"])
-        lines.append(f"enum {enum['name']} {{" if named else "enum {")
-        lines.append(",\n".join(rendered))
-        lines += ["};", ""]
 
     lines += [
         "#if defined(__cplusplus)",
@@ -666,7 +696,7 @@ def generate_sdk(document: Mapping[str, Any]) -> GeneratedSDK:
             '#include "MacToolbox.h"\n'
             f"#endif // {guard}\n"
         )
-    manifest = {
+    manifest: dict[str, Any] = {
         "format": GENERATION_FORMAT,
         "version": GENERATION_VERSION,
         "source_aggregate_sha256": document["source"]["aggregate_sha256"],
