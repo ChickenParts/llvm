@@ -29,7 +29,7 @@ env:
 
 jobs:
   import-generate-audit:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
       - name: Check out LLVM toolchain
