@@ -47,6 +47,8 @@ function(get_arch_and_system_from_triple triple arch_var sys_var)
     set(target_arch "riscv32")
   elseif(target_arch MATCHES "^riscv64")
     set(target_arch "riscv64")
+  elseif(target_arch MATCHES "^m68k")
+    set(target_arch "m68k")
   elseif(target_arch MATCHES "^amdgcn|^amdgpu")
     set(target_arch "amdgpu")
   elseif(target_arch MATCHES "^nvptx64")
@@ -182,6 +184,8 @@ elseif(LIBC_TARGET_ARCHITECTURE STREQUAL "riscv32")
   set(LIBC_TARGET_ARCHITECTURE_IS_ANY_RISCV TRUE)
   set(LIBC_TARGET_ARCHITECTURE_IS_RISCV32 TRUE)
   set(LIBC_TARGET_ARCHITECTURE "riscv")
+elseif(LIBC_TARGET_ARCHITECTURE STREQUAL "m68k")
+  set(LIBC_TARGET_ARCHITECTURE_IS_M68K TRUE)
 elseif(LIBC_TARGET_ARCHITECTURE STREQUAL "amdgpu")
   set(LIBC_TARGET_ARCHITECTURE_IS_AMDGPU TRUE)
 elseif(LIBC_TARGET_ARCHITECTURE STREQUAL "nvptx")
@@ -211,6 +215,8 @@ elseif(LIBC_TARGET_OS STREQUAL "poky" OR LIBC_TARGET_OS STREQUAL "suse" OR
   set(LIBC_TARGET_OS "linux")
 elseif(LIBC_TARGET_OS STREQUAL "darwin")
   set(LIBC_TARGET_OS_IS_DARWIN TRUE)
+elseif(LIBC_TARGET_OS STREQUAL "classic")
+  set(LIBC_TARGET_OS_IS_CLASSIC TRUE)
 elseif(LIBC_TARGET_OS STREQUAL "windows")
   set(LIBC_TARGET_OS_IS_WINDOWS TRUE)
 elseif(LIBC_TARGET_OS MATCHES "^freebsd.*")
@@ -254,6 +260,18 @@ if(LIBC_TARGET_OS_IS_DARWIN)
   else()
     message(WARNING "Could not find macOS SDK path. `xcrun --sdk macosx --show-sdk-path` failed.")
   endif()
+endif()
+
+if(LIBC_TARGET_OS_IS_CLASSIC)
+  # The classic Macintosh compatibility SDK is generated in the adjacent LLVM
+  # tree from its machine-readable API/ABI catalog. Keep LLVM-libc on the same
+  # declarations instead of duplicating Toolbox signatures or trap glue.
+  list(APPEND LIBC_COMPILE_OPTIONS_DEFAULT
+       "-mcpu=M68000"
+       "-mcmodel=small"
+       "-ffixed-a4"
+       "-ffixed-a5"
+       "-idirafter" "${LIBC_SOURCE_DIR}/../llvm/utils/mac68k/include")
 endif()
 
 # Windows does not support full mode build.
