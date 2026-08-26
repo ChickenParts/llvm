@@ -16,6 +16,7 @@ from .common import ImportFailure, stable_json
 from .sdk import load_sdk_document
 from .sdkgen import (
     GeneratedSDK,
+    TypeResolver,
     _declarator,
     generate_sdk as generate_base_sdk,
     write_generated_sdk,
@@ -207,6 +208,7 @@ def _render_runtime_objects(
     specs: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     configured = list(specs) if specs is not None else _load_runtime_object_specs()
+    resolver = TypeResolver(document)
     variables = {
         item.get("name"): item
         for item in document["declarations"].get("variables", ())
@@ -239,6 +241,34 @@ def _render_runtime_objects(
                     "reason": (
                         f"imported type {type_text!r} does not match configured "
                         f"types {', '.join(repr(item) for item in accepted)}"
+                    ),
+                }
+            )
+            continue
+
+        layout = resolver.resolve(type_text)
+        if layout is None:
+            rejected.append(name)
+            unsupported.append(
+                {
+                    "category": "runtime-object",
+                    "name": name,
+                    "reason": f"cannot resolve imported layout for type {type_text!r}",
+                }
+            )
+            continue
+        expected_layout = (int(spec["size"]), int(spec["alignment"]))
+        imported_layout = (layout.size, layout.alignment)
+        if imported_layout != expected_layout:
+            rejected.append(name)
+            unsupported.append(
+                {
+                    "category": "runtime-object",
+                    "name": name,
+                    "reason": (
+                        f"imported layout size/alignment {imported_layout[0]}/"
+                        f"{imported_layout[1]} does not match configured "
+                        f"{expected_layout[0]}/{expected_layout[1]}"
                     ),
                 }
             )
