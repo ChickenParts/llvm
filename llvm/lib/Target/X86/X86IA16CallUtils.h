@@ -1,0 +1,50 @@
+//===-- X86IA16CallUtils.h - IA-16 near/far call helpers -*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_LIB_TARGET_X86_X86IA16CALLUTILS_H
+#define LLVM_LIB_TARGET_X86_X86IA16CALLUTILS_H
+
+#include "llvm/IR/DataLayout.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/Module.h"
+
+namespace llvm {
+
+/// Return whether \p AddressSpace denotes far IA-16 code in \p DL.
+///
+/// Address space 6 is the canonical explicit far-code space.  Address space 1
+/// is the model-dependent program space and is far only in medium and large
+/// models.  Address space 3 remains accepted for source compatibility with the
+/// historical `__far` macro, which predates the separate code address spaces;
+/// it is interpreted as code only at call/function sites.
+inline bool isIA16FarCodeAddressSpace(unsigned AddressSpace,
+                                      const DataLayout &DL) {
+  if (AddressSpace == 3 || AddressSpace == 6)
+    return true;
+
+  return AddressSpace == DL.getProgramAddressSpace() &&
+         DL.getPointerSizeInBits(AddressSpace) == 32;
+}
+
+/// Return whether \p F is entered by CALL FAR and must return with RETF.
+///
+/// Keep X86_Far16 as a compatibility spelling, but make code distance
+/// independent of the argument-placement and cleanup convention so far cdecl,
+/// Pascal, stdcall, and Watcom functions retain their own ABI rules.
+inline bool isIA16FarFunction(const Function &F) {
+  if (F.getCallingConv() == CallingConv::X86_Far16)
+    return true;
+
+  const Module *M = F.getParent();
+  return M && isIA16FarCodeAddressSpace(F.getAddressSpace(),
+                                        M->getDataLayout());
+}
+
+} // namespace llvm
+
+#endif // LLVM_LIB_TARGET_X86_X86IA16CALLUTILS_H
