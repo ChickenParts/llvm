@@ -74,6 +74,18 @@ static std::string getClassicMacRuntimeDir(const Driver &D) {
   return std::string(Resource);
 }
 
+static std::optional<std::string> getClassicMacSDKRoot(const Driver &D) {
+  // Treat an explicit --sysroot as the generated SDK overlay. This makes the
+  // ordinary Clang spelling work for both compile-only and final-link jobs.
+  if (!D.SysRoot.empty())
+    return D.SysRoot;
+
+  // Preserve the environment-based selection used by mac68k-clang and the
+  // Python linker frontend, but make it visible to native Clang compilation as
+  // well. The linker performs the full manifest and runtime validation.
+  return llvm::sys::Process::GetEnv("MAC68K_SDK_ROOT");
+}
+
 static bool findRISCVMultilibs(const Driver &D,
                                const llvm::Triple &TargetTriple,
                                const ArgList &Args, DetectedMultilibs &Result) {
@@ -177,8 +189,8 @@ static bool detectGCCToolchainAdjacent(const Driver &D) {
 }
 
 // If no sysroot is provided the driver will first attempt to infer it from the
-// values of `--gcc-install-dir` or `--gcc-toolchain`, which specify the
-// location of a GCC toolchain.
+// values provided through the `--gcc-install-dir` or `--gcc-toolchain`, which
+// specify the location of a GCC toolchain.
 // If neither flag is used, the sysroot defaults to either:
 //    - `bin/../<target-triple>`
 //    - `bin/../lib/clang-runtimes/<target-triple>`
@@ -309,26 +321,20 @@ findMultilibsFromYAML(const ToolChain &TC, const Driver &D,
   D.Diag(clang::diag::warn_drv_missing_multilib) << llvm::join(Flags, " ");
   std::stringstream ss;
 
-  // If multilib selection didn't complete successfully, report a list
-  // of all the configurations the user could have provided.
-  for (const Multilib &Multilib : Result.Multilibs)
-    if (!Multilib.isError())
-      ss << "\n" << llvm::join(Multilib.flags(), " ");
-  D.Diag(clang::diag::note_drv_available_multilibs) << ss.str();
-
-  // Now report any custom error messages requested by the YAML. We do
-  // this after displaying the list of available multilibs, because
-  // that list is probably large, and (in interactive use) risks
-  // scrolling the useful error message off the top of the user's
-  // terminal.
-  for (const Multilib &Multilib : Result.SelectedMultilibs)
-    if (Multilib.isError())
-      D.Diag(clang::diag::err_drv_multilib_custom_error)
-          << Multilib.getErrorMessage();
-
-  // If there was an error, clear the SelectedMultilibs vector, in
-  // case it contains partial data.
-  Result.SelectedMultilibs.clear();
+  // If there was no multilib matching the flags, print all the flags and add
+  // a more user friendly hint to the error message.
+  if (!Result.SelectedMultilibs.empty()) {
+    for (const Multilib &M : Result.SelectedMultilibs) {
+      if (M.isError())
+        ss << "\n" << M.getErrorMessage();
+    }
+  } else {
+    for (const Multilib &M : Result.Multilibs) {
+      if (!M.isError())
+        ss << "\n" << llvm::join(M.flags(), " ");
+    }
+  }
+  D.Diag(clang::diag::err_drv_multilib_error) << ss.str();
 }
 
 static constexpr llvm::StringLiteral MultilibFilename = "multilib.yaml";
@@ -440,6 +446,13 @@ void BareMetal::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     }
 
     if (!DriverArgs.hasArg(options::OPT_nostdlibinc)) {
+      if (std::optional<std::string> SDKRoot =
+              getClassicMacSDKRoot(getDriver())) {
+        SmallString<128> SDKInclude(*SDKRoot);
+        llvm::sys::path::append(SDKInclude, "include");
+        addSystemInclude(DriverArgs, CC1Args, SDKInclude.str());
+      }
+
       SmallString<128> Dir(getClassicMacRuntimeDir(getDriver()));
       llvm::sys::path::append(Dir, "include");
       addSystemInclude(DriverArgs, CC1Args, Dir.str());
@@ -677,6 +690,10 @@ void baremetal::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(Args.MakeArgString(D.GetProgramPath("ld.lld", TC)));
     CmdArgs.push_back("--mac68k-runtime-dir");
     CmdArgs.push_back(Args.MakeArgString(RuntimeDir));
+    if (std::optional<std::string> SDKRoot = getClassicMacSDKRoot(D)) {
+      CmdArgs.push_back("--mac68k-sdk-root");
+      CmdArgs.push_back(Args.MakeArgString(*SDKRoot));
+    }
     CmdArgs.push_back("-o");
     CmdArgs.push_back(Output.getFilename());
     CmdArgs.push_back("--");
