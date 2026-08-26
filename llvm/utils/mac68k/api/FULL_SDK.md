@@ -51,6 +51,21 @@ diagnostic, or two public declarations have an unresolved semantic conflict.
 Use `--allow-errors` only to produce an exploratory snapshot; the resulting
 `build.json` records that the output is incomplete.
 
+Import completeness and callable completeness are separate gates. A clean import
+may still leave declarations in `UNSUPPORTED.md` when the generator lacks an
+explicit source or ABI rule. Add `--fail-on-unsupported` to `build` when the
+consumer requires every imported declaration to be emitted or bridged:
+
+```sh
+llvm-mac68k-sdk build \
+  --sdk-root "$SDK" \
+  --fail-on-unsupported \
+  -o build/mac68k-sdk/system7-m68000
+```
+
+The generated output is retained for diagnosis, but the command returns failure
+and `build.json` uses `generated-with-unsupported` rather than `complete`.
+
 ## Build every release profile in one command
 
 ```sh
@@ -69,7 +84,7 @@ system6-m68000
 system7-m68020
 ```
 
-The matrix output contains one complete build directory per profile, plus:
+The matrix output contains one build directory per profile, plus:
 
 ```text
 matrix.json
@@ -78,7 +93,9 @@ PROFILE_MATRIX.md
 
 Those reports make System-version and CPU-dependent interface differences
 machine-readable instead of reconstructing historical preprocessor machinery in
-the generated headers. A repeated `--profile` selects an explicit subset.
+the generated headers. A repeated `--profile` selects an explicit subset. Pass
+`--fail-on-unsupported` to make the matrix fail when any selected profile has a
+nonempty unsupported ledger.
 
 ## Import and generation as separate audit stages
 
@@ -98,7 +115,8 @@ llvm-mac68k-sdk generate imported/system7-m68000 \
 
 `generate` also rejects incomplete bundles by default. Pass
 `--allow-incomplete` only when inspecting what can be emitted from a broken or
-conflicted import.
+conflicted import. Pass `--fail-on-unsupported` when a syntactically generated
+SDK must also have an empty unsupported ledger.
 
 ## Semantic boundary
 
@@ -157,4 +175,12 @@ conflicts == 0
 Declarations listed in `UNSUPPORTED.md` are a separate engineering backlog: the
 API facts are retained, but automatic source declarations or ABI bridges still
 need an explicit rule. This keeps "entire API imported" distinct from "every
-entry point automatically callable" without hiding either state.
+entry point automatically callable" without hiding either state. A fully
+callable release additionally requires:
+
+```text
+generation.unsupported == 0
+```
+
+`--fail-on-unsupported` enforces that stronger condition for `build`, `matrix`,
+and `generate`.

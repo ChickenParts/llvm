@@ -135,6 +135,74 @@ class WholeSDKCommandTests(unittest.TestCase):
             self.assertEqual(manifest["status"], "complete")
             self.assertEqual(manifest["generation"]["bridges"]["generated"], 8)
 
+    def test_build_records_unsupported_generation_without_failing_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sdk_root = root / "sdk"
+            output = root / "output"
+            sdk_root.mkdir()
+            with (
+                mock.patch.object(
+                    sdk_cli,
+                    "_import_complete",
+                    return_value=imported(document()),
+                ),
+                mock.patch.object(sdk_cli, "write_sdk_bundle"),
+                mock.patch.object(
+                    sdk_cli,
+                    "generate_from_path",
+                    return_value=generated(unsupported=3),
+                ),
+            ):
+                status = sdk_cli.main(
+                    [
+                        "build",
+                        "--sdk-root",
+                        str(sdk_root),
+                        "-o",
+                        str(output),
+                    ]
+                )
+
+            self.assertEqual(status, 0)
+            manifest = json.loads((output / "build.json").read_text())
+            self.assertEqual(manifest["status"], "generated-with-unsupported")
+            self.assertEqual(manifest["generation"]["unsupported"], 3)
+
+    def test_build_can_require_every_declaration_to_be_supported(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sdk_root = root / "sdk"
+            output = root / "output"
+            sdk_root.mkdir()
+            with (
+                mock.patch.object(
+                    sdk_cli,
+                    "_import_complete",
+                    return_value=imported(document()),
+                ),
+                mock.patch.object(sdk_cli, "write_sdk_bundle"),
+                mock.patch.object(
+                    sdk_cli,
+                    "generate_from_path",
+                    return_value=generated(unsupported=1),
+                ),
+            ):
+                status = sdk_cli.main(
+                    [
+                        "build",
+                        "--sdk-root",
+                        str(sdk_root),
+                        "--fail-on-unsupported",
+                        "-o",
+                        str(output),
+                    ]
+                )
+
+            self.assertEqual(status, 1)
+            manifest = json.loads((output / "build.json").read_text())
+            self.assertEqual(manifest["status"], "generated-with-unsupported")
+
     def test_build_treats_semantic_conflicts_as_release_failures(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
@@ -268,6 +336,36 @@ class WholeSDKCommandTests(unittest.TestCase):
             self.assertTrue(staged_output.name.startswith(".generated.tmp-"))
             self.assertTrue(generated_root.is_dir())
 
+    def test_generate_can_fail_on_unsupported_declarations(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            imported_root = root / "imported"
+            generated_root = root / "generated"
+            with (
+                mock.patch.object(
+                    sdk_cli,
+                    "load_sdk_document",
+                    return_value=document(),
+                ),
+                mock.patch.object(
+                    sdk_cli,
+                    "generate_from_path",
+                    return_value=generated(unsupported=2),
+                ),
+            ):
+                status = sdk_cli.main(
+                    [
+                        "generate",
+                        str(imported_root),
+                        "-o",
+                        str(generated_root),
+                        "--fail-on-unsupported",
+                    ]
+                )
+
+            self.assertEqual(status, 1)
+            self.assertTrue(generated_root.is_dir())
+
     def test_matrix_builds_every_requested_profile(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
@@ -318,6 +416,52 @@ class WholeSDKCommandTests(unittest.TestCase):
             markdown = (output / "PROFILE_MATRIX.md").read_text()
             self.assertIn("system6-m68000", markdown)
             self.assertIn("system7-m68000", markdown)
+
+    def test_matrix_can_require_every_profile_to_be_supported(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sdk_root = root / "sdk"
+            output = root / "matrix"
+            sdk_root.mkdir()
+
+            def import_profile(args: object) -> SimpleNamespace:
+                return imported(document(getattr(args, "profile")))
+
+            def generate_profile(_input: object, _output: object) -> SimpleNamespace:
+                unsupported = 1 if "system6" in str(_input) else 0
+                return generated(unsupported=unsupported)
+
+            with (
+                mock.patch.object(
+                    sdk_cli, "_import_complete", side_effect=import_profile
+                ),
+                mock.patch.object(sdk_cli, "write_sdk_bundle"),
+                mock.patch.object(
+                    sdk_cli,
+                    "generate_from_path",
+                    side_effect=generate_profile,
+                ),
+            ):
+                status = sdk_cli.main(
+                    [
+                        "matrix",
+                        "--sdk-root",
+                        str(sdk_root),
+                        "--profile",
+                        "system6-m68000",
+                        "--profile",
+                        "system7-m68000",
+                        "--fail-on-unsupported",
+                        "-o",
+                        str(output),
+                    ]
+                )
+
+            self.assertEqual(status, 1)
+            system6 = json.loads(
+                (output / "system6-m68000" / "build.json").read_text()
+            )
+            self.assertEqual(system6["status"], "generated-with-unsupported")
 
 
 if __name__ == "__main__":
