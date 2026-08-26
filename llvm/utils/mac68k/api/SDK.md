@@ -62,19 +62,30 @@ bridges.
 
 ## Use the native Clang target
 
-The native target already invokes `mac68k-link`, so the same generated bridge
-runtime can be selected through the environment. Until the native driver grows
-a dedicated SDK-root option, add the generated include directory explicitly:
+The native target accepts the generated SDK as its standard sysroot:
 
 ```sh
-export MAC68K_SDK_ROOT="$PWD/GeneratedSDK"
 clang --target=m68k-apple-classic \
-  -isystem "$MAC68K_SDK_ROOT/include" \
+  --sysroot="$PWD/GeneratedSDK" \
   Application.c \
   -o Application.bin
 ```
 
-A direct linker invocation can use the explicit spelling instead:
+For persistent selection, the native driver also honors the same environment
+variable as the compatibility wrapper:
+
+```sh
+export MAC68K_SDK_ROOT="$PWD/GeneratedSDK"
+clang --target=m68k-apple-classic Application.c -o Application.bin
+```
+
+An explicit `--sysroot` takes precedence over `MAC68K_SDK_ROOT`. In either
+case, native Clang places the generated include directory before the bootstrap
+runtime headers and forwards the exact SDK root to `mac68k-link`, which validates
+and assembles the matching generated bridge runtime. No manual `-isystem` or
+linker spelling is required.
+
+A direct linker invocation can still use the explicit spelling:
 
 ```sh
 mac68k-link \
@@ -83,9 +94,10 @@ mac68k-link \
   -- Application.o
 ```
 
-SDK overlays are final-link inputs. Relocatable `-r` links reject
-`--mac68k-sdk-root`, because the generated Toolbox bridge object belongs in the
-finished resident application and is section-garbage-collected there.
+SDK headers participate in ordinary compilation. The generated Toolbox bridge
+object is a final-link input: relocatable `-r` links reject
+`--mac68k-sdk-root`, because that bridge object belongs in the finished resident
+application and is section-garbage-collected there.
 
 ## Reproducibility and provenance
 
