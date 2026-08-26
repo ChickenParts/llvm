@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   apply-test-commit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
             llvm/utils/mac68k/api/catalog.d/Events.routines.2.json \
             llvm/utils/mac68k/include/Quickdraw.h \
             llvm/utils/mac68k/api/generated/Quickdraw.md \
-            llvm/utils/mac68k/api/generated/Quickdraw.abi.jSon \
+            llvm/utils/mac68k/api/generated/Quickdraw.abi.json \
             llvm/utils/mac68k/include/Events.h \
             llvm/utils/mac68k/api/generated/Events.md \
             llvm/utils/mac68k/api/generated/Events.abi.json \
