@@ -4,7 +4,9 @@
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/i64-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
-; RUN:   %t/float-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
+; RUN:   %t/fp128-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
+; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
+; RUN:   %t/float-parameter.ll 2>&1 | FileCheck --check-prefix=FP-PARAM %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/musttail.ll 2>&1 | FileCheck --check-prefix=MUSTTAIL %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
@@ -14,7 +16,12 @@
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/aligned-aggregate.ll 2>&1 | FileCheck --check-prefix=ALIGNED %s
 
-; RESULT: LLVM ERROR: classic Macintosh Pascal results currently support only one integer or pointer value of 8, 16, or 32 bits
+; RESULT: LLVM ERROR: classic Macintosh Pascal direct results currently
+; RESULT-SAME: support 8-, 16-, or 32-bit integer and pointer values plus float
+; RESULT-SAME: and double
+; FP-PARAM: LLVM ERROR: classic M68k Pascal calling convention currently
+; FP-PARAM-SAME: supports only integer and pointer arguments up to 32 bits plus
+; FP-PARAM-SAME: even-sized by-value aggregates
 ; MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with result slots do not support musttail
 ; ODD: LLVM ERROR: classic Macintosh Pascal odd-sized by-value aggregate arguments are not supported
 ; LARGE: LLVM ERROR: classic Macintosh Pascal by-value aggregate arguments larger than 256 bytes are not supported
@@ -34,11 +41,18 @@ entry:
   ret i64 0
 }
 
-;--- float-result.ll
+;--- fp128-result.ll
 
-define m68k_rtdcc float @unsupported_float_result() {
+define m68k_rtdcc fp128 @unsupported_fp128_result() {
 entry:
-  ret float 0.0
+  ret fp128 0xL00000000000000000000000000000000
+}
+
+;--- float-parameter.ll
+
+define m68k_rtdcc void @unsupported_float_parameter(float %value) {
+entry:
+  ret void
 }
 
 ;--- musttail.ll

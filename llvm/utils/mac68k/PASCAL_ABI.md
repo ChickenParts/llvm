@@ -50,9 +50,15 @@ callbacks therefore use the same native ABI.
 | 16-bit integer | 2 bytes |
 | 32-bit integer | 4 bytes |
 | Pointer or callback pointer | 4 bytes |
+| Single-precision `float` / Pascal `Real` | 4 bytes |
+| Double-precision `double` / Pascal `Double` | 4-byte pointer to caller-owned 8-byte storage |
 
-The callee writes the scalar directly into the result item. The caller then
-loads the value and releases the item.
+The callee writes integers, pointers, and single-precision values directly into
+the result item. For a double-precision result, the caller allocates an
+out-of-line temporary and places its pointer in the four-byte result item. The
+callee loads that pointer and writes both 32-bit halves of the eight-byte value
+there; after return, the caller reconstructs the source `double` and releases
+the pointer item.
 
 ### Aggregate results
 
@@ -93,6 +99,12 @@ use the existing four-byte-rounded `CCPassByVal<4, 4>` layout. Exact-size,
 two-byte-aligned Pascal parameter slots and caller-owned result items are
 selected only for `m68k_rtdcc` on the classic Macintosh target.
 
+Automatically generated inline-trap bridges still expose the ordinary M68k C
+ABI at their public entry points. Floating-result trap bridges therefore remain
+in `unsupported.json` until the C-facing bridge ABI is modeled. Native Pascal
+declarations, definitions, procedure pointers, and callbacks use the result
+items documented above.
+
 ## Deliberate exclusions
 
 The backend diagnoses rather than guesses for:
@@ -103,7 +115,9 @@ The backend diagnoses rather than guesses for:
 - by-value aggregate parameters larger than 256 bytes;
 - split legalized parameters;
 - unsized or scalable aggregate results;
-- 64-bit, floating-point, or vector direct Pascal results;
+- 64-bit integer, extended-precision, or vector direct Pascal results;
+- floating-point parameters, which require caller-generated `Extended`
+  temporaries under the classic ABI;
 - `musttail` calls that would require a caller-owned result item.
 
 These restrictions keep unsupported interfaces explicit and prevent accidental

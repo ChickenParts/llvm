@@ -1,4 +1,4 @@
-//===-- M68kClassicPascalResults.cpp - Classic Pascal results ------------===//
+//===-- M68kClassicPascalResults.cpp - Classic Pascal calls --------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -7,123 +7,29 @@
 //===----------------------------------------------------------------------===//
 ///
 /// \file
-/// This file layers caller-owned classic Macintosh Pascal scalar and aggregate
-/// result slots over the generic M68k SelectionDAG call and return lowering.
+/// Lower native classic Macintosh Pascal calls with caller-owned scalar,
+/// floating-point, and aggregate result items.
 ///
 //===----------------------------------------------------------------------===//
 
-#include "M68kISelLowering.h"
-#include "M68kCallingConv.h"
+#include "M68kClassicPascalResults.h"
 #include "M68kInstrInfo.h"
 #include "M68kMachineFunction.h"
-#include "M68kSubtarget.h"
 #include "M68kTargetMachine.h"
 
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAG.h"
-#include "llvm/IR/DataLayout.h"
-#include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/ErrorHandling.h"
 
-#include <cstdint>
 #include <optional>
 
 using namespace llvm;
+using namespace llvm::M68kClassicPascal;
 
 #include "M68kGenCallingConv.inc"
-
-namespace {
-
-bool isClassicPascalCC(CallingConv::ID CC, const M68kSubtarget &Subtarget) {
-  return CC == CallingConv::M68k_RTD && Subtarget.isClassicMacOS();
-}
-
-/// Return the caller-owned scalar result slot size, zero for void, or ~0U
-/// when the scalar ABI cannot represent the source result type.
-unsigned getClassicPascalScalarResultSlotSize(const Type *RetTy) {
-  if (!RetTy || RetTy->isVoidTy())
-    return 0;
-  if (RetTy->isPointerTy() || RetTy->isIntegerTy(32))
-    return 4;
-  if (RetTy->isIntegerTy(8) || RetTy->isIntegerTy(16))
-    return 2;
-  return ~0U;
-}
-
-[[noreturn]] void diagnoseUnsupportedClassicPascalScalarResult() {
-  report_fatal_error(
-      "classic Macintosh Pascal results currently support only one integer "
-      "or pointer value of 8, 16, or 32 bits");
-}
-
-[[noreturn]] void diagnoseUnsupportedClassicPascalAggregateResult() {
-  report_fatal_error(
-      "classic Macintosh Pascal aggregate results require one fixed-size, "
-      "nonempty sret value");
-}
-
-struct ClassicPascalAggregateResult {
-  Type *Ty = nullptr;
-  uint64_t ValueBytes = 0;
-  unsigned SlotBytes = 0;
-
-  bool isInline() const { return ValueBytes <= 4; }
-};
-
-ClassicPascalAggregateResult
-getClassicPascalAggregateResult(Type *Ty, const DataLayout &DL) {
-  if (!Ty || !Ty->isAggregateType() || !Ty->isSized())
-    diagnoseUnsupportedClassicPascalAggregateResult();
-
-  TypeSize Size = DL.getTypeAllocSize(Ty);
-  if (Size.isScalable())
-    diagnoseUnsupportedClassicPascalAggregateResult();
-
-  uint64_t ValueBytes = Size.getFixedValue();
-  if (ValueBytes == 0)
-    diagnoseUnsupportedClassicPascalAggregateResult();
-
-  // Inside Macintosh specifies the value itself for results of four bytes or
-  // less and a pointer to caller storage for larger results. Stack items remain
-  // word-aligned, so one- and three-byte inline aggregates reserve two and four
-  // bytes respectively while retaining their bytes at the beginning of the
-  // item.
-  unsigned SlotBytes =
-      ValueBytes <= 4 ? unsigned((ValueBytes + 1) & ~uint64_t(1)) : 4;
-  return {Ty, ValueBytes, SlotBytes};
-}
-
-Type *getClassicPascalCallSRetType(
-    TargetLowering::CallLoweringInfo &CLI) {
-  if (CLI.Outs.empty() || !CLI.Outs.front().Flags.isSRet() ||
-      CLI.getArgs().empty())
-    return nullptr;
-
-  Type *Ty = CLI.getArgs().front().IndirectType;
-  if (!Ty && CLI.CB)
-    Ty = CLI.CB->getParamStructRetType(0);
-  return Ty;
-}
-
-void rejectAdditionalSRetArguments(
-    const SmallVectorImpl<ISD::OutputArg> &Outs) {
-  for (unsigned I = 1, E = Outs.size(); I != E; ++I)
-    if (Outs[I].Flags.isSRet())
-      diagnoseUnsupportedClassicPascalAggregateResult();
-}
-
-void rejectAdditionalSRetArguments(
-    const SmallVectorImpl<ISD::InputArg> &Ins) {
-  for (unsigned I = 1, E = Ins.size(); I != E; ++I)
-    if (Ins[I].Flags.isSRet())
-      diagnoseUnsupportedClassicPascalAggregateResult();
-}
-
-} // end anonymous namespace
 
 SDValue M68kTargetLowering::LowerCall(
     TargetLowering::CallLoweringInfo &CLI,
@@ -139,8 +45,9 @@ SDValue M68kTargetLowering::LowerCall(
   SmallVectorImpl<SDValue> &OutVals = CLI.OutVals;
 
   const bool HasSRet = !Outs.empty() && Outs.front().Flags.isSRet();
-  const unsigned ScalarResultBytes =
-      HasSRet ? 0 : getClassicPascalScalarResultSlotSize(CLI.RetTy);
+  const ClassicPascalDirectResult DirectResult =
+      HasSRet ? ClassicPascalDirectResult()
+              : getClassicPascalDirectResult(CLI.RetTy);
   ClassicPascalAggregateResult AggregateResult;
   if (HasSRet) {
     rejectAdditionalSRetArguments(Outs);
@@ -152,7 +59,7 @@ SDValue M68kTargetLowering::LowerCall(
   }
 
   const unsigned ResultBytes =
-      HasSRet ? AggregateResult.SlotBytes : ScalarResultBytes;
+      HasSRet ? AggregateResult.SlotBytes : DirectResult.SlotBytes;
 
   // Preserve the established path exactly for classic Pascal procedures that
   // do not return a value.
@@ -160,8 +67,9 @@ SDValue M68kTargetLowering::LowerCall(
     return LowerCallBase(CLI, InVals);
 
   if (!HasSRet &&
-      (ResultBytes == ~0U || CLI.Ins.size() != 1))
-    diagnoseUnsupportedClassicPascalScalarResult();
+      (DirectResult.isUnsupported() ||
+       !hasExpectedDirectResultParts(DirectResult, CLI.Ins)))
+    diagnoseUnsupportedClassicPascalDirectResult();
   if (CLI.IsVarArg)
     report_fatal_error(
         "classic Macintosh Pascal variadic functions are not supported");
@@ -204,6 +112,17 @@ SDValue M68kTargetLowering::LowerCall(
 
   const unsigned ArgumentBytes = CCInfo.getAlignedCallFrameSize();
   const unsigned TotalBytes = ArgumentBytes + ResultBytes;
+
+  SDValue IndirectDirectResultStorage;
+  std::optional<int> IndirectDirectResultFI;
+  if (!HasSRet && DirectResult.Indirect) {
+    const int FI = MF.getFrameInfo().CreateStackObject(
+        DirectResult.ValueBytes, Align(2), /*isSpillSlot=*/false);
+    IndirectDirectResultFI = FI;
+    IndirectDirectResultStorage =
+        DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
+  }
+
   Chain = DAG.getCALLSEQ_START(Chain, TotalBytes, 0, DL);
 
   const M68kRegisterInfo *RegInfo = Subtarget.getRegisterInfo();
@@ -226,7 +145,14 @@ SDValue M68kTargetLowering::LowerCall(
     // the caller's destination pointer.
     MemOpChains.push_back(DAG.getStore(
         Chain, DL, SRetDestination, ResultPtr,
-        MachinePointerInfo::getStack(MF, ArgumentBytes)));
+        MachinePointerInfo::getStack(MF, ArgumentBytes), Align(2)));
+  } else if (!HasSRet && DirectResult.Indirect) {
+    // Double results use the same pointer-item shape as other values larger
+    // than four bytes. The temporary is an ordinary caller frame object, not
+    // part of the transient call sequence.
+    MemOpChains.push_back(DAG.getStore(
+        Chain, DL, IndirectDirectResultStorage, ResultPtr,
+        MachinePointerInfo::getStack(MF, ArgumentBytes), Align(2)));
   }
 
   for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I) {
@@ -335,166 +261,35 @@ SDValue M68kTargetLowering::LowerCall(
         MachinePointerInfo());
   }
 
+  if (DirectResult.Indirect) {
+    assert(IndirectDirectResultFI &&
+           "missing classic Pascal indirect direct-result storage");
+
+    // M68k legalizes a double into two i32 call-result parts. Read the native
+    // big-endian words in address order; TargetLowering::LowerCallTo rejoins
+    // them into the source double after this hook returns.
+    SDValue LoadChain = Chain;
+    for (unsigned I = 0; I != DirectResult.NumParts; ++I) {
+      const unsigned Offset = I * 4;
+      SDValue PartPtr = IndirectDirectResultStorage;
+      if (Offset)
+        PartPtr = DAG.getNode(
+            ISD::ADD, DL, getPointerTy(DAG.getDataLayout()), PartPtr,
+            DAG.getIntPtrConstant(Offset, DL));
+      SDValue Part = DAG.getLoad(
+          CLI.Ins[I].VT, DL, LoadChain, PartPtr,
+          MachinePointerInfo::getFixedStack(
+              MF, *IndirectDirectResultFI, Offset),
+          Align(2));
+      InVals.push_back(Part);
+      LoadChain = Part.getValue(1);
+    }
+    return LoadChain;
+  }
+
   SDValue Result = DAG.getLoad(
       CLI.Ins.front().VT, DL, Chain, ResultPtr,
-      MachinePointerInfo::getStack(MF, ArgumentBytes));
+      MachinePointerInfo::getStack(MF, ArgumentBytes), Align(2));
   InVals.push_back(Result);
   return Result.getValue(1);
-}
-
-SDValue M68kTargetLowering::LowerFormalArguments(
-    SDValue Chain, CallingConv::ID CCID, bool IsVarArg,
-    const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
-    SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
-  if (!isClassicPascalCC(CCID, Subtarget))
-    return LowerFormalArgumentsBase(Chain, CCID, IsVarArg, Ins, DL, DAG,
-                                    InVals);
-
-  if (IsVarArg)
-    report_fatal_error(
-        "classic Macintosh Pascal variadic functions are not supported");
-
-  MachineFunction &MF = DAG.getMachineFunction();
-  Function &F = MF.getFunction();
-  const bool HasSRet = !Ins.empty() && Ins.front().Flags.isSRet();
-
-  if (!HasSRet) {
-    if (getClassicPascalScalarResultSlotSize(F.getReturnType()) == ~0U)
-      diagnoseUnsupportedClassicPascalScalarResult();
-    return LowerFormalArgumentsBase(Chain, CCID, IsVarArg, Ins, DL, DAG,
-                                    InVals);
-  }
-
-  rejectAdditionalSRetArguments(Ins);
-  Type *SRetTy = F.getParamStructRetType(0);
-  ClassicPascalAggregateResult AggregateResult =
-      getClassicPascalAggregateResult(SRetTy, DAG.getDataLayout());
-
-  // As in LowerCall, keep LLVM's hidden sret pointer out of the formal Pascal
-  // parameter area. Analyze only the source-level parameters.
-  SmallVector<ISD::InputArg, 8> PascalIns;
-  PascalIns.append(Ins.begin() + 1, Ins.end());
-
-  SmallVector<Type *, 8> ArgTypes;
-  unsigned ArgNo = 0;
-  for (Argument &Arg : F.args()) {
-    if (ArgNo++ == 0)
-      continue;
-    ArgTypes.push_back(Arg.getType());
-  }
-
-  if (ArgTypes.size() != PascalIns.size())
-    report_fatal_error(
-        "classic Macintosh Pascal split arguments are not supported");
-
-  SmallVector<CCValAssign, 16> ArgLocs;
-  M68kCCState CCInfo(ArgTypes, CCID, /*IsVarArg=*/false, MF, ArgLocs,
-                     *DAG.getContext());
-  CCInfo.AnalyzeFormalArguments(PascalIns, CC_M68k);
-
-  MachineFrameInfo &MFI = MF.getFrameInfo();
-  auto *MMFI = MF.getInfo<M68kMachineFunctionInfo>();
-  const unsigned StackSize = CCInfo.getStackSize();
-
-  // Fixed-object offsets exclude the return address. The result item follows
-  // the complete formal-parameter area and is never included in callee pop.
-  const int ResultFI = MFI.CreateFixedObject(
-      AggregateResult.SlotBytes, StackSize, /*IsImmutable=*/false,
-      /*IsAliased=*/true);
-  SDValue ResultItem =
-      DAG.getFrameIndex(ResultFI, getPointerTy(DAG.getDataLayout()));
-
-  SDValue SRetValue;
-  if (AggregateResult.isInline()) {
-    // The function body writes directly into the inline result item.
-    SRetValue = ResultItem;
-  } else {
-    // Larger values receive the caller destination pointer stored in the
-    // four-byte result item.
-    SRetValue = DAG.getLoad(
-        getPointerTy(DAG.getDataLayout()), DL, Chain, ResultItem,
-        MachinePointerInfo::getFixedStack(MF, ResultFI));
-  }
-  InVals.push_back(SRetValue);
-
-  for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I) {
-    const unsigned OriginalIndex = I + 1;
-    const CCValAssign &VA = ArgLocs[I];
-    if (!VA.isMemLoc())
-      report_fatal_error(
-          "classic Macintosh Pascal arguments must be stack assigned");
-
-    SDValue ArgValue =
-        LowerMemArgument(Chain, CCID, Ins, DL, DAG, VA, MFI, OriginalIndex);
-
-    if (VA.getLocInfo() == CCValAssign::Indirect)
-      ArgValue = DAG.getLoad(VA.getValVT(), DL, Chain, ArgValue,
-                             MachinePointerInfo());
-
-    InVals.push_back(ArgValue);
-  }
-
-  MMFI->setBytesToPopOnReturn(StackSize);
-  MMFI->setArgumentStackSize(StackSize);
-  return Chain;
-}
-
-bool M68kTargetLowering::CanLowerReturn(
-    CallingConv::ID CCID, MachineFunction &MF, bool IsVarArg,
-    const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
-    const Type *RetTy) const {
-  if (!isClassicPascalCC(CCID, Subtarget))
-    return CanLowerReturnBase(CCID, MF, IsVarArg, Outs, Context, RetTy);
-  if (IsVarArg)
-    return false;
-
-  // Aggregate source returns deliberately report false here so SelectionDAG
-  // represents them with sret. The custom call/formal hooks then map that sret
-  // pointer onto the native Pascal result item.
-  const unsigned ResultBytes =
-      getClassicPascalScalarResultSlotSize(RetTy);
-  return ResultBytes != ~0U &&
-         ((ResultBytes == 0 && Outs.empty()) ||
-          (ResultBytes != 0 && Outs.size() == 1));
-}
-
-SDValue M68kTargetLowering::LowerReturn(
-    SDValue Chain, CallingConv::ID CCID, bool IsVarArg,
-    const SmallVectorImpl<ISD::OutputArg> &Outs,
-    const SmallVectorImpl<SDValue> &OutVals, const SDLoc &DL,
-    SelectionDAG &DAG) const {
-  if (!isClassicPascalCC(CCID, Subtarget))
-    return LowerReturnBase(Chain, CCID, IsVarArg, Outs, OutVals, DL, DAG);
-
-  MachineFunction &MF = DAG.getMachineFunction();
-  auto *MFI = MF.getInfo<M68kMachineFunctionInfo>();
-  const unsigned ResultBytes =
-      getClassicPascalScalarResultSlotSize(MF.getFunction().getReturnType());
-
-  if (IsVarArg)
-    report_fatal_error(
-        "classic Macintosh Pascal variadic functions are not supported");
-  if (ResultBytes == ~0U ||
-      (ResultBytes == 0 ? !Outs.empty() || !OutVals.empty()
-                        : Outs.size() != 1 || OutVals.size() != 1))
-    diagnoseUnsupportedClassicPascalScalarResult();
-
-  if (ResultBytes) {
-    // Fixed incoming-object offsets exclude the return address. The complete
-    // formal-argument byte count therefore names the caller-owned result slot.
-    const int FI = MF.getFrameInfo().CreateFixedObject(
-        ResultBytes, MFI->getArgumentStackSize(), /*IsImmutable=*/false,
-        /*IsAliased=*/true);
-    SDValue ResultPtr =
-        DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
-    Chain = DAG.getStore(
-        Chain, DL, OutVals.front(), ResultPtr,
-        MachinePointerInfo::getFixedStack(MF, FI));
-  }
-
-  SmallVector<SDValue, 2> RetOps;
-  RetOps.push_back(Chain);
-  RetOps.push_back(
-      DAG.getTargetConstant(MFI->getBytesToPopOnReturn(), DL, MVT::i32));
-  return DAG.getNode(M68kISD::RET, DL, MVT::Other, RetOps);
 }
