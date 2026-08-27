@@ -40,6 +40,15 @@ infrastructure rather than as a one-off NeXT linker.
 8. **OS and ABI policy stays above the format layer.** NeXT Objective-C,
    Darwin load commands, page sizes, deployment versions, startup, and dynamic
    loader conventions are platform profiles over a common Mach-O foundation.
+9. **NeXT validation uses our QEMU implementation.** The primary executable,
+   loader, debugger, and hardware oracle is `blanham/qemu-NeXT`, branch
+   `metachicken`. It is part of the development system, not an optional external
+   emulator recommendation.
+10. **Compiler and emulator failures are separated by evidence.** Golden-object
+    parsing, independent historical tools, loader traces, QEMU qtests, QMP,
+    guest-visible diagnostics, and real hardware where available must identify
+    whether a failure belongs to LLVM, the guest ABI, or QEMU. Neither project
+    receives compatibility hacks that merely hide a defect in the other.
 
 ## Scope
 
@@ -58,11 +67,46 @@ The program covers:
 * LLDB object, register, breakpoint, unwind, and remote-debug support;
 * deterministic golden-object and negative-format tests;
 * platform sysroots, startup, libc/system boundaries, Objective-C runtimes,
-  and emulator acceptance programs after the object path is proven.
+  and emulator acceptance programs after the object path is proven;
+* a reproducible QEMU-based NeXT validation harness.
 
 The program does not require every historical CPU type to acquire an LLVM code
 generator immediately. Parsing, preserving, inspecting, archiving, and slicing
 an existing Mach-O file is a useful and independently testable capability.
+
+## NeXT validation environment
+
+The NeXT client is validated in the existing QEMU fork:
+
+```text
+repository: blanham/qemu-NeXT
+branch:     metachicken
+machines:   next-cube, next-station, next-station-color
+```
+
+That implementation already boots unmodified NeXTSTEP to a usable Workspace
+Manager desktop and has dedicated NeXT machine, framebuffer, keyboard, optical,
+and color-video qtests. LLVM integration should build on those capabilities.
+
+The LLVM-side harness should be able to:
+
+* create a clean M68K Mach-O fixture or executable;
+* construct or update a disposable guest filesystem without mutating archival
+  source images;
+* launch a named QEMU machine and ROM/disk profile;
+* capture serial, display-independent boot markers, guest exit status, QMP
+  events, and QEMU logs;
+* attach LLDB through QEMU's gdbstub or another explicitly implemented remote
+  endpoint;
+* distinguish loader rejection, relocation failure, guest crash, and emulator
+  device failure;
+* archive the exact LLVM commit, QEMU commit, ROM identity, disk identity,
+  command line, and expected result;
+* run a small smoke set in CI and a larger authenticated lab matrix separately.
+
+The QEMU repository owns machine and device fidelity. LLVM owns object,
+relocation, linker, runtime, and debugger correctness. Cross-repository issues
+must include a minimal artifact and enough evidence to reproduce the boundary.
 
 ## Architecture matrix
 
@@ -77,7 +121,7 @@ LLVM backend is available:
 | x86 | i386, x86_64, x86_64h | Darwin and OPENSTEP compatibility | Retain and audit |
 | ARM | ARM32, ARM64, ARM64_32, arm64e subtypes | Darwin family | Retain and audit |
 | PowerPC | PPC, PPC64 and historical subtypes | classic Darwin/Rhapsody | Restore and complete |
-| M68K | generic MC680x0, 68030-only, 68040 | NeXTSTEP/OPENSTEP | First new architecture |
+| M68K | generic MC680x0, 68030-only, 68040 | NeXTSTEP/OPENSTEP in qemu-NeXT | First new architecture |
 | M88K | MC88000 family | Mach/experimental platform profiles | After backend readiness |
 | i860 | big-endian i860 family | NeXT/Mach historical validation | After backend readiness |
 | HPPA | PA-RISC 7100/7100LC family | OPENSTEP/NeXT port validation | After backend readiness |
@@ -279,7 +323,9 @@ historical architectures need:
 * software breakpoints and stepping;
 * frame-chain and DWARF unwinding;
 * Objective-C runtime discovery, class/method metadata, and exception frames;
-* remote protocol tests against Previous or another independent emulator.
+* remote protocol tests against `blanham/qemu-NeXT` on `metachicken`;
+* deterministic LLDB scripts that can be run against both a smoke guest and the
+  authenticated lab images.
 
 Objective-C metadata belongs to the platform/runtime ABI. The Mach-O layer must
 preserve arbitrary sections and relocations without embedding one era’s
@@ -313,7 +359,8 @@ is part of the format contract.
 * inventory current LLVM MC, LLD, utility, and LLDB support per architecture;
 * inventory cctools relocation headers and linker code;
 * collect golden objects and document gaps;
-* add one machine-readable architecture/status manifest.
+* add one machine-readable architecture/status manifest;
+* pin a known-good `qemu-NeXT` commit and define the reproducible guest corpus.
 
 ### Tranche 1: generic object and utility foundation
 
@@ -329,7 +376,9 @@ is part of the format contract.
 * complete M68K relocation reader/writer;
 * M68K static and relocatable LLD links;
 * archives, symbols, DWARF/stabs, and deterministic dumps;
-* minimal NeXTSTEP static CLI executable under Previous.
+* minimal NeXTSTEP static CLI executable under `qemu-NeXT`;
+* automated loader result capture through QMP, serial/guest markers, or the
+  smallest reliable guest-side reporting path.
 
 ### Tranche 3: NeXT dynamic and Objective-C path
 
@@ -337,7 +386,8 @@ is part of the format contract.
 * NeXT startup, system ABI, and sysroot;
 * Objective-C runtime compatibility;
 * Foundation/AppKit acceptance programs;
-* LLDB remote debugging.
+* LLDB remote debugging against QEMU;
+* a GUI smoke test that reaches and exits Workspace Manager cleanly.
 
 ### Tranche 4: restore legacy Apple families
 
@@ -376,12 +426,16 @@ A full architecture is complete only when all of the following pass:
 5. Archives and fat binaries select the correct subtype and preserve all other
    slices.
 6. Debug information resolves source, symbols, registers, and stack frames.
-7. The platform acceptance program runs under an independent loader/emulator or
-   on hardware.
+7. The platform acceptance program runs under its named loader/emulator or on
+   hardware; the NeXT M68K gate specifically runs in `blanham/qemu-NeXT`.
 8. Dynamic platforms load a shared library built by the new toolchain.
 9. Existing modern Darwin architecture tests remain green.
 10. No architecture support depends on translating through ELF for its native
     object path.
+11. Every QEMU-dependent acceptance result records the exact QEMU commit and
+    guest-image identities.
+12. A failure can be reproduced independently enough to assign it to LLVM,
+    QEMU, or the guest/runtime layer without speculative workarounds.
 
 ## Relationship to the 68K platform roadmap
 
