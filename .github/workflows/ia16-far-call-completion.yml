@@ -1,18 +1,22 @@
-name: IA-16 caller-side far-call completion
+name: IA-16 address-space far-call completion
 
 on:
   push:
     branches:
-      - feature/ia16-dogfood-unblock-44
+      - feature/ia16-dogfood-unblock-46
     paths:
       - '.github/workflows/ia16-far-call-completion.yml'
+      - 'utils/ia16/apply_far_call_completion.py'
+      - 'utils/ia16/ia16_far_call_rewrite.py'
+      - 'utils/ia16/ia16_far_frame_rewrite.py'
+      - 'utils/ia16/tests/test_apply_far_call_completion.py'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: ia16-far-call-completion
+  group: ia16-far-call-completion-46
   cancel-in-progress: false
 
 jobs:
@@ -24,7 +28,7 @@ jobs:
       - name: Check out exact dogfood branch
         uses: actions/checkout@v4
         with:
-          ref: feature/ia16-dogfood-unblock-44
+          ref: feature/ia16-dogfood-unblock-46
           fetch-depth: 0
           show-progress: false
 
@@ -35,14 +39,22 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
-      - name: Apply reviewed far-call source slice
+      - name: Apply fail-closed far-call source slice
         shell: bash
         run: |
           set -euxo pipefail
-          python3 -m py_compile utils/ia16/apply_far_call_completion.py
+          python3 -m py_compile \
+            utils/ia16/apply_far_call_completion.py \
+            utils/ia16/ia16_far_call_rewrite.py \
+            utils/ia16/ia16_far_frame_rewrite.py \
+            utils/ia16/tests/test_apply_far_call_completion.py
+          python3 utils/ia16/tests/test_apply_far_call_completion.py -v
+          python3 utils/ia16/apply_far_call_completion.py --check
           python3 utils/ia16/apply_far_call_completion.py
           git diff --check
-          git status --short
+          test "$(git diff --name-only | wc -l)" -eq 2
+          git diff --name-only | grep -Fx llvm/lib/Target/X86/X86FrameLowering.cpp
+          git diff --name-only | grep -Fx llvm/lib/Target/X86/X86ISelLoweringCall.cpp
           git diff --stat
 
       - name: Configure focused assertions build
@@ -55,6 +67,13 @@ jobs:
             -DLLVM_ENABLE_PROJECTS='clang;lld' \
             -DLLVM_TARGETS_TO_BUILD=X86 \
             -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
             2>&1 | tee ia16-far-call-configure.log
 
       - name: Build affected tools
@@ -70,11 +89,12 @@ jobs:
         run: |
           set -euxo pipefail
           build-ia16-far-call/bin/llvm-lit -sv \
-            clang/test/CodeGen/X86/ia16-far-calls.c \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
             clang/test/Driver/ia16-memory-model.c \
             clang/test/Driver/ia16-program-address-space.c \
             llvm/test/CodeGen/X86/ia16/calling-conv.ll \
             llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
             llvm/test/CodeGen/X86/ia16/far-pointers.ll \
             llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
             2>&1 | tee ia16-far-call-lit.log
@@ -86,7 +106,7 @@ jobs:
           for model in small medium compact large; do
             build-ia16-far-call/bin/clang \
               -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
-              -O0 -S clang/test/CodeGen/X86/ia16-far-calls.c \
+              -O1 -S clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
               -o "ia16-far-call-${model}.s"
             build-ia16-far-call/bin/llvm-mc \
               -triple ia16-none-elf -mcpu=8086 -filetype=obj \
@@ -95,22 +115,21 @@ jobs:
             build-ia16-far-call/bin/llvm-objdump -dr \
               "ia16-far-call-${model}.o" \
               > "ia16-far-call-${model}.objdump"
+            grep -Eq 'lcall|call far' "ia16-far-call-${model}.objdump"
+            grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' \
+              "ia16-far-call-${model}.objdump"
           done
-          grep -Eq 'lcall|call far' ia16-far-call-medium.objdump
-          grep -Eq 'lcall|call far' ia16-far-call-large.objdump
-          grep -Eq 'lcall|call far' ia16-far-call-small.objdump
 
-      - name: Commit validated source slice
+      - name: Commit validated backend source
         shell: bash
         run: |
           set -euxo pipefail
-          rm -f .github/workflows/ia16-far-call-completion.yml
-          rm -f utils/ia16/apply_far_call_completion.py
-          rm -rf utils/ia16/__pycache__
           git diff --check
-          git add -A
-          git commit -m 'fix(ia16): complete direct and indirect far calls [skip ci]'
-          git push origin HEAD:feature/ia16-dogfood-unblock-44
+          git add \
+            llvm/lib/Target/X86/X86FrameLowering.cpp \
+            llvm/lib/Target/X86/X86ISelLoweringCall.cpp
+          git commit -m 'fix(ia16): complete address-space far calls [skip ci]'
+          git push origin HEAD:feature/ia16-dogfood-unblock-46
 
       - name: Upload diagnostics
         if: always()
@@ -125,4 +144,4 @@ jobs:
             ia16-far-call-*.o
             ia16-far-call-*.objdump
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14

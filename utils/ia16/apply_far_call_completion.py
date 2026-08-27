@@ -1,173 +1,76 @@
 #!/usr/bin/env python3
-"""Apply the IA-16 caller-side far-call completion slice.
+"""Apply the final fail-closed IA-16 address-space far-call source slice."""
 
-The script is intentionally strict and idempotent.  It is consumed by the
-matching GitHub Actions validation workflow, which commits only after an
-assertions-enabled X86 build and focused regression tests pass.
-"""
+from __future__ import annotations
 
+import argparse
+import hashlib
 from pathlib import Path
 
+from ia16_far_call_rewrite import patch_call_lowering, verify_call_contract
+from ia16_far_frame_rewrite import patch_frame_lowering, verify_frame_contract
 
-def replace_once(path: str, old: str, new: str) -> None:
-    p = Path(path)
-    text = p.read_text()
-    if new in text:
+CALL_LOWERING = Path("llvm/lib/Target/X86/X86ISelLoweringCall.cpp")
+FRAME_LOWERING = Path("llvm/lib/Target/X86/X86FrameLowering.cpp")
+
+EXPECTED_BLOBS = {
+    CALL_LOWERING: "3f8d0f309fd0750706334b910fcc240fe60d777c",
+    FRAME_LOWERING: "f09820a2e9e577fd7784a58b69754fcc9c146526",
+}
+
+
+def git_blob_sha(data: bytes) -> str:
+    return hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
+
+
+def verify_blob(path: Path, expected: str) -> None:
+    if not path.is_file():
+        raise RuntimeError(f"missing expected source file: {path}")
+    actual = git_blob_sha(path.read_bytes())
+    if actual != expected:
+        raise RuntimeError(
+            f"{path}: source blob {actual}, expected {expected}; refusing drift"
+        )
+
+
+def apply(root: Path, check_only: bool = False) -> None:
+    paths = {relative: root / relative for relative in EXPECTED_BLOBS}
+    call_path = paths[CALL_LOWERING]
+    frame_path = paths[FRAME_LOWERING]
+
+    already_applied = (
+        call_path.is_file()
+        and "materializeIA16FarCallTargetInMemory" in call_path.read_text()
+        and frame_path.is_file()
+        and "isIA16FarFunction(MF.getFunction())" in frame_path.read_text()
+    )
+    if already_applied:
+        verify_call_contract(call_path.read_text(encoding="utf-8"))
+        verify_frame_contract(frame_path.read_text(encoding="utf-8"))
         return
-    count = text.count(old)
-    if count != 1:
-        raise SystemExit(f"{path}: expected one patch anchor, found {count}")
-    p.write_text(text.replace(old, new, 1))
+
+    for relative, expected in EXPECTED_BLOBS.items():
+        verify_blob(root / relative, expected)
+
+    call_text = patch_call_lowering(call_path.read_text(encoding="utf-8"))
+    frame_text = patch_frame_lowering(frame_path.read_text(encoding="utf-8"))
+    verify_call_contract(call_text)
+    verify_frame_contract(frame_text)
+
+    if check_only:
+        return
+
+    call_path.write_text(call_text, encoding="utf-8")
+    frame_path.write_text(frame_text, encoding="utf-8")
 
 
-replace_once(
-    "llvm/lib/Target/X86/X86ISelLoweringCall.cpp",
-    '#include "X86FrameLowering.h"\n#include "X86ISelLowering.h"\n',
-    '#include "X86FrameLowering.h"\n#include "X86IA16CallUtils.h"\n#include "X86ISelLowering.h"\n',
-)
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    apply(args.root.resolve(), check_only=args.check)
 
-replace_once(
-    "llvm/lib/Target/X86/X86ISelLoweringCall.cpp",
-    """  bool IsCFICall = IsIndirectCall && CLI.CFIType;
-  const Module *M = MF.getFunction().getParent();
 
-  // If the indirect call target has the nocf_check attribute, the call needs
-""",
-    """  bool IsCFICall = IsIndirectCall && CLI.CFIType;
-  const Module *M = MF.getFunction().getParent();
-  const bool IsIA16FarCall =
-      Subtarget.is16Bit() &&
-      ((CB && llvm::isIA16FarCall(*CB)) ||
-       CallConv == CallingConv::X86_Far16);
-
-  // If the indirect call target has the nocf_check attribute, the call needs
-""",
-)
-
-replace_once(
-    "llvm/lib/Target/X86/X86ISelLoweringCall.cpp",
-    """  // Build a sequence of copy-to-reg nodes chained together with token chain
-  // and glue operands which copy the outgoing args into registers.
-  SDValue InGlue;
-""",
-    """  // CALL FAR has no register-indirect 16:16 form.  Preserve an arbitrary
-  // far function pointer as a four-byte segment:offset object in the local
-  // near stack frame, then select the architectural m16:16 call form.  Do this
-  // before the glued argument-register copies so the required store cannot be
-  // scheduled between those copies and the call.
-  const bool IsDirectIA16FarCall =
-      IsIA16FarCall && (isa<GlobalAddressSDNode>(Callee) ||
-                        isa<ExternalSymbolSDNode>(Callee));
-  const bool IsIndirectIA16FarCall =
-      IsIA16FarCall && !IsDirectIA16FarCall;
-  if (IsIndirectIA16FarCall) {
-    if (Callee.getValueType() != MVT::i32)
-      report_fatal_error(
-          "IA-16 indirect far call requires a 16:16 code pointer");
-
-    int FarCalleeFI =
-        MF.getFrameInfo().CreateStackObject(4, Align(2), false);
-    SDValue FarCalleeSlot = DAG.getFrameIndex(
-        FarCalleeFI, getPointerTy(DAG.getDataLayout()));
-    Chain = DAG.getStore(
-        Chain, dl, Callee, FarCalleeSlot,
-        MachinePointerInfo::getFixedStack(MF, FarCalleeFI), Align(2));
-    Callee = FarCalleeSlot;
-  }
-
-  // Build a sequence of copy-to-reg nodes chained together with token chain
-  // and glue operands which copy the outgoing args into registers.
-  SDValue InGlue;
-""",
-)
-
-replace_once(
-    "llvm/lib/Target/X86/X86ISelLoweringCall.cpp",
-    """  } else if (CallConv == CallingConv::X86_Far16) {
-    Chain = DAG.getNode(X86ISD::FARCALL, dl, NodeTys, Ops);
-  } else {
-""",
-    """  } else if (IsIndirectIA16FarCall) {
-    Chain = DAG.getNode(X86ISD::FARCALL_MEM, dl, NodeTys, Ops);
-  } else if (IsIA16FarCall) {
-    Chain = DAG.getNode(X86ISD::FARCALL, dl, NodeTys, Ops);
-  } else {
-""",
-)
-
-replace_once(
-    "llvm/lib/Target/X86/X86InstrIA16.td",
-    """def X86farcall32 : SDNode<\"X86ISD::FARCALL\", SDT_X86FarCall32,
-                          [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
-                           SDNPVariadic]>;
-
-// Direct far calls carry a 16-bit offset relocation and a segment relocation.
-""",
-    """def X86farcall32 : SDNode<\"X86ISD::FARCALL\", SDT_X86FarCall32,
-                          [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
-                           SDNPVariadic]>;
-
-// Indirect CALL FAR consumes the near address of an m16:16 object.  Keeping
-// this distinct from FARCALL prevents legalization or load folding from
-// discarding the segment half of a full-width code pointer.
-def X86farcallmem : SDNode<\"X86ISD::FARCALL_MEM\", SDT_X86Call,
-                           [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
-                            SDNPVariadic]>;
-
-// Direct far calls carry a 16-bit offset relocation and a segment relocation.
-""",
-)
-
-replace_once(
-    "llvm/lib/Target/X86/X86InstrIA16.td",
-    """def : Pat<(X86farcall32 (i32 texternalsym:$dst)),
-          (FARCALL16i texternalsym:$dst, 0)>, Requires<[In16BitMode]>;
-""",
-    """def : Pat<(X86farcall32 (i32 texternalsym:$dst)),
-          (FARCALL16i texternalsym:$dst, 0)>, Requires<[In16BitMode]>;
-
-// The caller-side lowering stores an arbitrary 16:16 function pointer in a
-// four-byte near stack object and passes that object's address to this node.
-def : Pat<(X86farcallmem addr:$dst),
-          (FARCALL16m addr:$dst)>, Requires<[In16BitMode]>;
-""",
-)
-
-Path("clang/test/CodeGen/X86/ia16-far-calls.c").write_text(
-    r'''// REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -mcpu=8086 -mmemory-model=small -O1 -S %s -o - | FileCheck %s --check-prefixes=COMMON,SMALL
-// RUN: %clang -target ia16-none-elf -mcpu=8086 -mmemory-model=medium -O1 -S %s -o - | FileCheck %s --check-prefixes=COMMON,FAR-MODEL
-// RUN: %clang -target ia16-none-elf -mcpu=8086 -mmemory-model=large -O1 -S %s -o - | FileCheck %s --check-prefixes=COMMON,FAR-MODEL
-
-extern void model_target(unsigned short);
-extern void __far explicit_far_target(unsigned short);
-typedef void (__far *far_function)(unsigned short);
-
-void call_model_target(unsigned short value) {
-// SMALL-LABEL: call_model_target:
-// SMALL: callw model_target
-// FAR-MODEL-LABEL: call_model_target:
-// FAR-MODEL: lcallw
-  model_target(value);
-}
-
-void call_explicit_far_target(unsigned short value) {
-// COMMON-LABEL: call_explicit_far_target:
-// COMMON: lcallw
-  explicit_far_target(value);
-}
-
-void call_far_pointer(far_function target, unsigned short value) {
-// COMMON-LABEL: call_far_pointer:
-// COMMON: lcallw *
-// COMMON-NOT: callw *
-  target(value);
-}
-
-void __far explicit_far_definition(unsigned short value) {
-// COMMON-LABEL: explicit_far_definition:
-// COMMON: lretw
-  (void)value;
-}
-'''
-)
+if __name__ == "__main__":
+    main()

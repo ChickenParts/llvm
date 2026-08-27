@@ -1,0 +1,52 @@
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -mabi=small -o - %s | FileCheck %s
+;
+; A far function symbol is an i32 code pointer in IR, but FARCALL16i has a
+; 16-bit offset field plus a segment relocation. It must be retyped before
+; legalization rather than reaching the IA-16 legalizer as an illegal i32
+; TargetGlobalAddress. An indirect 16:16 target must remain four bytes and use
+; the architectural m16:16 encoding.
+
+target datalayout = "e-m:e-P1-p:16:16-p1:16:16-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64-f32:16:32-f64:16:64-a:0:16-A2-n8:16-S16"
+target triple = "ia16-none-elf"
+
+declare i16 @far_direct(i16) addrspace(6)
+declare i16 @near_direct(i16) addrspace(5)
+
+define i16 @call_far_direct(i16 %value) {
+; CHECK-LABEL: call_far_direct:
+; CHECK: lcall{{w?}}{{.*}}far_direct
+  %result = call addrspace(6) i16 @far_direct(i16 %value)
+  ret i16 %result
+}
+
+define i16 @call_far_indirect(ptr addrspace(6) %function, i16 %value) {
+; CHECK-LABEL: call_far_indirect:
+; CHECK: movw
+; CHECK: movw
+; CHECK: lcall{{w?}} {{.*}}(%bp)
+  %result = call addrspace(6) i16 %function(i16 %value)
+  ret i16 %result
+}
+
+define i16 @call_near_direct(i16 %value) {
+; CHECK-LABEL: call_near_direct:
+; CHECK: callw near_direct
+; CHECK-NOT: lcall
+  %result = call addrspace(5) i16 @near_direct(i16 %value)
+  ret i16 %result
+}
+
+define i16 @call_near_indirect(ptr addrspace(5) %function, i16 %value) {
+; CHECK-LABEL: call_near_indirect:
+; CHECK: callw
+; CHECK-NOT: lcall
+  %result = call addrspace(5) i16 %function(i16 %value)
+  ret i16 %result
+}
+
+define i16 @far_definition(i16 %value) addrspace(6) {
+; CHECK-LABEL: far_definition:
+; CHECK: 6(%bp)
+; CHECK: lretw
+  ret i16 %value
+}
