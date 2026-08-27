@@ -58,6 +58,21 @@ M68000, A4-reserved, A5-reserved target settings as the application, then links
 that object before the user's inputs. Each generated routine occupies its own
 section, so normal LLD garbage collection removes unused Toolbox bridges.
 
+Generated stack-based Pascal bridges cover integer and pointer interfaces,
+supported by-value records and arrays, caller-owned record results, and
+`Real`/`Double` results. A native Pascal `Real` result is transferred from its
+four-byte stack item into D0. A native Pascal `Double` result is written through
+the pointer in its four-byte result item and returned to C in D0/D1. Floating
+parameters remain explicit gaps because their historical ABI uses
+caller-created `Extended` temporaries rather than ordinary four- or eight-byte
+stack values.
+
+Register-dispatched bridges support scalar and pointer interfaces plus a fixed
+four-byte record carried in one explicitly named register. Multi-register,
+ambiguously packed, and floating register interfaces remain in the unsupported
+ledger until their register metadata is sufficient to generate them without
+guessing.
+
 Set `MAC68K_SDK_ROOT` to make the selection persistent:
 
 ```sh
