@@ -8,6 +8,10 @@
 typedef pascal void (*PascalProcPtr)(UInt8, SInt16, SInt32, Ptr);
 typedef pascal void (*PascalPointProcPtr)(Point);
 typedef pascal void (*PascalPointRectProcPtr)(Point, Rect);
+typedef pascal Boolean (*PascalBooleanProcPtr)(SInt16);
+typedef pascal SInt16 (*PascalWordProcPtr)(SInt16);
+typedef pascal SInt32 (*PascalLongProcPtr)(SInt16);
+typedef pascal Ptr (*PascalPointerProcPtr)(SInt16);
 
 // CHECK-LABEL: define{{.*}} m68k_rtdcc void @PascalDefinition(
 pascal void PascalDefinition(UInt8 byte, SInt16 word, SInt32 long_value,
@@ -61,4 +65,39 @@ void CallPascalPoint(PascalPointProcPtr procedure, Point point) {
 void CallPascalPointRect(PascalPointRectProcPtr procedure, Point point,
                          Rect rect) {
   procedure(point, rect);
+}
+// CHECK-LABEL: define{{.*}} m68k_rtdcc{{.*}} i8 @PascalBooleanDefinition(
+pascal Boolean PascalBooleanDefinition(SInt16 value) {
+  return (Boolean)(value != 0);
+}
+
+// CHECK-LABEL: define{{.*}} m68k_rtdcc{{.*}} i16 @PascalWordDefinition(
+pascal SInt16 PascalWordDefinition(SInt16 value) { return value; }
+
+// CHECK-LABEL: define{{.*}} m68k_rtdcc{{.*}} i32 @PascalLongDefinition(
+pascal SInt32 PascalLongDefinition(SInt16 value) { return value; }
+
+// CHECK-LABEL: define{{.*}} m68k_rtdcc{{.*}} ptr @PascalPointerDefinition(
+pascal Ptr PascalPointerDefinition(SInt16 value) {
+  return (Ptr)(uintptr_t)(UInt16)value;
+}
+
+// CHECK-LABEL: define{{.*}} void @CallPascalScalarResults(
+// CHECK: call m68k_rtdcc{{.*}} i8 %{{.*}}(
+// CHECK: call m68k_rtdcc{{.*}} i16 %{{.*}}(
+// CHECK: call m68k_rtdcc{{.*}} i32 %{{.*}}(
+// CHECK: call m68k_rtdcc{{.*}} ptr %{{.*}}(
+void CallPascalScalarResults(PascalBooleanProcPtr booleanProc,
+                             PascalWordProcPtr wordProc,
+                             PascalLongProcPtr longProc,
+                             PascalPointerProcPtr pointerProc,
+                             SInt16 value) {
+  volatile Boolean booleanResult = booleanProc(value);
+  volatile SInt16 wordResult = wordProc(value);
+  volatile SInt32 longResult = longProc(value);
+  volatile Ptr pointerResult = pointerProc(value);
+  (void)booleanResult;
+  (void)wordResult;
+  (void)longResult;
+  (void)pointerResult;
 }

@@ -15,6 +15,11 @@ declare m68k_rtdcc void @pascal_callee(i16, i32, ptr)
 declare m68k_rtdcc void @pascal_byte_callee(i8)
 declare m68k_rtdcc void @pascal_aggregate_callee(
     ptr byval(%Point) align 2, ptr byval(%Rect) align 2, i16)
+declare m68k_rtdcc i16 @pascal_noarg_result_callee()
+declare m68k_rtdcc i8 @pascal_byte_result_callee(i16)
+declare m68k_rtdcc i16 @pascal_word_result_callee(i16)
+declare m68k_rtdcc i32 @pascal_long_result_callee(i16)
+declare m68k_rtdcc ptr @pascal_pointer_result_callee(i16)
 
 define void @caller(i16 %word, i32 %long, ptr %pointer) {
 ; MIR-LABEL: name: caller
@@ -47,6 +52,56 @@ entry:
       ptr byval(%Rect) align 2 %rect,
       i16 %tag)
   ret void
+}
+
+define i16 @caller_noarg_result() {
+; MIR-LABEL: name: caller_noarg_result
+; MIR: ADJCALLSTACKDOWN 2, 0
+; MIR: CALLb @pascal_noarg_result_callee
+; MIR: ADJCALLSTACKUP 2, 0
+entry:
+  %result = call m68k_rtdcc i16 @pascal_noarg_result_callee()
+  ret i16 %result
+}
+
+define i8 @caller_byte_result(i16 %word) {
+; MIR-LABEL: name: caller_byte_result
+; MIR: ADJCALLSTACKDOWN 4, 0
+; MIR: CALLb @pascal_byte_result_callee
+; MIR: ADJCALLSTACKUP 4, 2
+entry:
+  %result = call m68k_rtdcc i8 @pascal_byte_result_callee(i16 %word)
+  ret i8 %result
+}
+
+define i16 @caller_word_result(i16 %word) {
+; MIR-LABEL: name: caller_word_result
+; MIR: ADJCALLSTACKDOWN 4, 0
+; MIR: CALLb @pascal_word_result_callee
+; MIR: ADJCALLSTACKUP 4, 2
+entry:
+  %result = call m68k_rtdcc i16 @pascal_word_result_callee(i16 %word)
+  ret i16 %result
+}
+
+define i32 @caller_long_result(i16 %word) {
+; MIR-LABEL: name: caller_long_result
+; MIR: ADJCALLSTACKDOWN 6, 0
+; MIR: CALLb @pascal_long_result_callee
+; MIR: ADJCALLSTACKUP 6, 2
+entry:
+  %result = call m68k_rtdcc i32 @pascal_long_result_callee(i16 %word)
+  ret i32 %result
+}
+
+define ptr @caller_pointer_result(i16 %word) {
+; MIR-LABEL: name: caller_pointer_result
+; MIR: ADJCALLSTACKDOWN 6, 0
+; MIR: CALLb @pascal_pointer_result_callee
+; MIR: ADJCALLSTACKUP 6, 2
+entry:
+  %result = call m68k_rtdcc ptr @pascal_pointer_result_callee(i16 %word)
+  ret ptr %result
 }
 
 define m68k_rtdcc void @pascal_definition(i16 %word, i32 %long,
@@ -101,4 +156,51 @@ entry:
   store volatile i16 %rect_right, ptr @sink16, align 2
   store volatile i16 %tag, ptr @sink16, align 2
   ret void
+}
+define m68k_rtdcc i16 @pascal_noarg_result_definition() {
+; ASM-LABEL: pascal_noarg_result_definition:
+; ASM: move.w {{.*}}(4,%sp)
+; ASM-NOT: adda.l
+; ASM: rts
+entry:
+  ret i16 23
+}
+
+define m68k_rtdcc i8 @pascal_byte_result_definition(i16 %word) {
+; ASM-LABEL: pascal_byte_result_definition:
+; ASM: move.b {{.*}}(6,%sp)
+; ASM: adda.l #2, %sp
+; ASM: rts
+entry:
+  %result = trunc i16 %word to i8
+  ret i8 %result
+}
+
+define m68k_rtdcc i16 @pascal_word_result_definition(i16 %word) {
+; ASM-LABEL: pascal_word_result_definition:
+; ASM: move.w {{.*}}(6,%sp)
+; ASM: adda.l #2, %sp
+; ASM: rts
+entry:
+  ret i16 %word
+}
+
+define m68k_rtdcc i32 @pascal_long_result_definition(i16 %word) {
+; ASM-LABEL: pascal_long_result_definition:
+; ASM: move.l {{.*}}(6,%sp)
+; ASM: adda.l #2, %sp
+; ASM: rts
+entry:
+  %result = sext i16 %word to i32
+  ret i32 %result
+}
+
+define m68k_rtdcc ptr @pascal_pointer_result_definition(i16 %word) {
+; ASM-LABEL: pascal_pointer_result_definition:
+; ASM: move.l {{.*}}(6,%sp)
+; ASM: adda.l #2, %sp
+; ASM: rts
+entry:
+  %result = inttoptr i32 4096 to ptr
+  ret ptr %result
 }

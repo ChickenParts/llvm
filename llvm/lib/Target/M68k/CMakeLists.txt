@@ -18,12 +18,21 @@ tablegen(LLVM M68kGenDisassemblerTables.inc -gen-disassembler)
 
 add_public_tablegen_target(M68kCommonTableGen)
 
+# Force-include a shim which parses the ordinary lowering headers before it
+# remaps the four generic method definitions to their Base names. The real
+# virtual hooks are supplied by M68kClassicPascalResults.cpp.
+set_source_files_properties(M68kISelLowering.cpp PROPERTIES
+  COMPILE_OPTIONS
+    "-include;${CMAKE_CURRENT_LIST_DIR}/M68kClassicPascalBaseRename.h")
+
 add_llvm_target(M68kCodeGen
   GISel/M68kCallLowering.cpp
   GISel/M68kInstructionSelector.cpp
   GISel/M68kLegalizerInfo.cpp
   GISel/M68kRegisterBankInfo.cpp
   M68kAsmPrinter.cpp
+  M68kClassicPascalBaseRename.h
+  M68kClassicPascalResults.cpp
   M68kCollapseMOVEMPass.cpp
   M68kExpandPseudo.cpp
   M68kFrameLowering.cpp
