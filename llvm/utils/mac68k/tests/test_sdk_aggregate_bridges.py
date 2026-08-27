@@ -81,7 +81,18 @@ def _routine(
     }
 
 
+def _assembly_body(text: str, name: str) -> str:
+    start = text.index(f"{name}:")
+    end = text.index(f".size   {name},.-{name}", start)
+    return text[start:end]
+
+
 class AggregateBridgeTests(unittest.TestCase):
+    def assertInOrder(self, text: str, values: list[str]) -> None:
+        position = -1
+        for value in values:
+            position = text.index(value, position + 1)
+
     def _generate(self, routines: list[dict[str, object]], *, odd: bool = False):
         typedefs = [
             {
@@ -164,7 +175,7 @@ class AggregateBridgeTests(unittest.TestCase):
             ]
         )
         text = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
-        body = text[text.index("MixedAggregate:") :]
+        body = _assembly_body(text, "MixedAggregate")
         expected = [
             "move.w  10(%a6),-(%sp)",
             "move.l  12(%a6),-(%sp)",
@@ -173,8 +184,7 @@ class AggregateBridgeTests(unittest.TestCase):
             "move.b  27(%a6),%d0",
             "move.w  %d0,-(%sp)",
         ]
-        positions = [body.index(value) for value in expected]
-        self.assertEqual(positions, sorted(positions))
+        self.assertInOrder(body, expected)
         self.assertEqual(generated.manifest["bridges"]["generated"], 1)
 
     def test_aggregate_and_pointer_mix_preserves_boolean_result_slot(self) -> None:
@@ -191,7 +201,7 @@ class AggregateBridgeTests(unittest.TestCase):
             ]
         )
         text = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
-        body = text[text.index("PointInRect:") :]
+        body = _assembly_body(text, "PointInRect")
         for value in (
             "subq.l  #2,%sp",
             "move.l  8(%a6),-(%sp)",
@@ -201,7 +211,76 @@ class AggregateBridgeTests(unittest.TestCase):
         ):
             self.assertIn(value, body)
 
-    def test_odd_sized_aggregate_remains_explicitly_unsupported(self) -> None:
+    def test_inline_and_indirect_aggregate_results_use_native_items(self) -> None:
+        generated = self._generate(
+            [
+                _routine("ReturnPoint", "struct Point", []),
+                _routine(
+                    "ReturnRect",
+                    "struct Rect",
+                    [("tag", "SInt16")],
+                ),
+            ]
+        )
+        text = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
+        point = _assembly_body(text, "ReturnPoint")
+        point_expected = [
+            "subq.l  #4,%sp",
+            ".word   0xA8AD",
+            "move.l  8(%a6),%a0",
+            "move.l  (%sp)+,%d1",
+            "move.l  %d1,(%a0)",
+            "move.l  %a0,%d0",
+            "unlk    %a6",
+            "move.l  (%sp),%a1",
+            "addq.l  #4,%sp",
+            "move.l  %a1,(%sp)",
+        ]
+        self.assertInOrder(point, point_expected)
+
+        rect = _assembly_body(text, "ReturnRect")
+        rect_expected = [
+            "subq.l  #4,%sp",
+            "move.l  8(%a6),(%sp)",
+            "move.w  14(%a6),-(%sp)",
+            ".word   0xA8AD",
+            "move.l  8(%a6),%a0",
+            "addq.l  #4,%sp",
+            "move.l  %a0,%d0",
+            "unlk    %a6",
+            "move.l  (%sp),%a1",
+            "addq.l  #4,%sp",
+            "move.l  %a1,(%sp)",
+        ]
+        self.assertInOrder(rect, rect_expected)
+        self.assertNotIn("move.l  (%sp)+,%d1", rect)
+
+        header = generated.files[pathlib.Path("include/MacToolbox.h")]
+        self.assertIn("extern struct Point ReturnPoint(void);", header)
+        self.assertIn("extern struct Rect ReturnRect(SInt16 tag);", header)
+        self.assertEqual(generated.manifest["bridges"]["generated"], 2)
+        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+
+    def test_odd_sized_inline_aggregate_result_copies_exact_bytes(self) -> None:
+        generated = self._generate(
+            [_routine("ReturnOdd", "struct OddRecord", [])], odd=True
+        )
+        text = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
+        body = _assembly_body(text, "ReturnOdd")
+        expected = [
+            "subq.l  #4,%sp",
+            ".word   0xA8AD",
+            "move.w  (%sp),%d1",
+            "move.w  %d1,(%a0)",
+            "move.b  2(%sp),%d1",
+            "move.b  %d1,2(%a0)",
+            "addq.l  #4,%sp",
+        ]
+        self.assertInOrder(body, expected)
+        unsupported = generated.files[pathlib.Path("UNSUPPORTED.md")]
+        self.assertNotIn("ReturnOdd", unsupported)
+
+    def test_odd_sized_aggregate_parameter_remains_unsupported(self) -> None:
         generated = self._generate(
             [_routine("OddCall", "void", [("value", "struct OddRecord")])],
             odd=True,
@@ -211,7 +290,7 @@ class AggregateBridgeTests(unittest.TestCase):
         self.assertIn("odd-sized by-value aggregate", unsupported)
         self.assertEqual(generated.manifest["bridges"]["unsupported"], 1)
 
-    def test_register_aggregate_and_aggregate_result_stay_rejected(self) -> None:
+    def test_register_aggregate_parameter_and_result_stay_rejected(self) -> None:
         generated = self._generate(
             [
                 _routine(
@@ -220,12 +299,17 @@ class AggregateBridgeTests(unittest.TestCase):
                     [("point", "struct Point")],
                     kind="register-trap",
                 ),
-                _routine("ReturnPoint", "struct Point", []),
+                _routine(
+                    "RegisterReturnPoint",
+                    "struct Point",
+                    [],
+                    kind="register-trap",
+                ),
             ]
         )
         unsupported = generated.files[pathlib.Path("UNSUPPORTED.md")]
         self.assertIn("register-dispatched aggregate parameter", unsupported)
-        self.assertIn("unsupported return layout", unsupported)
+        self.assertIn("register-dispatched aggregate return", unsupported)
         self.assertEqual(generated.manifest["bridges"]["unsupported"], 2)
 
 
