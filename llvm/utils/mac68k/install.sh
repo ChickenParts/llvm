@@ -69,6 +69,7 @@ for file in \
   FORMATS.md \
   IMAGES.md \
   INSTALL.md \
+  PASCAL_ABI.md \
   README.md \
   RESOURCES.md \
   SEGMENTS.md
