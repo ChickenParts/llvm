@@ -1,0 +1,1 @@
+# RUN: %python %S/../../../utils/mac68k/tests/test_sdk_floating_result_bridges.py
