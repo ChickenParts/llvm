@@ -7,8 +7,9 @@
 The base generator handles scalar stack and register traps.  This layer extends
 stack-based Pascal bridges to records and fixed arrays whose parameter bytes can
 be copied verbatim, plus native caller-owned record result items.  Register-
-dispatched aggregates remain deliberately unsupported because they require
-routine-specific register metadata.
+dispatched routines can additionally carry fixed four-byte records, each in one
+explicitly annotated 68K register; larger or ambiguously packed aggregates stay
+unsupported.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import Any
 from . import sdkgen as _base
 
 _MAX_BY_VALUE_AGGREGATE = 256
+_REGISTER_AGGREGATE_SIZE = 4
 _GENERATION_LOCK = threading.RLock()
 
 
@@ -49,6 +51,48 @@ def _is_supported_stack_result(info: _base.TypeInfo) -> bool:
     # Results larger than four bytes use a pointer to caller storage. Inline
     # results are written directly into a word-aligned Pascal stack item.
     return info.size > 4 or info.alignment <= 2
+
+
+def _is_supported_register_aggregate(
+    info: _base.TypeInfo, *, result: bool = False
+) -> bool:
+    """Return whether one explicit 68K register can carry the aggregate.
+
+    A four-byte record has an unambiguous byte-for-byte mapping to a 32-bit
+    68K register.  C array parameters decay to pointers.  Smaller aggregates
+    need a documented high/low justification rule.  Larger values need
+    multiple-register metadata, which ``#pragma parameter`` does not provide.
+    Register results are stored through
+    the C ABI's hidden sret pointer, so require the normal two-byte Macintosh
+    record alignment for a safe longword store on a 68000.
+    """
+
+    if info.kind != "record":
+        return False
+    if info.size != _REGISTER_AGGREGATE_SIZE:
+        return False
+    return not result or info.alignment >= 2
+
+
+def _register_aggregate_reason(
+    info: _base.TypeInfo, *, parameter: str | None = None, result: bool = False
+) -> str:
+    subject = (
+        "register-dispatched aggregate return"
+        if result
+        else f"register-dispatched aggregate parameter {parameter}"
+    )
+    if info.kind == "array":
+        return f"{subject} has no modeled rule after C array-parameter decay"
+    if info.size <= 0:
+        return f"{subject} has no fixed layout"
+    if info.size < _REGISTER_AGGREGATE_SIZE:
+        return f"{subject} has no modeled register justification rule"
+    if info.size > _REGISTER_AGGREGATE_SIZE:
+        return f"{subject} requires more than one 68K register"
+    if result and info.alignment < 2:
+        return f"{subject} requires at least two-byte destination alignment"
+    return f"{subject} is not supported"
 
 
 def _c_argument_offsets(
@@ -156,6 +200,20 @@ def _collect_stack_aggregate_result(info: _base.TypeInfo) -> list[str]:
     return lines
 
 
+def _collect_register_aggregate_result(
+    register: str, info: _base.TypeInfo
+) -> list[str]:
+    """Store one packed register aggregate through the C hidden sret pointer."""
+
+    assert _is_supported_register_aggregate(info, result=True)
+    pointer_register = "a1" if register == "a0" else "a0"
+    return [
+        f"        move.l  8(%a6),%{pointer_register}",
+        f"        move.l  %{register},(%{pointer_register})",
+        f"        move.l  %{pointer_register},%d0",
+    ]
+
+
 def _bridge_routine(
     routine: Mapping[str, Any], resolver: _base.TypeResolver
 ) -> tuple[list[str] | None, str]:
@@ -195,8 +253,6 @@ def _bridge_routine(
         return None, "invalid inline instruction sequence"
 
     is_aggregate_result = result.kind == "record"
-    if kind in {"register-trap", "register-inline"} and is_aggregate_result:
-        return None, "register-dispatched aggregate return is not supported"
     if kind in {"stack-trap", "inline-sequence"}:
         if not _is_supported_stack_result(result):
             if result.kind == "record" and result.size <= 0:
@@ -211,9 +267,15 @@ def _bridge_routine(
                     "alignment"
                 )
             return None, "unsupported return layout"
-    elif result.kind != "void" and (
-        not result.bridge_scalar or result.size not in {1, 2, 4}
-    ):
+    elif kind in {"register-trap", "register-inline"}:
+        if is_aggregate_result:
+            if not _is_supported_register_aggregate(result, result=True):
+                return None, _register_aggregate_reason(result, result=True)
+        elif result.kind != "void" and (
+            not result.bridge_scalar or result.size not in {1, 2, 4}
+        ):
+            return None, "unsupported return layout"
+    elif result.kind != "void":
         return None, "unsupported return layout"
 
     offsets = _c_argument_offsets(
@@ -261,11 +323,17 @@ def _bridge_routine(
 
     elif kind in {"register-trap", "register-inline"}:
         for parameter, info in zip(parameters, parameter_infos):
-            if not info.bridge_scalar or info.size not in {1, 2, 4}:
-                return None, (
-                    f"register-dispatched aggregate parameter "
-                    f"{parameter.get('name')} is not supported"
+            if info.bridge_scalar and info.size in {1, 2, 4}:
+                continue
+            if _is_supported_register_aggregate(info):
+                continue
+            if info.kind in {"record", "array"}:
+                return None, _register_aggregate_reason(
+                    info, parameter=str(parameter.get("name"))
                 )
+            return None, (
+                f"unsupported register parameter {parameter.get('name')}"
+            )
         for offset, parameter, info in zip(
             offsets, parameters, parameter_infos
         ):
@@ -274,17 +342,24 @@ def _bridge_routine(
                 r"[da][0-7]", register
             ):
                 return None, f"missing register for {parameter.get('name')}"
+            if register == "a6":
+                return None, (
+                    f"frame-pointer register parameter for "
+                    f"{parameter.get('name')} is unsupported"
+                )
             if register == "a7":
                 return None, (
                     f"stack-pointer register parameter for "
-                    f"{parameter.get('name')}"
+                    f"{parameter.get('name')} is unsupported"
                 )
-            if register.startswith("a") and info.size != 4:
+            if not info.bridge_scalar:
+                lines.append(f"        move.l  {offset}(%a6),%{register}")
+            elif register.startswith("a") and info.size != 4:
                 return None, (
                     f"non-long parameter {parameter.get('name')} uses "
                     f"address register {register}"
                 )
-            if info.size == 1:
+            elif info.size == 1:
                 lines += [
                     f"        moveq   #0,%{register}",
                     f"        move.b  {offset + 3}(%a6),%{register}",
@@ -302,12 +377,25 @@ def _bridge_routine(
             else:
                 lines.append(f"        move.l  {offset}(%a6),%{register}")
         lines.extend(f"        .word   {word}" for word in inline_words)
-        if result.kind != "void":
+        if is_aggregate_result:
             register = abi.get("return_register")
             if not isinstance(register, str) or not re.fullmatch(
                 r"[da][0-7]", register
             ):
                 return None, "missing return register"
+            if register == "a6":
+                return None, "frame-pointer return register is unsupported"
+            if register == "a7":
+                return None, "stack-pointer return register is unsupported"
+            lines.extend(_collect_register_aggregate_result(register, result))
+        elif result.kind != "void":
+            register = abi.get("return_register")
+            if not isinstance(register, str) or not re.fullmatch(
+                r"[da][0-7]", register
+            ):
+                return None, "missing return register"
+            if register == "a6":
+                return None, "frame-pointer return register is unsupported"
             if register == "a7":
                 return None, "stack-pointer return register is unsupported"
             destination = "a0" if result.pointer_like else "d0"

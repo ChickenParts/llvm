@@ -290,26 +290,31 @@ class AggregateBridgeTests(unittest.TestCase):
         self.assertIn("odd-sized by-value aggregate", unsupported)
         self.assertEqual(generated.manifest["bridges"]["unsupported"], 1)
 
-    def test_register_aggregate_parameter_and_result_stay_rejected(self) -> None:
+    def test_multiregister_aggregate_parameter_and_result_stay_rejected(
+        self,
+    ) -> None:
         generated = self._generate(
             [
                 _routine(
-                    "RegisterPoint",
+                    "RegisterRect",
                     "void",
-                    [("point", "struct Point")],
+                    [("rect", "struct Rect")],
                     kind="register-trap",
                 ),
                 _routine(
-                    "RegisterReturnPoint",
-                    "struct Point",
+                    "RegisterReturnRect",
+                    "struct Rect",
                     [],
                     kind="register-trap",
                 ),
             ]
         )
         unsupported = generated.files[pathlib.Path("UNSUPPORTED.md")]
-        self.assertIn("register-dispatched aggregate parameter", unsupported)
-        self.assertIn("register-dispatched aggregate return", unsupported)
+        self.assertIn("RegisterRect", unsupported)
+        self.assertIn("RegisterReturnRect", unsupported)
+        self.assertEqual(
+            unsupported.count("requires more than one 68K register"), 2
+        )
         self.assertEqual(generated.manifest["bridges"]["unsupported"], 2)
 
 
