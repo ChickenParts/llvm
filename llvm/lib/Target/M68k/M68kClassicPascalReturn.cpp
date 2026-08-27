@@ -54,16 +54,27 @@ SDValue M68kTargetLowering::LowerReturn(
 
   MachineFunction &MF = DAG.getMachineFunction();
   auto *MFI = MF.getInfo<M68kMachineFunctionInfo>();
+  Type *RetTy = MF.getFunction().getReturnType();
+  const bool IsAggregateResult = RetTy->isAggregateType();
   const ClassicPascalDirectResult DirectResult =
-      getClassicPascalDirectResult(MF.getFunction().getReturnType());
+      IsAggregateResult ? ClassicPascalDirectResult()
+                        : getClassicPascalDirectResult(RetTy);
 
   if (IsVarArg)
     report_fatal_error(
         "classic Macintosh Pascal variadic functions are not supported");
-  if (DirectResult.isUnsupported() ||
-      !hasExpectedDirectResultParts(DirectResult, Outs) ||
-      Outs.size() != OutVals.size())
+  if (IsAggregateResult) {
+    // SelectionDAG has already stored the aggregate through its synthetic sret
+    // value before entering this target hook. Validate the native result shape
+    // and emit only the Pascal callee-pop return.
+    (void)getClassicPascalAggregateResult(RetTy, DAG.getDataLayout());
+    if (!Outs.empty() || !OutVals.empty())
+      diagnoseUnsupportedClassicPascalAggregateResult();
+  } else if (DirectResult.isUnsupported() ||
+             !hasExpectedDirectResultParts(DirectResult, Outs) ||
+             Outs.size() != OutVals.size()) {
     diagnoseUnsupportedClassicPascalDirectResult();
+  }
 
   if (DirectResult.hasValue()) {
     // Fixed incoming-object offsets exclude the return address. The complete

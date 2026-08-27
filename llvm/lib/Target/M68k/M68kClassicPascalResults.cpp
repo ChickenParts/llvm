@@ -129,6 +129,9 @@ SDValue M68kTargetLowering::LowerCall(
   SDValue StackPtr = DAG.getCopyFromReg(
       Chain, DL, RegInfo->getStackRegister(),
       getPointerTy(DAG.getDataLayout()));
+  // Capture the call-frame base before the call even when there are no source
+  // arguments whose stores would otherwise carry this dependency.
+  Chain = StackPtr.getValue(1);
 
   // The source-level Pascal result precedes the first parameter, so after the
   // left-to-right pushes it occupies the bytes immediately above all formal
@@ -238,37 +241,30 @@ SDValue M68kTargetLowering::LowerCall(
   Ops.push_back(DAG.getRegisterMask(Mask));
 
   Chain = DAG.getNode(M68kISD::CALL, DL, {MVT::Other, MVT::Glue}, Ops);
-  SDValue InGlue = Chain.getValue(1);
 
-  // The callee removes only its formal parameters. CALLSEQ_END releases the
-  // remaining caller-owned result item. ResultPtr still names the old bytes;
-  // the chain consumes them immediately after the glued call sequence.
-  Chain = DAG.getCALLSEQ_END(Chain, TotalBytes, ArgumentBytes, InGlue, DL);
-
+  // Consume the caller-owned result before CALLSEQ_END releases its stack
+  // storage. The end node intentionally is not glued directly to the call so
+  // the loads or inline copy remain between the call and final adjustment.
   if (HasSRet) {
-    if (!AggregateResult.isInline())
-      return Chain;
-
-    // For one- through four-byte aggregates the result item contains the value
-    // itself. LLVM's sret destination is separate, so copy only the actual
-    // object bytes out of the word-rounded result item.
-    SDValue SizeNode =
-        DAG.getConstant(AggregateResult.ValueBytes, DL, MVT::i32);
-    return DAG.getMemcpy(
-        Chain, DL, SRetDestination, ResultPtr, SizeNode, Align(1),
-        /*isVolatile=*/false, /*AlwaysInline=*/true,
-        /*CI=*/nullptr, std::nullopt, MachinePointerInfo(),
-        MachinePointerInfo());
-  }
-
-  if (DirectResult.Indirect) {
+    if (AggregateResult.isInline()) {
+      // For one- through four-byte aggregates the result item contains the
+      // value itself. LLVM's sret destination is separate, so copy only the
+      // actual object bytes out of the word-rounded result item.
+      SDValue SizeNode =
+          DAG.getConstant(AggregateResult.ValueBytes, DL, MVT::i32);
+      Chain = DAG.getMemcpy(
+          Chain, DL, SRetDestination, ResultPtr, SizeNode, Align(1),
+          /*isVolatile=*/false, /*AlwaysInline=*/true,
+          /*CI=*/nullptr, std::nullopt, MachinePointerInfo(),
+          MachinePointerInfo::getStack(MF, ArgumentBytes));
+    }
+  } else if (DirectResult.Indirect) {
     assert(IndirectDirectResultFI &&
            "missing classic Pascal indirect direct-result storage");
 
     // M68k legalizes a double into two i32 call-result parts. Read the native
     // big-endian words in address order; TargetLowering::LowerCallTo rejoins
     // them into the source double after this hook returns.
-    SDValue LoadChain = Chain;
     for (unsigned I = 0; I != DirectResult.NumParts; ++I) {
       const unsigned Offset = I * 4;
       SDValue PartPtr = IndirectDirectResultStorage;
@@ -277,19 +273,22 @@ SDValue M68kTargetLowering::LowerCall(
             ISD::ADD, DL, getPointerTy(DAG.getDataLayout()), PartPtr,
             DAG.getIntPtrConstant(Offset, DL));
       SDValue Part = DAG.getLoad(
-          CLI.Ins[I].VT, DL, LoadChain, PartPtr,
+          CLI.Ins[I].VT, DL, Chain, PartPtr,
           MachinePointerInfo::getFixedStack(
               MF, *IndirectDirectResultFI, Offset),
           Align(2));
       InVals.push_back(Part);
-      LoadChain = Part.getValue(1);
+      Chain = Part.getValue(1);
     }
-    return LoadChain;
+  } else {
+    SDValue Result = DAG.getLoad(
+        CLI.Ins.front().VT, DL, Chain, ResultPtr,
+        MachinePointerInfo::getStack(MF, ArgumentBytes), Align(2));
+    InVals.push_back(Result);
+    Chain = Result.getValue(1);
   }
 
-  SDValue Result = DAG.getLoad(
-      CLI.Ins.front().VT, DL, Chain, ResultPtr,
-      MachinePointerInfo::getStack(MF, ArgumentBytes), Align(2));
-  InVals.push_back(Result);
-  return Result.getValue(1);
+  // The callee removed the formal parameters. Release the remaining native
+  // Pascal result item only after its contents have been consumed.
+  return DAG.getCALLSEQ_END(Chain, TotalBytes, ArgumentBytes, SDValue(), DL);
 }
