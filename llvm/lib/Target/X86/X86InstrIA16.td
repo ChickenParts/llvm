@@ -4,26 +4,23 @@
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
-//===----------------------------------------------------------------------===//
+//===-------------------------------------------------------------------===//
 //
 // Keep IA-16 segmented control-flow patterns separate from the generic X86
-// compiler patterns.  The ordinary X86farcall node uses iPTR, which is i16 in
-// 16-bit mode.  Medium/large model program pointers and explicit far-code
-// pointers are instead full i32 segment:offset values.
+// compiler patterns. Direct far symbols are retyped to their architectural
+// 16-bit offset operand before legalization; the segment is carried by the
+// paired relocation. Indirect far calls consume the near address of an m16:16
+// object because the 8086 has no register-indirect far-call encoding.
 //
-//===----------------------------------------------------------------------===//
+//===-------------------------------------------------------------------===//
 
-// Match the same X86ISD::FARCALL opcode when its callee is a full 16:16 code
-// pointer.  The remaining variadic operands are the normal call operands.
-def SDT_X86FarCall32 : SDTypeProfile<0, -1, [SDTCisVT<0, i32>]>;
-def X86farcall32 : SDNode<"X86ISD::FARCALL", SDT_X86FarCall32,
-                          [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
-                           SDNPVariadic]>;
+// FARCALL_MEM receives the ordinary near-pointer address of a four-byte 16:16
+// code pointer. The call chain depends on the store that materializes that
+// object, preserving both halves through legalization and DAG combining.
+def SDT_X86FarCallMem : SDTypeProfile<0, -1, [SDTCisVT<0, iPTR>]>;
+def X86farcallmem : SDNode<"X86ISD::FARCALL_MEM", SDT_X86FarCallMem,
+                           [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
+                            SDNPVariadic]>;
 
-// Direct far calls carry a 16-bit offset relocation and a segment relocation.
-// FARCALL16i models those two architectural fields even though the SelectionDAG
-// callee value is a single i32 segment:offset pointer.
-def : Pat<(X86farcall32 (i32 tglobaladdr:$dst)),
-          (FARCALL16i tglobaladdr:$dst, 0)>, Requires<[In16BitMode]>;
-def : Pat<(X86farcall32 (i32 texternalsym:$dst)),
-          (FARCALL16i texternalsym:$dst, 0)>, Requires<[In16BitMode]>;
+def : Pat<(X86farcallmem addr:$dst),
+          (FARCALL16m addr:$dst)>, Requires<[In16BitMode]>;
