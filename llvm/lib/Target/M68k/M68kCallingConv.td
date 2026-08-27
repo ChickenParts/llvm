@@ -109,6 +109,7 @@ def CC_M68k_C : CallingConv<[
 /// Classic Macintosh Pascal parameters use two-byte alignment and are laid out
 /// in reverse source order because the caller pushes parameters left-to-right.
 def CC_M68k_ClassicPascal : CallingConv<[
+  CCIfByVal<CCCustom<"CC_M68k_Pascal_AssignToStack">>,
   CCIfType<[i1, i8, i16, i32],
            CCCustom<"CC_M68k_Pascal_AssignToStack">>,
   CCCustom<"CC_M68k_Pascal_RejectArgument">
@@ -139,4 +140,3 @@ def CSR_NoRegs : CalleeSavedRegs<(add)>;
 // A6 - FP
 def CSR_STD : CalleeSavedRegs<(add D2, D3, D4, D5, D6, D7,
                                    A2, A3, A4, A5, A6)>;
-
