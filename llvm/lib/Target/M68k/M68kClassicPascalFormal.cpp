@@ -18,6 +18,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/SelectionDAG.h"
+#include "llvm/IR/Argument.h"
 
 using namespace llvm;
 using namespace llvm::M68kClassicPascal;
@@ -48,7 +49,17 @@ SDValue M68kTargetLowering::LowerFormalArguments(
   }
 
   rejectAdditionalSRetArguments(Ins);
-  Type *SRetTy = F.getParamStructRetType(0);
+  const Argument *FirstIRArg = F.arg_empty() ? nullptr : F.getArg(0);
+  const bool HasExplicitSRet =
+      FirstIRArg && FirstIRArg->hasStructRetAttr();
+
+  // SelectionDAG prepends a synthetic sret value when CanLowerReturn reports
+  // false for a source aggregate. That value is present in Ins but not in the
+  // Function argument list. Explicit sret IR, by contrast, has both.
+  if (!HasExplicitSRet && !F.getReturnType()->isAggregateType())
+    diagnoseUnsupportedClassicPascalDirectResult();
+  Type *SRetTy = HasExplicitSRet ? FirstIRArg->getParamStructRetType()
+                                 : F.getReturnType();
   ClassicPascalAggregateResult AggregateResult =
       getClassicPascalAggregateResult(SRetTy, DAG.getDataLayout());
 
@@ -58,9 +69,8 @@ SDValue M68kTargetLowering::LowerFormalArguments(
   PascalIns.append(Ins.begin() + 1, Ins.end());
 
   SmallVector<Type *, 8> ArgTypes;
-  unsigned ArgNo = 0;
   for (Argument &Arg : F.args()) {
-    if (ArgNo++ == 0)
+    if (HasExplicitSRet && Arg.getArgNo() == 0)
       continue;
     ArgTypes.push_back(Arg.getType());
   }
