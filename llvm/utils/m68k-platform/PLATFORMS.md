@@ -6,11 +6,17 @@ This file records the wider Motorola 68000-family platform surface so work on
 Macintosh, Amiga, and Atari does not accidentally define the whole project by
 the first three targets. It distinguishes targets that need genuinely native
 container/API work from systems that can mostly reuse an ordinary ELF, a.out,
-COFF, or Mach-O toolchain.
+or COFF toolchain.
+
+Mach-O is no longer treated as merely one platform entry in this ledger. Native
+Mach-O support across the complete historical architecture matrix is a separate
+cross-architecture LLVM program described in the
+[Mach-O architecture-completeness plan](../../docs/MachOArchitectureMatrix.md).
+NeXTSTEP/OPENSTEP on M68K is its first new end-to-end platform client.
 
 The priority labels are architectural, not a promise to implement every target
-in sequence. A platform moves into active work only when it has a named branch,
-acceptance program, and available test oracle.
+strictly in sequence. A platform moves into active work only when it has a named
+branch, acceptance program, and available test oracle.
 
 ## Selection rules
 
@@ -33,6 +39,12 @@ normal M68k ELF backend. Unix and RTOS systems using known object families
 should normally be triples, driver/sysroot work, ABI tests, and legacy-format
 readers rather than new packaging architectures.
 
+Language accessibility and source preservation are also real scheduling
+constraints. A target whose authoritative SDK and ABI material is not yet
+available in a language the implementation agents can reliably audit remains a
+first-class target, but its compiler work waits behind a separate documentation
+and translation project rather than embedding bulk translation into LLVM.
+
 ## Priority overview
 
 | Tier | Platform family | Native delivery boundary | Work class |
@@ -40,12 +52,13 @@ readers rather than new packaging architectures.
 | Active | Classic Macintosh | `CODE` resources/resource fork | Native packager plus trap/API catalog |
 | Active | AmigaOS | HUNK load file | Native packager plus library-vector catalog |
 | Active | Atari TOS/GEM | `.PRG`/`.TOS`/`.TTP` | Native packager plus trap/parameter-block catalog |
-| First-class omission | Palm OS 68K | PRC/PDB resource database | Native packager, segmented code, system-trap catalog |
-| First-class omission | NeXTSTEP/OPENSTEP 68K | Mach-O objects/executables/libraries | Native M68k Mach-O, dynamic link, Objective-C/sysroot work |
-| First-class omission | Sharp X68000/Human68k | `.X` executable | Native packager plus DOS/IOCS call catalog |
+| Cross-architecture foundation | Complete historical Mach-O matrix | Objects, archives, executables, dylibs, fat files | MC, LLD, tools, LLDB, and per-architecture relocations |
+| Next hosted | Palm OS 68K | PRC/PDB resource database | Native packager, segmented code, system-trap catalog |
+| Next hosted | NeXTSTEP/OPENSTEP 68K | Native Mach-O | First proving client of the all-architecture Mach-O program |
+| Next hosted | TI-89/TI-92 Plus/Voyage 200 | TI variable/program formats | Native packager plus ROM-vector catalog |
+| First-class, translation-gated | Sharp X68000/Human68k | `.X` executable | Native packager plus DOS/IOCS catalog after separate documentation work |
 | Serious second wave | OS-9/68K and CD-i | OS-9 module | Native module writer plus system-call catalog |
 | Serious second wave | Sinclair QL QDOS/SMSQ/E | QDOS executable header over legacy objects | Thin packager plus trap/sysroot work |
-| Serious second wave | TI-89/TI-92 Plus/Voyage 200 | TI variable/program formats | Native packager plus ROM-vector catalog |
 | ROM profile | Sega Mega Drive/Genesis and Mega-CD | Cartridge/CD program image | ELF link, startup, ROM packer, hardware/BIOS SDK |
 | ROM profile | Neo Geo and selected arcade boards | Board-specific ROM set | ELF link plus multi-image/bank packer |
 | Archive/long tail | CP/M-68K, Lisa, Magic Cap, and others | Various | Record now; investigate before scheduling |
@@ -88,11 +101,39 @@ output/sysroot profiles.
 FreeMiNT ELF/a.out applications are the easy hosted lane; native TOS program
 files and GEM trap mappings are the distinctive work.
 
-## First-class omissions
+## Cross-architecture Mach-O foundation
 
-These are the important omissions from the initial Macintosh/Amiga/Atari
-scope. All three are large or distinctive enough to deserve first-class
-planning rather than a line in an appendix.
+Mach-O support must be completed as a reusable LLVM-wide object-format program,
+not implemented only inside the NeXT/M68K target.
+
+The full-object matrix includes every family with surviving architecture
+specific material in the cctools lineage when an LLVM backend is available:
+
+* x86 and x86-64;
+* ARM32, ARM64, ARM64_32, and architecture subtypes such as arm64e;
+* PowerPC and PowerPC64;
+* M68K;
+* M88K;
+* i860;
+* HPPA;
+* SPARC.
+
+Historical CPU types that currently lack a complete relocation specification or
+backend still receive lossless reader, dumper, archive, and universal-binary
+support. That recognition lane includes VAX, ROMP, NS32K variants, MIPS,
+little-endian i860, RS/6000, VEO, and other types established by surviving Mach
+headers.
+
+M68K/NeXT is first because it provides an immediate platform acceptance target
+and forces generic code to handle 32-bit big-endian Mach-O. PowerPC/PPC64 and
+legacy 32-bit Darwin families follow as restoration/audit work; M88K, i860,
+HPPA, and SPARC proceed as their CPU backends become ready.
+
+The authoritative architecture matrix, subsystem split, implementation
+tranches, and acceptance gates live in
+[`llvm/docs/MachOArchitectureMatrix.md`](../../docs/MachOArchitectureMatrix.md).
+
+## Next hosted targets
 
 ### Palm OS 68K
 
@@ -153,8 +194,8 @@ First acceptance program:
 
 ### NeXTSTEP/OPENSTEP on 68K
 
-**Decision: first-class workstation target, but a different architectural
-lane from Mac/Amiga/Atari/Palm.**
+**Decision: first-class workstation target and first new client of the
+cross-architecture Mach-O program.**
 
 Proposed spelling:
 
@@ -162,29 +203,25 @@ Proposed spelling:
 m68k-next-nextstep
 ```
 
-NeXT is the major omission hidden by the initial “not a.out/COFF/ELF” test: its
-native development ecosystem is Mach-O. Unlike HUNK, TOS, or PRC, Mach-O is
-already an LLVM object family, so the correct long-term result is native M68k
-Mach-O objects and links rather than an ELF-only compatibility packager.
+NeXT is the major omission hidden by the initial “not a.out/COFF/ELF” test. Its
+native development ecosystem is Mach-O. Unlike HUNK, TOS, or PRC, the correct
+result is native M68K Mach-O objects and links, not an ELF-only final packager.
 
-Required work:
+Platform-specific work remains substantial even after the generic Mach-O
+foundation exists:
 
-* an M68k Mach-O MC object writer and relocation mapping;
-* M68k support in `ld64.lld`/LLD Mach-O or a deliberately scoped compatible
-  linker path;
 * NeXT section, segment, executable, object, archive, and symbol conventions;
 * static-link bootstrap followed by native shared libraries and dynamic-loader
   integration;
-* NeXT M68k C ABI, startup, syscall/libSystem boundary, and sysroot;
+* NeXT M68K C ABI, startup, syscall/libSystem boundary, and sysroot;
 * Objective-C runtime metadata and message-dispatch compatibility;
 * Foundation/AppKit headers and import-library or stub generation using the
   clean-room semantic-catalog policy where practical;
 * DWARF/stabs and debugger validation against historical tools and Previous.
 
-The current LLVM M68k assembler backend always constructs an ELF object writer,
-so generic LLVM Mach-O support does not make this target automatic. Historical
-cctools still recognize M68k Mach-O architecture and NeXT address/alignment
-properties and can serve as a behavioral oracle.
+The generic work owned by the Mach-O roadmap includes the M68K MC writer,
+relocation mapping, LLD Mach-O architecture handler, big-endian object support,
+archives, fat files, binary utilities, and LLDB object plumbing.
 
 First acceptance program:
 
@@ -193,12 +230,60 @@ First acceptance program:
 3. minimal Objective-C program using the system runtime;
 4. simple AppKit window under Previous.
 
+### TI-89, TI-92 Plus, and Voyage 200
+
+**Decision: promote to the first-class hosted queue ahead of X68000.**
+
+The TI 68K calculators had a serious native-code ecosystem, unusually complete
+surviving GCC-era tooling, distinctive native containers, and a compact enough
+platform surface to make a strong follow-on target.
+
+Proposed spelling:
+
+```text
+m68k-ti-tios
+```
+
+Distinctive work:
+
+* TI variable/transfer/program containers and calculator-model metadata;
+* native startup variants and model/AMS-version gating;
+* relocation, BSS, compression, and kernel/no-kernel output profiles;
+* ROM jump-table calls and optional A-line/F-line call encodings;
+* stack/register ABI attributes and callbacks;
+* clean-room ROM-call catalog, generated bridges, and host mocks;
+* linking and packaging that preserve the size constraints and model-specific
+  launch rules of the calculator environment.
+
+The historical TIGCC/GCC4TI stack is a strong oracle: it uses an OS jump table,
+special stack-parameter attributes, model and OS-version profiles, optional
+F-line calls, and a dedicated linker with TI-OS output formats.
+
+The initial implementation should use the familiar staging architecture:
+
+```text
+Clang M68k -> ELF objects -> retained-relocation link -> TI program packager
+```
+
+First acceptance program:
+
+1. produce a native calculator program/transfer object for one well-supported
+   model profile;
+2. call a generated ROM-vector API;
+3. use writable BSS and callbacks correctly;
+4. reject an incompatible calculator or AMS version deterministically;
+5. run under an independent calculator emulator and against host mocks;
+6. expand the same source to TI-89, TI-92 Plus, and Voyage 200 profiles.
+
 ### Sharp X68000 and Human68k
 
-**Decision: first-class regional computer target.** The user/developer base is
-smaller than Palm or NeXT, but the machine has a substantial software catalog,
-an active homebrew scene, a distinctive executable, and two useful native API
-families.
+**Decision: first-class regional computer target, but gated behind a separate
+Japanese documentation and translation project.**
+
+The machine has a substantial software catalog, an active homebrew scene, a
+distinctive executable, and two valuable native API families. The language
+barrier is nevertheless a material correctness risk: compiler ABI work should
+not proceed from partial machine translation of scattered references.
 
 Proposed spelling:
 
@@ -223,7 +308,31 @@ retain relocations in an M68k ELF link, convert the result to `.X`, provide a
 native startup, and expose DOS and IOCS libraries. LLVM can use the same format
 boundary while supplying stricter validation and generated ABI maps.
 
-First acceptance program:
+#### Translation-project dependency
+
+Bulk translation is explicitly out of scope for this LLVM repository. A
+separate preservation/translation project should produce:
+
+* an inventory of manuals, SDKs, magazines, header sets, and tool sources;
+* provenance and redistribution status for every source;
+* faithful transcription before translation;
+* a shared Japanese/English technical glossary;
+* versioned bilingual documents with page/section correspondence;
+* independently reviewed translations of ABI-critical passages;
+* machine-readable DOS, IOCS, executable-format, structure-layout, and hardware
+  catalogs with citations back to the originals;
+* errata and disagreements rather than silently choosing one source.
+
+LLVM may consume released English and structured artifacts from that project.
+It should not own OCR, general translation, or historical-document editorial
+work, and no auto-translated declaration should enter the checked-in ABI
+catalog without technical review.
+
+The target moves from translation-gated to active once the separate project has
+produced enough reviewed material for an executable writer, startup, DOS-call
+tranche, IOCS-call tranche, and independent acceptance test.
+
+First acceptance program after that gate:
 
 1. `.X` console application using a generated Human68k DOS call;
 2. IOCS graphics/input demo using generated register bridges;
@@ -281,30 +390,6 @@ Distinctive work:
 * 68000 baseline plus later 020/040/060-compatible systems.
 
 This should not require a new LLVM object format during bootstrap.
-
-### TI-89, TI-92 Plus, and Voyage 200
-
-The TI 68K calculators had a serious native-code ecosystem and deserve a
-recorded target even though they are smaller than Palm.
-
-Proposed spelling:
-
-```text
-m68k-ti-tios
-```
-
-Distinctive work:
-
-* TI variable/transfer/program containers and calculator-model metadata;
-* native startup variants and model/AMS-version gating;
-* relocation, BSS, compression, and kernel/no-kernel output profiles;
-* ROM jump-table calls and optional A-line/F-line call encodings;
-* stack/register ABI attributes and callbacks;
-* clean-room ROM-call catalog, generated bridges, and host mocks.
-
-The historical TIGCC/GCC4TI stack is a strong oracle: it uses an OS jump table,
-special stack-parameter attributes, model and OS-version profiles, optional
-F-line calls, and a dedicated linker with TI-OS output formats.
 
 ## First-class ROM and bare-metal profiles
 
@@ -382,6 +467,11 @@ HP-UX 9000/300 is a useful example of the rule: its BFD backend identifies the
 format as `a.out-hp300hpux` with unusual symbol and relocation details. That is
 legacy-format compatibility work, not a new HUNK/PRC-style platform model.
 
+Mach-O systems are intentionally excluded from this “easy known format” bucket:
+although Mach-O is a known family, architecture-specific MC relocations, LLD,
+fat files, historical dynamic loaders, debug support, and big-endian handling
+justify the separate cross-architecture plan.
+
 ## Long-tail preservation ledger
 
 These are intentionally recorded so they are not rediscovered from scratch.
@@ -434,15 +524,18 @@ adding unused implementation now.
 | `parameter-block-trap` | Atari AES/VDI |
 | `system-trap` / `call-sequence` | Palm OS |
 | `segmented-resource-call` | Palm OS and classic Mac far/segment profiles |
+| `rom-vector` | TI-OS and firmware jump tables |
 | `register-trap` | X68000 IOCS, OS-9, QDOS |
 | `encoded-os-call` | Human68k DOS and similar inline call encodings |
-| `rom-vector` | TI-OS and firmware jump tables |
 | `dynamic-symbol` | NeXT shared libraries and conventional hosted systems |
 | `hardware-register` | Optional generated MMIO helpers for ROM platforms |
 
 Only implemented kinds belong in the validated public schema. This table is a
 forward-compatibility ledger, not a request to weaken validation with generic
 catch-all fields.
+
+Mach-O relocation handling is not an API bridge kind. It belongs to MC, object,
+LLD, and debugger architecture handlers described by the Mach-O plan.
 
 ## Recommended implementation order
 
@@ -452,21 +545,36 @@ catch-all fields.
 3. Build Amiga HUNK and Atari TOS writers in parallel with their minimal CLI
    runtimes.
 4. Add Palm OS as the fourth resource/trap-oriented hosted target.
-5. Start NeXT M68k Mach-O as a separate native-object workstream.
-6. Add Human68k `.X` output and DOS/IOCS mapping.
-7. Choose OS-9, QDOS, or TI-OS according to available SDK material and emulator
+5. Begin the cross-architecture Mach-O foundation, with native M68K objects and
+   a static NeXT executable as the first new end-to-end gate.
+6. Continue NeXT dynamic/Objective-C work while auditing or restoring PPC,
+   PPC64, i386, ARM32, and the modern Mach-O regression matrix.
+7. Bring up TI-OS packaging, startup, ROM-vector mappings, and the first
+   calculator acceptance program.
+8. Bring M88K, i860, HPPA, and SPARC Mach-O online as their CPU backends become
+   usable; keep recognition support broader than the codegen set.
+9. Choose OS-9 or QDOS according to available SDK material and emulator
    automation.
-8. Build Genesis and Neo Geo as reusable ROM/profile infrastructure.
-9. Sweep the conventional Unix/RTOS matrix through triples, sysroots, and
-   existing object formats.
-10. Promote long-tail targets only after a concrete acceptance program and
+10. Activate X68000 only after the separate translation project publishes a
+    reviewed executable/API corpus; do not block TI or the other targets on it.
+11. Build Genesis and Neo Geo as reusable ROM/profile infrastructure.
+12. Sweep the conventional Unix/RTOS matrix through triples, sysroots, and
+    existing object formats.
+13. Promote long-tail targets only after a concrete acceptance program and
     independent test oracle are identified.
 
 ## Main conclusion
 
-Macintosh, Amiga, and Atari were the correct initial desktop priorities, but
-they are not the complete first-class set. Palm OS 68K, NeXTSTEP/OPENSTEP 68K,
-and Sharp X68000/Human68k are the three important hosted omissions. Sega
-Genesis/Mega Drive is the important non-hosted omission. OS-9/68K, QDOS, and
-the TI 68K calculators should remain visible second-wave targets rather than
-being lost in a generic “obscure” bucket.
+Macintosh, Amiga, and Atari remain the correct active desktop priorities. Palm
+OS is the next resource/trap sibling. Mach-O is now an LLVM-wide architecture
+program, with M68K/NeXT as its first new platform client rather than a one-off
+format conversion. The TI 68K calculators move into the first-class queue
+before Sharp X68000/Human68k because their surviving toolchain and
+English-accessible technical corpus provide a much lower-risk path to a correct
+implementation.
+
+X68000 remains important, but compiler work is explicitly gated on a separate,
+reviewed Japanese documentation and translation project. OS-9/68K and QDOS
+remain visible second-wave targets. Sega Genesis/Mega Drive remains the major
+non-hosted omission, with Neo Geo and other arcade boards handled through
+reusable ROM/profile infrastructure.
