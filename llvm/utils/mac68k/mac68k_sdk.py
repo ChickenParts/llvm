@@ -11,6 +11,17 @@ import sys
 from collections.abc import Sequence
 
 
+def _print_help(sdk_cli: object) -> None:
+    parser = sdk_cli.build_parser()
+    print(parser.format_help().rstrip())
+    print(
+        "\nAdditional command:\n"
+        "  diff BASELINE CURRENT   compare generated unsupported.json ledgers\n"
+        "\nRun 'llvm-mac68k-sdk diff --help' for comparison and "
+        "regression-gate options."
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(argv if argv is not None else sys.argv[1:])
     api_directory = pathlib.Path(__file__).resolve().parent / "api"
@@ -27,6 +38,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     from mac68k_importer.sdkgen_ledger import generate_from_path
 
     sdk_cli.generate_from_path = generate_from_path
+    if arguments in (["--help"], ["-h"]):
+        _print_help(sdk_cli)
+        return 0
     return sdk_cli.main(arguments)
 
 
