@@ -6,6 +6,8 @@
 #include <MacTypes.h>
 
 typedef pascal void (*PascalProcPtr)(UInt8, SInt16, SInt32, Ptr);
+typedef pascal void (*PascalPointProcPtr)(Point);
+typedef pascal void (*PascalPointRectProcPtr)(Point, Rect);
 
 // CHECK-LABEL: define{{.*}} m68k_rtdcc void @PascalDefinition(
 pascal void PascalDefinition(UInt8 byte, SInt16 word, SInt32 long_value,
@@ -27,4 +29,36 @@ void CallPascal(UInt8 byte, SInt16 word, SInt32 long_value, Ptr pointer) {
 void CallPascalIndirect(PascalProcPtr procedure, UInt8 byte, SInt16 word,
                         SInt32 long_value, Ptr pointer) {
   procedure(byte, word, long_value, pointer);
+}
+
+// CHECK-LABEL: define{{.*}} m68k_rtdcc void @PascalPointDefinition(
+// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
+pascal void PascalPointDefinition(Point point) {
+  volatile SInt16 coordinate = (SInt16)(point.v + point.h);
+  (void)coordinate;
+}
+
+// CHECK-LABEL: define{{.*}} m68k_rtdcc void @PascalPointRectDefinition(
+// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
+// CHECK-SAME: ptr{{.*}}byval(%struct.Rect){{.*}}align 2
+pascal void PascalPointRectDefinition(Point point, Rect rect) {
+  volatile SInt16 coordinate =
+      (SInt16)(point.v + point.h + rect.top + rect.right);
+  (void)coordinate;
+}
+
+// CHECK-LABEL: define{{.*}} void @CallPascalPoint(
+// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
+void CallPascalPoint(PascalPointProcPtr procedure, Point point) {
+  procedure(point);
+}
+
+// CHECK-LABEL: define{{.*}} void @CallPascalPointRect(
+// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
+// CHECK-SAME: ptr{{.*}}byval(%struct.Rect){{.*}}align 2
+void CallPascalPointRect(PascalPointRectProcPtr procedure, Point point,
+                         Rect rect) {
+  procedure(point, rect);
 }
