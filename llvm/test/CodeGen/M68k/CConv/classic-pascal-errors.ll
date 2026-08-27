@@ -1,6 +1,12 @@
 ; RUN: split-file %s %t
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
-; RUN:   %t/return.ll 2>&1 | FileCheck --check-prefix=RETURN %s
+; RUN:   %t/i1-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
+; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
+; RUN:   %t/i64-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
+; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
+; RUN:   %t/float-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
+; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
+; RUN:   %t/musttail.ll 2>&1 | FileCheck --check-prefix=MUSTTAIL %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/odd-aggregate.ll 2>&1 | FileCheck --check-prefix=ODD %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
@@ -8,16 +14,41 @@
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/aligned-aggregate.ll 2>&1 | FileCheck --check-prefix=ALIGNED %s
 
-; RETURN: LLVM ERROR: classic Macintosh Pascal return values are not supported yet
+; RESULT: LLVM ERROR: classic Macintosh Pascal results currently support only one integer or pointer value of 8, 16, or 32 bits
+; MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with result slots do not support musttail
 ; ODD: LLVM ERROR: classic Macintosh Pascal odd-sized by-value aggregate arguments are not supported
 ; LARGE: LLVM ERROR: classic Macintosh Pascal by-value aggregate arguments larger than 256 bytes are not supported
 ; ALIGNED: LLVM ERROR: classic Macintosh Pascal by-value aggregate arguments require at most two-byte alignment
 
-;--- return.ll
+;--- i1-result.ll
 
-define m68k_rtdcc i16 @unsupported_return(i16 %value) {
+define m68k_rtdcc i1 @unsupported_i1_result() {
 entry:
-  ret i16 %value
+  ret i1 true
+}
+
+;--- i64-result.ll
+
+define m68k_rtdcc i64 @unsupported_i64_result() {
+entry:
+  ret i64 0
+}
+
+;--- float-result.ll
+
+define m68k_rtdcc float @unsupported_float_result() {
+entry:
+  ret float 0.0
+}
+
+;--- musttail.ll
+
+declare m68k_rtdcc i16 @pascal_result_callee(i16)
+
+define m68k_rtdcc i16 @unsupported_musttail(i16 %value) {
+entry:
+  %result = musttail call m68k_rtdcc i16 @pascal_result_callee(i16 %value)
+  ret i16 %result
 }
 
 ;--- odd-aggregate.ll

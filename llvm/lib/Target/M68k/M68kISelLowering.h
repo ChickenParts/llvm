@@ -215,6 +215,25 @@ private:
                       const SmallVectorImpl<SDValue> &OutVals, const SDLoc &DL,
                       SelectionDAG &DAG) const override;
 
+  // M68kISelLowering.cpp is compiled with these four definitions renamed to
+  // the Base suffix. The public virtual hooks above are provided by the small
+  // classic-Pascal overlay and delegate here for every unaffected ABI.
+  SDValue LowerFormalArgumentsBase(
+      SDValue Chain, CallingConv::ID CCID, bool IsVarArg,
+      const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
+      SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const;
+  SDValue LowerCallBase(CallLoweringInfo &CLI,
+                        SmallVectorImpl<SDValue> &InVals) const;
+  bool CanLowerReturnBase(CallingConv::ID CallConv, MachineFunction &MF,
+                          bool IsVarArg,
+                          const SmallVectorImpl<ISD::OutputArg> &Outs,
+                          LLVMContext &Context, const Type *RetTy) const;
+  SDValue LowerReturnBase(
+      SDValue Chain, CallingConv::ID CCID, bool IsVarArg,
+      const SmallVectorImpl<ISD::OutputArg> &Outs,
+      const SmallVectorImpl<SDValue> &OutVals, const SDLoc &DL,
+      SelectionDAG &DAG) const;
+
   SDValue LowerExternalSymbolCall(SelectionDAG &DAG, SDLoc loc,
                                   llvm::StringRef SymbolName,
                                   ArgListTy &&ArgList) const;
