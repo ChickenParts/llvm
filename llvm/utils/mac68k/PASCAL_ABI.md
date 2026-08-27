@@ -20,9 +20,9 @@ to two bytes.
 | Pointer or callback pointer | 4-byte slot |
 | Supported record or fixed array passed by value | Exact even byte size |
 
-A by-value aggregate is accepted when its size is nonzero, even, and at most
-256 bytes, and its required alignment is no greater than two bytes. Its bytes
-are copied without field reordering, preserving the big-endian Macintosh
+A by-value aggregate parameter is accepted when its size is nonzero, even, and
+at most 256 bytes, and its required alignment is no greater than two bytes. Its
+bytes are copied without field reordering, preserving the big-endian Macintosh
 record representation.
 
 For example, a callback declared as:
@@ -35,42 +35,76 @@ uses a 12-byte parameter area: the eight-byte `Rect` nearest the return
 address, followed by the four-byte `Point`. The callee removes those 12 bytes
 before returning.
 
-## Caller-owned scalar results
+## Caller-owned results
 
-A non-void Pascal caller reserves a result slot before pushing any parameters.
-The callee removes only its formal parameters, writes the result into that
-caller-owned slot, and returns with the result at the top of the caller's
-stack. The caller consumes the value and releases the slot.
+A non-void Pascal caller reserves a result item before pushing any parameters.
+The callee removes only its formal parameters and leaves the result item at the
+top of the caller's stack. Direct calls, indirect procedure-pointer calls, and
+callbacks therefore use the same native ABI.
 
-| Source result | Result slot |
+### Scalar results
+
+| Source result | Result item |
 |---|---:|
 | 8-bit integer or Toolbox `Boolean` | 2 bytes; value in the first/high byte |
 | 16-bit integer | 2 bytes |
 | 32-bit integer | 4 bytes |
 | Pointer or callback pointer | 4 bytes |
 
-The slot immediately follows the complete formal-parameter area in the
-callee's incoming frame. Direct calls, indirect procedure-pointer calls, and
-callbacks therefore share one native ABI.
+The callee writes the scalar directly into the result item. The caller then
+loads the value and releases the item.
+
+### Aggregate results
+
+Classic Pascal uses two aggregate-result forms:
+
+| Aggregate size | Result item |
+|---|---:|
+| 1–4 bytes | The value itself, rounded up to an even stack-item size |
+| More than 4 bytes | A 4-byte pointer to caller-owned result storage |
+
+LLVM represents source aggregate returns with a leading `sret` pointer. That
+hidden pointer is **not** a Pascal formal parameter and is never included in the
+callee-pop byte count.
+
+For an aggregate of four bytes or less, the backend synthesizes the callee's
+`sret` pointer as the address of the inline result item. The callee writes the
+value there, and the caller copies the exact object bytes into LLVM's original
+`sret` destination before releasing the word-rounded item.
+
+For a larger aggregate, the caller writes its `sret` destination pointer into
+the four-byte result item. The callee loads that pointer and writes the
+aggregate directly into caller storage.
+
+For example:
+
+```c
+typedef pascal Point (*GetPointProcPtr)(SInt16 index);
+typedef pascal Rect (*GetBoundsProcPtr)(SInt16 index);
+```
+
+A `Point` result occupies four inline bytes. A `Rect` result uses a four-byte
+pointer result item even though the destination object itself is eight bytes.
 
 ## C ABI separation
 
 The ordinary LLVM M68k C ABI is unchanged. C by-value aggregates continue to
 use the existing four-byte-rounded `CCPassByVal<4, 4>` layout. Exact-size,
-two-byte-aligned aggregate slots and caller-owned results are selected only for
-`m68k_rtdcc` on the classic Macintosh target.
+two-byte-aligned Pascal parameter slots and caller-owned result items are
+selected only for `m68k_rtdcc` on the classic Macintosh target.
 
 ## Deliberate exclusions
 
 The backend diagnoses rather than guesses for:
 
 - variadic Pascal functions;
-- C `_Bool` and LLVM `i1` parameters or results;
-- odd-sized, zero-sized, or over-aligned by-value aggregates;
-- by-value aggregates larger than 256 bytes;
-- split legalized arguments;
-- 64-bit, floating-point, vector, or aggregate Pascal results;
-- `musttail` calls that would require a caller-owned result slot.
+- C `_Bool` and LLVM `i1` parameters or direct scalar results;
+- odd-sized, zero-sized, or over-aligned by-value aggregate parameters;
+- by-value aggregate parameters larger than 256 bytes;
+- split legalized parameters;
+- unsized or scalable aggregate results;
+- 64-bit, floating-point, or vector direct Pascal results;
+- `musttail` calls that would require a caller-owned result item.
 
 These restrictions keep unsupported interfaces explicit and prevent accidental
 fallback to the C ABI.
