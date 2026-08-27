@@ -14,6 +14,7 @@ GeneratedSDK/
 │   └── toolbox_stubs.s
 ├── API_REFERENCE.md
 ├── UNSUPPORTED.md
+├── unsupported.json
 └── generation.json
 ```
 
@@ -28,6 +29,16 @@ llvm-mac68k-sdk import \
 llvm-mac68k-sdk validate imported-sdk
 llvm-mac68k-sdk coverage imported-sdk
 llvm-mac68k-sdk generate imported-sdk -o GeneratedSDK
+```
+
+The one-command form retains both the imported semantic database and generated
+SDK:
+
+```sh
+llvm-mac68k-sdk build \
+  --sdk-root "$HOME/SDKs/UniversalInterfaces" \
+  --profile system7-m68000 \
+  -o System7SDK
 ```
 
 ## Compile and link with the compatibility wrapper
@@ -99,13 +110,50 @@ object is a final-link input: relocatable `-r` links reject
 `--mac68k-sdk-root`, because that bridge object belongs in the finished resident
 application and is section-garbage-collected there.
 
+## Machine-readable gap tracking
+
+`UNSUPPORTED.md` is the human-readable queue. `unsupported.json` contains the
+same normalized declarations plus stable counts by declaration category and
+exact reason. It is intended for automation, release comparisons, dashboards,
+and deciding which ABI rule removes the largest class of gaps.
+
+Compare two generated SDKs or two explicit ledger files:
+
+```sh
+llvm-mac68k-sdk diff PreviousSDK CurrentSDK
+
+llvm-mac68k-sdk diff \
+  PreviousSDK/generated/unsupported.json \
+  CurrentSDK/generated/unsupported.json \
+  --format json \
+  -o sdk-gap-diff.json
+```
+
+The comparator verifies the ledger format, source counts, canonical ordering,
+category totals, and reason totals before comparing anything. It reports exact
+added, resolved, and unchanged declaration/reason records and separately calls
+out declarations whose reason changed.
+
+A local or self-hosted validation job can reject regressions without requiring
+an API search service:
+
+```sh
+llvm-mac68k-sdk diff \
+  BaselineSDK CurrentSDK \
+  --fail-on-regression
+```
+
+Profiles must match by default. Use `--allow-profile-mismatch` only for an
+intentional cross-profile comparison such as System 6 versus System 7.
+
 ## Reproducibility and provenance
 
 The whole-SDK import document records the profile, source identities, content
 hashes, and normalized declarations. `generation.json` identifies that import,
-records declaration and bridge counts, and lists the deterministic generated
-outputs. `UNSUPPORTED.md` names every declaration that still needs a manual ABI
-rule; nothing is silently discarded.
+records declaration and bridge counts, lists the deterministic generated
+outputs, and repeats unsupported counts by category and exact reason.
+`UNSUPPORTED.md` and `unsupported.json` name every declaration that still needs
+a manual ABI rule; nothing is silently discarded.
 
 Original comments, formatting, header guards, include topology, and helper-macro
 implementations are not emitted. Detailed behavioral guidance in generated docs
