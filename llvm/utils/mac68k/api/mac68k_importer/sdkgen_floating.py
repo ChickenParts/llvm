@@ -2,7 +2,7 @@
 # Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-"""Install classic Pascal ``Real`` and ``Double`` stack ABI bridges."""
+"""Install classic Pascal floating stack and explicit-register bridges."""
 
 from __future__ import annotations
 
@@ -24,6 +24,35 @@ def _is_supported_floating_value(info: _base.TypeInfo) -> bool:
 
 def _is_supported_floating_result(info: _base.TypeInfo) -> bool:
     return _is_supported_floating_value(info)
+
+
+def _is_supported_register_floating_value(info: _base.TypeInfo) -> bool:
+    # An explicitly annotated 68K register carries exactly one 32-bit payload.
+    # A Pascal Real therefore has a complete, byte-for-byte register mapping;
+    # Double still needs an ordered pair of registers that the imported pragma
+    # metadata does not describe.
+    return info.kind == "float" and info.size == 4
+
+
+class _RegisterFloatingResolver:
+    """Present one-register Real values as raw 32-bit scalar payloads.
+
+    The public declaration remains ``float``.  This view is used only while
+    generating a register-dispatched bridge, allowing the established scalar
+    register code to copy the interchange bits without invoking the stack ABI's
+    SANE Extended conversion.
+    """
+
+    def __init__(self, resolver: _base.TypeResolver):
+        self._resolver = resolver
+
+    def resolve(self, value: str) -> _base.TypeInfo | None:
+        info = self._resolver.resolve(value)
+        if info is not None and _is_supported_register_floating_value(info):
+            return _base.TypeInfo(
+                size=4, alignment=info.alignment, kind="integer", signed=False
+            )
+        return info
 
 
 def _reserve_floating_result(info: _base.TypeInfo) -> list[str]:
@@ -91,7 +120,7 @@ def _prepare_floating_parameter(
 def _floating_parameter_plan(
     routine: Mapping[str, Any], resolver: _base.TypeResolver
 ) -> tuple[
-    list[_base.TypeInfo], list[int], dict[int, int], int
+    list[_base.TypeInfo], _base.TypeInfo, list[int], dict[int, int], int
 ] | None:
     parameters = routine.get("parameters")
     return_type = routine.get("return_type")
@@ -122,7 +151,7 @@ def _floating_parameter_plan(
         local_bytes += _EXTENDED_BYTES
         local_offsets[source_offset] = -local_bytes
 
-    return parameter_infos, offsets, local_offsets, local_bytes
+    return parameter_infos, result, offsets, local_offsets, local_bytes
 
 
 def install() -> None:
@@ -179,23 +208,42 @@ def install() -> None:
             plan = _floating_parameter_plan(routine, resolver)
             if plan is None:
                 return original_bridge(routine, resolver)
-            parameter_infos, offsets, local_offsets, local_bytes = plan
-            if not local_offsets:
-                return original_bridge(routine, resolver)
+            parameter_infos, result, offsets, local_offsets, local_bytes = plan
 
             abi = routine.get("abi")
             kind = abi.get("kind") if isinstance(abi, Mapping) else None
             if kind in {"register-trap", "register-inline"}:
                 parameters = routine.get("parameters")
                 assert isinstance(parameters, list)
+                has_register_float = False
                 for parameter, info in zip(parameters, parameter_infos):
-                    if info.kind == "float":
+                    if info.kind != "float":
+                        continue
+                    if not _is_supported_register_floating_value(info):
                         return None, (
                             "register-dispatched floating parameter "
-                            f"{parameter.get('name')} is not supported"
+                            f"{parameter.get('name')} requires more than one "
+                            "68K register"
                         )
+                    has_register_float = True
+
+                if result.kind == "float":
+                    if not _is_supported_register_floating_value(result):
+                        return None, (
+                            "register-dispatched floating return requires more "
+                            "than one 68K register"
+                        )
+                    has_register_float = True
+
+                if has_register_float:
+                    return original_bridge(
+                        routine, _RegisterFloatingResolver(resolver)
+                    )
                 return original_bridge(routine, resolver)
+
             if kind not in {"stack-trap", "inline-sequence"}:
+                return original_bridge(routine, resolver)
+            if not local_offsets:
                 return original_bridge(routine, resolver)
             if local_bytes > _MAX_FRAME_BYTES:
                 return None, "floating parameter temporaries exceed the local frame"

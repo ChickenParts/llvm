@@ -21,21 +21,26 @@ def _routine(
     parameters: list[tuple[str, str]],
     *,
     kind: str = "stack-trap",
+    parameter_registers: list[str] | None = None,
+    return_register: str = "d0",
 ) -> dict[str, object]:
     values: list[dict[str, object]] = [
         {"name": parameter_name, "type": parameter_type}
         for parameter_name, parameter_type in parameters
     ]
     if kind.startswith("register"):
-        for value in values:
-            value["register"] = "d0"
+        registers = parameter_registers or ["d0"] * len(values)
+        if len(registers) != len(values):
+            raise ValueError("register count does not match parameter count")
+        for value, register in zip(values, registers):
+            value["register"] = register
     abi: dict[str, object] = {
         "kind": kind,
         "inline_words": ["0xA8AD"],
         "trap_words": ["0xA8AD"],
     }
     if kind.startswith("register") and return_type != "void":
-        abi["return_register"] = "d0"
+        abi["return_register"] = return_register
     return {
         "name": name,
         "return_type": return_type,
@@ -230,26 +235,130 @@ class FloatingParameterBridgeTests(unittest.TestCase):
         self.assertEqual(generated.manifest["bridges"]["generated"], 2)
         self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
 
-    def test_register_floating_parameter_stays_explicitly_unsupported(self) -> None:
+    def test_register_real_parameter_copies_raw_bits(self) -> None:
         generated = generate_sdk(
             _document(
                 [
                     _routine(
-                        "RegisterFloatingParameter",
+                        "RegisterRealParameter",
                         "void",
                         [("value", "Real")],
                         kind="register-trap",
+                        parameter_registers=["d3"],
                     )
                 ]
             )
         )
+        body = _assembly_body(
+            generated.files[pathlib.Path("runtime/toolbox_stubs.s")],
+            "RegisterRealParameter",
+        )
+        self.assertInOrder(
+            body,
+            [
+                "move.l  8(%a6),%d3",
+                ".word   0xA8AD",
+            ],
+        )
+        self.assertNotIn("__mac68k_", body)
+        self.assertEqual(generated.manifest["bridges"]["generated"], 1)
+        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+
+    def test_register_real_result_moves_raw_bits_to_d0(self) -> None:
+        generated = generate_sdk(
+            _document(
+                [
+                    _routine(
+                        "RegisterRealResult",
+                        "Real",
+                        [],
+                        kind="register-inline",
+                        return_register="d2",
+                    )
+                ]
+            )
+        )
+        body = _assembly_body(
+            generated.files[pathlib.Path("runtime/toolbox_stubs.s")],
+            "RegisterRealResult",
+        )
+        self.assertInOrder(
+            body,
+            [
+                ".word   0xA8AD",
+                "move.l  %d2,%d0",
+            ],
+        )
+        header = generated.files[pathlib.Path("include/MacToolbox.h")]
+        self.assertIn("Real RegisterRealResult(void);", header)
+        self.assertEqual(generated.manifest["bridges"]["generated"], 1)
+        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+
+    def test_register_real_composes_with_aggregate_result(self) -> None:
+        generated = generate_sdk(
+            _document(
+                [
+                    _routine(
+                        "RegisterPointFromReal",
+                        "struct Point",
+                        [("value", "Real")],
+                        kind="register-trap",
+                        parameter_registers=["d1"],
+                        return_register="d0",
+                    )
+                ]
+            )
+        )
+        body = _assembly_body(
+            generated.files[pathlib.Path("runtime/toolbox_stubs.s")],
+            "RegisterPointFromReal",
+        )
+        self.assertInOrder(
+            body,
+            [
+                "move.l  12(%a6),%d1",
+                ".word   0xA8AD",
+                "move.l  8(%a6),%a0",
+                "move.l  %d0,(%a0)",
+            ],
+        )
+        self.assertNotIn("__mac68k_", body)
+        self.assertEqual(generated.manifest["bridges"]["generated"], 1)
+        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+
+    def test_register_double_stays_explicitly_unsupported(self) -> None:
+        generated = generate_sdk(
+            _document(
+                [
+                    _routine(
+                        "RegisterDoubleParameter",
+                        "void",
+                        [("value", "Double")],
+                        kind="register-trap",
+                    ),
+                    _routine(
+                        "RegisterDoubleResult",
+                        "Double",
+                        [],
+                        kind="register-inline",
+                    ),
+                ]
+            )
+        )
         unsupported = generated.files[pathlib.Path("UNSUPPORTED.md")]
-        self.assertIn("RegisterFloatingParameter", unsupported)
+        self.assertIn("RegisterDoubleParameter", unsupported)
         self.assertIn(
-            "register-dispatched floating parameter value is not supported",
+            "register-dispatched floating parameter value requires more than "
+            "one 68K register",
             unsupported,
         )
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 1)
+        self.assertIn("RegisterDoubleResult", unsupported)
+        self.assertIn(
+            "register-dispatched floating return requires more than one 68K "
+            "register",
+            unsupported,
+        )
+        self.assertEqual(generated.manifest["bridges"]["unsupported"], 2)
 
 
 if __name__ == "__main__":
