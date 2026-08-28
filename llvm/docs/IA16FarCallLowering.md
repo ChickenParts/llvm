@@ -20,8 +20,20 @@ Explicit address spaces 5 and 6 override that model default.
 A source-level far code pointer is a packed 32-bit `segment:offset` value, but
 the immediate `CALL FAR` instruction contains separate 16-bit offset and
 segment fields. Direct symbols must therefore be converted to an i16 target
-symbol *before SelectionDAG type legalization*. `FARCALL16i` carries the offset
-relocation and the paired segment relocation; no pointer bits are truncated.
+symbol *before SelectionDAG type legalization*. `FARCALL16i` must encode the
+GNU segmented-ELF relocation chain, not two independent relocations against the
+ordinary symbol:
+
+1. `R_386_16 target` on the offset field;
+2. `R_386_SUB16 target!` at the same offset;
+3. `R_386_SEG16 target!` on the segment field.
+
+`target!` is the GNU auxiliary symbol for the base of the target's code
+segment. The ordinary symbol's addend belongs only to the first relocation.
+The ordered `R_386_SUB16` consumes the preceding REL result, producing
+`target + addend - target!`; the segment relocation writes `target! >> 4`.
+Using `target` for both fields double-counts the symbol's displacement within
+its segment. No pointer bits are truncated.
 
 Letting an i32 `TargetGlobalAddress` reach the IA-16 integer legalizer is not a
 valid implementation. An assertions-enabled baseline compiler from commit
@@ -56,10 +68,11 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
 2. applies only `X86FrameLowering.cpp`, `X86ISelLoweringCall.cpp`, and
    `X86MCInstLower.cpp`;
 3. builds assertions-enabled X86 Clang/LLVM/LLD;
-4. runs focused near/far, ABI, data-layout, MC relocation, and LLD paragraph
-   relocation tests;
+4. runs focused near/far, ABI, data-layout, ordered `R_386_SUB16`/`SUB32`,
+   object-copy, and LLD paragraph-relocation tests;
 5. emits and reparses 8086 assembly for small, medium, compact, and large
-   models, requiring paired `R_386_16`/`R_386_SEG16` relocations;
+   models, requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`,
+   `R_386_SEG16 target!` chain;
 6. commits the three backend files only after every check succeeds.
 
 The feature branch may contain the node contract and regression tests before
