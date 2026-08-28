@@ -13,6 +13,7 @@ on:
       - 'clang/test/CodeGen/X86/ia16-far-call-address-spaces.c'
       - 'llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll'
       - 'llvm/test/MC/X86/ia16-elf-reloc-widths.s'
+      - 'lld/ELF/Arch/IA16.cpp'
       - 'lld/test/ELF/ia16-gnu-elf.s'
       - 'utils/ia16/tests/test_apply_far_call_completion.py'
   workflow_dispatch:
@@ -130,9 +131,11 @@ jobs:
             grep -Eq 'lcall|call far' "ia16-far-call-${model}.objdump"
             grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' \
               "ia16-far-call-${model}.objdump"
-            grep -Eq 'R_386_16[[:space:]]+far_external' \
+            grep -Eq 'R_386_16[[:space:]]+far_external([[:space:]]|$)' \
               "ia16-far-call-${model}.readobj"
-            grep -Eq 'R_386_SEG16[[:space:]]+far_external' \
+            grep -Eq 'R_386_SUB16[[:space:]]+far_external!([[:space:]]|$)' \
+              "ia16-far-call-${model}.readobj"
+            grep -Eq 'R_386_SEG16[[:space:]]+far_external!([[:space:]]|$)' \
               "ia16-far-call-${model}.readobj"
           done
 

@@ -34,6 +34,7 @@ public:
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
+  void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
 };
 } // namespace
 
@@ -50,6 +51,8 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
   switch (type) {
   case R_386_32:
   case R_386_16:
+  case R_386_SUB16:
+  case R_386_SUB32:
   case R_386_SEG16:
   case R_386_SEGRELATIVE:
   case R_386_8:
@@ -78,6 +81,12 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
   case R_386_8:
   case R_386_PC8:
     return SignExtend64<8>(*buf);
+  case R_386_SUB16:
+  case R_386_SUB32:
+    // GNU IA-16 REL chains apply subtraction relocations after another
+    // relocation at the same offset. The preceding result supplies the
+    // minuend, not an implicit addend for the subtraction symbol.
+    return 0;
   default:
     return 0;
   }
@@ -101,6 +110,12 @@ void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     checkInt(ctx, loc, val, 16, rel);
     write16le(loc, val);
     break;
+  case R_386_SUB16:
+    write16le(loc, read16le(loc) - val);
+    break;
+  case R_386_SUB32:
+    write32le(loc, read32le(loc) - val);
+    break;
   case R_386_SEG16:
   case R_386_SEGRELATIVE:
     // Match GNU binutils: both relocation types shift the linear value right
@@ -119,6 +134,45 @@ void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   default:
     Err(ctx) << getErrorLoc(ctx, loc) << "unrecognized IA-16 relocation "
              << rel.type;
+  }
+}
+
+void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
+  const uint64_t secAddr = sec.getVA();
+  ArrayRef<Relocation> rels = sec.relocs();
+
+  for (size_t i = 0; i < rels.size(); ++i) {
+    const Relocation &rel = rels[i];
+    uint8_t *loc = buf + rel.offset;
+
+    if (rel.type == R_386_SUB16 || rel.type == R_386_SUB32) {
+      Err(ctx) << getErrorLoc(ctx, loc) << rel.type
+               << " must immediately follow a same-offset "
+               << (rel.type == R_386_SUB16 ? "R_386_16" : "R_386_32")
+               << " relocation";
+      continue;
+    }
+
+    if (i + 1 < rels.size()) {
+      const Relocation &sub = rels[i + 1];
+      const bool isPair =
+          sub.offset == rel.offset &&
+          ((rel.type == R_386_16 && sub.type == R_386_SUB16) ||
+           (rel.type == R_386_32 && sub.type == R_386_SUB32));
+      if (isPair) {
+        const uint64_t p = secAddr + rel.offset;
+        const uint64_t val =
+            sec.getRelocTargetVA(ctx, rel, p) -
+            sec.getRelocTargetVA(ctx, sub, p);
+        relocate(loc, rel, SignExtend64(val, 32));
+        ++i;
+        continue;
+      }
+    }
+
+    const uint64_t val = SignExtend64(
+        sec.getRelocTargetVA(ctx, rel, secAddr + rel.offset), 32);
+    relocate(loc, rel, val);
   }
 }
 
