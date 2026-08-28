@@ -44,6 +44,15 @@ class FarCallCodemodTests(unittest.TestCase):
             call_text,
         )
 
+    def test_rejects_missing_legacy_direct_far_override(self) -> None:
+        call_text = patch_call_lowering(CALL_FIXTURE)
+        broken = call_text.replace(
+            "if (CLI.CallConv == CallingConv::X86_Far16)\n    return true;\n",
+            "",
+        )
+        with self.assertRaisesRegex(RuntimeError, "X86_Far16"):
+            verify_call_contract(broken)
+
     def test_is_idempotent(self) -> None:
         call_text = patch_call_lowering(CALL_FIXTURE)
         frame_text = patch_frame_lowering(FRAME_FIXTURE)
