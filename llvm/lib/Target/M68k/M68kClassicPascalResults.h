@@ -8,7 +8,7 @@
 ///
 /// \file
 /// Shared classification and validation for native classic Macintosh Pascal
-/// caller-owned result items.
+/// caller-owned result items and floating-point parameter temporaries.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -19,6 +19,7 @@
 #include "M68kISelLowering.h"
 #include "M68kSubtarget.h"
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -76,6 +77,47 @@ bool hasExpectedDirectResultParts(
     return false;
   for (const ArgT &Part : Parts)
     if (Part.VT != Result.PartVT)
+      return false;
+  return true;
+}
+
+struct ClassicPascalFloatingParameter {
+  unsigned ValueBytes = 0;
+  unsigned NumParts = 0;
+  const char *WideningHelper = nullptr;
+  const char *NarrowingHelper = nullptr;
+
+  bool isSupported() const { return NumParts != 0; }
+};
+
+/// Classic Pascal passes Real and Double as pointers to caller-owned ten-byte
+/// SANE Extended values. LLVM softens the source values into one or two i32
+/// parts; the custom call/formal hooks convert those parts through integer-only
+/// runtime helpers and expose one native pointer argument to the CC machinery.
+inline ClassicPascalFloatingParameter
+getClassicPascalFloatingParameter(const Type *Ty) {
+  if (Ty && Ty->isFloatTy())
+    return {4, 1, "__mac68k_float_bits_to_extended",
+            "__mac68k_extended_to_float_bits"};
+  if (Ty && Ty->isDoubleTy())
+    return {8, 2, "__mac68k_double_bits_to_extended",
+            "__mac68k_extended_to_double_bits"};
+  return {};
+}
+
+[[noreturn]] inline void diagnoseUnsupportedClassicPascalFloatingParameter() {
+  report_fatal_error(
+      "classic Macintosh Pascal floating parameters support only float and "
+      "double through caller-owned Extended temporaries");
+}
+
+template <typename ArgT>
+bool hasExpectedFloatingParameterParts(
+    const ClassicPascalFloatingParameter &Parameter, ArrayRef<ArgT> Parts) {
+  if (Parts.size() != Parameter.NumParts)
+    return false;
+  for (unsigned I = 0; I != Parts.size(); ++I)
+    if (Parts[I].VT != MVT::i32 || Parts[I].PartOffset != I * 4)
       return false;
   return true;
 }
