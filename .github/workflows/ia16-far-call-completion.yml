@@ -11,6 +11,7 @@ on:
       - 'utils/ia16/ia16_far_frame_rewrite.py'
       - 'utils/ia16/ia16_far_mc_rewrite.py'
       - 'clang/test/CodeGen/X86/ia16-far-call-address-spaces.c'
+      - 'llvm/lib/Target/X86/MCTargetDesc/X86MCCodeEmitter.cpp'
       - 'llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll'
       - 'llvm/test/MC/X86/ia16-elf-reloc-widths.s'
       - 'lld/ELF/Arch/IA16.cpp'
