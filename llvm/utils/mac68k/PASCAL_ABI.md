@@ -18,7 +18,18 @@ to two bytes.
 | 16-bit integer | 2-byte slot |
 | 32-bit integer | 4-byte slot |
 | Pointer or callback pointer | 4-byte slot |
+| Single-precision `float` / Pascal `Real` | 4-byte pointer to caller-owned 10-byte `Extended` storage |
+| Double-precision `double` / Pascal `Double` | 4-byte pointer to caller-owned 10-byte `Extended` storage |
 | Supported record or fixed array passed by value | Exact even byte size |
+
+Classic Pascal does not place the source `Real` or `Double` interchange bits in
+the parameter area. The caller widens each value exactly into the 80-bit SANE
+`Extended` representation, stores that ten-byte value in caller-owned temporary
+storage, and passes its address in a normal four-byte pointer slot. Generated
+C-facing stack-trap bridges perform this conversion with integer-only runtime
+helpers before pushing the native Pascal parameters. Register-dispatched
+floating interfaces and direct backend lowering of floating `m68k_rtdcc`
+parameters remain explicit gaps.
 
 A by-value aggregate parameter is accepted when its size is nonzero, even, and
 at most 256 bytes, and its required alignment is no greater than two bytes. Its
@@ -99,11 +110,12 @@ use the existing four-byte-rounded `CCPassByVal<4, 4>` layout. Exact-size,
 two-byte-aligned Pascal parameter slots and caller-owned result items are
 selected only for `m68k_rtdcc` on the classic Macintosh target.
 
-Automatically generated inline-trap bridges still expose the ordinary M68k C
-ABI at their public entry points. Floating-result trap bridges therefore remain
-in `unsupported.json` until the C-facing bridge ABI is modeled. Native Pascal
-declarations, definitions, procedure pointers, and callbacks use the result
-items documented above.
+Automatically generated inline-trap bridges expose the ordinary M68k C ABI at
+their public entry points. Stack-based bridges translate native Pascal
+`Real`/`Double` results and now widen C `float`/`double` parameters into local
+ten-byte SANE `Extended` temporaries before passing their addresses. Floating
+register interfaces remain in `unsupported.json` until their register metadata
+is sufficient to generate them without guessing.
 
 ## Deliberate exclusions
 
@@ -116,8 +128,9 @@ The backend diagnoses rather than guesses for:
 - split legalized parameters;
 - unsized or scalable aggregate results;
 - 64-bit integer, extended-precision, or vector direct Pascal results;
-- floating-point parameters, which require caller-generated `Extended`
-  temporaries under the classic ABI;
+- direct native `m68k_rtdcc` floating-point parameters; generated C-facing
+  stack bridges support `Real` and `Double`, but the backend still requires a
+  dedicated source-value-to-`Extended` lowering path;
 - `musttail` calls that would require a caller-owned result item.
 
 These restrictions keep unsupported interfaces explicit and prevent accidental
