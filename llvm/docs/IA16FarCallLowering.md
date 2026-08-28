@@ -37,6 +37,13 @@ address and selects `FARCALL16m` (`FF /3`, architectural `m16:16`). The call
 chain depends on the store, preventing legalization or combining from narrowing
 or forwarding away the segment half.
 
+Legacy IR can combine the compatibility `X86_Far16` convention with an explicit
+near code pointer. That pointer carries only an offset, so the backend pairs it
+with the current `CS`, matching the existing near-to-far code-pointer cast
+contract, before materializing the same four-byte `m16:16` object. Other callee
+widths are rejected rather than routed to an unselectable register-indirect far
+call.
+
 A synthetic two-byte load is deliberately rejected: it does not model the
 architectural memory operand and permits transforms that lose the segment.
 
@@ -50,7 +57,8 @@ from the function code address space.
 ## Validation gate
 
 `utils/ia16/apply_far_call_completion.py` is fail-closed against the exact large
-source blobs on `feature/ia16-dogfood-unblock-45`. The companion workflow:
+source blobs retained on `feature/ia16-dogfood-unblock-48`. The companion
+workflow:
 
 1. runs the codemod self-test and source-hash checks;
 2. applies only `X86FrameLowering.cpp` and `X86ISelLoweringCall.cpp`;

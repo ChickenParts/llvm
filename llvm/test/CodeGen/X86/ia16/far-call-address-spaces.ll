@@ -28,6 +28,18 @@ define i16 @call_far_indirect(ptr addrspace(6) %function, i16 %value) {
   ret i16 %result
 }
 
+; X86_Far16 predates explicit near/far code address spaces. When legacy IR
+; applies it to a near pointer, the pointer supplies the offset and the current
+; CS supplies the segment before the call is materialized as m16:16.
+define i16 @call_legacy_far_indirect(ptr addrspace(5) %function, i16 %value) {
+; CHECK-LABEL: call_legacy_far_indirect:
+; CHECK: movw %cs
+; CHECK: movw
+; CHECK: lcall{{w?}} {{.*}}(%bp)
+  %result = call cc 128 addrspace(5) i16 %function(i16 %value)
+  ret i16 %result
+}
+
 define i16 @call_near_direct(i16 %value) {
 ; CHECK-LABEL: call_near_direct:
 ; CHECK: callw near_direct
