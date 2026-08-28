@@ -13,6 +13,7 @@ target triple = "ia16-none-elf"
 
 declare i16 @far_direct(i16) addrspace(6)
 declare i16 @near_direct(i16) addrspace(5)
+declare cc 128 i16 @legacy_far_direct(i16) addrspace(5)
 
 define i16 @call_far_direct(i16 %value) {
 ; CHECK-LABEL: call_far_direct:
@@ -30,6 +31,13 @@ define i16 @call_far_indirect(ptr addrspace(6) %function, i16 %value) {
 ; CHECK: movw
 ; CHECK: lcall{{w?}} {{.*}}(%bp)
   %result = call addrspace(6) i16 %function(i16 %value)
+  ret i16 %result
+}
+
+define i16 @call_legacy_far_direct(i16 %value) {
+; CHECK-LABEL: call_legacy_far_direct:
+; CHECK: lcall{{w?}}{{.*}}legacy_far_direct
+  %result = call cc 128 addrspace(5) i16 @legacy_far_direct(i16 %value)
   ret i16 %result
 }
 
