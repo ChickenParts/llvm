@@ -11,6 +11,7 @@ typedef pascal void (*PascalPointRectProcPtr)(Point, Rect);
 typedef pascal Boolean (*PascalBooleanProcPtr)(SInt16);
 typedef pascal SInt16 (*PascalWordProcPtr)(SInt16);
 typedef pascal SInt32 (*PascalLongProcPtr)(SInt16);
+typedef pascal long long (*PascalQuadProcPtr)(SInt16);
 typedef pascal Ptr (*PascalPointerProcPtr)(SInt16);
 
 // CHECK-LABEL: define{{.*}} m68k_rtdcc void @PascalDefinition(
@@ -77,6 +78,11 @@ pascal SInt16 PascalWordDefinition(SInt16 value) { return value; }
 // CHECK-LABEL: define{{.*}} m68k_rtdcc{{.*}} i32 @PascalLongDefinition(
 pascal SInt32 PascalLongDefinition(SInt16 value) { return value; }
 
+// CHECK-LABEL: define{{.*}} m68k_rtdcc{{.*}} i64 @PascalQuadDefinition(
+pascal long long PascalQuadDefinition(SInt16 value) {
+  return ((long long)value << 32) | (UInt16)value;
+}
+
 // CHECK-LABEL: define{{.*}} m68k_rtdcc{{.*}} ptr @PascalPointerDefinition(
 pascal Ptr PascalPointerDefinition(SInt16 value) {
   return (Ptr)(uintptr_t)(UInt16)value;
@@ -100,4 +106,14 @@ void CallPascalScalarResults(PascalBooleanProcPtr booleanProc,
   (void)wordResult;
   (void)longResult;
   (void)pointerResult;
+}
+
+// CHECK-LABEL: define{{.*}} void @CallPascalQuadResults(
+// CHECK: call m68k_rtdcc{{.*}} i64 @PascalQuadDefinition(
+// CHECK: call m68k_rtdcc{{.*}} i64 %{{.*}}(
+void CallPascalQuadResults(PascalQuadProcPtr quadProc, SInt16 value) {
+  volatile long long directResult = PascalQuadDefinition(value);
+  volatile long long indirectResult = quadProc(value);
+  (void)directResult;
+  (void)indirectResult;
 }
