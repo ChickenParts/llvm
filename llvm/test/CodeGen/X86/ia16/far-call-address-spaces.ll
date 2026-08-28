@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -mabi=small -o - %s | FileCheck %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -mabi=small -filetype=obj -o %t.o %s
+; RUN: llvm-readobj --relocations %t.o | FileCheck %s --check-prefix=RELOC
 ;
 ; A far function symbol is an i32 code pointer in IR, but FARCALL16i has a
 ; 16-bit offset field plus a segment relocation. It must be retyped before
@@ -15,6 +17,8 @@ declare i16 @near_direct(i16) addrspace(5)
 define i16 @call_far_direct(i16 %value) {
 ; CHECK-LABEL: call_far_direct:
 ; CHECK: lcall{{w?}}{{.*}}far_direct
+; RELOC: R_386_16 far_direct
+; RELOC-NEXT: {{.*}}R_386_SEG16 far_direct
   %result = call addrspace(6) i16 @far_direct(i16 %value)
   ret i16 %result
 }
