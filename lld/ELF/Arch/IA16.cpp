@@ -13,10 +13,15 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "OutputSections.h"
+#include "RelocScan.h"
+#include "SymbolTable.h"
 #include "Symbols.h"
 #include "Target.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/Support/Endian.h"
+#include <optional>
 
 using namespace llvm;
 using namespace llvm::object;
@@ -32,6 +37,9 @@ public:
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
+  void scanSection(InputSectionBase &sec) override;
+  template <class ELFT, class RelTy>
+  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels);
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
@@ -44,6 +52,20 @@ IA16::IA16(Ctx &ctx) : TargetInfo(ctx) {
   defaultMaxPageSize = 1;
   defaultCommonPageSize = 1;
   defaultImageBase = 0;
+}
+
+static bool isUndefinedSegmentAux(RelType type, const Symbol &sym) {
+  return sym.isUndefined() && sym.getName().ends_with("!") &&
+         (type == R_386_SUB16 || type == R_386_SUB32 ||
+          type == R_386_SEG16);
+}
+
+static std::optional<uint64_t> getSyntheticSegmentBase(const Symbol &sym) {
+  if (OutputSection *osec = sym.getOutputSection())
+    return osec->addr;
+  if (sym.isDefined())
+    return 0;
+  return std::nullopt;
 }
 
 RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
@@ -90,6 +112,37 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
   default:
     return 0;
   }
+}
+
+template <class ELFT, class RelTy>
+void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels) {
+  RelocScan scanner(ctx, &sec);
+  sec.relocations.reserve(rels.size());
+
+  for (auto it = rels.begin(); it != rels.end(); ++it) {
+    const RelType type = it->getType(false);
+    const uint32_t symIdx = it->getSymbol(false);
+    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
+    const int64_t addend = scanner.getAddend<ELFT>(*it, type);
+
+    // LLVM may emit a reference to `foo!` without a definition-side auxiliary
+    // section. Keep only that exact IA-16 relocation family for the ordered
+    // evaluator below; ordinary undefined symbols retain generic diagnostics.
+    if (isUndefinedSegmentAux(type, sym)) {
+      const uint64_t offset = it->r_offset;
+      const RelExpr expr =
+          getRelExpr(type, sym, sec.content().data() + offset);
+      if (expr != R_NONE)
+        sec.addReloc({expr, type, offset, addend, &sym});
+      continue;
+    }
+
+    scanner.scan<ELFT, RelTy>(it, type, addend);
+  }
+}
+
+void IA16::scanSection(InputSectionBase &sec) {
+  lld::elf::scanSection1<IA16, ELF32LE>(*this, sec);
 }
 
 void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
@@ -140,6 +193,49 @@ void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
 void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
   const uint64_t secAddr = sec.getVA();
   ArrayRef<Relocation> rels = sec.relocs();
+  DenseMap<const Symbol *, uint64_t> syntheticAuxBases;
+
+  auto validateSegmentBase = [&](uint8_t *loc, const Symbol &sym,
+                                 uint64_t base) {
+    if ((base & 0xf) == 0)
+      return true;
+    Err(ctx) << getErrorLoc(ctx, loc) << "IA-16 segment base for " << &sym
+             << " is not paragraph aligned: " << base;
+    return false;
+  };
+
+  auto cacheSyntheticAux = [&](const Relocation &target,
+                               const Relocation &aux)
+      -> std::optional<uint64_t> {
+    if (!aux.sym || !isUndefinedSegmentAux(aux.type, *aux.sym) ||
+        !target.sym)
+      return std::nullopt;
+
+    std::optional<uint64_t> base = getSyntheticSegmentBase(*target.sym);
+    if (base)
+      syntheticAuxBases.try_emplace(aux.sym, *base);
+    return base;
+  };
+
+  auto resolveUndefinedAuxBase =
+      [&](const Relocation &rel) -> std::optional<uint64_t> {
+    if (!rel.sym || !isUndefinedSegmentAux(rel.type, *rel.sym))
+      return std::nullopt;
+
+    if (auto it = syntheticAuxBases.find(rel.sym);
+        it != syntheticAuxBases.end())
+      return it->second;
+
+    StringRef name = rel.sym->getName();
+    Symbol *baseSym = ctx.symtab->find(name.drop_back());
+    if (!baseSym)
+      return std::nullopt;
+
+    std::optional<uint64_t> base = getSyntheticSegmentBase(*baseSym);
+    if (base)
+      syntheticAuxBases.try_emplace(rel.sym, *base);
+    return base;
+  };
 
   for (size_t i = 0; i < rels.size(); ++i) {
     const Relocation &rel = rels[i];
@@ -148,26 +244,66 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
 
     uint8_t *loc = buf + rel.offset;
     const uint64_t p = secAddr + rel.offset;
-    const uint64_t val =
-        SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
 
-    // GNU BFD processes IA-16 REL relocations in order.  The only special
-    // case is R_386_16 followed immediately by a same-offset R_386_SUB16:
-    // the first relocation's overflow check must be deferred because only the
-    // final difference is meaningful.  Write its low 16 bits, then let the
-    // subtraction relocation consume that intermediate value normally.
+    // GNU BFD processes IA-16 REL relocations in order. The only overflow
+    // exception is R_386_16 followed immediately by a same-offset
+    // R_386_SUB16: write the intermediate low 16 bits, then subtract.
     if (rel.type == R_386_16 && i + 1 < rels.size()) {
       const Relocation &sub = rels[i + 1];
       if (sub.offset == rel.offset && sub.type == R_386_SUB16) {
+        const uint64_t val =
+            SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
         write16le(loc, val);
-        const uint64_t subVal =
-            SignExtend64(sec.getRelocTargetVA(ctx, sub, p), 32);
+
+        uint64_t subVal;
+        if (sub.sym && isUndefinedSegmentAux(sub.type, *sub.sym)) {
+          std::optional<uint64_t> synthetic =
+              cacheSyntheticAux(rel, sub);
+          if (!synthetic) {
+            Err(ctx) << getErrorLoc(ctx, loc)
+                     << "cannot derive IA-16 segment base for " << sub.sym;
+            ++i;
+            continue;
+          }
+          if (!validateSegmentBase(loc, *sub.sym, *synthetic)) {
+            ++i;
+            continue;
+          }
+          subVal = *synthetic + sub.addend;
+        } else {
+          subVal =
+              SignExtend64(sec.getRelocTargetVA(ctx, sub, p), 32);
+        }
         relocate(loc, sub, subVal);
         ++i;
         continue;
       }
     }
 
+    // R_386_32 does not need deferred overflow checking, but pre-cache the
+    // matching undefined auxiliary so the following subtraction and SEG16
+    // retain the target section's paragraph base even for local symbols.
+    if (rel.type == R_386_32 && i + 1 < rels.size()) {
+      const Relocation &sub = rels[i + 1];
+      if (sub.offset == rel.offset && sub.type == R_386_SUB32)
+        (void)cacheSyntheticAux(rel, sub);
+    }
+
+    if (rel.sym && isUndefinedSegmentAux(rel.type, *rel.sym)) {
+      std::optional<uint64_t> base = resolveUndefinedAuxBase(rel);
+      if (!base) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "cannot resolve GNU IA-16 auxiliary symbol " << rel.sym;
+        continue;
+      }
+      if (!validateSegmentBase(loc, *rel.sym, *base))
+        continue;
+      relocate(loc, rel, *base + rel.addend);
+      continue;
+    }
+
+    const uint64_t val =
+        SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
     relocate(loc, rel, val);
   }
 }

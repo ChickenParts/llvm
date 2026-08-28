@@ -35,6 +35,25 @@ The ordered `R_386_SUB16` consumes the preceding REL result, producing
 Using `target` for both fields double-counts the symbol's displacement within
 its segment. No pointer bits are truncated.
 
+`X86MCInstLower` names `target!@SEG16` but deliberately leaves the target addend
+on the offset operand. `X86MCCodeEmitter` then pre-encodes that REL addend and
+forces the ordered `R_386_16`/`R_386_SUB16` pair before the generated
+`R_386_SEG16` fixup. Literal relocation kinds are required so local-symbol
+folding cannot erase or reorder the chain.
+
+LLVM-generated objects may reference an undefined `target!` until
+definition-side GNU auxiliary sections are emitted. In `elf_ia16` mode, LLD
+applies subtraction relocations in input order, derives a missing auxiliary's
+paragraph base from the ordinary target's output section, and reuses it for the
+following `R_386_SEG16`. A real, defined GNU auxiliary symbol is evaluated
+normally. The synthesized base must be paragraph aligned and the resulting
+offset must fit the relocation width.
+
+This LLD fallback makes all-LLVM links correct, but it is not a replacement for
+definition-side auxiliary-symbol emission when linking LLVM-produced objects
+with GNU `ld`. That interoperability item remains part of the branch completion
+gate.
+
 Letting an i32 `TargetGlobalAddress` reach the IA-16 integer legalizer is not a
 valid implementation. An assertions-enabled baseline compiler from commit
 `86b61eaa4baa469fc52865c3eb62dbe2387b1c81` diagnoses that path as an invalid
@@ -68,8 +87,8 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
 2. applies only `X86FrameLowering.cpp`, `X86ISelLoweringCall.cpp`, and
    `X86MCInstLower.cpp`;
 3. builds assertions-enabled X86 Clang/LLVM/LLD;
-4. runs focused near/far, ABI, data-layout, ordered `R_386_SUB16`/`SUB32`,
-   object-copy, and LLD paragraph-relocation tests;
+4. runs focused near/far, ABI, data-layout, instruction-level far-call,
+   object-copy, ordered subtraction-chain, and LLD paragraph-base tests;
 5. emits and reparses 8086 assembly for small, medium, compact, and large
    models, requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`,
    `R_386_SEG16 target!` chain;
@@ -77,4 +96,5 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
 
 The feature branch may contain the node contract and regression tests before
 that gated source commit. It must not be merged into `ia16` until the complete
-build and test sequence passes.
+build and test sequence passes and definition-side GNU auxiliary emission is
+covered.
