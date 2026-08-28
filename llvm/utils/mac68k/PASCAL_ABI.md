@@ -25,11 +25,14 @@ to two bytes.
 Classic Pascal does not place the source `Real` or `Double` interchange bits in
 the parameter area. The caller widens each value exactly into the 80-bit SANE
 `Extended` representation, stores that ten-byte value in caller-owned temporary
-storage, and passes its address in a normal four-byte pointer slot. Generated
-C-facing stack-trap bridges perform this conversion with integer-only runtime
-helpers before pushing the native Pascal parameters. Register-dispatched
-floating interfaces and direct backend lowering of floating `m68k_rtdcc`
-parameters remain explicit gaps.
+storage, and passes its address in a normal four-byte pointer slot. Native
+`m68k_rtdcc` call lowering performs that transformation after LLVM softens the
+source value into one or two 32-bit parts. The callee loads the pointer, narrows
+the Extended value back into the same legal parts with integer-only runtime
+helpers, and then lets SelectionDAG reconstruct the source `float` or `double`.
+Generated C-facing stack-trap bridges use the same conversion runtime.
+Register-dispatched floating interfaces remain an importer/generator gap until
+their register metadata is sufficient to emit them without guessing.
 
 A by-value aggregate parameter is accepted when its size is nonzero, even, and
 at most 256 bytes, and its required alignment is no greater than two bytes. Its
@@ -107,12 +110,13 @@ pointer result item even though the destination object itself is eight bytes.
 
 The ordinary LLVM M68k C ABI is unchanged. C by-value aggregates continue to
 use the existing four-byte-rounded `CCPassByVal<4, 4>` layout. Exact-size,
-two-byte-aligned Pascal parameter slots and caller-owned result items are
-selected only for `m68k_rtdcc` on the classic Macintosh target.
+two-byte-aligned Pascal parameter slots, Extended parameter pointers, and
+caller-owned result items are selected only for `m68k_rtdcc` on the classic
+Macintosh target.
 
 Automatically generated inline-trap bridges expose the ordinary M68k C ABI at
 their public entry points. Stack-based bridges translate native Pascal
-`Real`/`Double` results and now widen C `float`/`double` parameters into local
+`Real`/`Double` results and widen C `float`/`double` parameters into local
 ten-byte SANE `Extended` temporaries before passing their addresses. Floating
 register interfaces remain in `unsupported.json` until their register metadata
 is sufficient to generate them without guessing.
@@ -125,13 +129,12 @@ The backend diagnoses rather than guesses for:
 - C `_Bool` and LLVM `i1` parameters or direct scalar results;
 - odd-sized, zero-sized, or over-aligned by-value aggregate parameters;
 - by-value aggregate parameters larger than 256 bytes;
-- split legalized parameters;
+- split legalized parameters other than the defined two-part `double` form;
 - unsized or scalable aggregate results;
 - 64-bit integer, extended-precision, or vector direct Pascal results;
-- direct native `m68k_rtdcc` floating-point parameters; generated C-facing
-  stack bridges support `Real` and `Double`, but the backend still requires a
-  dedicated source-value-to-`Extended` lowering path;
-- `musttail` calls that would require a caller-owned result item.
+- floating parameter types other than source `float` and `double`;
+- `musttail` calls that require a caller-owned result item or Extended
+  parameter temporary.
 
 These restrictions keep unsupported interfaces explicit and prevent accidental
 fallback to the C ABI.

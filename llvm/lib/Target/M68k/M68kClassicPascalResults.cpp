@@ -8,7 +8,7 @@
 ///
 /// \file
 /// Lower native classic Macintosh Pascal calls with caller-owned scalar,
-/// floating-point, and aggregate result items.
+/// floating-point, and aggregate result items and Extended parameter storage.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -25,11 +25,47 @@
 #include "llvm/IR/Module.h"
 
 #include <optional>
+#include <utility>
 
 using namespace llvm;
 using namespace llvm::M68kClassicPascal;
 
 #include "M68kGenCallingConv.inc"
+
+namespace {
+
+SDValue emitClassicPascalRuntimeCall(
+    const M68kTargetLowering &TLI, SelectionDAG &DAG, const SDLoc &DL,
+    SDValue Chain, const char *Symbol, ArrayRef<SDValue> Values,
+    ArrayRef<Type *> Types) {
+  if (Values.size() != Types.size())
+    report_fatal_error(
+        "classic Macintosh Pascal runtime call metadata is inconsistent");
+
+  TargetLowering::ArgListTy Args;
+  Args.reserve(Values.size());
+  for (unsigned I = 0; I != Values.size(); ++I)
+    Args.emplace_back(Values[I], Types[I]);
+
+  SDValue Callee = DAG.getExternalSymbol(
+      Symbol, TLI.getPointerTy(DAG.getDataLayout()));
+  TargetLowering::CallLoweringInfo RuntimeCLI(DAG);
+  RuntimeCLI.setDebugLoc(DL)
+      .setChain(Chain)
+      .setCallee(CallingConv::C, Type::getVoidTy(*DAG.getContext()), Callee,
+                 std::move(Args));
+  return TLI.LowerCallTo(RuntimeCLI).second;
+}
+
+ISD::ArgFlagsTy getClassicPascalSyntheticPointerFlags() {
+  ISD::ArgFlagsTy Flags;
+  Flags.setPointer();
+  Flags.setPointerAddrSpace(0);
+  Flags.setOrigAlign(Align(2));
+  return Flags;
+}
+
+} // end anonymous namespace
 
 SDValue M68kTargetLowering::LowerCall(
     TargetLowering::CallLoweringInfo &CLI,
@@ -43,8 +79,10 @@ SDValue M68kTargetLowering::LowerCall(
   const SDLoc &DL = CLI.DL;
   SmallVectorImpl<ISD::OutputArg> &Outs = CLI.Outs;
   SmallVectorImpl<SDValue> &OutVals = CLI.OutVals;
+  TargetLowering::ArgListTy &Args = CLI.getArgs();
 
   const bool HasSRet = !Outs.empty() && Outs.front().Flags.isSRet();
+  const unsigned FirstFormal = HasSRet ? 1 : 0;
   const ClassicPascalDirectResult DirectResult =
       HasSRet ? ClassicPascalDirectResult()
               : getClassicPascalDirectResult(CLI.RetTy);
@@ -61,9 +99,14 @@ SDValue M68kTargetLowering::LowerCall(
   const unsigned ResultBytes =
       HasSRet ? AggregateResult.SlotBytes : DirectResult.SlotBytes;
 
-  // Preserve the established path exactly for classic Pascal procedures that
-  // do not return a value.
-  if (ResultBytes == 0)
+  bool HasFloatingParameter = false;
+  for (unsigned I = FirstFormal, E = Args.size(); I != E; ++I)
+    HasFloatingParameter |=
+        Args[I].OrigTy && Args[I].OrigTy->isFloatingPointTy();
+
+  // Preserve the established path exactly when neither a caller-owned result
+  // nor an Extended floating-parameter temporary is needed.
+  if (ResultBytes == 0 && !HasFloatingParameter)
     return LowerCallBase(CLI, InVals);
 
   if (!HasSRet &&
@@ -73,42 +116,106 @@ SDValue M68kTargetLowering::LowerCall(
   if (CLI.IsVarArg)
     report_fatal_error(
         "classic Macintosh Pascal variadic functions are not supported");
-  if (CLI.CB && CLI.CB->isMustTailCall())
+  if (CLI.CB && CLI.CB->isMustTailCall()) {
+    if (ResultBytes != 0)
+      report_fatal_error(
+          "classic Macintosh Pascal calls with result slots do not support "
+          "musttail");
     report_fatal_error(
-        "classic Macintosh Pascal calls with result slots do not support "
-        "musttail");
-  if (Outs.size() != CLI.getArgs().size())
+        "classic Macintosh Pascal calls with floating parameters do not "
+        "support musttail");
+  }
+  if (Outs.size() != OutVals.size())
     report_fatal_error(
         "classic Macintosh Pascal call argument metadata is inconsistent");
 
-  // A caller-owned result slot prevents a normal sibling/tail call because the
-  // caller must regain control to consume and release that slot.
+  // Result items and caller-owned Extended temporaries both require the caller
+  // to regain control after the native call.
   CLI.IsTailCall = false;
 
   SDValue Chain = CLI.Chain;
   SDValue Callee = CLI.Callee;
   MachineFunction &MF = DAG.getMachineFunction();
+  Type *PointerTy = PointerType::getUnqual(*DAG.getContext());
+  Type *I32Ty = Type::getInt32Ty(*DAG.getContext());
 
-  // LLVM represents aggregate returns with a leading sret pointer. Classic
-  // Pascal does not pass that pointer as a formal parameter: the result item is
-  // outside the parameter area and is left for the caller. Analyze only the
-  // source-level parameters and handle the result item explicitly below.
-  const unsigned FirstFormal = HasSRet ? 1 : 0;
+  // LLVM softens float and double arguments into one or two i32 values. Native
+  // classic Pascal instead passes a pointer to a caller-owned ten-byte SANE
+  // Extended object. Collapse each legalized group to one synthetic pointer
+  // before asking M68kCCState to assign the actual Pascal parameter area.
   SmallVector<ISD::OutputArg, 8> PascalOuts;
-  PascalOuts.append(Outs.begin() + FirstFormal, Outs.end());
-
+  SmallVector<SDValue, 8> PascalOutVals;
   SmallVector<Type *, 8> ArgTypes;
-  for (unsigned I = FirstFormal, E = CLI.getArgs().size(); I != E; ++I)
-    ArgTypes.push_back(CLI.getArgs()[I].Ty);
-
-  if (ArgTypes.size() != PascalOuts.size())
+  unsigned OutIndex = FirstFormal;
+  if (HasSRet &&
+      (Outs.empty() || !Outs.front().Flags.isSRet() ||
+       Outs.front().OrigArgIndex != 0))
     report_fatal_error(
-        "classic Macintosh Pascal split arguments are not supported");
+        "classic Macintosh Pascal sret metadata is inconsistent");
+
+  for (unsigned ArgIndex = FirstFormal, E = Args.size(); ArgIndex != E;
+       ++ArgIndex) {
+    const unsigned FirstPart = OutIndex;
+    while (OutIndex != Outs.size() &&
+           Outs[OutIndex].OrigArgIndex == ArgIndex)
+      ++OutIndex;
+    const unsigned NumParts = OutIndex - FirstPart;
+    if (NumParts == 0)
+      report_fatal_error(
+          "classic Macintosh Pascal call argument metadata is inconsistent");
+
+    Type *SourceTy = Args[ArgIndex].OrigTy;
+    if (SourceTy && SourceTy->isFloatingPointTy()) {
+      const ClassicPascalFloatingParameter Parameter =
+          getClassicPascalFloatingParameter(SourceTy);
+      ArrayRef<ISD::OutputArg> Parts(&Outs[FirstPart], NumParts);
+      if (!Parameter.isSupported() ||
+          !hasExpectedFloatingParameterParts(Parameter, Parts))
+        diagnoseUnsupportedClassicPascalFloatingParameter();
+
+      const int FI = MF.getFrameInfo().CreateStackObject(
+          10, Align(2), /*isSpillSlot=*/false);
+      SDValue ExtendedStorage =
+          DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
+
+      SmallVector<SDValue, 3> RuntimeValues;
+      SmallVector<Type *, 3> RuntimeTypes;
+      RuntimeValues.push_back(ExtendedStorage);
+      RuntimeTypes.push_back(PointerTy);
+      for (unsigned I = 0; I != NumParts; ++I) {
+        RuntimeValues.push_back(OutVals[FirstPart + I]);
+        RuntimeTypes.push_back(I32Ty);
+      }
+      Chain = emitClassicPascalRuntimeCall(
+          *this, DAG, DL, Chain, Parameter.WideningHelper, RuntimeValues,
+          RuntimeTypes);
+
+      PascalOuts.emplace_back(getClassicPascalSyntheticPointerFlags(),
+                              MVT::i32, MVT::i32, PointerTy, ArgIndex, 0);
+      PascalOutVals.push_back(ExtendedStorage);
+      ArgTypes.push_back(PointerTy);
+      continue;
+    }
+
+    if (NumParts != 1)
+      report_fatal_error(
+          "classic Macintosh Pascal split arguments are not supported");
+    PascalOuts.push_back(Outs[FirstPart]);
+    PascalOutVals.push_back(OutVals[FirstPart]);
+    ArgTypes.push_back(Args[ArgIndex].Ty);
+  }
+
+  if (OutIndex != Outs.size() || PascalOuts.size() != PascalOutVals.size())
+    report_fatal_error(
+        "classic Macintosh Pascal call argument metadata is inconsistent");
 
   SmallVector<CCValAssign, 16> ArgLocs;
   M68kCCState CCInfo(ArgTypes, CLI.CallConv, /*IsVarArg=*/false, MF,
                      ArgLocs, *DAG.getContext());
   CCInfo.AnalyzeCallOperands(PascalOuts, CC_M68k);
+  if (ArgLocs.size() != PascalOuts.size())
+    report_fatal_error(
+        "classic Macintosh Pascal call argument assignment is inconsistent");
 
   const unsigned ArgumentBytes = CCInfo.getAlignedCallFrameSize();
   const unsigned TotalBytes = ArgumentBytes + ResultBytes;
@@ -159,8 +266,7 @@ SDValue M68kTargetLowering::LowerCall(
   }
 
   for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I) {
-    const unsigned OutIndex = I + FirstFormal;
-    ISD::ArgFlagsTy Flags = Outs[OutIndex].Flags;
+    ISD::ArgFlagsTy Flags = PascalOuts[I].Flags;
     if (Flags.isInAlloca())
       report_fatal_error(
           "classic Macintosh Pascal calls do not support inalloca");
@@ -171,7 +277,7 @@ SDValue M68kTargetLowering::LowerCall(
           "classic Macintosh Pascal arguments must be stack assigned");
 
     const EVT LocVT = VA.getLocVT();
-    SDValue Arg = OutVals[OutIndex];
+    SDValue Arg = PascalOutVals[I];
     switch (VA.getLocInfo()) {
     default:
       llvm_unreachable("unknown classic Pascal argument location info");
@@ -249,7 +355,7 @@ SDValue M68kTargetLowering::LowerCall(
     if (AggregateResult.isInline()) {
       // For one- through four-byte aggregates the result item contains the
       // value itself. LLVM's sret destination is separate, so copy only the
-      // actual object bytes out of the word-rounded result item.
+      // actual object bytes out of the word-rounded item.
       SDValue SizeNode =
           DAG.getConstant(AggregateResult.ValueBytes, DL, MVT::i32);
       Chain = DAG.getMemcpy(
@@ -280,7 +386,7 @@ SDValue M68kTargetLowering::LowerCall(
       InVals.push_back(Part);
       Chain = Part.getValue(1);
     }
-  } else {
+  } else if (DirectResult.hasValue()) {
     SDValue Result = DAG.getLoad(
         CLI.Ins.front().VT, DL, Chain, ResultPtr,
         MachinePointerInfo::getStack(MF, ArgumentBytes), Align(2));

@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 ///
 /// \file
-/// Lower native classic Macintosh Pascal formal parameters and aggregate
-/// result destinations.
+/// Lower native classic Macintosh Pascal formal parameters, including Real and
+/// Double values passed through caller-owned SANE Extended temporaries.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -20,10 +20,54 @@
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/IR/Argument.h"
 
+#include <utility>
+
 using namespace llvm;
 using namespace llvm::M68kClassicPascal;
 
 #include "M68kGenCallingConv.inc"
+
+namespace {
+
+struct ClassicPascalFormalPlan {
+  unsigned FirstPart = 0;
+  unsigned NumParts = 0;
+  ClassicPascalFloatingParameter Floating;
+
+  bool isFloating() const { return Floating.isSupported(); }
+};
+
+std::pair<SDValue, SDValue> emitClassicPascalRuntimeCall(
+    const M68kTargetLowering &TLI, SelectionDAG &DAG, const SDLoc &DL,
+    SDValue Chain, const char *Symbol, Type *ReturnTy,
+    ArrayRef<SDValue> Values, ArrayRef<Type *> Types) {
+  if (Values.size() != Types.size())
+    report_fatal_error(
+        "classic Macintosh Pascal runtime call metadata is inconsistent");
+
+  TargetLowering::ArgListTy Args;
+  Args.reserve(Values.size());
+  for (unsigned I = 0; I != Values.size(); ++I)
+    Args.emplace_back(Values[I], Types[I]);
+
+  SDValue Callee = DAG.getExternalSymbol(
+      Symbol, TLI.getPointerTy(DAG.getDataLayout()));
+  TargetLowering::CallLoweringInfo RuntimeCLI(DAG);
+  RuntimeCLI.setDebugLoc(DL)
+      .setChain(Chain)
+      .setCallee(CallingConv::C, ReturnTy, Callee, std::move(Args));
+  return TLI.LowerCallTo(RuntimeCLI);
+}
+
+ISD::ArgFlagsTy getClassicPascalSyntheticPointerFlags() {
+  ISD::ArgFlagsTy Flags;
+  Flags.setPointer();
+  Flags.setPointerAddrSpace(0);
+  Flags.setOrigAlign(Align(2));
+  return Flags;
+}
+
+} // end anonymous namespace
 
 SDValue M68kTargetLowering::LowerFormalArguments(
     SDValue Chain, CallingConv::ID CCID, bool IsVarArg,
@@ -41,92 +85,192 @@ SDValue M68kTargetLowering::LowerFormalArguments(
   Function &F = MF.getFunction();
   const bool HasSRet = !Ins.empty() && Ins.front().Flags.isSRet();
 
-  if (!HasSRet) {
-    if (getClassicPascalDirectResult(F.getReturnType()).isUnsupported())
-      diagnoseUnsupportedClassicPascalDirectResult();
-    return LowerFormalArgumentsBase(Chain, CCID, IsVarArg, Ins, DL, DAG,
-                                    InVals);
-  }
+  if (!HasSRet &&
+      getClassicPascalDirectResult(F.getReturnType()).isUnsupported())
+    diagnoseUnsupportedClassicPascalDirectResult();
 
-  rejectAdditionalSRetArguments(Ins);
   const Argument *FirstIRArg = F.arg_empty() ? nullptr : F.getArg(0);
   const bool HasExplicitSRet =
-      FirstIRArg && FirstIRArg->hasStructRetAttr();
+      HasSRet && FirstIRArg && FirstIRArg->hasStructRetAttr();
 
-  // SelectionDAG prepends a synthetic sret value when CanLowerReturn reports
-  // false for a source aggregate. That value is present in Ins but not in the
-  // Function argument list. Explicit sret IR, by contrast, has both.
-  if (!HasExplicitSRet && !F.getReturnType()->isAggregateType())
-    diagnoseUnsupportedClassicPascalDirectResult();
-  Type *SRetTy = HasExplicitSRet ? FirstIRArg->getParamStructRetType()
-                                 : F.getReturnType();
-  ClassicPascalAggregateResult AggregateResult =
-      getClassicPascalAggregateResult(SRetTy, DAG.getDataLayout());
-
-  // As in LowerCall, keep LLVM's hidden sret pointer out of the formal Pascal
-  // parameter area. Analyze only the source-level parameters.
-  SmallVector<ISD::InputArg, 8> PascalIns;
-  PascalIns.append(Ins.begin() + 1, Ins.end());
-
-  SmallVector<Type *, 8> ArgTypes;
-  for (Argument &Arg : F.args()) {
+  SmallVector<const Argument *, 8> SourceArgs;
+  bool HasFloatingParameter = false;
+  for (const Argument &Arg : F.args()) {
     if (HasExplicitSRet && Arg.getArgNo() == 0)
       continue;
-    ArgTypes.push_back(Arg.getType());
+    SourceArgs.push_back(&Arg);
+    HasFloatingParameter |= Arg.getType()->isFloatingPointTy();
   }
 
-  if (ArgTypes.size() != PascalIns.size())
+  // Preserve the generic Pascal path exactly unless an aggregate result or a
+  // floating parameter requires the custom overlay.
+  if (!HasSRet && !HasFloatingParameter)
+    return LowerFormalArgumentsBase(Chain, CCID, IsVarArg, Ins, DL, DAG,
+                                    InVals);
+
+  ClassicPascalAggregateResult AggregateResult;
+  if (HasSRet) {
+    rejectAdditionalSRetArguments(Ins);
+
+    // SelectionDAG prepends a synthetic sret value when CanLowerReturn reports
+    // false for a source aggregate. That value is present in Ins but not in the
+    // Function argument list. Explicit sret IR, by contrast, has both.
+    if (!HasExplicitSRet && !F.getReturnType()->isAggregateType())
+      diagnoseUnsupportedClassicPascalDirectResult();
+    Type *SRetTy = HasExplicitSRet ? FirstIRArg->getParamStructRetType()
+                                   : F.getReturnType();
+    AggregateResult =
+        getClassicPascalAggregateResult(SRetTy, DAG.getDataLayout());
+  }
+
+  Type *PointerTy = PointerType::getUnqual(*DAG.getContext());
+  SmallVector<ISD::InputArg, 8> PascalIns;
+  SmallVector<Type *, 8> ArgTypes;
+  SmallVector<ClassicPascalFormalPlan, 8> Plans;
+
+  unsigned InIndex = HasSRet ? 1 : 0;
+  for (const Argument *Arg : SourceArgs) {
+    const unsigned FirstPart = InIndex;
+    while (InIndex != Ins.size() && Ins[InIndex].isOrigArg() &&
+           Ins[InIndex].getOrigArgIndex() == Arg->getArgNo())
+      ++InIndex;
+    const unsigned NumParts = InIndex - FirstPart;
+    if (NumParts == 0)
+      report_fatal_error(
+          "classic Macintosh Pascal formal argument metadata is inconsistent");
+
+    Type *SourceTy = Arg->getType();
+    if (SourceTy->isFloatingPointTy()) {
+      ClassicPascalFloatingParameter Parameter =
+          getClassicPascalFloatingParameter(SourceTy);
+      ArrayRef<ISD::InputArg> Parts(&Ins[FirstPart], NumParts);
+      if (!Parameter.isSupported() ||
+          !hasExpectedFloatingParameterParts(Parameter, Parts))
+        diagnoseUnsupportedClassicPascalFloatingParameter();
+
+      PascalIns.emplace_back(getClassicPascalSyntheticPointerFlags(),
+                             MVT::i32, MVT::i32, PointerTy,
+                             /*Used=*/true, Arg->getArgNo(), 0);
+      ArgTypes.push_back(PointerTy);
+      Plans.push_back({FirstPart, NumParts, Parameter});
+      continue;
+    }
+
+    if (NumParts != 1)
+      report_fatal_error(
+          "classic Macintosh Pascal split arguments are not supported");
+    PascalIns.push_back(Ins[FirstPart]);
+    ArgTypes.push_back(SourceTy);
+    Plans.push_back({FirstPart, NumParts, {}});
+  }
+
+  if (InIndex != Ins.size() || Plans.size() != PascalIns.size())
     report_fatal_error(
-        "classic Macintosh Pascal split arguments are not supported");
+        "classic Macintosh Pascal formal argument metadata is inconsistent");
 
   SmallVector<CCValAssign, 16> ArgLocs;
   M68kCCState CCInfo(ArgTypes, CCID, /*IsVarArg=*/false, MF, ArgLocs,
                      *DAG.getContext());
   CCInfo.AnalyzeFormalArguments(PascalIns, CC_M68k);
+  if (ArgLocs.size() != Plans.size())
+    report_fatal_error(
+        "classic Macintosh Pascal formal assignment is inconsistent");
 
   MachineFrameInfo &MFI = MF.getFrameInfo();
   auto *MMFI = MF.getInfo<M68kMachineFunctionInfo>();
   const unsigned StackSize = CCInfo.getStackSize();
+  MMFI->setBytesToPopOnReturn(StackSize);
+  MMFI->setArgumentStackSize(StackSize);
 
-  // Fixed-object offsets exclude the return address. The result item follows
-  // the complete formal-parameter area and is never included in callee pop.
-  const int ResultFI = MFI.CreateFixedObject(
-      AggregateResult.SlotBytes, StackSize, /*IsImmutable=*/false,
-      /*IsAliased=*/true);
-  SDValue ResultItem =
-      DAG.getFrameIndex(ResultFI, getPointerTy(DAG.getDataLayout()));
+  if (HasSRet) {
+    // Fixed-object offsets exclude the return address. The result item follows
+    // the complete formal-parameter area and is never included in callee pop.
+    const int ResultFI = MFI.CreateFixedObject(
+        AggregateResult.SlotBytes, StackSize, /*IsImmutable=*/false,
+        /*IsAliased=*/true);
+    SDValue ResultItem =
+        DAG.getFrameIndex(ResultFI, getPointerTy(DAG.getDataLayout()));
 
-  SDValue SRetValue;
-  if (AggregateResult.isInline()) {
-    // The function body writes directly into the inline result item.
-    SRetValue = ResultItem;
-  } else {
-    // Larger values receive the caller destination pointer stored in the
-    // four-byte result item.
-    SRetValue = DAG.getLoad(
-        getPointerTy(DAG.getDataLayout()), DL, Chain, ResultItem,
-        MachinePointerInfo::getFixedStack(MF, ResultFI), Align(2));
+    SDValue SRetValue;
+    if (AggregateResult.isInline()) {
+      // The function body writes directly into the inline result item.
+      SRetValue = ResultItem;
+    } else {
+      // Larger values receive the caller destination pointer stored in the
+      // four-byte result item.
+      SRetValue = DAG.getLoad(
+          getPointerTy(DAG.getDataLayout()), DL, Chain, ResultItem,
+          MachinePointerInfo::getFixedStack(MF, ResultFI), Align(2));
+    }
+    InVals.push_back(SRetValue);
   }
-  InVals.push_back(SRetValue);
 
   for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I) {
-    const unsigned OriginalIndex = I + 1;
     const CCValAssign &VA = ArgLocs[I];
     if (!VA.isMemLoc())
       report_fatal_error(
           "classic Macintosh Pascal arguments must be stack assigned");
 
     SDValue ArgValue =
-        LowerMemArgument(Chain, CCID, Ins, DL, DAG, VA, MFI, OriginalIndex);
+        LowerMemArgument(Chain, CCID, PascalIns, DL, DAG, VA, MFI, I);
+    const ClassicPascalFormalPlan &Plan = Plans[I];
 
-    if (VA.getLocInfo() == CCValAssign::Indirect)
-      ArgValue = DAG.getLoad(VA.getValVT(), DL, Chain, ArgValue,
-                             MachinePointerInfo());
+    if (!Plan.isFloating()) {
+      if (VA.getLocInfo() == CCValAssign::Indirect)
+        ArgValue = DAG.getLoad(VA.getValVT(), DL, Chain, ArgValue,
+                               MachinePointerInfo());
+      InVals.push_back(ArgValue);
+      continue;
+    }
 
-    InVals.push_back(ArgValue);
+    // The native parameter slot contains a pointer to a ten-byte Extended
+    // object. Narrow it through the integer-only runtime into one or two i32
+    // parts, then return those parts in exactly the order SelectionDAG expects
+    // for the source float or double.
+    Chain = ArgValue.getValue(1);
+    if (Plan.NumParts == 1) {
+      SmallVector<SDValue, 1> RuntimeValues{ArgValue};
+      SmallVector<Type *, 1> RuntimeTypes{PointerTy};
+      auto [Bits, RuntimeChain] = emitClassicPascalRuntimeCall(
+          *this, DAG, DL, Chain, Plan.Floating.NarrowingHelper,
+          Type::getInt32Ty(*DAG.getContext()), RuntimeValues, RuntimeTypes);
+      if (!Bits || Bits.getValueType() != MVT::i32)
+        report_fatal_error(
+            "classic Macintosh Pascal float conversion returned an "
+            "unexpected value");
+      InVals.push_back(Bits);
+      Chain = RuntimeChain;
+      continue;
+    }
+
+    if (Plan.NumParts != 2)
+      diagnoseUnsupportedClassicPascalFloatingParameter();
+
+    const int BitsFI = MFI.CreateStackObject(
+        Plan.Floating.ValueBytes, Align(2), /*isSpillSlot=*/false);
+    SDValue HighStorage =
+        DAG.getFrameIndex(BitsFI, getPointerTy(DAG.getDataLayout()));
+    SDValue LowStorage = DAG.getNode(
+        ISD::ADD, DL, getPointerTy(DAG.getDataLayout()), HighStorage,
+        DAG.getIntPtrConstant(4, DL));
+
+    SmallVector<SDValue, 3> RuntimeValues{ArgValue, HighStorage, LowStorage};
+    SmallVector<Type *, 3> RuntimeTypes{PointerTy, PointerTy, PointerTy};
+    auto RuntimeResult = emitClassicPascalRuntimeCall(
+        *this, DAG, DL, Chain, Plan.Floating.NarrowingHelper,
+        Type::getVoidTy(*DAG.getContext()), RuntimeValues, RuntimeTypes);
+    Chain = RuntimeResult.second;
+
+    for (unsigned Part = 0; Part != Plan.NumParts; ++Part) {
+      const unsigned Offset = Part * 4;
+      SDValue PartPtr = Part == 0 ? HighStorage : LowStorage;
+      SDValue LoadedPart = DAG.getLoad(
+          Ins[Plan.FirstPart + Part].VT, DL, Chain, PartPtr,
+          MachinePointerInfo::getFixedStack(MF, BitsFI, Offset), Align(2));
+      InVals.push_back(LoadedPart);
+      Chain = LoadedPart.getValue(1);
+    }
   }
 
-  MMFI->setBytesToPopOnReturn(StackSize);
-  MMFI->setArgumentStackSize(StackSize);
   return Chain;
 }

@@ -6,9 +6,11 @@
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/fp128-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
-; RUN:   %t/float-parameter.ll 2>&1 | FileCheck --check-prefix=FP-PARAM %s
+; RUN:   %t/fp128-parameter.ll 2>&1 | FileCheck --check-prefix=FP-PARAM %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/musttail.ll 2>&1 | FileCheck --check-prefix=MUSTTAIL %s
+; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
+; RUN:   %t/musttail-floating.ll 2>&1 | FileCheck --check-prefix=FP-MUSTTAIL %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/odd-aggregate.ll 2>&1 | FileCheck --check-prefix=ODD %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
@@ -19,10 +21,11 @@
 ; RESULT: LLVM ERROR: classic Macintosh Pascal direct results currently
 ; RESULT-SAME: support 8-, 16-, or 32-bit integer and pointer values plus float
 ; RESULT-SAME: and double
-; FP-PARAM: LLVM ERROR: classic M68k Pascal calling convention currently
-; FP-PARAM-SAME: supports only integer and pointer arguments up to 32 bits plus
-; FP-PARAM-SAME: even-sized by-value aggregates
+; FP-PARAM: LLVM ERROR: classic Macintosh Pascal floating parameters support
+; FP-PARAM-SAME: only float and double through caller-owned Extended temporaries
 ; MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with result slots do not support musttail
+; FP-MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with floating
+; FP-MUSTTAIL-SAME: parameters do not support musttail
 ; ODD: LLVM ERROR: classic Macintosh Pascal odd-sized by-value aggregate arguments are not supported
 ; LARGE: LLVM ERROR: classic Macintosh Pascal by-value aggregate arguments larger than 256 bytes are not supported
 ; ALIGNED: LLVM ERROR: classic Macintosh Pascal by-value aggregate arguments require at most two-byte alignment
@@ -48,9 +51,9 @@ entry:
   ret fp128 0xL00000000000000000000000000000000
 }
 
-;--- float-parameter.ll
+;--- fp128-parameter.ll
 
-define m68k_rtdcc void @unsupported_float_parameter(float %value) {
+define m68k_rtdcc void @unsupported_fp128_parameter(fp128 %value) {
 entry:
   ret void
 }
@@ -63,6 +66,16 @@ define m68k_rtdcc i16 @unsupported_musttail(i16 %value) {
 entry:
   %result = musttail call m68k_rtdcc i16 @pascal_result_callee(i16 %value)
   ret i16 %result
+}
+
+;--- musttail-floating.ll
+
+declare m68k_rtdcc void @pascal_float_parameter_callee(float)
+
+define m68k_rtdcc void @unsupported_floating_musttail(float %value) {
+entry:
+  musttail call m68k_rtdcc void @pascal_float_parameter_callee(float %value)
+  ret void
 }
 
 ;--- odd-aggregate.ll
