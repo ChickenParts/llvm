@@ -60,12 +60,18 @@ section, so normal LLD garbage collection removes unused Toolbox bridges.
 
 Generated stack-based Pascal bridges cover integer and pointer interfaces,
 supported by-value records and arrays, caller-owned record results, and
-`Real`/`Double` results. A native Pascal `Real` result is transferred from its
-four-byte stack item into D0. A native Pascal `Double` result is written through
-the pointer in its four-byte result item and returned to C in D0/D1. Floating
-parameters remain explicit gaps because their historical ABI uses
-caller-created `Extended` temporaries rather than ordinary four- or eight-byte
-stack values.
+`Real`/`Double` parameters and results. A native Pascal `Real` result is
+transferred from its four-byte stack item into D0. A native Pascal `Double`
+result is written through the pointer in its four-byte result item and returned
+to C in D0/D1.
+
+For each floating parameter, the bridge reserves a distinct ten-byte local SANE
+`Extended`, widens the incoming C `float` or `double` bit pattern exactly with
+integer-only runtime code, and pushes the temporary's address as the native
+four-byte Pascal parameter. The temporaries live in the bridge's A6 frame, so
+they remain valid through the trap without interrupting the contiguous Pascal
+parameter area. Imported `comp`, source `extended`, and register-dispatched
+floating interfaces remain explicit gaps.
 
 Register-dispatched bridges support scalar and pointer interfaces plus a fixed
 four-byte record carried in one explicitly named register. Multi-register,
