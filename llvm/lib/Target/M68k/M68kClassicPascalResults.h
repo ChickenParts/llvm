@@ -44,8 +44,9 @@ struct ClassicPascalDirectResult {
 };
 
 /// Classify a direct source result and its caller-owned Pascal result item.
-/// Real is returned inline as four bytes. Double is larger than four bytes, so
-/// its four-byte item contains a pointer to caller-owned temporary storage.
+/// Real is returned inline as four bytes. Values wider than four bytes,
+/// including 64-bit integers and Double, use a four-byte item containing a
+/// pointer to caller-owned temporary storage.
 inline ClassicPascalDirectResult
 getClassicPascalDirectResult(const Type *RetTy) {
   if (!RetTy || RetTy->isVoidTy())
@@ -56,6 +57,8 @@ getClassicPascalDirectResult(const Type *RetTy) {
     return {2, 1, 1, MVT::i8, false};
   if (RetTy->isIntegerTy(16))
     return {2, 2, 1, MVT::i16, false};
+  if (RetTy->isIntegerTy(64))
+    return {4, 8, 2, MVT::i32, true};
   if (RetTy->isFloatTy())
     return {4, 4, 1, MVT::i32, false};
   if (RetTy->isDoubleTy())
@@ -66,7 +69,7 @@ getClassicPascalDirectResult(const Type *RetTy) {
 [[noreturn]] inline void diagnoseUnsupportedClassicPascalDirectResult() {
   report_fatal_error(
       "classic Macintosh Pascal direct results currently support 8-, 16-, "
-      "or 32-bit integer and pointer values plus float and double");
+      "32-, or 64-bit integers, pointers, float, and double");
 }
 
 template <typename ArgT>

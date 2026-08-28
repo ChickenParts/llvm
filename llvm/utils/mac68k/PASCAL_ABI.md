@@ -63,16 +63,20 @@ callbacks therefore use the same native ABI.
 | 8-bit integer or Toolbox `Boolean` | 2 bytes; value in the first/high byte |
 | 16-bit integer | 2 bytes |
 | 32-bit integer | 4 bytes |
+| 64-bit integer | 4-byte pointer to caller-owned 8-byte storage |
 | Pointer or callback pointer | 4 bytes |
 | Single-precision `float` / Pascal `Real` | 4 bytes |
 | Double-precision `double` / Pascal `Double` | 4-byte pointer to caller-owned 8-byte storage |
 
-The callee writes integers, pointers, and single-precision values directly into
-the result item. For a double-precision result, the caller allocates an
-out-of-line temporary and places its pointer in the four-byte result item. The
-callee loads that pointer and writes both 32-bit halves of the eight-byte value
-there; after return, the caller reconstructs the source `double` and releases
-the pointer item.
+The callee writes integers no wider than 32 bits, pointers, and
+single-precision values directly into the result item. For a 64-bit integer or
+double-precision result, the caller allocates an out-of-line eight-byte
+temporary and places its pointer in the four-byte result item. The callee loads
+that pointer and writes both 32-bit halves there; after return, the caller
+reconstructs the source value and releases the pointer item. Supporting C
+64-bit integer results is a compiler extension of the same size-based Pascal
+rule; it does not reinterpret `long long` parameters as the historical SANE
+`Comp` type.
 
 ### Aggregate results
 
@@ -129,9 +133,11 @@ The backend diagnoses rather than guesses for:
 - C `_Bool` and LLVM `i1` parameters or direct scalar results;
 - odd-sized, zero-sized, or over-aligned by-value aggregate parameters;
 - by-value aggregate parameters larger than 256 bytes;
+- 64-bit integer parameters, which are not implicitly treated as SANE `Comp`;
 - split legalized parameters other than the defined two-part `double` form;
 - unsized or scalable aggregate results;
-- 64-bit integer, extended-precision, or vector direct Pascal results;
+- integer direct results wider than 64 bits, extended-precision values, or
+  vector direct Pascal results;
 - floating parameter types other than source `float` and `double`;
 - `musttail` calls that require a caller-owned result item or Extended
   parameter temporary.

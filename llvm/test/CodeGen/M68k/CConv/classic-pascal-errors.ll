@@ -2,7 +2,7 @@
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/i1-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
-; RUN:   %t/i64-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
+; RUN:   %t/i128-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/fp128-result.ll 2>&1 | FileCheck --check-prefix=RESULT %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
@@ -19,7 +19,7 @@
 ; RUN:   %t/aligned-aggregate.ll 2>&1 | FileCheck --check-prefix=ALIGNED %s
 
 ; RESULT: LLVM ERROR: classic Macintosh Pascal direct results currently
-; RESULT-SAME: support 8-, 16-, or 32-bit integer and pointer values plus float
+; RESULT-SAME: support 8-, 16-, 32-, or 64-bit integers, pointers, float,
 ; RESULT-SAME: and double
 ; FP-PARAM: LLVM ERROR: classic Macintosh Pascal floating parameters support
 ; FP-PARAM-SAME: only float and double through caller-owned Extended temporaries
@@ -37,11 +37,11 @@ entry:
   ret i1 true
 }
 
-;--- i64-result.ll
+;--- i128-result.ll
 
-define m68k_rtdcc i64 @unsupported_i64_result() {
+define m68k_rtdcc i128 @unsupported_i128_result() {
 entry:
-  ret i64 0
+  ret i128 0
 }
 
 ;--- fp128-result.ll

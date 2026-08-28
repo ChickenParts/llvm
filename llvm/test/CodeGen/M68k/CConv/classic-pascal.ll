@@ -9,6 +9,7 @@
 @sink8 = global i8 0, align 1
 @sink16 = global i16 0, align 2
 @sink32 = global i32 0, align 2
+@sink64 = global i64 0, align 2
 @sinkptr = global ptr null, align 2
 
 declare m68k_rtdcc void @pascal_callee(i16, i32, ptr)
@@ -19,6 +20,7 @@ declare m68k_rtdcc i16 @pascal_noarg_result_callee()
 declare m68k_rtdcc i8 @pascal_byte_result_callee(i16)
 declare m68k_rtdcc i16 @pascal_word_result_callee(i16)
 declare m68k_rtdcc i32 @pascal_long_result_callee(i16)
+declare m68k_rtdcc i64 @pascal_quad_result_callee(i16)
 declare m68k_rtdcc ptr @pascal_pointer_result_callee(i16)
 
 define void @caller(i16 %word, i32 %long, ptr %pointer) {
@@ -92,6 +94,24 @@ define i32 @caller_long_result(i16 %word) {
 entry:
   %result = call m68k_rtdcc i32 @pascal_long_result_callee(i16 %word)
   ret i32 %result
+}
+
+define void @caller_quad_result(i16 %word) {
+; MIR-LABEL: name: caller_quad_result
+; MIR: ADJCALLSTACKDOWN 6, 0
+; MIR: CALLb @pascal_quad_result_callee
+; MIR: ADJCALLSTACKUP 6, 2
+entry:
+  %result = call m68k_rtdcc i64 @pascal_quad_result_callee(i16 %word)
+  store volatile i64 %result, ptr @sink64, align 2
+  ret void
+}
+
+define void @caller_quad_result_indirect(ptr %procedure, i16 %word) {
+entry:
+  %result = call m68k_rtdcc i64 %procedure(i16 %word)
+  store volatile i64 %result, ptr @sink64, align 2
+  ret void
 }
 
 define ptr @caller_pointer_result(i16 %word) {
@@ -193,6 +213,17 @@ define m68k_rtdcc i32 @pascal_long_result_definition(i16 %word) {
 entry:
   %result = sext i16 %word to i32
   ret i32 %result
+}
+
+define m68k_rtdcc i64 @pascal_quad_result_definition(i16 %word) {
+; ASM-LABEL: pascal_quad_result_definition:
+; ASM: move.l (6,%sp), [[QUAD_RESULT:%a[0-6]]]
+; ASM-DAG: move.l {{.*}}, ([[QUAD_RESULT]])
+; ASM-DAG: move.l {{.*}}, (4,[[QUAD_RESULT]])
+; ASM: adda.l #2, %sp
+; ASM: rts
+entry:
+  ret i64 1234605616436508552
 }
 
 define m68k_rtdcc ptr @pascal_pointer_result_definition(i16 %word) {
