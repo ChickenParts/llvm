@@ -143,35 +143,31 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
 
   for (size_t i = 0; i < rels.size(); ++i) {
     const Relocation &rel = rels[i];
-    uint8_t *loc = buf + rel.offset;
-
-    if (rel.type == R_386_SUB16 || rel.type == R_386_SUB32) {
-      Err(ctx) << getErrorLoc(ctx, loc) << rel.type
-               << " must immediately follow a same-offset "
-               << (rel.type == R_386_SUB16 ? "R_386_16" : "R_386_32")
-               << " relocation";
+    if (rel.expr == R_RELAX_HINT)
       continue;
-    }
 
-    if (i + 1 < rels.size()) {
+    uint8_t *loc = buf + rel.offset;
+    const uint64_t p = secAddr + rel.offset;
+    const uint64_t val =
+        SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
+
+    // GNU BFD processes IA-16 REL relocations in order.  The only special
+    // case is R_386_16 followed immediately by a same-offset R_386_SUB16:
+    // the first relocation's overflow check must be deferred because only the
+    // final difference is meaningful.  Write its low 16 bits, then let the
+    // subtraction relocation consume that intermediate value normally.
+    if (rel.type == R_386_16 && i + 1 < rels.size()) {
       const Relocation &sub = rels[i + 1];
-      const bool isPair =
-          sub.offset == rel.offset &&
-          ((rel.type == R_386_16 && sub.type == R_386_SUB16) ||
-           (rel.type == R_386_32 && sub.type == R_386_SUB32));
-      if (isPair) {
-        const uint64_t p = secAddr + rel.offset;
-        const uint64_t val =
-            sec.getRelocTargetVA(ctx, rel, p) -
-            sec.getRelocTargetVA(ctx, sub, p);
-        relocate(loc, rel, SignExtend64(val, 32));
+      if (sub.offset == rel.offset && sub.type == R_386_SUB16) {
+        write16le(loc, val);
+        const uint64_t subVal =
+            SignExtend64(sec.getRelocTargetVA(ctx, sub, p), 32);
+        relocate(loc, sub, subVal);
         ++i;
         continue;
       }
     }
 
-    const uint64_t val = SignExtend64(
-        sec.getRelocTargetVA(ctx, rel, secAddr + rel.offset), 32);
     relocate(loc, rel, val);
   }
 }
