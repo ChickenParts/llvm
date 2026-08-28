@@ -207,6 +207,7 @@ def verify_call_contract(text: str) -> None:
         '#include "X86IA16CallUtils.h"',
         "getIA16CallAddressSpace",
         "isIA16FarCallTarget",
+        "if (CLI.CallConv == CallingConv::X86_Far16)",
         "lowerIA16DirectFarCallTarget",
         "materializeIA16FarCallTargetInMemory",
         "DAG.getCopyFromReg(DAG.getEntryNode(), DL, X86::CS, MVT::i16)",
