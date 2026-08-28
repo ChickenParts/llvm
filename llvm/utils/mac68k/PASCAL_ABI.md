@@ -31,8 +31,15 @@ source value into one or two 32-bit parts. The callee loads the pointer, narrows
 the Extended value back into the same legal parts with integer-only runtime
 helpers, and then lets SelectionDAG reconstruct the source `float` or `double`.
 Generated C-facing stack-trap bridges use the same conversion runtime.
-Register-dispatched floating interfaces remain an importer/generator gap until
-their register metadata is sufficient to emit them without guessing.
+
+An explicitly register-dispatched Pascal `Real` is different: when imported
+metadata assigns the four-byte value to one named 68K register, the generated
+bridge copies its IEEE interchange bits directly between the ordinary C stack
+slot and that register. A register-returned `Real` is copied from its named
+register to D0 for the C caller. No `Extended` conversion is performed because
+the register contract already describes one complete 32-bit payload.
+Register-dispatched `Double` and wider floating values remain explicit gaps
+until the imported ABI records an ordered multi-register representation.
 
 A by-value aggregate parameter is accepted when its size is nonzero, even, and
 at most 256 bytes, and its required alignment is no greater than two bytes. Its
@@ -121,9 +128,10 @@ Macintosh target.
 Automatically generated inline-trap bridges expose the ordinary M68k C ABI at
 their public entry points. Stack-based bridges translate native Pascal
 `Real`/`Double` results and widen C `float`/`double` parameters into local
-ten-byte SANE `Extended` temporaries before passing their addresses. Floating
-register interfaces remain in `unsupported.json` until their register metadata
-is sufficient to generate them without guessing.
+ten-byte SANE `Extended` temporaries before passing their addresses. Explicit
+single-register `Real` parameters and results are copied bit-for-bit through the
+annotated register; `Double` and wider register interfaces remain in
+`unsupported.json` until a complete multi-register assignment is available.
 
 ## Deliberate exclusions
 
@@ -139,6 +147,8 @@ The backend diagnoses rather than guesses for:
 - integer direct results wider than 64 bits, extended-precision values, or
   vector direct Pascal results;
 - floating parameter types other than source `float` and `double`;
+- register-dispatched `double` or wider floating values without an explicit,
+  ordered multi-register ABI;
 - `musttail` calls that require a caller-owned result item or Extended
   parameter temporary.
 
