@@ -8,9 +8,13 @@
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/fp128-parameter.ll 2>&1 | FileCheck --check-prefix=FP-PARAM %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
+; RUN:   %t/i128-parameter.ll 2>&1 | FileCheck --check-prefix=SPLIT-PARAM %s
+; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/musttail.ll 2>&1 | FileCheck --check-prefix=MUSTTAIL %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/musttail-floating.ll 2>&1 | FileCheck --check-prefix=FP-MUSTTAIL %s
+; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
+; RUN:   %t/musttail-wide.ll 2>&1 | FileCheck --check-prefix=WIDE-MUSTTAIL %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
 ; RUN:   %t/odd-aggregate.ll 2>&1 | FileCheck --check-prefix=ODD %s
 ; RUN: not --crash llc -mtriple=m68k-apple-classic -o /dev/null \
@@ -23,9 +27,12 @@
 ; RESULT-SAME: and double
 ; FP-PARAM: LLVM ERROR: classic Macintosh Pascal floating parameters support
 ; FP-PARAM-SAME: only float and double through caller-owned Extended temporaries
+; SPLIT-PARAM: LLVM ERROR: classic Macintosh Pascal split arguments are not supported
 ; MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with result slots do not support musttail
 ; FP-MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with floating
 ; FP-MUSTTAIL-SAME: parameters do not support musttail
+; WIDE-MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with 64-bit
+; WIDE-MUSTTAIL-SAME: integer parameters do not support musttail
 ; ODD: LLVM ERROR: classic Macintosh Pascal odd-sized by-value aggregate arguments are not supported
 ; LARGE: LLVM ERROR: classic Macintosh Pascal by-value aggregate arguments larger than 256 bytes are not supported
 ; ALIGNED: LLVM ERROR: classic Macintosh Pascal by-value aggregate arguments require at most two-byte alignment
@@ -58,6 +65,13 @@ entry:
   ret void
 }
 
+;--- i128-parameter.ll
+
+define m68k_rtdcc void @unsupported_i128_parameter(i128 %value) {
+entry:
+  ret void
+}
+
 ;--- musttail.ll
 
 declare m68k_rtdcc i16 @pascal_result_callee(i16)
@@ -75,6 +89,16 @@ declare m68k_rtdcc void @pascal_float_parameter_callee(float)
 define m68k_rtdcc void @unsupported_floating_musttail(float %value) {
 entry:
   musttail call m68k_rtdcc void @pascal_float_parameter_callee(float %value)
+  ret void
+}
+
+;--- musttail-wide.ll
+
+declare m68k_rtdcc void @pascal_wide_parameter_callee(i64)
+
+define m68k_rtdcc void @unsupported_wide_musttail(i64 %value) {
+entry:
+  musttail call m68k_rtdcc void @pascal_wide_parameter_callee(i64 %value)
   ret void
 }
 

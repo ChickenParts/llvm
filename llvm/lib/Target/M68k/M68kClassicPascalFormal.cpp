@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 ///
 /// \file
-/// Lower native classic Macintosh Pascal formal parameters, including Real and
-/// Double values passed through caller-owned SANE Extended temporaries.
+/// Lower native classic Macintosh Pascal formal parameters, including Real,
+/// Double, and 64-bit integer values with non-scalar native stack shapes.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -33,8 +33,10 @@ struct ClassicPascalFormalPlan {
   unsigned FirstPart = 0;
   unsigned NumParts = 0;
   ClassicPascalFloatingParameter Floating;
+  ClassicPascalWideIntegerParameter WideInteger;
 
   bool isFloating() const { return Floating.isSupported(); }
+  bool isWideInteger() const { return WideInteger.isSupported(); }
 };
 
 std::pair<SDValue, SDValue> emitClassicPascalRuntimeCall(
@@ -67,6 +69,14 @@ ISD::ArgFlagsTy getClassicPascalSyntheticPointerFlags() {
   return Flags;
 }
 
+ISD::ArgFlagsTy getClassicPascalSyntheticByValFlags(unsigned Size) {
+  ISD::ArgFlagsTy Flags = getClassicPascalSyntheticPointerFlags();
+  Flags.setByVal();
+  Flags.setByValSize(Size);
+  Flags.setMemAlign(Align(2));
+  return Flags;
+}
+
 } // end anonymous namespace
 
 SDValue M68kTargetLowering::LowerFormalArguments(
@@ -95,16 +105,18 @@ SDValue M68kTargetLowering::LowerFormalArguments(
 
   SmallVector<const Argument *, 8> SourceArgs;
   bool HasFloatingParameter = false;
+  bool HasWideIntegerParameter = false;
   for (const Argument &Arg : F.args()) {
     if (HasExplicitSRet && Arg.getArgNo() == 0)
       continue;
     SourceArgs.push_back(&Arg);
     HasFloatingParameter |= Arg.getType()->isFloatingPointTy();
+    HasWideIntegerParameter |= Arg.getType()->isIntegerTy(64);
   }
 
   // Preserve the generic Pascal path exactly unless an aggregate result or a
-  // floating parameter requires the custom overlay.
-  if (!HasSRet && !HasFloatingParameter)
+  // parameter overlay is required.
+  if (!HasSRet && !HasFloatingParameter && !HasWideIntegerParameter)
     return LowerFormalArgumentsBase(Chain, CCID, IsVarArg, Ins, DL, DAG,
                                     InVals);
 
@@ -152,7 +164,23 @@ SDValue M68kTargetLowering::LowerFormalArguments(
                              MVT::i32, MVT::i32, PointerTy,
                              /*Used=*/true, Arg->getArgNo(), 0);
       ArgTypes.push_back(PointerTy);
-      Plans.push_back({FirstPart, NumParts, Parameter});
+      Plans.push_back({FirstPart, NumParts, Parameter, {}});
+      continue;
+    }
+
+    if (SourceTy->isIntegerTy(64)) {
+      ClassicPascalWideIntegerParameter Parameter =
+          getClassicPascalWideIntegerParameter(SourceTy);
+      ArrayRef<ISD::InputArg> Parts(&Ins[FirstPart], NumParts);
+      if (!Parameter.isSupported() ||
+          !hasExpectedWideIntegerParameterParts(Parameter, Parts))
+        diagnoseUnsupportedClassicPascalWideIntegerParameter();
+
+      PascalIns.emplace_back(
+          getClassicPascalSyntheticByValFlags(Parameter.ValueBytes), MVT::i32,
+          MVT::i32, PointerTy, /*Used=*/true, Arg->getArgNo(), 0);
+      ArgTypes.push_back(PointerTy);
+      Plans.push_back({FirstPart, NumParts, {}, Parameter});
       continue;
     }
 
@@ -161,7 +189,7 @@ SDValue M68kTargetLowering::LowerFormalArguments(
           "classic Macintosh Pascal split arguments are not supported");
     PascalIns.push_back(Ins[FirstPart]);
     ArgTypes.push_back(SourceTy);
-    Plans.push_back({FirstPart, NumParts, {}});
+    Plans.push_back({FirstPart, NumParts, {}, {}});
   }
 
   if (InIndex != Ins.size() || Plans.size() != PascalIns.size())
@@ -214,6 +242,25 @@ SDValue M68kTargetLowering::LowerFormalArguments(
     SDValue ArgValue =
         LowerMemArgument(Chain, CCID, PascalIns, DL, DAG, VA, MFI, I);
     const ClassicPascalFormalPlan &Plan = Plans[I];
+
+    if (Plan.isWideInteger()) {
+      auto *FrameIndex = cast<FrameIndexSDNode>(ArgValue);
+      const int FI = FrameIndex->getIndex();
+      for (unsigned Part = 0; Part != Plan.NumParts; ++Part) {
+        const unsigned Offset = Part * 4;
+        SDValue PartPtr = ArgValue;
+        if (Offset)
+          PartPtr = DAG.getNode(
+              ISD::ADD, DL, getPointerTy(DAG.getDataLayout()), PartPtr,
+              DAG.getIntPtrConstant(Offset, DL));
+        SDValue LoadedPart = DAG.getLoad(
+            Ins[Plan.FirstPart + Part].VT, DL, Chain, PartPtr,
+            MachinePointerInfo::getFixedStack(MF, FI, Offset), Align(2));
+        InVals.push_back(LoadedPart);
+        Chain = LoadedPart.getValue(1);
+      }
+      continue;
+    }
 
     if (!Plan.isFloating()) {
       if (VA.getLocInfo() == CCValAssign::Indirect)

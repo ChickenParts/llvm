@@ -8,7 +8,7 @@
 ///
 /// \file
 /// Shared classification and validation for native classic Macintosh Pascal
-/// caller-owned result items and floating-point parameter temporaries.
+/// caller-owned result items and custom legalized parameter forms.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -117,6 +117,41 @@ getClassicPascalFloatingParameter(const Type *Ty) {
 template <typename ArgT>
 bool hasExpectedFloatingParameterParts(
     const ClassicPascalFloatingParameter &Parameter, ArrayRef<ArgT> Parts) {
+  if (Parts.size() != Parameter.NumParts)
+    return false;
+  for (unsigned I = 0; I != Parts.size(); ++I)
+    if (Parts[I].VT != MVT::i32 || Parts[I].PartOffset != I * 4)
+      return false;
+  return true;
+}
+
+struct ClassicPascalWideIntegerParameter {
+  unsigned ValueBytes = 0;
+  unsigned NumParts = 0;
+
+  bool isSupported() const { return NumParts != 0; }
+};
+
+/// Classic Pascal passes a 64-bit integer directly as eight contiguous,
+/// two-byte-aligned bytes. LLVM legalizes the source value into two i32 parts;
+/// the custom call/formal hooks preserve their big-endian address order while
+/// presenting one exact-size by-value item to the calling-convention layer.
+inline ClassicPascalWideIntegerParameter
+getClassicPascalWideIntegerParameter(const Type *Ty) {
+  if (Ty && Ty->isIntegerTy(64))
+    return {8, 2};
+  return {};
+}
+
+[[noreturn]] inline void diagnoseUnsupportedClassicPascalWideIntegerParameter() {
+  report_fatal_error(
+      "classic Macintosh Pascal wide integer parameters require one 64-bit "
+      "integer legalized into two ordered i32 parts");
+}
+
+template <typename ArgT>
+bool hasExpectedWideIntegerParameterParts(
+    const ClassicPascalWideIntegerParameter &Parameter, ArrayRef<ArgT> Parts) {
   if (Parts.size() != Parameter.NumParts)
     return false;
   for (unsigned I = 0; I != Parts.size(); ++I)
