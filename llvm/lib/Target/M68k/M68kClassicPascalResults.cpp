@@ -8,7 +8,7 @@
 ///
 /// \file
 /// Lower native classic Macintosh Pascal calls with caller-owned scalar,
-/// floating-point, and aggregate result items and Extended parameter storage.
+/// floating-point, and aggregate result items plus custom parameter storage.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -65,6 +65,14 @@ ISD::ArgFlagsTy getClassicPascalSyntheticPointerFlags() {
   return Flags;
 }
 
+ISD::ArgFlagsTy getClassicPascalSyntheticByValFlags(unsigned Size) {
+  ISD::ArgFlagsTy Flags = getClassicPascalSyntheticPointerFlags();
+  Flags.setByVal();
+  Flags.setByValSize(Size);
+  Flags.setMemAlign(Align(2));
+  return Flags;
+}
+
 } // end anonymous namespace
 
 SDValue M68kTargetLowering::LowerCall(
@@ -100,13 +108,17 @@ SDValue M68kTargetLowering::LowerCall(
       HasSRet ? AggregateResult.SlotBytes : DirectResult.SlotBytes;
 
   bool HasFloatingParameter = false;
-  for (unsigned I = FirstFormal, E = Args.size(); I != E; ++I)
-    HasFloatingParameter |=
-        Args[I].OrigTy && Args[I].OrigTy->isFloatingPointTy();
+  bool HasWideIntegerParameter = false;
+  for (unsigned I = FirstFormal, E = Args.size(); I != E; ++I) {
+    Type *SourceTy = Args[I].OrigTy;
+    HasFloatingParameter |= SourceTy && SourceTy->isFloatingPointTy();
+    HasWideIntegerParameter |= SourceTy && SourceTy->isIntegerTy(64);
+  }
 
   // Preserve the established path exactly when neither a caller-owned result
-  // nor an Extended floating-parameter temporary is needed.
-  if (ResultBytes == 0 && !HasFloatingParameter)
+  // nor a parameter overlay is needed.
+  if (ResultBytes == 0 && !HasFloatingParameter &&
+      !HasWideIntegerParameter)
     return LowerCallBase(CLI, InVals);
 
   if (!HasSRet &&
@@ -121,16 +133,20 @@ SDValue M68kTargetLowering::LowerCall(
       report_fatal_error(
           "classic Macintosh Pascal calls with result slots do not support "
           "musttail");
+    if (HasFloatingParameter)
+      report_fatal_error(
+          "classic Macintosh Pascal calls with floating parameters do not "
+          "support musttail");
     report_fatal_error(
-        "classic Macintosh Pascal calls with floating parameters do not "
-        "support musttail");
+        "classic Macintosh Pascal calls with 64-bit integer parameters do "
+        "not support musttail");
   }
   if (Outs.size() != OutVals.size())
     report_fatal_error(
         "classic Macintosh Pascal call argument metadata is inconsistent");
 
-  // Result items and caller-owned Extended temporaries both require the caller
-  // to regain control after the native call.
+  // Result items and caller-owned parameter temporaries require the caller to
+  // regain control after the native call.
   CLI.IsTailCall = false;
 
   SDValue Chain = CLI.Chain;
@@ -139,10 +155,10 @@ SDValue M68kTargetLowering::LowerCall(
   Type *PointerTy = PointerType::getUnqual(*DAG.getContext());
   Type *I32Ty = Type::getInt32Ty(*DAG.getContext());
 
-  // LLVM softens float and double arguments into one or two i32 values. Native
-  // classic Pascal instead passes a pointer to a caller-owned ten-byte SANE
-  // Extended object. Collapse each legalized group to one synthetic pointer
-  // before asking M68kCCState to assign the actual Pascal parameter area.
+  // Collapse legalized source values that have a distinct native Pascal shape
+  // before asking M68kCCState to assign the actual parameter area. Real and
+  // Double become pointers to caller-owned ten-byte SANE Extended objects; a
+  // 64-bit integer becomes one exact eight-byte by-value item.
   SmallVector<ISD::OutputArg, 8> PascalOuts;
   SmallVector<SDValue, 8> PascalOutVals;
   SmallVector<Type *, 8> ArgTypes;
@@ -193,6 +209,38 @@ SDValue M68kTargetLowering::LowerCall(
       PascalOuts.emplace_back(getClassicPascalSyntheticPointerFlags(),
                               MVT::i32, MVT::i32, PointerTy, ArgIndex, 0);
       PascalOutVals.push_back(ExtendedStorage);
+      ArgTypes.push_back(PointerTy);
+      continue;
+    }
+
+    if (SourceTy && SourceTy->isIntegerTy(64)) {
+      const ClassicPascalWideIntegerParameter Parameter =
+          getClassicPascalWideIntegerParameter(SourceTy);
+      ArrayRef<ISD::OutputArg> Parts(&Outs[FirstPart], NumParts);
+      if (!Parameter.isSupported() ||
+          !hasExpectedWideIntegerParameterParts(Parameter, Parts))
+        diagnoseUnsupportedClassicPascalWideIntegerParameter();
+
+      const int FI = MF.getFrameInfo().CreateStackObject(
+          Parameter.ValueBytes, Align(2), /*isSpillSlot=*/false);
+      SDValue WideStorage =
+          DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
+      for (unsigned Part = 0; Part != NumParts; ++Part) {
+        const unsigned Offset = Part * 4;
+        SDValue PartPtr = WideStorage;
+        if (Offset)
+          PartPtr = DAG.getNode(
+              ISD::ADD, DL, getPointerTy(DAG.getDataLayout()), PartPtr,
+              DAG.getIntPtrConstant(Offset, DL));
+        Chain = DAG.getStore(
+            Chain, DL, OutVals[FirstPart + Part], PartPtr,
+            MachinePointerInfo::getFixedStack(MF, FI, Offset), Align(2));
+      }
+
+      PascalOuts.emplace_back(
+          getClassicPascalSyntheticByValFlags(Parameter.ValueBytes), MVT::i32,
+          MVT::i32, PointerTy, ArgIndex, 0);
+      PascalOutVals.push_back(WideStorage);
       ArgTypes.push_back(PointerTy);
       continue;
     }

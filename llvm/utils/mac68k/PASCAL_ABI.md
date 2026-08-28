@@ -17,6 +17,7 @@ to two bytes.
 | 8-bit integer or Toolbox `Boolean` | 2-byte slot |
 | 16-bit integer | 2-byte slot |
 | 32-bit integer | 4-byte slot |
+| 64-bit integer | Exact 8-byte value |
 | Pointer or callback pointer | 4-byte slot |
 | Single-precision `float` / Pascal `Real` | 4-byte pointer to caller-owned 10-byte `Extended` storage |
 | Double-precision `double` / Pascal `Double` | 4-byte pointer to caller-owned 10-byte `Extended` storage |
@@ -40,6 +41,14 @@ register to D0 for the C caller. No `Extended` conversion is performed because
 the register contract already describes one complete 32-bit payload.
 Register-dispatched `Double` and wider floating values remain explicit gaps
 until the imported ABI records an ordered multi-register representation.
+
+As a toolchain extension, a C 64-bit integer remains a direct eight-byte Pascal
+value rather than an indirect pointer or an implicit SANE `Comp`. LLVM legalizes
+it into two 32-bit parts; the caller stages those parts in big-endian address
+order and copies one exact, two-byte-aligned eight-byte item into the parameter
+area. The callee loads the same ordered halves and SelectionDAG reconstructs the
+source signed or unsigned integer. This extension is useful for LLVM-to-LLVM
+callbacks and does not change the representation of historical Toolbox types.
 
 A by-value aggregate parameter is accepted when its size is nonzero, even, and
 at most 256 bytes, and its required alignment is no greater than two bytes. Its
@@ -121,8 +130,8 @@ pointer result item even though the destination object itself is eight bytes.
 
 The ordinary LLVM M68k C ABI is unchanged. C by-value aggregates continue to
 use the existing four-byte-rounded `CCPassByVal<4, 4>` layout. Exact-size,
-two-byte-aligned Pascal parameter slots, Extended parameter pointers, and
-caller-owned result items are selected only for `m68k_rtdcc` on the classic
+two-byte-aligned Pascal parameter slots, Extended parameter pointers, staged
+64-bit integer values, and caller-owned result items are selected only for `m68k_rtdcc` on the classic
 Macintosh target.
 
 Automatically generated inline-trap bridges expose the ordinary M68k C ABI at
@@ -141,16 +150,16 @@ The backend diagnoses rather than guesses for:
 - C `_Bool` and LLVM `i1` parameters or direct scalar results;
 - odd-sized, zero-sized, or over-aligned by-value aggregate parameters;
 - by-value aggregate parameters larger than 256 bytes;
-- 64-bit integer parameters, which are not implicitly treated as SANE `Comp`;
-- split legalized parameters other than the defined two-part `double` form;
+- split legalized parameters other than the defined two-part `double` and
+  64-bit integer forms;
 - unsized or scalable aggregate results;
 - integer direct results wider than 64 bits, extended-precision values, or
   vector direct Pascal results;
 - floating parameter types other than source `float` and `double`;
 - register-dispatched `double` or wider floating values without an explicit,
   ordered multi-register ABI;
-- `musttail` calls that require a caller-owned result item or Extended
-  parameter temporary.
+- `musttail` calls that require a caller-owned result item, an Extended
+  parameter temporary, or a staged 64-bit integer parameter.
 
 These restrictions keep unsupported interfaces explicit and prevent accidental
 fallback to the C ABI.
