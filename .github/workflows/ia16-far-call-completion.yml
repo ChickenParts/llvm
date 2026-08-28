@@ -12,6 +12,8 @@ on:
       - 'utils/ia16/ia16_far_mc_rewrite.py'
       - 'clang/test/CodeGen/X86/ia16-far-call-address-spaces.c'
       - 'llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll'
+      - 'llvm/test/MC/X86/ia16-elf-reloc-widths.s'
+      - 'lld/test/ELF/ia16-gnu-elf.s'
       - 'utils/ia16/tests/test_apply_far_call_completion.py'
   workflow_dispatch:
 
@@ -86,7 +88,7 @@ jobs:
         run: |
           set -o pipefail
           cmake --build build-ia16-far-call --parallel 4 --target \
-            clang llc llvm-mc llvm-objdump llvm-readobj ld.lld FileCheck \
+            clang llc llvm-mc llvm-objcopy llvm-objdump llvm-readobj ld.lld FileCheck \
             2>&1 | tee ia16-far-call-build.log
 
       - name: Run focused compiler regressions
@@ -102,6 +104,8 @@ jobs:
             llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
             llvm/test/CodeGen/X86/ia16/far-pointers.ll \
             llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            llvm/test/MC/X86/ia16-elf-reloc-widths.s \
+            lld/test/ELF/ia16-gnu-elf.s \
             2>&1 | tee ia16-far-call-lit.log
 
       - name: Reparse emitted assembly at the exact CPU floor

@@ -6,9 +6,13 @@
 # CHECK: Machine: EM_386
 # CHECK: R_386_32 external 0x0
 # CHECK: R_386_16 external 0x0
+# CHECK: R_386_SEG16 external 0x0
 # RELOCS: R_386_32 external 0x0
 # RELOCS: R_386_16 external 0x0
+# RELOCS: R_386_SEG16 external 0x0
 
 .data
 .long external
 .word external
+.word 0
+.reloc .-2, R_386_SEG16, external
