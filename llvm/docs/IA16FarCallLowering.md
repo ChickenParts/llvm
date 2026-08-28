@@ -50,15 +50,17 @@ from the function code address space.
 ## Validation gate
 
 `utils/ia16/apply_far_call_completion.py` is fail-closed against the exact large
-source blobs on `feature/ia16-dogfood-unblock-45`. The companion workflow:
+source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
 
 1. runs the codemod self-test and source-hash checks;
-2. applies only `X86FrameLowering.cpp` and `X86ISelLoweringCall.cpp`;
+2. applies only `X86FrameLowering.cpp`, `X86ISelLoweringCall.cpp`, and
+   `X86MCInstLower.cpp`;
 3. builds assertions-enabled X86 Clang/LLVM/LLD;
-4. runs focused near/far, ABI, data-layout, and legacy compatibility tests;
+4. runs focused near/far, ABI, data-layout, MC relocation, and LLD paragraph
+   relocation tests;
 5. emits and reparses 8086 assembly for small, medium, compact, and large
-   models;
-6. commits the two backend files only after every check succeeds.
+   models, requiring paired `R_386_16`/`R_386_SEG16` relocations;
+6. commits the three backend files only after every check succeeds.
 
 The feature branch may contain the node contract and regression tests before
 that gated source commit. It must not be merged into `ia16` until the complete

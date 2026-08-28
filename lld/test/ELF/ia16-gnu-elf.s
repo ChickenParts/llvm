@@ -9,8 +9,9 @@
 # HEADER: Machine: Intel 80386
 # RELOCS: R_386_32 target 0x0
 # RELOCS: R_386_16 target 0x0
+# RELOCS: R_386_SEG16 target 0x0
 # DATA: Contents of section .data:
-# DATA-NEXT: 2000 34120000 3412
+# DATA-NEXT: 2000 34120000 34122301
 
 .text
 .globl target
@@ -20,3 +21,5 @@ target:
 .data
 .long target
 .word target
+.word 0
+.reloc .-2, R_386_SEG16, target
