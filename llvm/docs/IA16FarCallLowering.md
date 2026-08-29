@@ -77,6 +77,10 @@ valid implementation. An assertions-enabled baseline compiler from commit
 `86b61eaa4baa469fc52865c3eb62dbe2387b1c81` diagnoses that path as an invalid
 integer result type.
 
+Legacy IR can combine the compatibility `X86_Far16` convention with an explicit
+near code symbol. The convention remains an unconditional direct far-call
+override even though the symbol itself is in address space 5.
+
 ## Indirect calls
 
 The 8086 has no register-indirect far-call encoding. An arbitrary packed 16:16
@@ -85,6 +89,12 @@ The dedicated `FARCALL_MEM` SelectionDAG node receives that object's near
 address and selects `FARCALL16m` (`FF /3`, architectural `m16:16`). The call
 chain depends on the store, preventing legalization or combining from narrowing
 or forwarding away the segment half.
+
+Legacy IR can also combine `X86_Far16` with an indirect near code pointer. That
+pointer carries only an offset, so the backend pairs it with the current `CS`,
+matching the existing near-to-far code-pointer cast contract, before
+materializing the same four-byte `m16:16` object. Other callee widths are
+rejected rather than routed to an unselectable register-indirect far call.
 
 A synthetic two-byte load is deliberately rejected: it does not model the
 architectural memory operand and permits transforms that lose the segment.
@@ -99,16 +109,17 @@ from the function code address space.
 ## Validation gate
 
 `utils/ia16/apply_far_call_completion.py` is fail-closed against the exact large
-source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
+source blobs on `feature/ia16-release-source-closure`. The companion workflow:
 
 1. runs the codemod self-test and source-hash checks;
 2. applies only `X86FrameLowering.cpp`, `X86ISelLoweringCall.cpp`, and
    `X86MCInstLower.cpp`;
 3. builds assertions-enabled X86 Clang/LLVM/LLD;
-4. runs focused near/far, ABI, data-layout, instruction-level far-call,
-   object-copy, definition-side auxiliary-section, common/absolute/undefined
-   auxiliary-symbol, temporary-local and section-symbol fallback, ordered
-   subtraction-chain, and LLD paragraph-base tests;
+4. runs focused near/far, ABI, data-layout, legacy-compatibility,
+   instruction-level far-call, object-copy, definition-side auxiliary-section,
+   common/absolute/undefined auxiliary-symbol, temporary-local and
+   section-symbol fallback, ordered subtraction-chain, and LLD paragraph-base
+   tests;
 5. emits and reparses 8086 assembly for small, medium, compact, and large
    models, requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`,
    `R_386_SEG16 target!` chain;
