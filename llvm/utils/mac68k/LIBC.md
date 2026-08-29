@@ -23,35 +23,40 @@ libc/config/classic/m68k/headers.txt
 libc/config/classic/m68k/entrypoints.txt
 ```
 
-The first slice is deliberately single-threaded, disables the strong stack
+The current profile is deliberately single-threaded, disables the strong stack
 protector, and selects only routines which are either target-independent or
-backed directly by the classic Memory Manager. It does not imply POSIX, Unix
-file descriptors, processes, signals, threads, locales, or a modern operating
-system kernel.
+backed directly by the classic Memory Manager. Because a classic application
+has one cooperative execution thread, `errno` uses LLVM-libc's shared-storage
+mode rather than TLS or an external embedder hook. The profile does not imply
+POSIX, Unix file descriptors, processes, signals, threads, locales, or a modern
+operating-system kernel.
 
-## Initial library surface
+## Current library surface
 
 The selected headers are:
 
 ```text
 ctype.h
+errno.h
 limits.h
 stdint.h
 stdlib.h
 string.h
 ```
 
-The first entrypoint set contains:
+The current entrypoint set contains:
 
 - byte classification and case conversion;
 - core memory and byte-string operations;
 - integer absolute value and division;
 - `bsearch` and `qsort`;
+- `atoi`, `atol`, `atoll`, `strtol`, `strtoll`, `strtoul`, and `strtoull`;
 - `malloc`, `calloc`, `realloc`, and `free`.
 
-This is a bring-up profile, not the final hosted C library. Later slices will
-add numeric conversion, `errno`, file and stream I/O, time, a small math profile,
-and the interfaces needed by libc++.
+The integer conversion routines use the ordinary LLVM-libc parser and report
+range failures through the process-wide `errno`. Floating conversion remains a
+later slice, along with file and stream I/O, time, a small math profile, and the
+interfaces needed by libc++.
 
 ## Allocation model
 
@@ -100,9 +105,9 @@ cmake -G Ninja -S runtimes -B build-libc \
 ninja -C build-libc libc
 ```
 
-The target configuration adds the generated Macintosh compatibility SDK with
+The target configuration adds the generated Macintosh compatibity SDK with
 `-idirafter`, so LLVM-libc's own generated C headers take precedence while
-`Memory.h` and the other Toolbox declarations remain available. The resulting
+`Memory.ha and the other Toolbox declarations remain available. The resulting
 public headers and archive are ordinary LLVM runtime products and should
 ultimately be installed together with the `mac68k-toolchain` component.
 
@@ -115,7 +120,7 @@ The long-term split is:
 | LLVM M68k backend and Clang | code generation and ABI lowering |
 | compiler-rt | compiler-generated integer and floating-point helper calls |
 | LLVM-libc | standard C headers and functions |
-| libc++abi and libc++ | C++ runtime and standard library |
+| libc++abi and libc++  | C++ runtime and standard library |
 | Mac68k API catalog | Toolbox types, constants, traps, callbacks, and docs |
 | Mac68k target runtime | A5 setup, `CODE` relocation, startup, and teardown |
 | Macintosh ROM/System Software | Memory Manager, QuickDraw, windows, events, files, and other Toolbox implementations |
