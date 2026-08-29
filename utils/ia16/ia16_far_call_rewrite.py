@@ -83,12 +83,23 @@ static SDValue lowerIA16DirectFarCallTarget(
   llvm_unreachable("direct IA-16 far call must name a symbol");
 }
 
-/// The 8086 has no register-indirect far-call encoding. Store the complete
-/// packed segment:offset value in a four-byte, two-byte-aligned near stack
-/// object and pass that object's near address to FARCALL_MEM. The call chain
-/// depends on the store, so DAG combining cannot erase or narrow either half.
+/// The 8086 has no register-indirect far-call encoding. Normalize a packed
+/// far pointer or a legacy near pointer into a four-byte, two-byte-aligned near
+/// stack object and pass that object's address to FARCALL_MEM. A legacy i16
+/// X86_Far16 callee is in the current code segment, matching the near-to-far
+/// code-pointer cast contract. The call chain depends on the store, so DAG
+/// combining cannot erase or narrow either half.
 static SDValue materializeIA16FarCallTargetInMemory(
     SDValue Callee, SDValue &Chain, SelectionDAG &DAG, const SDLoc &DL) {
+  if (Callee.getValueType() == MVT::i16) {
+    SDValue CS =
+        DAG.getCopyFromReg(DAG.getEntryNode(), DL, X86::CS, MVT::i16);
+    Callee = DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32, Callee, CS);
+  } else if (Callee.getValueType() != MVT::i32) {
+    report_fatal_error(
+        "IA-16 far-call target must be an i16 near pointer or i32 far pointer");
+  }
+
   MachineFunction &MF = DAG.getMachineFunction();
   int FI = MF.getFrameInfo().CreateStackObject(4, Align(2), false);
   SDValue Slot = DAG.getFrameIndex(FI, MVT::i16);
@@ -113,8 +124,7 @@ static SDValue materializeIA16FarCallTargetInMemory(
       IsFarCall && (isa<GlobalAddressSDNode>(Callee) ||
                     isa<ExternalSymbolSDNode>(Callee));
   const bool IsIndirectFarCall = IsFarCall && !IsDirectFarCall;
-  const bool NeedsFarCallMemory =
-      IsIndirectFarCall && Callee.getValueType() == MVT::i32;
+  const bool NeedsFarCallMemory = IsIndirectFarCall;
 
   MachineFunction &MF = DAG.getMachineFunction();
 """,
@@ -183,12 +193,25 @@ static SDValue materializeIA16FarCallTargetInMemory(
 
 
 def verify_call_contract(text: str) -> None:
+    legacy_type_gate = "IsIndirectFarCall && Callee.getValueType() == MVT::i32"
+    if legacy_type_gate in text:
+        raise RuntimeError("legacy near-pointer far calls remain unmaterialized")
+
+    legacy = "CallConv == CallingConv::X86_Far16) {\n    Chain = DAG.getNode"
+    if legacy in text:
+        raise RuntimeError("legacy call-convention-only dispatch remains")
+
     needles = (
         '#include "X86IA16CallUtils.h"',
         "getIA16CallAddressSpace",
         "isIA16FarCallTarget",
+        "if (CLI.CallConv == CallingConv::X86_Far16)",
         "lowerIA16DirectFarCallTarget",
         "materializeIA16FarCallTargetInMemory",
+        "DAG.getCopyFromReg(DAG.getEntryNode(), DL, X86::CS, MVT::i16)",
+        "DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32, Callee, CS)",
+        "IA-16 far-call target must be an i16 near pointer or i32 far pointer",
+        "const bool NeedsFarCallMemory = IsIndirectFarCall;",
         "CreateStackObject(4, Align(2), false)",
         "DAG.getFrameIndex(FI, MVT::i16)",
         "X86ISD::FARCALL_MEM",
@@ -197,7 +220,3 @@ def verify_call_contract(text: str) -> None:
     for needle in needles:
         if needle not in text:
             raise RuntimeError(f"patched call lowering is missing {needle!r}")
-
-    legacy = "CallConv == CallingConv::X86_Far16) {\n    Chain = DAG.getNode"
-    if legacy in text:
-        raise RuntimeError("legacy call-convention-only dispatch remains")
