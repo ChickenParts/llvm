@@ -41,19 +41,26 @@ forces the ordered `R_386_16`/`R_386_SUB16` pair before the generated
 `R_386_SEG16` fixup. Literal relocation kinds are required so local-symbol
 folding cannot erase or reorder the chain.
 
-For IA-16 ELF objects, the X86 target streamer defines `target!` and `target&`
-at offset zero in read-only companion sections derived from the ordinary
-symbol's defining section. Allocation/code, COMDAT-group, unique-section, and
-link-order identity are retained; binding and visibility are copied from the
-ordinary symbol. A prior undefined `target!` created by a far-call relocation is
-completed at object finalization, after all source attributes are known.
+For IA-16 ELF objects, the X86 target streamer creates both GNU auxiliary
+families, `target!` and `target&`, after all source attributes are known.
+Section-defined symbols receive value-zero definitions in read-only companion
+sections derived from the ordinary defining section. Allocation/code,
+COMDAT-group, unique-section, and link-order identity are retained; binding and
+visibility are copied from the ordinary symbol. A prior undefined `target!`
+created by a far-call relocation is completed by the same pass.
+
+External common symbols are mapped to value-zero weak auxiliaries in `.bss!`
+and `.bss&`. Local absolute symbols receive local absolute-zero auxiliaries.
+Global or weak absolute symbols cannot identify a segment base, so their
+auxiliaries remain weak and undefined. Undefined ordinary symbols likewise
+receive both auxiliary families with global or weak binding as appropriate.
 
 LLD retains its missing-auxiliary fallback for older LLVM objects and incomplete
 mixed inputs. A real, defined GNU auxiliary symbol is evaluated normally. The
 synthesized base must be paragraph aligned and the resulting offset must fit the
-relocation width. Common and absolute-symbol auxiliary definitions remain a
-separate GNU-parity item; normal section-defined callees no longer depend on the
-LLD fallback and are consumable by GNU `ld`.
+relocation width. Normal section-defined callees and the ordinary common,
+absolute, and undefined symbol classes no longer depend on that fallback and
+are consumable by GNU `ld`.
 
 Letting an i32 `TargetGlobalAddress` reach the IA-16 integer legalizer is not a
 valid implementation. An assertions-enabled baseline compiler from commit
@@ -89,8 +96,8 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
    `X86MCInstLower.cpp`;
 3. builds assertions-enabled X86 Clang/LLVM/LLD;
 4. runs focused near/far, ABI, data-layout, instruction-level far-call,
-   object-copy, definition-side auxiliary-section, ordered subtraction-chain,
-   and LLD paragraph-base tests;
+   object-copy, definition-side auxiliary-section, common/absolute/undefined
+   auxiliary-symbol, ordered subtraction-chain, and LLD paragraph-base tests;
 5. emits and reparses 8086 assembly for small, medium, compact, and large
    models, requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`,
    `R_386_SEG16 target!` chain;
@@ -98,4 +105,5 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
 
 The feature branch may contain the node contract and regression tests before
 that gated source commit. It must not be merged into `ia16` until the complete
-build/test sequence passes and common/absolute GNU auxiliary cases are covered.
+build/test sequence passes and GNU temporary-local-label and section-symbol
+alias edge cases are covered.
