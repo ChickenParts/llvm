@@ -41,18 +41,19 @@ forces the ordered `R_386_16`/`R_386_SUB16` pair before the generated
 `R_386_SEG16` fixup. Literal relocation kinds are required so local-symbol
 folding cannot erase or reorder the chain.
 
-LLVM-generated objects may reference an undefined `target!` until
-definition-side GNU auxiliary sections are emitted. In `elf_ia16` mode, LLD
-applies subtraction relocations in input order, derives a missing auxiliary's
-paragraph base from the ordinary target's output section, and reuses it for the
-following `R_386_SEG16`. A real, defined GNU auxiliary symbol is evaluated
-normally. The synthesized base must be paragraph aligned and the resulting
-offset must fit the relocation width.
+For IA-16 ELF objects, the X86 target streamer defines `target!` and `target&`
+at offset zero in read-only companion sections derived from the ordinary
+symbol's defining section. Allocation/code, COMDAT-group, unique-section, and
+link-order identity are retained; binding and visibility are copied from the
+ordinary symbol. A prior undefined `target!` created by a far-call relocation is
+completed at object finalization, after all source attributes are known.
 
-This LLD fallback makes all-LLVM links correct, but it is not a replacement for
-definition-side auxiliary-symbol emission when linking LLVM-produced objects
-with GNU `ld`. That interoperability item remains part of the branch completion
-gate.
+LLD retains its missing-auxiliary fallback for older LLVM objects and incomplete
+mixed inputs. A real, defined GNU auxiliary symbol is evaluated normally. The
+synthesized base must be paragraph aligned and the resulting offset must fit the
+relocation width. Common and absolute-symbol auxiliary definitions remain a
+separate GNU-parity item; normal section-defined callees no longer depend on the
+LLD fallback and are consumable by GNU `ld`.
 
 Letting an i32 `TargetGlobalAddress` reach the IA-16 integer legalizer is not a
 valid implementation. An assertions-enabled baseline compiler from commit
@@ -88,13 +89,13 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
    `X86MCInstLower.cpp`;
 3. builds assertions-enabled X86 Clang/LLVM/LLD;
 4. runs focused near/far, ABI, data-layout, instruction-level far-call,
-   object-copy, ordered subtraction-chain, and LLD paragraph-base tests;
+   object-copy, definition-side auxiliary-section, ordered subtraction-chain,
+   and LLD paragraph-base tests;
 5. emits and reparses 8086 assembly for small, medium, compact, and large
    models, requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`,
    `R_386_SEG16 target!` chain;
-6. commits the three backend files only after every check succeeds.
+6. commits the three generated backend files only after every check succeeds.
 
 The feature branch may contain the node contract and regression tests before
 that gated source commit. It must not be merged into `ia16` until the complete
-build and test sequence passes and definition-side GNU auxiliary emission is
-covered.
+build/test sequence passes and common/absolute GNU auxiliary cases are covered.

@@ -18,6 +18,8 @@ class X86TargetStreamer : public MCTargetStreamer {
 public:
   X86TargetStreamer(MCStreamer &S) : MCTargetStreamer(S) {}
 
+  void finish() override;
+
   virtual void emitCode16() {}
   virtual void emitCode32() {}
   virtual void emitCode64() {}
