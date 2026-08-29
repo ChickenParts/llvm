@@ -11,9 +11,14 @@ on:
       - 'utils/ia16/ia16_far_frame_rewrite.py'
       - 'utils/ia16/ia16_far_mc_rewrite.py'
       - 'clang/test/CodeGen/X86/ia16-far-call-address-spaces.c'
+      - 'llvm/docs/IA16FarCallLowering.md'
+      - 'llvm/lib/Target/X86/MCTargetDesc/CMakeLists.txt'
       - 'llvm/lib/Target/X86/MCTargetDesc/X86MCCodeEmitter.cpp'
+      - 'llvm/lib/Target/X86/MCTargetDesc/X86TargetStreamer.cpp'
+      - 'llvm/lib/Target/X86/MCTargetDesc/X86TargetStreamer.h'
       - 'llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll'
       - 'llvm/test/MC/X86/ia16-elf-reloc-widths.s'
+      - 'llvm/test/MC/X86/ia16-elf-segelf-aux.s'
       - 'lld/ELF/Arch/IA16.cpp'
       - 'lld/test/ELF/ia16-gnu-elf.s'
       - 'utils/ia16/tests/test_apply_far_call_completion.py'
@@ -107,6 +112,7 @@ jobs:
             llvm/test/CodeGen/X86/ia16/far-pointers.ll \
             llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
             llvm/test/MC/X86/ia16-elf-reloc-widths.s \
+            llvm/test/MC/X86/ia16-elf-segelf-aux.s \
             lld/test/ELF/ia16-gnu-elf.s \
             2>&1 | tee ia16-far-call-lit.log
 
