@@ -105,11 +105,41 @@ cmake -G Ninja -S runtimes -B build-libc \
 ninja -C build-libc libc
 ```
 
-The target configuration adds the generated Macintosh compatibity SDK with
+The target configuration adds the generated Macintosh compatibility SDK with
 `-idirafter`, so LLVM-libc's own generated C headers take precedence while
-`Memory.ha and the other Toolbox declarations remain available. The resulting
+`Memory.h` and the other Toolbox declarations remain available. The resulting
 public headers and archive are ordinary LLVM runtime products and should
 ultimately be installed together with the `mac68k-toolchain` component.
+
+## Final-link discovery
+
+`mac68k-link` discovers an installed LLVM-libc archive for ordinary final
+links. The preferred installation path is:
+
+```text
+<clang-resource-dir>/mac68k/lib/libc.a
+```
+
+For compatibility layouts it also accepts `libc.a` directly in the runtime
+directory or under `lib/m68k-apple-classic/`. A custom archive can be selected
+with either:
+
+```sh
+MAC68K_LIBC=/path/to/libc.a clang --target=m68k-apple-classic ...
+clang --target=m68k-apple-classic \
+  -Wl,--mac68k-libc,/path/to/libc.a ...
+```
+
+The archive is placed after all explicit user objects and libraries, so its
+members satisfy unresolved C-library references without disturbing normal
+static-library ordering. If no archive has been installed, the linker preserves
+the bootstrap behavior and completes the link without adding one.
+
+`--mac68k-no-default-libc` disables environment and runtime-relative discovery.
+It does not remove archives named explicitly in the ordinary linker input list.
+An explicit `--mac68k-libc` archive and `--mac68k-no-default-libc` are mutually
+exclusive. Both archive selection and discovery are final-link behavior and are
+never added to relocatable `-r` links.
 
 ## Component boundary
 
@@ -120,7 +150,7 @@ The long-term split is:
 | LLVM M68k backend and Clang | code generation and ABI lowering |
 | compiler-rt | compiler-generated integer and floating-point helper calls |
 | LLVM-libc | standard C headers and functions |
-| libc++abi and libc++  | C++ runtime and standard library |
+| libc++abi and libc++ | C++ runtime and standard library |
 | Mac68k API catalog | Toolbox types, constants, traps, callbacks, and docs |
 | Mac68k target runtime | A5 setup, `CODE` relocation, startup, and teardown |
 | Macintosh ROM/System Software | Memory Manager, QuickDraw, windows, events, files, and other Toolbox implementations |

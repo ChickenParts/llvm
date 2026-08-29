@@ -56,6 +56,9 @@ _BASE_RUNTIME_OBJECTS = _runtime_objects
 _BASE_MAIN = main
 _RESOURCE_SOURCES: list[pathlib.Path] = []
 _SDK_ROOT: pathlib.Path | None = None
+_LIBC_ARCHIVE: pathlib.Path | None = None
+_LIBC_ARCHIVE_SOURCE: str | None = None
+_NO_DEFAULT_LIBC = False
 
 _RUNTIME_FILES = tuple(
     dict.fromkeys(
@@ -83,6 +86,12 @@ _FRONTEND_VALUE_OPTIONS.update(
     {
         "--mac68k-input-resource-source",
         "--mac68k-sdk-root",
+        "--mac68k-libc",
+    }
+)
+_FRONTEND_FLAG_OPTIONS.update(
+    {
+        "--mac68k-no-default-libc",
     }
 )
 
@@ -153,8 +162,54 @@ class _SDKRootAction(argparse.Action):
         setattr(namespace, self.dest, _SDK_ROOT)
 
 
+def _validate_libc_archive(value: str | pathlib.Path) -> pathlib.Path:
+    """Return a readable LLVM-libc archive or raise a linker diagnostic."""
+
+    archive = pathlib.Path(value).expanduser().resolve()
+    if not archive.is_file():
+        raise LinkError(
+            f"classic Macintosh LLVM-libc archive does not exist: {archive}"
+        )
+    return archive
+
+
+class _LibcArchiveAction(argparse.Action):
+    """Validate and record an explicit LLVM-libc archive."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: pathlib.Path,
+        option_string: str | None = None,
+    ) -> None:
+        global _LIBC_ARCHIVE, _LIBC_ARCHIVE_SOURCE
+        _LIBC_ARCHIVE = _validate_libc_archive(values)
+        _LIBC_ARCHIVE_SOURCE = "option"
+        setattr(namespace, self.dest, _LIBC_ARCHIVE)
+
+
+class _NoDefaultLibcAction(argparse.Action):
+    """Record that the driver requested no default C library."""
+
+    def __init__(self, option_strings: Sequence[str], dest: str, **kwargs: Any):
+        super().__init__(option_strings, dest, nargs=0, **kwargs)
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: None,
+        option_string: str | None = None,
+    ) -> None:
+        global _NO_DEFAULT_LIBC
+        _NO_DEFAULT_LIBC = True
+        setattr(namespace, self.dest, True)
+
+
 def _parser() -> argparse.ArgumentParser:
     global _SDK_ROOT
+    global _LIBC_ARCHIVE, _LIBC_ARCHIVE_SOURCE, _NO_DEFAULT_LIBC
 
     parser = _BASE_PARSER()
     parser.add_argument(
@@ -183,6 +238,33 @@ def _parser() -> argparse.ArgumentParser:
         help=(
             "link generated Toolbox bridges from PATH/runtime and pair them "
             "with headers from PATH/include"
+        ),
+    )
+
+    default_libc: pathlib.Path | None = None
+    configured_libc = os.environ.get("MAC68K_LIBC")
+    if configured_libc:
+        default_libc = _validate_libc_archive(configured_libc)
+        _LIBC_ARCHIVE = default_libc
+        _LIBC_ARCHIVE_SOURCE = "environment"
+    parser.add_argument(
+        "--mac68k-libc",
+        action=_LibcArchiveAction,
+        default=default_libc,
+        type=pathlib.Path,
+        metavar="PATH",
+        help=(
+            "use PATH as the classic Macintosh LLVM-libc archive instead of "
+            "runtime-relative discovery"
+        ),
+    )
+    parser.add_argument(
+        "--mac68k-no-default-libc",
+        action=_NoDefaultLibcAction,
+        default=False,
+        help=(
+            "do not discover or link a default LLVM-libc archive; explicit "
+            "archives in the linker input list remain untouched"
         ),
     )
     return parser
@@ -256,6 +338,58 @@ def _runtime_objects(
     return [*outputs, output]
 
 
+def _find_libc_archive(runtime: pathlib.Path) -> pathlib.Path | None:
+    """Resolve the default C library selected for a final link."""
+
+    if _NO_DEFAULT_LIBC:
+        if _LIBC_ARCHIVE_SOURCE == "option":
+            raise LinkError(
+                "--mac68k-libc cannot be combined with "
+                "--mac68k-no-default-libc"
+            )
+        return None
+    if _LIBC_ARCHIVE is not None:
+        return _LIBC_ARCHIVE
+
+    candidates = (
+        runtime / "lib" / "libc.a",
+        runtime / "libc.a",
+        runtime / "lib" / "m68k-apple-classic" / "libc.a",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _link_elf(
+    *,
+    linker: str,
+    runtime: pathlib.Path,
+    runtime_objects: Sequence[pathlib.Path],
+    user_arguments: Sequence[str],
+    output: pathlib.Path,
+    echo: bool,
+) -> None:
+    libc_archive = _find_libc_archive(runtime)
+    command = [
+        linker,
+        "--emit-relocs",
+        "--gc-sections",
+        "--no-warn-rwx-segments",
+        "-T",
+        str(runtime / "mac68k.ld"),
+        *(str(path) for path in runtime_objects),
+        *_strip_driver_only(user_arguments),
+    ]
+    if libc_archive is not None:
+        # Static libraries must follow the objects and explicit user inputs
+        # whose unresolved references they satisfy.
+        command.append(str(libc_archive))
+    command.extend(("-o", str(output)))
+    _run(command, echo=echo)
+
+
 def _run(command: Sequence[str], *, echo: bool) -> None:
     is_relocatable = any(
         argument in ("-r", "--relocatable")
@@ -269,6 +403,11 @@ def _run(command: Sequence[str], *, echo: bool) -> None:
     if _SDK_ROOT is not None and is_relocatable:
         raise LinkError(
             "--mac68k-sdk-root is a final-link option and is incompatible "
+            "with relocatable links"
+        )
+    if _LIBC_ARCHIVE_SOURCE == "option" and is_relocatable:
+        raise LinkError(
+            "--mac68k-libc is a final-link option and is incompatible "
             "with relocatable links"
         )
     _BASE_RUN(command, echo=echo)
@@ -325,16 +464,23 @@ def _package(
         )
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _reset_overlay_state() -> None:
     global _SDK_ROOT
+    global _LIBC_ARCHIVE, _LIBC_ARCHIVE_SOURCE, _NO_DEFAULT_LIBC
 
     _RESOURCE_SOURCES.clear()
     _SDK_ROOT = None
+    _LIBC_ARCHIVE = None
+    _LIBC_ARCHIVE_SOURCE = None
+    _NO_DEFAULT_LIBC = False
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _reset_overlay_state()
     try:
         return _BASE_MAIN(argv)
     finally:
-        _RESOURCE_SOURCES.clear()
-        _SDK_ROOT = None
+        _reset_overlay_state()
 
 
 if __name__ == "__main__":

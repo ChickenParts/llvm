@@ -15,6 +15,7 @@ on:
       - 'llvm/utils/mac68k/tests/test_api.py'
       - 'llvm/utils/mac68k/tests/test_libc_classic.py'
       - 'llvm/utils/mac68k/tests/test_libc_numeric.py'
+      - 'llvm/utils/mac68k/tests/test_link_libc.py'
   workflow_dispatch:
 
 permissions:
@@ -39,6 +40,7 @@ jobs:
           python3 llvm/utils/mac68k/tests/test_api.py
           python3 llvm/utils/mac68k/tests/test_libc_classic.py
           python3 llvm/utils/mac68k/tests/test_libc_numeric.py
+          python3 llvm/utils/mac68k/tests/test_link_libc.py
 
       - name: Build Clang and LLD with M68k
         run: |
