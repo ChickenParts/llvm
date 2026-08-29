@@ -10,7 +10,10 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSymbolELF.h"
 #include "llvm/TargetParser/Triple.h"
@@ -80,30 +83,106 @@ static MCSectionELF &getIA16SegelfAuxSection(MCContext &Ctx,
       Section.isComdat(), UniqueID, LinkedTo);
 }
 
-static void emitIA16SegelfAuxSymbol(MCStreamer &Streamer,
-                                    MCSymbolELF &Symbol, char Suffix) {
+static MCSymbolELF *prepareIA16SegelfAuxSymbol(MCStreamer &Streamer,
+                                               MCSymbolELF &Symbol,
+                                               char Suffix,
+                                               unsigned Binding) {
   MCContext &Ctx = Streamer.getContext();
   auto *AuxSymbol = static_cast<MCSymbolELF *>(Ctx.getOrCreateSymbol(
       getIA16SegelfAuxSymbolName(Symbol.getName(), Suffix)));
 
-  // Respect an explicit user definition.  An undefined symbol introduced by a
-  // relocation is completed here when its ordinary definition is present in
-  // this object.
-  if (!AuxSymbol->isUndefined())
-    return;
+  // Respect explicit user definitions, including common symbols and aliases.
+  // A plain undefined auxiliary created by a prior relocation is completed or
+  // rebound below to match its ordinary symbol.
+  if (!AuxSymbol->isUndefined() || AuxSymbol->isCommon() ||
+      AuxSymbol->isVariable())
+    return nullptr;
 
-  AuxSymbol->setBinding(Symbol.getBinding());
+  MCAssembler *Assembler = Streamer.getAssemblerPtr();
+  assert(Assembler && "IA-16 SEGELF auxiliaries require an object streamer");
+  Assembler->registerSymbol(*AuxSymbol);
+
+  AuxSymbol->setBinding(Binding);
   AuxSymbol->setVisibility(Symbol.getVisibility());
   AuxSymbol->setOther(Symbol.getOther());
   AuxSymbol->setType(ELF::STT_NOTYPE);
+  return AuxSymbol;
+}
 
-  auto &Section = static_cast<MCSectionELF &>(Symbol.getSection());
-  MCSectionELF &AuxSection = getIA16SegelfAuxSection(Ctx, Section, Suffix);
+static void emitIA16SegelfAuxLabel(MCStreamer &Streamer,
+                                   MCSymbolELF &Symbol,
+                                   MCSectionELF &Section, char Suffix,
+                                   unsigned Binding) {
+  MCSymbolELF *AuxSymbol =
+      prepareIA16SegelfAuxSymbol(Streamer, Symbol, Suffix, Binding);
+  if (!AuxSymbol)
+    return;
+
+  MCSectionELF &AuxSection =
+      getIA16SegelfAuxSection(Streamer.getContext(), Section, Suffix);
 
   Streamer.pushSection();
   Streamer.switchSection(&AuxSection);
   Streamer.emitLabel(AuxSymbol);
   Streamer.popSection();
+}
+
+static void emitIA16SegelfAbsoluteAux(MCStreamer &Streamer,
+                                      MCSymbolELF &Symbol, char Suffix) {
+  MCSymbolELF *AuxSymbol = prepareIA16SegelfAuxSymbol(
+      Streamer, Symbol, Suffix, ELF::STB_LOCAL);
+  if (!AuxSymbol)
+    return;
+
+  Streamer.emitAssignment(
+      AuxSymbol, MCConstantExpr::create(0, Streamer.getContext()));
+}
+
+static void emitIA16SegelfUndefinedAux(MCStreamer &Streamer,
+                                       MCSymbolELF &Symbol, char Suffix,
+                                       unsigned Binding) {
+  (void)prepareIA16SegelfAuxSymbol(Streamer, Symbol, Suffix, Binding);
+}
+
+static void emitIA16SegelfAuxiliaries(MCStreamer &Streamer,
+                                      MCSymbolELF &Symbol) {
+  MCContext &Ctx = Streamer.getContext();
+
+  for (char Suffix : StringRef("!&")) {
+    if (Symbol.isCommon()) {
+      auto *BSS = static_cast<MCSectionELF *>(
+          Ctx.getObjectFileInfo()->getBSSSection());
+      assert(BSS && "IA-16 ELF requires a BSS section for common symbols");
+      // GNU SEGELF maps external common symbols to BSS companion sections and
+      // gives their auxiliaries weak binding.
+      emitIA16SegelfAuxLabel(Streamer, Symbol, *BSS, Suffix, ELF::STB_WEAK);
+      continue;
+    }
+
+    if (Symbol.isInSection()) {
+      auto &Section = static_cast<MCSectionELF &>(Symbol.getSection());
+      emitIA16SegelfAuxLabel(Streamer, Symbol, Section, Suffix,
+                            Symbol.getBinding());
+      continue;
+    }
+
+    if (Symbol.isAbsolute()) {
+      if (Symbol.getBinding() == ELF::STB_LOCAL)
+        emitIA16SegelfAbsoluteAux(Streamer, Symbol, Suffix);
+      else
+        // GNU SEGELF leaves global or weak absolute auxiliaries weak and
+        // undefined, because no segment base can be derived from an absolute
+        // value.
+        emitIA16SegelfUndefinedAux(Streamer, Symbol, Suffix, ELF::STB_WEAK);
+      continue;
+    }
+
+    assert(Symbol.isUndefined() && "unexpected IA-16 SEGELF symbol kind");
+    emitIA16SegelfUndefinedAux(Streamer, Symbol, Suffix,
+                               Symbol.getBinding() == ELF::STB_WEAK
+                                   ? ELF::STB_WEAK
+                                   : ELF::STB_GLOBAL);
+  }
 }
 
 } // end anonymous namespace
@@ -118,11 +197,13 @@ void X86TargetStreamer::finish() {
     return;
 
   // Creating the auxiliary symbols mutates MCContext's StringMap.  Snapshot
-  // the eligible definitions before adding anything to keep iteration valid.
-  SmallVector<MCSymbolELF *, 0> Definitions;
+  // the eligible ordinary symbols before adding anything to keep iteration
+  // valid.  Temporary local-label and section-symbol aliases intentionally
+  // remain outside this late finalization pass.
+  SmallVector<MCSymbolELF *, 0> Symbols;
   for (const auto &Entry : Ctx.getSymbols()) {
     MCSymbol *RawSymbol = Entry.getValue().Symbol;
-    if (!RawSymbol || RawSymbol->isTemporary() || !RawSymbol->isInSection())
+    if (!RawSymbol || RawSymbol->isTemporary())
       continue;
 
     auto &Symbol = *static_cast<MCSymbolELF *>(RawSymbol);
@@ -133,11 +214,9 @@ void X86TargetStreamer::finish() {
         Type == ELF::STT_SECTION || Type == ELF::STT_FILE)
       continue;
 
-    Definitions.push_back(&Symbol);
+    Symbols.push_back(&Symbol);
   }
 
-  for (MCSymbolELF *Symbol : Definitions) {
-    emitIA16SegelfAuxSymbol(Streamer, *Symbol, '!');
-    emitIA16SegelfAuxSymbol(Streamer, *Symbol, '&');
-  }
+  for (MCSymbolELF *Symbol : Symbols)
+    emitIA16SegelfAuxiliaries(Streamer, *Symbol);
 }
