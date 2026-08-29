@@ -33,6 +33,7 @@ set(mac68k_runtime_files
   mac68k_api.py
   mac68k_dc42.py
   mac68k_image.py
+  mac68k_libc.py
   mac68k_import.py
   mac68k_sdk.py
   mac68k_resources.py
@@ -52,6 +53,7 @@ set(mac68k_runtime_files
   FORMATS.md
   IMAGES.md
   INSTALL.md
+  LIBC.md
   PASCAL_ABI.md
   README.md
   RESOURCES.md
@@ -62,6 +64,7 @@ set(mac68k_programs
   mac68k-clang
   llvm-mac68k-api
   llvm-mac68k-image
+  llvm-mac68k-libc
   llvm-mac68k-import
   llvm-mac68k-sdk
   llvm-mac68k-pack
@@ -238,6 +241,13 @@ configure_file(
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-image"
   @ONLY)
 
+set(MAC68K_TOOL_MODULE "mac68k_libc")
+set(MAC68K_TOOL_NAME "llvm-mac68k-libc")
+configure_file(
+  mac68k-tool-launcher.py.in
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-libc"
+  @ONLY)
+
 set(MAC68K_TOOL_MODULE "llvm_mac68k_pack")
 set(MAC68K_TOOL_NAME "llvm-mac68k-pack")
 configure_file(
@@ -278,6 +288,7 @@ set(mac68k_generated_programs
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-import"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-sdk"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-image"
+  "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-libc"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-pack"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-rez"
   "${CMAKE_CURRENT_BINARY_DIR}/llvm-mac68k-verify"

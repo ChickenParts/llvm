@@ -43,6 +43,7 @@ for file in \
   mac68k_api.py \
   mac68k_dc42.py \
   mac68k_image.py \
+  mac68k_libc.py \
   mac68k_import.py \
   mac68k_sdk.py \
   mac68k_resources.py \
@@ -60,6 +61,7 @@ for file in \
   mac68k-clang \
   llvm-mac68k-api \
   llvm-mac68k-image \
+  llvm-mac68k-libc \
   llvm-mac68k-import \
   llvm-mac68k-sdk \
   llvm-mac68k-rez \
@@ -69,6 +71,7 @@ for file in \
   FORMATS.md \
   IMAGES.md \
   INSTALL.md \
+  LIBC.md \
   PASCAL_ABI.md \
   README.md \
   RESOURCES.md \
@@ -126,6 +129,14 @@ export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
 exec python3 '$runtime_dir/mac68k_image.py' "\$@"
 EOF
 chmod 0755 "$bin_dir/llvm-mac68k-image"
+
+cat >"$bin_dir/llvm-mac68k-libc" <<EOF
+#!/bin/sh
+export MAC68K_RUNTIME_DIR='$runtime_dir'
+export PYTHONPATH='$runtime_dir'\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 '$runtime_dir/mac68k_libc.py' "\$@"
+EOF
+chmod 0755 "$bin_dir/llvm-mac68k-libc"
 
 cat >"$bin_dir/llvm-mac68k-pack" <<EOF
 #!/bin/sh
