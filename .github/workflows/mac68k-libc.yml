@@ -12,8 +12,10 @@ on:
       - 'llvm/utils/mac68k/api/**'
       - 'llvm/utils/mac68k/include/**'
       - 'llvm/utils/mac68k/mac68k_api.py'
+      - 'llvm/utils/mac68k/mac68k_libc.py'
       - 'llvm/utils/mac68k/tests/test_api.py'
       - 'llvm/utils/mac68k/tests/test_libc_classic.py'
+      - 'llvm/utils/mac68k/tests/test_libc_install.py'
       - 'llvm/utils/mac68k/tests/test_libc_numeric.py'
       - 'llvm/utils/mac68k/tests/test_link_libc.py'
   workflow_dispatch:
@@ -39,6 +41,7 @@ jobs:
             --root llvm/utils/mac68k check
           python3 llvm/utils/mac68k/tests/test_api.py
           python3 llvm/utils/mac68k/tests/test_libc_classic.py
+          python3 llvm/utils/mac68k/tests/test_libc_install.py
           python3 llvm/utils/mac68k/tests/test_libc_numeric.py
           python3 llvm/utils/mac68k/tests/test_link_libc.py
 
@@ -52,20 +55,42 @@ jobs:
             -DLLVM_INCLUDE_TESTS=OFF
           ninja -C build clang ld.lld
 
-      - name: Configure full LLVM-libc cross build
+      - name: Build, stage, and verify classic Macintosh LLVM-libc
         run: |
-          cmake -G Ninja -S runtimes -B build-libc \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DLLVM_ENABLE_RUNTIMES=libc \
-            -DLLVM_LIBC_FULL_BUILD=ON \
-            -DLIBC_TARGET_TRIPLE=m68k-apple-classic \
-            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/build/bin/clang" \
-            -DCMAKE_CXX_COMPILER="$GITHUB_WORKSPACE/build/bin/clang++" \
-            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+          python3 llvm/utils/mac68k/mac68k_libc.py build \
+            --source-root "$GITHUB_WORKSPACE" \
+            --build-dir "$GITHUB_WORKSPACE/build-libc" \
+            --runtime-dir "$GITHUB_WORKSPACE/staged-mac68k" \
+            --clang "$GITHUB_WORKSPACE/build/bin/clang" \
+            --clangxx "$GITHUB_WORKSPACE/build/bin/clang++"
+          python3 llvm/utils/mac68k/mac68k_libc.py verify \
+            --runtime-dir "$GITHUB_WORKSPACE/staged-mac68k"
+          test -f staged-mac68k/lib/libc.a
+          test -f staged-mac68k/lib/libc.manifest.json
+          test -f staged-mac68k/include/stdlib.h
+          test -f staged-mac68k/include/errno.h
 
-      - name: Build selected classic Macintosh libc
+      - name: Compile against staged headers
         run: |
-          ninja -C build-libc libc
-          find build-libc -type f \( -name 'libc.a' -o -name 'libc-*.a' \) \
-            -print | tee build-libc/classic-libc-archives.txt
-          test -s build-libc/classic-libc-archives.txt
+          cat > build-libc-smoke.c <<'EOF_SMOKE'
+          #include <errno.h>
+          #include <stdint.h>
+          #include <stdlib.h>
+          #include <string.h>
+
+          int smoke(const char *text) {
+            char *end = 0;
+            long value = strtol(text, &end, 0);
+            void *memory = malloc(16);
+            if (memory != 0) {
+              memset(memory, 0, 16);
+              free(memory);
+            }
+            return end == text ? errno : (int)value;
+          }
+          EOF_SMOKE
+          build/bin/clang --target=m68k-apple-classic -mcpu=M68000 \
+            -ffreestanding -nostdlibinc \
+            -isystem "$GITHUB_WORKSPACE/staged-mac68k/include" \
+            -c build-libc-smoke.c -o build-libc-smoke.o
+          test -s build-libc-smoke.o

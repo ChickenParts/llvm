@@ -69,10 +69,10 @@ foreach(file ${added_bitcode_targets})
   )
 endforeach()
 
-if(NOT LIBC_TARGET_OS_IS_BAREMETAL)
-  # For now we will disable libc-startup installation for baremetal. The
-  # correct way to do it would be to make a hookable startup for baremetal
-  # and install it as part of the libc installation.
+# Only depend on a startup installation when this target actually defines one.
+# Classic Macintosh applications use the Mac68k Segment Manager crt0 instead of
+# an LLVM-libc process-startup object.
+if(TARGET libc-startup)
   set(startup_target "libc-startup")
 endif()
 

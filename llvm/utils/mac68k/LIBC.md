@@ -7,7 +7,7 @@ those declarations.
 
 ## Target configuration
 
-The initial full-build target is:
+The full-build target is:
 
 ```text
 m68k-apple-classic
@@ -81,48 +81,97 @@ The Memory Manager bridge declarations are generated from the machine-readable
 Mac68k API catalog; LLVM-libc does not carry a second copy of their trap words,
 register assignments, or signatures.
 
-## Building
+## Turnkey build and installation
 
-Build Clang and LLD with the M68k backend, then configure a full LLVM-libc cross
-build from the runtimes tree:
+`llvm-mac68k-libc` owns the complete build-to-resource-directory workflow. From
+an llvm-project checkout containing an M68k-enabled Clang build:
 
 ```sh
-cmake -G Ninja -S llvm -B build \
-  -DLLVM_ENABLE_PROJECTS='clang;lld' \
-  -DLLVM_TARGETS_TO_BUILD='X86' \
-  -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
-  -DCMAKE_BUILD_TYPE=Release
-ninja -C build clang lld
+llvm-mac68k-libc build \
+  --source-root "$PWD" \
+  --build-dir "$PWD/build-mac68k-libc" \
+  --clang "$PWD/build/bin/clang" \
+  --clangxx "$PWD/build/bin/clang++"
 
-cmake -G Ninja -S runtimes -B build-libc \
-  -DLLVM_ENABLE_RUNTIMES=libc \
-  -DLLVM_LIBC_FULL_BUILD=ON \
-  -DLIBC_TARGET_TRIPLE=m68k-apple-classic \
-  -DCMAKE_C_COMPILER="$PWD/build/bin/clang" \
-  -DCMAKE_CXX_COMPILER="$PWD/build/bin/clang++" \
-  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
-
-ninja -C build-libc libc
+llvm-mac68k-libc verify --clang "$PWD/build/bin/clang"
 ```
 
-The target configuration adds the generated Macintosh compatibility SDK with
-`-idirafter`, so LLVM-libc's own generated C headers take precedence while
-`Memory.h` and the other Toolbox declarations remain available. The resulting
-public headers and archive are ordinary LLVM runtime products and should
-ultimately be installed together with the `mac68k-toolchain` component.
+The `build` command:
 
-## Final-link discovery
+1. verifies that Clang can compile `m68k-apple-classic` code;
+2. configures the `runtimes` tree for a full LLVM-libc cross build;
+3. builds the upstream `install-libc` target;
+4. installs the resulting `libc.a` and generated standard headers into the
+   selected Clang resource directory;
+5. writes `lib/libc.manifest.json` with deterministic byte counts and SHA-256
+   checksums; and
+6. verifies the complete staged installation before returning success.
 
-`mac68k-link` discovers an installed LLVM-libc archive for ordinary final
-links. The preferred installation path is:
+By default the destination is:
+
+```text
+$(clang --print-resource-dir)/mac68k
+```
+
+`MAC68K_RUNTIME_DIR` or `--runtime-dir` selects another resource directory. The
+`stage` subcommand accepts an already-built `install-libc` prefix, and `verify`
+can audit an installation independently:
+
+```sh
+llvm-mac68k-libc stage \
+  --install-prefix /path/to/install-libc \
+  --runtime-dir /path/to/resource/mac68k
+
+llvm-mac68k-libc verify \
+  --runtime-dir /path/to/resource/mac68k \
+  --json
+```
+
+Generated standard headers intentionally overlay the bootstrap headers in the
+Mac68k include directory. Toolbox headers, generated manager headers, and other
+files not owned by the LLVM-libc manifest are left intact.
+
+The installed archive is:
 
 ```text
 <clang-resource-dir>/mac68k/lib/libc.a
 ```
 
-For compatibility layouts it also accepts `libc.a` directly in the runtime
-directory or under `lib/m68k-apple-classic/`. A custom archive can be selected
-with either:
+The source-tree command can be invoked as
+`llvm/utils/mac68k/llvm-mac68k-libc`; installed toolchains expose
+`llvm-mac68k-libc` in `bin`.
+
+### Manual equivalent
+
+The command above is equivalent to the following lower-level build:
+
+```sh
+cmake -G Ninja -S runtimes -B build-libc \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DLLVM_ENABLE_RUNTIMES=libc \
+  -DLLVM_LIBC_FULL_BUILD=ON \
+  -DLIBC_TARGET_TRIPLE=m68k-apple-classic \
+  -DCMAKE_C_COMPILER="$PWD/build/bin/clang" \
+  -DCMAKE_CXX_COMPILER="$PWD/build/bin/clang++" \
+  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+  -DLLVM_INCLUDE_TESTS=OFF \
+  -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/build-libc/install"
+
+cmake --build build-libc --target install-libc
+llvm-mac68k-libc stage \
+  --install-prefix "$PWD/build-libc/install" \
+  --clang "$PWD/build/bin/clang"
+```
+
+The target configuration adds the generated Macintosh compatibility SDK with
+`-idirafter`, so LLVM-libc's own generated C headers take precedence while
+`Memory.h` and the other Toolbox declarations remain available.
+
+## Final-link discovery
+
+`mac68k-link` discovers the staged LLVM-libc archive for ordinary final links.
+A custom archive can be selected with either:
 
 ```sh
 MAC68K_LIBC=/path/to/libc.a clang --target=m68k-apple-classic ...
