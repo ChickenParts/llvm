@@ -29,9 +29,17 @@ static char getIA16SegelfOppositeSuffix(char Suffix) {
   return Suffix == '!' ? '&' : '!';
 }
 
-static SmallString<128> getIA16SegelfAuxSymbolName(StringRef Name,
+static bool isIA16SegelfSectionSymbol(const MCSymbolELF &Symbol) {
+  return Symbol.getType() == ELF::STT_SECTION;
+}
+
+static SmallString<128> getIA16SegelfAuxSymbolName(const MCSymbolELF &Symbol,
                                                    char Suffix) {
-  SmallString<128> AuxName(Name);
+  SmallString<128> AuxName(Symbol.getName());
+  if (isIA16SegelfSectionSymbol(Symbol) && !AuxName.empty() &&
+      AuxName.back() == '$')
+    AuxName.pop_back();
+
   if (!AuxName.empty()) {
     const char Tail = AuxName.back();
     if (Tail == Suffix)
@@ -62,6 +70,14 @@ static bool isIA16SegelfAuxSymbol(const MCSymbolELF &Symbol) {
   return Name.ends_with("!") || Name.ends_with("&");
 }
 
+static bool hasIA16SegelfAuxReference(MCContext &Ctx,
+                                      const MCSymbolELF &Symbol) {
+  for (char Suffix : StringRef("!&"))
+    if (Ctx.lookupSymbol(getIA16SegelfAuxSymbolName(Symbol, Suffix)))
+      return true;
+  return false;
+}
+
 static MCSectionELF &getIA16SegelfAuxSection(MCContext &Ctx,
                                              MCSectionELF &Section,
                                              char Suffix) {
@@ -89,7 +105,7 @@ static MCSymbolELF *prepareIA16SegelfAuxSymbol(MCStreamer &Streamer,
                                                unsigned Binding) {
   MCContext &Ctx = Streamer.getContext();
   auto *AuxSymbol = static_cast<MCSymbolELF *>(Ctx.getOrCreateSymbol(
-      getIA16SegelfAuxSymbolName(Symbol.getName(), Suffix)));
+      getIA16SegelfAuxSymbolName(Symbol, Suffix)));
 
   // Respect explicit user definitions, including common symbols and aliases.
   // A plain undefined auxiliary created by a prior relocation is completed or
@@ -146,6 +162,8 @@ static void emitIA16SegelfUndefinedAux(MCStreamer &Streamer,
 
 static void emitIA16SegelfAuxiliaries(MCStreamer &Streamer,
                                       MCSymbolELF &Symbol) {
+  assert(!isIA16SegelfSectionSymbol(Symbol) &&
+         "section symbols use their companion section origins");
   MCContext &Ctx = Streamer.getContext();
 
   for (char Suffix : StringRef("!&")) {
@@ -185,6 +203,48 @@ static void emitIA16SegelfAuxiliaries(MCStreamer &Streamer,
   }
 }
 
+static void emitIA16SegelfSectionAuxiliaries(MCStreamer &Streamer,
+                                             MCSymbolELF &Symbol) {
+  assert(isIA16SegelfSectionSymbol(Symbol) &&
+         "expected an IA-16 ELF section symbol");
+  if (!Symbol.isInSection())
+    return;
+
+  MCContext &Ctx = Streamer.getContext();
+  SmallString<128> Stem(Symbol.getName());
+  if (!Stem.empty() && Stem.back() == '$')
+    Stem.pop_back();
+  if (Stem.empty())
+    return;
+
+  // GNU uses foo$ only as a fallback for foo! and foo&.  A real ordinary foo
+  // takes precedence even when it remains undefined.
+  if (MCSymbol *Ordinary = Ctx.lookupSymbol(Stem))
+    if (Ordinary != &Symbol)
+      return;
+
+  auto &Section = static_cast<MCSectionELF &>(Symbol.getSection());
+  for (char Suffix : StringRef("!&")) {
+    const SmallString<128> AuxName =
+        getIA16SegelfAuxSymbolName(Symbol, Suffix);
+    if (MCSymbol *Existing = Ctx.lookupSymbol(AuxName)) {
+      // A plain undefined reference may become the companion section symbol.
+      // Respect a real user definition, common, or assignment instead.
+      const bool IsThisSectionSymbol =
+          Existing->isInSection() &&
+          Existing->getSection().getBeginSymbol() == Existing;
+      if ((!Existing->isUndefined() && !IsThisSectionSymbol) ||
+          Existing->isCommon() || Existing->isVariable())
+        continue;
+    }
+
+    MCSectionELF &AuxSection = getIA16SegelfAuxSection(Ctx, Section, Suffix);
+    Streamer.pushSection();
+    Streamer.switchSection(&AuxSection);
+    Streamer.popSection();
+  }
+}
+
 } // end anonymous namespace
 
 void X86TargetStreamer::finish() {
@@ -197,13 +257,14 @@ void X86TargetStreamer::finish() {
     return;
 
   // Creating the auxiliary symbols mutates MCContext's StringMap.  Snapshot
-  // the eligible ordinary symbols before adding anything to keep iteration
-  // valid.  Temporary local-label and section-symbol aliases intentionally
-  // remain outside this late finalization pass.
+  // eligible ordinary and section symbols before adding anything to keep
+  // iteration valid.  Temporary labels are included only when source or MC
+  // lowering has already requested one of their auxiliary names.
   SmallVector<MCSymbolELF *, 0> Symbols;
+  SmallVector<MCSymbolELF *, 0> SectionSymbols;
   for (const auto &Entry : Ctx.getSymbols()) {
     MCSymbol *RawSymbol = Entry.getValue().Symbol;
-    if (!RawSymbol || RawSymbol->isTemporary())
+    if (!RawSymbol)
       continue;
 
     auto &Symbol = *static_cast<MCSymbolELF *>(RawSymbol);
@@ -211,12 +272,26 @@ void X86TargetStreamer::finish() {
     if (Symbol.getName().empty() ||
         Symbol.getName() == "_GLOBAL_OFFSET_TABLE_" ||
         isIA16SegelfAuxSymbol(Symbol) || Symbol.isSignature() ||
-        Type == ELF::STT_SECTION || Type == ELF::STT_FILE)
+        Type == ELF::STT_FILE)
+      continue;
+
+    if (isIA16SegelfSectionSymbol(Symbol)) {
+      if (Symbol.isInSection())
+        SectionSymbols.push_back(&Symbol);
+      continue;
+    }
+
+    if (RawSymbol->isTemporary() &&
+        (!Symbol.isInSection() ||
+         !hasIA16SegelfAuxReference(Ctx, Symbol)))
       continue;
 
     Symbols.push_back(&Symbol);
   }
 
+  // Ordinary symbols take precedence over the foo$ section-symbol fallback.
   for (MCSymbolELF *Symbol : Symbols)
     emitIA16SegelfAuxiliaries(Streamer, *Symbol);
+  for (MCSymbolELF *Symbol : SectionSymbols)
+    emitIA16SegelfSectionAuxiliaries(Streamer, *Symbol);
 }

@@ -54,6 +54,16 @@ and `.bss&`. Local absolute symbols receive local absolute-zero auxiliaries.
 Global or weak absolute symbols cannot identify a segment base, so their
 auxiliaries remain weak and undefined. Undefined ordinary symbols likewise
 receive both auxiliary families with global or weak binding as appropriate.
+Temporary local labels are materialized only when lowering or source assembly
+has already requested one of their auxiliary names, avoiding companion-symbol
+bloat for unrelated compiler labels.
+
+A named ELF section symbol `foo$` is the GNU fallback for `foo!` and `foo&` when
+no ordinary `foo` exists. LLVM represents those bases with the `STT_SECTION`
+origins of the read-only `foo!` and `foo&` companion sections. This is the same
+link-time value as a separate value-zero local symbol and fits LLVM MC's
+one-name/one-section-origin model without manufacturing a second symbol with an
+identical name.
 
 LLD retains its missing-auxiliary fallback for older LLVM objects and incomplete
 mixed inputs. A real, defined GNU auxiliary symbol is evaluated normally. The
@@ -97,7 +107,8 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
 3. builds assertions-enabled X86 Clang/LLVM/LLD;
 4. runs focused near/far, ABI, data-layout, instruction-level far-call,
    object-copy, definition-side auxiliary-section, common/absolute/undefined
-   auxiliary-symbol, ordered subtraction-chain, and LLD paragraph-base tests;
+   auxiliary-symbol, temporary-local and section-symbol fallback, ordered
+   subtraction-chain, and LLD paragraph-base tests;
 5. emits and reparses 8086 assembly for small, medium, compact, and large
    models, requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`,
    `R_386_SEG16 target!` chain;
@@ -105,5 +116,5 @@ source blobs on `feature/ia16-dogfood-unblock-47`. The companion workflow:
 
 The feature branch may contain the node contract and regression tests before
 that gated source commit. It must not be merged into `ia16` until the complete
-build/test sequence passes and GNU temporary-local-label and section-symbol
-alias edge cases are covered.
+assertions build and lit sequence pass and a mixed LLVM/GNU object round trip
+confirms the emitted auxiliary sections under GNU `ld`.
