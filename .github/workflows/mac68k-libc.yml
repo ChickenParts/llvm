@@ -14,6 +14,7 @@ on:
       - 'llvm/utils/mac68k/mac68k_api.py'
       - 'llvm/utils/mac68k/tests/test_api.py'
       - 'llvm/utils/mac68k/tests/test_libc_classic.py'
+      - 'llvm/utils/mac68k/tests/test_libc_numeric.py'
   workflow_dispatch:
 
 permissions:
@@ -31,12 +32,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build python3
 
-      - name: Validate generated Macintosh API and allocator behavior
+      - name: Validate generated Macintosh API and libc behavior
         run: |
           python3 llvm/utils/mac68k/mac68k_api.py \
             --root llvm/utils/mac68k check
           python3 llvm/utils/mac68k/tests/test_api.py
           python3 llvm/utils/mac68k/tests/test_libc_classic.py
+          python3 llvm/utils/mac68k/tests/test_libc_numeric.py
 
       - name: Build Clang and LLD with M68k
         run: |
