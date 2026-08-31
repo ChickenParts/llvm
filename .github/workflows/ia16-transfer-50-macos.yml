@@ -1,0 +1,81 @@
+name: IA-16 transfer validated branch 50 on macOS
+
+on:
+  push:
+    branches:
+      - automation/ia16-transfer-50-target
+    paths:
+      - '.github/workflows/ia16-transfer-50-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-target-transfer-50
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Verify public gate and fast-forward target branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          base=4fe376ee5b2891d521ce8079212966c9fa4808b4
+          target_branch=feature/ia16-dogfood-unblock-50
+          candidate_branch=feature/ia16-dogfood-unblock-50
+
+          success_count="$(curl -fsSL \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'User-Agent: ia16-target-transfer' \
+            'https://api.github.com/repos/blanham/llvm-project/actions/workflows/ia16-materialize-50-v2.yml/runs?branch=automation%2Fia16-materialize-50-control&per_page=100' \
+            | python3 -c 'import json,sys; x=json.load(sys.stdin); print(sum(r.get("conclusion") == "success" for r in x.get("workflow_runs", [])))')"
+          test "$success_count" -ge 1
+
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          git init -q
+          git remote add target https://github.com/ChickenParts/llvm.git
+          git remote add candidate https://github.com/blanham/llvm-project.git
+          git fetch -q --no-tags --depth=1 target \
+            refs/heads/feature/ia16-dogfood-unblock-49
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          git fetch -q --no-tags --depth=2 candidate \
+            "refs/heads/$candidate_branch"
+          candidate_sha="$(git rev-parse FETCH_HEAD)"
+          test "$(git rev-parse "$candidate_sha^")" = "$base"
+
+          git diff-tree --no-commit-id --name-only -r "$candidate_sha" | sort > actual
+          printf '%s\n' \
+            llvm/lib/Target/X86/X86FrameLowering.cpp \
+            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+            llvm/lib/Target/X86/X86MCInstLower.cpp | sort > expected
+          diff -u expected actual
+
+          current="$(curl -fsSL \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'User-Agent: ia16-target-transfer' \
+            'https://api.github.com/repos/ChickenParts/llvm/branches/feature%2Fia16-dogfood-unblock-50' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["sha"])')"
+          test "$current" = "$base" -o "$current" = "$candidate_sha"
+          if test "$current" = "$base"; then
+            git push -q \
+              "https://x-access-token:${GH_TOKEN}@github.com/ChickenParts/llvm.git" \
+              "$candidate_sha:refs/heads/$target_branch" \
+              --force-with-lease="refs/heads/$target_branch:$base"
+          fi
+
+          final="$(curl -fsSL \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'User-Agent: ia16-target-transfer' \
+            'https://api.github.com/repos/ChickenParts/llvm/branches/feature%2Fia16-dogfood-unblock-50' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["sha"])')"
+          test "$final" = "$candidate_sha"
+          printf 'base=%s\ncandidate=%s\nfinal=%s\n' \
+            "$base" "$candidate_sha" "$final"
