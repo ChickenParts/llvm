@@ -1,6 +1,7 @@
 #include "X86FrameLowering.h"
 #include "MCTargetDesc/X86MCTargetDesc.h"
 #include "X86InstrBuilder.h"
+#include "X86IA16CallUtils.h"
 #include "X86InstrInfo.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
