@@ -3,7 +3,7 @@ name: IA-16 address-space far-call completion
 on:
   push:
     branches:
-      - feature/ia16-dogfood-unblock-47
+      - feature/ia16-dogfood-unblock-49
     paths:
       - '.github/workflows/ia16-far-call-completion.yml'
       - 'utils/ia16/apply_far_call_completion.py'
@@ -30,7 +30,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: ia16-far-call-completion-47
+  group: ia16-far-call-completion-49
   cancel-in-progress: false
 
 jobs:
@@ -42,7 +42,7 @@ jobs:
       - name: Check out exact dogfood branch
         uses: actions/checkout@v4
         with:
-          ref: feature/ia16-dogfood-unblock-47
+          ref: feature/ia16-dogfood-unblock-49
           fetch-depth: 0
           show-progress: false
 
@@ -160,7 +160,7 @@ jobs:
             llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
             llvm/lib/Target/X86/X86MCInstLower.cpp
           git commit -m 'fix(ia16): complete address-space far calls [skip ci]'
-          git push origin HEAD:feature/ia16-dogfood-unblock-47
+          git push origin HEAD:feature/ia16-dogfood-unblock-49
 
       - name: Upload diagnostics
         if: always()

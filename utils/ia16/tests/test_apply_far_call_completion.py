@@ -31,6 +31,35 @@ class FarCallCodemodTests(unittest.TestCase):
         verify_call_contract(call_text)
         verify_frame_contract(frame_text)
         verify_mc_contract(mc_text)
+        self.assertIn("SegmentName.push_back('!')", mc_text)
+        self.assertNotIn("MCConstantExpr::create(Target.getOffset(), Ctx)", mc_text)
+
+    def test_legacy_near_pointer_far_calls_are_materialized(self) -> None:
+        call_text = patch_call_lowering(CALL_FIXTURE)
+        self.assertIn(
+            "DAG.getCopyFromReg(DAG.getEntryNode(), DL, X86::CS, MVT::i16)",
+            call_text,
+        )
+        self.assertIn(
+            "DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32, Callee, CS)",
+            call_text,
+        )
+        self.assertIn(
+            "const bool NeedsFarCallMemory = IsIndirectFarCall;", call_text
+        )
+        self.assertIn(
+            "IA-16 far-call target must be an i16 near pointer or i32 far pointer",
+            call_text,
+        )
+
+    def test_rejects_missing_legacy_direct_far_override(self) -> None:
+        call_text = patch_call_lowering(CALL_FIXTURE)
+        broken = call_text.replace(
+            "if (CLI.CallConv == CallingConv::X86_Far16)\n    return true;\n",
+            "",
+        )
+        with self.assertRaisesRegex(RuntimeError, "X86_Far16"):
+            verify_call_contract(broken)
 
     def test_is_idempotent(self) -> None:
         call_text = patch_call_lowering(CALL_FIXTURE)
@@ -47,6 +76,16 @@ class FarCallCodemodTests(unittest.TestCase):
             patch_frame_lowering(FRAME_FIXTURE.replace("X86_Far16", "drift"))
         with self.assertRaisesRegex(RuntimeError, "expected one patch anchor"):
             patch_mc_lowering(MC_FIXTURE.replace("bool In64BitMode", "drift"))
+
+    def test_rejects_legacy_indirect_far_type_gate(self) -> None:
+        call_text = patch_call_lowering(CALL_FIXTURE)
+        broken = call_text.replace(
+            "const bool NeedsFarCallMemory = IsIndirectFarCall;",
+            "const bool NeedsFarCallMemory =\n"
+            "      IsIndirectFarCall && Callee.getValueType() == MVT::i32;",
+        )
+        with self.assertRaisesRegex(RuntimeError, "remain unmaterialized"):
+            verify_call_contract(broken)
 
 
 if __name__ == "__main__":
