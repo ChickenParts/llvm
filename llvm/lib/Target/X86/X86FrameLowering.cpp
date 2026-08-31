@@ -49,16 +49,27 @@ using namespace llvm;
 X86FrameLowering::X86FrameLowering(const X86Subtarget &STI,
                                    MaybeAlign StackAlignOverride)
     : TargetFrameLowering(StackGrowsDown, StackAlignOverride.valueOrOne(),
-                          STI.is64Bit() ? -8 : -4),
+                          STI.is64Bit() ? -8 : (STI.isIA16() ? -2 : -4)),
       STI(STI), TII(*STI.getInstrInfo()), TRI(STI.getRegisterInfo()) {
   // Cache a bunch of frame-related predicates for this subtarget.
   SlotSize = TRI->getSlotSize();
-  assert(SlotSize == 4 || SlotSize == 8);
+  assert(SlotSize == 2 || SlotSize == 4 || SlotSize == 8);
   Is64Bit = STI.is64Bit();
+  IsIA16 = STI.isIA16();
   IsLP64 = STI.isTarget64BitLP64();
   // standard x86_64 uses 64-bit frame/stack pointers, x32 - 32-bit.
   Uses64BitFramePtr = STI.isTarget64BitLP64();
   StackPtr = TRI->getStackRegister();
+}
+
+unsigned X86FrameLowering::getFrameMOVrrOpcode() const {
+  if (IsIA16) return X86::MOV16rr;
+  return Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr;
+}
+
+unsigned X86FrameLowering::getFrameMOVmrOpcode() const {
+  if (IsIA16) return X86::MOV16mr;
+  return Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
 }
 
 bool X86FrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {
@@ -97,6 +108,10 @@ bool X86FrameLowering::needsFrameIndexResolution(
 /// allocas or if frame pointer elimination is disabled.
 bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
+  // IA-16: 8086 can't use SP in memory addressing (no SIB byte).
+  // Always use frame pointer so all stack accesses go through BP.
+  if (IsIA16)
+    return true;
   return (MF.getTarget().Options.DisableFramePointerElim(MF) ||
           TRI->hasStackRealignment(MF) || MFI.hasVarSizedObjects() ||
           MFI.isFrameAddressTaken() || MFI.hasOpaqueSPAdjustment() ||
@@ -107,27 +122,33 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
           (isWin64Prologue(MF) && MFI.hasCopyImplyingStackAdjustment()));
 }
 
-static unsigned getSUBriOpcode(bool IsLP64) {
+static unsigned getSUBriOpcode(bool IsLP64, unsigned SlotSize = 4) {
+  if (SlotSize == 2) return X86::SUB16ri;
   return IsLP64 ? X86::SUB64ri32 : X86::SUB32ri;
 }
 
-static unsigned getADDriOpcode(bool IsLP64) {
+static unsigned getADDriOpcode(bool IsLP64, unsigned SlotSize = 4) {
+  if (SlotSize == 2) return X86::ADD16ri;
   return IsLP64 ? X86::ADD64ri32 : X86::ADD32ri;
 }
 
-static unsigned getSUBrrOpcode(bool IsLP64) {
+static unsigned getSUBrrOpcode(bool IsLP64, unsigned SlotSize = 4) {
+  if (SlotSize == 2) return X86::SUB16rr;
   return IsLP64 ? X86::SUB64rr : X86::SUB32rr;
 }
 
-static unsigned getADDrrOpcode(bool IsLP64) {
+static unsigned getADDrrOpcode(bool IsLP64, unsigned SlotSize = 4) {
+  if (SlotSize == 2) return X86::ADD16rr;
   return IsLP64 ? X86::ADD64rr : X86::ADD32rr;
 }
 
-static unsigned getANDriOpcode(bool IsLP64, int64_t Imm) {
+static unsigned getANDriOpcode(bool IsLP64, int64_t Imm, unsigned SlotSize = 4) {
+  if (SlotSize == 2) return X86::AND16ri;
   return IsLP64 ? X86::AND64ri32 : X86::AND32ri;
 }
 
-static unsigned getLEArOpcode(bool IsLP64) {
+static unsigned getLEArOpcode(bool IsLP64, unsigned SlotSize = 4) {
+  if (SlotSize == 2) return X86::LEA16r;
   return IsLP64 ? X86::LEA64r : X86::LEA32r;
 }
 
@@ -160,10 +181,12 @@ static unsigned getMOVriOpcode(bool Use64BitReg, int64_t Imm) {
 // PUSH2 and POP2 are instructions for (respectively) pushing/popping 2
 // GPRs at a time to/from the stack.
 static unsigned getPUSHOpcode(const X86Subtarget &ST) {
+  if (ST.isIA16()) return X86::PUSH16r;
   return ST.is64Bit() ? (ST.hasPPX() ? X86::PUSHP64r : X86::PUSH64r)
                       : X86::PUSH32r;
 }
 static unsigned getPOPOpcode(const X86Subtarget &ST) {
+  if (ST.isIA16()) return X86::POP16r;
   return ST.is64Bit() ? (ST.hasPPX() ? X86::POPP64r : X86::POP64r)
                       : X86::POP32r;
 }
@@ -263,7 +286,8 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     // Rather than emit a long series of instructions for large offsets,
     // load the offset into a register and do one sub/add
     unsigned Reg = 0;
-    unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX : X86::EAX);
+    unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX
+                              : (IsIA16 ? X86::AX : X86::EAX));
 
     if (isSub && !isEAXLiveIn(MBB))
       Reg = Rax;
@@ -324,11 +348,12 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     if (Offset == SlotSize) {
       // Use push / pop for slot sized adjustments as a size optimization. We
       // need to find a dead register when using pop.
-      unsigned Reg = isSub ? (unsigned)(Is64Bit ? X86::RAX : X86::EAX)
+      unsigned Reg = isSub ? (unsigned)(Is64Bit ? X86::RAX
+                                       : (IsIA16 ? X86::AX : X86::EAX))
                            : TRI->findDeadCallerSavedReg(MBB, MBBI);
       if (Reg) {
-        unsigned Opc = isSub ? (Is64Bit ? X86::PUSH64r : X86::PUSH32r)
-                             : (Is64Bit ? X86::POP64r : X86::POP32r);
+        unsigned Opc = isSub ? getPUSHOpcode(STI)
+                             : getPOPOpcode(STI);
         BuildMI(MBB, MBBI, DL, TII.get(Opc))
             .addReg(Reg, getDefRegState(!isSub) | getUndefRegState(isSub))
             .setMIFlag(Flag);
@@ -377,14 +402,14 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
   MachineInstrBuilder MI;
   if (UseLEA) {
     MI = addRegOffset(BuildMI(MBB, MBBI, DL,
-                              TII.get(getLEArOpcode(Uses64BitFramePtr)),
+                              TII.get(getLEArOpcode(Uses64BitFramePtr, SlotSize)),
                               StackPtr),
                       StackPtr, false, Offset);
   } else {
     bool IsSub = Offset < 0;
     uint64_t AbsOffset = IsSub ? -Offset : Offset;
-    const unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr)
-                               : getADDriOpcode(Uses64BitFramePtr);
+    const unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr, SlotSize)
+                               : getADDriOpcode(Uses64BitFramePtr, SlotSize);
     MI = BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr)
              .addReg(StackPtr)
              .addImm(AbsOffset);
@@ -1293,7 +1318,8 @@ X86FrameLowering::calculateMaxStackAlign(const MachineFunction &MF) const {
       MaxAlign = Align(SlotSize);
   }
 
-  if (!Is64Bit && MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+  if (!Is64Bit && !IsIA16 &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
     if (HasRealign)
       MaxAlign = (MaxAlign > 16) ? MaxAlign : Align(16);
     else
@@ -1307,7 +1333,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
                                           const DebugLoc &DL, Register Reg,
                                           uint64_t MaxAlign) const {
   uint64_t Val = -MaxAlign;
-  unsigned AndOp = getANDriOpcode(Uses64BitFramePtr, Val);
+  unsigned AndOp = getANDriOpcode(Uses64BitFramePtr, Val, SlotSize);
 
   MachineFunction &MF = *MBB.getParent();
   const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
@@ -1778,7 +1804,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     // Immediately spill establisher into the home slot.
     // The runtime cares about this.
     // MOV64mr %rdx, 16(%rsp)
-    unsigned MOVmr = Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
+    unsigned MOVmr = getFrameMOVmrOpcode();
     addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(MOVmr)), StackPtr, true, 16)
         .addReg(Establisher)
         .setMIFlag(MachineInstr::FrameSetup);
@@ -1876,7 +1902,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         // Update EBP with the new base value.
         if (!X86FI->hasSwiftAsyncContext())
           BuildMI(MBB, MBBI, DL,
-                  TII.get(Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr),
+                  TII.get(getFrameMOVrrOpcode()),
                   FramePtr)
               .addReg(StackPtr)
               .setMIFlag(MachineInstr::FrameSetup);
@@ -1945,8 +1971,12 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     if (MBBI == MBB.end() || !MBBI->getFlag(MachineInstr::FrameSetup))
       return false;
     unsigned Opc = MBBI->getOpcode();
-    return Opc == X86::PUSH32r || Opc == X86::PUSH64r || Opc == X86::PUSHP64r ||
-           Opc == X86::PUSH2 || Opc == X86::PUSH2P;
+    // PUSH16r must be recognized here for IA-16; otherwise the sub-sp for
+    // the local area is inserted BEFORE the callee-saved pushes, leaving the
+    // epilogue (which correctly skips POP16r) with a stack frame whose
+    // register-save slots and local area end up offset from each other.
+    return Opc == X86::PUSH16r || Opc == X86::PUSH32r || Opc == X86::PUSH64r ||
+           Opc == X86::PUSHP64r || Opc == X86::PUSH2 || Opc == X86::PUSH2P;
   };
 
   while (IsCSPush(MBBI)) {
@@ -2216,14 +2246,14 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // to reference locals.
   if (TRI->hasBasePointer(MF)) {
     // Update the base pointer with the current stack pointer.
-    unsigned Opc = Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr;
+    unsigned Opc = getFrameMOVrrOpcode();
     BuildMI(MBB, MBBI, DL, TII.get(Opc), BasePtr)
         .addReg(SPOrEstablisher)
         .setMIFlag(MachineInstr::FrameSetup);
     if (X86FI->getRestoreBasePointer()) {
       // Stash value of base pointer.  Saving RSP instead of EBP shortens
       // dependence chain. Used by SjLj EH.
-      unsigned Opm = Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
+      unsigned Opm = getFrameMOVmrOpcode();
       addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(Opm)), FramePtr, true,
                    X86FI->getRestoreBasePointerOffset())
           .addReg(SPOrEstablisher)
@@ -2235,7 +2265,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       // Win32 EH. This supports Win32 EH, which does the inverse of the above:
       // it recovers the frame pointer from the base pointer rather than the
       // other way around.
-      unsigned Opm = Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
+      unsigned Opm = getFrameMOVmrOpcode();
       Register UsedReg;
       int Offset =
           getFrameIndexReference(MF, X86FI->getSEHFramePtrSaveIndex(), UsedReg)
@@ -2533,8 +2563,9 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
     if (Opc != X86::DBG_VALUE && !PI->isTerminator()) {
       if (!PI->getFlag(MachineInstr::FrameDestroy) ||
-          (Opc != X86::POP32r && Opc != X86::POP64r && Opc != X86::BTR64ri8 &&
-           Opc != X86::ADD64ri32 && Opc != X86::POPP64r && Opc != X86::POP2 &&
+          (Opc != X86::POP16r && Opc != X86::POP32r && Opc != X86::POP64r &&
+           Opc != X86::BTR64ri8 && Opc != X86::ADD64ri32 &&
+           Opc != X86::POPP64r && Opc != X86::POP2 &&
            Opc != X86::POP2P && Opc != X86::LEA64r))
         break;
       FirstCSPop = PI;
@@ -2591,10 +2622,15 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
                    false, LEAAmount);
       --MBBI;
     } else {
-      unsigned Opc = (Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr);
+      unsigned Opc = (getFrameMOVrrOpcode());
       BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr).addReg(FramePtr);
       --MBBI;
     }
+  } else if (HasFP && IsIA16 && NumBytes) {
+    // In 16-bit mode with a frame pointer, emit ADD SP,N before the
+    // callee-saved pops to deallocate the frame FIRST, then pop the
+    // saved registers. This produces: ADD SP,N / POP regs / POP BP / RET.
+    emitSPUpdate(MBB, FirstCSPop, DL, NumBytes, /*InEpilogue=*/true);
   } else if (NumBytes) {
     // Adjust stack pointer back: ESP += numbytes.
     emitSPUpdate(MBB, MBBI, DL, NumBytes, /*InEpilogue=*/true);
@@ -2620,8 +2656,8 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
       MachineBasicBlock::iterator PI = MBBI;
       unsigned Opc = PI->getOpcode();
       ++MBBI;
-      if (Opc == X86::POP32r || Opc == X86::POP64r || Opc == X86::POPP64r ||
-          Opc == X86::POP2 || Opc == X86::POP2P) {
+      if (Opc == X86::POP16r || Opc == X86::POP32r || Opc == X86::POP64r ||
+          Opc == X86::POPP64r || Opc == X86::POP2 || Opc == X86::POP2P) {
         Offset += SlotSize;
         // Compared to pop, pop2 introduces more stack offset (one more
         // register).
@@ -2693,6 +2729,14 @@ StackOffset X86FrameLowering::getFrameIndexReference(const MachineFunction &MF,
   if (MF.getFunction().getCallingConv() == CallingConv::X86_INTR &&
       Offset >= 0) {
     Offset += getOffsetOfLocalArea();
+  }
+
+  // For X86_Far16, the return address is 4 bytes (CS:IP) instead of 2 bytes.
+  // Adjust fixed object offsets by an extra 2 bytes to account for the
+  // larger return address.
+  if (IsIA16 && MF.getFunction().getCallingConv() == CallingConv::X86_Far16 &&
+      IsFixed) {
+    Offset += 2;  // Extra 2 bytes for CS pushed by CALL FAR
   }
 
   if (IsWin64Prologue) {
@@ -2941,7 +2985,7 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
   for (CalleeSavedInfo &I : llvm::reverse(CSI)) {
     MCRegister Reg = I.getReg();
 
-    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg))
+    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) && !X86::GR16RegClass.contains(Reg))
       continue;
 
     // A CSR is a candidate for push2/pop2 when it's slot offset is 16B aligned
@@ -2978,7 +3022,7 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
   // Assign slots for XMMs.
   for (CalleeSavedInfo &I : llvm::reverse(CSI)) {
     MCRegister Reg = I.getReg();
-    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg))
+    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg) || X86::GR16RegClass.contains(Reg))
       continue;
 
     // If this is k-register make sure we lookup via the largest legal type.
@@ -3053,7 +3097,7 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
 
   for (auto RI = CSI.rbegin(), RE = CSI.rend(); RI != RE; ++RI) {
     MCRegister Reg = RI->getReg();
-    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg))
+    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) && !X86::GR16RegClass.contains(Reg))
       continue;
 
     if (X86FI->isCandidateForPush2Pop2(Reg)) {
@@ -3069,6 +3113,15 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
     }
   }
 
+  // IA-16 interrupt handlers: push segment registers after GPRs.
+  if (STI.isIA16() &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+    BuildMI(MBB, MI, DL, TII.get(X86::PUSHDS16))
+        .setMIFlag(MachineInstr::FrameSetup);
+    BuildMI(MBB, MI, DL, TII.get(X86::PUSHES16))
+        .setMIFlag(MachineInstr::FrameSetup);
+  }
+
   if (X86FI->getRestoreBasePointer()) {
     unsigned Opc = STI.is64Bit() ? X86::PUSH64r : X86::PUSH32r;
     Register BaseReg = this->TRI->getBaseRegister();
@@ -3081,7 +3134,7 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
   // It can be done by spilling XMMs to stack frame.
   for (const CalleeSavedInfo &I : llvm::reverse(CSI)) {
     MCRegister Reg = I.getReg();
-    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg))
+    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg) || X86::GR16RegClass.contains(Reg))
       continue;
 
     // If this is k-register make sure we lookup via the largest legal type.
@@ -3157,7 +3210,7 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
   // Reload XMMs from stack frame.
   for (const CalleeSavedInfo &I : CSI) {
     MCRegister Reg = I.getReg();
-    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg))
+    if (X86::GR64RegClass.contains(Reg) || X86::GR32RegClass.contains(Reg) || X86::GR16RegClass.contains(Reg))
       continue;
 
     // If this is k-register make sure we lookup via the largest legal type.
@@ -3179,10 +3232,21 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
         .setMIFlag(MachineInstr::FrameDestroy);
   }
 
+  // IA-16 interrupt handlers: pop segment registers before GPRs (reverse of
+  // prologue push order).
+  if (STI.isIA16() &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+    BuildMI(MBB, MI, DL, TII.get(X86::POPES16))
+        .setMIFlag(MachineInstr::FrameDestroy);
+    BuildMI(MBB, MI, DL, TII.get(X86::POPDS16))
+        .setMIFlag(MachineInstr::FrameDestroy);
+  }
+
   // POP GPRs.
   for (auto I = CSI.begin(), E = CSI.end(); I != E; ++I) {
     MCRegister Reg = I->getReg();
-    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg))
+    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) && !X86::GR16RegClass.contains(Reg) &&
+        !X86::GR16RegClass.contains(Reg))
       continue;
 
     if (X86FI->isCandidateForPush2Pop2(Reg))
@@ -3218,6 +3282,17 @@ void X86FrameLowering::determineCalleeSaves(MachineFunction &MF,
         SavedRegs.reset(Reg);
       }
     }
+  }
+
+  // IA-16 interrupt handlers must save all GPRs unconditionally.
+  if (STI.isIA16() &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+    SavedRegs.set(X86::AX);
+    SavedRegs.set(X86::CX);
+    SavedRegs.set(X86::DX);
+    SavedRegs.set(X86::BX);
+    SavedRegs.set(X86::SI);
+    SavedRegs.set(X86::DI);
   }
 }
 

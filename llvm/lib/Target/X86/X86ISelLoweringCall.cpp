@@ -285,6 +285,8 @@ Align X86TargetLowering::getByValTypeAlignment(Type *Ty,
                                                const DataLayout &DL) const {
   if (Subtarget.is64Bit())
     return std::max(DL.getABITypeAlign(Ty), Align::Constant<8>());
+  if (Subtarget.is16Bit())
+    return std::max(DL.getABITypeAlign(Ty), Align::Constant<2>());
 
   Align Alignment(4);
   if (Subtarget.hasSSE1())
@@ -299,6 +301,8 @@ Align X86TargetLowering::getByValTypeAlignment(Type *Ty,
 EVT X86TargetLowering::getOptimalMemOpType(
     LLVMContext &Context, const MemOp &Op,
     const AttributeList &FuncAttributes) const {
+  if (Subtarget.is16Bit())
+    return MVT::i16;
   if (!FuncAttributes.hasFnAttr(Attribute::NoImplicitFloat)) {
     if (Op.size() >= 16 &&
         (!Subtarget.isUnalignedMem16Slow() || Op.isAligned(Align(16)))) {
@@ -451,8 +455,9 @@ bool X86TargetLowering::useSoftFloat() const {
 void X86TargetLowering::markLibCallAttributes(MachineFunction *MF, unsigned CC,
                                               ArgListTy &Args) const {
 
-  // Only relabel X86-32 for C / Stdcall CCs.
-  if (Subtarget.is64Bit())
+  // Only relabel X86-32 for C / Stdcall CCs. IA-16 has separate
+  // calling conventions and must not inherit the i386 regparm policy.
+  if (Subtarget.is16Bit() || Subtarget.is64Bit())
     return;
   if (CC != CallingConv::C && CC != CallingConv::X86_StdCall)
     return;
@@ -521,7 +526,9 @@ X86TargetLowering::findRepresentativeClass(const TargetRegisterInfo *TRI,
   default:
     return TargetLowering::findRepresentativeClass(TRI, VT);
   case MVT::i8: case MVT::i16: case MVT::i32: case MVT::i64:
-    RRC = Subtarget.is64Bit() ? &X86::GR64RegClass : &X86::GR32RegClass;
+    RRC = Subtarget.is16Bit() ? &X86::GR16RegClass
+          : Subtarget.is64Bit() ? &X86::GR64RegClass
+                                : &X86::GR32RegClass;
     break;
   case MVT::x86mmx:
     RRC = &X86::VR64RegClass;
@@ -673,9 +680,26 @@ bool X86TargetLowering::CanLowerReturn(
     CallingConv::ID CallConv, MachineFunction &MF, bool isVarArg,
     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
     const Type *RetTy) const {
+  SmallVector<ISD::OutputArg, 8> SplitOuts;
+  const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
+  if (Subtarget.is16Bit()) {
+    for (const ISD::OutputArg &Out : Outs) {
+      unsigned Parts = Out.VT == MVT::i64 ? 4 : Out.VT == MVT::i32 ? 2 : 1;
+      for (unsigned I = 0; I != Parts; ++I) {
+        ISD::OutputArg Part = Out;
+        if (Parts != 1) {
+          Part.VT = MVT::i16;
+          Part.ArgVT = EVT(MVT::i16);
+        }
+        SplitOuts.push_back(Part);
+      }
+    }
+    OutsPtr = &SplitOuts;
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, Context);
-  return CCInfo.CheckReturn(Outs, RetCC_X86);
+  return CCInfo.CheckReturn(*OutsPtr, RetCC_X86);
 }
 
 const MCPhysReg *X86TargetLowering::getScratchRegisters(CallingConv::ID) const {
@@ -756,15 +780,59 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   // For example, when they are used as return registers (preserve_* and X86's
   // regcall) or for argument passing (X86's regcall).
   bool ShouldDisableCalleeSavedRegister =
-      shouldDisableRetRegFromCSR(CallConv) ||
+      Subtarget.is16Bit() || shouldDisableRetRegFromCSR(CallConv) ||
       MF.getFunction().hasFnAttribute("no_caller_saved_registers");
 
   if (CallConv == CallingConv::X86_INTR && !Outs.empty())
     report_fatal_error("X86 interrupts may not return any value");
 
+  // IA-16: split scalar integer returns into 16-bit words. The return
+  // convention assigns these words to AX, DX, CX, BX in little-endian order.
+  SmallVector<ISD::OutputArg, 8> SplitOuts;
+  SmallVector<SDValue, 8> SplitOutVals;
+  const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
+  const SmallVectorImpl<SDValue> *OutValsPtr = &OutVals;
+  if (Subtarget.is16Bit()) {
+    for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
+      unsigned Parts = Outs[I].VT == MVT::i64 ? 4
+                       : Outs[I].VT == MVT::i32 ? 2
+                                                : 1;
+      if (Parts == 1) {
+        SplitOuts.push_back(Outs[I]);
+        SplitOutVals.push_back(OutVals[I]);
+        continue;
+      }
+
+      ISD::OutputArg PartArg = Outs[I];
+      PartArg.VT = MVT::i16;
+      PartArg.ArgVT = EVT(MVT::i16);
+      for (unsigned Part = 0; Part != Parts; ++Part)
+        SplitOuts.push_back(PartArg);
+
+      if (Parts == 2) {
+        SDValue Lo, Hi;
+        std::tie(Lo, Hi) =
+            DAG.SplitScalar(OutVals[I], dl, MVT::i16, MVT::i16);
+        SplitOutVals.push_back(Lo);
+        SplitOutVals.push_back(Hi);
+      } else {
+        SDValue Lo32, Hi32, Word0, Word1, Word2, Word3;
+        std::tie(Lo32, Hi32) =
+            DAG.SplitScalar(OutVals[I], dl, MVT::i32, MVT::i32);
+        std::tie(Word0, Word1) =
+            DAG.SplitScalar(Lo32, dl, MVT::i16, MVT::i16);
+        std::tie(Word2, Word3) =
+            DAG.SplitScalar(Hi32, dl, MVT::i16, MVT::i16);
+        SplitOutVals.append({Word0, Word1, Word2, Word3});
+      }
+    }
+    OutsPtr = &SplitOuts;
+    OutValsPtr = &SplitOutVals;
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, *DAG.getContext());
-  CCInfo.AnalyzeReturn(Outs, RetCC_X86);
+  CCInfo.AnalyzeReturn(*OutsPtr, RetCC_X86);
 
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
   for (unsigned I = 0, OutsIndex = 0, E = RVLocs.size(); I != E;
@@ -776,7 +844,7 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     if (ShouldDisableCalleeSavedRegister)
       MF.getRegInfo().disableCalleeSavedRegister(VA.getLocReg());
 
-    SDValue ValToCopy = OutVals[OutsIndex];
+    SDValue ValToCopy = (*OutValsPtr)[OutsIndex];
     EVT ValVT = ValToCopy.getValueType();
 
     // Promote values to the appropriate types.
@@ -787,6 +855,10 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     else if (VA.getLocInfo() == CCValAssign::AExt) {
       if (ValVT.isVector() && ValVT.getVectorElementType() == MVT::i1)
         ValToCopy = lowerMasksToReg(ValToCopy, VA.getLocVT(), dl, DAG);
+      else if (Subtarget.is16Bit())
+        // In 16-bit mode, use ZERO_EXTEND instead of ANY_EXTEND to avoid
+        // INSERT_SUBREG sub_8bit which crashes on SI/DI/BP/SP (no sub_8bit).
+        ValToCopy = DAG.getNode(ISD::ZERO_EXTEND, dl, VA.getLocVT(), ValToCopy);
       else
         ValToCopy = DAG.getNode(ISD::ANY_EXTEND, dl, VA.getLocVT(), ValToCopy);
     }
@@ -1119,14 +1191,34 @@ SDValue X86TargetLowering::LowerCallResult(
 
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
   // Assign locations to each value returned by this call.
+  SmallVector<ISD::InputArg, 8> SplitIns;
+  SmallVector<unsigned, 8> IA16PartCounts;
+  const SmallVectorImpl<ISD::InputArg> *InsPtr = &Ins;
+  if (Subtarget.is16Bit()) {
+    for (const ISD::InputArg &In : Ins) {
+      unsigned Parts = In.VT == MVT::i64 ? 4 : In.VT == MVT::i32 ? 2 : 1;
+      IA16PartCounts.push_back(Parts);
+      for (unsigned I = 0; I != Parts; ++I) {
+        ISD::InputArg Part = In;
+        if (Parts != 1) {
+          Part.VT = MVT::i16;
+          Part.ArgVT = EVT(MVT::i16);
+        }
+        SplitIns.push_back(Part);
+      }
+    }
+    InsPtr = &SplitIns;
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
-  CCInfo.AnalyzeCallResult(Ins, RetCC_X86);
+  CCInfo.AnalyzeCallResult(*InsPtr, RetCC_X86);
+
+  SmallVector<SDValue, 8> ResultParts;
 
   // Copy all of the result registers out of their specified physreg.
-  for (unsigned I = 0, InsIndex = 0, E = RVLocs.size(); I != E;
-       ++I, ++InsIndex) {
+  for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
     CCValAssign &VA = RVLocs[I];
     EVT CopyVT = VA.getLocVT();
 
@@ -1202,7 +1294,33 @@ SDValue X86TargetLowering::LowerCallResult(
     if (VA.getLocInfo() == CCValAssign::BCvt)
       Val = DAG.getBitcast(VA.getValVT(), Val);
 
-    InVals.push_back(Val);
+    ResultParts.push_back(Val);
+  }
+
+  if (!Subtarget.is16Bit()) {
+    InVals.append(ResultParts.begin(), ResultParts.end());
+    return Chain;
+  }
+
+  unsigned PartIndex = 0;
+  for (unsigned Parts : IA16PartCounts) {
+    if (Parts == 1) {
+      InVals.push_back(ResultParts[PartIndex++]);
+      continue;
+    }
+    SDValue Lo32 = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+                                ResultParts[PartIndex],
+                                ResultParts[PartIndex + 1]);
+    PartIndex += 2;
+    if (Parts == 2) {
+      InVals.push_back(Lo32);
+      continue;
+    }
+    SDValue Hi32 = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+                                ResultParts[PartIndex],
+                                ResultParts[PartIndex + 1]);
+    PartIndex += 2;
+    InVals.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i64, Lo32, Hi32));
   }
 
   return Chain;
@@ -1701,7 +1819,23 @@ SDValue X86TargetLowering::LowerFormalArguments(
   if (IsWin64)
     CCInfo.AllocateStack(32, Align(8));
 
-  CCInfo.AnalyzeArguments(Ins, CC_X86);
+  // For pascal calling convention, reverse arg order before analysis so that
+  // the last declared arg gets the lowest stack offset (closest to BP),
+  // matching L-to-R push order.
+  if (CallConv == CallingConv::X86_Pascal16) {
+    SmallVector<ISD::InputArg, 16> ReversedIns(Ins.rbegin(), Ins.rend());
+    CCInfo.AnalyzeArguments(ReversedIns, CC_X86);
+    // Reverse ArgLocs back so they correspond to original parameter order.
+    std::reverse(ArgLocs.begin(), ArgLocs.end());
+    // Fix up ValNo to match original ordering.
+    for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I)
+      ArgLocs[I] = CCValAssign::getMem(I, ArgLocs[I].getValVT(),
+                                       ArgLocs[I].getLocMemOffset(),
+                                       ArgLocs[I].getLocVT(),
+                                       ArgLocs[I].getLocInfo());
+  } else {
+    CCInfo.AnalyzeArguments(Ins, CC_X86);
+  }
 
   // In vectorcall calling convention a second pass is required for the HVA
   // types.
@@ -1874,7 +2008,8 @@ SDValue X86TargetLowering::LowerFormalArguments(
   } else if (CallConv == CallingConv::X86_INTR && Ins.size() == 2) {
     // X86 interrupts must pop the error code (and the alignment padding) if
     // present.
-    FuncInfo->setBytesToPopOnReturn(Is64Bit ? 16 : 4);
+    FuncInfo->setBytesToPopOnReturn(
+        Is64Bit ? 16 : (Subtarget.is16Bit() ? 2 : 4));
   } else {
     FuncInfo->setBytesToPopOnReturn(0); // Callee pops nothing.
     // If this is an sret function, the return should pop the hidden pointer.
@@ -2073,6 +2208,10 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (IsNoTrackIndirectCall)
     isTailCall = false;
 
+  // IA-16: no tail call optimization — no TC_RETURN ISel patterns for i16.
+  if (Subtarget.is16Bit())
+    isTailCall = false;
+
   MachineFunction::CallSiteInfo CSInfo;
   if (CallConv == CallingConv::X86_INTR)
     report_fatal_error("X86 interrupts may not be called directly");
@@ -2094,7 +2233,27 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (IsWin64)
     CCInfo.AllocateStack(32, Align(8));
 
-  CCInfo.AnalyzeArguments(Outs, CC_X86);
+  // For pascal calling convention, reverse arg order before analysis so that
+  // args are laid out on the stack matching L-to-R push order.
+  SmallVector<SDValue, 8> PascalOutVals;
+  if (CallConv == CallingConv::X86_Pascal16) {
+    SmallVector<ISD::OutputArg, 16> ReversedOuts(Outs.rbegin(), Outs.rend());
+    PascalOutVals.assign(OutVals.rbegin(), OutVals.rend());
+    CCInfo.AnalyzeArguments(ReversedOuts, CC_X86);
+    // Reverse ArgLocs and fix ValNo to match original arg order.
+    std::reverse(ArgLocs.begin(), ArgLocs.end());
+    for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I)
+      ArgLocs[I] = CCValAssign::getMem(I, ArgLocs[I].getValVT(),
+                                       ArgLocs[I].getLocMemOffset(),
+                                       ArgLocs[I].getLocVT(),
+                                       ArgLocs[I].getLocInfo());
+    // Use the reversed OutVals so that OutVals[I] matches ArgLocs[I].
+    // Actually, since we reversed both and then reversed ArgLocs back,
+    // the original OutVals order now matches. No swap needed.
+    PascalOutVals.clear();
+  } else {
+    CCInfo.AnalyzeArguments(Outs, CC_X86);
+  }
 
   // In vectorcall calling convention a second pass is required for the HVA
   // types.
@@ -2311,7 +2470,9 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         Arg = DAG.getBitcast(MVT::i64, Arg);
         Arg = DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64, Arg);
         Arg = getMOVL(DAG, dl, MVT::v2i64, DAG.getUNDEF(MVT::v2i64), Arg);
-      } else
+      } else if (Subtarget.is16Bit())
+        Arg = DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Arg);
+      else
         Arg = DAG.getNode(ISD::ANY_EXTEND, dl, RegVT, Arg);
       break;
     case CCValAssign::BCvt:
@@ -2627,7 +2788,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // RegMask for calling conventions that disable only return registers (e.g.
   // preserve_most) will be modified later in LowerCallResult.
   bool ShouldDisableArgRegs = shouldDisableArgRegFromCSR(CallConv) || HasNCSR;
-  if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv)) {
+  if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv) ||
+      Subtarget.is16Bit()) {
     const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
 
     // Allocate a new Reg Mask and copy Mask.
@@ -2696,6 +2858,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     auto GA = DAG.getTargetGlobalAddress(ARCFn, dl, PtrVT);
     Ops.insert(Ops.begin() + 1, GA);
     Chain = DAG.getNode(X86ISD::CALL_RVMARKER, dl, NodeTys, Ops);
+  } else if (CallConv == CallingConv::X86_Far16) {
+    Chain = DAG.getNode(X86ISD::FARCALL, dl, NodeTys, Ops);
   } else {
     Chain = DAG.getNode(X86ISD::CALL, dl, NodeTys, Ops);
   }
@@ -3144,5 +3308,9 @@ bool X86::isCalleePop(CallingConv::ID CallingConv,
   case CallingConv::X86_ThisCall:
   case CallingConv::X86_VectorCall:
     return !is64Bit;
+  case CallingConv::X86_Pascal16:
+  case CallingConv::X86_StdCall16:
+  case CallingConv::X86_WatCall:
+    return true;
   }
 }
