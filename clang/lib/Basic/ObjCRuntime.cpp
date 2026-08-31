@@ -76,6 +76,14 @@ bool ObjCRuntime::tryParse(StringRef input) {
     kind = ObjCRuntime::GNUstep;
   } else if (runtimeName == "gcc") {
     kind = ObjCRuntime::GCC;
+  } else if (runtimeName == "teratoma") {
+    // Bootstrap alias for the in-tree libobjc-egg runtime.  Teratoma 1.0
+    // deliberately begins with Clang's established fragile GNU metadata
+    // layout while the dedicated metadata emitter is brought up.  This does
+    // not select, link, or otherwise depend on GCC or libobjc; it selects only
+    // the compatible Clang code-generation path.
+    Version = VersionTuple(1, 0);
+    kind = ObjCRuntime::GCC;
   } else if (runtimeName == "objfw") {
     kind = ObjCRuntime::ObjFW;
     Version = VersionTuple(0, 8);
