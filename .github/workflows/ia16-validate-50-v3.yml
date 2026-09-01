@@ -1,0 +1,204 @@
+name: IA-16 exact branch 50 validation v3
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-validate-50-v3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-exact-branch50-v3
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_SHA: eef5d47914ef9c64222e6c8587efa124ff7bb9b2
+  CANDIDATE_PARENT: 4fe376ee5b2891d521ce8079212966c9fa4808b4
+  BUILD_DIR: /mnt/ia16-branch50-build
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out exact immutable candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-50
+          fetch-depth: 2
+          show-progress: false
+          clean: true
+          persist-credentials: false
+
+      - name: Verify candidate identity and generated-source closure
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_PARENT"
+          diff -u \
+            <(printf '%s\n' \
+              llvm/lib/Target/X86/X86FrameLowering.cpp \
+              llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+              llvm/lib/Target/X86/X86MCInstLower.cpp | sort) \
+            <(git diff-tree --no-commit-id --name-only -r HEAD | sort)
+          test "$(git hash-object llvm/lib/Target/X86/X86ISelLoweringCall.cpp)" = \
+            f861d27d7fe25a4cf119b4f2644909f303a50556
+          test "$(git hash-object llvm/lib/Target/X86/X86FrameLowering.cpp)" = \
+            7f2189941e72279a0d4f0891f8637cd77b436ec1
+          test "$(git hash-object llvm/lib/Target/X86/X86MCInstLower.cpp)" = \
+            530ddf173cdf9610bf80e490e80a8cdc2c10f14b
+          git diff --check HEAD^ HEAD
+          python3 -m py_compile \
+            utils/ia16/apply_far_call_completion.py \
+            utils/ia16/ia16_far_call_rewrite.py \
+            utils/ia16/ia16_far_frame_rewrite.py \
+            utils/ia16/ia16_far_mc_rewrite.py \
+            utils/ia16/tests/test_apply_far_call_completion.py
+          python3 utils/ia16/tests/test_apply_far_call_completion.py -v \
+            2>&1 | tee ia16-v3-codemod.log
+          python3 utils/ia16/apply_far_call_completion.py --check
+          before="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          python3 utils/ia16/apply_far_call_completion.py
+          after="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          test "$before" = "$after"
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=no)"
+
+      - name: Prepare spacious build volume
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          mkdir -p "$BUILD_DIR"
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Configure assertions-enabled X86 toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-v3-configure.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Build compiler, MC, object, and linker tools
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llc llvm-mc llvm-objcopy llvm-objdump llvm-readobj lld FileCheck \
+            2>&1 | tee ia16-v3-build.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Run focused IA-16 regressions
+        shell: bash
+        run: |
+          set -euxo pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/ia16-program-address-space.c \
+            llvm/test/CodeGen/X86/ia16/calling-conv.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
+            llvm/test/CodeGen/X86/ia16/far-pointers.ll \
+            llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            llvm/test/MC/X86/ia16-elf-reloc-widths.s \
+            llvm/test/MC/X86/ia16-elf-segelf-aux.s \
+            llvm/test/MC/X86/ia16-elf-segelf-special-symbols.s \
+            llvm/test/MC/X86/ia16-elf-segelf-local-section.s \
+            lld/test/ELF/ia16-gnu-elf.s \
+            2>&1 | tee ia16-v3-lit.log
+
+      - name: Emit and reparse every code memory model at the 8086 floor
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for model in small medium compact large; do
+            "$BUILD_DIR/bin/clang" \
+              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -O1 -S clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+              -o "ia16-v3-${model}.s"
+            "$BUILD_DIR/bin/llvm-mc" \
+              -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+              "ia16-v3-${model}.s" -o "ia16-v3-${model}.o"
+            "$BUILD_DIR/bin/llvm-objdump" -dr "ia16-v3-${model}.o" \
+              > "ia16-v3-${model}.objdump"
+            "$BUILD_DIR/bin/llvm-readobj" --relocations "ia16-v3-${model}.o" \
+              > "ia16-v3-${model}.readobj"
+            grep -Eq 'lcall|call far' "ia16-v3-${model}.objdump"
+            grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' \
+              "ia16-v3-${model}.objdump"
+            grep -Eq 'R_386_16[[:space:]]+far_external([[:space:]]|$)' \
+              "ia16-v3-${model}.readobj"
+            grep -Eq 'R_386_SUB16[[:space:]]+far_external!([[:space:]]|$)' \
+              "ia16-v3-${model}.readobj"
+            grep -Eq 'R_386_SEG16[[:space:]]+far_external!([[:space:]]|$)' \
+              "ia16-v3-${model}.readobj"
+          done
+
+      - name: Write concise outcome
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          {
+            printf 'candidate=%s\n' "$CANDIDATE_SHA"
+            printf 'job_status=%s\n' '${{ job.status }}'
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'build_log_present=%s\n' "$([ -f ia16-v3-build.log ] && echo yes || echo no)"
+            if [ -f ia16-v3-build.log ]; then
+              printf '\nfirst_diagnostics:\n'
+              grep -nE 'FAILED:|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed' \
+                ia16-v3-build.log | head -n 100 || true
+            fi
+            if [ -f ia16-v3-lit.log ]; then
+              printf '\nfirst_test_diagnostics:\n'
+              grep -nE 'FAIL:|Failed Tests|error:' ia16-v3-lit.log | head -n 100 || true
+            fi
+          } > ia16-v3-outcome.txt
+          cat ia16-v3-outcome.txt
+
+      - name: Upload exact-SHA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch50-v3-${{ github.run_id }}
+          path: |
+            ia16-v3-outcome.txt
+            ia16-v3-codemod.log
+            ia16-v3-configure.log
+            ia16-v3-build.log
+            ia16-v3-lit.log
+            ia16-v3-*.s
+            ia16-v3-*.o
+            ia16-v3-*.objdump
+            ia16-v3-*.readobj
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
