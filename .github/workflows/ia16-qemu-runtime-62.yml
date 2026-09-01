@@ -1,0 +1,393 @@
+name: IA-16 QEMU real-mode runtime on branch 61
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-qemu-runtime-62.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-qemu-runtime-62
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-61
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-60
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-62
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-qemu-runtime-62
+  BUILD_DIR: /mnt/ia16-qemu62-build
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out OMF-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-61
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify success-alias identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-qemu62-source.txt
+
+      - name: Install QEMU
+        id: qemu
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-system-x86
+          qemu-system-i386 --version | tee ia16-qemu62-version.txt
+
+      - name: Configure assertions-enabled compiler and linker
+        id: configure
+        if: steps.qemu.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-qemu62-configure.log
+
+      - name: Build exact compiler linker and object tools
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj lld FileCheck \
+            2>&1 | tee ia16-qemu62-build.log
+
+      - name: Generate real-mode near and far call image
+        id: image
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-qemu62
+          cat > ia16-qemu62/boot.s <<'EOF'
+          .code16
+          .section .boot,"ax",@progbits
+          .globl _start
+          _start:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            movb %dl, boot_drive
+            sti
+
+            xorw %ax, %ax
+            movb $0x02, %ah
+            movb $31, %al
+            xorw %cx, %cx
+            movb $2, %cl
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            xorw %bx, %bx
+            movw $0x7e00, %bx
+            int $0x13
+            jc disk_error
+            ljmp $0x0000, $stage2_entry
+
+          disk_error:
+            movb $'D', %al
+            outb %al, $0xe9
+          halt:
+            cli
+            hlt
+            jmp halt
+
+          boot_drive:
+            .byte 0
+            .org 510
+            .word 0xaa55
+
+          .section .text.start,"ax",@progbits
+          .globl stage2_entry
+          stage2_entry:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            sti
+            callw stage2_main
+            jmp halt
+
+          .text
+          .globl debug_putc
+          debug_putc:
+            pushw %bp
+            movw %sp, %bp
+            movw 4(%bp), %ax
+            outb %al, $0xe9
+            popw %bp
+            retw
+          EOF
+
+          cat > ia16-qemu62/runtime.c <<'EOF'
+          typedef int (__far *far_function_pointer)(int);
+
+          extern void debug_putc(int value);
+
+          static void debug_puts(const char *text) {
+            while (*text)
+              debug_putc((unsigned char)*text++);
+          }
+
+          static int near_add(int value) __attribute__((noinline));
+          static int near_add(int value) { return value + 1; }
+
+          int far_add(int value)
+              __attribute__((address_space(6), section(".fartext"), noinline));
+          int far_add(int value) { return value + 10; }
+
+          static far_function_pointer volatile far_slot = far_add;
+
+          int stage2_main(void) {
+            int near_value = near_add(1);
+            int direct_far = far_add(2);
+            far_function_pointer indirect = far_slot;
+            int indirect_far = indirect(3);
+
+            if (near_value != 2 || direct_far != 12 || indirect_far != 13) {
+              debug_puts("IA16-RUNTIME-FAIL\n");
+              return 1;
+            }
+
+            debug_puts("IA16-RUNTIME-PASS\n");
+            return 0;
+          }
+          EOF
+
+          cat > ia16-qemu62/runtime.ld <<'EOF'
+          ENTRY(_start)
+          SECTIONS {
+            . = 0x7c00;
+            .boot : { KEEP(*(.boot)) }
+
+            . = 0x7e00;
+            .text : { KEEP(*(.text.start)) *(.text) *(.text.*) }
+            .text! 0x7e00 : { *(.text!) *(.text.*!) }
+            .text& 0x7e00 : { *(.text&) *(.text.*&) }
+
+            . = 0x9000;
+            .fartext : { *(.fartext) *(.fartext.*) }
+            .fartext! 0x9000 : { *(.fartext!) *(.fartext.*!) }
+            .fartext& 0x9000 : { *(.fartext&) *(.fartext.*&) }
+
+            . = 0x9200;
+            .rodata : { *(.rodata) *(.rodata.*) }
+            .data : { *(.data) *(.data.*) }
+            .bss : { *(.bss) *(.bss.*) *(COMMON) }
+            /DISCARD/ : { *(.comment) *(.note*) }
+          }
+          EOF
+
+          "$BUILD_DIR/bin/llvm-mc" \
+            -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+            ia16-qemu62/boot.s -o ia16-qemu62/boot.o
+          "$BUILD_DIR/bin/clang" \
+            -target ia16-none-elf -mcpu=8086 -mmemory-model=small \
+            -ffreestanding -fno-builtin -fno-stack-protector -O1 \
+            -c ia16-qemu62/runtime.c -o ia16-qemu62/runtime.o
+
+          "$BUILD_DIR/bin/llvm-readobj" --file-headers --sections --symbols --relocations \
+            ia16-qemu62/runtime.o > ia16-qemu62/runtime.readobj
+          grep -Eq 'R_386_16[[:space:]]+far_add([[:space:]]|$)' \
+            ia16-qemu62/runtime.readobj
+          grep -Eq 'R_386_SUB16[[:space:]]+far_add!([[:space:]]|$)' \
+            ia16-qemu62/runtime.readobj
+          grep -Eq 'R_386_SEG16[[:space:]]+far_add!([[:space:]]|$)' \
+            ia16-qemu62/runtime.readobj
+
+          "$BUILD_DIR/bin/ld.lld" -m elf_ia16 \
+            -T ia16-qemu62/runtime.ld \
+            ia16-qemu62/boot.o ia16-qemu62/runtime.o \
+            -o ia16-qemu62/runtime.elf
+          "$BUILD_DIR/bin/llvm-objcopy" -O binary \
+            ia16-qemu62/runtime.elf ia16-qemu62/runtime.img
+          image_bytes="$(stat -c %s ia16-qemu62/runtime.img)"
+          test "$image_bytes" -le 16384
+          truncate -s 16384 ia16-qemu62/runtime.img
+          od -An -v -t x1 -j 510 -N 2 ia16-qemu62/runtime.img \
+            | tr -d ' \n' | grep -qx '55aa'
+          "$BUILD_DIR/bin/llvm-objdump" -dr ia16-qemu62/runtime.elf \
+            > ia16-qemu62/runtime.objdump
+          grep -Eq 'lcall|call far' ia16-qemu62/runtime.objdump
+          grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' ia16-qemu62/runtime.objdump
+          printf 'image_bytes_before_padding=%s\n' "$image_bytes" \
+            | tee ia16-qemu62/image-metadata.txt
+          sha256sum ia16-qemu62/runtime.img ia16-qemu62/runtime.elf \
+            | tee ia16-qemu62/image-sha256.txt
+
+      - name: Execute image under QEMU
+        id: execute
+        if: steps.image.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          set +e
+          timeout 20s qemu-system-i386 \
+            -machine pc \
+            -cpu 486 \
+            -m 16M \
+            -display none \
+            -serial none \
+            -monitor none \
+            -no-reboot \
+            -no-shutdown \
+            -drive file=ia16-qemu62/runtime.img,format=raw,if=ide \
+            -debugcon file:ia16-qemu62/debugcon.txt \
+            -global isa-debugcon.iobase=0xe9 \
+            > ia16-qemu62/qemu.stdout 2> ia16-qemu62/qemu.stderr
+          qemu_status=$?
+          set -e
+          test "$qemu_status" -eq 124 -o "$qemu_status" -eq 0
+          cat ia16-qemu62/debugcon.txt
+          grep -Fxq 'IA16-RUNTIME-PASS' ia16-qemu62/debugcon.txt
+          ! grep -Fq 'IA16-RUNTIME-FAIL' ia16-qemu62/debugcon.txt
+          printf 'qemu_exit_status=%s\n' "$qemu_status" \
+            | tee ia16-qemu62/qemu-status.txt
+
+      - name: Write and publish runtime result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          QEMU: ${{ steps.qemu.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse HEAD)"
+            printf 'identity=%s\nqemu=%s\nconfigure=%s\nbuild=%s\n' \
+              "$IDENTITY" "$QEMU" "$CONFIGURE" "$BUILD"
+            printf 'image=%s\nexecute=%s\nrun_id=%s\n' \
+              "$IMAGE" "$EXECUTE" "$GITHUB_RUN_ID"
+            [ -f ia16-qemu62-version.txt ] && cat ia16-qemu62-version.txt
+            [ -f ia16-qemu62/debugcon.txt ] && {
+              printf '\n[debugcon]\n'
+              cat ia16-qemu62/debugcon.txt
+            }
+            for log in ia16-qemu62-build.log ia16-qemu62/qemu.stderr; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback|qemu-system' \
+                  "$log" | head -n 200 || true
+              fi
+            done
+          } > ia16-qemu62-status.txt
+          cat ia16-qemu62-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-qemu62-status.txt diagnostics/ia16/qemu-runtime-62-status.txt
+          git add diagnostics/ia16/qemu-runtime-62-status.txt
+          git commit -m "ci(ia16): record QEMU runtime result $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish runtime-success source alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.qemu.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.image.outcome == 'success' &&
+          steps.execute.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload executable evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-qemu-runtime-62-${{ github.run_id }}
+          path: |
+            ia16-qemu62-source.txt
+            ia16-qemu62-version.txt
+            ia16-qemu62-configure.log
+            ia16-qemu62-build.log
+            ia16-qemu62-status.txt
+            ia16-qemu62/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce runtime gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          QEMU: ${{ steps.qemu.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$QEMU" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$IMAGE" = success
+          test "$EXECUTE" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
