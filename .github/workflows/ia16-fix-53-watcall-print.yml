@@ -1,0 +1,89 @@
+name: IA-16 apply Watcom type-printing repair
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-53-watcall-print
+    paths:
+      - '.github/workflows/ia16-fix-53-watcall-print.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out branch 53
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-53
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exact Watcom printer and debug-info repairs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = f241eb731f1832e2af64af82989c834317f3cd50
+          python3 - <<'PY'
+          from pathlib import Path
+
+          printer = Path('clang/lib/AST/TypePrinter.cpp')
+          text = printer.read_text(encoding='utf-8')
+          old = '  case attr::Pascal: OS << "pascal"; break;\n'
+          new = old + '  case attr::WatCall: OS << "watcall"; break;\n'
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one TypePrinter anchor, found {text.count(old)}')
+          printer.write_text(text.replace(old, new), encoding='utf-8')
+
+          debug = Path('clang/lib/CodeGen/CGDebugInfo.cpp')
+          text = debug.read_text(encoding='utf-8')
+          old = ('  case CC_X86Pascal:\n'
+                 '    return llvm::dwarf::DW_CC_BORLAND_pascal;\n')
+          new = (old +
+                 '  case CC_X86WatCall:\n'
+                 '    // DWARF has no standardized Watcom register convention code.\n'
+                 '    return 0;\n')
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one CGDebugInfo anchor, found {text.count(old)}')
+          debug.write_text(text.replace(old, new), encoding='utf-8')
+          PY
+
+          cat > clang/test/AST/ia16-watcall-print.cpp <<'EOF'
+          // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -std=c++17 \
+          // RUN:   -ast-print %s | FileCheck %s
+
+          using Fn = int __attribute__((watcall)) (int, int);
+          Fn *pointer;
+
+          // CHECK: using Fn = int (int, int) __attribute__((watcall));
+          // CHECK-NOT: __attribute__(())
+          EOF
+
+          git diff --check
+          diff -u \
+            <(printf '%s\n' \
+              clang/lib/AST/TypePrinter.cpp \
+              clang/lib/CodeGen/CGDebugInfo.cpp \
+              clang/test/AST/ia16-watcall-print.cpp | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          grep -F 'case attr::WatCall: OS << "watcall"; break;' \
+            clang/lib/AST/TypePrinter.cpp
+          grep -F 'case CC_X86WatCall:' clang/lib/CodeGen/CGDebugInfo.cpp
+          grep -F 'CHECK-NOT: __attribute__(())' \
+            clang/test/AST/ia16-watcall-print.cpp
+
+      - name: Commit branch-53 repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add clang/lib/AST/TypePrinter.cpp \
+            clang/lib/CodeGen/CGDebugInfo.cpp \
+            clang/test/AST/ia16-watcall-print.cpp
+          git commit -m 'fix(ia16): complete Watcom type presentation [skip ci]'
+          git push origin HEAD:feature/ia16-dogfood-unblock-53
