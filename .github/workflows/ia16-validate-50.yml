@@ -1,9 +1,9 @@
-name: IA-16 validate branch 50 on temporary self-hosted runner
+name: IA-16 validate exact branch 50 on hosted runner
 
 on:
   push:
     branches:
-      - automation/ia16-self-hosted-validate-50
+      - automation/ia16-hosted-validate-50-20260901
     paths:
       - '.github/workflows/ia16-validate-50.yml'
   workflow_dispatch:
@@ -12,17 +12,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: ia16-self-hosted-validate-materialized-50
+  group: ia16-hosted-validate-materialized-50
   cancel-in-progress: false
 
 jobs:
   validate:
     if: github.repository == 'ChickenParts/llvm'
-    runs-on: [self-hosted, linux, x64, ia16-builder]
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
 
     steps:
-      - name: Verify runner prerequisites
+      - name: Verify hosted runner prerequisites
         shell: bash
         run: |
           set -euxo pipefail
@@ -163,7 +163,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ia16-branch50-self-hosted-${{ github.run_id }}
+          name: ia16-branch50-hosted-${{ github.run_id }}
           path: |
             changed.actual
             changed.expected
@@ -178,7 +178,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Clean persistent runner workspace
+      - name: Clean workspace
         if: always()
         shell: bash
         run: |
