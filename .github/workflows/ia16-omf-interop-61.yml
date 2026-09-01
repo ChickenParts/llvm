@@ -1,0 +1,495 @@
+name: IA-16 OMF interoperability on branch 60
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-omf-interop-61.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-omf-interop-61
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-60
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-59
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-61
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-omf-interop-61
+  LLVM_BUILD_DIR: /mnt/ia16-omf61-llvm
+  JWLINK_DIR: /mnt/ia16-omf61-jwlink
+  JWASM_DIR: /mnt/ia16-omf61-jwasm
+
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out GNU-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-60
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify success-alias identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-omf61-source.txt
+
+      - name: Install foreign-tool build prerequisites
+        id: prerequisites
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential make dos2unix
+
+      - name: Acquire and build JWlink and JWasm
+        id: foreign_tools
+        if: steps.prerequisites.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$JWLINK_DIR" "$JWASM_DIR"
+          git clone --depth 1 https://github.com/Baron-von-Riedesel/JWlink.git "$JWLINK_DIR"
+          git clone --depth 1 https://github.com/Baron-von-Riedesel/JWasm.git "$JWASM_DIR"
+          git -C "$JWLINK_DIR" rev-parse HEAD | tee ia16-omf61-jwlink-sha.txt
+          git -C "$JWASM_DIR" rev-parse HEAD | tee ia16-omf61-jwasm-sha.txt
+
+          build_unix_makefile() {
+            local dir="$1"
+            if [ -f "$dir/GccUnix.mak" ]; then
+              make -C "$dir" -f GccUnix.mak -j4
+            elif [ -f "$dir/gccUnix.mak" ]; then
+              make -C "$dir" -f gccUnix.mak -j4
+            elif [ -f "$dir/Makefile" ]; then
+              make -C "$dir" -j4
+            else
+              echo "no supported Unix makefile in $dir" >&2
+              find "$dir" -maxdepth 2 -type f -iname '*make*' -print >&2
+              return 1
+            fi
+          }
+          build_unix_makefile "$JWLINK_DIR" 2>&1 | tee ia16-omf61-jwlink-build.log
+          build_unix_makefile "$JWASM_DIR" 2>&1 | tee ia16-omf61-jwasm-build.log
+
+          find_tool() {
+            local dir="$1" pattern="$2"
+            find "$dir" -type f -perm -111 -iname "$pattern" -print | sort | head -n 1
+          }
+          jwlink="$(find_tool "$JWLINK_DIR" 'jwlink*')"
+          jwasm="$(find_tool "$JWASM_DIR" 'jwasm*')"
+          test -n "$jwlink" -a -x "$jwlink"
+          test -n "$jwasm" -a -x "$jwasm"
+          printf '%s\n' "$jwlink" | tee ia16-omf61-jwlink-path.txt
+          printf '%s\n' "$jwasm" | tee ia16-omf61-jwasm-path.txt
+          "$jwlink" 2>&1 | head -n 20 | tee ia16-omf61-jwlink-version.txt || true
+          "$jwasm" -? 2>&1 | head -n 40 | tee ia16-omf61-jwasm-version.txt || true
+
+      - name: Configure assertions-enabled LLVM tools
+        id: llvm_configure
+        if: steps.foreign_tools.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$LLVM_BUILD_DIR"
+          cmake -S llvm -B "$LLVM_BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-omf61-llvm-configure.log
+
+      - name: Build LLVM OMF producer consumer and test tools
+        id: llvm_build
+        if: steps.llvm_configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$LLVM_BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-readelf \
+            lld FileCheck yaml2obj split-file not \
+            2>&1 | tee ia16-omf61-llvm-build.log
+
+      - name: Run in-tree OMF contracts
+        id: contracts
+        if: steps.llvm_build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          tests=()
+          while IFS= read -r file; do tests+=("$file"); done < <(
+            find lld/test/ELF -maxdepth 1 -type f -iname '*ia16*omf*' -print | sort
+          )
+          while IFS= read -r file; do tests+=("$file"); done < <(
+            find llvm/test -type f \( -iname '*ia16*omf*' -o -iname '*omf*ia16*' \) -print | sort
+          )
+          test "${#tests[@]}" -gt 0
+          "$LLVM_BUILD_DIR/bin/llvm-lit" -sv "${tests[@]}" \
+            2>&1 | tee ia16-omf61-contracts.log
+
+      - name: Detect and verify the Clang OMF driver spelling
+        id: detect_omf
+        if: steps.contracts.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-omf61
+          cat > ia16-omf61/probe.c <<'EOF'
+          int probe(void) { return 0x1234; }
+          EOF
+          : > ia16-omf61/accepted-flags.txt
+          try_flag() {
+            local label="$1"
+            shift
+            local out="ia16-omf61/probe-${label}.obj"
+            if "$LLVM_BUILD_DIR/bin/clang" \
+                -target ia16-none-elf -mcpu=8086 -mmemory-model=small \
+                -ffreestanding -fno-builtin -O1 "$@" \
+                -c ia16-omf61/probe.c -o "$out" \
+                > "ia16-omf61/probe-${label}.log" 2>&1; then
+              if "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --sections "$out" \
+                  > "ia16-omf61/probe-${label}.readobj" 2>&1 &&
+                 grep -Eiq 'OMF|Object Module Format' \
+                   "ia16-omf61/probe-${label}.readobj"; then
+                printf '%s\t%s\n' "$label" "$*" >> ia16-omf61/accepted-flags.txt
+              fi
+            fi
+          }
+          try_flag fomf -fomf
+          try_flag mobject -mobject-format=omf
+          test -s ia16-omf61/accepted-flags.txt
+          head -n 1 ia16-omf61/accepted-flags.txt | cut -f2- \
+            > ia16-omf61/selected-flag.txt
+          grep -Eq '^-fomf$|^-mobject-format=omf$' ia16-omf61/selected-flag.txt
+          cat ia16-omf61/accepted-flags.txt
+
+      - name: Generate compiler and JWasm near/far objects
+        id: fixtures
+        if: steps.detect_omf.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          omf_flag="$(cat ia16-omf61/selected-flag.txt)"
+          jwasm="$(cat ia16-omf61-jwasm-path.txt)"
+
+          cat > ia16-omf61/compiler.c <<'EOF'
+          int compiler_near(void) __asm__("COMPILER_NEAR")
+              __attribute__((address_space(5), noinline));
+          int compiler_far(void) __asm__("COMPILER_FAR")
+              __attribute__((address_space(6), noinline));
+          extern int foreign_near(void) __asm__("FOREIGN_NEAR")
+              __attribute__((address_space(5)));
+          extern int foreign_far(void) __asm__("FOREIGN_FAR")
+              __attribute__((address_space(6)));
+          int call_foreign_near(void) __asm__("CALL_FOREIGN_NEAR");
+          int call_foreign_far(void) __asm__("CALL_FOREIGN_FAR");
+          int compiler_near(void) { return 0x1234; }
+          int compiler_far(void) { return 0x5678; }
+          int call_foreign_near(void) { return foreign_near(); }
+          int call_foreign_far(void) { return foreign_far(); }
+          EOF
+
+          cat > ia16-omf61/foreign.asm <<'EOF'
+          .8086
+          _TEXT SEGMENT WORD PUBLIC 'CODE'
+          ASSUME CS:_TEXT
+          PUBLIC FOREIGN_NEAR
+          FOREIGN_NEAR:
+            mov ax, 1357h
+            ret
+          _TEXT ENDS
+
+          FARTEXT SEGMENT PARA PUBLIC 'CODE'
+          ASSUME CS:FARTEXT
+          PUBLIC FOREIGN_FAR
+          FOREIGN_FAR:
+            mov ax, 2468h
+            retf
+          FARTEXT ENDS
+          END
+          EOF
+
+          cat > ia16-omf61/entry.asm <<'EOF'
+          .8086
+          _TEXT SEGMENT WORD PUBLIC 'CODE'
+          ASSUME CS:_TEXT
+          EXTRN COMPILER_NEAR:NEAR
+          EXTRN COMPILER_FAR:FAR
+          EXTRN CALL_FOREIGN_NEAR:NEAR
+          EXTRN CALL_FOREIGN_FAR:NEAR
+          PUBLIC ENTRY
+          ENTRY:
+            call COMPILER_NEAR
+            call far ptr COMPILER_FAR
+            call CALL_FOREIGN_NEAR
+            call CALL_FOREIGN_FAR
+            mov ax, 4c00h
+            int 21h
+          _TEXT ENDS
+          END ENTRY
+          EOF
+
+          for model in tiny small medium compact large; do
+            "$LLVM_BUILD_DIR/bin/clang" \
+              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -ffreestanding -fno-builtin -O1 "$omf_flag" \
+              -c ia16-omf61/compiler.c -o "ia16-omf61/compiler-${model}.obj"
+            "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --sections --symbols --relocations \
+              "ia16-omf61/compiler-${model}.obj" \
+              > "ia16-omf61/compiler-${model}.readobj"
+            grep -Eiq 'OMF|Object Module Format' \
+              "ia16-omf61/compiler-${model}.readobj"
+            grep -Eq 'COMPILER_NEAR|_COMPILER_NEAR' \
+              "ia16-omf61/compiler-${model}.readobj"
+            grep -Eq 'COMPILER_FAR|_COMPILER_FAR' \
+              "ia16-omf61/compiler-${model}.readobj"
+          done
+
+          "$jwasm" -q -Foia16-omf61/foreign.obj ia16-omf61/foreign.asm \
+            2>&1 | tee ia16-omf61/jwasm-foreign.log
+          "$jwasm" -q -Foia16-omf61/entry.obj ia16-omf61/entry.asm \
+            2>&1 | tee ia16-omf61/jwasm-entry.log
+          test -s ia16-omf61/foreign.obj
+          test -s ia16-omf61/entry.obj
+          "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --sections --symbols --relocations \
+            ia16-omf61/foreign.obj > ia16-omf61/foreign.llvm-readobj
+          "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --sections --symbols --relocations \
+            ia16-omf61/entry.obj > ia16-omf61/entry.llvm-readobj
+          grep -Eiq 'OMF|Object Module Format' ia16-omf61/foreign.llvm-readobj
+          grep -Eq 'FOREIGN_NEAR' ia16-omf61/foreign.llvm-readobj
+          grep -Eq 'FOREIGN_FAR' ia16-omf61/foreign.llvm-readobj
+
+      - name: Link mixed OMF objects with LLD
+        id: lld_links
+        if: steps.fixtures.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for model in tiny small medium compact large; do
+            "$LLVM_BUILD_DIR/bin/ld.lld" -m elf_ia16 --oformat mz -e ENTRY \
+              ia16-omf61/entry.obj \
+              "ia16-omf61/compiler-${model}.obj" \
+              ia16-omf61/foreign.obj \
+              -o "ia16-omf61/mixed-${model}-lld.exe"
+            od -An -v -t x1 -N 2 "ia16-omf61/mixed-${model}-lld.exe" \
+              | tr -d ' \n' | grep -qx '4d5a'
+            "$LLVM_BUILD_DIR/bin/llvm-objdump" -D \
+              "ia16-omf61/mixed-${model}-lld.exe" \
+              > "ia16-omf61/mixed-${model}-lld.objdump" || true
+          done
+
+      - name: Link mixed OMF objects with JWlink
+        id: jwlink_links
+        if: steps.fixtures.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          jwlink="$(cat ia16-omf61-jwlink-path.txt)"
+          for model in tiny small medium compact large; do
+            rsp="ia16-omf61/mixed-${model}.lnk"
+            cat > "$rsp" <<EOF
+          system dos
+          option quiet
+          option map=ia16-omf61/mixed-${model}-jwlink.map
+          option start=ENTRY
+          name ia16-omf61/mixed-${model}-jwlink.exe
+          file ia16-omf61/entry.obj
+          file ia16-omf61/compiler-${model}.obj
+          file ia16-omf61/foreign.obj
+          EOF
+            "$jwlink" "@$rsp" \
+              > "ia16-omf61/mixed-${model}-jwlink.log" 2>&1
+            test -s "ia16-omf61/mixed-${model}-jwlink.exe"
+            od -An -v -t x1 -N 2 "ia16-omf61/mixed-${model}-jwlink.exe" \
+              | tr -d ' \n' | grep -qx '4d5a'
+            grep -Eq 'COMPILER_NEAR|_COMPILER_NEAR' \
+              "ia16-omf61/mixed-${model}-jwlink.map"
+            grep -Eq 'COMPILER_FAR|_COMPILER_FAR' \
+              "ia16-omf61/mixed-${model}-jwlink.map"
+            grep -Eq 'FOREIGN_NEAR' "ia16-omf61/mixed-${model}-jwlink.map"
+            grep -Eq 'FOREIGN_FAR' "ia16-omf61/mixed-${model}-jwlink.map"
+          done
+
+      - name: Verify LLVM OMF copy and archive paths
+        id: llvm_object_tools
+        if: steps.fixtures.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for object in ia16-omf61/compiler-*.obj ia16-omf61/foreign.obj ia16-omf61/entry.obj; do
+            stem="${object%.*}"
+            "$LLVM_BUILD_DIR/bin/llvm-objcopy" "$object" "${stem}-copy.obj"
+            "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --sections --symbols --relocations \
+              "${stem}-copy.obj" > "${stem}-copy.readobj"
+            grep -Eiq 'OMF|Object Module Format' "${stem}-copy.readobj"
+          done
+
+      - name: Write and publish exact OMF result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          FOREIGN_TOOLS: ${{ steps.foreign_tools.outcome }}
+          LLVM_CONFIGURE: ${{ steps.llvm_configure.outcome }}
+          LLVM_BUILD: ${{ steps.llvm_build.outcome }}
+          CONTRACTS: ${{ steps.contracts.outcome }}
+          DETECT_OMF: ${{ steps.detect_omf.outcome }}
+          FIXTURES: ${{ steps.fixtures.outcome }}
+          LLD_LINKS: ${{ steps.lld_links.outcome }}
+          JWLINK_LINKS: ${{ steps.jwlink_links.outcome }}
+          LLVM_OBJECT_TOOLS: ${{ steps.llvm_object_tools.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse HEAD)"
+            printf 'identity=%s\nprerequisites=%s\nforeign_tools=%s\n' \
+              "$IDENTITY" "$PREREQUISITES" "$FOREIGN_TOOLS"
+            printf 'llvm_configure=%s\nllvm_build=%s\ncontracts=%s\n' \
+              "$LLVM_CONFIGURE" "$LLVM_BUILD" "$CONTRACTS"
+            printf 'detect_omf=%s\nfixtures=%s\nlld_links=%s\n' \
+              "$DETECT_OMF" "$FIXTURES" "$LLD_LINKS"
+            printf 'jwlink_links=%s\nllvm_object_tools=%s\nrun_id=%s\n' \
+              "$JWLINK_LINKS" "$LLVM_OBJECT_TOOLS" "$GITHUB_RUN_ID"
+            [ -f ia16-omf61-jwlink-sha.txt ] && \
+              printf 'jwlink_sha=%s\n' "$(cat ia16-omf61-jwlink-sha.txt)"
+            [ -f ia16-omf61-jwasm-sha.txt ] && \
+              printf 'jwasm_sha=%s\n' "$(cat ia16-omf61-jwasm-sha.txt)"
+            [ -f ia16-omf61/selected-flag.txt ] && \
+              printf 'clang_omf_flag=%s\n' "$(cat ia16-omf61/selected-flag.txt)"
+            for log in ia16-omf61-jwlink-build.log ia16-omf61-jwasm-build.log \
+                       ia16-omf61-llvm-build.log ia16-omf61-contracts.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|make(\[[0-9]+\])?: \*\*\*|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 200 || true
+              fi
+            done
+          } > ia16-omf61-status.txt
+          cat ia16-omf61-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-omf61-status.txt diagnostics/ia16/omf-interop-61-status.txt
+          git add diagnostics/ia16/omf-interop-61-status.txt
+          git commit -m "ci(ia16): record branch-60 OMF interop $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish OMF-interoperable source alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.prerequisites.outcome == 'success' &&
+          steps.foreign_tools.outcome == 'success' &&
+          steps.llvm_configure.outcome == 'success' &&
+          steps.llvm_build.outcome == 'success' &&
+          steps.contracts.outcome == 'success' &&
+          steps.detect_omf.outcome == 'success' &&
+          steps.fixtures.outcome == 'success' &&
+          steps.lld_links.outcome == 'success' &&
+          steps.jwlink_links.outcome == 'success' &&
+          steps.llvm_object_tools.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload complete OMF evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-omf-interop-61-${{ github.run_id }}
+          path: |
+            ia16-omf61-source.txt
+            ia16-omf61-jwlink-sha.txt
+            ia16-omf61-jwasm-sha.txt
+            ia16-omf61-jwlink-path.txt
+            ia16-omf61-jwasm-path.txt
+            ia16-omf61-jwlink-version.txt
+            ia16-omf61-jwasm-version.txt
+            ia16-omf61-jwlink-build.log
+            ia16-omf61-jwasm-build.log
+            ia16-omf61-llvm-configure.log
+            ia16-omf61-llvm-build.log
+            ia16-omf61-contracts.log
+            ia16-omf61-status.txt
+            ia16-omf61/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce exact OMF gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          FOREIGN_TOOLS: ${{ steps.foreign_tools.outcome }}
+          LLVM_CONFIGURE: ${{ steps.llvm_configure.outcome }}
+          LLVM_BUILD: ${{ steps.llvm_build.outcome }}
+          CONTRACTS: ${{ steps.contracts.outcome }}
+          DETECT_OMF: ${{ steps.detect_omf.outcome }}
+          FIXTURES: ${{ steps.fixtures.outcome }}
+          LLD_LINKS: ${{ steps.lld_links.outcome }}
+          JWLINK_LINKS: ${{ steps.jwlink_links.outcome }}
+          LLVM_OBJECT_TOOLS: ${{ steps.llvm_object_tools.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$PREREQUISITES" = success
+          test "$FOREIGN_TOOLS" = success
+          test "$LLVM_CONFIGURE" = success
+          test "$LLVM_BUILD" = success
+          test "$CONTRACTS" = success
+          test "$DETECT_OMF" = success
+          test "$FIXTURES" = success
+          test "$LLD_LINKS" = success
+          test "$JWLINK_LINKS" = success
+          test "$LLVM_OBJECT_TOOLS" = success
+
+      - name: Clean build volumes
+        if: always()
+        shell: bash
+        run: rm -rf "$LLVM_BUILD_DIR" "$JWLINK_DIR" "$JWASM_DIR"
