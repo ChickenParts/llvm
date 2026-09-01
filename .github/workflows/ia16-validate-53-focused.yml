@@ -1,0 +1,335 @@
+name: IA-16 branch 53 focused release validation
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-validate-53-focused.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-branch53-focused-validation
+  cancel-in-progress: false
+
+env:
+  BASE50_SHA: eef5d47914ef9c64222e6c8587efa124ff7bb9b2
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-53
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-54
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-branch53-focused
+  BUILD_DIR: /mnt/ia16-branch53-focused-build
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out branch 53
+        id: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-53
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify successor identity and source hygiene
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git merge-base --is-ancestor "$BASE50_SHA" HEAD
+          test "$(git rev-parse HEAD^)" = "$BASE50_SHA"
+          git diff --check HEAD^ HEAD
+          diff -u \
+            <(printf '%s\n' \
+              lld/ELF/Arch/IA16.cpp \
+              lld/ELF/Config.h \
+              lld/ELF/Writer.cpp \
+              lld/test/ELF/Inputs/ia16-dgroup.ld \
+              lld/test/ELF/ia16-dgroup.s | sort) \
+            <(git diff-tree --no-commit-id --name-only -r HEAD | sort)
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'source_sha=%s\n' "$(git rev-parse HEAD)" | tee source-identity.txt
+          printf 'source_parent=%s\n' "$(git rev-parse HEAD^)" | tee -a source-identity.txt
+
+      - name: Verify far-call codemod closure
+        id: codemod
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m py_compile \
+            utils/ia16/apply_far_call_completion.py \
+            utils/ia16/ia16_far_call_rewrite.py \
+            utils/ia16/ia16_far_frame_rewrite.py \
+            utils/ia16/ia16_far_mc_rewrite.py \
+            utils/ia16/tests/test_apply_far_call_completion.py
+          python3 utils/ia16/tests/test_apply_far_call_completion.py -v \
+            2>&1 | tee ia16-53-codemod.log
+          python3 utils/ia16/apply_far_call_completion.py --check
+          before="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          python3 utils/ia16/apply_far_call_completion.py
+          after="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          test "$before" = "$after"
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=no)"
+
+      - name: Configure assertions-enabled X86 toolchain
+        id: configure
+        if: steps.identity.outcome == 'success' && steps.codemod.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          mkdir -p "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-53-configure.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Build compiler, MC, object, and linker tools
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llc llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-readelf lld FileCheck \
+            2>&1 | tee ia16-53-build.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Run focused far-call, SEGELF, and DGROUP regressions
+        id: focused
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/Driver/ia16-program-address-space.c \
+            llvm/test/CodeGen/X86/ia16/calling-conv.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
+            llvm/test/CodeGen/X86/ia16/far-pointers.ll \
+            llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            llvm/test/MC/X86/ia16-elf-reloc-widths.s \
+            llvm/test/MC/X86/ia16-elf-segelf-aux.s \
+            llvm/test/MC/X86/ia16-elf-segelf-special-symbols.s \
+            llvm/test/MC/X86/ia16-elf-segelf-local-section.s \
+            lld/test/ELF/ia16-dgroup.s \
+            lld/test/ELF/ia16-gnu-elf.s \
+            lld/test/ELF/ia16-format-limits.test \
+            2>&1 | tee ia16-53-focused-lit.log
+
+      - name: Run broad IA-16 in-tree regressions
+        id: broad
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          tests=(
+            llvm/test/CodeGen/X86/ia16
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c
+            clang/test/CodeGen/X86/ia16-stack-address-space.c
+            clang/test/CodeGen/X86/ia16-target-abi.c
+            clang/test/Driver/ia16-memory-model.c
+            clang/test/Driver/ia16-program-address-space.c
+            clang/test/Driver/ia16-datalayout-backend.c
+            clang/test/Preprocessor/init-ia16-atomics.c
+            clang/test/Preprocessor/init-ia16-retro.c
+          )
+          while IFS= read -r file; do tests+=("$file"); done < <(
+            find llvm/test/MC/X86 -maxdepth 1 -type f -name 'ia16-*' -print | sort
+          )
+          while IFS= read -r file; do tests+=("$file"); done < <(
+            find lld/test/ELF -maxdepth 1 -type f -name 'ia16-*' -print | sort
+          )
+          "$BUILD_DIR/bin/llvm-lit" -sv "${tests[@]}" \
+            2>&1 | tee ia16-53-broad-lit.log
+
+      - name: Run Python contract and property tests
+        id: python_tests
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m unittest discover -s utils/ia16/tests -p 'test_*.py' -v \
+            2>&1 | tee ia16-53-python-utils.log
+          python3 -m unittest discover -s llvm/utils/ia16/tests -p 'test_*.py' -v \
+            2>&1 | tee ia16-53-python-acceptance.log
+          python3 llvm/utils/ia16/validate-segmented-memmove.py --cases 1000000 \
+            2>&1 | tee ia16-53-segmented-property.log
+
+      - name: Emit and reparse all code memory models at the 8086 floor
+        id: reparse
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for model in small medium compact large; do
+            "$BUILD_DIR/bin/clang" \
+              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -O1 -S clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+              -o "ia16-53-${model}.s"
+            "$BUILD_DIR/bin/llvm-mc" \
+              -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+              "ia16-53-${model}.s" -o "ia16-53-${model}.o"
+            "$BUILD_DIR/bin/llvm-objdump" -dr "ia16-53-${model}.o" \
+              > "ia16-53-${model}.objdump"
+            "$BUILD_DIR/bin/llvm-readobj" --relocations "ia16-53-${model}.o" \
+              > "ia16-53-${model}.readobj"
+            grep -Eq 'lcall|call far' "ia16-53-${model}.objdump"
+            grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' \
+              "ia16-53-${model}.objdump"
+            grep -Eq 'R_386_16[[:space:]]+far_external([[:space:]]|$)' \
+              "ia16-53-${model}.readobj"
+            grep -Eq 'R_386_SUB16[[:space:]]+far_external!([[:space:]]|$)' \
+              "ia16-53-${model}.readobj"
+            grep -Eq 'R_386_SEG16[[:space:]]+far_external!([[:space:]]|$)' \
+              "ia16-53-${model}.readobj"
+          done
+
+      - name: Write and publish diagnostic status
+        id: report
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          CODEMOD: ${{ steps.codemod.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          FOCUSED: ${{ steps.focused.outcome }}
+          BROAD: ${{ steps.broad.outcome }}
+          PYTHON_TESTS: ${{ steps.python_tests.outcome }}
+          REPARSE: ${{ steps.reparse.outcome }}
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          {
+            printf 'source_branch=%s\n' "$SOURCE_BRANCH"
+            printf 'source_sha=%s\n' "$source_sha"
+            printf 'source_parent=%s\n' "$(git rev-parse HEAD^)"
+            printf 'identity=%s\n' "$IDENTITY"
+            printf 'codemod=%s\n' "$CODEMOD"
+            printf 'configure=%s\n' "$CONFIGURE"
+            printf 'build=%s\n' "$BUILD"
+            printf 'focused=%s\n' "$FOCUSED"
+            printf 'broad=%s\n' "$BROAD"
+            printf 'python_tests=%s\n' "$PYTHON_TESTS"
+            printf 'reparse=%s\n' "$REPARSE"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-53-build.log ia16-53-focused-lit.log ia16-53-broad-lit.log \
+                       ia16-53-python-utils.log ia16-53-python-acceptance.log \
+                       ia16-53-segmented-property.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 120 || true
+              fi
+            done
+          } > ia16-branch53-focused-status.txt
+          cat ia16-branch53-focused-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-branch53-focused-status.txt diagnostics/ia16/branch53-focused-status.txt
+          git add diagnostics/ia16/branch53-focused-status.txt
+          git commit -m "ci(ia16): record branch-53 focused result $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish focused-success alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.codemod.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.focused.outcome == 'success' &&
+          steps.broad.outcome == 'success' &&
+          steps.python_tests.outcome == 'success' &&
+          steps.reparse.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload exact-SHA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch53-focused-${{ github.run_id }}
+          path: |
+            source-identity.txt
+            ia16-branch53-focused-status.txt
+            ia16-53-codemod.log
+            ia16-53-configure.log
+            ia16-53-build.log
+            ia16-53-focused-lit.log
+            ia16-53-broad-lit.log
+            ia16-53-python-utils.log
+            ia16-53-python-acceptance.log
+            ia16-53-segmented-property.log
+            ia16-53-*.s
+            ia16-53-*.o
+            ia16-53-*.objdump
+            ia16-53-*.readobj
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce final gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          CODEMOD: ${{ steps.codemod.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          FOCUSED: ${{ steps.focused.outcome }}
+          BROAD: ${{ steps.broad.outcome }}
+          PYTHON_TESTS: ${{ steps.python_tests.outcome }}
+          REPARSE: ${{ steps.reparse.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$CODEMOD" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$FOCUSED" = success
+          test "$BROAD" = success
+          test "$PYTHON_TESTS" = success
+          test "$REPARSE" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
