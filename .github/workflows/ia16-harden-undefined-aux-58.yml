@@ -1,0 +1,303 @@
+name: IA-16 harden undefined GNU auxiliary fallback
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-harden-undefined-aux-58.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-harden-undefined-aux-58
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-57
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-56
+  RESULT_BRANCH: feature/ia16-dogfood-unblock-58
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-undefined-aux-58
+  BUILD_DIR: /mnt/ia16-undefined-aux-58-build
+
+jobs:
+  harden-build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out broad-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-57
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Add independent undefined-auxiliary regression
+        id: patch
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git checkout -b "$RESULT_BRANCH"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          existing = Path('lld/test/ELF/ia16-gnu-elf.s')
+          text = existing.read_text()
+          old = '''# The LLVM producer leaves target! undefined until definition-side GNU
+# auxiliary sections are implemented. elf_ia16 derives the paragraph base from
+# target's output section while preserving normal handling for defined auxes.
+'''
+          new = '''# The LLVM producer defines target! in a zero-sized companion section. This
+# exercises normal defined-auxiliary processing. The separate
+# ia16-gnu-elf-undefined-aux.test covers legacy or incomplete objects that
+# require LLD to derive the auxiliary base from the ordinary symbol.
+'''
+          if text.count(old) != 1:
+              raise SystemExit('stale GNU-ELF comment anchor drifted')
+          existing.write_text(text.replace(old, new, 1))
+
+          Path('lld/test/ELF/ia16-gnu-elf-undefined-aux.test').write_text(r'''# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/legacy.yaml -o %t/legacy.o
+# RUN: llvm-readobj --relocations --symbols %t/legacy.o | FileCheck %s --check-prefix=INPUT
+# RUN: ld.lld -m elf_ia16 -T %t/layout.ld -e target %t/legacy.o -o %t/legacy.elf
+# RUN: llvm-objdump -s --section=.farcall %t/legacy.elf | FileCheck %s --check-prefix=OUTPUT
+# RUN: yaml2obj %t/missing.yaml -o %t/missing.o
+# RUN: not ld.lld -m elf_ia16 -T %t/layout.ld %t/missing.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=MISSING
+
+# INPUT: R_386_16 target 0x0
+# INPUT-NEXT: {{.*}}R_386_SUB16 target! 0x0
+# INPUT-NEXT: {{.*}}R_386_SEG16 target! 0x0
+# INPUT: Name: target!
+# INPUT: Section: Undefined
+# OUTPUT: Contents of section .farcall:
+# OUTPUT-NEXT: 12000 9a000020 11
+# MISSING: cannot resolve GNU IA-16 auxiliary symbol missing!
+
+#--- legacy.yaml
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_386
+Sections:
+  - Name:         .text
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 0x10
+    Content:      C3
+  - Name:         .farcall
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 0x1
+    Content:      9A00000000
+  - Name: .rel.farcall
+    Type: SHT_REL
+    Info: .farcall
+    Relocations:
+      - Offset: 0x1
+        Symbol: target
+        Type:   R_386_16
+      - Offset: 0x1
+        Symbol: target!
+        Type:   R_386_SUB16
+      - Offset: 0x3
+        Symbol: target!
+        Type:   R_386_SEG16
+Symbols:
+  - Name:    target
+    Type:    STT_FUNC
+    Section: .text
+  - Name:    target!
+    Binding: STB_GLOBAL
+
+#--- missing.yaml
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_386
+Sections:
+  - Name:         .farcall
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 0x1
+    Content:      9A00000000
+  - Name: .rel.farcall
+    Type: SHT_REL
+    Info: .farcall
+    Relocations:
+      - Offset: 0x3
+        Symbol: missing!
+        Type:   R_386_SEG16
+Symbols:
+  - Name:    missing!
+    Binding: STB_GLOBAL
+
+#--- layout.ld
+SECTIONS {
+  . = 0x11200;
+  .text : { *(.text) }
+  . = 0x12000;
+  .farcall : { *(.farcall) }
+}
+''')
+          PY
+
+          git diff --check
+          test "$(git diff --name-only | wc -l)" -eq 2
+          grep -Fq 'R_386_SUB16 target!' lld/test/ELF/ia16-gnu-elf-undefined-aux.test
+          grep -Fq 'Section: Undefined' lld/test/ELF/ia16-gnu-elf-undefined-aux.test
+
+      - name: Configure assertions-enabled LLD test build
+        id: configure
+        if: steps.patch.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=lld \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            2>&1 | tee ia16-58-configure.log
+
+      - name: Build linker-test dependencies
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            lld llvm-mc llvm-readobj llvm-objdump FileCheck yaml2obj split-file not \
+            2>&1 | tee ia16-58-build.log
+
+      - name: Run defined and undefined auxiliary tests
+        id: tests
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv \
+            lld/test/ELF/ia16-gnu-elf.s \
+            lld/test/ELF/ia16-gnu-elf-undefined-aux.test \
+            lld/test/ELF/ia16-dgroup.s \
+            llvm/test/MC/X86/ia16-elf-segelf-aux.s \
+            llvm/test/MC/X86/ia16-elf-segelf-local-section.s \
+            llvm/test/MC/X86/ia16-elf-segelf-special-symbols.s \
+            2>&1 | tee ia16-58-lit.log
+
+      - name: Write and publish diagnostic result
+        if: always()
+        shell: bash
+        env:
+          PATCH: ${{ steps.patch.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\n' "$SOURCE_BRANCH"
+            printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'patch=%s\n' "$PATCH"
+            printf 'configure=%s\n' "$CONFIGURE"
+            printf 'build=%s\n' "$BUILD"
+            printf 'tests=%s\n' "$TESTS"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-58-build.log ia16-58-lit.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 160 || true
+              fi
+            done
+          } > ia16-58-status.txt
+          cat ia16-58-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-58-status.txt diagnostics/ia16/undefined-aux-58-status.txt
+          git add diagnostics/ia16/undefined-aux-58-status.txt
+          git commit -m "ci(ia16): record undefined-aux result $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Commit and publish hardened test successor
+        if: >-
+          steps.patch.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.tests.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git checkout "$RESULT_BRANCH"
+          git diff --check
+          git add \
+            lld/test/ELF/ia16-gnu-elf.s \
+            lld/test/ELF/ia16-gnu-elf-undefined-aux.test
+          test "$(git diff --cached --name-only | wc -l)" -eq 2
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'test(ia16): isolate undefined GNU segment auxiliaries'
+          git push origin "HEAD:refs/heads/$RESULT_BRANCH"
+
+      - name: Upload exact-SHA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-undefined-aux-58-${{ github.run_id }}
+          path: |
+            ia16-58-status.txt
+            ia16-58-configure.log
+            ia16-58-build.log
+            ia16-58-lit.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce hardening gate
+        if: always()
+        shell: bash
+        env:
+          PATCH: ${{ steps.patch.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$PATCH" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$TESTS" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
