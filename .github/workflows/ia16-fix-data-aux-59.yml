@@ -1,0 +1,353 @@
+name: IA-16 complete undefined data-segment auxiliary fallback
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-fix-data-aux-59.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-fix-data-aux-59
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-58
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-57
+  RESULT_BRANCH: feature/ia16-dogfood-unblock-59
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-data-aux-59
+  BUILD_DIR: /mnt/ia16-data-aux-59-build
+
+jobs:
+  repair-build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out test-hardened source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-58
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Extend undefined auxiliary recognition to data bases
+        id: patch
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$(git rev-parse HEAD^)" = "$predecessor_sha"
+          git checkout -b "$RESULT_BRANCH"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path('lld/ELF/Arch/IA16.cpp')
+          text = source.read_text()
+          old = '''static bool isUndefinedSegmentAux(RelType type, const Symbol &sym) {
+  return sym.isUndefined() && sym.getName().ends_with("!") &&
+         (type == R_386_SUB16 || type == R_386_SUB32 ||
+          type == R_386_SEG16);
+}
+'''
+          new = '''static bool isUndefinedSegmentAux(RelType type, const Symbol &sym) {
+  if (!sym.isUndefined())
+    return false;
+
+  StringRef name = sym.getName();
+  if (!name.ends_with("!") && !name.ends_with("&"))
+    return false;
+
+  return type == R_386_SUB16 || type == R_386_SUB32 ||
+         type == R_386_SEG16 || type == R_386_SEGRELATIVE;
+}
+'''
+          if text.count(old) != 1:
+              raise SystemExit('undefined-segment-aux helper anchor drifted')
+          source.write_text(text.replace(old, new, 1))
+
+          test = Path('lld/test/ELF/ia16-gnu-elf-undefined-aux.test')
+          text = test.read_text()
+          run_anchor = '''# RUN: yaml2obj %t/missing.yaml -o %t/missing.o
+# RUN: not ld.lld -m elf_ia16 -T %t/layout.ld %t/missing.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=MISSING
+'''
+          run_insert = run_anchor + '''# RUN: yaml2obj %t/data.yaml -o %t/data.o
+# RUN: llvm-readobj --relocations --symbols %t/data.o | FileCheck %s --check-prefix=DATA-INPUT
+# RUN: ld.lld -m elf_ia16 -T %t/data-layout.ld %t/data.o -o %t/data.elf
+# RUN: llvm-objdump -s --section=.farptr --section=.segrelative %t/data.elf | FileCheck %s --check-prefix=DATA-OUTPUT
+# RUN: yaml2obj %t/missing-data.yaml -o %t/missing-data.o
+# RUN: not ld.lld -m elf_ia16 -T %t/data-layout.ld %t/missing-data.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=MISSING-DATA
+'''
+          if text.count(run_anchor) != 1:
+              raise SystemExit('undefined-aux RUN anchor drifted')
+          text = text.replace(run_anchor, run_insert, 1)
+
+          check_anchor = '''# MISSING: cannot resolve GNU IA-16 auxiliary symbol missing!
+'''
+          check_insert = check_anchor + '''# DATA-INPUT: R_386_16 data_target 0x0
+# DATA-INPUT-NEXT: {{.*}}R_386_SUB16 data_target& 0x0
+# DATA-INPUT-NEXT: {{.*}}R_386_SEG16 data_target& 0x0
+# DATA-INPUT: R_386_SEGRELATIVE data_target& 0x0
+# DATA-INPUT: Name: data_target&
+# DATA-INPUT: Section: Undefined
+# DATA-OUTPUT: Contents of section .farptr:
+# DATA-OUTPUT-NEXT: 24000 34000023
+# DATA-OUTPUT: Contents of section .segrelative:
+# DATA-OUTPUT-NEXT: 25000 0023
+# MISSING-DATA: cannot resolve GNU IA-16 auxiliary symbol missing_data&
+'''
+          if text.count(check_anchor) != 1:
+              raise SystemExit('undefined-aux CHECK anchor drifted')
+          text = text.replace(check_anchor, check_insert, 1)
+
+          append_anchor = '''#--- layout.ld
+SECTIONS {
+  . = 0x11200;
+  .text : { *(.text) }
+  . = 0x12000;
+  .farcall : { *(.farcall) }
+}
+'''
+          addition = append_anchor + r'''
+#--- data.yaml
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_386
+Sections:
+  - Name:         .data
+    Type:         SHT_NOBITS
+    Flags:        [ SHF_ALLOC, SHF_WRITE ]
+    AddressAlign: 0x10
+    Size:          0x40
+  - Name:         .farptr
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_WRITE ]
+    AddressAlign: 0x2
+    Content:      '00000000'
+  - Name: .rel.farptr
+    Type: SHT_REL
+    Info: .farptr
+    Relocations:
+      - Offset: 0x0
+        Symbol: data_target
+        Type:   R_386_16
+      - Offset: 0x0
+        Symbol: data_target&
+        Type:   R_386_SUB16
+      - Offset: 0x2
+        Symbol: data_target&
+        Type:   R_386_SEG16
+  - Name:         .segrelative
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_WRITE ]
+    AddressAlign: 0x2
+    Content:      '0000'
+  - Name: .rel.segrelative
+    Type: SHT_REL
+    Info: .segrelative
+    Relocations:
+      - Offset: 0x0
+        Symbol: data_target&
+        Type:   R_386_SEGRELATIVE
+Symbols:
+  - Name:    data_target
+    Type:    STT_OBJECT
+    Section: .data
+    Value:   0x34
+  - Name:    data_target&
+    Binding: STB_GLOBAL
+
+#--- missing-data.yaml
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_386
+Sections:
+  - Name:         .segrelative
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_WRITE ]
+    AddressAlign: 0x2
+    Content:      '0000'
+  - Name: .rel.segrelative
+    Type: SHT_REL
+    Info: .segrelative
+    Relocations:
+      - Offset: 0x0
+        Symbol: missing_data&
+        Type:   R_386_SEGRELATIVE
+Symbols:
+  - Name:    missing_data&
+    Binding: STB_GLOBAL
+
+#--- data-layout.ld
+SECTIONS {
+  . = 0x23000;
+  .data : { *(.data) }
+  . = 0x24000;
+  .farptr : { *(.farptr) }
+  . = 0x25000;
+  .segrelative : { *(.segrelative) }
+}
+'''
+          if text.count(append_anchor) != 1:
+              raise SystemExit('undefined-aux split-file tail anchor drifted')
+          test.write_text(text.replace(append_anchor, addition, 1))
+          PY
+
+          git diff --check
+          test "$(git diff --name-only | wc -l)" -eq 2
+          grep -Fq 'name.ends_with("&")' lld/ELF/Arch/IA16.cpp
+          grep -Fq 'R_386_SEGRELATIVE' lld/test/ELF/ia16-gnu-elf-undefined-aux.test
+
+      - name: Configure assertions-enabled LLD build
+        id: configure
+        if: steps.patch.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=lld \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            2>&1 | tee ia16-59-configure.log
+
+      - name: Build linker-test dependencies
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            lld llvm-readobj llvm-objdump FileCheck yaml2obj split-file not \
+            2>&1 | tee ia16-59-build.log
+
+      - name: Run complete GNU auxiliary fallback tests
+        id: tests
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv \
+            lld/test/ELF/ia16-gnu-elf-undefined-aux.test \
+            lld/test/ELF/ia16-gnu-elf.s \
+            lld/test/ELF/ia16-dgroup.s \
+            lld/test/ELF/ia16-format-limits.test \
+            2>&1 | tee ia16-59-lit.log
+
+      - name: Write and publish diagnostic result
+        if: always()
+        shell: bash
+        env:
+          PATCH: ${{ steps.patch.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\n' "$SOURCE_BRANCH"
+            printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'patch=%s\n' "$PATCH"
+            printf 'configure=%s\n' "$CONFIGURE"
+            printf 'build=%s\n' "$BUILD"
+            printf 'tests=%s\n' "$TESTS"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-59-build.log ia16-59-lit.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 180 || true
+              fi
+            done
+          } > ia16-59-status.txt
+          cat ia16-59-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-59-status.txt diagnostics/ia16/data-aux-59-status.txt
+          git add diagnostics/ia16/data-aux-59-status.txt
+          git commit -m "ci(ia16): record data-aux result $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Commit and publish validated successor
+        if: >-
+          steps.patch.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.tests.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git checkout "$RESULT_BRANCH"
+          git diff --check
+          git add \
+            lld/ELF/Arch/IA16.cpp \
+            lld/test/ELF/ia16-gnu-elf-undefined-aux.test
+          test "$(git diff --cached --name-only | wc -l)" -eq 2
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(ia16): resolve undefined data-segment auxiliaries'
+          git push origin "HEAD:refs/heads/$RESULT_BRANCH"
+
+      - name: Upload exact-SHA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-data-aux-59-${{ github.run_id }}
+          path: |
+            ia16-59-status.txt
+            ia16-59-configure.log
+            ia16-59-build.log
+            ia16-59-lit.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce repair gate
+        if: always()
+        shell: bash
+        env:
+          PATCH: ${{ steps.patch.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$PATCH" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$TESTS" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
