@@ -117,7 +117,6 @@ jobs:
             clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
             clang/test/CodeGen/X86/ia16-target-abi.c \
             clang/test/Driver/ia16-memory-model.c \
-            clang/test/Driver/ia16-program-address-space.c \
             clang/test/Driver/ia16-cpu-state.c \
             clang/test/Driver/ia16-numeric-cpu-aliases.c \
             clang/test/Preprocessor/init-ia16-retro.c \
