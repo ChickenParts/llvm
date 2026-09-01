@@ -1,0 +1,225 @@
+name: IA-16 publish canonical current status
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-current-status-77.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+
+concurrency:
+  group: ia16-current-status-77
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_BRANCH: feature/ia16-release-candidate-71
+  ACCEPTED_ALIAS: feature/ia16-release-candidate-final-software-accepted-v2
+  PAYLOAD_BRANCH: feature/ia16-dogfood-unblock-67
+  PUBLIC_READY_ALIAS: feature/ia16-public-ready-72
+  VERDICT_BRANCH: diagnostics/ia16-final-software-acceptance-v2-76
+  PUBLIC_BRANCH: diagnostics/ia16-public-readiness-final-72
+  PRESERVE_BRANCH: diagnostics/ia16-preserve-rc-74
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-current-status-77
+  RC_TAG: ia16-software-rc-2026-09-01
+  PAYLOAD_TAG: ia16-compiler-payload-software-accepted-2026-09-01
+  ACCEPTED_TAG: ia16-software-accepted-v2-2026-09-01
+  ISSUE_MARKER: ia16-physical-hardware-signoff-v1
+
+jobs:
+  status:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-71
+          fetch-depth: 32
+          clean: true
+
+      - name: Collect exact refs and persisted verdicts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          candidate_sha="$(git rev-parse HEAD)"
+          accepted_sha="$(git ls-remote origin "refs/heads/$ACCEPTED_ALIAS" | awk '{print $1}')"
+          payload_sha="$(git ls-remote origin "refs/heads/$PAYLOAD_BRANCH" | awk '{print $1}')"
+          public_sha="$(git ls-remote origin "refs/heads/$PUBLIC_READY_ALIAS" | awk '{print $1}')"
+          test -n "$accepted_sha" -a -n "$payload_sha" -a -n "$public_sha"
+          test "$candidate_sha" = "$accepted_sha"
+          test "$candidate_sha" = "$public_sha"
+          git fetch -q origin \
+            "$VERDICT_BRANCH:refs/remotes/origin/$VERDICT_BRANCH" \
+            "$PUBLIC_BRANCH:refs/remotes/origin/$PUBLIC_BRANCH" \
+            "$PRESERVE_BRANCH:refs/remotes/origin/$PRESERVE_BRANCH" \
+            "$PAYLOAD_BRANCH:refs/remotes/origin/$PAYLOAD_BRANCH"
+          git show \
+            "refs/remotes/origin/$VERDICT_BRANCH:diagnostics/ia16/final-software-acceptance-v2-76.json" \
+            > current-software-verdict.json
+          git show \
+            "refs/remotes/origin/$PUBLIC_BRANCH:diagnostics/ia16/public-readiness-final-72.json" \
+            > current-public-verdict.json
+          git show \
+            "refs/remotes/origin/$PRESERVE_BRANCH:diagnostics/ia16/preserve-rc-74-release.json" \
+            > current-draft-release.json
+          git show \
+            "refs/remotes/origin/$PRESERVE_BRANCH:diagnostics/ia16/branch-pruning-plan-74.json" \
+            > current-pruning-plan.json
+          git fetch --tags -q origin
+          for pair in \
+            "$RC_TAG:$candidate_sha" \
+            "$PAYLOAD_TAG:$payload_sha" \
+            "$ACCEPTED_TAG:$candidate_sha"; do
+            tag="${pair%%:*}"
+            expected="${pair#*:}"
+            test "$(git rev-list -n1 "$tag")" = "$expected"
+          done
+
+          issue_json="$(gh issue list --state open --limit 100 \
+            --json number,title,url,body \
+            --jq '.[] | select(.body | contains("'"$ISSUE_MARKER"'"))')"
+          test -n "$issue_json"
+          printf '%s\n' "$issue_json" > current-hardware-issue.json
+
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          candidate = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          payload = subprocess.check_output(
+              ['git', 'rev-parse', 'refs/remotes/origin/' + os.environ['PAYLOAD_BRANCH']],
+              text=True,
+          ).strip()
+          software = json.loads(Path('current-software-verdict.json').read_text())
+          public = json.loads(Path('current-public-verdict.json').read_text())
+          release = json.loads(Path('current-draft-release.json').read_text())
+          pruning = json.loads(Path('current-pruning-plan.json').read_text())
+          issue = json.loads(Path('current-hardware-issue.json').read_text())
+
+          if software.get('candidate_sha') != candidate:
+              raise SystemExit('software verdict candidate mismatch')
+          if software.get('compiler_payload_sha') != payload:
+              raise SystemExit('software verdict payload mismatch')
+          if software.get('software_verdict') != 'ACCEPT':
+              raise SystemExit('software verdict is not ACCEPT')
+          if public.get('candidate_sha') != candidate or not public.get('ready_to_change_visibility'):
+              raise SystemExit('public-readiness verdict mismatch')
+          if os.environ['RC_TAG'] != release.get('tagName'):
+              raise SystemExit('draft release tag mismatch')
+
+          result = {
+              'schema': 1,
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'candidate_branch': os.environ['CANDIDATE_BRANCH'],
+              'candidate_sha': candidate,
+              'compiler_payload_branch': os.environ['PAYLOAD_BRANCH'],
+              'compiler_payload_sha': payload,
+              'software_verdict': software['software_verdict'],
+              'overall_release_verdict': software['overall_release_verdict'],
+              'physical_hardware': software['physical_hardware'],
+              'safe_to_change_visibility': public['ready_to_change_visibility'],
+              'matrix_cells': software['matrix_cells'],
+              'open_watcom': software['open_watcom'],
+              'hardware_signoff_issue': {
+                  'number': issue['number'],
+                  'title': issue['title'],
+                  'url': issue['url'],
+              },
+              'draft_prerelease': {
+                  'tag': os.environ['RC_TAG'],
+                  'is_draft': release.get('isDraft'),
+                  'is_prerelease': release.get('isPrerelease'),
+                  'asset_count': len(release.get('assets', [])),
+              },
+              'stable_tags': [
+                  os.environ['PAYLOAD_TAG'],
+                  os.environ['RC_TAG'],
+                  os.environ['ACCEPTED_TAG'],
+              ],
+              'branch_pruning': {
+                  'applied': pruning.get('applied'),
+                  'delete_candidate_count': pruning.get('delete_candidate_count'),
+              },
+              'integration_branch': 'ia16',
+              'integration_merged': False,
+              'repository_visibility_changed': False,
+              'remaining': [
+                  'run and record the retained kit on physical hardware',
+                  'rerun the final aggregate for overall ACCEPT',
+                  'merge the unchanged accepted candidate tree into ia16',
+                  'change visibility only with explicit owner authorization',
+                  'apply the reviewed branch-pruning plan after signoff',
+              ],
+          }
+          Path('IA16_CURRENT_STATUS.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n'
+          )
+
+          lines = [
+              '# IA-16 current release status',
+              '',
+              f'Candidate: `{result["candidate_branch"]}`',
+              f'Candidate SHA: `{result["candidate_sha"]}`',
+              f'Compiler payload SHA: `{result["compiler_payload_sha"]}`',
+              '',
+              f'**Software verdict: {result["software_verdict"]}**  ',
+              f'**Overall verdict: {result["overall_release_verdict"]}**  ',
+              f'**Safe to change repository visibility: {"YES" if result["safe_to_change_visibility"] else "NO"}**',
+              '',
+              f'- Canonical matrix cells: {result["matrix_cells"]}',
+              '- Real Open Watcom WLINK/WLIB/WASM: PASS',
+              f'- Physical hardware: {result["physical_hardware"]}',
+              f'- Hardware signoff issue: #{issue["number"]}',
+              f'- Draft prerelease: `{result["draft_prerelease"]["tag"]}` '
+              f'({result["draft_prerelease"]["asset_count"]} assets)',
+              f'- Branch-pruning plan applied: {result["branch_pruning"]["applied"]}',
+              '- Merged into `ia16`: no',
+              '- Repository visibility changed: no',
+              '',
+              '## Remaining',
+              '',
+          ]
+          lines.extend(f'- {item}' for item in result['remaining'])
+          lines.append('')
+          Path('IA16_CURRENT_STATUS.md').write_text('\n'.join(lines))
+          PY
+          cat IA16_CURRENT_STATUS.md
+          sha256sum IA16_CURRENT_STATUS.json IA16_CURRENT_STATUS.md \
+            > IA16_CURRENT_STATUS_SHA256SUMS
+
+      - name: Persist canonical status
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp IA16_CURRENT_STATUS.json diagnostics/ia16/CURRENT_STATUS.json
+          cp IA16_CURRENT_STATUS.md diagnostics/ia16/CURRENT_STATUS.md
+          cp IA16_CURRENT_STATUS_SHA256SUMS diagnostics/ia16/CURRENT_STATUS.sha256
+          git add diagnostics/ia16
+          git commit -m "docs(ia16): publish canonical current status $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload current status packet
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-current-status-77-${{ github.run_id }}
+          path: |
+            IA16_CURRENT_STATUS.json
+            IA16_CURRENT_STATUS.md
+            IA16_CURRENT_STATUS_SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
