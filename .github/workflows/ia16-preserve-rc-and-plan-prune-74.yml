@@ -1,0 +1,381 @@
+name: IA-16 preserve software RC and plan branch pruning
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-preserve-rc-and-plan-prune-74.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: ia16-preserve-rc-74
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_BRANCH: feature/ia16-release-candidate-71
+  FINAL_ALIAS: feature/ia16-release-candidate-final-software-ready
+  PAYLOAD_BRANCH: feature/ia16-dogfood-unblock-67
+  PAYLOAD_TAG: ia16-compiler-payload-software-accepted-2026-09-01
+  RC_TAG: ia16-software-rc-2026-09-01
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-preserve-rc-74
+  CONTROL_BRANCH: automation/ia16-hosted-validate-50-20260901
+
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out exact cleaned candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-71
+          fetch-depth: 0
+          show-progress: false
+          clean: true
+
+      - name: Verify final aliases and determine immutable identities
+        id: identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          candidate_sha="$(git rev-parse HEAD)"
+          final_sha="$(git ls-remote origin "refs/heads/$FINAL_ALIAS" | awk '{print $1}')"
+          public_sha="$(git ls-remote origin refs/heads/feature/ia16-public-ready-72 | awk '{print $1}')"
+          payload_sha="$(git ls-remote origin "refs/heads/$PAYLOAD_BRANCH" | awk '{print $1}')"
+          test -n "$final_sha"
+          test -n "$public_sha"
+          test -n "$payload_sha"
+          test "$candidate_sha" = "$final_sha"
+          test "$candidate_sha" = "$public_sha"
+          git fetch -q origin "$PAYLOAD_BRANCH:refs/remotes/origin/$PAYLOAD_BRANCH"
+          git diff --exit-code "$payload_sha" HEAD -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests
+          printf 'candidate_sha=%s\npayload_sha=%s\n' "$candidate_sha" "$payload_sha" \
+            | tee ia16-preserve74-identity.txt
+          printf 'candidate_sha=%s\n' "$candidate_sha" >> "$GITHUB_OUTPUT"
+          printf 'payload_sha=%s\n' "$payload_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Download latest final software-ready artifact
+        id: artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import io
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+          candidate = os.environ['CANDIDATE_SHA']
+
+          def api(path, raw=False):
+              request = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/{path}',
+                  headers={
+                      'Accept': 'application/vnd.github+json',
+                      'Authorization': f'Bearer {token}',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'User-Agent': 'ChickenParts-IA16-release-preservation',
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  return response.read() if raw else json.load(response)
+
+          query = urllib.parse.urlencode({
+              'branch': os.environ['CONTROL_BRANCH'],
+              'status': 'success',
+              'per_page': 100,
+          })
+          runs = api(f'actions/workflows/ia16-final-candidate-73.yml/runs?{query}').get('workflow_runs', [])
+          if not runs:
+              raise SystemExit('no successful final-candidate workflow run')
+          run = sorted(runs, key=lambda item: item['run_number'])[-1]
+          artifacts = api(f'actions/runs/{run["id"]}/artifacts?per_page=100').get('artifacts', [])
+          matches = [a for a in artifacts if a['name'].startswith('ia16-final-software-ready-73-')]
+          if len(matches) != 1:
+              raise SystemExit(f'expected one final artifact, found {matches}')
+          artifact = matches[0]
+          if artifact.get('expired') or not artifact.get('digest'):
+              raise SystemExit(f'final artifact is unavailable or unhashed: {artifact}')
+          data = api(f'actions/artifacts/{artifact["id"]}/zip', raw=True)
+          Path('ia16-preserve74-final-artifact.zip').write_bytes(data)
+          with zipfile.ZipFile(io.BytesIO(data)) as archive:
+              archive.extractall('ia16-preserve74-final-artifact')
+          required = [
+              'IA16_FINAL_SOFTWARE_READY.json',
+              'IA16_FINAL_SOFTWARE_READY.md',
+              'ia16-final-software-ready-73.tar.gz',
+              'ia16-final-software-ready-73.tar.gz.sha256',
+              'ia16-final73-hardware-kit/ia16-hardware-validation.img',
+              'ia16-final73-hardware-kit/IA16VAL.EXE',
+              'ia16-final73-hardware-kit/SHA256SUMS',
+          ]
+          root = Path('ia16-preserve74-final-artifact')
+          missing = [name for name in required if not (root / name).is_file()]
+          if missing:
+              raise SystemExit(f'final artifact is missing {missing}')
+          report = json.loads((root / 'IA16_FINAL_SOFTWARE_READY.json').read_text())
+          if report.get('candidate_sha') != candidate:
+              raise SystemExit('final artifact is bound to a different candidate')
+          if report.get('software_verdict') != 'ACCEPT':
+              raise SystemExit('final artifact has no software ACCEPT verdict')
+          Path('ia16-preserve74-artifact.json').write_text(
+              json.dumps({
+                  'run_id': run['id'],
+                  'run_number': run['run_number'],
+                  'artifact_id': artifact['id'],
+                  'artifact_name': artifact['name'],
+                  'artifact_digest': artifact['digest'],
+                  'artifact_size': artifact['size_in_bytes'],
+              }, indent=2, sort_keys=True) + '\n'
+          )
+          PY
+          (cd ia16-preserve74-final-artifact && \
+            sha256sum -c ia16-final-software-ready-73.tar.gz.sha256)
+          (cd ia16-preserve74-final-artifact/ia16-final73-hardware-kit && \
+            sha256sum -c SHA256SUMS --ignore-missing)
+          sha256sum ia16-preserve74-final-artifact.zip \
+            | tee ia16-preserve74-final-artifact.zip.sha256
+
+      - name: Create stable annotated milestone tags
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+          PAYLOAD_SHA: ${{ steps.identity.outputs.payload_sha }}
+        run: |
+          set -euxo pipefail
+          git config user.name 'Bryce Lanham'
+          git config user.email 'blanham@users.noreply.github.com'
+          git fetch --tags origin
+          ensure_tag() {
+            local tag="$1" expected="$2" message="$3"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              test "$(git rev-list -n1 "$tag")" = "$expected"
+            else
+              git tag -a "$tag" "$expected" -m "$message"
+              git push origin "refs/tags/$tag"
+            fi
+          }
+          ensure_tag "$PAYLOAD_TAG" "$PAYLOAD_SHA" \
+            'IA-16 compiler payload after complete software acceptance'
+          ensure_tag "$RC_TAG" "$CANDIDATE_SHA" \
+            'IA-16 cleaned software release candidate; physical hardware pending'
+          git show-ref --tags | grep -E "($PAYLOAD_TAG|$RC_TAG)$" \
+            | tee ia16-preserve74-tags.txt
+
+      - name: Create or update private draft prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          root=ia16-preserve74-final-artifact
+          cat > ia16-preserve74-release-notes.md <<EOF
+          # IA-16 software release candidate
+
+          Candidate commit: \`$CANDIDATE_SHA\`
+
+          This is a **draft prerelease**, not the final release. The compiler
+          payload has a software \`ACCEPT\` verdict and the cleaned candidate is
+          safe to make public. Assertions builds, the canonical 1,800-cell
+          matrix, GNU segmented-ELF and OMF interoperability, compiler-rt
+          arithmetic vectors, and QEMU/DOSBox-X/86Box execution passed.
+
+          Physical-hardware execution remains \`UNAVAILABLE\`. The attached
+          pristine 360 KiB floppy and \`IA16VAL.EXE\` are the retained manual
+          validation kit. Do not convert this draft into a final release until
+          the physical result is recorded and the final aggregate verdict is
+          \`ACCEPT\`.
+          EOF
+
+          if gh release view "$RC_TAG" >/dev/null 2>&1; then
+            gh release edit "$RC_TAG" \
+              --draft \
+              --prerelease \
+              --title 'IA-16 software release candidate (hardware pending)' \
+              --notes-file ia16-preserve74-release-notes.md
+          else
+            gh release create "$RC_TAG" \
+              --target "$CANDIDATE_SHA" \
+              --draft \
+              --prerelease \
+              --title 'IA-16 software release candidate (hardware pending)' \
+              --notes-file ia16-preserve74-release-notes.md
+          fi
+
+          gh release upload "$RC_TAG" --clobber \
+            "$root/IA16_FINAL_SOFTWARE_READY.md#Software-ready verdict" \
+            "$root/IA16_FINAL_SOFTWARE_READY.json#Machine-readable verdict" \
+            "$root/ia16-final-software-ready-73.tar.gz#Complete evidence packet" \
+            "$root/ia16-final-software-ready-73.tar.gz.sha256#Evidence packet checksum" \
+            "$root/ia16-final73-hardware-kit/ia16-hardware-validation.img#360 KiB hardware-validation floppy" \
+            "$root/ia16-final73-hardware-kit/IA16VAL.EXE#DOS MZ hardware-validation program" \
+            "$root/ia16-final73-hardware-kit/SHA256SUMS#Hardware-kit checksums"
+
+          gh release view "$RC_TAG" --json name,tagName,isDraft,isPrerelease,targetCommitish,assets \
+            > ia16-preserve74-release.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          release = json.loads(Path('ia16-preserve74-release.json').read_text())
+          if not release.get('isDraft') or not release.get('isPrerelease'):
+              raise SystemExit(f'release is not a draft prerelease: {release}')
+          if len(release.get('assets', [])) != 7:
+              raise SystemExit(f'expected 7 retained release assets: {release}')
+          PY
+
+      - name: Generate conservative scratch-branch pruning plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+          def api(path):
+              req = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/{path}',
+                  headers={
+                      'Accept': 'application/vnd.github+json',
+                      'Authorization': f'Bearer {token}',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'User-Agent': 'ChickenParts-IA16-prune-plan',
+                  },
+              )
+              with urllib.request.urlopen(req) as response:
+                  return json.load(response)
+
+          branches = []
+          page = 1
+          while True:
+              chunk = api(f'branches?per_page=100&page={page}')
+              branches.extend(chunk)
+              if len(chunk) < 100:
+                  break
+              page += 1
+
+          preserve = {
+              'main', 'ia16',
+              os.environ['CANDIDATE_BRANCH'],
+              os.environ['FINAL_ALIAS'],
+              'feature/ia16-public-ready-72',
+              os.environ['CONTROL_BRANCH'],
+              'diagnostics/ia16-final-candidate-73',
+              'diagnostics/ia16-public-readiness-final-72',
+              'diagnostics/ia16-release-candidate-69',
+              'diagnostics/ia16-preserve-rc-74',
+          }
+          prefixes = (
+              'feature/ia16-dogfood-',
+              'feature/ia16-release-candidate-68',
+              'archive/ia16-',
+              'automation/ia16-',
+              'diagnostics/ia16-',
+              'agent/ia16-',
+              'ci/ia16-',
+              'tmp/ia16-',
+          )
+          candidates = sorted(
+              b['name'] for b in branches
+              if b['name'] not in preserve and b['name'].startswith(prefixes)
+          )
+          plan = {
+              'schema': 1,
+              'candidate_sha': os.environ['CANDIDATE_SHA'],
+              'branch_count': len(branches),
+              'preserve': sorted(preserve),
+              'delete_candidates': candidates,
+              'delete_candidate_count': len(candidates),
+              'applied': False,
+              'note': 'No branch was deleted. Apply only after physical-hardware sign-off or explicit owner authorization.',
+          }
+          Path('IA16_BRANCH_PRUNING_PLAN.json').write_text(
+              json.dumps(plan, indent=2, sort_keys=True) + '\n'
+          )
+          lines = [
+              '# IA-16 branch-pruning plan',
+              '',
+              f'Candidate SHA: `{plan["candidate_sha"]}`',
+              f'Delete candidates: **{plan["delete_candidate_count"]}**',
+              '',
+              '**This plan has not been applied.**',
+              '',
+              'Milestone tags and the draft prerelease were created before generating this plan.',
+              '',
+              '## Preserved branches',
+              '',
+          ]
+          lines.extend(f'- `{name}`' for name in plan['preserve'])
+          lines += ['', '## Proposed deletions', '']
+          lines.extend(f'- `{name}`' for name in candidates)
+          lines.append('')
+          Path('IA16_BRANCH_PRUNING_PLAN.md').write_text('\n'.join(lines))
+          PY
+          cat IA16_BRANCH_PRUNING_PLAN.md
+          sha256sum IA16_BRANCH_PRUNING_PLAN.json IA16_BRANCH_PRUNING_PLAN.md \
+            > IA16_BRANCH_PRUNING_PLAN_SHA256SUMS
+
+      - name: Persist preservation and pruning-plan record
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-preserve74-identity.txt \
+            diagnostics/ia16/preserve-rc-74-identity.txt
+          cp ia16-preserve74-artifact.json \
+            diagnostics/ia16/preserve-rc-74-artifact.json
+          cp ia16-preserve74-tags.txt \
+            diagnostics/ia16/preserve-rc-74-tags.txt
+          cp ia16-preserve74-release.json \
+            diagnostics/ia16/preserve-rc-74-release.json
+          cp IA16_BRANCH_PRUNING_PLAN.json \
+            diagnostics/ia16/branch-pruning-plan-74.json
+          cp IA16_BRANCH_PRUNING_PLAN.md \
+            diagnostics/ia16/branch-pruning-plan-74.md
+          cp IA16_BRANCH_PRUNING_PLAN_SHA256SUMS \
+            diagnostics/ia16/branch-pruning-plan-74-sha256sums.txt
+          git add diagnostics/ia16
+          git commit -m "release(ia16): preserve software RC and pruning plan $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload preservation record
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-preserve-rc-74-${{ steps.identity.outputs.candidate_sha }}
+          path: |
+            ia16-preserve74-identity.txt
+            ia16-preserve74-artifact.json
+            ia16-preserve74-tags.txt
+            ia16-preserve74-release.json
+            IA16_BRANCH_PRUNING_PLAN.json
+            IA16_BRANCH_PRUNING_PLAN.md
+            IA16_BRANCH_PRUNING_PLAN_SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
