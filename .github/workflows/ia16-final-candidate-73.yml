@@ -1,0 +1,336 @@
+name: IA-16 final software-ready candidate
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-final-candidate-73.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: ia16-final-candidate-73
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-release-candidate-71
+  PUBLIC_READY_BRANCH: feature/ia16-public-ready-72
+  PAYLOAD_BRANCH: feature/ia16-dogfood-unblock-67
+  FINAL_ALIAS: feature/ia16-release-candidate-final-software-ready
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-final-candidate-73
+  BUILD_DIR: /mnt/ia16-final73-build
+
+jobs:
+  finalize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out cleaned release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-71
+          fetch-depth: 64
+          show-progress: false
+          clean: true
+
+      - name: Verify candidate, public-ready alias, and compiler payload
+        id: identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          candidate_sha="$(git rev-parse HEAD)"
+          public_sha="$(git ls-remote origin "refs/heads/$PUBLIC_READY_BRANCH" | awk '{print $1}')"
+          payload_sha="$(git ls-remote origin "refs/heads/$PAYLOAD_BRANCH" | awk '{print $1}')"
+          test -n "$public_sha"
+          test -n "$payload_sha"
+          test "$candidate_sha" = "$public_sha"
+          git fetch -q origin "$PAYLOAD_BRANCH:refs/remotes/origin/$PAYLOAD_BRANCH"
+          git diff --exit-code "$payload_sha" HEAD -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests
+          git diff --check HEAD^
+          printf 'candidate_branch=%s\ncandidate_sha=%s\npublic_ready_sha=%s\npayload_branch=%s\npayload_sha=%s\n' \
+            "$SOURCE_BRANCH" "$candidate_sha" "$public_sha" \
+            "$PAYLOAD_BRANCH" "$payload_sha" \
+            | tee ia16-final73-identity.txt
+          printf 'candidate_sha=%s\n' "$candidate_sha" >> "$GITHUB_OUTPUT"
+          printf 'payload_sha=%s\n' "$payload_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch and verify prior aggregate and public audit verdicts
+        id: verdicts
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git fetch -q origin \
+            diagnostics/ia16-release-candidate-69:refs/remotes/origin/diagnostics/ia16-release-candidate-69 \
+            diagnostics/ia16-public-readiness-final-72:refs/remotes/origin/diagnostics/ia16-public-readiness-final-72
+          git show \
+            refs/remotes/origin/diagnostics/ia16-release-candidate-69:diagnostics/ia16/release-candidate-69-verdict.json \
+            > ia16-final73-software-verdict.json
+          git show \
+            refs/remotes/origin/diagnostics/ia16-release-candidate-69:diagnostics/ia16/release-candidate-69-verdict.md \
+            > ia16-final73-software-verdict.md
+          git show \
+            refs/remotes/origin/diagnostics/ia16-public-readiness-final-72:diagnostics/ia16/public-readiness-final-72.json \
+            > ia16-final73-public-verdict.json
+          git show \
+            refs/remotes/origin/diagnostics/ia16-public-readiness-final-72:diagnostics/ia16/public-readiness-final-72.md \
+            > ia16-final73-public-verdict.md
+
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          identity = dict(
+              line.split('=', 1)
+              for line in Path('ia16-final73-identity.txt').read_text().splitlines()
+              if '=' in line
+          )
+          software = json.loads(Path('ia16-final73-software-verdict.json').read_text())
+          public = json.loads(Path('ia16-final73-public-verdict.json').read_text())
+          if software.get('software_verdict') != 'ACCEPT':
+              raise SystemExit(f'prior software verdict is not ACCEPT: {software}')
+          if software.get('compiler_payload_sha') != identity['payload_sha']:
+              raise SystemExit('software evidence is bound to a different compiler payload')
+          if software.get('matrix_cells') != 1800:
+              raise SystemExit('software evidence does not contain the canonical matrix')
+          if public.get('ready_to_change_visibility') is not True:
+              raise SystemExit(f'public audit is not ready: {public}')
+          if public.get('candidate_sha') != identity['candidate_sha']:
+              raise SystemExit('public audit is bound to a different cleaned candidate')
+          if public.get('compiler_payload_sha') != identity['payload_sha']:
+              raise SystemExit('public audit compiler payload mismatch')
+          PY
+
+      - name: Install QEMU control emulator
+        id: qemu
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-system-x86
+          qemu-system-i386 --version | tee ia16-final73-qemu-version.txt
+
+      - name: Configure assertions-enabled hardware-kit toolchain
+        id: configure
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            2>&1 | tee ia16-final73-configure.log
+
+      - name: Build exact hardware-kit dependencies
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj lld FileCheck \
+            2>&1 | tee ia16-final73-build.log
+
+      - name: Build pristine physical-hardware kit
+        id: kit
+        shell: bash
+        env:
+          IA16_SOURCE_SHA: ${{ steps.identity.outputs.payload_sha }}
+        run: |
+          set -euxo pipefail
+          rm -rf ia16-final73-hardware-kit ia16-final73-qemu-image.img
+          llvm/utils/ia16/hardware-validation/build.sh \
+            "$BUILD_DIR" ia16-final73-hardware-kit
+          cp ia16-final73-hardware-kit/ia16-hardware-validation.img \
+            ia16-final73-qemu-image.img
+          python3 llvm/utils/ia16/hardware-validation/check-result.py \
+            ia16-final73-hardware-kit/ia16-hardware-validation.img \
+            > ia16-final73-hardware-kit/pristine-result.txt 2>&1 || status=$?
+          test "${status:-0}" -eq 2
+          grep -Fq 'UNAVAILABLE' ia16-final73-hardware-kit/pristine-result.txt
+          sha256sum -c ia16-final73-hardware-kit/SHA256SUMS \
+            --ignore-missing
+
+      - name: Prove final kit under QEMU without modifying pristine image
+        id: control
+        shell: bash
+        run: |
+          set -euxo pipefail
+          set +e
+          timeout 20s qemu-system-i386 \
+            -machine pc -cpu 486 -m 16M \
+            -display none -serial none -monitor none \
+            -no-reboot -no-shutdown \
+            -drive file=ia16-final73-qemu-image.img,format=raw,if=floppy \
+            > ia16-final73-qemu.stdout 2> ia16-final73-qemu.stderr
+          qemu_status=$?
+          set -e
+          test "$qemu_status" -eq 124 -o "$qemu_status" -eq 0
+          python3 llvm/utils/ia16/hardware-validation/check-result.py \
+            ia16-final73-qemu-image.img \
+            | tee ia16-final73-qemu-result.txt
+          grep -Fq 'PASS: IA16-HARDWARE-PASS' ia16-final73-qemu-result.txt
+          python3 llvm/utils/ia16/hardware-validation/check-result.py \
+            ia16-final73-hardware-kit/ia16-hardware-validation.img \
+            > /tmp/pristine-result.txt 2>&1 || pristine_status=$?
+          test "${pristine_status:-0}" -eq 2
+          printf 'qemu_exit_status=%s\n' "$qemu_status" \
+            | tee ia16-final73-qemu-status.txt
+
+      - name: Create exact final candidate packet
+        id: packet
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+          PAYLOAD_SHA: ${{ steps.identity.outputs.payload_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          def digest(path: Path) -> str:
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          software = json.loads(Path('ia16-final73-software-verdict.json').read_text())
+          public = json.loads(Path('ia16-final73-public-verdict.json').read_text())
+          kit = Path('ia16-final73-hardware-kit')
+          result = {
+              'schema': 1,
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'candidate_branch': os.environ['SOURCE_BRANCH'],
+              'candidate_sha': os.environ['CANDIDATE_SHA'],
+              'compiler_payload_sha': os.environ['PAYLOAD_SHA'],
+              'software_verdict': 'ACCEPT',
+              'safe_to_change_visibility': True,
+              'physical_hardware': 'UNAVAILABLE',
+              'overall_release_verdict': 'HOLD_PHYSICAL_HARDWARE',
+              'matrix_cells': 1800,
+              'prior_software_evidence_candidate_sha': software['release_candidate_sha'],
+              'public_audit_candidate_sha': public['candidate_sha'],
+              'hardware_kit': {
+                  'floppy': 'ia16-hardware-validation.img',
+                  'floppy_sha256': digest(kit / 'ia16-hardware-validation.img'),
+                  'mz': 'IA16VAL.EXE',
+                  'mz_sha256': digest(kit / 'IA16VAL.EXE'),
+                  'manifest_sha256': digest(kit / 'SHA256SUMS'),
+                  'pristine_result': 'UNAVAILABLE',
+                  'qemu_control': 'PASS',
+              },
+              'remaining': [
+                  'physical hardware execution and signed result record',
+                  'optional scratch-branch pruning after milestone tags are created',
+                  'visibility change when explicitly authorized',
+                  'final aggregate ACCEPT rerun and tree-identical merge into ia16',
+              ],
+          }
+          Path('IA16_FINAL_SOFTWARE_READY.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n'
+          )
+          lines = [
+              '# IA-16 final software-ready candidate',
+              '',
+              f'Candidate: `{result["candidate_branch"]}`',
+              f'Candidate SHA: `{result["candidate_sha"]}`',
+              f'Compiler payload SHA: `{result["compiler_payload_sha"]}`',
+              '',
+              '**Software verdict: ACCEPT**  ',
+              '**Safe to change repository visibility: YES**  ',
+              '**Overall release verdict: HOLD — physical hardware remains UNAVAILABLE**',
+              '',
+              'The cleaned candidate preserves the fully tested compiler/linker payload byte-for-byte. '
+              'The canonical 1,800-cell matrix, GNU and OMF interchange, compiler-rt vectors, and '
+              'QEMU, DOSBox-X, and 86Box runtime evidence remain bound to that payload.',
+              '',
+              'The attached pristine hardware kit was rebuilt from this candidate. A separate copy '
+              'produced `IA16-HARDWARE-PASS` under QEMU; the retained image contains no prewritten '
+              'result marker.',
+              '',
+              '## Remaining',
+              '',
+          ]
+          lines.extend(f'- {item}' for item in result['remaining'])
+          lines.append('')
+          Path('IA16_FINAL_SOFTWARE_READY.md').write_text('\n'.join(lines))
+          PY
+
+          mkdir -p ia16-final73-packet
+          cp \
+            IA16_FINAL_SOFTWARE_READY.json \
+            IA16_FINAL_SOFTWARE_READY.md \
+            ia16-final73-identity.txt \
+            ia16-final73-software-verdict.json \
+            ia16-final73-software-verdict.md \
+            ia16-final73-public-verdict.json \
+            ia16-final73-public-verdict.md \
+            ia16-final73-qemu-version.txt \
+            ia16-final73-qemu-result.txt \
+            ia16-final73-qemu-status.txt \
+            ia16-final73-packet/
+          cp -a ia16-final73-hardware-kit ia16-final73-packet/hardware-kit
+          (cd ia16-final73-packet && sha256sum \
+            IA16_FINAL_SOFTWARE_READY.json \
+            IA16_FINAL_SOFTWARE_READY.md \
+            ia16-final73-identity.txt \
+            hardware-kit/* > SHA256SUMS)
+          tar -C ia16-final73-packet -czf ia16-final-software-ready-73.tar.gz .
+          sha256sum ia16-final-software-ready-73.tar.gz \
+            | tee ia16-final-software-ready-73.tar.gz.sha256
+          cat IA16_FINAL_SOFTWARE_READY.md
+
+      - name: Publish final software-ready alias and verdict
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$FINAL_ALIAS"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp IA16_FINAL_SOFTWARE_READY.json \
+            diagnostics/ia16/final-software-ready-73.json
+          cp IA16_FINAL_SOFTWARE_READY.md \
+            diagnostics/ia16/final-software-ready-73.md
+          cp ia16-final-software-ready-73.tar.gz.sha256 \
+            diagnostics/ia16/final-software-ready-73-evidence.sha256
+          cp ia16-final73-hardware-kit/SHA256SUMS \
+            diagnostics/ia16/final-software-ready-73-hardware-sha256sums.txt
+          git add diagnostics/ia16
+          git commit -m "docs(ia16): record final software-ready candidate $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload final candidate and physical-hardware kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-final-software-ready-73-${{ steps.identity.outputs.candidate_sha }}
+          path: |
+            IA16_FINAL_SOFTWARE_READY.json
+            IA16_FINAL_SOFTWARE_READY.md
+            ia16-final-software-ready-73.tar.gz
+            ia16-final-software-ready-73.tar.gz.sha256
+            ia16-final73-hardware-kit/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
