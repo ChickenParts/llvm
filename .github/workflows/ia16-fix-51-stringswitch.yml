@@ -1,0 +1,68 @@
+name: IA-16 apply branch-51 frontend API repair
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-51-stringswitch
+    paths:
+      - '.github/workflows/ia16-fix-51-stringswitch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out branch 51
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-51
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exact frontend API repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = eef5d47914ef9c64222e6c8587efa124ff7bb9b2
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('clang/lib/Basic/Targets/IA16Retro.h')
+          text = path.read_text(encoding='utf-8')
+          old = '''    return llvm::StringSwitch<bool>(normalizeCPUName(Name))
+                  .Cases("8086", "80186", "80286", true)
+                  .Cases("v20", "v30", true)
+                  .Cases("i386", "i486", "i586", true)
+                  .Cases("pentium", "pentium-mmx", true)
+                  .Default(false);
+          '''
+          new = '''    return llvm::StringSwitch<bool>(normalizeCPUName(Name))
+                  .Cases({"8086", "80186", "80286"}, true)
+                  .Cases({"v20", "v30"}, true)
+                  .Cases({"i386", "i486", "i586"}, true)
+                  .Cases({"pentium", "pentium-mmx"}, true)
+                  .Default(false);
+          '''
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one StringSwitch anchor, found {text.count(old)}')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          PY
+          git diff --check
+          test "$(git diff --name-only | wc -l)" -eq 1
+          test "$(git diff --name-only)" = clang/lib/Basic/Targets/IA16Retro.h
+          grep -F '.Cases({"8086", "80186", "80286"}, true)' clang/lib/Basic/Targets/IA16Retro.h
+          grep -F '.Cases({"i386", "i486", "i586"}, true)' clang/lib/Basic/Targets/IA16Retro.h
+
+      - name: Commit branch-51 repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add clang/lib/Basic/Targets/IA16Retro.h
+          git commit -m 'fix(ia16): update frontend CPU switch API [skip ci]'
+          git push origin HEAD:feature/ia16-dogfood-unblock-51
