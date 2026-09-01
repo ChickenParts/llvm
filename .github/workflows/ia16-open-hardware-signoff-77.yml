@@ -1,0 +1,203 @@
+name: IA-16 open physical-hardware signoff
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-open-hardware-signoff-77.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ia16-open-hardware-signoff-77
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_BRANCH: feature/ia16-release-candidate-71
+  ACCEPTED_ALIAS: feature/ia16-release-candidate-final-software-accepted-v2
+  VERDICT_BRANCH: diagnostics/ia16-final-software-acceptance-v2-76
+  RC_TAG: ia16-software-rc-2026-09-01
+  ISSUE_MARKER: '<!-- ia16-physical-hardware-signoff-v1 -->'
+
+jobs:
+  issue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out exact cleaned candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-71
+          fetch-depth: 8
+          clean: true
+
+      - name: Verify corrected final software verdict
+        id: identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          candidate_sha="$(git rev-parse HEAD)"
+          accepted_sha="$(git ls-remote origin "refs/heads/$ACCEPTED_ALIAS" | awk '{print $1}')"
+          test -n "$accepted_sha"
+          test "$candidate_sha" = "$accepted_sha"
+          git fetch -q origin "$VERDICT_BRANCH:refs/remotes/origin/$VERDICT_BRANCH"
+          git show \
+            "refs/remotes/origin/$VERDICT_BRANCH:diagnostics/ia16/final-software-acceptance-v2-76.json" \
+            > final-software-acceptance-v2.json
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+          verdict = json.loads(Path('final-software-acceptance-v2.json').read_text())
+          candidate = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if verdict.get('candidate_sha') != candidate:
+              raise SystemExit('v2 software verdict is bound to another candidate')
+          if verdict.get('software_verdict') != 'ACCEPT':
+              raise SystemExit('software verdict is not ACCEPT')
+          if verdict.get('overall_release_verdict') != 'HOLD_PHYSICAL_HARDWARE':
+              raise SystemExit('overall verdict is not the expected hardware hold')
+          if verdict.get('matrix_cells') != 1800:
+              raise SystemExit('canonical matrix evidence is absent')
+          for gate in (
+              'open_watcom_wlink_direct_objects',
+              'open_watcom_wlib_archives',
+              'open_watcom_wlink_dos_runtime',
+          ):
+              if verdict.get('gates', {}).get(gate) != 'PASS':
+                  raise SystemExit(f'missing Open Watcom gate: {gate}')
+          PY
+          printf 'candidate_sha=%s\n' "$candidate_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Create or refresh canonical signoff issue
+        id: issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          cat > hardware-signoff-body.md <<EOF
+          $ISSUE_MARKER
+
+          ## Immutable candidate
+
+          - Candidate branch: \`$CANDIDATE_BRANCH\`
+          - Candidate SHA: \`$CANDIDATE_SHA\`
+          - Corrected software-acceptance alias: \`$ACCEPTED_ALIAS\`
+          - Draft prerelease and retained kit: \`$RC_TAG\`
+          - Software verdict: **ACCEPT**
+          - Overall verdict: **HOLD_PHYSICAL_HARDWARE**
+
+          The candidate passed assertions builds, target and shared-X86/LLD
+          suites, the canonical 1,800-cell matrix, GNU segmented-ELF interchange,
+          JWlink/JWasm OMF interchange, real Open Watcom WLINK/WLIB/WASM
+          interchange, compiler-rt execution, and QEMU, DOSBox-X, and 86Box
+          runtime gates. This issue tracks the sole remaining technical release
+          hold; it must not be closed from emulator evidence.
+
+          ## Hardware kit
+
+          Download the following assets from the **draft prerelease** tagged
+          \`$RC_TAG\`:
+
+          - \`ia16-hardware-validation.img\` — pristine writable 360 KiB floppy;
+          - \`IA16VAL.EXE\` — DOS MZ alternative;
+          - \`SHA256SUMS\` — exact hardware-kit digests;
+          - \`IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.{md,json}\` — final software record.
+
+          Verify the checksums before running anything. The pristine floppy has no
+          prewritten result marker. A successful boot writes
+          \`IA16-HARDWARE-PASS\` to LBA 36; a failed semantic check writes
+          \`IA16-HARDWARE-FAIL\`. The DOS executable writes the same marker to
+          \`RESULT.TXT\`.
+
+          ## Required physical result
+
+          - [ ] Candidate SHA confirmed as \`$CANDIDATE_SHA\`.
+          - [ ] Downloaded image/executable matches the retained SHA-256 manifest.
+          - [ ] Machine manufacturer and model recorded.
+          - [ ] Motherboard or chipset recorded where known.
+          - [ ] CPU model and clock recorded.
+          - [ ] RAM size recorded.
+          - [ ] Boot/storage adapter and media path recorded.
+          - [ ] BIOS version recorded where available.
+          - [ ] DOS version recorded for the MZ path.
+          - [ ] UTC date and operator recorded.
+          - [ ] Pre-run and post-run image SHA-256 recorded for the floppy path.
+          - [ ] Exact marker captured: \`IA16-HARDWARE-PASS\` or
+                \`IA16-HARDWARE-FAIL\`.
+          - [ ] Result independently checked with
+                \`llvm/utils/ia16/hardware-validation/check-result.py\`.
+          - [ ] Machine-readable result JSON and supporting photographs/logs
+                attached or linked.
+
+          ## Minimum useful coverage
+
+          One genuine x86 machine that can boot the 360 KiB-compatible image or
+          run the DOS MZ program is sufficient to clear the current gate. A second
+          machine from a different CPU generation is strongly preferred but not a
+          blocker unless the first result exposes generation-sensitive behavior.
+
+          ## After PASS
+
+          1. Attach the exact physical result and checksum record here.
+          2. Run the final aggregate verifier against \`$CANDIDATE_SHA\`.
+          3. Require overall verdict \`ACCEPT\` rather than
+             \`HOLD_PHYSICAL_HARDWARE\`.
+          4. Merge the unchanged candidate tree into \`ia16\` and verify tree
+             identity.
+          5. Publish the final release and then apply the reviewed branch-pruning
+             plan.
+          EOF
+
+          existing="$(gh issue list --state all --limit 100 \
+            --json number,body --jq '.[] | select(.body | contains("'"$ISSUE_MARKER"'")) | .number' \
+            | head -n 1)"
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" \
+              --title '[IA-16 release] Physical hardware signoff' \
+              --body-file hardware-signoff-body.md
+            gh issue reopen "$existing" || true
+            issue_number="$existing"
+          else
+            issue_url="$(gh issue create \
+              --title '[IA-16 release] Physical hardware signoff' \
+              --body-file hardware-signoff-body.md)"
+            issue_number="${issue_url##*/}"
+          fi
+          gh issue view "$issue_number" \
+            --json number,title,state,url,body \
+            > hardware-signoff-issue.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          issue = json.loads(Path('hardware-signoff-issue.json').read_text())
+          if issue.get('state') != 'OPEN':
+              raise SystemExit(f'hardware issue is not open: {issue}')
+          if os.environ['CANDIDATE_SHA'] not in issue.get('body', ''):
+              raise SystemExit('hardware issue is not bound to the candidate SHA')
+          if 'ia16-physical-hardware-signoff-v1' not in issue.get('body', ''):
+              raise SystemExit('hardware issue lacks its canonical marker')
+          Path('hardware-signoff-issue-number.txt').write_text(
+              str(issue['number']) + '\n'
+          )
+          PY
+          cat hardware-signoff-issue.json
+
+      - name: Upload canonical signoff record
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-hardware-signoff-77-${{ steps.identity.outputs.candidate_sha }}
+          path: |
+            final-software-acceptance-v2.json
+            hardware-signoff-body.md
+            hardware-signoff-issue.json
+            hardware-signoff-issue-number.txt
+          if-no-files-found: error
+          retention-days: 90
