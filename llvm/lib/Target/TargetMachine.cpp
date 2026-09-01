@@ -241,7 +241,7 @@ bool TargetMachine::shouldAssumeDSOLocal(const GlobalValue *GV) const {
     return true;
   }
 
-  if (TT.isOSBinFormatGOFF())
+  if (TT.isOSBinFormatGOFF() || TT.isOSBinFormatOMF())
     return true;
 
   if (TT.isOSBinFormatMachO()) {
