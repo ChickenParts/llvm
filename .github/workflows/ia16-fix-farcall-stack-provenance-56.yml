@@ -1,0 +1,322 @@
+name: IA-16 repair indirect far-call stack provenance
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-fix-farcall-stack-provenance-56.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-fix-farcall-stack-provenance-56
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-55
+  RESULT_BRANCH: feature/ia16-dogfood-unblock-56
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-farcall-stack-provenance-56
+  BUILD_DIR: /mnt/ia16-farcall-stack-provenance-56-build
+
+jobs:
+  repair-build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out GNU-interoperable source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-55
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Apply fail-closed provenance repair
+        id: repair
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin refs/heads/feature/ia16-dogfood-unblock-54 | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git checkout -b "$RESULT_BRANCH"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          call_path = Path('llvm/lib/Target/X86/X86ISelLoweringCall.cpp')
+          rewrite_path = Path('utils/ia16/ia16_far_call_rewrite.py')
+          tests_path = Path('utils/ia16/tests/test_apply_far_call_completion.py')
+          docs_path = Path('llvm/docs/IA16FarCallLowering.md')
+
+          old = 'MachinePointerInfo MPI = MachinePointerInfo::getFixedStack(MF, FI);'
+          new = 'MachinePointerInfo MPI = MachinePointerInfo::getStack(MF, FI);'
+
+          call = call_path.read_text()
+          if call.count(old) != 1 or new in call:
+              raise SystemExit('unexpected branch source provenance anchor')
+          call_path.write_text(call.replace(old, new, 1))
+
+          rewrite = rewrite_path.read_text()
+          if rewrite.count(old) != 1 or new in rewrite:
+              raise SystemExit('unexpected codemod provenance anchor')
+          rewrite_path.write_text(rewrite.replace(old, new, 1))
+
+          tests = tests_path.read_text()
+          anchor = '''        self.assertNotIn(
+            "MCConstantExpr::create(Target.getOffset(), Ctx)", mc_text)
+'''
+          insertion = anchor + '''        self.assertIn(
+            "MachinePointerInfo::getStack(MF, FI)", call_text)
+        self.assertNotIn(
+            "MachinePointerInfo::getFixedStack(MF, FI)", call_text)
+'''
+          if tests.count(anchor) != 1:
+              raise SystemExit('codemod test insertion anchor drifted')
+          tests_path.write_text(tests.replace(anchor, insertion, 1))
+
+          docs = docs_path.read_text()
+          anchor = ('stack object and pass that object\'s near address to `FARCALL_MEM`. '
+                    'A legacy i16\n')
+          replacement = (
+              'stack object and pass that object\'s near address to `FARCALL_MEM`. The store is\n'
+              'described with the non-fixed stack pseudo-source value so alias and memory-dependence\n'
+              'analysis cannot confuse this compiler-created local with an incoming fixed slot. A legacy i16\n'
+          )
+          if docs.count(anchor) != 1:
+              raise SystemExit('far-call documentation anchor drifted')
+          docs_path.write_text(docs.replace(anchor, replacement, 1))
+          PY
+
+          git diff --check
+          grep -RIn 'MachinePointerInfo::getFixedStack(MF, FI)' \
+            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+            utils/ia16/ia16_far_call_rewrite.py \
+            utils/ia16/tests/test_apply_far_call_completion.py && exit 1 || true
+          grep -RIn 'MachinePointerInfo::getStack(MF, FI)' \
+            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+            utils/ia16/ia16_far_call_rewrite.py \
+            utils/ia16/tests/test_apply_far_call_completion.py
+
+      - name: Verify generator contract and idempotence
+        id: codemod
+        if: steps.repair.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m py_compile \
+            utils/ia16/apply_far_call_completion.py \
+            utils/ia16/ia16_far_call_rewrite.py \
+            utils/ia16/ia16_far_frame_rewrite.py \
+            utils/ia16/ia16_far_mc_rewrite.py \
+            utils/ia16/tests/test_apply_far_call_completion.py
+          python3 utils/ia16/tests/test_apply_far_call_completion.py -v \
+            2>&1 | tee ia16-56-codemod.log
+          python3 utils/ia16/apply_far_call_completion.py --check
+          before="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          python3 utils/ia16/apply_far_call_completion.py
+          after="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          test "$before" = "$after"
+          git diff --exit-code -- \
+            llvm/lib/Target/X86/X86FrameLowering.cpp \
+            llvm/lib/Target/X86/X86MCInstLower.cpp
+
+      - name: Configure assertions-enabled focused toolchain
+        id: configure
+        if: steps.codemod.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-56-configure.log
+
+      - name: Build affected compiler and object tools
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llc llvm-mc llvm-objcopy llvm-objdump llvm-readobj lld FileCheck \
+            2>&1 | tee ia16-56-build.log
+
+      - name: Run far-call and shared IA-16 regressions
+        id: tests
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conv.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/CodeGen/X86/ia16/far-pointers.ll \
+            llvm/test/MC/X86/ia16-elf-reloc-widths.s \
+            llvm/test/MC/X86/ia16-elf-segelf-aux.s \
+            lld/test/ELF/ia16-dgroup.s \
+            lld/test/ELF/ia16-gnu-elf.s \
+            2>&1 | tee ia16-56-lit.log
+
+      - name: Reparse all code models and inspect relocation chains
+        id: reparse
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for model in small medium compact large; do
+            "$BUILD_DIR/bin/clang" \
+              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -O1 -S clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+              -o "ia16-56-${model}.s"
+            "$BUILD_DIR/bin/llvm-mc" \
+              -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+              "ia16-56-${model}.s" -o "ia16-56-${model}.o"
+            "$BUILD_DIR/bin/llvm-objdump" -dr "ia16-56-${model}.o" \
+              > "ia16-56-${model}.objdump"
+            "$BUILD_DIR/bin/llvm-readobj" --relocations "ia16-56-${model}.o" \
+              > "ia16-56-${model}.readobj"
+            grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' \
+              "ia16-56-${model}.objdump"
+            grep -Eq 'R_386_16[[:space:]]+far_external([[:space:]]|$)' \
+              "ia16-56-${model}.readobj"
+            grep -Eq 'R_386_SUB16[[:space:]]+far_external!([[:space:]]|$)' \
+              "ia16-56-${model}.readobj"
+            grep -Eq 'R_386_SEG16[[:space:]]+far_external!([[:space:]]|$)' \
+              "ia16-56-${model}.readobj"
+          done
+
+      - name: Write and publish diagnostic result
+        if: always()
+        shell: bash
+        env:
+          REPAIR: ${{ steps.repair.outcome }}
+          CODEMOD: ${{ steps.codemod.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+          REPARSE: ${{ steps.reparse.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\n' "$SOURCE_BRANCH"
+            printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'repair=%s\n' "$REPAIR"
+            printf 'codemod=%s\n' "$CODEMOD"
+            printf 'configure=%s\n' "$CONFIGURE"
+            printf 'build=%s\n' "$BUILD"
+            printf 'tests=%s\n' "$TESTS"
+            printf 'reparse=%s\n' "$REPARSE"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-56-build.log ia16-56-lit.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 160 || true
+              fi
+            done
+          } > ia16-56-status.txt
+          cat ia16-56-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-56-status.txt diagnostics/ia16/farcall-stack-provenance-56-status.txt
+          git add diagnostics/ia16/farcall-stack-provenance-56-status.txt
+          git commit -m "ci(ia16): record far-call provenance result $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Commit and publish validated successor
+        if: >-
+          steps.repair.outcome == 'success' &&
+          steps.codemod.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.tests.outcome == 'success' &&
+          steps.reparse.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git checkout "$RESULT_BRANCH"
+          git diff --check
+          git add \
+            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+            llvm/docs/IA16FarCallLowering.md \
+            utils/ia16/ia16_far_call_rewrite.py \
+            utils/ia16/tests/test_apply_far_call_completion.py
+          test "$(git diff --cached --name-only | wc -l)" -eq 4
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(ia16): correct indirect far-call stack provenance'
+          git push origin "HEAD:refs/heads/$RESULT_BRANCH"
+
+      - name: Upload exact-SHA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-farcall-stack-provenance-56-${{ github.run_id }}
+          path: |
+            ia16-56-status.txt
+            ia16-56-codemod.log
+            ia16-56-configure.log
+            ia16-56-build.log
+            ia16-56-lit.log
+            ia16-56-*.s
+            ia16-56-*.o
+            ia16-56-*.objdump
+            ia16-56-*.readobj
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce repair gate
+        if: always()
+        shell: bash
+        env:
+          REPAIR: ${{ steps.repair.outcome }}
+          CODEMOD: ${{ steps.codemod.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+          REPARSE: ${{ steps.reparse.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$REPAIR" = success
+          test "$CODEMOD" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$TESTS" = success
+          test "$REPARSE" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
