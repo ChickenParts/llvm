@@ -1,0 +1,48 @@
+name: IA-16 exact branch 50 private source export
+
+on:
+  push:
+    branches:
+      - automation/ia16-branch50-source-export-20260901
+    paths:
+      - '.github/workflows/ia16-branch50-source-export-20260901.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-50
+          fetch-depth: 2
+          show-progress: false
+          persist-credentials: false
+
+      - name: Verify exact candidate and create source archive
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = eef5d47914ef9c64222e6c8587efa124ff7bb9b2
+          test "$(git rev-parse HEAD^)" = 4fe376ee5b2891d521ce8079212966c9fa4808b4
+          test -z "$(git status --porcelain)"
+          git archive --format=tar --prefix=llvm-ia16-branch50/ HEAD \
+            | zstd -T0 -5 -o llvm-ia16-branch50-eef5d479.tar.zst
+          sha256sum llvm-ia16-branch50-eef5d479.tar.zst \
+            > llvm-ia16-branch50-eef5d479.tar.zst.sha256
+          ls -lh llvm-ia16-branch50-eef5d479.tar.zst
+
+      - name: Upload private source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: llvm-ia16-branch50-eef5d479-source
+          path: |
+            llvm-ia16-branch50-eef5d479.tar.zst
+            llvm-ia16-branch50-eef5d479.tar.zst.sha256
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
