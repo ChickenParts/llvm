@@ -1,0 +1,96 @@
+name: IA-16 apply OMF DSO-local classification repair
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-54-omf-dso-local
+    paths:
+      - '.github/workflows/ia16-fix-54-omf-dso-local.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out branch 54
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-54
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exact OMF locality repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 3eb4ff883728c05f38603187349ca52b1fc5c59e
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('llvm/lib/Target/TargetMachine.cpp')
+          text = path.read_text(encoding='utf-8')
+          old = ('  if (TT.isOSBinFormatGOFF())\n'
+                 '    return true;\n\n'
+                 '  if (TT.isOSBinFormatMachO()) {\n')
+          new = ('  if (TT.isOSBinFormatGOFF() || TT.isOSBinFormatOMF())\n'
+                 '    return true;\n\n'
+                 '  if (TT.isOSBinFormatMachO()) {\n')
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one TargetMachine anchor, found {text.count(old)}')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          PY
+
+          cat > llvm/test/CodeGen/X86/ia16/omf-dso-local.ll <<'EOF'
+          ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O0 -filetype=obj \
+          ; RUN:   %s -o %t.o
+          ; RUN: llvm-readobj --file-headers %t.o | FileCheck %s
+          ;
+          ; OMF is a static object format with no DSO preemption model. Before
+          ; it was admitted by TargetMachine::shouldAssumeDSOLocal, an ordinary
+          ; IA-16 OMF reference to a non-dso_local GlobalValue hit its terminal
+          ; ELF/Wasm/XCOFF assertion during instruction selection.
+
+          target triple = "ia16-pc-msdos"
+
+          @local_data = global i16 7, align 2
+
+          define i16 @local_callee(i16 %value) {
+            %sum = add i16 %value, 1
+            ret i16 %sum
+          }
+
+          define i16 @caller(i16 %value) {
+            %loaded = load i16, ptr @local_data, align 2
+            %called = call i16 @local_callee(i16 %value)
+            %sum = add i16 %loaded, %called
+            ret i16 %sum
+          }
+
+          ; CHECK: Format: OMF-i86
+          EOF
+
+          git diff --check
+          diff -u \
+            <(printf '%s\n' \
+              llvm/lib/Target/TargetMachine.cpp \
+              llvm/test/CodeGen/X86/ia16/omf-dso-local.ll | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          grep -F 'TT.isOSBinFormatGOFF() || TT.isOSBinFormatOMF()' \
+            llvm/lib/Target/TargetMachine.cpp
+          grep -F 'Format: OMF-i86' \
+            llvm/test/CodeGen/X86/ia16/omf-dso-local.ll
+
+      - name: Commit branch-54 repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add llvm/lib/Target/TargetMachine.cpp \
+            llvm/test/CodeGen/X86/ia16/omf-dso-local.ll
+          git commit -m 'fix(ia16): treat OMF globals as DSO-local [skip ci]'
+          git push origin HEAD:feature/ia16-dogfood-unblock-54
