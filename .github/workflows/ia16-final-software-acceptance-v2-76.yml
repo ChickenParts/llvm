@@ -1,0 +1,480 @@
+name: IA-16 final software acceptance v2
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-final-software-acceptance-v2-76.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: ia16-final-software-acceptance-v2-76
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-release-candidate-71
+  PAYLOAD_BRANCH: feature/ia16-dogfood-unblock-67
+  WLINK_ALIAS: feature/ia16-open-watcom-accepted-75
+  PRIOR_FINAL_ALIAS: feature/ia16-release-candidate-final-software-ready
+  PUBLIC_READY_ALIAS: feature/ia16-public-ready-72
+  RESULT_ALIAS: feature/ia16-release-candidate-final-software-accepted-v2
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-final-software-acceptance-v2-76
+  CONTROL_BRANCH: automation/ia16-hosted-validate-50-20260901
+  RC_TAG: ia16-software-rc-2026-09-01
+  ACCEPTED_TAG: ia16-software-accepted-v2-2026-09-01
+
+jobs:
+  aggregate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out exact cleaned candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-71
+          fetch-depth: 64
+          show-progress: false
+          clean: true
+
+      - name: Verify all immutable candidate aliases
+        id: identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          candidate_sha="$(git rev-parse HEAD)"
+          payload_sha="$(git ls-remote origin "refs/heads/$PAYLOAD_BRANCH" | awk '{print $1}')"
+          wlink_sha="$(git ls-remote origin "refs/heads/$WLINK_ALIAS" | awk '{print $1}')"
+          prior_final_sha="$(git ls-remote origin "refs/heads/$PRIOR_FINAL_ALIAS" | awk '{print $1}')"
+          public_sha="$(git ls-remote origin "refs/heads/$PUBLIC_READY_ALIAS" | awk '{print $1}')"
+          test -n "$payload_sha"
+          test -n "$wlink_sha"
+          test -n "$prior_final_sha"
+          test -n "$public_sha"
+          test "$wlink_sha" = "$candidate_sha"
+          test "$prior_final_sha" = "$candidate_sha"
+          test "$public_sha" = "$candidate_sha"
+          git fetch -q origin "$PAYLOAD_BRANCH:refs/remotes/origin/$PAYLOAD_BRANCH"
+          git diff --exit-code "$payload_sha" HEAD -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests
+          git diff --check HEAD^
+          printf 'candidate_branch=%s\ncandidate_sha=%s\npayload_branch=%s\npayload_sha=%s\nwlink_alias_sha=%s\npublic_ready_sha=%s\n' \
+            "$SOURCE_BRANCH" "$candidate_sha" "$PAYLOAD_BRANCH" "$payload_sha" \
+            "$wlink_sha" "$public_sha" | tee ia16-v2-identity.txt
+          printf 'candidate_sha=%s\n' "$candidate_sha" >> "$GITHUB_OUTPUT"
+          printf 'payload_sha=%s\n' "$payload_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch and verify persisted final and WLINK records
+        id: records
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-v2-records
+          fetch_record() {
+            local ref="$1" path="$2" output="$3"
+            git fetch -q origin "$ref:refs/remotes/origin/$ref"
+            git show "refs/remotes/origin/$ref:$path" > "ia16-v2-records/$output"
+            test -s "ia16-v2-records/$output"
+          }
+          fetch_record diagnostics/ia16-release-candidate-69 \
+            diagnostics/ia16/release-candidate-69-verdict.json prior-software.json
+          fetch_record diagnostics/ia16-final-candidate-73 \
+            diagnostics/ia16/final-software-ready-73.json prior-final.json
+          fetch_record diagnostics/ia16-public-readiness-final-72 \
+            diagnostics/ia16/public-readiness-final-72.json public-ready.json
+          fetch_record diagnostics/ia16-open-watcom-wlink-75 \
+            diagnostics/ia16/open-watcom-wlink-75-status.txt open-watcom-status.txt
+          fetch_record diagnostics/ia16-open-watcom-wlink-75 \
+            diagnostics/ia16/open-watcom-wlink-75-release.json open-watcom-release.json
+          fetch_record diagnostics/ia16-open-watcom-wlink-75 \
+            diagnostics/ia16/open-watcom-wlink-75-package.txt open-watcom-package.txt
+          fetch_record diagnostics/ia16-open-watcom-wlink-75 \
+            diagnostics/ia16/open-watcom-wlink-75-tools.sha256 open-watcom-tools.sha256
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          identity = dict(
+              line.split('=', 1)
+              for line in Path('ia16-v2-identity.txt').read_text().splitlines()
+              if '=' in line
+          )
+          prior = json.loads(Path('ia16-v2-records/prior-software.json').read_text())
+          final = json.loads(Path('ia16-v2-records/prior-final.json').read_text())
+          public = json.loads(Path('ia16-v2-records/public-ready.json').read_text())
+          if prior.get('software_verdict') != 'ACCEPT' or prior.get('matrix_cells') != 1800:
+              raise SystemExit(f'prior aggregate is incomplete: {prior}')
+          if prior.get('compiler_payload_sha') != identity['payload_sha']:
+              raise SystemExit('prior aggregate payload mismatch')
+          if final.get('candidate_sha') != identity['candidate_sha']:
+              raise SystemExit('prior final candidate mismatch')
+          if final.get('compiler_payload_sha') != identity['payload_sha']:
+              raise SystemExit('prior final payload mismatch')
+          if public.get('ready_to_change_visibility') is not True:
+              raise SystemExit(f'public-readiness verdict is not ready: {public}')
+          if public.get('candidate_sha') != identity['candidate_sha']:
+              raise SystemExit('public-readiness candidate mismatch')
+          PY
+
+          require_status() {
+            grep -Fxq "$1=success" ia16-v2-records/open-watcom-status.txt
+          }
+          for key in identity prerequisites watcom configure build fixtures links execute; do
+            require_status "$key"
+          done
+          for image in \
+            DIRECT-tiny.EXE ARCHIVE-tiny.EXE \
+            DIRECT-small.EXE ARCHIVE-small.EXE \
+            DIRECT-medium.EXE ARCHIVE-medium.EXE \
+            DIRECT-compact.EXE ARCHIVE-compact.EXE \
+            DIRECT-large.EXE ARCHIVE-large.EXE; do
+            grep -Eq "^${image}[[:space:]].*[[:space:]]PASS[[:space:]]" \
+              ia16-v2-records/open-watcom-status.txt
+          done
+          grep -Eq '^asset_sha256=[0-9a-f]{64}$' ia16-v2-records/open-watcom-package.txt
+          grep -Eq '^release_digest=sha256:[0-9a-f]{64}$' ia16-v2-records/open-watcom-package.txt
+          test "$(wc -l < ia16-v2-records/open-watcom-tools.sha256)" -eq 3
+          sha256sum ia16-v2-records/* | sort > ia16-v2-records.sha256
+
+      - name: Locate successful WLINK workflow and download its artifact
+        id: wlink_artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import io
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+          control = os.environ['CONTROL_BRANCH']
+          candidate = os.environ['CANDIDATE_SHA']
+
+          def api(path: str, raw: bool = False):
+              request = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/{path}',
+                  headers={
+                      'Accept': 'application/vnd.github+json',
+                      'Authorization': f'Bearer {token}',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'User-Agent': 'ChickenParts-IA16-final-v2',
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  return response.read() if raw else json.load(response)
+
+          query = urllib.parse.urlencode({
+              'branch': control,
+              'status': 'success',
+              'per_page': 100,
+          })
+          runs = api(f'actions/workflows/ia16-open-watcom-wlink-75.yml/runs?{query}').get('workflow_runs', [])
+          if not runs:
+              raise SystemExit('no successful real WLINK workflow run')
+          run = sorted(runs, key=lambda item: item['run_number'])[-1]
+          artifacts = api(f'actions/runs/{run["id"]}/artifacts?per_page=100').get('artifacts', [])
+          matches = [a for a in artifacts if a['name'].startswith('ia16-open-watcom-wlink-75-')]
+          if len(matches) != 1:
+              raise SystemExit(f'expected one WLINK artifact, found {matches}')
+          artifact = matches[0]
+          if artifact.get('expired') or not artifact.get('digest'):
+              raise SystemExit(f'WLINK artifact is expired or unhashed: {artifact}')
+          data = api(f'actions/artifacts/{artifact["id"]}/zip', raw=True)
+          Path('ia16-open-watcom-wlink-75-evidence.zip').write_bytes(data)
+          with zipfile.ZipFile(io.BytesIO(data)) as archive:
+              archive.extractall('ia16-open-watcom-wlink-75-evidence')
+          root = Path('ia16-open-watcom-wlink-75-evidence')
+          required = [
+              'ia16-wlink75-status.txt',
+              'ia16-wlink75-release.json',
+              'ia16-wlink75-selected-package.txt',
+              'ia16-wlink75-tool-sha256.txt',
+              'ia16-wlink75/runtime-results.tsv',
+          ]
+          missing = [name for name in required if not (root / name).is_file()]
+          if missing:
+              raise SystemExit(f'WLINK evidence lacks {missing}')
+          rows = (root / 'ia16-wlink75/runtime-results.tsv').read_text().splitlines()
+          if len(rows) != 11 or any('\tPASS\t' not in row for row in rows[1:]):
+              raise SystemExit(f'WLINK runtime matrix is not 10/10 PASS: {rows}')
+          report = {
+              'workflow': 'ia16-open-watcom-wlink-75.yml',
+              'run_id': run['id'],
+              'run_number': run['run_number'],
+              'head_sha': run['head_sha'],
+              'created_at': run['created_at'],
+              'updated_at': run['updated_at'],
+              'artifact_id': artifact['id'],
+              'artifact_name': artifact['name'],
+              'artifact_digest': artifact['digest'],
+              'artifact_size': artifact['size_in_bytes'],
+              'candidate_sha': candidate,
+              'runtime_images': 10,
+              'runtime_passes': 10,
+          }
+          Path('ia16-v2-wlink-run.json').write_text(
+              json.dumps(report, indent=2, sort_keys=True) + '\n'
+          )
+          PY
+          sha256sum ia16-open-watcom-wlink-75-evidence.zip \
+            | tee ia16-open-watcom-wlink-75-evidence.zip.sha256
+          cat ia16-v2-wlink-run.json
+
+      - name: Produce corrected final software verdict
+        id: verdict
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+          PAYLOAD_SHA: ${{ steps.identity.outputs.payload_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          def digest(path: Path) -> str:
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          prior = json.loads(Path('ia16-v2-records/prior-software.json').read_text())
+          final = json.loads(Path('ia16-v2-records/prior-final.json').read_text())
+          public = json.loads(Path('ia16-v2-records/public-ready.json').read_text())
+          wlink = json.loads(Path('ia16-v2-wlink-run.json').read_text())
+          package = dict(
+              line.split('=', 1)
+              for line in Path('ia16-v2-records/open-watcom-package.txt').read_text().splitlines()
+              if '=' in line
+          )
+
+          gates = dict(prior['gates'])
+          gates.update({
+              'open_watcom_wlink_direct_objects': 'PASS',
+              'open_watcom_wlib_archives': 'PASS',
+              'open_watcom_wlink_dos_runtime': 'PASS',
+          })
+          result = {
+              'schema': 2,
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'candidate_branch': os.environ['SOURCE_BRANCH'],
+              'candidate_sha': os.environ['CANDIDATE_SHA'],
+              'compiler_payload_branch': os.environ['PAYLOAD_BRANCH'],
+              'compiler_payload_sha': os.environ['PAYLOAD_SHA'],
+              'software_verdict': 'ACCEPT',
+              'safe_to_change_visibility': public['ready_to_change_visibility'],
+              'physical_hardware': 'UNAVAILABLE',
+              'overall_release_verdict': 'HOLD_PHYSICAL_HARDWARE',
+              'matrix_cells': 1800,
+              'gates': gates,
+              'open_watcom': {
+                  'official_repository': 'open-watcom/open-watcom-v2',
+                  'release_asset_name': package['asset_name'],
+                  'release_asset_sha256': package['asset_sha256'],
+                  'release_asset_digest': package['release_digest'],
+                  'workflow_run_id': wlink['run_id'],
+                  'workflow_artifact_digest': wlink['artifact_digest'],
+                  'wlink_runtime_images': wlink['runtime_images'],
+                  'wlink_runtime_passes': wlink['runtime_passes'],
+              },
+              'evidence': {
+                  'prior_aggregate_sha256': digest(Path('ia16-v2-records/prior-software.json')),
+                  'prior_final_candidate_sha256': digest(Path('ia16-v2-records/prior-final.json')),
+                  'public_readiness_sha256': digest(Path('ia16-v2-records/public-ready.json')),
+                  'wlink_evidence_zip_sha256': digest(Path('ia16-open-watcom-wlink-75-evidence.zip')),
+                  'persisted_records_manifest_sha256': digest(Path('ia16-v2-records.sha256')),
+              },
+              'remaining': [
+                  'physical hardware execution and signed result record',
+                  'visibility change only when explicitly authorized',
+                  'optional scratch-branch pruning after hardware sign-off',
+                  'tree-identical merge into ia16 after final overall ACCEPT',
+              ],
+          }
+          Path('IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n'
+          )
+
+          lines = [
+              '# IA-16 final software acceptance — v2',
+              '',
+              f'Candidate: `{result["candidate_branch"]}`',
+              f'Candidate SHA: `{result["candidate_sha"]}`',
+              f'Compiler payload SHA: `{result["compiler_payload_sha"]}`',
+              '',
+              '**Software verdict: ACCEPT**  ',
+              '**Safe to change repository visibility: YES**  ',
+              '**Overall release verdict: HOLD — physical hardware remains UNAVAILABLE**',
+              '',
+              'This supersedes the earlier software aggregate by adding independent, real '
+              'Open Watcom WLINK/WLIB evidence. Clang-produced OMF for all five memory models '
+              'was linked both directly and through WLIB archives; all ten WLINK-produced MZ '
+              'images executed successfully under DOSBox-X.',
+              '',
+              'The other accepted gates remain bound to the same immutable compiler payload: '
+              'assertions and broad shared suites, the 1,800-cell matrix, GNU segmented ELF, '
+              'JWlink/JWasm OMF interchange, compiler-rt vectors, QEMU, DOSBox-X, and 86Box.',
+              '',
+              'No physical-machine result was inferred from emulation. The overall release '
+              'remains on hold until the retained hardware kit is run and recorded.',
+              '',
+              '## Remaining',
+              '',
+          ]
+          lines.extend(f'- {item}' for item in result['remaining'])
+          lines.append('')
+          Path('IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md').write_text('\n'.join(lines))
+          PY
+
+          mkdir -p ia16-v2-packet
+          cp \
+            IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.json \
+            IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md \
+            ia16-v2-identity.txt \
+            ia16-v2-wlink-run.json \
+            ia16-open-watcom-wlink-75-evidence.zip \
+            ia16-open-watcom-wlink-75-evidence.zip.sha256 \
+            ia16-v2-records.sha256 \
+            ia16-v2-packet/
+          cp -a ia16-v2-records ia16-v2-packet/
+          (cd ia16-v2-packet && sha256sum * 2>/dev/null | sort > SHA256SUMS)
+          tar -C ia16-v2-packet -czf ia16-final-software-acceptance-v2-76.tar.gz .
+          sha256sum ia16-final-software-acceptance-v2-76.tar.gz \
+            | tee ia16-final-software-acceptance-v2-76.tar.gz.sha256
+          sha256sum \
+            IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.json \
+            IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md \
+            ia16-v2-wlink-run.json \
+            ia16-open-watcom-wlink-75-evidence.zip \
+            > IA16_FINAL_SOFTWARE_ACCEPTANCE_V2_SHA256SUMS
+          cat IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md
+
+      - name: Create stable accepted-v2 tag
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          git config user.name 'Bryce Lanham'
+          git config user.email 'blanham@users.noreply.github.com'
+          git fetch --tags origin
+          if git rev-parse -q --verify "refs/tags/$ACCEPTED_TAG" >/dev/null; then
+            test "$(git rev-list -n1 "$ACCEPTED_TAG")" = "$CANDIDATE_SHA"
+          else
+            git tag -a "$ACCEPTED_TAG" "$CANDIDATE_SHA" \
+              -m 'IA-16 final software acceptance v2 including real Open Watcom WLINK'
+            git push origin "refs/tags/$ACCEPTED_TAG"
+          fi
+
+      - name: Update draft prerelease with corrected verdict
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          cat > ia16-v2-release-notes.md <<EOF
+          # IA-16 software release candidate
+
+          Candidate commit: \`$CANDIDATE_SHA\`
+
+          This remains a **draft prerelease**, not the final release. The exact
+          compiler payload has a software \`ACCEPT\` verdict and the cleaned
+          candidate is safe to make public.
+
+          The v2 verdict adds independent validation with the real Open Watcom
+          WLINK, WLIB, and WASM binaries from an official Open Watcom release.
+          Clang-produced OMF for tiny, small, medium, compact, and large models
+          was linked directly and through WLIB archives. All ten resulting DOS
+          MZ images produced the expected marker under DOSBox-X.
+
+          Physical-hardware execution remains \`UNAVAILABLE\`. Do not publish a
+          final release or merge into \`ia16\` until the retained hardware kit is
+          run and the final overall verdict changes to \`ACCEPT\`.
+          EOF
+          gh release edit "$RC_TAG" \
+            --draft --prerelease \
+            --title 'IA-16 software release candidate (hardware pending)' \
+            --notes-file ia16-v2-release-notes.md
+          gh release upload "$RC_TAG" --clobber \
+            'IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md#Final software acceptance v2' \
+            'IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.json#Machine-readable final software acceptance v2' \
+            'IA16_FINAL_SOFTWARE_ACCEPTANCE_V2_SHA256SUMS#Final software acceptance v2 checksums' \
+            'ia16-final-software-acceptance-v2-76.tar.gz#Final software acceptance v2 evidence packet' \
+            'ia16-final-software-acceptance-v2-76.tar.gz.sha256#Final software acceptance v2 packet checksum' \
+            'ia16-open-watcom-wlink-75-evidence.zip#Real Open Watcom WLINK WLIB evidence' \
+            'ia16-open-watcom-wlink-75-evidence.zip.sha256#Open Watcom evidence checksum'
+          gh release view "$RC_TAG" --json name,tagName,isDraft,isPrerelease,targetCommitish,assets \
+            > ia16-v2-release.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          release = json.loads(Path('ia16-v2-release.json').read_text())
+          if not release.get('isDraft') or not release.get('isPrerelease'):
+              raise SystemExit(f'release is not a draft prerelease: {release}')
+          names = {asset['name'] for asset in release.get('assets', [])}
+          required = {
+              'IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md',
+              'IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.json',
+              'IA16_FINAL_SOFTWARE_ACCEPTANCE_V2_SHA256SUMS',
+              'ia16-final-software-acceptance-v2-76.tar.gz',
+              'ia16-final-software-acceptance-v2-76.tar.gz.sha256',
+              'ia16-open-watcom-wlink-75-evidence.zip',
+              'ia16-open-watcom-wlink-75-evidence.zip.sha256',
+          }
+          if not required.issubset(names):
+              raise SystemExit(f'draft release lacks v2 assets: {sorted(required - names)}')
+          PY
+
+      - name: Publish corrected final alias and record
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$RESULT_ALIAS"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.json \
+            diagnostics/ia16/final-software-acceptance-v2-76.json
+          cp IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md \
+            diagnostics/ia16/final-software-acceptance-v2-76.md
+          cp IA16_FINAL_SOFTWARE_ACCEPTANCE_V2_SHA256SUMS \
+            diagnostics/ia16/final-software-acceptance-v2-76-sha256sums.txt
+          cp ia16-final-software-acceptance-v2-76.tar.gz.sha256 \
+            diagnostics/ia16/final-software-acceptance-v2-76-evidence.sha256
+          cp ia16-v2-release.json diagnostics/ia16/final-software-acceptance-v2-76-release.json
+          cp ia16-v2-wlink-run.json diagnostics/ia16/final-software-acceptance-v2-76-wlink-run.json
+          git add diagnostics/ia16
+          git commit -m "release(ia16): record final software acceptance v2 $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload corrected final acceptance packet
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-final-software-acceptance-v2-76-${{ steps.identity.outputs.candidate_sha }}
+          path: |
+            IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.json
+            IA16_FINAL_SOFTWARE_ACCEPTANCE_V2.md
+            IA16_FINAL_SOFTWARE_ACCEPTANCE_V2_SHA256SUMS
+            ia16-final-software-acceptance-v2-76.tar.gz
+            ia16-final-software-acceptance-v2-76.tar.gz.sha256
+            ia16-open-watcom-wlink-75-evidence.zip
+            ia16-open-watcom-wlink-75-evidence.zip.sha256
+            ia16-v2-release.json
+          if-no-files-found: error
+          retention-days: 90
