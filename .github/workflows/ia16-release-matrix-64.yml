@@ -1,0 +1,500 @@
+name: IA-16 canonical 1800-cell release matrix
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-release-matrix-64.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-release-matrix-64
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-63
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-62
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-64
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-release-matrix-64
+
+jobs:
+  build-toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    outputs:
+      source_sha: ${{ steps.identity.outputs.source_sha }}
+
+    steps:
+      - name: Check out exact compiler-rt-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-63
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify source alias identity
+        id: identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-matrix-source.txt
+          printf 'source_sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Configure assertions-enabled release-matrix toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf /mnt/ia16-matrix-build
+          cmake -S llvm -B /mnt/ia16-matrix-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-matrix-configure.log
+
+      - name: Build matrix tools
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build /mnt/ia16-matrix-build --parallel 4 --target \
+            clang llvm-mc llvm-objdump llvm-readobj llvm-objcopy lld \
+            2>&1 | tee ia16-matrix-build.log
+
+      - name: Package exact toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p /mnt/ia16-matrix-package/bin /mnt/ia16-matrix-package/lib
+          for tool in clang llvm-mc llvm-objdump llvm-readobj llvm-objcopy ld.lld lld; do
+            test -e "/mnt/ia16-matrix-build/bin/$tool"
+            cp -a "/mnt/ia16-matrix-build/bin/$tool" /mnt/ia16-matrix-package/bin/
+          done
+          cp -a /mnt/ia16-matrix-build/lib/libLLVM*.so* /mnt/ia16-matrix-package/lib/
+          cp ia16-matrix-source.txt /mnt/ia16-matrix-package/
+          /mnt/ia16-matrix-package/bin/clang --version \
+            > /mnt/ia16-matrix-package/clang-version.txt
+          /mnt/ia16-matrix-package/bin/llvm-mc --version \
+            > /mnt/ia16-matrix-package/llvm-mc-version.txt
+          tar -C /mnt/ia16-matrix-package -czf ia16-matrix-toolchain.tar.gz .
+          sha256sum ia16-matrix-toolchain.tar.gz \
+            | tee ia16-matrix-toolchain.tar.gz.sha256
+
+      - name: Upload exact toolchain
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-matrix-toolchain-${{ steps.identity.outputs.source_sha }}
+          path: |
+            ia16-matrix-toolchain.tar.gz
+            ia16-matrix-toolchain.tar.gz.sha256
+            ia16-matrix-configure.log
+            ia16-matrix-build.log
+          if-no-files-found: error
+          retention-days: 14
+
+  matrix:
+    needs: build-toolchain
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: ['8086', '80186', '80286', '80386', '80486']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out exact source corpus
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-63
+          fetch-depth: 1
+          show-progress: false
+          clean: true
+          persist-credentials: false
+
+      - name: Download exact toolchain
+        uses: actions/download-artifact@v4
+        with:
+          name: ia16-matrix-toolchain-${{ needs.build-toolchain.outputs.source_sha }}
+          path: ia16-matrix-toolchain-download
+
+      - name: Verify and extract toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd ia16-matrix-toolchain-download
+          sha256sum -c ia16-matrix-toolchain.tar.gz.sha256
+          rm -rf /mnt/ia16-matrix-toolchain
+          mkdir -p /mnt/ia16-matrix-toolchain
+          tar -xzf ia16-matrix-toolchain.tar.gz -C /mnt/ia16-matrix-toolchain
+          chmod +x /mnt/ia16-matrix-toolchain/bin/*
+          grep -Fq '${{ needs.build-toolchain.outputs.source_sha }}' \
+            /mnt/ia16-matrix-toolchain/ia16-matrix-source.txt
+          /mnt/ia16-matrix-toolchain/bin/clang --version
+
+      - name: Run 360 exact cells for CPU ${{ matrix.cpu }}
+        shell: bash
+        env:
+          CPU: ${{ matrix.cpu }}
+          SOURCE_SHA: ${{ needs.build-toolchain.outputs.source_sha }}
+          TOOLCHAIN: /mnt/ia16-matrix-toolchain
+          OUT: /mnt/ia16-matrix-${{ matrix.cpu }}
+        run: |
+          set -euxo pipefail
+          export LD_LIBRARY_PATH="$TOOLCHAIN/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          rm -rf "$OUT"
+          mkdir -p "$OUT/cells"
+          cp ia16-tests/matrix-smoke.c "$OUT/matrix-smoke.c"
+
+          cat > "$OUT/detect-omf.c" <<'EOF'
+          int omf_probe(void) { return 1; }
+          EOF
+          selected_omf=''
+          for flag in -fomf -mobject-format=omf; do
+            label="$(printf '%s' "$flag" | tr -cd '[:alnum:]')"
+            if "$TOOLCHAIN/bin/clang" \
+                -target ia16-none-elf -mcpu=8086 -mmemory-model=small \
+                -ffreestanding -fno-builtin -O0 "$flag" \
+                -c "$OUT/detect-omf.c" -o "$OUT/detect-${label}.obj" \
+                > "$OUT/detect-${label}.log" 2>&1 &&
+               "$TOOLCHAIN/bin/llvm-readobj" --file-headers --sections \
+                "$OUT/detect-${label}.obj" > "$OUT/detect-${label}.readobj" 2>&1 &&
+               grep -Eiq 'OMF|Object Module Format' "$OUT/detect-${label}.readobj"; then
+              selected_omf="$flag"
+              break
+            fi
+          done
+          test -n "$selected_omf"
+          printf '%s\n' "$selected_omf" > "$OUT/selected-omf-flag.txt"
+
+          "$TOOLCHAIN/bin/clang" --version > "$OUT/clang-version.txt"
+          "$TOOLCHAIN/bin/llvm-mc" --version > "$OUT/llvm-mc-version.txt"
+          "$TOOLCHAIN/bin/llvm-readobj" --version > "$OUT/llvm-readobj-version.txt"
+          printf 'cpu\tmodel\topt\tdebug\tformat\tfp\tobject_bytes\tobject_sha256\tassembly_bytes\tassembly_sha256\taudit_object_sha256\tcompile_seconds\tmax_rss_kb\n' \
+            > "$OUT/summary.tsv"
+
+          debug_flags() {
+            case "$1" in
+              none) printf '%s\n' '' ;;
+              line) printf '%s\n' '-gline-tables-only' ;;
+              full) printf '%s\n' '-g' ;;
+              *) return 1 ;;
+            esac
+          }
+
+          cells=0
+          for model in tiny small medium compact large; do
+            for opt in O0 O1 O2 O3 Os Oz; do
+              for debug in none line full; do
+                dbg="$(debug_flags "$debug")"
+                for format in elf omf; do
+                  for fp in default soft; do
+                    id="${CPU}__${model}__${opt}__${debug}__${format}__${fp}"
+                    dir="$OUT/cells/$id"
+                    mkdir -p "$dir"
+                    asm="$dir/output.s"
+                    audit="$dir/audit.o"
+                    object="$dir/output.$([ "$format" = omf ] && echo obj || echo o)"
+                    command_log="$dir/commands.txt"
+                    timing="$dir/timing.txt"
+                    : > "$command_log"
+
+                    common=(
+                      -target ia16-none-elf
+                      -mcpu="$CPU"
+                      -mmemory-model="$model"
+                      -"$opt"
+                      -ffreestanding
+                      -fno-builtin
+                      -fno-stack-protector
+                    )
+                    if [ -n "$dbg" ]; then common+=("$dbg"); fi
+                    if [ "$fp" = soft ]; then common+=(-msoft-float); fi
+
+                    printf '%q ' "$TOOLCHAIN/bin/clang" "${common[@]}" -S \
+                      "$OUT/matrix-smoke.c" -o "$asm" >> "$command_log"
+                    printf '\n' >> "$command_log"
+                    /usr/bin/time -f '%e %M' -o "$timing" \
+                      timeout 180s "$TOOLCHAIN/bin/clang" "${common[@]}" \
+                        -S "$OUT/matrix-smoke.c" -o "$asm" \
+                        > "$dir/assembly.stdout" 2> "$dir/assembly.stderr"
+
+                    printf '%q ' "$TOOLCHAIN/bin/llvm-mc" \
+                      -triple ia16-none-elf -mcpu="$CPU" -filetype=obj \
+                      "$asm" -o "$audit" >> "$command_log"
+                    printf '\n' >> "$command_log"
+                    timeout 180s "$TOOLCHAIN/bin/llvm-mc" \
+                      -triple ia16-none-elf -mcpu="$CPU" -filetype=obj \
+                      "$asm" -o "$audit" \
+                      > "$dir/audit.stdout" 2> "$dir/audit.stderr"
+
+                    object_common=("${common[@]}")
+                    if [ "$format" = omf ]; then object_common+=("$selected_omf"); fi
+                    printf '%q ' "$TOOLCHAIN/bin/clang" "${object_common[@]}" \
+                      -c "$OUT/matrix-smoke.c" -o "$object" >> "$command_log"
+                    printf '\n' >> "$command_log"
+                    timeout 180s "$TOOLCHAIN/bin/clang" "${object_common[@]}" \
+                      -c "$OUT/matrix-smoke.c" -o "$object" \
+                      > "$dir/object.stdout" 2> "$dir/object.stderr"
+
+                    "$TOOLCHAIN/bin/llvm-objdump" -dr "$object" \
+                      > "$dir/objdump.txt" 2> "$dir/objdump.stderr"
+                    "$TOOLCHAIN/bin/llvm-readobj" \
+                      --file-headers --sections --symbols --relocations "$object" \
+                      > "$dir/readobj.txt" 2> "$dir/readobj.stderr"
+                    if [ "$format" = omf ]; then
+                      grep -Eiq 'OMF|Object Module Format' "$dir/readobj.txt"
+                    else
+                      grep -Eiq 'ELF|Format:.*elf' "$dir/readobj.txt"
+                    fi
+
+                    object_bytes="$(stat -c %s "$object")"
+                    object_sha="$(sha256sum "$object" | awk '{print $1}')"
+                    asm_bytes="$(stat -c %s "$asm")"
+                    asm_sha="$(sha256sum "$asm" | awk '{print $1}')"
+                    audit_sha="$(sha256sum "$audit" | awk '{print $1}')"
+                    read -r seconds rss < "$timing"
+
+                    python3 - "$dir/metadata.json" <<PY
+          import json
+          from pathlib import Path
+          data = {
+              "schema": 3,
+              "source_sha": "$SOURCE_SHA",
+              "cpu": "$CPU",
+              "model": "$model",
+              "optimization": "$opt",
+              "debug": "$debug",
+              "format": "$format",
+              "floating_point": "$fp",
+              "object": "$(basename "$object")",
+              "object_bytes": int("$object_bytes"),
+              "object_sha256": "$object_sha",
+              "assembly": "output.s",
+              "assembly_bytes": int("$asm_bytes"),
+              "assembly_sha256": "$asm_sha",
+              "audit_object": "audit.o",
+              "audit_object_sha256": "$audit_sha",
+              "compile_seconds": float("$seconds"),
+              "max_rss_kb": int("$rss"),
+              "commands": "commands.txt",
+              "disassembly": "objdump.txt",
+              "object_report": "readobj.txt",
+              "assembly_stderr": "assembly.stderr",
+              "audit_stderr": "audit.stderr",
+              "object_stderr": "object.stderr",
+          }
+          Path("$dir/metadata.json").write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+          PY
+                    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+                      "$CPU" "$model" "$opt" "$debug" "$format" "$fp" \
+                      "$object_bytes" "$object_sha" "$asm_bytes" "$asm_sha" \
+                      "$audit_sha" "$seconds" "$rss" >> "$OUT/summary.tsv"
+                    cells=$((cells + 1))
+                  done
+                done
+              done
+            done
+          done
+          test "$cells" -eq 360
+          test "$(($(wc -l < "$OUT/summary.tsv") - 1))" -eq 360
+          tar -C "$OUT" -czf "ia16-matrix-${CPU}.tar.gz" .
+          sha256sum "ia16-matrix-${CPU}.tar.gz" \
+            | tee "ia16-matrix-${CPU}.tar.gz.sha256"
+          cp "$OUT/summary.tsv" "ia16-matrix-${CPU}-summary.tsv"
+
+      - name: Upload CPU-floor evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-matrix-${{ matrix.cpu }}-${{ needs.build-toolchain.outputs.source_sha }}
+          path: |
+            ia16-matrix-${{ matrix.cpu }}.tar.gz
+            ia16-matrix-${{ matrix.cpu }}.tar.gz.sha256
+            ia16-matrix-${{ matrix.cpu }}-summary.tsv
+          if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    needs: [build-toolchain, matrix]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out exact source for publication
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-63
+          fetch-depth: 1
+          show-progress: false
+          clean: true
+
+      - name: Download every CPU-floor artifact
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ia16-matrix-*-${{ needs.build-toolchain.outputs.source_sha }}
+          path: matrix-artifacts
+          merge-multiple: false
+
+      - name: Verify the complete schema-3 Cartesian product
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.build-toolchain.outputs.source_sha }}
+        run: |
+          set -euxo pipefail
+          rm -rf /mnt/ia16-matrix-merged
+          mkdir -p /mnt/ia16-matrix-merged
+          for cpu in 8086 80186 80286 80386 80486; do
+            dir="matrix-artifacts/ia16-matrix-${cpu}-${SOURCE_SHA}"
+            test -d "$dir"
+            (cd "$dir" && sha256sum -c "ia16-matrix-${cpu}.tar.gz.sha256")
+            mkdir -p "/mnt/ia16-matrix-merged/$cpu"
+            tar -xzf "$dir/ia16-matrix-${cpu}.tar.gz" \
+              -C "/mnt/ia16-matrix-merged/$cpu"
+          done
+
+          python3 - <<'PY'
+          from __future__ import annotations
+          import hashlib
+          import itertools
+          import json
+          import math
+          import os
+          from pathlib import Path
+
+          root = Path('/mnt/ia16-matrix-merged')
+          source_sha = os.environ['SOURCE_SHA']
+          cpus = ['8086', '80186', '80286', '80386', '80486']
+          models = ['tiny', 'small', 'medium', 'compact', 'large']
+          opts = ['O0', 'O1', 'O2', 'O3', 'Os', 'Oz']
+          debugs = ['none', 'line', 'full']
+          formats = ['elf', 'omf']
+          fps = ['default', 'soft']
+          expected = set(itertools.product(cpus, models, opts, debugs, formats, fps))
+          observed = {}
+
+          def digest(path: Path) -> str:
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          for cpu in cpus:
+              cells = root / cpu / 'cells'
+              if not cells.is_dir():
+                  raise SystemExit(f'missing cell directory for {cpu}')
+              for meta_path in cells.glob('*/metadata.json'):
+                  data = json.loads(meta_path.read_text())
+                  key = (
+                      data['cpu'], data['model'], data['optimization'],
+                      data['debug'], data['format'], data['floating_point'],
+                  )
+                  if key in observed:
+                      raise SystemExit(f'duplicate cell {key}')
+                  if data.get('schema') != 3:
+                      raise SystemExit(f'wrong schema for {key}')
+                  if data.get('source_sha') != source_sha:
+                      raise SystemExit(f'wrong source SHA for {key}')
+                  cell = meta_path.parent
+                  obj = cell / data['object']
+                  asm = cell / data['assembly']
+                  audit = cell / data['audit_object']
+                  for path in (obj, asm, audit, cell / data['commands'],
+                               cell / data['disassembly'], cell / data['object_report']):
+                      if not path.is_file():
+                          raise SystemExit(f'missing {path} for {key}')
+                  if obj.stat().st_size != data['object_bytes']:
+                      raise SystemExit(f'object size mismatch for {key}')
+                  if asm.stat().st_size != data['assembly_bytes']:
+                      raise SystemExit(f'assembly size mismatch for {key}')
+                  if digest(obj) != data['object_sha256']:
+                      raise SystemExit(f'object digest mismatch for {key}')
+                  if digest(asm) != data['assembly_sha256']:
+                      raise SystemExit(f'assembly digest mismatch for {key}')
+                  if digest(audit) != data['audit_object_sha256']:
+                      raise SystemExit(f'audit digest mismatch for {key}')
+                  if not math.isfinite(float(data['compile_seconds'])) or float(data['compile_seconds']) < 0:
+                      raise SystemExit(f'invalid time for {key}')
+                  if int(data['max_rss_kb']) <= 0:
+                      raise SystemExit(f'invalid RSS for {key}')
+                  observed[key] = data
+
+          if set(observed) != expected:
+              missing = sorted(expected - set(observed))
+              extra = sorted(set(observed) - expected)
+              raise SystemExit(f'Cartesian mismatch: missing={missing[:10]} extra={extra[:10]}')
+          if len(observed) != 1800:
+              raise SystemExit(f'expected 1800 cells, found {len(observed)}')
+
+          index = {
+              'schema': 3,
+              'source_sha': source_sha,
+              'cell_count': len(observed),
+              'dimensions': {
+                  'cpus': cpus,
+                  'models': models,
+                  'optimizations': opts,
+                  'debug_modes': debugs,
+                  'formats': formats,
+                  'floating_point_modes': fps,
+              },
+              'cells': [observed[key] for key in sorted(observed)],
+          }
+          Path('ia16-release-matrix-index.json').write_text(
+              json.dumps(index, indent=2, sort_keys=True) + '\n')
+          Path('ia16-release-matrix-verdict.txt').write_text(
+              f'source_sha={source_sha}\ncell_count=1800\nverdict=PASS\n')
+          PY
+          cat ia16-release-matrix-verdict.txt
+          sha256sum ia16-release-matrix-index.json \
+            | tee ia16-release-matrix-index.json.sha256
+
+      - name: Publish canonical-matrix success alias
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = '${{ needs.build-toolchain.outputs.source_sha }}'
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Publish matrix result record
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-release-matrix-verdict.txt diagnostics/ia16/release-matrix-64-status.txt
+          cp ia16-release-matrix-index.json.sha256 diagnostics/ia16/release-matrix-64-index.sha256
+          git add diagnostics/ia16/release-matrix-64-status.txt \
+            diagnostics/ia16/release-matrix-64-index.sha256
+          git commit -m "ci(ia16): record canonical matrix $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload canonical matrix index
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-release-matrix-index-${{ needs.build-toolchain.outputs.source_sha }}
+          path: |
+            ia16-release-matrix-index.json
+            ia16-release-matrix-index.json.sha256
+            ia16-release-matrix-verdict.txt
+          if-no-files-found: error
+          retention-days: 30
