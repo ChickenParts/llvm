@@ -1,0 +1,505 @@
+name: IA-16 public-release cleanup
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-public-cleanup-71.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-public-cleanup-71
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-release-candidate-68
+  AUDIT_BRANCH: diagnostics/ia16-public-readiness-70
+  RESULT_BRANCH: feature/ia16-release-candidate-71
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-public-cleanup-71
+  BUILD_DIR: /mnt/ia16-public71-build
+
+jobs:
+  cleanup-build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out software-accepted release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-68
+          fetch-depth: 64
+          show-progress: false
+          clean: true
+
+      - name: Fetch safe public-readiness audit
+        id: audit
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git fetch origin "$AUDIT_BRANCH:refs/remotes/origin/$AUDIT_BRANCH"
+          mkdir -p public-audit
+          for name in \
+            public-readiness-70.json \
+            public-readiness-70-github-inventory.json \
+            public-readiness-70-workflow-blockers.json \
+            public-readiness-70-license-missing.json; do
+            git show "refs/remotes/origin/$AUDIT_BRANCH:diagnostics/ia16/$name" \
+              > "public-audit/$name"
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          audit = json.loads(Path('public-audit/public-readiness-70.json').read_text())
+          if audit['blocking_findings']:
+              raise SystemExit('blocking audit findings: ' + '; '.join(audit['blocking_findings']))
+          blockers = json.loads(Path('public-audit/public-readiness-70-workflow-blockers.json').read_text())
+          if blockers:
+              raise SystemExit(f'unsafe workflow findings remain: {blockers}')
+          PY
+          printf 'source_candidate_sha=%s\n' "$(git rev-parse HEAD)" \
+            | tee ia16-public71-source.txt
+
+      - name: Apply bounded repository cleanup
+        id: cleanup
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          git checkout -b "$RESULT_BRANCH"
+
+          # These files were generated during bring-up and duplicate retained
+          # Actions evidence. They do not belong in the public source root.
+          root_debris=(
+            ia16-completion-audit.txt
+            ia16-focused-audit.txt
+            ia16-matrix-status.txt
+            ia16-patch-context.txt
+          )
+          for path in "${root_debris[@]}"; do
+            if [ -e "$path" ]; then rm -f "$path"; fi
+          done
+
+          # Remove one-shot mutation/audit workflows from the release tree.
+          # Their immutable run metadata and artifacts remain in Actions.
+          obsolete_workflows=(
+            .github/workflows/ia16-apply-core-completion.yml
+            .github/workflows/ia16-drain.yml
+            .github/workflows/ia16-far-call-completion.yml
+            .github/workflows/ia16-finalize-source.yml
+            .github/workflows/ia16-full-matrix.yml
+            .github/workflows/ia16-hardening-38.yml
+            .github/workflows/ia16-post-candidate-hardening.yml
+            .github/workflows/ia16-program-address-space-slice.yml
+            .github/workflows/ia16-source-export.yml
+            .github/workflows/ia16-source-hooks-audit.yml
+          )
+          for path in "${obsolete_workflows[@]}"; do
+            if [ -e "$path" ]; then rm -f "$path"; fi
+          done
+
+          python3 - "$source_sha" <<'PY'
+          from __future__ import annotations
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          source_sha = sys.argv[1]
+          missing = json.loads(
+              Path('public-audit/public-readiness-70-license-missing.json').read_text()
+          )
+          forbidden_prefixes = (
+              'clang/lib/', 'compiler-rt/lib/', 'lld/ELF/',
+              'llvm/include/', 'llvm/lib/', 'llvm/tools/',
+          )
+          touched_headers = []
+          for name in missing:
+              path = Path(name)
+              if not path.is_file():
+                  continue
+              if name.startswith(forbidden_prefixes):
+                  raise SystemExit(
+                      f'compiled source lacks license header and requires separate review: {name}'
+                  )
+              text = path.read_text()
+              if 'SPDX-License-Identifier:' in text or 'Part of the LLVM Project' in text:
+                  continue
+              suffix = path.suffix
+              if suffix in {'.py', '.sh', '.s', '.S'}:
+                  marker = '# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception\n'
+                  if text.startswith('#!'):
+                      first, rest = text.split('\n', 1)
+                      text = first + '\n' + marker + rest
+                  else:
+                      text = marker + text
+              elif suffix in {'.c', '.cc', '.cpp', '.h', '.hpp', '.td'}:
+                  text = '// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception\n' + text
+              else:
+                  raise SystemExit(f'cannot safely add a license header to {name}')
+              path.write_text(text)
+              touched_headers.append(name)
+          Path('ia16-public71-license-headers.json').write_text(
+              json.dumps(sorted(touched_headers), indent=2) + '\n'
+          )
+
+          readme = Path('README.md')
+          readme_text = readme.read_text()
+          notice = (
+              '> **IA-16 fork:** this repository carries a release-candidate IA-16 '
+              'backend and DOS-oriented toolchain. See [IA16.md](IA16.md) for the '
+              'supported surface and validation status.\n\n'
+          )
+          if '[IA16.md](IA16.md)' not in readme_text:
+              match = re.search(r'^# .*\n', readme_text, re.M)
+              if not match:
+                  raise SystemExit('README has no top-level heading')
+              readme_text = readme_text[:match.end()] + '\n' + notice + readme_text[match.end():]
+              readme.write_text(readme_text)
+
+          ia16 = Path('IA16.md')
+          ia16_text = ia16.read_text()
+          if 'Public-release candidate:' not in ia16_text:
+              ia16_text = ia16_text.replace(
+                  '# LLVM IA-16 backend\n',
+                  '# LLVM IA-16 backend\n\n'
+                  'Public-release candidate: `feature/ia16-release-candidate-71`  \n'
+                  f'Validated compiler payload: `{source_sha}`\n',
+                  1,
+              )
+          ia16.write_text(ia16_text)
+
+          blocker = Path('llvm/docs/IA16ReleaseBlockerStatus.md')
+          blocker_text = blocker.read_text()
+          blocker_text, count = re.subn(
+              r'(The active development lineage is:\n\n```text\n).*?(\n```)',
+              r'\1feature/ia16-release-candidate-71\2',
+              blocker_text,
+              count=1,
+              flags=re.S,
+          )
+          if count != 1:
+              raise SystemExit('could not update active release-candidate lineage')
+          blocker_text = blocker_text.replace(
+              '`feature/ia16-release-candidate-68` adds only release documentation',
+              '`feature/ia16-release-candidate-71` adds only release documentation, licensing, and repository cleanup',
+          )
+          blocker.write_text(blocker_text)
+
+          Path('SECURITY.md').write_text('''# Security policy
+
+## Supported code
+
+Security reports are accepted for the IA-16 backend and toolchain on the active
+release branch and current release-candidate branch.
+
+## Reporting a vulnerability
+
+Please use GitHub private vulnerability reporting when it is enabled for this
+repository. Until then, contact the repository owner privately rather than
+opening a public issue containing exploit details, credentials, or unpublished
+security-sensitive information.
+
+Self-hosted Actions workflows are intentionally manual-only. Do not add a
+`pull_request` or `pull_request_target` trigger to a workflow that targets a
+persistent self-hosted runner.
+''')
+
+          Path('llvm/docs/IA16PublicReleaseChecklist.md').write_text(f'''# IA-16 public-release checklist
+
+Compiler payload source: `{source_sha}`  
+Public-release candidate: `feature/ia16-release-candidate-71`
+
+## Required before changing repository visibility
+
+- Review the private Gitleaks report from the public-readiness audit.
+- Confirm all blocking secret and unsafe-workflow counts are zero.
+- Close obsolete source-transport and extraction pull requests.
+- Preserve the accepted candidate, software evidence index, matrix index, and
+  hardware kit under stable tags or release assets.
+- Remove or archive obsolete scratch branches after preserving the small set of
+  implementation milestones needed for archaeology.
+- Keep self-hosted runner workflows manual-only and scoped to trusted refs.
+- Verify `README.md`, `IA16.md`, licensing, and `SECURITY.md` in the public view.
+
+## Required before merging to `ia16`
+
+- Record physical-hardware execution, or keep the overall verdict at
+  `HOLD_PHYSICAL_HARDWARE`.
+- Re-run the aggregate verifier on this exact candidate commit.
+- Merge without changing the candidate tree and verify the resulting tree ID.
+''')
+          PY
+
+          git diff --check
+          git diff --name-status "$SOURCE_BRANCH" | tee ia16-public71-changes.tsv
+
+          # Compiler and linker implementation remain byte-identical.
+          git diff --exit-code "$SOURCE_BRANCH" -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests
+
+          # Fail on changes outside the bounded cleanup surface.
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          import subprocess
+
+          names = subprocess.check_output(
+              ['git', 'diff', '--name-only', 'feature/ia16-release-candidate-68'],
+              text=True,
+          ).splitlines()
+          license_paths = set(json.loads(Path('ia16-public71-license-headers.json').read_text()))
+          exact = {
+              'README.md', 'SECURITY.md', 'IA16.md',
+              'llvm/docs/IA16ReleaseBlockerStatus.md',
+              'llvm/docs/IA16PublicReleaseChecklist.md',
+              'ia16-completion-audit.txt', 'ia16-focused-audit.txt',
+              'ia16-matrix-status.txt', 'ia16-patch-context.txt',
+              '.github/workflows/ia16-apply-core-completion.yml',
+              '.github/workflows/ia16-drain.yml',
+              '.github/workflows/ia16-far-call-completion.yml',
+              '.github/workflows/ia16-finalize-source.yml',
+              '.github/workflows/ia16-full-matrix.yml',
+              '.github/workflows/ia16-hardening-38.yml',
+              '.github/workflows/ia16-post-candidate-hardening.yml',
+              '.github/workflows/ia16-program-address-space-slice.yml',
+              '.github/workflows/ia16-source-export.yml',
+              '.github/workflows/ia16-source-hooks-audit.yml',
+          }
+          unexpected = sorted(set(names) - exact - license_paths)
+          if unexpected:
+              raise SystemExit(f'unexpected public-cleanup paths: {unexpected}')
+          Path('ia16-public71-allowed-paths.txt').write_text(
+              '\n'.join(sorted(set(names))) + '\n'
+          )
+          PY
+
+      - name: Re-run license and workflow safety checks
+        id: safety
+        if: steps.cleanup.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test ! -e ia16-completion-audit.txt
+          test ! -e ia16-focused-audit.txt
+          test ! -e ia16-matrix-status.txt
+          test ! -e ia16-patch-context.txt
+          for path in \
+            .github/workflows/ia16-apply-core-completion.yml \
+            .github/workflows/ia16-drain.yml \
+            .github/workflows/ia16-far-call-completion.yml \
+            .github/workflows/ia16-finalize-source.yml \
+            .github/workflows/ia16-full-matrix.yml \
+            .github/workflows/ia16-hardening-38.yml \
+            .github/workflows/ia16-post-candidate-hardening.yml \
+            .github/workflows/ia16-program-address-space-slice.yml \
+            .github/workflows/ia16-source-export.yml \
+            .github/workflows/ia16-source-hooks-audit.yml; do
+            test ! -e "$path"
+          done
+
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          from pathlib import Path
+          import yaml
+
+          missing = []
+          for name in json.loads(Path('public-audit/public-readiness-70-license-missing.json').read_text()):
+              path = Path(name)
+              if not path.is_file():
+                  continue
+              text = path.read_text(errors='replace')[:3000]
+              if 'SPDX-License-Identifier:' not in text and 'Part of the LLVM Project' not in text:
+                  missing.append(name)
+          if missing:
+              raise SystemExit(f'license headers still missing: {missing}')
+
+          blockers = []
+          for path in sorted(Path('.github/workflows').glob('*')):
+              if not path.is_file() or path.suffix not in {'.yml', '.yaml'}:
+                  continue
+              data = yaml.safe_load(path.read_text()) or {}
+              triggers = data.get('on', data.get(True, {}))
+              names = list(triggers) if isinstance(triggers, dict) else (
+                  triggers if isinstance(triggers, list) else [triggers]
+              )
+              for job in (data.get('jobs', {}) or {}).values():
+                  if not isinstance(job, dict):
+                      continue
+                  runs_on = job.get('runs-on')
+                  labels = runs_on if isinstance(runs_on, list) else [runs_on]
+                  if 'self-hosted' in labels and any(
+                      name in {'pull_request', 'pull_request_target'} for name in names
+                  ):
+                      blockers.append(str(path))
+          if blockers:
+              raise SystemExit(f'unsafe self-hosted workflows: {blockers}')
+          PY
+          grep -Fq '[IA16.md](IA16.md)' README.md
+          test -s SECURITY.md
+          test -s llvm/docs/IA16PublicReleaseChecklist.md
+
+      - name: Configure assertions-enabled smoke build
+        id: configure
+        if: steps.safety.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            2>&1 | tee ia16-public71-configure.log
+
+      - name: Build and run release smoke tests
+        id: smoke
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objdump llvm-readobj lld FileCheck \
+            2>&1 | tee ia16-public71-build.log
+          set -euxo pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/MC/X86/ia16-elf-segelf-aux.s \
+            lld/test/ELF/ia16-dgroup.s \
+            lld/test/ELF/ia16-gnu-elf-undefined-aux.test \
+            2>&1 | tee ia16-public71-smoke.log
+
+      - name: Commit and publish cleaned candidate
+        id: publish
+        if: >-
+          steps.cleanup.outcome == 'success' &&
+          steps.safety.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.smoke.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git checkout "$RESULT_BRANCH"
+          git diff --check
+          git add -A
+          git reset -- \
+            public-audit \
+            ia16-public71-source.txt \
+            ia16-public71-license-headers.json \
+            ia16-public71-changes.tsv \
+            ia16-public71-allowed-paths.txt \
+            ia16-public71-configure.log \
+            ia16-public71-build.log \
+            ia16-public71-smoke.log || true
+          test -n "$(git diff --cached --name-only)"
+          git diff --cached --name-status | tee ia16-public71-committed-paths.tsv
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore(ia16): prepare release candidate for public visibility'
+          git push origin "HEAD:refs/heads/$RESULT_BRANCH"
+          printf 'candidate_sha=%s\n' "$(git rev-parse HEAD)" \
+            | tee ia16-public71-result.txt
+
+      - name: Write and publish cleanup status
+        if: always()
+        shell: bash
+        env:
+          CLEANUP: ${{ steps.cleanup.outcome }}
+          SAFETY: ${{ steps.safety.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          PUBLISH: ${{ steps.publish.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse "$SOURCE_BRANCH")"
+            printf 'result_branch=%s\n' "$RESULT_BRANCH"
+            if git show-ref --verify --quiet "refs/heads/$RESULT_BRANCH"; then
+              printf 'result_sha=%s\n' "$(git rev-parse "$RESULT_BRANCH")"
+            fi
+            printf 'cleanup=%s\nsafety=%s\nconfigure=%s\nsmoke=%s\npublish=%s\n' \
+              "$CLEANUP" "$SAFETY" "$CONFIGURE" "$SMOKE" "$PUBLISH"
+            printf 'compiler_payload_changed=no\nrun_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-public71-build.log ia16-public71-smoke.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 200 || true
+              fi
+            done
+          } > ia16-public71-status.txt
+          cat ia16-public71-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-public71-status.txt diagnostics/ia16/public-cleanup-71-status.txt
+          [ -f ia16-public71-committed-paths.tsv ] && \
+            cp ia16-public71-committed-paths.tsv diagnostics/ia16/public-cleanup-71-paths.tsv
+          git add diagnostics/ia16
+          git commit -m "docs(ia16): record public cleanup $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload cleanup evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-public-cleanup-71-${{ github.run_id }}
+          path: |
+            ia16-public71-source.txt
+            ia16-public71-license-headers.json
+            ia16-public71-changes.tsv
+            ia16-public71-allowed-paths.txt
+            ia16-public71-committed-paths.tsv
+            ia16-public71-result.txt
+            ia16-public71-status.txt
+            ia16-public71-configure.log
+            ia16-public71-build.log
+            ia16-public71-smoke.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Enforce public cleanup gate
+        if: always()
+        shell: bash
+        env:
+          CLEANUP: ${{ steps.cleanup.outcome }}
+          SAFETY: ${{ steps.safety.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          PUBLISH: ${{ steps.publish.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$CLEANUP" = success
+          test "$SAFETY" = success
+          test "$CONFIGURE" = success
+          test "$SMOKE" = success
+          test "$PUBLISH" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
