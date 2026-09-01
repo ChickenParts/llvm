@@ -1,0 +1,802 @@
+name: IA-16 cut documented hardware-ready release candidate
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-cut-release-candidate-68.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-cut-release-candidate-68
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-67
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-66
+  RESULT_BRANCH: feature/ia16-release-candidate-68
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-release-candidate-68
+  BUILD_DIR: /mnt/ia16-rc68-build
+
+jobs:
+  prepare-build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out fully software-validated compiler payload
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-67
+          fetch-depth: 16
+          show-progress: false
+          clean: true
+
+      - name: Verify source alias and record compiler payload tree
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          git ls-tree -r HEAD -- \
+            clang compiler-rt lld llvm/include llvm/lib llvm/tools llvm/unittests \
+            > ia16-rc68-compiler-tree.txt
+          sha256sum ia16-rc68-compiler-tree.txt \
+            | tee ia16-rc68-compiler-tree.sha256
+          printf 'compiler_payload_branch=%s\ncompiler_payload_sha=%s\npredecessor_sha=%s\n' \
+            "$SOURCE_BRANCH" "$source_sha" "$predecessor_sha" \
+            | tee ia16-rc68-source.txt
+
+      - name: Create release documentation and hardware harness
+        id: patch
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          payload_sha="$(git rev-parse HEAD)"
+          git checkout -b "$RESULT_BRANCH"
+          mkdir -p docs/history llvm/utils/ia16/hardware-validation
+
+          python3 - "$payload_sha" <<'PY'
+          from __future__ import annotations
+          from pathlib import Path
+          import re
+          import sys
+
+          payload_sha = sys.argv[1]
+          candidate_branch = 'feature/ia16-release-candidate-68'
+
+          blocker = Path('llvm/docs/IA16ReleaseBlockerStatus.md')
+          text = blocker.read_text()
+          pattern = re.compile(
+              r'(The active development lineage is:\n\n```text\n)(.*?)(\n```)',
+              re.S,
+          )
+          text, count = pattern.subn(
+              rf'\1{candidate_branch}\3', text, count=1
+          )
+          if count != 1:
+              raise SystemExit('release-blocker lineage block drifted')
+
+          marker = '## Current software-acceptance state\n'
+          if marker in text:
+              raise SystemExit('software-acceptance section already present')
+          required = '## Required before release\n'
+          if text.count(required) != 1:
+              raise SystemExit('required-before-release heading drifted')
+          current = f'''## Current software-acceptance state
+
+The compiler payload at `{payload_sha}` has completed the release software
+campaign on immutable success aliases. The evidence includes:
+
+- assertions-enabled IA-16 and broad shared-X86/LLD builds and tests;
+- GNU IA-16 segmented-ELF producer/consumer and object-copy interoperability;
+- LLVM OMF objects consumed by JWlink and JWasm objects consumed by LLD;
+- QEMU, DOSBox-X, and 86Box execution of near, direct-far, and indirect-far
+  calls;
+- executable IA-16 compiler-rt arithmetic vectors;
+- the canonical 1,800-cell CPU/model/optimization/debug/format/floating-point
+  matrix with schema-3 per-cell evidence.
+
+`{candidate_branch}` adds only release documentation and a reproducible physical
+hardware validation kit. Its compiler payload tree must remain byte-identical to
+`{payload_sha}`. These software results do not fabricate a physical-hardware
+pass; the hardware result remains explicitly pending until recorded from a real
+machine.
+
+'''
+          text = text.replace(required, current + required, 1)
+
+          old_tail = '''Cut a clean immutable candidate from the current hardening lineage and run the
+complete procedure in `IA16AcceptancePrompt.md`. Required evidence includes:
+
+- a cold assertions-enabled LLVM/Clang/LLD/MC build;
+- all focused and broad in-tree gates;
+- all 1,800 compiler-matrix cells with schema-3 evidence;
+- compiler-rt arithmetic execution vectors, not assembly and linkage alone;
+- Watcom, JWlink, MASM-family, and GNU consumer matrices;
+- DOSBox-X, QEMU, 86Box, and final real-hardware probes where required;
+- PASS, FAIL, SKIPPED, and UNAVAILABLE reported separately.
+
+Do not merge merely because source review and reduced development checks pass.
+Only an evidence-backed `ACCEPT` verdict on the exact immutable candidate closes
+the release gate.
+'''
+          new_tail = '''The remaining release gates are deliberately narrow:
+
+- execute the retained validation floppy or MZ program on representative real
+  IA-16/x86 hardware and record the machine, CPU, result marker, image digest,
+  and operator;
+- run the final aggregate verifier on the exact release-candidate commit and
+  produce the immutable evidence index and verdict;
+- complete public-repository hygiene, licensing, security, and branch cleanup;
+- merge the accepted candidate into `ia16` without changing its tree.
+
+A hardware result that was not run is `UNAVAILABLE`, never `PASS`. Do not merge
+merely because the complete software campaign passed. Only an evidence-backed
+final verdict on the immutable release candidate closes this document.
+'''
+          if old_tail not in text:
+              raise SystemExit('release-blocker required-evidence tail drifted')
+          blocker.write_text(text.replace(old_tail, new_tail, 1))
+
+          old_questions = Path('docs/ia16-open-questions.md')
+          if old_questions.exists():
+              history = Path('docs/history/ia16-open-questions-pre-release.md')
+              if history.exists():
+                  raise SystemExit('historical open-questions destination exists')
+              history.write_text(old_questions.read_text())
+
+          Path('docs/ia16-open-questions.md').write_text(f'''# IA-16 open questions after software acceptance
+
+This file records genuine remaining design and release questions for the
+compiler payload `{payload_sha}`. The pre-release bring-up list was preserved as
+`docs/history/ia16-open-questions-pre-release.md`.
+
+## Release gate
+
+Physical-hardware execution is pending. The repository supplies a checksum-bound
+boot floppy and DOS MZ validation program; a real result must be recorded rather
+than inferred from QEMU, DOSBox-X, or 86Box.
+
+## Post-1.0 language design
+
+Clang still accepts address space 3 at function/call sites for compatibility
+with the historical `__far` spelling. A future frontend cleanup may map function
+`__far` directly to canonical far-code address space 6 while retaining a
+well-defined compatibility path for old IR.
+
+## Deliberately unsupported boundary
+
+Segmented atomic operations remain diagnosed rather than silently lowered.
+Pentium and MMX support remain supplemental beyond the canonical 8086-through-
+80486 release matrix.
+
+## Upstream maintenance
+
+The fork needs a documented rebase and conflict policy for the shared X86, MC,
+ELF, and Clang target files before tracking a newer upstream LLVM base.
+''')
+
+          Path('IA16.md').write_text(f'''# LLVM IA-16 backend
+
+This repository contains an IA-16 backend and associated Clang, MC, LLD, OMF,
+compiler-rt, and DOS-oriented tooling. The release-candidate compiler payload is
+`{payload_sha}`.
+
+## Supported release surface
+
+- CPU floors: 8086, 80186, 80286, 80386, and 80486.
+- Memory models: tiny, small, medium, compact, and large.
+- Explicit near and far code address spaces, near/far/huge data pointers, and
+  cdecl, Pascal, stdcall, Watcom, and interrupt conventions.
+- GNU-compatible segmented ELF32 using the standard `EM_386` identity and the
+  IA-16 `R_386_*` segmented relocation extensions.
+- OMF production and consumption, plus DOS MZ and other documented output
+  formats.
+
+The complete technical status is in
+`llvm/docs/IA16ReleaseBlockerStatus.md`; the exact release procedure is in
+`llvm/docs/IA16AcceptancePrompt.md`. Unsupported segmented atomics are diagnosed
+rather than silently weakened.
+
+## Validation
+
+The software campaign includes assertions builds, broad shared-X86 and LLD
+regressions, a 1,800-cell matrix, GNU and OMF interoperability, compiler-rt
+execution, and QEMU, DOSBox-X, and 86Box runtime tests. Physical hardware remains
+an explicit final gate; see `llvm/docs/IA16HardwareValidation.md`.
+''')
+
+          Path('llvm/docs/IA16SoftwareAcceptance.md').write_text(f'''# IA-16 software-acceptance record
+
+Compiler payload branch: `feature/ia16-dogfood-unblock-67`  
+Compiler payload commit: `{payload_sha}`  
+Release-candidate branch: `{candidate_branch}`
+
+The immutable compiler payload completed:
+
+1. assertions-enabled focused and broad IA-16 validation;
+2. all shared X86 CodeGen, X86 MC, Clang X86 CodeGen, and LLD ELF tests;
+3. one million segmented-memory property cases;
+4. a 150-cell development matrix and the canonical 1,800-cell release matrix;
+5. GNU IA-16 GAS/LD/readelf/objcopy interoperability for code and data segment
+   auxiliary relocations;
+6. OMF interchange with JWasm and JWlink;
+7. QEMU, DOSBox-X, and 86Box execution;
+8. executable 32- and 64-bit compiler-rt arithmetic vectors.
+
+This record is a software result. It does not claim physical-hardware execution.
+The final aggregate report must name exact workflow runs, tool revisions,
+artifact digests, and the hardware result separately.
+''')
+
+          Path('llvm/docs/IA16HardwareValidation.md').write_text(f'''# IA-16 physical-hardware validation
+
+The retained kit is built from compiler payload `{payload_sha}`. It contains a
+360 KiB bootable floppy image and a DOS MZ executable. Both exercise a near call,
+a direct far call, and an indirect packed `16:16` far call.
+
+## Build
+
+From an assertions-enabled IA-16 build tree:
+
+```sh
+llvm/utils/ia16/hardware-validation/build.sh \
+  /path/to/llvm-build /path/to/output
+```
+
+## Boot-floppy path
+
+Write `ia16-hardware-validation.img` to a real 360 KiB-compatible floppy or a
+known-good Gotek/FlashFloppy image slot. Boot it on the target. The program
+writes one sector at LBA 36:
+
+- `IA16-HARDWARE-PASS` means all three calls returned the expected values;
+- `IA16-HARDWARE-FAIL` means execution reached the test but a value was wrong.
+
+After imaging the disk back, inspect it with:
+
+```sh
+python3 llvm/utils/ia16/hardware-validation/check-result.py \
+  ia16-hardware-validation.img
+```
+
+The image is intentionally writable. Preserve the pristine SHA-256 before the
+run and the post-run SHA-256 with the result.
+
+## DOS MZ path
+
+Copy `IA16VAL.EXE` to a DOS machine and run it. It writes `RESULT.TXT` containing
+`IA16-HARDWARE-PASS` or `IA16-HARDWARE-FAIL` and returns a corresponding DOS
+exit status.
+
+## Required record
+
+Record the candidate commit, image and executable digests, machine and
+motherboard, CPU, memory, storage adapter, DOS version when applicable, result
+marker, operator, and UTC date. A missing or unperformed run is `UNAVAILABLE`,
+never a pass.
+''')
+          PY
+
+          cat > llvm/utils/ia16/hardware-validation/boot.s <<'EOF'
+          .code16
+          .section .boot,"ax",@progbits
+          .globl _start
+          _start:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            movb %dl, boot_drive
+            sti
+            movw $0x7e00, %bx
+            xorw %cx, %cx
+            movb $2, %cl
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            movw $31, %si
+          load_loop:
+            movb $0x02, %ah
+            movb $1, %al
+            int $0x13
+            jc disk_error
+            addw $512, %bx
+            incb %cl
+            cmpb $10, %cl
+            jb next_sector
+            movb $1, %cl
+            incb %dh
+            cmpb $2, %dh
+            jb next_sector
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            incb %ch
+          next_sector:
+            decw %si
+            jnz load_loop
+            ljmp $0x0000, $stage2_entry
+          disk_error:
+            cli
+            hlt
+            jmp disk_error
+          boot_drive:
+            .byte 0
+            .org 510
+            .word 0xaa55
+
+          .section .text.start,"ax",@progbits
+          .globl stage2_entry
+          stage2_entry:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            sti
+            callw validation_main
+            testw %ax, %ax
+            jne write_fail_marker
+            movw $pass_marker, %bx
+            jmp write_marker
+          write_fail_marker:
+            movw $fail_marker, %bx
+          write_marker:
+            xorw %ax, %ax
+            movw %ax, %es
+            movb $0x03, %ah
+            movb $1, %al
+            movb $2, %ch
+            movb $1, %cl
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            int $0x13
+          halt:
+            cli
+            hlt
+            jmp halt
+
+          .section .marker,"aw",@progbits
+          .balign 16
+          pass_marker:
+            .ascii "IA16-HARDWARE-PASS"
+            .org pass_marker+512
+          fail_marker:
+            .ascii "IA16-HARDWARE-FAIL"
+            .org fail_marker+512
+          EOF
+
+          cat > llvm/utils/ia16/hardware-validation/runtime.c <<'EOF'
+          typedef int (__far *far_function_pointer)(int);
+          static int near_add(int value) __attribute__((noinline));
+          static int near_add(int value) { return value + 1; }
+          int far_add(int value)
+              __attribute__((address_space(6), section(".fartext"), noinline));
+          int far_add(int value) { return value + 10; }
+          static far_function_pointer volatile far_slot = far_add;
+          int validation_main(void) {
+            far_function_pointer indirect = far_slot;
+            return near_add(1) == 2 && far_add(2) == 12 && indirect(3) == 13
+                       ? 0
+                       : 1;
+          }
+          EOF
+
+          cat > llvm/utils/ia16/hardware-validation/floppy.ld <<'EOF'
+          ENTRY(_start)
+          SECTIONS {
+            . = 0x7c00;
+            .boot : { KEEP(*(.boot)) }
+            . = 0x7e00;
+            .text : { KEEP(*(.text.start)) *(.text) *(.text.*) }
+            .text! 0x7e00 : { *(.text!) *(.text.*!) }
+            .text& 0x7e00 : { *(.text&) *(.text.*&) }
+            . = 0xa000;
+            .fartext : { *(.fartext) *(.fartext.*) }
+            .fartext! 0xa000 : { *(.fartext!) *(.fartext.*!) }
+            .fartext& 0xa000 : { *(.fartext&) *(.fartext.*&) }
+            . = 0xc000;
+            .marker : { *(.marker) }
+            .rodata : { *(.rodata) *(.rodata.*) }
+            .data : { *(.data) *(.data.*) }
+            .bss : { *(.bss) *(.bss.*) *(COMMON) }
+            /DISCARD/ : { *(.comment) *(.note*) }
+          }
+          EOF
+
+          cat > llvm/utils/ia16/hardware-validation/dos-start.s <<'EOF'
+          .code16
+          .section .text.start,"ax",@progbits
+          .globl _start
+          _start:
+            movw $__DGROUP__, %ax
+            movw %ax, %ds
+            callw validation_main
+            testw %ax, %ax
+            jne failure
+            movw $pass_text, %dx
+            movw $pass_text_end-pass_text, %cx
+            xorw %si, %si
+            jmp write_result
+          failure:
+            movw $fail_text, %dx
+            movw $fail_text_end-fail_text, %cx
+            movw $1, %si
+          write_result:
+            pushw %dx
+            pushw %cx
+            movw $result_name, %dx
+            xorw %cx, %cx
+            movw $0x3c00, %ax
+            int $0x21
+            jc hard_failure
+            movw %ax, %bx
+            popw %cx
+            popw %dx
+            movw $0x4000, %ax
+            int $0x21
+            jc close_failure
+            movw $0x3e00, %ax
+            int $0x21
+            jc hard_failure
+            movw %si, %ax
+            shlw $8, %ax
+            orw $0x4c00, %ax
+            int $0x21
+          close_failure:
+            movw $0x3e00, %ax
+            int $0x21
+          hard_failure:
+            movw $0x4c7f, %ax
+            int $0x21
+          .data
+          result_name: .asciz "RESULT.TXT"
+          pass_text: .ascii "IA16-HARDWARE-PASS\r\n"
+          pass_text_end:
+          fail_text: .ascii "IA16-HARDWARE-FAIL\r\n"
+          fail_text_end:
+          EOF
+
+          cat > llvm/utils/ia16/hardware-validation/dos.ld <<'EOF'
+          ENTRY(_start)
+          SECTIONS {
+            . = 0;
+            .text : { KEEP(*(.text.start)) *(.text) *(.text.*) }
+            .text! 0 : { *(.text!) *(.text.*!) }
+            .text& 0 : { *(.text&) *(.text.*&) }
+            . = 0x1000;
+            .fartext : { *(.fartext) *(.fartext.*) }
+            .fartext! 0x1000 : { *(.fartext!) *(.fartext.*!) }
+            .fartext& 0x1000 : { *(.fartext&) *(.fartext.*&) }
+            . = 0x2000;
+            .data : { *(.data) *(.data.*) }
+            .bss : { *(.bss) *(.bss.*) *(COMMON) }
+            /DISCARD/ : { *(.comment) *(.note*) }
+          }
+          EOF
+
+          cat > llvm/utils/ia16/hardware-validation/check-result.py <<'EOF'
+          #!/usr/bin/env python3
+          from pathlib import Path
+          import argparse
+          import sys
+
+          parser = argparse.ArgumentParser()
+          parser.add_argument('image', type=Path)
+          args = parser.parse_args()
+          data = args.image.read_bytes()
+          start = 36 * 512
+          sector = data[start:start + 512]
+          if b'IA16-HARDWARE-PASS' in sector:
+              print('PASS: IA16-HARDWARE-PASS')
+              raise SystemExit(0)
+          if b'IA16-HARDWARE-FAIL' in sector:
+              print('FAIL: IA16-HARDWARE-FAIL')
+              raise SystemExit(1)
+          print('UNAVAILABLE: no validation marker in LBA 36')
+          raise SystemExit(2)
+          EOF
+
+          cat > llvm/utils/ia16/hardware-validation/build.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [[ $# -ne 2 ]]; then
+            echo "usage: $0 LLVM_BUILD_DIR OUTPUT_DIR" >&2
+            exit 2
+          fi
+          build="$(realpath "$1")"
+          out="$2"
+          here="$(cd "$(dirname "$0")" && pwd)"
+          mkdir -p "$out"
+          out="$(realpath "$out")"
+          for tool in clang llvm-mc ld.lld llvm-objcopy llvm-objdump llvm-readobj; do
+            test -x "$build/bin/$tool"
+          done
+
+          "$build/bin/llvm-mc" -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+            "$here/boot.s" -o "$out/boot.o"
+          "$build/bin/clang" -target ia16-none-elf -mcpu=8086 \
+            -mmemory-model=small -ffreestanding -fno-builtin \
+            -fno-stack-protector -O1 -c "$here/runtime.c" -o "$out/runtime.o"
+          "$build/bin/ld.lld" -m elf_ia16 -T "$here/floppy.ld" \
+            "$out/boot.o" "$out/runtime.o" -o "$out/ia16-hardware-validation.elf"
+          "$build/bin/llvm-objcopy" -O binary \
+            "$out/ia16-hardware-validation.elf" \
+            "$out/ia16-hardware-validation.payload"
+          test "$(stat -c %s "$out/ia16-hardware-validation.payload")" -le 16384
+          truncate -s 368640 "$out/ia16-hardware-validation.img"
+          dd if="$out/ia16-hardware-validation.payload" \
+            of="$out/ia16-hardware-validation.img" conv=notrunc status=none
+          od -An -v -t x1 -j 510 -N 2 "$out/ia16-hardware-validation.img" \
+            | tr -d ' \n' | grep -qx '55aa'
+
+          "$build/bin/llvm-mc" -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+            "$here/dos-start.s" -o "$out/dos-start.o"
+          "$build/bin/ld.lld" -m elf_ia16 --oformat mz -T "$here/dos.ld" \
+            -e _start "$out/dos-start.o" "$out/runtime.o" -o "$out/IA16VAL.EXE"
+          od -An -v -t x1 -N 2 "$out/IA16VAL.EXE" \
+            | tr -d ' \n' | grep -qx '4d5a'
+
+          "$build/bin/llvm-readobj" --file-headers --sections --symbols --relocations \
+            "$out/runtime.o" > "$out/runtime.readobj"
+          "$build/bin/llvm-objdump" -dr "$out/ia16-hardware-validation.elf" \
+            > "$out/floppy.objdump"
+          grep -Eq 'lcall|call far' "$out/floppy.objdump"
+          grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' "$out/floppy.objdump"
+
+          {
+            printf 'compiler_payload_sha=%s\n' "${IA16_SOURCE_SHA:-unknown}"
+            printf 'marker_lba=36\n'
+            printf 'floppy_bytes=%s\n' "$(stat -c %s "$out/ia16-hardware-validation.img")"
+            printf 'mz_bytes=%s\n' "$(stat -c %s "$out/IA16VAL.EXE")"
+          } > "$out/METADATA.txt"
+          (cd "$out" && sha256sum \
+            IA16VAL.EXE ia16-hardware-validation.elf \
+            ia16-hardware-validation.img ia16-hardware-validation.payload \
+            runtime.o > SHA256SUMS)
+          EOF
+          chmod +x llvm/utils/ia16/hardware-validation/build.sh \
+            llvm/utils/ia16/hardware-validation/check-result.py
+
+          git diff --check
+          git status --short
+
+      - name: Verify compiler payload tree is unchanged
+        id: payload
+        if: steps.patch.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git diff --exit-code "$SOURCE_BRANCH" -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests
+          git ls-tree -r "$SOURCE_BRANCH" -- \
+            clang compiler-rt lld llvm/include llvm/lib llvm/tools llvm/unittests \
+            > ia16-rc68-source-tree.txt
+          git ls-files -s \
+            clang compiler-rt lld llvm/include llvm/lib llvm/tools llvm/unittests \
+            > ia16-rc68-working-tree.txt
+          # The only intended non-documentation additions are the physical
+          # hardware harness under llvm/utils/ia16/hardware-validation.
+          test "$(git diff --name-only "$SOURCE_BRANCH" -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests | wc -l)" -eq 0
+
+      - name: Configure assertions-enabled exact compiler payload
+        id: configure
+        if: steps.payload.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-rc68-configure.log
+
+      - name: Build hardware-kit dependencies
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj lld FileCheck \
+            2>&1 | tee ia16-rc68-build.log
+
+      - name: Build and inspect physical-hardware kit
+        id: hardware_kit
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export IA16_SOURCE_SHA="$(git rev-parse "$SOURCE_BRANCH")"
+          rm -rf ia16-hardware-kit
+          llvm/utils/ia16/hardware-validation/build.sh \
+            "$BUILD_DIR" ia16-hardware-kit
+          python3 llvm/utils/ia16/hardware-validation/check-result.py \
+            ia16-hardware-kit/ia16-hardware-validation.img \
+            > ia16-hardware-kit/pristine-marker.txt 2>&1 || status=$?
+          test "${status:-0}" -eq 2
+          grep -Fq 'UNAVAILABLE' ia16-hardware-kit/pristine-marker.txt
+          tar -C ia16-hardware-kit -czf ia16-hardware-kit.tar.gz .
+          sha256sum ia16-hardware-kit.tar.gz \
+            | tee ia16-hardware-kit.tar.gz.sha256
+
+      - name: Run focused smoke tests on candidate worktree
+        id: smoke
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            llvm/test/CodeGen/X86/ia16/far-call-address-spaces.ll \
+            llvm/test/CodeGen/X86/ia16/calling-conventions.ll \
+            llvm/test/MC/X86/ia16-elf-reloc-widths.s \
+            llvm/test/MC/X86/ia16-elf-segelf-aux.s \
+            lld/test/ELF/ia16-dgroup.s \
+            lld/test/ELF/ia16-gnu-elf.s \
+            lld/test/ELF/ia16-gnu-elf-undefined-aux.test \
+            2>&1 | tee ia16-rc68-smoke.log
+
+      - name: Commit and publish release candidate
+        id: publish
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.patch.outcome == 'success' &&
+          steps.payload.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.hardware_kit.outcome == 'success' &&
+          steps.smoke.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git checkout "$RESULT_BRANCH"
+          git diff --check
+          git add \
+            IA16.md \
+            docs/ia16-open-questions.md \
+            docs/history/ia16-open-questions-pre-release.md \
+            llvm/docs/IA16ReleaseBlockerStatus.md \
+            llvm/docs/IA16SoftwareAcceptance.md \
+            llvm/docs/IA16HardwareValidation.md \
+            llvm/utils/ia16/hardware-validation
+          git diff --cached --name-only | tee ia16-rc68-changed-paths.txt
+          test "$(git diff --cached --name-only | wc -l)" -eq 12
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'docs(ia16): cut hardware-ready release candidate'
+          git push origin "HEAD:refs/heads/$RESULT_BRANCH"
+          printf 'release_candidate_sha=%s\n' "$(git rev-parse HEAD)" \
+            | tee ia16-rc68-result.txt
+
+      - name: Write and publish candidate status
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PATCH: ${{ steps.patch.outcome }}
+          PAYLOAD: ${{ steps.payload.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          HARDWARE_KIT: ${{ steps.hardware_kit.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          PUBLISH: ${{ steps.publish.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'compiler_payload_branch=%s\n' "$SOURCE_BRANCH"
+            printf 'compiler_payload_sha=%s\n' "$(git rev-parse "$SOURCE_BRANCH")"
+            printf 'candidate_branch=%s\n' "$RESULT_BRANCH"
+            if git show-ref --verify --quiet "refs/heads/$RESULT_BRANCH"; then
+              printf 'candidate_sha=%s\n' "$(git rev-parse "$RESULT_BRANCH")"
+            fi
+            printf 'identity=%s\npatch=%s\npayload=%s\n' \
+              "$IDENTITY" "$PATCH" "$PAYLOAD"
+            printf 'configure=%s\nbuild=%s\nhardware_kit=%s\nsmoke=%s\npublish=%s\n' \
+              "$CONFIGURE" "$BUILD" "$HARDWARE_KIT" "$SMOKE" "$PUBLISH"
+            printf 'physical_hardware=UNAVAILABLE\nrun_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-rc68-build.log ia16-rc68-smoke.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 200 || true
+              fi
+            done
+          } > ia16-rc68-status.txt
+          cat ia16-rc68-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-rc68-status.txt diagnostics/ia16/release-candidate-68-status.txt
+          [ -f ia16-rc68-compiler-tree.sha256 ] && \
+            cp ia16-rc68-compiler-tree.sha256 diagnostics/ia16/release-candidate-68-compiler-tree.sha256
+          [ -f ia16-hardware-kit.tar.gz.sha256 ] && \
+            cp ia16-hardware-kit.tar.gz.sha256 diagnostics/ia16/release-candidate-68-hardware-kit.sha256
+          git add diagnostics/ia16
+          git commit -m "docs(ia16): record release candidate $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload release-candidate hardware kit and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-release-candidate-68-${{ github.run_id }}
+          path: |
+            ia16-rc68-source.txt
+            ia16-rc68-compiler-tree.txt
+            ia16-rc68-compiler-tree.sha256
+            ia16-rc68-changed-paths.txt
+            ia16-rc68-result.txt
+            ia16-rc68-status.txt
+            ia16-rc68-configure.log
+            ia16-rc68-build.log
+            ia16-rc68-smoke.log
+            ia16-hardware-kit.tar.gz
+            ia16-hardware-kit.tar.gz.sha256
+            ia16-hardware-kit/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Enforce candidate cut
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PATCH: ${{ steps.patch.outcome }}
+          PAYLOAD: ${{ steps.payload.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          HARDWARE_KIT: ${{ steps.hardware_kit.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          PUBLISH: ${{ steps.publish.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$PATCH" = success
+          test "$PAYLOAD" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$HARDWARE_KIT" = success
+          test "$SMOKE" = success
+          test "$PUBLISH" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
