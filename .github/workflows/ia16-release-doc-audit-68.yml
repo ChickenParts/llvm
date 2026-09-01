@@ -1,0 +1,120 @@
+name: IA-16 release documentation audit on branch 67
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-release-doc-audit-68.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-release-doc-audit-68
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-67
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-66
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-release-doc-audit-68
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out exact software-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-67
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify success-alias identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" > ia16-doc-audit-identity.txt
+
+      - name: Audit stale release claims and repository debris
+        shell: bash
+        run: |
+          set -euxo pipefail
+          {
+            printf '# IA-16 release documentation audit\n\n'
+            printf 'Source branch: `%s`  \n' "$SOURCE_BRANCH"
+            printf 'Source SHA: `%s`\n\n' "$(git rev-parse HEAD)"
+
+            printf '## Release-lineage references\n\n```text\n'
+            grep -RInE 'feature/ia16-(post-candidate|dogfood|release|rc)' \
+              README.md llvm/docs docs 2>/dev/null || true
+            printf '```\n\n'
+
+            printf '## Legacy ELF identity claims\n\n```text\n'
+            grep -RInE 'EM_IA16|Machine:[[:space:]]+IA-16|private.*ELF.*identity' \
+              README.md llvm/docs docs 2>/dev/null || true
+            printf '```\n\n'
+
+            printf '## Matrix-count claims\n\n```text\n'
+            grep -RInE '1,?440|1,?800|matrix.*cells|cells.*matrix' \
+              README.md llvm/docs docs 2>/dev/null || true
+            printf '```\n\n'
+
+            printf '## Potentially stale MVP/TODO wording\n\n```text\n'
+            grep -RInE 'MVP|TODO|FIXME|not (yet )?implemented|unsupported' \
+              clang/lib/Basic/Targets/IA16Retro.h \
+              llvm/docs/IA16*.md docs/ia16* 2>/dev/null || true
+            printf '```\n\n'
+
+            printf '## Root-level IA-16 generated/audit files\n\n```text\n'
+            find . -maxdepth 1 -type f -iname 'ia16*' -printf '%f\n' | sort
+            printf '```\n\n'
+
+            printf '## Temporary workflow inventory\n\n```text\n'
+            find .github/workflows -maxdepth 1 -type f -iname '*ia16*' -printf '%f\n' | sort
+            printf '```\n\n'
+
+            printf '## Open IA-16 questions file\n\n```text\n'
+            if [ -f docs/ia16-open-questions.md ]; then
+              sed -n '1,240p' docs/ia16-open-questions.md
+            else
+              printf 'not present\n'
+            fi
+            printf '```\n'
+          } > ia16-release-doc-audit.md
+          cat ia16-release-doc-audit.md
+
+      - name: Publish audit report
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-release-doc-audit.md diagnostics/ia16/release-doc-audit-68.md
+          cp ia16-doc-audit-identity.txt diagnostics/ia16/release-doc-audit-68-identity.txt
+          git add diagnostics/ia16/release-doc-audit-68.md \
+            diagnostics/ia16/release-doc-audit-68-identity.txt
+          git commit -m "docs(ia16): record release documentation audit $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-release-doc-audit-68-${{ github.run_id }}
+          path: |
+            ia16-release-doc-audit.md
+            ia16-doc-audit-identity.txt
+          if-no-files-found: error
+          retention-days: 14
