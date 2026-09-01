@@ -1,0 +1,238 @@
+name: IA-16 inspect official Open Watcom Linux packages
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-open-watcom-inspect-75.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-open-watcom-inspect-75
+  cancel-in-progress: false
+
+env:
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-open-watcom-inspect-75
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-71
+          fetch-depth: 1
+          clean: true
+
+      - name: Install archive inspectors
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            p7zip-full unzip xz-utils file binutils
+
+      - name: Download and inspect likely official Linux packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          rm -rf /mnt/open-watcom-inspect
+          mkdir -p /mnt/open-watcom-inspect downloads
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          request = urllib.request.Request(
+              'https://api.github.com/repos/open-watcom/open-watcom-v2/releases/latest',
+              headers={
+                  'Accept': 'application/vnd.github+json',
+                  'Authorization': f'Bearer {os.environ["GH_TOKEN"]}',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'ChickenParts-IA16-Open-Watcom-inspector',
+              },
+          )
+          with urllib.request.urlopen(request) as response:
+              release = json.load(response)
+
+          def score(asset):
+              name = asset['name'].lower()
+              value = 0
+              if 'linux' in name: value += 100
+              if any(x in name for x in ('x64', 'x86_64', 'amd64')): value += 80
+              if any(x in name for x in ('open-watcom', 'watcom', 'snapshot')): value += 50
+              if '-c-' in name or name.endswith('-c') or 'c-linux' in name: value += 30
+              if any(x in name for x in ('source', 'src', 'debug', 'symbols')): value -= 100
+              if asset.get('size', 0) > 1_500_000_000: value -= 1000
+              return value
+
+          candidates = sorted(release.get('assets', []), key=score, reverse=True)
+          candidates = [a for a in candidates if score(a) > 0][:8]
+          Path('open-watcom-inspection-release.json').write_text(
+              json.dumps({
+                  'tag_name': release['tag_name'],
+                  'release_id': release['id'],
+                  'published_at': release.get('published_at'),
+                  'candidates': [
+                      {
+                          'id': a['id'],
+                          'name': a['name'],
+                          'size': a.get('size'),
+                          'digest': a.get('digest'),
+                          'content_type': a.get('content_type'),
+                          'url': a['browser_download_url'],
+                          'score': score(a),
+                      }
+                      for a in candidates
+                  ],
+              }, indent=2, sort_keys=True) + '\n'
+          )
+          if not candidates:
+              raise SystemExit('official release has no plausible Linux package assets')
+          PY
+
+          python3 - <<'PY'
+          import json
+          import shlex
+          from pathlib import Path
+          data = json.loads(Path('open-watcom-inspection-release.json').read_text())
+          with Path('open-watcom-candidates.tsv').open('w') as out:
+              for item in data['candidates']:
+                  out.write(f"{item['id']}\t{item['name']}\t{item['size']}\t{item['digest'] or ''}\t{item['url']}\n")
+          PY
+
+          : > open-watcom-package-findings.tsv
+          printf 'asset\tbytes\tdigest\tfile_type\tlisting_method\twlink_paths\twlib_paths\n' \
+            >> open-watcom-package-findings.tsv
+
+          while IFS=$'\t' read -r asset_id name bytes digest url; do
+            safe="$(printf '%s' "$name" | tr '/[:space:]' '__')"
+            path="/mnt/open-watcom-inspect/$safe"
+            echo "Inspecting $name ($bytes bytes)"
+            curl --fail --location --retry 4 --output "$path" "$url"
+            actual_bytes="$(stat -c %s "$path")"
+            test "$actual_bytes" -eq "$bytes"
+            actual_sha="$(sha256sum "$path" | awk '{print $1}')"
+            if [[ "$digest" == sha256:* ]]; then
+              test "$actual_sha" = "${digest#sha256:}"
+            fi
+            file_type="$(file -b "$path" | tr '\t\n' '  ')"
+            printf '%s\n' "$file_type" > "downloads/${safe}.file.txt"
+            sha256sum "$path" > "downloads/${safe}.sha256"
+
+            method=none
+            listing="downloads/${safe}.listing.txt"
+            : > "$listing"
+            if 7z l -ba "$path" > "$listing" 2> "downloads/${safe}.7z.stderr"; then
+              method=7z
+            elif tar -tf "$path" > "$listing" 2> "downloads/${safe}.tar.stderr"; then
+              method=tar
+            elif unzip -l "$path" > "$listing" 2> "downloads/${safe}.unzip.stderr"; then
+              method=unzip
+            else
+              strings -a "$path" | head -n 20000 > "$listing" || true
+              method=strings
+            fi
+
+            wlink="$(grep -Eio '([^[:space:]]*/)?wlink(\.exe)?' "$listing" | sort -u | paste -sd, - || true)"
+            wlib="$(grep -Eio '([^[:space:]]*/)?wlib(\.exe)?' "$listing" | sort -u | paste -sd, - || true)"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+              "$name" "$actual_bytes" "$actual_sha" "$file_type" "$method" \
+              "$wlink" "$wlib" >> open-watcom-package-findings.tsv
+          done < open-watcom-candidates.tsv
+
+          cat open-watcom-package-findings.tsv
+          grep -Eq $'\t([^\t]*[/,])?wlink(\.exe)?([^\t]*)?\t' \
+            open-watcom-package-findings.tsv
+          grep -Eq $'\t([^\t]*[/,])?wlib(\.exe)?([^\t]*)?$' \
+            open-watcom-package-findings.tsv
+
+      - name: Produce concise package selection report
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import csv
+          import json
+          from pathlib import Path
+
+          release = json.loads(Path('open-watcom-inspection-release.json').read_text())
+          rows = list(csv.DictReader(
+              Path('open-watcom-package-findings.tsv').open(), delimiter='\t'
+          ))
+          usable = [row for row in rows if row['wlink_paths'] and row['wlib_paths']]
+          result = {
+              'release': {
+                  'tag_name': release['tag_name'],
+                  'release_id': release['release_id'],
+                  'published_at': release['published_at'],
+              },
+              'packages': rows,
+              'usable_packages': usable,
+          }
+          Path('open-watcom-package-selection.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n'
+          )
+          lines = [
+              '# Official Open Watcom Linux package inspection',
+              '',
+              f'- Release tag: `{release["tag_name"]}`',
+              f'- Release ID: `{release["release_id"]}`',
+              f'- Usable WLINK+WLIB packages: **{len(usable)}**',
+              '',
+              '| Asset | SHA-256 | WLINK path(s) | WLIB path(s) |',
+              '|---|---|---|---|',
+          ]
+          for row in usable:
+              lines.append(
+                  f'| `{row["asset"]}` | `{row["digest"]}` | '
+                  f'`{row["wlink_paths"]}` | `{row["wlib_paths"]}` |'
+              )
+          Path('open-watcom-package-selection.md').write_text('\n'.join(lines) + '\n')
+          PY
+          cat open-watcom-package-selection.md
+          sha256sum open-watcom-package-selection.json open-watcom-package-selection.md \
+            open-watcom-package-findings.tsv > open-watcom-package-selection.sha256
+
+      - name: Persist safe inspection result
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp open-watcom-inspection-release.json diagnostics/ia16/open-watcom-inspection-release.json
+          cp open-watcom-package-findings.tsv diagnostics/ia16/open-watcom-package-findings.tsv
+          cp open-watcom-package-selection.json diagnostics/ia16/open-watcom-package-selection.json
+          cp open-watcom-package-selection.md diagnostics/ia16/open-watcom-package-selection.md
+          cp open-watcom-package-selection.sha256 diagnostics/ia16/open-watcom-package-selection.sha256
+          git add diagnostics/ia16
+          git commit -m "ci(ia16): record official Open Watcom package contents $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload full package inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-open-watcom-inspection-75-${{ github.run_id }}
+          path: |
+            open-watcom-inspection-release.json
+            open-watcom-candidates.tsv
+            open-watcom-package-findings.tsv
+            open-watcom-package-selection.json
+            open-watcom-package-selection.md
+            open-watcom-package-selection.sha256
+            downloads/
+          if-no-files-found: error
+          retention-days: 30
