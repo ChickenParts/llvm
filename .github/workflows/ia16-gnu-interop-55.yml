@@ -1,0 +1,422 @@
+name: IA-16 GNU segmented-ELF interoperability
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-gnu-interop-55.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-gnu-interop-55
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-54
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-53
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-55
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-gnu-interop-55
+  LLVM_BUILD_DIR: /mnt/ia16-gnu-interop-llvm
+  GNU_SOURCE_DIR: /mnt/binutils-ia16-src
+  GNU_BUILD_DIR: /mnt/binutils-ia16-build
+
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out focused-validated IA-16 source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-54
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify validated alias identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git merge-base --is-ancestor eef5d47914ef9c64222e6c8587efa124ff7bb9b2 HEAD
+          git diff --check HEAD^
+          printf 'source_sha=%s\n' "$source_sha" | tee ia16-gnu-source.txt
+          printf 'predecessor_sha=%s\n' "$predecessor_sha" | tee -a ia16-gnu-source.txt
+
+      - name: Install GNU binutils build prerequisites
+        id: prerequisites
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential bison flex texinfo zlib1g-dev
+
+      - name: Acquire and verify GNU IA-16 binutils
+        id: gnu_source
+        if: steps.prerequisites.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$GNU_SOURCE_DIR" "$GNU_BUILD_DIR"
+          git clone --filter=blob:none https://github.com/tkchia/binutils-ia16.git "$GNU_SOURCE_DIR"
+          git -C "$GNU_SOURCE_DIR" rev-parse HEAD | tee ia16-gnu-binutils-sha.txt
+          grep -Rqs 'R_386_SEG16' "$GNU_SOURCE_DIR"/{bfd,gas,include,ld}
+          grep -Rqs 'R_386_SUB16' "$GNU_SOURCE_DIR"/{bfd,gas,include,ld}
+          "$GNU_SOURCE_DIR/config.sub" ia16-elf | tee ia16-gnu-config-sub.txt
+          grep -Eq '^ia16-.*-elf$|^ia16-elf$' ia16-gnu-config-sub.txt
+
+      - name: Build GNU IA-16 assembler, linker, and binutils
+        id: gnu_build
+        if: steps.gnu_source.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "$GNU_BUILD_DIR"
+          cd "$GNU_BUILD_DIR"
+          MAKEINFO=true "$GNU_SOURCE_DIR/configure" \
+            --target=ia16-elf \
+            --disable-nls \
+            --disable-werror \
+            --disable-gdb \
+            --disable-sim \
+            --disable-libdecnumber \
+            --disable-readline \
+            2>&1 | tee "$GITHUB_WORKSPACE/ia16-gnu-configure.log"
+          MAKEINFO=true make -j4 all-binutils all-gas all-ld \
+            2>&1 | tee "$GITHUB_WORKSPACE/ia16-gnu-build.log"
+          test -x gas/as-new
+          test -x ld/ld-new
+          test -x binutils/objcopy
+          test -x binutils/readelf
+          test -x binutils/objdump
+          ./gas/as-new --version | tee "$GITHUB_WORKSPACE/ia16-gnu-as-version.txt"
+          ./ld/ld-new --version | tee "$GITHUB_WORKSPACE/ia16-gnu-ld-version.txt"
+          ./ld/ld-new -V 2>&1 | tee "$GITHUB_WORKSPACE/ia16-gnu-ld-emulations.txt" || true
+          df -h /mnt
+
+      - name: Configure assertions-enabled LLVM tools
+        id: llvm_configure
+        if: steps.gnu_build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$LLVM_BUILD_DIR"
+          cmake -S llvm -B "$LLVM_BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-llvm-interop-configure.log
+
+      - name: Build LLVM producer and consumer tools
+        id: llvm_build
+        if: steps.llvm_configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$LLVM_BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-readelf lld \
+            2>&1 | tee ia16-llvm-interop-build.log
+
+      - name: Generate cross-toolchain segmented-ELF fixtures
+        id: fixtures
+        if: steps.llvm_build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-gnu-interop
+          cat > ia16-gnu-interop/caller.c <<'EOF'
+          extern int far_external(int) __attribute__((address_space(6)));
+          int call_far_external(int value) { return far_external(value + 3); }
+          EOF
+          cat > ia16-gnu-interop/gnu-callee.s <<'EOF'
+          .text
+          .globl far_external
+          .type far_external, @function
+          far_external:
+            movw 6(%bp), %ax
+            addw $7, %ax
+            lretw
+          EOF
+          cat > ia16-gnu-interop/layout.ld <<'EOF'
+          SECTIONS {
+            . = 0x1000;
+            .text : { *(.text) *(.text.*) }
+            . = ALIGN(16);
+            .text! : { *(.text!) *(.text.*!) }
+            .text& : { *(.text&) *(.text.*&) }
+            . = 0x4000;
+            .data : { *(.data) *(.data.*) }
+            .bss : { *(.bss) *(.bss.*) *(COMMON) }
+            /DISCARD/ : { *(.comment) *(.note*) }
+          }
+          EOF
+
+          AS="$GNU_BUILD_DIR/gas/as-new"
+          GNU_OBJCOPY="$GNU_BUILD_DIR/binutils/objcopy"
+          GNU_READELF="$GNU_BUILD_DIR/binutils/readelf"
+          GNU_OBJDUMP="$GNU_BUILD_DIR/binutils/objdump"
+
+          for model in small medium compact large; do
+            "$LLVM_BUILD_DIR/bin/clang" \
+              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -O1 -S ia16-gnu-interop/caller.c \
+              -o "ia16-gnu-interop/caller-${model}.s"
+            "$LLVM_BUILD_DIR/bin/llvm-mc" \
+              -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+              "ia16-gnu-interop/caller-${model}.s" \
+              -o "ia16-gnu-interop/caller-${model}-llvm.o"
+
+            # GNU IA-16 GAS must consume the compiler-emitted assembly.
+            "$AS" --32-segelf \
+              "ia16-gnu-interop/caller-${model}.s" \
+              -o "ia16-gnu-interop/caller-${model}-gnu.o"
+
+            "$AS" --32-segelf ia16-gnu-interop/gnu-callee.s \
+              -o "ia16-gnu-interop/callee-${model}-gnu.o"
+            "$LLVM_BUILD_DIR/bin/llvm-mc" \
+              -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+              ia16-gnu-interop/gnu-callee.s \
+              -o "ia16-gnu-interop/callee-${model}-llvm.o"
+
+            "$GNU_READELF" -h -r -s "ia16-gnu-interop/caller-${model}-llvm.o" \
+              > "ia16-gnu-interop/caller-${model}-llvm.gnu-readelf"
+            "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --relocations --symbols \
+              "ia16-gnu-interop/caller-${model}-gnu.o" \
+              > "ia16-gnu-interop/caller-${model}-gnu.llvm-readobj"
+
+            grep -Eq 'R_386_16[[:space:]]+.*far_external' \
+              "ia16-gnu-interop/caller-${model}-llvm.gnu-readelf"
+            grep -Eq 'R_386_SUB16[[:space:]]+.*far_external!' \
+              "ia16-gnu-interop/caller-${model}-llvm.gnu-readelf"
+            grep -Eq 'R_386_SEG16[[:space:]]+.*far_external!' \
+              "ia16-gnu-interop/caller-${model}-llvm.gnu-readelf"
+            grep -Eq 'R_386_16.*far_external' \
+              "ia16-gnu-interop/caller-${model}-gnu.llvm-readobj"
+            grep -Eq 'R_386_SUB16.*far_external!' \
+              "ia16-gnu-interop/caller-${model}-gnu.llvm-readobj"
+            grep -Eq 'R_386_SEG16.*far_external!' \
+              "ia16-gnu-interop/caller-${model}-gnu.llvm-readobj"
+
+            # Each objcopy must preserve an object produced by the other stack.
+            "$GNU_OBJCOPY" \
+              "ia16-gnu-interop/caller-${model}-llvm.o" \
+              "ia16-gnu-interop/caller-${model}-llvm-via-gnu.o"
+            "$LLVM_BUILD_DIR/bin/llvm-objcopy" \
+              "ia16-gnu-interop/caller-${model}-gnu.o" \
+              "ia16-gnu-interop/caller-${model}-gnu-via-llvm.o"
+            "$LLVM_BUILD_DIR/bin/llvm-readobj" --relocations \
+              "ia16-gnu-interop/caller-${model}-llvm-via-gnu.o" \
+              > "ia16-gnu-interop/caller-${model}-llvm-via-gnu.readobj"
+            "$GNU_READELF" -r \
+              "ia16-gnu-interop/caller-${model}-gnu-via-llvm.o" \
+              > "ia16-gnu-interop/caller-${model}-gnu-via-llvm.readelf"
+          done
+
+      - name: Link every producer/consumer pairing
+        id: links
+        if: steps.fixtures.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          GNU_LD="$GNU_BUILD_DIR/ld/ld-new"
+          GNU_READELF="$GNU_BUILD_DIR/binutils/readelf"
+          GNU_OBJDUMP="$GNU_BUILD_DIR/binutils/objdump"
+          LLD="$LLVM_BUILD_DIR/bin/ld.lld"
+
+          # GNU segmented-ELF emulation varies by branch. Prefer the DOS/SEGELF
+          # emulation, then the normal i386 ELF emulation with --32-segelf.
+          emulation=''
+          if "$GNU_LD" -V 2>&1 | grep -q 'elf_i386_msdos_mz'; then
+            emulation=elf_i386_msdos_mz
+          elif "$GNU_LD" -V 2>&1 | grep -q 'elf_i386'; then
+            emulation=elf_i386
+          else
+            echo 'GNU IA-16 ld exposes no usable i386 segmented-ELF emulation' >&2
+            exit 1
+          fi
+          printf 'gnu_emulation=%s\n' "$emulation" | tee ia16-gnu-emulation.txt
+
+          for model in small medium compact large; do
+            for caller in llvm gnu; do
+              for callee in llvm gnu; do
+                out="ia16-gnu-interop/${model}-${caller}-caller-${callee}-callee"
+                caller_obj="ia16-gnu-interop/caller-${model}-${caller}.o"
+                callee_obj="ia16-gnu-interop/callee-${model}-${callee}.o"
+
+                "$LLD" -m elf_ia16 -T ia16-gnu-interop/layout.ld -e call_far_external \
+                  "$caller_obj" "$callee_obj" -o "${out}-lld.elf"
+                "$LLVM_BUILD_DIR/bin/llvm-readelf" -h -s "${out}-lld.elf" \
+                  > "${out}-lld.llvm-readelf"
+                "$LLVM_BUILD_DIR/bin/llvm-objdump" -dr "${out}-lld.elf" \
+                  > "${out}-lld.llvm-objdump"
+                grep -Eq 'Machine:[[:space:]]+Intel 80386' \
+                  "${out}-lld.llvm-readelf"
+                grep -Eq 'lcall|call far' "${out}-lld.llvm-objdump"
+
+                gnu_args=(-m "$emulation" -T ia16-gnu-interop/layout.ld -e call_far_external)
+                if "$GNU_LD" --help 2>&1 | grep -q -- '--32-segelf'; then
+                  gnu_args+=(--32-segelf)
+                fi
+                "$GNU_LD" "${gnu_args[@]}" "$caller_obj" "$callee_obj" \
+                  -o "${out}-gnu.elf"
+                "$GNU_READELF" -h -s "${out}-gnu.elf" \
+                  > "${out}-gnu.gnu-readelf"
+                "$GNU_OBJDUMP" -dr "${out}-gnu.elf" \
+                  > "${out}-gnu.gnu-objdump"
+                "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --symbols \
+                  "${out}-gnu.elf" > "${out}-gnu.llvm-readobj"
+                "$LLVM_BUILD_DIR/bin/llvm-objdump" -dr "${out}-gnu.elf" \
+                  > "${out}-gnu.llvm-objdump"
+                grep -Eq '80386|Intel 80386' "${out}-gnu.gnu-readelf"
+                grep -Eq 'lcall|call far' "${out}-gnu.llvm-objdump"
+              done
+            done
+          done
+
+      - name: Write and publish interoperability result
+        id: report
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          GNU_SOURCE: ${{ steps.gnu_source.outcome }}
+          GNU_BUILD: ${{ steps.gnu_build.outcome }}
+          LLVM_CONFIGURE: ${{ steps.llvm_configure.outcome }}
+          LLVM_BUILD: ${{ steps.llvm_build.outcome }}
+          FIXTURES: ${{ steps.fixtures.outcome }}
+          LINKS: ${{ steps.links.outcome }}
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          {
+            printf 'source_branch=%s\n' "$SOURCE_BRANCH"
+            printf 'source_sha=%s\n' "$source_sha"
+            printf 'identity=%s\n' "$IDENTITY"
+            printf 'prerequisites=%s\n' "$PREREQUISITES"
+            printf 'gnu_source=%s\n' "$GNU_SOURCE"
+            printf 'gnu_build=%s\n' "$GNU_BUILD"
+            printf 'llvm_configure=%s\n' "$LLVM_CONFIGURE"
+            printf 'llvm_build=%s\n' "$LLVM_BUILD"
+            printf 'fixtures=%s\n' "$FIXTURES"
+            printf 'links=%s\n' "$LINKS"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            [ -f ia16-gnu-binutils-sha.txt ] && \
+              printf 'gnu_binutils_sha=%s\n' "$(cat ia16-gnu-binutils-sha.txt)"
+            [ -f ia16-gnu-emulation.txt ] && cat ia16-gnu-emulation.txt
+            for log in ia16-gnu-configure.log ia16-gnu-build.log \
+                       ia16-llvm-interop-configure.log ia16-llvm-interop-build.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|(^|[[:space:]])(fatal )?error:|make(\[[0-9]+\])?: \*\*\*|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 160 || true
+              fi
+            done
+          } > ia16-gnu-interop-status.txt
+          cat ia16-gnu-interop-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-gnu-interop-status.txt diagnostics/ia16/gnu-interop-55-status.txt
+          git add diagnostics/ia16/gnu-interop-55-status.txt
+          git commit -m "ci(ia16): record GNU interop result $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish GNU-interoperable alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.prerequisites.outcome == 'success' &&
+          steps.gnu_source.outcome == 'success' &&
+          steps.gnu_build.outcome == 'success' &&
+          steps.llvm_configure.outcome == 'success' &&
+          steps.llvm_build.outcome == 'success' &&
+          steps.fixtures.outcome == 'success' &&
+          steps.links.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload interoperability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-gnu-interop-55-${{ github.run_id }}
+          path: |
+            ia16-gnu-source.txt
+            ia16-gnu-binutils-sha.txt
+            ia16-gnu-config-sub.txt
+            ia16-gnu-as-version.txt
+            ia16-gnu-ld-version.txt
+            ia16-gnu-ld-emulations.txt
+            ia16-gnu-emulation.txt
+            ia16-gnu-configure.log
+            ia16-gnu-build.log
+            ia16-llvm-interop-configure.log
+            ia16-llvm-interop-build.log
+            ia16-gnu-interop-status.txt
+            ia16-gnu-interop/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce interoperability gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          GNU_SOURCE: ${{ steps.gnu_source.outcome }}
+          GNU_BUILD: ${{ steps.gnu_build.outcome }}
+          LLVM_CONFIGURE: ${{ steps.llvm_configure.outcome }}
+          LLVM_BUILD: ${{ steps.llvm_build.outcome }}
+          FIXTURES: ${{ steps.fixtures.outcome }}
+          LINKS: ${{ steps.links.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$PREREQUISITES" = success
+          test "$GNU_SOURCE" = success
+          test "$GNU_BUILD" = success
+          test "$LLVM_CONFIGURE" = success
+          test "$LLVM_BUILD" = success
+          test "$FIXTURES" = success
+          test "$LINKS" = success
+
+      - name: Clean build volumes
+        if: always()
+        shell: bash
+        run: rm -rf "$LLVM_BUILD_DIR" "$GNU_SOURCE_DIR" "$GNU_BUILD_DIR"
