@@ -1,0 +1,397 @@
+name: IA-16 DOSBox-X MZ runtime on branch 65
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-dosboxx-runtime-66.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-dosboxx-runtime-66
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-65
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-64
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-66
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-dosboxx-runtime-66
+  BUILD_DIR: /mnt/ia16-dosbox66-build
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out shared-regression-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-65
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify source alias identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-dosbox66-source.txt
+
+      - name: Install DOSBox-X and headless display support
+        id: dosbox
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb dosbox-x
+          command -v dosbox-x | tee ia16-dosbox66-path.txt
+          dosbox-x -version 2>&1 | head -n 40 | tee ia16-dosbox66-version.txt || \
+            dosbox-x --version 2>&1 | head -n 40 | tee ia16-dosbox66-version.txt
+
+      - name: Configure assertions-enabled compiler and linker
+        id: configure
+        if: steps.dosbox.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-dosbox66-configure.log
+
+      - name: Build compiler linker and object tools
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-readelf \
+            lld FileCheck \
+            2>&1 | tee ia16-dosbox66-build.log
+
+      - name: Generate an LLD MZ executable with near and far calls
+        id: image
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-dosbox66/drive
+          cat > ia16-dosbox66/start.s <<'EOF'
+          .code16
+          .section .text.start,"ax",@progbits
+          .globl _start
+          _start:
+            movw $__DGROUP__, %ax
+            movw %ax, %ds
+            callw dos_main
+            testw %ax, %ax
+            jne write_failure
+
+          write_success:
+            movw $pass_text, %dx
+            movw $pass_text_end-pass_text, %cx
+            xorw %si, %si
+            jmp write_result
+
+          write_failure:
+            movw $fail_text, %dx
+            movw $fail_text_end-fail_text, %cx
+            movw $1, %si
+
+          write_result:
+            pushw %dx
+            pushw %cx
+            movw $result_name, %dx
+            xorw %cx, %cx
+            movw $0x3c00, %ax
+            int $0x21
+            jc exit_failure
+            movw %ax, %bx
+            popw %cx
+            popw %dx
+            movw $0x4000, %ax
+            int $0x21
+            jc close_failure
+            movw $0x3e00, %ax
+            int $0x21
+            jc exit_failure
+            movw %si, %ax
+            shlw $8, %ax
+            orw $0x4c00, %ax
+            int $0x21
+
+          close_failure:
+            movw $0x3e00, %ax
+            int $0x21
+          exit_failure:
+            movw $0x4c7f, %ax
+            int $0x21
+
+          .data
+          result_name:
+            .asciz "RESULT.TXT"
+          pass_text:
+            .ascii "IA16-DOSBOX-X-PASS\r\n"
+          pass_text_end:
+          fail_text:
+            .ascii "IA16-DOSBOX-X-FAIL\r\n"
+          fail_text_end:
+          EOF
+
+          cat > ia16-dosbox66/runtime.c <<'EOF'
+          typedef int (__far *far_function_pointer)(int);
+
+          static int near_add(int value) __attribute__((noinline));
+          static int near_add(int value) { return value + 1; }
+
+          int far_add(int value)
+              __attribute__((address_space(6), section(".fartext"), noinline));
+          int far_add(int value) { return value + 10; }
+
+          static far_function_pointer volatile far_slot = far_add;
+
+          int dos_main(void) {
+            far_function_pointer indirect = far_slot;
+            return near_add(1) == 2 && far_add(2) == 12 && indirect(3) == 13
+                       ? 0
+                       : 1;
+          }
+          EOF
+
+          cat > ia16-dosbox66/runtime.ld <<'EOF'
+          ENTRY(_start)
+          SECTIONS {
+            . = 0;
+            .text : { KEEP(*(.text.start)) *(.text) *(.text.*) }
+            .text! 0 : { *(.text!) *(.text.*!) }
+            .text& 0 : { *(.text&) *(.text.*&) }
+
+            . = 0x1000;
+            .fartext : { *(.fartext) *(.fartext.*) }
+            .fartext! 0x1000 : { *(.fartext!) *(.fartext.*!) }
+            .fartext& 0x1000 : { *(.fartext&) *(.fartext.*&) }
+
+            . = 0x2000;
+            .data : { *(.data) *(.data.*) }
+            .bss : { *(.bss) *(.bss.*) *(COMMON) }
+            /DISCARD/ : { *(.comment) *(.note*) }
+          }
+          EOF
+
+          "$BUILD_DIR/bin/llvm-mc" \
+            -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+            ia16-dosbox66/start.s -o ia16-dosbox66/start.o
+          "$BUILD_DIR/bin/clang" \
+            -target ia16-none-elf -mcpu=8086 -mmemory-model=small \
+            -ffreestanding -fno-builtin -fno-stack-protector -O1 \
+            -c ia16-dosbox66/runtime.c -o ia16-dosbox66/runtime.o
+          "$BUILD_DIR/bin/llvm-readobj" --file-headers --sections --symbols --relocations \
+            ia16-dosbox66/runtime.o > ia16-dosbox66/runtime.readobj
+          grep -Eq 'R_386_16[[:space:]]+far_add([[:space:]]|$)' \
+            ia16-dosbox66/runtime.readobj
+          grep -Eq 'R_386_SUB16[[:space:]]+far_add!([[:space:]]|$)' \
+            ia16-dosbox66/runtime.readobj
+          grep -Eq 'R_386_SEG16[[:space:]]+far_add!([[:space:]]|$)' \
+            ia16-dosbox66/runtime.readobj
+
+          "$BUILD_DIR/bin/ld.lld" -m elf_ia16 --oformat mz \
+            -T ia16-dosbox66/runtime.ld -e _start \
+            ia16-dosbox66/start.o ia16-dosbox66/runtime.o \
+            -o ia16-dosbox66/drive/RUNTIME.EXE
+          od -An -v -t x1 -N 2 ia16-dosbox66/drive/RUNTIME.EXE \
+            | tr -d ' \n' | grep -qx '4d5a'
+          reloc_count="$(od -An -v -t u2 -j 6 -N 2 ia16-dosbox66/drive/RUNTIME.EXE | tr -d ' ')"
+          test "$reloc_count" -gt 0
+          "$BUILD_DIR/bin/llvm-objdump" -dr ia16-dosbox66/runtime.o \
+            > ia16-dosbox66/runtime.objdump
+          grep -Eq 'lcall|call far' ia16-dosbox66/runtime.objdump
+          grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' ia16-dosbox66/runtime.objdump
+          printf 'mz_relocation_count=%s\n' "$reloc_count" \
+            | tee ia16-dosbox66/mz-metadata.txt
+          sha256sum ia16-dosbox66/drive/RUNTIME.EXE \
+            | tee ia16-dosbox66/runtime-sha256.txt
+
+      - name: Execute the MZ image under DOSBox-X
+        id: execute
+        if: steps.image.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          drive="$(realpath ia16-dosbox66/drive)"
+          cat > ia16-dosbox66/dosbox-x.conf <<EOF
+          [sdl]
+          fullscreen=false
+          fulldouble=false
+          output=surface
+          autolock=false
+          mapperfile=mapper.map
+
+          [dosbox]
+          machine=svga_s3
+          memsize=16
+
+          [cpu]
+          core=normal
+          cputype=486
+          cycles=fixed 20000
+
+          [mixer]
+          nosound=true
+
+          [autoexec]
+          mount c "$drive"
+          c:
+          RUNTIME.EXE
+          exit
+          EOF
+
+          rm -f ia16-dosbox66/drive/RESULT.TXT ia16-dosbox66/drive/result.txt
+          set +e
+          SDL_AUDIODRIVER=dummy timeout 45s xvfb-run -a \
+            dosbox-x -conf ia16-dosbox66/dosbox-x.conf -exit \
+            > ia16-dosbox66/dosbox.stdout 2> ia16-dosbox66/dosbox.stderr
+          status=$?
+          set -e
+          test "$status" -eq 0 -o "$status" -eq 124
+          result=''
+          for candidate in \
+            ia16-dosbox66/drive/RESULT.TXT ia16-dosbox66/drive/result.txt; do
+            if [ -f "$candidate" ]; then result="$candidate"; break; fi
+          done
+          test -n "$result"
+          tr -d '\r' < "$result" | tee ia16-dosbox66/result-normalized.txt
+          grep -Fxq 'IA16-DOSBOX-X-PASS' ia16-dosbox66/result-normalized.txt
+          ! grep -Fq 'IA16-DOSBOX-X-FAIL' ia16-dosbox66/result-normalized.txt
+          printf 'dosbox_exit_status=%s\nresult_file=%s\n' "$status" "$result" \
+            | tee ia16-dosbox66/dosbox-status.txt
+
+      - name: Write and publish DOSBox-X result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          DOSBOX: ${{ steps.dosbox.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse HEAD)"
+            printf 'identity=%s\ndosbox=%s\nconfigure=%s\nbuild=%s\n' \
+              "$IDENTITY" "$DOSBOX" "$CONFIGURE" "$BUILD"
+            printf 'image=%s\nexecute=%s\nrun_id=%s\n' \
+              "$IMAGE" "$EXECUTE" "$GITHUB_RUN_ID"
+            [ -f ia16-dosbox66-version.txt ] && cat ia16-dosbox66-version.txt
+            [ -f ia16-dosbox66/result-normalized.txt ] && {
+              printf '\n[result]\n'
+              cat ia16-dosbox66/result-normalized.txt
+            }
+            for log in ia16-dosbox66-build.log ia16-dosbox66/dosbox.stderr; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback|DOSBox' \
+                  "$log" | head -n 200 || true
+              fi
+            done
+          } > ia16-dosbox66-status.txt
+          cat ia16-dosbox66-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-dosbox66-status.txt diagnostics/ia16/dosboxx-runtime-66-status.txt
+          git add diagnostics/ia16/dosboxx-runtime-66-status.txt
+          git commit -m "ci(ia16): record DOSBox-X runtime $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish DOSBox-X runtime success alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.dosbox.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.image.outcome == 'success' &&
+          steps.execute.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload executable DOS evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-dosboxx-runtime-66-${{ github.run_id }}
+          path: |
+            ia16-dosbox66-source.txt
+            ia16-dosbox66-path.txt
+            ia16-dosbox66-version.txt
+            ia16-dosbox66-configure.log
+            ia16-dosbox66-build.log
+            ia16-dosbox66-status.txt
+            ia16-dosbox66/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce DOSBox-X runtime gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          DOSBOX: ${{ steps.dosbox.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$DOSBOX" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$IMAGE" = success
+          test "$EXECUTE" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
