@@ -1,0 +1,33 @@
+name: IA-16 correct release-candidate path-count gate
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-fix-rc68-path-count.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: automation/ia16-hosted-validate-50-20260901
+          fetch-depth: 2
+      - name: Correct exact bounded path count
+        shell: bash
+        run: |
+          set -euxo pipefail
+          file=.github/workflows/ia16-cut-release-candidate-68.yml
+          test "$(grep -Fc 'test "$(git diff --cached --name-only | wc -l)" -eq 12' "$file")" -eq 1
+          sed -i 's/test "$(git diff --cached --name-only | wc -l)" -eq 12/test "$(git diff --cached --name-only | wc -l)" -eq 13/' "$file"
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$file"
+          git commit -m 'ci(ia16): expect all 13 release-candidate paths'
+          git push origin HEAD:automation/ia16-hosted-validate-50-20260901
