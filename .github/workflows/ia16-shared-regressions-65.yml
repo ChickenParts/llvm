@@ -1,0 +1,235 @@
+name: IA-16 shared X86 and ELF regressions on branch 64
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-shared-regressions-65.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-shared-regressions-65
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-64
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-63
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-65
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-shared-regressions-65
+  BUILD_DIR: /mnt/ia16-shared65-build
+
+jobs:
+  regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out canonical-matrix source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-64
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify source alias identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-shared65-source.txt
+
+      - name: Configure complete assertions-enabled X86 build
+        id: configure
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-shared65-configure.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Build complete X86 Clang LLVM and LLD tool set
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 \
+            2>&1 | tee ia16-shared65-build.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Run all X86 CodeGen tests
+        id: codegen
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv --timeout=180 \
+            llvm/test/CodeGen/X86 \
+            2>&1 | tee ia16-shared65-codegen.log
+
+      - name: Run all X86 MC tests
+        id: mc
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv --timeout=180 \
+            llvm/test/MC/X86 \
+            2>&1 | tee ia16-shared65-mc.log
+
+      - name: Run Clang X86 CodeGen tests
+        id: clang_codegen
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv --timeout=180 \
+            clang/test/CodeGen/X86 \
+            2>&1 | tee ia16-shared65-clang-codegen.log
+
+      - name: Run all LLD ELF tests
+        id: lld_elf
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          "$BUILD_DIR/bin/llvm-lit" -sv --timeout=180 \
+            lld/test/ELF \
+            2>&1 | tee ia16-shared65-lld-elf.log
+
+      - name: Write and publish shared-regression result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          CODEGEN: ${{ steps.codegen.outcome }}
+          MC: ${{ steps.mc.outcome }}
+          CLANG_CODEGEN: ${{ steps.clang_codegen.outcome }}
+          LLD_ELF: ${{ steps.lld_elf.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse HEAD)"
+            printf 'identity=%s\nconfigure=%s\nbuild=%s\n' \
+              "$IDENTITY" "$CONFIGURE" "$BUILD"
+            printf 'x86_codegen=%s\nx86_mc=%s\nclang_x86_codegen=%s\nlld_elf=%s\n' \
+              "$CODEGEN" "$MC" "$CLANG_CODEGEN" "$LLD_ELF"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-shared65-build.log ia16-shared65-codegen.log \
+                       ia16-shared65-mc.log ia16-shared65-clang-codegen.log \
+                       ia16-shared65-lld-elf.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|Timed Out|UNRESOLVED:|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 240 || true
+                printf '\n[%s summary]\n' "$log"
+                tail -n 40 "$log" || true
+              fi
+            done
+          } > ia16-shared65-status.txt
+          cat ia16-shared65-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-shared65-status.txt diagnostics/ia16/shared-regressions-65-status.txt
+          git add diagnostics/ia16/shared-regressions-65-status.txt
+          git commit -m "ci(ia16): record shared regressions $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish shared-regression success alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.codegen.outcome == 'success' &&
+          steps.mc.outcome == 'success' &&
+          steps.clang_codegen.outcome == 'success' &&
+          steps.lld_elf.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload shared-regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-shared-regressions-65-${{ github.run_id }}
+          path: |
+            ia16-shared65-source.txt
+            ia16-shared65-configure.log
+            ia16-shared65-build.log
+            ia16-shared65-codegen.log
+            ia16-shared65-mc.log
+            ia16-shared65-clang-codegen.log
+            ia16-shared65-lld-elf.log
+            ia16-shared65-status.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce shared-regression gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          CODEGEN: ${{ steps.codegen.outcome }}
+          MC: ${{ steps.mc.outcome }}
+          CLANG_CODEGEN: ${{ steps.clang_codegen.outcome }}
+          LLD_ELF: ${{ steps.lld_elf.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$CODEGEN" = success
+          test "$MC" = success
+          test "$CLANG_CODEGEN" = success
+          test "$LLD_ELF" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
