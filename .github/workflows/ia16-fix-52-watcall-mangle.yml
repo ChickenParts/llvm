@@ -1,0 +1,85 @@
+name: IA-16 apply Watcom C++ mangling repair
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-52-watcall-mangle
+    paths:
+      - '.github/workflows/ia16-fix-52-watcall-mangle.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out branch 52
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-52
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exact Watcom mangling repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = db36242a2f048942b977d612a01ec9575909f976
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('clang/lib/AST/ItaniumMangle.cpp')
+          text = path.read_text(encoding='utf-8')
+          old = '''  case CC_X86FastCall:
+            return "fastcall";
+          case CC_X86_64SysV:
+          '''
+          new = '''  case CC_X86FastCall:
+            return "fastcall";
+          case CC_X86WatCall:
+            return "watcall";
+          case CC_X86_64SysV:
+          '''
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one mangling anchor, found {text.count(old)}')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          PY
+
+          cat > clang/test/CodeGenCXX/ia16-watcall-mangling.cpp <<'EOF'
+          // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -std=c++17 \
+          // RUN:   -emit-llvm -o - %s | FileCheck %s
+          //
+          // Watcom IA-16 is a distinct function type. The Itanium mangler must
+          // encode it rather than reaching llvm_unreachable when it appears in
+          // a template argument.
+
+          template <typename Fn> static int use(Fn fn) { return fn(1, 2); }
+
+          int __attribute__((watcall)) target(int, int);
+          int instantiate() { return use(target); }
+
+          // CHECK: @_ZL3useIPU7watcallFiiiEEiT_
+          // CHECK: call x86_watcallcc
+          EOF
+
+          git diff --check
+          diff -u \
+            <(printf '%s\n' clang/lib/AST/ItaniumMangle.cpp clang/test/CodeGenCXX/ia16-watcall-mangling.cpp | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          grep -F 'case CC_X86WatCall:' clang/lib/AST/ItaniumMangle.cpp
+          grep -F 'return "watcall";' clang/lib/AST/ItaniumMangle.cpp
+          grep -F 'PU7watcallFiiiE' clang/test/CodeGenCXX/ia16-watcall-mangling.cpp
+
+      - name: Commit branch-52 repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add clang/lib/AST/ItaniumMangle.cpp \
+            clang/test/CodeGenCXX/ia16-watcall-mangling.cpp
+          git commit -m 'fix(ia16): mangle Watcom C++ function types [skip ci]'
+          git push origin HEAD:feature/ia16-dogfood-unblock-52
