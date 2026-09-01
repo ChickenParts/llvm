@@ -1,9 +1,9 @@
-name: IA-16 validate materialized branch 50
+name: IA-16 validate branch 50 on temporary self-hosted runner
 
 on:
   push:
     branches:
-      - automation/ia16-validate-50
+      - automation/ia16-self-hosted-validate-50
     paths:
       - '.github/workflows/ia16-validate-50.yml'
   workflow_dispatch:
@@ -12,21 +12,37 @@ permissions:
   contents: read
 
 concurrency:
-  group: ia16-validate-materialized-50
+  group: ia16-self-hosted-validate-materialized-50
   cancel-in-progress: false
 
 jobs:
   validate:
-    runs-on: ubuntu-24.04
+    if: github.repository == 'ChickenParts/llvm'
+    runs-on: [self-hosted, linux, x64, ia16-builder]
     timeout-minutes: 180
 
     steps:
-      - name: Check out exact candidate
+      - name: Verify runner prerequisites
+        shell: bash
+        run: |
+          set -euxo pipefail
+          uname -a
+          for tool in git cmake ninja python3 c++; do
+            command -v "$tool"
+          done
+          cmake --version
+          ninja --version
+          python3 --version
+          df -h .
+
+      - name: Check out exact candidate without persistent credentials
         uses: actions/checkout@v4
         with:
           ref: feature/ia16-dogfood-unblock-50
           fetch-depth: 2
           show-progress: false
+          clean: true
+          persist-credentials: false
 
       - name: Verify immutable three-file candidate
         shell: bash
@@ -91,7 +107,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cmake --build build-ia16-50 --parallel 4 --target \
+          jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN || echo 4)"
+          cmake --build build-ia16-50 --parallel "$jobs" --target \
             clang llc llvm-mc llvm-objcopy llvm-objdump llvm-readobj ld.lld FileCheck \
             2>&1 | tee ia16-50-build.log
 
@@ -146,7 +163,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ia16-branch50-${{ github.run_id }}
+          name: ia16-branch50-self-hosted-${{ github.run_id }}
           path: |
             changed.actual
             changed.expected
@@ -160,3 +177,14 @@ jobs:
             ia16-50-*.readobj
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Clean persistent runner workspace
+        if: always()
+        shell: bash
+        run: |
+          rm -rf build-ia16-50
+          rm -f changed.actual changed.expected \
+            ia16-codemod-tests.log ia16-50-configure.log \
+            ia16-50-build.log ia16-50-lit.log \
+            ia16-50-*.s ia16-50-*.o ia16-50-*.objdump ia16-50-*.readobj
+          git clean -ffdx || true
