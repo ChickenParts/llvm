@@ -1,0 +1,496 @@
+name: IA-16 compiler-rt runtime vectors on branch 62
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-compiler-rt-runtime-63.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-compiler-rt-runtime-63
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-62
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-61
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-63
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-compiler-rt-runtime-63
+  BUILD_DIR: /mnt/ia16-crt63-build
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out QEMU-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-62
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify source alias identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-crt63-source.txt
+
+      - name: Install QEMU
+        id: qemu
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-system-x86
+          qemu-system-i386 --version | tee ia16-crt63-qemu-version.txt
+
+      - name: Configure assertions-enabled compiler toolchain
+        id: configure
+        if: steps.qemu.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-crt63-configure.log
+
+      - name: Build compiler linker archive and inspection tools
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-ar \
+            llvm-ranlib llvm-nm lld FileCheck \
+            2>&1 | tee ia16-crt63-build.log
+
+      - name: Build an IA-16 compiler-rt archive
+        id: archive
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-crt63/builtins
+          mapfile -t sources < <(find compiler-rt/lib/builtins/ia16 \
+            -maxdepth 1 -type f -name '*.S' -print | sort)
+          test "${#sources[@]}" -gt 0
+          objects=()
+          for source in "${sources[@]}"; do
+            base="$(basename "$source" .S)"
+            object="ia16-crt63/builtins/${base}.o"
+            "$BUILD_DIR/bin/clang" \
+              -target ia16-none-elf -mcpu=8086 \
+              -ffreestanding -fno-builtin \
+              -x assembler-with-cpp \
+              -Icompiler-rt/lib/builtins \
+              -c "$source" -o "$object" \
+              > "ia16-crt63/builtins/${base}.log" 2>&1
+            objects+=("$object")
+          done
+          "$BUILD_DIR/bin/llvm-ar" rc \
+            ia16-crt63/libclang_rt.builtins-ia16.a "${objects[@]}"
+          "$BUILD_DIR/bin/llvm-ranlib" ia16-crt63/libclang_rt.builtins-ia16.a
+          "$BUILD_DIR/bin/llvm-nm" --defined-only \
+            ia16-crt63/libclang_rt.builtins-ia16.a \
+            > ia16-crt63/builtins-defined.txt
+          for symbol in \
+            __mulsi3 __udivsi3 __umodsi3 __divsi3 __modsi3 \
+            __muldi3 __udivdi3 __umoddi3 __divdi3 __moddi3 \
+            __ashldi3 __ashrdi3 __lshrdi3; do
+            grep -Eq "[[:space:]]${symbol}$" ia16-crt63/builtins-defined.txt
+          done
+          sha256sum ia16-crt63/libclang_rt.builtins-ia16.a \
+            | tee ia16-crt63/archive-sha256.txt
+
+      - name: Generate adversarial arithmetic runtime image
+        id: image
+        if: steps.archive.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          MASK32 = (1 << 32) - 1
+          MASK64 = (1 << 64) - 1
+
+          u32a = 0xFEDCBA98
+          u32b = 0x12345
+          s32a = -2000000000
+          s32b = 12345
+          u64a = 0xFEDCBA9876543210
+          u64b = 0x12345678
+          s64a = -0x123456789ABCDEF
+          s64b = 0x12345
+          shl_count = 17
+          shr_count = 37
+
+          def c_div(a, b):
+              q = abs(a) // abs(b)
+              if (a < 0) ^ (b < 0):
+                  q = -q
+              return q
+
+          def c_mod(a, b):
+              return a - c_div(a, b) * b
+
+          expected = {
+              'U32_DIV': u32a // u32b,
+              'U32_MOD': u32a % u32b,
+              'S32_DIV': c_div(s32a, s32b) & MASK32,
+              'S32_MOD': c_mod(s32a, s32b) & MASK32,
+              'U32_MUL': (u32a * u32b) & MASK32,
+              'U64_DIV': u64a // u64b,
+              'U64_MOD': u64a % u64b,
+              'S64_DIV': c_div(s64a, s64b) & MASK64,
+              'S64_MOD': c_mod(s64a, s64b) & MASK64,
+              'U64_MUL': (u64a * u64b) & MASK64,
+              'U64_SHL': (u64a << shl_count) & MASK64,
+              'U64_SHR': u64a >> shr_count,
+              'S64_SHR': (s64a >> shr_count) & MASK64,
+          }
+          lines = ['/* generated independently by Python integer arithmetic */']
+          for key, value in expected.items():
+              suffix = 'ULL' if key.startswith(('U64', 'S64')) else 'UL'
+              width = 16 if suffix == 'ULL' else 8
+              lines.append(f'#define EXPECT_{key} 0x{value:0{width}x}{suffix}')
+          Path('ia16-crt63/expected.h').write_text('\n'.join(lines) + '\n')
+          PY
+
+          cat > ia16-crt63/boot.s <<'EOF'
+          .code16
+          .section .boot,"ax",@progbits
+          .globl _start
+          _start:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            movb %dl, boot_drive
+            sti
+            movb $0x02, %ah
+            movb $60, %al
+            xorw %cx, %cx
+            movb $2, %cl
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            movw $0x7e00, %bx
+            int $0x13
+            jc disk_error
+            ljmp $0x0000, $stage2_entry
+          disk_error:
+            movb $'D', %al
+            outb %al, $0xe9
+          halt:
+            cli
+            hlt
+            jmp halt
+          boot_drive:
+            .byte 0
+            .org 510
+            .word 0xaa55
+
+          .section .text.start,"ax",@progbits
+          .globl stage2_entry
+          stage2_entry:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            sti
+            callw arithmetic_main
+            jmp halt
+
+          .text
+          .globl debug_putc
+          debug_putc:
+            pushw %bp
+            movw %sp, %bp
+            movw 4(%bp), %ax
+            outb %al, $0xe9
+            popw %bp
+            retw
+          EOF
+
+          cat > ia16-crt63/runtime.c <<'EOF'
+          #include "expected.h"
+
+          typedef unsigned long u32;
+          typedef signed long s32;
+          typedef unsigned long long u64;
+          typedef signed long long s64;
+
+          extern void debug_putc(int value);
+
+          volatile u32 g_u32a = 0xfedcba98UL;
+          volatile u32 g_u32b = 0x00012345UL;
+          volatile s32 g_s32a = -2000000000L;
+          volatile s32 g_s32b = 12345L;
+          volatile u64 g_u64a = 0xfedcba9876543210ULL;
+          volatile u64 g_u64b = 0x0000000012345678ULL;
+          volatile s64 g_s64a = -0x0123456789abcdefLL;
+          volatile s64 g_s64b = 0x0000000000012345LL;
+          volatile unsigned int g_shl = 17;
+          volatile unsigned int g_shr = 37;
+
+          static int check(int condition, int code) {
+            if (!condition) {
+              debug_putc('F');
+              debug_putc(code);
+              debug_putc('\n');
+              return 0;
+            }
+            return 1;
+          }
+
+          int arithmetic_main(void) {
+            u32 u32a = g_u32a, u32b = g_u32b;
+            s32 s32a = g_s32a, s32b = g_s32b;
+            u64 u64a = g_u64a, u64b = g_u64b;
+            s64 s64a = g_s64a, s64b = g_s64b;
+            unsigned int shl = g_shl, shr = g_shr;
+
+            if (!check(u32a / u32b == EXPECT_U32_DIV, '1')) return 1;
+            if (!check(u32a % u32b == EXPECT_U32_MOD, '2')) return 2;
+            if (!check((u32)(s32a / s32b) == EXPECT_S32_DIV, '3')) return 3;
+            if (!check((u32)(s32a % s32b) == EXPECT_S32_MOD, '4')) return 4;
+            if (!check(u32a * u32b == EXPECT_U32_MUL, '5')) return 5;
+            if (!check(u64a / u64b == EXPECT_U64_DIV, '6')) return 6;
+            if (!check(u64a % u64b == EXPECT_U64_MOD, '7')) return 7;
+            if (!check((u64)(s64a / s64b) == EXPECT_S64_DIV, '8')) return 8;
+            if (!check((u64)(s64a % s64b) == EXPECT_S64_MOD, '9')) return 9;
+            if (!check(u64a * u64b == EXPECT_U64_MUL, 'A')) return 10;
+            if (!check((u64)(u64a << shl) == EXPECT_U64_SHL, 'B')) return 11;
+            if (!check((u64)(u64a >> shr) == EXPECT_U64_SHR, 'C')) return 12;
+            if (!check((u64)(s64a >> shr) == EXPECT_S64_SHR, 'D')) return 13;
+
+            debug_putc('I'); debug_putc('A'); debug_putc('1'); debug_putc('6');
+            debug_putc('-'); debug_putc('C'); debug_putc('R'); debug_putc('T');
+            debug_putc('-'); debug_putc('P'); debug_putc('A'); debug_putc('S');
+            debug_putc('S'); debug_putc('\n');
+            return 0;
+          }
+          EOF
+
+          cat > ia16-crt63/runtime.ld <<'EOF'
+          ENTRY(_start)
+          SECTIONS {
+            . = 0x7c00;
+            .boot : { KEEP(*(.boot)) }
+            . = 0x7e00;
+            .text : { KEEP(*(.text.start)) *(.text) *(.text.*) }
+            .text! 0x7e00 : { *(.text!) *(.text.*!) }
+            .text& 0x7e00 : { *(.text&) *(.text.*&) }
+            . = 0xc000;
+            .rodata : { *(.rodata) *(.rodata.*) }
+            .data : { *(.data) *(.data.*) }
+            .bss : { *(.bss) *(.bss.*) *(COMMON) }
+            /DISCARD/ : { *(.comment) *(.note*) }
+          }
+          EOF
+
+          "$BUILD_DIR/bin/llvm-mc" \
+            -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+            ia16-crt63/boot.s -o ia16-crt63/boot.o
+          "$BUILD_DIR/bin/clang" \
+            -target ia16-none-elf -mcpu=8086 -mmemory-model=small \
+            -ffreestanding -fno-builtin -fno-stack-protector -O1 \
+            -Iia16-crt63 -c ia16-crt63/runtime.c -o ia16-crt63/runtime.o
+          "$BUILD_DIR/bin/llvm-nm" -u ia16-crt63/runtime.o \
+            | tee ia16-crt63/runtime-undefined.txt
+          for symbol in \
+            __udivsi3 __umodsi3 __divsi3 __modsi3 \
+            __muldi3 __udivdi3 __umoddi3 __divdi3 __moddi3 \
+            __ashldi3 __ashrdi3 __lshrdi3; do
+            grep -Eq "[[:space:]]${symbol}$" ia16-crt63/runtime-undefined.txt
+          done
+
+          "$BUILD_DIR/bin/ld.lld" -m elf_ia16 \
+            -T ia16-crt63/runtime.ld \
+            ia16-crt63/boot.o ia16-crt63/runtime.o \
+            ia16-crt63/libclang_rt.builtins-ia16.a \
+            -o ia16-crt63/runtime.elf
+          "$BUILD_DIR/bin/llvm-objcopy" -O binary \
+            ia16-crt63/runtime.elf ia16-crt63/runtime.img
+          image_bytes="$(stat -c %s ia16-crt63/runtime.img)"
+          test "$image_bytes" -le 31232
+          truncate -s 31232 ia16-crt63/runtime.img
+          od -An -v -t x1 -j 510 -N 2 ia16-crt63/runtime.img \
+            | tr -d ' \n' | grep -qx '55aa'
+          "$BUILD_DIR/bin/llvm-objdump" -dr ia16-crt63/runtime.elf \
+            > ia16-crt63/runtime.objdump
+          printf 'image_bytes_before_padding=%s\n' "$image_bytes" \
+            | tee ia16-crt63/image-metadata.txt
+          sha256sum ia16-crt63/runtime.img ia16-crt63/runtime.elf \
+            ia16-crt63/libclang_rt.builtins-ia16.a \
+            | tee ia16-crt63/runtime-sha256.txt
+
+      - name: Execute arithmetic vectors under QEMU
+        id: execute
+        if: steps.image.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          set +e
+          timeout 30s qemu-system-i386 \
+            -machine pc \
+            -cpu 486 \
+            -m 16M \
+            -display none \
+            -serial none \
+            -monitor none \
+            -no-reboot \
+            -no-shutdown \
+            -drive file=ia16-crt63/runtime.img,format=raw,if=ide \
+            -debugcon file:ia16-crt63/debugcon.txt \
+            -global isa-debugcon.iobase=0xe9 \
+            > ia16-crt63/qemu.stdout 2> ia16-crt63/qemu.stderr
+          qemu_status=$?
+          set -e
+          test "$qemu_status" -eq 124 -o "$qemu_status" -eq 0
+          cat ia16-crt63/debugcon.txt
+          grep -Fxq 'IA16-CRT-PASS' ia16-crt63/debugcon.txt
+          ! grep -Eq '^F.' ia16-crt63/debugcon.txt
+          printf 'qemu_exit_status=%s\n' "$qemu_status" \
+            | tee ia16-crt63/qemu-status.txt
+
+      - name: Write and publish arithmetic result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          QEMU: ${{ steps.qemu.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          ARCHIVE: ${{ steps.archive.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse HEAD)"
+            printf 'identity=%s\nqemu=%s\nconfigure=%s\nbuild=%s\n' \
+              "$IDENTITY" "$QEMU" "$CONFIGURE" "$BUILD"
+            printf 'archive=%s\nimage=%s\nexecute=%s\nrun_id=%s\n' \
+              "$ARCHIVE" "$IMAGE" "$EXECUTE" "$GITHUB_RUN_ID"
+            [ -f ia16-crt63/debugcon.txt ] && {
+              printf '\n[debugcon]\n'
+              cat ia16-crt63/debugcon.txt
+            }
+            for log in ia16-crt63-build.log ia16-crt63/qemu.stderr; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback|qemu-system' \
+                  "$log" | head -n 200 || true
+              fi
+            done
+          } > ia16-crt63-status.txt
+          cat ia16-crt63-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-crt63-status.txt diagnostics/ia16/compiler-rt-runtime-63-status.txt
+          git add diagnostics/ia16/compiler-rt-runtime-63-status.txt
+          git commit -m "ci(ia16): record compiler-rt runtime $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish compiler-rt runtime success alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.qemu.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.archive.outcome == 'success' &&
+          steps.image.outcome == 'success' &&
+          steps.execute.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-compiler-rt-runtime-63-${{ github.run_id }}
+          path: |
+            ia16-crt63-source.txt
+            ia16-crt63-qemu-version.txt
+            ia16-crt63-configure.log
+            ia16-crt63-build.log
+            ia16-crt63-status.txt
+            ia16-crt63/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce arithmetic runtime gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          QEMU: ${{ steps.qemu.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          ARCHIVE: ${{ steps.archive.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$QEMU" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$ARCHIVE" = success
+          test "$IMAGE" = success
+          test "$EXECUTE" = success
+
+      - name: Clean build volume
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR"
