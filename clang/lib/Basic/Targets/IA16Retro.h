@@ -139,10 +139,10 @@ public:
 
   bool isValidCPUName(StringRef Name) const override {
     return llvm::StringSwitch<bool>(normalizeCPUName(Name))
-        .Cases("8086", "80186", "80286", true)
-        .Cases("v20", "v30", true)
-        .Cases("i386", "i486", "i586", true)
-        .Cases("pentium", "pentium-mmx", true)
+        .Cases({"8086", "80186", "80286"}, true)
+        .Cases({"v20", "v30"}, true)
+        .Cases({"i386", "i486", "i586"}, true)
+        .Cases({"pentium", "pentium-mmx"}, true)
         .Default(false);
   }
 
