@@ -1,0 +1,503 @@
+name: IA-16 public-readiness audit
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-public-readiness-audit-70.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: ia16-public-readiness-audit-70
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-release-candidate-68
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-public-readiness-70
+  UPSTREAM_BASE: c69187622fdf5f8516b75aa5321e510ae45c8e53
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out full release-candidate history
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-68
+          fetch-depth: 0
+          show-progress: false
+          clean: true
+          persist-credentials: false
+
+      - name: Verify software-accepted alias and repository integrity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          accepted="$(git ls-remote origin refs/heads/feature/ia16-release-candidate-68-software-accepted | awk '{print $1}')"
+          test -n "$accepted"
+          test "$(git rev-parse HEAD)" = "$accepted"
+          git cat-file -e "$UPSTREAM_BASE^{commit}"
+          git fsck --full --no-dangling 2>&1 | tee ia16-public-fsck.log
+          git diff --check "$UPSTREAM_BASE" HEAD
+          printf 'candidate_sha=%s\nupstream_base=%s\n' \
+            "$(git rev-parse HEAD)" "$UPSTREAM_BASE" \
+            | tee ia16-public-identity.txt
+
+      - name: Inventory candidate delta, generated debris, and large files
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git diff --name-status "$UPSTREAM_BASE" HEAD \
+            > ia16-public-delta.tsv
+          git diff --numstat "$UPSTREAM_BASE" HEAD \
+            > ia16-public-numstat.tsv
+          find . -maxdepth 1 -type f -printf '%f\t%s\n' | sort \
+            > ia16-public-root-files.tsv
+          find . -type f -size +5M -printf '%s\t%p\n' | sort -nr \
+            > ia16-public-large-files.tsv
+          find . -type l -printf '%p\t%l\n' | sort \
+            > ia16-public-symlinks.tsv
+          git submodule status --recursive > ia16-public-submodules.txt || true
+
+          grep -E '^ia16-(completion-audit|focused-audit|matrix-status|patch-context)\.txt' \
+            ia16-public-root-files.tsv > ia16-public-generated-root-debris.txt || true
+          find .github/workflows -maxdepth 1 -type f -iname '*ia16*' -printf '%f\n' \
+            | sort > ia16-public-ia16-workflows.txt
+          grep -Ei '(apply|drain|finalize|hardening|source-export|hooks-audit|program-address|far-call-completion)' \
+            ia16-public-ia16-workflows.txt \
+            > ia16-public-obsolete-workflow-candidates.txt || true
+
+      - name: Audit workflow triggers and permissions
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          from pathlib import Path
+          import yaml
+
+          rows = []
+          blockers = []
+          for path in sorted(Path('.github/workflows').glob('*')):
+              if not path.is_file() or path.suffix not in {'.yml', '.yaml'}:
+                  continue
+              try:
+                  data = yaml.safe_load(path.read_text()) or {}
+              except Exception as exc:
+                  blockers.append({'path': str(path), 'reason': f'YAML parse error: {exc}'})
+                  continue
+              triggers = data.get('on', data.get(True, {}))
+              permissions = data.get('permissions')
+              jobs = data.get('jobs', {}) or {}
+              self_hosted = False
+              for job in jobs.values():
+                  runs_on = job.get('runs-on') if isinstance(job, dict) else None
+                  values = runs_on if isinstance(runs_on, list) else [runs_on]
+                  if 'self-hosted' in values:
+                      self_hosted = True
+              trigger_names = []
+              if isinstance(triggers, str):
+                  trigger_names = [triggers]
+              elif isinstance(triggers, list):
+                  trigger_names = [str(x) for x in triggers]
+              elif isinstance(triggers, dict):
+                  trigger_names = [str(x) for x in triggers]
+              row = {
+                  'path': str(path),
+                  'triggers': sorted(trigger_names),
+                  'permissions': permissions,
+                  'self_hosted': self_hosted,
+              }
+              rows.append(row)
+              if self_hosted and any(
+                  name in {'pull_request', 'pull_request_target'}
+                  for name in trigger_names
+              ):
+                  blockers.append({
+                      'path': str(path),
+                      'reason': 'self-hosted runner is reachable from a pull-request trigger',
+                  })
+              if 'pull_request_target' in trigger_names and permissions not in (None, 'read-all'):
+                  blockers.append({
+                      'path': str(path),
+                      'reason': 'pull_request_target workflow has explicit non-read-all permissions',
+                  })
+          Path('ia16-public-workflow-inventory.json').write_text(
+              json.dumps(rows, indent=2, sort_keys=True) + '\n'
+          )
+          Path('ia16-public-workflow-blockers.json').write_text(
+              json.dumps(blockers, indent=2, sort_keys=True) + '\n'
+          )
+          PY
+          cat ia16-public-workflow-blockers.json
+
+      - name: Audit license headers in IA-16-authored source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import subprocess
+          from pathlib import Path
+
+          changed = subprocess.check_output(
+              ['git', 'diff', '--name-only', 'c69187622fdf5f8516b75aa5321e510ae45c8e53', 'HEAD'],
+              text=True,
+          ).splitlines()
+          code_suffixes = {'.c', '.cc', '.cpp', '.h', '.hpp', '.s', '.S', '.py', '.sh', '.td'}
+          excluded = (
+              'llvm/test/', 'clang/test/', 'lld/test/', 'compiler-rt/test/',
+              'ia16-tests/', '.github/workflows/', 'docs/', 'llvm/docs/',
+          )
+          missing = []
+          checked = []
+          for name in changed:
+              path = Path(name)
+              if not path.is_file() or path.suffix not in code_suffixes:
+                  continue
+              if name.startswith(excluded):
+                  continue
+              data = path.read_text(errors='replace')[:3000]
+              checked.append(name)
+              if 'SPDX-License-Identifier:' not in data and 'Part of the LLVM Project' not in data:
+                  missing.append(name)
+          Path('ia16-public-license-checked.json').write_text(
+              json.dumps(checked, indent=2) + '\n'
+          )
+          Path('ia16-public-license-missing.json').write_text(
+              json.dumps(missing, indent=2) + '\n'
+          )
+          PY
+          cat ia16-public-license-missing.json
+          test -f LICENSE.TXT -o -f llvm/LICENSE.TXT
+
+      - name: Scan current tree for obvious credential material
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import re
+          from pathlib import Path
+
+          patterns = {
+              'private_key': re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----'),
+              'github_pat': re.compile(r'github_pat_[A-Za-z0-9_]{20,}'),
+              'classic_github_token': re.compile(r'gh[pousr]_[A-Za-z0-9]{30,}'),
+              'aws_access_key': re.compile(r'AKIA[0-9A-Z]{16}'),
+              'slack_token': re.compile(r'xox[baprs]-[A-Za-z0-9-]{20,}'),
+          }
+          ignored_prefixes = ('.git/', 'llvm/test/', 'clang/test/', 'lld/test/')
+          findings = []
+          for path in Path('.').rglob('*'):
+              if not path.is_file():
+                  continue
+              name = path.as_posix()
+              if name.startswith(ignored_prefixes) or path.stat().st_size > 5_000_000:
+                  continue
+              try:
+                  text = path.read_text(errors='replace')
+              except OSError:
+                  continue
+              for label, pattern in patterns.items():
+                  for match in pattern.finditer(text):
+                      line = text.count('\n', 0, match.start()) + 1
+                      findings.append({'path': name, 'line': line, 'kind': label})
+          Path('ia16-public-obvious-secret-findings.json').write_text(
+              json.dumps(findings, indent=2, sort_keys=True) + '\n'
+          )
+          PY
+          cat ia16-public-obvious-secret-findings.json
+
+      - name: Run Gitleaks against full history
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-gitleaks
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          req = urllib.request.Request(
+              'https://api.github.com/repos/gitleaks/gitleaks/releases/latest',
+              headers={
+                  'Accept': 'application/vnd.github+json',
+                  'Authorization': f'Bearer {os.environ["GH_TOKEN"]}',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'ChickenParts-public-readiness',
+              },
+          )
+          with urllib.request.urlopen(req) as response:
+              release = json.load(response)
+          matches = [
+              a for a in release.get('assets', [])
+              if a['name'].endswith('linux_x64.tar.gz')
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f'cannot identify gitleaks Linux x64 asset: {[a["name"] for a in release.get("assets", [])]}')
+          asset = matches[0]
+          Path('ia16-gitleaks/release.json').write_text(
+              json.dumps({
+                  'tag': release['tag_name'],
+                  'asset': asset['name'],
+                  'url': asset['browser_download_url'],
+                  'digest': asset.get('digest'),
+              }, indent=2, sort_keys=True) + '\n'
+          )
+          Path('ia16-gitleaks/url.txt').write_text(asset['browser_download_url'] + '\n')
+          PY
+          curl --fail --location --retry 4 \
+            --output ia16-gitleaks/gitleaks.tar.gz \
+            "$(cat ia16-gitleaks/url.txt)"
+          tar -xzf ia16-gitleaks/gitleaks.tar.gz -C ia16-gitleaks
+          chmod +x ia16-gitleaks/gitleaks
+          ia16-gitleaks/gitleaks version | tee ia16-gitleaks/version.txt
+          set +e
+          ia16-gitleaks/gitleaks git --redact \
+            --report-format json \
+            --report-path ia16-gitleaks/report.json \
+            . > ia16-gitleaks/stdout.txt 2> ia16-gitleaks/stderr.txt
+          status=$?
+          set -e
+          printf 'gitleaks_status=%s\n' "$status" \
+            | tee ia16-gitleaks/status.txt
+          test "$status" -eq 0 -o "$status" -eq 1
+          test -f ia16-gitleaks/report.json
+
+      - name: Inventory open PRs, branch debris, and Actions workflows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+
+          def api(path):
+              req = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/{path}',
+                  headers={
+                      'Accept': 'application/vnd.github+json',
+                      'Authorization': f'Bearer {token}',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'User-Agent': 'ChickenParts-public-readiness',
+                  },
+              )
+              with urllib.request.urlopen(req) as response:
+                  return json.load(response), response.headers
+
+          pulls, _ = api('pulls?state=open&per_page=100')
+          workflows, _ = api('actions/workflows?per_page=100')
+          branches = []
+          page = 1
+          while True:
+              chunk, _ = api(f'branches?per_page=100&page={page}')
+              branches.extend(chunk)
+              if len(chunk) < 100:
+                  break
+              page += 1
+
+          data = {
+              'open_pull_requests': [
+                  {
+                      'number': p['number'],
+                      'title': p['title'],
+                      'head': p['head']['ref'],
+                      'base': p['base']['ref'],
+                      'draft': p['draft'],
+                      'created_at': p['created_at'],
+                  }
+                  for p in pulls
+              ],
+              'workflow_count': workflows.get('total_count'),
+              'workflows': [
+                  {'id': w['id'], 'name': w['name'], 'path': w['path'], 'state': w['state']}
+                  for w in workflows.get('workflows', [])
+              ],
+              'branch_count': len(branches),
+              'ia16_scratch_branches': sorted(
+                  b['name'] for b in branches
+                  if any(token in b['name'] for token in (
+                      'ia16-dogfood', 'ia16-synth', 'ia16-transfer',
+                      'ia16-materialize', 'ia16-hosted', 'ia16-validate',
+                      'ia16-source', 'ia16-branch49', 'ia16-fix-',
+                  ))
+              ),
+          }
+          Path('ia16-public-github-inventory.json').write_text(
+              json.dumps(data, indent=2, sort_keys=True) + '\n'
+          )
+          PY
+          cat ia16-public-github-inventory.json
+
+      - name: Produce public-readiness verdict
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          from pathlib import Path
+
+          obvious = json.loads(Path('ia16-public-obvious-secret-findings.json').read_text())
+          gitleaks = json.loads(Path('ia16-gitleaks/report.json').read_text())
+          missing_licenses = json.loads(Path('ia16-public-license-missing.json').read_text())
+          workflow_blockers = json.loads(Path('ia16-public-workflow-blockers.json').read_text())
+          github = json.loads(Path('ia16-public-github-inventory.json').read_text())
+          root_debris = [
+              line for line in Path('ia16-public-generated-root-debris.txt').read_text().splitlines()
+              if line.strip()
+          ]
+          obsolete_workflows = [
+              line for line in Path('ia16-public-obsolete-workflow-candidates.txt').read_text().splitlines()
+              if line.strip()
+          ]
+          blockers = []
+          warnings = []
+          if obvious:
+              blockers.append(f'{len(obvious)} obvious credential-pattern findings')
+          if gitleaks:
+              blockers.append(f'{len(gitleaks)} Gitleaks history findings requiring review')
+          if workflow_blockers:
+              blockers.append(f'{len(workflow_blockers)} unsafe workflow trigger/permission findings')
+          if missing_licenses:
+              warnings.append(f'{len(missing_licenses)} changed source files lack a recognized license header')
+          if root_debris:
+              warnings.append(f'{len(root_debris)} root-level generated/audit files should be removed or archived')
+          if obsolete_workflows:
+              warnings.append(f'{len(obsolete_workflows)} IA-16 bring-up workflows appear obsolete')
+          if github['open_pull_requests']:
+              warnings.append(f'{len(github["open_pull_requests"])} pull requests remain open')
+          if github['ia16_scratch_branches']:
+              warnings.append(f'{len(github["ia16_scratch_branches"])} IA-16 scratch branches remain')
+
+          result = {
+              'candidate_sha': dict(
+                  line.split('=', 1)
+                  for line in Path('ia16-public-identity.txt').read_text().splitlines()
+                  if '=' in line
+              )['candidate_sha'],
+              'blocking_findings': blockers,
+              'warnings': warnings,
+              'ready_to_make_public': not blockers and not warnings,
+              'counts': {
+                  'obvious_secret_findings': len(obvious),
+                  'gitleaks_findings': len(gitleaks),
+                  'workflow_blockers': len(workflow_blockers),
+                  'missing_license_headers': len(missing_licenses),
+                  'root_debris_files': len(root_debris),
+                  'obsolete_workflow_candidates': len(obsolete_workflows),
+                  'open_pull_requests': len(github['open_pull_requests']),
+                  'ia16_scratch_branches': len(github['ia16_scratch_branches']),
+              },
+          }
+          Path('IA16_PUBLIC_READINESS_AUDIT.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n'
+          )
+          lines = [
+              '# IA-16 public-readiness audit',
+              '',
+              f'Candidate SHA: `{result["candidate_sha"]}`',
+              '',
+              f'**Ready to make public: {"YES" if result["ready_to_make_public"] else "NO"}**',
+              '',
+              '## Blocking findings',
+              '',
+          ]
+          lines += [f'- {item}' for item in blockers] or ['- None.']
+          lines += ['', '## Cleanup warnings', '']
+          lines += [f'- {item}' for item in warnings] or ['- None.']
+          lines += ['', '## Counts', '', '| Category | Count |', '|---|---:|']
+          for key, value in result['counts'].items():
+              lines.append(f'| `{key}` | {value} |')
+          lines += [
+              '',
+              'The Gitleaks report is retained only in the private Actions artifact and is not committed.',
+              '',
+          ]
+          Path('IA16_PUBLIC_READINESS_AUDIT.md').write_text('\n'.join(lines))
+          PY
+          cat IA16_PUBLIC_READINESS_AUDIT.md
+          sha256sum \
+            IA16_PUBLIC_READINESS_AUDIT.json \
+            IA16_PUBLIC_READINESS_AUDIT.md \
+            ia16-public-github-inventory.json \
+            ia16-public-workflow-inventory.json \
+            ia16-public-license-missing.json \
+            ia16-public-obvious-secret-findings.json \
+            ia16-gitleaks/report.json \
+            > IA16_PUBLIC_READINESS_SHA256SUMS
+
+      - name: Publish safe audit summary
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp IA16_PUBLIC_READINESS_AUDIT.json \
+            diagnostics/ia16/public-readiness-70.json
+          cp IA16_PUBLIC_READINESS_AUDIT.md \
+            diagnostics/ia16/public-readiness-70.md
+          cp ia16-public-github-inventory.json \
+            diagnostics/ia16/public-readiness-70-github-inventory.json
+          cp ia16-public-workflow-blockers.json \
+            diagnostics/ia16/public-readiness-70-workflow-blockers.json
+          cp ia16-public-license-missing.json \
+            diagnostics/ia16/public-readiness-70-license-missing.json
+          git add diagnostics/ia16
+          git commit -m "docs(ia16): record public-readiness audit $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload private full audit evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-public-readiness-70-${{ github.run_id }}
+          path: |
+            IA16_PUBLIC_READINESS_AUDIT.json
+            IA16_PUBLIC_READINESS_AUDIT.md
+            IA16_PUBLIC_READINESS_SHA256SUMS
+            ia16-public-identity.txt
+            ia16-public-fsck.log
+            ia16-public-delta.tsv
+            ia16-public-numstat.tsv
+            ia16-public-root-files.tsv
+            ia16-public-large-files.tsv
+            ia16-public-symlinks.tsv
+            ia16-public-submodules.txt
+            ia16-public-generated-root-debris.txt
+            ia16-public-ia16-workflows.txt
+            ia16-public-obsolete-workflow-candidates.txt
+            ia16-public-workflow-inventory.json
+            ia16-public-workflow-blockers.json
+            ia16-public-license-checked.json
+            ia16-public-license-missing.json
+            ia16-public-obvious-secret-findings.json
+            ia16-public-github-inventory.json
+            ia16-gitleaks/
+          if-no-files-found: ignore
+          retention-days: 30
