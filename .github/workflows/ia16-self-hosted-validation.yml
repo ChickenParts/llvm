@@ -1,0 +1,94 @@
+name: IA-16 self-hosted validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit to validate
+        required: true
+        default: ia16
+        type: string
+      parallelism:
+        description: Maximum parallel build jobs
+        required: true
+        default: '4'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-self-hosted-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: [self-hosted, linux, x64, ia16]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+          clean: true
+          persist-credentials: false
+          show-progress: false
+
+      - name: Verify runner dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          for tool in cmake ninja python3 c++ qemu-system-i386 nasm dosbox zstd; do
+            command -v "$tool"
+          done
+          case '${{ inputs.parallelism }}' in
+            ''|*[!0-9]*) exit 2 ;;
+          esac
+          test '${{ inputs.parallelism }}' -gt 0
+          git rev-parse HEAD | tee validated-sha.txt
+          uname -a | tee runner-environment.txt
+
+      - name: Validate IA-16 toolchain
+        id: validate
+        shell: bash
+        env:
+          IA16_PARALLELISM: ${{ inputs.parallelism }}
+          IA16_BUILD_DIR: ${{ github.workspace }}/build-ia16-selfhosted
+          IA16_RUNTIME_BUILD_DIR: ${{ github.workspace }}/build-rt
+          IA16_MATRIX_OUT: ${{ github.workspace }}/ia16-matrix-results
+        run: bash llvm/utils/ia16/run-self-hosted-validation.sh
+
+      - name: Record outcome
+        if: always()
+        shell: bash
+        run: |
+          cat > ia16-selfhosted-outcomes.txt <<EOF
+          run_id=${{ github.run_id }}
+          requested_ref=${{ inputs.ref }}
+          checked_out_sha=$(cat validated-sha.txt 2>/dev/null || true)
+          validation=${{ steps.validate.outcome }}
+          EOF
+          cat ia16-selfhosted-outcomes.txt
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-self-hosted-${{ github.run_id }}
+          path: |
+            validated-sha.txt
+            runner-environment.txt
+            ia16-selfhosted-outcomes.txt
+            ia16-selfhosted-*.log
+            ia16-selfhosted-runtime-symbols.txt
+            ia16-selfhosted-runtime-undefined.txt
+            ia16-far-call-*.s
+            ia16-far-call-*.o
+            ia16-far-call-*.objdump
+            ia16-far-call-*.readobj
+            ia16-matrix-results/
+            ia16-matrix-results.tar.gz
+            ia16-matrix-results.tar.gz.sha256
+          if-no-files-found: ignore
+          retention-days: 14
