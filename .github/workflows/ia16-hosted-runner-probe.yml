@@ -1,0 +1,24 @@
+name: IA-16 hosted runner availability probe
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-runner-probe-20260901
+    paths:
+      - '.github/workflows/ia16-hosted-runner-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Confirm hosted runner execution
+        shell: bash
+        run: |
+          set -euxo pipefail
+          uname -a
+          echo hosted-runner-ok
