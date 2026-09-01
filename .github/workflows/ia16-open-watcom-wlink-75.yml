@@ -1,0 +1,699 @@
+name: IA-16 Open Watcom WLINK interoperability
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-open-watcom-wlink-75.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-open-watcom-wlink-75
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-release-candidate-71
+  PAYLOAD_BRANCH: feature/ia16-dogfood-unblock-67
+  PUBLIC_READY_BRANCH: feature/ia16-public-ready-72
+  SUCCESS_BRANCH: feature/ia16-open-watcom-accepted-75
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-open-watcom-wlink-75
+  LLVM_BUILD_DIR: /mnt/ia16-wlink75-llvm
+  WATCOM_WORK: /mnt/ia16-wlink75-watcom
+
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out exact cleaned release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-71
+          fetch-depth: 16
+          show-progress: false
+          clean: true
+
+      - name: Verify candidate and compiler payload identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          candidate_sha="$(git rev-parse HEAD)"
+          public_sha="$(git ls-remote origin "refs/heads/$PUBLIC_READY_BRANCH" | awk '{print $1}')"
+          payload_sha="$(git ls-remote origin "refs/heads/$PAYLOAD_BRANCH" | awk '{print $1}')"
+          test -n "$public_sha"
+          test -n "$payload_sha"
+          test "$candidate_sha" = "$public_sha"
+          git fetch -q origin "$PAYLOAD_BRANCH:refs/remotes/origin/$PAYLOAD_BRANCH"
+          git diff --exit-code "$payload_sha" HEAD -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests
+          git diff --check HEAD^
+          printf 'candidate_sha=%s\ncompiler_payload_sha=%s\n' \
+            "$candidate_sha" "$payload_sha" | tee ia16-wlink75-identity.txt
+          printf 'candidate_sha=%s\n' "$candidate_sha" >> "$GITHUB_OUTPUT"
+          printf 'payload_sha=%s\n' "$payload_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Install package, DOSBox-X, and build prerequisites
+        id: prerequisites
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            p7zip-full unzip xz-utils file binutils dosbox-x xvfb
+
+      - name: Acquire and verify official Open Watcom package
+        id: watcom
+        if: steps.prerequisites.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          rm -rf "$WATCOM_WORK"
+          mkdir -p "$WATCOM_WORK/downloads" "$WATCOM_WORK/extracted"
+
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          request = urllib.request.Request(
+              'https://api.github.com/repos/open-watcom/open-watcom-v2/releases/latest',
+              headers={
+                  'Accept': 'application/vnd.github+json',
+                  'Authorization': f'Bearer {os.environ["GH_TOKEN"]}',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'ChickenParts-IA16-Open-Watcom-WLINK',
+              },
+          )
+          with urllib.request.urlopen(request) as response:
+              release = json.load(response)
+
+          def score(asset):
+              name = asset['name'].lower()
+              value = 0
+              if 'linux' in name: value += 100
+              if any(x in name for x in ('x64', 'x86_64', 'amd64')): value += 80
+              if any(x in name for x in ('open-watcom', 'watcom', 'snapshot')): value += 50
+              if '-c-' in name or 'c-linux' in name: value += 30
+              if any(x in name for x in ('source', 'src', 'debug', 'symbols')): value -= 100
+              if asset.get('size', 0) > 1_500_000_000: value -= 1000
+              return value
+
+          candidates = [a for a in sorted(release.get('assets', []), key=score, reverse=True)
+                        if score(a) > 0][:8]
+          if not candidates:
+              raise SystemExit('no plausible official Open Watcom Linux package')
+          Path('ia16-wlink75-release.json').write_text(
+              json.dumps({
+                  'release_id': release['id'],
+                  'tag_name': release['tag_name'],
+                  'published_at': release.get('published_at'),
+                  'target_commitish': release.get('target_commitish'),
+                  'candidates': [
+                      {
+                          'id': a['id'],
+                          'name': a['name'],
+                          'size': a.get('size'),
+                          'digest': a.get('digest'),
+                          'url': a['browser_download_url'],
+                          'score': score(a),
+                      }
+                      for a in candidates
+                  ],
+              }, indent=2, sort_keys=True) + '\n'
+          )
+          with Path('ia16-wlink75-candidates.tsv').open('w') as out:
+              for a in candidates:
+                  out.write(
+                      f"{a['id']}\t{a['name']}\t{a.get('size', 0)}\t"
+                      f"{a.get('digest') or ''}\t{a['browser_download_url']}\n"
+                  )
+          PY
+
+          selected=''
+          while IFS=$'\t' read -r asset_id name bytes digest url; do
+            safe="$(printf '%s' "$name" | tr '/[:space:]' '__')"
+            package="$WATCOM_WORK/downloads/$safe"
+            extract="$WATCOM_WORK/extracted/$safe"
+            mkdir -p "$extract"
+            curl --fail --location --retry 4 --output "$package" "$url"
+            test "$(stat -c %s "$package")" -eq "$bytes"
+            actual_sha="$(sha256sum "$package" | awk '{print $1}')"
+            if [[ "$digest" == sha256:* ]]; then
+              test "$actual_sha" = "${digest#sha256:}"
+            fi
+            file -b "$package" > "$extract/package.file"
+
+            extracted=no
+            if 7z x -y -o"$extract" "$package" \
+                > "$extract/7z.stdout" 2> "$extract/7z.stderr"; then
+              extracted=yes
+            elif tar -xf "$package" -C "$extract" \
+                > "$extract/tar.stdout" 2> "$extract/tar.stderr"; then
+              extracted=yes
+            elif unzip -q "$package" -d "$extract" \
+                > "$extract/unzip.stdout" 2> "$extract/unzip.stderr"; then
+              extracted=yes
+            fi
+
+            if [ "$extracted" = yes ]; then
+              wlink="$(find "$extract" -type f \( -iname wlink -o -iname wlink.exe \) \
+                -printf '%p\n' | grep -vi '/binnt' | grep -vi '/binw' | sort | head -n 1 || true)"
+              wlib="$(find "$extract" -type f \( -iname wlib -o -iname wlib.exe \) \
+                -printf '%p\n' | grep -vi '/binnt' | grep -vi '/binw' | sort | head -n 1 || true)"
+              wasm="$(find "$extract" -type f \( -iname wasm -o -iname wasm.exe \) \
+                -printf '%p\n' | grep -vi '/binnt' | grep -vi '/binw' | sort | head -n 1 || true)"
+              if [ -n "$wlink" ] && [ -n "$wlib" ] && [ -n "$wasm" ]; then
+                chmod +x "$wlink" "$wlib" "$wasm"
+                if file -b "$wlink" | grep -Eiq 'ELF.*(x86-64|80386)|script'; then
+                  root="$(dirname "$(dirname "$wlink")")"
+                  printf '%s\n' "$root" > ia16-wlink75-watcom-root.txt
+                  printf '%s\n' "$wlink" > ia16-wlink75-wlink-path.txt
+                  printf '%s\n' "$wlib" > ia16-wlink75-wlib-path.txt
+                  printf '%s\n' "$wasm" > ia16-wlink75-wasm-path.txt
+                  printf 'asset_id=%s\nasset_name=%s\nasset_bytes=%s\nasset_sha256=%s\nrelease_digest=%s\n' \
+                    "$asset_id" "$name" "$bytes" "$actual_sha" "$digest" \
+                    > ia16-wlink75-selected-package.txt
+                  selected=yes
+                  break
+                fi
+              fi
+            fi
+          done < ia16-wlink75-candidates.tsv
+          test "$selected" = yes
+
+          WATCOM="$(cat ia16-wlink75-watcom-root.txt)"
+          WLINK="$(cat ia16-wlink75-wlink-path.txt)"
+          WLIB="$(cat ia16-wlink75-wlib-path.txt)"
+          WASM="$(cat ia16-wlink75-wasm-path.txt)"
+          export WATCOM EDPATH="$WATCOM/eddat"
+          export PATH="$(dirname "$WLINK"):$PATH"
+          "$WLINK" ? > ia16-wlink75-wlink-version.txt 2>&1 || true
+          "$WLIB" ? > ia16-wlink75-wlib-version.txt 2>&1 || true
+          "$WASM" ? > ia16-wlink75-wasm-version.txt 2>&1 || true
+          grep -Eiq 'Open Watcom|Watcom Linker|WLINK' ia16-wlink75-wlink-version.txt
+          grep -Eiq 'Open Watcom|Watcom Library|WLIB' ia16-wlink75-wlib-version.txt
+          grep -Eiq 'Open Watcom|Watcom Assembler|WASM' ia16-wlink75-wasm-version.txt
+          sha256sum "$WLINK" "$WLIB" "$WASM" \
+            | tee ia16-wlink75-tool-sha256.txt
+          cat ia16-wlink75-selected-package.txt
+          head -n 40 ia16-wlink75-wlink-version.txt
+
+      - name: Configure assertions-enabled LLVM toolchain
+        id: configure
+        if: steps.watcom.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$LLVM_BUILD_DIR"
+          cmake -S llvm -B "$LLVM_BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-wlink75-configure.log
+
+      - name: Build LLVM OMF producer and inspection tools
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$LLVM_BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj lld FileCheck \
+            2>&1 | tee ia16-wlink75-build.log
+
+      - name: Detect Clang OMF option and create mixed fixtures
+        id: fixtures
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-wlink75/drive
+          WATCOM="$(cat ia16-wlink75-watcom-root.txt)"
+          WLINK="$(cat ia16-wlink75-wlink-path.txt)"
+          WLIB="$(cat ia16-wlink75-wlib-path.txt)"
+          WASM="$(cat ia16-wlink75-wasm-path.txt)"
+          export WATCOM EDPATH="$WATCOM/eddat"
+          export PATH="$(dirname "$WLINK"):$PATH"
+
+          cat > ia16-wlink75/probe.c <<'EOF'
+          int probe(void) { return 0x1234; }
+          EOF
+          selected_omf=''
+          for flag in -fomf -mobject-format=omf; do
+            label="$(printf '%s' "$flag" | tr -cd '[:alnum:]')"
+            if "$LLVM_BUILD_DIR/bin/clang" \
+                -target ia16-none-elf -mcpu=8086 -mmemory-model=small \
+                -ffreestanding -fno-builtin -O1 "$flag" \
+                -c ia16-wlink75/probe.c -o "ia16-wlink75/probe-${label}.obj" \
+                > "ia16-wlink75/probe-${label}.log" 2>&1 &&
+               "$LLVM_BUILD_DIR/bin/llvm-readobj" --file-headers --sections \
+                "ia16-wlink75/probe-${label}.obj" \
+                > "ia16-wlink75/probe-${label}.readobj" 2>&1 &&
+               grep -Eiq 'OMF|Object Module Format' \
+                "ia16-wlink75/probe-${label}.readobj"; then
+              selected_omf="$flag"
+              break
+            fi
+          done
+          test -n "$selected_omf"
+          printf '%s\n' "$selected_omf" > ia16-wlink75/selected-omf-flag.txt
+
+          cat > ia16-wlink75/compiler.c <<'EOF'
+          typedef int (__far *far_function_pointer)(void);
+
+          int compiler_near(void) __asm__("COMPILER_NEAR")
+              __attribute__((address_space(5), noinline));
+          int compiler_far(void) __asm__("COMPILER_FAR")
+              __attribute__((address_space(6), noinline));
+          extern int foreign_near(void) __asm__("FOREIGN_NEAR")
+              __attribute__((address_space(5)));
+          extern int foreign_far(void) __asm__("FOREIGN_FAR")
+              __attribute__((address_space(6)));
+          int validation_main(void) __asm__("VALIDATION_MAIN");
+
+          int compiler_near(void) { return 0x1234; }
+          int compiler_far(void) { return 0x5678; }
+          static far_function_pointer volatile far_slot = foreign_far;
+
+          int validation_main(void) {
+            far_function_pointer indirect = far_slot;
+            return compiler_near() == 0x1234 &&
+                   compiler_far() == 0x5678 &&
+                   foreign_near() == 0x1357 &&
+                   foreign_far() == 0x2468 &&
+                   indirect() == 0x2468 ? 0 : 1;
+          }
+          EOF
+
+          cat > ia16-wlink75/foreign.asm <<'EOF'
+          .8086
+          _TEXT SEGMENT WORD PUBLIC 'CODE'
+          ASSUME CS:_TEXT
+          PUBLIC FOREIGN_NEAR
+          FOREIGN_NEAR:
+            mov ax, 1357h
+            ret
+          _TEXT ENDS
+
+          FARTEXT SEGMENT PARA PUBLIC 'CODE'
+          ASSUME CS:FARTEXT
+          PUBLIC FOREIGN_FAR
+          FOREIGN_FAR:
+            mov ax, 2468h
+            retf
+          FARTEXT ENDS
+          END
+          EOF
+
+          cat > ia16-wlink75/entry.asm <<'EOF'
+          .8086
+          DGROUP GROUP _DATA
+          _TEXT SEGMENT WORD PUBLIC 'CODE'
+          ASSUME CS:_TEXT, DS:DGROUP
+          EXTRN VALIDATION_MAIN:NEAR
+          PUBLIC ENTRY
+          ENTRY:
+            mov ax, DGROUP
+            mov ds, ax
+            call VALIDATION_MAIN
+            test ax, ax
+            jne failure
+            mov dx, OFFSET PASS_TEXT
+            mov cx, PASS_TEXT_END-PASS_TEXT
+            xor si, si
+            jmp write_result
+          failure:
+            mov dx, OFFSET FAIL_TEXT
+            mov cx, FAIL_TEXT_END-FAIL_TEXT
+            mov si, 1
+          write_result:
+            push dx
+            push cx
+            mov dx, OFFSET RESULT_NAME
+            xor cx, cx
+            mov ax, 3c00h
+            int 21h
+            jc hard_failure
+            mov bx, ax
+            pop cx
+            pop dx
+            mov ax, 4000h
+            int 21h
+            jc close_failure
+            mov ax, 3e00h
+            int 21h
+            jc hard_failure
+            mov ax, si
+            mov ah, al
+            mov al, 00h
+            add ax, 4c00h
+            int 21h
+          close_failure:
+            mov ax, 3e00h
+            int 21h
+          hard_failure:
+            mov ax, 4c7fh
+            int 21h
+          _TEXT ENDS
+
+          _DATA SEGMENT WORD PUBLIC 'DATA'
+          RESULT_NAME DB 'RESULT.TXT',0
+          PASS_TEXT DB 'IA16-OPEN-WATCOM-PASS',13,10
+          PASS_TEXT_END LABEL BYTE
+          FAIL_TEXT DB 'IA16-OPEN-WATCOM-FAIL',13,10
+          FAIL_TEXT_END LABEL BYTE
+          _DATA ENDS
+          END ENTRY
+          EOF
+
+          assemble_wasm() {
+            local source="$1" output="$2" log="$3"
+            rm -f "$output"
+            if "$WASM" -q "-fo=$output" "$source" > "$log" 2>&1; then :
+            elif "$WASM" -q "-Fo$output" "$source" > "$log" 2>&1; then :
+            elif "$WASM" -q -fo "$output" "$source" > "$log" 2>&1; then :
+            else
+              cat "$log" >&2
+              return 1
+            fi
+            test -s "$output"
+          }
+          assemble_wasm ia16-wlink75/foreign.asm ia16-wlink75/foreign.obj \
+            ia16-wlink75/foreign-wasm.log
+          assemble_wasm ia16-wlink75/entry.asm ia16-wlink75/entry.obj \
+            ia16-wlink75/entry-wasm.log
+
+          for model in tiny small medium compact large; do
+            "$LLVM_BUILD_DIR/bin/clang" \
+              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -ffreestanding -fno-builtin -fno-stack-protector -O1 \
+              "$selected_omf" -c ia16-wlink75/compiler.c \
+              -o "ia16-wlink75/compiler-${model}.obj"
+            "$LLVM_BUILD_DIR/bin/llvm-readobj" \
+              --file-headers --sections --symbols --relocations \
+              "ia16-wlink75/compiler-${model}.obj" \
+              > "ia16-wlink75/compiler-${model}.readobj"
+            grep -Eiq 'OMF|Object Module Format' \
+              "ia16-wlink75/compiler-${model}.readobj"
+            grep -Eq 'VALIDATION_MAIN' "ia16-wlink75/compiler-${model}.readobj"
+            grep -Eq 'COMPILER_FAR' "ia16-wlink75/compiler-${model}.readobj"
+            grep -Eq 'FOREIGN_FAR' "ia16-wlink75/compiler-${model}.readobj"
+          done
+          "$LLVM_BUILD_DIR/bin/llvm-readobj" \
+            --file-headers --sections --symbols --relocations \
+            ia16-wlink75/foreign.obj > ia16-wlink75/foreign.readobj
+          "$LLVM_BUILD_DIR/bin/llvm-readobj" \
+            --file-headers --sections --symbols --relocations \
+            ia16-wlink75/entry.obj > ia16-wlink75/entry.readobj
+          grep -Eq 'FOREIGN_NEAR' ia16-wlink75/foreign.readobj
+          grep -Eq 'FOREIGN_FAR' ia16-wlink75/foreign.readobj
+
+      - name: Link direct and WLIB archive variants with real WLINK
+        id: links
+        if: steps.fixtures.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          WATCOM="$(cat ia16-wlink75-watcom-root.txt)"
+          WLINK="$(cat ia16-wlink75-wlink-path.txt)"
+          WLIB="$(cat ia16-wlink75-wlib-path.txt)"
+          export WATCOM EDPATH="$WATCOM/eddat"
+          export PATH="$(dirname "$WLINK"):$PATH"
+
+          create_library() {
+            local library="$1" compiler="$2" log="$3"
+            rm -f "$library"
+            if "$WLIB" -q -n "$library" "+$compiler" +ia16-wlink75/foreign.obj \
+                > "$log" 2>&1; then :
+            elif "$WLIB" -q "$library" -n "+$compiler" +ia16-wlink75/foreign.obj \
+                > "$log" 2>&1; then :
+            else
+              cat "$log" >&2
+              return 1
+            fi
+            test -s "$library"
+          }
+
+          for model in tiny small medium compact large; do
+            direct_rsp="ia16-wlink75/direct-${model}.lnk"
+            cat > "$direct_rsp" <<EOF
+          system dos
+          option quiet
+          option map=ia16-wlink75/direct-${model}.map
+          option start=ENTRY
+          name ia16-wlink75/drive/DIRECT-${model}.EXE
+          file ia16-wlink75/entry.obj
+          file ia16-wlink75/compiler-${model}.obj
+          file ia16-wlink75/foreign.obj
+          EOF
+            "$WLINK" "@$direct_rsp" \
+              > "ia16-wlink75/direct-${model}.log" 2>&1
+            test -s "ia16-wlink75/drive/DIRECT-${model}.EXE"
+            od -An -v -t x1 -N 2 "ia16-wlink75/drive/DIRECT-${model}.EXE" \
+              | tr -d ' \n' | grep -qx '4d5a'
+            grep -Eq 'VALIDATION_MAIN' "ia16-wlink75/direct-${model}.map"
+            grep -Eq 'COMPILER_FAR' "ia16-wlink75/direct-${model}.map"
+            grep -Eq 'FOREIGN_FAR' "ia16-wlink75/direct-${model}.map"
+
+            library="ia16-wlink75/runtime-${model}.lib"
+            create_library "$library" "ia16-wlink75/compiler-${model}.obj" \
+              "ia16-wlink75/wlib-${model}.log"
+            archive_rsp="ia16-wlink75/archive-${model}.lnk"
+            cat > "$archive_rsp" <<EOF
+          system dos
+          option quiet
+          option map=ia16-wlink75/archive-${model}.map
+          option start=ENTRY
+          name ia16-wlink75/drive/ARCHIVE-${model}.EXE
+          file ia16-wlink75/entry.obj
+          library $library
+          EOF
+            "$WLINK" "@$archive_rsp" \
+              > "ia16-wlink75/archive-${model}.log" 2>&1
+            test -s "ia16-wlink75/drive/ARCHIVE-${model}.EXE"
+            od -An -v -t x1 -N 2 "ia16-wlink75/drive/ARCHIVE-${model}.EXE" \
+              | tr -d ' \n' | grep -qx '4d5a'
+            grep -Eq 'VALIDATION_MAIN' "ia16-wlink75/archive-${model}.map"
+            grep -Eq 'COMPILER_FAR' "ia16-wlink75/archive-${model}.map"
+            grep -Eq 'FOREIGN_FAR' "ia16-wlink75/archive-${model}.map"
+          done
+          sha256sum ia16-wlink75/drive/*.EXE ia16-wlink75/*.lib \
+            | tee ia16-wlink75/output-sha256.txt
+
+      - name: Execute every WLINK MZ image under DOSBox-X
+        id: execute
+        if: steps.links.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          drive="$(realpath ia16-wlink75/drive)"
+          : > ia16-wlink75/runtime-results.tsv
+          printf 'image\tsha256\tresult\tdosbox_status\n' \
+            >> ia16-wlink75/runtime-results.tsv
+          for image in ia16-wlink75/drive/*.EXE; do
+            base="$(basename "$image" .EXE)"
+            rm -f ia16-wlink75/drive/RESULT.TXT ia16-wlink75/drive/result.txt
+            cat > "ia16-wlink75/${base}.conf" <<EOF
+          [sdl]
+          fullscreen=false
+          fulldouble=false
+          output=surface
+          autolock=false
+
+          [dosbox]
+          machine=svga_s3
+          memsize=16
+
+          [cpu]
+          core=normal
+          cputype=486
+          cycles=fixed 20000
+
+          [mixer]
+          nosound=true
+
+          [autoexec]
+          mount c "$drive"
+          c:
+          $base.EXE
+          exit
+          EOF
+            set +e
+            SDL_AUDIODRIVER=dummy timeout 45s xvfb-run -a \
+              dosbox-x -conf "ia16-wlink75/${base}.conf" -exit \
+              > "ia16-wlink75/${base}.dosbox.stdout" \
+              2> "ia16-wlink75/${base}.dosbox.stderr"
+            status=$?
+            set -e
+            test "$status" -eq 0 -o "$status" -eq 124
+            result=''
+            for candidate in ia16-wlink75/drive/RESULT.TXT ia16-wlink75/drive/result.txt; do
+              if [ -f "$candidate" ]; then result="$candidate"; break; fi
+            done
+            test -n "$result"
+            tr -d '\r' < "$result" > "ia16-wlink75/${base}.result.txt"
+            grep -Fxq 'IA16-OPEN-WATCOM-PASS' \
+              "ia16-wlink75/${base}.result.txt"
+            ! grep -Fq 'IA16-OPEN-WATCOM-FAIL' \
+              "ia16-wlink75/${base}.result.txt"
+            digest="$(sha256sum "$image" | awk '{print $1}')"
+            printf '%s\t%s\tPASS\t%s\n' "$base.EXE" "$digest" "$status" \
+              >> ia16-wlink75/runtime-results.tsv
+          done
+          test "$(($(wc -l < ia16-wlink75/runtime-results.tsv) - 1))" -eq 10
+          cat ia16-wlink75/runtime-results.tsv
+
+      - name: Write and publish exact WLINK result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          WATCOM: ${{ steps.watcom.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          FIXTURES: ${{ steps.fixtures.outcome }}
+          LINKS: ${{ steps.links.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse HEAD)"
+            printf 'identity=%s\nprerequisites=%s\nwatcom=%s\n' \
+              "$IDENTITY" "$PREREQUISITES" "$WATCOM"
+            printf 'configure=%s\nbuild=%s\nfixtures=%s\nlinks=%s\nexecute=%s\n' \
+              "$CONFIGURE" "$BUILD" "$FIXTURES" "$LINKS" "$EXECUTE"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            [ -f ia16-wlink75-selected-package.txt ] && cat ia16-wlink75-selected-package.txt
+            [ -f ia16-wlink75/selected-omf-flag.txt ] && \
+              printf 'clang_omf_flag=%s\n' "$(cat ia16-wlink75/selected-omf-flag.txt)"
+            [ -f ia16-wlink75/runtime-results.tsv ] && {
+              printf '\n[runtime results]\n'
+              cat ia16-wlink75/runtime-results.tsv
+            }
+            for log in ia16-wlink75-build.log ia16-wlink75/direct-*.log \
+                       ia16-wlink75/archive-*.log ia16-wlink75/*.dosbox.stderr; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback|Error!' \
+                  "$log" | head -n 220 || true
+              fi
+            done
+          } > ia16-wlink75-status.txt
+          cat ia16-wlink75-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-wlink75-status.txt diagnostics/ia16/open-watcom-wlink-75-status.txt
+          [ -f ia16-wlink75-release.json ] && \
+            cp ia16-wlink75-release.json diagnostics/ia16/open-watcom-wlink-75-release.json
+          [ -f ia16-wlink75-selected-package.txt ] && \
+            cp ia16-wlink75-selected-package.txt diagnostics/ia16/open-watcom-wlink-75-package.txt
+          [ -f ia16-wlink75-tool-sha256.txt ] && \
+            cp ia16-wlink75-tool-sha256.txt diagnostics/ia16/open-watcom-wlink-75-tools.sha256
+          git add diagnostics/ia16
+          git commit -m "ci(ia16): record Open Watcom WLINK gate $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish WLINK-accepted candidate alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.prerequisites.outcome == 'success' &&
+          steps.watcom.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.fixtures.outcome == 'success' &&
+          steps.links.outcome == 'success' &&
+          steps.execute.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload complete WLINK evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-open-watcom-wlink-75-${{ steps.identity.outputs.candidate_sha }}
+          path: |
+            ia16-wlink75-identity.txt
+            ia16-wlink75-release.json
+            ia16-wlink75-candidates.tsv
+            ia16-wlink75-selected-package.txt
+            ia16-wlink75-watcom-root.txt
+            ia16-wlink75-wlink-path.txt
+            ia16-wlink75-wlib-path.txt
+            ia16-wlink75-wasm-path.txt
+            ia16-wlink75-wlink-version.txt
+            ia16-wlink75-wlib-version.txt
+            ia16-wlink75-wasm-version.txt
+            ia16-wlink75-tool-sha256.txt
+            ia16-wlink75-configure.log
+            ia16-wlink75-build.log
+            ia16-wlink75-status.txt
+            ia16-wlink75/
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Enforce real WLINK gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          WATCOM: ${{ steps.watcom.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          FIXTURES: ${{ steps.fixtures.outcome }}
+          LINKS: ${{ steps.links.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$PREREQUISITES" = success
+          test "$WATCOM" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$FIXTURES" = success
+          test "$LINKS" = success
+          test "$EXECUTE" = success
+
+      - name: Clean build volumes
+        if: always()
+        shell: bash
+        run: rm -rf "$LLVM_BUILD_DIR" "$WATCOM_WORK"
