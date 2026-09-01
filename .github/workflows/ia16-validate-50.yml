@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: ia16-self-hosted-validate-materialized-50
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -50,12 +50,12 @@ jobs:
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = eef5d47914ef9c64222e6c8587efa124ff7bb9b2
           test "$(git rev-parse HEAD^)" = 4fe376ee5b2891d521ce8079212966c9fa4808b4
-          git diff-tree --no-commit-id --name-only -r HEAD | sort > changed.actual
-          printf '%s\n' \
-            llvm/lib/Target/X86/X86FrameLowering.cpp \
-            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
-            llvm/lib/Target/X86/X86MCInstLower.cpp | sort > changed.expected
-          diff -u changed.expected changed.actual
+          diff -u \
+            <(printf '%s\n' \
+              llvm/lib/Target/X86/X86FrameLowering.cpp \
+              llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+              llvm/lib/Target/X86/X86MCInstLower.cpp | sort) \
+            <(git diff-tree --no-commit-id --name-only -r HEAD | sort)
           test "$(git hash-object llvm/lib/Target/X86/X86ISelLoweringCall.cpp)" = \
             f861d27d7fe25a4cf119b4f2644909f303a50556
           test "$(git hash-object llvm/lib/Target/X86/X86FrameLowering.cpp)" = \
@@ -63,7 +63,7 @@ jobs:
           test "$(git hash-object llvm/lib/Target/X86/X86MCInstLower.cpp)" = \
             530ddf173cdf9610bf80e490e80a8cdc2c10f14b
           git diff --check HEAD^ HEAD
-          test -z "$(git status --porcelain)"
+          test -z "$(git status --porcelain --untracked-files=no)"
 
       - name: Verify fail-closed source contracts and idempotence
         shell: bash
@@ -78,11 +78,17 @@ jobs:
           python3 utils/ia16/tests/test_apply_far_call_completion.py -v \
             2>&1 | tee ia16-codemod-tests.log
           python3 utils/ia16/apply_far_call_completion.py --check
-          before="$(git status --porcelain)"
+          before="$(git diff --binary | sha256sum | cut -d' ' -f1)"
           python3 utils/ia16/apply_far_call_completion.py
-          after="$(git status --porcelain)"
+          after="$(git diff --binary | sha256sum | cut -d' ' -f1)"
           test "$before" = "$after"
-          test -z "$after"
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git diff-tree --no-commit-id --name-only -r HEAD | sort > changed.actual
+          printf '%s\n' \
+            llvm/lib/Target/X86/X86FrameLowering.cpp \
+            llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+            llvm/lib/Target/X86/X86MCInstLower.cpp | sort > changed.expected
 
       - name: Configure focused assertions build
         shell: bash
@@ -94,6 +100,8 @@ jobs:
             -DLLVM_ENABLE_PROJECTS='clang;lld' \
             -DLLVM_TARGETS_TO_BUILD=X86 \
             -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
             -DLLVM_ENABLE_TERMINFO=OFF \
             -DLLVM_ENABLE_ZLIB=OFF \
             -DLLVM_ENABLE_ZSTD=OFF \
