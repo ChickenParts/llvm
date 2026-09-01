@@ -33,16 +33,8 @@ jobs:
 
           path = Path('clang/lib/AST/ItaniumMangle.cpp')
           text = path.read_text(encoding='utf-8')
-          old = '''  case CC_X86FastCall:
-            return "fastcall";
-          case CC_X86_64SysV:
-          '''
-          new = '''  case CC_X86FastCall:
-            return "fastcall";
-          case CC_X86WatCall:
-            return "watcall";
-          case CC_X86_64SysV:
-          '''
+          old = '  case CC_X86FastCall:\n    return "fastcall";\n'
+          new = old + '  case CC_X86WatCall:\n    return "watcall";\n'
           if text.count(old) != 1:
               raise SystemExit(f'expected one mangling anchor, found {text.count(old)}')
           path.write_text(text.replace(old, new), encoding='utf-8')
