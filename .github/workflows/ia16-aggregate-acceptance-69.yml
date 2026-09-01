@@ -1,0 +1,625 @@
+name: IA-16 aggregate release-candidate evidence
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-aggregate-acceptance-69.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: ia16-aggregate-acceptance-69
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_BRANCH: feature/ia16-release-candidate-68
+  PAYLOAD_BRANCH: feature/ia16-dogfood-unblock-67
+  SOFTWARE_ACCEPTED_BRANCH: feature/ia16-release-candidate-68-software-accepted
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-release-candidate-69
+  CONTROL_BRANCH: automation/ia16-hosted-validate-50-20260901
+
+jobs:
+  aggregate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out exact documented release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-release-candidate-68
+          fetch-depth: 64
+          show-progress: false
+          clean: true
+
+      - name: Verify candidate, parent, and documentation-only delta
+        id: identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git fetch origin \
+            "$PAYLOAD_BRANCH:refs/remotes/origin/$PAYLOAD_BRANCH"
+          candidate_sha="$(git rev-parse HEAD)"
+          payload_sha="$(git rev-parse "refs/remotes/origin/$PAYLOAD_BRANCH")"
+          test "$(git rev-parse HEAD^)" = "$payload_sha"
+          diff -u \
+            <(printf '%s\n' \
+              IA16.md \
+              docs/history/ia16-open-questions-pre-release.md \
+              docs/ia16-open-questions.md \
+              llvm/docs/IA16HardwareValidation.md \
+              llvm/docs/IA16ReleaseBlockerStatus.md \
+              llvm/docs/IA16SoftwareAcceptance.md \
+              llvm/utils/ia16/hardware-validation/boot.s \
+              llvm/utils/ia16/hardware-validation/build.sh \
+              llvm/utils/ia16/hardware-validation/check-result.py \
+              llvm/utils/ia16/hardware-validation/dos-start.s \
+              llvm/utils/ia16/hardware-validation/dos.ld \
+              llvm/utils/ia16/hardware-validation/floppy.ld \
+              llvm/utils/ia16/hardware-validation/runtime.c | sort) \
+            <(git diff-tree --no-commit-id --name-only -r HEAD | sort)
+          git diff --check HEAD^ HEAD
+          git diff --exit-code "$payload_sha" HEAD -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests
+          git ls-tree -r "$payload_sha" -- \
+            clang compiler-rt lld/ELF llvm/include llvm/lib llvm/tools llvm/unittests \
+            > ia16-final-compiler-payload-tree.txt
+          sha256sum ia16-final-compiler-payload-tree.txt \
+            | tee ia16-final-compiler-payload-tree.sha256
+          printf 'candidate_branch=%s\ncandidate_sha=%s\npayload_branch=%s\npayload_sha=%s\n' \
+            "$CANDIDATE_BRANCH" "$candidate_sha" "$PAYLOAD_BRANCH" "$payload_sha" \
+            | tee ia16-final-identity.txt
+          printf 'candidate_sha=%s\n' "$candidate_sha" >> "$GITHUB_OUTPUT"
+          printf 'payload_sha=%s\n' "$payload_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Verify implementation lineage and success aliases
+        id: refs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          branches=(
+            feature/ia16-dogfood-unblock-50
+            feature/ia16-dogfood-unblock-53
+            feature/ia16-dogfood-unblock-54
+            feature/ia16-dogfood-unblock-55
+            feature/ia16-dogfood-unblock-56
+            feature/ia16-dogfood-unblock-57
+            feature/ia16-dogfood-unblock-58
+            feature/ia16-dogfood-unblock-59
+            feature/ia16-dogfood-unblock-60
+            feature/ia16-dogfood-unblock-61
+            feature/ia16-dogfood-unblock-62
+            feature/ia16-dogfood-unblock-63
+            feature/ia16-dogfood-unblock-64
+            feature/ia16-dogfood-unblock-65
+            feature/ia16-dogfood-unblock-66
+            feature/ia16-dogfood-unblock-67
+          )
+          : > ia16-final-refs.tsv
+          printf 'branch\tsha\n' >> ia16-final-refs.tsv
+          for branch in "${branches[@]}"; do
+            sha="$(git ls-remote origin "refs/heads/$branch" | awk '{print $1}')"
+            test -n "$sha"
+            printf '%s\t%s\n' "$branch" "$sha" >> ia16-final-refs.tsv
+            git fetch -q origin "$branch:refs/remotes/origin/$branch"
+          done
+
+          b50="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-50)"
+          b53="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-53)"
+          b54="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-54)"
+          b55="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-55)"
+          b56="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-56)"
+          b57="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-57)"
+          b58="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-58)"
+          b59="$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-59)"
+          git merge-base --is-ancestor "$b50" "$b53"
+          test "$b54" = "$b53"
+          test "$b55" = "$b53"
+          git merge-base --is-ancestor "$b53" "$b56"
+          test "$b57" = "$b56"
+          test "$(git rev-parse "$b58^")" = "$b57"
+          test "$(git rev-parse "$b59^")" = "$b58"
+          for number in 60 61 62 63 64 65 66 67; do
+            test "$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-$number)" = "$b59"
+          done
+          test "$b59" = '${{ steps.identity.outputs.payload_sha }}'
+          cat ia16-final-refs.tsv
+
+      - name: Fetch and verify persisted gate records
+        id: records
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-final-records
+          fetch_record() {
+            local ref="$1" path="$2" output="$3"
+            git fetch -q origin "$ref:refs/remotes/origin/$ref"
+            git show "refs/remotes/origin/$ref:$path" > "ia16-final-records/$output"
+            test -s "ia16-final-records/$output"
+          }
+
+          fetch_record diagnostics/ia16-branch53-focused \
+            diagnostics/ia16/branch53-focused-status.txt branch53-focused.txt
+          fetch_record diagnostics/ia16-farcall-stack-provenance-56 \
+            diagnostics/ia16/farcall-stack-provenance-56-status.txt farcall-provenance-56.txt
+          fetch_record diagnostics/ia16-branch56-broad \
+            diagnostics/ia16/branch56-broad-status.txt branch56-broad.txt
+          fetch_record diagnostics/ia16-data-aux-59 \
+            diagnostics/ia16/data-aux-59-status.txt data-aux-59.txt
+          fetch_record diagnostics/ia16-gnu-interop-60 \
+            diagnostics/ia16/gnu-interop-60-status.txt gnu-interop-60.txt
+          fetch_record diagnostics/ia16-omf-interop-61 \
+            diagnostics/ia16/omf-interop-61-status.txt omf-interop-61.txt
+          fetch_record diagnostics/ia16-qemu-runtime-62 \
+            diagnostics/ia16/qemu-runtime-62-status.txt qemu-runtime-62.txt
+          fetch_record diagnostics/ia16-compiler-rt-runtime-63 \
+            diagnostics/ia16/compiler-rt-runtime-63-status.txt compiler-rt-runtime-63.txt
+          fetch_record diagnostics/ia16-release-matrix-64 \
+            diagnostics/ia16/release-matrix-64-status.txt release-matrix-64.txt
+          fetch_record diagnostics/ia16-shared-regressions-65 \
+            diagnostics/ia16/shared-regressions-65-status.txt shared-regressions-65.txt
+          fetch_record diagnostics/ia16-dosboxx-runtime-66 \
+            diagnostics/ia16/dosboxx-runtime-66-status.txt dosboxx-runtime-66.txt
+          fetch_record diagnostics/ia16-86box-runtime-67 \
+            diagnostics/ia16/86box-runtime-67-status.txt 86box-runtime-67.txt
+          fetch_record diagnostics/ia16-release-candidate-68 \
+            diagnostics/ia16/release-candidate-68-status.txt release-candidate-68.txt
+
+          require() { grep -Fxq "$2" "ia16-final-records/$1"; }
+          require branch53-focused.txt identity=success
+          require branch53-focused.txt build=success
+          require branch53-focused.txt focused=success
+          require branch53-focused.txt broad=success
+          require branch53-focused.txt python_tests=success
+          require branch53-focused.txt reparse=success
+
+          require farcall-provenance-56.txt repair=success
+          require farcall-provenance-56.txt build=success
+          require farcall-provenance-56.txt tests=success
+          require farcall-provenance-56.txt reparse=success
+
+          require branch56-broad.txt contracts=success
+          require branch56-broad.txt build=success
+          require branch56-broad.txt lit=success
+          require branch56-broad.txt property=success
+          require branch56-broad.txt matrix=success
+
+          require data-aux-59.txt patch=success
+          require data-aux-59.txt build=success
+          require data-aux-59.txt tests=success
+
+          for key in identity prerequisites gnu_source gnu_build llvm_configure \
+                     llvm_build contracts fixtures objcopy links; do
+            require gnu-interop-60.txt "$key=success"
+          done
+          for key in identity prerequisites foreign_tools llvm_configure llvm_build \
+                     contracts detect_omf fixtures lld_links jwlink_links llvm_object_tools; do
+            require omf-interop-61.txt "$key=success"
+          done
+          for key in identity qemu configure build image execute; do
+            require qemu-runtime-62.txt "$key=success"
+          done
+          for key in identity qemu configure build archive image execute; do
+            require compiler-rt-runtime-63.txt "$key=success"
+          done
+          require release-matrix-64.txt cell_count=1800
+          require release-matrix-64.txt verdict=PASS
+          for key in identity configure build x86_codegen x86_mc clang_x86_codegen lld_elf; do
+            require shared-regressions-65.txt "$key=success"
+          done
+          for key in identity dosbox configure build image execute; do
+            require dosboxx-runtime-66.txt "$key=success"
+          done
+          for key in identity prerequisites emulator configure build image qemu_control execute; do
+            require 86box-runtime-67.txt "$key=success"
+          done
+          for key in identity patch payload configure build hardware_kit smoke publish; do
+            require release-candidate-68.txt "$key=success"
+          done
+          require release-candidate-68.txt physical_hardware=UNAVAILABLE
+
+          if grep -RInE '=(failure|cancelled|timed_out)|verdict=FAIL' ia16-final-records; then
+            echo 'persisted gate record contains a failure' >&2
+            exit 1
+          fi
+          sha256sum ia16-final-records/* | sort \
+            > ia16-final-records.sha256
+
+      - name: Index successful workflow runs and artifact digests
+        id: api_index
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAYLOAD_SHA: ${{ steps.identity.outputs.payload_sha }}
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          repository = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+          control = os.environ['CONTROL_BRANCH']
+          payload_sha = os.environ['PAYLOAD_SHA']
+          candidate_sha = os.environ['CANDIDATE_SHA']
+          workflows = {
+              'focused': 'ia16-validate-53-focused.yml',
+              'gnu': 'ia16-gnu-interop-60.yml',
+              'omf': 'ia16-omf-interop-61.yml',
+              'qemu': 'ia16-qemu-runtime-62.yml',
+              'compiler_rt': 'ia16-compiler-rt-runtime-63.yml',
+              'matrix': 'ia16-release-matrix-64.yml',
+              'shared': 'ia16-shared-regressions-65.yml',
+              'dosboxx': 'ia16-dosboxx-runtime-66.yml',
+              'box86': 'ia16-86box-runtime-67.yml',
+              'candidate': 'ia16-cut-release-candidate-68.yml',
+          }
+
+          def api(path: str):
+              request = urllib.request.Request(
+                  f'https://api.github.com/repos/{repository}/{path}',
+                  headers={
+                      'Accept': 'application/vnd.github+json',
+                      'Authorization': f'Bearer {token}',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'User-Agent': 'ChickenParts-IA16-acceptance',
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  return json.load(response)
+
+          indexed = {}
+          for gate, workflow in workflows.items():
+              query = urllib.parse.urlencode({
+                  'branch': control,
+                  'status': 'success',
+                  'per_page': 100,
+              })
+              runs = api(f'actions/workflows/{workflow}/runs?{query}').get('workflow_runs', [])
+              if not runs:
+                  raise SystemExit(f'no successful run for {gate}: {workflow}')
+              run = sorted(runs, key=lambda item: item['run_number'])[-1]
+              artifacts = api(f'actions/runs/{run["id"]}/artifacts?per_page=100').get('artifacts', [])
+              if not artifacts:
+                  raise SystemExit(f'no artifacts retained for {gate} run {run["id"]}')
+              for artifact in artifacts:
+                  if not artifact.get('digest'):
+                      raise SystemExit(f'artifact {artifact["id"]} lacks a digest')
+                  if artifact.get('expired'):
+                      raise SystemExit(f'artifact {artifact["id"]} is expired')
+              indexed[gate] = {
+                  'workflow': workflow,
+                  'run_id': run['id'],
+                  'run_number': run['run_number'],
+                  'head_sha': run['head_sha'],
+                  'created_at': run['created_at'],
+                  'updated_at': run['updated_at'],
+                  'conclusion': run['conclusion'],
+                  'artifacts': [
+                      {
+                          'id': artifact['id'],
+                          'name': artifact['name'],
+                          'size_in_bytes': artifact['size_in_bytes'],
+                          'digest': artifact['digest'],
+                          'created_at': artifact['created_at'],
+                          'expires_at': artifact['expires_at'],
+                      }
+                      for artifact in artifacts
+                  ],
+              }
+
+          matrix_names = {a['name'] for a in indexed['matrix']['artifacts']}
+          for needle in ('8086', '80186', '80286', '80386', '80486', 'index'):
+              if not any(needle in name for name in matrix_names):
+                  raise SystemExit(f'matrix artifacts omit {needle}: {sorted(matrix_names)}')
+          if not any('release-candidate-68' in a['name'] for a in indexed['candidate']['artifacts']):
+              raise SystemExit('release-candidate hardware artifact missing')
+
+          result = {
+              'schema': 1,
+              'repository': repository,
+              'control_branch': control,
+              'compiler_payload_sha': payload_sha,
+              'release_candidate_sha': candidate_sha,
+              'workflows': indexed,
+          }
+          Path('ia16-final-workflow-artifacts.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n'
+          )
+          PY
+          sha256sum ia16-final-workflow-artifacts.json \
+            | tee ia16-final-workflow-artifacts.json.sha256
+
+      - name: Download and verify canonical matrix index
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAYLOAD_SHA: ${{ steps.identity.outputs.payload_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import io
+          import json
+          import os
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          manifest = json.loads(Path('ia16-final-workflow-artifacts.json').read_text())
+          artifacts = manifest['workflows']['matrix']['artifacts']
+          matches = [a for a in artifacts if 'release-matrix-index' in a['name']]
+          if len(matches) != 1:
+              raise SystemExit(f'expected one matrix index artifact, found {matches}')
+          artifact = matches[0]
+          request = urllib.request.Request(
+              f'https://api.github.com/repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact["id"]}/zip',
+              headers={
+                  'Accept': 'application/vnd.github+json',
+                  'Authorization': f'Bearer {os.environ["GH_TOKEN"]}',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'ChickenParts-IA16-acceptance',
+              },
+          )
+          with urllib.request.urlopen(request) as response:
+              data = response.read()
+          Path('ia16-final-matrix-index-artifact.zip').write_bytes(data)
+          with zipfile.ZipFile(io.BytesIO(data)) as archive:
+              archive.extractall('ia16-final-matrix-index')
+          index_path = Path('ia16-final-matrix-index/ia16-release-matrix-index.json')
+          verdict_path = Path('ia16-final-matrix-index/ia16-release-matrix-verdict.txt')
+          if not index_path.is_file() or not verdict_path.is_file():
+              raise SystemExit('matrix index artifact is incomplete')
+          index = json.loads(index_path.read_text())
+          if index.get('schema') != 3:
+              raise SystemExit('matrix index schema is not 3')
+          if index.get('cell_count') != 1800 or len(index.get('cells', [])) != 1800:
+              raise SystemExit('matrix index does not contain exactly 1800 cells')
+          if index.get('source_sha') != os.environ['PAYLOAD_SHA']:
+              raise SystemExit('matrix index source SHA does not match payload')
+          verdict = dict(
+              line.split('=', 1) for line in verdict_path.read_text().splitlines() if '=' in line
+          )
+          if verdict.get('verdict') != 'PASS' or verdict.get('cell_count') != '1800':
+              raise SystemExit(f'matrix verdict is not PASS: {verdict}')
+          PY
+          sha256sum ia16-final-matrix-index-artifact.zip \
+            | tee ia16-final-matrix-index-artifact.zip.sha256
+
+      - name: Download and verify retained hardware kit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAYLOAD_SHA: ${{ steps.identity.outputs.payload_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import io
+          import json
+          import os
+          import subprocess
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          manifest = json.loads(Path('ia16-final-workflow-artifacts.json').read_text())
+          artifacts = manifest['workflows']['candidate']['artifacts']
+          matches = [a for a in artifacts if 'release-candidate-68' in a['name']]
+          if len(matches) != 1:
+              raise SystemExit(f'expected one candidate artifact, found {matches}')
+          artifact = matches[0]
+          request = urllib.request.Request(
+              f'https://api.github.com/repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact["id"]}/zip',
+              headers={
+                  'Accept': 'application/vnd.github+json',
+                  'Authorization': f'Bearer {os.environ["GH_TOKEN"]}',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'ChickenParts-IA16-acceptance',
+              },
+          )
+          with urllib.request.urlopen(request) as response:
+              data = response.read()
+          Path('ia16-final-hardware-artifact.zip').write_bytes(data)
+          with zipfile.ZipFile(io.BytesIO(data)) as archive:
+              archive.extractall('ia16-final-hardware-artifact')
+          sums = Path('ia16-final-hardware-artifact/ia16-hardware-kit.tar.gz.sha256')
+          kit = Path('ia16-final-hardware-artifact/ia16-hardware-kit.tar.gz')
+          if not sums.is_file() or not kit.is_file():
+              raise SystemExit('candidate artifact lacks hardware kit or checksum')
+          subprocess.run(['sha256sum', '-c', sums.name], cwd=sums.parent, check=True)
+          metadata = Path('ia16-final-hardware-artifact/ia16-hardware-kit/METADATA.txt')
+          if not metadata.is_file():
+              raise SystemExit('hardware kit metadata is missing')
+          fields = dict(
+              line.split('=', 1) for line in metadata.read_text().splitlines() if '=' in line
+          )
+          if fields.get('compiler_payload_sha') != os.environ['PAYLOAD_SHA']:
+              raise SystemExit(f'hardware kit payload mismatch: {fields}')
+          image = Path('ia16-final-hardware-artifact/ia16-hardware-kit/ia16-hardware-validation.img')
+          if image.stat().st_size != 368640:
+              raise SystemExit('hardware floppy is not 360 KiB')
+          sector = image.read_bytes()[36 * 512:37 * 512]
+          if b'IA16-HARDWARE-PASS' in sector or b'IA16-HARDWARE-FAIL' in sector:
+              raise SystemExit('pristine hardware image already contains a result')
+          PY
+          sha256sum ia16-final-hardware-artifact.zip \
+            | tee ia16-final-hardware-artifact.zip.sha256
+
+      - name: Produce final release-candidate verdict and packet
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.identity.outputs.candidate_sha }}
+          PAYLOAD_SHA: ${{ steps.identity.outputs.payload_sha }}
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from __future__ import annotations
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          def sha256(path: Path) -> str:
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          workflow_index = json.loads(Path('ia16-final-workflow-artifacts.json').read_text())
+          result = {
+              'schema': 1,
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'release_candidate_branch': os.environ['CANDIDATE_BRANCH'],
+              'release_candidate_sha': os.environ['CANDIDATE_SHA'],
+              'compiler_payload_branch': os.environ['PAYLOAD_BRANCH'],
+              'compiler_payload_sha': os.environ['PAYLOAD_SHA'],
+              'software_verdict': 'ACCEPT',
+              'physical_hardware': 'UNAVAILABLE',
+              'overall_release_verdict': 'HOLD_PHYSICAL_HARDWARE',
+              'matrix_cells': 1800,
+              'gates': {
+                  'assertions_and_target_tests': 'PASS',
+                  'shared_x86_and_lld_tests': 'PASS',
+                  'segmented_property_model': 'PASS',
+                  'gnu_segmented_elf_interop': 'PASS',
+                  'omf_interop': 'PASS',
+                  'qemu_runtime': 'PASS',
+                  'compiler_rt_runtime': 'PASS',
+                  'dosbox_x_runtime': 'PASS',
+                  '86box_runtime': 'PASS',
+                  'physical_hardware_runtime': 'UNAVAILABLE',
+              },
+              'evidence': {
+                  'workflow_index_sha256': sha256(Path('ia16-final-workflow-artifacts.json')),
+                  'matrix_index_artifact_sha256': sha256(Path('ia16-final-matrix-index-artifact.zip')),
+                  'hardware_artifact_sha256': sha256(Path('ia16-final-hardware-artifact.zip')),
+                  'compiler_payload_tree_sha256': sha256(Path('ia16-final-compiler-payload-tree.txt')),
+                  'persisted_gate_records_sha256': sha256(Path('ia16-final-records.sha256')),
+              },
+              'workflow_runs': {
+                  gate: data['run_id']
+                  for gate, data in workflow_index['workflows'].items()
+              },
+          }
+          Path('IA16_RELEASE_CANDIDATE_VERDICT.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n'
+          )
+
+          lines = [
+              '# IA-16 release-candidate verdict',
+              '',
+              f'Candidate: `{result["release_candidate_branch"]}`',
+              f'Candidate SHA: `{result["release_candidate_sha"]}`',
+              f'Compiler payload SHA: `{result["compiler_payload_sha"]}`',
+              '',
+              '## Verdict',
+              '',
+              '**Software verdict: ACCEPT**',
+              '',
+              '**Overall release verdict: HOLD — physical hardware is UNAVAILABLE.**',
+              '',
+              'The exact compiler payload passed assertions builds, target and shared-X86/LLD tests, '
+              'the complete 1,800-cell matrix, GNU segmented-ELF interoperability, OMF interoperability, '
+              'compiler-rt arithmetic execution, and QEMU, DOSBox-X, and 86Box runtime gates.',
+              '',
+              'No physical machine result was fabricated or inferred from emulation. The retained '
+              'hardware kit is pristine and checksum-bound; a real-machine run remains the sole '
+              'technical acceptance hold.',
+              '',
+              '## Gate summary',
+              '',
+              '| Gate | Result |',
+              '|---|---|',
+          ]
+          for gate, status in result['gates'].items():
+              lines.append(f'| `{gate}` | **{status}** |')
+          lines += [
+              '',
+              '## Remaining before merge/public release',
+              '',
+              '1. Run the retained floppy or MZ kit on representative physical hardware and record '
+              'the exact machine, CPU, image digest, marker, operator, and UTC date.',
+              '2. Complete the repository public-readiness audit: secrets, licenses, generated debris, '
+              'obsolete workflows/branches, open transport PRs, and README entry points.',
+              '3. Re-run this aggregate verifier with the physical result attached; only then emit the '
+              'final `ACCEPT` verdict and merge the unchanged candidate tree into `ia16`.',
+              '',
+          ]
+          Path('IA16_RELEASE_CANDIDATE_VERDICT.md').write_text('\n'.join(lines))
+          PY
+
+          sha256sum \
+            IA16_RELEASE_CANDIDATE_VERDICT.json \
+            IA16_RELEASE_CANDIDATE_VERDICT.md \
+            ia16-final-workflow-artifacts.json \
+            ia16-final-matrix-index-artifact.zip \
+            ia16-final-hardware-artifact.zip \
+            ia16-final-records.sha256 \
+            ia16-final-compiler-payload-tree.txt \
+            | sort > IA16_RELEASE_CANDIDATE_SHA256SUMS
+
+          mkdir -p ia16-final-packet
+          cp \
+            IA16_RELEASE_CANDIDATE_VERDICT.json \
+            IA16_RELEASE_CANDIDATE_VERDICT.md \
+            IA16_RELEASE_CANDIDATE_SHA256SUMS \
+            ia16-final-identity.txt \
+            ia16-final-refs.tsv \
+            ia16-final-workflow-artifacts.json \
+            ia16-final-workflow-artifacts.json.sha256 \
+            ia16-final-records.sha256 \
+            ia16-final-compiler-payload-tree.txt \
+            ia16-final-compiler-payload-tree.sha256 \
+            ia16-final-matrix-index-artifact.zip \
+            ia16-final-matrix-index-artifact.zip.sha256 \
+            ia16-final-hardware-artifact.zip \
+            ia16-final-hardware-artifact.zip.sha256 \
+            ia16-final-packet/
+          cp -a ia16-final-records ia16-final-packet/
+          tar -C ia16-final-packet -czf ia16-release-candidate-69-evidence.tar.gz .
+          sha256sum ia16-release-candidate-69-evidence.tar.gz \
+            | tee ia16-release-candidate-69-evidence.tar.gz.sha256
+          cat IA16_RELEASE_CANDIDATE_VERDICT.md
+
+      - name: Publish software-accepted alias and persisted verdict
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$CANDIDATE_BRANCH:refs/heads/$SOFTWARE_ACCEPTED_BRANCH"
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp IA16_RELEASE_CANDIDATE_VERDICT.json \
+            diagnostics/ia16/release-candidate-69-verdict.json
+          cp IA16_RELEASE_CANDIDATE_VERDICT.md \
+            diagnostics/ia16/release-candidate-69-verdict.md
+          cp IA16_RELEASE_CANDIDATE_SHA256SUMS \
+            diagnostics/ia16/release-candidate-69-sha256sums.txt
+          cp ia16-release-candidate-69-evidence.tar.gz.sha256 \
+            diagnostics/ia16/release-candidate-69-evidence.sha256
+          git add diagnostics/ia16
+          git commit -m "docs(ia16): record aggregate candidate verdict $GITHUB_RUN_ID"
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload final evidence packet
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-release-candidate-69-evidence-${{ steps.identity.outputs.candidate_sha }}
+          path: |
+            IA16_RELEASE_CANDIDATE_VERDICT.json
+            IA16_RELEASE_CANDIDATE_VERDICT.md
+            IA16_RELEASE_CANDIDATE_SHA256SUMS
+            ia16-release-candidate-69-evidence.tar.gz
+            ia16-release-candidate-69-evidence.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 90
