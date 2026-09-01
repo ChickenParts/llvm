@@ -1,0 +1,84 @@
+name: IA-16 apply OMF embedded-bitcode repair
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-55-omf-embed-bitcode
+    paths:
+      - '.github/workflows/ia16-fix-55-omf-embed-bitcode.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out branch 55
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-55
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exact OMF embedded-bitcode repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 27228ea396b18dd18de1bf97b81c5a17c5ae5599
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('llvm/lib/Bitcode/Writer/BitcodeWriter.cpp')
+          text = path.read_text(encoding='utf-8')
+          old = ('  case Triple::COFF:\n'
+                 '  case Triple::ELF:\n'
+                 '  case Triple::Wasm:\n')
+          new = ('  case Triple::COFF:\n'
+                 '  case Triple::ELF:\n'
+                 '  case Triple::OMF:\n'
+                 '  case Triple::Wasm:\n')
+          if text.count(old) != 2:
+              raise SystemExit(f'expected two bitcode-section anchors, found {text.count(old)}')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          PY
+
+          cat > clang/test/Frontend/ia16-omf-embed-bitcode.c <<'EOF'
+          // REQUIRES: x86-registered-target
+          // RUN: %clang_cc1 -triple ia16-pc-msdos-omf -emit-obj \
+          // RUN:   -fembed-bitcode=all %s -o %t.o
+          // RUN: llvm-readobj --sections %t.o | FileCheck %s
+          //
+          // OMF can carry named data segments. Use the generic embedded-bitcode
+          // names rather than reaching BitcodeWriter's unhandled-format trap.
+
+          static int value = 7;
+          int read_value(void) { return value; }
+
+          // CHECK: Format: OMF-i86
+          // CHECK: Name: .llvmbc
+          // CHECK: Name: .llvmcmd
+          EOF
+
+          git diff --check
+          diff -u \
+            <(printf '%s\n' \
+              llvm/lib/Bitcode/Writer/BitcodeWriter.cpp \
+              clang/test/Frontend/ia16-omf-embed-bitcode.c | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          test "$(grep -c 'case Triple::OMF:' llvm/lib/Bitcode/Writer/BitcodeWriter.cpp)" -ge 2
+          grep -F 'Name: .llvmbc' clang/test/Frontend/ia16-omf-embed-bitcode.c
+          grep -F 'Name: .llvmcmd' clang/test/Frontend/ia16-omf-embed-bitcode.c
+
+      - name: Commit branch-55 repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add llvm/lib/Bitcode/Writer/BitcodeWriter.cpp \
+            clang/test/Frontend/ia16-omf-embed-bitcode.c
+          git commit -m 'fix(ia16): support embedded bitcode in OMF [skip ci]'
+          git push origin HEAD:feature/ia16-dogfood-unblock-55
