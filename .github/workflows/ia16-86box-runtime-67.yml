@@ -1,0 +1,596 @@
+name: IA-16 86Box real-mode runtime on branch 66
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-86box-runtime-67.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-86box-runtime-67
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-66
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-65
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-67
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-86box-runtime-67
+  BUILD_DIR: /mnt/ia16-86box67-build
+  ROMS_DIR: /mnt/ia16-86box67-roms
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out DOSBox-X-validated source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-66
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify source alias identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$source_sha" = "$predecessor_sha"
+          git diff --check HEAD^
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-86box67-source.txt
+
+      - name: Install emulator and build prerequisites
+        id: prerequisites
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            qemu-system-x86 xvfb curl git file libfuse2t64
+
+      - name: Acquire exact 86Box release and ROM set
+        id: emulator
+        if: steps.prerequisites.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p ia16-86box67
+          rm -rf "$ROMS_DIR"
+          git clone --depth 1 https://github.com/86Box/roms.git "$ROMS_DIR"
+          git -C "$ROMS_DIR" rev-parse HEAD | tee ia16-86box67/roms-sha.txt
+
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          req = urllib.request.Request(
+              'https://api.github.com/repos/86Box/86Box/releases/latest',
+              headers={
+                  'Accept': 'application/vnd.github+json',
+                  'Authorization': f'Bearer {os.environ["GH_TOKEN"]}',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'ChickenParts-IA16-validation',
+              },
+          )
+          with urllib.request.urlopen(req) as response:
+              release = json.load(response)
+          candidates = []
+          for asset in release.get('assets', []):
+              name = asset['name'].lower()
+              if name.endswith('.appimage') and (
+                  'x86_64' in name or 'amd64' in name or 'linux' in name
+              ):
+                  candidates.append(asset)
+          if not candidates:
+              available = '\n'.join(a['name'] for a in release.get('assets', []))
+              raise SystemExit(f'latest 86Box release has no Linux AppImage:\n{available}')
+          asset = sorted(candidates, key=lambda a: a['name'])[0]
+          Path('ia16-86box67/release.json').write_text(
+              json.dumps({
+                  'tag_name': release['tag_name'],
+                  'release_id': release['id'],
+                  'asset_name': asset['name'],
+                  'asset_id': asset['id'],
+                  'asset_url': asset['browser_download_url'],
+                  'asset_digest': asset.get('digest'),
+                  'asset_size': asset.get('size'),
+              }, indent=2, sort_keys=True) + '\n'
+          )
+          Path('ia16-86box67/asset-url.txt').write_text(
+              asset['browser_download_url'] + '\n'
+          )
+          PY
+          curl --fail --location --retry 4 \
+            --output ia16-86box67/86Box.AppImage \
+            "$(cat ia16-86box67/asset-url.txt)"
+          chmod +x ia16-86box67/86Box.AppImage
+          sha256sum ia16-86box67/86Box.AppImage \
+            | tee ia16-86box67/appimage-sha256.txt
+          APPIMAGE_EXTRACT_AND_RUN=1 ia16-86box67/86Box.AppImage --help \
+            > ia16-86box67/help.txt 2>&1 || true
+          head -n 120 ia16-86box67/help.txt
+
+      - name: Configure assertions-enabled compiler and linker
+        id: configure
+        if: steps.emulator.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-86box67-configure.log
+
+      - name: Build compiler linker and image tools
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llvm-mc llvm-objcopy llvm-objdump llvm-readobj lld \
+            2>&1 | tee ia16-86box67-build.log
+
+      - name: Generate writable 360K validation floppy
+        id: image
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > ia16-86box67/boot.s <<'EOF'
+          .code16
+          .section .boot,"ax",@progbits
+          .globl _start
+          _start:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            movb %dl, boot_drive
+            sti
+
+            movw $0x7e00, %bx
+            xorw %cx, %cx
+            movb $2, %cl
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            movw $31, %si
+          load_loop:
+            movb $0x02, %ah
+            movb $1, %al
+            int $0x13
+            jc disk_error
+            addw $512, %bx
+            incb %cl
+            cmpb $10, %cl
+            jb next_sector
+            movb $1, %cl
+            incb %dh
+            cmpb $2, %dh
+            jb next_sector
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            incb %ch
+          next_sector:
+            decw %si
+            jnz load_loop
+            ljmp $0x0000, $stage2_entry
+
+          disk_error:
+            cli
+            hlt
+            jmp disk_error
+
+          boot_drive:
+            .byte 0
+            .org 510
+            .word 0xaa55
+
+          .section .text.start,"ax",@progbits
+          .globl stage2_entry
+          stage2_entry:
+            cli
+            xorw %ax, %ax
+            movw %ax, %ds
+            movw %ax, %es
+            movw %ax, %ss
+            movw $0x7000, %sp
+            sti
+            callw validation_main
+            testw %ax, %ax
+            jne write_fail_marker
+
+          write_pass_marker:
+            movw $pass_marker, %bx
+            jmp write_marker
+          write_fail_marker:
+            movw $fail_marker, %bx
+          write_marker:
+            xorw %ax, %ax
+            movw %ax, %es
+            movb $0x03, %ah
+            movb $1, %al
+            movb $2, %ch
+            movb $1, %cl
+            xorw %dx, %dx
+            movb boot_drive, %dl
+            int $0x13
+          halt:
+            cli
+            hlt
+            jmp halt
+
+          .section .marker,"aw",@progbits
+          .balign 16
+          pass_marker:
+            .ascii "IA16-86BOX-PASS"
+            .org pass_marker+512
+          fail_marker:
+            .ascii "IA16-86BOX-FAIL"
+            .org fail_marker+512
+          EOF
+
+          cat > ia16-86box67/runtime.c <<'EOF'
+          typedef int (__far *far_function_pointer)(int);
+          static int near_add(int value) __attribute__((noinline));
+          static int near_add(int value) { return value + 1; }
+          int far_add(int value)
+              __attribute__((address_space(6), section(".fartext"), noinline));
+          int far_add(int value) { return value + 10; }
+          static far_function_pointer volatile far_slot = far_add;
+          int validation_main(void) {
+            far_function_pointer indirect = far_slot;
+            return near_add(1) == 2 && far_add(2) == 12 && indirect(3) == 13
+                       ? 0
+                       : 1;
+          }
+          EOF
+
+          cat > ia16-86box67/runtime.ld <<'EOF'
+          ENTRY(_start)
+          SECTIONS {
+            . = 0x7c00;
+            .boot : { KEEP(*(.boot)) }
+            . = 0x7e00;
+            .text : { KEEP(*(.text.start)) *(.text) *(.text.*) }
+            .text! 0x7e00 : { *(.text!) *(.text.*!) }
+            .text& 0x7e00 : { *(.text&) *(.text.*&) }
+            . = 0xa000;
+            .fartext : { *(.fartext) *(.fartext.*) }
+            .fartext! 0xa000 : { *(.fartext!) *(.fartext.*!) }
+            .fartext& 0xa000 : { *(.fartext&) *(.fartext.*&) }
+            . = 0xc000;
+            .marker : { *(.marker) }
+            .rodata : { *(.rodata) *(.rodata.*) }
+            .data : { *(.data) *(.data.*) }
+            .bss : { *(.bss) *(.bss.*) *(COMMON) }
+            /DISCARD/ : { *(.comment) *(.note*) }
+          }
+          EOF
+
+          "$BUILD_DIR/bin/llvm-mc" \
+            -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+            ia16-86box67/boot.s -o ia16-86box67/boot.o
+          "$BUILD_DIR/bin/clang" \
+            -target ia16-none-elf -mcpu=8086 -mmemory-model=small \
+            -ffreestanding -fno-builtin -fno-stack-protector -O1 \
+            -c ia16-86box67/runtime.c -o ia16-86box67/runtime.o
+          "$BUILD_DIR/bin/ld.lld" -m elf_ia16 \
+            -T ia16-86box67/runtime.ld \
+            ia16-86box67/boot.o ia16-86box67/runtime.o \
+            -o ia16-86box67/runtime.elf
+          "$BUILD_DIR/bin/llvm-objcopy" -O binary \
+            ia16-86box67/runtime.elf ia16-86box67/runtime.payload
+          payload_bytes="$(stat -c %s ia16-86box67/runtime.payload)"
+          test "$payload_bytes" -le 16384
+          truncate -s 368640 ia16-86box67/runtime.img
+          dd if=ia16-86box67/runtime.payload of=ia16-86box67/runtime.img \
+            conv=notrunc status=none
+          od -An -v -t x1 -j 510 -N 2 ia16-86box67/runtime.img \
+            | tr -d ' \n' | grep -qx '55aa'
+          dd if=ia16-86box67/runtime.img bs=512 skip=36 count=1 status=none \
+            > ia16-86box67/marker-before.bin
+          ! grep -aFq 'IA16-86BOX-PASS' ia16-86box67/marker-before.bin
+          "$BUILD_DIR/bin/llvm-objdump" -dr ia16-86box67/runtime.elf \
+            > ia16-86box67/runtime.objdump
+          grep -Eq 'lcall|call far' ia16-86box67/runtime.objdump
+          grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' ia16-86box67/runtime.objdump
+          printf 'payload_bytes=%s\nmarker_lba=36\n' "$payload_bytes" \
+            | tee ia16-86box67/image-metadata.txt
+          sha256sum ia16-86box67/runtime.img ia16-86box67/runtime.elf \
+            | tee ia16-86box67/image-sha256.txt
+
+      - name: Prove the writable marker protocol under QEMU
+        id: qemu_control
+        if: steps.image.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          set +e
+          timeout 15s qemu-system-i386 \
+            -machine pc -cpu 486 -m 16M \
+            -display none -serial none -monitor none \
+            -no-reboot -no-shutdown \
+            -drive file=ia16-86box67/runtime.img,format=raw,if=floppy \
+            > ia16-86box67/qemu.stdout 2> ia16-86box67/qemu.stderr
+          status=$?
+          set -e
+          test "$status" -eq 124 -o "$status" -eq 0
+          dd if=ia16-86box67/runtime.img bs=512 skip=36 count=1 status=none \
+            > ia16-86box67/marker-qemu.bin
+          grep -aFq 'IA16-86BOX-PASS' ia16-86box67/marker-qemu.bin
+          ! grep -aFq 'IA16-86BOX-FAIL' ia16-86box67/marker-qemu.bin
+          dd if=/dev/zero of=ia16-86box67/runtime.img \
+            bs=512 seek=36 count=1 conv=notrunc status=none
+          printf 'qemu_exit_status=%s\n' "$status" \
+            | tee ia16-86box67/qemu-control-status.txt
+
+      - name: Execute the same image under 86Box
+        id: execute
+        if: steps.qemu_control.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          appimage="$(realpath ia16-86box67/86Box.AppImage)"
+          image="$(realpath ia16-86box67/runtime.img)"
+          sandbox="$(realpath ia16-86box67)/sandbox"
+          rm -rf "$sandbox"
+          mkdir -p "$sandbox/home/.config/86Box" \
+                   "$sandbox/home/.local/share/86Box" \
+                   "$sandbox/run"
+          ln -s "$ROMS_DIR" "$sandbox/run/roms"
+          ln -s "$ROMS_DIR" "$sandbox/home/.local/share/86Box/roms"
+
+          marker_present() {
+            dd if="$image" bs=512 skip=36 count=1 status=none \
+              | grep -aFq 'IA16-86BOX-PASS'
+          }
+          reset_marker() {
+            dd if=/dev/zero of="$image" bs=512 seek=36 count=1 \
+              conv=notrunc status=none
+          }
+
+          success=''
+          for machine in ibmxt ibmxt86 ibmpc ibmat ami286 ami386; do
+            cfg="$sandbox/run/${machine}.cfg"
+            cat > "$cfg" <<EOF
+          [General]
+          vid_resize = 0
+          confirm_exit = 0
+          confirm_reset = 0
+          confirm_save = 0
+          vid_renderer = qt_software
+
+          [Machine]
+          machine = $machine
+          cpu_family = 8088
+          cpu_speed = 4772728
+          cpu_multi = 1
+          mem_size = 640
+
+          [Video]
+          gfxcard = cga
+
+          [Input devices]
+          mouse_type = none
+
+          [Sound]
+          sndcard = none
+
+          [Network]
+          net_type = none
+
+          [Storage controllers]
+          hdc = none
+
+          [Floppy and CD-ROM drives]
+          fdd_01_type = 525_2dd
+          fdd_01_fn = $image
+          fdd_01_writeprot = 0
+          fdd_02_type = none
+          EOF
+
+            for mode in explicit_short explicit_long default_config; do
+              reset_marker
+              cp "$cfg" "$sandbox/home/.config/86Box/86box.cfg"
+              cp "$cfg" "$sandbox/run/86box.cfg"
+              log="$sandbox/run/${machine}-${mode}"
+              set +e
+              case "$mode" in
+                explicit_short)
+                  (cd "$sandbox/run" && \
+                    HOME="$sandbox/home" \
+                    XDG_CONFIG_HOME="$sandbox/home/.config" \
+                    XDG_DATA_HOME="$sandbox/home/.local/share" \
+                    QT_QPA_PLATFORM=xcb SDL_AUDIODRIVER=dummy \
+                    LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 \
+                    timeout --signal=INT --kill-after=5s 35s \
+                    xvfb-run -a "$appimage" -C "$cfg") \
+                    > "${log}.stdout" 2> "${log}.stderr"
+                  ;;
+                explicit_long)
+                  (cd "$sandbox/run" && \
+                    HOME="$sandbox/home" \
+                    XDG_CONFIG_HOME="$sandbox/home/.config" \
+                    XDG_DATA_HOME="$sandbox/home/.local/share" \
+                    QT_QPA_PLATFORM=xcb SDL_AUDIODRIVER=dummy \
+                    LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 \
+                    timeout --signal=INT --kill-after=5s 35s \
+                    xvfb-run -a "$appimage" --config "$cfg") \
+                    > "${log}.stdout" 2> "${log}.stderr"
+                  ;;
+                default_config)
+                  (cd "$sandbox/run" && \
+                    HOME="$sandbox/home" \
+                    XDG_CONFIG_HOME="$sandbox/home/.config" \
+                    XDG_DATA_HOME="$sandbox/home/.local/share" \
+                    QT_QPA_PLATFORM=xcb SDL_AUDIODRIVER=dummy \
+                    LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 \
+                    timeout --signal=INT --kill-after=5s 35s \
+                    xvfb-run -a "$appimage") \
+                    > "${log}.stdout" 2> "${log}.stderr"
+                  ;;
+              esac
+              status=$?
+              set -e
+              printf '%s\n' "$status" > "${log}.status"
+              if marker_present; then
+                success="machine=$machine mode=$mode status=$status"
+                break 2
+              fi
+            done
+          done
+
+          test -n "$success"
+          printf '%s\n' "$success" | tee ia16-86box67/86box-success.txt
+          dd if="$image" bs=512 skip=36 count=1 status=none \
+            > ia16-86box67/marker-86box.bin
+          grep -aFq 'IA16-86BOX-PASS' ia16-86box67/marker-86box.bin
+          ! grep -aFq 'IA16-86BOX-FAIL' ia16-86box67/marker-86box.bin
+
+      - name: Write and publish 86Box result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          EMULATOR: ${{ steps.emulator.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          QEMU_CONTROL: ${{ steps.qemu_control.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\nsource_sha=%s\n' \
+              "$SOURCE_BRANCH" "$(git rev-parse HEAD)"
+            printf 'identity=%s\nprerequisites=%s\nemulator=%s\n' \
+              "$IDENTITY" "$PREREQUISITES" "$EMULATOR"
+            printf 'configure=%s\nbuild=%s\nimage=%s\n' \
+              "$CONFIGURE" "$BUILD" "$IMAGE"
+            printf 'qemu_control=%s\nexecute=%s\nrun_id=%s\n' \
+              "$QEMU_CONTROL" "$EXECUTE" "$GITHUB_RUN_ID"
+            [ -f ia16-86box67/release.json ] && cat ia16-86box67/release.json
+            [ -f ia16-86box67/roms-sha.txt ] && \
+              printf 'roms_sha=%s\n' "$(cat ia16-86box67/roms-sha.txt)"
+            [ -f ia16-86box67/86box-success.txt ] && {
+              printf '\n[86box success]\n'
+              cat ia16-86box67/86box-success.txt
+            }
+            for log in ia16-86box67-build.log ia16-86box67/sandbox/run/*.stderr; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback|86Box|ROM' \
+                  "$log" | head -n 200 || true
+              fi
+            done
+          } > ia16-86box67-status.txt
+          cat ia16-86box67-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-86box67-status.txt diagnostics/ia16/86box-runtime-67-status.txt
+          git add diagnostics/ia16/86box-runtime-67-status.txt
+          git commit -m "ci(ia16): record 86Box runtime $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish 86Box runtime success alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.prerequisites.outcome == 'success' &&
+          steps.emulator.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.image.outcome == 'success' &&
+          steps.qemu_control.outcome == 'success' &&
+          steps.execute.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-86box-runtime-67-${{ github.run_id }}
+          path: |
+            ia16-86box67-source.txt
+            ia16-86box67-configure.log
+            ia16-86box67-build.log
+            ia16-86box67-status.txt
+            ia16-86box67/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce 86Box runtime gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          PREREQUISITES: ${{ steps.prerequisites.outcome }}
+          EMULATOR: ${{ steps.emulator.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+          QEMU_CONTROL: ${{ steps.qemu_control.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$PREREQUISITES" = success
+          test "$EMULATOR" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$IMAGE" = success
+          test "$QEMU_CONTROL" = success
+          test "$EXECUTE" = success
+
+      - name: Clean build volumes
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR" "$ROMS_DIR"
