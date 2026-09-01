@@ -1,0 +1,316 @@
+name: IA-16 branch 56 broad validation
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-50-20260901
+    paths:
+      - '.github/workflows/ia16-validate-56-broad.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-branch56-broad
+  cancel-in-progress: false
+
+env:
+  SOURCE_BRANCH: feature/ia16-dogfood-unblock-56
+  PREDECESSOR_BRANCH: feature/ia16-dogfood-unblock-55
+  SUCCESS_BRANCH: feature/ia16-dogfood-unblock-57
+  DIAGNOSTIC_BRANCH: diagnostics/ia16-branch56-broad
+  BUILD_DIR: /mnt/ia16-branch56-broad-build
+  MATRIX_DIR: /mnt/ia16-branch56-matrix
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out exact branch 56
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-56
+          fetch-depth: 8
+          show-progress: false
+          clean: true
+
+      - name: Verify immutable successor identity
+        id: identity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          predecessor_sha="$(git ls-remote origin "refs/heads/$PREDECESSOR_BRANCH" | awk '{print $1}')"
+          test -n "$predecessor_sha"
+          test "$(git rev-parse HEAD^)" = "$predecessor_sha"
+          git diff --check HEAD^ HEAD
+          diff -u \
+            <(printf '%s\n' \
+              llvm/docs/IA16FarCallLowering.md \
+              llvm/lib/Target/X86/X86ISelLoweringCall.cpp \
+              utils/ia16/ia16_far_call_rewrite.py \
+              utils/ia16/tests/test_apply_far_call_completion.py | sort) \
+            <(git diff-tree --no-commit-id --name-only -r HEAD | sort)
+          printf 'source_sha=%s\npredecessor_sha=%s\n' \
+            "$source_sha" "$predecessor_sha" | tee ia16-56-source.txt
+
+      - name: Verify codemod and Python source contracts
+        id: contracts
+        if: steps.identity.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 utils/ia16/tests/test_apply_far_call_completion.py -v \
+            2>&1 | tee ia16-56-codemod-tests.log
+          python3 utils/ia16/apply_far_call_completion.py --check
+          before="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          python3 utils/ia16/apply_far_call_completion.py
+          after="$(git diff --binary | sha256sum | cut -d' ' -f1)"
+          test "$before" = "$after"
+          git diff --exit-code
+          python3 -m unittest discover -s utils/ia16/tests -p 'test_*.py' -v \
+            2>&1 | tee ia16-56-utils-tests.log
+          python3 -m unittest discover -s llvm/utils/ia16/tests -p 'test_*.py' -v \
+            2>&1 | tee ia16-56-acceptance-tests.log
+
+      - name: Configure assertions-enabled X86 toolchain
+        id: configure
+        if: steps.contracts.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf "$BUILD_DIR" "$MATRIX_DIR"
+          mkdir -p "$BUILD_DIR" "$MATRIX_DIR"
+          cmake -S llvm -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-56-broad-configure.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Build complete validation tool set
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build "$BUILD_DIR" --parallel 4 --target \
+            clang llc llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-readelf \
+            llvm-ar lld FileCheck yaml2obj split-file not \
+            2>&1 | tee ia16-56-broad-build.log
+          df -h . /mnt "$BUILD_DIR"
+
+      - name: Run complete IA-16 in-tree lit selection
+        id: lit
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          tests=(
+            llvm/test/CodeGen/X86/ia16
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c
+            clang/test/CodeGen/X86/ia16-stack-address-space.c
+            clang/test/CodeGen/X86/ia16-target-abi.c
+            clang/test/CodeGen/X86/ia16-atomic-lock-free.c
+            clang/test/CodeGen/X86/ia16-system-intrin.c
+            clang/test/CodeGen/X86/ia16-system-intrin-compat.c
+            clang/test/CodeGen/X86/ia16-mmintrin.c
+            clang/test/CodeGen/X86/ia16-mmx-call-abi.c
+            clang/test/CodeGen/X86/ia16-mmx-emms.c
+            clang/test/CodeGen/X86/ia16-mmx-register-allocation.c
+            clang/test/CodeGen/X86/ia16-mmx-target-attribute.c
+            clang/test/CodeGen/X86/ia16-pentium-mmx.c
+            clang/test/CodeGen/X86/ia16-x86intrin-mmx.c
+            clang/test/Driver/ia16-cpu-state.c
+            clang/test/Driver/ia16-datalayout-backend.c
+            clang/test/Driver/ia16-memory-model.c
+            clang/test/Driver/ia16-numeric-cpu-aliases.c
+            clang/test/Driver/ia16-program-address-space.c
+            clang/test/Preprocessor/init-ia16-atomics.c
+            clang/test/Preprocessor/init-ia16-retro.c
+            llvm/test/Other/ia16-acceptance-harness.test
+          )
+          while IFS= read -r file; do tests+=("$file"); done < <(
+            find llvm/test/MC/X86 -maxdepth 1 -type f -name 'ia16-*' -print | sort
+          )
+          while IFS= read -r file; do tests+=("$file"); done < <(
+            find lld/test/ELF -maxdepth 1 -type f -name 'ia16-*' -print | sort
+          )
+          while IFS= read -r file; do tests+=("$file"); done < <(
+            find llvm/test/tools/llvm-readobj -maxdepth 1 -type f -name 'ia16-*' -print | sort
+          )
+          "$BUILD_DIR/bin/llvm-lit" -sv "${tests[@]}" \
+            2>&1 | tee ia16-56-broad-lit.log
+
+      - name: Run one-million-case segmented memory property model
+        id: property
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 llvm/utils/ia16/validate-segmented-memmove.py --cases 1000000 \
+            2>&1 | tee ia16-56-segmented-property.log
+
+      - name: Run 150-cell CPU/model/optimization development matrix
+        id: matrix
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cp ia16-tests/matrix-smoke.c "$MATRIX_DIR/matrix-smoke.c"
+          : > ia16-56-development-matrix.tsv
+          printf 'cpu\tmodel\topt\tobject_bytes\tsha256\n' >> ia16-56-development-matrix.tsv
+          cells=0
+          for cpu in 8086 80186 80286 80386 80486; do
+            for model in tiny small medium compact large; do
+              for opt in O0 O1 O2 O3 Os Oz; do
+                stem="$MATRIX_DIR/${cpu}-${model}-${opt}"
+                "$BUILD_DIR/bin/clang" \
+                  -target ia16-none-elf -mcpu="$cpu" -mmemory-model="$model" \
+                  -"$opt" -ffreestanding -fno-builtin -S \
+                  "$MATRIX_DIR/matrix-smoke.c" -o "${stem}.s" \
+                  > "${stem}.clang.log" 2>&1
+                "$BUILD_DIR/bin/llvm-mc" \
+                  -triple ia16-none-elf -mcpu="$cpu" -filetype=obj \
+                  "${stem}.s" -o "${stem}.o" \
+                  > "${stem}.mc.log" 2>&1
+                "$BUILD_DIR/bin/llvm-objdump" -dr "${stem}.o" > "${stem}.objdump"
+                "$BUILD_DIR/bin/llvm-readobj" --file-headers --relocations \
+                  "${stem}.o" > "${stem}.readobj"
+                bytes="$(stat -c %s "${stem}.o")"
+                digest="$(sha256sum "${stem}.o" | awk '{print $1}')"
+                printf '%s\t%s\t%s\t%s\t%s\n' \
+                  "$cpu" "$model" "$opt" "$bytes" "$digest" \
+                  >> ia16-56-development-matrix.tsv
+                cells=$((cells + 1))
+              done
+            done
+          done
+          test "$cells" -eq 150
+          test "$(($(wc -l < ia16-56-development-matrix.tsv) - 1))" -eq 150
+
+      - name: Write and publish broad-validation result
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          CONTRACTS: ${{ steps.contracts.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          LIT: ${{ steps.lit.outcome }}
+          PROPERTY: ${{ steps.property.outcome }}
+          MATRIX: ${{ steps.matrix.outcome }}
+        run: |
+          set -euxo pipefail
+          {
+            printf 'source_branch=%s\n' "$SOURCE_BRANCH"
+            printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'identity=%s\n' "$IDENTITY"
+            printf 'contracts=%s\n' "$CONTRACTS"
+            printf 'configure=%s\n' "$CONFIGURE"
+            printf 'build=%s\n' "$BUILD"
+            printf 'lit=%s\n' "$LIT"
+            printf 'property=%s\n' "$PROPERTY"
+            printf 'matrix=%s\n' "$MATRIX"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            for log in ia16-56-broad-build.log ia16-56-broad-lit.log \
+                       ia16-56-segmented-property.log; do
+              if [ -f "$log" ]; then
+                printf '\n[%s first diagnostics]\n' "$log"
+                grep -nE 'FAILED:|FAIL:|Failed Tests|(^|[[:space:]])(fatal )?error:|ninja: (error|build stopped)|No space left on device|Killed|Traceback' \
+                  "$log" | head -n 180 || true
+              fi
+            done
+          } > ia16-56-broad-status.txt
+          cat ia16-56-broad-status.txt
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$DIAGNOSTIC_BRANCH"
+          mkdir -p diagnostics/ia16
+          cp ia16-56-broad-status.txt diagnostics/ia16/branch56-broad-status.txt
+          git add diagnostics/ia16/branch56-broad-status.txt
+          git commit -m "ci(ia16): record branch-56 broad result $GITHUB_RUN_ID" || true
+          git push --force origin "HEAD:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Publish broad-success alias
+        if: >-
+          steps.identity.outcome == 'success' &&
+          steps.contracts.outcome == 'success' &&
+          steps.configure.outcome == 'success' &&
+          steps.build.outcome == 'success' &&
+          steps.lit.outcome == 'success' &&
+          steps.property.outcome == 'success' &&
+          steps.matrix.outcome == 'success'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git push --force origin "$SOURCE_BRANCH:refs/heads/$SUCCESS_BRANCH"
+
+      - name: Upload exact-source evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch56-broad-${{ github.run_id }}
+          path: |
+            ia16-56-source.txt
+            ia16-56-broad-status.txt
+            ia16-56-codemod-tests.log
+            ia16-56-utils-tests.log
+            ia16-56-acceptance-tests.log
+            ia16-56-broad-configure.log
+            ia16-56-broad-build.log
+            ia16-56-broad-lit.log
+            ia16-56-segmented-property.log
+            ia16-56-development-matrix.tsv
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce broad validation gate
+        if: always()
+        shell: bash
+        env:
+          IDENTITY: ${{ steps.identity.outcome }}
+          CONTRACTS: ${{ steps.contracts.outcome }}
+          CONFIGURE: ${{ steps.configure.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          LIT: ${{ steps.lit.outcome }}
+          PROPERTY: ${{ steps.property.outcome }}
+          MATRIX: ${{ steps.matrix.outcome }}
+        run: |
+          set -euxo pipefail
+          test "$IDENTITY" = success
+          test "$CONTRACTS" = success
+          test "$CONFIGURE" = success
+          test "$BUILD" = success
+          test "$LIT" = success
+          test "$PROPERTY" = success
+          test "$MATRIX" = success
+
+      - name: Clean build volumes
+        if: always()
+        shell: bash
+        run: rm -rf "$BUILD_DIR" "$MATRIX_DIR"
