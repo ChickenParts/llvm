@@ -1,0 +1,225 @@
+name: IA-16 make OMF and retro CPU switches explicit
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-58-explicit-omf-switches
+    paths:
+      - '.github/workflows/ia16-fix-58-explicit-omf-switches.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out exact branch 57
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-57
+          fetch-depth: 3
+          show-progress: false
+
+      - name: Apply explicit switch coverage
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 1ab52aabf83d1c2a98897e2d011c500070868adc
+          test -z "$(git status --porcelain=v1)"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          replacements = {
+              Path('llvm/lib/MC/MCContext.cpp'): (
+                  '''  case MCContext::IsDXContainer:\n    break;\n  case MCContext::IsSPIRV:\n    return new (Name, *this) MCSymbol(Name, IsTemporary);\n''',
+                  '''  case MCContext::IsDXContainer:\n  case MCContext::IsOMF:\n    // OMF symbol properties are maintained by the streamer and object writer;\n    // no format-specific MCSymbol subclass is required.\n    break;\n  case MCContext::IsSPIRV:\n    return new (Name, *this) MCSymbol(Name, IsTemporary);\n''',
+              ),
+              Path('llvm/lib/MC/MCObjectFileInfo.cpp'): (
+                  '''  case Triple::XCOFF:\n  case Triple::DXContainer:\n  case Triple::UnknownObjectFormat:\n''',
+                  '''  case Triple::XCOFF:\n  case Triple::DXContainer:\n  case Triple::OMF:\n  case Triple::UnknownObjectFormat:\n''',
+              ),
+              Path('llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp'): (
+                  '''          EMachine == ELF::EM_IA16 ? ELF::EM_386 : EMachine,\n''',
+                  '''          EMachine == ELF::EM_IA16\n              ? static_cast<uint16_t>(ELF::EM_386)\n              : EMachine,\n''',
+              ),
+          }
+          for path, (old, new) in replacements.items():
+              text = path.read_text(encoding='utf-8')
+              if text.count(old) != 1:
+                  raise SystemExit(
+                      f'{path}: expected one replacement anchor, found {text.count(old)}'
+                  )
+              path.write_text(text.replace(old, new), encoding='utf-8')
+
+          path = Path('clang/lib/Basic/Targets/X86.cpp')
+          text = path.read_text(encoding='utf-8')
+          old = '''  switch (CPU) {\n  case CK_None:\n    break;\n  case CK_i386:\n'''
+          new = '''  switch (CPU) {\n  case CK_8086:\n  case CK_80186:\n  case CK_80286:\n  case CK_V20:\n  case CK_V30:\n  case CK_None:\n    break;\n  case CK_i386:\n'''
+          if text.count(old) != 1:
+              raise SystemExit(
+                  f'{path}: expected one target-define switch anchor, found {text.count(old)}'
+              )
+          text = text.replace(old, new)
+          old = '''  switch (CPU) {\n    // i386\n    case CK_i386:\n'''
+          new = '''  switch (CPU) {\n    // The pre-386 IA-16 floors have no architectural cache-line contract.\n    case CK_8086:\n    case CK_80186:\n    case CK_80286:\n    case CK_V20:\n    case CK_V30:\n    case CK_None:\n      return std::nullopt;\n\n    // i386\n    case CK_i386:\n'''
+          if text.count(old) != 1:
+              raise SystemExit(
+                  f'{path}: expected one cache-line switch anchor, found {text.count(old)}'
+              )
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          PY
+
+          cat > llvm/utils/ia16/tests/test_omf_switch_coverage.py <<'PY'
+          #!/usr/bin/env python3
+          """Source contracts for OMF and pre-386 enum coverage."""
+          from __future__ import annotations
+
+          import unittest
+          from pathlib import Path
+
+          ROOT = Path(__file__).resolve().parents[4]
+
+
+          class OMFSwitchCoverageTests(unittest.TestCase):
+              def read(self, relative: str) -> str:
+                  return (ROOT / relative).read_text(encoding="utf-8")
+
+              def test_omf_mc_context_uses_generic_symbol_representation(self) -> None:
+                  text = self.read("llvm/lib/MC/MCContext.cpp")
+                  self.assertIn("case MCContext::IsOMF:", text)
+                  self.assertIn("no format-specific MCSymbol subclass is required", text)
+
+              def test_omf_dwarf_comdat_path_is_explicitly_unsupported(self) -> None:
+                  text = self.read("llvm/lib/MC/MCObjectFileInfo.cpp")
+                  marker = "Cannot get DWARF comdat section for this object file"
+                  window = text[text.index("case Triple::OMF:") :]
+                  self.assertIn(marker, window[:500])
+
+              def test_ia16_elf_machine_identity_has_an_explicit_width(self) -> None:
+                  text = self.read(
+                      "llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp"
+                  )
+                  self.assertIn("static_cast<uint16_t>(ELF::EM_386)", text)
+
+              def test_shared_x86_switches_cover_every_pre386_ia16_cpu(self) -> None:
+                  text = self.read("clang/lib/Basic/Targets/X86.cpp")
+                  for cpu in ("CK_8086", "CK_80186", "CK_80286", "CK_V20", "CK_V30"):
+                      self.assertGreaterEqual(text.count(f"case {cpu}:"), 2, cpu)
+                  self.assertIn(
+                      "The pre-386 IA-16 floors have no architectural cache-line contract",
+                      text,
+                  )
+
+
+          if __name__ == "__main__":
+              unittest.main()
+          PY
+
+          diff -u \
+            <(printf '%s\n' \
+              clang/lib/Basic/Targets/X86.cpp \
+              llvm/lib/MC/MCContext.cpp \
+              llvm/lib/MC/MCObjectFileInfo.cpp \
+              llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+              llvm/utils/ia16/tests/test_omf_switch_coverage.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          git diff --check
+
+      - name: Run IA-16 source-contract tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m py_compile llvm/utils/ia16/tests/test_omf_switch_coverage.py
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' \
+            -v 2>&1 | tee "$RUNNER_TEMP/ia16-58-python-tests.log"
+          git diff --check
+
+      - name: Reclaim hosted-runner disk
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+
+      - name: Compile all affected libraries and reject old warnings
+        shell: bash
+        run: |
+          set -o pipefail
+          build="$RUNNER_TEMP/build-ia16-58"
+          cmake -S llvm -B "$build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee "$RUNNER_TEMP/ia16-58-configure.log"
+          cmake --build "$build" --parallel 4 --target \
+            LLVMMC LLVMX86Desc clangBasic \
+            2>&1 | tee "$RUNNER_TEMP/ia16-58-build.log"
+
+          if grep -E \
+              'IsOMF.*not handled|OMF.*not handled|CK_(8086|80186|80286|V20|V30).*not handled|enumerated and non-enumerated type in conditional expression' \
+              "$RUNNER_TEMP/ia16-58-build.log"; then
+            echo 'an IA-16/OMF switch warning remains' >&2
+            exit 1
+          fi
+          test -f "$build/lib/libLLVMMC.a"
+          test -f "$build/lib/libLLVMX86Desc.a"
+          test -f "$build/lib/libclangBasic.a"
+          git diff --check
+
+      - name: Commit branch 58
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 1ab52aabf83d1c2a98897e2d011c500070868adc
+          diff -u \
+            <(printf '%s\n' \
+              clang/lib/Basic/Targets/X86.cpp \
+              llvm/lib/MC/MCContext.cpp \
+              llvm/lib/MC/MCObjectFileInfo.cpp \
+              llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+              llvm/utils/ia16/tests/test_omf_switch_coverage.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            clang/lib/Basic/Targets/X86.cpp \
+            llvm/lib/MC/MCContext.cpp \
+            llvm/lib/MC/MCObjectFileInfo.cpp \
+            llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+            llvm/utils/ia16/tests/test_omf_switch_coverage.py
+          git diff --cached --check
+          git commit -m 'fix(ia16): make OMF and retro CPU switches explicit [skip ci]'
+          git push origin HEAD:refs/heads/feature/ia16-dogfood-unblock-58
+
+      - name: Upload branch-58 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch58-warning-cleanup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ia16-58-python-tests.log
+            ${{ runner.temp }}/ia16-58-configure.log
+            ${{ runner.temp }}/ia16-58-build.log
+          if-no-files-found: ignore
+          retention-days: 14
