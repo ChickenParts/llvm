@@ -1,0 +1,220 @@
+name: IA-16 close OMF enum coverage warnings
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-58-omf-enum-coverage
+    paths:
+      - '.github/workflows/ia16-fix-58-omf-enum-coverage.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-fix-58-omf-enum-coverage
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out automation payload
+        uses: actions/checkout@v4
+        with:
+          path: automation
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Check out exact branch 57
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-57
+          path: target
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exhaustive OMF cases and warning fix
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = 1ab52aabf83d1c2a98897e2d011c500070868adc
+          test "$(git rev-parse HEAD^)" = 7a31deceff618ff13ea67a4d3bc5807a17b96fef
+          test -z "$(git status --porcelain=v1)"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path: str, old: str, new: str) -> None:
+              p = Path(path)
+              text = p.read_text(encoding='utf-8')
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f'{path}: expected one patch anchor, found {count}')
+              p.write_text(text.replace(old, new, 1), encoding='utf-8')
+
+          replace_once(
+              'llvm/lib/MC/MCContext.cpp',
+              '  case MCContext::IsDXContainer:\n'
+              '    break;\n'
+              '  case MCContext::IsSPIRV:\n'
+              '    return new (Name, *this) MCSymbol(Name, IsTemporary);\n',
+              '  case MCContext::IsDXContainer:\n'
+              '    break;\n'
+              '  case MCContext::IsOMF:\n'
+              '  case MCContext::IsSPIRV:\n'
+              '    return new (Name, *this) MCSymbol(Name, IsTemporary);\n',
+          )
+
+          replace_once(
+              'llvm/lib/MC/MCObjectFileInfo.cpp',
+              '  case Triple::XCOFF:\n'
+              '  case Triple::DXContainer:\n'
+              '  case Triple::UnknownObjectFormat:\n',
+              '  case Triple::XCOFF:\n'
+              '  case Triple::DXContainer:\n'
+              '  case Triple::OMF:\n'
+              '  case Triple::UnknownObjectFormat:\n',
+          )
+
+          replace_once(
+              'llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp',
+              '          EMachine == ELF::EM_IA16 ? ELF::EM_386 : EMachine,\n',
+              '          EMachine == ELF::EM_IA16\n'
+              '              ? static_cast<uint16_t>(ELF::EM_386)\n'
+              '              : EMachine,\n',
+          )
+          PY
+
+          cat > llvm/utils/ia16/tests/test_omf_enum_coverage.py <<'PY'
+          #!/usr/bin/env python3
+          """Source contracts for OMF enum coverage in the shared MC layer."""
+          from __future__ import annotations
+
+          import unittest
+          from pathlib import Path
+
+          ROOT = Path(__file__).resolve().parents[4]
+
+
+          class OMFEnumCoverageTests(unittest.TestCase):
+              def test_omf_symbols_use_the_generic_mc_symbol_explicitly(self) -> None:
+                  text = (ROOT / 'llvm/lib/MC/MCContext.cpp').read_text(encoding='utf-8')
+                  self.assertIn(
+                      '  case MCContext::IsOMF:\n'
+                      '  case MCContext::IsSPIRV:\n'
+                      '    return new (Name, *this) MCSymbol(Name, IsTemporary);',
+                      text,
+                  )
+
+              def test_dwarf_comdat_rejects_omf_explicitly(self) -> None:
+                  text = (ROOT / 'llvm/lib/MC/MCObjectFileInfo.cpp').read_text(
+                      encoding='utf-8'
+                  )
+                  self.assertIn(
+                      '  case Triple::DXContainer:\n'
+                      '  case Triple::OMF:\n'
+                      '  case Triple::UnknownObjectFormat:',
+                      text,
+                  )
+
+              def test_private_ia16_selector_is_cast_to_elf_machine_width(self) -> None:
+                  text = (
+                      ROOT
+                      / 'llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp'
+                  ).read_text(encoding='utf-8')
+                  self.assertIn(
+                      '? static_cast<uint16_t>(ELF::EM_386)',
+                      text,
+                  )
+
+
+          if __name__ == '__main__':
+              unittest.main()
+          PY
+
+          git diff --check
+          diff -u \
+            <(printf '%s\n' \
+              llvm/lib/MC/MCContext.cpp \
+              llvm/lib/MC/MCObjectFileInfo.cpp \
+              llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+              llvm/utils/ia16/tests/test_omf_enum_coverage.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+
+      - name: Run IA-16 source and harness tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          python3 -m py_compile llvm/utils/ia16/tests/test_omf_enum_coverage.py
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' \
+            -v 2>&1 | tee ia16-58-python-tests.log
+          git diff --check
+
+      - name: Build MC and X86 descriptor libraries without the known warnings
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          rm -rf build-ia16-58
+          cmake -S llvm -B build-ia16-58 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-58-configure.log
+          cmake --build build-ia16-58 --parallel 4 \
+            --target LLVMMC LLVMX86Desc \
+            2>&1 | tee ia16-58-build.log
+          test -f build-ia16-58/lib/libLLVMMC.a
+          test -f build-ia16-58/lib/libLLVMX86Desc.a
+          if grep -E \
+              'MCContext\.cpp:.*warning: enumeration value.*IsOMF|MCObjectFileInfo\.cpp:.*warning: enumeration value.*OMF|X86ELFObjectWriter\.cpp:.*warning: enumerated and non-enumerated' \
+              ia16-58-build.log; then
+            echo 'known IA-16/OMF warnings remain' >&2
+            exit 1
+          fi
+
+      - name: Commit validated branch 58
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = 1ab52aabf83d1c2a98897e2d011c500070868adc
+          test -z "$(git diff --name-only)"
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            llvm/lib/MC/MCContext.cpp \
+            llvm/lib/MC/MCObjectFileInfo.cpp \
+            llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+            llvm/utils/ia16/tests/test_omf_enum_coverage.py
+          git commit -m 'fix(ia16): make OMF MC enum handling exhaustive [skip ci]'
+          git push origin HEAD:refs/heads/feature/ia16-dogfood-unblock-58
+
+      - name: Upload focused validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch58-${{ github.run_id }}
+          path: |
+            target/ia16-58-python-tests.log
+            target/ia16-58-configure.log
+            target/ia16-58-build.log
+          if-no-files-found: ignore
+          retention-days: 14
