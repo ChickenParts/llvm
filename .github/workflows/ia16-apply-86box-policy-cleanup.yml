@@ -1,0 +1,173 @@
+name: IA-16 apply 86Box release-policy cleanup
+
+on:
+  push:
+    branches:
+      - automation/ia16-apply-86box-policy-cleanup
+    paths:
+      - '.github/workflows/ia16-apply-86box-policy-cleanup.yml'
+      - '.github/ia16-patches/ia16-56/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply-and-validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out automation payload
+        uses: actions/checkout@v4
+        with:
+          path: automation
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Check out exact branch 55
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-55
+          path: target
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exact reviewed patch
+        shell: bash
+        run: |
+          set -euxo pipefail
+          expected_head=c1d1258042c4370b8724ae8e5d97ee034957a1cc
+          cd target
+          test "$(git rev-parse HEAD)" = "$expected_head"
+          test -z "$(git status --porcelain=v1)"
+
+          cat ../automation/.github/ia16-patches/ia16-56/part-*.b64 \
+            | base64 --decode \
+            | gzip --decompress \
+            > /tmp/ia16-56.patch
+          printf '%s  %s\n' \
+            d15ccad756ed7d6709f3702dc30a0f8d86f93dc6297889a047505f4ba36a18d7 \
+            /tmp/ia16-56.patch \
+            | sha256sum --check --strict
+
+          git apply --check /tmp/ia16-56.patch
+          git apply --index /tmp/ia16-56.patch
+
+          while read -r expected path; do
+            test "$(git hash-object "$path")" = "$expected"
+            git rm -- "$path"
+          done <<'DELETIONS'
+          3f223231ff0d4dbf1a24ea02ad33bfa1d3641ee4 ia16-completion-audit.txt
+          0077cf2096aec06af56930ce010fb32b71c4209a ia16-focused-audit.txt
+          36fad9b6b95e05d50c3bffa8ce37e6cf2ffa75ef ia16-matrix-status.txt
+          65a8a347a0b1f6470825f9b9b136411ad889fb37 ia16-patch-context.txt
+          DELETIONS
+
+          while read -r expected path; do
+            test "$(git hash-object "$path")" = "$expected"
+          done <<'POSTIMAGES'
+          954ce7309502d8abfb7b125b18c41c886b27ab28 .gitignore
+          899c50942bf3bb89349bfe8ef5f2bda337fecf34 README.md
+          5af531721c61886db9102901593bf4fdbbda285f docs/ia16-open-questions.md
+          8394e570498a465919896da1af4ac934cb37711f llvm/docs/IA16AcceptancePrompt.md
+          d5d4413763841201eff024a1e903b1546a3d9501 llvm/docs/IA16AcceptanceTesting.md
+          c7ecefe9bff52bdc857a0720e6ff012ee0d472c0 llvm/docs/IA16CurrentStatus.md
+          de93667daf1f8acba9a426d796255fcd37bbc542 llvm/docs/IA16FarCallLowering.md
+          90a3643767b31819eeba6d0202d01a87bf1bf001 llvm/docs/IA16ReleaseAcceptance.md
+          327f2800a01411371bc0c0e28aae54ee1ceb6567 llvm/docs/IA16ReleaseBlockerStatus.md
+          1f5ec9c477d5a3f0ece082769619b395aed7e70c llvm/docs/IA16RepositoryCleanup.md
+          881368b43db284353d72bc1bf4f3b568941b2d23 llvm/lib/Target/X86/MCTargetDesc/X86MCCodeEmitter.cpp
+          f7fc2e4b3482ab96bfdfbcd4b77b64ad9fe7ea16 llvm/utils/ia16/run-acceptance.py
+          b7a780786521c86197c5684b86cdb080fb7e9903 llvm/utils/ia16/tests/test_mc_code_emitter_sources.py
+          f1c369b773629c2ce006ab8291a8d206d29a8d94 llvm/utils/ia16/tests/test_run_acceptance.py
+          POSTIMAGES
+
+          diff -u \
+            <(cat <<'EXPECTED' | sort
+          .gitignore
+          README.md
+          docs/ia16-open-questions.md
+          ia16-completion-audit.txt
+          ia16-focused-audit.txt
+          ia16-matrix-status.txt
+          ia16-patch-context.txt
+          llvm/docs/IA16AcceptancePrompt.md
+          llvm/docs/IA16AcceptanceTesting.md
+          llvm/docs/IA16CurrentStatus.md
+          llvm/docs/IA16FarCallLowering.md
+          llvm/docs/IA16ReleaseAcceptance.md
+          llvm/docs/IA16ReleaseBlockerStatus.md
+          llvm/docs/IA16RepositoryCleanup.md
+          llvm/lib/Target/X86/MCTargetDesc/X86MCCodeEmitter.cpp
+          llvm/utils/ia16/run-acceptance.py
+          llvm/utils/ia16/tests/test_mc_code_emitter_sources.py
+          llvm/utils/ia16/tests/test_run_acceptance.py
+          EXPECTED
+            ) \
+            <(git diff --cached --name-only | sort)
+
+          test "$(git ls-files -s llvm/utils/ia16/run-acceptance.py | awk '{print $1}')" = 100755
+          git diff --cached --check
+
+      - name: Run IA-16 harness unit and source-contract tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          python3 -m py_compile \
+            llvm/utils/ia16/run-acceptance.py \
+            llvm/utils/ia16/tests/test_run_acceptance.py \
+            llvm/utils/ia16/tests/test_mc_code_emitter_sources.py
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' \
+            -v 2>&1 | tee ia16-56-python-tests.log
+          git diff --cached --check
+
+      - name: Compile the repaired X86 MC descriptor library
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          cmake -S llvm -B build-ia16-56 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-56-configure.log
+          cmake --build build-ia16-56 --parallel 4 --target LLVMX86Desc \
+            2>&1 | tee ia16-56-x86desc-build.log
+          test -f build-ia16-56/lib/libLLVMX86Desc.a
+
+      - name: Commit validated branch 56
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = c1d1258042c4370b8724ae8e5d97ee034957a1cc
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(ia16): make 86Box the full-system release gate [skip ci]'
+          git push origin HEAD:refs/heads/feature/ia16-dogfood-unblock-56
+
+      - name: Upload focused validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch56-${{ github.run_id }}
+          path: |
+            target/ia16-56-python-tests.log
+            target/ia16-56-configure.log
+            target/ia16-56-x86desc-build.log
+          if-no-files-found: ignore
+          retention-days: 14
