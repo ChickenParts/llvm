@@ -1,0 +1,272 @@
+name: IA-16 close remaining OMF object-format switches
+
+on:
+  push:
+    branches:
+      - automation/ia16-fix-59-object-format-switches
+    paths:
+      - '.github/workflows/ia16-fix-59-object-format-switches.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-fix-59-object-format-switches
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out automation payload
+        uses: actions/checkout@v4
+        with:
+          path: automation
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Wait for and verify branch 58
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd automation
+          found=0
+          for attempt in $(seq 1 120); do
+            if git fetch --no-tags --depth=2 origin \
+                +refs/heads/feature/ia16-dogfood-unblock-58:refs/remotes/origin/feature/ia16-dogfood-unblock-58; then
+              found=1
+              break
+            fi
+            sleep 10
+          done
+          test "$found" -eq 1
+
+          head=$(git rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-58)
+          parent=$(git rev-parse "$head^")
+          test "$parent" = 1ab52aabf83d1c2a98897e2d011c500070868adc
+          diff -u \
+            <(printf '%s\n' \
+              llvm/lib/MC/MCContext.cpp \
+              llvm/lib/MC/MCObjectFileInfo.cpp \
+              llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+              llvm/utils/ia16/tests/test_omf_enum_coverage.py | sort) \
+            <(git diff --name-only "$parent" "$head" | sort)
+          git diff --check "$parent" "$head"
+          printf '%s\n' "$head" > "$RUNNER_TEMP/ia16-58-base-sha"
+          git worktree add --detach ../target "$head"
+
+      - name: Apply exhaustive object-format cases
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/ia16-58-base-sha")"
+          test -z "$(git status --porcelain=v1)"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path: str, old: str, new: str) -> None:
+              source = Path(path)
+              text = source.read_text(encoding='utf-8')
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f'{path}: expected one patch anchor, found {count}')
+              source.write_text(text.replace(old, new, 1), encoding='utf-8')
+
+          replace_once(
+              'clang/lib/CodeGen/BackendUtil.cpp',
+              '  case Triple::Wasm:\n'
+              '  case Triple::DXContainer:\n',
+              '  case Triple::Wasm:\n'
+              '  case Triple::OMF:\n'
+              '  case Triple::DXContainer:\n',
+          )
+          replace_once(
+              'clang/lib/CodeGen/CodeGenModule.cpp',
+              '  case llvm::Triple::DXContainer:\n'
+              '  case llvm::Triple::GOFF:\n',
+              '  case llvm::Triple::DXContainer:\n'
+              '  case llvm::Triple::OMF:\n'
+              '  case llvm::Triple::GOFF:\n',
+          )
+          replace_once(
+              'clang/lib/CodeGen/CGObjCMac.cpp',
+              '  case llvm::Triple::Wasm:\n'
+              '  case llvm::Triple::GOFF:\n',
+              '  case llvm::Triple::Wasm:\n'
+              '  case llvm::Triple::OMF:\n'
+              '  case llvm::Triple::GOFF:\n',
+          )
+          replace_once(
+              'llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp',
+              '  case Triple::Wasm:\n'
+              '  case Triple::GOFF:\n',
+              '  case Triple::Wasm:\n'
+              '  case Triple::OMF:\n'
+              '  case Triple::GOFF:\n',
+          )
+          replace_once(
+              'llvm/lib/Target/ARM/AsmParser/ARMAsmParser.cpp',
+              '  case MCContext::IsGOFF:\n'
+              '  case MCContext::IsSPIRV:\n',
+              '  case MCContext::IsGOFF:\n'
+              '  case MCContext::IsOMF:\n'
+              '  case MCContext::IsSPIRV:\n',
+          )
+          replace_once(
+              'lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationClient.cpp',
+              '        case llvm::Triple::GOFF:\n'
+              '        case llvm::Triple::SPIRV:\n',
+              '        case llvm::Triple::GOFF:\n'
+              '        case llvm::Triple::OMF:\n'
+              '        case llvm::Triple::SPIRV:\n',
+          )
+          PY
+
+          cat > llvm/utils/ia16/tests/test_object_format_switch_coverage.py <<'PY'
+          #!/usr/bin/env python3
+          """Require explicit OMF handling in shared object-format switches."""
+          from __future__ import annotations
+
+          import unittest
+          from pathlib import Path
+
+          ROOT = Path(__file__).resolve().parents[4]
+
+          EXPECTED = {
+              'clang/lib/CodeGen/BackendUtil.cpp':
+                  '  case Triple::Wasm:\n  case Triple::OMF:\n  case Triple::DXContainer:',
+              'clang/lib/CodeGen/CodeGenModule.cpp':
+                  '  case llvm::Triple::DXContainer:\n  case llvm::Triple::OMF:\n  case llvm::Triple::GOFF:',
+              'clang/lib/CodeGen/CGObjCMac.cpp':
+                  '  case llvm::Triple::Wasm:\n  case llvm::Triple::OMF:\n  case llvm::Triple::GOFF:',
+              'llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp':
+                  '  case Triple::Wasm:\n  case Triple::OMF:\n  case Triple::GOFF:',
+              'llvm/lib/Target/ARM/AsmParser/ARMAsmParser.cpp':
+                  '  case MCContext::IsGOFF:\n  case MCContext::IsOMF:\n  case MCContext::IsSPIRV:',
+              'lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationClient.cpp':
+                  '        case llvm::Triple::GOFF:\n        case llvm::Triple::OMF:\n        case llvm::Triple::SPIRV:',
+          }
+
+
+          class ObjectFormatSwitchCoverageTests(unittest.TestCase):
+              def test_omf_is_handled_explicitly(self) -> None:
+                  for relative, snippet in EXPECTED.items():
+                      with self.subTest(path=relative):
+                          text = (ROOT / relative).read_text(encoding='utf-8')
+                          self.assertIn(snippet, text)
+
+
+          if __name__ == '__main__':
+              unittest.main()
+          PY
+
+          diff -u \
+            <(printf '%s\n' \
+              clang/lib/CodeGen/BackendUtil.cpp \
+              clang/lib/CodeGen/CGObjCMac.cpp \
+              clang/lib/CodeGen/CodeGenModule.cpp \
+              lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationClient.cpp \
+              llvm/lib/Target/ARM/AsmParser/ARMAsmParser.cpp \
+              llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp \
+              llvm/utils/ia16/tests/test_object_format_switch_coverage.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          git diff --check
+
+      - name: Run IA-16 source and harness tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          python3 -m py_compile \
+            llvm/utils/ia16/tests/test_object_format_switch_coverage.py
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' \
+            -v 2>&1 | tee "$RUNNER_TEMP/ia16-59-python-tests.log"
+          git diff --check
+
+      - name: Build all release-relevant modified libraries
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          rm -rf "$RUNNER_TEMP/ia16-59-build"
+          cmake -S llvm -B "$RUNNER_TEMP/ia16-59-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD='X86;ARM' \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee "$RUNNER_TEMP/ia16-59-configure.log"
+          cmake --build "$RUNNER_TEMP/ia16-59-build" --parallel 4 \
+            --target clangCodeGen LLVMInstrumentation LLVMARMAsmParser \
+            2>&1 | tee "$RUNNER_TEMP/ia16-59-build.log"
+          test -f "$RUNNER_TEMP/ia16-59-build/lib/libLLVMInstrumentation.a"
+          test -f "$RUNNER_TEMP/ia16-59-build/lib/libLLVMARMAsmParser.a"
+          test -f "$RUNNER_TEMP/ia16-59-build/lib/libclangCodeGen.a"
+          if grep -E \
+              '(BackendUtil|CodeGenModule|CGObjCMac|AddressSanitizer|ARMAsmParser)\.cpp:.*warning: enumeration value.*OMF' \
+              "$RUNNER_TEMP/ia16-59-build.log"; then
+            echo 'an OMF object-format switch remains non-exhaustive' >&2
+            exit 1
+          fi
+
+      - name: Commit validated branch 59
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          base=$(cat "$RUNNER_TEMP/ia16-58-base-sha")
+          test "$(git rev-parse HEAD)" = "$base"
+          git -C ../automation fetch --no-tags --depth=1 origin \
+            +refs/heads/feature/ia16-dogfood-unblock-58:refs/remotes/origin/feature/ia16-dogfood-unblock-58
+          test "$(git -C ../automation rev-parse refs/remotes/origin/feature/ia16-dogfood-unblock-58)" = "$base"
+          diff -u \
+            <(printf '%s\n' \
+              clang/lib/CodeGen/BackendUtil.cpp \
+              clang/lib/CodeGen/CGObjCMac.cpp \
+              clang/lib/CodeGen/CodeGenModule.cpp \
+              lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationClient.cpp \
+              llvm/lib/Target/ARM/AsmParser/ARMAsmParser.cpp \
+              llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp \
+              llvm/utils/ia16/tests/test_object_format_switch_coverage.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add \
+            clang/lib/CodeGen/BackendUtil.cpp \
+            clang/lib/CodeGen/CGObjCMac.cpp \
+            clang/lib/CodeGen/CodeGenModule.cpp \
+            lldb/source/Plugins/Process/gdb-remote/GDBRemoteCommunicationClient.cpp \
+            llvm/lib/Target/ARM/AsmParser/ARMAsmParser.cpp \
+            llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp \
+            llvm/utils/ia16/tests/test_object_format_switch_coverage.py
+          git commit -m 'fix(ia16): make shared object-format switches OMF-aware [skip ci]'
+          git push origin HEAD:refs/heads/feature/ia16-dogfood-unblock-59
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch59-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ia16-58-base-sha
+            ${{ runner.temp }}/ia16-59-python-tests.log
+            ${{ runner.temp }}/ia16-59-configure.log
+            ${{ runner.temp }}/ia16-59-build.log
+          if-no-files-found: ignore
+          retention-days: 14
