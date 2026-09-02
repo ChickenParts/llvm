@@ -58,7 +58,9 @@ X86ELFObjectWriter::X86ELFObjectWriter(bool IsELF64, uint8_t OSABI,
           // GNU IA-16 ELF uses the ordinary EM_386 identity. Keep the private
           // selector internal to LLVM so existing target registration does not
           // accidentally change ordinary i386 behavior.
-          EMachine == ELF::EM_IA16 ? ELF::EM_386 : EMachine,
+          EMachine == ELF::EM_IA16
+              ? static_cast<uint16_t>(ELF::EM_386)
+              : EMachine,
           // i386, IAMCU, and IA-16 use Rel instead of RelA.
           /*HasRelocationAddend*/
           (EMachine != ELF::EM_386) && (EMachine != ELF::EM_IAMCU) &&
