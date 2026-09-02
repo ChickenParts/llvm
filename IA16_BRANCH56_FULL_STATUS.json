@@ -1,0 +1,107 @@
+{
+  "acceptance_counts": null,
+  "acceptance_manifest_path": null,
+  "acceptance_scope": null,
+  "acceptance_status": null,
+  "artifact_download_returncode": 1,
+  "first_required_failure": null,
+  "generated_at_utc": "2026-09-02T11:38:09.979692+00:00",
+  "schema": 1,
+  "selected_log": null,
+  "target_workflow_run": {
+    "conclusion": "failure",
+    "createdAt": "2026-09-02T11:34:30Z",
+    "databaseId": 33625308291,
+    "headBranch": "automation/ia16-hosted-validate-56-20260902",
+    "headSha": "978bda5dda068124a6b5fa238674b78f63ae273c",
+    "jobs": [
+      {
+        "completedAt": "2026-09-02T11:35:36Z",
+        "conclusion": "failure",
+        "databaseId": 100231543509,
+        "name": "validate",
+        "startedAt": "2026-09-02T11:34:33Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-09-02T11:34:35Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-09-02T11:34:34Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:27Z",
+            "conclusion": "success",
+            "name": "Check out exact branch-56 candidate",
+            "number": 2,
+            "startedAt": "2026-09-02T11:34:35Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:29Z",
+            "conclusion": "success",
+            "name": "Verify immutable checkout",
+            "number": 3,
+            "startedAt": "2026-09-02T11:35:27Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:31Z",
+            "conclusion": "success",
+            "name": "Run acceptance-harness self-tests",
+            "number": 4,
+            "startedAt": "2026-09-02T11:35:29Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:33Z",
+            "conclusion": "failure",
+            "name": "Run cold assertions build and focused acceptance suite",
+            "number": 5,
+            "startedAt": "2026-09-02T11:35:31Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:34Z",
+            "conclusion": "failure",
+            "name": "Verify checkout remains unchanged",
+            "number": 6,
+            "startedAt": "2026-09-02T11:35:33Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:34Z",
+            "conclusion": "failure",
+            "name": "Upload validation evidence",
+            "number": 7,
+            "startedAt": "2026-09-02T11:35:34Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:34Z",
+            "conclusion": "success",
+            "name": "Post Check out exact branch-56 candidate",
+            "number": 14,
+            "startedAt": "2026-09-02T11:35:34Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-09-02T11:35:35Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 15,
+            "startedAt": "2026-09-02T11:35:34Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/ChickenParts/llvm/actions/runs/33625308291/job/100231543509"
+      }
+    ],
+    "status": "completed",
+    "updatedAt": "2026-09-02T11:35:37Z",
+    "url": "https://github.com/ChickenParts/llvm/actions/runs/33625308291"
+  },
+  "watch_returncode": 1
+}
