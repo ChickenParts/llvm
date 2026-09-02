@@ -1,32 +1,53 @@
 # IA-16 current status
 
-_Last verified against the repository on 2026-09-01._
+_Last verified against the repository on 2026-09-02._
 
 This page is an engineering status index, not release evidence. The only
 release evidence is an acceptance archive bound to one exact candidate SHA.
 
-## Active candidate lineage
+## Active development checkpoint
 
-The latest extant numbered implementation branch is:
+The active numbered implementation branch is:
 
 ```text
-feature/ia16-dogfood-unblock-55
-c1d1258042c4370b8724ae8e5d97ee034957a1cc
+feature/ia16-dogfood-unblock-56
 ```
 
-That commit is a development candidate, not an accepted release. No current
-full acceptance archive has established that its assertions build, focused and
-broad suites, 1,800-cell matrix, required foreign consumers, and all required
-runtime environments pass together.
+The exact code-bearing checkpoint covered by the focused validation described
+below is:
 
-## Known immediate blocker
+```text
+a9f0b329267fdd800b567df8dc8ba9758c0297f5
+```
 
-The latest retained hosted validation reached the full compiler-tool build
-after the Clang target layer compiled, then failed in
-`X86MCCodeEmitter.cpp`: the wrapper instantiated `MCValue` without directly
-including `llvm/MC/MCValue.h`. The source must include the complete definition
-and the entire build must be rerun; a header-only/source-contract check is not a
-substitute for that build.
+That commit is a direct child of
+`c1d1258042c4370b8724ae8e5d97ee034957a1cc`. A later documentation-only commit
+may move the branch ref without changing the validated source; nevertheless,
+release acceptance must always resolve and record the exact SHA it tests.
+
+The branch remains a development checkpoint, not an accepted release. No
+current full acceptance archive has established that an assertions-enabled
+LLVM/Clang/LLD/MC build, focused and broad suites, the 1,800-cell matrix,
+required foreign consumers, and all required runtime environments pass together
+against one immutable commit.
+
+## Closed immediate build blocker
+
+An earlier hosted validation failed in `X86MCCodeEmitter.cpp` because the
+wrapper instantiated `MCValue` without directly including
+`llvm/MC/MCValue.h`. Branch 56 adds that complete-definition include and a
+source-contract regression.
+
+GitHub Actions run `33597953870` validated the exact branch-55 parent and patch,
+verified every changed-file postimage, passed all 34 Python tests under
+`llvm/utils/ia16/tests`, configured an assertions-enabled Release X86 build,
+and completed all 470 build steps for `LLVMX86Desc`. In particular,
+`X86MCCodeEmitter.cpp.o` compiled and `libLLVMX86Desc.a` linked successfully.
+The retained artifact is `ia16-branch56-33597953870`, with archive SHA-256
+`7ecd0745d51edd06f518b6f1286665baff68a602ce48d24c10034ff976910aae`.
+
+This closes the immediate incomplete-type failure. It is not a substitute for
+the full compiler-tool build or release suite.
 
 ## 86Box status
 
@@ -42,11 +63,12 @@ capture, and deterministic result marker.
 Physical hardware is optional supplemental evidence. An absent physical run is
 non-blocking; a configured physical run that fails is release-blocking.
 
-## Required next validation
+## Remaining required validation
 
 1. Cut one clearly named immutable candidate from the current implementation
-   lineage.
-2. Complete an assertions-enabled LLVM/Clang/LLD/MC build from a clean checkout.
+   lineage and record its full SHA.
+2. Complete a cold assertions-enabled LLVM/Clang/LLD/MC build from a clean
+   checkout.
 3. Run the focused and broad IA-16/X86 suites and the one-million-case segmented
    memory model.
 4. Complete all 1,800 matrix cells with schema-3 retained evidence.
