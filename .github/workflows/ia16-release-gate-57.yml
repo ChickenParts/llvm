@@ -1,0 +1,216 @@
+name: IA-16 in-tree release gate 57
+
+on:
+  push:
+    branches:
+      - automation/ia16-release-gate-57-20260902
+    paths:
+      - '.github/workflows/ia16-release-gate-57.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: ia16-in-tree-release-gate-57
+  cancel-in-progress: false
+
+jobs:
+  release-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREREQUISITE_BRANCH: automation/ia16-hosted-validate-56-20260902
+      PREREQUISITE_WORKFLOW: .github/workflows/ia16-hosted-full-validate-56.yml
+      SOURCE_BRANCH: feature/ia16-dogfood-unblock-56
+      SOURCE_SHA: 7a31deceff618ff13ea67a4d3bc5807a17b96fef
+      CANDIDATE_BRANCH: feature/ia16-release-candidate-57
+      DIAGNOSTIC_BRANCH: diagnostics/ia16-release-gate-57-20260902
+
+    steps:
+      - name: Check out gate controller
+        uses: actions/checkout@v4
+        with:
+          path: control
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Require successful branch-56 full validation
+        id: prerequisite
+        shell: bash
+        run: |
+          set -euxo pipefail
+          run_id=$(
+            gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs" \
+              -f branch="$PREREQUISITE_BRANCH" \
+              -f event=push \
+              -f per_page=20 \
+              --jq ".workflow_runs[] | select(.path == \"$PREREQUISITE_WORKFLOW\") | .id" \
+              | head -n1
+          )
+          test -n "$run_id"
+          printf 'run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
+          gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status
+          conclusion=$(gh run view "$run_id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
+          test "$conclusion" = success
+
+      - name: Check out exact branch-56 source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-56
+          path: source
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Cut immutable branch-57 candidate
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd source
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git branch --show-current)" = "$SOURCE_BRANCH"
+          test -z "$(git status --porcelain=v1)"
+
+          remote_sha=$(git ls-remote --heads origin "refs/heads/$CANDIDATE_BRANCH" | awk '{print $1}')
+          if test -n "$remote_sha"; then
+            test "$remote_sha" = "$SOURCE_SHA"
+          else
+            git push origin "$SOURCE_SHA:refs/heads/$CANDIDATE_BRANCH"
+          fi
+          git checkout -B "$CANDIDATE_BRANCH" "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test -z "$(git status --porcelain=v1)"
+
+      - name: Run cold assertions, broad suites, and 1,800-cell matrix
+        id: acceptance
+        shell: bash
+        run: |
+          set -o pipefail
+          rm -rf "$GITHUB_WORKSPACE/build-ia16-57" \
+                 "$GITHUB_WORKSPACE/ia16-release-57"
+          cd source
+          set +e
+          python3 llvm/utils/ia16/run-release-acceptance.py \
+            --source-dir "$PWD" \
+            --build-dir "$GITHUB_WORKSPACE/build-ia16-57" \
+            --report-dir "$GITHUB_WORKSPACE/ia16-release-57" \
+            --jobs 4 \
+            --build-type Release \
+            --require-cold-build \
+            --broad \
+            --property-cases 1000000 \
+            --matrix-timeout 180 \
+            --expected-branch "$CANDIDATE_BRANCH" \
+            --expected-head "$SOURCE_SHA"
+          rc=$?
+          set -e
+          printf 'rc=%s\n' "$rc" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      - name: Verify source checkout remains immutable
+        if: always() && hashFiles('source/.git/HEAD') != ''
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd source
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git branch --show-current)" = "$CANDIDATE_BRANCH"
+          test -z "$(git status --porcelain=v1)"
+
+      - name: Build compact gate status
+        if: always()
+        shell: bash
+        env:
+          PREREQUISITE_RUN: ${{ steps.prerequisite.outputs.run_id }}
+          ACCEPTANCE_RC: ${{ steps.acceptance.outputs.rc }}
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/ia16-gate-status
+          python3 - <<'PY'
+          from __future__ import annotations
+
+          import datetime as dt
+          import json
+          import os
+          from pathlib import Path
+
+          report = Path(os.environ['GITHUB_WORKSPACE']) / 'ia16-release-57'
+          manifest_path = report / 'release-manifest.json'
+          manifest = None
+          if manifest_path.is_file():
+              try:
+                  manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+              except json.JSONDecodeError:
+                  pass
+
+          failed = []
+          if isinstance(manifest, dict):
+              failed = [
+                  check for check in manifest.get('checks', [])
+                  if isinstance(check, dict) and check.get('status') != 'passed'
+              ]
+          status = {
+              'schema': 1,
+              'generated_at_utc': dt.datetime.now(dt.timezone.utc).isoformat(),
+              'source_branch': os.environ['SOURCE_BRANCH'],
+              'source_sha': os.environ['SOURCE_SHA'],
+              'candidate_branch': os.environ['CANDIDATE_BRANCH'],
+              'prerequisite_run': os.environ.get('PREREQUISITE_RUN') or None,
+              'acceptance_returncode': int(os.environ.get('ACCEPTANCE_RC') or -1),
+              'release_manifest_status': manifest.get('status') if isinstance(manifest, dict) else None,
+              'release_manifest_scope': manifest.get('scope') if isinstance(manifest, dict) else None,
+              'matrix_cell_count': manifest.get('matrix_cell_count') if isinstance(manifest, dict) else None,
+              'first_failed_check': failed[0] if failed else None,
+          }
+          out = Path('/tmp/ia16-gate-status')
+          (out / 'IA16_RELEASE_GATE_57_STATUS.json').write_text(
+              json.dumps(status, indent=2, sort_keys=True) + '\n', encoding='utf-8'
+          )
+          first = status['first_failed_check']
+          first_text = (
+              f"{first.get('name')}: {first.get('note')}" if isinstance(first, dict)
+              else 'none recorded'
+          )
+          (out / 'IA16_RELEASE_GATE_57_STATUS.md').write_text(
+              '# IA-16 in-tree release gate 57\n\n'
+              f"- Candidate: `{status['candidate_branch']}`\n"
+              f"- Exact SHA: `{status['source_sha']}`\n"
+              f"- Prerequisite run: `{status['prerequisite_run']}`\n"
+              f"- Acceptance return code: `{status['acceptance_returncode']}`\n"
+              f"- Manifest status: `{status['release_manifest_status']}`\n"
+              f"- Matrix cells: `{status['matrix_cell_count']}`\n"
+              f"- First failed check: {first_text}\n",
+              encoding='utf-8',
+          )
+          PY
+
+      - name: Publish compact diagnostic branch
+        if: always()
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd control
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          json_blob=$(git hash-object -w /tmp/ia16-gate-status/IA16_RELEASE_GATE_57_STATUS.json)
+          md_blob=$(git hash-object -w /tmp/ia16-gate-status/IA16_RELEASE_GATE_57_STATUS.md)
+          tree=$(
+            printf '100644 blob %s\tIA16_RELEASE_GATE_57_STATUS.json\n100644 blob %s\tIA16_RELEASE_GATE_57_STATUS.md\n' \
+              "$json_blob" "$md_blob" | git mktree
+          )
+          commit=$(printf '%s\n' 'diagnostics(ia16): record in-tree release gate 57' | git commit-tree "$tree")
+          git push --force origin "$commit:refs/heads/$DIAGNOSTIC_BRANCH"
+
+      - name: Upload complete release-gate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-release-gate-57-${{ github.run_id }}
+          path: |
+            ia16-release-57
+            ia16-release-57.tar.gz
+            ia16-release-57.tar.gz.sha256
+          if-no-files-found: ignore
+          retention-days: 14
