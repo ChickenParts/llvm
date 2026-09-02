@@ -1,0 +1,190 @@
+name: IA-16 observe full validation 56
+
+on:
+  push:
+    branches:
+      - automation/ia16-observe-full-56-20260902
+    paths:
+      - '.github/workflows/ia16-observe-full-56.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET_BRANCH: automation/ia16-hosted-validate-56-20260902
+      TARGET_WORKFLOW: .github/workflows/ia16-hosted-full-validate-56.yml
+      DIAGNOSTIC_BRANCH: diagnostics/ia16-branch56-full-20260902
+
+    steps:
+      - name: Check out observer branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Locate and wait for the exact full-validation run
+        id: locate
+        shell: bash
+        run: |
+          set -euxo pipefail
+          run_id=$(
+            gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs" \
+              -f branch="$TARGET_BRANCH" \
+              -f event=push \
+              -f per_page=20 \
+              --jq ".workflow_runs[] | select(.path == \"$TARGET_WORKFLOW\") | .id" \
+              | head -n1
+          )
+          test -n "$run_id"
+          printf 'run_id=%s\n' "$run_id" | tee -a "$GITHUB_OUTPUT"
+
+          set +e
+          gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status
+          watch_rc=$?
+          set -e
+          printf 'watch_rc=%s\n' "$watch_rc" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Download and summarize evidence
+        if: always() && steps.locate.outputs.run_id != ''
+        shell: bash
+        env:
+          RUN_ID: ${{ steps.locate.outputs.run_id }}
+          WATCH_RC: ${{ steps.locate.outputs.watch_rc }}
+        run: |
+          set -euxo pipefail
+          rm -rf /tmp/ia16-artifacts /tmp/ia16-status
+          mkdir -p /tmp/ia16-artifacts /tmp/ia16-status
+
+          gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --json databaseId,status,conclusion,headBranch,headSha,url,createdAt,updatedAt,jobs \
+            > /tmp/ia16-status/run.json
+
+          set +e
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --dir /tmp/ia16-artifacts
+          download_rc=$?
+          set -e
+
+          RUN_ID="$RUN_ID" WATCH_RC="$WATCH_RC" DOWNLOAD_RC="$download_rc" \
+          python3 - <<'PY'
+          from __future__ import annotations
+
+          import datetime as dt
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path('/tmp/ia16-artifacts')
+          out = Path('/tmp/ia16-status')
+          run = json.loads((out / 'run.json').read_text(encoding='utf-8'))
+
+          manifests = sorted(root.rglob('manifest.json'))
+          acceptance = None
+          manifest_path = None
+          for path in manifests:
+              try:
+                  candidate = json.loads(path.read_text(encoding='utf-8'))
+              except (OSError, json.JSONDecodeError):
+                  continue
+              if isinstance(candidate, dict) and candidate.get('schema') == 3:
+                  acceptance = candidate
+                  manifest_path = path
+                  break
+
+          failed_steps = []
+          if acceptance:
+              failed_steps = [
+                  step for step in acceptance.get('steps', [])
+                  if isinstance(step, dict)
+                  and step.get('required')
+                  and step.get('status') != 'passed'
+              ]
+
+          log_candidates = sorted(root.rglob('*.log'))
+          selected_log = None
+          if failed_steps:
+              rel = failed_steps[0].get('log')
+              if rel:
+                  matches = [p for p in log_candidates if p.as_posix().endswith(str(rel))]
+                  if matches:
+                      selected_log = matches[0]
+          if selected_log is None and log_candidates:
+              selected_log = max(log_candidates, key=lambda p: p.stat().st_size)
+
+          tail = ''
+          if selected_log:
+              lines = selected_log.read_text(encoding='utf-8', errors='replace').splitlines()
+              tail = '\n'.join(lines[-400:]) + '\n'
+              (out / 'first-failure-tail.log').write_text(tail, encoding='utf-8')
+
+          status = {
+              'schema': 1,
+              'generated_at_utc': dt.datetime.now(dt.timezone.utc).isoformat(),
+              'target_workflow_run': run,
+              'watch_returncode': int(os.environ.get('WATCH_RC', '-1')),
+              'artifact_download_returncode': int(os.environ.get('DOWNLOAD_RC', '-1')),
+              'acceptance_manifest_path': str(manifest_path.relative_to(root)) if manifest_path else None,
+              'acceptance_status': acceptance.get('status') if acceptance else None,
+              'acceptance_scope': acceptance.get('scope') if acceptance else None,
+              'acceptance_counts': acceptance.get('counts') if acceptance else None,
+              'first_required_failure': failed_steps[0] if failed_steps else None,
+              'selected_log': str(selected_log.relative_to(root)) if selected_log else None,
+          }
+          (out / 'IA16_BRANCH56_FULL_STATUS.json').write_text(
+              json.dumps(status, indent=2, sort_keys=True) + '\n', encoding='utf-8'
+          )
+
+          conclusion = run.get('conclusion') or run.get('status') or 'unknown'
+          manifest_status = status['acceptance_status'] or 'not produced'
+          first = status['first_required_failure']
+          first_text = (
+              f"{first.get('name')}: {first.get('note') or first.get('status')}"
+              if isinstance(first, dict)
+              else 'none recorded'
+          )
+          md = f'''# IA-16 branch-56 full validation status
+
+          - Target branch: `feature/ia16-dogfood-unblock-56`
+          - Expected candidate: `7a31deceff618ff13ea67a4d3bc5807a17b96fef`
+          - Workflow run: `{run.get('databaseId')}`
+          - Workflow conclusion: **{conclusion}**
+          - Acceptance manifest: **{manifest_status}**
+          - First required failure: {first_text}
+          - Evidence download return code: `{status['artifact_download_returncode']}`
+
+          This diagnostic is an index into the retained workflow artifact. It is
+          not release evidence and does not alter the candidate branch.
+          '''
+          (out / 'IA16_BRANCH56_FULL_STATUS.md').write_text(
+              '\n'.join(line.strip() for line in md.splitlines()) + '\n',
+              encoding='utf-8',
+          )
+          PY
+
+      - name: Publish compact diagnostic branch
+        if: always() && steps.locate.outputs.run_id != ''
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          json_blob=$(git hash-object -w /tmp/ia16-status/IA16_BRANCH56_FULL_STATUS.json)
+          md_blob=$(git hash-object -w /tmp/ia16-status/IA16_BRANCH56_FULL_STATUS.md)
+          entries=$(mktemp)
+          printf '100644 blob %s\tIA16_BRANCH56_FULL_STATUS.json\n' "$json_blob" > "$entries"
+          printf '100644 blob %s\tIA16_BRANCH56_FULL_STATUS.md\n' "$md_blob" >> "$entries"
+          if test -f /tmp/ia16-status/first-failure-tail.log; then
+            log_blob=$(git hash-object -w /tmp/ia16-status/first-failure-tail.log)
+            printf '100644 blob %s\tfirst-failure-tail.log\n' "$log_blob" >> "$entries"
+          fi
+          tree=$(git mktree < "$entries")
+          commit=$(printf '%s\n' 'diagnostics(ia16): record branch-56 full validation' | git commit-tree "$tree")
+          git push --force origin "$commit:refs/heads/$DIAGNOSTIC_BRANCH"
