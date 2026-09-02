@@ -96,9 +96,14 @@ jobs:
 
               def test_omf_dwarf_comdat_path_is_explicitly_unsupported(self) -> None:
                   text = self.read("llvm/lib/MC/MCObjectFileInfo.cpp")
-                  marker = "Cannot get DWARF comdat section for this object file"
-                  window = text[text.index("case Triple::OMF:") :]
-                  self.assertIn(marker, window[:500])
+                  start = text.index(
+                      "MCSection *MCObjectFileInfo::getDwarfComdatSection"
+                  )
+                  window = text[start : start + 1600]
+                  self.assertIn("case Triple::OMF:", window)
+                  self.assertIn(
+                      "Cannot get DWARF comdat section for this object file", window
+                  )
 
               def test_ia16_elf_machine_identity_has_an_explicit_width(self) -> None:
                   text = self.read(
