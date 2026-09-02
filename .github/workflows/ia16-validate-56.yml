@@ -1,0 +1,179 @@
+name: IA-16 validate exact branch 56
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-56-20260902
+    paths:
+      - '.github/workflows/ia16-validate-56.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-hosted-validate-56
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-56
+          fetch-depth: 3
+          show-progress: false
+          persist-credentials: false
+
+      - name: Verify immutable branch-56 checkpoint
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 7a31deceff618ff13ea67a4d3bc5807a17b96fef
+          test "$(git rev-parse HEAD^)" = a9f0b329267fdd800b567df8dc8ba9758c0297f5
+          test "$(git rev-parse HEAD^^)" = c1d1258042c4370b8724ae8e5d97ee034957a1cc
+          git merge-base --is-ancestor a9f0b329267fdd800b567df8dc8ba9758c0297f5 HEAD
+          test -z "$(git status --porcelain=v1)"
+          git diff --check HEAD^^ HEAD
+          grep -F '#include "llvm/MC/MCValue.h"' \
+            llvm/lib/Target/X86/MCTargetDesc/X86MCCodeEmitter.cpp
+          grep -F '"86Box": "IA16_86BOX_TEST_CMD"' \
+            llvm/utils/ia16/run-acceptance.py
+          grep -F 'OPTIONAL_HOOKS = {' llvm/utils/ia16/run-acceptance.py
+          grep -F 'The combined runner executes the baseline harness and the complete 1,800-cell' \
+            llvm/docs/IA16ReleaseAcceptance.md
+
+      - name: Reclaim hosted-runner disk
+        shell: bash
+        run: |
+          set -euxo pipefail
+          df -h .
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h .
+
+      - name: Run IA-16 harness self-tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m py_compile \
+            llvm/utils/ia16/run-acceptance.py \
+            llvm/utils/ia16/run-release-acceptance.py \
+            llvm/utils/ia16/_ia16_release_acceptance.py \
+            llvm/utils/ia16/_ia16_release_acceptance_core.py
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' \
+            -v 2>&1 | tee "$RUNNER_TEMP/ia16-56-python-tests.log"
+          test -z "$(git status --porcelain=v1)"
+
+      - name: Run canonical focused acceptance harness
+        shell: bash
+        run: |
+          set -o pipefail
+          rm -rf "$RUNNER_TEMP/ia16-56-build" "$RUNNER_TEMP/ia16-56-focused"
+          python3 llvm/utils/ia16/run-acceptance.py \
+            --source-dir "$GITHUB_WORKSPACE" \
+            --build-dir "$RUNNER_TEMP/ia16-56-build" \
+            --report-dir "$RUNNER_TEMP/ia16-56-focused" \
+            --jobs 4 \
+            --build-type Release \
+            --configure \
+            --require-cold-build \
+            --expected-branch feature/ia16-dogfood-unblock-56 \
+            --expected-head 7a31deceff618ff13ea67a4d3bc5807a17b96fef \
+            --property-cases 1000000 \
+            2>&1 | tee "$RUNNER_TEMP/ia16-56-harness-console.log"
+
+      - name: Verify focused evidence archive
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import tarfile
+
+          root = pathlib.Path.home().parent
+          report = pathlib.Path(__import__('os').environ['RUNNER_TEMP']) / 'ia16-56-focused'
+          manifest = json.loads((report / 'manifest.json').read_text(encoding='utf-8'))
+          assert manifest['status'] == 'passed', manifest
+          assert manifest['scope'] == 'in-tree', manifest
+          assert manifest['git_head'] == '7a31deceff618ff13ea67a4d3bc5807a17b96fef'
+          assert manifest['git_branch'] == 'feature/ia16-dogfood-unblock-56'
+          required_failures = [
+              step for step in manifest['steps']
+              if step['required'] and step['status'] != 'passed'
+          ]
+          assert not required_failures, required_failures
+
+          archive = report.parent / 'ia16-56-focused.tar.gz'
+          checksum = report.parent / 'ia16-56-focused.tar.gz.sha256'
+          fields = checksum.read_text(encoding='utf-8').split()
+          assert fields[-1] == archive.name, fields
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          assert digest == fields[0], (digest, fields[0])
+          with tarfile.open(archive, 'r:gz') as input_archive:
+              names = input_archive.getnames()
+              assert 'ia16-56-focused/manifest.json' in names
+              assert 'ia16-56-focused/provenance.json' in names
+          print(json.dumps({
+              'status': manifest['status'],
+              'scope': manifest['scope'],
+              'counts': manifest['counts'],
+              'archive_sha256': digest,
+          }, indent=2))
+          PY
+
+      - name: Compile and reparse all far-call code models at the 8086 floor
+        shell: bash
+        run: |
+          set -euxo pipefail
+          bindir="$RUNNER_TEMP/ia16-56-build/bin"
+          out="$RUNNER_TEMP/ia16-56-models"
+          mkdir -p "$out"
+          for model in small medium compact large; do
+            "$bindir/clang" \
+              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -O1 -S clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+              -o "$out/${model}.s"
+            "$bindir/llvm-mc" \
+              -triple ia16-none-elf -mcpu=8086 -filetype=obj \
+              "$out/${model}.s" -o "$out/${model}.o"
+            "$bindir/llvm-objdump" -dr "$out/${model}.o" \
+              > "$out/${model}.objdump"
+            "$bindir/llvm-readobj" --relocations "$out/${model}.o" \
+              > "$out/${model}.readobj"
+            grep -Eq 'lcall|call far' "$out/${model}.objdump"
+            grep -Eq 'lcall.*\(%bp\)|call far.*\(%bp\)' "$out/${model}.objdump"
+            grep -Eq 'R_386_16[[:space:]]+far_external([[:space:]]|$)' \
+              "$out/${model}.readobj"
+            grep -Eq 'R_386_SUB16[[:space:]]+far_external!([[:space:]]|$)' \
+              "$out/${model}.readobj"
+            grep -Eq 'R_386_SEG16[[:space:]]+far_external!([[:space:]]|$)' \
+              "$out/${model}.readobj"
+          done
+          test -z "$(git status --porcelain=v1)"
+
+      - name: Upload exact-SHA focused evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch56-focused-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ia16-56-python-tests.log
+            ${{ runner.temp }}/ia16-56-harness-console.log
+            ${{ runner.temp }}/ia16-56-focused
+            ${{ runner.temp }}/ia16-56-focused.tar.gz
+            ${{ runner.temp }}/ia16-56-focused.tar.gz.sha256
+            ${{ runner.temp }}/ia16-56-models
+          if-no-files-found: ignore
+          retention-days: 14
