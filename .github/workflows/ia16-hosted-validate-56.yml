@@ -1,0 +1,99 @@
+name: IA-16 branch 56 pinned acceptance baseline
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-56
+    paths:
+      - '.github/workflows/ia16-hosted-validate-56.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-hosted-validate-56
+  cancel-in-progress: false
+
+jobs:
+  acceptance-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out exact branch-56 candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-56
+          fetch-depth: 2
+          persist-credentials: false
+          show-progress: false
+
+      - name: Verify immutable candidate and clean checkout
+        shell: bash
+        run: |
+          set -euxo pipefail
+          expected=7a31deceff618ff13ea67a4d3bc5807a17b96fef
+          test "$(git rev-parse HEAD)" = "$expected"
+          test "$(git branch --show-current)" = feature/ia16-dogfood-unblock-56
+          test -z "$(git status --porcelain=v1)"
+          git diff --check
+          git diff --cached --check
+
+      - name: Record host and disk baseline
+        shell: bash
+        run: |
+          set -euxo pipefail
+          {
+            uname -a
+            lscpu
+            free -h
+            df -h
+            cmake --version
+            ninja --version
+            python3 --version
+            cc --version
+            c++ --version
+          } | tee "$RUNNER_TEMP/ia16-56-host.txt"
+
+      - name: Run canonical assertions-enabled baseline
+        id: acceptance
+        shell: bash
+        run: |
+          set -o pipefail
+          build="$RUNNER_TEMP/build-ia16-56-acceptance"
+          report="$RUNNER_TEMP/ia16-56-acceptance"
+          rm -rf "$build" "$report" "$report.tar.gz" "$report.tar.gz.sha256"
+          python3 llvm/utils/ia16/run-acceptance.py \
+            --source-dir "$GITHUB_WORKSPACE" \
+            --build-dir "$build" \
+            --report-dir "$report" \
+            --jobs 4 \
+            --build-type Release \
+            --configure \
+            --require-cold-build \
+            --expected-branch feature/ia16-dogfood-unblock-56 \
+            --expected-head 7a31deceff618ff13ea67a4d3bc5807a17b96fef \
+            2>&1 | tee "$RUNNER_TEMP/ia16-56-acceptance-console.log"
+
+      - name: Verify checkout remained unchanged
+        if: always()
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 7a31deceff618ff13ea67a4d3bc5807a17b96fef
+          test -z "$(git status --porcelain=v1)"
+
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch56-baseline-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ia16-56-host.txt
+            ${{ runner.temp }}/ia16-56-acceptance-console.log
+            ${{ runner.temp }}/ia16-56-acceptance/
+            ${{ runner.temp }}/ia16-56-acceptance.tar.gz
+            ${{ runner.temp }}/ia16-56-acceptance.tar.gz.sha256
+          if-no-files-found: warn
+          retention-days: 14
