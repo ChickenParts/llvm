@@ -1,0 +1,88 @@
+name: IA-16 hosted full validation 56
+
+on:
+  push:
+    branches:
+      - automation/ia16-hosted-validate-56-20260902
+    paths:
+      - '.github/workflows/ia16-hosted-full-validate-56.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-hosted-full-validate-56
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out exact branch-56 candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-56
+          fetch-depth: 2
+          show-progress: false
+          persist-credentials: false
+
+      - name: Verify immutable checkout
+        shell: bash
+        run: |
+          set -euxo pipefail
+          expected=7a31deceff618ff13ea67a4d3bc5807a17b96fef
+          test "$(git rev-parse HEAD)" = "$expected"
+          test "$(git branch --show-current)" = feature/ia16-dogfood-unblock-56
+          test -z "$(git status --porcelain=v1)"
+          git diff --check
+          git diff --cached --check
+
+      - name: Run acceptance-harness self-tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m unittest discover \
+            -s llvm/utils/ia16/tests \
+            -p 'test_*.py' \
+            -v 2>&1 | tee ia16-56-harness-tests.log
+
+      - name: Run cold assertions build and focused acceptance suite
+        shell: bash
+        run: |
+          set -o pipefail
+          rm -rf "$GITHUB_WORKSPACE/../build-ia16-56-full" \
+                 "$GITHUB_WORKSPACE/../ia16-56-full-results"
+          python3 llvm/utils/ia16/run-acceptance.py \
+            --source-dir "$GITHUB_WORKSPACE" \
+            --build-dir "$GITHUB_WORKSPACE/../build-ia16-56-full" \
+            --report-dir "$GITHUB_WORKSPACE/../ia16-56-full-results" \
+            --jobs 4 \
+            --build-type Release \
+            --require-cold-build \
+            --property-cases 1000000 \
+            --expected-branch feature/ia16-dogfood-unblock-56 \
+            --expected-head 7a31deceff618ff13ea67a4d3bc5807a17b96fef
+
+      - name: Verify checkout remains unchanged
+        if: always()
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 7a31deceff618ff13ea67a4d3bc5807a17b96fef
+          test -z "$(git status --porcelain=v1)"
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch56-full-${{ github.run_id }}
+          path: |
+            ia16-56-harness-tests.log
+            ../ia16-56-full-results
+            ../ia16-56-full-results.tar.gz
+            ../ia16-56-full-results.tar.gz.sha256
+          if-no-files-found: ignore
+          retention-days: 14
