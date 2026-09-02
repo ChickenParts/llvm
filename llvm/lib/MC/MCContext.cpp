@@ -302,6 +302,7 @@ MCSymbol *MCContext::createSymbolImpl(const MCSymbolTableEntry *Name,
     return createXCOFFSymbolImpl(Name, IsTemporary);
   case MCContext::IsDXContainer:
     break;
+  case MCContext::IsOMF:
   case MCContext::IsSPIRV:
     return new (Name, *this) MCSymbol(Name, IsTemporary);
   }
