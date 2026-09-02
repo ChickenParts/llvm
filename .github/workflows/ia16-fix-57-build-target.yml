@@ -99,14 +99,14 @@ jobs:
           python3 -m unittest discover \
             -s llvm/utils/ia16/tests \
             -p 'test_*.py' \
-            -v 2>&1 | tee ia16-57-python-tests.log
+            -v 2>&1 | tee "$RUNNER_TEMP/ia16-57-python-tests.log"
           git diff --check
 
       - name: Verify generated CMake exposes lld rather than ld.lld target
         shell: bash
         run: |
           set -euxo pipefail
-          cmake -S llvm -B build-ia16-57 -G Ninja \
+          cmake -S llvm -B "$RUNNER_TEMP/build-ia16-57" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_ASSERTIONS=ON \
             -DLLVM_ENABLE_PROJECTS='clang;lld' \
@@ -120,13 +120,19 @@ jobs:
             -DLLVM_ENABLE_CURL=OFF \
             -DLLVM_ENABLE_HTTPLIB=OFF \
             -DLLVM_ENABLE_BINDINGS=OFF \
-            2>&1 | tee ia16-57-configure.log
-          ninja -C build-ia16-57 -t targets all > ia16-57-targets.txt
-          grep -Eq '^lld:.*phony' ia16-57-targets.txt
-          if grep -Eq '^ld\.lld:' ia16-57-targets.txt; then
+            2>&1 | tee "$RUNNER_TEMP/ia16-57-configure.log"
+          ninja -C "$RUNNER_TEMP/build-ia16-57" -t targets all \
+            > "$RUNNER_TEMP/ia16-57-targets.txt"
+          grep -Eq '^lld:.*phony' "$RUNNER_TEMP/ia16-57-targets.txt"
+          if grep -Eq '^ld\.lld:' "$RUNNER_TEMP/ia16-57-targets.txt"; then
             echo 'unexpected CMake target named ld.lld' >&2
             exit 1
           fi
+          diff -u \
+            <(printf '%s\n' \
+              llvm/utils/ia16/run-acceptance.py \
+              llvm/utils/ia16/tests/test_acceptance_build_targets.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
 
       - name: Commit branch 57
         shell: bash
@@ -154,8 +160,8 @@ jobs:
         with:
           name: ia16-branch57-repair-${{ github.run_id }}
           path: |
-            ia16-57-python-tests.log
-            ia16-57-configure.log
-            ia16-57-targets.txt
+            ${{ runner.temp }}/ia16-57-python-tests.log
+            ${{ runner.temp }}/ia16-57-configure.log
+            ${{ runner.temp }}/ia16-57-targets.txt
           if-no-files-found: ignore
           retention-days: 14
