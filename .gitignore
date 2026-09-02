@@ -90,3 +90,10 @@ pythonenv*
 /clang/utils/analyzer/projects/*/RefScanBuildResults
 # automodapi puts generated documentation files here.
 /lldb/docs/python_api/
+
+# IA-16 campaign scratch captures. Preserve release evidence in a versioned
+# archive or release asset, not as mutable root-level workflow/source dumps.
+/ia16-completion-audit.txt
+/ia16-focused-audit.txt
+/ia16-matrix-status.txt
+/ia16-patch-context.txt

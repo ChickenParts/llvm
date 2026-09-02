@@ -2,13 +2,16 @@
 """Unit tests for the IA-16 acceptance harness."""
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
 import importlib.util
 import io
+import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HARNESS_PATH = Path(__file__).resolve().parents[1] / "run-acceptance.py"
@@ -115,6 +118,40 @@ class AcceptanceHarnessTests(unittest.TestCase):
         )
         self.assertEqual(archive.name, "host.tar.gz")
         self.assertEqual(checksum.name, "host.tar.gz.sha256")
+
+    def test_strict_external_policy_requires_86box_not_physical_hardware(self) -> None:
+        self.assertEqual(
+            HARNESS.REQUIRED_HOOKS["86Box"], "IA16_86BOX_TEST_CMD"
+        )
+        self.assertNotIn("real hardware", HARNESS.REQUIRED_HOOKS)
+        self.assertEqual(
+            HARNESS.OPTIONAL_HOOKS["real hardware"],
+            "IA16_REAL_HW_TEST_CMD",
+        )
+        self.assertEqual(
+            set(HARNESS.HOOKS),
+            set(HARNESS.REQUIRED_HOOKS) | set(HARNESS.OPTIONAL_HOOKS),
+        )
+
+    def test_missing_optional_hardware_does_not_block_strict_external(self) -> None:
+        run = HARNESS.AcceptanceRun.__new__(HARNESS.AcceptanceRun)
+        run.args = argparse.Namespace(require_external=True)
+        run.source = Path("/source")
+        run.build = Path("/build")
+        run.output = Path("/report")
+        run.head = "0" * 40
+        run.results = []
+        run.failed = False
+
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            run.run_external_hooks()
+
+        by_name = {result.name: result for result in run.results}
+        self.assertTrue(by_name["86Box"].required)
+        self.assertEqual(by_name["86Box"].status, "unavailable")
+        self.assertFalse(by_name["real hardware"].required)
+        self.assertEqual(by_name["real hardware"].status, "unavailable")
+        self.assertTrue(run.failed)
 
 
 if __name__ == "__main__":

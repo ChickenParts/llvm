@@ -105,24 +105,21 @@ from the function code address space.
 
 ## Validation gate
 
-`utils/ia16/apply_far_call_completion.py` is fail-closed against the exact large
-source blobs retained on `feature/ia16-dogfood-unblock-48`. The companion
-workflow:
+The far-call completion utilities are fail-closed against the exact source blobs
+of the immutable candidate. A release run must:
 
-1. runs the codemod self-test and source-hash checks;
-2. applies only `X86FrameLowering.cpp`, `X86ISelLoweringCall.cpp`, and
-   `X86MCInstLower.cpp`;
-3. builds assertions-enabled X86 Clang/LLVM/LLD;
-4. runs focused near/far, ABI, data-layout, instruction-level far-call,
-   object-copy, definition-side auxiliary-section, common/absolute/undefined
-   auxiliary-symbol, temporary-local and section-symbol fallback, ordered
-   subtraction-chain, and LLD paragraph-base tests;
-5. emits and reparses 8086 assembly for small, medium, compact, and large
-   models, requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`,
+1. run the codemod self-tests and source-contract checks;
+2. verify that reapplying the codemod is idempotent;
+3. build assertions-enabled X86 Clang, LLVM, MC, and LLD;
+4. run focused near/far, ABI, data-layout, instruction-level far-call,
+   object-copy, auxiliary-section, symbol-class, relocation-chain, and LLD
+   paragraph-base tests;
+5. emit and reparse 8086 assembly for small, medium, compact, and large models,
+   requiring the ordered `R_386_16 target`, `R_386_SUB16 target!`, and
    `R_386_SEG16 target!` chain;
-6. commits the three generated backend files only after every check succeeds.
+6. complete a mixed LLVM/GNU object round trip under GNU `ld`.
 
-The feature branch may contain the node contract and regression tests before
-that gated source commit. It must not be merged into `ia16` until the complete
-assertions build and lit sequence pass and a mixed LLVM/GNU object round trip
-confirms the emitted auxiliary sections under GNU `ld`.
+Normative documentation deliberately does not name a transient numbered branch.
+The acceptance report must instead bind the exact candidate branch and full SHA.
+Far-call source changes must not be merged into `ia16` until the complete build,
+lit sequence, relocation inspection, and mixed-tool round trip pass.
