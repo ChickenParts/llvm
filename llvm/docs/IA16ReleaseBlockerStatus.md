@@ -20,7 +20,8 @@ The current implementation line contains substantial support for:
 - GNU-compatible segmented ELF, OMF emission and consumption, DOS executable
   formats, and far-call relocation chains;
 - schema-3 release-matrix evidence with retained object, log, assembly,
-  disassembly, and CPU-audit artifacts.
+  disassembly, and CPU-audit artifacts;
+- the IA-16 validating MC wrapper's direct `MCValue` definition dependency.
 
 These source capabilities still require one exact-candidate acceptance run.
 Earlier partial builds, reduced matrices, or results from ancestor commits are
@@ -40,14 +41,18 @@ The release contract contains 1,800 cells:
 A reduced matrix is a development probe only. It cannot establish release
 acceptance.
 
-## Current blocking evidence gap
+## Focused branch-56 evidence
 
-The latest retained hosted validation did not complete the compiler-tool build.
-After the Clang target layer compiled, `X86MCCodeEmitter.cpp` attempted to
-instantiate `MCValue` without directly including `llvm/MC/MCValue.h`. That
-source defect must be fixed and the full assertions-enabled build rerun.
-Passing `clangBasic` alone does not validate the backend, assembler, linker, or
-far-call encoder.
+The immediate `MCValue` incomplete-type build failure is closed at
+`a9f0b329267fdd800b567df8dc8ba9758c0297f5`. GitHub Actions run `33597953870`
+verified the exact parent and patch, passed all 34 IA-16 Python tests, configured
+an assertions-enabled Release X86 build, compiled `X86MCCodeEmitter.cpp.o`, and
+linked `libLLVMX86Desc.a` after completing all 470 target build steps.
+
+That focused result proves the repaired X86 MC descriptor target builds. It does
+**not** establish that the complete LLVM/Clang/LLD/MC toolchain, lit suites,
+compiler matrix, foreign consumers, or runtime environments pass together.
+Those are the current blocking evidence gaps.
 
 The retained 86Box diagnostic record also does not establish a runtime pass. It
 references a missing candidate branch and records identity, prerequisites,
