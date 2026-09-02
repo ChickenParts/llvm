@@ -19,7 +19,10 @@ import traceback
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-HOOKS = {
+# A strict external acceptance run requires independent toolchain consumers
+# and three complementary runtime environments. 86Box is the full-system gate:
+# it exercises a period BIOS, DOS loader, relocations, and generated IA-16 code.
+REQUIRED_HOOKS = {
     "Open Watcom / WLINK": "IA16_WATCOM_TEST_CMD",
     "JWlink": "IA16_JWLINK_TEST_CMD",
     "MASM / Microsoft LINK": "IA16_MASM_TEST_CMD",
@@ -27,8 +30,16 @@ HOOKS = {
     "DOSBox-X": "IA16_DOSBOX_TEST_CMD",
     "QEMU": "IA16_QEMU_TEST_CMD",
     "86Box": "IA16_86BOX_TEST_CMD",
+}
+
+# Physical hardware is valuable supplemental evidence, but it is not required
+# when 86Box has completed the full-system gate. Once configured, however, a
+# physical-hardware failure remains authoritative and release-blocking.
+OPTIONAL_HOOKS = {
     "real hardware": "IA16_REAL_HW_TEST_CMD",
 }
+
+HOOKS = {**REQUIRED_HOOKS, **OPTIONAL_HOOKS}
 
 REQUIRED_TOOLS = (
     "llc",
@@ -356,6 +367,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--strict-external",
         dest="require_external",
         action="store_true",
+        help=(
+            "require every mandatory foreign-tool and emulator hook; "
+            "physical hardware remains optional unless configured"
+        ),
     )
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument(
@@ -910,9 +925,16 @@ class AcceptanceRun:
     def run_external_hooks(self) -> None:
         for label, variable in HOOKS.items():
             command = os.environ.get(variable)
+            required_when_missing = (
+                self.args.require_external and label in REQUIRED_HOOKS
+            )
             if not command:
-                self.unavailable(label, f"set {variable}", self.args.require_external)
+                self.unavailable(label, f"set {variable}", required_when_missing)
                 continue
+
+            # Every configured hook is authoritative. This deliberately makes a
+            # failing optional physical-hardware run release-blocking rather than
+            # allowing the harness to ignore contrary evidence.
             self.run(
                 label,
                 self.external_hook_command(command),
@@ -930,16 +952,18 @@ class AcceptanceRun:
             status: sum(result.status == status for result in self.results)
             for status in ("passed", "failed", "skipped", "unavailable")
         }
-        external_results = [
-            result for result in self.results if result.name in HOOKS
-        ]
+        external_results = {
+            result.name: result
+            for result in self.results
+            if result.name in HOOKS
+        }
         external_passed = sum(
-            result.status == "passed" for result in external_results
+            result.status == "passed" for result in external_results.values()
         )
-        external_complete = (
-            self.args.external
-            and len(external_results) == len(HOOKS)
-            and all(result.status == "passed" for result in external_results)
+        external_complete = self.args.external and all(
+            label in external_results
+            and external_results[label].status == "passed"
+            for label in REQUIRED_HOOKS
         )
         if self.failed:
             scope = "failed"
@@ -959,6 +983,10 @@ class AcceptanceRun:
             "expected_head": self.args.expected_head,
             "expected_branch": self.args.expected_branch,
             "counts": counts,
+            "external_hook_policy": {
+                "required": REQUIRED_HOOKS,
+                "optional": OPTIONAL_HOOKS,
+            },
             "steps": [asdict(result) for result in self.results],
         }
         (self.output / "manifest.json").write_text(

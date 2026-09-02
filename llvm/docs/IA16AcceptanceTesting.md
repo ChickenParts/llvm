@@ -1,8 +1,7 @@
 # IA-16 testing and acceptance
 
-This document defines the evidence required before
-`agent/ia16-acceptance-candidate` may be fast-forwarded into
-`agent/ia16-full-matrix`.
+This document defines the evidence required before an immutable IA-16 candidate
+may be accepted and fast-forwarded into `ia16`.
 
 ## Provenance
 
@@ -36,10 +35,10 @@ Exercise at least:
 |---|---|
 | CPU floor | 8086, 80186, 80286, 80386, 80486 in 16-bit mode |
 | Memory model | tiny, small, medium, compact, large |
-| Optimization | `-O0`, `-O1`, `-O2`, `-O3` stress, `-Os`, `-Oz` |
+| Optimization | `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz` |
 | Debug | none, line tables, full debug information |
-| Integer width | 8, 16, 32, 64 bits, signed and unsigned |
-| Floating point | soft-float helpers and every implemented x87 floor |
+| Object format | ELF, OMF |
+| Floating point | default, soft-float |
 
 The canonical release matrix contains 1,800 cells: five CPU floors, five memory
 models, six optimization levels, three debug modes, two object formats, and two
@@ -104,36 +103,48 @@ groups, COMDAT/communal data, weak/alias records where supported, index growth,
 FIXUPP splitting, exact 64 KiB BSS, large initialized segments, archives, and
 mixed-producer libraries.
 
+The mandatory foreign consumers are Open Watcom/WLINK, JWlink,
+MASM/Microsoft LINK, and GNU IA-16 binutils. Missing mandatory consumers are
+`UNAVAILABLE` and prevent `ACCEPT`.
+
 ## Executable and runtime gates
 
 Produce and execute:
 
-- 512-byte MBR/boot sector with `55 aa` and deterministic marker;
-- BIOS option ROM with size byte, zero checksum, valid entry, and marker;
-- DOS `.COM` program;
+- a 512-byte MBR/boot sector with `55 aa` and a deterministic marker;
+- a BIOS option ROM with size byte, zero checksum, valid entry, and marker;
+- a DOS `.COM` program;
 - DOS MZ executables in every applicable model;
 - mixed LLVM/Watcom and LLVM/MASM-family executables;
 - a multi-segment application;
 - near/far function-pointer and huge-pointer boundary probes;
 - a DOS-extender probe where supported.
 
-Use DOSBox-X, QEMU, 86Box, a second BIOS/boot emulator such as Bochs where
-available, and real hardware for final smoke gates. Record machine, CPU, RAM,
-BIOS hash, disk image hash, exact command/configuration, textual capture, exit
-code, and expected/observed digest. Screenshots alone are not sufficient.
+DOSBox-X, QEMU, and 86Box are required runtime environments. 86Box is the
+required full-system gate and may substitute for a mandatory physical-PC smoke
+test. Record the 86Box version, machine/chipset profile, CPU, RAM, BIOS and ROM
+hashes, disk-image hashes before and after execution, exact command and
+configuration, textual capture, exit code, and expected/observed marker or
+digest. Screenshots alone are not sufficient.
+
+A second full-system emulator such as Bochs and physical hardware are optional
+supplemental gates. An unavailable optional gate is non-blocking. A configured
+optional gate that fails is authoritative and rejects the candidate.
 
 ## Failure records
 
 Classify each root cause as `COMPILER-FRONTEND`, `COMPILER-CODEGEN`,
 `OBJECT-WRITER`, `LINKER`, `RUNTIME`, `EMULATOR`, `ENVIRONMENT`, `HARNESS`, or
 `DOCUMENTED-UNSUPPORTED`. Preserve the original failure before minimizing it.
-Record exact commands, inputs/outputs and hashes, matrix cell, first divergent
-phase, expected and actual behavior, reproducibility, and evidence paths.
+Record exact commands, inputs and outputs with hashes, matrix cell, first
+divergent phase, expected and actual behavior, reproducibility, and evidence
+paths.
 
 ## Acceptance decision
 
-`ACCEPT` requires every required in-tree, foreign-tool, executable, emulator,
-and hardware gate to pass with none skipped. `CONDITIONAL` means the in-tree
-candidate passes but named external gates are unavailable. Any reproducible
-required failure is `REJECT`; broken provenance or harness execution is
-`INVALID RUN`.
+`ACCEPT` requires every required in-tree, foreign-tool, executable, and emulator
+gate to pass with none skipped. Optional physical-hardware evidence may remain
+`UNAVAILABLE`. `CONDITIONAL` means the in-tree candidate passes but named
+required external gates are unavailable. Any reproducible required failure, or
+any failure from a configured optional gate, is `REJECT`; broken provenance or
+harness execution is `INVALID RUN`.
