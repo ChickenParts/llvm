@@ -6536,6 +6536,7 @@ bool ARMAsmParser::parsePrefix(ARM::Specifier &Spec) {
     CurrentFormat = WASM;
     break;
   case MCContext::IsGOFF:
+  case MCContext::IsOMF:
   case MCContext::IsSPIRV:
   case MCContext::IsXCOFF:
   case MCContext::IsDXContainer:
