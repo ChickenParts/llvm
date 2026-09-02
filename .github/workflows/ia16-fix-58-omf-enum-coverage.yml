@@ -195,7 +195,13 @@ jobs:
           set -euxo pipefail
           cd target
           test "$(git rev-parse HEAD)" = 1ab52aabf83d1c2a98897e2d011c500070868adc
-          test -z "$(git diff --name-only)"
+          diff -u \
+            <(printf '%s\n' \
+              llvm/lib/MC/MCContext.cpp \
+              llvm/lib/MC/MCObjectFileInfo.cpp \
+              llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+              llvm/utils/ia16/tests/test_omf_enum_coverage.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
           git diff --check
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
