@@ -133,13 +133,18 @@ jobs:
         run: |
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = 7a31deceff618ff13ea67a4d3bc5807a17b96fef
-          test -z "$(git diff --name-only)"
+          diff -u \
+            <(printf '%s\n' \
+              llvm/utils/ia16/run-acceptance.py \
+              llvm/utils/ia16/tests/test_acceptance_build_targets.py | sort) \
+            <(git status --short | sed 's/^...//' | sort)
           git diff --check
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add \
             llvm/utils/ia16/run-acceptance.py \
             llvm/utils/ia16/tests/test_acceptance_build_targets.py
+          git diff --cached --check
           git commit -m 'fix(ia16): use CMake lld build target [skip ci]'
           git push origin HEAD:refs/heads/feature/ia16-dogfood-unblock-57
 
