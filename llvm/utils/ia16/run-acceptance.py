@@ -59,7 +59,7 @@ REQUIRED_TOOLS = (
 BUILD_TARGETS = (
     "llvm-test-depends-no-unit-tests",
     "clang",
-    "ld.lld",
+    "lld",
 )
 
 IA16_TEST_SUFFIXES = frozenset(
