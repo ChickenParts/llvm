@@ -31,12 +31,16 @@ jobs:
           {
             echo '=== candidate option files ==='
             git ls-files | grep -E '(Options|Opts).*\.(td|inc|cpp|h)$' | grep -E 'clang|driver' || true
+            echo '=== x86 feature group definitions ==='
+            git grep -n -C 8 'm_x86_Features_Group' -- clang/include/clang/Options/Options.td || true
             echo '=== mmmx definitions and users ==='
             git grep -n -E '(^|[^[:alnum:]_])mmmx([^[:alnum:]_]|$)|OPT_mmmx' -- clang || true
+            echo '=== target-specific option diagnostics ==='
+            git grep -n -C 8 -E 'err_drv_unsupported_opt_for_target|unsupported_opt_for_target|TargetSpecific' -- clang/lib/Driver clang/lib/Options clang/include/clang/Options || true
+            echo '=== x86 feature forwarding ==='
+            git grep -n -C 8 -E 'getX86TargetFeatures|m_x86_Features_Group' -- clang/lib/Driver clang/include/clang/Options || true
             echo '=== mcpu and march option routing ==='
             git grep -n -E 'OPT_mcpu|OPT_march|unsupported option.*mcpu' -- clang/lib/Driver clang/include || true
-            echo '=== architecture option groups ==='
-            git grep -n -E 'IA16|X86.*Target|TargetSpecific|TargetPrefix' -- clang/include clang/lib/Driver | head -2000 || true
           } > "$out"
           test -s "$out"
       - uses: actions/upload-artifact@v4
