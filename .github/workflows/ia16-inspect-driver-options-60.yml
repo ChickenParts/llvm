@@ -1,0 +1,47 @@
+name: IA-16 inspect driver feature-option routing
+
+on:
+  push:
+    branches:
+      - automation/ia16-inspect-driver-options-60-20260903
+    paths:
+      - '.github/workflows/ia16-inspect-driver-options-60.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-59
+          fetch-depth: 2
+          show-progress: false
+          persist-credentials: false
+      - name: Record option definitions and routing
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 324d408065c8b15ad5e5ed2b26c6e6a2f10e443f
+          out="$RUNNER_TEMP/ia16-driver-options.txt"
+          {
+            echo '=== candidate option files ==='
+            git ls-files | grep -E '(Options|Opts).*\.(td|inc|cpp|h)$' | grep -E 'clang|driver' || true
+            echo '=== mmmx definitions and users ==='
+            git grep -n -E '(^|[^[:alnum:]_])mmmx([^[:alnum:]_]|$)|OPT_mmmx' -- clang || true
+            echo '=== mcpu and march option routing ==='
+            git grep -n -E 'OPT_mcpu|OPT_march|unsupported option.*mcpu' -- clang/lib/Driver clang/include || true
+            echo '=== architecture option groups ==='
+            git grep -n -E 'IA16|X86.*Target|TargetSpecific|TargetPrefix' -- clang/include clang/lib/Driver | head -2000 || true
+          } > "$out"
+          test -s "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ia16-driver-options-${{ github.run_id }}
+          path: ${{ runner.temp }}/ia16-driver-options.txt
+          if-no-files-found: error
+          retention-days: 14
