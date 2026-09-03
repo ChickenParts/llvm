@@ -39,7 +39,6 @@ jobs:
             ia16-tests/run-matrix.py \
             ia16-tests/run-retro-matrix.py \
             ia16-tests/matrix-smoke.c \
-            clang/include/clang/Driver/Options.td \
             clang/lib/Basic/Targets/IA16Retro.h \
             clang/lib/Basic/Targets/X86.cpp \
             clang/lib/Driver/ToolChains/Arch/X86.cpp \
