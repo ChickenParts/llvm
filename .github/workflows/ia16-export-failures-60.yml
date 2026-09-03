@@ -1,0 +1,87 @@
+name: IA-16 export branch-59 failure slice
+
+on:
+  push:
+    branches:
+      - automation/ia16-export-failures-60-20260903
+    paths:
+      - '.github/workflows/ia16-export-failures-60.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out exact branch 59
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-59
+          fetch-depth: 3
+          show-progress: false
+          persist-credentials: false
+
+      - name: Verify immutable source and collect failure slice
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 324d408065c8b15ad5e5ed2b26c6e6a2f10e443f
+          test "$(git rev-parse HEAD^)" = 94cd18326cf77e4cf172c3656c33eea220b4cecd
+          test -z "$(git status --porcelain=v1)"
+
+          root="$RUNNER_TEMP/ia16-branch59-failure-slice"
+          mkdir -p "$root"
+          cp --parents \
+            ia16-tests/run-matrix.py \
+            ia16-tests/run-retro-matrix.py \
+            ia16-tests/matrix-smoke.c \
+            clang/include/clang/Driver/Options.td \
+            clang/lib/Basic/Targets/IA16Retro.h \
+            clang/lib/Basic/Targets/X86.cpp \
+            clang/lib/Driver/ToolChains/Arch/X86.cpp \
+            clang/lib/Driver/ToolChains/Clang.cpp \
+            lld/ELF/Arch/IA16.cpp \
+            lld/ELF/Config.h \
+            lld/ELF/Driver.cpp \
+            lld/ELF/DriverUtils.cpp \
+            lld/ELF/InputFiles.cpp \
+            lld/ELF/Options.td \
+            lld/ELF/Writer.cpp \
+            llvm/include/llvm/BinaryFormat/ELF.h \
+            llvm/include/llvm/MC/MCContext.h \
+            llvm/lib/Target/TargetMachine.cpp \
+            "$root"
+
+          cp -a --parents \
+            llvm/lib/Target/X86 \
+            llvm/test/CodeGen/X86/ia16 \
+            llvm/test/MC/X86 \
+            clang/test/CodeGen/X86 \
+            clang/test/Driver \
+            clang/test/Preprocessor \
+            lld/test/ELF \
+            llvm/utils/ia16/tests \
+            "$root"
+
+          git log --oneline --decorate -20 > "$root/BRANCH59_LOG.txt"
+          git diff --stat 1ab52aabf83d1c2a98897e2d011c500070868adc..HEAD \
+            > "$root/BRANCH57_TO_59_STAT.txt"
+          git diff --check 1ab52aabf83d1c2a98897e2d011c500070868adc..HEAD
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/ia16-branch59-failure-slice.tar.gz" \
+            ia16-branch59-failure-slice
+          sha256sum "$RUNNER_TEMP/ia16-branch59-failure-slice.tar.gz" \
+            > "$RUNNER_TEMP/ia16-branch59-failure-slice.tar.gz.sha256"
+
+      - name: Upload exact-source slice
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch59-failure-slice-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ia16-branch59-failure-slice.tar.gz
+            ${{ runner.temp }}/ia16-branch59-failure-slice.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
