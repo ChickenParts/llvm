@@ -41,6 +41,10 @@ jobs:
             git grep -n -C 8 -E 'getX86TargetFeatures|m_x86_Features_Group' -- clang/lib/Driver clang/include/clang/Options || true
             echo '=== mcpu and march option routing ==='
             git grep -n -E 'OPT_mcpu|OPT_march|unsupported option.*mcpu' -- clang/lib/Driver clang/include || true
+            echo '=== function address-space lowering ==='
+            git grep -n -C 8 -E 'getFunctionAddressSpace|getAddressSpace\(\)|getTargetAddressSpace|ProgramAddressSpace' -- clang/lib/CodeGen clang/lib/Sema clang/lib/AST clang/include/clang/AST | grep -E -C 4 'Function|Decl|Return|address|Address' || true
+            echo '=== address-space function tests and docs ==='
+            git grep -n -C 6 -E 'function.*address.?space|address.?space.*function|addrspace\([0-9]+\).*define' -- clang/test clang/docs | head -3000 || true
           } > "$out"
           test -s "$out"
       - uses: actions/upload-artifact@v4
