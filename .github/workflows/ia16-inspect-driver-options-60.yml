@@ -22,29 +22,23 @@ jobs:
           fetch-depth: 2
           show-progress: false
           persist-credentials: false
-      - name: Record option definitions and routing
+      - name: Record exact Sema and target hooks
         shell: bash
         run: |
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = 324d408065c8b15ad5e5ed2b26c6e6a2f10e443f
           out="$RUNNER_TEMP/ia16-driver-options.txt"
           {
-            echo '=== candidate option files ==='
-            git ls-files | grep -E '(Options|Opts).*\.(td|inc|cpp|h)$' | grep -E 'clang|driver' || true
-            echo '=== x86 feature group definitions ==='
-            git grep -n -C 8 'm_x86_Features_Group' -- clang/include/clang/Options/Options.td || true
-            echo '=== mmmx definitions and users ==='
-            git grep -n -E '(^|[^[:alnum:]_])mmmx([^[:alnum:]_]|$)|OPT_mmmx' -- clang || true
-            echo '=== target-specific option diagnostics ==='
-            git grep -n -C 8 -E 'err_drv_unsupported_opt_for_target|unsupported_opt_for_target|TargetSpecific' -- clang/lib/Driver clang/lib/Options clang/include/clang/Options || true
-            echo '=== x86 feature forwarding ==='
-            git grep -n -C 8 -E 'getX86TargetFeatures|m_x86_Features_Group' -- clang/lib/Driver clang/include/clang/Options || true
-            echo '=== mcpu and march option routing ==='
-            git grep -n -E 'OPT_mcpu|OPT_march|unsupported option.*mcpu' -- clang/lib/Driver clang/include || true
-            echo '=== function address-space lowering ==='
-            git grep -n -C 8 -E 'getFunctionAddressSpace|getAddressSpace\(\)|getTargetAddressSpace|ProgramAddressSpace' -- clang/lib/CodeGen clang/lib/Sema clang/lib/AST clang/include/clang/AST | grep -E -C 4 'Function|Decl|Return|address|Address' || true
-            echo '=== address-space function tests and docs ==='
-            git grep -n -C 6 -E 'function.*address.?space|address.?space.*function|addrspace\([0-9]+\).*define' -- clang/test clang/docs | head -3000 || true
+            echo '=== function-type address-space rejection ==='
+            git grep -n -C 30 -E 'function type may not be qualified|err_attribute_address_function_type|FunctionType.*address space|isFunctionType\(\).*hasAddressSpace' -- clang || true
+            echo '=== target address-space validation hooks ==='
+            git grep -n -C 20 -E 'isValid.*AddressSpace|validate.*AddressSpace|AddressSpace.*valid|address space.*target' -- clang/include/clang/Basic clang/lib/Basic clang/lib/Sema | head -4000 || true
+            echo '=== IA16 target identity hooks ==='
+            git grep -n -C 15 -E 'Triple::ia16|isIA16|IA16TargetInfo|IA16RetroTargetInfo' -- clang/include/clang/Basic clang/lib/Basic clang/lib/Sema | head -4000 || true
+            echo '=== codegen function-pointee address space ==='
+            git grep -n -C 20 -E 'getTargetAddressSpace\(QualType|getProgramAddressSpace|PointeeType.*isFunctionType' -- clang/lib/CodeGen clang/include/clang/CodeGen || true
+            echo '=== candidate Sema files ==='
+            git ls-files 'clang/lib/Sema/*Type*' 'clang/include/clang/Sema/*Type*' || true
           } > "$out"
           test -s "$out"
       - uses: actions/upload-artifact@v4
