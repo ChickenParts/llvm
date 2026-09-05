@@ -51,6 +51,36 @@ index 09b82f4..c922371 100644
                       offset + 2, 0, targetSym});
        continue; // already added both relocs
      case 4: // hibyte (8-bit, high byte of 16-bit value)
+diff --git a/lld/ELF/Writer.cpp b/lld/ELF/Writer.cpp
+index c9977c4..1143411 100644
+--- a/lld/ELF/Writer.cpp
++++ b/lld/ELF/Writer.cpp
+@@ -3577,16 +3577,19 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
+             continue;
+           }
+ 
+-          // Determine fixup location type from ELF relocation type.
+-          if (rel.type == R_IA16_SEG16) {
+-            fix.locationType = FIXLOC_BASE;  // 16-bit segment
+-          } else if (rel.type == R_IA16_16 || rel.type == R_IA16_OFF16) {
++          // Determine the OMF fixup kind from the active GNU IA-16
++          // relocation namespace. The old private R_IA16_* values collide
++          // numerically with unrelated i386 relocations under EM_386.
++          if (rel.type == R_386_SEG16 || rel.type == R_386_SEGRELATIVE) {
++            fix.locationType = FIXLOC_BASE; // 16-bit segment
++          } else if (rel.type == R_386_16) {
+             fix.locationType = FIXLOC_OFFSET16; // 16-bit offset
+-          } else if (rel.type == R_IA16_PC16) {
++          } else if (rel.type == R_386_PC16) {
+             fix.locationType = FIXLOC_OFFSET16;
+             fix.selfRelative = true;
+-          } else if (rel.type == R_IA16_8) {
++          } else if (rel.type == R_386_8 || rel.type == R_386_PC8) {
+             fix.locationType = FIXLOC_LOBYTE;
++            fix.selfRelative = rel.type == R_386_PC8;
+           } else {
+             ErrAlways(ctx) << "cannot represent relocation " << rel.type
+                            << " in 16-bit OMF output";
 diff --git a/lld/test/ELF/ia16-omf-input-relocs.s b/lld/test/ELF/ia16-omf-input-relocs.s
 new file mode 100644
 index 0000000..0aae623
@@ -120,14 +150,52 @@ index 0000000..0aae623
 +# three-byte CALL, and extdata follows the four-byte reference data block.
 +assert text == bytes.fromhex("e8 01 00 c3 c3"), text.hex(" ")
 +assert data == bytes.fromhex("04 20 ef be 34 12"), data.hex(" ")
+diff --git a/lld/test/ELF/ia16-omf-output-relocs.s b/lld/test/ELF/ia16-omf-output-relocs.s
+new file mode 100644
+index 0000000..5dbfa1b
+--- /dev/null
++++ b/lld/test/ELF/ia16-omf-output-relocs.s
+@@ -0,0 +1,32 @@
++# REQUIRES: x86
++# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %s -o %t.o
++# RUN: ld.lld -m elf_ia16 --oformat omf --unresolved-symbols=ignore-all \
++# RUN:   %t.o -o %t.obj
++# RUN: llvm-objdump --private-headers --reloc %t.obj \
++# RUN:   | FileCheck %s
++
++# CHECK: file format omf-i86
++# CHECK: EXTDEFs
++# CHECK-DAG: extfunc
++# CHECK-DAG: extdata
++# CHECK: RELOCATION RECORDS FOR [.text]
++# CHECK: OFFSET16_REL
++# CHECK-SAME: extfunc
++# CHECK: RELOCATION RECORDS FOR [.data]
++# CHECK-DAG: OFFSET16
++# CHECK-DAG: BASE16
++# CHECK-DAG: LOBYTE
++# CHECK-DAG: extdata
++
++.text
++.globl _start
++_start:
++  callw extfunc
++  retw
++
++.data
++.globl refs
++refs:
++  .word extdata
++  .word extdata@SEG16
++  .byte extdata
 diff --git a/llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py b/llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py
 new file mode 100644
-index 0000000..f1423d7
+index 0000000..0b78c8d
 --- /dev/null
 +++ b/llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,66 @@
 +#!/usr/bin/env python3
-+"""Source contract for OMF-to-GNU-ELF relocation translation."""
++"""Source contracts for GNU-ELF/OMF relocation translation."""
 +
 +from pathlib import Path
 +import unittest
@@ -135,6 +203,7 @@ index 0000000..f1423d7
 +
 +ROOT = Path(__file__).resolve().parents[4]
 +INPUT_FILES = ROOT / "lld/ELF/InputFiles.cpp"
++WRITER = ROOT / "lld/ELF/Writer.cpp"
 +
 +
 +class LLDOMFRelocationSourceTests(unittest.TestCase):
@@ -154,17 +223,39 @@ index 0000000..f1423d7
 +        ):
 +            self.assertIn(relocation, parser)
 +
-+        self.assertIn("R_IA16_16 == R_386_32", parser)
-+        self.assertIn("R_IA16_SEG16 == R_386_PC32", parser)
++    def test_omf_writer_uses_active_gnu_relocations(self) -> None:
++        source = WRITER.read_text(encoding="utf-8")
++        start = source.index("template <class ELFT> void Writer<ELFT>::writeSectionsOMF()")
++        end = source.index("template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE", start)
++        writer = source[start:end]
 +
-+    def test_real_omf_input_link_regression_is_present(self) -> None:
-+        test = (ROOT / "lld/test/ELF/ia16-omf-input-relocs.s").read_text(
++        self.assertNotIn("rel.type == R_IA16_", writer)
++        for relocation in (
++            "R_386_8",
++            "R_386_PC8",
++            "R_386_16",
++            "R_386_PC16",
++            "R_386_SEG16",
++            "R_386_SEGRELATIVE",
++        ):
++            self.assertIn(relocation, writer)
++
++    def test_real_bidirectional_omf_regressions_are_present(self) -> None:
++        input_test = (ROOT / "lld/test/ELF/ia16-omf-input-relocs.s").read_text(
 +            encoding="utf-8"
 +        )
-+        self.assertIn("-triple=ia16-pc-msdos-omf", test)
-+        self.assertIn("ld.lld -m elf_ia16", test)
-+        self.assertIn('bytes.fromhex("e8 01 00 c3 c3")', test)
-+        self.assertIn('bytes.fromhex("04 20 ef be 34 12")', test)
++        self.assertIn("-triple=ia16-pc-msdos-omf", input_test)
++        self.assertIn("ld.lld -m elf_ia16", input_test)
++        self.assertIn('bytes.fromhex("e8 01 00 c3 c3")', input_test)
++        self.assertIn('bytes.fromhex("04 20 ef be 34 12")', input_test)
++
++        output_test = (ROOT / "lld/test/ELF/ia16-omf-output-relocs.s").read_text(
++            encoding="utf-8"
++        )
++        self.assertIn("--oformat omf", output_test)
++        self.assertIn("OFFSET16_REL", output_test)
++        self.assertIn("BASE16", output_test)
++        self.assertIn("LOBYTE", output_test)
 +
 +
 +if __name__ == "__main__":
