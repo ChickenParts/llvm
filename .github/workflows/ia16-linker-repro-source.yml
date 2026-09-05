@@ -1,0 +1,40 @@
+name: IA-16 pinned linker reproduction sources
+
+on:
+  push:
+    branches: [automation/ia16-validate-60-20260905]
+    paths: ['.github/workflows/ia16-linker-repro-source.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 87896bb1c856b53f97e66aee157bf99fdc8697c5
+          fetch-depth: 1
+          persist-credentials: false
+          show-progress: false
+      - name: Export exact source and blob manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 87896bb1c856b53f97e66aee157bf99fdc8697c5
+          test -z "$(git status --porcelain=v1)"
+          mkdir -p "$RUNNER_TEMP/ia16-linker-source"
+          git rev-parse HEAD > "$RUNNER_TEMP/ia16-linker-source/SOURCE_SHA"
+          git ls-tree -r HEAD -- lld llvm/utils/ia16 llvm/include/llvm/BinaryFormat llvm/lib/Target/TargetMachine.cpp llvm/lib/MC/MCTargetOptionsCommandFlags.cpp llvm/include/llvm/TargetParser > "$RUNNER_TEMP/ia16-linker-source/BLOBS.txt"
+          git archive HEAD lld llvm/utils/ia16 llvm/include/llvm/BinaryFormat llvm/lib/Target/TargetMachine.cpp llvm/lib/MC/MCTargetOptionsCommandFlags.cpp llvm/include/llvm/TargetParser | gzip -n > "$RUNNER_TEMP/ia16-linker-source/source.tar.gz"
+          cd "$RUNNER_TEMP/ia16-linker-source"
+          sha256sum SOURCE_SHA BLOBS.txt source.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ia16-linker-source-87896bb1-${{ github.run_id }}
+          path: ${{ runner.temp }}/ia16-linker-source
+          retention-days: 30
+          if-no-files-found: error
