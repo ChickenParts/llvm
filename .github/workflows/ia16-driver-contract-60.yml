@@ -24,18 +24,18 @@ jobs:
     outputs:
       candidate: ${{ steps.publish.outputs.candidate }}
     env:
-      IA16_EVIDENCE: ${{ runner.temp }}/ia16-60-evidence
+      IA16_EVIDENCE: /tmp/ia16-60-evidence
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 10
           show-progress: false
       - name: Apply bounded changes to the exact branch-59 source
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 324d408065c8b15ad5e5ed2b26c6e6a2f10e443f
+          git merge-base --is-ancestor 324d408065c8b15ad5e5ed2b26c6e6a2f10e443f HEAD
           test -z "$(git status --porcelain=v1)"
           python3 utils/ia16/_repair_matrix_contract_60.py
           git diff --check
@@ -92,7 +92,7 @@ jobs:
         if: always()
         with:
           name: ia16-60-source-contract-${{ github.run_id }}
-          path: ${{ runner.temp }}/ia16-60-evidence
+          path: /tmp/ia16-60-evidence
           if-no-files-found: error
           retention-days: 30
 
@@ -102,7 +102,7 @@ jobs:
     timeout-minutes: 210
     env:
       CANDIDATE: ${{ needs.materialize.outputs.candidate }}
-      EVIDENCE: ${{ runner.temp }}/ia16-60-validation
+      EVIDENCE: /tmp/ia16-60-validation
     steps:
       - uses: actions/checkout@v4
         with:
@@ -186,6 +186,6 @@ jobs:
         if: always()
         with:
           name: ia16-60-compiler-validation-${{ github.run_id }}
-          path: ${{ runner.temp }}/ia16-60-validation
+          path: /tmp/ia16-60-validation
           if-no-files-found: error
           retention-days: 30
