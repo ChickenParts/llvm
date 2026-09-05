@@ -57,8 +57,10 @@ jobs:
               lld/ELF/Writer.cpp \
               lld/test/ELF/ia16-omf-input-relocs.s \
               lld/test/ELF/ia16-omf-output-relocs.s \
-              llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py) \
-            <(git diff --name-only | sort)
+              llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py \
+              | sort) \
+            <({ git diff --name-only; git ls-files --others --exclude-standard; } \
+              | sort)
 
           git hash-object \
             lld/ELF/InputFiles.cpp \
