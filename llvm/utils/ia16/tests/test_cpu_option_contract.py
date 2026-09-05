@@ -78,6 +78,26 @@ class CPUOptionContractTests(unittest.TestCase):
                         with self.subTest(file=str(path), line=number):
                             self.assertNotIn('-mcpu=', line)
 
+    def test_verifier_rejects_legacy_elf_identity(self):
+        fixtures = load('ia16_legacy_format_fixtures',
+                        'llvm/utils/ia16/tests/test_matrix_artifact_evidence.py')
+        case = fixtures.MatrixArtifactEvidenceTests(
+            'test_producer_records_verifiable_evidence_for_every_artifact')
+        case.setUp()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                output = case._create_matrix(Path(directory))
+                fields, rows = case._read_rows(output)
+                rows[0]['object_format'] = 'elf32-ia16'
+                case._write_rows(output, fields, rows)
+                verifier = object.__new__(case.verifier.Run)
+                notes = []
+                self.assertFalse(verifier._verify_matrix_rows(output, notes))
+                self.assertTrue(any('object_format' in note and 'elf32-i386' in note
+                                    for note in notes), notes)
+        finally:
+            case.doCleanups()
+
     def test_fake_tools_reject_swapped_cpu_options(self):
         # These are test doubles, not evidence of a real compiler run. Their
         # negative checks prevent the former permissive fake from hiding bad
