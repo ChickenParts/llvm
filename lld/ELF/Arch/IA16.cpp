@@ -21,6 +21,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/Support/Endian.h"
+#include <cassert>
 #include <optional>
 
 using namespace llvm;
@@ -309,9 +310,7 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
 }
 
 void elf::setIA16TargetInfo(Ctx &ctx) {
+  assert(ctx.arg.isIA16 && ctx.arg.emachine == EM_386 &&
+         "IA-16 link mode must retain the GNU EM_386 identity");
   ctx.target.reset(new IA16(ctx));
-  // `elf_ia16` is an internal emulation selector. GNU IA-16 objects and output
-  // files use the standard EM_386 identity, so normalize the public identity
-  // after target selection and before input compatibility checks/output.
-  ctx.arg.emachine = EM_386;
 }

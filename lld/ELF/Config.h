@@ -445,6 +445,10 @@ struct Config {
   SeparateSegmentKind zSeparate;
   ELFKind ekind = ELFNoneKind;
   uint16_t emachine = llvm::ELF::EM_NONE;
+  // IA-16 uses EM_386 on disk, but needs its own relocation evaluator and
+  // segment-group symbols. Do not overload emachine with a private selector:
+  // input compatibility is checked before TargetInfo is constructed.
+  bool isIA16 = false;
   std::optional<uint64_t> imageBase;
   uint64_t commonPageSize;
   uint64_t maxPageSize;

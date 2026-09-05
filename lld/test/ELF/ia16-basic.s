@@ -4,7 +4,7 @@
 # RUN: llvm-readobj --file-headers %t | FileCheck --check-prefix=HDR %s
 # RUN: llvm-objdump -d %t | FileCheck --check-prefix=DISASM %s
 
-# HDR: Machine: EM_IA16
+# HDR: Machine: EM_386
 
 # DISASM: <_start>:
 
