@@ -1,0 +1,81 @@
+name: IA-16 preflight OMF GNU relocation namespace
+
+on:
+  push:
+    branches:
+      - automation/ia16-apply-omf-relocs-63-20260905
+    paths:
+      - '.github/workflows/ia16-preflight-omf-relocs-63.yml'
+      - '.github/ia16-patches/63/0003-ia16-omf-input-use-gnu-relocations.patch'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out automation payload
+        uses: actions/checkout@v4
+        with:
+          path: automation
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Check out exact branch 61
+        uses: actions/checkout@v4
+        with:
+          repository: ChickenParts/llvm
+          ref: 89228dbc9336c591948460e0fd251ce6cb11fca6
+          path: target
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Apply and fingerprint the complete OMF repair
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = 89228dbc9336c591948460e0fd251ce6cb11fca6
+          test "$(git hash-object lld/ELF/InputFiles.cpp)" = \
+            e52b2a5c964e28f29e9073228b9eff27650eaa13
+          test "$(git hash-object lld/ELF/Writer.cpp)" = \
+            016e0e4d0ea4bfca15178323cf43e64743c9fc9f
+
+          patch=../automation/.github/ia16-patches/63/0003-ia16-omf-input-use-gnu-relocations.patch
+          test "$(sha256sum "$patch" | awk '{print $1}')" = \
+            5de5a4c146c47fbfdb46d51883a61eecd15c7db78ffaad6f4cc96ede909245f0
+          git apply --check "$patch"
+          git apply "$patch"
+          git diff --check
+
+          diff -u \
+            <(printf '%s\n' \
+              lld/ELF/InputFiles.cpp \
+              lld/ELF/Writer.cpp \
+              lld/test/ELF/ia16-omf-input-relocs.s \
+              lld/test/ELF/ia16-omf-output-relocs.s \
+              llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py) \
+            <(git diff --name-only | sort)
+
+          git hash-object \
+            lld/ELF/InputFiles.cpp \
+            lld/ELF/Writer.cpp \
+            lld/test/ELF/ia16-omf-input-relocs.s \
+            lld/test/ELF/ia16-omf-output-relocs.s \
+            llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py \
+            | tee ia16-63-postimages.txt
+          python3 llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py -v \
+            2>&1 | tee ia16-63-source-tests.log
+
+      - name: Upload preflight fingerprints
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch63-preflight-${{ github.run_id }}
+          path: |
+            target/ia16-63-postimages.txt
+            target/ia16-63-source-tests.log
+          if-no-files-found: error
+          retention-days: 14
