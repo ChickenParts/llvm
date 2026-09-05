@@ -1,0 +1,158 @@
+name: IA-16 GNU linker identity repair
+
+on:
+  push:
+    branches: [automation/ia16-validate-60-20260905]
+    paths: ['.github/workflows/ia16-linker-identity-61.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-linker-identity-61
+  cancel-in-progress: false
+
+jobs:
+  repair-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    env:
+      BASE: 87896bb1c856b53f97e66aee157bf99fdc8697c5
+      OUTPUT_BRANCH: feature/ia16-dogfood-unblock-61
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 8
+          show-progress: false
+      - name: Apply only the reviewed linker patch to the immutable base
+        shell: bash
+        run: |
+          set -euo pipefail
+          EVIDENCE="$RUNNER_TEMP/ia16-linker-evidence"
+          BUILD="$RUNNER_TEMP/ia16-linker-build"
+          mkdir -p "$EVIDENCE"
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          test "$(git hash-object .github/ia16-patches/linker-identity-61.patch.gz.b64)" = c8404a47799899c426e429bc10cc424084cff993
+          base64 -d .github/ia16-patches/linker-identity-61.patch.gz.b64 | gzip -d > "$EVIDENCE/change.patch"
+          echo "854d16ad541e7bea204be5d9f0b4fe1c7ae68502c673fc8d1f515812eefa25e7  $EVIDENCE/change.patch" | sha256sum -c -
+          git checkout --detach "$BASE"
+          test -z "$(git status --porcelain=v1)"
+          git apply --check "$EVIDENCE/change.patch"
+          git apply --index "$EVIDENCE/change.patch"
+          git diff --cached --check
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          expected = {
+              'lld/ELF/Arch/IA16.cpp': 'a7395408cdd046aa277c319f07208a19db2835d7',
+              'lld/ELF/Config.h': 'f0b5c3292f1add246c31f754a7feda145cfd4cc4',
+              'lld/ELF/Driver.cpp': '35abb03082d79e3433059b061b8640e3cf7b06a9',
+              'lld/ELF/InputFiles.cpp': '12b971a28df09f738afb9f67c0c7787d89864b73',
+              'lld/ELF/ScriptParser.cpp': '476db2a9ec65bfa945ce006ae4d443049d8270b0',
+              'lld/ELF/Target.cpp': '35f290659bd53d911fb0f26141be69358c48fe3c',
+              'lld/ELF/Writer.cpp': '016e0e4d0ea4bfca15178323cf43e64743c9fc9f',
+              'lld/test/ELF/ia16-basic.s': '61487f875d2a8d42ddd6c438197452d5afa41115',
+              'lld/test/ELF/ia16-gnu-input-identity.test': '5f8caa0ceafdf4de25f1b2d089896cd6ae83a8aa',
+              'lld/test/ELF/lto/ia16-gnu-input-identity.ll': '5268eb1f900cbbeeca05fa8190fe323e2876e363',
+          }
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          assert set(git('diff', '--cached', '--name-only').splitlines()) == set(expected)
+          for path, sha in expected.items():
+              assert git('hash-object', path) == sha, path
+          out = pathlib.Path(os.environ['RUNNER_TEMP']) / 'ia16-linker-evidence'
+          (out / 'source-blobs.json').write_text(json.dumps(expected, indent=2) + '\n')
+          (out / 'BASE_SHA').write_text(os.environ['BASE'] + '\n')
+          PY
+      - name: Run existing harness regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s llvm/utils/ia16/tests -p 'test_*.py' -v 2>&1 | tee "$EVIDENCE/python-tests.log"
+      - name: Configure assertions-enabled X86 and LLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llvm -B "$BUILD" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=lld -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF -DLLVM_PARALLEL_LINK_JOBS=1 \
+            -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee "$EVIDENCE/configure.log"
+      - name: Compile every modified translation unit before publishing source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ninja -C "$BUILD" -j2 \
+            tools/lld/ELF/CMakeFiles/lldELF.dir/Arch/IA16.cpp.o \
+            tools/lld/ELF/CMakeFiles/lldELF.dir/Driver.cpp.o \
+            tools/lld/ELF/CMakeFiles/lldELF.dir/InputFiles.cpp.o \
+            tools/lld/ELF/CMakeFiles/lldELF.dir/ScriptParser.cpp.o \
+            tools/lld/ELF/CMakeFiles/lldELF.dir/Target.cpp.o \
+            tools/lld/ELF/CMakeFiles/lldELF.dir/Writer.cpp.o \
+            2>&1 | tee "$EVIDENCE/changed-translation-units.log"
+      - name: Publish the compiled source checkpoint without changing branch 60
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          remote=$(git ls-remote origin "refs/heads/$OUTPUT_BRANCH" | cut -f1)
+          test "$remote" = "$BASE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(lld): separate IA-16 link mode from GNU ELF identity [skip ci]'
+          git push origin "HEAD:refs/heads/$OUTPUT_BRANCH"
+          git rev-parse HEAD > "$EVIDENCE/CANDIDATE_SHA"
+          git diff --stat "$BASE" HEAD > "$EVIDENCE/diffstat.txt"
+          git archive HEAD | zstd -T2 -3 > "$EVIDENCE/candidate-source.tar.zst"
+      - name: Link real tools using the same build directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build "$BUILD" --parallel 2 --target \
+            lld llvm-mc llvm-as llvm-readobj llvm-objdump llvm-ar llvm-nm \
+            yaml2obj split-file FileCheck not \
+            2>&1 | tee "$EVIDENCE/linker-tools-build.log"
+      - name: Run new identity regressions and ordinary x86 emulation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$BUILD/bin/llvm-lit" -sv \
+            lld/test/ELF/ia16-basic.s \
+            lld/test/ELF/ia16-gnu-input-identity.test \
+            lld/test/ELF/lto/ia16-gnu-input-identity.ll \
+            lld/test/ELF/emulation-x86.s \
+            2>&1 | tee "$EVIDENCE/linker-identity-lit.log"
+      - name: Retain source status and completed tools even on test failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE"
+          git status --porcelain=v1 > "$EVIDENCE/worktree-status.txt"
+          git rev-parse HEAD > "$EVIDENCE/OBSERVED_HEAD"
+          if test -x "$BUILD/bin/ld.lld"; then
+            tools=()
+            for name in lld ld.lld llvm-mc llvm-as llvm-readobj llvm-objdump llvm-ar llvm-nm yaml2obj split-file FileCheck not; do
+              test ! -e "$BUILD/bin/$name" || tools+=("bin/$name")
+            done
+            tar -C "$BUILD" -czf "$EVIDENCE/completed-linker-tools.tar.gz" "${tools[@]}"
+          fi
+          cd "$EVIDENCE"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ia16-linker-identity-61-${{ github.run_id }}
+          path: ${{ runner.temp }}/ia16-linker-evidence
+          retention-days: 30
+          if-no-files-found: error
