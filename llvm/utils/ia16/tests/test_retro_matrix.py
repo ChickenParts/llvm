@@ -54,18 +54,18 @@ class RetroMatrixTests(unittest.TestCase):
 
     def test_clang_mmx_floor_keeps_exact_cpu_identity(self) -> None:
         header = str(self.matrix._MMX_DOGFOOD_HEADER)
-        command = ["/tmp/bin/clang", "-mcpu=pentium-mmx", "-O2", "-c", "x.c"]
+        command = ["/tmp/bin/clang", "-march=pentium-mmx", "-O2", "-c", "x.c"]
         self.matrix.augment_clang_command(command)
-        self.assertEqual(command[1], "-mcpu=pentium-mmx")
+        self.assertEqual(command[1], "-march=pentium-mmx")
         self.assertEqual(
             command[2:5],
             ["-DIA16_MATRIX_USE_MMX=1", "-include", header],
         )
         self.assertNotIn("-mmmx", command)
 
-        underscore = ["clang.exe", "-mcpu=pentium_mmx", "-c", "x.c"]
+        underscore = ["clang.exe", "-march=pentium_mmx", "-c", "x.c"]
         self.matrix.augment_clang_command(underscore)
-        self.assertEqual(underscore[1], "-mcpu=pentium_mmx")
+        self.assertEqual(underscore[1], "-march=pentium_mmx")
         self.assertEqual(
             underscore[2:5],
             ["-DIA16_MATRIX_USE_MMX=1", "-include", header],
@@ -74,7 +74,7 @@ class RetroMatrixTests(unittest.TestCase):
 
         soft = [
             "clang",
-            "-mcpu=pentium-mmx",
+            "-march=pentium-mmx",
             "-msoft-float",
             "-c",
             "x.c",
@@ -82,12 +82,12 @@ class RetroMatrixTests(unittest.TestCase):
         self.matrix.augment_clang_command(soft)
         self.assertEqual(
             soft,
-            ["clang", "-mcpu=pentium-mmx", "-msoft-float", "-c", "x.c"],
+            ["clang", "-march=pentium-mmx", "-msoft-float", "-c", "x.c"],
         )
 
-        scalar = ["clang", "-mcpu=80586", "-c", "x.c"]
+        scalar = ["clang", "-march=80586", "-c", "x.c"]
         self.matrix.augment_clang_command(scalar)
-        self.assertEqual(scalar, ["clang", "-mcpu=80586", "-c", "x.c"])
+        self.assertEqual(scalar, ["clang", "-march=80586", "-c", "x.c"])
 
         assembler = ["llvm-mc", "-mcpu=pentium-mmx", "x.s"]
         self.matrix.augment_clang_command(assembler)
@@ -97,7 +97,7 @@ class RetroMatrixTests(unittest.TestCase):
         header = str(self.matrix._MMX_DOGFOOD_HEADER)
         command = [
             "clang",
-            "-mcpu=pentium-mmx",
+            "-march=pentium-mmx",
             "-DIA16_MATRIX_USE_MMX=1",
             "-include",
             header,

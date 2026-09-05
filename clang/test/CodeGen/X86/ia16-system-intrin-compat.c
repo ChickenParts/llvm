@@ -1,18 +1,18 @@
 // REQUIRES: x86-registered-target
 // RUN: split-file %s %t
-// RUN: %clang -target ia16-none-elf -mcpu=pentium \
+// RUN: %clang -target ia16-none-elf -march=pentium \
 // RUN:   -Werror=incompatible-pointer-types -O0 -S -emit-llvm \
 // RUN:   %t/compat.c -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -mcpu=pentium \
+// RUN: %clang -target ia16-none-elf -march=pentium \
 // RUN:   -Werror=incompatible-pointer-types -O2 -S \
 // RUN:   %t/compat.c -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -mcpu=pentium \
+// RUN: %clang -target ia16-none-elf -march=pentium \
 // RUN:   -Werror=incompatible-pointer-types -O2 -c \
 // RUN:   %t/compat.c -o %t.o
 // RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -x c++ -std=c++17 \
+// RUN: %clang -target ia16-none-elf -march=pentium -x c++ -std=c++17 \
 // RUN:   -Werror -fsyntax-only %t/compat.c
-// RUN: not %clang -target ia16-none-elf -mcpu=pentium \
+// RUN: not %clang -target ia16-none-elf -march=pentium \
 // RUN:   -Werror=incompatible-pointer-types -fsyntax-only \
 // RUN:   %t/int-array.c 2>&1 | FileCheck %s --check-prefix=BAD-ARRAY
 

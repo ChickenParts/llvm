@@ -1,7 +1,7 @@
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu pentium-mmx \
 // RUN:   -ffreestanding -emit-llvm -O1 -o - %s \
 // RUN:   | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -mcpu=pentium-mmx -ffreestanding -O2 \
+// RUN: %clang -target ia16-none-elf -march=pentium-mmx -ffreestanding -O2 \
 // RUN:   -S %s -o - | FileCheck %s --check-prefix=ASM
 
 #include <mmintrin.h>

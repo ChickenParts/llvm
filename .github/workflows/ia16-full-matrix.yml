@@ -180,7 +180,7 @@ jobs:
           u32 div32(u32 a, u32 b) { return a / b + a % b; }
           u64 div64(u64 a, u64 b) { return a / b + a % b + a * b; }
           EOF
-          build/bin/clang -target ia16-none-elf -mcpu=8086 \
+          build/bin/clang -target ia16-none-elf -march=8086 \
             -ffreestanding -fno-stack-protector -O1 -c \
             ia16-runtime-smoke.c -o ia16-runtime-smoke.o
           build/bin/ld.lld -m elf_ia16 -r \

@@ -417,7 +417,7 @@ for index, (
         "format": object_format,
         "float_mode": float_mode,
         "status": "passed",
-        "object_format": "elf32-ia16" if object_format == "elf" else "omf-i86",
+        "object_format": "elf32-i386" if object_format == "elf" else "omf-i86",
         "bytes": object_path.stat().st_size,
         "sha256": object_hash,
         "seconds": 0.001,
