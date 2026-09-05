@@ -1,0 +1,65 @@
+{
+  "candidate": "87896bb1c856b53f97e66aee157bf99fdc8697c5",
+  "diagnostic_lines": [],
+  "files": [
+    {
+      "bytes": 533411,
+      "file": "build.log",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 4009,
+      "file": "clang.log",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 512,
+      "file": "codegen.log",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 8844,
+      "file": "configure.log",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 436,
+      "file": "disk-after.txt",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 436,
+      "file": "disk-before.txt",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 1106,
+      "file": "lld-object.log",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 512,
+      "file": "mc.log",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 14488,
+      "file": "python-tests.log",
+      "lit_counts": {}
+    },
+    {
+      "bytes": 5973,
+      "file": "suite-results.json",
+      "lit_counts": {}
+    }
+  ],
+  "scanned_files": 10,
+  "schema": 1,
+  "source_artifact_digest": "sha256:91f1d84abfca0bbb75614a449d737d7131b8d279bf20ae9adee900e8c30b87e3",
+  "source_artifact_id": 9967981565,
+  "source_artifact_name": "ia16-60-compiler-validation-33953044355",
+  "source_run": 33953044355,
+  "suite_totals": {},
+  "unexpected_failures": [],
+  "unexpected_passes": []
+}
