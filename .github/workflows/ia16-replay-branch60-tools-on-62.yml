@@ -1,0 +1,182 @@
+name: IA-16 replay retained compiler tools on branch 62
+
+on:
+  push:
+    branches:
+      - automation/ia16-replay-tools-on-62-20260905
+    paths:
+      - '.github/workflows/ia16-replay-branch60-tools-on-62.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out automation branch
+        uses: actions/checkout@v4
+        with:
+          path: automation
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Wait for validated branch 62 publication
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd automation
+          for attempt in $(seq 1 240); do
+            if git ls-remote --exit-code origin \
+              refs/heads/feature/ia16-dogfood-unblock-62; then
+              exit 0
+            fi
+            sleep 30
+          done
+          echo 'branch 62 did not appear within two hours' >&2
+          exit 1
+
+      - name: Check out branch 62 source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-62
+          path: source
+          fetch-depth: 4
+          show-progress: false
+
+      - name: Prove branch-60 compiler tools are applicable
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd source
+          test "$(git rev-parse HEAD^)" = 89228dbc9336c591948460e0fd251ce6cb11fca6
+          git merge-base --is-ancestor \
+            87896bb1c856b53f97e66aee157bf99fdc8697c5 HEAD
+          mapfile -t changed < <(git diff --name-only \
+            87896bb1c856b53f97e66aee157bf99fdc8697c5..HEAD)
+          test "${#changed[@]}" -gt 0
+          printf '%s\n' "${changed[@]}" | tee ../branch60-to-62-paths.txt
+          if printf '%s\n' "${changed[@]}" | grep -Ev '^lld/'; then
+            echo 'branch 62 changes compiler-side files; retained tools are invalid' >&2
+            exit 1
+          fi
+
+      - name: Download retained branch-60 compiler tools
+        uses: actions/download-artifact@v4
+        with:
+          name: ia16-60-compiler-validation-33953044355
+          path: retained
+          repository: ChickenParts/llvm
+          run-id: 33953044355
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Locate or extract the retained toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          find retained -type f -printf '%P\t%s\n' | sort \
+            | tee retained-inventory-before.txt
+          mkdir -p extracted
+          find retained -type f -print0 | while IFS= read -r -d '' archive; do
+            case "$archive" in
+              *.tar.zst)
+                mkdir -p "extracted/$(basename "$archive" .tar.zst)"
+                tar --zstd -xf "$archive" \
+                  -C "extracted/$(basename "$archive" .tar.zst)"
+                ;;
+              *.tar.xz)
+                mkdir -p "extracted/$(basename "$archive" .tar.xz)"
+                tar -xJf "$archive" \
+                  -C "extracted/$(basename "$archive" .tar.xz)"
+                ;;
+              *.tar.gz|*.tgz)
+                base="$(basename "$archive")"
+                base="${base%.tar.gz}"
+                base="${base%.tgz}"
+                mkdir -p "extracted/$base"
+                tar -xzf "$archive" -C "extracted/$base"
+                ;;
+            esac
+          done
+          find retained extracted -type f -printf '%P\t%s\n' | sort \
+            | tee retained-inventory-after.txt
+          clang_path="$(find retained extracted -type f -path '*/bin/clang' \
+            -perm -u+x | head -n1)"
+          lit_path="$(find retained extracted -type f -path '*/bin/llvm-lit' \
+            -perm -u+x | head -n1)"
+          test -n "$clang_path"
+          test -n "$lit_path"
+          bin_dir="$(dirname "$clang_path")"
+          test "$lit_path" = "$bin_dir/llvm-lit"
+          printf '%s\n' "$bin_dir" > retained-bin-dir.txt
+          "$bin_dir/clang" --version | tee retained-clang-version.txt
+          "$bin_dir/llc" --version | tee retained-llc-version.txt
+          "$bin_dir/llvm-mc" --version | tee retained-llvm-mc-version.txt
+          python3 -m pip install --disable-pip-version-check --user psutil
+
+      - name: Replay unchanged CodeGen MC and Clang suites
+        shell: bash
+        run: |
+          set +e
+          bin_dir="$(cat retained-bin-dir.txt)"
+          mkdir -p replay-results
+          overall=0
+          run_suite() {
+            name="$1"
+            shift
+            "$bin_dir/llvm-lit" -sv "$@" \
+              >"replay-results/${name}.log" 2>&1
+            rc=$?
+            printf '%s\n' "$rc" >"replay-results/${name}.rc"
+            cat "replay-results/${name}.log"
+            if test "$rc" -ne 0; then overall=1; fi
+          }
+          run_suite codegen source/llvm/test/CodeGen/X86/ia16
+          run_suite mc \
+            source/llvm/test/MC/X86/ia16-cpu-floor-186.s \
+            source/llvm/test/MC/X86/ia16-cpu-floor-286.s \
+            source/llvm/test/MC/X86/ia16-cpu-ceiling.s \
+            source/llvm/test/MC/X86/ia16-cpu-floor-486.s \
+            source/llvm/test/MC/X86/ia16-cpu-floor-matrix.s \
+            source/llvm/test/MC/X86/ia16-cpu-floor-pentium.s \
+            source/llvm/test/MC/X86/ia16-elf-reloc-widths.s \
+            source/llvm/test/MC/X86/ia16-elf-segelf-aux.s \
+            source/llvm/test/MC/X86/ia16-elf-segelf-local-section.s \
+            source/llvm/test/MC/X86/ia16-relocs.s
+          run_suite clang \
+            source/clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            source/clang/test/CodeGen/X86/ia16-mmintrin.c \
+            source/clang/test/CodeGen/X86/ia16-mmx-call-abi.c \
+            source/clang/test/CodeGen/X86/ia16-mmx-emms.c \
+            source/clang/test/CodeGen/X86/ia16-mmx-register-allocation.c \
+            source/clang/test/CodeGen/X86/ia16-mmx-target-attribute.c \
+            source/clang/test/CodeGen/X86/ia16-pentium-mmx.c \
+            source/clang/test/CodeGen/X86/ia16-stack-address-space.c \
+            source/clang/test/CodeGen/X86/ia16-system-intrin-compat.c \
+            source/clang/test/CodeGen/X86/ia16-system-intrin.c \
+            source/clang/test/CodeGen/X86/ia16-target-abi.c \
+            source/clang/test/CodeGen/X86/ia16-x86intrin-mmx.c \
+            source/clang/test/Driver/ia16-cpu-state.c \
+            source/clang/test/Driver/ia16-datalayout-backend.c \
+            source/clang/test/Driver/fobject-format-omf.c \
+            source/clang/test/Driver/ia16-numeric-cpu-aliases.c
+          exit "$overall"
+
+      - name: Upload replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch62-retained-tool-replay-${{ github.run_id }}
+          path: |
+            branch60-to-62-paths.txt
+            retained-inventory-before.txt
+            retained-inventory-after.txt
+            retained-clang-version.txt
+            retained-llc-version.txt
+            retained-llvm-mc-version.txt
+            replay-results
+          if-no-files-found: ignore
+          retention-days: 30
