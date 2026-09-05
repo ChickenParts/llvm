@@ -1,0 +1,93 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/native.s -o %t/native.o
+# RUN: llvm-readobj --file-headers %t/native.o | FileCheck %s --check-prefix=IDENTITY
+
+## Both regular inputs and members extracted from an archive must be accepted
+## BEFORE TargetInfo is created. SEG16 proves this is the IA-16 evaluator, not
+## merely an i386 link which happens to accept the same e_machine.
+# RUN: ld.lld -m elf_ia16 -Ttext=0x1200 -Tdata=0x2000 %t/native.o -o %t/native
+# RUN: llvm-readobj --file-headers %t/native | FileCheck %s --check-prefix=IDENTITY
+# RUN: llvm-objdump -s --section=.data %t/native | FileCheck %s --check-prefix=DATA
+# RUN: llvm-nm --defined-only %t/native | FileCheck %s --check-prefix=DGROUP
+# RUN: llvm-ar crs %t/native.a %t/native.o
+# RUN: ld.lld -m elf_ia16 -Ttext=0x1200 -Tdata=0x2000 %t/native.a -o %t/archive
+# RUN: llvm-objdump -s --section=.data %t/archive | FileCheck %s --check-prefix=DATA
+
+## A relocatable link must retain the public identity and the segment fixup.
+# RUN: ld.lld -r -m elf_ia16 %t/native.o -o %t/partial.o
+# RUN: llvm-readobj --file-headers --relocations %t/partial.o | FileCheck %s --check-prefixes=IDENTITY,RELOC
+# RUN: ld.lld -m elf_ia16 -Ttext=0x1200 -Tdata=0x2000 %t/partial.o -o %t/relinked
+# RUN: llvm-objdump -s --section=.data %t/relinked | FileCheck %s --check-prefix=DATA
+
+## Keep the IA-16 mode when a GNU-compatible script states its public format.
+## Also support the explicit linker-script selector and its FreeBSD suffix.
+# RUN: echo 'OUTPUT_FORMAT(elf32-i386)' > %t/generic.ld
+# RUN: ld.lld -m elf_ia16 -T %t/generic.ld -Ttext=0x1200 -Tdata=0x2000 %t/native.o -o %t/generic
+# RUN: llvm-objdump -s --section=.data %t/generic | FileCheck %s --check-prefix=DATA
+# RUN: echo 'OUTPUT_FORMAT(elf32-ia16)' > %t/ia16.ld
+# RUN: ld.lld -T %t/ia16.ld -Ttext=0x1200 -Tdata=0x2000 %t/native.o -o %t/script
+# RUN: llvm-objdump -s --section=.data %t/script | FileCheck %s --check-prefix=DATA
+# RUN: echo 'OUTPUT_FORMAT(elf32-ia16-freebsd)' > %t/freebsd.ld
+# RUN: ld.lld -T %t/freebsd.ld -Ttext=0x1200 -Tdata=0x2000 %t/native.o -o %t/script-freebsd
+# RUN: llvm-objdump -s --section=.data %t/script-freebsd | FileCheck %s --check-prefix=DATA
+# RUN: ld.lld -m elf_ia16_fbsd -Ttext=0x1200 -Tdata=0x2000 %t/native.o -o %t/freebsd
+# RUN: llvm-readobj --file-headers %t/freebsd | FileCheck %s --check-prefixes=FBSD,IDENTITY
+
+## Ordinary i386 links must NOT acquire IA-16 relocation semantics.
+# RUN: not ld.lld -T %t/generic.ld --defsym=__DGROUP__=0 %t/native.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=I386
+# RUN: not ld.lld -m elf_i386 --defsym=__DGROUP__=0 %t/native.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=I386
+# RUN: not ld.lld -m elf_ia16 -m elf_i386 --defsym=__DGROUP__=0 %t/native.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=I386
+# RUN: ld.lld -m elf_i386 -m elf_ia16 -Ttext=0x1200 -Tdata=0x2000 %t/native.o -o %t/last-mode
+# RUN: llvm-objdump -s --section=.data %t/last-mode | FileCheck %s --check-prefix=DATA
+
+## File class, byte order and architecture checks remain mandatory, including
+## archive members. Use yaml2obj so the negative cases need no extra backend.
+# RUN: yaml2obj %t/input.yaml -DMACHINE=EM_ARM -o %t/arm.o
+# RUN: not ld.lld -m elf_ia16 %t/arm.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=INCOMPATIBLE
+# RUN: yaml2obj %t/input.yaml -DMACHINE=EM_X86_64 -DCLASS=ELFCLASS64 -o %t/x64.o
+# RUN: not ld.lld -m elf_ia16 %t/x64.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=INCOMPATIBLE
+# RUN: llvm-ar crs %t/x64.a %t/x64.o
+# RUN: not ld.lld -m elf_ia16 %t/x64.a -o /dev/null 2>&1 | FileCheck %s --check-prefix=INCOMPATIBLE
+# RUN: yaml2obj %t/input.yaml -DDATA=ELFDATA2MSB -o %t/big.o
+# RUN: not ld.lld -m elf_ia16 %t/big.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=INCOMPATIBLE
+# RUN: yaml2obj %t/input.yaml -DMACHINE=EM_IA16 -o %t/legacy.o
+# RUN: not ld.lld -m elf_ia16 %t/legacy.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=INCOMPATIBLE
+
+# IDENTITY: Format: elf32-i386
+# FBSD: OS/ABI: FreeBSD
+# IDENTITY: Machine: EM_386
+# DATA: Contents of section .data:
+# DATA-NEXT: 2000 20010020 0000
+# DGROUP: 00002000 D __DGROUP__
+# RELOC: R_386_SEG16 _start
+# I386: error: {{.*}}unknown relocation (45)
+# INCOMPATIBLE: error: {{.*}}is incompatible with elf_ia16
+
+#--- native.s
+.text
+.globl _start
+_start:
+  retw
+.data
+  .word 0
+  .reloc .-2, R_386_SEG16, _start
+  .long __DGROUP__
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class:   [[CLASS=ELFCLASS32]]
+  Data:    [[DATA=ELFDATA2LSB]]
+  Type:    ET_REL
+  Machine: [[MACHINE=EM_386]]
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: C3
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text

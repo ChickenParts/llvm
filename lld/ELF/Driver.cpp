@@ -177,13 +177,14 @@ static std::tuple<ELFKind, uint16_t, uint8_t> parseEmulation(Ctx &ctx,
           .Case("elf64_sparc", {ELF64BEKind, EM_SPARCV9})
           .Case("m68kelf", {ELF32BEKind, EM_68K})
           .Case("msp430elf", {ELF32LEKind, EM_MSP430})
-          .Case("elf_ia16", {ELF32LEKind, EM_IA16})
+          .Case("elf_ia16", {ELF32LEKind, EM_386})
           .Case("elf64_amdgpu", {ELF64LEKind, EM_AMDGPU})
           .Case("elf64loongarch", {ELF64LEKind, EM_LOONGARCH})
           .Case("elf64_s390", {ELF64BEKind, EM_S390})
           .Case("hexagonelf", {ELF32LEKind, EM_HEXAGON})
           .Default({ELFNoneKind, EM_NONE});
 
+  ctx.arg.isIA16 = s == "elf_ia16";
   if (ret.first == ELFNoneKind)
     ErrAlways(ctx) << "unknown emulation: " << emul;
   if (ret.second == EM_MSP430)
@@ -2430,6 +2431,10 @@ void LinkerDriver::inferMachineType() {
       inferred = true;
       ctx.arg.ekind = f->ekind;
       ctx.arg.emachine = f->emachine;
+      // Unlike an EM_386 object, bitcode retains its IA-16 target identity.
+      if (auto *bitcode = dyn_cast<BitcodeFile>(f.get()))
+        ctx.arg.isIA16 =
+            Triple(bitcode->obj->getTargetTriple()).getArch() == Triple::ia16;
       ctx.arg.mipsN32Abi = ctx.arg.emachine == EM_MIPS && isMipsN32Abi(ctx, *f);
     }
     ctx.arg.osabi = f->osabi;

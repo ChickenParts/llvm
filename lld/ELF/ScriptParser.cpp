@@ -484,7 +484,7 @@ static std::pair<ELFKind, uint16_t> parseBfdName(StringRef s) {
       .Case("elf64-littleriscv", {ELF64LEKind, EM_RISCV})
       .Case("elf64-sparc", {ELF64BEKind, EM_SPARCV9})
       .Case("elf32-msp430", {ELF32LEKind, EM_MSP430})
-      .Case("elf32-ia16", {ELF32LEKind, EM_IA16})
+      .Case("elf32-ia16", {ELF32LEKind, EM_386})
       .Case("elf32-loongarch", {ELF32LEKind, EM_LOONGARCH})
       .Case("elf64-loongarch", {ELF64LEKind, EM_LOONGARCH})
       .Case("elf64-s390", {ELF64BEKind, EM_S390})
@@ -525,6 +525,11 @@ void ScriptParser::readOutputFormat() {
     ctx.arg.osabi = ELFOSABI_FREEBSD;
 
   std::tie(ctx.arg.ekind, ctx.arg.emachine) = parseBfdName(s);
+  // elf32-ia16 selects the IA-16 linker while retaining GNU's EM_386 header.
+  // A generic elf32-i386 script must not undo an explicit -m elf_ia16.
+  ctx.arg.isIA16 = s == "elf32-ia16" ||
+                   (ctx.arg.isIA16 && ctx.arg.emachine == EM_386 &&
+                    ctx.arg.ekind == ELF32LEKind);
   if (ctx.arg.emachine == EM_NONE)
     setError("unknown output format name: " + ctx.arg.bfdname);
   if (s == "elf32-ntradlittlemips" || s == "elf32-ntradbigmips")

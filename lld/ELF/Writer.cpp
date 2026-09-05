@@ -182,7 +182,7 @@ void elf::addReservedSymbols(Ctx &ctx) {
     // https://sourceware.org/ml/binutils/2004-12/msg00094.html
     if (ctx.symtab->find("__gnu_local_gp"))
       ctx.sym.mipsLocalGp = addAbsolute("__gnu_local_gp");
-  } else if (ctx.arg.emachine == EM_IA16) {
+  } else if (ctx.arg.isIA16) {
     // __DGROUP__ is the paragraph base address of the near-data segment group.
     // CRT0 uses it to initialise DS: MOV AX, __DGROUP__ / MOV DS, AX.
     // The actual section pointer is patched up later in setSymbolValues().
