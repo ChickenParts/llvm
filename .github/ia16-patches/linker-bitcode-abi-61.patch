@@ -1,0 +1,39 @@
+--- a/lld/ELF/InputFiles.cpp
++++ b/lld/ELF/InputFiles.cpp
+@@ -272,7 +272,16 @@
+   if (!file->isElf() && !isa<BitcodeFile>(file))
+     return true;
+ 
+-  if (file->ekind == ctx.arg.ekind && file->emachine == ctx.arg.emachine) {
++  bool compatible =
++      file->ekind == ctx.arg.ekind && file->emachine == ctx.arg.emachine;
++  if (auto *bitcode = dyn_cast<BitcodeFile>(file)) {
++    // EM_386 is shared with i386 on disk, but bitcode still identifies the
++    // source ABI. Do not mix its 32-bit C ABI with the IA-16 C ABI.
++    bool isIA16 =
++        Triple(bitcode->obj->getTargetTriple()).getArch() == Triple::ia16;
++    compatible &= isIA16 == ctx.arg.isIA16;
++  }
++  if (compatible) {
+     if (ctx.arg.emachine != EM_MIPS)
+       return true;
+     if (isMipsN32Abi(ctx, *file) == ctx.arg.mipsN32Abi)
+--- a/lld/test/ELF/lto/ia16-gnu-input-identity.ll
++++ b/lld/test/ELF/lto/ia16-gnu-input-identity.ll
+@@ -8,6 +8,16 @@
+ ; RUN: llvm-ar crs %t.a %t.bc
+ ; RUN: ld.lld -m elf_ia16 -Ttext=0x1200 -Tdata=0x2000 %t.a -o %t.archive
+ ; RUN: llvm-objdump -s --section=.data %t.archive | FileCheck %s --check-prefix=DATA
++;
++; Unlike native EM_386 input, bitcode retains enough information to reject
++; mixing the IA-16 and i386 C ABIs even though their ELF machine IDs agree.
++; RUN: not ld.lld -m elf_i386 %t.bc -o /dev/null 2>&1 | FileCheck %s --check-prefix=I386-ABI
++; RUN: echo 'target triple = "i386-unknown-linux-gnu"' > %t.i386.ll
++; RUN: echo 'define void @_start() { ret void }' >> %t.i386.ll
++; RUN: llvm-as %t.i386.ll -o %t.i386.bc
++; RUN: not ld.lld -m elf_ia16 %t.i386.bc -o /dev/null 2>&1 | FileCheck %s --check-prefix=IA16-ABI
++; I386-ABI: error: {{.*}}is incompatible with elf_i386
++; IA16-ABI: error: {{.*}}is incompatible with elf_ia16
+ ;
+ ; Bitcode and the native object produced by LTO must agree on EM_386. Without
+ ; -m, the bitcode triple also provides the independent IA-16 link-mode choice.
