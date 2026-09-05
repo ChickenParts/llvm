@@ -1,0 +1,146 @@
+name: IA-16 publish branch-60 retained failure inventory
+
+on:
+  push:
+    branches:
+      - automation/ia16-comment-branch60-validation-20260905
+    paths:
+      - '.github/workflows/ia16-comment-branch60-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  issues: write
+  contents: read
+
+jobs:
+  comment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download exact retained artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ia16-60-compiler-validation-33953044355
+          path: retained
+          repository: ChickenParts/llvm
+          run-id: 33953044355
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build idempotent issue update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euxo pipefail
+          marker='<!-- ia16-branch60-artifact-9967981565 -->'
+          if gh api repos/ChickenParts/llvm/issues/26/comments --paginate \
+            --jq '.[].body' | grep -Fq "$marker"; then
+            echo 'branch-60 artifact comment already exists'
+            exit 0
+          fi
+          python3 - <<'PY'
+          from __future__ import annotations
+
+          import re
+          from collections import Counter, defaultdict
+          from pathlib import Path
+
+          marker = '<!-- ia16-branch60-artifact-9967981565 -->'
+          root = Path('retained')
+          statuses: dict[str, list[tuple[str, str]]] = defaultdict(list)
+          diagnostics: list[tuple[str, int, str]] = []
+          counters: Counter[str] = Counter()
+          status_re = re.compile(
+              r'^(PASS|FAIL|UNSUPPORTED|XFAIL|XPASS):\s+(.+?)(?:\s+\([0-9]+ of [0-9]+\))?$'
+          )
+          counter_re = re.compile(
+              r'^\s*(Expected Passes|Unexpected Failures|Unsupported Tests|Expectedly Failed Tests|Unexpectedly Passed Tests):\s*([0-9]+)\s*$'
+          )
+          diagnostic_re = re.compile(
+              r'(?:error:|fatal error:|LLVM ERROR:|PLEASE submit a bug report|Assertion [`\'"])',
+              re.IGNORECASE,
+          )
+
+          scanned = 0
+          for path in sorted(root.rglob('*')):
+              if not path.is_file() or path.suffix.lower() not in {
+                  '.log', '.txt', '.json', '.yml', '.yaml'
+              }:
+                  continue
+              if path.stat().st_size > 40 * 1024 * 1024:
+                  continue
+              text = path.read_text(encoding='utf-8', errors='replace')
+              scanned += 1
+              rel = str(path.relative_to(root))
+              for line_number, raw in enumerate(text.splitlines(), 1):
+                  line = raw.strip()
+                  match = status_re.match(line)
+                  if match:
+                      state, test = match.groups()
+                      statuses[state].append((rel, test))
+                  match = counter_re.match(raw)
+                  if match:
+                      label, value = match.groups()
+                      counters[f'{rel}: {label}'] = int(value)
+                  if diagnostic_re.search(raw):
+                      diagnostics.append((rel, line_number, raw[:800]))
+
+          if scanned == 0:
+              raise SystemExit('no readable validation evidence found')
+
+          failures = statuses['FAIL']
+          xpasses = statuses['XPASS']
+          lines = [
+              marker,
+              '### Branch-60 retained validation inventory',
+              '',
+              '- Candidate: `87896bb1c856b53f97e66aee157bf99fdc8697c5`',
+              '- Actions run: `33953044355`',
+              '- Artifact: `ia16-60-compiler-validation-33953044355` (`9967981565`)',
+              '- Artifact digest: `sha256:91f1d84abfca0bbb75614a449d737d7131b8d279bf20ae9adee900e8c30b87e3`',
+              f'- Readable files scanned: {scanned}',
+              f'- `FAIL:` records: {len(failures)}',
+              f'- `XPASS:` records: {len(xpasses)}',
+              '',
+              'This comment is a transcription of retained evidence, not a new test run.',
+              '',
+              '#### Unexpected failures',
+              '',
+          ]
+          if failures:
+              for rel, test in failures[:250]:
+                  lines.append(f'- `{test}` — `{rel}`')
+              if len(failures) > 250:
+                  lines.append(f'- …and {len(failures) - 250} more; see the retained artifact.')
+          else:
+              lines.append('- No literal `FAIL:` records were found.')
+
+          lines += ['', '#### High-signal diagnostics', '']
+          if diagnostics:
+              for rel, number, text in diagnostics[:80]:
+                  escaped = text.replace('`', '\\`')
+                  lines.append(f'- `{rel}:{number}` — `{escaped}`')
+              if len(diagnostics) > 80:
+                  lines.append(f'- …and {len(diagnostics) - 80} more diagnostic lines.')
+          else:
+              lines.append('- No compiler/assertion diagnostic lines matched.')
+
+          if counters:
+              lines += ['', '#### Lit counters', '', '| Evidence counter | Value |', '|---|---:|']
+              for label, value in sorted(counters.items()):
+                  lines.append(f'| `{label}` | {value} |')
+          lines.append('')
+          Path('issue-comment.md').write_text('\n'.join(lines), encoding='utf-8')
+          PY
+          test -s issue-comment.md
+          gh issue comment 26 --repo ChickenParts/llvm --body-file issue-comment.md
+
+      - name: Upload generated comment
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch60-issue-comment-${{ github.run_id }}
+          path: issue-comment.md
+          if-no-files-found: ignore
+          retention-days: 30
