@@ -1,0 +1,183 @@
+name: IA-16 apply linker MZ relocation repair
+
+on:
+  push:
+    branches:
+      - automation/ia16-apply-linker-62-20260905
+    paths:
+      - '.github/workflows/ia16-apply-linker-62.yml'
+      - '.github/ia16-patches/0002-ia16-mz-recognize-gnu-segment-relocations.patch'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-apply-linker-62
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out automation payload
+        uses: actions/checkout@v4
+        with:
+          path: automation
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Check out exact branch 61
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-61
+          path: target
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply exact reviewed MZ relocation patch
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = \
+            89228dbc9336c591948460e0fd251ce6cb11fca6
+          test -z "$(git status --porcelain=v1)"
+
+          patch_file=../automation/.github/ia16-patches/0002-ia16-mz-recognize-gnu-segment-relocations.patch
+          printf '%s  %s\n' \
+            166ad23bf3741fe7d613395072b076c9ddba22808cbcc644fd97fc2bbadca970 \
+            "$patch_file" | sha256sum --check --strict
+
+          test "$(git hash-object lld/ELF/Writer.cpp)" = \
+            016e0e4d0ea4bfca15178323cf43e64743c9fc9f
+          test "$(git hash-object lld/test/ELF/ia16-format-limits.test)" = \
+            7515f920fd035f7df5556eae5e22e69b2e90e1c6
+          test ! -e lld/test/ELF/ia16-mz-gnu-segment-relocs.test
+
+          git apply --check "$patch_file"
+          git apply --index "$patch_file"
+          git diff --cached --check
+
+          test "$(git hash-object lld/ELF/Writer.cpp)" = \
+            c9977c49e98cc813082e2b161956656cdaae10c8
+          test "$(git hash-object lld/test/ELF/ia16-format-limits.test)" = \
+            fcb5df8335ed171584b3d4fe0168efcd7d2d9b31
+          test "$(git hash-object lld/test/ELF/ia16-mz-gnu-segment-relocs.test)" = \
+            e81b8c2e50be554b7c6f4efa4781527922e0abaa
+
+          diff -u \
+            <(printf '%s\n' \
+              lld/ELF/Writer.cpp \
+              lld/test/ELF/ia16-format-limits.test \
+              lld/test/ELF/ia16-mz-gnu-segment-relocs.test) \
+            <(git diff --cached --name-only | sort)
+
+      - name: Free unused hosted-runner SDKs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Configure assertions-enabled LLD build
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          cmake -S llvm -B build-ia16-lld-62 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=lld \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-62-configure.log
+
+      - name: Build linker and test dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          cmake --build build-ia16-lld-62 --parallel 4 --target \
+            lld llvm-mc llvm-readobj llvm-readelf llvm-objdump llvm-objcopy \
+            llvm-nm llvm-ar llvm-as yaml2obj split-file FileCheck not count \
+            2>&1 | tee ia16-62-build.log
+
+      - name: Run every IA-16 LLD regression
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          mapfile -t tests < <(
+            find lld/test/ELF -maxdepth 1 -type f -name 'ia16*' -print | sort
+          )
+          tests+=(lld/test/ELF/lto/ia16-gnu-input-identity.ll)
+          test "${#tests[@]}" -ge 8
+          build-ia16-lld-62/bin/llvm-lit -sv "${tests[@]}" \
+            2>&1 | tee ia16-62-lit.log
+
+      - name: Verify source contract after tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          python3 - <<'PY'
+          from pathlib import Path
+
+          writer = Path('lld/ELF/Writer.cpp').read_text(encoding='utf-8')
+          assert writer.count('static bool isMZSegmentRelocation(RelType type)') == 1
+          assert 'return type == R_386_SEG16 || type == R_386_SEGRELATIVE;' in writer
+          assert writer.count('isMZSegmentRelocation(rel.type)') == 2
+          mz = Path('lld/test/ELF/ia16-mz-gnu-segment-relocs.test').read_text(
+              encoding='utf-8'
+          )
+          assert 'R_386_SEG16' in mz
+          assert 'R_386_SEGRELATIVE' in mz
+          assert 'R_386_PC32' in mz
+          assert 'assert count == 2' in mz
+          PY
+          git diff --cached --check
+          test -z "$(git diff --name-only)"
+
+      - name: Commit and publish branch 62
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = \
+            89228dbc9336c591948460e0fd251ce6cb11fca6
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email \
+            '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m \
+            'fix(lld): classify GNU IA-16 MZ segment relocations [skip ci]'
+          git push origin HEAD:refs/heads/feature/ia16-dogfood-unblock-62
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-linker-62-${{ github.run_id }}
+          path: |
+            target/ia16-62-configure.log
+            target/ia16-62-build.log
+            target/ia16-62-lit.log
+          if-no-files-found: ignore
+          retention-days: 14
