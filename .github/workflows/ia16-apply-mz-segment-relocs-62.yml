@@ -74,7 +74,7 @@ jobs:
           assert "type == R_386_SEG16 || type == R_386_SEGRELATIVE" in writer
           assert writer.count("isMZSegmentRelocation(rel.type)") == 2
           start = writer.index("template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ()")
-          end = writer.index("template <class ELFT> void Writer<ELFT>::writeHeaderMZ", start)
+          end = writer.index("template <class ELFT> void Writer<ELFT>::writeSectionsMZ", start)
           assert "R_IA16_SEG16" not in writer[start:end]
 
           test = Path("lld/test/ELF/ia16-mz-gnu-segment-relocs.test").read_text(
