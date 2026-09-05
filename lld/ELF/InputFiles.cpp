@@ -272,7 +272,16 @@ static bool isCompatible(Ctx &ctx, InputFile *file) {
   if (!file->isElf() && !isa<BitcodeFile>(file))
     return true;
 
-  if (file->ekind == ctx.arg.ekind && file->emachine == ctx.arg.emachine) {
+  bool compatible =
+      file->ekind == ctx.arg.ekind && file->emachine == ctx.arg.emachine;
+  if (auto *bitcode = dyn_cast<BitcodeFile>(file)) {
+    // EM_386 is shared with i386 on disk, but bitcode still identifies the
+    // source ABI. Do not mix its 32-bit C ABI with the IA-16 C ABI.
+    bool isIA16 =
+        Triple(bitcode->obj->getTargetTriple()).getArch() == Triple::ia16;
+    compatible &= isIA16 == ctx.arg.isIA16;
+  }
+  if (compatible) {
     if (ctx.arg.emachine != EM_MIPS)
       return true;
     if (isMipsN32Abi(ctx, *file) == ctx.arg.mipsN32Abi)
@@ -1778,7 +1787,7 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
   case Triple::msp430:
     return EM_MSP430;
   case Triple::ia16:
-    return EM_IA16;
+    return EM_386;
   case Triple::ppc:
   case Triple::ppcle:
     return EM_PPC;
