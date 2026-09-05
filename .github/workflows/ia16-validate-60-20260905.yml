@@ -1,0 +1,143 @@
+name: IA-16 exact branch 60 compiler validation
+
+on:
+  push:
+    branches: [automation/ia16-validate-60-20260905]
+    paths: ['.github/workflows/ia16-validate-60-20260905.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ia16-exact-branch60-validation
+  cancel-in-progress: false
+
+jobs:
+  compiler-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      CANDIDATE: 87896bb1c856b53f97e66aee157bf99fdc8697c5
+      EVIDENCE: /tmp/ia16-60-validation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 87896bb1c856b53f97e66aee157bf99fdc8697c5
+          fetch-depth: 1
+          persist-credentials: false
+          show-progress: false
+      - name: Verify immutable source and harness tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = b27906442dab3d54d5777a4aa332b79c3991cfe1
+          test -z "$(git status --porcelain=v1)"
+          test ! -e utils/ia16/_repair_matrix_contract_60.py
+          test ! -e .github/workflows/ia16-driver-contract-60.yml
+          mkdir -p "$EVIDENCE"
+          printf '%s\n' "$CANDIDATE" > "$EVIDENCE/CANDIDATE_SHA"
+          python3 -m unittest discover -s llvm/utils/ia16/tests -p 'test_*.py' -v \
+            2>&1 | tee "$EVIDENCE/python-tests.log"
+          git diff --check
+          df -h > "$EVIDENCE/disk-before.txt"
+      - name: Free unused hosted-runner SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h > "$EVIDENCE/disk-after.txt"
+      - name: Configure assertions-enabled tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llvm -B "$RUNNER_TEMP/build-ia16-60" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee "$EVIDENCE/configure.log"
+      - name: Build compiler and all required lit dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build "$RUNNER_TEMP/build-ia16-60" --parallel 4 --target \
+            llvm-test-depends-no-unit-tests clang lld \
+            2>&1 | tee "$EVIDENCE/build.log"
+      - name: Run every focused suite and retain individual results
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/build-ia16-60/bin:$PATH"
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          out = pathlib.Path(os.environ['EVIDENCE'])
+          lit = pathlib.Path(os.environ['RUNNER_TEMP']) / 'build-ia16-60/bin/llvm-lit'
+          groups = {
+              'codegen': ['llvm/test/CodeGen/X86/ia16'],
+              'mc': sorted(str(p) for p in pathlib.Path('llvm/test/MC/X86').glob('ia16-*.s')),
+              'clang': sorted(str(p) for root in ('clang/test/CodeGen/X86', 'clang/test/Driver')
+                              for p in pathlib.Path(root).glob('ia16-*.c')) + [
+                  'clang/test/Driver/fobject-format-omf.c',
+                  'clang/test/Driver/ia16/triple.c',
+                  'clang/test/Preprocessor/has_builtin_cpuid.c',
+                  'clang/test/Preprocessor/init-ia16-atomics.c',
+                  'clang/test/Preprocessor/init-ia16-retro.c',
+                  'clang/test/Sema/builtin-cpu-supports.c',
+              ],
+              'lld-object': sorted(str(p) for p in pathlib.Path('lld/test/ELF').glob('ia16-*')
+                                   if p.is_file()) + [
+                  'llvm/test/tools/llvm-readobj/ia16-image-formats.test',
+                  'llvm/test/tools/llvm-readobj/ia16-omf-maximum-communal.test',
+                  'llvm/test/tools/llvm-readobj/omf-basic.test',
+              ],
+          }
+          results = {}
+          for name, tests in groups.items():
+              if not tests or len(tests) != len(set(tests)):
+                  raise RuntimeError('empty or duplicate test selection: ' + name)
+              for test in tests:
+                  if not pathlib.Path(test).exists():
+                      raise FileNotFoundError(test)
+              command = [str(lit), '-sv', '--timeout=180', *tests]
+              with (out / (name + '.log')).open('w') as log:
+                  p = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
+              results[name] = {'returncode': p.returncode, 'tests': tests, 'command': command}
+              (out / 'suite-results.json').write_text(json.dumps(results, indent=2) + '\n')
+          raise SystemExit(int(any(r['returncode'] != 0 for r in results.values())))
+          PY
+      - name: Retain exact built tools for reproductions even when tests fail
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/build-ia16-60"
+          if test -x "$build/bin/clang" && test -x "$build/bin/llc"; then
+            cd "$build"
+            tools=(clang llc opt llvm-mc llvm-readobj llvm-objdump llvm-objcopy
+                   llvm-ar llvm-nm llvm-config llvm-as llvm-dis FileCheck
+                   yaml2obj split-file not count lld)
+            paths=()
+            for tool in "${tools[@]}"; do
+              test -x "bin/$tool"
+              paths+=("bin/$tool")
+              sha256sum "bin/$tool" >> "$EVIDENCE/tool-binaries.sha256"
+            done
+            # Preserve LLD/reader aliases as well as the actual binaries.
+            for alias in ld.lld lld-link ld64.lld wasm-ld llvm-readelf; do
+              test ! -e "bin/$alias" || paths+=("bin/$alias")
+            done
+            tar -cf - "${paths[@]}" lib/clang | zstd -T2 -3 -o "$EVIDENCE/toolchain.tar.zst"
+            (cd "$EVIDENCE" && sha256sum toolchain.tar.zst > toolchain.sha256)
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ia16-60-compiler-validation-${{ github.run_id }}
+          path: /tmp/ia16-60-validation
+          if-no-files-found: error
+          retention-days: 30
