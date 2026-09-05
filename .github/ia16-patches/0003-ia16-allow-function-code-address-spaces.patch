@@ -1,0 +1,152 @@
+diff --git a/clang/include/clang/Basic/TargetInfo.h b/clang/include/clang/Basic/TargetInfo.h
+--- a/clang/include/clang/Basic/TargetInfo.h
++++ b/clang/include/clang/Basic/TargetInfo.h
+@@ -1699,6 +1699,17 @@ public:
+     return getAddressSpaceMap()[(unsigned)AS];
+   }
+ 
++  /// Allow a target extension to qualify function types with a numeric
++  /// address space and return the canonical AST address space for that code
++  /// pointer representation. Targets which do not support function address
++  /// spaces retain the ISO/IEC TR 18037 diagnostic.
++  ///
++  /// A target may use this hook to map legacy data-space spellings onto
++  /// distinct code address spaces. Returning std::nullopt rejects the
++  /// qualifier.
++  virtual std::optional<LangAS>
++  getFunctionTypeAddressSpace(LangAS AS) const {
++    return std::nullopt;
++  }
++
+   /// Determine whether the given pointer-authentication key is valid.
+   ///
+   /// The value has been coerced to type 'int'.
+diff --git a/clang/lib/Basic/Targets/IA16Retro.h b/clang/lib/Basic/Targets/IA16Retro.h
+--- a/clang/lib/Basic/Targets/IA16Retro.h
++++ b/clang/lib/Basic/Targets/IA16Retro.h
+@@ -109,6 +109,28 @@ public:
+     }
+   }
+ 
++  std::optional<LangAS>
++  getFunctionTypeAddressSpace(LangAS AS) const override {
++    switch (getTargetAddressSpace(AS)) {
++    case 1: // Model-dependent program/default code.
++    case 5: // Explicit near code.
++    case 6: // Explicit far code.
++      return AS;
++    case 2:
++      // __near is shared with near-data pointers at the source level. On a
++      // function type it denotes the canonical near-code address space.
++      return getLangASFromTargetAS(5);
++    case 3:
++      // Likewise, the historical __far spelling becomes canonical far code
++      // when it qualifies a function type rather than an object type.
++      return getLangASFromTargetAS(6);
++    default:
++      // Huge data and unrecognised target address spaces are not code
++      // representations.
++      return std::nullopt;
++    }
++  }
++
+   // The generic X86 implementation lowers these builtins through the GCC
+   // runtime's __cpu_indicator_init/__cpu_model ABI.  IA-16 neither ships that
+   // runtime contract nor has CPUID on most supported processors, so accepting
+diff --git a/clang/lib/Sema/SemaType.cpp b/clang/lib/Sema/SemaType.cpp
+--- a/clang/lib/Sema/SemaType.cpp
++++ b/clang/lib/Sema/SemaType.cpp
+@@ -6610,12 +6610,14 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
+   Sema &S = State.getSema();
+ 
+   // ISO/IEC TR 18037 S5.3 (amending C99 6.7.3): "A function type shall not be
+-  // qualified by an address-space qualifier."
+-  if (Type->isFunctionType()) {
++  // qualified by an address-space qualifier." Preserve that rule for language
++  // address spaces and targets without an explicit code-space extension.
++  const bool IsFunctionType = Type->isFunctionType();
++  if (IsFunctionType && Attr.getKind() != ParsedAttr::AT_AddressSpace) {
+     S.Diag(Attr.getLoc(), diag::err_attribute_address_function_type);
+     Attr.setInvalid();
+     return;
+   }
+ 
+-  LangAS ASIdx;
+   if (Attr.getKind() == ParsedAttr::AT_AddressSpace) {
+ 
+     // Check the attribute arguments.
+@@ -6628,12 +6630,24 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
+     }
+ 
+     Expr *ASArgExpr = Attr.getArgAsExpr(0);
+-    LangAS ASIdx;
++    LangAS ASIdx;
+     if (!BuildAddressSpaceIndex(S, ASIdx, ASArgExpr, Attr.getLoc())) {
+       Attr.setInvalid();
+       return;
+     }
+ 
++    if (IsFunctionType) {
++      std::optional<LangAS> FunctionAS =
++          S.Context.getTargetInfo().getFunctionTypeAddressSpace(ASIdx);
++      if (!FunctionAS) {
++        S.Diag(Attr.getLoc(), diag::err_attribute_address_function_type);
++        Attr.setInvalid();
++        return;
++      }
++      ASIdx = *FunctionAS;
++    }
++
+     ASTContext &Ctx = S.Context;
+     auto *ASAttr =
+         ::new (Ctx) AddressSpaceAttr(Ctx, Attr, static_cast<unsigned>(ASIdx));
+@@ -6661,6 +6675,7 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
+       Type = T;
+     else
+       Attr.setInvalid();
+   } else {
++    LangAS ASIdx;
+     // The keyword-based type attributes imply which address space to use.
+     ASIdx = S.getLangOpts().SYCLIsDevice ? Attr.asSYCLLangAS()
+                                          : Attr.asOpenCLLangAS();
+diff --git a/clang/test/Sema/ia16-function-address-spaces.c b/clang/test/Sema/ia16-function-address-spaces.c
+new file mode 100644
+--- /dev/null
++++ b/clang/test/Sema/ia16-function-address-spaces.c
+@@ -0,0 +1,37 @@
++// RUN: %clang_cc1 -triple ia16-none-elf -fsyntax-only -verify %s
++
++#define AS(N) __attribute__((address_space(N)))
++
++typedef int function_type(int);
++
++// Canonical program, near-code, and far-code spaces are valid on IA-16
++// function types.
++AS(1) function_type program_function;
++AS(5) function_type explicit_near_function;
++AS(6) function_type explicit_far_function;
++
++// The historical __near/__far data-space spellings are canonicalized to code
++// spaces only when they qualify a function type.
++AS(2) function_type legacy_near_function;
++AS(3) function_type legacy_far_function;
++typedef int (__near *near_function_pointer)(int);
++typedef int (__far *far_function_pointer)(int);
++
++near_function_pointer get_near(void) {
++  return &legacy_near_function;
++}
++
++far_function_pointer get_far(void) {
++  return &legacy_far_function;
++}
++
++// Huge data and unrelated target address spaces remain invalid function
++// qualifiers.
++AS(4) function_type huge_data_function; // expected-error {{function type may not be qualified with an address space}}
++AS(7) function_type unknown_function; // expected-error {{function type may not be qualified with an address space}}
++
++// Object address spaces retain their ordinary meanings.
++AS(2) int near_data;
++AS(3) int far_data;
++AS(4) int huge_data;
