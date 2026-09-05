@@ -1,7 +1,11 @@
 diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
+index 09b82f4..c922371 100644
 --- a/lld/ELF/InputFiles.cpp
 +++ b/lld/ELF/InputFiles.cpp
-@@ -2240,21 +2240,25 @@ void OMFFile::parse() {
+@@ -2217,7 +2217,11 @@ void OMFFile::parse() {
+     if (!targetSym)
+       continue;
+ 
 -    // Map OMF location type to ELF relocation type.
 +    // Map OMF location types into the active GNU IA-16 relocation namespace.
 +    // IA-16 ELF uses EM_386, so the old private R_IA16_* numbers collide with
@@ -11,7 +15,8 @@ diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
      // Note: NASM's OMF output uses M=0 for CALL/JMP fixups (which need
      // PC-relative resolution) and M=1 for data references. This is the
      // opposite of the naive interpretation. We detect CALL (E8) and JMP (E9)
-@@ -2247,12 +2251,12 @@ void OMFFile::parse() {
+@@ -2246,12 +2250,12 @@ void OMFFile::parse() {
+ 
      switch (fix.locationType) {
      case 0: // lobyte (8-bit)
 -      relocType = fix.isSelfRelative ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
@@ -48,9 +53,10 @@ diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
      case 4: // hibyte (8-bit, high byte of 16-bit value)
 diff --git a/lld/test/ELF/ia16-omf-input-relocs.s b/lld/test/ELF/ia16-omf-input-relocs.s
 new file mode 100644
+index 0000000..0aae623
 --- /dev/null
 +++ b/lld/test/ELF/ia16-omf-input-relocs.s
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,63 @@
 +# REQUIRES: x86
 +# RUN: split-file %s %t
 +# RUN: llvm-mc -filetype=obj -triple=ia16-pc-msdos-omf %t/ref.s -o %t/ref.obj
@@ -116,9 +122,10 @@ new file mode 100644
 +assert data == bytes.fromhex("04 20 ef be 34 12"), data.hex(" ")
 diff --git a/llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py b/llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py
 new file mode 100644
+index 0000000..f1423d7
 --- /dev/null
 +++ b/llvm/utils/ia16/tests/test_lld_omf_relocation_sources.py
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,43 @@
 +#!/usr/bin/env python3
 +"""Source contract for OMF-to-GNU-ELF relocation translation."""
 +
@@ -137,7 +144,7 @@ new file mode 100644
 +        end = source.index("InputFile *elf::createInternalFile", start)
 +        parser = source[start:end]
 +
-+        self.assertNotIn("R_IA16_", parser)
++        self.assertNotIn("ELF::R_IA16_", parser)
 +        for relocation in (
 +            "R_386_8",
 +            "R_386_PC8",
@@ -147,14 +154,8 @@ new file mode 100644
 +        ):
 +            self.assertIn(relocation, parser)
 +
-+        self.assertIn(
-+            "R_IA16_16 == R_386_32",
-+            parser,
-+        )
-+        self.assertIn(
-+            "R_IA16_SEG16 == R_386_PC32",
-+            parser,
-+        )
++        self.assertIn("R_IA16_16 == R_386_32", parser)
++        self.assertIn("R_IA16_SEG16 == R_386_PC32", parser)
 +
 +    def test_real_omf_input_link_regression_is_present(self) -> None:
 +        test = (ROOT / "lld/test/ELF/ia16-omf-input-relocs.s").read_text(
