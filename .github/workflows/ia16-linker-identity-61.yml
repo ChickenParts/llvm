@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ia16-linker-identity-61
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   repair-and-test:
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 8
+          fetch-depth: 12
           show-progress: false
       - name: Apply only the reviewed linker patch to the immutable base
         shell: bash
@@ -40,10 +40,14 @@ jobs:
           test "$(git hash-object .github/ia16-patches/linker-identity-61.patch.gz.b64)" = c8404a47799899c426e429bc10cc424084cff993
           base64 -d .github/ia16-patches/linker-identity-61.patch.gz.b64 | gzip -d > "$EVIDENCE/change.patch"
           echo "854d16ad541e7bea204be5d9f0b4fe1c7ae68502c673fc8d1f515812eefa25e7  $EVIDENCE/change.patch" | sha256sum -c -
+          cp .github/ia16-patches/linker-bitcode-abi-61.patch "$EVIDENCE/bitcode-abi.patch"
+          echo "5a3ba478dafc430e798a92e509807f9eb16f6590243411b071b24e1e1eab6f07  $EVIDENCE/bitcode-abi.patch" | sha256sum -c -
           git checkout --detach "$BASE"
           test -z "$(git status --porcelain=v1)"
           git apply --check "$EVIDENCE/change.patch"
           git apply --index "$EVIDENCE/change.patch"
+          git apply --check "$EVIDENCE/bitcode-abi.patch"
+          git apply --index "$EVIDENCE/bitcode-abi.patch"
           git diff --cached --check
           python3 - <<'PY'
           import json, os, pathlib, subprocess
@@ -51,13 +55,13 @@ jobs:
               'lld/ELF/Arch/IA16.cpp': 'a7395408cdd046aa277c319f07208a19db2835d7',
               'lld/ELF/Config.h': 'f0b5c3292f1add246c31f754a7feda145cfd4cc4',
               'lld/ELF/Driver.cpp': '35abb03082d79e3433059b061b8640e3cf7b06a9',
-              'lld/ELF/InputFiles.cpp': '12b971a28df09f738afb9f67c0c7787d89864b73',
+              'lld/ELF/InputFiles.cpp': 'e52b2a5c964e28f29e9073228b9eff27650eaa13',
               'lld/ELF/ScriptParser.cpp': '476db2a9ec65bfa945ce006ae4d443049d8270b0',
               'lld/ELF/Target.cpp': '35f290659bd53d911fb0f26141be69358c48fe3c',
               'lld/ELF/Writer.cpp': '016e0e4d0ea4bfca15178323cf43e64743c9fc9f',
               'lld/test/ELF/ia16-basic.s': '61487f875d2a8d42ddd6c438197452d5afa41115',
               'lld/test/ELF/ia16-gnu-input-identity.test': '5f8caa0ceafdf4de25f1b2d089896cd6ae83a8aa',
-              'lld/test/ELF/lto/ia16-gnu-input-identity.ll': '5268eb1f900cbbeeca05fa8190fe323e2876e363',
+              'lld/test/ELF/lto/ia16-gnu-input-identity.ll': '6595a99f435b4ef854c3dfe132b32121b32e3675',
           }
           def git(*args):
               return subprocess.check_output(['git', *args], text=True).strip()
