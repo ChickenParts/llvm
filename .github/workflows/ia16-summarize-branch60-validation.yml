@@ -1,0 +1,217 @@
+name: IA-16 summarize retained branch-60 validation
+
+on:
+  push:
+    branches:
+      - automation/ia16-summarize-60-20260905
+    paths:
+      - '.github/workflows/ia16-summarize-branch60-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  summarize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out summary branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Download exact branch-60 validation artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ia16-60-compiler-validation-33953044355
+          path: retained
+          repository: ChickenParts/llvm
+          run-id: 33953044355
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify and summarize retained evidence
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD^)" = 87896bb1c856b53f97e66aee157bf99fdc8697c5
+          find retained -type f -printf '%P\t%s\n' | sort > retained-files.tsv
+          test -s retained-files.tsv
+          python3 - <<'PY'
+          from __future__ import annotations
+
+          import json
+          import re
+          from collections import Counter, defaultdict
+          from pathlib import Path
+
+          root = Path('retained')
+          out = Path('diagnostics/ia16')
+          out.mkdir(parents=True, exist_ok=True)
+
+          interesting_suffixes = {'.log', '.txt', '.json', '.yaml', '.yml'}
+          records: list[dict[str, object]] = []
+          lit_tests: dict[str, dict[str, list[str]]] = defaultdict(
+              lambda: {'PASS': [], 'FAIL': [], 'UNSUPPORTED': [], 'XFAIL': [], 'XPASS': []}
+          )
+          errors: list[dict[str, object]] = []
+          suite_totals: Counter[str] = Counter()
+          scanned = 0
+
+          status_re = re.compile(
+              r'^(PASS|FAIL|UNSUPPORTED|XFAIL|XPASS):\s+(.+?)(?:\s+\([0-9]+ of [0-9]+\))?$'
+          )
+          count_re = re.compile(
+              r'^\s*(Expected Passes|Unexpected Failures|Unsupported Tests|Expectedly Failed Tests|Unexpectedly Passed Tests):\s*([0-9]+)\s*$'
+          )
+          error_re = re.compile(
+              r'(?:^|\b)(?:error:|fatal error:|Assertion [`\'"]|LLVM ERROR:|PLEASE submit a bug report)',
+              re.IGNORECASE,
+          )
+
+          for path in sorted(root.rglob('*')):
+              if not path.is_file() or path.suffix.lower() not in interesting_suffixes:
+                  continue
+              if path.stat().st_size > 40 * 1024 * 1024:
+                  continue
+              try:
+                  text = path.read_text(encoding='utf-8', errors='replace')
+              except OSError:
+                  continue
+              scanned += 1
+              rel = str(path.relative_to(root))
+              local_counts: Counter[str] = Counter()
+              for number, line in enumerate(text.splitlines(), 1):
+                  match = status_re.match(line.strip())
+                  if match:
+                      state, test = match.groups()
+                      lit_tests[rel][state].append(test)
+                      local_counts[state] += 1
+                  match = count_re.match(line)
+                  if match:
+                      label, value = match.groups()
+                      suite_totals[f'{rel}: {label}'] = int(value)
+                  if error_re.search(line):
+                      errors.append({'file': rel, 'line': number, 'text': line[:1200]})
+              records.append(
+                  {
+                      'file': rel,
+                      'bytes': path.stat().st_size,
+                      'lit_counts': dict(sorted(local_counts.items())),
+                  }
+              )
+
+          if scanned == 0:
+              raise SystemExit('no readable validation logs found')
+
+          failures = [
+              {'file': file, 'test': test}
+              for file, states in sorted(lit_tests.items())
+              for test in states['FAIL']
+          ]
+          xpasses = [
+              {'file': file, 'test': test}
+              for file, states in sorted(lit_tests.items())
+              for test in states['XPASS']
+          ]
+
+          result = {
+              'schema': 1,
+              'candidate': '87896bb1c856b53f97e66aee157bf99fdc8697c5',
+              'source_run': 33953044355,
+              'source_artifact_id': 9967981565,
+              'source_artifact_name': 'ia16-60-compiler-validation-33953044355',
+              'source_artifact_digest': 'sha256:91f1d84abfca0bbb75614a449d737d7131b8d279bf20ae9adee900e8c30b87e3',
+              'scanned_files': scanned,
+              'files': records,
+              'suite_totals': dict(sorted(suite_totals.items())),
+              'unexpected_failures': failures,
+              'unexpected_passes': xpasses,
+              'diagnostic_lines': errors[:1000],
+          }
+          (out / 'branch60-validation-summary.json').write_text(
+              json.dumps(result, indent=2, sort_keys=True) + '\n', encoding='utf-8'
+          )
+
+          lines = [
+              '# IA-16 branch-60 retained validation summary',
+              '',
+              '- Candidate: `87896bb1c856b53f97e66aee157bf99fdc8697c5`',
+              '- Source run: `33953044355`',
+              '- Source artifact: `9967981565`',
+              '- Artifact digest: `sha256:91f1d84abfca0bbb75614a449d737d7131b8d279bf20ae9adee900e8c30b87e3`',
+              f'- Readable evidence files scanned: {scanned}',
+              f'- Unexpected lit failures found: {len(failures)}',
+              f'- Unexpected lit passes found: {len(xpasses)}',
+              '',
+              'This is a transcription of the retained artifact, not a new test run.',
+              '',
+              '## Suite totals',
+              '',
+          ]
+          if suite_totals:
+              lines += ['| Evidence file and counter | Value |', '|---|---:|']
+              for label, value in sorted(suite_totals.items()):
+                  lines.append(f'| `{label}` | {value} |')
+          else:
+              lines.append('No lit summary counters were found.')
+
+          lines += ['', '## Unexpected failures', '']
+          if failures:
+              for item in failures:
+                  lines.append(f"- `{item['test']}` — `{item['file']}`")
+          else:
+              lines.append('No `FAIL:` records were found in readable evidence files.')
+
+          lines += ['', '## High-signal diagnostics', '']
+          if errors:
+              for item in errors[:200]:
+                  text = str(item['text']).replace('`', '\\`')
+                  lines.append(f"- `{item['file']}:{item['line']}` — `{text}`")
+          else:
+              lines.append('No matching compiler/assertion diagnostics were found.')
+
+          lines += [
+              '',
+              '## Evidence inventory',
+              '',
+              '| File | Bytes | Parsed lit records |',
+              '|---|---:|---:|',
+          ]
+          for record in records:
+              parsed = sum(int(v) for v in record['lit_counts'].values())
+              lines.append(f"| `{record['file']}` | {record['bytes']} | {parsed} |")
+          lines.append('')
+          (out / 'branch60-validation-summary.md').write_text(
+              '\n'.join(lines), encoding='utf-8'
+          )
+          PY
+          python3 -m json.tool diagnostics/ia16/branch60-validation-summary.json >/dev/null
+          test -s diagnostics/ia16/branch60-validation-summary.md
+          git diff --check
+
+      - name: Commit durable validation summary
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add diagnostics/ia16/branch60-validation-summary.md \
+                  diagnostics/ia16/branch60-validation-summary.json
+          git diff --cached --check
+          git commit -m 'docs(ia16): record branch-60 validation failures [skip ci]'
+          git push origin HEAD:diagnostics/ia16-branch60-validation-20260905
+
+      - name: Upload parser output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch60-validation-summary-${{ github.run_id }}
+          path: |
+            diagnostics/ia16/branch60-validation-summary.md
+            diagnostics/ia16/branch60-validation-summary.json
+            retained-files.tsv
+          if-no-files-found: ignore
+          retention-days: 30
