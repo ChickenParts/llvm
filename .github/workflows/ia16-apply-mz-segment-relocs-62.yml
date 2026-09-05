@@ -1,0 +1,162 @@
+name: IA-16 apply and validate GNU MZ segment relocations
+
+on:
+  push:
+    branches:
+      - automation/ia16-apply-mz-segment-relocs-62-20260905
+    paths:
+      - '.github/workflows/ia16-apply-mz-segment-relocs-62.yml'
+      - '.github/ia16-patches/62/0002-ia16-mz-recognize-gnu-segment-relocations.patch'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-apply-mz-segment-relocs-62
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out automation payload
+        uses: actions/checkout@v4
+        with:
+          path: automation
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Check out exact branch 61
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-dogfood-unblock-61
+          path: target
+          fetch-depth: 2
+          show-progress: false
+
+      - name: Apply the reviewed MZ relocation patch
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = 89228dbc9336c591948460e0fd251ce6cb11fca6
+          test -z "$(git status --porcelain=v1)"
+
+          patch=../automation/.github/ia16-patches/62/0002-ia16-mz-recognize-gnu-segment-relocations.patch
+          test "$(sha256sum "$patch" | awk '{print $1}')" = \
+            166ad23bf3741fe7d613395072b076c9ddba22808cbcc644fd97fc2bbadca970
+          git apply --check "$patch"
+          git apply --index "$patch"
+          git diff --cached --check
+
+          diff -u \
+            <(printf '%s\n' \
+              lld/ELF/Writer.cpp \
+              lld/test/ELF/ia16-format-limits.test \
+              lld/test/ELF/ia16-mz-gnu-segment-relocs.test) \
+            <(git diff --cached --name-only | sort)
+
+          test "$(git hash-object lld/ELF/Writer.cpp)" = \
+            c9977c49e98cc813082e2b161956656cdaae10c8
+          test "$(git hash-object lld/test/ELF/ia16-format-limits.test)" = \
+            fcb5df8335ed171584b3d4fe0168efcd7d2d9b31
+          test "$(git hash-object lld/test/ELF/ia16-mz-gnu-segment-relocs.test)" = \
+            e81b8c2e50be554b7c6f4efa4781527922e0abaa
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          writer = Path("lld/ELF/Writer.cpp").read_text(encoding="utf-8")
+          assert "static bool isMZSegmentRelocation(RelType type)" in writer
+          assert "type == R_386_SEG16 || type == R_386_SEGRELATIVE" in writer
+          assert writer.count("isMZSegmentRelocation(rel.type)") == 2
+          start = writer.index("template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ()")
+          end = writer.index("template <class ELFT> void Writer<ELFT>::writeHeaderMZ", start)
+          assert "R_IA16_SEG16" not in writer[start:end]
+
+          test = Path("lld/test/ELF/ia16-mz-gnu-segment-relocs.test").read_text(
+              encoding="utf-8"
+          )
+          for token in (
+              "R_386_SEG16",
+              "R_386_SEGRELATIVE",
+              "R_386_PC32",
+              "assert count == 2",
+              "assert entries == [(0, 0x1002), (2, 0x1002)]",
+          ):
+              assert token in test, token
+          PY
+
+      - name: Configure assertions-enabled LLD build
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          cmake -S llvm -B build-ia16-62 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=lld \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_EXAMPLES=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_HTTPLIB=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            2>&1 | tee ia16-62-configure.log
+
+      - name: Build LLD and test dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          cmake --build build-ia16-62 --parallel 4 --target \
+            lld llvm-mc llvm-ar llvm-as llvm-dis llvm-nm llvm-readobj \
+            llvm-objdump yaml2obj split-file not FileCheck \
+            2>&1 | tee ia16-62-build.log
+
+      - name: Run IA-16 identity and MZ regressions
+        shell: bash
+        run: |
+          set -o pipefail
+          cd target
+          build-ia16-62/bin/llvm-lit -sv \
+            lld/test/ELF/ia16-basic.s \
+            lld/test/ELF/ia16-gnu-input-identity.test \
+            lld/test/ELF/lto/ia16-gnu-input-identity.ll \
+            lld/test/ELF/ia16-gnu-elf.s \
+            lld/test/ELF/ia16-format-limits.test \
+            lld/test/ELF/ia16-mz-gnu-segment-relocs.test \
+            2>&1 | tee ia16-62-lit.log
+
+      - name: Commit and publish branch 62
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd target
+          test "$(git rev-parse HEAD)" = 89228dbc9336c591948460e0fd251ce6cb11fca6
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(lld): emit GNU segment relocations in MZ output [skip ci]'
+          git push origin HEAD:refs/heads/feature/ia16-dogfood-unblock-62
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-branch62-${{ github.run_id }}
+          path: |
+            target/ia16-62-configure.log
+            target/ia16-62-build.log
+            target/ia16-62-lit.log
+          if-no-files-found: ignore
+          retention-days: 14
