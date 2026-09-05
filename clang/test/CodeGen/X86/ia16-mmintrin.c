@@ -1,8 +1,8 @@
 // RUN: split-file %s %t
-// RUN: %clang -target ia16-none-elf -mcpu=pentium-mmx -ffreestanding -O2 \
+// RUN: %clang -target ia16-none-elf -march=pentium-mmx -ffreestanding -O2 \
 // RUN:   -c %t/global.c -o %t/global.o
 // RUN: %llvm-objdump -d %t/global.o | FileCheck %s --check-prefix=GLOBAL
-// RUN: %clang -target ia16-none-elf -mcpu=80586 -ffreestanding -O2 \
+// RUN: %clang -target ia16-none-elf -march=80586 -ffreestanding -O2 \
 // RUN:   -c %t/attribute.c -o %t/attribute.o
 // RUN: %llvm-objdump -d %t/attribute.o | FileCheck %s --check-prefix=ATTR
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -ffreestanding \

@@ -7,17 +7,20 @@ release baseline to the original Pentium and Pentium MMX.
 ## CPU spellings
 
 Clang, LLVM CodeGen, and MC accept `i586`, `pentium`, `80586`,
-`pentium-mmx`, and `pentium_mmx`. Selecting `pentium-mmx` or `pentium_mmx`
-enables the original MMX feature set directly:
+`pentium-mmx`, and `pentium_mmx`. CPU selection uses the option of each tool:
 
 ```text
--mcpu=pentium-mmx
+clang -march=pentium-mmx
+llc -mcpu=pentium-mmx
+llvm-mc -mcpu=pentium-mmx
 ```
 
-Scalar Pentium remains available as `-mcpu=80586` or `-mcpu=pentium`.
-`-mcpu=80586 -mmmx` remains an explicit feature-selection equivalent, but the
-expanded matrix no longer rewrites the declared CPU. Compiler, CodeGen, and
-assembly-audit evidence therefore retain the exact Pentium-MMX identity.
+For Clang, scalar Pentium is selected with `-march=80586` or
+`-march=pentium`. The matrix passes the declared CPU through `-march` for
+compilation and assembly emission, and through `-mcpu` for the independent
+`llvm-mc` CPU-floor audit. These option spellings are not interchangeable.
+This interface correction does not by itself certify the supplemental MMX
+features or resolve outstanding MMX ABI tests.
 
 ## Scalar system intrinsics
 

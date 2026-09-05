@@ -1,6 +1,6 @@
-; RUN: llc -mtriple=ia16-none-elf -mabi=small -o /dev/null %s
-; RUN: llc -mtriple=ia16-none-elf -mabi=compact -o /dev/null %s
-; RUN: llc -mtriple=ia16-none-elf -mabi=large -o /dev/null %s
+; RUN: llc -mtriple=ia16-none-elf -target-abi=small -o /dev/null %s
+; RUN: llc -mtriple=ia16-none-elf -target-abi=compact -o /dev/null %s
+; RUN: llc -mtriple=ia16-none-elf -target-abi=large -o /dev/null %s
 ;
 ; Keep the backend DataLayout aligned with Clang: a 32-bit segmented pointer
 ; occupies four bytes but has two-byte ABI alignment on IA-16.

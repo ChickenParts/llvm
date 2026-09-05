@@ -1,5 +1,5 @@
-; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -mabi=small -o - %s | FileCheck %s
-; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -mabi=small -filetype=obj -o %t.o %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -target-abi=small -o - %s | FileCheck %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -target-abi=small -filetype=obj -o %t.o %s
 ; RUN: llvm-readobj --relocations %t.o | FileCheck %s --check-prefix=RELOC
 ;
 ; A far function symbol is an i32 code pointer in IR, but FARCALL16i has a

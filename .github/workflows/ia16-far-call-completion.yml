@@ -126,7 +126,7 @@ jobs:
           set -euxo pipefail
           for model in small medium compact large; do
             build-ia16-far-call/bin/clang \
-              -target ia16-none-elf -mcpu=8086 -mmemory-model="$model" \
+              -target ia16-none-elf -march=8086 -mmemory-model="$model" \
               -O1 -S clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
               -o "ia16-far-call-${model}.s"
             build-ia16-far-call/bin/llvm-mc \

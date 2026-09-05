@@ -1,15 +1,15 @@
 // REQUIRES: x86-registered-target
 // RUN: split-file %s %t
-// RUN: %clang -target ia16-none-elf -mcpu=80586 -E -dM %t/include-only.c | FileCheck %s --check-prefix=PENTIUM-MACRO
-// RUN: %clang -target ia16-none-elf -mcpu=pentium_mmx -E -dM %t/include-only.c | FileCheck %s --check-prefix=PMMX-MACRO
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -Werror=incompatible-pointer-types -O0 -S -emit-llvm %t/pentium.c -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -Werror=incompatible-pointer-types -O2 -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -mcpu=pentium -Werror=incompatible-pointer-types -O2 -c %t/pentium.c -o %t.o
+// RUN: %clang -target ia16-none-elf -march=80586 -E -dM %t/include-only.c | FileCheck %s --check-prefix=PENTIUM-MACRO
+// RUN: %clang -target ia16-none-elf -march=pentium_mmx -E -dM %t/include-only.c | FileCheck %s --check-prefix=PMMX-MACRO
+// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O0 -S -emit-llvm %t/pentium.c -o - | FileCheck %s --check-prefix=IR
+// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -c %t/pentium.c -o %t.o
 // RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
-// RUN: %clang -target ia16-none-elf -mcpu=8086 -O2 -S %t/local-target.c -o - | FileCheck %s --check-prefix=LOCAL
-// RUN: not %clang -target ia16-none-elf -mcpu=80486 -c %t/rdtsc-486.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDS586
-// RUN: not %clang -target ia16-none-elf -mcpu=80486 -c %t/cmpxchg8b-486.c -o %t.bad-cx8.o 2>&1 | FileCheck %s --check-prefix=NEEDSCX8
-// RUN: not %clang -target ia16-none-elf -mcpu=pentium -c %t/mmx-pentium.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDSPMMX
+// RUN: %clang -target ia16-none-elf -march=8086 -O2 -S %t/local-target.c -o - | FileCheck %s --check-prefix=LOCAL
+// RUN: not %clang -target ia16-none-elf -march=80486 -c %t/rdtsc-486.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDS586
+// RUN: not %clang -target ia16-none-elf -march=80486 -c %t/cmpxchg8b-486.c -o %t.bad-cx8.o 2>&1 | FileCheck %s --check-prefix=NEEDSCX8
+// RUN: not %clang -target ia16-none-elf -march=pentium -c %t/mmx-pentium.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDSPMMX
 
 // PENTIUM-MACRO: #define __i586__ 1
 // PENTIUM-MACRO: #define __pentium__ 1
