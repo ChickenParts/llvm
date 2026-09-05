@@ -1,82 +1,100 @@
 # IA-16 current status
 
-_Last verified against the repository on 2026-09-02._
+_Last checked against retained GitHub evidence on 2026-09-05._
 
-This page is an engineering status index, not release evidence. The only
-release evidence is an acceptance archive bound to one exact candidate SHA.
+This is an engineering index, not an acceptance certificate. A workflow's
+success or failure must be read together with its candidate SHA, stage results,
+and preserved logs. A successful build is not a successful release suite.
 
-## Active development checkpoint
+## Active repair checkpoint
 
-The active numbered implementation branch is:
-
-```text
-feature/ia16-dogfood-unblock-56
-```
-
-The exact code-bearing checkpoint covered by the focused validation described
-below is:
+The active continuation is `feature/ia16-dogfood-unblock-60`, based on:
 
 ```text
-a9f0b329267fdd800b567df8dc8ba9758c0297f5
+324d408065c8b15ad5e5ed2b26c6e6a2f10e443f  branch 59
 ```
 
-That commit is a direct child of
-`c1d1258042c4370b8724ae8e5d97ee034957a1cc`. A later documentation-only commit
-may move the branch ref without changing the validated source; nevertheless,
-release acceptance must always resolve and record the exact SHA it tests.
+Branch 59 contains the OMF-aware shared object-format switch work, following
+branch 58 at `94cd18326cf77e4cf172c3656c33eea220b4cecd`. The branch-60 repair
+addresses matrix/test invocation and ELF-format contracts, not backend release
+certification. Resolve and record the final branch-60 SHA before validation.
 
-The branch remains a development checkpoint, not an accepted release. No
-current full acceptance archive has established that an assertions-enabled
-LLVM/Clang/LLD/MC build, focused and broad suites, the 1,800-cell matrix,
-required foreign consumers, and all required runtime environments pass together
-against one immutable commit.
+The repair uses `clang -march=CPU` and preserves `llc/llvm-mc -mcpu=CPU`.
+The matrix producer and verifier expect GNU-compatible `elf32-i386` output;
+OMF still requires `omf-i86`. The two affected llc address-space tests use the
+registered `-target-abi=MODEL` option instead of the unrecognized `-mabi`.
+No CPU floor, memory model, negative instruction check, or matrix dimension
+is removed. Test doubles reject incorrect option spellings instead of silently
+accepting them. Passing those tests is only harness-level evidence.
 
-## Closed immediate build blocker
+## Recovered branch-57 result: build passed, suites failed
 
-An earlier hosted validation failed in `X86MCCodeEmitter.cpp` because the
-wrapper instantiated `MCValue` without directly including
-`llvm/MC/MCValue.h`. Branch 56 adds that complete-definition include and a
-source-contract regression.
+GitHub Actions run **33615454518** tested exactly:
 
-GitHub Actions run `33597953870` validated the exact branch-55 parent and patch,
-verified every changed-file postimage, passed all 34 Python tests under
-`llvm/utils/ia16/tests`, configured an assertions-enabled Release X86 build,
-and completed all 470 build steps for `LLVMX86Desc`. In particular,
-`X86MCCodeEmitter.cpp.o` compiled and `libLLVMX86Desc.a` linked successfully.
-The retained artifact is `ia16-branch56-33597953870`, with archive SHA-256
-`7ecd0745d51edd06f518b6f1286665baff68a602ce48d24c10034ff976910aae`.
+```text
+1ab52aabf83d1c2a98897e2d011c500070868adc
+```
 
-This closes the immediate incomplete-type failure. It is not a substitute for
-the full compiler-tool build or release suite.
+Its artifact, `ia16-branch57-focused-33615454518`, has SHA-256:
 
-## 86Box status
+```text
+66a4e304e60621d4ec682b7381b089f2c00409c0c49d4bf18ae47ca513d6243d
+```
 
-86Box is the project's required full-system release gate and may substitute for
-a mandatory physical-PC smoke test. The retained
-`diagnostics/ia16-86box-runtime-67` record does **not** satisfy that gate: it
-references a missing branch and records checkout identity, prerequisites,
-emulator setup, configure, build, image generation, controls, and execution as
-skipped. A new run must be pinned to the actual candidate SHA and retain its
-configuration, firmware hashes, disk-image hashes, command line, textual
-capture, and deterministic result marker.
+The assertions-enabled build completed all **4,161** build steps. Acceptance
+tools were found, hashed, and versioned. Harness self-tests and the maximum
+OMF communal regression passed. The segmented-memory property model reported
+zero failures, including **1,000,000 randomized cases**, 147,456 exhaustive
+cases, and 2,000,000 alias cases with seed 6678.
 
-Physical hardware is optional supplemental evidence. An absent physical run is
-non-blocking; a configured physical run that fails is release-blocking.
+The subsequent lit suites did not pass:
 
-## Remaining required validation
+| Suite | Discovered | Passed | Failed | Unsupported |
+| --- | ---: | ---: | ---: | ---: |
+| IA-16 CodeGen | 41 | 28 | 13 | 0 |
+| IA-16 MC/object | 18 | 6 | 10 | 2 |
+| IA-16 Clang | 25 | 9 | 16 | 0 |
+| IA-16 linker/archive | 9 | 1 | 6 | 2 |
 
-1. Cut one clearly named immutable candidate from the current implementation
-   lineage and record its full SHA.
-2. Complete a cold assertions-enabled LLVM/Clang/LLD/MC build from a clean
-   checkout.
-3. Run the focused and broad IA-16/X86 suites and the one-million-case segmented
-   memory model.
-4. Complete all 1,800 matrix cells with schema-3 retained evidence.
-5. Run the required Open Watcom/WLINK, JWlink, MASM/Microsoft LINK, and GNU
-   binutils consumer gates.
-6. Run DOSBox-X, QEMU, and a pinned 86Box full-system configuration.
-7. Review the complete archive before fast-forwarding the accepted tree into
-   `ia16`.
+These are branch-57 observations, not results for later commits. In particular,
+the recorded failures include all of the following distinct classes:
 
-See `IA16RepositoryCleanup.md` for the branch and evidence cleanup that should
-follow acceptance.
+- Invocation/expectation problems: Clang `-mcpu`, llc `-mabi`, obsolete ELF
+  naming, and REL checks expecting printed explicit addends.
+- Input compatibility: `ld.lld -m elf_ia16` rejects the emitted EM_386 objects.
+- Frontend semantics: explicit far-function address spaces are rejected by
+  Sema; stack-address-space and MMX ABI expectations fail.
+- Backend correctness: `far-ptr-big-struct.ll` hits a CodeGenPrepare assertion;
+  `huge-pointers.ll` fails machine verification; pre-386 instruction and atomic
+  gates require investigation. `186-instructions.ll` observes an immediate
+  multi-bit shift on the 8086 path.
+- Stale diagnostic/assembly expectations also exist. They must be separated
+  from incorrect output with focused reproductions, not by weakening tests.
+
+The result is **FAIL**, with four required suite gates failed. All eight
+external hooks were skipped. There is no accepted 1,800-cell matrix, foreign
+consumer matrix, or runtime verdict in this artifact.
+
+## Runtime policy and release boundary
+
+DOSBox-X, QEMU, and 86Box remain required runtime environments. 86Box is the
+required full-system emulation gate and is an acceptable substitute for a
+mandatory physical-PC smoke test. Record its version, machine configuration,
+firmware and image hashes, exact compiler SHA, and deterministic result.
+Physical hardware is optional; an absent run is non-blocking, but a configured
+physical run that fails remains release-blocking.
+
+The old `diagnostics/ia16-86box-runtime-67` skipped record is not a runtime pass.
+Neither historical chat summaries nor branch names establish validation.
+
+## Next release work
+
+Complete the invocation/format repair, reproduce the remaining frontend,
+backend, MC, and linker failures on the resulting immutable checkpoint, and
+close them without suppressing negative tests. Then rerun focused and broad
+suites, the 1,800-cell schema-3 matrix, arithmetic execution, required foreign
+consumers, and the three required emulators against one candidate. Keep `ia16`
+and repository visibility unchanged until evidence supports integration.
+
+See `IA16RepositoryCleanup.md` for post-acceptance cleanup. Preserve the failed
+run's evidence before expiring or pruning its diagnostic refs and artifacts.
