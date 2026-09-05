@@ -118,6 +118,14 @@ def evidence_tests(s):
 
 edit('llvm/utils/ia16/tests/test_matrix_artifact_evidence.py', evidence_tests)
 
+# Positive fixtures must match the current writer, not historical EM_IA16.
+edit('llvm/utils/ia16/tests/test_run_matrix.py', lambda s: once(s,
+    "echo 'file format elf32-ia16'", "echo 'file format elf32-i386'"))
+edit('llvm/utils/ia16/tests/test_run_release_acceptance.py', lambda s: once(s,
+    '"object_format": "elf32-ia16" if object_format == "elf" else "omf-i86",',
+    '"object_format": "elf32-i386" if object_format == "elf" else "omf-i86",'))
+
+
 
 def cpu_doc(s):
     start = s.index('Clang, LLVM CodeGen, and MC accept ')
