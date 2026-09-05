@@ -30,7 +30,7 @@ def augment_clang_command(command: list[str]) -> None:
         return
 
     for index, argument in enumerate(command[1:], start=1):
-        if not argument.startswith("-mcpu="):
+        if not argument.startswith("-march="):
             continue
         if argument.partition("=")[2] not in _MMX_CPUS:
             return

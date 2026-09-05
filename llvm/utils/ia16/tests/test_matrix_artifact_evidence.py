@@ -163,6 +163,7 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn("assembly emission", audit_log)
+            self.assertIn("-march=8086", audit_log)
             self.assertIn("CPU-floor reassembly", audit_log)
             self.assertIn("-mcpu=8086", audit_log)
 
@@ -282,13 +283,18 @@ class MatrixArtifactEvidenceTests(unittest.TestCase):
         clang = f'''#!/usr/bin/env bash
 if [[ ${{1:-}} == --version ]]; then echo 'fake clang'; exit 0; fi
 output=
+cpu=
 emit_assembly=0
 while (($#)); do
+  case $1 in
+    -mcpu=*) echo "error: Clang requires -march" >&2; exit 2 ;;
+    -march=*) cpu=${{1#-march=}} ;;
+  esac
   if [[ $1 == -o ]]; then output=$2; shift 2; continue; fi
   if [[ $1 == -S ]]; then emit_assembly=1; fi
   shift
 done
-[[ -n $output ]] || exit 2
+[[ -n $output && $cpu == 8086 ]] || exit 2
 if ((emit_assembly)); then
   cat > "$output" <<'EOF'
 .text
@@ -306,11 +312,12 @@ input=
 for argument in "$@"; do
   case $argument in
     -mcpu=*) cpu=${argument#-mcpu=} ;;
+    -march=*) echo "error: llvm-mc requires -mcpu" >&2; exit 2 ;;
     -*) ;;
     *) input=$argument ;;
   esac
 done
-[[ -n $input && -f $input ]] || exit 2
+[[ -n $cpu && -n $input && -f $input ]] || exit 2
 if [[ $cpu != 80386 ]] && grep -Eq '^[[:space:]]*sete[[:space:]]+%al' "$input"; then
   echo 'error: instruction requires 80386'
   exit 1
@@ -320,7 +327,7 @@ exit 0
         objdump = r'''#!/usr/bin/env bash
 if [[ ${1:-} == --version ]]; then echo 'fake llvm-objdump'; exit 0; fi
 if [[ $1 == --file-headers ]]; then
-  echo 'file format elf32-ia16'
+  echo 'file format elf32-i386'
   exit 0
 fi
 if [[ $1 == -d ]]; then

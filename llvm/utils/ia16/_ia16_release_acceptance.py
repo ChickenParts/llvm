@@ -22,7 +22,7 @@ import _ia16_release_acceptance_core as core
 
 MATRIX = core.MATRIX
 MATRIX_CELLS = core.MATRIX_CELLS
-OBJECT_FORMATS = {"elf": "elf32-ia16", "omf": "omf-i86"}
+OBJECT_FORMATS = {"elf": "elf32-i386", "omf": "omf-i86"}
 REQUIRED_MATRIX_FIELDS = frozenset(
     {
         "cell",

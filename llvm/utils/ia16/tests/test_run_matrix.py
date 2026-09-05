@@ -190,7 +190,7 @@ exit 0
         objdump = f'''#!/usr/bin/env bash
 if [[ ${{1:-}} == --version ]]; then echo 'fake llvm-objdump'; exit 0; fi
 if [[ $1 == --file-headers ]]; then
-  case $2 in *-omf-*.o) echo 'file format omf-i86';; *) echo 'file format elf32-ia16';; esac
+  case $2 in *-omf-*.o) echo 'file format omf-i86';; *) echo 'file format elf32-i386';; esac
   exit 0
 fi
 if [[ $1 == -d ]]; then

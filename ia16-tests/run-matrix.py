@@ -33,7 +33,7 @@ POINTER_SIZES = {
 }
 DEBUG_FLAGS = {"none": (), "line": ("-gline-tables-only",), "full": ("-g",)}
 FORMAT_CONFIG = {
-    "elf": ("ia16-none-elf", "elf", "elf32-ia16"),
+    "elf": ("ia16-none-elf", "elf", "elf32-i386"),
     "omf": ("ia16-pc-msdos", "omf", "omf-i86"),
 }
 FLOAT_FLAGS = {"default": (), "soft": ("-msoft-float",)}
@@ -309,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
             cpu_audit_path = output / "cpu-audit" / f"{cell}.log"
             driver_flags = [
                 f"--target={triple}",
-                f"-mcpu={cpu}",
+                f"-march={cpu}",
                 f"-mmemory-model={model}",
                 f"-fobject-format={format_flag}",
                 optimization,

@@ -1,8 +1,8 @@
-// RUN: %clang -target ia16-none-elf -mcpu=80586 -mmmx -O2 -S %s -o - \
+// RUN: %clang -target ia16-none-elf -march=80586 -mmmx -O2 -S %s -o - \
 // RUN:   | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -mcpu=80586 -mmmx -E -dM %s \
+// RUN: %clang -target ia16-none-elf -march=80586 -mmmx -E -dM %s \
 // RUN:   | FileCheck %s --check-prefix=MACROS
-// RUN: %clang -target ia16-none-elf -mcpu=80586 -mmmx -### -c %s 2>&1 \
+// RUN: %clang -target ia16-none-elf -march=80586 -mmmx -### -c %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=DRIVER
 
 // ASM-LABEL: add_words:

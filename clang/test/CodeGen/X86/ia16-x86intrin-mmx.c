@@ -1,4 +1,4 @@
-// RUN: %clang -target ia16-none-elf -mcpu=80586 -mmmx -ffreestanding -O2 \
+// RUN: %clang -target ia16-none-elf -march=80586 -mmmx -ffreestanding -O2 \
 // RUN:   -S %s -o - | FileCheck %s
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80586 -target-feature +mmx \
 // RUN:   -ffreestanding -fsyntax-only -x c++ -std=c++17 %s
