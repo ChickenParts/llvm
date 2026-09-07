@@ -1,0 +1,136 @@
+//===- M68k.cpp -----------------------------------------------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#include "Symbols.h"
+#include "Target.h"
+#include "lld/Common/ErrorHandler.h"
+#include "llvm/BinaryFormat/ELF.h"
+#include "llvm/Support/Endian.h"
+
+using namespace llvm;
+using namespace llvm::object;
+using namespace llvm::support::endian;
+using namespace llvm::ELF;
+using namespace lld;
+using namespace lld::elf;
+
+namespace {
+class M68k final : public TargetInfo {
+public:
+  M68k(Ctx &);
+  RelExpr getRelExpr(RelType type, const Symbol &s,
+                     const uint8_t *loc) const override;
+  void relocate(uint8_t *loc, const Relocation &rel,
+                uint64_t val) const override;
+};
+} // namespace
+
+M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
+  // ILLEGAL; ILLEGAL
+  trapInstr = {0x4a, 0xfc, 0x4a, 0xfc};
+  gotEntrySize = 4;
+
+  copyRel = R_68K_COPY;
+  gotRel = R_68K_GLOB_DAT;
+  pltRel = R_68K_JMP_SLOT;
+  relativeRel = R_68K_RELATIVE;
+  symbolicRel = R_68K_32;
+
+  if (ctx.arg.shared || ctx.arg.pie)
+    Err(ctx) << "M68k ELF shared objects and PIE are not supported";
+}
+
+RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
+                         const uint8_t *loc) const {
+  switch (type) {
+  case R_68K_NONE:
+  case R_68K_GNU_VTINHERIT:
+  case R_68K_GNU_VTENTRY:
+    return R_NONE;
+  case R_68K_8:
+  case R_68K_16:
+  case R_68K_32:
+    return R_ABS;
+  case R_68K_PC8:
+  case R_68K_PC16:
+  case R_68K_PC32:
+    return R_PC;
+  case R_68K_GOTPCREL8:
+  case R_68K_GOTPCREL16:
+  case R_68K_GOTPCREL32:
+    return R_GOT_PC;
+  case R_68K_GOTOFF8:
+  case R_68K_GOTOFF16:
+  case R_68K_GOTOFF32:
+    return R_GOTREL;
+  case R_68K_PLT8:
+  case R_68K_PLT16:
+  case R_68K_PLT32:
+    return R_PLT_PC;
+  case R_68K_PLTOFF8:
+  case R_68K_PLTOFF16:
+  case R_68K_PLTOFF32:
+    return R_PLT_GOTREL;
+  default:
+    Err(ctx) << getErrorLoc(ctx, loc) << "unsupported M68k relocation "
+             << type;
+    return R_NONE;
+  }
+}
+
+void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
+  switch (rel.type) {
+  case R_68K_NONE:
+  case R_68K_GNU_VTINHERIT:
+  case R_68K_GNU_VTENTRY:
+    return;
+
+  case R_68K_8:
+    checkIntUInt(ctx, loc, val, 8, rel);
+    *loc = val;
+    return;
+  case R_68K_16:
+    checkIntUInt(ctx, loc, val, 16, rel);
+    write16be(loc, val);
+    return;
+  case R_68K_32:
+    checkIntUInt(ctx, loc, val, 32, rel);
+    write32be(loc, val);
+    return;
+
+  case R_68K_PC8:
+  case R_68K_GOTPCREL8:
+  case R_68K_GOTOFF8:
+  case R_68K_PLT8:
+  case R_68K_PLTOFF8:
+    checkInt(ctx, loc, val, 8, rel);
+    *loc = val;
+    return;
+  case R_68K_PC16:
+  case R_68K_GOTPCREL16:
+  case R_68K_GOTOFF16:
+  case R_68K_PLT16:
+  case R_68K_PLTOFF16:
+    checkInt(ctx, loc, val, 16, rel);
+    write16be(loc, val);
+    return;
+  case R_68K_PC32:
+  case R_68K_GOTPCREL32:
+  case R_68K_GOTOFF32:
+  case R_68K_PLT32:
+  case R_68K_PLTOFF32:
+    checkInt(ctx, loc, val, 32, rel);
+    write32be(loc, val);
+    return;
+  default:
+    Err(ctx) << getErrorLoc(ctx, loc) << "unsupported M68k relocation "
+             << rel.type;
+  }
+}
+
+void elf::setM68kTargetInfo(Ctx &ctx) { ctx.target.reset(new M68k(ctx)); }

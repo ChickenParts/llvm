@@ -24,6 +24,16 @@
 namespace clang {
 namespace targets {
 
+static bool isClassicMacTarget(const llvm::Triple &Triple) {
+  // Classic Macintosh applications are serialized as CODE resources rather
+  // than Mach-O. Keep ELF as the inspectable compiler/linker representation
+  // and use an otherwise-unclaimed OS spelling to avoid Darwin toolchain
+  // semantics: m68k-apple-classic-elf.
+  return Triple.getVendor() == llvm::Triple::Apple &&
+         Triple.getOS() == llvm::Triple::UnknownOS &&
+         Triple.getOSName() == "classic" && Triple.isOSBinFormatELF();
+}
+
 M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
                                const TargetOptions &Opts)
     : TargetInfo(Triple), TargetOpts(Opts) {
@@ -33,6 +43,13 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
   PtrDiffType = SignedInt;
   IntPtrType = SignedInt;
   IntAlign = LongAlign = PointerAlign = 16;
+
+  if (isClassicMacTarget(Triple)) {
+    // The classic runtime has no thread-local storage, but does use the
+    // historical Macintosh record-layout pragma exposed by Universal Headers.
+    TLSSupported = false;
+    HasAlignMac68kSupport = true;
+  }
 }
 
 bool M68kTargetInfo::setCPU(const std::string &Name) {
@@ -51,11 +68,22 @@ bool M68kTargetInfo::setCPU(const std::string &Name) {
 
 void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
                                       MacroBuilder &Builder) const {
-  using llvm::Twine;
-
   Builder.defineMacro("__m68k__");
 
   DefineStd(Builder, "mc68000", Opts);
+
+  if (isClassicMacTarget(getTriple())) {
+    // Do not define __MACH__: classic Mac OS applications use CODE resources,
+    // not the Darwin/Mach-O ABI. These spellings cover the conventional
+    // Macintosh compiler macro and an explicit, unambiguous modern spelling.
+    Builder.defineMacro("__APPLE__", "1");
+    Builder.defineMacro("macintosh", "1");
+    Builder.defineMacro("__macintosh", "1");
+    Builder.defineMacro("__macintosh__", "1");
+    Builder.defineMacro("__MC68K__", "1");
+    Builder.defineMacro("__MACOS_CLASSIC__", "1");
+    Builder.defineMacro("__CLASSIC_MAC_OS__", "1");
+  }
 
   // For sub-architecture
   switch (CPU) {

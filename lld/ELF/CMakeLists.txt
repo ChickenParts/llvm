@@ -27,6 +27,7 @@ add_lld_library(lldELF
   Arch/Hexagon.cpp
   Arch/IA16.cpp
   Arch/LoongArch.cpp
+  Arch/M68k.cpp
   Arch/Mips.cpp
   Arch/MipsArchTree.cpp
   Arch/MSP430.cpp

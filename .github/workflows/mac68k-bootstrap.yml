@@ -1,0 +1,139 @@
+name: Classic Mac 68K runtime image
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+      - feature/mac68k-runtime-image
+    paths:
+      - '.github/workflows/mac68k-bootstrap.yml'
+      - 'clang/**'
+      - 'lld/ELF/**'
+      - 'lld/test/ELF/m68k-relocations.s'
+      - 'llvm/lib/Target/M68k/**'
+      - 'llvm/test/tools/llvm-mac68k-pack/**'
+      - 'llvm/utils/mac68k/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Configure LLVM, Clang, and LLD
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build required tools
+        run: |
+          ninja -C build \
+            clang ld.lld llvm-mc llvm-nm llvm-readobj llvm-objdump llvm-lit FileCheck
+
+      - name: Run focused unit, header, and linker tests
+        run: |
+          build/bin/llvm-lit -sv \
+            lld/test/ELF/m68k-relocations.s \
+            llvm/test/tools/llvm-mac68k-pack/python-unit.test \
+            llvm/test/tools/llvm-mac68k-pack/header-syntax.test
+
+      - name: Test the target-independent C++ lifetime registry
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror \
+            llvm/utils/mac68k/tests/test_cxxabi.c \
+            -o mac68k-cxxabi-test
+          ./mac68k-cxxabi-test
+
+      - name: Build a relocatable runtime image with globals and constructors
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          chmod +x llvm/utils/mac68k/mac68k-clang
+          mkdir -p mac68k-smoke
+          llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name Runtime \
+            --mac68k-print-commands \
+            --mac68k-resource-fork mac68k-smoke/Runtime.rsrc \
+            --mac68k-emit-elf mac68k-smoke/Runtime.elf \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Runtime.bin \
+            2>&1 | tee mac68k-smoke/build.log
+
+          test -s mac68k-smoke/Runtime.bin
+          test -s mac68k-smoke/Runtime.rsrc
+          test -s mac68k-smoke/Runtime.elf
+          grep -Eq '[1-9][0-9]* load-time rebases' mac68k-smoke/build.log
+
+          build/bin/llvm-readobj \
+            --file-headers --sections --relocations --symbols \
+            mac68k-smoke/Runtime.elf | tee mac68k-smoke/readobj.txt
+          grep -q '.mac68k.image' mac68k-smoke/readobj.txt
+          grep -q 'R_68K_32' mac68k-smoke/readobj.txt
+          grep -q '__udivsi3' mac68k-smoke/readobj.txt
+          grep -q 'memset' mac68k-smoke/readobj.txt
+
+          build/bin/llvm-objdump -d mac68k-smoke/Runtime.elf \
+            > mac68k-smoke/disassembly.txt
+          grep -q '<_start>:' mac68k-smoke/disassembly.txt
+
+      - name: Build C++ global and local-static lifetime smoke image
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name CxxLifetime \
+            --mac68k-resource-fork mac68k-smoke/CxxLifetime.rsrc \
+            --mac68k-emit-elf mac68k-smoke/CxxLifetime.elf \
+            llvm/utils/mac68k/examples/cxx-lifetime.cpp \
+            -o mac68k-smoke/CxxLifetime.bin
+
+          test -s mac68k-smoke/CxxLifetime.bin
+          test -s mac68k-smoke/CxxLifetime.elf
+          if build/bin/llvm-nm -u mac68k-smoke/CxxLifetime.elf | grep .; then
+            echo 'unexpected undefined symbols in C++ lifetime image' >&2
+            exit 1
+          fi
+          build/bin/llvm-nm mac68k-smoke/CxxLifetime.elf \
+            | tee mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_atexit' mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_finalize' mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_guard_acquire' mac68k-smoke/cxx-symbols.txt
+          grep -q '__cxa_guard_release' mac68k-smoke/cxx-symbols.txt
+          grep -q '__dso_handle' mac68k-smoke/cxx-symbols.txt
+
+      - name: Verify reproducibility
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name Runtime \
+            llvm/utils/mac68k/examples/runtime.c \
+            -o mac68k-smoke/Runtime-2.bin
+          cmp mac68k-smoke/Runtime.bin mac68k-smoke/Runtime-2.bin
