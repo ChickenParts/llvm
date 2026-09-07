@@ -63,6 +63,18 @@ bool M68kTargetInfo::setCPU(const std::string &Name) {
             .Case("M68040", CK_68040)
             .Case("M68060", CK_68060)
             .Default(CK_Unknown);
+
+  // The 68020 introduced CAS/CAS2, so a 4-byte atomic can be lowered inline
+  // from that CPU up.  Without this the frontend keeps MaxAtomicInlineWidth at
+  // 0 and warns "the access size (4 bytes) exceeds the max lock-free size
+  // (0 bytes)" on every atomic -- while the backend goes on to select a native
+  // cas.l anyway.  The two halves already disagreed: getTargetDefines() below
+  // defines __GCC_HAVE_SYNC_COMPARE_AND_SWAP_{1,2,4} under this same CPU test.
+  if (CPU >= CK_68020) {
+    MaxAtomicPromoteWidth = 32;
+    MaxAtomicInlineWidth = 32;
+  }
+
   return CPU != CK_Unknown;
 }
 
