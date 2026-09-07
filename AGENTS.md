@@ -1,0 +1,23 @@
+# Agent workflow for this fork
+
+This repository is maintained by a small trusted group of human and automated
+contributors. Work is **branch-first**, not pull-request-first.
+
+## Standing rules
+
+- Do **not** open a pull request unless Bryce explicitly asks for one.
+- Commit work directly to the named feature, agent, or integration branch.
+- Use issues and checked-in planning documents for coordination, task breakdown,
+  findings, and acceptance criteria.
+- Keep commits reviewable and record the tests actually run, but do not add PR
+  ceremony merely to obtain a diff or trigger automation.
+- Do not merge, rebase, force-push, delete, or retarget another contributor's
+  active branch without explicit direction.
+- Before beginning work, inspect the target branch, recent commits, open
+  coordination issues, and any more-specific `AGENTS.md` in the subtree.
+- Prefer root-cause fixes over behavior-masking compatibility hacks.
+- Preserve unrelated in-progress work from other agents.
+
+A pull request is appropriate only when explicitly requested for upstreaming,
+external review, or a workflow that genuinely cannot run from an ordinary
+branch push.
