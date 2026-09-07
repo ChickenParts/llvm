@@ -4,7 +4,7 @@
 ## derives -m m68kelf for m68k targets), can select the target explicitly.
 
 # RUN: llvm-mc -filetype=obj -triple=m68k %s -o %t.o
-# RUN: ld.lld -m m68kelf -e _start -Ttext=0x1000 %t.o -o %t.out
+# RUN: ld.lld -m m68kelf --image-base=0x1000 -e _start -Ttext=0x1000 %t.o -o %t.out
 # RUN: llvm-readobj --file-headers %t.out | FileCheck %s
 
 ## A spelling GNU ld does not use must still be rejected, so that a typo fails
