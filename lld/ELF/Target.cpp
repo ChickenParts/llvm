@@ -38,10 +38,6 @@ using namespace llvm::ELF;
 using namespace lld;
 using namespace lld::elf;
 
-namespace lld::elf {
-void setM68kTargetInfo(Ctx &);
-}
-
 std::string elf::toStr(Ctx &ctx, RelType type) {
   StringRef s = getELFRelocationTypeName(ctx.arg.emachine, type);
   if (s == "Unknown")
