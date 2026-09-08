@@ -5776,9 +5776,15 @@ llvm::Constant *CodeGenModule::GetOrCreateLLVMFunction(
     IsIncompleteFunction = true;
   }
 
-  llvm::Function *F =
-      llvm::Function::Create(FTy, llvm::Function::ExternalLinkage,
-                             Entry ? StringRef() : MangledName, &getModule());
+  // A declaration can explicitly select a code address space (for example,
+  // IA-16 near/far functions). Do not replace it with the module's default
+  // program space when creating the LLVM function.
+  unsigned AS = getDataLayout().getProgramAddressSpace();
+  if (const auto *FD = dyn_cast_or_null<FunctionDecl>(D))
+    AS = getTypes().getTargetAddressSpace(FD->getType());
+  llvm::Function *F = llvm::Function::Create(
+      FTy, llvm::Function::ExternalLinkage, AS,
+      Entry ? StringRef() : MangledName, &getModule());
 
   // Store the declaration associated with this function so it is potentially
   // updated by further declarations or definitions and emitted at the end.
