@@ -19,11 +19,11 @@
 #include "MacTypes.h"
 
 #define MAC68K_TRAP0(OPCODE)                                                   \
-  __asm__ volatile(".word " #OPCODE ::: "cc", "memory")
+  __asm__ volatile(".short " #OPCODE ::: "cc", "memory")
 
 static __inline__ __attribute__((__always_inline__)) void SysBeep(SInt16 duration) {
   __asm__ volatile("move.w %0,-(%%sp)\n\t"
-                   ".word 0xA9C8"
+                   ".short 0xA9C8"
                    :
                    : "d"(duration)
                    : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -32,7 +32,7 @@ static __inline__ __attribute__((__always_inline__)) void SysBeep(SInt16 duratio
 static __inline__ __attribute__((__always_inline__)) void
 DebugStr(ConstStr255Param message) {
   __asm__ volatile("move.l %0,-(%%sp)\n\t"
-                   ".word 0xABFF"
+                   ".short 0xABFF"
                    :
                    : "a"(message)
                    : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
