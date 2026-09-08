@@ -266,9 +266,10 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
     MachinePointerInfo DstPtrInfo) const {
   const X86Subtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<X86Subtarget>();
-  // The REP lowering below uses 32/64-bit index registers and assumes the
-  // default flat segments. IA-16 needs legal-width accesses and cannot assume
-  // that ES addresses the destination segment.
+  // REP lowering below uses ECX/EDI (and ESI for memcpy), with only
+  // address-size 32/64 instruction patterns. In IA-16 even the count and
+  // near pointers are i16: copying them to those registers is invalid.
+  // Let SelectionDAG expand into legal stores or the target's libcalls.
   if (Subtarget.is16Bit())
     return SDValue();
 
@@ -392,9 +393,10 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
     MachinePointerInfo SrcPtrInfo) const {
   const X86Subtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<X86Subtarget>();
-  // Do not copy 16-bit pointer/count values into the 32-bit physical registers
-  // used by emitRepmovs. Generic lowering preserves the access address spaces
-  // and uses legal scalar types instead.
+  // REP lowering below uses ECX/EDI (and ESI for memcpy), with only
+  // address-size 32/64 instruction patterns. In IA-16 even the count and
+  // near pointers are i16: copying them to those registers is invalid.
+  // Let SelectionDAG expand into legal stores or the target's libcalls.
   if (Subtarget.is16Bit())
     return SDValue();
 
