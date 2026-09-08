@@ -39,8 +39,24 @@ class LLVM_LIBRARY_VISIBILITY M68kTargetInfo : public TargetInfo {
 
   const TargetOptions &TargetOpts;
 
+  // Which of the two m68k alignment ABIs to use.  "gnu" (the default outside NetBSD) aligns
+  // 32-bit scalars to 16 bits, as GCC does without -malign-int; "align-int"
+  // aligns them naturally, as the System V m68k supplement specifies and as
+  // GCC's -malign-int selects.  See computeM68kDataLayout() in
+  // llvm/lib/TargetParser/TargetDataLayout.cpp -- this string is handed to it
+  // via TargetInfo::resetDataLayout(), so the frontend's IntAlign/LongAlign/
+  // PointerAlign below and the backend's data layout cannot drift apart.
+  std::string ABI = "gnu";
+
+  // Apply the scalar alignments implied by ABI, then rebuild the data layout
+  // from the same string so the two always agree.
+  void setAlignmentsForABI();
+
 public:
   M68kTargetInfo(const llvm::Triple &Triple, const TargetOptions &);
+
+  StringRef getABI() const override { return ABI; }
+  bool setABI(const std::string &Name) override;
 
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;

@@ -120,18 +120,7 @@ static std::string computeLoongArchDataLayout(const Triple &TT) {
   return "e-m:e-p:32:32-i64:64-n32-S128";
 }
 
-// The Linux m68k target uses the ABI used
-// by Sun Microsystems for the old a.out-based binaries: 16-bit
-// alignment of int/long/pointer.
-//
-// NetBSD/m68k on the other hand uses the SVR4 ABI, which
-// aligns int/long/pointer/objects/stack on 32-bit boundaries.
-//
-// For now we just fix this for NetBSD/m68k.
-//
-// Ref. https://github.com/llvm/llvm-project/issues/199826
-
-static std::string computeM68kDataLayout(const Triple &TT) {
+static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
   std::string Ret = "";
   // M68k is Big Endian
   Ret += "E";
@@ -139,36 +128,25 @@ static std::string computeM68kDataLayout(const Triple &TT) {
   // FIXME how to wire it with the used object format?
   Ret += "-m:e";
 
-  if (!TT.isOSNetBSD()) {
-    // M68k pointers are always 32 bit wide even for 16-bit CPUs.
-    // The ABI only specifies 16-bit alignment.
-    // On at least the 68020+ with a 32-bit bus, there is a performance benefit
-    // to having 32-bit alignment.
-    Ret += "-p:32:16:32";
+  // Linux and classic m68k default to 16-bit scalar alignment. NetBSD uses
+  // the SVR4 32-bit scalar alignment by default. An explicit "gnu" or
+  // "align-int" selects the scalar alignment independently of the OS.
+  // These modes do not change the OS calling convention's aggregate/stack
+  // alignment: NetBSD uses 32 bits; other targets retain 16 bits.
+  bool AlignInt = ABIName == "align-int" ||
+                  (ABIName.empty() && TT.isOSNetBSD());
 
-    // Bytes do not require special alignment, words are word aligned and
-    // long words are word aligned at minimum.
-    Ret += "-i8:8:8-i16:16:16-i32:16:32";
+  // M68k pointers are always 32 bit wide even for 16-bit CPUs.
+  Ret += AlignInt ? "-p:32:32:32" : "-p:32:16:32";
 
-    // The registers can hold 8, 16, 32 bits
-    Ret += "-n8:16:32";
+  // Bytes do not require special alignment, words are word aligned and
+  // long words are word aligned at minimum.
+  Ret += "-i8:8:8-i16:16:16";
+  Ret += AlignInt ? "-i32:32:32" : "-i32:16:32";
 
-    Ret += "-a:0:16-S16";
-  } else {
-    // NetBSD/m68k aligns long/pointer/stack/objects on 32-bits,
-    // ref. comment above.
-    Ret += "-p:32:32:32";
-    // Bytes do not require special alignment,
-    // 16-bit ints are 16-bit aligned and
-    // 32-bit ints are 32-bit aligned
-    Ret += "-i8:8:8-i16:16:16-i32:32:32";
-    // The registers can hold 8, 16, 32 bits
-    Ret += "-n8:16:32";
-    // object and stack alignment is also 32 bits
-    Ret += "-a:0:32-S32";
-  }
-
-  // FIXME no floats at the moment
+  // Aggregate preference and stack alignment follow the OS calling convention.
+  Ret += TT.isOSNetBSD() ? "-a:0:32-n8:16:32-S32"
+                        : "-a:0:16-n8:16:32-S16";
 
   return Ret;
 }
@@ -639,7 +617,7 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
   case Triple::loongarch64:
     return computeLoongArchDataLayout(*this);
   case Triple::m68k:
-    return computeM68kDataLayout(*this);
+    return computeM68kDataLayout(*this, ABIName);
   case Triple::mips:
   case Triple::mipsel:
   case Triple::mips64:
