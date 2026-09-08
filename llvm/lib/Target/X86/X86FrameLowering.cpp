@@ -2627,10 +2627,13 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
       --MBBI;
     }
   } else if (HasFP && IsIA16 && NumBytes) {
-    // In 16-bit mode with a frame pointer, emit ADD SP,N before the
-    // callee-saved pops to deallocate the frame FIRST, then pop the
-    // saved registers. This produces: ADD SP,N / POP regs / POP BP / RET.
-    emitSPUpdate(MBB, FirstCSPop, DL, NumBytes, /*InEpilogue=*/true);
+    // IA-16 always has a frame pointer. Restore the stack from BP so that
+    // live flags survive a shrink-wrapped epilogue without an unencodable
+    // LEA disp(SP), SP. BP points above the saved registers; leave them on
+    // the stack for the following pops.
+    addRegOffset(BuildMI(MBB, FirstCSPop, DL, TII.get(X86::LEA16r), StackPtr),
+                 FramePtr, false, -(int64_t)CSSize - TailCallArgReserveSize)
+        .setMIFlag(MachineInstr::FrameDestroy);
   } else if (NumBytes) {
     // Adjust stack pointer back: ESP += numbytes.
     emitSPUpdate(MBB, MBBI, DL, NumBytes, /*InEpilogue=*/true);
