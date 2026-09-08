@@ -1,9 +1,13 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=small -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=medium -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=compact -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=large -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=small -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=medium -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=compact -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=large -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
 
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=compact -O1 -emit-obj -o %t.compact.o %s
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=large -O1 -emit-obj -o %t.large.o %s
+
+// The DOS driver selects static relocation; cc1 otherwise defaults to PIC.
 // Addition may read its arguments in either order. Require every ABI stack
 // offset while leaving instruction scheduling free to choose their order.
 int default_add(int a, int b) __attribute__((noinline)) { return a + b; }

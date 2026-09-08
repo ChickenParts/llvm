@@ -1498,7 +1498,9 @@ X86TargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
       CallConv, DAG.getTarget().Options.GuaranteedTailCallOpt);
   bool isImmutable = !AlwaysUseMutable && !Flags.isByVal();
   EVT ValVT;
-  MVT PtrVT = getPointerTy(DAG.getDataLayout());
+  // Stack addresses use the alloca address space, even when default data
+  // pointers are far pointers (IA-16 compact and large models).
+  MVT PtrVT = getFrameIndexTy(DAG.getDataLayout());
 
   // If value is passed by pointer we have address passed instead of the value
   // itself. No need to extend if the mask value and location share the same
@@ -1571,7 +1573,7 @@ X86TargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
     if (MFI.isFixedObjectIndex(FI)) {
       SDValue Addr =
           DAG.getNode(ISD::ADD, dl, PtrVT, DAG.getFrameIndex(FI, PtrVT),
-                      DAG.getIntPtrConstant(Ins[i].PartOffset, dl));
+                      DAG.getConstant(Ins[i].PartOffset, dl, PtrVT));
       return DAG.getLoad(ValVT, dl, Chain, Addr,
                          MachinePointerInfo::getFixedStack(
                              DAG.getMachineFunction(), FI, Ins[i].PartOffset));
@@ -2141,9 +2143,9 @@ SDValue X86TargetLowering::LowerMemOpCallTo(SDValue Chain, SDValue StackPtr,
                                             ISD::ArgFlagsTy Flags,
                                             bool isByVal) const {
   unsigned LocMemOffset = VA.getLocMemOffset();
-  SDValue PtrOff = DAG.getIntPtrConstant(LocMemOffset, dl);
-  PtrOff = DAG.getNode(ISD::ADD, dl, getPointerTy(DAG.getDataLayout()),
-                       StackPtr, PtrOff);
+  EVT PtrVT = StackPtr.getValueType();
+  SDValue PtrOff = DAG.getConstant(LocMemOffset, dl, PtrVT);
+  PtrOff = DAG.getNode(ISD::ADD, dl, PtrVT, StackPtr, PtrOff);
   if (isByVal)
     return CreateCopyOfByValArgument(Arg, PtrOff, Chain, Flags, DAG, dl);
 
@@ -2613,7 +2615,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
       assert(VA.isMemLoc());
       if (!StackPtr.getNode())
         StackPtr = DAG.getCopyFromReg(Chain, dl, RegInfo->getStackRegister(),
-                                      getPointerTy(DAG.getDataLayout()));
+                                      getFrameIndexTy(DAG.getDataLayout()));
       MemOpChains.push_back(LowerMemOpCallTo(Chain, StackPtr, Arg,
                                              dl, DAG, VA, Flags, isByVal));
     }
