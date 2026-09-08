@@ -292,9 +292,23 @@ static MachineInstr *findDefiningMOV16rm(MachineBasicBlock &MBB,
 /// (OffMI from [base+disp] and SegMI from [base+disp+2]), forming a
 /// far pointer load pattern suitable for LES/LDS.
 /// Returns true if the pattern matches.
-static bool isAdjacentFarPtrLoad(MachineInstr *OffMI, MachineInstr *SegMI) {
+static bool isAdjacentFarPtrLoad(MachineInstr *OffMI, MachineInstr *SegMI,
+                                 MachineInstr &Use,
+                                 const X86RegisterInfo *TRI) {
   if (!OffMI || !SegMI)
     return false;
+  // LES replaces the segment GPR definition with an ES definition. The GPR
+  // must die here (wide accesses can reuse it for a second far load/store).
+  // Keep the loads adjacent to the use so folding cannot move memory reads
+  // across stores or erase definitions used by intervening instructions.
+  if (!Use.killsRegister(SegMI->getOperand(0).getReg(), TRI) ||
+      OffMI->getNextNode() != SegMI || SegMI->getNextNode() != &Use ||
+      OffMI->hasOrderedMemoryRef() || SegMI->hasOrderedMemoryRef())
+    return false;
+  for (unsigned Op : {1u, 3u, 5u})
+    if (Register Reg = SegMI->getOperand(Op).getReg();
+        Reg && OffMI->modifiesRegister(Reg, TRI))
+      return false;
   // MOV16rm operands: 0=dst, 1=base, 2=scale, 3=index, 4=disp, 5=segment
   // Check that both use the same base register.
   Register OffBase = OffMI->getOperand(1).getReg();
@@ -493,7 +507,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
     MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
 
-    if (isAdjacentFarPtrLoad(OffMI, SegMI)) {
+    if (isAdjacentFarPtrLoad(OffMI, SegMI, MI, TRI)) {
       // Use LES16rm: loads [mem] into Off and [mem+2] into ES.
       // Rewrite the offset load into LES16rm (reuses same memory operands).
       BuildMI(MBB, MBBI, DL, TII->get(X86::LES16rm), Off)
@@ -501,7 +515,8 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           .addImm(OffMI->getOperand(2).getImm())    // scale
           .addReg(OffMI->getOperand(3).getReg())     // index
           .addImm(OffMI->getOperand(4).getImm())     // disp
-          .addReg(OffMI->getOperand(5).getReg());    // segment
+          .addReg(OffMI->getOperand(5).getReg())     // segment
+          .cloneMergedMemRefs({OffMI, SegMI});
       // Now do the actual far memory access using ES:[Off].
       BuildMI(MBB, MBBI, DL,
               TII->get(IsLoad8 ? X86::MOV8rm : X86::MOV16rm), Dst)
@@ -529,14 +544,17 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
     MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
 
-    if (isAdjacentFarPtrLoad(OffMI, SegMI)) {
+    // The value operand still needs its GPR after ES has been set.
+    if (!TRI->regsOverlap(Seg, Val) &&
+        isAdjacentFarPtrLoad(OffMI, SegMI, MI, TRI)) {
       // Use LES16rm to load far pointer, then store through ES:[Off].
       BuildMI(MBB, MBBI, DL, TII->get(X86::LES16rm), Off)
           .addReg(OffMI->getOperand(1).getReg())
           .addImm(OffMI->getOperand(2).getImm())
           .addReg(OffMI->getOperand(3).getReg())
           .addImm(OffMI->getOperand(4).getImm())
-          .addReg(OffMI->getOperand(5).getReg());
+          .addReg(OffMI->getOperand(5).getReg())
+          .cloneMergedMemRefs({OffMI, SegMI});
       BuildMI(MBB, MBBI, DL,
               TII->get(IsStore8 ? X86::MOV8mr : X86::MOV16mr))
           .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)

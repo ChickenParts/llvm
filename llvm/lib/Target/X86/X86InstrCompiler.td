@@ -339,7 +339,7 @@ def : Pat<(i16 0), (MOV16ri 0)>, Requires<[In16BitMode]>;
 def : Pat<(i8 0), (MOV8ri 0)>, Requires<[In16BitMode]>;
 }
 
-let Predicates = [OptForSize, Not64BitMode],
+let Predicates = [OptForSize, Not64BitMode, Not16BitMode],
     AddedComplexity = 10 in {
   let SchedRW = [WriteALU] in {
   // Pseudo instructions for materializing 1 and -1 using XOR+INC/DEC,
@@ -2025,6 +2025,9 @@ def : Pat<(i8 (trunc (srl_su (i32 (anyext GR16:$src)), (i8 8)))),
 def : Pat<(i8 (trunc (srl_su GR32:$src, (i8 8)))),
           (EXTRACT_SUBREG GR32:$src, sub_8bit_hi)>,
       Requires<[Not64BitMode]>;
+// These word/high-byte tricks use a 32-bit MOVZX result. IA-16 has no GR32
+// value class and must use its legal word shift/extension patterns instead.
+let Predicates = [Not16BitMode] in {
 def : Pat<(srl GR16:$src, (i8 8)),
           (EXTRACT_SUBREG
             (MOVZX32rr8_NOREX (EXTRACT_SUBREG GR16:$src, sub_8bit_hi)),
@@ -2037,6 +2040,7 @@ def : Pat<(and (srl_su GR32:$src, (i8 8)), (i32 255)),
           (MOVZX32rr8_NOREX (EXTRACT_SUBREG GR32:$src, sub_8bit_hi))>;
 def : Pat<(srl (and_su GR32:$src, immff00_ffff), (i8 8)),
           (MOVZX32rr8_NOREX (EXTRACT_SUBREG GR32:$src, sub_8bit_hi))>;
+} // Not16BitMode
 
 // h-register tricks.
 // For now, be conservative on x86-64 and use an h-register extract only if the

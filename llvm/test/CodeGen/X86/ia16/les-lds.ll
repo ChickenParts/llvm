@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O0 < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O0 -verify-machineinstrs < %s | FileCheck %s
 
 ; Test LES optimization: loading a far pointer from memory and dereferencing it
 ; should use LES instead of two separate MOV16rm + MOV16sr instructions.

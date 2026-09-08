@@ -58,6 +58,28 @@ public:
   void encodeInstruction(const MCInst &Inst, SmallVectorImpl<char> &CB,
                          SmallVectorImpl<MCFixup> &Fixups,
                          const MCSubtargetInfo &STI) const override {
+    if (Inst.getOpcode() == X86::JCC_8086) {
+      assert(STI.hasFeature(X86::Is16Bit) &&
+             !STI.hasFeature(X86::Feature386) &&
+             "8086 branch expansion selected for another CPU");
+      // J!cc +3; JMP rel16. Keep the JMP fixup relative to its own end, but
+      // relocate its field offset past the two-byte conditional skip.
+      CB.push_back(0x70 | (Inst.getOperand(1).getImm() ^ 1));
+      CB.push_back(3);
+      MCInst Jump;
+      Jump.setOpcode(X86::JMP_2);
+      Jump.setLoc(Inst.getLoc());
+      Jump.addOperand(Inst.getOperand(0));
+      SmallVector<char, 3> JumpBytes;
+      SmallVector<MCFixup, 1> JumpFixups;
+      Inner->encodeInstruction(Jump, JumpBytes, JumpFixups, STI);
+      CB.append(JumpBytes);
+      for (MCFixup Fixup : JumpFixups) {
+        Fixup.setOffset(Fixup.getOffset() + 2);
+        Fixups.push_back(Fixup);
+      }
+      return;
+    }
     if (STI.hasFeature(X86::Is16Bit)) {
       X86IA16CPUFloor Floor = getX86IA16CPUFloor(Inst, MCII);
       if (!isX86IA16CPUFloorAvailable(Floor, STI)) {

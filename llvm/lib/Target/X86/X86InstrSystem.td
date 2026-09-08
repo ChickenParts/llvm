@@ -362,7 +362,7 @@ def LSS32rm : I<0xb2, MRMSrcMem, (outs GR32:$dst), (ins opaquemem:$src),
 def LSS64rm : RI<0xb2, MRMSrcMem, (outs GR64:$dst), (ins opaquemem:$src),
                  "lss{q}\t{$src, $dst|$dst, $src}", []>, TB;
 
-let Defs = [ES] in {
+let Defs = [ES], mayLoad = 1 in {
 def LES16rm : I<0xc4, MRMSrcMem, (outs GR16:$dst), (ins opaquemem:$src),
                 "les{w}\t{$src, $dst|$dst, $src}", []>, OpSize16,
                 Requires<[Not64BitMode]>;

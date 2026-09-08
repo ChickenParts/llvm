@@ -844,8 +844,14 @@ bool X86AsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &F,
 // we can relax?
 void X86AsmBackend::relaxInstruction(MCInst &Inst,
                                      const MCSubtargetInfo &STI) const {
-  // The only relaxations X86 does is from a 1byte pcrel to a 4byte pcrel.
+  // Promote short branches to near displacements. Pre-386 CPUs do not have
+  // near conditional jumps, so those require a short skip over a near JMP.
   bool Is16BitMode = STI.hasFeature(X86::Is16Bit);
+  if (Is16BitMode && !STI.hasFeature(X86::Feature386) &&
+      Inst.getOpcode() == X86::JCC_1) {
+    Inst.setOpcode(X86::JCC_8086);
+    return;
+  }
   unsigned RelaxedOp = getRelaxedOpcode(Inst, Is16BitMode);
   assert(RelaxedOp != Inst.getOpcode());
   Inst.setOpcode(RelaxedOp);

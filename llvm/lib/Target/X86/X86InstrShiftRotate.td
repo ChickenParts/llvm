@@ -14,6 +14,12 @@
 // Shift/Rotate instructions
 //===----------------------------------------------------------------------===//
 
+// Code generation must not select immediate-count encodings before the 186.
+// Keep the assembler matcher permissive here: it initially matches "$1" to
+// these forms and then canonicalizes to the 8086 single-bit encoding. The MC
+// instruction-floor validator rejects actual immediate-count encodings.
+def HasImmediateShift : Predicate<"Subtarget->hasISA186()">;
+
 multiclass ShiftRotate<string m, Format RegMRM, Format MemMRM, SDPatternOperator node,
                        SchedReadWrite rCL, SchedReadWrite ri, SchedReadWrite mCL,
                        SchedReadWrite mi, list<Register> uses = []> {
@@ -21,8 +27,10 @@ multiclass ShiftRotate<string m, Format RegMRM, Format MemMRM, SDPatternOperator
   let Uses = uses in {
     let isConvertibleToThreeAddress = !if(!eq(m, "shl"), 1, 0) in {
       let Predicates = [NoNDD] in {
-        def 8ri  : BinOpRI8U_R<m, RegMRM, Xi8, node>, Sched<[ri]>, DefEFLAGS;
-        def 16ri : BinOpRI8U_R<m, RegMRM, Xi16, node>, Sched<[ri]>, DefEFLAGS, OpSize16;
+        let Predicates = [NoNDD, HasImmediateShift] in {
+          def 8ri  : BinOpRI8U_R<m, RegMRM, Xi8, node>, Sched<[ri]>, DefEFLAGS;
+          def 16ri : BinOpRI8U_R<m, RegMRM, Xi16, node>, Sched<[ri]>, DefEFLAGS, OpSize16;
+        }
         def 32ri : BinOpRI8U_R<m, RegMRM, Xi32, node>, Sched<[ri]>, DefEFLAGS, OpSize32;
         def 64ri : BinOpRI8U_R<m, RegMRM, Xi64, node>, Sched<[ri]>, DefEFLAGS;
       }
@@ -40,8 +48,10 @@ multiclass ShiftRotate<string m, Format RegMRM, Format MemMRM, SDPatternOperator
       }
     }
 
-    def 8mi  : BinOpMI8U_M<m, MemMRM, Xi8, node>, Sched<[mi, WriteRMW]>, DefEFLAGS;
-    def 16mi : BinOpMI8U_M<m, MemMRM, Xi16, node>, Sched<[mi, WriteRMW]>, DefEFLAGS, OpSize16;
+    let Predicates = [HasImmediateShift] in {
+      def 8mi  : BinOpMI8U_M<m, MemMRM, Xi8, node>, Sched<[mi, WriteRMW]>, DefEFLAGS;
+      def 16mi : BinOpMI8U_M<m, MemMRM, Xi16, node>, Sched<[mi, WriteRMW]>, DefEFLAGS, OpSize16;
+    }
     def 32mi : BinOpMI8U_M<m, MemMRM, Xi32, node>, Sched<[mi, WriteRMW]>, DefEFLAGS, OpSize32;
     def 64mi : BinOpMI8U_M<m, MemMRM, Xi64, node>, Sched<[mi, WriteRMW]>, DefEFLAGS, Requires<[In64BitMode]>;
     let Predicates = [HasNDD, In64BitMode] in {

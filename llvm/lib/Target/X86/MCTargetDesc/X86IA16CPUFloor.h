@@ -299,13 +299,10 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     if (BaseOpcode == 0x63)
       return X86IA16CPUFloor::I80286;
 
-    // The arbitrary-count shift encodings are 186+. An immediate count of one
-    // is rewritten to the 8086 D0/D1 form before emission.
-    if (BaseOpcode == 0xc0 || BaseOpcode == 0xc1) {
-      for (unsigned I = 0; I != Inst.getNumOperands(); ++I)
-        if (Inst.getOperand(I).isImm() && Inst.getOperand(I).getImm() != 1)
-          return X86IA16CPUFloor::I80186;
-    }
+    // C0/C1 encodings require the 186 even when their encoded count is one.
+    // The parser/MC lowering canonicalizes "$1" to D0/D1 before validation.
+    if (BaseOpcode == 0xc0 || BaseOpcode == 0xc1)
+      return X86IA16CPUFloor::I80186;
 
     if ((BaseOpcode >= 0x60 && BaseOpcode <= 0x62) ||
         (BaseOpcode >= 0x68 && BaseOpcode <= 0x6f) ||
