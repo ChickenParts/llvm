@@ -6700,7 +6700,9 @@ std::string llvm::UpgradeDataLayoutString(StringRef DL, StringRef TT) {
     Res.insert(Pos, "-f64:32:64");
   }
 
-  if (!T.isX86())
+  // IA-16 has its own segmented pointer layout. The legacy x86 upgrades below
+  // describe only the 32/64-bit ABIs and would make IA-16 IR target-incompatible.
+  if (!T.isX86() || T.getArch() == Triple::ia16)
     return Res;
 
   AddPtr32Ptr64AddrSpaces();

@@ -13,6 +13,7 @@
 ; mixing the IA-16 and i386 C ABIs even though their ELF machine IDs agree.
 ; RUN: not ld.lld -m elf_i386 %t.bc -o /dev/null 2>&1 | FileCheck %s --check-prefix=I386-ABI
 ; RUN: echo 'target triple = "i386-unknown-linux-gnu"' > %t.i386.ll
+; RUN: echo 'target datalayout = "e-m:e-p:32:32-i64:64-n8:16:32-S128"' >> %t.i386.ll
 ; RUN: echo 'define void @_start() { ret void }' >> %t.i386.ll
 ; RUN: llvm-as %t.i386.ll -o %t.i386.bc
 ; RUN: not ld.lld -m elf_ia16 %t.i386.bc -o /dev/null 2>&1 | FileCheck %s --check-prefix=IA16-ABI
@@ -28,6 +29,7 @@
 ; DATA: Contents of section .data:
 ; DATA-NEXT: 2000 2001
 
+target datalayout = "e-m:e-P1-p:16:16-p1:16:16-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64-f32:16:32-f64:16:64-a:0:16-A2-n8:16-S16"
 target triple = "ia16-none-elf"
 module asm ".pushsection .data,\22aw\22,@progbits"
 module asm ".word 0"
