@@ -119,6 +119,28 @@ public:
     }
   }
 
+  std::optional<LangAS>
+  getFunctionTypeAddressSpace(LangAS AS) const override {
+    switch (getTargetAddressSpace(AS)) {
+    case 1: // Model-dependent program/default code.
+    case 5: // Explicit near code.
+    case 6: // Explicit far code.
+      return AS;
+    case 2:
+      // __near is shared with near-data pointers at the source level. On a
+      // function type it denotes the canonical near-code address space.
+      return getLangASFromTargetAS(5);
+    case 3:
+      // Likewise, the historical __far spelling becomes canonical far code
+      // when it qualifies a function type rather than an object type.
+      return getLangASFromTargetAS(6);
+    default:
+      // Huge data and unrecognised target address spaces are not code
+      // representations.
+      return std::nullopt;
+    }
+  }
+
   // The generic X86 implementation lowers these builtins through the GCC
   // runtime's __cpu_indicator_init/__cpu_model ABI.  IA-16 neither ships that
   // runtime contract nor has CPUID on most supported processors, so accepting
