@@ -287,7 +287,10 @@ def X86call    : SDNode<"X86ISD::CALL",     SDT_X86Call,
                         [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
                          SDNPVariadic]>;
 
-def X86farcall : SDNode<"X86ISD::FARCALL",  SDT_X86Call,
+// IA-16 far calls carry a 16-bit offset; the segment is a separate operand
+// of the selected instruction, irrespective of the default data pointer type.
+def SDT_X86FarCall : SDTypeProfile<0, -1, [SDTCisVT<0, i16>]>;
+def X86farcall : SDNode<"X86ISD::FARCALL",  SDT_X86FarCall,
                         [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
                          SDNPVariadic]>;
 

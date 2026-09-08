@@ -17,7 +17,7 @@
 // FARCALL_MEM receives the ordinary near-pointer address of a four-byte 16:16
 // code pointer. The call chain depends on the store that materializes that
 // object, preserving both halves through legalization and DAG combining.
-def SDT_X86FarCallMem : SDTypeProfile<0, -1, [SDTCisVT<0, iPTR>]>;
+def SDT_X86FarCallMem : SDTypeProfile<0, -1, [SDTCisVT<0, i16>]>;
 def X86farcallmem : SDNode<"X86ISD::FARCALL_MEM", SDT_X86FarCallMem,
                            [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
                             SDNPVariadic]>;
