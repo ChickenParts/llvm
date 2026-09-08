@@ -1589,6 +1589,10 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
       A->render(Args, CmdArgs);
     break;
 
+  case llvm::Triple::m68k:
+    AddM68kTargetArgs(Args, CmdArgs);
+    break;
+
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     AddX86TargetArgs(Args, CmdArgs);
@@ -2080,6 +2084,32 @@ void Clang::AddRISCVTargetArgs(const ArgList &Args,
           << A->getSpelling() << Val;
     }
   }
+}
+
+void Clang::AddM68kTargetArgs(const ArgList &Args,
+                              ArgStringList &CmdArgs) const {
+  // m68k has two alignment ABIs; see computeM68kDataLayout() in
+  // llvm/lib/TargetParser/TargetDataLayout.cpp.  Accept both the GCC spelling
+  // (-malign-int / -mno-align-int) and the generic -mabi=, with the last one
+  // on the command line winning so the usual "later overrides earlier" rule
+  // holds when they are mixed.
+  StringRef ABIName;
+  if (const Arg *A = Args.getLastArg(options::OPT_malign_int,
+                                     options::OPT_mno_align_int,
+                                     options::OPT_mabi_EQ)) {
+    if (A->getOption().matches(options::OPT_malign_int))
+      ABIName = "align-int";
+    else if (A->getOption().matches(options::OPT_mno_align_int))
+      ABIName = "gnu";
+    else
+      ABIName = A->getValue();
+  }
+
+  if (ABIName.empty())
+    return;
+
+  CmdArgs.push_back("-target-abi");
+  CmdArgs.push_back(ABIName.data());
 }
 
 void Clang::AddSparcTargetArgs(const ArgList &Args,
