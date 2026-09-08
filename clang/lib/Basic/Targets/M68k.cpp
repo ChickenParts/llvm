@@ -37,12 +37,13 @@ static bool isClassicMacTarget(const llvm::Triple &Triple) {
 M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
                                const TargetOptions &Opts)
     : TargetInfo(Triple), TargetOpts(Opts) {
-  resetDataLayout();
-
   SizeType = UnsignedInt;
   PtrDiffType = SignedInt;
   IntPtrType = SignedInt;
-  IntAlign = LongAlign = PointerAlign = 16;
+
+  // Sets IntAlign/LongAlign/PointerAlign and the data layout together.  The
+  // driver may still call setABI() afterwards, which re-runs this.
+  setAlignmentsForABI();
 
   if (isClassicMacTarget(Triple)) {
     // The classic runtime has no thread-local storage, but does use the
@@ -50,6 +51,30 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
     TLSSupported = false;
     HasAlignMac68kSupport = true;
   }
+}
+
+void M68kTargetInfo::setAlignmentsForABI() {
+  // "gnu" is the historical m68k alignment: 32-bit scalars sit on 16-bit
+  // boundaries, which is what the original 68000's 16-bit data bus wanted and
+  // what Linux/m68k userspace is built with.  "align-int" is the System V
+  // m68k supplement's natural alignment, reachable in GCC as -malign-int.
+  //
+  // Both halves have to move together: IntAlign/LongAlign/PointerAlign is what
+  // Sema and CodeGen lay records out with, while the data layout string is what
+  // the backend and every LLVM IR consumer sees.  resetDataLayout() feeds
+  // getABI() straight to computeM68kDataLayout(), so they are driven from this
+  // one string rather than being two constants that must be kept in sync.
+  unsigned Align = ABI == "align-int" ? 32 : 16;
+  IntAlign = LongAlign = PointerAlign = Align;
+  resetDataLayout();
+}
+
+bool M68kTargetInfo::setABI(const std::string &Name) {
+  if (Name != "gnu" && Name != "align-int")
+    return false;
+  ABI = Name;
+  setAlignmentsForABI();
+  return true;
 }
 
 bool M68kTargetInfo::setCPU(const std::string &Name) {

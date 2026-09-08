@@ -122,7 +122,7 @@ static std::string computeLoongArchDataLayout(const Triple &TT) {
   return "e-m:e-p:32:32-i64:64-n32-S128";
 }
 
-static std::string computeM68kDataLayout(const Triple &TT) {
+static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
   std::string Ret = "";
   // M68k is Big Endian
   Ret += "E";
@@ -130,15 +130,32 @@ static std::string computeM68kDataLayout(const Triple &TT) {
   // FIXME how to wire it with the used object format?
   Ret += "-m:e";
 
+  // There are two m68k alignment ABIs, and they disagree about 32-bit scalars.
+  //
+  //   "gnu"       (default) -- what GCC emits without -malign-int: 32-bit
+  //                            scalars are aligned to 16 bits.  This is a
+  //                            hangover from the original 68000's 16-bit
+  //                            external data bus, and it is what Linux/m68k
+  //                            and its userspace are built with today.
+  //   "align-int"           -- natural alignment: 32-bit scalars are aligned
+  //                            to 32 bits.  This is what the System V ABI
+  //                            m68k supplement specifies, and what GCC's
+  //                            -malign-int selects.
+  //
+  // Only the ABI alignments move.  The preferred alignments were already 32,
+  // and the stack ("S16") and aggregate ("a:0:16") alignments are deliberately
+  // left alone in both modes: they are part of the calling convention, so
+  // changing them would break linking against a libgcc/libc built the other
+  // way, which is exactly what selecting an ABI is supposed to let you avoid.
+  bool AlignInt = ABIName == "align-int";
+
   // M68k pointers are always 32 bit wide even for 16-bit CPUs.
-  // The ABI only specifies 16-bit alignment.
-  // On at least the 68020+ with a 32-bit bus, there is a performance benefit
-  // to having 32-bit alignment.
-  Ret += "-p:32:16:32";
+  Ret += AlignInt ? "-p:32:32:32" : "-p:32:16:32";
 
   // Bytes do not require special alignment, words are word aligned and
   // long words are word aligned at minimum.
-  Ret += "-i8:8:8-i16:16:16-i32:16:32";
+  Ret += "-i8:8:8-i16:16:16";
+  Ret += AlignInt ? "-i32:32:32" : "-i32:16:32";
 
   // FIXME no floats at the moment
 
@@ -590,7 +607,7 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
   case Triple::loongarch64:
     return computeLoongArchDataLayout(*this);
   case Triple::m68k:
-    return computeM68kDataLayout(*this);
+    return computeM68kDataLayout(*this, ABIName);
   case Triple::mips:
   case Triple::mipsel:
   case Triple::mips64:
