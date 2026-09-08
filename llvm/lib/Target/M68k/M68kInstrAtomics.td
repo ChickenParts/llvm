@@ -33,6 +33,15 @@ foreach size = [8, 16, 32] in {
   def : Pat<(!cast<SDPatternOperator>("atomic_store_"#size) !cast<MxRegOp>("MxDRD"#size):$val, MxCP_ARID:$ptr),
             (!cast<MxInst>("MOV"#size#"pd") !cast<MxMemOp>("MxARID"#size):$ptr,
                                             !cast<MxRegOp>("MxDRD"#size):$val)>;
+
+  // No atomic_store patterns for the PC-relative modes (d16,PC)/(d8,PC,Xn).
+  // A MOVE destination must be a memory ALTERABLE effective address and the PC
+  // is not a writable base, so MOV<n>qd / MOV<n>kd cannot exist -- GNU as
+  // rejects `move.l %d0, (sym,%pc)` with "operands mismatch".  The atomic_load
+  // patterns above keep both modes, which is correct: PC-relative is a fine
+  // source.  requiresAlterableAddress() in M68kISelDAGToDAG.cpp stops ISel
+  // folding a store address PC-relative, so these still select -- through an
+  // address register.
 }
 
 let Predicates = [AtLeastM68020] in {
