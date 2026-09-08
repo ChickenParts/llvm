@@ -206,6 +206,10 @@ X86Subtarget::classifyGlobalFunctionReference(const GlobalValue *GV) const {
 unsigned char
 X86Subtarget::classifyGlobalFunctionReference(const GlobalValue *GV,
                                               const Module &M) const {
+  // Static IA-16 links resolve near calls directly and far calls through their
+  // offset/segment relocation chain. Neither uses a flat ELF PLT entry.
+  if (isIA16() && TM.getRelocationModel() == Reloc::Static)
+    return X86II::MO_NO_FLAG;
   if (TM.shouldAssumeDSOLocal(GV))
     return X86II::MO_NO_FLAG;
 

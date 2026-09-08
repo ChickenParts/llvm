@@ -12,6 +12,7 @@
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCContext.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCFixup.h"
@@ -33,6 +34,18 @@ class X86ELFObjectWriter : public MCELFObjectTargetWriter {
 public:
   X86ELFObjectWriter(bool IsELF64, uint8_t OSABI, uint16_t EMachine);
   ~X86ELFObjectWriter() override = default;
+
+  void sortRelocs(std::vector<ELFRelocationEntry> &Relocs) override {
+    if (!IsIA16)
+      return;
+    // Explicit .reloc directives are collected separately from instruction
+    // fixups. Keep GNU subtraction chains adjacent to their same-offset base
+    // relocation, preserving order within a chain.
+    llvm::stable_sort(Relocs, [](const ELFRelocationEntry &A,
+                                const ELFRelocationEntry &B) {
+      return A.Offset < B.Offset;
+    });
+  }
 
 protected:
   unsigned getRelocType(const MCFixup &, const MCValue &,

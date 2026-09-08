@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -target-abi=small -o - %s | FileCheck %s
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -target-abi=small -o - %s | FileCheck %s --implicit-check-not=@PLT
 ; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -target-abi=small -filetype=obj -o %t.o %s
 ; RUN: llvm-readobj --relocations %t.o | FileCheck %s --check-prefix=RELOC
 ;

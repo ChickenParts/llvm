@@ -3963,6 +3963,11 @@ bool X86AsmParser::processInstruction(MCInst &Inst, const OperandVector &Ops) {
 bool X86AsmParser::validateInstruction(MCInst &Inst, const OperandVector &Ops) {
   using namespace X86;
   const MCRegisterInfo *MRI = getContext().getRegisterInfo();
+  // MatchInstruction initially selects the immediate-count form for "$1".
+  // Canonicalize before checking the 16-bit ISA floor, including memory forms
+  // whose other immediate operands describe displacement and addressing scale.
+  if (is16BitMode())
+    X86::optimizeShiftRotateWithImmediateOne(Inst);
   unsigned Opcode = Inst.getOpcode();
   uint64_t TSFlags = MII.get(Opcode).TSFlags;
 

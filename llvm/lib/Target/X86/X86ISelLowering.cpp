@@ -208,15 +208,6 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   setTruncStoreAction(MVT::i32, MVT::i8 , Expand);
   setTruncStoreAction(MVT::i16, MVT::i8,  Expand);
 
-  // In 16-bit mode, inline memcpy/memset/memmove aggressively.
-  // Cross-address-space memcpy (far→near or near→far) must be inlined
-  // because the libcall path can't handle i32 far pointers.
-  if (Subtarget.is16Bit()) {
-    MaxStoresPerMemset = 16;
-    MaxStoresPerMemcpy = 16;
-    MaxStoresPerMemmove = 16;
-  }
-
   setTruncStoreAction(MVT::f64, MVT::f32, Expand);
 
   // SETOEQ and SETUNE require checking two conditions.
@@ -405,6 +396,12 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     setOperationAction(ISD::SREM, VT, Expand);
     setOperationAction(ISD::UREM, VT, Expand);
   }
+
+  // Before 386, word multiply only has an implicit DX:AX result (apart from
+  // the 186 immediate form). Expand a plain low-word product through the
+  // legal two-result multiply instead of selecting two-operand IMUL.
+  if (Subtarget.is16Bit() && !Subtarget.hasISA386())
+    setOperationAction(ISD::MUL, MVT::i16, Expand);
 
   setOperationAction(ISD::BR_JT            , MVT::Other, Expand);
   setOperationAction(ISD::BRCOND           , MVT::Other, Custom);
@@ -2699,6 +2696,10 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   for (auto VT : { MVT::i8, MVT::i16, MVT::i32, MVT::i64 }) {
     if (VT == MVT::i64 && !Subtarget.is64Bit())
       continue;
+    // IA-16 also splits i32 into legal i16 parts. The custom overflow
+    // lowering below has no ReplaceNodeResults path for an illegal width.
+    if (VT == MVT::i32 && Subtarget.is16Bit())
+      continue;
     // Add/Sub/Mul with overflow operations are custom lowered.
     setOperationAction(ISD::SADDO, VT, Custom);
     setOperationAction(ISD::UADDO, VT, Custom);
@@ -2856,6 +2857,16 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   MaxStoresPerMemcpyOptSize = 4;
   MaxStoresPerMemmove = 8; // For @llvm.memmove -> sequence of stores
   MaxStoresPerMemmoveOptSize = 4;
+
+  // Keep small IA-16 aggregate operations inline using legal byte/word
+  // accesses, including when optimizing for size. Set these after the generic
+  // defaults so the 16-bit limits are not overwritten. Segmented operations
+  // are expanded separately before SelectionDAG legalization.
+  if (Subtarget.is16Bit()) {
+    MaxStoresPerMemset = MaxStoresPerMemsetOptSize = 16;
+    MaxStoresPerMemcpy = MaxStoresPerMemcpyOptSize = 16;
+    MaxStoresPerMemmove = MaxStoresPerMemmoveOptSize = 16;
+  }
 
   // TODO: These control memcmp expansion in CGP and could be raised higher, but
   // that needs to benchmarked and balanced with the potential use of vector
@@ -35957,8 +35968,13 @@ bool X86TargetLowering::isLegalAddressingMode(const DataLayout &DL,
   // byte. Far/huge/code pointers are lowered to explicit segment operations
   // before instruction selection and must never be folded as a flat address.
   if (Subtarget.is16Bit()) {
-    if (AS == 3 || AS == 4 || AS == 6)
-      return false;
+    if (AS == 3 || AS == 4 || AS == 6) {
+      // The complete segmented pointer can be materialized as an opaque base.
+      // CodeGenPrepare requires this fallback even when no address arithmetic
+      // may be folded; rejecting it makes AddressingModeMatcher fail outright.
+      return AM.HasBaseReg && !AM.BaseGV && !AM.BaseOffs && !AM.Scale &&
+             !AM.ScalableOffset;
+    }
     if (AM.Scale != 0 && AM.Scale != 1)
       return false;
     if (AM.BaseOffs < -static_cast<int64_t>(UINT16_MAX) ||

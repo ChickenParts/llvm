@@ -264,6 +264,12 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
     SelectionDAG &DAG, const SDLoc &dl, SDValue Chain, SDValue Dst, SDValue Val,
     SDValue Size, Align Alignment, bool isVolatile, bool AlwaysInline,
     MachinePointerInfo DstPtrInfo) const {
+  // The REP lowering below uses 32/64-bit index registers and assumes the
+  // default flat segments. IA-16 needs legal-width accesses and cannot assume
+  // that ES addresses the destination segment.
+  if (DAG.getMachineFunction().getSubtarget<X86Subtarget>().is16Bit())
+    return SDValue();
+
   // If to a segment-relative address space, use the default lowering.
   if (DstPtrInfo.getAddrSpace() >= 256)
     return SDValue();
@@ -378,6 +384,12 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
     SelectionDAG &DAG, const SDLoc &dl, SDValue Chain, SDValue Dst, SDValue Src,
     SDValue Size, Align Alignment, bool isVolatile, bool AlwaysInline,
     MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo) const {
+  // Do not copy 16-bit pointer/count values into the 32-bit physical registers
+  // used by emitRepmovs. Generic lowering preserves the access address spaces
+  // and uses legal scalar types instead.
+  if (DAG.getMachineFunction().getSubtarget<X86Subtarget>().is16Bit())
+    return SDValue();
+
   // If to a segment-relative address space, use the default lowering.
   if (DstPtrInfo.getAddrSpace() >= 256 || SrcPtrInfo.getAddrSpace() >= 256)
     return SDValue();

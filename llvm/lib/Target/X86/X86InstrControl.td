@@ -78,6 +78,9 @@ let isBranch = 1, isTerminator = 1, Uses = [EFLAGS], SchedRW = [WriteJump],
                         (ins brtarget8:$dst, ccode:$cond),
                         "j${cond}\t$dst",
                         [(X86brcond bb:$dst, timm:$cond, EFLAGS)]>;
+  // Pre-386 near conditional branches are an inverted short branch over a
+  // near JMP. MC relaxation selects this pseudo only when rel8 is too small.
+  def JCC_8086 : PseudoI<(outs), (ins brtarget16:$dst, ccode:$cond), []>;
   let hasSideEffects = 0 in {
     def JCC_2 : Ii16PCRel<0x80, AddCCFrm, (outs),
                           (ins brtarget16:$dst, ccode:$cond),
