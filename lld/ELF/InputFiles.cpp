@@ -2226,7 +2226,11 @@ void OMFFile::parse() {
     if (!targetSym)
       continue;
 
-    // Map OMF location type to ELF relocation type.
+    // Map OMF location types into the active GNU IA-16 relocation namespace.
+    // IA-16 ELF uses EM_386, so the old private R_IA16_* numbers collide with
+    // ordinary i386 relocations (for example, R_IA16_16 == R_386_32 and
+    // R_IA16_SEG16 == R_386_PC32). Never place private relocation numbers in
+    // the synthetic ELF sections produced from OMF input.
     // Note: NASM's OMF output uses M=0 for CALL/JMP fixups (which need
     // PC-relative resolution) and M=1 for data references. This is the
     // opposite of the naive interpretation. We detect CALL (E8) and JMP (E9)
@@ -2255,12 +2259,12 @@ void OMFFile::parse() {
 
     switch (fix.locationType) {
     case 0: // lobyte (8-bit)
-      relocType = fix.isSelfRelative ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
+      relocType = fix.isSelfRelative ? ELF::R_386_PC8 : ELF::R_386_8;
       relocExpr = fix.isSelfRelative ? R_PC : R_ABS;
       break;
     case 1: { // offset (16-bit)
       bool pcRel = fix.isSelfRelative || isCallOrJmp;
-      relocType = pcRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+      relocType = pcRel ? ELF::R_386_PC16 : ELF::R_386_16;
       relocExpr = pcRel ? R_PC : R_ABS;
       // For PC-relative, LLD computes S+A-P but x86 CALL/JMP need S+A-(P+2).
       // Adjust addend by -2 for the instruction size.
@@ -2269,16 +2273,16 @@ void OMFFile::parse() {
       break;
     }
     case 2: // base/segment (16-bit segment selector)
-      relocType = ELF::R_IA16_SEG16;
+      relocType = ELF::R_386_SEG16;
       relocExpr = R_ABS;
       break;
     case 3: // pointer (32-bit seg:off far pointer)
       // Emit offset reloc at current position, segment reloc at +2.
       sec->addReloc({fix.isSelfRelative ? R_PC : R_ABS,
-                     fix.isSelfRelative ? (uint32_t)ELF::R_IA16_PC16
-                                        : (uint32_t)ELF::R_IA16_16,
+                     fix.isSelfRelative ? (uint32_t)ELF::R_386_PC16
+                                        : (uint32_t)ELF::R_386_16,
                      offset, addend, targetSym});
-      sec->addReloc({R_ABS, (uint32_t)ELF::R_IA16_SEG16,
+      sec->addReloc({R_ABS, (uint32_t)ELF::R_386_SEG16,
                      offset + 2, 0, targetSym});
       continue; // already added both relocs
     case 4: // hibyte (8-bit, high byte of 16-bit value)
