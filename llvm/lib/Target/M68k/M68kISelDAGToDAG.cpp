@@ -808,18 +808,43 @@ bool M68kDAGToDAGISel::SelectARIPD(SDNode *Parent, SDValue N, SDValue &Base) {
 }
 
 /// Return true when \p Parent may only reference memory through a *memory
-/// alterable* effective address.  The 68020 CAS instruction is such a case:
-/// its memory operand must be (An), (d16,An), (d8,An,Xn) or (xxx).W/(xxx).L,
-/// and never one of the PC-relative modes.  Folding a symbol reference into a
-/// %PC displacement for one of these would produce an address mode that every
-/// non-PC selector below has to reject, so we tell the matcher to leave the
-/// symbol alone and let it land in an address register instead.
+/// alterable* effective address -- that is, when it WRITES the memory it names.
+/// The alterable modes are (An), (An)+, -(An), (d16,An), (d8,An,Xn), (xxx).W
+/// and (xxx).L; the PC-relative modes (d16,PC) and (d8,PC,Xn) are not among
+/// them, because the PC is not a writable base.
+///
+/// This covers every store, not just CAS.  A MOVE to memory has exactly the
+/// same restriction: `move.l %d0, (sym,%pc)` is rejected by GNU as with
+/// "operands mismatch", and MOVE's destination EA field has no encoding for a
+/// PC-relative mode at all.
+///
+/// Folding a symbol into a %PC displacement for one of these produces an
+/// address mode that is either illegal (MOVE, which had a destination operand
+/// class that wrongly accepted it) or unmatchable (CAS, whose selectors all
+/// reject a PC-relative base and so failed outright).  Refusing the fold makes
+/// the symbol land in an address register instead, which is always legal.
+///
+/// Loads are deliberately absent: PC-relative is a perfectly good *source*, and
+/// pessimising ordinary reads to fix stores would be a large silent cost.
 static bool requiresAlterableAddress(const SDNode *Parent) {
   if (!Parent)
     return false;
   switch (Parent->getOpcode()) {
   case ISD::ATOMIC_CMP_SWAP:
   case ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS:
+  case ISD::ATOMIC_SWAP:
+  case ISD::ATOMIC_LOAD_ADD:
+  case ISD::ATOMIC_LOAD_SUB:
+  case ISD::ATOMIC_LOAD_AND:
+  case ISD::ATOMIC_LOAD_OR:
+  case ISD::ATOMIC_LOAD_XOR:
+  case ISD::ATOMIC_LOAD_NAND:
+  case ISD::ATOMIC_LOAD_MIN:
+  case ISD::ATOMIC_LOAD_MAX:
+  case ISD::ATOMIC_LOAD_UMIN:
+  case ISD::ATOMIC_LOAD_UMAX:
+  case ISD::ATOMIC_STORE:
+  case ISD::STORE:
     return true;
   default:
     return false;
@@ -1015,6 +1040,14 @@ bool M68kDAGToDAGISel::SelectAL(SDNode *Parent, SDValue N, SDValue &Sym) {
 
 bool M68kDAGToDAGISel::SelectPCD(SDNode *Parent, SDValue N, SDValue &Disp) {
   LLVM_DEBUG(dbgs() << "Selecting AddrType::PCD: ");
+  // A PC-relative mode is not memory alterable, so it cannot be the
+  // destination of a write.  Without this the matcher happily selects
+  // `move.l %d0, (sym,%pc)`, which GNU as rejects with "operands mismatch"
+  // and which MOVE has no destination encoding for.
+  if (requiresAlterableAddress(Parent)) {
+    LLVM_DEBUG(dbgs() << "REJECT: consumer needs an alterable address\n");
+    return false;
+  }
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::PCD);
 
   if (!matchAddress(N, AM))
@@ -1043,6 +1076,14 @@ bool M68kDAGToDAGISel::SelectPCD(SDNode *Parent, SDValue N, SDValue &Disp) {
 
 bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
                                  SDValue &Index) {
+  // A PC-relative mode is not memory alterable, so it cannot be the
+  // destination of a write.  Without this the matcher happily selects
+  // `move.l %d0, (sym,%pc)`, which GNU as rejects with "operands mismatch"
+  // and which MOVE has no destination encoding for.
+  if (requiresAlterableAddress(Parent)) {
+    LLVM_DEBUG(dbgs() << "REJECT: consumer needs an alterable address\n");
+    return false;
+  }
   LLVM_DEBUG(dbgs() << "Selecting AddrType::PCI: ");
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::PCI);
 
