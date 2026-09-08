@@ -1059,6 +1059,22 @@ static OutputDesc *addInputSec(Ctx &ctx,
 void LinkerScript::addOrphanSections() {
   StringMap<TinyPtrVector<OutputSection *>> map;
   SmallVector<OutputDesc *, 0> v;
+  DenseMap<std::pair<InputFile *, StringRef>, InputSectionBase *> ia16CodeSections;
+  SmallVector<std::pair<InputSectionBase *, InputSectionBase *>, 0>
+      ia16CodeCompanions;
+  if (ctx.arg.isIA16 && !ctx.arg.relocatable)
+    for (InputSectionBase *s : ctx.inputSections) {
+      if (!s->isLive() || s->type != SHT_PROGBITS ||
+          (s->flags & (SHF_ALLOC | SHF_EXECINSTR)) !=
+              (SHF_ALLOC | SHF_EXECINSTR) ||
+          s->name.ends_with("!") || s->name.ends_with("&"))
+        continue;
+      StringRef name = s->name;
+      name.consume_back("$");
+      auto [it, inserted] = ia16CodeSections.try_emplace({s->file, name}, s);
+      if (!inserted)
+        it->second = nullptr; // Do not guess between same-name COMDAT sections.
+    }
 
   auto add = [&](InputSectionBase *s, StringRef name = {}) {
     if (s->isLive() && !s->parent) {
@@ -1117,8 +1133,21 @@ void LinkerScript::addOrphanSections() {
             add(p);
         }
     }
-
-    add(isec, names[i]);
+    // GNU SEGELF code companions contain value-zero segment-base symbols.
+    // An orphan companion must precede all code in its output section, rather
+    // than becoming an independent section at the end of the code segment.
+    // Defer until ordinary input sections have their final output parents.
+    InputSectionBase *ia16Base = nullptr;
+    if (!isec->parent && isec->getSize() == 0 &&
+        isec->type == SHT_PROGBITS &&
+        (isec->flags & (SHF_ALLOC | SHF_EXECINSTR)) ==
+            (SHF_ALLOC | SHF_EXECINSTR) &&
+        (isec->name.ends_with("!") || isec->name.ends_with("&")))
+      ia16Base = ia16CodeSections.lookup({isec->file, isec->name.drop_back()});
+    if (ia16Base)
+      ia16CodeCompanions.emplace_back(isec, ia16Base);
+    else
+      add(isec, names[i]);
     if (LLVM_UNLIKELY(relocatable))
       for (InputSectionBase *depSec : isec->dependentSections)
         if (depSec->flags & SHF_LINK_ORDER)
@@ -1126,6 +1155,19 @@ void LinkerScript::addOrphanSections() {
   }
   // Keep just InputSection.
   ctx.inputSections.resize(n);
+
+  for (auto [companion, base] : ia16CodeCompanions) {
+    OutputSection *osec = base->getOutputSection();
+    if (!osec) {
+      add(companion);
+      continue;
+    }
+    orphanSections.push_back(companion);
+    auto *isd = make<InputSectionDescription>("");
+    isd->sectionBases.push_back(companion);
+    companion->parent = osec;
+    osec->commands.insert(osec->commands.begin(), isd);
+  }
 
   // If no SECTIONS command was given, we should insert sections commands
   // before others, so that we can handle scripts which refers them,
