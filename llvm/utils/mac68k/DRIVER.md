@@ -18,7 +18,7 @@ mac68k-clang -S hello.c -o hello.s
 
 The driver supplies these ABI defaults:
 
-- `m68k-unknown-elf`, `M68000`, and the small code model;
+- `m68k-apple-classic-elf`, `M68000`, and the small code model;
 - freestanding, static, non-PIC code with builtins disabled;
 - function/data sections and LLD garbage collection;
 - A4 reserved for the runtime image base and A5 reserved for the Macintosh
@@ -53,3 +53,7 @@ MAC68K_RUNTIME_DIR
 ```
 
 `ld.lld` must be discoverable beside the selected Clang or through `PATH`.
+The wrapper compiles each source with Clang, then invokes LLD directly with
+`-m m68kelf`; it does not depend on the host GCC linker driver. Object and archive
+inputs retain their order, including `-L`, `-l`, `-Wl,` and `-Xlinker` arguments.
+Response files are diagnosed as unsupported.

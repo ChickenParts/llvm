@@ -5,7 +5,7 @@
  * intermediate. llvm-mac68k-pack prepends a runtime header, records every
  * internal R_68K_32 relocation, and serializes the image as CODE 0/CODE 1.
  */
-OUTPUT_FORMAT("elf32-m68k")
+/* Output target selected by ld.lld -m m68kelf. */
 OUTPUT_ARCH(m68k)
 ENTRY(_start)
 

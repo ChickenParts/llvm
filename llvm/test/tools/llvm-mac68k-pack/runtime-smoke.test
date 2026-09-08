@@ -1,0 +1,28 @@
+# REQUIRES: clang, m68k-registered-target
+# RUN: env MAC68K_CLANG=%clang SOURCE_DATE_EPOCH=0 %python %S/../../../utils/mac68k/mac68k-clang %S/../../../utils/mac68k/examples/runtime.c --mac68k-name Runtime --mac68k-emit-elf %t.elf -o %t.bin > %t.log 2>&1
+# RUN: FileCheck %s --check-prefix=PACK < %t.log
+# RUN: llvm-readobj --relocations --symbols %t.elf | FileCheck %s --check-prefix=ELF
+# RUN: env MAC68K_CLANG=%clang SOURCE_DATE_EPOCH=0 %python %S/../../../utils/mac68k/mac68k-clang %S/../../../utils/mac68k/examples/runtime.c --mac68k-name Runtime -o %t.repeat.bin
+# RUN: cmp %t.bin %t.repeat.bin
+# RUN: env MAC68K_CLANG=%clang %python %S/../../../utils/mac68k/mac68k-clang -c %S/../../../utils/mac68k/examples/cxx-lifetime.cpp -o %t.cxx.o
+# RUN: llvm-ar rc %t.a %t.cxx.o
+# RUN: env MAC68K_CLANG=%clang SOURCE_DATE_EPOCH=0 %python %S/../../../utils/mac68k/mac68k-clang -Wl,--whole-archive %t.a -Wl,--no-whole-archive --mac68k-emit-elf %t.cxx.elf -o %t.cxx.bin
+# RUN: llvm-nm --undefined-only %t.cxx.elf | count 0
+# RUN: llvm-nm %t.cxx.elf | FileCheck %s --check-prefix=CXX
+# RUN: split-file %s %t.dir
+# RUN: not env MAC68K_CLANG=%clang %python %S/../../../utils/mac68k/mac68k-clang %t.dir/undefined.c -o %t.bad.bin 2>&1 | FileCheck %s --check-prefix=UNDEFINED
+
+# PACK: {{[1-9][0-9]*}} load-time rebases
+# ELF: R_68K_32
+# ELF-DAG: __udivsi3
+# ELF-DAG: memset
+# CXX-DAG: __cxa_atexit
+# CXX-DAG: __cxa_finalize
+# CXX-DAG: __cxa_guard_acquire
+# CXX-DAG: __cxa_guard_release
+# CXX-DAG: __dso_handle
+# UNDEFINED: undefined symbol: missing_runtime_symbol
+
+#--- undefined.c
+extern void missing_runtime_symbol(void);
+int main(void) { missing_runtime_symbol(); return 0; }

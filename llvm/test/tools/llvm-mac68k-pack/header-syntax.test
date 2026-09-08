@@ -1,5 +1,6 @@
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
+// REQUIRES: clang
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c %s
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding -nostdinc -isystem %S/../../../utils/mac68k/include -fsyntax-only -x c++ %s
 
 #include <MacTraps.h>
 

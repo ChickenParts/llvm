@@ -105,31 +105,58 @@ def _is_compile_only(args: Sequence[str]) -> bool:
     return any(arg in {"-c", "-S", "-E", "-fsyntax-only", "-emit-llvm"} for arg in args)
 
 
-def _replace_output(args: Sequence[str], output: pathlib.Path) -> list[str]:
-    result: list[str] = []
+def _link_inputs(args: Sequence[str]) -> tuple[list[str], list[tuple[str, str]]]:
+    """Separate compiler options from ordered sources, objects and linker options."""
+    compile_args: list[str] = []
+    inputs: list[tuple[str, str]] = []
+    # These separate operands must not be mistaken for input filenames. Joined
+    # forms (-Ipath, --sysroot=path, -std=c11, etc.) pass through unchanged.
+    compile_operands = {
+        "-I", "-isystem", "-iquote", "-idirafter", "-include", "-imacros",
+        "-D", "-U", "-Xclang", "-target", "--target", "-isysroot", "--sysroot",
+        "-B", "-MF", "-MT", "-MQ", "-Xassembler", "-mllvm",
+    }
+    language: str | None = None
     index = 0
-    replaced = False
     while index < len(args):
         arg = args[index]
-        if arg == "-o":
+        if arg in {"-o", "-x", "-Xlinker", "-L", "-l"} | compile_operands:
             if index + 1 == len(args):
-                raise DriverError("-o requires an argument")
-            if not replaced:
-                result.extend(("-o", str(output)))
-                replaced = True
+                raise DriverError(f"{arg} requires an argument")
+            value = args[index + 1]
             index += 2
+            if arg == "-o":
+                continue
+            if arg == "-x":
+                language = None if value == "none" else value
+            elif arg == "-Xlinker":
+                inputs.append(("link", value))
+            elif arg in {"-L", "-l"}:
+                inputs.extend((("link", arg), ("link", value)))
+            else:
+                compile_args.extend((arg, value))
             continue
-        if arg.startswith("-o") and len(arg) > 2:
-            if not replaced:
-                result.extend(("-o", str(output)))
-                replaced = True
-            index += 1
-            continue
-        result.append(arg)
         index += 1
-    if not replaced:
-        result.extend(("-o", str(output)))
-    return result
+        if arg.startswith("-o"):
+            continue
+        if arg.startswith("-Wl,"):
+            inputs.extend(("link", value) for value in arg[4:].split(","))
+        elif arg.startswith(("-L", "-l")) or arg in {"-static", "-s", "-r"}:
+            inputs.append(("link", arg))
+        elif arg in {"-nostdlib", "-nodefaultlibs", "-nostartfiles"} or arg.startswith("-fuse-ld="):
+            # This freestanding driver always supplies its own runtime and LLD.
+            continue
+        elif arg.startswith("@"):
+            raise DriverError("response files are not supported by the Mac runtime linker")
+        elif arg.startswith("-") and arg != "-":
+            compile_args.append(arg)
+        elif language is None and pathlib.Path(arg).suffix.lower() in {".o", ".obj", ".a", ".bc"}:
+            inputs.append(("link", arg))
+        else:
+            inputs.append(("source:" + (language or ""), arg))
+    if not inputs:
+        raise DriverError("no input files")
+    return compile_args, inputs
 
 
 def _run(command: Sequence[str], *, echo: bool) -> None:
@@ -206,21 +233,40 @@ def main(argv: Sequence[str] | None = None) -> int:
             ],
             echo=options.mac68k_print_commands,
         )
-        link_args = _replace_output(user_args, elf_path)
-        link_command = [
-            *common,
-            "-nostdlib",
-            "-fuse-ld=lld",
-            str(runtime / "crt0.s"),
-            str(runtime / "runtime.s"),
-            str(cxxabi_object),
-            *link_args,
-            "-Wl,--emit-relocs",
-            "-Wl,--gc-sections",
-            "-Wl,--no-warn-rwx-segments",
-            f"-Wl,-T,{runtime / 'mac68k.ld'}",
-        ]
-        _run(link_command, echo=options.mac68k_print_commands)
+        # The classic triple has no native linker toolchain yet: asking Clang
+        # to link falls back to host GCC. Compile sources with Clang, then use
+        # the companion LLD directly, retaining input/archive/link-option order.
+        compiler_args, inputs = _link_inputs(user_args)
+        runtime_objects = []
+        for index, source in enumerate((runtime / "crt0.s", runtime / "runtime.s")):
+            object_path = temporary_path / f"runtime-{index}.o"
+            _run(
+                [clang, f"--target={TARGET_TRIPLE}", "-mcpu=M68000", "-c",
+                 str(source), "-o", str(object_path)],
+                echo=options.mac68k_print_commands,
+            )
+            runtime_objects.append(str(object_path))
+        linked_inputs = []
+        for index, (kind, value) in enumerate(inputs):
+            if kind == "link":
+                linked_inputs.append(value)
+                continue
+            object_path = temporary_path / f"input-{index}.o"
+            language = kind.removeprefix("source:")
+            language_args = ["-x", language] if language else []
+            _run(
+                [*common, *compiler_args, *language_args, "-c", value,
+                 "-o", str(object_path)],
+                echo=options.mac68k_print_commands,
+            )
+            linked_inputs.append(str(object_path))
+        linker = _tool("ld.lld", pathlib.Path(clang).resolve().parent)
+        _run(
+            [linker, "-m", "m68kelf", "--emit-relocs", "--gc-sections",
+             "-T", str(runtime / "mac68k.ld"), "-o", str(elf_path),
+             *runtime_objects, str(cxxabi_object), *linked_inputs],
+            echo=options.mac68k_print_commands,
+        )
 
         if options.mac68k_emit_elf:
             elf_copy = pathlib.Path(options.mac68k_emit_elf)
