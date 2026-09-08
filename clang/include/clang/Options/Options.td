@@ -6977,6 +6977,17 @@ def m68060 : Flag<["-"], "m68060">, Group<m_m68k_Features_Group>;
 
 def m68881 : Flag<["-"], "m68881">, Group<m_m68k_Features_Group>;
 
+// GCC-compatible spelling for selecting the m68k alignment ABI.  Without it,
+// 32-bit scalars are aligned to 16 bits (GCC's default, and what Linux/m68k
+// userspace is built with); with it they are aligned naturally, as the System
+// V m68k supplement specifies.  These map onto the "gnu" and "align-int" ABI
+// names that M68kTargetInfo::setABI() accepts.
+def malign_int : Flag<["-"], "malign-int">, Group<m_m68k_Features_Group>,
+  HelpText<"Align 32-bit scalars to 32 bits on m68k (System V ABI) rather than "
+           "GCC's default 16 bits">;
+def mno_align_int : Flag<["-"], "mno-align-int">, Group<m_m68k_Features_Group>,
+  HelpText<"Align 32-bit scalars to 16 bits on m68k (GCC default)">;
+
 foreach i = {0-6} in
   def ffixed_a#i : Flag<["-"], "ffixed-a"#i>, Group<m_m68k_Features_Group>,
     HelpText<"Reserve the a"#i#" register (M68k only)">;

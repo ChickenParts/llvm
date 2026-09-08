@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+from llvm_mac68k_pack import main
+
+raise SystemExit(main())

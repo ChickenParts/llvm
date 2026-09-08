@@ -123,6 +123,12 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     setOperationAction(ISD::USUBO, VT, Custom);
   }
 
+  // The M68k backend previously provided no lowering for these at all, so
+  // ISel recursed on the unhandled node until the stack died -- any use of
+  // __builtin_return_address or __builtin_frame_address crashed clang.
+  setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
+  setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
+
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Custom);
 
@@ -1378,6 +1384,61 @@ bool M68kTargetLowering::IsEligibleForTailCallOptimization(
 // Custom Lower
 //===----------------------------------------------------------------------===//
 
+/// The m68k frame is built by `link %a6, #-N`, which pushes the caller's frame
+/// pointer and then points %a6 at it.  So relative to the frame pointer:
+///
+///     [%a6 + 0] = caller's frame pointer   (the next link in the chain)
+///     [%a6 + 4] = return address
+///
+/// Walking `Depth` links therefore means loading through [%a6] that many times,
+/// and the return address of a frame is one pointer above its frame pointer.
+SDValue M68kTargetLowering::LowerFRAMEADDR(SDValue Op, SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+
+  // Taking the frame address forces a real frame pointer: M68kFrameLowering's
+  // hasFPImpl() keys on exactly this flag, and the chain walk below is only
+  // meaningful if %a6 actually holds a frame pointer.
+  MFI.setFrameAddressIsTaken(true);
+
+  EVT VT = Op.getValueType();
+  SDLoc DL(Op);
+  unsigned Depth = Op.getConstantOperandVal(0);
+
+  const M68kRegisterInfo *RI = Subtarget.getRegisterInfo();
+  Register FrameReg = RI->getFrameRegister(MF);
+  SDValue FrameAddr = DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
+
+  while (Depth--)
+    FrameAddr = DAG.getLoad(VT, DL, DAG.getEntryNode(), FrameAddr,
+                            MachinePointerInfo());
+
+  return FrameAddr;
+}
+
+SDValue M68kTargetLowering::LowerRETURNADDR(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MFI.setReturnAddressIsTaken(true);
+
+  // The depth operand is constrained to be a constant by the LangRef and
+  // enforced by the verifier, so LowerFRAMEADDR's getConstantOperandVal below
+  // is safe without a further check here.
+  EVT VT = Op.getValueType();
+  SDLoc DL(Op);
+
+  // Reached through the frame pointer chain, so the frame pointer must exist
+  // even at depth 0.  LowerFRAMEADDR sets that flag and reads the same depth
+  // operand we were given.
+  SDValue FrameAddr = LowerFRAMEADDR(Op, DAG);
+  SDValue Offset = DAG.getConstant(4, DL, VT);
+
+  return DAG.getLoad(VT, DL, DAG.getEntryNode(),
+                     DAG.getNode(ISD::ADD, DL, VT, FrameAddr, Offset),
+                     MachinePointerInfo());
+}
+
 SDValue M68kTargetLowering::LowerOperation(SDValue Op,
                                            SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
@@ -1417,6 +1478,10 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
     return LowerVASTART(Op, DAG);
   case ISD::DYNAMIC_STACKALLOC:
     return LowerDYNAMIC_STACKALLOC(Op, DAG);
+  case ISD::RETURNADDR:
+    return LowerRETURNADDR(Op, DAG);
+  case ISD::FRAMEADDR:
+    return LowerFRAMEADDR(Op, DAG);
   case ISD::SHL_PARTS:
     return LowerShiftLeftParts(Op, DAG);
   case ISD::SRA_PARTS:

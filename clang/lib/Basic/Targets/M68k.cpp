@@ -24,15 +24,57 @@
 namespace clang {
 namespace targets {
 
+static bool isClassicMacTarget(const llvm::Triple &Triple) {
+  // Classic Macintosh applications are serialized as CODE resources rather
+  // than Mach-O. Keep ELF as the inspectable compiler/linker representation
+  // and use an otherwise-unclaimed OS spelling to avoid Darwin toolchain
+  // semantics: m68k-apple-classic-elf.
+  return Triple.getVendor() == llvm::Triple::Apple &&
+         Triple.getOS() == llvm::Triple::UnknownOS &&
+         Triple.getOSName() == "classic" && Triple.isOSBinFormatELF();
+}
+
 M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
                                const TargetOptions &Opts)
     : TargetInfo(Triple), TargetOpts(Opts) {
-  resetDataLayout();
-
   SizeType = UnsignedInt;
   PtrDiffType = SignedInt;
   IntPtrType = SignedInt;
-  IntAlign = LongAlign = PointerAlign = 16;
+
+  // Sets IntAlign/LongAlign/PointerAlign and the data layout together.  The
+  // driver may still call setABI() afterwards, which re-runs this.
+  setAlignmentsForABI();
+
+  if (isClassicMacTarget(Triple)) {
+    // The classic runtime has no thread-local storage, but does use the
+    // historical Macintosh record-layout pragma exposed by Universal Headers.
+    TLSSupported = false;
+    HasAlignMac68kSupport = true;
+  }
+}
+
+void M68kTargetInfo::setAlignmentsForABI() {
+  // "gnu" is the historical m68k alignment: 32-bit scalars sit on 16-bit
+  // boundaries, which is what the original 68000's 16-bit data bus wanted and
+  // what Linux/m68k userspace is built with.  "align-int" is the System V
+  // m68k supplement's natural alignment, reachable in GCC as -malign-int.
+  //
+  // Both halves have to move together: IntAlign/LongAlign/PointerAlign is what
+  // Sema and CodeGen lay records out with, while the data layout string is what
+  // the backend and every LLVM IR consumer sees.  resetDataLayout() feeds
+  // getABI() straight to computeM68kDataLayout(), so they are driven from this
+  // one string rather than being two constants that must be kept in sync.
+  unsigned Align = ABI == "align-int" ? 32 : 16;
+  IntAlign = LongAlign = PointerAlign = Align;
+  resetDataLayout();
+}
+
+bool M68kTargetInfo::setABI(const std::string &Name) {
+  if (Name != "gnu" && Name != "align-int")
+    return false;
+  ABI = Name;
+  setAlignmentsForABI();
+  return true;
 }
 
 bool M68kTargetInfo::setCPU(const std::string &Name) {
@@ -46,16 +88,39 @@ bool M68kTargetInfo::setCPU(const std::string &Name) {
             .Case("M68040", CK_68040)
             .Case("M68060", CK_68060)
             .Default(CK_Unknown);
+
+  // The 68020 introduced CAS/CAS2, so a 4-byte atomic can be lowered inline
+  // from that CPU up.  Without this the frontend keeps MaxAtomicInlineWidth at
+  // 0 and warns "the access size (4 bytes) exceeds the max lock-free size
+  // (0 bytes)" on every atomic -- while the backend goes on to select a native
+  // cas.l anyway.  The two halves already disagreed: getTargetDefines() below
+  // defines __GCC_HAVE_SYNC_COMPARE_AND_SWAP_{1,2,4} under this same CPU test.
+  if (CPU >= CK_68020) {
+    MaxAtomicPromoteWidth = 32;
+    MaxAtomicInlineWidth = 32;
+  }
+
   return CPU != CK_Unknown;
 }
 
 void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
                                       MacroBuilder &Builder) const {
-  using llvm::Twine;
-
   Builder.defineMacro("__m68k__");
 
   DefineStd(Builder, "mc68000", Opts);
+
+  if (isClassicMacTarget(getTriple())) {
+    // Do not define __MACH__: classic Mac OS applications use CODE resources,
+    // not the Darwin/Mach-O ABI. These spellings cover the conventional
+    // Macintosh compiler macro and an explicit, unambiguous modern spelling.
+    Builder.defineMacro("__APPLE__", "1");
+    Builder.defineMacro("macintosh", "1");
+    Builder.defineMacro("__macintosh", "1");
+    Builder.defineMacro("__macintosh__", "1");
+    Builder.defineMacro("__MC68K__", "1");
+    Builder.defineMacro("__MACOS_CLASSIC__", "1");
+    Builder.defineMacro("__CLASSIC_MAC_OS__", "1");
+  }
 
   // For sub-architecture
   switch (CPU) {

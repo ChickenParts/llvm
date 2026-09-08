@@ -80,6 +80,13 @@ struct M68kISelAddressMode {
 
   unsigned char SymbolFlags; // M68kII::MO_*
 
+  /// Set when the consumer of this address can only use a *memory alterable*
+  /// effective address.  PC-relative modes are not alterable, so a symbol
+  /// reference must not be folded into the mode as a %PC displacement; it has
+  /// to be materialised into an address register instead.  See
+  /// requiresAlterableAddress().
+  bool NoPCRel = false;
+
   M68kISelAddressMode(AddrType AT)
       : AM(AT), BaseType(Base::RegBase), Disp(0), BaseFrameIndex(0), IndexReg(),
         Scale(1), GV(nullptr), CP(nullptr), BlockAddr(nullptr), ES(nullptr),
@@ -665,6 +672,12 @@ bool M68kDAGToDAGISel::matchWrapper(SDValue N, M68kISelAddressMode &AM) {
   SDValue N0 = N.getOperand(0);
 
   if (N.getOpcode() == M68kISD::WrapperPC) {
+    // The caller needs an alterable address and %PC-relative modes are not
+    // alterable.  Refuse the fold so that matchAddressRecursively() falls back
+    // to matchAddressBase(), which puts the whole wrapper into the base
+    // register; it is then selected on its own into an LEA32q.
+    if (AM.NoPCRel)
+      return false;
 
     // If cannot match here just restore the old version
     M68kISelAddressMode Backup = AM;
@@ -794,6 +807,50 @@ bool M68kDAGToDAGISel::SelectARIPD(SDNode *Parent, SDValue N, SDValue &Base) {
   return false;
 }
 
+/// Return true when \p Parent may only reference memory through a *memory
+/// alterable* effective address -- that is, when it WRITES the memory it names.
+/// The alterable modes are (An), (An)+, -(An), (d16,An), (d8,An,Xn), (xxx).W
+/// and (xxx).L; the PC-relative modes (d16,PC) and (d8,PC,Xn) are not among
+/// them, because the PC is not a writable base.
+///
+/// This covers every store, not just CAS.  A MOVE to memory has exactly the
+/// same restriction: `move.l %d0, (sym,%pc)` is rejected by GNU as with
+/// "operands mismatch", and MOVE's destination EA field has no encoding for a
+/// PC-relative mode at all.
+///
+/// Folding a symbol into a %PC displacement for one of these produces an
+/// address mode that is either illegal (MOVE, which had a destination operand
+/// class that wrongly accepted it) or unmatchable (CAS, whose selectors all
+/// reject a PC-relative base and so failed outright).  Refusing the fold makes
+/// the symbol land in an address register instead, which is always legal.
+///
+/// Loads are deliberately absent: PC-relative is a perfectly good *source*, and
+/// pessimising ordinary reads to fix stores would be a large silent cost.
+static bool requiresAlterableAddress(const SDNode *Parent) {
+  if (!Parent)
+    return false;
+  switch (Parent->getOpcode()) {
+  case ISD::ATOMIC_CMP_SWAP:
+  case ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS:
+  case ISD::ATOMIC_SWAP:
+  case ISD::ATOMIC_LOAD_ADD:
+  case ISD::ATOMIC_LOAD_SUB:
+  case ISD::ATOMIC_LOAD_AND:
+  case ISD::ATOMIC_LOAD_OR:
+  case ISD::ATOMIC_LOAD_XOR:
+  case ISD::ATOMIC_LOAD_NAND:
+  case ISD::ATOMIC_LOAD_MIN:
+  case ISD::ATOMIC_LOAD_MAX:
+  case ISD::ATOMIC_LOAD_UMIN:
+  case ISD::ATOMIC_LOAD_UMAX:
+  case ISD::ATOMIC_STORE:
+  case ISD::STORE:
+    return true;
+  default:
+    return false;
+  }
+}
+
 [[maybe_unused]] static bool allowARIDWithDisp(SDNode *Parent) {
   if (!Parent)
     return false;
@@ -812,6 +869,7 @@ bool M68kDAGToDAGISel::SelectARID(SDNode *Parent, SDValue N, SDValue &Disp,
                                   SDValue &Base) {
   LLVM_DEBUG(dbgs() << "Selecting AddrType::ARID: ");
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::ARID);
+  AM.NoPCRel = requiresAlterableAddress(Parent);
 
   if (!matchAddress(N, AM))
     return false;
@@ -891,6 +949,7 @@ static bool AllowARIIWithZeroDisp(SDNode *Parent) {
 bool M68kDAGToDAGISel::SelectARII(SDNode *Parent, SDValue N, SDValue &Disp,
                                   SDValue &Base, SDValue &Index) {
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::ARII);
+  AM.NoPCRel = requiresAlterableAddress(Parent);
   LLVM_DEBUG(dbgs() << "Selecting AddrType::ARII: ");
 
   if (!matchAddress(N, AM))
@@ -941,6 +1000,7 @@ bool M68kDAGToDAGISel::SelectARII(SDNode *Parent, SDValue N, SDValue &Disp,
 bool M68kDAGToDAGISel::SelectAL(SDNode *Parent, SDValue N, SDValue &Sym) {
   LLVM_DEBUG(dbgs() << "Selecting AddrType::AL: ");
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::AL);
+  AM.NoPCRel = requiresAlterableAddress(Parent);
 
   if (!matchAddress(N, AM)) {
     LLVM_DEBUG(dbgs() << "REJECT: Match failed\n");
@@ -980,6 +1040,14 @@ bool M68kDAGToDAGISel::SelectAL(SDNode *Parent, SDValue N, SDValue &Sym) {
 
 bool M68kDAGToDAGISel::SelectPCD(SDNode *Parent, SDValue N, SDValue &Disp) {
   LLVM_DEBUG(dbgs() << "Selecting AddrType::PCD: ");
+  // A PC-relative mode is not memory alterable, so it cannot be the
+  // destination of a write.  Without this the matcher happily selects
+  // `move.l %d0, (sym,%pc)`, which GNU as rejects with "operands mismatch"
+  // and which MOVE has no destination encoding for.
+  if (requiresAlterableAddress(Parent)) {
+    LLVM_DEBUG(dbgs() << "REJECT: consumer needs an alterable address\n");
+    return false;
+  }
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::PCD);
 
   if (!matchAddress(N, AM))
@@ -1008,6 +1076,14 @@ bool M68kDAGToDAGISel::SelectPCD(SDNode *Parent, SDValue N, SDValue &Disp) {
 
 bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
                                  SDValue &Index) {
+  // A PC-relative mode is not memory alterable, so it cannot be the
+  // destination of a write.  Without this the matcher happily selects
+  // `move.l %d0, (sym,%pc)`, which GNU as rejects with "operands mismatch"
+  // and which MOVE has no destination encoding for.
+  if (requiresAlterableAddress(Parent)) {
+    LLVM_DEBUG(dbgs() << "REJECT: consumer needs an alterable address\n");
+    return false;
+  }
   LLVM_DEBUG(dbgs() << "Selecting AddrType::PCI: ");
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::PCI);
 
@@ -1041,6 +1117,7 @@ bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
 bool M68kDAGToDAGISel::SelectARI(SDNode *Parent, SDValue N, SDValue &Base) {
   LLVM_DEBUG(dbgs() << "Selecting AddrType::ARI: ");
   M68kISelAddressMode AM(M68kISelAddressMode::AddrType::ARI);
+  AM.NoPCRel = requiresAlterableAddress(Parent);
 
   if (!matchAddress(N, AM)) {
     LLVM_DEBUG(dbgs() << "REJECT: Match failed\n");
