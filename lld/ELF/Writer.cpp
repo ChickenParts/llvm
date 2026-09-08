@@ -2845,10 +2845,12 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   // section marked as SHT_NOBITS. These sections don't actually occupy space in
   // the file so Sec->Offset + Sec->Size can overlap with others. If --oformat
   // binary is specified only add SHF_ALLOC sections are added to the output
-  // file so we skip any non-allocated sections in that case.
+  // file so we skip any non-allocated sections in that case. OMF serializes
+  // sections as records, not at OutputSection::offset (which stays zero).
+  // Its record writer validates segment and fixup sizes separately.
   std::vector<SectionOffset> fileOffs;
   for (OutputSection *sec : ctx.outputSections)
-    if (sec->size > 0 && sec->type != SHT_NOBITS &&
+    if (!ctx.arg.oFormatOMF && sec->size > 0 && sec->type != SHT_NOBITS &&
         ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ && !ctx.arg.oFormatELKS && !ctx.arg.oFormatOMF && !ctx.arg.oFormatROM && !ctx.arg.oFormatNE) || (sec->flags & SHF_ALLOC)))
       fileOffs.push_back({sec, sec->offset});
   checkOverlap(ctx, "file", fileOffs, false);
