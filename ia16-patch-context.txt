@@ -1,0 +1,2153 @@
+===== memory model wiring =====
+clang/include/clang/Basic/TargetOptions.h-91-
+clang/include/clang/Basic/TargetOptions.h-92-  /// \brief AMDGPU Printf lowering scheme
+clang/include/clang/Basic/TargetOptions.h-93-  AMDGPUPrintfKind AMDGPUPrintfKindVal = AMDGPUPrintfKind::Hostcall;
+clang/include/clang/Basic/TargetOptions.h-94-
+clang/include/clang/Basic/TargetOptions.h-95-  // The code model to be used as specified by the user. Corresponds to
+clang/include/clang/Basic/TargetOptions.h-96-  // CodeModel::Model enum defined in include/llvm/Support/CodeGen.h, plus
+clang/include/clang/Basic/TargetOptions.h-97-  // "default" for the case when the user has not explicitly specified a
+clang/include/clang/Basic/TargetOptions.h-98-  // code model.
+clang/include/clang/Basic/TargetOptions.h-99-  std::string CodeModel;
+clang/include/clang/Basic/TargetOptions.h-100-
+clang/include/clang/Basic/TargetOptions.h-101-  /// If given, the IA-16 segmented memory model (tiny, small, medium,
+clang/include/clang/Basic/TargetOptions.h-102-  /// compact, large).
+clang/include/clang/Basic/TargetOptions.h:103:  std::string IA16MemoryModel;
+clang/include/clang/Basic/TargetOptions.h-104-
+clang/include/clang/Basic/TargetOptions.h-105-  // The large data threshold used for certain code models on certain
+clang/include/clang/Basic/TargetOptions.h-106-  // architectures.
+clang/include/clang/Basic/TargetOptions.h-107-  uint64_t LargeDataThreshold;
+clang/include/clang/Basic/TargetOptions.h-108-
+clang/include/clang/Basic/TargetOptions.h-109-  /// The version of the SDK which was used during the compilation.
+clang/include/clang/Basic/TargetOptions.h-110-  /// The option is used for two different purposes:
+clang/include/clang/Basic/TargetOptions.h-111-  /// * on darwin the version is propagated to LLVM where it's used
+clang/include/clang/Basic/TargetOptions.h-112-  ///   to support SDK Version metadata (See D55673).
+clang/include/clang/Basic/TargetOptions.h-113-  /// * CUDA compilation uses it to control parts of CUDA compilation
+clang/include/clang/Basic/TargetOptions.h-114-  ///   in clang that depend on specific version of the CUDA SDK.
+clang/include/clang/Basic/TargetOptions.h-115-  llvm::VersionTuple SDKVersion;
+--
+clang/include/clang/Options/Options.td-5338-def mconsole : Joined<["-"], "mconsole">, Group<m_Group>;
+clang/include/clang/Options/Options.td-5339-def mwindows : Joined<["-"], "mwindows">, Group<m_Group>;
+clang/include/clang/Options/Options.td-5340-def mdll : Joined<["-"], "mdll">, Group<m_Group>;
+clang/include/clang/Options/Options.td-5341-def municode : Joined<["-"], "municode">, Group<m_Group>;
+clang/include/clang/Options/Options.td-5342-def mthreads : Joined<["-"], "mthreads">, Group<m_Group>;
+clang/include/clang/Options/Options.td-5343-def marm64x : Joined<["-"], "marm64x">, Group<m_Group>,
+clang/include/clang/Options/Options.td-5344-  Visibility<[ClangOption, CLOption]>,
+clang/include/clang/Options/Options.td-5345-  HelpText<"Link as a hybrid ARM64X image">;
+clang/include/clang/Options/Options.td-5346-def mguard_EQ : Joined<["-"], "mguard=">, Group<m_Group>,
+clang/include/clang/Options/Options.td-5347-  HelpText<"Enable or disable Control Flow Guard checks and guard tables emission">,
+clang/include/clang/Options/Options.td-5348-  Values<"none,cf,cf-nochecks">;
+clang/include/clang/Options/Options.td-5349-def mmcu_EQ : Joined<["-"], "mmcu=">, Group<m_Group>;
+clang/include/clang/Options/Options.td:5350:def mmemory_model_EQ : Joined<["-"], "mmemory-model=">, Group<m_Group>,
+clang/include/clang/Options/Options.td-5351-  Visibility<[ClangOption, CC1Option]>,
+clang/include/clang/Options/Options.td-5352-  HelpText<"Select IA-16 segmented memory model (tiny, small, medium, compact, large)">,
+clang/include/clang/Options/Options.td-5353-  Values<"tiny,small,medium,compact,large">,
+clang/include/clang/Options/Options.td:5354:  MarshallingInfoString<TargetOpts<"IA16MemoryModel">, [{"small"}]>;
+clang/include/clang/Options/Options.td-5355-def msim : Flag<["-"], "msim">, Group<m_Group>;
+clang/include/clang/Options/Options.td-5356-def mfix_and_continue : Flag<["-"], "mfix-and-continue">, Group<clang_ignored_m_Group>;
+clang/include/clang/Options/Options.td-5357-def mieee_fp : Flag<["-"], "mieee-fp">, Group<clang_ignored_m_Group>;
+clang/include/clang/Options/Options.td-5358-def minline_all_stringops : Flag<["-"], "minline-all-stringops">, Group<clang_ignored_m_Group>;
+clang/include/clang/Options/Options.td-5359-def mno_inline_all_stringops : Flag<["-"], "mno-inline-all-stringops">, Group<clang_ignored_m_Group>;
+clang/include/clang/Options/Options.td-5360-} // let Flags = [TargetSpecific]
+clang/include/clang/Options/Options.td-5361-def malign_double : Flag<["-"], "malign-double">, Group<m_Group>,
+clang/include/clang/Options/Options.td-5362-  Visibility<[ClangOption, CC1Option]>,
+clang/include/clang/Options/Options.td-5363-  HelpText<"Align doubles to two words in structs (x86 only)">,
+clang/include/clang/Options/Options.td-5364-  MarshallingInfoFlag<LangOpts<"AlignDouble">>;
+clang/include/clang/Options/Options.td-5365-let Flags = [TargetSpecific] in {
+clang/include/clang/Options/Options.td-5366-def mfloat_abi_EQ : Joined<["-"], "mfloat-abi=">, Group<m_Group>, Values<"soft,softfp,hard">;
+--
+clang/lib/Basic/Targets/X86.cpp-1853-  };
+clang/lib/Basic/Targets/X86.cpp-1854-}
+clang/lib/Basic/Targets/X86.cpp-1855-
+clang/lib/Basic/Targets/X86.cpp-1856-// IA-16 target implementation
+clang/lib/Basic/Targets/X86.cpp-1857-
+clang/lib/Basic/Targets/X86.cpp-1858-void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
+clang/lib/Basic/Targets/X86.cpp-1859-                                       MacroBuilder &Builder) const {
+clang/lib/Basic/Targets/X86.cpp-1860-  X86TargetInfo::getTargetDefines(Opts, Builder);
+clang/lib/Basic/Targets/X86.cpp-1861-  Builder.defineMacro("__ia16__");
+clang/lib/Basic/Targets/X86.cpp-1862-  Builder.defineMacro("__IA16__");
+clang/lib/Basic/Targets/X86.cpp-1863-  Builder.defineMacro("__8086__");
+clang/lib/Basic/Targets/X86.cpp-1864-
+clang/lib/Basic/Targets/X86.cpp:1865:  // Memory model macros based on -mmemory-model= flag
+clang/lib/Basic/Targets/X86.cpp:1866:  StringRef MemModel = getTargetOpts().IA16MemoryModel;
+clang/lib/Basic/Targets/X86.cpp-1867-  if (MemModel.empty() || MemModel == "small")
+clang/lib/Basic/Targets/X86.cpp-1868-    MemModel = "small";
+clang/lib/Basic/Targets/X86.cpp-1869-
+clang/lib/Basic/Targets/X86.cpp-1870-  bool FarCode = false;
+clang/lib/Basic/Targets/X86.cpp-1871-  bool FarData = false;
+clang/lib/Basic/Targets/X86.cpp-1872-
+clang/lib/Basic/Targets/X86.cpp-1873-  if (MemModel == "tiny") {
+clang/lib/Basic/Targets/X86.cpp-1874-    Builder.defineMacro("__TINY__");
+clang/lib/Basic/Targets/X86.cpp-1875-  } else if (MemModel == "small") {
+clang/lib/Basic/Targets/X86.cpp-1876-    Builder.defineMacro("__SMALL__");
+clang/lib/Basic/Targets/X86.cpp-1877-  } else if (MemModel == "medium") {
+clang/lib/Basic/Targets/X86.cpp-1878-    Builder.defineMacro("__MEDIUM__");
+--
+clang/lib/Basic/Targets/X86.h-1178-    FloatAlign = 16;  // 2-byte aligned
+clang/lib/Basic/Targets/X86.h-1179-    DoubleWidth = 64;
+clang/lib/Basic/Targets/X86.h-1180-    DoubleAlign = 16;  // 2-byte aligned
+clang/lib/Basic/Targets/X86.h-1181-    LongDoubleWidth = 64;
+clang/lib/Basic/Targets/X86.h-1182-    LongDoubleAlign = 16;  // 2-byte aligned
+clang/lib/Basic/Targets/X86.h-1183-    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+clang/lib/Basic/Targets/X86.h-1184-    SuitableAlign = 16;
+clang/lib/Basic/Targets/X86.h-1185-    PointerWidth = PointerAlign = 16;
+clang/lib/Basic/Targets/X86.h-1186-    SizeType = UnsignedInt;
+clang/lib/Basic/Targets/X86.h-1187-    PtrDiffType = SignedInt;
+clang/lib/Basic/Targets/X86.h-1188-    IntPtrType = SignedInt;
+clang/lib/Basic/Targets/X86.h-1189-
+clang/lib/Basic/Targets/X86.h:1190:    // Select address space map based on -mmemory-model= flag.
+clang/lib/Basic/Targets/X86.h-1191-    // compact/large models use far (32-bit seg:off) data pointers by default.
+clang/lib/Basic/Targets/X86.h:1192:    IA16MemModel = Opts.IA16MemoryModel;
+clang/lib/Basic/Targets/X86.h-1193-    if (IA16MemModel.empty())
+clang/lib/Basic/Targets/X86.h-1194-      IA16MemModel = "small";
+clang/lib/Basic/Targets/X86.h-1195-    StringRef MemModel = IA16MemModel;
+clang/lib/Basic/Targets/X86.h-1196-    if (MemModel == "compact" || MemModel == "large") {
+clang/lib/Basic/Targets/X86.h-1197-      AddrSpaceMap = &IA16FarDataAddrSpaceMap;
+clang/lib/Basic/Targets/X86.h-1198-      UseAddrSpaceMapMangling = true;
+clang/lib/Basic/Targets/X86.h-1199-      // Default data pointers are far (32-bit) in compact/large models.
+clang/lib/Basic/Targets/X86.h-1200-      PointerWidth = 32;
+clang/lib/Basic/Targets/X86.h-1201-      PointerAlign = 16;
+clang/lib/Basic/Targets/X86.h-1202-      // size_t and ptrdiff_t must cover the full far address space.
+clang/lib/Basic/Targets/X86.h-1203-      SizeType = UnsignedLong;
+clang/lib/Basic/Targets/X86.h-1204-      PtrDiffType = SignedLong;
+--
+clang/lib/CodeGen/BackendUtil.cpp-505-  Options.MCOptions.RelocSectionSym = CodeGenOpts.getRelocSectionSym();
+clang/lib/CodeGen/BackendUtil.cpp-506-  Options.MCOptions.ImplicitMapSyms = CodeGenOpts.ImplicitMapSyms;
+clang/lib/CodeGen/BackendUtil.cpp-507-  Options.MCOptions.X86RelaxRelocations = CodeGenOpts.X86RelaxRelocations;
+clang/lib/CodeGen/BackendUtil.cpp-508-  Options.MCOptions.CompressDebugSections =
+clang/lib/CodeGen/BackendUtil.cpp-509-      CodeGenOpts.getCompressDebugSections();
+clang/lib/CodeGen/BackendUtil.cpp-510-  if (CodeGenOpts.OutputAsmVariant != 3) // 3 (default): not specified
+clang/lib/CodeGen/BackendUtil.cpp-511-    Options.MCOptions.OutputAsmVariant = CodeGenOpts.OutputAsmVariant;
+clang/lib/CodeGen/BackendUtil.cpp-512-  Options.MCOptions.ABIName = TargetOpts.ABI;
+clang/lib/CodeGen/BackendUtil.cpp-513-  // For IA-16, the memory model determines the DataLayout (pointer sizes).
+clang/lib/CodeGen/BackendUtil.cpp-514-  // Pass it as ABIName so the backend's computeDataLayout picks it up.
+clang/lib/CodeGen/BackendUtil.cpp-515-  if (llvm::Triple(TargetOpts.Triple).getArch() == llvm::Triple::ia16 &&
+clang/lib/CodeGen/BackendUtil.cpp-516-      Options.MCOptions.ABIName.empty())
+clang/lib/CodeGen/BackendUtil.cpp:517:    Options.MCOptions.ABIName = TargetOpts.IA16MemoryModel;
+clang/lib/CodeGen/BackendUtil.cpp-518-  for (const auto &Entry : HSOpts.UserEntries)
+clang/lib/CodeGen/BackendUtil.cpp-519-    if (!Entry.IsFramework &&
+clang/lib/CodeGen/BackendUtil.cpp-520-        (Entry.Group == frontend::IncludeDirGroup::Quoted ||
+clang/lib/CodeGen/BackendUtil.cpp-521-         Entry.Group == frontend::IncludeDirGroup::Angled ||
+clang/lib/CodeGen/BackendUtil.cpp-522-         Entry.Group == frontend::IncludeDirGroup::System))
+clang/lib/CodeGen/BackendUtil.cpp-523-      Options.MCOptions.IASSearchPaths.push_back(
+clang/lib/CodeGen/BackendUtil.cpp-524-          Entry.IgnoreSysRoot ? Entry.Path : HSOpts.Sysroot + Entry.Path);
+clang/lib/CodeGen/BackendUtil.cpp-525-  Options.MCOptions.Argv0 = CodeGenOpts.Argv0 ? CodeGenOpts.Argv0 : "";
+clang/lib/CodeGen/BackendUtil.cpp-526-  Options.MCOptions.CommandlineArgs = flattenClangCommandLine(
+clang/lib/CodeGen/BackendUtil.cpp-527-      CodeGenOpts.CommandLineArgs, CodeGenOpts.MainFileName);
+clang/lib/CodeGen/BackendUtil.cpp-528-  Options.MCOptions.AsSecureLogFile = CodeGenOpts.AsSecureLogFile;
+clang/lib/CodeGen/BackendUtil.cpp-529-  Options.MCOptions.PPCUseFullRegisterNames =
+--
+clang/lib/Driver/ToolChains/Clang.cpp-1575-
+clang/lib/Driver/ToolChains/Clang.cpp-1576-  case llvm::Triple::sparc:
+clang/lib/Driver/ToolChains/Clang.cpp-1577-  case llvm::Triple::sparcel:
+clang/lib/Driver/ToolChains/Clang.cpp-1578-  case llvm::Triple::sparcv9:
+clang/lib/Driver/ToolChains/Clang.cpp-1579-    AddSparcTargetArgs(Args, CmdArgs);
+clang/lib/Driver/ToolChains/Clang.cpp-1580-    break;
+clang/lib/Driver/ToolChains/Clang.cpp-1581-
+clang/lib/Driver/ToolChains/Clang.cpp-1582-  case llvm::Triple::systemz:
+clang/lib/Driver/ToolChains/Clang.cpp-1583-    AddSystemZTargetArgs(Args, CmdArgs);
+clang/lib/Driver/ToolChains/Clang.cpp-1584-    break;
+clang/lib/Driver/ToolChains/Clang.cpp-1585-
+clang/lib/Driver/ToolChains/Clang.cpp-1586-  case llvm::Triple::ia16:
+clang/lib/Driver/ToolChains/Clang.cpp:1587:    // Forward -mmemory-model= to cc1 for IA-16 targets.
+clang/lib/Driver/ToolChains/Clang.cpp:1588:    if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ))
+clang/lib/Driver/ToolChains/Clang.cpp-1589-      A->render(Args, CmdArgs);
+clang/lib/Driver/ToolChains/Clang.cpp-1590-    break;
+clang/lib/Driver/ToolChains/Clang.cpp-1591-
+clang/lib/Driver/ToolChains/Clang.cpp-1592-  case llvm::Triple::x86:
+clang/lib/Driver/ToolChains/Clang.cpp-1593-  case llvm::Triple::x86_64:
+clang/lib/Driver/ToolChains/Clang.cpp-1594-    AddX86TargetArgs(Args, CmdArgs);
+clang/lib/Driver/ToolChains/Clang.cpp-1595-    break;
+clang/lib/Driver/ToolChains/Clang.cpp-1596-
+clang/lib/Driver/ToolChains/Clang.cpp-1597-  case llvm::Triple::lanai:
+clang/lib/Driver/ToolChains/Clang.cpp-1598-    AddLanaiTargetArgs(Args, CmdArgs);
+clang/lib/Driver/ToolChains/Clang.cpp-1599-    break;
+clang/lib/Driver/ToolChains/Clang.cpp-1600-
+--
+clang/lib/Driver/ToolChains/ELKS.cpp-24-                              const ArgList &Args)
+clang/lib/Driver/ToolChains/ELKS.cpp-25-    : Generic_ELF(D, Triple, Args) {}
+clang/lib/Driver/ToolChains/ELKS.cpp-26-
+clang/lib/Driver/ToolChains/ELKS.cpp-27-void ELKSToolChain::addClangTargetOptions(
+clang/lib/Driver/ToolChains/ELKS.cpp-28-    const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args,
+clang/lib/Driver/ToolChains/ELKS.cpp-29-    Action::OffloadKind DeviceOffloadKind) const {
+clang/lib/Driver/ToolChains/ELKS.cpp-30-  // Default to -ffreestanding for ELKS targets (minimal hosted C library).
+clang/lib/Driver/ToolChains/ELKS.cpp-31-  if (!DriverArgs.hasArg(options::OPT_ffreestanding,
+clang/lib/Driver/ToolChains/ELKS.cpp-32-                         options::OPT_fhosted))
+clang/lib/Driver/ToolChains/ELKS.cpp-33-    CC1Args.push_back("-ffreestanding");
+clang/lib/Driver/ToolChains/ELKS.cpp-34-
+clang/lib/Driver/ToolChains/ELKS.cpp-35-  // Default to small memory model if not specified.
+clang/lib/Driver/ToolChains/ELKS.cpp:36:  if (!DriverArgs.hasArg(options::OPT_mmemory_model_EQ))
+clang/lib/Driver/ToolChains/ELKS.cpp:37:    CC1Args.push_back("-mmemory-model=small");
+clang/lib/Driver/ToolChains/ELKS.cpp-38-
+clang/lib/Driver/ToolChains/ELKS.cpp-39-  // Disable features that require a full hosted runtime.
+clang/lib/Driver/ToolChains/ELKS.cpp-40-  if (!DriverArgs.hasFlag(options::OPT_fuse_init_array,
+clang/lib/Driver/ToolChains/ELKS.cpp-41-                          options::OPT_fno_use_init_array, false))
+clang/lib/Driver/ToolChains/ELKS.cpp-42-    CC1Args.push_back("-fno-use-init-array");
+clang/lib/Driver/ToolChains/ELKS.cpp-43-  if (!DriverArgs.hasFlag(options::OPT_fuse_cxa_atexit,
+clang/lib/Driver/ToolChains/ELKS.cpp-44-                          options::OPT_fno_use_cxa_atexit, false))
+clang/lib/Driver/ToolChains/ELKS.cpp-45-    CC1Args.push_back("-fno-use-cxa-atexit");
+clang/lib/Driver/ToolChains/ELKS.cpp-46-}
+clang/lib/Driver/ToolChains/ELKS.cpp-47-
+clang/lib/Driver/ToolChains/ELKS.cpp-48-Tool *ELKSToolChain::buildLinker() const {
+clang/lib/Driver/ToolChains/ELKS.cpp-49-  return new tools::ELKS::Linker(*this);
+--
+clang/lib/Driver/ToolChains/MSDOS.cpp-24-                                const ArgList &Args)
+clang/lib/Driver/ToolChains/MSDOS.cpp-25-    : Generic_ELF(D, Triple, Args) {}
+clang/lib/Driver/ToolChains/MSDOS.cpp-26-
+clang/lib/Driver/ToolChains/MSDOS.cpp-27-void MSDOSToolChain::addClangTargetOptions(
+clang/lib/Driver/ToolChains/MSDOS.cpp-28-    const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args,
+clang/lib/Driver/ToolChains/MSDOS.cpp-29-    Action::OffloadKind DeviceOffloadKind) const {
+clang/lib/Driver/ToolChains/MSDOS.cpp-30-  // Default to -ffreestanding for DOS targets (no hosted C library).
+clang/lib/Driver/ToolChains/MSDOS.cpp-31-  if (!DriverArgs.hasArg(options::OPT_ffreestanding,
+clang/lib/Driver/ToolChains/MSDOS.cpp-32-                         options::OPT_fhosted))
+clang/lib/Driver/ToolChains/MSDOS.cpp-33-    CC1Args.push_back("-ffreestanding");
+clang/lib/Driver/ToolChains/MSDOS.cpp-34-
+clang/lib/Driver/ToolChains/MSDOS.cpp-35-  // Default to small memory model if not specified.
+clang/lib/Driver/ToolChains/MSDOS.cpp:36:  if (!DriverArgs.hasArg(options::OPT_mmemory_model_EQ))
+clang/lib/Driver/ToolChains/MSDOS.cpp:37:    CC1Args.push_back("-mmemory-model=small");
+clang/lib/Driver/ToolChains/MSDOS.cpp-38-
+clang/lib/Driver/ToolChains/MSDOS.cpp-39-  // Disable features that require a hosted runtime.
+clang/lib/Driver/ToolChains/MSDOS.cpp-40-  if (!DriverArgs.hasFlag(options::OPT_fuse_init_array,
+clang/lib/Driver/ToolChains/MSDOS.cpp-41-                          options::OPT_fno_use_init_array, false))
+clang/lib/Driver/ToolChains/MSDOS.cpp-42-    CC1Args.push_back("-fno-use-init-array");
+clang/lib/Driver/ToolChains/MSDOS.cpp-43-  if (!DriverArgs.hasFlag(options::OPT_fuse_cxa_atexit,
+clang/lib/Driver/ToolChains/MSDOS.cpp-44-                          options::OPT_fno_use_cxa_atexit, false))
+clang/lib/Driver/ToolChains/MSDOS.cpp-45-    CC1Args.push_back("-fno-use-cxa-atexit");
+clang/lib/Driver/ToolChains/MSDOS.cpp-46-}
+clang/lib/Driver/ToolChains/MSDOS.cpp-47-
+clang/lib/Driver/ToolChains/MSDOS.cpp-48-Tool *MSDOSToolChain::buildLinker() const {
+clang/lib/Driver/ToolChains/MSDOS.cpp-49-  return new tools::MSDOS::Linker(*this);
+--
+clang/test/Driver/ia16-memory-model.c:1:// RUN: %clang -target ia16-unknown-elf -mmemory-model=tiny -dM -E %s | FileCheck --check-prefix=TINY %s
+clang/test/Driver/ia16-memory-model.c:2:// RUN: %clang -target ia16-unknown-elf -mmemory-model=small -dM -E %s | FileCheck --check-prefix=SMALL %s
+clang/test/Driver/ia16-memory-model.c:3:// RUN: %clang -target ia16-unknown-elf -mmemory-model=medium -dM -E %s | FileCheck --check-prefix=MEDIUM %s
+clang/test/Driver/ia16-memory-model.c:4:// RUN: %clang -target ia16-unknown-elf -mmemory-model=compact -dM -E %s | FileCheck --check-prefix=COMPACT %s
+clang/test/Driver/ia16-memory-model.c:5:// RUN: %clang -target ia16-unknown-elf -mmemory-model=large -dM -E %s | FileCheck --check-prefix=LARGE %s
+clang/test/Driver/ia16-memory-model.c-6-// RUN: %clang -target ia16-unknown-elf -dM -E %s | FileCheck --check-prefix=DEFAULT %s
+clang/test/Driver/ia16-memory-model.c-7-
+clang/test/Driver/ia16-memory-model.c-8-// Verify default pointer sizes per memory model.
+clang/test/Driver/ia16-memory-model.c:9:// RUN: %clang -target ia16-unknown-elf -mmemory-model=tiny -fsyntax-only -DCHECK_PTR_SIZE=2 %s
+clang/test/Driver/ia16-memory-model.c:10:// RUN: %clang -target ia16-unknown-elf -mmemory-model=small -fsyntax-only -DCHECK_PTR_SIZE=2 %s
+clang/test/Driver/ia16-memory-model.c:11:// RUN: %clang -target ia16-unknown-elf -mmemory-model=medium -fsyntax-only -DCHECK_PTR_SIZE=2 %s
+clang/test/Driver/ia16-memory-model.c:12:// RUN: %clang -target ia16-unknown-elf -mmemory-model=compact -fsyntax-only -DCHECK_PTR_SIZE=4 %s
+clang/test/Driver/ia16-memory-model.c:13:// RUN: %clang -target ia16-unknown-elf -mmemory-model=large -fsyntax-only -DCHECK_PTR_SIZE=4 %s
+clang/test/Driver/ia16-memory-model.c-14-
+clang/test/Driver/ia16-memory-model.c-15-#ifdef CHECK_PTR_SIZE
+clang/test/Driver/ia16-memory-model.c-16-_Static_assert(sizeof(void *) == CHECK_PTR_SIZE, "wrong default pointer size");
+clang/test/Driver/ia16-memory-model.c-17-_Static_assert(_Alignof(void *) == 2, "default pointers must be word-aligned");
+clang/test/Driver/ia16-memory-model.c-18-_Static_assert(sizeof(void __far *) == 4, "wrong far pointer size");
+clang/test/Driver/ia16-memory-model.c-19-_Static_assert(_Alignof(void __far *) == 2, "far pointers must be word-aligned");
+clang/test/Driver/ia16-memory-model.c-20-_Static_assert(sizeof(void __huge *) == 4, "wrong huge pointer size");
+clang/test/Driver/ia16-memory-model.c-21-_Static_assert(_Alignof(void __huge *) == 2, "huge pointers must be word-aligned");
+clang/test/Driver/ia16-memory-model.c-22-#endif
+clang/test/Driver/ia16-memory-model.c-23-
+clang/test/Driver/ia16-memory-model.c-24-// TINY: #define __NEAR_CODE__ 1
+clang/test/Driver/ia16-memory-model.c-25-// TINY: #define __NEAR_DATA__ 1
+===== target type attribute examples =====
+clang/lib/Sema/SemaAPINotes.cpp-778-}
+clang/lib/Sema/SemaAPINotes.cpp-779-
+clang/lib/Sema/SemaAPINotes.cpp-780-/// Process API notes for a typedef.
+clang/lib/Sema/SemaAPINotes.cpp-781-static void ProcessAPINotes(Sema &S, TypedefNameDecl *D,
+clang/lib/Sema/SemaAPINotes.cpp-782-                            const api_notes::TypedefInfo &Info,
+clang/lib/Sema/SemaAPINotes.cpp-783-                            VersionedInfoMetadata Metadata) {
+clang/lib/Sema/SemaAPINotes.cpp-784-  // swift_wrapper
+clang/lib/Sema/SemaAPINotes.cpp-785-  using SwiftWrapperKind = api_notes::SwiftNewTypeKind;
+clang/lib/Sema/SemaAPINotes.cpp-786-
+clang/lib/Sema/SemaAPINotes.cpp-787-  if (auto SwiftWrapper = Info.SwiftWrapper) {
+clang/lib/Sema/SemaAPINotes.cpp:788:    handleAPINotedAttribute<SwiftNewTypeAttr>(
+clang/lib/Sema/SemaAPINotes.cpp-789-        S, D, *SwiftWrapper != SwiftWrapperKind::None, Metadata, [&] {
+clang/lib/Sema/SemaAPINotes.cpp-790-          SwiftNewTypeAttr::NewtypeKind Kind;
+clang/lib/Sema/SemaAPINotes.cpp-791-          switch (*SwiftWrapper) {
+clang/lib/Sema/SemaAPINotes.cpp-792-          case SwiftWrapperKind::None:
+clang/lib/Sema/SemaAPINotes.cpp-793-            llvm_unreachable("Shouldn't build an attribute");
+clang/lib/Sema/SemaAPINotes.cpp-794-
+clang/lib/Sema/SemaAPINotes.cpp-795-          case SwiftWrapperKind::Struct:
+clang/lib/Sema/SemaAPINotes.cpp-796-            Kind = SwiftNewTypeAttr::NK_Struct;
+clang/lib/Sema/SemaAPINotes.cpp-797-            break;
+clang/lib/Sema/SemaAPINotes.cpp-798-
+--
+clang/lib/Sema/SemaDecl.cpp-13903-              CreateRecoveryExpr(Init->getBeginLoc(), Init->getEndLoc(), {Init})
+clang/lib/Sema/SemaDecl.cpp-13904-                  .get())
+clang/lib/Sema/SemaDecl.cpp-13905-        VDecl->setInit(RecoveryExpr);
+clang/lib/Sema/SemaDecl.cpp-13906-      return;
+clang/lib/Sema/SemaDecl.cpp-13907-    }
+clang/lib/Sema/SemaDecl.cpp-13908-  }
+clang/lib/Sema/SemaDecl.cpp-13909-
+clang/lib/Sema/SemaDecl.cpp-13910-  this->CheckAttributesOnDeducedType(RealDecl);
+clang/lib/Sema/SemaDecl.cpp-13911-
+clang/lib/Sema/SemaDecl.cpp-13912-  // we don't initialize groupshared variables so warn and return
+clang/lib/Sema/SemaDecl.cpp:13913:  if (VDecl->hasAttr<HLSLGroupSharedAddressSpaceAttr>()) {
+clang/lib/Sema/SemaDecl.cpp-13914-    Diag(VDecl->getLocation(), diag::warn_hlsl_groupshared_init);
+clang/lib/Sema/SemaDecl.cpp-13915-    return;
+clang/lib/Sema/SemaDecl.cpp-13916-  }
+clang/lib/Sema/SemaDecl.cpp-13917-
+clang/lib/Sema/SemaDecl.cpp-13918-  // dllimport cannot be used on variable definitions.
+clang/lib/Sema/SemaDecl.cpp-13919-  if (VDecl->hasAttr<DLLImportAttr>() && !VDecl->isStaticDataMember()) {
+clang/lib/Sema/SemaDecl.cpp-13920-    Diag(VDecl->getLocation(), diag::err_attribute_dllimport_data_definition);
+clang/lib/Sema/SemaDecl.cpp-13921-    VDecl->setInvalidDecl();
+clang/lib/Sema/SemaDecl.cpp-13922-    return;
+clang/lib/Sema/SemaDecl.cpp-13923-  }
+--
+clang/lib/Sema/SemaDeclAttr.cpp-1164-    }
+clang/lib/Sema/SemaDeclAttr.cpp-1165-  } else {
+clang/lib/Sema/SemaDeclAttr.cpp-1166-    S.Diag(AL.getLoc(), diag::err_attribute_argument_type)
+clang/lib/Sema/SemaDeclAttr.cpp-1167-        << AL << AANT_ArgumentIdentifier;
+clang/lib/Sema/SemaDeclAttr.cpp-1168-    return;
+clang/lib/Sema/SemaDeclAttr.cpp-1169-  }
+clang/lib/Sema/SemaDeclAttr.cpp-1170-
+clang/lib/Sema/SemaDeclAttr.cpp-1171-  D->addAttr(::new (S.Context) TestTypestateAttr(S.Context, AL, TestState));
+clang/lib/Sema/SemaDeclAttr.cpp-1172-}
+clang/lib/Sema/SemaDeclAttr.cpp-1173-
+clang/lib/Sema/SemaDeclAttr.cpp:1174:static void handleExtVectorTypeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+clang/lib/Sema/SemaDeclAttr.cpp-1175-  // Remember this typedef decl, we will need it later for diagnostics.
+clang/lib/Sema/SemaDeclAttr.cpp-1176-  if (isa<TypedefNameDecl>(D))
+clang/lib/Sema/SemaDeclAttr.cpp-1177-    S.ExtVectorDecls.push_back(cast<TypedefNameDecl>(D));
+clang/lib/Sema/SemaDeclAttr.cpp-1178-}
+clang/lib/Sema/SemaDeclAttr.cpp-1179-
+clang/lib/Sema/SemaDeclAttr.cpp-1180-static void handlePackedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+clang/lib/Sema/SemaDeclAttr.cpp-1181-  if (auto *TD = dyn_cast<TagDecl>(D))
+clang/lib/Sema/SemaDeclAttr.cpp-1182-    TD->addAttr(::new (S.Context) PackedAttr(S.Context, AL));
+clang/lib/Sema/SemaDeclAttr.cpp-1183-  else if (auto *FD = dyn_cast<FieldDecl>(D)) {
+clang/lib/Sema/SemaDeclAttr.cpp-1184-    bool BitfieldByteAligned = (!FD->getType()->isDependentType() &&
+--
+clang/lib/Sema/SemaDeclAttr.cpp-6139-       !S.ARM().CdeAliasValid(BuiltinID, AliasName)) ||
+clang/lib/Sema/SemaDeclAttr.cpp-6140-      (IsRISCV && !S.RISCV().isAliasValid(BuiltinID, AliasName)) ||
+clang/lib/Sema/SemaDeclAttr.cpp-6141-      (!IsAArch64 && !IsARM && !IsRISCV && !IsHLSL && !IsSPIRV)) {
+clang/lib/Sema/SemaDeclAttr.cpp-6142-    S.Diag(AL.getLoc(), diag::err_attribute_builtin_alias) << AL;
+clang/lib/Sema/SemaDeclAttr.cpp-6143-    return;
+clang/lib/Sema/SemaDeclAttr.cpp-6144-  }
+clang/lib/Sema/SemaDeclAttr.cpp-6145-
+clang/lib/Sema/SemaDeclAttr.cpp-6146-  D->addAttr(::new (S.Context) BuiltinAliasAttr(S.Context, AL, Ident));
+clang/lib/Sema/SemaDeclAttr.cpp-6147-}
+clang/lib/Sema/SemaDeclAttr.cpp-6148-
+clang/lib/Sema/SemaDeclAttr.cpp:6149:static void handleNullableTypeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+clang/lib/Sema/SemaDeclAttr.cpp-6150-  if (AL.isUsedAsTypeAttr())
+clang/lib/Sema/SemaDeclAttr.cpp-6151-    return;
+clang/lib/Sema/SemaDeclAttr.cpp-6152-
+clang/lib/Sema/SemaDeclAttr.cpp-6153-  if (auto *CRD = dyn_cast<CXXRecordDecl>(D);
+clang/lib/Sema/SemaDeclAttr.cpp-6154-      !CRD || !(CRD->isClass() || CRD->isStruct())) {
+clang/lib/Sema/SemaDeclAttr.cpp-6155-    S.Diag(AL.getRange().getBegin(), diag::err_attribute_wrong_decl_type)
+clang/lib/Sema/SemaDeclAttr.cpp-6156-        << AL << AL.isRegularKeywordAttribute() << ExpectedClass;
+clang/lib/Sema/SemaDeclAttr.cpp-6157-    return;
+clang/lib/Sema/SemaDeclAttr.cpp-6158-  }
+clang/lib/Sema/SemaDeclAttr.cpp-6159-
+clang/lib/Sema/SemaDeclAttr.cpp-6160-  handleSimpleAttribute<TypeNullableAttr>(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-6161-}
+clang/lib/Sema/SemaDeclAttr.cpp-6162-
+clang/lib/Sema/SemaDeclAttr.cpp:6163:static void handlePreferredTypeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+clang/lib/Sema/SemaDeclAttr.cpp-6164-  if (!AL.hasParsedType()) {
+clang/lib/Sema/SemaDeclAttr.cpp-6165-    S.Diag(AL.getLoc(), diag::err_attribute_wrong_number_arguments) << AL << 1;
+clang/lib/Sema/SemaDeclAttr.cpp-6166-    return;
+clang/lib/Sema/SemaDeclAttr.cpp-6167-  }
+clang/lib/Sema/SemaDeclAttr.cpp-6168-
+clang/lib/Sema/SemaDeclAttr.cpp-6169-  TypeSourceInfo *ParmTSI = nullptr;
+clang/lib/Sema/SemaDeclAttr.cpp-6170-  QualType QT = S.GetTypeFromParser(AL.getTypeArg(), &ParmTSI);
+clang/lib/Sema/SemaDeclAttr.cpp-6171-  assert(ParmTSI && "no type source info for attribute argument");
+clang/lib/Sema/SemaDeclAttr.cpp-6172-  S.RequireCompleteType(ParmTSI->getTypeLoc().getBeginLoc(), QT,
+clang/lib/Sema/SemaDeclAttr.cpp-6173-                        diag::err_incomplete_type);
+--
+clang/lib/Sema/SemaDeclAttr.cpp-7312-    } else {
+clang/lib/Sema/SemaDeclAttr.cpp-7313-      S.DiagnoseUnknownAttribute(AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7314-    }
+clang/lib/Sema/SemaDeclAttr.cpp-7315-    return;
+clang/lib/Sema/SemaDeclAttr.cpp-7316-  }
+clang/lib/Sema/SemaDeclAttr.cpp-7317-
+clang/lib/Sema/SemaDeclAttr.cpp-7318-  if (S.getLangOpts().HLSL && isa<FunctionDecl>(D) &&
+clang/lib/Sema/SemaDeclAttr.cpp-7319-      AL.getKind() == ParsedAttr::AT_NoInline) {
+clang/lib/Sema/SemaDeclAttr.cpp-7320-    if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
+clang/lib/Sema/SemaDeclAttr.cpp-7321-      for (const ParmVarDecl *PVD : FD->parameters()) {
+clang/lib/Sema/SemaDeclAttr.cpp:7322:        if (PVD->hasAttr<HLSLGroupSharedAddressSpaceAttr>()) {
+clang/lib/Sema/SemaDeclAttr.cpp-7323-          S.Diag(AL.getLoc(), diag::err_hlsl_attr_incompatible)
+clang/lib/Sema/SemaDeclAttr.cpp-7324-              << "'noinline'" << "'groupshared' parameter";
+clang/lib/Sema/SemaDeclAttr.cpp-7325-          return;
+clang/lib/Sema/SemaDeclAttr.cpp-7326-        }
+clang/lib/Sema/SemaDeclAttr.cpp-7327-      }
+clang/lib/Sema/SemaDeclAttr.cpp-7328-    }
+clang/lib/Sema/SemaDeclAttr.cpp-7329-  }
+clang/lib/Sema/SemaDeclAttr.cpp-7330-
+clang/lib/Sema/SemaDeclAttr.cpp-7331-  // Check if argument population must delayed to after template instantiation.
+clang/lib/Sema/SemaDeclAttr.cpp-7332-  bool MustDelayArgs = MustDelayAttributeArguments(AL);
+--
+clang/lib/Sema/SemaDeclAttr.cpp-7344-  default:
+clang/lib/Sema/SemaDeclAttr.cpp-7345-    if (AL.getInfo().handleDeclAttribute(S, D, AL) != ParsedAttrInfo::NotHandled)
+clang/lib/Sema/SemaDeclAttr.cpp-7346-      break;
+clang/lib/Sema/SemaDeclAttr.cpp-7347-    if (!AL.isStmtAttr()) {
+clang/lib/Sema/SemaDeclAttr.cpp-7348-      assert(AL.isTypeAttr() && "Non-type attribute not handled");
+clang/lib/Sema/SemaDeclAttr.cpp-7349-    }
+clang/lib/Sema/SemaDeclAttr.cpp-7350-    if (AL.isTypeAttr()) {
+clang/lib/Sema/SemaDeclAttr.cpp-7351-      if (Options.IgnoreTypeAttributes)
+clang/lib/Sema/SemaDeclAttr.cpp-7352-        break;
+clang/lib/Sema/SemaDeclAttr.cpp-7353-      if (!AL.isStandardAttributeSyntax() && !AL.isRegularKeywordAttribute()) {
+clang/lib/Sema/SemaDeclAttr.cpp:7354:        // Non-[[]] type attributes are handled in processTypeAttrs(); silently
+clang/lib/Sema/SemaDeclAttr.cpp-7355-        // move on.
+clang/lib/Sema/SemaDeclAttr.cpp-7356-        break;
+clang/lib/Sema/SemaDeclAttr.cpp-7357-      }
+clang/lib/Sema/SemaDeclAttr.cpp-7358-
+clang/lib/Sema/SemaDeclAttr.cpp-7359-      // According to the C and C++ standards, we should never see a
+clang/lib/Sema/SemaDeclAttr.cpp-7360-      // [[]] type attribute on a declaration. However, we have in the past
+clang/lib/Sema/SemaDeclAttr.cpp-7361-      // allowed some type attributes to "slide" to the `DeclSpec`, so we need
+clang/lib/Sema/SemaDeclAttr.cpp-7362-      // to continue to support this legacy behavior. We only do this, however,
+clang/lib/Sema/SemaDeclAttr.cpp-7363-      // if
+clang/lib/Sema/SemaDeclAttr.cpp-7364-      // - we actually have a `DeclSpec`, i.e. if we're looking at a
+--
+clang/lib/Sema/SemaDeclAttr.cpp-7368-      if (AL.slidesFromDeclToDeclSpecLegacyBehavior() &&
+clang/lib/Sema/SemaDeclAttr.cpp-7369-          isa<DeclaratorDecl, TypeAliasDecl>(D)) {
+clang/lib/Sema/SemaDeclAttr.cpp-7370-        // Suggest moving the attribute to the type instead, but only for our
+clang/lib/Sema/SemaDeclAttr.cpp-7371-        // own vendor attributes; moving other vendors' attributes might hurt
+clang/lib/Sema/SemaDeclAttr.cpp-7372-        // portability.
+clang/lib/Sema/SemaDeclAttr.cpp-7373-        if (AL.isClangScope()) {
+clang/lib/Sema/SemaDeclAttr.cpp-7374-          S.Diag(AL.getLoc(), diag::warn_type_attribute_deprecated_on_decl)
+clang/lib/Sema/SemaDeclAttr.cpp-7375-              << AL << D->getLocation();
+clang/lib/Sema/SemaDeclAttr.cpp-7376-        }
+clang/lib/Sema/SemaDeclAttr.cpp-7377-
+clang/lib/Sema/SemaDeclAttr.cpp:7378:        // Allow this type attribute to be handled in processTypeAttrs();
+clang/lib/Sema/SemaDeclAttr.cpp-7379-        // silently move on.
+clang/lib/Sema/SemaDeclAttr.cpp-7380-        break;
+clang/lib/Sema/SemaDeclAttr.cpp-7381-      }
+clang/lib/Sema/SemaDeclAttr.cpp-7382-
+clang/lib/Sema/SemaDeclAttr.cpp-7383-      if (AL.getKind() == ParsedAttr::AT_Regparm) {
+clang/lib/Sema/SemaDeclAttr.cpp-7384-        // `regparm` is a special case: It's a type attribute but we still want
+clang/lib/Sema/SemaDeclAttr.cpp-7385-        // to treat it as if it had been written on the declaration because that
+clang/lib/Sema/SemaDeclAttr.cpp:7386:        // way we'll be able to handle it directly in `processTypeAttr()`.
+clang/lib/Sema/SemaDeclAttr.cpp-7387-        // If we treated `regparm` it as if it had been written on the
+clang/lib/Sema/SemaDeclAttr.cpp-7388-        // `DeclSpec`, the logic in `distributeFunctionTypeAttrFromDeclSepc()`
+clang/lib/Sema/SemaDeclAttr.cpp-7389-        // would try to move it to the declarator, but that doesn't work: We
+clang/lib/Sema/SemaDeclAttr.cpp-7390-        // can't remove the attribute from the list of declaration attributes
+clang/lib/Sema/SemaDeclAttr.cpp-7391-        // because it might be needed by other declarators in the same
+clang/lib/Sema/SemaDeclAttr.cpp-7392-        // declaration.
+clang/lib/Sema/SemaDeclAttr.cpp-7393-        break;
+clang/lib/Sema/SemaDeclAttr.cpp-7394-      }
+clang/lib/Sema/SemaDeclAttr.cpp-7395-
+clang/lib/Sema/SemaDeclAttr.cpp-7396-      if (AL.getKind() == ParsedAttr::AT_VectorSize) {
+--
+clang/lib/Sema/SemaDeclAttr.cpp-7545-  case ParsedAttr::AT_DiagnoseAsBuiltin:
+clang/lib/Sema/SemaDeclAttr.cpp-7546-    handleDiagnoseAsBuiltinAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7547-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7548-  case ParsedAttr::AT_NoBuiltin:
+clang/lib/Sema/SemaDeclAttr.cpp-7549-    handleNoBuiltinAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7550-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7551-  case ParsedAttr::AT_CFIUncheckedCallee:
+clang/lib/Sema/SemaDeclAttr.cpp-7552-    handleCFIUncheckedCalleeAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7553-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7554-  case ParsedAttr::AT_ExtVectorType:
+clang/lib/Sema/SemaDeclAttr.cpp:7555:    handleExtVectorTypeAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7556-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7557-  case ParsedAttr::AT_ExternalSourceSymbol:
+clang/lib/Sema/SemaDeclAttr.cpp-7558-    handleExternalSourceSymbolAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7559-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7560-  case ParsedAttr::AT_MinSize:
+clang/lib/Sema/SemaDeclAttr.cpp-7561-    handleMinSizeAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7562-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7563-  case ParsedAttr::AT_OptimizeNone:
+clang/lib/Sema/SemaDeclAttr.cpp-7564-    handleOptimizeNoneAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7565-    break;
+--
+clang/lib/Sema/SemaDeclAttr.cpp-7976-  case ParsedAttr::AT_HLSLVkPushConstant:
+clang/lib/Sema/SemaDeclAttr.cpp-7977-    S.HLSL().handleVkPushConstantAttr(D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7978-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7979-  case ParsedAttr::AT_HLSLVkConstantId:
+clang/lib/Sema/SemaDeclAttr.cpp-7980-    S.HLSL().handleVkConstantIdAttr(D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7981-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7982-  case ParsedAttr::AT_HLSLVkBinding:
+clang/lib/Sema/SemaDeclAttr.cpp-7983-    S.HLSL().handleVkBindingAttr(D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7984-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7985-  case ParsedAttr::AT_HLSLGroupSharedAddressSpace:
+clang/lib/Sema/SemaDeclAttr.cpp:7986:    handleSimpleAttribute<HLSLGroupSharedAddressSpaceAttr>(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7987-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7988-  case ParsedAttr::AT_HLSLPackOffset:
+clang/lib/Sema/SemaDeclAttr.cpp-7989-    S.HLSL().handlePackOffsetAttr(D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7990-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7991-  case ParsedAttr::AT_HLSLShader:
+clang/lib/Sema/SemaDeclAttr.cpp-7992-    S.HLSL().handleShaderAttr(D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7993-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-7994-  case ParsedAttr::AT_HLSLResourceBinding:
+clang/lib/Sema/SemaDeclAttr.cpp-7995-    S.HLSL().handleResourceBindingAttr(D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-7996-    break;
+--
+clang/lib/Sema/SemaDeclAttr.cpp-8189-
+clang/lib/Sema/SemaDeclAttr.cpp-8190-  case ParsedAttr::AT_EnforceTCBLeaf:
+clang/lib/Sema/SemaDeclAttr.cpp-8191-    handleEnforceTCBAttr<EnforceTCBLeafAttr, EnforceTCBAttr>(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-8192-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-8193-
+clang/lib/Sema/SemaDeclAttr.cpp-8194-  case ParsedAttr::AT_BuiltinAlias:
+clang/lib/Sema/SemaDeclAttr.cpp-8195-    handleBuiltinAliasAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-8196-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-8197-
+clang/lib/Sema/SemaDeclAttr.cpp-8198-  case ParsedAttr::AT_PreferredType:
+clang/lib/Sema/SemaDeclAttr.cpp:8199:    handlePreferredTypeAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-8200-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-8201-
+clang/lib/Sema/SemaDeclAttr.cpp-8202-  case ParsedAttr::AT_UsingIfExists:
+clang/lib/Sema/SemaDeclAttr.cpp-8203-    handleSimpleAttribute<UsingIfExistsAttr>(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-8204-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-8205-
+clang/lib/Sema/SemaDeclAttr.cpp-8206-  case ParsedAttr::AT_TypeNullable:
+clang/lib/Sema/SemaDeclAttr.cpp:8207:    handleNullableTypeAttr(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-8208-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-8209-
+clang/lib/Sema/SemaDeclAttr.cpp-8210-  case ParsedAttr::AT_VTablePointerAuthentication:
+clang/lib/Sema/SemaDeclAttr.cpp-8211-    handleVTablePointerAuthentication(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-8212-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-8213-
+clang/lib/Sema/SemaDeclAttr.cpp-8214-  case ParsedAttr::AT_ModularFormat:
+clang/lib/Sema/SemaDeclAttr.cpp-8215-    handleModularFormat(S, D, AL);
+clang/lib/Sema/SemaDeclAttr.cpp-8216-    break;
+clang/lib/Sema/SemaDeclAttr.cpp-8217-
+--
+clang/lib/Sema/SemaHLSL.cpp-2138-    LocInfo->Range = SourceRange(LocBegin, LocEnd);
+clang/lib/Sema/SemaHLSL.cpp-2139-    LocInfo->ContainedTyInfo = ContainedTyInfo;
+clang/lib/Sema/SemaHLSL.cpp-2140-  }
+clang/lib/Sema/SemaHLSL.cpp-2141-  return true;
+clang/lib/Sema/SemaHLSL.cpp-2142-}
+clang/lib/Sema/SemaHLSL.cpp-2143-
+clang/lib/Sema/SemaHLSL.cpp-2144-// Validates and creates an HLSL attribute that is applied as type attribute on
+clang/lib/Sema/SemaHLSL.cpp-2145-// HLSL resource. The attributes are collected in HLSLResourcesTypeAttrs and at
+clang/lib/Sema/SemaHLSL.cpp-2146-// the end of the declaration they are applied to the declaration type by
+clang/lib/Sema/SemaHLSL.cpp-2147-// wrapping it in HLSLAttributedResourceType.
+clang/lib/Sema/SemaHLSL.cpp:2148:bool SemaHLSL::handleResourceTypeAttr(QualType T, const ParsedAttr &AL) {
+clang/lib/Sema/SemaHLSL.cpp-2149-  // only allow resource type attributes on intangible types
+clang/lib/Sema/SemaHLSL.cpp-2150-  if (!T->isHLSLResourceType()) {
+clang/lib/Sema/SemaHLSL.cpp-2151-    Diag(AL.getLoc(), diag::err_hlsl_attribute_needs_intangible_type)
+clang/lib/Sema/SemaHLSL.cpp-2152-        << AL << getASTContext().HLSLResourceTy;
+clang/lib/Sema/SemaHLSL.cpp-2153-    return false;
+clang/lib/Sema/SemaHLSL.cpp-2154-  }
+clang/lib/Sema/SemaHLSL.cpp-2155-
+clang/lib/Sema/SemaHLSL.cpp-2156-  // validate number of arguments
+clang/lib/Sema/SemaHLSL.cpp-2157-  if (!AL.checkExactlyNumArgs(SemaRef, AL.getMinArgs()))
+clang/lib/Sema/SemaHLSL.cpp-2158-    return false;
+--
+clang/lib/Sema/SemaHLSL.cpp-2322-// diagnose resource binding on user record types, that will be done later
+clang/lib/Sema/SemaHLSL.cpp-2323-// in processResourceBindingOnDecl based on the information collected in
+clang/lib/Sema/SemaHLSL.cpp-2324-// collectResourceBindingsOnVarDecl.
+clang/lib/Sema/SemaHLSL.cpp-2325-// Returns false if the register binding is not valid.
+clang/lib/Sema/SemaHLSL.cpp-2326-static bool DiagnoseLocalRegisterBinding(Sema &S, SourceLocation &ArgLoc,
+clang/lib/Sema/SemaHLSL.cpp-2327-                                         Decl *D, RegisterType RegType,
+clang/lib/Sema/SemaHLSL.cpp-2328-                                         bool SpecifiedSpace) {
+clang/lib/Sema/SemaHLSL.cpp-2329-  int RegTypeNum = static_cast<int>(RegType);
+clang/lib/Sema/SemaHLSL.cpp-2330-
+clang/lib/Sema/SemaHLSL.cpp-2331-  // check if the decl type is groupshared
+clang/lib/Sema/SemaHLSL.cpp:2332:  if (D->hasAttr<HLSLGroupSharedAddressSpaceAttr>()) {
+clang/lib/Sema/SemaHLSL.cpp-2333-    S.Diag(ArgLoc, diag::err_hlsl_binding_type_mismatch) << RegTypeNum;
+clang/lib/Sema/SemaHLSL.cpp-2334-    return false;
+clang/lib/Sema/SemaHLSL.cpp-2335-  }
+clang/lib/Sema/SemaHLSL.cpp-2336-
+clang/lib/Sema/SemaHLSL.cpp-2337-  // Cbuffers and Tbuffers are HLSLBufferDecl types
+clang/lib/Sema/SemaHLSL.cpp-2338-  if (HLSLBufferDecl *CBufferOrTBuffer = dyn_cast<HLSLBufferDecl>(D)) {
+clang/lib/Sema/SemaHLSL.cpp-2339-    ResourceClass RC = CBufferOrTBuffer->isCBuffer() ? ResourceClass::CBuffer
+clang/lib/Sema/SemaHLSL.cpp-2340-                                                     : ResourceClass::SRV;
+clang/lib/Sema/SemaHLSL.cpp-2341-    if (RegType == getRegisterType(RC))
+clang/lib/Sema/SemaHLSL.cpp-2342-      return true;
+--
+clang/lib/Sema/SemaHLSL.cpp-4866-      if (hasCounterHandle(RD)) {
+clang/lib/Sema/SemaHLSL.cpp-4867-        if (!Binding.hasCounterImplicitOrderID()) {
+clang/lib/Sema/SemaHLSL.cpp-4868-          uint32_t OrderID = getNextImplicitBindingOrderID();
+clang/lib/Sema/SemaHLSL.cpp-4869-          Binding.setCounterImplicitOrderID(OrderID);
+clang/lib/Sema/SemaHLSL.cpp-4870-        }
+clang/lib/Sema/SemaHLSL.cpp-4871-      }
+clang/lib/Sema/SemaHLSL.cpp-4872-    }
+clang/lib/Sema/SemaHLSL.cpp-4873-
+clang/lib/Sema/SemaHLSL.cpp-4874-    // Mark groupshared variables as extern so they will have
+clang/lib/Sema/SemaHLSL.cpp-4875-    // external storage and won't be default initialized
+clang/lib/Sema/SemaHLSL.cpp:4876:    if (VD->hasAttr<HLSLGroupSharedAddressSpaceAttr>())
+clang/lib/Sema/SemaHLSL.cpp-4877-      VD->setStorageClass(StorageClass::SC_Extern);
+clang/lib/Sema/SemaHLSL.cpp-4878-  }
+clang/lib/Sema/SemaHLSL.cpp-4879-
+clang/lib/Sema/SemaHLSL.cpp-4880-  deduceAddressSpace(VD);
+clang/lib/Sema/SemaHLSL.cpp-4881-}
+clang/lib/Sema/SemaHLSL.cpp-4882-
+clang/lib/Sema/SemaHLSL.cpp-4883-bool SemaHLSL::initGlobalResourceDecl(VarDecl *VD) {
+clang/lib/Sema/SemaHLSL.cpp-4884-  assert(VD->getType()->isHLSLResourceRecord() &&
+clang/lib/Sema/SemaHLSL.cpp-4885-         "expected resource record type");
+clang/lib/Sema/SemaHLSL.cpp-4886-
+--
+clang/lib/Sema/SemaModule.cpp-940-    // Export-within-export was already diagnosed in ActOnStartExportDecl
+clang/lib/Sema/SemaModule.cpp-941-    if (!isa<FunctionDecl, ExportDecl>(D)) {
+clang/lib/Sema/SemaModule.cpp-942-      S.Diag(D->getBeginLoc(), diag::err_hlsl_export_not_on_function);
+clang/lib/Sema/SemaModule.cpp-943-      D->setInvalidDecl();
+clang/lib/Sema/SemaModule.cpp-944-      return false;
+clang/lib/Sema/SemaModule.cpp-945-    }
+clang/lib/Sema/SemaModule.cpp-946-
+clang/lib/Sema/SemaModule.cpp-947-    if (isa<FunctionDecl>(D)) {
+clang/lib/Sema/SemaModule.cpp-948-      FunctionDecl *FD = cast<FunctionDecl>(D);
+clang/lib/Sema/SemaModule.cpp-949-      for (const ParmVarDecl *PVD : FD->parameters()) {
+clang/lib/Sema/SemaModule.cpp:950:        if (PVD->hasAttr<HLSLGroupSharedAddressSpaceAttr>()) {
+clang/lib/Sema/SemaModule.cpp-951-          S.Diag(D->getBeginLoc(), diag::err_hlsl_attr_incompatible)
+clang/lib/Sema/SemaModule.cpp-952-              << "'export'" << "'groupshared' parameter";
+clang/lib/Sema/SemaModule.cpp-953-          D->setInvalidDecl();
+clang/lib/Sema/SemaModule.cpp-954-          return false;
+clang/lib/Sema/SemaModule.cpp-955-        }
+clang/lib/Sema/SemaModule.cpp-956-      }
+clang/lib/Sema/SemaModule.cpp-957-    }
+clang/lib/Sema/SemaModule.cpp-958-  }
+clang/lib/Sema/SemaModule.cpp-959-
+clang/lib/Sema/SemaModule.cpp-960-  //  C++20 [module.interface]p3:
+--
+clang/lib/Sema/SemaType.cpp-400-  TAL_DeclChunk,
+clang/lib/Sema/SemaType.cpp-401-  /// The attribute is immediately after the declaration's name.
+clang/lib/Sema/SemaType.cpp-402-  TAL_DeclName
+clang/lib/Sema/SemaType.cpp-403-};
+clang/lib/Sema/SemaType.cpp-404-
+clang/lib/Sema/SemaType.cpp-405-static void
+clang/lib/Sema/SemaType.cpp-406-processTypeAttrs(TypeProcessingState &state, QualType &type,
+clang/lib/Sema/SemaType.cpp-407-                 TypeAttrLocation TAL, const ParsedAttributesView &attrs,
+clang/lib/Sema/SemaType.cpp-408-                 CUDAFunctionTarget CFT = CUDAFunctionTarget::HostDevice);
+clang/lib/Sema/SemaType.cpp-409-
+clang/lib/Sema/SemaType.cpp:410:static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
+clang/lib/Sema/SemaType.cpp-411-                                   QualType &type, CUDAFunctionTarget CFT);
+clang/lib/Sema/SemaType.cpp-412-
+clang/lib/Sema/SemaType.cpp-413-static bool handleMSPointerTypeQualifierAttr(TypeProcessingState &state,
+clang/lib/Sema/SemaType.cpp-414-                                             ParsedAttr &attr, QualType &type);
+clang/lib/Sema/SemaType.cpp-415-
+clang/lib/Sema/SemaType.cpp:416:static bool handleObjCGCTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
+clang/lib/Sema/SemaType.cpp-417-                                 QualType &type);
+clang/lib/Sema/SemaType.cpp-418-
+clang/lib/Sema/SemaType.cpp:419:static bool handleObjCOwnershipTypeAttr(TypeProcessingState &state,
+clang/lib/Sema/SemaType.cpp-420-                                        ParsedAttr &attr, QualType &type);
+clang/lib/Sema/SemaType.cpp-421-
+clang/lib/Sema/SemaType.cpp:422:static bool handleObjCPointerTypeAttr(TypeProcessingState &state,
+clang/lib/Sema/SemaType.cpp-423-                                      ParsedAttr &attr, QualType &type) {
+clang/lib/Sema/SemaType.cpp-424-  if (attr.getKind() == ParsedAttr::AT_ObjCGC)
+clang/lib/Sema/SemaType.cpp:425:    return handleObjCGCTypeAttr(state, attr, type);
+clang/lib/Sema/SemaType.cpp-426-  assert(attr.getKind() == ParsedAttr::AT_ObjCOwnership);
+clang/lib/Sema/SemaType.cpp:427:  return handleObjCOwnershipTypeAttr(state, attr, type);
+clang/lib/Sema/SemaType.cpp-428-}
+clang/lib/Sema/SemaType.cpp-429-
+clang/lib/Sema/SemaType.cpp-430-/// Given the index of a declarator chunk, check whether that chunk
+clang/lib/Sema/SemaType.cpp-431-/// directly specifies the return type of a function and, if so, find
+clang/lib/Sema/SemaType.cpp-432-/// an appropriate place for it.
+clang/lib/Sema/SemaType.cpp-433-///
+clang/lib/Sema/SemaType.cpp-434-/// \param i - a notional index which the search will start
+clang/lib/Sema/SemaType.cpp-435-///   immediately inside
+clang/lib/Sema/SemaType.cpp-436-///
+clang/lib/Sema/SemaType.cpp-437-/// \param onlyBlockPointers Whether we should only look into block
+--
+clang/lib/Sema/SemaType.cpp-586-    case DeclaratorChunk::Function:
+clang/lib/Sema/SemaType.cpp-587-      considerDeclSpec = false;
+clang/lib/Sema/SemaType.cpp-588-      goto done;
+clang/lib/Sema/SemaType.cpp-589-    }
+clang/lib/Sema/SemaType.cpp-590-  }
+clang/lib/Sema/SemaType.cpp-591- done:
+clang/lib/Sema/SemaType.cpp-592-
+clang/lib/Sema/SemaType.cpp-593-  // That might actually be the decl spec if we weren't blocked by
+clang/lib/Sema/SemaType.cpp-594-  // anything in the declarator.
+clang/lib/Sema/SemaType.cpp-595-  if (considerDeclSpec) {
+clang/lib/Sema/SemaType.cpp:596:    if (handleObjCPointerTypeAttr(state, attr, declSpecType)) {
+clang/lib/Sema/SemaType.cpp-597-      // Splice the attribute into the decl spec.  Prevents the
+clang/lib/Sema/SemaType.cpp-598-      // attribute from being applied multiple times and gives
+clang/lib/Sema/SemaType.cpp-599-      // the source-location-filler something to work with.
+clang/lib/Sema/SemaType.cpp-600-      state.saveDeclSpecAttrs();
+clang/lib/Sema/SemaType.cpp-601-      declarator.getMutableDeclSpec().getAttributes().takeOneFrom(
+clang/lib/Sema/SemaType.cpp-602-          declarator.getAttributes(), &attr);
+clang/lib/Sema/SemaType.cpp-603-      return;
+clang/lib/Sema/SemaType.cpp-604-    }
+clang/lib/Sema/SemaType.cpp-605-  }
+clang/lib/Sema/SemaType.cpp-606-
+--
+clang/lib/Sema/SemaType.cpp-660-
+clang/lib/Sema/SemaType.cpp-661-  // Put it on the innermost function chunk, if there is one.
+clang/lib/Sema/SemaType.cpp-662-  for (unsigned i = 0, e = declarator.getNumTypeObjects(); i != e; ++i) {
+clang/lib/Sema/SemaType.cpp-663-    DeclaratorChunk &chunk = declarator.getTypeObject(i);
+clang/lib/Sema/SemaType.cpp-664-    if (chunk.Kind != DeclaratorChunk::Function) continue;
+clang/lib/Sema/SemaType.cpp-665-
+clang/lib/Sema/SemaType.cpp-666-    moveAttrFromListToList(attr, attrList, chunk.getAttrs());
+clang/lib/Sema/SemaType.cpp-667-    return true;
+clang/lib/Sema/SemaType.cpp-668-  }
+clang/lib/Sema/SemaType.cpp-669-
+clang/lib/Sema/SemaType.cpp:670:  return handleFunctionTypeAttr(state, attr, declSpecType, CFT);
+clang/lib/Sema/SemaType.cpp-671-}
+clang/lib/Sema/SemaType.cpp-672-
+clang/lib/Sema/SemaType.cpp-673-/// A function type attribute was written in the decl spec.  Try to
+clang/lib/Sema/SemaType.cpp-674-/// apply it somewhere.
+clang/lib/Sema/SemaType.cpp-675-static void distributeFunctionTypeAttrFromDeclSpec(TypeProcessingState &state,
+clang/lib/Sema/SemaType.cpp-676-                                                   ParsedAttr &attr,
+clang/lib/Sema/SemaType.cpp-677-                                                   QualType &declSpecType,
+clang/lib/Sema/SemaType.cpp-678-                                                   CUDAFunctionTarget CFT) {
+clang/lib/Sema/SemaType.cpp-679-  state.saveDeclSpecAttrs();
+clang/lib/Sema/SemaType.cpp-680-
+--
+clang/lib/Sema/SemaType.cpp-3757-    Sema &S, Declarator &D, const ParsedAttributesView &AttrList,
+clang/lib/Sema/SemaType.cpp-3758-    const DeclaratorChunk::FunctionTypeInfo &FTI, unsigned ChunkIndex) {
+clang/lib/Sema/SemaType.cpp-3759-  assert(D.getTypeObject(ChunkIndex).Kind == DeclaratorChunk::Function);
+clang/lib/Sema/SemaType.cpp-3760-
+clang/lib/Sema/SemaType.cpp-3761-  // Check for an explicit CC attribute.
+clang/lib/Sema/SemaType.cpp-3762-  for (const ParsedAttr &AL : AttrList) {
+clang/lib/Sema/SemaType.cpp-3763-    switch (AL.getKind()) {
+clang/lib/Sema/SemaType.cpp-3764-    CALLING_CONV_ATTRS_CASELIST : {
+clang/lib/Sema/SemaType.cpp-3765-      // Ignore attributes that don't validate or can't apply to the
+clang/lib/Sema/SemaType.cpp-3766-      // function type.  We'll diagnose the failure to apply them in
+clang/lib/Sema/SemaType.cpp:3767:      // handleFunctionTypeAttr.
+clang/lib/Sema/SemaType.cpp-3768-      CallingConv CC;
+clang/lib/Sema/SemaType.cpp-3769-      if (!S.CheckCallingConvAttr(AL, CC, /*FunctionDecl=*/nullptr,
+clang/lib/Sema/SemaType.cpp-3770-                                  S.CUDA().IdentifyTarget(D.getAttributes())) &&
+clang/lib/Sema/SemaType.cpp-3771-          (!FTI.isVariadic || supportsVariadicCall(CC))) {
+clang/lib/Sema/SemaType.cpp-3772-        return CC;
+clang/lib/Sema/SemaType.cpp-3773-      }
+clang/lib/Sema/SemaType.cpp-3774-      break;
+clang/lib/Sema/SemaType.cpp-3775-    }
+clang/lib/Sema/SemaType.cpp-3776-
+clang/lib/Sema/SemaType.cpp-3777-    default:
+--
+clang/lib/Sema/SemaType.cpp-6542-    ASIdx =
+clang/lib/Sema/SemaType.cpp-6543-        getLangASFromTargetAS(static_cast<unsigned>(addrSpace.getZExtValue()));
+clang/lib/Sema/SemaType.cpp-6544-    return true;
+clang/lib/Sema/SemaType.cpp-6545-  }
+clang/lib/Sema/SemaType.cpp-6546-
+clang/lib/Sema/SemaType.cpp-6547-  // Default value for DependentAddressSpaceTypes
+clang/lib/Sema/SemaType.cpp-6548-  ASIdx = LangAS::Default;
+clang/lib/Sema/SemaType.cpp-6549-  return true;
+clang/lib/Sema/SemaType.cpp-6550-}
+clang/lib/Sema/SemaType.cpp-6551-
+clang/lib/Sema/SemaType.cpp:6552:QualType Sema::BuildAddressSpaceAttr(QualType &T, LangAS ASIdx, Expr *AddrSpace,
+clang/lib/Sema/SemaType.cpp-6553-                                     SourceLocation AttrLoc) {
+clang/lib/Sema/SemaType.cpp-6554-  if (!AddrSpace->isValueDependent()) {
+clang/lib/Sema/SemaType.cpp-6555-    if (DiagnoseMultipleAddrSpaceAttributes(*this, T.getAddressSpace(), ASIdx,
+clang/lib/Sema/SemaType.cpp-6556-                                            AttrLoc))
+clang/lib/Sema/SemaType.cpp-6557-      return QualType();
+clang/lib/Sema/SemaType.cpp-6558-
+clang/lib/Sema/SemaType.cpp-6559-    return Context.getAddrSpaceQualType(T, ASIdx);
+clang/lib/Sema/SemaType.cpp-6560-  }
+clang/lib/Sema/SemaType.cpp-6561-
+clang/lib/Sema/SemaType.cpp-6562-  // A check with similar intentions as checking if a type already has an
+--
+clang/lib/Sema/SemaType.cpp-6565-  // lined up to have another address space on it and we can't have
+clang/lib/Sema/SemaType.cpp-6566-  // multiple address spaces on the one pointer indirection
+clang/lib/Sema/SemaType.cpp-6567-  if (T->getAs<DependentAddressSpaceType>()) {
+clang/lib/Sema/SemaType.cpp-6568-    Diag(AttrLoc, diag::err_attribute_address_multiple_qualifiers);
+clang/lib/Sema/SemaType.cpp-6569-    return QualType();
+clang/lib/Sema/SemaType.cpp-6570-  }
+clang/lib/Sema/SemaType.cpp-6571-
+clang/lib/Sema/SemaType.cpp-6572-  return Context.getDependentAddressSpaceType(T, AddrSpace, AttrLoc);
+clang/lib/Sema/SemaType.cpp-6573-}
+clang/lib/Sema/SemaType.cpp-6574-
+clang/lib/Sema/SemaType.cpp:6575:QualType Sema::BuildAddressSpaceAttr(QualType &T, Expr *AddrSpace,
+clang/lib/Sema/SemaType.cpp-6576-                                     SourceLocation AttrLoc) {
+clang/lib/Sema/SemaType.cpp-6577-  LangAS ASIdx;
+clang/lib/Sema/SemaType.cpp-6578-  if (!BuildAddressSpaceIndex(*this, ASIdx, AddrSpace, AttrLoc))
+clang/lib/Sema/SemaType.cpp-6579-    return QualType();
+clang/lib/Sema/SemaType.cpp:6580:  return BuildAddressSpaceAttr(T, ASIdx, AddrSpace, AttrLoc);
+clang/lib/Sema/SemaType.cpp-6581-}
+clang/lib/Sema/SemaType.cpp-6582-
+clang/lib/Sema/SemaType.cpp-6583-static void HandleBTFTypeTagAttribute(QualType &Type, const ParsedAttr &Attr,
+clang/lib/Sema/SemaType.cpp-6584-                                      TypeProcessingState &State) {
+clang/lib/Sema/SemaType.cpp-6585-  Sema &S = State.getSema();
+clang/lib/Sema/SemaType.cpp-6586-
+clang/lib/Sema/SemaType.cpp-6587-  // This attribute is only supported in C.
+clang/lib/Sema/SemaType.cpp-6588-  // FIXME: we should implement checkCommonAttributeFeatures() in SemaAttr.cpp
+clang/lib/Sema/SemaType.cpp-6589-  // such that it handles type attributes, and then call that from
+clang/lib/Sema/SemaType.cpp-6590-  // processTypeAttrs() instead of one-off checks like this.
+--
+clang/lib/Sema/SemaType.cpp-6609-    Attr.setInvalid();
+clang/lib/Sema/SemaType.cpp-6610-    return;
+clang/lib/Sema/SemaType.cpp-6611-  }
+clang/lib/Sema/SemaType.cpp-6612-
+clang/lib/Sema/SemaType.cpp-6613-  ASTContext &Ctx = S.Context;
+clang/lib/Sema/SemaType.cpp-6614-  StringRef BTFTypeTag = StrLiteral->getString();
+clang/lib/Sema/SemaType.cpp-6615-  Type = State.getBTFTagAttributedType(
+clang/lib/Sema/SemaType.cpp-6616-      ::new (Ctx) BTFTypeTagAttr(Ctx, Attr, BTFTypeTag), Type);
+clang/lib/Sema/SemaType.cpp-6617-}
+clang/lib/Sema/SemaType.cpp-6618-
+clang/lib/Sema/SemaType.cpp:6619:/// HandleAddressSpaceTypeAttribute - Process an address_space attribute on the
+clang/lib/Sema/SemaType.cpp-6620-/// specified type.  The attribute contains 1 argument, the id of the address
+clang/lib/Sema/SemaType.cpp-6621-/// space for the type.
+clang/lib/Sema/SemaType.cpp-6622-static void HandleAddressSpaceTypeAttribute(QualType &Type,
+clang/lib/Sema/SemaType.cpp-6623-                                            const ParsedAttr &Attr,
+clang/lib/Sema/SemaType.cpp-6624-                                            TypeProcessingState &State) {
+clang/lib/Sema/SemaType.cpp-6625-  Sema &S = State.getSema();
+clang/lib/Sema/SemaType.cpp-6626-
+clang/lib/Sema/SemaType.cpp-6627-  // ISO/IEC TR 18037 S5.3 (amending C99 6.7.3): "A function type shall not be
+clang/lib/Sema/SemaType.cpp-6628-  // qualified by an address-space qualifier."
+clang/lib/Sema/SemaType.cpp-6629-  if (Type->isFunctionType()) {
+--
+clang/lib/Sema/SemaType.cpp-6645-
+clang/lib/Sema/SemaType.cpp-6646-    Expr *ASArgExpr = Attr.getArgAsExpr(0);
+clang/lib/Sema/SemaType.cpp-6647-    LangAS ASIdx;
+clang/lib/Sema/SemaType.cpp-6648-    if (!BuildAddressSpaceIndex(S, ASIdx, ASArgExpr, Attr.getLoc())) {
+clang/lib/Sema/SemaType.cpp-6649-      Attr.setInvalid();
+clang/lib/Sema/SemaType.cpp-6650-      return;
+clang/lib/Sema/SemaType.cpp-6651-    }
+clang/lib/Sema/SemaType.cpp-6652-
+clang/lib/Sema/SemaType.cpp-6653-    ASTContext &Ctx = S.Context;
+clang/lib/Sema/SemaType.cpp-6654-    auto *ASAttr =
+clang/lib/Sema/SemaType.cpp:6655:        ::new (Ctx) AddressSpaceAttr(Ctx, Attr, static_cast<unsigned>(ASIdx));
+clang/lib/Sema/SemaType.cpp-6656-
+clang/lib/Sema/SemaType.cpp-6657-    // If the expression is not value dependent (not templated), then we can
+clang/lib/Sema/SemaType.cpp-6658-    // apply the address space qualifiers just to the equivalent type.
+clang/lib/Sema/SemaType.cpp-6659-    // Otherwise, we make an AttributedType with the modified and equivalent
+clang/lib/Sema/SemaType.cpp-6660-    // type the same, and wrap it in a DependentAddressSpaceType. When this
+clang/lib/Sema/SemaType.cpp-6661-    // dependent type is resolved, the qualifier is added to the equivalent type
+clang/lib/Sema/SemaType.cpp-6662-    // later.
+clang/lib/Sema/SemaType.cpp-6663-    QualType T;
+clang/lib/Sema/SemaType.cpp-6664-    if (!ASArgExpr->isValueDependent()) {
+clang/lib/Sema/SemaType.cpp-6665-      QualType EquivType =
+clang/lib/Sema/SemaType.cpp:6666:          S.BuildAddressSpaceAttr(Type, ASIdx, ASArgExpr, Attr.getLoc());
+clang/lib/Sema/SemaType.cpp-6667-      if (EquivType.isNull()) {
+clang/lib/Sema/SemaType.cpp-6668-        Attr.setInvalid();
+clang/lib/Sema/SemaType.cpp-6669-        return;
+clang/lib/Sema/SemaType.cpp-6670-      }
+clang/lib/Sema/SemaType.cpp-6671-      T = State.getAttributedType(ASAttr, Type, EquivType);
+clang/lib/Sema/SemaType.cpp-6672-    } else {
+clang/lib/Sema/SemaType.cpp-6673-      T = State.getAttributedType(ASAttr, Type, Type);
+clang/lib/Sema/SemaType.cpp:6674:      T = S.BuildAddressSpaceAttr(T, ASIdx, ASArgExpr, Attr.getLoc());
+clang/lib/Sema/SemaType.cpp-6675-    }
+clang/lib/Sema/SemaType.cpp-6676-
+clang/lib/Sema/SemaType.cpp-6677-    if (!T.isNull())
+clang/lib/Sema/SemaType.cpp-6678-      Type = T;
+clang/lib/Sema/SemaType.cpp-6679-    else
+clang/lib/Sema/SemaType.cpp-6680-      Attr.setInvalid();
+clang/lib/Sema/SemaType.cpp-6681-  } else {
+clang/lib/Sema/SemaType.cpp-6682-    // The keyword-based type attributes imply which address space to use.
+clang/lib/Sema/SemaType.cpp-6683-    ASIdx = S.getLangOpts().SYCLIsDevice ? Attr.asSYCLLangAS()
+clang/lib/Sema/SemaType.cpp-6684-                                         : Attr.asOpenCLLangAS();
+--
+clang/lib/Sema/SemaType.cpp-6794-        Type = State.getOverflowBehaviorType(Kind,
+clang/lib/Sema/SemaType.cpp-6795-                                             ExistingOBT->getUnderlyingType());
+clang/lib/Sema/SemaType.cpp-6796-      }
+clang/lib/Sema/SemaType.cpp-6797-      return;
+clang/lib/Sema/SemaType.cpp-6798-    }
+clang/lib/Sema/SemaType.cpp-6799-  } else {
+clang/lib/Sema/SemaType.cpp-6800-    Type = State.getOverflowBehaviorType(Kind, Type);
+clang/lib/Sema/SemaType.cpp-6801-  }
+clang/lib/Sema/SemaType.cpp-6802-}
+clang/lib/Sema/SemaType.cpp-6803-
+clang/lib/Sema/SemaType.cpp:6804:/// handleObjCOwnershipTypeAttr - Process an objc_ownership
+clang/lib/Sema/SemaType.cpp-6805-/// attribute on the specified type.
+clang/lib/Sema/SemaType.cpp-6806-///
+clang/lib/Sema/SemaType.cpp-6807-/// Returns 'true' if the attribute was handled.
+clang/lib/Sema/SemaType.cpp:6808:static bool handleObjCOwnershipTypeAttr(TypeProcessingState &state,
+clang/lib/Sema/SemaType.cpp-6809-                                        ParsedAttr &attr, QualType &type) {
+clang/lib/Sema/SemaType.cpp-6810-  bool NonObjCPointer = false;
+clang/lib/Sema/SemaType.cpp-6811-
+clang/lib/Sema/SemaType.cpp-6812-  if (!type->isDependentType() && !type->isUndeducedType()) {
+clang/lib/Sema/SemaType.cpp-6813-    if (const PointerType *ptr = type->getAs<PointerType>()) {
+clang/lib/Sema/SemaType.cpp-6814-      QualType pointee = ptr->getPointeeType();
+clang/lib/Sema/SemaType.cpp-6815-      if (pointee->isObjCRetainableType() || pointee->isPointerType())
+clang/lib/Sema/SemaType.cpp-6816-        return false;
+clang/lib/Sema/SemaType.cpp-6817-      // It is important not to lose the source info that there was an attribute
+clang/lib/Sema/SemaType.cpp-6818-      // applied to non-objc pointer. We will create an attributed type but
+--
+clang/lib/Sema/SemaType.cpp-6981-          S.Diag(ObjT->getInterfaceDecl()->getLocation(),
+clang/lib/Sema/SemaType.cpp-6982-                 diag::note_class_declared);
+clang/lib/Sema/SemaType.cpp-6983-        }
+clang/lib/Sema/SemaType.cpp-6984-      }
+clang/lib/Sema/SemaType.cpp-6985-    }
+clang/lib/Sema/SemaType.cpp-6986-  }
+clang/lib/Sema/SemaType.cpp-6987-
+clang/lib/Sema/SemaType.cpp-6988-  return true;
+clang/lib/Sema/SemaType.cpp-6989-}
+clang/lib/Sema/SemaType.cpp-6990-
+clang/lib/Sema/SemaType.cpp:6991:/// handleObjCGCTypeAttr - Process the __attribute__((objc_gc)) type
+clang/lib/Sema/SemaType.cpp-6992-/// attribute on the specified type.  Returns true to indicate that
+clang/lib/Sema/SemaType.cpp-6993-/// the attribute was handled, false to indicate that the type does
+clang/lib/Sema/SemaType.cpp-6994-/// not permit the attribute.
+clang/lib/Sema/SemaType.cpp:6995:static bool handleObjCGCTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
+clang/lib/Sema/SemaType.cpp-6996-                                 QualType &type) {
+clang/lib/Sema/SemaType.cpp-6997-  Sema &S = state.getSema();
+clang/lib/Sema/SemaType.cpp-6998-
+clang/lib/Sema/SemaType.cpp-6999-  // Delay if this isn't some kind of pointer.
+clang/lib/Sema/SemaType.cpp-7000-  if (!type->isPointerType() &&
+clang/lib/Sema/SemaType.cpp-7001-      !type->isObjCObjectPointerType() &&
+clang/lib/Sema/SemaType.cpp-7002-      !type->isBlockPointerType())
+clang/lib/Sema/SemaType.cpp-7003-    return false;
+clang/lib/Sema/SemaType.cpp-7004-
+clang/lib/Sema/SemaType.cpp-7005-  if (type.getObjCGCAttr() != Qualifiers::GCNone) {
+--
+clang/lib/Sema/SemaType.cpp-7829-    Diag(CondExpr->getExprLoc(), diag::err_attribute_argument_type)
+clang/lib/Sema/SemaType.cpp-7830-        << AttributeName << AANT_ArgumentIntegerConstant
+clang/lib/Sema/SemaType.cpp-7831-        << CondExpr->getSourceRange();
+clang/lib/Sema/SemaType.cpp-7832-    return std::nullopt;
+clang/lib/Sema/SemaType.cpp-7833-  }
+clang/lib/Sema/SemaType.cpp-7834-  return !ConditionValue->isZero() ? FunctionEffectMode::True
+clang/lib/Sema/SemaType.cpp-7835-                                   : FunctionEffectMode::False;
+clang/lib/Sema/SemaType.cpp-7836-}
+clang/lib/Sema/SemaType.cpp-7837-
+clang/lib/Sema/SemaType.cpp-7838-static bool
+clang/lib/Sema/SemaType.cpp:7839:handleNonBlockingNonAllocatingTypeAttr(TypeProcessingState &TPState,
+clang/lib/Sema/SemaType.cpp-7840-                                       ParsedAttr &PAttr, QualType &QT,
+clang/lib/Sema/SemaType.cpp-7841-                                       FunctionTypeUnwrapper &Unwrapped) {
+clang/lib/Sema/SemaType.cpp-7842-  // Delay if this is not a function type.
+clang/lib/Sema/SemaType.cpp-7843-  if (!Unwrapped.isFunctionType())
+clang/lib/Sema/SemaType.cpp-7844-    return false;
+clang/lib/Sema/SemaType.cpp-7845-
+clang/lib/Sema/SemaType.cpp-7846-  Sema &S = TPState.getSema();
+clang/lib/Sema/SemaType.cpp-7847-
+clang/lib/Sema/SemaType.cpp-7848-  // Require FunctionProtoType.
+clang/lib/Sema/SemaType.cpp-7849-  auto *FPT = Unwrapped.get()->getAs<FunctionProtoType>();
+--
+clang/lib/Sema/SemaType.cpp-8022-    }
+clang/lib/Sema/SemaType.cpp-8023-
+clang/lib/Sema/SemaType.cpp-8024-    EPI.setArmSMEAttribute(
+clang/lib/Sema/SemaType.cpp-8025-        (FunctionType::AArch64SMETypeAttributes)((State << Shift)));
+clang/lib/Sema/SemaType.cpp-8026-  }
+clang/lib/Sema/SemaType.cpp-8027-  return false;
+clang/lib/Sema/SemaType.cpp-8028-}
+clang/lib/Sema/SemaType.cpp-8029-
+clang/lib/Sema/SemaType.cpp-8030-/// Process an individual function attribute.  Returns true to
+clang/lib/Sema/SemaType.cpp-8031-/// indicate that the attribute was handled, false if it wasn't.
+clang/lib/Sema/SemaType.cpp:8032:static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
+clang/lib/Sema/SemaType.cpp-8033-                                   QualType &type, CUDAFunctionTarget CFT) {
+clang/lib/Sema/SemaType.cpp-8034-  Sema &S = state.getSema();
+clang/lib/Sema/SemaType.cpp-8035-
+clang/lib/Sema/SemaType.cpp-8036-  FunctionTypeUnwrapper unwrapped(S, type);
+clang/lib/Sema/SemaType.cpp-8037-
+clang/lib/Sema/SemaType.cpp-8038-  if (attr.getKind() == ParsedAttr::AT_NoReturn) {
+clang/lib/Sema/SemaType.cpp-8039-    if (S.CheckAttrNoArgs(attr))
+clang/lib/Sema/SemaType.cpp-8040-      return true;
+clang/lib/Sema/SemaType.cpp-8041-
+clang/lib/Sema/SemaType.cpp-8042-    // Delay if this is not a function type.
+--
+clang/lib/Sema/SemaType.cpp-8327-                   QualType{Proto, 0},
+clang/lib/Sema/SemaType.cpp-8328-                   FunctionProtoType::ExceptionSpecInfo{EST_NoThrow})
+clang/lib/Sema/SemaType.cpp-8329-               ->getAs<FunctionType>());
+clang/lib/Sema/SemaType.cpp-8330-    return true;
+clang/lib/Sema/SemaType.cpp-8331-  }
+clang/lib/Sema/SemaType.cpp-8332-
+clang/lib/Sema/SemaType.cpp-8333-  if (attr.getKind() == ParsedAttr::AT_NonBlocking ||
+clang/lib/Sema/SemaType.cpp-8334-      attr.getKind() == ParsedAttr::AT_NonAllocating ||
+clang/lib/Sema/SemaType.cpp-8335-      attr.getKind() == ParsedAttr::AT_Blocking ||
+clang/lib/Sema/SemaType.cpp-8336-      attr.getKind() == ParsedAttr::AT_Allocating) {
+clang/lib/Sema/SemaType.cpp:8337:    return handleNonBlockingNonAllocatingTypeAttr(state, attr, type, unwrapped);
+clang/lib/Sema/SemaType.cpp-8338-  }
+clang/lib/Sema/SemaType.cpp-8339-
+clang/lib/Sema/SemaType.cpp-8340-  // Delay if the type didn't work out to a function.
+clang/lib/Sema/SemaType.cpp-8341-  if (!unwrapped.isFunctionType()) return false;
+clang/lib/Sema/SemaType.cpp-8342-
+clang/lib/Sema/SemaType.cpp-8343-  // Otherwise, a calling convention.
+clang/lib/Sema/SemaType.cpp-8344-  CallingConv CC;
+clang/lib/Sema/SemaType.cpp-8345-  if (S.CheckCallingConvAttr(attr, CC, /*FunctionDecl=*/nullptr, CFT))
+clang/lib/Sema/SemaType.cpp-8346-    return true;
+clang/lib/Sema/SemaType.cpp-8347-
+--
+clang/lib/Sema/SemaType.cpp-9114-          state.getSema().Diag(attr.getLoc(), diag::warn_hlsl_groupshared_202x);
+clang/lib/Sema/SemaType.cpp-9115-
+clang/lib/Sema/SemaType.cpp-9116-        // Note: we don't check for the usage of HLSLParamModifiers in/out/inout
+clang/lib/Sema/SemaType.cpp-9117-        // here because the check in the AT_HLSLParamModifier case is sufficient
+clang/lib/Sema/SemaType.cpp-9118-        // regardless of the order of groupshared or in/out/inout specified in
+clang/lib/Sema/SemaType.cpp-9119-        // the parameter. And checking there produces a better error message.
+clang/lib/Sema/SemaType.cpp-9120-      }
+clang/lib/Sema/SemaType.cpp-9121-      attr.setUsedAsTypeAttr();
+clang/lib/Sema/SemaType.cpp-9122-      break;
+clang/lib/Sema/SemaType.cpp-9123-    OBJC_POINTER_TYPE_ATTRS_CASELIST:
+clang/lib/Sema/SemaType.cpp:9124:      if (!handleObjCPointerTypeAttr(state, attr, type))
+clang/lib/Sema/SemaType.cpp-9125-        distributeObjCPointerTypeAttr(state, attr, type);
+clang/lib/Sema/SemaType.cpp-9126-      attr.setUsedAsTypeAttr();
+clang/lib/Sema/SemaType.cpp-9127-      break;
+clang/lib/Sema/SemaType.cpp-9128-    case ParsedAttr::AT_VectorSize:
+clang/lib/Sema/SemaType.cpp-9129-      HandleVectorSizeAttr(type, attr, state.getSema());
+clang/lib/Sema/SemaType.cpp-9130-      attr.setUsedAsTypeAttr();
+clang/lib/Sema/SemaType.cpp-9131-      break;
+clang/lib/Sema/SemaType.cpp-9132-    case ParsedAttr::AT_ExtVectorType:
+clang/lib/Sema/SemaType.cpp-9133-      HandleExtVectorTypeAttr(type, attr, state.getSema());
+clang/lib/Sema/SemaType.cpp-9134-      attr.setUsedAsTypeAttr();
+--
+clang/lib/Sema/SemaType.cpp-9282-        break;
+clang/lib/Sema/SemaType.cpp-9283-      [[fallthrough]];
+clang/lib/Sema/SemaType.cpp-9284-    FUNCTION_TYPE_ATTRS_CASELIST:
+clang/lib/Sema/SemaType.cpp-9285-
+clang/lib/Sema/SemaType.cpp-9286-      attr.setUsedAsTypeAttr();
+clang/lib/Sema/SemaType.cpp-9287-
+clang/lib/Sema/SemaType.cpp-9288-      // Attributes with standard syntax have strict rules for what they
+clang/lib/Sema/SemaType.cpp-9289-      // appertain to and hence should not use the "distribution" logic below.
+clang/lib/Sema/SemaType.cpp-9290-      if (attr.isStandardAttributeSyntax() ||
+clang/lib/Sema/SemaType.cpp-9291-          attr.isRegularKeywordAttribute()) {
+clang/lib/Sema/SemaType.cpp:9292:        if (!handleFunctionTypeAttr(state, attr, type, CFT)) {
+clang/lib/Sema/SemaType.cpp-9293-          diagnoseBadTypeAttribute(state.getSema(), attr, type);
+clang/lib/Sema/SemaType.cpp-9294-          attr.setInvalid();
+clang/lib/Sema/SemaType.cpp-9295-        }
+clang/lib/Sema/SemaType.cpp-9296-        break;
+clang/lib/Sema/SemaType.cpp-9297-      }
+clang/lib/Sema/SemaType.cpp-9298-
+clang/lib/Sema/SemaType.cpp-9299-      // Never process function type attributes as part of the
+clang/lib/Sema/SemaType.cpp-9300-      // declaration-specifiers.
+clang/lib/Sema/SemaType.cpp-9301-      if (TAL == TAL_DeclSpec)
+clang/lib/Sema/SemaType.cpp-9302-        distributeFunctionTypeAttrFromDeclSpec(state, attr, type, CFT);
+clang/lib/Sema/SemaType.cpp-9303-
+clang/lib/Sema/SemaType.cpp-9304-      // Otherwise, handle the possible delays.
+clang/lib/Sema/SemaType.cpp:9305:      else if (!handleFunctionTypeAttr(state, attr, type, CFT))
+clang/lib/Sema/SemaType.cpp-9306-        distributeFunctionTypeAttr(state, attr, type);
+clang/lib/Sema/SemaType.cpp-9307-      break;
+clang/lib/Sema/SemaType.cpp-9308-    case ParsedAttr::AT_AcquireHandle: {
+clang/lib/Sema/SemaType.cpp-9309-      if (!type->isFunctionType())
+clang/lib/Sema/SemaType.cpp-9310-        return;
+clang/lib/Sema/SemaType.cpp-9311-
+clang/lib/Sema/SemaType.cpp-9312-      if (attr.getNumArgs() != 1) {
+clang/lib/Sema/SemaType.cpp-9313-        state.getSema().Diag(attr.getLoc(),
+clang/lib/Sema/SemaType.cpp-9314-                             diag::err_attribute_wrong_number_arguments)
+clang/lib/Sema/SemaType.cpp-9315-            << attr << 1;
+--
+clang/lib/Sema/SemaType.cpp-9333-    }
+clang/lib/Sema/SemaType.cpp-9334-    case ParsedAttr::AT_HLSLResourceClass:
+clang/lib/Sema/SemaType.cpp-9335-    case ParsedAttr::AT_HLSLResourceDimension:
+clang/lib/Sema/SemaType.cpp-9336-    case ParsedAttr::AT_HLSLROV:
+clang/lib/Sema/SemaType.cpp-9337-    case ParsedAttr::AT_HLSLRawBuffer:
+clang/lib/Sema/SemaType.cpp-9338-    case ParsedAttr::AT_HLSLContainedType: {
+clang/lib/Sema/SemaType.cpp-9339-      // Only collect HLSL resource type attributes that are in
+clang/lib/Sema/SemaType.cpp-9340-      // decl-specifier-seq; do not collect attributes on declarations or those
+clang/lib/Sema/SemaType.cpp-9341-      // that get to slide after declaration name.
+clang/lib/Sema/SemaType.cpp-9342-      if (TAL == TAL_DeclSpec &&
+clang/lib/Sema/SemaType.cpp:9343:          state.getSema().HLSL().handleResourceTypeAttr(type, attr))
+clang/lib/Sema/SemaType.cpp-9344-        attr.setUsedAsTypeAttr();
+clang/lib/Sema/SemaType.cpp-9345-      break;
+clang/lib/Sema/SemaType.cpp-9346-    }
+clang/lib/Sema/SemaType.cpp-9347-    }
+clang/lib/Sema/SemaType.cpp-9348-
+clang/lib/Sema/SemaType.cpp-9349-    // Handle attributes that are defined in a macro. We do not want this to be
+clang/lib/Sema/SemaType.cpp-9350-    // applied to ObjC builtin attributes.
+clang/lib/Sema/SemaType.cpp-9351-    if (isa<AttributedType>(type) && attr.hasMacroIdentifier() &&
+clang/lib/Sema/SemaType.cpp-9352-        !type.getQualifiers().hasObjCLifetime() &&
+clang/lib/Sema/SemaType.cpp-9353-        !type.getQualifiers().hasObjCGCAttr() &&
+--
+clang/lib/Sema/TreeTransform.h-17586-    QualType ElementType, ArraySizeModifier SizeMod, Expr *SizeExpr,
+clang/lib/Sema/TreeTransform.h-17587-    unsigned IndexTypeQuals, SourceRange BracketsRange) {
+clang/lib/Sema/TreeTransform.h-17588-  return getDerived().RebuildArrayType(ElementType, SizeMod, nullptr,
+clang/lib/Sema/TreeTransform.h-17589-                                       SizeExpr,
+clang/lib/Sema/TreeTransform.h-17590-                                       IndexTypeQuals, BracketsRange);
+clang/lib/Sema/TreeTransform.h-17591-}
+clang/lib/Sema/TreeTransform.h-17592-
+clang/lib/Sema/TreeTransform.h-17593-template <typename Derived>
+clang/lib/Sema/TreeTransform.h-17594-QualType TreeTransform<Derived>::RebuildDependentAddressSpaceType(
+clang/lib/Sema/TreeTransform.h-17595-    QualType PointeeType, Expr *AddrSpaceExpr, SourceLocation AttributeLoc) {
+clang/lib/Sema/TreeTransform.h:17596:  return SemaRef.BuildAddressSpaceAttr(PointeeType, AddrSpaceExpr,
+clang/lib/Sema/TreeTransform.h-17597-                                          AttributeLoc);
+clang/lib/Sema/TreeTransform.h-17598-}
+clang/lib/Sema/TreeTransform.h-17599-
+clang/lib/Sema/TreeTransform.h-17600-template <typename Derived>
+clang/lib/Sema/TreeTransform.h-17601-QualType TreeTransform<Derived>::RebuildVectorType(QualType ElementType,
+clang/lib/Sema/TreeTransform.h-17602-                                                   unsigned NumElements,
+clang/lib/Sema/TreeTransform.h-17603-                                                   VectorKind VecKind) {
+clang/lib/Sema/TreeTransform.h-17604-  // FIXME: semantic checking!
+clang/lib/Sema/TreeTransform.h-17605-  return SemaRef.Context.getVectorType(ElementType, NumElements, VecKind);
+clang/lib/Sema/TreeTransform.h-17606-}
+===== IA16 address space casts and far loads =====
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-12-#include "llvm/IR/IntrinsicInst.h"
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-13-#include "llvm/Pass.h"
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-14-#include "llvm/TargetParser/Triple.h"
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-15-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-16-using namespace llvm;
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-17-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-18-namespace {
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-19-class X86ExpandCrossASMemcpy : public FunctionPass {
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-20-public:
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-21-  static char ID;
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-22-  X86ExpandCrossASMemcpy() : FunctionPass(ID) {}
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-23-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-24-  bool runOnFunction(Function &F) override {
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-25-    // Only for IA-16 targets
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-26-    if (F.getParent()->getTargetTriple().getArch() != Triple::ia16)
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-27-      return false;
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-28-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-29-    bool Changed = false;
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-30-    SmallVector<MemTransferInst *, 4> ToExpand;
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-31-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-32-    for (auto &BB : F)
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-33-      for (auto &I : BB)
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-34-        if (auto *MTI = dyn_cast<MemTransferInst>(&I)) {
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-35-          unsigned SrcAS = MTI->getSourceAddressSpace();
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-36-          unsigned DstAS = MTI->getDestAddressSpace();
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp:37:          if (SrcAS != DstAS && (SrcAS == 3 || SrcAS == 4 || SrcAS == 6 ||
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp:38:                                  DstAS == 3 || DstAS == 4 || DstAS == 6))
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-39-            ToExpand.push_back(MTI);
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-40-        }
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-41-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-42-    for (auto *MTI : ToExpand) {
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-43-      expandMemTransfer(MTI);
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-44-      Changed = true;
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-45-    }
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-46-    return Changed;
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-47-  }
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-48-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-49-private:
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-50-  void expandMemTransfer(MemTransferInst *MTI) {
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-51-    IRBuilder<> Builder(MTI);
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-52-    Value *Dst = MTI->getDest();
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-53-    Value *Src = MTI->getSource();
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-54-    Value *Len = MTI->getLength();
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-55-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-56-    // Create a simple byte-at-a-time loop:
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-57-    //   for (i = 0; i < len; i++) dst[i] = src[i];
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-58-    Function *F = MTI->getFunction();
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-59-    BasicBlock *PreBB = MTI->getParent();
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-60-    BasicBlock *LoopBB = BasicBlock::Create(F->getContext(), "memcpy.loop", F);
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-61-    BasicBlock *ExitBB = PreBB->splitBasicBlock(MTI, "memcpy.done");
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-62-
+llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp-63-    // Replace the terminator of PreBB (unconditional br to ExitBB) with
+--
+llvm/lib/Target/X86/X86ISelLowering.cpp-33973-    unsigned NumElts = VT.getVectorNumElements() * Factor;
+llvm/lib/Target/X86/X86ISelLowering.cpp-33974-
+llvm/lib/Target/X86/X86ISelLowering.cpp-33975-    VT = MVT::getVectorVT(VT.getVectorElementType(), NumElts);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33976-    IndexVT = MVT::getVectorVT(IndexVT.getVectorElementType(), NumElts);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33977-    MVT MaskVT = MVT::getVectorVT(MVT::i1, NumElts);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33978-
+llvm/lib/Target/X86/X86ISelLowering.cpp-33979-    PassThru = ExtendToType(PassThru, VT, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33980-    Index = ExtendToType(Index, IndexVT, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33981-    Mask = ExtendToType(Mask, MaskVT, DAG, true);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33982-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-33983-
+llvm/lib/Target/X86/X86ISelLowering.cpp-33984-  // Break dependency on the data register.
+llvm/lib/Target/X86/X86ISelLowering.cpp-33985-  if (PassThru.isUndef())
+llvm/lib/Target/X86/X86ISelLowering.cpp-33986-    PassThru = getZeroVector(VT, Subtarget, DAG, dl);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33987-
+llvm/lib/Target/X86/X86ISelLowering.cpp-33988-  SDValue Ops[] = { N->getChain(), PassThru, Mask, N->getBasePtr(), Index,
+llvm/lib/Target/X86/X86ISelLowering.cpp-33989-                    N->getScale() };
+llvm/lib/Target/X86/X86ISelLowering.cpp-33990-  SDValue NewGather = DAG.getMemIntrinsicNode(
+llvm/lib/Target/X86/X86ISelLowering.cpp-33991-      X86ISD::MGATHER, dl, DAG.getVTList(VT, MVT::Other), Ops, N->getMemoryVT(),
+llvm/lib/Target/X86/X86ISelLowering.cpp-33992-      N->getMemOperand());
+llvm/lib/Target/X86/X86ISelLowering.cpp-33993-  SDValue Extract = DAG.getNode(ISD::EXTRACT_SUBVECTOR, dl, OrigVT, NewGather,
+llvm/lib/Target/X86/X86ISelLowering.cpp-33994-                                DAG.getVectorIdxConstant(0, dl));
+llvm/lib/Target/X86/X86ISelLowering.cpp-33995-  return DAG.getMergeValues({Extract, NewGather.getValue(1)}, dl);
+llvm/lib/Target/X86/X86ISelLowering.cpp-33996-}
+llvm/lib/Target/X86/X86ISelLowering.cpp-33997-
+llvm/lib/Target/X86/X86ISelLowering.cpp:33998:static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-33999-  SDLoc dl(Op);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34000-  SDValue Src = Op.getOperand(0);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34001-  MVT DstVT = Op.getSimpleValueType();
+llvm/lib/Target/X86/X86ISelLowering.cpp-34002-
+llvm/lib/Target/X86/X86ISelLowering.cpp-34003-  AddrSpaceCastSDNode *N = cast<AddrSpaceCastSDNode>(Op.getNode());
+llvm/lib/Target/X86/X86ISelLowering.cpp-34004-  unsigned SrcAS = N->getSrcAddressSpace();
+llvm/lib/Target/X86/X86ISelLowering.cpp-34005-
+llvm/lib/Target/X86/X86ISelLowering.cpp-34006-  assert(SrcAS != N->getDestAddressSpace() &&
+llvm/lib/Target/X86/X86ISelLowering.cpp-34007-         "addrspacecast must be between different address spaces");
+llvm/lib/Target/X86/X86ISelLowering.cpp-34008-
+llvm/lib/Target/X86/X86ISelLowering.cpp-34009-  unsigned DstAS = N->getDestAddressSpace();
+llvm/lib/Target/X86/X86ISelLowering.cpp-34010-
+llvm/lib/Target/X86/X86ISelLowering.cpp-34011-  // IA-16: near (i16) → far/huge (i32) conversion.
+llvm/lib/Target/X86/X86ISelLowering.cpp-34012-  // Synthesize segment from DS (data) or CS (code), keep offset.
+llvm/lib/Target/X86/X86ISelLowering.cpp-34013-  // AS3 = far data, AS4 = huge data, AS6 = far code.
+llvm/lib/Target/X86/X86ISelLowering.cpp-34014-  if (Src.getValueType() == MVT::i16 && DstVT == MVT::i32 &&
+llvm/lib/Target/X86/X86ISelLowering.cpp:34015:      (DstAS == 3 || DstAS == 4 || DstAS == 6)) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34016-    // Read the current segment register (DS for data, CS for code)
+llvm/lib/Target/X86/X86ISelLowering.cpp-34017-    unsigned SegReg = (DstAS == 6) ? X86::CS : X86::DS;
+llvm/lib/Target/X86/X86ISelLowering.cpp-34018-    SDValue Seg = DAG.getCopyFromReg(DAG.getEntryNode(), dl, SegReg, MVT::i16);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34019-    // Build i32 as a pair of i16: lo=offset, hi=segment
+llvm/lib/Target/X86/X86ISelLowering.cpp-34020-    Op = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Src, Seg);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34021-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-34022-  // IA-16: far/huge (i32) → near (i16) conversion.
+llvm/lib/Target/X86/X86ISelLowering.cpp-34023-  // Drop segment, keep offset (extract low 16 bits).
+llvm/lib/Target/X86/X86ISelLowering.cpp-34024-  else if (Src.getValueType() == MVT::i32 && DstVT == MVT::i16 &&
+llvm/lib/Target/X86/X86ISelLowering.cpp:34025:           (SrcAS == 3 || SrcAS == 4 || SrcAS == 6)) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34026-    Op = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Src,
+llvm/lib/Target/X86/X86ISelLowering.cpp-34027-                     DAG.getIntPtrConstant(0, dl));
+llvm/lib/Target/X86/X86ISelLowering.cpp-34028-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-34029-  // Existing x86 address space casts (ptr32↔ptr64).
+llvm/lib/Target/X86/X86ISelLowering.cpp-34030-  else if (SrcAS == X86AS::PTR32_UPTR && DstVT == MVT::i64) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34031-    Op = DAG.getNode(ISD::ZERO_EXTEND, dl, DstVT, Src);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34032-  } else if (DstVT == MVT::i64) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34033-    Op = DAG.getNode(ISD::SIGN_EXTEND, dl, DstVT, Src);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34034-  } else if (DstVT == MVT::i32) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34035-    Op = DAG.getNode(ISD::TRUNCATE, dl, DstVT, Src);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34036-  } else {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34037-    report_fatal_error("Bad address space in addrspacecast");
+llvm/lib/Target/X86/X86ISelLowering.cpp-34038-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-34039-  return Op;
+llvm/lib/Target/X86/X86ISelLowering.cpp-34040-}
+llvm/lib/Target/X86/X86ISelLowering.cpp-34041-
+llvm/lib/Target/X86/X86ISelLowering.cpp-34042-SDValue X86TargetLowering::LowerGC_TRANSITION(SDValue Op,
+llvm/lib/Target/X86/X86ISelLowering.cpp-34043-                                              SelectionDAG &DAG) const {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34044-  // TODO: Eventually, the lowering of these nodes should be informed by or
+llvm/lib/Target/X86/X86ISelLowering.cpp-34045-  // deferred to the GC strategy for the function in which they appear. For
+llvm/lib/Target/X86/X86ISelLowering.cpp-34046-  // now, however, they must be lowered to something. Since they are logically
+llvm/lib/Target/X86/X86ISelLowering.cpp-34047-  // no-ops in the case of a null GC strategy (or a GC strategy which does not
+llvm/lib/Target/X86/X86ISelLowering.cpp-34048-  // require special handling for these nodes), lower them as literal NOOPs for
+llvm/lib/Target/X86/X86ISelLowering.cpp-34049-  // the time being.
+llvm/lib/Target/X86/X86ISelLowering.cpp-34050-  SmallVector<SDValue, 2> Ops;
+--
+llvm/lib/Target/X86/X86ISelLowering.cpp-34340-  case ISD::ADD:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34341-  case ISD::SUB:                return lowerAddSub(Op, DAG, Subtarget);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34342-  case ISD::UADDSAT:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34343-  case ISD::SADDSAT:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34344-  case ISD::USUBSAT:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34345-  case ISD::SSUBSAT:            return LowerADDSAT_SUBSAT(Op, DAG, Subtarget);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34346-  case ISD::SMAX:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34347-  case ISD::SMIN:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34348-  case ISD::UMAX:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34349-  case ISD::UMIN:               return LowerMINMAX(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34350-  case ISD::FMINIMUM:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34351-  case ISD::FMAXIMUM:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34352-  case ISD::FMINIMUMNUM:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34353-  case ISD::FMAXIMUMNUM:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34354-    return LowerFMINIMUM_FMAXIMUM(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34355-  case ISD::ABS:                return LowerABS(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34356-  case ISD::ABDS:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34357-  case ISD::ABDU:               return LowerABD(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34358-  case ISD::AVGCEILU:           return LowerAVG(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34359-  case ISD::MLOAD:              return LowerMLOAD(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34360-  case ISD::MSTORE:             return LowerMSTORE(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34361-  case ISD::MGATHER:            return LowerMGATHER(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34362-  case ISD::MSCATTER:           return LowerMSCATTER(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34363-  case ISD::GC_TRANSITION_START:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34364-  case ISD::GC_TRANSITION_END:  return LowerGC_TRANSITION(Op, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp:34365:  case ISD::ADDRSPACECAST:      return LowerADDRSPACECAST(Op, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34366-  case X86ISD::CVTPS2PH:        return LowerCVTPS2PH(Op, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34367-  case ISD::PREFETCH:           return LowerPREFETCH(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34368-  case ISD::FLDEXP:             return LowerFLDEXP(Op, Subtarget, DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34369-    // clang-format on
+llvm/lib/Target/X86/X86ISelLowering.cpp-34370-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-34371-}
+llvm/lib/Target/X86/X86ISelLowering.cpp-34372-
+llvm/lib/Target/X86/X86ISelLowering.cpp-34373-/// Replace a node with an illegal result type with a new node built out of
+llvm/lib/Target/X86/X86ISelLowering.cpp-34374-/// custom code.
+llvm/lib/Target/X86/X86ISelLowering.cpp-34375-void X86TargetLowering::ReplaceNodeResults(SDNode *N,
+llvm/lib/Target/X86/X86ISelLowering.cpp-34376-                                           SmallVectorImpl<SDValue>&Results,
+llvm/lib/Target/X86/X86ISelLowering.cpp-34377-                                           SelectionDAG &DAG) const {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34378-  SDLoc dl(N);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34379-  unsigned Opc = N->getOpcode();
+llvm/lib/Target/X86/X86ISelLowering.cpp-34380-  bool NoImplicitFloatOps =
+llvm/lib/Target/X86/X86ISelLowering.cpp-34381-      DAG.getMachineFunction().getFunction().hasFnAttribute(
+llvm/lib/Target/X86/X86ISelLowering.cpp-34382-          Attribute::NoImplicitFloat);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34383-
+llvm/lib/Target/X86/X86ISelLowering.cpp-34384-  switch (Opc) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-34385-  default:
+llvm/lib/Target/X86/X86ISelLowering.cpp-34386-#ifndef NDEBUG
+llvm/lib/Target/X86/X86ISelLowering.cpp-34387-    dbgs() << "ReplaceNodeResults: ";
+llvm/lib/Target/X86/X86ISelLowering.cpp-34388-    N->dump(&DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-34389-#endif
+llvm/lib/Target/X86/X86ISelLowering.cpp-34390-    llvm_unreachable("Do not know how to custom type legalize this operation!");
+--
+llvm/lib/Target/X86/X86ISelLowering.cpp-35890-    auto *Ld = cast<LoadSDNode>(N);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35891-    if (Subtarget.hasSSE2()) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-35892-      MVT LdVT = Subtarget.is64Bit() && VT.isInteger() ? MVT::i64 : MVT::f64;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35893-      SDValue Res = DAG.getLoad(LdVT, dl, Ld->getChain(), Ld->getBasePtr(),
+llvm/lib/Target/X86/X86ISelLowering.cpp-35894-                                Ld->getPointerInfo(), Ld->getBaseAlign(),
+llvm/lib/Target/X86/X86ISelLowering.cpp-35895-                                Ld->getMemOperand()->getFlags());
+llvm/lib/Target/X86/X86ISelLowering.cpp-35896-      SDValue Chain = Res.getValue(1);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35897-      MVT VecVT = MVT::getVectorVT(LdVT, 2);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35898-      Res = DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, VecVT, Res);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35899-      EVT WideVT = getTypeToTransformTo(*DAG.getContext(), VT);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35900-      Res = DAG.getBitcast(WideVT, Res);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35901-      Results.push_back(Res);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35902-      Results.push_back(Chain);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35903-      return;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35904-    }
+llvm/lib/Target/X86/X86ISelLowering.cpp-35905-    assert(Subtarget.hasSSE1() && "Expected SSE");
+llvm/lib/Target/X86/X86ISelLowering.cpp-35906-    SDVTList Tys = DAG.getVTList(MVT::v4f32, MVT::Other);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35907-    SDValue Ops[] = {Ld->getChain(), Ld->getBasePtr()};
+llvm/lib/Target/X86/X86ISelLowering.cpp-35908-    SDValue Res = DAG.getMemIntrinsicNode(X86ISD::VZEXT_LOAD, dl, Tys, Ops,
+llvm/lib/Target/X86/X86ISelLowering.cpp-35909-                                          MVT::i64, Ld->getMemOperand());
+llvm/lib/Target/X86/X86ISelLowering.cpp-35910-    Results.push_back(Res);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35911-    Results.push_back(Res.getValue(1));
+llvm/lib/Target/X86/X86ISelLowering.cpp-35912-    return;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35913-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-35914-  case ISD::ADDRSPACECAST: {
+llvm/lib/Target/X86/X86ISelLowering.cpp:35915:    SDValue V = LowerADDRSPACECAST(SDValue(N,0), DAG);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35916-    Results.push_back(V);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35917-    return;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35918-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-35919-  case ISD::BITREVERSE: {
+llvm/lib/Target/X86/X86ISelLowering.cpp-35920-    assert(N->getValueType(0) == MVT::i64 && "Unexpected VT!");
+llvm/lib/Target/X86/X86ISelLowering.cpp-35921-    assert((Subtarget.hasXOP() || Subtarget.hasGFNI()) && "Expected XOP/GFNI");
+llvm/lib/Target/X86/X86ISelLowering.cpp-35922-    // We can use VPPERM/GF2P8AFFINEQB by copying to a vector register and back.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35923-    // We'll need to move the scalar in two i32 pieces.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35924-    Results.push_back(LowerBITREVERSE(SDValue(N, 0), Subtarget, DAG));
+llvm/lib/Target/X86/X86ISelLowering.cpp-35925-    return;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35926-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-35927-  case ISD::EXTRACT_VECTOR_ELT: {
+llvm/lib/Target/X86/X86ISelLowering.cpp-35928-    // f16 = extract vXf16 %vec, i64 %idx
+llvm/lib/Target/X86/X86ISelLowering.cpp-35929-    assert(N->getSimpleValueType(0) == MVT::f16 &&
+llvm/lib/Target/X86/X86ISelLowering.cpp-35930-           "Unexpected Value type of EXTRACT_VECTOR_ELT!");
+llvm/lib/Target/X86/X86ISelLowering.cpp-35931-    assert(Subtarget.hasFP16() && "Expected FP16");
+llvm/lib/Target/X86/X86ISelLowering.cpp-35932-    SDValue VecOp = N->getOperand(0);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35933-    EVT ExtVT = VecOp.getValueType().changeVectorElementTypeToInteger();
+llvm/lib/Target/X86/X86ISelLowering.cpp-35934-    SDValue Split = DAG.getBitcast(ExtVT, N->getOperand(0));
+llvm/lib/Target/X86/X86ISelLowering.cpp-35935-    Split = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i16, Split,
+llvm/lib/Target/X86/X86ISelLowering.cpp-35936-                        N->getOperand(1));
+llvm/lib/Target/X86/X86ISelLowering.cpp-35937-    Split = DAG.getBitcast(MVT::f16, Split);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35938-    Results.push_back(Split);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35939-    return;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35940-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-35941-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-35942-}
+llvm/lib/Target/X86/X86ISelLowering.cpp-35943-
+llvm/lib/Target/X86/X86ISelLowering.cpp-35944-/// Return true if the addressing mode represented by AM is legal for this
+llvm/lib/Target/X86/X86ISelLowering.cpp-35945-/// target, for a load/store of the specified type.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35946-bool X86TargetLowering::isLegalAddressingMode(const DataLayout &DL,
+llvm/lib/Target/X86/X86ISelLowering.cpp-35947-                                              const AddrMode &AM, Type *Ty,
+llvm/lib/Target/X86/X86ISelLowering.cpp-35948-                                              unsigned AS,
+llvm/lib/Target/X86/X86ISelLowering.cpp-35949-                                              Instruction *I) const {
+llvm/lib/Target/X86/X86ISelLowering.cpp-35950-  // IA-16 ordinary memory operands use a 16-bit offset and have no SIB
+llvm/lib/Target/X86/X86ISelLowering.cpp-35951-  // byte. Far/huge/code pointers are lowered to explicit segment operations
+llvm/lib/Target/X86/X86ISelLowering.cpp-35952-  // before instruction selection and must never be folded as a flat address.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35953-  if (Subtarget.is16Bit()) {
+llvm/lib/Target/X86/X86ISelLowering.cpp:35954:    if (AS == 3 || AS == 4 || AS == 6)
+llvm/lib/Target/X86/X86ISelLowering.cpp-35955-      return false;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35956-    if (AM.Scale != 0 && AM.Scale != 1)
+llvm/lib/Target/X86/X86ISelLowering.cpp-35957-      return false;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35958-    if (AM.BaseOffs < -static_cast<int64_t>(UINT16_MAX) ||
+llvm/lib/Target/X86/X86ISelLowering.cpp-35959-        AM.BaseOffs > static_cast<int64_t>(UINT16_MAX))
+llvm/lib/Target/X86/X86ISelLowering.cpp-35960-      return false;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35961-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-35962-
+llvm/lib/Target/X86/X86ISelLowering.cpp-35963-  // X86 supports extremely general addressing modes.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35964-  CodeModel::Model M = getTargetMachine().getCodeModel();
+llvm/lib/Target/X86/X86ISelLowering.cpp-35965-
+llvm/lib/Target/X86/X86ISelLowering.cpp-35966-  // X86 allows a sign-extended 32-bit immediate field as a displacement.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35967-  if (!X86::isOffsetSuitableForCodeModel(AM.BaseOffs, M, AM.BaseGV != nullptr))
+llvm/lib/Target/X86/X86ISelLowering.cpp-35968-    return false;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35969-
+llvm/lib/Target/X86/X86ISelLowering.cpp-35970-  if (AM.BaseGV) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-35971-    unsigned GVFlags = Subtarget.classifyGlobalReference(AM.BaseGV);
+llvm/lib/Target/X86/X86ISelLowering.cpp-35972-
+llvm/lib/Target/X86/X86ISelLowering.cpp-35973-    // If a reference to this global requires an extra load, we can't fold it.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35974-    if (isGlobalStubReference(GVFlags))
+llvm/lib/Target/X86/X86ISelLowering.cpp-35975-      return false;
+llvm/lib/Target/X86/X86ISelLowering.cpp-35976-
+llvm/lib/Target/X86/X86ISelLowering.cpp-35977-    // If BaseGV requires a register for the PIC base, we cannot also have a
+llvm/lib/Target/X86/X86ISelLowering.cpp-35978-    // BaseReg specified.
+llvm/lib/Target/X86/X86ISelLowering.cpp-35979-    if (AM.HasBaseReg && isGlobalRelativeToPICBase(GVFlags))
+--
+llvm/lib/Target/X86/X86ISelLowering.cpp-53979-          }
+llvm/lib/Target/X86/X86ISelLowering.cpp-53980-        }
+llvm/lib/Target/X86/X86ISelLowering.cpp-53981-      }
+llvm/lib/Target/X86/X86ISelLowering.cpp-53982-    }
+llvm/lib/Target/X86/X86ISelLowering.cpp-53983-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-53984-
+llvm/lib/Target/X86/X86ISelLowering.cpp-53985-  return SDValue();
+llvm/lib/Target/X86/X86ISelLowering.cpp-53986-}
+llvm/lib/Target/X86/X86ISelLowering.cpp-53987-
+llvm/lib/Target/X86/X86ISelLowering.cpp-53988-static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
+llvm/lib/Target/X86/X86ISelLowering.cpp-53989-                           TargetLowering::DAGCombinerInfo &DCI,
+llvm/lib/Target/X86/X86ISelLowering.cpp-53990-                           const X86Subtarget &Subtarget) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-53991-  auto *Ld = cast<LoadSDNode>(N);
+llvm/lib/Target/X86/X86ISelLowering.cpp-53992-  EVT RegVT = Ld->getValueType(0);
+llvm/lib/Target/X86/X86ISelLowering.cpp-53993-  EVT MemVT = Ld->getMemoryVT();
+llvm/lib/Target/X86/X86ISelLowering.cpp-53994-  SDLoc dl(Ld);
+llvm/lib/Target/X86/X86ISelLowering.cpp-53995-  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+llvm/lib/Target/X86/X86ISelLowering.cpp-53996-
+llvm/lib/Target/X86/X86ISelLowering.cpp-53997-  // IA-16: convert loads through far pointers (AS3/AS6) to far load intrinsics.
+llvm/lib/Target/X86/X86ISelLowering.cpp-53998-  // Far pointers are i32 (seg:off) which is not a legal type in 16-bit mode.
+llvm/lib/Target/X86/X86ISelLowering.cpp-53999-  // The type legalizer can't expand the i32 pointer operand, so we must
+llvm/lib/Target/X86/X86ISelLowering.cpp-54000-  // lower before type legalization. For values wider than i16, split into
+llvm/lib/Target/X86/X86ISelLowering.cpp-54001-  // multiple i16/i8 far loads at sequential offsets and reassemble.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54002-  if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54003-    unsigned AS = Ld->getAddressSpace();
+llvm/lib/Target/X86/X86ISelLowering.cpp:54004:    if (AS == 3 || AS == 4 || AS == 6) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54005-      SDValue Ptr = Ld->getBasePtr();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54006-      // Split the i32 far pointer into segment (hi) and offset (lo).
+llvm/lib/Target/X86/X86ISelLowering.cpp-54007-      SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54008-                                DAG.getIntPtrConstant(0, dl));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54009-      SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54010-                                DAG.getIntPtrConstant(1, dl));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54011-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54012-      unsigned LoadBytes = RegVT.getStoreSize();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54013-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54014-      if (LoadBytes <= 2) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54015-        // i8 or i16: single far load.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54016-        unsigned IID = (RegVT == MVT::i8) ? Intrinsic::x86_far_load_i8
+llvm/lib/Target/X86/X86ISelLowering.cpp:54017:                                          : Intrinsic::x86_far_load_i16;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54018-        SDValue Result = DAG.getNode(
+llvm/lib/Target/X86/X86ISelLowering.cpp-54019-            ISD::INTRINSIC_W_CHAIN, dl,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54020-            DAG.getVTList(RegVT, MVT::Other),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54021-            {Ld->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54022-             Seg, Off});
+llvm/lib/Target/X86/X86ISelLowering.cpp-54023-        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54024-        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Result.getValue(1));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54025-        return SDValue(N, 0);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54026-      }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54027-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54028-      // Wide load (i32, i64, etc.): load sequential i16 words and reassemble.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54029-      SmallVector<SDValue, 5> Chains;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54030-      SmallVector<SDValue, 4> Words;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54031-      SDValue Chain = Ld->getChain();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54032-      unsigned NumWords = LoadBytes / 2;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54033-      unsigned Remainder = LoadBytes % 2;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54034-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54035-      for (unsigned i = 0; i < NumWords; i++) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54036-        SDValue CurOff = (i == 0)
+llvm/lib/Target/X86/X86ISelLowering.cpp-54037-            ? Off
+llvm/lib/Target/X86/X86ISelLowering.cpp-54038-            : DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54039-                          DAG.getConstant(i * 2, dl, MVT::i16));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54040-        SDValue WordLoad = DAG.getNode(
+llvm/lib/Target/X86/X86ISelLowering.cpp-54041-            ISD::INTRINSIC_W_CHAIN, dl,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54042-            DAG.getVTList(MVT::i16, MVT::Other),
+llvm/lib/Target/X86/X86ISelLowering.cpp:54043:            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_load_i16, dl,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54044-                                          MVT::i32),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54045-             Seg, CurOff});
+llvm/lib/Target/X86/X86ISelLowering.cpp-54046-        Words.push_back(WordLoad);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54047-        Chains.push_back(WordLoad.getValue(1));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54048-      }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54049-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54050-      if (Remainder) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54051-        SDValue CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54052-                                     DAG.getConstant(NumWords * 2, dl, MVT::i16));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54053-        SDValue ByteLoad = DAG.getNode(
+llvm/lib/Target/X86/X86ISelLowering.cpp-54054-            ISD::INTRINSIC_W_CHAIN, dl,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54055-            DAG.getVTList(MVT::i8, MVT::Other),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54056-            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_load_i8, dl,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54057-                                          MVT::i32),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54058-             Seg, CurOff});
+llvm/lib/Target/X86/X86ISelLowering.cpp-54059-        Words.push_back(DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i16, ByteLoad));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54060-        Chains.push_back(ByteLoad.getValue(1));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54061-      }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54062-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54063-      // Reassemble the value from the loaded words.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54064-      SDValue Result;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54065-      if (RegVT == MVT::i32 && NumWords == 2 && Remainder == 0) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54066-        // i32: use BUILD_PAIR(lo, hi) to combine two i16 words.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54067-        Result = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54068-                             Words[0], Words[1]);
+--
+llvm/lib/Target/X86/X86ISelLowering.cpp-54642-    SDValue NewLoad =
+llvm/lib/Target/X86/X86ISelLowering.cpp-54643-        DAG.getLoad(VT, DL, NewStore, Ld->getBasePtr(), Ld->getMemOperand());
+llvm/lib/Target/X86/X86ISelLowering.cpp-54644-    for (SDNode *User : StoredVal->users())
+llvm/lib/Target/X86/X86ISelLowering.cpp-54645-      DCI.AddToWorklist(User);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54646-    DAG.ReplaceAllUsesWith(StoredVal, NewLoad);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54647-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54648-  return NewStore;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54649-}
+llvm/lib/Target/X86/X86ISelLowering.cpp-54650-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54651-static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54652-                            TargetLowering::DAGCombinerInfo &DCI,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54653-                            const X86Subtarget &Subtarget) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54654-  StoreSDNode *St = cast<StoreSDNode>(N);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54655-  EVT StVT = St->getMemoryVT();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54656-  SDLoc dl(St);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54657-  SDValue StoredVal = St->getValue();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54658-  EVT VT = StoredVal.getValueType();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54659-  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54660-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54661-  // IA-16: convert stores through far pointers (AS3/AS6) to far store intrinsics.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54662-  // Far pointers are i32 (seg:off) which is not a legal type in 16-bit mode.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54663-  // We must lower before type legalization. For values wider than i16, split
+llvm/lib/Target/X86/X86ISelLowering.cpp-54664-  // into multiple i16/i8 far stores at sequential offsets.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54665-  if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54666-    unsigned AS = St->getAddressSpace();
+llvm/lib/Target/X86/X86ISelLowering.cpp:54667:    if (AS == 3 || AS == 4 || AS == 6) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54668-      SDValue Ptr = St->getBasePtr();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54669-      SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54670-                                DAG.getIntPtrConstant(0, dl));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54671-      SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54672-                                DAG.getIntPtrConstant(1, dl));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54673-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54674-      unsigned StoreBytes = VT.getStoreSize();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54675-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54676-      if (StoreBytes <= 2) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54677-        // i8 or i16: single far store.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54678-        unsigned IID = (VT == MVT::i8) ? Intrinsic::x86_far_store_i8
+llvm/lib/Target/X86/X86ISelLowering.cpp:54679:                                       : Intrinsic::x86_far_store_i16;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54680-        return DAG.getNode(
+llvm/lib/Target/X86/X86ISelLowering.cpp-54681-            ISD::INTRINSIC_VOID, dl, MVT::Other,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54682-            {St->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54683-             Seg, Off, StoredVal});
+llvm/lib/Target/X86/X86ISelLowering.cpp-54684-      }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54685-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54686-      // Wide store (i32, i64, etc.): split into sequential i16 far stores.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54687-      // For odd-sized trailing byte, use i8 far store.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54688-      SmallVector<SDValue, 5> Chains;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54689-      SDValue Chain = St->getChain();
+llvm/lib/Target/X86/X86ISelLowering.cpp-54690-      unsigned NumWords = StoreBytes / 2;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54691-      unsigned Remainder = StoreBytes % 2;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54692-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54693-      for (unsigned i = 0; i < NumWords; i++) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54694-        // Extract the i-th 16-bit word from the value.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54695-        SDValue Word;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54696-        if (VT == MVT::i32) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54697-          // For i32, use EXTRACT_ELEMENT to get lo/hi halves.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54698-          Word = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, StoredVal,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54699-                             DAG.getIntPtrConstant(i, dl));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54700-        } else {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54701-          // For i64 or wider, shift and truncate.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54702-          unsigned ShiftAmt = i * 16;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54703-          SDValue Shifted = (ShiftAmt > 0)
+llvm/lib/Target/X86/X86ISelLowering.cpp-54704-              ? DAG.getNode(ISD::SRL, dl, VT, StoredVal,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54705-                            DAG.getConstant(ShiftAmt, dl, VT))
+llvm/lib/Target/X86/X86ISelLowering.cpp-54706-              : StoredVal;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54707-          Word = DAG.getNode(ISD::TRUNCATE, dl, MVT::i16, Shifted);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54708-        }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54709-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54710-        SDValue CurOff = (i == 0)
+llvm/lib/Target/X86/X86ISelLowering.cpp-54711-            ? Off
+llvm/lib/Target/X86/X86ISelLowering.cpp-54712-            : DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54713-                          DAG.getConstant(i * 2, dl, MVT::i16));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54714-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54715-        Chains.push_back(DAG.getNode(
+llvm/lib/Target/X86/X86ISelLowering.cpp-54716-            ISD::INTRINSIC_VOID, dl, MVT::Other,
+llvm/lib/Target/X86/X86ISelLowering.cpp:54717:            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_store_i16, dl,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54718-                                          MVT::i32),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54719-             Seg, CurOff, Word}));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54720-      }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54721-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54722-      if (Remainder) {
+llvm/lib/Target/X86/X86ISelLowering.cpp-54723-        // Trailing byte for odd-sized stores.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54724-        unsigned ShiftAmt = NumWords * 16;
+llvm/lib/Target/X86/X86ISelLowering.cpp-54725-        SDValue Shifted = DAG.getNode(ISD::SRL, dl, VT, StoredVal,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54726-                                      DAG.getConstant(ShiftAmt, dl, VT));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54727-        SDValue Byte = DAG.getNode(ISD::TRUNCATE, dl, MVT::i8, Shifted);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54728-        SDValue CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54729-                                     DAG.getConstant(NumWords * 2, dl, MVT::i16));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54730-        Chains.push_back(DAG.getNode(
+llvm/lib/Target/X86/X86ISelLowering.cpp-54731-            ISD::INTRINSIC_VOID, dl, MVT::Other,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54732-            {Chain, DAG.getTargetConstant(Intrinsic::x86_far_store_i8, dl,
+llvm/lib/Target/X86/X86ISelLowering.cpp-54733-                                          MVT::i32),
+llvm/lib/Target/X86/X86ISelLowering.cpp-54734-             Seg, CurOff, Byte}));
+llvm/lib/Target/X86/X86ISelLowering.cpp-54735-      }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54736-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54737-      return DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Chains);
+llvm/lib/Target/X86/X86ISelLowering.cpp-54738-    }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54739-  }
+llvm/lib/Target/X86/X86ISelLowering.cpp-54740-
+llvm/lib/Target/X86/X86ISelLowering.cpp-54741-  // Convert a store of vXi1 into a store of iX and a bitcast.
+llvm/lib/Target/X86/X86ISelLowering.cpp-54742-  if (!Subtarget.hasAVX512() && VT == StVT && VT.isVector() &&
+--
+llvm/lib/Target/X86/X86InstrCompiler.td-1277-def : Pat<(simple_store (i16 0), addr:$dst), (AND16mi addr:$dst, 0)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1278-def : Pat<(simple_store (i32 0), addr:$dst), (AND32mi addr:$dst, 0)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1279-def : Pat<(simple_store (i64 0), addr:$dst), (AND64mi32 addr:$dst, 0)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1280-def : Pat<(simple_store (i16 -1), addr:$dst), (OR16mi addr:$dst, -1)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1281-def : Pat<(simple_store (i32 -1), addr:$dst), (OR32mi addr:$dst, -1)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1282-def : Pat<(simple_store (i64 -1), addr:$dst), (OR64mi32 addr:$dst, -1)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1283-}
+llvm/lib/Target/X86/X86InstrCompiler.td-1284-
+llvm/lib/Target/X86/X86InstrCompiler.td-1285-// IA-16: 16-bit global address materialization via MOV16ri.
+llvm/lib/Target/X86/X86InstrCompiler.td-1286-def : Pat<(i16 (X86Wrapper tglobaladdr:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1287-          (MOV16ri tglobaladdr:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1288-def : Pat<(i16 (X86Wrapper texternalsym:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1289-          (MOV16ri texternalsym:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1290-def : Pat<(i16 (X86Wrapper tblockaddress:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1291-          (MOV16ri tblockaddress:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1292-def : Pat<(i16 (X86Wrapper tconstpool:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1293-          (MOV16ri tconstpool:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1294-def : Pat<(i16 (X86Wrapper tjumptable:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1295-          (MOV16ri tjumptable:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1296-
+llvm/lib/Target/X86/X86InstrCompiler.td-1297-// IA-16 far pointer access pseudos.
+llvm/lib/Target/X86/X86InstrCompiler.td-1298-// These expand to MOV ES, seg + ES:[off] memory access in X86ExpandPseudo.
+llvm/lib/Target/X86/X86InstrCompiler.td-1299-let isPseudo = 1, Defs = [ES], mayLoad = 1, hasSideEffects = 0,
+llvm/lib/Target/X86/X86InstrCompiler.td-1300-    hasNoSchedulingInfo = 1 in {
+llvm/lib/Target/X86/X86InstrCompiler.td-1301-def FAR_LOAD16 : PseudoI<(outs GR16:$dst), (ins GR16:$seg, GR16_ADDR:$off),
+llvm/lib/Target/X86/X86InstrCompiler.td:1302:    [(set GR16:$dst, (int_x86_far_load_i16 GR16:$seg, GR16_ADDR:$off))]>,
+llvm/lib/Target/X86/X86InstrCompiler.td-1303-    Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1304-def FAR_LOAD8 : PseudoI<(outs GR8:$dst), (ins GR16:$seg, GR16_ADDR:$off),
+llvm/lib/Target/X86/X86InstrCompiler.td-1305-    [(set GR8:$dst, (int_x86_far_load_i8 GR16:$seg, GR16_ADDR:$off))]>,
+llvm/lib/Target/X86/X86InstrCompiler.td-1306-    Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1307-}
+llvm/lib/Target/X86/X86InstrCompiler.td-1308-let isPseudo = 1, Defs = [ES], mayStore = 1, hasSideEffects = 0,
+llvm/lib/Target/X86/X86InstrCompiler.td-1309-    hasNoSchedulingInfo = 1 in {
+llvm/lib/Target/X86/X86InstrCompiler.td-1310-def FAR_STORE16 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR16:$val),
+llvm/lib/Target/X86/X86InstrCompiler.td:1311:    [(int_x86_far_store_i16 GR16:$seg, GR16_ADDR:$off, GR16:$val)]>,
+llvm/lib/Target/X86/X86InstrCompiler.td-1312-    Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1313-def FAR_STORE8 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR8:$val),
+llvm/lib/Target/X86/X86InstrCompiler.td-1314-    [(int_x86_far_store_i8 GR16:$seg, GR16_ADDR:$off, GR8:$val)]>,
+llvm/lib/Target/X86/X86InstrCompiler.td-1315-    Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1316-}
+llvm/lib/Target/X86/X86InstrCompiler.td-1317-
+llvm/lib/Target/X86/X86InstrCompiler.td-1318-// In 16-bit mode with 386+, use MOVZX16rr8/rm8 for zero-extending i8 to i16
+llvm/lib/Target/X86/X86InstrCompiler.td-1319-// instead of MOVZX32rr8 which produces a 32-bit instruction.
+llvm/lib/Target/X86/X86InstrCompiler.td-1320-def : Pat<(i16 (zext GR8:$src)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1321-          (MOVZX16rr8 GR8:$src)>, Requires<[In16BitMode, Has386]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1322-def : Pat<(i16 (zextloadi16i8 addr:$src)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1323-          (MOVZX16rm8 addr:$src)>, Requires<[In16BitMode, Has386]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1324-// Also sign-extend
+llvm/lib/Target/X86/X86InstrCompiler.td-1325-def : Pat<(i16 (sext GR8:$src)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1326-          (MOVSX16rr8 GR8:$src)>, Requires<[In16BitMode, Has386]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1327-def : Pat<(i16 (sextloadi16i8 addr:$src)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1328-          (MOVSX16rm8 addr:$src)>, Requires<[In16BitMode, Has386]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1329-
+llvm/lib/Target/X86/X86InstrCompiler.td-1330-// Pre-386 16-bit mode: expand MOVZX/MOVSX via pseudos that get lowered
+llvm/lib/Target/X86/X86InstrCompiler.td-1331-// in EmitInstrWithCustomInserter.
+llvm/lib/Target/X86/X86InstrCompiler.td-1332-let usesCustomInserter = 1, hasNoSchedulingInfo = 1 in {
+llvm/lib/Target/X86/X86InstrCompiler.td-1333-def MOVZX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
+llvm/lib/Target/X86/X86InstrCompiler.td-1334-    [(set GR16:$dst, (zext GR8:$src))]>,
+llvm/lib/Target/X86/X86InstrCompiler.td-1335-    Requires<[In16BitMode, No386]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1336-def MOVSX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
+===== IA16 call-preserved defaults =====
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1043-  for (const SDNode *U : Copy->users()) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1044-    if (U->getOpcode() != X86ISD::RET_GLUE)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1045-      return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1046-    // If we are returning more than one value, we can definitely
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1047-    // not make a tail call see PR19530
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1048-    if (U->getNumOperands() > 4)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1049-      return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1050-    if (U->getNumOperands() == 4 &&
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1051-        U->getOperand(U->getNumOperands() - 1).getValueType() != MVT::Glue)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1052-      return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1053-    HasRet = true;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1054-  }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1055-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1056-  if (!HasRet)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1057-    return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1058-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1059-  Chain = TCChain;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1060-  return true;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1061-}
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1062-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp:1063:EVT X86TargetLowering::getTypeForExtReturn(LLVMContext &Context, EVT VT,
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1064-                                           ISD::NodeType ExtendKind) const {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1065-  MVT ReturnMVT = MVT::i32;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1066-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1067-  bool Darwin = Subtarget.getTargetTriple().isOSDarwin();
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1068-  if (VT == MVT::i1 || (!Darwin && (VT == MVT::i8 || VT == MVT::i16))) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1069-    // The ABI does not require i1, i8 or i16 to be extended.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1070-    //
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1071-    // On Darwin, there is code in the wild relying on Clang's old behaviour of
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1072-    // always extending i8/i16 return values, so keep doing that for now.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1073-    // (PR26665).
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1074-    ReturnMVT = MVT::i8;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1075-  }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1076-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1077-  EVT MinVT = getRegisterType(Context, ReturnMVT);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1078-  return VT.bitsLT(MinVT) ? MinVT : VT;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1079-}
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1080-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1081-/// Reads two 32 bit registers and creates a 64 bit mask value.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1082-/// \param VA The current 32 bit value that need to be assigned.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-1083-/// \param NextVA The next 32 bit value that need to be assigned.
+--
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2733-  if (isTailCall)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2734-    Ops.push_back(DAG.getSignedTargetConstant(FPDiff, dl, MVT::i32));
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2735-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2736-  // Add argument registers to the end of the list so that they are known live
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2737-  // into the call.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2738-  for (const auto &[Reg, N] : RegsToPass)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2739-    Ops.push_back(DAG.getRegister(Reg, N.getValueType()));
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2740-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2741-  // Add a register mask operand representing the call-preserved registers.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2742-  const uint32_t *Mask = [&]() {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2743-    auto AdaptedCC = CallConv;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2744-    // If HasNCSR is asserted (attribute NoCallerSavedRegisters exists),
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2745-    // use X86_INTR calling convention because it has the same CSR mask
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2746-    // (same preserved registers).
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2747-    if (HasNCSR)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2748-      AdaptedCC = (CallingConv::ID)CallingConv::X86_INTR;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2749-    // If NoCalleeSavedRegisters is requested, than use GHC since it happens
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2750-    // to use the CSR_NoRegs_RegMask.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2751-    if (CB && CB->hasFnAttr("no_callee_saved_registers"))
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2752-      AdaptedCC = (CallingConv::ID)CallingConv::GHC;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp:2753:    return RegInfo->getCallPreservedMask(MF, AdaptedCC);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2754-  }();
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2755-  assert(Mask && "Missing call preserved mask for calling convention");
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2756-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2757-  if (MachineOperand::clobbersPhysReg(Mask, RegInfo->getFramePtr())) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2758-    X86Info->setFPClobberedByCall(true);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2759-    if (CLI.CB && isa<InvokeInst>(CLI.CB))
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2760-      X86Info->setFPClobberedByInvoke(true);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2761-  }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2762-  if (MachineOperand::clobbersPhysReg(Mask, RegInfo->getBaseRegister())) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2763-    X86Info->setBPClobberedByCall(true);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2764-    if (CLI.CB && isa<InvokeInst>(CLI.CB))
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2765-      X86Info->setBPClobberedByInvoke(true);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2766-  }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2767-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2768-  // If this is an invoke in a 32-bit function using a funclet-based
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2769-  // personality, assume the function clobbers all registers. If an exception
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2770-  // is thrown, the runtime will not restore CSRs.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2771-  // FIXME: Model this more precisely so that we can register allocate across
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2772-  // the normal edge and spill and fill across the exceptional edge.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-2773-  if (!Is64Bit && CLI.CB && isa<InvokeInst>(CLI.CB)) {
+--
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3185-      Unused = true;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3186-      break;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3187-    }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3188-  }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3189-  if (Unused) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3190-    SmallVector<CCValAssign, 16> RVLocs;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3191-    CCState RVCCInfo(CalleeCC, false, MF, RVLocs, C);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3192-    RVCCInfo.AnalyzeCallResult(Ins, RetCC_X86);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3193-    for (const auto &VA : RVLocs) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3194-      if (VA.getLocReg() == X86::FP0 || VA.getLocReg() == X86::FP1)
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3195-        return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3196-    }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3197-  }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3198-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3199-  // Check that the call results are passed in the same way.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3200-  if (!CCState::resultsCompatible(CalleeCC, CallerCC, MF, C, Ins,
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3201-                                  RetCC_X86, RetCC_X86))
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3202-    return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3203-  // The callee has to preserve all registers the caller needs to preserve.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3204-  const X86RegisterInfo *TRI = Subtarget.getRegisterInfo();
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp:3205:  const uint32_t *CallerPreserved = TRI->getCallPreservedMask(MF, CallerCC);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3206-  if (CallerCC != CalleeCC) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp:3207:    const uint32_t *CalleePreserved = TRI->getCallPreservedMask(MF, CalleeCC);
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3208-    if (!TRI->regmaskSubsetEqual(CallerPreserved, CalleePreserved))
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3209-      return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3210-  }
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3211-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3212-  // The stack frame of the caller cannot be replaced by the tail-callee one's
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3213-  // if the function is required to preserve all the registers. Conservatively
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3214-  // prevent tail optimization even if hypothetically all the registers are used
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3215-  // for passing formal parameters or returning values.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3216-  if (CallerF.hasFnAttribute("no_caller_saved_registers"))
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3217-    return false;
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3218-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3219-  unsigned StackArgsSize = CCInfo.getStackSize();
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3220-
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3221-  // If the callee takes no arguments then go on to check the results of the
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3222-  // call.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3223-  if (!Outs.empty()) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3224-    if (StackArgsSize > 0) {
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3225-      // Check if the arguments are already laid out in the right way as
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3226-      // the caller's fixed stack objects.
+llvm/lib/Target/X86/X86ISelLoweringCall.cpp-3227-      MachineFrameInfo &MFI = MF.getFrameInfo();
+--
+llvm/lib/Target/X86/X86RegisterInfo.cpp-412-  return CallsEHReturn ? CSR_32EHRet_SaveList : CSR_32_SaveList;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-413-}
+llvm/lib/Target/X86/X86RegisterInfo.cpp-414-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-415-const MCPhysReg *
+llvm/lib/Target/X86/X86RegisterInfo.cpp-416-X86RegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-417-  if (IsIA16)
+llvm/lib/Target/X86/X86RegisterInfo.cpp-418-    return CSR_16_SaveList;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-419-  return Is64Bit ? CSR_IPRA_64_SaveList : CSR_IPRA_32_SaveList;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-420-}
+llvm/lib/Target/X86/X86RegisterInfo.cpp-421-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-422-const MCPhysReg *X86RegisterInfo::getCalleeSavedRegsViaCopy(
+llvm/lib/Target/X86/X86RegisterInfo.cpp-423-    const MachineFunction *MF) const {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-424-  assert(MF && "Invalid MachineFunction pointer.");
+llvm/lib/Target/X86/X86RegisterInfo.cpp-425-  if (MF->getFunction().getCallingConv() == CallingConv::CXX_FAST_TLS &&
+llvm/lib/Target/X86/X86RegisterInfo.cpp-426-      MF->getInfo<X86MachineFunctionInfo>()->isSplitCSR())
+llvm/lib/Target/X86/X86RegisterInfo.cpp-427-    return CSR_64_CXX_TLS_Darwin_ViaCopy_SaveList;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-428-  return nullptr;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-429-}
+llvm/lib/Target/X86/X86RegisterInfo.cpp-430-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-431-const uint32_t *
+llvm/lib/Target/X86/X86RegisterInfo.cpp:432:X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
+llvm/lib/Target/X86/X86RegisterInfo.cpp-433-                                      CallingConv::ID CC) const {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-434-  const X86Subtarget &Subtarget = MF.getSubtarget<X86Subtarget>();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-435-  bool HasSSE = Subtarget.hasSSE1();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-436-  bool HasAVX = Subtarget.hasAVX();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-437-  bool HasAVX512 = Subtarget.hasAVX512();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-438-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-439-  switch (CC) {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-440-  case CallingConv::GHC:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-441-  case CallingConv::HiPE:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-442-    return CSR_NoRegs_RegMask;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-443-  case CallingConv::AnyReg:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-444-    if (HasAVX)
+llvm/lib/Target/X86/X86RegisterInfo.cpp-445-      return CSR_64_AllRegs_AVX_RegMask;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-446-    return CSR_64_AllRegs_RegMask;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-447-  case CallingConv::PreserveMost:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-448-    return IsWin64 ? CSR_Win64_RT_MostRegs_RegMask : CSR_64_RT_MostRegs_RegMask;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-449-  case CallingConv::PreserveAll:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-450-    if (HasAVX)
+llvm/lib/Target/X86/X86RegisterInfo.cpp-451-      return CSR_64_RT_AllRegs_AVX_RegMask;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-452-    return CSR_64_RT_AllRegs_RegMask;
+--
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1146-  case X86::PTDPBF16PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1147-  case X86::PTDPFP16PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1148-  case X86::PTCMMIMFP16PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1149-  case X86::PTCMMRLFP16PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1150-  case X86::PTILELOADDRSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1151-  case X86::PTILELOADDRST1V:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1152-  case X86::PTMMULTF32PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1153-  case X86::PTDPBF8PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1154-  case X86::PTDPBHF8PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1155-  case X86::PTDPHBF8PSV:
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1156-  case X86::PTDPHF8PSV: {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1157-    MachineOperand &MO1 = MI->getOperand(1);
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1158-    MachineOperand &MO2 = MI->getOperand(2);
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1159-    ShapeT Shape(&MO1, &MO2, MRI);
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1160-    VRM->assignVirt2Shape(VirtReg, Shape);
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1161-    return Shape;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1162-  }
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1163-  }
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1164-}
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1165-
+llvm/lib/Target/X86/X86RegisterInfo.cpp:1166:bool X86RegisterInfo::getRegAllocationHints(Register VirtReg,
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1167-                                            ArrayRef<MCPhysReg> Order,
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1168-                                            SmallVectorImpl<MCPhysReg> &Hints,
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1169-                                            const MachineFunction &MF,
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1170-                                            const VirtRegMap *VRM,
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1171-                                            const LiveRegMatrix *Matrix) const {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1172-  const MachineRegisterInfo *MRI = &MF.getRegInfo();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1173-  const TargetRegisterClass &RC = *MRI->getRegClass(VirtReg);
+llvm/lib/Target/X86/X86RegisterInfo.cpp:1174:  bool BaseImplRetVal = TargetRegisterInfo::getRegAllocationHints(
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1175-      VirtReg, Order, Hints, MF, VRM, Matrix);
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1176-  const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1177-  const TargetRegisterInfo &TRI = *ST.getRegisterInfo();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1178-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1179-  unsigned ID = RC.getID();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1180-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1181-  if (!VRM)
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1182-    return BaseImplRetVal;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1183-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1184-  if (ID != X86::TILERegClassID) {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1185-    if (DisableRegAllocNDDHints || !ST.hasNDD() ||
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1186-        !TRI.isGeneralPurposeRegisterClass(&RC))
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1187-      return BaseImplRetVal;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1188-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1189-    // Add any two address hints after any copy hints.
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1190-    SmallSet<unsigned, 4> TwoAddrHints;
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1191-
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1192-    auto TryAddNDDHint = [&](const MachineOperand &MO) {
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1193-      Register Reg = MO.getReg();
+llvm/lib/Target/X86/X86RegisterInfo.cpp-1194-      Register PhysReg = Reg.isPhysical() ? Reg : Register(VRM->getPhys(Reg));
+===== OMF target specifiers =====
+lld/ELF/Arch/IA16.cpp-47-  defaultCommonPageSize = 1;
+lld/ELF/Arch/IA16.cpp-48-  // Image base 0 for DOS (MZ header sits before the load image; the
+lld/ELF/Arch/IA16.cpp-49-  // loader places the image right after the header at segment:0000).
+lld/ELF/Arch/IA16.cpp-50-  defaultImageBase = 0;
+lld/ELF/Arch/IA16.cpp-51-}
+lld/ELF/Arch/IA16.cpp-52-
+lld/ELF/Arch/IA16.cpp-53-RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
+lld/ELF/Arch/IA16.cpp-54-                         const uint8_t *loc) const {
+lld/ELF/Arch/IA16.cpp-55-  switch (type) {
+lld/ELF/Arch/IA16.cpp-56-  case R_IA16_16:
+lld/ELF/Arch/IA16.cpp:57:  case R_IA16_SEG16:
+lld/ELF/Arch/IA16.cpp:58:  case R_IA16_SEGRELATIVE:
+lld/ELF/Arch/IA16.cpp-59-  case R_IA16_8:
+lld/ELF/Arch/IA16.cpp-60-    return R_ABS;
+lld/ELF/Arch/IA16.cpp-61-  case R_IA16_PC16:
+lld/ELF/Arch/IA16.cpp-62-  case R_IA16_PC8:
+lld/ELF/Arch/IA16.cpp-63-    return R_PC;
+lld/ELF/Arch/IA16.cpp-64-  default:
+lld/ELF/Arch/IA16.cpp-65-    Err(ctx) << getErrorLoc(ctx, loc) << "unknown relocation (" << type
+lld/ELF/Arch/IA16.cpp-66-             << ") against symbol " << &s;
+lld/ELF/Arch/IA16.cpp-67-    return R_NONE;
+lld/ELF/Arch/IA16.cpp-68-  }
+lld/ELF/Arch/IA16.cpp-69-}
+lld/ELF/Arch/IA16.cpp-70-
+lld/ELF/Arch/IA16.cpp-71-int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
+lld/ELF/Arch/IA16.cpp-72-  switch (type) {
+lld/ELF/Arch/IA16.cpp-73-  case R_IA16_16:
+lld/ELF/Arch/IA16.cpp-74-  case R_IA16_PC16:
+lld/ELF/Arch/IA16.cpp:75:  case R_IA16_SEG16:
+lld/ELF/Arch/IA16.cpp:76:  case R_IA16_SEGRELATIVE:
+lld/ELF/Arch/IA16.cpp-77-    return SignExtend64<16>(read16le(buf));
+lld/ELF/Arch/IA16.cpp-78-  case R_IA16_8:
+lld/ELF/Arch/IA16.cpp-79-  case R_IA16_PC8:
+lld/ELF/Arch/IA16.cpp-80-    return SignExtend64<8>(*buf);
+lld/ELF/Arch/IA16.cpp-81-  default:
+lld/ELF/Arch/IA16.cpp-82-    return 0;
+lld/ELF/Arch/IA16.cpp-83-  }
+lld/ELF/Arch/IA16.cpp-84-}
+lld/ELF/Arch/IA16.cpp-85-
+lld/ELF/Arch/IA16.cpp-86-void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
+lld/ELF/Arch/IA16.cpp-87-  switch (rel.type) {
+lld/ELF/Arch/IA16.cpp-88-  case R_IA16_16:
+lld/ELF/Arch/IA16.cpp-89-  case R_IA16_PC16:
+lld/ELF/Arch/IA16.cpp-90-    checkIntUInt(ctx, loc, val, 16, rel);
+lld/ELF/Arch/IA16.cpp-91-    write16le(loc, val);
+lld/ELF/Arch/IA16.cpp-92-    break;
+lld/ELF/Arch/IA16.cpp:93:  case R_IA16_SEG16:
+lld/ELF/Arch/IA16.cpp-94-    // Segment relocation: value is a 16-bit segment selector
+lld/ELF/Arch/IA16.cpp-95-    checkIntUInt(ctx, loc, val, 16, rel);
+lld/ELF/Arch/IA16.cpp-96-    write16le(loc, val);
+lld/ELF/Arch/IA16.cpp-97-    break;
+lld/ELF/Arch/IA16.cpp:98:  case R_IA16_SEGRELATIVE:
+lld/ELF/Arch/IA16.cpp-99-    // Offset relative to segment base (16-bit)
+lld/ELF/Arch/IA16.cpp-100-    checkIntUInt(ctx, loc, val, 16, rel);
+lld/ELF/Arch/IA16.cpp-101-    write16le(loc, val);
+lld/ELF/Arch/IA16.cpp-102-    break;
+lld/ELF/Arch/IA16.cpp-103-  case R_IA16_8:
+lld/ELF/Arch/IA16.cpp-104-  case R_IA16_PC8:
+lld/ELF/Arch/IA16.cpp-105-    checkIntUInt(ctx, loc, val, 8, rel);
+lld/ELF/Arch/IA16.cpp-106-    *loc = val;
+lld/ELF/Arch/IA16.cpp-107-    break;
+lld/ELF/Arch/IA16.cpp-108-  default:
+--
+lld/ELF/Arch/SystemZ.cpp-249-
+lld/ELF/Arch/SystemZ.cpp-250-    // PLT-generating relocations:
+lld/ELF/Arch/SystemZ.cpp-251-    case R_390_PLT32:
+lld/ELF/Arch/SystemZ.cpp-252-    case R_390_PLT64:
+lld/ELF/Arch/SystemZ.cpp-253-    case R_390_PLT12DBL:
+lld/ELF/Arch/SystemZ.cpp-254-    case R_390_PLT16DBL:
+lld/ELF/Arch/SystemZ.cpp-255-    case R_390_PLT24DBL:
+lld/ELF/Arch/SystemZ.cpp-256-    case R_390_PLT32DBL:
+lld/ELF/Arch/SystemZ.cpp-257-      rs.processR_PLT_PC(type, offset, addend, sym);
+lld/ELF/Arch/SystemZ.cpp-258-      continue;
+lld/ELF/Arch/SystemZ.cpp:259:    case R_390_PLTOFF16:
+lld/ELF/Arch/SystemZ.cpp-260-    case R_390_PLTOFF32:
+lld/ELF/Arch/SystemZ.cpp-261-    case R_390_PLTOFF64:
+lld/ELF/Arch/SystemZ.cpp-262-      expr = R_PLT_GOTREL;
+lld/ELF/Arch/SystemZ.cpp-263-      break;
+lld/ELF/Arch/SystemZ.cpp-264-
+lld/ELF/Arch/SystemZ.cpp-265-    // GOT-generating relocations:
+lld/ELF/Arch/SystemZ.cpp:266:    case R_390_GOTOFF16:
+lld/ELF/Arch/SystemZ.cpp-267-    case R_390_GOTOFF: // a.k.a. R_390_GOTOFF32
+lld/ELF/Arch/SystemZ.cpp-268-    case R_390_GOTOFF64:
+lld/ELF/Arch/SystemZ.cpp-269-      ctx.in.got->hasGotOffRel.store(true, std::memory_order_relaxed);
+lld/ELF/Arch/SystemZ.cpp-270-      expr = R_GOTREL;
+lld/ELF/Arch/SystemZ.cpp-271-      break;
+lld/ELF/Arch/SystemZ.cpp-272-    case R_390_GOTENT:
+lld/ELF/Arch/SystemZ.cpp-273-      expr = R_GOT_PC;
+lld/ELF/Arch/SystemZ.cpp-274-      break;
+lld/ELF/Arch/SystemZ.cpp-275-    case R_390_GOT12:
+lld/ELF/Arch/SystemZ.cpp-276-    case R_390_GOT16:
+--
+lld/ELF/Arch/SystemZ.cpp-522-    break;
+lld/ELF/Arch/SystemZ.cpp-523-  case R_390_PC12DBL:
+lld/ELF/Arch/SystemZ.cpp-524-  case R_390_PLT12DBL:
+lld/ELF/Arch/SystemZ.cpp-525-    checkInt(ctx, loc, val, 13, rel);
+lld/ELF/Arch/SystemZ.cpp-526-    checkAlignment(ctx, loc, val, 2, rel);
+lld/ELF/Arch/SystemZ.cpp-527-    write16be(loc, (read16be(loc) & 0xF000) | ((val >> 1) & 0x0FFF));
+lld/ELF/Arch/SystemZ.cpp-528-    break;
+lld/ELF/Arch/SystemZ.cpp-529-  case R_390_16:
+lld/ELF/Arch/SystemZ.cpp-530-  case R_390_GOT16:
+lld/ELF/Arch/SystemZ.cpp-531-  case R_390_GOTPLT16:
+lld/ELF/Arch/SystemZ.cpp:532:  case R_390_GOTOFF16:
+lld/ELF/Arch/SystemZ.cpp:533:  case R_390_PLTOFF16:
+lld/ELF/Arch/SystemZ.cpp-534-    checkIntUInt(ctx, loc, val, 16, rel);
+lld/ELF/Arch/SystemZ.cpp-535-    write16be(loc, val);
+lld/ELF/Arch/SystemZ.cpp-536-    break;
+lld/ELF/Arch/SystemZ.cpp-537-  case R_390_PC16:
+lld/ELF/Arch/SystemZ.cpp-538-    checkInt(ctx, loc, val, 16, rel);
+lld/ELF/Arch/SystemZ.cpp-539-    write16be(loc, val);
+lld/ELF/Arch/SystemZ.cpp-540-    break;
+lld/ELF/Arch/SystemZ.cpp-541-  case R_390_PC16DBL:
+lld/ELF/Arch/SystemZ.cpp-542-  case R_390_PLT16DBL:
+lld/ELF/Arch/SystemZ.cpp-543-    checkInt(ctx, loc, val, 17, rel);
+--
+lld/ELF/InputFiles.cpp-2253-      bool pcRel = fix.isSelfRelative || isCallOrJmp;
+lld/ELF/InputFiles.cpp-2254-      relocType = pcRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+lld/ELF/InputFiles.cpp-2255-      relocExpr = pcRel ? R_PC : R_ABS;
+lld/ELF/InputFiles.cpp-2256-      // For PC-relative, LLD computes S+A-P but x86 CALL/JMP need S+A-(P+2).
+lld/ELF/InputFiles.cpp-2257-      // Adjust addend by -2 for the instruction size.
+lld/ELF/InputFiles.cpp-2258-      if (pcRel)
+lld/ELF/InputFiles.cpp-2259-        addend -= 2;
+lld/ELF/InputFiles.cpp-2260-      break;
+lld/ELF/InputFiles.cpp-2261-    }
+lld/ELF/InputFiles.cpp-2262-    case 2: // base/segment (16-bit segment selector)
+lld/ELF/InputFiles.cpp:2263:      relocType = ELF::R_IA16_SEG16;
+lld/ELF/InputFiles.cpp-2264-      relocExpr = R_ABS;
+lld/ELF/InputFiles.cpp-2265-      break;
+lld/ELF/InputFiles.cpp-2266-    case 3: // pointer (32-bit seg:off far pointer)
+lld/ELF/InputFiles.cpp-2267-      // Emit offset reloc at current position, segment reloc at +2.
+lld/ELF/InputFiles.cpp-2268-      sec->addReloc({fix.isSelfRelative ? R_PC : R_ABS,
+lld/ELF/InputFiles.cpp-2269-                     fix.isSelfRelative ? (uint32_t)ELF::R_IA16_PC16
+lld/ELF/InputFiles.cpp-2270-                                        : (uint32_t)ELF::R_IA16_16,
+lld/ELF/InputFiles.cpp-2271-                     offset, addend, targetSym});
+lld/ELF/InputFiles.cpp:2272:      sec->addReloc({R_ABS, (uint32_t)ELF::R_IA16_SEG16,
+lld/ELF/InputFiles.cpp-2273-                     offset + 2, 0, targetSym});
+lld/ELF/InputFiles.cpp-2274-      continue; // already added both relocs
+lld/ELF/InputFiles.cpp-2275-    case 4: // hibyte (8-bit, high byte of 16-bit value)
+lld/ELF/InputFiles.cpp-2276-      // Rare — skip for now.
+lld/ELF/InputFiles.cpp-2277-      continue;
+lld/ELF/InputFiles.cpp-2278-    default:
+lld/ELF/InputFiles.cpp-2279-      // Unknown location type — skip.
+lld/ELF/InputFiles.cpp-2280-      continue;
+lld/ELF/InputFiles.cpp-2281-    }
+lld/ELF/InputFiles.cpp-2282-
+--
+lld/ELF/Writer.cpp-3055-  uint16_t initCS;        // initial CS relative to load segment
+lld/ELF/Writer.cpp-3056-  uint16_t relocTableOfs; // offset to relocation table
+lld/ELF/Writer.cpp-3057-  uint16_t overlayNum;
+lld/ELF/Writer.cpp-3058-};
+lld/ELF/Writer.cpp-3059-
+lld/ELF/Writer.cpp-3060-template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
+lld/ELF/Writer.cpp-3061-  auto needsOffset = [](OutputSection &sec) {
+lld/ELF/Writer.cpp-3062-    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
+lld/ELF/Writer.cpp-3063-  };
+lld/ELF/Writer.cpp-3064-
+lld/ELF/Writer.cpp:3065:  // Collect R_IA16_SEG16 relocations from all allocatable input sections.
+lld/ELF/Writer.cpp-3066-  // These need MZ relocation table entries so the DOS loader can fix up
+lld/ELF/Writer.cpp-3067-  // segment references at load time.
+lld/ELF/Writer.cpp-3068-  //
+lld/ELF/Writer.cpp-3069-  // We do a two-pass approach: first lay out with a preliminary header size
+lld/ELF/Writer.cpp-3070-  // to determine section offsets, then collect relocation file offsets.
+lld/ELF/Writer.cpp-3071-
+lld/ELF/Writer.cpp-3072-  // Count segment relocations to determine header size.
+lld/ELF/Writer.cpp-3073-  unsigned numSegRelocs = 0;
+lld/ELF/Writer.cpp-3074-  for (OutputSection *osec : ctx.outputSections) {
+lld/ELF/Writer.cpp-3075-    if (!(osec->flags & SHF_ALLOC))
+lld/ELF/Writer.cpp-3076-      continue;
+lld/ELF/Writer.cpp-3077-    for (SectionCommand *cmd : osec->commands) {
+lld/ELF/Writer.cpp-3078-      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+lld/ELF/Writer.cpp-3079-      if (!isd)
+lld/ELF/Writer.cpp-3080-        continue;
+lld/ELF/Writer.cpp-3081-      for (InputSection *isec : isd->sections)
+lld/ELF/Writer.cpp-3082-        for (const Relocation &rel : isec->relocs())
+lld/ELF/Writer.cpp:3083:          if (rel.type == R_IA16_SEG16)
+lld/ELF/Writer.cpp-3084-            ++numSegRelocs;
+lld/ELF/Writer.cpp-3085-    }
+lld/ELF/Writer.cpp-3086-  }
+lld/ELF/Writer.cpp-3087-
+lld/ELF/Writer.cpp-3088-  // MZ header is 28 bytes. Relocation table starts at offset 28, each entry
+lld/ELF/Writer.cpp-3089-  // is 4 bytes. Pad the total to a 16-byte paragraph boundary.
+lld/ELF/Writer.cpp-3090-  if (numSegRelocs > UINT16_MAX) {
+lld/ELF/Writer.cpp-3091-    ErrAlways(ctx) << "MZ relocation table has " << numSegRelocs
+lld/ELF/Writer.cpp-3092-                   << " entries; the format limit is 65535";
+lld/ELF/Writer.cpp-3093-    return;
+--
+lld/ELF/Writer.cpp-3126-  mzRelocations.clear();
+lld/ELF/Writer.cpp-3127-  for (OutputSection *osec : ctx.outputSections) {
+lld/ELF/Writer.cpp-3128-    if (!(osec->flags & SHF_ALLOC))
+lld/ELF/Writer.cpp-3129-      continue;
+lld/ELF/Writer.cpp-3130-    for (SectionCommand *cmd : osec->commands) {
+lld/ELF/Writer.cpp-3131-      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+lld/ELF/Writer.cpp-3132-      if (!isd)
+lld/ELF/Writer.cpp-3133-        continue;
+lld/ELF/Writer.cpp-3134-      for (InputSection *isec : isd->sections) {
+lld/ELF/Writer.cpp-3135-        for (const Relocation &rel : isec->relocs()) {
+lld/ELF/Writer.cpp:3136:          if (rel.type != R_IA16_SEG16)
+lld/ELF/Writer.cpp-3137-            continue;
+lld/ELF/Writer.cpp-3138-          // File offset of this relocation within the MZ load image.
+lld/ELF/Writer.cpp-3139-          uint64_t fileOff = osec->offset + isec->outSecOff + rel.offset;
+lld/ELF/Writer.cpp-3140-          uint64_t imageOff = fileOff - mzHeaderSize;
+lld/ELF/Writer.cpp-3141-          // MZ relocation entry: (offset, segment) within the load image.
+lld/ELF/Writer.cpp-3142-          // The DOS loader reads the 16-bit word at segment:offset in the
+lld/ELF/Writer.cpp-3143-          // loaded image and adds the actual load segment to it.
+lld/ELF/Writer.cpp-3144-          // For a flat (single-segment) image, segment=0 and offset is the
+lld/ELF/Writer.cpp-3145-          // byte offset from the start of the load image.
+lld/ELF/Writer.cpp-3146-          // TODO: For multi-segment models, normalize into segment:offset
+--
+lld/ELF/Writer.cpp-3565-            auto tgtIt = secToSegIdx.find(targetSec);
+lld/ELF/Writer.cpp-3566-            if (tgtIt == secToSegIdx.end())
+lld/ELF/Writer.cpp-3567-              continue;
+lld/ELF/Writer.cpp-3568-            fix.targetMethod = FIXTGT_SEGIDX_NODISP;
+lld/ELF/Writer.cpp-3569-            fix.targetIndex = tgtIt->second;
+lld/ELF/Writer.cpp-3570-          } else {
+lld/ELF/Writer.cpp-3571-            continue;
+lld/ELF/Writer.cpp-3572-          }
+lld/ELF/Writer.cpp-3573-
+lld/ELF/Writer.cpp-3574-          // Determine fixup location type from ELF relocation type.
+lld/ELF/Writer.cpp:3575:          if (rel.type == R_IA16_SEG16) {
+lld/ELF/Writer.cpp-3576-            fix.locationType = FIXLOC_BASE;  // 16-bit segment
+lld/ELF/Writer.cpp:3577:          } else if (rel.type == R_IA16_16 || rel.type == R_IA16_OFF16) {
+lld/ELF/Writer.cpp-3578-            fix.locationType = FIXLOC_OFFSET16; // 16-bit offset
+lld/ELF/Writer.cpp-3579-          } else if (rel.type == R_IA16_PC16) {
+lld/ELF/Writer.cpp-3580-            fix.locationType = FIXLOC_OFFSET16;
+lld/ELF/Writer.cpp-3581-            fix.selfRelative = true;
+lld/ELF/Writer.cpp-3582-          } else if (rel.type == R_IA16_8) {
+lld/ELF/Writer.cpp-3583-            fix.locationType = FIXLOC_LOBYTE;
+lld/ELF/Writer.cpp-3584-          } else {
+lld/ELF/Writer.cpp-3585-            ErrAlways(ctx) << "cannot represent relocation " << rel.type
+lld/ELF/Writer.cpp-3586-                           << " in 16-bit OMF output";
+lld/ELF/Writer.cpp-3587-            return;
+--
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-1-#ifndef ELF_RELOC
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-2-#error "ELF_RELOC must be defined"
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-3-#endif
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-4-
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-5-ELF_RELOC(R_IA16_NONE,     0)
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-6-ELF_RELOC(R_IA16_16,       1)
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def:7:ELF_RELOC(R_IA16_SEG16,    2)
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def:8:ELF_RELOC(R_IA16_OFF16,    3)
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-9-ELF_RELOC(R_IA16_PC16,     4)
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-10-ELF_RELOC(R_IA16_8,        5)
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def-11-ELF_RELOC(R_IA16_PC8,      6)
+llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def:12:ELF_RELOC(R_IA16_SEGRELATIVE, 7)
+--
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-6-ELF_RELOC(R_68K_32,            1)  /* Direct 32 bit  */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-7-ELF_RELOC(R_68K_16,            2)  /* Direct 16 bit  */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-8-ELF_RELOC(R_68K_8,             3)  /* Direct 8 bit  */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-9-ELF_RELOC(R_68K_PC32,          4)  /* PC relative 32 bit */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-10-ELF_RELOC(R_68K_PC16,          5)  /* PC relative 16 bit */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-11-ELF_RELOC(R_68K_PC8,           6)  /* PC relative 8 bit */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-12-ELF_RELOC(R_68K_GOTPCREL32,    7)  /* 32 bit PC relative GOT entry */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-13-ELF_RELOC(R_68K_GOTPCREL16,    8)  /* 16 bit PC relative GOT entry */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-14-ELF_RELOC(R_68K_GOTPCREL8,     9)  /* 8 bit PC relative GOT entry */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-15-ELF_RELOC(R_68K_GOTOFF32,      10) /* 32 bit GOT offset */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def:16:ELF_RELOC(R_68K_GOTOFF16,      11) /* 16 bit GOT offset */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-17-ELF_RELOC(R_68K_GOTOFF8,       12) /* 8 bit GOT offset */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-18-ELF_RELOC(R_68K_PLT32,         13) /* 32 bit PC relative PLT address */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-19-ELF_RELOC(R_68K_PLT16,         14) /* 16 bit PC relative PLT address */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-20-ELF_RELOC(R_68K_PLT8,          15) /* 8 bit PC relative PLT address */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-21-ELF_RELOC(R_68K_PLTOFF32,      16) /* 32 bit PLT offset */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def:22:ELF_RELOC(R_68K_PLTOFF16,      17) /* 16 bit PLT offset */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-23-ELF_RELOC(R_68K_PLTOFF8,       18) /* 8 bit PLT offset */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-24-ELF_RELOC(R_68K_COPY,          19) /* Copy symbol at runtime */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-25-ELF_RELOC(R_68K_GLOB_DAT,      20) /* Create GOT entry */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-26-ELF_RELOC(R_68K_JMP_SLOT,      21) /* Create PLT entry */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-27-ELF_RELOC(R_68K_RELATIVE,      22) /* Adjust by program base */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-28-/* These are GNU extensions to enable C++ vtable garbage collection.  */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-29-ELF_RELOC(R_68K_GNU_VTINHERIT, 23)
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-30-ELF_RELOC(R_68K_GNU_VTENTRY,   24)
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-31-/* TLS static relocations.  */
+llvm/include/llvm/BinaryFormat/ELFRelocs/M68k.def-32-ELF_RELOC(R_68K_TLS_GD32,      25)
+--
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-23-ELF_RELOC(R_390_PC16DBL,      17)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-24-ELF_RELOC(R_390_PLT16DBL,     18)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-25-ELF_RELOC(R_390_PC32DBL,      19)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-26-ELF_RELOC(R_390_PLT32DBL,     20)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-27-ELF_RELOC(R_390_GOTPCDBL,     21)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-28-ELF_RELOC(R_390_64,           22)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-29-ELF_RELOC(R_390_PC64,         23)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-30-ELF_RELOC(R_390_GOT64,        24)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-31-ELF_RELOC(R_390_PLT64,        25)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-32-ELF_RELOC(R_390_GOTENT,       26)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def:33:ELF_RELOC(R_390_GOTOFF16,     27)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-34-ELF_RELOC(R_390_GOTOFF64,     28)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-35-ELF_RELOC(R_390_GOTPLT12,     29)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-36-ELF_RELOC(R_390_GOTPLT16,     30)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-37-ELF_RELOC(R_390_GOTPLT32,     31)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-38-ELF_RELOC(R_390_GOTPLT64,     32)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-39-ELF_RELOC(R_390_GOTPLTENT,    33)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def:40:ELF_RELOC(R_390_PLTOFF16,     34)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-41-ELF_RELOC(R_390_PLTOFF32,     35)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-42-ELF_RELOC(R_390_PLTOFF64,     36)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-43-ELF_RELOC(R_390_TLS_LOAD,     37)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-44-ELF_RELOC(R_390_TLS_GDCALL,   38)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-45-ELF_RELOC(R_390_TLS_LDCALL,   39)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-46-ELF_RELOC(R_390_TLS_GD32,     40)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-47-ELF_RELOC(R_390_TLS_GD64,     41)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-48-ELF_RELOC(R_390_TLS_GOTIE12,  42)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-49-ELF_RELOC(R_390_TLS_GOTIE32,  43)
+llvm/include/llvm/BinaryFormat/ELFRelocs/SystemZ.def-50-ELF_RELOC(R_390_TLS_GOTIE64,  44)
+--
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-358-  }
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-359-
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-360-  X86_64RelType Type = getType64(Kind, Specifier, IsPCRel);
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-361-  if (getEMachine() == ELF::EM_X86_64)
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-362-    return getRelocType64(Fixup.getLoc(), Specifier, Type, IsPCRel, Kind);
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-363-
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-364-  // IA-16 relocations.
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-365-  if (getEMachine() == ELF::EM_IA16) {
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-366-    // Check for segment relocation specifier first.
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-367-    switch (Specifier) {
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp:368:    case X86::S_SEG16:
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp:369:      return ELF::R_IA16_SEG16;
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-370-    default:
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-371-      break;
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-372-    }
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-373-    switch (Type) {
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-374-    case RT64_NONE:
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-375-      return ELF::R_IA16_NONE;
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-376-    case RT64_16:
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-377-      return IsPCRel ? ELF::R_IA16_PC16 : ELF::R_IA16_16;
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-378-    case RT64_8:
+llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp-379-      return IsPCRel ? ELF::R_IA16_PC8 : ELF::R_IA16_8;
+--
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-56-    {X86::S_SIZE, "SIZE"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-57-    {X86::S_TLSCALL, "tlscall"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-58-    {X86::S_TLSDESC, "tlsdesc"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-59-    {X86::S_TLSGD, "TLSGD"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-60-    {X86::S_TLSLD, "TLSLD"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-61-    {X86::S_TLSLDM, "TLSLDM"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-62-    {X86::S_TLVP, "TLVP"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-63-    {X86::S_TLVPPAGE, "TLVPPAGE"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-64-    {X86::S_TLVPPAGEOFF, "TLVPPAGEOFF"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-65-    {X86::S_TPOFF, "TPOFF"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp:66:    {X86::S_SEG16, "SEG16"},
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-67-};
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-68-
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-69-void X86MCAsmInfoDarwin::anchor() { }
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-70-
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-71-X86MCAsmInfoDarwin::X86MCAsmInfoDarwin(const Triple &T) {
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-72-  bool is64Bit = T.isX86_64();
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-73-  if (is64Bit)
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-74-    CodePointerSize = CalleeSaveStackSlotSize = 8;
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-75-
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.cpp-76-  AssemblerDialect = X86AsmSyntax;
+--
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-90-  S_SIZE,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-91-  S_TLSCALL,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-92-  S_TLSDESC,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-93-  S_TLSGD,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-94-  S_TLSLD,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-95-  S_TLSLDM,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-96-  S_TLVP,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-97-  S_TLVPPAGE,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-98-  S_TLVPPAGEOFF,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-99-  S_TPOFF,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h:100:  S_SEG16,
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-101-};
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-102-} // namespace X86
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-103-} // namespace llvm
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-104-
+llvm/lib/Target/X86/MCTargetDesc/X86MCAsmInfo.h-105-#endif
+--
+llvm/lib/Target/X86/X86InstrCompiler.td-1537-// Normal calls, with various flavors of addresses.
+llvm/lib/Target/X86/X86InstrCompiler.td-1538-def : Pat<(X86call (i16 tglobaladdr:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1539-          (CALLpcrel16 tglobaladdr:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1540-def : Pat<(X86call (i16 texternalsym:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1541-          (CALLpcrel16 texternalsym:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1542-// Far call patterns for 16-bit mode.
+llvm/lib/Target/X86/X86InstrCompiler.td-1543-// Indirect far call through a memory operand containing seg:off.
+llvm/lib/Target/X86/X86InstrCompiler.td-1544-def : Pat<(X86farcall (i16 (load addr:$dst))),
+llvm/lib/Target/X86/X86InstrCompiler.td-1545-          (FARCALL16m addr:$dst)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1546-// Direct far call: emit FARCALL16i with segment=0 and offset=symbol.
+llvm/lib/Target/X86/X86InstrCompiler.td:1547:// The linker fills in the correct segment via R_386_SEG16 relocation.
+llvm/lib/Target/X86/X86InstrCompiler.td-1548-def : Pat<(X86farcall (i16 tglobaladdr:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1549-          (FARCALL16i tglobaladdr:$dst, 0)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1550-def : Pat<(X86farcall (i16 texternalsym:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1551-          (FARCALL16i texternalsym:$dst, 0)>, Requires<[In16BitMode]>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1552-
+llvm/lib/Target/X86/X86InstrCompiler.td-1553-def : Pat<(X86call (i32 tglobaladdr:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1554-          (CALLpcrel32 tglobaladdr:$dst)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1555-def : Pat<(X86call (i32 texternalsym:$dst)),
+llvm/lib/Target/X86/X86InstrCompiler.td-1556-          (CALLpcrel32 texternalsym:$dst)>;
+llvm/lib/Target/X86/X86InstrCompiler.td-1557-def : Pat<(X86call (i32 imm:$dst)),

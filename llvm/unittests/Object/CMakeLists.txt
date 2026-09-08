@@ -16,6 +16,7 @@ add_llvm_unittest(ObjectTests
   GOFFObjectFileTest.cpp
   MinidumpTest.cpp
   ObjectFileTest.cpp
+  OMFObjectFileTest.cpp
   OffloadingTest.cpp
   OffloadingBundleTest.cpp
   SymbolSizeTest.cpp

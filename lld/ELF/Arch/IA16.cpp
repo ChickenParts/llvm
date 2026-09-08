@@ -6,16 +6,22 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// IA-16 is a 16-bit x86 target (8086/80186/80286). This provides minimal
-// linker support for linking IA-16 ELF objects into flat binaries (e.g. .COM
-// files for DOS). No dynamic linking, GOT, PLT, or TLS support is needed.
+// IA-16 is a 16-bit x86 target (8086/80186/80286). This provides linker
+// support for GNU-compatible IA-16 ELF objects and DOS-oriented output formats.
+// GNU IA-16 reuses the EM_386 ELF identity and extends the R_386 relocation
+// namespace with segmented-address relocation types.
 //
 //===----------------------------------------------------------------------===//
 
+#include "OutputSections.h"
+#include "RelocScan.h"
+#include "SymbolTable.h"
 #include "Symbols.h"
 #include "Target.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/Support/Endian.h"
+#include <optional>
 
 using namespace llvm;
 using namespace llvm::object;
@@ -31,38 +37,54 @@ public:
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
+  void scanSection(InputSectionBase &sec) override;
+  template <class ELFT, class RelTy>
+  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels);
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
+  void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
 };
 } // namespace
 
 IA16::IA16(Ctx &ctx) : TargetInfo(ctx) {
-  // INT3 (0xCC) as trap instruction, repeated to fill 4 bytes
   trapInstr = {0xcc, 0xcc, 0xcc, 0xcc};
-  // No dynamic linking support for IA-16
-  symbolicRel = R_IA16_16;
-  // DOS has no virtual memory / paging.  Pack sections contiguously with
-  // no page-alignment gaps.
+  symbolicRel = R_386_16;
   defaultMaxPageSize = 1;
   defaultCommonPageSize = 1;
-  // Image base 0 for DOS (MZ header sits before the load image; the
-  // loader places the image right after the header at segment:0000).
   defaultImageBase = 0;
+}
+
+static bool isUndefinedSegmentAux(RelType type, const Symbol &sym) {
+  return sym.isUndefined() && sym.getName().ends_with("!") &&
+         (type == R_386_SUB16 || type == R_386_SUB32 ||
+          type == R_386_SEG16);
+}
+
+static std::optional<uint64_t> getSyntheticSegmentBase(const Symbol &sym) {
+  if (OutputSection *osec = sym.getOutputSection())
+    return osec->addr;
+  if (sym.isDefined())
+    return 0;
+  return std::nullopt;
 }
 
 RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
                          const uint8_t *loc) const {
   switch (type) {
-  case R_IA16_16:
-  case R_IA16_SEG16:
-  case R_IA16_SEGRELATIVE:
-  case R_IA16_8:
+  case R_386_32:
+  case R_386_16:
+  case R_386_SUB16:
+  case R_386_SUB32:
+  case R_386_SEG16:
+  case R_386_SEGRELATIVE:
+  case R_386_8:
     return R_ABS;
-  case R_IA16_PC16:
-  case R_IA16_PC8:
+  case R_386_PC32:
+  case R_386_PC16:
+  case R_386_PC8:
     return R_PC;
   default:
-    Err(ctx) << getErrorLoc(ctx, loc) << "unknown relocation (" << type
+    Err(ctx) << getErrorLoc(ctx, loc) << "unknown IA-16 relocation (" << type
              << ") against symbol " << &s;
     return R_NONE;
   }
@@ -70,44 +92,226 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
 
 int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
   switch (type) {
-  case R_IA16_16:
-  case R_IA16_PC16:
-  case R_IA16_SEG16:
-  case R_IA16_SEGRELATIVE:
+  case R_386_32:
+  case R_386_PC32:
+    return SignExtend64<32>(read32le(buf));
+  case R_386_16:
+  case R_386_PC16:
+  case R_386_SEG16:
+  case R_386_SEGRELATIVE:
     return SignExtend64<16>(read16le(buf));
-  case R_IA16_8:
-  case R_IA16_PC8:
+  case R_386_8:
+  case R_386_PC8:
     return SignExtend64<8>(*buf);
+  case R_386_SUB16:
+  case R_386_SUB32:
+    // GNU IA-16 REL chains apply subtraction relocations after another
+    // relocation at the same offset. The preceding result supplies the
+    // minuend, not an implicit addend for the subtraction symbol.
+    return 0;
   default:
     return 0;
   }
 }
 
-void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
-  switch (rel.type) {
-  case R_IA16_16:
-  case R_IA16_PC16:
-    checkIntUInt(ctx, loc, val, 16, rel);
-    write16le(loc, val);
-    break;
-  case R_IA16_SEG16:
-    // Segment relocation: value is a 16-bit segment selector
-    checkIntUInt(ctx, loc, val, 16, rel);
-    write16le(loc, val);
-    break;
-  case R_IA16_SEGRELATIVE:
-    // Offset relative to segment base (16-bit)
-    checkIntUInt(ctx, loc, val, 16, rel);
-    write16le(loc, val);
-    break;
-  case R_IA16_8:
-  case R_IA16_PC8:
-    checkIntUInt(ctx, loc, val, 8, rel);
-    *loc = val;
-    break;
-  default:
-    Err(ctx) << getErrorLoc(ctx, loc) << "unrecognized relocation " << rel.type;
+template <class ELFT, class RelTy>
+void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels) {
+  RelocScan scanner(ctx, &sec);
+  sec.relocations.reserve(rels.size());
+
+  for (auto it = rels.begin(); it != rels.end(); ++it) {
+    const RelType type = it->getType(false);
+    const uint32_t symIdx = it->getSymbol(false);
+    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
+    const int64_t addend = scanner.getAddend<ELFT>(*it, type);
+
+    // LLVM may emit a reference to `foo!` without a definition-side auxiliary
+    // section. Keep only that exact IA-16 relocation family for the ordered
+    // evaluator below; ordinary undefined symbols retain generic diagnostics.
+    if (isUndefinedSegmentAux(type, sym)) {
+      const uint64_t offset = it->r_offset;
+      const RelExpr expr =
+          getRelExpr(type, sym, sec.content().data() + offset);
+      if (expr != R_NONE)
+        sec.addReloc({expr, type, offset, addend, &sym});
+      continue;
+    }
+
+    scanner.scan<ELFT, RelTy>(it, type, addend);
   }
 }
 
-void elf::setIA16TargetInfo(Ctx &ctx) { ctx.target.reset(new IA16(ctx)); }
+void IA16::scanSection(InputSectionBase &sec) {
+  lld::elf::scanSection1<IA16, ELF32LE>(*this, sec);
+}
+
+void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
+  switch (rel.type) {
+  case R_386_32:
+    checkUInt(ctx, loc, val, 32, rel);
+    write32le(loc, val);
+    break;
+  case R_386_PC32:
+    checkInt(ctx, loc, val, 32, rel);
+    write32le(loc, val);
+    break;
+  case R_386_16:
+    checkIntUInt(ctx, loc, val, 16, rel);
+    write16le(loc, val);
+    break;
+  case R_386_PC16:
+    checkInt(ctx, loc, val, 16, rel);
+    write16le(loc, val);
+    break;
+  case R_386_SUB16:
+    write16le(loc, read16le(loc) - val);
+    break;
+  case R_386_SUB32:
+    write32le(loc, read32le(loc) - val);
+    break;
+  case R_386_SEG16:
+  case R_386_SEGRELATIVE:
+    // Match GNU binutils: both relocation types shift the linear value right
+    // by four before writing the 16-bit paragraph value.
+    checkUInt(ctx, loc, val >> 4, 16, rel);
+    write16le(loc, val >> 4);
+    break;
+  case R_386_8:
+    checkIntUInt(ctx, loc, val, 8, rel);
+    *loc = val;
+    break;
+  case R_386_PC8:
+    checkInt(ctx, loc, val, 8, rel);
+    *loc = val;
+    break;
+  default:
+    Err(ctx) << getErrorLoc(ctx, loc) << "unrecognized IA-16 relocation "
+             << rel.type;
+  }
+}
+
+void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
+  const uint64_t secAddr = sec.getVA();
+  ArrayRef<Relocation> rels = sec.relocs();
+  DenseMap<const Symbol *, uint64_t> syntheticAuxBases;
+
+  auto validateSegmentBase = [&](uint8_t *loc, const Symbol &sym,
+                                 uint64_t base) {
+    if ((base & 0xf) == 0)
+      return true;
+    Err(ctx) << getErrorLoc(ctx, loc) << "IA-16 segment base for " << &sym
+             << " is not paragraph aligned: " << base;
+    return false;
+  };
+
+  auto cacheSyntheticAux = [&](const Relocation &target,
+                               const Relocation &aux)
+      -> std::optional<uint64_t> {
+    if (!aux.sym || !isUndefinedSegmentAux(aux.type, *aux.sym) ||
+        !target.sym)
+      return std::nullopt;
+
+    std::optional<uint64_t> base = getSyntheticSegmentBase(*target.sym);
+    if (base)
+      syntheticAuxBases.try_emplace(aux.sym, *base);
+    return base;
+  };
+
+  auto resolveUndefinedAuxBase =
+      [&](const Relocation &rel) -> std::optional<uint64_t> {
+    if (!rel.sym || !isUndefinedSegmentAux(rel.type, *rel.sym))
+      return std::nullopt;
+
+    if (auto it = syntheticAuxBases.find(rel.sym);
+        it != syntheticAuxBases.end())
+      return it->second;
+
+    StringRef name = rel.sym->getName();
+    Symbol *baseSym = ctx.symtab->find(name.drop_back());
+    if (!baseSym)
+      return std::nullopt;
+
+    std::optional<uint64_t> base = getSyntheticSegmentBase(*baseSym);
+    if (base)
+      syntheticAuxBases.try_emplace(rel.sym, *base);
+    return base;
+  };
+
+  for (size_t i = 0; i < rels.size(); ++i) {
+    const Relocation &rel = rels[i];
+    if (rel.expr == R_RELAX_HINT)
+      continue;
+
+    uint8_t *loc = buf + rel.offset;
+    const uint64_t p = secAddr + rel.offset;
+
+    // GNU BFD processes IA-16 REL relocations in order. The only overflow
+    // exception is R_386_16 followed immediately by a same-offset
+    // R_386_SUB16: write the intermediate low 16 bits, then subtract.
+    if (rel.type == R_386_16 && i + 1 < rels.size()) {
+      const Relocation &sub = rels[i + 1];
+      if (sub.offset == rel.offset && sub.type == R_386_SUB16) {
+        const uint64_t val =
+            SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
+        write16le(loc, val);
+
+        uint64_t subVal;
+        if (sub.sym && isUndefinedSegmentAux(sub.type, *sub.sym)) {
+          std::optional<uint64_t> synthetic =
+              cacheSyntheticAux(rel, sub);
+          if (!synthetic) {
+            Err(ctx) << getErrorLoc(ctx, loc)
+                     << "cannot derive IA-16 segment base for " << sub.sym;
+            ++i;
+            continue;
+          }
+          if (!validateSegmentBase(loc, *sub.sym, *synthetic)) {
+            ++i;
+            continue;
+          }
+          subVal = *synthetic + sub.addend;
+        } else {
+          subVal =
+              SignExtend64(sec.getRelocTargetVA(ctx, sub, p), 32);
+        }
+        relocate(loc, sub, subVal);
+        ++i;
+        continue;
+      }
+    }
+
+    // R_386_32 does not need deferred overflow checking, but pre-cache the
+    // matching undefined auxiliary so the following subtraction and SEG16
+    // retain the target section's paragraph base even for local symbols.
+    if (rel.type == R_386_32 && i + 1 < rels.size()) {
+      const Relocation &sub = rels[i + 1];
+      if (sub.offset == rel.offset && sub.type == R_386_SUB32)
+        (void)cacheSyntheticAux(rel, sub);
+    }
+
+    if (rel.sym && isUndefinedSegmentAux(rel.type, *rel.sym)) {
+      std::optional<uint64_t> base = resolveUndefinedAuxBase(rel);
+      if (!base) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "cannot resolve GNU IA-16 auxiliary symbol " << rel.sym;
+        continue;
+      }
+      if (!validateSegmentBase(loc, *rel.sym, *base))
+        continue;
+      relocate(loc, rel, *base + rel.addend);
+      continue;
+    }
+
+    const uint64_t val =
+        SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
+    relocate(loc, rel, val);
+  }
+}
+
+void elf::setIA16TargetInfo(Ctx &ctx) {
+  ctx.target.reset(new IA16(ctx));
+  // `elf_ia16` is an internal emulation selector. GNU IA-16 objects and output
+  // files use the standard EM_386 identity, so normalize the public identity
+  // after target selection and before input compatibility checks/output.
+  ctx.arg.emachine = EM_386;
+}

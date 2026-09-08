@@ -13,6 +13,7 @@
 #include "X86FrameLowering.h"
 #include "MCTargetDesc/X86MCTargetDesc.h"
 #include "X86InstrBuilder.h"
+#include "X86IA16CallUtils.h"
 #include "X86InstrInfo.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
@@ -2731,13 +2732,11 @@ StackOffset X86FrameLowering::getFrameIndexReference(const MachineFunction &MF,
     Offset += getOffsetOfLocalArea();
   }
 
-  // For X86_Far16, the return address is 4 bytes (CS:IP) instead of 2 bytes.
-  // Adjust fixed object offsets by an extra 2 bytes to account for the
-  // larger return address.
-  if (IsIA16 && MF.getFunction().getCallingConv() == CallingConv::X86_Far16 &&
-      IsFixed) {
-    Offset += 2;  // Extra 2 bytes for CS pushed by CALL FAR
-  }
+  // A far IA-16 entry has a four-byte CS:IP return address instead of a
+  // two-byte IP. Code distance follows the function address space and remains
+  // independent of argument placement and callee-cleanup conventions.
+  if (IsIA16 && isIA16FarFunction(MF.getFunction()) && IsFixed)
+    Offset += 2;
 
   if (IsWin64Prologue) {
     assert(!MFI.hasCalls() || (StackSize % 16) == 8);

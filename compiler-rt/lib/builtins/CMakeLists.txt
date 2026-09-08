@@ -415,6 +415,30 @@ else () # MSVC
 endif () # if (NOT MSVC)
 
 
+# IA-16 uses hand-written 8086-safe integer helpers. Generic sources remain
+# available for soft floating point and the helpers that are expressible in C;
+# filter_builtin_sources removes generic files shadowed by these assembly files.
+set(ia16_SOURCES
+  ${GENERIC_SOURCES}
+  ia16/ashldi3.S
+  ia16/ashlsi3.S
+  ia16/ashrdi3.S
+  ia16/ashrsi3.S
+  ia16/divdi3.S
+  ia16/divsi3.S
+  ia16/far_memcpy.S
+  ia16/lshrdi3.S
+  ia16/lshrsi3.S
+  ia16/moddi3.S
+  ia16/modsi3.S
+  ia16/muldi3.S
+  ia16/mulsi3.S
+  ia16/udivdi3.S
+  ia16/udivsi3.S
+  ia16/umoddi3.S
+  ia16/umodsi3.S
+)
+
 # builtin support for Targets that have Arm state or have Thumb2
 set(arm_or_thumb2_base_SOURCES
   arm/fp_mode.c
@@ -1011,6 +1035,10 @@ else ()
             list(REMOVE_ITEM ${arch}_SOURCES ${arm_Thumb1_VFPv2_DP_SOURCES})
           endif()
         endif()
+      endif()
+      if("${arch}" STREQUAL "ia16")
+        list(APPEND BUILTIN_CFLAGS_${arch}
+          -ffreestanding -fno-stack-protector -fno-pic -fno-pie)
       endif()
       append_list_if(COMPILER_RT_HAS_${arch}_FLOAT16 -DCOMPILER_RT_HAS_FLOAT16 BUILTIN_CFLAGS_${arch})
       check_c_source_compiles("__bf16 foo(__bf16 x) { return x; }

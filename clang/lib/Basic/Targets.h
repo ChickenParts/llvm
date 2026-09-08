@@ -18,4 +18,14 @@
 #include "TargetDefines.h"
 #include "clang/Basic/TargetInfo.h"
 
+// Targets.cpp is compiled with this source-local definition.  Pull in the
+// strengthened IA-16 adapter before it includes the ordinary X86 header, then
+// route only that factory translation unit to the derived target type.  Keeping
+// the alias source-local avoids perturbing X86.cpp and the shared X86 target
+// implementation.
+#ifdef CLANG_IA16_RETRO_TARGET_FACTORY
+#include "Targets/IA16Retro.h"
+#define IA16TargetInfo IA16RetroTargetInfo
+#endif
+
 #endif // LLVM_CLANG_LIB_BASIC_TARGETS_H

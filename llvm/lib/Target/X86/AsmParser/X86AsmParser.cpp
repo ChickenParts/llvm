@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/X86BaseInfo.h"
+#include "MCTargetDesc/X86IA16CPUFloor.h"
 #include "MCTargetDesc/X86EncodingOptimization.h"
 #include "MCTargetDesc/X86IntelInstPrinter.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
@@ -3964,6 +3965,15 @@ bool X86AsmParser::validateInstruction(MCInst &Inst, const OperandVector &Ops) {
   const MCRegisterInfo *MRI = getContext().getRegisterInfo();
   unsigned Opcode = Inst.getOpcode();
   uint64_t TSFlags = MII.get(Opcode).TSFlags;
+
+  if (is16BitMode()) {
+    X86IA16CPUFloor Floor = getX86IA16CPUFloor(Inst, MII);
+    if (!isX86IA16CPUFloorAvailable(Floor, getSTI()))
+      return Error(Ops[0]->getStartLoc(),
+                   Twine("instruction requires: ") +
+                       getX86IA16CPUFloorName(Floor));
+  }
+
   if (isVFCMADDCPH(Opcode) || isVFCMADDCSH(Opcode) || isVFMADDCPH(Opcode) ||
       isVFMADDCSH(Opcode)) {
     MCRegister Dest = Inst.getOperand(0).getReg();

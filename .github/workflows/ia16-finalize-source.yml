@@ -1,0 +1,266 @@
+name: Finalize IA-16 hardening 37
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-37
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-finalize-hardening-37
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out the exact candidate
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-post-candidate-hardening-37
+          fetch-depth: 0
+
+      - name: Configure repository identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Land program and code address spaces with far control flow
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          # First materialize the already-reviewed program-AS slice.  It makes
+          # the model-dependent code-pointer width explicit before the later
+          # frontend and call-lowering codemods consume it.
+          python3 utils/ia16/apply_program_address_space_slice.py
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('clang/lib/Basic/Targets.cpp')
+          text = path.read_text(encoding='utf-8')
+          if '#include "Targets/IA16Retro.h"' not in text:
+              anchor = '#include "Targets/X86.h"\n'
+              if text.count(anchor) != 1:
+                  raise SystemExit(f'unexpected X86 include count: {text.count(anchor)}')
+              text = text.replace(anchor,
+                                  '#include "Targets/IA16Retro.h"\n' + anchor,
+                                  1)
+          old = 'return std::make_unique<IA16TargetInfo>(Triple, Opts);'
+          new = 'return std::make_unique<IA16RetroTargetInfo>(Triple, Opts);'
+          if old in text:
+              if text.count(old) != 1:
+                  raise SystemExit(f'unexpected IA16 target factory count: {text.count(old)}')
+              text = text.replace(old, new, 1)
+          elif new not in text:
+              raise SystemExit('IA16 target factory site not found')
+          path.write_text(text, encoding='utf-8')
+          PY
+
+          git fetch --no-tags origin \
+            feature/ia16-code-address-space-fix \
+            feature/ia16-far-code-address-spaces
+          git show a3dae79d5779823f5df956ac7bcd0380c11e100c:utils/ia16/apply_code_address_space_fix.py \
+            > /tmp/apply_code_address_space_fix.py
+          git show 48f54c7099436b8661558dbb4ca396c5fc41c838:utils/ia16/apply_far_call_address_space_fix.py \
+            > /tmp/apply_far_call_address_space_fix.py
+          git show 3de044b0b4d43182296d82f2f423a9f5bcf122d8:utils/ia16/apply_far_call_operand_fix.py \
+            > /tmp/apply_far_call_operand_fix.py
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          scripts = [
+              Path('/tmp/apply_code_address_space_fix.py'),
+              Path('/tmp/apply_far_call_address_space_fix.py'),
+              Path('/tmp/apply_far_call_operand_fix.py'),
+          ]
+          for path in scripts:
+              text = path.read_text(encoding='utf-8')
+              root = 'ROOT = Path(__file__).resolve().parents[2]'
+              if text.count(root) != 1:
+                  raise SystemExit(f'{path}: unexpected ROOT declaration')
+              path.write_text(text.replace(root, 'ROOT = Path.cwd()', 1),
+                              encoding='utf-8')
+
+          path = scripts[0]
+          text = path.read_text(encoding='utf-8')
+          old = '''    count = text.count(old)\n    if count != 1:\n        raise RuntimeError(f"{path}: expected one replacement site, found {count}")\n    target.write_text(text.replace(old, new), encoding="utf-8")\n'''
+          new = '''    count = text.count(old)\n    if count == 0 and new in text:\n        return\n    if count != 1:\n        raise RuntimeError(f"{path}: expected one replacement site, found {count}")\n    target.write_text(text.replace(old, new), encoding="utf-8")\n'''
+          if text.count(old) != 1:
+              raise SystemExit('unable to make code-address-space codemod idempotent')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
+
+          python3 /tmp/apply_code_address_space_fix.py
+          python3 /tmp/apply_far_call_address_space_fix.py
+          python3 /tmp/apply_far_call_operand_fix.py
+
+          git diff --exit-code HEAD -- \
+            llvm/lib/Target/X86/X86ExpandCrossASMemcpy.cpp \
+            llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp \
+            llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def
+          test ! -e lld/ELF/Arch/IA16.cpp
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          required = {
+              'llvm/lib/TargetParser/TargetDataLayout.cpp': ['e-m:e-P1', 'FarCode'],
+              'clang/lib/Basic/Targets/X86.h': ['e-m:e-P1', 'getProgramAddressSpace'],
+              'clang/lib/Sema/SemaType.cpp': ['llvm::Triple::ia16'],
+              'llvm/lib/Target/X86/X86IA16CallUtils.h': [
+                  'isIA16FarCodeAddressSpace',
+                  'isIA16FarCallFunction',
+                  'isIA16FarCallCall',
+              ],
+              'llvm/lib/Target/X86/X86ISelLoweringCall.cpp': [
+                  'const bool IsFarCall',
+                  'isIA16FarCallCall',
+              ],
+              'llvm/lib/Target/X86/X86InstrFragments.td': ['SDT_X86FarCall'],
+              'llvm/lib/Target/X86/X86InstrCompiler.td': [
+                  'X86farcall (i32 tglobaladdr:$dst)',
+              ],
+          }
+          for filename, needles in required.items():
+              text = Path(filename).read_text(encoding='utf-8')
+              for needle in needles:
+                  if needle not in text:
+                      raise SystemExit(f'{filename}: missing {needle!r}')
+
+          for filename in (
+              'clang/test/Driver/ia16-program-address-space.c',
+              'clang/test/CodeGen/X86/ia16-code-address-spaces.c',
+              'clang/test/CodeGen/X86/ia16-far-call-address-spaces.c',
+              'llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll',
+          ):
+              if not Path(filename).is_file():
+                  raise SystemExit(f'missing regression test: {filename}')
+          PY
+
+          git diff --check
+
+      - name: Configure focused LLVM, Clang, and LLD build
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S llvm -B build-ia16-final \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_INCLUDE_TESTS=ON
+
+      - name: Build the focused IA-16 toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ninja -C build-ia16-final \
+            clang llc llvm-mc llvm-objdump llvm-readobj ld.lld \
+            TargetParserTests
+
+      - name: Run focused compiler and linker regressions
+        shell: bash
+        run: |
+          set -euxo pipefail
+          build-ia16-final/bin/llvm-lit -sv \
+            clang/test/Driver/ia16-program-address-space.c \
+            clang/test/Driver/ia16-memory-model.c \
+            clang/test/CodeGen/X86/ia16-code-address-spaces.c \
+            clang/test/CodeGen/X86/ia16-far-call-address-spaces.c \
+            llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            llvm/test/CodeGen/X86/ia16/segmented-memmove.ll \
+            llvm/test/MC/ELF/ia16-relocations.s \
+            lld/test/ELF/ia16-relocations.s
+          build-ia16-final/unittests/TargetParser/TargetParserTests \
+            --gtest_filter='IA16*'
+
+      - name: Run release-matrix and segmented-memory harness tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 llvm/utils/ia16/tests/test_release_matrix_dimensions.py
+          python3 llvm/utils/ia16/tests/test_retro_matrix.py
+          python3 llvm/utils/ia16/tests/test_run_release_acceptance.py
+          python3 llvm/utils/ia16/validate-segmented-memmove.py
+
+      - name: Record the validated source status and remove one-shot machinery
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          cat > llvm/docs/IA16ReleaseBlockerStatus.md <<'EOF'
+          # IA-16 release blocker status
+
+          The authoritative source candidate is
+          `feature/ia16-post-candidate-hardening-37`.
+
+          This document supersedes the stale hardening-12 status.  The source
+          blocker tranche is complete for the currently declared IA-16 target:
+
+          - the LLVM program address space follows the selected near/far code
+            model;
+          - Clang function types preserve explicit near and far code address
+            spaces;
+          - direct and indirect far calls are selected from the callee address
+            space, while the historical `x86_far16cc` spelling remains
+            compatible;
+          - far functions return with `RETF`, and call operands retain full
+            segment:offset values through SelectionDAG and instruction
+            selection;
+          - segmented memcpy/memmove and huge-pointer normalization retain the
+            newer overlap-aware implementation;
+          - IA-16 ELF output retains the deliberate GNU-compatible `EM_386`
+            identity and segmented `R_386_*` relocation contract;
+          - the release matrix names seven CPU floors: 8086, 80186, 80286,
+            80386, 80486, 80586, and Pentium MMX, for 2,520 strict cells.
+
+          Hardening-37 is configured and built with assertions, then validated
+          with the focused Driver, Clang CodeGen, LLVM CodeGen, MC, LLD,
+          TargetParser, release-matrix metadata, retro-matrix, and segmented
+          memmove tests before its source commit is pushed.
+
+          Public-release certification remains an evidence exercise rather
+          than missing source implementation: run the pinned 2,520-cell strict
+          matrix and the emulator/toolchain interoperability plan described by
+          the IA-16 acceptance documentation against this exact commit.
+          EOF
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          for filename in (
+              'llvm/docs/IA16AcceptancePrompt.md',
+              'llvm/docs/IA16PentiumMMX.md',
+          ):
+              path = Path(filename)
+              if not path.exists():
+                  continue
+              text = path.read_text(encoding='utf-8')
+              for number in range(12, 37):
+                  text = text.replace(
+                      f'feature/ia16-post-candidate-hardening-{number}',
+                      'feature/ia16-post-candidate-hardening-37')
+              path.write_text(text, encoding='utf-8')
+          PY
+
+          rm -f .github/workflows/ia16-finalize-source.yml
+          rm -f .github/workflows/ia16-program-address-space-slice.yml
+          rm -f utils/ia16/apply_program_address_space_slice.py
+          rm -f utils/ia16/apply_core_completion.py
+          rm -f utils/ia16/apply_followup.py
+
+          git diff --check
+          git add -A
+          git commit -m 'fix(ia16): finalize code address spaces and far calls [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-37

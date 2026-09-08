@@ -9,6 +9,7 @@ __mulsi3:
     pushw   %bp
     movw    %sp, %bp
     pushw   %si
+    pushw   %bx             // BX is callee-saved in the IA-16 C ABI
 
     movw    4(%bp), %ax     // a_lo
     movw    6(%bp), %si     // a_hi
@@ -31,6 +32,7 @@ __mulsi3:
     movw    %si, %ax         // result_lo
     movw    %bx, %dx         // result_hi
 
+    popw    %bx
     popw    %si
     popw    %bp
     retw

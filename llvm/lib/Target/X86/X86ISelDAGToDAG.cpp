@@ -262,10 +262,18 @@ namespace {
                                    MVT VT, SDValue &Base, SDValue &Scale,
                                    SDValue &Index, SDValue &Disp,
                                    SDValue &Segment) {
-      if (AM.BaseType == X86ISelAddressMode::FrameIndexBase)
-        Base = CurDAG->getTargetFrameIndex(
-            AM.Base_FrameIndex, TLI->getPointerTy(CurDAG->getDataLayout()));
-      else if (AM.Base_Reg.getNode())
+      if (AM.BaseType == X86ISelAddressMode::FrameIndexBase) {
+        // IA-16 compact/large models use a far AS0 data pointer, but stack
+        // objects are explicitly near AS2 values.  Recreating the frame index
+        // with the default pointer type turns a legal i16 stack address into an
+        // illegal i32 value.  Preserve the address VT selected for this memory
+        // operand; retain the historical default-pointer behavior elsewhere.
+        MVT FrameIndexVT =
+            Subtarget->is16Bit()
+                ? VT
+                : TLI->getPointerTy(CurDAG->getDataLayout());
+        Base = CurDAG->getTargetFrameIndex(AM.Base_FrameIndex, FrameIndexVT);
+      } else if (AM.Base_Reg.getNode())
         Base = AM.Base_Reg;
       else
         Base = CurDAG->getRegister(0, VT);
@@ -2051,6 +2059,10 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   if (Subtarget->is16Bit() &&
       AM.BaseType == X86ISelAddressMode::RegBase &&
       (AM.IndexReg.getNode() != nullptr || AM.Scale > 1)) {
+    // This late materialization can only create legal i16 registers. Far/huge
+    // i32 pointers must already have been decomposed by custom lowering.
+    if (N.getSimpleValueType() != MVT::i16)
+      return true;
     SDLoc DL(N);
     SDValue Idx = AM.IndexReg;
     // Apply scale via a SHL (scales are always powers of two: 1/2/4/8).

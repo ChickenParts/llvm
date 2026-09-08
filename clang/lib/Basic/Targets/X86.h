@@ -19,6 +19,7 @@
 #include "clang/Basic/TargetOptions.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 #include "llvm/TargetParser/X86TargetParser.h"
 #include <optional>
 
@@ -1162,7 +1163,7 @@ public:
     LongDoubleFormat = &llvm::APFloat::IEEEquad();
   }
 };
-// IA-16 generic target (8086/80186/80286)
+// IA-16 target (8086 through 80486, plus NEC V20/V30)
 class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
   std::string IA16MemModel;
 
@@ -1186,6 +1187,7 @@ public:
     SizeType = UnsignedInt;
     PtrDiffType = SignedInt;
     IntPtrType = SignedInt;
+    CPU = llvm::X86::CK_8086;
 
     // Select address space map based on -mmemory-model= flag.
     // compact/large models use far (32-bit seg:off) data pointers by default.
@@ -1197,7 +1199,8 @@ public:
       AddrSpaceMap = &IA16FarDataAddrSpaceMap;
       UseAddrSpaceMapMangling = true;
       // Default data pointers are far (32-bit) in compact/large models.
-      PointerWidth = PointerAlign = 32;
+      PointerWidth = 32;
+      PointerAlign = 16;
       // size_t and ptrdiff_t must cover the full far address space.
       SizeType = UnsignedLong;
       PtrDiffType = SignedLong;
@@ -1217,11 +1220,11 @@ public:
       bool FarCode = (IA16MemModel == "medium" || IA16MemModel == "large");
 
       std::string DL = "e-m:e";
-      DL += FarData ? "-p:32:32" : "-p:16:16";
-      DL += FarCode ? "-p1:32:32" : "-p1:16:16";
-      DL += "-p2:16:16-p3:32:32-p4:32:32-p5:16:16-p6:32:32";
+      DL += FarData ? "-p:32:16" : "-p:16:16";
+      DL += FarCode ? "-p1:32:16" : "-p1:16:16";
+      DL += "-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16";
       DL += "-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64";
-      DL += "-f32:16:32-f64:16:64-a:0:16-n8:16-S16";
+      DL += "-f32:16:32-f64:16:64-a:0:16-A2-n8:16-S16";
       resetDataLayout(DL);
     }
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 16;
@@ -1230,14 +1233,65 @@ public:
 
   StringRef getABI() const override { return IA16MemModel; }
 
+  unsigned getRegisterWidth() const override { return 16; }
+  bool isSPRegName(StringRef RegName) const override {
+    return RegName == "sp";
+  }
+  bool supportsExtendIntArgs() const override { return false; }
+  bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
+                                      bool &HasSizeMismatch) const override {
+    if (RegName == "sp" || RegName == "bp") {
+      HasSizeMismatch = RegSize != 16;
+      return true;
+    }
+    return false;
+  }
+  bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+                           StringRef Constraint,
+                           unsigned Size) const override {
+    switch (Constraint[0]) {
+    case 'A':
+      return Size <= 32; // DX:AX register pair.
+    case 'R':
+    case 'q':
+    case 'Q':
+    case 'a':
+    case 'b':
+    case 'c':
+    case 'd':
+    case 'S':
+    case 'D':
+    case 'l':
+    case 'r':
+      return Size <= 16;
+    case 'x':
+    case 'v':
+    case 'y':
+    case 'k':
+    case 'Y':
+      return false;
+    default:
+      return X86TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
+    }
+  }
+
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;
   bool isValidCPUName(StringRef Name) const override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  bool isValidTuneCPUName(StringRef Name) const override {
+    return Name == "generic" || isValidCPUName(Name);
+  }
+  void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override {
+    Values.push_back("generic");
+    fillValidCPUList(Values);
+  }
   bool setCPU(const std::string &Name) override {
-    // IA-16 CPU names (8086, 80186, etc.) are not in the standard X86
-    // Processors table. Validate against our own list.
-    return isValidCPUName(Name);
+    if (!isValidCPUName(Name))
+      return false;
+    CPU = llvm::X86::parseArchX86(
+        llvm::X86::canonicalizeIA16CPUName(Name));
+    return CPU != llvm::X86::CK_None;
   }
   bool initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
                       StringRef CPU,
@@ -1250,9 +1304,8 @@ public:
     UpdatedFeatures.push_back("+16bit-mode");
     UpdatedFeatures.push_back("-32bit-mode");
     UpdatedFeatures.push_back("-64bit-mode");
-    // Pass empty CPU to parent — IA-16 CPU names aren't in the X86
-    // Processors table. The 16-bit mode features are injected above.
-    return X86TargetInfo::initFeatureMap(Features, Diags, /*CPU=*/"",
+    StringRef EffectiveCPU = llvm::X86::canonicalizeIA16CPUName(CPU);
+    return X86TargetInfo::initFeatureMap(Features, Diags, EffectiveCPU,
                                          UpdatedFeatures);
   }
   BuiltinVaListKind getBuiltinVaListKind() const override {
@@ -1281,7 +1334,10 @@ public:
     return PointerWidth; // 16 for default/near
   }
   uint64_t getPointerAlignV(LangAS AS) const override {
-    return getPointerWidthV(AS);
+    unsigned TargetAS = getTargetAddressSpace(AS);
+    if (TargetAS == 3 || TargetAS == 4 || TargetAS == 6)
+      return 16;
+    return PointerAlign;
   }
   llvm::SmallVector<Builtin::InfosShard>
   getTargetBuiltins() const override;

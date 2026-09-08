@@ -30,6 +30,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 
 using namespace llvm;
 
@@ -399,7 +400,9 @@ MCSubtargetInfo *X86_MC::createX86MCSubtargetInfo(const Triple &TT,
   if (!FS.empty())
     ArchFS = (Twine(ArchFS) + "," + FS).str();
 
-  if (CPU.empty())
+  if (TT.getArch() == Triple::ia16)
+    CPU = X86::canonicalizeIA16CPUName(CPU);
+  else if (CPU.empty())
     CPU = "generic";
 
   return createX86MCSubtargetInfoImpl(TT, CPU, /*TuneCPU*/ CPU, ArchFS);

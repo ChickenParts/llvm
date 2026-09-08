@@ -1,50 +1,76 @@
 // __udivsi3: 32-bit unsigned divide for IA-16
-// Uses repeated subtraction for simplicity (correct but slow).
-// A proper shift-and-subtract implementation needs more registers than
-// 8086 provides — optimization is a follow-up.
-//
-// Arguments: [BP+4]=dividend_lo, [BP+6]=dividend_hi, [BP+8]=divisor_lo, [BP+10]=divisor_hi
+// Arguments: [BP+4]=dividend_lo, [BP+6]=dividend_hi,
+//            [BP+8]=divisor_lo,  [BP+10]=divisor_hi
 // Result: DX:AX = dividend / divisor
+//
+// Restoring binary long division. Runtime is bounded at 32 iterations for every
+// non-zero divisor; unlike repeated subtraction this cannot take billions of
+// iterations for values such as UINT32_MAX / 1.
     .code16
     .text
     .globl __udivsi3
 __udivsi3:
     pushw   %bp
     movw    %sp, %bp
-    pushw   %si
-    pushw   %di
+    subw    $12, %sp
 
-    movw    4(%bp), %si     // dividend_lo
-    movw    6(%bp), %di     // dividend_hi
-    movw    8(%bp), %bx     // divisor_lo
-    movw    10(%bp), %cx    // divisor_hi
-    xorw    %ax, %ax        // quotient_lo
-    xorw    %dx, %dx        // quotient_hi
+    // Locals (little-endian words):
+    //   [BP-12:BP-10] shifting dividend
+    //   [BP-8 :BP-6 ] quotient
+    //   [BP-4 :BP-2 ] remainder
+    movw    4(%bp), %ax
+    movw    %ax, -12(%bp)
+    movw    6(%bp), %ax
+    movw    %ax, -10(%bp)
+    xorw    %ax, %ax
+    movw    %ax, -8(%bp)
+    movw    %ax, -6(%bp)
+    movw    %ax, -4(%bp)
+    movw    %ax, -2(%bp)
 
-    // Check divisor == 0
-    movw    %bx, %bp
-    orw     %cx, %bp
-    jz      .Ldiv_done       // divide by zero → return 0
+    // Division by zero is undefined in C; return zero deterministically.
+    movw    8(%bp), %ax
+    orw     10(%bp), %ax
+    jz      .Ludiv32_done
 
-    // Simple: repeated subtraction (correct for small quotients)
-    // For large quotients this is slow but correct.
-.Ldiv_loop:
-    // Compare dividend >= divisor
-    cmpw    %cx, %di        // hi words
-    ja      .Ldiv_sub
-    jb      .Ldiv_done
-    cmpw    %bx, %si        // lo words
-    jb      .Ldiv_done
+    movw    $32, %cx
+.Ludiv32_loop:
+    // remainder = (remainder << 1) | dividend_msb
+    shlw    $1, -4(%bp)
+    rclw    $1, -2(%bp)
+    testw   $0x8000, -10(%bp)
+    jz      .Ludiv32_no_bit
+    orw     $1, -4(%bp)
+.Ludiv32_no_bit:
 
-.Ldiv_sub:
-    subw    %bx, %si
-    sbbw    %cx, %di
-    addw    $1, %ax
-    adcw    $0, %dx
-    jmp     .Ldiv_loop
+    // Consume the next dividend bit and make room in the quotient.
+    shlw    $1, -12(%bp)
+    rclw    $1, -10(%bp)
+    shlw    $1, -8(%bp)
+    rclw    $1, -6(%bp)
 
-.Ldiv_done:
-    popw    %di
-    popw    %si
+    // if (remainder >= divisor) { remainder -= divisor; quotient |= 1; }
+    movw    -2(%bp), %ax
+    cmpw    10(%bp), %ax
+    ja      .Ludiv32_sub
+    jb      .Ludiv32_next
+    movw    -4(%bp), %ax
+    cmpw    8(%bp), %ax
+    jb      .Ludiv32_next
+.Ludiv32_sub:
+    movw    8(%bp), %ax
+    subw    %ax, -4(%bp)
+    movw    10(%bp), %ax
+    sbbw    %ax, -2(%bp)
+    orw     $1, -8(%bp)
+
+.Ludiv32_next:
+    decw    %cx
+    jnz     .Ludiv32_loop
+
+.Ludiv32_done:
+    movw    -8(%bp), %ax
+    movw    -6(%bp), %dx
+    movw    %bp, %sp
     popw    %bp
     retw

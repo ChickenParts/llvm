@@ -6,14 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Definitions for the Intel/Microsoft Object Module Format (OMF), used by
-// 16-bit DOS compilers such as Watcom C, Borland C, and Microsoft C.
-//
-// Reference: "Tool Interface Standard (TIS) Object Module Format (OMF)"
-//            and the Open Watcom documentation.
-//
-// This is a read-only MVP: enough to extract symbols and segment definitions
-// from Watcom .obj files so LLD can see PUBDEF/EXTDEF symbols.
+// Definitions for Intel/Microsoft/TIS OMF-86 and OMF-386 object modules and
+// libraries. The parser preserves enough record semantics for lossless
+// inspection and for LLD to link Watcom, Microsoft/MASM, Borland and NASM OMF.
 //
 //===----------------------------------------------------------------------===//
 
@@ -25,156 +20,240 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBufferRef.h"
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace llvm {
 namespace object {
 namespace omf {
 
-/// OMF record type codes.
-/// Records with bit 0 set in the type byte use 32-bit fields (OMF-386
-/// extensions); the base (even) value uses 16-bit fields.
 enum RecordType : uint8_t {
-  THEADR  = 0x80, // Translator header (module name)
-  LHEADR  = 0x82, // Library module header
-  COMENT  = 0x88, // Comment record
-  MODEND  = 0x8A, // Module end (16-bit)
-  MODEND32 = 0x8B, // Module end (32-bit)
-  EXTDEF  = 0x8C, // External names definition
-  PUBDEF  = 0x90, // Public names definition (16-bit)
-  PUBDEF32 = 0x91, // Public names definition (32-bit)
-  LNAMES  = 0x96, // List of names
-  SEGDEF  = 0x98, // Segment definition (16-bit)
-  SEGDEF32 = 0x99, // Segment definition (32-bit)
-  GRPDEF  = 0x9A, // Group definition
-  FIXUPP  = 0x9C, // Fixup record (16-bit)
-  FIXUPP32 = 0x9D, // Fixup record (32-bit)
-  LEDATA  = 0xA0, // Logical enumerated data (16-bit)
-  LEDATA32 = 0xA1, // Logical enumerated data (32-bit)
-  LIDATA  = 0xA2, // Logical iterated data (16-bit)
-  LIDATA32 = 0xA3, // Logical iterated data (32-bit)
-  COMDEF  = 0xB0, // Communal names definition
-  LEXTDEF = 0xB4, // Local external names definition
-  LPUBDEF = 0xB6, // Local public names definition (16-bit)
-  LPUBDEF32 = 0xB7, // Local public names definition (32-bit)
-  COMDAT  = 0xC2, // Initialized communal data (16-bit)
-  COMDAT32 = 0xC3, // Initialized communal data (32-bit)
-  LIBHDR  = 0xF0, // Library header
-  LIBEND  = 0xF1, // Library end
+  RHEADR = 0x6e,
+  REGINT = 0x70,
+  REDATA = 0x72,
+  RIDATA = 0x74,
+  OVLDEF = 0x76,
+  ENDREC = 0x78,
+  BLKDEF = 0x7a,
+  BLKEND = 0x7c,
+  DEBSYM = 0x7e,
+  THEADR = 0x80,
+  LHEADR = 0x82,
+  PEDATA = 0x84,
+  PIDATA = 0x86,
+  COMENT = 0x88,
+  MODEND = 0x8a,
+  MODEND32 = 0x8b,
+  EXTDEF = 0x8c,
+  TYPDEF = 0x8e,
+  PUBDEF = 0x90,
+  PUBDEF32 = 0x91,
+  LOCSYM = 0x92,
+  LINNUM = 0x94,
+  LINNUM32 = 0x95,
+  LNAMES = 0x96,
+  SEGDEF = 0x98,
+  SEGDEF32 = 0x99,
+  GRPDEF = 0x9a,
+  FIXUPP = 0x9c,
+  FIXUPP32 = 0x9d,
+  LEDATA = 0xa0,
+  LEDATA32 = 0xa1,
+  LIDATA = 0xa2,
+  LIDATA32 = 0xa3,
+  LIBHED = 0xa4,
+  LIBNAM = 0xa6,
+  LIBLOC = 0xa8,
+  LIBDIC = 0xaa,
+  COMDEF = 0xb0,
+  BAKPAT = 0xb2,
+  BAKPAT32 = 0xb3,
+  LEXTDEF = 0xb4,
+  LEXTDEF32 = 0xb5,
+  LPUBDEF = 0xb6,
+  LPUBDEF32 = 0xb7,
+  LCOMDEF = 0xb8,
+  CEXTDEF = 0xbc,
+  COMDAT = 0xc2,
+  COMDAT32 = 0xc3,
+  LINSYM = 0xc4,
+  LINSYM32 = 0xc5,
+  ALIAS = 0xc6,
+  NBKPAT = 0xc8,
+  NBKPAT32 = 0xc9,
+  LLNAMES = 0xca,
+  VERNUM = 0xcc,
+  VENDEXT = 0xce,
+  LIBHDR = 0xf0,
+  LIBEND = 0xf1,
 };
 
-/// A raw OMF record as read from the file: type byte, 16-bit length, payload.
 struct Record {
-  uint8_t type;
-  ArrayRef<uint8_t> data; // payload bytes (excluding type and length fields)
+  uint8_t type = 0;
+  ArrayRef<uint8_t> data;
+  size_t fileOffset = 0;
 
-  /// The last byte of data is a checksum; content is data minus that byte.
   ArrayRef<uint8_t> content() const {
-    if (data.empty())
-      return data;
-    return data.drop_back(1);
+    return data.empty() ? data : data.drop_back();
   }
-
-  /// True if this is a 32-bit variant of the record type.
-  bool is32Bit() const { return (type & 1) != 0 && type != THEADR; }
+  bool is32Bit() const {
+    switch (type) {
+    case MODEND32:
+    case PUBDEF32:
+    case LINNUM32:
+    case SEGDEF32:
+    case FIXUPP32:
+    case LEDATA32:
+    case LIDATA32:
+    case BAKPAT32:
+    case LEXTDEF32:
+    case LPUBDEF32:
+    case COMDAT32:
+    case LINSYM32:
+    case NBKPAT32:
+      return true;
+    default:
+      return false;
+    }
+  }
 };
 
-/// A public symbol from PUBDEF / LPUBDEF.
 struct PubdefSymbol {
   std::string name;
-  uint16_t segIndex;  // 1-based segment index (0 = absolute)
-  uint16_t grpIndex;  // group index
-  uint32_t offset;    // offset within segment
-  uint8_t typeIndex;  // type index (usually 0)
+  uint16_t segIndex = 0;
+  uint16_t grpIndex = 0;
+  uint16_t frame = 0;
+  uint32_t offset = 0;
+  uint16_t typeIndex = 0;
+  bool isLocal = false;
 };
 
-/// An external symbol from EXTDEF / LEXTDEF.
+enum class ExtdefKind : uint8_t {
+  External,
+  Communal,
+  ComdatReference,
+};
+
 struct ExtdefSymbol {
   std::string name;
-  uint8_t typeIndex;
+  uint16_t typeIndex = 0;
+  ExtdefKind kind = ExtdefKind::External;
+  bool isLocal = false;
+  bool isFarCommunal = false;
+  uint64_t size = 0;
 };
 
-/// Segment definition from SEGDEF.
 struct SegdefEntry {
-  uint8_t alignment;   // ACBP alignment field (raw 3-bit value)
-  uint8_t combination; // ACBP combination field
-  bool big;            // 'B' bit: segment is exactly 64KB
-  bool use32;          // 'P' bit: USE32 segment
-  uint32_t length;
-  uint16_t nameIndex;  // index into LNAMES
-  uint16_t classIndex; // index into LNAMES
-  uint16_t overlayIndex;
+  uint8_t alignment = 0;
+  uint8_t combination = 0;
+  bool big = false;
+  bool use32 = false;
+  uint16_t absoluteFrame = 0;
+  uint8_t absoluteOffset = 0;
+  uint64_t length = 0;
+  uint16_t nameIndex = 0;
+  uint16_t classIndex = 0;
+  uint16_t overlayIndex = 0;
+  bool hasAccessAttribute = false;
+  uint8_t accessAttribute = 0;
 };
 
-/// Logical enumerated data from LEDATA.
-struct LedataRecord {
-  uint16_t segIndex;
-  uint32_t offset;
-  ArrayRef<uint8_t> data;
-};
-
-/// Group definition from GRPDEF.
 struct GrpdefEntry {
-  uint16_t nameIndex; // index into LNAMES
-  SmallVector<uint16_t, 4> segIndices; // segment indices in the group
+  uint16_t nameIndex = 0;
+  SmallVector<uint16_t, 4> segIndices;
+  SmallVector<uint16_t, 2> extIndices;
 };
 
-/// Fixup entry from FIXUPP record.
-///
-/// Each fixup describes a patch to be applied to the most recent LEDATA/LIDATA
-/// record.  The location type says how wide the patch is, the fix method says
-/// whether it is self-relative (like a near CALL) or segment-relative, and the
-/// target specification tells the linker which external, segment, or group
-/// supplies the value.
+struct ComdatRecord {
+  uint8_t flags = 0;
+  uint8_t attributes = 0;
+  uint8_t alignment = 0;
+  uint32_t offset = 0;
+  uint16_t typeIndex = 0;
+  uint16_t publicNameIndex = 0;
+  uint16_t baseGroupIndex = 0;
+  uint16_t baseSegmentIndex = 0;
+  uint16_t baseFrame = 0;
+  bool is32Bit = false;
+  bool iterated = false;
+  bool continuation = false;
+  bool isLocal = false;
+};
+
+struct LedataRecord {
+  uint16_t segIndex = 0;
+  uint32_t offset = 0;
+  SmallVector<uint8_t, 0> data;
+  // FIXUPP offsets for LEDATA are identity mappings. For LIDATA/iterated
+  // COMDATs each source literal byte may appear at several expanded offsets.
+  SmallVector<SmallVector<uint32_t, 2>, 0> sourceOffsets;
+  bool iterated = false;
+  uint16_t comdatIndex = 0;
+};
+
+struct AliasSymbol {
+  std::string alias;
+  std::string target;
+};
+
+struct WeakExternal {
+  uint16_t weakIndex = 0;
+  uint16_t defaultIndex = 0;
+  bool lazy = false;
+};
+
+struct BackpatchRecord {
+  uint8_t locationType = 0;
+  bool is32Bit = false;
+  bool named = false;
+  uint16_t targetIndex = 0; // SEGDEF index or LNAMES index for NBKPAT.
+  SmallVector<std::pair<uint32_t, uint32_t>, 4> patches;
+};
+
 struct OMFFixup {
-  uint16_t locationOffset; // offset within the preceding LEDATA data
-  uint8_t locationType;    // 0=lobyte, 1=offset, 2=base, 3=pointer,
-                           // 4=hibyte, 5=offset32 (loader-resolved),
-                           // 9=offset32, 11=pointer48
-  bool isSelfRelative;     // M bit: true = self-relative, false = seg-relative
-  uint8_t fixMethod;       // frame/target method from the Fix Data byte
-  uint16_t targetIndex;    // index into segments/groups/externals
-  int32_t displacement;    // target displacement (16- or 32-bit)
-  size_t ledataIndex;      // index into ledataRecords this fixup applies to
+  uint32_t locationOffset = 0;
+  uint8_t locationType = 0;
+  bool isSelfRelative = false;
+  bool loaderResolved = false;
+  uint8_t frameMethod = 6;
+  uint16_t frameIndex = 0;
+  uint8_t fixMethod = 0; // target method plus 4 when displacement is omitted
+  uint8_t targetMethod = 0;
+  uint16_t targetIndex = 0;
+  bool noDisplacement = false;
+  int32_t displacement = 0;
+  size_t ledataIndex = 0;
 };
 
-/// Minimal OMF object file parser.
-///
-/// Reads an OMF .obj file and extracts names, segments, groups, and symbols.
-/// This is enough for LLD to discover symbols from Watcom-compiled objects.
 class OMFObjectFile {
 public:
-  /// Parse an OMF object from a memory buffer.
   static Expected<std::unique_ptr<OMFObjectFile>>
   create(MemoryBufferRef buf);
 
-  /// Module name from THEADR record.
   StringRef getModuleName() const { return moduleName; }
-
-  /// LNAMES table (1-based indexing; index 0 is "").
   ArrayRef<std::string> getLNames() const { return lnames; }
-
-  /// Segment definitions (1-based indexing).
   ArrayRef<SegdefEntry> getSegdefs() const { return segdefs; }
-
-  /// Group definitions (1-based indexing).
   ArrayRef<GrpdefEntry> getGrpdefs() const { return grpdefs; }
-
-  /// Public (exported) symbols.
   ArrayRef<PubdefSymbol> getPubdefs() const { return pubdefs; }
-
-  /// External (imported) symbols.
   ArrayRef<ExtdefSymbol> getExtdefs() const { return extdefs; }
-
-  /// LEDATA records.
+  ArrayRef<ComdatRecord> getComdats() const { return comdats; }
   ArrayRef<LedataRecord> getLedataRecords() const { return ledataRecords; }
-
-  /// Fixup records (parsed from FIXUPP, each tied to a preceding LEDATA).
   ArrayRef<OMFFixup> getFixups() const { return fixups; }
+  ArrayRef<AliasSymbol> getAliases() const { return aliases; }
+  ArrayRef<WeakExternal> getWeakExternals() const { return weakExternals; }
+  ArrayRef<BackpatchRecord> getBackpatches() const { return backpatches; }
 
 private:
+  struct ThreadEntry {
+    uint8_t method = 0;
+    uint16_t index = 0;
+    bool valid = false;
+  };
+
   OMFObjectFile() = default;
 
   Error parse(MemoryBufferRef buf);
@@ -185,59 +264,62 @@ private:
   Error parseGRPDEF(const Record &rec);
   Error parsePUBDEF(const Record &rec);
   Error parseEXTDEF(const Record &rec);
+  Error parseCOMDEF(const Record &rec);
+  Error parseCEXTDEF(const Record &rec);
   Error parseLEDATA(const Record &rec);
+  Error parseLIDATA(const Record &rec);
+  Error parseCOMDAT(const Record &rec);
   Error parseFIXUPP(const Record &rec);
+  Error parseCOMENT(const Record &rec);
+  Error parseALIAS(const Record &rec);
+  Error parseBAKPAT(const Record &rec);
 
-  /// Read a length-prefixed string from data at the given offset.
-  /// Advances offset past the string.
+  Error expandIterated(ArrayRef<uint8_t> encoded, bool is32,
+                       SmallVectorImpl<uint8_t> &output,
+                       SmallVectorImpl<SmallVector<uint32_t, 2>> &mapping);
+  Error expandIteratedBlock(
+      ArrayRef<uint8_t> encoded, size_t &offset, bool is32, unsigned depth,
+      SmallVectorImpl<uint8_t> &output,
+      SmallVectorImpl<SmallVector<uint32_t, 2>> &mapping);
+
   static Expected<StringRef> readString(ArrayRef<uint8_t> data, size_t &offset);
-
-  /// Read an OMF "index" field (1 or 2 bytes). Advances offset.
   static Expected<uint16_t> readIndex(ArrayRef<uint8_t> data, size_t &offset);
+  static Expected<uint64_t> readLeaf(ArrayRef<uint8_t> data, size_t &offset);
+  static Error validateRecord(const Record &rec);
 
   std::string moduleName;
-  std::vector<std::string> lnames;   // index 0 is ""
-  std::vector<SegdefEntry> segdefs;  // index 0 is a dummy
-  std::vector<GrpdefEntry> grpdefs;  // index 0 is a dummy
+  std::vector<std::string> lnames;
+  std::vector<SegdefEntry> segdefs;
+  std::vector<GrpdefEntry> grpdefs;
   std::vector<PubdefSymbol> pubdefs;
   std::vector<ExtdefSymbol> extdefs;
+  std::vector<ComdatRecord> comdats;
   std::vector<LedataRecord> ledataRecords;
   std::vector<OMFFixup> fixups;
+  std::vector<AliasSymbol> aliases;
+  std::vector<WeakExternal> weakExternals;
+  std::vector<BackpatchRecord> backpatches;
 
-  // Keep the memory buffer alive for ArrayRef<uint8_t> in LEDATA records.
+  std::array<ThreadEntry, 4> frameThreads{};
+  std::array<ThreadEntry, 4> targetThreads{};
+  size_t lastDataRecord = static_cast<size_t>(-1);
   MemoryBufferRef buffer;
 };
 
-/// Return true if the buffer looks like an OMF object file.
-/// Checks for a valid THEADR (0x80) or LHEADR (0x82) record at offset 0.
 bool isOMF(MemoryBufferRef buf);
-
-/// Return true if the buffer looks like an OMF library (.lib).
-/// Checks for a LIBHDR record (0xF0) at offset 0.
 bool isOMFLibrary(MemoryBufferRef buf);
 
-/// A single member (object module) within an OMF library.
 struct OMFLibraryMember {
-  MemoryBufferRef buffer; // the module's byte range within the library
-  size_t offset;          // byte offset of this module within the library
+  MemoryBufferRef buffer;
+  size_t offset = 0;
 };
 
-/// Reader for OMF .lib archive files (Watcom / Microsoft / Borland format).
-///
-/// An OMF library starts with a LIBHDR record (0xF0) that encodes the page
-/// size and dictionary location.  Object modules are stored back-to-back,
-/// each starting with a THEADR record and ending with a MODEND record,
-/// padded to the page size boundary.
 class OMFLibraryReader {
 public:
-  /// Parse the library header and enumerate all member modules.
   static Expected<std::unique_ptr<OMFLibraryReader>>
   create(MemoryBufferRef buf);
 
-  /// The members (object modules) found in the library.
   ArrayRef<OMFLibraryMember> getMembers() const { return members; }
-
-  /// Page size from the LIBHDR record.
   uint16_t getPageSize() const { return pageSize; }
 
 private:

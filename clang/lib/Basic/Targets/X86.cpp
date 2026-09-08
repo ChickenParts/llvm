@@ -1942,12 +1942,14 @@ bool IA16TargetInfo::isValidCPUName(StringRef Name) const {
       .Case("v30", true)
       .Case("80386", true)
       .Case("80486", true)
+      .Case("80586", true)
       .Default(false);
 }
 
 void IA16TargetInfo::fillValidCPUList(
     SmallVectorImpl<StringRef> &Values) const {
-  Values.append({"8086", "80186", "80286", "v20", "v30", "80386", "80486"});
+  Values.append({"8086", "80186", "80286", "v20", "v30", "80386",
+                 "80486", "80586"});
 }
 
 llvm::SmallVector<Builtin::InfosShard>

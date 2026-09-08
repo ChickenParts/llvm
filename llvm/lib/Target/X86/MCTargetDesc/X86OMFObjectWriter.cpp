@@ -34,8 +34,9 @@ public:
       LocationType = omf::FIXLOC_OFFSET16;
       return true;
     case FK_Data_4:
-      // 16:16 far pointer (seg:offs).  OMF POINTER.
-      LocationType = omf::FIXLOC_POINTER;
+      // A generic four-byte data field is an OMF 32-bit offset. Segmented
+      // 16:16 pointers must be represented by explicit offset/base fixups.
+      LocationType = omf::FIXLOC_OFFSET32;
       return true;
     case FK_SecRel_2:
       LocationType = omf::FIXLOC_BASE;

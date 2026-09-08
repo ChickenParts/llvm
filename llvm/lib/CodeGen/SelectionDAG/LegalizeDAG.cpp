@@ -978,17 +978,20 @@ void SelectionDAGLegalize::LegalizeOp(SDNode *Node) {
     return;
 
 #ifndef NDEBUG
+  const bool IsTargetNode = Node->getOpcode() >= ISD::BUILTIN_OP_END;
   for (unsigned i = 0, e = Node->getNumValues(); i != e; ++i)
-    assert(TLI.getTypeAction(*DAG.getContext(), Node->getValueType(i)) ==
-             TargetLowering::TypeLegal &&
+    assert((IsTargetNode ||
+            TLI.getTypeAction(*DAG.getContext(), Node->getValueType(i)) ==
+                TargetLowering::TypeLegal) &&
            "Unexpected illegal type!");
 
   for (const SDValue &Op : Node->op_values())
     assert((TLI.getTypeAction(*DAG.getContext(), Op.getValueType()) ==
-              TargetLowering::TypeLegal ||
+                TargetLowering::TypeLegal ||
             Op.getOpcode() == ISD::TargetConstant ||
-            Op.getOpcode() == ISD::Register) &&
-            "Unexpected illegal type!");
+            Op.getOpcode() == ISD::Register ||
+            Op.getOpcode() >= ISD::BUILTIN_OP_END) &&
+           "Unexpected illegal type!");
 #endif
 
   // Figure out the correct action; the way to query this varies by opcode

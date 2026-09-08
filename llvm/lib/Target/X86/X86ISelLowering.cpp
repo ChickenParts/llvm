@@ -146,10 +146,13 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // default expansion to a no-op.
   setOperationAction(ISD::CLEAR_CACHE, MVT::Other, Expand);
 
-  // For 64-bit, since we have so many registers, use the ILP scheduler.
-  // For 32-bit, use the register pressure specific scheduling.
-  // For Atom, always use ILP scheduling.
-  if (Subtarget.isAtom())
+  // IA-16 has four byte-capable registers and an in-order execution
+  // model.  Preserve source order instead of applying the 32-bit x86 register
+  // pressure scheduler, whose pressure sets assume the full GR8 hierarchy.
+  // For Atom and 64-bit targets, retain the existing ILP preference.
+  if (Subtarget.is16Bit())
+    setSchedulingPreference(Sched::Source);
+  else if (Subtarget.isAtom())
     setSchedulingPreference(Sched::ILP);
   else if (Subtarget.is64Bit())
     setSchedulingPreference(Sched::ILP);
@@ -177,8 +180,11 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
 
   setMaxLargeFPConvertBitWidthSupported(128);
 
-  // Set up the register classes.
-  addRegisterClass(MVT::i8, &X86::GR8RegClass);
+  // Set up the register classes.  IA-16 exposes only AL/BL/CL/DL as
+  // allocatable byte registers; SI/DI/BP/SP have no byte subregister.
+  addRegisterClass(MVT::i8, Subtarget.is16Bit()
+                                ? &X86::GR8_ABCD_LRegClass
+                                : &X86::GR8RegClass);
   addRegisterClass(MVT::i16, &X86::GR16RegClass);
   // In 16-bit mode, do NOT register i32. The type legalizer will split i32
   // into i16 pairs, handling all arithmetic, shifts, loads, stores, returns,
@@ -35947,6 +35953,19 @@ bool X86TargetLowering::isLegalAddressingMode(const DataLayout &DL,
                                               const AddrMode &AM, Type *Ty,
                                               unsigned AS,
                                               Instruction *I) const {
+  // IA-16 ordinary memory operands use a 16-bit offset and have no SIB
+  // byte. Far/huge/code pointers are lowered to explicit segment operations
+  // before instruction selection and must never be folded as a flat address.
+  if (Subtarget.is16Bit()) {
+    if (AS == 3 || AS == 4 || AS == 6)
+      return false;
+    if (AM.Scale != 0 && AM.Scale != 1)
+      return false;
+    if (AM.BaseOffs < -static_cast<int64_t>(UINT16_MAX) ||
+        AM.BaseOffs > static_cast<int64_t>(UINT16_MAX))
+      return false;
+  }
+
   // X86 supports extremely general addressing modes.
   CodeModel::Model M = getTargetMachine().getCodeModel();
 
@@ -36256,6 +36275,10 @@ bool X86TargetLowering::areJTsAllowed(const Function *Fn) const {
 
 MVT X86TargetLowering::getPreferredSwitchConditionType(LLVMContext &Context,
                                                        EVT ConditionVT) const {
+  // IA-16 has no legal i32 register class. Keeping switch conditions in i16
+  // avoids manufacturing an illegal type only to split it again.
+  if (Subtarget.is16Bit())
+    return MVT::i16;
   // Avoid 8 and 16 bit types because they increase the chance for unnecessary
   // zero-extensions.
   if (ConditionVT.getSizeInBits() < 32)

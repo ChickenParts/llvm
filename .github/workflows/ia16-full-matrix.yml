@@ -1,0 +1,286 @@
+name: IA-16 full matrix
+
+on:
+  push:
+    branches: ['agent/ia16-full-matrix']
+    paths:
+      - '.github/workflows/ia16-full-matrix.yml'
+      - 'clang/**'
+      - 'compiler-rt/**'
+      - 'lld/**'
+      - 'llvm/**'
+      - 'ia16-tests/**'
+      - 'utils/ia16/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-full-matrix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: agent/ia16-full-matrix
+          fetch-depth: 1
+          show-progress: false
+
+      - name: Apply staged source fixes directly to the branch
+        id: branchfix
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee ia16-branchfix.log) 2>&1
+          if test ! -f utils/ia16/apply_core_completion.py; then
+            echo 'no staged source fixes'
+            exit 0
+          fi
+
+          # A previous branch-only executor may already have applied the source
+          # changes while leaving the staging script behind. Detect that state
+          # and perform cleanup rather than trying an exact codemod twice.
+          if grep -q 'R_IA16_PC32' llvm/include/llvm/BinaryFormat/ELFRelocs/IA16.def \
+             && grep -q 'IA16HugeDataAddrSpaceMap' clang/lib/Basic/Targets/X86.h; then
+            echo 'core completion already present; cleaning staging files'
+          else
+            python3 utils/ia16/apply_core_completion.py
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add clang lld llvm
+          git rm -f --ignore-unmatch \
+            .github/workflows/ia16-apply-core-completion.yml \
+            utils/ia16/apply_core_completion.py \
+            ia16-patch-context.txt \
+            ia16-completion-audit.txt \
+            ia16-focused-audit.txt
+          if git diff --cached --quiet; then
+            echo 'no branch cleanup commit required'
+            exit 0
+          fi
+          git commit -m 'fix(ia16): complete core memory models and relocations'
+          git pull --rebase origin agent/ia16-full-matrix
+          git push origin HEAD:agent/ia16-full-matrix
+
+      - name: Export branch source snapshot when requested
+        id: source_export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test ! -f utils/ia16/export-source; then
+            echo 'requested=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tar -I 'zstd -10 -T0' -cf ia16-source.tar.zst \
+            llvm clang lld compiler-rt cmake third-party ia16-tests .github
+          echo 'requested=true' >> "$GITHUB_OUTPUT"
+          ls -lh ia16-source.tar.zst
+
+      - name: Install build and emulator dependencies
+        id: install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake qemu-system-x86 nasm dosbox zstd
+
+      - name: Configure X86-only toolchain
+        id: configure
+        run: |
+          cmake -S llvm -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build IA-16 toolchain and test utilities
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build --target \
+            clang llc lld llvm-mc llvm-readobj llvm-objdump llvm-ar llvm-nm \
+            FileCheck not count yaml2obj split-file 2>&1 | tee ia16-build.log
+
+      - name: Run IA-16 LLVM Clang and LLD tests
+        id: tests
+        shell: bash
+        run: |
+          set -o pipefail
+          tests=(
+            llvm/test/Other/ia16-acceptance-harness.test
+            llvm/test/CodeGen/X86/ia16
+            llvm/test/MC/X86/ia16-relocs.s
+            llvm/test/MC/X86/ia16-omf-pcrel-call.s
+            llvm/test/MC/X86/ia16-omf-writer.s
+            llvm/test/tools/llvm-readobj/ia16-image-formats.test
+            llvm/test/tools/llvm-readobj/omf-basic.test
+            llvm/test/tools/llvm-objdump/ia16-image-formats.test
+            llvm/test/tools/llvm-objdump/omf-inspect.test
+            clang/test/CodeGen/X86/ia16-pascal-stdcall.c
+            clang/test/CodeGen/X86/ia16-watcall.c
+            clang/test/CodeGen/X86/ia16-target-abi.c
+            clang/test/Driver/ia16
+            clang/test/Driver/ia16-memory-model.c
+            clang/test/Driver/fobject-format-omf.c
+            lld/test/ELF/ia16-basic.s
+            lld/test/ELF/ia16-elks.s
+            lld/test/ELF/ia16-omf.s
+            lld/test/ELF/ia16-rom.s
+            lld/test/ELF/ia16-format-limits.test
+          )
+          test -f lld/test/ELF/ia16-relocations.test && \
+            tests+=(lld/test/ELF/ia16-relocations.test)
+          build/bin/llvm-lit -sv "${tests[@]}" 2>&1 | tee ia16-tests.log
+
+      - name: Build and link IA-16 compiler-rt builtins
+        id: runtime
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake -S compiler-rt -B build-rt -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/build/bin/clang" \
+            -DCMAKE_ASM_COMPILER="$GITHUB_WORKSPACE/build/bin/clang" \
+            -DCMAKE_C_COMPILER_TARGET=ia16-none-elf \
+            -DCMAKE_ASM_COMPILER_TARGET=ia16-none-elf \
+            -DCMAKE_SYSTEM_NAME=Generic \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+            -DLLVM_CMAKE_DIR="$GITHUB_WORKSPACE/llvm/cmake/modules" \
+            -DCOMPILER_RT_BUILD_BUILTINS=ON \
+            -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+            -DCOMPILER_RT_BUILD_XRAY=OFF \
+            -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+            -DCOMPILER_RT_BUILD_PROFILE=OFF \
+            -DCOMPILER_RT_INCLUDE_TESTS=OFF \
+            -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+            -DCOMPILER_RT_DEFAULT_TARGET_ARCH=ia16 \
+            -DCOMPILER_RT_BAREMETAL_BUILD=ON \
+            -DCOMPILER_RT_BUILTINS_ENABLE_PIC=OFF 2>&1 | tee ia16-runtime.log
+          cmake --build build-rt --target builtins 2>&1 | tee -a ia16-runtime.log
+          archive="$(find build-rt -type f -name '*.a' | sort | head -n1)"
+          test -n "$archive"
+          build/bin/llvm-nm --defined-only "$archive" > ia16-runtime-symbols.txt
+          for symbol in \
+            __ashldi3 __ashrdi3 __lshrdi3 __muldi3 \
+            __divsi3 __udivsi3 __modsi3 __umodsi3 \
+            __divdi3 __udivdi3 __moddi3 __umoddi3 __ia16_far_memcpy; do
+            grep -Eq "[[:space:]]${symbol}$" ia16-runtime-symbols.txt
+          done
+          cat > ia16-runtime-smoke.c <<'EOF'
+          typedef unsigned long u32;
+          typedef unsigned long long u64;
+          u32 div32(u32 a, u32 b) { return a / b + a % b; }
+          u64 div64(u64 a, u64 b) { return a / b + a % b + a * b; }
+          EOF
+          build/bin/clang -target ia16-none-elf -mcpu=8086 \
+            -ffreestanding -fno-stack-protector -O1 -c \
+            ia16-runtime-smoke.c -o ia16-runtime-smoke.o
+          build/bin/ld.lld -m elf_ia16 -r \
+            ia16-runtime-smoke.o "$archive" -o ia16-runtime-linked.o
+          build/bin/llvm-nm --undefined-only ia16-runtime-linked.o \
+            > ia16-runtime-undefined.txt
+          ! grep -E '__((u)?div|((u)?mod)|mul)(si|di)3' \
+            ia16-runtime-undefined.txt
+
+      - name: Run standalone IA-16 compiler matrix
+        id: harness
+        shell: bash
+        env:
+          IA16_MATRIX_OUT: ${{ github.workspace }}/ia16-matrix-results
+        run: |
+          set -euo pipefail
+          test -f ia16-tests/run-matrix.sh
+          test -f ia16-tests/run-matrix.py
+          test -f ia16-tests/matrix-smoke.c
+          rm -rf "$IA16_MATRIX_OUT"
+          bash ia16-tests/run-matrix.sh "${GITHUB_WORKSPACE}/build/bin" \
+            2>&1 | tee ia16-harness.log
+          tar -czf ia16-matrix-results.tar.gz ia16-matrix-results
+          sha256sum ia16-matrix-results.tar.gz \
+            > ia16-matrix-results.tar.gz.sha256
+
+      - name: Upload source snapshot
+        if: steps.source_export.outputs.requested == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-source-${{ github.run_id }}
+          path: ia16-source.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload branch matrix logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-matrix-${{ github.run_id }}
+          path: |
+            ia16-branchfix.log
+            ia16-build.log
+            ia16-tests.log
+            ia16-runtime.log
+            ia16-runtime-symbols.txt
+            ia16-runtime-undefined.txt
+            ia16-harness.log
+            ia16-matrix-results/
+            ia16-matrix-results.tar.gz
+            ia16-matrix-results.tar.gz.sha256
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Persist branch-only matrix status
+        if: always()
+        shell: bash
+        run: |
+          cat > ia16-matrix-status.txt <<'EOF'
+          run=${{ github.run_id }}
+          sha=${{ github.sha }}
+          job=${{ job.status }}
+          branchfix=${{ steps.branchfix.conclusion }}
+          source_export=${{ steps.source_export.conclusion }}
+          install=${{ steps.install.conclusion }}
+          configure=${{ steps.configure.conclusion }}
+          build=${{ steps.build.conclusion }}
+          tests=${{ steps.tests.conclusion }}
+          runtime=${{ steps.runtime.conclusion }}
+          harness=${{ steps.harness.conclusion }}
+          EOF
+          if test -f ia16-matrix-results/summary.json; then
+            {
+              echo
+              echo '===== compiler matrix summary ====='
+              cat ia16-matrix-results/summary.json
+            } >> ia16-matrix-status.txt
+          fi
+          if test -s ia16-matrix-results/failures.json; then
+            {
+              echo
+              echo '===== compiler matrix failures ====='
+              cat ia16-matrix-results/failures.json
+            } >> ia16-matrix-status.txt
+          fi
+          for log in ia16-branchfix.log ia16-build.log ia16-tests.log ia16-runtime.log ia16-harness.log; do
+            test -f "$log" || continue
+            {
+              echo
+              echo "===== errors: $log ====="
+              grep -n -E '(^|[[:space:]])(error:|FAILED:|FAIL:|UNRESOLVED:|XPASS:|LLVM ERROR:|Traceback|RuntimeError|fatal error:)' "$log" | tail -n 300 || true
+              echo "===== tail: $log ====="
+              tail -n 300 "$log"
+            } >> ia16-matrix-status.txt
+          done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ia16-matrix-status.txt
+          git rm -f --ignore-unmatch utils/ia16/export-source
+          git commit -m 'chore(ia16): record branch matrix status [skip ci]'
+          git pull --rebase origin agent/ia16-full-matrix
+          git push origin HEAD:agent/ia16-full-matrix

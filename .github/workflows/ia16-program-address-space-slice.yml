@@ -1,0 +1,96 @@
+name: IA-16 program address-space layout slice
+
+on:
+  push:
+    branches:
+      - feature/ia16-post-candidate-hardening-35
+    paths:
+      - '.github/workflows/ia16-program-address-space-slice.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ia16-program-address-space-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ia16-post-candidate-hardening-35
+          fetch-depth: 0
+          show-progress: false
+
+      - name: Apply the checksummed source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile utils/ia16/apply_program_address_space_slice.py
+          python3 utils/ia16/apply_program_address_space_slice.py
+          git diff --check
+          git diff --stat
+
+      - name: Configure focused assertions build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llvm -B build-ia16-program-as -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=ON \
+            2>&1 | tee ia16-program-as-configure.log
+
+      - name: Build affected tools and unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-ia16-program-as --parallel 4 --target \
+            clang llc FileCheck TargetParserTests \
+            2>&1 | tee ia16-program-as-build.log
+
+      - name: Run focused tests
+        shell: bash
+        run: |
+          set -o pipefail
+          build-ia16-program-as/unittests/TargetParser/TargetParserTests \
+            --gtest_filter='IA16DataLayoutTest.*' \
+            2>&1 | tee ia16-program-as-unit.log
+          build-ia16-program-as/bin/llvm-lit -sv \
+            clang/test/Driver/ia16-program-address-space.c \
+            llvm/test/CodeGen/X86/ia16/data-layout-alignment.ll \
+            2>&1 | tee ia16-program-as-lit.log
+
+      - name: Commit the validated source slice
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f \
+            .github/workflows/ia16-program-address-space-slice.yml \
+            utils/ia16/apply_program_address_space_slice.py
+          rm -rf utils/ia16/__pycache__
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'fix(ia16): define the program address space in data layouts [skip ci]'
+          git push origin HEAD:feature/ia16-post-candidate-hardening-35
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia16-program-address-space-${{ github.run_id }}
+          path: |
+            ia16-program-as-configure.log
+            ia16-program-as-build.log
+            ia16-program-as-unit.log
+            ia16-program-as-lit.log
+          if-no-files-found: ignore
+          retention-days: 3

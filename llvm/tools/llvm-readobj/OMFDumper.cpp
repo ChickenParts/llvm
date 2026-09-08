@@ -43,7 +43,8 @@ private:
   const OMFObjectFileAdapter *Obj;
 
   static StringRef lookupName(ArrayRef<std::string> LNames, uint16_t Idx) {
-    return Idx < LNames.size() ? StringRef(LNames[Idx]) : StringRef("<invalid>");
+    return Idx < LNames.size() ? StringRef(LNames[Idx])
+                               : StringRef("<invalid>");
   }
 };
 } // namespace
@@ -117,8 +118,24 @@ void OMFDumper::printSymbols(bool /*ExtraSymInfo*/) {
   }
   for (const auto &E : OMF.getExtdefs()) {
     DictScope D(W, "Symbol");
-    W.printString("Kind", StringRef("EXTDEF"));
+    StringRef Kind;
+    switch (E.kind) {
+    case omf::ExtdefKind::External:
+      Kind = "EXTDEF";
+      break;
+    case omf::ExtdefKind::Communal:
+      Kind = "COMDEF";
+      break;
+    case omf::ExtdefKind::ComdatReference:
+      Kind = "CEXTDEF";
+      break;
+    }
+    W.printString("Kind", Kind);
     W.printString("Name", E.name);
+    if (E.kind == omf::ExtdefKind::Communal) {
+      W.printBoolean("FarCommunal", E.isFarCommunal);
+      W.printHex("Size", E.size);
+    }
   }
 }
 

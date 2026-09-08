@@ -69,7 +69,6 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
   // Use a callee-saved register as the base pointer.  These registers must
   // not conflict with any ABI requirements.  For example, in 32-bit mode PIC
   // requires GOT in the EBX register before function calls via PLT GOT pointer.
-  bool IsIA16 = TT.getArch() == Triple::ia16;
   if (Is64Bit) {
     SlotSize = 8;
     // This matches the simplified 32-bit pointer code in the data layout
@@ -103,20 +102,13 @@ X86RegisterInfo::getSubClassWithSubReg(const TargetRegisterClass *RC,
   if (!Is64Bit && !IsIA16 && Idx == X86::sub_8bit)
     Idx = X86::sub_8bit_hi;
 
-  // In 16-bit mode, only AX/BX/CX/DX have 8-bit sub-registers.
-  // The tablegen tables may not map GR16→GR16_ABCD for sub_8bit/sub_8bit_hi
-  // because SI/DI/BP/SP lack these. Return GR16_ABCD explicitly.
-  if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi) &&
-      X86::GR16RegClass.hasSubClassEq(RC))
-    return &X86::GR16_ABCDRegClass;
+  // Only AX/BX/CX/DX have encodable byte subregisters in IA-16 mode. Preserve
+  // any narrower incoming constraint and fail closed when the intersection is
+  // empty; returning RC here would falsely advertise SI/DI/BP/SP byte access.
+  if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi))
+    return getCommonSubClass(RC, &X86::GR16_ABCDRegClass);
 
-  // Forward to TableGen's default version. If it returns null, fall back
-  // gracefully for 16-bit mode to avoid crashes.
-  const TargetRegisterClass *Result =
-      X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
-  if (!Result && IsIA16)
-    return RC;  // Return the original class rather than crashing
-  return Result;
+  return X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
 }
 
 const TargetRegisterClass *
@@ -131,10 +123,10 @@ X86RegisterInfo::getMatchingSuperRegClass(const TargetRegisterClass *A,
     if (!A)
       return nullptr;
   }
-  // For IA-16, constrain to GR16_ABCD when sub_8bit access is needed.
   if (IsIA16 && (SubIdx == X86::sub_8bit || SubIdx == X86::sub_8bit_hi)) {
-    if (X86::GR16RegClass.hasSubClassEq(A))
-      A = &X86::GR16_ABCDRegClass;
+    A = getCommonSubClass(A, &X86::GR16_ABCDRegClass);
+    if (!A)
+      return nullptr;
   }
   return X86GenRegisterInfo::getMatchingSuperRegClass(A, B, SubIdx);
 }
@@ -151,6 +143,14 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
   // sub-class, so sub-classes like GR8_ABCD_L are allowed to expand to the
   // full GR8 class.
   if (RC == &X86::GR8_NOREXRegClass)
+    return RC;
+
+  // IA-16 byte values and byte-capable word values must never inflate
+  // back to unrestricted GR8/GR16, which would reintroduce SI/DI/BP/SP as
+  // apparent byte registers and make scheduler pressure sets inconsistent.
+  if (IsIA16 &&
+      (X86::GR8_ABCD_LRegClass.hasSubClassEq(RC) ||
+       X86::GR16_ABCDRegClass.hasSubClassEq(RC)))
     return RC;
 
   // Keep using non-rex2 register class when APX feature (EGPR/NDD/NF) is not
@@ -224,6 +224,10 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
 const TargetRegisterClass *
 X86RegisterInfo::getPointerRegClass(unsigned Kind) const {
   assert(Kind == 0 && "this should only be used for default cases");
+  // IA-16 has no allocatable 32-bit GPRs. Near pointers are i16 and far/huge
+  // pointers are expanded by type legalization into segment/offset i16 parts.
+  if (IsIA16)
+    return &X86::GR16RegClass;
   if (IsTarget64BitLP64)
     return &X86::GR64RegClass;
   // If the target is 64bit but we have been told to use 32bit addresses,
@@ -238,8 +242,9 @@ X86RegisterInfo::getCrossCopyRegClass(const TargetRegisterClass *RC) const {
   if (RC == &X86::CCRRegClass) {
     if (Is64Bit)
       return &X86::GR64RegClass;
-    else
-      return &X86::GR32RegClass;
+    if (IsIA16)
+      return &X86::GR16RegClass;
+    return &X86::GR32RegClass;
   }
   return RC;
 }
@@ -253,6 +258,11 @@ X86RegisterInfo::getRegPressureLimit(const TargetRegisterClass *RC,
   switch (RC->getID()) {
   default:
     return 0;
+  case X86::GR16RegClassID:
+    // Seven architectural GPRs excluding SP, minus BP when used as the
+    // mandatory IA-16 frame pointer. Other x86 modes retain the generic
+    // no-target-specific-limit behavior.
+    return IsIA16 ? 7 - FPDiff : 0;
   case X86::GR32RegClassID:
     return 4 - FPDiff;
   case X86::GR64RegClassID:
@@ -404,6 +414,8 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
 const MCPhysReg *
 X86RegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
+  if (IsIA16)
+    return CSR_16_SaveList;
   return Is64Bit ? CSR_IPRA_64_SaveList : CSR_IPRA_32_SaveList;
 }
 
@@ -700,13 +712,22 @@ bool X86RegisterInfo::isArgumentRegister(const MachineFunction &MF,
     return TRI.isSuperOrSubRegisterEq(RegA, RegB);
   };
 
+  CallingConv::ID CC = MF.getFunction().getCallingConv();
+  if (ST.is16Bit()) {
+    // Normal IA-16 conventions pass arguments on the stack. Watcom register
+    // calling convention uses AX, DX, BX, CX in that order.
+    if (CC != CallingConv::X86_WatCall)
+      return false;
+    return llvm::any_of(
+        SmallVector<MCRegister>{X86::AX, X86::DX, X86::BX, X86::CX},
+        [&](MCRegister &RegA) { return IsSubReg(RegA, Reg); });
+  }
+
   if (!ST.is64Bit())
     return llvm::any_of(
                SmallVector<MCRegister>{X86::EAX, X86::ECX, X86::EDX},
                [&](MCRegister &RegA) { return IsSubReg(RegA, Reg); }) ||
            (ST.hasMMX() && X86::VR64RegClass.contains(Reg));
-
-  CallingConv::ID CC = MF.getFunction().getCallingConv();
 
   if (CC == CallingConv::X86_64_SysV && IsSubReg(X86::RAX, Reg))
     return true;
@@ -756,7 +777,6 @@ void X86RegisterInfo::adjustStackMapLiveOutMask(uint32_t *Mask) const {
   // Check if the EFLAGS register is marked as live-out. This shouldn't happen,
   // because the calling convention defines the EFLAGS register as NOT
   // preserved.
-  //
   // Unfortunatelly the EFLAGS show up as live-out after branch folding. Adding
   // an assert to track this and clear the register afterwards to avoid
   // unnecessary crashes during release builds.

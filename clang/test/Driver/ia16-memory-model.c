@@ -14,6 +14,11 @@
 
 #ifdef CHECK_PTR_SIZE
 _Static_assert(sizeof(void *) == CHECK_PTR_SIZE, "wrong default pointer size");
+_Static_assert(_Alignof(void *) == 2, "default pointers must be word-aligned");
+_Static_assert(sizeof(void __far *) == 4, "wrong far pointer size");
+_Static_assert(_Alignof(void __far *) == 2, "far pointers must be word-aligned");
+_Static_assert(sizeof(void __huge *) == 4, "wrong huge pointer size");
+_Static_assert(_Alignof(void __huge *) == 2, "huge pointers must be word-aligned");
 #endif
 
 // TINY: #define __NEAR_CODE__ 1

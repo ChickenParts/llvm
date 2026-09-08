@@ -550,12 +550,6 @@ void X86PassConfig::addPreRegAlloc() {
 
 void X86PassConfig::addMachineSSAOptimization() {
   addPass(createX86DomainReassignmentLegacyPass());
-  // In 16-bit mode, MachineCSE crashes on INSERT_SUBREG sub_8bit because
-  // SI/DI/BP/SP lack sub_8bit sub-registers. The tablegen register info
-  // is shared across modes and incorrectly advertises sub_8bit for all
-  // GR16 registers. Skip MachineCSE until the sub-register model is fixed.
-  if (getTM<X86TargetMachine>().getTargetTriple().getArch() == Triple::ia16)
-    disablePass(&MachineCSELegacyID);
   TargetPassConfig::addMachineSSAOptimization();
 }
 

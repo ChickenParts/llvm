@@ -10,6 +10,18 @@
 #ifndef __X86INTRIN_H
 #define __X86INTRIN_H
 
+#if defined(__ia16__) || defined(__IA16__)
+
+/*
+ * IA-16 has target-native scalar system and MMX implementations.  The MMX
+ * surface stays visible even when the translation unit's default CPU is
+ * scalar, so target("mmx") functions do not require global -mmmx.
+ */
+#include <ia16intrin.h>
+#include <ia16mmintrin.h>
+
+#else
+
 #include <ia32intrin.h>
 
 #include <immintrin.h>
@@ -31,5 +43,7 @@
 #include <clzerointrin.h>
 
 #include <rdpruintrin.h>
+
+#endif /* IA-16 */
 
 #endif /* __X86INTRIN_H */

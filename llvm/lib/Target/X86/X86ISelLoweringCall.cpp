@@ -15,6 +15,7 @@
 #include "X86.h"
 #include "X86CallingConv.h"
 #include "X86FrameLowering.h"
+#include "X86IA16CallUtils.h"
 #include "X86ISelLowering.h"
 #include "X86InstrBuilder.h"
 #include "X86MachineFunctionInfo.h"
@@ -44,6 +45,78 @@ static void errorUnsupported(SelectionDAG &DAG, const SDLoc &dl,
   MachineFunction &MF = DAG.getMachineFunction();
   DAG.getContext()->diagnose(
       DiagnosticInfoUnsupported(MF.getFunction(), Msg, dl.getDebugLoc()));
+}
+
+static unsigned getIA16CallAddressSpace(
+    const TargetLowering::CallLoweringInfo &CLI, SDValue Callee) {
+  if (CLI.CB)
+    return CLI.CB->getCalledOperand()->getType()->getPointerAddressSpace();
+  if (const auto *GA = dyn_cast<GlobalAddressSDNode>(Callee))
+    return GA->getGlobal()->getAddressSpace();
+  if (isa<ExternalSymbolSDNode>(Callee))
+    return CLI.DAG.getDataLayout().getProgramAddressSpace();
+
+  // A non-symbol i32 callee in IA-16 is a packed 16:16 code pointer. Near
+  // code pointers remain i16 even when the default data model is compact.
+  return Callee.getValueType() == MVT::i32 ? 6 : 5;
+}
+
+/// Return whether this IA-16 call target requires CALL FAR. Code distance is
+/// deliberately orthogonal to argument placement and stack cleanup.
+static bool isIA16FarCallTarget(
+    const TargetLowering::CallLoweringInfo &CLI, SDValue Callee) {
+  if (CLI.CallConv == CallingConv::X86_Far16)
+    return true;
+  return isIA16FarCodeAddressSpace(getIA16CallAddressSpace(CLI, Callee),
+                                   CLI.DAG.getDataLayout());
+}
+
+/// FARCALL16i contains a 16-bit offset field plus a segment relocation. Retype
+/// a direct far symbol before legalization instead of creating an illegal i32
+/// TargetGlobalAddress. No address bits are discarded: the segment is carried
+/// by the instruction's paired relocation field.
+static SDValue lowerIA16DirectFarCallTarget(
+    SDValue Callee, const X86Subtarget &Subtarget, SelectionDAG &DAG,
+    const SDLoc &DL) {
+  const Module &M = *DAG.getMachineFunction().getFunction().getParent();
+  const GlobalValue *GV = nullptr;
+  if (const auto *GA = dyn_cast<GlobalAddressSDNode>(Callee))
+    GV = GA->getGlobal();
+
+  unsigned char TargetFlags =
+      Subtarget.classifyGlobalFunctionReference(GV, M);
+  if (const auto *GA = dyn_cast<GlobalAddressSDNode>(Callee))
+    return DAG.getTargetGlobalAddress(GA->getGlobal(), DL, MVT::i16,
+                                      GA->getOffset(), TargetFlags);
+  if (const auto *ES = dyn_cast<ExternalSymbolSDNode>(Callee))
+    return DAG.getTargetExternalSymbol(ES->getSymbol(), MVT::i16,
+                                       TargetFlags);
+  llvm_unreachable("direct IA-16 far call must name a symbol");
+}
+
+/// The 8086 has no register-indirect far-call encoding. Normalize a packed
+/// far pointer or a legacy near pointer into a four-byte, two-byte-aligned near
+/// stack object and pass that object's address to FARCALL_MEM. A legacy i16
+/// X86_Far16 callee is in the current code segment, matching the near-to-far
+/// code-pointer cast contract. The call chain depends on the store, so DAG
+/// combining cannot erase or narrow either half.
+static SDValue materializeIA16FarCallTargetInMemory(
+    SDValue Callee, SDValue &Chain, SelectionDAG &DAG, const SDLoc &DL) {
+  if (Callee.getValueType() == MVT::i16) {
+    SDValue CS =
+        DAG.getCopyFromReg(DAG.getEntryNode(), DL, X86::CS, MVT::i16);
+    Callee = DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32, Callee, CS);
+  } else if (Callee.getValueType() != MVT::i32) {
+    report_fatal_error(
+        "IA-16 far-call target must be an i16 near pointer or i32 far pointer");
+  }
+
+  MachineFunction &MF = DAG.getMachineFunction();
+  int FI = MF.getFrameInfo().CreateStackObject(4, Align(2), false);
+  SDValue Slot = DAG.getFrameIndex(FI, MVT::i16);
+  MachinePointerInfo MPI = MachinePointerInfo::getFixedStack(MF, FI);
+  Chain = DAG.getStore(Chain, DL, Callee, Slot, MPI, Align(2));
+  return Slot;
 }
 
 /// Returns true if a CC can dynamically exclude a register from the list of
@@ -285,6 +358,8 @@ Align X86TargetLowering::getByValTypeAlignment(Type *Ty,
                                                const DataLayout &DL) const {
   if (Subtarget.is64Bit())
     return std::max(DL.getABITypeAlign(Ty), Align::Constant<8>());
+  if (Subtarget.is16Bit())
+    return std::max(DL.getABITypeAlign(Ty), Align::Constant<2>());
 
   Align Alignment(4);
   if (Subtarget.hasSSE1())
@@ -299,6 +374,8 @@ Align X86TargetLowering::getByValTypeAlignment(Type *Ty,
 EVT X86TargetLowering::getOptimalMemOpType(
     LLVMContext &Context, const MemOp &Op,
     const AttributeList &FuncAttributes) const {
+  if (Subtarget.is16Bit())
+    return MVT::i16;
   if (!FuncAttributes.hasFnAttr(Attribute::NoImplicitFloat)) {
     if (Op.size() >= 16 &&
         (!Subtarget.isUnalignedMem16Slow() || Op.isAligned(Align(16)))) {
@@ -451,8 +528,9 @@ bool X86TargetLowering::useSoftFloat() const {
 void X86TargetLowering::markLibCallAttributes(MachineFunction *MF, unsigned CC,
                                               ArgListTy &Args) const {
 
-  // Only relabel X86-32 for C / Stdcall CCs.
-  if (Subtarget.is64Bit())
+  // Only relabel X86-32 for C / Stdcall CCs. IA-16 has separate
+  // calling conventions and must not inherit the i386 regparm policy.
+  if (Subtarget.is16Bit() || Subtarget.is64Bit())
     return;
   if (CC != CallingConv::C && CC != CallingConv::X86_StdCall)
     return;
@@ -521,7 +599,9 @@ X86TargetLowering::findRepresentativeClass(const TargetRegisterInfo *TRI,
   default:
     return TargetLowering::findRepresentativeClass(TRI, VT);
   case MVT::i8: case MVT::i16: case MVT::i32: case MVT::i64:
-    RRC = Subtarget.is64Bit() ? &X86::GR64RegClass : &X86::GR32RegClass;
+    RRC = Subtarget.is16Bit() ? &X86::GR16RegClass
+          : Subtarget.is64Bit() ? &X86::GR64RegClass
+                                : &X86::GR32RegClass;
     break;
   case MVT::x86mmx:
     RRC = &X86::VR64RegClass;
@@ -673,9 +753,26 @@ bool X86TargetLowering::CanLowerReturn(
     CallingConv::ID CallConv, MachineFunction &MF, bool isVarArg,
     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
     const Type *RetTy) const {
+  SmallVector<ISD::OutputArg, 8> SplitOuts;
+  const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
+  if (Subtarget.is16Bit()) {
+    for (const ISD::OutputArg &Out : Outs) {
+      unsigned Parts = Out.VT == MVT::i64 ? 4 : Out.VT == MVT::i32 ? 2 : 1;
+      for (unsigned I = 0; I != Parts; ++I) {
+        ISD::OutputArg Part = Out;
+        if (Parts != 1) {
+          Part.VT = MVT::i16;
+          Part.ArgVT = EVT(MVT::i16);
+        }
+        SplitOuts.push_back(Part);
+      }
+    }
+    OutsPtr = &SplitOuts;
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, Context);
-  return CCInfo.CheckReturn(Outs, RetCC_X86);
+  return CCInfo.CheckReturn(*OutsPtr, RetCC_X86);
 }
 
 const MCPhysReg *X86TargetLowering::getScratchRegisters(CallingConv::ID) const {
@@ -756,51 +853,54 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   // For example, when they are used as return registers (preserve_* and X86's
   // regcall) or for argument passing (X86's regcall).
   bool ShouldDisableCalleeSavedRegister =
-      shouldDisableRetRegFromCSR(CallConv) ||
+      Subtarget.is16Bit() || shouldDisableRetRegFromCSR(CallConv) ||
       MF.getFunction().hasFnAttribute("no_caller_saved_registers");
 
   if (CallConv == CallingConv::X86_INTR && !Outs.empty())
     report_fatal_error("X86 interrupts may not return any value");
 
-  // IA-16: split i32 return values into two i16 halves (lo in AX, hi in DX).
-  // i32 is registered for EFLAGS but the CC only handles i16.
-  SmallVector<ISD::OutputArg, 4> SplitOuts;
-  SmallVector<SDValue, 4> SplitOutVals;
+  // IA-16: split scalar integer returns into 16-bit words. The return
+  // convention assigns these words to AX, DX, CX, BX in little-endian order.
+  SmallVector<ISD::OutputArg, 8> SplitOuts;
+  SmallVector<SDValue, 8> SplitOutVals;
   const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
   const SmallVectorImpl<SDValue> *OutValsPtr = &OutVals;
   if (Subtarget.is16Bit()) {
-    bool NeedSplit = false;
-    for (const auto &Out : Outs) {
-      if (Out.VT == MVT::i32) {
-        NeedSplit = true;
-        break;
+    for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
+      unsigned Parts = Outs[I].VT == MVT::i64 ? 4
+                       : Outs[I].VT == MVT::i32 ? 2
+                                                : 1;
+      if (Parts == 1) {
+        SplitOuts.push_back(Outs[I]);
+        SplitOutVals.push_back(OutVals[I]);
+        continue;
+      }
+
+      ISD::OutputArg PartArg = Outs[I];
+      PartArg.VT = MVT::i16;
+      PartArg.ArgVT = EVT(MVT::i16);
+      for (unsigned Part = 0; Part != Parts; ++Part)
+        SplitOuts.push_back(PartArg);
+
+      if (Parts == 2) {
+        SDValue Lo, Hi;
+        std::tie(Lo, Hi) =
+            DAG.SplitScalar(OutVals[I], dl, MVT::i16, MVT::i16);
+        SplitOutVals.push_back(Lo);
+        SplitOutVals.push_back(Hi);
+      } else {
+        SDValue Lo32, Hi32, Word0, Word1, Word2, Word3;
+        std::tie(Lo32, Hi32) =
+            DAG.SplitScalar(OutVals[I], dl, MVT::i32, MVT::i32);
+        std::tie(Word0, Word1) =
+            DAG.SplitScalar(Lo32, dl, MVT::i16, MVT::i16);
+        std::tie(Word2, Word3) =
+            DAG.SplitScalar(Hi32, dl, MVT::i16, MVT::i16);
+        SplitOutVals.append({Word0, Word1, Word2, Word3});
       }
     }
-    if (NeedSplit) {
-      for (unsigned i = 0, e = Outs.size(); i != e; ++i) {
-        if (Outs[i].VT == MVT::i32) {
-          // Split i32 into lo/hi i16 halves.
-          ISD::OutputArg LoArg = Outs[i];
-          LoArg.VT = MVT::i16;
-          LoArg.ArgVT = EVT(MVT::i16);
-          ISD::OutputArg HiArg = LoArg;
-          SplitOuts.push_back(LoArg);
-          SplitOuts.push_back(HiArg);
-          SDValue Val = OutVals[i];
-          SDValue Lo = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
-                                   Val, DAG.getIntPtrConstant(0, dl));
-          SDValue Hi = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
-                                   Val, DAG.getIntPtrConstant(1, dl));
-          SplitOutVals.push_back(Lo);
-          SplitOutVals.push_back(Hi);
-        } else {
-          SplitOuts.push_back(Outs[i]);
-          SplitOutVals.push_back(OutVals[i]);
-        }
-      }
-      OutsPtr = &SplitOuts;
-      OutValsPtr = &SplitOutVals;
-    }
+    OutsPtr = &SplitOuts;
+    OutValsPtr = &SplitOutVals;
   }
 
   SmallVector<CCValAssign, 16> RVLocs;
@@ -1164,14 +1264,34 @@ SDValue X86TargetLowering::LowerCallResult(
 
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
   // Assign locations to each value returned by this call.
+  SmallVector<ISD::InputArg, 8> SplitIns;
+  SmallVector<unsigned, 8> IA16PartCounts;
+  const SmallVectorImpl<ISD::InputArg> *InsPtr = &Ins;
+  if (Subtarget.is16Bit()) {
+    for (const ISD::InputArg &In : Ins) {
+      unsigned Parts = In.VT == MVT::i64 ? 4 : In.VT == MVT::i32 ? 2 : 1;
+      IA16PartCounts.push_back(Parts);
+      for (unsigned I = 0; I != Parts; ++I) {
+        ISD::InputArg Part = In;
+        if (Parts != 1) {
+          Part.VT = MVT::i16;
+          Part.ArgVT = EVT(MVT::i16);
+        }
+        SplitIns.push_back(Part);
+      }
+    }
+    InsPtr = &SplitIns;
+  }
+
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, isVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
-  CCInfo.AnalyzeCallResult(Ins, RetCC_X86);
+  CCInfo.AnalyzeCallResult(*InsPtr, RetCC_X86);
+
+  SmallVector<SDValue, 8> ResultParts;
 
   // Copy all of the result registers out of their specified physreg.
-  for (unsigned I = 0, InsIndex = 0, E = RVLocs.size(); I != E;
-       ++I, ++InsIndex) {
+  for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
     CCValAssign &VA = RVLocs[I];
     EVT CopyVT = VA.getLocVT();
 
@@ -1247,7 +1367,33 @@ SDValue X86TargetLowering::LowerCallResult(
     if (VA.getLocInfo() == CCValAssign::BCvt)
       Val = DAG.getBitcast(VA.getValVT(), Val);
 
-    InVals.push_back(Val);
+    ResultParts.push_back(Val);
+  }
+
+  if (!Subtarget.is16Bit()) {
+    InVals.append(ResultParts.begin(), ResultParts.end());
+    return Chain;
+  }
+
+  unsigned PartIndex = 0;
+  for (unsigned Parts : IA16PartCounts) {
+    if (Parts == 1) {
+      InVals.push_back(ResultParts[PartIndex++]);
+      continue;
+    }
+    SDValue Lo32 = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+                                ResultParts[PartIndex],
+                                ResultParts[PartIndex + 1]);
+    PartIndex += 2;
+    if (Parts == 2) {
+      InVals.push_back(Lo32);
+      continue;
+    }
+    SDValue Hi32 = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
+                                ResultParts[PartIndex],
+                                ResultParts[PartIndex + 1]);
+    PartIndex += 2;
+    InVals.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i64, Lo32, Hi32));
   }
 
   return Chain;
@@ -2113,6 +2259,13 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   bool &isTailCall                      = CLI.IsTailCall;
   bool isVarArg                         = CLI.IsVarArg;
   const auto *CB                        = CLI.CB;
+  const bool IsFarCall =
+      Subtarget.is16Bit() && isIA16FarCallTarget(CLI, Callee);
+  const bool IsDirectFarCall =
+      IsFarCall && (isa<GlobalAddressSDNode>(Callee) ||
+                    isa<ExternalSymbolSDNode>(Callee));
+  const bool IsIndirectFarCall = IsFarCall && !IsDirectFarCall;
+  const bool NeedsFarCallMemory = IsIndirectFarCall;
 
   MachineFunction &MF = DAG.getMachineFunction();
   bool Is64Bit        = Subtarget.is64Bit();
@@ -2603,6 +2756,12 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
                                      RegInfo->getSlotSize(), FPDiff, dl);
   }
 
+  // Materialize an indirect m16:16 target before creating the glued
+  // outgoing-register copies. This keeps the last CopyToReg adjacent to the
+  // call while the call chain still depends on the full-width target store.
+  if (NeedsFarCallMemory)
+    Callee = materializeIA16FarCallTargetInMemory(Callee, Chain, DAG, dl);
+
   // Build a sequence of copy-to-reg nodes chained together with token chain
   // and glue operands which copy the outgoing args into registers.
   SDValue InGlue;
@@ -2619,6 +2778,10 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     // through a register, since the call instruction's 32-bit
     // pc-relative offset may not be large enough to hold the whole
     // address.
+  } else if (IsDirectFarCall) {
+    // Avoid creating an illegal i32 TargetGlobalAddress for a far code symbol.
+    // FARCALL16i carries the offset and segment in separate relocation fields.
+    Callee = lowerIA16DirectFarCallTarget(Callee, Subtarget, DAG, dl);
   } else if (Callee->getOpcode() == ISD::GlobalAddress ||
              Callee->getOpcode() == ISD::ExternalSymbol) {
     // Lower direct calls to global addresses and external symbols. Setting
@@ -2715,7 +2878,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // RegMask for calling conventions that disable only return registers (e.g.
   // preserve_most) will be modified later in LowerCallResult.
   bool ShouldDisableArgRegs = shouldDisableArgRegFromCSR(CallConv) || HasNCSR;
-  if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv)) {
+  if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv) ||
+      Subtarget.is16Bit()) {
     const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
 
     // Allocate a new Reg Mask and copy Mask.
@@ -2784,7 +2948,9 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     auto GA = DAG.getTargetGlobalAddress(ARCFn, dl, PtrVT);
     Ops.insert(Ops.begin() + 1, GA);
     Chain = DAG.getNode(X86ISD::CALL_RVMARKER, dl, NodeTys, Ops);
-  } else if (CallConv == CallingConv::X86_Far16) {
+  } else if (NeedsFarCallMemory) {
+    Chain = DAG.getNode(X86ISD::FARCALL_MEM, dl, NodeTys, Ops);
+  } else if (IsFarCall) {
     Chain = DAG.getNode(X86ISD::FARCALL, dl, NodeTys, Ops);
   } else {
     Chain = DAG.getNode(X86ISD::CALL, dl, NodeTys, Ops);
