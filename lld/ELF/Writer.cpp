@@ -3557,16 +3557,19 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
             continue;
           }
 
-          // Determine fixup location type from ELF relocation type.
-          if (rel.type == R_IA16_SEG16) {
-            fix.locationType = FIXLOC_BASE;  // 16-bit segment
-          } else if (rel.type == R_IA16_16 || rel.type == R_IA16_OFF16) {
+          // Determine the OMF fixup kind from the active GNU IA-16
+          // relocation namespace. The old private R_IA16_* values collide
+          // numerically with unrelated i386 relocations under EM_386.
+          if (rel.type == R_386_SEG16 || rel.type == R_386_SEGRELATIVE) {
+            fix.locationType = FIXLOC_BASE; // 16-bit segment
+          } else if (rel.type == R_386_16) {
             fix.locationType = FIXLOC_OFFSET16; // 16-bit offset
-          } else if (rel.type == R_IA16_PC16) {
+          } else if (rel.type == R_386_PC16) {
             fix.locationType = FIXLOC_OFFSET16;
             fix.selfRelative = true;
-          } else if (rel.type == R_IA16_8) {
+          } else if (rel.type == R_386_8 || rel.type == R_386_PC8) {
             fix.locationType = FIXLOC_LOBYTE;
+            fix.selfRelative = rel.type == R_386_PC8;
           } else {
             ErrAlways(ctx) << "cannot represent relocation " << rel.type
                            << " in 16-bit OMF output";
