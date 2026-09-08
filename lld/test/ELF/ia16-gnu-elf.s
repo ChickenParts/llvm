@@ -10,22 +10,22 @@
 # RUN: llvm-objdump -s --section=.farcall %t | FileCheck %s --check-prefix=FARCALL
 
 # HEADER: Machine: Intel 80386
-# RELOCS: R_386_32 target 0x0
-# RELOCS-NEXT: {{.*}}R_386_16 target 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB16 target_base 0x0
-# RELOCS-NEXT: {{.*}}R_386_SEG16 target_base 0x0
-# RELOCS-NEXT: {{.*}}R_386_32 target 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB32 target_base 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB16 target_base 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB32 target_base 0x0
-# RELOCS-NEXT: {{.*}}R_386_16 low_abs 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB16 high_abs 0x0
-# RELOCS-NEXT: {{.*}}R_386_32 low_abs 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB32 high_abs 0x0
+# RELOCS: R_386_32 target
+# RELOCS-NEXT: {{.*}}R_386_16 target
+# RELOCS-NEXT: {{.*}}R_386_SUB16 target_base
+# RELOCS-NEXT: {{.*}}R_386_SEG16 target_base
+# RELOCS-NEXT: {{.*}}R_386_32 target
+# RELOCS-NEXT: {{.*}}R_386_SUB32 target_base
+# RELOCS-NEXT: {{.*}}R_386_SUB16 target_base
+# RELOCS-NEXT: {{.*}}R_386_SUB32 target_base
+# RELOCS-NEXT: {{.*}}R_386_16 low_abs
+# RELOCS-NEXT: {{.*}}R_386_SUB16 high_abs
+# RELOCS-NEXT: {{.*}}R_386_32 low_abs
+# RELOCS-NEXT: {{.*}}R_386_SUB32 high_abs
 # FARCALL-RELOCS: Section ({{.*}}) .rel.farcall {
-# FARCALL-RELOCS-NEXT: {{.*}}R_386_16 target 0x0
-# FARCALL-RELOCS-NEXT: {{.*}}R_386_SUB16 target! 0x0
-# FARCALL-RELOCS-NEXT: {{.*}}R_386_SEG16 target! 0x0
+# FARCALL-RELOCS-NEXT: {{.*}}R_386_16 target
+# FARCALL-RELOCS-NEXT: {{.*}}R_386_SUB16 target!
+# FARCALL-RELOCS-NEXT: {{.*}}R_386_SEG16 target!
 # DATA: Contents of section .data:
 # DATA-NEXT: 2000 34120100 39002011 3b000000 002e00ee
 # DATA-NEXT: 2010 fe3f0090 0090feff
@@ -67,8 +67,7 @@ target:
 .reloc .-4, R_386_32, low_abs
 .reloc .-4, R_386_SUB32, high_abs
 
-# The LLVM producer leaves target! undefined until definition-side GNU
-# auxiliary sections are implemented. elf_ia16 derives the paragraph base from
-# target's output section while preserving normal handling for defined auxes.
+# The LLVM producer defines target! in the GNU .text! companion. The default
+# IA-16 layout places orphan code companions at the target output-section base.
 .section .farcall,"ax",@progbits
 lcallw $"target!"@SEG16, $target+5

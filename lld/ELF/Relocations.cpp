@@ -1205,6 +1205,19 @@ template <class ELFT> void elf::scanRelocations(Ctx &ctx) {
       else
         tg.spawn(fn);
     }
+    // OMF input already contains translated Relocation objects rather than
+    // ELF relocation records. It therefore bypasses scanSection, but live
+    // references still require the same undefined-symbol diagnostics.
+    for (OMFFile *f : ctx.omfFiles) {
+      for (InputSectionBase *s : f->getSections()) {
+        if (!s || !s->isLive() || !(s->flags & SHF_ALLOC))
+          continue;
+        RelocScan scanner(ctx, s);
+        for (const Relocation &r : s->relocs())
+          if (r.expr != R_NONE && r.sym->isUndefined())
+            scanner.maybeReportUndefined(cast<Undefined>(*r.sym), r.offset);
+      }
+    }
     auto scanEH = [&] {
       RelocScan scanner(ctx);
       for (Partition &part : ctx.partitions) {

@@ -8,7 +8,7 @@
 # THEADR: 000000 80
 
 ## Verify the file contains the public symbol name "_start".
-# RUN: od -A x -t c %t.obj | FileCheck --check-prefix=SYM %s
+# RUN: llvm-objdump --private-headers %t.obj | FileCheck --check-prefix=SYM %s
 # SYM: _start
 
 ## Verify MODEND record (0x8a) is present somewhere in the file.

@@ -305,6 +305,24 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
 
     const uint64_t val =
         SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
+    if (rel.type == R_386_PC16 && rel.sym) {
+      OutputSection *osec = sec.getOutputSection();
+      // A near call/jump updates a 16-bit IP, so rel16 may wrap across the
+      // signed 32 KiB boundary within one code segment. Admit that only when
+      // the complete output section and both endpoints prove the same
+      // paragraph-aligned 64 KiB segment; otherwise keep the overflow check.
+      // The PC-relative field's implicit addend includes its two-byte width.
+      const uint64_t nextPC = p + 2;
+      const uint64_t destination = nextPC + val;
+      if (osec && osec == rel.sym->getOutputSection() &&
+          (osec->flags & SHF_EXECINSTR) && (osec->addr & 0xf) == 0 &&
+          osec->size <= 0x10000 && nextPC >= osec->addr &&
+          nextPC - osec->addr <= 0x10000 && destination >= osec->addr &&
+          destination - osec->addr < 0x10000) {
+        write16le(loc, val);
+        continue;
+      }
+    }
     relocate(loc, rel, val);
   }
 }
