@@ -3057,12 +3057,18 @@ struct MZHeader {
   uint16_t overlayNum;
 };
 
+// Only paragraph-valued GNU relocations need a DOS load-segment adjustment.
+// The former private R_IA16_SEG16 value (2) is R_386_PC32 in GNU ELF.
+static bool isMZSegmentRelocation(RelType type) {
+  return type == R_386_SEG16 || type == R_386_SEGRELATIVE;
+}
+
 template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
   auto needsOffset = [](OutputSection &sec) {
     return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
   };
 
-  // Collect R_IA16_SEG16 relocations from all allocatable input sections.
+  // Collect GNU segment relocations from all allocatable input sections.
   // These need MZ relocation table entries so the DOS loader can fix up
   // segment references at load time.
   //
@@ -3080,7 +3086,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
         continue;
       for (InputSection *isec : isd->sections)
         for (const Relocation &rel : isec->relocs())
-          if (rel.type == R_IA16_SEG16)
+          if (isMZSegmentRelocation(rel.type))
             ++numSegRelocs;
     }
   }
@@ -3133,7 +3139,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
         continue;
       for (InputSection *isec : isd->sections) {
         for (const Relocation &rel : isec->relocs()) {
-          if (rel.type != R_IA16_SEG16)
+          if (!isMZSegmentRelocation(rel.type))
             continue;
           // File offset of this relocation within the MZ load image.
           uint64_t fileOff = osec->offset + isec->outSecOff + rel.offset;

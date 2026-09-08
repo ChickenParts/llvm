@@ -1,0 +1,82 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/input.yaml -o %t/input.o
+# RUN: ld.lld -m elf_ia16 --oformat mz -T %t/layout.ld %t/input.o -o %t/output.exe
+# RUN: %python %t/check.py %t/output.exe
+#
+## GNU segment relocations 45 and 48 need DOS loader entries. R_386_PC32 (2)
+## must not be mistaken for the old private R_IA16_SEG16 (also 2).
+## The sites cross 64 KiB to exercise paragraph:offset table encoding.
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .data
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: '0000000000000000'
+  - Name: .rel.data
+    Type: SHT_REL
+    Info: .data
+    Relocations:
+      - Offset: 0
+        Symbol: target
+        Type: R_386_SEG16
+      - Offset: 2
+        Symbol: target
+        Type: R_386_SEGRELATIVE
+      - Offset: 4
+        Symbol: target
+        Type: R_386_PC32
+Symbols:
+  - Name: _start
+    Section: .text
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+  - Name: target
+    Section: .data
+    Binding: STB_GLOBAL
+    Type: STT_OBJECT
+
+#--- layout.ld
+SECTIONS {
+  . = 0;
+  .text : { *(.text) }
+  . = 0x10020;
+  .data : { *(.data) }
+}
+
+#--- check.py
+import struct
+import sys
+from pathlib import Path
+
+image = bytearray(Path(sys.argv[1]).read_bytes())
+assert image[:2] == b"MZ", "missing DOS MZ header"
+count, paragraphs = struct.unpack_from("<HH", image, 6)
+assert count == 2, ("wrong segment-relocation count", count)
+header_size = paragraphs * 16
+(table_offset,) = struct.unpack_from("<H", image, 24)
+assert table_offset + count * 4 <= header_size, "table overlaps load image"
+entries = [struct.unpack_from("<HH", image, table_offset + n * 4)
+           for n in range(count)]
+assert entries == [(0, 0x1002), (2, 0x1002)], entries
+sites = [header_size + segment * 16 + offset for offset, segment in entries]
+assert len(set(sites)) == 2, "duplicate relocation site"
+data_start = header_size + 0x10020
+assert struct.unpack_from("<HHi", image, data_start) == (0x1002, 0x1002, -4)
+# Simulate only the DOS loader's relocation addition, not CPU execution.
+load_segment = 0x1234
+for site in sites:
+    (value,) = struct.unpack_from("<H", image, site)
+    struct.pack_into("<H", image, site, (value + load_segment) & 0xffff)
+assert struct.unpack_from("<HHi", image, data_start) == (0x2236, 0x2236, -4)
