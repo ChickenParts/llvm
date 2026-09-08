@@ -25,7 +25,7 @@ FileHeader:
   Class:   ELFCLASS32
   Data:    ELFDATA2LSB
   Type:    ET_REL
-  Machine: EM_IA16
+  Machine: EM_386
 Sections:
   - Name:  .text
     Type:  SHT_PROGBITS
@@ -41,7 +41,7 @@ Sections:
     Relocations:
       - Offset: 0
         Symbol: target
-        Type:   R_IA16_SEG16
+        Type:   R_386_SEG16
 Symbols:
   - Name:    _start
     Type:    STT_FUNC
