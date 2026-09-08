@@ -4,36 +4,38 @@
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=compact -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=large -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
 
+// Addition may read its arguments in either order. Require every ABI stack
+// offset while leaving instruction scheduling free to choose their order.
 int default_add(int a, int b) __attribute__((noinline)) { return a + b; }
 // DEFAULT-NEAR-LABEL: default_add:
-// DEFAULT-NEAR: 4(%bp)
-// DEFAULT-NEAR: 6(%bp)
+// DEFAULT-NEAR-DAG: 4(%bp)
+// DEFAULT-NEAR-DAG: 6(%bp)
 // DEFAULT-NEAR: {{^[ \t]*retw}}
 // DEFAULT-FAR-LABEL: default_add:
-// DEFAULT-FAR: 6(%bp)
-// DEFAULT-FAR: 8(%bp)
+// DEFAULT-FAR-DAG: 6(%bp)
+// DEFAULT-FAR-DAG: 8(%bp)
 // DEFAULT-FAR: lretw
 
 int explicit_near_add(int a, int b)
     __attribute__((address_space(5), noinline)) { return a + b; }
 // COMMON-LABEL: explicit_near_add:
-// COMMON: 4(%bp)
-// COMMON: 6(%bp)
+// COMMON-DAG: 4(%bp)
+// COMMON-DAG: 6(%bp)
 // COMMON: {{^[ \t]*retw}}
 
 int explicit_far_add(int a, int b)
     __attribute__((address_space(6), noinline)) { return a + b; }
 // COMMON-LABEL: explicit_far_add:
-// COMMON: 6(%bp)
-// COMMON: 8(%bp)
+// COMMON-DAG: 6(%bp)
+// COMMON-DAG: 8(%bp)
 // COMMON: lretw
 
 int explicit_far_pascal(int a, int b, int c)
     __attribute__((address_space(6), pascal, noinline)) { return a + b + c; }
 // COMMON-LABEL: explicit_far_pascal:
-// COMMON: 10(%bp)
-// COMMON: 8(%bp)
-// COMMON: 6(%bp)
+// COMMON-DAG: 10(%bp)
+// COMMON-DAG: 8(%bp)
+// COMMON-DAG: 6(%bp)
 // COMMON: lretw $6
 
 int explicit_far_stdcall(int a, int b)
