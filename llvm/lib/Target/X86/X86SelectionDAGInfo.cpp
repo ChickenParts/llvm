@@ -264,6 +264,13 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
     SelectionDAG &DAG, const SDLoc &dl, SDValue Chain, SDValue Dst, SDValue Val,
     SDValue Size, Align Alignment, bool isVolatile, bool AlwaysInline,
     MachinePointerInfo DstPtrInfo) const {
+  // REP lowering below uses ECX/EDI (and ESI for memcpy), with only
+  // address-size 32/64 instruction patterns. In IA-16 even the count and
+  // near pointers are i16: copying them to those registers is invalid.
+  // Let SelectionDAG expand into legal stores or the target's libcalls.
+  if (DAG.getMachineFunction().getSubtarget<X86Subtarget>().is16Bit())
+    return SDValue();
+
   // If to a segment-relative address space, use the default lowering.
   if (DstPtrInfo.getAddrSpace() >= 256)
     return SDValue();
@@ -378,6 +385,13 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
     SelectionDAG &DAG, const SDLoc &dl, SDValue Chain, SDValue Dst, SDValue Src,
     SDValue Size, Align Alignment, bool isVolatile, bool AlwaysInline,
     MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo) const {
+  // REP lowering below uses ECX/EDI (and ESI for memcpy), with only
+  // address-size 32/64 instruction patterns. In IA-16 even the count and
+  // near pointers are i16: copying them to those registers is invalid.
+  // Let SelectionDAG expand into legal stores or the target's libcalls.
+  if (DAG.getMachineFunction().getSubtarget<X86Subtarget>().is16Bit())
+    return SDValue();
+
   // If to a segment-relative address space, use the default lowering.
   if (DstPtrInfo.getAddrSpace() >= 256 || SrcPtrInfo.getAddrSpace() >= 256)
     return SDValue();
