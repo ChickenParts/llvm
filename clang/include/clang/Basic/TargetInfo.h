@@ -1701,6 +1701,19 @@ public:
     return getAddressSpaceMap()[(unsigned)AS];
   }
 
+  /// Allow a target extension to qualify function types with a numeric
+  /// address space and return the canonical AST address space for that code
+  /// pointer representation. Targets which do not support function address
+  /// spaces retain the ISO/IEC TR 18037 diagnostic.
+  ///
+  /// A target may use this hook to map legacy data-space spellings onto
+  /// distinct code address spaces. Returning std::nullopt rejects the
+  /// qualifier.
+  virtual std::optional<LangAS>
+  getFunctionTypeAddressSpace(LangAS AS) const {
+    return std::nullopt;
+  }
+
   /// Determine whether the given pointer-authentication key is valid.
   ///
   /// The value has been coerced to type 'int'.

@@ -6625,14 +6625,15 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
   Sema &S = State.getSema();
 
   // ISO/IEC TR 18037 S5.3 (amending C99 6.7.3): "A function type shall not be
-  // qualified by an address-space qualifier."
-  if (Type->isFunctionType()) {
+  // qualified by an address-space qualifier." Preserve that rule for language
+  // address spaces and targets without an explicit code-space extension.
+  const bool IsFunctionType = Type->isFunctionType();
+  if (IsFunctionType && Attr.getKind() != ParsedAttr::AT_AddressSpace) {
     S.Diag(Attr.getLoc(), diag::err_attribute_address_function_type);
     Attr.setInvalid();
     return;
   }
 
-  LangAS ASIdx;
   if (Attr.getKind() == ParsedAttr::AT_AddressSpace) {
 
     // Check the attribute arguments.
@@ -6648,6 +6649,17 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
     if (!BuildAddressSpaceIndex(S, ASIdx, ASArgExpr, Attr.getLoc())) {
       Attr.setInvalid();
       return;
+    }
+
+    if (IsFunctionType) {
+      std::optional<LangAS> FunctionAS =
+          S.Context.getTargetInfo().getFunctionTypeAddressSpace(ASIdx);
+      if (!FunctionAS) {
+        S.Diag(Attr.getLoc(), diag::err_attribute_address_function_type);
+        Attr.setInvalid();
+        return;
+      }
+      ASIdx = *FunctionAS;
     }
 
     ASTContext &Ctx = S.Context;
@@ -6679,6 +6691,7 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
     else
       Attr.setInvalid();
   } else {
+    LangAS ASIdx;
     // The keyword-based type attributes imply which address space to use.
     ASIdx = S.getLangOpts().SYCLIsDevice ? Attr.asSYCLLangAS()
                                          : Attr.asOpenCLLangAS();
