@@ -1,0 +1,6 @@
+#!/bin/sh
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$script_dir${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m mac68k_importer.cli "$@"

@@ -8,7 +8,8 @@
 ///
 /// \file
 /// This describes the calling conventions for the M68k architectures. These
-/// conventions assume Int to be 4 bytes and 4 byte aligned.
+/// conventions assume Int to be 4 bytes and 4 byte aligned, except for the
+/// target-specific classic Macintosh Pascal convention below.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -43,9 +44,19 @@ def RetCC_M68k_Fast : CallingConv<[
   CCIfType<[i32],  CCAssignToReg<[D0, D1, A0, A1]>>,
 ]>;
 
+/// Generic M68k_RTD returns retain the C register convention. The classic
+/// Macintosh specialization rejects values until caller-allocated Pascal
+/// result slots are represented explicitly.
+def RetCC_M68k_RTD : CallingConv<[
+  CCIfSubtarget<"isClassicMacOS()",
+                CCCustom<"CC_M68k_Pascal_RejectReturn">>,
+  CCDelegateTo<RetCC_M68k_C>
+]>;
+
 /// This is the root return-value convention for the M68k backend.
 def RetCC_M68k : CallingConv<[
   CCIfCC<"CallingConv::Fast", CCDelegateTo<RetCC_M68k_Fast>>,
+  CCIfCC<"CallingConv::M68k_RTD", CCDelegateTo<RetCC_M68k_RTD>>,
   CCDelegateTo<RetCC_M68k_C>
 ]>;
 
@@ -53,8 +64,8 @@ def RetCC_M68k : CallingConv<[
 // M68k C Calling Convention
 //===----------------------------------------------------------------------===//
 
-/// CC_M68k_Common - In all M68k calling conventions, extra integers and FP
-/// values are spilled on the stack.
+/// CC_M68k_Common - In all conventional M68k C calling conventions, extra
+/// integer and FP values are spilled on the stack.
 def CC_M68k_Common : CallingConv<[
   /// Handles byval parameters.
   CCIfByVal<CCPassByVal<4, 4>>,
@@ -95,9 +106,27 @@ def CC_M68k_C : CallingConv<[
   CCDelegateTo<CC_M68k_Common>
 ]>;
 
+/// Classic Macintosh Pascal parameters use two-byte alignment and are laid out
+/// in reverse source order because the caller pushes parameters left-to-right.
+def CC_M68k_ClassicPascal : CallingConv<[
+  CCIfByVal<CCCustom<"CC_M68k_Pascal_AssignToStack">>,
+  CCIfType<[i1, i8, i16, i32],
+           CCCustom<"CC_M68k_Pascal_AssignToStack">>,
+  CCCustom<"CC_M68k_Pascal_RejectArgument">
+]>;
+
+/// M68k_RTD retains its established C-layout behavior on generic M68k targets,
+/// but is the compiler-level Pascal ABI hook for the classic Macintosh target.
+def CC_M68k_RTD : CallingConv<[
+  CCIfSubtarget<"isClassicMacOS()",
+                CCDelegateTo<CC_M68k_ClassicPascal>>,
+  CCDelegateTo<CC_M68k_C>
+]>;
+
 /// This is the root argument convention for the M68k backend.
 def CC_M68k : CallingConv<[
   CCIfCC<"CallingConv::Fast", CCDelegateTo<CC_M68k_Fast>>,
+  CCIfCC<"CallingConv::M68k_RTD", CCDelegateTo<CC_M68k_RTD>>,
   CCDelegateTo<CC_M68k_C>
 ]>;
 
@@ -111,4 +140,3 @@ def CSR_NoRegs : CalleeSavedRegs<(add)>;
 // A6 - FP
 def CSR_STD : CalleeSavedRegs<(add D2, D3, D4, D5, D6, D7,
                                    A2, A3, A4, A5, A6)>;
-

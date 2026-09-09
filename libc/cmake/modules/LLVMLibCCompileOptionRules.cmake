@@ -167,6 +167,9 @@ function(_get_compile_options_from_arch output_var)
   if (LIBC_TARGET_OS_IS_BAREMETAL)
     list(APPEND config_options "-DLIBC_TARGET_OS_IS_BAREMETAL")
   endif()
+  if (LIBC_TARGET_OS_IS_CLASSIC)
+    list(APPEND config_options "-DLIBC_TARGET_OS_IS_CLASSIC")
+  endif()
   if (LIBC_TARGET_OS_IS_GPU)
     list(APPEND config_options "-DLIBC_TARGET_OS_IS_GPU")
   endif()
@@ -185,7 +188,13 @@ function(_get_common_compile_options output_var flags)
   set(compile_options ${LIBC_COMPILE_OPTIONS_DEFAULT} ${compile_flags} ${config_flags} ${arch_flags})
 
   if(LLVM_LIBC_COMPILER_IS_GCC_COMPATIBLE)
-    list(APPEND compile_options "-fpie")
+    if(LIBC_TARGET_OS_IS_CLASSIC)
+      # Segment Manager applications are movable, but their LLVM staging
+      # objects use the target's static A4/A5 model rather than ELF PIE/GOT.
+      list(APPEND compile_options "-fno-pic")
+    else()
+      list(APPEND compile_options "-fpie")
+    endif()
 
     if(LLVM_LIBC_FULL_BUILD)
       # Only add -ffreestanding flag in non-GPU full build mode.

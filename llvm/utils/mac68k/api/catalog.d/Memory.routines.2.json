@@ -1,0 +1,234 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Memory",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA11A"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "GetZone",
+      "parameters": [],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "THz",
+      "summary": "Returns the current heap zone.",
+      "system_name": "GetZone"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA01B"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "SetZone",
+      "parameters": [
+        {
+          "name": "zone",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "THz"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Makes a heap zone current.",
+      "system_name": "SetZone"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA11E"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "NewPtr",
+      "parameters": [
+        {
+          "name": "byteCount",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Ptr",
+      "summary": "Allocates a nonrelocatable block in the current heap.",
+      "system_name": "NewPtr"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "return_register": "A0",
+        "trap_words": [
+          "0xA31E"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "NewPtrClear",
+      "parameters": [
+        {
+          "name": "byteCount",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "Ptr",
+      "summary": "Allocates and clears a nonrelocatable block in the current heap.",
+      "system_name": "NewPtrClear"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA01F"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "DisposePtr",
+      "parameters": [
+        {
+          "name": "pointer",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Ptr"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Releases a nonrelocatable block.",
+      "system_name": "DisposePtr"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "clobbers": [
+          "cc",
+          "memory",
+          "d1",
+          "d2",
+          "a1"
+        ],
+        "kind": "register-trap",
+        "trap_words": [
+          "0xA020"
+        ]
+      },
+      "manager": "Memory Manager",
+      "name": "SetPtrSize",
+      "parameters": [
+        {
+          "name": "pointer",
+          "passing": {
+            "kind": "register",
+            "register": "A0"
+          },
+          "type": "Ptr"
+        },
+        {
+          "name": "newSize",
+          "passing": {
+            "kind": "register",
+            "register": "D0"
+          },
+          "type": "Size"
+        }
+      ],
+      "references": [
+        "inside-macintosh-memory",
+        "universal-interfaces-2.2-memory"
+      ],
+      "return_type": "void",
+      "summary": "Changes the logical size of a nonrelocatable block.",
+      "system_name": "SetPtrSize"
+    }
+  ],
+  "schema_version": 1
+}

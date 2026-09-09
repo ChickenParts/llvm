@@ -46,6 +46,10 @@
 #define LIBC_TARGET_ARCH_IS_ARM
 #endif
 
+#if defined(__m68k__)
+#define LIBC_TARGET_ARCH_IS_M68K
+#endif
+
 #if defined(__wasm__)
 #define LIBC_TARGET_ARCH_IS_WASM
 #endif

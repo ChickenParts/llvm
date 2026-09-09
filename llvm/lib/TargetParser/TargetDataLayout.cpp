@@ -157,12 +157,12 @@ static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
   Ret += "-i8:8:8-i16:16:16";
   Ret += AlignInt ? "-i32:32:32" : "-i32:16:32";
 
-  // FIXME no floats at the moment
+  // Keep wide scalar ABI alignment consistent with Clang in both modes.
+  Ret += AlignInt ? "-i64:32:32-i128:32:32-f32:32:32-f64:32:32"
+                  : "-i64:16:32-i128:16:32-f32:16:32-f64:16:32";
 
   // The registers can hold 8, 16, 32 bits
-  Ret += "-n8:16:32";
-
-  Ret += "-a:0:16-S16";
+  Ret += "-a:0:16-n8:16:32-S16";
 
   return Ret;
 }

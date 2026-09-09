@@ -1,0 +1,154 @@
+{
+  "format": "llvm-mac68k-api-module",
+  "module": {
+    "aliases": [
+      {
+        "alignment": 2,
+        "name": "GrowZoneUPP",
+        "semantic": "non-cfm-grow-zone-procedure",
+        "size": 4,
+        "summary": "Non-CFM 68K grow-zone procedure pointer.",
+        "target": "GrowZoneProcPtr"
+      },
+      {
+        "alignment": 2,
+        "name": "PurgeUPP",
+        "semantic": "non-cfm-purge-procedure",
+        "size": 4,
+        "summary": "Non-CFM 68K purge procedure pointer.",
+        "target": "PurgeProcPtr"
+      },
+      {
+        "alignment": 2,
+        "name": "PageState",
+        "semantic": "virtual-memory-page-state",
+        "size": 2,
+        "summary": "Classic virtual-memory page-state value.",
+        "target": "SInt16"
+      },
+      {
+        "alignment": 2,
+        "name": "StatusRegisterContents",
+        "semantic": "m68k-status-register",
+        "size": 2,
+        "summary": "Saved 16-bit Motorola 68K status-register value.",
+        "target": "SInt16"
+      }
+    ],
+    "callbacks": [
+      {
+        "alignment": 2,
+        "calling_convention": "pascal",
+        "name": "GrowZoneProcPtr",
+        "parameters": [
+          {
+            "name": "neededBytes",
+            "type": "Size"
+          }
+        ],
+        "return_type": "SInt32",
+        "semantic": "grow-zone-callback",
+        "size": 4,
+        "summary": "Pascal callback invoked when a heap zone needs additional free space."
+      },
+      {
+        "alignment": 2,
+        "calling_convention": "pascal",
+        "name": "PurgeProcPtr",
+        "parameters": [
+          {
+            "name": "blockToPurge",
+            "type": "Handle"
+          }
+        ],
+        "return_type": "void",
+        "semantic": "purge-callback",
+        "size": 4,
+        "summary": "Pascal callback invoked before a relocatable block is purged."
+      }
+    ],
+    "constants": [
+      {
+        "hex_width": 8,
+        "name": "maxSize",
+        "radix": 16,
+        "suffix": "L",
+        "summary": "Largest classic Memory Manager block size represented by this interface.",
+        "type": "SInt32",
+        "value": 8388608
+      },
+      {
+        "name": "defaultPhysicalEntryCount",
+        "summary": "Default number of physical entries in a logical-to-physical table.",
+        "type": "SInt16",
+        "value": 8
+      },
+      {
+        "name": "kPageInMemory",
+        "summary": "Page-state value indicating that a page is resident.",
+        "type": "PageState",
+        "value": 0
+      },
+      {
+        "name": "kPageOnDisk",
+        "summary": "Page-state value indicating that a page is paged out.",
+        "type": "PageState",
+        "value": 1
+      },
+      {
+        "name": "kNotPaged",
+        "summary": "Page-state value indicating that an address is not paged.",
+        "type": "PageState",
+        "value": 2
+      },
+      {
+        "name": "k32BitHeap",
+        "summary": "Zone heap-type bit indicating a 32-bit-clean heap.",
+        "type": "UInt16",
+        "value": 1
+      },
+      {
+        "name": "kNewStyleHeap",
+        "summary": "Zone heap-type bit indicating the newer Heap Manager.",
+        "type": "UInt16",
+        "value": 2
+      },
+      {
+        "name": "kNewDebugHeap",
+        "summary": "Zone heap-type bit indicating the debug Heap Manager.",
+        "type": "UInt16",
+        "value": 4
+      }
+    ],
+    "guard": "LLVM_UTILS_MAC68K_INCLUDE_MEMORY_H",
+    "header": "Memory.h",
+    "id": "Memory",
+    "includes": [
+      "MacTypes.h"
+    ],
+    "opaque_records": [
+      {
+        "name": "Zone",
+        "summary": "Opaque heap-zone record used through THz pointers."
+      }
+    ],
+    "pointer_types": [
+      {
+        "alignment": 2,
+        "const_pointee": false,
+        "name": "THz",
+        "pointee": "Zone",
+        "semantic": "heap-zone-pointer",
+        "size": 4,
+        "summary": "Pointer to a classic Memory Manager heap zone."
+      }
+    ],
+    "references": [
+      "inside-macintosh-memory",
+      "universal-interfaces-2.2-memory"
+    ],
+    "summary": "Exact-width compatibility types, constants, callbacks, and register-trap bridges for classic pointer, handle, heap, and zone services.",
+    "title": "Memory Manager"
+  },
+  "schema_version": 1
+}

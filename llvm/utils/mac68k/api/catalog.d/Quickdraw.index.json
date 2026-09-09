@@ -1,0 +1,30 @@
+{
+  "format": "llvm-mac68k-api-catalog-extension",
+  "schema_version": 1,
+  "module_id": "Quickdraw",
+  "generator": "llvm-mac68k-modulegen-v1",
+  "fragments": [
+    "Quickdraw.types.json"
+  ],
+  "outputs": {
+    "header": "include/Quickdraw.h",
+    "documentation": "api/generated/Quickdraw.md",
+    "abi_manifest": "api/generated/Quickdraw.abi.json"
+  },
+  "references": {
+    "inside-macintosh-quickdraw": {
+      "title": "Inside Macintosh: Imaging with QuickDraw",
+      "edition": "1994 edition",
+      "publisher": "Apple Computer, Inc.",
+      "locator": "QuickDraw data types and regions",
+      "note": "Behavioral reference for classic monochrome QuickDraw ports, bitmaps, patterns, cursors, and regions."
+    },
+    "universal-interfaces-2.2-quickdraw": {
+      "title": "Universal Interfaces 2.2: Quickdraw.h",
+      "edition": "Universal Interfaces 2.2",
+      "publisher": "Apple Computer, Inc.",
+      "locator": "2.2/Interfaces/CIncludes/Quickdraw.h at revision 328d38f2b72b2d4ceda30170eea32ca6b9de218a",
+      "note": "Declaration and record-layout reference used to normalize this compatibility surface."
+    }
+  }
+}

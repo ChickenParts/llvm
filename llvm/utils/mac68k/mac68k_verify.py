@@ -7,7 +7,7 @@
 #
 # ===----------------------------------------------------------------------===
 
-"""Structural verifier for MacBinary applications emitted by llvm-mac68k-pack."""
+"""Structural verifier for classic Mac application transport containers."""
 
 from __future__ import annotations
 
@@ -16,17 +16,25 @@ import pathlib
 import struct
 import sys
 
+from mac68k_appledouble import appledouble_header_path, parse_appledouble
+from mac68k_applesingle import parse_applesingle
+from mac68k_binhex import looks_like_binhex, parse_binhex
 from mac68k_common import (
     PackError,
+    _APPLEDOUBLE_MAGIC,
+    _APPLESINGLE_FINDER_INFO,
+    _APPLESINGLE_MAGIC,
+    _MACBINARY_II_VERSION,
     _MACBINARY_MIN_VERSION,
-    _MAIN_CODE_ATTRIBUTES,
     _MACBINARY_VERSION,
+    _MAIN_CODE_ATTRIBUTES,
     _RUNTIME_HEADER,
     _RUNTIME_HEADER_SIZE,
     _RUNTIME_MAGIC,
     _RUNTIME_VERSION,
 )
 from mac68k_formats import macbinary_crc
+from mac68k_resources import parse_resource_fork
 
 
 def _align(value: int, alignment: int) -> int:
@@ -47,11 +55,18 @@ def extract_resource_fork(macbinary: bytes) -> bytes:
         raise PackError("invalid MacBinary file-name header")
     if header[74] != 0 or header[82] != 0:
         raise PackError("invalid MacBinary compatibility bytes")
-    if header[102:106] != b"mBIN":
-        raise PackError("missing MacBinary III signature")
-    if header[122] != _MACBINARY_VERSION:
-        raise PackError(f"unsupported MacBinary version {header[122]}")
-    if not _MACBINARY_MIN_VERSION <= header[123] <= _MACBINARY_VERSION:
+
+    version = header[122]
+    if version == _MACBINARY_II_VERSION:
+        if header[102:106] != bytes(4):
+            raise PackError("MacBinary II reserved signature bytes are not zero")
+    elif version == _MACBINARY_VERSION:
+        if header[102:106] != b"mBIN":
+            raise PackError("missing MacBinary III signature")
+    else:
+        raise PackError(f"unsupported MacBinary version {version}")
+
+    if not _MACBINARY_MIN_VERSION <= header[123] <= version:
         raise PackError(f"unsupported minimum MacBinary version {header[123]}")
     expected_crc = struct.unpack_from(">H", header, 124)[0]
     if expected_crc != macbinary_crc(header[:124]):
@@ -63,52 +78,39 @@ def extract_resource_fork(macbinary: bytes) -> bytes:
 
     data_length = struct.unpack_from(">I", header, 83)[0]
     resource_length = struct.unpack_from(">I", header, 87)[0]
+    data_end = 128 + data_length
     resource_offset = 128 + _align(data_length, 128)
-    return _slice(macbinary, resource_offset, resource_length, "MacBinary resource fork")
+    resource_end = resource_offset + resource_length
+    container_end = _align(resource_end, 128)
+
+    _slice(macbinary, 128, data_length, "MacBinary data fork")
+    if any(macbinary[data_end:resource_offset]):
+        raise PackError("MacBinary data-fork padding is not zero")
+    resource_fork = _slice(
+        macbinary,
+        resource_offset,
+        resource_length,
+        "MacBinary resource fork",
+    )
+    if len(macbinary) != container_end:
+        if len(macbinary) < container_end:
+            raise PackError("truncated MacBinary resource-fork padding")
+        raise PackError("unexpected bytes after MacBinary resource fork")
+    if any(macbinary[resource_end:container_end]):
+        raise PackError("MacBinary resource-fork padding is not zero")
+    return resource_fork
 
 
 def parse_resource_records(
     resource_fork: bytes,
 ) -> dict[tuple[bytes, int], tuple[bytes, int]]:
-    if len(resource_fork) < 256:
-        raise PackError("truncated resource fork header")
-    data_offset, map_offset, data_length, map_length = struct.unpack_from(
-        ">IIII", resource_fork
-    )
-    _slice(resource_fork, data_offset, data_length, "resource data area")
-    resource_map = _slice(resource_fork, map_offset, map_length, "resource map")
-    if len(resource_map) < 28:
-        raise PackError("truncated resource map header")
-    if resource_map[:16] != resource_fork[:16]:
-        raise PackError("resource map does not repeat the resource header")
-
-    _attributes, type_offset, _name_offset = struct.unpack_from(">HHH", resource_map, 22)
-    type_list = type_offset
-    if type_list + 2 > len(resource_map):
-        raise PackError("truncated resource type list")
-    type_count = struct.unpack_from(">H", resource_map, type_list)[0] + 1
-    resources: dict[tuple[bytes, int], tuple[bytes, int]] = {}
-    for type_index in range(type_count):
-        entry = type_list + 2 + type_index * 8
-        resource_type, count_minus_one, reference_offset = struct.unpack(
-            ">4sHH", _slice(resource_map, entry, 8, "resource type entry")
+    return {
+        (resource.resource_type, resource.resource_id): (
+            resource.data,
+            resource.attributes,
         )
-        for reference_index in range(count_minus_one + 1):
-            reference = type_list + reference_offset + reference_index * 12
-            ref_data = _slice(resource_map, reference, 12, "resource reference")
-            resource_id, _name, attributes_and_offset = struct.unpack_from(">hHI", ref_data)
-            attributes = attributes_and_offset >> 24
-            relative_data_offset = attributes_and_offset & 0xFFFFFF
-            block = data_offset + relative_data_offset
-            length = struct.unpack(
-                ">I", _slice(resource_fork, block, 4, "resource length")
-            )[0]
-            payload = _slice(resource_fork, block + 4, length, "resource payload")
-            key = (resource_type, resource_id)
-            if key in resources:
-                raise PackError(f"duplicate resource {resource_type!r} {resource_id}")
-            resources[key] = (payload, attributes)
-    return resources
+        for resource in parse_resource_fork(resource_fork)
+    }
 
 
 def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
@@ -118,15 +120,19 @@ def parse_resources(resource_fork: bytes) -> dict[tuple[bytes, int], bytes]:
     }
 
 
-def verify_runtime(code_one: bytes) -> tuple[int, int]:
+def verify_runtime(
+    code_one: bytes, *, expected_entry_count: int = 1
+) -> tuple[int, int]:
+    if not 1 <= expected_entry_count <= 0xFFFF:
+        raise PackError("expected CODE 1 entry count is invalid")
     if len(code_one) < 4 + _RUNTIME_HEADER_SIZE:
         raise PackError("CODE 1 is too short")
     first_entry, entry_count = struct.unpack_from(">HH", code_one)
-    if first_entry != 0 or entry_count != 1:
+    if first_entry != 0 or entry_count != expected_entry_count:
         raise PackError("unexpected CODE 1 Segment Manager header")
     runtime = code_one[4:]
-    magic, version, image_size, table_offset, relocation_count = _RUNTIME_HEADER.unpack_from(
-        runtime
+    magic, version, image_size, table_offset, relocation_count = (
+        _RUNTIME_HEADER.unpack_from(runtime)
     )
     if magic != _RUNTIME_MAGIC:
         raise PackError("CODE 1 has no classic Mac runtime header")
@@ -151,7 +157,12 @@ def verify_runtime(code_one: bytes) -> tuple[int, int]:
     return image_size, relocation_count
 
 
-def verify_code_zero(code_zero: bytes, code_one: bytes) -> int:
+def verify_code_zero(
+    code_zero: bytes,
+    code_one: bytes,
+    *,
+    image_size: int | None = None,
+) -> int:
     if len(code_zero) != 24:
         raise PackError("unexpected CODE 0 size")
     above_a5, below_a5, jump_table_size, jump_table_offset = struct.unpack_from(
@@ -162,17 +173,108 @@ def verify_code_zero(code_zero: bytes, code_one: bytes) -> int:
     entry_offset, instruction, segment, trap = struct.unpack_from(">HHHH", code_zero, 16)
     if instruction != 0x3F3C or segment != 1 or trap != 0xA9F0:
         raise PackError("unexpected CODE 0 jump-table entry")
-    if not 4 + _RUNTIME_HEADER_SIZE <= entry_offset < len(code_one):
+
+    runtime_end = len(code_one)
+    if image_size is not None:
+        runtime_end = 4 + image_size
+        if runtime_end > len(code_one):
+            raise PackError("runtime image extends beyond CODE 1")
+    if not 4 + _RUNTIME_HEADER_SIZE <= entry_offset < runtime_end:
         raise PackError("CODE 0 entry offset does not point into the runtime image")
     return entry_offset
 
 
+def _validate_finder_file_type(
+    entries: dict[int, bytes], *, container: str
+) -> None:
+    finder = entries.get(_APPLESINGLE_FINDER_INFO)
+    if finder is not None and finder[:4] != b"APPL":
+        raise PackError(f"{container} Finder Info is not an APPL file")
+
+
+def _extract_container(
+    data: bytes, *, fallback_name: str
+) -> tuple[bytes, str, str]:
+    if looks_like_binhex(data):
+        decoded = parse_binhex(data)
+        if decoded.file_type != "APPL":
+            raise PackError("BinHex Finder type is not APPL")
+        return decoded.resource_fork, decoded.name or fallback_name, "BinHex 4.0"
+
+    if len(data) >= 4:
+        magic = struct.unpack_from(">I", data)[0]
+        if magic == _APPLESINGLE_MAGIC:
+            applefile = parse_applesingle(data)
+            _validate_finder_file_type(applefile.entries, container="AppleSingle")
+            return (
+                applefile.resource_fork,
+                applefile.real_name or fallback_name,
+                "AppleSingle",
+            )
+        if magic == _APPLEDOUBLE_MAGIC:
+            applefile = parse_appledouble(data)
+            _validate_finder_file_type(applefile.entries, container="AppleDouble")
+            return (
+                applefile.resource_fork,
+                applefile.real_name or fallback_name,
+                "AppleDouble header",
+            )
+
+    if (
+        len(data) >= 128
+        and 1 <= data[1] <= 63
+        and data[122] in (_MACBINARY_II_VERSION, _MACBINARY_VERSION)
+    ):
+        name = data[2 : 2 + data[1]].decode("mac_roman", errors="replace")
+        revision = "II" if data[122] == _MACBINARY_II_VERSION else "III"
+        return extract_resource_fork(data), name, f"MacBinary {revision}"
+
+    return data, fallback_name, "resource fork"
+
+
+def _extract_path(path: pathlib.Path, data: bytes) -> tuple[bytes, str, str]:
+    fallback_name = path.name[2:] if path.name.startswith("._") else path.stem
+
+    if path.suffix.lower() == ".hqx" and not looks_like_binhex(data):
+        # Force a BinHex diagnostic instead of misidentifying a damaged .hqx
+        # file as a raw resource fork.
+        parse_binhex(data)
+
+    # When the ordinary data-fork path is supplied, automatically discover its
+    # conventional AppleDouble ``._name`` metadata sibling. Passing the header
+    # path directly remains valid as well.
+    if not path.name.startswith("._"):
+        header_path = appledouble_header_path(path)
+        if header_path.is_file():
+            try:
+                header_data = header_path.read_bytes()
+            except OSError as error:
+                raise PackError(f"{header_path}: {error.strerror}") from error
+            if (
+                len(header_data) >= 4
+                and struct.unpack_from(">I", header_data)[0] == _APPLEDOUBLE_MAGIC
+            ):
+                applefile = parse_appledouble(header_data)
+                _validate_finder_file_type(
+                    applefile.entries, container="AppleDouble"
+                )
+                return (
+                    applefile.resource_fork,
+                    applefile.real_name or fallback_name,
+                    f"AppleDouble pair ({header_path.name})",
+                )
+
+    return _extract_container(data, fallback_name=fallback_name)
+
+
 def verify(path: pathlib.Path) -> str:
     try:
-        macbinary = path.read_bytes()
+        data = path.read_bytes()
     except OSError as error:
         raise PackError(f"{path}: {error.strerror}") from error
-    records = parse_resource_records(extract_resource_fork(macbinary))
+
+    resource_fork, name, container = _extract_path(path, data)
+    records = parse_resource_records(resource_fork)
     for key in ((b"CODE", 0), (b"CODE", 1), (b"SIZE", -1)):
         if key not in records:
             raise PackError(f"missing resource {key[0]!r} {key[1]}")
@@ -180,13 +282,16 @@ def verify(path: pathlib.Path) -> str:
     code_one_attributes = records[(b"CODE", 1)][1]
     if code_one_attributes & _MAIN_CODE_ATTRIBUTES != _MAIN_CODE_ATTRIBUTES:
         raise PackError("CODE 1 must be locked and preloaded")
-    verify_code_zero(resources[(b"CODE", 0)], resources[(b"CODE", 1)])
     image_size, relocation_count = verify_runtime(resources[(b"CODE", 1)])
+    verify_code_zero(
+        resources[(b"CODE", 0)],
+        resources[(b"CODE", 1)],
+        image_size=image_size,
+    )
     if len(resources[(b"SIZE", -1)]) != 10:
         raise PackError("unexpected SIZE -1 resource length")
-    name = macbinary[2 : 2 + macbinary[1]].decode("mac_roman", errors="replace")
     return (
-        f"{path}: {name!r}, runtime image {image_size} bytes, "
+        f"{path}: {container} {name!r}, runtime image {image_size} bytes, "
         f"{relocation_count} load-time rebases"
     )
 

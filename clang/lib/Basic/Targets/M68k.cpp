@@ -65,7 +65,10 @@ void M68kTargetInfo::setAlignmentsForABI() {
   // getABI() straight to computeM68kDataLayout(), so they are driven from this
   // one string rather than being two constants that must be kept in sync.
   unsigned Align = ABI == "align-int" ? 32 : 16;
-  IntAlign = LongAlign = PointerAlign = Align;
+  IntAlign = LongAlign = LongLongAlign = Int128Align = Align;
+  FloatAlign = DoubleAlign = LongDoubleAlign = Align;
+  Float128Align = Ibm128Align = PointerAlign = Align;
+  SuitableAlign = DefaultAlignForAttributeAligned = Align;
   resetDataLayout();
 }
 
@@ -114,6 +117,8 @@ void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
     // not the Darwin/Mach-O ABI. These spellings cover the conventional
     // Macintosh compiler macro and an explicit, unambiguous modern spelling.
     Builder.defineMacro("__APPLE__", "1");
+    Builder.defineMacro("__MACOS__", "1");
+    Builder.defineMacro("__MAC_OS_CLASSIC__", "1");
     Builder.defineMacro("macintosh", "1");
     Builder.defineMacro("__macintosh", "1");
     Builder.defineMacro("__macintosh__", "1");
@@ -223,7 +228,7 @@ bool M68kTargetInfo::validateAsmConstraint(
     case '0': // constant integer 0
       info.setRequiresImmediate(0);
       return true;
-    case 'i': // constant integer
+    case 'i': // integer constant
     case 'j': // integer constant that doesn't fit in 16 bits
       info.setRequiresImmediate();
       return true;

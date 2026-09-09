@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+# ===----------------------------------------------------------------------===
+#
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#
+# ===----------------------------------------------------------------------===
+
+from __future__ import annotations
+
+import importlib
+import pathlib
+import sys
+
+
+def _runtime_directory() -> pathlib.Path:
+    configured = pathlib.Path(r"@MAC68K_RUNTIME_INSTALL_DIR@")
+    if configured.is_absolute():
+        return configured
+    prefix = pathlib.Path(__file__).resolve().parent.parent
+    return prefix / configured
+
+
+def main() -> int:
+    runtime = _runtime_directory()
+    if not runtime.is_dir():
+        print(
+            f"@MAC68K_TOOL_NAME@: error: missing installed runtime {runtime}",
+            file=sys.stderr,
+        )
+        return 1
+    sys.path.insert(0, str(runtime))
+    module = importlib.import_module("@MAC68K_TOOL_MODULE@")
+    return int(module.main())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

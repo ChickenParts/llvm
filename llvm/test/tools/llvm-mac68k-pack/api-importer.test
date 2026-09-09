@@ -1,0 +1,4 @@
+# RUN: %python %S/../../../utils/mac68k/api/importer/tests/test_importer.py
+# RUN: %python -m py_compile \
+# RUN:   %S/../../../utils/mac68k/api/importer/mac68k_api_import.py \
+# RUN:   %S/../../../utils/mac68k/api/importer/tests/test_importer.py

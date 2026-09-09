@@ -1,1 +1,112 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_runtime.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_compiler_builtins.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_fpconv.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_softdouble.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_link.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_link_resources.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_clang_wrapper.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_segment_link_frontend.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_segment_imports.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_segment_build.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_resource_link.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_rez.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_applesingle.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_appledouble.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_binhex.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_binhex_integration.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_resources.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_segments.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_segment_verify_dispatch.py
+# RUN: %python %S/../../../utils/mac68k/tests/test_segment_resident_sidecar.py
+# RUN: %clang -std=c11 -O2 -Wall -Wextra -Werror \
+# RUN:   -I %S/../../../utils/mac68k \
+# RUN:   %S/../../../utils/mac68k/tests/test_fpcompare.c -o %t-fpcompare
+# RUN: %t-fpcompare
+# RUN: %clang -std=c11 -O2 -Wall -Wextra -Werror \
+# RUN:   %S/../../../utils/mac68k/softfloat.c \
+# RUN:   %S/../../../utils/mac68k/fpcompare.c \
+# RUN:   %S/../../../utils/mac68k/tests/test_softfloat.c -o %t-softfloat
+# RUN: %t-softfloat
+# RUN: %clang -std=c11 -O2 -Wall -Wextra -Werror \
+# RUN:   %S/../../../utils/mac68k/int64.c \
+# RUN:   %S/../../../utils/mac68k/tests/test_int64.c -o %t-int64
+# RUN: %t-int64
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/int64.c -o %t-int64.ll
+# RUN: not grep -E ' (mul|[us]div|[us]rem|shl|lshr|ashr) i64' %t-int64.ll
+# RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
+# RUN:   -verify-machineinstrs < %S/../../CodeGen/M68k/int64-libcalls.ll \
+# RUN:   | FileCheck %S/../../CodeGen/M68k/int64-libcalls.ll
+# RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
+# RUN:   -verify-machineinstrs < %S/../../CodeGen/M68k/softfloat-libcalls.ll \
+# RUN:   | FileCheck %S/../../CodeGen/M68k/softfloat-libcalls.ll
+# RUN: %clang --target=m68k-unknown-elf -mcpu=M68000 -ffreestanding \
+# RUN:   -fno-builtin -ffunction-sections -fdata-sections -ffixed-a4 \
+# RUN:   -ffixed-a5 -fno-pic -fvisibility=hidden -nostdlibinc \
+# RUN:   -isystem %S/../../../utils/mac68k/include -std=c11 \
+# RUN:   -c %S/../../../utils/mac68k/cxxabi.c -o %t-builtins.o
+# RUN: llvm-nm --defined-only %t-builtins.o > %t-builtins.nm
+# RUN: grep -q '__clzsi2' %t-builtins.nm
+# RUN: grep -q '__ctzdi2' %t-builtins.nm
+# RUN: grep -q '__popcountdi2' %t-builtins.nm
+# RUN: grep -q '__bswapdi2' %t-builtins.nm
+# RUN: grep -q '__mulosi4' %t-builtins.nm
+# RUN: grep -q '__mulodi4' %t-builtins.nm
+# RUN: grep -q '__addvsi3' %t-builtins.nm
+# RUN: grep -q '__mulvdi3' %t-builtins.nm
+# RUN: grep -q '__floatsisf' %t-builtins.nm
+# RUN: grep -q '__floatundidf' %t-builtins.nm
+# RUN: grep -q '__fixsfsi' %t-builtins.nm
+# RUN: grep -q '__fixunsdfdi' %t-builtins.nm
+# RUN: grep -q '__extendsfdf2' %t-builtins.nm
+# RUN: grep -q '__truncdfsf2' %t-builtins.nm
+# RUN: grep -q '__lesf2' %t-builtins.nm
+# RUN: grep -q '__gesf2' %t-builtins.nm
+# RUN: grep -q '__unordsf2' %t-builtins.nm
+# RUN: grep -q '__ledf2' %t-builtins.nm
+# RUN: grep -q '__gedf2' %t-builtins.nm
+# RUN: grep -q '__unorddf2' %t-builtins.nm
+# RUN: %clang --target=m68k-unknown-elf -mcpu=M68000 -ffreestanding \
+# RUN:   -fno-builtin -ffunction-sections -fdata-sections -ffixed-a4 \
+# RUN:   -ffixed-a5 -fno-pic -fvisibility=hidden -nostdlibinc -std=c11 \
+# RUN:   -c %S/../../../utils/mac68k/softfloat.c -o %t-softfloat.o
+# RUN: llvm-nm --defined-only %t-softfloat.o > %t-softfloat.nm
+# RUN: grep -q '__addsf3' %t-softfloat.nm
+# RUN: grep -q '__subsf3' %t-softfloat.nm
+# RUN: grep -q '__mulsf3' %t-softfloat.nm
+# RUN: grep -q '__divsf3' %t-softfloat.nm
+# RUN: grep -q '__negsf2' %t-softfloat.nm
+# RUN: %clang --target=m68k-unknown-elf -mcpu=M68000 -ffreestanding \
+# RUN:   -fno-builtin -ffunction-sections -fdata-sections -ffixed-a4 \
+# RUN:   -ffixed-a5 -fno-pic -fvisibility=hidden -nostdlibinc -std=c11 \
+# RUN:   -c %S/../../../utils/mac68k/softdouble.c -o %t-softdouble.o
+# RUN: llvm-nm --defined-only %t-softdouble.o > %t-softdouble.nm
+# RUN: grep -q '__adddf3' %t-softdouble.nm
+# RUN: grep -q '__subdf3' %t-softdouble.nm
+# RUN: grep -q '__muldf3' %t-softdouble.nm
+# RUN: grep -q '__divdf3' %t-softdouble.nm
+# RUN: grep -q '__negdf2' %t-softdouble.nm
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/bitops.c -o %t-bitops.ll
+# RUN: not grep -E '@llvm\.(ctlz|cttz|ctpop|bswap)' %t-bitops.ll
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/overflow.c -o %t-overflow.ll
+# RUN: not grep -E '@llvm\.[su](add|sub|mul)\.with\.overflow' %t-overflow.ll
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/fpconv.c -o %t-fpconv.ll
+# RUN: not grep -E 'sitofp|uitofp|fptosi|fptoui|fpext|fptrunc' %t-fpconv.ll
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/fpcompare.c -o %t-fpcompare.ll
+# RUN: not grep -E 'f(add|sub|mul|div|rem|cmp)' %t-fpcompare.ll
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/softfloat.c -o %t-softfloat.ll
+# RUN: not grep -E 'f(add|sub|mul|div|rem|cmp)' %t-softfloat.ll
+# RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
+# RUN:   %t-softfloat.ll -o %t-softfloat.s
+# RUN: not grep -E 'jsr.*__(add|sub|mul|div)sf3' %t-softfloat.s
+# RUN: %clang --target=m68k-unknown-elf -ffreestanding -fno-builtin -O2 \
+# RUN:   -S -emit-llvm %S/../../../utils/mac68k/softdouble.c -o %t-softdouble.ll
+# RUN: not grep -E 'f(add|sub|mul|div|rem|cmp)' %t-softdouble.ll
+# RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
+# RUN:   %t-softdouble.ll -o %t-softdouble.s
+# RUN: not grep -E 'jsr.*__(add|sub|mul|div)df3' %t-softdouble.s

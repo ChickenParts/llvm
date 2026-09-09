@@ -1,0 +1,210 @@
+name: Classic Mac 68K binary32 soft float
+
+on:
+  push:
+    branches:
+      - feature/mac68k-bootstrap
+    paths:
+      - '.github/workflows/mac68k-softfloat.yml'
+      - 'llvm/test/tools/llvm-mac68k-pack/python-unit.test'
+      - 'llvm/utils/mac68k/CMakeLists.txt'
+      - 'llvm/utils/mac68k/install.sh'
+      - 'llvm/utils/mac68k/mac68k-clang'
+      - 'llvm/utils/mac68k/mac68k_link.py'
+      - 'llvm/utils/mac68k/mac68k_link_core.py'
+      - 'llvm/utils/mac68k/softfloat.c'
+      - 'llvm/utils/mac68k/fpcompare.c'
+      - 'llvm/utils/mac68k/int64.c'
+      - 'llvm/utils/mac68k/tests/test_link.py'
+      - 'llvm/utils/mac68k/tests/test_clang_wrapper.py'
+      - 'llvm/utils/mac68k/tests/test_softfloat.c'
+      - 'llvm/utils/mac68k/examples/softfloat.c'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  differential-codegen-and-link:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Configure LLVM, Clang, and LLD
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD='X86' \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD='M68k' \
+            -DLLVM_INCLUDE_TESTS=ON \
+            -DLLVM_BUILD_TOOLS=ON
+
+      - name: Build the focused toolchain and runtime objects
+        run: |
+          ninja -C build \
+            clang ld.lld llc llvm-nm llvm-readobj llvm-objdump \
+            llvm-lit FileCheck mac68k-toolchain
+
+      - name: Differentially test binary32 arithmetic and comparisons
+        run: |
+          set -euo pipefail
+          build/bin/clang -std=c11 -O2 -Wall -Wextra -Werror \
+            llvm/utils/mac68k/softfloat.c \
+            llvm/utils/mac68k/fpcompare.c \
+            llvm/utils/mac68k/tests/test_softfloat.c \
+            -o mac68k-softfloat-host
+          ./mac68k-softfloat-host
+
+      - name: Prove target code generation is integer-only and nonrecursive
+        run: |
+          set -euo pipefail
+          build/bin/clang \
+            --target=m68k-unknown-elf \
+            -mcpu=M68000 \
+            -ffreestanding \
+            -fno-builtin \
+            -O2 \
+            -S -emit-llvm \
+            llvm/utils/mac68k/softfloat.c \
+            -o mac68k-softfloat.ll
+          if grep -E 'f(add|sub|mul|div|rem|cmp)' mac68k-softfloat.ll; then
+            echo 'soft-float runtime contains floating-point IR' >&2
+            exit 1
+          fi
+
+          build/bin/llc \
+            -mtriple=m68k-unknown-elf \
+            -mcpu=M68000 \
+            mac68k-softfloat.ll \
+            -o mac68k-softfloat.s
+          if grep -E 'jsr.*__(add|sub|mul|div)sf3' mac68k-softfloat.s; then
+            echo 'soft-float runtime recursively calls itself' >&2
+            exit 1
+          fi
+
+          build/bin/clang \
+            --target=m68k-unknown-elf \
+            -mcpu=M68000 \
+            -ffreestanding \
+            -fno-builtin \
+            -ffunction-sections \
+            -fdata-sections \
+            -ffixed-a4 \
+            -ffixed-a5 \
+            -fno-pic \
+            -fvisibility=hidden \
+            -nostdlibinc \
+            -std=c11 \
+            -c llvm/utils/mac68k/softfloat.c \
+            -o mac68k-softfloat.o
+          build/bin/llvm-nm --defined-only mac68k-softfloat.o \
+            | tee mac68k-softfloat.nm
+          for symbol in __addsf3 __subsf3 __mulsf3 __divsf3 __negsf2; do
+            grep -q "$symbol" mac68k-softfloat.nm
+          done
+
+      - name: Run the focused linker and compatibility-driver tests
+        env:
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          PYTHONPATH: ${{ github.workspace }}/llvm/utils/mac68k
+        run: |
+          set -euo pipefail
+          python3 llvm/utils/mac68k/tests/test_link.py
+          python3 llvm/utils/mac68k/tests/test_clang_wrapper.py
+
+      - name: Link and inspect a native classic Macintosh float application
+        env:
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          PYTHONPATH: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          mkdir -p mac68k-softfloat-smoke
+
+          build/bin/clang \
+            --target=m68k-apple-classic \
+            -Wl,--mac68k-name,SoftFloat \
+            -Wl,--mac68k-emit-elf,$PWD/mac68k-softfloat-smoke/SoftFloat.elf \
+            llvm/utils/mac68k/examples/softfloat.c \
+            -o mac68k-softfloat-smoke/SoftFloat.bin
+
+          python3 llvm/utils/mac68k/mac68k_verify_dispatch.py \
+            mac68k-softfloat-smoke/SoftFloat.bin \
+            | tee mac68k-softfloat-smoke/verify.log
+          grep -q 'MacBinary III' mac68k-softfloat-smoke/verify.log
+
+          build/bin/llvm-nm -u mac68k-softfloat-smoke/SoftFloat.elf \
+            > mac68k-softfloat-smoke/undefined.txt
+          test ! -s mac68k-softfloat-smoke/undefined.txt
+
+          build/bin/llvm-nm --defined-only \
+            mac68k-softfloat-smoke/SoftFloat.elf \
+            | tee mac68k-softfloat-smoke/symbols.txt
+          for symbol in __addsf3 __subsf3 __mulsf3 __divsf3; do
+            grep -q "$symbol" mac68k-softfloat-smoke/symbols.txt
+          done
+          grep -Eq '__(gt|le|ge|lt|ne|eq)sf2' \
+            mac68k-softfloat-smoke/symbols.txt
+
+      - name: Exercise the compatibility wrapper fallback
+        env:
+          MAC68K_CLANG: ${{ github.workspace }}/build/bin/clang
+          MAC68K_RUNTIME_DIR: ${{ github.workspace }}/llvm/utils/mac68k
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          llvm/utils/mac68k/mac68k-clang \
+            --mac68k-name SoftFloatWrapper \
+            --mac68k-emit-elf mac68k-softfloat-smoke/Wrapper.elf \
+            llvm/utils/mac68k/examples/softfloat.c \
+            -o mac68k-softfloat-smoke/Wrapper.bin
+          build/bin/llvm-nm -u mac68k-softfloat-smoke/Wrapper.elf \
+            > mac68k-softfloat-smoke/wrapper-undefined.txt
+          test ! -s mac68k-softfloat-smoke/wrapper-undefined.txt
+          python3 llvm/utils/mac68k/mac68k_verify_dispatch.py \
+            mac68k-softfloat-smoke/Wrapper.bin \
+            | grep -q 'MacBinary III'
+
+      - name: Stage-install and link with the prebuilt soft-float object
+        env:
+          SOURCE_DATE_EPOCH: '946684800'
+        run: |
+          set -euo pipefail
+          cmake --install build \
+            --prefix "$GITHUB_WORKSPACE/stage" \
+            --component mac68k-toolchain
+
+          runtime_script=$(find stage -type f \
+            -path '*/mac68k/mac68k_link.py' -print -quit)
+          test -n "$runtime_script"
+          runtime_dir=$(dirname "$runtime_script")
+          test -f "$runtime_dir/softfloat.c"
+          test -s "$runtime_dir/softfloat.o"
+
+          cp build/bin/clang stage/bin/clang
+          cp build/bin/ld.lld stage/bin/ld.lld
+          unset MAC68K_RUNTIME_DIR
+
+          PATH="$GITHUB_WORKSPACE/stage/bin:$PATH" \
+            stage/bin/clang \
+              --target=m68k-apple-classic \
+              -Wl,--mac68k-name,StagedSoftFloat \
+              -Wl,--mac68k-emit-elf,$PWD/mac68k-softfloat-smoke/Staged.elf \
+              llvm/utils/mac68k/examples/softfloat.c \
+              -o mac68k-softfloat-smoke/Staged.bin
+
+          build/bin/llvm-nm -u mac68k-softfloat-smoke/Staged.elf \
+            > mac68k-softfloat-smoke/staged-undefined.txt
+          test ! -s mac68k-softfloat-smoke/staged-undefined.txt
+          stage/bin/llvm-mac68k-verify \
+            mac68k-softfloat-smoke/Staged.bin \
+            | grep -q 'MacBinary III'

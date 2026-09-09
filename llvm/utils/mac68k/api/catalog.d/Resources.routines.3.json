@@ -1,0 +1,274 @@
+{
+  "format": "llvm-mac68k-api-module-routines",
+  "module_id": "Resources",
+  "routines": [
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "long"
+        },
+        "trap_words": [
+          "0xA820"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "Get1NamedResource",
+      "parameters": [
+        {
+          "name": "theType",
+          "passing": {
+            "constraint": "d",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ResType"
+        },
+        {
+          "name": "name",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "ConstStr255Param"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "Handle",
+      "summary": "Finds a named resource only in the current resource file.",
+      "system_name": "Get1NamedResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA9A2"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "LoadResource",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Loads a resource handle if its data is not resident.",
+      "system_name": "LoadResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA9A3"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "ReleaseResource",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Releases a Resource Manager-owned resource handle.",
+      "system_name": "ReleaseResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "trap_words": [
+          "0xA992"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "DetachResource",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "void",
+      "summary": "Removes a resource handle from Resource Manager ownership without disposing it.",
+      "system_name": "DetachResource"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA9A4"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "HomeResFile",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "ResFileRefNum",
+      "summary": "Returns the resource file containing a resource.",
+      "system_name": "HomeResFile"
+    },
+    {
+      "availability": {
+        "minimum_system": "System 1.0"
+      },
+      "bridge": {
+        "callee_pops_arguments": true,
+        "clobbers": [
+          "cc",
+          "memory",
+          "d0",
+          "d1",
+          "d2",
+          "a0",
+          "a1"
+        ],
+        "kind": "stack-trap",
+        "result": {
+          "kind": "stack",
+          "width": "word"
+        },
+        "trap_words": [
+          "0xA9A6"
+        ]
+      },
+      "manager": "Resource Manager",
+      "name": "GetResAttrs",
+      "parameters": [
+        {
+          "name": "theResource",
+          "passing": {
+            "constraint": "a",
+            "kind": "stack",
+            "width": "long"
+          },
+          "type": "Handle"
+        }
+      ],
+      "references": [
+        "inside-macintosh-resource-manager",
+        "universal-interfaces-2.2-resources"
+      ],
+      "return_type": "ResAttributes",
+      "summary": "Returns the attributes of a resource.",
+      "system_name": "GetResAttrs"
+    }
+  ],
+  "schema_version": 1
+}

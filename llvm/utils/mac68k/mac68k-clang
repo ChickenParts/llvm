@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import shutil
@@ -56,7 +57,18 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
         result / "crt0.s",
         result / "runtime.s",
         result / "cxxabi.c",
+        result / "int64.c",
+        result / "bitops.c",
+        result / "fpconv.c",
+        result / "fpcompare.c",
+        result / "softfloat.c",
+        result / "softdouble.c",
+        result / "overflow.c",
         result / "mac68k.ld",
+        result / "mac68k_applesingle.py",
+        result / "mac68k_binhex.py",
+        result / "mac68k_resources.py",
+        result / "mac68k_rez.py",
         result / "llvm_mac68k_pack.py",
         result / "mac68k_verify.py",
         result / "include" / "MacTypes.h",
@@ -68,10 +80,72 @@ def _runtime_dir(script: pathlib.Path) -> pathlib.Path:
     return result
 
 
+def _sdk_root(explicit: pathlib.Path | None) -> pathlib.Path | None:
+    configured: pathlib.Path | str | None = explicit
+    if configured is None:
+        configured = os.environ.get("MAC68K_SDK_ROOT")
+    if configured is None:
+        return None
+
+    root = pathlib.Path(configured).expanduser().resolve()
+    required = (
+        root / "include" / "MacToolbox.h",
+        root / "runtime" / "toolbox_stubs.s",
+        root / "generation.json",
+    )
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise DriverError(
+            "incomplete generated classic Mac SDK: missing "
+            + ", ".join(missing)
+        )
+    try:
+        manifest = json.loads(
+            (root / "generation.json").read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise DriverError(
+            f"cannot read generated classic Mac SDK manifest: {error}"
+        ) from error
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("format") != "llvm-mac68k-sdk-generation"
+        or manifest.get("version") != 1
+    ):
+        raise DriverError(
+            "generated classic Mac SDK has an unsupported generation manifest"
+        )
+    return root
+
+
 def _split_wrapper_args(argv: Sequence[str]) -> tuple[argparse.Namespace, list[str]]:
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--mac68k-name")
     parser.add_argument("--mac68k-creator", default="LLVM")
+    parser.add_argument("--mac68k-sdk-root", type=pathlib.Path)
+    parser.add_argument(
+        "--mac68k-format",
+        choices=(
+            "macbinary",
+            "macbinary2",
+            "applesingle",
+            "binhex",
+            "resource-fork",
+        ),
+        default="macbinary",
+    )
+    parser.add_argument(
+        "--mac68k-input-resource-source",
+        action="append",
+        default=[],
+        metavar="PATH",
+    )
+    parser.add_argument(
+        "--mac68k-input-resource-fork",
+        action="append",
+        default=[],
+        metavar="PATH",
+    )
     parser.add_argument("--mac68k-resource-fork")
     parser.add_argument("--mac68k-emit-elf")
     parser.add_argument("--mac68k-preferred-size", default="524288")
@@ -172,10 +246,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if options.mac68k_help:
         print(
             "usage: mac68k-clang [classic-Mac options] [clang options] input...\n\n"
-            f"Compiles for {TARGET_TRIPLE}. Links produce a verified MacBinary APPL.\n"
+            "The normal Clang command line is accepted. Links produce a verified "
+            "classic Mac application container.\n"
             "Classic-Mac options:\n"
             "  --mac68k-name NAME\n"
             "  --mac68k-creator FOURCC\n"
+            "  --mac68k-sdk-root PATH\n"
+            "  --mac68k-format "
+            "{macbinary,macbinary2,applesingle,binhex,resource-fork}\n"
+            "  --mac68k-input-resource-source PATH (repeatable)\n"
+            "  --mac68k-input-resource-fork PATH (repeatable)\n"
             "  --mac68k-resource-fork PATH\n"
             "  --mac68k-emit-elf PATH\n"
             "  --mac68k-preferred-size BYTES\n"
@@ -188,6 +268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     script = pathlib.Path(__file__)
     runtime = _runtime_dir(script)
+    sdk = _sdk_root(options.mac68k_sdk_root)
     clang = _tool("clang", runtime)
 
     common = [
@@ -207,11 +288,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "-fno-unwind-tables",
         "-fno-exceptions",
         "-nostdlibinc",
-        "-isystem",
-        str(runtime / "include"),
     ]
+    if sdk is not None:
+        common.extend(("-isystem", str(sdk / "include")))
+    common.extend(("-isystem", str(runtime / "include")))
 
     if _is_compile_only(user_args):
+        if options.mac68k_input_resource_source:
+            raise DriverError(
+                "--mac68k-input-resource-source is a final-link option"
+            )
         _run([*common, *user_args], echo=options.mac68k_print_commands)
         return 0
 
@@ -221,23 +307,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="mac68k-clang-") as temporary:
         temporary_path = pathlib.Path(temporary)
         elf_path = temporary_path / "application.elf"
-        cxxabi_object = temporary_path / "cxxabi.o"
-        _run(
-            [
-                *common,
-                "-std=c11",
-                "-c",
-                str(runtime / "cxxabi.c"),
-                "-o",
-                str(cxxabi_object),
-            ],
-            echo=options.mac68k_print_commands,
-        )
-        # The classic triple has no native linker toolchain yet: asking Clang
-        # to link falls back to host GCC. Compile sources with Clang, then use
-        # the companion LLD directly, retaining input/archive/link-option order.
-        compiler_args, inputs = _link_inputs(user_args)
         runtime_objects = []
+        for source in ("cxxabi.c", "softfloat.c", "softdouble.c"):
+            object_path = temporary_path / (source + ".o")
+            _run([*common, "-std=c11", "-c", str(runtime / source),
+                  "-o", str(object_path)], echo=options.mac68k_print_commands)
+            runtime_objects.append(str(object_path))
+        if sdk is not None:
+            object_path = temporary_path / "mac68k-sdk-toolbox.o"
+            _run([*common, "-c", str(sdk / "runtime" / "toolbox_stubs.s"),
+                  "-o", str(object_path)], echo=options.mac68k_print_commands)
+            runtime_objects.append(str(object_path))
+        # Link the staging ELF directly, retaining input/archive/link-option order.
+        compiler_args, inputs = _link_inputs(user_args)
         for index, source in enumerate((runtime / "crt0.s", runtime / "runtime.s")):
             object_path = temporary_path / f"runtime-{index}.o"
             _run(
@@ -264,7 +346,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _run(
             [linker, "-m", "m68kelf", "--emit-relocs", "--gc-sections",
              "-T", str(runtime / "mac68k.ld"), "-o", str(elf_path),
-             *runtime_objects, str(cxxabi_object), *linked_inputs],
+             *runtime_objects, *linked_inputs],
             echo=options.mac68k_print_commands,
         )
 
@@ -273,12 +355,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             elf_copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(elf_path, elf_copy)
 
+        compiled_source_fork: pathlib.Path | None = None
+        if options.mac68k_input_resource_source:
+            compiled_source_fork = temporary_path / "source-resources.rsrc"
+            _run(
+                [
+                    sys.executable,
+                    str(runtime / "mac68k_rez.py"),
+                    "compile",
+                    *options.mac68k_input_resource_source,
+                    "-o",
+                    str(compiled_source_fork),
+                ],
+                echo=options.mac68k_print_commands,
+            )
+
         pack_command = [
             sys.executable,
             str(runtime / "llvm_mac68k_pack.py"),
             str(elf_path),
             "-o",
             str(output),
+            "--format",
+            options.mac68k_format,
             "--name",
             options.mac68k_name or output.stem,
             "--creator",
@@ -290,6 +389,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--size-flags",
             options.mac68k_size_flags,
         ]
+        for resource_fork in options.mac68k_input_resource_fork:
+            pack_command.extend(("--input-resource-fork", resource_fork))
+        if compiled_source_fork is not None:
+            pack_command.extend(
+                ("--input-resource-fork", str(compiled_source_fork))
+            )
         if options.mac68k_resource_fork:
             pack_command.extend(("--resource-fork", options.mac68k_resource_fork))
         _run(pack_command, echo=options.mac68k_print_commands)

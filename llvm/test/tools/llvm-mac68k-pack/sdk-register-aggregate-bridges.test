@@ -1,0 +1,1 @@
+# RUN: %python %S/../../../utils/mac68k/tests/test_sdk_register_aggregate_bridges.py
