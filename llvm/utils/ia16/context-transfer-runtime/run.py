@@ -5,6 +5,16 @@ p = argparse.ArgumentParser()
 p.add_argument('--build', type=pathlib.Path, required=True)
 p.add_argument('--out', type=pathlib.Path, required=True)
 p.add_argument('--negative-control', action='store_true')
+p.add_argument('--optimization', choices=['O0', 'O2', 'Oz'])
+p.add_argument('--memory-model', choices=['tiny', 'small'])
+p.add_argument('--input-mode', type=int, choices=range(3))
+def word(value):
+    result = int(value, 0)
+    if not 0 <= result <= 0xffff:
+        raise argparse.ArgumentTypeError('expected a 16-bit unsigned value')
+    return result
+p.add_argument('--flags', type=word)
+p.add_argument('--stack-pointer', type=word, default=0xe000)
 a = p.parse_args()
 root = pathlib.Path(__file__).resolve().parent
 b = a.build.resolve()
@@ -19,11 +29,11 @@ def digest(p):
 inputs = [root / n for n in ['boot.asm', 'start.S', 'runtime.ld', 'context.c', 'run.py']] + [b / 'bin' / n for n in ['clang', 'ld.lld', 'llvm-nm']]
 hashes = {str(p): digest(p) for p in inputs}
 results = []
-expected = dict(eax=4369, ebx=8738, ecx=13107, edx=17476, esi=21845, edi=26214, ebp=30583, ds=17767, es=22136, ss=12288, esp=57344, cs=8192, eip=256)
-for opt in ['Oz'] if a.negative_control else ['O0', 'O2', 'Oz']:
-    for model in ['small'] if a.negative_control else ['tiny', 'small']:
-        for mode in range(1) if a.negative_control else range(3):
-            for flags in [3141] if a.negative_control else [3141, 3653]:
+expected = dict(eax=4369, ebx=8738, ecx=13107, edx=17476, esi=21845, edi=26214, ebp=30583, ds=17767, es=22136, ss=12288, esp=a.stack_pointer, cs=8192, eip=256)
+for opt in [a.optimization] if a.optimization else (['Oz'] if a.negative_control else ['O0', 'O2', 'Oz']):
+    for model in [a.memory_model] if a.memory_model else (['small'] if a.negative_control else ['tiny', 'small']):
+        for mode in [a.input_mode] if a.input_mode is not None else (range(1) if a.negative_control else range(3)):
+            for flags in [a.flags] if a.flags is not None else ([3141] if a.negative_control else [3141, 3653]):
                 lane = out / f'{opt}-{model}-{mode}-{flags:04x}'
                 lane.mkdir()
                 commands = []
@@ -35,7 +45,7 @@ for opt in ['Oz'] if a.negative_control else ['O0', 'O2', 'Oz']:
                 try:
                     common = [str(b / 'bin/clang'), '--target=ia16-none-elf', '-march=8086', '-mmemory-model=' + model, '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-' + opt]
                     run(common + ['-c', str(root / 'start.S'), '-o', str(lane / 'start.o')])
-                    run(common + ['-std=gnu23', f'-DTEST_MODE={mode}', f'-DNEGATIVE={int(a.negative_control)}', f'-DTEST_FLAGS={flags}', '-c', str(root / 'context.c'), '-o', str(lane / 'context.o')])
+                    run(common + ['-std=gnu23', f'-DTEST_MODE={mode}', f'-DNEGATIVE={int(a.negative_control)}', f'-DTEST_FLAGS={flags}', f'-DTEST_SP={a.stack_pointer}', '-c', str(root / 'context.c'), '-o', str(lane / 'context.o')])
                     link = [str(b / 'bin/ld.lld'), '-m', 'elf_ia16', '-T', str(root / 'runtime.ld'), str(lane / 'start.o'), str(lane / 'context.o')]
                     run(link + ['-o', str(lane / 'program.elf')])
                     run(link + ['--oformat=binary', '-o', str(lane / 'program.bin')])
@@ -67,8 +77,8 @@ for opt in ['Oz'] if a.negative_control else ['O0', 'O2', 'Oz']:
                     got = json.loads(dump.read_text())
                     want = dict(expected, evaluations=int(mode != 0))
                     errors = {k: {'want': v, 'got': got.get(k)} for k, v in want.items() if got.get(k) != v}
-                    if got['eflags'] & 4055 != flags | 2:
-                        errors['eflags'] = {'want': flags | 2, 'got': got['eflags'] & 4055}
+                    if got['eflags'] & 4055 != (flags & 0xfd5) | 2:
+                        errors['eflags'] = {'want': (flags & 0xfd5) | 2, 'got': got['eflags'] & 4055}
                     if a.negative_control:
                         assert errors == {'eax': {'want': 4369, 'got': 4368}}, errors
                     else:
