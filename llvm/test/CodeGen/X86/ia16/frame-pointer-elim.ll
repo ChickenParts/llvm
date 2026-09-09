@@ -114,3 +114,51 @@ define i16 @spill_required() nounwind {
   %result = add i16 %abcd, %efgh
   ret i16 %result
 }
+
+; Callee-saved PUSH/POP slots are added after the frame-pointer decision. They
+; must not turn a frameless function into a framed one after BP's slot has
+; already been omitted, or the resulting negative allocation discards the SI
+; save and the next CALL overwrites it.
+declare x86_watcallcc i16 @query_register()
+define x86_watcallcc i16 @save_across_call(ptr %out) nounwind {
+; OMIT-LABEL: save_across_call:
+; OMIT-NOT: %bp
+; OMIT: pushw %si
+; OMIT-NEXT: movw %ax, %si
+; OMIT-NEXT: callw query_register
+; OMIT: popw %si
+; OMIT-NEXT: retw
+;
+; KEEP-LABEL: save_across_call:
+; KEEP: pushw %bp
+; KEEP-NEXT: movw %sp, %bp
+; KEEP-NEXT: pushw %si
+; KEEP-NEXT: movw %ax, %si
+; KEEP-NEXT: callw query_register
+; KEEP: popw %si
+; KEEP-NEXT: popw %bp
+; KEEP-NEXT: retw
+  %r = call x86_watcallcc i16 @query_register()
+  store i16 %r, ptr %out
+  ret i16 0
+}
+
+define void @leaf_save_only() nounwind {
+; OMIT-LABEL: leaf_save_only:
+; OMIT-NOT: %bp
+; OMIT: pushw %si
+; OMIT-NEXT: #APP
+; OMIT: popw %si
+; OMIT-NEXT: retw
+;
+; KEEP-LABEL: leaf_save_only:
+; KEEP: pushw %bp
+; KEEP-NEXT: movw %sp, %bp
+; KEEP-NEXT: pushw %si
+; KEEP-NEXT: #APP
+; KEEP: popw %si
+; KEEP-NEXT: popw %bp
+; KEEP-NEXT: retw
+  call void asm sideeffect "", "~{si}"()
+  ret void
+}
