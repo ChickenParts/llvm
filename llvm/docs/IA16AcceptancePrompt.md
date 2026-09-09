@@ -1,14 +1,13 @@
 # IA-16 acceptance handoff prompt
 
 Use this prompt in a fresh session on the machine that has the checkout,
-foreign toolchains, emulators, and hardware access. Replace `EXPECTED_SHA` with
-the immutable candidate SHA supplied by the development session.
+foreign toolchains, and required emulators. Physical hardware is optional.
+Replace `CANDIDATE_BRANCH` and `EXPECTED_SHA` with the immutable candidate
+supplied by the development session.
 
 ---
 
-Test `ChickenParts/llvm` branch `CANDIDATE_BRANCH` at exactly
-`EXPECTED_SHA`. Replace both placeholders with the branch and immutable commit
-supplied by the development session.
+Test `ChickenParts/llvm` branch `CANDIDATE_BRANCH` at exactly `EXPECTED_SHA`.
 
 This is an acceptance run, not a development run:
 
@@ -17,7 +16,8 @@ This is an acceptance run, not a development run:
 - Stop as `INVALID RUN` if the branch does not resolve to `EXPECTED_SHA`, the
   checkout is dirty, or artifacts cannot be tied to that SHA.
 - Preserve commands, logs, tool versions, linker maps, object dumps, emulator
-  captures, generated binaries, and SHA-256 hashes.
+  captures, generated binaries, firmware and configuration hashes, and SHA-256
+  hashes.
 - Do not fix failures during acceptance. Minimize and report them for the next
   development tranche.
 - Treat earlier validation claims as superseded. Only results produced from
@@ -47,9 +47,29 @@ test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 test -z "$(git status --porcelain=v1)"
 ```
 
+Configure all seven mandatory external hooks before the strict release run:
+
+```text
+IA16_WATCOM_TEST_CMD
+IA16_JWLINK_TEST_CMD
+IA16_MASM_TEST_CMD
+IA16_GNU_BINUTILS_TEST_CMD
+IA16_DOSBOX_TEST_CMD
+IA16_QEMU_TEST_CMD
+IA16_86BOX_TEST_CMD
+```
+
+`IA16_REAL_HW_TEST_CMD` is optional supplemental evidence. An unset physical
+hardware hook is non-blocking. Once configured, however, its result is
+authoritative: a failure rejects the candidate.
+
+Each hook must return zero only when its complete assigned matrix passes and
+must copy evidence into `$IA16_ACCEPTANCE_REPORT_DIR`. Never replace a missing
+hook with a fake passing command.
+
 Run the canonical combined release suite from a cold build directory. This runs
-the assertions-enabled baseline harness and the complete 1,800-cell compiler
-matrix against the same pinned checkout:
+the assertions-enabled baseline harness, all mandatory external hooks, and the
+complete 1,800-cell compiler matrix against the same pinned checkout:
 
 ```sh
 rm -rf "$PWD/build-ia16-acceptance"
@@ -60,17 +80,16 @@ python3 llvm/utils/ia16/run-release-acceptance.py \
   --configure \
   --build-type Release \
   --broad \
-  --external \
+  --require-external \
   --expected-branch "$BRANCH" \
   --expected-head "$EXPECTED_SHA"
 ```
 
 `Release` still enables LLVM assertions through the baseline harness and is
 preferred on space-constrained hosts. The harness builds LLVM's canonical lit
-dependency set without `UnitTests`, then builds Clang and `ld.lld`; the unrelated
-GCC 16 ObjectTests compile failure must therefore not block acceptance.
+dependency set without `UnitTests`, then builds Clang and `ld.lld`.
 `--skip-configure` and `--skip-build` may be used only when the corresponding
-cache and every required tool already exist.
+cache and every required tool already exist and are verified by the harness.
 
 The compiler matrix must report all 1,800 cells passing and emit schema-3
 evidence. Each cell retains and hashes its object, compiler log, disassembly,
@@ -87,49 +106,27 @@ longer reproduce:
 2. `byte-scheduler-pressure.ll` must not hit a pressure-set overflow/underflow.
 3. Near/far `RET16`, `RETI16`, `LRET16`, and `LRETI16` must pass the machine
    verifier with return-register operands.
-4. `ia16-cpu-floor-matrix.s`, `ia16-cpu-floor-386.s`, and
-   `ia16-cpu-floor-486.s` must enforce the 8086, 80186, 80286, 80386, and 80486
-   ceilings, while the Pentium probe must continue to reject every operation
+4. The assembler CPU-floor tests must enforce 8086, 80186, 80286, 80386, and
+   80486 ceilings, while the Pentium boundary continues to reject operations
    above the highest modeled processor.
-5. The two former expectation-only failures must pass without requiring one
-   optimizer-specific instruction sequence.
-6. The IA-16 64-bit division and modulo builtins must preserve callee-saved
-   registers and pass adversarial two's-complement cases with `0xffff` middle
-   limbs.
-
-External hooks:
-
-```text
-IA16_WATCOM_TEST_CMD
-IA16_JWLINK_TEST_CMD
-IA16_MASM_TEST_CMD
-IA16_GNU_BINUTILS_TEST_CMD
-IA16_DOSBOX_TEST_CMD
-IA16_QEMU_TEST_CMD
-IA16_86BOX_TEST_CMD
-IA16_REAL_HW_TEST_CMD
-```
-
-Each hook must return zero only when its complete assigned matrix passes and
-must copy evidence into `$IA16_ACCEPTANCE_REPORT_DIR`. The combined command above
-runs every configured hook. Use `--require-external` instead of `--external`
-only when all eight hooks are genuinely configured. Unset hooks must remain
-`UNAVAILABLE`; never replace one with a fake passing command.
+5. Near/far function pointers and AS4 huge pointers must preserve their full
+   segmented representations through optimization, object emission, linking,
+   and execution.
+6. IA-16 32-bit and 64-bit arithmetic helpers must preserve callee-saved
+   registers and pass adversarial two's-complement vectors.
+7. Direct far calls must retain the ordered GNU segmented-ELF relocation chain,
+   and indirect packed 16:16 calls must remain architectural `m16:16` calls.
 
 Follow `IA16AcceptanceTesting.md`, `IA16InteroperabilityTesting.md`, and
-`IA16HugePointerSemantics.md`. Re-run the full acceptance root-cause probes:
+`IA16HugePointerSemantics.md`. Re-run the complete root-cause probes for OMF
+record limits, genuine four-byte relocations, typed AS4 operations, byte-register
+optimization paths, GNU IA-16 ELF consumption, CPU floors, independent OMF
+consumers, and executable compiler-rt arithmetic.
 
-1. OMF communal/LIDATA overflow handling and full toolchain compilation.
-2. Genuine four-byte ELF and OMF relocations without narrowing.
-3. Arbitrary typed AS4 huge-pointer operations, not only memory loops.
-4. Byte-register MachineCSE and register-allocation paths.
-5. GNU IA-16 ELF identity and foreign `ia16-elf-ld` consumption.
-6. 8086, 80186, 80286, 80386, and 80486 assembler CPU floors.
-7. Watcom, JWlink, and MASM-family OMF consumers now that Clang can reach
-   object emission.
-8. Signed and unsigned 32- and 64-bit compiler-rt arithmetic helpers under an
-   emulator with deterministic quotient, remainder, shift, and multiplication
-   vectors.
+For 86Box, retain the exact machine profile, 86Box version, ROM and BIOS hashes,
+storage image before/after hashes, DOS version, command/configuration, textual
+capture, exit status, and deterministic result marker. Describe the result as
+full-system emulation; do not label it physical hardware.
 
 Return the generated archive and checksum, PASS/FAIL/SKIPPED/UNAVAILABLE counts,
 failures grouped by root cause, minimized reproducers, and exactly one verdict:

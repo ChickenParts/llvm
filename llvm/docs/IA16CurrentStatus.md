@@ -1,0 +1,100 @@
+# IA-16 current status
+
+_Last checked against retained GitHub evidence on 2026-09-05._
+
+This is an engineering index, not an acceptance certificate. A workflow's
+success or failure must be read together with its candidate SHA, stage results,
+and preserved logs. A successful build is not a successful release suite.
+
+## Active repair checkpoint
+
+The active continuation is `feature/ia16-dogfood-unblock-60`, based on:
+
+```text
+324d408065c8b15ad5e5ed2b26c6e6a2f10e443f  branch 59
+```
+
+Branch 59 contains the OMF-aware shared object-format switch work, following
+branch 58 at `94cd18326cf77e4cf172c3656c33eea220b4cecd`. The branch-60 repair
+addresses matrix/test invocation and ELF-format contracts, not backend release
+certification. Resolve and record the final branch-60 SHA before validation.
+
+The repair uses `clang -march=CPU` and preserves `llc/llvm-mc -mcpu=CPU`.
+The matrix producer and verifier expect GNU-compatible `elf32-i386` output;
+OMF still requires `omf-i86`. The two affected llc address-space tests use the
+registered `-target-abi=MODEL` option instead of the unrecognized `-mabi`.
+No CPU floor, memory model, negative instruction check, or matrix dimension
+is removed. Test doubles reject incorrect option spellings instead of silently
+accepting them. Passing those tests is only harness-level evidence.
+
+## Recovered branch-57 result: build passed, suites failed
+
+GitHub Actions run **33615454518** tested exactly:
+
+```text
+1ab52aabf83d1c2a98897e2d011c500070868adc
+```
+
+Its artifact, `ia16-branch57-focused-33615454518`, has SHA-256:
+
+```text
+66a4e304e60621d4ec682b7381b089f2c00409c0c49d4bf18ae47ca513d6243d
+```
+
+The assertions-enabled build completed all **4,161** build steps. Acceptance
+tools were found, hashed, and versioned. Harness self-tests and the maximum
+OMF communal regression passed. The segmented-memory property model reported
+zero failures, including **1,000,000 randomized cases**, 147,456 exhaustive
+cases, and 2,000,000 alias cases with seed 6678.
+
+The subsequent lit suites did not pass:
+
+| Suite | Discovered | Passed | Failed | Unsupported |
+| --- | ---: | ---: | ---: | ---: |
+| IA-16 CodeGen | 41 | 28 | 13 | 0 |
+| IA-16 MC/object | 18 | 6 | 10 | 2 |
+| IA-16 Clang | 25 | 9 | 16 | 0 |
+| IA-16 linker/archive | 9 | 1 | 6 | 2 |
+
+These are branch-57 observations, not results for later commits. In particular,
+the recorded failures include all of the following distinct classes:
+
+- Invocation/expectation problems: Clang `-mcpu`, llc `-mabi`, obsolete ELF
+  naming, and REL checks expecting printed explicit addends.
+- Input compatibility: `ld.lld -m elf_ia16` rejects the emitted EM_386 objects.
+- Frontend semantics: explicit far-function address spaces are rejected by
+  Sema; stack-address-space and MMX ABI expectations fail.
+- Backend correctness: `far-ptr-big-struct.ll` hits a CodeGenPrepare assertion;
+  `huge-pointers.ll` fails machine verification; pre-386 instruction and atomic
+  gates require investigation. `186-instructions.ll` observes an immediate
+  multi-bit shift on the 8086 path.
+- Stale diagnostic/assembly expectations also exist. They must be separated
+  from incorrect output with focused reproductions, not by weakening tests.
+
+The result is **FAIL**, with four required suite gates failed. All eight
+external hooks were skipped. There is no accepted 1,800-cell matrix, foreign
+consumer matrix, or runtime verdict in this artifact.
+
+## Runtime policy and release boundary
+
+DOSBox-X, QEMU, and 86Box remain required runtime environments. 86Box is the
+required full-system emulation gate and is an acceptable substitute for a
+mandatory physical-PC smoke test. Record its version, machine configuration,
+firmware and image hashes, exact compiler SHA, and deterministic result.
+Physical hardware is optional; an absent run is non-blocking, but a configured
+physical run that fails remains release-blocking.
+
+The old `diagnostics/ia16-86box-runtime-67` skipped record is not a runtime pass.
+Neither historical chat summaries nor branch names establish validation.
+
+## Next release work
+
+Complete the invocation/format repair, reproduce the remaining frontend,
+backend, MC, and linker failures on the resulting immutable checkpoint, and
+close them without suppressing negative tests. Then rerun focused and broad
+suites, the 1,800-cell schema-3 matrix, arithmetic execution, required foreign
+consumers, and the three required emulators against one candidate. Keep `ia16`
+and repository visibility unchanged until evidence supports integration.
+
+See `IA16RepositoryCleanup.md` for post-acceptance cleanup. Preserve the failed
+run's evidence before expiring or pruning its diagnostic refs and artifacts.

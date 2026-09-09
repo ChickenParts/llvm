@@ -1,6 +1,14 @@
 # LLVM IA-16: First-Class 16-bit x86 Backend
 
-A complete, first-class 16-bit x86 (IA-16) backend for LLVM/Clang/LLD targeting 8086 through 80286, NEC V20/V30, and segmented memory models. This is **not** `.code16gcc` compatibility mode — it's a true 16-bit C ABI with 16-bit `int`, 16-bit pointers, segmented memory, and turnkey output formats.
+An in-progress, first-class 16-bit x86 (IA-16) backend for LLVM, Clang,
+and LLD. It targets the 8086 family and later real-mode x86 CPU floors with a
+true 16-bit C ABI, segmented memory, and DOS/firmware-oriented output formats.
+This is **not** `.code16gcc` compatibility mode.
+
+The implementation is substantial but is not yet represented here as a
+release-certified toolchain. See `llvm/docs/IA16CurrentStatus.md` and
+`llvm/docs/IA16ReleaseAcceptance.md` for the exact-candidate evidence required
+before release.
 
 ## Quick Start
 
@@ -35,13 +43,21 @@ build/bin/ld.lld -m elf_ia16 crt0.o hello.o -o hello.exe --oformat mz
 ## Supported Targets
 
 ### CPU Targets
-| CPU | Flag | Features |
-|-----|------|----------|
-| Intel 8086 | `-mcpu=8086` | Baseline — no 186+ instructions |
-| Intel 80186 | `-mcpu=80186` | PUSH imm, ENTER/LEAVE, PUSHA/POPA, 3-op IMUL |
-| Intel 80286 | `-mcpu=80286` | Protected mode instructions |
-| NEC V20 | `-mcpu=v20` | 186 instructions + bit manipulation |
-| NEC V30 | `-mcpu=v30` | 186 instructions + bit manipulation |
+| CPU | Flag | Status |
+|-----|------|--------|
+| Intel 8086 | `-mcpu=8086` | Baseline; no 186+ instructions |
+| Intel 80186 | `-mcpu=80186` | 186 instruction floor |
+| Intel 80286 | `-mcpu=80286` | 286 instruction floor |
+| NEC V20 | `-mcpu=v20` | NEC/186-compatible floor |
+| NEC V30 | `-mcpu=v30` | NEC/186-compatible floor |
+| Intel 80386 | `-mcpu=i386` | 386 instruction floor in 16-bit mode |
+| Intel 80486 | `-mcpu=i486` | Highest CPU in the canonical release matrix |
+| Intel Pentium | `-mcpu=pentium` | Recognized diagnostic/frontend boundary |
+| Intel Pentium MMX | `-mcpu=pentium-mmx` | Recognized diagnostic/frontend boundary |
+
+The canonical release matrix currently ends at 80486. Recognition of a later
+CPU name is not by itself a claim that every later feature has completed release
+acceptance.
 
 ### Output Triples
 | Triple | Description |
@@ -59,7 +75,7 @@ build/bin/ld.lld -m elf_ia16 crt0.o hello.o -o hello.exe --oformat mz
 | BIOS ROM | `--oformat rom` | Option ROM with 55AA header + checksum |
 | Flat binary | `--oformat binary` | Raw binary (.COM at base 0x100) |
 | OMF .obj | `--oformat omf` | Watcom/Microsoft/Borland object file |
-| ELF | (default) | Standard ELF with EM_IA16 |
+| ELF | (default) | GNU-compatible ELF32 identity (`EM_386`) with IA-16 segmented `R_386_*` extensions |
 
 ### Object Format Support (llvm-objdump / llvm-readobj)
 All formats can be read for disassembly and inspection: ELF, OMF .obj, OMF .lib archives, MZ EXE, NE, ELKS a.out.
@@ -186,9 +202,9 @@ done
 build/bin/ld.lld -m elf_ia16 -T boot.ld crt0-boot.o main.o -o boot.bin --oformat binary
 qemu-system-i386 -drive file=boot.bin,format=raw,if=floppy -nographic -serial mon:stdio
 
-# DOS test (DOSBox)
+# DOS test (DOSBox-X)
 build/bin/ld.lld -m elf_ia16 crt0-dos.o main.o -o hello.exe --oformat mz
-dosbox hello.exe -exit
+dosbox-x -c "hello.exe" -c exit
 ```
 
 ## Project Structure
@@ -205,12 +221,15 @@ compiler-rt/lib/builtins/ia16/ # Assembly builtins (32-bit and 64-bit)
 ia16-tests/                   # CRT0 files, end-to-end tests, hello world
 ```
 
-## End-to-End Proof
+## Acceptance status
 
-The toolchain has been verified end-to-end:
-- C source compiled by Clang
-- Assembled by LLVM MC
-- Linked by LLD to a 512-byte boot sector
-- Booted in QEMU, printing "OK" over serial port
+The repository contains end-to-end Clang, MC, LLD, boot, DOS, object-format,
+and emulator probes. Those probes are engineering evidence, not a standing
+release certificate: acceptance is tied to one immutable commit and a retained
+archive containing the assertions build, focused and broad suites, complete
+1,800-cell matrix, independent foreign-tool consumers, and DOSBox-X, QEMU, and
+86Box runtime captures.
 
-All using pure 8086 instructions — zero 32-bit or 186+ instructions in the output.
+86Box is the required full-system release gate. Physical hardware is optional
+supplemental evidence; a passing 86Box run must be described as full-system
+emulation, not as a physical-hardware pass.
