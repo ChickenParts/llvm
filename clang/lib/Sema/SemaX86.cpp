@@ -18,6 +18,7 @@
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/APSInt.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 #include "llvm/TargetParser/Triple.h"
 #include <bitset>
 
@@ -549,7 +550,22 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         TI.getTargetOpts().IA16MemoryModel != "small")
       return Diag(TheCall->getBeginLoc(),
                   diag::err_ia16_context_transfer_model);
-    if (TI.getTargetOpts().CPU != "8086")
+
+    // The driver normally supplies an explicit CPU, but cc1 permits the
+    // option to be omitted. IA-16TargetInfo treats that omission as the 8086
+    // baseline, so compare the effective CPU rather than the raw option.
+    StringRef EffectiveCPU = TI.getTargetOpts().CPU;
+    if (const auto *FD = SemaRef.getCurFunctionDecl()) {
+      // A function target attribute can replace the translation unit CPU.
+      // Mirror ASTContext::getFunctionFeatureMap's selection here so a
+      // context transfer is never accepted under a later per-function CPU.
+      if (const auto *TA = FD->getAttr<TargetAttr>()) {
+        ParsedTargetAttr ParsedAttr = TI.parseTargetAttr(TA->getFeaturesStr());
+        if (!ParsedAttr.CPU.empty() && TI.isValidCPUName(ParsedAttr.CPU))
+          EffectiveCPU = ParsedAttr.CPU;
+      }
+    }
+    if (llvm::X86::canonicalizeIA16CPUName(EffectiveCPU) != "8086")
       return Diag(TheCall->getBeginLoc(), diag::err_ia16_context_transfer_cpu);
   }
 
