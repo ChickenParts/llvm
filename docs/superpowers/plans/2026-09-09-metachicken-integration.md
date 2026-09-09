@@ -14,7 +14,9 @@ ia16, integration/chickenos-m68k, and ChickenPXE repairs. Preserve other worktre
 - [x] Fetch and merge upstream main; retain target functionality across API changes.
 - [x] Build affected compiler/linker targets and run focused regression suites.
 - [x] Independently review integration, record exact tests and remaining limitations.
-- [ ] Push metachicken, set GitHub default branch, and update local checkout/tracking.
+- [x] Push metachicken and update the original local checkout/tracking.
+- [ ] Set GitHub default branch: blocked by the local GitHub policy wrapper;
+      account-owner terminal confirmation is required.
 
 No release-acceptance claim is implied by consolidation. Issue #26 requires broader
 IA16 execution and external-consumer evidence than compiler regression tests.
@@ -166,3 +168,15 @@ preserved. No pull request was opened.
 The full LLVM suite, IA16 1,800-cell matrix, external consumers and emulator
 acceptance were not run. The 34 baseline IA16 failures above remain visible;
 this consolidation does not close issue #26 or certify a release.
+
+## Publication
+
+`metachicken` was pushed successfully, and the original checkout is on it,
+tracking `github/metachicken`, with a clean working tree. Its local remote HEAD
+also points to metachicken. GitHub still reports `main` as the default branch.
+
+The local `/home/blanham/.local/bin/gh` policy wrapper blocked
+`gh repo edit ChickenParts/llvm --default-branch metachicken`, reporting that
+approval requires the account owner to run the command in their own terminal.
+The wrapper was not bypassed. That command is the only remaining publication
+step; all branch integration and push work is complete.
