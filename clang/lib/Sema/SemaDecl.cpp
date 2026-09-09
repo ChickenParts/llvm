@@ -18386,7 +18386,6 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
           RD->addAttr(PackedAttr::CreateImplicit(Context));
         AddAlignmentAttributesForRecord(RD);
         AddMsStructLayoutForRecord(RD);
-        AddScalarStorageOrderAttrForRecord(RD);
       }
     }
     New->setLexicalDeclContext(CurContext);
@@ -19125,7 +19124,6 @@ CreateNewDecl:
         RD->addAttr(PackedAttr::CreateImplicit(Context));
       AddAlignmentAttributesForRecord(RD);
       AddMsStructLayoutForRecord(RD);
-      AddScalarStorageOrderAttrForRecord(RD);
     }
   }
 

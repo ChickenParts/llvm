@@ -26,12 +26,6 @@ enum PragmaMSStructKind {
   PMSST_ON   // #pragms ms_struct on
 };
 
-enum PragmaScalarStorageOrderKind {
-  PSSO_BigEndian,
-  PSSO_LittleEndian,
-  PSSO_Default
-};
-
 enum PragmaFloatControlKind {
   PFC_Unknown,
   PFC_Precise,   // #pragma float_control(precise, [,on])
