@@ -72,7 +72,7 @@ class MemoryCatalogTests(unittest.TestCase):
             self.assertIn(signature, self.header)
             bridge = routine["bridge"]
             for word in bridge.get("trap_words", []):
-                self.assertIn(f".word {word}", self.header)
+                self.assertIn(f".short {word}", self.header)
             if bridge["kind"] == "low-memory-read":
                 self.assertIn(f"0x{bridge['address']:04X}u", self.header)
 

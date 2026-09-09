@@ -315,7 +315,7 @@ def _bridge_routine(
         lines.extend(_reserve_stack_result(result))
         for offset, info in zip(offsets, parameter_infos):
             lines.extend(_stack_push(offset, info))
-        lines.extend(f"        .word   {word}" for word in inline_words)
+        lines.extend(f"        .short   {word}" for word in inline_words)
         if is_aggregate_result:
             lines.extend(_collect_stack_aggregate_result(result))
         elif result.kind != "void":
@@ -376,7 +376,7 @@ def _bridge_routine(
                 lines += _base._extend_integer_result(register, info)
             else:
                 lines.append(f"        move.l  {offset}(%a6),%{register}")
-        lines.extend(f"        .word   {word}" for word in inline_words)
+        lines.extend(f"        .short   {word}" for word in inline_words)
         if is_aggregate_result:
             register = abi.get("return_register")
             if not isinstance(register, str) or not re.fullmatch(

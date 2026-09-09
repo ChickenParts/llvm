@@ -213,7 +213,7 @@ static __inline__ __attribute__((__always_inline__))
 THz GetZone(void) {
   register uintptr_t mac68k_reg_a0 __asm__("a0");
   __asm__ volatile(
-      ".word 0xA11A"
+      ".short 0xA11A"
       : "=a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -232,7 +232,7 @@ static __inline__ __attribute__((__always_inline__))
 void SetZone(THz zone) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)zone;
   __asm__ volatile(
-      ".word 0xA01B"
+      ".short 0xA01B"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -251,7 +251,7 @@ Ptr NewPtr(Size byteCount) {
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)byteCount;
   register uintptr_t mac68k_reg_a0 __asm__("a0");
   __asm__ volatile(
-      ".word 0xA11E"
+      ".short 0xA11E"
       : "+d"(mac68k_reg_d0), "=a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -271,7 +271,7 @@ Ptr NewPtrClear(Size byteCount) {
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)byteCount;
   register uintptr_t mac68k_reg_a0 __asm__("a0");
   __asm__ volatile(
-      ".word 0xA31E"
+      ".short 0xA31E"
       : "+d"(mac68k_reg_d0), "=a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -290,7 +290,7 @@ static __inline__ __attribute__((__always_inline__))
 void DisposePtr(Ptr pointer) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)pointer;
   __asm__ volatile(
-      ".word 0xA01F"
+      ".short 0xA01F"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -309,7 +309,7 @@ void SetPtrSize(Ptr pointer, Size newSize) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)pointer;
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)newSize;
   __asm__ volatile(
-      ".word 0xA020"
+      ".short 0xA020"
       : "+a"(mac68k_reg_a0), "+d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -328,7 +328,7 @@ Size GetPtrSize(Ptr pointer) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)pointer;
   register uint32_t mac68k_reg_d0 __asm__("d0");
   __asm__ volatile(
-      ".word 0xA021"
+      ".short 0xA021"
       : "+a"(mac68k_reg_a0), "=d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -348,7 +348,7 @@ Handle NewHandle(Size byteCount) {
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)byteCount;
   register uintptr_t mac68k_reg_a0 __asm__("a0");
   __asm__ volatile(
-      ".word 0xA122"
+      ".short 0xA122"
       : "+d"(mac68k_reg_d0), "=a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -368,7 +368,7 @@ Handle NewHandleClear(Size byteCount) {
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)byteCount;
   register uintptr_t mac68k_reg_a0 __asm__("a0");
   __asm__ volatile(
-      ".word 0xA322"
+      ".short 0xA322"
       : "+d"(mac68k_reg_d0), "=a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -387,7 +387,7 @@ static __inline__ __attribute__((__always_inline__))
 Handle NewEmptyHandle(void) {
   register uintptr_t mac68k_reg_a0 __asm__("a0");
   __asm__ volatile(
-      ".word 0xA166"
+      ".short 0xA166"
       : "=a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -406,7 +406,7 @@ static __inline__ __attribute__((__always_inline__))
 void DisposeHandle(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   __asm__ volatile(
-      ".word 0xA023"
+      ".short 0xA023"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -425,7 +425,7 @@ void SetHandleSize(Handle handle, Size newSize) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)newSize;
   __asm__ volatile(
-      ".word 0xA024"
+      ".short 0xA024"
       : "+a"(mac68k_reg_a0), "+d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -444,7 +444,7 @@ Size GetHandleSize(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   register uint32_t mac68k_reg_d0 __asm__("d0");
   __asm__ volatile(
-      ".word 0xA025"
+      ".short 0xA025"
       : "+a"(mac68k_reg_a0), "=d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a1");
@@ -463,7 +463,7 @@ static __inline__ __attribute__((__always_inline__))
 void HLock(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   __asm__ volatile(
-      ".word 0xA029"
+      ".short 0xA029"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -481,7 +481,7 @@ static __inline__ __attribute__((__always_inline__))
 void HUnlock(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   __asm__ volatile(
-      ".word 0xA02A"
+      ".short 0xA02A"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -499,7 +499,7 @@ static __inline__ __attribute__((__always_inline__))
 void HPurge(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   __asm__ volatile(
-      ".word 0xA049"
+      ".short 0xA049"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -517,7 +517,7 @@ static __inline__ __attribute__((__always_inline__))
 void HNoPurge(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   __asm__ volatile(
-      ".word 0xA04A"
+      ".short 0xA04A"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -535,7 +535,7 @@ static __inline__ __attribute__((__always_inline__))
 void MoveHHi(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   __asm__ volatile(
-      ".word 0xA064"
+      ".short 0xA064"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -553,7 +553,7 @@ static __inline__ __attribute__((__always_inline__))
 THz HandleZone(Handle handle) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)handle;
   __asm__ volatile(
-      ".word 0xA126"
+      ".short 0xA126"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -572,7 +572,7 @@ static __inline__ __attribute__((__always_inline__))
 Handle RecoverHandle(Ptr pointer) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)pointer;
   __asm__ volatile(
-      ".word 0xA128"
+      ".short 0xA128"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -591,7 +591,7 @@ static __inline__ __attribute__((__always_inline__))
 THz PtrZone(Ptr pointer) {
   register uintptr_t mac68k_reg_a0 __asm__("a0") = (uintptr_t)pointer;
   __asm__ volatile(
-      ".word 0xA148"
+      ".short 0xA148"
       : "+a"(mac68k_reg_a0)
       :
       : "cc", "memory", "d0", "d1", "d2", "a1");
@@ -610,7 +610,7 @@ static __inline__ __attribute__((__always_inline__))
 SInt32 MaxBlock(void) {
   register uint32_t mac68k_reg_d0 __asm__("d0");
   __asm__ volatile(
-      ".word 0xA061"
+      ".short 0xA061"
       : "=d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a0", "a1");
@@ -629,7 +629,7 @@ static __inline__ __attribute__((__always_inline__))
 SInt32 StackSpace(void) {
   register uint32_t mac68k_reg_d0 __asm__("d0");
   __asm__ volatile(
-      ".word 0xA065"
+      ".short 0xA065"
       : "=d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a0", "a1");
@@ -648,7 +648,7 @@ static __inline__ __attribute__((__always_inline__))
 Size CompactMem(Size neededBytes) {
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)neededBytes;
   __asm__ volatile(
-      ".word 0xA04C"
+      ".short 0xA04C"
       : "+d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a0", "a1");
@@ -667,7 +667,7 @@ static __inline__ __attribute__((__always_inline__))
 void PurgeMem(Size neededBytes) {
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)neededBytes;
   __asm__ volatile(
-      ".word 0xA04D"
+      ".short 0xA04D"
       : "+d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a0", "a1");
@@ -685,7 +685,7 @@ static __inline__ __attribute__((__always_inline__))
 SInt32 FreeMem(void) {
   register uint32_t mac68k_reg_d0 __asm__("d0");
   __asm__ volatile(
-      ".word 0xA01C"
+      ".short 0xA01C"
       : "=d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a0", "a1");
@@ -704,7 +704,7 @@ static __inline__ __attribute__((__always_inline__))
 void ReserveMem(Size neededBytes) {
   register uint32_t mac68k_reg_d0 __asm__("d0") = (uint32_t)neededBytes;
   __asm__ volatile(
-      ".word 0xA040"
+      ".short 0xA040"
       : "+d"(mac68k_reg_d0)
       :
       : "cc", "memory", "d1", "d2", "a0", "a1");
@@ -721,7 +721,7 @@ void ReserveMem(Size neededBytes) {
 static __inline__ __attribute__((__always_inline__))
 void InitApplZone(void) {
   __asm__ volatile(
-      ".word 0xA02C"
+      ".short 0xA02C"
       :
       :
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");

@@ -1,4 +1,5 @@
-// REQUIRES: clang
+// REQUIRES: clang, m68k-registered-target
+// RUN: %python %S/../../../utils/mac68k/tests/test_trap_directives.py
 // RUN: %python %S/../../../utils/mac68k/mac68k_api.py \
 // RUN:   --root %S/../../../utils/mac68k check
 // RUN: %python %S/../../../utils/mac68k/tests/test_api.py

@@ -226,7 +226,7 @@ class AggregateBridgeTests(unittest.TestCase):
         point = _assembly_body(text, "ReturnPoint")
         point_expected = [
             "subq.l  #4,%sp",
-            ".word   0xA8AD",
+            ".short   0xA8AD",
             "move.l  8(%a6),%a0",
             "move.l  (%sp)+,%d1",
             "move.l  %d1,(%a0)",
@@ -243,7 +243,7 @@ class AggregateBridgeTests(unittest.TestCase):
             "subq.l  #4,%sp",
             "move.l  8(%a6),(%sp)",
             "move.w  14(%a6),-(%sp)",
-            ".word   0xA8AD",
+            ".short   0xA8AD",
             "move.l  8(%a6),%a0",
             "addq.l  #4,%sp",
             "move.l  %a0,%d0",
@@ -269,7 +269,7 @@ class AggregateBridgeTests(unittest.TestCase):
         body = _assembly_body(text, "ReturnOdd")
         expected = [
             "subq.l  #4,%sp",
-            ".word   0xA8AD",
+            ".short   0xA8AD",
             "move.w  (%sp),%d1",
             "move.w  %d1,(%a0)",
             "move.b  2(%sp),%d1",

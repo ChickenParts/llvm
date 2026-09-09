@@ -160,7 +160,7 @@ class RegisterAggregateBridgeTests(unittest.TestCase):
         body = _assembly_body(text, "RegisterPointParameter")
         self.assertInOrder(
             body,
-            ["move.l  8(%a6),%d2", ".word   0xA8AD"],
+            ["move.l  8(%a6),%d2", ".short   0xA8AD"],
         )
         self.assertEqual(generated.manifest["bridges"]["generated"], 1)
 
@@ -207,7 +207,7 @@ class RegisterAggregateBridgeTests(unittest.TestCase):
             body,
             [
                 "move.w  14(%a6),%d0",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  8(%a6),%a0",
                 "move.l  %d1,(%a0)",
                 "move.l  %a0,%d0",
@@ -240,7 +240,7 @@ class RegisterAggregateBridgeTests(unittest.TestCase):
         self.assertInOrder(
             body,
             [
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  8(%a6),%a1",
                 "move.l  %a0,(%a1)",
                 "move.l  %a1,%d0",
