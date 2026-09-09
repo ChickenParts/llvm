@@ -18,6 +18,7 @@
 #include "MCTargetDesc/M68kMCTargetDesc.h"
 
 #include "llvm/CodeGen/CallingConvLower.h"
+#include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/Function.h"
 #include "llvm/Support/ErrorHandling.h"

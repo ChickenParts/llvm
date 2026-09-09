@@ -30,6 +30,7 @@
 using namespace llvm;
 using namespace llvm::M68kClassicPascal;
 
+#define GET_CALLING_CONV_IMPL
 #include "M68kGenCallingConv.inc"
 
 namespace {
@@ -407,7 +408,7 @@ SDValue M68kTargetLowering::LowerCall(
       SDValue SizeNode =
           DAG.getConstant(AggregateResult.ValueBytes, DL, MVT::i32);
       Chain = DAG.getMemcpy(
-          Chain, DL, SRetDestination, ResultPtr, SizeNode, Align(1),
+          Chain, DL, SRetDestination, ResultPtr, SizeNode, Align(1), Align(1),
           /*isVolatile=*/false, /*AlwaysInline=*/true,
           /*CI=*/nullptr, std::nullopt, MachinePointerInfo(),
           MachinePointerInfo::getStack(MF, ArgumentBytes));
