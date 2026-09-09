@@ -135,9 +135,12 @@ bool X86FrameLowering::needsFrameIndexResolution(
 /// allocas or if frame pointer elimination is disabled.
 bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  // IA-16: 8086 can't use SP in memory addressing (no SIB byte).
-  // Always use frame pointer so all stack accesses go through BP.
-  if (IsIA16)
+  // IA-16: 8086 can't use SP in memory addressing (no SIB byte). Keep a
+  // frame pointer whenever this function has stack objects, so frame-index
+  // references (including arguments and spill slots) use BP. A stackless
+  // function can omit the otherwise unnecessary frame record.
+  if (IsIA16 && (MFI.hasStackObjects() ||
+                 MF.getFunction().getCallingConv() == CallingConv::X86_INTR))
     return true;
   return (MF.disableFramePointerElim() || TRI->hasStackRealignment(MF) ||
           MFI.hasVarSizedObjects() || MFI.isFrameAddressTaken() ||
@@ -2850,10 +2853,10 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
       --MBBI;
     }
   } else if (HasFP && IsIA16 && NumBytes) {
-    // IA-16 always has a frame pointer. Restore the stack from BP so that
-    // live flags survive a shrink-wrapped epilogue without an unencodable
-    // LEA disp(SP), SP. BP points above the saved registers; leave them on
-    // the stack for the following pops.
+    // An IA-16 frame uses BP to restore the stack so that live flags survive a
+    // shrink-wrapped epilogue without an unencodable LEA disp(SP), SP. BP
+    // points above the saved registers; leave them on the stack for the
+    // following pops.
     addRegOffset(BuildMI(MBB, FirstCSPop, DL, TII.get(X86::LEA16r), StackPtr),
                  FramePtr, false, -(int64_t)CSSize - TailCallArgReserveSize)
         .setMIFlag(MachineInstr::FrameDestroy);

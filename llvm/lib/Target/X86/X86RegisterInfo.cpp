@@ -253,10 +253,10 @@ X86RegisterInfo::getRegPressureLimit(const TargetRegisterClass *RC,
   default:
     return 0;
   case X86::GR16RegClassID:
-    // Seven architectural GPRs excluding SP, minus BP when used as the
-    // mandatory IA-16 frame pointer. Other x86 modes retain the generic
-    // no-target-specific-limit behavior.
-    return IsIA16 ? 7 - FPDiff : 0;
+    // IA-16 keeps BP reserved even when the frame record is omitted, so a
+    // spill introduced after reserved-register freezing can safely promote
+    // the function to a BP-based frame.
+    return IsIA16 ? 6 : 0;
   case X86::GR32RegClassID:
     return 4 - FPDiff;
   case X86::GR64RegClassID:
@@ -621,8 +621,15 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
     Reserved.set(SubReg);
 
   // Set the frame-pointer register and its aliases as reserved if needed.
-  if (TFI->hasFP(MF) || MF.framePointerIsReserved()) {
-    if (MF.getInfo<X86MachineFunctionInfo>()->getFPClobberedByInvoke())
+  // IA-16 may omit the frame record in a stackless function, but BP must stay
+  // reserved while register allocation runs: a spill can add a stack object
+  // after this set is frozen, at which point frame lowering will need BP.
+  // Keeping BP reserved up front prevents that late-created frame from
+  // colliding with a value already assigned to BP.
+  bool NeedFramePtr = TFI->hasFP(MF) || MF.framePointerIsReserved();
+  if (NeedFramePtr || IsIA16) {
+    if (NeedFramePtr &&
+        MF.getInfo<X86MachineFunctionInfo>()->getFPClobberedByInvoke())
       MF.getContext().reportError(
           SMLoc(),
           "Frame pointer clobbered by function invoke is not supported.");
