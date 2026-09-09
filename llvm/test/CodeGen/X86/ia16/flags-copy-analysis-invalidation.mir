@@ -1,0 +1,40 @@
+# RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -passes='require<machine-dom-tree>,x86-flags-copy-lowering,require<machine-dom-tree>' -debug-pass-manager -verify-machineinstrs %s -o /dev/null 2>&1 | FileCheck %s
+# RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -run-pass=x86-flags-copy-lowering -verify-machineinstrs %s -o /dev/null
+# The pre-386 SETcc expansion adds blocks. A cached dominator tree must be
+# invalidated and rebuilt after flags-copy lowering changes the function.
+# It also introduces PHIs into a function previously marked NoPHIs; both pass
+# managers must clear that property for the verifier and following passes.
+# CHECK: Running analysis: MachineDominatorTreeAnalysis on changed
+# CHECK: Running pass: X86FlagsCopyLoweringPass on changed
+# CHECK: Invalidating analysis: MachineDominatorTreeAnalysis on changed
+# CHECK: Running analysis: MachineDominatorTreeAnalysis on changed
+# With no EFLAGS copies, preserve the original analysis.
+# CHECK: Running analysis: MachineDominatorTreeAnalysis on unchanged
+# CHECK: Running pass: X86FlagsCopyLoweringPass on unchanged
+# CHECK-NOT: Invalidating analysis: MachineDominatorTreeAnalysis on unchanged
+# CHECK-NOT: Running analysis: MachineDominatorTreeAnalysis on unchanged
+---
+name: changed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    %0:gr16 = MOV16ri 1
+    %1:gr16 = MOV16ri 2
+    CMP16rr %0, %1, implicit-def $eflags
+    %2:gr16 = COPY $eflags
+    INLINEASM &nop, 1, 12, implicit-def dead $eflags
+    $eflags = COPY %2
+    JCC_1 %bb.2, 2, implicit $eflags
+  bb.1:
+    RET 0
+  bb.2:
+    RET 0
+...
+---
+name: unchanged
+tracksRegLiveness: true
+body: |
+  bb.0:
+    RET 0
+...

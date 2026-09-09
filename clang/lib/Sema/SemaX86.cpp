@@ -534,6 +534,11 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
+  if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
+       BuiltinID == X86::BI__builtin_ia16_farcall) &&
+      TI.getTriple().getArch() != llvm::Triple::ia16)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
   // Check for 32-bit only builtins on a 64-bit target.
   const llvm::Triple &TT = TI.getTriple();
   if (TT.getArch() != llvm::Triple::x86 && isX86_32Builtin(BuiltinID))
@@ -558,6 +563,11 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   switch (BuiltinID) {
   default:
     return false;
+  case X86::BI__builtin_ia16_intcall:
+    i = 0;
+    l = 0;
+    u = 255;
+    break;
   case X86::BI__builtin_ia32_vec_ext_v2di:
   case X86::BI__builtin_ia32_vextractf128_pd256:
   case X86::BI__builtin_ia32_vextractf128_ps256:

@@ -79,13 +79,14 @@ define x86_watcallcc i16 @watcall_add(i16 %a, i16 %b, i16 %c, i16 %d) #0 {
 declare x86_watcallcc i16 @watcall_extern(i16, i16, i16, i16, i16)
 define i16 @call_watcall() #0 {
 ; CHECK-LABEL: call_watcall:
-; 5th arg on stack
-; CHECK:       movw $5,
-; Register args
-; CHECK:       movw $1, %ax
-; CHECK:       movw $2, %dx
-; CHECK:       movw $3, %bx
-; CHECK:       movw $4, %cx
+; Argument materialization may be scheduled in either order. The fifth
+; argument occupies exactly one word on the stack.
+; CHECK-DAG:   movw $5, [[FIFTH:%[a-z]+]]
+; CHECK-DAG:   movw $1, %ax
+; CHECK-DAG:   movw $2, %dx
+; CHECK-DAG:   movw $3, %bx
+; CHECK-DAG:   movw $4, %cx
+; CHECK:       pushw [[FIFTH]]
 ; CHECK:       callw watcall_extern
 ; CHECK:       retw
   %r = call x86_watcallcc i16 @watcall_extern(i16 1, i16 2, i16 3, i16 4, i16 5)

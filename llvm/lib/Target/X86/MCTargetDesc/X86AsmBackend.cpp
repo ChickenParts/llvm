@@ -1024,7 +1024,12 @@ bool X86AsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
     for (uint8_t i = 0; i < Prefixes; i++)
       OS << '\x66';
     const uint8_t Rest = ThisNopLength - Prefixes;
-    if (Rest != 0)
+    // The two-byte 16-bit pattern uses an operand-size override, which did
+    // not exist before the 386. Two one-byte NOPs fill the same gap safely.
+    if (Rest == 2 && STI->hasFeature(X86::Is16Bit) &&
+        !STI->hasFeature(X86::Feature386))
+      OS.write("\x90\x90", 2);
+    else if (Rest != 0)
       OS.write(Nops[Rest - 1], Rest);
     Count -= ThisNopLength;
   } while (Count != 0);

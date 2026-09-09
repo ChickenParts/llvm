@@ -10335,8 +10335,13 @@ void SelectionDAGBuilder::visitInlineAsm(const CallBase &Call,
   // AsmNodeOperands - The operands for the ISD::INLINEASM node.
   std::vector<SDValue> AsmNodeOperands;
   AsmNodeOperands.push_back(SDValue());  // reserve space for input chain
-  AsmNodeOperands.push_back(DAG.getTargetExternalSymbol(
-      IA->getAsmString().data(), TLI.getProgramPointerTy(DAG.getDataLayout())));
+  // The symbol carries assembly text, not a program address. Use a legal
+  // register type: segmented targets can have program pointers wider than
+  // their registers, and TargetExternalSymbol cannot be integer-expanded.
+  MVT AsmSymbolVT = TLI.getRegisterType(
+      *DAG.getContext(), TLI.getProgramPointerTy(DAG.getDataLayout()));
+  AsmNodeOperands.push_back(
+      DAG.getTargetExternalSymbol(IA->getAsmString().data(), AsmSymbolVT));
 
   // If we have a !srcloc metadata node associated with it, we want to attach
   // this to the ultimately generated inline asm machineinstr.  To do this, we

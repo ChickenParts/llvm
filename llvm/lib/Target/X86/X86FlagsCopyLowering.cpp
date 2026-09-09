@@ -22,6 +22,7 @@
 
 #include "X86.h"
 #include "X86InstrInfo.h"
+#include "X86ISelLowering.h"
 #include "X86Subtarget.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/PostOrderIterator.h"
@@ -707,6 +708,29 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
     // the copy's def operand is itself a kill.
   }
 
+  if (Subtarget->is16Bit() && !Subtarget->hasISA386()) {
+    // Flag-copy lowering runs after SelectionDAG custom insertion and can
+    // introduce new SETcc instructions. Expand them using the same 8086
+    // branch/PHI sequence, after all dominator-based flag analysis is done.
+    SmallVector<MachineInstr *, 4> SetCCs;
+    for (MachineBasicBlock &MBB : MF)
+      for (MachineInstr &MI : MBB)
+        if (MI.getOpcode() == X86::SETCCr)
+          SetCCs.push_back(&MI);
+    if (!SetCCs.empty())
+      MF.getProperties().reset(MachineFunctionProperties::Property::NoPHIs);
+    for (MachineInstr *MI : SetCCs) {
+      MI->setDesc(TII->get(X86::SETCC_IA16));
+      MachineBasicBlock *Sink =
+          Subtarget->getTargetLowering()->EmitInstrWithCustomInserter(
+              *MI, MI->getParent());
+      // Unlike an ordinary selected SETcc, other consumers of the saved
+      // flags can remain after this instruction. MOV and Jcc preserve them.
+      Sink->addLiveIn(X86::EFLAGS);
+      std::prev(Sink->getIterator())->addLiveIn(X86::EFLAGS);
+    }
+  }
+
 #ifndef NDEBUG
   for (MachineBasicBlock &MBB : MF)
     for (MachineInstr &MI : MBB)
@@ -946,6 +970,6 @@ X86FlagsCopyLoweringPass::run(MachineFunction &MF,
   MachineDominatorTree *MDT =
       MFAM.getCachedResult<MachineDominatorTreeAnalysis>(MF);
   bool Changed = X86FlagsCopyLoweringImpl(MDT).runOnMachineFunction(MF);
-  return Changed ? PreservedAnalyses::all()
-                 : getMachineFunctionPassPreservedAnalyses();
+  return Changed ? getMachineFunctionPassPreservedAnalyses()
+                 : PreservedAnalyses::all();
 }

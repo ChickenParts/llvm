@@ -5067,13 +5067,15 @@ let Attributes = [NoThrow] in {
 
 // IA-16 far pointer construction/decomposition builtins
 let Attributes = [NoThrow, Const] in {
-  def __builtin_ia16_mkfp : X86NoPrefixBuiltin<"unsigned int(unsigned short, unsigned short)">;
-  def __builtin_ia16_segment : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
-  def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
+  def __builtin_ia16_mkfp : X86NoPrefixBuiltin<"unsigned long int(unsigned short, unsigned short)">;
+  def __builtin_ia16_segment : X86NoPrefixBuiltin<"unsigned short(unsigned long int)">;
+  def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned long int)">;
 }
 
 // IA-16 system programming builtins (INT, CLI, STI, HLT, port I/O)
 let Attributes = [NoThrow] in {
+  def __builtin_ia16_intcall : X86NoPrefixBuiltin<"void(_Constant int, void *)">;
+  def __builtin_ia16_farcall : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_int : X86NoPrefixBuiltin<"void(unsigned char)">;
   def __builtin_ia16_cli : X86NoPrefixBuiltin<"void()">;
   def __builtin_ia16_sti : X86NoPrefixBuiltin<"void()">;

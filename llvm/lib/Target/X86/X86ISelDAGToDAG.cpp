@@ -487,10 +487,20 @@ namespace {
       SDLoc dl(N);
       MVT VT = N->getSimpleValueType(0);
 
-      // Create zero.
+      // IA-16 has no legal GR32 registers. Widen byte results only to i16;
+      // the usual MOV32r0/SBB32rr idiom also requires a 386 or newer CPU.
+      MVT SBBVT = VT == MVT::i64 ? MVT::i64 : MVT::i32;
       SDVTList VTs = CurDAG->getVTList(MVT::i32, MVT::i32);
-      SDValue Zero =
-          SDValue(CurDAG->getMachineNode(X86::MOV32r0, dl, VTs, {}), 0);
+      SDValue Zero;
+      if (Subtarget->is16Bit()) {
+        SBBVT = MVT::i16;
+        Zero = SDValue(CurDAG->getMachineNode(
+                           X86::MOV16ri, dl, MVT::i16,
+                           CurDAG->getTargetConstant(0, dl, MVT::i16)),
+                       0);
+      } else {
+        Zero = SDValue(CurDAG->getMachineNode(X86::MOV32r0, dl, VTs, {}), 0);
+      }
       if (VT == MVT::i64) {
         Zero = SDValue(
             CurDAG->getMachineNode(
@@ -508,10 +518,9 @@ namespace {
           CurDAG->getCopyToReg(CurDAG->getEntryNode(), dl, X86::EFLAGS,
                                N->getOperand(FlagOpIndex), SDValue());
 
-      // Create a 64-bit instruction if the result is 64-bits otherwise use the
-      // 32-bit version.
-      unsigned Opc = VT == MVT::i64 ? X86::SBB64rr : X86::SBB32rr;
-      MVT SBBVT = VT == MVT::i64 ? MVT::i64 : MVT::i32;
+      unsigned Opc = SBBVT == MVT::i64   ? X86::SBB64rr
+                     : SBBVT == MVT::i16 ? X86::SBB16rr
+                                         : X86::SBB32rr;
       VTs = CurDAG->getVTList(SBBVT, MVT::i32);
       return SDValue(
           CurDAG->getMachineNode(Opc, dl, VTs,
@@ -6158,31 +6167,38 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
           SDValue(CurDAG->getMachineNode(SExtOpcode, dl, MVT::Glue, InGlue),0);
       } else {
         // Zero out the high part, effectively zero extending the input.
-        SDVTList VTs = CurDAG->getVTList(MVT::i32, MVT::i32);
-        SDValue ClrNode =
-            SDValue(CurDAG->getMachineNode(X86::MOV32r0, dl, VTs, {}), 0);
-        switch (NVT.SimpleTy) {
-        case MVT::i16:
+        SDValue ClrNode;
+        if (Subtarget->is16Bit() && NVT == MVT::i16) {
+          ClrNode = SDValue(CurDAG->getMachineNode(
+              X86::MOV16ri, dl, MVT::i16,
+              CurDAG->getTargetConstant(0, dl, MVT::i16)), 0);
+        } else {
+          SDVTList VTs = CurDAG->getVTList(MVT::i32, MVT::i32);
           ClrNode =
-              SDValue(CurDAG->getMachineNode(
-                          TargetOpcode::EXTRACT_SUBREG, dl, MVT::i16, ClrNode,
-                          CurDAG->getTargetConstant(X86::sub_16bit, dl,
-                                                    MVT::i32)),
-                      0);
-          break;
-        case MVT::i32:
-          break;
-        case MVT::i64:
-          ClrNode = SDValue(
-              CurDAG->getMachineNode(
-                  TargetOpcode::SUBREG_TO_REG, dl, MVT::i64, ClrNode,
-                  CurDAG->getTargetConstant(X86::sub_32bit, dl, MVT::i32)),
-              0);
-          break;
-        default:
-          llvm_unreachable("Unexpected division source");
-        }
+              SDValue(CurDAG->getMachineNode(X86::MOV32r0, dl, VTs, {}), 0);
+          switch (NVT.SimpleTy) {
+          case MVT::i16:
+            ClrNode =
+                SDValue(CurDAG->getMachineNode(
+                            TargetOpcode::EXTRACT_SUBREG, dl, MVT::i16, ClrNode,
+                            CurDAG->getTargetConstant(X86::sub_16bit, dl,
+                                                      MVT::i32)),
+                        0);
+            break;
+          case MVT::i32:
+            break;
+          case MVT::i64:
+            ClrNode = SDValue(
+                CurDAG->getMachineNode(
+                    TargetOpcode::SUBREG_TO_REG, dl, MVT::i64, ClrNode,
+                    CurDAG->getTargetConstant(X86::sub_32bit, dl, MVT::i32)),
+                0);
+            break;
+          default:
+            llvm_unreachable("Unexpected division source");
+          }
 
+        }
         InGlue = CurDAG->getCopyToReg(CurDAG->getEntryNode(), dl, ClrReg,
                                       ClrNode, InGlue).getValue(1);
       }
@@ -6634,7 +6650,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
   case X86ISD::SETCC_CARRY: {
     MVT VT = Node->getSimpleValueType(0);
     SDValue Result;
-    if (Subtarget->hasSBBDepBreaking()) {
+    if (Subtarget->hasSBBDepBreaking() && !Subtarget->is16Bit()) {
       // We have to do this manually because tblgen will put the eflags copy in
       // the wrong place if we use an extract_subreg in the pattern.
       // Copy flags to the EFLAGS register and glue it to next node.
@@ -6655,8 +6671,8 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       Result = getSBBZero(Node);
     }
 
-    // For less than 32-bits we need to extract from the 32-bit node.
-    if (VT == MVT::i8 || VT == MVT::i16) {
+    // Extract only when materialization widened the result.
+    if (VT != Result.getSimpleValueType()) {
       int SubIndex = VT == MVT::i16 ? X86::sub_16bit : X86::sub_8bit;
       Result = CurDAG->getTargetExtractSubreg(SubIndex, dl, VT, Result);
     }
@@ -6675,9 +6691,9 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
 
       // Replace the result use.
       if (!SDValue(Node, 0).use_empty()) {
-        // For less than 32-bits we need to extract from the 32-bit node.
+        // Extract only when materialization widened the result.
         MVT VT = Node->getSimpleValueType(0);
-        if (VT == MVT::i8 || VT == MVT::i16) {
+        if (VT != Result.getSimpleValueType()) {
           int SubIndex = VT == MVT::i16 ? X86::sub_16bit : X86::sub_8bit;
           Result = CurDAG->getTargetExtractSubreg(SubIndex, dl, VT, Result);
         }

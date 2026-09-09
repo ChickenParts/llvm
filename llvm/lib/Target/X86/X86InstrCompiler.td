@@ -1356,8 +1356,9 @@ def : Pat<(int_x86_cli), (CLI)>;
 def : Pat<(int_x86_sti), (STI)>;
 def : Pat<(int_x86_hlt), (HLT)>;
 
-// Port I/O pseudos — expand in X86ExpandPseudo to handle DX/AL/AX register setup.
-let hasSideEffects = 1, hasNoSchedulingInfo = 1 in {
+// Expand before register allocation so DX/AL/AX constraints and interference
+// are visible when assigning registers to the port, value, and live-throughs.
+let usesCustomInserter = 1, hasSideEffects = 1, hasNoSchedulingInfo = 1 in {
 def IA16_INB : PseudoI<(outs GR8:$dst), (ins GR16:$port),
     [(set GR8:$dst, (int_x86_inb GR16:$port))]>,
     Requires<[In16BitMode]>;
@@ -1577,7 +1578,12 @@ def : Pat<(X86cmp GR64:$src1, 0),
 // Upper bits cleanup should be executed before Store.
 def : Pat<(zextloadi8i1  addr:$src), (MOV8rm addr:$src)>;
 def : Pat<(zextloadi16i1 addr:$src),
-          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>;
+          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>,
+      Requires<[Not16BitMode]>;
+def : Pat<(zextloadi16i1 addr:$src), (MOVZX16rm8 addr:$src)>,
+      Requires<[In16BitMode, Has386]>;
+def : Pat<(zextloadi16i1 addr:$src), (MOVZX16rm8_PSEUDO addr:$src)>,
+      Requires<[In16BitMode, No386]>;
 def : Pat<(zextloadi32i1 addr:$src), (MOVZX32rm8 addr:$src)>;
 def : Pat<(zextloadi64i1 addr:$src),
           (SUBREG_TO_REG (MOVZX32rm8 addr:$src), sub_32bit)>;
@@ -1589,10 +1595,20 @@ def : Pat<(zextloadi64i1 addr:$src),
 
 def : Pat<(extloadi8i1 addr:$src),   (MOV8rm      addr:$src)>;
 def : Pat<(extloadi16i1 addr:$src),
-          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>;
+          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>,
+      Requires<[Not16BitMode]>;
+def : Pat<(extloadi16i1 addr:$src), (MOVZX16rm8 addr:$src)>,
+      Requires<[In16BitMode, Has386]>;
+def : Pat<(extloadi16i1 addr:$src), (MOVZX16rm8_PSEUDO addr:$src)>,
+      Requires<[In16BitMode, No386]>;
 def : Pat<(extloadi32i1 addr:$src),  (MOVZX32rm8  addr:$src)>;
 def : Pat<(extloadi16i8 addr:$src),
-          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>;
+          (EXTRACT_SUBREG (MOVZX32rm8 addr:$src), sub_16bit)>,
+      Requires<[Not16BitMode]>;
+def : Pat<(extloadi16i8 addr:$src), (MOVZX16rm8 addr:$src)>,
+      Requires<[In16BitMode, Has386]>;
+def : Pat<(extloadi16i8 addr:$src), (MOVZX16rm8_PSEUDO addr:$src)>,
+      Requires<[In16BitMode, No386]>;
 def : Pat<(extloadi32i8 addr:$src),  (MOVZX32rm8  addr:$src)>;
 def : Pat<(extloadi32i16 addr:$src), (MOVZX32rm16 addr:$src)>;
 

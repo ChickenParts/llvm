@@ -53,6 +53,7 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/Specifiers.h"
 #include "clang/Basic/SyncScope.h"
+#include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/TypeTraits.h"
 #include "clang/Lex/Lexer.h" // TODO: Extract static functions to fix layering.
@@ -2138,6 +2139,13 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     return false;
   case llvm::Triple::systemz:
     return SystemZ().CheckSystemZBuiltinFunctionCall(BuiltinID, TheCall);
+  case llvm::Triple::ia16:
+    // Register-frame calls share X86's immediate-operand checking. Other
+    // IA16 builtins do not yet share the x86-32/x86-64 validation contract.
+    if (BuiltinID == clang::X86::BI__builtin_ia16_intcall ||
+        BuiltinID == clang::X86::BI__builtin_ia16_farcall)
+      return X86().CheckBuiltinFunctionCall(TI, BuiltinID, TheCall);
+    return false;
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return X86().CheckBuiltinFunctionCall(TI, BuiltinID, TheCall);

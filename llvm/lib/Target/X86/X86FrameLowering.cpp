@@ -2628,10 +2628,13 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
       --MBBI;
     }
   } else if (HasFP && IsIA16 && NumBytes) {
-    // In 16-bit mode with a frame pointer, emit ADD SP,N before the
-    // callee-saved pops to deallocate the frame FIRST, then pop the
-    // saved registers. This produces: ADD SP,N / POP regs / POP BP / RET.
-    emitSPUpdate(MBB, FirstCSPop, DL, NumBytes, /*InEpilogue=*/true);
+    // IA-16 always has a frame pointer. Restore the stack from BP so that
+    // live flags survive a shrink-wrapped epilogue without an unencodable
+    // LEA disp(SP), SP. BP points above the saved registers; leave them on
+    // the stack for the following pops.
+    addRegOffset(BuildMI(MBB, FirstCSPop, DL, TII.get(X86::LEA16r), StackPtr),
+                 FramePtr, false, -(int64_t)CSSize - TailCallArgReserveSize)
+        .setMIFlag(MachineInstr::FrameDestroy);
   } else if (NumBytes) {
     // Adjust stack pointer back: ESP += numbytes.
     emitSPUpdate(MBB, MBBI, DL, NumBytes, /*InEpilogue=*/true);
@@ -3823,8 +3826,11 @@ bool X86FrameLowering::adjustStackWithPops(MachineBasicBlock &MBB,
   const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
   const MachineOperand &RegMask = Prev->getOperand(1);
 
-  auto &RegClass =
-      Is64Bit ? X86::GR64_NOREX_NOSPRegClass : X86::GR32_NOREX_NOSPRegClass;
+  // Cleanup pops must match the stack slot width, including their scratch
+  // registers. A 32-bit pop would discard two IA16 argument slots at once.
+  auto &RegClass = Is64Bit ? X86::GR64_NOREX_NOSPRegClass
+                          : STI.is16Bit() ? X86::GR16_NOSPRegClass
+                                          : X86::GR32_NOREX_NOSPRegClass;
   // Try to find up to NumPops free registers.
   for (auto Candidate : RegClass) {
     // Poor man's liveness:
@@ -3861,9 +3867,10 @@ bool X86FrameLowering::adjustStackWithPops(MachineBasicBlock &MBB,
   while (FoundRegs < (unsigned)NumPops)
     Regs[FoundRegs++] = Regs[0];
 
+  unsigned PopOpcode = Is64Bit ? X86::POP64r
+                               : STI.is16Bit() ? X86::POP16r : X86::POP32r;
   for (int i = 0; i < NumPops; ++i)
-    BuildMI(MBB, MBBI, DL, TII.get(STI.is64Bit() ? X86::POP64r : X86::POP32r),
-            Regs[i]);
+    BuildMI(MBB, MBBI, DL, TII.get(PopOpcode), Regs[i]);
 
   return true;
 }
