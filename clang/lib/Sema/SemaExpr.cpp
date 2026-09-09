@@ -169,9 +169,6 @@ public:
 inline bool isScalarStorageOrderBuiltin(const FunctionDecl *Callee) {
   if (!Callee)
     return false;
-  if (const IdentifierInfo *II = Callee->getIdentifier())
-    if (II->getName().starts_with("__builtin_"))
-      return true;
   return Callee->getBuiltinID() != 0;
 }
 
@@ -226,7 +223,8 @@ inline AssignConvertType scalarStorageOrderAssignmentConstraintsWithCallee(
   SourceLocation Loc = RHS.get()->getBeginLoc();
   if (CheckPointers &&
       !suppressSemanticPointerOrderDiagnostic(S, RHS.get(), Loc))
-    diagnosePointerOrderMismatch(S, LHSType, RHSType, Loc);
+    diagnosePointerOrderMismatch(S, LHSType, RHSType, Loc,
+                                 /*CheckExemptions=*/false);
   ScopedPointerOrderCheck Checked(S, Loc, CheckPointers);
 
   return S.CheckAssignmentConstraints(LHSType, RHS, Kind, ConvertRHS);

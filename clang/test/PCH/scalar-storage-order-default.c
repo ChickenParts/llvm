@@ -22,6 +22,7 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fsso-struct=big-endian -DDEFAULT_USE -include-pch %t.default -emit-llvm -o - %s | FileCheck %s --check-prefix=DEFAULT
 
 #if defined(PRAGMA_HEADER)
+#undef PRAGMA_HEADER
 
 #pragma scalar_storage_order big-endian
 
@@ -38,6 +39,7 @@ struct AfterPCH {
 int load_after_pch(struct AfterPCH *object) { return object->value; }
 
 #elif defined(DEFAULT_HEADER)
+#undef DEFAULT_HEADER
 
 #pragma scalar_storage_order little-endian
 #pragma scalar_storage_order default

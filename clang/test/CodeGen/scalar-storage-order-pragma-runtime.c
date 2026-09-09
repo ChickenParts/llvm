@@ -1,6 +1,7 @@
-// RUN: %clang -std=c11 -O2 %s -o %t.native && %run %t.native
-// RUN: %clang -std=c11 -O2 -fsso-struct=big-endian -DDEFAULT_BIG %s -o %t.big && %run %t.big
-// RUN: %clang -std=c11 -O2 -fsso-struct=little-endian -DDEFAULT_LITTLE %s -o %t.little && %run %t.little
+// REQUIRES: native
+// RUN: %clang -std=c11 -O2 %s -o %t.native && %t.native
+// RUN: %clang -std=c11 -O2 -fsso-struct=big-endian -DDEFAULT_BIG %s -o %t.big && %t.big
+// RUN: %clang -std=c11 -O2 -fsso-struct=little-endian -DDEFAULT_LITTLE %s -o %t.little && %t.little
 
 _Static_assert(sizeof(unsigned int) == 4, "test requires 32-bit unsigned int");
 

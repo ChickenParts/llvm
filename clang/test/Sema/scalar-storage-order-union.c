@@ -1,6 +1,7 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fsyntax-only -verify=le %s
 // RUN: %clang_cc1 -triple powerpc64-unknown-linux-gnu -fsyntax-only -verify=be %s
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fsyntax-only -Wno-scalar-storage-order -verify=disabled %s
+// disabled-no-diagnostics
 
 struct __attribute__((scalar_storage_order("big-endian"))) BigEndian {
   int value;

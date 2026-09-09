@@ -126,6 +126,22 @@ inline llvm::APInt reverseConstantBytes(llvm::APInt Value) {
   return Result;
 }
 
+// Integer allocation size can exceed its bit width (notably i96 on i386).
+// Preserve the exact scalar object size when embedding its bytes in aggregates.
+inline llvm::Constant *makeStorageConstant(CodeGenModule &CGM,
+                                           const llvm::APInt &Bits) {
+  auto *C = llvm::ConstantInt::get(CGM.getLLVMContext(), Bits);
+  if (CGM.getDataLayout().getTypeAllocSize(C->getType()) * 8 == Bits.getBitWidth())
+    return C;
+  llvm::SmallVector<uint8_t, 16> Bytes;
+  const unsigned Size = Bits.getBitWidth() / 8;
+  for (unsigned I = 0; I != Size; ++I) {
+    unsigned Byte = CGM.getDataLayout().isLittleEndian() ? I : Size - I - 1;
+    Bytes.push_back(Bits.extractBitsAsZExtValue(8, Byte * 8));
+  }
+  return llvm::ConstantDataArray::get(CGM.getLLVMContext(), Bytes);
+}
+
 inline llvm::Constant *convertArrayConstant(CodeGenModule &CGM, QualType Ty,
                                             llvm::Constant *C) {
   const auto *AT = Ty->getAsArrayTypeUnsafe();
@@ -152,7 +168,19 @@ inline llvm::Constant *convertArrayConstant(CodeGenModule &CGM, QualType Ty,
     Elements.push_back(convertConstantForStorageOrder(
         CGM, AT->getElementType(), Element));
   }
-  return llvm::ConstantArray::get(LLArray, Elements);
+  if (Elements.empty())
+    return C;
+  llvm::Type *ElementType = Elements.front()->getType();
+  for (llvm::Constant *Element : Elements)
+    if (!Element->isNullValue()) {
+      ElementType = Element->getType();
+      break;
+    }
+  for (llvm::Constant *&Element : Elements)
+    if (Element->isNullValue() && Element->getType() != ElementType)
+      Element = llvm::Constant::getNullValue(ElementType);
+  return llvm::ConstantArray::get(
+      llvm::ArrayType::get(ElementType, NumElements), Elements);
 }
 
 inline llvm::Constant *convertComplexConstant(CodeGenModule &CGM,
@@ -174,7 +202,8 @@ inline llvm::Constant *convertComplexConstant(CodeGenModule &CGM,
     Elements.push_back(convertConstantForStorageOrder(
         CGM, CT->getElementType(), Element));
   }
-  return llvm::ConstantStruct::get(ST, Elements);
+  return llvm::ConstantStruct::getAnon(CGM.getLLVMContext(), Elements,
+                                     ST->isPacked());
 }
 
 inline llvm::Constant *convertPaddedFloatingConstant(
@@ -195,7 +224,7 @@ inline llvm::Constant *convertPaddedFloatingConstant(
   if (CGM.getDataLayout().isBigEndian())
     Value <<= StorageBits - ValueBits;
   Value = reverseConstantBytes(Value);
-  return llvm::ConstantInt::get(CGM.getLLVMContext(), Value);
+  return makeStorageConstant(CGM, Value);
 }
 
 inline llvm::Constant *convertAtomicConstant(CodeGenModule &CGM,
@@ -209,9 +238,8 @@ inline llvm::Constant *convertAtomicConstant(CodeGenModule &CGM,
   // Complex values are two independently converted scalar components; never
   // reverse the complete object and exchange the real and imaginary halves.
   if (const auto *CT = ValueTy->getAs<ComplexType>()) {
-    if (auto *ST = llvm::dyn_cast<llvm::StructType>(C->getType())) {
-      if (ST->getNumElements() == 0)
-        return C;
+    if (auto *ST = llvm::dyn_cast<llvm::StructType>(C->getType());
+        ST && ST->getNumElements() && ST->getElementType(0)->isStructTy()) {
       llvm::Constant *Value = getAggregateElement(C, 0);
       if (!Value)
         return C;
@@ -224,7 +252,8 @@ inline llvm::Constant *convertAtomicConstant(CodeGenModule &CGM,
           return C;
         Elements.push_back(Padding);
       }
-      return llvm::ConstantStruct::get(ST, Elements);
+      return llvm::ConstantStruct::getAnon(CGM.getLLVMContext(), Elements,
+                                     ST->isPacked());
     }
     return convertComplexConstant(CGM, CT, C);
   }
@@ -241,8 +270,7 @@ inline llvm::Constant *convertAtomicConstant(CodeGenModule &CGM,
             llvm::ConstantFoldLoadFromConst(
                 C, StorageType, llvm::APInt::getZero(32),
                 CGM.getDataLayout())))
-      return llvm::ConstantInt::get(
-          CGM.getLLVMContext(), reverseConstantBytes(Folded->getValue()));
+      return makeStorageConstant(CGM, reverseConstantBytes(Folded->getValue()));
   }
 
   return convertConstantForStorageOrder(CGM, ValueTy, C);
@@ -270,13 +298,12 @@ inline llvm::Constant *convertBitIntConstant(CodeGenModule &CGM, QualType Ty,
     return C;
 
   llvm::APInt Value = CI->getValue().zextOrTrunc(StorageBits);
-  return llvm::ConstantInt::get(CGM.getLLVMContext(),
-                                reverseConstantBytes(Value));
+  return makeStorageConstant(CGM, reverseConstantBytes(Value));
 }
 
 inline llvm::Constant *convertScalarConstant(CodeGenModule &CGM, QualType Ty,
                                              llvm::Constant *C) {
-  if (C->isNullValue() || llvm::isa<llvm::UndefValue>(C) ||
+  if (llvm::isa<llvm::UndefValue>(C) ||
       llvm::isa<llvm::PoisonValue>(C))
     return C;
 

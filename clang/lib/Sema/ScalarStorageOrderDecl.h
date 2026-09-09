@@ -69,7 +69,6 @@ inline void finishScalarStorageOrderRecord(Sema &S, RecordDecl *Record) {
 
   S.AddScalarStorageOrderAttrForRecord(Record);
   S.ScalarStorageOrderDefault = SavedPragmaDefault;
-  diagnoseScalarStorageOrderUnionTypePunning(S, Record);
 }
 
 inline const Expr *getScalarStorageOrderInitializer(const Expr *Init) {

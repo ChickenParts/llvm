@@ -1,5 +1,6 @@
-// RUN: %clang -std=c11 -O0 %s -o %t.o0 && %run %t.o0
-// RUN: %clang -std=c11 -O3 %s -o %t.o3 && %run %t.o3
+// REQUIRES: native
+// RUN: %clang -std=c11 -O0 %s -o %t.o0 && %t.o0
+// RUN: %clang -std=c11 -O3 %s -o %t.o3 && %t.o3
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c11 -O0 -emit-llvm -o - %s | FileCheck %s --check-prefix=INLINE --implicit-check-not=atomicrmw
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -target-feature -cx16 -std=c11 -O0 -DWIDE -emit-llvm -o - %s | FileCheck %s --check-prefix=LIBCALL --implicit-check-not=atomicrmw
 
@@ -21,7 +22,7 @@ unsigned __int128 wide_add(struct wide_state *state) {
 
 // LIBCALL-LABEL: define{{.*}} i128 @wide_add
 // LIBCALL: call void @__atomic_load
-// LIBCALL: call i1 @__atomic_compare_exchange
+// LIBCALL: call{{.*}} i1 @__atomic_compare_exchange
 
 #else
 
@@ -75,7 +76,10 @@ __attribute__((noinline)) unsigned volatile_pre_increment(void) {
 // INLINE-LABEL: define{{.*}} i32 @post_increment
 // INLINE: call i32 @llvm.bswap.i32
 // INLINE: cmpxchg
-// INLINE: call i32 @llvm.bswap.i32
+// INLINE: [[FINAL_OLD:%.*]] = call i32 @llvm.bswap.i32
+// INLINE: br i1 {{.*}}, label %atomic_cont, label %atomic_op
+// INLINE: atomic_cont:
+// INLINE-NEXT: ret i32 [[FINAL_OLD]]
 // INLINE-LABEL: define{{.*}} i32 @add_assign
 // INLINE: cmpxchg
 // INLINE-LABEL: define{{.*}} i32 @volatile_post_increment

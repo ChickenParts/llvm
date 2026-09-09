@@ -48,3 +48,9 @@ void emit_static_local(void) {
   };
   (void)local;
 }
+
+// Zero components must use the same converted storage type as nonzero ones.
+struct __attribute__((scalar_storage_order("big-endian"))) MixedComplex {
+  long double _Complex values[3];
+};
+struct MixedComplex mixed_complex = {{1.0L, 1.0Li, 0.0L}};
