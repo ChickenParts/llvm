@@ -166,7 +166,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
                 "move.w  18(%a6),-(%sp)",
                 "pea     -20(%a6)",
                 "move.w  30(%a6),-(%sp)",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
             ],
         )
         self.assertEqual(body.count("pea     -10(%a6)"), 2)
@@ -204,7 +204,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
                 "subq.l  #8,%sp",
                 "subq.l  #4,%sp",
                 "pea     -10(%a6)",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  4(%sp),%d0",
                 "move.l  8(%sp),%d1",
             ],
@@ -221,7 +221,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
                 "subq.l  #4,%sp",
                 "pea     -10(%a6)",
                 "move.w  18(%a6),-(%sp)",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  8(%a6),%a0",
             ],
         )
@@ -257,7 +257,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
             body,
             [
                 "move.l  8(%a6),%d3",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
             ],
         )
         self.assertNotIn("__mac68k_", body)
@@ -285,7 +285,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
         self.assertInOrder(
             body,
             [
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  %d2,%d0",
             ],
         )
@@ -317,7 +317,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
             body,
             [
                 "move.l  12(%a6),%d1",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  8(%a6),%a0",
                 "move.l  %d0,(%a0)",
             ],

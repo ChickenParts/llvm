@@ -95,7 +95,7 @@ class ResourceCatalogTests(unittest.TestCase):
                         get_resource.index("move.w %2,-(%%sp)"))
         self.assertLess(get_resource.index("subq.l #4,%%sp"),
                         get_resource.index("move.l %1,-(%%sp)"))
-        self.assertLess(get_resource.index(".word 0xA9A0"),
+        self.assertLess(get_resource.index(".short 0xA9A0"),
                         get_resource.index("move.l (%%sp)+,%0"))
         self.assertIn("uint16_t mac68k_arg_0 = (uint16_t)load;", header)
         self.assertIn('#error "Resources.h requires an M68k target"', header)

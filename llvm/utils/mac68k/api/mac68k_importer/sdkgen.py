@@ -537,7 +537,7 @@ def _bridge_routine(
             lines.append(f"        subq.l  #{slot},%sp")
         for index, info in enumerate(parameter_infos):
             lines.extend(_stack_push(index, info))
-        lines.extend(f"        .word   {word}" for word in inline_words)
+        lines.extend(f"        .short   {word}" for word in inline_words)
         if result.kind != "void":
             lines.extend(_collect_stack_result(result))
     elif kind in {"register-trap", "register-inline"}:
@@ -565,7 +565,7 @@ def _bridge_routine(
                 lines += _extend_integer_result(register, info)
             else:
                 lines.append(f"        move.l  {offset}(%a6),%{register}")
-        lines.extend(f"        .word   {word}" for word in inline_words)
+        lines.extend(f"        .short   {word}" for word in inline_words)
         if result.kind != "void":
             register = abi.get("return_register")
             if not isinstance(register, str) or not re.fullmatch(r"[da][0-7]", register):

@@ -102,7 +102,7 @@ def render_routine(loaded: LoadedModule, routine: Mapping[str, Any]) -> list[str
         f"%{index + (1 if result else 0)},-(%%sp)"
         for index, x in enumerate(routine["parameters"])
     ]
-    fragments += [f".word {word}" for word in bridge["trap_words"]]
+    fragments += [f".short {word}" for word in bridge["trap_words"]]
     if collect:
         fragments.append(collect)
     lines.append("  __asm__ volatile(")

@@ -229,7 +229,7 @@ Boolean GetNextEvent(EventMask eventMask, EventRecordPtr theEvent) {
       "subq.l #2,%%sp\n\t"
       "move.w %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
-      ".word 0xA970\n\t"
+      ".short 0xA970\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "d"(eventMask), "a"(theEvent)
@@ -251,7 +251,7 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecordPtr theEvent, UInt32 sleep
       "move.l %2,-(%%sp)\n\t"
       "move.l %3,-(%%sp)\n\t"
       "move.l %4,-(%%sp)\n\t"
-      ".word 0xA860\n\t"
+      ".short 0xA860\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "d"(eventMask), "a"(theEvent), "d"(sleep), "a"(mouseRgn)
@@ -271,7 +271,7 @@ Boolean EventAvail(EventMask eventMask, EventRecordPtr theEvent) {
       "subq.l #2,%%sp\n\t"
       "move.w %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
-      ".word 0xA971\n\t"
+      ".short 0xA971\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "d"(eventMask), "a"(theEvent)
@@ -288,7 +288,7 @@ static __inline__ __attribute__((__always_inline__))
 void GetMouse(PointPtr mouseLoc) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA972"
+      ".short 0xA972"
       :
       : "a"(mouseLoc)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -304,7 +304,7 @@ Boolean Button(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
-      ".word 0xA974\n\t"
+      ".short 0xA974\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -322,7 +322,7 @@ Boolean StillDown(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
-      ".word 0xA973\n\t"
+      ".short 0xA973\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -340,7 +340,7 @@ Boolean WaitMouseUp(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
-      ".word 0xA977\n\t"
+      ".short 0xA977\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -357,7 +357,7 @@ static __inline__ __attribute__((__always_inline__))
 void GetKeys(KeyMapPtr theKeys) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA976"
+      ".short 0xA976"
       :
       : "a"(theKeys)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -376,7 +376,7 @@ UInt32 KeyTranslate(ConstVoidPtr transData, UInt16 keycode, UInt32Ptr state) {
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
       "move.l %3,-(%%sp)\n\t"
-      ".word 0xA9C3\n\t"
+      ".short 0xA9C3\n\t"
       "move.l (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "a"(transData), "d"(keycode), "a"(state)
@@ -394,7 +394,7 @@ UInt32 TickCount(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #4,%%sp\n\t"
-      ".word 0xA975\n\t"
+      ".short 0xA975\n\t"
       "move.l (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -412,8 +412,8 @@ void FlushEvents(EventMask whichMask, EventMask stopMask) {
   __asm__ volatile(
       "move.w %0,-(%%sp)\n\t"
       "move.w %1,-(%%sp)\n\t"
-      ".word 0x201F\n\t"
-      ".word 0xA032"
+      ".short 0x201F\n\t"
+      ".short 0xA032"
       :
       : "d"(whichMask), "d"(stopMask)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -427,7 +427,7 @@ void FlushEvents(EventMask whichMask, EventMask stopMask) {
 static __inline__ __attribute__((__always_inline__))
 void SystemTask(void) {
   __asm__ volatile(
-      ".word 0xA9B4"
+      ".short 0xA9B4"
       :
       :
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -444,7 +444,7 @@ Boolean SystemEvent(ConstEventRecordPtr theEvent) {
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
-      ".word 0xA9B2\n\t"
+      ".short 0xA9B2\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "a"(theEvent)

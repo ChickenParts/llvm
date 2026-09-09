@@ -116,7 +116,7 @@ ResFileRefNum InitResources(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
-      ".word 0xA995\n\t"
+      ".short 0xA995\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -134,7 +134,7 @@ ResFileRefNum CurResFile(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
-      ".word 0xA994\n\t"
+      ".short 0xA994\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -152,7 +152,7 @@ OSErr ResError(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
-      ".word 0xA9AF\n\t"
+      ".short 0xA9AF\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -169,7 +169,7 @@ static __inline__ __attribute__((__always_inline__))
 void UseResFile(ResFileRefNum refNum) {
   __asm__ volatile(
       "move.w %0,-(%%sp)\n\t"
-      ".word 0xA998"
+      ".short 0xA998"
       :
       : "d"(refNum)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -184,7 +184,7 @@ static __inline__ __attribute__((__always_inline__))
 void CloseResFile(ResFileRefNum refNum) {
   __asm__ volatile(
       "move.w %0,-(%%sp)\n\t"
-      ".word 0xA99A"
+      ".short 0xA99A"
       :
       : "d"(refNum)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -200,7 +200,7 @@ void SetResLoad(Boolean load) {
   uint16_t mac68k_arg_0 = (uint16_t)load;
   __asm__ volatile(
       "move.w %0,-(%%sp)\n\t"
-      ".word 0xA99B"
+      ".short 0xA99B"
       :
       : "d"(mac68k_arg_0)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -216,7 +216,7 @@ SInt16 CountTypes(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
-      ".word 0xA99E\n\t"
+      ".short 0xA99E\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       :
@@ -235,7 +235,7 @@ SInt16 CountResources(ResType theType) {
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
-      ".word 0xA99C\n\t"
+      ".short 0xA99C\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "d"(theType)
@@ -255,7 +255,7 @@ Handle GetIndResource(ResType theType, SInt16 index) {
       "subq.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
-      ".word 0xA99D\n\t"
+      ".short 0xA99D\n\t"
       "move.l (%%sp)+,%0"
       : "=&a"(mac68k_result)
       : "d"(theType), "d"(index)
@@ -275,7 +275,7 @@ Handle GetResource(ResType theType, ResourceID theID) {
       "subq.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
-      ".word 0xA9A0\n\t"
+      ".short 0xA9A0\n\t"
       "move.l (%%sp)+,%0"
       : "=&a"(mac68k_result)
       : "d"(theType), "d"(theID)
@@ -295,7 +295,7 @@ Handle Get1Resource(ResType theType, ResourceID theID) {
       "subq.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
-      ".word 0xA81F\n\t"
+      ".short 0xA81F\n\t"
       "move.l (%%sp)+,%0"
       : "=&a"(mac68k_result)
       : "d"(theType), "d"(theID)
@@ -315,7 +315,7 @@ Handle GetNamedResource(ResType theType, ConstStr255Param name) {
       "subq.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
-      ".word 0xA9A1\n\t"
+      ".short 0xA9A1\n\t"
       "move.l (%%sp)+,%0"
       : "=&a"(mac68k_result)
       : "d"(theType), "a"(name)
@@ -335,7 +335,7 @@ Handle Get1NamedResource(ResType theType, ConstStr255Param name) {
       "subq.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
-      ".word 0xA820\n\t"
+      ".short 0xA820\n\t"
       "move.l (%%sp)+,%0"
       : "=&a"(mac68k_result)
       : "d"(theType), "a"(name)
@@ -352,7 +352,7 @@ static __inline__ __attribute__((__always_inline__))
 void LoadResource(Handle theResource) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA9A2"
+      ".short 0xA9A2"
       :
       : "a"(theResource)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -367,7 +367,7 @@ static __inline__ __attribute__((__always_inline__))
 void ReleaseResource(Handle theResource) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA9A3"
+      ".short 0xA9A3"
       :
       : "a"(theResource)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -382,7 +382,7 @@ static __inline__ __attribute__((__always_inline__))
 void DetachResource(Handle theResource) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA992"
+      ".short 0xA992"
       :
       : "a"(theResource)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -399,7 +399,7 @@ ResFileRefNum HomeResFile(Handle theResource) {
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
-      ".word 0xA9A4\n\t"
+      ".short 0xA9A4\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "a"(theResource)
@@ -418,7 +418,7 @@ ResAttributes GetResAttrs(Handle theResource) {
   __asm__ volatile(
       "subq.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
-      ".word 0xA9A6\n\t"
+      ".short 0xA9A6\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "a"(theResource)
@@ -436,7 +436,7 @@ void SetResAttrs(Handle theResource, ResAttributes attrs) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
       "move.w %1,-(%%sp)\n\t"
-      ".word 0xA9A7"
+      ".short 0xA9A7"
       :
       : "a"(theResource), "d"(attrs)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -451,7 +451,7 @@ static __inline__ __attribute__((__always_inline__))
 void ChangedResource(Handle theResource) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA9AA"
+      ".short 0xA9AA"
       :
       : "a"(theResource)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -466,7 +466,7 @@ static __inline__ __attribute__((__always_inline__))
 void RemoveResource(Handle theResource) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA9AD"
+      ".short 0xA9AD"
       :
       : "a"(theResource)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -481,7 +481,7 @@ static __inline__ __attribute__((__always_inline__))
 void UpdateResFile(ResFileRefNum refNum) {
   __asm__ volatile(
       "move.w %0,-(%%sp)\n\t"
-      ".word 0xA999"
+      ".short 0xA999"
       :
       : "d"(refNum)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -496,7 +496,7 @@ static __inline__ __attribute__((__always_inline__))
 void WriteResource(Handle theResource) {
   __asm__ volatile(
       "move.l %0,-(%%sp)\n\t"
-      ".word 0xA9B0"
+      ".short 0xA9B0"
       :
       : "a"(theResource)
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
@@ -513,7 +513,7 @@ Size GetResourceSizeOnDisk(Handle theResource) {
   __asm__ volatile(
       "subq.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
-      ".word 0xA9A5\n\t"
+      ".short 0xA9A5\n\t"
       "move.l (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "a"(theResource)
@@ -532,7 +532,7 @@ Size GetMaxResourceSize(Handle theResource) {
   __asm__ volatile(
       "subq.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
-      ".word 0xA821\n\t"
+      ".short 0xA821\n\t"
       "move.l (%%sp)+,%0"
       : "=&d"(mac68k_result)
       : "a"(theResource)

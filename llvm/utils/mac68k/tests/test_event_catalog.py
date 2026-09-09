@@ -84,7 +84,7 @@ class EventCatalogTests(unittest.TestCase):
         self.assertLess(wait.index("move.w %1,-(%%sp)"), wait.index("move.l %2,-(%%sp)"))
         self.assertLess(wait.index("move.l %2,-(%%sp)"), wait.index("move.l %3,-(%%sp)"))
         self.assertLess(wait.index("move.l %3,-(%%sp)"), wait.index("move.l %4,-(%%sp)"))
-        self.assertLess(wait.index(".word 0xA860"), wait.index("move.w (%%sp)+,%0"))
+        self.assertLess(wait.index(".short 0xA860"), wait.index("move.w (%%sp)+,%0"))
 
     def test_manifest_records_quickdraw_dependency_without_prose(self) -> None:
         manifest = json.loads(

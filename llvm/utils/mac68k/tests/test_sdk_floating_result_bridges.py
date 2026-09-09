@@ -132,7 +132,7 @@ class FloatingResultBridgeTests(unittest.TestCase):
             [
                 "subq.l  #4,%sp",
                 "move.w  10(%a6),-(%sp)",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  (%sp)+,%d0",
             ],
         )
@@ -147,7 +147,7 @@ class FloatingResultBridgeTests(unittest.TestCase):
                 "addq.l  #4,%a0",
                 "move.l  %a0,(%sp)",
                 "move.w  10(%a6),-(%sp)",
-                ".word   0xA8AD",
+                ".short   0xA8AD",
                 "move.l  4(%sp),%d0",
                 "move.l  8(%sp),%d1",
                 "adda.l  #12,%sp",
@@ -179,7 +179,7 @@ class FloatingResultBridgeTests(unittest.TestCase):
             generated.files[pathlib.Path("runtime/toolbox_stubs.s")],
             "RegisterRealResult",
         )
-        self.assertIn(".word   0xA8AD", body)
+        self.assertIn(".short   0xA8AD", body)
         self.assertNotIn("__mac68k_", body)
         self.assertNotIn("move.l  %d0,%d0", body)
         self.assertEqual(generated.manifest["bridges"]["generated"], 1)

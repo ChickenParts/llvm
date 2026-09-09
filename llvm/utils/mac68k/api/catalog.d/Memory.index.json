@@ -10,7 +10,7 @@
     "Memory.routines.6.json"
   ],
   "generated_header": "include/Memory.h",
-  "generated_header_sha256": "1f8d4d8df0088e95aaf57e2bac601cf22de0c9a68d4e5386eb5e4fd6cfdec76f",
+  "generated_header_sha256": "6e9bf890a6ac8b0a0745402ba90e3f427ff9217c088aa049d0c70392b212b0b9",
   "module_id": "Memory",
   "note": "Transitional catalog extension consumed by tests while the main generator migrates to schema v2.",
   "schema_version": 1

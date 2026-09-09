@@ -187,7 +187,7 @@ class SDKMergeTests(unittest.TestCase):
         self.assertIn("typedef signed short SInt16;", master)
         self.assertIn("extern void SysBeep", master)
         self.assertIn('extern "C" {', master)
-        self.assertIn(".word   0xA9C8", stubs)
+        self.assertIn(".short   0xA9C8", stubs)
         self.assertIn("move.w  10(%a6),-(%sp)", stubs)
         self.assertEqual(generated.manifest["bridges"]["generated"], 2)
         self.assertEqual(TypeResolver(loaded).resolve("SInt16").size, 2)
