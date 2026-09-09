@@ -8,6 +8,7 @@
 // RUN: %clang -target v30-none-elf -### %s 2>&1 | FileCheck --check-prefix=V30 %s
 
 // IA16: "-target-cpu" "8086"
+// IA16: "-m" "elf_ia16"
 // I8086: "-target-cpu" "8086"
 // I80186: "-target-cpu" "80186"
 // I80286: "-target-cpu" "80286"

@@ -5,6 +5,12 @@
 ; RUN: ld.lld -m elf_ia16 --gc-sections -e start %t/root.obj %t/leaf.obj -o %t/out
 ; RUN: llvm-nm %t/out | FileCheck %s
 ; RUN: llvm-nm %t/out | FileCheck %s --check-prefix=DEAD
+; RUN: ld.lld -m elf_ia16 --gc-sections --threads=1 -e start %t/root.obj %t/leaf.obj -o %t/one-thread
+; RUN: llvm-nm %t/one-thread | FileCheck %s
+; RUN: llvm-nm %t/one-thread | FileCheck %s --check-prefix=DEAD
+; RUN: ld.lld -m elf_ia16 --gc-sections --why-live=leaf -e start %t/root.obj %t/leaf.obj -o %t/why-live
+; RUN: llvm-nm %t/why-live | FileCheck %s
+; RUN: llvm-nm %t/why-live | FileCheck %s --check-prefix=DEAD
 ;
 ; OMF FIXUPP references must participate in section GC. Cover an external
 ; symbol edge between objects and segment-relative function/data edges within
