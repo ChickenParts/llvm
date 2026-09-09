@@ -1,5 +1,6 @@
-// RUN: %clang -std=gnu11 -O0 %s -o %t.o0 && %run %t.o0
-// RUN: %clang -std=gnu11 -O3 %s -o %t.o3 && %run %t.o3
+// REQUIRES: native
+// RUN: %clang -std=gnu11 -O0 %s -o %t.o0 && %t.o0
+// RUN: %clang -std=gnu11 -O3 %s -o %t.o3 && %t.o3
 
 #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 #define REVERSE_ORDER __attribute__((scalar_storage_order("big-endian")))

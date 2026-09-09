@@ -11,7 +11,7 @@ static const struct LE Static = {0x12B, 0x35};
 
 // Little-endian scalar storage is represented by bytes 2b 6b. A big-endian
 // target reading those two bytes as an unsigned short observes 0x2b6b.
-// CHECK-LABEL: define dso_local i32 @read_static_initializer
+// CHECK-LABEL: define{{.*}} i32 @read_static_initializer
 // CHECK: ret i32 11115
 unsigned read_static_initializer(void) {
   unsigned short Raw;
@@ -19,7 +19,7 @@ unsigned read_static_initializer(void) {
   return Raw;
 }
 
-// CHECK-LABEL: define dso_local i32 @build_with_field_stores
+// CHECK-LABEL: define{{.*}} i32 @build_with_field_stores
 // CHECK: ret i32 11115
 unsigned build_with_field_stores(void) {
   struct LE Local = {0};
@@ -31,6 +31,6 @@ unsigned build_with_field_stores(void) {
   return Raw;
 }
 
-// CHECK-LABEL: define dso_local i32 @sum_static_fields
+// CHECK-LABEL: define{{.*}} i32 @sum_static_fields
 // CHECK: ret i32 352
 unsigned sum_static_fields(void) { return Static.X + Static.Y; }

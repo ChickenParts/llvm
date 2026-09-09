@@ -61,6 +61,9 @@ struct NativeOuterLittleUpdate {
   struct LittlePointerWithValue nested;
 };
 
+struct NativeOuterBigArray { struct BigPointerArray nested; };
+struct NativeOuterLittleArray { struct LittlePointerArray nested; };
+
 // GCC rejects non-null relocatable pointer fields only when the containing
 // record view has reverse scalar storage order.
 struct BigPointer global_big = {&target}; // le-error {{initializer element is not a compile-time constant}}
@@ -86,30 +89,30 @@ struct NativeOuterLittleUpdate global_little_update = {
 
 // A real override replaces the corresponding base subobject. Clearing a base
 // pointer is valid, while introducing a non-null pointer remains invalid.
-struct BigPointerWithValue global_big_cleared = {
-    (struct BigPointerWithValue){&target, 0}, .pointer = 0};
-struct LittlePointerWithValue global_little_cleared = {
-    (struct LittlePointerWithValue){&target, 0}, .pointer = 0};
-struct BigPointerWithValue global_big_added = {
+struct NativeOuterBigUpdate global_big_cleared = {
+    (struct BigPointerWithValue){&target, 0}, .nested.pointer = 0};
+struct NativeOuterLittleUpdate global_little_cleared = {
+    (struct LittlePointerWithValue){&target, 0}, .nested.pointer = 0};
+struct NativeOuterBigUpdate global_big_added = {
     (struct BigPointerWithValue){0, 0},
-    .pointer = &target}; // le-error {{initializer element is not a compile-time constant}}
-struct LittlePointerWithValue global_little_added = {
+    .nested.pointer = &target}; // le-error {{initializer element is not a compile-time constant}}
+struct NativeOuterLittleUpdate global_little_added = {
     (struct LittlePointerWithValue){0, 0},
-    .pointer = &target}; // be-error {{initializer element is not a compile-time constant}}
+    .nested.pointer = &target}; // be-error {{initializer element is not a compile-time constant}}
 
 // Array updates obey the same merge rule element by element.
-struct BigPointerArray global_big_array_cleared = {
-    (struct BigPointerArray){{&target, 0}}, .pointers[0] = 0};
-struct LittlePointerArray global_little_array_cleared = {
-    (struct LittlePointerArray){{&target, 0}}, .pointers[0] = 0};
-struct BigPointerArray global_big_array_inherited = {
+struct NativeOuterBigArray global_big_array_cleared = {
+    (struct BigPointerArray){{&target, 0}}, .nested.pointers[0] = 0};
+struct NativeOuterLittleArray global_little_array_cleared = {
+    (struct LittlePointerArray){{&target, 0}}, .nested.pointers[0] = 0};
+struct NativeOuterBigArray global_big_array_inherited = {
     (struct BigPointerArray){{0,
                               &target}}, // le-error {{initializer element is not a compile-time constant}}
-    .pointers[0] = 0};
-struct LittlePointerArray global_little_array_inherited = {
+    .nested.pointers[0] = 0};
+struct NativeOuterLittleArray global_little_array_inherited = {
     (struct LittlePointerArray){{0,
                                  &target}}, // be-error {{initializer element is not a compile-time constant}}
-    .pointers[0] = 0};
+    .nested.pointers[0] = 0};
 
 // Null pointer constants remain valid, including C23 nullptr.
 struct BigPointer global_big_null = {0};

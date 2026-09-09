@@ -2546,6 +2546,9 @@ RValue ScalarStorageOrderAtomicInfo::decodeRaw(llvm::Value *Raw) {
   Address ValueAddress = Temp.withElementType(CGF.ConvertTypeForMem(ValueType));
   LValue ValueLValue = CGF.MakeAddrLValue(ValueAddress, ValueType);
   ValueLValue.setReverseScalarStorageOrder(true);
+  if (ValueType->isAnyComplexType())
+    return RValue::getComplex(
+        CGF.EmitLoadOfComplex(ValueLValue, SourceLocation()));
   return CGF.EmitLoadOfLValue(ValueLValue, SourceLocation());
 }
 
@@ -2559,7 +2562,10 @@ llvm::Value *ScalarStorageOrderAtomicInfo::encodeRaw(RValue Logical) {
   Address ValueAddress = Temp.withElementType(CGF.ConvertTypeForMem(ValueType));
   LValue ValueLValue = CGF.MakeAddrLValue(ValueAddress, ValueType);
   ValueLValue.setReverseScalarStorageOrder(true);
-  CGF.EmitStoreThroughLValue(Logical, ValueLValue);
+  if (Logical.isComplex())
+    CGF.EmitStoreOfComplex(Logical.getComplexVal(), ValueLValue, false);
+  else
+    CGF.EmitStoreThroughLValue(Logical, ValueLValue);
   return CGF.Builder.CreateLoad(Temp, "sso.atomic.encoded");
 }
 

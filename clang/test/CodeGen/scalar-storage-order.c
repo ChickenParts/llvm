@@ -44,6 +44,7 @@ void store_float(struct S *s, float x) { s->f = x; }
 // Pointers retain the target's native representation. In particular, a
 // segmented target must never reverse or exchange the offset and segment words.
 // CHECK-LABEL: define dso_local ptr @load_ptr
+// CHECK: getelementptr inbounds{{.*}} %struct.S, ptr {{.*}}, i32 0, i32 2
 // CHECK: [[VAL:%.*]] = load ptr, ptr
 // CHECK-NOT: llvm.bswap
 // CHECK: ret ptr [[VAL]]
@@ -64,13 +65,16 @@ v4i load_vector(struct S *s) { return s->v; }
 
 // Arrays whose ultimate element type is a pointer are unaffected.
 // CHECK-LABEL: define dso_local ptr @load_ptr_array
-// CHECK: [[VAL:%.*]] = load ptr, ptr
+// CHECK-NOT: llvm.bswap
+// CHECK: [[ELEMENT:%.*]] = getelementptr inbounds [2 x ptr], ptr {{.*}}, i64 0, i64 {{.*}}
+// CHECK-NOT: llvm.bswap
+// CHECK: [[VAL:%.*]] = load ptr, ptr [[ELEMENT]]
 // CHECK-NOT: llvm.bswap
 // CHECK: ret ptr [[VAL]]
 int *load_ptr_array(struct S *s, int i) { return s->ptrs[i]; }
 
 // Typedef sugar must not hide an affected arithmetic array element.
-// CHECK-LABEL: define dso_local i16 @load_typedef_array
+// CHECK-LABEL: define{{.*}} i16 @load_typedef_array
 // CHECK: [[VAL:%.*]] = load i16, ptr
 // CHECK: [[SWAP:%.*]] = call i16 @llvm.bswap.i16(i16 [[VAL]])
 // CHECK: ret i16 [[SWAP]]

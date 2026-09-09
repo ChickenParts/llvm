@@ -1311,6 +1311,8 @@ static void handleScalarStorageOrderAttr(Sema &S, Decl *D, const ParsedAttr &AL)
     return;
   }
 
+  // An explicit spelling overrides a default installed when the tag began.
+  D->dropAttr<ScalarStorageOrderAttr>();
   D->addAttr(::new (S.Context)
              ScalarStorageOrderAttr(S.Context, AL, Type));
 }

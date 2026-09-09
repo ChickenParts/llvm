@@ -10,7 +10,9 @@ struct __attribute__((scalar_storage_order("big-endian"))) PaddedFloat {
 // CHECK: [[OBJECT:%.*]] = load i128, ptr
 // CHECK: [[UNPAD:%.*]] = lshr i128 [[OBJECT]], 48
 // CHECK: [[RAW:%.*]] = trunc i128 [[UNPAD]] to i80
-// CHECK: [[SWAP:%.*]] = call i80 @llvm.bswap.i80(i80 [[RAW]])
+// CHECK: [[AS_FP:%.*]] = bitcast i80 [[RAW]] to x86_fp80
+// CHECK: [[AS_INT:%.*]] = bitcast x86_fp80 [[AS_FP]] to i80
+// CHECK: [[SWAP:%.*]] = call i80 @llvm.bswap.i80(i80 [[AS_INT]])
 // CHECK: [[VALUE:%.*]] = bitcast i80 [[SWAP]] to x86_fp80
 // CHECK: ret x86_fp80 [[VALUE]]
 long double load_long_double(struct PaddedFloat *s) { return s->value; }
@@ -19,7 +21,9 @@ long double load_long_double(struct PaddedFloat *s) { return s->value; }
 // CHECK: [[INPUT:%.*]] = load x86_fp80, ptr %value.addr
 // CHECK: [[BITS:%.*]] = bitcast x86_fp80 [[INPUT]] to i80
 // CHECK: [[SWAPPED:%.*]] = call i80 @llvm.bswap.i80(i80 [[BITS]])
-// CHECK: [[EXTENDED:%.*]] = zext i80 [[SWAPPED]] to i128
+// CHECK: [[AS_FP:%.*]] = bitcast i80 [[SWAPPED]] to x86_fp80
+// CHECK: [[AS_INT:%.*]] = bitcast x86_fp80 [[AS_FP]] to i80
+// CHECK: [[EXTENDED:%.*]] = zext i80 [[AS_INT]] to i128
 // CHECK: [[PADDED:%.*]] = shl i128 [[EXTENDED]], 48
 // CHECK: store i128 [[PADDED]], ptr
 void store_long_double(struct PaddedFloat *s, long double value) {

@@ -3349,7 +3349,8 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
 
   if (const AtomicType *atomicTy = type->getAs<AtomicType>()) {
     type = atomicTy->getValueType();
-    if (isInc && type->isBooleanType()) {
+    if (isInc && type->isBooleanType() &&
+        !LV.isReverseScalarStorageOrder()) {
       llvm::Value *True = CGF.EmitToMemory(Builder.getTrue(), type);
       if (isPre) {
         Builder.CreateStore(True, LV.getAddress(), LV.isVolatileQualified())
@@ -3365,7 +3366,8 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
     // Special case for atomic increment / decrement on integers, emit
     // atomicrmw instructions.  We skip this if we want to be doing overflow
     // checking, and fall into the slow path with the atomic cmpxchg loop.
-    if (!type->isBooleanType() && type->isIntegerType() &&
+    if (!LV.isReverseScalarStorageOrder() &&
+        !type->isBooleanType() && type->isIntegerType() &&
         !(type->isUnsignedIntegerType() &&
           CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow)) &&
         CGF.getLangOpts().getSignedOverflowBehavior() !=
@@ -3383,7 +3385,7 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
     }
     // Special case for atomic increment/decrement on floats.
     // Bail out non-power-of-2-sized floating point types (e.g., x86_fp80).
-    if (type->isFloatingType()) {
+    if (type->isFloatingType() && !LV.isReverseScalarStorageOrder()) {
       llvm::Type *Ty = ConvertType(type);
       if (llvm::has_single_bit(Ty->getScalarSizeInBits())) {
         llvm::AtomicRMWInst::BinOp aop =
@@ -3651,6 +3653,10 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
     atomicPHI->addIncoming(old, curBlock);
     Builder.CreateCondBr(success, contBB, atomicPHI->getParent());
     Builder.SetInsertPoint(contBB);
+    // A retry can replace the initial load. Postincrement must return the
+    // decoded value observed by the successful reverse-order compare-exchange.
+    if (!isPre && LV.isReverseScalarStorageOrder())
+      return Pair.first.getScalarVal();
     return isPre ? value : input;
   }
 
@@ -4124,7 +4130,7 @@ LValue ScalarExprEmitter::EmitCompoundAssignLValue(
           CGF.getLangOpts().getSignedOverflowBehavior() !=
               LangOptions::SOB_Trapping;
     }
-    if (CanEmitAtomicRMW) {
+    if (CanEmitAtomicRMW && !LHSLV.isReverseScalarStorageOrder()) {
       llvm::AtomicRMWInst::BinOp AtomicOp = llvm::AtomicRMWInst::BAD_BINOP;
       llvm::Instruction::BinaryOps Op;
       if (AtomicValueTy->isFloatingType()) {

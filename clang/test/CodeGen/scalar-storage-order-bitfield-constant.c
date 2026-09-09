@@ -12,7 +12,7 @@ struct __attribute__((scalar_storage_order("big-endian"))) CrossByte {
 
 struct CrossByte cross_byte = {0xA, 0xBCD, 0x1234};
 
-// CHECK: @cross_byte ={{.*}} global %struct.CrossByte { i32 873647531 }
+// CHECK: @cross_byte ={{.*}} global { i8, i8, i8, i8 } { i8 -85, i8 -51, i8 18, i8 52 }
 
 // Also cover a field occupying three complete bytes after two fields share the
 // leading byte. This caught the original out-of-range contiguous write.
@@ -24,4 +24,5 @@ struct __attribute__((scalar_storage_order("big-endian"))) WideField {
 
 struct WideField wide_field = {1, 0x12, 0x345678};
 
-// CHECK: @wide_field ={{.*}} global %struct.WideField { i32 2018915474 }
+// Physical bytes remain 92 34 56 78; the IR represents them individually.
+// CHECK: @wide_field ={{.*}} global { i8, i8, i8, i8 } { i8 -110, i8 52, i8 86, i8 120 }

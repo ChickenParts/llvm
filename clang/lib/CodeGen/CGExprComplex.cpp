@@ -521,6 +521,24 @@ ComplexPairTy ComplexExprEmitter::EmitLoadOfLValue(LValue lvalue,
   if (lvalue.getType()->isAtomicType())
     return CGF.EmitAtomicLoad(lvalue, loc).getComplexVal();
 
+  if (lvalue.isReverseScalarStorageOrder()) {
+    QualType ElementTy = getComplexType(lvalue.getType())->getElementType();
+    auto LoadComponent = [&](Address Addr) {
+      LValue Component = CGF.MakeAddrLValue(Addr, ElementTy);
+      Component.getQuals().addQualifiers(lvalue.getQuals());
+      Component.setReverseScalarStorageOrder(true);
+      return CGF.EmitLoadOfScalar(Component, loc);
+    };
+    llvm::Value *Real = nullptr, *Imag = nullptr;
+    if (!IgnoreReal || lvalue.isVolatileQualified())
+      Real = LoadComponent(CGF.emitAddrOfRealComponent(lvalue.getAddress(),
+                                                     lvalue.getType()));
+    if (!IgnoreImag || lvalue.isVolatileQualified())
+      Imag = LoadComponent(CGF.emitAddrOfImagComponent(lvalue.getAddress(),
+                                                     lvalue.getType()));
+    return {Real, Imag};
+  }
+
   Address SrcPtr = lvalue.getAddress();
   bool isVolatile = lvalue.isVolatileQualified();
 
@@ -550,6 +568,19 @@ void ComplexExprEmitter::EmitStoreOfComplex(ComplexPairTy Val, LValue lvalue,
   Address Ptr = lvalue.getAddress();
   Address RealPtr = CGF.emitAddrOfRealComponent(Ptr, lvalue.getType());
   Address ImagPtr = CGF.emitAddrOfImagComponent(Ptr, lvalue.getType());
+
+  if (lvalue.isReverseScalarStorageOrder()) {
+    QualType ElementTy = getComplexType(lvalue.getType())->getElementType();
+    auto StoreComponent = [&](llvm::Value *Value, Address Addr) {
+      LValue Component = CGF.MakeAddrLValue(Addr, ElementTy);
+      Component.getQuals().addQualifiers(lvalue.getQuals());
+      Component.setReverseScalarStorageOrder(true);
+      CGF.EmitStoreOfScalar(Value, Component, isInit);
+    };
+    StoreComponent(Val.first, RealPtr);
+    StoreComponent(Val.second, ImagPtr);
+    return;
+  }
 
   auto *R =
       Builder.CreateStore(Val.first, RealPtr, lvalue.isVolatileQualified());

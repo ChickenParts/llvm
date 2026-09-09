@@ -12,7 +12,9 @@ struct __attribute__((scalar_storage_order("big-endian"))) AtomicPaddedFloat {
 // CHECK: [[OBJECT:%.*]] = load i96, ptr
 // CHECK: [[UNPAD:%.*]] = lshr i96 [[OBJECT]], 16
 // CHECK: [[RAW:%.*]] = trunc i96 [[UNPAD]] to i80
-// CHECK: [[SWAP:%.*]] = call i80 @llvm.bswap.i80(i80 [[RAW]])
+// CHECK: [[AS_FP:%.*]] = bitcast i80 [[RAW]] to x86_fp80
+// CHECK: [[AS_INT:%.*]] = bitcast x86_fp80 [[AS_FP]] to i80
+// CHECK: [[SWAP:%.*]] = call i80 @llvm.bswap.i80(i80 [[AS_INT]])
 // CHECK: [[VALUE:%.*]] = bitcast i80 [[SWAP]] to x86_fp80
 // CHECK: ret x86_fp80 [[VALUE]]
 long double load_atomic_long_double(struct AtomicPaddedFloat *s) {
@@ -22,7 +24,9 @@ long double load_atomic_long_double(struct AtomicPaddedFloat *s) {
 // CHECK-LABEL: define dso_local void @store_atomic_long_double
 // CHECK: [[BITS:%.*]] = bitcast x86_fp80 {{.*}} to i80
 // CHECK: [[SWAPPED:%.*]] = call i80 @llvm.bswap.i80(i80 [[BITS]])
-// CHECK: [[EXTENDED:%.*]] = zext i80 [[SWAPPED]] to i96
+// CHECK: [[AS_FP:%.*]] = bitcast i80 [[SWAPPED]] to x86_fp80
+// CHECK: [[AS_INT:%.*]] = bitcast x86_fp80 [[AS_FP]] to i80
+// CHECK: [[EXTENDED:%.*]] = zext i80 [[AS_INT]] to i96
 // CHECK: [[PADDED:%.*]] = shl i96 [[EXTENDED]], 16
 // CHECK: store i96 [[PADDED]], ptr
 // CHECK: call void @__atomic_store(i32{{.*}}12, ptr{{.*}}, ptr{{.*}}, i32{{.*}}5)

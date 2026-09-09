@@ -25,6 +25,13 @@ static clang::AssignConvertType scalarStorageOrderPointerAssignmentCheck(
 
 namespace clang::scalar_storage_order_detail {
 
+// Lexer::findPreviousToken uses a raw lexer, which does not classify keywords.
+// Accept both classified and raw spellings when finding a return operand.
+inline bool isScalarStorageOrderReturnToken(const Token &Tok) {
+  return Tok.is(tok::kw_return) ||
+         (Tok.is(tok::raw_identifier) && Tok.getRawIdentifier() == "return");
+}
+
 /// The pointer-conversion compatibility layer exempts malloc-like calls for
 /// assignment and initialization, but GCC still diagnoses those conversions
 /// when the call is a return operand. The original helper recognized only an
@@ -48,7 +55,7 @@ inline bool isParenthesizedScalarStorageOrderReturn(
                                  /*IncludeComments=*/false);
     if (!Previous)
       return false;
-    if (Previous->is(tok::kw_return))
+    if (isScalarStorageOrderReturnToken(*Previous))
       return true;
     if (!Previous->is(tok::l_paren))
       return false;
@@ -383,7 +390,7 @@ inline bool isReturnExpression(const ASTContext &Ctx, SourceLocation Loc) {
   std::optional<Token> Previous = Lexer::findPreviousToken(
       SM.getExpansionLoc(Loc), SM, Ctx.getLangOpts(),
       /*IncludeComments=*/false);
-  return (Previous && Previous->is(tok::kw_return)) ||
+  return (Previous && isScalarStorageOrderReturnToken(*Previous)) ||
          isParenthesizedScalarStorageOrderReturn(Ctx, Loc);
 }
 
@@ -409,10 +416,10 @@ inline bool suppressPointerOrderDiagnostic(Sema &S, SourceLocation Loc) {
 }
 
 inline void diagnosePointerOrderMismatch(Sema &S, QualType LHSType,
-                                         QualType RHSType,
-                                         SourceLocation Loc) {
+                                         QualType RHSType, SourceLocation Loc,
+                                         bool CheckExemptions = true) {
   if (S.getLangOpts().CPlusPlus ||
-      suppressPointerOrderDiagnostic(S, Loc))
+      (CheckExemptions && suppressPointerOrderDiagnostic(S, Loc)))
     return;
 
   if (pointerTargetsReverseAggregate(S.Context, LHSType) !=
@@ -498,10 +505,6 @@ inline AssignConvertType scalarStorageOrderAssignmentConstraints(
 } // namespace clang::scalar_storage_order_detail
 
 
-#pragma push_macro("starts_with")
-#undef starts_with
-#define starts_with(...)                                                     \
-  _Pragma("pop_macro(\"starts_with\")") starts_with(__VA_ARGS__) && false
 #include "ScalarStorageOrderPointerOperators.h"
 
 #endif // LLVM_CLANG_LIB_SEMA_SCALARSTORAGEORDERSEMA_H

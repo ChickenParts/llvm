@@ -14,7 +14,7 @@ struct __attribute__((scalar_storage_order("big-endian"))) ArrayConstant {
 };
 struct ArrayConstant array_constant = {
     {{0x1122, 0x3344}, {0x5566, 0x6677}}};
-// CHECK: @array_constant ={{.*}} global %struct.ArrayConstant { [2 x [2 x i16]] [[2 x i16] [i16 8721, i16 17459], [2 x i16] [i16 26197, i16 30566]] }
+// CHECK: @array_constant ={{.*}} global %struct.ArrayConstant { [2 x [2 x i16]] {{\[}}[2 x i16] [i16 8721, i16 17459], [2 x i16] [i16 26197, i16 30566]] }
 
 struct __attribute__((scalar_storage_order("big-endian")))
     TypedefArrayConstant {
@@ -47,7 +47,7 @@ struct __attribute__((scalar_storage_order("big-endian"))) NestedConstant {
 };
 struct NestedConstant nested_constant = {
     {0x12345678U}, 0, {0, 0}, {1, 2}};
-// CHECK: @nested_constant ={{.*}} global %struct.NestedConstant { %struct.NativeConstant { i32 305419896 }, ptr null, [2 x ptr] zeroinitializer, <2 x i32> <i32 1, i32 2> }
+// CHECK: @nested_constant ={{.*}} global { %struct.NativeConstant, [4 x i8], ptr, [2 x ptr], <2 x i32> } { %struct.NativeConstant { i32 305419896 }, [4 x i8] zeroinitializer, ptr null, [2 x ptr] zeroinitializer, <2 x i32> <i32 1, i32 2> }
 
 // Partial-width _BitInt values reverse their complete scalar storage modes.
 // This includes the ordinary sign/zero-extension padding, so 20-/24-bit values
@@ -65,4 +65,4 @@ struct ExtendedConstant extended_constant = {
 // x86_fp80 occupies a 128-bit C object. The expected integer is the complete
 // little-endian object after all sixteen bytes have been reversed:
 // 00 00 00 00 00 00 3f ff 80 00 00 00 00 00 00 00.
-// CHECK: @extended_constant ={{.*}} i32 1159921920, i32 50462976, i32 -16777217, i64 361417177238077440, i64 -72057594037927937, i128 2379575660838027001856
+// CHECK: @extended_constant ={{.*}} i32 1159921920, i32 50462976, i32 -16777217, [4 x i8] zeroinitializer, i64 361417177238077440, i64 -72057594037927937, i128 2379575660838027001856

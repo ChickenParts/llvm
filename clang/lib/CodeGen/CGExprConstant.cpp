@@ -662,9 +662,13 @@ bool ConstStructBuilder::AppendBitField(const FieldDecl *Field,
 
   const uint64_t StorageBase =
       CGM.getContext().toBits(StartOffset + Info.StorageOffset);
-  if (!scalar_storage_order_detail::hasReverseOrder(CGM, Record))
-    return Builder.addBits(FieldValue, StorageBase + Info.Offset,
+  if (!scalar_storage_order_detail::hasReverseOrder(CGM, Record)) {
+    const unsigned MemoryOffset = CGM.getDataLayout().isBigEndian()
+                                      ? Info.StorageSize - Info.Offset - Info.Size
+                                      : Info.Offset;
+    return Builder.addBits(FieldValue, StorageBase + MemoryOffset,
                            AllowOverwrite);
+  }
 
   // Runtime access inserts/extracts the field at Info.Offset in a canonical
   // storage integer and byte-swaps that complete integer. A cross-byte field

@@ -167,7 +167,8 @@ static llvm::Value *emitScalarStorageOrderLoad(
     return CGF.EmitLoadOfScalar(Addr, Volatile, Ty, Loc, BaseInfo, TBAAInfo,
                                 IsNontemporal);
 
-  if (!hasPaddedFloatingStorage(CGF, Ty, ValueType)) {
+  const bool IsBitInt = getUnqualifiedScalarStorageType(Ty)->isBitIntType();
+  if (!IsBitInt && !hasPaddedFloatingStorage(CGF, Ty, ValueType)) {
     if (Ty->isAtomicType()) {
       llvm::Value *Raw =
           CGF.EmitLoadOfScalar(Addr, Volatile, Ty, Loc, BaseInfo, TBAAInfo,
@@ -211,6 +212,11 @@ static llvm::Value *emitScalarStorageOrderLoad(
     Bits = Load;
   }
 
+  if (IsBitInt) {
+    Bits = CGF.emitScalarByteSwap(Bits, StorageBits);
+    return CGF.Builder.CreateIntCast(Bits, ValueType, false, "sso.bitint.value");
+  }
+
   const uint64_t PaddingBits = StorageBits - ValueBits;
   // In a native object the x87-style value occupies the low integer bits on a
   // little-endian target and the high integer bits on a big-endian target.
@@ -231,8 +237,9 @@ static void emitScalarStorageOrderStore(
     CodeGenFunction &CGF, LValue LV, llvm::Value *Value, Address Addr,
     bool Volatile, QualType Ty, LValueBaseInfo BaseInfo,
     TBAAAccessInfo TBAAInfo, bool IsInit, bool IsNontemporal) {
+  const bool IsBitInt = getUnqualifiedScalarStorageType(Ty)->isBitIntType();
   if (!LV.isReverseScalarStorageOrder() ||
-      !hasPaddedFloatingStorage(CGF, Ty, Value->getType())) {
+      (!IsBitInt && !hasPaddedFloatingStorage(CGF, Ty, Value->getType()))) {
     CGF.EmitStoreOfScalar(Value, Addr, Volatile, Ty, BaseInfo, TBAAInfo,
                           IsInit, IsNontemporal);
     return;
@@ -252,12 +259,20 @@ static void emitScalarStorageOrderStore(
   llvm::IntegerType *ValueIntegerType =
       llvm::IntegerType::get(CGF.getLLVMContext(), ValueBits);
 
-  llvm::Value *Bits =
-      CGF.Builder.CreateBitCast(Value, ValueIntegerType,
-                                "sso.padded.value.bits");
-  Bits = CGF.Builder.CreateZExt(Bits, StorageType, "sso.padded.extend");
-  if (CGF.CGM.getDataLayout().isLittleEndian())
-    Bits = CGF.Builder.CreateShl(Bits, PaddingBits, "sso.padded.pad");
+  llvm::Value *Bits;
+  if (IsBitInt) {
+    Bits = CGF.Builder.CreateIntCast(
+        Value, StorageType,
+        getUnqualifiedScalarStorageType(Ty)->isSignedIntegerType(),
+        "sso.bitint.extend");
+    Bits = CGF.emitScalarByteSwap(Bits, StorageBits);
+  } else {
+    Bits = CGF.Builder.CreateBitCast(Value, ValueIntegerType,
+                                   "sso.padded.value.bits");
+    Bits = CGF.Builder.CreateZExt(Bits, StorageType, "sso.padded.extend");
+    if (CGF.CGM.getDataLayout().isLittleEndian())
+      Bits = CGF.Builder.CreateShl(Bits, PaddingBits, "sso.padded.pad");
+  }
 
   Address StorageAddress = Addr.withElementType(StorageType);
   if (Ty->isAtomicType() && !IsInit) {
@@ -2562,7 +2577,9 @@ llvm::Value *CodeGenFunction::EmitLoadOfScalar(LValue lvalue,
   llvm::Value *V = EmitLoadOfScalar(lvalue.getAddress(), lvalue.isVolatile(),
                                     lvalue.getType(), Loc, lvalue.getBaseInfo(),
                                     lvalue.getTBAAInfo(), lvalue.isNontemporal());
-  if (lvalue.isReverseScalarStorageOrder())
+  if (lvalue.isReverseScalarStorageOrder() &&
+      !scalar_storage_order_detail::getUnqualifiedScalarStorageType(
+           lvalue.getType())->isBitIntType())
     V = emitScalarByteSwap(V, lvalue.getType());
   return V;
 }
@@ -2979,7 +2996,9 @@ void CodeGenFunction::EmitStoreOfScalar(llvm::Value *Value, Address Addr,
 
 void CodeGenFunction::EmitStoreOfScalar(llvm::Value *value, LValue lvalue,
                                         bool isInit) {
-  if (lvalue.isReverseScalarStorageOrder())
+  if (lvalue.isReverseScalarStorageOrder() &&
+      !scalar_storage_order_detail::getUnqualifiedScalarStorageType(
+           lvalue.getType())->isBitIntType())
     value = emitScalarByteSwap(value, lvalue.getType());
 
   if (lvalue.getType()->isConstantMatrixType()) {
@@ -4390,6 +4409,7 @@ LValue CodeGenFunction::EmitUnaryOpLValue(const UnaryOperator *E) {
     LValue ElemLV = MakeAddrLValue(Component, T, LV.getBaseInfo(),
                                    CGM.getTBAAInfoForSubobject(LV, T));
     ElemLV.getQuals().addQualifiers(LV.getQuals());
+    ElemLV.setReverseScalarStorageOrder(LV.isReverseScalarStorageOrder());
     return ElemLV;
   }
   case UO_PreInc:
