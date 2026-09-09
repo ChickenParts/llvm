@@ -1,0 +1,22 @@
+# RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -run-pass=x86-optimize-leas -verify-machineinstrs %s -o - | FileCheck %s
+# Reusing a materialized frame address must retain the implicit SS segment.
+# CHECK-LABEL: name: stack_context
+# CHECK: MOV16mi %0, 1, $noreg, 0, $ss, 4369
+# CHECK: MOV16mi %0, 1, $noreg, 2, $ss, 8738
+--- |
+  define void @stack_context() minsize optsize { ret void }
+...
+---
+name: stack_context
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 28, alignment: 2 }
+body: |
+  bb.0:
+    MOV16mi %stack.0, 1, $noreg, 0, $noreg, 4369
+    MOV16mi %stack.0, 1, $noreg, 2, $noreg, 8738
+    %0:gr16_addr = LEA16r %stack.0, 1, $noreg, 0, $noreg
+    %1:gr16 = MOV16rm %0, 1, $noreg, 0, $ss
+    $ax = COPY %1
+    RET 0, implicit $ax
+...
