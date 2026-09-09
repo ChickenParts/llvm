@@ -532,6 +532,20 @@ bool X86OptimizeLEAsImpl::removeRedundantAddrCalc(MemOpMap &LEAs) {
     ++NumSubstLEAs;
     LLVM_DEBUG(dbgs() << "OptimizeLEAs: Candidate to replace: "; MI.dump(););
 
+    // LEA computes an offset, not a segment-qualified address. In native
+    // IA16 mode a frame index will become BP-relative (implicitly SS), but
+    // the materialized offset can be allocated to BX/SI/DI (implicitly DS).
+    // Preserve the original effective segment explicitly across that change.
+    Register Segment = MI.getOperand(MemOpNo + X86::AddrSegmentReg).getReg();
+    if (!Segment && MBB->getParent()->getSubtarget<X86Subtarget>().isIA16()) {
+      const MachineOperand &Base = MI.getOperand(MemOpNo + X86::AddrBaseReg);
+      const MachineOperand &Index = MI.getOperand(MemOpNo + X86::AddrIndexReg);
+      bool UsesStack = Base.isFI() ||
+                       (Base.isReg() && Base.getReg() == X86::BP) ||
+                       (Index.isReg() && Index.getReg() == X86::BP);
+      Segment = UsesStack ? X86::SS : X86::DS;
+    }
+
     // Change instruction operands.
     MI.getOperand(MemOpNo + X86::AddrBaseReg)
         .ChangeToRegister(DefMI->getOperand(0).getReg(), false);
@@ -540,7 +554,7 @@ bool X86OptimizeLEAsImpl::removeRedundantAddrCalc(MemOpMap &LEAs) {
         .ChangeToRegister(X86::NoRegister, false);
     MI.getOperand(MemOpNo + X86::AddrDisp).ChangeToImmediate(AddrDispShift);
     MI.getOperand(MemOpNo + X86::AddrSegmentReg)
-        .ChangeToRegister(X86::NoRegister, false);
+        .ChangeToRegister(Segment, false);
 
     LLVM_DEBUG(dbgs() << "OptimizeLEAs: Replaced by: "; MI.dump(););
 
