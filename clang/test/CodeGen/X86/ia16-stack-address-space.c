@@ -6,9 +6,8 @@
 // RUN: %clang_cc1 -triple ia16-none-elf -mmemory-model=compact -O0 -S -o /dev/null %s
 // RUN: %clang_cc1 -triple ia16-none-elf -mmemory-model=large -O2 -S -o /dev/null %s
 
-// COMMON: target datalayout = "{{.*}}A2{{.*}}"
-// NEAR: target datalayout = "{{.*}}p:16:16{{.*}}p2:16:16{{.*}}"
-// FAR: target datalayout = "{{.*}}p:32:16{{.*}}p2:16:16{{.*}}"
+// NEAR: target datalayout = "{{.*}}p:16:16{{.*}}p2:16:16{{.*}}A2{{.*}}"
+// FAR: target datalayout = "{{.*}}p:32:16{{.*}}p2:16:16{{.*}}A2{{.*}}"
 
 unsigned short stack_object(unsigned short x) {
   volatile unsigned short local = x;

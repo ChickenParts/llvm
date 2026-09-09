@@ -84,7 +84,7 @@ insb
 outsb
 .endif
 .ifdef BOUND
-boundw %ax, (%bx)
+bound %ax, (%bx)
 .endif
 .ifdef ARPL
 arpl %ax, %bx
@@ -215,7 +215,7 @@ pusha
 popa
 insb
 outsb
-boundw %ax, (%bx)
+bound %ax, (%bx)
 .endif
 
 .ifdef ALL_286

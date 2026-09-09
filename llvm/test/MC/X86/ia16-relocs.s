@@ -14,7 +14,7 @@ callw baz
 
 // CHECK: Relocations [
 // CHECK:   Section ({{.*}}) .rel.text {
-// CHECK:     R_IA16_16 foo
-// CHECK:     R_IA16_PC16 baz
+// CHECK:     R_386_16 foo
+// CHECK:     R_386_PC16 baz
 // CHECK:   }
 // CHECK: ]

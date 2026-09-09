@@ -31,4 +31,5 @@ define i16 @check() {
 ; (a fixed-physreg `mov ah, $0`) before any 16-bit operation reads AX.
 ; CHECK: movb	g_state, %al
 ; CHECK-NEXT: movb	$0, %ah
-; CHECK: cmpw	$1, %ax
+; Both CMP and a dead-result SUB set the equality flags from zero-extended AX.
+; CHECK: {{cmpw|subw}}	$1, %ax

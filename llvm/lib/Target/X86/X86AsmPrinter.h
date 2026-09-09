@@ -193,6 +193,8 @@ public:
   }
 
   bool runOnMachineFunction(MachineFunction &MF) override;
+  bool emitTargetConstant(const Constant *CV, const MCExpr *Expr) override;
+
   void emitFunctionBodyStart() override;
   void emitFunctionBodyEnd() override;
   void emitKCFITypeId(const MachineFunction &MF) override;

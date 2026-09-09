@@ -1,6 +1,7 @@
 // RUN: split-file %s %t
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80586 -O2 -S \
 // RUN:   %t/positive.c -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 80586 -fsyntax-only %t/positive.c
 // RUN: not %clang_cc1 -triple ia16-none-elf -target-cpu 80586 \
 // RUN:   -fsyntax-only %t/negative-y.c 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=ERR-Y
@@ -17,8 +18,8 @@
 // ASM: movq
 // ASM-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
 
-// ERR-Y: error: invalid output constraint '=y' in asm
-// ERR-YM: error: invalid output constraint '=Ym' in asm
+// ERR-Y: error: invalid output size for constraint '=y'
+// ERR-YM: error: invalid output size for constraint '=Ym'
 
 //--- positive.c
 typedef long long __m64 __attribute__((vector_size(8), aligned(2)));

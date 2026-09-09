@@ -583,6 +583,12 @@ public:
                                       const Constant *BaseCV = nullptr,
                                       uint64_t Offset = 0);
 
+  /// Emit a scalar constant that requires target-specific field or relocation
+  /// layout. Return false without emitting anything to use ordinary emitValue.
+  virtual bool emitTargetConstant(const Constant *CV, const MCExpr *Expr) {
+    return false;
+  }
+
   /// Print a general LLVM constant to the .s file.
   /// On AIX, when an alias refers to a sub-element of a global variable, the
   /// label of that alias needs to be emitted before the corresponding element.

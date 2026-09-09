@@ -27,9 +27,10 @@
 ; the expected 0. ChickenDOS's mem_core_read_block ran into this for
 ; `'Z'` (0x5A) MCBs and lost the free-block tail of the chain.
 ;
-; The CHECKs below pin down the post-fix expansion (zero AH first, then
-; the AL write last) and the presence of `movb %{{[a-z]+}}, %al` —
-; i.e. that MCP did NOT delete the boolean-to-AL copy.
+; The boolean may be allocated directly in AL, eliminating the byte COPY.
+; Check that AL receives the comparison result, AH is cleared, and the shift
+; uses that boolean rather than the original input. The shift count must use
+; CL on the 8086, which cannot encode an immediate multi-bit shift.
 
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 < %s | FileCheck %s
 
@@ -42,10 +43,21 @@ define i16 @classify(i8 noundef zeroext %0) {
 }
 
 ; CHECK-LABEL: classify:
-; AH must be zeroed explicitly. MCP must NOT delete the COPY that
-; writes the boolean into AL; the SHL that produces 0 or 4 must operate
-; on AX-as-zext(boolean), not AX-as-zext(byte).
-;
-; CHECK:        movb    $0, %ah
-; CHECK:        movb    %{{[a-z]+}}, %al
-; CHECK:        shlw    $2, %ax
+; CHECK: movb 4(%bp), %al
+; CHECK-NEXT: movb $0, %ah
+; CHECK-NEXT: movw %ax, %dx
+; CHECK-NEXT: cmpw $90, %ax
+; CHECK-NEXT: movb $1, %al
+; CHECK-NEXT: jne [[BOOL_END:.LBB[0-9_]+]]
+; CHECK: movb $0, %al
+; CHECK-NEXT: [[BOOL_END]]:
+; CHECK-NEXT: movb $0, %ah
+; CHECK: movb $2, %cl
+; CHECK-NEXT: shlw %cl, %ax
+; CHECK-NEXT: cmpw $77, %dx
+; CHECK-NEXT: movw $0, %cx
+; CHECK-NEXT: je [[END:.LBB[0-9_]+]]
+; CHECK: movw %ax, %cx
+; CHECK-NEXT: [[END]]:
+; CHECK-NEXT: movw %cx, %ax
+; CHECK: retw

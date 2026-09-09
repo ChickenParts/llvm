@@ -180,3 +180,8 @@ The local `/home/blanham/.local/bin/gh` policy wrapper blocked
 approval requires the account owner to run the command in their own terminal.
 The wrapper was not bypassed. That command is the only remaining publication
 step; all branch integration and push work is complete.
+
+Follow-up verification on September 9: `gh repo view ChickenParts/llvm
+--json defaultBranchRef` now reports `metachicken`. The account-owner step has
+been completed. Subsequent correctness and acceptance work is tracked in
+`2026-09-09-nonextension-issues.md`.

@@ -1,21 +1,21 @@
 ## Verify llvm-objdump recognises and dumps the DOS / ELKS / Win16
 ## image formats produced by ld.lld --oformat={mz,elks,ne}.
 
-# REQUIRES: x86
+# REQUIRES: x86-registered-target
 
 # RUN: echo '.section .text,"ax",@progbits' > %t.s
 # RUN: echo '.globl __start' >> %t.s
 # RUN: echo '__start: movw $0x4c00, %ax; int $0x21' >> %t.s
 # RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %t.s -o %t.o
 
-## MZ: DOS .EXE
+## MZ (DOS): DOS .EXE
 # RUN: ld.lld -m elf_ia16 --oformat mz -e __start %t.o -o %t.exe
 # RUN: llvm-objdump -p %t.exe | FileCheck --check-prefix=MZ %s
 # MZ: file format mz-dos
 # MZ: MZ image entry
 # MZ: CS:IP =
 
-## ELKS: 16-bit a.out
+## ELKS (a.out): 16-bit a.out
 # RUN: ld.lld -m elf_ia16 --oformat elks -e __start %t.o -o %t.elks
 # RUN: llvm-objdump -p %t.elks | FileCheck --check-prefix=ELKS %s
 # ELKS: file format elks-aout
@@ -23,7 +23,7 @@
 # ELKS: text size =
 # ELKS: entry     =
 
-## NE: 16-bit Windows / OS/2
+## NE (Windows / OS/2): 16-bit Windows / OS/2
 # RUN: ld.lld -m elf_ia16 --oformat ne -e __start %t.o -o %t.ne
 # RUN: llvm-objdump -p %t.ne | FileCheck --check-prefix=NE %s
 # NE: file format ne-win16

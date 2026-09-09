@@ -4,7 +4,7 @@
 ## Covers: THEADR module name, .text / .data SEGDEFs, .globl → PUBDEF,
 ## undefined reference → EXTDEF, OFFSET16 and self-relative fixups.
 
-# REQUIRES: x86
+# REQUIRES: x86-registered-target
 
 # RUN: llvm-mc -filetype=obj -triple=ia16-pc-msdos-omf %s -o %t.omf
 # RUN: llvm-objdump --private-headers --syms --reloc %t.omf \
@@ -33,7 +33,7 @@
 .globl greet
 greet:
   movw $msg, %ax
-  calll printf
+  callw printf
   retw
 .section .data,"aw",@progbits
 msg:

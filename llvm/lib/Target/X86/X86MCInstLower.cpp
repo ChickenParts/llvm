@@ -14,6 +14,7 @@
 #include "MCTargetDesc/X86ATTInstPrinter.h"
 #include "MCTargetDesc/X86BaseInfo.h"
 #include "MCTargetDesc/X86EncodingOptimization.h"
+#include "MCTargetDesc/X86IA16CPUFloor.h"
 #include "MCTargetDesc/X86InstComments.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
 #include "MCTargetDesc/X86ShuffleDecode.h"
@@ -138,6 +139,16 @@ void X86AsmPrinter::StackMapShadowTracker::emitShadowPadding(
 }
 
 void X86AsmPrinter::EmitAndCountInstruction(MCInst &Inst) {
+  // Assembly output does not invoke the code emitter. Enforce the same CPU
+  // floor here so that -filetype=asm cannot silently emit illegal instructions.
+  if (Subtarget->isIA16()) {
+    const auto Floor = getX86IA16CPUFloor(Inst, *Subtarget->getInstrInfo());
+    if (!isX86IA16CPUFloorAvailable(Floor, getSubtargetInfo())) {
+      OutContext.reportError(Inst.getLoc(), Twine("instruction requires: ") +
+                                              getX86IA16CPUFloorName(Floor));
+      return;
+    }
+  }
   OutStreamer->emitInstruction(Inst, getSubtargetInfo());
   SMShadowTracker.count(Inst, getSubtargetInfo(), CodeEmitter.get());
 }
@@ -247,6 +258,26 @@ MCOperand X86MCInstLower::LowerSymbolOperand(const MachineOperand &MO,
   case X86II::MO_COFFSTUB:
     break;
 
+  case X86II::MO_IA16_OFFSET:
+  case X86II::MO_IA16_SEGMENT: {
+    const bool IsSegment = MO.getTargetFlags() == X86II::MO_IA16_SEGMENT;
+    MCSymbol *SegmentSym = Sym;
+    if (Ctx.getTargetTriple().isOSBinFormatELF()) {
+      SmallString<128> SegmentName(Sym->getName());
+      if (SegmentName.back() == '&')
+        SegmentName.back() = '!';
+      else if (SegmentName.back() != '!')
+        SegmentName.push_back('!');
+      SegmentSym = Ctx.getOrCreateSymbol(SegmentName);
+      if (!IsSegment)
+        Expr = MCBinaryExpr::createSub(
+            MCSymbolRefExpr::create(Sym, Ctx),
+            MCSymbolRefExpr::create(SegmentSym, Ctx), Ctx);
+    }
+    if (IsSegment)
+      Expr = MCSymbolRefExpr::create(SegmentSym, X86::S_SEG16, Ctx);
+    break;
+  }
   case X86II::MO_TLVP:
     Specifier = X86::S_TLVP;
     break;
@@ -426,12 +457,15 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     MCSymbol *TargetSymbol = GetSymbolFromOperand(Target);
     assert(!TargetSymbol->getName().empty() &&
            "FARCALL16i target symbol must have a name");
-    SmallString<128> SegmentName(TargetSymbol->getName());
-    if (SegmentName.back() == '&')
-      SegmentName.back() = '!';
-    else if (SegmentName.back() != '!')
-      SegmentName.push_back('!');
-    MCSymbol *SegmentSymbol = Ctx.getOrCreateSymbol(SegmentName);
+    MCSymbol *SegmentSymbol = TargetSymbol;
+    if (Ctx.getTargetTriple().isOSBinFormatELF()) {
+      SmallString<128> SegmentName(TargetSymbol->getName());
+      if (SegmentName.back() == '&')
+        SegmentName.back() = '!';
+      else if (SegmentName.back() != '!')
+        SegmentName.push_back('!');
+      SegmentSymbol = Ctx.getOrCreateSymbol(SegmentName);
+    }
     const MCExpr *Segment = MCSymbolRefExpr::create(
         SegmentSymbol, X86::S_SEG16, Ctx);
     OutMI.getOperand(1) = MCOperand::createExpr(Segment);

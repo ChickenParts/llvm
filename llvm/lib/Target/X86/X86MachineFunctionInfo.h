@@ -97,6 +97,8 @@ class X86MachineFunctionInfo : public MachineFunctionInfo {
   /// returning the value of the returned struct in a register. This field
   /// holds the virtual register into which the sret argument is passed.
   Register SRetReturnReg;
+  // A far IA-16 sret pointer is split into two legal words.
+  Register SRetReturnRegHi;
 
   /// GlobalBaseReg - keeps track of the virtual register initialized for
   /// use as the global base register. This is used for PIC in some PIC
@@ -225,6 +227,8 @@ public:
 
   Register getSRetReturnReg() const { return SRetReturnReg; }
   void setSRetReturnReg(Register Reg) { SRetReturnReg = Reg; }
+  Register getSRetReturnRegHi() const { return SRetReturnRegHi; }
+  void setSRetReturnRegHi(Register Reg) { SRetReturnRegHi = Reg; }
 
   Register getGlobalBaseReg() const { return GlobalBaseReg; }
   void setGlobalBaseReg(Register Reg) { GlobalBaseReg = Reg; }

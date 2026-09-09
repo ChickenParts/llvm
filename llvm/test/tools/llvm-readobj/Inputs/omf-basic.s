@@ -2,7 +2,7 @@
 .globl greet
 greet:
   movw $msg, %ax
-  calll printf
+  callw printf
   retw
 .section .data,"aw",@progbits
 msg:

@@ -421,6 +421,9 @@ MachineFunctionInfo *X86TargetMachine::createMachineFunctionInfo(
 }
 
 void X86PassConfig::addIRPasses() {
+  // Reject segmented atomics before expansion can hide the original access.
+  if (TM->getTargetTriple().getArch() == Triple::ia16)
+    addPass(createX86ValidateSegmentedAtomicsPass());
   addPass(createAtomicExpandLegacyPass());
 
   // We add both pass anyway and when these two passes run, we skip the pass

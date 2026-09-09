@@ -10,6 +10,8 @@
 ; register load.
 
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 -filetype=obj < %s -o %t.o
+; RUN: llvm-objdump --triple=ia16-none-elf -d %t.o | FileCheck %s --check-prefix=OBJECT
 
 @arr = local_unnamed_addr global [32 x i32] zeroinitializer, align 2
 
@@ -26,7 +28,15 @@ entry:
 ; CHECK-LABEL: add_pair:
 ; The `arr(,%reg,4)` scaled-index form is unencodable; we must see an
 ; explicit SHL of the index, then a single-register address.
-; CHECK: shlw	$2,
+; CHECK: movb	$2, %cl
+; CHECK-NEXT: shlw	%cl, %bx
+; CHECK-NEXT: shlw	%cl, %si
 ; CHECK-NOT: arr({{[^,]*}},%{{[a-z]+}},
 ; The final loads use single-reg addressing on the SHL'd reg.
-; CHECK: arr(
+; CHECK: movw arr+2(%si), %dx
+; CHECK-NEXT: movw arr(%si), %ax
+; CHECK-NEXT: addw arr(%bx), %ax
+; CHECK-NEXT: adcw arr+2(%bx), %dx
+
+; OBJECT: d3 e3{{.*}}shlw %cl, %bx
+; OBJECT-NEXT: {{.*}} d3 e6{{.*}}shlw %cl, %si

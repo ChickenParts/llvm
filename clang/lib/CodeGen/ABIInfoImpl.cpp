@@ -17,14 +17,26 @@ DefaultABIInfo::~DefaultABIInfo() = default;
 ABIArgInfo DefaultABIInfo::classifyArgumentType(QualType Ty) const {
   Ty = useFirstFieldIfTransparentUnion(Ty);
 
+  auto ClassifyIndirect = [&](bool ByVal = true) {
+    ABIArgInfo AI = getNaturalAlignIndirect(
+        Ty, getDataLayout().getAllocaAddrSpace(), ByVal);
+    // IA16 argument slots are word-aligned. Honor stronger source alignment
+    // with an aligned callee copy, rather than inserting variable ABI padding.
+    if (getContext().getTargetInfo().getTriple().getArch() == llvm::Triple::ia16 &&
+        ByVal && AI.getIndirectAlign() > CharUnits::fromQuantity(2)) {
+      AI.setIndirectAlign(CharUnits::fromQuantity(2));
+      AI.setIndirectRealign(true);
+    }
+    return AI;
+  };
+
   if (isAggregateTypeForABI(Ty)) {
     // Records with non-trivial destructors/copy-constructors should not be
     // passed by value.
     if (CGCXXABI::RecordArgABI RAA = getRecordArgABI(Ty, getCXXABI()))
-      return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace(),
-                                     RAA == CGCXXABI::RAA_DirectInMemory);
+      return ClassifyIndirect(RAA == CGCXXABI::RAA_DirectInMemory);
 
-    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace());
+    return ClassifyIndirect();
   }
 
   // Treat an enum type as its underlying type.
@@ -37,9 +49,11 @@ ABIArgInfo DefaultABIInfo::classifyArgumentType(QualType Ty) const {
         Context.getTypeSize(Context.getTargetInfo().hasInt128Type()
                                 ? Context.Int128Ty
                                 : Context.LongLongTy))
-      return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace());
+      return ClassifyIndirect();
 
-  return (isPromotableIntegerTypeForABI(Ty)
+  // IA-16 passes narrow integers directly; its backend owns word-slot lowering.
+  return (isPromotableIntegerTypeForABI(Ty) &&
+          getContext().getTargetInfo().getTriple().getArch() != llvm::Triple::ia16
               ? ABIArgInfo::getExtend(Ty, CGT.ConvertType(Ty))
               : ABIArgInfo::getDirect());
 }
@@ -63,8 +77,10 @@ ABIArgInfo DefaultABIInfo::classifyReturnType(QualType RetTy) const {
       return getNaturalAlignIndirect(RetTy,
                                      getDataLayout().getAllocaAddrSpace());
 
-  return (isPromotableIntegerTypeForABI(RetTy) ? ABIArgInfo::getExtend(RetTy)
-                                               : ABIArgInfo::getDirect());
+  return (isPromotableIntegerTypeForABI(RetTy) &&
+          getContext().getTargetInfo().getTriple().getArch() != llvm::Triple::ia16
+              ? ABIArgInfo::getExtend(RetTy)
+              : ABIArgInfo::getDirect());
 }
 
 void DefaultABIInfo::computeInfo(CGFunctionInfo &FI) const {
@@ -76,6 +92,28 @@ void DefaultABIInfo::computeInfo(CGFunctionInfo &FI) const {
 
 RValue DefaultABIInfo::EmitVAArg(CodeGenFunction &CGF, Address VAListAddr,
                                  QualType Ty, AggValueSlot Slot) const {
+  if (getContext().getTargetInfo().getTriple().getArch() == llvm::Triple::ia16) {
+    llvm::Value *Cursor = CGF.Builder.CreateLoad(VAListAddr, "argp.cur");
+    TypeInfoChars Info = getContext().getTypeInfoInChars(Ty);
+    ABIArgInfo AI = classifyArgumentType(Ty);
+    bool Indirect = AI.isIndirect() && !AI.getIndirectByVal();
+    llvm::Type *ValueTy = CGF.ConvertTypeForMem(Ty);
+    llvm::Type *SlotTy = Indirect
+        ? llvm::PointerType::get(CGF.getLLVMContext(), AI.getIndirectAddrSpace())
+        : ValueTy;
+    Address Arg(Cursor, SlotTy, CharUnits::fromQuantity(2));
+    CharUnits Size = (Indirect
+        ? CharUnits::fromQuantity(getDataLayout().getPointerSize(
+              AI.getIndirectAddrSpace()))
+        : Info.Width).alignTo(CharUnits::fromQuantity(2));
+    Size = std::max(Size, CharUnits::fromQuantity(2));
+    Address Next = CGF.Builder.CreateConstInBoundsByteGEP(
+        Arg.withElementType(CGF.Int8Ty), Size, "argp.next");
+    CGF.Builder.CreateStore(Next.emitRawPointer(CGF), VAListAddr);
+    if (Indirect)
+      Arg = Address(CGF.Builder.CreateLoad(Arg), ValueTy, Info.Align);
+    return CGF.EmitLoadOfAnyValue(CGF.MakeAddrLValue(Arg, Ty), Slot);
+  }
   return CGF.EmitLoadOfAnyValue(
       CGF.MakeAddrLValue(
           EmitVAArgInstr(CGF, VAListAddr, Ty, classifyArgumentType(Ty)), Ty),

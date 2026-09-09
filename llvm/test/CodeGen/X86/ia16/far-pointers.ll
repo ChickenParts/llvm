@@ -1,5 +1,8 @@
 ; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O0 < %s | FileCheck %s
 
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O0 -filetype=obj < %s -o %t.o
+; RUN: llvm-readobj -r %t.o | FileCheck %s --check-prefix=RELOC
+
 ; Test addrspacecast near -> far (data, AS3)
 ; Should read DS and build a 32-bit seg:off pair.
 define ptr addrspace(3) @near_to_far(ptr %ptr) #0 {
@@ -22,7 +25,7 @@ define ptr @far_to_near(ptr addrspace(3) %far) #0 {
 declare cc 128 void @far_external()
 define void @call_far() #0 {
 ; CHECK-LABEL: call_far:
-; CHECK: lcallw $0, $far_external{{.*}}
+; CHECK: lcallw $"far_external!"@SEG16, $far_external
   call cc 128 void @far_external()
   ret void
 }
@@ -55,3 +58,7 @@ define void @test_far_store(i16 %seg, i16 %off, i16 %val) #0 {
 }
 
 attributes #0 = { "target-cpu"="8086" "target-features"="+16bit-mode,-32bit-mode,-64bit-mode" }
+
+; RELOC: R_386_16 far_external
+; RELOC-NEXT: {{.*}} R_386_SUB16 far_external!
+; RELOC-NEXT: {{.*}} R_386_SEG16 far_external!

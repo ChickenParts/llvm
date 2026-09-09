@@ -268,6 +268,7 @@ FunctionPass *createX86WinEHStateLegacyPass();
 
 /// Expand cross-address-space memcpy/memmove for IA-16.
 FunctionPass *createX86ExpandCrossASMemcpyPass();
+FunctionPass *createX86ValidateSegmentedAtomicsPass();
 
 /// Return a Machine IR pass that expands X86-specific pseudo
 /// instructions into a sequence of actual instructions. This pass

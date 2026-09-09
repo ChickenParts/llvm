@@ -5,7 +5,7 @@
 // RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O0 -S -emit-llvm %t/pentium.c -o - | FileCheck %s --check-prefix=IR
 // RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
 // RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -c %t/pentium.c -o %t.o
-// RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
+// RUN: llvm-objdump --triple=ia16-none-elf -d %t.o | FileCheck %s --check-prefix=OBJECT
 // RUN: %clang -target ia16-none-elf -march=8086 -O2 -S %t/local-target.c -o - | FileCheck %s --check-prefix=LOCAL
 // RUN: not %clang -target ia16-none-elf -march=80486 -c %t/rdtsc-486.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDS586
 // RUN: not %clang -target ia16-none-elf -march=80486 -c %t/cmpxchg8b-486.c -o %t.bad-cx8.o 2>&1 | FileCheck %s --check-prefix=NEEDSCX8
@@ -60,7 +60,8 @@
 // OBJECT: wrmsr
 // OBJECT: movl %cr4, %eax
 // OBJECT: movl %eax, %cr4
-// OBJECT: lock{{.*}}cmpxchg8b
+// OBJECT: lock
+// OBJECT-NEXT: {{.*}}cmpxchg8b
 // OBJECT: set{{e|z}}
 
 // LOCAL: rdtsc

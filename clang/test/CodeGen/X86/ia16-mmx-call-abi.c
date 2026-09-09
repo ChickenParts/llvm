@@ -20,6 +20,6 @@ extern __m64 mmx_external(__m64 value);
 // CHECK-SAME: <1 x i64> {{[^)]*}})
 // CHECK-NOT: sret
 // CHECK-NOT: byval
-// CHECK: call <1 x i64> @mmx_external(<1 x i64> {{[^)]*}})
+// CHECK: call addrspace(1) <1 x i64> @mmx_external(<1 x i64> {{[^)]*}})
 // CHECK: ret <1 x i64>
 __m64 mmx_forward(__m64 value) { return mmx_external(value); }

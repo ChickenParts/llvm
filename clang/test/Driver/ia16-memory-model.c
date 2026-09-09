@@ -6,13 +6,15 @@
 // RUN: %clang -target ia16-unknown-elf -dM -E %s | FileCheck --check-prefix=DEFAULT %s
 
 // Verify default pointer sizes per memory model.
-// RUN: %clang -target ia16-unknown-elf -mmemory-model=tiny -fsyntax-only -DCHECK_PTR_SIZE=2 %s
-// RUN: %clang -target ia16-unknown-elf -mmemory-model=small -fsyntax-only -DCHECK_PTR_SIZE=2 %s
-// RUN: %clang -target ia16-unknown-elf -mmemory-model=medium -fsyntax-only -DCHECK_PTR_SIZE=2 %s
-// RUN: %clang -target ia16-unknown-elf -mmemory-model=compact -fsyntax-only -DCHECK_PTR_SIZE=4 %s
-// RUN: %clang -target ia16-unknown-elf -mmemory-model=large -fsyntax-only -DCHECK_PTR_SIZE=4 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=tiny -fsyntax-only -DCHECK_PTR_SIZE=2 -DCHECK_CODE_PTR_SIZE=2 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=small -fsyntax-only -DCHECK_PTR_SIZE=2 -DCHECK_CODE_PTR_SIZE=2 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=medium -fsyntax-only -DCHECK_PTR_SIZE=2 -DCHECK_CODE_PTR_SIZE=4 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=compact -fsyntax-only -DCHECK_PTR_SIZE=4 -DCHECK_CODE_PTR_SIZE=2 %s
+// RUN: %clang -target ia16-unknown-elf -mmemory-model=large -fsyntax-only -DCHECK_PTR_SIZE=4 -DCHECK_CODE_PTR_SIZE=4 %s
 
 #ifdef CHECK_PTR_SIZE
+_Static_assert(sizeof(void (*)(void)) == CHECK_CODE_PTR_SIZE, "wrong code pointer size");
+_Static_assert(_Alignof(void (*)(void)) == 2, "code pointers must be word-aligned");
 _Static_assert(sizeof(void *) == CHECK_PTR_SIZE, "wrong default pointer size");
 _Static_assert(_Alignof(void *) == 2, "default pointers must be word-aligned");
 _Static_assert(sizeof(void __far *) == 4, "wrong far pointer size");

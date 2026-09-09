@@ -19,7 +19,7 @@
 
 # ERR486: error: instruction requires: 80486 or later
 # ERRP5: error: instruction requires: Pentium or later
-# ERRPOST: error: instruction requires: a processor newer than the modeled Pentium floor
+# ERRPOST: error: instruction requires: a processor newer than the modeled Pentium MMX floor
 # ERRREG: error: instruction requires: a defined IA-16 control or debug register
 
 .text

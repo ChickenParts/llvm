@@ -2,7 +2,7 @@
 ## --oformat=omf.  Covers file-format detection, private headers,
 ## symbol table, and section headers.
 
-# REQUIRES: x86
+# REQUIRES: x86-registered-target
 
 # RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %s -o %t.o
 # RUN: ld.lld -m elf_ia16 --oformat omf %t.o -o %t.omf

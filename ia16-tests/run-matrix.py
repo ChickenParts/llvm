@@ -414,7 +414,8 @@ def main(argv: list[str] | None = None) -> int:
 
                 if not result.reason:
                     disassembly_result = run_step(
-                        [str(objdump), "-d", str(object_path)], "disassembly"
+                        [str(objdump), "-d", "--triple=ia16", f"--mcpu={cpu}",
+                         str(object_path)], "disassembly"
                     )
                     disassembly_path.write_text(
                         disassembly_result.stdout, encoding="utf-8"

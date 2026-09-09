@@ -280,6 +280,10 @@ def NotUseIndirectThunkCalls : Predicate<"!Subtarget->useIndirectThunkCalls()">;
 //===----------------------------------------------------------------------===//
 
 defvar X86_32 = DefaultMode;
-def X86_16 : HwMode<[In16BitMode]>;
+// The native IA-16 ABI uses 16-bit pointer registers. Legacy i386 .code16
+// retains 32-bit pointers even though its default instruction size is 16 bits.
+// MC has no ABI register allocation; its mode still follows In16BitMode.
+def IsIA16Target : Predicate<"Subtarget->isIA16()">;
+def X86_16 : HwMode<[In16BitMode, IsIA16Target]>;
 def X86_64 : HwMode<[In64BitMode, NotX32Mode]>;
 def X86_64_X32 : HwMode<[IsX32Mode]>;

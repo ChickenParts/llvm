@@ -526,7 +526,7 @@ def RetCC_X86 : CallingConv<[
   CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<RetCC_IA16>>,
-  CCIfSubtarget<"is16Bit()", CCDelegateTo<RetCC_IA16>>,
+  CCIfSubtarget<"isIA16()", CCDelegateTo<RetCC_IA16>>,
   CCDelegateTo<RetCC_X86_32>
 ]>;
 
@@ -1125,6 +1125,7 @@ def CC_X86_64 : CallingConv<[
 
 // IA-16 near cdecl: all args on stack with 2-byte slots, no promotion to i32.
 def CC_IA16 : CallingConv<[
+  CCIfByVal<CCPassByVal<2, 2>>,
   CCIfType<[i1, i8], CCPromoteToType<i16>>,
   CCIfType<[i16], CCAssignToStack<2, 2>>,
   CCIfType<[i32], CCAssignToStack<4, 2>>,
@@ -1135,6 +1136,7 @@ def CC_IA16 : CallingConv<[
 // left-to-right (handled by reversing args in LowerCall/LowerFormalArguments).
 // Callee cleans up stack.
 def CC_IA16_Pascal : CallingConv<[
+  CCIfByVal<CCPassByVal<2, 2>>,
   CCIfType<[i1, i8], CCPromoteToType<i16>>,
   CCIfType<[i16], CCAssignToStack<2, 2>>,
   CCIfType<[i32], CCAssignToStack<4, 2>>,
@@ -1143,6 +1145,7 @@ def CC_IA16_Pascal : CallingConv<[
 
 // IA-16 __stdcall: same as cdecl but callee cleans up stack.
 def CC_IA16_StdCall : CallingConv<[
+  CCIfByVal<CCPassByVal<2, 2>>,
   CCIfType<[i1, i8], CCPromoteToType<i16>>,
   CCIfType<[i16], CCAssignToStack<2, 2>>,
   CCIfType<[i32], CCAssignToStack<4, 2>>,
@@ -1152,6 +1155,7 @@ def CC_IA16_StdCall : CallingConv<[
 // IA-16 __watcall: first 4 args in AX, DX, BX, CX; rest on stack.
 // Callee cleans up the stack portion.
 def CC_IA16_WatCall : CallingConv<[
+  CCIfByVal<CCPassByVal<2, 2>>,
   CCIfType<[i1, i8], CCPromoteToType<i16>>,
   CCIfType<[i16], CCAssignToReg<[AX, DX, BX, CX]>>,
   CCIfType<[i16], CCAssignToStack<2, 2>>,
@@ -1170,7 +1174,7 @@ def CC_X86 : CallingConv<[
   CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<CC_IA16_Pascal>>,
   CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<CC_IA16_StdCall>>,
   CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<CC_IA16_WatCall>>,
-  CCIfSubtarget<"is16Bit()", CCDelegateTo<CC_IA16>>,
+  CCIfSubtarget<"isIA16()", CCDelegateTo<CC_IA16>>,
   CCDelegateTo<CC_X86_32>
 ]>;
 
