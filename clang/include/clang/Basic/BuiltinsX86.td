@@ -5071,6 +5071,15 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_outw : X86NoPrefixBuiltin<"void(unsigned short, unsigned short)">;
 }
 
+// Transfer a complete register/segment context. The frontend stages these
+// scalar values in an SS-qualified private record before lowering the
+// non-returning machine transfer. Keep the builtin scalar so a constant
+// compound literal can select the direct constant-target form at -O0.
+let Attributes = [NoThrow, NoReturn] in {
+  def __builtin_ia16_context_transfer :
+      X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
+}
+
 let Features = "avx512bmm", Attributes = [NoThrow, Const, Constexpr, RequiredVectorWidth<512>] in {
   def bmacor16x16x16_v32hi : X86Builtin<"_Vector<32, short>(_Vector<32, short>, _Vector<32, short>, _Vector<32, short>)">;
   def bmacxor16x16x16_v32hi : X86Builtin<"_Vector<32, short>(_Vector<32, short>, _Vector<32, short>, _Vector<32, short>)">;

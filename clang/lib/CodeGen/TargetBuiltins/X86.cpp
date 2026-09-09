@@ -780,6 +780,80 @@ Value *CodeGenFunction::EmitX86CpuInit() {
   return Builder.CreateCall(Func);
 }
 
+// Lower a complete IA-16 context into a private SS-qualified record before
+// handing control to the backend. The scalar frontend signature is
+// intentional: it lets a constant compound literal carry constant CS:IP and
+// FLAGS through -O0, while the record itself remains independent of the
+// caller's data segment and of any live C stack temporaries.
+static Value *EmitIA16ContextTransfer(CodeGenFunction &CGF, const CallExpr *E,
+                                      ArrayRef<Value *> Ops) {
+  assert(Ops.size() == 14 && "IA16 context transfer expects fourteen words");
+
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  auto *FrameTy = llvm::ArrayType::get(Int16Ty, 14);
+
+  // This address is explicitly SS-qualified. All input values have already
+  // been evaluated by EmitX86BuiltinExpr, so the following stores complete a
+  // normalized private snapshot before the machine pseudo can change SS:SP.
+  RawAddress Frame =
+      CGF.CreateTempAlloca(FrameTy, getLangASFromTargetAS(2),
+                           CharUnits::fromQuantity(2), "ia16.context");
+  Value *Stack = Frame.getPointer();
+
+  // The initial implementation targets the 8086 FLAGS profile. Bits 1 and
+  // 12..15 read as one on that processor; bits 3 and 5 are reserved. Keeping
+  // this normalization in the frontend makes both IRET and POPF receive the
+  // same documented value.
+  Value *Flags =
+      Builder.CreateOr(Builder.CreateAnd(Ops[13], Builder.getInt16(0x0fd5)),
+                       Builder.getInt16(0xf002));
+
+  for (unsigned I = 0; I != 14; ++I) {
+    Value *ValueToStore = I == 13 ? Flags : Ops[I];
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Builder.CreateAlignedStore(ValueToStore, Dst, llvm::Align(2));
+  }
+
+  // At -O0 a constant compound literal is often represented by an alloca
+  // load. Recover constants from the source expressions so the backend can
+  // use its direct literal CS:IP form without relying on optimization.
+  auto getConstantWord = [&](unsigned Index) -> ConstantInt * {
+    if (auto Constant =
+            E->getArg(Index)->getIntegerConstantExpr(CGF.getContext()))
+      return ConstantInt::get(Int16Ty, Constant->getZExtValue());
+    return dyn_cast<ConstantInt>(Ops[Index]);
+  };
+
+  ConstantInt *IP = getConstantWord(12);
+  ConstantInt *CS = getConstantWord(11);
+  ConstantInt *ConstantFlags = dyn_cast<ConstantInt>(Flags);
+  bool UseDirect =
+      IP && CS && ConstantFlags && !(ConstantFlags->getZExtValue() & 0x0100);
+
+  SmallVector<Value *, 4> IntrinsicOps;
+  Intrinsic::ID ID;
+  if (UseDirect) {
+    // The direct intrinsic carries IP, CS, and normalized FLAGS as
+    // immediates. IF is restored by the late expansion after POPF; TF uses
+    // generic IRET so no single-step trap can occur in the expansion window.
+    ID = Intrinsic::x86_ia16_context_transfer_direct;
+    IntrinsicOps = {Stack, IP, CS, ConstantFlags};
+  } else {
+    ID = Intrinsic::x86_ia16_context_transfer;
+    IntrinsicOps = {Stack};
+  }
+
+  CallInst *Call = Builder.CreateCall(CGF.CGM.getIntrinsic(ID), IntrinsicOps);
+  Call->setDoesNotReturn();
+  Call->setDoesNotThrow();
+  Builder.CreateUnreachable();
+  // Expression emission must retain an insertion point, even after a
+  // nonreturning builtin (as for __builtin_longjmp and __builtin_eh_return).
+  CGF.EmitBlock(CGF.createBasicBlock("ia16.context.cont"));
+  return Call;
+}
+
 // Lower register-frame firmware calls in one opaque operation so register
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
@@ -3350,6 +3424,9 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_offset:
     // ptr & 0xFFFF
     return Builder.CreateTrunc(Ops[0], Int16Ty);
+
+  case X86::BI__builtin_ia16_context_transfer:
+    return EmitIA16ContextTransfer(*this, E, Ops);
 
   // IA-16 system programming builtins
   case X86::BI__builtin_ia16_interrupt_registers: {

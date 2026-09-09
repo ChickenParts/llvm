@@ -494,6 +494,97 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::IA16_CONTEXT_TRANSFER:
+  case X86::IA16_CONTEXT_TRANSFER_DIRECT: {
+    // This pseudo is expanded only after register allocation. Copy its
+    // normalized SS record address to SI before any scratch register is
+    // changed; every source load below is explicitly SS:SI-relative.
+    const bool IsDirect = Opcode == X86::IA16_CONTEXT_TRANSFER_DIRECT;
+    Register Context = MBBI->getOperand(0).getReg();
+    if (Context != X86::SI)
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::SI).addReg(Context);
+
+    auto LoadContextWord = [&](unsigned Dst, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst)
+          .addReg(X86::SI)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(X86::SS);
+    };
+    auto StoreDestinationWord = [&](unsigned Src, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr))
+          .addReg(X86::DI)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(X86::ES)
+          .addReg(Src);
+    };
+
+    // Read target SS:SP while SS still names the source snapshot. The
+    // destination record is placed below the requested final SP, so its
+    // leading word is exactly the value consumed by the first POP.
+    LoadContextWord(X86::DX, 18); // target SS
+    LoadContextWord(X86::BX, 20); // target SP
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::DI).addReg(X86::BX);
+    const unsigned RecordSize = IsDirect ? 20 : 24;
+    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::DI)
+        .addReg(X86::DI)
+        .addImm(RecordSize);
+
+    // ES is a scratch segment for the destination writes. It is loaded before
+    // SS changes, and no instruction is inserted between MOV SS and MOV SP
+    // below, preserving the 8086 interrupt shadow around the stack switch.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(X86::DX);
+
+    // Destination order is AX..BP, DS, ES, followed by either IP/CS/FLAGS for
+    // IRET or FLAGS alone for the direct POPF/far-JMP form.
+    static constexpr unsigned ContextOffsets[] = {0,  2,  4,  6,  8,  10,
+                                                  12, 14, 16, 24, 22, 26};
+    const unsigned StoredWords = IsDirect ? 10 : 12;
+    for (unsigned I = 0; I != StoredWords; ++I) {
+      unsigned Offset = IsDirect && I == 9 ? 26 : ContextOffsets[I];
+      LoadContextWord(X86::AX, Offset);
+      if (IsDirect && I == 9)
+        // POPF must not enable interrupts or single-step before the final
+        // literal far jump. IF is restored by the immediately following STI.
+        BuildMI(MBB, MBBI, DL, TII->get(X86::AND16ri), X86::AX)
+            .addReg(X86::AX)
+            .addImm(0xfcff);
+      StoreDestinationWord(X86::AX, I * 2);
+    }
+
+    // Complete the stack switch as one adjacent MOV SS/MOV SP pair. BX is
+    // then the destination record base used by the POP sequence.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::BX)
+        .addReg(X86::BX)
+        .addImm(RecordSize);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS).addReg(X86::DX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::SP).addReg(X86::BX);
+
+    for (unsigned Reg :
+         {X86::AX, X86::BX, X86::CX, X86::DX, X86::SI, X86::DI, X86::BP})
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), Reg);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPDS16));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPES16));
+
+    if (!IsDirect) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::IRET16));
+    } else {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPF16));
+      const unsigned Flags = MBBI->getOperand(3).getImm();
+      if (Flags & 0x0200)
+        BuildMI(MBB, MBBI, DL, TII->get(X86::STI));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::FARJMP16i))
+          .addImm(MBBI->getOperand(1).getImm())  // IP
+          .addImm(MBBI->getOperand(2).getImm()); // CS
+    }
+
+    MBB.erase(MBBI);
+    return true;
+  }
   case X86::FAR_LOAD16:
   case X86::FAR_LOAD8: {
     // Expand to: MOV ES, seg; MOV dst, ES:[off]
