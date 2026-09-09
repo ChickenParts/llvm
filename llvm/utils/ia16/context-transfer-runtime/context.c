@@ -2,6 +2,9 @@
 #ifndef NEGATIVE
 #define NEGATIVE 0
 #endif
+#ifndef TEST_SP
+#define TEST_SP 0xe000
+#endif
 #define CONTEXT                                                                \
   ((ia16_context_t){.ax = (0x1111 ^ NEGATIVE),                                 \
                     .bx = 0x2222,                                              \
@@ -13,7 +16,7 @@
                     .ds = 0x4567,                                              \
                     .es = 0x5678,                                              \
                     .ss = 0x3000,                                              \
-                    .sp = 0xe000,                                              \
+                    .sp = TEST_SP,                                              \
                     .cs = 0x2000,                                              \
                     .ip = 0x0100,                                              \
                     .flags = TEST_FLAGS})
