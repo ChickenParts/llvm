@@ -1,0 +1,81 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: %python %t/make.py %t/ref.obj
+# RUN: ld.lld -m elf_ia16 --oformat=binary -T %t/layout.ld %t/ref.obj -o %t/out.bin
+# RUN: %python %t/check.py %t/out.bin
+
+## UASM uses external-target FIXUPP method 6 with the addend in LEDATA.
+## Preserve positive and negative addends for byte, word and far-pointer
+## offsets, and apply the near-call PC adjustment exactly once. Include an
+## explicit-displacement fixup with nonzero LEDATA as a control. Generate OMF directly so this
+## regression does not require a third-party assembler.
+
+#--- layout.ld
+SECTIONS {
+  . = 0;
+  .data : { *(.data) }
+  target = 0x40;
+  /DISCARD/ : { *(.note*) }
+}
+
+#--- make.py
+import struct
+import sys
+from pathlib import Path
+
+
+def word(value):
+    return struct.pack('<H', value & 0xffff)
+
+
+def record(kind, data):
+    data = bytes([kind]) + word(len(data) + 1) + data
+    return data + bytes([-sum(data) & 0xff])
+
+
+def name(value):
+    return bytes([len(value)]) + value
+
+
+# location type, self-relative, embedded value, explicit displacement.
+cases = [(1, False, word(8), None),
+         (1, False, word(-2), None),
+         (0, False, bytes([3]), None),
+         (0, False, bytes([0xfd]), None),
+         (3, False, word(6) + word(0), None),
+         (1, True, word(4), None),
+         (1, True, word(-4), None),
+         (1, False, word(0x1234), 7),
+         (1, True, word(0x5678), 0),
+         (3, False, word(-6) + word(0), None)]
+data = bytearray()
+fixups = bytearray()
+for location, relative, embedded, displacement in cases:
+    offset = len(data)
+    data += embedded
+    # LOCAT: segment/self relative, location type and ten-bit source offset.
+    fixups += bytes([0x80 | (0 if relative else 0x40) |
+                     (location << 2) | (offset >> 8), offset & 0xff])
+    # Frame = target; target = EXTDEF #1; P selects no displacement.
+    fixups += bytes([0x52 | (4 if displacement is None else 0), 1])
+    if displacement is not None:
+        fixups += word(displacement)
+
+obj = record(0x80, name(b'addends'))
+obj += record(0x96, name(b'_DATA') + name(b'DATA'))
+# Byte-aligned, public-combine, 16-bit segment, name #1, class #2.
+obj += record(0x98, bytes([0x28]) + word(len(data)) + bytes([1, 2, 0]))
+obj += record(0x8c, name(b'target') + bytes([0]))
+obj += record(0xa0, bytes([1]) + word(0) + data)
+obj += record(0x9c, fixups)
+obj += record(0x8a, bytes([0]))
+Path(sys.argv[1]).write_bytes(obj)
+
+#--- check.py
+import sys
+from pathlib import Path
+
+actual = Path(sys.argv[1]).read_bytes()
+# target = 0x40. Near references at offsets 10, 12 and 16 subtract P+2.
+expected = bytes.fromhex('48 00 3e 00 43 3d 46 00 04 00 38 00 2e 00 47 00 2e 00 3a 00 04 00')
+assert actual == expected, (actual.hex(' '), expected.hex(' '))
