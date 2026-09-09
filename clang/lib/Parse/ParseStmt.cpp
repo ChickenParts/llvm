@@ -374,12 +374,6 @@ Retry:
     HandlePragmaMSStruct();
     return StmtEmpty();
 
-  case tok::annot_pragma_scalar_storage_order:
-    ProhibitAttributes(CXX11Attrs);
-    ProhibitAttributes(GNUAttrs);
-    HandlePragmaScalarStorageOrder();
-    return StmtEmpty();
-
   case tok::annot_pragma_align:
     ProhibitAttributes(CXX11Attrs);
     ProhibitAttributes(GNUAttrs);
@@ -996,9 +990,6 @@ void Parser::ParseCompoundStatementLeadingPragmas() {
       break;
     case tok::annot_pragma_msstruct:
       HandlePragmaMSStruct();
-      break;
-    case tok::annot_pragma_scalar_storage_order:
-      HandlePragmaScalarStorageOrder();
       break;
     case tok::annot_pragma_align:
       HandlePragmaAlign();
