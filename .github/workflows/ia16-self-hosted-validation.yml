@@ -6,7 +6,7 @@ on:
       ref:
         description: Branch, tag, or commit to validate
         required: true
-        default: ia16
+        default: metachicken
         type: string
       parallelism:
         description: Maximum parallel build jobs
@@ -36,18 +36,32 @@ jobs:
 
       - name: Verify runner dependencies
         shell: bash
+        env:
+          IA16_REQUESTED_REF: ${{ inputs.ref }}
+          IA16_REQUESTED_PARALLELISM: ${{ inputs.parallelism }}
         run: |
           set -euxo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          for tool in cmake ninja python3 c++ qemu-system-i386 nasm dosbox zstd; do
+          test -n "$IA16_REQUESTED_REF"
+          case "$IA16_REQUESTED_PARALLELISM" in
+            ''|*[!0-9]*)
+              printf 'parallelism must be a positive integer\n' >&2
+              exit 2
+              ;;
+          esac
+          test "$IA16_REQUESTED_PARALLELISM" -gt 0
+          for tool in \
+            git cmake ninja python3 c++ \
+            cat find grep rm sort tar sha256sum tee realpath dirname basename \
+            uname; do
             command -v "$tool"
           done
-          case '${{ inputs.parallelism }}' in
-            ''|*[!0-9]*) exit 2 ;;
-          esac
-          test '${{ inputs.parallelism }}' -gt 0
           git rev-parse HEAD | tee validated-sha.txt
-          uname -a | tee runner-environment.txt
+          {
+            uname -a
+            printf 'requested_ref=%s\nparallelism=%s\n' \
+              "$IA16_REQUESTED_REF" "$IA16_REQUESTED_PARALLELISM"
+          } | tee runner-environment.txt
 
       - name: Validate IA-16 toolchain
         id: validate
@@ -62,13 +76,21 @@ jobs:
       - name: Record outcome
         if: always()
         shell: bash
+        env:
+          IA16_REQUESTED_REF: ${{ inputs.ref }}
+          IA16_VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
         run: |
-          cat > ia16-selfhosted-outcomes.txt <<EOF
-          run_id=${{ github.run_id }}
-          requested_ref=${{ inputs.ref }}
-          checked_out_sha=$(cat validated-sha.txt 2>/dev/null || true)
-          validation=${{ steps.validate.outcome }}
-          EOF
+          set -euo pipefail
+          checked_out_sha=
+          if [[ -r validated-sha.txt ]]; then
+            checked_out_sha=$(<validated-sha.txt)
+          fi
+          {
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'requested_ref=%s\n' "$IA16_REQUESTED_REF"
+            printf 'checked_out_sha=%s\n' "$checked_out_sha"
+            printf 'validation=%s\n' "$IA16_VALIDATE_OUTCOME"
+          } > ia16-selfhosted-outcomes.txt
           cat ia16-selfhosted-outcomes.txt
 
       - name: Upload validation evidence
@@ -81,6 +103,7 @@ jobs:
             runner-environment.txt
             ia16-selfhosted-outcomes.txt
             ia16-selfhosted-*.log
+            ia16-selfhosted-runtime-members.txt
             ia16-selfhosted-runtime-symbols.txt
             ia16-selfhosted-runtime-undefined.txt
             ia16-far-call-*.s

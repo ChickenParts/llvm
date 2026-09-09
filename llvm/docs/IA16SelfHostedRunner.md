@@ -29,25 +29,29 @@ The validation job fails closed unless these commands are installed:
 - `ninja`
 - `python3`
 - a working host `c++` compiler
-- `qemu-system-i386`
-- `nasm`
-- `dosbox`
-- `zstd`
+- `git`
+- the standard utilities `cat`, `find`, `grep`, `rm`, `sort`, `tar`, `sha256sum`,
+  `tee`, `realpath`, `dirname`, `basename`, and `uname`
 
 On openSUSE Tumbleweed, install the corresponding distribution packages before
 starting the service. Keep the runner account unprivileged; the workflow never
-uses `sudo` and does not require root access.
+uses `sudo` and does not require root access. This workflow does not invoke
+QEMU, NASM, DOSBox, or DOSBox-X; those tools belong to separate external
+runtime acceptance gates.
 
 ## Running validation
 
-Open **Actions → IA-16 self-hosted validation → Run workflow**. Use `ia16` for
-the integration branch or supply an exact feature branch, tag, or commit.
-Parallelism defaults to four jobs.
+Open **Actions → IA-16 self-hosted validation → Run workflow**. The default
+revision is `metachicken`; supply an exact feature branch, tag, or commit when
+validating another trusted revision. Parallelism defaults to four jobs.
 
 The workflow and standalone script perform an assertions-enabled X86-only LLVM,
-Clang, and LLD build; the complete IA-16 lit selection; compiler-rt archive and
+Clang, and LLD build; the IA-16 lit selection; compiler-rt builtins archive and
 link smoke testing; small, medium, compact, and large model far-call emission
-and 8086 reassembly; the standalone compiler matrix; and evidence upload.
+and 8086 reassembly; and the complete 1,800-cell compiler matrix. Matrix cells
+retain their objects, disassembly, emitted assembly, compiler logs, and CPU-floor
+audit logs. The validation fails if the matrix summary or its recorded release
+dimensions do not report all 1,800 cells passing.
 
 The shell script is also directly usable outside Actions:
 
@@ -55,11 +59,17 @@ The shell script is also directly usable outside Actions:
 IA16_PARALLELISM=8 llvm/utils/ia16/run-self-hosted-validation.sh
 ```
 
+The build, compiler-rt, and matrix output directories must be absent before a
+run. The script refuses existing paths so a mistaken environment override
+cannot delete a shared build or report directory. The workflow's clean
+checkout removes untracked output from the dedicated Actions workspace before
+each run.
+
 ## Security boundary
 
 Treat a self-hosted runner as a machine on which workflow code executes with
 the runner account's authority. Use a dedicated account or disposable VM, do
 not expose unrelated credentials, and never enable this workflow for untrusted
 fork pull requests. `persist-credentials` is disabled and repository
-permissions are read-only, but those controls do not make arbitrary code safe
-to execute on a personal workstation.
+permissions are read-only, but those controls do not make arbitrary code safe to
+execute on a personal workstation.
