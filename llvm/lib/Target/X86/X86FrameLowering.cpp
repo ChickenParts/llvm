@@ -135,13 +135,20 @@ bool X86FrameLowering::needsFrameIndexResolution(
 /// allocas or if frame pointer elimination is disabled.
 bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  // IA-16: 8086 can't use SP in memory addressing (no SIB byte). Keep a
-  // frame pointer whenever this function has stack objects, so frame-index
-  // references (including arguments and spill slots) use BP. A stackless
-  // function can omit the otherwise unnecessary frame record.
-  if (IsIA16 && (MFI.hasStackObjects() ||
-                 MF.getFunction().getCallingConv() == CallingConv::X86_INTR))
-    return true;
+  // 8086 cannot address stack data through SP. Fixed spill objects for
+  // callee-saved registers are handled by PUSH/POP, however, and must not
+  // introduce a frame pointer after assignCalleeSavedSpillSlots has already
+  // decided whether to reserve the BP save slot.
+  if (IsIA16) {
+    if (MF.getFunction().getCallingConv() == CallingConv::X86_INTR)
+      return true;
+    for (int FI = MFI.getObjectIndexBegin(), E = MFI.getObjectIndexEnd();
+         FI != E; ++FI) {
+      if (!MFI.isDeadObjectIndex(FI) &&
+          !(MFI.isFixedObjectIndex(FI) && MFI.isSpillSlotObjectIndex(FI)))
+        return true;
+    }
+  }
   return (MF.disableFramePointerElim() || TRI->hasStackRealignment(MF) ||
           MFI.hasVarSizedObjects() || MFI.isFrameAddressTaken() ||
           MFI.hasOpaqueSPAdjustment() ||
