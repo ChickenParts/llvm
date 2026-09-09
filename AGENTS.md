@@ -5,6 +5,10 @@ contributors. Work is **branch-first**, not pull-request-first.
 
 ## Standing rules
 
+- `metachicken` is the canonical integration and default branch, locally and on
+  GitHub. Upstream LLVM uses `upstream/main`; merge upstream updates into
+  `metachicken` while preserving the fork features and contributor history.
+
 - Do **not** open a pull request unless Bryce explicitly asks for one.
 - Commit work directly to the named feature, agent, or integration branch.
 - Use issues and checked-in planning documents for coordination, task breakdown,

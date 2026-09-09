@@ -13,7 +13,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ASTWriter.h"
+#include "clang/Serialization/ASTWriter.h"
 #include "clang/Basic/PragmaKinds.h"
 #include "clang/Sema/Sema.h"
 #include "clang/Serialization/ASTBitCodes.h"

@@ -619,7 +619,7 @@ void baremetal::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
     CmdArgs.push_back(Args.MakeArgString(Script));
     CmdArgs.push_back("--mac68k-clang");
-    CmdArgs.push_back(D.getClangProgramPath());
+    CmdArgs.push_back(D.getDriverProgramPath());
     CmdArgs.push_back("--mac68k-ld-lld");
     CmdArgs.push_back(Args.MakeArgString(D.GetProgramPath("ld.lld", TC)));
     CmdArgs.push_back("--mac68k-runtime-dir");

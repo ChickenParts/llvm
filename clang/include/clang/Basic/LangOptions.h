@@ -81,6 +81,7 @@ class LangOptionsBase {
   friend class CompilerInvocationBase;
 
 public:
+  using ScalarStorageOrderKind = clang::ScalarStorageOrderKind;
   using Visibility = clang::Visibility;
   using RoundingMode = llvm::RoundingMode;
   using CFBranchLabelSchemeKind = clang::CFBranchLabelSchemeKind;
