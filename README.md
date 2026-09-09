@@ -1,4 +1,13 @@
-# LLVM IA-16: First-Class 16-bit x86 Backend
+# Metachicken LLVM
+
+`metachicken` is the maintained integration branch for ChickenParts LLVM. It
+combines IA-16, M68k and classic Macintosh support, scalar storage order, and
+Teratoma Objective-C runtime selection with upstream LLVM `main`.
+
+See `docs/superpowers/plans/2026-09-09-metachicken-integration.md` for the
+integration inputs and validation record.
+
+## IA-16 backend
 
 An in-progress, first-class 16-bit x86 (IA-16) backend for LLVM, Clang,
 and LLD. It targets the 8086 family and later real-mode x86 CPU floors with a

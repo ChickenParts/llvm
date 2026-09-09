@@ -175,7 +175,7 @@ public:
                    "pentium", "pentium-mmx", "pentium_mmx"});
   }
 
-  bool setCPU(const std::string &Name) override {
+  bool setCPU(StringRef Name) override {
     StringRef EffectiveCPU = normalizeCPUName(Name);
     if (!isValidCPUName(EffectiveCPU))
       return false;

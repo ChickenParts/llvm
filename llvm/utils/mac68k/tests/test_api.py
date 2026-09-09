@@ -53,7 +53,7 @@ class APICatalogTests(unittest.TestCase):
             types.index("typedef const UInt8 *ConstStringPtr;"),
             types.index("typedef ConstStringPtr ConstStr255Param;"),
         )
-        self.assertIn(".word 0xA9C8", traps)
+        self.assertIn(".short 0xA9C8", traps)
         self.assertIn("void SysBeep(SInt16 duration)", traps)
         self.assertIn("Inside Macintosh", docs)
         self.assertIn("system name `ExitToShell`", docs)

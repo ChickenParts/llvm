@@ -172,7 +172,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
         self.assertEqual(body.count("pea     -10(%a6)"), 2)
         self.assertEqual(body.count("pea     -20(%a6)"), 2)
         self.assertEqual(generated.manifest["bridges"]["generated"], 1)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
     def test_floating_parameters_compose_with_result_items(self) -> None:
         generated = generate_sdk(
@@ -233,7 +233,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
             header,
         )
         self.assertEqual(generated.manifest["bridges"]["generated"], 2)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
     def test_register_real_parameter_copies_raw_bits(self) -> None:
         generated = generate_sdk(
@@ -262,7 +262,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
         )
         self.assertNotIn("__mac68k_", body)
         self.assertEqual(generated.manifest["bridges"]["generated"], 1)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
     def test_register_real_result_moves_raw_bits_to_d0(self) -> None:
         generated = generate_sdk(
@@ -292,7 +292,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
         header = generated.files[pathlib.Path("include/MacToolbox.h")]
         self.assertIn("Real RegisterRealResult(void);", header)
         self.assertEqual(generated.manifest["bridges"]["generated"], 1)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
     def test_register_real_composes_with_aggregate_result(self) -> None:
         generated = generate_sdk(
@@ -324,7 +324,7 @@ class FloatingParameterBridgeTests(unittest.TestCase):
         )
         self.assertNotIn("__mac68k_", body)
         self.assertEqual(generated.manifest["bridges"]["generated"], 1)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
     def test_register_double_stays_explicitly_unsupported(self) -> None:
         generated = generate_sdk(

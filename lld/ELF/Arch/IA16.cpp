@@ -38,9 +38,10 @@ public:
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
-  void scanSection(InputSectionBase &sec) override;
+  void scanSection(InputSectionBase &sec, unsigned shard) override;
   template <class ELFT, class RelTy>
-  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels);
+  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+                       unsigned shard);
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
@@ -116,8 +117,9 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
 }
 
 template <class ELFT, class RelTy>
-void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels) {
-  RelocScan scanner(ctx, &sec);
+void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+                           unsigned shard) {
+  RelocScan scanner(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());
 
   for (auto it = rels.begin(); it != rels.end(); ++it) {
@@ -142,8 +144,8 @@ void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels) {
   }
 }
 
-void IA16::scanSection(InputSectionBase &sec) {
-  lld::elf::scanSection1<IA16, ELF32LE>(*this, sec);
+void IA16::scanSection(InputSectionBase &sec, unsigned shard) {
+  lld::elf::scanSection1<IA16, ELF32LE>(*this, sec, shard);
 }
 
 void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {

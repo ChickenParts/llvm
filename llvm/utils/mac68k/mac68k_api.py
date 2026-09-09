@@ -407,7 +407,7 @@ def trap_body(routine: Mapping[str, Any]) -> list[str]:
         fragments = [
             f"move.{'w' if item['push'] == 'word' else 'l'} %{index},-(%%sp)"
             for index, item in enumerate(parameters)
-        ] + [f".word {word}" for word in words]
+        ] + [f".short {word}" for word in words]
         body = ["  __asm__ volatile("]
         for index, fragment in enumerate(fragments):
             suffix = "\\n\\t" if index + 1 != len(fragments) else ""
@@ -434,7 +434,7 @@ def render_traps(catalog: Mapping[str, Any]) -> str:
     lines += [
         "",
         "#define MAC68K_TRAP0(OPCODE) \\",
-        '  __asm__ volatile(".word " #OPCODE ::: "cc", "memory")',
+        '  __asm__ volatile(".short " #OPCODE ::: "cc", "memory")',
         "",
     ]
     for routine in owner["routines"]:

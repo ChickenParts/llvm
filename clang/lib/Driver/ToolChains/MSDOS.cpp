@@ -25,7 +25,7 @@ MSDOSToolChain::MSDOSToolChain(const Driver &D, const llvm::Triple &Triple,
     : Generic_ELF(D, Triple, Args) {}
 
 void MSDOSToolChain::addClangTargetOptions(
-    const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args,
+    const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args, BoundArch BA,
     Action::OffloadKind DeviceOffloadKind) const {
   // Default to -ffreestanding for DOS targets (no hosted C library).
   if (!DriverArgs.hasArg(options::OPT_ffreestanding,

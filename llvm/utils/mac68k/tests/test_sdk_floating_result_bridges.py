@@ -158,9 +158,9 @@ class FloatingResultBridgeTests(unittest.TestCase):
         self.assertIn("Real ReturnReal(", header)
         self.assertIn("Double ReturnDouble(", header)
         self.assertEqual(generated.manifest["bridges"]["generated"], 2)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
-    def test_register_floating_result_stays_explicitly_unsupported(self) -> None:
+    def test_register_real_result_uses_native_result_register(self) -> None:
         generated = generate_sdk(
             _document(
                 [
@@ -174,9 +174,16 @@ class FloatingResultBridgeTests(unittest.TestCase):
             )
         )
         unsupported = generated.files[pathlib.Path("UNSUPPORTED.md")]
-        self.assertIn("RegisterRealResult", unsupported)
-        self.assertIn("unsupported return layout", unsupported)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 1)
+        self.assertNotIn("RegisterRealResult", unsupported)
+        body = _assembly_body(
+            generated.files[pathlib.Path("runtime/toolbox_stubs.s")],
+            "RegisterRealResult",
+        )
+        self.assertIn(".word   0xA8AD", body)
+        self.assertNotIn("__mac68k_", body)
+        self.assertNotIn("move.l  %d0,%d0", body)
+        self.assertEqual(generated.manifest["bridges"]["generated"], 1)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
 
 if __name__ == "__main__":
