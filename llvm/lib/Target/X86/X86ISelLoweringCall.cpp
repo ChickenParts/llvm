@@ -1537,6 +1537,13 @@ X86TargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
   // pointers are far pointers (IA-16 compact and large models).
   MVT PtrVT = getFrameIndexTy(DAG.getDataLayout());
 
+  if (Subtarget.isIA16() && CallConv == CallingConv::X86_INTR && i == 0) {
+    // Real-mode IP, CS and FLAGS are at entry SS:SP. The IR argument is an
+    // ordinary mutable pointer, not byval (whose stores DSE can remove).
+    int FI = MFI.CreateFixedObject(6, 0, false, /*isAliased=*/true);
+    return DAG.getFrameIndex(FI, PtrVT);
+  }
+
   // If value is passed by pointer we have address passed instead of the value
   // itself. No need to extend if the mask value and location share the same
   // absolute size.

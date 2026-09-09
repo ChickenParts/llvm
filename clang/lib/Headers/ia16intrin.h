@@ -32,6 +32,38 @@ typedef struct {
   unsigned short ax, bx, cx, dx, si, di, bp, ds, es, flags;
 } __ia16_regs;
 
+/* Real-mode interrupt frame and compiler-managed saved registers. These
+ * pointers address SS, independently of the interrupted program's DS.
+ * The register order is part of the IA16 interrupt ABI, not the intcall ABI.
+ */
+typedef struct ia16_interrupt_frame {
+  unsigned short ip, cs, flags;
+} ia16_interrupt_frame_t;
+typedef ia16_interrupt_frame_t __attribute__((address_space(2))) *
+    ia16_interrupt_frame_ptr_t;
+
+typedef struct ia16_saved_registers {
+  unsigned short es, ds, ax, cx, dx, bx, si, di, bp;
+} ia16_saved_registers_t;
+typedef ia16_saved_registers_t __attribute__((address_space(2))) *
+    ia16_saved_registers_ptr_t;
+typedef __ia16_regs ia16_regs_t;
+
+/* Only valid directly inside an interrupt handler. The compiler restores
+ * edited registers on IRET; IP, CS and FLAGS are in the separate frame.
+ */
+#define ia16_interrupt_registers()                                             \
+  ((ia16_saved_registers_ptr_t)__builtin_ia16_interrupt_registers())
+
+/* Invoke a saved BIOS vector that returns with IRET. Unlike farcall, flags
+ * is input as well as output: the target receives those flags with IF/TF
+ * cleared and an interrupt return frame containing their unmasked value.
+ * Returned flags are captured in regs; the C caller's IF is preserved and
+ * DF is clear on return. The target must preserve SS:SP.
+ */
+#define ia16_intrchain(address, regs)                                          \
+  __builtin_ia16_intrchain((address), (regs))
+
 /* vector must be an integer constant in [0, 255]. address is a packed
  * segment:offset, with the segment in the high 16 bits. */
 #define __ia16_intcall(__vector, __regs) \

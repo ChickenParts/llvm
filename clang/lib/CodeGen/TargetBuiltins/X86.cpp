@@ -783,7 +783,7 @@ Value *CodeGenFunction::EmitX86CpuInit() {
 // Lower register-frame firmware calls in one opaque operation so register
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
-                                   ArrayRef<Value *> Ops) {
+                                   bool ChainCall, ArrayRef<Value *> Ops) {
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
   // Stage through SS, independently of the program's default data segment
@@ -793,7 +793,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
       FrameTy, CharUnits::fromQuantity(2), "ia16.regs");
   Value *Stack = Frame.getPointer();
-  for (unsigned I = 0; I != 9; ++I) {
+  for (unsigned I = 0; I != (ChainCall ? 10u : 9u); ++I) {
     Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
     Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
     Builder.CreateAlignedStore(
@@ -815,6 +815,14 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   std::string Asm =
       "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
       "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\tpushw %si\n\t";
+  if (ChainCall) {
+    // Keep the C caller's FLAGS separately from the emulated interrupt frame.
+    // The BIOS receives the supplied FLAGS with IF/TF clear, as at INT entry.
+    Asm = "pushfw\n\t" + Asm;
+    Asm += "pushw %ss:18(%si)\n\tpopw %ax\n\t"
+           "andw $$64767, %ax\n\tpushw %ax\n\tpopfw\n\t"
+           "pushw %ss:18(%si)\n\t";
+  }
   if (FarCall)
     // 8086 has neither PUSH immediate nor SP-based memory operands. Build
     // the far return address with a local near CALL, then enter the target
@@ -838,14 +846,18 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
          "pushw %di\n\tpushw %si\n\tpushw %dx\n\tpushw %cx\n\t"
          "pushw %bx\n\tpushw %ax\n\tmovw %sp, %bp\n\t"
          "movw %ss:20(%bp), %si\n\tcld\n\t";
-  for (unsigned I = 0; I != 10; ++I) {
-    std::string Offset = std::to_string(2 * I);
-    Asm += "movw %ss:" + Offset + "(%bp), %ax\n\t";
-    Asm += "movw %ax, %ss:" + Offset + "(%si)\n\t";
-  }
+  // Both snapshots are disjoint SS objects. All registers have been captured
+  // and the C caller's DS/ES/SI/DI/CX are still saved below them, so a bounded
+  // string copy avoids twenty unrolled memory operations without exposing
+  // transient segment values to register allocation.
+  Asm += "movw %si, %di\n\tmovw %bp, %si\n\t"
+         "pushw %ss\n\tpopw %ds\n\tpushw %ss\n\tpopw %es\n\t"
+         "movw $$10, %cx\n\trep movsw\n\t";
   Asm += "addw $$20, %sp\n\tpopw %si\n\tpopw %es\n\tpopw %ds\n\t"
          "popw %bp\n\tpopw %di\n\tpopw %dx\n\tpopw %cx\n\t"
          "popw %bx\n\tpopw %ax";
+  if (ChainCall)
+    Asm += "\n\tpopfw\n\tcld";
   auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty}, false);
   auto *IA = llvm::InlineAsm::get(FTy, Asm,
                                   "{si},~{memory},~{dirflag},~{fpsr},~{flags}",
@@ -3340,10 +3352,20 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Builder.CreateTrunc(Ops[0], Int16Ty);
 
   // IA-16 system programming builtins
+  case X86::BI__builtin_ia16_interrupt_registers: {
+    Value *BP = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::frameaddress, AllocaInt8PtrTy),
+        Builder.getInt32(0));
+    // The IA16 interrupt ABI saves ES, DS, AX, CX, DX, BX, SI, DI, BP
+    // contiguously below the hardware frame, before allocating locals.
+    return Builder.CreateGEP(Int8Ty, BP, Builder.getInt16(-16));
+  }
   case X86::BI__builtin_ia16_intcall:
   case X86::BI__builtin_ia16_farcall:
+  case X86::BI__builtin_ia16_intrchain:
     return EmitIA16RegisterCall(
-        *this, BuiltinID == X86::BI__builtin_ia16_farcall, Ops);
+        *this, BuiltinID != X86::BI__builtin_ia16_intcall,
+        BuiltinID == X86::BI__builtin_ia16_intrchain, Ops);
   case X86::BI__builtin_ia16_int:
     return Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::x86_int), {Ops[0]});

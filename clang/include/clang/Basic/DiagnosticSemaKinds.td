@@ -447,6 +447,11 @@ def err_anyx86_interrupt_attribute : Error<
   "have %select{a 'void' return type|"
   "only a pointer parameter optionally followed by an integer parameter|"
   "a pointer as the first parameter|a %2 type as the second parameter}1">;
+def err_ia16_interrupt_context : Error<
+  "saved interrupt registers are only available in an IA16 interrupt handler">;
+def err_ia16_interrupt_signature : Error<
+  "IA16 interrupt handler requires a void return and one SS-qualified pointer "
+  "to a complete six-byte interrupt frame, without variadic arguments">;
 def err_anyx86_interrupt_called : Error<
   "interrupt service routine cannot be called directly">;
 def warn_anyx86_excessive_regsave : Warning<

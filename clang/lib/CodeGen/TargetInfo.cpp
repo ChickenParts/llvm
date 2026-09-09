@@ -290,6 +290,26 @@ class DefaultTargetCodeGenInfo : public TargetCodeGenInfo {
 public:
   DefaultTargetCodeGenInfo(CodeGen::CodeGenTypes &CGT)
       : TargetCodeGenInfo(std::make_unique<DefaultABIInfo>(CGT)) {}
+
+  void setTargetAttributes(const Decl *D, llvm::GlobalValue *GV,
+                           CodeGenModule &CGM) const override {
+    if (CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16)
+      return;
+    const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
+    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>())
+      return;
+    auto *Fn = cast<llvm::Function>(GV);
+    Fn->setCallingConv(llvm::CallingConv::X86_INTR);
+    if (FD->hasAttr<IA16LoadDSAttr>())
+      Fn->addFnAttr("ia16-loadds");
+    // The incoming pointer denotes the real hardware frame. Do not mark it
+    // byval: optimizers may discard writes to an ordinary by-value copy, but
+    // edits to interrupt FLAGS must remain visible on IRET.
+    QualType Frame = FD->getParamDecl(0)->getType()->getPointeeType();
+    Fn->addParamAttr(0,
+                     llvm::Attribute::getWithByRefType(
+                         Fn->getContext(), CGM.getTypes().ConvertType(Frame)));
+  }
 };
 } // namespace
 
