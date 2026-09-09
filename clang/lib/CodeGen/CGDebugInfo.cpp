@@ -89,15 +89,18 @@ static llvm::DIType *cloneDebugTypeWithEndian(llvm::DIBuilder &DBuilder,
     switch (Fixed->getKind()) {
     case llvm::DIFixedPointType::FixedPointBinary:
       return DBuilder.createBinaryFixedPointType(
-          Fixed->getName(), Fixed->getSizeInBits(), Fixed->getAlignInBits(),
+          Fixed->getName(), Fixed->getFile(), Fixed->getLine(), Fixed->getScope(),
+          Fixed->getSizeInBits(), Fixed->getAlignInBits(),
           Fixed->getEncoding(), Flags, Fixed->getFactor());
     case llvm::DIFixedPointType::FixedPointDecimal:
       return DBuilder.createDecimalFixedPointType(
-          Fixed->getName(), Fixed->getSizeInBits(), Fixed->getAlignInBits(),
+          Fixed->getName(), Fixed->getFile(), Fixed->getLine(), Fixed->getScope(),
+          Fixed->getSizeInBits(), Fixed->getAlignInBits(),
           Fixed->getEncoding(), Flags, Fixed->getFactor());
     case llvm::DIFixedPointType::FixedPointRational:
       return DBuilder.createRationalFixedPointType(
-          Fixed->getName(), Fixed->getSizeInBits(), Fixed->getAlignInBits(),
+          Fixed->getName(), Fixed->getFile(), Fixed->getLine(), Fixed->getScope(),
+          Fixed->getSizeInBits(), Fixed->getAlignInBits(),
           Fixed->getEncoding(), Flags, Fixed->getNumerator(),
           Fixed->getDenominator());
     }

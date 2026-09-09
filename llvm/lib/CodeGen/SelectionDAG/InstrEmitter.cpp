@@ -108,7 +108,7 @@ void InstrEmitter::EmitCopyFromReg(SDValue Op, bool IsClone, Register SrcReg,
   // than asking the target for a virtual-register class for an illegal type.
   if (VT != MVT::Untyped && !TLI->isTypeLegal(VT)) {
     const TargetRegisterClass *SrcRC =
-        TRI->getMinimalPhysRegClass(SrcReg, VT);
+        TRI->getMinimalPhysRegClass(SrcReg);
     assert(SrcRC && SrcRC->expensiveOrImpossibleToCopy() &&
            "Illegal CopyFromReg type must denote opaque physical state");
     if (IsClone)

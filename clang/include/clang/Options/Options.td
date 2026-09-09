@@ -10145,5 +10145,4 @@ def fsso_struct_EQ : Joined<["-"], "fsso-struct=">, Group<f_Group>,
   Values<"big-endian,little-endian,native">,
   NormalizedValuesScope<"ScalarStorageOrderKind">,
   NormalizedValues<["BigEndian", "LittleEndian", "Native"]>,
-  MarshallingInfoEnum<LangOpts<"ScalarStorageOrder">,
-                      "ScalarStorageOrderKind::Native">;
+  MarshallingInfoEnum<LangOpts<"ScalarStorageOrder">, "Native">;
