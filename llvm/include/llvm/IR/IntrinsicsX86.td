@@ -42,6 +42,20 @@ let TargetPrefix = "x86" in {
   def int_x86_inw : Intrinsic<[llvm_i16_ty], [llvm_i16_ty], []>;
   def int_x86_outb : Intrinsic<[], [llvm_i16_ty, llvm_i8_ty], []>;
   def int_x86_outw : Intrinsic<[], [llvm_i16_ty, llvm_i16_ty], []>;
+
+  // Non-returning context transfer. The record is normalized by Clang into
+  // the IA-16 SS address space before this intrinsic is formed. The second
+  // form carries a constant IP/CS/FLAGS triple and expands to the direct
+  // far-jump sequence when FLAGS does not request single-step tracing.
+  def int_x86_ia16_context_transfer :
+      Intrinsic<[], [LLVMQualPointerType<2>],
+                [IntrNoReturn, IntrHasSideEffects]>;
+  def int_x86_ia16_context_transfer_direct :
+      Intrinsic<[], [LLVMQualPointerType<2>, llvm_i16_ty, llvm_i16_ty,
+                     llvm_i16_ty],
+                [IntrNoReturn, IntrHasSideEffects,
+                 ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>,
+                 ImmArg<ArgIndex<3>>]>;
 }
 
 //===----------------------------------------------------------------------===//

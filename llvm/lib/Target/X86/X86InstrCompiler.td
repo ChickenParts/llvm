@@ -1357,6 +1357,25 @@ def FAR_STORE8 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR8:$val),
     Requires<[In16BitMode]>;
 }
 
+// Complete context transfers are deliberately late pseudos. Register
+// allocation sees one opaque operation with every architectural register
+// clobbered, while X86ExpandPseudo emits the source snapshot loads and all
+// stores before the adjacent SS:SP update. No spill may be introduced after
+// that update.
+let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
+    hasSideEffects = 1, mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [AX, BX, CX, DX, SI, DI, BP, ESP, SS, DS, ES, CS, EFLAGS, DF],
+    Uses = [ESP, SS] in {
+def IA16_CONTEXT_TRANSFER : PseudoI<(outs), (ins GR16_ADDR:$ctx),
+    [(int_x86_ia16_context_transfer GR16_ADDR:$ctx)]>,
+    Requires<[IsIA16Target]>;
+def IA16_CONTEXT_TRANSFER_DIRECT : PseudoI<(outs),
+    (ins GR16_ADDR:$ctx, i16imm:$ip, i16imm:$cs, i16imm:$flags),
+    [(int_x86_ia16_context_transfer_direct GR16_ADDR:$ctx, (i16 timm:$ip),
+                                           (i16 timm:$cs), (i16 timm:$flags))]>,
+    Requires<[IsIA16Target]>;
+}
+
 // In 16-bit mode with 386+, use MOVZX16rr8/rm8 for zero-extending i8 to i16
 // instead of MOVZX32rr8 which produces a 32-bit instruction.
 def : Pat<(i16 (zext GR8:$src)),

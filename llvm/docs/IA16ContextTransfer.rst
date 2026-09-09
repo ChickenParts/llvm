@@ -1,0 +1,39 @@
+IA16 nonreturning context transfer
+=================================
+
+``<ia16intrin.h>`` provides ``ia16_context_t`` and
+``ia16_context_transfer(value)`` for the 8086 tiny and small memory models.
+The operation evaluates its value once, transfers all fourteen 16-bit words,
+and never returns. The fields are AX, BX, CX, DX, SI, DI, BP, DS, ES, SS, SP,
+CS, IP, and FLAGS, in that order. ``ia16_context_ss_ptr_t`` names a context
+through the SS address space; the operation itself accepts a value.
+
+The compiler first copies the input into a private SS record. It stages the
+restoration words below the destination SP before changing segments or stack.
+It disables interrupts, emits adjacent MOV SS/MOV SP instructions, restores
+the registers, and transfers control without an epilogue or any further
+access through the source context. Literal CS:IP and FLAGS use POPF and a far
+jump; a requested IF is enabled immediately before that jump. Dynamic targets
+and requests with TF use IRET. IRET here implements the nonreturning transfer;
+it does not require an incoming interrupt frame.
+
+The destination must provide writable stack space for 24 bytes below SP
+(20 bytes suffice for the literal far-jump form). That scratch space must not
+alias the executing compiler frame or its private context record. The caller
+must also provide the stack capacity needed by its destination and interrupts.
+Near offsets wrap modulo 65536; the caller owns segment and destination validity.
+
+FLAGS are normalized as ``(value & 0x0fd5) | 0xf002`` for the initial 8086
+profile. Later processors need not read back the same reserved bits. Other
+CPU profiles and far-data memory models are diagnosed, rather than silently
+receiving this normalization. The named ``IA16_FLAGS_*`` constants describe
+the writable bits and default profile.
+
+This interface supplies the context-handoff part of issue #29. It does not
+supply a raw COM entry attribute, incoming-entry snapshot, or private-stack
+interrupt handler. Those entry contracts remain separate implementation work.
+
+Execution regression instructions and the deliberately incorrect guest control
+are in ``llvm/utils/ia16/context-transfer-runtime/README.md``. Compiler tests
+also check target/model diagnostics, both lowering forms, and the adjacent
+stack-switch instructions.
