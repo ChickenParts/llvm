@@ -2203,8 +2203,9 @@ void OMFFile::parse() {
     // already baked into the LEDATA data bytes rather than carried in the
     // FIXUPP displacement field.  Since relocate() overwrites those bytes,
     // we must read the existing value and fold it into the addend so the
-    // offset is preserved after relocation.
-    if (noDisplacement && (method == 0 || method == 1)) {
+    // offset is preserved after relocation. This also applies to external
+    // targets (method 6), where the bytes hold an offset from the symbol.
+    if (noDisplacement && method <= 2) {
       auto &segData = segs[li.segIndex].data;
       switch (fix.locationType) {
       case 1: // offset (16-bit)
