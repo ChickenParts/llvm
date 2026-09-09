@@ -527,14 +527,22 @@ static void processSectionEdges(
         &cNamedSections,
     Fn fn) {
   auto resolveEdge = [&](const auto &rel) {
-    Symbol &sym = sec.file->getRelocTargetSym(rel);
+    Symbol &sym = [&]() -> Symbol & {
+      if constexpr (std::is_same_v<std::decay_t<decltype(rel)>, Relocation>)
+        return *rel.sym;
+      else
+        return sec.file->getRelocTargetSym(rel);
+    }();
     if (!sym.hasFlag(USED))
       sym.setFlags(USED);
     if (auto *d = dyn_cast<Defined>(&sym)) {
       if (auto *relSec = dyn_cast_or_null<InputSectionBase>(d->section)) {
         uint64_t offset = d->value;
         if (d->isSection()) {
-          offset += getAddend<ELFT>(ctx, sec, rel);
+          if constexpr (std::is_same_v<std::decay_t<decltype(rel)>, Relocation>)
+            offset += rel.addend;
+          else
+            offset += getAddend<ELFT>(ctx, sec, rel);
           if (auto *ms = dyn_cast<MergeInputSection>(relSec);
               ms && offset >= ms->content().size())
             return;
@@ -553,6 +561,11 @@ static void processSectionEdges(
     for (InputSectionBase *csec : cNamedSections.lookup(sym.getName()))
       fn(csec, 0);
   };
+  // OMF FIXUPP edges are already translated; they have no raw ELF records.
+  if (isa_and_nonnull<OMFFile>(sec.file))
+    for (const Relocation &rel : sec.relocs())
+      resolveEdge(rel);
+
   const RelsOrRelas<ELFT> rels = sec.template relsOrRelas<ELFT>();
   for (const typename ELFT::Rel &rel : rels.rels)
     resolveEdge(rel);

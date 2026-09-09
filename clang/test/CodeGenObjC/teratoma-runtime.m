@@ -22,4 +22,4 @@ int probe(TomaRoot *object) {
 // CHECK: define{{.*}} i32 @probe
 // CHECK: call{{.*}} @objc_msg_lookup
 // CHECK: define internal void @.objc_load_function
-// CHECK: call void @__objc_exec_class
+// CHECK: call void (ptr, ...) @__objc_exec_class
