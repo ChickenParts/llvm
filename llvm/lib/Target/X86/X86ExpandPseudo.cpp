@@ -572,32 +572,6 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
-  case X86::IA16_INB:
-  case X86::IA16_INW: {
-    // Expand: COPY DX, $port; IN8rr/IN16rr; COPY $dst, AL/AX
-    bool Is8 = (Opcode == X86::IA16_INB);
-    Register Dst = MBBI->getOperand(0).getReg();
-    Register Port = MBBI->getOperand(1).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::COPY), X86::DX).addReg(Port);
-    BuildMI(MBB, MBBI, DL, TII->get(Is8 ? X86::IN8rr : X86::IN16rr));
-    BuildMI(MBB, MBBI, DL, TII->get(X86::COPY), Dst)
-        .addReg(Is8 ? X86::AL : X86::AX);
-    MBB.erase(MBBI);
-    return true;
-  }
-  case X86::IA16_OUTB:
-  case X86::IA16_OUTW: {
-    // Expand: COPY DX, $port; COPY AL/AX, $val; OUT8rr/OUT16rr
-    bool Is8 = (Opcode == X86::IA16_OUTB);
-    Register Port = MBBI->getOperand(0).getReg();
-    Register Val = MBBI->getOperand(1).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::COPY), X86::DX).addReg(Port);
-    BuildMI(MBB, MBBI, DL, TII->get(X86::COPY), Is8 ? X86::AL : X86::AX)
-        .addReg(Val);
-    BuildMI(MBB, MBBI, DL, TII->get(Is8 ? X86::OUT8rr : X86::OUT16rr));
-    MBB.erase(MBBI);
-    return true;
-  }
   case X86::RET: {
     // Adjust stack to erase error code
     int64_t StackAdj = MBBI->getOperand(0).getImm();

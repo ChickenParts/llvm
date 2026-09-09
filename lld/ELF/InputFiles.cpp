@@ -2176,10 +2176,11 @@ void OMFFile::parse() {
     auto *sym = make<Defined>(ctx, this, strippedName,
                               STB_GLOBAL, STV_DEFAULT, type,
                               pub.offset, /*size=*/0, sec);
-    symbols[symIdx++] = sym;
     // Use addSymbol (not addAndCheckDuplicate) to silently merge with any
     // existing identical definition from the same object's undecorated twin.
-    ctx.symtab->addSymbol(*sym);
+    Symbol *canonical = ctx.symtab->addSymbol(*sym);
+    canonical->isUsedInRegularObj = true;
+    symbols[symIdx++] = canonical;
   }
 
   // Create undefined symbols from EXTDEF.
@@ -2192,8 +2193,9 @@ void OMFFile::parse() {
     StringRef strippedName = stripWatcomUnderscore(ext.name);
     auto *sym = make<Undefined>(this, strippedName,
                                 STB_GLOBAL, STV_DEFAULT, STT_NOTYPE);
-    symbols[symIdx++] = sym;
     Symbol *canonical = ctx.symtab->addSymbol(*sym);
+    canonical->isUsedInRegularObj = true;
+    symbols[symIdx++] = canonical;
     extdefSyms.push_back(canonical);
   }
 

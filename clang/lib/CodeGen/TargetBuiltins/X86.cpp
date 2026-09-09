@@ -780,6 +780,87 @@ Value *CodeGenFunction::EmitX86CpuInit() {
   return Builder.CreateCall(Func);
 }
 
+// Lower register-frame firmware calls in one opaque operation so register
+// allocation never sees the transient firmware DS, ES, BP or stack contents.
+static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
+                                   ArrayRef<Value *> Ops) {
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  // Stage through SS, independently of the program's default data segment
+  // and pointer width. The inline assembly changes DS, ES and BP and cannot
+  // safely reference C operands while those input registers are installed.
+  auto *FrameTy = llvm::ArrayType::get(Int16Ty, FarCall ? 12 : 10);
+  RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
+      FrameTy, CharUnits::fromQuantity(2), "ia16.regs");
+  Value *Stack = Frame.getPointer();
+  for (unsigned I = 0; I != 9; ++I) {
+    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Builder.CreateAlignedStore(
+        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+        llvm::Align(2));
+  }
+  if (FarCall) {
+    Builder.CreateAlignedStore(Builder.CreateTrunc(Ops[0], Int16Ty),
+                               Builder.CreateConstGEP1_32(Int16Ty, Stack, 10),
+                               llvm::Align(2));
+    Builder.CreateAlignedStore(
+        Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty),
+        Builder.CreateConstGEP1_32(Int16Ty, Stack, 11), llvm::Align(2));
+  }
+
+  // Preserve every compiler-visible register. In particular, BP may be the
+  // frame pointer, and SI holds the SS-relative staging-frame offset. The
+  // interrupt/driver is allowed to replace all nine exposed input registers.
+  std::string Asm =
+      "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
+      "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\tpushw %si\n\t";
+  if (FarCall)
+    // 8086 has neither PUSH immediate nor SP-based memory operands. Build
+    // the far return address with a local near CALL, then enter the target
+    // with RETF after loading the entire input frame, including BP and SI.
+    Asm += "pushw %cs\n\tcallw 1f\n\tjmp 2f\n1:\n\t"
+           "pushw %ss:22(%si)\n\tpushw %ss:20(%si)\n\t";
+  Asm += "movw %ss:0(%si), %ax\n\tmovw %ss:2(%si), %bx\n\t"
+         "movw %ss:4(%si), %cx\n\tmovw %ss:6(%si), %dx\n\t"
+         "movw %ss:10(%si), %di\n\tmovw %ss:12(%si), %bp\n\t"
+         "movw %ss:14(%si), %ds\n\tmovw %ss:16(%si), %es\n\t"
+         "movw %ss:8(%si), %si\n\t";
+  if (FarCall)
+    Asm += "lretw\n2:\n\t";
+  else
+    Asm += "int $$" +
+           std::to_string(cast<llvm::ConstantInt>(Ops[0])->getZExtValue()) +
+           "\n\t";
+  // Capture FLAGS before any flag-changing instruction, then use BP as an
+  // SS-based view of the complete returned register snapshot on the stack.
+  Asm += "pushfw\n\tpushw %es\n\tpushw %ds\n\tpushw %bp\n\t"
+         "pushw %di\n\tpushw %si\n\tpushw %dx\n\tpushw %cx\n\t"
+         "pushw %bx\n\tpushw %ax\n\tmovw %sp, %bp\n\t"
+         "movw %ss:20(%bp), %si\n\tcld\n\t";
+  for (unsigned I = 0; I != 10; ++I) {
+    std::string Offset = std::to_string(2 * I);
+    Asm += "movw %ss:" + Offset + "(%bp), %ax\n\t";
+    Asm += "movw %ax, %ss:" + Offset + "(%si)\n\t";
+  }
+  Asm += "addw $$20, %sp\n\tpopw %si\n\tpopw %es\n\tpopw %ds\n\t"
+         "popw %bp\n\tpopw %di\n\tpopw %dx\n\tpopw %cx\n\t"
+         "popw %bx\n\tpopw %ax";
+  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty}, false);
+  auto *IA = llvm::InlineAsm::get(FTy, Asm,
+                                  "{si},~{memory},~{dirflag},~{fpsr},~{flags}",
+                                  /*hasSideEffects=*/true);
+  Value *Call =
+      Builder.CreateCall(IA, {Builder.CreatePtrToInt(Stack, Int16Ty)});
+  for (unsigned I = 0; I != 10; ++I) {
+    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+    Builder.CreateAlignedStore(
+        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+        llvm::Align(2));
+  }
+  return Call;
+}
 
 Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
                                            const CallExpr *E) {
@@ -3259,6 +3340,10 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Builder.CreateTrunc(Ops[0], Int16Ty);
 
   // IA-16 system programming builtins
+  case X86::BI__builtin_ia16_intcall:
+  case X86::BI__builtin_ia16_farcall:
+    return EmitIA16RegisterCall(
+        *this, BuiltinID == X86::BI__builtin_ia16_farcall, Ops);
   case X86::BI__builtin_ia16_int:
     return Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::x86_int), {Ops[0]});

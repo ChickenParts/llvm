@@ -622,8 +622,12 @@ bool ConstStructBuilder::AppendField(
     if (IsTargetBigEndian != IsAttrBigEndian) {
       if (auto *CI = dyn_cast<llvm::ConstantInt>(InitCst)) {
         llvm::APInt Val = CI->getValue();
-        Val = Val.byteSwap();
-        InitCst = llvm::ConstantInt::get(CGM.getLLVMContext(), Val);
+        // Single-byte fields (including bool's memory representation) have
+        // no byte order. APInt::byteSwap requires at least two bytes.
+        if (Val.getBitWidth() > 8) {
+          Val = Val.byteSwap();
+          InitCst = llvm::ConstantInt::get(CGM.getLLVMContext(), Val);
+        }
       } else if (auto *CFP = dyn_cast<llvm::ConstantFP>(InitCst)) {
         llvm::APInt Val = CFP->getValueAPF().bitcastToAPInt();
         Val = Val.byteSwap();

@@ -118,7 +118,7 @@ void MarkLive<ELFT, TrackWhyLive>::resolveReloc(InputSectionBase &sec,
   // If a symbol is referenced in a live section, it is used.
   Symbol *sym;
   if constexpr (std::is_same_v<RelTy, Relocation>) {
-    assert(isa<EhInputSection>(sec));
+    assert(isa<EhInputSection>(sec) || isa<OMFFile>(sec.file));
     sym = rel.sym;
   } else {
     sym = &sec.file->getRelocTargetSym(rel);
@@ -488,6 +488,14 @@ void MarkLive<ELFT, TrackWhyLive>::mark() {
   }
   while (!queue.empty()) {
     InputSectionBase &sec = *queue.pop_back_val();
+
+    // OMF FIXUPP records are translated directly into cooked relocations by
+    // OMFFile::parse(), so they have no raw ELF relocation records to scan.
+    // Follow the same symbol/section edges as ELF inputs before collecting
+    // referenced code and data sections.
+    if (isa_and_nonnull<OMFFile>(sec.file))
+      for (const Relocation &rel : sec.relocs())
+        resolveReloc(sec, rel, false);
 
     const RelsOrRelas<ELFT> rels = sec.template relsOrRelas<ELFT>();
     for (const typename ELFT::Rel &rel : rels.rels)

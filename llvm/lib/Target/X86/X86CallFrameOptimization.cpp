@@ -23,6 +23,7 @@
 #include "X86MachineFunctionInfo.h"
 #include "X86RegisterInfo.h"
 #include "X86Subtarget.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
@@ -296,23 +297,32 @@ X86CallFrameOptimizationImpl::classifyInstruction(
   // The instructions we actually care about are movs onto the stack or special
   // cases of constant-stores to stack
   switch (MI->getOpcode()) {
-    case X86::AND16mi:
     case X86::AND32mi:
-    case X86::AND64mi32: {
+    case X86::AND64mi32:
+      if (STI->is16Bit())
+        return Exit;
+      [[fallthrough]];
+    case X86::AND16mi: {
       const MachineOperand &ImmOp = MI->getOperand(X86::AddrNumOperands);
       return ImmOp.getImm() == 0 ? Convert : Exit;
     }
-    case X86::OR16mi:
     case X86::OR32mi:
-    case X86::OR64mi32: {
+    case X86::OR64mi32:
+      if (STI->is16Bit())
+        return Exit;
+      [[fallthrough]];
+    case X86::OR16mi: {
       const MachineOperand &ImmOp = MI->getOperand(X86::AddrNumOperands);
       return ImmOp.getImm() == -1 ? Convert : Exit;
     }
+    case X86::MOV16mi:
+    case X86::MOV16mr:
+      return STI->is16Bit() ? Convert : Exit;
     case X86::MOV32mi:
     case X86::MOV32mr:
     case X86::MOV64mi32:
     case X86::MOV64mr:
-      return Convert;
+      return STI->is16Bit() ? Exit : Convert;
   }
 
   // Not all calling conventions have only stack MOVs between the stack
@@ -510,6 +520,8 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
 
   const DebugLoc &DL = FrameSetup->getDebugLoc();
   bool Is64Bit = STI->is64Bit();
+  bool Is16Bit = STI->is16Bit();
+  SmallDenseMap<unsigned, Register, 4> WordImmediates;
   // Now, iterate through the vector in reverse order, and replace the store to
   // stack with pushes. MOVmi/MOVmr doesn't have any defs, so no need to
   // replace uses.
@@ -527,12 +539,32 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
     case X86::OR16mi:
     case X86::OR32mi:
     case X86::OR64mi32:
+    case X86::MOV16mi:
     case X86::MOV32mi:
     case X86::MOV64mi32:
-      PushOpcode = Is64Bit ? X86::PUSH64i32 : X86::PUSH32i;
-      Push = BuildMI(MBB, Context.Call, DL, TII->get(PushOpcode)).add(PushOp);
+      if (Is16Bit && !STI->hasISA186()) {
+        // The 8086 has no PUSH immediate. Materialize a word register, and
+        // share repeated constants within this call (e.g. several zeros).
+        Register Reg;
+        if (PushOp.isImm())
+          Reg = WordImmediates.lookup(static_cast<uint16_t>(PushOp.getImm()));
+        if (!Reg) {
+          Reg = MRI->createVirtualRegister(&X86::GR16RegClass);
+          BuildMI(MBB, Context.Call, DL, TII->get(X86::MOV16ri), Reg)
+              .add(PushOp);
+          if (PushOp.isImm())
+            WordImmediates[static_cast<uint16_t>(PushOp.getImm())] = Reg;
+        }
+        Push = BuildMI(MBB, Context.Call, DL, TII->get(X86::PUSH16r))
+                   .addReg(Reg);
+      } else {
+        PushOpcode = Is64Bit ? X86::PUSH64i32
+                            : Is16Bit ? X86::PUSH16i : X86::PUSH32i;
+        Push = BuildMI(MBB, Context.Call, DL, TII->get(PushOpcode)).add(PushOp);
+      }
       Push->cloneMemRefs(MF, *Store);
       break;
+    case X86::MOV16mr:
     case X86::MOV32mr:
     case X86::MOV64mr: {
       Register Reg = PushOp.getReg();
@@ -559,7 +591,8 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
       // conservative about that.
       MachineInstr *DefMov = nullptr;
       if (!SlowPUSHrmm && (DefMov = canFoldIntoRegPush(FrameSetup, Reg))) {
-        PushOpcode = Is64Bit ? X86::PUSH64rmm : X86::PUSH32rmm;
+        PushOpcode = Is64Bit ? X86::PUSH64rmm
+                            : Is16Bit ? X86::PUSH16rmm : X86::PUSH32rmm;
         Push = BuildMI(MBB, Context.Call, DL, TII->get(PushOpcode));
 
         unsigned NumOps = DefMov->getDesc().getNumOperands();
@@ -568,7 +601,8 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
         Push->cloneMergedMemRefs(MF, {DefMov, &*Store});
         DefMov->eraseFromParent();
       } else {
-        PushOpcode = Is64Bit ? X86::PUSH64r : X86::PUSH32r;
+        PushOpcode = Is64Bit ? X86::PUSH64r
+                            : Is16Bit ? X86::PUSH16r : X86::PUSH32r;
         Push = BuildMI(MBB, Context.Call, DL, TII->get(PushOpcode))
                    .addReg(Reg, getUndefRegState(RegIsUndef))
                    .getInstr();
@@ -625,7 +659,8 @@ MachineInstr *X86CallFrameOptimizationImpl::canFoldIntoRegPush(
 
   // Make sure the def is a MOV from memory.
   // If the def is in another block, give up.
-  if ((DefMI->getOpcode() != X86::MOV32rm &&
+  if ((DefMI->getOpcode() != X86::MOV16rm &&
+       DefMI->getOpcode() != X86::MOV32rm &&
        DefMI->getOpcode() != X86::MOV64rm) ||
       DefMI->getParent() != FrameSetup->getParent())
     return nullptr;

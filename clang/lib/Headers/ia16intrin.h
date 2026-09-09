@@ -19,6 +19,27 @@
  * that crosses a 32-bit architectural register explicitly unsigned long. */
 typedef unsigned long __ia16_u32;
 
+/* Register frames for real-mode firmware and DOS calls. Every field except
+ * flags is an input and an output. flags captures the returned FLAGS; its
+ * input value is ignored. The compiler preserves the caller's registers,
+ * DS, ES and stack, and clears DF after capturing the returned FLAGS.
+ * The callee must preserve SS:SP and return normally (IRET for intcall,
+ * RETF for farcall). Neither interface changes the caller's interrupt-enable
+ * state before entering the callee. Memory effects are unrestricted. The
+ * frame pointer must designate a naturally aligned __ia16_regs object.
+ */
+typedef struct {
+  unsigned short ax, bx, cx, dx, si, di, bp, ds, es, flags;
+} __ia16_regs;
+
+/* vector must be an integer constant in [0, 255]. address is a packed
+ * segment:offset, with the segment in the high 16 bits. */
+#define __ia16_intcall(__vector, __regs) \
+  __builtin_ia16_intcall((__vector), (__regs))
+#define __ia16_farcall(__address, __regs) \
+  __builtin_ia16_farcall((__address), (__regs))
+
+
 typedef union {
   unsigned long long value;
   struct {

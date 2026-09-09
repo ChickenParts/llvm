@@ -39099,6 +39099,30 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   switch (MI.getOpcode()) {
   default:
     llvm_unreachable("Unexpected instr type to insert");
+  case X86::IA16_INB:
+  case X86::IA16_INW: {
+    bool Is8 = MI.getOpcode() == X86::IA16_INB;
+    Register Dst = MI.getOperand(0).getReg();
+    Register Port = MI.getOperand(1).getReg();
+    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), X86::DX).addReg(Port);
+    BuildMI(*BB, MI, MIMD, TII->get(Is8 ? X86::IN8rr : X86::IN16rr));
+    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), Dst)
+        .addReg(Is8 ? X86::AL : X86::AX);
+    MI.eraseFromParent();
+    return BB;
+  }
+  case X86::IA16_OUTB:
+  case X86::IA16_OUTW: {
+    bool Is8 = MI.getOpcode() == X86::IA16_OUTB;
+    Register Port = MI.getOperand(0).getReg();
+    Register Val = MI.getOperand(1).getReg();
+    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), X86::DX).addReg(Port);
+    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), Is8 ? X86::AL : X86::AX)
+        .addReg(Val);
+    BuildMI(*BB, MI, MIMD, TII->get(Is8 ? X86::OUT8rr : X86::OUT16rr));
+    MI.eraseFromParent();
+    return BB;
+  }
   case X86::INDIRECT_THUNK_CALL32:
   case X86::INDIRECT_THUNK_CALL64:
   case X86::INDIRECT_THUNK_TCRETURN32:
@@ -55111,18 +55135,34 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
 
-      unsigned LoadBytes = RegVT.getStoreSize();
+      // An extending load reads MemVT bytes, not the width of its result.
+      // Reading RegVT here consumes adjacent memory as the extension bits.
+      unsigned LoadBytes = MemVT.getStoreSize();
+      auto Extend = [&](SDValue Value) {
+        switch (Ld->getExtensionType()) {
+        case ISD::NON_EXTLOAD:
+          return Value;
+        case ISD::ZEXTLOAD:
+          return DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Value);
+        case ISD::SEXTLOAD:
+          return DAG.getNode(ISD::SIGN_EXTEND, dl, RegVT, Value);
+        case ISD::EXTLOAD:
+          return DAG.getNode(ISD::ANY_EXTEND, dl, RegVT, Value);
+        }
+        llvm_unreachable("Unknown load extension");
+      };
 
       if (LoadBytes <= 2) {
         // i8 or i16: single far load.
-        unsigned IID = (RegVT == MVT::i8) ? Intrinsic::x86_far_load_i8
+        unsigned IID = (LoadBytes == 1) ? Intrinsic::x86_far_load_i8
                                           : Intrinsic::x86_far_load_i16;
         SDValue Result = DAG.getNode(
             ISD::INTRINSIC_W_CHAIN, dl,
-            DAG.getVTList(RegVT, MVT::Other),
+            DAG.getVTList(LoadBytes == 1 ? MVT::i8 : MVT::i16, MVT::Other),
             {Ld->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
              Seg, Off});
-        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
+        SDValue Value = DAG.getNode(ISD::TRUNCATE, dl, MemVT, Result);
+        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Extend(Value));
         DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Result.getValue(1));
         return SDValue(N, 0);
       }
@@ -55164,23 +55204,23 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
 
       // Reassemble the value from the loaded words.
       SDValue Result;
-      if (RegVT == MVT::i32 && NumWords == 2 && Remainder == 0) {
+      if (MemVT == MVT::i32 && NumWords == 2 && Remainder == 0) {
         // i32: use BUILD_PAIR(lo, hi) to combine two i16 words.
         Result = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
                              Words[0], Words[1]);
       } else {
         // General case: shift and OR.
-        Result = DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Words[0]);
+        Result = DAG.getNode(ISD::ZERO_EXTEND, dl, MemVT, Words[0]);
         for (unsigned i = 1; i < Words.size(); i++) {
-          SDValue Extended = DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Words[i]);
-          SDValue Shifted = DAG.getNode(ISD::SHL, dl, RegVT, Extended,
-                                        DAG.getConstant(i * 16, dl, RegVT));
-          Result = DAG.getNode(ISD::OR, dl, RegVT, Result, Shifted);
+          SDValue Extended = DAG.getNode(ISD::ZERO_EXTEND, dl, MemVT, Words[i]);
+          SDValue Shifted = DAG.getNode(ISD::SHL, dl, MemVT, Extended,
+                                        DAG.getConstant(i * 16, dl, MemVT));
+          Result = DAG.getNode(ISD::OR, dl, MemVT, Result, Shifted);
         }
       }
 
       SDValue NewChain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Chains);
-      DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
+      DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Extend(Result));
       DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), NewChain);
       return SDValue(N, 0);
     }
