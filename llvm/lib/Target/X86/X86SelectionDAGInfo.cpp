@@ -269,9 +269,16 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
   // that ES addresses the destination segment.
   if (DAG.getMachineFunction().getSubtarget<X86Subtarget>().is16Bit())
     return SDValue();
+  const X86Subtarget &Subtarget =
+      DAG.getMachineFunction().getSubtarget<X86Subtarget>();
 
   // If to a segment-relative address space, use the default lowering.
   if (DstPtrInfo.getAddrSpace() >= 256)
+    return SDValue();
+
+  // REP STOS uses EDI on x86-32. Fall back if the user reserved EDI, so the
+  // generic expander can avoid emitting REP STOS.
+  if (!Subtarget.is64Bit() && Subtarget.isRegisterReservedByUser(X86::EDI))
     return SDValue();
 
   // If the base register might conflict with our physical registers, bail out.
@@ -284,8 +291,6 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
   if (!ConstantSize)
     return SDValue();
 
-  const X86Subtarget &Subtarget =
-      DAG.getMachineFunction().getSubtarget<X86Subtarget>();
   return emitConstantSizeRepstos(
       DAG, Subtarget, dl, Chain, Dst, Val, ConstantSize->getZExtValue(),
       Size.getValueType(), Alignment, isVolatile, AlwaysInline, DstPtrInfo);
@@ -389,9 +394,16 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
   // and uses legal scalar types instead.
   if (DAG.getMachineFunction().getSubtarget<X86Subtarget>().is16Bit())
     return SDValue();
+  const X86Subtarget &Subtarget =
+      DAG.getMachineFunction().getSubtarget<X86Subtarget>();
 
   // If to a segment-relative address space, use the default lowering.
   if (DstPtrInfo.getAddrSpace() >= 256 || SrcPtrInfo.getAddrSpace() >= 256)
+    return SDValue();
+
+  // REP MOVS uses EDI/ESI on x86-32. fall back only when EDI is
+  // reserved so the generic expander can avoid emitting REP MOVS.
+  if (!Subtarget.is64Bit() && Subtarget.isRegisterReservedByUser(X86::EDI))
     return SDValue();
 
   // If the base registers conflict with our physical registers, use the default
@@ -400,9 +412,6 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
                                   X86::ECX, X86::ESI, X86::EDI};
   if (isBaseRegConflictPossible(DAG, ClobberSet))
     return SDValue();
-
-  const X86Subtarget &Subtarget =
-      DAG.getMachineFunction().getSubtarget<X86Subtarget>();
 
   // If enabled and available, use fast short rep mov.
   if (UseFSRMForMemcpy && Subtarget.hasFSRM())

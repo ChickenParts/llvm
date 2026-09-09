@@ -99,6 +99,12 @@ void Sema::AddMsStructLayoutForRecord(RecordDecl *RD) {
         Context, unsigned(VtorDispStack.CurrentValue)));
 }
 
+void Sema::AddScalarStorageOrderAttrForRecord(RecordDecl *RD) {
+  if (ScalarStorageOrderDefault && !RD->hasAttr<ScalarStorageOrderAttr>())
+    RD->addAttr(ScalarStorageOrderAttr::CreateImplicit(
+        Context, *ScalarStorageOrderDefault));
+}
+
 template <typename Attribute>
 static void addGslOwnerPointerAttributeIfNotExisting(ASTContext &Context,
                                                      CXXRecordDecl *Record) {
@@ -319,6 +325,8 @@ void Sema::inferLifetimeCaptureByAttribute(FunctionDecl *FD) {
   static const llvm::StringSet<> CapturingMethods{
       "insert", "insert_or_assign", "push", "push_front", "push_back"};
   if (!CapturingMethods.contains(MD->getName()))
+    return;
+  if (MD->getName() == "insert" && MD->getParent()->getName() == "basic_string")
     return;
   Annotate(MD);
 }
@@ -619,6 +627,20 @@ void Sema::DiagnoseUnterminatedPragmaAlignPack() {
 
 void Sema::ActOnPragmaMSStruct(PragmaMSStructKind Kind) {
   MSStructPragmaOn = (Kind == PMSST_ON);
+}
+
+void Sema::ActOnPragmaScalarStorageOrder(PragmaScalarStorageOrderKind Kind) {
+  switch (Kind) {
+  case PSSO_BigEndian:
+    ScalarStorageOrderDefault = ScalarStorageOrderAttr::BigEndian;
+    break;
+  case PSSO_LittleEndian:
+    ScalarStorageOrderDefault = ScalarStorageOrderAttr::LittleEndian;
+    break;
+  case PSSO_Default:
+    ScalarStorageOrderDefault = std::nullopt;
+    break;
+  }
 }
 
 void Sema::ActOnPragmaMSComment(SourceLocation CommentLoc,
