@@ -10,7 +10,8 @@
 
 // RUN: %clang --target=ia16-pc-msdos -fobject-format=elf -c %s -o %t.o
 // RUN: llvm-objdump --file-headers %t.o | FileCheck --check-prefix=ELF %s
-// ELF: file format elf32-ia16
+// GNU IA-16 ELF uses the standard EM_386 identity.
+// ELF: file format elf32-i386
 
 // RUN: not %clang --target=ia16-pc-msdos -fobject-format=bogus -c %s -o %t.x 2>&1 \
 // RUN:   | FileCheck --check-prefix=BAD %s

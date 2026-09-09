@@ -33,6 +33,7 @@
 #include "llvm/Object/MachO.h"
 #include "llvm/Object/MachOUniversal.h"
 #include "llvm/Object/ObjectFile.h"
+#include "llvm/Object/OMFObjectFileAdapter.h"
 #include "llvm/Object/SymbolicFile.h"
 #include "llvm/Object/TapiFile.h"
 #include "llvm/Object/TapiUniversal.h"
@@ -1076,6 +1077,24 @@ static char getSymbolNMTypeChar(TapiFile &Obj, basic_symbol_iterator I) {
   }
 }
 
+static char getSymbolNMTypeChar(OMFObjectFileAdapter &Obj,
+                               basic_symbol_iterator I) {
+  Expected<section_iterator> Section = SymbolRef(*I).getSection();
+  if (!Section) {
+    consumeError(Section.takeError());
+    return '?';
+  }
+  if (*Section == Obj.section_end())
+    return '?';
+  if ((*Section)->isText())
+    return 't';
+  if ((*Section)->isBSS())
+    return 'b';
+  if ((*Section)->isData())
+    return 'd';
+  return '?';
+}
+
 static char getSymbolNMTypeChar(WasmObjectFile &Obj, basic_symbol_iterator I) {
   uint32_t Flags = cantFail(I->getFlags());
   if (Flags & SymbolRef::SF_Executable)
@@ -1171,6 +1190,8 @@ static char getNMSectionTagAndName(SymbolicFile &Obj, basic_symbol_iterator I,
     Ret = getSymbolNMTypeChar(*COFFImport);
   else if (MachOObjectFile *MachO = dyn_cast<MachOObjectFile>(&Obj))
     Ret = getSymbolNMTypeChar(*MachO, I);
+  else if (auto *OMF = dyn_cast<OMFObjectFileAdapter>(&Obj))
+    Ret = getSymbolNMTypeChar(*OMF, I);
   else if (WasmObjectFile *Wasm = dyn_cast<WasmObjectFile>(&Obj))
     Ret = getSymbolNMTypeChar(*Wasm, I);
   else if (TapiFile *Tapi = dyn_cast<TapiFile>(&Obj))

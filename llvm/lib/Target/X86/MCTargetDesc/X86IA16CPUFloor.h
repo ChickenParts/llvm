@@ -149,7 +149,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
   const unsigned Form = TSFlags & X86II::FormMask;
   const unsigned OpMap = TSFlags & X86II::OpMapMask;
   const unsigned BaseOpcode = X86II::getBaseOpcodeFor(TSFlags);
-  const bool Uses32BitState =
+  bool Uses32BitState =
       (TSFlags & X86II::OpSizeMask) == X86II::OpSize32 ||
       (TSFlags & X86II::AdSizeMask) == X86II::AdSize32;
 
@@ -171,6 +171,9 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
     if (!Operand.isReg())
       continue;
     const MCRegister Reg = Operand.getReg();
+    // The memory operand's address registers select the address-size prefix;
+    // that choice is not represented by the opcode's TSFlags.
+    Uses32BitState |= getX86MCRegisterClass(X86::GR32RegClassID).contains(Reg);
 
     if (getX86MCRegisterClass(X86::CONTROL_REGRegClassID).contains(Reg)) {
       switch (Reg.id()) {

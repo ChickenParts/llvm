@@ -42,6 +42,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/TargetParser/Triple.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -151,6 +152,26 @@ private:
     unsigned rv = MatchInstructionImpl(Operands, Inst, ErrorInfo,
                                        MissingFeatures, matchingInlineAsm,
                                        VariantID);
+    // When several encodings differ in both mode and generation, the matcher
+    // may report the missing mode of a later candidate instead of the 186
+    // feature of the matching 16-bit encoding (e.g. LEAVE and immediate IMUL).
+    if (rv == Match_MissingFeature && is16BitMode() &&
+        !getSTI().hasFeature(X86::Feature186)) {
+      const FeatureBitset SavedFeatures = getAvailableFeatures();
+      FeatureBitset With186 = getSTI().getFeatureBits();
+      With186.set(X86::Feature186);
+      const FeatureBitset RetryFeatures = ComputeAvailableFeatures(With186);
+      setAvailableFeatures(RetryFeatures);
+      MCInst RetryInst;
+      uint64_t RetryError;
+      FeatureBitset RetryMissing;
+      unsigned Retry = MatchInstructionImpl(Operands, RetryInst, RetryError,
+                                            RetryMissing, matchingInlineAsm,
+                                            VariantID);
+      setAvailableFeatures(SavedFeatures);
+      if (Retry == Match_Success)
+        MissingFeatures = RetryFeatures & ~SavedFeatures;
+    }
     if (Code16GCC)
       SwitchMode(X86::Is16Bit);
     return rv;
@@ -4122,7 +4143,7 @@ bool X86AsmParser::validateInstruction(MCInst &Inst, const OperandVector &Ops) {
   unsigned Opcode = Inst.getOpcode();
   uint64_t TSFlags = MII.get(Opcode).TSFlags;
 
-  if (is16BitMode()) {
+  if (getContext().getTargetTriple().getArch() == Triple::ia16) {
     X86IA16CPUFloor Floor = getX86IA16CPUFloor(Inst, MII);
     if (!isX86IA16CPUFloorAvailable(Floor, getSTI()))
       return Error(Ops[0]->getStartLoc(),

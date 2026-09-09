@@ -52,6 +52,58 @@ enum IA16AddressSpace : unsigned {
   FarCodeAS = 6,
 };
 
+// Validate before AtomicExpand can replace an unsupported access with a
+// libcall or another operation. Recover like AtomicExpand's handleFailure:
+// retain the error diagnostic but remove the invalid instruction so later
+// code generation cannot crash while processing already-rejected input.
+class X86ValidateSegmentedAtomics : public FunctionPass {
+public:
+  static char ID;
+  X86ValidateSegmentedAtomics() : FunctionPass(ID) {}
+
+  bool runOnFunction(Function &F) override {
+    if (F.getParent()->getTargetTriple().getArch() != Triple::ia16)
+      return false;
+
+    const DataLayout &DL = F.getParent()->getDataLayout();
+    SmallVector<Instruction *, 4> Unsupported;
+    for (BasicBlock &BB : F) {
+      for (Instruction &I : BB) {
+        Value *Ptr = nullptr;
+        if (auto *LI = dyn_cast<LoadInst>(&I)) {
+          if (LI->isAtomic())
+            Ptr = LI->getPointerOperand();
+        } else if (auto *SI = dyn_cast<StoreInst>(&I)) {
+          if (SI->isAtomic())
+            Ptr = SI->getPointerOperand();
+        } else if (auto *RMW = dyn_cast<AtomicRMWInst>(&I)) {
+          Ptr = RMW->getPointerOperand();
+        } else if (auto *CX = dyn_cast<AtomicCmpXchgInst>(&I)) {
+          Ptr = CX->getPointerOperand();
+        }
+        if (!Ptr)
+          continue;
+        unsigned AS = Ptr->getType()->getPointerAddressSpace();
+        if (AS != HugeDataAS && AS != FarDataAS &&
+            !(AS == DefaultDataAS && DL.getPointerSizeInBits(AS) == 32))
+          continue;
+        F.getContext().diagnose(DiagnosticInfoUnsupported(
+            F, AS == HugeDataAS
+                   ? "atomic access through an IA-16 huge pointer is not supported"
+                   : "atomic access through an IA-16 segmented data pointer is not supported",
+            DiagnosticLocation(I.getDebugLoc())));
+        Unsupported.push_back(&I);
+      }
+    }
+    for (Instruction *I : Unsupported) {
+      if (!I->getType()->isVoidTy())
+        I->replaceAllUsesWith(PoisonValue::get(I->getType()));
+      I->eraseFromParent();
+    }
+    return !Unsupported.empty();
+  }
+};
+
 class X86ExpandSegmentedMemory : public FunctionPass {
 public:
   static char ID;
@@ -616,9 +668,14 @@ private:
   }
 };
 
+char X86ValidateSegmentedAtomics::ID = 0;
 char X86ExpandSegmentedMemory::ID = 0;
 } // namespace
 
 FunctionPass *llvm::createX86ExpandCrossASMemcpyPass() {
   return new X86ExpandSegmentedMemory();
+}
+
+FunctionPass *llvm::createX86ValidateSegmentedAtomicsPass() {
+  return new X86ValidateSegmentedAtomics();
 }

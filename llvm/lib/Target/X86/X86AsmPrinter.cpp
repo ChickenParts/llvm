@@ -14,6 +14,7 @@
 #include "X86AsmPrinter.h"
 #include "MCTargetDesc/X86ATTInstPrinter.h"
 #include "MCTargetDesc/X86BaseInfo.h"
+#include "MCTargetDesc/X86MCAsmInfo.h"
 #include "MCTargetDesc/X86MCTargetDesc.h"
 #include "MCTargetDesc/X86TargetStreamer.h"
 #include "TargetInfo/X86TargetInfo.h"
@@ -47,6 +48,7 @@
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSectionMachO.h"
 #include "llvm/MC/MCStreamer.h"
+#include "llvm/MC/MCValue.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Debug.h"
@@ -54,6 +56,51 @@
 #include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
+
+bool X86AsmPrinter::emitTargetConstant(const Constant *CV, const MCExpr *Expr) {
+  auto *PtrTy = dyn_cast<PointerType>(CV->getType());
+  if (TM.getTargetTriple().getArch() != Triple::ia16 || !PtrTy ||
+      getDataLayout().getPointerSizeInBits(PtrTy->getAddressSpace()) != 32)
+    return false;
+
+  MCValue Value;
+  if (!Expr->evaluateAsRelocatable(Value, nullptr) || Value.getSubSym() ||
+      Value.getSpecifier() != X86::S_None) {
+    OutContext.reportError({}, "unsupported symbolic IA-16 far initializer");
+    OutStreamer->emitZeros(4);
+    return true;
+  }
+  // inttoptr constants already specify the complete packed segment:offset.
+  if (!Value.getAddSym())
+    return false;
+
+  const MCSymbol *Symbol = Value.getAddSym();
+  const MCExpr *Target = MCSymbolRefExpr::create(Symbol, OutContext);
+  const MCExpr *Segment;
+  if (TM.getTargetTriple().isOSBinFormatELF()) {
+    SmallString<128> Name(Symbol->getName());
+    if (Name.back() == '&')
+      Name.back() = '!';
+    else if (Name.back() != '!')
+      Name.push_back('!');
+    MCSymbol *Aux = OutContext.getOrCreateSymbol(Name);
+    const MCExpr *AuxExpr = MCSymbolRefExpr::create(Aux, OutContext);
+    MCSymbol *Field = OutContext.createTempSymbol();
+    OutStreamer->emitLabel(Field);
+    const MCExpr *FieldExpr = MCSymbolRefExpr::create(Field, OutContext);
+    OutStreamer->emitRelocDirective(*FieldExpr, "R_386_16", Target);
+    OutStreamer->emitRelocDirective(*FieldExpr, "R_386_SUB16", AuxExpr);
+    OutStreamer->emitIntValue(uint16_t(Value.getConstant()), 2);
+    Segment = MCSymbolRefExpr::create(Aux, X86::S_SEG16, OutContext);
+  } else {
+    // OMF encodes OFFSET16 and BASE against the actual symbol, with no ELF
+    // auxiliary symbol. Keep the displacement exclusively in the low word.
+    OutStreamer->emitValue(Expr, 2);
+    Segment = MCSymbolRefExpr::create(Symbol, X86::S_SEG16, OutContext);
+  }
+  OutStreamer->emitValue(Segment, 2);
+  return true;
+}
 
 X86AsmPrinter::X86AsmPrinter(TargetMachine &TM,
                              std::unique_ptr<MCStreamer> Streamer)

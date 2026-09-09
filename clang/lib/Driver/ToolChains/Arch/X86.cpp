@@ -245,6 +245,14 @@ void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
         << D.getOpts().getOptionName(LVIOpt);
   }
 
+  // IA-16's soft-float mode lowers explicit floating operations to libcalls,
+  // in addition to disabling implicit floating register use in target args.
+  if (ArchType == llvm::Triple::ia16)
+    if (Arg *A = Args.getLastArg(options::OPT_msoft_float,
+                                 options::OPT_mno_soft_float))
+      Features.push_back(A->getOption().matches(options::OPT_msoft_float)
+                             ? "+soft-float" : "-soft-float");
+
   enum class EGPRFeature { Unknown, Disabled, Enabled };
   EGPRFeature EGPROpt = EGPRFeature::Unknown;
   // Now add any that the user explicitly requested on the command line,

@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O0 -filetype=obj \
+; RUN: llc -mtriple=ia16-pc-msdos-omf -mcpu=8086 -O0 -filetype=obj \
 ; RUN:   %s -o %t.o
 ; RUN: llvm-readobj --file-headers %t.o | FileCheck %s
 ;
@@ -7,7 +7,7 @@
 ; IA-16 OMF reference to a non-dso_local GlobalValue hit its terminal
 ; ELF/Wasm/XCOFF assertion during instruction selection.
 
-target triple = "ia16-pc-msdos"
+target triple = "ia16-pc-msdos-omf"
 
 @local_data = global i16 7, align 2
 

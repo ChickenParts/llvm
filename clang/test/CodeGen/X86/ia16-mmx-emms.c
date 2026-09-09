@@ -12,7 +12,7 @@ volatile double mmx_x87_sink;
 // hide EMMS's implicit definitions of MM0-MM7 and ST0-ST7 from scheduling.
 // IR-LABEL: define{{.*}} void @clear_mmx_state(
 // IR-NOT: asm sideeffect
-// IR: call void @llvm.x86.mmx.emms()
+// IR: call addrspace(1) void @llvm.x86.mmx.emms()
 // IR: ret void
 // ASM-LABEL: clear_mmx_state:
 // ASM: emms
@@ -23,7 +23,7 @@ void clear_mmx_state(void) { _mm_empty(); }
 // files.  Keep a sequenced volatile x87 operation after it so instruction
 // scheduling cannot place x87 work in the live MMX state.
 // IR-LABEL: define{{.*}} void @mmx_then_x87(
-// IR: call void @llvm.x86.mmx.emms()
+// IR: call addrspace(1) void @llvm.x86.mmx.emms()
 // IR: load volatile double
 // ASM-LABEL: mmx_then_x87:
 // ASM: paddw

@@ -1,6 +1,7 @@
 // REQUIRES: x86-registered-target
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=small -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=small -O1 -S -o - %s | FileCheck %s --check-prefix=ASM
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=small -mrelocation-model static -O1 -S -o - %s | FileCheck %s --check-prefix=ASM
+// Use the IA-16 driver static relocation model for assembly emission.
 // Explicit code spaces survive function creation, independently of calling
 // convention. A far return consumes CS:IP and stack arguments start at BP+6.
 

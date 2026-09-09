@@ -487,6 +487,9 @@ enum TOF {
   /// reference is actually to the ".refptr.FOO" symbol.  This is used for
   /// stub symbols on windows.
   MO_COFFSTUB,
+  /// The low offset and high segment words of an IA-16 far global address.
+  MO_IA16_OFFSET,
+  MO_IA16_SEGMENT,
 };
 
 enum : uint64_t {

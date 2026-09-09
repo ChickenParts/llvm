@@ -4078,7 +4078,7 @@ bool X86FrameLowering::adjustStackWithPops(MachineBasicBlock &MBB,
   // Cleanup pops must match the stack slot width, including their scratch
   // registers. A 32-bit pop would discard two IA16 argument slots at once.
   auto &RegClass = Is64Bit ? X86::GR64_NOREX_NOSPRegClass
-                          : STI.is16Bit() ? X86::GR16_NOSPRegClass
+                          : STI.isIA16() ? X86::GR16_NOSPRegClass
                                           : X86::GR32_NOREX_NOSPRegClass;
   // Try to find up to NumPops free registers.
   for (auto Candidate : RegClass) {
@@ -4117,7 +4117,7 @@ bool X86FrameLowering::adjustStackWithPops(MachineBasicBlock &MBB,
     Regs[FoundRegs++] = Regs[0];
 
   unsigned PopOpcode = Is64Bit ? X86::POP64r
-                               : STI.is16Bit() ? X86::POP16r : X86::POP32r;
+                               : STI.isIA16() ? X86::POP16r : X86::POP32r;
   for (int i = 0; i < NumPops; ++i)
     BuildMI(MBB, MBBI, DL, TII.get(PopOpcode), Regs[i]);
 

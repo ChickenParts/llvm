@@ -4720,6 +4720,7 @@ bool AttributedType::isCallingConv() const {
   case attr::StdCall:
   case attr::ThisCall:
   case attr::RegCall:
+  case attr::WatCall:
   case attr::SwiftCall:
   case attr::SwiftAsyncCall:
   case attr::VectorCall:

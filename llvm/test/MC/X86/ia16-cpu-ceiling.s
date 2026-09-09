@@ -11,7 +11,7 @@
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=pentium -filetype=obj -o /dev/null --defsym INCSSPD=1 %s 2>&1 | FileCheck %s
 # RUN: not llvm-mc -triple=ia16-none-elf -mcpu=pentium -filetype=obj -o /dev/null --defsym WRSSD=1 %s 2>&1 | FileCheck %s
 
-# CHECK: error: instruction requires: a processor newer than the modeled Pentium floor
+# CHECK: error: instruction requires: a processor newer than the modeled Pentium MMX floor
 
 .text
 .ifdef UD2

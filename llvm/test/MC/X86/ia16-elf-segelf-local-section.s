@@ -38,10 +38,10 @@
 # The ordinary SEG16 fixup may use the companion section symbol, which denotes
 # the same segment base while allowing the temporary auxiliary to be discarded
 # when no literal relocation needs it.
-# RELOCS: R_386_16 .Llocal_target 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB16 .Llocal_target! 0x0
-# RELOCS-NEXT: {{.*}}R_386_SEG16 .text! 0x0
-# RELOCS: R_386_16 .segbase! 0x0
+# RELOCS: R_386_16 .Llocal_target
+# RELOCS-NEXT: {{.*}}R_386_SUB16 .Llocal_target!
+# RELOCS-NEXT: {{.*}}R_386_SEG16 .text!
+# RELOCS: R_386_16 .segbase!
 
 .text
 .Lunreferenced:

@@ -4634,7 +4634,7 @@ X86InstrInfo::getAddrModeFromMemoryOp(const MachineInstr &MemI,
 
 bool X86InstrInfo::verifyInstruction(const MachineInstr &MI,
                                      StringRef &ErrInfo) const {
-  // In 16-bit mode (IA-16 / 8086), the GR64 and GR32 register classes are not
+  // In native IA-16, the GR64 and GR32 register classes are not
   // available. Reject any explicit operands that reference these classes so
   // bad codegen is caught here instead of manifesting later as a copyPhysReg
   // crash (or as real-mode code that references 32/64-bit GPRs).
@@ -4644,7 +4644,7 @@ bool X86InstrInfo::verifyInstruction(const MachineInstr &MI,
   // trip this check.
   const MachineFunction *MF = MI.getParent()->getParent();
   const X86Subtarget &ST = MF->getSubtarget<X86Subtarget>();
-  if (ST.is16Bit()) {
+  if (ST.isIA16()) {
     const MachineRegisterInfo &MRI = MF->getRegInfo();
     const TargetRegisterInfo &TRI = *ST.getRegisterInfo();
 
@@ -10785,7 +10785,9 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
       {MO_TLVP, "x86-tlvp"},
       {MO_TLVP_PIC_BASE, "x86-tlvp-pic-base"},
       {MO_SECREL, "x86-secrel"},
-      {MO_COFFSTUB, "x86-coffstub"}};
+      {MO_COFFSTUB, "x86-coffstub"},
+      {MO_IA16_OFFSET, "x86-ia16-offset"},
+      {MO_IA16_SEGMENT, "x86-ia16-segment"}};
   return ArrayRef(TargetFlags);
 }
 

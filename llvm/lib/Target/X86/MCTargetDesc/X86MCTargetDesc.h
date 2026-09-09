@@ -60,6 +60,13 @@ std::string ParseX86Triple(const Triple &TT);
 
 unsigned getDwarfRegFlavour(const Triple &TT, bool isEH);
 
+/// Install the target-mode-specific reverse DWARF register aliases.
+///
+/// IA-16 uses the i386 DWARF register numbers for its native 16-bit
+/// registers.  Preserve its generated reverse aliases, while ordinary i386
+/// objects must use the canonical 32-bit register names.
+void initializeX86DwarfRegMapping(MCRegisterInfo *MRI, const Triple &TT);
+
 void initLLVMToSEHAndCVRegMapping(MCRegisterInfo *MRI);
 
 

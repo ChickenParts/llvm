@@ -32,6 +32,8 @@
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/TargetParser/X86IA16CPU.h"
+#include <array>
+#include <utility>
 
 using namespace llvm;
 
@@ -45,6 +47,69 @@ using namespace llvm;
 
 #define GET_SUBTARGETINFO_MC_DESC
 #include "X86GenSubtargetInfo.inc"
+
+namespace {
+
+using DwarfRegPair = MCRegisterInfo::DwarfLLVMRegPair;
+
+template <size_t N, size_t M>
+static constexpr std::array<DwarfRegPair, N>
+makeX86Dwarf2LMap(const DwarfRegPair (&Map)[N],
+                 const std::pair<unsigned, unsigned> (&Aliases)[M]) {
+  std::array<DwarfRegPair, N> Result{};
+  for (size_t I = 0; I != N; ++I)
+    Result[I] = Map[I];
+  for (const auto &[DwarfReg, LLVMReg] : Aliases)
+    for (DwarfRegPair &Pair : Result)
+      if (Pair.FromReg == DwarfReg)
+        Pair.ToReg = LLVMReg;
+  return Result;
+}
+
+// The IA-16 CFI implementation reuses the i386 DWARF register numbers for
+// native 16-bit registers. These aliases are only for the reverse lookup used
+// when printing CFI; the forward LLVM-to-DWARF maps remain generated so both
+// register widths encode the same number. IA-16 keeps the generated reverse
+// map so existing native register spellings remain unchanged.
+static constexpr std::pair<unsigned, unsigned> X86GenericGPRAliases[] = {
+    {0, X86::EAX}, {1, X86::ECX}, {2, X86::EDX}, {3, X86::EBX},
+    {4, X86::ESP}, {5, X86::EBP}, {6, X86::ESI}, {7, X86::EDI},
+    {8, X86::EIP},
+};
+
+static constexpr std::pair<unsigned, unsigned> X86DarwinEHGPRAliases[] = {
+    {0, X86::EAX}, {1, X86::ECX}, {2, X86::EDX}, {3, X86::EBX},
+    {4, X86::EBP}, {5, X86::ESP}, {6, X86::ESI}, {7, X86::EDI},
+    {8, X86::EIP},
+};
+
+} // namespace
+
+void X86_MC::initializeX86DwarfRegMapping(MCRegisterInfo *MRI,
+                                        const Triple &TT) {
+  assert(MRI && "expected an X86 MC register info instance");
+
+  if (TT.isX86_64() || TT.getArch() == Triple::ia16)
+    return;
+
+  // Generated maps are const rather than constexpr. Initialize these copies
+  // lazily to avoid global constructors in programs that do not use i386.
+  static const auto X86GenericDwarf2L =
+      makeX86Dwarf2LMap(X86DwarfFlavour2Dwarf2L, X86GenericGPRAliases);
+  static const auto X86GenericEHDwarf2L =
+      makeX86Dwarf2LMap(X86EHFlavour2Dwarf2L, X86GenericGPRAliases);
+  static const auto X86DarwinEHDwarf2L =
+      makeX86Dwarf2LMap(X86EHFlavour1Dwarf2L, X86DarwinEHGPRAliases);
+
+  MRI->mapDwarfRegsToLLVMRegs(X86GenericDwarf2L.data(),
+                            X86GenericDwarf2L.size(), false);
+  if (TT.isOSDarwin())
+    MRI->mapDwarfRegsToLLVMRegs(X86DarwinEHDwarf2L.data(),
+                              X86DarwinEHDwarf2L.size(), true);
+  else
+    MRI->mapDwarfRegsToLLVMRegs(X86GenericEHDwarf2L.data(),
+                              X86GenericEHDwarf2L.size(), true);
+}
 
 std::string X86_MC::ParseX86Triple(const Triple &TT) {
   std::string FS;
@@ -486,6 +551,7 @@ static MCRegisterInfo *createX86MCRegisterInfo(const Triple &TT) {
   MCRegisterInfo *X = new MCRegisterInfo();
   InitX86MCRegisterInfo(X, RA, X86_MC::getDwarfRegFlavour(TT, false),
                         X86_MC::getDwarfRegFlavour(TT, true), RA);
+  X86_MC::initializeX86DwarfRegMapping(X, TT);
   X86_MC::initLLVMToSEHAndCVRegMapping(X);
   return X;
 }

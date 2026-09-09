@@ -194,6 +194,13 @@ if [[ $1 == --file-headers ]]; then
   exit 0
 fi
 if [[ $1 == -d ]]; then
+  # EM_386 identifies the ELF container, not the instruction operand size.
+  # Model its normal 32-bit default unless the runner explicitly selects IA16.
+  if [[ " $* " != *" --triple=ia16 "* ]]; then
+    echo '  0: mov %eax, %ebx'
+    exit 0
+  fi
+  [[ " $* " == *" --mcpu="* ]] || exit 2
   echo '0000 <matrix_entry>:'
   echo '{disassembly}'
   exit 0

@@ -39,8 +39,12 @@ MCCodeEmitter *createX86MCCodeEmitter(const MCInstrInfo &MCII,
 
 namespace {
 
-class X86IA16ValidatingCodeEmitter final : public MCCodeEmitter {
-  std::unique_ptr<MCCodeEmitter> Inner;
+// Keep the validating wrapper in the generated encoder's inheritance chain.
+// X86AsmBackend uses X86_MC::emitPrefix while laying out padding; that helper
+// receives only an MCCodeEmitter reference and forwards to the X86 encoder.
+// Deriving from X86MCCodeEmitter makes that existing forwarding cast valid for
+// the wrapped encoder as well as for the generated encoder itself.
+class X86IA16ValidatingCodeEmitter final : public X86MCCodeEmitter {
   const MCInstrInfo &MCII;
   MCContext &Ctx;
 
@@ -49,11 +53,10 @@ class X86IA16ValidatingCodeEmitter final : public MCCodeEmitter {
                          const MCSubtargetInfo &STI) const;
 
 public:
-  X86IA16ValidatingCodeEmitter(std::unique_ptr<MCCodeEmitter> Inner,
-                               const MCInstrInfo &MCII, MCContext &Ctx)
-      : Inner(std::move(Inner)), MCII(MCII), Ctx(Ctx) {}
+  X86IA16ValidatingCodeEmitter(const MCInstrInfo &MCII, MCContext &Ctx)
+      : X86MCCodeEmitter(MCII, Ctx), MCII(MCII), Ctx(Ctx) {}
 
-  void reset() override { Inner->reset(); }
+  void reset() override { X86MCCodeEmitter::reset(); }
 
   void encodeInstruction(const MCInst &Inst, SmallVectorImpl<char> &CB,
                          SmallVectorImpl<MCFixup> &Fixups,
@@ -72,7 +75,7 @@ public:
       Jump.addOperand(Inst.getOperand(0));
       SmallVector<char, 3> JumpBytes;
       SmallVector<MCFixup, 1> JumpFixups;
-      Inner->encodeInstruction(Jump, JumpBytes, JumpFixups, STI);
+      X86MCCodeEmitter::encodeInstruction(Jump, JumpBytes, JumpFixups, STI);
       CB.append(JumpBytes);
       for (MCFixup Fixup : JumpFixups) {
         Fixup.setOffset(Fixup.getOffset() + 2);
@@ -80,7 +83,7 @@ public:
       }
       return;
     }
-    if (STI.hasFeature(X86::Is16Bit)) {
+    if (Ctx.getTargetTriple().getArch() == Triple::ia16) {
       X86IA16CPUFloor Floor = getX86IA16CPUFloor(Inst, MCII);
       if (!isX86IA16CPUFloorAvailable(Floor, STI)) {
         Ctx.reportError(Inst.getLoc(),
@@ -100,14 +103,57 @@ public:
               Segment.getExpr()->evaluateAsRelocatable(SegmentValue, nullptr) &&
               SegmentValue.getSpecifier() == X86::S_SEG16;
         }
-        if (NeedsSegmentRelocs) {
+        if (NeedsSegmentRelocs && Ctx.getTargetTriple().isOSBinFormatELF()) {
           encodeIA16FarCall(Inst, CB, Fixups, STI);
           return;
         }
       }
     }
 
-    Inner->encodeInstruction(Inst, CB, Fixups, STI);
+    const size_t StartByte = CB.size();
+    const size_t FirstFixup = Fixups.size();
+    X86MCCodeEmitter::encodeInstruction(Inst, CB, Fixups, STI);
+    if (Ctx.getTargetTriple().getArch() != Triple::ia16 ||
+        !Ctx.getTargetTriple().isOSBinFormatELF())
+      return;
+
+    // A far address's low word is symbol - symbol!. GNU IA-16 represents
+    // this difference as an ordered pair of relocations on one REL field.
+    // Do this before MC attempts to resolve the cross-section subtraction.
+    for (size_t I = FirstFixup; I != Fixups.size(); ++I) {
+      const MCFixup Fixup = Fixups[I];
+      MCValue Value;
+      if (Fixup.getKind() != FK_Data_2 || Fixup.isPCRel() ||
+          !Fixup.getValue()->evaluateAsRelocatable(Value, nullptr) ||
+          !Value.getAddSym() || !Value.getSubSym() ||
+          Value.getSpecifier() != X86::S_None)
+        continue;
+      SmallString<128> SegmentName(Value.getAddSym()->getName());
+      if (SegmentName.empty())
+        continue;
+      if (SegmentName.back() == '&')
+        SegmentName.back() = '!';
+      else if (SegmentName.back() != '!')
+        SegmentName.push_back('!');
+      if (Value.getSubSym()->getName() != SegmentName)
+        continue;
+
+      const uint32_t Offset = Fixup.getOffset();
+      const uint16_t Addend = Value.getConstant();
+      CB[StartByte + Offset] = char(Addend);
+      CB[StartByte + Offset + 1] = char(Addend >> 8);
+      Fixups[I] = MCFixup::create(
+          Offset, MCSymbolRefExpr::create(Value.getAddSym(), Ctx),
+          static_cast<MCFixupKind>(FirstLiteralRelocationKind + ELF::R_386_16),
+          /*PCRel=*/false);
+      Fixups.insert(
+          Fixups.begin() + ++I,
+          MCFixup::create(
+              Offset, MCSymbolRefExpr::create(Value.getSubSym(), Ctx),
+              static_cast<MCFixupKind>(FirstLiteralRelocationKind +
+                                       ELF::R_386_SUB16),
+              /*PCRel=*/false));
+    }
   }
 };
 
@@ -194,7 +240,7 @@ void X86IA16ValidatingCodeEmitter::encodeIA16FarCall(
   Encoded.getOperand(1) = MCOperand::createExpr(SegmentExpr);
 
   const size_t FirstFixup = Fixups.size();
-  Inner->encodeInstruction(Encoded, CB, Fixups, STI);
+  X86MCCodeEmitter::encodeInstruction(Encoded, CB, Fixups, STI);
   if (Fixups.size() != FirstFixup + 1) {
     Ctx.reportError(
         Inst.getLoc(),
@@ -234,8 +280,5 @@ void X86IA16ValidatingCodeEmitter::encodeIA16FarCall(
 
 MCCodeEmitter *llvm::createX86MCCodeEmitter(const MCInstrInfo &MCII,
                                             MCContext &Ctx) {
-  return new X86IA16ValidatingCodeEmitter(
-      std::unique_ptr<MCCodeEmitter>(
-          createX86MCCodeEmitterImpl(MCII, Ctx)),
-      MCII, Ctx);
+  return new X86IA16ValidatingCodeEmitter(MCII, Ctx);
 }

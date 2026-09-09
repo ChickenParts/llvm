@@ -1,7 +1,7 @@
 ## Verify llvm-readobj recognises and dumps the DOS / ELKS / Win16 image
 ## formats produced by ld.lld --oformat={mz,elks,ne}.
 
-# REQUIRES: x86
+# REQUIRES: x86-registered-target
 
 # RUN: echo '.section .text,"ax",@progbits' > %t.s
 # RUN: echo '.globl __start' >> %t.s

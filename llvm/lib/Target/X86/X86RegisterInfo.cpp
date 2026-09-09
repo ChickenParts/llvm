@@ -61,6 +61,7 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
                          X86_MC::getDwarfRegFlavour(TT, false),
                          X86_MC::getDwarfRegFlavour(TT, true),
                          (TT.isX86_64() ? X86::RIP : X86::EIP)) {
+  X86_MC::initializeX86DwarfRegMapping(this, TT);
   X86_MC::initLLVMToSEHAndCVRegMapping(this);
 
   // Cache some information.
@@ -155,6 +156,11 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
   if (IsIA16 &&
       (X86::GR8_ABCD_LRegClass.hasSubClassEq(RC) ||
        X86::GR16_ABCDRegClass.hasSubClassEq(RC)))
+    return RC;
+
+  // Inline-assembly memory operands carry their encodability constraint only
+  // in the register class. Coalescing must not inflate them back to GR16.
+  if (IsIA16 && X86::GR16_ADDRRegClass.hasSubClassEq(RC))
     return RC;
 
   // Keep using non-rex2 register class when APX feature (EGPR/NDD/NF) is not
@@ -774,7 +780,7 @@ bool X86RegisterInfo::isArgumentRegister(const MachineFunction &MF,
   };
 
   CallingConv::ID CC = MF.getFunction().getCallingConv();
-  if (ST.is16Bit()) {
+  if (ST.isIA16()) {
     // Normal IA-16 conventions pass arguments on the stack. Watcom register
     // calling convention uses AX, DX, BX, CX in that order.
     if (CC != CallingConv::X86_WatCall)

@@ -1,5 +1,5 @@
 ; RUN: split-file %s %t
-; RUN: not llc -mtriple=ia16-none-elf -mcpu=8086 -O0 \
+; RUN: not llc -mtriple=ia16-none-elf -mcpu=8086 -target-abi=compact -O0 \
 ; RUN:   < %t/default-far-load.ll -o /dev/null 2>&1 | \
 ; RUN:   FileCheck %s --check-prefix=DEFAULT-FAR
 ; RUN: not llc -mtriple=ia16-none-elf -mcpu=8086 -O0 \
@@ -12,6 +12,13 @@
 ; RUN:   < %t/huge-cmpxchg.ll -o /dev/null 2>&1 | \
 ; RUN:   FileCheck %s --check-prefix=HUGE
 ;
+; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -target-abi=small -O0 \
+; RUN:   < %t/default-far-load.ll -o /dev/null
+; RUN: not llc -mtriple=ia16-none-elf -mcpu=8086 -O2 \
+; RUN:   < %t/far-rmw.ll -o /dev/null 2>&1 | \
+; RUN:   FileCheck %s --check-prefix=DEFAULT-FAR
+;
+; The explicit ABI selects AS0 width; the same load is legal with near AS0.
 ; There is no atomic segmented-memory ABI yet. Reject every operation
 ; deliberately instead of silently emitting non-atomic accesses or reaching
 ; SelectionDAG with an illegal packed pointer.
@@ -64,3 +71,11 @@ define i16 @atomic_huge_cmpxchg(ptr addrspace(4) %p, i16 %expected,
 }
 
 attributes #0 = { "target-cpu"="8086" "target-features"="+16bit-mode,-32bit-mode,-64bit-mode" }
+
+;--- far-rmw.ll
+target triple = "ia16-none-elf"
+
+define i16 @atomic_far_rmw(ptr addrspace(3) %p, i16 %value) {
+  %old = atomicrmw add ptr addrspace(3) %p, i16 %value seq_cst
+  ret i16 %old
+}

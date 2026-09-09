@@ -2479,6 +2479,13 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
     break;
   case Type::Pointer:
     AS = cast<PointerType>(T)->getPointeeType().getAddressSpace();
+    // IA-16 code and data pointers have independent memory-model widths.
+    // An unqualified function pointer uses the program address space, matching
+    // CodeGenTypes::getTargetAddressSpace rather than the default data space.
+    if (AS == LangAS::Default &&
+        Target->getTriple().getArch() == llvm::Triple::ia16 &&
+        cast<PointerType>(T)->getPointeeType()->isFunctionType())
+      AS = getLangASFromTargetAS(1);
     Width = Target->getPointerWidth(AS);
     Align = Target->getPointerAlign(AS);
     break;
@@ -10010,6 +10017,13 @@ static TypedefDecl *CreateZOSVaListDecl(const ASTContext *Context) {
 }
 
 static TypedefDecl *CreateCharPtrBuiltinVaListDecl(const ASTContext *Context) {
+  if (Context->getTargetInfo().getTriple().getArch() == llvm::Triple::ia16) {
+    // Variadic arguments always live in SS, independently of the data model.
+    QualType CharTy = Context->getAddrSpaceQualType(
+        Context->CharTy, getLangASFromTargetAS(2));
+    return Context->buildImplicitTypedef(Context->getPointerType(CharTy),
+                                         "__builtin_va_list");
+  }
   return CreateCharPtrNamedVaListDecl(Context, "__builtin_va_list");
 }
 

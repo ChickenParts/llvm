@@ -280,7 +280,7 @@ namespace {
         // illegal i32 value.  Preserve the address VT selected for this memory
         // operand; retain the historical default-pointer behavior elsewhere.
         MVT FrameIndexVT =
-            Subtarget->is16Bit()
+            Subtarget->isIA16()
                 ? VT
                 : TLI->getPointerTy(CurDAG->getDataLayout());
         Base = CurDAG->getTargetFrameIndex(AM.Base_FrameIndex, FrameIndexVT);
@@ -505,7 +505,7 @@ namespace {
       MVT SBBVT = VT == MVT::i64 ? MVT::i64 : MVT::i32;
       SDVTList VTs = CurDAG->getVTList(MVT::i32, MVT::i32);
       SDValue Zero;
-      if (Subtarget->is16Bit()) {
+      if (Subtarget->isIA16()) {
         SBBVT = MVT::i16;
         Zero = SDValue(CurDAG->getMachineNode(
                            X86::MOV16ri, dl, MVT::i16,
@@ -2097,14 +2097,18 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   // Materialize all such cases into an explicit (possibly shifted) ADD
   // node and use a single-register base of [singlereg+disp]. Costs at
   // most one extra ADD/SHL per memory op, but is always encodable.
-  if (Subtarget->is16Bit() &&
-      AM.BaseType == X86ISelAddressMode::RegBase &&
+  if (Subtarget->isIA16() &&
       (AM.IndexReg.getNode() != nullptr || AM.Scale > 1)) {
     // This late materialization can only create legal i16 registers. Far/huge
     // i32 pointers must already have been decomposed by custom lowering.
     if (N.getSimpleValueType() != MVT::i16)
       return true;
     SDLoc DL(N);
+    if (AM.BaseType == X86ISelAddressMode::FrameIndexBase) {
+      AM.Base_Reg = CurDAG->getFrameIndex(AM.Base_FrameIndex, MVT::i16);
+      insertDAGNode(*CurDAG, N, AM.Base_Reg);
+      AM.BaseType = X86ISelAddressMode::RegBase;
+    }
     SDValue Idx = AM.IndexReg;
     // Apply scale via a SHL (scales are always powers of two: 1/2/4/8).
     if (Idx.getNode() && AM.Scale > 1) {
@@ -2115,6 +2119,14 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
       insertDAGNode(*CurDAG, N, ShAmtNode);
       insertDAGNode(*CurDAG, N, Shifted);
       Idx = Shifted;
+    }
+    if (Idx.getNode() && AM.NegateIndex) {
+      SDValue Zero = CurDAG->getConstant(0, DL, MVT::i16);
+      SDValue Negated = CurDAG->getNode(ISD::SUB, DL, MVT::i16, Zero, Idx);
+      insertDAGNode(*CurDAG, N, Zero);
+      insertDAGNode(*CurDAG, N, Negated);
+      Idx = Negated;
+      AM.NegateIndex = false;
     }
     if (AM.Base_Reg.getNode() && Idx.getNode()) {
       SDValue Sum =
@@ -5599,7 +5611,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     // In 16-bit mode, a standalone FrameIndex (address-of-local) must be
     // materialized into a register via LEA16r. In 32/64-bit mode this is
     // handled by tablegen patterns via lea32addr/lea64addr ComplexPatterns.
-    if (Subtarget->is16Bit()) {
+    if (Subtarget->isIA16()) {
       int FI = cast<FrameIndexSDNode>(Node)->getIndex();
       SDValue TFI = CurDAG->getTargetFrameIndex(FI, MVT::i16);
       // LEA16r with base=FI, scale=1, index=noreg, disp=0, segment=noreg
@@ -6365,7 +6377,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     bool signBitIsZero = CurDAG->SignBitIsZero(N0);
 
     SDValue InGlue;
-    if (NVT == MVT::i8 && Subtarget->is16Bit()) {
+    if (NVT == MVT::i8 && Subtarget->isIA16()) {
       // DIV8 consumes AX. Use the pre-386 extension pseudos, including their
       // partial-register liveness handling, rather than MOVZX/MOVSX or a
       // hand-built AL/AH sequence which copy propagation can misinterpret.
@@ -6409,7 +6421,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       } else {
         // Zero out the high part, effectively zero extending the input.
         SDValue ClrNode;
-        if (Subtarget->is16Bit() && NVT == MVT::i16) {
+        if (Subtarget->isIA16() && NVT == MVT::i16) {
           ClrNode = SDValue(CurDAG->getMachineNode(
               X86::MOV16ri, dl, MVT::i16,
               CurDAG->getTargetConstant(0, dl, MVT::i16)), 0);
@@ -6467,7 +6479,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     // won't generate explicit references to the GR8_ABCD_H registers. If
     // the allocator and/or the backend get enhanced to be more robust in
     // that regard, this can be, and should be, removed.
-    if (!Subtarget->is16Bit() && HiReg == X86::AH &&
+    if (!Subtarget->isIA16() && HiReg == X86::AH &&
         !SDValue(Node, 1).use_empty()) {
       SDValue AHCopy = CurDAG->getRegister(X86::AH, MVT::i8);
       unsigned AHExtOpcode =
@@ -6716,7 +6728,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       // either the sign bit in the shrunken mask is zero or the final test
       // size is equal to the original compare size.
 
-      if (isUInt<8>(Mask) && !Subtarget->is16Bit() &&
+      if (isUInt<8>(Mask) && !Subtarget->isIA16() &&
           (!(Mask & 0x80) || CmpVT == MVT::i8 ||
            hasNoSignFlagUses(SDValue(Node, 0)))) {
         // For example, convert "testl %eax, $8" to "testb %al, $8"
@@ -6877,7 +6889,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
   case ISD::STORE: {
     // In 16-bit mode, split widened i32 truncating stores back to i16.
     StoreSDNode *ST = cast<StoreSDNode>(Node);
-    if (Subtarget->is16Bit() && ST->isTruncatingStore() &&
+    if (Subtarget->isIA16() && ST->isTruncatingStore() &&
         ST->getMemoryVT() == MVT::i32) {
       SDValue Val = ST->getValue();
       SDValue Ptr = ST->getBasePtr();
@@ -6906,7 +6918,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
   case X86ISD::SETCC_CARRY: {
     MVT VT = Node->getSimpleValueType(0);
     SDValue Result;
-    if (Subtarget->hasSBBDepBreaking() && !Subtarget->is16Bit()) {
+    if (Subtarget->hasSBBDepBreaking() && !Subtarget->isIA16()) {
       // We have to do this manually because tblgen will put the eflags copy in
       // the wrong place if we use an extract_subreg in the pattern.
       // Copy flags to the EFLAGS register and glue it to next node.
@@ -7225,7 +7237,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
   }
 
   // In 16-bit mode, handle widened i32 extending loads by loading just i16.
-  if (Subtarget->is16Bit() && Opcode == ISD::LOAD) {
+  if (Subtarget->isIA16() && Opcode == ISD::LOAD) {
     LoadSDNode *LD = cast<LoadSDNode>(Node);
     if (LD->getExtensionType() != ISD::NON_EXTLOAD &&
         LD->getMemoryVT() == MVT::i32 && LD->getValueType(0) == MVT::i16) {
@@ -7260,6 +7272,26 @@ bool X86DAGToDAGISel::SelectInlineAsmMemoryOperand(
     if (!selectAddr(nullptr, Op, Op0, Op1, Op2, Op3, Op4))
       return true;
     break;
+  }
+
+  if (Subtarget->isIA16()) {
+    // Unlike a selected load/store, INLINEASM has no instruction descriptor
+    // constraining these variadic operands to encodable address registers.
+    // A generic GR16 value could otherwise be allocated to AX/CX/DX/SP.
+    auto ConstrainAddressRegister = [&](SDValue Value, unsigned RegClass) {
+      if (Value.getValueType() != MVT::i16 || isa<FrameIndexSDNode>(Value) ||
+          isa<RegisterSDNode>(Value))
+        return Value;
+      SDLoc DL(Op);
+      SDValue RC = CurDAG->getTargetConstant(RegClass, DL, MVT::i32);
+      return SDValue(CurDAG->getMachineNode(TargetOpcode::COPY_TO_REGCLASS,
+                                          DL, MVT::i16, Value, RC), 0);
+    };
+    bool HasIndex = !isa<RegisterSDNode>(Op2) ||
+                    cast<RegisterSDNode>(Op2)->getReg() != 0;
+    Op0 = ConstrainAddressRegister(
+        Op0, HasIndex ? X86::GR16_ADDR_BASERegClassID : X86::GR16_ADDRRegClassID);
+    Op2 = ConstrainAddressRegister(Op2, X86::GR16_ADDR_IDXRegClassID);
   }
 
   OutOps.push_back(Op0);

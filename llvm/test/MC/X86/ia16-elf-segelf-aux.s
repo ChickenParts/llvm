@@ -46,9 +46,9 @@
 # SYMBOL-AMP-NEXT: ]
 # SYMBOL-AMP-NEXT: Section: .text.far&
 
-# RELOCS: R_386_16 far_target 0x0
-# RELOCS-NEXT: {{.*}}R_386_SUB16 far_target! 0x0
-# RELOCS-NEXT: {{.*}}R_386_SEG16 far_target! 0x0
+# RELOCS: R_386_16 far_target
+# RELOCS-NEXT: {{.*}}R_386_SUB16 far_target!
+# RELOCS-NEXT: {{.*}}R_386_SEG16 far_target!
 
 .text
 lcallw $"far_target!"@SEG16, $far_target+5

@@ -14,6 +14,7 @@
 ; ERR486: error: instruction requires: 80486 or later
 ; XADD: xaddw
 ; CMPXCHG: cmpxchgw
+; CMPXCHG: sete
 ; XCHG: xchgw
 
 ;--- fetch-add.ll

@@ -117,8 +117,11 @@ def FeatureMMX     : SubtargetFeature<"mmx","HasMMX", "true",
 // feature, because SSE2 can be disabled (e.g. for compiling OS kernels)
 // without disabling 64-bit mode. Nothing should imply this feature bit. It
 // is used to enforce that only 64-bit capable CPUs are used in 64-bit mode.
+// x86-64 also requires the 80386 ISA baseline; keeping that implication here
+// prevents modern processor models from accidentally losing SETcc and the
+// other 386 instructions when their feature lists are updated.
 def FeatureX86_64   : SubtargetFeature<"64bit", "HasX86_64", "true",
-                                      "Support 64-bit instructions", [],
+                                      "Support 64-bit instructions", [Feature386],
                                       InlineIgnore>;
 def FeatureCX16     : SubtargetFeature<"cx16", "HasCX16", "true",
                                        "64-bit with cmpxchg16b (this is true for most x86-64 chips, but not the first AMD chips)",

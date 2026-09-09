@@ -3,7 +3,7 @@
 // RUN:   | FileCheck %s --check-prefix=IR
 // RUN: %clang -target ia16-none-elf -march=pentium-mmx -ffreestanding -O2 \
 // RUN:   -c %s -o %t.o
-// RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
+// RUN: llvm-objdump --triple=ia16-none-elf -d %t.o | FileCheck %s --check-prefix=OBJECT
 
 #include <mmintrin.h>
 
@@ -12,7 +12,7 @@
 // and a ~{mm0} clobber in the IR instead of allocator-visible y operands.
 // IR-LABEL: define{{.*}} @add_words(
 // IR-NOT: asm "movq
-// IR: call x86_mmx asm "paddw $1, $0", "=y,y,0
+// IR: call addrspace(0) <1 x i64> asm "paddw $1, $0", "=y,y,0
 // IR-NOT: ~{mm0}
 // IR: ret
 __m64 add_words(__m64 left, __m64 right) {
@@ -23,8 +23,8 @@ __m64 add_words(__m64 left, __m64 right) {
 // a hard-coded scratch register, owns the intermediate value.
 // IR-LABEL: define{{.*}} @add_then_xor(
 // IR-NOT: asm "movq
-// IR: call x86_mmx asm "paddw $1, $0", "=y,y,0
-// IR: call x86_mmx asm "pxor $1, $0", "=y,y,0
+// IR: call addrspace(0) <1 x i64> asm "paddw $1, $0", "=y,y,0
+// IR: call addrspace(0) <1 x i64> asm "pxor $1, $0", "=y,y,0
 // IR-NOT: ~{mm0}
 // IR: ret
 __m64 add_then_xor(__m64 left, __m64 right, __m64 mask) {

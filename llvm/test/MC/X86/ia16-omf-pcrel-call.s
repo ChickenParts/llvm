@@ -5,7 +5,7 @@
 ## reloc translation), causing every external near CALL to land 2 bytes
 ## before its target — exactly on the previous function's RET.
 
-# REQUIRES: x86
+# REQUIRES: x86-registered-target
 
 # RUN: llvm-mc -filetype=obj -triple=ia16-pc-msdos-omf %s -o %t.omf
 # RUN: llvm-objdump --reloc %t.omf | FileCheck %s

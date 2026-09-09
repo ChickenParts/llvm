@@ -149,7 +149,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // model.  Preserve source order instead of applying the 32-bit x86 register
   // pressure scheduler, whose pressure sets assume the full GR8 hierarchy.
   // For Atom and 64-bit targets, retain the existing ILP preference.
-  if (Subtarget.is16Bit())
+  if (Subtarget.isIA16())
     setSchedulingPreference(Sched::Source);
   else if (Subtarget.isAtom())
     setSchedulingPreference(Sched::ILP);
@@ -181,17 +181,14 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
 
   // Set up the register classes.  IA-16 exposes only AL/BL/CL/DL as
   // allocatable byte registers; SI/DI/BP/SP have no byte subregister.
-  addRegisterClass(MVT::i8, Subtarget.is16Bit()
+  addRegisterClass(MVT::i8, Subtarget.isIA16()
                                 ? &X86::GR8_ABCD_LRegClass
                                 : &X86::GR8RegClass);
   addRegisterClass(MVT::i16, &X86::GR16RegClass);
-  // In 16-bit mode, do NOT register i32. The type legalizer will split i32
-  // into i16 pairs, handling all arithmetic, shifts, loads, stores, returns,
-  // and argument passing correctly. X86ISD nodes may still produce i32 EFLAGS
-  // results after legalization, but this is fine — the operation legalizer
-  // assertions are debug-only and the i32 EFLAGS values are matched directly
-  // to the physical EFLAGS register by ISel patterns.
-  if (!Subtarget.is16Bit())
+  // Native IA-16 splits i32 into i16 pairs.  The legacy .code16 mode keeps
+  // the ordinary 32-bit data layout and ABI, so i32 must remain registered
+  // there (for example, a stack FrameIndex can still have i32 type).
+  if (!Subtarget.isIA16())
     addRegisterClass(MVT::i32, &X86::GR32RegClass);
   if (Subtarget.is64Bit())
     addRegisterClass(MVT::i64, &X86::GR64RegClass);
@@ -214,6 +211,10 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     setCondCodeAction(ISD::SETOEQ, VT, Expand);
     setCondCodeAction(ISD::SETUNE, VT, Expand);
   }
+
+  if (Subtarget.isIA16())
+    for (MVT VT : {MVT::f32, MVT::f64, MVT::f80})
+      setOperationAction(ISD::ConstantFP, VT, Custom);
 
   // Integer absolute.
   if (Subtarget.canUseCMOV()) {
@@ -253,7 +254,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
 
   // On pre-386 in 16-bit mode, SHLD/SHRD don't exist, so expand FSHL/FSHR
   // to the generic shift+or+select sequence instead.
-  if (!Subtarget.hasISA386() && Subtarget.is16Bit()) {
+  if (!Subtarget.hasISA386() && Subtarget.isIA16()) {
     setOperationAction(ISD::FSHL, MVT::i16, Expand);
     setOperationAction(ISD::FSHR, MVT::i16, Expand);
   }
@@ -261,17 +262,21 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   if (!Subtarget.useSoftFloat()) {
     // Promote all UINT_TO_FP to larger SINT_TO_FP's, as X86 doesn't have this
     // operation.
-    setOperationAction(ISD::UINT_TO_FP,        MVT::i8, Promote);
+    setOperationAction(ISD::UINT_TO_FP, MVT::i8, Promote);
     setOperationAction(ISD::STRICT_UINT_TO_FP, MVT::i8, Promote);
-    setOperationAction(ISD::UINT_TO_FP,        MVT::i16, Promote);
-    setOperationAction(ISD::STRICT_UINT_TO_FP, MVT::i16, Promote);
+    // IA-16 has no legal wider integer register type. Zero-extend the word
+    // in a stack slot and convert that memory operand directly with x87.
+    setOperationAction(ISD::UINT_TO_FP, MVT::i16,
+                       Subtarget.isIA16() ? Custom : Promote);
+    setOperationAction(ISD::STRICT_UINT_TO_FP, MVT::i16,
+                       Subtarget.isIA16() ? Custom : Promote);
     // We have an algorithm for SSE2, and we turn this into a 64-bit
     // FILD or VCVTUSI2SS/SD for other targets.
-    setOperationAction(ISD::UINT_TO_FP,        MVT::i32, Custom);
+    setOperationAction(ISD::UINT_TO_FP, MVT::i32, Custom);
     setOperationAction(ISD::STRICT_UINT_TO_FP, MVT::i32, Custom);
     // We have an algorithm for SSE2->double, and we turn this into a
     // 64-bit FILD followed by conditional FADD for other targets.
-    setOperationAction(ISD::UINT_TO_FP,        MVT::i64, Custom);
+    setOperationAction(ISD::UINT_TO_FP, MVT::i64, Custom);
     setOperationAction(ISD::STRICT_UINT_TO_FP, MVT::i64, Custom);
 
     // Promote i8 SINT_TO_FP to larger SINT_TO_FP's, as X86 doesn't have
@@ -309,9 +314,11 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     setOperationAction(ISD::FP_TO_UINT,        MVT::i8,  Promote);
     // FIXME: This doesn't generate invalid exception when it should. PR44019.
     setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i8,  Promote);
-    setOperationAction(ISD::FP_TO_UINT,        MVT::i16, Promote);
+    setOperationAction(ISD::FP_TO_UINT, MVT::i16,
+                       Subtarget.isIA16() ? Custom : Promote);
     // FIXME: This doesn't generate invalid exception when it should. PR44019.
-    setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i16, Promote);
+    setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i16,
+                       Subtarget.isIA16() ? Custom : Promote);
     setOperationAction(ISD::FP_TO_UINT,        MVT::i32, Custom);
     setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i32, Custom);
     setOperationAction(ISD::FP_TO_UINT,        MVT::i64, Custom);
@@ -367,7 +374,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // Before 386, word multiply only has an implicit DX:AX result (apart from
   // the 186 immediate form). Expand a plain low-word product through the
   // legal two-result multiply instead of selecting two-operand IMUL.
-  if (Subtarget.is16Bit() && !Subtarget.hasISA386())
+  if (Subtarget.isIA16() && !Subtarget.hasISA386())
     setOperationAction(ISD::MUL, MVT::i16, Expand);
 
   setOperationAction(ISD::BR_JT            , MVT::Other, Expand);
@@ -503,13 +510,13 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   for (auto VT : { MVT::i8, MVT::i16, MVT::i32, MVT::i64 }) {
     if (VT == MVT::i64 && !Subtarget.is64Bit())
       continue;
-    // In 16-bit mode, i32 is not a legal type — the type legalizer splits it
+    // In native IA-16, i32 is not a legal type — the type legalizer splits it
     // into i16 pairs.  Don't mark SELECT/SETCC as Custom for i32 because the
     // custom lowering creates X86ISD nodes (SUB, CMP, CMOV) that produce i32
     // results, which the type legalizer cannot handle.  Instead, let the
     // generic type legalizer expand i32 SETCC/SELECT via
     // ExpandIntOp_SETCC / SplitRes_Select before operation legalization.
-    if (VT == MVT::i32 && Subtarget.is16Bit())
+    if (VT == MVT::i32 && Subtarget.isIA16())
       continue;
     setOperationAction(ISD::SELECT, VT, Custom);
     setOperationAction(ISD::SETCC,  VT, Custom);
@@ -532,7 +539,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   for (auto VT : { MVT::i16, MVT::i32, MVT::i64 }) {
     if (VT == MVT::i64 && !Subtarget.is64Bit())
       continue;
-    if (VT == MVT::i16 && !Subtarget.is16Bit())
+    if (VT == MVT::i16 && !Subtarget.isIA16())
       continue;
     setOperationAction(ISD::ConstantPool    , VT, Custom);
     setOperationAction(ISD::JumpTable       , VT, Custom);
@@ -546,7 +553,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // 16-bit mode: i32 splits into i16 pairs, so SHL_PARTS on i16.
   // 32-bit mode: i64 splits into i32 pairs.
   // 64-bit mode: i128 splits into i64 pairs (though i128 is rare).
-  if (Subtarget.is16Bit()) {
+  if (Subtarget.isIA16()) {
     setOperationAction(ISD::SHL_PARTS, MVT::i16, Custom);
     setOperationAction(ISD::SRA_PARTS, MVT::i16, Custom);
     setOperationAction(ISD::SRL_PARTS, MVT::i16, Custom);
@@ -618,7 +625,8 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   setOperationAction(ISD::STACKSAVE,          MVT::Other, Expand);
   setOperationAction(ISD::STACKRESTORE,       MVT::Other, Expand);
 
-  setOperationAction(ISD::DYNAMIC_STACKALLOC, PtrVT, Custom);
+  setOperationAction(ISD::DYNAMIC_STACKALLOC,
+                     Subtarget.isIA16() ? MVT::i16 : PtrVT, Custom);
 
   // GC_TRANSITION_START and GC_TRANSITION_END need custom lowering.
   setOperationAction(ISD::GC_TRANSITION_START, MVT::Other, Custom);
@@ -2817,7 +2825,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
       continue;
     // IA-16 also splits i32 into legal i16 parts. The custom overflow
     // lowering below has no ReplaceNodeResults path for an illegal width.
-    if (VT == MVT::i32 && Subtarget.is16Bit())
+    if (VT == MVT::i32 && Subtarget.isIA16())
       continue;
     // Add/Sub/Mul with overflow operations are custom lowered.
     setOperationAction(ISD::SADDO, VT, Custom);
@@ -3000,7 +3008,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // accesses, including when optimizing for size. Set these after the generic
   // defaults so the 16-bit limits are not overwritten. Segmented operations
   // are expanded separately before SelectionDAG legalization.
-  if (Subtarget.is16Bit()) {
+  if (Subtarget.isIA16()) {
     MaxStoresPerMemset = MaxStoresPerMemsetOptSize = 16;
     MaxStoresPerMemcpy = MaxStoresPerMemcpyOptSize = 16;
     MaxStoresPerMemmove = MaxStoresPerMemmoveOptSize = 16;
@@ -3070,7 +3078,7 @@ FastISel *X86TargetLowering::createFastISel(
   // Disable FastISel for IA-16: FastISel uses 32-bit instructions and
   // doesn't respect 8086 addressing mode constraints. Use SelectionDAG ISel
   // at all optimization levels until FastISel is properly IA-16 aware.
-  if (Subtarget.is16Bit())
+  if (Subtarget.isIA16())
     return nullptr;
   return X86::createFastISel(funcInfo, libInfo, libcallLowering);
 }
@@ -21264,6 +21272,28 @@ SDValue X86TargetLowering::LowerUINT_TO_FP(SDValue Op,
       (DstVT == MVT::f32 || DstVT == MVT::f64))
     return SDValue();
 
+  if (Subtarget.isIA16() && SrcVT == MVT::i16) {
+    // Construct a zero-extended signed dword using legal word stores. This
+    // avoids both an illegal i32 register and the generic unsigned expansion's
+    // far constant-pool address, which is introduced after type legalization.
+    SDValue StackSlot =
+        DAG.CreateStackTemporary(TypeSize::getFixed(4), Align(2));
+    int FI = cast<FrameIndexSDNode>(StackSlot)->getIndex();
+    MachinePointerInfo MPI =
+        MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI);
+    SDValue HighSlot =
+        DAG.getMemBasePlusOffset(StackSlot, TypeSize::getFixed(2), dl);
+    SDValue LowStore = DAG.getStore(Chain, dl, Src, StackSlot, MPI, Align(2));
+    SDValue HighStore =
+        DAG.getStore(LowStore, dl, DAG.getConstant(0, dl, MVT::i16), HighSlot,
+                     MPI.getWithOffset(2), Align(2));
+    auto Result = BuildFILD(DstVT, MVT::i32, dl, HighStore, StackSlot, MPI,
+                            Align(2), DAG);
+    if (IsStrict)
+      return DAG.getMergeValues({Result.first, Result.second}, dl);
+    return Result.first;
+  }
+
   // Make a 64-bit buffer, and use it to build an FILD.
   SDValue StackSlot = DAG.CreateStackTemporary(MVT::i64, 8);
   int SSFI = cast<FrameIndexSDNode>(StackSlot)->getIndex();
@@ -21369,7 +21399,8 @@ SDValue X86TargetLowering::FP_TO_INTHelper(SDValue Op, SelectionDAG &DAG,
   EVT DstTy = Op.getValueType();
   SDValue Value = Op.getOperand(IsStrict ? 1 : 0);
   EVT TheVT = Value.getValueType();
-  auto PtrVT = getPointerTy(DAG.getDataLayout());
+  auto PtrVT = Subtarget.isIA16() ? MVT::i16
+                                  : getPointerTy(DAG.getDataLayout());
 
   if (TheVT != MVT::f32 && TheVT != MVT::f64 && TheVT != MVT::f80) {
     // f16 must be promoted before using the lowering in this routine.
@@ -21387,12 +21418,14 @@ SDValue X86TargetLowering::FP_TO_INTHelper(SDValue Op, SelectionDAG &DAG,
   if (!IsSigned && DstTy != MVT::i64) {
     // Replace the fp-to-uint32 operation with an fp-to-sint64 FIST.
     // The low 32 bits of the fist result will have the correct uint32 result.
-    assert(DstTy == MVT::i32 && "Unexpected FP_TO_UINT");
-    DstTy = MVT::i64;
+    assert((DstTy == MVT::i32 || (Subtarget.isIA16() && DstTy == MVT::i16)) &&
+           "Unexpected FP_TO_UINT");
+    // An unsigned IA-16 word fits in a signed dword. Only the memory
+    // conversion is widened; the result load remains a legal i16.
+    DstTy = DstTy == MVT::i16 ? MVT::i32 : MVT::i64;
   }
 
-  assert(DstTy.getSimpleVT() <= MVT::i64 &&
-         DstTy.getSimpleVT() >= MVT::i16 &&
+  assert(DstTy.getSimpleVT() <= MVT::i64 && DstTy.getSimpleVT() >= MVT::i16 &&
          "Unknown FP_TO_INT to lower!");
 
   // We lower FP->int64 into FISTP64 followed by a load from a temporary
@@ -24152,7 +24185,7 @@ static SDValue EmitCmp(SDValue Op0, SDValue Op1, X86::CondCode X86CC,
   // In 16-bit mode, widen i8 comparisons to i16. On 8086, SI/DI/BP/SP lack
   // 8-bit sub-registers, so an i8 CMP/TEST can crash if the register
   // allocator places a value in one of those registers.
-  if (Subtarget.is16Bit() && Op0.getSimpleValueType() == MVT::i8) {
+  if (Subtarget.isIA16() && Op0.getSimpleValueType() == MVT::i8) {
     unsigned ExtOp =
         isX86CCSigned(X86CC) ? ISD::SIGN_EXTEND : ISD::ZERO_EXTEND;
     Op0 = DAG.getNode(ExtOp, dl, MVT::i16, Op0);
@@ -24184,7 +24217,7 @@ static SDValue EmitCmp(SDValue Op0, SDValue Op1, X86::CondCode X86CC,
   // isn't slowed down by length changing prefixes, we're optimizing for
   // codesize or the comparison is with a folded load.
   // Don't promote in 16-bit mode — i32 may not be legal.
-  if (CmpVT == MVT::i16 && !Subtarget.is16Bit() && !Subtarget.hasFastImm16() &&
+  if (CmpVT == MVT::i16 && !Subtarget.isIA16() && !Subtarget.hasFastImm16() &&
       !X86::mayFoldLoad(Op0, Subtarget) && !X86::mayFoldLoad(Op1, Subtarget) &&
       !DAG.getMachineFunction().getFunction().hasMinSize()) {
     auto *COp0 = dyn_cast<ConstantSDNode>(Op0);
@@ -26120,7 +26153,7 @@ SDValue X86TargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
     // widen it to i16 before testing. On 8086, SI/DI/BP/SP lack 8-bit
     // sub-registers, so an i8 TEST/CMP can crash if the register allocator
     // places the value in one of those registers.
-    if (Subtarget.is16Bit() && Cond.getSimpleValueType() == MVT::i8)
+    if (Subtarget.isIA16() && Cond.getSimpleValueType() == MVT::i8)
       Cond = DAG.getNode(ISD::ZERO_EXTEND, DL, MVT::i16, Cond);
 
     CC = DAG.getTargetConstant(X86::COND_NE, DL, MVT::i8);
@@ -26169,7 +26202,7 @@ SDValue X86TargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
   //        https://bugs.llvm.org/show_bug.cgi?id=40974
   // Promote i8/i16 cmovs to i32 to avoid partial register stalls — but NOT
   // in 16-bit mode where i32 doesn't exist as a usable register class.
-  if (!Subtarget.is16Bit() &&
+  if (!Subtarget.isIA16() &&
       ((Op.getValueType() == MVT::i8 && Subtarget.canUseCMOV()) ||
        (Op.getValueType() == MVT::i16 && !X86::mayFoldLoad(Op1, Subtarget) &&
         !X86::mayFoldLoad(Op2, Subtarget)))) {
@@ -26745,7 +26778,7 @@ SDValue X86TargetLowering::LowerConditionalBranch(SDValue Op,
   // In 16-bit mode, widen i8 conditions to i16 to avoid requiring sub_8bit
   // extraction. On 8086, SI/DI/BP/SP lack 8-bit sub-registers, so an i8
   // TEST/CMP can crash if the register allocator places the value there.
-  if (Subtarget.is16Bit() && CondVT == MVT::i8) {
+  if (Subtarget.isIA16() && CondVT == MVT::i8) {
     Cond = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i16, Cond);
     CondVT = MVT::i16;
   }
@@ -33461,6 +33494,18 @@ static SDValue LowerCMP_SWAP(SDValue Op, const X86Subtarget &Subtarget,
 
   SDValue cpOut =
     DAG.getCopyFromReg(Result.getValue(0), DL, Reg, T, Result.getValue(1));
+  if (Subtarget.isIA16()) {
+    // Custom operation lowering runs after type legalization. Reading EFLAGS
+    // through a generic i32 CopyFromReg would introduce an illegal IA-16 value.
+    // Consume the flags directly with a glued SETcc, preserving the compare's
+    // ordering without materializing a general-purpose flags value.
+    SDValue Success(DAG.getMachineNode(
+                        X86::SETCCr, DL, MVT::i8,
+                        DAG.getTargetConstant(X86::COND_E, DL, MVT::i8),
+                        cpOut.getValue(2)), 0);
+    return DAG.getNode(ISD::MERGE_VALUES, DL, Op->getVTList(),
+                       cpOut, Success, cpOut.getValue(1));
+  }
   SDValue EFLAGS = DAG.getCopyFromReg(cpOut.getValue(1), DL, X86::EFLAGS,
                                       MVT::i32, cpOut.getValue(2));
   SDValue Success = getSETCC(X86::COND_E, EFLAGS, DL, DAG);
@@ -34881,10 +34926,34 @@ static SDValue LowerPARTIAL_REDUCE_MLA(SDValue Op,
   return DAG.getNode(Opc, DL, VT, Acc, LHS, RHS);
 }
 
+// A generic FP constant-pool load introduces a default pointer after type
+// legalization. Far-data models cannot legalize that new packed i32 address.
+// Materialize the exact FP representation in a private near stack slot using
+// legal word stores, then let x87 load it normally.
+static SDValue lowerIA16ConstantFP(SDValue Op, SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  APInt Bits = cast<ConstantFPSDNode>(Op)->getValueAPF().bitcastToAPInt();
+  SDValue Slot = DAG.CreateStackTemporary(VT.getStoreSize(), Align(2));
+  int FI = cast<FrameIndexSDNode>(Slot)->getIndex();
+  MachinePointerInfo MPI =
+      MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI);
+  SDValue Chain = DAG.getEntryNode();
+  for (unsigned Offset = 0; Offset < VT.getStoreSize(); Offset += 2) {
+    SDValue Address =
+        DAG.getMemBasePlusOffset(Slot, TypeSize::getFixed(Offset), DL);
+    SDValue Word = DAG.getConstant(Bits.extractBitsAsZExtValue(16, Offset * 8),
+                                   DL, MVT::i16);
+    Chain = DAG.getStore(Chain, DL, Word, Address, MPI.getWithOffset(Offset),
+                         Align(2));
+  }
+  return DAG.getLoad(VT, DL, Chain, Slot, MPI, Align(2));
+}
+
 /// Provide custom lowering hooks for some operations.
 SDValue X86TargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
-  // clang-format off
+    // clang-format off
   default: llvm_unreachable("Should not custom lower this!");
   case ISD::ATOMIC_FENCE:       return LowerATOMIC_FENCE(Op, Subtarget, DAG);
   case ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS:
@@ -34910,6 +34979,13 @@ SDValue X86TargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   case ISD::INSERT_SUBVECTOR:   return LowerINSERT_SUBVECTOR(Op, Subtarget,DAG);
   case ISD::EXTRACT_SUBVECTOR:  return LowerEXTRACT_SUBVECTOR(Op,Subtarget,DAG);
   case ISD::SCALAR_TO_VECTOR:   return LowerSCALAR_TO_VECTOR(Op, Subtarget,DAG);
+  case ISD::ConstantFP:
+    if (isFPImmLegal(cast<ConstantFPSDNode>(Op)->getValueAPF(),
+                     Op.getValueType(), DAG.shouldOptForSize()))
+      return Op;
+    if (getPointerTy(DAG.getDataLayout()) == MVT::i32)
+      return lowerIA16ConstantFP(Op, DAG);
+    return SDValue();
   case ISD::ConstantPool:       return LowerConstantPool(Op, DAG);
   case ISD::GlobalAddress:      return LowerGlobalAddress(Op, DAG);
   case ISD::GlobalTLSAddress:   return LowerGlobalTLSAddress(Op, DAG);
@@ -35083,6 +35159,23 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
     N->dump(&DAG);
 #endif
     llvm_unreachable("Do not know how to custom type legalize this operation!");
+  case ISD::GlobalAddress: {
+    assert(Subtarget.isIA16() && N->getValueType(0) == MVT::i32 &&
+           "Only IA-16 far addresses require integer type legalization");
+    auto *GA = cast<GlobalAddressSDNode>(N);
+    // A far symbol need not reside in DS. Materialize its segment and its
+    // offset within that segment independently, retaining the addend only in
+    // the offset word (ordinary far arithmetic does not carry into segment).
+    SDValue Offset = DAG.getTargetGlobalAddress(
+        GA->getGlobal(), dl, MVT::i16, GA->getOffset(), X86II::MO_IA16_OFFSET);
+    SDValue Segment = DAG.getTargetGlobalAddress(
+        GA->getGlobal(), dl, MVT::i16, 0, X86II::MO_IA16_SEGMENT);
+    Offset = DAG.getNode(X86ISD::Wrapper, dl, MVT::i16, Offset);
+    Segment = DAG.getNode(X86ISD::Wrapper, dl, MVT::i16, Segment);
+    Results.push_back(
+        DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Offset, Segment));
+    return;
+  }
   case ISD::FADD:
   case ISD::FSUB:
   case ISD::FMUL:
@@ -36727,7 +36820,7 @@ bool X86TargetLowering::isLegalAddressingMode(const DataLayout &DL,
   // IA-16 ordinary memory operands use a 16-bit offset and have no SIB
   // byte. Far/huge/code pointers are lowered to explicit segment operations
   // before instruction selection and must never be folded as a flat address.
-  if (Subtarget.is16Bit()) {
+  if (Subtarget.isIA16()) {
     if (AS == 3 || AS == 4 || AS == 6) {
       // The complete segmented pointer can be materialized as an opaque base.
       // CodeGenPrepare requires this fallback even when no address arithmetic
@@ -37040,7 +37133,7 @@ bool X86TargetLowering::areJTsAllowed(const Function *Fn) const {
   // `*table(%bp)` with the index dropped. Until the encoder either
   // refuses or lowers this safely, force compare/branch trees on
   // 16-bit X86.
-  if (Subtarget.is16Bit())
+  if (Subtarget.isIA16())
     return false;
 
   // Otherwise, fallback on the generic logic.
@@ -37051,7 +37144,7 @@ MVT X86TargetLowering::getPreferredSwitchConditionType(LLVMContext &Context,
                                                        EVT ConditionVT) const {
   // IA-16 has no legal i32 register class. Keeping switch conditions in i16
   // avoids manufacturing an illegal type only to split it again.
-  if (Subtarget.is16Bit())
+  if (Subtarget.isIA16())
     return MVT::i16;
   // Avoid 8 and 16 bit types because they increase the chance for unnecessary
   // zero-extensions.
@@ -39397,21 +39490,37 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     addFrameReference(BuildMI(*BB, MI, MIMD, TII->get(X86::FNSTCW16m)),
                       OrigCWFrameIdx);
 
-    // Load the old value of the control word...
-    Register OldCW = MF->getRegInfo().createVirtualRegister(&X86::GR32RegClass);
-    addFrameReference(BuildMI(*BB, MI, MIMD, TII->get(X86::MOVZX32rm16), OldCW),
-                      OrigCWFrameIdx);
+    // IA-16 must keep control-word manipulation in legal word registers.
+    Register NewCW16;
+    if (Subtarget.isIA16()) {
+      Register OldCW =
+          MF->getRegInfo().createVirtualRegister(&X86::GR16RegClass);
+      addFrameReference(BuildMI(*BB, MI, MIMD, TII->get(X86::MOV16rm), OldCW),
+                        OrigCWFrameIdx);
+      NewCW16 = MF->getRegInfo().createVirtualRegister(&X86::GR16RegClass);
+      BuildMI(*BB, MI, MIMD, TII->get(X86::OR16ri), NewCW16)
+          .addReg(OldCW, RegState::Kill)
+          .addImm(0xC00);
+    } else {
+      // Load the old value of the control word...
+      Register OldCW =
+          MF->getRegInfo().createVirtualRegister(&X86::GR32RegClass);
+      addFrameReference(
+          BuildMI(*BB, MI, MIMD, TII->get(X86::MOVZX32rm16), OldCW),
+          OrigCWFrameIdx);
 
-    // OR 0b11 into bit 10 and 11. 0b11 is the encoding for round toward zero.
-    Register NewCW = MF->getRegInfo().createVirtualRegister(&X86::GR32RegClass);
-    BuildMI(*BB, MI, MIMD, TII->get(X86::OR32ri), NewCW)
-      .addReg(OldCW, RegState::Kill).addImm(0xC00);
+      // OR 0b11 into bit 10 and 11. 0b11 is the encoding for round toward zero.
+      Register NewCW =
+          MF->getRegInfo().createVirtualRegister(&X86::GR32RegClass);
+      BuildMI(*BB, MI, MIMD, TII->get(X86::OR32ri), NewCW)
+          .addReg(OldCW, RegState::Kill)
+          .addImm(0xC00);
 
-    // Extract to 16 bits.
-    Register NewCW16 =
-        MF->getRegInfo().createVirtualRegister(&X86::GR16RegClass);
-    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), NewCW16)
-      .addReg(NewCW, RegState::Kill, X86::sub_16bit);
+      // Extract to 16 bits.
+      NewCW16 = MF->getRegInfo().createVirtualRegister(&X86::GR16RegClass);
+      BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), NewCW16)
+          .addReg(NewCW, RegState::Kill, X86::sub_16bit);
+    }
 
     // Prepare memory for FLDCW.
     int NewCWFrameIdx =
@@ -47542,6 +47651,15 @@ static SDValue combineBitcast(SDNode *N, SelectionDAG &DAG,
                                       /*AllowWholeUndefs*/ true,
                                       /*AllowPartialUndefs*/ true)) {
       SDLoc DL(N0);
+      if (Subtarget.isIA16()) {
+        // MOVD needs a legal i32 GPR source. IA-16 keeps integer registers
+        // 16-bit even on MMX CPUs, so load the complete MMX constant instead.
+        Constant *C = ConstantInt::get(*DAG.getContext(), EltBits[0]);
+        SDValue CP = DAG.getConstantPool(C, MVT::i16, Align(2));
+        return DAG.getLoad(MVT::x86mmx, DL, DAG.getEntryNode(), CP,
+                           MachinePointerInfo::getConstantPool(
+                               DAG.getMachineFunction()));
+      }
       // Handle zero-extension of i32 with MOVD.
       if (EltBits[0].countl_zero() >= 32)
         return DAG.getNode(X86ISD::MMX_MOVW2D, DL, VT,
@@ -55126,10 +55244,13 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
   // The type legalizer can't expand the i32 pointer operand, so we must
   // lower before type legalization. For values wider than i16, split into
   // multiple i16/i8 far loads at sequential offsets and reassemble.
-  if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
+  if (Subtarget.isIA16() && DCI.isBeforeLegalizeOps()) {
     unsigned AS = Ld->getAddressSpace();
-    if (AS == 3 || AS == 4 || AS == 6) {
-      SDValue Ptr = Ld->getBasePtr();
+    SDValue Ptr = Ld->getBasePtr();
+    // Stack accesses can carry default-AS pointer metadata even in far-data
+    // models. Their actual DAG address remains a near, 16-bit SS offset.
+    if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
+        Ptr.getValueType() == MVT::i32) {
       // Split the i32 far pointer into segment (hi) and offset (lo).
       SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(0, dl));
@@ -55139,7 +55260,12 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
       // An extending load reads MemVT bytes, not the width of its result.
       // Reading RegVT here consumes adjacent memory as the extension bits.
       unsigned LoadBytes = MemVT.getStoreSize();
+      EVT BitsVT = EVT::getIntegerVT(*DAG.getContext(), MemVT.getSizeInBits());
       auto Extend = [&](SDValue Value) {
+        if (Value.getValueType() != MemVT)
+          Value = DAG.getBitcast(MemVT, Value);
+        if (MemVT.isFloatingPoint() && Ld->getExtensionType() == ISD::EXTLOAD)
+          return DAG.getNode(ISD::FP_EXTEND, dl, RegVT, Value);
         switch (Ld->getExtensionType()) {
         case ISD::NON_EXTLOAD:
           return Value;
@@ -55162,7 +55288,7 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
             DAG.getVTList(LoadBytes == 1 ? MVT::i8 : MVT::i16, MVT::Other),
             {Ld->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
              Seg, Off});
-        SDValue Value = DAG.getNode(ISD::TRUNCATE, dl, MemVT, Result);
+        SDValue Value = DAG.getNode(ISD::TRUNCATE, dl, BitsVT, Result);
         DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Extend(Value));
         DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Result.getValue(1));
         return SDValue(N, 0);
@@ -55205,18 +55331,18 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
 
       // Reassemble the value from the loaded words.
       SDValue Result;
-      if (MemVT == MVT::i32 && NumWords == 2 && Remainder == 0) {
+      if (BitsVT == MVT::i32 && NumWords == 2 && Remainder == 0) {
         // i32: use BUILD_PAIR(lo, hi) to combine two i16 words.
         Result = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
                              Words[0], Words[1]);
       } else {
         // General case: shift and OR.
-        Result = DAG.getNode(ISD::ZERO_EXTEND, dl, MemVT, Words[0]);
+        Result = DAG.getNode(ISD::ZERO_EXTEND, dl, BitsVT, Words[0]);
         for (unsigned i = 1; i < Words.size(); i++) {
-          SDValue Extended = DAG.getNode(ISD::ZERO_EXTEND, dl, MemVT, Words[i]);
-          SDValue Shifted = DAG.getNode(ISD::SHL, dl, MemVT, Extended,
-                                        DAG.getConstant(i * 16, dl, MemVT));
-          Result = DAG.getNode(ISD::OR, dl, MemVT, Result, Shifted);
+          SDValue Extended = DAG.getNode(ISD::ZERO_EXTEND, dl, BitsVT, Words[i]);
+          SDValue Shifted = DAG.getNode(ISD::SHL, dl, BitsVT, Extended,
+                                        DAG.getConstant(i * 16, dl, BitsVT));
+          Result = DAG.getNode(ISD::OR, dl, BitsVT, Result, Shifted);
         }
       }
 
@@ -55894,21 +56020,37 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
   // Far pointers are i32 (seg:off) which is not a legal type in 16-bit mode.
   // We must lower before type legalization. For values wider than i16, split
   // into multiple i16/i8 far stores at sequential offsets.
-  if (Subtarget.is16Bit() && DCI.isBeforeLegalizeOps()) {
+  if (Subtarget.isIA16() && DCI.isBeforeLegalizeOps()) {
     unsigned AS = St->getAddressSpace();
-    if (AS == 3 || AS == 4 || AS == 6) {
-      SDValue Ptr = St->getBasePtr();
+    SDValue Ptr = St->getBasePtr();
+    // Stack accesses can carry default-AS pointer metadata even in far-data
+    // models. Their actual DAG address remains a near, 16-bit SS offset.
+    if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
+        Ptr.getValueType() == MVT::i32) {
       SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(0, dl));
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
 
-      unsigned StoreBytes = VT.getStoreSize();
+      // Split the stored memory representation, not the floating-point or
+      // vector value itself. Truncating stores must first convert to MemVT.
+      if (St->isTruncatingStore()) {
+        if (StVT.isFloatingPoint())
+          StoredVal = DAG.getNode(ISD::FP_ROUND, dl, StVT, StoredVal,
+                                 DAG.getIntPtrConstant(0, dl));
+        else
+          StoredVal = DAG.getNode(ISD::TRUNCATE, dl, StVT, StoredVal);
+      }
+      VT = EVT::getIntegerVT(*DAG.getContext(), StVT.getSizeInBits());
+      StoredVal = DAG.getBitcast(VT, StoredVal);
+      unsigned StoreBytes = StVT.getStoreSize();
 
       if (StoreBytes <= 2) {
         // i8 or i16: single far store.
-        unsigned IID = (VT == MVT::i8) ? Intrinsic::x86_far_store_i8
-                                       : Intrinsic::x86_far_store_i16;
+        unsigned IID = (StoreBytes == 1) ? Intrinsic::x86_far_store_i8
+                                        : Intrinsic::x86_far_store_i16;
+        StoredVal = DAG.getZExtOrTrunc(
+            StoredVal, dl, StoreBytes == 1 ? MVT::i8 : MVT::i16);
         return DAG.getNode(
             ISD::INTRINSIC_VOID, dl, MVT::Other,
             {St->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
@@ -64785,7 +64927,7 @@ bool X86TargetLowering::isTypeDesirableForOp(unsigned Opc, EVT VT) const {
 
   // i16 instruction encodings are longer and some i16 instructions are slow,
   // so those are not desirable — except in 16-bit mode where i16 is native.
-  if (VT == MVT::i16 && !Subtarget.is16Bit()) {
+  if (VT == MVT::i16 && !Subtarget.isIA16()) {
     switch (Opc) {
     default:
       break;
@@ -64868,7 +65010,7 @@ bool X86TargetLowering::IsDesirableToPromoteOp(SDValue Op, EVT &PVT) const {
   // 8-bit multiply-by-constant can usually be expanded to something cheaper
   // using LEA and/or other ALU ops.
   // In 16-bit mode, i16 IS the native type — don't promote it.
-  if (Subtarget.is16Bit())
+  if (Subtarget.isIA16())
     return false;
   if (VT != MVT::i16 && !Is8BitMulByConstant)
     return false;
@@ -65469,6 +65611,19 @@ std::pair<unsigned, const TargetRegisterClass *>
 X86TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                                 StringRef Constraint,
                                                 MVT VT) const {
+  // IA16 has no legal i32 GPR class, but a 32-bit asm clobber still
+  // destroys its allocatable 16-bit alias. Preserve that interference.
+  if (Subtarget.isIA16() && VT == MVT::Other) {
+    const struct { StringLiteral Name; unsigned Reg; } Aliases[] = {
+        {"{eax}", X86::AX}, {"{ebx}", X86::BX},
+        {"{ecx}", X86::CX}, {"{edx}", X86::DX},
+        {"{esi}", X86::SI}, {"{edi}", X86::DI},
+        {"{ebp}", X86::BP}, {"{esp}", X86::SP}};
+    for (const auto &Alias : Aliases)
+      if (Constraint.equals_insensitive(Alias.Name))
+        return {Alias.Reg, &X86::GR16RegClass};
+  }
+
   // First, see if this is a constraint that directly corresponds to an LLVM
   // register class.
   if (Constraint.size() == 1) {
@@ -65486,7 +65641,7 @@ X86TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
     // Specific GPR constraints: in 16-bit mode, return 16-bit registers
     // to prevent the generic handler from widening to i32.
     case 'a': case 'b': case 'c': case 'd': case 'S': case 'D':
-      if (Subtarget.is16Bit()) {
+      if (Subtarget.isIA16()) {
         const struct { char C; unsigned Reg8; unsigned Reg16; } RegMap[] = {
           {'a', X86::AL, X86::AX}, {'b', X86::BL, X86::BX},
           {'c', X86::CL, X86::CX}, {'d', X86::DL, X86::DX},

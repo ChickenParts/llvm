@@ -484,7 +484,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     X86FL->emitSPUpdate(MBB, MBBI, DL, StackAdj, true);
     // Replace pseudo with machine iret
     unsigned RetOp = STI->is64Bit()  ? X86::IRET64
-                     : STI->is16Bit() ? X86::IRET16
+                     : STI->isIA16() ? X86::IRET16
                                       : X86::IRET32;
     // Use UIRET if UINTR is present (except for building kernel)
     if (STI->is64Bit() && STI->hasUINTR() &&
@@ -578,15 +578,15 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MachineInstrBuilder MIB;
     bool IsFarCall = isIA16FarFunction(MBB.getParent()->getFunction());
     auto getRetOpcode = [&]() {
-      if (IsFarCall && STI->is16Bit()) return X86::LRET16;
+      if (IsFarCall && STI->isIA16()) return X86::LRET16;
       if (STI->is64Bit()) return X86::RET64;
-      if (STI->is16Bit()) return X86::RET16;
+      if (STI->isIA16()) return X86::RET16;
       return X86::RET32;
     };
     auto getRetIOpcode = [&]() {
-      if (IsFarCall && STI->is16Bit()) return X86::LRETI16;
+      if (IsFarCall && STI->isIA16()) return X86::LRETI16;
       if (STI->is64Bit()) return X86::RETI64;
-      if (STI->is16Bit()) return X86::RETI16;
+      if (STI->isIA16()) return X86::RETI16;
       return X86::RETI32;
     };
     if (StackAdj == 0) {
@@ -599,9 +599,9 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
              "shouldn't need to do this for x86_64 targets!");
       // A ret can only handle immediates as big as 2**16-1.  If we need to pop
       // off bytes before the return address, we must do it manually.
-      unsigned PopOpc = STI->is16Bit() ? X86::POP16r : X86::POP32r;
-      unsigned PushOpc = STI->is16Bit() ? X86::PUSH16r : X86::PUSH32r;
-      Register TmpReg = STI->is16Bit() ? X86::CX : X86::ECX;
+      unsigned PopOpc = STI->isIA16() ? X86::POP16r : X86::POP32r;
+      unsigned PushOpc = STI->isIA16() ? X86::PUSH16r : X86::PUSH32r;
+      Register TmpReg = STI->isIA16() ? X86::CX : X86::ECX;
       BuildMI(MBB, MBBI, DL, TII->get(PopOpc)).addReg(TmpReg, RegState::Define);
       X86FL->emitSPUpdate(MBB, MBBI, DL, StackAdj, /*InEpilogue=*/true);
       BuildMI(MBB, MBBI, DL, TII->get(PushOpc)).addReg(TmpReg);

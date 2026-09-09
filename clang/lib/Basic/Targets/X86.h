@@ -1273,11 +1273,14 @@ public:
     case 'l':
     case 'r':
       return Size <= 16;
+    case 'y':
+      return FeatureMap.lookup("mmx") && Size <= 64;
+    case 'Y':
+      return Constraint.size() > 1 && Constraint[1] == 'm' &&
+             FeatureMap.lookup("mmx") && Size <= 64;
     case 'x':
     case 'v':
-    case 'y':
     case 'k':
-    case 'Y':
       return false;
     default:
       return X86TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
@@ -1334,6 +1337,8 @@ public:
   }
   uint64_t getPointerWidthV(LangAS AS) const override {
     unsigned TargetAS = getTargetAddressSpace(AS);
+    if (TargetAS == 1)
+      return IA16MemModel == "medium" || IA16MemModel == "large" ? 32 : 16;
     // Far pointer address spaces (AS3=far data, AS6=far code) are 32-bit.
     if (TargetAS == 3 || TargetAS == 6)
       return 32;

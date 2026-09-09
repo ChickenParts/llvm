@@ -897,6 +897,21 @@ EncompassingIntegerType(ArrayRef<struct WidthAndSignedness> Types) {
 }
 
 Value *CodeGenFunction::EmitVAStartEnd(Value *ArgValue, bool IsStart) {
+  if (getTarget().getTriple().getArch() == llvm::Triple::ia16) {
+    // The cursor is an SS offset, but the va_list object can itself be far.
+    // Keep the intrinsic's storage on the stack, then use ordinary segmented
+    // loads/stores to access the caller's va_list object.
+    if (!IsStart)
+      return nullptr;
+    llvm::Type *CursorTy = llvm::PointerType::get(getLLVMContext(), 2);
+    Address Temp = CreateTempAllocaWithoutCast(
+        CursorTy, CharUnits::fromQuantity(2), "va.start");
+    Value *TempPtr = Temp.emitRawPointer(*this);
+    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::vastart,
+                                        {TempPtr->getType()}), TempPtr);
+    return Builder.CreateStore(Builder.CreateLoad(Temp),
+        Address(ArgValue, CursorTy, CharUnits::fromQuantity(2)));
+  }
   Intrinsic::ID inst = IsStart ? Intrinsic::vastart : Intrinsic::vaend;
   return Builder.CreateCall(CGM.getIntrinsic(inst, {ArgValue->getType()}),
                             ArgValue);
@@ -3359,6 +3374,12 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
                    BuiltinID != Builtin::BI__builtin_va_end);
     return RValue::get(nullptr);
   case Builtin::BI__builtin_va_copy: {
+    if (getTarget().getTriple().getArch() == llvm::Triple::ia16) {
+      Address Dst = EmitVAListRef(E->getArg(0));
+      Address Src = EmitVAListRef(E->getArg(1));
+      Builder.CreateStore(Builder.CreateLoad(Src), Dst);
+      return RValue::get(nullptr);
+    }
     Value *DstPtr = EmitVAListRef(E->getArg(0)).emitRawPointer(*this);
     Value *SrcPtr = EmitVAListRef(E->getArg(1)).emitRawPointer(*this);
     Builder.CreateCall(CGM.getIntrinsic(Intrinsic::vacopy, {DstPtr->getType()}),

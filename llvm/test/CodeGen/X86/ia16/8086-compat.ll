@@ -45,7 +45,7 @@ define i16 @test_zext(i8 %a) #0 {
 ; CHECK-8086-LABEL: test_zext:
 ; CHECK-8086-NOT: movzbl
 ; CHECK-8086-NOT: movzbw
-; CHECK-8086: movw $0
+; CHECK-8086: movb $0, %ah
 ; CHECK-8086: retw
 ;
 ; CHECK-386-LABEL: test_zext:

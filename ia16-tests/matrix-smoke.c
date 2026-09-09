@@ -124,7 +124,8 @@ __attribute__((noinline)) u16 matrix_indirect(u16 (*function)(u16), u16 value) {
   return function(value);
 }
 
-__attribute__((noinline)) u16 matrix_varargs(u16 count, ...) {
+// va_start requires the final named parameter to survive default promotions.
+__attribute__((noinline)) u16 matrix_varargs(int count, ...) {
   __builtin_va_list args;
   u16 result = 0;
   u16 index;

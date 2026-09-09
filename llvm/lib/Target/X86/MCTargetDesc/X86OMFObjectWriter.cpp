@@ -13,6 +13,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/X86MCTargetDesc.h"
+#include "MCTargetDesc/X86MCAsmInfo.h"
+#include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCValue.h"
 #include "llvm/MC/MCFixup.h"
 #include "llvm/MC/MCOMFObjectWriter.h"
 #include "llvm/MC/OMFWriter.h"
@@ -30,9 +33,14 @@ public:
     case FK_Data_1:
       LocationType = omf::FIXLOC_LOBYTE;
       return true;
-    case FK_Data_2:
-      LocationType = omf::FIXLOC_OFFSET16;
+    case FK_Data_2: {
+      MCValue Target;
+      const bool IsSegment =
+          Fixup.getValue()->evaluateAsRelocatable(Target, nullptr) &&
+          Target.getSpecifier() == X86::S_SEG16;
+      LocationType = IsSegment ? omf::FIXLOC_BASE : omf::FIXLOC_OFFSET16;
       return true;
+    }
     case FK_Data_4:
       // A generic four-byte data field is an OMF 32-bit offset. Segmented
       // 16:16 pointers must be represented by explicit offset/base fixups.
