@@ -6159,7 +6159,17 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     bool signBitIsZero = CurDAG->SignBitIsZero(N0);
 
     SDValue InGlue;
-    if (NVT == MVT::i8) {
+    if (NVT == MVT::i8 && Subtarget->is16Bit()) {
+      // DIV8 consumes AX. Use the pre-386 extension pseudos, including their
+      // partial-register liveness handling, rather than MOVZX/MOVSX or a
+      // hand-built AL/AH sequence which copy propagation can misinterpret.
+      unsigned Opc = (isSigned && !signBitIsZero)
+                         ? X86::MOVSX16rr8_PSEUDO
+                         : X86::MOVZX16rr8_PSEUDO;
+      SDValue Dividend(CurDAG->getMachineNode(Opc, dl, MVT::i16, N0), 0);
+      InGlue = CurDAG->getCopyToReg(CurDAG->getEntryNode(), dl, X86::AX,
+                                   Dividend, SDValue()).getValue(1);
+    } else if (NVT == MVT::i8) {
       // Special case for div8, just use a move with zero extension to AX to
       // clear the upper 8 bits (AH).
       SDValue Tmp0, Tmp1, Tmp2, Tmp3, Tmp4, Chain;
@@ -6251,7 +6261,8 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     // won't generate explicit references to the GR8_ABCD_H registers. If
     // the allocator and/or the backend get enhanced to be more robust in
     // that regard, this can be, and should be, removed.
-    if (HiReg == X86::AH && !SDValue(Node, 1).use_empty()) {
+    if (!Subtarget->is16Bit() && HiReg == X86::AH &&
+        !SDValue(Node, 1).use_empty()) {
       SDValue AHCopy = CurDAG->getRegister(X86::AH, MVT::i8);
       unsigned AHExtOpcode =
           isSigned ? X86::MOVSX32rr8_NOREX : X86::MOVZX32rr8_NOREX;

@@ -1917,7 +1917,13 @@ def : Pat<(sext_inreg GR32:$src, i8),
 
 def : Pat<(sext_inreg GR16:$src, i8),
            (EXTRACT_SUBREG (MOVSX32rr8 (EXTRACT_SUBREG GR16:$src, sub_8bit)),
-             sub_16bit)>;
+             sub_16bit)>, Requires<[Not16BitMode]>;
+def : Pat<(sext_inreg GR16:$src, i8),
+          (MOVSX16rr8 (EXTRACT_SUBREG GR16:$src, sub_8bit))>,
+      Requires<[In16BitMode, Has386]>;
+def : Pat<(sext_inreg GR16:$src, i8),
+          (MOVSX16rr8_PSEUDO (EXTRACT_SUBREG GR16:$src, sub_8bit))>,
+      Requires<[In16BitMode, No386]>;
 
 def : Pat<(sext_inreg GR64:$src, i32),
           (MOVSX64rr32 (EXTRACT_SUBREG GR64:$src, sub_32bit))>;
