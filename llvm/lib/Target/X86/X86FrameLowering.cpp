@@ -371,8 +371,12 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
                                        : (IsIA16 ? X86::AX : X86::EAX))
                            : TRI->findDeadCallerSavedReg(MBB, MBBI);
       if (Reg) {
-        unsigned Opc = isSub ? getPUSHOpcode(STI)
-                             : getPOPOpcode(STI);
+        // These instructions allocate padding, not a preserved-register pair.
+        // Retain ordinary PUSH/POP for PPX targets, using word-sized operands
+        // only for native IA16.
+        unsigned Opc = IsIA16 ? (isSub ? X86::PUSH16r : X86::POP16r)
+                             : isSub ? (Is64Bit ? X86::PUSH64r : X86::PUSH32r)
+                                     : (Is64Bit ? X86::POP64r : X86::POP32r);
         BuildMI(MBB, MBBI, DL, TII.get(Opc))
             .addReg(Reg, getDefRegState(!isSub) | getUndefRegState(isSub))
             .setMIFlag(Flag);

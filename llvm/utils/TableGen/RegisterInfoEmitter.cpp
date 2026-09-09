@@ -256,6 +256,10 @@ void RegisterInfoEmitter::EmitRegUnitPressure(raw_ostream &OS,
       OS << WeightLimit;
     }
     OS << "},  \t// " << RC.getName() << "\n";
+    // A pressure-disabled class must not become the representative used to
+    // adjust a pressure limit for reserved registers on another subtarget.
+    if (!RC.GeneratePressureSet)
+      continue;
     for (unsigned PSetID : RegBank.getRCPressureSetIDs(RCIdx)) {
       unsigned PSetIdx = RegBank.getRegPressureSet(PSetID).Order;
       auto &[LargestRC, LargestWeightLimit] = PSetRegClasses[PSetIdx];

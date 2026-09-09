@@ -582,11 +582,15 @@ def GRH16 : RegisterClass<"X86", [i16], 16,
                          R25WH, R26WH, R27WH, R28WH, R29WH, R30WH, R31WH)>;
 // 16-bit address register classes for 8086 ModR/M addressing modes.
 // Only BX,BP can be base; only SI,DI can be index.
+// IA16 uses the source scheduler. Keep its addressing-only classes out of
+// the pressure model shared with ordinary 32/64-bit X86.
+let GeneratePressureSet = 0 in {
 def GR16_ADDR_BASE : RegisterClass<"X86", [i16], 16, (add BX, BP)>;
 def GR16_ADDR_IDX  : RegisterClass<"X86", [i16], 16, (add SI, DI)>;
 def GR16_ADDR      : RegisterClass<"X86", [i16], 16, (add BX, BP, SI, DI)>;
 def GR16_NOSP      : RegisterClass<"X86", [i16], 16,
                                    (add AX, CX, DX, SI, DI, BX, BP)>;
+}
 
 def GR32 : RegisterClass<"X86", [i32], 32,
                          (add EAX, ECX, EDX, ESI, EDI, EBX, EBP, ESP, R8D, R9D,
