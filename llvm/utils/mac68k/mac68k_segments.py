@@ -336,7 +336,17 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     try:
-        args = _parser().parse_args(argv)
+        arguments = list(sys.argv[1:] if argv is None else argv)
+        # Python 3.11 argparse cannot resume a '*' positional after options.
+        # Keep raw linker inputs after '--' separate from the CLI options.
+        raw_inputs = []
+        if arguments and arguments[0] == "link" and "--" in arguments:
+            separator = arguments.index("--")
+            raw_inputs = arguments[separator + 1:]
+            arguments = arguments[:separator]
+        args = _parser().parse_args(arguments)
+        if args.command == "link":
+            args.inputs.extend(raw_inputs)
 
         if args.command == "stubs":
             assembly = generate_stub_assembly(args.manifest)

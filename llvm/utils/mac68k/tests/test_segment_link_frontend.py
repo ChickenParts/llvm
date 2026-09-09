@@ -81,7 +81,7 @@ class SegmentFrontendTests(unittest.TestCase):
             self.assertEqual(
                 output, directory / "mac68k-segment-stubs.o"
             )
-            self.assertIn("jmp     50(%a5)", assembly)
+            self.assertIn("jmp     (50,%a5)", assembly)
             self.assertNotIn(".globl ResidentBump", assembly)
             self.assertEqual(len(commands), 1)
             self.assertEqual(commands[0][0], "clang-test")

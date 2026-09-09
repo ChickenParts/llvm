@@ -1,38 +1,38 @@
-# REQUIRES: clang, m68k-registered-target
-# RUN: %python %S/../../../utils/mac68k/tests/test_trap_directives.py
-# RUN: %python %S/../../../utils/mac68k/mac68k_api.py \
-# RUN:   --root %S/../../../utils/mac68k check
-# RUN: %python %S/../../../utils/mac68k/tests/test_api.py
-# RUN: %python %S/../../../utils/mac68k/tests/test_memory_catalog.py
-# RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
-# RUN:   --root %S/../../../utils/mac68k --module Resources check
-# RUN: %python %S/../../../utils/mac68k/tests/test_resource_catalog.py
-# RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
-# RUN:   --root %S/../../../utils/mac68k --module Quickdraw check
-# RUN: %python %S/../../../utils/mac68k/tests/test_quickdraw_catalog.py
-# RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
-# RUN:   --root %S/../../../utils/mac68k --module Events check
-# RUN: %python %S/../../../utils/mac68k/tests/test_event_catalog.py
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
-# RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
-# RUN:   -fsyntax-only -x c \
-# RUN:   %S/../../../utils/mac68k/api/generated/abi_conformance.c
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
-# RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
-# RUN:   -fsyntax-only -x c++ \
-# RUN:   %S/../../../utils/mac68k/api/generated/abi_conformance.c
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
-# RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
-# RUN:   -fsyntax-only -x c %s
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
-# RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
-# RUN:   -fsyntax-only -x c++ %s
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
-# RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
-# RUN:   -c -x c %s -o %t-c.o
-# RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
-# RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
-# RUN:   -c -x c++ %s -o %t-cxx.o
+// REQUIRES: clang, m68k-registered-target
+// RUN: %python %S/../../../utils/mac68k/tests/test_trap_directives.py
+// RUN: %python %S/../../../utils/mac68k/mac68k_api.py \
+// RUN:   --root %S/../../../utils/mac68k check
+// RUN: %python %S/../../../utils/mac68k/tests/test_api.py
+// RUN: %python %S/../../../utils/mac68k/tests/test_memory_catalog.py
+// RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
+// RUN:   --root %S/../../../utils/mac68k --module Resources check
+// RUN: %python %S/../../../utils/mac68k/tests/test_resource_catalog.py
+// RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
+// RUN:   --root %S/../../../utils/mac68k --module Quickdraw check
+// RUN: %python %S/../../../utils/mac68k/tests/test_quickdraw_catalog.py
+// RUN: %python %S/../../../utils/mac68k/api/modulegen.py \
+// RUN:   --root %S/../../../utils/mac68k --module Events check
+// RUN: %python %S/../../../utils/mac68k/tests/test_event_catalog.py
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c \
+// RUN:   %S/../../../utils/mac68k/api/generated/abi_conformance.c
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c++ \
+// RUN:   %S/../../../utils/mac68k/api/generated/abi_conformance.c
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c %s
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -fsyntax-only -x c++ %s
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -c -x c %s -o %t-c.o
+// RUN: %clang -target m68k-apple-classic-elf -mcpu=M68000 -ffreestanding \
+// RUN:   -nostdinc -isystem %S/../../../utils/mac68k/include \
+// RUN:   -c -x c++ %s -o %t-cxx.o
 
 #include <Events.h>
 #include <MacSegments.h>

@@ -6,7 +6,7 @@
 
 # CHECK: .globl Foo
 # CHECK: Foo:
-# CHECK-NEXT: jmp{{[[:space:]]+}}42(%a5)
+# CHECK-NEXT: jmp{{[[:space:]]+}}(42,%a5)
 # CHECK: .globl Bar
 # CHECK: Bar:
-# CHECK-NEXT: jmp{{[[:space:]]+}}50(%a5)
+# CHECK-NEXT: jmp{{[[:space:]]+}}(50,%a5)

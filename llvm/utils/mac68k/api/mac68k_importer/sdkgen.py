@@ -534,7 +534,7 @@ def _bridge_routine(
             return None, f"{kind} is not Pascal stack based"
         if result.kind != "void":
             slot = 2 if result.size <= 2 else 4
-            lines.append(f"        subq.l  #{slot},%sp")
+            lines.append(f"        suba.l  #{slot},%sp")
         for index, info in enumerate(parameter_infos):
             lines.extend(_stack_push(index, info))
         lines.extend(f"        .short   {word}" for word in inline_words)

@@ -19,7 +19,7 @@ declare m68k_rtdcc void @pascal_noarg_rect_result_callee(
 define i8 @caller_pair_result(i16 %word) {
 ; MIR-LABEL: name: caller_pair_result
 ; MIR: ADJCALLSTACKDOWN 4, 0
-; MIR: CALLb @pascal_pair_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_pair_result_callee
 ; MIR: ADJCALLSTACKUP 4, 2
 entry:
   %result = alloca %BytePair, align 1
@@ -33,7 +33,7 @@ entry:
 define i16 @caller_point_result(i16 %word) {
 ; MIR-LABEL: name: caller_point_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_point_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_point_result_callee
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = alloca %Point, align 2
@@ -47,7 +47,7 @@ entry:
 define i16 @caller_rect_result(i16 %word) {
 ; MIR-LABEL: name: caller_rect_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_rect_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_rect_result_callee
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = alloca %Rect, align 2
@@ -61,7 +61,7 @@ entry:
 define i16 @caller_noarg_rect_result() {
 ; MIR-LABEL: name: caller_noarg_rect_result
 ; MIR: ADJCALLSTACKDOWN 4, 0
-; MIR: CALLb @pascal_noarg_rect_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_noarg_rect_result_callee
 ; MIR: ADJCALLSTACKUP 4, 0
 entry:
   %result = alloca %Rect, align 2

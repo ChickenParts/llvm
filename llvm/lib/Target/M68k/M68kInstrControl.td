@@ -139,6 +139,12 @@ class MxJMP<MxOperand LOCOp, MxEncMemOp DST_ENC>
 }
 
 def JMP32j : MxJMP<MxARI32, MxEncAddrMode_j<"dst">>;
+// Assembly displacement form, including A5-relative classic Mac veneers.
+// Keep the register-only indirect-branch selection pattern on JMP32j.
+def JMP32p : MxJMP<MxARID32, MxEncAddrMode_p<"dst">> {
+  let Pattern = [];
+}
+
 
 
 // FIXME Support 16 bit indirect jump.

@@ -130,7 +130,7 @@ class FloatingResultBridgeTests(unittest.TestCase):
         self.assertInOrder(
             real,
             [
-                "subq.l  #4,%sp",
+                "suba.l  #4,%sp",
                 "move.w  10(%a6),-(%sp)",
                 ".short   0xA8AD",
                 "move.l  (%sp)+,%d0",
@@ -141,8 +141,8 @@ class FloatingResultBridgeTests(unittest.TestCase):
         self.assertInOrder(
             double,
             [
-                "subq.l  #8,%sp",
-                "subq.l  #4,%sp",
+                "suba.l  #8,%sp",
+                "suba.l  #4,%sp",
                 "move.l  %sp,%a0",
                 "addq.l  #4,%a0",
                 "move.l  %a0,(%sp)",

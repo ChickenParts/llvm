@@ -115,7 +115,7 @@ static __inline__ __attribute__((__always_inline__))
 ResFileRefNum InitResources(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       ".short 0xA995\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -133,7 +133,7 @@ static __inline__ __attribute__((__always_inline__))
 ResFileRefNum CurResFile(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       ".short 0xA994\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -151,7 +151,7 @@ static __inline__ __attribute__((__always_inline__))
 OSErr ResError(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       ".short 0xA9AF\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -215,7 +215,7 @@ static __inline__ __attribute__((__always_inline__))
 SInt16 CountTypes(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       ".short 0xA99E\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -233,7 +233,7 @@ static __inline__ __attribute__((__always_inline__))
 SInt16 CountResources(ResType theType) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       ".short 0xA99C\n\t"
       "move.w (%%sp)+,%0"
@@ -252,7 +252,7 @@ static __inline__ __attribute__((__always_inline__))
 Handle GetIndResource(ResType theType, SInt16 index) {
   register uintptr_t mac68k_result __asm__("a2");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
       ".short 0xA99D\n\t"
@@ -272,7 +272,7 @@ static __inline__ __attribute__((__always_inline__))
 Handle GetResource(ResType theType, ResourceID theID) {
   register uintptr_t mac68k_result __asm__("a2");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
       ".short 0xA9A0\n\t"
@@ -292,7 +292,7 @@ static __inline__ __attribute__((__always_inline__))
 Handle Get1Resource(ResType theType, ResourceID theID) {
   register uintptr_t mac68k_result __asm__("a2");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
       ".short 0xA81F\n\t"
@@ -312,7 +312,7 @@ static __inline__ __attribute__((__always_inline__))
 Handle GetNamedResource(ResType theType, ConstStr255Param name) {
   register uintptr_t mac68k_result __asm__("a2");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
       ".short 0xA9A1\n\t"
@@ -332,7 +332,7 @@ static __inline__ __attribute__((__always_inline__))
 Handle Get1NamedResource(ResType theType, ConstStr255Param name) {
   register uintptr_t mac68k_result __asm__("a2");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
       ".short 0xA820\n\t"
@@ -397,7 +397,7 @@ static __inline__ __attribute__((__always_inline__))
 ResFileRefNum HomeResFile(Handle theResource) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       ".short 0xA9A4\n\t"
       "move.w (%%sp)+,%0"
@@ -416,7 +416,7 @@ static __inline__ __attribute__((__always_inline__))
 ResAttributes GetResAttrs(Handle theResource) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       ".short 0xA9A6\n\t"
       "move.w (%%sp)+,%0"
@@ -511,7 +511,7 @@ static __inline__ __attribute__((__always_inline__))
 Size GetResourceSizeOnDisk(Handle theResource) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       ".short 0xA9A5\n\t"
       "move.l (%%sp)+,%0"
@@ -530,7 +530,7 @@ static __inline__ __attribute__((__always_inline__))
 Size GetMaxResourceSize(Handle theResource) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       ".short 0xA821\n\t"
       "move.l (%%sp)+,%0"

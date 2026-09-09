@@ -93,7 +93,7 @@ class ResourceCatalogTests(unittest.TestCase):
         get_resource = header[header.index("Handle GetResource("):header.index("Handle Get1Resource(")]
         self.assertLess(get_resource.index("move.l %1,-(%%sp)"),
                         get_resource.index("move.w %2,-(%%sp)"))
-        self.assertLess(get_resource.index("subq.l #4,%%sp"),
+        self.assertLess(get_resource.index("suba.l #4,%%sp"),
                         get_resource.index("move.l %1,-(%%sp)"))
         self.assertLess(get_resource.index(".short 0xA9A0"),
                         get_resource.index("move.l (%%sp)+,%0"))

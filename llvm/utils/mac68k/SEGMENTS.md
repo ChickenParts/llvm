@@ -25,7 +25,7 @@ A5. A veneer is called normally by generated C code, but the veneer
 
 ```asm
 SegmentedAdd:
-        jmp     50(%a5)
+        jmp     (50,%a5)
 ```
 
 Using `JSR` in the veneer would push a second return address and move all

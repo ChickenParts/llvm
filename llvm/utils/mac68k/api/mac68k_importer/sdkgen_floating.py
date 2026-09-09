@@ -58,14 +58,14 @@ class _RegisterFloatingResolver:
 def _reserve_floating_result(info: _base.TypeInfo) -> list[str]:
     assert _is_supported_floating_result(info)
     if info.size == 4:
-        return ["        subq.l  #4,%sp"]
+        return ["        suba.l  #4,%sp"]
 
     # Pascal Double uses a four-byte result item containing a pointer to
     # caller-owned eight-byte storage. Keep the temporary immediately above
     # the item so both can be released together after collecting D0/D1.
     return [
-        "        subq.l  #8,%sp",
-        "        subq.l  #4,%sp",
+        "        suba.l  #8,%sp",
+        "        suba.l  #4,%sp",
         "        move.l  %sp,%a0",
         "        addq.l  #4,%a0",
         "        move.l  %a0,(%sp)",

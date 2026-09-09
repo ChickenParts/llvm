@@ -461,7 +461,7 @@ def _veneer_lines(
         f".globl {symbol}",
         f".type {symbol},@function",
         f"{symbol}:",
-        f"        jmp     {displacement}(%a5)",
+        f"        jmp     ({displacement},%a5)",
         f".size {symbol}, .-{symbol}",
         "",
     )

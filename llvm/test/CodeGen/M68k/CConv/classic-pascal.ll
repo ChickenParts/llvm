@@ -26,7 +26,7 @@ declare m68k_rtdcc ptr @pascal_pointer_result_callee(i16)
 define void @caller(i16 %word, i32 %long, ptr %pointer) {
 ; MIR-LABEL: name: caller
 ; MIR: ADJCALLSTACKDOWN 10, 0
-; MIR: CALLb @pascal_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_callee
 ; MIR: ADJCALLSTACKUP 10, 10
 entry:
   call m68k_rtdcc void @pascal_callee(i16 %word, i32 %long, ptr %pointer)
@@ -36,7 +36,7 @@ entry:
 define void @caller_byte(i8 %byte) {
 ; MIR-LABEL: name: caller_byte
 ; MIR: ADJCALLSTACKDOWN 2, 0
-; MIR: CALLb @pascal_byte_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_byte_callee
 ; MIR: ADJCALLSTACKUP 2, 2
 entry:
   call m68k_rtdcc void @pascal_byte_callee(i8 %byte)
@@ -46,7 +46,7 @@ entry:
 define void @caller_aggregate(ptr %point, ptr %rect, i16 %tag) {
 ; MIR-LABEL: name: caller_aggregate
 ; MIR: ADJCALLSTACKDOWN 14, 0
-; MIR: CALLb @pascal_aggregate_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_aggregate_callee
 ; MIR: ADJCALLSTACKUP 14, 14
 entry:
   call m68k_rtdcc void @pascal_aggregate_callee(
@@ -59,7 +59,7 @@ entry:
 define i16 @caller_noarg_result() {
 ; MIR-LABEL: name: caller_noarg_result
 ; MIR: ADJCALLSTACKDOWN 2, 0
-; MIR: CALLb @pascal_noarg_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_noarg_result_callee
 ; MIR: ADJCALLSTACKUP 2, 0
 entry:
   %result = call m68k_rtdcc i16 @pascal_noarg_result_callee()
@@ -69,7 +69,7 @@ entry:
 define i8 @caller_byte_result(i16 %word) {
 ; MIR-LABEL: name: caller_byte_result
 ; MIR: ADJCALLSTACKDOWN 4, 0
-; MIR: CALLb @pascal_byte_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_byte_result_callee
 ; MIR: ADJCALLSTACKUP 4, 2
 entry:
   %result = call m68k_rtdcc i8 @pascal_byte_result_callee(i16 %word)
@@ -79,7 +79,7 @@ entry:
 define i16 @caller_word_result(i16 %word) {
 ; MIR-LABEL: name: caller_word_result
 ; MIR: ADJCALLSTACKDOWN 4, 0
-; MIR: CALLb @pascal_word_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_word_result_callee
 ; MIR: ADJCALLSTACKUP 4, 2
 entry:
   %result = call m68k_rtdcc i16 @pascal_word_result_callee(i16 %word)
@@ -89,7 +89,7 @@ entry:
 define i32 @caller_long_result(i16 %word) {
 ; MIR-LABEL: name: caller_long_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_long_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_long_result_callee
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = call m68k_rtdcc i32 @pascal_long_result_callee(i16 %word)
@@ -99,7 +99,7 @@ entry:
 define void @caller_quad_result(i16 %word) {
 ; MIR-LABEL: name: caller_quad_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_quad_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_quad_result_callee
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = call m68k_rtdcc i64 @pascal_quad_result_callee(i16 %word)
@@ -117,7 +117,7 @@ entry:
 define ptr @caller_pointer_result(i16 %word) {
 ; MIR-LABEL: name: caller_pointer_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_pointer_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_pointer_result_callee
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = call m68k_rtdcc ptr @pascal_pointer_result_callee(i16 %word)
@@ -154,11 +154,16 @@ define m68k_rtdcc void @pascal_aggregate_definition(
     ptr byval(%Rect) align 2 %rect,
     i16 %tag) {
 ; ASM-LABEL: pascal_aggregate_definition:
-; ASM-DAG: move.w (14,%sp)
+; The address register used for the global stores is saved below the arguments.
+; ASM: suba.l #4, %sp
+; ASM: movem.l %a2, (0,%sp)
+; ASM-DAG: move.w (18,%sp)
+; ASM-DAG: move.w (20,%sp)
+; ASM-DAG: move.w (10,%sp)
 ; ASM-DAG: move.w (16,%sp)
-; ASM-DAG: move.w (6,%sp)
-; ASM-DAG: move.w (12,%sp)
-; ASM-DAG: move.w (4,%sp)
+; ASM-DAG: move.w (8,%sp)
+; ASM: movem.l (0,%sp), %a2
+; ASM: adda.l #4, %sp
 ; ASM: adda.l #14, %sp
 ; ASM: rts
 entry:

@@ -16,10 +16,10 @@ declare m68k_rtdcc %Point @pascal_point_result(float)
 
 define void @caller_mixed(float %real, double %wide, i16 %tag) {
 ; MIR-LABEL: name: caller_mixed
-; MIR: CALLb @__mac68k_float_bits_to_extended
-; MIR: CALLb @__mac68k_double_bits_to_extended
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_float_bits_to_extended
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_double_bits_to_extended
 ; MIR: ADJCALLSTACKDOWN 10, 0
-; MIR: CALLb @pascal_mixed
+; MIR: CALLb target-flags(m68k-absolute) @pascal_mixed
 ; MIR: ADJCALLSTACKUP 10, 10
 entry:
   call m68k_rtdcc void @pascal_mixed(float %real, double %wide, i16 %tag)
@@ -28,9 +28,9 @@ entry:
 
 define i16 @caller_word_result(float %real) {
 ; MIR-LABEL: name: caller_word_result
-; MIR: CALLb @__mac68k_float_bits_to_extended
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_float_bits_to_extended
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_word_result
+; MIR: CALLb target-flags(m68k-absolute) @pascal_word_result
 ; MIR: ADJCALLSTACKUP 6, 4
 entry:
   %result = call m68k_rtdcc i16 @pascal_word_result(float %real)
@@ -39,9 +39,9 @@ entry:
 
 define double @caller_double_result(double %wide) {
 ; MIR-LABEL: name: caller_double_result
-; MIR: CALLb @__mac68k_double_bits_to_extended
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_double_bits_to_extended
 ; MIR: ADJCALLSTACKDOWN 8, 0
-; MIR: CALLb @pascal_double_result
+; MIR: CALLb target-flags(m68k-absolute) @pascal_double_result
 ; MIR: ADJCALLSTACKUP 8, 4
 entry:
   %result = call m68k_rtdcc double @pascal_double_result(double %wide)
@@ -50,9 +50,9 @@ entry:
 
 define i16 @caller_point_result(float %real) {
 ; MIR-LABEL: name: caller_point_result
-; MIR: CALLb @__mac68k_float_bits_to_extended
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_float_bits_to_extended
 ; MIR: ADJCALLSTACKDOWN 8, 0
-; MIR: CALLb @pascal_point_result
+; MIR: CALLb target-flags(m68k-absolute) @pascal_point_result
 ; MIR: ADJCALLSTACKUP 8, 4
 entry:
   %result = call m68k_rtdcc %Point @pascal_point_result(float %real)
@@ -62,8 +62,8 @@ entry:
 
 define void @caller_indirect(ptr %procedure, float %real, double %wide) {
 ; MIR-LABEL: name: caller_indirect
-; MIR: CALLb @__mac68k_float_bits_to_extended
-; MIR: CALLb @__mac68k_double_bits_to_extended
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_float_bits_to_extended
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_double_bits_to_extended
 ; MIR: ADJCALLSTACKDOWN 8, 0
 ; MIR: CALL
 ; MIR: ADJCALLSTACKUP 8, 8
@@ -75,8 +75,8 @@ entry:
 define m68k_rtdcc void @pascal_mixed_definition(
     float %real, double %wide, i16 %tag) {
 ; MIR-LABEL: name: pascal_mixed_definition
-; MIR: CALLb @__mac68k_extended_to_float_bits
-; MIR: CALLb @__mac68k_extended_to_double_bits
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_extended_to_float_bits
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_extended_to_double_bits
 ; ASM-LABEL: pascal_mixed_definition:
 ; ASM: __mac68k_extended_to_float_bits
 ; ASM: __mac68k_extended_to_double_bits
@@ -91,7 +91,7 @@ entry:
 
 define m68k_rtdcc i16 @pascal_word_result_definition(float %real) {
 ; MIR-LABEL: name: pascal_word_result_definition
-; MIR: CALLb @__mac68k_extended_to_float_bits
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_extended_to_float_bits
 ; ASM-LABEL: pascal_word_result_definition:
 ; ASM: __mac68k_extended_to_float_bits
 ; ASM: adda.l #4, %sp
@@ -103,7 +103,7 @@ entry:
 
 define m68k_rtdcc double @pascal_double_result_definition(double %wide) {
 ; MIR-LABEL: name: pascal_double_result_definition
-; MIR: CALLb @__mac68k_extended_to_double_bits
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_extended_to_double_bits
 ; ASM-LABEL: pascal_double_result_definition:
 ; ASM: __mac68k_extended_to_double_bits
 ; ASM: adda.l #4, %sp
@@ -115,7 +115,7 @@ entry:
 
 define m68k_rtdcc %Point @pascal_point_result_definition(float %real) {
 ; MIR-LABEL: name: pascal_point_result_definition
-; MIR: CALLb @__mac68k_extended_to_float_bits
+; MIR: CALLb target-flags(m68k-absolute) &__mac68k_extended_to_float_bits
 ; ASM-LABEL: pascal_point_result_definition:
 ; ASM: __mac68k_extended_to_float_bits
 ; ASM: adda.l #4, %sp

@@ -13,7 +13,7 @@ declare m68k_rtdcc double @pascal_noarg_double_result_callee()
 define void @caller_float_result(i16 %word) {
 ; MIR-LABEL: name: caller_float_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_float_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_float_result_callee
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = call m68k_rtdcc float @pascal_float_result_callee(i16 %word)
@@ -24,7 +24,7 @@ entry:
 define void @caller_double_result(i16 %word) {
 ; MIR-LABEL: name: caller_double_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_double_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_double_result_callee
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = call m68k_rtdcc double @pascal_double_result_callee(i16 %word)
@@ -35,7 +35,7 @@ entry:
 define void @caller_noarg_double_result() {
 ; MIR-LABEL: name: caller_noarg_double_result
 ; MIR: ADJCALLSTACKDOWN 4, 0
-; MIR: CALLb @pascal_noarg_double_result_callee
+; MIR: CALLb target-flags(m68k-absolute) @pascal_noarg_double_result_callee
 ; MIR: ADJCALLSTACKUP 4, 0
 entry:
   %result = call m68k_rtdcc double @pascal_noarg_double_result_callee()

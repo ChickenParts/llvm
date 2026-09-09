@@ -157,7 +157,7 @@ def _reserve_stack_result(info: _base.TypeInfo) -> list[str]:
     if info.kind == "void":
         return []
     slot = 2 if info.size <= 2 else 4
-    lines = [f"        subq.l  #{slot},%sp"]
+    lines = [f"        suba.l  #{slot},%sp"]
     if info.kind == "record" and info.size > 4:
         # The native Pascal item contains the C caller's destination pointer.
         lines.append("        move.l  8(%a6),(%sp)")

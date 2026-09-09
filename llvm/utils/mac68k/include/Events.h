@@ -226,7 +226,7 @@ static __inline__ __attribute__((__always_inline__))
 Boolean GetNextEvent(EventMask eventMask, EventRecordPtr theEvent) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       "move.w %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
       ".short 0xA970\n\t"
@@ -246,7 +246,7 @@ static __inline__ __attribute__((__always_inline__))
 Boolean WaitNextEvent(EventMask eventMask, EventRecordPtr theEvent, UInt32 sleep, RgnHandle mouseRgn) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       "move.w %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
       "move.l %3,-(%%sp)\n\t"
@@ -268,7 +268,7 @@ static __inline__ __attribute__((__always_inline__))
 Boolean EventAvail(EventMask eventMask, EventRecordPtr theEvent) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       "move.w %1,-(%%sp)\n\t"
       "move.l %2,-(%%sp)\n\t"
       ".short 0xA971\n\t"
@@ -303,7 +303,7 @@ static __inline__ __attribute__((__always_inline__))
 Boolean Button(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       ".short 0xA974\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -321,7 +321,7 @@ static __inline__ __attribute__((__always_inline__))
 Boolean StillDown(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       ".short 0xA973\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -339,7 +339,7 @@ static __inline__ __attribute__((__always_inline__))
 Boolean WaitMouseUp(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       ".short 0xA977\n\t"
       "move.w (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -372,7 +372,7 @@ static __inline__ __attribute__((__always_inline__))
 UInt32 KeyTranslate(ConstVoidPtr transData, UInt16 keycode, UInt32Ptr state) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       "move.w %2,-(%%sp)\n\t"
       "move.l %3,-(%%sp)\n\t"
@@ -393,7 +393,7 @@ static __inline__ __attribute__((__always_inline__))
 UInt32 TickCount(void) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #4,%%sp\n\t"
+      "suba.l #4,%%sp\n\t"
       ".short 0xA975\n\t"
       "move.l (%%sp)+,%0"
       : "=&d"(mac68k_result)
@@ -442,7 +442,7 @@ static __inline__ __attribute__((__always_inline__))
 Boolean SystemEvent(ConstEventRecordPtr theEvent) {
   register uint32_t mac68k_result __asm__("d3");
   __asm__ volatile(
-      "subq.l #2,%%sp\n\t"
+      "suba.l #2,%%sp\n\t"
       "move.l %1,-(%%sp)\n\t"
       ".short 0xA9B2\n\t"
       "move.w (%%sp)+,%0"

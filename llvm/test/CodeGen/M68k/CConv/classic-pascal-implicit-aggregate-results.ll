@@ -19,7 +19,7 @@ entry:
 define i16 @caller_implicit_point_result(i16 %v, i16 %h) {
 ; MIR-LABEL: name: caller_implicit_point_result
 ; MIR: ADJCALLSTACKDOWN 8, 0
-; MIR: CALLb @pascal_implicit_point_result
+; MIR: CALLb target-flags(m68k-absolute) @pascal_implicit_point_result
 ; MIR: ADJCALLSTACKUP 8, 4
 entry:
   %result = call m68k_rtdcc %Point @pascal_implicit_point_result(
@@ -43,7 +43,7 @@ entry:
 define i16 @caller_implicit_rect_result(i16 %top) {
 ; MIR-LABEL: name: caller_implicit_rect_result
 ; MIR: ADJCALLSTACKDOWN 6, 0
-; MIR: CALLb @pascal_implicit_rect_result
+; MIR: CALLb target-flags(m68k-absolute) @pascal_implicit_rect_result
 ; MIR: ADJCALLSTACKUP 6, 2
 entry:
   %result = call m68k_rtdcc %Rect @pascal_implicit_rect_result(i16 %top)

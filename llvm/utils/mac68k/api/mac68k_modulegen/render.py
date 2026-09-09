@@ -74,19 +74,21 @@ def render_routine(loaded: LoadedModule, routine: Mapping[str, Any]) -> list[str
     lines += ["static __inline__ __attribute__((__always_inline__))", f"{signature(routine)} {{"]
     output = reserve = collect = ""
     if result:
+        # SUBA preserves condition codes like address-register SUBQ, and is
+        # supported by LLVM's M68k assembler for immediate stack reservations.
         layout = loaded.layouts[routine["return_type"]]
         if result["width"] == "word":
             lines.append('  register uint32_t mac68k_result __asm__("d3");')
             output, reserve, collect = ('"=&d"(mac68k_result)',
-                                        "subq.l #2,%%sp", "move.w (%%sp)+,%0")
+                                        "suba.l #2,%%sp", "move.w (%%sp)+,%0")
         elif layout.pointer_like:
             lines.append('  register uintptr_t mac68k_result __asm__("a2");')
             output, reserve, collect = ('"=&a"(mac68k_result)',
-                                        "subq.l #4,%%sp", "move.l (%%sp)+,%0")
+                                        "suba.l #4,%%sp", "move.l (%%sp)+,%0")
         else:
             lines.append('  register uint32_t mac68k_result __asm__("d3");')
             output, reserve, collect = ('"=&d"(mac68k_result)',
-                                        "subq.l #4,%%sp", "move.l (%%sp)+,%0")
+                                        "suba.l #4,%%sp", "move.l (%%sp)+,%0")
     operands: list[str] = []
     for index, parameter in enumerate(routine["parameters"]):
         layout = loaded.layouts[parameter["type"]]

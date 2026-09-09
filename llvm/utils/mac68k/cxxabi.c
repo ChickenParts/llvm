@@ -301,7 +301,6 @@ MAC68K_NORETURN void MAC68K_PURE_VIRTUAL(void) {
 #include "__mac68k_extended_runtime.h"
 #undef MAC68K_EXTENDED_RUNTIME_IMPLEMENTATION
 #include "fpcompare.c"
-#include "fparith.c"
 #define MAC68K_BUILTINS_ABORT() MAC68K_ABORT()
 #include "overflow.c"
 #undef MAC68K_BUILTINS_ABORT
