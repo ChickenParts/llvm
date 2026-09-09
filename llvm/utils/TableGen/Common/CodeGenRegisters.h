@@ -705,23 +705,38 @@ class CodeGenRegBank {
   // Add RC to *2RC maps.
   void addToMaps(CodeGenRegisterClass *);
 
+  // Keep all derivations, since the same inferred class can be reached through
+  // both pressure-generating and pressure-disabled classes.
+  struct PressureInference {
+    CodeGenRegisterClass *Result;
+    const CodeGenRegisterClass *First;
+    const CodeGenRegisterClass *Second;
+  };
+  using PressureInferences = SmallVector<PressureInference, 0>;
+
   // Create a synthetic sub-class if it is missing. Returns (RC, inserted).
   std::pair<CodeGenRegisterClass *, bool>
   getOrCreateSubClass(const CodeGenRegisterClass *RC,
-                      const CodeGenRegister::Vec *Membs, StringRef Name);
+                      const CodeGenRegister::Vec *Membs, StringRef Name,
+                      PressureInferences &Pressure,
+                      const CodeGenRegisterClass *Other = nullptr);
 
   // Infer missing register classes.
   void computeInferredRegisterClasses();
-  void inferCommonSubClass(CodeGenRegisterClass *RC);
-  void inferSubClassWithSubReg(CodeGenRegisterClass *RC);
+  void inferCommonSubClass(CodeGenRegisterClass *RC,
+                           PressureInferences &Pressure);
+  void inferSubClassWithSubReg(CodeGenRegisterClass *RC,
+                               PressureInferences &Pressure);
 
-  void inferMatchingSuperRegClass(CodeGenRegisterClass *RC) {
-    inferMatchingSuperRegClass(RC, RegClasses.begin());
+  void inferMatchingSuperRegClass(CodeGenRegisterClass *RC,
+                                  PressureInferences &Pressure) {
+    inferMatchingSuperRegClass(RC, RegClasses.begin(), Pressure);
   }
 
   void inferMatchingSuperRegClass(
       CodeGenRegisterClass *RC,
-      std::list<CodeGenRegisterClass>::iterator FirstSubRegRC);
+      std::list<CodeGenRegisterClass>::iterator FirstSubRegRC,
+      PressureInferences &Pressure);
 
   // Iteratively prune unit sets.
   void pruneUnitSets();

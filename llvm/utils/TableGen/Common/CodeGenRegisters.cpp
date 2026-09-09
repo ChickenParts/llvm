@@ -873,7 +873,8 @@ void CodeGenRegisterClass::inheritProperties(CodeGenRegBank &RegBank) {
   GlobalPriority = Super.GlobalPriority;
   TSFlags = Super.TSFlags;
   SpillStackID = Super.SpillStackID;
-  GeneratePressureSet |= Super.GeneratePressureSet;
+  // Pressure generation follows the inference graph, not whichever superclass
+  // happened to win the allocation-property tie.
 
   // Copy all allocation orders, filter out foreign registers from the larger
   // super-class.
@@ -1402,20 +1403,24 @@ void CodeGenRegBank::addToMaps(CodeGenRegisterClass *RC) {
 }
 
 // Create a synthetic sub-class if it is missing.
-std::pair<CodeGenRegisterClass *, bool>
-CodeGenRegBank::getOrCreateSubClass(const CodeGenRegisterClass *RC,
-                                    const CodeGenRegister::Vec *Members,
-                                    StringRef Name) {
+std::pair<CodeGenRegisterClass *, bool> CodeGenRegBank::getOrCreateSubClass(
+    const CodeGenRegisterClass *RC, const CodeGenRegister::Vec *Members,
+    StringRef Name, PressureInferences &Pressure,
+    const CodeGenRegisterClass *Other) {
   // Synthetic sub-class has the same size and alignment as RC.
   CodeGenRegisterClass::Key K(Members, RC->RSI,
                               /*IgnoreArtificialMembers=*/true);
   RCKeyMap::const_iterator FoundI = Key2RC.find(K);
-  if (FoundI != Key2RC.end())
+  if (FoundI != Key2RC.end()) {
+    if (!FoundI->second->getDef())
+      Pressure.push_back({FoundI->second, RC, Other});
     return {FoundI->second, false};
+  }
 
   // Sub-class doesn't exist, create a new one.
   RegClasses.emplace_back(*this, Name, K);
   addToMaps(&RegClasses.back());
+  Pressure.push_back({&RegClasses.back(), RC, Other});
   return {&RegClasses.back(), true};
 }
 
@@ -2456,7 +2461,8 @@ void CodeGenRegBank::computeDerivedInfo() {
 // Make sure that sub-classes of RC exists such that getCommonSubClass(RC, X)
 // returns a maximal register class for all X.
 //
-void CodeGenRegBank::inferCommonSubClass(CodeGenRegisterClass *RC) {
+void CodeGenRegBank::inferCommonSubClass(CodeGenRegisterClass *RC,
+                                         PressureInferences &Pressure) {
   assert(!RegClasses.empty());
   // Stash the iterator to the last element so that this loop doesn't visit
   // elements added by the getOrCreateSubClass call within it.
@@ -2493,7 +2499,8 @@ void CodeGenRegBank::inferCommonSubClass(CodeGenRegisterClass *RC) {
       std::swap(RC1, RC2);
 
     getOrCreateSubClass(RC1, &Intersection,
-                        RC1->getName() + "_and_" + RC2->getName());
+                        RC1->getName() + "_and_" + RC2->getName(), Pressure,
+                        RC2);
   }
 }
 
@@ -2503,7 +2510,8 @@ void CodeGenRegBank::inferCommonSubClass(CodeGenRegisterClass *RC) {
 // Make sure that the set of registers in RC with a given SubIdx sub-register
 // form a register class.  Update RC->SubClassWithSubReg.
 //
-void CodeGenRegBank::inferSubClassWithSubReg(CodeGenRegisterClass *RC) {
+void CodeGenRegBank::inferSubClassWithSubReg(CodeGenRegisterClass *RC,
+                                             PressureInferences &Pressure) {
   // Map SubRegIndex to set of registers in RC supporting that SubRegIndex.
   using SubReg2SetMap = std::map<const CodeGenSubRegIndex *,
                                  CodeGenRegister::Vec, deref<std::less<>>>;
@@ -2539,7 +2547,8 @@ void CodeGenRegBank::inferSubClassWithSubReg(CodeGenRegisterClass *RC) {
     // This is a real subset.  See if we have a matching class.
     CodeGenRegisterClass *SubRC =
         getOrCreateSubClass(RC, &I->second,
-                            RC->getName() + "_with_" + I->first->getName())
+                            RC->getName() + "_with_" + I->first->getName(),
+                            Pressure)
             .first;
     RC->setSubClassWithSubReg(&SubIdx, SubRC);
   }
@@ -2554,7 +2563,8 @@ void CodeGenRegBank::inferSubClassWithSubReg(CodeGenRegisterClass *RC) {
 
 void CodeGenRegBank::inferMatchingSuperRegClass(
     CodeGenRegisterClass *RC,
-    std::list<CodeGenRegisterClass>::iterator FirstSubRegRC) {
+    std::list<CodeGenRegisterClass>::iterator FirstSubRegRC,
+    PressureInferences &Pressure) {
   DenseSet<const CodeGenSubRegIndex *> ImpliedSubRegIndices;
   std::vector<const CodeGenRegister *> SubRegs;
   BitVector TopoSigs(getNumTopoSigs());
@@ -2673,7 +2683,8 @@ void CodeGenRegBank::inferMatchingSuperRegClass(
         Name = RC->getName() + "_with_" + SubIdx->getName() + "_in_" +
                SubRC.getName();
 
-      auto [SubSetRC, Inserted] = getOrCreateSubClass(RC, &SubSetVec, Name);
+      auto [SubSetRC, Inserted] =
+          getOrCreateSubClass(RC, &SubSetVec, Name, Pressure, &SubRC);
 
       if (Inserted)
         SubSetRC->setInferredFrom(CompositeSubIdx, CompositeSubRC);
@@ -2695,6 +2706,7 @@ void CodeGenRegBank::computeInferredRegisterClasses() {
   // Use one-before-the-end so it doesn't move forward when new elements are
   // added.
   auto FirstNewRC = std::prev(RegClasses.end());
+  PressureInferences Pressure;
 
   // Visit all register classes, including the ones being added by the loop.
   // Watch out for iterator invalidation here.
@@ -2704,13 +2716,13 @@ void CodeGenRegBank::computeInferredRegisterClasses() {
       continue;
 
     // Synthesize answers for getSubClassWithSubReg().
-    inferSubClassWithSubReg(RC);
+    inferSubClassWithSubReg(RC, Pressure);
 
     // Synthesize answers for getCommonSubClass().
-    inferCommonSubClass(RC);
+    inferCommonSubClass(RC, Pressure);
 
     // Synthesize answers for getMatchingSuperRegClass().
-    inferMatchingSuperRegClass(RC);
+    inferMatchingSuperRegClass(RC, Pressure);
 
     // New register classes are created while this loop is running, and we need
     // to visit all of them.  In particular, inferMatchingSuperRegClass needs
@@ -2722,10 +2734,27 @@ void CodeGenRegBank::computeInferredRegisterClasses() {
       auto NextNewRC = std::prev(RegClasses.end());
       for (auto I2 = RegClasses.begin(), E2 = std::next(FirstNewRC); I2 != E2;
            ++I2)
-        inferMatchingSuperRegClass(&*I2, E2);
+        inferMatchingSuperRegClass(&*I2, E2, Pressure);
       FirstNewRC = NextNewRC;
     }
   }
+
+  // An inferred class contributes pressure only when there is a derivation
+  // whose inputs all contribute pressure. Iterate to a fixed point because
+  // later inferences can provide an independent enabled derivation of a class
+  // first encountered through a disabled one. Explicit definitions retain
+  // their requested GeneratePressureSet value.
+  bool Changed;
+  do {
+    Changed = false;
+    for (const PressureInference &P : Pressure) {
+      if (!P.Result->GeneratePressureSet && P.First->GeneratePressureSet &&
+          (!P.Second || P.Second->GeneratePressureSet)) {
+        P.Result->GeneratePressureSet = true;
+        Changed = true;
+      }
+    }
+  } while (Changed);
 
   Records.getTimer().startTimer("Extend super-register classes");
 
