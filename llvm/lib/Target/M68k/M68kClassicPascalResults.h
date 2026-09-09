@@ -17,6 +17,7 @@
 
 #include "M68kCallingConv.h"
 #include "M68kISelLowering.h"
+#include "M68kSelectionDAGInfo.h"
 #include "M68kSubtarget.h"
 
 #include "llvm/ADT/ArrayRef.h"

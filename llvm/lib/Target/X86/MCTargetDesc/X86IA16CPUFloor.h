@@ -172,7 +172,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
       continue;
     const MCRegister Reg = Operand.getReg();
 
-    if (X86MCRegisterClasses[X86::CONTROL_REGRegClassID].contains(Reg)) {
+    if (getX86MCRegisterClass(X86::CONTROL_REGRegClassID).contains(Reg)) {
       switch (Reg.id()) {
       case X86::CR0:
       case X86::CR2:
@@ -185,7 +185,7 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
       }
     }
 
-    if (X86MCRegisterClasses[X86::DEBUG_REGRegClassID].contains(Reg)) {
+    if (getX86MCRegisterClass(X86::DEBUG_REGRegClassID).contains(Reg)) {
       switch (Reg.id()) {
       case X86::DR0:
       case X86::DR1:

@@ -25,6 +25,7 @@
 using namespace llvm;
 using namespace llvm::M68kClassicPascal;
 
+#define GET_CALLING_CONV_IMPL
 #include "M68kGenCallingConv.inc"
 
 namespace {
