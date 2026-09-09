@@ -5074,6 +5074,8 @@ let Attributes = [NoThrow, Const] in {
 
 // IA-16 system programming builtins (INT, CLI, STI, HLT, port I/O)
 let Attributes = [NoThrow] in {
+  def __builtin_ia16_interrupt_registers : X86NoPrefixBuiltin<"void *()">;
+  def __builtin_ia16_intrchain : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_intcall : X86NoPrefixBuiltin<"void(_Constant int, void *)">;
   def __builtin_ia16_farcall : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_int : X86NoPrefixBuiltin<"void(unsigned char)">;

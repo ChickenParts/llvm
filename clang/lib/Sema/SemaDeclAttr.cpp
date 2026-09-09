@@ -6405,6 +6405,7 @@ static void handleInterruptAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   case llvm::Triple::m68k:
     S.M68k().handleInterruptAttr(D, AL);
     break;
+  case llvm::Triple::ia16:
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     S.X86().handleAnyInterruptAttr(D, AL);

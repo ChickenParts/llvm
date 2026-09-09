@@ -535,9 +535,21 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
-       BuiltinID == X86::BI__builtin_ia16_farcall) &&
+       BuiltinID == X86::BI__builtin_ia16_farcall ||
+       BuiltinID == X86::BI__builtin_ia16_intrchain ||
+       BuiltinID == X86::BI__builtin_ia16_interrupt_registers) &&
       TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+  if (BuiltinID == X86::BI__builtin_ia16_interrupt_registers) {
+    const auto *FD = SemaRef.getCurFunctionDecl();
+    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>())
+      return Diag(TheCall->getBeginLoc(), diag::err_ia16_interrupt_context);
+    TheCall->setType(
+        getASTContext().getPointerType(getASTContext().getAddrSpaceQualType(
+            getASTContext().VoidTy, getLangASFromTargetAS(2))));
+    return false;
+  }
 
   // Check for 32-bit only builtins on a 64-bit target.
   const llvm::Triple &TT = TI.getTriple();
@@ -987,6 +999,28 @@ void SemaX86::handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL) {
     Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
         << AL << AL.isRegularKeywordAttribute()
         << ExpectedFunctionWithProtoType;
+    return;
+  }
+  if (Context.getTargetInfo().getTriple().getArch() == llvm::Triple::ia16) {
+    const auto *FD = dyn_cast<FunctionDecl>(D);
+    bool Valid = FD && FD->getReturnType()->isVoidType() &&
+                 FD->getNumParams() == 1 && !FD->isVariadic();
+    if (Valid) {
+      QualType Param = FD->getParamDecl(0)->getType();
+      Valid = Param->isPointerType();
+      if (Valid) {
+        QualType Frame = Param->getPointeeType();
+        Valid = Context.getTargetAddressSpace(Frame.getAddressSpace()) == 2 &&
+                Frame->isRecordType() && !Frame->isIncompleteType() &&
+                Context.getTypeSize(Frame) == 48;
+      }
+    }
+    if (!Valid) {
+      Diag(AL.getLoc(), diag::err_ia16_interrupt_signature);
+      return;
+    }
+    D->addAttr(::new (Context) AnyX86InterruptAttr(Context, AL));
+    D->addAttr(UsedAttr::CreateImplicit(Context));
     return;
   }
   // Interrupt handler must have void return type.

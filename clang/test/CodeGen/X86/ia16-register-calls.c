@@ -40,8 +40,14 @@ void driver_call(unsigned long address, __ia16_regs *r) {
 // ASM-NEXT: pushfw
 // ASM: movw %ss:20(%bp), %si
 // ASM-NEXT: cld
-// ASM: movw %ss:18(%bp), %ax
-// ASM-NEXT: movw %ax, %ss:18(%si)
+// ASM-NEXT: movw %si, %di
+// ASM-NEXT: movw %bp, %si
+// ASM-NEXT: pushw %ss
+// ASM-NEXT: popw %ds
+// ASM-NEXT: pushw %ss
+// ASM-NEXT: popw %es
+// ASM-NEXT: movw $10, %cx
+// ASM-NEXT: rep movsw
 // ASM-NEXT: addw $20, %sp
 // ASM-NEXT: popw %si
 // ASM-NEXT: popw %es

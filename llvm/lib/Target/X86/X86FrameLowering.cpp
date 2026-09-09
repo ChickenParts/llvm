@@ -2013,6 +2013,21 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     }
   }
 
+  // IA16 interrupt segment saves follow the GPR saves and are part of the
+  // fixed save area. Keep local allocation below them, including the optional
+  // balanced CS-to-DS transfer. These instructions have implicit operands, so
+  // they cannot use the GPR push/CFI loop above. IA16 always has a frame
+  // pointer.
+  if (IsIA16 && Fn.getCallingConv() == CallingConv::X86_INTR) {
+    while (MBBI != MBB.end() && MBBI->getFlag(MachineInstr::FrameSetup)) {
+      unsigned Opc = MBBI->getOpcode();
+      if (Opc != X86::PUSHDS16 && Opc != X86::PUSHES16 &&
+          Opc != X86::PUSHCS16 && Opc != X86::POPDS16)
+        break;
+      ++MBBI;
+    }
+  }
+
   // Realign stack after we pushed callee-saved registers (so that we'll be
   // able to calculate their offsets from the frame pointer).
   // Don't do this for Win64, it needs to realign the stack after the prologue.
@@ -2307,7 +2322,8 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // flag (DF in EFLAGS register). Clear this flag by creating "cld" instruction
   // in each prologue of interrupt handler function.
   //
-  // Create "cld" instruction only in these cases:
+  // IA16 always establishes the C direction-flag contract, including leaves.
+  // For other targets, create "cld" instruction only in these cases:
   // 1. The interrupt handling function uses any of the "rep" instructions.
   // 2. Interrupt handling function calls another function.
   // 3. If there are any inline asm blocks, as we do not know what they do
@@ -2316,7 +2332,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // the compiler does not even emit that instruction or even define it, so in
   // practice, this would only happen with inline asm, which we cover anyway.
   if (Fn.getCallingConv() == CallingConv::X86_INTR) {
-    bool NeedsCLD = false;
+    bool NeedsCLD = IsIA16;
 
     for (const MachineBasicBlock &B : MF) {
       for (const MachineInstr &MI : B) {
@@ -2565,9 +2581,10 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     if (Opc != X86::DBG_VALUE && !PI->isTerminator()) {
       if (!PI->getFlag(MachineInstr::FrameDestroy) ||
           (Opc != X86::POP16r && Opc != X86::POP32r && Opc != X86::POP64r &&
+           !(IsIA16 && (Opc == X86::POPES16 || Opc == X86::POPDS16)) &&
            Opc != X86::BTR64ri8 && Opc != X86::ADD64ri32 &&
-           Opc != X86::POPP64r && Opc != X86::POP2 &&
-           Opc != X86::POP2P && Opc != X86::LEA64r))
+           Opc != X86::POPP64r && Opc != X86::POP2 && Opc != X86::POP2P &&
+           Opc != X86::LEA64r))
         break;
       FirstCSPop = PI;
     }
@@ -2618,7 +2635,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     // However, we may use this sequence if we have a frame pointer because the
     // effects of the prologue can safely be undone.
     if (LEAAmount != 0) {
-      unsigned Opc = getLEArOpcode(Uses64BitFramePtr);
+      unsigned Opc = IsIA16 ? X86::LEA16r : getLEArOpcode(Uses64BitFramePtr);
       addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr), FramePtr,
                    false, LEAAmount);
       --MBBI;
@@ -2738,7 +2755,10 @@ StackOffset X86FrameLowering::getFrameIndexReference(const MachineFunction &MF,
   // A far IA-16 entry has a four-byte CS:IP return address instead of a
   // two-byte IP. Code distance follows the function address space and remains
   // independent of argument placement and callee-cleanup conventions.
-  if (IsIA16 && isIA16FarFunction(MF.getFunction()) && IsFixed)
+  // Interrupt hardware frames already have their own layout regardless of
+  // the handler's code address space.
+  if (IsIA16 && isIA16FarFunction(MF.getFunction()) && IsFixed &&
+      MF.getFunction().getCallingConv() != CallingConv::X86_INTR)
     Offset += 2;
 
   if (IsWin64Prologue) {
@@ -3004,6 +3024,18 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
     I.setFrameIdx(SlotIndex);
   }
 
+  // The manually emitted IA16 interrupt DS/ES pushes occupy fixed slots after
+  // the GPRs. Account for them before placing any locals or outgoing arguments,
+  // and include them in the size used to restore SP before the first pop.
+  if (STI.isIA16() &&
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+    for (unsigned I = 0; I != 2; ++I) {
+      SpillSlotOffset -= SlotSize;
+      CalleeSavedFrameSize += SlotSize;
+      MFI.CreateFixedSpillStackObject(SlotSize, SpillSlotOffset);
+    }
+  }
+
   // Adjust the offset of spill slot as we know the accurate callee saved frame
   // size.
   if (X86FI->getRestoreBasePointer()) {
@@ -3122,6 +3154,15 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
         .setMIFlag(MachineInstr::FrameSetup);
     BuildMI(MBB, MI, DL, TII.get(X86::PUSHES16))
         .setMIFlag(MachineInstr::FrameSetup);
+    if (MF.getFunction().hasFnAttribute("ia16-loadds")) {
+      // Establish the handler's small-model data segment only after preserving
+      // the interrupted DS. This balanced pair is available on the 8086 and
+      // leaves all general-purpose registers and the save area intact.
+      BuildMI(MBB, MI, DL, TII.get(X86::PUSHCS16))
+          .setMIFlag(MachineInstr::FrameSetup);
+      BuildMI(MBB, MI, DL, TII.get(X86::POPDS16))
+          .setMIFlag(MachineInstr::FrameSetup);
+    }
   }
 
   if (X86FI->getRestoreBasePointer()) {

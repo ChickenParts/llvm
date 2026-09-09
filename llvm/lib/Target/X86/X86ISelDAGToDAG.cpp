@@ -17,7 +17,9 @@
 #include "X86Subtarget.h"
 #include "X86TargetMachine.h"
 #include "llvm/ADT/Statistic.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
+#include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/IR/ConstantRange.h"
@@ -3085,6 +3087,7 @@ bool X86DAGToDAGISel::selectAddr(SDNode *Parent, SDValue N, SDValue &Base,
                                  SDValue &Scale, SDValue &Index,
                                  SDValue &Disp, SDValue &Segment) {
   X86ISelAddressMode AM;
+  bool IsIA16Stack = false;
 
   if (Parent &&
       // This list of opcodes are all the nodes that have an "addr:$ptr" operand
@@ -3105,7 +3108,21 @@ bool X86DAGToDAGISel::selectAddr(SDNode *Parent, SDValue N, SDValue &Base,
       AM.Segment = CurDAG->getRegister(X86::GS, MVT::i16);
     if (AddrSpace == X86AS::FS)
       AM.Segment = CurDAG->getRegister(X86::FS, MVT::i16);
-    if (AddrSpace == X86AS::SS)
+    IsIA16Stack = Subtarget->isIA16() && AddrSpace == 2;
+    if (Subtarget->isIA16()) {
+      const MachineMemOperand *MMO = cast<MemSDNode>(Parent)->getMemOperand();
+      // Stack accesses can carry generic IR pointer types after Clang's
+      // automatic-object casts, or a stack PSV for outgoing arguments.
+      // Preserve their actual storage segment when the address is materialized
+      // in BX/SI/DI instead of directly using a BP frame index (notably at O0).
+      if (const auto *PSV = MMO->getPseudoValue())
+        IsIA16Stack |=
+            PSV->isStack() || PSV->kind() == PseudoSourceValue::FixedStack;
+      if (const Value *V = MMO->getValue())
+        if (const auto *AI = dyn_cast<AllocaInst>(getUnderlyingObject(V)))
+          IsIA16Stack |= AI->getAddressSpace() == 2;
+    }
+    if (AddrSpace == X86AS::SS || IsIA16Stack)
       AM.Segment = CurDAG->getRegister(X86::SS, MVT::i16);
   }
 
@@ -3115,6 +3132,14 @@ bool X86DAGToDAGISel::selectAddr(SDNode *Parent, SDValue N, SDValue &Base,
 
   if (matchAddress(N, AM))
     return false;
+
+  // IA16 AS2 is SS-relative even when the pointer arrives in BX/SI/DI.
+  // A fixed, non-realigned frame index already uses BP and defaults to SS;
+  // omit the redundant override only when that base is guaranteed.
+  if (IsIA16Stack && AM.BaseType == X86ISelAddressMode::FrameIndexBase &&
+      !Subtarget->getRegisterInfo()->hasStackRealignment(
+          CurDAG->getMachineFunction()))
+    AM.Segment = SDValue();
 
   getAddressOperands(AM, DL, VT, Base, Scale, Index, Disp, Segment);
   return true;

@@ -3969,7 +3969,8 @@ def LTOVisibilityPublic : InheritableAttr {
   let SimpleHandler = 1;
 }
 
-def AnyX86Interrupt : InheritableAttr, TargetSpecificAttr<TargetAnyX86> {
+def AnyX86Interrupt : InheritableAttr,
+    TargetSpecificAttr<TargetArch<!listconcat(TargetAnyX86.Arches, TargetIA16.Arches)>> {
   // NOTE: If you add any additional spellings, ARMInterrupt's,
   // M68kInterrupt's, MSP430Interrupt's and MipsInterrupt's spellings must match.
   let Spellings = [GCC<"interrupt">];

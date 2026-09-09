@@ -437,12 +437,17 @@ void X86CallFrameOptimizationImpl::collectCallInfo(
     // TODO: Support the fi case. This should probably work now that we
     // have the infrastructure to track the stack pointer within a call
     // sequence.
+    // IA16 outgoing stores carry an explicit SS override when SP is copied
+    // to a general address register. PUSH uses SS implicitly, so it preserves
+    // this address space as well as the ordinary implicit-stack case.
+    Register Segment = I->getOperand(X86::AddrSegmentReg).getReg();
     if (!I->getOperand(X86::AddrBaseReg).isReg() ||
         (I->getOperand(X86::AddrBaseReg).getReg() != StackPtr) ||
         !I->getOperand(X86::AddrScaleAmt).isImm() ||
         (I->getOperand(X86::AddrScaleAmt).getImm() != 1) ||
         (I->getOperand(X86::AddrIndexReg).getReg() != X86::NoRegister) ||
-        (I->getOperand(X86::AddrSegmentReg).getReg() != X86::NoRegister) ||
+        (Segment != X86::NoRegister &&
+         !(STI->is16Bit() && Segment == X86::SS)) ||
         !I->getOperand(X86::AddrDisp).isImm())
       return;
 
