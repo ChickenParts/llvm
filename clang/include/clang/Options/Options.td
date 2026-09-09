@@ -10135,3 +10135,15 @@ def wasm_opt : Flag<["--"], "wasm-opt">,
   Group<m_Group>,
   HelpText<"Enable the wasm-opt optimizer (default)">,
   MarshallingInfoNegativeFlag<LangOpts<"NoWasmOpt">>;
+
+// GCC exposes -fsso-struct through the driver. The joined spelling is visible
+// to both the driver and cc1 so arbitrary values are recognized by the driver,
+// forwarded intact, and diagnosed by CompilerInvocation's enum normalizer.
+def fsso_struct_EQ : Joined<["-"], "fsso-struct=">, Group<f_Group>,
+  Visibility<[ClangOption, CC1Option]>,
+  HelpText<"Set the default scalar storage order for structures and unions">,
+  Values<"big-endian,little-endian,native">,
+  NormalizedValuesScope<"ScalarStorageOrderKind">,
+  NormalizedValues<["BigEndian", "LittleEndian", "Native"]>,
+  MarshallingInfoEnum<LangOpts<"ScalarStorageOrder">,
+                      "ScalarStorageOrderKind::Native">;

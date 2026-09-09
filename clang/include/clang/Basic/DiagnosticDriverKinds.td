@@ -996,3 +996,9 @@ def warn_drv_gcc_install_dir_libstdcxx : Warning<
 def err_drv_reflection_requires_cxx26 : Error<
   "option '%0' is only supported when compiling in C++26 mode">;
 }
+
+let Component = "Driver" in {
+def warn_drv_option_valid_for_c_objc_only : Warning<
+  "command-line option '%0' is valid for C/ObjC but not for C++">,
+  InGroup<UnusedCommandLineArgument>;
+}

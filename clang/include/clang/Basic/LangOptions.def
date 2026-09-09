@@ -37,6 +37,10 @@
      LANGOPT(Name, Bits, Default, Compatibility, Description)
 #endif
 
+ENUM_LANGOPT(ScalarStorageOrder, ScalarStorageOrderKind, 2,
+             ScalarStorageOrderKind::Native, NotCompatible,
+             "default scalar storage order for structures and unions")
+
 // FIXME: A lot of the Benign options should be Compatible instead.
 LANGOPT(C99               , 1, 0, NotCompatible, "C99")
 LANGOPT(C11               , 1, 0, NotCompatible, "C11")

@@ -34,6 +34,12 @@
 
 namespace clang {
 
+enum class ScalarStorageOrderKind : unsigned {
+  Native,
+  BigEndian,
+  LittleEndian,
+};
+
 /// In the Microsoft ABI, this controls the placement of virtual displacement
 /// members used to implement virtual inheritance.
 enum class MSVtorDispMode { Never, ForVBaseOverride, ForVFTable };

@@ -42,38 +42,6 @@ This page lists the attributes currently supported by Clang.
 }];
 }
 
-def ScalarStorageOrderDocs : Documentation {
-  let Category = DocCatType;
-  let Content = [{
-The ``scalar_storage_order`` attribute, when attached to a ``struct`` or
-``union`` definition, allows you to specify the endianness of the scalar
-fields within that record.
-
-Supported arguments are ``"big-endian"`` and ``"little-endian"``.
-
-When a record has this attribute, all scalar fields (integers, floats, enums,
-and pointers) and bit-fields are stored in memory using the specified
-endianness. The compiler automatically handles the necessary byte-swapping
-when these fields are accessed.
-
-Key restrictions and behaviors:
-*   Taking the address of a scalar field within a record with a non-native
-    storage order is prohibited and will result in a compilation error.
-*   Taking the address of an array of scalars within such a record is also
-    prohibited.
-*   The attribute is not inherited by nested structures.
-*   In C++, this attribute is currently ignored with a warning, matching GCC's
-    behavior.
-
-This attribute is primarily used for mapping structures directly to network
-packets or file formats with a specific byte order.
-
-The default storage order for all records in a translation unit can be set
-using the ``#pragma GCC scalar_storage_order`` directive.
-  }];
-  let Heading = "scalar_storage_order";
-}
-
 def SectionDocs : Documentation {
   let Category = DocCatVariable;
   let Content = [{
@@ -10681,4 +10649,70 @@ void example2() {
 }
 ```
   }];
+}
+
+def ScalarStorageOrderDocs : Documentation {
+  let Category = DocCatType;
+  let Content = [{
+The `scalar_storage_order` attribute specifies the byte order used for
+affected fields of a `struct` or `union`. It can be attached to a record
+definition or to a typedef name whose underlying type is a record. Supported
+arguments are `"big-endian"` and `"little-endian"`. Conversion is required
+only when the effective order differs from the target's native byte order.
+
+The extension applies to arithmetic scalar fields, bit-fields, and arrays whose
+ultimate element type is arithmetic. Each component of a complex value is
+converted independently; real and imaginary components are not exchanged.
+Array element order is likewise unchanged while each affected scalar element is
+converted. Atomic loads, stores, and read-modify-write operations perform the
+operation in the logical source-language value domain and preserve the complete
+object representation, including ABI padding.
+
+Pointers, member pointers, vectors, and nested `struct` or `union` objects
+keep their native representation. An array whose ultimate element type is a
+pointer is therefore unaffected. A nested record may independently specify its
+own scalar storage order.
+
+An attributed typedef is an independent storage-order view of its underlying
+record. The outermost attributed typedef determines the effective order, so
+opposite-order views of one record can coexist without changing the record
+declaration. Aggregate assignment, initialization, argument passing, and return
+between views with different effective orders are incompatible. Implicit pointer
+conversions that cross between native and reverse aggregate views diagnose
+`-Wscalar-storage-order`. Union members with incompatible effective orders
+likewise diagnose type-punning that would toggle scalar storage order.
+
+Taking the address of an affected scalar leaf is an error because accesses
+through the resulting pointer would lose the storage-order association. Taking
+the address of an affected scalar array, or allowing such an array to decay to a
+pointer for an escaping use, is accepted with `-Wscalar-storage-order` because
+subsequent indirect accesses are not converted. The array-to-pointer conversion
+used only to perform subscripting does not warn. To match GCC object-constant
+semantics, a non-null relocatable pointer in a static initializer for a
+reverse-order aggregate is rejected even though pointer fields themselves keep
+the native representation.
+
+The default order for subsequently defined records can be controlled with:
+
+```c
+#pragma scalar_storage_order big-endian
+#pragma scalar_storage_order little-endian
+#pragma scalar_storage_order default
+```
+
+`#pragma GCC scalar_storage_order` is retained as a compatibility alias. The
+`default` operand restores the command-line default. The driver option
+`-fsso-struct=big-endian`, `-fsso-struct=little-endian`, or
+`-fsso-struct=native` selects that translation-unit default.
+
+The attribute, pragma, and option are C and Objective-C extensions. They are
+ignored with a diagnostic in C++ modes, matching GCC. When debug information is
+emitted, affected scalar leaves carry the corresponding DWARF endianity,
+including typedef views and enumerations.
+
+This extension is useful for mapping records directly onto network packets,
+firmware structures, hardware descriptors, and file formats with a specified
+byte order.
+  }];
+  let Heading = "scalar_storage_order";
 }

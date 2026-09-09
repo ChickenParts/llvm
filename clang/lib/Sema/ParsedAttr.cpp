@@ -12,6 +12,7 @@
 
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/AST/ASTContext.h"
+#include "clang/AST/Decl.h"
 #include "clang/Basic/AttrSubjectMatchRules.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/TargetInfo.h"
@@ -150,6 +151,13 @@ bool ParsedAttr::hasCustomParsing() const {
 }
 
 bool ParsedAttr::diagnoseAppertainsTo(Sema &S, const Decl *D) const {
+  // A scalar_storage_order typedef is an independent view of an underlying
+  // record. Permit that specific subject without broadening any other
+  // attribute's generated subject rules.
+  if (getKind() == AT_ScalarStorageOrder)
+    if (const auto *TD = dyn_cast<TypedefNameDecl>(D))
+      if (TD->getUnderlyingType()->isRecordType())
+        return true;
   return getInfo().diagAppertainsToDecl(S, *this, D);
 }
 

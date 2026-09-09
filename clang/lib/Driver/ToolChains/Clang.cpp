@@ -7387,6 +7387,16 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   Args.AddLastArg(CmdArgs, options::OPT_fstrict_flex_arrays_EQ);
 
+  if (Arg *A = Args.getLastArg(options::OPT_fsso_struct_EQ)) {
+    if (types::isCXX(InputType)) {
+      D.Diag(diag::warn_drv_option_valid_for_c_objc_only)
+          << A->getAsString(Args);
+      A->claim();
+    } else {
+      Args.AddLastArg(CmdArgs, options::OPT_fsso_struct_EQ);
+    }
+  }
+
   Args.AddLastArg(CmdArgs, options::OPT_pthread);
 
   Args.addOptInFlag(CmdArgs, options::OPT_mspeculative_load_hardening,

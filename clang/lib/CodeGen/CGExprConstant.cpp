@@ -17,6 +17,7 @@
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "ConstantEmitter.h"
+#include "ScalarStorageOrderConstant.h"
 #include "TargetInfo.h"
 #include "clang/AST/APValue.h"
 #include "clang/AST/ASTContext.h"
@@ -614,35 +615,12 @@ bool ConstStructBuilder::AppendField(
     const FieldDecl *Field, uint64_t FieldOffset, llvm::Constant *InitCst,
     bool AllowOverwrite) {
   const ASTContext &Context = CGM.getContext();
-
-  const RecordDecl *RD = Field->getParent();
-  if (const auto *SSOA = RD->getAttr<ScalarStorageOrderAttr>()) {
-    bool IsTargetBigEndian = Context.getTargetInfo().isBigEndian();
-    bool IsAttrBigEndian = SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
-    if (IsTargetBigEndian != IsAttrBigEndian) {
-      if (auto *CI = dyn_cast<llvm::ConstantInt>(InitCst)) {
-        llvm::APInt Val = CI->getValue();
-        // Single-byte fields (including bool's memory representation) have
-        // no byte order. APInt::byteSwap requires at least two bytes.
-        if (Val.getBitWidth() > 8) {
-          Val = Val.byteSwap();
-          InitCst = llvm::ConstantInt::get(CGM.getLLVMContext(), Val);
-        }
-      } else if (auto *CFP = dyn_cast<llvm::ConstantFP>(InitCst)) {
-        llvm::APInt Val = CFP->getValueAPF().bitcastToAPInt();
-        Val = Val.byteSwap();
-        llvm::Type *Ty = CFP->getType();
-        if (Ty->isFloatTy())
-          InitCst = llvm::ConstantFP::get(CGM.getLLVMContext(), llvm::APFloat(llvm::APFloat::IEEEsingle(), Val));
-        else if (Ty->isDoubleTy())
-          InitCst = llvm::ConstantFP::get(CGM.getLLVMContext(), llvm::APFloat(llvm::APFloat::IEEEdouble(), Val));
-        // TODO: Handle other FP types if needed
-      }
-    }
-  }
+  const RecordDecl *Record = Field->getParent();
+  if (scalar_storage_order_detail::hasReverseOrder(CGM, Record))
+    InitCst = scalar_storage_order_detail::convertConstantForStorageOrder(
+        CGM, Field->getType(), InitCst);
 
   CharUnits FieldOffsetInChars = Context.toCharUnitsFromBits(FieldOffset);
-
   return AppendBytes(FieldOffsetInChars, InitCst, AllowOverwrite);
 }
 
@@ -653,58 +631,74 @@ bool ConstStructBuilder::AppendBytes(CharUnits FieldOffsetInChars,
 }
 
 bool ConstStructBuilder::AppendBitField(const FieldDecl *Field,
-                                         uint64_t FieldOffset, llvm::Constant *C,
-                                         bool AllowOverwrite) {
+                                        uint64_t FieldOffset,
+                                        llvm::Constant *C,
+                                        bool AllowOverwrite) {
+  (void)FieldOffset;
 
-  llvm::ConstantInt *CI = dyn_cast<llvm::ConstantInt>(C);
+  llvm::ConstantInt *CI = llvm::dyn_cast<llvm::ConstantInt>(C);
   if (!CI) {
-    // Constants for long _BitInt types are sometimes split into individual
-    // bytes. Try to fold these back into an integer constant. If that doesn't
-    // work out, then we are trying to initialize a bitfield with a non-trivial
-    // constant, this must require run-time code.
+    // Constants for long _BitInt types can be split into individual bytes.
+    // Fold those bytes back into an integer before placing the bit-field.
     llvm::Type *LoadType =
         CGM.getTypes().convertTypeForLoadStore(Field->getType(), C->getType());
     llvm::Constant *FoldedConstant = llvm::ConstantFoldLoadFromConst(
         C, LoadType, llvm::APInt::getZero(32), CGM.getDataLayout());
-    CI = dyn_cast_if_present<llvm::ConstantInt>(FoldedConstant);
+    CI = llvm::dyn_cast_if_present<llvm::ConstantInt>(FoldedConstant);
     if (!CI)
       return false;
   }
 
-  const RecordDecl *RD = Field->getParent();
-  const CGRecordLayout &RL = CGM.getTypes().getCGRecordLayout(RD);
-  const CGBitFieldInfo &Info = RL.getBitFieldInfo(Field);
+  const RecordDecl *Record = Field->getParent();
+  const CGRecordLayout &Layout = CGM.getTypes().getCGRecordLayout(Record);
+  CGBitFieldInfo Info = scalar_storage_order_detail::getConstantBitFieldInfo(
+      CGM, Record, Layout.getBitFieldInfo(Field));
   llvm::APInt FieldValue = CI->getValue();
 
-  // Promote the size of FieldValue if necessary
   if (Info.Size > FieldValue.getBitWidth())
     FieldValue = FieldValue.zext(Info.Size);
-
-  // Truncate the size of FieldValue to the bit field size.
-  if (Info.Size < FieldValue.getBitWidth())
+  else if (Info.Size < FieldValue.getBitWidth())
     FieldValue = FieldValue.trunc(Info.Size);
 
-  uint64_t BitOffset = Info.Offset;
-  if (const auto *SSOA = RD->getAttr<ScalarStorageOrderAttr>()) {
-    bool IsTargetBigEndian = CGM.getContext().getTargetInfo().isBigEndian();
-    bool IsAttrBigEndian = SSOA->getScalarStorageOrder() == ScalarStorageOrderAttr::BigEndian;
-    if (IsTargetBigEndian != IsAttrBigEndian) {
-      uint64_t ByteIdx = BitOffset / 8;
-      uint64_t BitInByte = BitOffset % 8;
-      uint64_t StorageBytes = Info.StorageSize / 8;
-      uint64_t NewByteIdx = StorageBytes - 1 - ByteIdx;
-      BitOffset = NewByteIdx * 8 + BitInByte;
-    }
+  const uint64_t StorageBase =
+      CGM.getContext().toBits(StartOffset + Info.StorageOffset);
+  if (!scalar_storage_order_detail::hasReverseOrder(CGM, Record))
+    return Builder.addBits(FieldValue, StorageBase + Info.Offset,
+                           AllowOverwrite);
+
+  // Runtime access inserts/extracts the field at Info.Offset in a canonical
+  // storage integer and byte-swaps that complete integer. A cross-byte field
+  // can therefore map to discontiguous physical bit ranges.
+  constexpr uint64_t ByteWidth = 8;
+  assert(Info.StorageSize % ByteWidth == 0 &&
+         "scalar storage order requires byte-sized bit-field storage");
+  const uint64_t StorageBytes = Info.StorageSize / ByteWidth;
+  const bool TargetBigEndian = CGM.getDataLayout().isBigEndian();
+
+  for (unsigned I = 0; I != Info.Size; ++I) {
+    const uint64_t CanonicalBit = Info.Offset + I;
+    const uint64_t CanonicalByte = CanonicalBit / ByteWidth;
+    const uint64_t BitInByte = CanonicalBit % ByteWidth;
+    assert(CanonicalByte < StorageBytes && "bit-field exceeds storage unit");
+
+    const uint64_t PhysicalBit =
+        TargetBigEndian
+            ? CanonicalByte * ByteWidth + (ByteWidth - 1 - BitInByte)
+            : (StorageBytes - 1 - CanonicalByte) * ByteWidth + BitInByte;
+    llvm::APInt Bit(1, FieldValue[I] ? 1 : 0);
+    if (!Builder.addBits(Bit, StorageBase + PhysicalBit, AllowOverwrite))
+      return false;
   }
 
-  return Builder.addBits(FieldValue,
-                         CGM.getContext().toBits(StartOffset + Info.StorageOffset) + BitOffset,
-                         AllowOverwrite);
+  return true;
 }
+
 static bool EmitDesignatedInitUpdater(ConstantEmitter &Emitter,
                                       ConstantAggregateBuilder &Const,
                                       CharUnits Offset, QualType Type,
                                       const InitListExpr *Updater) {
+  scalar_storage_order_detail::ScopedConstantAggregateView View(Emitter.CGM,
+                                                                 Type);
   if (Type->isRecordType())
     return ConstStructBuilder::UpdateStruct(Emitter, Const, Offset, Updater);
 
@@ -1078,6 +1072,8 @@ llvm::Constant *ConstStructBuilder::Finalize(QualType Type) {
 llvm::Constant *ConstStructBuilder::BuildStruct(ConstantEmitter &Emitter,
                                                 const InitListExpr *ILE,
                                                 QualType ValTy) {
+  scalar_storage_order_detail::ScopedConstantAggregateView View(Emitter.CGM,
+                                                                 ValTy);
   ConstantAggregateBuilder Const(Emitter.CGM);
   ConstStructBuilder Builder(Emitter, Const, CharUnits::Zero());
 
@@ -1090,6 +1086,8 @@ llvm::Constant *ConstStructBuilder::BuildStruct(ConstantEmitter &Emitter,
 llvm::Constant *ConstStructBuilder::BuildStruct(ConstantEmitter &Emitter,
                                                 const APValue &Val,
                                                 QualType ValTy) {
+  scalar_storage_order_detail::ScopedConstantAggregateView View(Emitter.CGM,
+                                                                 ValTy);
   ConstantAggregateBuilder Const(Emitter.CGM);
   ConstStructBuilder Builder(Emitter, Const, CharUnits::Zero());
 

@@ -442,9 +442,15 @@ void Parser::initializePragmaHandlers() {
   MSStructHandler = std::make_unique<PragmaMSStructHandler>();
   PP.AddPragmaHandler(MSStructHandler.get());
 
-  GCCScalarStorageOrderHandler =
-      std::make_unique<PragmaGCCScalarStorageOrderHandler>();
-  PP.AddPragmaHandler("GCC", GCCScalarStorageOrderHandler.get());
+  // GCC's scalar_storage_order pragma is a C-family extension. Register
+  // the canonical top-level spelling and retain the historical GCC namespace
+  // as a compatibility alias, but leave both unknown in C++ like GCC does.
+  if (!getLangOpts().CPlusPlus) {
+    GCCScalarStorageOrderHandler =
+        std::make_unique<PragmaGCCScalarStorageOrderHandler>();
+    PP.AddPragmaHandler(GCCScalarStorageOrderHandler.get());
+    PP.AddPragmaHandler("GCC", GCCScalarStorageOrderHandler.get());
+  }
 
   UnusedHandler = std::make_unique<PragmaUnusedHandler>();
   PP.AddPragmaHandler(UnusedHandler.get());
@@ -602,8 +608,11 @@ void Parser::resetPragmaHandlers() {
   PP.RemovePragmaHandler(MSStructHandler.get());
   MSStructHandler.reset();
 
-  PP.RemovePragmaHandler("GCC", GCCScalarStorageOrderHandler.get());
-  GCCScalarStorageOrderHandler.reset();
+  if (GCCScalarStorageOrderHandler) {
+    PP.RemovePragmaHandler(GCCScalarStorageOrderHandler.get());
+    PP.RemovePragmaHandler("GCC", GCCScalarStorageOrderHandler.get());
+    GCCScalarStorageOrderHandler.reset();
+  }
 
   PP.RemovePragmaHandler(UnusedHandler.get());
   UnusedHandler.reset();
