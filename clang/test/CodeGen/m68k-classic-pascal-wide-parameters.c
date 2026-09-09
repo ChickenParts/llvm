@@ -51,9 +51,9 @@ pascal SInt64 PascalMixedWideParameterDefinition(float real, SInt64 value) {
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalWideParameters(
-// CHECK: call m68k_rtdcc void %{{.*}}(i64
-// CHECK: call m68k_rtdcc i64 %{{.*}}(i64
-// CHECK: call m68k_rtdcc i64 %{{.*}}(i64
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(i64
+// CHECK: call m68k_rtdcc i64 %{{[^ (]+}}(i64
+// CHECK: call m68k_rtdcc i64 %{{[^ (]+}}(i64
 void CallPascalWideParameters(PascalWideParameterProcPtr procedure,
                               PascalWideParameterResultProcPtr resultProcedure,
                               PascalUnsignedWideParameterProcPtr unsignedProcedure,
@@ -80,7 +80,7 @@ void CallPascalWideParametersDirect(SInt64 signedValue, UInt64 unsignedValue) {
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalMixedWideParameter(
-// CHECK: call m68k_rtdcc i64 %{{.*}}(float{{.*}}, i64
+// CHECK: call m68k_rtdcc i64 %{{[^ (]+}}(float{{.*}}, i64
 void CallPascalMixedWideParameter(PascalMixedWideParameterProcPtr procedure,
                                   float real, SInt64 value) {
   volatile SInt64 result = procedure(real, value);
@@ -88,7 +88,7 @@ void CallPascalMixedWideParameter(PascalMixedWideParameterProcPtr procedure,
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalWidePair(
-// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
 // CHECK-SAME: ptr{{.*}}sret(%struct.WidePair){{.*}}align 2
 // CHECK-SAME: i64
 // CHECK: call m68k_rtdcc void @PascalWidePairDefinition(

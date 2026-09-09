@@ -80,7 +80,7 @@ class EventCatalogTests(unittest.TestCase):
         self.assertIn("typedef void (MAC68K_PASCAL *FKEYProcPtr)(void);", header)
         wait = header[header.index("Boolean WaitNextEvent("):
                       header.index("Boolean EventAvail(")]
-        self.assertLess(wait.index("subq.l #2,%%sp"), wait.index("move.w %1,-(%%sp)"))
+        self.assertLess(wait.index("suba.l #2,%%sp"), wait.index("move.w %1,-(%%sp)"))
         self.assertLess(wait.index("move.w %1,-(%%sp)"), wait.index("move.l %2,-(%%sp)"))
         self.assertLess(wait.index("move.l %2,-(%%sp)"), wait.index("move.l %3,-(%%sp)"))
         self.assertLess(wait.index("move.l %3,-(%%sp)"), wait.index("move.l %4,-(%%sp)"))

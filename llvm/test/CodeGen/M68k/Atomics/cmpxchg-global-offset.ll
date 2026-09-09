@@ -113,12 +113,13 @@ define i32 @rmw_global_offset() nounwind {
 ; ATOMIC-NEXT:    move.l %d1, %d2
 ; ATOMIC-NEXT:    add.l #1, %d2
 ; ATOMIC-NEXT:    cas.l %d0, %d2, (12,%a0)
-; ATOMIC-NEXT:    move.l %d0, %d2
-; ATOMIC-NEXT:    sub.l %d1, %d2
+; ATOMIC-NEXT:    cmp.l %d1, %d0
 ; ATOMIC-NEXT:    seq %d1
 ; ATOMIC-NEXT:    and.b #1, %d1
 ; ATOMIC-NEXT:    cmpi.b #0, %d1
+; ATOMIC-NEXT:    move.w %ccr, %d2
 ; ATOMIC-NEXT:    move.l %d0, %d1
+; ATOMIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-NEXT:    beq .LBB6_1
 ; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
 ; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload

@@ -82,12 +82,12 @@ class SegmentImportTests(unittest.TestCase):
                 manifest, 3
             )
 
-        self.assertIn("jmp     50(%a5)", resident)
-        self.assertIn("jmp     58(%a5)", resident)
+        self.assertIn("jmp     (50,%a5)", resident)
+        self.assertIn("jmp     (58,%a5)", resident)
         self.assertNotIn(".globl ResidentBump", resident)
-        self.assertIn("jmp     42(%a5)", code_two)
+        self.assertIn("jmp     (42,%a5)", code_two)
         self.assertIn(".globl ResidentBump", code_two)
-        self.assertIn("jmp     50(%a5)", code_three)
+        self.assertIn("jmp     (50,%a5)", code_three)
         self.assertIn(".globl Foo", code_three)
 
     def test_rejects_unknown_and_self_imports(self) -> None:
@@ -261,7 +261,7 @@ class SegmentImportTests(unittest.TestCase):
                 root / "mac68k-segment-2-imports.s"
             ).read_text(encoding="utf-8")
 
-        self.assertIn("jmp     42(%a5)", assembly)
+        self.assertIn("jmp     (42,%a5)", assembly)
         self.assertEqual(len(commands), 1)
         self.assertIn("--target=m68k-unknown-elf", commands[0])
         self.assertIn("-mcpu=M68000", commands[0])

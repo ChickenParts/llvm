@@ -27,7 +27,7 @@
 ; RESULT-SAME: and double
 ; FP-PARAM: LLVM ERROR: classic Macintosh Pascal floating parameters support
 ; FP-PARAM-SAME: only float and double through caller-owned Extended temporaries
-; SPLIT-PARAM: LLVM ERROR: classic Macintosh Pascal split arguments are not supported
+; SPLIT-PARAM: LLVM ERROR: classic M68k Pascal split arguments are not supported
 ; MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with result slots do not support musttail
 ; FP-MUSTTAIL: LLVM ERROR: classic Macintosh Pascal calls with floating
 ; FP-MUSTTAIL-SAME: parameters do not support musttail

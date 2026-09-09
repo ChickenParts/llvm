@@ -203,7 +203,7 @@ class AggregateBridgeTests(unittest.TestCase):
         text = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
         body = _assembly_body(text, "PointInRect")
         for value in (
-            "subq.l  #2,%sp",
+            "suba.l  #2,%sp",
             "move.l  8(%a6),-(%sp)",
             "move.l  12(%a6),-(%sp)",
             "move.b  (%sp),%d0",
@@ -225,7 +225,7 @@ class AggregateBridgeTests(unittest.TestCase):
         text = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
         point = _assembly_body(text, "ReturnPoint")
         point_expected = [
-            "subq.l  #4,%sp",
+            "suba.l  #4,%sp",
             ".short   0xA8AD",
             "move.l  8(%a6),%a0",
             "move.l  (%sp)+,%d1",
@@ -240,7 +240,7 @@ class AggregateBridgeTests(unittest.TestCase):
 
         rect = _assembly_body(text, "ReturnRect")
         rect_expected = [
-            "subq.l  #4,%sp",
+            "suba.l  #4,%sp",
             "move.l  8(%a6),(%sp)",
             "move.w  14(%a6),-(%sp)",
             ".short   0xA8AD",
@@ -268,7 +268,7 @@ class AggregateBridgeTests(unittest.TestCase):
         text = generated.files[pathlib.Path("runtime/toolbox_stubs.s")]
         body = _assembly_body(text, "ReturnOdd")
         expected = [
-            "subq.l  #4,%sp",
+            "suba.l  #4,%sp",
             ".short   0xA8AD",
             "move.w  (%sp),%d1",
             "move.w  %d1,(%a0)",

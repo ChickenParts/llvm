@@ -1,5 +1,5 @@
 // RUN: %clang_cc1 -triple m68k-apple-classic -target-cpu M68000 \
-// RUN:   -ffreestanding -nostdinc \
+// RUN:   -ffreestanding -nostdsysteminc -nobuiltininc \
 // RUN:   -isystem %S/../../../llvm/utils/mac68k/include \
 // RUN:   -emit-llvm -o - %s | FileCheck %s
 
@@ -36,12 +36,12 @@ pascal Point PascalPointFromReal(float value) {
 // CHECK-LABEL: define{{.*}} void @CallPascalFloatingParameters(
 // CHECK: call m68k_rtdcc void @PascalFloatingParameterDefinition(
 // CHECK-SAME: float{{.*}}, double{{.*}}, i16
-// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
 // CHECK-SAME: float{{.*}}, double{{.*}}, i16
-// CHECK: call m68k_rtdcc{{.*}} double %{{.*}}(double
+// CHECK: call m68k_rtdcc{{.*}} double %{{[^ (]+}}(double
 // CHECK: call m68k_rtdcc void @PascalPointFromReal(
 // CHECK-SAME: ptr{{.*}}sret(%struct.Point){{.*}}align 2{{.*}}, float
-// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
 // CHECK-SAME: ptr{{.*}}sret(%struct.Point){{.*}}align 2{{.*}}, float
 void CallPascalFloatingParameters(PascalFloatingParameterProcPtr procedure,
                                   PascalFloatingRoundTripProcPtr roundTrip,

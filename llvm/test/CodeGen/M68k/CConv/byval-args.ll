@@ -15,7 +15,7 @@ define i32 @byval_offsets(ptr byval(%Point) align 2 %point,
 ; CHECK:       move.w (6,%sp)
 ; CHECK:       move.w (8,%sp)
 ; CHECK:       move.w (14,%sp)
-; CHECK:       move.l (16,%sp)
+; CHECK:       add.l (16,%sp)
 entry:
   %point_v_ptr = getelementptr inbounds %Point, ptr %point, i32 0, i32 0
   %point_h_ptr = getelementptr inbounds %Point, ptr %point, i32 0, i32 1

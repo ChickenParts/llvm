@@ -1,5 +1,5 @@
 // RUN: %clang_cc1 -triple m68k-apple-classic -target-cpu M68000 \
-// RUN:   -ffreestanding -nostdinc \
+// RUN:   -ffreestanding -nostdsysteminc -nobuiltininc \
 // RUN:   -isystem %S/../../../llvm/utils/mac68k/include \
 // RUN:   -emit-llvm -o - %s | FileCheck %s
 
@@ -30,22 +30,22 @@ void CallPascal(UInt8 byte, SInt16 word, SInt32 long_value, Ptr pointer) {
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalIndirect(
-// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
 void CallPascalIndirect(PascalProcPtr procedure, UInt8 byte, SInt16 word,
                         SInt32 long_value, Ptr pointer) {
   procedure(byte, word, long_value, pointer);
 }
 
 // CHECK-LABEL: define{{.*}} m68k_rtdcc void @PascalPointDefinition(
-// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
+// CHECK-SAME: ptr{{[^,]*}}byval(%struct.Point){{[^,]*}}align 2
 pascal void PascalPointDefinition(Point point) {
   volatile SInt16 coordinate = (SInt16)(point.v + point.h);
   (void)coordinate;
 }
 
 // CHECK-LABEL: define{{.*}} m68k_rtdcc void @PascalPointRectDefinition(
-// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
-// CHECK-SAME: ptr{{.*}}byval(%struct.Rect){{.*}}align 2
+// CHECK-SAME: ptr{{[^,]*}}byval(%struct.Point){{[^,]*}}align 2
+// CHECK-SAME: ptr{{[^,]*}}byval(%struct.Rect){{[^,]*}}align 2
 pascal void PascalPointRectDefinition(Point point, Rect rect) {
   volatile SInt16 coordinate =
       (SInt16)(point.v + point.h + rect.top + rect.right);
@@ -53,16 +53,16 @@ pascal void PascalPointRectDefinition(Point point, Rect rect) {
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalPoint(
-// CHECK: call m68k_rtdcc void %{{.*}}(
-// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
+// CHECK-SAME: ptr{{[^,]*}}byval(%struct.Point){{[^,]*}}align 2
 void CallPascalPoint(PascalPointProcPtr procedure, Point point) {
   procedure(point);
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalPointRect(
-// CHECK: call m68k_rtdcc void %{{.*}}(
-// CHECK-SAME: ptr{{.*}}byval(%struct.Point){{.*}}align 2
-// CHECK-SAME: ptr{{.*}}byval(%struct.Rect){{.*}}align 2
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
+// CHECK-SAME: ptr{{[^,]*}}byval(%struct.Point){{[^,]*}}align 2
+// CHECK-SAME: ptr{{[^,]*}}byval(%struct.Rect){{[^,]*}}align 2
 void CallPascalPointRect(PascalPointRectProcPtr procedure, Point point,
                          Rect rect) {
   procedure(point, rect);
@@ -89,10 +89,10 @@ pascal Ptr PascalPointerDefinition(SInt16 value) {
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalScalarResults(
-// CHECK: call m68k_rtdcc{{.*}} i8 %{{.*}}(
-// CHECK: call m68k_rtdcc{{.*}} i16 %{{.*}}(
-// CHECK: call m68k_rtdcc{{.*}} i32 %{{.*}}(
-// CHECK: call m68k_rtdcc{{.*}} ptr %{{.*}}(
+// CHECK: call m68k_rtdcc{{.*}} i8 %{{[^ (]+}}(
+// CHECK: call m68k_rtdcc{{.*}} i16 %{{[^ (]+}}(
+// CHECK: call m68k_rtdcc{{.*}} i32 %{{[^ (]+}}(
+// CHECK: call m68k_rtdcc{{.*}} ptr %{{[^ (]+}}(
 void CallPascalScalarResults(PascalBooleanProcPtr booleanProc,
                              PascalWordProcPtr wordProc,
                              PascalLongProcPtr longProc,
@@ -110,7 +110,7 @@ void CallPascalScalarResults(PascalBooleanProcPtr booleanProc,
 
 // CHECK-LABEL: define{{.*}} void @CallPascalQuadResults(
 // CHECK: call m68k_rtdcc{{.*}} i64 @PascalQuadDefinition(
-// CHECK: call m68k_rtdcc{{.*}} i64 %{{.*}}(
+// CHECK: call m68k_rtdcc{{.*}} i64 %{{[^ (]+}}(
 void CallPascalQuadResults(PascalQuadProcPtr quadProc, SInt16 value) {
   volatile long long directResult = PascalQuadDefinition(value);
   volatile long long indirectResult = quadProc(value);

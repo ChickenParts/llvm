@@ -33,7 +33,7 @@ def main() -> int:
                 "-Werror",
                 "-I",
                 str(ROOT),
-                "-I",
+                "-iquote",
                 str(ROOT / "include"),
                 str(SOURCE),
                 "-lm",

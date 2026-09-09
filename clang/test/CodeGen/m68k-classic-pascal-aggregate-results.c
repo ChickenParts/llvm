@@ -1,5 +1,5 @@
 // RUN: %clang_cc1 -triple m68k-apple-classic -target-cpu M68000 \
-// RUN:   -ffreestanding -nostdinc \
+// RUN:   -ffreestanding -nostdsysteminc -nobuiltininc \
 // RUN:   -isystem %S/../../../llvm/utils/mac68k/include \
 // RUN:   -emit-llvm -o - %s | FileCheck %s
 
@@ -37,11 +37,11 @@ pascal Rect PascalRectResultDefinition(SInt16 value) {
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalAggregateResults(
-// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
 // CHECK-SAME: ptr{{.*}}sret(%struct.BytePair){{.*}}align 1
-// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
 // CHECK-SAME: ptr{{.*}}sret(%struct.Point){{.*}}align 2
-// CHECK: call m68k_rtdcc void %{{.*}}(
+// CHECK: call m68k_rtdcc void %{{[^ (]+}}(
 // CHECK-SAME: ptr{{.*}}sret(%struct.Rect){{.*}}align 2
 void CallPascalAggregateResults(PascalBytePairResultProcPtr bytePairProc,
                                 PascalPointResultProcPtr pointProc,

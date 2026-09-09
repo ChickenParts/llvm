@@ -1,5 +1,5 @@
 // RUN: %clang_cc1 -triple m68k-apple-classic -target-cpu M68000 \
-// RUN:   -ffreestanding -nostdinc \
+// RUN:   -ffreestanding -nostdsysteminc -nobuiltininc \
 // RUN:   -isystem %S/../../../llvm/utils/mac68k/include \
 // RUN:   -emit-llvm -o - %s | FileCheck %s
 
@@ -35,8 +35,8 @@ void CallPascalFloatingDefinitions(SInt16 value) {
 }
 
 // CHECK-LABEL: define{{.*}} void @CallPascalFloatingResults(
-// CHECK: call m68k_rtdcc{{.*}} float %{{.*}}(
-// CHECK: call m68k_rtdcc{{.*}} double %{{.*}}(
+// CHECK: call m68k_rtdcc{{.*}} float %{{[^ (]+}}(
+// CHECK: call m68k_rtdcc{{.*}} double %{{[^ (]+}}(
 void CallPascalFloatingResults(PascalRealProcPtr realProc,
                                PascalDoubleProcPtr doubleProc,
                                SInt16 value) {

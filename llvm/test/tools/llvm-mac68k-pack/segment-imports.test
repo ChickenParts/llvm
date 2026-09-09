@@ -14,8 +14,8 @@
 
 # CODE2: .globl ResidentBump
 # CODE2: ResidentBump:
-# CODE2-NEXT: jmp{{[[:space:]]+}}42(%a5)
+# CODE2-NEXT: jmp{{[[:space:]]+}}(42,%a5)
 
 # CODE3: .globl Foo
 # CODE3: Foo:
-# CODE3-NEXT: jmp{{[[:space:]]+}}50(%a5)
+# CODE3-NEXT: jmp{{[[:space:]]+}}(50,%a5)

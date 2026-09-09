@@ -1,10 +1,10 @@
 # RUN: %python %S/../../../utils/mac68k/tests/test_api_import.py
 # RUN: %python %S/../../../utils/mac68k/tests/test_legacy_profiles.py
-# RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import print-prelude \
+# RUN: sh %S/../../../utils/mac68k/api/llvm-mac68k-import print-prelude \
 # RUN:   | FileCheck --check-prefix=PRELUDE %s
 # RUN: %python %S/../../../utils/mac68k/mac68k_import.py print-prelude \
 # RUN:   | FileCheck --check-prefix=PRELUDE %s
-# RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import import \
+# RUN: sh %S/../../../utils/mac68k/api/llvm-mac68k-import import \
 # RUN:   --clang %clang \
 # RUN:   --target=x86_64-unknown-linux-gnu \
 # RUN:   --sdk-root %S/../../../utils/mac68k/tests/fixtures \
@@ -12,9 +12,9 @@
 # RUN:   --profile system7-m68000 \
 # RUN:   %S/../../../utils/mac68k/tests/fixtures/InterfaceFixture.h \
 # RUN:   -o %t.json
-# RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import validate %t.json \
+# RUN: sh %S/../../../utils/mac68k/api/llvm-mac68k-import validate %t.json \
 # RUN:   | FileCheck --check-prefix=VALIDATE %s
-# RUN: %python %S/../../../utils/mac68k/api/llvm-mac68k-import compare \
+# RUN: sh %S/../../../utils/mac68k/api/llvm-mac68k-import compare \
 # RUN:   %t.json %t.json | FileCheck --check-prefix=COMPARE %s
 
 # PRELUDE: #define __CONDITIONALMACROS__ 1
