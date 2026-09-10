@@ -14,6 +14,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "ScalarStorageOrderTypedefDecl.h"
+#include "clang/Sema/SemaX86.h"
 
 #define AddScalarStorageOrderAttrForRecord(Record)                           \
   ::clang::scalar_storage_order_detail::finishScalarStorageOrderRecord(      \
@@ -4019,7 +4020,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
     const FunctionType *FT =
         First->getType().getCanonicalType()->castAs<FunctionType>();
     FunctionType::ExtInfo FI = FT->getExtInfo();
-    bool NewCCExplicit = getCallingConvAttributedType(New->getType());
+    bool NewCCExplicit = getCallingConvAttributedType(New->getType()) ||
+                         NewTypeInfo.getCC() == CC_IA16FarCallback;
     if (!NewCCExplicit) {
       // Inherit the CC from the previous declaration if it was specified
       // there but not here.
@@ -4039,7 +4041,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
       RequiresAdjustment = true;
     } else {
       // Calling conventions aren't compatible, so complain.
-      bool FirstCCExplicit = getCallingConvAttributedType(First->getType());
+      bool FirstCCExplicit = getCallingConvAttributedType(First->getType()) ||
+                             FI.getCC() == CC_IA16FarCallback;
       Diag(New->getLocation(), diag::err_cconv_change)
         << FunctionType::getNameForCallConv(NewTypeInfo.getCC())
         << !FirstCCExplicit
@@ -10932,6 +10935,10 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
 
   // Handle attributes.
   ProcessDeclAttributes(S, NewFD, D);
+  const FunctionDecl *PreviousFD = nullptr;
+  if (!Previous.empty())
+    PreviousFD = dyn_cast<FunctionDecl>(Previous.getRepresentativeDecl());
+  X86().checkIA16FunctionAttributes(NewFD, PreviousFD);
   addImplicitCallingConvAbiTag(NewFD);
   const auto *NewTVA = NewFD->getAttr<TargetVersionAttr>();
   if (Context.getTargetInfo().getTriple().isAArch64() && NewTVA &&

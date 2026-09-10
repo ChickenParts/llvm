@@ -65,7 +65,8 @@ static unsigned getIA16CallAddressSpace(
 /// deliberately orthogonal to argument placement and stack cleanup.
 static bool isIA16FarCallTarget(
     const TargetLowering::CallLoweringInfo &CLI, SDValue Callee) {
-  if (CLI.CallConv == CallingConv::X86_Far16)
+  if (CLI.CallConv == CallingConv::X86_Far16 ||
+      CLI.CallConv == CallingConv::X86_IA16_FarCallback)
     return true;
   return isIA16FarCodeAddressSpace(getIA16CallAddressSpace(CLI, Callee),
                                    CLI.DAG.getDataLayout());
@@ -2372,8 +2373,10 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     isTailCall = false;
 
   MachineFunction::CallSiteInfo CSInfo;
-  if (CallConv == CallingConv::X86_INTR)
-    report_fatal_error("X86 interrupts may not be called directly");
+  if (CallConv == CallingConv::X86_INTR ||
+      CallConv == CallingConv::X86_IA16_FarCallback)
+    report_fatal_error("X86 interrupt and IA16 far callback entries may not "
+                       "be called directly");
 
   // Set type id for call site info.
   setTypeIdForCallsiteInfo(CB, MF, CSInfo);

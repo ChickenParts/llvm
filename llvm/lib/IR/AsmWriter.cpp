@@ -398,6 +398,9 @@ static void printCallingConv(unsigned cc, raw_ostream &Out) {
   case CallingConv::X86_Pascal16:  Out << "x86_pascal16cc"; break;
   case CallingConv::X86_StdCall16: Out << "x86_stdcall16cc"; break;
   case CallingConv::X86_WatCall:   Out << "x86_watcallcc"; break;
+  case CallingConv::X86_IA16_FarCallback:
+    Out << "x86_ia16_far_callbackcc";
+    break;
   case CallingConv::DUMMY_HHVM:
     Out << "hhvmcc";
     break;

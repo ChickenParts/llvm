@@ -11,6 +11,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Sema/SemaX86.h"
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/Decl.h"
+#include "clang/AST/Expr.h"
+#include "clang/AST/Type.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
@@ -25,6 +29,101 @@
 namespace clang {
 
 SemaX86::SemaX86(Sema &S) : SemaBase(S) {}
+
+bool SemaX86::isIA16FarCallback(const FunctionDecl *FD) const {
+  if (!FD || FD->hasAttr<AnyX86InterruptAttr>())
+    return false;
+  const auto *FT = FD->getType()->getAs<FunctionType>();
+  return FT && FT->getCallConv() == CC_IA16FarCallback;
+}
+
+bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
+                                          const FunctionDecl *Previous) {
+  if (!FD || getASTContext().getTargetInfo().getTriple().getArch() !=
+                 llvm::Triple::ia16)
+    return false;
+
+  const bool HasOwnFar = FD->hasAttr<IA16FarAttr>();
+  const auto *PreviousFT =
+      Previous ? Previous->getType()->getAs<FunctionType>() : nullptr;
+  const bool PreviousCallback =
+      PreviousFT && PreviousFT->getCallConv() == CC_IA16FarCallback;
+  const bool HasPreviousFar =
+      Previous && (Previous->hasAttr<IA16FarAttr>() || PreviousCallback);
+  const bool HasFar = HasOwnFar || HasPreviousFar;
+  const bool HasSaveRegs =
+      FD->hasAttr<IA16SaveRegsAttr>() ||
+      (Previous && (Previous->hasAttr<IA16SaveRegsAttr>() || PreviousCallback));
+  const bool HasLoadDS = FD->hasAttr<IA16LoadDSAttr>() ||
+                         (Previous && Previous->hasAttr<IA16LoadDSAttr>());
+  const bool IsInterrupt = FD->hasAttr<AnyX86InterruptAttr>();
+  // Interrupt entry already owns the saved-register ABI. Keep redundant
+  // ia16_saveregs spelling on that path from turning a hardware-frame handler
+  // into a callback merely because it also carries ia16_far.
+  const bool IsCallback = !IsInterrupt && HasFar && HasSaveRegs;
+
+  bool Invalid = false;
+  if (HasSaveRegs && !HasFar && !IsInterrupt) {
+    Diag(FD->getLocation(), diag::err_ia16_saveregs_requires_far);
+    Invalid = true;
+  }
+  if (HasLoadDS && !IsInterrupt && !IsCallback) {
+    Diag(FD->getLocation(), diag::err_ia16_loadds_requires_handler);
+    Invalid = true;
+  }
+
+  if (IsCallback) {
+    const FunctionProtoType *FPT = FD->getType()->getAs<FunctionProtoType>();
+    if (!FPT || !FD->getReturnType()->isVoidType() || FD->getNumParams() != 0 ||
+        FD->isVariadic()) {
+      Diag(FD->getLocation(), diag::err_ia16_far_callback_signature);
+      Invalid = true;
+    }
+    if (FD->isCXXInstanceMember()) {
+      Diag(FD->getLocation(), diag::err_ia16_far_callback_method);
+      Invalid = true;
+    }
+  }
+
+  // The declaration spelling is an attribute, but the ABI needs the same
+  // explicit far-code type used by address_space(6). Apply it to both the
+  // declaration and an unannotated definition of a far prototype before
+  // CheckFunctionDeclaration compares their types.
+  if (HasFar && FD->getType()->isFunctionType()) {
+    ASTContext &Context = getASTContext();
+    LangAS FarAS = getLangASFromTargetAS(6);
+    LangAS ExistingAS = FD->getType().getAddressSpace();
+    if (ExistingAS != LangAS::Default &&
+        Context.getTargetAddressSpace(ExistingAS) != 6) {
+      Diag(FD->getLocation(), diag::err_ia16_far_address_space);
+      Invalid = true;
+    } else if (ExistingAS != FarAS) {
+      FD->setType(Context.getAddrSpaceQualType(FD->getType(), FarAS));
+    }
+  }
+
+  // A valid saved-register callback is a distinct function type. This keeps
+  // its editable register outputs out of the ordinary C call-preserved mask:
+  // compiler-generated direct and indirect calls can then be rejected from
+  // the type, while foreign FAR CALL entry remains representable in LLVM.
+  if (IsCallback && !Invalid) {
+    ASTContext &Context = getASTContext();
+    FD->setType(
+        Context.adjustType(FD->getType(), [&](QualType Type) -> QualType {
+          const auto *FT = Type->getAs<FunctionType>();
+          if (!FT || FT->getCallConv() == CC_IA16FarCallback)
+            return Type;
+          return Context.getQualifiedType(
+              Context.adjustFunctionType(
+                  FT, FT->getExtInfo().withCallingConv(CC_IA16FarCallback)),
+              Type.getQualifiers());
+        }));
+  }
+
+  if (Invalid)
+    FD->setInvalidDecl();
+  return Invalid;
+}
 
 // Check if the rounding mode is legal.
 bool SemaX86::CheckBuiltinRoundingOrSAE(unsigned BuiltinID, CallExpr *TheCall) {
@@ -571,7 +670,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
 
   if (BuiltinID == X86::BI__builtin_ia16_interrupt_registers) {
     const auto *FD = SemaRef.getCurFunctionDecl();
-    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>())
+    if (!FD || (!FD->hasAttr<AnyX86InterruptAttr>() && !isIA16FarCallback(FD)))
       return Diag(TheCall->getBeginLoc(), diag::err_ia16_interrupt_context);
     TheCall->setType(
         getASTContext().getPointerType(getASTContext().getAddrSpaceQualType(
@@ -1100,6 +1199,241 @@ void SemaX86::handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL) {
   }
   D->addAttr(::new (Context) AnyX86InterruptAttr(Context, AL));
   D->addAttr(UsedAttr::CreateImplicit(Context));
+}
+
+namespace {
+
+// Raw-entry linker operands deliberately accept only an unadorned reference
+// to an external declaration.  In particular, accepting a cast or an
+// arbitrary integer here would hide a relocation or segment-placement error
+// from the linker contract.
+static const VarDecl *getIA16RawEntryLinkerDecl(const Expr *E) {
+  if (!E)
+    return nullptr;
+  // Parentheses are harmless around a declaration reference, but an explicit
+  // cast changes the contract and must remain visible to this check.
+  E = E->IgnoreParens();
+  const auto *DRE = dyn_cast<DeclRefExpr>(E);
+  const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  if (!VD || !VD->hasExternalStorage() ||
+      VD->hasDefinition() != VarDecl::DeclarationOnly)
+    return nullptr;
+  return VD;
+}
+
+static bool isIA16RawEntryLinkerAddress(ASTContext &Context,
+                                        const VarDecl *VD) {
+  QualType Type = VD->getType();
+  // Linker symbols are commonly declared as an incomplete byte array.  The
+  // relocation still denotes the address of its first byte, so validate the
+  // element width rather than asking for the size of the incomplete array.
+  if (const auto *Array = Context.getAsArrayType(Type))
+    Type = Array->getElementType();
+  if (!Type->isIntegerType() || Type->isIncompleteType() ||
+      Type->isVariablyModifiedType())
+    return false;
+  unsigned Width = Context.getTypeSize(Type);
+  return Width == 8 || Width == 16;
+}
+
+static bool evaluateIA16RawEntryInteger(ASTContext &Context, const Expr *E,
+                                        uint64_t &Value) {
+  if (!E || !E->getType()->isIntegerType())
+    return false;
+  Expr::EvalResult Result;
+  if (!E->EvaluateAsInt(Result, Context))
+    return false;
+  const llvm::APSInt &Integer = Result.Val.getInt();
+  if (Integer.isNegative() || Integer.getActiveBits() > 64)
+    return false;
+  Value = Integer.getZExtValue();
+  return true;
+}
+
+static bool isIA16RawEntrySnapshotType(ASTContext &Context, QualType Type) {
+  if (!Type->isRecordType() || Type->isIncompleteType() ||
+      Context.getTypeSize(Type) != 14 * 16)
+    return false;
+
+  const auto *Record = Type->getAsRecordDecl();
+  unsigned FieldCount = 0;
+  for (const FieldDecl *Field : Record->fields()) {
+    ++FieldCount;
+    if (Field->isBitField() || Context.getTypeSize(Field->getType()) != 16)
+      return false;
+  }
+  return FieldCount == 14;
+}
+
+static bool isIA16RawEntrySnapshotScratch(ASTContext &Context,
+                                          const VarDecl *VD) {
+  if (!VD)
+    return false;
+  QualType Type = VD->getType();
+  if (!Type->isObjectType() || Type->isIncompleteType() ||
+      Type->isVariablyModifiedType() ||
+      Context.getBaseElementType(Type).isConstQualified() ||
+      Context.getTypeSize(Type) < 28 * 8)
+    return false;
+  // getDeclAlign includes an explicit aligned attribute and the natural type
+  // alignment.  It is expressed in bytes, while getTypeAlign is in bits.
+  return Context.getDeclAlign(VD).getQuantity() >= 2;
+}
+
+} // namespace
+
+bool SemaX86::checkIA16RawEntryTarget(const FunctionDecl *FD) {
+  if (!FD || !FD->hasAttr<IA16RawEntryAttr>())
+    return true;
+
+  const TargetInfo &TI = getASTContext().getTargetInfo();
+  // cc1 permits the CPU option to be omitted, and IA-16 treats that as the
+  // 8086 baseline. A function target attribute may replace the TU CPU, so
+  // validate the effective value after the complete attribute list exists.
+  StringRef EffectiveCPU = TI.getTargetOpts().CPU;
+  if (const auto *TA = FD->getAttr<TargetAttr>()) {
+    ParsedTargetAttr ParsedAttr = TI.parseTargetAttr(TA->getFeaturesStr());
+    if (!ParsedAttr.CPU.empty() && TI.isValidCPUName(ParsedAttr.CPU))
+      EffectiveCPU = ParsedAttr.CPU;
+  }
+  if (llvm::X86::canonicalizeIA16CPUName(EffectiveCPU) != "8086") {
+    Diag(FD->getLocation(), diag::err_ia16_raw_entry_cpu);
+    return false;
+  }
+  return true;
+}
+
+void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  const TargetInfo &TI = Context.getTargetInfo();
+
+  if (!isFuncOrMethodForAttrSubject(D) || !hasFunctionProto(D) ||
+      isInstanceMethod(D) ||
+      CXXMethodDecl::isStaticOverloadedOperator(
+          cast<NamedDecl>(D)->getDeclName().getCXXOverloadedOperator())) {
+    Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
+        << AL << AL.isRegularKeywordAttribute()
+        << ExpectedFunctionWithProtoType;
+    return;
+  }
+
+  // The initial implementation is intentionally limited to the profile for
+  // which the COM linker/startup contract is defined.  Later CPUs and far
+  // data models need separate relocation and flag semantics.
+  StringRef MemoryModel = TI.getABI();
+  if (MemoryModel != "tiny" && MemoryModel != "small") {
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_model);
+    return;
+  }
+  auto *FD = dyn_cast<FunctionDecl>(D);
+  if (!FD || !FD->getReturnType()->isVoidType() || FD->getNumParams() != 1 ||
+      FD->isVariadic() || FD->hasAttr<ReturnsTwiceAttr>() ||
+      FD->hasAttr<NakedAttr>() ||
+      !isIA16RawEntrySnapshotType(Context, FD->getParamDecl(0)->getType())) {
+    // The noreturn part is checked after the complete declaration attribute
+    // list has been processed, so [[noreturn]] may follow this attribute.
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature);
+    return;
+  }
+
+  if (AL.getNumArgs() < 6 || AL.getNumArgs() > 7) {
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature);
+    return;
+  }
+
+  const VarDecl *StackEnd =
+      getIA16RawEntryLinkerDecl(AL.getArgAsExpr(0));
+  if (!StackEnd) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_raw_entry_linker_symbol)
+        << "stack-end";
+    return;
+  }
+  if (!isIA16RawEntryLinkerAddress(Context, StackEnd)) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_raw_entry_linker_width)
+        << "stack-end";
+    return;
+  }
+  if (Context.getDeclAlign(StackEnd).getQuantity() < 2) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_raw_entry_stack_alignment);
+    return;
+  }
+
+  auto CheckSegment = [&](unsigned Index, StringRef Name) {
+    Expr *Argument = AL.getArgAsExpr(Index);
+    uint64_t Value = 0;
+    if (evaluateIA16RawEntryInteger(Context, Argument, Value) &&
+        (Value == 1 || Value == 2))
+      return true;
+    const VarDecl *Symbol = getIA16RawEntryLinkerDecl(Argument);
+    if (Symbol && isIA16RawEntryLinkerAddress(Context, Symbol))
+      return true;
+    Diag(Argument->getExprLoc(), diag::err_ia16_raw_entry_segment) << Name;
+    return false;
+  };
+  if (!CheckSegment(1, "stack") || !CheckSegment(2, "data"))
+    return;
+
+  auto CheckPolicy = [&](unsigned Index, StringRef Name, uint64_t &Value) {
+    Expr *Argument = AL.getArgAsExpr(Index);
+    if (evaluateIA16RawEntryInteger(Context, Argument, Value) && Value <= 1)
+      return true;
+    Diag(Argument->getExprLoc(), diag::err_ia16_raw_entry_policy) << Name;
+    return false;
+  };
+  uint64_t DirectionPolicy = 0;
+  uint64_t InterruptPolicy = 0;
+  uint64_t SnapshotPolicy = 0;
+  if (!CheckPolicy(3, "direction", DirectionPolicy) ||
+      !CheckPolicy(4, "interrupt", InterruptPolicy) ||
+      !CheckPolicy(5, "snapshot", SnapshotPolicy))
+    return;
+  if (SnapshotPolicy != 1) {
+    Diag(AL.getArgAsExpr(5)->getExprLoc(),
+         diag::err_ia16_raw_entry_snapshot_required);
+    return;
+  }
+
+  if (AL.getNumArgs() < 7) {
+    Diag(AL.getArgAsExpr(5)->getExprLoc(),
+         diag::err_ia16_raw_entry_missing_snapshot_scratch);
+    return;
+  }
+  const VarDecl *Scratch =
+      getIA16RawEntryLinkerDecl(AL.getArgAsExpr(6));
+  if (!Scratch || Scratch == StackEnd ||
+      !isIA16RawEntrySnapshotScratch(Context, Scratch)) {
+    Diag(AL.getArgAsExpr(6)->getExprLoc(),
+         diag::err_ia16_raw_entry_snapshot_scratch);
+    return;
+  }
+
+  // Keep the entry restriction in the function type itself.  This makes the
+  // restriction follow a function-to-pointer conversion and any typedefs of
+  // that pointer, so an ordinary indirect call cannot erase it.  The marker
+  // is deliberately a distinct Clang type identity; it is not an LLVM ABI
+  // calling convention and must not be emulated with PreserveNone.
+  const FunctionType *FT = FD->getType()->castAs<FunctionType>();
+  if (FT->getCallConv() != CC_C && FT->getCallConv() != CC_IA16Foreign) {
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_calling_convention);
+    D->setInvalidDecl();
+    return;
+  }
+
+  D->addAttr(::new (Context)
+                 IA16RawEntryAttr(Context, AL, AL.getArgAsExpr(0),
+                                  AL.getArgAsExpr(1), AL.getArgAsExpr(2),
+                                  AL.getArgAsExpr(3), AL.getArgAsExpr(4),
+                                  AL.getArgAsExpr(5), AL.getArgAsExpr(6)));
+  D->addAttr(UsedAttr::CreateImplicit(Context));
+
+  if (FT->getCallConv() == CC_C) {
+    FT = Context.adjustFunctionType(
+        FT, FT->getExtInfo().withCallingConv(CC_IA16Foreign));
+    FD->setType(QualType(FT, 0));
+  }
 }
 
 void SemaX86::handleForceAlignArgPointerAttr(Decl *D, const ParsedAttr &AL) {

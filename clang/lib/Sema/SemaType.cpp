@@ -166,6 +166,7 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_ArmAgnostic:                                             \
   case ParsedAttr::AT_AnyX86NoCallerSavedRegisters:                            \
   case ParsedAttr::AT_AnyX86NoCfCheck:                                         \
+  case ParsedAttr::AT_IA16Far:                                                 \
     CALLING_CONV_ATTRS_CASELIST
 
 // Microsoft-specific type qualifiers.
@@ -8071,6 +8072,30 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
   Sema &S = state.getSema();
 
   FunctionTypeUnwrapper unwrapped(S, type);
+
+  if (attr.getKind() == ParsedAttr::AT_IA16Far) {
+    // ia16_far is written as a declaration attribute for compatibility with
+    // the existing IA-16 spelling, but its ABI meaning is the canonical far
+    // code address space on the function type. Keep the attribute as an
+    // AttributedType so source spelling survives AST serialization while the
+    // equivalent type carries the target's AS6 qualifier.
+    if (!unwrapped.isFunctionType())
+      return false;
+
+    const LangAS FarAS = getLangASFromTargetAS(6);
+    const LangAS ExistingAS = type.getAddressSpace();
+    if (ExistingAS != LangAS::Default &&
+        S.Context.getTargetInfo().getTargetAddressSpace(ExistingAS) != 6) {
+      S.Diag(attr.getLoc(), diag::err_ia16_far_address_space);
+      attr.setInvalid();
+      return true;
+    }
+
+    QualType Equivalent = S.Context.getAddrSpaceQualType(type, FarAS);
+    type = state.getAttributedType(
+        createSimpleAttr<IA16FarAttr>(S.Context, attr), type, Equivalent);
+    return true;
+  }
 
   if (attr.getKind() == ParsedAttr::AT_NoReturn) {
     if (S.CheckAttrNoArgs(attr))

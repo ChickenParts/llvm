@@ -172,6 +172,7 @@ enum Kind {
   kw_x86_pascal16cc,
   kw_x86_stdcall16cc,
   kw_x86_watcallcc,
+  kw_x86_ia16_far_callbackcc,
   kw_hhvmcc,
   kw_hhvm_ccc,
   kw_cxx_fast_tlscc,

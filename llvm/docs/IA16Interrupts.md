@@ -41,6 +41,31 @@ segment. Use it only when the linked program satisfies that layout. It does not
 make arbitrary small-model data segments equal to CS. SS-qualified pointers
 remain SS-relative, even when held in BX, SI or DI.
 
+## Mutable far callbacks
+
+A packet-driver callback is declared as a prototyped, non-variadic, void
+function with `[[clang::ia16_far, clang::ia16_saveregs]]`. `ia16_far` alone
+continues to describe an ordinary far C function. A valid saved-register
+callback has a foreign-entry-only function type: ordinary direct and indirect C
+calls, and casts that erase the callback type, are errors. The entry must be a
+foreign `CALL FAR` and the callback returns with `RETF`.
+
+On entry, the compiler saves the nine-word `ia16_saved_registers_t` image in
+the incoming SS. Its fields, in increasing addresses, are ES, DS, AX, CX, DX,
+BX, SI, DI and BP. `ia16_interrupt_registers()` returns the existing
+SS-qualified address-space-2 pointer to this image; edits to all nine fields
+are restored before `RETF`. The image has no return IP, CS or FLAGS fields, and
+the foreign SS:SP and the far return address remain distinct and unchanged.
+
+`ia16_loadds` is optional. When present, the callback saves incoming DS and
+establishes DS=CS for its C body; the saved DS is restored on return. The
+compiler clears DF before C execution. `CALL FAR` supplies no FLAGS image, so
+IF and other FLAGS remain as the callback body leaves them; code that needs to
+preserve IF must do so explicitly. No private-stack switch or hardware-frame
+copying is part of this callback contract. The
+`llvm/utils/ia16/far-callback-runtime` fixture checks edited registers, foreign
+segments and stack, near data access, RETF, and a negative control in QEMU.
+
 ## Calling an existing BIOS vector
 
 `ia16_intrchain(address, regs)` invokes a packed segment:offset vector returning
