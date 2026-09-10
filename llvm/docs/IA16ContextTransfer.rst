@@ -30,8 +30,9 @@ receiving this normalization. The named ``IA16_FLAGS_*`` constants describe
 the writable bits and default profile.
 
 This interface supplies the context-handoff part of issue #29. It does not
-supply a raw COM entry attribute, incoming-entry snapshot, or private-stack
-interrupt handler. Those entry contracts remain separate implementation work.
+itself supply raw entry or private-stack interrupt handling. The separate
+raw-entry attribute and incoming snapshot are documented in
+``IA16RawEntry.md``; private-stack interrupt handlers remain implementation work.
 
 Execution regression instructions and the deliberately incorrect guest control
 are in ``llvm/utils/ia16/context-transfer-runtime/README.md``. Compiler tests

@@ -1,0 +1,74 @@
+// REQUIRES: x86-registered-target
+// RUN: %clang_cc1 -triple ia16-pc-msdos -target-cpu 8086 -mmemory-model=small -std=c23 \
+// RUN:   -Werror=unknown-attributes -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
+// RUN: %clang -target ia16-none-elf -march=8086 -std=c23 -O0 -S %s -o - | \
+// RUN:   FileCheck %s --check-prefix=ASM
+
+#include <ia16intrin.h>
+
+extern unsigned char __stack_end[] __attribute__((aligned(2)));
+extern unsigned char __entry_snapshot_scratch[28] __attribute__((aligned(2)));
+
+typedef ia16_context_t snapshot_t;
+
+// IR-LABEL: define{{.*}} void @com_entry(
+// IR-SAME: ptr addrspace(2) noundef byval({{.*}}) align 2 %incoming
+// IR-SAME: #[[RAWATTR:[0-9]+]]
+// IR: attributes #[[RAWATTR]] = {{.*}}"disable-tail-calls"="true"{{.*}}"ia16-raw-entry"
+// IR-SAME: "ia16-raw-entry-data-segment"="1"
+// IR-SAME: "ia16-raw-entry-direction"="1"
+// IR-SAME: "ia16-raw-entry-interrupt"="1"
+// IR-SAME: "ia16-raw-entry-snapshot"="1"
+// IR-SAME: "ia16-raw-entry-snapshot-scratch"="__entry_snapshot_scratch"
+// IR-SAME: "ia16-raw-entry-stack-end"="__stack_end"
+// IR-SAME: "ia16-raw-entry-stack-segment"="1"
+[[noreturn]] [[clang::ia16_raw_entry(__stack_end, 1, 1, 1, 1, 1,
+                                      __entry_snapshot_scratch)]]
+void com_entry(snapshot_t incoming) {
+  (void)incoming.ax;
+  for (;;) {
+  }
+}
+
+// The setup starts with a compiler-owned save of incoming BP and registers,
+// then records the original state before changing SS:SP or the data segments.
+// ASM-LABEL: com_entry:
+// ASM: pushw %bp
+// ASM-NEXT: movw %sp, %bp
+// ASM: pushw %si
+// ASM: pushw %ax
+// ASM: pushw %bx
+// ASM: pushw %cx
+// ASM: pushw %dx
+// ASM: pushw %di
+// ASM: pushw %ds
+// ASM: pushw %es
+// ASM: pushw %ss
+// ASM: pushfw
+// ASM: movw $__entry_snapshot_scratch, %di
+// ASM: movw %cs, %ax
+// ASM: movw %ax, %es
+// ASM: movw %ss:-4(%bp), %ax
+// ASM: movw %ss:-6(%bp), %ax
+// ASM: movw %ss:-8(%bp), %ax
+// ASM: movw %ss:-10(%bp), %ax
+// ASM: movw %ss:-2(%bp), %ax
+// ASM: movw %ss:-12(%bp), %ax
+// ASM: movw %ss:(%bp), %ax
+// ASM: movw %ss:-14(%bp), %ax
+// ASM: movw %ss:-16(%bp), %ax
+// ASM: movw %ss:-18(%bp), %ax
+// ASM: leaw 2(%bp), %ax
+// ASM: movw %cs, %ax
+// ASM: movw %ss:-20(%bp), %ax
+// ASM: cli
+// ASM: movw{{.*}}%ss
+// ASM: movw{{.*}}%sp
+// ASM: subw $28, %sp
+// ASM: movw %sp, %di
+// ASM: movw $__entry_snapshot_scratch, %si
+// ASM: movw %cs, %ax
+// ASM: movw %ax, %es
+// ASM: cld
+// ASM: st
+// ASM-NOT: retw

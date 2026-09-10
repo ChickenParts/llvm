@@ -62,6 +62,17 @@ typedef struct ia16_context {
 typedef ia16_context_t __attribute__((address_space(2))) *
     ia16_context_ss_ptr_t;
 
+/* Raw COM entry contracts use this stable by-value snapshot spelling.  The
+ * policy values are positional operands of clang::ia16_raw_entry(). */
+typedef ia16_context_t ia16_entry_snapshot_t;
+enum {
+  IA16_ENTRY_SEGMENT_CS = 1,
+  IA16_ENTRY_SEGMENT_ZERO = 2,
+  IA16_ENTRY_CLEAR_DF = 1,
+  IA16_ENTRY_ENABLE_IF_AFTER_SETUP = 1,
+  IA16_ENTRY_CAPTURE_INCOMING = 1,
+};
+
 _Static_assert(sizeof(ia16_context_t) == 28,
                "IA16 context must contain fourteen 16-bit words");
 _Static_assert(__builtin_offsetof(ia16_context_t, ax) == 0,
@@ -154,8 +165,15 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
     }                                                                          \
   } while (0)
 
-/* Only valid directly inside an interrupt handler. The compiler restores
- * edited registers on IRET; IP, CS and FLAGS are in the separate frame.
+/* Valid inside an IA-16 interrupt handler or a saved-register far callback.
+ * The pointer is a near offset qualified with address space 2, so every
+ * access is relative to SS and the image excludes both the far return address
+ * and an interrupt hardware frame. The compiler restores edited registers
+ * from this SS-relative image. An interrupt handler returns with IRET; a far
+ * callback returns with RETF. IP, CS and FLAGS are separate from this image
+ * and are not callback outputs. The callback's editable-register behavior is
+ * a foreign far-CALL entry contract; its distinct function type diagnoses
+ * compiler-generated direct and indirect C calls.
  */
 #define ia16_interrupt_registers()                                             \
   ((ia16_saved_registers_ptr_t)__builtin_ia16_interrupt_registers())

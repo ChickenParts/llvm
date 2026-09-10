@@ -7675,6 +7675,16 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   }
 
   switch (AL.getKind()) {
+  case ParsedAttr::AT_IA16Far: {
+    // Keep declaration metadata for IA16 ABI checks, but when the spelling
+    // already belongs to an AttributedType this copy must not print it again.
+    // Function declarations reconstruct their prototype when printing and
+    // still need the explicit declaration attribute.
+    auto *A = ::new (S.Context) IA16FarAttr(S.Context, AL);
+    A->setImplicit(AL.isUsedAsTypeAttr() && !isa<FunctionDecl>(D));
+    D->addAttr(A);
+    break;
+  }
   default:
     if (AL.getInfo().handleDeclAttribute(S, D, AL) != ParsedAttrInfo::NotHandled)
       break;
@@ -7753,6 +7763,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_Interrupt:
     handleInterruptAttr(S, D, AL);
+    break;
+  case ParsedAttr::AT_IA16RawEntry:
+    S.X86().handleIA16RawEntryAttr(D, AL);
     break;
   case ParsedAttr::AT_ARMInterruptSaveFP:
     S.ARM().handleInterruptSaveFPAttr(D, AL);
@@ -8963,6 +8976,21 @@ void Sema::ProcessDeclAttributes(Scope *S, Decl *D, const Declarator &PD) {
 
   // Look for API notes that map to attributes.
   ProcessAPINotes(D);
+
+  // The standard noreturn attribute may appear after the raw-entry attribute
+  // in the same attribute list.  Check this only after the complete list has
+  // been processed so source order does not change the contract diagnostics.
+  if (auto *FD = dyn_cast<FunctionDecl>(D)) {
+    if (FD->hasAttr<IA16RawEntryAttr>() &&
+        !X86().checkIA16RawEntryTarget(FD)) {
+      FD->setInvalidDecl();
+    } else if (FD->hasAttr<IA16RawEntryAttr>() &&
+        (!FD->isNoReturn() || FD->hasAttr<ReturnsTwiceAttr>() ||
+         FD->hasAttr<NakedAttr>())) {
+      Diag(FD->getLocation(), diag::err_ia16_raw_entry_signature);
+      FD->setInvalidDecl();
+    }
+  }
 }
 
 /// Is the given declaration allowed to use a forbidden type?

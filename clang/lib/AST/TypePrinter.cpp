@@ -1157,6 +1157,11 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_X86WatCall:
       OS << " __attribute__((watcall))";
       break;
+    case CC_IA16FarCallback:
+      // This internal convention is selected by Sema for the
+      // ia16_far+ia16_saveregs callback type. Its source spelling is carried
+      // by the ia16_far attributed type instead.
+      break;
     case CC_AAPCS:
       OS << " __attribute__((pcs(\"aapcs\")))";
       break;
@@ -1201,6 +1206,12 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
       break;
     case CC_PreserveNone:
       OS << " __attribute__((preserve_none))";
+      break;
+    case CC_IA16Foreign:
+      // This is an internal type identity attached by an IA-16 entry
+      // contract.  It has no user-facing spelling, but printing the identity
+      // keeps AST dumps and diagnostics unambiguous.
+      OS << " __attribute__((ia16_foreign))";
       break;
     case CC_RISCVVectorCall:
       OS << "__attribute__((riscv_vector_cc))";
@@ -2116,6 +2127,7 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   // FIXME: When Sema learns to form this AttributedType, avoid printing the
   // attribute again in printFunctionProtoAfter.
   case attr::AnyX86NoCfCheck: OS << "nocf_check"; break;
+  case attr::IA16Far: OS << "ia16_far"; break;
   case attr::CDecl: OS << "cdecl"; break;
   case attr::FastCall: OS << "fastcall"; break;
   case attr::StdCall: OS << "stdcall"; break;

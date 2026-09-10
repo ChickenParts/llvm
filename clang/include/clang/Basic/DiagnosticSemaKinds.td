@@ -449,6 +449,16 @@ def err_anyx86_interrupt_attribute : Error<
   "a pointer as the first parameter|a %2 type as the second parameter}1">;
 def err_ia16_interrupt_context : Error<
   "saved interrupt registers are only available in an IA16 interrupt handler">;
+def err_ia16_saveregs_requires_far : Error<
+  "ia16_saveregs requires ia16_far on an IA16 function">;
+def err_ia16_loadds_requires_handler : Error<
+  "ia16_loadds requires an IA16 interrupt handler or saved-register far callback">;
+def err_ia16_far_callback_signature : Error<
+  "IA16 far callback requires a void return type and no parameters or variadic arguments">;
+def err_ia16_far_callback_method : Error<
+  "IA16 far callback cannot be a C++ instance method">;
+def err_ia16_far_address_space : Error<
+  "ia16_far cannot be combined with a non-far IA16 function address space">;
 def err_ia16_interrupt_signature : Error<
   "IA16 interrupt handler requires a void return and one SS-qualified pointer "
   "to a complete six-byte interrupt frame, without variadic arguments">;
@@ -456,8 +466,38 @@ def err_ia16_context_transfer_model : Error<
   "IA16 context transfer currently requires the tiny or small memory model">;
 def err_ia16_context_transfer_cpu : Error<
   "IA16 context transfer currently requires an 8086 target">;
+def err_ia16_raw_entry_model : Error<
+  "IA16 raw entry currently requires the tiny or small memory model">;
+def err_ia16_raw_entry_cpu : Error<
+  "IA16 raw entry currently requires an 8086 target">;
+def err_ia16_raw_entry_signature : Error<
+  "IA16 raw entry requires a void, noreturn function with one complete 28-byte snapshot parameter and no variadic arguments">;
+def err_ia16_raw_entry_linker_symbol : Error<
+  "IA16 raw entry %0 operand must name an external linker declaration">;
+def err_ia16_raw_entry_linker_width : Error<
+  "IA16 raw entry %0 linker declaration must describe an 8-bit object or a 16-bit word address">;
+def err_ia16_raw_entry_stack_alignment : Error<
+  "IA16 raw entry stack-end linker declaration must be two-byte aligned">;
+def err_ia16_raw_entry_segment : Error<
+  "IA16 raw entry %0 segment operand must be a CS/zero constant or an external linker declaration">;
+def err_ia16_raw_entry_policy : Error<
+  "IA16 raw entry %0 policy must be an integer constant in the range 0..1">;
+def err_ia16_raw_entry_snapshot_scratch : Error<
+  "IA16 raw entry snapshot scratch must be an external, two-byte-aligned declaration of at least 28 bytes in the declared data segment">;
+def err_ia16_raw_entry_missing_snapshot_scratch : Error<
+  "IA16 raw entry requires a snapshot scratch declaration when snapshot capture is enabled">;
+def err_ia16_raw_entry_snapshot_required : Error<
+  "IA16 raw entry snapshot policy must enable incoming-state capture">;
+def err_ia16_raw_entry_return : Error<
+  "IA16 raw entry function cannot contain a return statement">;
+def err_ia16_raw_entry_called : Error<
+  "IA16 raw entry function cannot be called as an ordinary C function">;
+def err_ia16_raw_entry_calling_convention : Error<
+  "IA16 raw entry function cannot use an ordinary calling convention">;
 def err_anyx86_interrupt_called : Error<
   "interrupt service routine cannot be called directly">;
+def err_ia16_far_callback_called : Error<
+  "IA16 far saved-register callback may only be entered by a foreign far CALL">;
 def warn_anyx86_excessive_regsave : Warning<
   "%select{interrupt service routine|function with attribute"
   " 'no_caller_saved_registers'}0 should only call a function"

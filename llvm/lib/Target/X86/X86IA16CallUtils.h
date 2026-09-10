@@ -38,12 +38,35 @@ inline bool isIA16FarCodeAddressSpace(unsigned AddressSpace,
 /// independent of the argument-placement and cleanup convention so far cdecl,
 /// Pascal, stdcall, and Watcom functions retain their own ABI rules.
 inline bool isIA16FarFunction(const Function &F) {
-  if (F.getCallingConv() == CallingConv::X86_Far16)
+  if (F.getCallingConv() == CallingConv::X86_Far16 ||
+      F.getCallingConv() == CallingConv::X86_IA16_FarCallback)
     return true;
 
   const Module *M = F.getParent();
   return M && isIA16FarCodeAddressSpace(F.getAddressSpace(),
                                         M->getDataLayout());
+}
+
+/// Return whether \p F is a compiler-managed far callback whose incoming
+/// general-purpose and segment registers are restored from the editable
+/// callback frame. The marker is deliberately gated by the far-function test:
+/// malformed IR must not make a near function use the callback entry ABI.
+inline bool isIA16FarCallback(const Function &F) {
+  // The calling convention is the type-level identity. Keep accepting the
+  // marker for hand-written IR produced before CC132 existed, but still gate
+  // that compatibility path by the far-code address space.
+  return F.getCallingConv() == CallingConv::X86_IA16_FarCallback ||
+         (F.hasFnAttribute("ia16-far-callback") && isIA16FarFunction(F));
+}
+
+/// Return whether the IA-16 function owns the all-register save area.
+///
+/// A callback's body owns an editable image of every incoming IA-16 register.
+/// Keep this entry save list separate from the callback CC's no-register
+/// call-preserved mask because the entry is reached by a foreign FAR CALL
+/// rather than an ordinary compiler-generated call.
+inline bool isIA16SavedRegisterFunction(const Function &F) {
+  return F.getCallingConv() == CallingConv::X86_INTR || isIA16FarCallback(F);
 }
 
 /// Return whether \p CB must use CALL FAR.
@@ -53,7 +76,8 @@ inline bool isIA16FarFunction(const Function &F) {
 /// whose only reliable distance information is the function-pointer address
 /// space.
 inline bool isIA16FarCall(const CallBase &CB) {
-  if (CB.getCallingConv() == CallingConv::X86_Far16)
+  if (CB.getCallingConv() == CallingConv::X86_Far16 ||
+      CB.getCallingConv() == CallingConv::X86_IA16_FarCallback)
     return true;
 
   const Function *Caller = CB.getFunction();
