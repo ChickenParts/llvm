@@ -31,15 +31,104 @@ applications must not derive offsets from incidental assembly. Edited values
 are restored on exit. SS and SP are preserved, not exposed for modification.
 
 The compiler clears DF for C execution. IRET restores the interrupted FLAGS,
-including IF and DF unless the handler changes the frame. The handler uses the
+including IF and DF unless the handler changes the frame. By default, the handler uses the
 interrupted stack, so callers must provide enough stack space for the C body,
-its helpers and firmware. No stack-switch service is implied.
+its helpers and firmware. The optional private-stack contract below moves C
+execution to a linker-provided resident stack.
 
 Without `ia16_loadds`, the handler inherits DS. The explicit attribute on an
 interrupt handler saves incoming DS and establishes DS=CS for a shared code/data
 segment. Use it only when the linked program satisfies that layout. It does not
 make arbitrary small-model data segments equal to CS. SS-qualified pointers
 remain SS-relative, even when held in BX, SI or DI.
+
+## Private-stack interrupt handlers
+
+For an 8086 tiny- or small-model resident handler, declare three distinct,
+external linker symbols and add `ia16_private_stack` to the interrupt function:
+
+```c
+extern unsigned char irq_stack_bottom[] __attribute__((aligned(2)));
+extern unsigned char irq_stack_top[] __attribute__((aligned(2)));
+extern unsigned char irq_scratch[12] __attribute__((aligned(2)));
+
+[[gnu::interrupt, clang::ia16_loadds,
+  clang::ia16_private_stack(irq_stack_bottom, irq_stack_top, irq_scratch)]]
+void disk_interrupt(ia16_interrupt_frame_ptr_t frame) {
+  ia16_saved_registers_ptr_t regs = ia16_interrupt_registers();
+  regs->ax = 0;
+  frame->flags &= (unsigned short)~1u;
+}
+```
+
+The declarations do not allocate storage. The linker must place the stack and
+scratch in the handler's CS segment. Stack bounds must name byte or word
+objects with at least two-byte alignment; scratch must be writable, complete,
+at least 12 bytes, and similarly aligned. Definitions, pointer expressions,
+casts, and overlapping or out-of-segment storage do not satisfy this contract.
+Clang checks declaration shape and alignment; placement and range sizes remain
+the linker's responsibility. All redeclarations must inherit or repeat the
+same three symbols.
+
+The stack grows downward from the even, one-past `irq_stack_top` offset.
+Reserve space for the 24-byte hardware/saved-register frame, frame-copy
+temporaries, locals, maximum call depth, and any supported NMI handler. Place
+guards outside the usable range. Scratch is separate from this stack and from
+the interrupted frame. Its 12 bytes hold old SS, old hardware-frame SP, saved
+AX, tail target offset, tail target segment, and live entry FLAGS, respectively.
+The scratch and stack support one active private invocation.
+
+Before ordinary prologue pushes, the compiler saves incoming state using CS
+accesses, disables maskable interrupts, and switches to SS=CS and
+SP=`irq_stack_top-6`. Every stack switch uses adjacent `MOV SS` and `MOV SP`
+instructions. It then constructs the standard nine-word register save area
+and copies the incoming IP/CS/FLAGS to the private hardware frame. The existing
+AS2 pointers refer to these private copies while C runs. DF is clear for C;
+`ia16_loadds` independently selects DS=CS for resident near data.
+
+A normal return copies all edited register and hardware-frame words back to
+the interrupted stack, restores its SS:SP, pops the nine saved registers, and
+executes IRET. The interrupted stack therefore still requires 18 writable
+bytes immediately below its six-byte incoming hardware frame, with 16-bit
+offset wrap. It must not alias the private stack or scratch. The compiler uses
+explicit word copies with wrapped offsets rather than a string copy.
+
+Dynamic stack allocation, realignment, unwinding, exceptions, coroutines,
+returns-twice control flow, and naked/raw entry are unsupported. The handler
+must not enable interrupts or recursively enter a handler sharing its scratch.
+Direct interrupt-enable builtins are diagnosed; called code and arbitrary
+inline assembly must also honor this requirement.
+
+### Terminal transfer to a saved vector
+
+`__ia16_iret_tailchain(packed_address)` is valid only in a private-stack
+interrupt handler. The packed 32-bit value contains offset in the low word
+and segment in the high word; its expression is evaluated once. The operation
+never returns. It restores the edited register image and the original SS:SP,
+then jumps far to the saved vector with the original hardware frame in place.
+The old handler returns directly to the interrupted caller with IRET.
+
+The target sees the live incoming FLAGS, including arithmetic flags and DF,
+with IF and TF cleared.
+The hardware-frame FLAGS remain separately editable for the eventual IRET.
+The target must be a valid saved vector and preserve SS:SP until its IRET.
+`ia16_intrchain` below instead makes a returning call with a separate synthetic
+frame; use it when C execution must resume after the old handler.
+
+### NMI and validation limits
+
+CLI does not mask NMI. The adjacent SS/SP sequence requires the target's
+segment-load interrupt shadow to protect the transition. An ordinary NMI
+handler needs its own entry path, must preserve the private scratch, and needs
+reserved headroom on whichever stack it interrupts. Nested private handlers
+sharing scratch and private-stack NMI handlers are unsupported. Platforms or
+CPU revisions without the required transition protection need a separate
+platform workaround before using this interface.
+
+Code-generation tests check the adjacent switches and compiler frame layout.
+Runtime results must separately identify tested emulator profiles, wrapped
+stack offsets, register/frame edits, guard integrity, and tail-vector state.
+A boot test alone does not prove instruction-boundary NMI behavior.
 
 ## Mutable far callbacks
 
