@@ -6198,6 +6198,15 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     bool UseMULXHi = UseMULX && SDValue(Node, 0).use_empty();
     switch (NVT.SimpleTy) {
     default: llvm_unreachable("Unsupported VT!");
+    case MVT::i8:
+      // Byte multiply produces the full product in AX, with its two halves
+      // in AL and AH. Constant division can form this node on IA16.
+      UseMULX = UseMULXHi = false;
+      Opc = IsSigned ? X86::IMUL8r : X86::MUL8r;
+      MOpc = IsSigned ? X86::IMUL8m : X86::MUL8m;
+      LoReg = X86::AL;
+      HiReg = X86::AH;
+      break;
     case MVT::i16:
       // 8086 has MUL r/m16 / IMUL r/m16 producing DX:AX.
       // BMI2 (MULX) has no 16-bit form, so UseMULX/UseMULXHi are irrelevant
@@ -6293,6 +6302,18 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
         SDNode *CNode = CurDAG->getMachineNode(Opc, dl, VTs, Ops);
         InGlue = SDValue(CNode, 0);
       }
+    }
+
+    // Outside IA16, copy AH through a non-REX instruction before exposing
+    // the byte result to the register allocator, as for byte division.
+    if (!Subtarget->isIA16() && HiReg == X86::AH &&
+        !SDValue(Node, 1).use_empty()) {
+      SDNode *Copy = CurDAG->getMachineNode(
+          X86::MOVZX32rr8_NOREX, dl, MVT::i32, MVT::Glue,
+          CurDAG->getRegister(X86::AH, MVT::i8), InGlue);
+      InGlue = SDValue(Copy, 1);
+      ResHi = CurDAG->getTargetExtractSubreg(X86::sub_8bit, dl, MVT::i8,
+                                            SDValue(Copy, 0));
     }
 
     // Copy the low half of the result, if it is needed.
