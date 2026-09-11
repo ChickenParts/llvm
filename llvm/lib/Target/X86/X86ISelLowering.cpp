@@ -12,6 +12,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "X86ISelLowering.h"
+#include "MCTargetDesc/X86IA16CPUFloor.h"
 #include "MCTargetDesc/X86ShuffleDecode.h"
 #include "X86.h"
 #include "X86FrameLowering.h"
@@ -168,7 +169,14 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
       addBypassSlowDiv(64, 32);
   }
 
-  if (Subtarget.canUseCMPXCHG16B())
+  if (Subtarget.isIA16()) {
+    // Match the frontend's complete lock-free operation set. Earlier CPUs
+    // have XCHG but not XADD/CMPXCHG; route their atomics through the runtime.
+    // Even on a Pentium, ordinary IA-16 integers wider than a word are split
+    // across registers and must use the atomic library ABI.
+    setMaxAtomicSizeInBitsSupported(
+        isX86IA16CPUFloorAvailable(X86IA16CPUFloor::I80486, Subtarget) ? 16 : 0);
+  } else if (Subtarget.canUseCMPXCHG16B())
     setMaxAtomicSizeInBitsSupported(128);
   else if (Subtarget.canUseCMPXCHG8B())
     setMaxAtomicSizeInBitsSupported(64);

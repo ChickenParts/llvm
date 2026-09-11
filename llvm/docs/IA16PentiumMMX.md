@@ -115,7 +115,12 @@ Processors before 80486 do not claim always-lock-free byte or word C atomics,
 because the complete operation set requires `XADD` and `CMPXCHG`. From 80486
 through Pentium MMX, aligned 8- and 16-bit atomics are advertised as lock-free.
 Ordinary 32- and 64-bit atomics remain library-backed because IA-16 keeps
-ordinary `i32` and `i64` split across 16-bit registers.
+ordinary `i32` and `i64` split across 16-bit registers. The backend now follows
+this same width contract: unsupported operations expand to `__atomic_*`
+libcalls (or loops around compare-exchange libcalls), with 16-bit C `int`
+memory-order arguments. Programs using these calls need a platform atomic
+runtime; the compiler builtins archive does not supply a generic libatomic.
+Segmented atomic accesses remain diagnosed as unsupported.
 
 `__ia16_cmpxchg8b` is an explicit Pentium operation, not a declaration that
 ordinary 64-bit C atomics are lock-free. It bridges the architectural
