@@ -78,6 +78,26 @@ class AcceptanceHarnessTests(unittest.TestCase):
 
             self.assertEqual(HARNESS.discover_ia16_tests(root), [str(good)])
 
+    def test_discovery_ignores_scan_parent_name(self) -> None:
+        # Strict acceptance reports commonly use a parent such as
+        # /tmp/ia16-release-<head>.  The parent name must not make unrelated
+        # RUN files look like IA-16 tests.
+        with tempfile.TemporaryDirectory(prefix="ia16-release-") as directory:
+            root = Path(directory)
+            unrelated = root / "MC" / "x86.s"
+            unrelated.parent.mkdir(parents=True)
+            unrelated.write_text("# RUN: llvm-mc %s\n# x86 only\n", encoding="utf-8")
+
+            self.assertEqual(HARNESS.discover_ia16_tests(root), [])
+
+    def test_discovery_ignores_inputs_parent_name(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Inputs" / "checkout"
+            root.mkdir(parents=True)
+            test = root / "ia16-test.ll"
+            test.write_text("; RUN: llc %s\n", encoding="utf-8")
+            self.assertEqual(HARNESS.discover_ia16_tests(root), [str(test)])
+
     def test_streaming_sha256(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "payload.bin"
