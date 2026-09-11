@@ -55,9 +55,7 @@ define i16 @classify(i8 noundef zeroext %0) {
 ; CHECK: movb $2, %cl
 ; CHECK-NEXT: shlw %cl, %ax
 ; CHECK-NEXT: cmpw $77, %dx
-; CHECK-NEXT: movw $0, %cx
-; CHECK-NEXT: je [[END:.LBB[0-9_]+]]
-; CHECK: movw %ax, %cx
+; CHECK-NEXT: jne [[END:.LBB[0-9_]+]]
+; CHECK: xorw %ax, %ax
 ; CHECK-NEXT: [[END]]:
-; CHECK-NEXT: movw %cx, %ax
 ; CHECK: retw

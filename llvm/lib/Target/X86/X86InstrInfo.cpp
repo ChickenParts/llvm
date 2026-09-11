@@ -6455,6 +6455,20 @@ bool X86InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   bool HasAVX = Subtarget.hasAVX();
   MachineInstrBuilder MIB(*MI.getParent()->getParent(), MI);
   switch (MI.getOpcode()) {
+  case X86::MOV16r0: {
+    if (MI.registerDefIsDead(X86::EFLAGS, &getRegisterInfo()))
+      return Expand2AddrUndef(MIB, get(X86::XOR16rr));
+
+    // The selected zero idiom models a possible EFLAGS clobber so that this
+    // expansion can inspect liveness. Keep the original flags when they are
+    // live by replacing the pseudo with the immediate move.
+    MI.setDesc(get(X86::MOV16ri));
+    int EFLAGSOp = MI.findRegisterDefOperandIdx(X86::EFLAGS, nullptr);
+    assert(EFLAGSOp >= 0 && "MOV16r0 must define EFLAGS");
+    MI.removeOperand(EFLAGSOp);
+    MIB.addImm(0);
+    return true;
+  }
   case X86::MOV32r0:
     return Expand2AddrUndef(MIB, get(X86::XOR32rr));
   case X86::MOV32r1:

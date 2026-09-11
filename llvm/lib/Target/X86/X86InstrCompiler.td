@@ -333,9 +333,15 @@ def : Pat<(i16 0), (EXTRACT_SUBREG (MOV32r0), sub_16bit)>,
       Requires<[Not16BitMode]>;
 def : Pat<(i64 0), (SUBREG_TO_REG (MOV32r0), sub_32bit)>;
 }
-// In 16-bit mode, use movw $0 instead of 32-bit xor for zeroing.
+// In 16-bit mode, defer zero materialization until after register allocation.
+// The post-RA expansion uses xorw when EFLAGS is dead and movw otherwise.
+let Defs = [EFLAGS], isPseudo = 1, AddedComplexity = 10 in
+def MOV16r0 : I<0, Pseudo, (outs GR16:$dst), (ins), "",
+                 [(set GR16:$dst, 0)]>, Sched<[WriteZero]>,
+                 Requires<[In16BitMode]>;
+
+// A byte zero has no shorter flag-clobbering form on 8086.
 let AddedComplexity = 10 in {
-def : Pat<(i16 0), (MOV16ri 0)>, Requires<[In16BitMode]>;
 def : Pat<(i8 0), (MOV8ri 0)>, Requires<[In16BitMode]>;
 }
 

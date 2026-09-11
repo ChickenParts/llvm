@@ -260,6 +260,13 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   }
 
   if (!Subtarget.useSoftFloat()) {
+    // A plain IA-16 target does not imply an x87.  Keep these conversions in
+    // the generic libcall expansion when no x87 register class is available;
+    // otherwise custom lowering creates an FP_TO_INT_IN_MEM node whose FP
+    // operand type legalization cannot handle.
+    LegalizeAction FPToIntAction =
+        Subtarget.isIA16() && !UseX87 ? Expand : Custom;
+
     // Promote all UINT_TO_FP to larger SINT_TO_FP's, as X86 doesn't have this
     // operation.
     setOperationAction(ISD::UINT_TO_FP, MVT::i8, Promote);
@@ -300,14 +307,14 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     setOperationAction(ISD::FP_TO_SINT,        MVT::i8,  Promote);
     // FIXME: This doesn't generate invalid exception when it should. PR44019.
     setOperationAction(ISD::STRICT_FP_TO_SINT, MVT::i8,  Promote);
-    setOperationAction(ISD::FP_TO_SINT,        MVT::i16, Custom);
-    setOperationAction(ISD::STRICT_FP_TO_SINT, MVT::i16, Custom);
-    setOperationAction(ISD::FP_TO_SINT,        MVT::i32, Custom);
-    setOperationAction(ISD::STRICT_FP_TO_SINT, MVT::i32, Custom);
+    setOperationAction(ISD::FP_TO_SINT,        MVT::i16, FPToIntAction);
+    setOperationAction(ISD::STRICT_FP_TO_SINT, MVT::i16, FPToIntAction);
+    setOperationAction(ISD::FP_TO_SINT,        MVT::i32, FPToIntAction);
+    setOperationAction(ISD::STRICT_FP_TO_SINT, MVT::i32, FPToIntAction);
     // In 32-bit mode these are custom lowered.  In 64-bit mode F32 and F64
     // are Legal, f80 is custom lowered.
-    setOperationAction(ISD::FP_TO_SINT,        MVT::i64, Custom);
-    setOperationAction(ISD::STRICT_FP_TO_SINT, MVT::i64, Custom);
+    setOperationAction(ISD::FP_TO_SINT,        MVT::i64, FPToIntAction);
+    setOperationAction(ISD::STRICT_FP_TO_SINT, MVT::i64, FPToIntAction);
 
     // Handle FP_TO_UINT by promoting the destination to a larger signed
     // conversion.
@@ -315,14 +322,14 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     // FIXME: This doesn't generate invalid exception when it should. PR44019.
     setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i8,  Promote);
     setOperationAction(ISD::FP_TO_UINT, MVT::i16,
-                       Subtarget.isIA16() ? Custom : Promote);
+                       Subtarget.isIA16() ? FPToIntAction : Promote);
     // FIXME: This doesn't generate invalid exception when it should. PR44019.
     setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i16,
-                       Subtarget.isIA16() ? Custom : Promote);
-    setOperationAction(ISD::FP_TO_UINT,        MVT::i32, Custom);
-    setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i32, Custom);
-    setOperationAction(ISD::FP_TO_UINT,        MVT::i64, Custom);
-    setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i64, Custom);
+                       Subtarget.isIA16() ? FPToIntAction : Promote);
+    setOperationAction(ISD::FP_TO_UINT,        MVT::i32, FPToIntAction);
+    setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i32, FPToIntAction);
+    setOperationAction(ISD::FP_TO_UINT,        MVT::i64, FPToIntAction);
+    setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i64, FPToIntAction);
 
     setOperationAction(ISD::LRINT,             MVT::f32, Custom);
     setOperationAction(ISD::LRINT,             MVT::f64, Custom);
@@ -480,6 +487,26 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     setOperationAction(ISD::CTPOP          , MVT::i16  , Custom);
     setOperationAction(ISD::CTPOP          , MVT::i32  , Custom);
     setOperationAction(ISD::CTPOP          , MVT::i64  , Custom);
+  }
+
+  if (Subtarget.isIA16()) {
+    // IA-16 has no legal i32 register type, even on a 386-class CPU. Let
+    // integer legalization split wide counts instead of entering the x86-64
+    // custom result lowering. Byte counts also need a word-sized expansion,
+    // rather than the generic x86 promotion to i32.
+    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32, MVT::i64})
+      for (unsigned Op : {ISD::CTLZ, ISD::CTLZ_ZERO_POISON, ISD::CTTZ,
+                          ISD::CTTZ_ZERO_POISON, ISD::CTPOP})
+        setOperationAction(Op, VT, Expand);
+
+    // BSR/BSF are available only from the 386 onward. Keep their native word
+    // lowering on those CPUs, including the defined-zero result handling.
+    if (Subtarget.hasISA386()) {
+      setOperationAction(ISD::CTLZ, MVT::i16, Custom);
+      setOperationAction(ISD::CTLZ_ZERO_POISON, MVT::i16, Custom);
+      setOperationAction(ISD::CTTZ, MVT::i16, Custom);
+      setOperationAction(ISD::CTTZ_ZERO_POISON, MVT::i16, Legal);
+    }
   }
 
   if (Subtarget.hasBMI2()) {
