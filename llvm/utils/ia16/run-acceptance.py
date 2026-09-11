@@ -176,7 +176,8 @@ def discover_ia16_tests(*roots: Path) -> list[str]:
         for path in base.rglob("*"):
             if not path.is_file() or path.suffix not in IA16_TEST_SUFFIXES:
                 continue
-            if any(part.lower() == "inputs" for part in path.parts):
+            relative_path = path.relative_to(base)
+            if any(part.lower() == "inputs" for part in relative_path.parts):
                 continue
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
@@ -184,7 +185,11 @@ def discover_ia16_tests(*roots: Path) -> list[str]:
                 continue
             if "RUN:" not in text:
                 continue
-            if "ia16" in str(path).lower() or "ia16" in text.lower():
+            # A report's temporary parent may itself contain "ia16" (for
+            # example /tmp/ia16-release-...); only the path below the scan
+            # root identifies the test.  Otherwise an unrelated x86 fixture
+            # is discovered whenever the harness runs from that report.
+            if "ia16" in str(relative_path).lower() or "ia16" in text.lower():
                 found.append(str(path))
     return sorted(set(found))
 
