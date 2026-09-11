@@ -3331,7 +3331,7 @@ bool X86::isOffsetSuitableForCodeModel(int64_t Offset, CodeModel::Model CM,
   return Offset < 16 * 1024 * 1024;
 }
 
-/// Return true if the condition is an signed comparison operation.
+/// Return true if the condition requires sign-extending integer operands.
 static bool isX86CCSigned(X86::CondCode X86CC) {
   switch (X86CC) {
   default:
@@ -3343,10 +3343,14 @@ static bool isX86CCSigned(X86::CondCode X86CC) {
   case X86::COND_BE:
   case X86::COND_AE:
     return false;
+  // Signed relations and sign-bit tests require preserving the operand sign
+  // when the comparison is widened.
   case X86::COND_G:
   case X86::COND_GE:
   case X86::COND_L:
   case X86::COND_LE:
+  case X86::COND_S:
+  case X86::COND_NS:
     return true;
   }
 }
