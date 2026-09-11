@@ -3418,6 +3418,11 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     Value *Off = Builder.CreateZExt(Ops[1], Int32Ty);
     return Builder.CreateOr(Builder.CreateShl(Seg, 16), Off);
   }
+  case X86::BI__builtin_ia16_selector:
+    // Clang has no IA-16 protected-mode lowering yet.  In real mode GCC's
+    // builtin is an identity that marks the value as safe for a segment
+    // register; the fixed Rds constraint consumes the resulting i16.
+    return Ops[0];
   case X86::BI__builtin_ia16_segment:
     // ptr >> 16
     return Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty);
