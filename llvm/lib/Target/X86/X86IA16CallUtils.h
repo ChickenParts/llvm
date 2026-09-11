@@ -69,6 +69,15 @@ inline bool isIA16SavedRegisterFunction(const Function &F) {
   return F.getCallingConv() == CallingConv::X86_INTR || isIA16FarCallback(F);
 }
 
+/// Return whether F is an IA-16 interrupt whose entry owns a private
+/// resident stack.  Keep this marker separate from the ordinary interrupt
+/// calling convention: the public register/frame ABI is still X86_INTR, while
+/// only the frame lowering changes the stack used by the body.
+inline bool isIA16PrivateStackInterrupt(const Function &F) {
+  return F.getCallingConv() == CallingConv::X86_INTR &&
+         F.hasFnAttribute("ia16-private-stack");
+}
+
 /// Return whether \p CB must use CALL FAR.
 ///
 /// The called operand, rather than the caller's ABI or the argument calling

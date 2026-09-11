@@ -1384,6 +1384,55 @@ def IA16_CONTEXT_TRANSFER_DIRECT : PseudoI<(outs),
     Requires<[IsIA16Target]>;
 }
 
+// A private-stack IA-16 interrupt keeps the ordinary X86_INTR calling
+// convention and saved-register layout, but changes the stack pair around the
+// compiler-owned prologue/epilogue.  The three linker symbols are carried as
+// variable operands so the late expansion can retain their GlobalValue and
+// addend information for CS-relative accesses.
+let isPseudo = 1, isCodeGenOnly = 1, isBarrier = 1, hasSideEffects = 1,
+    mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [AX, ESP, SS, EFLAGS],
+    Uses = [AX, ESP, SS, CS, EFLAGS] in {
+def IA16_PRIVATE_INTR_ENTRY : PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target]>;
+}
+
+// The ordinary X86_INTR prologue has established BP and saved all incoming
+// registers before this operation.  It materializes the three-word hardware
+// frame from the old stack while preserving the temporary DS/ES/AX/SI values.
+let isPseudo = 1, isCodeGenOnly = 1, isBarrier = 1, hasSideEffects = 1,
+    mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Uses = [AX, SI, BP, ESP, SS, CS, DS, ES] in {
+def IA16_PRIVATE_INTR_FRAME_COPY : PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target]>;
+}
+
+let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isReturn = 1,
+    isBarrier = 1, hasCtrlDep = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [AX, BX, CX, DX, SI, DI, BP, ESP, SS, DS, ES, CS, EFLAGS, DF],
+    Uses = [BP, ESP, SS, CS] in {
+def IA16_PRIVATE_INTR_EXIT : PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target]>;
+}
+
+// The packed 16:16 vector is copied into AX:DX before this terminator is
+// reached.  The late expansion stages those words in the private scratch
+// record, performs the same full frame copy and SS:SP transition as the
+// ordinary private IRET, restores the saved registers, and then FARJMP16m's
+// through the staged vector.
+let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isReturn = 1,
+    isBarrier = 1, hasCtrlDep = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1,
+    hasNoSchedulingInfo = 1,
+    Defs = [AX, BX, CX, DX, SI, DI, BP, ESP, SS, DS, ES, CS, EFLAGS, DF],
+    Uses = [AX, DX, BP, ESP, SS, CS] in {
+def IA16_PRIVATE_INTR_TAILCHAIN : PseudoI<(outs), (ins GR16:$offset,
+                                                    GR16:$segment,
+                                                    variable_ops), []>,
+    Requires<[IsIA16Target]>;
+}
+
 // In 16-bit mode with 386+, use MOVZX16rr8/rm8 for zero-extending i8 to i16
 // instead of MOVZX32rr8 which produces a 32-bit instruction.
 def : Pat<(i16 (zext GR8:$src)),
