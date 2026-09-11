@@ -1,6 +1,7 @@
 // REQUIRES: x86-registered-target
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=tiny -std=gnu23 -O0 -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -O0 -S %s -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -S %s -o - | FileCheck %s --check-prefix=ASM
 
 #include <ia16intrin.h>
@@ -30,7 +31,13 @@ void dynamic(ia16_context_t context) { ia16_context_transfer(context); }
 // IR-NOT: @llvm.x86.ia16.context.transfer.direct
 // IR: unreachable
 
+// A complete context transfer must consume the current frame before restoring
+// destination registers. An ordinary callee-save epilogue would clobber BX.
+// The transfer's own POP BX follows the SS:SP switch, outside these windows.
 // ASM-LABEL: direct:
+// ASM: leaw{{.*}}%bx
+// ASM-NOT: popw %bx
+// ASM: movw %bx, %si
 // ASM: movw{{.*}}%ss
 // ASM: movw{{.*}}%es
 // ASM: cli
@@ -39,6 +46,9 @@ void dynamic(ia16_context_t context) { ia16_context_transfer(context); }
 // ASM: popfw
 // ASM: ljmpw
 // ASM-LABEL: dynamic:
+// ASM: leaw{{.*}}%bx
+// ASM-NOT: popw %bx
+// ASM: movw %bx, %si
 // ASM: cli
 // ASM-NEXT: movw %dx, %ss
 // ASM-NEXT: movw %bx, %sp

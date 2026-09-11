@@ -1367,7 +1367,9 @@ def FAR_STORE8 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR8:$val),
 // allocation sees one opaque operation with every architectural register
 // clobbered, while X86ExpandPseudo emits the source snapshot loads and all
 // stores before the adjacent SS:SP update. No spill may be introduced after
-// that update.
+// that update. These transfers abandon the current frame; marking them as
+// returns would let PEI restore callee-saved registers over the context pointer
+// before this pseudo consumes it.
 let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
     hasSideEffects = 1, mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
     Defs = [AX, BX, CX, DX, SI, DI, BP, ESP, SS, DS, ES, CS, EFLAGS, DF],
