@@ -17,6 +17,7 @@
 #include "X86IA16CallUtils.h"
 #include "X86InstrInfo.h"
 #include "X86MachineFunctionInfo.h"
+#include "MCTargetDesc/X86BaseInfo.h"
 #include "X86Subtarget.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -28,6 +29,7 @@
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
 using namespace llvm;
 
@@ -491,6 +493,247 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
         MBB.getParent()->getTarget().getCodeModel() != CodeModel::Kernel)
       RetOp = X86::UIRET;
     BuildMI(MBB, MBBI, DL, TII->get(RetOp));
+    MBB.erase(MBBI);
+    return true;
+  }
+  case X86::IA16_PRIVATE_INTR_ENTRY:
+  case X86::IA16_PRIVATE_INTR_FRAME_COPY:
+  case X86::IA16_PRIVATE_INTR_EXIT:
+  case X86::IA16_PRIVATE_INTR_TAILCHAIN: {
+    // The operands are the validated linker declarations in the order
+    // bottom, top, scratch, except the terminal tailchain, which prefixes
+    // the two already-materialized target words. Keep them as GlobalValues
+    // until expansion so each CS-relative field can carry an ordinary
+    // near-symbol addend.
+    const bool IsTailchain = Opcode == X86::IA16_PRIVATE_INTR_TAILCHAIN;
+    const unsigned SymbolBase = IsTailchain ? 2 : 0;
+    const unsigned RequiredOperands = IsTailchain ? 5 : 3;
+    if (MBBI->getNumExplicitOperands() < RequiredOperands)
+      report_fatal_error(
+          "malformed IA16 private interrupt pseudo: missing linker symbols");
+    if (IsTailchain &&
+        (!MBBI->getOperand(0).isReg() || !MBBI->getOperand(1).isReg() ||
+         !MBBI->getOperand(0).getReg().isValid() ||
+         !MBBI->getOperand(1).getReg().isValid()))
+      report_fatal_error(
+          "malformed IA16 private tailchain pseudo: target words are not "
+          "registers");
+    const MachineOperand &StackBottom = MBBI->getOperand(SymbolBase);
+    const MachineOperand &StackTop = MBBI->getOperand(SymbolBase + 1);
+    const MachineOperand &Scratch = MBBI->getOperand(SymbolBase + 2);
+    for (const MachineOperand *Symbol : {&StackBottom, &StackTop, &Scratch})
+      if (!Symbol->isGlobal() && !Symbol->isSymbol())
+        report_fatal_error(
+            "malformed IA16 private interrupt pseudo: linker operand is not "
+            "a symbol");
+    MachineFunction &MF = *MBB.getParent();
+
+    auto AddLinkerOperand = [&](MachineInstrBuilder &MIB,
+                                const MachineOperand &Symbol,
+                                int64_t Addend) {
+      if (Symbol.isGlobal()) {
+        MIB.addGlobalAddress(Symbol.getGlobal(), Symbol.getOffset() + Addend,
+                             X86II::MO_NO_FLAG);
+        return;
+      }
+      if (!Symbol.isSymbol())
+        report_fatal_error(
+            "malformed IA16 private interrupt pseudo: linker operand is not "
+            "a symbol");
+      MIB.addExternalSymbol(Symbol.getSymbolName(), X86II::MO_NO_FLAG);
+      // MachineOperand::CreateES initializes offsets to zero, but the MC
+      // lowering accepts an offset on an external symbol as well.  This keeps
+      // top-6 valid when frontend IR carries only the validated symbol name.
+      if (Addend)
+        MIB->getOperand(MIB->getNumOperands() - 1).setOffset(Addend);
+    };
+
+    auto AddDirectAddress = [&](MachineInstrBuilder &MIB,
+                                const MachineOperand &Symbol, int64_t Addend,
+                                Register Segment) {
+      MIB.addReg(X86::NoRegister).addImm(1).addReg(X86::NoRegister);
+      AddLinkerOperand(MIB, Symbol, Addend);
+      MIB.addReg(Segment);
+    };
+
+    auto AddRegisterAddress = [&](MachineInstrBuilder &MIB, Register Base,
+                                  int64_t Addend, Register Segment) {
+      MIB.addReg(Base).addImm(1).addReg(X86::NoRegister);
+      MIB.addImm(Addend).addReg(Segment);
+    };
+
+    auto AddVolatileMemory = [&](MachineInstrBuilder &MIB, MachineMemOperand::Flags Flags,
+                                 unsigned Size = 2) {
+      MIB.addMemOperand(MF.getMachineMemOperand(
+          MachinePointerInfo(), Flags | MachineMemOperand::MOVolatile,
+          Size, Align(1)));
+    };
+
+    auto LoadDirectWord = [&](const MachineOperand &Symbol, int64_t Addend,
+                              Register Segment, Register Dst) {
+      MachineInstrBuilder Load =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst);
+      AddDirectAddress(Load, Symbol, Addend, Segment);
+      AddVolatileMemory(Load, MachineMemOperand::MOLoad);
+    };
+
+    auto StoreDirectWord = [&](const MachineOperand &Symbol, int64_t Addend,
+                               Register Segment, Register Src) {
+      MachineInstrBuilder Store =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr));
+      AddDirectAddress(Store, Symbol, Addend, Segment);
+      Store.addReg(Src);
+      AddVolatileMemory(Store, MachineMemOperand::MOStore);
+    };
+
+    auto LoadRegisterWord = [&](Register Base, int64_t Addend,
+                                Register Segment, Register Dst) {
+      MachineInstrBuilder Load =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst);
+      AddRegisterAddress(Load, Base, Addend, Segment);
+      AddVolatileMemory(Load, MachineMemOperand::MOLoad);
+    };
+
+    auto StoreRegisterWord = [&](Register Base, int64_t Addend,
+                                 Register Segment, Register Src) {
+      MachineInstrBuilder Store =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr));
+      AddRegisterAddress(Store, Base, Addend, Segment);
+      Store.addReg(Src);
+      AddVolatileMemory(Store, MachineMemOperand::MOStore);
+    };
+
+    if (Opcode == X86::IA16_PRIVATE_INTR_FRAME_COPY) {
+      // The ordinary X86_INTR prologue has already saved the incoming ES,
+      // AX, and SI values in the fixed BP frame.  Preserve the live segment
+      // values while ES temporarily names the interrupted stack, then
+      // restore every temporary before the first body instruction.
+      LoadDirectWord(Scratch, 0, X86::CS, X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHDS16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHES16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES)
+          .addReg(X86::AX);
+      LoadDirectWord(Scratch, 2, X86::CS, X86::SI);
+
+      // Use explicit 16-bit displacements for all three words.  The 8086
+      // effective-address addition then wraps each word independently at
+      // FFFF, including an odd or boundary-crossing incoming SP.
+      for (unsigned Offset = 0; Offset != 6; Offset += 2) {
+        LoadRegisterWord(X86::SI, Offset, X86::ES, X86::AX);
+        MachineInstrBuilder Store =
+            BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr));
+        AddRegisterAddress(Store, X86::BP, 2 + Offset, X86::SS);
+        Store.addReg(X86::AX);
+        AddVolatileMemory(Store, MachineMemOperand::MOStore);
+      }
+
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPES16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPDS16));
+      LoadRegisterWord(X86::BP, -12, X86::SS, X86::AX);
+      LoadRegisterWord(X86::BP, -4, X86::SS, X86::SI);
+      MBB.erase(MBBI);
+      return true;
+    }
+
+    if (Opcode == X86::IA16_PRIVATE_INTR_ENTRY) {
+      // Only AX is used as a temporary.  This keeps every incoming general
+      // register available for the ordinary X86_INTR save sequence that
+      // follows the pseudo.
+      StoreDirectWord(Scratch, 4, X86::CS, X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHF16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), X86::AX);
+      StoreDirectWord(Scratch, 10, X86::CS, X86::AX);
+      // Once the entry FLAGS have been captured, maskable interrupts must be
+      // disabled before any old-stack SP/SS values are read or the private
+      // pair is installed.  Keeping CLI here also makes the ordering visible
+      // in the expanded stream rather than relying on a later barrier.
+      BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::AX)
+          .addReg(X86::SP);
+      StoreDirectWord(Scratch, 2, X86::CS, X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::AX)
+          .addReg(X86::SS);
+      StoreDirectWord(Scratch, 0, X86::CS, X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::AX)
+          .addReg(X86::CS);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS)
+          .addReg(X86::AX);
+      // The MOV SS/MOV SP pair is intentionally adjacent.  The immediate
+      // addend is the six-byte synthetic hardware frame at stack top.
+      MachineInstrBuilder SetSP =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16ri), X86::SP);
+      AddLinkerOperand(SetSP, StackTop, -6);
+      LoadDirectWord(Scratch, 4, X86::CS, X86::AX);
+      MBB.erase(MBBI);
+      return true;
+    }
+
+    if (IsTailchain) {
+      // The lowering pins the packed words in AX and DX, but use the explicit
+      // operands here rather than assuming that implementation detail.  Both
+      // values are staged before AX/DX become frame-copy temporaries, so the
+      // expression represented by the intrinsic is consumed exactly once.
+      const Register TargetOffset = MBBI->getOperand(0).getReg();
+      const Register TargetSegment = MBBI->getOperand(1).getReg();
+      StoreDirectWord(Scratch, 6, X86::CS, TargetOffset);
+      StoreDirectWord(Scratch, 8, X86::CS, TargetSegment);
+    }
+
+    // The compiler's private frame has the established order
+    // ES, DS, AX, CX, DX, BX, SI, DI, BP, IP, CS, FLAGS at BP-16.
+    // Copy it to the documented old-stack save area before changing SS.
+    MachineInstrBuilder ScratchBase =
+        BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16ri), X86::DI);
+    AddLinkerOperand(ScratchBase, Scratch, 0);
+    LoadRegisterWord(X86::DI, 0, X86::CS, X86::DX);
+    LoadRegisterWord(X86::DI, 2, X86::CS, X86::BX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES)
+        .addReg(X86::DX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::DI)
+        .addReg(X86::BX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::DI)
+        .addReg(X86::DI)
+        .addImm(18);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::SI)
+        .addReg(X86::BP);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::SI)
+        .addReg(X86::SI)
+        .addImm(16);
+    for (unsigned Offset = 0; Offset != 24; Offset += 2) {
+      LoadRegisterWord(X86::SI, Offset, X86::SS, X86::AX);
+      StoreRegisterWord(X86::DI, Offset, X86::ES, X86::AX);
+    }
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    if (IsTailchain) {
+      // Reinstall the flags captured at hardware entry. The old target is a
+      // true interrupt tail destination, so it must observe the entry
+      // arithmetic flags and DF while IF and TF remain disabled during
+      // dispatch. The eventual IRET path instead consumes the edited flags
+      // copied from the synthetic hardware frame above.
+      LoadDirectWord(Scratch, 10, X86::CS, X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::AND16ri), X86::AX)
+          .addReg(X86::AX)
+          .addImm(0xfcff);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPF16));
+    }
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS)
+        .addReg(X86::DX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::SP)
+        .addReg(X86::DI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPES16));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPDS16));
+    for (Register Reg : {X86::AX, X86::CX, X86::DX, X86::BX, X86::SI,
+                         X86::DI, X86::BP})
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), Reg);
+    if (IsTailchain) {
+      MachineInstrBuilder Jump =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::FARJMP16m));
+      AddDirectAddress(Jump, Scratch, 6, X86::CS);
+      AddVolatileMemory(Jump, MachineMemOperand::MOLoad, /*Size=*/4);
+    } else {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::IRET16));
+    }
     MBB.erase(MBBI);
     return true;
   }

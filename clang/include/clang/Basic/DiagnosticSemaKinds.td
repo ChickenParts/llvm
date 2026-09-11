@@ -460,6 +460,28 @@ def err_ia16_context_transfer_model : Error<
   "IA16 context transfer currently requires the tiny or small memory model">;
 def err_ia16_context_transfer_cpu : Error<
   "IA16 context transfer currently requires an 8086 target">;
+def err_ia16_private_stack_model : Error<
+  "IA16 private stack currently requires the tiny or small memory model">;
+def err_ia16_private_stack_cpu : Error<
+  "IA16 private stack currently requires an 8086 target">;
+def err_ia16_private_stack_handler : Error<
+  "IA16 private stack requires an interrupt handler without naked, noreturn, returns_twice, or raw-entry attributes">;
+def err_ia16_private_stack_linker : Error<
+  "IA16 private stack operand must name an external linker declaration">;
+def err_ia16_private_stack_width : Error<
+  "IA16 private stack linker declaration must describe an 8-bit object or a 16-bit word address">;
+def err_ia16_private_stack_alignment : Error<
+  "IA16 private stack linker declaration must be two-byte aligned">;
+def err_ia16_private_stack_scratch : Error<
+  "IA16 private stack scratch must be a writable, two-byte-aligned object of at least 12 bytes">;
+def err_ia16_private_stack_distinct : Error<
+  "IA16 private stack requires three distinct linker declarations">;
+def err_ia16_private_stack_redecl : Error<
+  "IA16 private stack redeclaration has different linker operands">;
+def err_ia16_private_tailchain_context : Error<
+  "IA16 terminal tailchain requires an IA16 private-stack interrupt handler">;
+def err_ia16_private_stack_enable_interrupts : Error<
+  "IA16 private-stack interrupt handler cannot enable interrupts">;
 def err_ia16_raw_entry_model : Error<
   "IA16 raw entry currently requires the tiny or small memory model">;
 def err_ia16_raw_entry_cpu : Error<

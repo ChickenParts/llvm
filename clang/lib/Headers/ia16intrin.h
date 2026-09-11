@@ -187,6 +187,16 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define ia16_intrchain(address, regs)                                          \
   __builtin_ia16_intrchain((address), (regs))
 
+/* Terminal saved-vector chain, only in an IA16 private-stack interrupt.
+ * address is evaluated once and names a valid, non-null packed segment:offset.
+ * Restore edited registers and the original hardware-frame address, then JMP
+ * far to the old handler; it returns directly to the interrupted caller via
+ * IRET. Live FLAGS come from entry, with IF and TF disabled. The old
+ * handler must preserve SS:SP. This operation never resumes the C handler.
+ */
+#define __ia16_iret_tailchain(address) \
+  __builtin_ia16_iret_tailchain((address))
+
 /* vector must be an integer constant in [0, 255]. address is a packed
  * segment:offset, with the segment in the high 16 bits. */
 #define __ia16_intcall(__vector, __regs) \
