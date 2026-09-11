@@ -236,7 +236,12 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   for (auto Op : {ISD::ABDS, ISD::ABDU}) {
     setOperationAction(Op                  , MVT::i8   , Custom);
     setOperationAction(Op                  , MVT::i16  , Custom);
-    setOperationAction(Op                  , MVT::i32  , Custom);
+    // Native IA-16 has no legal i32 value type.  A Custom action for an
+    // illegal result reaches ReplaceNodeResults during integer type
+    // legalization, but X86 has no custom result lowering for ABD.  Let the
+    // generic splitter expand the operation into legal i16 parts instead.
+    setOperationAction(Op, MVT::i32,
+                       Subtarget.isIA16() ? Expand : Custom);
     if (Subtarget.is64Bit())
      setOperationAction(Op                 , MVT::i64  , Custom);
   }
