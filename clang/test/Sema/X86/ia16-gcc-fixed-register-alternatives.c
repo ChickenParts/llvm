@@ -9,3 +9,8 @@ void ia16_fixed_register_alternative(void) {
   register unsigned char value __asm__("al");
   __asm__ volatile("" : "=r,Rah"(value) : : "al"); // expected-error {{asm-specifier for input or output variable conflicts with asm clobber list}}
 }
+
+void ia16_fixed_register_alternative_first(void) {
+  register unsigned char value __asm__("al");
+  __asm__ volatile("" : "=Rah,r"(value) : : "ah");
+}
