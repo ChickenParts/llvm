@@ -44,11 +44,12 @@
 # RUN: ld.lld -T %tnobits.lds %t --oformat binary -o %tnobits
 # RUN: od -t x1 %tnobits | FileCheck %s
 
-## FIXME .mysec should be placed at file offset 1.
-## This does not work because for a section without PT_LOAD, we consider LMA = VMA.
+## AT() places .mysec at file offset 1 even though its VMA is 8.
 # RUN: echo 'SECTIONS { .text : {*(.text)} .mysec 0x8 : AT(1) {*(.mysec*)} }' > %tlma.lds
 # RUN: ld.lld -T %tlma.lds %t --oformat binary -o %tlma
-# RUN: od -Ax -t x1 %tlma | FileCheck %s --check-prefix=ALIGN --ignore-case
+# RUN: od -Ax -t x1 %tlma | FileCheck %s --check-prefix=LMA --ignore-case
+# LMA:      000000 90 11 22
+# LMA-NEXT: 000003
 
 # RUN: not ld.lld -o /dev/null %t --oformat foo 2>&1 \
 # RUN:   | FileCheck %s --check-prefix ERR
