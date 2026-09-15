@@ -42,6 +42,8 @@ public:
   }
 
   uint64_t getLMA() const;
+  // Preserve script LMAs for output formats without PT_LOAD segments.
+  uint64_t scriptLMAOffset = 0;
   template <typename ELFT> void writeHeaderTo(typename ELFT::Shdr *sHdr);
 
   Ctx &ctx;

@@ -1,0 +1,54 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=i386 -filetype=obj %t/input.s -o %t/input.o
+# RUN: ld.lld --oformat=binary -T %t/explicit.ld %t/input.o -o %t/explicit.bin
+# RUN: ld.lld --oformat=binary -T %t/region.ld %t/input.o -o %t/region.bin
+# RUN: ld.lld -T %t/explicit.ld %t/input.o -o %t/explicit.elf
+# RUN: %python %t/check.py %t
+
+## Headerless output must retain script LMAs even without PT_LOAD segments.
+## ELF output must continue using the PT_LOAD physical addresses.
+
+#--- input.s
+.text
+.globl _start
+_start:
+.byte 0x11, 0x22
+.data
+.byte 0x33, 0x44
+
+#--- explicit.ld
+SECTIONS {
+  .text 0 : AT(0) { *(.text) }
+  .data 0x10 : AT(0x20) { *(.data) }
+}
+
+#--- region.ld
+MEMORY {
+  image (rx) : ORIGIN = 0, LENGTH = 0x100
+  text (rx) : ORIGIN = 0x100, LENGTH = 0x100
+  data (rw) : ORIGIN = 0x200, LENGTH = 0x100
+}
+SECTIONS {
+  .text : { *(.text) } >text AT>image
+  .data : { *(.data) } >data AT>image
+}
+
+#--- check.py
+import struct
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+assert (p / 'explicit.bin').read_bytes() == bytes.fromhex('1122') + bytes(30) + bytes.fromhex('3344')
+assert (p / 'region.bin').read_bytes() == bytes.fromhex('11223344')
+elf = (p / 'explicit.elf').read_bytes()
+assert elf[:5] == b'\x7fELF\x01'
+phoff, = struct.unpack_from('<I', elf, 28)
+phentsize, phnum = struct.unpack_from('<HH', elf, 42)
+loads = []
+for i in range(phnum):
+    typ, off, va, pa, filesz, memsz, flags, align = struct.unpack_from('<8I', elf, phoff + i * phentsize)
+    if typ == 1 and filesz:
+        loads.append((va, pa, elf[off:off + filesz]))
+assert (0, 0, bytes.fromhex('1122')) in loads, loads
+assert (0x10, 0x20, bytes.fromhex('3344')) in loads, loads
