@@ -4412,6 +4412,48 @@ void X86InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   if (!Opc)
     Opc = CopyToFromAsymmetricReg(DestReg, SrcReg, Subtarget);
 
+  // IA16 coalescing can leave a direct segment-to-segment copy, e.g. DS
+  // into the ES input of DOS inline assembly. The 8086 has no segment MOV
+  // form, and no general register is available to clobber after allocation.
+  // A balanced push/pop preserves every GPR and FLAGS. Only DS/ES may be
+  // destinations: loading CS is invalid and changing SS changes the stack.
+  if (!Opc && Subtarget.isIA16() &&
+      (DestReg == X86::DS || DestReg == X86::ES)) {
+    unsigned PushOpc = 0;
+    switch (SrcReg) {
+    case X86::CS:
+      PushOpc = X86::PUSHCS16;
+      break;
+    case X86::DS:
+      PushOpc = X86::PUSHDS16;
+      break;
+    case X86::ES:
+      PushOpc = X86::PUSHES16;
+      break;
+    case X86::SS:
+      PushOpc = X86::PUSHSS16;
+      break;
+    default:
+      break;
+    }
+    if (PushOpc) {
+      if (DestReg == SrcReg)
+        return;
+      // These assembler-only instruction descriptions have no implicit
+      // operands. Model the source, destination and temporary SP adjustment.
+      BuildMI(MBB, MI, DL, get(PushOpc))
+          .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc))
+          .addReg(X86::SP, RegState::Implicit)
+          .addReg(X86::SP, RegState::Implicit | RegState::Define);
+      BuildMI(MBB, MI, DL,
+              get(DestReg == X86::DS ? X86::POPDS16 : X86::POPES16))
+          .addReg(DestReg, RegState::Implicit | RegState::Define)
+          .addReg(X86::SP, RegState::Implicit)
+          .addReg(X86::SP, RegState::Implicit | RegState::Define);
+      return;
+    }
+  }
+
   // Segment register ↔ GPR copies (used by IA-16 far pointer lowering).
   if (!Opc && X86::SEGMENT_REGRegClass.contains(SrcReg)) {
     if (X86::GR16RegClass.contains(DestReg))

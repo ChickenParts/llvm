@@ -1,0 +1,62 @@
+# RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=postrapseudos -verify-machineinstrs %s -o - | FileCheck %s
+
+# Segment copies must preserve GPRs and FLAGS while restoring SP exactly.
+# CHECK-LABEL: name: ds_to_es
+# CHECK: PUSHDS16 implicit $ds, implicit $sp, implicit-def $sp
+# CHECK-NEXT: POPES16 implicit-def $es, implicit $sp, implicit-def $sp
+# CHECK-NEXT: RET
+# CHECK-LABEL: name: es_to_ds
+# CHECK: PUSHES16 implicit killed $es, implicit $sp, implicit-def $sp
+# CHECK-NEXT: POPDS16 implicit-def $ds, implicit $sp, implicit-def $sp
+# CHECK-NEXT: RET
+# CHECK-LABEL: name: ss_to_es
+# CHECK: PUSHSS16 implicit $ss, implicit $sp, implicit-def $sp
+# CHECK-NEXT: POPES16 implicit-def $es, implicit $sp, implicit-def $sp
+# CHECK-NEXT: RET
+# CHECK-LABEL: name: cs_to_ds
+# CHECK: PUSHCS16 implicit $cs, implicit $sp, implicit-def $sp
+# CHECK-NEXT: POPDS16 implicit-def $ds, implicit $sp, implicit-def $sp
+# CHECK-NEXT: RET
+--- |
+  target triple = "ia16-pc-msdos"
+  define void @ds_to_es() { ret void }
+  define void @es_to_ds() { ret void }
+  define void @ss_to_es() { ret void }
+  define void @cs_to_ds() { ret void }
+...
+---
+name: ds_to_es
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ds
+    $es = COPY $ds
+    RET 0
+...
+---
+name: es_to_ds
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $es
+    $ds = COPY killed $es
+    RET 0
+...
+---
+name: ss_to_es
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ss
+    $es = COPY $ss
+    RET 0
+...
+---
+name: cs_to_ds
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $cs
+    $ds = COPY $cs
+    RET 0
+...
