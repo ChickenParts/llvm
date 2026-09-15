@@ -1,0 +1,69 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=i386 -filetype=obj %t/input.s -o %t/input.o
+# RUN: ld.lld -m elf_ia16 --oformat=binary -T %t/good.ld %t/input.o -o %t/good.bin
+# RUN: not ld.lld -m elf_i386 --oformat=binary -T %t/good.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=GENERIC
+# RUN: not ld.lld -m elf_ia16 --oformat=binary -T %t/same-region.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=SAME
+# RUN: not ld.lld -m elf_ia16 --oformat=binary -T %t/load-overlap.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=LOAD
+# RUN: not ld.lld -m elf_ia16 --oformat=binary -T %t/implicit.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=IMPLICIT
+# RUN: %python -c "from pathlib import Path; assert Path(r'%t/good.bin').read_bytes() == bytes([0x11])*16 + bytes([0x22])*2 + bytes([0x33])*2"
+
+# GENERIC: virtual address range overlaps
+# SAME: section .a virtual address range overlaps with .c
+# LOAD-DAG: file range overlaps
+# LOAD-DAG: load address range overlaps
+# IMPLICIT: virtual address range overlaps
+
+#--- input.s
+.section .a,"ax"
+.globl _start
+_start:
+.fill 16,1,0x11
+.section .b,"aw"
+.fill 2,1,0x22
+.section .c,"ax"
+.fill 2,1,0x33
+
+#--- good.ld
+MEMORY {
+  code (rx) : ORIGIN = 0, LENGTH = 256
+  data (rw) : ORIGIN = 0, LENGTH = 256
+}
+SECTIONS {
+  .a 0 : AT(0) { *(.a) } >code
+  .b 0 : AT(16) { *(.b) } >data
+  .c 16 : AT(18) { *(.c) } >code
+}
+
+#--- same-region.ld
+MEMORY {
+  code (rx) : ORIGIN = 0, LENGTH = 256
+  data (rw) : ORIGIN = 0, LENGTH = 256
+}
+SECTIONS {
+  .a 0 : AT(0) { *(.a) } >code
+  .b 4 : AT(16) { *(.b) } >data
+  .c 8 : AT(18) { *(.c) } >code
+}
+
+#--- load-overlap.ld
+MEMORY {
+  code (rx) : ORIGIN = 0, LENGTH = 256
+  data (rw) : ORIGIN = 0, LENGTH = 256
+}
+SECTIONS {
+  .a 0 : AT(0) { *(.a) } >code
+  .b 0 : AT(8) { *(.b) } >data
+  .c 16 : AT(18) { *(.c) } >code
+}
+
+#--- implicit.ld
+MEMORY {
+  code (rx) : ORIGIN = 0, LENGTH = 256
+  data (rw) : ORIGIN = 0, LENGTH = 256
+}
+SECTIONS {
+  .a 0 : AT(0) { *(.a) } >code
+  .b 0 : AT(16) { *(.b) }
+  .c 16 : AT(18) { *(.c) } >code
+}

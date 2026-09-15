@@ -2870,7 +2870,30 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   for (OutputSection *sec : ctx.outputSections)
     if (sec->size > 0 && (sec->flags & SHF_ALLOC) && !(sec->flags & SHF_TLS))
       vmas.push_back({sec, sec->addr});
-  checkOverlap(ctx, "virtual address", vmas, true);
+  // IA16 binary scripts can assign independent CS/DS offset spaces using
+  // explicit MEMORY regions. Check each such space independently, but only
+  // when every section has an explicit region. File and load address checks
+  // remain global. Partition before checking so an interleaved section from
+  // another region cannot conceal overlap within one region.
+  if (ctx.arg.isIA16 && ctx.arg.oFormatBinary &&
+      llvm::all_of(vmas, [](const SectionOffset &s) {
+        return s.sec->memRegion != nullptr &&
+               !s.sec->memoryRegionName.empty();
+      })) {
+    SmallVector<MemoryRegion *, 0> regions;
+    for (const SectionOffset &s : vmas)
+      if (!llvm::is_contained(regions, s.sec->memRegion))
+        regions.push_back(s.sec->memRegion);
+    for (MemoryRegion *region : regions) {
+      std::vector<SectionOffset> regionVMAs;
+      for (const SectionOffset &s : vmas)
+        if (s.sec->memRegion == region)
+          regionVMAs.push_back(s);
+      checkOverlap(ctx, "virtual address", regionVMAs, true);
+    }
+  } else {
+    checkOverlap(ctx, "virtual address", vmas, true);
+  }
 
   // Finally, check that the load addresses don't overlap. This will
   // usually be the same as the virtual addresses but can be different
