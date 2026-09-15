@@ -49,10 +49,42 @@ The original Actions artifact is retained locally at
 original checksum recorded below, before its September 16 expiry.
 
 This closes the compiler/consumer acceptance scope of issue #26. Private-stack
-consumer acceptance (#30) and the hosted DOS runtime/sysroot (#37) remain
-separate, open gates. The tested feature candidate includes private-stack
+consumer acceptance (#30) is recorded below. The hosted DOS runtime/sysroot
+(#37) remains a separate, open gate. The tested feature candidate includes private-stack
 changes; this report does not claim that those consumer gates passed or that
 all feature commits have been integrated into `metachicken`.
+
+## Completed issue-30 private-stack consumer acceptance
+
+Compiler-owned private interrupt stacks and tail chaining are integrated in
+`metachicken` as `193ae63b7961`, with the maintained runtime fixture in
+`b9317359a6d1`. The integrated production code matches the tested feature tree.
+Eight focused Clang/LLVM private-stack regressions pass after integration.
+
+The compiler runtime fixture passed 24 normal, 24 tail-chain and 24 deliberate
+negative-control lanes. Each checks the expected marker and emulator exit;
+results are retained under `/mnt/build/ia16-private-isr-60d1-{normal,tail,negative}`.
+These cover editable registers/FLAGS, stack switching and tail-chain behavior.
+The documented 18-byte incoming-stack headroom precondition still applies.
+
+The actual ChickenPXE migration is committed and pushed to
+`blanham/ChickenPXE`, branch `work/c-private-isr-patty-free`, at
+`92b28b2f6d916b39ae0a05713517ddd96714c905`. Its fresh O0/O2/Oz resident builds
+and host floppy tests pass. The Oz resident is byte-identical to the tested
+binary (SHA-256 `73e49914651f65a6341301d20a8c09c2362b9e97189d767867dd745032617ba2`).
+Consumer builds use the pinned compiler bundle `/tmp/ia16-tools-35f7814`.
+
+An actual 8088 runs the original boot diagnostic successfully. Direct CGA
+backing-store capture shows `CHICKENPXE FLOPPY PASS`; a one-byte image-corruption
+control shows `CHICKENPXE FLOPPY FAIL`. The loaded boot code matches the original
+in both lanes. Retained archive:
+`/mnt/build/issue30-consumer-8088-acceptance.tar.gz`, SHA-256
+`b9a331c0ec8ed47d3be6c5d822a462cb8e129a9e6cba18cea9769b58b566c2ad`.
+
+The earlier failure-loop interpretation was incorrect: success and failure
+share the halt loop, and SI advances past the printed string's terminator.
+The corrected screen and negative-control evidence establish the outcome.
+This acceptance does not establish the hosted runtime contract in #37.
 
 ## Historical repair checkpoint (September 5)
 
