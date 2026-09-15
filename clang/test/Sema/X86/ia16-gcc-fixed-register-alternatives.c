@@ -1,5 +1,5 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=small \
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=small \
 // RUN:   -std=gnu23 -ffreestanding -fsyntax-only -verify %s
 
 // The first alternative is a general register.  A later Rah alternative must

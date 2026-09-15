@@ -48,13 +48,14 @@ void ia16_dos_segment_clobber(void) {
 // IR-SAME:  {cl}
 
 // ASM-LABEL: ia16_dos_syscall_probe:
-// ASM:       movb $71, %ah
 // ASM:       movb {{.*}}, %dl
+// ASM:       movb $71, %al
+// ASM-NEXT:  movb %al, %ah
 // ASM:       movw {{.*}}, %ds
-// ASM:       int $0x21
+// ASM:       int $33
 // ASM-LABEL: ia16_dos_byte_registers:
 // ASM:       xorb %al, %al
 // ASM:       xorb %ah, %ah
 // ASM:       xorb %cl, %cl
 // ASM-LABEL: ia16_dos_segment_clobber:
-// ASM:       int $0x21
+// ASM:       int $33
