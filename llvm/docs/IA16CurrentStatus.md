@@ -6,6 +6,11 @@ This is an engineering index, not an acceptance certificate. A workflow's
 success or failure must be read together with its candidate SHA, stage results,
 and preserved logs. A successful build is not a successful release suite.
 
+The subsequent hosted tiny/small DOS runtime acceptance closed issue #37;
+see `IA16DOSRuntime.md` for its newer tool/package identities and limitations.
+The active expansion roadmap is `IA16WatcomParity.md`. Broader Watcom parity
+and 32-bit DOS/DPMI support are separate from these completed acceptance gates.
+
 ## Completed issue-26 acceptance checkpoint
 
 The exact successor candidate is
@@ -50,7 +55,8 @@ original checksum recorded below, before its September 16 expiry.
 
 This closes the compiler/consumer acceptance scope of issue #26. Private-stack
 consumer acceptance (#30) is recorded below. The hosted DOS runtime/sysroot
-(#37) remains a separate, open gate. The tested feature candidate includes private-stack
+(#37) was a separate gate at this checkpoint and has since closed as recorded
+in `IA16DOSRuntime.md`. The tested feature candidate includes private-stack
 changes; this report does not claim that those consumer gates passed or that
 all feature commits have been integrated into `metachicken`.
 
