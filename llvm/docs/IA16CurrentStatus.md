@@ -1,12 +1,61 @@
 # IA-16 current status
 
-_Last checked against retained GitHub evidence on 2026-09-05._
+_Updated 2026-09-15 (UTC) against retained real-tool evidence._
 
 This is an engineering index, not an acceptance certificate. A workflow's
 success or failure must be read together with its candidate SHA, stage results,
 and preserved logs. A successful build is not a successful release suite.
 
-## Active repair checkpoint
+## Completed issue-26 acceptance checkpoint
+
+The exact successor candidate is
+`2ec3c6ac5b82b8bb17311c8141072fba97820104`, on
+`work/ia16-private-isr-build-20260911`. Its Clang SHA-256 is
+`8a8aacca06f00ec69ba445a522368121b0bbd16a8a29219e01f19dc52df5c343`.
+The immutable tool bundle is `/mnt/build/ia16-tools-2ec3c6`.
+
+Real-tool results for that candidate:
+
+- All 1,800 schema-3 compiler matrix cells pass.
+- Broad X86 regression suites: 6,389 passes, 15 expected failures, no
+  unexpected failures.
+- IA16 CodeGen, MC/object, Clang and linker/archive suites pass, as do
+  segmented-memory properties and arithmetic execution with negative controls.
+- Required WLINK, JWlink, genuine Microsoft LINK, GNU binutils, DOSBox-X,
+  QEMU and 86Box consumer gates pass. GNU testing covers the recorded near
+  relocation/link lane; it does not establish GNU support for every SEGELF
+  extension.
+- Physical hardware was not configured and remains optional.
+
+The original strict report records 24 passes and one failed 86Box inventory
+hook. That report is preserved unchanged. The replacement 86Box hook then
+compiled fresh positive and negative OMF objects with the same pinned Clang,
+linked both with genuine Microsoft LINK 5.60.339, verified the exact executable
+bytes in the boot image, and executed them in an 8088 guest. The decoded CGA
+screen contains the expected OK marker, expected negative FAIL marker, and
+final DOS prompt in order. This is execution evidence, not a search for marker
+strings embedded in RAM. The corrected hook completed with status PASS.
+
+Retained archives and SHA-256 checksums:
+
+| Evidence | Archive | SHA-256 |
+| --- | --- | --- |
+| Matrix | `/tmp/ia16-release-2ec3c6.tar.gz` | `0cc7ff9dab5d7a49f33a438ff304a1af11481126bfcacc78e94a41120481733e` |
+| Original strict run | `/mnt/build/ia16-strict-2ec3c6-20260914.tar.gz` | `6e70a5bceb69fedb93a77aefeafe1fa15c0a6693e99c144b11893e9c5a2471c2` |
+| 86Box resolution, broad suites and arithmetic | `/mnt/build/ia16-acceptance-2ec3c6-completed.tar.gz` | `ddb78526ececddca1b0bf485288e037987ae65ed4219b258c523955aff3d5b74` |
+
+The original Actions artifact is retained locally at
+`/mnt/build/ia16-retained-ci/ia16-branch57-focused-33615454518.zip`, with its
+original checksum recorded below, before its September 16 expiry.
+
+This closes the compiler/consumer acceptance scope of issue #26. Private-stack
+consumer acceptance (#30) and the hosted DOS runtime/sysroot (#37) remain
+separate, open gates. The tested feature candidate includes private-stack
+changes; this report does not claim that those consumer gates passed or that
+all feature commits have been integrated into `metachicken`.
+
+## Historical repair checkpoint (September 5)
+
 
 The active continuation is `feature/ia16-dogfood-unblock-60`, based on:
 
