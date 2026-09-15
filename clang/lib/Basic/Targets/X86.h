@@ -1287,6 +1287,13 @@ public:
     }
   }
 
+  bool validateAsmConstraint(const char *&Name,
+                             TargetInfo::ConstraintInfo &Info) const override;
+  std::string convertConstraint(const char *&Constraint) const override;
+  StringRef getConstraintRegister(StringRef Constraint,
+                                  StringRef Expression) const override;
+  ArrayRef<const char *> getGCCRegNames() const override;
+
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;
   bool isValidCPUName(StringRef Name) const override;

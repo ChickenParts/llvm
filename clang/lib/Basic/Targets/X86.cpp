@@ -1439,6 +1439,27 @@ static unsigned matchAsmCCConstraint(const char *Name) {
   return RV;
 }
 
+// IA-16 GCC has a few multi-character constraints for operands that must be
+// in a particular subregister.  Keep this table deliberately limited to the
+// spellings documented by the IA-16 port, plus Rdl used by the DOS libgloss
+// sources for the byte-sized DL operand.  Treating these as a sequence of
+// ordinary one-character x86 constraints is incorrect: for example, the
+// current generic parser accepts Rds as R + d + s and thereby loses the DS
+// requirement.
+static StringRef matchIA16FixedRegisterConstraint(StringRef Constraint) {
+  if (Constraint.size() < 3)
+    return {};
+
+  return llvm::StringSwitch<StringRef>(Constraint.substr(0, 3))
+      .Case("Ral", "al")
+      .Case("Rah", "ah")
+      .Case("Rcl", "cl")
+      .Case("Rbp", "bp")
+      .Case("Rds", "ds")
+      .Case("Rdl", "dl")
+      .Default({});
+}
+
 bool X86TargetInfo::validateAsmConstraint(
     const char *&Name, TargetInfo::ConstraintInfo &Info) const {
   switch (*Name) {
@@ -1905,6 +1926,70 @@ void MicrosoftX86_64TargetInfo::adjust(DiagnosticsEngine &Diags,
 }
 
 // IA-16 target implementation
+
+bool IA16TargetInfo::validateAsmConstraint(
+    const char *&Name, TargetInfo::ConstraintInfo &Info) const {
+  StringRef Constraint(Name);
+  if (StringRef Register = matchIA16FixedRegisterConstraint(Constraint);
+      !Register.empty()) {
+    // The caller increments Name once after validation, so leave it on the
+    // last character of the three-character constraint here.
+    Name += 2;
+    Info.setAllowsRegister();
+    return true;
+  }
+
+  return X86TargetInfo::validateAsmConstraint(Name, Info);
+}
+
+std::string IA16TargetInfo::convertConstraint(const char *&Constraint) const {
+  if (StringRef Register = matchIA16FixedRegisterConstraint(Constraint);
+      !Register.empty()) {
+    Constraint += 2;
+    return ("{" + Register + "}").str();
+  }
+  return X86TargetInfo::convertConstraint(Constraint);
+}
+
+StringRef IA16TargetInfo::getConstraintRegister(StringRef Constraint,
+                                                StringRef Expression) const {
+  // Sema uses this hook only to diagnose a clobber conflict.  A constraint
+  // with alternatives does not promise any one register, so retain the base
+  // X86 behavior for it instead of selecting a fixed register that happens
+  // to occur in a later alternative.
+  if (Constraint.find(',') != StringRef::npos)
+    return X86TargetInfo::getConstraintRegister(Constraint, Expression);
+
+  StringRef::iterator I, E;
+  for (I = Constraint.begin(), E = Constraint.end(); I != E; ++I) {
+    if (isalpha(*I) || *I == '@')
+      break;
+  }
+  if (I != E && *I == 'R') {
+    StringRef RegisterConstraint =
+        Constraint.substr(static_cast<size_t>(I - Constraint.begin()));
+    if (StringRef Register =
+            matchIA16FixedRegisterConstraint(RegisterConstraint);
+        !Register.empty())
+      return Register;
+  }
+  return X86TargetInfo::getConstraintRegister(Constraint, Expression);
+}
+
+ArrayRef<const char *> IA16TargetInfo::getGCCRegNames() const {
+  // Segment registers are valid clobbers for the IA-16 DOS ABI.  Append them
+  // only for this target: the base x86 register-name table intentionally
+  // keeps its existing set for 32- and 64-bit targets.
+  static const auto IA16GCCRegNames = [] {
+    llvm::SmallVector<const char *, std::size(GCCRegNames) + 6> Names;
+    for (const char *Name : GCCRegNames)
+      Names.push_back(Name);
+    for (const char *Name : {"cs", "ds", "ss", "es", "fs", "gs"})
+      Names.push_back(Name);
+    return Names;
+  }();
+  return IA16GCCRegNames;
+}
 
 void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
                                        MacroBuilder &Builder) const {

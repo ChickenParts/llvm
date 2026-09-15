@@ -5060,6 +5060,10 @@ let Attributes = [NoThrow] in {
 
 // IA-16 far pointer construction/decomposition builtins
 let Attributes = [NoThrow, Const] in {
+  // IA-16 GCC uses a selector-qualified value in protected mode.  Clang
+  // currently implements only the real-mode ABI, where this is an ordinary
+  // 16-bit identity used to make segment-register operands explicit.
+  def __builtin_ia16_selector : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
   def __builtin_ia16_mkfp : X86NoPrefixBuiltin<"unsigned long int(unsigned short, unsigned short)">;
   def __builtin_ia16_segment : X86NoPrefixBuiltin<"unsigned short(unsigned long int)">;
   def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned long int)">;
