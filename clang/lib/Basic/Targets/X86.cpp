@@ -1901,6 +1901,11 @@ X86_64TargetInfo::getTargetBuiltins() const {
 
 bool IA16TargetInfo::validateAsmConstraint(
     const char *&Name, TargetInfo::ConstraintInfo &Info) const {
+  // IA-16 GCC uses e for ES, unlike the x86 signed-immediate constraint.
+  if (*Name == 'e') {
+    Info.setAllowsRegister();
+    return true;
+  }
   StringRef Constraint(Name);
   if (StringRef Register = matchIA16FixedRegisterConstraint(Constraint);
       !Register.empty()) {
@@ -1915,6 +1920,8 @@ bool IA16TargetInfo::validateAsmConstraint(
 }
 
 std::string IA16TargetInfo::convertConstraint(const char *&Constraint) const {
+  if (*Constraint == 'e')
+    return "{es}";
   if (StringRef Register = matchIA16FixedRegisterConstraint(Constraint);
       !Register.empty()) {
     Constraint += 2;
@@ -1937,6 +1944,8 @@ StringRef IA16TargetInfo::getConstraintRegister(StringRef Constraint,
     if (isalpha(*I) || *I == '@')
       break;
   }
+  if (I != E && *I == 'e')
+    return "es";
   if (I != E && *I == 'R') {
     StringRef RegisterConstraint =
         Constraint.substr(static_cast<size_t>(I - Constraint.begin()));
@@ -1969,6 +1978,9 @@ void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__ia16__");
   Builder.defineMacro("__IA16__");
   Builder.defineMacro("__8086__");
+
+  if (getTriple().getOS() == llvm::Triple::MSDOS)
+    Builder.defineMacro("__MSDOS__");
 
   // Memory model macros based on -mmemory-model= flag
   StringRef MemModel = getTargetOpts().IA16MemoryModel;
