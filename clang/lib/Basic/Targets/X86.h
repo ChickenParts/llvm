@@ -1259,6 +1259,8 @@ public:
                            StringRef Constraint,
                            unsigned Size) const override {
     switch (Constraint[0]) {
+    case 'e':
+      return Size == 16; // ES has no byte or wider register alias.
     case 'A':
       return Size <= 32; // DX:AX register pair.
     case 'R':
