@@ -50,7 +50,12 @@ __attribute__((weak))
 __attribute__((visibility("hidden")))
 #endif
 void __compilerrt_abort_impl(const char *file, int line, const char *function) {
-#if !__STDC_HOSTED__
+#if !__STDC_HOSTED__ && defined(__IA16__)
+  // UD2 is unavailable on the 8086. Give a monitor a breakpoint instead,
+  // and repeat it if the interrupt handler returns: this hook is noreturn.
+  for (;;)
+    __asm__ volatile("int3");
+#elif !__STDC_HOSTED__
   // Avoid depending on libc when compiling with -ffreestanding.
   __builtin_trap();
 #elif defined(_WIN32)
