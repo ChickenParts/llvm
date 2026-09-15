@@ -1925,15 +1925,26 @@ std::string IA16TargetInfo::convertConstraint(const char *&Constraint) const {
 
 StringRef IA16TargetInfo::getConstraintRegister(StringRef Constraint,
                                                 StringRef Expression) const {
+  // Sema uses this hook only to diagnose a clobber conflict.  A constraint
+  // with alternatives does not promise any one register, so retain the base
+  // X86 behavior for it instead of selecting a fixed register that happens
+  // to occur in a later alternative.
+  if (Constraint.find(',') != StringRef::npos)
+    return X86TargetInfo::getConstraintRegister(Constraint, Expression);
+
   StringRef::iterator I, E;
   for (I = Constraint.begin(), E = Constraint.end(); I != E; ++I) {
-    if (*I == 'R')
+    if (isalpha(*I) || *I == '@')
       break;
   }
-  if (I != E)
-    if (StringRef Register = matchIA16FixedRegisterConstraint(StringRef(I));
+  if (I != E && *I == 'R') {
+    StringRef RegisterConstraint =
+        Constraint.substr(static_cast<size_t>(I - Constraint.begin()));
+    if (StringRef Register =
+            matchIA16FixedRegisterConstraint(RegisterConstraint);
         !Register.empty())
       return Register;
+  }
   return X86TargetInfo::getConstraintRegister(Constraint, Expression);
 }
 
