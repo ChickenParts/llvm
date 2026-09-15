@@ -110,6 +110,36 @@ must include a minimal artifact and enough evidence to reproduce the boundary.
 
 ## Architecture matrix
 
+### Rooster consumers and compiler-backend priorities
+
+This Mach-O matrix is not the complete compiler architecture backlog. VAX is
+promoted to a full compiler target because it is a current Rooster target;
+recognizing historical VAX Mach-O headers alone does not satisfy that need.
+Alpha is also a current Rooster target. Itanium (IA-64) is planned in Rooster.
+These consumer priorities do not imply that Rooster requires Mach-O: initial
+object formats, ABI, runtime, and linker requirements must follow the actual
+consumer build and loader.
+
+As of 2026-09-15, this fork has no code-generation backends for VAX, Alpha,
+IA-64, SuperH, or OpenRISC. Rooster lists VAX, Alpha, HPPA, and SuperH as
+bootstrapped, and IA-64 and OpenRISC as planned; HPPA is also missing here.
+Existing Rooster support is an acceptance client, not evidence of LLVM support.
+See Rooster's [architecture documentation](https://github.com/ChickenParts/Rooster/blob/metachicken/docs/architectures/README.md)
+and [platform matrix](https://github.com/ChickenParts/Rooster).
+
+VAX acceptance must include compiler and ABI tests, native object emission and
+linking for the consumer, and a pinned Rooster boot/kernel-handoff test under
+SIMH with positive and deliberately failing controls. Mach-O emission remains
+a separate gate requiring the relocation and independent-tool evidence below.
+
+Z80, Intel 8080, SM83, and MOS 6502 are also absent from this fork's backends.
+They are candidates for a separate 8-bit roadmap, not implicit Mach-O clients.
+The external [LLVM-Z80](https://github.com/llvm-z80/llvm-z80) project advertises
+experimental Z80 and SM83 support; [LLVM-MOS](https://github.com/llvm-mos/llvm-mos)
+provides a 6502-family backend and SDK ecosystem. Evaluate pinned source and
+tests before choosing an integration plan. Neither Z80 nor SM83 support proves
+8080 instruction legality or ABI support.
+
 ### Full object-and-link matrix
 
 These families have surviving architecture-specific Mach-O material in the
@@ -139,7 +169,7 @@ surviving cctools relocation directory or a current LLVM backend. These types
 must at minimum be recognized and preserved by readers, dumpers, archives, and
 fat-binary tools:
 
-* VAX;
+* VAX (Mach-O recognition baseline; full compiler target promoted above);
 * IBM ROMP;
 * NS32032, NS32332, and NS32532;
 * MIPS;
@@ -411,8 +441,10 @@ Bring up M88K, i860, HPPA, and SPARC as their LLVM backends become ready:
 
 * complete lossless parser/fat/archive handling;
 * research missing relocation specifications;
-* promote VAX, ROMP, NS32K, MIPS, little-endian i860, RS/6000, or VEO only
-  when their graduation evidence is present.
+* promote ROMP, NS32K, MIPS, little-endian i860, RS/6000, or VEO to Mach-O
+  emission and linking only when their graduation evidence is present;
+* collect VAX's Mach-O graduation evidence alongside its separately promoted
+  Rooster compiler target; do not block consumer code generation on Mach-O.
 
 ## Acceptance criteria
 
