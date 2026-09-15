@@ -1341,6 +1341,9 @@ bool LinkerScript::assignOffsets(OutputSection *sec) {
     state->lmaOffset = 0;
   }
 
+  // Non-allocated metadata retains its zero LMA.
+  sec->scriptLMAOffset = (sec->flags & SHF_ALLOC) ? state->lmaOffset : 0;
+
   // Propagate state->lmaOffset to the first "non-header" section.
   if (PhdrEntry *l = sec->ptLoad)
     if (sec == findFirstSection(ctx, l))

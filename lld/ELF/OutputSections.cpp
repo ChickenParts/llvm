@@ -75,7 +75,7 @@ OutputSection::OutputSection(Ctx &ctx, StringRef name, uint32_t type,
       ctx(ctx) {}
 
 uint64_t OutputSection::getLMA() const {
-  return ptLoad ? addr + ptLoad->lmaOffset : addr;
+  return addr + (ptLoad ? ptLoad->lmaOffset : scriptLMAOffset);
 }
 
 // We allow sections of types listed below to merged into a
