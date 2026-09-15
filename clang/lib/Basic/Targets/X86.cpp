@@ -2064,9 +2064,9 @@ void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("MK_FP(s,o)",
       "((void __far *)(unsigned long)__builtin_ia16_mkfp((s),(o)))");
   Builder.defineMacro("FP_SEG(p)",
-      "__builtin_ia16_segment((unsigned int)(unsigned long)(p))");
+      "__builtin_ia16_segment((unsigned long)(void __far *)(p))");
   Builder.defineMacro("FP_OFF(p)",
-      "__builtin_ia16_offset((unsigned int)(unsigned long)(p))");
+      "__builtin_ia16_offset((unsigned long)(void __far *)(p))");
 }
 
 bool IA16TargetInfo::isValidCPUName(StringRef Name) const {
