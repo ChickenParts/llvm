@@ -901,6 +901,11 @@ PRAGMA_ANNOTATION(pragma_attribute)
 // Annotation for C/C++ #pragma export(ident)
 PRAGMA_ANNOTATION(pragma_export)
 
+// Annotation for Watcom #pragma aux (IA-16, -fwatcom-compat only).
+// Carries a heap-allocated (name, alias, calling-convention) triple that
+// Sema consumes when the named function is declared or looked up.
+PRAGMA_ANNOTATION(pragma_watcom_aux)
+
 // Annotation for the riscv pragma directives - #pragma clang riscv intrinsic ...
 PRAGMA_ANNOTATION(pragma_riscv)
 
