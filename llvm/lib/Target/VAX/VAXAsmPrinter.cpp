@@ -1,0 +1,112 @@
+//===-- VAXAsmPrinter.cpp - VAX LLVM assembly writer ------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+// Emits GNU-compatible VAX assembly: `.word <mask>` procedure entry mask
+// followed by the function body using binutils VAX mnemonics.
+//===----------------------------------------------------------------------===//
+
+#include "VAXAsmPrinter.h"
+#include "VAXMCInstLower.h"
+#include "VAXMachineFunctionInfo.h"
+#include "VAXTargetMachine.h"
+#include "MCTargetDesc/VAXInstPrinter.h"
+#include "TargetInfo/VAXTargetInfo.h"
+#include "llvm/CodeGen/AsmPrinter.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/CodeGen/MachinePassManager.h"
+#include "llvm/CodeGen/TargetRegisterInfo.h"
+#include "llvm/IR/Function.h"
+#include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCStreamer.h"
+#include "llvm/MC/MCSymbol.h"
+#include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/Compiler.h"
+#include "llvm/Support/raw_ostream.h"
+
+#define DEBUG_TYPE "asm-printer"
+
+using namespace llvm;
+
+namespace {
+class VAXAsmPrinter : public AsmPrinter {
+public:
+  explicit VAXAsmPrinter(TargetMachine &TM, std::unique_ptr<MCStreamer> S)
+      : AsmPrinter(TM, std::move(S), ID) {}
+
+  StringRef getPassName() const override { return "VAX Assembly Printer"; }
+
+  void emitFunctionBodyStart() override;
+  void emitInstruction(const MachineInstr *MI) override;
+
+public:
+  static char ID;
+};
+} // end of anonymous namespace
+
+// Compute the CALLS entry mask: bit i set iff R<i> is callee-saved and used.
+// GNU CALLS ABI preserves R6-R11 only (R0-R5 are scratch/args); the mask
+// comes from the MachineRegisterInfo callee-saved list (actual used CSRs),
+// mapped through the architectural register numbers via the register info.
+static uint16_t computeEntryMask(const MachineFunction &MF) {
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  const MCPhysReg *CSRs = TRI->getCalleeSavedRegs(&MF);
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  // Architectural VAX register numbers for the callee-saved range.
+  static const unsigned ArchNum[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+  static const MCPhysReg PhysForArch[12] = {
+      VAX::R0, VAX::R1, VAX::R2, VAX::R3, VAX::R4, VAX::R5,
+      VAX::R6, VAX::R7, VAX::R8, VAX::R9, VAX::R10, VAX::R11};
+  uint16_t Mask = 0;
+  if (!CSRs)
+    return Mask;
+  for (const MCPhysReg *P = CSRs; *P; ++P) {
+    // Only consider registers actually used (live across the function);
+    // entry mask must reflect saved regs, not the full CSR list.
+    bool Used = false;
+    for (unsigned A = 0; A < 12; ++A) {
+      if (*P == PhysForArch[A]) {
+        // Check liveness via callee-saved info: MRI tracks used physregs.
+        Used = MRI.isPhysRegUsed(*P);
+        if (Used)
+          Mask |= (1u << ArchNum[A]);
+        break;
+      }
+    }
+    (void)Used;
+  }
+  // GNU ABI: only R6-R11 are callee-preserved; mask out R0-R5 even if the
+  // generic CSR list names them.
+  Mask &= 0x0FC0;
+  return Mask;
+}
+
+void VAXAsmPrinter::emitFunctionBodyStart() {
+  assert(MF && "AsmPrinter::MF must be set before emitting function body");
+  uint16_t Mask = computeEntryMask(*MF);
+  MF->getInfo<VAXMachineFunctionInfo>()->setEntryMask(Mask);
+  OutStreamer->AddComment("VAX procedure entry mask");
+  OutStreamer->emitIntValue(Mask, 2);
+}
+
+void VAXAsmPrinter::emitInstruction(const MachineInstr *MI) {
+  VAXMCInstLower Lower(OutContext, *this);
+  MCInst Tmp;
+  Lower.Lower(MI, Tmp);
+  OutStreamer->emitInstruction(Tmp, getSubtargetInfo());
+}
+
+char VAXAsmPrinter::ID = 0;
+
+INITIALIZE_PASS(VAXAsmPrinter, "vax-asm-printer", "VAX Assembly Printer",
+                false, false)
+
+extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
+LLVMInitializeVAXAsmPrinter() {
+  llvm::RegisterAsmPrinter<VAXAsmPrinter> X(getTheVAXTarget());
+}

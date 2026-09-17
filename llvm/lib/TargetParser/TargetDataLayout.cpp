@@ -534,6 +534,18 @@ static std::string computeSPIRVDataLayout(const Triple &TT) {
          "v512:512-v1024:1024-n8:16:32:64-G1";
 }
 
+static std::string computeVAXDataLayout() {
+  // VAX is 32-bit little-endian (GNU ELF CALLS ABI). Keep in sync with
+  // clang/lib/Basic/Targets/VAX.h.
+  return "e"        // Little endian
+         "-m:e"     // ELF name mangling
+         "-p:32:32" // 32-bit pointers, 32 bit aligned
+         "-i64:64"  // 64 bit integers, 64 bit aligned
+         "-a:0:32"  // 32 bit alignment of objects of aggregate type
+         "-n32"     // 32 bit native integer width
+         "-S32";    // 32 bit natural stack alignment
+}
+
 static std::string computeLanaiDataLayout() {
   // DataLayout (keep in sync with clang/lib/Basic/Targets.cpp)
   return "E"        // Big endian
@@ -681,6 +693,8 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
   case Triple::spirv32:
   case Triple::spirv64:
     return computeSPIRVDataLayout(*this);
+  case Triple::vax:
+    return computeVAXDataLayout();
   case Triple::lanai:
     return computeLanaiDataLayout();
   case Triple::wasm32:
