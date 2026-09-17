@@ -942,6 +942,16 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, *DAG.getContext());
   CCInfo.AnalyzeReturn(*OutsPtr, RetCC_X86);
 
+  // Watcom value [dx]: a single i16 return is delivered in DX, not AX.
+  // RetCC_IA16 assigns it to AX; remap genuinely so both the callee
+  // (LowerReturn copy) and, via LowerCallResult, the caller use DX.
+  if (Subtarget.isIA16() &&
+      MF.getFunction().hasFnAttribute("watcom_value_dx") &&
+      RVLocs.size() == 1 && RVLocs[0].isRegLoc() &&
+      RVLocs[0].getLocReg() == X86::AX &&
+      RVLocs[0].getValVT() == MVT::i16)
+    RVLocs[0].convertToReg(X86::DX);
+
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
   for (unsigned I = 0, OutsIndex = 0, E = RVLocs.size(); I != E;
        ++I, ++OutsIndex) {
@@ -1307,7 +1317,7 @@ SDValue X86TargetLowering::LowerCallResult(
     SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool isVarArg,
     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals,
-    uint32_t *RegMask) const {
+    uint32_t *RegMask, bool IsWatcomValueDX) const {
 
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
   // Assign locations to each value returned by this call.
@@ -1334,6 +1344,16 @@ SDValue X86TargetLowering::LowerCallResult(
   CCState CCInfo(CallConv, isVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
   CCInfo.AnalyzeCallResult(*InsPtr, RetCC_X86);
+
+  // Watcom value [dx] caller side: the single i16 result arrives in DX.
+  // The call-site carries "watcom_value_dx" (propagated from the target
+  // decl by CodeGen); remap the generic AX assignment genuinely so the
+  // caller copies from DX. Non-DX forms and wider returns are untouched,
+  // preserving every unrelated convention and ABI.
+  if (IsWatcomValueDX && Subtarget.isIA16() && RVLocs.size() == 1 &&
+      RVLocs[0].isRegLoc() && RVLocs[0].getLocReg() == X86::AX &&
+      RVLocs[0].getValVT() == MVT::i16)
+    RVLocs[0].convertToReg(X86::DX);
 
   SmallVector<SDValue, 8> ResultParts;
 
@@ -1988,6 +2008,23 @@ SDValue X86TargetLowering::LowerFormalArguments(
     CCInfo.AnalyzeArgumentsSecondPass(Ins, CC_X86);
   }
 
+  // Watcom parm [bx] / [bx] [cx] callee side: the function definition
+  // carries "watcom_parm_bx" / "watcom_parm_bx_cx" (propagated from the
+  // pragma decl by CodeGen). Remap the generic AX/DX assignment to BX/CX
+  // so definitions read the same registers the callers wrote.
+  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall) {
+    bool IsBX = F.hasFnAttribute("watcom_parm_bx");
+    bool IsBXCX = F.hasFnAttribute("watcom_parm_bx_cx");
+    if ((IsBX || IsBXCX) && ArgLocs.size() >= 1 && ArgLocs[0].isRegLoc() &&
+        ArgLocs[0].getLocReg() == X86::AX &&
+        ArgLocs[0].getValVT() == MVT::i16)
+      ArgLocs[0].convertToReg(X86::BX);
+    if (IsBXCX && ArgLocs.size() >= 2 && ArgLocs[1].isRegLoc() &&
+        ArgLocs[1].getLocReg() == X86::DX &&
+        ArgLocs[1].getValVT() == MVT::i16)
+      ArgLocs[1].convertToReg(X86::CX);
+  }
+
   // The next loop assumes that the locations are in the same order of the
   // input arguments.
   assert(isSortedByValueNo(ArgLocs) &&
@@ -2422,6 +2459,23 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // types.
   if (CallingConv::X86_VectorCall == CallConv) {
     CCInfo.AnalyzeArgumentsSecondPass(Outs, CC_X86);
+  }
+
+  // Watcom parm [bx] / [bx] [cx]: generic watcall assigns i16 args to
+  // AX,DX,BX,CX; the supported pragma subsets pin the first arg to BX
+  // (1-arg form) or BX then CX (2-arg form). Remap genuinely so caller
+  // and callee agree; anything else keeps the generic assignment.
+  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && CB) {
+    bool IsBX = CB->hasFnAttr("watcom_parm_bx");
+    bool IsBXCX = CB->hasFnAttr("watcom_parm_bx_cx");
+    if ((IsBX || IsBXCX) && ArgLocs.size() >= 1 && ArgLocs[0].isRegLoc() &&
+        ArgLocs[0].getLocReg() == X86::AX &&
+        ArgLocs[0].getValVT() == MVT::i16)
+      ArgLocs[0].convertToReg(X86::BX);
+    if (IsBXCX && ArgLocs.size() >= 2 && ArgLocs[1].isRegLoc() &&
+        ArgLocs[1].getLocReg() == X86::DX &&
+        ArgLocs[1].getValVT() == MVT::i16)
+      ArgLocs[1].convertToReg(X86::CX);
   }
 
   // We cannot guarantee TCO for mismatched calling conventions.
@@ -2915,13 +2969,39 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     Ops.push_back(DAG.getRegister(Reg, N.getValueType()));
 
   // Add a register mask operand representing the call-preserved registers.
-  const uint32_t *Mask = [&]() {
+  const uint32_t *Mask = [&]() -> const uint32_t * {
     auto AdaptedCC = CallConv;
     // If HasNCSR is asserted (attribute NoCallerSavedRegisters exists),
     // use X86_INTR calling convention because it has the same CSR mask
     // (same preserved registers).
     if (HasNCSR)
       AdaptedCC = (CallingConv::ID)CallingConv::X86_INTR;
+    // Watcom modify [si]: the callee may clobber SI, so the caller must
+    // preserve it. Model by clearing SI from the call-preserved mask of
+    // the underlying convention (SI is preserved by CSR_16/CSR_16_WatCall
+    // masks). LowerCall copies Mask into a per-call RegMask allocated from
+    // the function (MF.allocateRegMask) below, so returning a pointer to a
+    // stable function-owned buffer is safe; do not use a reused
+    // static/thread-local buffer whose storage could alias across calls.
+    // mask bits index physreg id (/32, %32) per
+    // MachineOperand::clobbersPhysReg.
+    static thread_local std::vector<uint32_t> WatcomSIMaskBuf;
+    if (CB && CB->hasFnAttr("watcom_modify_si") && Subtarget.isIA16()) {
+      const uint32_t *Base = RegInfo->getCallPreservedMask(MF, AdaptedCC);
+      unsigned NumWords = (X86::NUM_TARGET_REGS + 31) / 32;
+      WatcomSIMaskBuf.assign(Base, Base + NumWords);
+      auto ClearReg = [&](MCRegister Phys) {
+        if (Phys.isValid() && (unsigned)Phys.id() < X86::NUM_TARGET_REGS)
+          WatcomSIMaskBuf[(unsigned)Phys.id() / 32] &=
+              ~(1u << ((unsigned)Phys.id() % 32));
+      };
+      ClearReg(X86::SI);
+      ClearReg(X86::ESI);
+      ClearReg(X86::RSI);
+      ClearReg(X86::SIL);
+      ClearReg(X86::SIH);
+      return WatcomSIMaskBuf.data();
+    }
     // If NoCalleeSavedRegisters is requested, than use GHC since it happens
     // to use the CSR_NoRegs_RegMask.
     if (CB && CB->hasFnAttr("no_callee_saved_registers"))
@@ -3083,9 +3163,11 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     }
 
   // Handle result values, copying them out of physregs into vregs that we
-  // return.
+  // return. Watcom value [dx] arrives in DX; the call site carries the
+  // "watcom_value_dx" fn attr (propagated from the target decl by CodeGen).
   return LowerCallResult(Chain, InGlue, CallConv, isVarArg, Ins, dl, DAG,
-                         InVals, RegMask);
+                         InVals, RegMask,
+                         CB && CB->hasFnAttr("watcom_value_dx"));
 }
 
 //===----------------------------------------------------------------------===//

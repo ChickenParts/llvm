@@ -7113,6 +7113,7 @@ private:
   std::unique_ptr<PragmaHandler> MSStructHandler;
   std::unique_ptr<PragmaHandler> GCCScalarStorageOrderHandler;
   std::unique_ptr<PragmaHandler> UnusedHandler;
+  std::unique_ptr<PragmaHandler> WatcomAuxHandler;
   std::unique_ptr<PragmaHandler> WeakHandler;
   std::unique_ptr<PragmaHandler> RedefineExtnameHandler;
   std::unique_ptr<PragmaHandler> FPContractHandler;
@@ -7237,6 +7238,10 @@ private:
   /// Handle the annotation token produced for
   /// #pragma redefine_extname...
   void HandlePragmaRedefineExtname();
+
+  /// Handle the annotation token produced for
+  /// #pragma aux (Watcom compatibility, IA-16 only).
+  void HandlePragmaWatcomAux();
 
   /// Handle the annotation token produced for
   /// #pragma STDC FP_CONTRACT...

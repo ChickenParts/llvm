@@ -2177,6 +2177,13 @@ defm borland_extensions : BoolFOption<"borland-extensions",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Accept non-standard constructs supported by the Borland compiler">,
   NegFlag<SetFalse>>;
+defm watcom_compat : BoolFOption<"watcom-compat",
+  LangOpts<"WatcomCompat">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Enable the Watcom compatibility profile (IA-16 targets only; "
+          "does not define __WATCOMC__)">,
+  NegFlag<SetFalse>,
+  BothFlags<[], [ClangOption, CC1Option]>>;
 def fbuiltin : Flag<["-"], "fbuiltin">, Group<f_Group>,
   Visibility<[ClangOption, CLOption, DXCOption, FlangOption, FC1Option]>;
 def fbuiltin_module_map : Flag <["-"], "fbuiltin-module-map">, Group<f_Group>,

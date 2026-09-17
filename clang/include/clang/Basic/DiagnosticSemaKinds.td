@@ -520,6 +520,16 @@ def err_anyx86_interrupt_called : Error<
   "interrupt service routine cannot be called directly">;
 def err_ia16_far_callback_called : Error<
   "IA16 far saved-register callback may only be entered by a foreign far CALL">;
+def err_watcom_aux_unknown_target : Error<
+  "#pragma aux '%0' names an undeclared function; declare the function before the pragma">;
+def note_watcom_aux_unknown_target : Note<
+  "declare '%0' before '#pragma aux' so the calling convention can be applied">;
+def err_watcom_aux_conflict : Error<
+  "#pragma aux '%0' conflicts with the declared calling convention">;
+def note_watcom_aux_conflict : Note<
+  "function '%0' is already declared with a different calling convention">;
+def note_watcom_aux_applied : Note<
+  "'#pragma aux' applied %0 calling convention to '%1'">;
 def warn_anyx86_excessive_regsave : Warning<
   "%select{interrupt service routine|function with attribute"
   " 'no_caller_saved_registers'}0 should only call a function"

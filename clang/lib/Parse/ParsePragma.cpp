@@ -85,6 +85,12 @@ struct PragmaUnusedHandler : public PragmaHandler {
                     Token &FirstToken) override;
 };
 
+struct PragmaWatcomAuxHandler : public PragmaHandler {
+  explicit PragmaWatcomAuxHandler() : PragmaHandler("aux") {}
+  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
+                    Token &FirstToken) override;
+};
+
 struct PragmaWeakHandler : public PragmaHandler {
   explicit PragmaWeakHandler() : PragmaHandler("weak") {}
   void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
@@ -455,6 +461,13 @@ void Parser::initializePragmaHandlers() {
   UnusedHandler = std::make_unique<PragmaUnusedHandler>();
   PP.AddPragmaHandler(UnusedHandler.get());
 
+  // Watcom #pragma aux is registered unconditionally so that outside the
+  // opt-in profile it keeps existing behavior (unknown-pragma warning),
+  // while under -fwatcom-compat it lowers the supported named-attribute
+  // subset instead of silently discarding it.
+  WatcomAuxHandler = std::make_unique<PragmaWatcomAuxHandler>();
+  PP.AddPragmaHandler(WatcomAuxHandler.get());
+
   WeakHandler = std::make_unique<PragmaWeakHandler>();
   PP.AddPragmaHandler(WeakHandler.get());
 
@@ -616,6 +629,8 @@ void Parser::resetPragmaHandlers() {
 
   PP.RemovePragmaHandler(UnusedHandler.get());
   UnusedHandler.reset();
+  PP.RemovePragmaHandler(WatcomAuxHandler.get());
+  WatcomAuxHandler.reset();
   PP.RemovePragmaHandler(WeakHandler.get());
   WeakHandler.reset();
   PP.RemovePragmaHandler(RedefineExtnameHandler.get());
@@ -870,6 +885,13 @@ void Parser::HandlePragmaRedefineExtname() {
   ConsumeToken();
   Actions.ActOnPragmaRedefineExtname(RedefName, AliasName, RedefLoc,
                                      RedefNameLoc, AliasNameLoc);
+}
+
+void Parser::HandlePragmaWatcomAux() {
+  assert(Tok.is(tok::annot_pragma_watcom_aux));
+  void *AuxInfo = Tok.getAnnotationValue();
+  SourceLocation PragmaLoc = ConsumeAnnotationToken();
+  Actions.ActOnPragmaWatcomAux(AuxInfo, PragmaLoc, getCurScope());
 }
 
 void Parser::HandlePragmaFPContract() {
@@ -2471,6 +2493,582 @@ void PragmaGCCScalarStorageOrderHandler::HandlePragma(Preprocessor &PP,
   Toks[0].setAnnotationEndLoc(EndLoc);
   Toks[0].setAnnotationValue(
       reinterpret_cast<void *>(static_cast<uintptr_t>(*Kind)));
+  PP.EnterTokenStream(Toks, /*DisableMacroExpansion=*/true,
+                      /*IsReinject=*/false);
+}
+
+// Watcom #pragma aux, caller-cleanup subset (genuine lowering).
+//
+// Real Watcom grammar:
+//   #pragma aux <name> [<string-symbol>] [= <inline-bytes>] [parm <spec>]
+//             [value <spec>] [modify <spec>] ...
+// A bare string after the symbol names the assembler symbol (alias
+// pattern); '=' introduces inline code bytes, never an identifier alias.
+// The invented '= identifier means alias' form is rejected below.
+//
+// Supported under -fwatcom-compat on IA-16 only (each accepted form has a
+// real Sema/CodeGen lowering; anything else is a hard error):
+//   #pragma aux <name> ["<asm-symbol>"] parm caller []
+//       -> caller-stack ABI: all args on stack, caller pops
+//   #pragma aux <name> ["<asm-symbol>"] parm routine []
+//       -> routine-stack ABI: all args on stack, routine pops
+//   #pragma aux <name> ["<asm-symbol>"] parm [bx]      (first arg in BX)
+//   #pragma aux <name> ["<asm-symbol>"] parm [bx] [cx] (BX then CX groups)
+//   #pragma aux <name> ["<asm-symbol>"] value [dx]     (return in DX)
+//   #pragma aux <name> ["<asm-symbol>"] modify [si]    (SI clobber)
+//   __parm/__bx/__value/__dx/__modify are accepted as underscored spellings.
+// Recognized-but-unlowered clauses (frame, reverse, loadds, nomemory,
+// no8087, export, far16, far, aborts, inline '=' bodies, other register
+// sets, ...) emit err_pragma_aux_unsupported instead of being silently
+// dropped. Partial support is documented; unsupported forms are rejected.
+//
+// Outside the opt-in profile the pragma keeps existing behavior: warn once
+// (unknown pragma ignored) and continue.
+void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
+                                         PragmaIntroducer Introducer,
+                                         Token &AuxTok) {
+  SourceLocation AuxLoc = AuxTok.getLocation();
+  if (!PP.getLangOpts().WatcomCompat) {
+    PP.Diag(AuxLoc, diag::warn_pragma_aux_ignored);
+    // Consume to end of directive so the tokens are not re-parsed.
+    Token Tok;
+    do {
+      PP.Lex(Tok);
+    } while (Tok.isNot(tok::eod));
+    return;
+  }
+  if (PP.getTargetInfo().getTriple().getArch() != llvm::Triple::ia16) {
+    PP.Diag(AuxLoc, diag::err_pragma_aux_non_ia16);
+    Token Tok;
+    do {
+      PP.Lex(Tok);
+    } while (Tok.isNot(tok::eod));
+    return;
+  }
+
+  Token Tok;
+  PP.Lex(Tok);
+  if (Tok.isNot(tok::identifier)) {
+    PP.Diag(Tok.getLocation(), diag::err_pragma_aux_malformed) << "expected #pragma aux <name> [<attribute> ...]";
+    do {
+      PP.Lex(Tok);
+    } while (Tok.isNot(tok::eod));
+    return;
+  }
+  Token NameTok = Tok;
+  std::string Spelling = std::string(NameTok.getIdentifierInfo()->getName());
+  PP.Lex(Tok);
+
+  // Real Watcom grammar: an optional string literal right after the symbol
+  // names the assembler symbol (alias pattern). '=' introduces inline
+  // implementation bytes, never an identifier alias: the invented
+  // '= identifier means alias' form is rejected below.
+  std::string Alias;
+  if (Tok.is(tok::string_literal)) {
+    std::string Lit;
+    if (!PP.FinishLexStringLiteral(Tok, Lit, "pragma aux",
+                                   /*AllowMacroExpansion=*/false)) {
+      Token T;
+      do {
+        PP.Lex(T);
+      } while (T.isNot(tok::eod));
+      return;
+    }
+    Alias = std::move(Lit);
+    // NOTE: FinishLexStringLiteral already lexed the next token into Tok;
+    // do not lex again or the first clause token ('parm') would be skipped.
+  }
+  if (Tok.is(tok::equal)) {
+    PP.Diag(Tok.getLocation(), diag::err_pragma_aux_unsupported)
+        << "'=' inline definition"
+        << "inline bodies are recognized but have no lowering in this "
+           "package; define the function separately instead";
+    Token T;
+    do {
+      PP.Lex(T);
+    } while (T.isNot(tok::eod));
+    return;
+  }
+
+  // Collect clause tokens verbatim until end of directive. Parse them here
+  // so unsupported ABI-affecting clauses error out instead of vanishing.
+  SmallVector<Token, 32> Tail;
+  while (Tok.isNot(tok::eod)) {
+    Tail.push_back(Tok);
+    PP.Lex(Tok);
+  }
+
+  auto StripUnderscores = [](StringRef W) -> StringRef {
+    if (W.size() > 2 && W[0] == '_' && W[1] == '_')
+      return W.drop_front(2);
+    return W;
+  };
+  auto IsRegName = [&StripUnderscores](StringRef R) -> bool {
+    StringRef B = StripUnderscores(R);
+    return B == "ax" || B == "bx" || B == "cx" || B == "dx" || B == "si" ||
+           B == "di" || B == "bp" || B == "sp" || B == "al" || B == "ah" ||
+           B == "bl" || B == "bh" || B == "cl" || B == "ch" || B == "dl" ||
+           B == "dh";
+  };
+  auto IsClauseKeyword = [&StripUnderscores](StringRef W) -> bool {
+    StringRef B = StripUnderscores(W);
+    return B == "parm" || B == "value" || B == "modify" || B == "frame" ||
+           B == "caller" || B == "routine" || B == "reverse" ||
+           B == "loadds" || B == "nomemory" || B == "no8087" ||
+           B == "export" || B == "far16" || B == "far" || B == "aborts" ||
+           B == "exact" || B == "struct" || B == "float" || B == "double";
+  };
+
+  // Supported-subset state. Every accepted combination below has a real
+  // Sema/CodeGen lowering; anything else errors instead of silently
+  // reducing to generic watcall.
+  bool SeenParm = false, SeenValue = false, SeenModify = false;
+  enum class Cleanup { None, Caller, Routine };
+  Cleanup CleanupKind = Cleanup::None;
+  bool EmptyParmList = false; // 'parm []' with no caller/routine word
+  std::vector<std::string> ParmGroups; // flattened regs, grouping preserved
+  size_t ParmGroupCount = 0;
+  std::string ValueReg; // single return register ('ax' default if absent)
+  bool ValueSeenRegs = false;
+  std::vector<std::string> ModifyRegs;
+  bool ModifyExactEmpty = false;
+
+  for (size_t I = 0; I < Tail.size();) {
+    const Token &T = Tail[I];
+    if (!T.is(tok::identifier)) {
+      PP.Diag(T.getLocation(), diag::err_pragma_aux_malformed)
+          << "unexpected token in clause list";
+      return;
+    }
+    StringRef Word = StripUnderscores(T.getIdentifierInfo()->getName());
+    SourceLocation WordLoc = T.getLocation();
+    if (Word == "parm") {
+      if (SeenParm) {
+        PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+            << "duplicate 'parm' clause";
+        return;
+      }
+      SeenParm = true;
+      ++I;
+      // Collect every bracket group: 'parm [bx] [cx]' keeps two distinct
+      // groups; 'parm caller []' carries the cleanup word plus one group.
+      std::vector<std::vector<std::string>> Groups;
+      std::string LeadWord; // caller|routine keyword inside parm, if any
+      while (I < Tail.size() && (Tail[I].is(tok::l_square) ||
+                                 (Tail[I].is(tok::identifier) &&
+                                  (StripUnderscores(Tail[I]
+                                                        .getIdentifierInfo()
+                                                        ->getName()) ==
+                                       "caller" ||
+                                   StripUnderscores(Tail[I]
+                                                        .getIdentifierInfo()
+                                                        ->getName()) ==
+                                       "routine")))) {
+        if (Tail[I].is(tok::identifier)) {
+          StringRef KW =
+              StripUnderscores(Tail[I].getIdentifierInfo()->getName());
+          if (!LeadWord.empty() && LeadWord != KW.str()) {
+            PP.Diag(Tail[I].getLocation(), diag::err_pragma_aux_malformed)
+                << "conflicting cleanup keywords in 'parm'";
+            return;
+          }
+          LeadWord = KW.str();
+          ++I;
+          continue;
+        }
+        ++I; // consume '['
+        std::vector<std::string> Group;
+        while (I < Tail.size() && Tail[I].isNot(tok::r_square)) {
+          const Token &S = Tail[I];
+          if (S.is(tok::comma)) {
+            ++I;
+            continue;
+          }
+          if (!S.is(tok::identifier)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_unsupported)
+                << "parm operand"
+                << "only registers, brackets and commas are supported";
+            return;
+          }
+          StringRef N = StripUnderscores(S.getIdentifierInfo()->getName());
+          if (IsClauseKeyword(N)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_malformed)
+                << "missing ']' in parm list";
+            return;
+          }
+          if (!IsRegName(N)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_unsupported)
+                << ("parm register '" + N + "'")
+                << "only ax/bx/cx/dx/si/di/bp and documented keywords "
+                   "are supported";
+            return;
+          }
+          Group.push_back(N.str());
+          ++I;
+        }
+        if (I >= Tail.size() || Tail[I].isNot(tok::r_square)) {
+          PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+              << "missing ']' in parm list";
+          return;
+        }
+        ++I; // consume ']'
+        Groups.push_back(std::move(Group));
+      }
+      if (Groups.empty() && LeadWord.empty()) {
+        PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+            << "'parm' requires a register list or caller/routine stack "
+               "form";
+        return;
+      }
+      if (!LeadWord.empty()) {
+        // Stack forms: exactly one empty group ('parm caller []').
+        // Real Watcom: 'caller' means the CALLER pops the stack (caller
+        // cleanup, reference emits 'add sp,N' after CALL); 'routine'
+        // means the callee pops (no fixup). A register list combined
+        // with caller/routine is a different ABI this package does not
+        // lower: reject loudly.
+        if (Groups.size() != 1 || !Groups[0].empty()) {
+          PP.Diag(WordLoc, diag::err_pragma_aux_unsupported)
+              << ("parm " + LeadWord + " with register list")
+              << "register arguments with explicit caller/routine cleanup "
+                 "are not supported in this package";
+          return;
+        }
+        CleanupKind =
+            (LeadWord == "caller") ? Cleanup::Caller : Cleanup::Routine;
+      } else {
+        ParmGroupCount = Groups.size();
+        for (auto &G : Groups)
+          for (auto &R : G)
+            ParmGroups.push_back(R);
+        if (ParmGroups.empty()) {
+          // 'parm []' alone: explicit empty register list; Watcom uses
+          // stack args with default (routine) cleanup. Map to the
+          // routine-stack form rather than inventing cdecl.
+          EmptyParmList = true;
+          CleanupKind = Cleanup::Routine;
+        }
+      }
+      continue;
+    }
+    if (Word == "value") {
+      if (SeenValue) {
+        PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+            << "duplicate 'value' clause";
+        return;
+      }
+      SeenValue = true;
+      ++I;
+      std::vector<std::string> VRegs;
+      if (I < Tail.size() && Tail[I].is(tok::l_square)) {
+        ++I;
+        while (I < Tail.size() && Tail[I].isNot(tok::r_square)) {
+          const Token &S = Tail[I];
+          if (S.is(tok::comma)) {
+            ++I;
+            continue;
+          }
+          if (!S.is(tok::identifier)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_malformed)
+                << "unexpected token in 'value' list";
+            return;
+          }
+          StringRef N = StripUnderscores(S.getIdentifierInfo()->getName());
+          if (IsClauseKeyword(N)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_malformed)
+                << "missing ']' in value list";
+            return;
+          }
+          if (!IsRegName(N)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_unsupported)
+                << ("value register '" + N + "'")
+                << "only 8086 registers are supported in this package";
+            return;
+          }
+          VRegs.push_back(N.str());
+          ++I;
+        }
+        if (I >= Tail.size() || Tail[I].isNot(tok::r_square)) {
+          PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+              << "missing ']' in value list";
+          return;
+        }
+        ++I;
+      } else {
+        while (I < Tail.size() && Tail[I].is(tok::identifier)) {
+          StringRef N =
+              StripUnderscores(Tail[I].getIdentifierInfo()->getName());
+          if (IsClauseKeyword(N))
+            break;
+          if (!IsRegName(N)) {
+            PP.Diag(Tail[I].getLocation(), diag::err_pragma_aux_unsupported)
+                << ("value register '" + N + "'")
+                << "only 8086 registers are supported in this package";
+            return;
+          }
+          VRegs.push_back(N.str());
+          ++I;
+        }
+      }
+      if (!VRegs.empty()) {
+        ValueSeenRegs = true;
+        // This package lowers exactly one return register: [ax] (default)
+        // or [dx]. Anything wider is a real ABI change without lowering
+        // here: reject, do not silently keep AX.
+        if (VRegs.size() != 1 || (VRegs[0] != "ax" && VRegs[0] != "dx")) {
+          PP.Diag(WordLoc, diag::err_pragma_aux_unsupported)
+              << "value register set"
+              << "only value [ax] and value [dx] are supported in this "
+                 "package";
+          return;
+        }
+        ValueReg = VRegs[0];
+      }
+      continue;
+    }
+    if (Word == "modify") {
+      if (SeenModify) {
+        PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+            << "duplicate 'modify' clause";
+        return;
+      }
+      SeenModify = true;
+      ++I;
+      std::vector<std::string> MRegs;
+      bool SawExact = false;
+      if (I < Tail.size() && Tail[I].is(tok::l_square)) {
+        ++I;
+        while (I < Tail.size() && Tail[I].isNot(tok::r_square)) {
+          const Token &S = Tail[I];
+          if (S.is(tok::comma)) {
+            ++I;
+            continue;
+          }
+          if (!S.is(tok::identifier)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_malformed)
+                << "unexpected token in 'modify' list";
+            return;
+          }
+          StringRef N = StripUnderscores(S.getIdentifierInfo()->getName());
+          if (N == "exact") {
+            SawExact = true;
+            ++I;
+            continue;
+          }
+          if (IsClauseKeyword(N)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_malformed)
+                << "missing ']' in modify list";
+            return;
+          }
+          if (!IsRegName(N)) {
+            PP.Diag(S.getLocation(), diag::err_pragma_aux_unsupported)
+                << ("modify register '" + N + "'")
+                << "only 8086 registers are supported in this package";
+            return;
+          }
+          MRegs.push_back(N.str());
+          ++I;
+        }
+        if (I >= Tail.size() || Tail[I].isNot(tok::r_square)) {
+          PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+              << "missing ']' in modify list";
+          return;
+        }
+        ++I;
+      } else {
+        while (I < Tail.size() && Tail[I].is(tok::identifier)) {
+          StringRef N =
+              StripUnderscores(Tail[I].getIdentifierInfo()->getName());
+          if (N == "exact") {
+            SawExact = true;
+            ++I;
+            continue;
+          }
+          if (IsClauseKeyword(N))
+            break;
+          if (!IsRegName(N)) {
+            PP.Diag(Tail[I].getLocation(), diag::err_pragma_aux_unsupported)
+                << ("modify register '" + N + "'")
+                << "only 8086 registers are supported in this package";
+            return;
+          }
+          MRegs.push_back(N.str());
+          ++I;
+        }
+      }
+      if (SawExact && !MRegs.empty()) {
+        PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+            << "'modify exact' takes no registers";
+        return;
+      }
+      if (MRegs.empty()) {
+        // 'modify []' / 'modify exact []': the reference negative control
+        // (no forced clobbers).
+        ModifyExactEmpty = true;
+      } else {
+        ModifyRegs = std::move(MRegs);
+      }
+      continue;
+    }
+    if (Word == "caller" || Word == "routine") {
+      // Bare 'caller'/'routine' outside parm brackets: same ownership as
+      // the 'parm caller []' form. An immediately following empty '[]'
+      // belongs to this clause.
+      if (CleanupKind != Cleanup::None) {
+        PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
+            << "duplicate stack-cleanup clause";
+        return;
+      }
+      CleanupKind = (Word == "caller") ? Cleanup::Caller : Cleanup::Routine;
+      ++I;
+      if (I + 1 < Tail.size() && Tail[I].is(tok::l_square) &&
+          Tail[I + 1].is(tok::r_square)) {
+        EmptyParmList = true;
+        I += 2;
+      }
+      continue;
+    }
+    // Recognized but without lowering in this package: hard error, never
+    // a silent drop. frame/reverse change codegen; the rest change ABI.
+    PP.Diag(WordLoc, diag::err_pragma_aux_unsupported)
+        << ("clause '" + Word + "'")
+        << "only parm/value/modify/caller/routine clauses are supported in "
+           "this package; frame/reverse/loadds/nomemory/no8087/export/"
+           "far16/far/aborts and inline bodies are recognized but have no "
+           "lowering here";
+    return;
+  }
+
+  // Validate the combined subset. Every accepted combination below has a
+  // real lowering in Sema/CodeGen; anything else errors here.
+  if (Tail.empty()) {
+    PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
+        << "bare #pragma aux"
+        << "a parm/value/modify clause is required; bare-name watcall "
+           "shorthand is not supported in this package";
+    return;
+  }
+  bool HasRegs = !ParmGroups.empty();
+  if (HasRegs && CleanupKind != Cleanup::None) {
+    PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
+        << "register parm with stack cleanup"
+        << "register arguments with explicit caller/routine cleanup are "
+           "not supported in this package";
+    return;
+  }
+  if (HasRegs) {
+    // Supported register subsets (identities and grouping preserved):
+    //   [bx]            first arg in BX (parm_bx)
+    //   [bx] [cx]       two groups: BX then CX (parm_groups)
+    //   [ax dx]         backend watcall order (existing CodeGen test)
+    //   [ax dx bx cx]   full watcall set (existing CodeGen test)
+    // Anything else would miscompile if reduced to generic watcall:
+    // reject explicitly.
+    auto Eq = [](const std::vector<std::string> &A,
+                 std::initializer_list<const char *> B) {
+      if (A.size() != B.size())
+        return false;
+      size_t K = 0;
+      for (auto Bv : B)
+        if (A[K++] != Bv)
+          return false;
+      return true;
+    };
+    bool FlatOk = Eq(ParmGroups, {"bx"}) || Eq(ParmGroups, {"ax", "dx"}) ||
+                  Eq(ParmGroups, {"ax", "dx", "bx", "cx"});
+    bool GroupOk = (ParmGroupCount == 1 && FlatOk) ||
+                   (ParmGroupCount == 2 && Eq(ParmGroups, {"bx", "cx"}));
+    if (!GroupOk) {
+      PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
+          << "parm register set"
+          << "only parm [bx], parm [bx] [cx], parm [ax dx] and parm [ax "
+             "dx bx cx] are supported in this package";
+      return;
+    }
+  }
+  (void)ValueSeenRegs;
+
+  // Encode the supported form for Sema. Kinds:
+  //   caller-stack  : stack args, caller pops (reference: add sp,N)
+  //   routine-stack : stack args, routine pops (reference: no fixup)
+  //   reg-bx        : first arg in BX (watcall backend, 1 reg arg)
+  //   reg-bx-cx     : BX then CX (watcall backend, 2 reg args)
+  //   reg-watcall   : backend watcall order ([ax dx] / [ax dx bx cx])
+  // value-dx toggles the i16 return register AX->DX; modify-si records an
+  // SI clobber; exact-[] records no forced clobbers.
+  std::string Kind;
+  if (HasRegs) {
+    if (ParmGroups == std::vector<std::string>({"bx"}))
+      Kind = "reg-bx";
+    else if (ParmGroups == std::vector<std::string>({"bx", "cx"}))
+      Kind = "reg-bx-cx";
+    else
+      Kind = "reg-watcall";
+  } else if (CleanupKind == Cleanup::Caller) {
+    Kind = "caller-stack";
+  } else if (CleanupKind == Cleanup::Routine || EmptyParmList) {
+    Kind = "routine-stack";
+  } else if (SeenValue || SeenModify) {
+    // 'value [dx]' / 'modify [si]' / 'modify exact []' with no parm clause:
+    // stack args with default (routine) cleanup; the return/clobber bits
+    // below carry the real semantics.
+    Kind = "routine-stack";
+  } else {
+    PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
+        << "parm form"
+        << "could not classify the parm/value/modify combination";
+    return;
+  }
+  std::string ValueStr = ValueReg.empty() ? "ax" : ValueReg;
+  std::string ModifyStr;
+  if (ModifyExactEmpty)
+    ModifyStr = "exact";
+  else if (!ModifyRegs.empty()) {
+    for (size_t K = 0; K < ModifyRegs.size(); ++K) {
+      if (K)
+        ModifyStr += ",";
+      ModifyStr += ModifyRegs[K];
+    }
+  }
+  // Only SI clobbers lower today (reference modify_si_optimized pushes SI
+  // around the call); other modify sets are validated above but need real
+  // call-site lowering, so reject them loudly rather than dropping them.
+  if (!ModifyStr.empty() && ModifyStr != "exact" && ModifyStr != "si") {
+    PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
+        << ("modify [" + ModifyStr + "]")
+        << "only modify [si] and modify exact [] are supported in this "
+           "package";
+    return;
+  }
+
+  // Hand the (name, alias, kind, value, modify) tuple to Sema via an
+  // annotation token so the pragma applies at the next declaration as well
+  // as to an existing one.
+  auto *NameStr = new (PP.getPreprocessorAllocator())
+      std::string(std::move(Spelling));
+  auto *AliasStr = new (PP.getPreprocessorAllocator())
+      std::string(std::move(Alias));
+  auto *KindStr = new (PP.getPreprocessorAllocator()) std::string(Kind);
+  auto *ValueStrP =
+      new (PP.getPreprocessorAllocator()) std::string(ValueStr);
+  auto *ModifyStrP =
+      new (PP.getPreprocessorAllocator()) std::string(ModifyStr);
+  struct AuxInfo {
+    std::string *Name;
+    std::string *Alias;
+    std::string *Kind;   // caller-stack | routine-stack | reg-*
+    std::string *Value;  // return register: ax | dx
+    std::string *Modify; // "" | "exact" | "si"
+  };
+  auto *Info = new (PP.getPreprocessorAllocator())
+      AuxInfo{NameStr, AliasStr, KindStr, ValueStrP, ModifyStrP};
+  MutableArrayRef<Token> Toks(PP.getPreprocessorAllocator().Allocate<Token>(1),
+                              1);
+  Toks[0].startToken();
+  Toks[0].setKind(tok::annot_pragma_watcom_aux);
+  Toks[0].setLocation(AuxLoc);
+  Toks[0].setAnnotationEndLoc(AuxLoc);
+  Toks[0].setAnnotationValue(static_cast<void *>(Info));
   PP.EnterTokenStream(Toks, /*DisableMacroExpansion=*/true,
                       /*IsReinject=*/false);
 }

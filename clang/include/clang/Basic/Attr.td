@@ -2335,6 +2335,58 @@ def IA16SaveRegs : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let SimpleHandler = 1;
 }
 
+// Watcom #pragma aux lowering bits (IA-16, -fwatcom-compat only). These are
+// pragma-spelled internal attributes: never written by users, only attached
+// by Sema when a supported #pragma aux form is accepted.
+def WatcomValueDX : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Pragma<"", "watcom_value_dx">];
+  let Subjects = SubjectList<[Function]>;
+  let Documentation = [Undocumented];
+  let SimpleHandler = 1;
+  let AdditionalMembers = [{
+  void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const {
+  }
+  }];
+}
+
+def WatcomModifySI : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Pragma<"", "watcom_modify_si">];
+  let Subjects = SubjectList<[Function]>;
+  let Documentation = [Undocumented];
+  let SimpleHandler = 1;
+  let AdditionalMembers = [{
+  void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const {
+  }
+  }];
+}
+
+// Watcom #pragma aux register-parm identities (IA-16, -fwatcom-compat only).
+// Pragma-spelled internal attributes attached by Sema for the supported
+// subsets: parm [bx] (first arg in BX) and parm [bx] [cx] (BX then CX).
+// Consumed by CodeGen (IR fn attrs "watcom_parm_bx" / "watcom_parm_bx_cx")
+// and the IA-16 backend, which remaps the generic watcall AX/DX assignment.
+def WatcomParmBX : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Pragma<"", "watcom_parm_bx">];
+  let Subjects = SubjectList<[Function]>;
+  let Documentation = [Undocumented];
+  let SimpleHandler = 1;
+  let AdditionalMembers = [{
+  void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const {
+  }
+  }];
+}
+
+def WatcomParmBXCX : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Pragma<"", "watcom_parm_bx_cx">];
+  let Subjects = SubjectList<[Function]>;
+  let Documentation = [Undocumented];
+  let SimpleHandler = 1;
+  let AdditionalMembers = [{
+  void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const {
+  }
+  }];
+}
+
 def M68kInterrupt : InheritableAttr, TargetSpecificAttr<TargetM68k> {
   // NOTE: If you add any additional spellings, ARMInterrupt's, MipsInterrupt's
   // MSP430Interrupt's and AnyX86Interrupt's spellings must match.

@@ -2370,6 +2370,23 @@ public:
 
   llvm::DenseMap<IdentifierInfo *, PendingPragmaInfo> PendingExportedNames;
 
+  /// Pending Watcom #pragma aux entries keyed by function name. The value
+  /// records the pragma location, the requested calling convention
+  /// ("watcall", "cdecl" or "stdcall") and the optional "=" symbol alias.
+  /// Entries are consumed when the named function is declared (either the
+  /// next declaration or an already-visible one); a stale entry at end of
+  /// translation unit is diagnosed as an unknown target.
+  struct PendingWatcomAuxInfo {
+    SourceLocation PragmaLoc;
+    std::string Kind;   // caller-stack | routine-stack | reg-bx | ...
+    std::string Alias;  // assembler symbol from the string pattern
+    std::string Value;  // return register: ax | dx
+    std::string Modify; // "" | "exact" | "si"
+    bool Used = false;
+  };
+
+  llvm::DenseMap<IdentifierInfo *, PendingWatcomAuxInfo> PendingWatcomAux;
+
   /// ActonPragmaExport - called on well-formed '\#pragma export'.
   void ActOnPragmaExport(IdentifierInfo *IdentId, SourceLocation ExportNameLoc,
                          Scope *curScope);
@@ -2388,6 +2405,12 @@ public:
   /// are no conflicts; Loc represents the location causing the 'optnone'
   /// attribute to be added (usually because of a pragma).
   void AddOptnoneAttributeIfNoConflicts(FunctionDecl *FD, SourceLocation Loc);
+
+  /// Apply a pending Watcom #pragma aux entry to a newly declared function.
+  void ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD);
+
+  /// Diagnose Watcom #pragma aux entries that never matched a declaration.
+  void DiagnoseUnappliedPragmaWatcomAux();
 
   /// Only called on function definitions; if there is a MSVC #pragma optimize
   /// in scope, consider changing the function's attributes based on the
@@ -4825,6 +4848,14 @@ public:
                             SourceLocation PragmaLoc,
                             SourceLocation WeakNameLoc,
                             SourceLocation AliasNameLoc);
+
+  /// ActOnPragmaWatcomAux - Called on a well formed Watcom \#pragma aux
+  /// (name, alias, kind, value, modify) tuple under -fwatcom-compat.
+  /// Applies the selected ABI to the named function, either immediately
+  /// or when it is next declared. Never silently discards an
+  /// ABI-affecting clause (those are rejected during pragma parsing).
+  void ActOnPragmaWatcomAux(void *AuxInfo, SourceLocation PragmaLoc,
+                            Scope *S);
 
   /// Status of the function emission on the CUDA/HIP/OpenMP host/device attrs.
   enum class FunctionEmissionStatus {

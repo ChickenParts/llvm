@@ -7827,6 +7827,23 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addOptInFlag(CmdArgs, options::OPT_fborland_extensions,
                     options::OPT_fno_borland_extensions);
 
+  // Watcom compatibility is IA-16 only. Reject other targets explicitly
+  // instead of silently ignoring the flag.
+  if (Arg *WatcomArg = Args.getLastArg(options::OPT_fwatcom_compat,
+                                       options::OPT_fno_watcom_compat)) {
+    if (WatcomArg->getOption().matches(options::OPT_fwatcom_compat)) {
+      llvm::Triple Triple = getToolChain().getTriple();
+      bool IsIA16 = Triple.getArch() == llvm::Triple::ia16 ||
+                    Triple.getArchName() == "ia16";
+      if (!IsIA16)
+        D.Diag(diag::err_drv_unsupported_opt_for_target)
+            << WatcomArg->getSpelling() << Triple.str();
+      CmdArgs.push_back("-fwatcom-compat");
+    } else {
+      CmdArgs.push_back("-fno-watcom-compat");
+    }
+  }
+
   // -fno-declspec is default, except for PS4/PS5.
   if (Args.hasFlag(options::OPT_fdeclspec, options::OPT_fno_declspec,
                    RawTriple.isPS()))

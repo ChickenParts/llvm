@@ -1160,6 +1160,16 @@ def warn_pragma_invalid_action : Warning<
 def warn_pragma_pack_malformed : Warning<
   "expected integer or identifier in '#pragma pack' - ignored">,
   InGroup<IgnoredPragmas>;
+// - #pragma aux (Watcom compatibility; IA-16 only)
+def warn_pragma_aux_ignored : Warning<
+  "'#pragma aux' ignored without -fwatcom-compat">,
+  InGroup<IgnoredPragmas>;
+def err_pragma_aux_malformed : Error<
+  "malformed '#pragma aux': %0">;
+def err_pragma_aux_non_ia16 : Error<
+  "'#pragma aux' requires an IA-16 target">;
+def err_pragma_aux_unsupported : Error<
+  "'#pragma aux' %0 is not supported: %1">;
 // - #pragma intrinsic
 def warn_pragma_intrinsic_builtin : Warning<
   "%0 is not a recognized builtin%select{|; consider including <intrin.h> to access non-builtin intrinsics}1">,

@@ -135,6 +135,7 @@
 #include "clang/AST/Type.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/DiagnosticComment.h"
+#include "clang/Basic/DiagnosticParse.h"
 #include "clang/Basic/HLSLRuntime.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/SourceManager.h"
@@ -11362,6 +11363,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
 
   ProcessPragmaWeak(S, NewFD);
   ProcessPragmaExport(NewFD);
+  ProcessPragmaWatcomAux(S, NewFD);
   checkAttributesAfterMerging(*this, *NewFD);
 
   AddKnownFunctionAttributes(NewFD);
@@ -21573,6 +21575,375 @@ void Sema::ActOnPragmaWeakAlias(IdentifierInfo* Name,
   } else {
     (void)WeakUndeclaredIdentifiers[AliasName].insert(W);
   }
+}
+
+void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
+                                Scope *S) {
+  struct AuxInfo {
+    std::string *Name;
+    std::string *Alias;
+    std::string *Kind;
+    std::string *Value;
+    std::string *Modify;
+  };
+  auto *Info = static_cast<AuxInfo *>(AuxInfoPtr);
+  if (!Info || !Info->Name)
+    return;
+  ASTContext &Ctx = getASTContext();
+  IdentifierInfo *NameId = &Ctx.Idents.get(llvm::StringRef(*Info->Name));
+  std::string Kind = Info->Kind ? *Info->Kind : "";
+  std::string Alias = Info->Alias ? *Info->Alias : "";
+  std::string Value = Info->Value ? *Info->Value : "ax";
+  std::string Modify = Info->Modify ? *Info->Modify : "";
+
+  // Require IA-16: applying register/stack conventions elsewhere would
+  // silently rewrite the ABI for a target whose backend lowering differs.
+  if (Ctx.getTargetInfo().getTriple().getArch() != llvm::Triple::ia16) {
+    Diag(PragmaLoc, diag::err_pragma_aux_non_ia16) << 0;
+    return;
+  }
+  // Map the parser Kind to a real Clang calling convention. Stack forms
+  // both lower to stack layouts: caller-stack uses CC_C so the caller
+  // pops (LLVM has no caller-pop stack CC on IA-16; CC_IA16 passes all
+  // args on the stack and the caller cleans up), routine-stack uses
+  // CC_X86StdCall so the callee pops (X86_StdCall16: stack + callee
+  // cleanup, verified by 'retw $N' in the CodeGen probes). Register
+  // forms use CC_X86WatCall (backend AX/DX/BX/CX + callee cleanup of the
+  // stack spill). The identities/grouping/return/clobber bits are
+  // enforced by matching the supported subsets: reg-bx (1 arg), reg-bx-cx
+  // (2 args), reg-watcall (backend order), value dx (i16 return in DX via
+  // explicit register return handling in CodeGen), modify si (SI clobber
+  // note). Anything outside these subsets was already rejected in the
+  // parser; re-check defensively here.
+  CallingConv CC = CC_C;
+  bool IsReg = false;
+  if (Kind == "caller-stack")
+    CC = CC_C;
+  else if (Kind == "routine-stack")
+    CC = CC_X86StdCall;
+  else if (Kind == "reg-bx" || Kind == "reg-bx-cx" || Kind == "reg-watcall") {
+    CC = CC_X86WatCall;
+    IsReg = true;
+  } else {
+    Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
+        << ("pragma kind '" + Kind + "'")
+        << "internal error: unrecognized Watcom aux kind";
+    return;
+  }
+
+  auto CheckFormAgainstType = [&](FunctionDecl *FD) -> bool {
+    const auto *FPT =
+        FD->getType()->getAs<FunctionProtoType>();
+    if (!FPT)
+      return true; // non-prototype: convention still applies
+    unsigned NArgs = FPT->getNumParams();
+    if (IsReg) {
+      unsigned ExpectRegs = (Kind == "reg-bx")      ? 1
+                            : (Kind == "reg-bx-cx") ? 2
+                                                    : 0; // backend order
+      if (ExpectRegs && NArgs != ExpectRegs) {
+        Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
+            << ("parm arity for '" + Kind + "'")
+            << ("this package supports '" + Kind + "' only with " +
+                llvm::utostr(ExpectRegs) + " argument(s)");
+        FD->setInvalidDecl();
+        return false;
+      }
+      if (FPT->isVariadic()) {
+        Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
+            << "variadic register parm"
+            << "register parm lists do not support variadics in this "
+               "package";
+        FD->setInvalidDecl();
+        return false;
+      }
+    }
+    if (Value == "dx") {
+      // value [dx]: only i16 (or smaller, promoted) integer returns lower
+      // to DX today. Wider returns would silently keep AX: reject.
+      QualType RT = FPT->getReturnType().getCanonicalType();
+      if (!(RT->isIntegerType() && Ctx.getTypeSize(RT) <= 16)) {
+        Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
+            << "value [dx]"
+            << "value [dx] is only supported for 16-bit integer returns "
+               "in this package";
+        FD->setInvalidDecl();
+        return false;
+      }
+    }
+    return true;
+  };
+
+  auto ApplyCC = [&](FunctionDecl *FD) -> bool {
+    const auto *FT = FD->getType()->getAs<FunctionType>();
+    if (!FT)
+      return true;
+    CallingConv Existing = FT->getCallConv();
+    if (Existing != CC_C && Existing != CC) {
+      Diag(PragmaLoc, diag::err_watcom_aux_conflict) << FD->getName();
+      Diag(FD->getLocation(), diag::note_watcom_aux_conflict)
+          << FD->getName();
+      FD->setInvalidDecl();
+      return false;
+    }
+    return true;
+  };
+
+  auto AttachAliasAndNotes = [&](FunctionDecl *FD) {
+    if (!Alias.empty()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      if (auto *Existing = FD->getAttr<AsmLabelAttr>()) {
+        if (Existing->getLabel() != Alias) {
+          Diag(PragmaLoc, diag::err_watcom_aux_conflict) << FD->getName();
+          Diag(Existing->getLocation(), diag::note_watcom_aux_conflict)
+              << FD->getName();
+          FD->setInvalidDecl();
+          return;
+        }
+      } else {
+        FD->addAttr(AsmLabelAttr::CreateImplicit(Ctx, Alias, AttrInfo));
+      }
+    }
+    // Record the Watcom спец bits as function attributes so CodeGen can
+    // lower value/modify genuinely: watcom_value_dx marks DX-return,
+    // watcom_modify_si marks the SI clobber. Only attached when needed;
+    // plain stack/register forms carry no extra attributes.
+    if (Value == "dx" && !FD->hasAttr<WatcomValueDXAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      FD->addAttr(WatcomValueDXAttr::CreateImplicit(Ctx, AttrInfo));
+    }
+    if (Modify == "si" && !FD->hasAttr<WatcomModifySIAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      FD->addAttr(WatcomModifySIAttr::CreateImplicit(Ctx, AttrInfo));
+    }
+    // Record register-parm identities so CodeGen/backend can remap the
+    // generic watcall AX/DX assignment to BX / BX,CX genuinely.
+    if (Kind == "reg-bx" && !FD->hasAttr<WatcomParmBXAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      FD->addAttr(WatcomParmBXAttr::CreateImplicit(Ctx, AttrInfo));
+    }
+    if (Kind == "reg-bx-cx" && !FD->hasAttr<WatcomParmBXCXAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      FD->addAttr(WatcomParmBXCXAttr::CreateImplicit(Ctx, AttrInfo));
+    }
+  };
+
+  // Apply the convention to every declaration of the function (canonical
+  // + redeclarations) so types and call sites stay consistent. Reject a
+  // too-late change after a use or an emitted definition instead of
+  // accepting an inconsistent ABI.
+  auto ApplyToAllDecls = [&](FunctionDecl *Canon) {
+    if (!CheckFormAgainstType(Canon))
+      return;
+    // Too-late policy: if any declaration already has a use or an emitted
+    // definition with a different convention, error instead of mutating
+    // retroactively.
+    for (auto *RD : Canon->redecls()) {
+      const auto *RFT = RD->getType()->getAs<FunctionType>();
+      if (!RFT)
+        continue;
+      if (RFT->getCallConv() != CC_C && RFT->getCallConv() != CC) {
+        Diag(PragmaLoc, diag::err_watcom_aux_conflict) << RD->getName();
+        Diag(RD->getLocation(), diag::note_watcom_aux_conflict)
+            << RD->getName();
+        Canon->setInvalidDecl();
+        return;
+      }
+      if (RD->isUsed() || RD->isDefined()) {
+        const auto *CFT =
+            Canon->getType()->getAs<FunctionType>();
+        if (CFT && CFT->getCallConv() != CC) {
+          Diag(PragmaLoc, diag::err_watcom_aux_conflict) << RD->getName();
+          Diag(RD->getLocation(), diag::note_watcom_aux_conflict)
+              << RD->getName();
+          Canon->setInvalidDecl();
+          return;
+        }
+      }
+    }
+    for (auto *RD : Canon->redecls()) {
+      const auto *RFT = RD->getType()->getAs<FunctionType>();
+      if (!RFT || RFT->getCallConv() == CC)
+        continue;
+      RD->setType(Ctx.adjustType(RD->getType(), [&](QualType T) -> QualType {
+        const auto *IFT = T->getAs<FunctionType>();
+        if (!IFT || IFT->getCallConv() == CC)
+          return T;
+        return Ctx.getQualifiedType(
+            Ctx.adjustFunctionType(IFT, IFT->getExtInfo().withCallingConv(CC)),
+            T.getQualifiers());
+      }));
+    }
+    if (!ApplyCC(Canon))
+      return;
+    AttachAliasAndNotes(Canon);
+    for (auto *RD : Canon->redecls())
+      AttachAliasAndNotes(RD);
+    Diag(PragmaLoc, diag::note_watcom_aux_applied)
+        << (CC == CC_X86WatCall
+                ? "__watcall"
+                : (CC == CC_X86StdCall ? "__stdcall" : "__cdecl"))
+        << Canon->getName();
+  };
+
+  if (Decl *Prev =
+          LookupSingleName(S ? S : TUScope, NameId, PragmaLoc,
+                           LookupOrdinaryName)) {
+    if (auto *FD = dyn_cast<FunctionDecl>(Prev)) {
+      ApplyToAllDecls(FD->getCanonicalDecl());
+      PendingWatcomAux.erase(NameId);
+      return;
+    }
+    Diag(PragmaLoc, diag::err_watcom_aux_conflict) << NameId->getName();
+    Diag(Prev->getLocation(), diag::note_watcom_aux_conflict)
+        << NameId->getName();
+    return;
+  }
+  // Forward reference: apply when the function is declared.
+  PendingWatcomAuxInfo Pending;
+  Pending.PragmaLoc = PragmaLoc;
+  Pending.Kind = Kind;
+  Pending.Alias = Alias;
+  Pending.Value = Value;
+  Pending.Modify = Modify;
+  Pending.Used = false;
+  PendingWatcomAux[NameId] = std::move(Pending);
+}
+
+void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
+  (void)S;
+  if (PendingWatcomAux.empty() || !FD || !FD->getIdentifier())
+    return;
+  if (getASTContext().getTargetInfo().getTriple().getArch() !=
+      llvm::Triple::ia16)
+    return;
+  auto It = PendingWatcomAux.find(FD->getIdentifier());
+  if (It == PendingWatcomAux.end())
+    return;
+  PendingWatcomAuxInfo Pending = It->second;
+  PendingWatcomAux.erase(It);
+  CallingConv CC = CC_C;
+  bool IsReg = false;
+  if (Pending.Kind == "caller-stack")
+    CC = CC_C;
+  else if (Pending.Kind == "routine-stack")
+    CC = CC_X86StdCall;
+  else if (Pending.Kind == "reg-bx" || Pending.Kind == "reg-bx-cx" ||
+           Pending.Kind == "reg-watcall") {
+    CC = CC_X86WatCall;
+    IsReg = true;
+  } else {
+    Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
+        << ("pragma kind '" + Pending.Kind + "'")
+        << "internal error: unrecognized Watcom aux kind";
+    FD->setInvalidDecl();
+    return;
+  }
+  const auto *FT = FD->getType()->getAs<FunctionType>();
+  if (!FT)
+    return;
+  if (FT->getCallConv() != CC_C && FT->getCallConv() != CC) {
+    Diag(Pending.PragmaLoc, diag::err_watcom_aux_conflict) << FD->getName();
+    Diag(FD->getLocation(), diag::note_watcom_aux_conflict) << FD->getName();
+    FD->setInvalidDecl();
+    return;
+  }
+  if (const auto *FPT = FD->getType()->getAs<FunctionProtoType>()) {
+    if (IsReg) {
+      unsigned ExpectRegs = (Pending.Kind == "reg-bx")      ? 1
+                            : (Pending.Kind == "reg-bx-cx") ? 2
+                                                            : 0;
+      if (ExpectRegs && FPT->getNumParams() != ExpectRegs) {
+        Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
+            << ("parm arity for '" + Pending.Kind + "'")
+            << ("this package supports '" + Pending.Kind + "' only with " +
+                llvm::utostr(ExpectRegs) + " argument(s)");
+        FD->setInvalidDecl();
+        return;
+      }
+    }
+    if (Pending.Value == "dx") {
+      QualType RT = FPT->getReturnType().getCanonicalType();
+      if (!(RT->isIntegerType() &&
+            getASTContext().getTypeSize(RT) <= 16)) {
+        Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
+            << "value [dx]"
+            << "value [dx] is only supported for 16-bit integer returns "
+               "in this package";
+        FD->setInvalidDecl();
+        return;
+      }
+    }
+  }
+  // Apply to all redeclarations of the canonical decl so later
+  // redeclarations inherit the convention via normal merge rules.
+  FunctionDecl *Canon = FD->getCanonicalDecl();
+  ASTContext &Ctx = getASTContext();
+  for (auto *RD : Canon->redecls()) {
+    const auto *RFT = RD->getType()->getAs<FunctionType>();
+    if (!RFT || RFT->getCallConv() == CC)
+      continue;
+    RD->setType(Ctx.adjustType(RD->getType(), [&](QualType T) -> QualType {
+      const auto *IFT = T->getAs<FunctionType>();
+      if (!IFT || IFT->getCallConv() == CC)
+        return T;
+      return Ctx.getQualifiedType(
+          Ctx.adjustFunctionType(IFT, IFT->getExtInfo().withCallingConv(CC)),
+          T.getQualifiers());
+    }));
+  }
+  auto AttachOne = [&](FunctionDecl *RD) {
+    if (!Pending.Alias.empty() && !RD->hasAttr<AsmLabelAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(Pending.PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      RD->addAttr(
+          AsmLabelAttr::CreateImplicit(getASTContext(), Pending.Alias,
+                                       AttrInfo));
+    }
+    if (Pending.Value == "dx" && !RD->hasAttr<WatcomValueDXAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(Pending.PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      RD->addAttr(WatcomValueDXAttr::CreateImplicit(getASTContext(),
+                                                    AttrInfo));
+    }
+    if (Pending.Modify == "si" && !RD->hasAttr<WatcomModifySIAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(Pending.PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      RD->addAttr(WatcomModifySIAttr::CreateImplicit(getASTContext(),
+                                                     AttrInfo));
+    }
+    if (Pending.Kind == "reg-bx" && !RD->hasAttr<WatcomParmBXAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(Pending.PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      RD->addAttr(WatcomParmBXAttr::CreateImplicit(getASTContext(),
+                                                   AttrInfo));
+    }
+    if (Pending.Kind == "reg-bx-cx" && !RD->hasAttr<WatcomParmBXCXAttr>()) {
+      AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(Pending.PragmaLoc),
+                                   AttributeCommonInfo::Form::Pragma());
+      RD->addAttr(WatcomParmBXCXAttr::CreateImplicit(getASTContext(),
+                                                     AttrInfo));
+    }
+  };
+  AttachOne(FD);
+  for (auto *RD : Canon->redecls())
+    if (RD != FD)
+      AttachOne(RD);
+}
+
+void Sema::DiagnoseUnappliedPragmaWatcomAux() {
+  for (const auto &Entry : PendingWatcomAux) {
+    Diag(Entry.second.PragmaLoc, diag::err_watcom_aux_unknown_target)
+        << Entry.first->getName();
+    Diag(Entry.second.PragmaLoc, diag::note_watcom_aux_unknown_target)
+        << Entry.first->getName();
+  }
+  PendingWatcomAux.clear();
 }
 
 Sema::FunctionEmissionStatus Sema::getEmissionStatus(const FunctionDecl *FD,
