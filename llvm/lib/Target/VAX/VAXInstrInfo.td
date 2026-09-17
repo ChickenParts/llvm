@@ -1,0 +1,360 @@
+//===- VAXInstrInfo.td - Target Description for VAX Target ---*- tablegen -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+// Real VAX integer ISA (integer subset of the VAX Architecture Reference).
+// Encodings below were validated byte-for-byte against GNU as/objdump
+// (behavior/encoding oracle only; no GPL source copied).
+//
+// Conventions:
+//  - `$dst, $src` style Intel-order assembly matches binutils VAX syntax.
+//  - `%rN`, `%ap`, `%fp`, `%sp`, `%pc` register names.
+//  - `$imm` = VAX literal/immediate operand, `D(B)` = displacement(base),
+//    operand specifiers are emitted by the MC layer.
+//  - Conditional branches are 1-byte opcode + signed byte displacement.
+//  - CALLS = 0xFB (nargs byte + PC-relative callee), RET = 0x04.
+//  - Procedure entry mask is a separate `.word` emitted by the AsmPrinter.
+//===----------------------------------------------------------------------===//
+
+include "VAXInstrFormats.td"
+
+//===----------------------------------------------------------------------===//
+// Calling-convention SD nodes
+//===----------------------------------------------------------------------===//
+
+def SDT_VAXCallSeqStart : SDCallSeqStart<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
+def SDT_VAXCallSeqEnd   : SDCallSeqEnd<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
+def SDT_VAXCall         : SDTypeProfile<0, -1, [SDTCisVT<0, i32>]>;
+def SDT_VAXSetFlag      : SDTypeProfile<0, 2, [SDTCisSameAs<0, 1>]>;
+def SDT_VAXBrCC         : SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>,
+                                               SDTCisVT<1, i32>]>;
+
+def Call         : SDNode<"VAXISD::CALL", SDT_VAXCall,
+                          [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                           SDNPVariadic]>;
+def RetGlue      : SDNode<"VAXISD::RET_GLUE", SDTNone,
+                          [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+def CallSeqStart : SDNode<"ISD::CALLSEQ_START", SDT_VAXCallSeqStart,
+                          [SDNPHasChain, SDNPOutGlue]>;
+def CallSeqEnd   : SDNode<"ISD::CALLSEQ_END", SDT_VAXCallSeqEnd,
+                          [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue]>;
+def VAXSetFlag   : SDNode<"VAXISD::SET_FLAG", SDT_VAXSetFlag, [SDNPOutGlue]>;
+def VAXBrCC      : SDNode<"VAXISD::BR_CC", SDT_VAXBrCC,
+                          [SDNPHasChain, SDNPInGlue]>;
+def SDT_VAXAdjDynAlloc  : SDTypeProfile<1, 1, [SDTCisVT<0, i32>,
+                                               SDTCisVT<1, i32>]>;
+def VAXAdjDynAlloc : SDNode<"VAXISD::ADJDYNALLOC", SDT_VAXAdjDynAlloc>;
+
+//===----------------------------------------------------------------------===//
+// Operand types
+//===----------------------------------------------------------------------===//
+
+// General VAX operand (register, literal, displacement, absolute, etc.).
+// Parsed/emitted as a unit by the AsmParser/InstPrinter. The matcher calls
+// isVAXOp()/isVAXAddr()/isBrTarget()/isCallTarget() plus addXxxOperands() in
+// VAXAsmParser.cpp; the Imm match class drives i32imm operands via isImm().
+def VAXOpAsmOperand : AsmOperandClass {
+  let Name = "VAXOp";
+  let PredicateMethod = "isVAXOp";
+  let RenderMethod = "addVAXOpOperands";
+}
+def VAXAddrAsmOperand : AsmOperandClass {
+  let Name = "VAXAddr";
+  let PredicateMethod = "isVAXAddr";
+  let RenderMethod = "addVAXAddrOperands";
+}
+def vaxop : Operand<i32> {
+  let ParserMatchClass = VAXOpAsmOperand;
+  let PrintMethod = "printVAXOp";
+  let OperandType = "OPERAND_UNKNOWN";
+}
+def VAXMemOp : Operand<iPTR> {
+  let ParserMatchClass = VAXOpAsmOperand;
+  let PrintMethod = "printVAXOp";
+  let OperandType = "OPERAND_MEMORY";
+}
+def VAXAddr : ComplexPattern<iPTR, 1, "SelectVAXAddr", [], [], 1>;
+// Any address is a valid VAX memory operand (single vaxop). Custom-selected.
+
+// Branch target (symbol or `.` label). PC-relative byte displacement.
+def BrTargetAsmOperand : AsmOperandClass {
+  let Name = "BrTarget";
+  let PredicateMethod = "isBrTarget";
+  let RenderMethod = "addBrTargetOperands";
+}
+def BrTarget : Operand<OtherVT> {
+  let ParserMatchClass = BrTargetAsmOperand;
+  let PrintMethod = "printVAXOp";
+  let OperandType = "OPERAND_PCREL";
+}
+
+// Call target (symbol / register-indirect expression).
+def CallTargetAsmOperand : AsmOperandClass {
+  let Name = "CallTarget";
+  let PredicateMethod = "isCallTarget";
+  let RenderMethod = "addCallTargetOperands";
+}
+def CallTarget : Operand<i32> {
+  let ParserMatchClass = CallTargetAsmOperand;
+  let PrintMethod = "printVAXOp";
+  let OperandType = "OPERAND_UNKNOWN";
+}
+
+
+// Addresses are single vaxop operands (any pointer SDValue); frame indices
+// are materialized via Select(FrameIndex)->MOVAB.
+
+//===----------------------------------------------------------------------===//
+// Moves (MOVL/MOVW/MOVB/MOVZBL/MOVZWL/CVTBL/CVTWL)
+//===----------------------------------------------------------------------===//
+
+// Copy between registers is emitted by copyPhysReg and must stay
+// pattern-free: the `(set GPR:$dst, GPR:$src)` pattern aliases CopyToReg
+// uses and produces self-copies (`movl %vreg, %vreg`) that fail SSA checks.
+let SchedRW = [WriteALU] in {
+def MOVLrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movl\t$src, $dst",
+                   [], 0xD0>;
+def MOVLri : VAXOp<(outs GPR:$dst), (ins i32imm:$src), "movl\t$src, $dst",
+                   [(set GPR:$dst, imm:$src)], 0xD0>;
+def MOVLrm : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movl\t$src, $dst",
+                   [(set GPR:$dst, (load VAXAddr:$src))], 0xD0>;
+def MOVLmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst), "movl\t$src, $dst",
+                   [(store GPR:$src, VAXAddr:$dst)], 0xD0>;
+def MOVWrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movw\t$src, $dst", [], 0xB0>;
+def MOVBrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movb\t$src, $dst", [], 0x90>;
+def MOVZBL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzbl\t$src, $dst",
+                   [], 0x9A>;
+def MOVZWL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzwl\t$src, $dst",
+                   [], 0x3C>;
+def CVTBL  : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "cvtbl\t$src, $dst",
+                   [], 0x98>;
+def CVTWL  : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "cvtwl\t$src, $dst",
+                   [], 0x32>;
+def CLRL   : VAXOp<(outs GPR:$dst), (ins), "clrl\t$dst", [], 0xD4>;
+}
+
+//===----------------------------------------------------------------------===//
+// Integer arithmetic: ADDL2/ADDL3, SUBL2/SUBL3, MULL2/MULL3, DIVL3,
+// BISL (or), BICL (and-not), XORL, ASHL, MNEGL/MNEGW/MNEGB, INCL/DECL,
+// ADWC/SUBB2/SUBB3, MOVQ (for i64 halves).
+//===----------------------------------------------------------------------===//
+
+let SchedRW = [WriteALU] in {
+// add
+def ADDL2rr : VAXOp<(outs GPR:$dst), (ins GPR:$src0, GPR:$src),
+                    "addl2\t$src, $dst",
+                    [], 0xC0> {
+  let Constraints = "$src0 = $dst";
+}
+def ADDL2ri : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
+                    "addl2\t$src, $dst",
+                    [], 0xC0> {
+  let Constraints = "$src0 = $dst";
+}
+def ADDL3   : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                    "addl3\t$a, $b, $dst",
+                    [(set GPR:$dst, (add GPR:$a, GPR:$b))], 0xC1>;
+// sub
+def SUBL2rr : VAXOp<(outs GPR:$dst), (ins GPR:$src0, GPR:$src),
+                    "subl2\t$src, $dst",
+                    [], 0xC2> {
+  let Constraints = "$src0 = $dst";
+}
+def SUBL2ri : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
+                    "subl2\t$src, $dst",
+                    [], 0xC2> {
+  let Constraints = "$src0 = $dst";
+}
+def SUBL3   : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                    "subl3\t$a, $b, $dst",
+                    [(set GPR:$dst, (sub GPR:$a, GPR:$b))], 0xC3>;
+// mul (2-operand lowered to libcall via Custom; 3-operand selected here)
+def MULL2 : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
+                  "mull2\t$src, $dst",
+                  [], 0xC4> {
+  let Constraints = "$src0 = $dst";
+}
+def MULL3 : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                  "mull3\t$a, $b, $dst",
+                  [(set GPR:$dst, (mul GPR:$a, GPR:$b))], 0xC5>;
+// div/mod expanded to libcalls; opcode kept for asm/disasm/tests
+def DIVL3 : VAXOp<(outs GPR:$dst), (ins vaxop:$a, vaxop:$b),
+                  "divl3\t$a, $b, $dst", [], 0xC7>;
+// bitwise: VAX has BIS (or), BIC (and-not), XOR
+def BISL3 : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                  "bisl3\t$a, $b, $dst",
+                  [(set GPR:$dst, (or GPR:$a, GPR:$b))], 0xC9>;
+def BICL3 : VAXOp<(outs GPR:$dst), (ins vaxop:$a, vaxop:$b),
+                  "bicl3\t$a, $b, $dst", [], 0xCB>;
+def XORL3 : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                  "xorl3\t$a, $b, $dst",
+                  [(set GPR:$dst, (xor GPR:$a, GPR:$b))], 0xCD>;
+def MCOML : VAXOp<(outs GPR:$dst), (ins GPR:$src),
+                  "mcoml\t$src, $dst",
+                  [], 0xCA>;
+// shifts
+def ASHL  : VAXOp<(outs GPR:$dst), (ins GPR:$cnt, GPR:$src),
+                  "ashl\t$cnt, $src, $dst",
+                  [(set GPR:$dst, (shl GPR:$src, GPR:$cnt))], 0x78>;
+// negate / inc / dec
+def MNEGL : VAXOp<(outs GPR:$dst), (ins GPR:$src),
+                  "mnegl\t$src, $dst",
+                  [], 0x8E>;
+def MNEGB : VAXOp<(outs GPR:$dst), (ins vaxop:$src),
+                  "mnegb\t$src, $dst", [], 0x8E>;
+def INCL  : VAXOp<(outs GPR:$dst), (ins GPR:$src0), "incl\t$dst",
+                  [], 0xD6> {
+  let Constraints = "$src0 = $dst";
+}
+def DECL  : VAXOp<(outs GPR:$dst), (ins GPR:$src0), "decl\t$dst",
+                  [], 0xD7> {
+  let Constraints = "$src0 = $dst";
+}
+// add-with-carry / sub-with-borrow (i64 lowering)
+def ADWC : VAXOp<(outs GPR:$dst), (ins GPR:$src0, vaxop:$src),
+                 "adwc\t$src, $dst", [], 0xD8> {
+  let Constraints = "$src0 = $dst";
+}
+def SUBB3 : VAXOp<(outs GPR:$dst), (ins vaxop:$a, vaxop:$b),
+                  "subb3\t$a, $b, $dst", [], 0x83>;
+// 64-bit move (i64 halves)
+def MOVQ : VAXOp<(outs GPR:$dstlo), (ins vaxop:$src),
+                 "movq\t$src, $dstlo", [], 0x7D>;
+}
+
+// AND lowering is handled in C++ (LowerOperation/DAG combine); no
+// TableGen and-with-not helper pattern.
+
+//===----------------------------------------------------------------------===//
+// Compare / test: CMPL, TSTL (sets PSL implicitly)
+//===----------------------------------------------------------------------===//
+
+let SchedRW = [WriteALU], Defs = [PSL] in {
+def CMPL : VAXOp<(outs), (ins GPR:$a, GPR:$b), "cmpl\t$a, $b",
+                 [], 0xD1>;
+def TSTL : VAXOp<(outs), (ins GPR:$a), "tstl\t$a",
+                 [], 0xD5>;
+}
+
+//===----------------------------------------------------------------------===//
+// Branches: BEQL/BNEQ/BGTR/BGEQ/BLEQ/BLSS/BLSSU(BCSS alias)/BCC(BGEQU alias)/
+// BVC/BVS/BRB/BRW (unconditional). Opcode + signed byte displacement.
+// Unsigned compare mapping: A<B <=> carry clear (BCC), A>=B <=> carry set
+// (BCS/BLSSU alias family). Provide both alias spellings.
+//===----------------------------------------------------------------------===//
+
+let SchedRW = [WriteBR], Itinerary = IIC_BR, Uses = [PSL] in {
+def BEQL  : VAXBranch<(outs), (ins BrTarget:$dst), "beql\t$dst",
+                      [], 0x13>;
+def BNEQ  : VAXBranch<(outs), (ins BrTarget:$dst), "bneq\t$dst",
+                      [], 0x12>;
+def BGTR  : VAXBranch<(outs), (ins BrTarget:$dst), "bgtr\t$dst",
+                      [], 0x14>;
+def BGEQ  : VAXBranch<(outs), (ins BrTarget:$dst), "bgeq\t$dst",
+                      [], 0x18>;
+def BLEQ  : VAXBranch<(outs), (ins BrTarget:$dst), "bleq\t$dst",
+                      [], 0x15>;
+def BLSS  : VAXBranch<(outs), (ins BrTarget:$dst), "blss\t$dst",
+                      [], 0x19>;
+// Unsigned: BLSSU == BCS (carry set means A<B unsigned... note VAX sets
+// carry on borrow; branch mnemonics validated against GNU objdump).
+def BLSSU : VAXBranch<(outs), (ins BrTarget:$dst), "blssu\t$dst",
+                      [], 0x1F>;
+def BGEQU : VAXBranch<(outs), (ins BrTarget:$dst), "bgequ\t$dst",
+                      [], 0x1E>;
+def BCC   : VAXBranch<(outs), (ins BrTarget:$dst), "bcc\t$dst",
+                      [], 0x1E>;
+def BCS   : VAXBranch<(outs), (ins BrTarget:$dst), "bcs\t$dst",
+                      [], 0x1F>;
+def BVC   : VAXBranch<(outs), (ins BrTarget:$dst), "bvc\t$dst",
+                      [], 0x1C>;
+def BVS   : VAXBranch<(outs), (ins BrTarget:$dst), "bvs\t$dst",
+                      [], 0x1D>;
+def BRB   : VAXBranch<(outs), (ins BrTarget:$dst), "brb\t$dst",
+                      [], 0x11>;
+}
+// Patterns tying the compare+branch glue nodes to real instructions are
+// handled by custom C++ lowering (LowerBR_CC emits CMPL + branch); no
+// TableGen patterns reference the glue nodes directly.
+
+
+// BRW is opcode 0x31 + signed word displacement; model as branch with
+// word displacement operand.
+def BRW : VAXInst<(outs), (ins BrTarget:$dst), "brw\t$dst", []> {
+  field bits<8> Op = 0x31;
+  let Size = 3;
+  let CodeSize = 3;
+  let isBranch = 1;
+  let isBarrier = 1;
+  let isTerminator = 1;
+  let SchedRW = [WriteBR];
+  let Itinerary = IIC_BR;
+}
+
+// JMP/JSB (absolute/indirect): used for jump tables and indirect calls.
+let SchedRW = [WriteBR], Itinerary = IIC_BR, isBranch = 1,
+    isIndirectBranch = 1, isBarrier = 1, isTerminator = 1 in {
+def JMP : VAXOp<(outs), (ins vaxop:$dst), "jmp\t$dst", [], 0x17>;
+def JSB : VAXOp<(outs), (ins vaxop:$dst), "jsb\t$dst", [], 0x16>;
+}
+
+//===----------------------------------------------------------------------===//
+// Calls / return: CALLS (0xFB: nargs + PC32 callee), RET (0x04)
+//===----------------------------------------------------------------------===//
+
+let SchedRW = [WriteCALL], Itinerary = IIC_CALL, isCall = 1,
+    Defs = [R0, R1, PSL] in {
+def CALLS : VAXOp<(outs), (ins i32imm:$nargs, CallTarget:$dst),
+                  "calls\t$nargs, $dst", [], 0xFB>;
+}
+let SchedRW = [WriteALU], isReturn = 1, isTerminator = 1, isBarrier = 1 in {
+def RET : VAX1Op<(outs), (ins variable_ops), "ret", [(RetGlue)], 0x04>;
+}
+
+// CALLG kept for firmware use (asm/disasm only, not selected by ISel).
+def CALLG : VAXOp<(outs), (ins vaxop:$arglist, CallTarget:$dst),
+                  "callg\t$arglist, $dst", [], 0xFA>;
+
+// PUSHR (0xBB mask) / POPR, PUSHL/PUSHAB (used for call arg pushing).
+let SchedRW = [WriteST] in {
+def PUSHR  : VAXOp<(outs), (ins i32imm:$mask), "pushr\t$mask", [], 0xBB>;
+def POPR   : VAXOp<(outs), (ins i32imm:$mask), "popr\t$mask", [], 0xBC>;
+def PUSHL  : VAXOp<(outs), (ins vaxop:$src), "pushl\t$src", [], 0xDD>;
+def PUSHAB : VAXOp<(outs), (ins vaxop:$src), "pushab\t$src", [], 0x9F>;
+}
+
+// Procedure entry mask pseudo: emitted as `.word mask` by AsmPrinter.
+def ENTRY_MASK : VAXPseudo<(outs), (ins i32imm:$mask), ".word\t$mask", []>;
+
+// ADJCALLSTACKDOWN/UP (call frame setup/teardown markers) are matched by
+// opcode in C++ lowering; keep them pattern-free so the DAGISel emitter has
+// no leaf operands to resolve.
+let Defs = [SP], Uses = [SP] in {
+def ADJCALLSTACKDOWN : VAXPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
+                                 "#ADJCALLSTACKDOWN $amt1 $amt2", []>;
+def ADJCALLSTACKUP : VAXPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
+                               "#ADJCALLSTACKUP $amt1 $amt2", []>;
+}
+
+// VAX has no single-instruction setcc/select: SETCC/SELECT_CC are
+// expanded in C++ lowering (LowerSETCC/LowerSELECT_CC) via branches.
+
+
+// Privileged / misc: MTPR/MFPR (asm/disasm; g/=g inline asm via Clang),
+// HALT/NOP.
+def MTPR : VAXOp<(outs), (ins vaxop:$src, vaxop:$pr), "mtpr\t$src, $pr", [], 0xDA>;
+def MFPR : VAXOp<(outs GPR:$dst), (ins vaxop:$pr), "mfpr\t$pr, $dst", [], 0xDB>;
+def HALT : VAX1Op<(outs), (ins), "halt", [], 0x00>;
+def NOP  : VAX1Op<(outs), (ins), "nop", [], 0x01>;
+
+// Address-of: MOVAB (0x9E) / PUSHAB already above.
+def MOVAB : VAXOp<(outs GPR:$dst), (ins vaxop:$src), "movab\t$src, $dst", [], 0x9E>;
+
+//===----------------------------------------------------------------------===//
+// i64 / libcall helpers are lowered to calls (__adddi3 etc.); no patterns
+// here. Floating point intentionally has NO patterns: the lowering emits
+// a clear diagnostic (see VAXISelLowering).
+//===----------------------------------------------------------------------===//

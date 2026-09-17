@@ -1,0 +1,63 @@
+# VAX backend draft status
+
+This is an **incomplete, experimental implementation**, checkpointed on
+`work/vax-patty-challenge-20260915` for preservation and review. It is not ready
+for integration into `metachicken` or production use. Tracking issue:
+https://github.com/ChickenParts/llvm/issues/44.
+
+## Source included
+
+The draft adds the VAX triple and data layout, a Clang target, LLVM instruction
+selection and frame/call lowering, an MC assembler/encoder/disassembler, ELF
+relocations and object writing, and a static LLD target. CodeGen, MC and LLD
+regression tests are included. Presence of source or tests is not a claim that
+these features work correctly.
+
+## Recorded validation before this checkpoint
+
+The matching LLVM 24 TableGen and VAX backend libraries built. The executable
+`llc`, `llvm-mc`, `llvm-readobj`, `llvm-objdump`, `FileCheck`, and LLD subsequently
+built as well. Basic assembly smoke tests succeeded. The independent validation
+suite remains failing: GNU instruction-byte parity has not been established,
+scalar code generation fails the machine verifier, and focused tests do not all
+pass. Builds and successful smoke tests do not establish ABI correctness.
+
+## Known blockers
+
+- MC parsing rejects ordinary base-plus-displacement operands and some
+  register-deferred call targets. Byte/word immediate matching and operand
+  encoding/order require repair and independent comparison with GNU tools.
+- Frame-index elimination introduces virtual registers after allocation and
+  uses frame registers with incompatible operand classes.
+- Comparison/select legalization can assert because both SELECT and SELECT_CC
+  are expanded without a supported lowering path.
+- GNU-compatible calling conventions remain unvalidated. The reference ABI
+  preserves R6-R11, starts ordinary stack arguments at 4(AP), uses R1 for an
+  aggregate-return destination and returns that address in R0. Argument copies,
+  callee entry masks, outgoing stack cleanup and register preservation need
+  explicit interoperability tests.
+- PC-relative relocations require validation against GNU objects, including
+  the displacement-field-width adjustment. Recognition of a relocation name
+  is not proof of correct relocation semantics.
+- Floating-point representation and lowering are not validated; using libcalls
+  alone does not reconcile IEEE and VAX representations. Do not rely on floating
+  point, aggregates, varargs, 64-bit arithmetic, atomics or jump tables until
+  their respective tests and ABI checks pass.
+- Dynamic linking, PIC/GOT/PLT and TLS are outside the initial static target.
+
+## Consumer reference and next acceptance gates
+
+A separate GNU GCC/binutils reference at Rooster revision
+`f4b5a38fd150e302894b407704577e2cd36ec6b8` reached
+`Hello, world! from Chick!` under SIMH using the documented configuration
+`timeout: 0`. This changed no stage1, stage2 or kernel ELF bytes. It bypasses
+missing interactive input/timer support and a SIMH resume-at-menu artifact.
+This is reference evidence only: LLVM-built Rooster has not passed acceptance.
+
+Next: repair MC byte parity, scalar instruction selection and frame lowering;
+validate calling conventions with independent GNU interoperability probes;
+then validate LLVM-built Rooster/Chick against the reference configuration.
+Keep each result tied to the actual compiler revision and command used.
+
+Local `.vax-challenge` build products, oracle binaries and Patty run logs are
+not part of this source checkpoint.

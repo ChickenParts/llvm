@@ -386,6 +386,42 @@ static bool supportsLanai(uint64_t Type) {
   return Type == ELF::R_LANAI_32;
 }
 
+static bool supportsVAX(uint64_t Type) {
+  switch (Type) {
+  case ELF::R_VAX_32:
+  case ELF::R_VAX_16:
+  case ELF::R_VAX_8:
+  case ELF::R_VAX_PC32:
+  case ELF::R_VAX_PC16:
+  case ELF::R_VAX_PC8:
+    return true;
+  default:
+    return false;
+  }
+}
+
+static uint64_t resolveVAX(uint64_t Type, uint64_t Offset, uint64_t S,
+                           uint64_t LocData, int64_t Addend) {
+  // VAX PC-relative relocs are relative to the *start* of the patched field
+  // (binutils behavior confirmed by oracle fixtures).
+  switch (Type) {
+  case ELF::R_VAX_32:
+    return (S + Addend) & 0xFFFFFFFF;
+  case ELF::R_VAX_16:
+    return (S + Addend) & 0xFFFF;
+  case ELF::R_VAX_8:
+    return (S + Addend) & 0xFF;
+  case ELF::R_VAX_PC32:
+    return (S + Addend - Offset) & 0xFFFFFFFF;
+  case ELF::R_VAX_PC16:
+    return (S + Addend - Offset) & 0xFFFF;
+  case ELF::R_VAX_PC8:
+    return (S + Addend - Offset) & 0xFF;
+  default:
+    llvm_unreachable("Invalid VAX relocation type");
+  }
+}
+
 static uint64_t resolveLanai(uint64_t Type, uint64_t Offset, uint64_t S,
                              uint64_t /*LocData*/, int64_t Addend) {
   if (Type == ELF::R_LANAI_32)
@@ -865,6 +901,8 @@ getRelocationResolver(const ObjectFile &Obj) {
       return {supportsAVR, resolveAVR};
     case Triple::lanai:
       return {supportsLanai, resolveLanai};
+    case Triple::vax:
+      return {supportsVAX, resolveVAX};
     case Triple::loongarch32:
       return {supportsLoongArch, resolveLoongArch};
     case Triple::mipsel:

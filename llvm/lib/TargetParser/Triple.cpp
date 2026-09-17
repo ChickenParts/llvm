@@ -85,6 +85,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
     return "loongarch64";
   case m68k:
     return "m68k";
+  case vax:
+    return "vax";
   case mips64:
     return "mips64";
   case mips64el:
@@ -286,6 +288,9 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
   case m68k:
     return "m68k";
 
+  case vax:
+    return "vax";
+
   case mips:
   case mipsel:
   case mips64:
@@ -471,6 +476,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("avr", avr)
       .StartsWith("bpf", BPFArch)
       .Case("m68k", m68k)
+      .Case("vax", vax)
       .Case("mips", mips)
       .Case("mipsel", mipsel)
       .Case("mips64", mips64)
@@ -627,6 +633,7 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
           .Case("thumbeb", Triple::thumbeb)
           .Case("avr", Triple::avr)
           .Case("m68k", Triple::m68k)
+          .Case("vax", Triple::vax)
           .Case("msp430", Triple::msp430)
           .Cases({"mips", "mipseb", "mipsallegrex", "mipsisa32r6", "mipsr6"},
                  Triple::mips)
@@ -985,6 +992,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::loongarch32:
   case Triple::loongarch64:
   case Triple::m68k:
+  case Triple::vax:
   case Triple::mips64:
   case Triple::mips64el:
   case Triple::mips:
@@ -1758,6 +1766,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::lanai:
   case llvm::Triple::loongarch32:
   case llvm::Triple::m68k:
+  case llvm::Triple::vax:
   case llvm::Triple::mips:
   case llvm::Triple::mipsel:
   case llvm::Triple::nvptx:
@@ -1869,6 +1878,7 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::lanai:
   case Triple::loongarch32:
   case Triple::m68k:
+  case Triple::vax:
   case Triple::mips:
   case Triple::mipsel:
   case Triple::nvptx:
@@ -1971,6 +1981,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::kalimba:
   case Triple::lanai:
   case Triple::m68k:
+  case Triple::vax:
   case Triple::msp430:
   case Triple::r600:
   case Triple::shave:
@@ -2121,6 +2132,7 @@ Triple Triple::getBigEndianArchVariant() const {
   case Triple::xcore:
   case Triple::ve:
   case Triple::csky:
+  case Triple::vax:
   case Triple::xtensa:
 
   // ARM is intentionally unsupported here, changing the architecture would
@@ -2267,6 +2279,7 @@ bool Triple::isLittleEndian() const {
   case Triple::wasm64:
   case Triple::x86:
   case Triple::x86_64:
+  case Triple::vax:
   case Triple::xcore:
   case Triple::xtensa:
     return true;
@@ -2515,6 +2528,7 @@ ExceptionHandling Triple::getDefaultExceptionHandling() const {
   case Triple::hexagon:
   case Triple::lanai:
   case Triple::m68k:
+  case Triple::vax:
   case Triple::msp430:
   case Triple::systemz:
   case Triple::xcore:

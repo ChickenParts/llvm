@@ -1,0 +1,86 @@
+//===-- VAXISelDAGToDAG.cpp - VAX DAG->DAG selector ---------*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#include "VAXTargetMachine.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/SelectionDAGISel.h"
+#include "llvm/Support/Debug.h"
+
+using namespace llvm;
+
+#define DEBUG_TYPE "vax-isel"
+#define PASS_NAME "VAX DAG->DAG Pattern Instruction Selection"
+
+namespace {
+
+class VAXDAGToDAGISel : public SelectionDAGISel {
+public:
+  explicit VAXDAGToDAGISel(VAXTargetMachine &TM) : SelectionDAGISel(TM) {}
+
+  bool SelectInlineAsmMemoryOperand(const SDValue &Op,
+                                    InlineAsm::ConstraintCode ConstraintCode,
+                                    std::vector<SDValue> &OutOps) override;
+  bool SelectVAXAddr(SDValue Addr, SDValue &Base);
+
+private:
+#include "VAXGenDAGISel.inc"
+
+  void Select(SDNode *N) override;
+
+};
+
+class VAXDAGToDAGISelLegacy : public SelectionDAGISelLegacy {
+public:
+  static char ID;
+  explicit VAXDAGToDAGISelLegacy(VAXTargetMachine &TM)
+      : SelectionDAGISelLegacy(ID, std::make_unique<VAXDAGToDAGISel>(TM)) {}
+};
+
+} // namespace
+
+char VAXDAGToDAGISelLegacy::ID = 0;
+
+INITIALIZE_PASS(VAXDAGToDAGISelLegacy, DEBUG_TYPE, PASS_NAME, false, false)
+
+bool VAXDAGToDAGISel::SelectInlineAsmMemoryOperand(
+    const SDValue &Op, InlineAsm::ConstraintCode ConstraintCode,
+    std::vector<SDValue> &OutOps) {
+  if (ConstraintCode != InlineAsm::ConstraintCode::m)
+    return true;
+  OutOps.push_back(Op);
+  return false;
+}
+
+// Accept any address as a single VAX operand; loads/stores carry the
+// address SDValue directly and the MC layer prints D(B)/symbol forms.
+bool VAXDAGToDAGISel::SelectVAXAddr(SDValue Addr, SDValue &Base) {
+  Base = Addr;
+  return true;
+}
+
+void VAXDAGToDAGISel::Select(SDNode *Node) {
+  if (Node->isMachineOpcode())
+    return;
+  if (Node->getOpcode() == ISD::FrameIndex) {
+    SDLoc DL(Node);
+    int FI = cast<FrameIndexSDNode>(Node)->getIndex();
+    EVT VT = Node->getValueType(0);
+    SDValue TFI = CurDAG->getTargetFrameIndex(FI, VT);
+    CurDAG->SelectNodeTo(Node, VAX::MOVAB, VT, TFI);
+    return;
+  }
+  SelectCode(Node);
+}
+
+VAXISelDAGToDAGPass::VAXISelDAGToDAGPass(VAXTargetMachine &TM)
+    : SelectionDAGISelPass(std::make_unique<VAXDAGToDAGISel>(TM)) {}
+
+FunctionPass *llvm::createVAXISelDagLegacyPass(VAXTargetMachine &TM) {
+  return new VAXDAGToDAGISelLegacy(TM);
+}
