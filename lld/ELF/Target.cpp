@@ -72,6 +72,8 @@ void elf::setTarget(Ctx &ctx) {
     return setLoongArchTargetInfo(ctx);
   case EM_68K:
     return setM68kTargetInfo(ctx);
+  case EM_VAX:
+    return setVAXTargetInfo(ctx);
   case EM_MIPS:
     return setMipsTargetInfo(ctx);
   case EM_MSP430:

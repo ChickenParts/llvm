@@ -1,0 +1,21 @@
+#ifndef ELF_RELOC
+#error "ELF_RELOC must be defined"
+#endif
+
+// VAX ELF relocations (from binutils elf/vax.h; behavior/encoding oracle
+// only — values re-expressed here for LLVM MC/LLD/object tooling).
+ELF_RELOC(R_VAX_NONE,        0)
+ELF_RELOC(R_VAX_32,          1)
+ELF_RELOC(R_VAX_16,          2)
+ELF_RELOC(R_VAX_8,           3)
+ELF_RELOC(R_VAX_PC32,        4)
+ELF_RELOC(R_VAX_PC16,        5)
+ELF_RELOC(R_VAX_PC8,         6)
+ELF_RELOC(R_VAX_GOT32,       7)
+ELF_RELOC(R_VAX_PLT32,       8)
+ELF_RELOC(R_VAX_COPY,        9)
+ELF_RELOC(R_VAX_GLOB_DAT,    10)
+ELF_RELOC(R_VAX_JMP_SLOT,    11)
+ELF_RELOC(R_VAX_RELATIVE,    12)
+ELF_RELOC(R_VAX_GNU_VTINHERIT, 13)
+ELF_RELOC(R_VAX_GNU_VTENTRY, 14)
