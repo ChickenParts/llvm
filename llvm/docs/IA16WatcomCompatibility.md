@@ -20,21 +20,26 @@ support claim.
 
 ## Validation and remaining gaps
 
-Before the latest register-lowering edits, Clang and the required tools built,
-seven focused driver/Sema/CodeGen tests passed, and independent annotation and
-caller-stack-cleanup probes passed. Those tests did not establish arbitrary
-register ABI correctness: separate probes showed DX returns still used AX and
-BX/CX arguments still used AX/DX.
+On 2026-09-20, the register-lowering checkpoint `5075f360367c` rebuilt with
+Ninja and passed all seven existing focused driver/Sema/CodeGen tests, plus
+independent caller-cleanup and constant BX/CX argument and DX return probes.
+The added `ia16-watcom-register-abi.c` checks actual caller/callee transfers at
+O0/O1/O2 with the machine verifier, including consumed DX results, argument
+order and stack cleanup. All three runs pass. Negative controls removing each
+of the BX, BX/CX and DX attributes from emitted IR each fail the assembly checks;
+the unchanged IR passes.
 
-The latest draft adds explicit BX/CX argument and DX return remapping in the
-IA-16 backend, with associated frontend attributes. Its rebuild was interrupted;
-these edits have **not passed the independent register-ABI acceptance checks**.
-Earlier passing results must not be treated as validation of this later tree.
+This establishes only the tested 16-bit integer subset, not arbitrary register
+ABI correctness or runtime interoperability. Further probes still expose
+accepted but incorrect forms: `unsigned char` parameters with `parm [bx]` use
+AX, and `unsigned char` results with `value [dx]` use AX. Wider parameters are
+also accepted without validating that their register group can hold the value.
+These require explicit diagnostics or complete lowering before integration.
 
 Remaining work includes:
 
-- Rebuild and test current caller/callee register remapping, including consumed
-  return values, register pressure and calling-convention interactions.
+- Extend caller/callee coverage to register pressure and calling-convention
+  interactions; fix parameter-width and narrow-result handling described above.
 - Compare supported cases with real Watcom output and run mixed-toolchain
   caller/callee tests with stack and register sentinels.
 - Audit clobber-mask ownership/lifetime and register aliases.
@@ -48,7 +53,8 @@ DOS32/DJGPP and native-on-DOS LLVM are not established by this package.
 ## Tests and reference material
 
 Draft regression tests are under `clang/test/Sema/ia16-watcom-aux*.c`,
-`clang/test/CodeGen/X86/ia16-watcom-aux.c` and
+`clang/test/CodeGen/X86/ia16-watcom-aux.c`,
+`clang/test/CodeGen/X86/ia16-watcom-register-abi.c` and
 `clang/test/Driver/ia16-watcom-compat.c`. Reference-capture fixtures and ABI
 hypotheses are under `llvm/utils/ia16/watcom-compat/`.
 
