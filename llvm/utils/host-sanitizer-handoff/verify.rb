@@ -1,13 +1,17 @@
 #!/usr/bin/env ruby
 require 'fileutils'
 require 'json'
-require 'digest'
+require_relative 'evidence'
 clang, consumer, evidence = ARGV
 abort 'usage: verify.rb CLANG CGA_PACK_C EVIDENCE_DIR' unless evidence
 clang, consumer, evidence = [clang, consumer, evidence].map { |p| File.expand_path(p) }
 FileUtils.mkdir_p(evidence)
 flags = %w[-std=gnu23 -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all]
 results = []
+install = File.realpath(File.join(File.dirname(clang), '..'))
+compiler_realpath = File.realpath(clang)
+snapshot = HandoffEvidence.payload(install)
+record = { compiler_realpath: compiler_realpath, payload: snapshot, complete: false, checks: results }
 run = lambda do |name, args, expected, pattern = nil|
   log = File.join(evidence, "#{name}.log")
   system(*args, out: log, err: [:child, :out])
@@ -15,7 +19,7 @@ run = lambda do |name, args, expected, pattern = nil|
   text = File.read(log)
   passed = (expected == :failure ? status && status != 0 : status == expected) && (!pattern || text.match?(pattern))
   results << {name: name, command: args, exit_status: status, passed: !!passed}
-  File.write(File.join(evidence, 'results.json'), JSON.pretty_generate(results) + "\n")
+  File.write(File.join(evidence, 'results.json'), JSON.pretty_generate(record) + "\n")
   abort "FAILED #{name}: see #{log}" unless passed
 end
 binary = File.join(evidence, 'cga_pack-sanitized')
@@ -43,4 +47,7 @@ fuzzer = File.join(evidence, 'fuzzer.c')
 File.write(fuzzer, "#include <stddef.h>\n#include <stdint.h>\nint LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) { return size && data[0] == 42; }\n")
 run.call('fuzzer-link', [clang, '-g', '-O1', '-fsanitize=fuzzer,address,undefined', fuzzer, '-o', File.join(evidence, 'fuzzer')], 0)
 run.call('fuzzer-run', [File.join(evidence, 'fuzzer'), '-runs=100'], 0, /Done 100 runs/)
+abort 'package changed during verification' unless HandoffEvidence.payload(install) == snapshot
+record[:complete] = true
+File.write(File.join(evidence, 'results.json'), JSON.pretty_generate(record) + "\n")
 puts "#{results.length} checks passed"
