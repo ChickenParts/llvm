@@ -21657,12 +21657,30 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
         FD->setInvalidDecl();
         return false;
       }
+      // Explicit-BX lowering remaps the generic watcall AX/DX slots to
+      // BX/CX only for single i16 values (see X86ISelLoweringCall: ValVT
+      // == MVT::i16). Narrower/wider/non-integer parms would silently keep
+      // the generic assignment, so reject them loudly. Generic
+      // reg-watcall keeps the backend AX/DX/BX/CX order (with promotion
+      // and stack spill) and is not constrained here.
+      for (unsigned I = 0; ExpectRegs && I < NArgs; ++I) {
+        QualType PT = FPT->getParamType(I).getCanonicalType();
+        if (!(PT->isIntegerType() && Ctx.getTypeSize(PT) == 16)) {
+          Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
+              << ("parm type for '" + Kind + "'")
+              << ("'" + Kind + "' only supports 16-bit integer arguments "
+                 "in this package");
+          FD->setInvalidDecl();
+          return false;
+        }
+      }
     }
     if (Value == "dx") {
-      // value [dx]: only i16 (or smaller, promoted) integer returns lower
-      // to DX today. Wider returns would silently keep AX: reject.
+      // value [dx]: only exactly-i16 integer returns lower to DX today
+      // (backend remaps ValVT == i16 AX -> DX). Narrower/wider returns
+      // would silently keep AX: reject.
       QualType RT = FPT->getReturnType().getCanonicalType();
-      if (!(RT->isIntegerType() && Ctx.getTypeSize(RT) <= 16)) {
+      if (!(RT->isIntegerType() && Ctx.getTypeSize(RT) == 16)) {
         Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
             << "value [dx]"
             << "value [dx] is only supported for 16-bit integer returns "
@@ -21866,11 +21884,31 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
         FD->setInvalidDecl();
         return;
       }
+      if (FPT->isVariadic()) {
+        Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
+            << "variadic register parm"
+            << "register parm lists do not support variadics in this "
+               "package";
+        FD->setInvalidDecl();
+        return;
+      }
+      for (unsigned I = 0; ExpectRegs && I < FPT->getNumParams(); ++I) {
+        QualType PT = FPT->getParamType(I).getCanonicalType();
+        if (!(PT->isIntegerType() &&
+              getASTContext().getTypeSize(PT) == 16)) {
+          Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
+              << ("parm type for '" + Pending.Kind + "'")
+              << ("'" + Pending.Kind + "' only supports 16-bit integer "
+                 "arguments in this package");
+          FD->setInvalidDecl();
+          return;
+        }
+      }
     }
     if (Pending.Value == "dx") {
       QualType RT = FPT->getReturnType().getCanonicalType();
       if (!(RT->isIntegerType() &&
-            getASTContext().getTypeSize(RT) <= 16)) {
+            getASTContext().getTypeSize(RT) == 16)) {
         Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
             << "value [dx]"
             << "value [dx] is only supported for 16-bit integer returns "
