@@ -18,15 +18,26 @@ these features work correctly.
 The matching LLVM 24 TableGen and VAX backend libraries built. The executable
 `llc`, `llvm-mc`, `llvm-readobj`, `llvm-objdump`, `FileCheck`, and LLD subsequently
 built as well. Basic assembly smoke tests succeeded. The independent validation
-suite remains failing: GNU instruction-byte parity has not been established,
+suite remains failing: broad GNU instruction-byte parity has not been established,
 scalar code generation fails the machine verifier, and focused tests do not all
 pass. Builds and successful smoke tests do not establish ABI correctness.
 
+The 2026-09-20 displacement checkpoint builds and passes an independent GNU
+object-byte comparison for signed constant `D(%register)` MOVL loads/stores.
+Three enabled MC lit tests pass, including byte/word/long displacement
+boundaries, signed 32-bit limits, malformed operands and MOVL register/immediate
+source order. The displacement test also checks textual `llvm-mc` assembly
+roundtripping. This does not validate object disassembly roundtripping or the
+broader MC/CodeGen suite. Deferred and indexed operands are explicitly rejected
+instead of silently losing their addressing semantics.
+
 ## Known blockers
 
-- MC parsing rejects ordinary base-plus-displacement operands and some
-  register-deferred call targets. Byte/word immediate matching and operand
-  encoding/order require repair and independent comparison with GNU tools.
+- MC parsing still lacks deferred/indexed operands, including register-deferred
+  call targets. Byte/word immediate matching, non-MOVL operand encoding/order,
+  and disassembler operand representations require repair and independent
+  comparison with GNU tools. The displacement checkpoint establishes only the
+  signed constant MOVL subset described above.
 - Frame-index elimination introduces virtual registers after allocation and
   uses frame registers with incompatible operand classes.
 - Comparison/select legalization can assert because both SELECT and SELECT_CC
