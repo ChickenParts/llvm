@@ -1,11 +1,11 @@
-# REQUIRES: vax
+# REQUIRES: vax-registered-target
 # RUN: llvm-mc -filetype=obj -triple=vax-unknown-elf %s -o %t.o
 # RUN: llvm-readobj -r %t.o | FileCheck %s
 # RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=DISASM
 
-# CHECK: R_VAX_PC8 {{.*}} target1
-# CHECK: R_VAX_PC16 {{.*}} target2
-# CHECK: R_VAX_PC32 {{.*}} myfunc
+# CHECK: R_VAX_PC8 target1
+# CHECK: R_VAX_PC16 target2
+# CHECK: R_VAX_PC32 myfunc
 
 # DISASM: brb
 # DISASM: brw
