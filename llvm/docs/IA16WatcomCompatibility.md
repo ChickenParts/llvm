@@ -30,16 +30,19 @@ of the BX, BX/CX and DX attributes from emitted IR each fail the assembly checks
 the unchanged IR passes.
 
 This establishes only the tested 16-bit integer subset, not arbitrary register
-ABI correctness or runtime interoperability. Further probes still expose
-accepted but incorrect forms: `unsigned char` parameters with `parm [bx]` use
-AX, and `unsigned char` results with `value [dx]` use AX. Wider parameters are
-also accepted without validating that their register group can hold the value.
-These require explicit diagnostics or complete lowering before integration.
+ABI correctness or runtime interoperability. The follow-up type checks reject
+non-16-bit integer parameters for explicit BX/BX-CX groups and non-16-bit
+integer DX returns, in both pragma declaration orders. These forms previously
+silently used incorrect registers or incomplete register groups. Regression
+coverage checks narrow, wide, floating and aggregate arguments, unsupported
+returns, and retained acceptance of supported integer forms. The build and
+independent register/cleanup checks pass after this change. Supporting the
+rejected forms still requires complete lowering and interoperability tests.
 
 Remaining work includes:
 
 - Extend caller/callee coverage to register pressure and calling-convention
-  interactions; fix parameter-width and narrow-result handling described above.
+  interactions; implement the unsupported argument/result types described above.
 - Compare supported cases with real Watcom output and run mixed-toolchain
   caller/callee tests with stack and register sentinels.
 - Audit clobber-mask ownership/lifetime and register aliases.
