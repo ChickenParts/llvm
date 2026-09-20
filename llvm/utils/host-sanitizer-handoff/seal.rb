@@ -1,14 +1,20 @@
 #!/usr/bin/env ruby
 # Run verification first; publish the package only after all probes pass.
-require 'digest'
+require_relative 'evidence'
 require 'json'
 require 'fileutils'
 root = File.expand_path(ARGV.fetch(0))
 install = File.join(root, 'install')
 manifest_path = File.join(install, 'MANIFEST.json')
 abort 'already sealed; use a new handoff root' if File.exist?(manifest_path)
-checks = JSON.parse(File.read(File.join(root, 'evidence/verification/results.json')))
-abort 'verification incomplete' unless checks.size == 12 && checks.all? { |c| c['passed'] }
+record = JSON.parse(File.read(File.join(root, 'evidence/verification/results.json')))
+checks = record.fetch('checks')
+abort 'verification incomplete' unless record['complete'] == true &&
+  checks.map { |c| c['name'] }.sort == HandoffEvidence::CHECKS.sort &&
+  checks.all? { |c| c['passed'] == true }
+abort 'verification used another compiler' unless
+  record['compiler_realpath'] == File.realpath(File.join(install, 'bin/clang'))
+abort 'package changed since verification' unless record['payload'] == HandoffEvidence.payload(install)
 FileUtils.cp(File.join(root, 'build/CMakeCache.txt'), File.join(install, 'BUILD-CMAKE-CACHE.txt'))
 files = {}
 links = {}

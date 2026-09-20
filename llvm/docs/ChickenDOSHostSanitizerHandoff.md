@@ -65,6 +65,22 @@ ruby llvm/utils/host-sanitizer-handoff/verify.rb \
 ruby llvm/utils/host-sanitizer-handoff/seal.rb /mnt/build/new-host-sanitizer-handoff
 ```
 
+The build helper requires HEAD to match the documented runtime pin by default;
+its optional fifth argument explicitly selects a different full commit SHA for
+future handoffs. Both staged/unstaged changes and untracked files (including
+ignored files) in `compiler-rt`, `cmake`, or `llvm/cmake` are rejected. Run these
+helpers from a separate checkout when their own revision is newer than the
+runtime source pin.
+
+Verification records the resolved compiler path and a SHA256/symlink snapshot
+of the install payload. Sealing requires that same compiler and unchanged
+payload, all twelve distinct named checks, and a completed verification run.
+`MANIFEST.json` and `BUILD-CMAKE-CACHE.txt` are publication metadata excluded
+from the pre-seal payload snapshot. This prevents accidentally publishing stale
+or wrong-compiler evidence; it is not an adversarial evidence-signing protocol.
+The already published package and its manifest hash above remain unchanged;
+additional verification is retained in `evidence/verification-bound`.
+
 Ninja builds and installs compiler-rt. Ruby drives the independent smoke probes;
 there are no command timeouts. Twelve checks passed:
 
