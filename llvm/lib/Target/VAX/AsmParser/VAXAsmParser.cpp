@@ -8,7 +8,8 @@
 // Parses GNU VAX assembly (binutils syntax):
 //   movl %r1, %r2 | addl3 %r1, %r2, %r3 | movl $42, %r0
 //   subl2 $16, %sp | cmpl %r0, $10 | beql target | calls $2, func
-//   mtpr $31, $18 | mfpr $18, %r0 | 4(%ap) | *4(%ap)[%r0] style memory
+//   mtpr $31, $18 | mfpr $18, %r0 | 4(%ap) style memory
+// Deferred and indexed operands are diagnosed as unsupported.
 // Registers accept an optional `%` prefix (`r0` and `%r0` both parse).
 //===----------------------------------------------------------------------===//
 
@@ -33,6 +34,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Support/SMLoc.h"
 #include <memory>
 
@@ -76,7 +78,7 @@ private:
 };
 
 // A parsed VAX operand: either a register or a generic expression
-// (immediate `$N`, displacement `D(B)`, absolute/deferred, symbol).
+// (immediate `$N`, constant displacement `D(B)`, or symbol).
 struct VAXOperand : public MCParsedAsmOperand {
   enum KindTy : unsigned { k_Token, k_Register, k_Expr } Kind;
   SMLoc StartLoc, EndLoc;
@@ -230,75 +232,19 @@ VAXAsmParser::parseVAXRegister(bool RestorePercent) {
   return nullptr;
 }
 
-// Parse one VAX operand:
-//   %rN | rN (register)
-//   $expr (immediate/literal)
-//   D(B) / *D(B) / (B) / symbol / *symbol / [Rn] indexed tails (kept as expr)
-// Anything else is parsed as a general expression (symbol, number, etc.).
+// Parse a register, immediate, signed constant displacement(base), or symbol.
 std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
   AsmLexer &Lexer = getParser().getLexer();
   SMLoc Start = getParser().getTok().getLoc();
-  // Deferred/indirect marker `*` is part of the operand text.
-  bool Deferred = false;
   if (Lexer.getKind() == AsmToken::Star) {
-    Deferred = true;
-    getParser().Lex();
+    Error(Start, "deferred operands are not supported");
+    return nullptr;
   }
   if (Lexer.getKind() == AsmToken::Percent ||
       Lexer.getKind() == AsmToken::Identifier) {
-    // Peek: identifier that names a register -> register operand.
-    // Save lexer state by attempting register parse with restore.
-    size_t TokCount = 0;
-    (void)TokCount;
-    AsmToken SavedTok = getParser().getTok();
-    if (auto R = parseVAXRegister(/*RestorePercent=*/true)) {
-      // A register followed by `(`/`[` continues as a memory expression;
-      // fall through to expression parsing anchored at Start is complex, so
-      // handle the common `D(R)` case by re-parsing as expression below only
-      // when a paren follows. Simplest correct approach: if next token opens
-      // a paren/bracket, discard register parse and parse full expression.
-      if (Lexer.getKind() == AsmToken::LParen ||
-          Lexer.getKind() == AsmToken::LBrac) {
-        // Rewind: unlex is limited; instead parse displacement expression
-        // manually: base = R, then (disp) tail becomes part of expr string.
-        // Build `base + disp` via MCExpr parsing of the remainder.
-        const MCExpr *Disp = nullptr;
-        // Expect '(' expr ')'.
-        getParser().Lex(); // eat '('
-        if (getParser().parseExpression(Disp))
-          return nullptr;
-        if (Lexer.getKind() != AsmToken::RParen)
-          return nullptr;
-        getParser().Lex();
-        const MCExpr *Base = MCSymbolRefExpr::create(
-            getParser().getContext().getOrCreateSymbol(
-                VAXInstPrinter::getRegisterName(R->getReg())),
-            getParser().getContext());
-        (void)Base;
-        // Represent D(B) as `Disp + B-reg-symbol` placeholder; the emitter
-        // recognizes register symbols by name. Simpler: keep full text as
-        // `Disp(B)` string is lost; instead emit binary add of Disp and a
-        // target-specific wrapper is overkill. Practical encoding: VAX
-        // displacement mode is (base + disp); record as MCBinaryExpr Add of
-        // the displacement and a symbol naming the register.
-        const MCExpr *RegSym = MCSymbolRefExpr::create(
-            getParser().getContext().getOrCreateSymbol(
-                (Twine("%") +
-                 VAXInstPrinter::getRegisterName(R->getReg()))
-                    .str()),
-            getParser().getContext());
-        const MCExpr *E = MCBinaryExpr::createAdd(Disp, RegSym, getParser().getContext());
-        return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc());
-      }
+    if (auto R = parseVAXRegister(/*RestorePercent=*/true))
       return R;
-    }
-    // Not a register: fall through to expression parsing. Rewind one token
-    // if we consumed `%`.
-    if (SavedTok.getKind() == AsmToken::Percent) {
-      // parseVAXRegister with restore already unlexed it.
-    }
   }
-  // `$expr` immediate.
   if (Lexer.getKind() == AsmToken::Dollar) {
     getParser().Lex();
     const MCExpr *E = nullptr;
@@ -306,32 +252,42 @@ std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
       return nullptr;
     return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc());
   }
-  // General expression (symbol, number, `D(B)` with numeric D handled by
-  // the expression parser since parens are expression grouping... note
-  // `4(%ap)` parses as call-like expression `4` applied to `%ap`; the MC
-  // expression parser handles `Symbol()` as function-call syntax which we
-  // accept and re-interpret in the emitter by structure).
+
   const MCExpr *E = nullptr;
-  SMLoc ExprStart = getParser().getTok().getLoc();
   if (getParser().parseExpression(E))
     return nullptr;
-  // Trailing index `[Rn]` (e.g. `*4(%ap)[%r0]`): consume and fold into a
-  // binary add with the index register symbol.
-  if (Lexer.getKind() == AsmToken::LBrac) {
-    getParser().Lex();
-    auto Idx = parseVAXRegister(/*RestorePercent=*/false);
-    if (!Idx || Lexer.getKind() != AsmToken::RBrac)
+  // Generic expression parsing stops before the VAX base-register suffix.
+  // Fold the signed displacement before wrapping it in the representation
+  // shared with the emitter; a unary-minus expression is not a relocation.
+  if (Lexer.getKind() == AsmToken::LParen) {
+    int64_t Disp;
+    if (!E->evaluateAsAbsolute(Disp) || !isInt<32>(Disp)) {
+      Error(Start, "displacement must be a signed 32-bit constant");
       return nullptr;
+    }
     getParser().Lex();
-    const MCExpr *IdxSym = MCSymbolRefExpr::create(
-        getParser().getContext().getOrCreateSymbol(
-            (Twine("%") + VAXInstPrinter::getRegisterName(Idx->getReg()))
-                .str()),
-        getParser().getContext());
-    E = MCBinaryExpr::createAdd(E, IdxSym, getParser().getContext());
+    auto Base = parseVAXRegister(/*RestorePercent=*/false);
+    if (!Base || Base->getReg() == VAX::PSL) {
+      Error(getParser().getTok().getLoc(),
+            "expected base register in displacement operand");
+      return nullptr;
+    }
+    if (Lexer.getKind() != AsmToken::RParen) {
+      Error(getParser().getTok().getLoc(), "expected ')' after base register");
+      return nullptr;
+    }
+    getParser().Lex();
+    MCContext &Ctx = getParser().getContext();
+    const MCExpr *Reg = MCSymbolRefExpr::create(
+        Ctx.getOrCreateSymbol(
+            (Twine("%") + VAXInstPrinter::getRegisterName(Base->getReg())).str()),
+        Ctx);
+    E = MCBinaryExpr::createAdd(MCConstantExpr::create(Disp, Ctx), Reg, Ctx);
   }
-  (void)Deferred;
-  (void)ExprStart;
+  if (Lexer.getKind() == AsmToken::LBrac) {
+    Error(getParser().getTok().getLoc(), "indexed operands are not supported");
+    return nullptr;
+  }
   return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc());
 }
 

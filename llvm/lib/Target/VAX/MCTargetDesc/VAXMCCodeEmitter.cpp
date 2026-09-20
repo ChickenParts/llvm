@@ -298,6 +298,14 @@ void VAXMCCodeEmitter::encodeInstruction(
     CB.push_back(char(MI.getOperand(0).getImm() & 0xFF));
     return;
   }
+  // MOVL definitions place the destination first in the MC operand list,
+  // whereas the encoded VAX operands are source then destination. Stores
+  // have no register definition and already carry source-first operands.
+  if (Opc == VAX::MOVLrr || Opc == VAX::MOVLri || Opc == VAX::MOVLrm) {
+    emitSpec(MI.getOperand(1), false, false, CB, Fixups);
+    emitSpec(MI.getOperand(0), false, false, CB, Fixups);
+    return;
+  }
   // Everything else: remaining operands in order as specifiers.
   for (unsigned i = SkipFirst; i < NumOps; ++i)
     emitSpec(MI.getOperand(i), IsCall, false, CB, Fixups);

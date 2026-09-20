@@ -18,6 +18,7 @@
 #include "llvm/MC/MCInstPrinter.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/Support/Casting.h"
+#include <utility>
 
 using namespace llvm;
 
@@ -43,14 +44,18 @@ void VAXInstPrinter::printVAXOp(const MCInst *MI, unsigned OpNo,
   }
   assert(Op.isExpr() && "unexpected VAX operand");
   const MCExpr *E = Op.getExpr();
-  // Displacement(base): peel `add(sym, disp)` into `disp(sym)`.
+  // The parser and lowering represent displacement(base) as an addition
+  // of a constant and a symbol spelling the base register, in either order.
   if (E->getKind() == MCExpr::Binary) {
     const auto *BE = cast<MCBinaryExpr>(E);
     if (BE->getOpcode() == MCBinaryExpr::Add) {
-      if (const auto *CE = dyn_cast<MCConstantExpr>(BE->getRHS())) {
-        MAI.printExpr(O, *BE->getLHS());
-        O << '+';
-        O << CE->getValue();
+      const MCExpr *L = BE->getLHS(), *R = BE->getRHS();
+      if (isa<MCConstantExpr>(R))
+        std::swap(L, R);
+      const auto *Disp = dyn_cast<MCConstantExpr>(L);
+      const auto *Base = dyn_cast<MCSymbolRefExpr>(R);
+      if (Disp && Base && Base->getSymbol().getName().starts_with("%")) {
+        O << Disp->getValue() << '(' << Base->getSymbol().getName() << ')';
         return;
       }
     }
