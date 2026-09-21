@@ -215,6 +215,11 @@ def MCOML : VAXOp<(outs GPR:$dst), (ins GPR:$src),
 def ASHL  : VAXOp<(outs GPR:$dst), (ins GPR:$cnt, GPR:$src),
                   "ashl\t$cnt, $src, $dst",
                   [(set GPR:$dst, (shl GPR:$src, GPR:$cnt))], 0x78>;
+// EXTZV extracts an unsigned field from a register. For a defined i32 shift,
+// count is 0..31 and the field width is 32-count.
+def EXTZV : VAXOp<(outs GPR:$dst),
+                   (ins vaxop:$pos, vaxop:$size, GPR:$src),
+                   "extzv\t$pos, $size, $src, $dst", [], 0xEF>;
 // negate / inc / dec
 def MNEGL : VAXOp<(outs GPR:$dst), (ins GPR:$src),
                   "mnegl\t$src, $dst",
@@ -411,3 +416,11 @@ let usesCustomInserter = 1, isCodeGenOnly = 1, hasSideEffects = 0 in
     (ins GPR:$lhs, GPR:$rhs, GPR:$tv, GPR:$fv, i32imm:$cc), "",
     [(set GPR:$dst, (VAXSelectCC GPR:$lhs, GPR:$rhs, GPR:$tv,
                                              GPR:$fv, timm:$cc))]>;
+
+// Register-only bitwise and right-shift selections.
+def : Pat<(srl GPR:$src, GPR:$count),
+          (EXTZV GPR:$count, (SUBL3 GPR:$count, (MOVLri 32)), GPR:$src)>;
+def : Pat<(and GPR:$a, GPR:$b),
+          (BICL3 (MCOML GPR:$a), GPR:$b)>;
+def : Pat<(sra GPR:$src, GPR:$count),
+          (ASHL (MNEGL GPR:$count), GPR:$src)>;
