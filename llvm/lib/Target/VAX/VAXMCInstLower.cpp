@@ -75,10 +75,21 @@ MCOperand VAXMCInstLower::LowerSymbolOperand(const MachineOperand &MO,
 
 void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
   unsigned Opc = MI->getOpcode();
-  if (Opc == VAX::LOAD32 || Opc == VAX::STORE32 || Opc == VAX::LEA32) {
-    OutMI.setOpcode(Opc == VAX::LOAD32    ? VAX::MOVLrm
-                    : Opc == VAX::STORE32 ? VAX::MOVLmr
-                                          : VAX::MOVAB);
+  unsigned MemoryOpcode = 0;
+  switch (Opc) {
+  case VAX::LOAD32: MemoryOpcode = VAX::MOVLrm; break;
+  case VAX::STORE32: MemoryOpcode = VAX::MOVLmr; break;
+  case VAX::LEA32: MemoryOpcode = VAX::MOVAB; break;
+  case VAX::LOAD8S: MemoryOpcode = VAX::CVTBL; break;
+  case VAX::LOAD8Z: MemoryOpcode = VAX::MOVZBL; break;
+  case VAX::LOAD16S: MemoryOpcode = VAX::CVTWL; break;
+  case VAX::LOAD16Z: MemoryOpcode = VAX::MOVZWL; break;
+  case VAX::STORE8: MemoryOpcode = VAX::MOVBmr; break;
+  case VAX::STORE16: MemoryOpcode = VAX::MOVWmr; break;
+  default: break;
+  }
+  if (MemoryOpcode) {
+    OutMI.setOpcode(MemoryOpcode);
     OutMI.addOperand(MCOperand::createReg(MI->getOperand(0).getReg()));
     const MachineOperand &BaseMO = MI->getOperand(1);
     const MCExpr *Expr;
