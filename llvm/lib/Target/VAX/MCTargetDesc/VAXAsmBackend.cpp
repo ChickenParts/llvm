@@ -61,20 +61,30 @@ bool VAXAsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
 void VAXAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                const MCValue &Target, uint8_t *Data,
                                uint64_t Value, bool IsResolved) {
-  if (!IsResolved)
-    Asm->getWriter().recordRelocation(F, Fixup, Target, Value);
-
   MCFixupKind Kind = Fixup.getKind();
   unsigned NumBytes = (getFixupKindInfo(Kind).TargetSize + 7) / 8;
+  if (!IsResolved) {
+    MCValue RelocTarget = Target;
+    // Generic symbol-minus-PC data expressions (including DWARF FDEs) use
+    // the field start. VAX ELF PC-relative relocations instead subtract the
+    // field end. Instruction fixups already use that architectural contract.
+    if ((Kind == FK_Data_1 || Kind == FK_Data_2 || Kind == FK_Data_4) &&
+        (Fixup.isPCRel() || Target.getSubSym()))
+      RelocTarget.setConstant(Target.getConstant() + NumBytes);
+    Asm->getWriter().recordRelocation(F, Fixup, RelocTarget, Value);
+  }
+  assert(Fixup.getOffset() + NumBytes <= F.getSize() && "Invalid fixup offset");
+  // MCAssembler already advances Data to the fixup field. Adding the offset
+  // again corrupts following bytes (including CIE pointers in .eh_frame).
   if (!Value)
     return;
   uint64_t CurVal = 0;
   for (unsigned i = 0; i != NumBytes; ++i)
-    CurVal |= uint64_t(Data[Fixup.getOffset() + i]) << (i * 8);
+    CurVal |= uint64_t(Data[i]) << (i * 8);
   uint64_t Mask = (NumBytes >= 8) ? ~0ULL : ((1ULL << (NumBytes * 8)) - 1);
   CurVal |= Value & Mask;
   for (unsigned i = 0; i != NumBytes; ++i)
-    Data[Fixup.getOffset() + i] = uint8_t((CurVal >> (i * 8)) & 0xff);
+    Data[i] = uint8_t((CurVal >> (i * 8)) & 0xff);
 }
 
 std::unique_ptr<MCObjectTargetWriter>
