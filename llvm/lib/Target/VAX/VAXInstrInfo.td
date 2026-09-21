@@ -194,7 +194,7 @@ def XORL3 : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                   [(set GPR:$dst, (xor GPR:$a, GPR:$b))], 0xCD>;
 def MCOML : VAXOp<(outs GPR:$dst), (ins GPR:$src),
                   "mcoml\t$src, $dst",
-                  [], 0xCA>;
+                  [], 0xD2>;
 // shifts
 def ASHL  : VAXOp<(outs GPR:$dst), (ins GPR:$cnt, GPR:$src),
                   "ashl\t$cnt, $src, $dst",
@@ -202,7 +202,7 @@ def ASHL  : VAXOp<(outs GPR:$dst), (ins GPR:$cnt, GPR:$src),
 // negate / inc / dec
 def MNEGL : VAXOp<(outs GPR:$dst), (ins GPR:$src),
                   "mnegl\t$src, $dst",
-                  [], 0x8E>;
+                  [], 0xCE>;
 def MNEGB : VAXOp<(outs GPR:$dst), (ins vaxop:$src),
                   "mnegb\t$src, $dst", [], 0x8E>;
 def INCL  : VAXOp<(outs GPR:$dst), (ins GPR:$src0), "incl\t$dst",
