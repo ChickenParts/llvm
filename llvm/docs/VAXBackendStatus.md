@@ -31,13 +31,21 @@ roundtripping. This does not validate object disassembly roundtripping or the
 broader MC/CodeGen suite. Deferred and indexed operands are explicitly rejected
 instead of silently losing their addressing semantics.
 
+The 2026-09-20 MC operand checkpoint independently compares 34 integer
+instruction forms with GNU as 2.45, plus 35 CALLS count and PUSHR/POPR mask
+cases. All byte comparisons pass. GNU bytes also roundtrip through LLVM
+disassembly and GNU assembly for all 69 cases. This covers source/destination
+order, tied operands, corrected MNEGL/MCOML/POPR opcodes, immediate widths and
+signed payloads. Eight MC lit tests pass, including overflow diagnostics and
+truncated immediate decoding. This is a bounded instruction/operand fixture
+set, not acceptance of every VAX opcode or addressing mode.
+
 ## Known blockers
 
 - MC parsing still lacks deferred/indexed operands, including register-deferred
-  call targets. Byte/word immediate matching, non-MOVL operand encoding/order,
-  and disassembler operand representations require repair and independent
-  comparison with GNU tools. The displacement checkpoint establishes only the
-  signed constant MOVL subset described above.
+  call targets. Byte/word immediate matching remains unsupported. The checked
+  integer operand forms above pass independent comparisons; other addressing
+  modes, symbolic operands and instruction variants still need validation.
 - Frame-index elimination introduces virtual registers after allocation and
   uses frame registers with incompatible operand classes.
 - Comparison/select legalization can assert because both SELECT and SELECT_CC

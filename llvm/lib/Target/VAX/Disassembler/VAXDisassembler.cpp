@@ -14,14 +14,20 @@
 #include "VAXDisassembler.h"
 
 #include "MCTargetDesc/VAXBaseInfo.h"
+#include "MCTargetDesc/VAXInstPrinter.h"
 #include "MCTargetDesc/VAXMCTargetDesc.h"
 #include "TargetInfo/VAXTargetInfo.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/Twine.h"
 #include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Endian.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 
 #define DEBUG_TYPE "vax-disassembler"
@@ -55,10 +61,11 @@ static unsigned regFromNum(unsigned N) {
 
 // Decode one operand specifier at Bytes[Off..]. Returns bytes consumed,
 // or 0 on failure. Produces an immediate (literal/short-literal) or a
-// register; complex memory specifiers decode to (base, disp) immediates
-// best-effort and Fail when out of range.
+// register; supported displacement operands use the same single expression
+// representation as the parser and encoder. Truncated operands fail.
 static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
-                           bool &IsImm, int64_t &Imm) {
+                           bool &IsImm, int64_t &Imm, MCContext &Ctx,
+                           unsigned ImmSize = 4) {
   if (Off >= Bytes.size())
     return 0;
   uint8_t B = Bytes[Off];
@@ -69,31 +76,27 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     Imm = B;
     return 1;
   }
-  // Literal nibble forms 0x80-0x8F handled as immediates 0..15 by mode below.
-  uint8_t Mode = B >> 4;
   uint8_t Reg = B & 0xF;
-  switch (Mode) {
-  case 0x5: // register
+  if ((B & 0xF0) == 0x50) {
     MI.addOperand(MCOperand::createReg(regFromNum(Reg)));
     IsImm = false;
     return 1;
-  case 0x8: // short literal / immediate byte follows for some
-  case 0x9:
-  case 0xA:
-  case 0xB:
-    // Simplified: treat as register+displacement forms below.
-    break;
-  default:
-    break;
   }
+  auto addDisplacement = [&](int64_t D) {
+    const MCExpr *Base = MCSymbolRefExpr::create(
+        Ctx.getOrCreateSymbol(
+            (Twine("%") + VAXInstPrinter::getRegisterName(regFromNum(Reg))).str()),
+        Ctx);
+    MI.addOperand(MCOperand::createExpr(MCBinaryExpr::createAdd(
+        MCConstantExpr::create(D, Ctx), Base, Ctx)));
+    IsImm = false;
+  };
   // Byte displacement: 0xA0|reg .. 0xAF|reg + 1 byte.
   if ((B & 0xF0) == 0xA0) {
     if (Off + 1 >= Bytes.size())
       return 0;
     int8_t D = (int8_t)Bytes[Off + 1];
-    MI.addOperand(MCOperand::createReg(regFromNum(Reg)));
-    MI.addOperand(MCOperand::createImm(D));
-    IsImm = false;
+    addDisplacement(D);
     return 2;
   }
   // Word displacement: 0xC0|reg + 2 bytes; long: 0xE0|reg + 4 bytes.
@@ -101,29 +104,28 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     if (Off + 2 >= Bytes.size())
       return 0;
     int16_t D = (int16_t)support::endian::read16le(Bytes.data() + Off + 1);
-    MI.addOperand(MCOperand::createReg(regFromNum(Reg)));
-    MI.addOperand(MCOperand::createImm(D));
-    IsImm = false;
+    addDisplacement(D);
     return 3;
   }
   if ((B & 0xF0) == 0xE0) {
     if (Off + 4 >= Bytes.size())
       return 0;
     int32_t D = (int32_t)support::endian::read32le(Bytes.data() + Off + 1);
-    MI.addOperand(MCOperand::createReg(regFromNum(Reg)));
-    MI.addOperand(MCOperand::createImm(D));
-    IsImm = false;
+    addDisplacement(D);
     return 5;
   }
-  // Absolute / immediate long: 0x9F / 0x8F + 4 bytes.
-  if (B == 0x8F || B == 0x9F) {
-    if (Off + 4 >= Bytes.size())
+  // Immediate payload size is determined by the instruction operand type.
+  // Absolute addressing (0x9f) is a distinct addressing mode.
+  if (B == 0x8F) {
+    if (Bytes.size() - Off - 1 < ImmSize)
       return 0;
-    int32_t D = (int32_t)support::endian::read32le(Bytes.data() + Off + 1);
-    MI.addOperand(MCOperand::createImm(D));
+    uint64_t Value = 0;
+    for (unsigned I = 0; I != ImmSize; ++I)
+      Value |= uint64_t(Bytes[Off + 1 + I]) << (I * 8);
+    Imm = SignExtend64(Value, ImmSize * 8);
+    MI.addOperand(MCOperand::createImm(Imm));
     IsImm = true;
-    Imm = D;
-    return 5;
+    return 1 + ImmSize;
   }
   return 0;
 }
@@ -180,14 +182,14 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     MCInst Tmp;
     bool IsImm = false;
     int64_t Imm = 0;
-    unsigned N = decodeSpec(Bytes, 1, Tmp, IsImm, Imm);
+    unsigned N = decodeSpec(Bytes, 1, Tmp, IsImm, Imm, getContext());
     if (!N || Tmp.getNumOperands() != 1) return Fail();
     Instr.setOpcode(VAX::CALLS);
     Instr.addOperand(Tmp.getOperand(0));
-    // Callee: PC-relative long displacement spec (EF AF FA ..) or absolute.
+    // Decode the callee address using the same operand representation.
     size_t Off = 1 + N;
     MCInst Callee;
-    unsigned M = decodeSpec(Bytes, Off, Callee, IsImm, Imm);
+    unsigned M = decodeSpec(Bytes, Off, Callee, IsImm, Imm, getContext());
     if (!M) return Fail();
     for (unsigned i = 0; i < Callee.getNumOperands(); ++i)
       Instr.addOperand(Callee.getOperand(i));
@@ -197,7 +199,9 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   // Generic 2/3-operand integer ops: decode opcode then N specs.
   struct OpEntry { uint8_t Code; unsigned Opc; unsigned NSpecs; };
   static const OpEntry Table[] = {
-      {VAXOp::MOVL, VAX::MOVLrm, 2}, {VAXOp::CMPL, VAX::CMPL, 2},
+      {VAXOp::MOVL, VAX::MOVLrm, 2},
+      {VAXOp::MOVB, VAX::MOVBrr, 2}, {VAXOp::MOVW, VAX::MOVWrr, 2},
+      {VAXOp::MNEGB, VAX::MNEGB, 2}, {VAXOp::CMPL, VAX::CMPL, 2},
       {VAXOp::ADDL2, VAX::ADDL2ri, 2}, {VAXOp::ADDL3, VAX::ADDL3, 3},
       {VAXOp::SUBL2, VAX::SUBL2ri, 2}, {VAXOp::SUBL3, VAX::SUBL3, 3},
       {VAXOp::MULL2, VAX::MULL2, 2}, {VAXOp::MULL3, VAX::MULL3, 3},
@@ -213,7 +217,8 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       {VAXOp::JSB, VAX::JSB, 1}, {VAXOp::MTPR, VAX::MTPR, 2},
       {VAXOp::MFPR, VAX::MFPR, 2}, {VAXOp::PUSHR, VAX::PUSHR, 1},
       {VAXOp::POPR, VAX::POPR, 1}, {VAXOp::ADWC, VAX::ADWC, 2},
-      {VAXOp::MOVQ, VAX::MOVQ, 2}, {VAXOp::DIVL3, VAX::DIVL3, 3},
+      {VAXOp::MOVQ, VAX::MOVQ, 2}, {VAXOp::SUBB3, VAX::SUBB3, 3},
+      {VAXOp::DIVL3, VAX::DIVL3, 3},
   };
   for (auto &E : Table) {
     if (E.Code != Op)
@@ -223,11 +228,57 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     for (unsigned i = 0; i < E.NSpecs; ++i) {
       bool IsImm = false;
       int64_t Imm = 0;
-      size_t Before = Instr.getNumOperands();
-      unsigned N = decodeSpec(Bytes, Off, Instr, IsImm, Imm);
+      unsigned ImmSize = 4;
+      switch (E.Opc) {
+      case VAX::MOVBrr: case VAX::MNEGB: case VAX::SUBB3:
+        ImmSize = 1;
+        break;
+      case VAX::MOVWrr: case VAX::PUSHR: case VAX::POPR:
+        ImmSize = 2;
+        break;
+      case VAX::MOVZBL: case VAX::CVTBL: case VAX::ASHL:
+        if (i == 0)
+          ImmSize = 1;
+        break;
+      case VAX::MOVZWL: case VAX::CVTWL:
+        if (i == 0)
+          ImmSize = 2;
+        break;
+      case VAX::MOVQ:
+        ImmSize = 8;
+        break;
+      default:
+        break;
+      }
+
+      unsigned N = decodeSpec(Bytes, Off, Instr, IsImm, Imm, getContext(), ImmSize);
       if (!N) return Fail();
-      (void)Before;
       Off += N;
+    }
+    bool HasDef = true;
+    switch (E.Opc) {
+    case VAX::CMPL: case VAX::TSTL: case VAX::PUSHL: case VAX::PUSHAB:
+    case VAX::JMP: case VAX::JSB: case VAX::MTPR: case VAX::PUSHR:
+    case VAX::POPR:
+      HasDef = false;
+      break;
+    default:
+      break;
+    }
+    if (HasDef) {
+      SmallVector<MCOperand, 4> Ops(Instr.begin(), Instr.end());
+      Instr.clear();
+      Instr.addOperand(Ops.back());
+      switch (E.Opc) {
+      case VAX::ADDL2ri: case VAX::SUBL2ri: case VAX::MULL2:
+      case VAX::ADWC: case VAX::INCL: case VAX::DECL:
+        Instr.addOperand(Ops.back());
+        break;
+      default:
+        break;
+      }
+      for (unsigned I = 0; I + 1 < Ops.size(); ++I)
+        Instr.addOperand(Ops[I]);
     }
     Size = Off;
     return MCDisassembler::Success;
