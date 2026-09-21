@@ -159,7 +159,7 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::ROTL, MVT::i32, Expand);
   setOperationAction(ISD::SHL_PARTS, MVT::i32, Custom);
   setOperationAction(ISD::SRL_PARTS, MVT::i32, Custom);
-  setOperationAction(ISD::SRA_PARTS, MVT::i32, Expand);
+  setOperationAction(ISD::SRA_PARTS, MVT::i32, Custom);
 
   setOperationAction(ISD::BSWAP, MVT::i32, Expand);
   // No bit-count hardware on VAX integer subset: expand.
@@ -228,6 +228,7 @@ SDValue VAXTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   case ISD::SHL_PARTS:
     return LowerSHL_PARTS(Op, DAG);
   case ISD::SRL_PARTS:
+  case ISD::SRA_PARTS:
     return LowerSRL_PARTS(Op, DAG);
   case ISD::VASTART:
     return LowerVASTART(Op, DAG);
@@ -1069,92 +1070,55 @@ SDValue VAXTargetLowering::LowerJumpTable(SDValue Op,
 }
 
 SDValue VAXTargetLowering::LowerSHL_PARTS(SDValue Op,
-                                            SelectionDAG &DAG) const {
+                                       SelectionDAG &DAG) const {
+  SDLoc DL(Op);
   EVT VT = Op.getValueType();
-  unsigned VTBits = VT.getSizeInBits();
-  SDLoc dl(Op);
-  assert(Op.getNumOperands() == 3 && "Unexpected SHL!");
-  SDValue ShOpLo = Op.getOperand(0);
-  SDValue ShOpHi = Op.getOperand(1);
-  SDValue ShAmt = Op.getOperand(2);
-
-  // Performs the following for (ShOpLo + (ShOpHi << 32)) << ShAmt:
-  //   LoBitsForHi = (ShAmt == 0) ? 0 : (ShOpLo >> (32-ShAmt))
-  //   HiBitsForHi = ShOpHi << ShAmt
-  //   Hi = (ShAmt >= 32) ? (ShOpLo << (ShAmt-32)) : (LoBitsForHi | HiBitsForHi)
-  //   Lo = (ShAmt >= 32) ? 0 : (ShOpLo << ShAmt)
-  //   return (Hi << 32) | Lo;
-
-  SDValue RevShAmt = DAG.getNode(ISD::SUB, dl, MVT::i32,
-                                 DAG.getConstant(VTBits, dl, MVT::i32), ShAmt);
-  SDValue LoBitsForHi = DAG.getNode(ISD::SRL, dl, VT, ShOpLo, RevShAmt);
-
-  // If ShAmt == 0, we just calculated "(SRL ShOpLo, 32)" which is "undef". We
-  // wanted 0, so CSEL it directly.
-  SDValue Zero = DAG.getConstant(0, dl, MVT::i32);
-  SDValue SetCC = DAG.getSetCC(dl, MVT::i32, ShAmt, Zero, ISD::SETEQ);
-  LoBitsForHi = DAG.getSelect(dl, MVT::i32, SetCC, Zero, LoBitsForHi);
-
-  SDValue ExtraShAmt = DAG.getNode(ISD::SUB, dl, MVT::i32, ShAmt,
-                                   DAG.getConstant(VTBits, dl, MVT::i32));
-  SDValue HiBitsForHi = DAG.getNode(ISD::SHL, dl, VT, ShOpHi, ShAmt);
-  SDValue HiForNormalShift =
-      DAG.getNode(ISD::OR, dl, VT, LoBitsForHi, HiBitsForHi);
-
-  SDValue HiForBigShift = DAG.getNode(ISD::SHL, dl, VT, ShOpLo, ExtraShAmt);
-
-  SetCC = DAG.getSetCC(dl, MVT::i32, ExtraShAmt, Zero, ISD::SETGE);
-  SDValue Hi =
-      DAG.getSelect(dl, MVT::i32, SetCC, HiForBigShift, HiForNormalShift);
-
-  // VAX shifts of larger than register sizes are wrapped rather than
-  // clamped, so we can't just emit "lo << b" if b is too big.
-  SDValue LoForNormalShift = DAG.getNode(ISD::SHL, dl, VT, ShOpLo, ShAmt);
-  SDValue Lo = DAG.getSelect(
-      dl, MVT::i32, SetCC, DAG.getConstant(0, dl, MVT::i32), LoForNormalShift);
-
-  SDValue Ops[2] = {Lo, Hi};
-  return DAG.getMergeValues(Ops, dl);
+  SDValue Lo = Op.getOperand(0), Hi = Op.getOperand(1);
+  SDValue Amount = Op.getOperand(2);
+  SDValue Zero = DAG.getConstant(0, DL, VT);
+  SDValue One = DAG.getConstant(1, DL, VT);
+  SDValue Bits = DAG.getConstant(32, DL, VT);
+  SDValue Mask = DAG.getConstant(31, DL, VT);
+  SDValue Count = DAG.getNode(ISD::AND, DL, VT, Amount, Mask);
+  SDValue Reverse = DAG.getNode(ISD::SUB, DL, VT, Mask, Count);
+  // Split the cross-word shift into two defined shifts. In particular, a
+  // zero count must not speculate an i32 shift by 32 (EXTZV would trap).
+  SDValue Carry = DAG.getNode(
+      ISD::SRL, DL, VT, DAG.getNode(ISD::SRL, DL, VT, Lo, One), Reverse);
+  SDValue SmallLo = DAG.getNode(ISD::SHL, DL, VT, Lo, Count);
+  SDValue SmallHi = DAG.getNode(
+      ISD::OR, DL, VT, DAG.getNode(ISD::SHL, DL, VT, Hi, Count), Carry);
+  SDValue Large = DAG.getSetCC(DL, VT, Amount, Bits, ISD::SETUGE);
+  SDValue Results[] = {DAG.getSelect(DL, VT, Large, Zero, SmallLo),
+                       DAG.getSelect(DL, VT, Large, SmallLo, SmallHi)};
+  return DAG.getMergeValues(Results, DL);
 }
 
 SDValue VAXTargetLowering::LowerSRL_PARTS(SDValue Op,
-                                            SelectionDAG &DAG) const {
-  MVT VT = Op.getSimpleValueType();
-  unsigned VTBits = VT.getSizeInBits();
-  SDLoc dl(Op);
-  SDValue ShOpLo = Op.getOperand(0);
-  SDValue ShOpHi = Op.getOperand(1);
-  SDValue ShAmt = Op.getOperand(2);
-
-  // Performs the following for a >> b:
-  //   unsigned r_high = a_high >> b;
-  //   r_high = (32 - b <= 0) ? 0 : r_high;
-  //
-  //   unsigned r_low = a_low >> b;
-  //   r_low = (32 - b <= 0) ? r_high : r_low;
-  //   r_low = (b == 0) ? r_low : r_low | (a_high << (32 - b));
-  //   return (unsigned long long)r_high << 32 | r_low;
-  // Note: This takes advantage of VAX's shift behavior to avoid needing to
-  // mask the shift amount.
-
-  SDValue Zero = DAG.getConstant(0, dl, MVT::i32);
-  SDValue NegatedPlus32 = DAG.getNode(
-      ISD::SUB, dl, MVT::i32, DAG.getConstant(VTBits, dl, MVT::i32), ShAmt);
-  SDValue SetCC = DAG.getSetCC(dl, MVT::i32, NegatedPlus32, Zero, ISD::SETLE);
-
-  SDValue Hi = DAG.getNode(ISD::SRL, dl, MVT::i32, ShOpHi, ShAmt);
-  Hi = DAG.getSelect(dl, MVT::i32, SetCC, Zero, Hi);
-
-  SDValue Lo = DAG.getNode(ISD::SRL, dl, MVT::i32, ShOpLo, ShAmt);
-  Lo = DAG.getSelect(dl, MVT::i32, SetCC, Hi, Lo);
-  SDValue CarryBits =
-      DAG.getNode(ISD::SHL, dl, MVT::i32, ShOpHi, NegatedPlus32);
-  SDValue ShiftIsZero = DAG.getSetCC(dl, MVT::i32, ShAmt, Zero, ISD::SETEQ);
-  Lo = DAG.getSelect(dl, MVT::i32, ShiftIsZero, Lo,
-                     DAG.getNode(ISD::OR, dl, MVT::i32, Lo, CarryBits));
-
-  SDValue Ops[2] = {Lo, Hi};
-  return DAG.getMergeValues(Ops, dl);
+                                       SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  SDValue Lo = Op.getOperand(0), Hi = Op.getOperand(1);
+  SDValue Amount = Op.getOperand(2);
+  SDValue Zero = DAG.getConstant(0, DL, VT);
+  SDValue One = DAG.getConstant(1, DL, VT);
+  SDValue Bits = DAG.getConstant(32, DL, VT);
+  SDValue Mask = DAG.getConstant(31, DL, VT);
+  SDValue Count = DAG.getNode(ISD::AND, DL, VT, Amount, Mask);
+  SDValue Reverse = DAG.getNode(ISD::SUB, DL, VT, Mask, Count);
+  unsigned Right = Op.getOpcode() == ISD::SRA_PARTS ? ISD::SRA : ISD::SRL;
+  SDValue Carry = DAG.getNode(
+      ISD::SHL, DL, VT, DAG.getNode(ISD::SHL, DL, VT, Hi, One), Reverse);
+  SDValue SmallLo = DAG.getNode(
+      ISD::OR, DL, VT, DAG.getNode(ISD::SRL, DL, VT, Lo, Count), Carry);
+  SDValue SmallHi = DAG.getNode(Right, DL, VT, Hi, Count);
+  SDValue LargeHi = Right == ISD::SRA
+                        ? DAG.getNode(ISD::SRA, DL, VT, Hi, Mask)
+                        : Zero;
+  SDValue Large = DAG.getSetCC(DL, VT, Amount, Bits, ISD::SETUGE);
+  SDValue Results[] = {DAG.getSelect(DL, VT, Large, SmallHi, SmallLo),
+                       DAG.getSelect(DL, VT, Large, LargeHi, SmallHi)};
+  return DAG.getMergeValues(Results, DL);
 }
 
 // Helper function that checks if N is a null or all ones constant.
