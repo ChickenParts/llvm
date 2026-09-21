@@ -244,6 +244,7 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::BICL3: OpByte = VAXOp::BICL3; break;
   case VAX::XORL3: OpByte = VAXOp::XORL3; break;
   case VAX::MCOML: OpByte = VAXOp::MCOML; break;
+  case VAX::INSVrr: case VAX::INSVmr: OpByte = VAXOp::INSV; break;
   case VAX::EXTZV: OpByte = VAXOp::EXTZV; break;
   case VAX::ASHL: OpByte = VAXOp::ASHL; break;
   case VAX::MNEGL: OpByte = VAXOp::MNEGL; break;
@@ -328,6 +329,10 @@ void VAXMCCodeEmitter::encodeInstruction(
     case VAX::MOVZWL: case VAX::CVTWL:
       if (I == 0)
         ImmSize = 2;
+      break;
+    case VAX::INSVrr: case VAX::INSVmr:
+      if (I == 2)
+        ImmSize = 1;
       break;
     case VAX::EXTZV:
       if (I == 1)

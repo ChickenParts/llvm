@@ -29,8 +29,8 @@ void VAXInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                bool) const {
   if (!VAX::GPRRegClass.contains(DestReg, SrcReg))
     llvm_unreachable("Impossible reg-to-reg copy");
-  BuildMI(MBB, Position, DL, get(VAX::MOVLrr), DestReg)
-      .addReg(SrcReg, getKillRegState(KillSrc));
+  BuildMI(MBB, Position, DL, get(VAX::INSVrr), DestReg)
+      .addReg(SrcReg, getKillRegState(KillSrc)).addImm(0).addImm(32);
 }
 
 void VAXInstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
@@ -47,7 +47,7 @@ void VAXInstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
   MachineMemOperand *MMO = MF.getMachineMemOperand(
       MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOStore,
       MFI.getObjectSize(FI), MFI.getObjectAlign(FI));
-  BuildMI(MBB, Position, DL, get(VAX::STORE32))
+  BuildMI(MBB, Position, DL, get(VAX::SPILL32))
       .addReg(SrcReg, getKillRegState(IsKill))
       .addFrameIndex(FI)
       .addImm(0)
@@ -68,7 +68,7 @@ void VAXInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   MachineMemOperand *MMO = MF.getMachineMemOperand(
       MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOLoad,
       MFI.getObjectSize(FI), MFI.getObjectAlign(FI));
-  BuildMI(MBB, Position, DL, get(VAX::LOAD32), DestReg)
+  BuildMI(MBB, Position, DL, get(VAX::RELOAD32), DestReg)
       .addFrameIndex(FI)
       .addImm(0)
       .addMemOperand(MMO);

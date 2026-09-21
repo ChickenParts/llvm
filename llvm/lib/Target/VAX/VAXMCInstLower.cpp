@@ -77,6 +77,8 @@ void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
   unsigned Opc = MI->getOpcode();
   unsigned MemoryOpcode = 0;
   switch (Opc) {
+  case VAX::RELOAD32: MemoryOpcode = VAX::INSVrr; break;
+  case VAX::SPILL32: MemoryOpcode = VAX::INSVmr; break;
   case VAX::LOAD32: MemoryOpcode = VAX::MOVLrm; break;
   case VAX::STORE32: MemoryOpcode = VAX::MOVLmr; break;
   case VAX::LEA32: MemoryOpcode = VAX::MOVAB; break;
@@ -123,7 +125,15 @@ void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     if (BaseMO.isReg() || MI->getOperand(2).getImm())
       Expr = MCBinaryExpr::createAdd(
           MCConstantExpr::create(MI->getOperand(2).getImm(), Ctx), Expr, Ctx);
+    if (Opc == VAX::SPILL32) {
+      OutMI.addOperand(MCOperand::createImm(0));
+      OutMI.addOperand(MCOperand::createImm(32));
+    }
     OutMI.addOperand(MCOperand::createExpr(Expr));
+    if (Opc == VAX::RELOAD32) {
+      OutMI.addOperand(MCOperand::createImm(0));
+      OutMI.addOperand(MCOperand::createImm(32));
+    }
     return;
   }
   if (Opc == VAX::ALLOCSTACK) {
