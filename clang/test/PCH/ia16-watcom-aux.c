@@ -7,7 +7,7 @@
 // CHECK: call x86_watcallcc addrspace(1) i16 @serialized_name(i16{{.*}}) #[[CALL:[0-9]+]]
 // CHECK: declare x86_watcallcc i16 @serialized_name(i16{{.*}}){{.*}} #[[DECL:[0-9]+]]
 // CHECK-DAG: attributes #[[DECL]] = {{.*}}"watcom_modify_si" "watcom_parm_bx" "watcom_value_dx"
-// CHECK-DAG: attributes #[[CALL]] = { "watcom_modify_si" "watcom_parm_bx" "watcom_value_dx" }
+// CHECK-DAG: attributes #[[CALL]] = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_si" "watcom_parm_bx" "watcom_value_dx" }
 
 #ifndef WATCOM_PCH_HEADER
 #define WATCOM_PCH_HEADER

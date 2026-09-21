@@ -30,12 +30,20 @@ results = []
     run(WCC, '-q', '-0', '-ms', '-s', '-' + watcom_opt,
         '-fo=' + OUTPUT + '/w.obj', OUTPUT + '/w.c')
     variants = %w[positive bad_value bad_register bad_stack]
-    variants << 'missing_modify' if opt == 2
+    variants.concat(%w[missing_modify missing_preservation]) if opt == 2
     variants.each do |variant|
       args = ['--target=ia16-pc-msdos', '-fwatcom-compat', "-O#{opt}",
               '-fno-inline', '-fno-optimize-sibling-calls']
       args << '-DIGNORE_MODIFY' if variant == 'missing_modify'
-      run(CLANG, *args, '-c', OUTPUT + '/l.c', '-o', OUTPUT + '/l.o')
+      if variant == 'missing_preservation'
+        run(CLANG, *args, '-S', '-emit-llvm', OUTPUT + '/l.c', '-o', OUTPUT + '/l.ll')
+        ir = File.read(OUTPUT + '/l.ll')
+        raise 'preservation control found no attribute' unless ir.include?('"no_caller_saved_registers"')
+        File.write(OUTPUT + '/l.ll', ir.gsub('"no_caller_saved_registers"', ''))
+        run(CLANG, '--target=ia16-pc-msdos', '-O2', '-c', OUTPUT + '/l.ll', '-o', OUTPUT + '/l.o')
+      else
+        run(CLANG, *args, '-c', OUTPUT + '/l.c', '-o', OUTPUT + '/l.o')
+      end
       flags = variant.start_with?('bad_') ? ['-D' + variant.upcase] : []
       run('nasm', '-f', 'elf32', *flags, OUTPUT + '/start.asm',
           '-o', OUTPUT + '/start.o')
@@ -54,7 +62,7 @@ results = []
              out: OUTPUT + '/qemu.log', err: [:child, :out])
       actual = $?.exitstatus
       expected = { 'positive' => 33, 'bad_value' => 67, 'bad_register' => 69,
-                   'bad_stack' => 71, 'missing_modify' => 67 }.fetch(variant)
+                   'bad_stack' => 71, 'missing_modify' => 67, 'missing_preservation' => 67 }.fetch(variant)
       results << { llvm_opt: opt, watcom_opt: watcom_opt, variant: variant,
                    exit: actual, expected: expected }
       File.write(OUTPUT + '/results.json', JSON.pretty_generate(results) + "\n")

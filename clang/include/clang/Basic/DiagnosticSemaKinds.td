@@ -524,6 +524,12 @@ def note_watcom_aux_conflict : Note<
   "function '%0' is already declared with a different calling convention">;
 def note_watcom_aux_applied : Note<
   "'#pragma aux' applied %0 calling convention to '%1'">;
+def err_watcom_aux_addr_of_custom_abi : Error<
+  "cannot take address of '%0' with custom '#pragma aux' register, return or "
+  "clobber ABI that cannot be represented in a function pointer">;
+def note_watcom_aux_addr_of_custom_abi : Note<
+  "function '%0' has custom '#pragma aux' register, return or clobber ABI "
+  "that cannot be represented in a function pointer">;
 def warn_anyx86_excessive_regsave : Warning<
   "%select{interrupt service routine|function with attribute"
   " 'no_caller_saved_registers'}0 should only call a function"

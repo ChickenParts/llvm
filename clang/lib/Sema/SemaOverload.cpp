@@ -11873,8 +11873,29 @@ static bool checkAddressOfFunctionIsAvailable(Sema &S, const FunctionDecl *FD,
   auto I = llvm::find_if(FD->parameters(), [](const ParmVarDecl *P) {
     return P->hasAttr<PassObjectSizeAttr>();
   });
-  if (I == FD->param_end())
+  if (I == FD->param_end()) {
+    // Custom '#pragma aux' register/return/clobber bits live only on the
+    // declaration; the function type carries just CC_X86WatCall, so an
+    // indirect call through a plain function pointer would silently use
+    // the wrong registers. Reject the address escape here (covers decay
+    // into initializers/arguments and explicit '&'), while leaving direct
+    // calls (which lower with the decl attributes) accepted.
+    if (FD->hasAttr<WatcomParmBXAttr>() ||
+        FD->hasAttr<WatcomParmBXCXAttr>() ||
+        FD->hasAttr<WatcomValueDXAttr>() ||
+        FD->hasAttr<WatcomModifySIAttr>()) {
+      if (Complain) {
+        if (InOverloadResolution)
+          S.Diag(FD->getLocation(),
+                 diag::note_watcom_aux_addr_of_custom_abi)
+              << FD;
+        else
+          S.Diag(Loc, diag::err_watcom_aux_addr_of_custom_abi) << FD;
+      }
+      return false;
+    }
     return true;
+  }
 
   if (Complain) {
     // Add one to ParamNo because it's user-facing

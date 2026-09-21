@@ -2631,7 +2631,6 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
   std::string ValueReg; // single return register ('ax' default if absent)
   bool ValueSeenRegs = false;
   std::vector<std::string> ModifyRegs;
-  bool ModifyExactEmpty = false;
 
   for (size_t I = 0; I < Tail.size();) {
     const Token &T = Tail[I];
@@ -2896,18 +2895,13 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
           ++I;
         }
       }
-      if (SawExact && !MRegs.empty()) {
-        PP.Diag(WordLoc, diag::err_pragma_aux_malformed)
-            << "'modify exact' takes no registers";
+      if (SawExact || MRegs.empty()) {
+        PP.Diag(WordLoc, diag::err_pragma_aux_unsupported)
+            << "empty or exact modify set"
+            << "only modify [si] is supported in this package";
         return;
       }
-      if (MRegs.empty()) {
-        // 'modify []' / 'modify exact []': the reference negative control
-        // (no forced clobbers).
-        ModifyExactEmpty = true;
-      } else {
-        ModifyRegs = std::move(MRegs);
-      }
+      ModifyRegs = std::move(MRegs);
       continue;
     }
     if (Word == "caller" || Word == "routine") {
@@ -2960,8 +2954,6 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
     // Supported register subsets (identities and grouping preserved):
     //   [bx]            first arg in BX (parm_bx)
     //   [bx] [cx]       two groups: BX then CX (parm_groups)
-    //   [ax dx]         backend watcall order (existing CodeGen test)
-    //   [ax dx bx cx]   full watcall set (existing CodeGen test)
     // Anything else would miscompile if reduced to generic watcall:
     // reject explicitly.
     auto Eq = [](const std::vector<std::string> &A,
@@ -2974,15 +2966,13 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
           return false;
       return true;
     };
-    bool FlatOk = Eq(ParmGroups, {"bx"}) || Eq(ParmGroups, {"ax", "dx"}) ||
-                  Eq(ParmGroups, {"ax", "dx", "bx", "cx"});
+    bool FlatOk = Eq(ParmGroups, {"bx"});
     bool GroupOk = (ParmGroupCount == 1 && FlatOk) ||
                    (ParmGroupCount == 2 && Eq(ParmGroups, {"bx", "cx"}));
     if (!GroupOk) {
       PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
           << "parm register set"
-          << "only parm [bx], parm [bx] [cx], parm [ax dx] and parm [ax "
-             "dx bx cx] are supported in this package";
+          << "only parm [bx] and parm [bx] [cx] are supported in this package";
       return;
     }
   }
@@ -2995,7 +2985,7 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
   //   reg-bx-cx     : BX then CX (watcall backend, 2 reg args)
   //   reg-watcall   : backend watcall order ([ax dx] / [ax dx bx cx])
   // value-dx toggles the i16 return register AX->DX; modify-si records an
-  // SI clobber; exact-[] records no forced clobbers.
+  // SI clobber.
   std::string Kind;
   if (HasRegs) {
     if (ParmGroups == std::vector<std::string>({"bx"}))
@@ -3009,7 +2999,7 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
   } else if (CleanupKind == Cleanup::Routine || EmptyParmList) {
     Kind = "routine-stack";
   } else if (SeenValue || SeenModify) {
-    // 'value [dx]' / 'modify [si]' / 'modify exact []' with no parm clause:
+    // 'value [dx]' / 'modify [si]' with no parm clause:
     // stack args with default (routine) cleanup; the return/clobber bits
     // below carry the real semantics.
     Kind = "routine-stack";
@@ -3021,9 +3011,7 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
   }
   std::string ValueStr = ValueReg.empty() ? "ax" : ValueReg;
   std::string ModifyStr;
-  if (ModifyExactEmpty)
-    ModifyStr = "exact";
-  else if (!ModifyRegs.empty()) {
+  if (!ModifyRegs.empty()) {
     for (size_t K = 0; K < ModifyRegs.size(); ++K) {
       if (K)
         ModifyStr += ",";
@@ -3033,11 +3021,10 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
   // Only SI clobbers lower today (reference modify_si_optimized pushes SI
   // around the call); other modify sets are validated above but need real
   // call-site lowering, so reject them loudly rather than dropping them.
-  if (!ModifyStr.empty() && ModifyStr != "exact" && ModifyStr != "si") {
+  if (!ModifyStr.empty() && ModifyStr != "si") {
     PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
         << ("modify [" + ModifyStr + "]")
-        << "only modify [si] and modify exact [] are supported in this "
-           "package";
+        << "only modify [si] is supported in this package";
     return;
   }
 
@@ -3058,7 +3045,7 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
     std::string *Alias;
     std::string *Kind;   // caller-stack | routine-stack | reg-*
     std::string *Value;  // return register: ax | dx
-    std::string *Modify; // "" | "exact" | "si"
+    std::string *Modify; // "" | "si"
   };
   auto *Info = new (PP.getPreprocessorAllocator())
       AuxInfo{NameStr, AliasStr, KindStr, ValueStrP, ModifyStrP};

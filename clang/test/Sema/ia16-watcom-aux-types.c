@@ -15,8 +15,9 @@ unsigned short ok_bxcx(unsigned short a, unsigned short b);
 unsigned short ok_dx(void);
 #pragma aux ok_int parm [bx]
 int ok_int(int a);
-#pragma aux ok_wat parm [ax dx]
-unsigned short ok_wat(unsigned short a, unsigned short b);
+// One multi-register group is not two scalar argument groups.
+#pragma aux unsupported_wat parm [ax dx] // expected-error {{parm register set is not supported}}
+unsigned short unsupported_wat(unsigned short a, unsigned short b);
 
 // Backward pragma (after declaration): narrow parm rejected.
 unsigned char narrow_backward(unsigned char a);

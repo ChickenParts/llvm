@@ -2,7 +2,7 @@ bits 16
 cpu 8086
 section .start
 global _start
-extern l_driver,w_driver,l_pressure
+extern l_driver,w_driver,l_pressure,w_pressure,l_reg_pressure
 _start:
 cli
 mov ax,cs
@@ -17,6 +17,12 @@ call l_driver
 or ax,ax
 jnz value_fail
 call l_pressure
+or ax,ax
+jnz value_fail
+call l_reg_pressure
+or ax,ax
+jnz value_fail
+call w_pressure
 or ax,ax
 jnz value_fail
 call w_driver
