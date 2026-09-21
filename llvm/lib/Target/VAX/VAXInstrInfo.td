@@ -122,7 +122,7 @@ def CallTarget : Operand<i32> {
 // Copy between registers is emitted by copyPhysReg and must stay
 // pattern-free: the `(set GPR:$dst, GPR:$src)` pattern aliases CopyToReg
 // uses and produces self-copies (`movl %vreg, %vreg`) that fail SSA checks.
-let SchedRW = [WriteALU] in {
+let SchedRW = [WriteALU], Defs = [PSL] in {
 def MOVLrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movl\t$src, $dst",
                    [], 0xD0>;
 def MOVLri : VAXOp<(outs GPR:$dst), (ins i32imm:$src), "movl\t$src, $dst",
@@ -158,7 +158,7 @@ def CLRL   : VAXOp<(outs GPR:$dst), (ins), "clrl\t$dst", [], 0xD4>;
 // ADWC/SUBB2/SUBB3, MOVQ (for i64 halves).
 //===----------------------------------------------------------------------===//
 
-let SchedRW = [WriteALU] in {
+let SchedRW = [WriteALU], Defs = [PSL] in {
 // add
 def ADDL2rr : VAXOp<(outs GPR:$dst), (ins GPR:$src0, GPR:$src),
                     "addl2\t$src, $dst",
@@ -384,7 +384,7 @@ def MOVAB : VAXOp<(outs GPR:$dst), (ins vaxop:$src), "movab\t$src, $dst", [], 0x
 def memaddr : Operand<iPTR> {
   let MIOperandInfo = (ops ADDR, i32imm);
 }
-let isCodeGenOnly = 1, hasSideEffects = 0 in {
+let isCodeGenOnly = 1, hasSideEffects = 0, Defs = [PSL] in {
   def LOAD32 : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "",
                          [(set GPR:$dst, (load VAXAddr:$addr))]>;
   def STORE32 : VAXPseudo<(outs), (ins GPR:$src, memaddr:$addr), "",
@@ -424,3 +424,21 @@ def : Pat<(and GPR:$a, GPR:$b),
           (BICL3 (MCOML GPR:$a), GPR:$b)>;
 def : Pat<(sra GPR:$src, GPR:$count),
           (ASHL (MNEGL GPR:$count), GPR:$src)>;
+
+// INSV does not modify condition codes. Code generation uses only the full
+// 32-bit field, so the previous register destination is not a live input.
+let SchedRW = [WriteALU], hasSideEffects = 0 in {
+def INSVrr : VAXOp<(outs GPR:$dst),
+  (ins vaxop:$src, vaxop:$pos, vaxop:$size),
+  "insv\t$src, $pos, $size, $dst", [], 0xF0>;
+def INSVmr : VAXOp<(outs),
+  (ins GPR:$src, vaxop:$pos, vaxop:$size, VAXMemOp:$dst),
+  "insv\t$src, $pos, $size, $dst", [], 0xF0>;
+}
+// Register allocation may insert these while a comparison's flags are live.
+let isCodeGenOnly = 1, hasSideEffects = 0 in {
+  let mayLoad = 1 in
+  def RELOAD32 : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "", []>;
+  let mayStore = 1 in
+  def SPILL32 : VAXPseudo<(outs), (ins GPR:$src, memaddr:$addr), "", []>;
+}

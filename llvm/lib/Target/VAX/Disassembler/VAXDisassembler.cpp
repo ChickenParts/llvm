@@ -214,7 +214,7 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       {VAXOp::MULL2, VAX::MULL2, 2}, {VAXOp::MULL3, VAX::MULL3, 3},
       {VAXOp::BISL3, VAX::BISL3, 3}, {VAXOp::BICL3, VAX::BICL3, 3},
       {VAXOp::XORL3, VAX::XORL3, 3}, {VAXOp::MCOML, VAX::MCOML, 2},
-      {VAXOp::EXTZV, VAX::EXTZV, 4},
+      {VAXOp::EXTZV, VAX::EXTZV, 4}, {VAXOp::INSV, VAX::INSVrr, 4},
       {VAXOp::ASHL, VAX::ASHL, 3}, {VAXOp::MNEGL, VAX::MNEGL, 2},
       {VAXOp::INCL, VAX::INCL, 1}, {VAXOp::DECL, VAX::DECL, 1},
       {VAXOp::TSTL, VAX::TSTL, 1}, {VAXOp::CLRL, VAX::CLRL, 1},
@@ -251,6 +251,10 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       case VAX::MOVZWL: case VAX::CVTWL:
         if (i == 0)
           ImmSize = 2;
+        break;
+      case VAX::INSVrr:
+        if (i == 2)
+          ImmSize = 1;
         break;
       case VAX::EXTZV:
         if (i == 1)
