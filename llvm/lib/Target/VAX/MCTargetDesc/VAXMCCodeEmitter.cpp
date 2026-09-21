@@ -9,7 +9,7 @@
 // Operand specifier selection (validated against GNU as/objdump):
 //  - register Rn => 0x50|n (0x5C/0x5D/0x5E/0x5F for AP/FP/SP/PC)
 //  - small constant 0..63 => single byte literal
-//  - other immediates => immediate spec 0x8F + 4-byte LE value
+//  - other immediates => immediate spec 0x8F + operand-width LE value
 //  - symbolic => PC-relative spec 0xEF + disp32 (R_VAX_PC32), or 0x8F + abs32
 //    (R_VAX_32) for `$sym` immediates
 //  - frame/base+disp from ISel (register + imm) => byte/word/long
@@ -32,6 +32,7 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Support/EndianStream.h"
 #include <cassert>
 #include <cstdint>
@@ -77,7 +78,7 @@ public:
 private:
   void emitSpec(const MCOperand &Op, bool IsCallTarget, bool IsBranchTarget,
                 SmallVectorImpl<char> &CB,
-                SmallVectorImpl<MCFixup> &Fixups) const;
+                SmallVectorImpl<MCFixup> &Fixups, unsigned ImmSize = 4) const;
   void emitReg(uint8_t Mode, unsigned RegNo, SmallVectorImpl<char> &CB) const {
     CB.push_back(char(Mode | (RegNo & 0xF)));
   }
@@ -106,20 +107,27 @@ static unsigned regSymNum(const MCExpr *E) {
 void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
                                 bool IsBranchTarget,
                                 SmallVectorImpl<char> &CB,
-                                SmallVectorImpl<MCFixup> &Fixups) const {
+                                SmallVectorImpl<MCFixup> &Fixups,
+                                unsigned ImmSize) const {
   if (Op.isReg()) {
     emitReg(0x50, getVAXRegisterNumbering(Op.getReg()), CB);
     return;
   }
-  if (Op.isImm()) {
-    int64_t V = Op.getImm();
+  int64_t V;
+  if (Op.isImm() || (Op.isExpr() && Op.getExpr()->evaluateAsAbsolute(V))) {
+    if (Op.isImm())
+      V = Op.getImm();
+    if (!isIntN(ImmSize * 8, V) && !isUIntN(ImmSize * 8, V)) {
+      Ctx.reportError(SMLoc(), "immediate is out of range for operand width");
+      return;
+    }
     if (V >= 0 && V <= 63) {
       CB.push_back(char(V));
       return;
     }
-    // Immediate long word: 0x8F + i32 LE.
     CB.push_back(char(0x8F));
-    support::endian::write<int32_t>(CB, (int32_t)V, llvm::endianness::little);
+    for (unsigned I = 0; I != ImmSize; ++I)
+      CB.push_back(char(uint64_t(V) >> (I * 8)));
     return;
   }
   assert(Op.isExpr());
@@ -194,7 +202,7 @@ void VAXMCCodeEmitter::encodeInstruction(
   unsigned NumOps = MI.getNumOperands();
   bool IsBranch = Desc.isBranch();
   bool IsCall = Desc.isCall();
-  unsigned SkipFirst = 0; // immediates like nargs handled below
+
 
   switch (Opc) {
   case VAX::RET: OpByte = VAXOp::RET; break;
@@ -237,7 +245,8 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::XORL3: OpByte = VAXOp::XORL3; break;
   case VAX::MCOML: OpByte = VAXOp::MCOML; break;
   case VAX::ASHL: OpByte = VAXOp::ASHL; break;
-  case VAX::MNEGL: case VAX::MNEGB: OpByte = VAXOp::MNEGL; break;
+  case VAX::MNEGL: OpByte = VAXOp::MNEGL; break;
+  case VAX::MNEGB: OpByte = VAXOp::MNEGB; break;
   case VAX::INCL: OpByte = VAXOp::INCL; break;
   case VAX::DECL: OpByte = VAXOp::DECL; break;
   case VAX::ADWC: OpByte = VAXOp::ADWC; break;
@@ -285,31 +294,43 @@ void VAXMCCodeEmitter::encodeInstruction(
     }
     return;
   }
-  // CALLS: nargs byte then callee spec.
-  if (Opc == VAX::CALLS) {
-    const MCOperand &Nargs = MI.getOperand(0);
-    assert(Nargs.isImm());
-    CB.push_back(char(Nargs.getImm() & 0xFF));
-    emitSpec(MI.getOperand(1), /*IsCallTarget=*/true, false, CB, Fixups);
-    return;
+  // Instruction operands are stored with definitions first and may contain
+  // tied uses. The architecture encodes each operand once, sources first.
+  SmallVector<unsigned, 4> OperandOrder;
+  unsigned NumDefs = Desc.getNumDefs();
+  for (unsigned I = NumDefs; I < NumOps; ++I)
+    if (Desc.getOperandConstraint(I, MCOI::TIED_TO) < 0)
+      OperandOrder.push_back(I);
+  for (unsigned I = 0; I < NumDefs; ++I)
+    OperandOrder.push_back(I);
+
+  for (unsigned I = 0; I < OperandOrder.size(); ++I) {
+    unsigned ImmSize = 4;
+    switch (Opc) {
+    case VAX::MOVBrr: case VAX::MNEGB: case VAX::SUBB3:
+      ImmSize = 1;
+      break;
+    case VAX::MOVWrr: case VAX::PUSHR: case VAX::POPR:
+      ImmSize = 2;
+      break;
+    case VAX::MOVZBL: case VAX::CVTBL: case VAX::ASHL:
+      if (I == 0)
+        ImmSize = 1;
+      break;
+    case VAX::MOVZWL: case VAX::CVTWL:
+      if (I == 0)
+        ImmSize = 2;
+      break;
+    case VAX::MOVQ:
+      ImmSize = 8;
+      break;
+    default:
+      break;
+    }
+    emitSpec(MI.getOperand(OperandOrder[I]), IsCall, false, CB, Fixups,
+             ImmSize);
   }
-  // PUSHR/POPR mask: single mask byte.
-  if (Opc == VAX::PUSHR || Opc == VAX::POPR) {
-    CB.push_back(char(MI.getOperand(0).getImm() & 0xFF));
-    return;
-  }
-  // MOVL definitions place the destination first in the MC operand list,
-  // whereas the encoded VAX operands are source then destination. Stores
-  // have no register definition and already carry source-first operands.
-  if (Opc == VAX::MOVLrr || Opc == VAX::MOVLri || Opc == VAX::MOVLrm) {
-    emitSpec(MI.getOperand(1), false, false, CB, Fixups);
-    emitSpec(MI.getOperand(0), false, false, CB, Fixups);
-    return;
-  }
-  // Everything else: remaining operands in order as specifiers.
-  for (unsigned i = SkipFirst; i < NumOps; ++i)
-    emitSpec(MI.getOperand(i), IsCall, false, CB, Fixups);
-  (void)NumOps;
+
 }
 
 
