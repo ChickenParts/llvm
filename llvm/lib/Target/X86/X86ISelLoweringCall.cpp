@@ -2975,32 +2975,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     // (same preserved registers).
     if (HasNCSR)
       AdaptedCC = (CallingConv::ID)CallingConv::X86_INTR;
-    // Watcom modify [si]: the callee may clobber SI, so the caller must
-    // preserve it. Model by clearing SI from the call-preserved mask of
-    // the underlying convention (SI is preserved by CSR_16/CSR_16_WatCall
-    // masks). LowerCall copies Mask into a per-call RegMask allocated from
-    // the function (MF.allocateRegMask) below, so returning a pointer to a
-    // stable function-owned buffer is safe; do not use a reused
-    // static/thread-local buffer whose storage could alias across calls.
-    // mask bits index physreg id (/32, %32) per
-    // MachineOperand::clobbersPhysReg.
-    static thread_local std::vector<uint32_t> WatcomSIMaskBuf;
-    if (CB && CB->hasFnAttr("watcom_modify_si") && Subtarget.isIA16()) {
-      const uint32_t *Base = RegInfo->getCallPreservedMask(MF, AdaptedCC);
-      unsigned NumWords = (X86::NUM_TARGET_REGS + 31) / 32;
-      WatcomSIMaskBuf.assign(Base, Base + NumWords);
-      auto ClearReg = [&](MCRegister Phys) {
-        if (Phys.isValid() && (unsigned)Phys.id() < X86::NUM_TARGET_REGS)
-          WatcomSIMaskBuf[(unsigned)Phys.id() / 32] &=
-              ~(1u << ((unsigned)Phys.id() % 32));
-      };
-      ClearReg(X86::SI);
-      ClearReg(X86::ESI);
-      ClearReg(X86::RSI);
-      ClearReg(X86::SIL);
-      ClearReg(X86::SIH);
-      return WatcomSIMaskBuf.data();
-    }
     // If NoCalleeSavedRegisters is requested, than use GHC since it happens
     // to use the CSR_NoRegs_RegMask.
     if (CB && CB->hasFnAttr("no_callee_saved_registers"))
@@ -3051,6 +3025,13 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     RegMask = MF.allocateRegMask();
     unsigned RegMaskSize = MachineOperand::getRegMaskSize(TRI->getNumRegs());
     memcpy(RegMask, Mask, sizeof(RegMask[0]) * RegMaskSize);
+
+    // Apply Watcom's extra clobber only after adapting the underlying calling
+    // convention. Each call owns this mask in the MachineFunction, and the
+    // register alias iterator includes SI, its byte parts and super-registers.
+    if (Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_modify_si"))
+      for (MCRegAliasIterator AI(X86::SI, TRI, true); AI.isValid(); ++AI)
+        RegMask[*AI / 32] &= ~(1u << (*AI % 32));
 
     // Make sure all sub registers of the argument registers are reset
     // in the RegMask.
