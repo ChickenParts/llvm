@@ -402,8 +402,8 @@ static bool supportsVAX(uint64_t Type) {
 
 static uint64_t resolveVAX(uint64_t Type, uint64_t Offset, uint64_t S,
                            uint64_t LocData, int64_t Addend) {
-  // VAX PC-relative relocs are relative to the *start* of the patched field
-  // (binutils behavior confirmed by oracle fixtures).
+  // VAX PC-relative relocs are relative to the *end* of the patched field
+  // (the relocation width is included in the PC base).
   switch (Type) {
   case ELF::R_VAX_32:
     return (S + Addend) & 0xFFFFFFFF;
@@ -412,11 +412,11 @@ static uint64_t resolveVAX(uint64_t Type, uint64_t Offset, uint64_t S,
   case ELF::R_VAX_8:
     return (S + Addend) & 0xFF;
   case ELF::R_VAX_PC32:
-    return (S + Addend - Offset) & 0xFFFFFFFF;
+    return (S + Addend - Offset - 4) & 0xFFFFFFFF;
   case ELF::R_VAX_PC16:
-    return (S + Addend - Offset) & 0xFFFF;
+    return (S + Addend - Offset - 2) & 0xFFFF;
   case ELF::R_VAX_PC8:
-    return (S + Addend - Offset) & 0xFF;
+    return (S + Addend - Offset - 1) & 0xFF;
   default:
     llvm_unreachable("Invalid VAX relocation type");
   }

@@ -8,7 +8,7 @@
 // LLD ELF backend for VAX (static, little-endian). Supports the static
 // relocations emitted by the native backend and GNU as:
 //   R_VAX_32/16/8 (absolute), R_VAX_PC32/PC16/PC8 (PC-relative, relative to
-//   the start of the patched field per binutils semantics).
+//   the end of the patched field per binutils semantics).
 // GOT/PLT/dynamic relocations are diagnosed as unsupported (static consumer).
 //===----------------------------------------------------------------------===//
 
@@ -92,15 +92,19 @@ void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     write32le(loc, val);
     return;
   case R_VAX_PC8:
+    val -= 1;
     checkInt(ctx, loc, val, 8, rel);
     *loc = (uint8_t)val;
     return;
   case R_VAX_PC16:
+    val -= 2;
     checkInt(ctx, loc, val, 16, rel);
     write16le(loc, val);
     return;
   case R_VAX_PC32:
-    checkInt(ctx, loc, val, 32, rel);
+    // The full-width displacement wraps in the 32-bit address space, just
+    // as GNU ld does. val may already be sign-extended before this adjustment.
+    val -= 4;
     write32le(loc, val);
     return;
   default:
