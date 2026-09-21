@@ -18,15 +18,18 @@ linker input support. The script uses Watcom `binl64/wcc`, small model, 8086
 instructions, and disables stack probes because this image has no DOS runtime.
 QEMU exits through the debug-exit device; the script sets no program timeout.
 
-The 26 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
+The 28 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
 
 - Both directions of 16-bit integer BX, BX/CX and DX-return calls.
 - Both directions of caller-pop and routine-pop stack arguments.
 - SI/DI/BP preservation and final SP balance around the mixed call sequence.
 - A live LLVM SI value across a real Watcom callee declared `modify [si]`.
+- DX/CX sentinels across multiplication and AX sentinels across DX-result calls,
+  in both compiler directions.
 - Deliberate incorrect-result, corrupted-register and unbalanced-stack controls.
 - At O2, removing the LLVM caller's SI-clobber annotation must fail the live-SI
-  check. This verifies that the annotation affects execution, not just IR text.
+  check. Removing the preservation attribute must also fail the Watcom caller's
+  DX/CX sentinel check. These controls verify execution, not just IR text.
 
 Expected QEMU exits are 33 for positive runs, 67 for value failures (including
 missing SI annotation), 69 for register corruption and 71 for stack imbalance.
@@ -35,7 +38,12 @@ written under `RUNS`. This measures the tested small-model integer subset;
 it does not establish DOS startup, runtime-library compatibility, arbitrary
 register groups, all memory models, C++ ABI parity, or physical 8086 execution.
 
-On 2026-09-20 all 26 checks passed using the Watcom compatibility branch at
-`5f86966e2bb8`, Open Watcom 2.0 beta WCC built January 7, 2025, and the locally
-installed IA-16 linker. The adjacent PCH regression independently checks alias,
-BX, DX-return and SI-clobber persistence through serialization and redeclaration.
+The initial 26-run fixture passed but did not test DX/CX preservation across
+multiplication. Adding those sentinels made the old compiler fail its positive
+run. The 28-run version also checks the preservation attribute with a deliberate
+negative control. Acceptance uses Open Watcom 2.0 beta WCC built January 7,
+2025; exact compiler/linker identities are recorded for each run. Clang's PCH
+regression separately checks alias, BX, DX-result and SI-clobber persistence.
+
+On 2026-09-20 all 28 strengthened runs passed with the source-equivalent
+LLVM-main candidate's rebuilt Clang and LLD.

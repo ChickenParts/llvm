@@ -14,3 +14,42 @@ unsigned short w_driver(void) {
 }
 
 void w_si(void) { __asm { mov si,0 } }
+
+unsigned short w_mul(unsigned short a) { return a * a; }
+
+// Real Watcom caller with explicit incoming-register sentinels. Keep the call
+// and checks in one asm block so optimization cannot relocate either sentinel.
+unsigned short w_pressure(void) {
+  unsigned short result;
+  __asm {
+    mov bx,123
+    mov dx,1234h
+    mov cx,2468h
+    call l_mul
+    cmp ax,15129
+    jne pressure_bad
+    cmp dx,1234h
+    jne pressure_bad
+    cmp cx,2468h
+    jne pressure_bad
+    mov ax,3456h
+    mov bx,7
+    push bx
+    mov bx,123
+    push bx
+    call l_dxmul
+    cmp ax,3456h
+    jne pressure_bad
+    cmp dx,861
+    jne pressure_bad
+    xor ax,ax
+    jmp pressure_done
+  pressure_bad:
+    mov ax,1
+  pressure_done:
+    mov result,ax
+  }
+  return result;
+}
+
+unsigned short w_dxmul(unsigned short a, unsigned short b) { return a * b; }

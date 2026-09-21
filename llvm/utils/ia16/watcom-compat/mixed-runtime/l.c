@@ -21,3 +21,27 @@ unsigned short l_pressure(void) {
   __asm__ volatile("" : "+r"(live));
   return live != 0x1234;
 }
+
+unsigned short l_mul(unsigned short a) {
+  // CX and the implicit multiply high-half DX must both be preserved.
+  __asm__ volatile("xorw %%cx, %%cx" ::: "cx");
+  return a * a;
+}
+
+unsigned short l_reg_pressure(void) {
+  register unsigned short live_dx __asm__("dx") = 0x1234;
+  register unsigned short live_cx __asm__("cx") = 0x2468;
+  unsigned short result;
+  __asm__ volatile("" : "+r"(live_dx), "+r"(live_cx));
+  result = w_mul(123);
+  __asm__ volatile("" : "+r"(live_dx), "+r"(live_cx));
+  if (result != 15129 || live_dx != 0x1234 || live_cx != 0x2468)
+    return 1;
+  register unsigned short live_ax __asm__("ax") = 0x3456;
+  __asm__ volatile("" : "+r"(live_ax));
+  result = w_dxmul(123, 7);
+  __asm__ volatile("" : "+r"(live_ax));
+  return result != 861 || live_ax != 0x3456;
+}
+
+unsigned short l_dxmul(unsigned short a, unsigned short b) { return a * b; }

@@ -2239,6 +2239,14 @@ SDValue X86TargetLowering::LowerFormalArguments(
       MRI.disableCalleeSavedRegister(Pair.first);
   }
 
+  if (Subtarget.isIA16() && F.hasFnAttribute("watcom_aux")) {
+    // Watcom permits its nominal result register to change even for void.
+    MF.getRegInfo().disableCalleeSavedRegister(
+        F.hasFnAttribute("watcom_value_dx") ? X86::DX : X86::AX);
+    if (F.hasFnAttribute("watcom_modify_si"))
+      MF.getRegInfo().disableCalleeSavedRegister(X86::SI);
+  }
+
   if (CallingConv::PreserveNone == CallConv)
     for (const ISD::InputArg &In : Ins) {
       if (In.Flags.isSwiftSelf() || In.Flags.isSwiftAsync() ||
@@ -3026,6 +3034,13 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     RegMask = MF.allocateRegMask();
     unsigned RegMaskSize = MachineOperand::getRegMaskSize(TRI->getNumRegs());
     memcpy(RegMask, Mask, sizeof(RegMask[0]) * RegMaskSize);
+
+    // Void Watcom calls may still clobber the nominal result register.
+    if (Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_aux")) {
+      MCRegister Result = CB->hasFnAttr("watcom_value_dx") ? X86::DX : X86::AX;
+      for (MCRegAliasIterator AI(Result, TRI, true); AI.isValid(); ++AI)
+        RegMask[*AI / 32] &= ~(1u << (*AI % 32));
+    }
 
     // Apply Watcom's extra clobber only after adapting the underlying calling
     // convention. Each call owns this mask in the MachineFunction, and the

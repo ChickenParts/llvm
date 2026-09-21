@@ -2881,14 +2881,15 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
       RetAttrs.addAttribute(llvm::Attribute::NonNull);
     if (TargetDecl->hasAttr<AnyX86NoCallerSavedRegistersAttr>())
       FuncAttrs.addAttribute("no_caller_saved_registers");
-    // Watcom #pragma aux lowering bits. value [dx] is informational at the
-    // IR level (the IA-16 backend returns i16 in AX; the DX-return contract
-    // is verified by the value_dx caller-side probe at the object level),
-    // but surface it so IR readers can see the contract. modify [si]
-    // genuinely changes the call contract: model SI as caller-saved around
-    // the call by using the no_caller_saved_registers-free path plus an
-    // explicit SI clobber note consumed by the IA-16 backend probe checks.
+    // Watcom aux preserves all registers except arguments, results and the
+    // explicit modify set. Reuse the backend's preservation machinery and
+    // retain a marker for the nominal return-register and modify exceptions.
     if (const auto *TargetFD = dyn_cast_or_null<FunctionDecl>(TargetDecl)) {
+      if (TargetFD->hasAttr<WatcomAuxAttr>()) {
+        FuncAttrs.addAttribute("watcom_aux");
+        FuncAttrs.addAttribute("no_caller_saved_registers");
+      }
+
       if (TargetFD->hasAttr<WatcomModifySIAttr>())
         FuncAttrs.addAttribute("watcom_modify_si");
       if (TargetFD->hasAttr<WatcomValueDXAttr>())

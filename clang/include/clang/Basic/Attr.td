@@ -2338,6 +2338,17 @@ def IA16SaveRegs : InheritableAttr, TargetSpecificAttr<TargetIA16> {
 // Watcom #pragma aux lowering bits (IA-16, -fwatcom-compat only). These are
 // pragma-spelled internal attributes: never written by users, only attached
 // by Sema when a supported #pragma aux form is accepted.
+// Identifies the complete pragma-aux preservation contract, including stack
+// forms which otherwise carry only a standard calling convention.
+def WatcomAux : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Pragma<"", "watcom_aux">];
+  let Subjects = SubjectList<[Function]>;
+  let Documentation = [Undocumented];
+  let AdditionalMembers = [{
+  void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const {}
+  }];
+}
+
 def WatcomValueDX : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Pragma<"", "watcom_value_dx">];
   let Subjects = SubjectList<[Function]>;

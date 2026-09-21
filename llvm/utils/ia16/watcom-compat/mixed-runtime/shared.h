@@ -30,3 +30,15 @@ unsigned short l_driver(void);
 void w_si(void);
 #pragma aux l_pressure "l_pressure" parm caller []
 unsigned short l_pressure(void);
+#pragma aux l_mul "l_mul" parm [bx]
+unsigned short l_mul(unsigned short);
+#pragma aux w_mul "w_mul" parm [bx]
+unsigned short w_mul(unsigned short);
+#pragma aux w_pressure "w_pressure" parm caller []
+unsigned short w_pressure(void);
+#pragma aux l_reg_pressure "l_reg_pressure" parm caller []
+unsigned short l_reg_pressure(void);
+#pragma aux l_dxmul "l_dxmul" parm routine [] value [dx]
+unsigned short l_dxmul(unsigned short, unsigned short);
+#pragma aux w_dxmul "w_dxmul" parm routine [] value [dx]
+unsigned short w_dxmul(unsigned short, unsigned short);

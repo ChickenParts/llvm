@@ -21634,8 +21634,20 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   auto CheckFormAgainstType = [&](FunctionDecl *FD) -> bool {
     const auto *FPT =
         FD->getType()->getAs<FunctionProtoType>();
-    if (!FPT)
+    if (!FPT) {
+      // Explicit custom register forms need a prototype so arity and
+      // 16-bit integer checks can be enforced. Without a prototype an
+      // unprototyped call such as wrong(1L) would bypass the checks.
+      if (IsReg || Value == "dx") {
+        Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
+            << ("prototype required for '" + Kind + "'")
+            << ("'" + Kind + "' with custom register arguments or "
+               "'value [dx]' requires a prototype in this package");
+        FD->setInvalidDecl();
+        return false;
+      }
       return true; // non-prototype: convention still applies
+    }
     unsigned NArgs = FPT->getNumParams();
     if (IsReg) {
       unsigned ExpectRegs = (Kind == "reg-bx")      ? 1
@@ -21708,6 +21720,8 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   };
 
   auto AttachAliasAndNotes = [&](FunctionDecl *FD) {
+    if (!FD->hasAttr<WatcomAuxAttr>())
+      FD->addAttr(WatcomAuxAttr::CreateImplicit(Ctx, PragmaLoc));
     if (!Alias.empty()) {
       AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(PragmaLoc),
                                    AttributeCommonInfo::Form::Pragma());
@@ -21751,6 +21765,45 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
     }
   };
 
+  // Effective ABI: calling convention plus decl-only custom register,
+  // return, clobber and alias bits. Same-CC pragmas can still rewrite BX
+  // vs DX/SI/alias, so compare everything, not just CC.
+  bool WantBX = (Kind == "reg-bx");
+  bool WantBXCX = (Kind == "reg-bx-cx");
+  bool WantDX = (Value == "dx");
+  bool WantSI = (Modify == "si");
+  auto EffectiveMatches = [&](FunctionDecl *RD) -> bool {
+    if (!RD->hasAttr<WatcomAuxAttr>())
+      return false;
+    if (RD->hasAttr<WatcomParmBXAttr>() != WantBX)
+      return false;
+    if (RD->hasAttr<WatcomParmBXCXAttr>() != WantBXCX)
+      return false;
+    if (RD->hasAttr<WatcomValueDXAttr>() != WantDX)
+      return false;
+    if (RD->hasAttr<WatcomModifySIAttr>() != WantSI)
+      return false;
+    const auto *RFT = RD->getType()->getAs<FunctionType>();
+    if (RFT && RFT->getCallConv() != CC)
+      return false;
+    if (!Alias.empty()) {
+      auto *Asm = RD->getAttr<AsmLabelAttr>();
+      if (!Asm || Asm->getLabel() != Alias)
+        return false;
+    } else {
+      // Removal is also a change: a prior implicit watcom alias that the
+      // new pragma drops must count as a mismatch.
+      if (auto *Asm = RD->getAttr<AsmLabelAttr>()) {
+        if (Asm->isImplicit())
+          return false;
+      }
+    }
+    return true;
+  };
+  auto HasPriorWatcomBits = [](FunctionDecl *RD) {
+    return RD->hasAttr<WatcomAuxAttr>();
+  };
+
   // Apply the convention to every declaration of the function (canonical
   // + redeclarations) so types and call sites stay consistent. Reject a
   // too-late change after a use or an emitted definition instead of
@@ -21758,8 +21811,25 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   auto ApplyToAllDecls = [&](FunctionDecl *Canon) {
     if (!CheckFormAgainstType(Canon))
       return;
+    // Identical repeat: already applied, accept silently (even after use).
+    bool AllMatch = true;
+    for (auto *RD : Canon->redecls()) {
+      if (!EffectiveMatches(RD)) {
+        AllMatch = false;
+        break;
+      }
+    }
+    if (AllMatch) {
+      Diag(PragmaLoc, diag::note_watcom_aux_applied)
+          << (CC == CC_X86WatCall
+                  ? "__watcall"
+                  : (CC == CC_X86StdCall ? "__stdcall" : "__cdecl"))
+          << Canon->getName();
+      PendingWatcomAux.erase(NameId);
+      return;
+    }
     // Too-late policy: if any declaration already has a use or an emitted
-    // definition with a different convention, error instead of mutating
+    // definition with a different effective ABI, error instead of mutating
     // retroactively.
     for (auto *RD : Canon->redecls()) {
       const auto *RFT = RD->getType()->getAs<FunctionType>();
@@ -21772,15 +21842,31 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
         Canon->setInvalidDecl();
         return;
       }
-      if (RD->isUsed() || RD->isDefined()) {
-        const auto *CFT =
-            Canon->getType()->getAs<FunctionType>();
-        if (CFT && CFT->getCallConv() != CC) {
-          Diag(PragmaLoc, diag::err_watcom_aux_conflict) << RD->getName();
-          Diag(RD->getLocation(), diag::note_watcom_aux_conflict)
-              << RD->getName();
-          Canon->setInvalidDecl();
-          return;
+      if (!EffectiveMatches(RD) && (RD->isUsed() || RD->isDefined())) {
+        Diag(PragmaLoc, diag::err_watcom_aux_conflict) << RD->getName();
+        Diag(RD->getLocation(), diag::note_watcom_aux_conflict)
+            << RD->getName();
+        Canon->setInvalidDecl();
+        return;
+      }
+      // Conflicting repeat before use: prior pragma already fixed custom
+      // bits or alias; do not silently accumulate or drop them.
+      if (!EffectiveMatches(RD) && HasPriorWatcomBits(RD)) {
+        Diag(PragmaLoc, diag::err_watcom_aux_conflict) << RD->getName();
+        Diag(RD->getLocation(), diag::note_watcom_aux_conflict)
+            << RD->getName();
+        Canon->setInvalidDecl();
+        return;
+      }
+      if (!Alias.empty()) {
+        if (auto *Existing = RD->getAttr<AsmLabelAttr>()) {
+          if (Existing->getLabel() != Alias) {
+            Diag(PragmaLoc, diag::err_watcom_aux_conflict) << RD->getName();
+            Diag(Existing->getLocation(), diag::note_watcom_aux_conflict)
+                << RD->getName();
+            Canon->setInvalidDecl();
+            return;
+          }
         }
       }
     }
@@ -21822,7 +21908,8 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
         << NameId->getName();
     return;
   }
-  // Forward reference: apply when the function is declared.
+  // Forward reference: apply when the function is declared. Conflicting
+  // repeated pending pragmas must not silently overwrite each other.
   PendingWatcomAuxInfo Pending;
   Pending.PragmaLoc = PragmaLoc;
   Pending.Kind = Kind;
@@ -21830,6 +21917,24 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   Pending.Value = Value;
   Pending.Modify = Modify;
   Pending.Used = false;
+  auto PendingIt = PendingWatcomAux.find(NameId);
+  if (PendingIt != PendingWatcomAux.end()) {
+    const PendingWatcomAuxInfo &Old = PendingIt->second;
+    if (Old.Kind == Pending.Kind && Old.Alias == Pending.Alias &&
+        Old.Value == Pending.Value && Old.Modify == Pending.Modify) {
+      Diag(PragmaLoc, diag::note_watcom_aux_applied)
+          << (CC == CC_X86WatCall
+                  ? "__watcall"
+                  : (CC == CC_X86StdCall ? "__stdcall" : "__cdecl"))
+          << NameId->getName();
+      return;
+    }
+    Diag(PragmaLoc, diag::err_watcom_aux_conflict) << NameId->getName();
+    Diag(Old.PragmaLoc, diag::note_watcom_aux_conflict)
+        << NameId->getName();
+    PendingWatcomAux.erase(PendingIt);
+    return;
+  }
   PendingWatcomAux[NameId] = std::move(Pending);
 }
 
@@ -21917,6 +22022,17 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
         return;
       }
     }
+  } else {
+    // No prototype: explicit custom register/value forms cannot be
+    // validated (e.g. wrong(1L) would bypass i16-only checks).
+    if (IsReg || Pending.Value == "dx") {
+      Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
+          << ("prototype required for '" + Pending.Kind + "'")
+          << ("'" + Pending.Kind + "' with custom register arguments or "
+             "'value [dx]' requires a prototype in this package");
+      FD->setInvalidDecl();
+      return;
+    }
   }
   // Apply to all redeclarations of the canonical decl so later
   // redeclarations inherit the convention via normal merge rules.
@@ -21936,6 +22052,8 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
     }));
   }
   auto AttachOne = [&](FunctionDecl *RD) {
+    if (!RD->hasAttr<WatcomAuxAttr>())
+      RD->addAttr(WatcomAuxAttr::CreateImplicit(Ctx, Pending.PragmaLoc));
     if (!Pending.Alias.empty() && !RD->hasAttr<AsmLabelAttr>()) {
       AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(Pending.PragmaLoc),
                                    AttributeCommonInfo::Form::Pragma());
