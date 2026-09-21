@@ -137,6 +137,10 @@ def MOVWri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$src),
                    "movw\t$src, $dst", [], 0xB0>;
 def MOVBri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$src),
                    "movb\t$src, $dst", [], 0x90>;
+def MOVWmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst),
+                   "movw\t$src, $dst", [], 0xB0>;
+def MOVBmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst),
+                   "movb\t$src, $dst", [], 0x90>;
 def MOVZBL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzbl\t$src, $dst",
                    [], 0x9A>;
 def MOVZWL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzwl\t$src, $dst",
@@ -380,10 +384,24 @@ let isCodeGenOnly = 1, hasSideEffects = 0 in {
                          [(set GPR:$dst, (load VAXAddr:$addr))]>;
   def STORE32 : VAXPseudo<(outs), (ins GPR:$src, memaddr:$addr), "",
                           [(store GPR:$src, VAXAddr:$addr)]>;
+  def LOAD8S : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "",
+                         [(set GPR:$dst, (sextloadi8 VAXAddr:$addr))]>;
+  def LOAD8Z : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "",
+                         [(set GPR:$dst, (zextloadi8 VAXAddr:$addr))]>;
+  def LOAD16S : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "",
+                          [(set GPR:$dst, (sextloadi16 VAXAddr:$addr))]>;
+  def LOAD16Z : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "",
+                          [(set GPR:$dst, (zextloadi16 VAXAddr:$addr))]>;
+  def STORE8 : VAXPseudo<(outs), (ins GPR:$src, memaddr:$addr), "",
+                         [(truncstorei8 GPR:$src, VAXAddr:$addr)]>;
+  def STORE16 : VAXPseudo<(outs), (ins GPR:$src, memaddr:$addr), "",
+                          [(truncstorei16 GPR:$src, VAXAddr:$addr)]>;
   def LEA32 : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "", []>;
   let Defs = [SP, PSL], Uses = [SP] in
   def ALLOCSTACK : VAXPseudo<(outs), (ins i32imm:$size), "", []>;
 }
+def : Pat<(extloadi8 VAXAddr:$addr), (LOAD8Z VAXAddr:$addr)>;
+def : Pat<(extloadi16 VAXAddr:$addr), (LOAD16Z VAXAddr:$addr)>;
 def SDT_VAXSelectCC : SDTypeProfile<1, 5, [SDTCisVT<0, i32>,
     SDTCisSameAs<0, 1>, SDTCisSameAs<0, 2>, SDTCisSameAs<0, 3>,
     SDTCisSameAs<0, 4>, SDTCisVT<5, i32>]>;
