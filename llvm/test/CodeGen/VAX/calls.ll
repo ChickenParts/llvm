@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false < %s | FileCheck %s
+; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false -verify-machineinstrs < %s | FileCheck %s
 
 ; Calls: direct, indirect, many args, varargs, entry mask + ret.
 
@@ -23,7 +23,7 @@ entry:
 
 define i32 @many(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 %g, i32 %h) {
 ; CHECK-LABEL: many:
-; CHECK: .word
+; CHECK: .short
 ; CHECK: ret
 entry:
   %s1 = add i32 %a, %b

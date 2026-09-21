@@ -286,7 +286,7 @@ def BVC   : VAXBranch<(outs), (ins BrTarget:$dst), "bvc\t$dst",
 def BVS   : VAXBranch<(outs), (ins BrTarget:$dst), "bvs\t$dst",
                       [], 0x1D>;
 def BRB   : VAXBranch<(outs), (ins BrTarget:$dst), "brb\t$dst",
-                      [], 0x11> { let isBarrier = 1; let Uses = []; }
+                      [(br bb:$dst)], 0x11> { let isBarrier = 1; let Uses = []; }
 }
 // Patterns tying the compare+branch glue nodes to real instructions are
 // handled by custom C++ lowering (LowerBR_CC emits CMPL + branch); no
@@ -318,8 +318,8 @@ def JSB : VAXOp<(outs), (ins vaxop:$dst), "jsb\t$dst", [], 0x16>;
 //===----------------------------------------------------------------------===//
 
 let SchedRW = [WriteCALL], Itinerary = IIC_CALL, isCall = 1,
-    Defs = [R0, R1, PSL] in {
-def CALLS : VAXOp<(outs), (ins i32imm:$nargs, CallTarget:$dst),
+    Defs = [R0, R1, R2, R3, R4, R5, SP, PSL], Uses = [SP] in {
+def CALLS : VAXOp<(outs), (ins i32imm:$nargs, CallTarget:$dst, variable_ops),
                   "calls\t$nargs, $dst", [], 0xFB>;
 }
 let SchedRW = [WriteALU], isReturn = 1, isTerminator = 1, isBarrier = 1 in {
@@ -341,14 +341,13 @@ def PUSHAB : VAXOp<(outs), (ins vaxop:$src), "pushab\t$src", [], 0x9F>;
 // Procedure entry mask pseudo: emitted as `.word mask` by AsmPrinter.
 def ENTRY_MASK : VAXPseudo<(outs), (ins i32imm:$mask), ".word\t$mask", []>;
 
-// ADJCALLSTACKDOWN/UP (call frame setup/teardown markers) are matched by
-// opcode in C++ lowering; keep them pattern-free so the DAGISel emitter has
-// no leaf operands to resolve.
+// CALLS consumes the outgoing area on return; frame lowering allocates it
+// at CALLSEQ_START and erases CALLSEQ_END without a second adjustment.
 let Defs = [SP], Uses = [SP] in {
 def ADJCALLSTACKDOWN : VAXPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
-                                 "#ADJCALLSTACKDOWN $amt1 $amt2", []>;
+                                 "#ADJCALLSTACKDOWN $amt1 $amt2", [(CallSeqStart timm:$amt1, timm:$amt2)]>;
 def ADJCALLSTACKUP : VAXPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
-                               "#ADJCALLSTACKUP $amt1 $amt2", []>;
+                               "#ADJCALLSTACKUP $amt1 $amt2", [(CallSeqEnd timm:$amt1, timm:$amt2)]>;
 }
 
 // VAX has no single-instruction setcc/select: SETCC/SELECT_CC are

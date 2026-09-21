@@ -637,6 +637,8 @@ SDValue VAXTargetLowering::LowerCCCCallTo(
 
   // Get a count of how many bytes are to be pushed on the stack.
   unsigned NumBytes = CCInfo.getStackSize();
+  if (NumBytes / 4 > 255)
+    report_fatal_error("VAX CALLS supports at most 255 argument longwords");
 
   // Create local copies for byval args.
   SmallVector<SDValue, 8> ByValArgs;
@@ -702,8 +704,8 @@ SDValue VAXTargetLowering::LowerCCCCallTo(
       assert(VA.isMemLoc());
 
       if (StackPtr.getNode() == nullptr)
-        StackPtr = DAG.getCopyFromReg(Chain, DL, VAX::SP,
-                                      getPointerTy(DAG.getDataLayout()));
+        StackPtr = DAG.getRegister(VAX::SP,
+                                   getPointerTy(DAG.getDataLayout()));
 
       SDValue PtrOff =
           DAG.getNode(ISD::ADD, DL, getPointerTy(DAG.getDataLayout()), StackPtr,
@@ -747,6 +749,7 @@ SDValue VAXTargetLowering::LowerCCCCallTo(
   SmallVector<SDValue, 8> Ops;
   Ops.push_back(Chain);
   Ops.push_back(Callee);
+  Ops.push_back(DAG.getTargetConstant(NumBytes / 4, DL, MVT::i32));
 
   // Add a register mask operand representing the call-preserved registers.
   // TODO: Should return-twice functions be handled?
@@ -768,7 +771,7 @@ SDValue VAXTargetLowering::LowerCCCCallTo(
   InGlue = Chain.getValue(1);
 
   // Create the CALLSEQ_END node.
-  Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, InGlue, DL);
+  Chain = DAG.getCALLSEQ_END(Chain, NumBytes, NumBytes, InGlue, DL);
   InGlue = Chain.getValue(1);
 
   // Handle result values, copying them out of physregs into vregs that we
@@ -806,51 +809,6 @@ SDValue VAXTargetLowering::LowerCallResult(
 //                      Custom Lowerings
 //===----------------------------------------------------------------------===//
 
-static unsigned IntCondCCodeToICC(SDValue CC, const SDLoc &DL,
-                                      SDValue &RHS, SelectionDAG &DAG) {
-  ISD::CondCode SetCCOpcode = cast<CondCodeSDNode>(CC)->get();
-
-  // For integer, only the SETEQ, SETNE, SETLT, SETLE, SETGT, SETGE, SETULT,
-  // SETULE, SETUGT, and SETUGE opcodes are used (see CodeGen/ISDOpcodes.h)
-  // and VAX only supports integer comparisons, so only provide definitions
-  // for them.
-  switch (SetCCOpcode) {
-  case ISD::SETEQ:
-    return VAXCC::CC_EQ;
-  case ISD::SETGT:
-    return VAXCC::CC_GT;
-  case ISD::SETUGT:
-    return VAXCC::CC_UGT;
-  case ISD::SETLT:
-    return VAXCC::CC_LT;
-  case ISD::SETULT:
-    return VAXCC::CC_ULT;
-  case ISD::SETLE:
-    return VAXCC::CC_LE;
-  case ISD::SETULE:
-    return VAXCC::CC_ULE;
-  case ISD::SETGE:
-    return VAXCC::CC_GE;
-  case ISD::SETUGE:
-    return VAXCC::CC_UGE;
-  case ISD::SETNE:
-    return VAXCC::CC_NE;
-  case ISD::SETONE:
-  case ISD::SETUNE:
-  case ISD::SETOGE:
-  case ISD::SETOLE:
-  case ISD::SETOLT:
-  case ISD::SETOGT:
-  case ISD::SETOEQ:
-  case ISD::SETUEQ:
-  case ISD::SETO:
-  case ISD::SETUO:
-    llvm_unreachable("Unsupported comparison.");
-  default:
-    llvm_unreachable("Unknown integer condition code!");
-  }
-}
-
 SDValue VAXTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   SDValue Chain = Op.getOperand(0);
   SDValue Cond = Op.getOperand(1);
@@ -859,8 +817,44 @@ SDValue VAXTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   SDValue Dest = Op.getOperand(4);
   SDLoc DL(Op);
 
-  unsigned CC = IntCondCCodeToICC(Cond, DL, RHS, DAG);
-  SDValue TargetCC = DAG.getConstant(CC, DL, MVT::i32);
+  unsigned CC;
+  switch (cast<CondCodeSDNode>(Cond)->get()) {
+  case ISD::SETEQ:
+    CC = VAX::BEQL;
+    break;
+  case ISD::SETNE:
+    CC = VAX::BNEQ;
+    break;
+  case ISD::SETLT:
+    CC = VAX::BLSS;
+    break;
+  case ISD::SETLE:
+    CC = VAX::BLEQ;
+    break;
+  case ISD::SETGT:
+    CC = VAX::BGTR;
+    break;
+  case ISD::SETGE:
+    CC = VAX::BGEQ;
+    break;
+  case ISD::SETULT:
+    CC = VAX::BLSSU;
+    break;
+  case ISD::SETUGE:
+    CC = VAX::BGEQU;
+    break;
+  case ISD::SETUGT:
+    CC = VAX::BLSSU;
+    std::swap(LHS, RHS);
+    break;
+  case ISD::SETULE:
+    CC = VAX::BGEQU;
+    std::swap(LHS, RHS);
+    break;
+  default:
+    llvm_unreachable("unsupported integer branch condition");
+  }
+  SDValue TargetCC = DAG.getTargetConstant(CC, DL, MVT::i32);
   SDValue Glue = DAG.getNode(VAXISD::SET_FLAG, DL, MVT::Glue, LHS, RHS);
 
   return DAG.getNode(VAXISD::BR_CC, DL, Op.getValueType(), Chain, Dest,

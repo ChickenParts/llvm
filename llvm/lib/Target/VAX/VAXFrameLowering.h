@@ -34,6 +34,12 @@ public:
                             /*LocalAreaOffset=*/0),
         STI(Subtarget) {}
 
+  // CALLS/RET consumes the outgoing arguments; each call allocates its own
+  // area instead of sharing a permanently reserved outgoing frame.
+  bool hasReservedCallFrame(const MachineFunction &) const override {
+    return false;
+  }
+
   // emitProlog/emitEpilog - These methods insert prolog and epilog code into
   // the function.
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
