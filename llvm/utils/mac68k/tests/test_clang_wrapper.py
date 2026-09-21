@@ -137,7 +137,7 @@ class ClangWrapperTests(unittest.TestCase):
                     {"MAC68K_RUNTIME_DIR": str(runtime)},
                 ),
                 mock.patch.object(
-                    wrapper, "_tool", return_value="clang-test"
+                    wrapper, "_tool", side_effect=lambda name, root: name + "-test"
                 ),
                 mock.patch.object(
                     wrapper,
@@ -165,20 +165,34 @@ class ClangWrapperTests(unittest.TestCase):
                     0,
                 )
 
-        self.assertEqual(len(commands), 6)
-        self.assertEqual(commands[0][commands[0].index("-c") + 1],
-                         str(runtime / "cxxabi.c"))
-        self.assertEqual(commands[1][commands[1].index("-c") + 1],
-                         str(runtime / "softfloat.c"))
-        self.assertEqual(commands[2][commands[2].index("-c") + 1],
-                         str(runtime / "softdouble.c"))
+        compile_commands = [command for command in commands if "-c" in command]
+        compiled_outputs = {
+            command[command.index("-c") + 1]: command[command.index("-o") + 1]
+            for command in compile_commands
+        }
+        self.assertEqual(
+            set(compiled_outputs),
+            {str(runtime / source) for source in
+             ("cxxabi.c", "softfloat.c", "softdouble.c", "crt0.s", "runtime.s")}
+            | {"main.c"},
+        )
+        link_commands = [command for command in commands
+                         if command[0] == "ld.lld-test"]
+        self.assertEqual(len(link_commands), 1)
+        link_command = link_commands[0]
+        for object_path in compiled_outputs.values():
+            self.assertIn(object_path, link_command)
+        self.assertEqual(link_command[link_command.index("-m") + 1], "m68kelf")
+        self.assertEqual(link_command[link_command.index("-T") + 1],
+                         str(runtime / "mac68k.ld"))
+        self.assertIn("--emit-relocs", link_command)
+        self.assertFalse(any(command[0] == "clang-test" and "-c" not in command
+                             for command in commands))
 
-        link_command = commands[3]
-        self.assertTrue(any(value.endswith("cxxabi.o") for value in link_command))
-        self.assertTrue(any(value.endswith("softfloat.o") for value in link_command))
-        self.assertTrue(any(value.endswith("softdouble.o") for value in link_command))
-
-        rez_command = commands[4]
+        rez_commands = [command for command in commands
+                        if str(runtime / "mac68k_rez.py") in command]
+        self.assertEqual(len(rez_commands), 1)
+        rez_command = rez_commands[0]
         self.assertEqual(rez_command[0], sys.executable)
         self.assertEqual(
             rez_command[1], str(runtime / "mac68k_rez.py")
@@ -186,7 +200,11 @@ class ClangWrapperTests(unittest.TestCase):
         self.assertEqual(rez_command[2:5], ["compile", "One.r", "Two.r"])
         self.assertEqual(rez_command[-2], "-o")
 
-        pack_command = commands[5]
+        pack_commands = [command for command in commands
+                         if str(runtime / "llvm_mac68k_pack.py") in command]
+        self.assertEqual(len(pack_commands), 1)
+        pack_command = pack_commands[0]
+        self.assertEqual(pack_command[2], link_command[link_command.index("-o") + 1])
         self.assertEqual(
             pack_command[1], str(runtime / "llvm_mac68k_pack.py")
         )

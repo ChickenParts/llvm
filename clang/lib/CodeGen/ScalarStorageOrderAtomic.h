@@ -24,6 +24,7 @@
 #include "CGCall.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
+#include "TargetInfo.h"
 #include "clang/AST/ASTContext.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Constants.h"
@@ -64,6 +65,7 @@ inline llvm::Value *emitScalarStorageOrderAtomicLoadBits(
         CGF.Builder.CreateLoad(StorageAddress, IsVolatile,
                                "sso.padded.atomic.load");
     Load->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+    CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Load);
     if (IsNontemporal) {
       llvm::MDNode *Node = llvm::MDNode::get(
           Load->getContext(),
@@ -106,6 +108,7 @@ inline void emitScalarStorageOrderAtomicStoreBits(
     llvm::StoreInst *Store =
         CGF.Builder.CreateStore(Bits, StorageAddress, IsVolatile);
     Store->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+    CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Store);
     CGF.addInstToCurrentSourceAtom(Store, Bits);
     if (IsNontemporal) {
       llvm::MDNode *Node = llvm::MDNode::get(

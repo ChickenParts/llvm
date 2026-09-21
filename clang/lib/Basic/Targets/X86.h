@@ -34,63 +34,11 @@ static constexpr LangASMap X86AddrSpaceMap = {
 };
 
 // Near data model (tiny/small/medium): default pointers are near (AS0, 16-bit)
-static const unsigned IA16NearDataAddrSpaceMap[] = {
-    0, // Default -> AS0 (near)
-    0, // opencl_global
-    0, // opencl_local
-    0, // opencl_constant
-    0, // opencl_private
-    0, // opencl_generic
-    0, // opencl_global_device
-    0, // opencl_global_host
-    0, // cuda_device
-    0, // cuda_constant
-    0, // cuda_shared
-    0, // sycl_global
-    0, // sycl_global_device
-    0, // sycl_global_host
-    0, // sycl_local
-    0, // sycl_private
-    0, // ptr32_sptr
-    0, // ptr32_uptr
-    0, // ptr64
-    0, // hlsl_groupshared
-    0, // hlsl_constant
-    0, // hlsl_private
-    0, // hlsl_device
-    0, // hlsl_input
-    0, // hlsl_push_constant
-    0, // wasm_funcref
-};
+static constexpr LangASMap IA16NearDataAddrSpaceMap;
 
 // Far data model (compact/large): default pointers are far (AS3, 32-bit seg:off)
-static const unsigned IA16FarDataAddrSpaceMap[] = {
-    3, // Default -> AS3 (far data)
-    0, // opencl_global
-    0, // opencl_local
-    0, // opencl_constant
-    0, // opencl_private
-    0, // opencl_generic
-    0, // opencl_global_device
-    0, // opencl_global_host
-    0, // cuda_device
-    0, // cuda_constant
-    0, // cuda_shared
-    0, // sycl_global
-    0, // sycl_global_device
-    0, // sycl_global_host
-    0, // sycl_local
-    0, // sycl_private
-    0, // ptr32_sptr
-    0, // ptr32_uptr
-    0, // ptr64
-    0, // hlsl_groupshared
-    0, // hlsl_constant
-    0, // hlsl_private
-    0, // hlsl_device
-    0, // hlsl_input
-    0, // hlsl_push_constant
-    0, // wasm_funcref
+static constexpr LangASMap IA16FarDataAddrSpaceMap = {
+    {LangAS::Default, 3},
 };
 
 // X86 target abstract base class; x86-32 and x86-64 are very close, so
@@ -1307,7 +1255,7 @@ public:
     Values.push_back("generic");
     fillValidCPUList(Values);
   }
-  bool setCPU(const std::string &Name) override {
+  bool setCPU(StringRef Name) override {
     if (!isValidCPUName(Name))
       return false;
     CPU = llvm::X86::parseArchX86(

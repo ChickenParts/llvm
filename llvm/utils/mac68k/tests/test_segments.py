@@ -252,7 +252,7 @@ class SegmentTests(unittest.TestCase):
             self.assertIn("jmp     (42,%a5)", assembly)
             self.assertIn("jmp     (50,%a5)", assembly)
             self.assertNotIn("jsr", assembly)
-            self.assertIn("; CODE 2, jump-table entry 1", assembly)
+            self.assertIn("; resident veneer for Foo: CODE 2, jump-table entry 1", assembly)
             self.assertIn(".globl Foo", assembly)
             self.assertIn(".globl Bar", assembly)
 

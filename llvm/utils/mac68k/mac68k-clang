@@ -246,7 +246,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if options.mac68k_help:
         print(
             "usage: mac68k-clang [classic-Mac options] [clang options] input...\n\n"
-            f"Compiles for {TARGET_TRIPLE}. Links produce a verified "
+            "The normal Clang command line is accepted. Links produce a verified "
             "classic Mac application container.\n"
             "Classic-Mac options:\n"
             "  --mac68k-name NAME\n"
@@ -307,45 +307,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="mac68k-clang-") as temporary:
         temporary_path = pathlib.Path(temporary)
         elf_path = temporary_path / "application.elf"
-        cxxabi_object = temporary_path / "cxxabi.o"
-        softfloat_object = temporary_path / "softfloat.o"
-        softdouble_object = temporary_path / "softdouble.o"
-        for source, object_path in (
-            (runtime / "cxxabi.c", cxxabi_object),
-            (runtime / "softfloat.c", softfloat_object),
-            (runtime / "softdouble.c", softdouble_object),
-        ):
-            _run(
-                [
-                    *common,
-                    "-std=c11",
-                    "-c",
-                    str(source),
-                    "-o",
-                    str(object_path),
-                ],
-                echo=options.mac68k_print_commands,
-            )
-
-        sdk_object: pathlib.Path | None = None
-        if sdk is not None:
-            sdk_object = temporary_path / "mac68k-sdk-toolbox.o"
-            _run(
-                [
-                    *common,
-                    "-c",
-                    str(sdk / "runtime" / "toolbox_stubs.s"),
-                    "-o",
-                    str(sdk_object),
-                ],
-                echo=options.mac68k_print_commands,
-            )
-
-        # The classic triple has no native linker toolchain yet: asking Clang
-        # to link falls back to host GCC. Compile sources with Clang, then use
-        # the companion LLD directly, retaining input/archive/link-option order.
-        compiler_args, inputs = _link_inputs(user_args)
         runtime_objects = []
+        for source in ("cxxabi.c", "softfloat.c", "softdouble.c"):
+            object_path = temporary_path / (source + ".o")
+            _run([*common, "-std=c11", "-c", str(runtime / source),
+                  "-o", str(object_path)], echo=options.mac68k_print_commands)
+            runtime_objects.append(str(object_path))
+        if sdk is not None:
+            object_path = temporary_path / "mac68k-sdk-toolbox.o"
+            _run([*common, "-c", str(sdk / "runtime" / "toolbox_stubs.s"),
+                  "-o", str(object_path)], echo=options.mac68k_print_commands)
+            runtime_objects.append(str(object_path))
+        # Link the staging ELF directly, retaining input/archive/link-option order.
+        compiler_args, inputs = _link_inputs(user_args)
         for index, source in enumerate((runtime / "crt0.s", runtime / "runtime.s")):
             object_path = temporary_path / f"runtime-{index}.o"
             _run(
@@ -368,14 +342,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 echo=options.mac68k_print_commands,
             )
             linked_inputs.append(str(object_path))
-        if sdk_object is not None:
-            runtime_objects.append(str(sdk_object))
         linker = _tool("ld.lld", pathlib.Path(clang).resolve().parent)
         _run(
             [linker, "-m", "m68kelf", "--emit-relocs", "--gc-sections",
              "-T", str(runtime / "mac68k.ld"), "-o", str(elf_path),
-             *runtime_objects, str(cxxabi_object), str(softfloat_object),
-             str(softdouble_object), *linked_inputs],
+             *runtime_objects, *linked_inputs],
             echo=options.mac68k_print_commands,
         )
 

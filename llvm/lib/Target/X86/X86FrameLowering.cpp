@@ -3973,7 +3973,7 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
   // POP GPRs.
   for (auto I = CSI.begin(), E = CSI.end(); I != E; ++I) {
     MCRegister Reg = I->getReg();
-    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) && !X86::GR16RegClass.contains(Reg) &&
+    if (!X86::GR64RegClass.contains(Reg) && !X86::GR32RegClass.contains(Reg) &&
         !X86::GR16RegClass.contains(Reg))
       continue;
 

@@ -10754,13 +10754,14 @@ void example2() {
 ```
   }];
 }
+
 def ScalarStorageOrderDocs : Documentation {
   let Category = DocCatType;
   let Content = [{
-The ``scalar_storage_order`` attribute specifies the byte order used for
-affected fields of a ``struct`` or ``union``. It can be attached to a record
+The `scalar_storage_order` attribute specifies the byte order used for
+affected fields of a `struct` or `union`. It can be attached to a record
 definition or to a typedef name whose underlying type is a record. Supported
-arguments are ``"big-endian"`` and ``"little-endian"``. Conversion is required
+arguments are `"big-endian"` and `"little-endian"`. Conversion is required
 only when the effective order differs from the target's native byte order.
 
 The extension applies to arithmetic scalar fields, bit-fields, and arrays whose
@@ -10771,7 +10772,7 @@ converted. Atomic loads, stores, and read-modify-write operations perform the
 operation in the logical source-language value domain and preserve the complete
 object representation, including ABI padding.
 
-Pointers, member pointers, vectors, and nested ``struct`` or ``union`` objects
+Pointers, member pointers, vectors, and nested `struct` or `union` objects
 keep their native representation. An array whose ultimate element type is a
 pointer is therefore unaffected. A nested record may independently specify its
 own scalar storage order.
@@ -10782,13 +10783,13 @@ opposite-order views of one record can coexist without changing the record
 declaration. Aggregate assignment, initialization, argument passing, and return
 between views with different effective orders are incompatible. Implicit pointer
 conversions that cross between native and reverse aggregate views diagnose
-``-Wscalar-storage-order``. Union members with incompatible effective orders
+`-Wscalar-storage-order`. Union members with incompatible effective orders
 likewise diagnose type-punning that would toggle scalar storage order.
 
 Taking the address of an affected scalar leaf is an error because accesses
 through the resulting pointer would lose the storage-order association. Taking
 the address of an affected scalar array, or allowing such an array to decay to a
-pointer for an escaping use, is accepted with ``-Wscalar-storage-order`` because
+pointer for an escaping use, is accepted with `-Wscalar-storage-order` because
 subsequent indirect accesses are not converted. The array-to-pointer conversion
 used only to perform subscripting does not warn. To match GCC object-constant
 semantics, a non-null relocatable pointer in a static initializer for a
@@ -10797,16 +10798,16 @@ the native representation.
 
 The default order for subsequently defined records can be controlled with:
 
-.. code-block:: c
+```c
+#pragma scalar_storage_order big-endian
+#pragma scalar_storage_order little-endian
+#pragma scalar_storage_order default
+```
 
-  #pragma scalar_storage_order big-endian
-  #pragma scalar_storage_order little-endian
-  #pragma scalar_storage_order default
-
-``#pragma GCC scalar_storage_order`` is retained as a compatibility alias. The
-``default`` operand restores the command-line default. The driver option
-``-fsso-struct=big-endian``, ``-fsso-struct=little-endian``, or
-``-fsso-struct=native`` selects that translation-unit default.
+`#pragma GCC scalar_storage_order` is retained as a compatibility alias. The
+`default` operand restores the command-line default. The driver option
+`-fsso-struct=big-endian`, `-fsso-struct=little-endian`, or
+`-fsso-struct=native` selects that translation-unit default.
 
 The attribute, pragma, and option are C and Objective-C extensions. They are
 ignored with a diagnostic in C++ modes, matching GCC. When debug information is

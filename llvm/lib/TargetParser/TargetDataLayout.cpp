@@ -144,6 +144,10 @@ static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
   Ret += "-i8:8:8-i16:16:16";
   Ret += AlignInt ? "-i32:32:32" : "-i32:16:32";
 
+  // Keep wide scalar ABI alignment consistent with Clang in both modes.
+  Ret += AlignInt ? "-i64:32:32-i128:32:32-f32:32:32-f64:32:32"
+                  : "-i64:16:32-i128:16:32-f32:16:32-f64:16:32";
+
   // Aggregate preference and stack alignment follow the OS calling convention.
   Ret += TT.isOSNetBSD() ? "-a:0:32-n8:16:32-S32"
                         : "-a:0:16-n8:16:32-S16";

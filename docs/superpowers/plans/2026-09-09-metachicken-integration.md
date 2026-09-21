@@ -8,8 +8,8 @@ Use merge commits to preserve contributor history. Start from
 ia16, integration/chickenos-m68k, and ChickenPXE repairs. Preserve other worktrees.
 
 - [x] Inspect branches, recent commits, root instructions, and coordination issues.
-- [ ] Audit remaining feature tips for substantive changes; record superseded branches.
-- [ ] Merge OMF addends, Macintosh bootstrap, platform plans, Objective-C spelling,
+- [x] Audit remaining feature tips for substantive changes; record superseded branches.
+- [x] Merge OMF addends, Macintosh bootstrap, platform plans, Objective-C spelling,
       and outstanding IA16 fixes; resolve conflicts by inspecting both changes.
 - [x] Fetch and merge upstream main; retain target functionality across API changes.
 - [x] Build affected compiler/linker targets and run focused regression suites.

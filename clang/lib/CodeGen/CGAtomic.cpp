@@ -2476,6 +2476,7 @@ ScalarStorageOrderAtomicInfo::loadRaw(llvm::AtomicOrdering Order,
     llvm::LoadInst *Load =
         CGF.Builder.CreateLoad(getRawAddress(), "sso.atomic.raw.load");
     Load->setAtomic(Order);
+    CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Load);
     Load->setVolatile(IsVolatile);
     CGF.CGM.DecorateInstructionWithTBAA(Load, LogicalLValue.getTBAAInfo());
     return Load;
@@ -2505,6 +2506,7 @@ ScalarStorageOrderAtomicInfo::compareExchangeRaw(
         getRawAddress(), Expected, Desired, Success, Failure);
     Inst->setVolatile(IsVolatile);
     Inst->setWeak(IsWeak);
+    CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Inst);
     return {
         CGF.Builder.CreateExtractValue(Inst, 0, "sso.atomic.observed"),
         CGF.Builder.CreateExtractValue(Inst, 1, "sso.atomic.success")};

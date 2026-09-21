@@ -70,6 +70,7 @@ def IsThumb : LibcallPredicate<[{TT.isThumb()}]>;
 def IsAVR : LibcallPredicate<[{TT.getArch() == Triple::avr}]>;
 def IsDXIL : LibcallPredicate<[{TT.isDXIL()}]>;
 def IsHexagon : LibcallPredicate<[{TT.getArch() == Triple::hexagon}]>;
+def IsIA16 : LibcallPredicate<[{TT.getArch() == Triple::ia16}]>;
 def IsLanai : LibcallPredicate<[{TT.getArch() == Triple::lanai}]>;
 def IsMSP430 : LibcallPredicate<[{TT.getArch() == Triple::msp430}]>;
 def IsNVPTX : LibcallPredicate<[{TT.isNVPTX()}]>;
@@ -3505,7 +3506,7 @@ def X86_64SystemLibrary
     : SystemRuntimeLibrary<isX86_64,
       (add X86CommonLibcalls, Int128RTLibcalls)>;
 
-def isIA16 : RuntimeLibcallPredicate<"TT.getArch() == Triple::ia16">;
+def isIA16 : RuntimeLibcallAvailability<(all_of IsIA16)>;
 def IA16SystemLibrary
     : SystemRuntimeLibrary<isIA16,
       (add DefaultRuntimeLibcallImpls)>;

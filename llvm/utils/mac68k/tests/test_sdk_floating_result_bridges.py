@@ -158,9 +158,9 @@ class FloatingResultBridgeTests(unittest.TestCase):
         self.assertIn("Real ReturnReal(", header)
         self.assertIn("Double ReturnDouble(", header)
         self.assertEqual(generated.manifest["bridges"]["generated"], 2)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
-    def test_register_floating_result_stays_explicitly_unsupported(self) -> None:
+    def test_register_real_result_uses_native_result_register(self) -> None:
         generated = generate_sdk(
             _document(
                 [

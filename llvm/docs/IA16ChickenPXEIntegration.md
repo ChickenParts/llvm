@@ -93,3 +93,13 @@ paths redirected for evidence, both now succeed under `-march=8086`. A GNU
 C23 QEMU fixture tests borrow/no-borrow across 16- and 32-bit boundaries and
 word division; it exits 33 (pass). Its sources and artifacts are archived in
 `/mnt/build/chickenpxe-llvm-reconciliation-20260908/flags-runtime/`.
+
+## History consolidation
+
+After validating the combined implementation, merge the published repair tip
+`51996ddd50b0b6155f345447a0c57d2ddebdc538` into the canonical integration branch.
+The merge retains the canonical return-definition formatting and memops comments
+(the code is equivalent), and the stronger verified epilogue check allowing a
+zero BP displacement. No implementation differs from the pre-merge validated
+canonical source; the original PXE memops note is additionally retained. This
+records actual branch ancestry as well as the patch-equivalence audit.

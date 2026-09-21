@@ -13,8 +13,8 @@
 // RUN: %clang_cc1 -triple m68k-linux-gnu -target-abi align-int -emit-llvm -o - %s \
 // RUN:   | FileCheck %s --check-prefixes=CHECK,ALIGNINT
 
-// GNU:      target datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16"
-// ALIGNINT: target datalayout = "E-m:e-p:32:32:32-i8:8:8-i16:16:16-i32:32:32-n8:16:32-a:0:16-S16"
+// GNU:      target datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-i64:16:32-i128:16:32-f32:16:32-f64:16:32-a:0:16-n8:16:32-S16"
+// ALIGNINT: target datalayout = "E-m:e-p:32:32:32-i8:8:8-i16:16:16-i32:32:32-i64:32:32-i128:32:32-f32:32:32-f64:32:32-a:0:16-n8:16:32-S16"
 
 int alignof_int = _Alignof(int);
 // GNU:      @alignof_int = {{.*}} i32 2

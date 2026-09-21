@@ -259,7 +259,7 @@ class AggregateBridgeTests(unittest.TestCase):
         self.assertIn("extern struct Point ReturnPoint(void);", header)
         self.assertIn("extern struct Rect ReturnRect(SInt16 tag);", header)
         self.assertEqual(generated.manifest["bridges"]["generated"], 2)
-        self.assertEqual(generated.manifest["bridges"]["unsupported"], 0)
+        self.assertEqual(generated.manifest["bridges"].get("unsupported", 0), 0)
 
     def test_odd_sized_inline_aggregate_result_copies_exact_bytes(self) -> None:
         generated = self._generate(

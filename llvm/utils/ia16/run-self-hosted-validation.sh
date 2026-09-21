@@ -158,7 +158,7 @@ test -s ia16-selfhosted-runtime-members.txt
 for symbol in \
   __ashldi3 __ashlsi3 __ashrdi3 __ashrsi3 __lshrdi3 __lshrsi3 \
   __muldi3 __mulsi3 __divdi3 __divsi3 __udivdi3 __udivsi3 \
-  __moddi3 __modsi3 __umoddi3 __umodsi3 __ia16_far_memcpy; do
+  __moddi3 __modsi3 __umoddi3 __umodsi3 __far_memcpy; do
   grep -Eq "[[:space:]]${symbol}$" ia16-selfhosted-runtime-symbols.txt
 done
 

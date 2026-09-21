@@ -242,7 +242,7 @@ class WrapperOverlayTests(unittest.TestCase):
                     clear=False,
                 ),
                 mock.patch.object(
-                    wrapper, "_tool", return_value="clang-test"
+                    wrapper, "_tool", side_effect=lambda name, root: name + "-test"
                 ),
                 mock.patch.object(
                     wrapper,
@@ -276,7 +276,7 @@ class WrapperOverlayTests(unittest.TestCase):
         link_commands = [
             command
             for command in commands
-            if "-fuse-ld=lld" in command
+            if command[0] == "ld.lld-test"
         ]
         self.assertEqual(len(link_commands), 1)
         self.assertTrue(

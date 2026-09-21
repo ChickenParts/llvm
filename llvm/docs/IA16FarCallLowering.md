@@ -87,11 +87,11 @@ chain depends on the store, preventing legalization or combining from narrowing
 or forwarding away the segment half.
 
 Legacy IR can combine the compatibility `X86_Far16` convention with an explicit
-near code pointer. That pointer carries only an offset, so the backend pairs it
-with the current `CS`, matching the existing near-to-far code-pointer cast
-contract, before materializing the same four-byte `m16:16` object. Other callee
-widths are rejected rather than routed to an unselectable register-indirect far
-call.
+near code pointer. For a direct symbol, the convention still selects an
+immediate `CALL FAR`. For an indirect i16 pointer, the offset is paired with the
+current `CS`, matching the existing near-to-far code-pointer cast contract,
+before the same four-byte `m16:16` object is materialized. Other callee widths
+are rejected instead of reaching an unselectable register-indirect far call.
 
 A synthetic two-byte load is deliberately rejected: it does not model the
 architectural memory operand and permits transforms that lose the segment.

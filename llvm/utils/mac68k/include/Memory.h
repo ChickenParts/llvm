@@ -722,7 +722,7 @@ static __inline__ __attribute__((__always_inline__))
 void InitApplZone(void) {
   __asm__ volatile(
       ".short 0xA02C"
-      :
+      : 
       :
       : "cc", "memory", "d0", "d1", "d2", "a0", "a1");
 }

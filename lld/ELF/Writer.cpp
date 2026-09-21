@@ -3624,8 +3624,13 @@ template <class ELFT> void Writer<ELFT>::writeSectionsOMF() {
     }
   }
 
-  // Write the OMF file.  We bypass the mmap'd buffer and write directly to
-  // the output file, since OMF has a completely different structure.
+  // OMF uses its record writer instead of the mmap'd buffer. Match the normal
+  // writer's -o - handling by using the caller-provided output stream.
+  if (ctx.arg.outputFile == "-") {
+    if (Error e = omf.write(ctx.e.outs()))
+      ErrAlways(ctx) << "OMF write failed: " << toString(std::move(e));
+    return;
+  }
   {
     std::error_code ec;
     raw_fd_ostream outFile(ctx.arg.outputFile, ec);

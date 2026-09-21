@@ -239,6 +239,56 @@ void LinkerDriver::addFile(StringRef path, bool withLOption) {
     return;
   MemoryBufferRef mbref = *buffer;
 
+  // Check for OMF library files (.lib) — these start with 0xF0 (LIBHDR).
+  if (!ctx.arg.formatBinary && omf::isOMFLibrary(mbref)) {
+    // Keep deferred ELF inputs ahead of the OMF modules in command-line order.
+    loadFiles();
+    auto libOrErr = omf::OMFLibraryReader::create(mbref);
+    if (!libOrErr) {
+      ErrAlways(ctx) << path << ": " << toString(libOrErr.takeError());
+      return;
+    }
+    auto &lib = *libOrErr;
+    Msg(ctx) << path << ": OMF library detected (page size "
+             << lib->getPageSize() << ", " << lib->getMembers().size()
+             << " member modules)";
+    for (const auto &member : lib->getMembers()) {
+      auto objOrErr = omf::OMFObjectFile::create(member.buffer);
+      if (!objOrErr) {
+        ErrAlways(ctx) << path << " (offset " << member.offset
+                       << "): " << toString(objOrErr.takeError());
+        continue;
+      }
+      auto omfFile = std::make_unique<OMFFile>(ctx, member.buffer,
+                                             std::move(*objOrErr));
+      omfFile->groupId = nextGroupId;
+      omfFile->parse();
+      files.push_back(std::move(omfFile));
+    }
+    if (!isInGroup)
+      ++nextGroupId;
+    return;
+  }
+
+  // Handle OMF objects before dispatching the standard input load jobs.
+  if (!ctx.arg.formatBinary && omf::isOMF(mbref)) {
+    loadFiles();
+    auto objOrErr = omf::OMFObjectFile::create(mbref);
+    if (!objOrErr) {
+      ErrAlways(ctx) << path << ": " << toString(objOrErr.takeError());
+      return;
+    }
+    // Create an OMFFile that synthesizes ELF sections and symbols from the
+    // OMF data, allowing OMF objects to participate in normal ELF linking.
+    auto omfFile = std::make_unique<OMFFile>(ctx, mbref, std::move(*objOrErr));
+    omfFile->groupId = nextGroupId;
+    omfFile->parse();
+    files.push_back(std::move(omfFile));
+    if (!isInGroup)
+      ++nextGroupId;
+    return;
+  }
+
   if (ctx.arg.formatBinary) {
     loadJobs.push_back({mbref,
                         path,
@@ -252,49 +302,6 @@ void LinkerDriver::addFile(StringRef path, bool withLOption) {
                         {},
                         {}});
   } else {
-    // Check for OMF library files (.lib) — these start with 0xF0 (LIBHDR).
-    if (omf::isOMFLibrary(mbref)) {
-      auto libOrErr = omf::OMFLibraryReader::create(mbref);
-      if (!libOrErr) {
-        ErrAlways(ctx) << path << ": " << toString(libOrErr.takeError());
-        return;
-      }
-      auto &lib = *libOrErr;
-      Msg(ctx) << path << ": OMF library detected (page size "
-               << lib->getPageSize() << ", " << lib->getMembers().size()
-               << " member modules)";
-      for (const auto &member : lib->getMembers()) {
-        auto objOrErr = omf::OMFObjectFile::create(member.buffer);
-        if (!objOrErr) {
-          ErrAlways(ctx) << path << " (offset " << member.offset
-                         << "): " << toString(objOrErr.takeError());
-          continue;
-        }
-        auto omfFile = std::make_unique<OMFFile>(ctx, member.buffer,
-                                                 std::move(*objOrErr));
-        omfFile->parse();
-        files.push_back(std::move(omfFile));
-      }
-      return;
-    }
-
-    // Check for OMF object files before the magic switch — OMF files start with
-    // 0x80 (THEADR) which identify_magic does not recognise, so they fall into
-    // the file_magic::unknown bucket.
-    if (omf::isOMF(mbref)) {
-      auto objOrErr = omf::OMFObjectFile::create(mbref);
-      if (!objOrErr) {
-        ErrAlways(ctx) << path << ": " << toString(objOrErr.takeError());
-        return;
-      }
-      // Create an OMFFile that synthesizes ELF sections and symbols from the
-      // OMF data, allowing OMF objects to participate in normal ELF linking.
-      auto omfFile = std::make_unique<OMFFile>(ctx, mbref, std::move(*objOrErr));
-      omfFile->parse();
-      files.push_back(std::move(omfFile));
-      return;
-    }
-
     auto magic = identify_magic(mbref.getBuffer());
     if (magic == file_magic::unknown) {
       readLinkerScript(ctx, mbref);

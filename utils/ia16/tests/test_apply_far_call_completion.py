@@ -31,6 +31,8 @@ class FarCallCodemodTests(unittest.TestCase):
         verify_call_contract(call_text)
         verify_frame_contract(frame_text)
         verify_mc_contract(mc_text)
+        self.assertIn("SegmentName.push_back('!')", mc_text)
+        self.assertNotIn("MCConstantExpr::create(Target.getOffset(), Ctx)", mc_text)
 
     def test_legacy_near_pointer_far_calls_are_materialized(self) -> None:
         call_text = patch_call_lowering(CALL_FIXTURE)
