@@ -52,36 +52,21 @@ bool VAXRegisterInfo::requiresRegisterScavenging(
 }
 
 bool VAXRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
-                                          int SPAdj,
-                                          unsigned FIOperandNum,
+                                          int SPAdj, unsigned FIOperandNum,
                                           RegScavenger *RS) const {
   assert(SPAdj == 0 && "Unexpected");
   MachineInstr &MI = *II;
   MachineFunction &MF = *MI.getParent()->getParent();
-  MachineRegisterInfo &MRI = MF.getRegInfo();
-  const VAXInstrInfo *TII =
-      static_cast<const VAXInstrInfo *>(MF.getSubtarget().getInstrInfo());
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
   int FI = MI.getOperand(FIOperandNum).getIndex();
-  int64_t Offset = MF.getFrameInfo().getObjectOffset(FI);
-  Register FrameReg = getFrameRegister(MF);
-  DebugLoc DL = MI.getDebugLoc();
-
-  // VAX memory operands are single vaxop operands. Fold (FP + Offset):
-  //  - Offset == 0: use the frame register directly.
-  //  - Otherwise: materialize FP+Offset into a fresh virtual register with
-  //    ADDL3 and reference that (emitter prints register / disp(symbol)
-  //    forms as appropriate).
-  if (Offset == 0) {
-    MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, /*isDef=*/false);
-    return false;
-  }
-  Register AddrReg = MRI.createVirtualRegister(&VAX::GPRRegClass);
-  BuildMI(*MI.getParent(), II, DL, TII->get(VAX::MOVLrr), AddrReg)
-      .addReg(FrameReg);
-  BuildMI(*MI.getParent(), II, DL, TII->get(VAX::ADDL2ri), AddrReg)
-      .addReg(AddrReg)
-      .addImm(Offset);
-  MI.getOperand(FIOperandNum).ChangeToRegister(AddrReg, /*isDef=*/false);
+  // CALLS places the argument count at AP, then arguments at AP+4. Local
+  // objects are below FP. Fold offsets without allocating post-RA registers.
+  bool IsArgument = MFI.isFixedObjectIndex(FI);
+  int64_t Offset = MFI.getObjectOffset(FI) + (IsArgument ? 4 : 0);
+  MachineOperand &Disp = MI.getOperand(FIOperandNum + 1);
+  Disp.setImm(Disp.getImm() + Offset);
+  MI.getOperand(FIOperandNum)
+      .ChangeToRegister(IsArgument ? VAX::AP : VAX::FP, false);
   return false;
 }
 
@@ -94,7 +79,8 @@ bool VAXRegisterInfo::hasBasePointer(const MachineFunction &MF) const {
 
 unsigned VAXRegisterInfo::getRARegister() const { return VAX::PC; }
 
-Register VAXRegisterInfo::getFrameRegister(const MachineFunction & /*MF*/) const {
+Register
+VAXRegisterInfo::getFrameRegister(const MachineFunction & /*MF*/) const {
   return VAX::FP;
 }
 

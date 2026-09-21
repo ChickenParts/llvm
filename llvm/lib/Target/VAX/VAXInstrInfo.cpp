@@ -9,6 +9,7 @@
 #include "VAXInstrInfo.h"
 #include "VAXSubtarget.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 
 using namespace llvm;
@@ -32,31 +33,45 @@ void VAXInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
       .addReg(SrcReg, getKillRegState(KillSrc));
 }
 
-void VAXInstrInfo::storeRegToStackSlot(
-    MachineBasicBlock &MBB, MachineBasicBlock::iterator Position,
-    Register SrcReg, bool IsKill, int FI,
-    const TargetRegisterClass *RC, Register /*VReg*/,
-    MachineInstr::MIFlag /*Flags*/) const {
+void VAXInstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
+                                       MachineBasicBlock::iterator Position,
+                                       Register SrcReg, bool IsKill, int FI,
+                                       const TargetRegisterClass *RC,
+                                       Register /*VReg*/,
+                                       MachineInstr::MIFlag /*Flags*/) const {
   DebugLoc DL = Position != MBB.end() ? Position->getDebugLoc() : DebugLoc();
   if (!VAX::GPRRegClass.hasSubClassEq(RC))
     llvm_unreachable("Can't store this register to stack slot");
-  BuildMI(MBB, Position, DL, get(VAX::MOVLmr))
+  MachineFunction &MF = *MBB.getParent();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineMemOperand *MMO = MF.getMachineMemOperand(
+      MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOStore,
+      MFI.getObjectSize(FI), MFI.getObjectAlign(FI));
+  BuildMI(MBB, Position, DL, get(VAX::STORE32))
       .addReg(SrcReg, getKillRegState(IsKill))
       .addFrameIndex(FI)
-      .addImm(0);
+      .addImm(0)
+      .addMemOperand(MMO);
 }
 
-void VAXInstrInfo::loadRegFromStackSlot(
-    MachineBasicBlock &MBB, MachineBasicBlock::iterator Position,
-    Register DestReg, int FI, const TargetRegisterClass *RC,
-    Register /*VReg*/, unsigned /*SubReg*/,
-    MachineInstr::MIFlag /*Flags*/) const {
+void VAXInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
+                                        MachineBasicBlock::iterator Position,
+                                        Register DestReg, int FI,
+                                        const TargetRegisterClass *RC,
+                                        Register /*VReg*/, unsigned /*SubReg*/,
+                                        MachineInstr::MIFlag /*Flags*/) const {
   DebugLoc DL = Position != MBB.end() ? Position->getDebugLoc() : DebugLoc();
   if (!VAX::GPRRegClass.hasSubClassEq(RC))
     llvm_unreachable("Can't load this register from stack slot");
-  BuildMI(MBB, Position, DL, get(VAX::MOVLrm), DestReg)
+  MachineFunction &MF = *MBB.getParent();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineMemOperand *MMO = MF.getMachineMemOperand(
+      MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOLoad,
+      MFI.getObjectSize(FI), MFI.getObjectAlign(FI));
+  BuildMI(MBB, Position, DL, get(VAX::LOAD32), DestReg)
       .addFrameIndex(FI)
-      .addImm(0);
+      .addImm(0)
+      .addMemOperand(MMO);
 }
 
 bool VAXInstrInfo::expandPostRAPseudo(MachineInstr & /*MI*/) const {

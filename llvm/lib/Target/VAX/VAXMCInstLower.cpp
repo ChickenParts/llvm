@@ -12,6 +12,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "VAXMCInstLower.h"
+#include "MCTargetDesc/VAXInstPrinter.h"
+#include "VAXInstrInfo.h"
 
 #include "MCTargetDesc/VAXBaseInfo.h"
 #include "MCTargetDesc/VAXMCAsmInfo.h"
@@ -63,7 +65,7 @@ VAXMCInstLower::GetConstantPoolIndexSymbol(const MachineOperand &MO) const {
 }
 
 MCOperand VAXMCInstLower::LowerSymbolOperand(const MachineOperand &MO,
-                                               MCSymbol *Sym) const {
+                                             MCSymbol *Sym) const {
   const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
   if (!MO.isJTI() && MO.getOffset())
     Expr = MCBinaryExpr::createAdd(
@@ -72,7 +74,55 @@ MCOperand VAXMCInstLower::LowerSymbolOperand(const MachineOperand &MO,
 }
 
 void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
-  OutMI.setOpcode(MI->getOpcode());
+  unsigned Opc = MI->getOpcode();
+  if (Opc == VAX::LOAD32 || Opc == VAX::STORE32 || Opc == VAX::LEA32) {
+    OutMI.setOpcode(Opc == VAX::LOAD32    ? VAX::MOVLrm
+                    : Opc == VAX::STORE32 ? VAX::MOVLmr
+                                          : VAX::MOVAB);
+    OutMI.addOperand(MCOperand::createReg(MI->getOperand(0).getReg()));
+    const MachineOperand &BaseMO = MI->getOperand(1);
+    const MCExpr *Expr;
+    if (BaseMO.isReg()) {
+      std::string Base = "%";
+      Base += VAXInstPrinter::getRegisterName(BaseMO.getReg());
+      Expr = MCSymbolRefExpr::create(Ctx.getOrCreateSymbol(Base), Ctx);
+    } else {
+      MCSymbol *Symbol;
+      switch (BaseMO.getType()) {
+      case MachineOperand::MO_GlobalAddress:
+        Symbol = GetGlobalAddressSymbol(BaseMO);
+        break;
+      case MachineOperand::MO_BlockAddress:
+        Symbol = GetBlockAddressSymbol(BaseMO);
+        break;
+      case MachineOperand::MO_ConstantPoolIndex:
+        Symbol = GetConstantPoolIndexSymbol(BaseMO);
+        break;
+      case MachineOperand::MO_JumpTableIndex:
+        Symbol = GetJumpTableSymbol(BaseMO);
+        break;
+      case MachineOperand::MO_ExternalSymbol:
+        Symbol = GetExternalSymbolSymbol(BaseMO);
+        break;
+      default:
+        llvm_unreachable("unsupported VAX memory base");
+      }
+      Expr = LowerSymbolOperand(BaseMO, Symbol).getExpr();
+    }
+    if (BaseMO.isReg() || MI->getOperand(2).getImm())
+      Expr = MCBinaryExpr::createAdd(
+          MCConstantExpr::create(MI->getOperand(2).getImm(), Ctx), Expr, Ctx);
+    OutMI.addOperand(MCOperand::createExpr(Expr));
+    return;
+  }
+  if (Opc == VAX::ALLOCSTACK) {
+    OutMI.setOpcode(VAX::SUBL2ri);
+    OutMI.addOperand(MCOperand::createReg(VAX::SP));
+    OutMI.addOperand(MCOperand::createReg(VAX::SP));
+    OutMI.addOperand(MCOperand::createImm(MI->getOperand(0).getImm()));
+    return;
+  }
+  OutMI.setOpcode(Opc);
 
   for (const MachineOperand &MO : MI->operands()) {
     MCOperand MCOp;

@@ -48,3 +48,6 @@ def CCR : RegisterClass<"VAX", [i32], 32, (add PSL)> {
   let CopyCost = -1;
   let isAllocatable = 0;
 }
+
+// Address bases include ABI registers, which remain reserved by RegisterInfo.
+def ADDR : RegisterClass<"VAX", [i32], 32, (add GPR, AP, FP, SP)>;

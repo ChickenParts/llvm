@@ -29,6 +29,9 @@ public:
   VAXTargetLowering(const TargetMachine &TM, const VAXSubtarget &STI);
 
   // LowerOperation - Provide custom lowering hooks for some operations.
+  MachineBasicBlock *EmitInstrWithCustomInserter(
+      MachineInstr &MI, MachineBasicBlock *MBB) const override;
+
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
 
   SDValue LowerBlockAddress(SDValue Op, SelectionDAG &DAG) const;
