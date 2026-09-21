@@ -83,6 +83,7 @@ llvm_config.feature_config(
                 "M68k": "m68k",
                 "Mips": "mips",
                 "MSP430": "msp430",
+                "VAX": "vax",
                 "PowerPC": "ppc",
                 "RISCV": "riscv",
                 "Sparc": "sparc",
