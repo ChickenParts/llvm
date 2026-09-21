@@ -76,8 +76,8 @@ def VAXMemOp : Operand<iPTR> {
   let PrintMethod = "printVAXOp";
   let OperandType = "OPERAND_MEMORY";
 }
-def VAXAddr : ComplexPattern<iPTR, 1, "SelectVAXAddr", [], [], 1>;
-// Any address is a valid VAX memory operand (single vaxop). Custom-selected.
+def VAXAddr : ComplexPattern<iPTR, 2, "SelectVAXAddr", [], [], 1>;
+// Code generation selects a base and displacement; MC packs one operand.
 
 // Branch target (symbol or `.` label). PC-relative byte displacement.
 def BrTargetAsmOperand : AsmOperandClass {
@@ -104,8 +104,7 @@ def CallTarget : Operand<i32> {
 }
 
 
-// Addresses are single vaxop operands (any pointer SDValue); frame indices
-// are materialized via Select(FrameIndex)->MOVAB.
+// Address expressions are packed into assembler operands during MC lowering.
 
 //===----------------------------------------------------------------------===//
 // Moves (MOVL/MOVW/MOVB/MOVZBL/MOVZWL/CVTBL/CVTWL)
@@ -120,9 +119,9 @@ def MOVLrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movl\t$src, $dst",
 def MOVLri : VAXOp<(outs GPR:$dst), (ins i32imm:$src), "movl\t$src, $dst",
                    [(set GPR:$dst, imm:$src)], 0xD0>;
 def MOVLrm : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movl\t$src, $dst",
-                   [(set GPR:$dst, (load VAXAddr:$src))], 0xD0>;
+                   [], 0xD0>;
 def MOVLmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst), "movl\t$src, $dst",
-                   [(store GPR:$src, VAXAddr:$dst)], 0xD0>;
+                   [], 0xD0>;
 def MOVWrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movw\t$src, $dst", [], 0xB0>;
 def MOVBrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movb\t$src, $dst", [], 0x90>;
 def MOVZBL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzbl\t$src, $dst",
@@ -170,7 +169,7 @@ def SUBL2ri : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
 }
 def SUBL3   : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                     "subl3\t$a, $b, $dst",
-                    [(set GPR:$dst, (sub GPR:$a, GPR:$b))], 0xC3>;
+                    [(set GPR:$dst, (sub GPR:$b, GPR:$a))], 0xC3>;
 // mul (2-operand lowered to libcall via Custom; 3-operand selected here)
 def MULL2 : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
                   "mull2\t$src, $dst",
@@ -246,7 +245,7 @@ def TSTL : VAXOp<(outs), (ins GPR:$a), "tstl\t$a",
 // (BCS/BLSSU alias family). Provide both alias spellings.
 //===----------------------------------------------------------------------===//
 
-let SchedRW = [WriteBR], Itinerary = IIC_BR, Uses = [PSL] in {
+let SchedRW = [WriteBR], Itinerary = IIC_BR, Uses = [PSL], isTerminator = 1 in {
 def BEQL  : VAXBranch<(outs), (ins BrTarget:$dst), "beql\t$dst",
                       [], 0x13>;
 def BNEQ  : VAXBranch<(outs), (ins BrTarget:$dst), "bneq\t$dst",
@@ -274,7 +273,7 @@ def BVC   : VAXBranch<(outs), (ins BrTarget:$dst), "bvc\t$dst",
 def BVS   : VAXBranch<(outs), (ins BrTarget:$dst), "bvs\t$dst",
                       [], 0x1D>;
 def BRB   : VAXBranch<(outs), (ins BrTarget:$dst), "brb\t$dst",
-                      [], 0x11>;
+                      [], 0x11> { let isBarrier = 1; let Uses = []; }
 }
 // Patterns tying the compare+branch glue nodes to real instructions are
 // handled by custom C++ lowering (LowerBR_CC emits CMPL + branch); no
@@ -358,3 +357,27 @@ def MOVAB : VAXOp<(outs GPR:$dst), (ins vaxop:$src), "movab\t$src, $dst", [], 0x
 // here. Floating point intentionally has NO patterns: the lowering emits
 // a clear diagnostic (see VAXISelLowering).
 //===----------------------------------------------------------------------===//
+
+// Machine memory operands retain base+displacement until MC lowering. The
+// assembler's single-expression operands deliberately remain unchanged.
+def memaddr : Operand<iPTR> {
+  let MIOperandInfo = (ops ADDR, i32imm);
+}
+let isCodeGenOnly = 1, hasSideEffects = 0 in {
+  def LOAD32 : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "",
+                         [(set GPR:$dst, (load VAXAddr:$addr))]>;
+  def STORE32 : VAXPseudo<(outs), (ins GPR:$src, memaddr:$addr), "",
+                          [(store GPR:$src, VAXAddr:$addr)]>;
+  def LEA32 : VAXPseudo<(outs GPR:$dst), (ins memaddr:$addr), "", []>;
+  let Defs = [SP, PSL], Uses = [SP] in
+  def ALLOCSTACK : VAXPseudo<(outs), (ins i32imm:$size), "", []>;
+}
+def SDT_VAXSelectCC : SDTypeProfile<1, 5, [SDTCisVT<0, i32>,
+    SDTCisSameAs<0, 1>, SDTCisSameAs<0, 2>, SDTCisSameAs<0, 3>,
+    SDTCisSameAs<0, 4>, SDTCisVT<5, i32>]>;
+def VAXSelectCC : SDNode<"VAXISD::SELECT_CC", SDT_VAXSelectCC>;
+let usesCustomInserter = 1, isCodeGenOnly = 1, hasSideEffects = 0 in
+ def SELECT_CC : VAXPseudo<(outs GPR:$dst),
+    (ins GPR:$lhs, GPR:$rhs, GPR:$tv, GPR:$fv, i32imm:$cc), "",
+    [(set GPR:$dst, (VAXSelectCC GPR:$lhs, GPR:$rhs, GPR:$tv,
+                                             GPR:$fv, timm:$cc))]>;

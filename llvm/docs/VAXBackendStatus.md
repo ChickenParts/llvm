@@ -40,16 +40,33 @@ signed payloads. Eight MC lit tests pass, including overflow diagnostics and
 truncated immediate decoding. This is a bounded instruction/operand fixture
 set, not acceptance of every VAX opcode or addressing mode.
 
+The frame/select checkpoint passes `llc -mtriple=vax -verify-machineinstrs`
+and the new `CodeGen/VAX/frame-select.ll` lit regression. It covers AP+4
+arguments, frame locals without post-allocation virtual registers, direct
+register-based memory, symbolic loads, address formation, subtraction operand
+order and all ten integer select conditions. Stack spill hooks carry memory
+operands; generated load/store pseudos retain their memory effects. A restricted
+Ruby assembly interpreter, calibrated against independent GNU GCC output,
+passes 31 scalar cases and 360 comparison cases. This is not CPU execution or
+full ABI acceptance; byval, varargs and register preservation remain untested.
+
+Five of six independent scalar probes compile; ordinary calls still fail at
+`callseq_end`. The broader CodeGen suite remains 1/6 passing: arithmetic and
+64-bit tests expose missing mul libcalls/shift selection; general branches and
+narrow extending loads are also incomplete. Object comparison found an extra
+return-value register byte after RET, so assembly results do not yet establish
+object correctness. GNU linking resolves the sampled local conditional
+branches correctly, but reports malformed `.eh_frame`; GNU assembly comparison
+requires omitting unsupported `.cfi_*` directives from the oracle input.
+
 ## Known blockers
 
 - MC parsing still lacks deferred/indexed operands, including register-deferred
   call targets. Byte/word immediate matching remains unsupported. The checked
   integer operand forms above pass independent comparisons; other addressing
   modes, symbolic operands and instruction variants still need validation.
-- Frame-index elimination introduces virtual registers after allocation and
-  uses frame registers with incompatible operand classes.
-- Comparison/select legalization can assert because both SELECT and SELECT_CC
-  are expanded without a supported lowering path.
+- General control-flow branches, call sequences, narrow extending loads,
+  and wider arithmetic still fail instruction selection in the existing suites.
 - GNU-compatible calling conventions remain unvalidated. The reference ABI
   preserves R6-R11, starts ordinary stack arguments at 4(AP), uses R1 for an
   aggregate-return destination and returns that address in R0. Argument copies,

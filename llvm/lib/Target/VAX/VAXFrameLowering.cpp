@@ -46,8 +46,7 @@ void VAXFrameLowering::emitPrologue(MachineFunction &MF,
   unsigned StackSize = MFI.getStackSize();
   if (StackSize != 0) {
     // subl2 $StackSize, %sp
-    BuildMI(MBB, MBBI, DL, TII.get(VAX::SUBL2ri), VAX::SP)
-        .addReg(VAX::SP)
+    BuildMI(MBB, MBBI, DL, TII.get(VAX::ALLOCSTACK))
         .addImm(StackSize)
         .setMIFlag(MachineInstr::FrameSetup);
   }

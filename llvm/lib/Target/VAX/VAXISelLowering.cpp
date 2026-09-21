@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "VAXISelLowering.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
 // VAX branch condition numbers (match VAXInstrInfo.td VAXBrCC immediates).
 namespace VAXCC {
 enum : uint8_t {
@@ -120,16 +121,10 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::BR_CC, MVT::i32, Custom);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
-  // VAX has no setcc/selectcc hardware: expand to compare + branches.
-  // NOTE: SELECT_CC=Expand + SELECT=Expand trips LegalizeDAG's
-  // "Cannot expand SELECT_CC when SELECT also needs expansion" assertion.
-  // The real fix is a VAXSELECT_CC pseudo + custom-inserter diamond plus
-  // ISel coverage for VAXISD::BR_CC/SET_FLAG (currently pattern-free, so
-  // even BR_CC cannot be selected). Tracked as remaining work; leaving the
-  // actions as-is this turn to avoid swapping one crash for another.
+  // VAX selects lower to a compare and a control-flow diamond.
   setOperationAction(ISD::SETCC, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
-  setOperationAction(ISD::SELECT_CC, MVT::i32, Expand);
+  setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
 
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
   setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
@@ -212,9 +207,14 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setMaxAtomicSizeInBitsSupported(0);
 }
 
-SDValue VAXTargetLowering::LowerOperation(SDValue Op,
-                                            SelectionDAG &DAG) const {
+SDValue VAXTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
+  case ISD::SELECT_CC:
+    return DAG.getNode(
+        VAXISD::SELECT_CC, SDLoc(Op), MVT::i32, Op.getOperand(0),
+        Op.getOperand(1), Op.getOperand(2), Op.getOperand(3),
+        DAG.getTargetConstant(cast<CondCodeSDNode>(Op.getOperand(4))->get(),
+                              SDLoc(Op), MVT::i32));
   case ISD::MUL:
     return LowerMUL(Op, DAG);
   case ISD::BR_CC:
@@ -1332,4 +1332,71 @@ void VAXTargetLowering::computeKnownBitsForTargetNode(
     const SDValue Op, KnownBits &Known, const APInt &DemandedElts,
     const SelectionDAG &DAG, unsigned Depth) const {
   // No target nodes carry data bits (CALL/RET_GLUE/BR_CC/SET_FLAG only).
+}
+
+MachineBasicBlock *
+VAXTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
+                                               MachineBasicBlock *MBB) const {
+  assert(MI.getOpcode() == VAX::SELECT_CC);
+  MachineFunction &MF = *MBB->getParent();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  Register LHS = MI.getOperand(1).getReg(), RHS = MI.getOperand(2).getReg();
+  unsigned Branch;
+  switch (MI.getOperand(5).getImm()) {
+  case ISD::SETEQ:
+    Branch = VAX::BEQL;
+    break;
+  case ISD::SETNE:
+    Branch = VAX::BNEQ;
+    break;
+  case ISD::SETLT:
+    Branch = VAX::BLSS;
+    break;
+  case ISD::SETLE:
+    Branch = VAX::BLEQ;
+    break;
+  case ISD::SETGT:
+    Branch = VAX::BGTR;
+    break;
+  case ISD::SETGE:
+    Branch = VAX::BGEQ;
+    break;
+  case ISD::SETULT:
+    Branch = VAX::BLSSU;
+    break;
+  case ISD::SETUGE:
+    Branch = VAX::BGEQU;
+    break;
+  case ISD::SETUGT:
+    Branch = VAX::BLSSU;
+    std::swap(LHS, RHS);
+    break;
+  case ISD::SETULE:
+    Branch = VAX::BGEQU;
+    std::swap(LHS, RHS);
+    break;
+  default:
+    llvm_unreachable("unexpected integer select condition");
+  }
+  auto *FalseBB = MF.CreateMachineBasicBlock(MBB->getBasicBlock());
+  auto *SinkBB = MF.CreateMachineBasicBlock(MBB->getBasicBlock());
+  auto Next = std::next(MBB->getIterator());
+  MF.insert(Next, FalseBB);
+  MF.insert(Next, SinkBB);
+  SinkBB->splice(SinkBB->begin(), MBB, std::next(MI.getIterator()), MBB->end());
+  SinkBB->transferSuccessorsAndUpdatePHIs(MBB);
+  MBB->addSuccessor(FalseBB);
+  MBB->addSuccessor(SinkBB);
+  FalseBB->addSuccessor(SinkBB);
+  BuildMI(*MBB, MI, DL, TII.get(VAX::CMPL)).addReg(LHS).addReg(RHS);
+  BuildMI(*MBB, MI, DL, TII.get(Branch)).addMBB(SinkBB);
+  BuildMI(*SinkBB, SinkBB->begin(), DL, TII.get(TargetOpcode::PHI),
+          MI.getOperand(0).getReg())
+      .addReg(MI.getOperand(3).getReg())
+      .addMBB(MBB)
+      .addReg(MI.getOperand(4).getReg())
+      .addMBB(FalseBB);
+  MI.eraseFromParent();
+  return SinkBB;
 }

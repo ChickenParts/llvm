@@ -26,7 +26,7 @@ public:
   bool SelectInlineAsmMemoryOperand(const SDValue &Op,
                                     InlineAsm::ConstraintCode ConstraintCode,
                                     std::vector<SDValue> &OutOps) override;
-  bool SelectVAXAddr(SDValue Addr, SDValue &Base);
+  bool SelectVAXAddr(SDValue Addr, SDValue &Base, SDValue &Disp);
 
 private:
 #include "VAXGenDAGISel.inc"
@@ -57,10 +57,21 @@ bool VAXDAGToDAGISel::SelectInlineAsmMemoryOperand(
   return false;
 }
 
-// Accept any address as a single VAX operand; loads/stores carry the
-// address SDValue directly and the MC layer prints D(B)/symbol forms.
-bool VAXDAGToDAGISel::SelectVAXAddr(SDValue Addr, SDValue &Base) {
-  Base = Addr;
+// Keep the base and displacement separate until frame indices are resolved.
+bool VAXDAGToDAGISel::SelectVAXAddr(SDValue Addr, SDValue &Base,
+                                    SDValue &Disp) {
+  SDLoc DL(Addr);
+  int64_t Offset = 0;
+  if (Addr.getOpcode() == ISD::ADD)
+    if (auto *C = dyn_cast<ConstantSDNode>(Addr.getOperand(1))) {
+      Offset = C->getSExtValue();
+      Addr = Addr.getOperand(0);
+    }
+  if (auto *FI = dyn_cast<FrameIndexSDNode>(Addr))
+    Base = CurDAG->getTargetFrameIndex(FI->getIndex(), MVT::i32);
+  else
+    Base = Addr;
+  Disp = CurDAG->getTargetConstant(Offset, DL, MVT::i32);
   return true;
 }
 
@@ -72,7 +83,8 @@ void VAXDAGToDAGISel::Select(SDNode *Node) {
     int FI = cast<FrameIndexSDNode>(Node)->getIndex();
     EVT VT = Node->getValueType(0);
     SDValue TFI = CurDAG->getTargetFrameIndex(FI, VT);
-    CurDAG->SelectNodeTo(Node, VAX::MOVAB, VT, TFI);
+    CurDAG->SelectNodeTo(Node, VAX::LEA32, VT, TFI,
+                         CurDAG->getTargetConstant(0, DL, MVT::i32));
     return;
   }
   SelectCode(Node);
