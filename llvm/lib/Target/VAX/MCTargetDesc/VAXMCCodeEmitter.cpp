@@ -173,7 +173,7 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
     }
   }
   if (E->getKind() == MCExpr::SymbolRef && exprIsRegSym(E)) {
-    emitReg(0x50, regSymNum(E), CB);
+    emitReg(0x60, regSymNum(E), CB);
     return;
   }
   // Plain symbolic: PC-relative long displacement (matches GNU as for
@@ -226,8 +226,8 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::CALLG: OpByte = VAXOp::CALLG; break;
   case VAX::MOVLrr: case VAX::MOVLri: case VAX::MOVLrm: case VAX::MOVLmr:
     OpByte = VAXOp::MOVL; break;
-  case VAX::MOVWrr: OpByte = VAXOp::MOVW; break;
-  case VAX::MOVBrr: OpByte = VAXOp::MOVB; break;
+  case VAX::MOVWrr: case VAX::MOVWri: OpByte = VAXOp::MOVW; break;
+  case VAX::MOVBrr: case VAX::MOVBri: OpByte = VAXOp::MOVB; break;
   case VAX::MOVZBL: OpByte = VAXOp::MOVZBL; break;
   case VAX::MOVZWL: OpByte = VAXOp::MOVZWL; break;
   case VAX::CVTBL: OpByte = VAXOp::CVTBL; break;
@@ -312,10 +312,10 @@ void VAXMCCodeEmitter::encodeInstruction(
   for (unsigned I = 0; I < OperandOrder.size(); ++I) {
     unsigned ImmSize = 4;
     switch (Opc) {
-    case VAX::MOVBrr: case VAX::MNEGB: case VAX::SUBB3:
+    case VAX::MOVBrr: case VAX::MOVBri: case VAX::MNEGB: case VAX::SUBB3:
       ImmSize = 1;
       break;
-    case VAX::MOVWrr: case VAX::PUSHR: case VAX::POPR:
+    case VAX::MOVWrr: case VAX::MOVWri: case VAX::PUSHR: case VAX::POPR:
       ImmSize = 2;
       break;
     case VAX::MOVZBL: case VAX::CVTBL: case VAX::ASHL:

@@ -66,6 +66,15 @@ def VAXAddrAsmOperand : AsmOperandClass {
   let PredicateMethod = "isVAXAddr";
   let RenderMethod = "addVAXAddrOperands";
 }
+def VAXImmediateAsmOperand : AsmOperandClass {
+  let Name = "VAXImmediate";
+  let PredicateMethod = "isVAXImmediate";
+  let RenderMethod = "addImmOperands";
+}
+def VAXImmediate : Operand<i32> {
+  let ParserMatchClass = VAXImmediateAsmOperand;
+  let PrintMethod = "printVAXOp";
+}
 def vaxop : Operand<i32> {
   let ParserMatchClass = VAXOpAsmOperand;
   let PrintMethod = "printVAXOp";
@@ -124,6 +133,10 @@ def MOVLmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst), "movl\t$src, $dst",
                    [], 0xD0>;
 def MOVWrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movw\t$src, $dst", [], 0xB0>;
 def MOVBrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movb\t$src, $dst", [], 0x90>;
+def MOVWri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$src),
+                   "movw\t$src, $dst", [], 0xB0>;
+def MOVBri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$src),
+                   "movb\t$src, $dst", [], 0x90>;
 def MOVZBL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzbl\t$src, $dst",
                    [], 0x9A>;
 def MOVZWL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzwl\t$src, $dst",
