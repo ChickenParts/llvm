@@ -31,7 +31,7 @@ VAXRegisterInfo::getCalleeSavedRegs(const MachineFunction * /*MF*/) const {
 const uint32_t *
 VAXRegisterInfo::getCallPreservedMask(const MachineFunction & /*MF*/,
                                       CallingConv::ID /*CC*/) const {
-  return CSR_RegMask;
+  return CSR_CALL_RegMask;
 }
 
 BitVector VAXRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
@@ -54,7 +54,7 @@ bool VAXRegisterInfo::requiresRegisterScavenging(
 bool VAXRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
                                           int SPAdj, unsigned FIOperandNum,
                                           RegScavenger *RS) const {
-  assert(SPAdj == 0 && "Unexpected");
+  // AP/FP-relative objects are independent of outgoing SP adjustments.
   MachineInstr &MI = *II;
   MachineFunction &MF = *MI.getParent()->getParent();
   const MachineFrameInfo &MFI = MF.getFrameInfo();

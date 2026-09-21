@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "VAXISelLowering.h"
 #include "VAXTargetMachine.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -32,7 +33,6 @@ private:
 #include "VAXGenDAGISel.inc"
 
   void Select(SDNode *N) override;
-
 };
 
 class VAXDAGToDAGISelLegacy : public SelectionDAGISelLegacy {
@@ -85,6 +85,31 @@ void VAXDAGToDAGISel::Select(SDNode *Node) {
     SDValue TFI = CurDAG->getTargetFrameIndex(FI, VT);
     CurDAG->SelectNodeTo(Node, VAX::LEA32, VT, TFI,
                          CurDAG->getTargetConstant(0, DL, MVT::i32));
+    return;
+  }
+  if (Node->getOpcode() == VAXISD::CALL) {
+    // Preserve the register mask and optional argument registers/glue after
+    // the encoded argument count and call target.
+    SmallVector<SDValue, 8> Ops{Node->getOperand(2), Node->getOperand(1)};
+    unsigned End = Node->getNumOperands();
+    bool HasGlue = Node->getOperand(End - 1).getValueType() == MVT::Glue;
+    for (unsigned I = 3; I != End - HasGlue; ++I)
+      Ops.push_back(Node->getOperand(I));
+    Ops.push_back(Node->getOperand(0));
+    if (HasGlue)
+      Ops.push_back(Node->getOperand(End - 1));
+    CurDAG->SelectNodeTo(Node, VAX::CALLS, Node->getVTList(), Ops);
+    return;
+  }
+  if (Node->getOpcode() == VAXISD::SET_FLAG) {
+    CurDAG->SelectNodeTo(Node, VAX::CMPL, MVT::Glue, Node->getOperand(0),
+                         Node->getOperand(1));
+    return;
+  }
+  if (Node->getOpcode() == VAXISD::BR_CC) {
+    unsigned Opcode = cast<ConstantSDNode>(Node->getOperand(2))->getZExtValue();
+    CurDAG->SelectNodeTo(Node, Opcode, MVT::Other, Node->getOperand(1),
+                         Node->getOperand(0), Node->getOperand(3));
     return;
   }
   SelectCode(Node);

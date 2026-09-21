@@ -128,6 +128,13 @@ void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     MCOperand MCOp;
     switch (MO.getType()) {
     case MachineOperand::MO_Register:
+      if (Opc == VAX::CALLS && &MO == &MI->getOperand(1)) {
+        std::string Base = "%";
+        Base += VAXInstPrinter::getRegisterName(MO.getReg());
+        MCOp = MCOperand::createExpr(
+            MCSymbolRefExpr::create(Ctx.getOrCreateSymbol(Base), Ctx));
+        break;
+      }
       // Ignore all implicit register operands.
       if (MO.isImplicit())
         continue;
