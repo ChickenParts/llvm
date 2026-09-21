@@ -29,8 +29,6 @@ void VAXFrameLowering::determineFrameLayout(MachineFunction &MF) const {
   if (MFI.hasVarSizedObjects())
     MaxCallFrameSize = alignTo(MaxCallFrameSize, getStackAlign());
   MFI.setMaxCallFrameSize(MaxCallFrameSize);
-  if (!(hasReservedCallFrame(MF) && MFI.adjustsStack()))
-    FrameSize += MaxCallFrameSize;
   FrameSize = alignTo(FrameSize, getStackAlign());
   MFI.setStackSize(FrameSize);
 }
@@ -53,8 +51,16 @@ void VAXFrameLowering::emitPrologue(MachineFunction &MF,
 }
 
 MachineBasicBlock::iterator VAXFrameLowering::eliminateCallFramePseudoInstr(
-    MachineFunction & /*MF*/, MachineBasicBlock &MBB,
+    MachineFunction &MF, MachineBasicBlock &MBB,
     MachineBasicBlock::iterator I) const {
+  if (I->getOpcode() == VAX::ADJCALLSTACKDOWN) {
+    int64_t Size = I->getOperand(0).getImm();
+    if (Size)
+      BuildMI(MBB, I, I->getDebugLoc(),
+              STI.getInstrInfo()->get(VAX::ALLOCSTACK))
+          .addImm(Size);
+  }
+  // RET in the callee removes all outgoing longwords after CALLS.
   return MBB.erase(I);
 }
 

@@ -133,38 +133,26 @@ bool VAXInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
                                  bool AllowModify) const {
   TBB = FBB = nullptr;
   Cond.clear();
-  auto I = MBB.getLastNonDebugInstr();
-  if (I == MBB.end() || !I->isTerminator())
-    return false;
-  unsigned LastOpc = I->getOpcode();
-  // Unconditional first.
-  if (LastOpc == VAX::BRB || LastOpc == VAX::BRW) {
-    TBB = I->getOperand(0).getMBB();
-    return false;
-  }
-  unsigned CC = getVAXBranchCC(LastOpc);
-  if (CC == ~0u)
-    return true; // unknown terminator
-  // Conditional with optional following unconditional.
-  TBB = I->getOperand(0).getMBB();
-  Cond.push_back(MachineOperand::CreateImm(CC));
-  if (I == MBB.begin())
-    return false;
-  auto J = std::prev(I);
-  while (J != MBB.begin() && J->isDebugInstr())
-    --J;
-  if (J->getOpcode() == VAX::BRB || J->getOpcode() == VAX::BRW) {
-    // Actually previous-in-layout: conditional then unconditional.
-    // Our scan is from the end; I is last. Check the one before.
+  // Scan the actual trailing order: conditional branch, then optional
+  // unconditional branch. The last branch alone is not the whole CFG.
+  for (const MachineInstr &MI : llvm::reverse(MBB)) {
+    if (MI.isDebugInstr())
+      continue;
+    if (!MI.isTerminator())
+      break;
+    unsigned Opc = MI.getOpcode();
+    if (Opc == VAX::BRB || Opc == VAX::BRW) {
+      TBB = MI.getOperand(0).getMBB();
+      FBB = nullptr;
+      Cond.clear();
+      continue;
+    }
+    unsigned CC = getVAXBranchCC(Opc);
+    if (CC == ~0u || !Cond.empty())
+      return true;
     FBB = TBB;
-    // I is conditional, J can't be after I. Reorder: find pattern
-    // cond; uncond at end: last is uncond handled above, so this path is
-    // cond-only. Keep simple: cond-only.
-    Cond.clear();
-    TBB = I->getOperand(0).getMBB();
+    TBB = MI.getOperand(0).getMBB();
     Cond.push_back(MachineOperand::CreateImm(CC));
-    FBB = nullptr;
-    return false;
   }
   return false;
 }

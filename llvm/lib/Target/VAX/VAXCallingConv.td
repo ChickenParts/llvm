@@ -27,6 +27,10 @@ def RetCC_VAX32 : CallingConv<[
   CCIfType<[i32], CCAssignToReg<[R0, R1]>>
 ]>;
 
-// Callee-saved: R2-R11 (VAX procedure-preserved registers). R0/R1 are
-// return/scratch, AP/FP/SP/PC are special.
-def CSR : CalleeSavedRegs<(add R2, R3, R4, R5, R6, R7, R8, R9, R10, R11)>;
+// GNU CALLS ABI: R0-R5 are caller-clobbered, R6-R11 are preserved.
+// AP/FP/SP/PC are reserved and restored by the hardware call frame.
+def CSR : CalleeSavedRegs<(add R6, R7, R8, R9, R10, R11)>;
+
+// CALLS restores AP and FP as part of its hardware frame. SP is explicitly
+// defined by CALLS because returning also pops the outgoing argument area.
+def CSR_CALL : CalleeSavedRegs<(add CSR, AP, FP)>;

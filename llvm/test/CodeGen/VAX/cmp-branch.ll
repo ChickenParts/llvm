@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false < %s | FileCheck %s
+; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false -verify-machineinstrs < %s | FileCheck %s
 
 ; Comparisons lower to cmpl + conditional branches.
 
@@ -34,8 +34,9 @@ entry:
 
 define i32 @branchy(i32 %a) {
 ; CHECK-LABEL: branchy:
-; CHECK: cmpl
-; CHECK: bgtr
+; CHECK: movl $11, [[LIMIT:%r[0-9]+]]
+; CHECK: cmpl %r0, [[LIMIT]]
+; CHECK: blss
 entry:
   %c = icmp sgt i32 %a, 10
   br i1 %c, label %yes, label %no

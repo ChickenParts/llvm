@@ -64,14 +64,33 @@ register-deferred operands, including indirect CALLS targets. All 21 additional
 GNU byte comparisons and GNU/LLVM/GNU decoding roundtrips pass. Eleven MC lit
 tests pass, including immediate overflow and malformed deferred operands.
 
+The subsequent call/branch checkpoint passes all six original scalar probes.
+Ordinary direct and register-indirect CALLS now allocate the outgoing area per
+call, encode the argument-longword count, and rely on the callee to pop that
+area. R0-R5 are caller-clobbered; R6-R11 remain the spill/preservation set and
+AP/FP have a distinct call-preserved mask. The instruction explicitly defines
+SP because returning pops arguments. Calls exceeding 255 argument longwords
+are rejected rather than truncating the count. General branch selection and
+conditional-plus-unconditional CFG analysis are implemented.
+
+Five focused call/frame/branch lit tests pass with the machine verifier. A
+GNU-calibrated call-frame model passes 20 cases with caller-saved clobbers and
+repeated calls, plus six post-call local-memory cases; four deliberate ABI
+mutations are rejected. All ten integer branch conditions pass 360 scalar
+cases. The four call probes' linked `.text` matches GNU exactly (166 bytes),
+after omitting unsupported GNU CFI directives and removing the known-invalid
+LLVM `.eh_frame` from the comparison copy. This is bounded static validation,
+not execution of LLVM output on a VAX CPU. The full CodeGen suite still has
+three failing tests: variable arithmetic, 64-bit arithmetic and narrow loads.
+
 ## Known blockers
 
 - MC parsing still lacks indexed operands and deferred forms beyond simple
   register-deferred operands. The checked
   integer operand forms above pass independent comparisons; other addressing
   modes, symbolic operands and instruction variants still need validation.
-- General control-flow branches, call sequences, narrow extending loads,
-  and wider arithmetic still fail instruction selection in the existing suites.
+- Variable arithmetic, narrow extending loads and wider arithmetic still
+  fail instruction selection in the existing suites.
 - GNU-compatible calling conventions remain unvalidated. The reference ABI
   preserves R6-R11, starts ordinary stack arguments at 4(AP), uses R1 for an
   aggregate-return destination and returns that address in R0. Argument copies,
