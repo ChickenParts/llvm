@@ -147,11 +147,9 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::SREM, MVT::i32, Expand);
   setOperationAction(ISD::UREM, MVT::i32, Expand);
 
-  // MUL i32 is Legal (MULL2/MULL3); constant-fold NAF lowering is a DAG
-  // combine nicety handled by LowerMUL only when profitable - but Legal
-  // means LowerOperation won't run. Keep Custom so small constants use
-  // shifts/adds and the rest selects MULL3.
-  setOperationAction(ISD::MUL, MVT::i32, Custom);
+  // MULL3 directly implements the low 32 bits of signed or unsigned multiply.
+  // Returning no value from custom lowering instead requests a libcall.
+  setOperationAction(ISD::MUL, MVT::i32, Legal);
   setOperationAction(ISD::MULHU, MVT::i32, Expand);
   setOperationAction(ISD::MULHS, MVT::i32, Expand);
   setOperationAction(ISD::UMUL_LOHI, MVT::i32, Expand);

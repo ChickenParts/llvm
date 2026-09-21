@@ -1,10 +1,16 @@
-; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false < %s | FileCheck %s
+; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false -verify-machineinstrs < %s | FileCheck %s
 
-; i64 halves: add64 uses adwc; mul/div route to libcalls.
+; i64 addition propagates carry explicitly; multiply uses the runtime helper.
 
 define i64 @add64(i64 %a, i64 %b) {
 ; CHECK-LABEL: add64:
-; CHECK: adwc
+; CHECK: addl3
+; CHECK: cmpl
+; CHECK: blssu
+; CHECK: movl{{[[:space:]]+}}$0
+; CHECK: movl{{[[:space:]]+}}$1
+; CHECK: addl3
+; CHECK: addl3
 entry:
   %v = add i64 %a, %b
   ret i64 %v
