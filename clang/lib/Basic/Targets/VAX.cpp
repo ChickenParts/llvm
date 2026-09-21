@@ -35,7 +35,9 @@ ArrayRef<TargetInfo::GCCRegAlias> VAXTargetInfo::getGCCRegAliases() const {
 }
 
 bool VAXTargetInfo::isValidCPUName(StringRef Name) const {
-  return llvm::StringSwitch<bool>(Name).Cases("generic", "vax", true).Default(false);
+  return llvm::StringSwitch<bool>(Name)
+      .Cases({"generic", "vax"}, true)
+      .Default(false);
 }
 void VAXTargetInfo::fillValidCPUList(
     SmallVectorImpl<StringRef> &Values) const {
@@ -43,7 +45,9 @@ void VAXTargetInfo::fillValidCPUList(
 }
 
 bool VAXTargetInfo::setCPU(StringRef Name) {
-  CPU = llvm::StringSwitch<CPUKind>(Name).Cases("generic", "vax", CK_GENERIC).Default(CK_NONE);
+  CPU = llvm::StringSwitch<CPUKind>(Name)
+            .Cases({"generic", "vax"}, CK_GENERIC)
+            .Default(CK_NONE);
 
   return CPU != CK_NONE;
 }
