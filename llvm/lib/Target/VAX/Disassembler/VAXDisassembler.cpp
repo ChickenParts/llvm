@@ -82,13 +82,20 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     IsImm = false;
     return 1;
   }
-  auto addDisplacement = [&](int64_t D) {
-    const MCExpr *Base = MCSymbolRefExpr::create(
+  auto registerExpr = [&]() -> const MCExpr * {
+    return MCSymbolRefExpr::create(
         Ctx.getOrCreateSymbol(
             (Twine("%") + VAXInstPrinter::getRegisterName(regFromNum(Reg))).str()),
         Ctx);
+  };
+  if ((B & 0xF0) == 0x60) {
+    MI.addOperand(MCOperand::createExpr(registerExpr()));
+    IsImm = false;
+    return 1;
+  }
+  auto addDisplacement = [&](int64_t D) {
     MI.addOperand(MCOperand::createExpr(MCBinaryExpr::createAdd(
-        MCConstantExpr::create(D, Ctx), Base, Ctx)));
+        MCConstantExpr::create(D, Ctx), registerExpr(), Ctx)));
     IsImm = false;
   };
   // Byte displacement: 0xA0|reg .. 0xAF|reg + 1 byte.
