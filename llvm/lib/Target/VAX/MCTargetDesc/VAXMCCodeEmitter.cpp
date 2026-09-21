@@ -270,6 +270,11 @@ void VAXMCCodeEmitter::encodeInstruction(
   CB.push_back(char(OpByte));
   ++MCNumEmitted;
 
+  // RET may carry return-value register metadata from code generation.
+  // Operand-less instructions never encode those extra MC operands.
+  if (Opc == VAX::RET || Opc == VAX::NOP || Opc == VAX::HALT)
+    return;
+
   // Branches: int8 (BRB family) or int16 (BRW) displacement.
   if (Opc == VAX::BRW) {
     const MCOperand &Op = MI.getOperand(0);
