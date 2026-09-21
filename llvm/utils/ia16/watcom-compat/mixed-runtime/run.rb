@@ -1,0 +1,69 @@
+#!/usr/bin/env ruby
+# Run without program timeouts; QEMU exits through the fixture's debug port.
+require 'digest'
+require 'fileutils'
+require 'json'
+
+SOURCE = File.dirname(File.realpath(__FILE__))
+OUTPUT = File.expand_path(ENV.fetch('RUNS'))
+CLANG = File.join(ENV.fetch('IA16_BIN'), 'clang')
+LINKER = ENV.fetch('IA16_LLD')
+WCC = File.join(ENV.fetch('WATCOM'), 'binl64', 'wcc')
+QEMU = ENV.fetch('QEMU_BIN', 'qemu-system-i386')
+FileUtils.mkdir_p(OUTPUT)
+%w[shared.h l.c w.c start.asm layout.ld boot.asm].each do |file|
+  FileUtils.cp(File.join(SOURCE, file), File.join(OUTPUT, file))
+end
+
+def run(*command)
+  File.open(File.join(OUTPUT, 'commands.log'), 'a') do |log|
+    log.puts(command.inspect)
+    raise "command failed: #{command.inspect}" unless
+      system(*command, out: log, err: [:child, :out])
+  end
+end
+
+run('nasm', '-f', 'bin', OUTPUT + '/boot.asm', '-o', OUTPUT + '/boot.bin')
+results = []
+[0, 1, 2].each do |opt|
+  %w[od ox].each do |watcom_opt|
+    run(WCC, '-q', '-0', '-ms', '-s', '-' + watcom_opt,
+        '-fo=' + OUTPUT + '/w.obj', OUTPUT + '/w.c')
+    variants = %w[positive bad_value bad_register bad_stack]
+    variants << 'missing_modify' if opt == 2
+    variants.each do |variant|
+      args = ['--target=ia16-pc-msdos', '-fwatcom-compat', "-O#{opt}",
+              '-fno-inline', '-fno-optimize-sibling-calls']
+      args << '-DIGNORE_MODIFY' if variant == 'missing_modify'
+      run(CLANG, *args, '-c', OUTPUT + '/l.c', '-o', OUTPUT + '/l.o')
+      flags = variant.start_with?('bad_') ? ['-D' + variant.upcase] : []
+      run('nasm', '-f', 'elf32', *flags, OUTPUT + '/start.asm',
+          '-o', OUTPUT + '/start.o')
+      run(LINKER, '-m', 'elf_ia16', '-T', OUTPUT + '/layout.ld',
+          OUTPUT + '/start.o', OUTPUT + '/l.o', OUTPUT + '/w.obj',
+          '-o', OUTPUT + '/runtime.elf')
+      run('objcopy', '-O', 'binary', OUTPUT + '/runtime.elf', OUTPUT + '/runtime.bin')
+      runtime = File.binread(OUTPUT + '/runtime.bin')
+      raise 'runtime exceeds boot loader capacity' if runtime.bytesize > 8192
+      data = File.binread(OUTPUT + '/boot.bin') + runtime
+      File.binwrite(OUTPUT + '/runtime.img', data.ljust(1_474_560, "\0"))
+      system(QEMU, '-display', 'none', '-monitor', 'none', '-serial', 'none',
+             '-no-reboot', '-boot', 'a', '-nic', 'none', '-device',
+             'isa-debug-exit,iobase=0xf4,iosize=0x04', '-drive',
+             "file=#{OUTPUT}/runtime.img,format=raw,if=floppy",
+             out: OUTPUT + '/qemu.log', err: [:child, :out])
+      actual = $?.exitstatus
+      expected = { 'positive' => 33, 'bad_value' => 67, 'bad_register' => 69,
+                   'bad_stack' => 71, 'missing_modify' => 67 }.fetch(variant)
+      results << { llvm_opt: opt, watcom_opt: watcom_opt, variant: variant,
+                   exit: actual, expected: expected }
+      File.write(OUTPUT + '/results.json', JSON.pretty_generate(results) + "\n")
+      raise "runtime mismatch: #{results.last.inspect}" unless actual == expected
+    end
+  end
+end
+identities = { clang: CLANG, linker: LINKER, wcc: WCC }.transform_values do |path|
+  { path: path, sha256: Digest::SHA256.file(path).hexdigest }
+end
+File.write(OUTPUT + '/identities.json', JSON.pretty_generate(identities) + "\n")
+puts "Passed #{results.length} mixed-toolchain runtime checks."
