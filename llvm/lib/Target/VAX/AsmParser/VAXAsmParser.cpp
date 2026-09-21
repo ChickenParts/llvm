@@ -9,7 +9,8 @@
 //   movl %r1, %r2 | addl3 %r1, %r2, %r3 | movl $42, %r0
 //   subl2 $16, %sp | cmpl %r0, $10 | beql target | calls $2, func
 //   mtpr $31, $18 | mfpr $18, %r0 | 4(%ap) style memory
-// Deferred and indexed operands are diagnosed as unsupported.
+// Register-deferred operands are supported; other deferred/indexed forms
+// are diagnosed as unsupported.
 // Registers accept an optional `%` prefix (`r0` and `%r0` both parse).
 //===----------------------------------------------------------------------===//
 
@@ -82,6 +83,7 @@ private:
 struct VAXOperand : public MCParsedAsmOperand {
   enum KindTy : unsigned { k_Token, k_Register, k_Expr } Kind;
   SMLoc StartLoc, EndLoc;
+  bool IsImmediateSyntax = false;
   struct TokOp {
     const char *Data = nullptr;
     unsigned Length = 0;
@@ -127,6 +129,11 @@ struct VAXOperand : public MCParsedAsmOperand {
     return StringRef(U.Tok.Data, U.Tok.Length);
   }
   bool isVAXOp() const { return Kind == k_Register || Kind == k_Expr; }
+  bool isVAXImmediate() const {
+    int64_t Value;
+    return Kind == k_Expr && IsImmediateSyntax &&
+           getExpr()->evaluateAsAbsolute(Value);
+  }
   bool isVAXAddr() const { return isVAXOp(); }
   bool isBrTarget() const { return isVAXOp(); }
   bool isCallTarget() const { return isVAXOp(); }
@@ -180,11 +187,13 @@ struct VAXOperand : public MCParsedAsmOperand {
     return Op;
   }
   static std::unique_ptr<VAXOperand> createExpr(const MCExpr *E, SMLoc S,
-                                                SMLoc E2) {
+                                                SMLoc E2,
+                                                bool Immediate = false) {
     auto Op = std::make_unique<VAXOperand>(k_Expr);
     Op->U.Expr.E = E;
     Op->StartLoc = S;
     Op->EndLoc = E2;
+    Op->IsImmediateSyntax = Immediate;
     return Op;
   }
 };
@@ -250,7 +259,32 @@ std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
     const MCExpr *E = nullptr;
     if (getParser().parseExpression(E))
       return nullptr;
-    return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc());
+    return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc(), true);
+  }
+
+  if (Lexer.getKind() == AsmToken::LParen) {
+    getParser().Lex();
+    auto Base = parseVAXRegister(/*RestorePercent=*/false);
+    if (!Base || Base->getReg() == VAX::PSL) {
+      Error(getParser().getTok().getLoc(),
+            "expected base register in deferred operand");
+      return nullptr;
+    }
+    if (Lexer.getKind() != AsmToken::RParen) {
+      Error(getParser().getTok().getLoc(), "expected ')' after base register");
+      return nullptr;
+    }
+    getParser().Lex();
+    if (Lexer.getKind() == AsmToken::LBrac) {
+      Error(getParser().getTok().getLoc(), "indexed operands are not supported");
+      return nullptr;
+    }
+    MCContext &Ctx = getParser().getContext();
+    const MCExpr *Reg = MCSymbolRefExpr::create(
+        Ctx.getOrCreateSymbol(
+            (Twine("%") + VAXInstPrinter::getRegisterName(Base->getReg())).str()),
+        Ctx);
+    return VAXOperand::createExpr(Reg, Start, getParser().getTok().getLoc());
   }
 
   const MCExpr *E = nullptr;

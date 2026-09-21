@@ -9,3 +9,11 @@ calls $4294967296, 1000(%r4)
 # CHECK: error: immediate is out of range for operand width
 calls $-2147483649, 1000(%r4)
 # CHECK: error: immediate is out of range for operand width
+movb $256, %r0
+# CHECK: error: immediate is out of range for operand width
+movb $-129, %r0
+# CHECK: error: immediate is out of range for operand width
+movw $65536, %r0
+# CHECK: error: immediate is out of range for operand width
+movw $-32769, %r0
+# CHECK: error: immediate is out of range for operand width

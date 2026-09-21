@@ -44,6 +44,12 @@ void VAXInstPrinter::printVAXOp(const MCInst *MI, unsigned OpNo,
   }
   assert(Op.isExpr() && "unexpected VAX operand");
   const MCExpr *E = Op.getExpr();
+  if (const auto *Base = dyn_cast<MCSymbolRefExpr>(E)) {
+    if (Base->getSymbol().getName().starts_with("%")) {
+      O << '(' << Base->getSymbol().getName() << ')';
+      return;
+    }
+  }
   // The parser and lowering represent displacement(base) as an addition
   // of a constant and a symbol spelling the base register, in either order.
   if (E->getKind() == MCExpr::Binary) {

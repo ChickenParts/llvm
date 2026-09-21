@@ -59,10 +59,15 @@ object correctness. GNU linking resolves the sampled local conditional
 branches correctly, but reports malformed `.eh_frame`; GNU assembly comparison
 requires omitting unsupported `.cfi_*` directives from the oracle input.
 
+A follow-up MC checkpoint adds numeric byte/word immediate moves and
+register-deferred operands, including indirect CALLS targets. All 21 additional
+GNU byte comparisons and GNU/LLVM/GNU decoding roundtrips pass. Eleven MC lit
+tests pass, including immediate overflow and malformed deferred operands.
+
 ## Known blockers
 
-- MC parsing still lacks deferred/indexed operands, including register-deferred
-  call targets. Byte/word immediate matching remains unsupported. The checked
+- MC parsing still lacks indexed operands and deferred forms beyond simple
+  register-deferred operands. The checked
   integer operand forms above pass independent comparisons; other addressing
   modes, symbolic operands and instruction variants still need validation.
 - General control-flow branches, call sequences, narrow extending loads,
