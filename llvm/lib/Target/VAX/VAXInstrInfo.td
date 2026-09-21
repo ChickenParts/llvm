@@ -321,7 +321,7 @@ def CALLG : VAXOp<(outs), (ins vaxop:$arglist, CallTarget:$dst),
 // PUSHR (0xBB mask) / POPR, PUSHL/PUSHAB (used for call arg pushing).
 let SchedRW = [WriteST] in {
 def PUSHR  : VAXOp<(outs), (ins i32imm:$mask), "pushr\t$mask", [], 0xBB>;
-def POPR   : VAXOp<(outs), (ins i32imm:$mask), "popr\t$mask", [], 0xBC>;
+def POPR   : VAXOp<(outs), (ins i32imm:$mask), "popr\t$mask", [], 0xBA>;
 def PUSHL  : VAXOp<(outs), (ins vaxop:$src), "pushl\t$src", [], 0xDD>;
 def PUSHAB : VAXOp<(outs), (ins vaxop:$src), "pushab\t$src", [], 0x9F>;
 }
