@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "VAXSubtarget.h"
+#include "llvm/Analysis/LibcallLoweringInfo.h"
 
 #define DEBUG_TYPE "vax-subtarget"
 
@@ -19,6 +20,10 @@
 #include "VAXGenSubtargetInfo.inc"
 
 using namespace llvm;
+
+void VAXSubtarget::initLibcallLoweringInfo(LibcallLoweringInfo &Info) const {
+  Info.setLibcallImpl(RTLIB::MUL_I64, RTLIB::impl___muldi3);
+}
 
 void VAXSubtarget::initSubtargetFeatures(StringRef CPU, StringRef FS) {
   std::string CPUName = std::string(CPU);

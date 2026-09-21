@@ -1,10 +1,10 @@
-; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false < %s | FileCheck %s
+; RUN: llc -mtriple=vax-unknown-elf -asm-verbose=false -verify-machineinstrs < %s | FileCheck %s
 
 ; Variable integer arithmetic: add/sub/mul on stack-passed args.
 
 define i32 @add32(i32 %x, i32 %y) {
 ; CHECK-LABEL: add32:
-; CHECK: .word
+; CHECK: .short
 ; CHECK: addl3
 entry:
   %a = add i32 %x, %y

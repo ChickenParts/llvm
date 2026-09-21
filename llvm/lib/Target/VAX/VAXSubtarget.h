@@ -42,6 +42,7 @@ public:
   VAXSubtarget &initializeSubtargetDependencies(StringRef CPU, StringRef FS);
 
   void initSubtargetFeatures(StringRef CPU, StringRef FS);
+  void initLibcallLoweringInfo(LibcallLoweringInfo &Info) const override;
 
   bool enableMachineScheduler() const override { return true; }
 
