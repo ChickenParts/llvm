@@ -12,8 +12,8 @@ The acceptance branch is based on `metachicken` commit `67e3a0b6b9e2`, including
 the first Watcom compatibility slice and upstream LLVM main
 `0bd330675f9eb08126e467505a0800f167084473`. Clang, LLVM tools and LLD build with
 assertions enabled. VAX adaptations cover the upstream StringSwitch and
-target-machine constructor API changes. All 27 focused CodeGen, MC and LLD
-tests pass at the division/remainder checkpoint, with no skipped tests.
+target-machine constructor API changes. All 30 focused CodeGen, MC and LLD
+tests pass at the flag/shift repair checkpoint, with no skipped tests.
 
 The bounded integer subset now covers scalar loads/stores, signed and unsigned
 byte/word extension, arithmetic, AND and shifts, all ten integer comparisons,
@@ -48,14 +48,19 @@ wrong-result control which must take the guest failure path. C assertions check
 little endian, 8-bit char, 16-bit short, 32-bit int/long/pointers and 64-bit long
 long. These are small compiler/ABI probes, not a Rooster boot acceptance claim.
 
+Split i64 shifts now mask intermediate counts and avoid speculative shifts by
+32. Register copies and allocation spills/reloads use flag-preserving INSV;
+selected arithmetic and memory instructions declare their flag effects. The
+original 15 failing shift cases and wrong-result pressure select are repaired.
+All 30 independent shift CPU cases and four pressure cases pass on the rebased
+compiler/LLD, with rejecting controls. The pressure fixture confirms actual
+spills; this is not exhaustive validation of every flag-sensitive instruction.
+
 ## Remaining acceptance gates
 
 - i32 division/remainder remains unsupported; the installed GNU runtime has no
   corresponding helpers. i64 multiply, division and remainder select real GNU
   libgcc helpers and pass 38 SIMH cases with LLD, plus a wrong-result control.
-- i64 variable shifts currently fail 15 of 30 independent SIMH boundary cases.
-  Failures include incorrect cross-word bits, zero-count results and execution
-  failures above count 32. Repair and independent revalidation are required.
 - GNU interoperability for aggregates, byval, varargs, structure return,
   recursion and substantial register/stack pressure remains unvalidated.
 - MC still lacks indexed operands and deferred forms beyond register-deferred
@@ -63,7 +68,7 @@ long. These are small compiler/ABI probes, not a Rooster boot acceptance claim.
   need explicit coverage.
 - Floating-point representation and lowering are unvalidated. IEEE values and
   VAX formats cannot be made interoperable merely by selecting libcalls.
-- Full CFA/prologue/epilogue unwind rules, atomics and jump tables are unvalidated.
+- Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,\n  atomics and jump tables are unvalidated.
   Dynamic linking, PIC/GOT/PLT and TLS remain outside the initial static target.
 - LLVM-built Rooster/Chick has not passed its full SIMH acceptance gate.
 
