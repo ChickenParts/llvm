@@ -637,6 +637,8 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
     return "elf32loongarch";
   case llvm::Triple::loongarch64:
     return "elf64loongarch";
+  case llvm::Triple::vax:
+    return "elf32vax";
   case llvm::Triple::mips:
     return "elf32btsmip";
   case llvm::Triple::mipsel:
