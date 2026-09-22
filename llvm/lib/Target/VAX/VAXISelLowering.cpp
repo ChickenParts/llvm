@@ -92,7 +92,6 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
                   ISD::UDIVREM}) {
     setOperationAction(OP, MVT::i8, Promote);
     setOperationAction(OP, MVT::i16, Promote);
-    setOperationAction(OP, MVT::i32, LibCall);
   }
   setOperationAction(ISD::MUL, MVT::i64, LibCall);
   // i64 add/sub legalize via ADDC/SUBB parts + libcalls for mul/div.
@@ -140,12 +139,12 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
 
-  setOperationAction(ISD::SDIV, MVT::i32, Expand);
-  setOperationAction(ISD::UDIV, MVT::i32, Expand);
+  setOperationAction(ISD::SDIV, MVT::i32, Legal);
+  setOperationAction(ISD::UDIV, MVT::i32, Custom);
+  setOperationAction(ISD::SREM, MVT::i32, Custom);
+  setOperationAction(ISD::UREM, MVT::i32, Custom);
   setOperationAction(ISD::SDIVREM, MVT::i32, Expand);
   setOperationAction(ISD::UDIVREM, MVT::i32, Expand);
-  setOperationAction(ISD::SREM, MVT::i32, Expand);
-  setOperationAction(ISD::UREM, MVT::i32, Expand);
 
   // MULL3 directly implements the low 32 bits of signed or unsigned multiply.
   // Returning no value from custom lowering instead requests a libcall.
@@ -215,6 +214,12 @@ SDValue VAXTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
                               SDLoc(Op), MVT::i32));
   case ISD::MUL:
     return LowerMUL(Op, DAG);
+  case ISD::SREM:
+    return LowerSREM(Op, DAG);
+  case ISD::UDIV:
+    return LowerUDIV(Op, DAG);
+  case ISD::UREM:
+    return LowerUREM(Op, DAG);
   case ISD::BR_CC:
     return LowerBR_CC(Op, DAG);
   case ISD::ConstantPool:
@@ -241,6 +246,68 @@ SDValue VAXTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   default:
     llvm_unreachable("unimplemented operand");
   }
+}
+
+// VAX DIVL3 is signed and accepts only longword operands.  For an unsigned
+// divisor below 2^31, divide floor(dividend / 2) by the divisor; this keeps
+// both DIVL3 operands nonnegative and its quotient in range. Doubling that
+// quotient and comparing the residual unsigned value corrects the low bit.
+// If the divisor has its high bit set, the unsigned quotient can only be 0 or
+// 1, so handle that case with an unsigned compare.  Use divisor 1 for the
+// speculative DIVL3 in this case; zero remains zero and LLVM division by zero
+// is undefined.
+static SDValue LowerUnsignedDIV32(SDValue Dividend, SDValue Divisor,
+                                 const SDLoc &DL, SelectionDAG &DAG) {
+  SDValue Zero = DAG.getConstant(0, DL, MVT::i32);
+  SDValue One = DAG.getConstant(1, DL, MVT::i32);
+  auto SelectCC = [&](SDValue LHS, SDValue RHS, SDValue TrueValue,
+                      SDValue FalseValue, ISD::CondCode CC) {
+    return DAG.getNode(ISD::SELECT_CC, DL, MVT::i32, LHS, RHS, TrueValue,
+                       FalseValue, DAG.getCondCode(CC));
+  };
+
+  SDValue SafeDivisor =
+      SelectCC(Divisor, Zero, One, Divisor, ISD::SETLT);
+  SDValue HalfDividend =
+      DAG.getNode(ISD::SRL, DL, MVT::i32, Dividend, One);
+  SDValue HalfQuotient =
+      DAG.getNode(ISD::SDIV, DL, MVT::i32, HalfDividend, SafeDivisor);
+  SDValue EvenQuotient =
+      DAG.getNode(ISD::SHL, DL, MVT::i32, HalfQuotient, One);
+  SDValue Consumed =
+      DAG.getNode(ISD::MUL, DL, MVT::i32, EvenQuotient, SafeDivisor);
+  SDValue Residual =
+      DAG.getNode(ISD::SUB, DL, MVT::i32, Dividend, Consumed);
+  SDValue Corrected = SelectCC(Residual, Divisor, One, Zero, ISD::SETUGE);
+  SDValue SmallDivisorQuotient =
+      DAG.getNode(ISD::ADD, DL, MVT::i32, EvenQuotient, Corrected);
+
+  SDValue LargeDivisorQuotient =
+      SelectCC(Dividend, Divisor, One, Zero, ISD::SETUGE);
+  return SelectCC(Divisor, Zero, LargeDivisorQuotient,
+                  SmallDivisorQuotient, ISD::SETLT);
+}
+
+SDValue VAXTargetLowering::LowerSREM(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Dividend = Op.getOperand(0);
+  SDValue Divisor = Op.getOperand(1);
+  SDValue Quotient =
+      DAG.getNode(ISD::SDIV, DL, MVT::i32, Dividend, Divisor);
+  SDValue Product = DAG.getNode(ISD::MUL, DL, MVT::i32, Quotient, Divisor);
+  return DAG.getNode(ISD::SUB, DL, MVT::i32, Dividend, Product);
+}
+
+SDValue VAXTargetLowering::LowerUDIV(SDValue Op, SelectionDAG &DAG) const {
+  return LowerUnsignedDIV32(Op.getOperand(0), Op.getOperand(1), SDLoc(Op), DAG);
+}
+
+SDValue VAXTargetLowering::LowerUREM(SDValue Op, SelectionDAG &DAG) const {
+  SDValue Dividend = Op.getOperand(0);
+  SDValue Divisor = Op.getOperand(1);
+  SDValue Quotient = LowerUnsignedDIV32(Dividend, Divisor, SDLoc(Op), DAG);
+  SDValue Product = DAG.getNode(ISD::MUL, SDLoc(Op), MVT::i32, Quotient, Divisor);
+  return DAG.getNode(ISD::SUB, SDLoc(Op), MVT::i32, Dividend, Product);
 }
 
 //===----------------------------------------------------------------------===//
