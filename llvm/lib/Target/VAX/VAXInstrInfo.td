@@ -196,7 +196,7 @@ def MULL2 : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
 def MULL3 : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                   "mull3\t$a, $b, $dst",
                   [(set GPR:$dst, (mul GPR:$a, GPR:$b))], 0xC5>;
-// div/mod expanded to libcalls; opcode kept for asm/disasm/tests
+// DIVL3 computes signed quotient: divisor, dividend, quotient.
 def DIVL3 : VAXOp<(outs GPR:$dst), (ins vaxop:$a, vaxop:$b),
                   "divl3\t$a, $b, $dst", [], 0xC7>;
 // bitwise: VAX has BIS (or), BIC (and-not), XOR
@@ -248,6 +248,8 @@ def MOVQ : VAXOp<(outs GPR:$dstlo), (ins vaxop:$src),
 
 // AND lowering is handled in C++ (LowerOperation/DAG combine); no
 // TableGen and-with-not helper pattern.
+def : Pat<(sdiv GPR:$dividend, GPR:$divisor),
+          (DIVL3 GPR:$divisor, GPR:$dividend)>;
 
 //===----------------------------------------------------------------------===//
 // Compare / test: CMPL, TSTL (sets PSL implicitly)
