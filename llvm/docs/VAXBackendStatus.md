@@ -12,8 +12,8 @@ The acceptance branch is based on `metachicken` commit `67e3a0b6b9e2`, including
 the first Watcom compatibility slice and upstream LLVM main
 `0bd330675f9eb08126e467505a0800f167084473`. Clang, LLVM tools and LLD build with
 assertions enabled. VAX adaptations cover the upstream StringSwitch and
-target-machine constructor API changes. All 30 focused CodeGen, MC and LLD
-tests pass at the flag/shift repair checkpoint, with no skipped tests.
+target-machine constructor API changes. The focused CodeGen, MC and LLD suite
+has 32 tests, all passing with no skips.
 
 The bounded integer subset now covers scalar loads/stores, signed and unsigned
 byte/word extension, arithmetic, AND and shifts, all ten integer comparisons,
@@ -48,6 +48,20 @@ wrong-result control which must take the guest failure path. C assertions check
 little endian, 8-bit char, 16-bit short, 32-bit int/long/pointers and 64-bit long
 long. These are small compiler/ABI probes, not a Rooster boot acceptance claim.
 
+Native i32 signed and unsigned division and remainder pass 176 boundary CPU
+cases with both GNU ld and LLD under SIMH. Each linker run also rejects a
+wrong-result control. The cases use nonzero divisors and exclude signed
+division overflow (`INT_MIN / -1`); LLVM leaves division by zero and that
+signed overflow undefined, so the backend makes no defined-result claim for
+those inputs. No i32 runtime helper symbols are required.
+
+Global and function address values now materialize with MOVAB while folded
+global loads and direct calls retain their memory and call forms. Tests cover
+positive and negative signed addends, pointer selects, and a shared global used
+both as an address and as a load. A separate linker-symbol harness passes all
+seven address checks at `-O0` and `-O2` with GNU ld and LLD under SIMH; each
+configuration also rejects a deliberately wrong address.
+
 Split i64 shifts now mask intermediate counts and avoid speculative shifts by
 32. Register copies and allocation spills/reloads use flag-preserving INSV;
 selected arithmetic and memory instructions declare their flag effects. The
@@ -58,9 +72,8 @@ spills; this is not exhaustive validation of every flag-sensitive instruction.
 
 ## Remaining acceptance gates
 
-- i32 division/remainder remains unsupported; the installed GNU runtime has no
-  corresponding helpers. i64 multiply, division and remainder select real GNU
-  libgcc helpers and pass 38 SIMH cases with LLD, plus a wrong-result control.
+- i64 multiply, division and remainder select real GNU libgcc helpers and pass
+  38 SIMH cases with LLD, plus a wrong-result control.
 - GNU interoperability for aggregates, byval, varargs, structure return,
   recursion and substantial register/stack pressure remains unvalidated.
 - MC still lacks indexed operands and deferred forms beyond register-deferred
@@ -68,7 +81,8 @@ spills; this is not exhaustive validation of every flag-sensitive instruction.
   need explicit coverage.
 - Floating-point representation and lowering are unvalidated. IEEE values and
   VAX formats cannot be made interoperable merely by selecting libcalls.
-- Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,\n  atomics and jump tables are unvalidated.
+- Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
+  atomics and jump tables are unvalidated.
   Dynamic linking, PIC/GOT/PLT and TLS remain outside the initial static target.
 - LLVM-built Rooster/Chick has not passed its full SIMH acceptance gate.
 

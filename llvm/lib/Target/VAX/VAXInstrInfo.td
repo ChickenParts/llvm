@@ -28,6 +28,8 @@ include "VAXInstrFormats.td"
 def SDT_VAXCallSeqStart : SDCallSeqStart<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
 def SDT_VAXCallSeqEnd   : SDCallSeqEnd<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
 def SDT_VAXCall         : SDTypeProfile<0, -1, [SDTCisVT<0, i32>]>;
+def SDT_VAXWrapper      : SDTypeProfile<1, 1, [SDTCisSameAs<0, 1>,
+                                               SDTCisPtrTy<0>]>;
 def SDT_VAXSetFlag      : SDTypeProfile<0, 2, [SDTCisSameAs<0, 1>]>;
 def SDT_VAXBrCC         : SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>,
                                                SDTCisVT<1, i32>]>;
@@ -35,6 +37,7 @@ def SDT_VAXBrCC         : SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>,
 def Call         : SDNode<"VAXISD::CALL", SDT_VAXCall,
                           [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
                            SDNPVariadic]>;
+def VAXWrapper   : SDNode<"VAXISD::WRAPPER", SDT_VAXWrapper>;
 def RetGlue      : SDNode<"VAXISD::RET_GLUE", SDTNone,
                           [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 def CallSeqStart : SDNode<"ISD::CALLSEQ_START", SDT_VAXCallSeqStart,
@@ -407,6 +410,9 @@ let isCodeGenOnly = 1, hasSideEffects = 0, Defs = [PSL] in {
   let Defs = [SP, PSL], Uses = [SP] in
   def ALLOCSTACK : VAXPseudo<(outs), (ins i32imm:$size), "", []>;
 }
+// Materialize a global address value with MOVAB. Loads and stores unwrap the
+// target address through VAXAddr so they can keep using direct memory operands.
+def : Pat<(i32 (VAXWrapper VAXAddr:$addr)), (LEA32 VAXAddr:$addr)>;
 def : Pat<(extloadi8 VAXAddr:$addr), (LOAD8Z VAXAddr:$addr)>;
 def : Pat<(extloadi16 VAXAddr:$addr), (LOAD16Z VAXAddr:$addr)>;
 def SDT_VAXSelectCC : SDTypeProfile<1, 5, [SDTCisVT<0, i32>,
