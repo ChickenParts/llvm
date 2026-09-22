@@ -8,8 +8,9 @@ https://github.com/ChickenParts/llvm/issues/46.
 ## Supported and validated scope
 
 The acceptance slice uses small-model, near C functions with 16-bit integer
-arguments and results. It also measures a bounded nonvariadic `__watcall`
-32-bit integer argument subset (`unsigned long` in the differential fixtures).
+arguments and results. It also measures bounded nonvariadic `__watcall`
+32-bit integer arguments, one full-register `unsigned long long` argument, and
+64-bit integer results in the differential fixtures.
 It covers:
 
 - Caller-pop and routine-pop stack arguments.
@@ -25,7 +26,9 @@ It covers:
   integer uses low/high AX:DX or BX:CX; if neither pair is free, the integer
   and all later arguments use stack slots. A trailing scalar may fill a free
   register when the earlier 32-bit integer fit a pair. A 32-bit result uses
-  low/high AX:DX (often written DX:AX when listing high word first).
+  low/high AX:DX (often written DX:AX when listing high word first). The
+  measured single 64-bit argument uses low-to-high DX, CX, BX, AX, and a
+  64-bit result uses those same registers in that low-to-high order.
 
 Language-standard selection remains separate. The profile does not define
 Watcom compiler-identity macros.
@@ -35,8 +38,10 @@ Watcom compiler-identity macros.
 Custom BX/BX-CX parameters and DX results require prototypes and exactly
 16-bit integer types. Narrower/wider integers, pointers, floating and aggregate
 values in those explicit pragma registers are rejected. The measured
-`__watcall` extension is limited to nonvariadic 32-bit integer arguments;
-64-bit values, pointers and aggregates are not included in this claim.
+`__watcall` extension covers nonvariadic 32-bit integer arguments and a single
+64-bit integer argument when all four scalar registers are free. 64-bit
+argument placement with preceding arguments or spill suffixes is not
+certified. Pointers and aggregates are not included in this claim.
 Multi-register pragma argument groups such as `[ax dx]` and `[ax dx bx cx]` are
 rejected; they cannot be interpreted as independent scalar argument slots.
 Empty and `exact` modify sets, other modify registers and pragma assembly

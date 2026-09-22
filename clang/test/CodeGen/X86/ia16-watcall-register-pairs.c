@@ -22,6 +22,19 @@ unsigned long __watcall three_shorts_long_short(
   return a + b + c + d + e;
 }
 
+unsigned short __watcall i64_argument_low(unsigned long long a) {
+  return (unsigned short)a;
+}
+
+unsigned long long __watcall i64_return_constant(void) {
+  return 0x0123456789abcdefULL;
+}
+
+extern unsigned long long __watcall i64_returned_by_call(void);
+unsigned short __watcall i64_call_result_low(void) {
+  return (unsigned short)i64_returned_by_call();
+}
+
 // ASM-LABEL: one_long:
 // ASM-DAG: movw %dx, [[ONE_HIGH:-[0-9]+\(%bp\)]]
 // ASM-DAG: movw %ax, [[ONE_LOW:-[0-9]+\(%bp\)]]
@@ -46,3 +59,25 @@ unsigned long __watcall three_shorts_long_short(
 // ASM: movw 6(%bp), %dx
 // ASM: movw 8(%bp), %cx
 // ASM: retw $6
+// WCC's four-word WatCall order is low-to-high DX, CX, BX, AX. The cast
+// returns the low word in AX and makes its incoming register independently
+// observable.
+// ASM-LABEL: i64_argument_low:
+// ASM-DAG: movw %dx, [[I64_LOW:-[0-9]+\(%bp\)]]
+// ASM-DAG: movw %cx, [[I64_WORD1:-[0-9]+\(%bp\)]]
+// ASM-DAG: movw %bx, [[I64_WORD2:-[0-9]+\(%bp\)]]
+// ASM-DAG: movw %ax, [[I64_HIGH:-[0-9]+\(%bp\)]]
+// ASM: movw [[I64_LOW]], %ax
+// The returned constant independently pins low-to-high return order. For
+// 0x0123456789abcdef, WCC returns AX=0123, BX=4567, CX=89ab, DX=cdef.
+// ASM-LABEL: i64_return_constant:
+// ASM: movw $-12817, %dx
+// ASM-NEXT: movw $-30293, %cx
+// ASM-NEXT: movw $17767, %bx
+// ASM-NEXT: movw $291, %ax
+// ASM-NEXT: popw %bp
+// ASM-NEXT: retw
+// ASM-LABEL: i64_call_result_low:
+// ASM: callw i64_returned_by_call
+// ASM-NEXT: movw %dx, [[I64_CALL_LOW:-[0-9]+\(%bp\)]]
+// ASM-NEXT: movw [[I64_CALL_LOW]], %ax

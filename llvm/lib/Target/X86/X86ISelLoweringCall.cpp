@@ -309,10 +309,11 @@ bool X86TargetLowering::functionArgumentNeedsConsecutiveRegisters(
     Type *Ty, CallingConv::ID CallConv, bool isVarArg,
     const DataLayout &DL) const {
   // WatCall assigns a 32-bit integer to one complete pair of 16-bit registers
-  // or spills both words. Mark its legalized pieces as a group so the custom
-  // IA-16 assignment never splits the pair across a register and the stack.
-  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall &&
-      !isVarArg && Ty->isIntegerTy(32))
+  // or spills both words. A 64-bit value is also marked as a consecutive group
+  // so the custom IA-16 assignment can use its measured four-register layout.
+  // Unmeasured partial-register i64 shapes retain the existing scalar fallback.
+  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && !isVarArg &&
+      (Ty->isIntegerTy(32) || Ty->isIntegerTy(64)))
     return true;
 
   // On x86-64 i128 is split into two i64s and needs to be allocated to two
@@ -949,6 +950,23 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, *DAG.getContext());
   CCInfo.AnalyzeReturn(*OutsPtr, RetCC_X86);
 
+  // Open Watcom returns the words of a single 64-bit WatCall result in
+  // little-endian order DX, CX, BX, AX. The generic IA-16 convention assigns
+  // AX, DX, CX, BX, so remap only the four pieces of an original i64 result.
+  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && !isVarArg &&
+      MF.getFunction().getReturnType()->isIntegerTy(64) && Outs.size() == 4 &&
+      Outs[0].OrigTy && Outs[0].OrigTy->isIntegerTy(64) && RVLocs.size() == 4) {
+    static const MCPhysReg WatCallI64RetRegs[] = {X86::DX, X86::CX, X86::BX,
+                                                  X86::AX};
+    bool IsSingleI64 = true;
+    for (unsigned I = 0; I != Outs.size(); ++I)
+      IsSingleI64 &= Outs[I].OrigTy == Outs[0].OrigTy;
+    if (IsSingleI64) {
+      for (unsigned I = 0; I != RVLocs.size(); ++I)
+        RVLocs[I].convertToReg(WatCallI64RetRegs[I]);
+    }
+  }
+
   // Watcom value [dx]: a single i16 return is delivered in DX, not AX.
   // RetCC_IA16 assigns it to AX; remap genuinely so both the callee
   // (LowerReturn copy) and, via LowerCallResult, the caller use DX.
@@ -1351,6 +1369,23 @@ SDValue X86TargetLowering::LowerCallResult(
   CCState CCInfo(CallConv, isVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
   CCInfo.AnalyzeCallResult(*InsPtr, RetCC_X86);
+
+  // Match Open Watcom's little-endian DX, CX, BX, AX result order for one
+  // direct 64-bit WatCall result. Leave other return shapes and conventions
+  // on the generic IA-16 layout.
+  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && !isVarArg &&
+      Ins.size() == 4 && Ins[0].OrigTy && Ins[0].OrigTy->isIntegerTy(64) &&
+      RVLocs.size() == 4) {
+    static const MCPhysReg WatCallI64RetRegs[] = {X86::DX, X86::CX, X86::BX,
+                                                  X86::AX};
+    bool IsSingleI64 = true;
+    for (unsigned I = 0; I != Ins.size(); ++I)
+      IsSingleI64 &= Ins[I].OrigTy == Ins[0].OrigTy;
+    if (IsSingleI64) {
+      for (unsigned I = 0; I != RVLocs.size(); ++I)
+        RVLocs[I].convertToReg(WatCallI64RetRegs[I]);
+    }
+  }
 
   // Watcom value [dx] caller side: the single i16 result arrives in DX.
   // The call-site carries "watcom_value_dx" (propagated from the target

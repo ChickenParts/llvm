@@ -61,3 +61,14 @@ unsigned long __watcall l_long_spill(unsigned short, unsigned short,
                                      unsigned short);
 #pragma aux w_dxmul "w_dxmul" parm routine [] value [dx]
 unsigned short w_dxmul(unsigned short, unsigned short);
+
+#ifdef __WATCOMC__
+#pragma aux w_transform64 "w_transform64"
+#pragma aux w_constant64 "w_constant64"
+#pragma aux l_transform64 "l_transform64"
+#pragma aux l_constant64 "l_constant64"
+#endif
+unsigned long long __watcall w_transform64(unsigned long long);
+unsigned long long __watcall w_constant64(void);
+unsigned long long __watcall l_transform64(unsigned long long);
+unsigned long long __watcall l_constant64(void);

@@ -22,6 +22,22 @@ unsigned long __watcall l_long_spill(unsigned short a, unsigned short b,
   return a + b + c + d + e;
 }
 
+unsigned long long __watcall l_transform64(unsigned long long value) {
+#ifdef BAD_LLVM_I64_TRANSFORM
+  return (value ^ 0x13579bdf2468ace0ULL) ^ 1ULL;
+#else
+  return value ^ 0x13579bdf2468ace0ULL;
+#endif
+}
+
+unsigned long long __watcall l_constant64(void) {
+#ifdef BAD_LLVM_I64_CONSTANT
+  return 0x0123456789abcdeeULL;
+#else
+  return 0x0123456789abcdefULL;
+#endif
+}
+
 unsigned short l_driver(void) {
   return (w_bx(35) != 42) | ((w_pair(100, 31) != 69) << 1) |
          ((w_dx() != 1234) << 2) | ((w_caller(7, 11) != 40) << 3) |
@@ -30,7 +46,11 @@ unsigned short l_driver(void) {
           << 5) |
          ((w_long_spill(0x1111, 0x2222, 0x3333, 0x44556677UL, 0x5555) !=
            0x44562232UL)
-          << 6);
+          << 6) |
+         ((w_transform64(0xfedcba9876543210ULL) !=
+           0xed8b2147523c9ef0ULL)
+          << 7) |
+         ((w_constant64() != 0x0123456789abcdefULL) << 8);
 }
 
 // A live SI value must survive a real Watcom callee that modifies SI.
