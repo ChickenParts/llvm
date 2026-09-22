@@ -330,10 +330,14 @@ void BareMetal::findMultilibs(const Driver &D, const llvm::Triple &Triple,
 }
 
 bool BareMetal::handlesTarget(const llvm::Triple &Triple) {
+  // VAX bare-metal routing requires an unknown OS and ELF format.
   return arm::isARMEABIBareMetal(Triple) ||
          aarch64::isAArch64BareMetal(Triple) || isRISCVBareMetal(Triple) ||
          isPPCBareMetal(Triple) || isX86BareMetal(Triple) ||
-         isLoongArchBareMetal(Triple) || isClassicMacOSTarget(Triple);
+         isLoongArchBareMetal(Triple) || isClassicMacOSTarget(Triple) ||
+         (Triple.getArch() == llvm::Triple::vax &&
+          Triple.getOS() == llvm::Triple::UnknownOS &&
+          Triple.getObjectFormat() == llvm::Triple::ELF);
 }
 
 Tool *BareMetal::buildLinker() const {
