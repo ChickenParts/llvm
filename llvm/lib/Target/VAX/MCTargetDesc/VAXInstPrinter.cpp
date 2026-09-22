@@ -44,9 +44,51 @@ void VAXInstPrinter::printVAXOp(const MCInst *MI, unsigned OpNo,
   }
   assert(Op.isExpr() && "unexpected VAX operand");
   const MCExpr *E = Op.getExpr();
+  if (E->getKind() == MCExpr::Binary) {
+    const auto *BE = cast<MCBinaryExpr>(E);
+    if (BE->getOpcode() == MCBinaryExpr::Add) {
+      const MCExpr *Value = nullptr;
+      auto IsTag = [](const MCExpr *Part, StringRef Name) {
+        const auto *Sym = dyn_cast<MCSymbolRefExpr>(Part);
+        return Sym && Sym->getSymbol().getName() == Name;
+      };
+      if (IsTag(BE->getLHS(), "%imm"))
+        Value = BE->getRHS();
+      else if (IsTag(BE->getRHS(), "%imm"))
+        Value = BE->getLHS();
+      if (Value) {
+        O << '$';
+        MAI.printExpr(O, *Value);
+        return;
+      }
+      if (IsTag(BE->getLHS(), "%abs"))
+        Value = BE->getRHS();
+      else if (IsTag(BE->getRHS(), "%abs"))
+        Value = BE->getLHS();
+      if (Value) {
+        MAI.printExpr(O, *Value);
+        return;
+      }
+      if (IsTag(BE->getLHS(), "%deferred"))
+        Value = BE->getRHS();
+      else if (IsTag(BE->getRHS(), "%deferred"))
+        Value = BE->getLHS();
+      if (Value) {
+        O << '*';
+        MAI.printExpr(O, *Value);
+        return;
+      }
+    }
+  }
   if (const auto *Base = dyn_cast<MCSymbolRefExpr>(E)) {
     if (Base->getSymbol().getName().starts_with("%")) {
-      O << '(' << Base->getSymbol().getName() << ')';
+      StringRef Name = Base->getSymbol().getName();
+      bool AutoIncrement = Name.ends_with("+");
+      if (AutoIncrement)
+        Name = Name.drop_back();
+      O << '(' << Name << ')';
+      if (AutoIncrement)
+        O << '+';
       return;
     }
   }
