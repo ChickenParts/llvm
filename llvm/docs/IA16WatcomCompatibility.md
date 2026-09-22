@@ -9,8 +9,8 @@ https://github.com/ChickenParts/llvm/issues/46.
 
 The acceptance slice uses small-model, near C functions with 16-bit integer
 arguments and results. It also measures bounded nonvariadic `__watcall`
-32-bit integer arguments, one full-register `unsigned long long` argument, and
-64-bit integer results in the differential fixtures.
+32-bit integer arguments, full-register and atomic-spill `unsigned long long`
+arguments, and 64-bit integer results in the differential fixtures.
 It covers:
 
 - Caller-pop and routine-pop stack arguments.
@@ -26,9 +26,17 @@ It covers:
   integer uses low/high AX:DX or BX:CX; if neither pair is free, the integer
   and all later arguments use stack slots. A trailing scalar may fill a free
   register when the earlier 32-bit integer fit a pair. A 32-bit result uses
-  low/high AX:DX (often written DX:AX when listing high word first). The
-  measured single 64-bit argument uses low-to-high DX, CX, BX, AX, and a
-  64-bit result uses those same registers in that low-to-high order.
+  low/high AX:DX (often written DX:AX when listing high word first). A
+  64-bit argument uses low-to-high DX, CX, BX, AX when all four registers are
+  free. If a preceding argument leaves fewer than four registers, the complete
+  64-bit argument and the remaining suffix use stack slots. A later 64-bit
+  argument also uses the stack after an earlier one has occupied all four
+  registers. A 64-bit result uses DX, CX, BX, AX in that low-to-high order.
+- Measured atomic-spill signatures include one, two, or three 16-bit prefix
+  arguments followed by an `unsigned long long` and a trailing short; two
+  `unsigned long long` arguments; and a short followed by two `unsigned long
+  long` arguments and a trailing short. These are specific measured forms,
+  not a claim about every possible mixed-width signature.
 
 Language-standard selection remains separate. The profile does not define
 Watcom compiler-identity macros.
@@ -38,10 +46,10 @@ Watcom compiler-identity macros.
 Custom BX/BX-CX parameters and DX results require prototypes and exactly
 16-bit integer types. Narrower/wider integers, pointers, floating and aggregate
 values in those explicit pragma registers are rejected. The measured
-`__watcall` extension covers nonvariadic 32-bit integer arguments and a single
-64-bit integer argument when all four scalar registers are free. 64-bit
-argument placement with preceding arguments or spill suffixes is not
-certified. Pointers and aggregates are not included in this claim.
+`__watcall` extension covers nonvariadic 32-bit integer arguments and the
+bounded 64-bit argument signatures listed above. Other 64-bit
+argument-placement combinations are not certified. Pointers and aggregates
+are not included in this claim.
 Multi-register pragma argument groups such as `[ax dx]` and `[ax dx bx cx]` are
 rejected; they cannot be interpreted as independent scalar argument slots.
 Empty and `exact` modify sets, other modify registers and pragma assembly
@@ -62,14 +70,20 @@ code.
 ## Acceptance evidence
 
 The mixed-runtime fixture under `llvm/utils/ia16/watcom-compat/mixed-runtime/`
-links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 40
+links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 76
 runs cover LLVM O0/O1/O2 against Watcom `-od`/`-ox`, both call directions, stack
 balance, SI/DI/BP sentinels, DX/CX preservation across multiplication, AX
 preservation across DX-return calls, and a live SI value across a real Watcom
 SI clobber. The added 32-bit cases exercise a mixed scalar/pair signature and
-a pair-exhaustion stack suffix in both directions. Deliberate value, register,
-stack and 32-bit pair corruption must fail. Removing the SI-clobber annotation
-or the preservation attribute must also fail.
+a pair-exhaustion stack suffix in both directions. The five measured 64-bit
+argument shapes cover one/two/three scalar prefixes, a second 64-bit argument,
+and a prefix followed by two 64-bit arguments and a tail. Distinct-word
+transforms validate both call directions. Two additional negative variants
+corrupt the first 64-bit input in every shape on the LLVM or Watcom side,
+checking both directions as a group; these are not isolated per-shape builds.
+Deliberate value, register, stack, and 32-bit pair corruption must fail.
+Removing the SI-clobber annotation or the preservation attribute must also
+fail.
 
 Earlier 26-run acceptance did not exercise DX/CX preservation and was
 insufficient: a real Watcom caller expects DX to survive a BX-argument multiply.
@@ -83,13 +97,16 @@ probe checks SI aliases, composition with `no_callee_saved_registers`, and
 unchanged neighboring calls. The compiler allocates modified masks in the
 owning MachineFunction rather than a shared thread-local buffer.
 
-On 2026-09-22, the source-equivalent candidate passed the 541-path focused
-regression replay and all 40 mixed-runtime checks with freshly built Clang and
-LLD. The new pair-exhaustion runtime case failed with the previous allocator
-before the fix. Open Watcom WCC was 2.0 beta, built January 7, 2025; the
-measured register and stack layouts are recorded in
+On 2026-09-22, the atomic-spill extension independently passed the 541-path
+focused regression replay and all 76 mixed-runtime checks with the rebuilt
+Clang and the existing LLD. The preceding register-order checkpoint passed
+541 regression tests and 64 mixed-runtime checks. The new pair-exhaustion and 64-bit atomic-spill
+runtime cases failed with the previous allocator before their fixes. Open
+Watcom WCC was 2.0 beta, built January 7, 2025; the
+earlier scalar and single-multiword register/stack observations are recorded in
 `llvm/utils/ia16/watcom-compat/asm-observations/watcall-multiword.wdis.txt`.
-These results establish only the scope described above.
+The current mixed-runtime fixtures additionally exercise the five measured
+64-bit spill signatures. These results establish only the scope described above.
 
 ## Remaining limits
 

@@ -35,6 +35,50 @@ unsigned short __watcall i64_call_result_low(void) {
   return (unsigned short)i64_returned_by_call();
 }
 
+unsigned short __watcall i64_after_one_short(unsigned short prefix,
+                                             unsigned long long value,
+                                             unsigned short tail) {
+  return prefix + tail + (unsigned short)value + (unsigned short)(value >> 16) +
+         (unsigned short)(value >> 32) + (unsigned short)(value >> 48);
+}
+
+unsigned short __watcall i64_after_two_shorts(unsigned short prefix0,
+                                               unsigned short prefix1,
+                                               unsigned long long value,
+                                               unsigned short tail) {
+  return prefix0 + prefix1 + tail + (unsigned short)value +
+         (unsigned short)(value >> 16) + (unsigned short)(value >> 32) +
+         (unsigned short)(value >> 48);
+}
+
+unsigned short __watcall i64_after_three_shorts(unsigned short prefix0,
+                                                 unsigned short prefix1,
+                                                 unsigned short prefix2,
+                                                 unsigned long long value,
+                                                 unsigned short tail) {
+  return prefix0 + prefix1 + prefix2 + tail + (unsigned short)value +
+         (unsigned short)(value >> 16) + (unsigned short)(value >> 32) +
+         (unsigned short)(value >> 48);
+}
+
+unsigned short __watcall two_i64_arguments(unsigned long long first,
+                                            unsigned long long second) {
+  return (unsigned short)first + (unsigned short)(first >> 16) +
+         (unsigned short)(first >> 32) + (unsigned short)(first >> 48) +
+         (unsigned short)second + (unsigned short)(second >> 16) +
+         (unsigned short)(second >> 32) + (unsigned short)(second >> 48);
+}
+
+unsigned short __watcall short_and_two_i64_arguments(
+    unsigned short prefix, unsigned long long first,
+    unsigned long long second, unsigned short tail) {
+  return prefix + tail + (unsigned short)first +
+         (unsigned short)(first >> 16) + (unsigned short)(first >> 32) +
+         (unsigned short)(first >> 48) + (unsigned short)second +
+         (unsigned short)(second >> 16) + (unsigned short)(second >> 32) +
+         (unsigned short)(second >> 48);
+}
+
 // ASM-LABEL: one_long:
 // ASM-DAG: movw %dx, [[ONE_HIGH:-[0-9]+\(%bp\)]]
 // ASM-DAG: movw %ax, [[ONE_LOW:-[0-9]+\(%bp\)]]
@@ -81,3 +125,50 @@ unsigned short __watcall i64_call_result_low(void) {
 // ASM: callw i64_returned_by_call
 // ASM-NEXT: movw %dx, [[I64_CALL_LOW:-[0-9]+\(%bp\)]]
 // ASM-NEXT: movw [[I64_CALL_LOW]], %ax
+// A preceding scalar makes the i64 argument atomic: all four words and the
+// trailing scalar use stack slots, even though DX/BX/CX remain unoccupied.
+// ASM-LABEL: i64_after_one_short:
+// ASM-DAG: movw 4(%bp),
+// ASM-DAG: movw 6(%bp),
+// ASM-DAG: movw 8(%bp),
+// ASM-DAG: movw 10(%bp),
+// ASM-DAG: movw 12(%bp),
+// ASM: retw $10
+// ASM-LABEL: i64_after_two_shorts:
+// ASM-DAG: movw 4(%bp),
+// ASM-DAG: movw 6(%bp),
+// ASM-DAG: movw 8(%bp),
+// ASM-DAG: movw 10(%bp),
+// ASM-DAG: movw 12(%bp),
+// ASM: retw $10
+// ASM-LABEL: i64_after_three_shorts:
+// ASM-DAG: movw 4(%bp),
+// ASM-DAG: movw 6(%bp),
+// ASM-DAG: movw 8(%bp),
+// ASM-DAG: movw 10(%bp),
+// ASM-DAG: movw 12(%bp),
+// ASM: retw $10
+// In a two-i64 signature the first value owns DX/CX/BX/AX and the second is
+// entirely stacked. A short prefix leaves too few registers, so both values
+// are stacked and the trailing short follows them.
+// ASM-LABEL: two_i64_arguments:
+// ASM-DAG: movw %dx,
+// ASM-DAG: movw %cx,
+// ASM-DAG: movw %bx,
+// ASM-DAG: movw %ax,
+// ASM-DAG: movw 4(%bp),
+// ASM-DAG: movw 6(%bp),
+// ASM-DAG: movw 8(%bp),
+// ASM-DAG: movw 10(%bp),
+// ASM: retw $8
+// ASM-LABEL: short_and_two_i64_arguments:
+// ASM-DAG: movw 4(%bp),
+// ASM-DAG: movw 6(%bp),
+// ASM-DAG: movw 8(%bp),
+// ASM-DAG: movw 10(%bp),
+// ASM-DAG: movw 12(%bp),
+// ASM-DAG: movw 14(%bp),
+// ASM-DAG: movw 16(%bp),
+// ASM-DAG: movw 18(%bp),
+// ASM-DAG: movw 20(%bp),
+// ASM: retw $18

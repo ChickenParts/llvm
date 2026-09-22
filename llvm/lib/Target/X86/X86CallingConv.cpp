@@ -124,10 +124,8 @@ static bool CC_X86_IA16_WatCall(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
     }
   } else {
     if (Pending.size() == 4) {
-      // A single 64-bit WatCall value uses all four scalar registers. Its
-      // little-endian words are passed in DX, CX, BX, AX order. Keep partial
-      // register and other group shapes on the established scalar-word path
-      // until their WCC layouts are measured independently.
+      // A 64-bit WatCall value uses all four scalar registers when they are
+      // free. Its little-endian words are passed in DX, CX, BX, AX order.
       static const MCPhysReg I64Regs[] = {X86::DX, X86::CX, X86::BX, X86::AX};
       bool AllAvailable = true;
       for (MCPhysReg Reg : I64Regs)
@@ -142,10 +140,25 @@ static bool CC_X86_IA16_WatCall(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
         Pending.clear();
         return true;
       }
+
+      // WCC treats a multiword argument atomically. If it cannot use all
+      // four registers, the complete value and the remaining argument suffix
+      // go on the stack. Reserve any unused argument registers so later
+      // scalar arguments follow that stack suffix.
+      for (CCValAssign &Part : Pending) {
+        assert(Part.getLocVT() == MVT::i16 &&
+               "Expected an i64 split into 16-bit words");
+        Part.convertToMem(State.AllocateStack(2, Align(2)));
+        State.addLoc(Part);
+      }
+      for (MCPhysReg Reg : Regs)
+        if (!State.isAllocated(Reg))
+          State.AllocateReg(Reg);
+      Pending.clear();
+      return true;
     }
 
-    // Keep partial-register and other consecutive groups on their previous
-    // scalar-word path.
+    // Keep other consecutive groups on their established scalar-word path.
     for (CCValAssign &Part : Pending) {
       if (MCRegister Reg = State.AllocateReg(Regs))
         Part.convertToReg(Reg);

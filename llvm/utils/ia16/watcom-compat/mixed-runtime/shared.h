@@ -48,6 +48,16 @@ unsigned short l_dxmul(unsigned short, unsigned short);
 #pragma aux w_long_spill "w_long_spill"
 #pragma aux l_long_mixed "l_long_mixed"
 #pragma aux l_long_spill "l_long_spill"
+#pragma aux w_i64_after_one_short "w_i64_after_one_short"
+#pragma aux w_i64_after_two_shorts "w_i64_after_two_shorts"
+#pragma aux w_i64_after_three_shorts "w_i64_after_three_shorts"
+#pragma aux w_two_i64 "w_two_i64"
+#pragma aux w_short_two_i64 "w_short_two_i64"
+#pragma aux l_i64_after_one_short "l_i64_after_one_short"
+#pragma aux l_i64_after_two_shorts "l_i64_after_two_shorts"
+#pragma aux l_i64_after_three_shorts "l_i64_after_three_shorts"
+#pragma aux l_two_i64 "l_two_i64"
+#pragma aux l_short_two_i64 "l_short_two_i64"
 #endif
 unsigned long __watcall w_long_mixed(unsigned short, unsigned long,
                                      unsigned short);
@@ -59,6 +69,38 @@ unsigned long __watcall l_long_mixed(unsigned short, unsigned long,
 unsigned long __watcall l_long_spill(unsigned short, unsigned short,
                                      unsigned short, unsigned long,
                                      unsigned short);
+unsigned long long __watcall w_i64_after_one_short(unsigned short,
+                                                   unsigned long long,
+                                                   unsigned short);
+unsigned long long __watcall w_i64_after_two_shorts(unsigned short,
+                                                    unsigned short,
+                                                    unsigned long long,
+                                                    unsigned short);
+unsigned long long __watcall w_i64_after_three_shorts(unsigned short,
+                                                      unsigned short,
+                                                      unsigned short,
+                                                      unsigned long long,
+                                                      unsigned short);
+unsigned long long __watcall w_two_i64(unsigned long long, unsigned long long);
+unsigned long long __watcall w_short_two_i64(unsigned short, unsigned long long,
+                                             unsigned long long,
+                                             unsigned short);
+unsigned long long __watcall l_i64_after_one_short(unsigned short,
+                                                   unsigned long long,
+                                                   unsigned short);
+unsigned long long __watcall l_i64_after_two_shorts(unsigned short,
+                                                    unsigned short,
+                                                    unsigned long long,
+                                                    unsigned short);
+unsigned long long __watcall l_i64_after_three_shorts(unsigned short,
+                                                      unsigned short,
+                                                      unsigned short,
+                                                      unsigned long long,
+                                                      unsigned short);
+unsigned long long __watcall l_two_i64(unsigned long long, unsigned long long);
+unsigned long long __watcall l_short_two_i64(unsigned short, unsigned long long,
+                                             unsigned long long,
+                                             unsigned short);
 #pragma aux w_dxmul "w_dxmul" parm routine [] value [dx]
 unsigned short w_dxmul(unsigned short, unsigned short);
 

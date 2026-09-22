@@ -32,7 +32,9 @@ results = []
     variants = %w[positive bad_value bad_register bad_stack
                   bad_llvm_long_pair bad_watcom_long_pair
                   bad_llvm_i64_transform bad_watcom_i64_transform
-                  bad_llvm_i64_constant bad_watcom_i64_constant]
+                  bad_llvm_i64_constant bad_watcom_i64_constant
+                  bad_llvm_i64_spill_argument
+                  bad_watcom_i64_spill_argument]
     variants.concat(%w[missing_modify missing_preservation]) if opt == 2
     variants.each do |variant|
       args = ['--target=ia16-pc-msdos', '-fwatcom-compat', "-O#{opt}",
@@ -41,6 +43,7 @@ results = []
       args << '-DBAD_LLVM_LONG_PAIR' if variant == 'bad_llvm_long_pair'
       args << '-DBAD_LLVM_I64_TRANSFORM' if variant == 'bad_llvm_i64_transform'
       args << '-DBAD_LLVM_I64_CONSTANT' if variant == 'bad_llvm_i64_constant'
+      args << '-DBAD_LLVM_I64_SPILL_ARGUMENT' if variant == 'bad_llvm_i64_spill_argument'
       if variant == 'missing_preservation'
         run(CLANG, *args, '-S', '-emit-llvm', OUTPUT + '/l.c', '-o', OUTPUT + '/l.ll')
         ir = File.read(OUTPUT + '/l.ll')
@@ -54,7 +57,8 @@ results = []
       watcom_define = {
         'bad_watcom_long_pair' => 'BAD_WATCOM_LONG_PAIR',
         'bad_watcom_i64_transform' => 'BAD_WATCOM_I64_TRANSFORM',
-        'bad_watcom_i64_constant' => 'BAD_WATCOM_I64_CONSTANT'
+        'bad_watcom_i64_constant' => 'BAD_WATCOM_I64_CONSTANT',
+        'bad_watcom_i64_spill_argument' => 'BAD_WATCOM_I64_SPILL_ARGUMENT'
       }[variant]
       if watcom_define
         w_obj = OUTPUT + '/w.' + variant + '.obj'
@@ -85,6 +89,8 @@ results = []
                    'bad_watcom_i64_transform' => 67,
                    'bad_llvm_i64_constant' => 67,
                    'bad_watcom_i64_constant' => 67,
+                   'bad_llvm_i64_spill_argument' => 67,
+                   'bad_watcom_i64_spill_argument' => 67,
                    'missing_modify' => 67,
                    'missing_preservation' => 67 }.fetch(variant)
       results << { llvm_opt: opt, watcom_opt: watcom_opt, variant: variant,

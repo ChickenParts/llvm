@@ -22,6 +22,54 @@ unsigned long __watcall l_long_spill(unsigned short a, unsigned short b,
   return a + b + c + d + e;
 }
 
+unsigned long long __watcall l_i64_after_one_short(unsigned short prefix,
+                                                   unsigned long long value,
+                                                   unsigned short tail) {
+#ifdef BAD_LLVM_I64_SPILL_ARGUMENT
+  value ^= 1ULL;
+#endif
+  return (value ^ 0x1122334455667788ULL) + prefix + tail;
+}
+
+unsigned long long __watcall l_i64_after_two_shorts(unsigned short prefix0,
+                                                    unsigned short prefix1,
+                                                    unsigned long long value,
+                                                    unsigned short tail) {
+#ifdef BAD_LLVM_I64_SPILL_ARGUMENT
+  value ^= 1ULL;
+#endif
+  return value + 0x0102030405060708ULL + prefix0 + prefix1 + tail;
+}
+
+unsigned long long __watcall l_i64_after_three_shorts(unsigned short prefix0,
+                                                      unsigned short prefix1,
+                                                      unsigned short prefix2,
+                                                      unsigned long long value,
+                                                      unsigned short tail) {
+#ifdef BAD_LLVM_I64_SPILL_ARGUMENT
+  value ^= 1ULL;
+#endif
+  return (value ^ 0x8877665544332211ULL) + prefix0 + prefix1 + prefix2 + tail;
+}
+
+unsigned long long __watcall l_two_i64(unsigned long long first,
+                                       unsigned long long second) {
+#ifdef BAD_LLVM_I64_SPILL_ARGUMENT
+  first ^= 1ULL;
+#endif
+  return first + (second ^ 0x13579bdf2468ace0ULL);
+}
+
+unsigned long long __watcall l_short_two_i64(unsigned short prefix,
+                                             unsigned long long first,
+                                             unsigned long long second,
+                                             unsigned short tail) {
+#ifdef BAD_LLVM_I64_SPILL_ARGUMENT
+  first ^= 1ULL;
+#endif
+  return first + (second ^ 0x2468ace013579bdfULL) + prefix + tail;
+}
+
 unsigned long long __watcall l_transform64(unsigned long long value) {
 #ifdef BAD_LLVM_I64_TRANSFORM
   return (value ^ 0x13579bdf2468ace0ULL) ^ 1ULL;
@@ -42,15 +90,29 @@ unsigned short l_driver(void) {
   return (w_bx(35) != 42) | ((w_pair(100, 31) != 69) << 1) |
          ((w_dx() != 1234) << 2) | ((w_caller(7, 11) != 40) << 3) |
          ((w_routine(7, 11) != 62) << 4) |
-         ((w_long_mixed(0x1357, 0x89abcdefUL, 0x2468) != 0x89ac05aeUL)
-          << 5) |
+         ((w_long_mixed(0x1357, 0x89abcdefUL, 0x2468) != 0x89ac05aeUL) << 5) |
          ((w_long_spill(0x1111, 0x2222, 0x3333, 0x44556677UL, 0x5555) !=
            0x44562232UL)
           << 6) |
-         ((w_transform64(0xfedcba9876543210ULL) !=
-           0xed8b2147523c9ef0ULL)
+         ((w_transform64(0xfedcba9876543210ULL) != 0xed8b2147523c9ef0ULL)
           << 7) |
-         ((w_constant64() != 0x0123456789abcdefULL) << 8);
+         ((w_constant64() != 0x0123456789abcdefULL) << 8) |
+         ((w_i64_after_one_short(0x1357, 0x0123456789abcdefULL, 0x2468) !=
+           0x10017623dccdf226ULL)
+          << 9) |
+         ((w_i64_after_two_shorts(0x1111, 0x2222, 0x4567569b68ac79bdULL,
+                                  0x3333) != 0x4669599f6db2e72bULL)
+          << 10) |
+         ((w_i64_after_three_shorts(0x1111, 0x2222, 0x3333,
+                                    0xfedcba9876543210ULL,
+                                    0x4444) != 0x76abdccd3267baabULL)
+          << 11) |
+         ((w_two_i64(0x0123456789abcdefULL, 0xfedcba9876543210ULL) !=
+           0xeeae66aedbe86cdfULL)
+          << 12) |
+         ((w_short_two_i64(0x5555, 0x4567569b68ac79bdULL, 0x678967bd8ace9bdfULL,
+                           0xabcd) != 0x894921f902467adfULL)
+          << 13);
 }
 
 // A live SI value must survive a real Watcom callee that modifies SI.
