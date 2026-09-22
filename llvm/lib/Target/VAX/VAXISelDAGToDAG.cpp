@@ -62,22 +62,43 @@ bool VAXDAGToDAGISel::SelectVAXAddr(SDValue Addr, SDValue &Base,
                                     SDValue &Disp) {
   SDLoc DL(Addr);
   int64_t Offset = 0;
-  if (Addr.getOpcode() == ISD::ADD)
-    if (auto *C = dyn_cast<ConstantSDNode>(Addr.getOperand(1))) {
-      Offset = C->getSExtValue();
-      Addr = Addr.getOperand(0);
+  if (Addr.getOpcode() == ISD::ADD) {
+    unsigned BaseOperand = 0;
+    auto *C = dyn_cast<ConstantSDNode>(Addr.getOperand(1));
+    if (!C) {
+      C = dyn_cast<ConstantSDNode>(Addr.getOperand(0));
+      BaseOperand = 1;
     }
+    if (C) {
+      Offset = C->getSExtValue();
+      Addr = Addr.getOperand(BaseOperand);
+    }
+  }
+  if (Addr.getOpcode() == VAXISD::WRAPPER)
+    Addr = Addr.getOperand(0);
   if (auto *FI = dyn_cast<FrameIndexSDNode>(Addr))
     Base = CurDAG->getTargetFrameIndex(FI->getIndex(), MVT::i32);
   else
     Base = Addr;
-  Disp = CurDAG->getTargetConstant(Offset, DL, MVT::i32);
+  Disp = CurDAG->getSignedTargetConstant(Offset, DL, MVT::i32);
   return true;
 }
 
 void VAXDAGToDAGISel::Select(SDNode *Node) {
   if (Node->isMachineOpcode())
     return;
+  if (Node->getOpcode() == ISD::ADD &&
+      (Node->getOperand(0).getOpcode() == VAXISD::WRAPPER ||
+       Node->getOperand(1).getOpcode() == VAXISD::WRAPPER) &&
+      (isa<ConstantSDNode>(Node->getOperand(0)) ||
+       isa<ConstantSDNode>(Node->getOperand(1)))) {
+    SDValue Base, Disp;
+    if (SelectVAXAddr(SDValue(Node, 0), Base, Disp)) {
+      CurDAG->SelectNodeTo(Node, VAX::LEA32, Node->getValueType(0), Base,
+                           Disp);
+      return;
+    }
+  }
   if (Node->getOpcode() == ISD::FrameIndex) {
     SDLoc DL(Node);
     int FI = cast<FrameIndexSDNode>(Node)->getIndex();

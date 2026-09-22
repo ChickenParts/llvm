@@ -1117,8 +1117,11 @@ SDValue VAXTargetLowering::LowerGlobalAddress(SDValue Op,
   SDLoc DL(Op);
   const GlobalValue *GV = cast<GlobalAddressSDNode>(Op)->getGlobal();
   int64_t Offset = cast<GlobalAddressSDNode>(Op)->getOffset();
-  return DAG.getTargetGlobalAddress(GV, DL, getPointerTy(DAG.getDataLayout()),
-                                    Offset);
+  SDValue TargetAddress =
+      DAG.getTargetGlobalAddress(GV, DL, getPointerTy(DAG.getDataLayout()),
+                                 Offset);
+  return DAG.getNode(VAXISD::WRAPPER, DL, getPointerTy(DAG.getDataLayout()),
+                     TargetAddress);
 }
 
 SDValue VAXTargetLowering::LowerBlockAddress(SDValue Op,
