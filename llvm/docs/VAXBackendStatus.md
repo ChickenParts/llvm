@@ -13,7 +13,7 @@ the first Watcom compatibility slice and upstream LLVM main
 `0bd330675f9eb08126e467505a0800f167084473`. Clang, LLVM tools and LLD build with
 assertions enabled. VAX adaptations cover the upstream StringSwitch and
 target-machine constructor API changes. The focused CodeGen, MC and LLD suite
-has 32 tests, all passing with no skips.
+has 35 tests, all passing with no skips.
 
 The bounded integer subset now covers scalar loads/stores, signed and unsigned
 byte/word extension, arithmetic, AND and shifts, all ten integer comparisons,
@@ -34,6 +34,16 @@ field. Tests cover PC8/PC16 signed boundaries, PC32 wrapping, nonzero-offset dat
 fixups and FDE relocation ranges. GNU and LLD link the checked unwind sections
 without stripping them. This validates their structure and relocation, not full
 unwind semantics. VAX LLD tests are enabled explicitly in the lit configuration.
+
+The consumer MC slice now assembles `.word`, register autoincrement, `clrb`,
+`sobgtr`, immediate-to-SP and immediate-to-memory `movl`, memory `clrl`, absolute
+`tstl`, and deferred `callg` forms. It checks local PC8/PC16 boundaries and
+rejects out-of-range local branches. Independent GNU binutils comparisons match
+bytes for eight of nine consumer forms; the ninth uses a longer valid deferred
+`callg` encoding, which GNU disassembles with the same operands. External-symbol
+CALLG, MOVL and BRW objects retain GNU-compatible RELA addends, and fixed-address
+`.text` output matches for GNU and LLVM assembled callers linked by both GNU ld
+and LLD. The MC, CodeGen and LLD lit tests pass 35/35.
 
 ## CPU execution and reproducibility
 
@@ -76,9 +86,10 @@ spills; this is not exhaustive validation of every flag-sensitive instruction.
   38 SIMH cases with LLD, plus a wrong-result control.
 - GNU interoperability for aggregates, byval, varargs, structure return,
   recursion and substantial register/stack pressure remains unvalidated.
-- MC still lacks indexed operands and deferred forms beyond register-deferred
-  addressing. Consumer assembly, privileged instructions and inline constraints
-  need explicit coverage.
+- MC still lacks indexed operands. The next consumer slice needs register-to-
+  register `movl`, immediate `subl2`/`addl2` and `mnegl`, a symbol-plus-register
+  `movb`, `cmpl`, and three-operand `ashl`. Privileged `mtpr` inline-assembly
+  constraints and long-branch relaxation also need separate coverage.
 - Floating-point representation and lowering are unvalidated. IEEE values and
   VAX formats cannot be made interoperable merely by selecting libcalls.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,

@@ -44,6 +44,13 @@ using namespace llvm;
 static MCRegister MatchRegisterName(StringRef Name);
 static MCRegister MatchRegisterAltName(StringRef Name);
 
+static const MCExpr *tagVAXExpr(const MCExpr *E, StringRef Tag,
+                                MCContext &Ctx) {
+  const MCExpr *Marker =
+      MCSymbolRefExpr::create(Ctx.getOrCreateSymbol(Tag), Ctx);
+  return MCBinaryExpr::createAdd(E, Marker, Ctx);
+}
+
 namespace {
 
 struct VAXOperand;
@@ -69,13 +76,14 @@ public:
                const MCInstrInfo &MII)
       : MCTargetAsmParser(STI, MII) {
     MCAsmParserExtension::Initialize(Parser);
+    Parser.addAliasForDirective(".word", ".2byte");
     setAvailableFeatures(
         ComputeAvailableFeatures(STI.getFeatureBits()));
   }
 
 private:
   std::unique_ptr<VAXOperand> parseVAXRegister(bool RestorePercent);
-  std::unique_ptr<VAXOperand> parseVAXOperand();
+  std::unique_ptr<VAXOperand> parseVAXOperand(bool AllowDeferred = false);
 };
 
 // A parsed VAX operand: either a register or a generic expression
@@ -83,6 +91,7 @@ private:
 struct VAXOperand : public MCParsedAsmOperand {
   enum KindTy : unsigned { k_Token, k_Register, k_Expr } Kind;
   SMLoc StartLoc, EndLoc;
+  MCContext *Context = nullptr;
   bool IsImmediateSyntax = false;
   struct TokOp {
     const char *Data = nullptr;
@@ -118,7 +127,7 @@ struct VAXOperand : public MCParsedAsmOperand {
   bool isToken() const override { return Kind == k_Token; }
   bool isReg() const override { return Kind == k_Register; }
   bool isImm() const override { return Kind == k_Expr; }
-  bool isMem() const override { return false; }
+  bool isMem() const override { return isVAXMem(); }
   void print(raw_ostream &O, const MCAsmInfo &MAI) const override;
   MCRegister getReg() const override {
     assert(isReg());
@@ -134,6 +143,9 @@ struct VAXOperand : public MCParsedAsmOperand {
     return Kind == k_Expr && IsImmediateSyntax &&
            getExpr()->evaluateAsAbsolute(Value);
   }
+  bool isVAXMem() const {
+    return Kind == k_Register || (Kind == k_Expr && !IsImmediateSyntax);
+  }
   bool isVAXAddr() const { return isVAXOp(); }
   bool isBrTarget() const { return isVAXOp(); }
   bool isCallTarget() const { return isVAXOp(); }
@@ -146,7 +158,8 @@ struct VAXOperand : public MCParsedAsmOperand {
     if (const auto *CE = dyn_cast<MCConstantExpr>(getExpr()))
       Inst.addOperand(MCOperand::createImm(CE->getValue()));
     else
-      Inst.addOperand(MCOperand::createExpr(getExpr()));
+      Inst.addOperand(MCOperand::createExpr(
+          tagVAXExpr(getExpr(), "%imm", *Context)));
   }
   void addRegOperands(MCInst &Inst, unsigned N) const {
     assert(N == 1 && isReg());
@@ -161,6 +174,18 @@ struct VAXOperand : public MCParsedAsmOperand {
   }
   void addVAXAddrOperands(MCInst &Inst, unsigned N) const {
     addVAXOpOperands(Inst, N);
+  }
+  void addVAXMemOperands(MCInst &Inst, unsigned N) const {
+    assert(N == 1 && isVAXMem());
+    if (isReg()) {
+      Inst.addOperand(MCOperand::createReg(getReg()));
+      return;
+    }
+    int64_t Value;
+    const MCExpr *E = getExpr();
+    if (E->evaluateAsAbsolute(Value))
+      E = tagVAXExpr(E, "%abs", *Context);
+    Inst.addOperand(MCOperand::createExpr(E));
   }
   void addBrTargetOperands(MCInst &Inst, unsigned N) const {
     addVAXOpOperands(Inst, N);
@@ -187,12 +212,13 @@ struct VAXOperand : public MCParsedAsmOperand {
     return Op;
   }
   static std::unique_ptr<VAXOperand> createExpr(const MCExpr *E, SMLoc S,
-                                                SMLoc E2,
+                                                SMLoc E2, MCContext &Ctx,
                                                 bool Immediate = false) {
     auto Op = std::make_unique<VAXOperand>(k_Expr);
     Op->U.Expr.E = E;
     Op->StartLoc = S;
     Op->EndLoc = E2;
+    Op->Context = &Ctx;
     Op->IsImmediateSyntax = Immediate;
     return Op;
   }
@@ -242,12 +268,22 @@ VAXAsmParser::parseVAXRegister(bool RestorePercent) {
 }
 
 // Parse a register, immediate, signed constant displacement(base), or symbol.
-std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
+std::unique_ptr<VAXOperand>
+VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
   AsmLexer &Lexer = getParser().getLexer();
   SMLoc Start = getParser().getTok().getLoc();
   if (Lexer.getKind() == AsmToken::Star) {
-    Error(Start, "deferred operands are not supported");
-    return nullptr;
+    if (!AllowDeferred) {
+      Error(Start, "deferred operands are not supported");
+      return nullptr;
+    }
+    getParser().Lex();
+    const MCExpr *E = nullptr;
+    if (getParser().parseExpression(E))
+      return nullptr;
+    MCContext &Ctx = getParser().getContext();
+    return VAXOperand::createExpr(tagVAXExpr(E, "%deferred", Ctx), Start,
+                                  getParser().getTok().getLoc(), Ctx);
   }
   if (Lexer.getKind() == AsmToken::Percent ||
       Lexer.getKind() == AsmToken::Identifier) {
@@ -259,7 +295,8 @@ std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
     const MCExpr *E = nullptr;
     if (getParser().parseExpression(E))
       return nullptr;
-    return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc(), true);
+    return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc(),
+                                  getParser().getContext(), true);
   }
 
   if (Lexer.getKind() == AsmToken::LParen) {
@@ -275,6 +312,11 @@ std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
       return nullptr;
     }
     getParser().Lex();
+    bool AutoIncrement = false;
+    if (Lexer.getKind() == AsmToken::Plus) {
+      AutoIncrement = true;
+      getParser().Lex();
+    }
     if (Lexer.getKind() == AsmToken::LBrac) {
       Error(getParser().getTok().getLoc(), "indexed operands are not supported");
       return nullptr;
@@ -282,9 +324,11 @@ std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
     MCContext &Ctx = getParser().getContext();
     const MCExpr *Reg = MCSymbolRefExpr::create(
         Ctx.getOrCreateSymbol(
-            (Twine("%") + VAXInstPrinter::getRegisterName(Base->getReg())).str()),
+            (Twine("%") + VAXInstPrinter::getRegisterName(Base->getReg()) +
+             (AutoIncrement ? "+" : "")).str()),
         Ctx);
-    return VAXOperand::createExpr(Reg, Start, getParser().getTok().getLoc());
+    return VAXOperand::createExpr(Reg, Start, getParser().getTok().getLoc(),
+                                  Ctx);
   }
 
   const MCExpr *E = nullptr;
@@ -322,12 +366,14 @@ std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand() {
     Error(getParser().getTok().getLoc(), "indexed operands are not supported");
     return nullptr;
   }
-  return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc());
+  return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc(),
+                                getParser().getContext());
 }
 
 bool VAXAsmParser::parseOperand(OperandVector &Operands,
-                                   StringRef /*Mnemonic*/) {
-  if (auto Op = parseVAXOperand()) {
+                                   StringRef Mnemonic) {
+  bool IsCallGTarget = Mnemonic == "callg" && Operands.size() == 2;
+  if (auto Op = parseVAXOperand(IsCallGTarget)) {
     Operands.push_back(std::move(Op));
     return false;
   }
@@ -402,7 +448,6 @@ bool VAXAsmParser::matchAndEmitInstruction(SMLoc IdLoc, unsigned &Opcode,
   case Match_MnemonicFail:
     return Error(IdLoc, "unrecognized instruction mnemonic");
   case Match_InvalidOperand:
-    ErrorInfo = ErrorInfo;
     return Error(IdLoc, "invalid operand for instruction");
   case Match_InvalidTiedOperand:
     return Error(IdLoc, "invalid tied operand");

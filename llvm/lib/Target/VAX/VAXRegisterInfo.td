@@ -51,3 +51,6 @@ def CCR : RegisterClass<"VAX", [i32], 32, (add PSL)> {
 
 // Address bases include ABI registers, which remain reserved by RegisterInfo.
 def ADDR : RegisterClass<"VAX", [i32], 32, (add GPR, AP, FP, SP)>;
+def SPOnly : RegisterClass<"VAX", [i32], 32, (add SP)> {
+  let isAllocatable = 0;
+}

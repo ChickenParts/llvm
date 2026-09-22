@@ -14,6 +14,7 @@
 #include "MCTargetDesc/VAXMCTargetDesc.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAssembler.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCObjectWriter.h"
@@ -22,6 +23,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/EndianStream.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
@@ -63,6 +65,23 @@ void VAXAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                uint64_t Value, bool IsResolved) {
   MCFixupKind Kind = Fixup.getKind();
   unsigned NumBytes = (getFixupKindInfo(Kind).TargetSize + 7) / 8;
+  // VAX PC-relative instruction relocations are defined from the byte after
+  // the displacement field. MC's local fixup calculation is based at the
+  // field start, so adjust only fully resolved fixups here. Unresolved RELA
+  // relocations retain an unmodified symbol addend; the linker applies the
+  // architecture's field-end bias when it relocates them.
+  if (IsResolved && Fixup.isPCRel() &&
+      (Kind == VAX::FIXUP_VAX_PC8 || Kind == VAX::FIXUP_VAX_PC16 ||
+       Kind == VAX::FIXUP_VAX_PC32)) {
+    int64_t Displacement = int64_t(Value) - NumBytes;
+    if ((Kind == VAX::FIXUP_VAX_PC8 && !isInt<8>(Displacement)) ||
+        (Kind == VAX::FIXUP_VAX_PC16 && !isInt<16>(Displacement))) {
+      Asm->getContext().reportError(Fixup.getLoc(),
+                                    "out of range pc-relative fixup value");
+      return;
+    }
+    Value = uint64_t(Displacement);
+  }
   if (!IsResolved) {
     MCValue RelocTarget = Target;
     // Generic symbol-minus-PC data expressions (including DWARF FDEs) use

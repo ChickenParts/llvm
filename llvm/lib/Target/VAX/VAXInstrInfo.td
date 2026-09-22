@@ -78,13 +78,18 @@ def VAXImmediate : Operand<i32> {
   let ParserMatchClass = VAXImmediateAsmOperand;
   let PrintMethod = "printVAXOp";
 }
+def VAXMemAsmOperand : AsmOperandClass {
+  let Name = "VAXMem";
+  let PredicateMethod = "isVAXMem";
+  let RenderMethod = "addVAXMemOperands";
+}
 def vaxop : Operand<i32> {
   let ParserMatchClass = VAXOpAsmOperand;
   let PrintMethod = "printVAXOp";
   let OperandType = "OPERAND_UNKNOWN";
 }
 def VAXMemOp : Operand<iPTR> {
-  let ParserMatchClass = VAXOpAsmOperand;
+  let ParserMatchClass = VAXMemAsmOperand;
   let PrintMethod = "printVAXOp";
   let OperandType = "OPERAND_MEMORY";
 }
@@ -128,12 +133,17 @@ def CallTarget : Operand<i32> {
 let SchedRW = [WriteALU], Defs = [PSL] in {
 def MOVLrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movl\t$src, $dst",
                    [], 0xD0>;
-def MOVLri : VAXOp<(outs GPR:$dst), (ins i32imm:$src), "movl\t$src, $dst",
+def MOVLri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$src), "movl\t$src, $dst",
                    [(set GPR:$dst, imm:$src)], 0xD0>;
+let isAsmParserOnly = 1 in
+def MOVLriSP : VAXOp<(outs SPOnly:$dst), (ins VAXImmediate:$src),
+                     "movl\t$src, $dst", [], 0xD0>;
 def MOVLrm : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movl\t$src, $dst",
                    [], 0xD0>;
 def MOVLmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst), "movl\t$src, $dst",
                    [], 0xD0>;
+def MOVLmi : VAXOp<(outs), (ins VAXImmediate:$src, VAXMemOp:$dst),
+                   "movl\t$src, $dst", [], 0xD0>;
 def MOVWrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movw\t$src, $dst", [], 0xB0>;
 def MOVBrr : VAXOp<(outs GPR:$dst), (ins GPR:$src), "movb\t$src, $dst", [], 0x90>;
 def MOVWri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$src),
@@ -153,6 +163,8 @@ def CVTBL  : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "cvtbl\t$src, $dst",
 def CVTWL  : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "cvtwl\t$src, $dst",
                    [], 0x32>;
 def CLRL   : VAXOp<(outs GPR:$dst), (ins), "clrl\t$dst", [], 0xD4>;
+def CLRLm  : VAXOp<(outs), (ins VAXMemOp:$dst), "clrl\t$dst", [], 0xD4>;
+def CLRBm  : VAXOp<(outs), (ins VAXMemOp:$dst), "clrb\t$dst", [], 0x94>;
 }
 
 //===----------------------------------------------------------------------===//
@@ -263,6 +275,8 @@ def CMPL : VAXOp<(outs), (ins GPR:$a, GPR:$b), "cmpl\t$a, $b",
                  [], 0xD1>;
 def TSTL : VAXOp<(outs), (ins GPR:$a), "tstl\t$a",
                  [], 0xD5>;
+def TSTLm : VAXOp<(outs), (ins VAXMemOp:$a), "tstl\t$a",
+                  [], 0xD5>;
 }
 
 //===----------------------------------------------------------------------===//
@@ -318,6 +332,14 @@ def BRW : VAXInst<(outs), (ins BrTarget:$dst), "brw\t$dst", []> {
   let isTerminator = 1;
   let SchedRW = [WriteBR];
   let Itinerary = IIC_BR;
+}
+
+// SOBGTR decrements a register and branches backward while it remains > 0.
+// It encodes the register specifier before its signed byte displacement.
+def SOBGTR : VAXBranch<(outs), (ins GPR:$reg, BrTarget:$dst),
+                       "sobgtr\t$reg, $dst", [], 0xF5> {
+  let Size = 3;
+  let CodeSize = 3;
 }
 
 // JMP/JSB (absolute/indirect): used for jump tables and indirect calls.
