@@ -32,9 +32,11 @@ LLVM i386 instruction selection alone.
 3. Implement `#pragma aux` semantics and required inline-assembly compatibility.
    Reuse and audit existing packing/segment handlers. Unsupported ABI-affecting
    constructs must produce diagnostics rather than silently disappear.
-4. Certify the C ABI with mixed LLVM/Watcom calls in both directions. Existing
-   `__watcall` does not establish all multiword arguments, far pointers,
-   aggregate returns, floating-point values, variadics or register preservation.
+4. Certify the C ABI with mixed LLVM/Watcom calls in both directions. The
+   measured small-model subset now covers nonvariadic 32-bit integer
+   `__watcall` arguments, including register-pair allocation and whole-suffix
+   stack fallback. Far pointers, 64-bit arguments, aggregates, floating-point
+   values and variadics remain outside that evidence.
 5. Extend the installed DOS runtime across medium, compact, large and huge
    profiles. The compiler already has five memory models and normalized huge
    pointers; the packaged runtime currently certifies tiny/small. Include

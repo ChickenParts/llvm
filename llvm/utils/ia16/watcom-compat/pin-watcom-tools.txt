@@ -1,31 +1,27 @@
-Watcom reference pin (UNMEASURED — external root unreachable from this sandbox)
-================================================================================
-Date (UTC): 2026-09-15
-Baseline LLVM: 236a8b484187518da210ed26f7ecabab46fc68db
-Branch: work/watcom-compat-patty-20260915
+Watcom reference tools (partial pin)
+===================================
+Measured for the 32-bit `__watcall` argument slice on 2026-09-22 UTC.
 
-The reference root /home/blanham/watcom is read-only external input and is
-not reachable from the workspace-scoped tool transport in this run, so no
-reference version below is claimed. The exact host commands to reproduce are
-preserved so a host run can fill this file without changing fixtures.
+WATCOM: /home/blanham/watcom
+WCC: Open Watcom C x86 16-bit Optimizing Compiler
+     Version 2.0 beta Jan  7 2025 02:15:58 (64-bit)
+WDIS: Open Watcom Multi-processor Disassembler
+      Version 2.0 beta Jan  7 2025 02:21:25 (64-bit)
+WCC SHA-256: 3919f63457b12740ab38c8ae86cb589cd644d738b31acee8574e30bb513d4e30
+WDIS SHA-256: b0cd04b0d206e30b66aa069aaa436499d090f92cff534e9c1a746512704e41ee
+Exact source hash, options, output and per-function observations:
+  asm-observations/watcall-multiword.wdis.txt
 
-Expected commands (run with WATCOM=/home/blanham/watcom,
-INCLUDE=$WATCOM/h, PATH=$WATCOM/binl64:$PATH):
+The remaining reference identities and execution lanes were not collected
+for this ABI slice. Preserve these commands for future collection, using
+WATCOM=/home/blanham/watcom, INCLUDE=$WATCOM/h and PATH=$WATCOM/binl64:$PATH:
 
-  wcc -v 2>&1 | head -n 20
   wasm -? 2>&1 | head -n 20
   wlink -? 2>&1 | head -n 20
-  wdis -? 2>&1 | head -n 20
   wlib -? 2>&1 | head -n 20
-  ls $WATCOM/binl64/wcc $WATCOM/binl64/wasm $WATCOM/binl64/wlink $WATCOM/binl64/wdis $WATCOM/binl64/wlib
-  sha256sum $WATCOM/binl64/wcc $WATCOM/binl64/wasm 2>/dev/null || true
+  ls $WATCOM/binl64/wasm $WATCOM/binl64/wlink $WATCOM/binl64/wlib
+  sha256sum $WATCOM/binl64/wasm $WATCOM/binl64/wlink $WATCOM/binl64/wlib
 
 DOSBox-X (execution lanes):
 
   /home/blanham/code/dosbox-x/src/dosbox-x -version 2>&1 | head -n 10
-
-LLVM baseline (UNMODIFIED snapshot, not built from these edits):
-
-  /mnt/build/ia16-tools-9e816ba3/bin/clang --version 2>&1 | head -n 10
-
-Status: UNCOLLECTED. Do not cite this file as parity evidence.

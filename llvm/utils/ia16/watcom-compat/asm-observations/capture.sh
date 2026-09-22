@@ -15,11 +15,13 @@ mkdir -p asm-observations
 {
   echo "source: $src"
   echo "source-sha256: $(sha256sum "$src" | cut -d' ' -f1)"
+  echo "wcc-sha256: $(sha256sum "$(command -v wcc)" | cut -d' ' -f1)"
+  echo "wdis-sha256: $(sha256sum "$(command -v wdis)" | cut -d' ' -f1)"
   echo "--- wcc -v ---"
   wcc -v 2>&1 | head -n 20
   echo "--- compile ---"
-  echo "wcc -ms -s -o ${base}.obj $src"
-  wcc -ms -s -o "${base}.obj" "$src"
+  echo "wcc -q -0 -ms -s -od -fo=${base}.obj $src"
+  wcc -q -0 -ms -s -od -fo="${base}.obj" "$src"
   echo "--- wdis -? ---"
   wdis -? 2>&1 | head -n 5
   echo "--- wdis -s ${base}.obj ---"

@@ -308,6 +308,13 @@ EVT X86TargetLowering::getSetCCResultType(const DataLayout &DL,
 bool X86TargetLowering::functionArgumentNeedsConsecutiveRegisters(
     Type *Ty, CallingConv::ID CallConv, bool isVarArg,
     const DataLayout &DL) const {
+  // WatCall assigns a 32-bit integer to one complete pair of 16-bit registers
+  // or spills both words. Mark its legalized pieces as a group so the custom
+  // IA-16 assignment never splits the pair across a register and the stack.
+  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall &&
+      !isVarArg && Ty->isIntegerTy(32))
+    return true;
+
   // On x86-64 i128 is split into two i64s and needs to be allocated to two
   // consecutive registers, or spilled to the stack as a whole. On x86-32 i128
   // is split to four i32s and never actually passed in registers, but we use

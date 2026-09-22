@@ -40,5 +40,24 @@ unsigned short w_pressure(void);
 unsigned short l_reg_pressure(void);
 #pragma aux l_dxmul "l_dxmul" parm routine [] value [dx]
 unsigned short l_dxmul(unsigned short, unsigned short);
+
+#ifdef __WATCOMC__
+// Match the LLVM ELF symbols explicitly; Watcom normally appends an
+// underscore to these C names.
+#pragma aux w_long_mixed "w_long_mixed"
+#pragma aux w_long_spill "w_long_spill"
+#pragma aux l_long_mixed "l_long_mixed"
+#pragma aux l_long_spill "l_long_spill"
+#endif
+unsigned long __watcall w_long_mixed(unsigned short, unsigned long,
+                                     unsigned short);
+unsigned long __watcall w_long_spill(unsigned short, unsigned short,
+                                     unsigned short, unsigned long,
+                                     unsigned short);
+unsigned long __watcall l_long_mixed(unsigned short, unsigned long,
+                                     unsigned short);
+unsigned long __watcall l_long_spill(unsigned short, unsigned short,
+                                     unsigned short, unsigned long,
+                                     unsigned short);
 #pragma aux w_dxmul "w_dxmul" parm routine [] value [dx]
 unsigned short w_dxmul(unsigned short, unsigned short);

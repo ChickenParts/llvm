@@ -18,15 +18,19 @@ linker input support. The script uses Watcom `binl64/wcc`, small model, 8086
 instructions, and disables stack probes because this image has no DOS runtime.
 QEMU exits through the debug-exit device; the script sets no program timeout.
 
-The 28 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
+The 40 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
 
 - Both directions of 16-bit integer BX, BX/CX and DX-return calls.
 - Both directions of caller-pop and routine-pop stack arguments.
+- Both directions of nonvariadic 32-bit `__watcall` arguments: the mixed
+  scalar/pair case uses the free BX:CX pair and reuses the DX scalar hole; the
+  pair-exhaustion case sends the long and all later arguments to the stack.
 - SI/DI/BP preservation and final SP balance around the mixed call sequence.
 - A live LLVM SI value across a real Watcom callee declared `modify [si]`.
 - DX/CX sentinels across multiplication and AX sentinels across DX-result calls,
   in both compiler directions.
 - Deliberate incorrect-result, corrupted-register and unbalanced-stack controls.
+- Deliberate 32-bit pair corruption in either compiler's callee must fail.
 - At O2, removing the LLVM caller's SI-clobber annotation must fail the live-SI
   check. Removing the preservation attribute must also fail the Watcom caller's
   DX/CX sentinel check. These controls verify execution, not just IR text.
@@ -45,5 +49,8 @@ negative control. Acceptance uses Open Watcom 2.0 beta WCC built January 7,
 2025; exact compiler/linker identities are recorded for each run. Clang's PCH
 regression separately checks alias, BX, DX-result and SI-clobber persistence.
 
-On 2026-09-20 all 28 strengthened runs passed with the source-equivalent
-LLVM-main candidate's rebuilt Clang and LLD.
+On 2026-09-22 all 40 runs passed with the source-equivalent candidate's rebuilt
+Clang and LLD. Before the register-pair fix, the new pair-exhaustion positive
+case failed at LLVM O0/WCC `-od`; both deliberate pair-corruption variants now
+fail as expected. The exact WCC register/stack observations are captured in
+`../asm-observations/watcall-multiword.wdis.txt`.

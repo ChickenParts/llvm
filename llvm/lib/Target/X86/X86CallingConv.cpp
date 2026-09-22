@@ -64,6 +64,79 @@ static bool CC_X86_32_RegCall_Assign2Regs(unsigned &ValNo, MVT &ValVT,
   return true;
 }
 
+/// Assign IA-16 WatCall scalar words to the first free register. When the
+/// frontend marks the split parts of an i32 as a consecutive register group,
+/// allocate an entire AX:DX or BX:CX pair, or spill both words together.
+static bool CC_X86_IA16_WatCall(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
+                                CCValAssign::LocInfo &LocInfo,
+                                ISD::ArgFlagsTy &ArgFlags, CCState &State) {
+  static const MCPhysReg Regs[] = {X86::AX, X86::DX, X86::BX, X86::CX};
+  SmallVectorImpl<CCValAssign> &Pending = State.getPendingLocs();
+
+  if (!ArgFlags.isInConsecutiveRegs()) {
+    assert(Pending.empty() && "Unexpected pending WatCall register group");
+    if (MCRegister Reg = State.AllocateReg(Regs)) {
+      State.addLoc(CCValAssign::getReg(ValNo, ValVT, Reg, LocVT, LocInfo));
+      return true;
+    }
+    return false;
+  }
+
+  Pending.push_back(CCValAssign::getPending(ValNo, ValVT, LocVT, LocInfo));
+  if (!ArgFlags.isInConsecutiveRegsLast())
+    return true;
+
+  if (Pending.size() == 2) {
+    assert(Pending[0].getLocVT() == MVT::i16 &&
+           Pending[1].getLocVT() == MVT::i16 &&
+           "Expected i32 parts in 16-bit registers");
+
+    static const MCPhysReg RegPairs[][2] = {{X86::AX, X86::DX},
+                                            {X86::BX, X86::CX}};
+    MCPhysReg LoReg = 0;
+    MCPhysReg HiReg = 0;
+    for (const auto &Pair : RegPairs) {
+      if (!State.isAllocated(Pair[0]) && !State.isAllocated(Pair[1])) {
+        LoReg = Pair[0];
+        HiReg = Pair[1];
+        break;
+      }
+    }
+
+    for (unsigned I = 0; I != Pending.size(); ++I) {
+      if (LoReg) {
+        MCRegister Reg = State.AllocateReg(I == 0 ? LoReg : HiReg);
+        assert(Reg && "Expected a WatCall pair register to be available");
+        Pending[I].convertToReg(Reg);
+      } else {
+        Pending[I].convertToMem(State.AllocateStack(2, Align(2)));
+      }
+      State.addLoc(Pending[I]);
+    }
+
+    if (!LoReg) {
+      // Watcom spills this argument and the remaining argument suffix once
+      // no complete pair is available. Reserve the leftover scalar register
+      // in this CCState so later arguments use the stack as well.
+      for (MCPhysReg Reg : Regs)
+        if (!State.isAllocated(Reg))
+          State.AllocateReg(Reg);
+    }
+  } else {
+    // Keep other consecutive groups on their previous scalar-word path.
+    for (CCValAssign &Part : Pending) {
+      if (MCRegister Reg = State.AllocateReg(Regs))
+        Part.convertToReg(Reg);
+      else
+        Part.convertToMem(State.AllocateStack(2, Align(2)));
+      State.addLoc(Part);
+    }
+  }
+
+  Pending.clear();
+  return true;
+}
+
 static ArrayRef<MCPhysReg> CC_X86_VectorCallGetSSEs(const MVT &ValVT) {
   if (ValVT.is512BitVector()) {
     static const MCPhysReg RegListZMM[] = {X86::ZMM0, X86::ZMM1, X86::ZMM2,

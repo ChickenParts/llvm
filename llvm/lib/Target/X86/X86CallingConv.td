@@ -1153,12 +1153,14 @@ def CC_IA16_StdCall : CallingConv<[
   CCIfType<[i64], CCAssignToStack<8, 2>>
 ]>;
 
-// IA-16 __watcall: first 4 args in AX, DX, BX, CX; rest on stack.
-// Callee cleans up the stack portion.
+// IA-16 __watcall: scalar words use the first free register in AX, DX, BX,
+// CX. An i32 uses the first completely free low/high pair AX:DX or BX:CX. If
+// neither pair is available, it and the remaining argument suffix go on the
+// stack. The callee cleans up the stack portion.
 def CC_IA16_WatCall : CallingConv<[
   CCIfByVal<CCPassByVal<2, 2>>,
   CCIfType<[i1, i8], CCPromoteToType<i16>>,
-  CCIfType<[i16], CCAssignToReg<[AX, DX, BX, CX]>>,
+  CCIfType<[i16], CCCustom<"CC_X86_IA16_WatCall">>,
   CCIfType<[i16], CCAssignToStack<2, 2>>,
   CCIfType<[i32], CCAssignToStack<4, 2>>,
   CCIfType<[i64], CCAssignToStack<8, 2>>

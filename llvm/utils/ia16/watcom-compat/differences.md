@@ -1,9 +1,9 @@
 # Differential ABI evidence (first package)
 
-No reference behavior has been measured in this run: the external Watcom
-root is unreachable from the workspace-scoped tool transport, so every
-`Watcom observation` below is `UNCOLLECTED`. The LLVM side is a hypothesis
-read from `X86CallingConv.td` / `X86ISelLoweringCall.cpp`, not oracle truth.
+The measured small-model i32 argument subset uses Open Watcom WCC 2.0 beta;
+the exact disassembly and tool hashes are in
+`asm-observations/watcall-multiword.wdis.txt`. Other `Watcom observation`
+entries below remain `UNCOLLECTED`. LLVM hypotheses are not oracle truth.
 
 ## Scalar args (watcall-scalar-args.c)
 
@@ -15,17 +15,24 @@ read from `X86CallingConv.td` / `X86ISelLoweringCall.cpp`, not oracle truth.
 
 ## Multiword args (watcall-multiword-args.c)
 
-- LLVM hypothesis: i32/i64 on stack (`CCIfType<[i32], CCAssignToStack>`).
-- Watcom observation: UNCOLLECTED. Suspected difference: Watcom likely uses
-  register pairs for 32-bit values; this must be measured.
-- Difference: HYPOTHESIZED MISMATCH — current lowering is explicitly not a
-  complete ABI oracle. Changing it without `wdis` evidence is forbidden.
+- LLVM before the change: split i32 parts were allocated as independent i16
+  scalar slots, which could split a value across a register pair and misplace
+  later arguments.
+- Watcom observation: an unsigned long uses low/high AX:DX or BX:CX. Scalars
+  take the first free register. If neither complete pair is free, the long and
+  every later argument are passed on the stack; WCC's three-scalar, long,
+  scalar fixture ends in `ret 6`.
+- Difference: the mixed scalar/pair and whole-suffix spill cases are now
+  matched and exercised in both directions by the mixed-runtime fixture. The
+  `i64` and variadic cases remain outside this observation.
 
 ## Returns (watcall-returns.c)
 
 - LLVM hypothesis: i16 in AX, i32 in DX:AX.
-- Watcom observation: UNCOLLECTED.
-- Difference: UNKNOWN (i64 word order unrecorded on both sides).
+- Watcom observation: `m32_1` returns the 32-bit low/high words in AX/DX
+  (high:low is often written DX:AX).
+  The `i64` word order remains unrecorded for this slice.
+- Difference: the measured 32-bit return agrees; `i64` remains unknown.
 
 ## Near/far pointers (near-far-pointers.c)
 

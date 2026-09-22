@@ -7,10 +7,30 @@ unsigned short w_dx(void) { return 1234; }
 unsigned short w_caller(unsigned short a, unsigned short b) { return a + 3 * b; }
 unsigned short w_routine(unsigned short a, unsigned short b) { return a + 5 * b; }
 
+unsigned long __watcall w_long_mixed(unsigned short a, unsigned long b,
+                                     unsigned short c) {
+#ifdef BAD_WATCOM_LONG_PAIR
+  return a + b + c + 0x10000UL;
+#else
+  return a + b + c;
+#endif
+}
+
+unsigned long __watcall w_long_spill(unsigned short a, unsigned short b,
+                                     unsigned short c, unsigned long d,
+                                     unsigned short e) {
+  return a + b + c + d + e;
+}
+
 unsigned short w_driver(void) {
   return (l_bx(35) != 42) | ((l_pair(100, 31) != 69) << 1) |
          ((l_dx() != 1234) << 2) | ((l_caller(7, 11) != 40) << 3) |
-         ((l_routine(7, 11) != 62) << 4);
+         ((l_routine(7, 11) != 62) << 4) |
+         ((l_long_mixed(0x1357, 0x89abcdefUL, 0x2468) != 0x89ac05aeUL)
+          << 5) |
+         ((l_long_spill(0x1111, 0x2222, 0x3333, 0x44556677UL, 0x5555) !=
+           0x44562232UL)
+          << 6);
 }
 
 void w_si(void) { __asm { mov si,0 } }

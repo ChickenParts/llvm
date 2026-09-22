@@ -1,0 +1,221 @@
+source: watcall-multiword-args.c
+source-sha256: fdc4298c7c041fe7db59119eef9e1aeb93dfd266527b6afb9755a4ccfc98022f
+wcc-sha256: 3919f63457b12740ab38c8ae86cb589cd644d738b31acee8574e30bb513d4e30
+wdis-sha256: b0cd04b0d206e30b66aa069aaa436499d090f92cff534e9c1a746512704e41ee
+--- wcc -v ---
+Open Watcom C x86 16-bit Optimizing Compiler
+Version 2.0 beta Jan  7 2025 02:15:58 (64-bit)
+Copyright (c) 2002-2025 The Open Watcom Contributors. All Rights Reserved.
+Portions Copyright (c) 1984-2002 Sybase, Inc. All Rights Reserved.
+Source code is available under the Sybase Open Watcom Public License.
+See https://github.com/open-watcom/open-watcom-v2#readme for details.
+Error! E1138: Filename required on command line
+--- compile ---
+wcc -q -0 -ms -s -od -fo=watcall-multiword.obj watcall-multiword-args.c
+--- wdis -? ---
+Invalid option:  -?
+
+Open Watcom Multi-processor Disassembler
+Version 2.0 beta Jan  7 2025 02:21:25 (64-bit)
+Copyright (c) 2002-2025 The Open Watcom Contributors. All Rights Reserved.
+--- wdis -s watcall-multiword.obj ---
+Module: watcall-multiword-args
+GROUP: 'DGROUP' CONST,CONST2,_DATA
+
+File contains no line numbers.
+Segment: _TEXT BYTE USE16 0000012E bytes
+0000				m32_1_:
+0000  53				push		bx
+0001  51				push		cx
+0002  56				push		si
+0003  57				push		di
+0004  55				push		bp
+0005  89 E5				mov		bp,sp
+0007  81 EC 08 00			sub		sp,0x0008
+000B  89 46 F8				mov		-0x8[bp],ax
+000E  89 56 FA				mov		-0x6[bp],dx
+0011  8B 46 F8				mov		ax,-0x8[bp]
+0014  89 46 FC				mov		-0x4[bp],ax
+0017  8B 46 FA				mov		ax,-0x6[bp]
+001A  89 46 FE				mov		-0x2[bp],ax
+001D  8B 46 FC				mov		ax,-0x4[bp]
+0020  8B 56 FE				mov		dx,-0x2[bp]
+0023  89 EC				mov		sp,bp
+0025  5D				pop		bp
+0026  5F				pop		di
+0027  5E				pop		si
+0028  59				pop		cx
+0029  5B				pop		bx
+002A  C3				ret
+
+Routine Size: 43 bytes,    Routine Base: _TEXT + 0000
+
+002B				m32_2_:
+002B  56				push		si
+002C  57				push		di
+002D  55				push		bp
+002E  89 E5				mov		bp,sp
+0030  81 EC 0C 00			sub		sp,0x000c
+0034  89 46 F4				mov		-0xc[bp],ax
+0037  89 56 F6				mov		-0xa[bp],dx
+003A  89 5E F8				mov		-0x8[bp],bx
+003D  89 4E FA				mov		-0x6[bp],cx
+0040  8B 46 F4				mov		ax,-0xc[bp]
+0043  03 46 F8				add		ax,-0x8[bp]
+0046  89 46 FC				mov		-0x4[bp],ax
+0049  8B 46 F6				mov		ax,-0xa[bp]
+004C  13 46 FA				adc		ax,-0x6[bp]
+004F  89 46 FE				mov		-0x2[bp],ax
+0052  8B 46 FC				mov		ax,-0x4[bp]
+0055  8B 56 FE				mov		dx,-0x2[bp]
+0058  89 EC				mov		sp,bp
+005A  5D				pop		bp
+005B  5F				pop		di
+005C  5E				pop		si
+005D  C3				ret
+
+Routine Size: 51 bytes,    Routine Base: _TEXT + 002B
+
+005E				m64_1_:
+005E  56				push		si
+005F  57				push		di
+0060  55				push		bp
+0061  89 E5				mov		bp,sp
+0063  81 EC 10 00			sub		sp,0x0010
+0067  89 46 F6				mov		-0xa[bp],ax
+006A  89 5E F4				mov		-0xc[bp],bx
+006D  89 4E F2				mov		-0xe[bp],cx
+0070  89 56 F0				mov		-0x10[bp],dx
+0073  8C D0				mov		ax,ss
+0075  8E C0				mov		es,ax
+0077  8D 7E F8				lea		di,-0x8[bp]
+007A  8C D0				mov		ax,ss
+007C  8E D8				mov		ds,ax
+007E  8D 76 F0				lea		si,-0x10[bp]
+0081  A5				movsw
+0082  A5				movsw
+0083  A5				movsw
+0084  A5				movsw
+0085  8B 46 FE				mov		ax,-0x2[bp]
+0088  8B 5E FC				mov		bx,-0x4[bp]
+008B  8B 4E FA				mov		cx,-0x6[bp]
+008E  8B 56 F8				mov		dx,-0x8[bp]
+0091  89 EC				mov		sp,bp
+0093  5D				pop		bp
+0094  5F				pop		di
+0095  5E				pop		si
+0096  C3				ret
+
+Routine Size: 57 bytes,    Routine Base: _TEXT + 005E
+
+0097				m_mix_:
+0097  56				push		si
+0098  57				push		di
+0099  55				push		bp
+009A  89 E5				mov		bp,sp
+009C  81 EC 0C 00			sub		sp,0x000c
+00A0  89 46 FE				mov		-0x2[bp],ax
+00A3  89 5E F8				mov		-0x8[bp],bx
+00A6  89 4E FA				mov		-0x6[bp],cx
+00A9  89 56 FC				mov		-0x4[bp],dx
+00AC  8B 56 FE				mov		dx,-0x2[bp]
+00AF  31 C0				xor		ax,ax
+00B1  89 D3				mov		bx,dx
+00B3  89 C2				mov		dx,ax
+00B5  8B 76 F8				mov		si,-0x8[bp]
+00B8  01 DE				add		si,bx
+00BA  8B 4E FA				mov		cx,-0x6[bp]
+00BD  11 D1				adc		cx,dx
+00BF  8B 56 FC				mov		dx,-0x4[bp]
+00C2  31 C0				xor		ax,ax
+00C4  89 D3				mov		bx,dx
+00C6  89 C2				mov		dx,ax
+00C8  01 DE				add		si,bx
+00CA  89 76 F4				mov		-0xc[bp],si
+00CD  11 D1				adc		cx,dx
+00CF  89 4E F6				mov		-0xa[bp],cx
+00D2  8B 46 F4				mov		ax,-0xc[bp]
+00D5  8B 56 F6				mov		dx,-0xa[bp]
+00D8  89 EC				mov		sp,bp
+00DA  5D				pop		bp
+00DB  5F				pop		di
+00DC  5E				pop		si
+00DD  C3				ret
+
+Routine Size: 71 bytes,    Routine Base: _TEXT + 0097
+
+00DE				m_spill_:
+00DE  51				push		cx
+00DF  56				push		si
+00E0  57				push		di
+00E1  55				push		bp
+00E2  89 E5				mov		bp,sp
+00E4  81 EC 0A 00			sub		sp,0x000a
+00E8  89 46 FE				mov		-0x2[bp],ax
+00EB  89 56 FC				mov		-0x4[bp],dx
+00EE  89 5E FA				mov		-0x6[bp],bx
+00F1  8B 46 FE				mov		ax,-0x2[bp]
+00F4  03 46 FC				add		ax,-0x4[bp]
+00F7  8B 56 FA				mov		dx,-0x6[bp]
+00FA  01 C2				add		dx,ax
+00FC  31 C0				xor		ax,ax
+00FE  89 D3				mov		bx,dx
+0100  89 C2				mov		dx,ax
+0102  8B 76 0A				mov		si,0xa[bp]
+0105  01 DE				add		si,bx
+0107  8B 4E 0C				mov		cx,0xc[bp]
+010A  11 D1				adc		cx,dx
+010C  8B 56 0E				mov		dx,0xe[bp]
+010F  31 C0				xor		ax,ax
+0111  89 D3				mov		bx,dx
+0113  89 C2				mov		dx,ax
+0115  01 DE				add		si,bx
+0117  89 76 F6				mov		-0xa[bp],si
+011A  11 D1				adc		cx,dx
+011C  89 4E F8				mov		-0x8[bp],cx
+011F  8B 46 F6				mov		ax,-0xa[bp]
+0122  8B 56 F8				mov		dx,-0x8[bp]
+0125  89 EC				mov		sp,bp
+0127  5D				pop		bp
+0128  5F				pop		di
+0129  5E				pop		si
+012A  59				pop		cx
+012B  C2 06 00				ret		0x0006
+
+Routine Size: 80 bytes,    Routine Base: _TEXT + 00DE
+
+No disassembly errors
+
+Segment: CONST WORD USE16 00000000 bytes
+
+Segment: CONST2 WORD USE16 00000000 bytes
+
+Segment: _DATA WORD USE16 00000000 bytes
+
+--- measured notes ---
+m32_1(unsigned long):
+  entry-registers: low AX, high DX
+  stack-layout: none
+  return-registers: low AX, high DX
+  cleanup: near RET; no stack arguments
+m32_2(unsigned long, unsigned long):
+  entry-registers: first low/high AX:DX, second low/high BX:CX
+  stack-layout: none
+  return-registers: low AX, high DX
+  cleanup: near RET; no stack arguments
+m_mix(unsigned short, unsigned long, unsigned short):
+  entry-registers: first scalar AX, long low/high BX:CX, final scalar DX
+  stack-layout: none
+  return-registers: low AX, high DX
+  cleanup: near RET; no stack arguments
+m_spill(unsigned short, unsigned short, unsigned short, unsigned long,
+        unsigned short):
+  entry-registers: first three scalars AX, DX, BX
+  stack-layout: long low/high at BP+0x0a/BP+0x0c, final scalar at BP+0x0e
+  return-registers: low AX, high DX
+  cleanup: callee RET 6
+m64_1(unsigned long long):
+  entry-registers: not interpreted in this i32-focused capture
+  stack-layout: not interpreted
+  return-registers: not interpreted
+  cleanup: not part of this compatibility claim
