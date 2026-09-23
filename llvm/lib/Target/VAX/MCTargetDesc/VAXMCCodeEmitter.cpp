@@ -345,7 +345,7 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::PUSHAB: OpByte = VAXOp::PUSHAB; break;
   case VAX::MOVAB: OpByte = VAXOp::MOVAB; break;
   case VAX::MTPR: OpByte = VAXOp::MTPR; break;
-  case VAX::MFPR: OpByte = VAXOp::MFPR; break;
+  case VAX::MFPR: case VAX::MFPRm: OpByte = VAXOp::MFPR; break;
   case VAX::ENTRY_MASK: case VAX::ADJCALLSTACKDOWN: case VAX::ADJCALLSTACKUP:
     return; // pseudos emit nothing
   default:
