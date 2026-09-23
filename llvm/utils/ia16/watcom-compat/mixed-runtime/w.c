@@ -88,6 +88,17 @@ unsigned long long __watcall w_constant64(void) {
 
 unsigned short w_symbol_data = 0x2468;
 
+unsigned short w_far_data = 0x89ab;
+
+unsigned short __watcall w_far_pointer(unsigned short prefix,
+                                       far_u16_ptr pointer) {
+#ifdef BAD_WATCOM_FAR_POINTER_RESULT
+  return prefix + *pointer + 1;
+#else
+  return prefix + *pointer;
+#endif
+}
+
 unsigned short __watcall w_symbol_call(unsigned short value) {
   return (value ^ 0xa5a5) + w_symbol_data;
 }
@@ -127,7 +138,10 @@ unsigned short w_driver(void) {
          (((l_symbol_call(0x4321) != 0x2cdb) ||
            (l_aux_symbol(0x1234) != 0x3579))
           << 14) |
-         ((l_symbol_data != 0x1357) << 15);
+         (((l_symbol_data != 0x1357) ||
+           (l_far_pointer(0x3579, (far_u16_ptr)&l_far_data) !=
+            (0x3579 + 0x1357)))
+          << 15);
 }
 
 void w_si(void) { __asm { mov si,0 } }

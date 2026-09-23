@@ -35,6 +35,7 @@ results = []
                   bad_llvm_i64_constant bad_watcom_i64_constant
                   bad_llvm_i64_spill_argument
                   bad_watcom_i64_spill_argument bad_llvm_cdecl bad_llvm_stdcall bad_watcom_cdecl bad_watcom_stdcall]
+    variants.concat(%w[bad_llvm_far_pointer bad_watcom_far_pointer])
     variants.concat(%w[missing_modify missing_preservation]) if opt == 2
     variants.each do |variant|
       args = ['--target=ia16-pc-msdos', '-fwatcom-compat', "-O#{opt}",
@@ -46,6 +47,7 @@ results = []
       args << '-DBAD_LLVM_I64_SPILL_ARGUMENT' if variant == 'bad_llvm_i64_spill_argument'
       args << '-DBAD_LLVM_CDECL' if variant == 'bad_llvm_cdecl'
       args << '-DBAD_LLVM_STDCALL' if variant == 'bad_llvm_stdcall'
+      args << '-DBAD_LLVM_FAR_POINTER_RESULT' if variant == 'bad_llvm_far_pointer'
       if variant == 'missing_preservation'
         run(CLANG, *args, '-S', '-emit-llvm', OUTPUT + '/l.c', '-o', OUTPUT + '/l.ll')
         ir = File.read(OUTPUT + '/l.ll')
@@ -62,7 +64,8 @@ results = []
         'bad_watcom_long_pair' => 'BAD_WATCOM_LONG_PAIR',
         'bad_watcom_i64_transform' => 'BAD_WATCOM_I64_TRANSFORM',
         'bad_watcom_i64_constant' => 'BAD_WATCOM_I64_CONSTANT',
-        'bad_watcom_i64_spill_argument' => 'BAD_WATCOM_I64_SPILL_ARGUMENT'
+        'bad_watcom_i64_spill_argument' => 'BAD_WATCOM_I64_SPILL_ARGUMENT',
+        'bad_watcom_far_pointer' => 'BAD_WATCOM_FAR_POINTER_RESULT'
       }[variant]
       if watcom_define
         w_obj = OUTPUT + '/w.' + variant + '.obj'
@@ -97,6 +100,8 @@ results = []
                    'bad_watcom_i64_spill_argument' => 67,
                    'bad_llvm_cdecl' => 67, 'bad_llvm_stdcall' => 67,
                    'bad_watcom_cdecl' => 67, 'bad_watcom_stdcall' => 67,
+                   'bad_llvm_far_pointer' => 67,
+                   'bad_watcom_far_pointer' => 67,
                    'missing_modify' => 67,
                    'missing_preservation' => 67 }.fetch(variant)
       results << { llvm_opt: opt, watcom_opt: watcom_opt, variant: variant,

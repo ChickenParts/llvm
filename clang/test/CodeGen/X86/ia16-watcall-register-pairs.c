@@ -79,6 +79,21 @@ unsigned short __watcall short_and_two_i64_arguments(
          (unsigned short)(second >> 48);
 }
 
+// Address space 3 is IA-16's representation for __far data pointers.
+typedef unsigned short __attribute__((address_space(3))) *far_data_ptr;
+
+unsigned short __watcall far_after_short(unsigned short prefix,
+                                         far_data_ptr pointer) {
+  return prefix + *pointer;
+}
+
+extern unsigned short __watcall external_far_after_short(unsigned short,
+                                                         far_data_ptr);
+unsigned short __watcall call_far_after_short(unsigned short prefix,
+                                              far_data_ptr pointer) {
+  return external_far_after_short(prefix, pointer);
+}
+
 // ASM-LABEL: one_long:
 // ASM-DAG: movw %dx, [[ONE_HIGH:-[0-9]+\(%bp\)]]
 // ASM-DAG: movw %ax, [[ONE_LOW:-[0-9]+\(%bp\)]]
@@ -172,3 +187,18 @@ unsigned short __watcall short_and_two_i64_arguments(
 // ASM-DAG: movw 18(%bp),
 // ASM-DAG: movw 20(%bp),
 // ASM: retw $18
+// A far data pointer after one scalar uses the next complete pair BX:CX.
+// WCC puts the pointer offset in BX and segment in CX; checking the entry
+// saves and the call setup catches caller/callee allocation drift.
+// ASM-LABEL: far_after_short:
+// ASM-DAG: movw %ax, [[FAR_PREFIX:-[0-9]+\(%bp\)]]
+// ASM-DAG: movw %bx, [[FAR_OFFSET:-[0-9]+\(%bp\)]]
+// ASM-DAG: movw %cx, [[FAR_SEGMENT:-[0-9]+\(%bp\)]]
+// ASM-LABEL: call_far_after_short:
+// ASM-DAG: movw %ax, [[CALL_FAR_PREFIX:-[0-9]+\(%bp\)]]
+// ASM-DAG: movw %bx, [[CALL_FAR_OFFSET:-[0-9]+\(%bp\)]]
+// ASM-DAG: movw %cx, [[CALL_FAR_SEGMENT:-[0-9]+\(%bp\)]]
+// ASM: movw [[CALL_FAR_PREFIX]], %ax
+// ASM: movw [[CALL_FAR_OFFSET]], %bx
+// ASM: movw [[CALL_FAR_SEGMENT]], %cx
+// ASM: callw external_far_after_short

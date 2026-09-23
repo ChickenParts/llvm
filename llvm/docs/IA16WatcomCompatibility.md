@@ -9,8 +9,9 @@ https://github.com/ChickenParts/llvm/issues/46.
 
 The acceptance slice uses small-model, near C functions with 16-bit integer
 arguments and results. It also measures bounded nonvariadic `__watcall`
-32-bit integer arguments, full-register and atomic-spill `unsigned long long`
-arguments, and 64-bit integer results in the differential fixtures.
+32-bit integer arguments, a small-model far-data pointer after one 16-bit
+argument, full-register and atomic-spill `unsigned long long` arguments, and
+64-bit integer results in the differential fixtures.
 It covers:
 
 - Caller-pop and routine-pop stack arguments.
@@ -51,6 +52,11 @@ It covers:
   and all later arguments use stack slots. A trailing scalar may fill a free
   register when the earlier 32-bit integer fit a pair. A 32-bit result uses
   low/high AX:DX (often written DX:AX when listing high word first). A
+  small-model `__far` data pointer is allocated as a complete pair: the
+  measured standalone and first-argument forms use AX:DX, while a far pointer
+  after one 16-bit scalar uses BX:CX. The pointer offset is the low word and
+  the segment is the high word. Other pointer placements are not implied by
+  these observations. A
   64-bit argument uses low-to-high DX, CX, BX, AX when all four registers are
   free. If a preceding argument leaves fewer than four registers, the complete
   64-bit argument and the remaining suffix use stack slots. A later 64-bit
@@ -73,7 +79,10 @@ values in those explicit pragma registers are rejected. The measured
 `__watcall` extension covers nonvariadic 32-bit integer arguments and the
 bounded 64-bit argument signatures listed above. Other 64-bit
 argument-placement combinations are not certified. Pointers and aggregates
-are not included in this claim.
+are not generally included in this claim. The sole pointer exception is the
+small-model nonvariadic `__watcall` far-data-pointer placement described above;
+pointer spill/suffix layouts, huge or far-code pointers, other memory models,
+and aggregates remain uncertified.
 Multi-register pragma argument groups such as `[ax dx]` and `[ax dx bx cx]` are
 rejected; they cannot be interpreted as independent scalar argument slots.
 Empty and `exact` modify sets, other modify registers and pragma assembly
@@ -94,7 +103,7 @@ code.
 ## Acceptance evidence
 
 The mixed-runtime fixture under `llvm/utils/ia16/watcom-compat/mixed-runtime/`
-links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 100
+links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 112
 runs cover LLVM O0/O1/O2 against Watcom `-od`/`-ox`, both call directions, stack
 balance, SI/DI/BP sentinels, DX/CX preservation across multiplication, AX
 preservation across DX-return calls, and a live SI value across a real Watcom
@@ -111,6 +120,10 @@ and a prefix followed by two 64-bit arguments and a tail. Distinct-word
 transforms validate both call directions. Two additional negative variants
 corrupt the first 64-bit input in every shape on the LLVM or Watcom side,
 checking both directions as a group; these are not isolated per-shape builds.
+The fixture also passes a small-model far-data pointer after one short in both
+directions and dereferences distinct LLVM and WCC data objects. A wrong-result
+control for each compiler must fail at every optimization pair. This records
+only that measured placement; other pointer layouts remain uncertified.
 Deliberate value, register, stack, and 32-bit pair corruption must fail.
 Removing the SI-clobber annotation or the preservation attribute must also
 fail.
@@ -129,9 +142,11 @@ owning MachineFunction rather than a shared thread-local buffer.
 
 On 2026-09-22, the atomic-spill extension independently passed the 541-path
 focused regression replay and all 76 mixed-runtime checks with the rebuilt
-Clang and the existing LLD. The expanded explicit-calling-convention fixture
-passed all 100 mixed-runtime checks. The preceding register-order checkpoint
-passed 541 regression tests and 64 mixed-runtime checks. The new
+Clang and the existing LLD. The preceding explicit-calling-convention
+checkpoint passed all 100 mixed-runtime checks. The checked-in fixture now
+passes all 112 checks with the far-pointer cases included. The preceding
+register-order checkpoint passed 541 regression tests and 64 mixed-runtime
+checks. The new
 pair-exhaustion and 64-bit atomic-spill runtime cases failed with the previous
 allocator before their fixes. Open Watcom WCC was 2.0 beta, built January 7,
 2025. Earlier scalar and single-multiword register/stack observations are in

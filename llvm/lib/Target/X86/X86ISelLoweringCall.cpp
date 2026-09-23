@@ -308,12 +308,16 @@ EVT X86TargetLowering::getSetCCResultType(const DataLayout &DL,
 bool X86TargetLowering::functionArgumentNeedsConsecutiveRegisters(
     Type *Ty, CallingConv::ID CallConv, bool isVarArg,
     const DataLayout &DL) const {
-  // WatCall assigns a 32-bit integer to one complete pair of 16-bit registers
-  // or spills both words. A 64-bit value is also marked as a consecutive group
-  // so the custom IA-16 assignment can use its measured four-register layout.
-  // Unmeasured partial-register i64 shapes retain the existing scalar fallback.
+  // WatCall assigns 32-bit integers and IA-16 __far data pointers to a complete
+  // pair of 16-bit registers or spills both words. A 64-bit value is also
+  // marked as a consecutive group so the custom IA-16 assignment can use its
+  // measured four-register layout. Unmeasured partial-register i64 shapes
+  // retain the existing scalar fallback.
+  // IA-16 maps the __far data-pointer qualifier to address space 3.
+  bool IsFarDataPointer =
+      Ty->isPointerTy() && cast<PointerType>(Ty)->getAddressSpace() == 3;
   if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && !isVarArg &&
-      (Ty->isIntegerTy(32) || Ty->isIntegerTy(64)))
+      (Ty->isIntegerTy(32) || Ty->isIntegerTy(64) || IsFarDataPointer))
     return true;
 
   // On x86-64 i128 is split into two i64s and needs to be allocated to two

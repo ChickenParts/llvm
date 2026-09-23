@@ -106,3 +106,9 @@ unsigned short __cdecl l_cdecl_named(unsigned short, unsigned short);
 unsigned short __stdcall l_stdcall_named(unsigned short, unsigned short);
 unsigned short __cdecl w_cdecl_named(unsigned short, unsigned short);
 unsigned short __stdcall w_stdcall_named(unsigned short, unsigned short);
+
+typedef unsigned short __far *far_u16_ptr;
+extern unsigned short l_far_data;
+extern unsigned short w_far_data;
+unsigned short __watcall l_far_pointer(unsigned short, far_u16_ptr);
+unsigned short __watcall w_far_pointer(unsigned short, far_u16_ptr);

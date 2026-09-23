@@ -18,7 +18,7 @@ linker input support. The script uses Watcom `binl64/wcc`, small model, 8086
 instructions, and disables stack probes because this image has no DOS runtime.
 QEMU exits through the debug-exit device; the script sets no program timeout.
 
-The 100 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
+The 112 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
 
 - Both directions of 16-bit integer BX, BX/CX and DX-return calls.
 - Both directions of caller-pop and routine-pop stack arguments.
@@ -32,6 +32,9 @@ The 100 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
   verify the leading-underscore names and calling conventions against real
   WCC objects. Four negative controls corrupt either compiler's result for
   each convention; the runtime must catch each mismatch.
+- Both directions of a small-model `__far` data pointer passed after one
+  16-bit scalar, dereferenced against distinct LLVM and WCC data objects. Two
+  negative controls corrupt the pointer-call result in either compiler.
 - SI/DI/BP preservation and final SP balance around the mixed call sequence.
 - A live LLVM SI value across a real Watcom callee declared `modify [si]`.
 - DX/CX sentinels across multiplication and AX sentinels across DX-result calls,
@@ -43,8 +46,8 @@ The 100 checks cover LLVM O0/O1/O2 against Watcom `-od` and `-ox`:
   DX/CX sentinel check. These controls verify execution, not just IR text.
 
 Expected QEMU exits are 33 for positive runs, 67 for value failures (including
-the four explicit-calling-convention controls and missing SI annotation), 69
-for register corruption and 71 for stack imbalance.
+the explicit-calling-convention and far-pointer controls and missing SI
+annotation), 69 for register corruption and 71 for stack imbalance.
 `results.json`, command logs and compiler/linker/WCC SHA-256 identities are
 written under `RUNS`. This measures the tested small-model integer subset;
 it does not establish DOS startup, runtime-library compatibility, arbitrary
@@ -57,10 +60,15 @@ negative control. Acceptance uses Open Watcom 2.0 beta WCC built January 7,
 2025; exact compiler/linker identities are recorded for each run. Clang's PCH
 regression separately checks alias, BX, DX-result and SI-clobber persistence.
 
-The expanded 100-run fixture passed with the rebuilt Clang, LLD and WCC. The
+The prior 100-run checkpoint passed with the rebuilt Clang, LLD and WCC. The
 real WCC references for the tested `__watcall`, `__cdecl` and `__stdcall`
 functions are unaliased, so the fixture verifies symbol decoration in addition
 to the ABI checks. Before the register-pair fix, the pair-exhaustion positive
 case failed at LLVM O0/WCC `-od`; both deliberate pair-corruption variants
 fail as expected. The exact WCC register/stack observations are captured in
 `../asm-observations/watcall-multiword.wdis.txt`.
+
+The current 112-run fixture additionally checks a far-data pointer after a
+scalar prefix in both compiler directions. Each callee reads a distinct global
+through the passed pointer, and the two compiler-specific wrong-result
+controls fail at every optimization pair.

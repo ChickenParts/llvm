@@ -65,8 +65,8 @@ static bool CC_X86_32_RegCall_Assign2Regs(unsigned &ValNo, MVT &ValVT,
 }
 
 /// Assign IA-16 WatCall scalar words to the first free register. When the
-/// frontend marks the split parts of an i32 as a consecutive register group,
-/// allocate an entire AX:DX or BX:CX pair, or spill both words together.
+/// frontend marks a two-word integer or far pointer as a consecutive register
+/// group, allocate an entire AX:DX or BX:CX pair, or spill both words together.
 static bool CC_X86_IA16_WatCall(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
                                 CCValAssign::LocInfo &LocInfo,
                                 ISD::ArgFlagsTy &ArgFlags, CCState &State) {
@@ -89,7 +89,7 @@ static bool CC_X86_IA16_WatCall(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
   if (Pending.size() == 2) {
     assert(Pending[0].getLocVT() == MVT::i16 &&
            Pending[1].getLocVT() == MVT::i16 &&
-           "Expected i32 parts in 16-bit registers");
+           "Expected a two-word value split into 16-bit registers");
 
     static const MCPhysReg RegPairs[][2] = {{X86::AX, X86::DX},
                                             {X86::BX, X86::CX}};
