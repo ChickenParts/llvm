@@ -948,6 +948,97 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   return Call;
 }
 
+// The 386+ form of saved-vector chaining uses the same synthetic IRET frame
+// and FLAGS contract as EmitIA16RegisterCall, with four full-width GPRs. Its
+// private SS staging image keeps the target's transient register and segment
+// state out of the ordinary helper's register allocation.
+static Value *EmitIA16RegisterCall32(CodeGenFunction &CGF,
+                                     ArrayRef<Value *> Ops) {
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  auto *Int16SSPtrTy = llvm::PointerType::get(CGF.getLLVMContext(), 2);
+  auto AsSSWords = [&](Value *Pointer) {
+    Value *Offset = Builder.CreatePtrToInt(Pointer, Int16Ty);
+    return Builder.CreateIntToPtr(Offset, Int16SSPtrTy);
+  };
+
+  // Fourteen state words followed by the target offset and segment.
+  RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
+      llvm::ArrayType::get(Int16Ty, 16), CharUnits::fromQuantity(2),
+      "ia16.regs32");
+  Value *Stack = Frame.getPointer();
+  Value *State = AsSSWords(Ops[1]);
+  for (unsigned I = 0; I != 14; ++I) {
+    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, State, I);
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Builder.CreateAlignedStore(
+        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+        llvm::Align(2));
+  }
+  Builder.CreateAlignedStore(
+      Builder.CreateTrunc(Ops[0], Int16Ty),
+      Builder.CreateConstGEP1_32(Int16Ty, Stack, 14), llvm::Align(2));
+  Builder.CreateAlignedStore(
+      Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty),
+      Builder.CreateConstGEP1_32(Int16Ty, Stack, 15), llvm::Align(2));
+
+  std::string Asm =
+      "pushfw\n\t"
+      "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
+      "pushl %esi\n\tpushl %edi\n\tpushl %ebp\n\t"
+      "pushw %ds\n\tpushw %es\n\t"
+      "movw %ss:26(%si), %ax\n\t"
+      "andw $$64767, %ax\n\tpushw %ax\n\tpopfw\n\t"
+      "pushw %ss:26(%si)\n\t"
+      "pushw %cs\n\tcallw 1f\n\tjmp 2f\n1:\n\t"
+      "pushw %ss:30(%si)\n\tpushw %ss:28(%si)\n\t"
+      "movw %si, %bp\n\t"
+      "movl %ss:4(%bp), %eax\n\tmovl %ss:16(%bp), %ebx\n\t"
+      "movl %ss:8(%bp), %ecx\n\tmovl %ss:12(%bp), %edx\n\t"
+      "movw %ss:0(%bp), %es\n\tmovw %ss:2(%bp), %ds\n\t"
+      "movw %ss:22(%bp), %di\n\tmovw %ss:20(%bp), %si\n\t"
+      "movw %ss:24(%bp), %bp\n\t"
+      "lretw\n2:\n\t"
+      "pushfw\n\tpushw %es\n\tpushw %ds\n\t"
+      "pushw %bp\n\tpushw %di\n\tpushw %si\n\t"
+      "pushl %edx\n\tpushl %ecx\n\tpushl %ebx\n\tpushl %eax\n\t"
+      "movw %sp, %bp\n\t"
+      "movw %ss:40(%bp), %si\n\t"
+      "movl %ss:0(%bp), %eax\n\tmovl %eax, %ss:4(%si)\n\t"
+      "movl %ss:4(%bp), %eax\n\tmovl %eax, %ss:16(%si)\n\t"
+      "movl %ss:8(%bp), %eax\n\tmovl %eax, %ss:8(%si)\n\t"
+      "movl %ss:12(%bp), %eax\n\tmovl %eax, %ss:12(%si)\n\t"
+      "movw %ss:16(%bp), %ax\n\tmovw %ax, %ss:20(%si)\n\t"
+      "movw %ss:18(%bp), %ax\n\tmovw %ax, %ss:22(%si)\n\t"
+      "movw %ss:20(%bp), %ax\n\tmovw %ax, %ss:24(%si)\n\t"
+      "movw %ss:22(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
+      "movw %ss:24(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t"
+      "movw %ss:26(%bp), %ax\n\tmovw %ax, %ss:26(%si)\n\t"
+      "leaw 28(%bp), %sp\n\t"
+      "popw %es\n\tpopw %ds\n\t"
+      "popl %ebp\n\tpopl %edi\n\tpopl %esi\n\t"
+      "popl %edx\n\tpopl %ecx\n\tpopl %ebx\n\tpopl %eax\n\t"
+      "popfw\n\tcld";
+  auto *AsmTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty}, false);
+  auto *IA = llvm::InlineAsm::get(
+      AsmTy, Asm,
+      "{si},~{memory},~{dirflag},~{fpsr},~{flags}",
+      /*hasSideEffects=*/true);
+  CallInst *Call = Builder.CreateCall(
+      IA, {Builder.CreatePtrToInt(Stack, Int16Ty)});
+  Call->addFnAttr(llvm::Attribute::get(
+      CGF.getLLVMContext(), "ia16-interrupt-service32-chain"));
+
+  for (unsigned I = 0; I != 14; ++I) {
+    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, State, I);
+    Builder.CreateAlignedStore(
+        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+        llvm::Align(2));
+  }
+  return Call;
+}
+
 Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
                                            const CallExpr *E) {
   if (BuiltinID == Builtin::BI__builtin_cpu_is)
@@ -3458,6 +3549,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     // contiguously below the hardware frame, before allocating locals.
     return Builder.CreateGEP(Int8Ty, BP, Builder.getInt16(-16));
   }
+  case X86::BI__builtin_ia16_intrchain32:
+    return EmitIA16RegisterCall32(*this, Ops);
   case X86::BI__builtin_ia16_intcall:
   case X86::BI__builtin_ia16_farcall:
   case X86::BI__builtin_ia16_intrchain:

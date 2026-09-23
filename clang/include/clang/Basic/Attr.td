@@ -2335,6 +2335,13 @@ def IA16SaveRegs : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let SimpleHandler = 1;
 }
 
+def IA16InterruptService32 : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_interrupt_service32">];
+  let Subjects = SubjectList<[Function]>;
+  let Documentation = [Undocumented];
+  let SimpleHandler = 1;
+}
+
 // Watcom #pragma aux lowering bits (IA-16, -fwatcom-compat only). These are
 // pragma-spelled internal attributes: never written by users, only attached
 // by Sema when a supported #pragma aux form is accepted.

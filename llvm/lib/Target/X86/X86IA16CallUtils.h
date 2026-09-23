@@ -78,6 +78,15 @@ inline bool isIA16PrivateStackInterrupt(const Function &F) {
          F.hasFnAttribute("ia16-private-stack");
 }
 
+/// Return whether F owns the compiler-managed 386+ real-mode interrupt
+/// service boundary. The type-level calling convention distinguishes this
+/// near helper from an ordinary function; the string marker is retained so
+/// malformed IR can be rejected by frame lowering.
+inline bool isIA16InterruptService32(const Function &F) {
+  return F.getCallingConv() == CallingConv::X86_IA16_InterruptService32 &&
+         F.hasFnAttribute("ia16-interrupt-service32");
+}
+
 /// Return whether \p CB must use CALL FAR.
 ///
 /// The called operand, rather than the caller's ABI or the argument calling

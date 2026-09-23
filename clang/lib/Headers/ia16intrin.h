@@ -47,6 +47,30 @@ typedef struct ia16_saved_registers {
 } ia16_saved_registers_t;
 typedef ia16_saved_registers_t __attribute__((address_space(2))) *
     ia16_saved_registers_ptr_t;
+
+/* Extended state for 386+ real-mode interrupt services. The four 32-bit
+ * registers retain the compiler interrupt image's low words and add their
+ * live upper halves. The remaining words have the same meanings as
+ * ia16_saved_registers_t plus the editable hardware FLAGS word. */
+typedef struct ia16_interrupt_registers32 {
+  unsigned short es, ds;
+  __ia16_u32 eax, ecx, edx, ebx;
+  unsigned short si, di, bp, flags;
+} ia16_interrupt_registers32_t;
+typedef ia16_interrupt_registers32_t __attribute__((address_space(2))) *
+    ia16_interrupt_registers32_ptr_t;
+
+_Static_assert(sizeof(ia16_interrupt_registers32_t) == 28,
+               "IA16 extended interrupt state must contain fourteen words");
+_Static_assert(__builtin_offsetof(ia16_interrupt_registers32_t, eax) == 4 &&
+                   __builtin_offsetof(ia16_interrupt_registers32_t, ecx) == 8 &&
+                   __builtin_offsetof(ia16_interrupt_registers32_t, edx) == 12 &&
+                   __builtin_offsetof(ia16_interrupt_registers32_t, ebx) == 16 &&
+                   __builtin_offsetof(ia16_interrupt_registers32_t, si) == 20 &&
+                   __builtin_offsetof(ia16_interrupt_registers32_t, di) == 22 &&
+                   __builtin_offsetof(ia16_interrupt_registers32_t, bp) == 24 &&
+                   __builtin_offsetof(ia16_interrupt_registers32_t, flags) == 26,
+               "bad IA16 extended interrupt state layout");
 typedef __ia16_regs ia16_regs_t;
 
 /* A complete IA-16 context for a non-returning context transfer. The field
@@ -186,6 +210,23 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
  */
 #define ia16_intrchain(address, regs)                                          \
   __builtin_ia16_intrchain((address), (regs))
+
+/* A service helper runs only on a 386+ branch. Its dedicated calling
+ * convention snapshots full EAX/EBX/ECX/EDX at the function boundary, fills
+ * the state with the compiler's saved low words and hardware FLAGS, and
+ * commits edits on every return. The entry/dispatcher remains at its 8086
+ * target. Apply the attribute to a direct-call-only helper targeted to 386+
+ * and declare it with these three SS-qualified pointers.
+ */
+/* Full-width saved-vector call for an IA16 interrupt service helper. It uses
+ * and updates all fields of ia16_interrupt_registers32_t. The target receives
+ * FLAGS with IF and TF cleared and an IRET frame containing the supplied
+ * FLAGS; its returned GPRs, segments and FLAGS are copied back. The helper's
+ * caller registers and IF are preserved, and DF is clear on return. The target
+ * must preserve SS:SP and return with IRET.
+ */
+#define ia16_intrchain32(address, regs)                                        \
+  __builtin_ia16_intrchain32((address), (regs))
 
 /* Terminal saved-vector chain, only in an IA16 private-stack interrupt.
  * address is evaluated once and names a valid, non-null packed segment:offset.

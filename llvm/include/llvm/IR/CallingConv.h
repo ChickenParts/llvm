@@ -318,6 +318,11 @@ namespace CallingConv {
     /// returns with RETF. Compiler-generated calls are rejected by Clang.
     X86_IA16_FarCallback = 132,
 
+    /// IA-16 386+ interrupt service helper. This is a near call from an
+    /// interrupt handler, with the full EAX/EBX/ECX/EDX context captured and
+    /// committed by compiler-owned entry and return lowering.
+    X86_IA16_InterruptService32 = 133,
+
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
   };

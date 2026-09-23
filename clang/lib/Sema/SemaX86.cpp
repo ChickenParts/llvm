@@ -22,7 +22,11 @@
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/APSInt.h"
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/TargetParser/X86IA16CPU.h"
+#include "llvm/TargetParser/X86TargetParser.h"
 #include "llvm/TargetParser/Triple.h"
 #include <bitset>
 
@@ -59,6 +63,14 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
       (Previous && (Previous->hasAttr<IA16SaveRegsAttr>() || PreviousCallback));
   const bool HasLoadDS = FD->hasAttr<IA16LoadDSAttr>() ||
                          (Previous && Previous->hasAttr<IA16LoadDSAttr>());
+  if (!FD->hasAttr<IA16InterruptService32Attr>() && Previous) {
+    if (const auto *Old = Previous->getAttr<IA16InterruptService32Attr>()) {
+      auto *Inherited = Old->clone(getASTContext());
+      Inherited->setInherited(true);
+      FD->addAttr(Inherited);
+    }
+  }
+  const bool HasService32 = FD->hasAttr<IA16InterruptService32Attr>();
   const bool IsInterrupt = FD->hasAttr<AnyX86InterruptAttr>();
   // Interrupt entry already owns the saved-register ABI. Keep redundant
   // ia16_saveregs spelling on that path from turning a hardware-frame handler
@@ -66,6 +78,85 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
   const bool IsCallback = !IsInterrupt && HasFar && HasSaveRegs;
 
   bool Invalid = PrivateInvalid;
+  if (HasService32) {
+    ASTContext &Context = getASTContext();
+    const TargetInfo &TI = Context.getTargetInfo();
+    bool ServiceInvalid = false;
+    auto Diagnose = [&](unsigned ID) {
+      Diag(FD->getLocation(), ID);
+      ServiceInvalid = true;
+    };
+
+    if (!FD->getReturnType()->isVoidType())
+      Diagnose(diag::err_ia16_interrupt_registers32_return);
+    if (FD->isVariadic() ||
+        FD->isCXXInstanceMember() || FD->hasAttr<NakedAttr>() ||
+        FD->hasAttr<ReturnsTwiceAttr>() || FD->isNoReturn() ||
+        FD->hasAttr<AlwaysInlineAttr>() || IsInterrupt || IsCallback ||
+        FD->hasAttr<IA16RawEntryAttr>())
+      Diagnose(diag::err_ia16_interrupt_registers32_function);
+
+    auto HasRecordLayout = [&](QualType PointerType,
+                               ArrayRef<QualType> FieldTypes) {
+      if (!PointerType->isPointerType() ||
+          Context.getTargetAddressSpace(
+              PointerType->getPointeeType().getAddressSpace()) != 2)
+        return false;
+      QualType Pointee = PointerType->getPointeeType();
+      const auto *RT = Pointee->getAs<RecordType>();
+      if (!RT || !RT->getDecl()->getDefinition())
+        return false;
+
+      const RecordDecl *RD = RT->getDecl()->getDefinition();
+      uint64_t ExpectedOffset = 0;
+      unsigned Index = 0;
+      for (const FieldDecl *Field : RD->fields()) {
+        if (Index == FieldTypes.size() ||
+            !Context.hasSameType(Field->getType(), FieldTypes[Index]) ||
+            Context.getFieldOffset(Field) != ExpectedOffset)
+          return false;
+        ExpectedOffset +=
+            Context.getTypeSizeInChars(Field->getType()).getQuantity() * 8;
+        ++Index;
+      }
+      return Index == FieldTypes.size() &&
+             Context.getTypeSizeInChars(Pointee).getQuantity() * 8 ==
+                 ExpectedOffset;
+    };
+
+    const QualType U16 = Context.UnsignedShortTy;
+    const QualType U32 = Context.UnsignedLongTy;
+    SmallVector<QualType, 9> SavedFields(9, U16);
+    SmallVector<QualType, 3> FrameFields(3, U16);
+    SmallVector<QualType, 10> StateFields = {U16, U16, U32, U32, U32,
+                                             U32, U16, U16, U16, U16};
+    if (FD->getNumParams() != 3 ||
+        (!HasRecordLayout(FD->getParamDecl(0)->getType(), SavedFields) ||
+         !HasRecordLayout(FD->getParamDecl(1)->getType(), FrameFields) ||
+         !HasRecordLayout(FD->getParamDecl(2)->getType(), StateFields)))
+      Diagnose(diag::err_ia16_interrupt_registers32_signature);
+
+    std::string CPU = TI.getTargetOpts().CPU;
+    bool NoX87 = llvm::is_contained(TI.getTargetOpts().Features, "-x87");
+    if (const auto *TA = FD->getAttr<TargetAttr>()) {
+      ParsedTargetAttr Parsed = TI.parseTargetAttr(TA->getFeaturesStr());
+      if (!Parsed.CPU.empty())
+        CPU = Parsed.CPU;
+      NoX87 |= llvm::is_contained(Parsed.Features, "-x87");
+    }
+    const llvm::X86::CPUKind CPUKind = llvm::X86::parseArchX86(
+        llvm::X86::canonicalizeIA16CPUName(CPU));
+    if (CPUKind < llvm::X86::CK_i386)
+      Diagnose(diag::err_ia16_interrupt_registers32_cpu);
+    if (!NoX87)
+      Diagnose(diag::err_ia16_interrupt_registers32_x87);
+
+    StringRef Model = TI.getTargetOpts().IA16MemoryModel;
+    if (!Model.empty() && Model != "tiny" && Model != "small")
+      Diagnose(diag::err_ia16_interrupt_registers32_model);
+    Invalid |= ServiceInvalid;
+  }
+
   if (HasSaveRegs && !HasFar && !IsInterrupt) {
     Diag(FD->getLocation(), diag::err_ia16_saveregs_requires_far);
     Invalid = true;
@@ -121,6 +212,19 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
                   FT, FT->getExtInfo().withCallingConv(CC_IA16FarCallback)),
               Type.getQualifiers());
         }));
+  }
+
+  if (HasService32 && !Invalid) {
+    ASTContext &Context = getASTContext();
+    FD->setType(Context.adjustType(FD->getType(), [&](QualType Type) {
+      const auto *FT = Type->getAs<FunctionType>();
+      if (!FT || FT->getCallConv() == CC_IA16InterruptService32)
+        return Type;
+      return Context.getQualifiedType(
+          Context.adjustFunctionType(
+              FT, FT->getExtInfo().withCallingConv(CC_IA16InterruptService32)),
+          Type.getQualifiers());
+    }));
   }
 
   if (Invalid)
@@ -639,11 +743,20 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
+       BuiltinID == X86::BI__builtin_ia16_intrchain32 ||
        BuiltinID == X86::BI__builtin_ia16_iret_tailchain ||
        BuiltinID == X86::BI__builtin_ia16_interrupt_registers ||
        BuiltinID == X86::BI__builtin_ia16_context_transfer) &&
       TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+  if (BuiltinID == X86::BI__builtin_ia16_intrchain32) {
+    const FunctionDecl *FD = SemaRef.getCurFunctionDecl();
+    const FunctionType *FT = FD ? FD->getType()->getAs<FunctionType>() : nullptr;
+    if (!FT || FT->getCallConv() != CC_IA16InterruptService32)
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_ia16_intrchain32_context);
+  }
 
   if (BuiltinID == X86::BI__builtin_ia16_iret_tailchain) {
     const auto *FD = SemaRef.getCurFunctionDecl();

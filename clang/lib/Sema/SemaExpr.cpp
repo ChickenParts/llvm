@@ -68,6 +68,7 @@
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/TimeProfiler.h"
 #include "llvm/Support/TypeSize.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 #include <limits>
 #include <optional>
 
@@ -7672,6 +7673,30 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
       Diag(Fn->getExprLoc(), diag::err_ia16_far_callback_called);
       return ExprError();
     }
+    if (const auto *FT = FDecl->getType()->getAs<FunctionType>();
+        FT && FT->getCallConv() == CC_IA16InterruptService32) {
+      const FunctionDecl *Caller = getCurFunctionDecl();
+      if (!Caller || !Caller->hasAttr<AnyX86InterruptAttr>()) {
+        Diag(Fn->getExprLoc(), diag::err_ia16_interrupt_registers32_called);
+        return ExprError();
+      }
+
+      // Keep the entry and service dispatch executable on an 8086.  The
+      // 386-only instructions belong to the separately targeted helper and
+      // run only after this dispatch selects it.
+      const TargetInfo &TI = Context.getTargetInfo();
+      StringRef CallerCPU = TI.getTargetOpts().CPU;
+      if (const auto *TA = Caller->getAttr<TargetAttr>()) {
+        ParsedTargetAttr Parsed = TI.parseTargetAttr(TA->getFeaturesStr());
+        if (!Parsed.CPU.empty())
+          CallerCPU = Parsed.CPU;
+      }
+      if (llvm::X86::canonicalizeIA16CPUName(CallerCPU) != "8086") {
+        Diag(Fn->getExprLoc(),
+             diag::err_ia16_interrupt_registers32_dispatch_cpu);
+        return ExprError();
+      }
+    }
     if (FDecl->hasAttr<ARMInterruptAttr>()) {
       Diag(Fn->getExprLoc(), diag::err_arm_interrupt_called);
       return ExprError();
@@ -7762,6 +7787,15 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
 
   if (FuncT && FuncT->getCallConv() == CC_IA16FarCallback) {
     Diag(Fn->getExprLoc(), diag::err_ia16_far_callback_called);
+    return ExprError();
+  }
+
+  // Service helpers require the compiler's entry/exit boundary and may only
+  // be direct calls from a hardware interrupt handler. In particular, an
+  // indirect call cannot carry the compiler-owned low-register and FLAGS
+  // images needed to commit the helper's context.
+  if (FuncT && FuncT->getCallConv() == CC_IA16InterruptService32 && !FDecl) {
+    Diag(Fn->getExprLoc(), diag::err_ia16_interrupt_registers32_called);
     return ExprError();
   }
 

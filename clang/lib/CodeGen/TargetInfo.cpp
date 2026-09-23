@@ -364,6 +364,18 @@ public:
     }
 
     const auto *FT = FD->getType()->getAs<FunctionType>();
+    if (FT && FT->getCallConv() == CC_IA16InterruptService32) {
+      Fn->setCallingConv(llvm::CallingConv::X86_IA16_InterruptService32);
+      Fn->addFnAttr("ia16-interrupt-service32");
+      // DeadArgumentElimination must not shrink this stack ABI when the
+      // helper is static and an architectural context pointer is unused by
+      // its C body. Entry lowering reads all three original argument slots.
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr("disable-tail-calls", "true");
+      return;
+    }
+
     if (FT && FT->getCallConv() == CC_IA16FarCallback) {
       Fn->setCallingConv(llvm::CallingConv::X86_IA16_FarCallback);
       Fn->addFnAttr("ia16-far-callback");

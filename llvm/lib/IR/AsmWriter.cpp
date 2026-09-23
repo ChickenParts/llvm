@@ -400,6 +400,9 @@ static void printCallingConv(unsigned cc, raw_ostream &Out) {
   case CallingConv::X86_IA16_FarCallback:
     Out << "x86_ia16_far_callbackcc";
     break;
+  case CallingConv::X86_IA16_InterruptService32:
+    Out << "x86_ia16_intr_service32cc";
+    break;
   case CallingConv::DUMMY_HHVM:
     Out << "hhvmcc";
     break;

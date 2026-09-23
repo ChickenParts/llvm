@@ -170,6 +170,71 @@ preserved; DF is clear on return. The target must preserve SS:SP and return via
 IRET. This operation makes a call to the old vector; it is not a tail transfer of
 the interrupted stack. The separate `__ia16_farcall` retains its RETF contract.
 
+## 386+ extended interrupt registers
+
+The default interrupt ABI remains 8086-compatible and exposes the nine saved
+16-bit words described above. A 386-only service uses the dedicated
+`ia16_interrupt_service32` function attribute and its compiler-managed entry
+and exit boundary. Keep the hardware entry and dispatcher at exactly the 8086
+target; Sema rejects a helper call from an interrupt handler with another
+effective CPU. The helper itself needs an i386-or-later target and an explicit
+`no-x87` feature:
+
+```c
+[[clang::ia16_interrupt_service32]]
+__attribute__((target("arch=i386,no-x87")))
+static void e820_service(ia16_saved_registers_ptr_t saved,
+                         ia16_interrupt_frame_ptr_t frame,
+                         ia16_interrupt_registers32_ptr_t state) {
+  if (state->eax != 0xe820UL || state->edx != 0x534d4150UL ||
+      state->ecx < 20)
+    return;
+  state->eax = 0x534d4150UL;
+  state->ecx = 20;
+  state->ebx = 0;
+  (void)saved;
+  (void)frame;
+}
+
+[[gnu::interrupt]]
+void int15(ia16_interrupt_frame_ptr_t frame) {
+  ia16_saved_registers_ptr_t saved = ia16_interrupt_registers();
+  if (saved->ax == 0xe820) {
+    ia16_interrupt_registers32_t state;
+    e820_service(saved, frame,
+                 (ia16_interrupt_registers32_ptr_t)&state);
+  } else {
+    /* Keep AH=88h, E801h, and ordinary vector chaining on the 8086 path. */
+    handle_legacy_service(saved, frame);
+  }
+}
+```
+
+The helper uses the ordinary IA16 near-call stack layout and three
+SS-qualified pointers. Its attribute gives it a distinct calling convention:
+it cannot be inlined or called indirectly, and Sema permits direct calls only
+from an 8086-targeted IA16 interrupt handler. Entry lowering captures full
+EAX, EBX, ECX, and EDX before any body spill or address calculation, then
+initializes the state with those high halves, the original low words from the
+interrupt save image, ES/DS/SI/DI/BP, and FLAGS from the hardware frame. The
+body may edit all fields. Exit lowering commits the 16-bit fields and FLAGS,
+then installs the four complete GPR outputs immediately before the 16-bit
+function epilogue. The compiler rejects unsupported frame features and unsafe
+inline assembly at this boundary.
+
+`ia16_intrchain32(address, state)` is valid only inside this service helper.
+It calls a saved vector with the full register state and a synthetic IRET
+frame. As with `ia16_intrchain`, the target sees FLAGS with IF and TF clear
+while the IRET frame contains the supplied FLAGS. The target's full-width GPRs,
+segments, and returned FLAGS are copied back to `state`; the helper's live
+registers and IF are preserved, and DF is clear on return. The target must
+preserve SS:SP and return with IRET.
+
+The full-width runtime fixture validates four distinct upper halves, all four
+full-width inputs and outputs, an SS different from DS, and saved-vector
+chaining through a 386+ real-mode path. The independent dispatch and legacy
+branches remain 8086-compatible.
+
 ## Validation boundaries
 
 Focused Sema, IR verifier, optimizer and machine-code tests cover the contract.

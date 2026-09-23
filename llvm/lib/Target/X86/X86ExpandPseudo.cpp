@@ -31,6 +31,8 @@
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
+#include <tuple>
+#include <utility>
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-expand-pseudo"
@@ -734,6 +736,234 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     } else {
       BuildMI(MBB, MBBI, DL, TII->get(X86::IRET16));
     }
+    MBB.erase(MBBI);
+    return true;
+  }
+  case X86::IA16_INTR_SERVICE32_ENTRY:
+  case X86::IA16_INTR_SERVICE32_EXIT: {
+    const bool IsEntry = Opcode == X86::IA16_INTR_SERVICE32_ENTRY;
+    const unsigned NumFrameSlots = 7;
+    const unsigned OpsPerFrameSlot = 5;
+    if (!STI->isIA16() || !STI->hasISA386() ||
+        MBBI->getNumExplicitOperands() != NumFrameSlots * OpsPerFrameSlot)
+      report_fatal_error("malformed IA16 interrupt service pseudo");
+
+    // Each fixed scratch address is a resolved BP-relative SS tuple emitted
+    // by frame lowering.  Do not use DS defaults: callers may enter with
+    // unrelated DS and SS values.
+    struct FrameAddress {
+      Register Base;
+      int64_t Scale;
+      Register Index;
+      int64_t Displacement;
+      Register Segment;
+    };
+    SmallVector<FrameAddress, NumFrameSlots> FrameSlots;
+    for (unsigned I = 0; I != NumFrameSlots; ++I) {
+      unsigned BaseOp = I * OpsPerFrameSlot;
+      if (!MBBI->getOperand(BaseOp).isReg() ||
+          MBBI->getOperand(BaseOp).getReg() != X86::BP ||
+          !MBBI->getOperand(BaseOp + 1).isImm() ||
+          MBBI->getOperand(BaseOp + 1).getImm() != 1 ||
+          !MBBI->getOperand(BaseOp + 2).isReg() ||
+          MBBI->getOperand(BaseOp + 2).getReg() != X86::NoRegister ||
+          !MBBI->getOperand(BaseOp + 3).isImm() ||
+          !MBBI->getOperand(BaseOp + 4).isReg() ||
+          MBBI->getOperand(BaseOp + 4).getReg() != X86::SS)
+        report_fatal_error("malformed IA16 interrupt service frame address");
+      FrameSlots.push_back({X86::BP, 1, X86::NoRegister,
+                            MBBI->getOperand(BaseOp + 3).getImm(), X86::SS});
+    }
+
+    MachineFunction &MF = *MBB.getParent();
+    if (IsEntry) {
+      // The snapshot is deliberately after the compiler frame setup but
+      // before the first body instruction.  Fail closed if a future prologue
+      // change introduces an instruction which might alter a 32-bit input
+      // before it is saved.
+      for (MachineBasicBlock::const_iterator I = MBB.begin(); I != MBBI; ++I) {
+        if (I->isDebugInstr() || I->isCFIInstruction())
+          continue;
+        switch (I->getOpcode()) {
+        case X86::PUSH16r:
+        case X86::MOV16rr:
+        case X86::MOV16ri:
+        case X86::MOV16rm:
+        case X86::MOV16mr:
+        case X86::SUB16ri:
+        case X86::SUB16ri8:
+        case X86::ADD16ri:
+        case X86::ADD16ri8:
+        case X86::LEA16r:
+        case X86::CLD:
+          break;
+        default:
+          report_fatal_error(
+              "IA16 interrupt service prologue may not alter full-width input "
+              "registers before capture");
+        }
+      }
+    } else {
+      // There must be no register-writing machine operation after the full
+      // outputs are installed.  POP BP restores the caller's low BP while
+      // preserving the high EBP word; the near RET changes only SP.
+      auto I = std::next(MBBI);
+      while (I != MBB.end() && (I->isDebugInstr() || I->isCFIInstruction()))
+        ++I;
+      if (I == MBB.end() || I->getOpcode() != X86::POP16r ||
+          I->getNumOperands() == 0 || !I->getOperand(0).isReg() ||
+          I->getOperand(0).getReg() != X86::BP ||
+          !I->getFlag(MachineInstr::FrameDestroy))
+        report_fatal_error(
+            "IA16 interrupt service outputs must be installed before POP BP");
+      bool FoundReturn = false;
+      for (++I; I != MBB.end(); ++I) {
+        if (I->isDebugInstr() || I->isCFIInstruction())
+          continue;
+        if (I->getOpcode() == X86::RET && !FoundReturn) {
+          FoundReturn = true;
+          continue;
+        }
+        if (I->getOpcode() != X86::RET)
+          report_fatal_error(
+              "IA16 interrupt service epilogue may not alter outputs after "
+              "commit");
+      }
+      if (!FoundReturn)
+        report_fatal_error(
+            "IA16 interrupt service epilogue is missing its near return");
+    }
+
+    auto AddAddress = [](MachineInstrBuilder &MIB,
+                         const FrameAddress &Address) {
+      MIB.addReg(Address.Base)
+          .addImm(Address.Scale)
+          .addReg(Address.Index)
+          .addImm(Address.Displacement)
+          .addReg(Address.Segment);
+    };
+    auto AddVolatileMemory = [&](MachineInstrBuilder &MIB,
+                                 MachineMemOperand::Flags Flags,
+                                 unsigned Size) {
+      MIB.addMemOperand(MF.getMachineMemOperand(
+          MachinePointerInfo(), Flags | MachineMemOperand::MOVolatile, Size,
+          Align(1)));
+    };
+    auto LoadFrame = [&](unsigned Slot, Register Dst, unsigned Size) {
+      MachineInstrBuilder Load = BuildMI(
+          MBB, MBBI, DL,
+          TII->get(Size == 4 ? X86::MOV32rm : X86::MOV16rm), Dst);
+      AddAddress(Load, FrameSlots[Slot]);
+      AddVolatileMemory(Load, MachineMemOperand::MOLoad, Size);
+    };
+    auto StoreFrame = [&](unsigned Slot, Register Src, unsigned Size) {
+      MachineInstrBuilder Store =
+          BuildMI(MBB, MBBI, DL,
+                  TII->get(Size == 4 ? X86::MOV32mr : X86::MOV16mr));
+      AddAddress(Store, FrameSlots[Slot]);
+      Store.addReg(Src);
+      AddVolatileMemory(Store, MachineMemOperand::MOStore, Size);
+    };
+    auto AddRegisterAddress = [](MachineInstrBuilder &MIB, Register Base,
+                                 int64_t Offset, Register Segment) {
+      MIB.addReg(Base)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(Offset)
+          .addReg(Segment);
+    };
+    auto LoadWord = [&](Register Base, int64_t Offset, Register Segment,
+                        Register Dst) {
+      MachineInstrBuilder Load =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst);
+      AddRegisterAddress(Load, Base, Offset, Segment);
+      AddVolatileMemory(Load, MachineMemOperand::MOLoad, 2);
+    };
+    auto StoreWord = [&](Register Base, int64_t Offset, Register Segment,
+                         Register Src) {
+      MachineInstrBuilder Store =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr));
+      AddRegisterAddress(Store, Base, Offset, Segment);
+      Store.addReg(Src);
+      AddVolatileMemory(Store, MachineMemOperand::MOStore, 2);
+    };
+    auto LoadDWord = [&](Register Base, int64_t Offset, Register Segment,
+                         Register Dst) {
+      MachineInstrBuilder Load =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst);
+      AddRegisterAddress(Load, Base, Offset, Segment);
+      AddVolatileMemory(Load, MachineMemOperand::MOLoad, 4);
+    };
+    auto StoreDWord = [&](Register Base, int64_t Offset, Register Segment,
+                          Register Src) {
+      MachineInstrBuilder Store =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr));
+      AddRegisterAddress(Store, Base, Offset, Segment);
+      Store.addReg(Src);
+      AddVolatileMemory(Store, MachineMemOperand::MOStore, 4);
+    };
+
+    const Register FullRegs[] = {X86::EAX, X86::EBX, X86::ECX, X86::EDX,
+                                 X86::ESI, X86::EDI, X86::EBP};
+    if (IsEntry) {
+      // Capture every architectural value before borrowing even one register
+      // for argument decoding or SS-relative address calculation.
+      for (unsigned I = 0; I != NumFrameSlots; ++I)
+        StoreFrame(I, FullRegs[I], 4);
+
+      // The IA16 near-call arguments are three 16-bit SS offsets at BP+4,
+      // BP+6, and BP+8.  The pointer registers can now be reused because all
+      // incoming full-width values have already been saved.
+      LoadWord(X86::BP, 4, X86::SS, X86::DI); // saved-register image
+      LoadWord(X86::BP, 6, X86::SS, X86::SI); // hardware frame
+      LoadWord(X86::BP, 8, X86::SS, X86::BX); // full-width state
+
+      for (auto [Offset, SrcOffset] :
+           {std::pair<int64_t, int64_t>{0, 0}, {2, 2}, {20, 12}, {22, 14},
+            {24, 16}}) {
+        LoadWord(X86::DI, SrcOffset, X86::SS, X86::AX);
+        StoreWord(X86::BX, Offset, X86::SS, X86::AX);
+      }
+      for (auto [Slot, StateOffset, SavedOffset] :
+           {std::tuple<unsigned, int64_t, int64_t>{0, 4, 4}, {1, 16, 10},
+            {2, 8, 6}, {3, 12, 8}}) {
+        LoadFrame(Slot, X86::EAX, 4);
+        StoreDWord(X86::BX, StateOffset, X86::SS, X86::EAX);
+        LoadWord(X86::DI, SavedOffset, X86::SS, X86::AX);
+        StoreWord(X86::BX, StateOffset, X86::SS, X86::AX);
+      }
+      LoadWord(X86::SI, 4, X86::SS, X86::AX); // hardware FLAGS
+      StoreWord(X86::BX, 26, X86::SS, X86::AX);
+    } else {
+      // Commit the editable 16-bit image and FLAGS before installing the four
+      // full-width output registers.  The state layout is asserted by Sema;
+      // these offsets are therefore a stable compiler ABI.
+      LoadWord(X86::BP, 4, X86::SS, X86::DI); // saved-register image
+      LoadWord(X86::BP, 6, X86::SS, X86::SI); // hardware frame
+      LoadWord(X86::BP, 8, X86::SS, X86::BX); // full-width state
+      for (auto [SavedOffset, StateOffset] :
+           {std::pair<int64_t, int64_t>{0, 0}, {2, 2}, {12, 20}, {14, 22},
+            {16, 24}, {4, 4}, {6, 8}, {8, 12}, {10, 16}}) {
+        LoadWord(X86::BX, StateOffset, X86::SS, X86::AX);
+        StoreWord(X86::DI, SavedOffset, X86::SS, X86::AX);
+      }
+      LoadWord(X86::BX, 26, X86::SS, X86::AX);
+      StoreWord(X86::SI, 4, X86::SS, X86::AX);
+
+      // The ordinary IA16 epilogue follows with only stack teardown and
+      // 16-bit callee-save pops.  This pseudo is placed after the SI/DI pops
+      // and immediately before POP BP so these full restores survive RETW.
+      LoadDWord(X86::BX, 4, X86::SS, X86::EAX);
+      LoadDWord(X86::BX, 8, X86::SS, X86::ECX);
+      LoadDWord(X86::BX, 12, X86::SS, X86::EDX);
+      // BX is the base for these SS-relative loads, so install its full-width
+      // output only after every value using the state pointer has been read.
+      LoadDWord(X86::BX, 16, X86::SS, X86::EBX);
+      LoadFrame(4, X86::ESI, 4);
+      LoadFrame(5, X86::EDI, 4);
+      LoadFrame(6, X86::EBP, 4);
+    }
+
     MBB.erase(MBBI);
     return true;
   }

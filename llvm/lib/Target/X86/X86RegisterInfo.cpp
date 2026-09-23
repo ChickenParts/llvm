@@ -379,6 +379,10 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
     if (IsIA16)
       return CSR_16_AllRegs_SaveList;
     return CSR_NoRegs_SaveList;
+  case CallingConv::X86_IA16_InterruptService32:
+    if (IsIA16)
+      return CSR_16_InterruptService32_SaveList;
+    return CSR_NoRegs_SaveList;
   case CallingConv::X86_INTR:
     if (IsIA16)
       return CSR_16_AllRegs_SaveList;
@@ -532,6 +536,8 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
     return CSR_64_RegMask;
   case CallingConv::X86_IA16_FarCallback:
     return CSR_16_FarCallback_RegMask;
+  case CallingConv::X86_IA16_InterruptService32:
+    return IsIA16 ? CSR_16_InterruptService32_RegMask : CSR_NoRegs_RegMask;
   case CallingConv::X86_INTR:
     if (IsIA16)
       return CSR_16_AllRegs_RegMask;

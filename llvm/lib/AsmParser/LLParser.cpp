@@ -2374,6 +2374,7 @@ void LLParser::parseOptionalDLLStorageClass(unsigned &Res) {
 ///   ::= 'swifttailcc'
 ///   ::= 'x86_intrcc'
 ///   ::= 'x86_ia16_far_callbackcc'
+///   ::= 'x86_ia16_intr_service32cc'
 ///   ::= 'hhvmcc'
 ///   ::= 'hhvm_ccc'
 ///   ::= 'cxx_fast_tlscc'
@@ -2445,6 +2446,9 @@ bool LLParser::parseOptionalCallingConv(unsigned &CC) {
   case lltok::kw_x86_watcallcc:  CC = CallingConv::X86_WatCall; break;
   case lltok::kw_x86_ia16_far_callbackcc:
     CC = CallingConv::X86_IA16_FarCallback;
+    break;
+  case lltok::kw_x86_ia16_intr_service32cc:
+    CC = CallingConv::X86_IA16_InterruptService32;
     break;
   case lltok::kw_hhvmcc:
     CC = CallingConv::DUMMY_HHVM;

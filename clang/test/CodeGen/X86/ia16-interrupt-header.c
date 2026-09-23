@@ -6,6 +6,7 @@
 #include <ia16intrin.h>
 static_assert(sizeof(ia16_interrupt_frame_t) == 6);
 static_assert(sizeof(ia16_saved_registers_t) == 18);
+static_assert(sizeof(ia16_interrupt_registers32_t) == 28);
 static_assert(sizeof(ia16_interrupt_frame_ptr_t) == 2);
 static_assert(sizeof(ia16_saved_registers_ptr_t) == 2);
 static_assert(sizeof(ia16_regs_t) == 20);

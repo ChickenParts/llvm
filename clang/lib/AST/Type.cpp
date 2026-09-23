@@ -3845,6 +3845,8 @@ StringRef FunctionType::getNameForCallConv(CallingConv CC) {
     return "watcall";
   case CC_IA16FarCallback:
     return "ia16_far_callback";
+  case CC_IA16InterruptService32:
+    return "ia16_interrupt_service32";
   case CC_X86VectorCall:
     return "vectorcall";
   case CC_Win64:

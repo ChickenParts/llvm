@@ -1162,6 +1162,10 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
       // ia16_far+ia16_saveregs callback type. Its source spelling is carried
       // by the ia16_far attributed type instead.
       break;
+    case CC_IA16InterruptService32:
+      // The source spelling is the ia16_interrupt_service32 declaration
+      // attribute; Sema uses this internal convention to type direct calls.
+      break;
     case CC_AAPCS:
       OS << " __attribute__((pcs(\"aapcs\")))";
       break;

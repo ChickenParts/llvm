@@ -1,0 +1,107 @@
+// REQUIRES: x86-registered-target
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S %s -o - | FileCheck %s --check-prefix=CHECK
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S %s -o - | FileCheck %s --check-prefix=CHECK
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
+#include <ia16intrin.h>
+
+static_assert(sizeof(ia16_interrupt_registers32_t) == 28);
+
+[[clang::ia16_interrupt_service32]]
+__attribute__((target("arch=i386,no-x87")))
+static void e820_service(ia16_saved_registers_ptr_t saved,
+                         ia16_interrupt_frame_ptr_t frame,
+                         ia16_interrupt_registers32_ptr_t state) {
+  volatile __ia16_u32 pressure[6];
+  pressure[0] = state->eax;
+  pressure[1] = state->ebx;
+  pressure[2] = state->ecx;
+  pressure[3] = state->edx;
+  pressure[4] = state->eax ^ state->ebx;
+  pressure[5] = state->ecx ^ state->edx;
+
+  if (state->eax == 0xe820UL && state->edx == 0x534d4150UL) {
+    state->eax = 0x10203040UL;
+    state->ebx = 0x11223344UL;
+    state->ecx = 0x55667788UL;
+    state->edx = 0x99aabbccUL;
+    ia16_intrchain32(0xf0001234UL, state);
+  }
+
+  state->eax ^= pressure[0];
+  state->ebx ^= pressure[1];
+  state->ecx ^= pressure[2];
+  state->edx ^= pressure[3];
+  frame->flags ^= (unsigned short)(pressure[4] ^ pressure[5]);
+  (void)saved;
+}
+
+[[gnu::interrupt]] void int15_handler(ia16_interrupt_frame_ptr_t frame) {
+  ia16_saved_registers_ptr_t saved = ia16_interrupt_registers();
+  if (saved->ax == 0xe820) {
+    ia16_interrupt_registers32_t state;
+    e820_service(saved, frame,
+                 (ia16_interrupt_registers32_ptr_t)&state);
+  } else if ((saved->ax & 0xff00) == 0x8800) {
+    saved->ax = 0x0040;
+  } else if ((saved->ax & 0xff00) == 0xe800) {
+    saved->ax = 0x0000;
+  } else {
+    __ia16_regs legacy = {saved->ax, saved->bx, saved->cx, saved->dx,
+                          saved->si, saved->di, saved->bp, saved->ds,
+                          saved->es, frame->flags};
+    ia16_intrchain(0xf0004321UL, &legacy);
+    saved->ax = legacy.ax;
+    frame->flags = legacy.flags;
+  }
+}
+
+// The dispatcher and its interrupt epilogue are built for 8086, while the
+// out-of-line helper owns a separate 386 service ABI.
+// CHECK-LABEL: int15_handler:
+// CHECK-NOT: movl
+// CHECK-NOT: pushl
+// CHECK: {{(cmpw|subw)}}
+// CHECK: callw e820_service
+// CHECK-NOT: movl
+// CHECK-NOT: pushl
+// CHECK: lretw
+// CHECK-NOT: movl
+// CHECK-NOT: pushl
+// CHECK: iretw
+
+// Entry lowering captures the full four register values before helper body
+// code. State and frame accesses explicitly use SS even though DS can differ.
+// CHECK-LABEL: e820_service:
+// CHECK-NOT: movl
+// CHECK: movl %eax, %ss:
+// CHECK: movl %ebx, %ss:
+// CHECK: movl %ecx, %ss:
+// CHECK: movl %edx, %ss:
+// CHECK: movl %esi, %ss:
+// CHECK: movl %edi, %ss:
+// CHECK: movl %ebp, %ss:
+// CHECK: movw %ss:4(%bp), %di
+// CHECK: movw %ss:6(%bp), %si
+// CHECK: movw %ss:8(%bp), %bx
+// CHECK: movl %ss:
+// CHECK: callw
+// CHECK: lretw
+// CHECK: pushl %eax
+// CHECK: popl %eax
+// CHECK: movw %ss:26(%bx), %ax
+// CHECK: movw %ax, %ss:4(%si)
+// CHECK: movl %ss:{{.*}}(%bx), %eax
+// CHECK-NEXT: movl %ss:{{.*}}(%bx), %ecx
+// CHECK-NEXT: movl %ss:{{.*}}(%bx), %edx
+// CHECK-NEXT: movl %ss:{{.*}}(%bx), %ebx
+// CHECK-NEXT: movl %ss:{{.*}}(%bp), %esi
+// CHECK-NEXT: movl %ss:{{.*}}(%bp), %edi
+// CHECK-NEXT: movl %ss:{{.*}}(%bp), %ebp
+// CHECK-NEXT: popw %bp
+// CHECK-NEXT: retw
+
+// Interprocedural optimization must retain all three fixed stack arguments;
+// the entry pseudo reads them even if the C body does not use them all.
+// IR-LABEL: define internal x86_ia16_intr_service32cc void @e820_service
+// IR-SAME: ptr addrspace(2)
+// IR: attributes #[[SERVICE_ATTR:[0-9]+]] = { noipa noinline

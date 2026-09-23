@@ -449,6 +449,24 @@ def err_anyx86_interrupt_attribute : Error<
   "a pointer as the first parameter|a %2 type as the second parameter}1">;
 def err_ia16_interrupt_context : Error<
   "saved interrupt registers are only available in an IA16 interrupt handler">;
+def err_ia16_interrupt_registers32_cpu : Error<
+  "IA16 interrupt service helper requires a function target of 80386 or later">;
+def err_ia16_interrupt_registers32_x87 : Error<
+  "IA16 interrupt service helper requires an explicit no-x87 target feature">;
+def err_ia16_interrupt_registers32_model : Error<
+  "IA16 interrupt service helper requires the tiny or small memory model">;
+def err_ia16_interrupt_registers32_signature : Error<
+  "IA16 interrupt service helper requires a full-width-state pointer, saved-register pointer, and interrupt-frame pointer">;
+def err_ia16_interrupt_registers32_return : Error<
+  "IA16 interrupt service helper must return void">;
+def err_ia16_interrupt_registers32_function : Error<
+  "IA16 interrupt service helper does not support naked, dynamic-stack, returns-twice, variadic, or inlined functions">;
+def err_ia16_interrupt_registers32_called : Error<
+  "IA16 interrupt service helper may only be called directly from an IA16 interrupt handler">;
+def err_ia16_interrupt_registers32_dispatch_cpu : Error<
+  "IA16 interrupt service helper must be dispatched by an 8086-targeted interrupt handler">;
+def err_ia16_intrchain32_context : Error<
+  "full-width IA16 vector chaining requires an IA16 interrupt service helper">;
 def err_ia16_saveregs_requires_far : Error<
   "ia16_saveregs requires ia16_far on an IA16 function">;
 def err_ia16_loadds_requires_handler : Error<

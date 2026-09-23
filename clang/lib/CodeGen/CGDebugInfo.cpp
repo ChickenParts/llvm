@@ -2199,6 +2199,9 @@ static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
   case CC_IA16FarCallback:
     // The foreign-entry callback convention has no DWARF standard code.
     return 0;
+  case CC_IA16InterruptService32:
+    // This compiler-managed service boundary has no DWARF standard code.
+    return 0;
   case CC_Win64:
     return llvm::dwarf::DW_CC_LLVM_Win64;
   case CC_X86_64SysV:

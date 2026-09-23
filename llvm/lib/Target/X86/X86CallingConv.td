@@ -524,6 +524,7 @@ def RetCC_X86 : CallingConv<[
   CCIfSubtarget<"is64Bit()", CCDelegateTo<RetCC_X86_64>>,
   // All IA-16 CCs return in AX / DX:AX.
   CCIfCC<"CallingConv::X86_IA16_FarCallback", CCDelegateTo<RetCC_IA16>>,
+  CCIfCC<"CallingConv::X86_IA16_InterruptService32", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<RetCC_IA16>>,
@@ -1177,6 +1178,7 @@ def CC_X86 : CallingConv<[
   // IA16 far callbacks have no source-callable arguments, but retain the
   // ordinary IA16 slot rules in the IR type for malformed-IR diagnostics.
   CCIfCC<"CallingConv::X86_IA16_FarCallback", CCDelegateTo<CC_IA16>>,
+  CCIfCC<"CallingConv::X86_IA16_InterruptService32", CCDelegateTo<CC_IA16>>,
   CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<CC_IA16_Pascal>>,
   CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<CC_IA16_StdCall>>,
   CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<CC_IA16_WatCall>>,
@@ -1208,6 +1210,11 @@ def CSR_16_AllRegs : CalleeSavedRegs<(add AX, CX, DX, BX, BP, SI, DI)>;
 // call-preserved mask therefore deliberately preserves no registers; the
 // body save list is selected separately by X86RegisterInfo.
 def CSR_16_FarCallback : CalleeSavedRegs<(add)>;
+
+// The full-width interrupt-service helper has AX/BX/CX/DX as deliberate
+// outputs. Its custom frame lowering separately preserves the upper halves
+// of ESI/EDI/EBP while retaining the ordinary 16-bit SI/DI/BP save slots.
+def CSR_16_InterruptService32 : CalleeSavedRegs<(add SI, DI, BP)>;
 
 def CSR_32 : CalleeSavedRegs<(add ESI, EDI, EBX, EBP)>;
 def CSR_64 : CalleeSavedRegs<(add RBX, R12, R13, R14, R15, RBP)>;

@@ -686,6 +686,7 @@ lltok::Kind LLLexer::LexIdentifier() {
   KEYWORD(x86_stdcall16cc);
   KEYWORD(x86_watcallcc);
   KEYWORD(x86_ia16_far_callbackcc);
+  KEYWORD(x86_ia16_intr_service32cc);
   KEYWORD(hhvmcc);
   KEYWORD(hhvm_ccc);
   KEYWORD(cxx_fast_tlscc);

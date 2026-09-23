@@ -4099,7 +4099,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
         First->getType().getCanonicalType()->castAs<FunctionType>();
     FunctionType::ExtInfo FI = FT->getExtInfo();
     bool NewCCExplicit = getCallingConvAttributedType(New->getType()) ||
-                         NewTypeInfo.getCC() == CC_IA16FarCallback;
+                         NewTypeInfo.getCC() == CC_IA16FarCallback ||
+                         NewTypeInfo.getCC() == CC_IA16InterruptService32;
     if (!NewCCExplicit) {
       // Inherit the CC from the previous declaration if it was specified
       // there but not here.
@@ -4120,7 +4121,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
     } else {
       // Calling conventions aren't compatible, so complain.
       bool FirstCCExplicit = getCallingConvAttributedType(First->getType()) ||
-                             FI.getCC() == CC_IA16FarCallback;
+                             FI.getCC() == CC_IA16FarCallback ||
+                             FI.getCC() == CC_IA16InterruptService32;
       Diag(New->getLocation(), diag::err_cconv_change)
         << FunctionType::getNameForCallConv(NewTypeInfo.getCC())
         << !FirstCCExplicit

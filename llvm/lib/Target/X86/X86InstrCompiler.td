@@ -1433,6 +1433,25 @@ def IA16_PRIVATE_INTR_TAILCHAIN : PseudoI<(outs), (ins GR16:$offset,
     Requires<[IsIA16Target]>;
 }
 
+// A 386+ real-mode service helper is still entered and returned with near
+// 16-bit calls. Its entry/exit pseudos bridge the helper's full-width GPR
+// context to the ordinary IA16 interrupt save image. They expand after
+// register allocation around the body and own every context read/write.
+let isPseudo = 1, isCodeGenOnly = 1, isBarrier = 1, hasSideEffects = 1,
+    mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [EAX, EBX, ECX, EDX, SI, DI],
+    Uses = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, BP, ESP, SS] in {
+def IA16_INTR_SERVICE32_ENTRY : PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target, Has386]>;
+}
+
+let isPseudo = 1, isCodeGenOnly = 1, isBarrier = 1, hasSideEffects = 1,
+    mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP], Uses = [BP, ESP, SS] in {
+def IA16_INTR_SERVICE32_EXIT : PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target, Has386]>;
+}
+
 // In 16-bit mode with 386+, use MOVZX16rr8/rm8 for zero-extending i8 to i16
 // instead of MOVZX32rr8 which produces a 32-bit instruction.
 def : Pat<(i16 (zext GR8:$src)),

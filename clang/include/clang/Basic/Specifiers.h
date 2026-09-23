@@ -324,6 +324,9 @@ namespace clang {
     // ia16_far+ia16_saveregs function type so ordinary C calls cannot be
     // formed from the callback's type.
     CC_IA16FarCallback,
+    // IA-16 386+ interrupt service helper ABI. It is a near C call from an
+    // interrupt handler, with a compiler-owned full-register entry/exit.
+    CC_IA16InterruptService32,
   };
 
   /// Checks whether the given calling convention supports variadic
@@ -337,6 +340,7 @@ namespace clang {
     case CC_X86Pascal:
     case CC_X86WatCall:
     case CC_IA16FarCallback:
+    case CC_IA16InterruptService32:
     case CC_X86VectorCall:
     case CC_DeviceKernel:
     case CC_Swift:

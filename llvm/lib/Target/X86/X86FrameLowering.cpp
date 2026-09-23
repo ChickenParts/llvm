@@ -32,6 +32,7 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -40,6 +41,7 @@
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetOptions.h"
+#include "llvm/TargetParser/X86TargetParser.h"
 #include "llvm/TargetParser/X86IA16CPU.h"
 #include <cstdlib>
 
@@ -144,6 +146,101 @@ static void validateIA16PrivateStackInterrupt(const MachineFunction &MF) {
   }
 }
 
+// Keep the 386+ interrupt-service contract fail-closed in the backend. The
+// helper is a near IA16 call with an i386 instruction set; its ordinary frame
+// setup must remain 16-bit so no incoming high GPR half is changed before the
+// entry pseudo captures it. Dynamic stacks, probes, alignment, and unwinding
+// invalidate the fixed BP-relative bridge and are rejected.
+static void validateIA16InterruptService32(const MachineFunction &MF) {
+  const Function &Fn = MF.getFunction();
+  if (!isIA16InterruptService32(Fn)) {
+    if (Fn.getCallingConv() == CallingConv::X86_IA16_InterruptService32)
+      report_fatal_error(
+          "IA16 interrupt service calling convention requires its marker");
+    return;
+  }
+
+  if (Fn.getCallingConv() != CallingConv::X86_IA16_InterruptService32)
+    report_fatal_error(
+        "IA16 interrupt service marker requires its calling convention");
+  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
+  if (!STI.isIA16())
+    report_fatal_error("IA16 interrupt service helper requires an IA16 target");
+  if (X86::parseArchX86(X86::canonicalizeIA16CPUName(STI.getCPU())) <
+      X86::CK_i386)
+    report_fatal_error(
+        "IA16 interrupt service helper requires an 80386-or-later target");
+  if (STI.hasFeature(X86::FeatureX87))
+    report_fatal_error(
+        "IA16 interrupt service helper does not support x87 state");
+
+  StringRef ABI = MF.getTarget().getTargetABIName(*Fn.getParent());
+  if (!ABI.empty() && ABI != "tiny" && ABI != "small")
+    report_fatal_error(
+        "IA16 interrupt service helper requires the tiny or small memory model");
+
+  if (Fn.arg_size() != 3)
+    report_fatal_error(
+        "IA16 interrupt service helper requires exactly three arguments");
+  if (!Fn.getReturnType()->isVoidTy())
+    report_fatal_error("IA16 interrupt service helper must return void");
+  if (Fn.isVarArg())
+    report_fatal_error("IA16 interrupt service helper may not be variadic");
+  for (const Argument &Arg : Fn.args()) {
+    const auto *PT = dyn_cast<PointerType>(Arg.getType());
+    if (!PT || PT->getAddressSpace() != 2)
+      report_fatal_error(
+          "IA16 interrupt service helper requires SS-qualified pointers");
+  }
+
+  // The fixed entry bridge decodes three argument slots even when the C body
+  // does not use all of them. Do not let IPO rewrite that compiler ABI.
+  if (!Fn.hasFnAttribute(Attribute::NoIPA))
+    report_fatal_error(
+        "IA16 interrupt service helper requires the noipa attribute");
+
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (MFI.hasVarSizedObjects() || MFI.hasOpaqueSPAdjustment() ||
+      STI.getRegisterInfo()->hasStackRealignment(MF) || MF.shouldSplitStack() ||
+      MF.hasEHFunclets() || MF.callsUnwindInit() || MF.callsEHReturn() ||
+      Fn.hasPersonalityFn() || Fn.needsUnwindTableEntry() ||
+      MF.needsFrameMoves() || Fn.hasFnAttribute(Attribute::ReturnsTwice) ||
+      Fn.hasFnAttribute(Attribute::NoReturn) ||
+      !Fn.hasFnAttribute(Attribute::NoInline) ||
+      Fn.hasFnAttribute(Attribute::Naked) ||
+      Fn.hasFnAttribute(Attribute::StackProtect) ||
+      Fn.hasFnAttribute(Attribute::StackProtectStrong) ||
+      Fn.hasFnAttribute(Attribute::StackProtectReq) ||
+      Fn.hasFnAttribute("zero-call-used-regs") ||
+      STI.getTargetLowering()->hasStackProbeSymbol(MF))
+    report_fatal_error(
+        "IA16 interrupt service helper has an unsupported stack or unwind feature");
+
+  for (const BasicBlock &BB : Fn)
+    for (const Instruction &I : BB)
+      if (const auto *CB = dyn_cast<CallBase>(&I)) {
+        const bool IsServiceChain =
+            CB->hasFnAttr("ia16-interrupt-service32-chain");
+        const bool IsInlineAsm = isa<InlineAsm>(
+            CB->getCalledOperand()->stripPointerCasts());
+        if (IsInlineAsm != IsServiceChain)
+          report_fatal_error(
+              "IA16 interrupt service helper permits only compiler-managed "
+              "saved-vector inline assembly");
+        if (CB->hasFnAttr(Attribute::ReturnsTwice))
+          report_fatal_error(
+              "IA16 interrupt service helper does not support returns-twice calls");
+        const Function *Callee = CB->getCalledFunction();
+        if (Callee && (Callee->getName().starts_with("llvm.coro.") ||
+                       Callee->getName() == "llvm.eh.sjlj.setjmp" ||
+                       Callee->getName() == "llvm.eh.sjlj.longjmp" ||
+                       Callee->getName() == "llvm.setjmp" ||
+                       Callee->getName() == "llvm.longjmp"))
+          report_fatal_error(
+              "IA16 interrupt service helper does not support setjmp or coroutines");
+      }
+}
+
 bool llvm::requireWinX64UnwindV3(const MachineFunction &MF) {
   const Function &Fn = MF.getFunction();
 
@@ -236,6 +333,8 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   // introduce a frame pointer after assignCalleeSavedSpillSlots has already
   // decided whether to reserve the BP save slot.
   if (IsIA16) {
+    if (isIA16InterruptService32(MF.getFunction()))
+      return true;
     // A raw entry establishes its compiler-owned parameter frame only after
     // the incoming register snapshot has been saved. Keep BP fixed so the
     // ordinary by-value aggregate lowering can address that frame.
@@ -1807,6 +1906,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   assert(&STI == &MF.getSubtarget<X86Subtarget>() &&
          "MF used frame lowering for wrong subtarget");
   validateIA16PrivateStackInterrupt(MF);
+  validateIA16InterruptService32(MF);
   MachineBasicBlock::iterator MBBI = MBB.begin();
   MachineFrameInfo &MFI = MF.getFrameInfo();
   const Function &Fn = MF.getFunction();
@@ -2929,6 +3029,36 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     }
   }
 
+  if (IsIA16 && isIA16InterruptService32(Fn)) {
+    // These are incoming architectural values, not C arguments. The special
+    // calling convention's register mask makes the four outputs caller-clobbered;
+    // the entry pseudo captures the full inputs before the first body spill or
+    // address calculation. The ordinary prologue above is restricted to 16-bit
+    // BP/SP and callee-save operations by validateIA16InterruptService32.
+    for (Register Reg : {X86::EAX, X86::EBX, X86::ECX, X86::EDX,
+                         X86::ESI, X86::EDI, X86::EBP})
+      MBB.addLiveIn(Reg);
+    MachineInstrBuilder Entry = BuildMI(
+        MBB, MBBI, DL, TII.get(X86::IA16_INTR_SERVICE32_ENTRY));
+    ArrayRef<int> SaveFIs = X86FI->getIA16Service32FrameIndices();
+    if (SaveFIs.size() != 7)
+      report_fatal_error(
+          "IA16 interrupt service helper is missing its entry frame slots");
+    for (int FI : SaveFIs) {
+      Register Base;
+      auto FrameRef = getFrameIndexReference(MF, FI, Base);
+      if (Base != X86::BP || FrameRef.getScalable())
+        report_fatal_error(
+            "IA16 interrupt service entry slots must be BP-relative");
+      Entry.addReg(Base)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(FrameRef.getFixed())
+          .addReg(X86::SS);
+    }
+    Entry->setFlag(MachineInstr::FrameSetup);
+  }
+
   // At this point we know if the function has WinCFI or not.
   MF.setHasWinCFI(HasWinCFI);
 }
@@ -3021,6 +3151,7 @@ static bool isTailCallOpcode(unsigned Opc) {
 void X86FrameLowering::emitEpilogue(MachineFunction &MF,
                                     MachineBasicBlock &MBB) const {
   validateIA16PrivateStackInterrupt(MF);
+  validateIA16InterruptService32(MF);
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
   MachineBasicBlock::iterator Terminator = MBB.getFirstTerminator();
@@ -3028,6 +3159,13 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
+
+  const bool IsIA16Service32 =
+      STI.isIA16() && isIA16InterruptService32(MF.getFunction());
+  if (IsIA16Service32 &&
+      (Terminator == MBB.end() || Terminator->getOpcode() != X86::RET))
+    report_fatal_error(
+        "IA16 interrupt service helper requires a near return block");
 
   // The private interrupt epilogue must remain one opaque transition until
   // the late pseudo expansion.  In particular, do not let the generic frame
@@ -3398,6 +3536,42 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
   if (NeedsWin64CFI && MF.hasWinCFI())
     BuildMI(MBB, Terminator, DL, TII.get(X86::SEH_EndEpilogue));
+
+  if (IsIA16Service32) {
+    // Install full-width outputs after the generated stack adjustment and
+    // SI/DI callee-save pops, immediately before POP BP.  The latter restores
+    // only BP's low word from the caller while leaving the captured upper
+    // EBP half intact; RETW is then the only remaining machine operation.
+    auto PopBP = llvm::find_if(MBB, [](const MachineInstr &MI) {
+      return MI.getFlag(MachineInstr::FrameDestroy) &&
+             MI.getOpcode() == X86::POP16r && MI.getNumOperands() > 0 &&
+             MI.getOperand(0).isReg() &&
+             MI.getOperand(0).getReg() == X86::BP;
+    });
+    if (PopBP == MBB.end())
+      report_fatal_error(
+          "IA16 interrupt service helper epilogue is missing POP BP");
+
+    MachineInstrBuilder Exit = BuildMI(
+        MBB, PopBP, PopBP->getDebugLoc(), TII.get(X86::IA16_INTR_SERVICE32_EXIT));
+    ArrayRef<int> SaveFIs = X86FI->getIA16Service32FrameIndices();
+    if (SaveFIs.size() != 7)
+      report_fatal_error(
+          "IA16 interrupt service helper is missing its exit frame slots");
+    for (int FI : SaveFIs) {
+      Register Base;
+      auto FrameRef = getFrameIndexReference(MF, FI, Base);
+      if (Base != X86::BP || FrameRef.getScalable())
+        report_fatal_error(
+            "IA16 interrupt service exit slots must be BP-relative");
+      Exit.addReg(Base)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(FrameRef.getFixed())
+          .addReg(X86::SS);
+    }
+    Exit->setFlag(MachineInstr::FrameDestroy);
+  }
 }
 
 StackOffset X86FrameLowering::getFrameIndexReference(const MachineFunction &MF,
@@ -4773,6 +4947,8 @@ bool X86FrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
 }
 
 bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
+  if (STI.isIA16() && isIA16InterruptService32(MF.getFunction()))
+    return false;
   // A private interrupt must install its resident SS:SP pair before any body
   // instruction and must copy the frame back from one fixed BP layout.  Keep
   // the complete prologue/epilogue at the function entry and return blocks;
@@ -5045,6 +5221,19 @@ void X86FrameLowering::processFunctionBeforeFrameFinalized(
   MF.setHasWinCFI(false);
 
   MachineFrameInfo &MFI = MF.getFrameInfo();
+  validateIA16InterruptService32(MF);
+  if (isIA16InterruptService32(MF.getFunction())) {
+    X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
+    if (X86FI->getIA16Service32FrameIndices().empty()) {
+      SmallVector<int, 7> SaveFIs;
+      for (unsigned I = 0; I != 7; ++I)
+        SaveFIs.push_back(MFI.CreateStackObject(4, Align(2), false));
+      X86FI->setIA16Service32FrameIndices(SaveFIs);
+    } else if (X86FI->getIA16Service32FrameIndices().size() != 7) {
+      report_fatal_error(
+          "IA16 interrupt service has malformed entry frame slots");
+    }
+  }
   // If the frame is big enough that we might need to scavenge a register to
   // handle huge offsets, reserve a stack slot for that now.
   if (!isInt<32>(MFI.estimateStackSize(MF))) {

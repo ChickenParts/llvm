@@ -2189,8 +2189,14 @@ static void DiagnoseCallingConvCast(Sema &Self, const ExprResult &SrcExpr,
   // explicit cast to or from an ordinary C function pointer cannot turn it
   // into a compiler-callable function type, so reject both directions even
   // when the source is a pointer variable rather than a named declaration.
-  if (SrcCC == CC_IA16FarCallback || DstCC == CC_IA16FarCallback) {
-    Self.Diag(OpRange.getBegin(), diag::err_ia16_far_callback_called);
+  if (SrcCC == CC_IA16FarCallback || DstCC == CC_IA16FarCallback ||
+      SrcCC == CC_IA16InterruptService32 ||
+      DstCC == CC_IA16InterruptService32) {
+    Self.Diag(OpRange.getBegin(),
+              SrcCC == CC_IA16InterruptService32 ||
+                      DstCC == CC_IA16InterruptService32
+                  ? diag::err_ia16_interrupt_registers32_called
+                  : diag::err_ia16_far_callback_called);
     return;
   }
 
