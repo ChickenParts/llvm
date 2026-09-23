@@ -13,7 +13,7 @@ the first Watcom compatibility slice and upstream LLVM main
 `0bd330675f9eb08126e467505a0800f167084473`. Clang, LLVM tools and LLD build with
 assertions enabled. VAX adaptations cover the upstream StringSwitch and
 target-machine constructor API changes. The focused CodeGen, MC and LLD suite
-has 37 tests, all passing with no skips.
+has 38 tests, all passing with no skips.
 
 The bounded integer subset now covers scalar loads/stores, signed and unsigned
 byte/word extension, arithmetic, AND and shifts, all ten integer comparisons,
@@ -38,6 +38,11 @@ Clang's bare-metal ELF driver now recognizes VAX unknown-OS triples and selects
 the `elf32vax` LLD emulation; its driver and LLD emulation tests check that route
 and the resulting `EM_VAX` executable.
 
+Absolute `R_VAX_32` relocations write the low 32 bits, matching GNU ld for low,
+sign-boundary, high and wrapping symbol values. Tests compare five fixed-address
+links and confirm that absolute `R_VAX_8` and `R_VAX_16` relocations still reject
+values outside their signed-or-unsigned field ranges.
+
 The consumer MC slice now assembles `.word`, register autoincrement, `clrb`,
 `sobgtr`, immediate-to-SP and immediate-to-memory `movl`, memory `clrl`, absolute
 `tstl`, and deferred `callg` forms. It checks local PC8/PC16 boundaries and
@@ -53,7 +58,7 @@ The 13-form GNU assembler oracle covers short and extended immediates; all 13
 match. Symbolic immediate operands retain GNU-compatible `R_VAX_32` addends,
 and symbolic `ashl` and `movw` immediates use `R_VAX_8` and `R_VAX_16`; GNU-as
 and LLVM-mc callers link to identical `.text` with GNU ld and LLD. The focused
-MC, CodeGen and VAX LLD lit tests pass 37/37; the separate Clang VAX driver test
+MC, CodeGen and VAX LLD lit tests pass 38/38; the separate Clang VAX driver test
 also passes.
 
 ## CPU execution and reproducibility
