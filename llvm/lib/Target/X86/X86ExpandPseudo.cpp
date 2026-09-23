@@ -744,6 +744,8 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     const bool IsEntry = Opcode == X86::IA16_INTR_SERVICE32_ENTRY;
     const unsigned NumFrameSlots = 7;
     const unsigned OpsPerFrameSlot = 5;
+    const MachineInstr::MIFlag BridgeFlag =
+        IsEntry ? MachineInstr::FrameSetup : MachineInstr::FrameDestroy;
     if (!STI->isIA16() || !STI->hasISA386() ||
         MBBI->getNumExplicitOperands() != NumFrameSlots * OpsPerFrameSlot)
       report_fatal_error("malformed IA16 interrupt service pseudo");
@@ -855,6 +857,8 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           TII->get(Size == 4 ? X86::MOV32rm : X86::MOV16rm), Dst);
       AddAddress(Load, FrameSlots[Slot]);
       AddVolatileMemory(Load, MachineMemOperand::MOLoad, Size);
+      if (Size == 4)
+        Load.setMIFlag(BridgeFlag);
     };
     auto StoreFrame = [&](unsigned Slot, Register Src, unsigned Size) {
       MachineInstrBuilder Store =
@@ -863,6 +867,8 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       AddAddress(Store, FrameSlots[Slot]);
       Store.addReg(Src);
       AddVolatileMemory(Store, MachineMemOperand::MOStore, Size);
+      if (Size == 4)
+        Store.setMIFlag(BridgeFlag);
     };
     auto AddRegisterAddress = [](MachineInstrBuilder &MIB, Register Base,
                                  int64_t Offset, Register Segment) {
@@ -893,6 +899,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst);
       AddRegisterAddress(Load, Base, Offset, Segment);
       AddVolatileMemory(Load, MachineMemOperand::MOLoad, 4);
+      Load.setMIFlag(BridgeFlag);
     };
     auto StoreDWord = [&](Register Base, int64_t Offset, Register Segment,
                           Register Src) {
@@ -901,6 +908,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       AddRegisterAddress(Store, Base, Offset, Segment);
       Store.addReg(Src);
       AddVolatileMemory(Store, MachineMemOperand::MOStore, 4);
+      Store.setMIFlag(BridgeFlag);
     };
 
     const Register FullRegs[] = {X86::EAX, X86::EBX, X86::ECX, X86::EDX,

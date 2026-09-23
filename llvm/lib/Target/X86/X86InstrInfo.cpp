@@ -14,6 +14,7 @@
 #include "X86.h"
 #include "X86InstrBuilder.h"
 #include "X86InstrFoldTables.h"
+#include "X86IA16CallUtils.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
 #include "X86TargetMachine.h"
@@ -4674,6 +4675,44 @@ X86InstrInfo::getAddrModeFromMemoryOp(const MachineInstr &MemI,
   return AM;
 }
 
+static bool isIA16InterruptService32BridgeMove(
+    const MachineInstr &MI, const MachineFunction &MF,
+    const X86Subtarget &ST) {
+  if (!ST.isIA16() || !ST.hasISA386() ||
+      !isIA16InterruptService32(MF.getFunction()) ||
+      MI.getFlag(MachineInstr::FrameSetup) ==
+          MI.getFlag(MachineInstr::FrameDestroy))
+    return false;
+
+  const bool IsStore = MI.getOpcode() == X86::MOV32mr;
+  if (!IsStore && MI.getOpcode() != X86::MOV32rm)
+    return false;
+  if (IsStore && !MI.getFlag(MachineInstr::FrameSetup))
+    return false;
+  if (MI.getNumExplicitOperands() != 6)
+    return false;
+
+  const unsigned BaseOp = IsStore ? 0 : 1;
+  const unsigned RegisterOp = IsStore ? 5 : 0;
+  const MachineOperand &Base = MI.getOperand(BaseOp);
+  const MachineOperand &Scale = MI.getOperand(BaseOp + 1);
+  const MachineOperand &Index = MI.getOperand(BaseOp + 2);
+  const MachineOperand &Displacement = MI.getOperand(BaseOp + 3);
+  const MachineOperand &Segment = MI.getOperand(BaseOp + 4);
+  const MachineOperand &TransferReg = MI.getOperand(RegisterOp);
+  if (!Base.isReg() || (Base.getReg() != X86::BP && Base.getReg() != X86::BX) ||
+      !Scale.isImm() || Scale.getImm() != 1 || !Index.isReg() ||
+      Index.getReg() != X86::NoRegister || !Displacement.isImm() ||
+      !Segment.isReg() || Segment.getReg() != X86::SS ||
+      !TransferReg.isReg() || !TransferReg.getReg().isPhysical())
+    return false;
+
+  Register Reg = TransferReg.getReg();
+  return Reg == X86::EAX || Reg == X86::EBX || Reg == X86::ECX ||
+         Reg == X86::EDX || Reg == X86::ESI || Reg == X86::EDI ||
+         Reg == X86::EBP;
+}
+
 bool X86InstrInfo::verifyInstruction(const MachineInstr &MI,
                                      StringRef &ErrInfo) const {
   // In native IA-16, the GR64 and GR32 register classes are not
@@ -4687,27 +4726,35 @@ bool X86InstrInfo::verifyInstruction(const MachineInstr &MI,
   const MachineFunction *MF = MI.getParent()->getParent();
   const X86Subtarget &ST = MF->getSubtarget<X86Subtarget>();
   if (ST.isIA16()) {
+    // 386+ interrupt-service entry/exit lowering uses a fixed set of physical
+    // dword MOVs to bridge architectural register halves through SS-relative
+    // frame slots. Keep GR32 unavailable to normal allocation and reject all
+    // other explicit 32-bit register operands in IA-16.
+    const bool IsServiceBridgeMove =
+        isIA16InterruptService32BridgeMove(MI, *MF, ST);
     const MachineRegisterInfo &MRI = MF->getRegInfo();
     const TargetRegisterInfo &TRI = *ST.getRegisterInfo();
 
-    for (const MachineOperand &MO : MI.explicit_operands()) {
-      if (!MO.isReg() || !MO.getReg().isValid())
-        continue;
-      Register R = MO.getReg();
-      const TargetRegisterClass *RC = nullptr;
-      if (R.isVirtual())
-        RC = MRI.getRegClass(R);
-      else if (R.isPhysical())
-        RC = TRI.getMinimalPhysRegClass(R);
-      if (!RC)
-        continue;
-      if (X86::GR64RegClass.hasSubClassEq(RC)) {
-        ErrInfo = "GR64 register class is not available in 16-bit mode";
-        return false;
-      }
-      if (X86::GR32RegClass.hasSubClassEq(RC)) {
-        ErrInfo = "GR32 register class is not available in 16-bit mode";
-        return false;
+    if (!IsServiceBridgeMove) {
+      for (const MachineOperand &MO : MI.explicit_operands()) {
+        if (!MO.isReg() || !MO.getReg().isValid())
+          continue;
+        Register R = MO.getReg();
+        const TargetRegisterClass *RC = nullptr;
+        if (R.isVirtual())
+          RC = MRI.getRegClass(R);
+        else if (R.isPhysical())
+          RC = TRI.getMinimalPhysRegClass(R);
+        if (!RC)
+          continue;
+        if (X86::GR64RegClass.hasSubClassEq(RC)) {
+          ErrInfo = "GR64 register class is not available in 16-bit mode";
+          return false;
+        }
+        if (X86::GR32RegClass.hasSubClassEq(RC)) {
+          ErrInfo = "GR32 register class is not available in 16-bit mode";
+          return false;
+        }
       }
     }
   }

@@ -2,6 +2,7 @@
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S %s -o - | FileCheck %s --check-prefix=CHECK
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S %s -o - | FileCheck %s --check-prefix=CHECK
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -mllvm -verify-machineinstrs -S %s -o /dev/null
 #include <ia16intrin.h>
 
 static_assert(sizeof(ia16_interrupt_registers32_t) == 28);
