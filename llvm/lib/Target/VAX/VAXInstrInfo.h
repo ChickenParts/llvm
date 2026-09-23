@@ -49,6 +49,10 @@ public:
 
   bool expandPostRAPseudo(MachineInstr &MI) const override;
 
+  // Return the inverse condition branch opcode, or ~0u for non-conditional
+  // VAX branches.
+  static unsigned getOppositeBranchOpcode(unsigned Opcode);
+
   bool analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&TBB,
                      MachineBasicBlock *&FBB,
                      SmallVectorImpl<MachineOperand> &Cond,

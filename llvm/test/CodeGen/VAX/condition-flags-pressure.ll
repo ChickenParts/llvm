@@ -6,7 +6,8 @@
 ; CHECK: insv{{.*}}$0, $32, -{{[0-9]+}}(%fp)
 ; CHECK: cmpl
 ; CHECK-NEXT: insv
-; CHECK-NEXT: blss
+; CHECK-NEXT: bgeq
+; CHECK-NEXT: jmp
 ; CHECK: insv{{[[:space:]]+}}-{{[0-9]+}}(%fp), $0, $32,
 target triple = "vax-unknown-elf"
 define i32 @pressure_select(ptr %p, i32 %condition) {

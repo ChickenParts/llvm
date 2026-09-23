@@ -22,7 +22,8 @@ define i32 @subtract(i32 %a, i32 %b) {
 define i32 @choose_signed(i32 %a, i32 %b) {
 ; CHECK-LABEL: choose_signed:
 ; CHECK: cmpl
-; CHECK-NEXT: blss
+; CHECK-NEXT: bgeq
+; CHECK-NEXT: jmp
   %c = icmp slt i32 %a, %b
   %r = select i1 %c, i32 %a, i32 %b
   ret i32 %r
@@ -31,7 +32,8 @@ define i32 @choose_signed(i32 %a, i32 %b) {
 define i32 @choose_unsigned(i32 %a, i32 %b) {
 ; CHECK-LABEL: choose_unsigned:
 ; CHECK: cmpl
-; CHECK-NEXT: blssu
+; CHECK-NEXT: bcc
+; CHECK-NEXT: jmp
   %c = icmp ult i32 %a, %b
   %r = select i1 %c, i32 %a, i32 %b
   ret i32 %r

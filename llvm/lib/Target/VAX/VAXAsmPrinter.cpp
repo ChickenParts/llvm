@@ -10,6 +10,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "VAXAsmPrinter.h"
+#include "VAXInstrInfo.h"
 #include "VAXMCInstLower.h"
 #include "VAXMachineFunctionInfo.h"
 #include "VAXTargetMachine.h"
@@ -22,6 +23,8 @@
 #include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/Function.h"
+#include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSymbol.h"
@@ -134,6 +137,35 @@ void VAXAsmPrinter::emitInstruction(const MachineInstr *MI) {
   VAXMCInstLower Lower(OutContext, *this);
   MCInst Tmp;
   Lower.Lower(MI, Tmp);
+
+  const unsigned Opcode = MI->getOpcode();
+  const unsigned InvertedOpcode =
+      VAXInstrInfo::getOppositeBranchOpcode(Opcode);
+  const bool IsUnconditionalBranch = Opcode == VAX::BRB || Opcode == VAX::BRW;
+  if ((IsUnconditionalBranch || InvertedOpcode != ~0u) &&
+      MI->getNumOperands() && MI->getOperand(0).isMBB()) {
+    // VAX conditional branches have only PC8 reach, BRW has only PC16 reach,
+    // and inline assembly can make their eventual distance unknowable here.
+    // Use a PC32 JMP for compiler MBB branches so emission is independent of
+    // block-size estimates. The extra unconditional JMP is the deliberate
+    // code-size cost of this correctness-first lowering.
+    MCSymbol *Skip = nullptr;
+    if (InvertedOpcode != ~0u) {
+      Skip = OutContext.createTempSymbol();
+      MCInst SkipBranch;
+      SkipBranch.setOpcode(InvertedOpcode);
+      SkipBranch.addOperand(MCOperand::createExpr(
+          MCSymbolRefExpr::create(Skip, OutContext)));
+      OutStreamer->emitInstruction(SkipBranch, getSubtargetInfo());
+    }
+
+    Tmp.setOpcode(VAX::JMP);
+    OutStreamer->emitInstruction(Tmp, getSubtargetInfo());
+    if (Skip)
+      OutStreamer->emitLabel(Skip);
+    return;
+  }
+
   OutStreamer->emitInstruction(Tmp, getSubtargetInfo());
 }
 

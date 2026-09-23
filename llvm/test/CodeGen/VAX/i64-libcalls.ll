@@ -6,7 +6,8 @@ define i64 @add64(i64 %a, i64 %b) {
 ; CHECK-LABEL: add64:
 ; CHECK: addl3
 ; CHECK: cmpl
-; CHECK: blssu
+; CHECK: bcc
+; CHECK-NEXT: jmp
 ; CHECK: movl{{[[:space:]]+}}$0
 ; CHECK: movl{{[[:space:]]+}}$1
 ; CHECK: addl3
