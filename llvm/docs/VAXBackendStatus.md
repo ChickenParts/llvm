@@ -1,19 +1,16 @@
 # VAX backend acceptance status
 
-This is an **incomplete, experimental implementation**. The upstream-main
-acceptance branch is `work/vax-main-acceptance-20260920`; the original development
-branch is `work/vax-patty-challenge-20260915`. Both are published for preservation
-and review. VAX is not yet accepted for integration into `metachicken` or for
-production use. Tracking issue: https://github.com/ChickenParts/llvm/issues/44.
+This is an experimental VAX backend with a bounded, consumer-validated subset.
+The pinned Rooster boot path described below passes under SIMH. That acceptance
+does not claim complete VAX ISA/ABI compatibility or production readiness;
+broader limits remain tracked at https://github.com/ChickenParts/llvm/issues/44.
 
 ## Rebased build and accepted checks
 
-The acceptance branch is based on `metachicken` commit `67e3a0b6b9e2`, including
-the first Watcom compatibility slice and upstream LLVM main
-`0bd330675f9eb08126e467505a0800f167084473`. Clang, LLVM tools and LLD build with
-assertions enabled. VAX adaptations cover the upstream StringSwitch and
-target-machine constructor API changes. The focused CodeGen, MC and LLD suite
-has 38 tests, all passing with no skips.
+The acceptance branch tracks current `metachicken` and upstream LLVM main.
+Assertion-enabled Clang, LLVM tools and LLD build successfully. VAX adaptations
+cover the upstream StringSwitch and target-machine constructor API changes.
+The focused CodeGen, MC, LLD and Clang driver suite passes 49/49 tests.
 
 The bounded integer subset now covers scalar loads/stores, signed and unsigned
 byte/word extension, arithmetic, AND and shifts, all ten integer comparisons,
@@ -99,25 +96,93 @@ All 30 independent shift CPU cases and four pressure cases pass on the rebased
 compiler/LLD, with rejecting controls. The pressure fixture confirms actual
 spills; this is not exhaustive validation of every flag-sensitive instruction.
 
+## Rooster consumer boot acceptance (2026-09-23)
+
+A fresh LLVM-enabled build of pinned Rooster `f4b5a38fd150e302894b407704577e2cd36ec6b8`
+produced stage 1, stage 2, Chick and the ISO. The source and ELF inputs were not
+changed. The isolated consumer copy used a CMake gate change to permit Clang; the
+positive ISO differs from the original only at the configuration byte that
+changes `timeout: 3` to `timeout: 0`, selecting Chick immediately. SIMH 9c20f9ca
+then reaches the Rooster banner, Chick, twelve Crow requests, and the Chick idle
+breakpoint at PC `0x80402cc0`.
+
+The invalid-kernel control changes only `boot://chick` to `boot://xhick`; it
+fails to open the kernel and never reaches Chick idle. Positive/negative boot
+logs and byte manifests are under `/tmp/llvm-acceptance-20260923/rooster-abi-autoboot/`
+and `/tmp/llvm-acceptance-20260923/rooster-abi-negative/`. The positive manifest
+records original ISO SHA-256 `fd9e34b12eac5973bb725204ac8c40c782a754e94cf12a3ab40973cb2771964e`,
+timeout-zero variant SHA-256 `4d98ebb85f2acc3c395b7eb516732d0d58d20bd4649d24b77a0f37b6030c32ce`,
+and changed offset 174248. The negative manifest records variant SHA-256
+`f3876f30b79dae39d37b3c6636d12e607494e0b9cfad940268c4e3ef4b296313` and its
+separate one-byte kernel-path change. Acceptance summary and code hashes are in
+`/tmp/llvm-acceptance-20260923/vax-abi-acceptance.json`; that summary records
+49 lit tests and the pinned `snprintf("x=%08lx", ...)` regression passing.
+
+The direct menu EXPECT/resume probe still reports `Unreasonable PSL 04000000`,
+identically with GNU and LLVM stage 2. The accepted path uses the documented
+immediate-default configuration because the consumer menu input/timer path is
+not available in this SIMH setup; this is not treated as an LLVM-specific pass
+or failure.
+
+## Native Rooster acceptance, 2026-09-23
+
+Checkpoint `e901be9304d5` passed 49 focused VAX lit tests and an independent
+SIMH run of the pinned Rooster `snprintf` implementation. GNU GCC 15.2 probes
+establish four-byte ABI and storage alignment for `long long`, `double`, and
+`long double`, with their eight-byte sizes unchanged. Correcting LLVM's
+previous eight-byte assumptions prevents aliasing the halves of an i64 local
+on a four-byte-aligned CALLS frame. This is storage-layout evidence, not
+floating-point representation or arithmetic acceptance.
+
+The same compiler, native LLVM assembler and LLD built stage1, stage2, and
+Chick from Rooster revision `f4b5a38fd150e302894b407704577e2cd36ec6b8`.
+The isolated consumer copy only enables its existing LLVM toolchain path in
+CMake. The full image runs under SIMH revision `9c20f9ca`: it loads its
+configuration, processes 12 Crow requests, prints `Hello, world! from Chick!`,
+reports VAX with 4096-byte pages and a 16384 KB HHDM window, and reaches the
+Chick idle loop at `0x80402cc0`.
+
+The boot test uses the GNU reference's immediate-default selection: one ISO
+configuration byte changes `timeout: 3` to `timeout: 0`. Consumer source,
+ELF files, and executable payload bytes are unchanged. A second one-byte
+configuration change selects nonexistent `boot://xhick`; this control fails
+kernel loading and never reaches Chick. Both runs stop at observable events
+or the idle breakpoint, without a wall-clock execution limit.
+
+Interactive menu acceptance remains separate. Both the LLVM stage2 image
+and a control with the exact GNU stage2 fail with SIMH's `Unreasonable PSL
+value: 04000000` when an EXPECT action resumes execution at `Enter: Boot`.
+This shared result does not establish an LLVM-specific defect. The current
+boot milestone certifies immediate-default selection, not interactive input
+or timer behavior. Generic `Boot media: NONE` and `Handoff: unstated` metadata
+also occur in the GNU reference and do not negate the observed kernel handoff.
+
+Evidence is retained in `/tmp/llvm-acceptance-20260923/` and mirrored under
+`/mnt/build/parallel-acceptance-20260922/acceptance-20260923/`:
+`vax-abi-acceptance.json`, `rooster-abi-boot/identities.json`, the positive/negative ISO manifests, and
+simulator logs. The manifests record exact byte changes and image/tool hashes.
+The independent formatting reproducer is under
+`/tmp/vax-printf-parent-20260923/`; it fails before the alignment correction.
+
+Additional accepted CPU checks cover absolute numeric JSB/JMP addressing,
+ordinary dynamic allocation with nested calls, and 16/32-byte dynamic
+allocation alignment with stack/register preservation and rejecting controls.
+The consumer-required MTPR inline-assembly operands and compiler-generated
+long branches have focused and CPU coverage; this is not validation of every
+privileged instruction or arbitrary assembler relaxation.
+
 ## Remaining acceptance gates
 
-- GNU interoperability for aggregates, byval, varargs, structure return,
-  recursion and substantial register/stack pressure remains unvalidated.
-- The MC parser still lacks indexed operands. Privileged `mtpr` inline-assembly
-  constraints and long-branch relaxation require separate validation.
+- GNU interoperability for arbitrary aggregates, byval, varargs, structure
+  return, recursion and substantial register/stack pressure is not established
+  by the bounded compiler tests and consumer run.
+- The MC parser still lacks indexed operands. Explicitly over-aligned static
+  stack objects need separate frame-alignment validation; the dynamic-allocation
+  checks do not certify that case.
 - Floating-point representation and lowering are unvalidated. IEEE values and
   VAX formats cannot be made interoperable merely by selecting libcalls.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
-  atomics and jump tables are unvalidated.
-  Dynamic linking, PIC/GOT/PLT and TLS remain outside the initial static target.
-- LLVM-built Rooster/Chick has not passed its full SIMH acceptance gate.
-
-A separate GNU GCC/binutils reference at Rooster revision
-`f4b5a38fd150e302894b407704577e2cd36ec6b8` reached
-`Hello, world! from Chick!` under SIMH with configuration `timeout: 0`.
-That reference bypassed missing interactive input/timer support and a simulator
-resume-at-menu artifact; it is not evidence that an LLVM-built image boots.
-
-Next, close the remaining compiler and GNU ABI gaps required by that consumer,
-then build and boot LLVM-produced Rooster/Chick with explicit guest markers and
-negative controls. Keep each claim tied to its compiler revision and artifacts.
+  atomics and jump tables are unvalidated. Dynamic linking, PIC/GOT/PLT and TLS
+  remain outside the initial static target.
+- Interactive menu/input/timer acceptance and stronger VAX handoff metadata
+  remain consumer/emulator work distinct from the immediate-boot milestone.
