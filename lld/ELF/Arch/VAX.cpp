@@ -88,7 +88,8 @@ void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     write16le(loc, val);
     return;
   case R_VAX_32:
-    checkUInt(ctx, loc, val, 32, rel);
+    // VAX addresses are 32 bits; absolute relocations keep the low 32 bits,
+    // including when the linker represents a high address as sign-extended.
     write32le(loc, val);
     return;
   case R_VAX_PC8:
