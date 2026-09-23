@@ -139,9 +139,7 @@ struct VAXOperand : public MCParsedAsmOperand {
   }
   bool isVAXOp() const { return Kind == k_Register || Kind == k_Expr; }
   bool isVAXImmediate() const {
-    int64_t Value;
-    return Kind == k_Expr && IsImmediateSyntax &&
-           getExpr()->evaluateAsAbsolute(Value);
+    return Kind == k_Expr && IsImmediateSyntax;
   }
   bool isVAXMem() const {
     return Kind == k_Register || (Kind == k_Expr && !IsImmediateSyntax);

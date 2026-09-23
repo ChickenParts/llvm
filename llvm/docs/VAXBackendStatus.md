@@ -13,7 +13,7 @@ the first Watcom compatibility slice and upstream LLVM main
 `0bd330675f9eb08126e467505a0800f167084473`. Clang, LLVM tools and LLD build with
 assertions enabled. VAX adaptations cover the upstream StringSwitch and
 target-machine constructor API changes. The focused CodeGen, MC and LLD suite
-has 35 tests, all passing with no skips.
+has 37 tests, all passing with no skips.
 
 The bounded integer subset now covers scalar loads/stores, signed and unsigned
 byte/word extension, arithmetic, AND and shifts, all ten integer comparisons,
@@ -34,6 +34,9 @@ field. Tests cover PC8/PC16 signed boundaries, PC32 wrapping, nonzero-offset dat
 fixups and FDE relocation ranges. GNU and LLD link the checked unwind sections
 without stripping them. This validates their structure and relocation, not full
 unwind semantics. VAX LLD tests are enabled explicitly in the lit configuration.
+Clang's bare-metal ELF driver now recognizes VAX unknown-OS triples and selects
+the `elf32vax` LLD emulation; its driver and LLD emulation tests check that route
+and the resulting `EM_VAX` executable.
 
 The consumer MC slice now assembles `.word`, register autoincrement, `clrb`,
 `sobgtr`, immediate-to-SP and immediate-to-memory `movl`, memory `clrl`, absolute
@@ -43,7 +46,15 @@ bytes for eight of nine consumer forms; the ninth uses a longer valid deferred
 `callg` encoding, which GNU disassembles with the same operands. External-symbol
 CALLG, MOVL and BRW objects retain GNU-compatible RELA addends, and fixed-address
 `.text` output matches for GNU and LLVM assembled callers linked by both GNU ld
-and LLD. The MC, CodeGen and LLD lit tests pass 35/35.
+and LLD. The following consumer forms also assemble with GNU-identical bytes:
+register-to-register `movl`, immediate `addl2`/`subl2` on SP, immediate `mnegl`,
+immediate-to-displacement `movb`, immediate `cmpl`, and immediate-count `ashl`.
+The 13-form GNU assembler oracle covers short and extended immediates; all 13
+match. Symbolic immediate operands retain GNU-compatible `R_VAX_32` addends,
+and symbolic `ashl` and `movw` immediates use `R_VAX_8` and `R_VAX_16`; GNU-as
+and LLVM-mc callers link to identical `.text` with GNU ld and LLD. The focused
+MC, CodeGen and VAX LLD lit tests pass 37/37; the separate Clang VAX driver test
+also passes.
 
 ## CPU execution and reproducibility
 
@@ -65,6 +76,9 @@ division overflow (`INT_MIN / -1`); LLVM leaves division by zero and that
 signed overflow undefined, so the backend makes no defined-result claim for
 those inputs. No i32 runtime helper symbols are required.
 
+i64 multiply, division and remainder select GNU libgcc helpers and pass 38 SIMH
+cases with LLD, plus a wrong-result control.
+
 Global and function address values now materialize with MOVAB while folded
 global loads and direct calls retain their memory and call forms. Tests cover
 positive and negative signed addends, pointer selects, and a shared global used
@@ -82,14 +96,10 @@ spills; this is not exhaustive validation of every flag-sensitive instruction.
 
 ## Remaining acceptance gates
 
-- i64 multiply, division and remainder select real GNU libgcc helpers and pass
-  38 SIMH cases with LLD, plus a wrong-result control.
 - GNU interoperability for aggregates, byval, varargs, structure return,
   recursion and substantial register/stack pressure remains unvalidated.
-- MC still lacks indexed operands. The next consumer slice needs register-to-
-  register `movl`, immediate `subl2`/`addl2` and `mnegl`, a symbol-plus-register
-  `movb`, `cmpl`, and three-operand `ashl`. Privileged `mtpr` inline-assembly
-  constraints and long-branch relaxation also need separate coverage.
+- The MC parser still lacks indexed operands. Privileged `mtpr` inline-assembly
+  constraints and long-branch relaxation require separate validation.
 - Floating-point representation and lowering are unvalidated. IEEE values and
   VAX formats cannot be made interoperable merely by selecting libcalls.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,

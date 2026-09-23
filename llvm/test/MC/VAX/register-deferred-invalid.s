@@ -8,5 +8,3 @@ movl (%r4)[%r0], %r1
 # CHECK: error: indexed operands are not supported
 movb 64, %r0
 # CHECK: error: invalid operand for instruction
-movw $symbol, %r0
-# CHECK: error: invalid operand for instruction
