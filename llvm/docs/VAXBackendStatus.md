@@ -5,6 +5,29 @@ The pinned Rooster boot path described below passes under SIMH. That acceptance
 does not claim complete VAX ISA/ABI compatibility or production readiness;
 broader limits remain tracked at https://github.com/ChickenParts/llvm/issues/44.
 
+## Parking boundary and restart criteria
+
+The initial milestone is native toolchain support for the pinned Rooster
+consumer. Broader userspace/runtime work follows the ChickenOS VAX port rather
+than blocking this milestone. Preserve the tests and fix regressions in the
+accepted scope; do not infer untested ISA, ABI or platform support from a boot.
+
+The supported consumer route is immediate-default selection (`timeout: 0`).
+The standard `timeout: 3` image also reaches the menu cleanly in an
+event-bounded SIMH run, but the pinned VAX port has no `mach_getchar` or
+`machine_get_ticks_ms` override. The common weak hooks return no input and no
+clock, so keyboard selection and the countdown cannot work. This consumer
+gap is tracked at https://github.com/ChickenParts/Rooster/issues/5. The separate
+PSL failure after injected menu input remains unattributed; the GNU stage2
+control exhibits it too. This does not certify interactive boot.
+
+`llvm/utils/vax/rooster-boot/` provides the reproducible positive/negative
+automatic-boot procedure for a supplied native LLVM-built ISO. Keep the
+consumer source pin, compiler build provenance and tool identities alongside
+its image hashes. Resume broader VAX development when Rooster exposes a new
+compiler requirement or the ChickenOS port needs additional ABI, runtime,
+floating-point, debugging or userspace support.
+
 ## Rebased build and accepted checks
 
 The integration checkpoint rebases the VAX work onto `metachicken`.
