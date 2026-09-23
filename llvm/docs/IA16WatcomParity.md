@@ -4,6 +4,11 @@ Updated 2026-09-23. This records the long-term direction and remaining work.
 The experimental `-fwatcom-compat` profile now exists; its measured scope is
 documented in `IA16WatcomCompatibility.md`. It is not full Watcom parity.
 
+The bounded profile is parked after its 2026-09-23 closeout. Maintain its
+regressions; resume expansion for a concrete consumer requirement or an
+explicit priority change. The work packages below are the deferred roadmap,
+not prerequisites for parking or claims of completed support.
+
 ## Objective and tracking
 
 Make LLVM a practical replacement for Open Watcom DOS C/C++ development,

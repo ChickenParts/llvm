@@ -5,6 +5,27 @@ The opt-in IA-16 `-fwatcom-compat` profile implements a bounded subset of
 broader source, ABI, memory-model and runtime work remains tracked in
 https://github.com/ChickenParts/llvm/issues/46.
 
+## Parking checkpoint
+
+The compatibility work is parked at the bounded small-model slice documented
+below. Keep its regression tests running and fix defects in that slice; full
+Open Watcom replacement remains deferred in #46. Restart expansion when a real
+consumer requires an additional pragma, ABI signature, memory model or runtime
+profile, or when the broader parity work is explicitly prioritized again.
+
+The 2026-09-23 closeout corrected ordinary WatCall callee preservation. An
+independent WCC-generated caller keeps a live scalar in DX across a call taking
+one short and a far pointer in AX and BX:CX. LLVM previously clobbered DX during
+multiplication. Callees now preserve unused general-purpose registers, excluding
+actual argument and result registers; the caller mask remains conservative.
+This does not certify arbitrary signatures or other memory models.
+
+The repaired compiler passed 546 focused tests. The strengthened mixed-runtime
+fixture passes 113 checks, including the WCC caller and a deliberate DX-clobber
+control. That control runs with WCC `-ox`, whose caller uses DX after the call;
+WCC `-od` spills the live value and cannot detect this particular violation.
+Positive checks still cover both Watcom optimization settings and LLVM O0/O1/O2.
+
 ## Supported and validated scope
 
 The acceptance slice uses small-model, near C functions with 16-bit integer
@@ -103,7 +124,7 @@ code.
 ## Acceptance evidence
 
 The mixed-runtime fixture under `llvm/utils/ia16/watcom-compat/mixed-runtime/`
-links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 112
+links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 113
 runs cover LLVM O0/O1/O2 against Watcom `-od`/`-ox`, both call directions, stack
 balance, SI/DI/BP sentinels, DX/CX preservation across multiplication, AX
 preservation across DX-return calls, and a live SI value across a real Watcom
@@ -125,8 +146,10 @@ directions and dereferences distinct LLVM and WCC data objects. A wrong-result
 control for each compiler must fail at every optimization pair. This records
 only that measured placement; other pointer layouts remain uncertified.
 Deliberate value, register, stack, and 32-bit pair corruption must fail.
-Removing the SI-clobber annotation or the preservation attribute must also
-fail.
+Removing the SI-clobber annotation must also fail. The older control that
+removed the preservation attribute is retired: ordinary WatCall now preserves
+unused registers without that attribute, so its former expected failure is no
+longer valid. The new assembly control explicitly violates DX preservation.
 
 Earlier 26-run acceptance did not exercise DX/CX preservation and was
 insufficient: a real Watcom caller expects DX to survive a BX-argument multiply.
@@ -143,8 +166,10 @@ owning MachineFunction rather than a shared thread-local buffer.
 On 2026-09-22, the atomic-spill extension independently passed the 541-path
 focused regression replay and all 76 mixed-runtime checks with the rebuilt
 Clang and the existing LLD. The preceding explicit-calling-convention
-checkpoint passed all 100 mixed-runtime checks. The checked-in fixture now
-passes all 112 checks with the far-pointer cases included. The preceding
+checkpoint passed all 100 mixed-runtime checks. The far-pointer checkpoint
+passed all 112 checks. The parking checkpoint
+passes 113 checks after adding three DX-clobber controls and retiring the two
+obsolete preservation-attribute controls described above. The preceding
 register-order checkpoint passed 541 regression tests and 64 mixed-runtime
 checks. The new
 pair-exhaustion and 64-bit atomic-spill runtime cases failed with the previous
