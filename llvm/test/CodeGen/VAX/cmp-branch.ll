@@ -5,7 +5,8 @@
 define i32 @cmp_lt(i32 %a, i32 %b) {
 ; CHECK-LABEL: cmp_lt:
 ; CHECK: cmpl
-; CHECK: blss
+; CHECK: bgeq
+; CHECK: jmp
 entry:
   %c = icmp slt i32 %a, %b
   %r = zext i1 %c to i32
@@ -15,7 +16,8 @@ entry:
 define i32 @cmp_eq(i32 %a, i32 %b) {
 ; CHECK-LABEL: cmp_eq:
 ; CHECK: cmpl
-; CHECK: beql
+; CHECK: bneq
+; CHECK: jmp
 entry:
   %c = icmp eq i32 %a, %b
   %r = zext i1 %c to i32
@@ -25,7 +27,8 @@ entry:
 define i32 @cmp_ult(i32 %a, i32 %b) {
 ; CHECK-LABEL: cmp_ult:
 ; CHECK: cmpl
-; CHECK: blssu
+; CHECK: bcc
+; CHECK: jmp
 entry:
   %c = icmp ult i32 %a, %b
   %r = zext i1 %c to i32
@@ -36,7 +39,8 @@ define i32 @branchy(i32 %a) {
 ; CHECK-LABEL: branchy:
 ; CHECK: movl $11, [[LIMIT:%r[0-9]+]]
 ; CHECK: cmpl %r0, [[LIMIT]]
-; CHECK: blss
+; CHECK: bgeq
+; CHECK: jmp
 entry:
   %c = icmp sgt i32 %a, 10
   br i1 %c, label %yes, label %no

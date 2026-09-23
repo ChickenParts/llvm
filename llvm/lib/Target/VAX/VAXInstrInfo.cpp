@@ -126,6 +126,14 @@ static unsigned getOppositeVAXCC(unsigned CC) {
   }
 }
 
+unsigned VAXInstrInfo::getOppositeBranchOpcode(unsigned Opcode) {
+  unsigned CC = getVAXBranchCC(Opcode);
+  if (CC == ~0u)
+    return ~0u;
+  unsigned OppositeCC = getOppositeVAXCC(CC);
+  return OppositeCC == ~0u ? ~0u : getVAXBranchOpc(OppositeCC);
+}
+
 bool VAXInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
                                  MachineBasicBlock *&TBB,
                                  MachineBasicBlock *&FBB,
