@@ -1042,23 +1042,11 @@ SDValue VAXTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
   // obtain the new stack size.
   SDValue Sub = DAG.getNode(ISD::SUB, DL, MVT::i32, StackPointer, Size);
 
-  // For VAX, the outgoing memory arguments area should be on top of the
-  // alloca area on the stack i.e., the outgoing memory arguments should be
-  // at a lower address than the alloca area. Move the alloca area down the
-  // stack by adding back the space reserved for outgoing arguments to SP
-  // here.
-  //
-  // We do not know what the size of the outgoing args is at this point.
-  // So, we add a pseudo instruction ADJDYNALLOC that will adjust the
-  // stack pointer. We replace this instruction with on that has the correct,
-  // known offset in emitPrologue().
-  SDValue ArgAdjust = DAG.getNode(VAXISD::ADJDYNALLOC, DL, MVT::i32, Sub);
-
-  // The Sub result contains the new stack start address, so it
-  // must be placed in the stack pointer register.
+  // The SUB result is the address of the newly allocated storage. VAX call
+  // sequences allocate outgoing arguments below the current SP separately.
   SDValue CopyChain = DAG.getCopyToReg(Chain, DL, SPReg, Sub);
 
-  SDValue Ops[2] = {ArgAdjust, CopyChain};
+  SDValue Ops[2] = {Sub, CopyChain};
   return DAG.getMergeValues(Ops, DL);
 }
 

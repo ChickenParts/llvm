@@ -27,7 +27,10 @@ void VAXInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                const DebugLoc &DL, Register DestReg,
                                Register SrcReg, bool KillSrc, bool,
                                bool) const {
-  if (!VAX::GPRRegClass.contains(DestReg, SrcReg))
+  // Stack-save/restore and dynamic alloca copy the physical SP through
+  // virtual registers. Use INSV for all address registers so the copy leaves
+  // the PSL unchanged, as it does for ordinary GPR copies.
+  if (!VAX::ADDRRegClass.contains(DestReg, SrcReg))
     llvm_unreachable("Impossible reg-to-reg copy");
   BuildMI(MBB, Position, DL, get(VAX::INSVrr), DestReg)
       .addReg(SrcReg, getKillRegState(KillSrc)).addImm(0).addImm(32);

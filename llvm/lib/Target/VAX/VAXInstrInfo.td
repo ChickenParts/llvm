@@ -47,9 +47,6 @@ def CallSeqEnd   : SDNode<"ISD::CALLSEQ_END", SDT_VAXCallSeqEnd,
 def VAXSetFlag   : SDNode<"VAXISD::SET_FLAG", SDT_VAXSetFlag, [SDNPOutGlue]>;
 def VAXBrCC      : SDNode<"VAXISD::BR_CC", SDT_VAXBrCC,
                           [SDNPHasChain, SDNPInGlue]>;
-def SDT_VAXAdjDynAlloc  : SDTypeProfile<1, 1, [SDTCisVT<0, i32>,
-                                               SDTCisVT<1, i32>]>;
-def VAXAdjDynAlloc : SDNode<"VAXISD::ADJDYNALLOC", SDT_VAXAdjDynAlloc>;
 
 //===----------------------------------------------------------------------===//
 // Operand types
@@ -494,7 +491,7 @@ def : Pat<(sra GPR:$src, GPR:$count),
 // INSV does not modify condition codes. Code generation uses only the full
 // 32-bit field, so the previous register destination is not a live input.
 let SchedRW = [WriteALU], hasSideEffects = 0 in {
-def INSVrr : VAXOp<(outs GPR:$dst),
+def INSVrr : VAXOp<(outs ADDR:$dst),
   (ins vaxop:$src, vaxop:$pos, vaxop:$size),
   "insv\t$src, $pos, $size, $dst", [], 0xF0>;
 def INSVmr : VAXOp<(outs),
