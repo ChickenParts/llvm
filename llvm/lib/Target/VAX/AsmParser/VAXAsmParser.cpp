@@ -194,7 +194,11 @@ struct VAXOperand : public MCParsedAsmOperand {
     addVAXOpOperands(Inst, N);
   }
   void addCallTargetOperands(MCInst &Inst, unsigned N) const {
-    addVAXOpOperands(Inst, N);
+    assert(N == 1 && isVAXOp());
+    if (IsImmediateSyntax)
+      addImmOperands(Inst, N);
+    else
+      addVAXMemOperands(Inst, N);
   }
   void addCCOpOperands(MCInst &Inst, unsigned N) const {
     llvm_unreachable("condition codes are mnemonic-fixed");

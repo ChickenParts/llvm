@@ -116,7 +116,7 @@ def BrTarget : Operand<OtherVT> {
   let OperandType = "OPERAND_PCREL";
 }
 
-// Call target (symbol / register-indirect expression).
+// Control-transfer target (symbol, register, or VAX address expression).
 def CallTargetAsmOperand : AsmOperandClass {
   let Name = "CallTarget";
   let PredicateMethod = "isCallTarget";
@@ -374,8 +374,8 @@ def SOBGTR : VAXBranch<(outs), (ins GPR:$reg, BrTarget:$dst),
 // JMP/JSB (absolute/indirect): used for jump tables and indirect calls.
 let SchedRW = [WriteBR], Itinerary = IIC_BR, isBranch = 1,
     isIndirectBranch = 1, isBarrier = 1, isTerminator = 1 in {
-def JMP : VAXOp<(outs), (ins vaxop:$dst), "jmp\t$dst", [], 0x17>;
-def JSB : VAXOp<(outs), (ins vaxop:$dst), "jsb\t$dst", [], 0x16>;
+def JMP : VAXOp<(outs), (ins CallTarget:$dst), "jmp\t$dst", [], 0x17>;
+def JSB : VAXOp<(outs), (ins CallTarget:$dst), "jsb\t$dst", [], 0x16>;
 }
 
 //===----------------------------------------------------------------------===//
