@@ -1,8 +1,8 @@
 # Open Watcom parity roadmap
 
-Updated 2026-09-15. This records the requested direction and proposed work
-packages; it does not claim the compatibility mode or debugger integration
-already exists.
+Updated 2026-09-23. This records the long-term direction and remaining work.
+The experimental `-fwatcom-compat` profile now exists; its measured scope is
+documented in `IA16WatcomCompatibility.md`. It is not full Watcom parity.
 
 ## Objective and tracking
 
@@ -11,7 +11,7 @@ including an explicit compatibility profile for existing source. Keep code
 generation and language semantics in maintained LLVM infrastructure, with
 continuous upstream integration and regression coverage for fork extensions.
 
-- Active DOS umbrella: [LLVM #46](https://github.com/ChickenParts/llvm/issues/46).
+- DOS parity umbrella: [LLVM #46](https://github.com/ChickenParts/llvm/issues/46).
 - Deferred 32-bit DOS/DPMI and DJGPP parity: [LLVM #45](https://github.com/ChickenParts/llvm/issues/45).
 - Existing tiny/small runtime acceptance: `IA16DOSRuntime.md` (issue #37 closed).
 
@@ -25,18 +25,20 @@ LLVM i386 instruction selection alone.
 
 1. Pin Watcom versions, options and a real application corpus. Build and run
    reference artifacts before attributing differences to LLVM.
-2. Design an opt-in Watcom dialect/driver profile. Keep ISO language standard
-   selection distinct from compatibility defaults. Exact option spelling and
-   any standard-mode alias are proposals until reviewed. Specify macros,
-   version claims, header selection, option precedence and diagnostics.
-3. Implement `#pragma aux` semantics and required inline-assembly compatibility.
+2. Extend the existing opt-in `-fwatcom-compat` profile only against measured
+   contracts. Keep ISO language standard selection distinct from compatibility
+   defaults. Header selection, option mappings, broader dialect coverage and
+   any standard-mode alias remain separate work; do not fake version macros.
+3. Extend the bounded `#pragma aux` semantics and inline-assembly compatibility.
    Reuse and audit existing packing/segment handlers. Unsupported ABI-affecting
    constructs must produce diagnostics rather than silently disappear.
 4. Certify the C ABI with mixed LLVM/Watcom calls in both directions. The
-   measured small-model subset now covers nonvariadic 32-bit integer
-   `__watcall` arguments, including register-pair allocation and whole-suffix
-   stack fallback. Far pointers, 64-bit arguments, aggregates, floating-point
-   values and variadics remain outside that evidence.
+   measured small-model subset covers specific 16/32/64-bit integer signatures,
+   register-pair allocation and whole-suffix stack fallback, a far-data pointer
+   after one short, and explicit C calling-convention decoration. See the
+   compatibility document for exact shapes and preservation limits. Arbitrary
+   pointer placements, aggregates, floating-point values and variadics remain
+   outside that evidence.
 5. Extend the installed DOS runtime across medium, compact, large and huge
    profiles. The compiler already has five memory models and normalized huge
    pointers; the packaged runtime currently certifies tiny/small. Include
@@ -52,10 +54,10 @@ LLVM i386 instruction selection alone.
    tests and measured code-size/performance comparisons. Keep all fork-specific
    target/runtime/foreign-tool tests in regular upstream-integration CI.
 
-First implementation slice: differential C ABI and Watcom-header fixtures,
-followed by the compatibility profile and the `aux` subset required by a real
-consumer. This is a design proposal, not authorization to fake Watcom version
-macros or claim compatibility from syntax acceptance alone.
+The initial compatibility slice is integrated, with a checked-in differential
+mixed-runtime fixture. Future expansion should follow concrete consumer needs
+and genuine Watcom reference results, rather than treating the remaining
+roadmap as prerequisites for using the existing bounded profile.
 
 ## Development tools and ownership proposal
 

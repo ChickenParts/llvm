@@ -120,8 +120,10 @@ These consumer priorities do not imply that Rooster requires Mach-O: initial
 object formats, ABI, runtime, and linker requirements must follow the actual
 consumer build and loader.
 
-As of 2026-09-15, this fork has no code-generation backends for VAX, Alpha,
-IA-64, SuperH, or OpenRISC. Rooster lists VAX, Alpha, HPPA, and SuperH as
+As of 2026-09-23, this fork has an experimental VAX backend with native
+Rooster-to-Chick automatic boot acceptance; see `VAXBackendStatus.md` and #44.
+Alpha, IA-64, SuperH, and OpenRISC remain missing here.
+The recorded Rooster roadmap lists VAX, Alpha, HPPA, and SuperH as
 bootstrapped, and IA-64 and OpenRISC as planned; HPPA is also missing here.
 Existing Rooster support is an acceptance client, not evidence of LLVM support.
 See Rooster's [architecture documentation](https://github.com/ChickenParts/Rooster/blob/metachicken/docs/architectures/README.md)
