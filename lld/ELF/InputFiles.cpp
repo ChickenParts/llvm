@@ -2140,16 +2140,9 @@ void OMFFile::parse() {
     seg.section = section;
   }
 
-  // Watcom cdecl calling convention appends '_' to C symbol names.
-  // When linking OMF objects (typically from Watcom or NASM referencing Watcom
-  // symbols) with ELF objects (from Clang, which does not add the suffix),
-  // strip the trailing '_' so symbols match.  This is the standard DOS linker
-  // behavior for mixed C/ASM codebases.
-  auto stripWatcomUnderscore = [&](StringRef name) -> StringRef {
-    if (name.size() > 1 && name.ends_with("_"))
-      return ctx.saver.save(name.drop_back(1));
-    return ctx.saver.save(name);
-  };
+  // OMF PUBDEF and EXTDEF names are literal symbol identities. Keep them
+  // verbatim: a trailing '_' is part of the name (e.g. Watcom WatCall names
+  // such as `name_`), and `foo` and `foo_` are distinct symbols.
 
   // Create defined symbols from PUBDEF.
   // Count total symbols (pubdefs + extdefs) for the symbols array.
@@ -2166,18 +2159,13 @@ void OMFFile::parse() {
     if (sec && (sec->flags & SHF_EXECINSTR))
       type = STT_FUNC;
 
-    // Strip trailing Watcom underscore for ELF interop.
-    // Some ASM objects define both decorated and undecorated versions of the
-    // same symbol (e.g. both func and func_).  Only strip if the undecorated
-    // name isn't already defined by this same object to avoid false duplicates.
-    StringRef origName = ctx.saver.save(pub.name);
-    StringRef strippedName = stripWatcomUnderscore(pub.name);
+    // OMF PUBDEF names are literal; keep any trailing '_' verbatim.
+    StringRef symName = ctx.saver.save(pub.name);
 
-    auto *sym = make<Defined>(ctx, this, strippedName,
+    auto *sym = make<Defined>(ctx, this, symName,
                               STB_GLOBAL, STV_DEFAULT, type,
                               pub.offset, /*size=*/0, sec);
-    // Use addSymbol (not addAndCheckDuplicate) to silently merge with any
-    // existing identical definition from the same object's undecorated twin.
+    // Canonicalize the definition through the symbol table.
     Symbol *canonical = ctx.symtab->addSymbol(*sym);
     canonical->isUsedInRegularObj = true;
     symbols[symIdx++] = canonical;
@@ -2189,9 +2177,10 @@ void OMFFile::parse() {
   // have been merged with a Defined from another object file.
   std::vector<Symbol *> extdefSyms(1); // index 0 = dummy
   for (const auto &ext : extdefs) {
-    // Try stripped name first (matches ELF symbols from Clang).
-    StringRef strippedName = stripWatcomUnderscore(ext.name);
-    auto *sym = make<Undefined>(this, strippedName,
+    // OMF EXTDEF names are literal; an OMF reference to `foo_` only matches
+    // a `foo_` definition, never `foo`.
+    StringRef extName = ctx.saver.save(ext.name);
+    auto *sym = make<Undefined>(this, extName,
                                 STB_GLOBAL, STV_DEFAULT, STT_NOTYPE);
     Symbol *canonical = ctx.symtab->addSymbol(*sym);
     canonical->isUsedInRegularObj = true;
