@@ -27,6 +27,9 @@ void VAXSubtarget::initLibcallLoweringInfo(LibcallLoweringInfo &Info) const {
   Info.setLibcallImpl(RTLIB::UDIV_I64, RTLIB::impl___udivdi3);
   Info.setLibcallImpl(RTLIB::SREM_I64, RTLIB::impl___moddi3);
   Info.setLibcallImpl(RTLIB::UREM_I64, RTLIB::impl___umoddi3);
+  Info.setLibcallImpl(RTLIB::MEMCPY, RTLIB::impl_memcpy);
+  Info.setLibcallImpl(RTLIB::MEMMOVE, RTLIB::impl_memmove);
+  Info.setLibcallImpl(RTLIB::MEMSET, RTLIB::impl_memset);
 }
 
 void VAXSubtarget::initSubtargetFeatures(StringRef CPU, StringRef FS) {
