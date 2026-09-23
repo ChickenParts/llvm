@@ -540,7 +540,8 @@ static std::string computeVAXDataLayout() {
   return "e"        // Little endian
          "-m:e"     // ELF name mangling
          "-p:32:32" // 32-bit pointers, 32 bit aligned
-         "-i64:64"  // 64 bit integers, 64 bit aligned
+         "-i64:32"  // 64 bit integers, 32 bit aligned
+         "-f64:32"  // 64 bit floating-point values, 32 bit aligned
          "-a:0:32"  // 32 bit alignment of objects of aggregate type
          "-n32"     // 32 bit native integer width
          "-S32";    // 32 bit natural stack alignment

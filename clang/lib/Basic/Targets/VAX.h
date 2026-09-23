@@ -41,6 +41,10 @@ public:
     // are no register stack arguments.
     RegParmMax = 0;
 
+    // GNU VAX aligns 64-bit scalar values to longword boundaries.
+    LongLongAlign = 32;
+    DoubleAlign = LongDoubleAlign = 32;
+
     // VAX is 32-bit little-endian (matches computeVAXDataLayout).
     CPU = CK_GENERIC;
     resetDataLayout();
@@ -73,6 +77,9 @@ public:
                              TargetInfo::ConstraintInfo &info) const override;
 
   std::string_view getClobbers() const override { return ""; }
+
+  // VAX's ABI uses its scalar alignment for preferred global and local storage.
+  bool allowsLargerPreferedTypeAlignment() const override { return false; }
 
   bool hasBitIntType() const override { return true; }
 };
