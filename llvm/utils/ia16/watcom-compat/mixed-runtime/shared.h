@@ -112,3 +112,7 @@ extern unsigned short l_far_data;
 extern unsigned short w_far_data;
 unsigned short __watcall l_far_pointer(unsigned short, far_u16_ptr);
 unsigned short __watcall w_far_pointer(unsigned short, far_u16_ptr);
+unsigned short __watcall l_far_pointer_multiply(unsigned short, far_u16_ptr);
+unsigned short __watcall w_far_pointer_multiply_caller(unsigned short,
+                                                       far_u16_ptr,
+                                                       unsigned short);

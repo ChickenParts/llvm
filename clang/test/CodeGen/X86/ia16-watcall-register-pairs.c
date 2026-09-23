@@ -87,6 +87,23 @@ unsigned short __watcall far_after_short(unsigned short prefix,
   return prefix + *pointer;
 }
 
+// A small-model far pointer uses BX:CX after the scalar in AX. AX is also the
+// result register, leaving DX unused by both arguments and the result. WCC
+// preserves that unused register even when multiplication clobbers it.
+unsigned short __watcall far_pointer_multiply(unsigned short prefix,
+                                              far_data_ptr pointer) {
+  unsigned short value = *pointer;
+  return prefix + value * 1234u + (value + 7u) * 33u;
+}
+
+// All four scalar argument registers are in use here, so they are not saved
+// around the body even when the arithmetic changes DX.
+unsigned short __watcall four_scalar_args(unsigned short a, unsigned short b,
+                                          unsigned short c,
+                                          unsigned short d) {
+  return a * b + c + d;
+}
+
 extern unsigned short __watcall external_far_after_short(unsigned short,
                                                          far_data_ptr);
 unsigned short __watcall call_far_after_short(unsigned short prefix,
@@ -110,13 +127,15 @@ unsigned short __watcall call_far_after_short(unsigned short prefix,
 // ASM-NEXT: movw %dx, [[ARG3:-[0-9]+\(%bp\)]]
 // ASM-LABEL: three_shorts_long_short:
 // The first three scalars remain in registers; the long and trailing scalar
-// occupy consecutive stack words.
+// occupy consecutive stack words. The unused CX register is preserved.
+// ASM: pushw %cx
+// ASM: movw 4(%bp), %cx
+// ASM: movw 6(%bp), %cx
+// ASM: movw 8(%bp), %cx
 // ASM: movw %ax, [[ARG5:-[0-9]+\(%bp\)]]
 // ASM: movw %dx, [[ARG6:-[0-9]+\(%bp\)]]
 // ASM: movw %bx, [[ARG7:-[0-9]+\(%bp\)]]
-// ASM: movw 4(%bp), %cx
-// ASM: movw 6(%bp), %dx
-// ASM: movw 8(%bp), %cx
+// ASM: popw %cx
 // ASM: retw $6
 // WCC's four-word WatCall order is low-to-high DX, CX, BX, AX. The cast
 // returns the low word in AX and makes its incoming register independently
@@ -194,6 +213,20 @@ unsigned short __watcall call_far_after_short(unsigned short prefix,
 // ASM-DAG: movw %ax, [[FAR_PREFIX:-[0-9]+\(%bp\)]]
 // ASM-DAG: movw %bx, [[FAR_OFFSET:-[0-9]+\(%bp\)]]
 // ASM-DAG: movw %cx, [[FAR_SEGMENT:-[0-9]+\(%bp\)]]
+// The scalar-plus-far-pointer form must preserve the unused DX across MUL.
+// ASM-LABEL: far_pointer_multiply:
+// ASM: pushw %dx
+// ASM: {{i?mulw}}
+// ASM: popw %dx
+// ASM: retw
+// All four WatCall argument registers are assigned, so the callee does not
+// preserve those registers around this body.
+// ASM-LABEL: four_scalar_args:
+// ASM-NOT: pushw %ax
+// ASM-NOT: pushw %dx
+// ASM-NOT: pushw %bx
+// ASM-NOT: pushw %cx
+// ASM: retw
 // ASM-LABEL: call_far_after_short:
 // ASM-DAG: movw %ax, [[CALL_FAR_PREFIX:-[0-9]+\(%bp\)]]
 // ASM-DAG: movw %bx, [[CALL_FAR_OFFSET:-[0-9]+\(%bp\)]]

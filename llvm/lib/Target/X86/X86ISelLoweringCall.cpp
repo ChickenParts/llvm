@@ -2279,7 +2279,8 @@ SDValue X86TargetLowering::LowerFormalArguments(
   }
 
   if (shouldDisableArgRegFromCSR(CallConv) ||
-      F.hasFnAttribute("no_caller_saved_registers")) {
+      F.hasFnAttribute("no_caller_saved_registers") ||
+      (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall)) {
     MachineRegisterInfo &MRI = MF.getRegInfo();
     for (std::pair<MCRegister, Register> Pair : MRI.liveins())
       MRI.disableCalleeSavedRegister(Pair.first);

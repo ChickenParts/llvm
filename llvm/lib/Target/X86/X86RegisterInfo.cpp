@@ -424,7 +424,7 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
   if (IsIA16) {
     if (CC == CallingConv::X86_WatCall)
-      return CSR_16_WatCall_SaveList;
+      return CSR_16_AllRegs_SaveList;
     return CSR_16_SaveList;
   }
 

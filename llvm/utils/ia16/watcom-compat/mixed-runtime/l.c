@@ -99,6 +99,14 @@ unsigned short __watcall l_far_pointer(unsigned short prefix,
 #endif
 }
 
+#ifndef OMIT_LLVM_WATCALL_UNUSED_DX_TARGET
+unsigned short __watcall l_far_pointer_multiply(unsigned short prefix,
+                                               far_u16_ptr pointer) {
+  unsigned short value = *pointer;
+  return prefix + value * 1234u + (value + 7u) * 33u;
+}
+#endif
+
 unsigned short __watcall l_symbol_call(unsigned short value) {
   return (value ^ 0x5aa5) + l_symbol_data;
 }
@@ -141,7 +149,9 @@ unsigned short l_driver(void) {
          (((w_symbol_data != 0x2468) ||
            (w_far_pointer(0x2468, (far_u16_ptr)&w_far_data) !=
             (0x2468 + 0x89ab)))
-          << 15);
+          << 15) |
+         (w_far_pointer_multiply_caller(0x2468, (far_u16_ptr)&l_far_data,
+                                        0x0246) != 0xdf2a);
 }
 
 // A live SI value must survive a real Watcom callee that modifies SI.

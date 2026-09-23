@@ -99,6 +99,13 @@ unsigned short __watcall w_far_pointer(unsigned short prefix,
 #endif
 }
 
+// The third WatCall scalar lives in DX. Keep it live across the LLVM call to
+// verify that the callee preserves DX when only AX and BX:CX are assigned.
+unsigned short __watcall w_far_pointer_multiply_caller(
+    unsigned short prefix, far_u16_ptr pointer, unsigned short seed) {
+  return l_far_pointer_multiply(prefix, pointer) + seed;
+}
+
 unsigned short __watcall w_symbol_call(unsigned short value) {
   return (value ^ 0xa5a5) + w_symbol_data;
 }

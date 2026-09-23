@@ -11,7 +11,7 @@ LINKER = ENV.fetch('IA16_LLD')
 WCC = File.join(ENV.fetch('WATCOM'), 'binl64', 'wcc')
 QEMU = ENV.fetch('QEMU_BIN', 'qemu-system-i386')
 FileUtils.mkdir_p(OUTPUT)
-%w[shared.h l.c w.c start.asm layout.ld boot.asm].each do |file|
+%w[shared.h l.c w.c start.asm layout.ld boot.asm unused-dx-clobber.asm].each do |file|
   FileUtils.cp(File.join(SOURCE, file), File.join(OUTPUT, file))
 end
 
@@ -36,7 +36,8 @@ results = []
                   bad_llvm_i64_spill_argument
                   bad_watcom_i64_spill_argument bad_llvm_cdecl bad_llvm_stdcall bad_watcom_cdecl bad_watcom_stdcall]
     variants.concat(%w[bad_llvm_far_pointer bad_watcom_far_pointer])
-    variants.concat(%w[missing_modify missing_preservation]) if opt == 2
+    variants << 'bad_llvm_watcall_unused_dx' if watcom_opt == 'ox'
+    variants << 'missing_modify' if opt == 2
     variants.each do |variant|
       args = ['--target=ia16-pc-msdos', '-fwatcom-compat', "-O#{opt}",
               '-fno-inline', '-fno-optimize-sibling-calls']
@@ -48,14 +49,15 @@ results = []
       args << '-DBAD_LLVM_CDECL' if variant == 'bad_llvm_cdecl'
       args << '-DBAD_LLVM_STDCALL' if variant == 'bad_llvm_stdcall'
       args << '-DBAD_LLVM_FAR_POINTER_RESULT' if variant == 'bad_llvm_far_pointer'
-      if variant == 'missing_preservation'
-        run(CLANG, *args, '-S', '-emit-llvm', OUTPUT + '/l.c', '-o', OUTPUT + '/l.ll')
-        ir = File.read(OUTPUT + '/l.ll')
-        raise 'preservation control found no attribute' unless ir.include?('"no_caller_saved_registers"')
-        File.write(OUTPUT + '/l.ll', ir.gsub('"no_caller_saved_registers"', ''))
-        run(CLANG, '--target=ia16-pc-msdos', '-O2', '-c', OUTPUT + '/l.ll', '-o', OUTPUT + '/l.o')
-      else
-        run(CLANG, *args, '-c', OUTPUT + '/l.c', '-o', OUTPUT + '/l.o')
+      args << '-DOMIT_LLVM_WATCALL_UNUSED_DX_TARGET' if
+        variant == 'bad_llvm_watcall_unused_dx'
+      run(CLANG, *args, '-c', OUTPUT + '/l.c', '-o', OUTPUT + '/l.o')
+      extra_objects = []
+      if variant == 'bad_llvm_watcall_unused_dx'
+        bad_dx_object = OUTPUT + '/unused-dx-clobber.o'
+        run('nasm', '-f', 'elf32', OUTPUT + '/unused-dx-clobber.asm',
+            '-o', bad_dx_object)
+        extra_objects << bad_dx_object
       end
       w_obj = OUTPUT + '/w.obj'
       watcom_define = {
@@ -76,7 +78,7 @@ results = []
       run('nasm', '-f', 'elf32', *flags, OUTPUT + '/start.asm',
           '-o', OUTPUT + '/start.o')
       run(LINKER, '-m', 'elf_ia16', '-T', OUTPUT + '/layout.ld',
-          OUTPUT + '/start.o', OUTPUT + '/l.o', w_obj,
+          OUTPUT + '/start.o', OUTPUT + '/l.o', *extra_objects, w_obj,
           '-o', OUTPUT + '/runtime.elf')
       run('objcopy', '-O', 'binary', OUTPUT + '/runtime.elf', OUTPUT + '/runtime.bin')
       runtime = File.binread(OUTPUT + '/runtime.bin')
@@ -102,8 +104,8 @@ results = []
                    'bad_watcom_cdecl' => 67, 'bad_watcom_stdcall' => 67,
                    'bad_llvm_far_pointer' => 67,
                    'bad_watcom_far_pointer' => 67,
-                   'missing_modify' => 67,
-                   'missing_preservation' => 67 }.fetch(variant)
+                   'bad_llvm_watcall_unused_dx' => 67,
+                   'missing_modify' => 67 }.fetch(variant)
       results << { llvm_opt: opt, watcom_opt: watcom_opt, variant: variant,
                    exit: actual, expected: expected }
       File.write(OUTPUT + '/results.json', JSON.pretty_generate(results) + "\n")
