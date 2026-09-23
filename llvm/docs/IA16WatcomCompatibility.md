@@ -26,13 +26,26 @@ It covers:
   Watcom's leading underscore and X86 WatCall functions use its trailing
   underscore. The measured function forms include explicit `__watcall` and
   register `#pragma aux` contracts such as `parm [bx]`. File-scope `static`
-  symbols keep internal linkage with their decorated spelling. Explicit asm
-  labels and `#pragma aux` aliases retain the supplied spelling. C++-linkage
-  names, unannotated functions, stack-only `#pragma aux` forms, non-IA-16
-  targets and unprofiled output remain unchanged. Automatic `__cdecl` and
-  `__stdcall` decoration is not included. LLD preserves OMF `PUBDEF` and
-  `EXTDEF` names literally: `foo` and `foo_` are distinct, and an OMF
-  reference to `foo_` resolves only to a definition named `foo_`.
+  symbols keep internal linkage with their decorated spelling. Explicit
+  `__cdecl` and `__stdcall` C functions also use Watcom's leading underscore,
+  including file-scope `static` functions; the measured 16-bit small-model
+  `__stdcall` name has no `@N` suffix. The C `cdecl` attribute spelling
+  supported by Clang follows the same rule. These additions preserve the call
+  conventions already represented by the function types. A WCC oracle rejects
+  a C function first introduced by an implicit C89 call or an ordinary
+  declaration and only later marked `__cdecl`; the profile diagnoses this
+  source order. Unused compiler-synthesized builtin declarations do not count
+  as earlier source declarations, so a header may give a builtin its first
+  source declaration as `__cdecl`. When the first source declaration is
+  explicit, later declarations may omit `__cdecl` and retain its spelling.
+  Ordinary unannotated C functions remain unchanged; their
+  default small-model naming and register-argument ABI are outside this
+  verified scope.
+  Explicit asm labels and `#pragma aux` aliases retain the supplied spelling.
+  C++-linkage names, stack-only `#pragma aux` forms, non-IA-16 targets and
+  unprofiled output remain unchanged. LLD preserves OMF `PUBDEF` and `EXTDEF`
+  names literally: `foo` and `foo_` are distinct, and an OMF reference to
+  `foo_` resolves only to a definition named `foo_`.
 - `__watcall` scalars use the first free AX, DX, BX, CX register. A 32-bit
   integer uses low/high AX:DX or BX:CX; if neither pair is free, the integer
   and all later arguments use stack slots. A trailing scalar may fill a free
@@ -81,16 +94,18 @@ code.
 ## Acceptance evidence
 
 The mixed-runtime fixture under `llvm/utils/ia16/watcom-compat/mixed-runtime/`
-links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 76
+links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 100
 runs cover LLVM O0/O1/O2 against Watcom `-od`/`-ox`, both call directions, stack
 balance, SI/DI/BP sentinels, DX/CX preservation across multiplication, AX
 preservation across DX-return calls, and a live SI value across a real Watcom
 SI clobber. Unaliased explicit-WatCall calls and cross-referenced C data check
 the measured function suffix and data prefix in both compiler directions. An
 unaliased register `#pragma aux` call also verifies its WatCall spelling; the
-existing explicit aliases continue to use their exact names. The added 32-bit
-cases exercise a mixed scalar/pair signature and a pair-exhaustion stack suffix
-in both directions. The five measured 64-bit
+existing explicit aliases continue to use their exact names. Unaliased
+two-argument `__cdecl` and `__stdcall` calls are checked in both directions,
+with four deliberate wrong-result variants covering each convention in either
+compiler. The added 32-bit cases exercise a mixed scalar/pair signature and a
+pair-exhaustion stack suffix in both directions. The five measured 64-bit
 argument shapes cover one/two/three scalar prefixes, a second 64-bit argument,
 and a prefix followed by two 64-bit arguments and a tail. Distinct-word
 transforms validate both call directions. Two additional negative variants
@@ -114,11 +129,12 @@ owning MachineFunction rather than a shared thread-local buffer.
 
 On 2026-09-22, the atomic-spill extension independently passed the 541-path
 focused regression replay and all 76 mixed-runtime checks with the rebuilt
-Clang and the existing LLD. The preceding register-order checkpoint passed
-541 regression tests and 64 mixed-runtime checks. The new pair-exhaustion and 64-bit atomic-spill
-runtime cases failed with the previous allocator before their fixes. Open
-Watcom WCC was 2.0 beta, built January 7, 2025; the
-earlier scalar and single-multiword register/stack observations are recorded in
+Clang and the existing LLD. The expanded explicit-calling-convention fixture
+passed all 100 mixed-runtime checks. The preceding register-order checkpoint
+passed 541 regression tests and 64 mixed-runtime checks. The new
+pair-exhaustion and 64-bit atomic-spill runtime cases failed with the previous
+allocator before their fixes. Open Watcom WCC was 2.0 beta, built January 7,
+2025. Earlier scalar and single-multiword register/stack observations are in
 `llvm/utils/ia16/watcom-compat/asm-observations/watcall-multiword.wdis.txt`.
 The current mixed-runtime fixtures additionally exercise the five measured
 64-bit spill signatures. These results establish only the scope described above.

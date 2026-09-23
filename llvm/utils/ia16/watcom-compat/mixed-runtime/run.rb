@@ -34,7 +34,7 @@ results = []
                   bad_llvm_i64_transform bad_watcom_i64_transform
                   bad_llvm_i64_constant bad_watcom_i64_constant
                   bad_llvm_i64_spill_argument
-                  bad_watcom_i64_spill_argument]
+                  bad_watcom_i64_spill_argument bad_llvm_cdecl bad_llvm_stdcall bad_watcom_cdecl bad_watcom_stdcall]
     variants.concat(%w[missing_modify missing_preservation]) if opt == 2
     variants.each do |variant|
       args = ['--target=ia16-pc-msdos', '-fwatcom-compat', "-O#{opt}",
@@ -44,6 +44,8 @@ results = []
       args << '-DBAD_LLVM_I64_TRANSFORM' if variant == 'bad_llvm_i64_transform'
       args << '-DBAD_LLVM_I64_CONSTANT' if variant == 'bad_llvm_i64_constant'
       args << '-DBAD_LLVM_I64_SPILL_ARGUMENT' if variant == 'bad_llvm_i64_spill_argument'
+      args << '-DBAD_LLVM_CDECL' if variant == 'bad_llvm_cdecl'
+      args << '-DBAD_LLVM_STDCALL' if variant == 'bad_llvm_stdcall'
       if variant == 'missing_preservation'
         run(CLANG, *args, '-S', '-emit-llvm', OUTPUT + '/l.c', '-o', OUTPUT + '/l.ll')
         ir = File.read(OUTPUT + '/l.ll')
@@ -55,6 +57,8 @@ results = []
       end
       w_obj = OUTPUT + '/w.obj'
       watcom_define = {
+        'bad_watcom_cdecl' => 'BAD_WATCOM_CDECL',
+        'bad_watcom_stdcall' => 'BAD_WATCOM_STDCALL',
         'bad_watcom_long_pair' => 'BAD_WATCOM_LONG_PAIR',
         'bad_watcom_i64_transform' => 'BAD_WATCOM_I64_TRANSFORM',
         'bad_watcom_i64_constant' => 'BAD_WATCOM_I64_CONSTANT',
@@ -91,6 +95,8 @@ results = []
                    'bad_watcom_i64_constant' => 67,
                    'bad_llvm_i64_spill_argument' => 67,
                    'bad_watcom_i64_spill_argument' => 67,
+                   'bad_llvm_cdecl' => 67, 'bad_llvm_stdcall' => 67,
+                   'bad_watcom_cdecl' => 67, 'bad_watcom_stdcall' => 67,
                    'missing_modify' => 67,
                    'missing_preservation' => 67 }.fetch(variant)
       results << { llvm_opt: opt, watcom_opt: watcom_opt, variant: variant,

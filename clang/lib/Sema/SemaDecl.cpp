@@ -3748,6 +3748,26 @@ const AttributedType *Sema::getCallingConvAttributedType(QualType T) const {
   return AT;
 }
 
+static const AttributedType *getWatcomCDeclAttributedType(
+    QualType T, const ASTContext &Context) {
+  while (!T.isNull()) {
+    if (const auto *AT = dyn_cast<AttributedType>(T.getTypePtr())) {
+      if (AT->getAttrKind() == attr::CDecl)
+        return AT;
+      T = AT->getModifiedType();
+      continue;
+    }
+
+    // The explicit attribute may be carried by a typedef used to declare the
+    // function, rather than appearing on the declaration's type directly.
+    QualType Desugared = T.getSingleStepDesugaredType(Context);
+    if (Desugared == T)
+      break;
+    T = Desugared;
+  }
+  return nullptr;
+}
+
 template <typename T>
 static bool haveIncompatibleLanguageLinkages(const T *Old, const T *New) {
   const DeclContext *DC = Old->getDeclContext();
@@ -4026,6 +4046,52 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
   FunctionType::ExtInfo OldTypeInfo = OldType->getExtInfo();
   FunctionType::ExtInfo NewTypeInfo = NewType->getExtInfo();
   bool RequiresAdjustment = false;
+
+  // Open Watcom rejects a C function that is first declared with its default
+  // convention and only later marked __cdecl. Clang's IA-16 default
+  // convention is already cdecl, so the ordinary calling-convention check
+  // below cannot see this source-level ABI mismatch. Diagnose it in the
+  // opt-in compatibility profile instead of emitting a name that differs
+  // from what WCC accepts.
+  if (getLangOpts().WatcomCompat &&
+      Context.getTargetInfo().getTriple().getArch() == llvm::Triple::ia16 &&
+      (!getLangOpts().CPlusPlus || New->isExternC()) &&
+      OldTypeInfo.getCC() == NewTypeInfo.getCC()) {
+    if (getWatcomCDeclAttributedType(New->getType(), Context)) {
+      bool EarlierCDecl = false;
+      const FunctionDecl *FirstWritten = nullptr;
+      bool FirstWrittenHasExplicitCC = false;
+      for (const FunctionDecl *Prev = Old->getMostRecentDecl(); Prev;
+           Prev = Prev->getPreviousDecl()) {
+        // Clang predeclares builtin functions even when they have not been
+        // referenced. An unused implicit builtin is not an earlier Watcom
+        // declaration and must not prevent an explicitly-conventioned header
+        // declaration. If source code called the builtin before that
+        // declaration, however, Watcom treats the call's implicit declaration
+        // as an earlier declaration.
+        if (Prev->isImplicit() && Prev->getBuiltinID() && !Prev->isUsed())
+          continue;
+
+        const TypeSourceInfo *TSI = Prev->getTypeSourceInfo();
+        QualType PrevSourceType = TSI ? TSI->getType() : Prev->getType();
+        EarlierCDecl |=
+            getWatcomCDeclAttributedType(PrevSourceType, Context) != nullptr;
+        // This walk starts at the newest declaration, so keep replacing these
+        // until the earliest written declaration in the chain is reached.
+        FirstWritten = Prev;
+        FirstWrittenHasExplicitCC =
+            getCallingConvAttributedType(PrevSourceType) ||
+            getWatcomCDeclAttributedType(PrevSourceType, Context);
+      }
+
+      if (FirstWritten && !EarlierCDecl && !FirstWrittenHasExplicitCC) {
+        Diag(New->getLocation(), diag::err_watcom_cdecl_after_implicit)
+            << New->getName();
+        Diag(FirstWritten->getLocation(), diag::note_previous_declaration);
+        return true;
+      }
+    }
+  }
 
   if (OldTypeInfo.getCC() != NewTypeInfo.getCC()) {
     FunctionDecl *First = Old->getFirstDecl();

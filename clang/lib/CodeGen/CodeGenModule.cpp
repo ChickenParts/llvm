@@ -2537,6 +2537,43 @@ static bool hasWatcomCLinkage(const CodeGenModule &CGM, const NamedDecl *ND) {
   return false;
 }
 
+static bool hasExplicitWatcomCOrStdCall(
+    QualType T, const ASTContext &Context) {
+  while (!T.isNull()) {
+    if (const auto *AT = dyn_cast<AttributedType>(T.getTypePtr())) {
+      if (AT->isCallingConv() &&
+          (AT->getAttrKind() == attr::CDecl ||
+           AT->getAttrKind() == attr::StdCall))
+        return true;
+      T = AT->getModifiedType();
+      continue;
+    }
+
+    // A declaration can spell its function type through a typedef whose
+    // underlying type carries the explicit calling-convention attribute.
+    QualType Desugared = T.getSingleStepDesugaredType(Context);
+    if (Desugared == T)
+      break;
+    T = Desugared;
+  }
+  return false;
+}
+
+static bool hasExplicitWatcomCOrStdCall(const FunctionDecl *FD) {
+  // A later compatible redeclaration can inherit the canonical function type
+  // from an earlier declaration and lose the call-convention sugar. Preserve
+  // the spelling decision from any declaration in the chain's source type,
+  // including a typedef that carries the attribute.
+  for (const FunctionDecl *Redecl : FD->redecls()) {
+    const TypeSourceInfo *TSI = Redecl->getTypeSourceInfo();
+    if (!TSI)
+      continue;
+    if (hasExplicitWatcomCOrStdCall(TSI->getType(), FD->getASTContext()))
+      return true;
+  }
+  return false;
+}
+
 static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
                                       const NamedDecl *ND,
                                       bool OmitMultiVersionMangling = false) {
@@ -2634,12 +2671,11 @@ static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
   std::string Name(Out.str());
   if (hasWatcomCLinkage(CGM, ND) && !ND->hasAttr<AsmLabelAttr>()) {
     if (const auto *FD = dyn_cast<FunctionDecl>(ND)) {
-      // WatCall uses this spelling whether selected by __watcall or by a
-      // #pragma aux register contract. An explicit asm label above remains
-      // authoritative.
       const auto *FT = FD->getType()->getAs<FunctionType>();
       if (FT && FT->getCallConv() == CC_X86WatCall)
         Name += '_';
+      else if (hasExplicitWatcomCOrStdCall(FD))
+        Name.insert(Name.begin(), '_');
     } else if (const auto *VD = dyn_cast<VarDecl>(ND)) {
       if (VD->isFileVarDecl())
         Name.insert(Name.begin(), '_');

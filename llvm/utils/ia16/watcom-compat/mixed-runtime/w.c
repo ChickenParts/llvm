@@ -95,6 +95,9 @@ unsigned short __watcall w_symbol_call(unsigned short value) {
 unsigned short w_aux_symbol(unsigned short value) { return value + 0x1234; }
 
 unsigned short w_driver(void) {
+  if (l_cdecl_named(7, 11) != 84 ||
+      l_stdcall_named(7, 11) != 106) return 1;
+
   return (l_bx(35) != 42) | ((l_pair(100, 31) != 69) << 1) |
          ((l_dx() != 1234) << 2) | ((l_caller(7, 11) != 40) << 3) |
          ((l_routine(7, 11) != 62) << 4) |
@@ -167,3 +170,19 @@ unsigned short w_pressure(void) {
 }
 
 unsigned short w_dxmul(unsigned short a, unsigned short b) { return a * b; }
+
+unsigned short __cdecl w_cdecl_named(unsigned short a, unsigned short b) {
+#ifdef BAD_WATCOM_CDECL
+ return a + 3 * b + 1;
+#else
+ return a + 3 * b;
+#endif
+}
+
+unsigned short __stdcall w_stdcall_named(unsigned short a, unsigned short b) {
+#ifdef BAD_WATCOM_STDCALL
+ return a + 5 * b + 1;
+#else
+ return a + 5 * b;
+#endif
+}

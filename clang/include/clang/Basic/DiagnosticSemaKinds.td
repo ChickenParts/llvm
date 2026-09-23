@@ -526,6 +526,9 @@ def note_watcom_aux_unknown_target : Note<
   "declare '%0' before '#pragma aux' so the calling convention can be applied">;
 def err_watcom_aux_conflict : Error<
   "#pragma aux '%0' conflicts with the declared calling convention">;
+def err_watcom_cdecl_after_implicit : Error<
+  "function '%0' was first declared without an explicit calling convention "
+  "and cannot later be redeclared as __cdecl under -fwatcom-compat">;
 def note_watcom_aux_conflict : Note<
   "function '%0' is already declared with a different calling convention">;
 def note_watcom_aux_applied : Note<

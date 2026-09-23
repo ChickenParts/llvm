@@ -102,3 +102,7 @@ unsigned short __watcall w_symbol_call(unsigned short);
 unsigned short l_aux_symbol(unsigned short);
 #pragma aux w_aux_symbol parm [bx]
 unsigned short w_aux_symbol(unsigned short);
+unsigned short __cdecl l_cdecl_named(unsigned short, unsigned short);
+unsigned short __stdcall l_stdcall_named(unsigned short, unsigned short);
+unsigned short __cdecl w_cdecl_named(unsigned short, unsigned short);
+unsigned short __stdcall w_stdcall_named(unsigned short, unsigned short);

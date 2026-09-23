@@ -95,6 +95,9 @@ unsigned short __watcall l_symbol_call(unsigned short value) {
 unsigned short l_aux_symbol(unsigned short value) { return value + 0x2345; }
 
 unsigned short l_driver(void) {
+  if (w_cdecl_named(7, 11) != 40 ||
+      w_stdcall_named(7, 11) != 62) return 1;
+
   return (w_bx(35) != 42) | ((w_pair(100, 31) != 69) << 1) |
          ((w_dx() != 1234) << 2) | ((w_caller(7, 11) != 40) << 3) |
          ((w_routine(7, 11) != 62) << 4) |
@@ -159,3 +162,19 @@ unsigned short l_reg_pressure(void) {
 }
 
 unsigned short l_dxmul(unsigned short a, unsigned short b) { return a * b; }
+
+unsigned short __cdecl l_cdecl_named(unsigned short a, unsigned short b) {
+#ifdef BAD_LLVM_CDECL
+ return a + 7 * b + 1;
+#else
+ return a + 7 * b;
+#endif
+}
+
+unsigned short __stdcall l_stdcall_named(unsigned short a, unsigned short b) {
+#ifdef BAD_LLVM_STDCALL
+ return a + 9 * b + 1;
+#else
+ return a + 9 * b;
+#endif
+}
