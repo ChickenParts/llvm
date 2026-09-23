@@ -43,6 +43,10 @@ public:
 
   void emitFunctionBodyStart() override;
   void emitInstruction(const MachineInstr *MI) override;
+  bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                       const char *ExtraCode, raw_ostream &O) override;
+  bool PrintAsmMemoryOperand(const MachineInstr *MI, unsigned OpNo,
+                             const char *ExtraCode, raw_ostream &O) override;
 
 public:
   static char ID;
@@ -92,6 +96,38 @@ void VAXAsmPrinter::emitFunctionBodyStart() {
   MF->getInfo<VAXMachineFunctionInfo>()->setEntryMask(Mask);
   OutStreamer->AddComment("VAX procedure entry mask");
   OutStreamer->emitIntValue(Mask, 2);
+}
+
+bool VAXAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                                    const char *ExtraCode, raw_ostream &O) {
+  // Let the generic printer handle modifiers such as %c and %n.
+  if (ExtraCode && ExtraCode[0])
+    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, O);
+
+  const MachineOperand &MO = MI->getOperand(OpNo);
+  if (MO.isReg()) {
+    const TargetRegisterInfo *TRI = MF->getSubtarget().getRegisterInfo();
+    O << '%' << StringRef(TRI->getRegAsmName(MO.getReg())).lower();
+    return false;
+  }
+  if (MO.isImm()) {
+    O << '$' << MO.getImm();
+    return false;
+  }
+
+  return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, O);
+}
+
+bool VAXAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
+                                          unsigned OpNo,
+                                          const char *ExtraCode,
+                                          raw_ostream &O) {
+  if ((ExtraCode && ExtraCode[0]) || !MI->getOperand(OpNo).isReg())
+    return true;
+  O << '(';
+  bool Failed = PrintAsmOperand(MI, OpNo, nullptr, O);
+  O << ')';
+  return Failed;
 }
 
 void VAXAsmPrinter::emitInstruction(const MachineInstr *MI) {

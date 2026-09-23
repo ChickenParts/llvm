@@ -93,6 +93,17 @@ def VAXMemOp : Operand<iPTR> {
   let PrintMethod = "printVAXOp";
   let OperandType = "OPERAND_MEMORY";
 }
+// Keep direct-register destinations on their normal register operand class.
+def VAXMemoryOnlyAsmOperand : AsmOperandClass {
+  let Name = "VAXMemoryOnly";
+  let PredicateMethod = "isVAXMemoryOnly";
+  let RenderMethod = "addVAXMemOperands";
+}
+def VAXMemoryOnly : Operand<iPTR> {
+  let ParserMatchClass = VAXMemoryOnlyAsmOperand;
+  let PrintMethod = "printVAXOp";
+  let OperandType = "OPERAND_MEMORY";
+}
 def VAXAddr : ComplexPattern<iPTR, 2, "SelectVAXAddr", [], [], 1>;
 // Code generation selects a base and displacement; MC packs one operand.
 
@@ -415,6 +426,10 @@ def ADJCALLSTACKUP : VAXPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
 // HALT/NOP.
 def MTPR : VAXOp<(outs), (ins vaxop:$src, vaxop:$pr), "mtpr\t$src, $pr", [], 0xDA>;
 def MFPR : VAXOp<(outs GPR:$dst), (ins vaxop:$pr), "mfpr\t$pr, $dst", [], 0xDB>;
+// Preserve MFPR's register definition while accepting memory output in asm.
+let isAsmParserOnly = 1 in
+def MFPRm : VAXOp<(outs), (ins vaxop:$pr, VAXMemoryOnly:$dst),
+                  "mfpr\t$pr, $dst", [], 0xDB>;
 def HALT : VAX1Op<(outs), (ins), "halt", [], 0x00>;
 def NOP  : VAX1Op<(outs), (ins), "nop", [], 0x01>;
 

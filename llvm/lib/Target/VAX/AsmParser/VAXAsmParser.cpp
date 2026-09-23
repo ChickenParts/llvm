@@ -144,6 +144,9 @@ struct VAXOperand : public MCParsedAsmOperand {
   bool isVAXMem() const {
     return Kind == k_Register || (Kind == k_Expr && !IsImmediateSyntax);
   }
+  bool isVAXMemoryOnly() const {
+    return Kind == k_Expr && !IsImmediateSyntax;
+  }
   bool isVAXAddr() const { return isVAXOp(); }
   bool isBrTarget() const { return isVAXOp(); }
   bool isCallTarget() const { return isVAXOp(); }
@@ -167,6 +170,8 @@ struct VAXOperand : public MCParsedAsmOperand {
     assert(N == 1 && isVAXOp());
     if (isReg())
       Inst.addOperand(MCOperand::createReg(getReg()));
+    else if (IsImmediateSyntax)
+      addImmOperands(Inst, N);
     else
       Inst.addOperand(MCOperand::createExpr(getExpr()));
   }
