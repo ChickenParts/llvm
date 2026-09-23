@@ -7,7 +7,7 @@ broader limits remain tracked at https://github.com/ChickenParts/llvm/issues/44.
 
 ## Rebased build and accepted checks
 
-The acceptance branch tracks current `metachicken` and upstream LLVM main.
+The integration checkpoint rebases the VAX work onto `metachicken`.
 Assertion-enabled Clang, LLVM tools and LLD build successfully. VAX adaptations
 cover the upstream StringSwitch and target-machine constructor API changes.
 The focused CodeGen, MC, LLD and Clang driver suite passes 49/49 tests.
@@ -95,34 +95,6 @@ original 15 failing shift cases and wrong-result pressure select are repaired.
 All 30 independent shift CPU cases and four pressure cases pass on the rebased
 compiler/LLD, with rejecting controls. The pressure fixture confirms actual
 spills; this is not exhaustive validation of every flag-sensitive instruction.
-
-## Rooster consumer boot acceptance (2026-09-23)
-
-A fresh LLVM-enabled build of pinned Rooster `f4b5a38fd150e302894b407704577e2cd36ec6b8`
-produced stage 1, stage 2, Chick and the ISO. The source and ELF inputs were not
-changed. The isolated consumer copy used a CMake gate change to permit Clang; the
-positive ISO differs from the original only at the configuration byte that
-changes `timeout: 3` to `timeout: 0`, selecting Chick immediately. SIMH 9c20f9ca
-then reaches the Rooster banner, Chick, twelve Crow requests, and the Chick idle
-breakpoint at PC `0x80402cc0`.
-
-The invalid-kernel control changes only `boot://chick` to `boot://xhick`; it
-fails to open the kernel and never reaches Chick idle. Positive/negative boot
-logs and byte manifests are under `/tmp/llvm-acceptance-20260923/rooster-abi-autoboot/`
-and `/tmp/llvm-acceptance-20260923/rooster-abi-negative/`. The positive manifest
-records original ISO SHA-256 `fd9e34b12eac5973bb725204ac8c40c782a754e94cf12a3ab40973cb2771964e`,
-timeout-zero variant SHA-256 `4d98ebb85f2acc3c395b7eb516732d0d58d20bd4649d24b77a0f37b6030c32ce`,
-and changed offset 174248. The negative manifest records variant SHA-256
-`f3876f30b79dae39d37b3c6636d12e607494e0b9cfad940268c4e3ef4b296313` and its
-separate one-byte kernel-path change. Acceptance summary and code hashes are in
-`/tmp/llvm-acceptance-20260923/vax-abi-acceptance.json`; that summary records
-49 lit tests and the pinned `snprintf("x=%08lx", ...)` regression passing.
-
-The direct menu EXPECT/resume probe still reports `Unreasonable PSL 04000000`,
-identically with GNU and LLVM stage 2. The accepted path uses the documented
-immediate-default configuration because the consumer menu input/timer path is
-not available in this SIMH setup; this is not treated as an LLVM-specific pass
-or failure.
 
 ## Native Rooster acceptance, 2026-09-23
 
