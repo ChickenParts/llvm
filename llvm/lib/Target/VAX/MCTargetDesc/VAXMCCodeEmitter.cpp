@@ -305,16 +305,19 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::MOVLmi:
     OpByte = VAXOp::MOVL; break;
   case VAX::MOVWrr: case VAX::MOVWri: case VAX::MOVWmr: OpByte = VAXOp::MOVW; break;
-  case VAX::MOVBrr: case VAX::MOVBri: case VAX::MOVBmr: OpByte = VAXOp::MOVB; break;
+  case VAX::MOVBrr: case VAX::MOVBri: case VAX::MOVBmr: case VAX::MOVBmi:
+    OpByte = VAXOp::MOVB; break;
   case VAX::MOVZBL: OpByte = VAXOp::MOVZBL; break;
   case VAX::MOVZWL: OpByte = VAXOp::MOVZWL; break;
   case VAX::CVTBL: OpByte = VAXOp::CVTBL; break;
   case VAX::CVTWL: OpByte = VAXOp::CVTWL; break;
   case VAX::CLRL: case VAX::CLRLm: OpByte = VAXOp::CLRL; break;
   case VAX::CLRBm: OpByte = VAXOp::CLRB; break;
-  case VAX::ADDL2rr: case VAX::ADDL2ri: OpByte = VAXOp::ADDL2; break;
+  case VAX::ADDL2rr: case VAX::ADDL2ri: case VAX::ADDL2riSP:
+    OpByte = VAXOp::ADDL2; break;
   case VAX::ADDL3: OpByte = VAXOp::ADDL3; break;
-  case VAX::SUBL2rr: case VAX::SUBL2ri: OpByte = VAXOp::SUBL2; break;
+  case VAX::SUBL2rr: case VAX::SUBL2ri: case VAX::SUBL2riSP:
+    OpByte = VAXOp::SUBL2; break;
   case VAX::SUBL3: OpByte = VAXOp::SUBL3; break;
   case VAX::MULL2: OpByte = VAXOp::MULL2; break;
   case VAX::MULL3: OpByte = VAXOp::MULL3; break;
@@ -325,15 +328,15 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::MCOML: OpByte = VAXOp::MCOML; break;
   case VAX::INSVrr: case VAX::INSVmr: OpByte = VAXOp::INSV; break;
   case VAX::EXTZV: OpByte = VAXOp::EXTZV; break;
-  case VAX::ASHL: OpByte = VAXOp::ASHL; break;
-  case VAX::MNEGL: OpByte = VAXOp::MNEGL; break;
+  case VAX::ASHL: case VAX::ASHLri: OpByte = VAXOp::ASHL; break;
+  case VAX::MNEGL: case VAX::MNEGLri: OpByte = VAXOp::MNEGL; break;
   case VAX::MNEGB: OpByte = VAXOp::MNEGB; break;
   case VAX::INCL: OpByte = VAXOp::INCL; break;
   case VAX::DECL: OpByte = VAXOp::DECL; break;
   case VAX::ADWC: OpByte = VAXOp::ADWC; break;
   case VAX::SUBB3: OpByte = VAXOp::SUBB3; break;
   case VAX::MOVQ: OpByte = VAXOp::MOVQ; break;
-  case VAX::CMPL: OpByte = VAXOp::CMPL; break;
+  case VAX::CMPL: case VAX::CMPLri: OpByte = VAXOp::CMPL; break;
   case VAX::TSTL: case VAX::TSTLm: OpByte = VAXOp::TSTL; break;
   case VAX::SOBGTR: OpByte = VAXOp::SOBGTR; break;
   case VAX::PUSHR: OpByte = VAXOp::PUSHR; break;
@@ -421,7 +424,7 @@ void VAXMCCodeEmitter::encodeInstruction(
   for (unsigned I = 0; I < OperandOrder.size(); ++I) {
     unsigned ImmSize = 4;
     switch (Opc) {
-    case VAX::MOVBrr: case VAX::MOVBri: case VAX::MOVBmr:
+    case VAX::MOVBrr: case VAX::MOVBri: case VAX::MOVBmr: case VAX::MOVBmi:
     case VAX::MNEGB: case VAX::SUBB3:
       ImmSize = 1;
       break;
@@ -429,7 +432,7 @@ void VAXMCCodeEmitter::encodeInstruction(
     case VAX::PUSHR: case VAX::POPR:
       ImmSize = 2;
       break;
-    case VAX::MOVZBL: case VAX::CVTBL: case VAX::ASHL:
+    case VAX::MOVZBL: case VAX::CVTBL: case VAX::ASHL: case VAX::ASHLri:
       if (I == 0)
         ImmSize = 1;
       break;

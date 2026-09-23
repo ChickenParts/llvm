@@ -154,6 +154,8 @@ def MOVWmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst),
                    "movw\t$src, $dst", [], 0xB0>;
 def MOVBmr : VAXOp<(outs), (ins GPR:$src, VAXMemOp:$dst),
                    "movb\t$src, $dst", [], 0x90>;
+def MOVBmi : VAXOp<(outs), (ins VAXImmediate:$src, VAXMemOp:$dst),
+                   "movb\t$src, $dst", [], 0x90>;
 def MOVZBL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzbl\t$src, $dst",
                    [], 0x9A>;
 def MOVZWL : VAXOp<(outs GPR:$dst), (ins VAXMemOp:$src), "movzwl\t$src, $dst",
@@ -185,6 +187,11 @@ def ADDL2ri : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
                     [], 0xC0> {
   let Constraints = "$src0 = $dst";
 }
+let isAsmParserOnly = 1 in
+def ADDL2riSP : VAXOp<(outs SPOnly:$dst), (ins SPOnly:$src0, i32imm:$src),
+                      "addl2\t$src, $dst", [], 0xC0> {
+  let Constraints = "$src0 = $dst";
+}
 def ADDL3   : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                     "addl3\t$a, $b, $dst",
                     [(set GPR:$dst, (add GPR:$a, GPR:$b))], 0xC1>;
@@ -197,6 +204,11 @@ def SUBL2rr : VAXOp<(outs GPR:$dst), (ins GPR:$src0, GPR:$src),
 def SUBL2ri : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
                     "subl2\t$src, $dst",
                     [], 0xC2> {
+  let Constraints = "$src0 = $dst";
+}
+let isAsmParserOnly = 1 in
+def SUBL2riSP : VAXOp<(outs SPOnly:$dst), (ins SPOnly:$src0, i32imm:$src),
+                      "subl2\t$src, $dst", [], 0xC2> {
   let Constraints = "$src0 = $dst";
 }
 def SUBL3   : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
@@ -230,6 +242,9 @@ def MCOML : VAXOp<(outs GPR:$dst), (ins GPR:$src),
 def ASHL  : VAXOp<(outs GPR:$dst), (ins GPR:$cnt, GPR:$src),
                   "ashl\t$cnt, $src, $dst",
                   [(set GPR:$dst, (shl GPR:$src, GPR:$cnt))], 0x78>;
+let isAsmParserOnly = 1 in
+def ASHLri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$cnt, GPR:$src),
+                   "ashl\t$cnt, $src, $dst", [], 0x78>;
 // EXTZV extracts an unsigned field from a register. For a defined i32 shift,
 // count is 0..31 and the field width is 32-count.
 def EXTZV : VAXOp<(outs GPR:$dst),
@@ -239,6 +254,9 @@ def EXTZV : VAXOp<(outs GPR:$dst),
 def MNEGL : VAXOp<(outs GPR:$dst), (ins GPR:$src),
                   "mnegl\t$src, $dst",
                   [], 0xCE>;
+let isAsmParserOnly = 1 in
+def MNEGLri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$src),
+                    "mnegl\t$src, $dst", [], 0xCE>;
 def MNEGB : VAXOp<(outs GPR:$dst), (ins vaxop:$src),
                   "mnegb\t$src, $dst", [], 0x8E>;
 def INCL  : VAXOp<(outs GPR:$dst), (ins GPR:$src0), "incl\t$dst",
@@ -273,6 +291,9 @@ def : Pat<(sdiv GPR:$dividend, GPR:$divisor),
 let SchedRW = [WriteALU], Defs = [PSL] in {
 def CMPL : VAXOp<(outs), (ins GPR:$a, GPR:$b), "cmpl\t$a, $b",
                  [], 0xD1>;
+let isAsmParserOnly = 1 in
+def CMPLri : VAXOp<(outs), (ins GPR:$a, VAXImmediate:$b), "cmpl\t$a, $b",
+                   [], 0xD1>;
 def TSTL : VAXOp<(outs), (ins GPR:$a), "tstl\t$a",
                  [], 0xD5>;
 def TSTLm : VAXOp<(outs), (ins VAXMemOp:$a), "tstl\t$a",
