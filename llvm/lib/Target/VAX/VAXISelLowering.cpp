@@ -1042,6 +1042,17 @@ SDValue VAXTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
   // obtain the new stack size.
   SDValue Sub = DAG.getNode(ISD::SUB, DL, MVT::i32, StackPointer, Size);
 
+  // The builder rounds Size to the target stack alignment, but preserves a
+  // stronger alloca alignment here. Align the returned base down so the
+  // allocation is valid even when the incoming SP is only stack-aligned.
+  unsigned RequestedAlign = Op.getConstantOperandVal(2);
+  unsigned StackAlign =
+      DAG.getSubtarget().getFrameLowering()->getStackAlign().value();
+  if (RequestedAlign > StackAlign)
+    Sub = DAG.getNode(ISD::AND, DL, MVT::i32, Sub,
+                      DAG.getSignedConstant(-static_cast<int64_t>(RequestedAlign),
+                                            DL, MVT::i32));
+
   // The SUB result is the address of the newly allocated storage. VAX call
   // sequences allocate outgoing arguments below the current SP separately.
   SDValue CopyChain = DAG.getCopyToReg(Chain, DL, SPReg, Sub);
