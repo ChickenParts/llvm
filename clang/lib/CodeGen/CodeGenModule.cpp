@@ -2522,6 +2522,21 @@ static bool isUniqueInternalLinkageDecl(GlobalDecl GD,
          (CGM.getFunctionLinkage(GD) == llvm::GlobalValue::InternalLinkage);
 }
 
+static bool hasWatcomCLinkage(const CodeGenModule &CGM, const NamedDecl *ND) {
+  if (!CGM.getLangOpts().WatcomCompat ||
+      CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16)
+    return false;
+
+  if (!CGM.getLangOpts().CPlusPlus)
+    return true;
+
+  if (const auto *FD = dyn_cast<FunctionDecl>(ND))
+    return FD->isExternC();
+  if (const auto *VD = dyn_cast<VarDecl>(ND))
+    return VD->isExternC();
+  return false;
+}
+
 static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
                                       const NamedDecl *ND,
                                       bool OmitMultiVersionMangling = false) {
@@ -2616,7 +2631,22 @@ static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
       CGM.getLangOpts().CUDAIsDevice)
     CGM.printPostfixForExternalizedDecl(Out, ND);
 
-  return std::string(Out.str());
+  std::string Name(Out.str());
+  if (hasWatcomCLinkage(CGM, ND) && !ND->hasAttr<AsmLabelAttr>()) {
+    if (const auto *FD = dyn_cast<FunctionDecl>(ND)) {
+      // WatCall uses this spelling whether selected by __watcall or by a
+      // #pragma aux register contract. An explicit asm label above remains
+      // authoritative.
+      const auto *FT = FD->getType()->getAs<FunctionType>();
+      if (FT && FT->getCallConv() == CC_X86WatCall)
+        Name += '_';
+    } else if (const auto *VD = dyn_cast<VarDecl>(ND)) {
+      if (VD->isFileVarDecl())
+        Name.insert(Name.begin(), '_');
+    }
+  }
+
+  return Name;
 }
 
 void CodeGenModule::UpdateMultiVersionNames(GlobalDecl GD,

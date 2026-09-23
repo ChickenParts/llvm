@@ -41,24 +41,6 @@ unsigned short l_reg_pressure(void);
 #pragma aux l_dxmul "l_dxmul" parm routine [] value [dx]
 unsigned short l_dxmul(unsigned short, unsigned short);
 
-#ifdef __WATCOMC__
-// Match the LLVM ELF symbols explicitly; Watcom normally appends an
-// underscore to these C names.
-#pragma aux w_long_mixed "w_long_mixed"
-#pragma aux w_long_spill "w_long_spill"
-#pragma aux l_long_mixed "l_long_mixed"
-#pragma aux l_long_spill "l_long_spill"
-#pragma aux w_i64_after_one_short "w_i64_after_one_short"
-#pragma aux w_i64_after_two_shorts "w_i64_after_two_shorts"
-#pragma aux w_i64_after_three_shorts "w_i64_after_three_shorts"
-#pragma aux w_two_i64 "w_two_i64"
-#pragma aux w_short_two_i64 "w_short_two_i64"
-#pragma aux l_i64_after_one_short "l_i64_after_one_short"
-#pragma aux l_i64_after_two_shorts "l_i64_after_two_shorts"
-#pragma aux l_i64_after_three_shorts "l_i64_after_three_shorts"
-#pragma aux l_two_i64 "l_two_i64"
-#pragma aux l_short_two_i64 "l_short_two_i64"
-#endif
 unsigned long __watcall w_long_mixed(unsigned short, unsigned long,
                                      unsigned short);
 unsigned long __watcall w_long_spill(unsigned short, unsigned short,
@@ -104,13 +86,19 @@ unsigned long long __watcall l_short_two_i64(unsigned short, unsigned long long,
 #pragma aux w_dxmul "w_dxmul" parm routine [] value [dx]
 unsigned short w_dxmul(unsigned short, unsigned short);
 
-#ifdef __WATCOMC__
-#pragma aux w_transform64 "w_transform64"
-#pragma aux w_constant64 "w_constant64"
-#pragma aux l_transform64 "l_transform64"
-#pragma aux l_constant64 "l_constant64"
-#endif
 unsigned long long __watcall w_transform64(unsigned long long);
 unsigned long long __watcall w_constant64(void);
 unsigned long long __watcall l_transform64(unsigned long long);
 unsigned long long __watcall l_constant64(void);
+
+// These names deliberately have no #pragma aux aliases. Open Watcom's
+// explicit __watcall functions use a trailing underscore, and C data uses a
+// leading underscore; the mixed call directions validate both spellings.
+extern unsigned short l_symbol_data;
+extern unsigned short w_symbol_data;
+unsigned short __watcall l_symbol_call(unsigned short);
+unsigned short __watcall w_symbol_call(unsigned short);
+#pragma aux l_aux_symbol parm [bx]
+unsigned short l_aux_symbol(unsigned short);
+#pragma aux w_aux_symbol parm [bx]
+unsigned short w_aux_symbol(unsigned short);

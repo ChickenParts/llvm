@@ -22,14 +22,14 @@ void siclob(void);
 // CHECK: define{{.*}} @call_sites(
 // CHECK: call addrspace(1) i16 @caller_fn(
 // CHECK: call x86_stdcall16cc addrspace(1) i16 @routine_fn(
-// CHECK: call x86_watcallcc addrspace(1) i16 @bx_fn(
-// CHECK: call x86_watcallcc addrspace(1) i16 @bx_cx_fn(
+// CHECK: call x86_watcallcc addrspace(1) i16 @bx_fn_{{[(]}}
+// CHECK: call x86_watcallcc addrspace(1) i16 @bx_cx_fn_{{[(]}}
 // CHECK: call x86_stdcall16cc addrspace(1) i16 @dxret() #{{[0-9]+}}
 // CHECK: call x86_stdcall16cc addrspace(1) void @siclob() #{{[0-9]+}}
 // CHECK: declare i16 @caller_fn(
 // CHECK: declare{{.*}} x86_stdcall16cc {{.*}} @routine_fn
-// CHECK: declare{{.*}} x86_watcallcc {{.*}} @bx_fn
-// CHECK: declare{{.*}} x86_watcallcc {{.*}} @bx_cx_fn
+// CHECK: declare{{.*}} x86_watcallcc {{.*}} @bx_fn_
+// CHECK: declare{{.*}} x86_watcallcc {{.*}} @bx_cx_fn_
 // CHECK: declare{{.*}} x86_stdcall16cc {{.*}} @dxret
 // CHECK: declare{{.*}} x86_stdcall16cc {{.*}} @siclob
 // CHECK: attributes {{.*}} = {{.*}}"watcom_value_dx"
@@ -58,7 +58,7 @@ int dxret_impl(void) { return 1; }
 void siclob_impl(void) {}
 // CHECK-ASM: routine_impl:
 // CHECK-ASM: retw $4
-// CHECK-ASM: bx_impl:
-// CHECK-ASM: bx_cx_impl:
+// CHECK-ASM: bx_impl_:
+// CHECK-ASM: bx_cx_impl_:
 // CHECK-ASM: dxret_impl:
 // CHECK-ASM: siclob_impl:

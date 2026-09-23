@@ -5,7 +5,7 @@
 // list to change. Multiplication implicitly modifies DX even for an i16 result.
 #pragma aux bxmul parm [bx]
 unsigned short bxmul(unsigned short a) { return a * a; }
-// CHECK-LABEL: bxmul:
+// CHECK-LABEL: bxmul_:
 // CHECK: pushw %dx
 // CHECK: {{i?mulw}}
 // CHECK: popw %dx

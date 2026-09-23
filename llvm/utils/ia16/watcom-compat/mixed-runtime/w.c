@@ -86,6 +86,14 @@ unsigned long long __watcall w_constant64(void) {
 #endif
 }
 
+unsigned short w_symbol_data = 0x2468;
+
+unsigned short __watcall w_symbol_call(unsigned short value) {
+  return (value ^ 0xa5a5) + w_symbol_data;
+}
+
+unsigned short w_aux_symbol(unsigned short value) { return value + 0x1234; }
+
 unsigned short w_driver(void) {
   return (l_bx(35) != 42) | ((l_pair(100, 31) != 69) << 1) |
          ((l_dx() != 1234) << 2) | ((l_caller(7, 11) != 40) << 3) |
@@ -112,7 +120,11 @@ unsigned short w_driver(void) {
           << 12) |
          ((l_short_two_i64(0x5555, 0x4567569b68ac79bdULL, 0x678967bd8ace9bdfULL,
                            0xabcd) != 0x894921f902467adfULL)
-          << 13);
+          << 13) |
+         (((l_symbol_call(0x4321) != 0x2cdb) ||
+           (l_aux_symbol(0x1234) != 0x3579))
+          << 14) |
+         ((l_symbol_data != 0x1357) << 15);
 }
 
 void w_si(void) { __asm { mov si,0 } }

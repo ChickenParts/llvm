@@ -22,6 +22,17 @@ It covers:
   registers other than argument registers, result registers and the explicit
   modify list are preserved. The nominal result register may change even for
   a void call.
+- Under the IA-16 `-fwatcom-compat` profile, C-linkage data symbols use
+  Watcom's leading underscore and X86 WatCall functions use its trailing
+  underscore. The measured function forms include explicit `__watcall` and
+  register `#pragma aux` contracts such as `parm [bx]`. File-scope `static`
+  symbols keep internal linkage with their decorated spelling. Explicit asm
+  labels and `#pragma aux` aliases retain the supplied spelling. C++-linkage
+  names, unannotated functions, stack-only `#pragma aux` forms, non-IA-16
+  targets and unprofiled output remain unchanged. Automatic `__cdecl` and
+  `__stdcall` decoration is not included. LLD preserves OMF `PUBDEF` and
+  `EXTDEF` names literally: `foo` and `foo_` are distinct, and an OMF
+  reference to `foo_` resolves only to a definition named `foo_`.
 - `__watcall` scalars use the first free AX, DX, BX, CX register. A 32-bit
   integer uses low/high AX:DX or BX:CX; if neither pair is free, the integer
   and all later arguments use stack slots. A trailing scalar may fill a free
@@ -74,8 +85,12 @@ links actual Open Watcom OMF callers/callees with LLVM IA-16 ELF code. Its 76
 runs cover LLVM O0/O1/O2 against Watcom `-od`/`-ox`, both call directions, stack
 balance, SI/DI/BP sentinels, DX/CX preservation across multiplication, AX
 preservation across DX-return calls, and a live SI value across a real Watcom
-SI clobber. The added 32-bit cases exercise a mixed scalar/pair signature and
-a pair-exhaustion stack suffix in both directions. The five measured 64-bit
+SI clobber. Unaliased explicit-WatCall calls and cross-referenced C data check
+the measured function suffix and data prefix in both compiler directions. An
+unaliased register `#pragma aux` call also verifies its WatCall spelling; the
+existing explicit aliases continue to use their exact names. The added 32-bit
+cases exercise a mixed scalar/pair signature and a pair-exhaustion stack suffix
+in both directions. The five measured 64-bit
 argument shapes cover one/two/three scalar prefixes, a second 64-bit argument,
 and a prefix followed by two 64-bit arguments and a tail. Distinct-word
 transforms validate both call directions. Two additional negative variants

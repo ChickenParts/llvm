@@ -86,6 +86,14 @@ unsigned long long __watcall l_constant64(void) {
 #endif
 }
 
+unsigned short l_symbol_data = 0x1357;
+
+unsigned short __watcall l_symbol_call(unsigned short value) {
+  return (value ^ 0x5aa5) + l_symbol_data;
+}
+
+unsigned short l_aux_symbol(unsigned short value) { return value + 0x2345; }
+
 unsigned short l_driver(void) {
   return (w_bx(35) != 42) | ((w_pair(100, 31) != 69) << 1) |
          ((w_dx() != 1234) << 2) | ((w_caller(7, 11) != 40) << 3) |
@@ -112,7 +120,11 @@ unsigned short l_driver(void) {
           << 12) |
          ((w_short_two_i64(0x5555, 0x4567569b68ac79bdULL, 0x678967bd8ace9bdfULL,
                            0xabcd) != 0x894921f902467adfULL)
-          << 13);
+          << 13) |
+         (((w_symbol_call(0x1234) != 0xdbf9) ||
+           (w_aux_symbol(0x4321) != 0x5555))
+          << 14) |
+         ((w_symbol_data != 0x2468) << 15);
 }
 
 // A live SI value must survive a real Watcom callee that modifies SI.

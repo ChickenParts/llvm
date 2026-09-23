@@ -23,7 +23,7 @@ unsigned short consume_dx_in_bx(void) {
   return bx_fn(result);
 }
 
-// ASM-LABEL: bx_impl:
+// ASM-LABEL: bx_impl_:
 // O0: movw %bx, [[ARG:-[0-9]+\(%bp\)]]
 // O0-NEXT: movw [[ARG]], %ax
 // OPT: movw %bx, %ax
@@ -33,7 +33,7 @@ unsigned short consume_dx_in_bx(void) {
 unsigned short bx_impl(unsigned short a) { return a + 7; }
 
 // Subtraction makes the parameter order observable in the callee too.
-// ASM-LABEL: bx_cx_impl:
+// ASM-LABEL: bx_cx_impl_:
 // O0: movw %bx, [[FIRST:-[0-9]+\(%bp\)]]
 // O0-NEXT: movw %cx, [[SECOND:-[0-9]+\(%bp\)]]
 // O0-NEXT: movw [[FIRST]], %ax
