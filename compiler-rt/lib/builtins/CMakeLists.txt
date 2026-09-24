@@ -1070,6 +1070,10 @@ set(m68k_SOURCES ${GENERIC_SOURCES})
 add_custom_target(builtins)
 set_target_properties(builtins PROPERTIES FOLDER "compiler-rt/Metatargets")
 
+option(COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK
+  "Create the legacy lib/libclang_rt.builtins-ia16.a compatibility symlink."
+  OFF)
+
 option(COMPILER_RT_ENABLE_SOFTWARE_INT128
   "Enable the int128 builtin routines for all targets."
   OFF)
@@ -1220,6 +1224,65 @@ else ()
       get_compiler_rt_output_dir(${arch} BUILTIN_LIB_OUTPUT_DIR)
       set_output_name(BUILTIN_LIB_OUTPUT_NAME clang_rt.builtins ${arch})
       file(WRITE "${BUILTIN_LIB_OUTPUT_DIR}/${BUILTIN_LIB_OUTPUT_NAME}.sources.txt" "${${arch}_SOURCES}")
+
+      if(arch STREQUAL "ia16" AND COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK)
+        set(IA16_BUILTINS_ARCHIVE_NAME
+          "${CMAKE_STATIC_LIBRARY_PREFIX}${BUILTIN_LIB_OUTPUT_NAME}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+
+        # In an LLVM build the compatibility path is LLVM's library output
+        # directory. A standalone builtins build uses its own output root.
+        if(LLVM_TREE_AVAILABLE AND LLVM_LIBRARY_OUTPUT_INTDIR)
+          set(IA16_BUILTINS_COMPAT_BUILD_DIR "${LLVM_LIBRARY_OUTPUT_INTDIR}")
+        else()
+          set(IA16_BUILTINS_COMPAT_BUILD_DIR "${CMAKE_BINARY_DIR}/lib")
+        endif()
+        set(IA16_BUILTINS_COMPAT_BUILD_LINK
+          "${IA16_BUILTINS_COMPAT_BUILD_DIR}/${IA16_BUILTINS_ARCHIVE_NAME}")
+        file(RELATIVE_PATH IA16_BUILTINS_COMPAT_BUILD_TARGET
+          "${IA16_BUILTINS_COMPAT_BUILD_DIR}"
+          "${BUILTIN_LIB_OUTPUT_DIR}/${IA16_BUILTINS_ARCHIVE_NAME}")
+        add_custom_target(clang_rt.builtins-ia16-legacy-symlink
+          COMMAND "${CMAKE_COMMAND}" -E make_directory
+                  "${IA16_BUILTINS_COMPAT_BUILD_DIR}"
+          COMMAND "${CMAKE_COMMAND}" -E rm -f
+                  "${IA16_BUILTINS_COMPAT_BUILD_LINK}"
+          COMMAND "${CMAKE_COMMAND}" -E create_symlink
+                  "${IA16_BUILTINS_COMPAT_BUILD_TARGET}"
+                  "${IA16_BUILTINS_COMPAT_BUILD_LINK}"
+          VERBATIM)
+        add_dependencies(clang_rt.builtins-ia16-legacy-symlink
+          clang_rt.builtins-ia16)
+        add_dependencies(builtins clang_rt.builtins-ia16-legacy-symlink)
+
+        get_compiler_rt_install_dir(${arch} IA16_BUILTINS_INSTALL_DIR)
+        # Legacy IA-16 consumers look in TOOL_ROOT/lib regardless of the
+        # platform-specific GNUInstallDirs choice (which is usr/lib for /).
+        set(IA16_BUILTINS_COMPAT_INSTALL_DIR "${CMAKE_INSTALL_PREFIX}/lib")
+        get_filename_component(IA16_BUILTINS_COMPAT_INSTALL_DIR
+          "${IA16_BUILTINS_COMPAT_INSTALL_DIR}" ABSOLUTE)
+        if(IS_ABSOLUTE "${IA16_BUILTINS_INSTALL_DIR}")
+          set(IA16_BUILTINS_INSTALL_ARCHIVE
+            "${IA16_BUILTINS_INSTALL_DIR}/${IA16_BUILTINS_ARCHIVE_NAME}")
+        else()
+          set(IA16_BUILTINS_INSTALL_ARCHIVE
+            "${CMAKE_INSTALL_PREFIX}/${IA16_BUILTINS_INSTALL_DIR}/${IA16_BUILTINS_ARCHIVE_NAME}")
+        endif()
+        file(RELATIVE_PATH IA16_BUILTINS_COMPAT_INSTALL_TARGET
+          "${IA16_BUILTINS_COMPAT_INSTALL_DIR}"
+          "${IA16_BUILTINS_INSTALL_ARCHIVE}")
+        if(CMAKE_CONFIGURATION_TYPES)
+          set(IA16_BUILTINS_INSTALL_COMPONENT builtins)
+        else()
+          set(IA16_BUILTINS_INSTALL_COMPONENT clang_rt.builtins-ia16)
+        endif()
+        install(CODE
+          "set(_ia16_compat_dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib\")
+           file(MAKE_DIRECTORY \"\${_ia16_compat_dir}\")
+           file(REMOVE \"\${_ia16_compat_dir}/${IA16_BUILTINS_ARCHIVE_NAME}\")
+           file(CREATE_LINK \"${IA16_BUILTINS_COMPAT_INSTALL_TARGET}\"
+                \"\${_ia16_compat_dir}/${IA16_BUILTINS_ARCHIVE_NAME}\" SYMBOLIC)"
+          COMPONENT ${IA16_BUILTINS_INSTALL_COMPONENT})
+      endif()
 
       # For spirv64, produce a combined bitcode file alongside the static archive.
       # -mlink-builtin-bitcode expects raw LLVM IR and cannot unpack a static archive,

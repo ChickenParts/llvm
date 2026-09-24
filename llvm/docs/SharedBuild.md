@@ -30,6 +30,43 @@ The current configuration enables Clang and LLD, assertions, and the X86
 LLVM build; coordinate any target or project additions rather than silently
 changing the shared configuration.
 
+## IA-16 compiler-rt builtins
+
+The canonical shared build is configured with the maintained IA-16 builtins
+profile. After updating its source worktree, build the archive incrementally:
+
+```sh
+ninja -C /mnt/build/llvm/metachicken-llvm builtins-ia16-none-elf
+```
+
+For another top-level build, enable the same profile during configuration:
+
+```sh
+cmake -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/IA16Builtins.cmake \
+  -S /mnt/build/llvm/metachicken-source/llvm \
+  -B /path/to/llvm-build
+```
+
+This uses the normal `LLVM_BUILTIN_TARGETS` machinery. Its target depends on the
+newly built Clang and archiver, compiles compiler-rt's complete IA-16 builtins
+source list for the 8086 small-model near ABI, and places the archive in the
+build's Clang resource directory at `lib/baremetal/libclang_rt.builtins-ia16.a`.
+The build also provides the legacy `lib/libclang_rt.builtins-ia16.a` path as a
+relative symlink for existing IA-16 runtime consumers.
+The driver supports that archive for the same ABI and rejects other memory
+models until matching archives are added.
+
+Stage an install with the standard per-target install target:
+
+```sh
+DESTDIR=/mnt/build/llvm/stages/metachicken-ia16 \
+  ninja -C /mnt/build/llvm/metachicken-llvm install-builtins-ia16-none-elf
+```
+
+The staged archive is under `DESTDIR/<configured-install-prefix>/lib/clang/<version>/lib/baremetal`;
+the legacy `lib/libclang_rt.builtins-ia16.a` path is a relative symlink into
+that resource directory. Moving the staged install prefix preserves both paths.
+
 ## Existing paths
 
 The build was relocated with its Ninja state and object files intact. Existing
