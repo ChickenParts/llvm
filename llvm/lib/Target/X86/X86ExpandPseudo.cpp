@@ -328,9 +328,14 @@ static bool isAdjacentFarPtrLoad(MachineInstr *OffMI, MachineInstr *SegMI,
   // Check same segment override.
   if (OffMI->getOperand(5).getReg() != SegMI->getOperand(5).getReg())
     return false;
-  // Check that segment load is at offset+2.
-  int64_t OffDisp = OffMI->getOperand(4).getImm();
-  int64_t SegDisp = SegMI->getOperand(4).getImm();
+  // Symbolic displacements cannot be compared as integers. Leave those loads
+  // separate so their relocations are preserved by the regular expansion.
+  const MachineOperand &OffDispOp = OffMI->getOperand(4);
+  const MachineOperand &SegDispOp = SegMI->getOperand(4);
+  if (!OffDispOp.isImm() || !SegDispOp.isImm())
+    return false;
+  int64_t OffDisp = OffDispOp.getImm();
+  int64_t SegDisp = SegDispOp.getImm();
   return SegDisp == OffDisp + 2;
 }
 
