@@ -5,6 +5,17 @@ contributors. Work is **branch-first**, not pull-request-first.
 
 ## Standing rules
 
+- Put new LLVM builds, worktrees, and experiment artifacts under
+  `/mnt/build/llvm/`, not directly under `/mnt/build/`.
+- The shared consumer toolchain is `/mnt/build/llvm/metachicken-llvm`;
+  its source checkout is `/mnt/build/llvm/metachicken-source`.
+  Keep this build on tested `metachicken` code and update it incrementally
+  with Ninja after integrating compiler changes. Validate feature branches
+  separately before updating the shared compiler. Coordinate use of the shared
+  source and build; do not run competing builds or change its configuration
+  for an experiment. See `llvm/docs/SharedBuild.md` for commands and migration
+  details.
+
 - `metachicken` is the canonical integration and default branch, locally and on
   GitHub. Upstream LLVM uses `upstream/main`.
 - **Always use rebasing** to integrate upstream updates and branch work.
