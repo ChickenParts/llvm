@@ -35,6 +35,11 @@ public:
   }
   bool isPICDefaultForced() const override { return false; }
   const char *getDefaultLinker() const override { return "ld.lld"; }
+  RuntimeLibType GetDefaultRuntimeLibType() const override;
+  std::string getCompilerRTPath() const override;
+  std::string getCompilerRT(const llvm::opt::ArgList &Args, StringRef Component,
+                            FileType Type = ToolChain::FT_Static,
+                            bool IsFortran = false) const override;
 
 protected:
   Tool *buildLinker() const override;

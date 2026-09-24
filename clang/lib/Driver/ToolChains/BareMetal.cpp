@@ -239,12 +239,20 @@ std::string BareMetal::computeSysRoot() const {
 
 std::string BareMetal::getCompilerRTPath() const {
   const Driver &D = getDriver();
+  if (getTriple().getArch() == llvm::Triple::ia16)
+    return ToolChain::getCompilerRTPath();
   if (IsGCCInstallationValid || detectGCCToolchainAdjacent(getDriver())) {
     SmallString<128> Path(D.ResourceDir);
     llvm::sys::path::append(Path, "lib");
     return std::string(Path.str());
   }
   return ToolChain::getCompilerRTPath();
+}
+
+std::string BareMetal::getCompilerRT(const ArgList &Args, StringRef Component,
+                                     FileType Type, bool IsFortran) const {
+  std::string Path = ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
+  return adjustIA16CompilerRTPath(*this, Component, Type, IsFortran, Path);
 }
 
 static void addMultilibsFilePaths(const Driver &D, const MultilibSet &Multilibs,

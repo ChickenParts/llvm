@@ -2601,6 +2601,45 @@ static void AddLibgcc(const ToolChain &TC, const Driver &D,
   }
 }
 
+bool tools::checkIA16CompilerRTABI(const ToolChain &TC, const ArgList &Args) {
+  const llvm::Triple &Triple = TC.getTriple();
+  if (Triple.getArch() != llvm::Triple::ia16 ||
+      (!TC.isBareMetal() && Triple.getOS() != llvm::Triple::MSDOS) ||
+      TC.GetRuntimeLibType(Args) != ToolChain::RLT_CompilerRT)
+    return true;
+
+  if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ)) {
+    if (StringRef(A->getValue()) != "small") {
+      TC.getDriver().Diag(diag::err_drv_ia16_compiler_rt_requires_small_model);
+      return false;
+    }
+  }
+
+  if (Triple.isOSBinFormatOMF()) {
+    TC.getDriver().Diag(diag::err_drv_ia16_compiler_rt_requires_elf);
+    return false;
+  }
+
+  return true;
+}
+
+std::string tools::adjustIA16CompilerRTPath(const ToolChain &TC,
+                                            StringRef Component,
+                                            ToolChain::FileType Type,
+                                            bool IsFortran,
+                                            StringRef ResolvedPath) {
+  const llvm::Triple &Triple = TC.getTriple();
+  if (Triple.getArch() != llvm::Triple::ia16 ||
+      (!TC.isBareMetal() && Triple.getOS() != llvm::Triple::MSDOS) ||
+      Component != "builtins" || Type != ToolChain::FT_Static || IsFortran ||
+      TC.getVFS().exists(ResolvedPath))
+    return ResolvedPath.str();
+
+  SmallString<128> Path(TC.getCompilerRTPath());
+  llvm::sys::path::append(Path, "libclang_rt.builtins-ia16.a");
+  return std::string(Path);
+}
+
 void tools::AddRunTimeLibs(const ToolChain &TC, const Driver &D,
                            ArgStringList &CmdArgs, const ArgList &Args) {
   // Make use of compiler-rt if --rtlib option is used
@@ -2608,6 +2647,8 @@ void tools::AddRunTimeLibs(const ToolChain &TC, const Driver &D,
 
   switch (RLT) {
   case ToolChain::RLT_CompilerRT:
+    if (!checkIA16CompilerRTABI(TC, Args))
+      return;
     CmdArgs.push_back(TC.getCompilerRTArgString(Args, "builtins"));
     AddUnwindLibrary(TC, D, CmdArgs, Args);
     break;

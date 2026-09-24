@@ -11,6 +11,7 @@
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/InputInfo.h"
 #include "clang/Options/Options.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
 
@@ -23,6 +24,28 @@ using namespace llvm::opt;
 MSDOSToolChain::MSDOSToolChain(const Driver &D, const llvm::Triple &Triple,
                                 const ArgList &Args)
     : Generic_ELF(D, Triple, Args) {}
+
+std::string MSDOSToolChain::getCompilerRTPath() const {
+  if (getTriple().getArch() != llvm::Triple::ia16)
+    return ToolChain::getCompilerRTPath();
+
+  llvm::SmallString<128> Path(getDriver().ResourceDir);
+  llvm::sys::path::append(Path, "lib", "baremetal");
+  return std::string(Path);
+}
+
+ToolChain::RuntimeLibType MSDOSToolChain::GetDefaultRuntimeLibType() const {
+  if (getTriple().getArch() == llvm::Triple::ia16)
+    return ToolChain::RLT_CompilerRT;
+  return Generic_ELF::GetDefaultRuntimeLibType();
+}
+
+std::string MSDOSToolChain::getCompilerRT(const ArgList &Args,
+                                          StringRef Component, FileType Type,
+                                          bool IsFortran) const {
+  std::string Path = ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
+  return adjustIA16CompilerRTPath(*this, Component, Type, IsFortran, Path);
+}
 
 void MSDOSToolChain::addClangTargetOptions(
     const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args, BoundArch BA,
@@ -80,9 +103,10 @@ void MSDOS::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // Add the relocatable inputs.
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
 
-  // Pass through any extra linker flags.
-  Args.AddAllArgs(CmdArgs, options::OPT_Wl_COMMA);
-  Args.AddAllArgs(CmdArgs, options::OPT_Xlinker);
+  if (TC.getTriple().getArch() == llvm::Triple::ia16 &&
+      !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs,
+                   options::OPT_r))
+    AddRunTimeLibs(TC, TC.getDriver(), CmdArgs, Args);
 
   const char *Exec = Args.MakeArgString(LinkerPath);
   C.addCommand(std::make_unique<Command>(JA, *this,

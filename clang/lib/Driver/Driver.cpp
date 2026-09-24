@@ -2858,6 +2858,8 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
     RegisterEffectiveTriple TripleRAII(TC, Triple);
     switch (RLT) {
     case ToolChain::RLT_CompilerRT:
+      if (!tools::checkIA16CompilerRTABI(TC, C.getArgs()))
+        return false;
       llvm::outs() << TC.getCompilerRT(C.getArgs(), "builtins") << "\n";
       break;
     case ToolChain::RLT_Libgcc:
