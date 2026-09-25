@@ -2297,6 +2297,60 @@ void LinkerDriver::loadFiles() {
   loadJobs.clear();
 }
 
+// A small-model MZ image uses independent 16-bit offsets for code and
+// DGROUP. The file itself is laid out at physical load addresses, while
+// near-data VMAs start at zero. Place GNU IA-16 segment-base companion
+// sections before the payload wildcards so names ending in `!` or `&` are not
+// mistaken for ordinary code or data.
+static constexpr char ia16MZDefaultScript[] = R"(
+SECTIONS
+{
+  .ia16_segelf_bang 0 (NOLOAD) : { KEEP(*(".*!")) }
+  .ia16_segelf_amp 0 (NOLOAD) : { KEEP(*(".*&")) }
+  ASSERT(SIZEOF(.ia16_segelf_bang) == 0,
+         "IA-16 SEGELF ! companions must be zero-sized")
+  ASSERT(SIZEOF(.ia16_segelf_amp) == 0,
+         "IA-16 SEGELF & companions must be zero-sized")
+
+  .text :
+  {
+    *(.text .text.* .ltext .ltext.* .gnu.linkonce.t.* .init .fini)
+    INPUT_SECTION_FLAGS(SHF_ALLOC & SHF_EXECINSTR) *(*)
+  }
+  ASSERT(ADDR(.text) + SIZEOF(.text) <= 0x10000,
+         "IA-16 MZ code exceeds its 64KB segment")
+  .data 0 : AT(ALIGN(LOADADDR(.text) + SIZEOF(.text), 16))
+  {
+    *(.rodata .rodata.* .rodata1 .srodata .srodata.* .lrodata .lrodata.*
+      .gnu.linkonce.r.*)
+    *(.data.rel.ro .data.rel.ro.* .data.rel.local .data.rel.local.*)
+    *(.data .data.* .data1 .sdata .sdata.* .ldata .ldata.* .gnu.linkonce.d.*
+      .gnu.linkonce.s.*)
+    *(.got .got.* .init_array .init_array.* .fini_array .fini_array.*)
+    *(.ctors .dtors .eh_frame .eh_frame.* .gcc_except_table .gcc_except_table.*)
+  }
+  __dgroup = ALIGN(LOADADDR(.text) + SIZEOF(.text), 16) - ADDR(.data);
+  __dgroup! = __dgroup;
+  .bss (NOLOAD) : AT(__dgroup + ADDR(.bss)) ALIGN(2)
+  {
+    __bss_start = .;
+    *(.bss .bss.* .sbss .sbss.* .lbss .lbss.*)
+    *(COMMON)
+    __bss_end = .;
+  }
+  PROVIDE(__stack_size = 0x1000);
+  .stack (NOLOAD) : AT(__dgroup + ADDR(.stack)) ALIGN(2)
+  {
+    __stack_start = .;
+    . += __stack_size;
+    __stack_end = .;
+  }
+  ASSERT(__stack_end <= 0x10000,
+         "IA-16 MZ DGROUP (including stack) exceeds its 64KB segment")
+  _end = __stack_end;
+}
+)";
+
 void LinkerDriver::createFiles(opt::InputArgList &args) {
   llvm::TimeTraceScope timeScope("Load input files");
   SaveAndRestore saveDefer(deferLoad, true);
@@ -2421,6 +2475,9 @@ void LinkerDriver::createFiles(opt::InputArgList &args) {
 
   if (defaultScript && !hasScript)
     readLinkerScript(ctx, *defaultScript);
+  else if (!hasScript && ctx.arg.isIA16 && ctx.arg.oFormatMZ)
+    readLinkerScript(ctx, MemoryBufferRef(ia16MZDefaultScript,
+                                          "<internal-ia16-mz-default-script>"));
   loadFiles();
   if (files.empty() && !hasInput && errCount(ctx) == 0)
     ErrAlways(ctx) << "no input files";

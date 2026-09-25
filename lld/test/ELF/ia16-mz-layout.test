@@ -1,0 +1,163 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/small-model.s -o %t/small-model.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -T %t/small-model.ld -e _start %t/small-model.o -o %t/small-model.exe
+# RUN: od -An -v -t x2 -j 10 -N 14 %t/small-model.exe | FileCheck %s --check-prefix=SMALL
+# RUN: od -An -v -t x1 -j 72 -N 4 %t/small-model.exe | FileCheck %s --check-prefix=NEAR
+# SMALL: 001f ffff 0100 0200 0000 0028 0000
+# NEAR: b8 00 00 c3
+
+# Code and near data have overlapping VMA offsets but separate physical
+# segments. Their segment origins must be checked independently while physical
+# load addresses stay globally disjoint. An explicit stack section supplies
+# the complete SS:SP extent, so the writer must not add a second stack.
+#--- small-model.s
+.section .text,"ax",@progbits
+.space 0x28
+.globl _start
+_start:
+  movw $near_value, %ax
+  ret
+
+.section .data,"aw",@progbits
+.globl near_value
+near_value:
+  .word 0x1234
+
+.section .bss,"aw",@nobits
+  .space 4
+
+#--- small-model.ld
+SECTIONS {
+  .text 0 : AT(0) { *(.text) }
+  .data 0 : AT(0x1000) { *(.data) }
+  .bss 2 (NOLOAD) : AT(0x1002) { *(.bss) }
+  .stack 0x100 (NOLOAD) : AT(0x1100) {
+    . += 0x100;
+    __stack_end = .;
+  }
+  __dgroup! = 0x1000;
+}
+
+# A BSS-only DGROUP must keep the same nonzero physical origin as the default
+# data segment even when the empty .data output section is discarded.
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/bss-only.s -o %t/bss-only.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -e _start %t/bss-only.o -o %t/bss-only.exe
+# RUN: od -An -v -t x2 -j 10 -N 14 %t/bss-only.exe | FileCheck %s --check-prefix=BSS
+# BSS: 0102 ffff 0001 1020 0000 0000 0000
+#--- bss-only.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  ret
+.section .bss,"aw",@nobits
+  .space 0x20
+
+# An empty near-data group still gets a real paragraph after code. The default
+# stack is 4KB, and __stack_size can override it without a custom script.
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/text-only.s -o %t/text-only.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -e _start %t/text-only.o -o %t/text-only.exe
+# RUN: od -An -v -t x2 -j 10 -N 14 %t/text-only.exe | FileCheck %s --check-prefix=TEXT
+# RUN: ld.lld -m elf_ia16 --oformat=mz --defsym=__stack_size=0x200 -e _start %t/text-only.o -o %t/short-stack.exe
+# RUN: od -An -v -t x2 -j 10 -N 14 %t/short-stack.exe | FileCheck %s --check-prefix=SHORT
+# TEXT: 0100 ffff 0001 1000 0000 0000 0000
+# SHORT: 0020 ffff 0001 0200 0000 0000 0000
+#--- text-only.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  ret
+
+# Executable allocatable orphans belong to the code segment before DGROUP is
+# placed. Otherwise an orphan following .text can overlap the default .data
+# load address.
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/orphan-code.s -o %t/orphan-code.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -e _start %t/orphan-code.o -o %t/orphan-code.exe
+# RUN: od -An -v -t x1 -j 64 -N 1 %t/orphan-code.exe | FileCheck %s --check-prefix=ORPHAN-INIT
+# RUN: od -An -v -t x1 -j 65 -N 1 %t/orphan-code.exe | FileCheck %s --check-prefix=ORPHAN-CUSTOM
+# RUN: od -An -v -t x2 -j 80 -N 10 %t/orphan-code.exe | FileCheck %s --check-prefix=ORPHAN-DATA
+# ORPHAN-INIT: 90
+# ORPHAN-CUSTOM: cc
+# ORPHAN-DATA: 5678 9abc abcd 1234 def0
+#--- orphan-code.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  nop
+.section .init.text,"ax",@progbits
+.fill 32,1,0x90
+.section .customcode,"ax",@progbits
+.byte 0xcc
+.section .rodata1,"a",@progbits
+.word 0x5678
+.section .gnu.linkonce.r.rodata,"a",@progbits
+.word 0x9abc
+.section .data1,"aw",@progbits
+.word 0xabcd
+.section .data,"aw",@progbits
+.word 0x1234
+.section .gnu.linkonce.s.data,"aw",@progbits
+.word 0xdef0
+
+# With only code and an explicit stack segment, the stack origin also supplies
+# the inferred DGROUP used by startup's SEG16 relocation.
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/stack-only.s -o %t/stack-only.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -T %t/stack-only.ld %t/stack-only.o -o %t/stack-only.exe
+# RUN: od -An -v -t x2 -j 14 -N 4 %t/stack-only.exe | FileCheck %s --check-prefix=STACK-ONLY
+# RUN: od -An -v -t x1 -j 33 -N 2 %t/stack-only.exe | FileCheck %s --check-prefix=STACK-DS
+# STACK-ONLY: 000f 0030
+# STACK-DS: 0f 00
+#--- stack-only.s
+.code16
+.text
+.globl _start
+_start:
+  movw $__DGROUP__@SEG16, %ax
+  retw
+
+#--- stack-only.ld
+SECTIONS {
+  .text 0 : AT(0) { *(.text) }
+  .stack 0x10 (NOLOAD) : AT(0x100) {
+    . += 0x20;
+    __stack_end = .;
+  }
+}
+
+# NOBITS still occupies physical MZ memory. It must not overlap an initialized
+# section even if the sections belong to different VMA segment origins.
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/physical-overlap.s -o %t/physical-overlap.o
+# RUN: not ld.lld -m elf_ia16 --oformat=mz -T %t/physical-overlap.ld %t/physical-overlap.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=LOAD-OVERLAP
+# LOAD-OVERLAP: section .text load address range overlaps with .bss
+#--- physical-overlap.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  ret
+.section .bss,"aw",@nobits
+  .space 4
+
+#--- physical-overlap.ld
+SECTIONS {
+  .text 0x100 : AT(0x100) { *(.text) }
+  .bss 0 (NOLOAD) : AT(0x100) { *(.bss) }
+}
+
+# Sections in the same segment origin must continue to reject overlapping
+# near offsets.
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/same-segment-overlap.s -o %t/same-segment-overlap.o
+# RUN: not ld.lld -m elf_ia16 --oformat=mz -T %t/same-segment-overlap.ld %t/same-segment-overlap.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=VMA-OVERLAP
+# VMA-OVERLAP: section .text virtual address range overlaps with .data
+#--- same-segment-overlap.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  .space 4
+.section .data,"aw",@progbits
+  .space 4
+
+#--- same-segment-overlap.ld
+SECTIONS {
+  .text 0 : AT(0) { *(.text) }
+  .data 2 : AT(2) { *(.data) }
+}

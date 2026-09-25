@@ -189,6 +189,11 @@ The toolchain implements the standard DOS segment model:
 - **Contiguous layout** — no page-alignment gaps (DOS has no virtual memory)
 - **No linker script needed** — sensible defaults for small model
 
+Native MZ output uses separate near code and DGROUP offsets, a configurable
+4 KB stack, and allocation based on the resident image. Custom segmented
+scripts retain overlap checks. See [native MZ linking](llvm/docs/IA16MZ.md)
+for the layout, startup responsibilities, and stack controls.
+
 ## compiler-rt Builtins
 
 32-bit: `__mulsi3`, `__divsi3`, `__udivsi3`, `__modsi3`, `__umodsi3`, `__ashlsi3`, `__ashrsi3`, `__lshrsi3`

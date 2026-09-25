@@ -958,7 +958,7 @@ template <class ELFT> void Writer<ELFT>::setReservedSymbolSections() {
   // .bss — whichever comes first).  For tiny model all sections share one
   // segment so the value ends up being the same as the code base; for small
   // model the CRT0 loads this into DS.
-  if (ctx.sym.ia16Dgroup) {
+  if (ctx.sym.ia16Dgroup && !ctx.arg.oFormatMZ) {
     OutputSection *dgroup = findSection(ctx, ".data");
     if (!dgroup)
       dgroup = findSection(ctx, ".rodata");
@@ -1553,6 +1553,22 @@ static void randomizeSectionPadding(Ctx &ctx) {
   }
 }
 
+static std::optional<uint64_t> getMZDataSegmentOrigin(Ctx &ctx);
+
+static bool updateMZDataSegmentSymbol(Ctx &ctx) {
+  if (!ctx.arg.oFormatMZ || !ctx.sym.ia16Dgroup ||
+      ctx.sym.ia16Dgroup->scriptDefined)
+    return false;
+  std::optional<uint64_t> origin = getMZDataSegmentOrigin(ctx);
+  if (!origin)
+    return false;
+  Defined &sym = *ctx.sym.ia16Dgroup;
+  bool changed = sym.section || sym.value != *origin;
+  sym.section = nullptr;
+  sym.value = *origin;
+  return changed;
+}
+
 // We need to generate and finalize the content that depends on the address of
 // InputSections. As the generation of the content may also alter InputSection
 // addresses we must converge to a fixed point. We do that here. See the comment
@@ -1659,6 +1675,11 @@ template <class ELFT> void Writer<ELFT>::finalizeAddressDependentContent() {
 
     std::pair<const OutputSection *, const Defined *> changes =
         ctx.script->assignAddresses();
+    // The synthetic MZ DGROUP value is a physical segment origin, not a
+    // near VMA. Include its changes in address convergence so linker-script
+    // aliases and expressions see the final value as well as relocations.
+    if (updateMZDataSegmentSymbol(ctx))
+      changes.second = ctx.sym.ia16Dgroup;
     if (!changed) {
       // Some symbols may be dependent on section addresses. When we break the
       // loop, the symbol values are finalized because a previous
@@ -2826,6 +2847,16 @@ static void checkOverlap(Ctx &ctx, StringRef name,
   }
 }
 
+// MZ segment offsets are VMAs relative to a segment origin. With AT(), the
+// origin is the difference between the section's physical load address and
+// its linked near offset.
+static std::optional<uint64_t> getMZSegmentOrigin(const OutputSection &sec) {
+  uint64_t lma = sec.getLMA();
+  if (lma < sec.addr)
+    return std::nullopt;
+  return lma - sec.addr;
+}
+
 // Check for overlapping sections and address overflows.
 //
 // In this function we check that none of the output sections have overlapping
@@ -2840,6 +2871,9 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
                << utohexstr(os->addr, true) << " of size 0x"
                << utohexstr(os->size, true)
                << " exceeds available address space";
+    else if (ctx.arg.oFormatMZ && os->getLMA() + os->size < os->getLMA())
+      Err(ctx) << "MZ section " << os->name
+               << " exceeds the load address space";
 
   // Check for overlapping file offsets. In this case we need to skip any
   // section marked as SHT_NOBITS. These sections don't actually occupy space in
@@ -2875,11 +2909,29 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   // when every section has an explicit region. File and load address checks
   // remain global. Partition before checking so an interleaved section from
   // another region cannot conceal overlap within one region.
-  if (ctx.arg.isIA16 && ctx.arg.oFormatBinary &&
-      llvm::all_of(vmas, [](const SectionOffset &s) {
-        return s.sec->memRegion != nullptr &&
-               !s.sec->memoryRegionName.empty();
-      })) {
+  if (ctx.arg.isIA16 && ctx.arg.oFormatMZ) {
+    DenseMap<uint64_t, std::vector<SectionOffset>> vmaGroups;
+    for (const SectionOffset &s : vmas) {
+      std::optional<uint64_t> origin = getMZSegmentOrigin(*s.sec);
+      if (!origin) {
+        Err(ctx) << "MZ section " << s.sec->name
+                 << " has a load address below its virtual address";
+        continue;
+      }
+      if (*origin % 16 != 0) {
+        Err(ctx) << "MZ segment origin for section " << s.sec->name
+                 << " is not paragraph aligned";
+        continue;
+      }
+      vmaGroups[*origin].push_back(s);
+    }
+    for (auto &group : vmaGroups)
+      checkOverlap(ctx, "virtual address", group.second, true);
+  } else if (ctx.arg.isIA16 && ctx.arg.oFormatBinary &&
+             llvm::all_of(vmas, [](const SectionOffset &s) {
+               return s.sec->memRegion != nullptr &&
+                      !s.sec->memoryRegionName.empty();
+             })) {
     SmallVector<MemoryRegion *, 0> regions;
     for (const SectionOffset &s : vmas)
       if (!llvm::is_contained(regions, s.sec->memRegion))
@@ -2898,14 +2950,15 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   // Finally, check that the load addresses don't overlap. This will
   // usually be the same as the virtual addresses but can be different
   // when using a linker script with AT(). SHT_NOBITS sections consume
-  // no space in the file so their load address is normally unimportant.
+  // no space in the file so their load address is normally unimportant,
+  // except for MZ where NOBITS still occupies resident DOS memory.
   // Following GNU ld we permit the load address of a SHT_PROGBITS section
   // to overlap the load address of a SHT_NOBITS section. This is used
   // by embedded systems that copy the SHT_PROGBITS sections to a
   // non-overlapping VMA before the SHT_NOBITS section is zero-initialized.
   std::vector<SectionOffset> lmas;
   for (OutputSection *sec : ctx.outputSections)
-    if (sec->size > 0 && (sec->type != SHT_NOBITS) &&
+    if (sec->size > 0 && (ctx.arg.oFormatMZ || sec->type != SHT_NOBITS) &&
         (sec->flags & SHF_ALLOC) && !(sec->flags & SHF_TLS))
       lmas.push_back({sec, sec->getLMA()});
   checkOverlap(ctx, "load address", lmas, false);
@@ -3110,24 +3163,30 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
     return;
   }
 
-  // Compute minimum LMA so sections are laid out relative to it.
-  uint64_t minAddr = UINT64_MAX;
+  bool hasInitializedSection = false;
   for (OutputSection *sec : ctx.outputSections)
-    if (needsOffset(*sec)) {
-      sec->offset = sec->getLMA();
-      minAddr = std::min(minAddr, sec->offset);
-    }
+    if (needsOffset(*sec))
+      hasInitializedSection = true;
 
-  if (minAddr == UINT64_MAX) {
+  if (!hasInitializedSection) {
     ErrAlways(ctx) << "MZ output has no initialized allocatable sections";
     return;
   }
 
-  // Place sections after the MZ header.
+  // Preserve physical load addresses in the image. Trimming the minimum LMA
+  // would make absolute segment relocations disagree with where DOS loads the
+  // corresponding data.
   fileSize = mzHeaderSize;
   for (OutputSection *sec : ctx.outputSections)
     if (needsOffset(*sec)) {
-      sec->offset = (sec->offset - minAddr) + mzHeaderSize;
+      uint64_t lma = sec->getLMA();
+      if (lma > UINT64_MAX - mzHeaderSize ||
+          lma + mzHeaderSize > UINT64_MAX - sec->size) {
+        ErrAlways(ctx) << "MZ section " << sec->name
+                       << " exceeds the load address space";
+        return;
+      }
+      sec->offset = lma + mzHeaderSize;
       fileSize = std::max(fileSize, sec->offset + sec->size);
     }
 
@@ -3171,22 +3230,171 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
   }
 }
 
+static std::optional<uint64_t> getMZDataSegmentOrigin(Ctx &ctx) {
+  if (Symbol *anchor = ctx.symtab->find("__dgroup!");
+      anchor && anchor->isDefined()) {
+    if (OutputSection *sec = anchor->getOutputSection())
+      return getMZSegmentOrigin(*sec);
+    return anchor->getVA(ctx);
+  }
+
+  for (StringRef name : {".data", ".rodata", ".bss", ".sdata", ".sbss",
+                         ".ldata", ".lrodata", ".stack"})
+    if (OutputSection *sec = findSection(ctx, name))
+      if (std::optional<uint64_t> origin = getMZSegmentOrigin(*sec))
+        return origin;
+  return uint64_t(0);
+}
+
 template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   uint8_t *buf = ctx.bufferStart;
-  auto needsOffset = [](OutputSection &sec) {
-    return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
-  };
 
-  // Find the base address (addr of section with smallest file offset).
-  // In assignFileOffsetsMZ, the section with the minimum LMA gets file offset
-  // equal to mzHeaderSize, so its addr is the image base.
-  uint64_t baseAddr = 0;
-  uint64_t minOffset = UINT64_MAX;
-  for (OutputSection *sec : ctx.outputSections)
-    if (needsOffset(*sec) && sec->offset < minOffset) {
-      minOffset = sec->offset;
-      baseAddr = sec->addr;
+  // Use the same physical origin when encoding stack and entry segments that
+  // the linker script uses for near-data addresses.
+  std::optional<uint64_t> dgroupOrigin = getMZDataSegmentOrigin(ctx);
+
+  uint64_t memoryEnd = 0;
+  uint64_t initializedBytes = fileSize - mzHeaderSize;
+  for (OutputSection *sec : ctx.outputSections) {
+    if (!(sec->flags & SHF_ALLOC) || sec->size == 0)
+      continue;
+    uint64_t lma = sec->getLMA();
+    if (lma + sec->size < lma) {
+      ErrAlways(ctx) << "MZ section " << sec->name
+                     << " exceeds the load address space";
+      return;
     }
+    memoryEnd = std::max(memoryEnd, lma + sec->size);
+  }
+
+  Symbol *stackEndSymbol = ctx.symtab->find("__stack_end");
+  uint64_t stackSegmentOrigin = dgroupOrigin.value_or(0);
+  uint64_t stackPointer = 0;
+  bool hasExplicitStackEnd = stackEndSymbol && stackEndSymbol->isDefined();
+  if (hasExplicitStackEnd) {
+    stackPointer = stackEndSymbol->getVA(ctx);
+    if (OutputSection *stackSec = stackEndSymbol->getOutputSection()) {
+      std::optional<uint64_t> origin = getMZSegmentOrigin(*stackSec);
+      if (!origin) {
+        ErrAlways(ctx) << "MZ stack section " << stackSec->name
+                       << " has a load address below its virtual address";
+        return;
+      }
+      stackSegmentOrigin = *origin;
+    }
+  } else {
+    uint64_t stackSize = 0x1000;
+    if (Symbol *sizeSymbol = ctx.symtab->find("__stack_size");
+        sizeSymbol && sizeSymbol->isDefined())
+      stackSize = sizeSymbol->getVA(ctx);
+    if (stackSize > 0x10000) {
+      ErrAlways(ctx) << "MZ __stack_size exceeds the 64KB segment limit";
+      return;
+    }
+
+    uint64_t dgroupEnd = 0;
+    for (OutputSection *sec : ctx.outputSections) {
+      if (!(sec->flags & SHF_ALLOC) || sec->size == 0)
+        continue;
+      std::optional<uint64_t> origin = getMZSegmentOrigin(*sec);
+      if (origin && *origin == stackSegmentOrigin)
+        dgroupEnd = std::max(dgroupEnd, sec->addr + sec->size);
+    }
+    uint64_t physicalEnd =
+        memoryEnd > stackSegmentOrigin ? memoryEnd - stackSegmentOrigin : 0;
+    uint64_t stackBase =
+        alignTo(std::max(dgroupEnd, physicalEnd), uint64_t(16));
+    if (stackBase <= 0x10000 && stackSize <= 0x10000 - stackBase) {
+      stackPointer = stackBase + stackSize;
+    } else {
+      // Legacy flat scripts may use VMAs beyond a near segment. Keep their
+      // default stack usable by placing it after the physical image in a
+      // separate segment when the inferred DGROUP cannot hold it.
+      stackSegmentOrigin = alignTo(memoryEnd, uint64_t(16));
+      stackPointer = stackSize;
+    }
+  }
+
+  if (stackPointer > 0x10000) {
+    ErrAlways(ctx) << "MZ __stack_end exceeds the 64KB segment limit";
+    return;
+  }
+  if (stackSegmentOrigin % 16 != 0) {
+    ErrAlways(ctx) << "MZ stack segment origin is not paragraph aligned";
+    return;
+  }
+  if (stackSegmentOrigin > 0xffff0) {
+    ErrAlways(ctx)
+        << "MZ stack segment origin is outside the 16:16 address range";
+    return;
+  }
+  if (stackSegmentOrigin > UINT64_MAX - stackPointer) {
+    ErrAlways(ctx) << "MZ stack exceeds the load address space";
+    return;
+  }
+  memoryEnd = std::max(memoryEnd, stackSegmentOrigin + stackPointer);
+
+  uint64_t entryAddr = getEntryAddr(ctx);
+  Symbol *entrySymbol = ctx.symtab->find(ctx.arg.entry);
+  bool hasDefinedEntrySymbol = entrySymbol && entrySymbol->isDefined();
+  OutputSection *entrySection =
+      hasDefinedEntrySymbol ? entrySymbol->getOutputSection() : nullptr;
+  if (entrySection && !(entrySection->flags & SHF_EXECINSTR)) {
+    ErrAlways(ctx) << "MZ entry point is not in an executable section";
+    return;
+  }
+  if (entrySection && (entryAddr < entrySection->addr ||
+                       entryAddr - entrySection->addr >= entrySection->size)) {
+    ErrAlways(ctx) << "MZ entry point is outside its executable section";
+    return;
+  }
+  if (!entrySection) {
+    for (OutputSection *sec : ctx.outputSections) {
+      if (sec->size == 0 || !(sec->flags & SHF_EXECINSTR) ||
+          entryAddr < sec->addr || entryAddr - sec->addr >= sec->size)
+        continue;
+      if (entrySection) {
+        ErrAlways(ctx) << "MZ entry point matches multiple executable sections";
+        return;
+      }
+      entrySection = sec;
+    }
+  }
+  if (!entrySection) {
+    uint64_t numericEntry;
+    bool explicitlyAddressed =
+        hasDefinedEntrySymbol || to_integer(ctx.arg.entry, numericEntry);
+    if (explicitlyAddressed) {
+      ErrAlways(ctx) << "MZ entry point is not in an executable section";
+      return;
+    }
+    // Preserve the normal missing-entry warning and fallback behavior: when
+    // the requested symbol is absent, use the first code segment with IP 0.
+    for (OutputSection *sec : ctx.outputSections)
+      if (sec->size > 0 && (sec->flags & SHF_EXECINSTR)) {
+        entrySection = sec;
+        break;
+      }
+  }
+  uint64_t entrySegmentOrigin = 0;
+  if (entrySection) {
+    std::optional<uint64_t> origin = getMZSegmentOrigin(*entrySection);
+    if (!origin) {
+      ErrAlways(ctx) << "MZ entry section " << entrySection->name
+                     << " has a load address below its virtual address";
+      return;
+    }
+    entrySegmentOrigin = *origin;
+  }
+  if (entrySegmentOrigin % 16 != 0) {
+    ErrAlways(ctx) << "MZ entry segment origin is not paragraph aligned";
+    return;
+  }
+  if (entrySegmentOrigin > 0xffff0) {
+    ErrAlways(ctx)
+        << "MZ entry segment origin is outside the 16:16 address range";
+    return;
+  }
 
   // Build the MZ header.
   MZHeader hdr = {};
@@ -3204,46 +3412,23 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
   hdr.numPages = static_cast<uint16_t>(pages);
   hdr.lastPageSize = static_cast<uint16_t>(fileSize % 512);
 
-  uint64_t entryAddr = getEntryAddr(ctx);
-  if (entryAddr < baseAddr) {
-    ErrAlways(ctx) << "MZ entry point precedes the load image";
+  if (entryAddr > UINT16_MAX) {
+    ErrAlways(ctx) << "MZ entry point offset 0x" << utohexstr(entryAddr)
+                   << " exceeds the 16-bit IP field";
     return;
   }
-  if (!encodeMZAddress(ctx, entryAddr - baseAddr, "MZ entry point", hdr.initCS,
-                       hdr.initIP))
-    return;
+  hdr.initCS = static_cast<uint16_t>(entrySegmentOrigin / 16);
+  hdr.initIP = static_cast<uint16_t>(entryAddr);
+  hdr.initSS = static_cast<uint16_t>(stackSegmentOrigin / 16);
+  hdr.initSP = static_cast<uint16_t>(stackPointer);
 
-  // Include NOBITS in the in-memory image and place a full 64KB stack after it.
-  uint64_t memoryEnd = 0;
-  for (OutputSection *sec : ctx.outputSections) {
-    if (!(sec->flags & SHF_ALLOC) || sec->size == 0)
-      continue;
-    if (sec->addr < baseAddr) {
-      ErrAlways(ctx) << "MZ section " << sec->name
-                     << " precedes the load image base";
-      return;
-    }
-    memoryEnd = std::max(memoryEnd, sec->addr - baseAddr + sec->size);
-  }
-  uint64_t stackBase = alignTo(memoryEnd, 16);
-  uint16_t unusedStackOffset;
-  if (!encodeMZAddress(ctx, stackBase, "MZ stack", hdr.initSS,
-                       unusedStackOffset))
-    return;
-  if (unusedStackOffset != 0) {
-    ErrAlways(ctx) << "MZ stack base is not paragraph aligned";
-    return;
-  }
-  hdr.initSP = 0xfffe;
-
-  uint64_t initializedBytes = fileSize - mzHeaderSize;
-  uint64_t requiredBytes = stackBase + 0x10000;
-  uint64_t extraBytes = requiredBytes > initializedBytes
-                            ? requiredBytes - initializedBytes
-                            : 0;
-  uint64_t minAlloc = divideCeil(extraBytes, uint64_t(16));
+  uint64_t initializedParagraphs = divideCeil(initializedBytes, uint64_t(16));
+  uint64_t requiredParagraphs = divideCeil(memoryEnd, uint64_t(16));
+  uint64_t minAlloc = requiredParagraphs > initializedParagraphs
+                          ? requiredParagraphs - initializedParagraphs
+                          : 0;
   if (minAlloc > UINT16_MAX) {
-    ErrAlways(ctx) << "MZ image and default stack require " << minAlloc
+    ErrAlways(ctx) << "MZ image and stack require " << minAlloc
                    << " extra paragraphs; the format limit is 65535";
     return;
   }
