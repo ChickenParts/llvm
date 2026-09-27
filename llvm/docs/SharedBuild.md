@@ -26,9 +26,27 @@ when publishing an update. Consumers should avoid starting builds while the
 shared compiler is being relinked.
 
 The current configuration enables Clang and LLD, assertions, and the X86
-(including IA16), ARM, and experimental M68k backends. This is not an all-target
-LLVM build; coordinate any target or project additions rather than silently
-changing the shared configuration.
+(including IA16), ARM, AArch64, LoongArch, Mips, RISCV and experimental M68k
+backends. This is not an all-target LLVM build; coordinate any target or project
+additions rather than silently changing the shared configuration.
+
+## Rooster compiler-rt builtins
+
+The shared build also carries compiler-rt builtins for every Rooster bare-metal
+clang target (i386, x86_64, aarch64, arm-none-eabi, loongarch64, mips, riscv64,
+riscv32) at `lib/clang/<version>/lib/<triple>/libclang_rt.builtins.a`. Rooster
+links them instead of libgcc and finds them by asking this clang with
+`--rtlib=compiler-rt -print-libgcc-file-name`. The settings are
+`clang/cmake/caches/RoosterBuiltins.cmake`, which also sets up IA-16 exactly as
+`IA16Builtins.cmake` does. For a new build:
+
+```sh
+cmake -G Ninja -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/RoosterBuiltins.cmake \
+  -S /mnt/build/llvm/metachicken-source/llvm -B /path/to/llvm-build
+ninja -C /path/to/llvm-build clang lld llvm-ar llvm-nm llvm-objcopy llvm-readelf builtins
+```
+
+A new Rooster clang target or ABI needs a matching entry in that profile.
 
 ## IA-16 compiler-rt builtins
 
