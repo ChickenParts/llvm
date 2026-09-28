@@ -13,6 +13,7 @@
 #include "CGBuiltin.h"
 #include "clang/Basic/TargetBuiltins.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/TargetParser/X86TargetParser.h"
 
@@ -854,33 +855,97 @@ static Value *EmitIA16ContextTransfer(CodeGenFunction &CGF, const CallExpr *E,
   return Call;
 }
 
+// A direct in-place chain is safe only when the source pointer is a cast of an
+// exact SS-local register object. In particular, do not strip GEPs: a caller
+// may pass a member of a larger object with adjacent canaries or live data.
+static AllocaInst *getExactIA16SSRegsAlloca(CodeGenFunction &CGF,
+                                            Value *Pointer) {
+  // Do not use stripPointerCasts: it also strips all-zero GEPs. Only casts
+  // preserve the precise base-object proof this fast path relies on. An
+  // address-space cast preserves the SS object only for same-width near/SS
+  // pointers; far and other model-specific casts can change segment meaning.
+  const DataLayout &DL = CGF.CGM.getDataLayout();
+  for (;;) {
+    if (auto *Cast = dyn_cast<AddrSpaceCastInst>(Pointer)) {
+      unsigned SrcAS = Cast->getSrcAddressSpace();
+      unsigned DstAS = Cast->getDestAddressSpace();
+      bool NearSS = (SrcAS == 0 && DstAS == 2) ||
+                    (SrcAS == 2 && DstAS == 0);
+      if (!NearSS ||
+          DL.getPointerSizeInBits(SrcAS) != DL.getPointerSizeInBits(DstAS))
+        return nullptr;
+      Pointer = Cast->getOperand(0);
+      continue;
+    }
+    if (auto *Cast = dyn_cast<BitCastInst>(Pointer)) {
+      Pointer = Cast->getOperand(0);
+      continue;
+    }
+    break;
+  }
+  auto *AI = dyn_cast<AllocaInst>(Pointer);
+  if (!AI || !AI->isStaticAlloca() || AI->getAddressSpace() != 2 ||
+      AI->getAlign().value() < 2)
+    return nullptr;
+  auto *Count = dyn_cast<ConstantInt>(AI->getArraySize());
+  if (!Count || Count->getZExtValue() != 1)
+    return nullptr;
+  TypeSize Size =
+      CGF.CGM.getDataLayout().getTypeAllocSize(AI->getAllocatedType());
+  if (Size.isScalable() || Size.getFixedValue() != 20)
+    return nullptr;
+  return AI;
+}
+
 // Lower register-frame firmware calls in one opaque operation so register
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
                                    bool ChainCall, ArrayRef<Value *> Ops) {
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
-  // Stage through SS, independently of the program's default data segment
-  // and pointer width. The inline assembly changes DS, ES and BP and cannot
-  // safely reference C operands while those input registers are installed.
-  auto *FrameTy = llvm::ArrayType::get(Int16Ty, FarCall ? 12 : 10);
-  RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
-      FrameTy, CharUnits::fromQuantity(2), "ia16.regs");
-  Value *Stack = Frame.getPointer();
-  for (unsigned I = 0; I != (ChainCall ? 10u : 9u); ++I) {
-    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
-    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+  // A local intrchain state is already the exact SS image the assembly needs.
+  // Use it directly only with proven alloca provenance; every other pointer
+  // retains the independent staging image and its copy-in/copy-out behavior.
+  AllocaInst *LocalState =
+      ChainCall && FarCall ? getExactIA16SSRegsAlloca(CGF, Ops[1]) : nullptr;
+  bool UseLocalState = LocalState != nullptr;
+  Value *Stack = nullptr;
+  Value *TargetStack = nullptr;
+  if (UseLocalState) {
+    Stack = LocalState;
+    RawAddress Target = CGF.CreateTempAllocaWithoutCast(
+        llvm::ArrayType::get(Int16Ty, 2), CharUnits::fromQuantity(2),
+        "ia16.target");
+    TargetStack = Target.getPointer();
     Builder.CreateAlignedStore(
-        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
-        llvm::Align(2));
-  }
-  if (FarCall) {
-    Builder.CreateAlignedStore(Builder.CreateTrunc(Ops[0], Int16Ty),
-                               Builder.CreateConstGEP1_32(Int16Ty, Stack, 10),
-                               llvm::Align(2));
+        Builder.CreateTrunc(Ops[0], Int16Ty),
+        Builder.CreateConstGEP1_32(Int16Ty, TargetStack, 0), llvm::Align(2));
     Builder.CreateAlignedStore(
         Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty),
-        Builder.CreateConstGEP1_32(Int16Ty, Stack, 11), llvm::Align(2));
+        Builder.CreateConstGEP1_32(Int16Ty, TargetStack, 1), llvm::Align(2));
+  } else {
+    // Stage through SS, independently of the program's default data segment
+    // and pointer width. The inline assembly changes DS, ES and BP and cannot
+    // safely reference C operands while those input registers are installed.
+    auto *FrameTy = llvm::ArrayType::get(Int16Ty, FarCall ? 12 : 10);
+    RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
+        FrameTy, CharUnits::fromQuantity(2), "ia16.regs");
+    Stack = Frame.getPointer();
+    for (unsigned I = 0; I != (ChainCall ? 10u : 9u); ++I) {
+      Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+      Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+      Builder.CreateAlignedStore(
+          Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+          llvm::Align(2));
+    }
+    if (FarCall) {
+      Builder.CreateAlignedStore(Builder.CreateTrunc(Ops[0], Int16Ty),
+                                 Builder.CreateConstGEP1_32(Int16Ty, Stack, 10),
+                                 llvm::Align(2));
+      Builder.CreateAlignedStore(
+          Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty),
+          Builder.CreateConstGEP1_32(Int16Ty, Stack, 11), llvm::Align(2));
+    }
   }
 
   // Preserve every compiler-visible register. In particular, BP may be the
@@ -897,12 +962,16 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
            "andw $$64767, %ax\n\tpushw %ax\n\tpopfw\n\t"
            "pushw %ss:18(%si)\n\t";
   }
-  if (FarCall)
+  if (FarCall) {
     // 8086 has neither PUSH immediate nor SP-based memory operands. Build
     // the far return address with a local near CALL, then enter the target
     // with RETF after loading the entire input frame, including BP and SI.
-    Asm += "pushw %cs\n\tcallw 1f\n\tjmp 2f\n1:\n\t"
-           "pushw %ss:22(%si)\n\tpushw %ss:20(%si)\n\t";
+    Asm += "pushw %cs\n\tcallw 1f\n\tjmp 2f\n1:\n\t";
+    if (UseLocalState)
+      Asm += "pushw %ss:2(%bx)\n\tpushw %ss:0(%bx)\n\t";
+    else
+      Asm += "pushw %ss:22(%si)\n\tpushw %ss:20(%si)\n\t";
+  }
   Asm += "movw %ss:0(%si), %ax\n\tmovw %ss:2(%si), %bx\n\t"
          "movw %ss:4(%si), %cx\n\tmovw %ss:6(%si), %dx\n\t"
          "movw %ss:10(%si), %di\n\tmovw %ss:12(%si), %bp\n\t"
@@ -932,18 +1001,27 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
          "popw %bx\n\tpopw %ax";
   if (ChainCall)
     Asm += "\n\tpopfw\n\tcld";
-  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty}, false);
-  auto *IA = llvm::InlineAsm::get(FTy, Asm,
-                                  "{si},~{memory},~{dirflag},~{fpsr},~{flags}",
+  SmallVector<llvm::Type *, 2> ParamTypes{Int16Ty};
+  SmallVector<Value *, 2> CallArgs{Builder.CreatePtrToInt(Stack, Int16Ty)};
+  std::string Constraints = "{si},";
+  if (UseLocalState) {
+    ParamTypes.push_back(Int16Ty);
+    CallArgs.push_back(Builder.CreatePtrToInt(TargetStack, Int16Ty));
+    Constraints += "{bx},";
+  }
+  Constraints += "~{memory},~{dirflag},~{fpsr},~{flags}";
+  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, ParamTypes, false);
+  auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
                                   /*hasSideEffects=*/true);
-  Value *Call =
-      Builder.CreateCall(IA, {Builder.CreatePtrToInt(Stack, Int16Ty)});
-  for (unsigned I = 0; I != 10; ++I) {
-    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
-    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
-    Builder.CreateAlignedStore(
-        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
-        llvm::Align(2));
+  Value *Call = Builder.CreateCall(IA, CallArgs);
+  if (!UseLocalState) {
+    for (unsigned I = 0; I != 10; ++I) {
+      Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+      Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+      Builder.CreateAlignedStore(
+          Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+          llvm::Align(2));
+    }
   }
   return Call;
 }

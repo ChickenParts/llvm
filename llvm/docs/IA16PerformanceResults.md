@@ -79,3 +79,45 @@ runtime lanes, service32 O0/O2/Oz execution, RIPLey full-register/foreign-stack
 and forced-failure controls, DOSBox-X 8086/8086-prefetch, extended/small floppy
 netboots and the cold ROM ChickenDOS PXEMEM gate. Evidence and frozen compiler
 binaries use the `service69` tag under the artifact directory above.
+
+### Ordinary local-state forwarding
+
+For `ia16_intrchain` only, Clang can now reuse the caller's register image when
+its pointer is a direct sequence of bitcasts or near-AS0/SS-AS2 casts from a
+static AS2 alloca of exactly
+20 bytes, aligned to at least two bytes. A separate four-byte SS object holds
+the target offset/segment; BX points to that object until the target address
+has been pushed. The caller object is never extended to hold those words.
+Globals, parameters, GEP/member pointers, far/huge cast chains and unknown
+pointers retain generic
+staging. No scheduler or public ABI changes are needed.
+
+This removes redundant input/output staging while retaining the existing
+8086 register/FLAGS save and restore sequence. At `-Oz`, the reduced forwarding
+case changes from 368 bytes / 156 static instructions to 304 / 135, and its
+local allocation decreases from 36 to 24 bytes. This operates on the ordinary
+caller stack and does not require the private-stack API.
+
+| Artifact | After service32 change | After local forwarding |
+|---|---:|---:|
+| INT 15h text / static instructions | 1,266 / 438 | 1,196 / 415 |
+| Resident raw / compressed bytes | 6,449 / 2,736 | 6,369 / 2,686 |
+| DOS executable raw / compressed bytes | 51,236 / 30,612 | 51,044 / 30,438 |
+| ROM runtime raw / compressed bytes | 38,403 / 22,722 | 38,263 / 22,625 |
+
+The `forward69` candidate passed 90 backend and 90 Clang IA16 tests, the
+49 private-stack lanes, service32 O0/O2/Oz, RIPLey register/foreign-stack and
+forced-failure controls, both old-CPU DOSBox-X checks, extended/small floppy
+netboot and cold ROM ChickenDOS PXEMEM acceptance. Generated INT15 assembly
+uses the separate BX target path, so the consumer tests exercise the new
+lowering. This candidate also contains the narrowly gated issue 70 comparison
+prototype; that optimization produces identical RIPLey binaries to the
+service32-only compiler before this forwarding change.
+
+The final cast-restricted candidate also passes the existing intrchain execution
+fixture in plain-local-pointer mode at O0/O2, with DS=3000h, ES=4000h and
+SS=2000h, register/FLAGS checks and local guards. Its assembly confirms the
+BX-target path. The final candidate passes 91 backend and 90 Clang tests;
+its resident, DOS executable and ROM runtime are byte-identical to the
+boot-validated `forward69` binaries. Large/compact local objects and explicit
+near/far/near casts have checked generic-fallback regressions.
