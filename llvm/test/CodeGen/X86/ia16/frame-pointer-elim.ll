@@ -124,18 +124,30 @@ define x86_watcallcc i16 @save_across_call(ptr %out) nounwind {
 ; OMIT-LABEL: save_across_call:
 ; OMIT-NOT: %bp
 ; OMIT: pushw %si
+; OMIT-NEXT: pushw %bx
+; OMIT-NEXT: pushw %dx
+; OMIT-NEXT: pushw %cx
 ; OMIT-NEXT: movw %ax, %si
 ; OMIT-NEXT: callw query_register
-; OMIT: popw %si
+; OMIT: popw %cx
+; OMIT-NEXT: popw %dx
+; OMIT-NEXT: popw %bx
+; OMIT-NEXT: popw %si
 ; OMIT-NEXT: retw
 ;
 ; KEEP-LABEL: save_across_call:
 ; KEEP: pushw %bp
 ; KEEP-NEXT: movw %sp, %bp
 ; KEEP-NEXT: pushw %si
+; KEEP-NEXT: pushw %bx
+; KEEP-NEXT: pushw %dx
+; KEEP-NEXT: pushw %cx
 ; KEEP-NEXT: movw %ax, %si
 ; KEEP-NEXT: callw query_register
-; KEEP: popw %si
+; KEEP: popw %cx
+; KEEP-NEXT: popw %dx
+; KEEP-NEXT: popw %bx
+; KEEP-NEXT: popw %si
 ; KEEP-NEXT: popw %bp
 ; KEEP-NEXT: retw
   %r = call x86_watcallcc i16 @query_register()
