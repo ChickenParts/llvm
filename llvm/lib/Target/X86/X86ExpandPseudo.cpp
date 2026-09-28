@@ -747,7 +747,10 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
   case X86::IA16_INTR_SERVICE32_ENTRY:
   case X86::IA16_INTR_SERVICE32_EXIT: {
     const bool IsEntry = Opcode == X86::IA16_INTR_SERVICE32_ENTRY;
-    const unsigned NumFrameSlots = 7;
+    // AX and BX are borrowed for the entry copy, while SI/DI/BP must retain
+    // their full caller values across the service call.  CX and DX remain
+    // untouched until their initial dwords are written to the public state.
+    const unsigned NumFrameSlots = 5;
     const unsigned OpsPerFrameSlot = 5;
     const MachineInstr::MIFlag BridgeFlag =
         IsEntry ? MachineInstr::FrameSetup : MachineInstr::FrameDestroy;
@@ -916,11 +919,11 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       Store.setMIFlag(BridgeFlag);
     };
 
-    const Register FullRegs[] = {X86::EAX, X86::EBX, X86::ECX, X86::EDX,
-                                 X86::ESI, X86::EDI, X86::EBP};
+    const Register FullRegs[] = {X86::EAX, X86::EBX, X86::ESI, X86::EDI,
+                                 X86::EBP};
     if (IsEntry) {
-      // Capture every architectural value before borrowing even one register
-      // for argument decoding or SS-relative address calculation.
+      // Preserve every value that the bridge is about to borrow before using
+      // one register for argument decoding or SS-relative address calculation.
       for (unsigned I = 0; I != NumFrameSlots; ++I)
         StoreFrame(I, FullRegs[I], 4);
 
@@ -938,13 +941,21 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
         StoreWord(X86::BX, Offset, X86::SS, X86::AX);
       }
       for (auto [Slot, StateOffset, SavedOffset] :
-           {std::tuple<unsigned, int64_t, int64_t>{0, 4, 4}, {1, 16, 10},
-            {2, 8, 6}, {3, 12, 8}}) {
+           {std::tuple<unsigned, int64_t, int64_t>{0, 4, 4}, {1, 16, 10}}) {
         LoadFrame(Slot, X86::EAX, 4);
         StoreDWord(X86::BX, StateOffset, X86::SS, X86::EAX);
         LoadWord(X86::DI, SavedOffset, X86::SS, X86::AX);
         StoreWord(X86::BX, StateOffset, X86::SS, X86::AX);
       }
+      // The low-word copy loop above uses AX, and BX holds the state pointer,
+      // but CX/DX remain live from entry. Store each original dword at the
+      // same point in the state construction sequence as before.
+      StoreDWord(X86::BX, 8, X86::SS, X86::ECX);
+      LoadWord(X86::DI, 6, X86::SS, X86::AX);
+      StoreWord(X86::BX, 8, X86::SS, X86::AX);
+      StoreDWord(X86::BX, 12, X86::SS, X86::EDX);
+      LoadWord(X86::DI, 8, X86::SS, X86::AX);
+      StoreWord(X86::BX, 12, X86::SS, X86::AX);
       LoadWord(X86::SI, 4, X86::SS, X86::AX); // hardware FLAGS
       StoreWord(X86::BX, 26, X86::SS, X86::AX);
     } else {
@@ -972,9 +983,9 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       // BX is the base for these SS-relative loads, so install its full-width
       // output only after every value using the state pointer has been read.
       LoadDWord(X86::BX, 16, X86::SS, X86::EBX);
-      LoadFrame(4, X86::ESI, 4);
-      LoadFrame(5, X86::EDI, 4);
-      LoadFrame(6, X86::EBP, 4);
+      LoadFrame(2, X86::ESI, 4);
+      LoadFrame(3, X86::EDI, 4);
+      LoadFrame(4, X86::EBP, 4);
     }
 
     MBB.erase(MBBI);

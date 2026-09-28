@@ -1,6 +1,6 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S %s -o - | FileCheck %s --check-prefix=CHECK
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S %s -o - | FileCheck %s --check-prefix=CHECK
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S %s -o - | FileCheck %s --check-prefixes=CHECK,STACKO0
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S %s -o - | FileCheck %s --check-prefixes=CHECK,STACKO2
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -mllvm -verify-machineinstrs -S %s -o /dev/null
 #include <ia16intrin.h>
@@ -71,20 +71,38 @@ static void e820_service(ia16_saved_registers_ptr_t saved,
 // CHECK: iretw
 
 // Entry lowering captures the full four register values before helper body
-// code. State and frame accesses explicitly use SS even though DS can differ.
+// code. Only AX/BX need private snapshots while the bridge is built; CX/DX
+// remain untouched until their original values are stored into the state.
+// State and frame accesses explicitly use SS even though DS can differ.
 // CHECK-LABEL: e820_service:
 // CHECK-NOT: movl
+// The two removed four-byte snapshots reduce the service frame by 8 at both
+// optimization levels.
+// STACKO0: subw $84, %sp
+// STACKO2: subw $80, %sp
 // CHECK: movl %eax, %ss:
-// CHECK: movl %ebx, %ss:
-// CHECK: movl %ecx, %ss:
-// CHECK: movl %edx, %ss:
-// CHECK: movl %esi, %ss:
-// CHECK: movl %edi, %ss:
-// CHECK: movl %ebp, %ss:
+// CHECK-NEXT: movl %ebx, %ss:
+// CHECK-NEXT: movl %esi, %ss:
+// CHECK-NEXT: movl %edi, %ss:
+// CHECK-NEXT: movl %ebp, %ss:
 // CHECK: movw %ss:4(%bp), %di
 // CHECK: movw %ss:6(%bp), %si
 // CHECK: movw %ss:8(%bp), %bx
-// CHECK: movl %ss:
+// The dword store order still matches the original state construction order.
+// CHECK: movl %ss:{{.*}}(%bp), %eax
+// CHECK-NEXT: movl %eax, %ss:4(%bx)
+// CHECK-NEXT: movw %ss:4(%di), %ax
+// CHECK-NEXT: movw %ax, %ss:4(%bx)
+// CHECK-NEXT: movl %ss:{{.*}}(%bp), %eax
+// CHECK-NEXT: movl %eax, %ss:16(%bx)
+// CHECK-NEXT: movw %ss:10(%di), %ax
+// CHECK-NEXT: movw %ax, %ss:16(%bx)
+// CHECK-NEXT: movl %ecx, %ss:8(%bx)
+// CHECK-NEXT: movw %ss:6(%di), %ax
+// CHECK-NEXT: movw %ax, %ss:8(%bx)
+// CHECK-NEXT: movl %edx, %ss:12(%bx)
+// CHECK-NEXT: movw %ss:8(%di), %ax
+// CHECK-NEXT: movw %ax, %ss:12(%bx)
 // CHECK: callw
 // CHECK: lretw
 // CHECK: pushl %eax

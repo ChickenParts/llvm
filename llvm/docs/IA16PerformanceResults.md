@@ -49,3 +49,33 @@ Ninja builds and boot evidence are under `/mnt/build/llvm/perf-68-70/` and
 `check-int15-runtime`, `check-int15-netboot` and `check-rom-netboot` Ninja targets
 in the pinned RIPLey tree. The local Ruby runners execute the existing LLVM
 private-stack and service32 fixtures without program deadlines.
+
+## Issue 69: service32 snapshots
+
+The service32 bridge borrows AX/BX while constructing the public state, but
+leaves CX/DX untouched until storing their input values. Keep five private
+full-width snapshots (EAX, EBX, ESI, EDI, EBP) instead of seven, and store
+ECX/EDX directly into the public state in the original write order. All seven
+architectural live-ins, four editable full-width outputs, SI/DI/BP high halves,
+segment registers and the public 28-byte state layout remain unchanged.
+
+This removes two dword saves and two reloads, and reduces every service32
+private frame by eight bytes. The Clang pressure regression reserves 92 -> 84
+bytes at O0 and 88 -> 80 at O2. The ordinary forwarding reproducer remains
+368 text bytes / 156 instructions with a 36-byte local allocation; this change
+does not claim an improvement to that path.
+
+Measurements include the issue 68 optimization above, at `-Oz`:
+
+| Artifact | After issue 68 | After service32 change |
+|---|---:|---:|
+| INT 15h text / static instructions | 1,286 / 442 | 1,266 / 438 |
+| Resident raw / compressed bytes | 6,465 / 2,751 | 6,449 / 2,736 |
+| DOS executable raw / compressed bytes | 51,252 / 30,625 | 51,236 / 30,612 |
+| ROM runtime raw / compressed bytes | 38,419 / 22,748 | 38,403 / 22,722 |
+
+The candidate passed 89 backend and 89 Clang IA16 tests, all 49 private-stack
+runtime lanes, service32 O0/O2/Oz execution, RIPLey full-register/foreign-stack
+and forced-failure controls, DOSBox-X 8086/8086-prefetch, extended/small floppy
+netboots and the cold ROM ChickenDOS PXEMEM gate. Evidence and frozen compiler
+binaries use the `service69` tag under the artifact directory above.

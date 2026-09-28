@@ -3032,18 +3032,19 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   }
 
   if (IsIA16 && isIA16InterruptService32(Fn)) {
-    // These are incoming architectural values, not C arguments. The special
-    // calling convention's register mask makes the four outputs caller-clobbered;
-    // the entry pseudo captures the full inputs before the first body spill or
-    // address calculation. The ordinary prologue above is restricted to 16-bit
-    // BP/SP and callee-save operations by validateIA16InterruptService32.
+    // These are incoming architectural values, not C arguments. Keep all
+    // seven live-ins visible, even though the entry bridge only needs private
+    // full-width snapshots for AX/BX (which it borrows) and SI/DI/BP (which it
+    // must restore). CX/DX are copied directly to the state before body code.
+    // The ordinary prologue above is restricted to 16-bit BP/SP and callee-save
+    // operations by validateIA16InterruptService32.
     for (Register Reg : {X86::EAX, X86::EBX, X86::ECX, X86::EDX,
                          X86::ESI, X86::EDI, X86::EBP})
       MBB.addLiveIn(Reg);
     MachineInstrBuilder Entry = BuildMI(
         MBB, MBBI, DL, TII.get(X86::IA16_INTR_SERVICE32_ENTRY));
     ArrayRef<int> SaveFIs = X86FI->getIA16Service32FrameIndices();
-    if (SaveFIs.size() != 7)
+    if (SaveFIs.size() != 5)
       report_fatal_error(
           "IA16 interrupt service helper is missing its entry frame slots");
     for (int FI : SaveFIs) {
@@ -3557,7 +3558,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     MachineInstrBuilder Exit = BuildMI(
         MBB, PopBP, PopBP->getDebugLoc(), TII.get(X86::IA16_INTR_SERVICE32_EXIT));
     ArrayRef<int> SaveFIs = X86FI->getIA16Service32FrameIndices();
-    if (SaveFIs.size() != 7)
+    if (SaveFIs.size() != 5)
       report_fatal_error(
           "IA16 interrupt service helper is missing its exit frame slots");
     for (int FI : SaveFIs) {
@@ -5227,11 +5228,11 @@ void X86FrameLowering::processFunctionBeforeFrameFinalized(
   if (isIA16InterruptService32(MF.getFunction())) {
     X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
     if (X86FI->getIA16Service32FrameIndices().empty()) {
-      SmallVector<int, 7> SaveFIs;
-      for (unsigned I = 0; I != 7; ++I)
+      SmallVector<int, 5> SaveFIs;
+      for (unsigned I = 0; I != 5; ++I)
         SaveFIs.push_back(MFI.CreateStackObject(4, Align(2), false));
       X86FI->setIA16Service32FrameIndices(SaveFIs);
-    } else if (X86FI->getIA16Service32FrameIndices().size() != 7) {
+    } else if (X86FI->getIA16Service32FrameIndices().size() != 5) {
       report_fatal_error(
           "IA16 interrupt service has malformed entry frame slots");
     }
