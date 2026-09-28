@@ -88,6 +88,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeMachineKCFILegacyPass(PR);
   initializeX86LowerTileCopyLegacyPass(PR);
   initializeX86ExpandPseudoLegacyPass(PR);
+  initializeX86IA16OptimizeESLoadsLegacyPass(PR);
   initializeX86ExecutionDomainFixPass(PR);
   initializeX86DomainReassignmentLegacyPass(PR);
   initializeX86AvoidSFBLegacyPass(PR);
@@ -562,6 +563,8 @@ void X86PassConfig::addPostRegAlloc() {
 
 void X86PassConfig::addPreSched2() {
   addPass(createX86ExpandPseudoLegacyPass());
+  if (TM->getTargetTriple().getArch() == Triple::ia16)
+    addPass(createX86IA16OptimizeESLoadsLegacyPass());
   addPass(createKCFIPass());
 }
 

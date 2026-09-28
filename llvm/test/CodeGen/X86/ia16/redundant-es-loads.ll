@@ -1,0 +1,34 @@
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=i386 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 -enable-new-pm=0 -verify-machineinstrs < %s | FileCheck %s
+
+; Repeated stores through a far pointer keep the same segment in ES while the
+; 16-bit offset and stored value change.
+declare void @llvm.x86.far.store.i16(i16, i16, i16)
+declare void @llvm.x86.int(i8 immarg)
+
+define void @two_stores_same_segment(i16 %segment, i16 %off0, i16 %off1,
+                                     i16 %val0, i16 %val1) {
+; CHECK-LABEL: two_stores_same_segment:
+; CHECK:       movw %dx, %es
+; CHECK:       movw %cx, %es:(%si)
+; CHECK-NOT:   movw %dx, %es
+; CHECK:       movw %ax, %es:(%bx)
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off0, i16 %val0)
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off1, i16 %val1)
+  ret void
+}
+
+define void @reload_after_interrupt(i16 %segment, i16 %off0, i16 %off1,
+                                    i16 %val0, i16 %val1) {
+; CHECK-LABEL: reload_after_interrupt:
+; CHECK:       movw [[SEG:%[a-z]+]], %es
+; CHECK:       movw {{.*}}, %es:
+; CHECK:       int $33
+; CHECK:       movw [[SEG]], %es
+; CHECK:       movw {{.*}}, %es:
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off0, i16 %val0)
+  call void @llvm.x86.int(i8 33)
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off1, i16 %val1)
+  ret void
+}

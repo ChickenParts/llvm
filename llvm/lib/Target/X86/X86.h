@@ -282,6 +282,16 @@ public:
 
 FunctionPass *createX86ExpandPseudoLegacyPass();
 
+/// Remove redundant ES loads in IA-16 basic blocks after pseudo expansion.
+class X86IA16OptimizeESLoadsPass
+    : public OptionalPassInfoMixin<X86IA16OptimizeESLoadsPass> {
+public:
+  PreservedAnalyses run(MachineFunction &MF,
+                        MachineFunctionAnalysisManager &MFAM);
+};
+
+FunctionPass *createX86IA16OptimizeESLoadsLegacyPass();
+
 /// This pass converts X86 cmov instructions into branch when profitable.
 class X86CmovConversionPass
     : public OptionalPassInfoMixin<X86CmovConversionPass> {
@@ -504,6 +514,7 @@ void initializeX86DomainReassignmentLegacyPass(PassRegistry &);
 void initializeX86DynAllocaExpanderLegacyPass(PassRegistry &);
 void initializeX86ExecutionDomainFixPass(PassRegistry &);
 void initializeX86ExpandPseudoLegacyPass(PassRegistry &);
+void initializeX86IA16OptimizeESLoadsLegacyPass(PassRegistry &);
 void initializeX86FPStackifierLegacyPass(PassRegistry &);
 void initializeX86FastPreTileConfigLegacyPass(PassRegistry &);
 void initializeX86FastTileConfigLegacyPass(PassRegistry &);

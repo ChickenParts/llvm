@@ -1,0 +1,224 @@
+# RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=x86-ia16-optimize-es-loads -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=CHECK
+# RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -passes=x86-ia16-optimize-es-loads -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=CHECK
+
+# This MIR is already post-expansion. The block-local pass must remove only
+# moves whose ES source is still known to be unchanged.
+
+# CHECK-LABEL: name: same_source
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK-NOT:   $es = MOV16sr $dx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $cx
+# CHECK-LABEL: name: changed_source
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       $es = MOV16sr $cx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
+# CHECK-LABEL: name: source_write
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       $dx = MOV16ri 17
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
+# CHECK-LABEL: name: source_subregister_write
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       $dl = MOV8ri 17
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
+# CHECK-LABEL: name: segment_write
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       $es = MOV16sr $cx
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
+# CHECK-LABEL: name: inline_asm
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       INLINEASM &nop
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
+# CHECK-LABEL: name: call_between_stores
+# CHECK:       $es = MOV16sr $bx
+# CHECK:       CALLpcrel16 @callee
+# CHECK:       $es = MOV16sr $bx
+# CHECK:       MOV16mr $bp, 1, $noreg, 0, $es, $si
+# CHECK-LABEL: name: interrupt_between_stores
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       INT 128
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $cx
+# CHECK:       INT3
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       INTO
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $cx
+# CHECK-LABEL: name: liveness_update
+# CHECK:       $es = MOV16sr $dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
+# CHECK:       MOV16mr $di, 1, $noreg, 0, killed $es, $ax
+# CHECK-LABEL: name: join_different_segment_values
+# CHECK:       bb.3:
+# CHECK:       $es = MOV16sr $dx
+
+--- |
+  target triple = "ia16-pc-msdos"
+  define void @same_source() { ret void }
+  define void @changed_source() { ret void }
+  define void @source_write() { ret void }
+  define void @source_subregister_write() { ret void }
+  define void @segment_write() { ret void }
+  define void @inline_asm() { ret void }
+  declare void @callee()
+  define void @call_between_stores() { ret void }
+  define void @interrupt_between_stores() { ret void }
+  define void @liveness_update() { ret void }
+  define void @join_different_segment_values() { ret void }
+...
+---
+name: same_source
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $bx, $di, $ax, $cx
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $cx
+    RET16
+...
+---
+name: call_between_stores
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx, $si, $di, $bp
+    $es = MOV16sr $bx
+    MOV16mr $di, 1, $noreg, 0, $es, $si
+    CALLpcrel16 @callee, csr_16, implicit $esp, implicit $ssp
+    $es = MOV16sr $bx
+    MOV16mr $bp, 1, $noreg, 0, $es, $si
+    RET16
+...
+---
+name: interrupt_between_stores
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $bx, $di, $ax, $cx, $eflags
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    INT 128
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $cx
+    INT3
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    INTO implicit $eflags
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $cx
+    RET16
+...
+---
+name: join_different_segment_values
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $dx, $cx, $eflags
+    JCC_1 %bb.1, 4, implicit $eflags
+    JMP_1 %bb.2
+  bb.1:
+    successors: %bb.3
+    liveins: $dx
+    $es = MOV16sr $dx
+    JMP_1 %bb.3
+  bb.2:
+    successors: %bb.3
+    liveins: $cx
+    $es = MOV16sr $cx
+    JMP_1 %bb.3
+  bb.3:
+    liveins: $dx
+    $es = MOV16sr $dx
+    RET16
+...
+---
+name: changed_source
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $cx, $bx, $di, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    $es = MOV16sr $cx
+    MOV16mr $di, 1, $noreg, 0, $es, $ax
+    RET16
+...
+---
+name: source_write
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $bx, $di, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    $dx = MOV16ri 17
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $ax
+    RET16
+...
+---
+name: source_subregister_write
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $bx, $di, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    $dl = MOV8ri 17
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $ax
+    RET16
+...
+---
+name: segment_write
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $cx, $bx, $di, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    $es = MOV16sr $cx
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $ax
+    RET16
+...
+---
+name: inline_asm
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $bx, $di, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    INLINEASM &nop, 1
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $ax
+    RET16
+...
+---
+name: liveness_update
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $dx, $bx, $di, $ax
+    dead $es = MOV16sr $dx
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, killed $es, $ax
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, killed $es, $ax
+    RET16
+...

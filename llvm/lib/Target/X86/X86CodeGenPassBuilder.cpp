@@ -214,6 +214,8 @@ void X86CodeGenPassBuilder::addPostRegAlloc(PassManagerWrapper &PMW) {
 
 void X86CodeGenPassBuilder::addPreSched2(PassManagerWrapper &PMW) {
   addMachineFunctionPass(X86ExpandPseudoPass(), PMW);
+  if (getTM().getTargetTriple().getArch() == Triple::ia16)
+    addMachineFunctionPass(X86IA16OptimizeESLoadsPass(), PMW);
   addMachineFunctionPass(MachineKCFIPass(), PMW);
 }
 
