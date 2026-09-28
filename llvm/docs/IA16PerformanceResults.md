@@ -121,3 +121,50 @@ BX-target path. The final candidate passes 91 backend and 90 Clang tests;
 its resident, DOS executable and ROM runtime are byte-identical to the
 boot-validated `forward69` binaries. Large/compact local objects and explicit
 near/far/near casts have checked generic-fallback regressions.
+
+## Issue 70: selected 386 comparison, retained pair arithmetic
+
+Broad GR32 legalization is not a safe one-line register-class change. It would
+require auditing call/return lowering, 16-bit addressing and spills, far-pointer
+pairs, register aliases/masks and service32 high-half preservation. The tested
+add/shift examples already use compact word pairs: at O2/Os/Oz, shift is 18
+bytes and add is 17. Illustrative native-dword versions including the DX:AX
+return shuffles total 40 bytes instead of 35, before any additional preservation
+requirements. Keep the existing pair lowering for these operations.
+
+A narrowly selected compare does save space without allocating a 32-bit GPR.
+For IA16+386, an adjacent pair of nonvolatile/non-atomic SS loads can become
+`CMP32mi8` when the original address is aligned to four bytes, the immediate is
+0..127, the MMO provenance and address tuple match, the loaded values have no
+other uses, and only CF-based B/AE SETCC users consume the flags. The proof
+rejects other flag consumers, live-out flags, undefined bases/segments,
+conflicting instruction metadata and alias/range-tagged MMOs. Appropriate
+machine metadata is retained on the new instruction. No data layout, memory
+model, external call/return ABI, stack-address width or 8086 output changes.
+
+| Complete C helper | Baseline O0 | Optimized O0 | Baseline O2/Os/Oz | Optimized O2/Os/Oz |
+|---|---:|---:|---:|---:|
+| Aligned SS `below20` | 32 | 32 | 27 | 21 |
+| Reversed `at_least20` control | 37 | 37 | 28 | 28 |
+
+These include prologues/epilogues and instruction prefixes. The isolated C case
+uses `-fno-strict-aliasing` because the initial matcher conservatively declines
+alias-tagged split loads. A separate MIR case exercises both B and AE consumers;
+the reversed high-level `>=` lowering above does not match the selected shape.
+The original shift/add cases are unchanged (O0: 26/35 bytes; O2/Os/Oz: 18/17).
+
+RIPLey's register-state ABI provides two-byte alignment, so this combine adds
+no consumer size gain. The complete resident, DOS executable and ROM runtime
+were byte-identical with and without this compare optimization before the
+local-forwarding change. Do not change the state layout to force eligibility.
+
+The final candidate passes 91 IA16 backend and 90 Clang tests. IR/MIR tests
+cover 8086/i386 functions, DS/far address spaces, alignment/provenance,
+volatile/multi-use loads, flag consumers/live-out, undefined operands and
+metadata preservation/rejection. The maintained
+`llvm/utils/ia16/compare32-runtime/run.rb` fixture passes at O0/O2/Os/Oz, with
+21 calls per lane at SS:fffc, all seven GPR high halves, distinct DS/ES/SS,
+SP, source values and memory guards checked. Optimized lanes confirm both
+selected `cmpl` instructions; O0 and the reversed comparison remain controls.
+Final service32 O0/O2/Oz also passes. The full private-stack and consumer boot
+acceptance above remains valid, with byte-identical final consumer images.

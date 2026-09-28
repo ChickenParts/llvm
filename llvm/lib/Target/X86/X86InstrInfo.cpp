@@ -5617,6 +5617,244 @@ bool X86InstrInfo::optimizeCompareInstr(MachineInstr &CmpInstr, Register SrcReg,
                                         Register SrcReg2, int64_t CmpMask,
                                         int64_t CmpValue,
                                         const MachineRegisterInfo *MRI) const {
+  // IA-16 does not make GR32 available to register allocation, but a 386 can
+  // still compare an aligned stack dword directly from memory. Recover the
+  // narrow case where an i32 unsigned compare was split into two word loads,
+  // SUB16ri, and SBB16ri. This avoids introducing a GR32 value (and therefore
+  // does not alter the IA-16 register or call ABI).
+  if (CmpInstr.getOpcode() == X86::SUB16ri && Subtarget.isIA16() &&
+      Subtarget.hasISA386()) {
+    MachineBasicBlock &MBB = *CmpInstr.getParent();
+    MachineBasicBlock::iterator CmpI = CmpInstr.getIterator();
+    if (CmpI != MBB.begin()) {
+      MachineBasicBlock::iterator HighLoadI = std::prev(CmpI);
+      if (HighLoadI != MBB.begin()) {
+        MachineBasicBlock::iterator LowLoadI = std::prev(HighLoadI);
+        MachineInstr &HighLoad = *HighLoadI;
+        MachineInstr &LowLoad = *LowLoadI;
+        MachineBasicBlock::iterator SBBI = std::next(CmpI);
+
+        bool IsSBB = SBBI != MBB.end() &&
+                     (SBBI->getOpcode() == X86::SBB16ri ||
+                      SBBI->getOpcode() == X86::SBB16ri8);
+        if (IsSBB && LowLoad.getOpcode() == X86::MOV16rm &&
+            HighLoad.getOpcode() == X86::MOV16rm &&
+            LowLoad.getNumExplicitOperands() == 6 &&
+            HighLoad.getNumExplicitOperands() == 6 &&
+            CmpInstr.getNumExplicitOperands() == 3 &&
+            SBBI->getNumExplicitOperands() == 3 &&
+            CmpInstr.getOperand(0).isReg() &&
+            CmpInstr.getOperand(1).isReg() &&
+            CmpInstr.getOperand(2).isImm() &&
+            SBBI->getOperand(0).isReg() && SBBI->getOperand(1).isReg() &&
+            SBBI->getOperand(2).isImm() &&
+            CmpInstr.getOperand(2).getImm() >= 0 &&
+            CmpInstr.getOperand(2).getImm() <= 127 &&
+            SBBI->getOperand(2).getImm() == 0) {
+          Register LowReg = LowLoad.getOperand(0).getReg();
+          Register HighReg = HighLoad.getOperand(0).getReg();
+          Register SubResult = CmpInstr.getOperand(0).getReg();
+          Register SBBResult = SBBI->getOperand(0).getReg();
+          const TargetRegisterInfo *TRI = &getRegisterInfo();
+
+          bool HasSingleUseOperands =
+              LowReg.isVirtual() && HighReg.isVirtual() &&
+              SubResult.isVirtual() && SBBResult.isVirtual() &&
+              CmpInstr.getOperand(1).getReg() == LowReg &&
+              SBBI->getOperand(1).getReg() == HighReg &&
+              MRI->hasOneUse(LowReg) &&
+              MRI->getOneNonDBGUser(LowReg) == &CmpInstr &&
+              MRI->hasOneUse(HighReg) &&
+              MRI->getOneNonDBGUser(HighReg) == &*SBBI &&
+              MRI->use_empty(SubResult) && MRI->use_empty(SBBResult);
+
+          int LowMemOp = X86II::getMemoryOperandIdx(LowLoad.getDesc());
+          int HighMemOp = X86II::getMemoryOperandIdx(HighLoad.getDesc());
+          bool HasStackAddress = LowMemOp >= 0 && HighMemOp >= 0 &&
+                                 LowMemOp + X86::AddrSegmentReg <
+                                     (int)LowLoad.getNumOperands() &&
+                                 HighMemOp + X86::AddrSegmentReg <
+                                     (int)HighLoad.getNumOperands();
+
+          const MachineMemOperand *LowMMO = nullptr;
+          const MachineMemOperand *HighMMO = nullptr;
+          if (LowLoad.hasOneMemOperand() && HighLoad.hasOneMemOperand()) {
+            LowMMO = LowLoad.memoperands().front();
+            HighMMO = HighLoad.memoperands().front();
+          }
+
+          bool HasCompatibleMemory =
+              LowMMO && HighMMO && LowMMO->isLoad() && HighMMO->isLoad() &&
+              !LowMMO->isStore() && !HighMMO->isStore() &&
+              !LowMMO->isVolatile() && !HighMMO->isVolatile() &&
+              !LowMMO->isAtomic() && !HighMMO->isAtomic() &&
+              LowMMO->getSize() == LocationSize::precise(2) &&
+              HighMMO->getSize() == LocationSize::precise(2) &&
+              LowMMO->getAddrSpace() == 2 && HighMMO->getAddrSpace() == 2 &&
+              LowMMO->getAlign() >= Align(4) &&
+              HighMMO->getAlign() >= Align(2) &&
+              LowMMO->getValue() == HighMMO->getValue() &&
+              LowMMO->getPseudoValue() == HighMMO->getPseudoValue() &&
+              LowMMO->getPointerInfo().StackID ==
+                  HighMMO->getPointerInfo().StackID &&
+              LowMMO->getBaseAlign() == HighMMO->getBaseAlign() &&
+              LowMMO->getFlags() == HighMMO->getFlags() &&
+              LowMMO->getAAInfo() == AAMDNodes() &&
+              HighMMO->getAAInfo() == AAMDNodes() &&
+              LowMMO->getRanges() == nullptr &&
+              HighMMO->getRanges() == nullptr &&
+              LowMMO->getMemCacheHint() == HighMMO->getMemCacheHint() &&
+              LowMMO->getSyncScopeID() == HighMMO->getSyncScopeID() &&
+              LowMMO->getSuccessOrdering() ==
+                  HighMMO->getSuccessOrdering() &&
+              LowMMO->getFailureOrdering() ==
+                  HighMMO->getFailureOrdering();
+
+          // The replacement instruction must retain all machine metadata
+          // carried by either split load. If the loads disagree, there is no
+          // single metadata set that represents the combined access.
+          auto HasNoConflictingMIMetadata = [&](const MachineInstr &MI) {
+            return (!MI.getPCSections() ||
+                    MI.getPCSections() == LowLoad.getPCSections()) &&
+                   (!MI.getMMRAMetadata() ||
+                    MI.getMMRAMetadata() == LowLoad.getMMRAMetadata()) &&
+                   (!MI.getDeactivationSymbol() ||
+                    MI.getDeactivationSymbol() ==
+                        LowLoad.getDeactivationSymbol());
+          };
+          bool HasCompatibleMIMetadata =
+              LowLoad.getDebugLoc() == HighLoad.getDebugLoc() &&
+              LowLoad.getPCSections() == HighLoad.getPCSections() &&
+              LowLoad.getMMRAMetadata() == HighLoad.getMMRAMetadata() &&
+              LowLoad.getDeactivationSymbol() ==
+                  HighLoad.getDeactivationSymbol() &&
+              HasNoConflictingMIMetadata(CmpInstr) &&
+              HasNoConflictingMIMetadata(*SBBI);
+
+          if (HasStackAddress) {
+            const MachineOperand &LowBase =
+                LowLoad.getOperand(LowMemOp + X86::AddrBaseReg);
+            const MachineOperand &HighBase =
+                HighLoad.getOperand(HighMemOp + X86::AddrBaseReg);
+            const MachineOperand &LowScale =
+                LowLoad.getOperand(LowMemOp + X86::AddrScaleAmt);
+            const MachineOperand &HighScale =
+                HighLoad.getOperand(HighMemOp + X86::AddrScaleAmt);
+            const MachineOperand &LowIndex =
+                LowLoad.getOperand(LowMemOp + X86::AddrIndexReg);
+            const MachineOperand &HighIndex =
+                HighLoad.getOperand(HighMemOp + X86::AddrIndexReg);
+            const MachineOperand &LowDisp =
+                LowLoad.getOperand(LowMemOp + X86::AddrDisp);
+            const MachineOperand &HighDisp =
+                HighLoad.getOperand(HighMemOp + X86::AddrDisp);
+            const MachineOperand &LowSegment =
+                LowLoad.getOperand(LowMemOp + X86::AddrSegmentReg);
+            const MachineOperand &HighSegment =
+                HighLoad.getOperand(HighMemOp + X86::AddrSegmentReg);
+            int64_t ExpectedHighDisp = 0;
+            int64_t ExpectedHighOffset = 0;
+
+            HasStackAddress =
+                LowBase.isReg() && HighBase.isReg() &&
+                !LowBase.isUndef() && !HighBase.isUndef() &&
+                LowBase.getReg() == HighBase.getReg() &&
+                LowBase.getSubReg() == HighBase.getSubReg() &&
+                LowScale.isImm() && HighScale.isImm() &&
+                LowScale.getImm() == 1 && HighScale.getImm() == 1 &&
+                LowIndex.isReg() && HighIndex.isReg() &&
+                LowIndex.getReg() == X86::NoRegister &&
+                HighIndex.getReg() == X86::NoRegister &&
+                LowDisp.isImm() && HighDisp.isImm() &&
+                !AddOverflow(LowDisp.getImm(), int64_t(2), ExpectedHighDisp) &&
+                HighDisp.getImm() == ExpectedHighDisp &&
+                LowSegment.isReg() && HighSegment.isReg() &&
+                !LowSegment.isUndef() && !HighSegment.isUndef() &&
+                LowSegment.getReg() == X86::SS &&
+                HighSegment.getReg() == X86::SS &&
+                LowMMO && HighMMO &&
+                !AddOverflow(LowMMO->getOffset(), int64_t(2),
+                             ExpectedHighOffset) &&
+                HighMMO->getOffset() == ExpectedHighOffset;
+          }
+
+          MachineInstr &SBB = *SBBI;
+          bool HasEFLAGSLiveOut = any_of(
+              MBB.liveouts(), [&](const MachineBasicBlock::RegisterMaskPair &R) {
+                return TRI->regsOverlap(R.PhysReg, X86::EFLAGS);
+              });
+          bool HasOnlyCarryFlagUsers =
+              MBB.succ_empty() && !HasEFLAGSLiveOut;
+          bool SawCarryFlagUser = false;
+          for (auto I = std::next(SBBI); HasOnlyCarryFlagUsers && I != MBB.end();
+               ++I) {
+            if (I->isDebugInstr())
+              continue;
+            if (I->readsRegister(X86::EFLAGS, TRI)) {
+              X86::CondCode CC = X86::getCondFromMI(*I);
+              if (!X86::isSETCC(I->getOpcode()) ||
+                  (CC != X86::COND_B && CC != X86::COND_AE)) {
+                HasOnlyCarryFlagUsers = false;
+                break;
+              }
+              SawCarryFlagUser = true;
+            }
+            if (I->modifiesRegister(X86::EFLAGS, TRI))
+              break;
+          }
+          HasOnlyCarryFlagUsers &= SawCarryFlagUser;
+
+          if (HasSingleUseOperands && HasCompatibleMemory &&
+              HasCompatibleMIMetadata && HasStackAddress &&
+              HasOnlyCarryFlagUsers &&
+              CmpInstr.definesRegister(X86::EFLAGS, TRI) &&
+              SBB.readsRegister(X86::EFLAGS, TRI) &&
+              SBB.modifiesRegister(X86::EFLAGS, TRI)) {
+            MachineFunction &MF = *MBB.getParent();
+            MachineMemOperand *DwordMMO = MF.getMachineMemOperand(
+                LowMMO->getPointerInfo(), LowMMO->getFlags(), LLT::scalar(32),
+                LowMMO->getBaseAlign(),
+                MMOMetadata(AAMDNodes(), /*Ranges=*/nullptr,
+                            LowMMO->getMemCacheHint()),
+                LowMMO->getSyncScopeID(), LowMMO->getSuccessOrdering(),
+                LowMMO->getFailureOrdering());
+
+            MachineInstrBuilder NewCmp =
+                BuildMI(MBB, LowLoad, CmpInstr.getDebugLoc(),
+                        get(X86::CMP32mi8));
+            NewCmp.copyMIMetadata(MIMetadata(
+                CmpInstr.getDebugLoc(), LowLoad.getPCSections(),
+                LowLoad.getMMRAMetadata(), LowLoad.getDeactivationSymbol()));
+            for (unsigned Op = 0; Op <= X86::AddrSegmentReg; ++Op)
+              NewCmp.add(LowLoad.getOperand(LowMemOp + Op));
+            NewCmp.addImm(CmpInstr.getOperand(2).getImm());
+            NewCmp.addMemOperand(DwordMMO);
+            int NewMemOp = X86II::getMemoryOperandIdx(NewCmp->getDesc());
+            assert(NewMemOp >= 0 && "CMP32mi8 must have a memory operand");
+            NewCmp->getOperand(NewMemOp + X86::AddrBaseReg)
+                .setIsKill(HighLoad.getOperand(HighMemOp + X86::AddrBaseReg)
+                               .isKill());
+
+            auto TurnIntoImplicitDef = [&](MachineInstr &MI, Register Reg) {
+              MI.setDesc(get(TargetOpcode::IMPLICIT_DEF));
+              for (unsigned Op = MI.getNumOperands(); Op > 1; --Op)
+                MI.removeOperand(Op - 1);
+              assert(MI.getNumOperands() == 1 &&
+                     MI.getOperand(0).getReg() == Reg &&
+                     "expected to preserve the dead result register");
+              MI.dropDebugNumber();
+            };
+            TurnIntoImplicitDef(CmpInstr, SubResult);
+            TurnIntoImplicitDef(SBB, SBBResult);
+            LowLoad.eraseFromParent();
+            HighLoad.eraseFromParent();
+            return true;
+          }
+        }
+      }
+    }
+  }
+
   // Check whether we can replace SUB with CMP.
   switch (CmpInstr.getOpcode()) {
   default:

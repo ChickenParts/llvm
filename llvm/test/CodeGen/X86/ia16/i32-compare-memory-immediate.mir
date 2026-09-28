@@ -1,0 +1,193 @@
+# RUN: llc -mtriple=ia16-pc-msdos -mcpu=i386 -run-pass=peephole-opt -verify-machineinstrs %s -o - | FileCheck %s
+
+--- |
+  target triple = "ia16-pc-msdos"
+  define void @fold(ptr addrspace(2) %p) { ret void }
+  define void @fold_ae(ptr addrspace(2) %p) { ret void }
+  define void @eq(ptr addrspace(2) %p) { ret void }
+  define void @unaligned(ptr addrspace(2) %p) { ret void }
+  define void @provenance(ptr addrspace(2) %p, ptr addrspace(2) %q) { ret void }
+  define void @undefbase(ptr addrspace(2) %p) { ret void }
+  define void @undefsegment(ptr addrspace(2) %p) { ret void }
+  define void @flags_successor(ptr addrspace(2) %p) { ret void }
+  define void @metadata_mismatch(ptr addrspace(2) %p) { ret void }
+  !0 = !{!"section_no_aux"}
+  !1 = !{!"section_aux"}
+...
+---
+name: fold
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: fold
+    ; CHECK: CMP32mi8 $bx, 1, $noreg, 0, $ss, 20, implicit-def $eflags
+    ; CHECK-NOT: MOV16rm $bx
+    ; CHECK-NOT: SBB16ri
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.p + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    %4:gr8_abcd_l = SETCCr 2, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
+---
+name: fold_ae
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: fold_ae
+    ; CHECK: CMP32mi8 $bx, 1, $noreg, 0, $ss, 20, implicit-def $eflags
+    ; CHECK: SETCCr 3, implicit $eflags
+    ; CHECK-NOT: SBB16ri
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.p + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    %4:gr8_abcd_l = SETCCr 3, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
+---
+name: eq
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: eq
+    ; CHECK-NOT: CMP32mi8
+    ; CHECK: CMP16mi
+    ; CHECK: SBB16ri
+    ; CHECK: SETCCr 4
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.p + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    %4:gr8_abcd_l = SETCCr 4, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
+---
+name: unaligned
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: unaligned
+    ; CHECK-NOT: CMP32mi8
+    ; CHECK: CMP16mi
+    ; CHECK: SBB16ri
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 2, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.p + 2, basealign 2, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    %4:gr8_abcd_l = SETCCr 2, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
+---
+name: provenance
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: provenance
+    ; CHECK-NOT: CMP32mi8
+    ; CHECK: CMP16mi
+    ; CHECK: SBB16ri
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.q + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    %4:gr8_abcd_l = SETCCr 2, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
+---
+name: undefbase
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: undefbase
+    ; CHECK-NOT: CMP32mi8
+    ; CHECK: CMP16mi
+    ; CHECK: SBB16ri
+    %0:gr16 = MOV16rm undef $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm undef $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.p + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    %4:gr8_abcd_l = SETCCr 2, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
+---
+name: undefsegment
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: undefsegment
+    ; CHECK-NOT: CMP32mi8
+    ; CHECK: CMP16mi
+    ; CHECK: SBB16ri
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, undef $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, undef $ss :: (load (s16) from %ir.p + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    %4:gr8_abcd_l = SETCCr 2, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
+---
+name: flags_successor
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $bx
+    ; CHECK-LABEL: name: flags_successor
+    ; CHECK-NOT: CMP32mi8
+    ; CHECK: SBB16ri
+    ; CHECK: JCC_1 %bb.1, 2, implicit $eflags
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.p + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags
+    JCC_1 %bb.1, 2, implicit $eflags
+    JMP_1 %bb.2
+  bb.1:
+    liveins: $eflags
+    RET 0
+  bb.2:
+    liveins: $eflags
+    RET 0
+...
+---
+name: metadata_mismatch
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $bx
+    ; CHECK-LABEL: name: metadata_mismatch
+    ; CHECK-NOT: CMP32mi8
+    ; CHECK: CMP16mi
+    ; CHECK: SBB16ri
+    %0:gr16 = MOV16rm $bx, 1, $noreg, 0, $ss :: (load (s16) from %ir.p, align 4, addrspace 2)
+    %1:gr16 = MOV16rm $bx, 1, $noreg, 2, $ss :: (load (s16) from %ir.p + 2, basealign 4, addrspace 2)
+    %2:gr16 = SUB16ri %0, 20, implicit-def $eflags, pcsections !0
+    %3:gr16 = SBB16ri %1, 0, implicit-def $eflags, implicit $eflags, pcsections !1
+    %4:gr8_abcd_l = SETCCr 2, implicit $eflags
+    %5:gr16 = MOVZX16rr8 %4
+    $ax = COPY %5
+    RET 0, $ax
+...
