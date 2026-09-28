@@ -309,6 +309,20 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
         SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
     if (rel.type == R_386_PC16 && rel.sym) {
       OutputSection *osec = sec.getOutputSection();
+      uint64_t segmentBase = osec ? osec->addr : 0;
+      if (osec && (segmentBase & 0xf)) {
+        // A ROM's executable section can start after a header. In that case,
+        // use the earliest allocated VMA section as the image origin, but
+        // only when it provides a paragraph-aligned base.
+        OutputSection *imageOrigin = nullptr;
+        for (OutputSection *candidate : ctx.outputSections)
+          if ((candidate->flags & SHF_ALLOC) &&
+              candidate->addr <= osec->addr &&
+              (!imageOrigin || candidate->addr < imageOrigin->addr))
+            imageOrigin = candidate;
+        if (imageOrigin)
+          segmentBase = imageOrigin->addr;
+      }
       // A near call/jump updates a 16-bit IP, so rel16 may wrap across the
       // signed 32 KiB boundary within one code segment. Admit that only when
       // the complete output section and both endpoints prove the same
@@ -316,11 +330,19 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       // The PC-relative field's implicit addend includes its two-byte width.
       const uint64_t nextPC = p + 2;
       const uint64_t destination = nextPC + val;
+      const uint64_t sectionOffset = osec && osec->addr >= segmentBase
+                                         ? osec->addr - segmentBase
+                                         : 0x10001;
       if (osec && osec == rel.sym->getOutputSection() &&
-          (osec->flags & SHF_EXECINSTR) && (osec->addr & 0xf) == 0 &&
-          osec->size <= 0x10000 && nextPC >= osec->addr &&
+          (osec->flags & SHF_EXECINSTR) && (segmentBase & 0xf) == 0 &&
+          sectionOffset <= 0x10000 &&
+          osec->size <= 0x10000 - sectionOffset &&
+          nextPC >= osec->addr &&
           nextPC - osec->addr <= 0x10000 && destination >= osec->addr &&
-          destination - osec->addr < 0x10000) {
+          destination - osec->addr < 0x10000 &&
+          nextPC >= segmentBase && nextPC - segmentBase <= 0x10000 &&
+          destination >= segmentBase &&
+          destination - segmentBase < 0x10000) {
         write16le(loc, val);
         continue;
       }
