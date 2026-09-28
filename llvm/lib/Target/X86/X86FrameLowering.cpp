@@ -609,17 +609,19 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
   // is tricky.
   bool UseLEA;
   if (!InEpilogue) {
-    const bool IsPrivateIA16 =
+    const Function &Fn = MBB.getParent()->getFunction();
+    const bool HasSavedIA16EntryFlags =
         STI.isIA16() &&
-        isIA16PrivateStackInterrupt(MBB.getParent()->getFunction());
+        (isIA16PrivateStackInterrupt(Fn) ||
+         Fn.hasFnAttribute("ia16-raw-entry"));
     // Check if inserting the prologue at the beginning
     // of MBB would require to use LEA operations.
     // We need to use LEA operations if EFLAGS is live in, because
-    // it means an instruction will read it before it gets defined. A private
-    // IA16 entry has already captured its incoming EFLAGS in CS scratch before
-    // this generic local allocation, so it may use SUB16ri/ADD16ri. LEA16r
-    // cannot encode SP as its address base on IA16.
-    UseLEA = !IsPrivateIA16 &&
+    // it means an instruction will read it before it gets defined. IA16
+    // private-stack interrupts and raw entries have already captured incoming
+    // EFLAGS before this generic local allocation, so they may use
+    // SUB16ri/ADD16ri. LEA16r cannot encode SP as its address base on IA16.
+    UseLEA = !HasSavedIA16EntryFlags &&
              (STI.useLeaForSP() || MBB.isLiveIn(X86::EFLAGS));
   } else {
     // If we can use LEA for SP but we shouldn't, check that none

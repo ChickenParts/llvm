@@ -33,3 +33,22 @@ The independent lane-selector checks run without a compiler or emulator:
 python3 llvm/utils/ia16/raw-entry-runtime/test_lanes.py llvm/utils/ia16/raw-entry-runtime/lanes.py
 python3 llvm/utils/ia16/raw-entry-runtime/run.py --list-lanes
 ```
+
+## Local stack allocation after FLAGS capture
+
+The focused regression for issue #65 uses a Ruby/Ninja runner and guest exit
+signals. It imposes no program timeouts and needs no debugger:
+
+```sh
+ruby llvm/utils/ia16/raw-entry-runtime/local-stack.rb \
+  /mnt/build/llvm/metachicken-llvm /mnt/build/llvm/issue65-results
+```
+
+The output directory must be new. Eight positive lanes cover O0/Oz,
+tiny/small models, IF disabled/enabled, and ordinary/wrapped incoming SP.
+They allocate and use a volatile local array, check all incoming snapshot
+fields (including FLAGS), verify body segments and IF/DF, and check scratch
+and stack boundary canaries. A ninth lane deliberately expects the wrong
+incoming carry flag and must fail. QEMU exits 33 for success and 35 for that
+negative control. Logs, image hashes, and results are retained in the output.
+The compiler and assembler target the 8086; QEMU supplies the execution oracle.

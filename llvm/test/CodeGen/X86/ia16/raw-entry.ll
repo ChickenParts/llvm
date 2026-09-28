@@ -1,3 +1,4 @@
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -target-abi=small -O0 -filetype=obj < %s -o %t.o
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O0 < %s | FileCheck %s
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O0 -stop-after=prolog-epilog < %s | FileCheck %s --check-prefix=MIR
 
@@ -7,7 +8,16 @@ target triple = "ia16-pc-msdos"
 ; any segment or the stack pointer. The byval object is copied into the new
 ; stack and the synthetic return slot is never consumed.
 define void @raw_entry(ptr byval([14 x i16]) %incoming) #0 {
-  unreachable
+entry:
+  %local = alloca [10 x i16], align 2
+  %first = getelementptr [10 x i16], ptr %local, i16 0, i16 0
+  %last = getelementptr [10 x i16], ptr %local, i16 0, i16 9
+  store volatile i16 1, ptr %first, align 2
+  store volatile i16 2, ptr %last, align 2
+  br label %loop
+
+loop:
+  br label %loop
 }
 
 attributes #0 = { "disable-tail-calls"="true"
@@ -54,6 +64,7 @@ attributes #0 = { "disable-tail-calls"="true"
 ; CHECK: movw %ax, %sp
 ; CHECK: cld
 ; CHECK: sti
+; CHECK: subw ${{[0-9]+}}, %sp
 ; CHECK-NOT: retw
 
 ; The raw entry transition is part of the prologue. Check the raw-specific
