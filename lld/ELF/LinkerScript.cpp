@@ -1162,7 +1162,8 @@ void LinkerScript::addOrphanSections() {
       add(companion);
       continue;
     }
-    orphanSections.push_back(companion);
+    // Once assigned with its code section, it is not an independent orphan
+    // for --orphan-handling diagnostics.
     auto *isd = make<InputSectionDescription>("");
     isd->sectionBases.push_back(companion);
     companion->parent = osec;
