@@ -4429,7 +4429,8 @@ Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
   }
 
   if (Func->getCallingConv() == CallingConv::X86_INTR &&
-      !Func->arg_empty() && !Func->hasParamAttribute(0, Attribute::ByVal)) {
+      !Func->arg_empty() && !Func->hasParamAttribute(0, Attribute::ByVal) &&
+      !Func->hasParamAttribute(0, Attribute::ByRef)) {
     unsigned ParamTypeID = getContainedTypeID(FTyID, 1);
     Type *ByValTy = getPtrElementTypeByID(ParamTypeID);
     if (!ByValTy)
