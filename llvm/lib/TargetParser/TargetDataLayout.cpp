@@ -125,8 +125,7 @@ static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
   // M68k is Big Endian
   Ret += "E";
 
-  // FIXME how to wire it with the used object format?
-  Ret += "-m:e";
+  Ret += getManglingComponent(TT);
 
   // Linux and classic m68k default to 16-bit scalar alignment. NetBSD uses
   // the SVR4 32-bit scalar alignment by default. An explicit "gnu" or

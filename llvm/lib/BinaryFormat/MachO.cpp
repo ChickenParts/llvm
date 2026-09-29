@@ -103,6 +103,8 @@ Expected<uint32_t> MachO::getCPUType(const Triple &T) {
     return MachO::CPU_TYPE_POWERPC64;
   if (T.getArch() == Triple::riscv32)
     return MachO::CPU_TYPE_RISCV;
+  if (T.getArch() == Triple::m68k)
+    return MachO::CPU_TYPE_MC680x0;
   return unsupported("type", T);
 }
 
@@ -119,6 +121,8 @@ Expected<uint32_t> MachO::getCPUSubType(const Triple &T) {
     return getPowerPCSubType(T);
   if (T.getArch() == Triple::riscv32)
     return getRISCVSubType(T);
+  if (T.getArch() == Triple::m68k)
+    return MachO::CPU_SUBTYPE_MC68030;
   return unsupported("subtype", T);
 }
 

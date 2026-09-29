@@ -28,6 +28,12 @@ Architecture getArchitectureFromCpuType(uint32_t CPUType, uint32_t CPUSubType) {
 #include "llvm/TextAPI/Architecture.def"
 #undef ARCHINFO
 
+  // NeXT's MC680x0 architecture supports both 68030 and 68040 subtypes.
+  // TextAPI has one canonical architecture spelling, `m68k`, for both.
+  if (CPUType == MachO::CPU_TYPE_MC680x0 &&
+      (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) == MachO::CPU_SUBTYPE_MC68040)
+    return AK_m68k;
+
   return AK_unknown;
 }
 

@@ -116,6 +116,7 @@ constexpr EnumStringDef<uint32_t> MachOHeaderCpuTypesDefs[] = {
   { {"Any"}          ,  static_cast<uint32_t>(MachO::CPU_TYPE_ANY) },
   { {"X86"}          ,  MachO::CPU_TYPE_X86       },
   { {"X86-64"}       ,  MachO::CPU_TYPE_X86_64    },
+  { {"MC680x0"}      ,  MachO::CPU_TYPE_MC680x0   },
   { {"Mc98000"}      ,  MachO::CPU_TYPE_MC98000   },
   { {"Arm"}          ,  MachO::CPU_TYPE_ARM       },
   { {"Arm64"}        ,  MachO::CPU_TYPE_ARM64     },
@@ -159,6 +160,13 @@ constexpr EnumStringDef<uint32_t> MachOHeaderCpuSubtypesX64Defs[] = {
 };
 constexpr auto MachOHeaderCpuSubtypesX64 =
     BUILD_ENUM_STRINGS(MachOHeaderCpuSubtypesX64Defs);
+
+constexpr EnumStringDef<uint32_t> MachOHeaderCpuSubtypesM68kDefs[] = {
+    LLVM_READOBJ_ENUM_ENT(MachO, CPU_SUBTYPE_MC68030),
+    LLVM_READOBJ_ENUM_ENT(MachO, CPU_SUBTYPE_MC68040),
+};
+constexpr auto MachOHeaderCpuSubtypesM68k =
+    BUILD_ENUM_STRINGS(MachOHeaderCpuSubtypesM68kDefs);
 
 constexpr EnumStringDef<uint32_t> MachOHeaderCpuSubtypesARMDefs[] = {
     LLVM_READOBJ_ENUM_ENT(MachO, CPU_SUBTYPE_ARM_ALL),
@@ -469,6 +477,10 @@ void MachODumper::printFileHeaders(const MachHeader &Header) {
     break;
   case MachO::CPU_TYPE_X86_64:
     W.printEnum("CpuSubType", subtype, EnumStrings(MachOHeaderCpuSubtypesX64));
+    break;
+  case MachO::CPU_TYPE_MC680x0:
+    W.printEnum("CpuSubType", subtype,
+                EnumStrings(MachOHeaderCpuSubtypesM68k));
     break;
   case MachO::CPU_TYPE_ARM:
     W.printEnum("CpuSubType", subtype, EnumStrings(MachOHeaderCpuSubtypesARM));

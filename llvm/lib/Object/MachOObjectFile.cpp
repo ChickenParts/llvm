@@ -1229,6 +1229,40 @@ static Error checkThreadCommand(const MachOObjectFile &Obj,
                               "flavor number " + Twine(nflavor) + " in " +
                               CmdName + " command");
       }
+    } else if (cputype == MachO::CPU_TYPE_MC680x0) {
+      uint32_t ExpectedCount;
+      StringRef FlavorName;
+      switch (flavor) {
+      case MachO::NeXT_THREAD_STATE_REGS:
+        ExpectedCount = MachO::NeXT_THREAD_STATE_REGS_COUNT;
+        FlavorName = "NeXT_THREAD_STATE_REGS";
+        break;
+      case MachO::NeXT_THREAD_STATE_68882:
+        ExpectedCount = MachO::NeXT_THREAD_STATE_68882_COUNT;
+        FlavorName = "NeXT_THREAD_STATE_68882";
+        break;
+      case MachO::NeXT_THREAD_STATE_USER_REG:
+        ExpectedCount = MachO::NeXT_THREAD_STATE_USER_REG_COUNT;
+        FlavorName = "NeXT_THREAD_STATE_USER_REG";
+        break;
+      default:
+        return malformedError("load command " + Twine(LoadCommandIndex) +
+                              " unknown flavor (" + Twine(flavor) + ") for "
+                              "flavor number " + Twine(nflavor) + " in " +
+                              CmdName + " command");
+      }
+      if (count != ExpectedCount)
+        return malformedError("load command " + Twine(LoadCommandIndex) +
+                              " count not " + FlavorName + "_COUNT for "
+                              "flavor number " + Twine(nflavor) + " which is "
+                              "a " + FlavorName + " flavor in " + CmdName +
+                              " command");
+      uint64_t StateSize = uint64_t(ExpectedCount) * sizeof(uint32_t);
+      if (static_cast<uint64_t>(end - state) < StateSize)
+        return malformedError("load command " + Twine(LoadCommandIndex) +
+                              " " + FlavorName + " extends past end of "
+                              "command in " + CmdName + " command");
+      state += StateSize;
     } else {
       return malformedError("unknown cputype (" + Twine(cputype) + ") load "
                             "command " + Twine(LoadCommandIndex) + " for " +
@@ -2348,7 +2382,8 @@ void MachOObjectFile::getRelocationTypeName(
   unsigned Arch = this->getArch();
 
   switch (Arch) {
-    case Triple::x86: {
+    case Triple::x86:
+    case Triple::m68k: {
       static const char *const Table[] =  {
         "GENERIC_RELOC_VANILLA",
         "GENERIC_RELOC_PAIR",
@@ -2753,6 +2788,8 @@ StringRef MachOObjectFile::getFileFormatName() const {
     switch (CPUType) {
     case MachO::CPU_TYPE_I386:
       return "Mach-O 32-bit i386";
+    case MachO::CPU_TYPE_MC680x0:
+      return "Mach-O 32-bit m68k";
     case MachO::CPU_TYPE_ARM:
       return "Mach-O arm";
     case MachO::CPU_TYPE_ARM64_32:
@@ -2782,6 +2819,8 @@ Triple::ArchType MachOObjectFile::getArch(uint32_t CPUType, uint32_t CPUSubType)
   switch (CPUType) {
   case MachO::CPU_TYPE_I386:
     return Triple::x86;
+  case MachO::CPU_TYPE_MC680x0:
+    return Triple::m68k;
   case MachO::CPU_TYPE_X86_64:
     return Triple::x86_64;
   case MachO::CPU_TYPE_ARM:
@@ -2816,6 +2855,23 @@ Triple MachOObjectFile::getArchTriple(uint32_t CPUType, uint32_t CPUSubType,
       if (ArchFlag)
         *ArchFlag = "i386";
       return Triple("i386-apple-darwin");
+    default:
+      return Triple();
+    }
+  case MachO::CPU_TYPE_MC680x0:
+    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
+    case MachO::CPU_SUBTYPE_MC68030:
+      if (McpuDefault)
+        *McpuDefault = "M68030";
+      if (ArchFlag)
+        *ArchFlag = "m68k";
+      return Triple("m68k-apple-macho");
+    case MachO::CPU_SUBTYPE_MC68040:
+      if (McpuDefault)
+        *McpuDefault = "M68040";
+      if (ArchFlag)
+        *ArchFlag = "m68k";
+      return Triple("m68k-apple-macho");
     default:
       return Triple();
     }
@@ -2981,12 +3037,12 @@ bool MachOObjectFile::isValidArch(StringRef ArchFlag) {
 }
 
 ArrayRef<StringRef> MachOObjectFile::getValidArchs() {
-  static const std::array<StringRef, 21> ValidArchs = {{
+  static const std::array<StringRef, 22> ValidArchs = {{
       "i386",          "x86_64", "x86_64h", "armv4t",      "arm",
       "armv5e",        "armv6",  "armv6m",  "armv7",       "armv7em",
       "armv7k",        "armv7m", "armv7s",  "armv8m.base", "armv8m.main",
       "armv8.1m.main", "arm64",  "arm64e",  "arm64_32",    "ppc",
-      "ppc64",
+      "ppc64",          "m68k",
   }};
 
   return ValidArchs;

@@ -47,3 +47,16 @@ M68kELFMCAsmInfo::M68kELFMCAsmInfo(const Triple &T,
 
   initializeAtSpecifiers(atSpecifiers);
 }
+
+M68kMachOMCAsmInfo::M68kMachOMCAsmInfo(const Triple &T,
+                                       const MCTargetOptions &Options)
+    : MCAsmInfoDarwin(Options) {
+  CodePointerSize = 4;
+  CalleeSaveStackSlotSize = 4;
+  IsLittleEndian = false;
+  SupportsDebugInformation = true;
+  ExceptionsType = ExceptionHandling::DwarfCFI;
+  UseMotorolaIntegers = true;
+  CommentString = ";";
+  initializeAtSpecifiers(atSpecifiers);
+}

@@ -61,6 +61,12 @@ CodeModel::Model getEffectiveCodeModel(std::optional<CodeModel::Model> CM,
   }
   return CM.value();
 }
+
+std::unique_ptr<TargetLoweringObjectFile> createTLOF(const Triple &TT) {
+  if (TT.isOSBinFormatMachO())
+    return std::make_unique<TargetLoweringObjectFileMachO>();
+  return std::make_unique<M68kELFTargetObjectFile>();
+}
 } // end anonymous namespace
 
 M68kTargetMachine::M68kTargetMachine(const Target &T, const Triple &TT,
@@ -72,7 +78,7 @@ M68kTargetMachine::M68kTargetMachine(const Target &T, const Triple &TT,
     : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
                                getEffectiveRelocModel(RM),
                                ::getEffectiveCodeModel(CM, JIT), OL),
-      TLOF(std::make_unique<M68kELFTargetObjectFile>()),
+      TLOF(createTLOF(TT)),
       Subtarget(TT, CPU, FS, *this) {
   initAsmInfo();
 }

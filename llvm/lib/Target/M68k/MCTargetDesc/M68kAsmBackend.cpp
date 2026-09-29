@@ -257,6 +257,19 @@ public:
   }
 };
 
+class M68kMachOAsmBackend : public M68kAsmBackend {
+  std::string CPU;
+
+public:
+  M68kMachOAsmBackend(const Target &T, const MCSubtargetInfo &STI)
+      : M68kAsmBackend(T, STI), CPU(STI.getCPU().str()) {}
+
+  std::unique_ptr<MCObjectTargetWriter>
+  createObjectTargetWriter() const override {
+    return createM68kMachObjectWriter(CPU);
+  }
+};
+
 } // end anonymous namespace
 
 MCAsmBackend *llvm::createM68kAsmBackend(const Target &T,
@@ -264,6 +277,8 @@ MCAsmBackend *llvm::createM68kAsmBackend(const Target &T,
                                          const MCRegisterInfo &MRI,
                                          const MCTargetOptions &Options) {
   const Triple &TheTriple = STI.getTargetTriple();
+  if (TheTriple.isOSBinFormatMachO())
+    return new M68kMachOAsmBackend(T, STI);
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
   return new M68kELFAsmBackend(T, STI, OSABI);
 }

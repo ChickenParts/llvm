@@ -70,6 +70,7 @@ static uint32_t calculateAlignment(const MachOObjectFile &ObjectFile) {
   switch (ObjectFile.getHeader().cputype) {
   case MachO::CPU_TYPE_I386:
   case MachO::CPU_TYPE_X86_64:
+  case MachO::CPU_TYPE_MC680x0:
   case MachO::CPU_TYPE_POWERPC:
   case MachO::CPU_TYPE_POWERPC64:
     return 12; // log2 value of page size(4k) for x86 and PPC
