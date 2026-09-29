@@ -673,6 +673,25 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
 
   llvm::Triple Target(llvm::Triple::normalize(TargetTriple));
 
+  // Apply an explicit object format to every return path, including bound
+  // architecture jobs which otherwise return before processing target flags.
+  auto WithObjectFormat = [&](llvm::Triple T) {
+    if (const Arg *A = Args.getLastArg(options::OPT_fobject_format_EQ)) {
+      StringRef V = A->getValue();
+      llvm::Triple::ObjectFormatType OF =
+          llvm::StringSwitch<llvm::Triple::ObjectFormatType>(V)
+              .Case("elf", llvm::Triple::ELF)
+              .Case("macho", llvm::Triple::MachO)
+              .Case("omf", llvm::Triple::OMF)
+              .Default(llvm::Triple::UnknownObjectFormat);
+      if (OF == llvm::Triple::UnknownObjectFormat)
+        D.Diag(diag::err_drv_invalid_value) << A->getAsString(Args) << V;
+      else
+        T.setObjectFormat(OF);
+    }
+    return T;
+  };
+
   // GNU/Hurd's triples should have been -hurd-gnu*, but were historically made
   // -gnu* only, and we can not change this, so we have to detect that case as
   // being the Hurd OS.
@@ -684,7 +703,7 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
     // If an explicit Darwin arch name is given, that trumps all.
     if (!ArchName.empty()) {
       tools::darwin::setTripleTypeForMachOArchName(Target, ArchName, Args);
-      return llvm::Triple(Target.normalize());
+      return WithObjectFormat(llvm::Triple(Target.normalize()));
     }
 
     // Handle the Darwin '-arch' flag.
@@ -694,7 +713,7 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
     }
   } else if (!ArchName.empty()) {
     Target.setArchName(ArchName);
-    return Target;
+    return WithObjectFormat(Target);
   }
 
   // Handle pseudo-target flags '-mlittle-endian'/'-EL' and
@@ -712,7 +731,7 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
 
   // Skip further flag support on OSes which don't support '-m32' or '-m64'.
   if (Target.getArch() == llvm::Triple::tce)
-    return Target;
+    return WithObjectFormat(Target);
 
   // On AIX, the env OBJECT_MODE may affect the resulting arch variant.
   // However, if --target was explicitly specified, it takes precedence.
@@ -917,23 +936,7 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
     }
   }
 
-  // -fobject-format= overrides the object-format component of the triple so
-  // users can flip between e.g. ELF and OMF without rewriting --target=.
-  if (const Arg *A = Args.getLastArg(options::OPT_fobject_format_EQ)) {
-    StringRef V = A->getValue();
-    llvm::Triple::ObjectFormatType OF =
-        llvm::StringSwitch<llvm::Triple::ObjectFormatType>(V)
-            .Case("elf", llvm::Triple::ELF)
-            .Case("omf", llvm::Triple::OMF)
-            .Default(llvm::Triple::UnknownObjectFormat);
-    if (OF == llvm::Triple::UnknownObjectFormat)
-      D.Diag(diag::err_drv_invalid_value)
-          << A->getAsString(Args) << V;
-    else
-      Target.setObjectFormat(OF);
-  }
-
-  return Target;
+  return WithObjectFormat(Target);
 }
 
 /// Compute the desired OpenMP runtime from the flags provided.

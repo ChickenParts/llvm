@@ -42,8 +42,8 @@ static VersionTuple minimumMacCatalystDeploymentTarget() {
 }
 
 llvm::Triple::ArchType darwin::getArchTypeForMachOArchName(StringRef Str) {
-  // See arch(3) and llvm-gcc's driver-driver.c. We don't implement support for
-  // archs which Darwin doesn't use.
+  // See arch(3) and llvm-gcc's driver-driver.c. Historical Mach-O clients
+  // also use this lookup when the object format is selected explicitly.
 
   // The matching this routine does is fairly pointless, since it is neither the
   // complete architecture list, nor a reasonable subset. The problem is that
@@ -59,6 +59,7 @@ llvm::Triple::ArchType darwin::getArchTypeForMachOArchName(StringRef Str) {
       .Cases({"pentium", "pentpro", "pentIIm3", "pentIIm5", "pentium4"},
              llvm::Triple::x86)
       .Cases({"x86_64", "x86_64h"}, llvm::Triple::x86_64)
+      .Case("m68k", llvm::Triple::m68k)
       // This is derived from the driver.
       .Cases({"arm", "armv4t", "armv5", "armv6", "armv6m"}, llvm::Triple::arm)
       .Cases({"armv7", "armv7em", "armv7k", "armv7m"}, llvm::Triple::arm)

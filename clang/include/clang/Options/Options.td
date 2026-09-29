@@ -7188,7 +7188,7 @@ def fpic : Flag<["-"], "fpic">, Group<f_Group>;
 def fno_pic : Flag<["-"], "fno-pic">, Group<f_Group>;
 def fobject_format_EQ : Joined<["-"], "fobject-format=">,
   Group<f_Group>, Flags<[NoXarchOption]>,
-  HelpText<"Select the object file format for -c output (elf, omf). "
+  HelpText<"Select the object file format for -c output (elf, macho, omf). "
            "Takes precedence over the object-format component of the triple.">;
 def fpie : Flag<["-"], "fpie">, Group<f_Group>;
 def fno_pie : Flag<["-"], "fno-pie">, Group<f_Group>;
