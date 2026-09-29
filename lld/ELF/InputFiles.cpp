@@ -2294,31 +2294,11 @@ void OMFFile::parse() {
     // ordinary i386 relocations (for example, R_IA16_16 == R_386_32 and
     // R_IA16_SEG16 == R_386_PC32). Never place private relocation numbers in
     // the synthetic ELF sections produced from OMF input.
-    // Note: NASM's OMF output uses M=0 for CALL/JMP fixups (which need
-    // PC-relative resolution) and M=1 for data references. This is the
-    // opposite of the naive interpretation. We detect CALL (E8) and JMP (E9)
-    // opcodes to force PC-relative, matching classic OMF linker behavior.
+    // The OMF parser normalizes LOCAT's M bit into isSelfRelative. Use that
+    // metadata instead of guessing from an adjacent byte: a fixup can be on
+    // an immediate whose preceding ModRM displacement happens to be E8/E9.
     RelType relocType;
     RelExpr relocExpr;
-
-    // Check if the byte before the fixup offset is a CALL or JMP opcode.
-    // Only check in code segments — in data segments the preceding byte has
-    // no instruction semantics, and a coincidental 0xE8/0xE9 data value
-    // would cause an absolute data reference to be mis-resolved as
-    // PC-relative, producing layout-dependent corruption at runtime.
-    bool isCallOrJmp = false;
-    if (offset > 0 && li.segIndex < segs.size()) {
-      StringRef cls(segs[li.segIndex].className);
-      bool isCodeSeg = cls.contains_insensitive("CODE") ||
-                       cls.contains_insensitive("TEXT");
-      if (isCodeSeg) {
-        auto &segData = segs[li.segIndex].data;
-        if (offset - 1 < segData.size()) {
-          uint8_t opcode = segData[offset - 1];
-          isCallOrJmp = (opcode == 0xE8 || opcode == 0xE9);
-        }
-      }
-    }
 
     switch (fix.locationType) {
     case 0: // lobyte (8-bit)
@@ -2326,7 +2306,7 @@ void OMFFile::parse() {
       relocExpr = fix.isSelfRelative ? R_PC : R_ABS;
       break;
     case 1: { // offset (16-bit)
-      bool pcRel = fix.isSelfRelative || isCallOrJmp;
+      bool pcRel = fix.isSelfRelative;
       relocType = pcRel ? ELF::R_386_PC16 : ELF::R_386_16;
       relocExpr = pcRel ? R_PC : R_ABS;
       // For PC-relative, LLD computes S+A-P but x86 CALL/JMP need S+A-(P+2).
