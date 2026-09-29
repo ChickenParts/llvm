@@ -825,7 +825,9 @@ void M68kInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   UsedRegs.addLiveOuts(MBB);
   auto InstUpToI = MBB.end();
   while (InstUpToI != MI) {
-    UsedRegs.stepBackward(*--InstUpToI);
+    --InstUpToI;
+    if (!InstUpToI->isDebugOrPseudoInstr())
+      UsedRegs.stepBackward(*InstUpToI);
   }
 
   if (SrcReg == M68k::CCR) {

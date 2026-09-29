@@ -1,0 +1,120 @@
+# RUN: llc -mtriple=m68k -mcpu=M68040 -run-pass=postrapseudos \
+# RUN:   -verify-machineinstrs %s -o - | FileCheck %s
+
+# Debug instructions after a COPY must not participate in the backward CCR
+# liveness walk. A DBG_VALUE of CCR must not make a dead CCR live, and debug
+# instructions must not change whether a live CCR is saved around the COPY.
+
+# CHECK-LABEL: name: copy_debug_liveness
+# CHECK:       bb.0.dead_plain:
+# CHECK:       $d0 = MOV32rr $d1, implicit-def $ccr
+# CHECK-NOT:   MOV16dc
+# CHECK-NOT:   MOV16cd
+# CHECK:       bb.1.dead_dbg_value:
+# CHECK:       $d0 = MOV32rr $d1, implicit-def $ccr
+# CHECK-NOT:   MOV16dc
+# CHECK-NOT:   MOV16cd
+# CHECK:       DBG_VALUE $ccr
+# CHECK:       bb.2.dead_dbg_label:
+# CHECK:       $d0 = MOV32rr $d1, implicit-def $ccr
+# CHECK-NOT:   MOV16dc
+# CHECK-NOT:   MOV16cd
+# CHECK:       DBG_LABEL !
+# CHECK:       bb.3.live_plain:
+# CHECK:       CMP32dr $d0, $d1, implicit-def $ccr
+# CHECK:       $[[SAVED_PLAIN:wd[0-7]]] = MOV16dc $ccr
+# CHECK-NEXT:  $d2 = MOV32rr $d3, implicit-def $ccr
+# CHECK-NEXT:  $ccr = MOV16cd $[[SAVED_PLAIN]]
+# CHECK:       Bcc8 %bb.5, implicit $ccr
+# CHECK:       bb.6.live_dbg:
+# CHECK:       CMP32dr $d0, $d1, implicit-def $ccr
+# CHECK:       $[[SAVED_PLAIN]] = MOV16dc $ccr
+# CHECK-NEXT:  $d2 = MOV32rr $d3, implicit-def $ccr
+# CHECK-NEXT:  $ccr = MOV16cd $[[SAVED_PLAIN]]
+# CHECK:       DBG_VALUE $ccr
+# CHECK:       DBG_LABEL !
+# CHECK:       Bcc8 %bb.8, implicit $ccr
+
+--- |
+  define void @copy_debug_liveness(i1 %cond) !dbg !4 {
+  dead_plain:
+    ret void
+  dead_dbg_value:
+    ret void
+  dead_dbg_label:
+    ret void
+  live_plain:
+    br i1 %cond, label %plain_taken, label %plain_fallthrough
+  plain_fallthrough:
+    ret void
+  plain_taken:
+    ret void
+  live_dbg:
+    br i1 %cond, label %dbg_taken, label %dbg_fallthrough
+  dbg_fallthrough:
+    ret void
+  dbg_taken:
+    ret void
+  }
+  !llvm.dbg.cu = !{!0}
+  !llvm.module.flags = !{!2}
+  !0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "llvm", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug, enums: !3)
+  !1 = !DIFile(filename: "copy-debug-liveness.c", directory: "/")
+  !2 = !{i32 2, !"Debug Info Version", i32 3}
+  !3 = !{}
+  !4 = distinct !DISubprogram(name: "copy_debug_liveness", scope: !1, file: !1, line: 1, type: !5, isLocal: false, isDefinition: true, scopeLine: 1, flags: DIFlagPrototyped, isOptimized: true, unit: !0, retainedNodes: !3)
+  !5 = !DISubroutineType(types: !3)
+  !6 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+  !7 = !DILocalVariable(name: "ccr", scope: !4, file: !1, line: 1, type: !6)
+  !8 = !DILabel(scope: !4, name: "label", file: !1, line: 1)
+  !9 = !DILocation(line: 1, column: 1, scope: !4)
+...
+---
+name: copy_debug_liveness
+tracksRegLiveness: true
+body:             |
+  bb.0.dead_plain:
+    liveins: $d1
+    $d0 = COPY $d1
+    RET 0
+
+  bb.1.dead_dbg_value:
+    liveins: $d1
+    $d0 = COPY $d1
+    DBG_VALUE $ccr, $noreg, !7, !DIExpression(), debug-location !9
+    RET 0
+
+  bb.2.dead_dbg_label:
+    liveins: $d1
+    $d0 = COPY $d1
+    DBG_LABEL !8, debug-location !9
+    RET 0
+
+  bb.3.live_plain:
+    successors: %bb.4, %bb.5
+    liveins: $d0, $d1, $d3
+    CMP32dr $d0, $d1, implicit-def $ccr
+    $d2 = COPY $d3
+    Bcc8 %bb.5, implicit $ccr
+
+  bb.4.plain_fallthrough:
+    RET 0
+
+  bb.5.plain_taken:
+    RET 0
+
+  bb.6.live_dbg:
+    successors: %bb.7, %bb.8
+    liveins: $d0, $d1, $d3
+    CMP32dr $d0, $d1, implicit-def $ccr
+    $d2 = COPY $d3
+    DBG_VALUE $ccr, $noreg, !7, !DIExpression(), debug-location !9
+    DBG_LABEL !8, debug-location !9
+    Bcc8 %bb.8, implicit $ccr
+
+  bb.7.dbg_fallthrough:
+    RET 0
+
+  bb.8.dbg_taken:
+    RET 0
+...
