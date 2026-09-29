@@ -53,6 +53,16 @@ static std::string getThinLTOOutputFile(Ctx &ctx, StringRef modulePath) {
                                    ctx.arg.thinLTOPrefixReplaceNew);
 }
 
+static std::unique_ptr<InputFile> createLTOObjectFile(Ctx &ctx,
+                                                      MemoryBufferRef mb) {
+  if (ctx.arg.isIA16 && omf::isOMF(mb)) {
+    auto omfObj =
+        CHECK(omf::OMFObjectFile::create(mb), mb.getBufferIdentifier());
+    return std::make_unique<OMFFile>(ctx, mb, std::move(omfObj));
+  }
+  return createObjFile(ctx, mb);
+}
+
 static lto::Config createConfig(Ctx &ctx) {
   lto::Config c;
 
@@ -432,7 +442,8 @@ SmallVector<std::unique_ptr<InputFile>, 0> BitcodeCompiler::compile() {
     if (savePrelink || ctx.arg.ltoEmitAsm)
       saveBuffer(buf[i].second, ltoObjName);
     if (!ctx.arg.ltoEmitAsm)
-      ret.push_back(createObjFile(ctx, MemoryBufferRef(objBuf, ltoObjName)));
+      ret.push_back(
+          createLTOObjectFile(ctx, MemoryBufferRef(objBuf, ltoObjName)));
   }
   return ret;
 }

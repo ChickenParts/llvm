@@ -2952,6 +2952,24 @@ void LinkerDriver::compileBitcodeFiles(bool skipLinkedOutput) {
 
   ltoObjectFiles = lto->compile();
   for (auto &file : ltoObjectFiles) {
+    if (auto *omf = dyn_cast<OMFFile>(file.get())) {
+      omf->parse();
+      ctx.omfFiles.push_back(omf);
+
+      // Preserve the post-LTO export and symbol-version handling performed
+      // for ELF objects where the OMF symbol names support it.
+      if (!ctx.arg.relocatable)
+        for (Symbol *sym : omf->getSymbols()) {
+          if (!sym->isDefined())
+            continue;
+          if (ctx.arg.exportDynamic && sym->computeBinding(ctx) != STB_LOCAL)
+            sym->isExported = true;
+          if (sym->hasVersionSuffix)
+            sym->parseSymbolVersion(ctx);
+        }
+      continue;
+    }
+
     auto *obj = cast<ObjFile<ELFT>>(file.get());
     obj->parse(/*ignoreComdats=*/true);
 
