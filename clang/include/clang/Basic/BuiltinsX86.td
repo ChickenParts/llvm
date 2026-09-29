@@ -5075,6 +5075,8 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_intrchain32 : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_intrchain : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_intcall : X86NoPrefixBuiltin<"void(_Constant int, void *)">;
+  def __builtin_ia16_intcall_axbx : X86NoPrefixBuiltin<
+      "void(_Constant int, unsigned short, unsigned short)">;
   def __builtin_ia16_farcall : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_int : X86NoPrefixBuiltin<"void(unsigned char)">;
   def __builtin_ia16_cli : X86NoPrefixBuiltin<"void()">;

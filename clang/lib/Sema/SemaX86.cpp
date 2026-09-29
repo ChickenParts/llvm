@@ -741,6 +741,7 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
+       BuiltinID == X86::BI__builtin_ia16_intcall_axbx ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
        BuiltinID == X86::BI__builtin_ia16_intrchain32 ||
@@ -833,6 +834,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   default:
     return false;
   case X86::BI__builtin_ia16_intcall:
+  case X86::BI__builtin_ia16_intcall_axbx:
     i = 0;
     l = 0;
     u = 255;

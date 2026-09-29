@@ -170,6 +170,44 @@ preserved; DF is clear on return. The target must preserve SS:SP and return via
 IRET. This operation makes a call to the old vector; it is not a tail transfer of
 the interrupted stack. The separate `__ia16_farcall` retains its RETF contract.
 
+### Compact AX/BX-only no-output calls
+
+`__ia16_intcall_axbx(vector, ax, bx)` is a separate, compact operation for
+BIOS services whose only defined register inputs are AX and BX and whose
+returned register values and FLAGS are not needed. For example, a teletype
+call that does not inspect BIOS outputs can replace a full register frame:
+
+```c
+/* Full frame when the caller needs the service's returned state. */
+ia16_regs_t regs = {0};
+regs.ax = 0x0e41; /* AH=0Eh, AL='A'. */
+regs.bx = 0x0007;
+__ia16_intcall(0x10, &regs);
+
+/* Compact call when AX/BX are the only inputs and outputs are discarded. */
+__ia16_intcall_axbx(0x10, 0x0e41, 0x0007);
+```
+
+The vector must be an integer constant in `[0, 255]`. Registers other than AX
+and BX have unspecified values on entry to the BIOS. The compiler preserves
+its live general-register state, DS and ES around the interrupt. A target that
+uses a stack with SS different from DS is supported because the helper saves
+state through implicit stack operations, without DS-relative frame accesses.
+The BIOS must preserve SS:SP and return with IRET. It may modify memory, so the
+operation has unrestricted memory effects.
+
+On an 8086-only function, the helper saves 16-bit GPRs. When ISA-386 is enabled
+for the function, it saves full 32-bit GPRs and therefore preserves their upper
+halves as well. Cross-width inlining of callees containing inline assembly is
+blocked so the save sequence remains valid for the function's target.
+
+The interrupt's IF state follows the value returned by the BIOS in its IRET
+frame. DF is cleared before returning to C. Returned FLAGS and BIOS output
+registers are not captured as C outputs. Keep using `__ia16_intcall(vector,
+regs)` whenever the BIOS consumes another register, or whenever returned
+registers or FLAGS are needed; that full-frame API keeps its input/output
+contract unchanged.
+
 ## 386+ extended interrupt registers
 
 The default interrupt ABI remains 8086-compatible and exposes the nine saved

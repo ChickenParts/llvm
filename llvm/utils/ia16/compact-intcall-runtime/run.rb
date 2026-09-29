@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+require 'fileutils'
+require 'open3'
+require 'shellwords'
+require 'json'
+abort 'usage: ruby run.rb TOOLCHAIN OUTPUT [--baseline]' unless (2..3).cover?(ARGV.size)
+compiler, out = ARGV.take(2).map { |p| File.expand_path(p) }
+root = File.expand_path(__dir__)
+boot = File.expand_path('../interrupt-runtime/boot.asm', __dir__)
+def command(*args)
+  args.map { |arg| Shellwords.escape(arg.to_s).gsub('$', '$$') }.join(' ')
+end
+def path(s)
+  s.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:')
+end
+rows = []
+arches = ARGV[2] == '--baseline' ? %w[8086] : %w[8086 i386 function386]
+arches.product(%w[O0 O2 Oz]).each do |arch, opt|
+  lane = "#{out}/#{arch}-#{opt}"
+  FileUtils.mkdir_p(lane)
+  cc = ["#{compiler}/bin/clang", '--target=ia16-none-elf', "-march=#{arch == 'i386' ? 'i386' : '8086'}",
+        '-mmemory-model=small', "-#{opt}", '-ffreestanding', '-fno-builtin',
+        '-fno-stack-protector', '-fno-asynchronous-unwind-tables',
+        '-fstack-usage', '-mllvm', '-verify-machineinstrs']
+  cc << '-DWIDE_FUNCTION' if arch == 'function386'
+  nasm_flags = arch == '8086' ? [] : ['-DWIDE']
+  cc << '-DBASELINE' if ARGV[2] == '--baseline'
+  File.write("#{lane}/build.ninja", <<~NINJA)
+    rule compile
+      command = #{command(*cc, '-c', "#{root}/calls.c", '-o', 'calls.o')}
+    rule asmout
+      command = #{command(*cc, '-S', "#{root}/calls.c", '-o', 'calls.s')}
+    rule fixture
+      command = #{command('nasm', *nasm_flags, '-f', 'elf32', "#{root}/start.asm", '-o', 'start.o')}
+    rule boot
+      command = #{command('nasm', '-f', 'bin', boot, '-o', 'boot.bin')}
+    rule link
+      command = #{command("#{compiler}/bin/ld.lld", '-m', 'elf_ia16', '-T', "#{root}/runtime.ld", 'start.o', 'calls.o', '-o', 'runtime.elf')}
+    rule binary
+      command = #{command("#{compiler}/bin/llvm-objcopy", '-O', 'binary', 'runtime.elf', 'runtime.bin')}
+    build calls.o: compile #{path(root + '/calls.c')} | #{path(compiler + '/bin/clang')}
+    build calls.s: asmout #{path(root + '/calls.c')} | #{path(compiler + '/bin/clang')}
+    build start.o: fixture #{path(root + '/start.asm')}
+    build boot.bin: boot #{path(boot)}
+    build runtime.elf: link start.o calls.o | #{path(root + '/runtime.ld')} #{path(compiler + '/bin/ld.lld')}
+    build runtime.bin: binary runtime.elf
+    default runtime.bin boot.bin calls.s
+  NINJA
+  log, status = Open3.capture2e('ninja', '-C', lane)
+  File.write("#{lane}/build.log", log)
+  abort log unless status.success?
+  payload = File.binread("#{lane}/runtime.bin")
+  abort 'boot payload exceeds 8192 bytes' if payload.bytesize > 8192
+  File.binwrite("#{lane}/runtime.img", (File.binread("#{lane}/boot.bin") + payload).ljust(1474560, "\0"))
+  args = [ENV.fetch('QEMU_I386', 'qemu-system-i386'), '-machine', 'pc', '-cpu', '486',
+          '-m', '16M', '-display', 'none', '-serial', 'none', '-monitor', 'none',
+          '-no-reboot', '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
+          '-drive', "file=#{lane}/runtime.img,format=raw,if=floppy", '-boot', 'a']
+  log, status = Open3.capture2e(*args)
+  File.write("#{lane}/qemu.log", args.shelljoin + "\n" + log)
+  abort "FAIL #{opt}: QEMU exit #{status.exitstatus}" unless status.exitstatus == 33
+  rows << {arch: arch, opt: opt, exit: 33, payload_bytes: payload.bytesize}
+  puts "PASS #{arch}-#{opt}: BIOS clobbers, foreign SS, IF=0/1, DF clear; #{arch == '8086' ? 'all four API cases' : 'compact upper-register preservation'}"
+end
+File.write("#{out}/results.json", JSON.pretty_generate(rows) + "\n")

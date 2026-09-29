@@ -15,6 +15,7 @@
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicsX86.h"
+#include "llvm/TargetParser/X86IA16CPU.h"
 #include "llvm/TargetParser/X86TargetParser.h"
 
 using namespace clang;
@@ -895,6 +896,65 @@ static AllocaInst *getExactIA16SSRegsAlloca(CodeGenFunction &CGF,
   if (Size.isScalable() || Size.getFixedValue() != 20)
     return nullptr;
   return AI;
+}
+
+static bool isIA16GPR32Enabled(CodeGenFunction &CGF) {
+  llvm::Attribute CPUAttr = CGF.CurFn->getFnAttribute("target-cpu");
+  StringRef CPU = CPUAttr.isValid() ? CPUAttr.getValueAsString() : StringRef();
+  bool HasGPR32 = llvm::X86::parseArchX86(
+                      llvm::X86::canonicalizeIA16CPUName(CPU)) >=
+                  llvm::X86::CK_i386;
+
+  // A function feature override takes precedence over the selected CPU.
+  llvm::Attribute FeaturesAttr = CGF.CurFn->getFnAttribute("target-features");
+  if (FeaturesAttr.isValid()) {
+    StringRef Features = FeaturesAttr.getValueAsString();
+    while (!Features.empty()) {
+      auto [Feature, Remaining] = Features.split(',');
+      if (Feature == "+isa-386")
+        HasGPR32 = true;
+      else if (Feature == "-isa-386")
+        HasGPR32 = false;
+      Features = Remaining;
+    }
+  }
+  return HasGPR32;
+}
+
+// A no-output INT call with explicit AX/BX inputs does not need a register
+// frame. Preserve the compiler-visible register state around BIOS code, whose
+// historical implementations may clobber every general register and both
+// data segments. All accesses are implicit stack operations, so the call also
+// works when SS differs from DS.
+static Value *EmitIA16IntCallAXBX(CodeGenFunction &CGF,
+                                  ArrayRef<Value *> Ops) {
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  unsigned Vector = cast<llvm::ConstantInt>(Ops[0])->getZExtValue();
+  std::string Asm;
+  if (isIA16GPR32Enabled(CGF)) {
+    Asm = "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
+          "pushl %edi\n\tpushl %ebp\n\tpushl %esi\n\t"
+          "pushw %ds\n\tpushw %es\n\tint $$" +
+          std::to_string(Vector) +
+          "\n\tcld\n\tpopw %es\n\tpopw %ds\n\t"
+          "popl %esi\n\tpopl %ebp\n\tpopl %edi\n\tpopl %edx\n\t"
+          "popl %ecx\n\tpopl %ebx\n\tpopl %eax";
+  } else {
+    Asm = "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
+          "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\t"
+          "pushw %si\n\tint $$" +
+          std::to_string(Vector) +
+          "\n\tcld\n\t"
+          "popw %si\n\tpopw %es\n\tpopw %ds\n\tpopw %bp\n\t"
+          "popw %di\n\tpopw %dx\n\tpopw %cx\n\tpopw %bx\n\t"
+          "popw %ax";
+  }
+  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty, Int16Ty}, false);
+  auto *IA = llvm::InlineAsm::get(
+      FTy, Asm, "{ax},{bx},~{memory},~{dirflag},~{fpsr},~{flags}",
+      /*hasSideEffects=*/true);
+  return Builder.CreateCall(IA, {Ops[1], Ops[2]});
 }
 
 // Lower register-frame firmware calls in one opaque operation so register
@@ -3629,6 +3689,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   }
   case X86::BI__builtin_ia16_intrchain32:
     return EmitIA16RegisterCall32(*this, Ops);
+  case X86::BI__builtin_ia16_intcall_axbx:
+    return EmitIA16IntCallAXBX(*this, Ops);
   case X86::BI__builtin_ia16_intcall:
   case X86::BI__builtin_ia16_farcall:
   case X86::BI__builtin_ia16_intrchain:

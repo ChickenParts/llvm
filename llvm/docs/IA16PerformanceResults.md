@@ -168,3 +168,45 @@ SP, source values and memory guards checked. Optimized lanes confirm both
 selected `cmpl` instructions; O0 and the reversed comparison remain controls.
 Final service32 O0/O2/Oz also passes. The full private-stack and consumer boot
 acceptance above remains valid, with byte-identical final consumer images.
+
+## Issue 74: explicit AX/BX-only foreground BIOS calls
+
+The new `__ia16_intcall_axbx(vector, ax, bx)` interface avoids a full input/output
+register image when a service needs only AX/BX and the caller discards returned
+registers. See [IA16Interrupts.md](IA16Interrupts.md) for its contract and migration.
+The existing frame interface retains its complete input/output behavior.
+
+Measurements use a frozen copy of RIPLey's `work/rom-trim` source and identical
+NE2000/3C509 driver inputs. The baseline is `898e6f3b4377`; rebuilding with the
+independent #75 linker fix produces the identical ROM. This table measures
+explicit API adoption, before any #73 byte-packing improvement:
+
+| Artifact at -Oz | Full-frame API bytes | AX/BX API bytes |
+|---|---:|---:|
+| Reduced teletype function | 156 | 46 |
+| Actual `rom_screen_putc` | 170 | 62 |
+| Loader text | 6,889 | 6,781 |
+| Runtime text | 26,012 | 25,904 |
+| Loader image | 7,183 | 7,075 |
+| Runtime decoded | 32,871 | 32,763 |
+| Runtime stored | 19,195 | 19,180 |
+| NE2000 required ROM storage | 31,605 | 31,494 |
+| 3C509 required ROM storage | 31,589 | 31,478 |
+
+Both packaged ROM capacities remain 32,768 bytes. Alignment accounts for the
+difference between individual component savings and total required storage.
+The reduced scalar wrapper's compiler-reported -Oz stack frame is 4 bytes
+instead of 24. Including inline-assembly saves, returned-register staging and
+the hardware INT frame gives a wrapper peak of 28 instead of 64 bytes. These
+counts exclude the caller's return address/arguments and firmware's own stack
+use; compiler `.su` output alone omits the inline-assembly pushes.
+
+Execution checks pass at O0/O2/Oz for 8086, i386, and a per-function i386
+attribute in an 8086 translation unit. They cover BIOS BP/GPR/segment clobbers,
+foreign SS, IF clear/set, cleared live DF, and full used/escaping legacy frames.
+The 386 compact cases also check upper callee-saved register halves. A separate
+inlining regression prevents word-saving inline assembly from migrating into
+a 386 caller, including `alwaysinline`, while retaining same-width inlining.
+RIPLey VGA-visible successful boot and all six compressed-loader failure
+controls pass with the compact API. Local evidence is under
+`/mnt/build/llvm/perf-73-74/`; the consumer's original checkout was not changed.

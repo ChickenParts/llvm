@@ -7389,6 +7389,21 @@ bool X86TTIImpl::areInlineCompatible(const Function *Caller,
   // Work this as a subsetting of subtarget features.
   const X86Subtarget &CallerSubtarget = TM.getSubtarget<X86Subtarget>(*Caller);
   const X86Subtarget &CalleeSubtarget = TM.getSubtarget<X86Subtarget>(*Callee);
+
+  // IA16 inline asm can contain instructions that save only the GPR width
+  // available in the callee. Inlining a 16-bit-only callee into a 386-capable
+  // caller would then fail to preserve the caller's high GPR halves. The
+  // reverse direction can make 386-only instructions execute on an 8086.
+  // Without a machine-readable description of inline-asm register width,
+  // keep such callees out of cross-width callers.
+  if (CallerSubtarget.isIA16() && CalleeSubtarget.isIA16() &&
+      CallerSubtarget.hasISA386() != CalleeSubtarget.hasISA386() &&
+      any_of(instructions(Callee), [](const Instruction &I) {
+        const auto *CB = dyn_cast<CallBase>(&I);
+        return CB && CB->isInlineAsm();
+      }))
+    return false;
+
   const FeatureBitset &CallerBits = CallerSubtarget.getFeatureBits();
   const FeatureBitset &CalleeBits = CalleeSubtarget.getFeatureBits();
 

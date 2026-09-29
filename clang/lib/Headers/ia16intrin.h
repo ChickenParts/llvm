@@ -242,6 +242,17 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
  * segment:offset, with the segment in the high 16 bits. */
 #define __ia16_intcall(__vector, __regs) \
   __builtin_ia16_intcall((__vector), (__regs))
+/* Compact foreground INT call for services whose only defined inputs are AX
+ * and BX and whose returned register state is not needed. __vector must be an
+ * integer constant in [0, 255]. Registers other than AX and BX have
+ * unspecified values on entry to the BIOS; returned GPRs and FLAGS are not
+ * captured. The compiler preserves its caller-visible registers, including
+ * 386+ high GPR halves when enabled, and DS/ES/SS:SP, and clears DF on return.
+ * IF follows the BIOS's hardware IRET; returned FLAGS are not exposed as C
+ * outputs. The target must preserve SS:SP. Memory effects are unrestricted.
+ */
+#define __ia16_intcall_axbx(__vector, __ax, __bx)                             \
+  __builtin_ia16_intcall_axbx((__vector), (__ax), (__bx))
 #define __ia16_farcall(__address, __regs) \
   __builtin_ia16_farcall((__address), (__regs))
 

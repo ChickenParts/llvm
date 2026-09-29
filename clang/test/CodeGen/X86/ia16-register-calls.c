@@ -3,6 +3,7 @@
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O0 -c %s -o %t.o
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -c %s -o %t.opt.o
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM386
 // RUN: %clang -target ia16-none-omf -march=8086 -std=gnu23 -Oz -c %s -o %t.omf
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=large -std=gnu23 -O2 -c %s -o %t.large.o
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=large -std=gnu23 -O0 -c %s -o %t.large.o0.o
@@ -16,6 +17,13 @@ void dos_call(__ia16_regs *r) { __ia16_intcall(0x21, r); }
 void driver_call(unsigned long address, __ia16_regs *r) {
   __ia16_farcall(address, r);
 }
+void bios_axbx(unsigned short ax, unsigned short bx) {
+  __ia16_intcall_axbx(0x10, ax, bx);
+}
+__attribute__((target("arch=i386,no-x87")))
+void bios_axbx_i386(unsigned short ax, unsigned short bx) {
+  __ia16_intcall_axbx(0x10, ax, bx);
+}
 
 // IR-LABEL: define{{.*}} void @bios_copy(
 // IR: alloca [10 x i16], align 2, addrspace(2)
@@ -27,6 +35,11 @@ void driver_call(unsigned long address, __ia16_regs *r) {
 // IR: call{{.*}} void asm sideeffect
 // IR-SAME: callw 1f
 // IR-SAME: lretw
+// IR-LABEL: define{{.*}} void @bios_axbx(i16
+// IR-NOT: alloca
+// IR: call{{.*}}void asm sideeffect
+// IR-SAME: int $$16
+// IR-SAME: "{ax},{bx},~{memory},~{dirflag},~{fpsr},~{flags}"
 
 // ASM-LABEL: bios_copy:
 // ASM: pushw %bp
@@ -60,6 +73,35 @@ void driver_call(unsigned long address, __ia16_regs *r) {
 // ASM-NEXT: pushw %ss:20(%si)
 // ASM: lretw
 // ASM: pushfw
+// ASM-LABEL: bios_axbx:
+// ASM-NOT: subw $20, %sp
+// ASM-NOT: pushl
+// ASM: int $16
+// ASM: cld
+// ASM-NOT: pushl
+// ASM-NOT: popl
+// ASM-NOT: rep movsw
+// ASM-LABEL: bios_axbx_i386:
+// ASM386-LABEL: bios_axbx_i386:
+// ASM386: pushl %eax
+// ASM386-NEXT: pushl %ebx
+// ASM386-NEXT: pushl %ecx
+// ASM386-NEXT: pushl %edx
+// ASM386-NEXT: pushl %edi
+// ASM386-NEXT: pushl %ebp
+// ASM386-NEXT: pushl %esi
+// ASM386-NEXT: pushw %ds
+// ASM386-NEXT: pushw %es
+// ASM386-NEXT: int $16
+// ASM386: popw %es
+// ASM386-NEXT: popw %ds
+// ASM386-NEXT: popl %esi
+// ASM386-NEXT: popl %ebp
+// ASM386-NEXT: popl %edi
+// ASM386-NEXT: popl %edx
+// ASM386-NEXT: popl %ecx
+// ASM386-NEXT: popl %ebx
+// ASM386-NEXT: popl %eax
 
 unsigned long packed(void) { return __builtin_ia16_mkfp(0x1234, 0x5678); }
 unsigned short segment(void) { return __builtin_ia16_segment(0x12345678UL); }

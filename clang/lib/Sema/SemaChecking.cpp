@@ -2311,9 +2311,11 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   case llvm::Triple::systemz:
     return SystemZ().CheckSystemZBuiltinFunctionCall(BuiltinID, TheCall);
   case llvm::Triple::ia16:
-    // Register-frame calls share X86's immediate-operand checking. Other
-    // IA16 builtins do not yet share the x86-32/x86-64 validation contract.
+    // INT and register-frame calls share X86's immediate-operand checking.
+    // Other IA16 builtins do not yet share the x86-32/x86-64 validation
+    // contract.
     if (BuiltinID == clang::X86::BI__builtin_ia16_intcall ||
+        BuiltinID == clang::X86::BI__builtin_ia16_intcall_axbx ||
         BuiltinID == clang::X86::BI__builtin_ia16_farcall ||
         BuiltinID == clang::X86::BI__builtin_ia16_intrchain ||
         BuiltinID == clang::X86::BI__builtin_ia16_intrchain32 ||
