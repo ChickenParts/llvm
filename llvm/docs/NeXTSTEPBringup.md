@@ -72,6 +72,79 @@ already has big-endian serialization. LLD Mach-O currently registers X86_64,
 ARM64 and ARM64_32 architecture implementations; this is not evidence of
 historical M68k executable support.
 
-Guest/emulator and linker audits are running separately. Their pinned inputs,
-ABI evidence, precise linker decomposition, and execution results will be
-recorded here as they are verified.
+### Guest format and ABI evidence
+
+Read-only references under `/home/blanham/projects/NeXT/references` establish
+the initial format and runtime requirements. These references are evidence,
+not source code imported into LLVM; licensing of the historical NeXT linker
+and assembler has not been established.
+
+- `original-source/NeXTMach/mk-108.1/sys/machine.h` identifies CPU type 6,
+  MC68030 subtype 1 and MC68040 subtype 2.
+- `original-source/NeXTMach/mk-108.1/next/thread_status.h` defines normal
+  thread-state flavor 1 with 18 32-bit words: eight data registers, eight
+  address registers, a 16-bit padding field and 16-bit status register,
+  followed by the 32-bit program counter. The original kernel loader accepts
+  this through `LC_UNIXTHREAD`.
+- `original-source/NeXTSrc/cc-31.1/ld/Makefile` uses an 8192-byte target page.
+  `ld/layout.c` puts the executable entry point in the thread-state PC.
+- `original-source/NeXTSrc/libc-34.1/libc/next/sys/SYS.h` and the kernel's
+  `next/syscall_sw.h` establish Unix trap 4, syscall number in D0 and arguments
+  in D1 onward. Write is syscall 4 and exit is syscall 1. This differs from
+  Linux M68k and must be reflected in the smoke program's syscall wrappers.
+- `original-source/NeXTSrc/cc-31.1/cc/config/tm-next.h` overrides the inherited
+  M68k stack boundary to 32 bits. The inherited scalar and pointer alignment
+  is 16 bits; argument slots are 32 bits. Historical return values, including
+  pointers, use D0, whereas LLVM's current default M68k calling convention
+  returns pointers in A0. Native Mach-O emission alone is therefore not a
+  claim of ABI compatibility with an existing NeXT SDK. The first smoke
+  program uses integer C returns and explicit assembly syscall wrappers.
+
+The existing `mach-artifacts/mach_init` executable is a local format oracle.
+At the baseline revision, `llvm-readobj` rejects it because CPU type 6 is
+unknown to its `LC_UNIXTHREAD` validation. Object-reader acceptance of this
+oracle and malformed thread-state rejection are part of the format gate.
+
+### Linker implementation boundary
+
+The first LLD gate is two native LLVM-generated objects linked into a static
+`MH_EXECUTE`, with a cross-object relocation, resolved symbols and an explicit
+entry point. Input records and output fields need explicit big-endian access;
+adding a relocation target while retaining host-order structure casts would
+produce corrupt files. Output uses historical load commands and
+`LC_UNIXTHREAD`, without modern dyld or `LC_MAIN` requirements. Unsupported
+dynamic linking, unwind and relocation forms must produce diagnostics.
+Relocatable `-r` output is a later milestone: it is currently unimplemented
+in LLD Mach-O and is not required by the initial execution gate.
+
+Guest/emulator revisions, a usable boot profile, the safe executable-transfer
+path, and execution results will be recorded as they are verified.
+
+## Static smoke tooling
+
+From the LLVM source root, build the SDK-independent smoke test with:
+
+```sh
+ruby llvm/utils/nextstep/build-static.rb \
+  --toolchain /mnt/build/llvm/builds/ia16-builtins \
+  --work-dir /mnt/build/llvm/nextstep-bringup/static
+```
+
+The script writes maintained Ninja rules and runs the `nextstep-static`
+target. `--generate-only` writes the rules without running them, for inspection
+or coordinated build scheduling. The normal target compiles `smoke.c`,
+assembles `start.s`, links with `ld64.lld -arch m68k -static -e _start`, and
+runs `check-static.rb`. No historical SDK or copied runtime is used.
+
+The format checker validates the 32-bit big-endian executable header, CPU
+metadata, segment bounds/page addresses and thread-state entry. It explicitly
+reports guest execution as unchecked. Actual guest acceptance additionally
+requires `LLVM-NEXTSTEP-STATIC-PASS` and shell exit status 0.
+
+Initial scaffold verification on 2026-09-29: both Ruby scripts pass syntax
+checks; Ninja accepts the generated rules in a dry run; the checker accepts
+the independent `mach_init` oracle and rejects corrupted CPU metadata and
+load-command counts. The startup instructions parse with the baseline M68k
+assembler, and the C program compiles to M68k ELF assembly for ABI inspection.
+These checks do not establish native Mach-O emission, linking, or execution;
+those gates remain pending the compiler/linker implementation.
