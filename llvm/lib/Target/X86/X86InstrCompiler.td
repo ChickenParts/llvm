@@ -1481,6 +1481,131 @@ def MOVSX16rm8_PSEUDO : PseudoI<(outs GR16:$dst), (ins i8mem:$src),
     Requires<[In16BitMode, No386]>;
 }
 
+// On IA-16, assembling two bytes into a word is just a pair of byte-register
+// definitions. Avoid zero-extending a byte and shifting the resulting word by
+// eight; the argument-slot padding is not part of either source byte. The
+// legalizer can fold an argument byte into a zextload, and a trunc/zext pair
+// can leave only an i16 source whose low byte is used by the shift, so handle
+// those forms as well as values that remain i8 registers.
+def IA16BytePackU8 : ImmLeaf<i16, [{ return isUInt<8>(Imm); }] >;
+def IA16BytePackU8XForm : SDNodeXForm<imm, [{
+  return getI8Imm(N->getZExtValue(), SDLoc(N));
+}]>;
+
+// Direct MOV8rm nodes synthesized by these patterns do not inherit the
+// original load's memory operand. Keep volatile and atomic loads on the
+// ordinary load-selection path, which preserves their ordering and metadata.
+def IA16BytePackZExtLoadI16I8 : PatFrag<
+    (ops node:$ptr), (i16 (zextloadi8 node:$ptr)), [{
+  LoadSDNode *LD = cast<LoadSDNode>(N);
+  return !LD->isVolatile() && !LD->isAtomic();
+}]>;
+def IA16BytePackAnyExtLoadI16I8 : PatFrag<
+    (ops node:$ptr), (i16 (extloadi8 node:$ptr)), [{
+  LoadSDNode *LD = cast<LoadSDNode>(N);
+  return !LD->isVolatile() && !LD->isAtomic();
+}]>;
+
+multiclass IA16BytePackPatterns<SDPatternOperator Op> {
+  def : Pat<(i16 (Op (shl (i16 (zext GR8:$high)), (i8 8)),
+                     (i16 (zext GR8:$low)))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)), GR8:$low, sub_8bit),
+              GR8:$high, sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  // SHL makes the high byte's extension irrelevant; legalization can replace
+  // its zext with anyext when the source byte remains live elsewhere.
+  def : Pat<(i16 (Op (shl (i16 (anyext GR8:$high)), (i8 8)),
+                     (i16 (zext GR8:$low)))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)), GR8:$low, sub_8bit),
+              GR8:$high, sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  // A word source may be retained for the high byte, but the low side must
+  // still prove its upper byte is zero. A plain GR16 low operand is not a byte.
+  def : Pat<(i16 (Op (shl GR16:$high, (i8 8)),
+                     (i16 (zext GR8:$low)))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)), GR8:$low, sub_8bit),
+              (EXTRACT_SUBREG GR16:$high, sub_8bit), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  def : Pat<(i16 (Op (shl GR16:$high, (i8 8)),
+                     (i16 (and GR16:$low, 255)))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)),
+                             (EXTRACT_SUBREG GR16:$low, sub_8bit), sub_8bit),
+              (EXTRACT_SUBREG GR16:$high, sub_8bit), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  // Byte arguments and byte loads can reach instruction selection as
+  // zero-extending loads. Fold those loads directly into the byte registers;
+  // this reads only the declared source bytes, never their stack-slot padding.
+  def : Pat<(i16 (Op (shl (i16 (IA16BytePackAnyExtLoadI16I8 addr:$high)),
+                          (i8 8)),
+                     (i16 (IA16BytePackZExtLoadI16I8 addr:$low)))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)),
+                             (MOV8rm addr:$low), sub_8bit),
+              (MOV8rm addr:$high), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  def : Pat<(i16 (Op (shl (i16 (IA16BytePackZExtLoadI16I8 addr:$high)),
+                          (i8 8)),
+                     (i16 (IA16BytePackZExtLoadI16I8 addr:$low)))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)),
+                             (MOV8rm addr:$low), sub_8bit),
+              (MOV8rm addr:$high), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  // An i16 source may be kept for the high byte while the low byte is loaded
+  // separately. Extract the word's low byte, then place the loaded byte in AL.
+  def : Pat<(i16 (Op (shl GR16:$high, (i8 8)),
+                     (i16 (IA16BytePackZExtLoadI16I8 addr:$low)))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)),
+                             (MOV8rm addr:$low), sub_8bit),
+              (EXTRACT_SUBREG GR16:$high, sub_8bit), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  // A constant low byte uses an immediate byte move. Restrict it to values
+  // that fit, preserving the high bits for any other possible input pattern.
+  def : Pat<(i16 (Op (shl (i16 (IA16BytePackAnyExtLoadI16I8 addr:$high)),
+                          (i8 8)),
+                     (i16 IA16BytePackU8:$low))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)),
+                             (MOV8ri (i8 (IA16BytePackU8XForm imm:$low))),
+                             sub_8bit),
+              (MOV8rm addr:$high), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  def : Pat<(i16 (Op (shl (i16 (IA16BytePackZExtLoadI16I8 addr:$high)),
+                          (i8 8)),
+                     (i16 IA16BytePackU8:$low))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)),
+                             (MOV8ri (i8 (IA16BytePackU8XForm imm:$low))),
+                             sub_8bit),
+              (MOV8rm addr:$high), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+
+  def : Pat<(i16 (Op (shl GR16:$high, (i8 8)),
+                     (i16 IA16BytePackU8:$low))),
+            (INSERT_SUBREG
+              (INSERT_SUBREG (i16 (IMPLICIT_DEF)),
+                             (MOV8ri (i8 (IA16BytePackU8XForm imm:$low))),
+                             sub_8bit),
+              (EXTRACT_SUBREG GR16:$high, sub_8bit), sub_8bit_hi)>,
+        Requires<[IsIA16Target]>;
+}
+
+defm : IA16BytePackPatterns<or>;
+defm : IA16BytePackPatterns<or_disjoint>;
+
 // SETcc pseudo for pre-386 16-bit mode.
 // Expands to a branch sequence: mov $0 / jCC / mov $1 / PHI at join point.
 let usesCustomInserter = 1, hasNoSchedulingInfo = 1, Uses = [EFLAGS] in

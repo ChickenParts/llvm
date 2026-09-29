@@ -210,3 +210,42 @@ a 386 caller, including `alwaysinline`, while retaining same-width inlining.
 RIPLey VGA-visible successful boot and all six compressed-loader failure
 controls pass with the compact API. Local evidence is under
 `/mnt/build/llvm/perf-73-74/`; the consumer's original checkout was not changed.
+
+## Byte packing (#73)
+
+The 8086 selector now recognizes byte/shift-by-eight/OR construction using
+byte subregisters, including live computed byte values, ordinary memory loads,
+and constant low bytes. The low operand must prove its upper byte is zero;
+arbitrary word operands and volatile word accesses retain their semantics.
+Volatile/atomic loads stay on the normal load-selection path. IA16's existing
+low-byte allocation rule remains intact, so a final CL-to-AH copy remains in
+the reduced examples: `pack_bytes` falls from 19 to 13 bytes and `page_color`
+from 15 to 12 bytes. These are measured improvements, not the ideal 11/10-byte
+sequences proposed in the issue.
+
+The same frozen RIPLey inputs used above give the following measurements.
+The final compiler also includes the #76 fix preserving memory operands when
+expanding zero/sign-extending byte-load pseudos, discovered during validation.
+The middle column retains the original full-frame BIOS API; the last column
+also opts into #74's AX/BX API. All sizes are bytes.
+
+| Metric | Original compiler/API | Byte packing and metadata fix | Also AX/BX API |
+|---|---:|---:|---:|
+| Reduced teletype | 156 | 153 | 43 |
+| Loader .text | 6889 | 6889 | 6781 |
+| Runtime .text | 26012 | 25979 | 25871 |
+| Raw loader | 7183 | 7183 | 7075 |
+| Decoded runtime | 32871 | 32839 | 32731 |
+| Stored runtime | 19195 | 19177 | 19153 |
+| NE2000 required ROM | 31605 | 31587 | 31467 |
+| 3C509 required ROM | 31589 | 31571 | 31451 |
+| ROM capacity | 32768 | 32768 | 32768 |
+
+`llvm/utils/ia16/byte-pack-runtime/run.rb` checks every byte pair at O0/O2/Os/Oz,
+with dirty byte-argument padding and unrelated registers, ordinary and volatile
+memory, live computed bytes with additional uses, constants, and a full-word
+low operand that must not be truncated. IR and MIR checks cover subregister
+selection and volatile access width; the IA16 CodeGen suite also exercises the
+existing byte-extension and subregister regressions. QEMU executes the
+8086-targeted fixture on its 486 CPU model; the target's instruction-selection
+checks separately cover the 8086 instruction floor.
