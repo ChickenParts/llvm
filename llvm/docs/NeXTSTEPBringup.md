@@ -148,3 +148,32 @@ load-command counts. The startup instructions parse with the baseline M68k
 assembler, and the C program compiles to M68k ELF assembly for ABI inspection.
 These checks do not establish native Mach-O emission, linking, or execution;
 those gates remain pending the compiler/linker implementation.
+
+## Verified checkpoint, 2026-09-29
+
+The candidate Clang emits native M68040 Mach-O C and assembly objects. The
+M68k MC/codegen/thread-state suite passes all 186 tests; the Mach-O
+MC/object/YAML subset passes 160 tests with 55 unsupported in the X86/M68k
+build. Twenty relevant Clang tests pass, with one unsupported. The native
+reader accepts the independent NeXT `mach_init` executable. These compiler
+changes are pushed on `work/nextstep-m68k-native`.
+
+The static C smoke links and passes the independent format checker. Linker
+review found external PC-relative addend normalization and full-format M68040
+PC-base defects, so this is not yet linker acceptance. The existing supported
+Mach-O linker suite passes 280 tests, with 112 unsupported; the new M68k
+fixture is still being completed.
+
+The NeXT QEMU fork at `a69770301194d3ec4a0c08d3c253153d5f0c460a` was built
+incrementally with Ninja using its matching libslirp revision
+`ff3ef9605057acec212204b4313d9f9d3df8711e`, installed from source under
+`/mnt/build/llvm/nextstep-bringup/libslirp-stage`. An obsolete fallback slirp
+checkout caused API compile failures; selecting the matching external library
+resolved them. The unused SDL image dependency was disabled to avoid its host
+JPEG ABI link conflict; GTK remains enabled.
+
+A fresh `next-cube`, 64 MB guest overlay passed the v66 ROM self-test, but
+`bsd mach_kernel -s` failed reading the SCSI disk label. Guest execution is
+not accepted. Evidence lives under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/initial`; the pinned firmware and
+base disk SHA-256 values are verified by `llvm/utils/nextstep/guest.rb`.
