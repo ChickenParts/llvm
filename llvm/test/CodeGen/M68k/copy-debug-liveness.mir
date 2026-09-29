@@ -7,15 +7,21 @@
 
 # CHECK-LABEL: name: copy_debug_liveness
 # CHECK:       bb.0.dead_plain:
+# CHECK-NOT:   MOV16dc
+# CHECK-NOT:   MOV16cd
 # CHECK:       $d0 = MOV32rr $d1, implicit-def $ccr
 # CHECK-NOT:   MOV16dc
 # CHECK-NOT:   MOV16cd
 # CHECK:       bb.1.dead_dbg_value:
+# CHECK-NOT:   MOV16dc
+# CHECK-NOT:   MOV16cd
 # CHECK:       $d0 = MOV32rr $d1, implicit-def $ccr
 # CHECK-NOT:   MOV16dc
 # CHECK-NOT:   MOV16cd
 # CHECK:       DBG_VALUE $ccr
 # CHECK:       bb.2.dead_dbg_label:
+# CHECK-NOT:   MOV16dc
+# CHECK-NOT:   MOV16cd
 # CHECK:       $d0 = MOV32rr $d1, implicit-def $ccr
 # CHECK-NOT:   MOV16dc
 # CHECK-NOT:   MOV16cd
