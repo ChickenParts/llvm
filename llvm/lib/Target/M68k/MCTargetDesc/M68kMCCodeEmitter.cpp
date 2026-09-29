@@ -59,6 +59,11 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
                       APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                       const MCSubtargetInfo &STI) const;
 
+  void encodePCRelBaseDisp32(const MCInst &MI, unsigned OpIdx,
+                             unsigned InsertPos, APInt &Value,
+                             SmallVectorImpl<MCFixup> &Fixups,
+                             const MCSubtargetInfo &STI) const;
+
   void encodeFPSYSSelect(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                          APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                          const MCSubtargetInfo &STI) const;
@@ -188,6 +193,24 @@ void M68kMCCodeEmitter::encodePCRelImm(const MCInst &MI, unsigned OpIdx,
 
     addFixup(Fixups, InsertByte, Expr, MCFixup::getDataKindForSize(Size / 8),
              true);
+  }
+}
+
+void M68kMCCodeEmitter::encodePCRelBaseDisp32(
+    const MCInst &MI, unsigned OpIdx, unsigned InsertPos, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
+  const MCOperand &MCO = MI.getOperand(OpIdx);
+  if (MCO.isImm()) {
+    Value |= M68k::swapWord<uint32_t>(static_cast<uint32_t>(MCO.getImm()));
+  } else if (MCO.isExpr()) {
+    // A full-format PC-indexed EA uses the address of its extension word as
+    // the PC base. The base displacement follows that word, so its fixup is
+    // two bytes after the architectural PC base. Branch displacements use a
+    // different base and continue through encodePCRelImm.
+    const MCExpr *Expr = MCBinaryExpr::createAdd(
+        MCO.getExpr(), MCConstantExpr::create(2, Ctx), Ctx);
+    unsigned InsertByte = getBytePosition<32>(InsertPos);
+    addFixup(Fixups, InsertByte, Expr, MCFixup::getDataKindForSize(4), true);
   }
 }
 
