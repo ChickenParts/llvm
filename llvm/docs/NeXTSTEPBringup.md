@@ -199,3 +199,44 @@ counting and with explicitly configured 1024-byte disk blocks. No guest
 program transfer or execution is accepted. QEMU profile investigation remains
 the execution blocker; the original base media are preserved. Compiler/linker
 checkpoints remain on the feature branch pending that gate.
+
+## Guest execution acceptance, 2026-09-29
+
+The initial native compilation/static-link/execution milestone passes on a
+fresh NeXTSTEP 3.1 single-user overlay. The LLVM-produced `smoke` executable
+printed `LLVM-NEXTSTEP-STATIC-PASS`; the following shell command reported
+`LLVM_EXIT_STATUS=0`. The transferred executable was 16664 bytes.
+
+The accepted emulator is the repair-worktree binary, SHA-256
+`9c28d2bdbba309349ee9f9ccd8876efa5989c6c42d48b0878ff988c1be2f8a32`, built from
+QEMU source `abc5cf34bda78282b016e45dca5f8eb55633e6fd` plus the uncommitted
+SCSI DMA tail repair. This is not acceptance of the rebuilt main emulator:
+its visible display gate remains open in the NeXT workstream. The repair
+addresses completion gating which stranded the last eight bytes of ROM reads.
+No QEMU patch is imported into LLVM, and no SPARC acceptance is claimed.
+
+The test used `next-cube`, explicit `m68040`, 64 MB, original verified ROM and
+base disk, a fresh writable overlay, 155 ns instruction counting and VM RTC.
+A read-only QEMU TFTP export served the LLVM executable. In the guest:
+
+```sh
+ifconfig en0 128.135.11.2 netmask 255.255.255.0 up
+cd /tmp
+/usr/ucb/tftp
+connect 128.135.11.1
+binary
+get smoke
+quit
+chmod 700 smoke
+./smoke
+echo LLVM_EXIT_STATUS=$?
+```
+
+The original root was already writable; `mount -uw /` is unsupported by this
+NeXT userland and was unnecessary. TFTP and single-user boot are now directly
+validated. Evidence and the immutable acceptance receipt are under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/repaired/`; `execution.png` shows
+both the marker and exit status. The receipt records LLVM/QEMU revisions,
+binary and input hashes, Ninja rules, and the external repair-patch hash.
+This milestone does not establish complete NeXT SDK ABI, dynamic linking,
+Objective-C, graphical Workspace, or OPENSTEP acceptance.

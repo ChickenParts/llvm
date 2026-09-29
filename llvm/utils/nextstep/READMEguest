@@ -90,3 +90,20 @@ This updates `evidence.json`; it does not infer a guest result from QEMU's
 process status. The acceptance marker and guest exit status must both come
 from the operator's observation. Close the QEMU window manually when done;
 the run's overlay and evidence remain available for review.
+
+## Accepted repair profile and transfer
+
+The static smoke now passes on NeXTSTEP 3.1 using the separately validated
+SCSI-tail repair binary; see `llvm/docs/NeXTSTEPBringup.md` for its exact
+source and binary pins and the observed marker/exit status. The original
+unpatched emulator fails ROM SCSI reads. The main repaired binary's visible
+display remains a separate NeXT workstream gate.
+
+The launcher accepts `--qemu-source DIR` and `--qemu-revision FULL_HASH` for
+an explicitly pinned alternate checkout, and records the hash of tracked
+source changes alongside the binary hash. It does not assume a clean HEAD
+proves the selected binary's contents. Use `--tftp-dir DIR` to expose only a
+staged export directory under nextstep-bringup through QEMU's read-only
+TFTP server. Stage `smoke` there, configure guest `en0` as `128.135.11.2`, and
+fetch in binary mode from `128.135.11.1`; the accepted command sequence is
+in the bring-up document. Boot remains manually controlled.

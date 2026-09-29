@@ -84,7 +84,7 @@ def read_manifest(run_dir)
   manifest_path = File.join(real, 'evidence.json')
   fail("refusing symlinked run evidence: #{manifest_path}") if File.symlink?(manifest_path)
   fail("missing run evidence: #{manifest_path}") unless File.file?(manifest_path)
-  [real, JSON.parse(File.read(manifest_path))]
+  [real, JSON.parse(File.read(manifest_path), symbolize_names: true)]
 rescue JSON::ParserError => e
   fail("invalid run evidence: #{e.message}")
 end
@@ -149,6 +149,9 @@ def run_launch(arguments)
     The guest program is recorded and checked, but is never injected or run.
   USAGE
     parser.on('--qemu PATH', 'Pinned QEMU executable (required)') { |v| values[:qemu] = v }
+    parser.on('--qemu-source DIR', 'Source checkout for the selected QEMU binary') { |v| values[:qemu_source] = v }
+    parser.on('--qemu-revision HASH', 'Expected QEMU source commit') { |v| values[:qemu_revision] = v }
+    parser.on('--tftp-dir DIR', 'Read-only TFTP export under nextstep-bringup') { |v| values[:tftp_dir] = v }
     parser.on('--qemu-img PATH', 'qemu-img executable (default: qemu-img from PATH)') { |v| values[:qemu_img] = v }
     parser.on('--libslirp-lib DIR', 'Directory containing staged libslirp.so* (optional)') { |v| values[:libslirp_lib] = v }
     parser.on('--toolchain DIR', "LLVM toolchain directory (default: #{DEFAULT_TOOLCHAIN})") { |v| values[:toolchain] = v }
@@ -159,8 +162,15 @@ def run_launch(arguments)
   fail('--qemu is required') unless options[:qemu]
   qemu = File.expand_path(options[:qemu])
   fail("QEMU executable not found or not executable: #{qemu}") unless File.file?(qemu) && File.executable?(qemu)
-  actual_revision = repository_revision(QEMU_SOURCE, 'QEMU')
-  fail("QEMU source revision mismatch: expected #{QEMU_REVISION}, got #{actual_revision}") unless actual_revision == QEMU_REVISION
+  qemu_source = File.realpath(options[:qemu_source] || QEMU_SOURCE)
+  expected_revision = options[:qemu_revision] || QEMU_REVISION
+  fail('QEMU revision must be a full commit hash') unless expected_revision.match?(/\A[0-9a-f]{40}\z/)
+  actual_revision = repository_revision(qemu_source, 'QEMU')
+  fail("QEMU source revision mismatch: expected #{expected_revision}, got #{actual_revision}") unless actual_revision == expected_revision
+  source_diff, diff_status = Open3.capture2('git', '-c', 'core.fsmonitor=false', '-C', qemu_source, 'diff', 'HEAD', '--binary')
+  fail('cannot record QEMU source changes') unless diff_status.success?
+  tftp_dir = options[:tftp_dir] && checked_path(options[:tftp_dir], bringup_root, 'TFTP directory')
+  fail('TFTP export must be a directory without commas') if tftp_dir && (!File.directory?(tftp_dir) || tftp_dir.include?(','))
   llvm_revision = repository_revision(LLVM_SOURCE, 'LLVM')
 
   libslirp_lib = nil
@@ -231,7 +241,9 @@ def run_launch(arguments)
       network: '128.135.11.0/24; host 128.135.11.1; DNS 128.135.247.50'
     },
     qemu: {
-      source: QEMU_SOURCE, source_revision: QEMU_REVISION,
+      source: qemu_source, source_revision: actual_revision,
+      source_dirty: !source_diff.empty?, source_diff_sha256: Digest::SHA256.hexdigest(source_diff),
+      tftp_directory: tftp_dir,
       binary: qemu, binary_sha256: sha256(qemu),
       libslirp_library_directory: libslirp_lib,
       qemu_img_binary: {path: qemu_img, sha256: sha256(qemu_img)},
@@ -244,7 +256,7 @@ def run_launch(arguments)
     guest_observation: {recorded: false}
   }
   qemu_arguments = [
-    '-M', 'next-cube',
+    '-M', 'next-cube', '-cpu', 'm68040',
     '-bios', FIRMWARE,
     '-qmp', "unix:#{socket},server=on,wait=off",
     '-m', '64',
@@ -252,7 +264,7 @@ def run_launch(arguments)
     '-drive', "file=#{overlay},if=scsi,unit=0,format=qcow2",
     '-icount', 'ns-per-insn=155,align=off,sleep=on',
     '-rtc', 'clock=vm',
-    '-netdev', 'user,id=nextnet,ipv6=off,net=128.135.11.0/24,host=128.135.11.1,dns=128.135.247.50',
+    '-netdev', 'user,id=nextnet,ipv6=off,net=128.135.11.0/24,host=128.135.11.1,dns=128.135.247.50' + (tftp_dir ? ",tftp=#{tftp_dir}" : ''),
     '-net', 'nic,model=next-mb8795,netdev=nextnet',
     '-no-reboot',
     '-D', log,
@@ -278,6 +290,9 @@ def run_launch(arguments)
     manifest[:qemu_process][:exit_status] = status
     manifest[:qemu_process][:signal] = process_status.termsig if process_status&.signaled?
   ensure
+    # Operator observations may have been added while QEMU was running.
+    _, latest_manifest = read_manifest(run_dir)
+    manifest = latest_manifest.merge(qemu_process: manifest[:qemu_process])
     manifest[:qemu_process][:finished_utc] = Time.now.utc.iso8601
     write_manifest(run_dir, manifest)
   end
