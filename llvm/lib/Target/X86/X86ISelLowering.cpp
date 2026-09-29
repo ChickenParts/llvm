@@ -39471,6 +39471,9 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     auto MIB = BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8rm), X86::AL);
     for (unsigned i = 1, e = MI.getNumOperands(); i < e; ++i)
       MIB.add(MI.getOperand(i));
+    // This replaces a load pseudo, so keep its memory properties, including
+    // volatility and aliasing information.
+    MIB.cloneMemRefs(MI);
     // Explicitly zero AH (this is what the rr_PSEUDO does).
     BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8ri), X86::AH).addImm(0);
     // Copy AX out to the virtual destination.
@@ -39486,6 +39489,7 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     auto MIB = BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8rm), X86::AL);
     for (unsigned i = 1, e = MI.getNumOperands(); i < e; ++i)
       MIB.add(MI.getOperand(i));
+    MIB.cloneMemRefs(MI);
     BuildMI(*BB, MI, MIMD, TII->get(X86::CBW));
     BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg).addReg(X86::AX);
     MI.eraseFromParent();
