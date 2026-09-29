@@ -19,6 +19,7 @@
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAssembler.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
@@ -82,6 +83,11 @@ void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                 uint64_t Value, bool IsResolved) {
   if (!IsResolved)
     Asm->getWriter().recordRelocation(F, Fixup, Target, Value);
+
+  // The object writer may reject this fixup. Do not apply an unsupported
+  // kind after its diagnostic, especially in assertion-enabled builds.
+  if (Asm->getContext().hadError())
+    return;
 
   unsigned Size = 1 << getFixupKindLog2Size(Fixup.getKind());
   assert(Fixup.getOffset() + Size <= F.getSize() && "Invalid fixup offset!");
