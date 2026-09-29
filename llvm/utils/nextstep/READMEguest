@@ -1,0 +1,92 @@
+# NeXTSTEP guest acceptance run
+
+`guest.rb` launches the pinned NeXT black-hardware profile in a new, disposable
+run directory. It never attaches to a pre-existing QEMU process, writes the
+base disk, boots a guest command, transfers the test executable, types
+credentials, imposes a deadline, or closes QEMU for you. QMP commands require
+the run directory created by this tool. The operator controls the ROM boot and
+guest session in the QEMU window.
+
+Build the static smoke executable first from the LLVM source root:
+
+```sh
+ruby llvm/utils/nextstep/build-static.rb \
+  --toolchain /mnt/build/llvm/builds/ia16-builtins \
+  --work-dir /mnt/build/llvm/nextstep-bringup/static
+```
+
+Start a fresh guest, passing the QEMU executable produced from the pinned
+source. Add `--libslirp-lib` if that executable needs the staged libslirp
+library:
+
+```sh
+ruby llvm/utils/nextstep/guest.rb launch \
+  --qemu /path/to/qemu-system-m68k \
+  --libslirp-lib /mnt/build/llvm/nextstep-bringup/libslirp-stage/usr/local/lib64 \
+  --program /mnt/build/llvm/nextstep-bringup/static/smoke
+```
+
+`--libslirp-lib` is optional. When supplied with the staged directory that
+contains `libslirp.so`, the launcher prepends it to `LD_LIBRARY_PATH` for QEMU
+only and retains the current value. The current staged install uses
+`/mnt/build/llvm/nextstep-bringup/libslirp-stage/usr/local/lib64`.
+`--program` is optional for boot-only investigation. When supplied, the host
+format checker must accept it before QEMU starts. The launcher records the
+program hash, hashes the adjacent generated `build.ninja` to pin its commands,
+and hashes `clang`, `llvm-mc`, and `ld64.lld` from the toolchain. Pass
+`--toolchain DIR` when the executable was built with a different toolchain than
+the default `/mnt/build/llvm/builds/ia16-builtins`.
+
+The launcher verifies the NeXT QEMU source revision
+`a69770301194d3ec4a0c08d3c253153d5f0c460a`, the firmware SHA-256
+`1b753890b67095b73e104c939ddf62eca9e7d0aedde5108e3893b0ed9d8000a4`, and the
+base disk SHA-256
+`1828eac6839743346d9874c7902f4d6c98993d4717ae29381dc9bc4db4349cf1`. It creates
+a fresh QCOW2 overlay under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/`; the base remains a backing file
+and is never attached as writable media. The run directory contains the
+overlay, QEMU log, private QMP socket, and `evidence.json` with source, binary,
+firmware, disk, and optional guest-program hashes and the exact QEMU arguments.
+The manifest also records the LLVM and QEMU source commit IDs and the tool
+binary hashes.
+An explicit `--run-dir` must be a new directory under
+`/mnt/build/llvm/nextstep-bringup`; its parent must already exist.
+
+The QEMU profile is `next-cube`, 64 MB RAM, GTK display, SCSI unit 0, virtual
+clock, instruction counting at 155 ns per instruction, and the pinned user
+network. It starts at the ROM. At the ROM prompt, the lab's standard boot is
+`bsd mach_kernel`; `bsd mach_kernel -s` is supported by source evidence but has
+not yet been validated in this guest. Login and boot choices remain manual.
+
+The program is not copied into the NeXT disk by this tool. `uudecode` appears
+in the original userland, so an operator can try transferring a small uuencoded
+payload through a manually entered guest here-document. That transfer route
+and attaching a read-only ISO are both unverified. A successful VM boot alone
+does not establish that the smoke program ran.
+
+While QEMU is open, use another terminal for QMP evidence and keyboard input.
+Replace `RUN_DIR` with the directory printed by `launch`:
+
+```sh
+ruby llvm/utils/nextstep/guest.rb status --run-dir RUN_DIR
+ruby llvm/utils/nextstep/guest.rb screenshot --run-dir RUN_DIR --name screen.ppm
+ruby llvm/utils/nextstep/guest.rb key --run-dir RUN_DIR --keys ret
+```
+
+`key` sends one QEMU qcode or chord; use comma-separated qcodes such as
+`ctrl,alt,f1`. It types no text and does not automate login. The screenshot is
+saved in the run directory and existing screenshots are never overwritten.
+
+After manually running the smoke executable and observing its output and shell
+status, record that observation explicitly:
+
+```sh
+ruby llvm/utils/nextstep/guest.rb record --run-dir RUN_DIR \
+  --output 'LLVM-NEXTSTEP-STATIC-PASS' --exit-status 0 \
+  --screenshot screen.ppm
+```
+
+This updates `evidence.json`; it does not infer a guest result from QEMU's
+process status. The acceptance marker and guest exit status must both come
+from the operator's observation. Close the QEMU window manually when done;
+the run's overlay and evidence remain available for review.
