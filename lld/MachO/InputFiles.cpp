@@ -73,6 +73,7 @@
 
 #include <optional>
 #include <type_traits>
+#include <algorithm>
 
 using namespace llvm;
 using namespace llvm::MachO;
@@ -113,6 +114,11 @@ static VersionTuple decodeVersion(uint32_t version) {
 
 static std::vector<PlatformInfo> getPlatformInfos(const InputFile *input) {
   if (!isa<ObjFile>(input) && !isa<DylibFile>(input))
+    return {};
+
+  // M68k NeXTSTEP objects predate the modern platform-version commands. Their
+  // compatibility is selected by -arch and the static NeXT ABI.
+  if (target->isNeXTStatic())
     return {};
 
   const char *hdr = input->mb.getBufferStart();
@@ -201,6 +207,19 @@ static bool compatWithTargetArch(const InputFile *file, const Header *hdr) {
     return false;
   }
 
+  if (target->cpuType == CPU_TYPE_MC680x0) {
+    uint32_t subtype = hdr->cpusubtype & ~CPU_SUBTYPE_MASK;
+    if (subtype != CPU_SUBTYPE_MC68030 && subtype != CPU_SUBTYPE_MC68040) {
+      error(toString(file) + ": unsupported M68k CPU subtype " +
+            Twine(subtype));
+      return false;
+    }
+    // The resulting executable must advertise the strongest input CPU
+    // requirement. A generic `-arch m68k` selection must not mislabel
+    // M68040-only code as an M68030 executable.
+    target->cpuSubtype = std::max(target->cpuSubtype, subtype);
+  }
+
   return checkCompatibility(file);
 }
 
@@ -262,11 +281,19 @@ std::optional<MemoryBufferRef> macho::readFile(StringRef path) {
 
     // FIXME: LD64 has a more complex fallback logic here.
     // Consider implementing that as well?
+    bool m68kSubtype =
+        target->isNeXTStatic() &&
+        cpuType == static_cast<uint32_t>(target->cpuType) &&
+        (cpuSubtype == CPU_SUBTYPE_MC68030 ||
+         cpuSubtype == CPU_SUBTYPE_MC68040);
     if (cpuType != static_cast<uint32_t>(target->cpuType) ||
-        cpuSubtype != target->cpuSubtype) {
+        (cpuSubtype != target->cpuSubtype && !m68kSubtype)) {
       archs.emplace_back(getArchName(cpuType, cpuSubtype));
       continue;
     }
+
+    if (m68kSubtype)
+      target->cpuSubtype = std::max(target->cpuSubtype, cpuSubtype);
 
     uint32_t offset = read32be(&arch[i].offset);
     uint32_t size = read32be(&arch[i].size);
@@ -346,6 +373,11 @@ void ObjFile::parseSections(ArrayRef<SectionHeader> sectionHeaders) {
         StringRef(sec.sectname, strnlen(sec.sectname, sizeof(sec.sectname)));
     StringRef segname =
         StringRef(sec.segname, strnlen(sec.segname, sizeof(sec.segname)));
+    if (target->isNeXTStatic() &&
+        (name == section_names::compactUnwind ||
+         name == section_names::ehFrame || name == section_names::unwindInfo))
+      fatal(toString(this) + ": M68k NeXTSTEP does not support unwind data in " +
+            segname + "," + name);
     sections.push_back(make<Section>(this, segname, name, sec.flags, sec.addr));
     if (sec.align >= 32) {
       error("alignment " + std::to_string(sec.align) + " of section " + name +
@@ -519,7 +551,8 @@ static bool validateRelocationInfo(InputFile *file, const SectionHeader &sec,
 
   if (!relocAttrs.hasAttr(RelocAttrBits::LOCAL) && !rel.r_extern)
     error(message("must be extern"));
-  if (relocAttrs.hasAttr(RelocAttrBits::PCREL) != rel.r_pcrel)
+  if (!relocAttrs.hasAttr(RelocAttrBits::PCREL_OR_ABSOLUTE) &&
+      relocAttrs.hasAttr(RelocAttrBits::PCREL) != rel.r_pcrel)
     error(message(Twine("must ") + (rel.r_pcrel ? "not " : "") +
                   "be PC-relative"));
   if (isThreadLocalVariables(sec.flags) &&
@@ -536,12 +569,14 @@ template <class SectionHeader>
 void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
                                const SectionHeader &sec, Section &section) {
   auto *buf = reinterpret_cast<const uint8_t *>(mb.getBufferStart());
-  ArrayRef<relocation_info> relInfos(
-      reinterpret_cast<const relocation_info *>(buf + sec.reloff), sec.nreloc);
+  const uint8_t *relocBytes = buf + sec.reloff;
+  auto readReloc = [&](size_t i) {
+    return target->readRelocationInfo(relocBytes + i * sizeof(relocation_info));
+  };
 
   Subsections &subsections = section.subsections;
   auto subsecIt = subsections.rbegin();
-  for (size_t i = 0; i < relInfos.size(); i++) {
+  for (size_t i = 0; i < sec.nreloc; i++) {
     // Paired relocations serve as Mach-O's method for attaching a
     // supplemental datum to a primary relocation record. ELF does not
     // need them because the *_RELOC_RELA records contain the extra
@@ -566,19 +601,27 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
     // insert them. Storing addends in the instruction stream is possible, but
     // inconvenient and more costly at link time.
 
-    relocation_info relInfo = relInfos[i];
+    relocation_info relInfo = readReloc(i);
+    if (relInfo.r_address & R_SCATTERED)
+      fatal("scattered relocations are unsupported for M68k NeXTSTEP");
+    if (!target->supportsRelocation(relInfo.r_type))
+      fatal("unsupported M68k Mach-O relocation type " +
+            Twine(relInfo.r_type));
     bool isSubtrahend =
         target->hasAttr(relInfo.r_type, RelocAttrBits::SUBTRAHEND);
     int64_t pairedAddend = 0;
     if (target->hasAttr(relInfo.r_type, RelocAttrBits::ADDEND)) {
       pairedAddend = SignExtend64<24>(relInfo.r_symbolnum);
-      relInfo = relInfos[++i];
+      relInfo = readReloc(++i);
+      if (relInfo.r_address & R_SCATTERED)
+        fatal("scattered relocations are unsupported for M68k NeXTSTEP");
+      if (!target->supportsRelocation(relInfo.r_type))
+        fatal("unsupported M68k Mach-O relocation type " +
+              Twine(relInfo.r_type));
     }
-    assert(i < relInfos.size());
+    assert(i < sec.nreloc);
     if (!validateRelocationInfo(this, sec, relInfo))
       continue;
-    if (relInfo.r_address & R_SCATTERED)
-      fatal("TODO: Scattered relocations not supported");
 
     int64_t embeddedAddend = target->getEmbeddedAddend(mb, sec.offset, relInfo);
     assert(!(embeddedAddend && pairedAddend));
@@ -591,6 +634,10 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
     if (relInfo.r_extern) {
       r.referent = symbols[relInfo.r_symbolnum];
       r.addend = isSubtrahend ? 0 : totalAddend;
+      // M68k stores the input-relative displacement in the relocation field.
+      // Recover the expression addend before subtracting the output PC.
+      if (target->isNeXTStatic() && relInfo.r_pcrel)
+        r.addend += sec.addr + relInfo.r_address;
     } else {
       assert(!isSubtrahend);
       const SectionHeader &referentSecHead =
@@ -604,8 +651,8 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
         // have pcrel section relocations. We may want to factor this out into
         // the arch-specific .cpp file.
         referentOffset = sec.addr + relInfo.r_address +
-                         (1ull << relInfo.r_length) + totalAddend -
-                         referentSecHead.addr;
+                         target->getPCRelocationBaseOffset(relInfo.r_length) +
+                         totalAddend - referentSecHead.addr;
       } else {
         // The addend for a non-pcrel relocation is its absolute address.
         referentOffset = totalAddend - referentSecHead.addr;
@@ -636,7 +683,7 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
     subsec->relocs.push_back(r);
 
     if (isSubtrahend) {
-      relocation_info minuendInfo = relInfos[++i];
+      relocation_info minuendInfo = readReloc(++i);
       // SUBTRACTOR relocations should always be followed by an UNSIGNED one
       // attached to the same address.
       assert(target->hasAttr(minuendInfo.r_type, RelocAttrBits::UNSIGNED) &&
@@ -1005,9 +1052,10 @@ OpaqueFile::OpaqueFile(MemoryBufferRef mb, StringRef segName,
 template <class LP>
 void ObjFile::parseLinkerOptions(SmallVectorImpl<StringRef> &LCLinkerOptions) {
   using Header = typename LP::mach_header;
+  using LinkerOptionCommand = typename LP::linker_option_command;
   auto *hdr = reinterpret_cast<const Header *>(mb.getBufferStart());
 
-  for (auto *cmd : findCommands<linker_option_command>(hdr, LC_LINKER_OPTION)) {
+  for (auto *cmd : findCommands<LinkerOptionCommand>(hdr, LC_LINKER_OPTION)) {
     StringRef data{reinterpret_cast<const char *>(cmd + 1),
                    cmd->cmdsize - sizeof(linker_option_command)};
     parseLCLinkerOption(LCLinkerOptions, this, cmd->count, data);
@@ -1025,11 +1073,15 @@ ObjFile::ObjFile(MemoryBufferRef mb, uint32_t modTime, StringRef archiveName,
   if (lazy) {
     if (target->wordSize == 8)
       parseLazy<LP64>();
+    else if (target->byteOrder == llvm::endianness::big)
+      parseLazy<BEILP32>();
     else
       parseLazy<ILP32>();
   } else {
     if (target->wordSize == 8)
       parse<LP64>();
+    else if (target->byteOrder == llvm::endianness::big)
+      parse<BEILP32>();
     else
       parse<ILP32>();
   }
@@ -1039,6 +1091,7 @@ template <class LP> void ObjFile::parse() {
   using Header = typename LP::mach_header;
   using SegmentCommand = typename LP::segment_command;
   using SectionHeader = typename LP::section;
+  using SymtabCommand = typename LP::symtab_command;
   using NList = typename LP::nlist;
 
   auto *buf = reinterpret_cast<const uint8_t *>(mb.getBufferStart());
@@ -1057,16 +1110,15 @@ template <class LP> void ObjFile::parse() {
   unprocessedLCLinkerOptions.append(LCLinkerOptions);
 
   ArrayRef<SectionHeader> sectionHeaders;
-  if (const load_command *cmd = findCommand(hdr, LP::segmentLCType)) {
-    auto *c = reinterpret_cast<const SegmentCommand *>(cmd);
+  if (const SegmentCommand *c =
+          findCommand<SegmentCommand>(hdr, LP::segmentLCType)) {
     sectionHeaders = ArrayRef<SectionHeader>{
         reinterpret_cast<const SectionHeader *>(c + 1), c->nsects};
     parseSections(sectionHeaders);
   }
 
   // TODO: Error on missing LC_SYMTAB?
-  if (const load_command *cmd = findCommand(hdr, LC_SYMTAB)) {
-    auto *c = reinterpret_cast<const symtab_command *>(cmd);
+  if (const SymtabCommand *c = findCommand<SymtabCommand>(hdr, LC_SYMTAB)) {
     ArrayRef<NList> nList(reinterpret_cast<const NList *>(buf + c->symoff),
                           c->nsyms);
     const char *strtab = reinterpret_cast<const char *>(buf) + c->stroff;
@@ -1083,7 +1135,17 @@ template <class LP> void ObjFile::parse() {
     if (!sections[i]->subsections.empty())
       parseRelocations(sectionHeaders, sectionHeaders[i], *sections[i]);
 
-  parseDebugInfo();
+  if (target->isNeXTStatic()) {
+    for (const Section *section : sections) {
+      if (section->name == section_names::compactUnwind ||
+          section->name == section_names::ehFrame ||
+          section->name == section_names::unwindInfo)
+        fatal(toString(this) + ": M68k NeXTSTEP does not support unwind data " +
+              "in " + section->segname + "," + section->name);
+    }
+  } else {
+    parseDebugInfo();
+  }
 
   Section *ehFrameSection = nullptr;
   Section *compactUnwindSection = nullptr;
@@ -1104,6 +1166,7 @@ template <class LP> void ObjFile::parse() {
 template <class LP> void ObjFile::parseLazy() {
   using Header = typename LP::mach_header;
   using NList = typename LP::nlist;
+  using SymtabCommand = typename LP::symtab_command;
 
   auto *buf = reinterpret_cast<const uint8_t *>(mb.getBufferStart());
   auto *hdr = reinterpret_cast<const Header *>(mb.getBufferStart());
@@ -1113,10 +1176,9 @@ template <class LP> void ObjFile::parseLazy() {
   if (!(compatArch = compatWithTargetArch(this, hdr)))
     return;
 
-  const load_command *cmd = findCommand(hdr, LC_SYMTAB);
-  if (!cmd)
+  const SymtabCommand *c = findCommand<SymtabCommand>(hdr, LC_SYMTAB);
+  if (!c)
     return;
-  auto *c = reinterpret_cast<const symtab_command *>(cmd);
   ArrayRef<NList> nList(reinterpret_cast<const NList *>(buf + c->symoff),
                         c->nsyms);
   const char *strtab = reinterpret_cast<const char *>(buf) + c->stroff;
@@ -1159,6 +1221,12 @@ void ObjFile::parseDebugInfo() {
 
 ArrayRef<data_in_code_entry> ObjFile::getDataInCode() const {
   const auto *buf = reinterpret_cast<const uint8_t *>(mb.getBufferStart());
+  if (target->isNeXTStatic()) {
+    if (findCommand<structs::load_command_be>(buf, LC_DATA_IN_CODE))
+      error(toString(this) +
+            ": M68k NeXTSTEP does not support LC_DATA_IN_CODE");
+    return {};
+  }
   const load_command *cmd = findCommand(buf, LC_DATA_IN_CODE);
   if (!cmd)
     return {};
@@ -1169,6 +1237,13 @@ ArrayRef<data_in_code_entry> ObjFile::getDataInCode() const {
 
 ArrayRef<uint8_t> ObjFile::getOptimizationHints() const {
   const auto *buf = reinterpret_cast<const uint8_t *>(mb.getBufferStart());
+  if (target->isNeXTStatic()) {
+    if (findCommand<structs::load_command_be>(
+            buf, LC_LINKER_OPTIMIZATION_HINT))
+      error(toString(this) +
+            ": M68k NeXTSTEP does not support linker optimization hints");
+    return {};
+  }
   if (auto *cmd =
           findCommand<linkedit_data_command>(buf, LC_LINKER_OPTIMIZATION_HINT))
     return {buf + cmd->dataoff, cmd->datasize};
@@ -2300,6 +2375,10 @@ void ArchiveFile::addLazySymbols() {
           compatArch = compatWithTargetArch(
               this, reinterpret_cast<const LP64::mach_header *>(
                         mbOrErr->getBufferStart()));
+        else if (target->byteOrder == llvm::endianness::big)
+          compatArch = compatWithTargetArch(
+              this, reinterpret_cast<const BEILP32::mach_header *>(
+                        mbOrErr->getBufferStart()));
         else
           compatArch = compatWithTargetArch(
               this, reinterpret_cast<const ILP32::mach_header *>(
@@ -2494,9 +2573,12 @@ void macho::extract(InputFile &file, StringRef reason) {
     auto &f = cast<ObjFile>(file);
     if (target->wordSize == 8)
       f.parse<LP64>();
+    else if (target->byteOrder == llvm::endianness::big)
+      f.parse<BEILP32>();
     else
       f.parse<ILP32>();
   }
 }
 
 template void ObjFile::parse<LP64>();
+template void ObjFile::parse<BEILP32>();

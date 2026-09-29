@@ -8,6 +8,7 @@ add_lld_library(lldMachO
   Arch/ARM64.cpp
   Arch/ARM64Common.cpp
   Arch/ARM64_32.cpp
+  Arch/M68k.cpp
   Arch/X86_64.cpp
   ConcatOutputSection.cpp
   Driver.cpp

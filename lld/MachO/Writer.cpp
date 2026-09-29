@@ -292,15 +292,17 @@ class LCMain final : public LoadCommand {
   }
 };
 
-class LCSymtab final : public LoadCommand {
+template <class LP> class LCSymtab final : public LoadCommand {
 public:
   LCSymtab(SymtabSection *symtabSection, StringTableSection *stringTableSection)
       : symtabSection(symtabSection), stringTableSection(stringTableSection) {}
 
-  uint32_t getSize() const override { return sizeof(symtab_command); }
+  uint32_t getSize() const override {
+    return sizeof(typename LP::symtab_command);
+  }
 
   void writeTo(uint8_t *buf) const override {
-    auto *c = reinterpret_cast<symtab_command *>(buf);
+    auto *c = reinterpret_cast<typename LP::symtab_command *>(buf);
     c->cmd = LC_SYMTAB;
     c->cmdsize = getSize();
     c->symoff = symtabSection->fileOff;
@@ -311,6 +313,26 @@ public:
 
   SymtabSection *symtabSection = nullptr;
   StringTableSection *stringTableSection = nullptr;
+};
+
+// NeXTSTEP's loader takes the initial PC from the M68k register thread state,
+// unlike modern Mach-O loaders which use LC_MAIN's file offset.
+class LCUnixThread final : public LoadCommand {
+public:
+  uint32_t getSize() const override {
+    return 8 + 8 + NeXT_THREAD_STATE_REGS_COUNT * sizeof(uint32_t);
+  }
+
+  void writeTo(uint8_t *buf) const override {
+    target->write32(buf, LC_UNIXTHREAD);
+    target->write32(buf + 4, getSize());
+    target->write32(buf + 8, NeXT_THREAD_STATE_REGS);
+    target->write32(buf + 12, NeXT_THREAD_STATE_REGS_COUNT);
+    memset(buf + 16, 0, NeXT_THREAD_STATE_REGS_COUNT * sizeof(uint32_t));
+    target->write32(buf + 16 +
+                        (NeXT_THREAD_STATE_REGS_COUNT - 1) * sizeof(uint32_t),
+                    config->entry->getVA());
+  }
 };
 
 // There are several dylib load commands that share the same structure:
@@ -822,6 +844,16 @@ template <class LP> void Writer::createLoadCommands() {
     seg->index = segIndex++;
   }
 
+  // NeXTSTEP's M68k executable format predates dyld and LC_MAIN. Keep its
+  // command set to segments, the static symbol table, and the initial thread
+  // state consumed by the historical loader.
+  if (target->isNeXTStatic()) {
+    in.header->addLoadCommand(
+        make<LCSymtab<LP>>(symtabSection, stringTableSection));
+    in.header->addLoadCommand(make<LCUnixThread>());
+    return;
+  }
+
   if (config->emitChainedFixups) {
     in.header->addLoadCommand(make<LCChainedFixups>(in.chainedFixups));
     in.header->addLoadCommand(make<LCExportsTrie>(in.exports));
@@ -829,7 +861,8 @@ template <class LP> void Writer::createLoadCommands() {
     in.header->addLoadCommand(make<LCDyldInfo>(
         in.rebase, in.binding, in.weakBinding, in.lazyBinding, in.exports));
   }
-  in.header->addLoadCommand(make<LCSymtab>(symtabSection, stringTableSection));
+  in.header->addLoadCommand(
+      make<LCSymtab<LP>>(symtabSection, stringTableSection));
   in.header->addLoadCommand(
       make<LCDysymtab>(symtabSection, indirectSymtabSection));
   if (!config->umbrella.empty())
@@ -1463,3 +1496,4 @@ OutputSection *macho::firstTLVDataSection = nullptr;
 
 template void macho::writeResult<LP64>();
 template void macho::writeResult<ILP32>();
+template void macho::writeResult<BEILP32>();

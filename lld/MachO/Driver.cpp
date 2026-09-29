@@ -97,6 +97,9 @@ static std::optional<StringRef> findLibrary(StringRef name) {
     return entry->second;
 
   auto doFind = [&] {
+    if (target && target->isNeXTStatic())
+      return findPathCombination("lib" + name, config->librarySearchPaths,
+                                 {".a"});
     // Special case for Csu support files required for Mac OS X 10.7 and older
     // (crt1.o)
     if (name.ends_with(".o"))
@@ -527,6 +530,10 @@ static InputFile *processFile(std::optional<MemoryBufferRef> buffer,
   case file_magic::macho_dynamically_linked_shared_lib:
   case file_magic::macho_dynamically_linked_shared_lib_stub:
   case file_magic::tapi_file:
+    if (target->isNeXTStatic()) {
+      error(path + ": dynamic libraries are unsupported for M68k NeXTSTEP");
+      break;
+    }
     if (DylibFile *dylibFile =
             loadDylib(mbref, nullptr, /*isBundleLoader=*/false, isExplicit))
       newFile = dylibFile;
@@ -639,6 +646,10 @@ static void addLibrary(StringRef name, bool isNeeded, bool isWeak,
 static void addFramework(StringRef name, bool isNeeded, bool isWeak,
                          bool isReexport, bool isExplicit, LoadType loadType,
                          DeferredFiles &deferred) {
+  if (target && target->isNeXTStatic()) {
+    error("framework linking is unsupported for M68k NeXTSTEP");
+    return;
+  }
   if (std::optional<StringRef> path = findFramework(name)) {
     if (loadedObjectFrameworks.contains(*path))
       return;
@@ -661,6 +672,10 @@ static void addFramework(StringRef name, bool isNeeded, bool isWeak,
 void macho::parseLCLinkerOption(
     llvm::SmallVectorImpl<StringRef> &LCLinkerOptions, InputFile *f,
     unsigned argc, StringRef data) {
+  if (target->isNeXTStatic()) {
+    error(toString(f) + ": M68k NeXTSTEP does not support LC_LINKER_OPTION");
+    return;
+  }
   if (config->ignoreAutoLink)
     return;
 
@@ -978,7 +993,17 @@ static TargetInfo *createTargetInfo(InputArgList &args) {
     return nullptr;
   }
 
-  setPlatformVersions(archName, args);
+  if (archName == "m68k") {
+    // M68k NeXTSTEP has no modern Apple platform version. Still initialize
+    // the architecture here so createTargetInfo() can select the M68k linker
+    // while the platform remains unknown.
+    config->platformInfo.target =
+        MachO::Target(getArchitectureFromName(archName), PLATFORM_UNKNOWN);
+    if (args.hasArg(OPT_platform_version))
+      error("-platform_version is unsupported for M68k NeXTSTEP");
+  } else {
+    setPlatformVersions(archName, args);
+  }
   auto [cpuType, cpuSubtype] = getCPUTypeFromArchitecture(config->arch());
   switch (cpuType) {
   case CPU_TYPE_X86_64:
@@ -987,6 +1012,8 @@ static TargetInfo *createTargetInfo(InputArgList &args) {
     return createARM64TargetInfo();
   case CPU_TYPE_ARM64_32:
     return createARM64_32TargetInfo();
+  case CPU_TYPE_MC680x0:
+    return createM68kTargetInfo();
   default:
     error("missing or unsupported -arch " + archName);
     return nullptr;
@@ -1065,6 +1092,8 @@ static void warnIfDeprecatedOption(const Option &opt) {
 }
 
 static void warnIfUnimplementedOption(const Option &opt) {
+  if (target && target->isNeXTStatic() && opt.getID() == OPT_static)
+    return;
   if (!opt.getGroup().isValid() || !opt.hasFlag(DriverFlag::HelpHidden))
     return;
   switch (opt.getGroup().getID()) {
@@ -1887,6 +1916,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->isPic = config->outputType == MH_DYLIB ||
                   config->outputType == MH_BUNDLE ||
                   (config->outputType == MH_EXECUTE && pie);
+  if (target->isNeXTStatic())
+    config->isPic = false;
 
   // Must be set before any InputSections and Symbols are created.
   config->deadStrip = args.hasArg(OPT_dead_strip);
@@ -2377,6 +2408,33 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       OPT_adhoc_codesign, OPT_no_adhoc_codesign,
       shouldAdhocSignByDefault(config->arch(), config->platform()));
 
+  if (target->isNeXTStatic()) {
+    if (config->outputType != MH_EXECUTE)
+      error("M68k NeXTSTEP supports only static executable output");
+    if (!config->staticLink)
+      error("M68k NeXTSTEP executable links require -static");
+    if (config->undefinedSymbolTreatment != UndefinedSymbolTreatment::error)
+      error("M68k NeXTSTEP does not support non-error undefined symbol "
+            "treatment");
+    if (args.hasArg(OPT_pie))
+      error("PIE output is unsupported for M68k NeXTSTEP");
+    if (config->adhocCodesign)
+      error("code signing is unsupported for M68k NeXTSTEP");
+    if (config->emitEncryptionInfo)
+      error("encryption metadata is unsupported for M68k NeXTSTEP");
+
+    // The historical loader uses LC_UNIXTHREAD and has no dyld metadata,
+    // modern function-starts stream, UUID command, or code signature.
+    config->isPic = false;
+    config->emitChainedFixups = false;
+    config->emitInitOffsets = false;
+    config->emitFunctionStarts = false;
+    config->emitDataInCodeInfo = false;
+    config->emitRelativeMethodLists = false;
+    config->generateUuid = false;
+    config->emitEncryptionInfo = false;
+  }
+
   if (args.hasArg(OPT_v)) {
     message(getLLDVersion(), ctx->e.errs());
     message(StringRef("Library search paths:") +
@@ -2539,6 +2597,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     // Write to an output file.
     if (target->wordSize == 8)
       writeResult<LP64>();
+    else if (target->byteOrder == llvm::endianness::big)
+      writeResult<BEILP32>();
     else
       writeResult<ILP32>();
 

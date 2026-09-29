@@ -56,6 +56,8 @@ template <class LP> static bool objectHasObjCSection(MemoryBufferRef mb) {
 static bool objectHasObjCSection(MemoryBufferRef mb) {
   if (target->wordSize == 8)
     return ::objectHasObjCSection<LP64>(mb);
+  if (target->byteOrder == llvm::endianness::big)
+    return ::objectHasObjCSection<BEILP32>(mb);
   else
     return ::objectHasObjCSection<ILP32>(mb);
 }

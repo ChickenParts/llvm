@@ -177,3 +177,25 @@ A fresh `next-cube`, 64 MB guest overlay passed the v66 ROM self-test, but
 not accepted. Evidence lives under
 `/mnt/build/llvm/nextstep-bringup/guest-runs/initial`; the pinned firmware and
 base disk SHA-256 values are verified by `llvm/utils/nextstep/guest.rb`.
+
+### Addressing and linker acceptance update
+
+The full-format M68040 EA encoder now uses the extension-word PC base;
+branch32 encodings retain their field PC base. ELF PLT32 EA addends are
+corrected to +2, and direct tests cover ELF and Mach-O. All 187 M68k tests
+pass. LLD restores the expression addend from external M68k PC-relative input
+fields before calculating the output displacement. The two-object static
+link test now validates absolute references, an external BSR.W at nonzero
+input offset, full-format LEA, historical load commands, and rejection of
+dynamic, unwind and scattered-relocation inputs. It passes.
+
+The final supported Mach-O linker run has 280 passes, 112 unsupported and one
+ThinLTO `Invalid function record` failure. The failure reproduces using the
+unchanged shared compiler and its own `opt`, independently of this feature.
+It remains a baseline limitation, not a passing result.
+
+Fresh guest overlays also reproduce ROM SCSI READ failure without instruction
+counting and with explicitly configured 1024-byte disk blocks. No guest
+program transfer or execution is accepted. QEMU profile investigation remains
+the execution blocker; the original base media are preserved. Compiler/linker
+checkpoints remain on the feature branch pending that gate.

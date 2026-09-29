@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include "mach-o/compact_unwind_encoding.h"
 
@@ -50,6 +51,7 @@ public:
     headerSize = sizeof(typename LP::mach_header);
     wordSize = LP::wordSize;
     p2WordSize = llvm::ConstantLog2<LP::wordSize>();
+    byteOrder = LP::byteOrder;
   }
 
   virtual ~TargetInfo() = default;
@@ -58,6 +60,20 @@ public:
   virtual int64_t
   getEmbeddedAddend(llvm::MemoryBufferRef, uint64_t offset,
                     const llvm::MachO::relocation_info) const = 0;
+  // Return the distance from the relocation field to the PC base used by the
+  // architecture's PC-relative relocation. Most current targets use the end
+  // of the field; M68k uses the address of the field itself.
+  virtual uint64_t getPCRelocationBaseOffset(uint8_t length) const {
+    return 1ull << length;
+  }
+  // Most supported Mach-O targets have little-endian relocation bitfields.
+  // Other targets must decode the raw words according to their file format.
+  virtual llvm::MachO::relocation_info
+  readRelocationInfo(const uint8_t *buf) const {
+    llvm::MachO::relocation_info rel;
+    std::memcpy(&rel, buf, sizeof(rel));
+    return rel;
+  }
   virtual void relocateOne(uint8_t *loc, const Relocation &, uint64_t va,
                            uint64_t relocVA) const = 0;
 
@@ -111,11 +127,28 @@ public:
     return relocAttrs[type];
   }
 
+  bool supportsRelocation(uint8_t type) const {
+    return type < relocAttrs.size() &&
+           relocAttrs[type].name != invalidRelocAttrs.name;
+  }
+
   bool hasAttr(uint8_t type, RelocAttrBits bit) const {
     return getRelocAttrs(type).hasAttr(bit);
   }
 
   bool usesThunks() const { return thunkSize > 0; }
+
+  // The M68k NeXTSTEP profile is a legacy static executable ABI. Keep its
+  // policy checks separate from byte-order handling so other big-endian Mach-O
+  // targets can use the normal dynamic-linking behavior.
+  bool isNeXTStatic() const { return cpuType == llvm::MachO::CPU_TYPE_MC680x0; }
+
+  uint32_t read32(const void *p) const {
+    return llvm::support::endian::read<uint32_t>(p, byteOrder);
+  }
+  void write32(void *p, uint32_t value) const {
+    llvm::support::endian::write<uint32_t>(p, value, byteOrder);
+  }
 
   // For now, handleDtraceReloc only implements -no_dtrace_dof, and ensures
   // that the linking would not fail even when there are user-provided dtrace
@@ -126,6 +159,7 @@ public:
   }
 
   uint32_t magic;
+  llvm::endianness byteOrder;
   llvm::MachO::CPUType cpuType;
   uint32_t cpuSubtype;
 
@@ -161,15 +195,20 @@ public:
 TargetInfo *createX86_64TargetInfo();
 TargetInfo *createARM64TargetInfo();
 TargetInfo *createARM64_32TargetInfo();
+TargetInfo *createM68kTargetInfo();
 
 struct LP64 {
   using mach_header = llvm::MachO::mach_header_64;
+  using load_command = llvm::MachO::load_command;
   using nlist = structs::nlist_64;
   using segment_command = llvm::MachO::segment_command_64;
   using section = llvm::MachO::section_64;
+  using symtab_command = llvm::MachO::symtab_command;
+  using linker_option_command = llvm::MachO::linker_option_command;
   using encryption_info_command = llvm::MachO::encryption_info_command_64;
 
   static constexpr uint32_t magic = llvm::MachO::MH_MAGIC_64;
+  static constexpr llvm::endianness byteOrder = llvm::endianness::little;
   static constexpr uint32_t segmentLCType = llvm::MachO::LC_SEGMENT_64;
   static constexpr uint32_t encryptionInfoLCType =
       llvm::MachO::LC_ENCRYPTION_INFO_64;
@@ -180,17 +219,42 @@ struct LP64 {
 
 struct ILP32 {
   using mach_header = llvm::MachO::mach_header;
+  using load_command = llvm::MachO::load_command;
   using nlist = structs::nlist;
   using segment_command = llvm::MachO::segment_command;
   using section = llvm::MachO::section;
+  using symtab_command = llvm::MachO::symtab_command;
+  using linker_option_command = llvm::MachO::linker_option_command;
+  using encryption_info_command = llvm::MachO::encryption_info_command;
+
+  static constexpr uint32_t magic = llvm::MachO::MH_MAGIC;
+  static constexpr llvm::endianness byteOrder = llvm::endianness::little;
+  static constexpr uint32_t segmentLCType = llvm::MachO::LC_SEGMENT;
+  static constexpr uint32_t encryptionInfoLCType =
+      llvm::MachO::LC_ENCRYPTION_INFO;
+
+  static constexpr uint64_t pageZeroSize = 1ull << 12;
+  static constexpr size_t wordSize = 4;
+};
+
+// Native NeXTSTEP M68k files use the 32-bit Mach-O layout in big-endian byte
+// order and an 8 KB target page.
+struct BEILP32 {
+  using mach_header = structs::mach_header_be;
+  using load_command = structs::load_command_be;
+  using nlist = structs::nlist_be;
+  using segment_command = structs::segment_command_be;
+  using section = structs::section_be;
+  using symtab_command = structs::symtab_command_be;
+  using linker_option_command = structs::linker_option_command_be;
   using encryption_info_command = llvm::MachO::encryption_info_command;
 
   static constexpr uint32_t magic = llvm::MachO::MH_MAGIC;
   static constexpr uint32_t segmentLCType = llvm::MachO::LC_SEGMENT;
   static constexpr uint32_t encryptionInfoLCType =
       llvm::MachO::LC_ENCRYPTION_INFO;
-
-  static constexpr uint64_t pageZeroSize = 1ull << 12;
+  static constexpr llvm::endianness byteOrder = llvm::endianness::big;
+  static constexpr uint64_t pageZeroSize = 1ull << 13;
   static constexpr size_t wordSize = 4;
 };
 

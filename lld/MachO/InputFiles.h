@@ -25,6 +25,7 @@
 #include "llvm/Support/Threading.h"
 #include "llvm/TextAPI/TextAPIReader.h"
 
+#include <cstddef>
 #include <vector>
 
 namespace llvm {
@@ -338,17 +339,20 @@ std::vector<const CommandType *>
 findCommands(const void *anyHdr, size_t maxCommands, Types... types) {
   std::vector<const CommandType *> cmds;
   std::initializer_list<uint32_t> typesList{types...};
-  const auto *hdr = reinterpret_cast<const llvm::MachO::mach_header *>(anyHdr);
-  const uint8_t *p =
-      reinterpret_cast<const uint8_t *>(hdr) + target->headerSize;
-  for (uint32_t i = 0, n = hdr->ncmds; i < n; ++i) {
+  const auto *bytes = reinterpret_cast<const uint8_t *>(anyHdr);
+  const uint8_t *p = bytes + target->headerSize;
+  uint32_t ncmds =
+      target->read32(bytes + offsetof(llvm::MachO::mach_header, ncmds));
+  for (uint32_t i = 0; i < ncmds; ++i) {
     auto *cmd = reinterpret_cast<const CommandType *>(p);
-    if (llvm::is_contained(typesList, cmd->cmd)) {
+    uint32_t cmdType = target->read32(p);
+    uint32_t cmdSize = target->read32(p + sizeof(uint32_t));
+    if (llvm::is_contained(typesList, cmdType)) {
       cmds.push_back(cmd);
       if (cmds.size() == maxCommands)
         return cmds;
     }
-    p += cmd->cmdsize;
+    p += cmdSize;
   }
   return cmds;
 }

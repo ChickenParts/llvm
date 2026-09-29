@@ -117,46 +117,52 @@ static bool hasNonWeakDefinition() {
 }
 
 void MachHeaderSection::writeTo(uint8_t *buf) const {
-  auto *hdr = reinterpret_cast<mach_header *>(buf);
-  hdr->magic = target->magic;
-  hdr->cputype = target->cpuType;
-  hdr->cpusubtype = cpuSubtype();
-  hdr->filetype = config->outputType;
-  hdr->ncmds = loadCommands.size();
-  hdr->sizeofcmds = sizeOfCmds;
-  hdr->flags = MH_DYLDLINK;
+  uint32_t flags;
+  if (target->isNeXTStatic()) {
+    flags = MH_NOUNDEFS;
+  } else {
+    flags = MH_DYLDLINK;
 
-  if (config->namespaceKind == NamespaceKind::twolevel)
-    hdr->flags |= MH_NOUNDEFS | MH_TWOLEVEL;
+    if (config->namespaceKind == NamespaceKind::twolevel)
+      flags |= MH_NOUNDEFS | MH_TWOLEVEL;
 
-  if (config->outputType == MH_DYLIB && !config->hasReexports)
-    hdr->flags |= MH_NO_REEXPORTED_DYLIBS;
+    if (config->outputType == MH_DYLIB && !config->hasReexports)
+      flags |= MH_NO_REEXPORTED_DYLIBS;
 
-  if (config->markDeadStrippableDylib)
-    hdr->flags |= MH_DEAD_STRIPPABLE_DYLIB;
+    if (config->markDeadStrippableDylib)
+      flags |= MH_DEAD_STRIPPABLE_DYLIB;
 
-  if (config->outputType == MH_EXECUTE && config->isPic)
-    hdr->flags |= MH_PIE;
+    if (config->outputType == MH_EXECUTE && config->isPic)
+      flags |= MH_PIE;
 
-  if (config->outputType == MH_DYLIB && config->applicationExtension)
-    hdr->flags |= MH_APP_EXTENSION_SAFE;
+    if (config->outputType == MH_DYLIB && config->applicationExtension)
+      flags |= MH_APP_EXTENSION_SAFE;
 
-  if (in.exports->hasWeakSymbol || hasNonWeakDefinition())
-    hdr->flags |= MH_WEAK_DEFINES;
+    if (in.exports->hasWeakSymbol || hasNonWeakDefinition())
+      flags |= MH_WEAK_DEFINES;
 
-  if (in.exports->hasWeakSymbol || hasWeakBinding())
-    hdr->flags |= MH_BINDS_TO_WEAK;
+    if (in.exports->hasWeakSymbol || hasWeakBinding())
+      flags |= MH_BINDS_TO_WEAK;
 
-  for (const OutputSegment *seg : outputSegments) {
-    for (const OutputSection *osec : seg->getSections()) {
-      if (isThreadLocalVariables(osec->flags)) {
-        hdr->flags |= MH_HAS_TLV_DESCRIPTORS;
-        break;
+    for (const OutputSegment *seg : outputSegments) {
+      for (const OutputSection *osec : seg->getSections()) {
+        if (isThreadLocalVariables(osec->flags)) {
+          flags |= MH_HAS_TLV_DESCRIPTORS;
+          break;
+        }
       }
     }
   }
 
-  uint8_t *p = reinterpret_cast<uint8_t *>(hdr) + target->headerSize;
+  target->write32(buf, target->magic);
+  target->write32(buf + 4, static_cast<uint32_t>(target->cpuType));
+  target->write32(buf + 8, cpuSubtype());
+  target->write32(buf + 12, config->outputType);
+  target->write32(buf + 16, loadCommands.size());
+  target->write32(buf + 20, sizeOfCmds);
+  target->write32(buf + 24, flags);
+
+  uint8_t *p = buf + target->headerSize;
   for (const LoadCommand *lc : loadCommands) {
     lc->writeTo(p);
     p += lc->getSize();
@@ -2609,3 +2615,4 @@ void ChainedFixupsSection::finalizeContents() {
 
 template SymtabSection *macho::makeSymtabSection<LP64>(StringTableSection &);
 template SymtabSection *macho::makeSymtabSection<ILP32>(StringTableSection &);
+template SymtabSection *macho::makeSymtabSection<BEILP32>(StringTableSection &);
