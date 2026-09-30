@@ -1147,13 +1147,24 @@ static void parseNeXTFixedVMLibraries(ObjFile &file) {
       if (segment->flags & SG_FVMLIB) {
         if (segment->flags != SG_FVMLIB)
           malformed("SG_FVMLIB segment has unsupported flag bits");
-        if (nsects != 0 || segment->fileoff != 0 || segment->filesize != 0)
+
+        // NeXT's host-library definition object normally clears these file
+        // extents when it turns target segments into SG_FVMLIB reservations.
+        // One shipped, stripped __LINKEDIT command retains a four-byte extent
+        // at offset zero: the Mach-O magic in this metadata object. It is not
+        // segment payload and is never copied into the output.
+        constexpr char LinkEditName[] = "__LINKEDIT";
+        bool isLegacyLinkEditStub =
+            std::memcmp(segment->segname, LinkEditName,
+                        sizeof(LinkEditName) - 1) == 0 &&
+            segment->segname[sizeof(LinkEditName) - 1] == '\0' &&
+            segment->vmsize == sizeof(uint32_t) && segment->fileoff == 0 &&
+            segment->filesize == sizeof(uint32_t);
+        if (nsects != 0 || ((segment->fileoff != 0 || segment->filesize != 0) &&
+                            !isLegacyLinkEditStub))
           malformed("SG_FVMLIB reservation contains file-backed data");
         if (segment->vmsize == 0)
           malformed("SG_FVMLIB reservation has zero size");
-        if (segment->vmaddr % target->getPageSize() != 0 ||
-            segment->vmsize % target->getPageSize() != 0)
-          malformed("SG_FVMLIB reservation is not page aligned");
         uint64_t end = uint64_t(segment->vmaddr) + uint64_t(segment->vmsize);
         if (end > (uint64_t(1) << 32))
           malformed("SG_FVMLIB reservation overflows the 32-bit VM space");
@@ -1162,7 +1173,21 @@ static void parseNeXTFixedVMLibraries(ObjFile &file) {
         if (((segment->maxprot | segment->initprot) & ~VMProtAll) != 0 ||
             (segment->initprot & ~segment->maxprot) != 0)
           malformed("SG_FVMLIB reservation has invalid protections");
-        reservations.push_back({segment->vmaddr, segment->vmsize});
+
+        // The loader maps reservations at page granularity. Round the VM
+        // interval here so overlap checks use the occupied pages, including
+        // for the four-byte stripped __LINKEDIT marker above.
+        uint64_t pageSize = target->getPageSize();
+        uint64_t reservationStart = segment->vmaddr / pageSize * pageSize;
+        uint64_t reservationEnd = (end + pageSize - 1) / pageSize * pageSize;
+        if (reservationEnd > (uint64_t(1) << 32))
+          malformed("page-rounded SG_FVMLIB reservation overflows the 32-bit "
+                    "VM space");
+        uint64_t reservationSize = reservationEnd - reservationStart;
+        if (reservationSize > UINT32_MAX)
+          malformed("page-rounded SG_FVMLIB reservation is too large");
+        reservations.push_back({static_cast<uint32_t>(reservationStart),
+                                static_cast<uint32_t>(reservationSize)});
       }
     } else if (cmd == LC_LOADFVMLIB) {
       if (cmdsize < sizeof(MachO::fvmlib_command))
@@ -2750,9 +2775,11 @@ void ArchiveFile::addLazySymbols() {
       if (!seenLazy.insert(c.getChildOffset()).second)
         continue;
       auto file = childToObjectFile(c, /*lazy=*/true);
-      if (!file)
+      if (!file) {
         error(toString(this) +
               ": couldn't process child: " + toString(file.takeError()));
+        continue;
+      }
       inputFiles.insert(*file);
     }
     if (e)

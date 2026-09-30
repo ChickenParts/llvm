@@ -10,8 +10,14 @@
 # RUN:   --check-prefix=SYM -DFILE=%t/foo.a
 # RUN: not %lld %t/test.o -force_load %t/foo.a -o /dev/null 2>&1 | FileCheck %s \
 # RUN:   --check-prefix=FORCE-LOAD -DFILE=%t/foo.a
+# RUN: llvm-ar rcS %t/foo-no-index.a %t/foo.dylib
+# RUN: not %lld %t/test.o %t/foo-no-index.a -o /dev/null 2>&1 | FileCheck %s \
+# RUN:   --check-prefix=NO-INDEX -DFILE=%t/foo-no-index.a
 # SYM: error: [[FILE]]: could not get the member defining symbol _foo: foo.dylib has unhandled file type
 # FORCE-LOAD: error: [[FILE]]: -force_load failed to load archive member: foo.dylib has unhandled file type
+# NO-INDEX-NOT: Assertion '!HasError
+# NO-INDEX: error: [[FILE]]: couldn't process child: foo.dylib has unhandled file type
+# NO-INDEX-NOT: Assertion '!HasError
 
 #--- foo.s
 .globl _foo

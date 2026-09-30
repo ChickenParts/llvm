@@ -1,0 +1,44 @@
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 0x00000006
+  cpusubtype: 0x00000002
+  filetype: 0x00000001
+  ncmds: 3
+  sizeofcmds: 124
+  flags: 0
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 56
+    segname: __LINKEDIT
+    vmaddr: 0x050B0000
+    vmsize: 4
+    fileoff: 0
+    filesize: 4
+    maxprot: 7
+    initprot: 5
+    nsects: 0
+    flags: 2
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 44
+    fvmlib:
+      name: 20
+      minor_version: 7
+      header_addr: 0x20000000
+    PayloadBytes: [0x2F, 0x75, 0x73, 0x72, 0x2F, 0x6C, 0x69, 0x62, 0x2F, 0x6C, 0x69, 0x62, 0x73, 0x79, 0x73, 0x5F, 0x73, 0x2E, 0x73, 0x68, 0x6C, 0x69, 0x62, 0x00]
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 152
+    nsyms: 1
+    stroff: 164
+    strsize: 17
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x03
+      n_sect: 0
+      n_desc: 0
+      n_value: 0
+  StringTable: ['', _archive_symbol, '']
+...
