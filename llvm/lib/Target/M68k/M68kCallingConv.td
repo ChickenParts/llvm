@@ -32,6 +32,13 @@ def RetCC_M68k_C : CallingConv<[
   CCIfType<[i32],  CCAssignToReg<[D0, D1]>>,
 ]>;
 
+/// NeXTSTEP's C ABI uses D0 for pointer results but keeps other scalar
+/// results in the generic M68k C registers.
+def RetCC_M68k_NeXT_C : CallingConv<[
+  CCIfPtr<CCAssignToReg<[D0]>>,
+  CCDelegateTo<RetCC_M68k_C>
+]>;
+
 /// M68k fastcc return convention.
 /// This convention allows to return up to 16 bytes in registers which can be
 /// split among 16 1-byte values or used for a single 16-byte value.
@@ -57,6 +64,9 @@ def RetCC_M68k_RTD : CallingConv<[
 def RetCC_M68k : CallingConv<[
   CCIfCC<"CallingConv::Fast", CCDelegateTo<RetCC_M68k_Fast>>,
   CCIfCC<"CallingConv::M68k_RTD", CCDelegateTo<RetCC_M68k_RTD>>,
+  CCIfSubtarget<"isOSNextStep()",
+                CCIfCC<"CallingConv::C",
+                      CCDelegateTo<RetCC_M68k_NeXT_C>>>,
   CCDelegateTo<RetCC_M68k_C>
 ]>;
 

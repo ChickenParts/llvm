@@ -127,11 +127,13 @@ static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
 
   Ret += getManglingComponent(TT);
 
-  // Linux and classic m68k default to 16-bit scalar alignment. NetBSD uses
-  // the SVR4 32-bit scalar alignment by default. An explicit "gnu" or
-  // "align-int" selects the scalar alignment independently of the OS.
-  // These modes do not change the OS calling convention's aggregate/stack
-  // alignment: NetBSD uses 32 bits; other targets retain 16 bits.
+  // Linux, NeXTSTEP, and classic m68k default to 16-bit scalar alignment.
+  // NetBSD uses the SVR4 32-bit scalar alignment by default. An explicit
+  // "gnu" or "align-int" selects the scalar alignment independently of the
+  // OS. These modes do not change the OS calling convention's aggregate/stack
+  // alignment: NetBSD uses 32-bit scalar and aggregate alignment; NeXTSTEP
+  // uses 32-bit stack alignment while retaining 16-bit scalar and aggregate
+  // alignment.
   bool AlignInt = ABIName == "align-int" ||
                   (ABIName.empty() && TT.isOSNetBSD());
 
@@ -148,8 +150,12 @@ static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
                   : "-i64:16:32-i128:16:32-f32:16:32-f64:16:32";
 
   // Aggregate preference and stack alignment follow the OS calling convention.
-  Ret += TT.isOSNetBSD() ? "-a:0:32-n8:16:32-S32"
-                        : "-a:0:16-n8:16:32-S16";
+  if (TT.isOSNetBSD())
+    Ret += "-a:0:32-n8:16:32-S32";
+  else if (TT.isOSNextStep())
+    Ret += "-a:0:16-n8:16:32-S32";
+  else
+    Ret += "-a:0:16-n8:16:32-S16";
 
   return Ret;
 }

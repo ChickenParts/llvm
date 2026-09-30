@@ -314,6 +314,7 @@ public:
     MacOSX,
     Managarm,
     NetBSD,
+    NextStep,
     OpenBSD,
     Solaris,
     UEFI,
@@ -747,6 +748,9 @@ public:
   }
 
   bool isOSNetBSD() const { return getOS() == Triple::NetBSD; }
+
+  /// Tests whether the OS is NeXTSTEP.
+  bool isOSNextStep() const { return getOS() == Triple::NextStep; }
 
   bool isOSOpenBSD() const { return getOS() == Triple::OpenBSD; }
 

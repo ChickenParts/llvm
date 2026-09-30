@@ -3993,6 +3993,46 @@ TEST(TripleTest, WindowsOrUEFI) {
   EXPECT_FALSE(Triple("x86_64-unknown-linux-gnu").isOSWindowsOrUEFI());
 }
 
+TEST(TripleTest, NextStep) {
+  Triple Next("m68k-next-nextstep");
+
+  EXPECT_EQ(Triple::m68k, Next.getArch());
+  EXPECT_EQ(Triple::NextStep, Next.getOS());
+  EXPECT_EQ("nextstep", Next.getOSName());
+  EXPECT_TRUE(Next.isOSNextStep());
+  EXPECT_FALSE(Next.isOSDarwin());
+  EXPECT_EQ("m68k-next-nextstep", Triple::normalize("m68k-next-nextstep"));
+  EXPECT_EQ(Triple::MachO, Next.getObjectFormat());
+  EXPECT_EQ(Triple::ELF,
+            Triple("m68k-next-nextstep-unknown-elf").getObjectFormat());
+
+  // The Mach-O default is intentionally limited to the M68k implementation.
+  EXPECT_EQ(Triple::ELF,
+            Triple("aarch64-unknown-nextstep").getObjectFormat());
+  EXPECT_EQ(Triple::ELF, Triple("m68k-unknown-linux-gnu").getObjectFormat());
+}
+
+TEST(DataLayoutTest, M68kNextStep) {
+  std::string Next = Triple("m68k-next-nextstep").computeDataLayout();
+  EXPECT_THAT(Next, testing::HasSubstr("-p:32:16:32"));
+  EXPECT_THAT(Next, testing::HasSubstr("-i16:16:16"));
+  EXPECT_THAT(Next, testing::HasSubstr("-i32:16:32"));
+  EXPECT_THAT(Next, testing::HasSubstr("-a:0:16"));
+  EXPECT_THAT(Next, testing::HasSubstr("-S32"));
+
+  std::string Generic =
+      Triple("m68k-unknown-linux-gnu").computeDataLayout();
+  EXPECT_THAT(Generic, testing::HasSubstr("-i32:16:32"));
+  EXPECT_THAT(Generic, testing::HasSubstr("-a:0:16"));
+  EXPECT_THAT(Generic, testing::HasSubstr("-S16"));
+
+  std::string NetBSD = Triple("m68k-unknown-netbsd").computeDataLayout();
+  EXPECT_THAT(NetBSD, testing::HasSubstr("-p:32:32:32"));
+  EXPECT_THAT(NetBSD, testing::HasSubstr("-i32:32:32"));
+  EXPECT_THAT(NetBSD, testing::HasSubstr("-a:0:32"));
+  EXPECT_THAT(NetBSD, testing::HasSubstr("-S32"));
+}
+
 TEST(TripleTest, DefaultWCharSize) {
   EXPECT_EQ(4u, Triple("x86_64-unknown-linux-gnu").getDefaultWCharSize());
   EXPECT_EQ(4u, Triple("aarch64-unknown-linux-gnu").getDefaultWCharSize());

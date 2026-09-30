@@ -101,7 +101,9 @@ M68kSubtarget &M68kSubtarget::initializeSubtargetDependencies(
   // Initialize scheduling itinerary for the specified CPU.
   InstrItins = getInstrItineraryForCPU(CPUName);
 
-  stackAlignment = 8;
+  // NeXTSTEP's C ABI guarantees only a 32-bit stack boundary. Other M68k
+  // targets retain the backend's existing 64-bit stack alignment.
+  stackAlignment = TT.isOSNextStep() ? 4 : 8;
 
   return *this;
 }

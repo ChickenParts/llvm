@@ -3691,6 +3691,8 @@ SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
 
 CCAssignFn *M68kTargetLowering::getCCAssignFn(CallingConv::ID CC, bool Return,
                                               bool IsVarArg) const {
+  if (Return && CC == CallingConv::C && Subtarget.isOSNextStep())
+    return RetCC_M68k_NeXT_C;
   if (Return)
     return RetCC_M68k_C;
   else

@@ -996,7 +996,6 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::lanai:
   case Triple::loongarch32:
   case Triple::loongarch64:
-  case Triple::m68k:
   case Triple::vax:
   case Triple::mips64:
   case Triple::mips64el:
@@ -1027,6 +1026,8 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::xcore:
   case Triple::xtensa:
     return Triple::ELF;
+  case Triple::m68k:
+    return T.isOSNextStep() ? Triple::MachO : Triple::ELF;
 
   case Triple::mipsel:
     if (T.isOSWindows())

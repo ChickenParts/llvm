@@ -108,6 +108,8 @@ public:
             TargetTriple.getEnvironmentName().starts_with("classic"));
   }
 
+  bool isOSNextStep() const { return TargetTriple.isOSNextStep(); }
+
   /// Return true if the subtarget allows calls to immediate address.
   bool isLegalToCallImmediateAddr() const;
 
