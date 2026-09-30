@@ -1,0 +1,63 @@
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=1 -o %t.load-object
+# RUN: llvm-readobj --file-header --symbols %t.load-object | FileCheck %s --check-prefix=OBJECT
+# RUN: obj2yaml %t.load-object | FileCheck %s --check-prefix=BE-FIELDS
+# RUN: llvm-objdump --macho --private-headers %t.load-object | FileCheck %s --check-prefix=LOAD
+# RUN: llvm-ar rcs %t.a %t.load-object
+# RUN: llvm-nm --print-armap %t.a | FileCheck %s --check-prefix=ARCHIVE
+
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=2 -o %t.execute
+# RUN: llvm-readobj --file-header %t.execute | FileCheck %s --check-prefix=EXECUTE
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=3 -o %t.id
+# RUN: llvm-readobj --file-header %t.id | FileCheck %s --check-prefix=ID
+# RUN: obj2yaml %t.id | FileCheck %s --check-prefix=LE-FIELDS
+# RUN: llvm-objdump --macho --private-headers %t.id | FileCheck %s --check-prefix=ID-CMD
+
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=4 -o %t.small 2>/dev/null
+# RUN: not llvm-readobj --file-header %t.small 2>&1 | FileCheck %s --check-prefix=SMALL
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=5 -o %t.name-too-small
+# RUN: not llvm-readobj --file-header %t.name-too-small 2>&1 | FileCheck %s --check-prefix=NAME-TOO-SMALL
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=6 -o %t.name-out-of-range
+# RUN: not llvm-readobj --file-header %t.name-out-of-range 2>&1 | FileCheck %s --check-prefix=NAME-OUT-OF-RANGE
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=7 -o %t.empty-name
+# RUN: not llvm-readobj --file-header %t.empty-name 2>&1 | FileCheck %s --check-prefix=EMPTY-NAME
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=8 -o %t.unterminated-name
+# RUN: not llvm-readobj --file-header %t.unterminated-name 2>&1 | FileCheck %s --check-prefix=UNTERMINATED-NAME
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=9 -o %t.bad-id-filetype
+# RUN: not llvm-readobj --file-header %t.bad-id-filetype 2>&1 | FileCheck %s --check-prefix=BAD-ID-FILETYPE
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=10 -o %t.bad-load-filetype
+# RUN: not llvm-readobj --file-header %t.bad-load-filetype 2>&1 | FileCheck %s --check-prefix=BAD-LOAD-FILETYPE
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=11 -o %t.64-bit
+# RUN: not llvm-readobj --file-header %t.64-bit 2>&1 | FileCheck %s --check-prefix=64-BIT
+# RUN: yaml2obj %p/Inputs/MachO/fvmlib.yaml --docnum=12 -o %t.duplicate-id
+# RUN: not llvm-readobj --file-header %t.duplicate-id 2>&1 | FileCheck %s --check-prefix=DUPLICATE-ID
+
+# OBJECT: Format: Mach-O 32-bit m68k
+# OBJECT: FileType: Relocatable (0x1)
+# OBJECT: Name: _fvconsumer
+# BE-FIELDS: cmd: LC_LOADFVMLIB
+# BE-FIELDS: minor_version: 66051
+# BE-FIELDS: header_addr: 287454020
+# LOAD: cmd LC_LOADFVMLIB
+# LOAD: cmdsize 32
+# ARCHIVE: Archive map
+# ARCHIVE-NEXT: _fvconsumer in {{.*}}load-object
+
+# EXECUTE: Format: Mach-O 32-bit m68k
+# EXECUTE: FileType: Executable
+# ID: Format: Mach-O 32-bit i386
+# ID: FileType: FixedVMLibrary
+# LE-FIELDS: cmd: LC_IDFVMLIB
+# LE-FIELDS: minor_version: 66051
+# LE-FIELDS: header_addr: 287454020
+# ID-CMD: cmd LC_IDFVMLIB
+# ID-CMD: cmdsize 32
+
+# SMALL: LC_LOADFVMLIB cmdsize too small
+# NAME-TOO-SMALL: LC_LOADFVMLIB name.offset field too small
+# NAME-OUT-OF-RANGE: LC_LOADFVMLIB name.offset field extends past the end of the load command
+# EMPTY-NAME: LC_LOADFVMLIB library name is empty
+# UNTERMINATED-NAME: LC_LOADFVMLIB library name extends past the end of the load command
+# BAD-ID-FILETYPE: LC_IDFVMLIB load command is only valid in an MH_FVMLIB file
+# BAD-LOAD-FILETYPE: LC_LOADFVMLIB load command is only valid in an MH_OBJECT or MH_EXECUTE file
+# 64-BIT: LC_LOADFVMLIB is not supported in 64-bit Mach-O files
+# DUPLICATE-ID: more than one LC_IDFVMLIB command

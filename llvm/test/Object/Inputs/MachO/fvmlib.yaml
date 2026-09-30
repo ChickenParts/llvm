@@ -1,0 +1,260 @@
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 1
+  ncmds: 2
+  sizeofcmds: 56
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 32
+    fvmlib:
+      name: 20
+      minor_version: 0x00010203
+      header_addr: 0x11223344
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 84
+    nsyms: 1
+    stroff: 96
+    strsize: 13
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x03
+      n_sect: 0
+      n_desc: 0
+      n_value: 0
+  StringTable: ['', _fvconsumer]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 2
+  ncmds: 1
+  sizeofcmds: 32
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 32
+    fvmlib:
+      name: 20
+      minor_version: 0x00010203
+      header_addr: 0x11223344
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 7
+  cpusubtype: 3
+  filetype: 3
+  ncmds: 1
+  sizeofcmds: 32
+  flags: 0
+LoadCommands:
+  - cmd: LC_IDFVMLIB
+    cmdsize: 32
+    fvmlib:
+      name: 20
+      minor_version: 0x00010203
+      header_addr: 0x11223344
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 1
+  ncmds: 1
+  sizeofcmds: 16
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 16
+    fvmlib:
+      name: 20
+      minor_version: 0
+      header_addr: 0
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 1
+  ncmds: 1
+  sizeofcmds: 28
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 28
+    fvmlib:
+      name: 16
+      minor_version: 0
+      header_addr: 0
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 1
+  ncmds: 1
+  sizeofcmds: 28
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 28
+    fvmlib:
+      name: 28
+      minor_version: 0
+      header_addr: 0
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 1
+  ncmds: 1
+  sizeofcmds: 24
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 24
+    fvmlib:
+      name: 20
+      minor_version: 0
+      header_addr: 0
+    PayloadBytes: [0x00, 0x00, 0x00, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 1
+  ncmds: 1
+  sizeofcmds: 28
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 28
+    fvmlib:
+      name: 20
+      minor_version: 0
+      header_addr: 0
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x62]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 6
+  ncmds: 1
+  sizeofcmds: 32
+  flags: 0
+LoadCommands:
+  - cmd: LC_IDFVMLIB
+    cmdsize: 32
+    fvmlib:
+      name: 20
+      minor_version: 0
+      header_addr: 0
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 0
+  filetype: 6
+  ncmds: 1
+  sizeofcmds: 32
+  flags: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 32
+    fvmlib:
+      name: 20
+      minor_version: 0
+      header_addr: 0
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACF
+  cputype: 0x01000007
+  cpusubtype: 3
+  filetype: 1
+  ncmds: 1
+  sizeofcmds: 24
+  flags: 0
+  reserved: 0
+LoadCommands:
+  - cmd: LC_LOADFVMLIB
+    cmdsize: 24
+    fvmlib:
+      name: 20
+      minor_version: 0x00010203
+      header_addr: 0x11223344
+    PayloadBytes: [0x66, 0x00, 0x00, 0x00]
+...
+
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 7
+  cpusubtype: 3
+  filetype: 3
+  ncmds: 2
+  sizeofcmds: 64
+  flags: 0
+LoadCommands:
+  - cmd: LC_IDFVMLIB
+    cmdsize: 32
+    fvmlib:
+      name: 20
+      minor_version: 0x00010203
+      header_addr: 0x11223344
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+  - cmd: LC_IDFVMLIB
+    cmdsize: 32
+    fvmlib:
+      name: 20
+      minor_version: 0x00010203
+      header_addr: 0x11223344
+    PayloadBytes: [0x66, 0x76, 0x6c, 0x69, 0x62, 0x2e, 0x61, 0x00]
+...

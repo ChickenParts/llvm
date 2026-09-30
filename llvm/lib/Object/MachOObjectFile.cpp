@@ -767,6 +767,57 @@ static Error checkDylibCommand(const MachOObjectFile &Obj,
   return Error::success();
 }
 
+static Error checkFVMLibCommand(const MachOObjectFile &Obj,
+                                const MachOObjectFile::LoadCommandInfo &Load,
+                                uint32_t LoadCommandIndex, const char *CmdName,
+                                bool IsIDCommand) {
+  if (Obj.is64Bit())
+    return malformedError("load command " + Twine(LoadCommandIndex) + " " +
+                          CmdName + " is not supported in 64-bit Mach-O files");
+
+  uint32_t FileType = Obj.getHeader().filetype;
+  if (IsIDCommand && FileType != MachO::MH_FVMLIB)
+    return malformedError(Twine(CmdName) +
+                          " load command is only valid in an MH_FVMLIB file");
+  if (!IsIDCommand && FileType != MachO::MH_OBJECT &&
+      FileType != MachO::MH_EXECUTE)
+    return malformedError(Twine(CmdName) + " load command is only valid in an "
+                                           "MH_OBJECT or MH_EXECUTE file");
+
+  if (Load.C.cmdsize < sizeof(MachO::fvmlib_command))
+    return malformedError("load command " + Twine(LoadCommandIndex) + " " +
+                          CmdName + " cmdsize too small");
+  auto CommandOrErr = getStructOrErr<MachO::fvmlib_command>(Obj, Load.Ptr);
+  if (!CommandOrErr)
+    return CommandOrErr.takeError();
+  MachO::fvmlib_command F = CommandOrErr.get();
+  if (F.fvmlib.name < sizeof(MachO::fvmlib_command))
+    return malformedError("load command " + Twine(LoadCommandIndex) + " " +
+                          CmdName +
+                          " name.offset field too small, not past "
+                          "the end of the fvmlib_command struct");
+  if (F.fvmlib.name >= F.cmdsize)
+    return malformedError("load command " + Twine(LoadCommandIndex) + " " +
+                          CmdName +
+                          " name.offset field extends past the end "
+                          "of the load command");
+
+  const char *P = Load.Ptr;
+  uint32_t I;
+  for (I = F.fvmlib.name; I < F.cmdsize; ++I)
+    if (P[I] == '\0')
+      break;
+  if (I == F.fvmlib.name)
+    return malformedError("load command " + Twine(LoadCommandIndex) + " " +
+                          CmdName + " library name is empty");
+  if (I >= F.cmdsize)
+    return malformedError("load command " + Twine(LoadCommandIndex) + " " +
+                          CmdName +
+                          " library name extends past the end of "
+                          "the load command");
+  return Error::success();
+}
+
 static Error checkDylibIdCommand(const MachOObjectFile &Obj,
                                  const MachOObjectFile::LoadCommandInfo &Load,
                                  uint32_t LoadCommandIndex,
@@ -1314,8 +1365,6 @@ static Error checkTwoLevelHintsCommand(const MachOObjectFile &Obj,
 // an error message that says the cmd value is obsolete.
 static bool isLoadCommandObsolete(uint32_t cmd) {
   if (cmd == MachO::LC_SYMSEG ||
-      cmd == MachO::LC_LOADFVMLIB ||
-      cmd == MachO::LC_IDFVMLIB ||
       cmd == MachO::LC_IDENT ||
       cmd == MachO::LC_FVMFILE ||
       cmd == MachO::LC_PREPAGE ||
@@ -1387,6 +1436,7 @@ MachOObjectFile::MachOObjectFile(MemoryBufferRef Object, bool IsLittleEndian,
   }
 
   const char *DyldIdLoadCmd = nullptr;
+  const char *FVMLibIdLoadCmd = nullptr;
   const char *SplitInfoLoadCmd = nullptr;
   const char *CodeSignDrsLoadCmd = nullptr;
   const char *CodeSignLoadCmd = nullptr;
@@ -1520,6 +1570,17 @@ MachOObjectFile::MachOObjectFile(MemoryBufferRef Object, bool IsLittleEndian,
       if ((Err = checkDylibCommand(*this, Load, I, "LC_LOAD_UPWARD_DYLIB")))
         return;
       Libraries.push_back(Load.Ptr);
+    } else if (Load.C.cmd == MachO::LC_LOADFVMLIB) {
+      if ((Err = checkFVMLibCommand(*this, Load, I, "LC_LOADFVMLIB", false)))
+        return;
+    } else if (Load.C.cmd == MachO::LC_IDFVMLIB) {
+      if ((Err = checkFVMLibCommand(*this, Load, I, "LC_IDFVMLIB", true)))
+        return;
+      if (FVMLibIdLoadCmd != nullptr) {
+        Err = malformedError("more than one LC_IDFVMLIB command");
+        return;
+      }
+      FVMLibIdLoadCmd = Load.Ptr;
     } else if (Load.C.cmd == MachO::LC_ID_DYLINKER) {
       if ((Err = checkDyldCommand(*this, Load, I, "LC_ID_DYLINKER")))
         return;
