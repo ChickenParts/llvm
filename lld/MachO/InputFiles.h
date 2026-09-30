@@ -107,6 +107,7 @@ class InputFile {
 public:
   enum Kind {
     ObjKind,
+    FVMLibKind,
     OpaqueKind,
     DylibKind,
     ArchiveKind,
@@ -171,6 +172,20 @@ struct FixedVMLibraryInfo {
   uint32_t minorVersion;
   uint32_t headerAddress;
   std::vector<FixedVMReservation> reservations;
+};
+
+// An explicitly linked NeXT fixed-VM library. Its symbols are absolute
+// addresses supplied by the runtime loader; its sections are never linked
+// into the output executable.
+class FVMLibFile final : public InputFile {
+public:
+  explicit FVMLibFile(MemoryBufferRef mb);
+  static bool classof(const InputFile *f) { return f->kind() == FVMLibKind; }
+
+  FixedVMLibraryInfo libraryInfo;
+
+private:
+  void parse();
 };
 
 // .o file

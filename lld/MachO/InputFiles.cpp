@@ -1207,6 +1207,271 @@ static void parseNeXTFixedVMLibraries(ObjFile &file) {
   file.fixedVMLibraries = std::move(libraries);
 }
 
+FVMLibFile::FVMLibFile(MemoryBufferRef mb) : InputFile(FVMLibKind, mb) {
+  parse();
+}
+
+void FVMLibFile::parse() {
+  const uint8_t *buf = reinterpret_cast<const uint8_t *>(mb.getBufferStart());
+  const size_t bufferSize = mb.getBufferSize();
+  auto malformed = [&](const Twine &reason) {
+    fatal(toString(this) +
+          ": malformed M68k NeXTSTEP fixed-VM library: " + reason);
+  };
+
+  if (bufferSize < sizeof(structs::mach_header_be))
+    malformed("truncated Mach-O header");
+
+  auto *hdr = reinterpret_cast<const structs::mach_header_be *>(buf);
+  if (hdr->magic != MH_MAGIC)
+    malformed("invalid Mach-O magic");
+  if (hdr->filetype != MH_FVMLIB)
+    malformed("file is not MH_FVMLIB");
+  if (hdr->cputype != target->cpuType) {
+    Architecture arch =
+        getArchitectureFromCpuType(hdr->cputype, hdr->cpusubtype);
+    fatal(toString(this) + " has architecture " + getArchitectureName(arch) +
+          " which is incompatible with target architecture " +
+          getArchitectureName(config->arch()));
+  }
+  if (target->cpuType == CPU_TYPE_MC680x0) {
+    uint32_t subtype = hdr->cpusubtype & ~CPU_SUBTYPE_MASK;
+    if (subtype != CPU_SUBTYPE_MC68030 && subtype != CPU_SUBTYPE_MC68040)
+      fatal(toString(this) + ": unsupported M68k CPU subtype " +
+            Twine(subtype));
+    target->cpuSubtype = std::max(target->cpuSubtype, subtype);
+  }
+  compatArch = checkCompatibility(this);
+  if (!compatArch)
+    fatal(toString(this) + ": incompatible with target platform");
+
+  uint32_t ncmds = hdr->ncmds;
+  uint32_t sizeofcmds = hdr->sizeofcmds;
+  const size_t headerSize = sizeof(*hdr);
+  if (sizeofcmds > bufferSize - headerSize)
+    malformed("load-command table extends past end of file");
+
+  const size_t commandsEnd = headerSize + sizeofcmds;
+  size_t offset = headerSize;
+  std::optional<std::string> installName;
+  uint32_t minorVersion = 0;
+  uint32_t headerAddress = 0;
+  uint32_t symoff = 0;
+  uint32_t nsyms = 0;
+  uint32_t stroff = 0;
+  uint32_t strsize = 0;
+  bool hasSymtab = false;
+  uint32_t sectionCount = 0;
+  std::vector<FixedVMReservation> reservations;
+  std::vector<std::pair<uint32_t, uint32_t>> sectionRanges;
+
+  for (uint32_t i = 0; i < ncmds; ++i) {
+    if (offset > commandsEnd ||
+        commandsEnd - offset < sizeof(MachO::load_command))
+      malformed("truncated load command header");
+
+    uint32_t cmd = target->read32(buf + offset);
+    uint32_t cmdsize = target->read32(buf + offset + sizeof(uint32_t));
+    if (cmdsize < sizeof(MachO::load_command) || cmdsize % sizeof(uint32_t))
+      malformed("invalid load-command size");
+    if (cmdsize > commandsEnd - offset)
+      malformed("load command extends past declared command table");
+
+    const uint8_t *command = buf + offset;
+    if (cmd == LC_SEGMENT) {
+      if (cmdsize < sizeof(structs::segment_command_be))
+        malformed("truncated LC_SEGMENT command");
+
+      const auto *segment =
+          reinterpret_cast<const structs::segment_command_be *>(command);
+      uint32_t nsects = segment->nsects;
+      size_t sectionTableSize = cmdsize - sizeof(*segment);
+      if (nsects > sectionTableSize / sizeof(structs::section_be))
+        malformed("LC_SEGMENT section table is truncated");
+      if (nsects > UINT8_MAX - sectionCount)
+        malformed("too many sections for nlist symbol indexes");
+      sectionCount += nsects;
+
+      uint32_t vmaddr = segment->vmaddr;
+      uint32_t vmsize = segment->vmsize;
+      uint32_t fileoff = segment->fileoff;
+      uint32_t filesize = segment->filesize;
+      uint64_t vmEnd = uint64_t(vmaddr) + vmsize;
+      if (vmEnd > (uint64_t(1) << 32))
+        malformed("segment VM range overflows the 32-bit address space");
+      if (fileoff > bufferSize || filesize > bufferSize - fileoff)
+        malformed("segment file range extends past end of file");
+      if (filesize > vmsize)
+        malformed("segment file size exceeds its VM size");
+
+      const auto *sections = reinterpret_cast<const structs::section_be *>(
+          command + sizeof(*segment));
+      for (uint32_t sectionIndex = 0; sectionIndex < nsects; ++sectionIndex) {
+        const structs::section_be &section = sections[sectionIndex];
+        uint32_t sectionAddr = section.addr;
+        uint32_t sectionSize = section.size;
+        uint64_t sectionEnd = uint64_t(sectionAddr) + sectionSize;
+        if (sectionAddr < vmaddr || sectionEnd > vmEnd)
+          malformed("section VM range is outside its segment");
+        sectionRanges.emplace_back(sectionAddr, sectionSize);
+
+        uint32_t sectionOffset = section.offset;
+        if (!MachO::isVirtualSection(section.flags & SECTION_TYPE) &&
+            (sectionOffset > bufferSize ||
+             sectionSize > bufferSize - sectionOffset))
+          malformed("section file range extends past end of file");
+
+        uint32_t reloff = section.reloff;
+        uint32_t nreloc = section.nreloc;
+        uint64_t relocationBytes =
+            uint64_t(nreloc) * sizeof(MachO::relocation_info);
+        if (reloff > bufferSize || relocationBytes > bufferSize - reloff)
+          malformed("section relocation table extends past end of file");
+      }
+
+      if (vmsize != 0) {
+        uint64_t pageSize = target->getPageSize();
+        uint64_t reservationStart = vmaddr / pageSize * pageSize;
+        uint64_t reservationEnd = (vmEnd + pageSize - 1) / pageSize * pageSize;
+        if (reservationEnd > (uint64_t(1) << 32))
+          malformed("page-rounded segment VM range overflows the 32-bit "
+                    "address space");
+        uint64_t reservationSize = reservationEnd - reservationStart;
+        if (reservationSize > UINT32_MAX)
+          malformed("page-rounded segment VM range is too large");
+        reservations.push_back({static_cast<uint32_t>(reservationStart),
+                                static_cast<uint32_t>(reservationSize)});
+      }
+    } else if (cmd == LC_IDFVMLIB) {
+      if (installName)
+        malformed("more than one LC_IDFVMLIB command");
+      if (cmdsize < sizeof(MachO::fvmlib_command))
+        malformed("truncated LC_IDFVMLIB command");
+      uint32_t nameOffset =
+          target->read32(command + offsetof(MachO::fvmlib_command, fvmlib) +
+                         offsetof(MachO::fvmlib, name));
+      if (nameOffset < sizeof(MachO::fvmlib_command) || nameOffset >= cmdsize)
+        malformed("LC_IDFVMLIB name offset is outside its command");
+      const char *name = reinterpret_cast<const char *>(command + nameOffset);
+      size_t nameLength = strnlen(name, cmdsize - nameOffset);
+      if (nameLength == cmdsize - nameOffset)
+        malformed("LC_IDFVMLIB name is not terminated");
+      if (nameLength == 0)
+        malformed("LC_IDFVMLIB name is empty");
+      installName.emplace(name, nameLength);
+      minorVersion =
+          target->read32(command + offsetof(MachO::fvmlib_command, fvmlib) +
+                         offsetof(MachO::fvmlib, minor_version));
+      headerAddress =
+          target->read32(command + offsetof(MachO::fvmlib_command, fvmlib) +
+                         offsetof(MachO::fvmlib, header_addr));
+    } else if (cmd == LC_SYMTAB) {
+      if (hasSymtab)
+        malformed("more than one LC_SYMTAB command");
+      if (cmdsize < sizeof(structs::symtab_command_be))
+        malformed("truncated LC_SYMTAB command");
+      const auto *symtabCommand =
+          reinterpret_cast<const structs::symtab_command_be *>(command);
+      symoff = symtabCommand->symoff;
+      nsyms = symtabCommand->nsyms;
+      stroff = symtabCommand->stroff;
+      strsize = symtabCommand->strsize;
+      hasSymtab = true;
+    } else if (cmd == LC_LOADFVMLIB) {
+      malformed("dependent LC_LOADFVMLIB commands are unsupported");
+    } else {
+      malformed("unsupported load command 0x" + Twine::utohexstr(cmd));
+    }
+
+    offset += cmdsize;
+  }
+
+  if (offset != commandsEnd)
+    malformed("load-command count does not match sizeofcmds");
+  if (!installName)
+    malformed("missing LC_IDFVMLIB command");
+  if (!hasSymtab)
+    malformed("missing LC_SYMTAB command");
+
+  uint64_t symbolTableSize = uint64_t(nsyms) * sizeof(structs::nlist_be);
+  if (symoff < commandsEnd || symoff > bufferSize ||
+      symbolTableSize > bufferSize - symoff)
+    malformed("symbol table extends past end of file");
+  if (strsize == 0 || stroff < commandsEnd || stroff > bufferSize ||
+      strsize > bufferSize - stroff)
+    malformed("string table extends past end of file");
+
+  const auto *nlistEntries =
+      reinterpret_cast<const structs::nlist_be *>(buf + symoff);
+  const char *stringTable = reinterpret_cast<const char *>(buf + stroff);
+  if (stringTable[0] != '\0')
+    malformed("string table does not begin with a null byte");
+
+  for (uint32_t i = 0; i < nsyms; ++i) {
+    const structs::nlist_be &sym = nlistEntries[i];
+    uint32_t stringIndex = sym.n_strx;
+    if (stringIndex >= strsize)
+      malformed("symbol name offset is outside the string table");
+    const char *nameStart = stringTable + stringIndex;
+    const char *nameEnd = static_cast<const char *>(
+        std::memchr(nameStart, '\0', strsize - stringIndex));
+    if (!nameEnd)
+      malformed("symbol name is not terminated in the string table");
+
+    if (sym.n_type & N_STAB)
+      continue;
+    uint8_t type = sym.n_type & N_TYPE;
+    if (type == N_SECT) {
+      if (sym.n_sect == 0 || sym.n_sect > sectionCount)
+        malformed("section symbol index is outside the section table");
+      const auto &[sectionAddr, sectionSize] = sectionRanges[sym.n_sect - 1];
+      uint64_t sectionEnd = uint64_t(sectionAddr) + sectionSize;
+      if (sym.n_value < sectionAddr || sym.n_value > sectionEnd)
+        malformed("section symbol address is outside its section");
+    }
+    if (!(sym.n_type & N_EXT) || (sym.n_type & N_PEXT) ||
+        (type != N_SECT && type != N_ABS))
+      continue;
+
+    StringRef name(nameStart, nameEnd - nameStart);
+    if (name.empty())
+      malformed("public symbol has an empty name");
+    symbols.push_back(symtab->addDefined(
+        name, this, /*isec=*/nullptr, sym.n_value, /*size=*/0,
+        sym.n_desc & N_WEAK_DEF, /*isPrivateExtern=*/false,
+        sym.n_desc & REFERENCED_DYNAMICALLY, sym.n_desc & N_NO_DEAD_STRIP,
+        /*isWeakDefCanBeHidden=*/false));
+  }
+
+  llvm::sort(reservations,
+             [](const FixedVMReservation &a, const FixedVMReservation &b) {
+               return a.vmaddr < b.vmaddr;
+             });
+  std::vector<FixedVMReservation> mergedReservations;
+  for (const FixedVMReservation &reservation : reservations) {
+    if (mergedReservations.empty()) {
+      mergedReservations.push_back(reservation);
+      continue;
+    }
+
+    FixedVMReservation &previous = mergedReservations.back();
+    uint64_t previousEnd = uint64_t(previous.vmaddr) + previous.vmsize;
+    uint64_t reservationEnd = uint64_t(reservation.vmaddr) + reservation.vmsize;
+    if (reservation.vmaddr > previousEnd) {
+      mergedReservations.push_back(reservation);
+      continue;
+    }
+    uint64_t mergedEnd = std::max(previousEnd, reservationEnd);
+    uint64_t mergedSize = mergedEnd - previous.vmaddr;
+    if (mergedSize > UINT32_MAX)
+      malformed("merged segment VM range is too large");
+    previous.vmsize = static_cast<uint32_t>(mergedSize);
+  }
+
+  libraryInfo = {std::move(*installName), minorVersion, headerAddress,
+                 std::move(mergedReservations)};
+}
+
 template <class LP> void ObjFile::parse() {
   using Header = typename LP::mach_header;
   using SegmentCommand = typename LP::segment_command;

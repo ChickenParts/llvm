@@ -538,6 +538,12 @@ static InputFile *processFile(std::optional<MemoryBufferRef> buffer,
             loadDylib(mbref, nullptr, /*isBundleLoader=*/false, isExplicit))
       newFile = dylibFile;
     break;
+  case file_magic::macho_fixed_virtual_memory_shared_lib:
+    if (target->isNeXTStatic())
+      newFile = make<FVMLibFile>(mbref);
+    else
+      error(path + ": unhandled file type");
+    break;
   case file_magic::bitcode:
     newFile = make<BitcodeFile>(mbref, "", 0, isLazy);
     break;

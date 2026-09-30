@@ -854,28 +854,30 @@ void Writer::collectFixedVMLibraries() {
   if (!target->isNeXTStatic())
     return;
 
-  for (InputFile *file : inputFiles) {
-    auto *objFile = dyn_cast<ObjFile>(file);
-    if (!objFile)
-      continue;
-
-    for (const FixedVMLibraryInfo &inputInfo : objFile->fixedVMLibraries) {
-      FixedVMLibraryInfo info = inputInfo;
-      auto existing = llvm::find_if(fixedVMLibraries, [&](const auto &library) {
-        return library.name == info.name;
-      });
-      if (existing == fixedVMLibraries.end()) {
-        fixedVMLibraries.push_back(std::move(info));
-        continue;
-      }
-
-      if (existing->minorVersion != info.minorVersion ||
-          existing->headerAddress != info.headerAddress)
-        fatal("conflicting LC_LOADFVMLIB metadata for " + info.name);
-      existing->reservations.insert(existing->reservations.end(),
-                                    info.reservations.begin(),
-                                    info.reservations.end());
+  auto collect = [&](const FixedVMLibraryInfo &inputInfo) {
+    FixedVMLibraryInfo info = inputInfo;
+    auto existing = llvm::find_if(fixedVMLibraries, [&](const auto &library) {
+      return library.name == info.name;
+    });
+    if (existing == fixedVMLibraries.end()) {
+      fixedVMLibraries.push_back(std::move(info));
+      return;
     }
+
+    if (existing->minorVersion != info.minorVersion ||
+        existing->headerAddress != info.headerAddress)
+      fatal("conflicting LC_LOADFVMLIB metadata for " + info.name);
+    existing->reservations.insert(existing->reservations.end(),
+                                  info.reservations.begin(),
+                                  info.reservations.end());
+  };
+
+  for (InputFile *file : inputFiles) {
+    if (auto *fvmlibFile = dyn_cast<FVMLibFile>(file))
+      collect(fvmlibFile->libraryInfo);
+    else if (auto *objFile = dyn_cast<ObjFile>(file))
+      for (const FixedVMLibraryInfo &inputInfo : objFile->fixedVMLibraries)
+        collect(inputInfo);
   }
 
   for (FixedVMLibraryInfo &library : fixedVMLibraries) {
