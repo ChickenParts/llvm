@@ -20,7 +20,8 @@ using namespace clang;
 using namespace llvm::opt;
 
 /// getM68kTargetCPU - Get the (LLVM) name of the 68000 cpu we are targeting.
-std::string m68k::getM68kTargetCPU(const ArgList &Args) {
+std::string m68k::getM68kTargetCPU(const ArgList &Args,
+                                   const llvm::Triple &Triple) {
   if (Arg *A = Args.getLastArg(options::OPT_mcpu_EQ)) {
     // The canonical CPU name is captalize. However, we allow
     // starting with lower case or numbers only
@@ -58,10 +59,14 @@ std::string m68k::getM68kTargetCPU(const ArgList &Args) {
   if (Args.hasArg(options::OPT_m68060))
     return "M68060";
 
-  return "";
+  // The original NeXT compiler's TARGET_DEFAULT 0207 selects the 68040
+  // instruction set (or a 68030 with a 68882). Use the 68040 spelling as the
+  // default while keeping the explicit -m68030/-mcpu=68030 override above.
+  return Triple.isOSNextStep() ? "M68040" : "";
 }
 
-static void addFloatABIFeatures(const llvm::opt::ArgList &Args,
+static void addFloatABIFeatures(const llvm::Triple &Triple,
+                                const llvm::opt::ArgList &Args,
                                 std::vector<llvm::StringRef> &Features) {
   Arg *A = Args.getLastArg(options::OPT_msoft_float, options::OPT_mhard_float,
                            options::OPT_m68881);
@@ -72,7 +77,7 @@ static void addFloatABIFeatures(const llvm::opt::ArgList &Args,
     return;
   }
 
-  std::string CPU = m68k::getM68kTargetCPU(Args);
+  std::string CPU = m68k::getM68kTargetCPU(Args, Triple);
   // Only enable M68881 for CPU < 68020 if the related flags are present.
   if ((A && (CPU == "M68000" || CPU == "M68010")) ||
       // Otherwise, by default we assume newer CPUs have M68881/2.
@@ -89,7 +94,7 @@ static void addFloatABIFeatures(const llvm::opt::ArgList &Args,
 void m68k::getM68kTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                                  const ArgList &Args,
                                  std::vector<StringRef> &Features) {
-  addFloatABIFeatures(Args, Features);
+  addFloatABIFeatures(Triple, Args, Features);
 
   // Handle '-ffixed-<register>' flags
   if (Args.hasArg(options::OPT_ffixed_a0))

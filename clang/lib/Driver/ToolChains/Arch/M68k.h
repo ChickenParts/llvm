@@ -20,7 +20,8 @@ namespace driver {
 namespace tools {
 namespace m68k {
 
-std::string getM68kTargetCPU(const llvm::opt::ArgList &Args);
+std::string getM68kTargetCPU(const llvm::opt::ArgList &Args,
+                             const llvm::Triple &Triple);
 
 void getM68kTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                            const llvm::opt::ArgList &Args,

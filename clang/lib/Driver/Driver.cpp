@@ -39,6 +39,7 @@
 #include "ToolChains/MinGW.h"
 #include "ToolChains/MipsLinux.h"
 #include "ToolChains/NetBSD.h"
+#include "ToolChains/NextStep.h"
 #include "ToolChains/OHOS.h"
 #include "ToolChains/OpenBSD.h"
 #include "ToolChains/PPCFreeBSD.h"
@@ -6217,6 +6218,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
     case llvm::Triple::XROS:
     case llvm::Triple::DriverKit:
       TC = std::make_unique<toolchains::DarwinClang>(*this, Target, Args);
+      break;
+    case llvm::Triple::NextStep:
+      TC = std::make_unique<toolchains::NextStep>(*this, Target, Args);
       break;
     case llvm::Triple::DragonFly:
       TC = std::make_unique<toolchains::DragonFly>(*this, Target, Args);

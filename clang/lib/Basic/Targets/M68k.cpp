@@ -53,6 +53,16 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
   PtrDiffType = SignedInt;
   IntPtrType = SignedInt;
 
+  if (Triple.isOSNextStep()) {
+    // NeXT's shipped stddef.h defines size_t as unsigned long and ptrdiff_t
+    // as long. Both types are 32 bits on M68k, but preserving their spellings
+    // matters to the frontend and to source compatibility with the SDK.
+    SizeType = UnsignedLong;
+    PtrDiffType = SignedLong;
+    IntPtrType = SignedLong;
+    WCharType = UnsignedShort;
+  }
+
   // Sets IntAlign/LongAlign/PointerAlign and the data layout together.  The
   // driver may still call setABI() afterwards, which re-runs this.
   ABI = Triple.isOSNetBSD() ? "align-int" : "gnu";
@@ -123,6 +133,19 @@ void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__m68k__");
 
   DefineStd(Builder, "mc68000", Opts);
+
+  if (getTriple().isOSNextStep()) {
+    // The NeXT compiler's tm-next.h defines these independently of the
+    // language dialect. The underscored spellings are also widely used by
+    // modern NeXTSTEP sources.
+    Builder.defineMacro("__MACH__");
+    Builder.defineMacro("__NeXT__");
+    Builder.defineMacro("__unix__");
+    Builder.defineMacro("NeXT");
+    Builder.defineMacro("unix");
+    if (!Opts.GNUMode)
+      Builder.defineMacro("mc68000");
+  }
 
   if (isClassicMacTarget(getTriple())) {
     // Do not define __MACH__: classic Mac OS applications use CODE resources,

@@ -1,0 +1,161 @@
+//===---- NextStep.cpp - NeXTSTEP ToolChain Implementation ----*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#include "NextStep.h"
+#include "clang/Driver/CommonArgs.h"
+#include "clang/Driver/Compilation.h"
+#include "clang/Driver/Driver.h"
+#include "clang/Options/Options.h"
+#include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/Twine.h"
+#include "llvm/Support/Path.h"
+
+using namespace llvm::opt;
+using llvm::SmallString;
+
+namespace clang {
+namespace driver {
+
+static SmallString<128> getNextStepSysRoot(const ToolChain &TC,
+                                           const ArgList &Args) {
+  SmallString<128> SysRoot;
+  if (const Arg *A = Args.getLastArg(options::OPT__sysroot_EQ))
+    SysRoot = A->getValue();
+  else if (const Arg *A = Args.getLastArg(options::OPT_isysroot))
+    SysRoot = A->getValue();
+  else
+    SysRoot = TC.computeSysRoot();
+  return SysRoot;
+}
+
+namespace toolchains {
+
+NextStep::NextStep(const Driver &D, const llvm::Triple &Triple,
+                   const ArgList &Args)
+    : MachO(D, Triple, Args) {
+  if (Triple.getArch() != llvm::Triple::m68k)
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << "-arch" << Triple.getTriple();
+}
+
+Tool *NextStep::buildLinker() const {
+  return new tools::nextstep::Linker(*this);
+}
+
+void NextStep::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
+                                         ArgStringList &CC1Args) const {
+  const Driver &D = getDriver();
+  const bool NoStdInc = DriverArgs.hasArg(options::OPT_nostdinc);
+  const bool NoStdlibInc = DriverArgs.hasArg(options::OPT_nostdlibinc);
+  const bool NoBuiltinInc = DriverArgs.hasFlag(
+      options::OPT_nobuiltininc, options::OPT_ibuiltininc, /*Default=*/false);
+  const bool ForceBuiltinInc = DriverArgs.hasFlag(
+      options::OPT_ibuiltininc, options::OPT_nobuiltininc, /*Default=*/false);
+
+  if (!(NoStdInc && !ForceBuiltinInc) && !NoBuiltinInc) {
+    SmallString<128> BuiltinInclude(D.ResourceDir);
+    llvm::sys::path::append(BuiltinInclude, "include");
+    addSystemInclude(DriverArgs, CC1Args, BuiltinInclude);
+  }
+
+  if (NoStdInc || NoStdlibInc)
+    return;
+
+  SmallString<128> SysRoot = getNextStepSysRoot(*this, DriverArgs);
+  // A cross build must not fall back to the build host's system headers.
+  if (SysRoot.empty())
+    return;
+
+  llvm::sys::path::append(SysRoot, "usr", "include");
+  addExternCSystemInclude(DriverArgs, CC1Args, SysRoot);
+}
+
+} // namespace toolchains
+
+namespace tools {
+namespace nextstep {
+
+void Linker::ConstructJob(Compilation &C, const JobAction &JA,
+                          const InputInfo &Output, const InputInfoList &Inputs,
+                          const ArgList &Args,
+                          const char *LinkingOutput) const {
+  const ToolChain &TC = getToolChain();
+  const Driver &D = TC.getDriver();
+  const llvm::Triple &Triple = TC.getTriple();
+
+  if (const Arg *A =
+          Args.getLastArg(options::OPT_dynamic, options::OPT_dynamiclib,
+                          options::OPT_shared, options::OPT_bundle)) {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getSpelling() << Triple.getTriple();
+    return;
+  }
+
+  const bool NoStdLib = Args.hasArg(options::OPT_nostdlib);
+  const bool NoStartFiles = Args.hasArg(options::OPT_nostartfiles);
+  const bool NoDefaultLibs =
+      Args.hasArg(options::OPT_nodefaultlibs, options::OPT_nolibc);
+  const bool LinkStartFiles = !NoStdLib && !NoStartFiles;
+  const bool LinkSystemLibrary = !NoStdLib && !NoDefaultLibs;
+
+  SmallString<128> SysRoot = getNextStepSysRoot(TC, Args);
+  if ((LinkStartFiles || LinkSystemLibrary) && SysRoot.empty()) {
+    D.Diag(diag::err_drv_nextstep_sysroot_required);
+    return;
+  }
+
+  ArgStringList CmdArgs;
+  CmdArgs.push_back("-static");
+  CmdArgs.push_back("-arch");
+  CmdArgs.push_back("m68k");
+
+  if (!SysRoot.empty()) {
+    CmdArgs.push_back("-syslibroot");
+    CmdArgs.push_back(Args.MakeArgString(SysRoot));
+
+    SmallString<128> LibDir(SysRoot);
+    llvm::sys::path::append(LibDir, "usr", "lib");
+    CmdArgs.push_back(Args.MakeArgString(llvm::Twine("-L") + LibDir));
+  }
+
+  if (Output.isFilename()) {
+    CmdArgs.push_back("-o");
+    CmdArgs.push_back(Output.getFilename());
+  }
+
+  if (LinkStartFiles) {
+    SmallString<128> Startup(SysRoot);
+    llvm::sys::path::append(Startup, "usr", "lib", "crt0.o");
+    CmdArgs.push_back(Args.MakeArgString(Startup));
+    // NeXT's startup object exports `start`; that entry point establishes the
+    // process environment before calling main. A user-supplied -e or linker
+    // option follows this default and can intentionally override it.
+    CmdArgs.push_back("-e");
+    CmdArgs.push_back("start");
+  }
+
+  Args.AddAllArgs(CmdArgs, options::OPT_L);
+  Args.addAllArgs(CmdArgs, {options::OPT_d_Flag, options::OPT_s, options::OPT_t,
+                            options::OPT_u_Group, options::OPT_Wl_COMMA,
+                            options::OPT_Xlinker});
+  AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
+
+  if (LinkSystemLibrary)
+    CmdArgs.push_back("-lsys_s");
+
+  const char *Exec = Args.MakeArgString(TC.GetLinkerPath());
+  C.addCommand(std::make_unique<Command>(JA, *this,
+                                         ResponseFileSupport::AtFileUTF8(),
+                                         Exec, CmdArgs, Inputs, Output));
+}
+
+} // namespace nextstep
+} // namespace tools
+
+} // namespace driver
+} // namespace clang
