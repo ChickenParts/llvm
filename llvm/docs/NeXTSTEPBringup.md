@@ -240,3 +240,61 @@ both the marker and exit status. The receipt records LLVM/QEMU revisions,
 binary and input hashes, Ninja rules, and the external repair-patch hash.
 This milestone does not establish complete NeXT SDK ABI, dynamic linking,
 Objective-C, graphical Workspace, or OPENSTEP acceptance.
+
+## SDK C and fixed-VM runtime gate
+
+Use `m68k-next-nextstep` for the NeXT C ABI and SDK driver. The compiler
+defaults to M68040, returns C pointers in D0, and uses four-byte stack
+alignment while retaining two-byte scalar alignment. An explicit SDK sysroot
+supplies `usr/include`, `usr/lib/crt0.o` and `usr/lib/libsys_s.a`; linking
+without a sysroot fails instead of selecting host development files.
+
+The available media contain NeXTSTEP runtimes and OPENSTEP 4.2 Developer
+packages. The latter use a different shared-library format and must not be
+described as a matching NeXTSTEP 3.1 SDK. Local acceptance may explicitly use
+archived libc development components and an original fixed-VM runtime;
+record their separate provenance. No SDK payload belongs in this repository.
+
+Generate the maintained C smoke build with:
+
+```sh
+ruby llvm/utils/nextstep/build-sdk.rb \
+  --sysroot /path/to/original-development-components \
+  --toolchain /mnt/build/llvm/metachicken-llvm \
+  --work-dir /mnt/build/llvm/nextstep-bringup/sdk
+```
+
+`--runtime-file /path/to/libsys_s.B.shlib` selects an explicit original
+`MH_FVMLIB` input instead of the SDK host archive. The `nextstep-sdk` Ninja
+target compiles, links and checks the executable. Its input hash manifest
+records all SDK headers, `crt0.o`, the selected runtime, the smoke source, and
+the Clang and LLD binaries. Ninja refreshes the manifest whenever the target
+runs; compiler and linker outputs still rebuild from their specific inputs.
+The manifest does not assert guest execution. The guest acceptance marker is
+`LLVM-NEXTSTEP-SDK-PASS argc=N` with positive `N`, followed by exit status
+zero; record it with `guest.rb record --marker SDK`.
+
+The current `nextstep-sdk` build compiles, links and passes format checking
+with the archived headers and `usr/lib/crt0.o`, plus an explicit original
+`libsys_s.B.shlib`. In the disposable original guest the program traps with
+`Floating exception` (status 136) before `main`; no SDK pass marker was seen.
+The direct FVMLIB input does not reproduce the historical `libsys_s.a`
+host-archive initialization path, and the matching archive remains unavailable
+(the `/mnt/e/library` audit found only OPENSTEP 4.2 Intel User/Developer
+packages). Provenance also has an unresolved startup mismatch: the sysroot
+receipt identifies `libc/next-csu/crt0.o`, while the archived source is
+`libc/next/csu/crt0.s`; the source calls `__init_shlibs` before the Mach/cthread
+callbacks, but the selected `next-csu` object calls those callbacks first.
+The `next/csu` object has the source's ordering. Its extra underscores are
+explained by the original `indr` installation step: the host archive supplies
+indirect symbols for the renamed library exports. Direct runtime symbols
+alone do not supply that contract. The observed trap is division by a zero
+page size after Mach initialization was skipped; a matching startup and host
+archive initialization/indirection path still needs validation. SDK execution
+acceptance remains open.
+
+`check-static.rb` rejects fixed-VM library commands by default.
+`--allow-fvmlib` validates and reports them separately; the guest launcher
+accepts the same explicit option. This gate consumes historical shared
+libraries. It does not establish library creation, modern dyld, OPENSTEP
+4.2, Objective-C, C++ or GUI support.

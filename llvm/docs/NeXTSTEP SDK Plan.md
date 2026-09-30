@@ -24,16 +24,17 @@ loader acceptance test. No proprietary SDK files are committed to LLVM.
 
 ## Tasks and acceptance
 
-- [ ] Locate and identify SDK headers, startup object, library inputs and
+- [x] Locate and identify SDK headers, startup object, library inputs and
   guest version; record hashes and dependencies under the bring-up artifacts.
-- [ ] Add an explicit NeXT target identity and reproduce pointer-return,
+- [x] Add an explicit NeXT target identity and reproduce pointer-return,
   stack-alignment and driver-routing gaps with regression tests.
-- [ ] Implement the required target-specific ABI and driver/sysroot behavior;
+- [x] Implement the required target-specific ABI and driver/sysroot behavior;
   test generic M68k ELF and Mach-O targets alongside the NeXT target.
 - [ ] Probe the original SDK link. Implement only the evidenced native input
   and loader requirements, with synthetic independently authored fixtures.
-- [ ] Add maintained Ruby/Ninja SDK acceptance rules using an explicit local
-  sysroot, without copying or rebuilding a substitute runtime.
+- [x] Add maintained Ruby/Ninja SDK compile/link/format rules using an explicit
+  local sysroot, without copying or rebuilding a substitute runtime. This gate
+  passes; guest execution remains open below.
 - [ ] Run the SDK executable in a disposable guest overlay. Record tool/input
   hashes, commands, marker and exit status; distinguish blockers from passes.
 - [ ] Review, commit and push each tranche. Rebase tested work onto

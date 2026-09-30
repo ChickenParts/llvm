@@ -17,13 +17,16 @@ RUNS_DIR = File.join(BRINGUP_DIR, 'guest-runs')
 NEXT_ROOT = '/home/blanham/projects/NeXT'
 QEMU_SOURCE = File.join(NEXT_ROOT, 'qemu')
 LLVM_SOURCE = File.expand_path('../../..', __dir__)
-DEFAULT_TOOLCHAIN = '/mnt/build/llvm/builds/ia16-builtins'
+DEFAULT_TOOLCHAIN = '/mnt/build/llvm/metachicken-llvm'
 FIRMWARE = File.join(NEXT_ROOT, 'assets/firmware/Rev_2.5_v66.BIN')
 BASE_DISK = File.join(NEXT_ROOT, 'assets/disks/next-old.img')
 QEMU_REVISION = 'a69770301194d3ec4a0c08d3c253153d5f0c460a'
 FIRMWARE_SHA256 = '1b753890b67095b73e104c939ddf62eca9e7d0aedde5108e3893b0ed9d8000a4'
 BASE_DISK_SHA256 = '1828eac6839743346d9874c7902f4d6c98993d4717ae29381dc9bc4db4349cf1'
-SMOKE_MARKER = 'LLVM-NEXTSTEP-STATIC-PASS'
+SMOKE_MARKERS = {
+  'STATIC' => /\ALLVM-NEXTSTEP-STATIC-PASS\z/,
+  'SDK' => /\ALLVM-NEXTSTEP-SDK-PASS argc=[1-9][0-9]*\z/
+}.freeze
 
 def fail(message)
   warn "guest.rb: #{message}"
@@ -155,7 +158,9 @@ def run_launch(arguments)
     parser.on('--qemu-img PATH', 'qemu-img executable (default: qemu-img from PATH)') { |v| values[:qemu_img] = v }
     parser.on('--libslirp-lib DIR', 'Directory containing staged libslirp.so* (optional)') { |v| values[:libslirp_lib] = v }
     parser.on('--toolchain DIR', "LLVM toolchain directory (default: #{DEFAULT_TOOLCHAIN})") { |v| values[:toolchain] = v }
-    parser.on('--program PATH', 'Static Mach-O smoke executable to hash and inspect') { |v| values[:program] = v }
+    parser.on('--program PATH', 'NeXT Mach-O smoke executable to hash and inspect') { |v| values[:program] = v }
+    parser.on('--allow-fvmlib', 'Permit historical fixed-VM shared library load commands') { values[:allow_fvmlib] = true }
+    parser.on('--display BACKEND', %w[gtk none], 'Display backend: gtk or none (default: gtk)') { |v| values[:display] = v }
     parser.on('--run-dir DIR', 'New run directory under nextstep-bringup') { |v| values[:run_dir] = v }
   end
 
@@ -194,8 +199,9 @@ def run_launch(arguments)
     fail("program not found: #{options[:program]}") unless File.file?(options[:program])
     program = File.realpath(options[:program])
     checker = File.join(__dir__, 'check-static.rb')
-    checker_status = system(RbConfig.ruby, checker, program)
-    fail('static format check failed; QEMU was not started') unless checker_status
+    checker_args = options[:allow_fvmlib] ? ['--allow-fvmlib', program] : [program]
+    checker_status = system(RbConfig.ruby, checker, *checker_args)
+    fail('NeXT executable format check failed; QEMU was not started') unless checker_status
 
     toolchain = File.expand_path(options[:toolchain] || DEFAULT_TOOLCHAIN)
     compiler_binaries = %w[clang llvm-mc ld64.lld].to_h do |name|
@@ -260,7 +266,7 @@ def run_launch(arguments)
     '-bios', FIRMWARE,
     '-qmp', "unix:#{socket},server=on,wait=off",
     '-m', '64',
-    '-display', 'gtk',
+    '-display', options[:display] || 'gtk',
     '-drive', "file=#{overlay},if=scsi,unit=0,format=qcow2",
     '-icount', 'ns-per-insn=155,align=off,sleep=on',
     '-rtc', 'clock=vm',
@@ -373,15 +379,18 @@ def run_key(arguments)
 end
 
 def run_record(arguments)
-  options = parse_options(arguments, 'usage: guest.rb record --run-dir DIR --output TEXT --exit-status N [--screenshot NAME]') do |parser, values|
+  options = parse_options(arguments, 'usage: guest.rb record --run-dir DIR --output TEXT --exit-status N [--marker STATIC|SDK] [--screenshot NAME]') do |parser, values|
     parser.on('--run-dir DIR', 'Run directory to update') { |v| values[:run_dir] = v }
     parser.on('--output TEXT', 'Guest output observed manually (max 512 bytes)') { |v| values[:output] = v }
     parser.on('--exit-status N', Integer, 'Guest program status observed manually') { |v| values[:exit_status] = v }
+    parser.on('--marker KIND', 'Expected marker: STATIC or SDK (default: STATIC)') { |v| values[:marker] = v }
     parser.on('--screenshot NAME', 'Previously captured screenshot file name') { |v| values[:screenshot] = v }
   end
   fail('--run-dir, --output and --exit-status are required') unless options.key?(:run_dir) && options.key?(:output) && options.key?(:exit_status)
   fail('guest output is too long') if options[:output].bytesize > 512
   fail('guest exit status must be between 0 and 255') unless (0..255).cover?(options[:exit_status])
+  marker_kind = options[:marker] || 'STATIC'
+  fail('--marker must be STATIC or SDK') unless SMOKE_MARKERS.key?(marker_kind)
   run_dir, manifest = read_manifest(options[:run_dir])
   screenshot = options[:screenshot]
   screenshot_hash = nil
@@ -392,12 +401,15 @@ def run_record(arguments)
     fail("screenshot not found: #{screenshot}") unless File.file?(screenshot_path)
     screenshot_hash = sha256(screenshot_path)
   end
-  marker_seen = options[:output].lines.any? { |line| line.chomp == SMOKE_MARKER }
+  marker_seen = options[:output].lines.any? do |line|
+    SMOKE_MARKERS.fetch(marker_kind).match?(line.chomp)
+  end
   manifest[:guest_observation] = {
     recorded: true,
     recorded_utc: Time.now.utc.iso8601,
     output: options[:output],
     exit_status: options[:exit_status],
+    expected_marker: marker_kind,
     marker_seen: marker_seen,
     acceptance_passed: marker_seen && options[:exit_status].zero?,
     screenshot: screenshot,
@@ -413,11 +425,13 @@ def usage
 
     Commands:
       guest.rb launch --qemu PATH [--libslirp-lib DIR] [--program PATH]
-                       [--toolchain DIR] [--qemu-img PATH] [--run-dir DIR]
+                       [--toolchain DIR] [--qemu-img PATH] [--allow-fvmlib]
+                       [--display gtk|none] [--run-dir DIR]
       guest.rb status --run-dir DIR
       guest.rb screenshot --run-dir DIR [--name screen.ppm]
       guest.rb key --run-dir DIR --keys KEY[,KEY...]
-      guest.rb record --run-dir DIR --output TEXT --exit-status N [--screenshot NAME]
+      guest.rb record --run-dir DIR --output TEXT --exit-status N
+                      [--marker STATIC|SDK] [--screenshot NAME]
 
     All new run artifacts live under #{BRINGUP_DIR}. The launch command never
     injects a guest program, types credentials, sets a deadline, or stops a guest.

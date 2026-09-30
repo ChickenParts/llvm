@@ -23,6 +23,7 @@ library:
 ruby llvm/utils/nextstep/guest.rb launch \
   --qemu /path/to/qemu-system-m68k \
   --libslirp-lib /mnt/build/llvm/nextstep-bringup/libslirp-stage/usr/local/lib64 \
+  --toolchain /mnt/build/llvm/builds/ia16-builtins \
   --program /mnt/build/llvm/nextstep-bringup/static/smoke
 ```
 
@@ -35,7 +36,13 @@ format checker must accept it before QEMU starts. The launcher records the
 program hash, hashes the adjacent generated `build.ninja` to pin its commands,
 and hashes `clang`, `llvm-mc`, and `ld64.lld` from the toolchain. Pass
 `--toolchain DIR` when the executable was built with a different toolchain than
-the default `/mnt/build/llvm/builds/ia16-builtins`.
+the default `/mnt/build/llvm/metachicken-llvm`. The static smoke command above
+uses the feature build, so it passes that build explicitly.
+
+The display defaults to `gtk`; use `--display none` for a headless QEMU run.
+`--allow-fvmlib` opts the format checker into historical fixed-VM library load
+commands. SDK host-stub archives and explicit fixed-VM runtimes can both emit
+these commands, so pass it when launching either form of the SDK smoke.
 
 The launcher verifies the NeXT QEMU source revision
 `a69770301194d3ec4a0c08d3c253153d5f0c460a`, the firmware SHA-256
@@ -83,13 +90,49 @@ status, record that observation explicitly:
 ```sh
 ruby llvm/utils/nextstep/guest.rb record --run-dir RUN_DIR \
   --output 'LLVM-NEXTSTEP-STATIC-PASS' --exit-status 0 \
-  --screenshot screen.ppm
+  --marker STATIC --screenshot screen.ppm
 ```
 
 This updates `evidence.json`; it does not infer a guest result from QEMU's
 process status. The acceptance marker and guest exit status must both come
 from the operator's observation. Close the QEMU window manually when done;
 the run's overlay and evidence remain available for review.
+
+## SDK C smoke
+
+Build against an original SDK sysroot with `build-sdk.rb`. The canonical
+toolchain is `/mnt/build/llvm/metachicken-llvm`; pass another directory when
+the smoke was built with a separate feature toolchain:
+
+```sh
+ruby llvm/utils/nextstep/build-sdk.rb \
+  --sysroot /path/to/original-development-components \
+  --toolchain /mnt/build/llvm/metachicken-llvm \
+  --work-dir /mnt/build/llvm/nextstep-bringup/sdk
+```
+
+When using an original `MH_FVMLIB` runtime, select it with
+`--runtime-file /path/to/libsys_s.B.shlib`; the SDK linker driver then uses
+`-nodefaultlibs` and retains the SDK startup object. Launch the resulting
+program with the fixed-VM option:
+
+```sh
+ruby llvm/utils/nextstep/guest.rb launch \
+  --qemu /path/to/qemu-system-m68k \
+  --program /mnt/build/llvm/nextstep-bringup/sdk/smoke-sdk \
+  --allow-fvmlib --display gtk
+```
+
+Record its marker and positive argc explicitly:
+
+```sh
+ruby llvm/utils/nextstep/guest.rb record --run-dir RUN_DIR \
+  --output 'LLVM-NEXTSTEP-SDK-PASS argc=1' --exit-status 0 --marker SDK
+```
+
+`--marker SDK` accepts only a complete `LLVM-NEXTSTEP-SDK-PASS argc=N` line
+with a positive integer argument count. `--marker STATIC` remains the default
+and accepts the static marker as an exact line.
 
 ## Accepted repair profile and transfer
 
