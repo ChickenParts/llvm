@@ -1,0 +1,46 @@
+# Test the original NeXT ranlib form: a fixed-width, space-containing
+# __.SYMDEF SORTED name, with big-endian and little-endian ranlib entries.
+# RUN: llvm-mc -triple=x86_64-unknown-linux-gnu -filetype=obj %s -o %t.o
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb %t-be.a %t.o be
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb %t-le.a %t.o le
+# RUN: llvm-ar t %t-be.a | FileCheck %s --check-prefix=MEMBER
+# RUN: llvm-nm --print-armap %t-be.a | FileCheck %s --check-prefix=MAP
+# RUN: llvm-ar t %t-le.a | FileCheck %s --check-prefix=MEMBER
+# RUN: llvm-nm --print-armap %t-le.a | FileCheck %s --check-prefix=MAP
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb \
+# RUN:   %t-empty-be.a %t.o be empty-symbol-table
+# RUN: llvm-nm --print-armap %t-empty-be.a | FileCheck %s --check-prefix=EMPTY-TABLE
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb \
+# RUN:   %t-empty-le.a %t.o le empty-symbol-table
+# RUN: llvm-nm --print-armap %t-empty-le.a | FileCheck %s --check-prefix=EMPTY-TABLE
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb \
+# RUN:   %t-bad-string-offset.a %t.o be bad-string-offset
+# RUN: not llvm-ar t %t-bad-string-offset.a 2>&1 | FileCheck %s --check-prefix=BAD-INDEX
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb \
+# RUN:   %t-unterminated-string.a %t.o be unterminated-string
+# RUN: not llvm-ar t %t-unterminated-string.a 2>&1 | FileCheck %s --check-prefix=BAD-INDEX
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb \
+# RUN:   %t-bad-member-offset.a %t.o be bad-member-offset
+# RUN: not llvm-ar t %t-bad-member-offset.a 2>&1 | FileCheck %s --check-prefix=BAD-INDEX
+# RUN: ruby %S/Inputs/make-nextstep-sorted-archive.rb \
+# RUN:   %t-short-member-header.a %t.o be short-member-header-offset
+# RUN: not llvm-ar t %t-short-member-header.a 2>&1 | FileCheck %s --check-prefix=BAD-INDEX
+
+# MEMBER-NOT: SYMDEF
+# MEMBER: foo.o
+# MEMBER-NOT: SYMDEF
+
+# MAP: Archive map
+# MAP-NEXT: _foo in foo.o
+# MAP: {{.*}}foo.o:
+# MAP: {{0*}} T _foo
+
+# EMPTY-TABLE-NOT: Archive map
+# EMPTY-TABLE: foo.o:
+# EMPTY-TABLE: {{0*}} T _foo
+
+# BAD-INDEX: truncated or malformed archive (invalid BSD archive symbol table)
+
+.globl _foo
+_foo:
+  retq

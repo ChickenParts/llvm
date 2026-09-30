@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 
@@ -45,6 +46,85 @@ static Error malformedError(Twine Msg) {
   std::string StringMsg = "truncated or malformed archive (" + Msg.str() + ")";
   return make_error<GenericBinaryError>(std::move(StringMsg),
                                         object_error::parse_failed);
+}
+
+static bool hasValidBsdArchiveIndexBounds(StringRef SymbolTable,
+                                          bool IsBigEndian) {
+  constexpr uint64_t RanlibEntrySize = 2 * sizeof(uint32_t);
+  constexpr uint64_t HeaderSize = 2 * sizeof(uint32_t);
+  if (SymbolTable.size() < HeaderSize)
+    return false;
+
+  const char *Buf = SymbolTable.data();
+  auto Read32 = [IsBigEndian](const char *P) {
+    return IsBigEndian ? read32be(P) : read32le(P);
+  };
+
+  uint32_t RanlibBytes = Read32(Buf);
+  if (RanlibBytes % RanlibEntrySize != 0)
+    return false;
+
+  uint64_t StringSizeOffset = sizeof(uint32_t) + uint64_t(RanlibBytes);
+  if (StringSizeOffset > SymbolTable.size() - sizeof(uint32_t))
+    return false;
+
+  uint32_t StringTableBytes = Read32(Buf + StringSizeOffset);
+  return StringTableBytes <=
+         SymbolTable.size() - StringSizeOffset - sizeof(uint32_t);
+}
+
+static bool isValidBsdArchiveIndex(StringRef SymbolTable, StringRef ArchiveData,
+                                   bool IsBigEndian) {
+  // Validate all references once at construction, rather than rescanning the
+  // table for every symbol lookup.
+  if (!hasValidBsdArchiveIndexBounds(SymbolTable, IsBigEndian))
+    return false;
+
+  const char *Buf = SymbolTable.data();
+  auto Read32 = [IsBigEndian](const char *P) {
+    return IsBigEndian ? read32be(P) : read32le(P);
+  };
+
+  uint32_t RanlibBytes = Read32(Buf);
+  uint64_t StringSizeOffset = sizeof(uint32_t) + uint64_t(RanlibBytes);
+  uint32_t StringTableBytes = Read32(Buf + StringSizeOffset);
+  StringRef StringTable =
+      SymbolTable.substr(StringSizeOffset + sizeof(uint32_t), StringTableBytes);
+  std::size_t LastNullOffset =
+      RanlibBytes == 0 ? StringRef::npos : StringTable.rfind('\0');
+  if (RanlibBytes != 0 && LastNullOffset == StringRef::npos)
+    return false;
+
+  for (uint64_t Offset = sizeof(uint32_t); Offset < StringSizeOffset;
+       Offset += 2 * sizeof(uint32_t)) {
+    uint32_t StringOffset = Read32(Buf + Offset);
+    uint32_t MemberOffset = Read32(Buf + Offset + sizeof(uint32_t));
+    if (StringOffset >= StringTable.size() || StringOffset > LastNullOffset)
+      return false;
+
+    if (MemberOffset < sizeof(ArchiveMagic) - 1 ||
+        MemberOffset > ArchiveData.size() ||
+        ArchiveData.size() - MemberOffset < sizeof(UnixArMemHdrType))
+      return false;
+  }
+
+  return true;
+}
+
+static std::optional<bool> getBsdArchiveIndexEndian(StringRef SymbolTable) {
+  // BSD ranlib tables use the host's byte order. Prefer little-endian when the
+  // contents are valid either way to preserve the existing interpretation.
+  if (hasValidBsdArchiveIndexBounds(SymbolTable, /*IsBigEndian=*/false))
+    return false;
+  if (hasValidBsdArchiveIndexBounds(SymbolTable, /*IsBigEndian=*/true))
+    return true;
+  return std::nullopt;
+}
+
+static uint32_t readBsd32(StringRef SymbolTable, const char *Buf) {
+  // Archive::Archive validates the table once before exposing it.
+  return getBsdArchiveIndexEndian(SymbolTable).value_or(false) ? read32be(Buf)
+                                                               : read32le(Buf);
 }
 
 static Error
@@ -905,11 +985,33 @@ Archive::Archive(MemoryBufferRef Source, Error &Err)
   //  seem to create the third member if there's no member whose filename
   //  exceeds 15 characters. So the third member is optional.
 
-  if (Name == "__.SYMDEF" || Name == "__.SYMDEF_64") {
-    if (Name == "__.SYMDEF")
-      Format = K_BSD;
-    else // Name == "__.SYMDEF_64"
-      Format = K_DARWIN64;
+  StringRef UnpaddedName = Name.rtrim(" ");
+  if (UnpaddedName == "__.SYMDEF" || UnpaddedName == "__.SYMDEF SORTED") {
+    Format = K_BSD;
+    // NeXT's ar(1) stores "__.SYMDEF SORTED" in the fixed-width name field,
+    // including the embedded space. The index uses the host's byte order.
+    Expected<StringRef> BufOrErr = C->getBuffer();
+    if (!BufOrErr) {
+      Err = BufOrErr.takeError();
+      return;
+    }
+    SymbolTable = BufOrErr.get();
+    std::optional<bool> IsBigEndian = getBsdArchiveIndexEndian(SymbolTable);
+    if (!IsBigEndian ||
+        !isValidBsdArchiveIndex(SymbolTable, Buffer, *IsBigEndian)) {
+      Err = malformedError("invalid BSD archive symbol table");
+      return;
+    }
+    if (Increment())
+      return;
+    setFirstRegular(*C);
+
+    Err = Error::success();
+    return;
+  }
+
+  if (Name == "__.SYMDEF_64") {
+    Format = K_DARWIN64;
     // We know that the symbol table is not an external file, but we still must
     // check any Expected<> return value.
     Expected<StringRef> BufOrErr = C->getBuffer();
@@ -944,6 +1046,12 @@ Archive::Archive(MemoryBufferRef Source, Error &Err)
         return;
       }
       SymbolTable = BufOrErr.get();
+      std::optional<bool> IsBigEndian = getBsdArchiveIndexEndian(SymbolTable);
+      if (!IsBigEndian ||
+          !isValidBsdArchiveIndex(SymbolTable, Buffer, *IsBigEndian)) {
+        Err = malformedError("invalid BSD archive symbol table");
+        return;
+      }
       if (Increment())
         return;
     } else if (Name == "__.SYMDEF_64 SORTED" || Name == "__.SYMDEF_64") {
@@ -1178,7 +1286,7 @@ Expected<Archive::Child> Archive::Symbol::getMember() const {
     // being a string table offset and the second being the offset into
     // the archive of the member that defines the symbol.  Which is what
     // is needed here.
-    Offset = read32le(Offsets + SymbolIndex * 8 + 4);
+    Offset = readBsd32(Parent->getSymbolTable(), Offsets + SymbolIndex * 8 + 4);
   } else if (Parent->kind() == K_DARWIN64) {
     // The SymbolIndex is an index into the ranlib_64 structs that start at
     // Offsets (the first uint64_t is the number of bytes of the ranlib_64
@@ -1252,7 +1360,7 @@ Archive::Symbol Archive::Symbol::getNext() const {
     // the string table followed by the string table.
     const char *Buf = Parent->getSymbolTable().begin();
     uint32_t RanlibCount = 0;
-    RanlibCount = read32le(Buf) / 8;
+    RanlibCount = readBsd32(Parent->getSymbolTable(), Buf) / 8;
     // If t.SymbolIndex + 1 will be past the count of symbols (the RanlibCount)
     // don't change the t.StringIndex as we don't want to reference a ranlib
     // past RanlibCount.
@@ -1260,8 +1368,10 @@ Archive::Symbol Archive::Symbol::getNext() const {
       const char *Ranlibs = Buf + 4;
       uint32_t CurRanStrx = 0;
       uint32_t NextRanStrx = 0;
-      CurRanStrx = read32le(Ranlibs + t.SymbolIndex * 8);
-      NextRanStrx = read32le(Ranlibs + (t.SymbolIndex + 1) * 8);
+      CurRanStrx =
+          readBsd32(Parent->getSymbolTable(), Ranlibs + t.SymbolIndex * 8);
+      NextRanStrx = readBsd32(Parent->getSymbolTable(),
+                              Ranlibs + (t.SymbolIndex + 1) * 8);
       t.StringIndex -= CurRanStrx;
       t.StringIndex += NextRanStrx;
     }
@@ -1296,10 +1406,12 @@ Archive::symbol_iterator Archive::symbol_begin() const {
     // define the symbol. After that the next uint32_t is the byte count of
     // the string table followed by the string table.
     uint32_t ranlib_count = 0;
-    ranlib_count = read32le(buf) / 8;
+    ranlib_count = readBsd32(getSymbolTable(), buf) / 8;
+    if (ranlib_count == 0)
+      return symbol_end();
     const char *ranlibs = buf + 4;
     uint32_t ran_strx = 0;
-    ran_strx = read32le(ranlibs);
+    ran_strx = readBsd32(getSymbolTable(), ranlibs);
     buf += sizeof(uint32_t) + (ranlib_count * (2 * (sizeof(uint32_t))));
     // Skip the byte count of the string table.
     buf += sizeof(uint32_t);
@@ -1401,7 +1513,7 @@ uint32_t Archive::getNumberOfSymbols() const {
   if (kind() == K_GNU64 || kind() == K_AIXBIG)
     return read64be(buf);
   if (kind() == K_BSD)
-    return read32le(buf) / 8;
+    return readBsd32(getSymbolTable(), buf) / 8;
   if (kind() == K_DARWIN64)
     return read64le(buf) / 16;
   if (kind() == K_ZOS)
