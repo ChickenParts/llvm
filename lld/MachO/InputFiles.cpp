@@ -74,6 +74,7 @@
 #include <optional>
 #include <type_traits>
 #include <algorithm>
+#include <cstring>
 
 using namespace llvm;
 using namespace llvm::MachO;
@@ -373,6 +374,12 @@ void ObjFile::parseSections(ArrayRef<SectionHeader> sectionHeaders) {
         StringRef(sec.sectname, strnlen(sec.sectname, sizeof(sec.sectname)));
     StringRef segname =
         StringRef(sec.segname, strnlen(sec.segname, sizeof(sec.segname)));
+    // NeXTSTEP parsing gathers section headers from all regular segments in a
+    // temporary vector. Keep the names alive after that vector is destroyed.
+    if (target->isNeXTStatic()) {
+      name = saver().save(name);
+      segname = saver().save(segname);
+    }
     if (target->isNeXTStatic() &&
         (name == section_names::compactUnwind ||
          name == section_names::ehFrame || name == section_names::unwindInfo))
@@ -1087,6 +1094,119 @@ ObjFile::ObjFile(MemoryBufferRef mb, uint32_t modTime, StringRef archiveName,
   }
 }
 
+static void parseNeXTFixedVMLibraries(ObjFile &file) {
+  const uint8_t *buf =
+      reinterpret_cast<const uint8_t *>(file.mb.getBufferStart());
+  const size_t bufferSize = file.mb.getBufferSize();
+  const size_t headerSize = target->headerSize;
+  auto malformed = [&](const Twine &reason) {
+    fatal(toString(&file) + ": malformed M68k NeXTSTEP load commands: " +
+          reason);
+  };
+
+  if (bufferSize < headerSize)
+    malformed("truncated Mach-O header");
+
+  uint32_t ncmds = target->read32(buf + offsetof(MachO::mach_header, ncmds));
+  uint32_t sizeofcmds =
+      target->read32(buf + offsetof(MachO::mach_header, sizeofcmds));
+  if (sizeofcmds > bufferSize - headerSize)
+    malformed("load-command table extends past end of file");
+
+  const size_t commandsBegin = headerSize;
+  const size_t commandsEnd = commandsBegin + sizeofcmds;
+  size_t offset = commandsBegin;
+  std::vector<FixedVMReservation> reservations;
+  std::vector<FixedVMLibraryInfo> libraries;
+
+  for (uint32_t i = 0; i < ncmds; ++i) {
+    if (offset > commandsEnd ||
+        commandsEnd - offset < sizeof(MachO::load_command))
+      malformed("truncated load command header");
+
+    uint32_t cmd = target->read32(buf + offset);
+    uint32_t cmdsize = target->read32(buf + offset + sizeof(uint32_t));
+    if (cmdsize < sizeof(MachO::load_command) || cmdsize % sizeof(uint32_t))
+      malformed("invalid load-command size");
+    if (cmdsize > commandsEnd - offset)
+      malformed("load command extends past declared command table");
+
+    const uint8_t *command = buf + offset;
+    if (cmd == LC_SEGMENT) {
+      if (cmdsize < sizeof(structs::segment_command_be))
+        malformed("truncated LC_SEGMENT command");
+
+      const auto *segment =
+          reinterpret_cast<const structs::segment_command_be *>(command);
+      uint32_t nsects = segment->nsects;
+      const size_t sectionBytes =
+          static_cast<size_t>(nsects) * sizeof(structs::section_be);
+      if (sectionBytes > cmdsize - sizeof(*segment))
+        malformed("LC_SEGMENT section table is truncated");
+
+      if (segment->flags & SG_FVMLIB) {
+        if (segment->flags != SG_FVMLIB)
+          malformed("SG_FVMLIB segment has unsupported flag bits");
+        if (nsects != 0 || segment->fileoff != 0 || segment->filesize != 0)
+          malformed("SG_FVMLIB reservation contains file-backed data");
+        if (segment->vmsize == 0)
+          malformed("SG_FVMLIB reservation has zero size");
+        if (segment->vmaddr % target->getPageSize() != 0 ||
+            segment->vmsize % target->getPageSize() != 0)
+          malformed("SG_FVMLIB reservation is not page aligned");
+        uint64_t end = uint64_t(segment->vmaddr) + uint64_t(segment->vmsize);
+        if (end > (uint64_t(1) << 32))
+          malformed("SG_FVMLIB reservation overflows the 32-bit VM space");
+        constexpr uint32_t VMProtAll =
+            VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE;
+        if (((segment->maxprot | segment->initprot) & ~VMProtAll) != 0 ||
+            (segment->initprot & ~segment->maxprot) != 0)
+          malformed("SG_FVMLIB reservation has invalid protections");
+        reservations.push_back({segment->vmaddr, segment->vmsize});
+      }
+    } else if (cmd == LC_LOADFVMLIB) {
+      if (cmdsize < sizeof(MachO::fvmlib_command))
+        malformed("truncated LC_LOADFVMLIB command");
+      uint32_t nameOffset = target->read32(
+          command + offsetof(MachO::fvmlib_command, fvmlib) +
+          offsetof(MachO::fvmlib, name));
+      if (nameOffset < sizeof(MachO::fvmlib_command) || nameOffset >= cmdsize)
+        malformed("LC_LOADFVMLIB name offset is outside its command");
+      const char *name = reinterpret_cast<const char *>(command + nameOffset);
+      size_t nameLength = strnlen(name, cmdsize - nameOffset);
+      if (nameLength == cmdsize - nameOffset)
+        malformed("LC_LOADFVMLIB name is not terminated");
+      if (nameLength == 0)
+        malformed("LC_LOADFVMLIB name is empty");
+      libraries.push_back(
+          {std::string(name, nameLength),
+           target->read32(command + offsetof(MachO::fvmlib_command, fvmlib) +
+                          offsetof(MachO::fvmlib, minor_version)),
+           target->read32(command + offsetof(MachO::fvmlib_command, fvmlib) +
+                          offsetof(MachO::fvmlib, header_addr)),
+           {}});
+    } else if (cmd == LC_IDFVMLIB) {
+      malformed("LC_IDFVMLIB is unsupported for static executable input");
+    }
+
+    offset += cmdsize;
+  }
+
+  if (offset != commandsEnd)
+    malformed("load-command count does not match sizeofcmds");
+
+  if (!reservations.empty()) {
+    if (libraries.empty())
+      malformed("SG_FVMLIB segments have no LC_LOADFVMLIB command");
+    if (libraries.size() != 1)
+      malformed(
+          "SG_FVMLIB segments require exactly one LC_LOADFVMLIB command");
+    libraries.front().reservations = std::move(reservations);
+  }
+
+  file.fixedVMLibraries = std::move(libraries);
+}
+
 template <class LP> void ObjFile::parse() {
   using Header = typename LP::mach_header;
   using SegmentCommand = typename LP::segment_command;
@@ -1103,19 +1223,33 @@ template <class LP> void ObjFile::parse() {
   if (!(compatArch = compatWithTargetArch(this, hdr)))
     return;
 
+  if (target->isNeXTStatic())
+    parseNeXTFixedVMLibraries(*this);
+
   // We will resolve LC linker options once all native objects are loaded after
   // LTO is finished.
   SmallVector<StringRef, 4> LCLinkerOptions;
   parseLinkerOptions<LP>(LCLinkerOptions);
   unprocessedLCLinkerOptions.append(LCLinkerOptions);
 
+  SmallVector<SectionHeader, 16> allSectionHeaders;
   ArrayRef<SectionHeader> sectionHeaders;
-  if (const SegmentCommand *c =
-          findCommand<SegmentCommand>(hdr, LP::segmentLCType)) {
+  if (target->isNeXTStatic()) {
+    for (const SegmentCommand *c :
+         findCommands<SegmentCommand>(hdr, LP::segmentLCType)) {
+      if (c->flags & SG_FVMLIB)
+        continue;
+      const auto *begin = reinterpret_cast<const SectionHeader *>(c + 1);
+      allSectionHeaders.append(begin, begin + c->nsects);
+    }
+    sectionHeaders = allSectionHeaders;
+  } else if (const SegmentCommand *c =
+                 findCommand<SegmentCommand>(hdr, LP::segmentLCType)) {
     sectionHeaders = ArrayRef<SectionHeader>{
         reinterpret_cast<const SectionHeader *>(c + 1), c->nsects};
-    parseSections(sectionHeaders);
   }
+  if (!sectionHeaders.empty())
+    parseSections(sectionHeaders);
 
   // TODO: Error on missing LC_SYMTAB?
   if (const SymtabCommand *c = findCommand<SymtabCommand>(hdr, LC_SYMTAB)) {

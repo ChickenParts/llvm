@@ -157,6 +157,22 @@ struct FDE {
   InputSection *lsda;
 };
 
+struct FixedVMReservation {
+  uint32_t vmaddr;
+  uint32_t vmsize;
+
+  bool operator==(const FixedVMReservation &other) const {
+    return vmaddr == other.vmaddr && vmsize == other.vmsize;
+  }
+};
+
+struct FixedVMLibraryInfo {
+  std::string name;
+  uint32_t minorVersion;
+  uint32_t headerAddress;
+  std::vector<FixedVMReservation> reservations;
+};
+
 // .o file
 class ObjFile final : public InputFile {
 public:
@@ -186,6 +202,8 @@ public:
   std::vector<CallGraphEntry> callGraph;
   llvm::DenseMap<ConcatInputSection *, FDE> fdes;
   std::vector<AliasSymbol *> aliases;
+  // NeXTSTEP fixed-VM metadata is retained only for loaded M68k object files.
+  std::vector<FixedVMLibraryInfo> fixedVMLibraries;
 
 private:
   llvm::once_flag initDwarf;

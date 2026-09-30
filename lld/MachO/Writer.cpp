@@ -24,6 +24,7 @@
 
 #include "lld/Common/Arrays.h"
 #include "lld/Common/CommonLinkerContext.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Parallel.h"
@@ -33,6 +34,8 @@
 #include "llvm/Support/xxhash.h"
 
 #include <algorithm>
+#include <cstring>
+#include <tuple>
 
 using namespace llvm;
 using namespace llvm::MachO;
@@ -52,6 +55,8 @@ public:
   void scanSymbols();
   template <class LP> void createOutputSections();
   template <class LP> void createLoadCommands();
+  void collectFixedVMLibraries();
+  void validateFixedVMReservations();
   void finalizeAddresses();
   void finalizeLinkEditSegment();
   void assignAddresses(OutputSegment *);
@@ -79,6 +84,7 @@ public:
 
   LCUuid *uuidCommand = nullptr;
   OutputSegment *linkEditSegment = nullptr;
+  std::vector<FixedVMLibraryInfo> fixedVMLibraries;
 };
 
 // LC_DYLD_INFO_ONLY stores the offsets of symbol import/export information.
@@ -270,6 +276,31 @@ public:
 private:
   StringRef name;
   OutputSegment *seg;
+};
+
+class LCLoadFVMLib final : public LoadCommand {
+public:
+  explicit LCLoadFVMLib(const FixedVMLibraryInfo &library)
+      : library(library) {}
+
+  uint32_t getSize() const override {
+    return static_cast<uint32_t>(sizeof(fvmlib_command) +
+                                 alignTo(library.name.size() + 1, 4));
+  }
+
+  void writeTo(uint8_t *buf) const override {
+    memset(buf, 0, getSize());
+    target->write32(buf, LC_LOADFVMLIB);
+    target->write32(buf + 4, getSize());
+    target->write32(buf + 8, sizeof(fvmlib_command));
+    target->write32(buf + 12, library.minorVersion);
+    target->write32(buf + 16, library.headerAddress);
+    memcpy(buf + sizeof(fvmlib_command), library.name.data(),
+           library.name.size());
+  }
+
+private:
+  const FixedVMLibraryInfo &library;
 };
 
 class LCMain final : public LoadCommand {
@@ -819,6 +850,92 @@ void Writer::scanSymbols() {
   }
 }
 
+void Writer::collectFixedVMLibraries() {
+  if (!target->isNeXTStatic())
+    return;
+
+  for (InputFile *file : inputFiles) {
+    auto *objFile = dyn_cast<ObjFile>(file);
+    if (!objFile)
+      continue;
+
+    for (const FixedVMLibraryInfo &inputInfo : objFile->fixedVMLibraries) {
+      FixedVMLibraryInfo info = inputInfo;
+      auto existing = llvm::find_if(fixedVMLibraries, [&](const auto &library) {
+        return library.name == info.name;
+      });
+      if (existing == fixedVMLibraries.end()) {
+        fixedVMLibraries.push_back(std::move(info));
+        continue;
+      }
+
+      if (existing->minorVersion != info.minorVersion ||
+          existing->headerAddress != info.headerAddress)
+        fatal("conflicting LC_LOADFVMLIB metadata for " + info.name);
+      existing->reservations.insert(existing->reservations.end(),
+                                    info.reservations.begin(),
+                                    info.reservations.end());
+    }
+  }
+
+  for (FixedVMLibraryInfo &library : fixedVMLibraries) {
+    // Multiple loaded objects can describe different reservation segments for
+    // the same library, or repeat the same segment. Merge and deduplicate them
+    // before checking that the combined ranges do not overlap.
+    llvm::sort(library.reservations, [](const FixedVMReservation &a,
+                                       const FixedVMReservation &b) {
+      return std::tie(a.vmaddr, a.vmsize) < std::tie(b.vmaddr, b.vmsize);
+    });
+    library.reservations.erase(
+        std::unique(library.reservations.begin(), library.reservations.end()),
+        library.reservations.end());
+
+    for (size_t i = 1; i < library.reservations.size(); ++i) {
+      const FixedVMReservation &previous = library.reservations[i - 1];
+      const FixedVMReservation &current = library.reservations[i];
+      uint64_t previousEnd = uint64_t(previous.vmaddr) + previous.vmsize;
+      if (current.vmaddr < previousEnd)
+        fatal("overlapping SG_FVMLIB reservations for " + library.name);
+    }
+  }
+
+  for (size_t i = 0; i < fixedVMLibraries.size(); ++i) {
+    const FixedVMLibraryInfo &a = fixedVMLibraries[i];
+    for (size_t j = i + 1; j < fixedVMLibraries.size(); ++j) {
+      const FixedVMLibraryInfo &b = fixedVMLibraries[j];
+      for (const FixedVMReservation &aReservation : a.reservations) {
+        uint64_t aEnd = uint64_t(aReservation.vmaddr) + aReservation.vmsize;
+        for (const FixedVMReservation &bReservation : b.reservations) {
+          uint64_t bEnd = uint64_t(bReservation.vmaddr) + bReservation.vmsize;
+          if (aReservation.vmaddr < bEnd && bReservation.vmaddr < aEnd)
+            fatal("fixed-VM libraries " + a.name + " and " + b.name +
+                  " reserve overlapping VM ranges");
+        }
+      }
+    }
+  }
+}
+
+void Writer::validateFixedVMReservations() {
+  if (!target->isNeXTStatic())
+    return;
+
+  for (const FixedVMLibraryInfo &library : fixedVMLibraries) {
+    for (const FixedVMReservation &reservation : library.reservations) {
+      uint64_t reservationEnd =
+          uint64_t(reservation.vmaddr) + reservation.vmsize;
+      for (const OutputSegment *segment : outputSegments) {
+        uint64_t segmentEnd = segment->addr + segment->vmSize;
+        if (reservation.vmaddr < segmentEnd && segment->addr < reservationEnd)
+          fatal("fixed-VM library " + library.name + " reservation [0x" +
+                utohexstr(reservation.vmaddr) + ", 0x" +
+                utohexstr(reservationEnd) + ") overlaps executable segment " +
+                segment->name);
+      }
+    }
+  }
+}
+
 // TODO: ld64 enforces the old load commands in a few other cases.
 static bool useLCBuildVersion(const PlatformInfo &platformInfo) {
   static const std::array<std::pair<PlatformType, VersionTuple>, 7> minVersion =
@@ -848,6 +965,9 @@ template <class LP> void Writer::createLoadCommands() {
   // command set to segments, the static symbol table, and the initial thread
   // state consumed by the historical loader.
   if (target->isNeXTStatic()) {
+    collectFixedVMLibraries();
+    for (const FixedVMLibraryInfo &library : fixedVMLibraries)
+      in.header->addLoadCommand(make<LCLoadFVMLib>(library));
     in.header->addLoadCommand(
         make<LCSymtab<LP>>(symtabSection, stringTableSection));
     in.header->addLoadCommand(make<LCUnixThread>());
@@ -1445,6 +1565,7 @@ template <class LP> void Writer::run() {
   });
 
   finalizeLinkEditSegment();
+  validateFixedVMReservations();
   writeOutputFile();
   mapFileWriter.join();
 }
