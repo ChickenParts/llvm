@@ -10,6 +10,13 @@
 // RUN: not %clang -### --target=m68k-next-nextstep -fuse-ld=lld %s 2>&1 | FileCheck %s --check-prefix=SYSROOT
 // RUN: not %clang -### --target=m68k-next-nextstep -arch x86_64 %s 2>&1 | FileCheck %s --check-prefix=ARCH-MISMATCH
 // RUN: %clang -### --target=m68k-unknown-unknown-macho -fuse-ld=lld -nostdlib %s 2>&1 | FileCheck %s --check-prefix=GENERIC-MACHO
+// RUN: mkdir -p %t/sdk31/usr/include/ansi %t/sdk31/usr/include/bsd %t/sdk31/lib
+// RUN: touch %t/sdk31/lib/crt0.o %t/sdk31/lib/libsys_s.a
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk31 %s 2>&1 | FileCheck %s --check-prefix=SDK31
+// RUN: mkdir -p %t/sdk31-mixed/usr/include/ansi %t/sdk31-mixed/usr/include/bsd %t/sdk31-mixed/usr/lib %t/sdk31-mixed/lib
+// RUN: touch %t/sdk31-mixed/usr/lib/crt0.o %t/sdk31-mixed/lib/crt0.o %t/sdk31-mixed/lib/libsys_s.a
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk31-mixed %s 2>&1 | FileCheck %s --check-prefix=SDK31-MIXED
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk31-mixed -nodefaultlibs %s 2>&1 | FileCheck %s --check-prefix=SDK31-STARTONLY
 
 // LINK: "-triple" "m68k-next-nextstep"
 // LINK: "-target-cpu" "M68040"
@@ -68,5 +75,20 @@
 
 // GENERIC-MACHO: ld.lld
 // GENERIC-MACHO-NOT: ld64.lld
+
+// SDK31: "-internal-externc-isystem" "{{.*}}sdk31/usr/include/ansi"
+// SDK31: "-internal-externc-isystem" "{{.*}}sdk31/usr/include/bsd"
+// SDK31: "-internal-externc-isystem" "{{.*}}sdk31/usr/include"
+// SDK31: "-L{{.*}}sdk31/lib"
+// SDK31: "{{.*}}sdk31/lib/crt0.o"
+// SDK31: "-lsys_s"
+
+// SDK31-MIXED: "-L{{.*}}sdk31-mixed/lib"
+// SDK31-MIXED: "{{.*}}sdk31-mixed/lib/crt0.o"
+// SDK31-MIXED: "-lsys_s"
+
+// SDK31-STARTONLY: "-L{{.*}}sdk31-mixed/usr/lib"
+// SDK31-STARTONLY: "{{.*}}sdk31-mixed/usr/lib/crt0.o"
+// SDK31-STARTONLY-NOT: "-lsys_s"
 
 int main(void) { return 0; }

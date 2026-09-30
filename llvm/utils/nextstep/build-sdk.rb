@@ -30,16 +30,32 @@ linker = File.join(toolchain, 'bin/ld64.lld')
 [clang, linker].each { |path| abort "missing executable: #{path}" unless File.executable?(path) }
 source_dir = File.expand_path(__dir__)
 source = File.join(source_dir, 'smoke-sdk.c')
-sdk_headers = Dir.glob(File.join(sysroot, 'usr/include', '**', '*')).select do |path|
+include_dir = File.join(sysroot, 'usr/include')
+sdk_headers = Dir.glob(File.join(include_dir, '**', '*')).select do |path|
   File.file?(path)
 end
-required_headers = %w[stdio.h stdlib.h string.h].map do |name|
-  File.join(sysroot, 'usr/include', name)
+required_header_dirs = [File.join(include_dir, 'ansi'), include_dir]
+required_headers = %w[stdio.h stdlib.h string.h]
+missing_headers = required_headers.reject do |name|
+  required_header_dirs.any? { |dir| File.file?(File.join(dir, name)) }
 end
-startup = File.join(sysroot, 'usr/lib/crt0.o')
-runtime = options[:runtime_file] || File.join(sysroot, 'usr/lib/libsys_s.a')
+unless missing_headers.empty?
+  abort "missing original SDK headers: #{missing_headers.join(', ')} in #{required_header_dirs.join(' or ')}"
+end
+
+sdk_library_dirs = [File.join(sysroot, 'usr/lib'), File.join(sysroot, 'lib')]
+sdk_library_dir = sdk_library_dirs.find do |dir|
+  File.file?(File.join(dir, 'crt0.o')) &&
+    (options[:runtime_file] || File.file?(File.join(dir, 'libsys_s.a')))
+end
+unless sdk_library_dir
+  expected = options[:runtime_file] ? 'crt0.o' : 'crt0.o and libsys_s.a'
+  abort "missing original SDK library inputs: #{expected} in #{sdk_library_dirs.join(' or ')}"
+end
+startup = File.join(sdk_library_dir, 'crt0.o')
+runtime = options[:runtime_file] || File.join(sdk_library_dir, 'libsys_s.a')
 inputs = (sdk_headers + [startup, runtime]).uniq
-(required_headers + [startup, runtime, source]).each do |path|
+[startup, runtime, source].each do |path|
   abort "missing original SDK input: #{path}" unless File.file?(path)
 end
 

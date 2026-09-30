@@ -138,11 +138,15 @@ void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
     // The NeXT compiler's tm-next.h defines these independently of the
     // language dialect. The underscored spellings are also widely used by
     // modern NeXTSTEP sources.
+    Builder.defineMacro("__ARCHITECTURE__", "\"m68k\"");
+    Builder.defineMacro("m68k");
     Builder.defineMacro("__MACH__");
     Builder.defineMacro("__NeXT__");
     Builder.defineMacro("__unix__");
     Builder.defineMacro("NeXT");
     Builder.defineMacro("unix");
+    if (Opts.GNUMode)
+      Builder.defineMacro("_NEXT_SOURCE");
     if (!Opts.GNUMode)
       Builder.defineMacro("mc68000");
   }

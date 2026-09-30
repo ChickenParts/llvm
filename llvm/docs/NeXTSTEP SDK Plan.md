@@ -47,3 +47,26 @@ Use `work/nextstep-sdk-abi` in the existing isolated worktree
 `/mnt/build/llvm/builds/ia16-builtins`. Only the coordinator runs Ninja or
 updates the canonical build. Parallel agents own distinct source/test paths.
 Preserve the active QEMU repair and all original guest media.
+
+## Original 3.1 SDK follow-up
+
+The supplied NeXTSTEP 3.1 Developer CD contains original universal M68k/i386
+startup objects and `libsys_s.a`, plus ANSI/BSD headers. Its M68k inputs are
+staged separately from the earlier mixed-provenance sysroot, with media,
+extraction and input hashes. Keep the original headers and libraries intact.
+
+The implementation direction is a complete LLVM compiler/linker/tool path
+with original object and library compatibility as an acceptance requirement.
+LLVM may own SDK discovery and packaging; no replacement runtime is required
+to consume the original system libraries.
+
+- [x] Support the original ANSI/BSD header search layout and SDK library
+  locations while retaining the earlier flat sysroot layout.
+- [x] Reproduce NeXT's quoted architecture macro and adjacent-string include
+  extension on the NeXT target, with modern-target controls.
+- [ ] Read the original sorted BSD archive index and diagnose malformed
+  archive children without asserting; use independent regression fixtures.
+- [ ] Build the maintained C smoke with the original 3.1 headers, CRT and host
+  archive, then validate the marker and zero status in the original guest.
+- [ ] Integrate reviewed changes by rebasing, push each commit, and update
+  the shared toolchain incrementally with Ninja.

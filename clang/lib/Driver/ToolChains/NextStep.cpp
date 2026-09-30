@@ -12,11 +12,14 @@
 #include "clang/Driver/Driver.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
 
 using namespace llvm::opt;
 using llvm::SmallString;
+using llvm::StringRef;
 
 namespace clang {
 namespace driver {
@@ -31,6 +34,33 @@ static SmallString<128> getNextStepSysRoot(const ToolChain &TC,
   else
     SysRoot = TC.computeSysRoot();
   return SysRoot;
+}
+
+static SmallString<128> getNextStepSysrootLibraryDir(StringRef SysRoot,
+                                                     bool NeedStartup,
+                                                     bool NeedSystemLibrary) {
+  SmallString<128> UserLibDir(SysRoot);
+  llvm::sys::path::append(UserLibDir, "usr", "lib");
+  SmallString<128> RootLibDir(SysRoot);
+  llvm::sys::path::append(RootLibDir, "lib");
+
+  // Keep the startup object and default system archive in the same directory.
+  auto HasRequiredFiles = [&](StringRef LibDir) {
+    SmallString<128> Startup(LibDir);
+    llvm::sys::path::append(Startup, "crt0.o");
+    SmallString<128> SystemLibrary(LibDir);
+    llvm::sys::path::append(SystemLibrary, "libsys_s.a");
+    return (!NeedStartup || llvm::sys::fs::exists(Startup)) &&
+           (!NeedSystemLibrary || llvm::sys::fs::exists(SystemLibrary));
+  };
+  if (HasRequiredFiles(UserLibDir))
+    return UserLibDir;
+  if (HasRequiredFiles(RootLibDir))
+    return RootLibDir;
+
+  // Keep the normalized sysroot path in link lines when the SDK files have
+  // not been staged yet.
+  return UserLibDir;
 }
 
 namespace toolchains {
@@ -72,6 +102,14 @@ void NextStep::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     return;
 
   llvm::sys::path::append(SysRoot, "usr", "include");
+  // NeXTSTEP keeps its ANSI and BSD headers in separate subdirectories.
+  const char *IncludeSubdirs[] = {"ansi", "bsd"};
+  for (const char *Subdir : IncludeSubdirs) {
+    SmallString<128> IncludeDir(SysRoot);
+    llvm::sys::path::append(IncludeDir, Subdir);
+    if (llvm::sys::fs::is_directory(IncludeDir))
+      addExternCSystemInclude(DriverArgs, CC1Args, IncludeDir);
+  }
   addExternCSystemInclude(DriverArgs, CC1Args, SysRoot);
 }
 
@@ -109,6 +147,11 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
     return;
   }
 
+  SmallString<128> SysrootLibDir;
+  if (!SysRoot.empty())
+    SysrootLibDir = getNextStepSysrootLibraryDir(SysRoot, LinkStartFiles,
+                                                 LinkSystemLibrary);
+
   ArgStringList CmdArgs;
   CmdArgs.push_back("-static");
   CmdArgs.push_back("-arch");
@@ -118,9 +161,7 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("-syslibroot");
     CmdArgs.push_back(Args.MakeArgString(SysRoot));
 
-    SmallString<128> LibDir(SysRoot);
-    llvm::sys::path::append(LibDir, "usr", "lib");
-    CmdArgs.push_back(Args.MakeArgString(llvm::Twine("-L") + LibDir));
+    CmdArgs.push_back(Args.MakeArgString(llvm::Twine("-L") + SysrootLibDir));
   }
 
   if (Output.isFilename()) {
@@ -129,8 +170,8 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   if (LinkStartFiles) {
-    SmallString<128> Startup(SysRoot);
-    llvm::sys::path::append(Startup, "usr", "lib", "crt0.o");
+    SmallString<128> Startup(SysrootLibDir);
+    llvm::sys::path::append(Startup, "crt0.o");
     CmdArgs.push_back(Args.MakeArgString(Startup));
     // NeXT's startup object exports `start`; that entry point establishes the
     // process environment before calling main. A user-supplied -e or linker

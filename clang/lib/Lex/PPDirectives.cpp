@@ -2163,6 +2163,57 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
   if (LexHeaderName(FilenameTok))
     return;
 
+  // NeXTSTEP headers form names by expanding adjacent ordinary string
+  // literals in a macro replacement list. The same concatenation is not
+  // applied to a source-level header followed by another string literal.
+  if (getTargetInfo().getTriple().isOSNextStep() &&
+      FilenameTok.is(tok::header_name) &&
+      FilenameTok.getLocation().isMacroID()) {
+    SmallString<128> FilenameBuffer;
+    StringRef Str = getSpelling(FilenameTok, FilenameBuffer);
+    if (Str.size() >= 2 && Str.front() == '"' && Str.back() == '"') {
+      bool StartOfLine = FilenameTok.isAtStartOfLine();
+      bool LeadingSpace = FilenameTok.hasLeadingSpace();
+      bool LeadingEmptyMacro = FilenameTok.hasLeadingEmptyMacro();
+      SourceLocation Start = FilenameTok.getLocation();
+      SourceLocation End = Start;
+      SmallString<128> HeaderName(Str);
+      bool Concatenated = false;
+
+      while (true) {
+        Token NextTok;
+        Lex(NextTok);
+
+        SmallString<128> NextFilenameBuffer;
+        StringRef NextStr;
+        if (NextTok.is(tok::string_literal))
+          NextStr = getSpelling(NextTok, NextFilenameBuffer);
+
+        if (!NextTok.is(tok::string_literal) ||
+            !NextTok.getLocation().isMacroID() || NextStr.size() < 2 ||
+            NextStr.front() != '"' || NextStr.back() != '"') {
+          EnterToken(NextTok, /*IsReinject=*/true);
+          break;
+        }
+
+        HeaderName.pop_back();
+        HeaderName.append(NextStr.begin() + 1, NextStr.end() - 1);
+        HeaderName.push_back('"');
+        End = NextTok.getLocation();
+        Concatenated = true;
+      }
+
+      if (Concatenated) {
+        FilenameTok.startToken();
+        FilenameTok.setKind(tok::header_name);
+        FilenameTok.setFlagValue(Token::StartOfLine, StartOfLine);
+        FilenameTok.setFlagValue(Token::LeadingSpace, LeadingSpace);
+        FilenameTok.setFlagValue(Token::LeadingEmptyMacro, LeadingEmptyMacro);
+        CreateString(HeaderName, FilenameTok, Start, End);
+      }
+    }
+  }
+
   if (FilenameTok.isNot(tok::header_name)) {
     if (FilenameTok.is(tok::identifier) &&
         (PPOpts.SingleFileParseMode || PPOpts.SingleModuleParseMode)) {
