@@ -53,8 +53,14 @@ Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
 }
 
 CodeModel::Model getEffectiveCodeModel(std::optional<CodeModel::Model> CM,
-                                       bool JIT) {
+                                       bool JIT, const Triple &TT) {
   if (!CM) {
+    // NeXTSTEP static executables address fixed-VM shared-library data, which
+    // is not guaranteed to fit in the M68k small model's 16-bit PC-relative
+    // displacement. Use absolute 32-bit addresses by default, while keeping
+    // explicit code-model choices available to callers.
+    if (TT.isOSNextStep())
+      return CodeModel::Large;
     return CodeModel::Small;
   } else if (CM == CodeModel::Kernel) {
     llvm_unreachable("Kernel code model is not implemented yet");
@@ -77,7 +83,7 @@ M68kTargetMachine::M68kTargetMachine(const Target &T, const Triple &TT,
                                      CodeGenOptLevel OL, bool JIT)
     : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
                                getEffectiveRelocModel(RM),
-                               ::getEffectiveCodeModel(CM, JIT), OL),
+                               ::getEffectiveCodeModel(CM, JIT, TT), OL),
       TLOF(createTLOF(TT)),
       Subtarget(TT, CPU, FS, *this) {
   initAsmInfo();
