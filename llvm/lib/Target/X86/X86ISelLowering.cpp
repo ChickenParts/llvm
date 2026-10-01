@@ -508,10 +508,14 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     // integer legalization split wide counts instead of entering the x86-64
     // custom result lowering. Byte counts also need a word-sized expansion,
     // rather than the generic x86 promotion to i32.
-    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32, MVT::i64})
+    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32, MVT::i64}) {
       for (unsigned Op : {ISD::CTLZ, ISD::CTLZ_ZERO_POISON, ISD::CTTZ,
-                          ISD::CTTZ_ZERO_POISON, ISD::CTPOP})
+                          ISD::CTTZ_ZERO_POISON})
         setOperationAction(Op, VT, Expand);
+      setOperationAction(ISD::CTPOP, VT,
+                         VT == MVT::i16 && !Subtarget.hasPOPCNT() ? Custom
+                                                                  : Expand);
+    }
 
     // BSR/BSF are available only from the 386 onward. Keep their native word
     // lowering on those CPUs, including the defined-zero result handling.
@@ -35039,7 +35043,19 @@ SDValue X86TargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   case ISD::ATOMIC_FENCE:       return LowerATOMIC_FENCE(Op, Subtarget, DAG);
   case ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS:
     return LowerCMP_SWAP(Op, Subtarget, DAG);
-  case ISD::CTPOP:              return LowerCTPOP(Op, Subtarget, DAG);
+  case ISD::CTPOP:
+    if (Subtarget.isIA16() && !Subtarget.hasPOPCNT() &&
+        Op.getSimpleValueType() == MVT::i16 &&
+        DAG.getMachineFunction().getFunction().hasMinSize()) {
+      // Use the narrow helper: its smaller implementation wins once linked,
+      // and its i16 ABI matches this legalized operation exactly.
+      SDValue Args[] = {Op.getOperand(0)};
+      MakeLibCallOptions CallOptions;
+      return makeLibCall(DAG, RTLIB::CTPOP_I16, MVT::i16, Args, CallOptions,
+                         SDLoc(Op))
+          .first;
+    }
+    return LowerCTPOP(Op, Subtarget, DAG);
   case ISD::ATOMIC_LOAD_ADD:
   case ISD::ATOMIC_LOAD_SUB:
   case ISD::ATOMIC_LOAD_OR:

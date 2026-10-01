@@ -230,6 +230,8 @@ LLVM_ABI RTLIB::Libcall RTLIB::getUREM(EVT VT) {
 }
 
 LLVM_ABI RTLIB::Libcall RTLIB::getCTPOP(EVT VT) {
+  if (VT == MVT::i16)
+    return RTLIB::CTPOP_I16;
   if (VT == MVT::i32)
     return RTLIB::CTPOP_I32;
   if (VT == MVT::i64)

@@ -58,6 +58,7 @@ int __paritysi2(si_int a);  // bit parity
 int __paritydi2(di_int a);  // bit parity
 int __parityti2(ti_int a);  // bit parity
 
+int __popcounthi2(uint16_t a);  // bit population
 int __popcountsi2(si_int a);  // bit population
 int __popcountdi2(di_int a);  // bit population
 int __popcountti2(ti_int a);  // bit population

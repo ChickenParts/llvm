@@ -178,6 +178,7 @@ set(GENERIC_SOURCES
   paritydi2.c
   paritysi2.c
   parityti2.c
+  popcounthi2.c
   popcountdi2.c
   popcountsi2.c
   popcountti2.c

@@ -239,8 +239,10 @@ foreach IntTy = ["I32", "I64" ] in {
 
 foreach IntTy = ["I32", "I64", "I128"] in {
   def CTLZ_#IntTy : RuntimeLibcall;
-  def CTPOP_#IntTy : RuntimeLibcall;
 }
+
+foreach IntTy = ["I16", "I32", "I64", "I128"] in
+  def CTPOP_#IntTy : RuntimeLibcall;
 
 foreach FPTy = ["F32", "F64", "F80", "F128", "PPCF128"] in {
   def ADD_#FPTy : RuntimeLibcall;
@@ -1171,6 +1173,7 @@ def __clzsi2 : RuntimeLibcallImpl<CTLZ_I32>;
 def __clzdi2 : RuntimeLibcallImpl<CTLZ_I64>;
 def __clzti2 : RuntimeLibcallImpl<CTLZ_I128>;
 
+def __popcounthi2 : RuntimeLibcallImpl<CTPOP_I16>;
 def __popcountsi2 : RuntimeLibcallImpl<CTPOP_I32>;
 def __popcountdi2 : RuntimeLibcallImpl<CTPOP_I64>;
 def __popcountti2 : RuntimeLibcallImpl<CTPOP_I128>;
