@@ -1,0 +1,18 @@
+//===--- BuiltinsM68k.def - M68k builtin function database ------*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// This file defines the M68k-specific builtin function database. Users of
+// this file must define the BUILTIN macro to make use of this information.
+//
+//===----------------------------------------------------------------------===//
+
+// The NeXTSTEP SDK's <stdarg.h> uses this builtin to point at the first
+// unnamed argument. M68k's variadic arguments use a linear stack layout.
+BUILTIN(__builtin_next_arg, "v*", "n")
+
+#undef BUILTIN

@@ -3143,6 +3143,14 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     if (BuiltinVAStart(BuiltinID, TheCall))
       return ExprError();
     break;
+  case M68k::BI__builtin_next_arg:
+    // Target builtin IDs overlap between architectures, so this ID names the
+    // first target builtin for other targets as well.
+    if (Context.getTargetInfo().getTriple().getArch() != llvm::Triple::m68k)
+      break;
+    if (BuiltinNextArg(TheCall))
+      return ExprError();
+    break;
   case Builtin::BI__va_start: {
     switch (Context.getTargetInfo().getTriple().getArch()) {
     case llvm::Triple::aarch64:
@@ -6197,7 +6205,8 @@ static bool checkVAStartABI(Sema &S, unsigned BuiltinID, Expr *Fn) {
 }
 
 static bool checkVAStartIsInVariadicFunction(Sema &S, Expr *Fn,
-                                             ParmVarDecl **LastParam = nullptr) {
+                                             ParmVarDecl **LastParam = nullptr,
+                                             bool IsNextArg = false) {
   // Determine whether the current function, block, or obj-c method is variadic
   // and get its parameter list.
   bool IsVariadic = false;
@@ -6216,16 +6225,19 @@ static bool checkVAStartIsInVariadicFunction(Sema &S, Expr *Fn,
     Params = MD->parameters();
   } else if (isa<CapturedDecl>(Caller)) {
     // We don't support va_start in a CapturedDecl.
-    S.Diag(Fn->getBeginLoc(), diag::err_va_start_captured_stmt);
+    S.Diag(Fn->getBeginLoc(), IsNextArg ? diag::err_next_arg_captured_stmt
+                                        : diag::err_va_start_captured_stmt);
     return true;
   } else {
     // This must be some other declcontext that parses exprs.
-    S.Diag(Fn->getBeginLoc(), diag::err_va_start_outside_function);
+    S.Diag(Fn->getBeginLoc(), IsNextArg ? diag::err_next_arg_outside_function
+                                        : diag::err_va_start_outside_function);
     return true;
   }
 
   if (!IsVariadic) {
-    S.Diag(Fn->getBeginLoc(), diag::err_va_start_fixed_function);
+    S.Diag(Fn->getBeginLoc(), IsNextArg ? diag::err_next_arg_fixed_function
+                                        : diag::err_va_start_fixed_function);
     return true;
   }
 
@@ -6233,6 +6245,14 @@ static bool checkVAStartIsInVariadicFunction(Sema &S, Expr *Fn,
     *LastParam = Params.empty() ? nullptr : Params.back();
 
   return false;
+}
+
+bool Sema::BuiltinNextArg(CallExpr *TheCall) {
+  if (checkArgCount(TheCall, 0))
+    return true;
+
+  return checkVAStartIsInVariadicFunction(*this, TheCall->getCallee(), nullptr,
+                                          true);
 }
 
 bool Sema::BuiltinVAStart(unsigned BuiltinID, CallExpr *TheCall) {

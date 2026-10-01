@@ -3016,6 +3016,7 @@ private:
   /// or '__builtin_c23_va_start' for validity. Emit an error and return true
   /// on failure; return false on success.
   bool BuiltinVAStart(unsigned BuiltinID, CallExpr *TheCall);
+  bool BuiltinNextArg(CallExpr *TheCall);
   bool BuiltinVAStartARMMicrosoft(CallExpr *Call);
 
   /// BuiltinUnorderedCompare - Handle functions like __builtin_isgreater and

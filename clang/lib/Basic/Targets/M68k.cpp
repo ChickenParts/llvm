@@ -13,6 +13,7 @@
 #include "M68k.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/Diagnostic.h"
+#include "clang/Basic/TargetBuiltins.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/TargetParser/M68kTargetParser.h"
@@ -24,6 +25,20 @@
 
 namespace clang {
 namespace targets {
+
+static constexpr int NumBuiltins =
+    M68k::LastTSBuiltin - Builtin::FirstTSBuiltin;
+
+static constexpr llvm::StringTable BuiltinStrings =
+    CLANG_BUILTIN_STR_TABLE_START
+#define BUILTIN CLANG_BUILTIN_STR_TABLE
+#include "clang/Basic/BuiltinsM68k.def"
+    ;
+
+static constexpr auto BuiltinInfos = Builtin::MakeInfos<NumBuiltins>({
+#define BUILTIN CLANG_BUILTIN_ENTRY
+#include "clang/Basic/BuiltinsM68k.def"
+});
 
 static bool isClassicMacTarget(const llvm::Triple &Triple) {
   // Classic Macintosh applications are serialized as CODE resources rather
@@ -201,8 +216,7 @@ void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
 
 llvm::SmallVector<Builtin::InfosShard>
 M68kTargetInfo::getTargetBuiltins() const {
-  // FIXME: Implement.
-  return {};
+  return {{&BuiltinStrings, BuiltinInfos}};
 }
 
 bool M68kTargetInfo::hasFeature(StringRef Feature) const {

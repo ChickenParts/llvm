@@ -11464,6 +11464,12 @@ def err_va_start_outside_function : Error<
   "'va_start' cannot be used outside a function">;
 def err_va_start_fixed_function : Error<
   "'va_start' used in function with fixed args">;
+def err_next_arg_captured_stmt : Error<
+  "'__builtin_next_arg' cannot be used in a captured statement">;
+def err_next_arg_outside_function : Error<
+  "'__builtin_next_arg' cannot be used outside of a function">;
+def err_next_arg_fixed_function : Error<
+  "'__builtin_next_arg' used in function with fixed args">;
 def err_va_start_used_in_wrong_abi_function : Error<
   "'va_start' used in %select{System V|Win64}0 ABI function">;
 def err_ms_va_start_used_in_sysv_function : Error<

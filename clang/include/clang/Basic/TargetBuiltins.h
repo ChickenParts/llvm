@@ -446,6 +446,16 @@ namespace clang {
     };
   }
 
+  /// M68k builtins
+  namespace M68k {
+    enum {
+      LastTIBuiltin = clang::Builtin::FirstTSBuiltin - 1,
+#define BUILTIN(ID, TYPE, ATTRS) BI##ID,
+#include "clang/Basic/BuiltinsM68k.def"
+      LastTSBuiltin
+    };
+  }
+
   /// XCore builtins
   namespace XCore {
     enum {
@@ -496,7 +506,8 @@ namespace clang {
       {ARM::LastTSBuiltin, AArch64::LastTSBuiltin, BPF::LastTSBuiltin,
        PPC::LastTSBuiltin, NVPTX::LastTSBuiltin, AMDGPU::LastTSBuiltin,
        X86::LastTSBuiltin, VE::LastTSBuiltin, RISCV::LastTSBuiltin,
-       Hexagon::LastTSBuiltin, Mips::LastTSBuiltin, XCore::LastTSBuiltin,
+       Hexagon::LastTSBuiltin, Mips::LastTSBuiltin, M68k::LastTSBuiltin,
+       XCore::LastTSBuiltin,
        SystemZ::LastTSBuiltin, WebAssembly::LastTSBuiltin, AVR::LastTSBuiltin});
 
 } // end namespace clang.

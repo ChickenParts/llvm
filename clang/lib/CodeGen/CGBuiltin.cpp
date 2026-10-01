@@ -27,6 +27,7 @@
 #include "clang/AST/OSLog.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/DiagnosticFrontend.h"
+#include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/IR/InlineAsm.h"
@@ -3360,6 +3361,18 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
 
   switch (BuiltinIDIfNoAsmLabel) {
   default: break;
+  case M68k::BI__builtin_next_arg: {
+    // Target builtin IDs overlap between architectures, so this ID names the
+    // first target builtin for other targets as well.
+    if (getTarget().getTriple().getArch() != llvm::Triple::m68k)
+      break;
+    QualType VAListTy = getContext().getBuiltinVaListType();
+    Address VAList = CreateTempAllocaWithoutCast(
+        ConvertType(VAListTy), getContext().getTypeAlignInChars(VAListTy),
+        "next.arg");
+    EmitVAStartEnd(VAList.emitRawPointer(*this), true);
+    return RValue::get(Builder.CreateLoad(VAList));
+  }
   case Builtin::BI__builtin___CFStringMakeConstantString:
   case Builtin::BI__builtin___NSStringMakeConstantString:
     return RValue::get(ConstantEmitter(*this).emitAbstract(E, E->getType()));
