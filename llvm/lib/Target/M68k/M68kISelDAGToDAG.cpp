@@ -107,9 +107,7 @@ struct M68kISelAddressMode {
     return BaseType == Base::RegBase && BaseReg.getNode() != nullptr;
   }
 
-  bool hasIndexReg() const {
-    return BaseType == Base::RegBase && IndexReg.getNode() != nullptr;
-  }
+  bool hasIndexReg() const { return IndexReg.getNode() != nullptr; }
 
   /// True if address mode type supports displacement
   bool isDispAddrType() const {
@@ -881,15 +879,15 @@ bool M68kDAGToDAGISel::SelectARID(SDNode *Parent, SDValue N, SDValue &Disp,
     return false;
   }
 
+  if (AM.hasIndexReg()) {
+    LLVM_DEBUG(dbgs() << "REJECT: Cannot match Index\n");
+    return false;
+  }
+
   // If this is a frame index, grab it
   if (getFrameIndexAddress(AM, SDLoc(N), Disp, Base)) {
     LLVM_DEBUG(dbgs() << "SUCCESS matched FI\n");
     return true;
-  }
-
-  if (AM.hasIndexReg()) {
-    LLVM_DEBUG(dbgs() << "REJECT: Cannot match Index\n");
-    return false;
   }
 
   if (!AM.hasBaseReg()) {
@@ -967,19 +965,6 @@ bool M68kDAGToDAGISel::SelectARII(SDNode *Parent, SDValue N, SDValue &Disp,
     return false;
   }
 
-  if (!AM.hasBaseReg()) {
-    LLVM_DEBUG(dbgs() << "REJECT: No Base\n");
-    return false;
-  }
-
-  if (!isAddressBase(AM.BaseReg) && isAddressBase(AM.IndexReg)) {
-    Base = AM.IndexReg;
-    Index = AM.BaseReg;
-  } else {
-    Base = AM.BaseReg;
-    Index = AM.IndexReg;
-  }
-
   if (AM.hasSymbolicDisplacement()) {
     LLVM_DEBUG(dbgs() << "REJECT, Cannot match symbolic displacement\n");
     return false;
@@ -993,7 +978,33 @@ bool M68kDAGToDAGISel::SelectARII(SDNode *Parent, SDValue N, SDValue &Disp,
     return false;
   }
 
-  Disp = getI8Imm(AM.Disp, SDLoc(N));
+  if (AM.hasFrameIndex()) {
+    // ARII has only an 8-bit displacement. Materialize the frame index with
+    // the 16-bit ARID form so large stack-frame offsets remain representable,
+    // then use a zero displacement for the indexed access.
+    SDValue FrameIndex = CurDAG->getTargetFrameIndex(
+        AM.BaseFrameIndex, TLI->getPointerTy(CurDAG->getDataLayout()));
+    SDNode *FrameBase = CurDAG->getMachineNode(
+        M68k::LEA32p, SDLoc(N), MVT::i32, getI16Imm(AM.Disp, SDLoc(N)),
+        FrameIndex);
+    Base = SDValue(FrameBase, 0);
+    Index = AM.IndexReg;
+    Disp = getI8Imm(0, SDLoc(N));
+  } else {
+    if (!AM.hasBaseReg()) {
+      LLVM_DEBUG(dbgs() << "REJECT: No Base\n");
+      return false;
+    }
+
+    if (!isAddressBase(AM.BaseReg) && isAddressBase(AM.IndexReg)) {
+      Base = AM.IndexReg;
+      Index = AM.BaseReg;
+    } else {
+      Base = AM.BaseReg;
+      Index = AM.IndexReg;
+    }
+    Disp = getI8Imm(AM.Disp, SDLoc(N));
+  }
 
   LLVM_DEBUG(dbgs() << "SUCCESS\n");
   return true;
