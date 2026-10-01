@@ -15,7 +15,8 @@ int main(int argc, char **argv) {
     return 3;
   if (strcmp(buffer, "LLVM-NEXTSTEP-SDK-PASS"))
     return 4;
-  if (printf("%s argc=%d\n", buffer, argc) <= 0)
+  // NeXT's original printf returns zero on success, or EOF on failure.
+  if (printf("%s argc=%d\n", buffer, argc) < 0)
     return 5;
   free(buffer);
   return 0;
