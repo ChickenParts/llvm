@@ -25,7 +25,8 @@ FIRMWARE_SHA256 = '1b753890b67095b73e104c939ddf62eca9e7d0aedde5108e3893b0ed9d800
 BASE_DISK_SHA256 = '1828eac6839743346d9874c7902f4d6c98993d4717ae29381dc9bc4db4349cf1'
 SMOKE_MARKERS = {
   'STATIC' => /\ALLVM-NEXTSTEP-STATIC-PASS\z/,
-  'SDK' => /\ALLVM-NEXTSTEP-SDK-PASS argc=[1-9][0-9]*\z/
+  'SDK' => /\ALLVM-NEXTSTEP-SDK-PASS argc=[1-9][0-9]*\z/,
+  'OBJC' => /\ALLVM-NEXTSTEP-OBJC-PASS argc=[1-9][0-9]*\z/
 }.freeze
 
 def fail(message)
@@ -379,18 +380,18 @@ def run_key(arguments)
 end
 
 def run_record(arguments)
-  options = parse_options(arguments, 'usage: guest.rb record --run-dir DIR --output TEXT --exit-status N [--marker STATIC|SDK] [--screenshot NAME]') do |parser, values|
+  options = parse_options(arguments, 'usage: guest.rb record --run-dir DIR --output TEXT --exit-status N [--marker STATIC|SDK|OBJC] [--screenshot NAME]') do |parser, values|
     parser.on('--run-dir DIR', 'Run directory to update') { |v| values[:run_dir] = v }
     parser.on('--output TEXT', 'Guest output observed manually (max 512 bytes)') { |v| values[:output] = v }
     parser.on('--exit-status N', Integer, 'Guest program status observed manually') { |v| values[:exit_status] = v }
-    parser.on('--marker KIND', 'Expected marker: STATIC or SDK (default: STATIC)') { |v| values[:marker] = v }
+    parser.on('--marker KIND', 'Expected marker: STATIC, SDK or OBJC (default: STATIC)') { |v| values[:marker] = v }
     parser.on('--screenshot NAME', 'Previously captured screenshot file name') { |v| values[:screenshot] = v }
   end
   fail('--run-dir, --output and --exit-status are required') unless options.key?(:run_dir) && options.key?(:output) && options.key?(:exit_status)
   fail('guest output is too long') if options[:output].bytesize > 512
   fail('guest exit status must be between 0 and 255') unless (0..255).cover?(options[:exit_status])
   marker_kind = options[:marker] || 'STATIC'
-  fail('--marker must be STATIC or SDK') unless SMOKE_MARKERS.key?(marker_kind)
+  fail('--marker must be STATIC, SDK or OBJC') unless SMOKE_MARKERS.key?(marker_kind)
   run_dir, manifest = read_manifest(options[:run_dir])
   screenshot = options[:screenshot]
   screenshot_hash = nil
@@ -431,7 +432,7 @@ def usage
       guest.rb screenshot --run-dir DIR [--name screen.ppm]
       guest.rb key --run-dir DIR --keys KEY[,KEY...]
       guest.rb record --run-dir DIR --output TEXT --exit-status N
-                      [--marker STATIC|SDK] [--screenshot NAME]
+                      [--marker STATIC|SDK|OBJC] [--screenshot NAME]
 
     All new run artifacts live under #{BRINGUP_DIR}. The launch command never
     injects a guest program, types credentials, sets a deadline, or stops a guest.
