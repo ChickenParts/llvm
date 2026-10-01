@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "NextStep.h"
+#include "Arch/M68k.h"
 #include "clang/Basic/ObjCRuntime.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
@@ -93,6 +94,54 @@ void NextStep::addClangTargetOptions(
   CC1Args.push_back("-fno-builtin-va_end");
 }
 
+ToolChain::RuntimeLibType
+NextStep::GetRuntimeLibType(const ArgList &Args) const {
+  const Arg *A = Args.getLastArg(options::OPT_rtlib_EQ);
+  RuntimeLibType RLT = ToolChain::RLT_CompilerRT;
+  if (A) {
+    StringRef Value = A->getValue();
+    if (Value == "libgcc") {
+      getDriver().Diag(diag::err_drv_unsupported_rtlib_for_platform)
+          << Value << "NeXTSTEP";
+    } else if (Value != "compiler-rt" && Value != "platform") {
+      // Keep the generic invalid-name diagnostic and let it select this
+      // toolchain's compiler-rt default.
+      RLT = ToolChain::GetRuntimeLibType(Args);
+    }
+  }
+
+  if (RLT != ToolChain::RLT_CompilerRT)
+    return RLT;
+
+  std::string CPU = tools::m68k::getM68kTargetCPU(Args, getTriple());
+  if (CPU != "M68020" && CPU != "M68030" && CPU != "M68040" &&
+      CPU != "M68060")
+    getDriver().Diag(diag::err_drv_nextstep_compiler_rt_unsupported_cpu)
+        << CPU;
+
+  // The compiler-rt profile uses the default M68k ABI, with its historical
+  // 16-bit scalar alignment. Compatibility with the alternate align-int ABI
+  // has not been established, so do not select this archive for that ABI.
+  if (const Arg *ABI = Args.getLastArg(options::OPT_malign_int,
+                                       options::OPT_mno_align_int,
+                                       options::OPT_mabi_EQ)) {
+    bool UsesAlignInt = ABI->getOption().matches(options::OPT_malign_int) ||
+                        (ABI->getOption().matches(options::OPT_mabi_EQ) &&
+                         StringRef(ABI->getValue()) == "align-int");
+    if (UsesAlignInt)
+      getDriver().Diag(diag::err_drv_nextstep_compiler_rt_unsupported_abi);
+  }
+
+  return RLT;
+}
+
+std::string NextStep::getCompilerRT(const ArgList &Args, StringRef Component,
+                                   FileType Type, bool IsFortran) const {
+  if (Component == "builtins" && Type == ToolChain::FT_Static && !IsFortran)
+    return ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
+  return MachO::getCompilerRT(Args, Component, Type, IsFortran);
+}
+
 Tool *NextStep::buildLinker() const {
   return new tools::nextstep::Linker(*this);
 }
@@ -156,10 +205,11 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   const bool NoStdLib = Args.hasArg(options::OPT_nostdlib);
   const bool NoStartFiles = Args.hasArg(options::OPT_nostartfiles);
-  const bool NoDefaultLibs =
-      Args.hasArg(options::OPT_nodefaultlibs, options::OPT_nolibc);
+  const bool NoDefaultLibs = Args.hasArg(options::OPT_nodefaultlibs);
+  const bool NoLibC = Args.hasArg(options::OPT_nolibc);
   const bool LinkStartFiles = !NoStdLib && !NoStartFiles;
-  const bool LinkSystemLibrary = !NoStdLib && !NoDefaultLibs;
+  const bool LinkSystemLibrary = !NoStdLib && !NoDefaultLibs && !NoLibC;
+  const bool LinkRuntimeLibraries = !NoStdLib && !NoDefaultLibs;
 
   SmallString<128> SysRoot = getNextStepSysRoot(TC, Args);
   if ((LinkStartFiles || LinkSystemLibrary) && SysRoot.empty()) {
@@ -205,6 +255,9 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
                             options::OPT_u_Group, options::OPT_Wl_COMMA,
                             options::OPT_Xlinker});
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
+
+  if (LinkRuntimeLibraries)
+    AddRunTimeLibs(TC, D, CmdArgs, Args);
 
   if (LinkSystemLibrary)
     CmdArgs.push_back("-lsys_s");

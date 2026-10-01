@@ -203,6 +203,10 @@ def err_drv_invalid_rtlib_name : Error<
   "invalid runtime library name in argument '%0'">;
 def err_drv_unsupported_rtlib_for_platform : Error<
   "unsupported runtime library '%0' for platform '%1'">;
+def err_drv_nextstep_compiler_rt_unsupported_cpu : Error<
+  "compiler-rt for NeXTSTEP requires an M68020-or-later CPU (got '%0')">;
+def err_drv_nextstep_compiler_rt_unsupported_abi : Error<
+  "compiler-rt for NeXTSTEP does not support the M68k 'align-int' ABI">;
 def err_drv_invalid_unwindlib_name : Error<
   "invalid unwind library name in argument '%0'">;
 def err_drv_unsupported_unwind_for_platform : Error<

@@ -1,12 +1,29 @@
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk %s 2>&1 | FileCheck %s --check-prefix=LINK --implicit-check-not=-platform_version --implicit-check-not=-macos_version_min --implicit-check-not=-dynamic --implicit-check-not=-lSystem --implicit-check-not='"/usr/lib/' --implicit-check-not='"-L/usr/lib/'
+// RUN: mkdir -p %t/runtime/lib/m68k-next-nextstep
+// RUN: touch %t/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime %s 2>&1 | FileCheck %s --check-prefix=RUNTIME-LINK
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -Wl,-e,wrapped_entry -e explicit_entry %s 2>&1 | FileCheck %s --check-prefix=ENTRY
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -c %s 2>&1 | FileCheck %s --check-prefix=COMPILE
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -mcpu=68030 -c %s 2>&1 | FileCheck %s --check-prefix=MC68030
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -S %s 2>&1 | FileCheck %s --check-prefix=ASSEMBLY
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -E %s 2>&1 | FileCheck %s --check-prefix=PREPROCESS
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -nostdlib %s 2>&1 | FileCheck %s --check-prefix=NOSTDLIB
-// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -nostartfiles %s 2>&1 | FileCheck %s --check-prefix=NOSTARTFILES
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime -nostartfiles %s 2>&1 | FileCheck %s --check-prefix=NOSTARTFILES
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -nodefaultlibs %s 2>&1 | FileCheck %s --check-prefix=NODEFAULTLIBS
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime -nolibc %s 2>&1 | FileCheck %s --check-prefix=NOLIBC
+// RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
+// RUN: %clang --target=m68k-next-nextstep --rtlib=platform -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
+// RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -mcpu=68020 -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY-68020
+// RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -mcpu=68030 -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
+// RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -mcpu=68040 -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
+// RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -mabi=gnu -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
+// RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -mno-align-int -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
+// RUN: not %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk --rtlib=libgcc %s 2>&1 | FileCheck %s --check-prefix=RTLIBGCC
+// RUN: not %clang --target=m68k-next-nextstep --rtlib=invalid -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTINVALID
+// RUN: not %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -mcpu=68000 %s 2>&1 | FileCheck %s --check-prefix=RTCPU
+// RUN: not %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -malign-int %s 2>&1 | FileCheck %s --check-prefix=RTABI
+// RUN: not %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -mabi=align-int %s 2>&1 | FileCheck %s --check-prefix=RTABI
+// RUN: %clang -### --target=m68k-next-nextstep -nostdlib -mcpu=68000 %s 2>&1 | FileCheck %s --check-prefix=NOSTDLIB-68000
 // RUN: not %clang -### --target=m68k-next-nextstep -fuse-ld=lld %s 2>&1 | FileCheck %s --check-prefix=SYSROOT
 // RUN: not %clang -### --target=m68k-next-nextstep -arch x86_64 %s 2>&1 | FileCheck %s --check-prefix=ARCH-MISMATCH
 // RUN: %clang -### --target=m68k-unknown-unknown-macho -fuse-ld=lld -nostdlib %s 2>&1 | FileCheck %s --check-prefix=GENERIC-MACHO
@@ -29,6 +46,8 @@
 // LINK-SAME: "/nextstep-sdk/usr/lib/crt0.o"
 // LINK-SAME: "-e" "start"
 // LINK-SAME: "-lsys_s"
+// RUNTIME-LINK: "{{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a"
+// RUNTIME-LINK-SAME: "-lsys_s"
 // COMPILE: "-triple" "m68k-next-nextstep"
 // COMPILE: "-emit-obj"
 // COMPILE: "-mrelocation-model" "static"
@@ -58,14 +77,32 @@
 // NOSTDLIB: ld64.lld
 // NOSTDLIB-NOT: "crt0.o"
 // NOSTDLIB-NOT: "-lsys_s"
+// NOSTDLIB-NOT: "libclang_rt.builtins"
 
 // NOSTARTFILES: ld64.lld
 // NOSTARTFILES-NOT: "crt0.o"
+// NOSTARTFILES: "{{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a"
 // NOSTARTFILES: "-lsys_s"
 
 // NODEFAULTLIBS: ld64.lld
 // NODEFAULTLIBS: "/nextstep-sdk/usr/lib/crt0.o"
 // NODEFAULTLIBS-NOT: "-lsys_s"
+// NODEFAULTLIBS-NOT: "libclang_rt.builtins"
+
+// NOLIBC: ld64.lld
+// NOLIBC: "{{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a"
+// NOLIBC-NOT: "-lsys_s"
+
+// RTQUERY: {{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a
+// RTQUERY-68020: {{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a
+// RTLIBGCC: error: unsupported runtime library 'libgcc' for platform 'NeXTSTEP'
+// RTLIBGCC-NOT: "-lgcc"
+// RTINVALID: error: invalid runtime library name in argument '--rtlib=invalid'
+// RTCPU: error: compiler-rt for NeXTSTEP requires an M68020-or-later CPU (got 'M68000')
+// RTABI: error: compiler-rt for NeXTSTEP does not support the M68k 'align-int' ABI
+// NOSTDLIB-68000: ld64.lld
+// NOSTDLIB-68000-NOT: error:
+// NOSTDLIB-68000-NOT: "libclang_rt.builtins
 
 // ARCH-MISMATCH: error: unsupported option '-arch' for target 'x86_64-next-nextstep'
 
