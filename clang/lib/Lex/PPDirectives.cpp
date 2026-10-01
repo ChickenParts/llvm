@@ -2162,6 +2162,7 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
   Token FilenameTok;
   if (LexHeaderName(FilenameTok))
     return;
+  std::optional<SourceLocation> ConsumedEndOfDirective;
 
   // NeXTSTEP headers form names by expanding adjacent ordinary string
   // literals in a macro replacement list. The same concatenation is not
@@ -2192,7 +2193,10 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
         if (!NextTok.is(tok::string_literal) ||
             !NextTok.getLocation().isMacroID() || NextStr.size() < 2 ||
             NextStr.front() != '"' || NextStr.back() != '"') {
-          EnterToken(NextTok, /*IsReinject=*/true);
+          if (NextTok.is(tok::eod))
+            ConsumedEndOfDirective = NextTok.getLocation();
+          else
+            EnterToken(NextTok, /*IsReinject=*/true);
           break;
         }
 
@@ -2235,8 +2239,13 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
   // that we allow macros that expand to nothing after the filename, because
   // this falls into the category of "#include pp-tokens new-line" specified
   // in C99 6.10.2p4.
+  // An already consumed EOD must not be reinjected: its one-token lexer would
+  // still be active when an included or imported source file is entered.
   SourceLocation EndLoc =
-      CheckEndOfDirective(IncludeTok.getIdentifierInfo()->getNameStart(), true);
+      ConsumedEndOfDirective
+          ? *ConsumedEndOfDirective
+          : CheckEndOfDirective(IncludeTok.getIdentifierInfo()->getNameStart(),
+                                true);
 
   auto Action = HandleHeaderIncludeOrImport(HashLoc, IncludeTok, FilenameTok,
                                             EndLoc, LookupFrom, LookupFromFile);
