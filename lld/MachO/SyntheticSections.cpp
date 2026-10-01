@@ -2333,8 +2333,8 @@ void macho::createSyntheticSymbols() {
   };
 
   switch (config->outputType) {
-    // FIXME: Assign the right address value for these symbols
-    // (rather than 0). But we need to do that after assignAddresses().
+  // FIXME: Assign the right address value for absolute header symbols after
+  // assignAddresses().
   case MH_EXECUTE:
     // If linking PIE, __mh_execute_header is a defined symbol in
     //  __TEXT, __text)
@@ -2342,6 +2342,13 @@ void macho::createSyntheticSymbols() {
     if (config->isPic)
       symtab->addSynthetic("__mh_execute_header", in.header->isec, /*value=*/0,
                            /*isPrivateExtern=*/false, /*includeInSymtab=*/true,
+                           /*referencedDynamically=*/true);
+    else if (target->isNeXTStatic())
+      // NeXTSTEP's fixed-VM runtime uses this absolute symbol to find the
+      // executable header, which starts immediately after __PAGEZERO.
+      symtab->addSynthetic("__mh_execute_header", /*isec=*/nullptr,
+                           target->pageZeroSize, /*isPrivateExtern=*/false,
+                           /*includeInSymtab=*/true,
                            /*referencedDynamically=*/true);
     else
       symtab->addSynthetic("__mh_execute_header", /*isec=*/nullptr, /*value=*/0,
