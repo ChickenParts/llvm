@@ -1,0 +1,85 @@
+# REQUIRES: m68k
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld64.lld -arch m68k -static -e _main -o %t %t.o
+# RUN: llvm-nm -n %t > %t.nm
+# RUN: llvm-objdump --macho --section=__text --full-contents %t > %t.dump
+# RUN: cat %t.nm %t.dump | FileCheck %s
+# RUN: sed 's/symbolnum: 0/symbolnum: 2/g' %s > %t.bad.yaml
+# RUN: yaml2obj %t.bad.yaml -o %t.bad.o
+# RUN: not ld64.lld -arch m68k -static -e _main -o %t.bad %t.bad.o 2>&1 | FileCheck %s --check-prefix=INVALID
+
+# A local relocation with symbolnum R_ABS has no section referent. Its
+# embedded absolute addend must be preserved by the static link. The
+# PC-relative case must also account for the input-to-output section movement.
+# CHECK: [[#%x, TEXT:]] T _main
+# CHECK: Contents of section __TEXT,__text:
+# CHECK-NEXT: {{ *}}{{[0-9a-f]+}} f0000000 [[#%x, 0xffffffff + 0x1010 - TEXT + 1]]
+# INVALID: error: {{.*}}M68k local relocation section index 2 is out of range
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 0x00000006
+  cpusubtype: 0x00000002
+  filetype: 0x00000001
+  ncmds: 2
+  sizeofcmds: 148
+  flags: 0
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 124
+    segname: __TEXT
+    vmaddr: 0x1000
+    vmsize: 8
+    fileoff: 0xB0
+    filesize: 8
+    maxprot: 7
+    initprot: 5
+    nsects: 1
+    flags: 0
+    Sections:
+      - sectname: __text
+        segname: __TEXT
+        addr: 0x1000
+        size: 8
+        offset: 0xB0
+        align: 2
+        reloff: 0xB8
+        nreloc: 2
+        flags: 0x80000000
+        reserved1: 0
+        reserved2: 0
+        content: F000000000000010
+        relocations:
+          - address: 0
+            symbolnum: 0
+            pcrel: false
+            length: 2
+            extern: false
+            type: 0
+            scattered: false
+            value: 0
+          - address: 4
+            symbolnum: 0
+            pcrel: true
+            length: 2
+            extern: false
+            type: 0
+            scattered: false
+            value: 0
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 0xC8
+    nsyms: 1
+    stroff: 0xD4
+    strsize: 7
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x0F
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1000
+  StringTable: ['', _main]
+...

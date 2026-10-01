@@ -645,8 +645,25 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
       // Recover the expression addend before subtracting the output PC.
       if (target->isNeXTStatic() && relInfo.r_pcrel)
         r.addend += sec.addr + relInfo.r_address;
+    } else if (target->isNeXTStatic() && relInfo.r_symbolnum == R_ABS) {
+      // NeXT's local R_ABS relocation has an absolute zero base rather than
+      // a section ordinal. Keep its embedded value, adjusting an input-relative
+      // PC displacement for the eventual output location when necessary.
+      r.referent = make<Defined>(
+          "", this, nullptr, /*value=*/0, /*size=*/0, /*isWeakDef=*/false,
+          /*isExternal=*/false, /*isPrivateExtern=*/false,
+          /*includeInSymtab=*/false, /*isReferencedDynamically=*/false,
+          /*noDeadStrip=*/false);
+      if (relInfo.r_pcrel)
+        r.addend = totalAddend + sec.addr + relInfo.r_address;
+      else
+        r.addend = static_cast<uint64_t>(totalAddend) &
+                   ((uint64_t(1) << (8u << relInfo.r_length)) - 1);
     } else {
       assert(!isSubtrahend);
+      if (target->isNeXTStatic() && relInfo.r_symbolnum > sectionHeaders.size())
+        fatal(toString(this) + ": M68k local relocation section index " +
+              Twine(relInfo.r_symbolnum) + " is out of range");
       const SectionHeader &referentSecHead =
           sectionHeaders[relInfo.r_symbolnum - 1];
       uint64_t referentOffset;
