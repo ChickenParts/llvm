@@ -978,6 +978,20 @@ bool M68kDAGToDAGISel::SelectARII(SDNode *Parent, SDValue N, SDValue &Disp,
     return false;
   }
 
+  // Prefer an ARID displacement when the index is constant and the combined
+  // frame-index offset fits there. This keeps large constant GEP offsets from
+  // becoming indexed register accesses.
+  if (AM.hasFrameIndex()) {
+    if (auto *ConstantIndex = dyn_cast<ConstantSDNode>(AM.IndexReg)) {
+      M68kISelAddressMode ARID(M68kISelAddressMode::AddrType::ARID);
+      if (!AddOverflow(AM.Disp, ConstantIndex->getSExtValue(), ARID.Disp) &&
+          doesDispFitFI(ARID)) {
+        LLVM_DEBUG(dbgs() << "REJECT: Constant index fits ARID displacement\n");
+        return false;
+      }
+    }
+  }
+
   if (AM.hasFrameIndex()) {
     // ARII has only an 8-bit displacement. Materialize the frame index with
     // the 16-bit ARID form so large stack-frame offsets remain representable,
