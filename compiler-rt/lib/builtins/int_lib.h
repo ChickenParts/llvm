@@ -52,7 +52,11 @@
     defined(_AIX) || defined(__CYGWIN__)
 #define COMPILER_RT_ALIAS(name, aliasname) \
   COMPILER_RT_ABI __typeof(name) aliasname __attribute__((__alias__(#name)));
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__MACH__)
+// Mach-O (Darwin and NeXT, including m68k-next-nextstep which defines
+// __MACH__ but not __APPLE__): emit Darwin-style "alias = target" with the
+// __USER_LABEL_PREFIX__ underscore. This keeps the required equality/ordering
+// aliases (including __nedf2) exported without faking __APPLE__.
 #if defined(VISIBILITY_HIDDEN)
 #define COMPILER_RT_ALIAS_VISIBILITY(name) \
   __asm__(".private_extern " SYMBOL_NAME(name));
