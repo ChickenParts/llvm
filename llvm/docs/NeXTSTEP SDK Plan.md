@@ -30,14 +30,14 @@ loader acceptance test. No proprietary SDK files are committed to LLVM.
   stack-alignment and driver-routing gaps with regression tests.
 - [x] Implement the required target-specific ABI and driver/sysroot behavior;
   test generic M68k ELF and Mach-O targets alongside the NeXT target.
-- [ ] Probe the original SDK link. Implement only the evidenced native input
+- [x] Probe the original SDK link. Implement only the evidenced native input
   and loader requirements, with synthetic independently authored fixtures.
 - [x] Add maintained Ruby/Ninja SDK compile/link/format rules using an explicit
-  local sysroot, without copying or rebuilding a substitute runtime. This gate
-  passes; guest execution remains open below.
-- [ ] Run the SDK executable in a disposable guest overlay. Record tool/input
+  local sysroot, without copying or rebuilding a substitute runtime. Both this
+  format gate and the original SDK guest execution gate pass.
+- [x] Run the SDK executable in a disposable guest overlay. Record tool/input
   hashes, commands, marker and exit status; distinguish blockers from passes.
-- [ ] Review, commit and push each tranche. Rebase tested work onto
+- [x] Review, commit and push each tranche. Rebase tested work onto
   `metachicken` and incrementally update the canonical compiler using Ninja.
 
 ## Build coordination
@@ -64,9 +64,13 @@ to consume the original system libraries.
   locations while retaining the earlier flat sysroot layout.
 - [x] Reproduce NeXT's quoted architecture macro and adjacent-string include
   extension on the NeXT target, with modern-target controls.
-- [ ] Read the original sorted BSD archive index and diagnose malformed
+- [x] Read the original sorted BSD archive index and diagnose malformed
   archive children without asserting; use independent regression fixtures.
-- [ ] Build the maintained C smoke with the original 3.1 headers, CRT and host
+- [x] Build the maintained C smoke with the original 3.1 headers, CRT and host
   archive, then validate the marker and zero status in the original guest.
-- [ ] Integrate reviewed changes by rebasing, push each commit, and update
+- [x] Integrate reviewed changes by rebasing, push each commit, and update
   the shared toolchain incrementally with Ninja.
+
+The original 3.1 C/shared-runtime milestone passes. Further work includes
+creating shared libraries and broader Objective-C/C++, GUI and OPENSTEP
+coverage; those are separate milestones from consuming the original runtime.

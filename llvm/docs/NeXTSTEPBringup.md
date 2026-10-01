@@ -246,14 +246,15 @@ Objective-C, graphical Workspace, or OPENSTEP acceptance.
 Use `m68k-next-nextstep` for the NeXT C ABI and SDK driver. The compiler
 defaults to M68040, returns C pointers in D0, and uses four-byte stack
 alignment while retaining two-byte scalar alignment. An explicit SDK sysroot
-supplies `usr/include`, `usr/lib/crt0.o` and `usr/lib/libsys_s.a`; linking
+supplies headers in `usr/include` (including its original `ansi` and `bsd`
+subdirectories), plus `crt0.o` and `libsys_s.a` in `usr/lib` or `lib`; linking
 without a sysroot fails instead of selecting host development files.
 
-The available media contain NeXTSTEP runtimes and OPENSTEP 4.2 Developer
-packages. The latter use a different shared-library format and must not be
-described as a matching NeXTSTEP 3.1 SDK. Local acceptance may explicitly use
-archived libc development components and an original fixed-VM runtime;
-record their separate provenance. No SDK payload belongs in this repository.
+Use the original NeXTSTEP 3.1 Developer SDK for the matching guest. OPENSTEP
+4.2 Developer packages use a different shared-library format and are not a
+matching NeXTSTEP 3.1 SDK. Earlier experiments used archived libc components
+and an explicit fixed-VM runtime with separate provenance. No SDK payload
+belongs in this repository.
 
 Generate the maintained C smoke build with:
 
@@ -274,14 +275,14 @@ The manifest does not assert guest execution. The guest acceptance marker is
 `LLVM-NEXTSTEP-SDK-PASS argc=N` with positive `N`, followed by exit status
 zero; record it with `guest.rb record --marker SDK`.
 
-The current `nextstep-sdk` build compiles, links and passes format checking
+The earlier mixed-provenance `nextstep-sdk` build compiled, linked and passed
+format checking
 with the archived headers and `usr/lib/crt0.o`, plus an explicit original
-`libsys_s.B.shlib`. In the disposable original guest the program traps with
+`libsys_s.B.shlib`. In the disposable original guest the program trapped with
 `Floating exception` (status 136) before `main`; no SDK pass marker was seen.
 The direct FVMLIB input does not reproduce the historical `libsys_s.a`
-host-archive initialization path, and the matching archive remains unavailable
-(the `/mnt/e/library` audit found only OPENSTEP 4.2 Intel User/Developer
-packages). Provenance also has an unresolved startup mismatch: the sysroot
+host-archive initialization path; the matching archive was unavailable during
+that initial audit. Provenance also had an unresolved startup mismatch: the sysroot
 receipt identifies `libc/next-csu/crt0.o`, while the archived source is
 `libc/next/csu/crt0.s`; the source calls `__init_shlibs` before the Mach/cthread
 callbacks, but the selected `next-csu` object calls those callbacks first.
@@ -290,11 +291,66 @@ explained by the original `indr` installation step: the host archive supplies
 indirect symbols for the renamed library exports. Direct runtime symbols
 alone do not supply that contract. The observed trap is division by a zero
 page size after Mach initialization was skipped; a matching startup and host
-archive initialization/indirection path still needs validation. SDK execution
-acceptance remains open.
+archive initialization/indirection path was required. The original 3.1 SDK
+acceptance below supersedes this failed mixed-input experiment; its failure
+receipt remains preserved.
 
 `check-static.rb` rejects fixed-VM library commands by default.
 `--allow-fvmlib` validates and reports them separately; the guest launcher
 accepts the same explicit option. This gate consumes historical shared
 libraries. It does not establish library creation, modern dyld, OPENSTEP
 4.2, Objective-C, C++ or GUI support.
+
+## Original NeXTSTEP 3.1 SDK acceptance, 2026-09-30
+
+The supplied Developer CD contains universal M68k/i386 `crt0.o` and
+`libsys_s.a`, together with the original ANSI/BSD development headers. The
+M68k slices and untouched headers are staged at
+`/mnt/build/llvm/nextstep-bringup/sdk-nextstep31`; `provenance.json` records
+the media hash, UFS extraction base, original paths and staged input hashes.
+The installation archive and Developer CD are archived with checksums under
+`/mnt/e/library/os/NeXT/NeXTSTEP 3.1/`. No original SDK payload is checked in.
+
+Clang supports the SDK's architecture macro/header-name extension and its
+GNU-mode `_NEXT_SOURCE` default. LLVM reads the host archive's native-endian
+sorted BSD index. LLD consumes its fixed-VM load commands, stripped reservation
+metadata, indirect exports and local absolute relocations. The linked program
+requests `/usr/shlib/libsys_s.B.shlib`, minor version 55, at `0x05000000`,
+matching the original guest. NeXT's original `printf` returns zero on success;
+the smoke rejects negative results and separately requires the visible marker.
+
+The maintained smoke built at `-O2` with the original headers, startup object
+and host archive. In a fresh single-user overlay it printed
+`LLVM-NEXTSTEP-SDK-PASS argc=1` and returned status 0, exercising startup,
+allocation, pointer returns, string operations, variadic output and cleanup
+through the original shared runtime. The executable was 36168 bytes. The
+accepted QEMU is the same repair-worktree binary identified above; this does
+not claim acceptance of the main NeXT emulator or its uncommitted repair.
+
+Candidate evidence is under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/sdk31-original/`, including the
+immutable `candidate-acceptance.json`, executable/tool/SDK hashes and
+`final-execution.png`. The earlier zero-page-size failure and the smoke's
+incorrect positive-`printf` check are preserved as separate failed receipts.
+
+The changes are integrated by rebase and pushed to `metachicken`. The shared
+compiler at `/mnt/build/llvm/metachicken-llvm` was updated incrementally with
+Ninja from compiler revision `1cae58d3e0ea`. Its assertions-enabled validation
+passes six Clang, 48 archive and 13 linker tests (two additional tests are
+unsupported). The shared SDK executable is byte-for-byte identical to the
+accepted candidate and independently printed the same marker with status 0.
+`shared-acceptance.json` and `shared-execution.png` record that execution,
+including the canonical toolchain and original SDK input hashes.
+
+Use the maintained consumer command with the shared compiler:
+
+```sh
+ruby llvm/utils/nextstep/build-sdk.rb \
+  --sysroot /mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  --toolchain /mnt/build/llvm/metachicken-llvm \
+  --work-dir /mnt/build/llvm/nextstep-bringup/sdk-nextstep31-shared
+```
+
+This establishes linking and executing C against the original fixed-VM shared
+runtime. Creating shared libraries, modern dyld, complete Objective-C/C++ SDK
+coverage, GUI applications and OPENSTEP acceptance remain separate work.
