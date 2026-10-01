@@ -50,6 +50,10 @@ public:
   bool IsBlocksDefault() const override { return false; }
   bool hasBlocksRuntime() const override { return false; }
 
+  // NeXTSTEP uses the original fragile Objective-C ABI.
+  bool IsObjCNonFragileABIDefault() const override { return false; }
+  ObjCRuntime getDefaultObjCRuntime(bool) const override;
+
   bool isPICDefault() const override { return false; }
   UnwindTableLevel
   getDefaultUnwindTableLevel(const llvm::opt::ArgList &) const override {
@@ -58,6 +62,10 @@ public:
 
 protected:
   Tool *buildLinker() const override;
+  void
+  addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
+                        llvm::opt::ArgStringList &CC1Args, BoundArch BA,
+                        Action::OffloadKind DeviceOffloadKind) const override;
 };
 
 } // namespace toolchains

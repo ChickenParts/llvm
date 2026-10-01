@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "NextStep.h"
+#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
@@ -73,6 +74,25 @@ NextStep::NextStep(const Driver &D, const llvm::Triple &Triple,
         << "-arch" << Triple.getTriple();
 }
 
+ObjCRuntime NextStep::getDefaultObjCRuntime(bool isNonFragile) const {
+  if (isNonFragile)
+    getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
+        << "-fobjc-nonfragile-abi" << getTriple().getTriple();
+
+  return ObjCRuntime(ObjCRuntime::FragileMacOSX, llvm::VersionTuple());
+}
+
+void NextStep::addClangTargetOptions(
+    const ArgList &DriverArgs, ArgStringList &CC1Args, BoundArch BA,
+    Action::OffloadKind DeviceOffloadKind) const {
+  MachO::addClangTargetOptions(DriverArgs, CC1Args, BA, DeviceOffloadKind);
+
+  // The original NeXTSTEP SDK declares va_end before replacing it with an
+  // empty macro. Disable only the library-name builtin so that declaration is
+  // accepted; the explicit __builtin_va_end remains available.
+  CC1Args.push_back("-fno-builtin-va_end");
+}
+
 Tool *NextStep::buildLinker() const {
   return new tools::nextstep::Linker(*this);
 }
@@ -87,30 +107,30 @@ void NextStep::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
   const bool ForceBuiltinInc = DriverArgs.hasFlag(
       options::OPT_ibuiltininc, options::OPT_nobuiltininc, /*Default=*/false);
 
+  // The SDK's C headers define compatibility macros that must take priority
+  // over Clang's resource headers (notably stdarg.h's va_end macro).
+  if (!NoStdInc && !NoStdlibInc) {
+    SmallString<128> SysRoot = getNextStepSysRoot(*this, DriverArgs);
+    // A cross build must not fall back to the build host's system headers.
+    if (!SysRoot.empty()) {
+      llvm::sys::path::append(SysRoot, "usr", "include");
+      // NeXTSTEP keeps its ANSI and BSD headers in separate subdirectories.
+      const char *IncludeSubdirs[] = {"ansi", "bsd"};
+      for (const char *Subdir : IncludeSubdirs) {
+        SmallString<128> IncludeDir(SysRoot);
+        llvm::sys::path::append(IncludeDir, Subdir);
+        if (llvm::sys::fs::is_directory(IncludeDir))
+          addExternCSystemInclude(DriverArgs, CC1Args, IncludeDir);
+      }
+      addExternCSystemInclude(DriverArgs, CC1Args, SysRoot);
+    }
+  }
+
   if (!(NoStdInc && !ForceBuiltinInc) && !NoBuiltinInc) {
     SmallString<128> BuiltinInclude(D.ResourceDir);
     llvm::sys::path::append(BuiltinInclude, "include");
     addSystemInclude(DriverArgs, CC1Args, BuiltinInclude);
   }
-
-  if (NoStdInc || NoStdlibInc)
-    return;
-
-  SmallString<128> SysRoot = getNextStepSysRoot(*this, DriverArgs);
-  // A cross build must not fall back to the build host's system headers.
-  if (SysRoot.empty())
-    return;
-
-  llvm::sys::path::append(SysRoot, "usr", "include");
-  // NeXTSTEP keeps its ANSI and BSD headers in separate subdirectories.
-  const char *IncludeSubdirs[] = {"ansi", "bsd"};
-  for (const char *Subdir : IncludeSubdirs) {
-    SmallString<128> IncludeDir(SysRoot);
-    llvm::sys::path::append(IncludeDir, Subdir);
-    if (llvm::sys::fs::is_directory(IncludeDir))
-      addExternCSystemInclude(DriverArgs, CC1Args, IncludeDir);
-  }
-  addExternCSystemInclude(DriverArgs, CC1Args, SysRoot);
 }
 
 } // namespace toolchains

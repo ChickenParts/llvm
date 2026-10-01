@@ -8831,8 +8831,9 @@ ObjCRuntime Clang::AddObjCRuntimeArgs(const ArgList &args,
 
     // -fnext-runtime
   } else if (runtimeArg->getOption().matches(options::OPT_fnext_runtime)) {
-    // On Darwin, make this use the default behavior for the toolchain.
-    if (getToolChain().getTriple().isOSDarwin()) {
+    // On Darwin and NeXTSTEP, use the toolchain's default runtime.
+    if (getToolChain().getTriple().isOSDarwin() ||
+        getToolChain().getTriple().isOSNextStep()) {
       runtime = getToolChain().getDefaultObjCRuntime(isNonFragile);
 
       // Otherwise, build for a generic macosx port.
