@@ -383,10 +383,12 @@ requires `LLVM-NEXTSTEP-OBJC-PASS argc=N` for positive N and observed status
 zero; record it through `guest.rb record --marker OBJC`. This is an exercised
 Objective-C CLI subset, not complete framework or language-runtime coverage.
 
-Original SDK variadic-function definitions remain unsupported (tracked in
-[LLVM #78](https://github.com/ChickenParts/llvm/issues/78)): `va_start`
-expands to the unknown `__builtin_next_arg`. Calling existing variadic runtime
-functions such as printf is covered. Shared-library creation, complete
+Original SDK variadic-function definitions are supported by the M68k
+`__builtin_next_arg` implementation for
+[LLVM #78](https://github.com/ChickenParts/llvm/issues/78). The builtin uses
+the existing native `va_start` lowering; the SDK headers remain unchanged.
+Calling existing variadic runtime functions such as printf is covered.
+Shared-library creation, complete
 Objective-C/C++ SDK coverage, GUI, modern dyld and OPENSTEP remain separate
 milestones. The detailed task and dogfood results are in
 `NeXTSTEP Objective-C Plan.md`.
@@ -403,3 +405,75 @@ the C executable is
 `93d8106401f4b5c51392f24d066b72ef083036548cdb6b819bec430564c8f2c8`.
 SDK input receipts are `objc-shared/sdk-inputs.json` and
 `sdk-nextstep31-shared/sdk-inputs.json` under the same bring-up directory.
+
+## Original-source acceptance, 2026-10-01
+
+Real original sources are now part of the acceptance workstream. The external
+`NeXTSrc/cmds-42/bin/echo/echo.c` and `cmds-42/usr.ucb/wc/wc.c` compile and
+link unchanged with GNU89, M68040, the original 3.1 SDK, and the normal Clang
+driver. The maintained helper builds through the `nextstep-original` Ninja
+target, records source/SDK/tool hashes, and checks the historical Mach-O and
+fixed-VM library commands. Its receipts deliberately do not imply execution.
+
+```sh
+ruby llvm/utils/nextstep/build-original.rb \
+  --source-root /home/blanham/projects/NeXT/references/original-source/NeXTSrc \
+  --sysroot /mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  --work-dir /mnt/build/llvm/nextstep-bringup/original
+```
+
+These real sources exposed [LLVM #79](https://github.com/ChickenParts/llvm/issues/79):
+the original stdio data is outside the small code model's 16-bit PC-relative
+range. NeXTSTEP now defaults to the existing large model, using absolute-long
+addresses. Explicit code models and generic M68k defaults are preserved.
+
+Candidate code at `ec2e97b8069d` passes 13 focused Clang tests, four generic
+varargs regressions, and all 17 M68k code-model tests. The helper's twelve
+Ruby-only path fixtures pass; output paths must stay under `/mnt/build/llvm`
+without overlapping source or SDK inputs, including symlink routes.
+
+Independent guest checks pass against the original fixed-VM runtime: `echo`
+prints multiple arguments and preserves no-newline output; `wc` reports
+2 lines, 3 words and 14 bytes for the known fixture, 0/2/7 for input without
+a newline, and 0/0/0 for empty input. Successful commands return zero and
+an invalid `wc` option returns one. The parent-built mixed-argument probe
+prints `LLVM-NEXTSTEP-VARARGS-PASS argc=1` with status zero, checking promoted
+integers, pointers, named and variadic double bit transfers, a long, restart
+of `va_start`, and small named arguments.
+
+The assertions-enabled shared compiler at `ec2e97b8069d` passes 17 Clang
+tests, all 110 M68k code-generation tests, nine focused linker tests, and the
+twelve Ruby helper fixtures. Fresh shared utility/varargs builds are
+byte-identical to the independently checked candidate binaries; their guest
+commands were repeated successfully. Fresh shared C and Objective-C SDK
+smokes also print their expected markers with status zero, exercising the
+new code-model default against the original runtime.
+
+Candidate evidence is in
+`/mnt/build/llvm/nextstep-bringup/guest-runs/original-source-candidate/`:
+`original-source-acceptance.json`, `execution.png`, and `boundaries.png`.
+Final shared evidence is `shared-source-acceptance.json` with
+`shared-execution.png` in that same guest run directory. It records fresh
+shared compiler, linker, source, SDK, build-tool and executable hashes, plus
+the artifact-identity comparison and test logs. The shared C executable SHA256
+is `50b8fe4ba1f20e6328dab5f165ea7ef5fd1980552f9385ed57a439e091fcb798`;
+the Objective-C executable is
+`e59cab75fd27a9e211be023ab18828942983dd4115df4b30e59d9187a2f3123f`.
+The utility binaries match independently generated parent-oracle builds.
+`smoke-varargs.c` retains the argument-transfer probe; its parent Ninja rules
+and build/IR logs are under `nextstep-bringup/legacy-varargs/`.
+
+Floating-point arithmetic is a separate evidenced gap:
+[LLVM #80](https://github.com/ChickenParts/llvm/issues/80) tracks the missing
+`___nedf2` comparison helper and maintained runtime/native-FPU support. Double
+argument transfer acceptance does not establish arithmetic support. The
+inventory and progression through utilities, libc/ObjC clients, frameworks,
+and separate kernel/ROM milestones are in `NeXTOriginalSourceInventory.md`.
+
+Patty 0.115.1 used henshaw/meta/contributor for the consumer helper at
+$0.053348 settled cost; cumulative use of the authorized initial $2 allowance
+is $0.095923. External-read setup was incomplete in that run, so the parent
+performed the source inventory. Setup and immutable-input oracle findings
+were reported in [Patty #515](https://github.com/ChickenParts/Patty/issues/515).
+Luna Max implemented the compiler fixes and corrected helper path guards;
+the coordinator reviewed, built, and checked guest behavior independently.

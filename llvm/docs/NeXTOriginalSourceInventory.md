@@ -55,7 +55,8 @@ Candidate guest execution passes: echo prints the multiword arguments and
 preserves its no-newline option; wc reports 2 lines, 3 words and 14 bytes for
 the known fixture. All shell statuses are zero. Evidence is under
 `/mnt/build/llvm/nextstep-bringup/guest-runs/original-source-candidate/`.
-Shared-compiler validation is pending. Format
+Shared-compiler builds are byte-identical and pass a repeated guest run;
+`shared-source-acceptance.json` records the final shared evidence. Format
 receipts include the SDK’s fixed-VM `/usr/shlib/libsys_s.B.shlib` reference
 (minor version 55, header `0x05000000`). This does not establish full libc,
 Objective-C, or framework runtime coverage.
@@ -68,8 +69,8 @@ Run from the LLVM checkout with the external source tree and SDK supplied:
 ruby llvm/utils/nextstep/build-original.rb \
   --source-root /home/blanham/projects/NeXT/references/original-source/NeXTSrc \
   --sysroot /mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
-  --toolchain /mnt/build/llvm/builds/ia16-builtins \
-  --work-dir /mnt/build/llvm/nextstep-bringup/source-probe/helper
+  --toolchain /mnt/build/llvm/metachicken-llvm \
+  --work-dir /mnt/build/llvm/nextstep-bringup/original
 ```
 
 The default builds both utilities. Select with `--target echo`, `--target wc`,
@@ -92,7 +93,7 @@ validate helper path handling, not original software builds or execution.
 ## Staged acceptance
 
 1. **Utilities:** `echo` and `wc` are the current compile/link/format targets;
-   their candidate guest behavior passes.
+   their candidate and shared guest behavior passes.
 2. **Libc and Objective-C clients:** add original utilities and clients of
    `libc-34.1` and `objc-34`, each with an explicit acceptance case.
 3. **Framework clients:** add `libNeXT-52.2` and `appkit-105.2` clients after

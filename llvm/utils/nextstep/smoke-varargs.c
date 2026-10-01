@@ -6,7 +6,10 @@
 __attribute__((noinline))
 int check_mixed(int tag, double anchor, const char *fixed, ...) {
   va_list ap;
-  volatile union { double value; unsigned words[2]; } anchor_bits, real_bits;
+  volatile union {
+    double value;
+    unsigned words[2];
+  } anchor_bits, real_bits;
   int small;
   const char *pointer;
   double real;
@@ -20,8 +23,12 @@ int check_mixed(int tag, double anchor, const char *fixed, ...) {
   anchor_bits.value = anchor;
   real_bits.value = real;
   if (tag != 17 || anchor_bits.words[0] != 0x40040000U ||
-      anchor_bits.words[1] != 0 || fixed[0] != 'F') return 1;
-  if (small != -123 || pointer[0] != 'V' || (real_bits.words[0] != 0x400a0000U || real_bits.words[1] != 0) || word != 0x12345678L) return 2;
+      anchor_bits.words[1] != 0 || fixed[0] != 'F')
+    return 1;
+  if (small != -123 || pointer[0] != 'V' ||
+      real_bits.words[0] != 0x400a0000U || real_bits.words[1] != 0 ||
+      word != 0x12345678L)
+    return 2;
   va_start(ap, fixed);
   small = va_arg(ap, int);
   va_end(ap);
@@ -40,11 +47,15 @@ int check_after_small(unsigned char lead, short second, ...) {
 
 int main(int argc, char **argv) {
   int result;
-  if (argc != 1 || !argv) return 5;
+  if (argc != 1 || !argv)
+    return 5;
   result = check_mixed(17, 2.5, "FIXED", (short)-123, "VARARG", 3.25, 0x12345678L);
-  if (result) return result;
+  if (result)
+    return result;
   result = check_after_small(7, -11, 456);
-  if (result) return result;
-  if (printf("LLVM-NEXTSTEP-VARARGS-PASS argc=%d\n", argc) < 0) return 6;
+  if (result)
+    return result;
+  if (printf("LLVM-NEXTSTEP-VARARGS-PASS argc=%d\n", argc) < 0)
+    return 6;
   return 0;
 }
