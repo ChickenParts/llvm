@@ -94,12 +94,51 @@ target_compile_options(next_dc PRIVATE -fno-strict-aliasing)
 next_command(compress cmds-42/usr.ucb/compress compress.c)
 next_command(sort sgcmds-18/usr.bin/sort sort.c)
 target_compile_definitions(next_sort PRIVATE NeXT_MOD __STRICT_BSD__)
+next_command(cat sgcmds-18/bin/cat cat.c)
+target_compile_definitions(next_cat PRIVATE NeXT_MOD __STRICT_BSD__)
+# cat's NeXT_MOD source includes <mach.h>, which the original SDK keeps in mach/.
+target_include_directories(next_cat PRIVATE "${NEXT_SYSROOT}/usr/include/mach")
+next_command(head cmds-42/usr.ucb/head head.c)
+target_compile_definitions(next_head PRIVATE NeXT_MOD __STRICT_BSD__)
+next_command(tee cmds-42/bin/tee tee.c)
+next_command(uniq sgcmds-18/usr.bin/uniq uniq.c)
+target_compile_definitions(next_uniq PRIVATE NeXT_MOD __STRICT_BSD__)
 
 add_custom_target(nextstep-original-utilities
-  DEPENDS next_echo next_wc next_diff next_diffh next_tbl next_dc next_compress next_sort)
+  DEPENDS next_echo next_wc next_diff next_diffh next_tbl next_dc next_compress
+    next_sort next_cat next_head next_tee next_uniq)
 
 include(LibraryTargets.cmake)
 include(LibcTargets.cmake)
+
+# The shared compiler is updated in place. Track its executable explicitly:
+# unchanged command paths must not leave objects built by an older compiler.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_C_COMPILER}")
+find_program(NEXT_LINKER ld64.lld HINTS "${NEXT_TOOLCHAIN}/bin"
+  NO_DEFAULT_PATH REQUIRED)
+execute_process(COMMAND "${CMAKE_C_COMPILER}" --target=m68k-next-nextstep
+  --rtlib=compiler-rt -print-libgcc-file-name
+  OUTPUT_VARIABLE NEXT_BUILTINS_ARCHIVE OUTPUT_STRIP_TRAILING_WHITESPACE
+  COMMAND_ERROR_IS_FATAL ANY)
+if(NOT EXISTS "${NEXT_BUILTINS_ARCHIVE}")
+  message(FATAL_ERROR "Build the toolchain's NeXTSTEP compiler-rt archive first")
+endif()
+get_property(next_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(target IN LISTS next_targets)
+  get_target_property(next_sources ${target} SOURCES)
+  if(next_sources)
+    set_property(SOURCE ${next_sources} APPEND PROPERTY OBJECT_DEPENDS
+      "${CMAKE_C_COMPILER}")
+  endif()
+  get_target_property(next_kind ${target} TYPE)
+  if(next_kind STREQUAL "EXECUTABLE")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
+      "${CMAKE_C_COMPILER}" "${NEXT_LINKER}" "${NEXT_BUILTINS_ARCHIVE}"
+      "${NEXT_SYSROOT}/usr/lib/crt0.o" "${NEXT_SYSROOT}/usr/lib/libsys_s.a")
+  endif()
+endforeach()
+
 add_custom_target(nextstep-original-receipt
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/record-inputs.rb"
     --source-root "${NEXT_SOURCE_ROOT}" --sysroot "${NEXT_SYSROOT}"

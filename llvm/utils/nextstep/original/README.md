@@ -28,7 +28,8 @@ function-pointer compatibility diagnostics to visible warnings. It does not
 make every historical C extension valid or prove that a program executes
 correctly. Preserve strict-build logs when starting a new source group.
 
-Executables are in `bin/`: echo, wc, diff, diffh, sort, tbl, dc, and compress.
+Executables are in `bin/`: echo, wc, diff, diffh, sort, tbl, dc, compress,
+cat, head, tee, and uniq.
 Each executable passes the maintained Mach-O/FVMLIB format checker after
 linking. They link against the original SDK's fixed-VM shared runtime and the
 toolchain's own compiler-rt archive. Input and output comparisons in an actual
@@ -46,12 +47,18 @@ its allocator intentionally overlays incompatible `blk`/`wblk` structure types.
 Start acceptance at `-O0`, then validate `-O1` independently. Existing CMake
 caches retain their selected level when the default changes.
 
-The initial guest checks pass for echo, wc, diff on distinct files, diffh,
-sort, compress/decompress, and dc arithmetic at `-O0`. tbl passes plain-text
-input, but table processing still has an inconsistent failure under investigation.
-These are bounded smoke checks, not complete utility acceptance. At `-O2`, dc
-also fails arithmetic despite disabling strict aliasing. Keep optimization
-failures distinct from source compatibility and runtime acceptance work.
+Guest smoke checks pass for all twelve utilities at `-O0`, including table
+processing compared with the installed tbl, dc arithmetic, compress/decompress
+roundtrip, and tee's stdout and file outputs. These are bounded checks, not
+complete utility acceptance. The indexed stack-store bug discovered by tbl is
+tracked in [#84](https://github.com/ChickenParts/llvm/issues/84).
+Higher optimization levels have their own acceptance gate; dc failed arithmetic
+in the earlier `-O2` experiment even after disabling strict aliasing.
+
+Ninja tracks the compiler executable for each original object and the compiler,
+linker, compiler-rt archive, and original SDK link inputs for executables. An
+in-place shared toolchain update therefore rebuilds the affected objects and
+links, rather than retaining outputs merely because command paths are unchanged.
 
 ## Larger diagnostic targets
 
@@ -75,6 +82,7 @@ is not acceptance of a complete or replacement runtime.
 Header mappings use unchanged original SDK headers: the older diff sources'
 `sys/loader.h` name maps to `mach-o/loader.h` in a build-directory include
 overlay; Objective-C sources also search the SDK's objc/mach/mach-o namespaces.
+cat searches the SDK's mach namespace for its original `<mach.h>` include.
 `dbLock.c` receives an explicit original `errno.h` declaration that its older
 transitive includes assumed. libc components use their archived public headers.
 No host system headers or invented runtime stubs substitute for missing inputs.
