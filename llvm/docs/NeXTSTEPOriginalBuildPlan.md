@@ -1,0 +1,35 @@
+# NeXTSTEP original-source build expansion
+
+The external NeXTSrc archive and original SDK remain read-only. Keep their
+historical makefiles; add an external CMake overlay under
+`llvm/utils/nextstep/original`, generating Ninja targets under `/mnt/build/llvm`.
+Do not run the historical makefiles or add sources with unreviewed directory globs.
+
+The coordinator owns original-source acceptance and the shared compiler.
+Independent agents handle LLVM #77 rollout verification and #81 IA16 size lowering.
+Only the IA16 agent uses the existing candidate compiler build.
+
+## First implementation and acceptance
+
+- Configure a cross toolchain with the canonical Clang, LLVM archive tools,
+  `m68k-next-nextstep`, original SDK, and compile-only CMake compiler checks.
+- Preserve the established M68040, GNU89, soft-float and historical common-symbol
+  policy. Use original target definitions where the historical makefiles require
+  them; do not suppress errors or remove unsupported source units to claim success.
+- Add executable targets for echo, wc, diff/diffh, tbl, dc, and compress. Run
+  independent output/status checks in the existing pinned NeXTSTEP guest.
+- Attempt complete libdb and libm source lists and the original Objective-C runtime.
+  Separate archive or object compilation from linking and execution acceptance.
+- Attempt the libc ANSI source group immediately; expand the historical libc
+  subdirectory lists as independent component targets, recording assembly and
+  generated-header blockers rather than importing host headers.
+- Record source, SDK, toolchain, executable and build-layer hashes. Verify archived
+  source and SDK hashes remain unchanged. Add maintained format gates for
+  executables. Keep existing Ruby/Ninja helpers operational.
+- File deduplicated issues for concrete compiler/linker failures. Commit and push
+  every completed change. Integrate by rebase only after review and appropriate
+  validation; update the shared compiler only for tested compiler changes.
+
+This milestone does not promise a complete replacement libc, shared-library
+creation, native FPU, AppKit, or kernel boot. Larger attempts should identify the
+next concrete compiler/platform work rather than wait for every small utility.
