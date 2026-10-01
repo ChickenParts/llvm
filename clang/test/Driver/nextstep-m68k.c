@@ -2,6 +2,13 @@
 // RUN: mkdir -p %t/runtime/lib/m68k-next-nextstep
 // RUN: touch %t/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime %s 2>&1 | FileCheck %s --check-prefix=RUNTIME-LINK
+// RUN: %clang --target=m68k-next-nextstep3.1 --rtlib=compiler-rt -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=CANONICAL-QUERY
+// RUN: %clang --target=m68k-unknown-nextstep --rtlib=compiler-rt -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=CANONICAL-QUERY
+// RUN: %clang -### --target=m68k-next-nextstep3.1 -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime %s 2>&1 | FileCheck %s --check-prefix=CANONICAL-LINK
+// RUN: %clang -### --target=m68k-unknown-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime %s 2>&1 | FileCheck %s --check-prefix=CANONICAL-LINK
+// RUN: mkdir -p %t/runtime-priority/lib/m68k-next-nextstep3.1 %t/runtime-priority/lib/m68k-next-nextstep
+// RUN: touch %t/runtime-priority/lib/m68k-next-nextstep3.1/libclang_rt.builtins.a %t/runtime-priority/lib/m68k-next-nextstep/libclang_rt.builtins.a
+// RUN: %clang --target=m68k-next-nextstep3.1 --rtlib=compiler-rt -resource-dir=%t/runtime-priority -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RT-PRIORITY
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -Wl,-e,wrapped_entry -e explicit_entry %s 2>&1 | FileCheck %s --check-prefix=ENTRY
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -c %s 2>&1 | FileCheck %s --check-prefix=COMPILE
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -mcpu=68030 -c %s 2>&1 | FileCheck %s --check-prefix=MC68030
@@ -48,6 +55,10 @@
 // LINK-SAME: "-lsys_s"
 // RUNTIME-LINK: "{{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a"
 // RUNTIME-LINK-SAME: "-lsys_s"
+// CANONICAL-QUERY: {{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a
+// CANONICAL-LINK: "{{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a"
+// CANONICAL-LINK-SAME: "-lsys_s"
+// RT-PRIORITY: {{.*}}/runtime-priority/lib/m68k-next-nextstep3.1/libclang_rt.builtins.a
 // COMPILE: "-triple" "m68k-next-nextstep"
 // COMPILE: "-emit-obj"
 // COMPILE: "-mrelocation-model" "static"

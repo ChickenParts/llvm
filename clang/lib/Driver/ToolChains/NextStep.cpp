@@ -18,6 +18,7 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/VirtualFileSystem.h"
 
 using namespace llvm::opt;
 using llvm::SmallString;
@@ -137,8 +138,22 @@ NextStep::GetRuntimeLibType(const ArgList &Args) const {
 
 std::string NextStep::getCompilerRT(const ArgList &Args, StringRef Component,
                                    FileType Type, bool IsFortran) const {
-  if (Component == "builtins" && Type == ToolChain::FT_Static && !IsFortran)
-    return ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
+  if (Component == "builtins" && Type == ToolChain::FT_Static && !IsFortran) {
+    std::string Path = ToolChain::getCompilerRT(
+        Args, Component, Type, IsFortran);
+    if (getVFS().exists(Path))
+      return Path;
+
+    // NeXTSTEP's compiler-rt profile is installed in a shared per-target
+    // directory. Versioned or alternate-vendor triples can miss it in the
+    // base resolver's triple-specific search path.
+    SmallString<128> SharedPath(getDriver().ResourceDir);
+    llvm::sys::path::append(SharedPath, "lib", "m68k-next-nextstep",
+                            "libclang_rt.builtins.a");
+    if (getVFS().exists(SharedPath))
+      return std::string(SharedPath);
+    return Path;
+  }
   return MachO::getCompilerRT(Args, Component, Type, IsFortran);
 }
 
