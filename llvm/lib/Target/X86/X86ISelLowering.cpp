@@ -35045,8 +35045,11 @@ SDValue X86TargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     return LowerCMP_SWAP(Op, Subtarget, DAG);
   case ISD::CTPOP:
     if (Subtarget.isIA16() && !Subtarget.hasPOPCNT() &&
-        Op.getSimpleValueType() == MVT::i16 &&
-        DAG.getMachineFunction().getFunction().hasMinSize()) {
+        Op.getSimpleValueType() == MVT::i16) {
+      // X86's known-bits specialization can introduce illegal i32 operations
+      // for a promoted byte. Ordinary modes need the generic i16 expansion.
+      if (!DAG.getMachineFunction().getFunction().hasMinSize())
+        return SDValue();
       // Use the narrow helper: its smaller implementation wins once linked,
       // and its i16 ABI matches this legalized operation exactly.
       SDValue Args[] = {Op.getOperand(0)};
