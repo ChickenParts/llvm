@@ -99,17 +99,35 @@ explicit compiler and tool paths ensure CMake uses the cross-capable toolchain.
 
 ## Validation status
 
-Standalone configuration, the optimized 123-object archive build, and
-`install-builtins` passed. The candidate driver queries the installed archive
-and links it automatically. Both normal-driver and direct-link probes passed
-37 checks in the original NeXTSTEP 3.1 guest with exit status zero, including
-original libc floating-point calls. Selected Clang driver/target tests (10),
-M68k code-generation tests (110), and M68k linker tests (4) passed.
+Standalone Release configuration completed 123 Ninja build steps, including
+the archive link. The archive contains 122 Mach-O32 objects; every member
+header was checked and none is ELF. The top-level MinSizeRel profile built and
+staged the archive, and the staged install worked after relocation. Both
+normal-driver and direct-link probes passed 37 checks in the original
+NeXTSTEP 3.1 guest with exit status zero, including original libc
+floating-point calls. Selected Clang driver/target tests (10), M68k
+code-generation tests (110), and M68k linker tests (4) passed.
 
-Top-level profile, staged installation, relocation, and canonical shared-build
-acceptance remain pending. Local evidence is under
-`/mnt/build/llvm/nextstep-bringup/floating-runtime/` and the
-`guest-runs/floating-runtime-candidate` directory. The maintained probe is
+Canonical acceptance passed with compiler code `230f51601c86`, assertions ON,
+at `/mnt/build/llvm/metachicken-llvm`. Its Release archive is built from source
+through `builtins-m68k-next-nextstep`. Normal and direct-link probes repeat all
+37 guest checks with status zero. The relocated standard installation queries
+its own archive and produces identical executables. All ten maintained target
+runtime queries still resolve. Versioned `m68k-next-nextstep3.1` and
+alternate-vendor `m68k-unknown-nextstep` spellings find the same compatible
+archive; an existing version-specific or custom archive keeps priority.
+
+The final shared suite passed 37 Clang, 110 M68k code-generation, and eight
+linker tests. Fresh C, Objective-C, varargs, and unchanged original `echo`/`wc`
+clients also built and ran with status zero. All 819 original SDK inputs remain
+unchanged. This does not establish native FPU lowering, dynamic floating
+environment behavior, or whole-source-tree acceptance.
+
+Local evidence is under `/mnt/build/llvm/nextstep-bringup/floating-runtime/`:
+`shared-acceptance.json` and `shared-staged-acceptance.json` record tool, archive,
+source, SDK, executable, query and screenshot hashes. Final guest screenshots
+are in `guest-runs/objc-shared/`; the earlier candidate/staged evidence remains
+in `guest-runs/floating-runtime-candidate/`. The maintained probe is
 `llvm/utils/nextstep/smoke-float.c`.
 
 ## Additional scope notes

@@ -59,11 +59,11 @@ default IEEE rounding cases, not dynamic floating-environment behavior.
   archive discovery and normal query behavior in work/nextstep-floating-runtime.
   Test standard suppression flags, explicit runtime/CPU/ABI choices, resource
   relocation and non-NeXT controls. Do not change original runtime discovery.
-- [ ] Coordinator builds candidate archive/compiler through Ninja, audits
+- [x] Coordinator builds candidate archive/compiler through Ninja, audits
   archive symbols/object ABI and links independently authored float/double
   arithmetic, comparisons, conversions, signed-zero/infinity/NaN/subnormal
   probes against the unchanged SDK. Test staged installation and direct linking.
-- [ ] Review, commit and immediately push each validated tranche. Integrate by
+- [x] Review, commit and immediately push each validated tranche. Integrate by
   rebase, incrementally update the canonical compiler/runtime, repeat guest
   acceptance and focused existing clients, then close only met criteria.
 
@@ -77,8 +77,15 @@ fails in int_lib.h with Unsupported target; NeXT defines __MACH__, not __APPLE__
 Candidate acceptance: optimized standalone archive builds and installs from
 source; automatic driver and direct linking pass the 37-check original-guest
 probe with status zero. Ten selected Clang tests, 110 M68k code-generation tests,
-and four M68k linker tests pass. Staged installation, top-level profile and the
-shared build remain pending. Patty's first run exhausted 50 steps without edits;
+and four M68k linker tests pass. Top-level and relocated installation acceptance
+passed. The assertions-enabled shared compiler at `230f51601c86` passed 37
+Clang, 110 M68k code-generation, and eight linker tests, the 37-check guest
+probe in both link modes, and fresh C/ObjC/varargs/original utility checks.
+All ten maintained runtime queries and both NeXT target aliases resolve.
+`shared-acceptance.json` and `shared-staged-acceptance.json` retain the evidence.
+The shared build's historical source/build spellings must be preserved when
+reconfiguring its existing cache; see `SharedBuild.md`.
+Patty's first run exhausted 50 steps without edits;
 its directed continuation produced the runtime changes, independently corrected
 to keep policy local to NeXTSTEP. Cumulative budget spend: $0.317056 of $2.
 The measured read-loop recurrence and continuation outcome were added to

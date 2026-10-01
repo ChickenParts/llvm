@@ -463,10 +463,15 @@ The utility binaries match independently generated parent-oracle builds.
 `smoke-varargs.c` retains the argument-transfer probe; its parent Ninja rules
 and build/IR logs are under `nextstep-bringup/legacy-varargs/`.
 
-Floating-point arithmetic is a separate evidenced gap:
-[LLVM #80](https://github.com/ChickenParts/llvm/issues/80) tracks the missing
-`___nedf2` comparison helper and maintained runtime/native-FPU support. Double
-argument transfer acceptance does not establish arithmetic support. The
+Floating-point arithmetic is now independently accepted through maintained
+compiler-rt software helpers for [LLVM #80](https://github.com/ChickenParts/llvm/issues/80).
+The shared compiler at `230f51601c86` builds its own archive through
+`builtins-m68k-next-nextstep`, discovers it automatically during normal linking,
+and provides `--rtlib=compiler-rt -print-libgcc-file-name` for direct consumers.
+Both link modes pass the 37-check original-guest arithmetic/IEEE/libc probe;
+standard installation and relocation also pass. See `NeXTSTEPBuiltins.md` for
+the supported CPU/ABI, query, target and validation details. Native FPU lowering
+and dynamic floating-environment behavior remain outside that acceptance. The
 inventory and progression through utilities, libc/ObjC clients, frameworks,
 and separate kernel/ROM milestones are in `NeXTOriginalSourceInventory.md`.
 

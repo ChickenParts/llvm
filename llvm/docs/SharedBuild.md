@@ -85,6 +85,47 @@ The staged archive is under `DESTDIR/<configured-install-prefix>/lib/clang/<vers
 the legacy `lib/libclang_rt.builtins-ia16.a` path is a relative symlink into
 that resource directory. Moving the staged install prefix preserves both paths.
 
+## M68k NeXTSTEP compiler-rt builtins
+
+The `NeXTSTEPBuiltins.cmake` top-level profile composes with
+`RoosterBuiltins.cmake`: it appends `m68k-next-nextstep` to the existing nine
+builtins targets, yielding ten targets, and limits the NeXTSTEP CPU and ABI
+flags to that target. When reconfiguring the existing shared build, preserve
+the source and binary path spellings recorded in its CMake cache. The paths are compatibility
+aliases for the canonical source and build directories; changing their
+spelling causes needless command-hash and PCH invalidations.
+
+```sh
+cmake -G Ninja \
+  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/RoosterBuiltins.cmake \
+  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
+  -S /mnt/build/llvm-rebase-validation-source-20260920/llvm \
+  -B /mnt/build/llvm-rebase-validation-build-20260920
+ninja -C /mnt/build/llvm/metachicken-llvm clang lld clang-headers \
+  builtins-m68k-next-nextstep
+```
+
+For a new build, use the canonical source and build paths instead. Query the
+archive selected by the normal Clang driver with:
+
+```sh
+/mnt/build/llvm/metachicken-llvm/bin/clang \
+  --target=m68k-next-nextstep --rtlib=compiler-rt \
+  -print-libgcc-file-name
+```
+
+Stage the standard toolchain and target-runtime install targets with:
+
+```sh
+DESTDIR=/mnt/build/llvm/stages/metachicken-nextstep \
+  ninja -C /mnt/build/llvm/metachicken-llvm install-clang install-lld \
+    install-clang-headers install-builtins-m68k-next-nextstep
+```
+
+The query resolves to `lib/clang/<version>/lib/m68k-next-nextstep/` under the
+selected toolchain prefix; the archive filename is
+`libclang_rt.builtins.a`.
+
 ## Existing paths
 
 The build was relocated with its Ninja state and object files intact. Existing
