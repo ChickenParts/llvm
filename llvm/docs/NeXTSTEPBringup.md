@@ -354,3 +354,52 @@ ruby llvm/utils/nextstep/build-sdk.rb \
 This establishes linking and executing C against the original fixed-VM shared
 runtime. Creating shared libraries, modern dyld, complete Objective-C/C++ SDK
 coverage, GUI applications and OPENSTEP acceptance remain separate work.
+
+## Original-runtime Objective-C acceptance, 2026-10-01
+
+The shared compiler at `/mnt/build/llvm/metachicken-llvm`, built from
+`b92a34d4d7e6`, compiles and links the original 3.1 SDK Objective-C smoke through
+normal driver defaults. NeXTSTEP selects the fragile runtime; SDK ANSI/BSD
+headers precede resource headers. The legacy `va_end` library declaration is
+accepted without disabling explicit compiler builtins. LLD supplies the
+actual executable header address through the absolute `__mh_execute_header`
+symbol, including custom PAGEZERO layouts. The previous ABS-zero value caused
+an original-runtime `getmachheaders()` fault before `main`; the failed receipt
+and original-debugger evidence are preserved in `guest-runs/objc-initial`.
+
+Build the Objective-C acceptance program with the same supported consumer
+helper; C remains the default:
+
+```sh
+ruby llvm/utils/nextstep/build-sdk.rb \
+  --sysroot /mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  --language objc \
+  --work-dir /mnt/build/llvm/nextstep-bringup/objc-shared
+```
+
+The smoke checks a real Object subclass, super initialization, initialized and
+modified ivars, a category method, class/instance dispatch and cleanup. It
+requires `LLVM-NEXTSTEP-OBJC-PASS argc=N` for positive N and observed status
+zero; record it through `guest.rb record --marker OBJC`. This is an exercised
+Objective-C CLI subset, not complete framework or language-runtime coverage.
+
+Original SDK variadic-function definitions remain unsupported (tracked in
+[LLVM #78](https://github.com/ChickenParts/llvm/issues/78)): `va_start`
+expands to the unknown `__builtin_next_arg`. Calling existing variadic runtime
+functions such as printf is covered. Shared-library creation, complete
+Objective-C/C++ SDK coverage, GUI, modern dyld and OPENSTEP remain separate
+milestones. The detailed task and dogfood results are in
+`NeXTSTEP Objective-C Plan.md`.
+
+Fresh shared acceptance passed both markers with shell status zero. Evidence:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/objc-shared/evidence.json`
+and `guest-runs/objc-shared-c/evidence.json`; both reference
+`guest-runs/objc-shared/shared-execution.png`. The assertions-enabled shared
+compiler passed nine focused Clang and nine focused M68k/NeXT/header-symbol
+LLD tests, alongside nine independent marker/exit-status boundary checks.
+The Objective-C executable SHA256 is
+`eb01a6e10087f4ae77405597cfafb5299eedb5ba4a2976e3362e2dfc05989d18`;
+the C executable is
+`93d8106401f4b5c51392f24d066b72ef083036548cdb6b819bec430564c8f2c8`.
+SDK input receipts are `objc-shared/sdk-inputs.json` and
+`sdk-nextstep31-shared/sdk-inputs.json` under the same bring-up directory.
