@@ -15,7 +15,10 @@ Only the IA16 agent uses the existing candidate compiler build.
   `m68k-next-nextstep`, original SDK, and compile-only CMake compiler checks.
 - Preserve the established M68040, GNU89, soft-float and historical common-symbol
   policy. Use original target definitions where the historical makefiles require
-  them; do not suppress errors or remove unsupported source units to claim success.
+  them; do not remove unsupported source units to claim success. Record strict
+  results first. An explicit legacy-diagnostic option may demote the archived
+  GNU89 return/pointer constructs to visible warnings; guest execution remains
+  required and incompatible ABI types must still be investigated.
 - Add executable targets for echo, wc, diff/diffh, tbl, dc, and compress. Run
   independent output/status checks in the existing pinned NeXTSTEP guest.
 - Attempt complete libdb and libm source lists and the original Objective-C runtime.
