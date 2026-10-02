@@ -70,6 +70,33 @@ static std::optional<uint64_t> getSyntheticSegmentBase(const Symbol &sym) {
   return std::nullopt;
 }
 
+// In an MZ image a section-backed `foo!` companion identifies foo's segment.
+// Its SEG16 value is the physical segment origin, while foo's VMA is already
+// the 16-bit near offset. Absolute companions retain ordinary GNU arithmetic.
+static std::optional<uint64_t>
+getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
+  if (!aux.getName().ends_with("!") ||
+      (!aux.isUndefined() && !aux.getOutputSection()))
+    return std::nullopt;
+
+  if (!target) {
+    // A local companion must use the target symbol paired with its offset
+    // relocation. Looking up its spelling in the global table could select a
+    // different same-named symbol from another input file.
+    if (aux.isLocal())
+      return std::nullopt;
+    StringRef name = aux.getName();
+    target = ctx.symtab->find(name.drop_back());
+  }
+  if (!target || !target->isDefined())
+    return std::nullopt;
+
+  OutputSection *osec = target->getOutputSection();
+  if (!osec || osec->getLMA() < osec->addr)
+    return std::nullopt;
+  return osec->getLMA() - osec->addr;
+}
+
 RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
                          const uint8_t *loc) const {
   switch (type) {
@@ -197,6 +224,7 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
   const uint64_t secAddr = sec.getVA();
   ArrayRef<Relocation> rels = sec.relocs();
   DenseMap<const Symbol *, uint64_t> syntheticAuxBases;
+  DenseMap<const Symbol *, uint64_t> syntheticMZAuxOrigins;
 
   auto validateSegmentBase = [&](uint8_t *loc, const Symbol &sym,
                                  uint64_t base) {
@@ -210,14 +238,37 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
   auto cacheSyntheticAux = [&](const Relocation &target,
                                const Relocation &aux)
       -> std::optional<uint64_t> {
-    if (!aux.sym || !isUndefinedSegmentAux(aux.type, *aux.sym) ||
-        !target.sym)
+    if (!aux.sym || !aux.sym->getName().ends_with("!") || !target.sym)
+      return std::nullopt;
+
+    if (ctx.arg.oFormatMZ) {
+      if (std::optional<uint64_t> origin =
+              getMZSegmentOrigin(ctx, *aux.sym, target.sym)) {
+        syntheticMZAuxOrigins.try_emplace(aux.sym, *origin);
+        // The near base for this MZ companion is zero: the target's VMA is
+        // already its segment-relative offset. Cache the physical origin
+        // separately for the SEG16 relocation that follows.
+        return 0;
+      }
+    }
+
+    if (!isUndefinedSegmentAux(aux.type, *aux.sym))
       return std::nullopt;
 
     std::optional<uint64_t> base = getSyntheticSegmentBase(*target.sym);
     if (base)
       syntheticAuxBases.try_emplace(aux.sym, *base);
     return base;
+  };
+
+  auto resolveMZAuxOrigin = [&](const Relocation &rel)
+      -> std::optional<uint64_t> {
+    if (!ctx.arg.oFormatMZ || !rel.sym)
+      return std::nullopt;
+    if (auto it = syntheticMZAuxOrigins.find(rel.sym);
+        it != syntheticMZAuxOrigins.end())
+      return it->second;
+    return getMZSegmentOrigin(ctx, *rel.sym, nullptr);
   };
 
   auto resolveUndefinedAuxBase =
@@ -228,6 +279,12 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     if (auto it = syntheticAuxBases.find(rel.sym);
         it != syntheticAuxBases.end())
       return it->second;
+
+    // MZ section companions need the paired target symbol (handled above) or
+    // a globally resolvable base name. Never bind a local `foo!` by spelling
+    // through the global table.
+    if (ctx.arg.oFormatMZ && rel.sym->isLocal())
+      return std::nullopt;
 
     StringRef name = rel.sym->getName();
     Symbol *baseSym = ctx.symtab->find(name.drop_back());
@@ -256,24 +313,36 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       if (sub.offset == rel.offset && sub.type == R_386_SUB16) {
         const uint64_t val =
             SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
-        write16le(loc, val);
 
         uint64_t subVal;
-        if (sub.sym && isUndefinedSegmentAux(sub.type, *sub.sym)) {
+        if (sub.sym &&
+            (isUndefinedSegmentAux(sub.type, *sub.sym) ||
+             (ctx.arg.oFormatMZ && sub.sym->getName().ends_with("!")))) {
           std::optional<uint64_t> synthetic =
               cacheSyntheticAux(rel, sub);
           if (!synthetic) {
-            Err(ctx) << getErrorLoc(ctx, loc)
-                     << "cannot derive IA-16 segment base for " << sub.sym;
-            ++i;
-            continue;
+            if (isUndefinedSegmentAux(sub.type, *sub.sym)) {
+              Err(ctx) << getErrorLoc(ctx, loc)
+                       << "cannot derive IA-16 segment base for " << sub.sym;
+              ++i;
+              continue;
+            }
+            write16le(loc, val);
+            subVal = SignExtend64(sec.getRelocTargetVA(ctx, sub, p), 32);
+          } else {
+            if (!validateSegmentBase(loc, *sub.sym, *synthetic)) {
+              ++i;
+              continue;
+            }
+            if (ctx.arg.oFormatMZ &&
+                syntheticMZAuxOrigins.contains(sub.sym))
+              relocate(loc, rel, val);
+            else
+              write16le(loc, val);
+            subVal = *synthetic + sub.addend;
           }
-          if (!validateSegmentBase(loc, *sub.sym, *synthetic)) {
-            ++i;
-            continue;
-          }
-          subVal = *synthetic + sub.addend;
         } else {
+          write16le(loc, val);
           subVal =
               SignExtend64(sec.getRelocTargetVA(ctx, sub, p), 32);
         }
@@ -290,6 +359,40 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       const Relocation &sub = rels[i + 1];
       if (sub.offset == rel.offset && sub.type == R_386_SUB32)
         (void)cacheSyntheticAux(rel, sub);
+    }
+
+    if (rel.sym && (rel.type == R_386_SUB16 || rel.type == R_386_SUB32) &&
+        resolveMZAuxOrigin(rel)) {
+      // MZ VAs are already offsets within their segment. A section-associated
+      // companion therefore contributes no subtraction to the near address.
+      relocate(loc, rel, rel.addend);
+      continue;
+    }
+
+    if (ctx.arg.oFormatMZ && rel.sym &&
+        (rel.type == R_386_SUB16 || rel.type == R_386_SUB32) &&
+        rel.sym->getName().ends_with("!") && rel.sym->isDefined() &&
+        rel.sym->getOutputSection()) {
+      Err(ctx) << getErrorLoc(ctx, loc)
+               << "cannot derive MZ segment origin for IA-16 companion "
+               << rel.sym;
+      continue;
+    }
+
+    if (rel.type == R_386_SEG16 && rel.sym) {
+      if (std::optional<uint64_t> origin = resolveMZAuxOrigin(rel)) {
+        if (!validateSegmentBase(loc, *rel.sym, *origin))
+          continue;
+        relocate(loc, rel, *origin + rel.addend);
+        continue;
+      }
+      if (ctx.arg.oFormatMZ && rel.sym->getName().ends_with("!") &&
+          rel.sym->isDefined() && rel.sym->getOutputSection()) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "cannot derive MZ segment origin for IA-16 companion "
+                 << rel.sym;
+        continue;
+      }
     }
 
     if (rel.sym && isUndefinedSegmentAux(rel.type, *rel.sym)) {

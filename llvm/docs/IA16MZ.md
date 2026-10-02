@@ -41,6 +41,17 @@ Code and DGROUP can both start at VMA zero with different physical LMAs;
 ordinary section checking remains enabled. LLD checks VMAs within each
 segment and physical overlaps across segments, including NOBITS sections.
 
+MZ far pointers keep a section-backed target's VMA as its near offset. A GNU
+`foo!` companion that is undefined or defined in a section identifies the
+segment containing `foo`: `R_386_SUB16` does not subtract a VMA base, and
+`R_386_SEG16` uses that target section's physical origin divided by 16. For
+example, a target at VMA `0x20` and LMA `0x120` is encoded as `0010:0020`.
+This keeps near calls using the target's linked VMA valid while the far
+selector addresses the bytes at their load location. An absolute `foo!`
+symbol remains a literal GNU relocation value; it cannot describe an
+independent VMA/LMA mapping and should not be used as a segment companion for
+such a layout. Non-MZ ELF links retain the ordinary GNU companion arithmetic.
+
 LMAs are offsets from the start of the DOS load module. Initial physical gaps
 are preserved. The entry IP remains its linked near offset, and CS identifies
 the containing code segment; LLD does not normalize a nonzero entry to a

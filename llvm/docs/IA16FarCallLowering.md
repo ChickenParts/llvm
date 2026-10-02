@@ -28,12 +28,17 @@ ordinary symbol:
 2. `R_386_SUB16 target!` at the same offset;
 3. `R_386_SEG16 target!` on the segment field.
 
-`target!` is the GNU auxiliary symbol for the base of the target's code
-segment. The ordinary symbol's addend belongs only to the first relocation.
-The ordered `R_386_SUB16` consumes the preceding REL result, producing
-`target + addend - target!`; the segment relocation writes `target! >> 4`.
-Using `target` for both fields double-counts the symbol's displacement within
-its segment. No pointer bits are truncated.
+`target!` is the GNU auxiliary symbol identifying the target's code segment.
+For non-MZ ELF links, the ordinary symbol's addend belongs only to the first
+relocation, the ordered `R_386_SUB16` produces `target + addend - target!`,
+and the segment relocation writes `target! >> 4`. MZ output uses its
+segment-relative VMA contract instead: the target VMA is already the near
+offset, and a section-associated or undefined `target!` resolves to the
+target section's physical origin (`LOADADDR - ADDR`) for `R_386_SEG16`.
+Absolute companions retain literal GNU arithmetic. See
+[Native IA-16 DOS MZ linking](IA16MZ.md) for the MZ contract and its limits.
+Using `target` for both fields double-counts the symbol's displacement in the
+non-MZ linear-address model. No pointer bits are truncated.
 
 `X86MCInstLower` names `target!@SEG16` but deliberately leaves the target addend
 on the offset operand. `X86MCCodeEmitter` then pre-encodes that REL addend and
@@ -66,9 +71,14 @@ one-name/one-section-origin model without manufacturing a second symbol with an
 identical name.
 
 LLD retains its missing-auxiliary fallback for older LLVM objects and incomplete
-mixed inputs. A real, defined GNU auxiliary symbol is evaluated normally. The
-synthesized base must be paragraph aligned and the resulting offset must fit the
-relocation width. Normal section-defined callees and the ordinary common,
+mixed inputs. Outside MZ output, a real, defined GNU auxiliary symbol is
+evaluated normally. In MZ output, section-associated and undefined companions
+identify the ordinary target's segment; paired local targets supply their
+section identity, while standalone selector relocations need a globally
+resolvable target. A section-defined companion without a resolvable target is
+diagnosed instead of using the companion section as a physical origin. The
+synthesized base must be paragraph aligned and the resulting offset must fit
+the relocation width. Normal section-defined callees and the ordinary common,
 absolute, and undefined symbol classes no longer depend on that fallback and
 are consumable by GNU `ld`.
 
