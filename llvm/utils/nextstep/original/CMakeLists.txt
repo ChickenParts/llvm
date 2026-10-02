@@ -12,6 +12,10 @@ foreach(input NEXT_SOURCE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
   endif()
   file(REAL_PATH "${${input}}" ${input})
 endforeach()
+set(NEXT_LINKER "${NEXT_TOOLCHAIN}/bin/ld64.lld")
+if(NOT EXISTS "${NEXT_LINKER}" OR IS_DIRECTORY "${NEXT_LINKER}")
+  message(FATAL_ERROR "Missing ld64.lld from NEXT_TOOLCHAIN: ${NEXT_LINKER}")
+endif()
 file(REAL_PATH "${CMAKE_BINARY_DIR}" next_output)
 file(REAL_PATH /mnt/build/llvm next_allowed)
 cmake_path(IS_PREFIX next_allowed "${next_output}" NORMALIZE next_allowed_output)
@@ -35,26 +39,65 @@ project(NeXTSTEPOriginalSources LANGUAGES C OBJC ASM)
 if(NOT CMAKE_C_COMPILER_TARGET STREQUAL "m68k-next-nextstep")
   message(FATAL_ERROR "Use the maintained NeXTSTEPToolchain.cmake")
 endif()
+set(NEXT_CLANG "${NEXT_TOOLCHAIN}/bin/clang" CACHE FILEPATH
+  "Clang executable (runtime tools remain from NEXT_TOOLCHAIN)")
+if(NOT EXISTS "${NEXT_CLANG}" OR IS_DIRECTORY "${NEXT_CLANG}")
+  message(FATAL_ERROR "NEXT_CLANG must name an existing Clang executable")
+endif()
+file(REAL_PATH "${NEXT_TOOLCHAIN}/bin/clang" NEXT_RUNTIME_CLANG)
+file(REAL_PATH "${NEXT_CLANG}" NEXT_CLANG_REAL)
+set(NEXT_RUNTIME_RESOURCE_DIR_FLAG "")
+if(NOT NEXT_CLANG_REAL STREQUAL NEXT_RUNTIME_CLANG)
+  execute_process(COMMAND "${NEXT_RUNTIME_CLANG}" -print-resource-dir
+    OUTPUT_VARIABLE NEXT_RUNTIME_RESOURCE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+  if(NOT IS_DIRECTORY "${NEXT_RUNTIME_RESOURCE_DIR}")
+    message(FATAL_ERROR "Could not query runtime Clang resource directory from ${NEXT_RUNTIME_CLANG}")
+  endif()
+  set(NEXT_RUNTIME_RESOURCE_DIR_FLAG "-resource-dir=${NEXT_RUNTIME_RESOURCE_DIR}")
+endif()
 find_program(NEXT_RUBY ruby REQUIRED)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 add_library(next_original_policy INTERFACE)
+add_library(next_original_common_policy INTERFACE)
+add_library(next_original_soft_float_policy INTERFACE)
+add_library(next_original_legacy_diagnostics_policy INTERFACE)
 set(NEXT_OPTIMIZATION_LEVEL 0 CACHE STRING "Clang optimization level for original sources")
 if(NOT NEXT_OPTIMIZATION_LEVEL MATCHES "^(0|1|2|3|s|z)$")
   message(FATAL_ERROR "NEXT_OPTIMIZATION_LEVEL must be 0, 1, 2, 3, s, or z")
 endif()
+option(NEXT_LIBM_NATIVE_FPU
+  "Compile original libm with the opt-in native M68k FPU register class" OFF)
+option(NEXT_LIBM_FPU_EMULATION
+  "Allow M68040 libm opcodes that require an FPU emulation runtime" OFF)
+if(NEXT_LIBM_FPU_EMULATION AND NOT NEXT_LIBM_NATIVE_FPU)
+  message(FATAL_ERROR "NEXT_LIBM_FPU_EMULATION requires NEXT_LIBM_NATIVE_FPU")
+endif()
 # GNU89/common/writable strings reflect the archived compiler recipes.
-target_compile_options(next_original_policy INTERFACE
-  -mcpu=M68040 -msoft-float -std=gnu89 -fcommon -fwritable-strings -fno-builtin
+target_compile_options(next_original_common_policy INTERFACE
+  -mcpu=M68040 -std=gnu89 -fcommon -fwritable-strings -fno-builtin
   -fno-stack-protector -fno-pic -fno-unwind-tables
   -fno-asynchronous-unwind-tables "-O${NEXT_OPTIMIZATION_LEVEL}")
-target_link_options(next_original_policy INTERFACE -mcpu=M68040 -msoft-float -fuse-ld=lld)
+if(NEXT_RUNTIME_RESOURCE_DIR_FLAG)
+  target_compile_options(next_original_common_policy INTERFACE
+    "${NEXT_RUNTIME_RESOURCE_DIR_FLAG}")
+  target_link_options(next_original_common_policy INTERFACE
+    "${NEXT_RUNTIME_RESOURCE_DIR_FLAG}")
+endif()
+target_compile_options(next_original_soft_float_policy INTERFACE -msoft-float)
+target_link_options(next_original_common_policy INTERFACE
+  -mcpu=M68040 "-fuse-ld=${NEXT_LINKER}")
+target_link_options(next_original_soft_float_policy INTERFACE -msoft-float)
+target_link_libraries(next_original_policy INTERFACE
+  next_original_common_policy next_original_soft_float_policy
+  next_original_legacy_diagnostics_policy)
 
 option(NEXT_LEGACY_DIAGNOSTICS
   "Demote historical GNU89 return/pointer diagnostics to visible warnings" OFF)
 if(NEXT_LEGACY_DIAGNOSTICS)
-  target_compile_options(next_original_policy INTERFACE
+  target_compile_options(next_original_legacy_diagnostics_policy INTERFACE
     -Wno-error=return-mismatch -Wno-error=int-conversion
     -Wno-error=incompatible-function-pointer-types)
 endif()
@@ -127,9 +170,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/libdb-smoke.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/prepare-libdb.rb"
   ${NEXT_LIBDB_CONFIGURE_INPUTS})
-find_program(NEXT_LINKER ld64.lld HINTS "${NEXT_TOOLCHAIN}/bin"
-  NO_DEFAULT_PATH REQUIRED)
-execute_process(COMMAND "${CMAKE_C_COMPILER}" --target=m68k-next-nextstep
+execute_process(COMMAND "${NEXT_RUNTIME_CLANG}" --target=m68k-next-nextstep
   --rtlib=compiler-rt -print-libgcc-file-name
   OUTPUT_VARIABLE NEXT_BUILTINS_ARCHIVE OUTPUT_STRIP_TRAILING_WHITESPACE
   COMMAND_ERROR_IS_FATAL ANY)
