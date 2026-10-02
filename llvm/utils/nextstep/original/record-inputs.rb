@@ -10,8 +10,8 @@ OptionParser.new do |p|
   %w[source-root sysroot work-dir toolchain].each do |name|
     p.on("--#{name} DIR") { |value| options[name] = File.realpath(value) }
   end
-  p.on('--system-library FILE', 'Record the explicit full MH_FVMLIB input') do |value|
-    options['system-library'] = File.realpath(value)
+  p.on('--system-archive FILE', 'Record the explicit SDK libsys_s.a import archive') do |value|
+    options['system-archive'] = File.realpath(value)
   end
   p.on('--clang FILE', 'Record the selected Clang executable') do |value|
     options['clang'] = File.expand_path(value)
@@ -37,11 +37,11 @@ abort 'work-dir must be below /mnt/build/llvm' unless
   abort "work-dir overlaps #{name}" if
     within.call(work, input) || within.call(input, work)
 end
-if options['system-library']
-  system_library = options.fetch('system-library')
-  abort "system-library is not a file: #{system_library}" unless File.file?(system_library)
-  abort 'work-dir overlaps system-library' if
-    within.call(work, system_library) || within.call(system_library, work)
+if options['system-archive']
+  system_archive = options.fetch('system-archive')
+  abort "system-archive is not a file: #{system_archive}" unless File.file?(system_archive)
+  abort 'work-dir overlaps system-archive' if
+    within.call(work, system_archive) || within.call(system_archive, work)
 end
 shared_source = '/mnt/build/llvm/metachicken-source'
 if File.directory?(shared_source)
@@ -61,10 +61,10 @@ sdk = options.fetch('sysroot')
 inputs = { 'sources' => source,
            'sdk' => hashes.call(Dir.glob(sdk + '/usr/include/**/*') +
                                [sdk + '/usr/lib/crt0.o', sdk + '/usr/lib/libsys_s.a']) }
-if options['system-library']
-  system_library = options.fetch('system-library')
-  inputs['system_library'] = {
-    system_library => Digest::SHA256.file(system_library).hexdigest
+if options['system-archive']
+  system_archive = options.fetch('system-archive')
+  inputs['system_archive'] = {
+    system_archive => Digest::SHA256.file(system_archive).hexdigest
   }
 end
 path = work + '/original-inputs.json'
@@ -76,14 +76,18 @@ if File.file?(path)
   # comparing old receipts; archival source and SDK content still must match.
   previous_inputs['sources'] = previous_inputs.fetch('sources')
     .reject { |p, _hash| p.match?(%r{(?:\A|/)\.git(?:/|\z)}) }
-  previous_system_library = previous_inputs.delete('system_library')
-  current_system_library = inputs.delete('system_library')
+  # The previous checkpoint recorded a direct MH_FVMLIB. The maintained
+  # guest path now uses the SDK's host import archive instead; ignore only
+  # that retired key while still checking source and SDK inputs below.
+  previous_inputs.delete('system_library')
+  previous_system_archive = previous_inputs.delete('system_archive')
+  current_system_archive = inputs.delete('system_archive')
   abort 'original source or SDK inputs changed since the previous receipt' unless
     previous_inputs == inputs
-  if previous_system_library && previous_system_library != current_system_library
-    abort 'the explicit system library changed since the previous receipt'
+  if previous_system_archive && previous_system_archive != current_system_archive
+    abort 'the selected SDK system archive changed since the previous receipt'
   end
-  inputs['system_library'] = current_system_library if current_system_library
+  inputs['system_archive'] = current_system_archive if current_system_archive
 end
 toolchain = options.fetch('toolchain')
 tool_paths = [options.fetch('clang', toolchain + '/bin/clang'),
@@ -96,7 +100,7 @@ tool_paths.uniq!
   abort "required input missing: #{input}" unless File.file?(input)
 end
 receipt = {
-  schema: 2, inputs: inputs,
+  schema: 3, inputs: inputs,
   toolchain: hashes.call(tool_paths),
   build_layer: hashes.call(Dir.glob(__dir__ + '/*') +
     [work + '/CMakeCache.txt', File.expand_path('../check-static.rb', __dir__)]),

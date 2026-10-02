@@ -99,9 +99,9 @@ source defines locally. The helper records source/header/output SHA-256 values
 and rejects unexpected input bytes or staging paths. The archived files and
 Makefiles remain unchanged.
 
-The archive can be built without a guest runtime input. To enable the guest
-fixture, configure with the full fixed-VM shared library extracted from the
-pinned NeXTSTEP 3.1 guest image:
+The archive can be built without a guest runtime input. The guest fixture uses
+the SDK's original `usr/lib/libsys_s.a` import archive by default; select it
+explicitly when configuring a build:
 
 ```sh
 cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
@@ -109,21 +109,24 @@ cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
   -DNEXT_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc \
   -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN=/mnt/build/llvm/metachicken-llvm \
-  -DNEXT_LIBC_ANSI_SYSTEM_LIBRARY=/mnt/build/llvm/nextstep-bringup/sdk-audit/libsys_s.B.shlib \
+  -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31/usr/lib/libsys_s.a \
   -DNEXT_LEGACY_DIAGNOSTICS=ON -DNEXT_OPTIMIZATION_LEVEL=0
 ninja -C "$BUILD" nextstep-original-libc-ansi
 ```
 
-The explicit runtime input is `MH_FVMLIB` for M68k, installed as
-`/usr/shlib/libsys_s.B.shlib` with minor version 55 and header address
-`0x05000000` (SHA-256
-`d3bdf5a56af31d98936b7d8a3501c6fd75b3e10c27976e6c91a9a6e887283ebb`). The
-SDK's `usr/lib/libsys_s.a` is only an import archive and has strong placeholder
-exports for these original ANSI functions, so it cannot stand in for that full
-runtime. The fixture uses `-nodefaultlibs`, preserving the normal SDK `crt0.o`
-startup while passing the full FVMLIB and the selected compiler-rt archive
-explicitly. The selected runtime path and SHA, Clang, linker, and compiler-rt
-are recorded by `nextstep-original-receipt` and tracked as Ninja link inputs.
+If that archive is absent or lacks valid `__.FVMLIB` metadata, CMake reports
+that the executable fixture is disabled while keeping the 42-unit static
+archive target available.
+
+The fixture uses `-nodefaultlibs`, preserving the normal SDK `crt0.o` startup
+while passing the selected `libsys_s.a` and the compiler-rt archive queried
+from the canonical runtime Clang explicitly. This retains the SDK host
+archive's original initialization and indirect-symbol contract. A direct link
+against the matching `/usr/shlib/libsys_s.B.shlib` passed format checks but
+trapped with `Floating exception` in CRT startup before `main`; it is a
+format-only probe, not a guest acceptance route. The selected SDK archive,
+Clang, linker, and compiler-rt are recorded by `nextstep-original-receipt` and
+tracked as Ninja link inputs.
 
 `libc-ansi-smoke.c` exercises C-locale `localeconv`, category-independent
 `setlocale` transitions, the archived `strftime` directive and buffer-boundary
@@ -131,10 +134,17 @@ behavior, `strtol` end pointers and 32-bit overflow, and `strstr` including the
 archive's empty-needle quirk. Its post-link checker requires global code
 definitions for the five called functions, verifies all 42 archive members
 against the original Makefile, and checks that each required member appears in
-the link map. At this checkpoint the O0/O1 archives and fixtures compile, but
-the direct FVMLIB link is pending LLD's import-precedence fix tracked by
-[LLVM issue #88](https://github.com/ChickenParts/llvm/issues/88); no ANSI guest
-execution result is claimed yet.
+the link map. O0 and O1 fixture links now pass those format and provenance
+checks with the SDK import archive. The import-archive startup control exits
+zero in the pinned guest. The O0 and O1 ANSI fixtures each passed all 32 checks
+in that guest with status 0; the corrected staged diagnostic also reached its
+final marker and exited 0. The accepted O0 executable is 72,424 bytes with
+SHA-256 `345f5051367e414d6e5cfb3b7a41a8b47929afd9bc64d0780e377691826e6dd9`;
+O1 is 72,336 bytes with SHA-256
+`4f8eceb179d11e95d68eff81a26db077e350dcffeb088256ead83aee10325467`. These
+hashes were unchanged after the final linker rebuild. These results validate
+this bounded ANSI component and its selected SDK ABI, not a complete
+replacement libc.
 
 ### libdb bounded compatibility recipe and guest fixture
 
