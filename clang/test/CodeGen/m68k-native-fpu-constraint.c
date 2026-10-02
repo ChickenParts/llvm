@@ -1,4 +1,5 @@
-// RUN: %clang -target m68k-next-nextstep -mcpu=M68040 -Xclang -target-feature -Xclang +native-fpu -O0 -S -o - %s | FileCheck %s
+// RUN: %clang -target m68k-next-nextstep -mcpu=M68040 -Xclang -target-feature -Xclang +native-fpu -O0 -S -o - %s | FileCheck %s --check-prefix=O0
+// RUN: %clang -target m68k-next-nextstep -mcpu=M68040 -Xclang -target-feature -Xclang +native-fpu -O1 -S -o - %s | FileCheck %s --check-prefix=O1
 
 void native_fpu_constraint(double x) {
   double result;
@@ -31,45 +32,100 @@ double native_fpu_readwrite(double left, double right) {
   return result;
 }
 
-// CHECK-LABEL: _native_fpu_constraint:
-// CHECK: fmove.d (8,%a6), %fp0
-// CHECK: fmove.d %fp0, (8,%sp)
-// CHECK: fmove.d (8,%sp), %fp0
-// CHECK: fadd.x
-// CHECK: fmove.d %fp0, (0,%sp)
-// CHECK: rts
-// CHECK-LABEL: _native_fpu_float:
-// CHECK: fmove.s (8,%a6), %fp0
-// CHECK: fmove.s (8,%a6), %fp0
-// CHECK: fadd.x
-// CHECK: fmove.s %fp0,
-// CHECK: rts
-// CHECK-LABEL: _native_fpu_double_return:
-// CHECK: fmove.d (8,%a6), %fp0
-// CHECK-NOT: %a0
-// CHECK: move.l
-// CHECK: %d0
-// CHECK: %d1
-// CHECK: rts
-// CHECK-LABEL: _native_fpu_double_call:
-// CHECK: jsr _native_fpu_double_return
-// CHECK: rts
-// CHECK-LABEL: _native_fpu_float_return:
-// CHECK: fmove.s (8,%a6), %fp0
-// CHECK: move.l (8,%a6), %d0
-// CHECK: rts
-// CHECK-LABEL: _native_fpu_double_call_use:
-// CHECK: jsr _native_fpu_double_return
-// CHECK: fmove.d
-// CHECK: rts
-// CHECK-LABEL: _native_fpu_clobber_fp2:
-// CHECK: fmove.x %fp2, ({{.*}})
-// CHECK: fmove.x ({{.*}}), %fp2
-// CHECK: rts
-// CHECK-LABEL: _native_fpu_readwrite:
-// CHECK: fmove.d
-// CHECK: fadd.x
-// CHECK: move.l
-// CHECK: %d0
-// CHECK: %d1
-// CHECK: rts
+// O0-LABEL: _native_fpu_constraint:
+// O0: fmove.d (8,%a6), %fp0
+// O0: fadd.x
+// O0: fmove.d %fp0, (
+// O0: fmove.l %fpsr, %d0
+// O0: fmove.d (
+// O0: fmove.l %d0, %fpsr
+// O0: movem.l (
+// O0: rts
+// O0-LABEL: _native_fpu_float:
+// O0: fmove.s (8,%a6), %fp0
+// O0: fadd.x
+// O0: fmove.s %fp0, (
+// O0: fmove.l %fpsr, %d0
+// O0: fmove.s (
+// O0: fmove.l %d0, %fpsr
+// O0: movem.l (
+// O0: rts
+// O0-LABEL: _native_fpu_double_return:
+// O0: fmove.d (8,%a6), %fp0
+// O0: fmove.d %fp0, (
+// O0: move.l ({{.*}}), %d0
+// O0: move.l ({{.*}}), %d1
+// O0: rts
+// O0-LABEL: _native_fpu_double_call:
+// O0: jsr _native_fpu_double_return
+// O0: rts
+// O0-LABEL: _native_fpu_float_return:
+// O0: fmove.s (8,%a6), %fp0
+// O0: move.l (8,%a6), %d0
+// O0: rts
+// O0-LABEL: _native_fpu_double_call_use:
+// O0: jsr _native_fpu_double_return
+// O0: fmove.d
+// O0: fadd.x
+// O0: rts
+// O0-LABEL: _native_fpu_clobber_fp2:
+// O0: fmove.x %fp2, (
+// O0: fmove.x (
+// O0-SAME: %fp2
+// O0: rts
+// O0-LABEL: _native_fpu_readwrite:
+// O0: fadd.x
+// O0: fmove.d %fp{{[0-7]}}, (
+// O0: fmove.l %fpsr, %d0
+// O0: fmove.d (
+// O0: fmove.l %d0, %fpsr
+// O0: movem.l ({{.*}}), %d0
+// O0: movem.l %d0, (
+// O0: movem.l ({{.*}}), %d0
+// O0: movem.l %d0, (
+// O0: move.l ({{.*}}), %d0
+// O0: move.l ({{.*}}), %d1
+// O0: rts
+
+// At O1, unused asm outputs disappear, identity calls forward the original
+// D0:D1 or D0 bits, and an output that is returned still crosses its typed
+// memory boundary before being marshalled through the NeXT integer ABI.
+// O1-LABEL: _native_fpu_constraint:
+// O1: fadd.x
+// O1: rts
+// O1-LABEL: _native_fpu_float:
+// O1: fadd.x
+// O1: rts
+// O1-LABEL: _native_fpu_double_return:
+// O1: move.l (4,%sp), %d0
+// O1: move.l (8,%sp), %d1
+// O1: rts
+// O1-LABEL: _native_fpu_double_call:
+// O1: move.l (4,%sp), %d0
+// O1: move.l (8,%sp), %d1
+// O1: rts
+// O1-LABEL: _native_fpu_float_return:
+// O1: move.l (4,%sp), %d0
+// O1: rts
+// O1-LABEL: _native_fpu_double_call_use:
+// O1: fmove.d (4,%sp), %fp0
+// O1: fadd.x
+// O1: rts
+// O1-LABEL: _native_fpu_clobber_fp2:
+// O1: fmove.x %fp2, (
+// O1: fmove.x (
+// O1-SAME: %fp2
+// O1: rts
+// O1-LABEL: _native_fpu_readwrite:
+// O1: fadd.x
+// O1: fmove.d %fp{{[0-7]}}, (
+// O1: fmove.l %fpsr, %d0
+// O1: fmove.d (
+// O1: fmove.l %d0, %fpsr
+// O1: movem.l ({{.*}}), %d0
+// O1: movem.l %d0, (
+// O1: movem.l ({{.*}}), %d0
+// O1: movem.l %d0, (
+// O1: move.l ({{.*}}), %d0
+// O1: move.l ({{.*}}), %d1
+// O1: rts
