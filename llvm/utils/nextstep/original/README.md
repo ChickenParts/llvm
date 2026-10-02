@@ -87,6 +87,55 @@ cat searches the SDK's mach namespace for its original `<mach.h>` include.
 transitive includes assumed. libc components use their archived public headers.
 No host system headers or invented runtime stubs substitute for missing inputs.
 
+### Original libc ANSI archive and fixture
+
+`next_libc_ansi` preserves the exact 42 `CFILES` entries and order from the
+archived `libc-34.1/libc/ansi/Makefile`. Its two build-only source adaptations
+are fingerprinted under `<build>/libc-34.1-ansi-compat`: `localeconv.c` drops
+only its unused private `<libc.h>` include, which pulls a removed
+`sys/time_stamp.h`; `strftime.c` drops only its obsolete
+`"strftimeprivate.h"` include, which redeclares eight cache arrays that this
+source defines locally. The helper records source/header/output SHA-256 values
+and rejects unexpected input bytes or staging paths. The archived files and
+Makefiles remain unchanged.
+
+The archive can be built without a guest runtime input. To enable the guest
+fixture, configure with the full fixed-VM shared library extracted from the
+pinned NeXTSTEP 3.1 guest image:
+
+```sh
+cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
+  -DCMAKE_TOOLCHAIN_FILE="$OVERLAY/NeXTSTEPToolchain.cmake" \
+  -DNEXT_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc \
+  -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  -DNEXT_TOOLCHAIN=/mnt/build/llvm/metachicken-llvm \
+  -DNEXT_LIBC_ANSI_SYSTEM_LIBRARY=/mnt/build/llvm/nextstep-bringup/sdk-audit/libsys_s.B.shlib \
+  -DNEXT_LEGACY_DIAGNOSTICS=ON -DNEXT_OPTIMIZATION_LEVEL=0
+ninja -C "$BUILD" nextstep-original-libc-ansi
+```
+
+The explicit runtime input is `MH_FVMLIB` for M68k, installed as
+`/usr/shlib/libsys_s.B.shlib` with minor version 55 and header address
+`0x05000000` (SHA-256
+`d3bdf5a56af31d98936b7d8a3501c6fd75b3e10c27976e6c91a9a6e887283ebb`). The
+SDK's `usr/lib/libsys_s.a` is only an import archive and has strong placeholder
+exports for these original ANSI functions, so it cannot stand in for that full
+runtime. The fixture uses `-nodefaultlibs`, preserving the normal SDK `crt0.o`
+startup while passing the full FVMLIB and the selected compiler-rt archive
+explicitly. The selected runtime path and SHA, Clang, linker, and compiler-rt
+are recorded by `nextstep-original-receipt` and tracked as Ninja link inputs.
+
+`libc-ansi-smoke.c` exercises C-locale `localeconv`, category-independent
+`setlocale` transitions, the archived `strftime` directive and buffer-boundary
+behavior, `strtol` end pointers and 32-bit overflow, and `strstr` including the
+archive's empty-needle quirk. Its post-link checker requires global code
+definitions for the five called functions, verifies all 42 archive members
+against the original Makefile, and checks that each required member appears in
+the link map. At this checkpoint the O0/O1 archives and fixtures compile, but
+the direct FVMLIB link is pending LLD's import-precedence fix tracked by
+[LLVM issue #88](https://github.com/ChickenParts/llvm/issues/88); no ANSI guest
+execution result is claimed yet.
+
 ### libdb bounded compatibility recipe and guest fixture
 
 `libdb-25` keeps its exact historical eleven `CFILES` in `next_libdb`

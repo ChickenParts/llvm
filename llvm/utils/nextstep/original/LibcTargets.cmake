@@ -6,11 +6,45 @@
 set(NEXT_LIBC_ROOT "${NEXT_SOURCE_ROOT}/libc-34.1")
 set(NEXT_LIBC_PUBLIC_INCLUDE_DIR "${NEXT_LIBC_ROOT}/usr.include")
 set(NEXT_LIBC_COMPILER_INCLUDE_DIR "${NEXT_SOURCE_ROOT}/cc-31.1/include")
+set(NEXT_LIBC_ANSI_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/ansi")
+set(NEXT_LIBC_ANSI_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-ansi-compat")
+set(NEXT_LIBC_ANSI_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-ansi.rb")
+set(NEXT_LIBC_ANSI_CONFIGURE_INPUTS
+  "${NEXT_LIBC_ANSI_SOURCE_DIR}/localeconv.c"
+  "${NEXT_LIBC_ANSI_SOURCE_DIR}/strftime.c"
+  "${NEXT_LIBC_ANSI_SOURCE_DIR}/strftimeprivate.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/libc.h"
+  "${NEXT_SYSROOT}/usr/include/mach/time_stamp.h"
+  "${NEXT_LIBC_ANSI_ADAPTER_HELPER}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_ANSI_CONFIGURE_INPUTS})
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_ANSI_ADAPTER_HELPER}"
+    --source-dir "${NEXT_LIBC_ANSI_SOURCE_DIR}"
+    --libc-header "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/libc.h"
+    --sysroot "${NEXT_SYSROOT}"
+    --work-dir "${CMAKE_BINARY_DIR}"
+    --output-dir "${NEXT_LIBC_ANSI_ADAPTER_DIR}"
+  RESULT_VARIABLE NEXT_LIBC_ANSI_ADAPTER_RESULT)
+if(NOT NEXT_LIBC_ANSI_ADAPTER_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not stage original libc/ansi compatibility inputs")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${NEXT_LIBC_ANSI_ADAPTER_DIR}/localeconv.c"
+  "${NEXT_LIBC_ANSI_ADAPTER_DIR}/strftime.c"
+  "${NEXT_LIBC_ANSI_ADAPTER_DIR}/inputs.json"
+  "${NEXT_LIBC_ANSI_ADAPTER_DIR}/.prepare-libc-ansi-fingerprint")
 
 function(next_libc_component target_suffix archive_suffix source_directory)
   set(source_paths)
   foreach(source IN LISTS ARGN)
-    set(source_path "${NEXT_LIBC_ROOT}/${source_directory}/${source}")
+    if(target_suffix STREQUAL "ansi" AND source STREQUAL "localeconv.c")
+      set(source_path "${NEXT_LIBC_ANSI_ADAPTER_DIR}/localeconv.c")
+    elseif(target_suffix STREQUAL "ansi" AND source STREQUAL "strftime.c")
+      set(source_path "${NEXT_LIBC_ANSI_ADAPTER_DIR}/strftime.c")
+    else()
+      set(source_path "${NEXT_LIBC_ROOT}/${source_directory}/${source}")
+    endif()
     if(NOT EXISTS "${source_path}")
       message(FATAL_ERROR "Missing archived libc source: ${source_path}")
     endif()
@@ -39,6 +73,48 @@ next_libc_component(ansi ansi libc/ansi
   localeconv.c mblen.c mbstowcs.c mbtowc.c putc.c raise.c setlocale.c
   setvbuf.c strcoll.c strerror.c strftime.c strstr.c strtol.c tmpfile.c
   tmpnam.c tolower.c toupper.c va_end.c wcstombs.c wctomb.c)
+
+# Keep the smoke caller as an explicit consumer of the original ANSI archive.
+# Function-pointer references prevent builtin/runtime substitution, and the
+# link-map checker proves which archive supplied each tested function. The full
+# fixed-VM library is a separate explicit input: the SDK libsys_s.a is only an
+# import archive and duplicates the original definitions in this component.
+if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
+  add_executable(next_libc_ansi_smoke EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/libc-ansi-smoke.c")
+  target_include_directories(next_libc_ansi_smoke PRIVATE
+    "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}")
+  target_link_options(next_libc_ansi_smoke PRIVATE -nodefaultlibs
+    "-Wl,-map,${CMAKE_BINARY_DIR}/next_libc_ansi_smoke.map")
+  target_link_libraries(next_libc_ansi_smoke PRIVATE
+    next_libc_ansi next_original_policy
+    "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  set(NEXT_LIBC_ANSI_LINK_MAP "${CMAKE_BINARY_DIR}/next_libc_ansi_smoke.map")
+  set_property(TARGET next_libc_ansi_smoke APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/check-libc-ansi-link.rb"
+    "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  add_custom_command(TARGET next_libc_ansi_smoke POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      --allow-fvmlib "$<TARGET_FILE:next_libc_ansi_smoke>"
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/check-libc-ansi-link.rb"
+      --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+      --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+      --binary "$<TARGET_FILE:next_libc_ansi_smoke>"
+      --map "${NEXT_LIBC_ANSI_LINK_MAP}"
+      --archive "$<TARGET_FILE:next_libc_ansi>"
+      --makefile "${NEXT_LIBC_ANSI_SOURCE_DIR}/Makefile"
+    VERBATIM)
+  add_custom_target(nextstep-original-libc-ansi
+    DEPENDS next_libc_ansi next_libc_ansi_smoke)
+else()
+  message(STATUS
+    "The libc/ansi guest target needs -DNEXT_LIBC_ANSI_SYSTEM_LIBRARY=/path/to/full/libsys_s.B.shlib")
+  add_custom_target(nextstep-original-libc-ansi
+    COMMAND "${NEXT_RUBY}" -e
+      "abort('Configure with -DNEXT_LIBC_ANSI_SYSTEM_LIBRARY=/path/to/full/libsys_s.B.shlib')"
+    VERBATIM)
+endif()
 
 # libc/gen/Makefile: CDEFS is empty; CFLAGS adds -I../../../usr.include.
 next_libc_component(gen gen libc/gen
