@@ -43,3 +43,34 @@ canonical shared source/build and guest operations. Independent review does
 not mutate either build. Patty dogfooding uses the existing approved
 meta/contributor route and remaining NeXT budget, with bounded writable paths
 and independent acceptance; failed receipts are judged against actual diffs.
+
+## Accepted 2026-10-02
+
+The shared toolchain at `/mnt/build/llvm/metachicken-llvm` was updated
+incrementally from integrated revision `8dd2c3609887`. Its compiler builds all
+30 original units at O0 and O1 with IEEE, NeXT_MOD, and INLINE_MATH intact.
+The executable provenance gate finds 26 required defined math functions and
+18 original archive members. All 870 inventoried original source/SDK inputs
+retain their recorded hashes.
+
+Both executables passed `LLVM-NEXTSTEP-LIBM-SMOKE-PASS checks=87` with shell
+exit status 0 in the pinned NeXTSTEP 3.1 guest. Fresh builds using the shared
+compiler produced byte-identical executables (SHA256):
+
+- O0: `b3139621f22ce984ab17f557b54341b23b9a36cefa7a920502f6d0446654b388`
+- O1: `3ee7fd7d90ff6dfcdf776186e47605fb49738a69da681ef8ab33400d9605da35`
+
+The archive and SDK inline fixture use explicit native-FPU/emulation features.
+The archive caller uses the normal soft-float NeXT scalar ABI; integer-only
+FPSR read/clear helpers live in the native fixture. This prevents caller-side
+FPU argument preparation from clearing the current exception flags before a
+probe. The compiler's ordering contract covers explicit native inline assembly
+and status/control transfers; it is not a general C floating-point environment
+implementation.
+
+Acceptance includes overflow values, errno, current/accrued FPSR flags,
+domain errors, signed zeros, NaNs, and SDK FINT rounding modes. Historical
+`fmod` sign behavior and the archived C `rint` helper's default rounding remain
+explicit limitations. QEMU executes emulated operations directly, so this
+acceptance does not establish a physical M68040 FPSP exception path. Broader
+libc and Objective-C acceptance remains tracked by #82.
