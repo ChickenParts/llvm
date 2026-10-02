@@ -233,19 +233,30 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
 Symbol *SymbolTable::addFixedVMImport(StringRef name, InputFile *file,
                                       uint64_t value, bool isWeakDef,
                                       bool isReferencedDynamically,
-                                      bool noDeadStrip) {
-  if (Symbol *s = find(name);
-      isa_and_nonnull<LazyArchive>(s) || isa_and_nonnull<LazyObject>(s))
-    return s;
+                                      bool noDeadStrip, bool isPrivateExtern) {
+  if (Symbol *s = find(name)) {
+    if (auto *lazy = dyn_cast<LazyArchive>(s)) {
+      auto *obj = dyn_cast<ObjFile>(file);
+      if (!obj || !lazy->isFrom(*obj))
+        return s;
+    } else if (auto *lazy = dyn_cast<LazyObject>(s)) {
+      if (lazy->getFile() != file)
+        return s;
+    }
+  }
   return addDefined(name, file, /*isec=*/nullptr, value, /*size=*/0, isWeakDef,
-                    /*isPrivateExtern=*/false, isReferencedDynamically,
-                    noDeadStrip, /*isWeakDefCanBeHidden=*/false,
+                    isPrivateExtern, isReferencedDynamically, noDeadStrip,
+                    /*isWeakDefCanBeHidden=*/false,
                     /*isCold=*/false, /*isFixedVMImport=*/true);
 }
 
-Defined *SymbolTable::aliasDefined(Defined *src, StringRef target,
-                                   InputFile *newFile, bool makePrivateExtern) {
+Symbol *SymbolTable::aliasDefined(Defined *src, StringRef target,
+                                  InputFile *newFile, bool makePrivateExtern) {
   bool isPrivateExtern = makePrivateExtern || src->privateExtern;
+  if (src->isFixedVMImport())
+    return addFixedVMImport(target, newFile, src->value, src->isWeakDef(),
+                            src->referencedDynamically, src->noDeadStrip,
+                            isPrivateExtern);
   return addDefined(target, newFile, src->isec(), src->value, src->size,
                     src->isWeakDef(), isPrivateExtern,
                     src->referencedDynamically, src->noDeadStrip,
@@ -256,31 +267,41 @@ Symbol *SymbolTable::addUndefined(StringRef name, InputFile *file,
                                   bool isWeakRef) {
   auto [s, wasInserted] = insert(name, file);
 
+  auto markFixedVMImportReferenced = [&](Symbol *sym) {
+    fixedVMReferences.insert(sym);
+    auto it = fixedVMLazySymbols.find(sym);
+    if (it == fixedVMLazySymbols.end())
+      return;
+
+    if (auto *lazy = dyn_cast<LazyArchive>(it->second))
+      lazy->fetchArchiveMember();
+    else if (auto *lazy = dyn_cast<LazyObject>(it->second))
+      extract(*lazy->getFile(), lazy->getName());
+    fixedVMLazySymbols.erase(sym);
+  };
+
   RefState refState = isWeakRef ? RefState::Weak : RefState::Strong;
 
   if (wasInserted)
     replaceSymbol<Undefined>(s, name, file, refState,
                              /*wasBitcodeSymbol=*/false);
-  else if (auto *lazy = dyn_cast<LazyArchive>(s))
+  else if (auto *lazy = dyn_cast<LazyArchive>(s)) {
     lazy->fetchArchiveMember();
-  else if (isa<LazyObject>(s))
+    if (auto *defined = dyn_cast<Defined>(s);
+        defined && defined->isFixedVMImport())
+      markFixedVMImportReferenced(s);
+  } else if (isa<LazyObject>(s)) {
     extract(*s->getFile(), s->getName());
-  else if (auto *dynsym = dyn_cast<DylibSymbol>(s))
+    if (auto *defined = dyn_cast<Defined>(s);
+        defined && defined->isFixedVMImport())
+      markFixedVMImportReferenced(s);
+  } else if (auto *dynsym = dyn_cast<DylibSymbol>(s))
     dynsym->reference(refState);
   else if (auto *undefined = dyn_cast<Undefined>(s))
     undefined->refState = std::max(undefined->refState, refState);
   else if (auto *defined = dyn_cast<Defined>(s)) {
-    if (defined->isFixedVMImport()) {
-      fixedVMReferences.insert(s);
-      auto it = fixedVMLazySymbols.find(s);
-      if (it != fixedVMLazySymbols.end()) {
-        if (auto *lazy = dyn_cast<LazyArchive>(it->second))
-          lazy->fetchArchiveMember();
-        else if (auto *lazy = dyn_cast<LazyObject>(it->second))
-          extract(*lazy->getFile(), lazy->getName());
-        fixedVMLazySymbols.erase(s);
-      }
-    }
+    if (defined->isFixedVMImport())
+      markFixedVMImportReferenced(s);
   }
   return s;
 }

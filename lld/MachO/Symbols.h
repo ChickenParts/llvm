@@ -324,6 +324,7 @@ public:
       : Symbol(LazyArchiveKind, sym.getName(), file), sym(sym) {}
 
   ArchiveFile *getFile() const { return cast<ArchiveFile>(file); }
+  bool isFrom(const ObjFile &obj) const;
   void fetchArchiveMember();
 
   static bool classof(const Symbol *s) { return s->kind() == LazyArchiveKind; }

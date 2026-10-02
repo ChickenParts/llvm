@@ -1,0 +1,153 @@
+# REQUIRES: m68k
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/main.s -o %t/main.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/main-empty.s -o %t/main-empty.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/main-alias.s -o %t/main-alias.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/late-aux-use.s -o %t/late-aux-use.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/host-import.s -o %t/hostimport.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local.s -o %t/local.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local-aux.s -o %t/local-aux.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/host-alias.s -o %t/host-alias.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local-alias.s -o %t/local-alias.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/common.s -o %t/common.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/common-alias.s -o %t/common-alias.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/ordinary-absolute.s -o %t/ordinary-absolute.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/duplicate-absolute.s -o %t/duplicate-absolute.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/host-import-partial.s -o %t/hostimportpartial.o
+# RUN: llvm-ar rcs %t/libhost-imports.a %t/hostimport.o
+# RUN: llvm-ar rcs %t/libhost-alias.a %t/host-alias.o %t/hostimport.o
+# RUN: llvm-ar rcs %t/liblocal.a %t/local.o
+# RUN: llvm-ar rcs %t/liblocal-aux.a %t/local-aux.o
+# RUN: llvm-ar rcs %t/liblocal-alias.a %t/local-alias.o
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/object-host-first %t/main.o %t/hostimport.o %t/local.o
+# RUN: llvm-nm %t/object-host-first | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/object-local-first %t/main.o %t/local.o %t/hostimport.o
+# RUN: llvm-nm %t/object-local-first | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-host-first %t/main.o %t/libhost-imports.a %t/liblocal.a -why_load | FileCheck %s --check-prefix=LOCAL-ARCHIVE-LOAD
+# RUN: llvm-nm %t/archive-host-first | FileCheck %s --check-prefix=LOCAL
+# RUN: llvm-objdump --macho --section-headers %t/archive-host-first | FileCheck %s --check-prefix=INIT-SECTION
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-local-first %t/main.o %t/liblocal.a %t/libhost-imports.a -why_load | FileCheck %s --check-prefix=LOCAL-ARCHIVE-LOAD
+# RUN: llvm-nm %t/archive-local-first | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-alias-host-first %t/main-alias.o %t/libhost-alias.a %t/liblocal-alias.a -why_load | FileCheck %s --check-prefix=ALIAS-ARCHIVE-LOAD
+# RUN: llvm-nm %t/archive-alias-host-first | FileCheck %s --check-prefix=LOCAL-ALIAS
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-distinct-lazy %t/main.o %t/liblocal-aux.a %t/libhost-imports.a %t/late-aux-use.o -why_load | FileCheck %s --check-prefix=DISTINCT-LAZY-LOAD
+# RUN: llvm-nm %t/archive-distinct-lazy | FileCheck %s --check-prefix=DISTINCT-LAZY
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/lazy-import-late-reference %t/main-empty.o %t/libhost-imports.a %t/late-aux-use.o %t/liblocal-aux.a -why_load | FileCheck %s --check-prefix=LATE-REFERENCE-LOAD
+# RUN: llvm-nm %t/lazy-import-late-reference | FileCheck %s --check-prefix=LATE-REFERENCE-LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/start-lib-late-reference %t/main-empty.o --start-lib %t/hostimport.o --end-lib %t/late-aux-use.o %t/liblocal-aux.a -why_load | FileCheck %s --check-prefix=LATE-REFERENCE-LOAD
+# RUN: llvm-nm %t/start-lib-late-reference | FileCheck %s --check-prefix=LATE-REFERENCE-LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-self-lazy-alias %t/main.o %t/libhost-imports.a %t/host-alias.o
+# RUN: llvm-nm %t/archive-self-lazy-alias | FileCheck %s --check-prefix=SELF-LAZY-ALIAS
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/start-lib-self-lazy-alias %t/main.o --start-lib %t/hostimport.o --end-lib %t/host-alias.o
+# RUN: llvm-nm %t/start-lib-self-lazy-alias | FileCheck %s --check-prefix=SELF-LAZY-ALIAS
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/common-alias %t/main-alias.o %t/host-alias.o %t/hostimport.o %t/common-alias.o
+# RUN: llvm-nm %t/common-alias | FileCheck %s --check-prefix=COMMON-ALIAS
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/common-host-first %t/main.o %t/hostimport.o %t/common.o
+# RUN: llvm-nm %t/common-host-first | FileCheck %s --check-prefix=IMPORT
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/common-local-first %t/main.o %t/common.o %t/hostimport.o
+# RUN: llvm-nm %t/common-local-first | FileCheck %s --check-prefix=IMPORT
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/ordinary-absolute-duplicate %t/ordinary-absolute.o %t/duplicate-absolute.o 2>&1 | FileCheck %s --check-prefix=DUPLICATE-ABSOLUTE
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/partial-marker-absolute-duplicate %t/hostimportpartial.o %t/duplicate-absolute.o 2>&1 | FileCheck %s --check-prefix=PARTIAL-MARKER-DUPLICATE
+
+# LOCAL: {{[0-9a-f]+}} T _runtime_entry
+# LOCAL-ARCHIVE-LOAD: _runtime_entry forced load of {{.*}}liblocal.a(local.o)
+# LOCAL-ALIAS: {{[0-9a-f]+}} T _runtime_alias
+# ALIAS-ARCHIVE-LOAD: _runtime_alias forced load of {{.*}}liblocal-alias.a(local-alias.o)
+# DISTINCT-LAZY-LOAD: _runtime_aux forced load of {{.*}}liblocal-aux.a(local-aux.o)
+# DISTINCT-LAZY: {{[0-9a-f]+}} T _runtime_aux
+# LATE-REFERENCE-LOAD: _runtime_aux forced load of {{.*}}liblocal-aux.a(local-aux.o)
+# LATE-REFERENCE-LOCAL: {{[0-9a-f]+}} T _runtime_aux
+# IMPORT: 05002858 A _runtime_entry
+# SELF-LAZY-ALIAS: 0500285a A _runtime_alias
+# COMMON-ALIAS: 0500285a A _runtime_alias
+# INIT-SECTION: __fvmlib_init0 00000008
+# DUPLICATE-ABSOLUTE: error: duplicate symbol: _ordinary_absolute
+# DUPLICATE-ABSOLUTE: >>> defined in {{.*}}ordinary-absolute.o
+# DUPLICATE-ABSOLUTE: >>> defined in {{.*}}duplicate-absolute.o
+# PARTIAL-MARKER-DUPLICATE: error: duplicate symbol: _ordinary_absolute
+
+#--- main.s
+.section __TEXT,__text
+.globl _start
+_start:
+  move.l #_runtime_entry, %d0
+  rts
+
+#--- main-empty.s
+.section __TEXT,__text
+.globl _start
+_start:
+  rts
+
+#--- main-alias.s
+.section __TEXT,__text
+.globl _start
+_start:
+  move.l #_runtime_alias, %d0
+  rts
+
+#--- late-aux-use.s
+.section __TEXT,__text
+.globl _late_aux_use
+_late_aux_use:
+  move.l #_runtime_aux, %d0
+  rts
+
+#--- host-import.s
+.section __TEXT,__fvmlib_init0
+.long 0, 0
+.globl _runtime_aux
+_runtime_aux = 0x0500285a
+.globl _runtime_entry
+_runtime_entry = 0x05002858
+.globl .file_definition_libsys_s.B.shlib_hostimport.o
+.set .file_definition_libsys_s.B.shlib_hostimport.o, 0
+.globl .shared_library_information_libsys_s.B.shlib
+
+#--- host-alias.s
+.globl _runtime_alias
+_runtime_alias = _runtime_aux
+
+#--- local.s
+.section __TEXT,__text
+.globl _runtime_entry
+_runtime_entry:
+  moveq #42, %d0
+  rts
+
+#--- local-aux.s
+.section __TEXT,__text
+.globl _runtime_aux
+_runtime_aux:
+  moveq #44, %d0
+  rts
+
+#--- local-alias.s
+.section __TEXT,__text
+.globl _runtime_alias
+_runtime_alias:
+  moveq #43, %d0
+  rts
+
+#--- common.s
+.comm _runtime_entry,4
+
+#--- common-alias.s
+.comm _runtime_alias,4
+
+#--- host-import-partial.s
+.section __TEXT,__fvmlib_init0
+.long 0, 0
+.globl _ordinary_absolute
+_ordinary_absolute = 0x1111
+.globl .file_definition_libsys_s.B.shlib_hostimportpartial.o
+.set .file_definition_libsys_s.B.shlib_hostimportpartial.o, 0
+.globl .shared_library_information_other.shlib
+
+#--- ordinary-absolute.s
+.globl _ordinary_absolute
+_ordinary_absolute = 0x1234
+
+#--- duplicate-absolute.s
+.globl _ordinary_absolute
+_ordinary_absolute = 0x5678

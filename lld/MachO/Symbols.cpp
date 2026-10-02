@@ -9,6 +9,7 @@
 #include "Symbols.h"
 #include "InputFiles.h"
 #include "SyntheticSections.h"
+#include "lld/Common/ErrorHandler.h"
 #include "llvm/Demangle/Demangle.h"
 
 using namespace llvm;
@@ -131,3 +132,10 @@ uint64_t DylibSymbol::getVA() const {
 }
 
 void LazyArchive::fetchArchiveMember() { getFile()->fetch(sym); }
+
+bool LazyArchive::isFrom(const ObjFile &obj) const {
+  if (obj.archiveName.empty() || getFile()->getName() != obj.archiveName)
+    return false;
+  auto child = CHECK(sym.getMember(), toString(getFile()));
+  return child.getChildOffset() == obj.offsetInArchive;
+}

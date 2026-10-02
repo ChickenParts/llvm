@@ -826,12 +826,18 @@ static macho::Symbol *createDefined(const NList &sym, StringRef name,
 // InputSection. They cannot be weak.
 template <class NList>
 static macho::Symbol *createAbsolute(const NList &sym, InputFile *file,
-                                     StringRef name, bool forceHidden) {
+                                     StringRef name, bool forceHidden,
+                                     bool isFixedVMImport) {
   bool isCold = sym.n_desc & N_COLD_FUNC;
   assert(!(sym.n_desc & N_ARM_THUMB_DEF) && "ARM32 arch is not supported");
 
   if (sym.n_type & N_EXT) {
     bool isPrivateExtern = sym.n_type & N_PEXT || forceHidden;
+    if (isFixedVMImport)
+      return symtab->addFixedVMImport(
+          name, file, sym.n_value, /*isWeakDef=*/false,
+          /*isReferencedDynamically=*/false, sym.n_desc & N_NO_DEAD_STRIP,
+          isPrivateExtern);
     return symtab->addDefined(name, file, nullptr, sym.n_value, /*size=*/0,
                               /*isWeakDef=*/false, isPrivateExtern,
                               /*isReferencedDynamically=*/false,
@@ -850,7 +856,8 @@ static macho::Symbol *createAbsolute(const NList &sym, InputFile *file,
 
 template <class NList>
 macho::Symbol *ObjFile::parseNonSectionSymbol(const NList &sym,
-                                              const char *strtab) {
+                                              const char *strtab,
+                                              bool hasNeXTImportMarkers) {
   StringRef name = StringRef(strtab + sym.n_strx);
   uint8_t type = sym.n_type & N_TYPE;
   bool isPrivateExtern = sym.n_type & N_PEXT || forceHidden;
@@ -862,7 +869,9 @@ macho::Symbol *ObjFile::parseNonSectionSymbol(const NList &sym,
                                    1 << GET_COMM_ALIGN(sym.n_desc),
                                    isPrivateExtern);
   case N_ABS:
-    return createAbsolute(sym, this, name, forceHidden);
+    return createAbsolute(sym, this, name, forceHidden,
+                          hasNeXTImportMarkers &&
+                              !name.starts_with(".file_definition_"));
   case N_INDR: {
     // Not much point in making local aliases -- relocs in the current file can
     // just refer to the actual symbol itself. ld64 ignores these symbols too.
@@ -896,6 +905,55 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
                            const char *strtab, bool subsectionsViaSymbols) {
   using NList = typename LP::nlist;
 
+  bool hasNeXTImportMarkers = false;
+  if (target->isNeXTStatic()) {
+    // NeXTSTEP's host-library archive uses N_ABS symbols as indirections into
+    // the shared library's fixed-VM branch/data slots. The object format marks
+    // those import stubs with an __fvmlib_init0 section, a defined zero-valued
+    // .file_definition_<library>_<member>.o symbol, and an undefined
+    // .shared_library_information_<library> symbol. Do not infer import
+    // provenance from N_ABS alone: ordinary absolute definitions remain
+    // strong. The init section may contain initializer records.
+    bool hasFvmlibInitSection = false;
+    for (const Section *section : sections)
+      hasFvmlibInitSection |=
+          section->segname == "__TEXT" && section->name == "__fvmlib_init0";
+
+    constexpr StringLiteral FileDefinitionPrefix = ".file_definition_";
+    constexpr StringLiteral SharedLibraryPrefix =
+        ".shared_library_information_";
+    SmallVector<StringRef, 4> sharedLibraries;
+    SmallVector<StringRef, 4> memberDefinitions;
+    for (const NList &sym : nList) {
+      if ((sym.n_type & N_STAB) || !(sym.n_type & N_EXT))
+        continue;
+      StringRef name = strtab + sym.n_strx;
+      uint8_t type = sym.n_type & N_TYPE;
+      if (type == N_UNDF && sym.n_value == 0 &&
+          name.consume_front(SharedLibraryPrefix) && !name.empty())
+        sharedLibraries.push_back(name);
+      else if (type == N_ABS && sym.n_value == 0 &&
+               name.starts_with(FileDefinitionPrefix))
+        memberDefinitions.push_back(
+            name.drop_front(FileDefinitionPrefix.size()));
+    }
+
+    if (hasFvmlibInitSection) {
+      for (StringRef library : sharedLibraries) {
+        for (StringRef member : memberDefinitions) {
+          StringRef suffix = member;
+          if (suffix.consume_front(library) && suffix.consume_front("_") &&
+              suffix.size() > 2 && suffix.ends_with(".o")) {
+            hasNeXTImportMarkers = true;
+            break;
+          }
+        }
+        if (hasNeXTImportMarkers)
+          break;
+      }
+    }
+  }
+
   // Groups indices of the symbols by the sections that contain them.
   std::vector<std::vector<uint32_t>> symbolsBySection(sections.size());
   symbols.resize(nList.size());
@@ -928,7 +986,7 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
     } else if (isUndef(sym)) {
       undefineds.push_back(i);
     } else {
-      symbols[i] = parseNonSectionSymbol(sym, strtab);
+      symbols[i] = parseNonSectionSymbol(sym, strtab, hasNeXTImportMarkers);
     }
   }
 
@@ -1056,7 +1114,7 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
   // will all be resolved to the same file, instead of being resolved to
   // different files.
   for (unsigned i : undefineds)
-    symbols[i] = parseNonSectionSymbol(nList[i], strtab);
+    symbols[i] = parseNonSectionSymbol(nList[i], strtab, hasNeXTImportMarkers);
 }
 
 OpaqueFile::OpaqueFile(MemoryBufferRef mb, StringRef segName,
@@ -1089,8 +1147,9 @@ void ObjFile::parseLinkerOptions(SmallVectorImpl<StringRef> &LCLinkerOptions) {
 SmallVector<StringRef> macho::unprocessedLCLinkerOptions;
 ObjFile::ObjFile(MemoryBufferRef mb, uint32_t modTime, StringRef archiveName,
                  bool lazy, bool forceHidden, bool compatArch,
-                 bool builtFromBitcode)
-    : InputFile(ObjKind, mb, lazy), modTime(modTime), forceHidden(forceHidden),
+                 bool builtFromBitcode, uint64_t offsetInArchive)
+    : InputFile(ObjKind, mb, lazy), modTime(modTime),
+      offsetInArchive(offsetInArchive), forceHidden(forceHidden),
       builtFromBitcode(builtFromBitcode) {
   this->archiveName = std::string(archiveName);
   this->compatArch = compatArch;
@@ -2844,7 +2903,8 @@ loadArchiveMember(MemoryBufferRef mb, uint32_t modTime, StringRef archiveName,
   switch (identify_magic(mb.getBuffer())) {
   case file_magic::macho_object:
     return make<ObjFile>(mb, modTime, archiveName, lazy, forceHidden,
-                         compatArch);
+                         compatArch, /*builtFromBitcode=*/false,
+                         offsetInArchive);
   case file_magic::bitcode:
     return make<BitcodeFile>(mb, archiveName, offsetInArchive, lazy,
                              forceHidden, compatArch);

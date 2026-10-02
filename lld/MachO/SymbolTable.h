@@ -45,10 +45,10 @@ public:
 
   Symbol *addFixedVMImport(StringRef name, InputFile *, uint64_t value,
                            bool isWeakDef, bool isReferencedDynamically,
-                           bool noDeadStrip);
+                           bool noDeadStrip, bool isPrivateExtern = false);
 
-  Defined *aliasDefined(Defined *src, StringRef target, InputFile *newFile,
-                        bool makePrivateExtern = false);
+  Symbol *aliasDefined(Defined *src, StringRef target, InputFile *newFile,
+                       bool makePrivateExtern = false);
 
   Symbol *addUndefined(StringRef name, InputFile *, bool isWeakRef);
 
