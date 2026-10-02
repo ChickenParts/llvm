@@ -821,6 +821,33 @@ bool M68kFrameLowering::assignCalleeSavedSpillSlots(
     }
   }
 
+  if (MF.getSubtarget<M68kSubtarget>().usesNativeFPU()) {
+    // The minimal class for an FPU register is FPDR32, whose typed-value
+    // spill size is four bytes.  Callee-saved FPU registers must instead
+    // preserve their full extended-precision state, stored in a 12-byte
+    // FMOVE.X memory format.  Assign those CSI slots explicitly so they do
+    // not overlap each other or neighboring stack objects.
+    for (CalleeSavedInfo &CS : CSI) {
+      if (CS.isSpilledToReg())
+        continue;
+
+      MCRegister Reg = CS.getReg();
+      bool IsFPUReg = Reg >= M68k::FP2 && Reg <= M68k::FP7;
+      int FrameIdx;
+      if (IsFPUReg || !TRI->hasReservedSpillSlot(MF, Reg, FrameIdx)) {
+        const TargetRegisterClass *RC = TRI->getMinimalPhysRegClass(Reg);
+        unsigned Size = IsFPUReg ? 12 : TRI->getSpillSize(*RC);
+        Align Alignment = IsFPUReg ? Align(4) : TRI->getSpillAlign(*RC);
+        Alignment = std::min(Alignment, getStackAlign());
+        FrameIdx = MFI.CreateStackObject(
+            Size, Alignment, true, nullptr, TRI->getSpillStackID(*RC));
+        MFI.setIsCalleeSavedObjectIndex(FrameIdx, true);
+      }
+      CS.setFrameIdx(FrameIdx);
+    }
+    return true;
+  }
+
   // The rest is fine
   return false;
 }
@@ -833,28 +860,47 @@ bool M68kFrameLowering::spillCalleeSavedRegisters(
 
   int FI = 0;
   unsigned Mask = 0;
+  SmallVector<const CalleeSavedInfo *, 6> FPSaves;
   for (const auto &Info : CSI) {
-    FI = std::max(FI, Info.getFrameIdx());
     MCRegister Reg = Info.getReg();
+    if (Reg >= M68k::FP2 && Reg <= M68k::FP7) {
+      FPSaves.push_back(&Info);
+      continue;
+    }
+    FI = std::max(FI, Info.getFrameIdx());
     unsigned Shift = MRI.getSpillRegisterOrder(Reg);
     Mask |= 1 << Shift;
   }
 
-  auto I =
-      M68k::addFrameReference(BuildMI(MBB, MI, DL, TII.get(M68k::MOVM32pm)), FI)
-          .addImm(Mask)
-          .setMIFlag(MachineInstr::FrameSetup);
-
-  // Append implicit registers and mem locations
   const MachineFunction &MF = *MBB.getParent();
   const MachineRegisterInfo &RI = MF.getRegInfo();
-  for (const auto &Info : CSI) {
-    MCRegister Reg = Info.getReg();
-    bool IsLiveIn = RI.isLiveIn(Reg);
-    if (!IsLiveIn)
+  if (Mask) {
+    auto I = M68k::addFrameReference(
+                 BuildMI(MBB, MI, DL, TII.get(M68k::MOVM32pm)), FI)
+                 .addImm(Mask)
+                 .setMIFlag(MachineInstr::FrameSetup);
+
+    // Append implicit registers and memory locations for MOVEM's register mask.
+    for (const auto &Info : CSI) {
+      MCRegister Reg = Info.getReg();
+      if (Reg >= M68k::FP2 && Reg <= M68k::FP7)
+        continue;
+      bool IsLiveIn = RI.isLiveIn(Reg);
+      if (!IsLiveIn)
+        MBB.addLiveIn(Reg);
+      I.addReg(Reg, IsLiveIn ? RegState::Implicit : RegState::ImplicitKill);
+      M68k::addMemOperand(I, Info.getFrameIdx(), 0);
+    }
+  }
+
+  for (const CalleeSavedInfo *Info : FPSaves) {
+    MCRegister Reg = Info->getReg();
+    if (!RI.isLiveIn(Reg))
       MBB.addLiveIn(Reg);
-    I.addReg(Reg, IsLiveIn ? RegState::Implicit : RegState::ImplicitKill);
-    M68k::addMemOperand(I, Info.getFrameIdx(), 0);
+    M68k::addFrameReference(
+        BuildMI(MBB, MI, DL, TII.get(M68k::FMOVE80fp_p)), Info->getFrameIdx())
+        .addReg(Reg)
+        .setMIFlag(MachineInstr::FrameSetup);
   }
 
   return true;
@@ -868,21 +914,39 @@ bool M68kFrameLowering::restoreCalleeSavedRegisters(
 
   int FI = 0;
   unsigned Mask = 0;
+  SmallVector<const CalleeSavedInfo *, 6> FPRestores;
   for (const auto &Info : CSI) {
-    FI = std::max(FI, Info.getFrameIdx());
     MCRegister Reg = Info.getReg();
+    if (Reg >= M68k::FP2 && Reg <= M68k::FP7) {
+      FPRestores.push_back(&Info);
+      continue;
+    }
+    FI = std::max(FI, Info.getFrameIdx());
     unsigned Shift = MRI.getSpillRegisterOrder(Reg);
     Mask |= 1 << Shift;
   }
 
-  auto I = M68k::addFrameReference(
-               BuildMI(MBB, MI, DL, TII.get(M68k::MOVM32mp)).addImm(Mask), FI)
-               .setMIFlag(MachineInstr::FrameDestroy);
+  if (Mask) {
+    auto I = M68k::addFrameReference(
+                 BuildMI(MBB, MI, DL, TII.get(M68k::MOVM32mp)).addImm(Mask),
+                 FI)
+                 .setMIFlag(MachineInstr::FrameDestroy);
 
-  // Append implicit registers and mem locations
-  for (const auto &Info : CSI) {
-    I.addReg(Info.getReg(), RegState::ImplicitDefine);
-    M68k::addMemOperand(I, Info.getFrameIdx(), 0);
+    // Append implicit registers and memory locations for MOVEM's register mask.
+    for (const auto &Info : CSI) {
+      MCRegister Reg = Info.getReg();
+      if (Reg >= M68k::FP2 && Reg <= M68k::FP7)
+        continue;
+      I.addReg(Reg, RegState::ImplicitDefine);
+      M68k::addMemOperand(I, Info.getFrameIdx(), 0);
+    }
+  }
+
+  for (const CalleeSavedInfo *Info : FPRestores) {
+    M68k::addFrameReference(
+        BuildMI(MBB, MI, DL, TII.get(M68k::FMOVE80p_fp), Info->getReg()),
+        Info->getFrameIdx())
+        .setMIFlag(MachineInstr::FrameDestroy);
   }
 
   return true;

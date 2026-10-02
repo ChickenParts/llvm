@@ -63,6 +63,24 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
   addRegisterClass(MVT::i16, &M68k::XR16RegClass);
   addRegisterClass(MVT::i32, &M68k::XR32RegClass);
 
+  // Native floating-point register allocation is a separate opt-in; the
+  // default M68k floating-point lowering continues to use integer registers.
+  if (Subtarget.usesNativeFPU()) {
+    addRegisterClass(MVT::f32, &M68k::FPDR32RegClass);
+    addRegisterClass(MVT::f64, &M68k::FPDR64RegClass);
+
+    // Native FPU arithmetic lowering is a separate slice. Keep scalar
+    // arithmetic on its established soft-float helper path for now.
+    for (MVT VT : {MVT::f32, MVT::f64})
+      setOperationAction({ISD::FADD, ISD::FSUB, ISD::FMUL, ISD::FDIV,
+                          ISD::FREM, ISD::FMA},
+                         VT, LibCall);
+    for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
+      setOperationAction(ISD::BITCAST, VT, Expand);
+    setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
+    setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
+  }
+
   for (auto VT : MVT::integer_valuetypes()) {
     setLoadExtAction(ISD::SEXTLOAD, VT, MVT::i1, Promote);
     setLoadExtAction(ISD::ZEXTLOAD, VT, MVT::i1, Promote);
@@ -925,15 +943,58 @@ SDValue M68kTargetLowering::LowerCallResult(
     CCValAssign &VA = RVLocs[i];
     EVT CopyVT = VA.getLocVT();
 
+    if (VA.needsCustom() && VA.getValVT() == MVT::f64) {
+      assert(CopyVT == MVT::i32 && i + 1 < e &&
+             RVLocs[i + 1].getValNo() == VA.getValNo() &&
+             "Malformed split native-FPU return assignment");
+      SDValue Hi = DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), MVT::i32,
+                                      InGlue);
+      Chain = Hi.getValue(1);
+      InGlue = Hi.getValue(2);
+      Hi = Hi.getValue(0);
+
+      CCValAssign &LoVA = RVLocs[++i];
+      SDValue Lo = DAG.getCopyFromReg(Chain, DL, LoVA.getLocReg(), MVT::i32,
+                                      InGlue);
+      Chain = Lo.getValue(1);
+      InGlue = Lo.getValue(2);
+      Lo = Lo.getValue(0);
+
+      MachineFunction &MF = DAG.getMachineFunction();
+      int FI = MF.getFrameInfo().CreateStackObject(8, Align(4), false);
+      SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+      SDValue LoPtr = DAG.getNode(
+          ISD::ADD, DL, MVT::i32, FIPtr,
+          DAG.getConstant(4, DL, MVT::i32));
+      Chain = DAG.getStore(Chain, DL, Hi, FIPtr,
+                           MachinePointerInfo::getFixedStack(MF, FI));
+      Chain = DAG.getStore(
+          Chain, DL, Lo, LoPtr,
+          MachinePointerInfo::getFixedStack(MF, FI, 4));
+      SDValue Val = DAG.getLoad(
+          MVT::f64, DL, Chain, FIPtr,
+          MachinePointerInfo::getFixedStack(MF, FI));
+      Chain = Val.getValue(1);
+      InVals.push_back(Val);
+      continue;
+    }
+
     /// ??? is this correct?
-    Chain = DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), CopyVT, InGlue)
-                .getValue(1);
-    SDValue Val = Chain.getValue(0);
+    SDValue Copy = DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), CopyVT,
+                                      InGlue);
+    Chain = Copy.getValue(1);
+    SDValue Val = Copy.getValue(0);
+    InGlue = Copy.getValue(2);
+
+    if (VA.getLocInfo() == CCValAssign::BCvt) {
+      assert(VA.getValVT() == MVT::f32 && VA.getLocVT() == MVT::i32 &&
+             "Unexpected native-FPU bit-converted return type");
+      Val = DAG.getBitcast(VA.getValVT(), Val);
+    }
 
     if (VA.isExtInLoc() && VA.getValVT().getScalarType() == MVT::i1)
       Val = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), Val);
 
-    InGlue = Chain.getValue(2);
     InVals.push_back(Val);
   }
 
@@ -1122,8 +1183,18 @@ M68kTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CCID,
   for (unsigned i = 0, e = RVLocs.size(); i != e; ++i) {
     CCValAssign &VA = RVLocs[i];
     assert(VA.isRegLoc() && "Can only return in registers!");
-    SDValue ValToCopy = OutVals[i];
+    SDValue ValToCopy = OutVals[VA.getValNo()];
     EVT ValVT = ValToCopy.getValueType();
+
+    if (VA.needsCustom() && VA.getValVT() == MVT::f64) {
+      assert(VA.getLocVT() == MVT::i32 &&
+             "Unexpected split native-FPU return word type");
+      SDValue Bits = DAG.getBitcast(MVT::i64, ValToCopy);
+      unsigned Word = VA.getLocReg() == M68k::D0 ? 1 : 0;
+      SDValue Index = DAG.getConstant(Word, DL, MVT::i32);
+      ValToCopy = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::i32, Bits,
+                              Index);
+    }
 
     // Promote values to the appropriate types.
     if (VA.getLocInfo() == CCValAssign::SExt)
@@ -1135,8 +1206,9 @@ M68kTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CCID,
         ValToCopy = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), ValToCopy);
       else
         ValToCopy = DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), ValToCopy);
-    } else if (VA.getLocInfo() == CCValAssign::BCvt)
+    } else if (VA.getLocInfo() == CCValAssign::BCvt) {
       ValToCopy = DAG.getBitcast(VA.getLocVT(), ValToCopy);
+    }
 
     Chain = DAG.getCopyToReg(Chain, DL, VA.getLocReg(), ValToCopy, Glue);
     Glue = Chain.getValue(1);
@@ -2926,6 +2998,10 @@ M68kTargetLowering::getConstraintType(StringRef Constraint) const {
           break;
         }
       break;
+    case 'f':
+      if (Subtarget.usesNativeFPU())
+        return C_RegisterClass;
+      break;
     case 'Q':
     case 'U':
       return C_Memory;
@@ -3077,6 +3153,18 @@ M68kTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
         return std::make_pair(0U, &M68k::AR16RegClass);
       case MVT::i32:
         return std::make_pair(0U, &M68k::AR32RegClass);
+      default:
+        break;
+      }
+      break;
+    case 'f':
+      if (!Subtarget.usesNativeFPU())
+        break;
+      switch (VT.SimpleTy) {
+      case MVT::f32:
+        return std::make_pair(0U, &M68k::FPDR32RegClass);
+      case MVT::f64:
+        return std::make_pair(0U, &M68k::FPDR64RegClass);
       default:
         break;
       }

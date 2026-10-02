@@ -27,6 +27,29 @@
 
 namespace llvm {
 
+/// NeXT's native-FPU mode retains the integer return registers used by its
+/// established ABI: the most-significant word of a double is in D0 and the
+/// least-significant word is in D1.
+inline bool CC_M68k_NativeF64Return(
+    unsigned &ValNo, MVT &ValVT, MVT &LocVT,
+    CCValAssign::LocInfo &LocInfo, ISD::ArgFlagsTy &ArgFlags, CCState &State) {
+  (void)ArgFlags;
+  assert(ValVT == MVT::f64 && "Expected native-FPU double return");
+
+  static const MCPhysReg Regs[] = {M68k::D0, M68k::D1};
+  for (MCPhysReg Reg : Regs) {
+    if (!State.AllocateReg(Reg))
+      return false;
+  }
+
+  LocVT = MVT::i32;
+  LocInfo = CCValAssign::Full;
+  for (MCPhysReg Reg : Regs)
+    State.addLoc(
+        CCValAssign::getCustomReg(ValNo, ValVT, Reg, LocVT, LocInfo));
+  return true;
+}
+
 /// Custom state to propagate LLVM type information to CC assigners.
 struct M68kCCState : public CCState {
   ArrayRef<Type *> ArgTypeList;

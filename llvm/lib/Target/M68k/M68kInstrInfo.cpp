@@ -742,7 +742,9 @@ void M68kInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   const M68kSubtarget &STI = MF.getSubtarget<M68kSubtarget>();
 
   // Symmetric register copies
-  if (M68k::XR32RegClass.contains(DstReg, SrcReg)) {
+  if (M68k::FPDR80RegClass.contains(DstReg, SrcReg)) {
+    Opc = M68k::FMOV80fp_fp;
+  } else if (M68k::XR32RegClass.contains(DstReg, SrcReg)) {
     Opc = M68k::MOV32rr;
   } else if (M68k::XR16RegClass.contains(DstReg, SrcReg)) {
     Opc = M68k::MOV16rr;
@@ -881,6 +883,10 @@ namespace {
 unsigned getLoadStoreRegOpcode(unsigned Reg, const TargetRegisterClass *RC,
                                const TargetRegisterInfo *TRI,
                                const M68kSubtarget &STI, bool load) {
+  if (M68k::FPDR64RegClass.hasSubClassEq(RC))
+    return load ? M68k::FMOVE64pfp : M68k::FMOVE64fp_p;
+  if (M68k::FPDR32RegClass.hasSubClassEq(RC))
+    return load ? M68k::FMOVE32pfp : M68k::FMOVE32fp_p;
   switch (TRI->getSpillSize(*RC)) {
   default:
     LLVM_DEBUG(
@@ -920,6 +926,11 @@ bool M68kInstrInfo::getStackSlotRange(const TargetRegisterClass *RC,
                                       unsigned SubIdx, unsigned &Size,
                                       unsigned &Offset,
                                       const MachineFunction &MF) const {
+  if (M68k::FPDR32RegClass.hasSubClassEq(RC)) {
+    Size = TRI.getSpillSize(*RC);
+    Offset = 0;
+    return true;
+  }
   // The slot size must be the maximum size so we can easily use MOVEM.L
   Size = 4;
   Offset = 0;

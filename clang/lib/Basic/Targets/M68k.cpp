@@ -143,6 +143,32 @@ bool M68kTargetInfo::setCPU(StringRef Name) {
   return CPU != CK_Unknown;
 }
 
+bool M68kTargetInfo::initFeatureMap(
+    llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags, StringRef CPU,
+    const std::vector<std::string> &FeatureVec) const {
+  if (!TargetInfo::initFeatureMap(Features, Diags, CPU, FeatureVec))
+    return false;
+
+  if (Features.lookup("native-fpu") && !Features.lookup("isa-68881") &&
+      !Features.lookup("isa-68882")) {
+    Diags.Report(diag::err_invalid_feature_combination)
+        << "+native-fpu requires an 68881 or 68882 FPU";
+    return false;
+  }
+  return true;
+}
+
+bool M68kTargetInfo::isValidGCCRegisterName(StringRef Name) const {
+  StringRef RegName = Name;
+  if (RegName.starts_with("%"))
+    RegName = RegName.drop_front();
+  if (RegName.size() == 3 && RegName.starts_with("fp") &&
+      RegName[2] >= '0' && RegName[2] <= '7' &&
+      !TargetOpts.FeatureMap.lookup("native-fpu"))
+    return false;
+  return TargetInfo::isValidGCCRegisterName(Name);
+}
+
 void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,
                                       MacroBuilder &Builder) const {
   Builder.defineMacro("__m68k__");
@@ -226,8 +252,8 @@ bool M68kTargetInfo::hasFeature(StringRef Feature) const {
 
 const char *const M68kTargetInfo::GCCRegNames[] = {
     "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7",
-    "a0", "a1", "a2", "a3", "a4", "a5", "a6", "sp",
-    "pc"};
+    "a0", "a1", "a2", "a3", "a4", "a5", "a6", "sp", "pc",
+    "fp0", "fp1", "fp2", "fp3", "fp4", "fp5", "fp6", "fp7"};
 
 ArrayRef<const char *> M68kTargetInfo::getGCCRegNames() const {
   return llvm::ArrayRef(GCCRegNames);
@@ -246,6 +272,14 @@ ArrayRef<TargetInfo::GCCRegAlias> M68kTargetInfo::getGCCRegAliases() const {
 bool M68kTargetInfo::validateAsmConstraint(
     const char *&Name, TargetInfo::ConstraintInfo &info) const {
   switch (*Name) {
+  case 'f':
+    if (TargetOpts.FeatureMap.lookup("native-fpu") &&
+        (TargetOpts.FeatureMap.lookup("isa-68881") ||
+         TargetOpts.FeatureMap.lookup("isa-68882"))) {
+      info.setAllowsRegister();
+      return true;
+    }
+    return false;
   case 'a': // address register
   case 'd': // data register
     info.setAllowsRegister();

@@ -98,6 +98,9 @@ M68kSubtarget &M68kSubtarget::initializeSubtargetDependencies(
   // Parse features string.
   ParseSubtargetFeatures(CPUName, CPUName, FS);
 
+  if (usesNativeFPU() && !hasFPU())
+    report_fatal_error("M68k native FPU support requires an 68881 or 68882 FPU");
+
   // Initialize scheduling itinerary for the specified CPU.
   InstrItins = getInstrItineraryForCPU(CPUName);
 

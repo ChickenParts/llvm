@@ -1,5 +1,9 @@
 ; RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68000 \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68040 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=m68k-unknown-elf -mcpu=M68040 -mattr=+native-fpu \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s
 
 @float_result = global float 0.0, align 4
 @double_result = global double 0.0, align 4

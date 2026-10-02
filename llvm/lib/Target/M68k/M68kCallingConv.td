@@ -26,6 +26,10 @@ class CCIfSubtarget<string F, CCAction A>
 /// M68k C return convention.
 def RetCC_M68k_C : CallingConv<[
   CCIfPtr<CCAssignToReg<[A0]>>,
+  CCIfSubtarget<"usesNativeFPU()",
+                CCIfType<[f32], CCBitConvertToType<i32>>>,
+  CCIfSubtarget<"usesNativeFPU()",
+                CCIfType<[f64], CCCustom<"CC_M68k_NativeF64Return">>>,
   CCIfType<[i1],   CCPromoteToType<i8>>,
   CCIfType<[i8],   CCAssignToReg<[BD0, BD1]>>,
   CCIfType<[i16],  CCAssignToReg<[WD0, WD1]>>,
@@ -79,6 +83,12 @@ def RetCC_M68k : CallingConv<[
 def CC_M68k_Common : CallingConv<[
   /// Handles byval parameters.
   CCIfByVal<CCPassByVal<4, 4>>,
+
+  /// Native-FPU mode retains the established stack-passed floating arguments.
+  CCIfSubtarget<"usesNativeFPU()",
+                CCIfType<[f32], CCAssignToStack<4, 4>>>,
+  CCIfSubtarget<"usesNativeFPU()",
+                CCIfType<[f64], CCAssignToStack<8, 4>>>,
 
   /// Integer values get stored in stack slots that are 4 bytes in
   /// size and 4-byte aligned.
@@ -150,3 +160,6 @@ def CSR_NoRegs : CalleeSavedRegs<(add)>;
 // A6 - FP
 def CSR_STD : CalleeSavedRegs<(add D2, D3, D4, D5, D6, D7,
                                    A2, A3, A4, A5, A6)>;
+def CSR_STD_FPU : CalleeSavedRegs<(add D2, D3, D4, D5, D6, D7,
+                                       A2, A3, A4, A5, A6,
+                                       FP2, FP3, FP4, FP5, FP6, FP7)>;

@@ -58,13 +58,17 @@ M68kRegisterInfo::M68kRegisterInfo(const M68kSubtarget &ST)
 
 const MCPhysReg *
 M68kRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
-  return CSR_STD_SaveList;
+  return MF->getSubtarget<M68kSubtarget>().usesNativeFPU()
+             ? CSR_STD_FPU_SaveList
+             : CSR_STD_SaveList;
 }
 
 const uint32_t *
 M68kRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const {
-  return CSR_STD_RegMask;
+  return MF.getSubtarget<M68kSubtarget>().usesNativeFPU()
+             ? CSR_STD_FPU_RegMask
+             : CSR_STD_RegMask;
 }
 
 const TargetRegisterClass *
@@ -139,6 +143,12 @@ BitVector M68kRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 
   setBitVector(M68k::PC);
   setBitVector(M68k::SP);
+
+  // FMOVE instructions read the floating-point control register's rounding
+  // mode. It is architectural state, not an allocated value, so keep it
+  // reserved for functions that can use native-FPU register transfers.
+  if (MF.getSubtarget<M68kSubtarget>().usesNativeFPU())
+    setBitVector(M68k::FPC);
 
   if (TFI->hasFP(MF)) {
     setBitVector(FramePtr);

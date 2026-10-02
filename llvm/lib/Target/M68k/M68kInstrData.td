@@ -846,3 +846,55 @@ def FMOVE32fpcs_d : MxFMove_FSYS_R<"d">;
 def FMOVE32d_fpcs : MxFMove_R_FSYS<"d">;
 def FMOVE32fpi_a  : MxFMove_FSYS_R<"a">;
 def FMOVE32a_fpi  : MxFMove_R_FSYS<"a">;
+
+// Scalar transfers between stack/memory and an FPU data register.  The FPU
+// register itself keeps extended precision; S/D select only the memory
+// representation.  The effective-address operand is a 32-bit address even
+// though the transferred value is a float or double.
+class MxFMove_EA_FP<string size, ValueType VT, bits<3> format,
+                    MxOpBundle EAOp, MxEncMemOp EAEnc,
+                    MxOpBundle FPOp = !cast<MxOpBundle>("MxOp"#EAOp.Size#"AddrMode_fpr")>
+    : MxFMove<size, (outs FPOp.Op:$dst), (ins EAOp.Op:$src),
+              [(set VT:$dst, (load EAOp.Pat:$src))]> {
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b010, format, (operand "$dst", 3), 0b0000000),
+    EAEnc.Supplement
+  );
+}
+
+class MxFMove_FP_EA<string size, ValueType VT, bits<3> format,
+                    MxOpBundle EAOp, MxEncMemOp EAEnc,
+                    MxOpBundle FPOp = !cast<MxOpBundle>("MxOp"#EAOp.Size#"AddrMode_fpr")>
+    : MxFMove<size, (outs), (ins EAOp.Op:$dst, FPOp.Op:$src),
+              [(store VT:$src, EAOp.Pat:$dst)]> {
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b011, format, (operand "$src", 3), 0b0000000),
+    EAEnc.Supplement
+  );
+}
+
+foreach AM = ["j", "p"] in {
+  def FMOVE32 # AM # fp : MxFMove_EA_FP<"s", f32, 0b001,
+      !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+      !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM), MxOp32AddrMode_fpr>;
+  def FMOVE64 # AM # fp : MxFMove_EA_FP<"d", f64, 0b101,
+      !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+      !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM), MxOp64AddrMode_fpr>;
+  def FMOVE32fp_ # AM : MxFMove_FP_EA<"s", f32, 0b001,
+      !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+      !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM), MxOp32AddrMode_fpr>;
+  def FMOVE64fp_ # AM : MxFMove_FP_EA<"d", f64, 0b101,
+      !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+      !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM), MxOp64AddrMode_fpr>;
+}
+
+// Full-precision transfers preserve the physical 80-bit registers across ABI
+// calls.  The memory format occupies 12 bytes; the spill slot may be padded.
+def FMOVE80p_fp : MxFMove_EA_FP<"x", f80, 0b010, MxOp32AddrMode_p,
+                                 MxMoveSrcOpEnc_p, MxOp80AddrMode_fpr>;
+def FMOVE80fp_p : MxFMove_FP_EA<"x", f80, 0b010, MxOp32AddrMode_p,
+                                 MxMoveDstOpEnc_p, MxOp80AddrMode_fpr>;

@@ -56,6 +56,12 @@ def FeatureISA60
                      "Is M68060 ISA supported",
                      [ FeatureISA40 ]>;
 
+// Keep native FP registers opt-in while the regular arithmetic lowering is
+// still soft-float.
+def FeatureNativeFPU
+  : SubtargetFeature<"native-fpu", "NativeFPU", "true",
+                     "Enable native FPU registers for inline assembly">;
+
 foreach i = {0-6} in
   def FeatureReserveA#i :
       SubtargetFeature<"reserve-a"#i, "UserReservedRegister[M68k::A"#i#"]",
