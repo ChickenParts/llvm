@@ -16,6 +16,30 @@ first to validate the FreeDOS disk, memory-limiting parent, and QEMU exit signal
 including the parent's child-failure path, before a linker-produced MZ file is
 used.
 
+The optional `--far-call-probe` mode adds a focused segmented-call regression while leaving
+the default payload and linker layout unchanged. It conditionally compiles `mz_far_service`
+as a far function in `.farservice`; that function calls `mz_near_helper` through a volatile
+near pointer in the same section. `runtime-far.ld` puts `.farservice` at VMA `0x20` and LMA
+`0x820`, so the loader relocation must supply selector `0x80` while the existing DGROUP
+selector remains `0x100`. Before the good payload is run, the host gate checks the input
+relocations and IA-16 disassembly for CALL FAR, RETF, and the indirect near call, checks the
+link map's VMA/LMA, and reads the actual selector words at the MZ DOS-loader relocation sites.
+The probe mode skips the built-in default-layout lane because this test uses the alternate
+explicit linker script.
+
+Run that focused mode with:
+
+```sh
+ruby llvm/utils/ia16/mz-runtime/run.rb \
+  /mnt/build/llvm/metachicken-llvm \
+  /mnt/build/llvm/issue63-validation/mz-runtime-far \
+  --freedos /path/to/freedos.img \
+  --far-call-probe
+```
+
+This is a small MZ relocation and calling-convention regression, not qualification of a full
+application or a separate 8088/86Box consumer.
+
 Run the full fixture with the candidate toolchain. It checks both the explicit
 script layout and the linker’s built-in default MZ layout:
 

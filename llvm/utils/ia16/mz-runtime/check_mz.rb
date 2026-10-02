@@ -35,6 +35,62 @@ module MZRuntime
       }
     end
 
+    # Read the word at each DOS loader relocation site. The relocation entries
+    # store segment:offset relative to the load image; DOS adds the image load
+    # segment to the word found at that location.
+    def segment_relocations(path)
+      bytes = File.binread(path)
+      fail_check('file is shorter than the 28-byte MZ header') if bytes.bytesize < 28
+      word = ->(offset) { bytes.byteslice(offset, 2).unpack1('v') }
+      fail_check('missing MZ signature') unless word.call(0) == 0x5a4d
+
+      pages = word.call(4)
+      last_page_bytes = word.call(2)
+      file_bytes = last_page_bytes.zero? ? pages * 512 : (pages - 1) * 512 + last_page_bytes
+      header_bytes = word.call(8) * 16
+      count = word.call(6)
+      table_offset = word.call(24)
+      fail_check("declared MZ size #{file_bytes} exceeds file size #{bytes.bytesize}") if file_bytes > bytes.bytesize
+      fail_check("header size #{header_bytes} exceeds MZ size #{file_bytes}") if header_bytes > file_bytes
+      fail_check('MZ relocation table starts inside the fixed header') if table_offset < 28
+      if table_offset + count * 4 > header_bytes
+        fail_check('MZ relocation table exceeds the declared header')
+      end
+
+      load_bytes = file_bytes - header_bytes
+      Array.new(count) do |index|
+        entry_offset = table_offset + index * 4
+        site_offset = word.call(entry_offset)
+        site_segment = word.call(entry_offset + 2)
+        image_offset = site_segment * 16 + site_offset
+        if image_offset + 2 > load_bytes
+          fail_check(format('MZ relocation site %d lies outside the load image', index))
+        end
+        file_offset = header_bytes + image_offset
+        {
+          site_offset: site_offset,
+          site_segment: site_segment,
+          image_offset: image_offset,
+          value: word.call(file_offset),
+        }
+      end
+    end
+
+    def segment_relocation_words(path)
+      segment_relocations(path).map { |relocation| relocation.fetch(:value) }
+    end
+
+    def require_segment_relocation_words(path, required_words:)
+      actual = segment_relocation_words(path)
+      missing = required_words.uniq.reject { |word| actual.include?(word) }
+      unless missing.empty?
+        fail_check(format('MZ relocation words missing %s; found %s',
+                          missing.map { |word| format('0x%04x', word) }.join(', '),
+                          actual.map { |word| format('0x%04x', word) }.join(', ')))
+      end
+      actual
+    end
+
     def verify(path, cs:, ip:, ss:, sp:, dgroup_origin:, memory_paragraphs:)
       header = parse(path)
       resident_end = [header[:load_bytes], dgroup_origin + sp].max

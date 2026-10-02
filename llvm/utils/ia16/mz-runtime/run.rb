@@ -12,6 +12,7 @@ options = {
   freedos: ENV['FREEDOS_IMAGE'],
   legacy_exe: nil,
   explicit_only: false,
+  far_call_probe: false,
 }
 parser = OptionParser.new do |opts|
   opts.banner = "Usage: #{$PROGRAM_NAME} TOOLCHAIN OUTPUT-DIRECTORY [options]"
@@ -21,6 +22,9 @@ parser = OptionParser.new do |opts|
   end
   opts.on('--explicit-only', 'Skip the built-in default-layout lane while it is under development') do
     options[:explicit_only] = true
+  end
+  opts.on('--far-call-probe', 'Exercise the explicit segmented far-call MZ layout') do
+    options[:far_call_probe] = true
   end
 end
 parser.parse!
@@ -33,6 +37,8 @@ freedos = File.expand_path(options[:freedos])
 source = __dir__
 clang = File.join(toolchain, 'bin/clang')
 lld = File.join(toolchain, 'bin/ld.lld')
+objdump = File.join(toolchain, 'bin/llvm-objdump')
+readobj = File.join(toolchain, 'bin/llvm-readobj')
 nasm = ENV.fetch('NASM', 'nasm')
 mcopy = ENV.fetch('MCOPY', 'mcopy')
 qemu = ENV.fetch('QEMU', 'qemu-system-i386')
@@ -97,10 +103,103 @@ def boot_dos(output, qemu, disk, label, expected_exit)
   { exit: code, guest_output: guest_log, disk_sha256: Digest::SHA256.file(disk).hexdigest }
 end
 
+def relocation_line(text, type, symbol)
+  escaped_symbol = Regexp.escape(symbol)
+  text.lines.find do |line|
+    line.match?(/\b#{Regexp.escape(type)}\b\s+_?#{escaped_symbol}(?:\s|$)/)
+  end
+end
+
+def map_number(text)
+  text = text.sub(/\A0x/i, '')
+  Integer(text, 16)
+rescue ArgumentError
+  nil
+end
+
+def map_output_section(path, name)
+  line = File.readlines(path).find { |candidate| candidate.split.include?(name) }
+  fail_with("link map has no output section #{name}") unless line
+  fields = line.split
+  vma = map_number(fields[0])
+  lma = map_number(fields[1])
+  fail_with("cannot parse VMA/LMA from #{name} map row: #{line.strip}") unless vma && lma
+  { vma: vma, lma: lma, line: line.strip }
+end
+
+def verify_far_runtime_host!(output, start_object, payload_object, good_exe,
+                             link_map, readobj, objdump)
+  start_relocs, = run_command('inspect-start-relocations', output, readobj,
+                              '--relocations', start_object)
+  payload_relocs, = run_command('inspect-payload-relocations', output, readobj,
+                                '--relocations', payload_object)
+  disassembly, = run_command('inspect-payload-disassembly', output, objdump,
+                             '--triple=ia16-unknown-elf', '-dr', payload_object)
+
+  fail_with('start object lost its DGROUP SEG16 relocation') unless
+    relocation_line(start_relocs, 'R_386_SEG16', '__DGROUP__')
+
+  far_offset = relocation_line(payload_relocs, 'R_386_16', 'mz_far_service')
+  far_sub = relocation_line(payload_relocs, 'R_386_SUB16', 'mz_far_service!')
+  far_segment = relocation_line(payload_relocs, 'R_386_SEG16', 'mz_far_service!')
+  relocation_offset = lambda do |line|
+    match = line&.match(/^\s*0x([0-9a-f]+)/i)
+    match && Integer(match[1], 16)
+  end
+  fail_with('payload object lacks the ordered far-call relocation chain') unless
+    far_offset && far_sub && far_segment &&
+    [far_offset, far_sub, far_segment].map { |line| payload_relocs.lines.index(line) } ==
+      [far_offset, far_sub, far_segment].map { |line| payload_relocs.lines.index(line) }.sort &&
+    relocation_offset.call(far_offset) == relocation_offset.call(far_sub) &&
+    relocation_offset.call(far_segment) == relocation_offset.call(far_offset) + 2
+
+  near_target = relocation_line(payload_relocs, 'R_386_16', 'mz_near_helper')
+  fail_with('far service lost its near helper relocation') unless near_target
+
+  far_call_block = disassembly[/<\w*mz_payload>:[\s\S]*?(?=\n[0-9a-f]+ <|\z)/i]
+  far_service_block = disassembly[/<\w*mz_far_service>:[\s\S]*?(?=\n[0-9a-f]+ <|\z)/i]
+  fail_with('payload object has no decodable mz_payload body') unless far_call_block
+  fail_with('payload object has no decodable mz_far_service body') unless far_service_block
+  fail_with('mz_payload is not a real immediate CALL FAR') unless
+    far_call_block.match?(/^\s*[0-9a-f]+:\s+9a(?:\s|$).*\b(?:lcall\w*|callf\w*)\b/im)
+  fail_with('mz_far_service does not end with RETF') unless
+    far_service_block.match?(/^\s*[0-9a-f]+:\s+cb(?:\s|$).*\b(?:lret|retf)\w*\b/im)
+  fail_with('mz_far_service does not use an indirect near call') unless
+    far_service_block.match?(/\bcallw?\s+\*/i)
+
+  map_section = map_output_section(link_map, '.farservice')
+  unless map_section[:vma] == 0x20 && map_section[:lma] == 0x820
+    fail_with(format('.farservice map expected VMA 0x20/LMA 0x820, got VMA 0x%x/LMA 0x%x (%s)',
+                     map_section[:vma], map_section[:lma], map_section[:line]))
+  end
+  map_text = File.read(link_map)
+  %w[mz_far_service mz_near_helper].each do |symbol|
+    fail_with("link map omits #{symbol}") unless map_text.match?(/\b_?#{Regexp.escape(symbol)}\b/)
+  end
+
+  relocations = MZRuntime::Header.segment_relocations(good_exe)
+  words = MZRuntime::Header.require_segment_relocation_words(
+    good_exe, required_words: [0x80, 0x100]
+  )
+  puts format('PASS host MZ gate: far CALL/RETF/near indirect call; .farservice VMA/LMA=%04x/%04x; selector words=%s',
+              map_section[:vma], map_section[:lma],
+              words.map { |word| format('%04x', word) }.join(','))
+  {
+    farservice_vma: map_section[:vma],
+    farservice_lma: map_section[:lma],
+    relocation_sites: relocations,
+    selector_words: words,
+  }
+end
+
 FileUtils.mkdir_p(output)
 fail_with("missing FreeDOS image #{freedos}") unless File.file?(freedos)
 fail_with("missing compiler #{clang}") unless File.file?(clang)
 fail_with("missing linker #{lld}") unless File.file?(lld)
+if options[:far_call_probe]
+  fail_with("missing llvm-readobj #{readobj}") unless File.file?(readobj)
+  fail_with("missing llvm-objdump #{objdump}") unless File.file?(objdump)
+end
 
 run_command('assemble-parent', output, nasm, '-f', 'bin', File.join(source, 'dos-parent.asm'),
             '-o', File.join(output, 'MZRUN.COM'))
@@ -141,22 +240,28 @@ end
 
 flags = ['--target=ia16-pc-msdos', '-march=8086', '-mmemory-model=small',
          '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fno-pic', '-O1']
+probe_defines = options[:far_call_probe] ? ['-DMZ_FAR_CALL_PROBE=1'] : []
 start_object = File.join(output, 'start.o')
 payload_good = File.join(output, 'payload-good.o')
 payload_bad = File.join(output, 'payload-bad.o')
 run_command('compile-start', output, clang, *flags, '-c', File.join(source, 'start.S'), '-o', start_object)
-run_command('compile-payload-good', output, clang, *flags, '-c', File.join(source, 'payload.c'), '-o', payload_good)
-run_command('compile-payload-bad', output, clang, *flags, '-DMZ_BAD_POINTER=1', '-c',
+run_command('compile-payload-good', output, clang, *flags, *probe_defines, '-c', File.join(source, 'payload.c'), '-o', payload_good)
+run_command('compile-payload-bad', output, clang, *flags, *probe_defines, '-DMZ_BAD_POINTER=1', '-c',
             File.join(source, 'payload.c'), '-o', payload_bad)
 
-runtime_script = File.join(source, 'runtime.ld')
+runtime_script = File.join(source, options[:far_call_probe] ? 'runtime-far.ld' : 'runtime.ld')
 expected = { cs: 0, ip: 0x28, ss: 0x100, sp: 0x2000,
              dgroup_origin: 0x1000, memory_paragraphs: 0x5ff }
 %w[good bad].each do |kind|
   payload = kind == 'good' ? payload_good : payload_bad
   exe = File.join(output, "#{kind}.exe")
-  run_command("link-#{kind}", output, lld, '-m', 'elf_ia16', '--oformat=mz', '-T', runtime_script,
-              start_object, payload, '-o', exe)
+  link_arguments = [lld, '-m', 'elf_ia16', '--oformat=mz', '-T', runtime_script]
+  if options[:far_call_probe] && kind == 'good'
+    good_map = File.join(output, 'good.map')
+    link_arguments << "-Map=#{good_map}"
+  end
+  link_arguments.concat([start_object, payload, '-o', exe])
+  run_command("link-#{kind}", output, *link_arguments)
   begin
     header = MZRuntime::Header.verify(exe, **expected)
   rescue ArgumentError => error
@@ -164,12 +269,17 @@ expected = { cs: 0, ip: 0x28, ss: 0x100, sp: 0x2000,
     raise
   end
   File.write(File.join(output, "#{kind}-header.json"), JSON.pretty_generate(header) + "\n")
+  if options[:far_call_probe] && kind == 'good'
+    results[:far_call_probe_host_gate] = verify_far_runtime_host!(
+      output, start_object, payload_good, exe, good_map, readobj, objdump
+    )
+  end
   disk = create_dos_image(output, freedos, File.join(output, 'MZRUN.COM'),
                           File.join(output, 'MZFAIL.COM'), exe, kind, mcopy)
   results[kind.to_sym] = boot_dos(output, qemu, disk, kind, kind == 'good' ? 33 : 35)
 end
 
-unless options[:explicit_only]
+unless options[:explicit_only] || options[:far_call_probe]
   default_exe = File.join(output, 'default-good.exe')
   run_command('link-default-good', output, lld, '-m', 'elf_ia16', '--oformat=mz',
               start_object, payload_good, '-o', default_exe)
@@ -186,4 +296,8 @@ unless options[:explicit_only]
 end
 
 File.write(File.join(output, 'results.json'), JSON.pretty_generate(results) + "\n")
-puts "MZ fixture PASS: nonzero entry, explicit/default DGROUP stacks, initialized data, cleared BSS, near indirect call"
+if options[:far_call_probe]
+  puts 'MZ far-call probe PASS: far CALL/RETF, same-segment near indirect call, explicit MZ selectors'
+else
+  puts "MZ fixture PASS: nonzero entry, explicit/default DGROUP stacks, initialized data, cleared BSS, near indirect call"
+end
