@@ -179,8 +179,10 @@ if(NOT TARGET next_libm)
       "${CMAKE_CURRENT_LIST_DIR}/libm-smoke.c")
     target_include_directories(next_libm_smoke BEFORE PRIVATE
       "${NEXT_LIBM_SDK_ADAPTER_DIR}")
+    # Keep the status-checking caller on the ordinary soft-float policy so
+    # caller-side argument setup does not disturb FPSR after a libm return.
     target_link_libraries(next_libm_smoke PRIVATE
-      next_libm next_libm_policy next_libm_inline_fixture)
+      next_libm next_original_policy next_libm_inline_fixture)
     set(NEXT_LIBM_LINK_MAP "${CMAKE_BINARY_DIR}/next_libm_smoke.map")
     target_link_options(next_libm_smoke PRIVATE
       "LINKER:-map,${NEXT_LIBM_LINK_MAP}")

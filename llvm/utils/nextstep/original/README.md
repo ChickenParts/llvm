@@ -204,10 +204,16 @@ uses the selected runtime resources.
 Each `nextstep-original-libm` target builds `lib/libnext-original-m.a` and the
 guest executable `bin/next_libm_smoke`. The archive smoke translation unit
 calls through function pointers and does not define `INLINE_MATH`, so its calls
-remain link references to the archive. A separate object fixture defines
-`INLINE_MATH` to execute the SDK's inline `fabsx` and `fintx` wrappers in the
-same guest binary. A post-link check requires defined math symbols in the final
-Mach-O image and each required original archive member in
+remain link references to the archive. The archive and a separate object
+fixture use the selected native-FPU/emulation profile. The C smoke caller uses
+the ordinary `next_original_policy`, including `-msoft-float`; this keeps its
+status-probe setup from inserting native FPU instructions between an archived
+math call and the following FPSR read. The object fixture separately defines
+`INLINE_MATH` to execute the SDK's inline `fabsx` and `fintx` wrappers in that
+same guest binary. This mixed profile checks native archive functions through
+the normal soft-float NeXT C caller ABI while testing SDK inline instructions
+from their own native-FPU translation unit. A post-link check requires defined
+math symbols in the final Mach-O image and each required original archive member in
 `next_libm_smoke.map`; the symbol table is saved beside the executable. The
 archive's `IEEE/cabs.c` defines `hypot`; `IEEE/support.c` defines `drem`,
 `scalb`, and `logb`.

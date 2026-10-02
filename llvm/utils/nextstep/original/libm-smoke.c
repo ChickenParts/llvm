@@ -21,6 +21,12 @@ typedef struct {
 	unsigned pad2 : 12;
 } next_fpsr_current_t;
 
+typedef union {
+	unsigned long bits;
+	next_fpsr_accrued_t accrued;
+	next_fpsr_current_t current;
+} next_fpsr_t;
+
 /* Keep each reference indirect so the executable must resolve the public
  * functions through its explicitly linked libraries. The fixture is compiled
  * without INLINE_MATH, which otherwise hides several archive calls in the
@@ -52,6 +58,8 @@ static double (*volatile libm_scalb)(double, int) = scalb;
 static double (*volatile libm_drem)(double, double) = drem;
 
 int next_libm_inline_smoke(void);
+unsigned long next_libm_native_read_fpsr(void);
+void next_libm_native_clear_fpsr(void);
 
 static int failures;
 static int checks;
@@ -143,33 +151,6 @@ static int close_to(double value, double expected, double tolerance)
 	return difference <= tolerance;
 }
 
-static next_fpsr_accrued_t read_fpsr_accrued(void)
-{
-	next_fpsr_accrued_t status;
-	__asm__ volatile("fmovel fps,%0" : "=g" (status) : : "memory");
-	return status;
-}
-
-static next_fpsr_current_t read_fpsr_current(void)
-{
-	next_fpsr_current_t status;
-	__asm__ volatile("fmovel fps,%0" : "=g" (status) : : "memory");
-	return status;
-}
-
-static void clear_fpsr(void)
-{
-	next_fpsr_accrued_t status;
-	status.pad = 0;
-	status.iop = 0;
-	status.ovfl = 0;
-	status.unfl = 0;
-	status.dz = 0;
-	status.inex = 0;
-	status.pad2 = 0;
-	__asm__ volatile("fmovel %0,fps" : : "g" (status) : "memory");
-}
-
 static void check(int condition, int code)
 {
 	++checks;
@@ -189,8 +170,7 @@ int main(void)
 	volatile double underflow_input = -1000.0;
 	double value;
 	int inline_failures;
-	next_fpsr_accrued_t accrued;
-	next_fpsr_current_t current;
+	next_fpsr_t status;
 
 	check(close_to(libm_sqrt(4.0), 2.0, tolerance), 1);
 	check(close_to(libm_sin(pi / 6.0), 0.5, tolerance), 2);
@@ -242,12 +222,12 @@ int main(void)
 	/* The NeXT logb wrapper is direct FGETEXP: 040/68881 semantics preserve
 	 * signed zero and return NaN+OPERR for infinity rather than IEEE logb's
 	 * signed-infinity results. */
-	clear_fpsr();
+	next_libm_native_clear_fpsr();
 	errno = 0;
 	value = libm_logb(infinity);
-	accrued = read_fpsr_accrued();
+	status.bits = next_libm_native_read_fpsr();
 	check(is_nan(value), 66);
-	check(accrued.iop != 0, 67);
+	check(status.accrued.iop != 0, 67);
 	check(errno == 0, 68);
 	/* The archived IEEE/fmod.c adjustment returns +2.5 for (-5.5, 2.0).
 	 * This pins the historical source result; it is not a POSIX fmod claim. */
@@ -297,48 +277,45 @@ int main(void)
 	check(libm_sqrt(4.0) == 2.0, 41);
 	check(errno == EDOM, 42);
 
-	clear_fpsr();
+	next_libm_native_clear_fpsr();
 	errno = 0;
 	value = libm_exp(overflow_input);
-	current = read_fpsr_current();
-	accrued = read_fpsr_accrued();
+	status.bits = next_libm_native_read_fpsr();
 	check(value == infinity, 43);
 	check(errno == ERANGE, 44);
-	check(current.ovfl != 0, 45);
-	check(accrued.ovfl != 0, 53);
+	check(status.current.ovfl != 0, 45);
+	check(status.accrued.ovfl != 0, 53);
 
-	clear_fpsr();
+	next_libm_native_clear_fpsr();
 	errno = 0;
 	value = libm_exp(underflow_input);
 	check(is_positive_zero(value), 84);
 	check(errno == 0, 85);
 
-	clear_fpsr();
+	next_libm_native_clear_fpsr();
 	errno = 0;
 	value = libm_cosh(overflow_input);
-	current = read_fpsr_current();
-	accrued = read_fpsr_accrued();
+	status.bits = next_libm_native_read_fpsr();
 	check(value == infinity, 70);
 	check(errno == ERANGE, 71);
-	check(current.ovfl != 0, 72);
-	check(accrued.ovfl != 0, 73);
+	check(status.current.ovfl != 0, 72);
+	check(status.accrued.ovfl != 0, 73);
 
-	clear_fpsr();
+	next_libm_native_clear_fpsr();
 	errno = 0;
 	value = libm_sinh(overflow_input);
-	current = read_fpsr_current();
-	accrued = read_fpsr_accrued();
+	status.bits = next_libm_native_read_fpsr();
 	check(value == infinity, 74);
 	check(errno == ERANGE, 75);
-	check(current.ovfl != 0, 76);
-	check(accrued.ovfl != 0, 77);
+	check(status.current.ovfl != 0, 76);
+	check(status.accrued.ovfl != 0, 77);
 
-	clear_fpsr();
+	next_libm_native_clear_fpsr();
 	errno = 0;
 	value = libm_sqrt(-1.0);
-	accrued = read_fpsr_accrued();
+	status.bits = next_libm_native_read_fpsr();
 	check(is_nan(value), 46);
-	check(accrued.iop != 0, 47);
+	check(status.accrued.iop != 0, 47);
 
 	inline_failures = next_libm_inline_smoke();
 	check((inline_failures & 1) == 0, 78);

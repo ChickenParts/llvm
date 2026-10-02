@@ -16,6 +16,19 @@ static void write_fpcr(unsigned int value)
 	__asm__ volatile("fmovel %0,fpc" : : "g" (value) : "memory");
 }
 
+unsigned long next_libm_native_read_fpsr(void)
+{
+	unsigned long value;
+	__asm__ volatile("fmovel fps,%0" : "=g" (value) : : "memory");
+	return value;
+}
+
+void next_libm_native_clear_fpsr(void)
+{
+	unsigned long value = 0;
+	__asm__ volatile("fmovel %0,fps" : : "g" (value) : "memory");
+}
+
 static int is_negative_zero(double value)
 {
 	union {
