@@ -35,12 +35,16 @@ The linker supplies these objects and must place scratch in writable storage
 within the declared data segment.
 
 For an ELF named segment operand, LLVM emits an `R_386_SEG16` relocation for
-the GNU SEGELF `name!` companion. The companion is a static, link-time linear
-segment base; `R_386_SEG16` shifts it right by four to produce the paragraph
-value. A linker script must define that companion (and may define the ordinary
-declaration symbol as its alias). A relocated COM image should use
-`IA16_ENTRY_SEGMENT_CS` for a segment that follows the load-time CS; a named
-segment base remains tied to its link-time address.
+the GNU SEGELF `name!` companion. In ordinary ELF links the companion is a
+static, link-time linear segment base; a linker script defines that anchor
+(and may alias the ordinary declaration symbol), and `R_386_SEG16` shifts it
+right by four to produce the paragraph value. For MZ output,
+section-associated or undefined companions resolve through the ordinary target
+section's physical origin as described in
+[Native IA-16 DOS MZ linking](IA16MZ.md); absolute segment anchors remain
+literal values and must be defined explicitly. A relocated COM image should
+use `IA16_ENTRY_SEGMENT_CS` for a segment that follows the load-time CS; a
+named segment base remains tied to its link-time address.
 
 Direction policy `1` clears DF; `0` preserves it. A C body using operations
 that require clear DF must select the clearing policy or establish that DF

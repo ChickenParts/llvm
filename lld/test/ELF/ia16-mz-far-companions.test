@@ -1,0 +1,179 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/input.yaml -o %t/input.o
+# RUN: llvm-readobj --symbols %t/input.o | FileCheck %s --check-prefix=SYMBOLS
+# RUN: ld.lld -m elf_ia16 --oformat=mz -T %t/layout.ld %t/input.o -o %t/output.exe
+# RUN: od -An -v -t x2 -j 6 -N 2 %t/output.exe | FileCheck %s --check-prefix=COUNT
+# RUN: od -An -v -t x2 -j 28 -N 20 %t/output.exe | FileCheck %s --check-prefix=SITES
+# RUN: od -An -v -t x1 -j 48 -N 21 %t/output.exe | FileCheck %s --check-prefix=CALLS
+# RUN: od -An -v -t x1 -j 208 -N 2 %t/output.exe | FileCheck %s --check-prefix=STANDALONE
+# RUN: not ld.lld -m elf_ia16 --oformat=mz -T %t/unaligned.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNALIGNED
+# RUN: not ld.lld -m elf_ia16 --oformat=mz -T %t/out-of-range.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+#
+# In an MZ image, the linked VMA is the near offset. The segment word names
+# the physical segment origin, LOADADDR(section) - ADDR(section). This must
+# hold for unresolved generated companions and section-defined companions.
+# SYMBOLS-LABEL: Name: local_service!
+# SYMBOLS: Section: .companions
+# SYMBOLS-LABEL: Name: undefined_service!
+# SYMBOLS: Section: Undefined
+# SYMBOLS-LABEL: Name: defined_service!
+# SYMBOLS: Section: .companions
+# COUNT: 0005
+# SITES: 0003 0000 0008 0000 000d 0000 0002 0001
+# SITES-NEXT: 0000 000a
+# CALLS: 9a 20 00 10 00 9a 60 00 10 00 9a 40 00 00 00 9a
+# CALLS-NEXT: 80 00 10 00 c3
+# STANDALONE: 10 00
+# UNALIGNED: MZ segment origin for section .text.undefined is not paragraph aligned
+# RANGE: relocation R_386_16 out of range
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: '9A000000009A000000009A000000009A00000000C3'
+  - Name: .text.undefined
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .text.defined
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .text.same
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .text.local
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .companions
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC ]
+  - Name: .segment-ref
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: '0000'
+  - Name: .rel.text
+    Type: SHT_REL
+    Info: .text
+    Relocations:
+      - Offset: 1
+        Symbol: undefined_service
+        Type: R_386_16
+      - Offset: 1
+        Symbol: undefined_service!
+        Type: R_386_SUB16
+      - Offset: 3
+        Symbol: undefined_service!
+        Type: R_386_SEG16
+      - Offset: 6
+        Symbol: defined_service
+        Type: R_386_16
+      - Offset: 6
+        Symbol: defined_service!
+        Type: R_386_SUB16
+      - Offset: 8
+        Symbol: defined_service!
+        Type: R_386_SEG16
+      - Offset: 11
+        Symbol: same_service
+        Type: R_386_16
+      - Offset: 11
+        Symbol: same_service!
+        Type: R_386_SUB16
+      - Offset: 13
+        Symbol: same_service!
+        Type: R_386_SEG16
+      - Offset: 16
+        Symbol: local_service
+        Type: R_386_16
+      - Offset: 16
+        Symbol: local_service!
+        Type: R_386_SUB16
+      - Offset: 18
+        Symbol: local_service!
+        Type: R_386_SEG16
+  - Name: .rel.segment-ref
+    Type: SHT_REL
+    Info: .segment-ref
+    Relocations:
+      - Offset: 0
+        Symbol: undefined_service!
+        Type: R_386_SEG16
+Symbols:
+  - Name: local_service
+    Section: .text.local
+    Binding: STB_LOCAL
+    Type: STT_FUNC
+  - Name: local_service!
+    Section: .companions
+    Binding: STB_LOCAL
+  - Name: _start
+    Section: .text
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+  - Name: undefined_service
+    Section: .text.undefined
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+  - Name: undefined_service!
+    Binding: STB_GLOBAL
+  - Name: defined_service
+    Section: .text.defined
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+  - Name: defined_service!
+    Section: .companions
+    Binding: STB_GLOBAL
+  - Name: same_service
+    Section: .text.same
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+  - Name: same_service!
+    Binding: STB_GLOBAL
+
+#--- layout.ld
+ENTRY(_start)
+SECTIONS {
+  .companions 0 (NOLOAD) : { *(.companions) }
+  .text 0 : AT(0) { *(.text) }
+  .text.undefined 0x20 : AT(0x120) { *(.text.undefined) }
+  .text.defined 0x60 : AT(0x160) { *(.text.defined) }
+  .text.same 0x40 : AT(0x40) { *(.text.same) }
+  .text.local 0x80 : AT(0x180) { *(.text.local) }
+  .segment-ref 0xa0 : AT(0xa0) { *(.segment-ref) }
+}
+
+#--- unaligned.ld
+ENTRY(_start)
+SECTIONS {
+  .companions 0 (NOLOAD) : { *(.companions) }
+  .text 0 : AT(0) { *(.text) }
+  .text.undefined 0x20 : AT(0x121) { *(.text.undefined) }
+  .text.defined 0x60 : AT(0x160) { *(.text.defined) }
+  .text.same 0x40 : AT(0x40) { *(.text.same) }
+  .text.local 0x80 : AT(0x180) { *(.text.local) }
+  .segment-ref 0xa0 : AT(0xa0) { *(.segment-ref) }
+}
+
+#--- out-of-range.ld
+ENTRY(_start)
+SECTIONS {
+  .companions 0 (NOLOAD) : { *(.companions) }
+  .text 0 : AT(0) { *(.text) }
+  .text.undefined 0x10000 : AT(0x10000) { *(.text.undefined) }
+  .text.defined 0x60 : AT(0x160) { *(.text.defined) }
+  .text.same 0x40 : AT(0x40) { *(.text.same) }
+  .text.local 0x80 : AT(0x180) { *(.text.local) }
+  .segment-ref 0xa0 : AT(0xa0) { *(.segment-ref) }
+}
