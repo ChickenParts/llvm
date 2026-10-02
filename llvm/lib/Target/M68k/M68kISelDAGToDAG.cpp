@@ -24,6 +24,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
+#include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/Instructions.h"
@@ -1199,6 +1200,22 @@ bool M68kDAGToDAGISel::SelectInlineAsmMemoryOperand(
     Opnd = CurDAG->getTargetConstant(unsigned(Kind), SDLoc(), MVT::i32);
     return true;
   };
+  auto constrainAddressRegister = [this, &Op](SDValue Reg) {
+    if (Reg.getValueType() != MVT::i32 || isa<FrameIndexSDNode>(Reg))
+      return Reg;
+    if (auto *RegNode = dyn_cast<RegisterSDNode>(Reg))
+      if (M68k::AR32RegClass.contains(RegNode->getReg()))
+        return Reg;
+
+    // Inline-asm memory operands have no instruction descriptor that can
+    // constrain their address components. M68k's general i32 class includes
+    // both Dn and An, but only An can serve as an effective-address base.
+    SDLoc DL(Op);
+    SDValue RC = CurDAG->getTargetConstant(M68k::AR32RegClassID, DL, MVT::i32);
+    return SDValue(CurDAG->getMachineNode(TargetOpcode::COPY_TO_REGCLASS, DL,
+                                          MVT::i32, Reg, RC),
+                   0);
+  };
 
   switch (ConstraintID) {
   // Generic memory operand.
@@ -1211,21 +1228,36 @@ bool M68kDAGToDAGISel::SelectInlineAsmMemoryOperand(
     // adjust this by code model and/or relocation mode in the future.
     if (SelectARII(nullptr, Op, Operands[1], Operands[2], Operands[3]) &&
         addKind(Operands[0], AMK::f)) {
+      Operands[2] = constrainAddressRegister(Operands[2]);
       OutOps.insert(OutOps.end(), &Operands[0], Operands + 4);
       return false;
     }
 
-    if ((SelectPCI(nullptr, Op, Operands[1], Operands[2]) &&
-         addKind(Operands[0], AMK::k)) ||
-        (SelectARID(nullptr, Op, Operands[1], Operands[2]) &&
-         addKind(Operands[0], AMK::p))) {
+    if (SelectPCI(nullptr, Op, Operands[1], Operands[2]) &&
+        addKind(Operands[0], AMK::k)) {
       OutOps.insert(OutOps.end(), &Operands[0], Operands + 3);
       return false;
     }
 
-    if ((SelectPCD(nullptr, Op, Operands[1]) && addKind(Operands[0], AMK::q)) ||
-        (SelectARI(nullptr, Op, Operands[1]) && addKind(Operands[0], AMK::j)) ||
-        (SelectAL(nullptr, Op, Operands[1]) && addKind(Operands[0], AMK::b))) {
+    if (SelectARID(nullptr, Op, Operands[1], Operands[2]) &&
+        addKind(Operands[0], AMK::p)) {
+      Operands[2] = constrainAddressRegister(Operands[2]);
+      OutOps.insert(OutOps.end(), &Operands[0], Operands + 3);
+      return false;
+    }
+
+    if (SelectPCD(nullptr, Op, Operands[1]) && addKind(Operands[0], AMK::q)) {
+      OutOps.insert(OutOps.end(), {Operands[0], Operands[1]});
+      return false;
+    }
+
+    if (SelectARI(nullptr, Op, Operands[1]) && addKind(Operands[0], AMK::j)) {
+      Operands[1] = constrainAddressRegister(Operands[1]);
+      OutOps.insert(OutOps.end(), {Operands[0], Operands[1]});
+      return false;
+    }
+
+    if (SelectAL(nullptr, Op, Operands[1]) && addKind(Operands[0], AMK::b)) {
       OutOps.insert(OutOps.end(), {Operands[0], Operands[1]});
       return false;
     }
@@ -1239,6 +1271,7 @@ bool M68kDAGToDAGISel::SelectInlineAsmMemoryOperand(
     // TODO: Add support for 'o' and 'e' after their
     // select functions are implemented.
     if (SelectARI(nullptr, Op, Base) && addKind(AMKind, AMK::j)) {
+      Base = constrainAddressRegister(Base);
       OutOps.insert(OutOps.end(), {AMKind, Base});
       return false;
     }
@@ -1249,6 +1282,7 @@ bool M68kDAGToDAGISel::SelectInlineAsmMemoryOperand(
     SDValue AMKind, Base, Offset;
     // 'p' addressing mode.
     if (SelectARID(nullptr, Op, Offset, Base) && addKind(AMKind, AMK::p)) {
+      Base = constrainAddressRegister(Base);
       OutOps.insert(OutOps.end(), {AMKind, Offset, Base});
       return false;
     }

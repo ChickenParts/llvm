@@ -62,6 +62,13 @@ def FeatureNativeFPU
   : SubtargetFeature<"native-fpu", "NativeFPU", "true",
                      "Enable native FPU registers for inline assembly">;
 
+// M68040 and M68060 implement only a subset of the 68881/68882 instruction
+// set. This feature states that a runtime handler will emulate instructions
+// which those CPUs report as unimplemented; it does not claim hardware support.
+def FeatureFPUEmulation
+  : SubtargetFeature<"fpu-emulation", "FPUEmulation", "true",
+                     "Assume runtime emulation for unsupported FPU instructions">;
+
 foreach i = {0-6} in
   def FeatureReserveA#i :
       SubtargetFeature<"reserve-a"#i, "UserReservedRegister[M68k::A"#i#"]",

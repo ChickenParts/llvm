@@ -1064,6 +1064,127 @@ multiclass MxFUnaryOp<string mnemonic, bits<7> single, bits<7> double,
 
 defm FABS : MxFUnaryOp<"abs", 0b1011000, 0b1011100, 0b0011000>;
 defm FNEG : MxFUnaryOp<"neg", 0b1011010, 0b1011110, 0b0011010>;
+defm FSQRT : MxFUnaryOp<"sqrt", 0b1000001, 0b1000101, 0b0000100>;
+
+// These operations have direct native 68040 FPU instructions. Values in the
+// scalar FP register classes use the extended-register opmode so FNEG remains
+// an exact sign operation and FABS/FSQRT do not introduce an extra rounding
+// step.
+def : Pat<(fneg f32:$src), (FNEG32fp_fp $src)>;
+def : Pat<(fneg f64:$src), (FNEG64fp_fp $src)>;
+def : Pat<(fabs f32:$src), (FABS32fp_fp $src)>;
+def : Pat<(fabs f64:$src), (FABS64fp_fp $src)>;
+def : Pat<(fsqrt f32:$src), (FSQRT32fp_fp $src)>;
+def : Pat<(fsqrt f64:$src), (FSQRT64fp_fp $src)>;
+
+// These 68881 operations are not implemented by the M68040/M68060 FPU. They
+// are available on a discrete 68881/68882, or with an explicitly selected
+// runtime-emulation profile on CPUs that report them as unimplemented.
+class MxFExtendedUnary_FF<MxOpBundle Opnd, string mnemonic, bits<7> opmode,
+                          Predicate Pred = AtLeastM68881OrFPUEmulation>
+    : MxInst<(outs Opnd.Op:$dst), (ins Opnd.Op:$src),
+             "f"#mnemonic#".x\t$src, $dst", [(null_frag)]> {
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [Pred];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, 0b000000),
+    (descend 0b0, 0b0, 0b0,
+      /*SOURCE SPECIFIER*/ (operand "$src", 3),
+      /*DESTINATION*/ (operand "$dst", 3),
+      /*OPMODE*/ opmode)
+  );
+}
+
+multiclass MxFExtendedUnaryOp<string mnemonic, bits<7> opmode,
+                              Predicate Pred = AtLeastM68881OrFPUEmulation> {
+  def F # !substr(NAME, 1) # "80fp_fp"
+      : MxFExtendedUnary_FF<MxOp80AddrMode_fpr, mnemonic, opmode, Pred>;
+}
+
+defm FACOS   : MxFExtendedUnaryOp<"acos",   0b0011100>;
+defm FASIN   : MxFExtendedUnaryOp<"asin",   0b0001100>;
+defm FATAN   : MxFExtendedUnaryOp<"atan",   0b0001010>;
+defm FATANH  : MxFExtendedUnaryOp<"atanh",  0b0001101>;
+defm FCOS    : MxFExtendedUnaryOp<"cos",    0b0011101>;
+defm FCOSH   : MxFExtendedUnaryOp<"cosh",   0b0011001>;
+defm FETOX   : MxFExtendedUnaryOp<"etox",   0b0010000>;
+defm FETOXM1 : MxFExtendedUnaryOp<"etoxm1", 0b0001000>;
+defm FGETEXP : MxFExtendedUnaryOp<"getexp", 0b0011110>;
+defm FINT    : MxFExtendedUnaryOp<"int",    0b0000001,
+                                  AtLeastM68881OrFPUEmulationOrM68060>;
+defm FLOG10  : MxFExtendedUnaryOp<"log10",  0b0010101>;
+defm FLOGN   : MxFExtendedUnaryOp<"logn",   0b0010100>;
+defm FLOGNP1 : MxFExtendedUnaryOp<"lognp1", 0b0000110>;
+defm FSIN    : MxFExtendedUnaryOp<"sin",    0b0001110>;
+defm FSINH   : MxFExtendedUnaryOp<"sinh",   0b0000010>;
+defm FTAN    : MxFExtendedUnaryOp<"tan",    0b0001111>;
+defm FTANH   : MxFExtendedUnaryOp<"tanh",   0b0001001>;
+
+class MxFExtendedBinary_FF<MxOpBundle Opnd, string mnemonic,
+                           bits<7> opmode>
+    : MxInst<(outs Opnd.Op:$dst), (ins Opnd.Op:$src, Opnd.Op:$opd),
+             "f"#mnemonic#".x\t$opd, $dst", [(null_frag)]> {
+  let Constraints = "$src = $dst";
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881OrFPUEmulation];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, 0b000000),
+    (descend 0b0, 0b0, 0b0,
+      /*SOURCE SPECIFIER*/ (operand "$opd", 3),
+      /*DESTINATION*/ (operand "$dst", 3),
+      /*OPMODE*/ opmode)
+  );
+}
+
+def FREM80fp_fp
+    : MxFExtendedBinary_FF<MxOp80AddrMode_fpr, "rem", 0b0100101>;
+
+// FSCALE takes its integer exponent from a data register and updates the
+// selected FP register in place. The FPU extension marks the first-word EA as
+// its source and carries the FP destination and FSCALE opmode.
+class MxFScale_FF
+    : MxInst<(outs MxOp80AddrMode_fpr.Op:$dst),
+             (ins MxOp32AddrMode_d.Op:$src),
+             "fscale.l\t$src, $dst", [(null_frag)]> {
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881OrFPUEmulation];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, MxMoveSrcOpEnc_d.EA),
+    (descend 0b0, 0b1, 0b0, 0b000,
+      /*DESTINATION*/ (operand "$dst", 3),
+      /*OPMODE*/ 0b0100110),
+    MxMoveSrcOpEnc_d.Supplement
+  );
+}
+
+def FSCALEd_fp : MxFScale_FF;
+
+// Original NeXT assembly uses the unsuffixed Motorola spellings documented
+// by its assembler, with the extended format encoded explicitly as `x`.
+def : MnemonicAlias<"facosx", "facos.x">;
+def : MnemonicAlias<"fasinx", "fasin.x">;
+def : MnemonicAlias<"fatanx", "fatan.x">;
+def : MnemonicAlias<"fatanhx", "fatanh.x">;
+def : MnemonicAlias<"fcosx", "fcos.x">;
+def : MnemonicAlias<"fcoshx", "fcosh.x">;
+def : MnemonicAlias<"fetoxx", "fetox.x">;
+def : MnemonicAlias<"fetoxm1x", "fetoxm1.x">;
+def : MnemonicAlias<"fgetexpx", "fgetexp.x">;
+def : MnemonicAlias<"fintx", "fint.x">;
+def : MnemonicAlias<"flog10x", "flog10.x">;
+def : MnemonicAlias<"flognx", "flogn.x">;
+def : MnemonicAlias<"flognp1x", "flognp1.x">;
+def : MnemonicAlias<"fsinx", "fsin.x">;
+def : MnemonicAlias<"fsinhx", "fsinh.x">;
+def : MnemonicAlias<"ftanx", "ftan.x">;
+def : MnemonicAlias<"ftanhx", "ftanh.x">;
+def : MnemonicAlias<"fremx", "frem.x">;
+def : MnemonicAlias<"fscalel", "fscale.l">;
+def : MnemonicAlias<"fsqrtx", "fsqrt.x">;
+def : MnemonicAlias<"fabsx", "fabs.x">;
 
 //===----------------------------------------------------------------------===//
 // Binary floating point instruction

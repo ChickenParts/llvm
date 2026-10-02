@@ -25,6 +25,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
 #include "llvm/PassRegistry.h"
 #include "llvm/TargetParser/M68kTargetParser.h"
 #include <memory>
@@ -43,6 +44,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeM68kTarget() {
   initializeM68kExpandPseudoPass(*PR);
   initializeM68kGlobalBaseRegPass(*PR);
   initializeM68kCollapseMOVEMPass(*PR);
+  initializeM68kNativeFPUAsmPass(*PR);
 }
 
 namespace {
@@ -91,6 +93,10 @@ M68kTargetMachine::M68kTargetMachine(const Target &T, const Triple &TT,
 
 M68kTargetMachine::~M68kTargetMachine() {}
 
+void M68kTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
+  registerM68kNativeFPUAsmEffectsPass(PB, *this);
+}
+
 const M68kSubtarget *
 M68kTargetMachine::getSubtargetImpl(const Function &F) const {
   Attribute CPUAttr = F.getFnAttribute("target-cpu");
@@ -136,6 +142,7 @@ public:
   bool addGlobalInstructionSelect() override;
   bool addInstSelector() override;
   void addPreSched2() override;
+  void addPreRegAlloc() override;
   void addPreEmitPass() override;
 };
 } // namespace
@@ -146,6 +153,7 @@ TargetPassConfig *M68kTargetMachine::createPassConfig(PassManagerBase &PM) {
 
 void M68kPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
+  addPass(createM68kNativeFPUAsmEffectsPass(getM68kTargetMachine()));
   TargetPassConfig::addIRPasses();
 }
 
@@ -177,6 +185,12 @@ bool M68kPassConfig::addGlobalInstructionSelect() {
 }
 
 void M68kPassConfig::addPreSched2() { addPass(createM68kExpandPseudoPass()); }
+
+void M68kPassConfig::addPreRegAlloc() {
+  // Inline functions may override target-features independently of the
+  // module-level subtarget. The pass checks the actual function subtarget.
+  addPass(createM68kNativeFPUAsmPass());
+}
 
 void M68kPassConfig::addPreEmitPass() {
   addPass(createM68kCollapseMOVEMPass());

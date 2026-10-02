@@ -1,0 +1,53 @@
+# RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 \
+# RUN:   -mattr=+native-fpu,+fpu-emulation \
+# RUN:   -run-pass=m68k-native-fpu-asm -verify-machineinstrs %s -o - \
+# RUN:   | FileCheck %s
+
+--- |
+  target triple = "m68k-next-nextstep"
+  define void @two_tied_outputs() #0 {
+    ret void
+  }
+  attributes #0 = { "target-cpu"="M68040" "target-features"="+native-fpu,+fpu-emulation" }
+...
+---
+name:            two_tied_outputs
+tracksRegLiveness: true
+isSSA:           false
+registers:
+  - { id: 0, class: fpdr64 }
+  - { id: 1, class: fpdr64 }
+  - { id: 2, class: fpdr64 }
+  - { id: 3, class: fpdr64 }
+  - { id: 4, class: fpdr64 }
+  - { id: 5, class: fpdr64 }
+body:             |
+  bb.0:
+    %0:fpdr64 = IMPLICIT_DEF
+    %1:fpdr64 = IMPLICIT_DEF
+    %4:fpdr64 = COPY %0
+    %5:fpdr64 = COPY %1
+    INLINEASM &"fadd.x $2,$0\0A\09fadd.x $3,$1", sideeffect attdialect, regdef:FPDR64, def %2, regdef:FPDR64, def %3, reguse tiedto:$0, %4(tied-def 3), reguse tiedto:$1, %5(tied-def 5)
+    RET 0
+...
+
+# The seed COPYs for both tied outputs must be removed. Otherwise the typed
+# result materializations below become second SSA definitions of %2 and %3.
+# CHECK-LABEL: name: two_tied_outputs
+# CHECK: %0:fpdr64 = IMPLICIT_DEF
+# CHECK: %1:fpdr64 = IMPLICIT_DEF
+# CHECK-NOT: %4:fpdr64 = COPY
+# CHECK-NOT: %5:fpdr64 = COPY
+# CHECK: INLINEASM
+# CHECK-SAME: regdef:FPDR64, def %6
+# CHECK-SAME: regdef:FPDR64, def %8
+# CHECK-SAME: reguse tiedto:$0, %0(tied-def 3)
+# CHECK-SAME: reguse tiedto:$1, %1(tied-def 5)
+# CHECK: FMOVE64fp_p
+# CHECK: FMOVE32d_fpcs
+# CHECK: FMOVE64pfp
+# CHECK: FMOVE32fpcs_d
+# CHECK: FMOVE64fp_p
+# CHECK: FMOVE32d_fpcs
+# CHECK: FMOVE64pfp
+# CHECK: FMOVE32fpcs_d

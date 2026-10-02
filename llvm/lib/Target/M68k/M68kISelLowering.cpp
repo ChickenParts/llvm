@@ -75,10 +75,31 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
       setOperationAction({ISD::FADD, ISD::FSUB, ISD::FMUL, ISD::FDIV,
                           ISD::FREM, ISD::FMA},
                          VT, LibCall);
+    // Native register allocation is needed by legacy inline assembly, while
+    // ordinary C conversions remain on the established soft-float ABI path.
+    // SelectionDAG keys FP_TO_* actions by their integer result type and
+    // *_TO_FP actions by their integer input type.
+    for (MVT VT : {MVT::i32, MVT::i64})
+      setOperationAction({ISD::FP_TO_SINT, ISD::FP_TO_UINT}, VT, LibCall);
+    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32, MVT::i64})
+      setOperationAction({ISD::SINT_TO_FP, ISD::UINT_TO_FP}, VT, LibCall);
     for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
       setOperationAction(ISD::BITCAST, VT, Expand);
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
     setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
+
+    // The integer CCR does not reflect the FPU's condition codes. Keep
+    // ordinary C comparisons on the established soft-float compare helper
+    // path instead of treating FP predicates as integer condition codes.
+    for (MVT VT : {MVT::f32, MVT::f64}) {
+      setOperationAction(ISD::BR_CC, VT, Expand);
+      // SELECT_CC expands to SELECT after lowering its comparison. Keep
+      // SELECT target-lowered so its f32/f64 result does not expand back to
+      // SELECT_CC and recurse in the generic legalizer.
+      setOperationAction(ISD::SELECT, VT, Custom);
+      setOperationAction(ISD::SELECT_CC, VT, Expand);
+      setOperationAction(ISD::SETCC, VT, Custom);
+    }
   }
 
   for (auto VT : MVT::integer_valuetypes()) {
@@ -2269,6 +2290,16 @@ SDValue M68kTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(2))->get();
 
+  if (Op0.getValueType().isFloatingPoint()) {
+    // Floating comparisons remain helper calls in the opt-in register mode.
+    // In particular, an FPU compare sets FPSR bits, not the integer CCR used
+    // by M68kISD::SETCC and the Bcc instructions.
+    softenSetCCOperands(DAG, Op0.getValueType(), Op0, Op1, CC, DL, Op0, Op1);
+    if (!Op1.getNode())
+      return Op0;
+    return DAG.getSetCC(DL, VT, Op0, Op1, CC);
+  }
+
   // Optimize to BTST if possible.
   // Lower (X & (1 << N)) == 0 to BTST(X, N).
   // Lower ((X >>u N) & 1) != 0 to BTST(X, N).
@@ -3191,6 +3222,8 @@ static bool isCMOVPseudo(MachineInstr &MI) {
   case M68k::CMOV8d:
   case M68k::CMOV16d:
   case M68k::CMOV32r:
+  case M68k::CMOV32fp:
+  case M68k::CMOV64fp:
     return true;
 
   default:
@@ -3464,6 +3497,8 @@ M68kTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case M68k::CMOV8d:
   case M68k::CMOV16d:
   case M68k::CMOV32r:
+  case M68k::CMOV32fp:
+  case M68k::CMOV64fp:
     return EmitLoweredSelect(MI, BB);
   case M68k::SALLOCA:
     return EmitLoweredSegAlloca(MI, BB);

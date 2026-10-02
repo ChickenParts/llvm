@@ -499,6 +499,15 @@ def AtLeastM680 # i # "0" : Predicate<"Subtarget->atLeastM680"#i#"0()">,
                                                 !cast<SubtargetFeature>("FeatureISA"#i#"0"))>;
 def AtLeastM68881 : Predicate<"Subtarget->atLeastM68881()">,
                     AssemblerPredicate<(all_of FeatureISA881)>;
+def AtLeastM68881OrFPUEmulation
+    : Predicate<"Subtarget->supportsExtendedFPUInstructions()">,
+      AssemblerPredicate<(all_of FeatureISA881,
+                          (any_of FeatureFPUEmulation, (not FeatureISA40)))>;
+def AtLeastM68881OrFPUEmulationOrM68060
+    : Predicate<"Subtarget->supportsFINT()">,
+      AssemblerPredicate<(all_of FeatureISA881,
+                          (any_of FeatureFPUEmulation, FeatureISA60,
+                                  (not FeatureISA40)))>;
 def AtLeastM68882 : Predicate<"Subtarget->atLeastM68882()">,
                     AssemblerPredicate<(all_of FeatureISA882)>;
 

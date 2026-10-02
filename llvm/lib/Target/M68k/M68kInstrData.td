@@ -817,7 +817,8 @@ class MxEncFSysMove<bit dir, MxEncMemOp EAEnc, string fsys_reg> {
       /*REGISTER SELECT*/
       (operand "$"#fsys_reg, 3, (encoder "encodeFPSYSSelect")),
       0b0000000000
-    )
+    ),
+    EAEnc.Supplement
   );
 }
 
@@ -846,6 +847,32 @@ def FMOVE32fpcs_d : MxFMove_FSYS_R<"d">;
 def FMOVE32d_fpcs : MxFMove_R_FSYS<"d">;
 def FMOVE32fpi_a  : MxFMove_FSYS_R<"a">;
 def FMOVE32a_fpi  : MxFMove_R_FSYS<"a">;
+
+// The historical NeXT libm uses the bare `fps` spelling with a general `g`
+// constraint, which can put the value in a stack slot at low optimization.
+class MxFMove_EA_FSYS<MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxFMove<"l", (outs MxOp32AddrMode_fpcs.Op:$dst),
+              (ins EAOp.Op:$src), [(null_frag)]> {
+  let Inst = MxEncFSysMove<false, EAEnc, "dst">.Value;
+}
+
+class MxFMove_FSYS_EA<MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxFMove<"l", (outs MxOp32AddrMode_fpcs.Op:$src),
+              (ins EAOp.Op:$dst), [(null_frag)]> {
+  let Inst = MxEncFSysMove<true, EAEnc, "src">.Value;
+}
+
+def FMOVE32fpcs_j
+    : MxFMove_EA_FSYS<MxOp32AddrMode_j, MxEncAddrMode_j<"src">>;
+def FMOVE32fpcs_p
+    : MxFMove_EA_FSYS<MxOp32AddrMode_p, MxEncAddrMode_p<"src">>;
+def FMOVE32j_fpcs
+    : MxFMove_FSYS_EA<MxOp32AddrMode_j, MxEncAddrMode_j<"dst">>;
+def FMOVE32p_fpcs
+    : MxFMove_FSYS_EA<MxOp32AddrMode_p, MxEncAddrMode_p<"dst">>;
+
+// Original cc-31.1 spells the FPU status register as bare `fps`.
+def : MnemonicAlias<"fmovel", "fmove.l">;
 
 // Scalar transfers between stack/memory and an FPU data register.  The FPU
 // register itself keeps extended precision; S/D select only the memory
@@ -877,13 +904,18 @@ class MxFMove_FP_EA<string size, ValueType VT, bits<3> format,
   );
 }
 
-foreach AM = ["j", "p"] in {
+// PC-relative effective addresses are valid sources but are not memory
+// alterable destinations, so keep q only on the load definitions.
+foreach AM = ["j", "p", "f", "q"] in {
   def FMOVE32 # AM # fp : MxFMove_EA_FP<"s", f32, 0b001,
       !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
       !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM), MxOp32AddrMode_fpr>;
   def FMOVE64 # AM # fp : MxFMove_EA_FP<"d", f64, 0b101,
       !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
       !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM), MxOp64AddrMode_fpr>;
+}
+
+foreach AM = ["j", "p", "f"] in {
   def FMOVE32fp_ # AM : MxFMove_FP_EA<"s", f32, 0b001,
       !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
       !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM), MxOp32AddrMode_fpr>;
