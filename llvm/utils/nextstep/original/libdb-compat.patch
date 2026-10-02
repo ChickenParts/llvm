@@ -1,0 +1,15 @@
+--- a/internal.h
++++ b/internal.h
+@@ -161,9 +161,9 @@
+ 
+ /* macros to move 16 bits into and out of char[2] */
+ #define _dbSetLen(x,y)	(*((u_short *) (x)) = ((u_short) y), \
+-					((u_char *) (x)) += SS)
+-#define _dbGetLen(y,x)	(((u_short) (y)) = *((u_short *) (x)), \
+-					((u_char *) (x)) += SS)
++					(x) += SS)
++#define _dbGetLen(y,x)	((y) = *((u_short *) (x)), \
++					(x) += SS)
+ 
+ /* (might need bytewise versions on some machines) */
+ #define x_dbSetLen(x,y)	(*((u_char *) (x))++ = (u_char) (((u_short) y) >> 8), \
