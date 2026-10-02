@@ -23,6 +23,7 @@ class M68kRegisterBankInfo;
 class M68kSubtarget;
 class M68kTargetMachine;
 class PassRegistry;
+class PassBuilder;
 
 /// This pass converts a legalized DAG into a M68k-specific DAG, ready for
 /// instruction scheduling.
@@ -42,6 +43,16 @@ FunctionPass *createM68kGlobalBaseRegPass();
 /// emission so that all possible MOVEM are already in place.
 FunctionPass *createM68kCollapseMOVEMPass();
 
+/// Enforces declared f32/f64 types on native-FPU inline-assembly outputs and
+/// models FPSR/FPCR dependencies not represented by generic inline assembly.
+FunctionPass *createM68kNativeFPUAsmPass();
+
+/// Orders native-FPU inline assembly with explicit FPSR/FPCR transfers before
+/// LLVM IR and SelectionDAG scheduling can move operations across them.
+FunctionPass *createM68kNativeFPUAsmEffectsPass(M68kTargetMachine &TM);
+void registerM68kNativeFPUAsmEffectsPass(PassBuilder &PB,
+                                         M68kTargetMachine &TM);
+
 InstructionSelector *
 createM68kInstructionSelector(const M68kTargetMachine &, const M68kSubtarget &,
                               const M68kRegisterBankInfo &);
@@ -51,6 +62,7 @@ void initializeM68kDAGToDAGISelLegacyPass(PassRegistry &);
 void initializeM68kExpandPseudoPass(PassRegistry &);
 void initializeM68kGlobalBaseRegPass(PassRegistry &);
 void initializeM68kCollapseMOVEMPass(PassRegistry &);
+void initializeM68kNativeFPUAsmPass(PassRegistry &);
 
 } // namespace llvm
 

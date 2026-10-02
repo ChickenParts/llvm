@@ -147,8 +147,10 @@ BitVector M68kRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   // FMOVE instructions read the floating-point control register's rounding
   // mode. It is architectural state, not an allocated value, so keep it
   // reserved for functions that can use native-FPU register transfers.
-  if (MF.getSubtarget<M68kSubtarget>().usesNativeFPU())
+  if (MF.getSubtarget<M68kSubtarget>().usesNativeFPU()) {
     setBitVector(M68k::FPC);
+    setBitVector(M68k::FPS);
+  }
 
   if (TFI->hasFP(MF)) {
     setBitVector(FramePtr);

@@ -44,6 +44,8 @@ add_llvm_target(M68kCodeGen
   M68kISelDAGToDAG.cpp
   M68kMachineFunction.cpp
   M68kMCInstLower.cpp
+  M68kNativeFPUAsmEffectsPass.cpp
+  M68kNativeFPUAsmPass.cpp
   M68kRegisterInfo.cpp
   M68kSelectionDAGInfo.cpp
   M68kSubtarget.cpp
@@ -60,6 +62,7 @@ add_llvm_target(M68kCodeGen
   M68kDesc
   M68kInfo
   MC
+  Passes
   SelectionDAG
   Support
   Target

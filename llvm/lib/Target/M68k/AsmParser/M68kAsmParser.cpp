@@ -35,6 +35,7 @@ namespace {
 class M68kAsmParser : public MCTargetAsmParser {
   MCAsmParser &Parser;
   const MCRegisterInfo *MRI;
+  bool ParseLegacyFPUControl = false;
 
 #define GET_ASSEMBLER_HEADER
 #include "M68kGenAsmMatcher.inc"
@@ -747,7 +748,10 @@ ParseStatus M68kAsmParser::parseRegister(MCRegister &RegNo,
   if (getTok().is(AsmToken::Percent)) {
     HasPercent = true;
     PercentToken = Lex();
-  } else if (!RegisterPrefixOptional.getValue()) {
+  } else if (!RegisterPrefixOptional.getValue() &&
+             !(ParseLegacyFPUControl && Parser.getTok().is(AsmToken::Identifier) &&
+               (Parser.getTok().getString().equals_insensitive("fpc") ||
+                Parser.getTok().getString().equals_insensitive("fps")))) {
     return ParseStatus::NoMatch;
   }
 
@@ -1025,6 +1029,9 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                                      SMLoc NameLoc, OperandVector &Operands) {
   SMLoc Start = getLexer().getLoc();
   Operands.push_back(M68kOperand::createToken(Name, Start, Start));
+  StringRef OperandMnemonic = Name;
+  applyMnemonicAliases(OperandMnemonic, getAvailableFeatures(), 0);
+  ParseLegacyFPUControl = Name.equals_insensitive("fmovel");
 
   bool First = true;
   while (Parser.getTok().isNot(AsmToken::EndOfStatement)) {
@@ -1034,18 +1041,21 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
       First = false;
     }
 
-    ParseStatus MatchResult = MatchOperandParserImpl(Operands, Name);
+    ParseStatus MatchResult = MatchOperandParserImpl(
+        Operands, OperandMnemonic, /*ParseForAllFeatures=*/true);
     if (MatchResult.isSuccess())
       continue;
 
     // Add custom operand formats here...
     SMLoc Loc = getLexer().getLoc();
     Parser.eatToEndOfStatement();
+    ParseLegacyFPUControl = false;
     return Error(Loc, "unexpected token parsing operands");
   }
 
   // Eat EndOfStatement.
   Parser.Lex();
+  ParseLegacyFPUControl = false;
   return false;
 }
 

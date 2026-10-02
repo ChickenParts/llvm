@@ -64,6 +64,16 @@ def CMOV8d  : MxCMove<MxType8d>;
 def CMOV16d : MxCMove<MxType16d>;
 def CMOV32r : MxCMove<MxType32r>;
 
+class MxCMoveFP<ValueType VT, MxOperand Reg>
+    : MxPseudo<(outs Reg:$dst), (ins Reg:$t, Reg:$f, i8imm:$cond),
+               [(set VT:$dst,
+                     (VT (MxCmov VT:$t, VT:$f, imm:$cond, CCR)))]>;
+
+let usesCustomInserter = 1, Uses = [CCR] in {
+  def CMOV32fp : MxCMoveFP<f32, MxFPR32>;
+  def CMOV64fp : MxCMoveFP<f64, MxFPR64>;
+}
+
 
 //===----------------------------------------------------------------------===//
 // Calls
