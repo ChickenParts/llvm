@@ -2,7 +2,34 @@
 # RUN: split-file %s %t
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/main.s -o %t/main.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/no-ref.s -o %t/no-ref.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local-runtime.s -o %t/local-runtime.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/duplicate-runtime.s -o %t/duplicate-runtime.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/ordinary-absolute.s -o %t/ordinary-absolute.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/duplicate-absolute.s -o %t/duplicate-absolute.o
 # RUN: yaml2obj %t/fvmlib.yaml -o %t/fvmlib
+# RUN: llvm-ar rcs %t/liboverride.a %t/local-runtime.o
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/object-first %t/main.o %t/local-runtime.o %t/fvmlib
+# RUN: llvm-nm %t/object-first | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/fvmlib-first %t/fvmlib %t/main.o %t/local-runtime.o
+# RUN: llvm-nm %t/fvmlib-first | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-first %t/main.o %t/liboverride.a %t/fvmlib -why_load | FileCheck %s --check-prefix=ARCHIVE-LOAD
+# RUN: llvm-nm %t/archive-first | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/fvmlib-before-archive %t/main.o %t/fvmlib %t/liboverride.a -why_load | FileCheck %s --check-prefix=ARCHIVE-LOAD
+# RUN: llvm-nm %t/fvmlib-before-archive | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-before-reference %t/fvmlib %t/liboverride.a %t/main.o -why_load | FileCheck %s --check-prefix=ARCHIVE-LOAD
+# RUN: llvm-nm %t/archive-before-reference | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/start-lib-before-reference %t/fvmlib --start-lib %t/local-runtime.o --end-lib %t/main.o -why_load | FileCheck %s --check-prefix=STARTLIB-LOAD
+# RUN: llvm-nm %t/start-lib-before-reference | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/start-lib-after-reference %t/main.o %t/fvmlib --start-lib %t/local-runtime.o --end-lib -why_load | FileCheck %s --check-prefix=STARTLIB-LOAD
+# RUN: llvm-nm %t/start-lib-after-reference | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/unreferenced-archive %t/no-ref.o %t/fvmlib %t/liboverride.a -why_load > %t/unreferenced-archive-loads && count 0 < %t/unreferenced-archive-loads
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/unreferenced-start-lib %t/no-ref.o %t/fvmlib --start-lib %t/local-runtime.o --end-lib -why_load > %t/unreferenced-start-lib-loads && count 0 < %t/unreferenced-start-lib-loads
+# RUN: llvm-as %t/runtime-bitcode-reference.ll -o %t/runtime-bitcode-reference.bc
+# RUN: ld64.lld -arch m68k -static -e _start --thinlto-index-only -o %t/bitcode-ref-import-first %t/no-ref.o %t/fvmlib %t/runtime-bitcode-reference.bc %t/liboverride.a -why_load | FileCheck %s --check-prefix=ARCHIVE-LOAD
+# RUN: ld64.lld -arch m68k -static -e _start --thinlto-index-only -o %t/bitcode-ref-import-last %t/no-ref.o %t/runtime-bitcode-reference.bc %t/fvmlib %t/liboverride.a -why_load | FileCheck %s --check-prefix=ARCHIVE-LOAD
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/duplicate-after-import %t/fvmlib %t/main.o %t/local-runtime.o %t/duplicate-runtime.o 2>&1 | FileCheck %s --check-prefix=DUPLICATE-OBJECT
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/duplicate-before-import %t/main.o %t/local-runtime.o %t/duplicate-runtime.o %t/fvmlib 2>&1 | FileCheck %s --check-prefix=DUPLICATE-OBJECT
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/duplicate-absolute %t/main.o %t/ordinary-absolute.o %t/duplicate-absolute.o %t/fvmlib 2>&1 | FileCheck %s --check-prefix=DUPLICATE-ABSOLUTE
 # RUN: ld64.lld -arch m68k -static -e _start -o %t/program %t/main.o %t/fvmlib
 # RUN: ruby %S/Inputs/check-nextstep-fvmlib-direct.rb %t/program
 # RUN: llvm-objdump --macho --all-headers %t/program | FileCheck %s --check-prefix=LOAD
@@ -46,6 +73,15 @@
 # SYMS-NOT: _undefined_runtime
 
 # SECTIONS-NOT: __RUNTIME
+# LOCAL: {{[0-9a-f]+}} T _runtime_entry
+# ARCHIVE-LOAD: _runtime_entry forced load of {{.*}}liboverride.a(local-runtime.o)
+# STARTLIB-LOAD: _runtime_entry forced load of {{.*}}local-runtime.o
+# DUPLICATE-OBJECT: error: duplicate symbol: _runtime_entry
+# DUPLICATE-OBJECT: >>> defined in {{.*}}local-runtime.o
+# DUPLICATE-OBJECT: >>> defined in {{.*}}duplicate-runtime.o
+# DUPLICATE-ABSOLUTE: error: duplicate symbol: _ordinary_absolute
+# DUPLICATE-ABSOLUTE: >>> defined in {{.*}}ordinary-absolute.o
+# DUPLICATE-ABSOLUTE: >>> defined in {{.*}}duplicate-absolute.o
 # OVERLAP: error: fixed-VM library /usr/lib/libsys_s.shlib reservation [0x2000, 0x6000) overlaps executable segment __TEXT
 # PRIVATE: error: undefined symbol: _runtime_entry
 # UNDEFINED: error: undefined symbol: _runtime_entry
@@ -68,6 +104,37 @@ _start:
 .globl _start
 _start:
   rts
+
+#--- local-runtime.s
+.section __TEXT,__text
+.globl _runtime_entry
+_runtime_entry:
+  moveq #42, %d0
+  rts
+
+#--- duplicate-runtime.s
+.section __TEXT,__text
+.globl _runtime_entry
+_runtime_entry:
+  moveq #43, %d0
+  rts
+
+#--- ordinary-absolute.s
+.globl _ordinary_absolute
+_ordinary_absolute = 0x1234
+
+#--- duplicate-absolute.s
+.globl _ordinary_absolute
+_ordinary_absolute = 0x5678
+
+#--- runtime-bitcode-reference.ll
+target datalayout = "E-m:o-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-i64:16:32-i128:16:32-f32:16:32-f64:16:32-a:0:16-n8:16:32-S32"
+target triple = "m68k-next-nextstep"
+declare void @runtime_entry()
+define void @_caller() {
+  call void @runtime_entry()
+  ret void
+}
 
 #--- fvmlib.yaml
 --- !mach-o

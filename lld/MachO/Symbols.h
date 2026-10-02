@@ -118,7 +118,8 @@ public:
           uint64_t size, bool isWeakDef, bool isExternal, bool isPrivateExtern,
           bool includeInSymtab, bool isReferencedDynamically, bool noDeadStrip,
           bool canOverrideWeakDef = false, bool isWeakDefCanBeHidden = false,
-          bool interposable = false, bool cold = false);
+          bool interposable = false, bool cold = false,
+          bool isFixedVMImport = false);
 
   bool isWeakDef() const override { return weakDef; }
   bool isExternalWeakDef() const {
@@ -129,6 +130,7 @@ public:
   bool isExternal() const { return external; }
   bool isAbsolute() const { return originalIsec == nullptr; }
   bool isCold() const { return cold; }
+  bool isFixedVMImport() const { return fixedVMImport; }
 
   uint64_t getVA() const override;
 
@@ -178,6 +180,10 @@ public:
   bool interposable : 1;
 
   bool weakDefCanBeHidden : 1;
+
+  // A fixed-VM library definition is an import fallback. A definition from a
+  // regular object file takes precedence over it, as with a dylib import.
+  bool fixedVMImport : 1;
 
   // Whether this symbol has the N_COLD_FUNC nlist flag set. Populated from the
   // symbol table of input object files.

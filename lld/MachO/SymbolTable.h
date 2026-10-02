@@ -14,6 +14,7 @@
 #include "lld/Common/LLVM.h"
 #include "llvm/ADT/CachedHashString.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/Object/Archive.h"
 
 namespace lld::macho {
@@ -40,7 +41,11 @@ public:
                       uint64_t value, uint64_t size, bool isWeakDef,
                       bool isPrivateExtern, bool isReferencedDynamically,
                       bool noDeadStrip, bool isWeakDefCanBeHidden,
-                      bool isCold = false);
+                      bool isCold = false, bool isFixedVMImport = false);
+
+  Symbol *addFixedVMImport(StringRef name, InputFile *, uint64_t value,
+                           bool isWeakDef, bool isReferencedDynamically,
+                           bool noDeadStrip);
 
   Defined *aliasDefined(Defined *src, StringRef target, InputFile *newFile,
                         bool makePrivateExtern = false);
@@ -69,6 +74,8 @@ private:
   std::pair<Symbol *, bool> insert(StringRef name, const InputFile *);
   llvm::DenseMap<llvm::CachedHashStringRef, int> symMap;
   std::vector<Symbol *> symVector;
+  llvm::DenseSet<Symbol *> fixedVMReferences;
+  llvm::DenseMap<Symbol *, Symbol *> fixedVMLazySymbols;
 };
 
 void reportPendingUndefinedSymbols();

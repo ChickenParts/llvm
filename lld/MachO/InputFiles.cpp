@@ -1478,11 +1478,9 @@ void FVMLibFile::parse() {
     StringRef name(nameStart, nameEnd - nameStart);
     if (name.empty())
       malformed("public symbol has an empty name");
-    symbols.push_back(symtab->addDefined(
-        name, this, /*isec=*/nullptr, sym.n_value, /*size=*/0,
-        sym.n_desc & N_WEAK_DEF, /*isPrivateExtern=*/false,
-        sym.n_desc & REFERENCED_DYNAMICALLY, sym.n_desc & N_NO_DEAD_STRIP,
-        /*isWeakDefCanBeHidden=*/false));
+    symbols.push_back(symtab->addFixedVMImport(
+        name, this, sym.n_value, sym.n_desc & N_WEAK_DEF,
+        sym.n_desc & REFERENCED_DYNAMICALLY, sym.n_desc & N_NO_DEAD_STRIP));
   }
 
   llvm::sort(reservations,

@@ -104,7 +104,8 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
                                  uint64_t size, bool isWeakDef,
                                  bool isPrivateExtern,
                                  bool isReferencedDynamically, bool noDeadStrip,
-                                 bool isWeakDefCanBeHidden, bool isCold) {
+                                 bool isWeakDefCanBeHidden, bool isCold,
+                                 bool isFixedVMImport) {
   bool overridesWeakDef = false;
   auto [s, wasInserted] = insert(name, file);
 
@@ -112,7 +113,16 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
 
   if (!wasInserted) {
     if (auto *defined = dyn_cast<Defined>(s)) {
-      if (isWeakDef) {
+      bool replacingFixedVMImport =
+          defined->isFixedVMImport() && !isFixedVMImport;
+      if (replacingFixedVMImport) {
+        fixedVMReferences.erase(s);
+        fixedVMLazySymbols.erase(s);
+      } else if (isFixedVMImport && !defined->isFixedVMImport()) {
+        return defined;
+      }
+
+      if (isWeakDef && !replacingFixedVMImport) {
         // See further comment in createDefined() in InputFiles.cpp
         if (defined->isWeakDef()) {
           defined->privateExtern &= isPrivateExtern;
@@ -137,7 +147,7 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
         return defined;
       }
 
-      if (defined->isWeakDef()) {
+      if (!replacingFixedVMImport && !isWeakDef && defined->isWeakDef()) {
         if (auto concatIsec =
                 dyn_cast_or_null<ConcatInputSection>(defined->isec())) {
           concatIsec->wasCoalesced = true;
@@ -145,7 +155,7 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
             transplantSymbolsAtOffset(concatIsec, isec, defined, defined->value,
                                       value);
         }
-      } else {
+      } else if (!replacingFixedVMImport && !isWeakDef) {
         std::string srcLoc1 = defined->getSourceLocation();
         std::string srcLoc2 = isec ? isec->getSourceLocation(value) : "";
         std::string srcFile1 = toString(defined->getFile());
@@ -154,12 +164,13 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
         dupSymDiags.push_back({make_pair(srcLoc1, srcFile1),
                                make_pair(srcLoc2, srcFile2), defined});
       }
-
     } else if (auto *dysym = dyn_cast<DylibSymbol>(s)) {
       overridesWeakDef = !isWeakDef && dysym->isWeakDef();
       dysym->unreference();
     } else if (auto *undef = dyn_cast<Undefined>(s)) {
-      if (undef->wasBitcodeSymbol) {
+      if (isFixedVMImport)
+        fixedVMReferences.insert(s);
+      if (undef->wasBitcodeSymbol && !isFixedVMImport) {
         auto objFile = dyn_cast<ObjFile>(file);
         if (!objFile) {
           // The file must be a native object file, as opposed to potentially
@@ -214,9 +225,22 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
   Defined *defined = replaceSymbol<Defined>(
       s, name, file, isec, value, size, isWeakDef, /*isExternal=*/true,
       isPrivateExtern, /*includeInSymtab=*/true, isReferencedDynamically,
-      noDeadStrip, overridesWeakDef, isWeakDefCanBeHidden, interposable,
-      isCold);
+      noDeadStrip, overridesWeakDef, isWeakDefCanBeHidden, interposable, isCold,
+      isFixedVMImport);
   return defined;
+}
+
+Symbol *SymbolTable::addFixedVMImport(StringRef name, InputFile *file,
+                                      uint64_t value, bool isWeakDef,
+                                      bool isReferencedDynamically,
+                                      bool noDeadStrip) {
+  if (Symbol *s = find(name);
+      isa_and_nonnull<LazyArchive>(s) || isa_and_nonnull<LazyObject>(s))
+    return s;
+  return addDefined(name, file, /*isec=*/nullptr, value, /*size=*/0, isWeakDef,
+                    /*isPrivateExtern=*/false, isReferencedDynamically,
+                    noDeadStrip, /*isWeakDefCanBeHidden=*/false,
+                    /*isCold=*/false, /*isFixedVMImport=*/true);
 }
 
 Defined *SymbolTable::aliasDefined(Defined *src, StringRef target,
@@ -245,6 +269,19 @@ Symbol *SymbolTable::addUndefined(StringRef name, InputFile *file,
     dynsym->reference(refState);
   else if (auto *undefined = dyn_cast<Undefined>(s))
     undefined->refState = std::max(undefined->refState, refState);
+  else if (auto *defined = dyn_cast<Defined>(s)) {
+    if (defined->isFixedVMImport()) {
+      fixedVMReferences.insert(s);
+      auto it = fixedVMLazySymbols.find(s);
+      if (it != fixedVMLazySymbols.end()) {
+        if (auto *lazy = dyn_cast<LazyArchive>(it->second))
+          lazy->fetchArchiveMember();
+        else if (auto *lazy = dyn_cast<LazyObject>(it->second))
+          extract(*lazy->getFile(), lazy->getName());
+        fixedVMLazySymbols.erase(s);
+      }
+    }
+  }
   return s;
 }
 
@@ -315,6 +352,13 @@ Symbol *SymbolTable::addLazyArchive(StringRef name, ArchiveFile *file,
       else
         replaceSymbol<LazyArchive>(s, file, sym);
     }
+  } else if (auto *defined = dyn_cast<Defined>(s)) {
+    if (defined->isFixedVMImport()) {
+      if (fixedVMReferences.contains(s))
+        file->fetch(sym);
+      else if (!fixedVMLazySymbols.count(s))
+        fixedVMLazySymbols[s] = make<LazyArchive>(file, sym);
+    }
   }
   return s;
 }
@@ -332,6 +376,13 @@ Symbol *SymbolTable::addLazyObject(StringRef name, InputFile &file) {
         extract(file, name);
       else
         replaceSymbol<LazyObject>(s, file, name);
+    }
+  } else if (auto *defined = dyn_cast<Defined>(s)) {
+    if (defined->isFixedVMImport()) {
+      if (fixedVMReferences.contains(s))
+        extract(file, name);
+      else if (!fixedVMLazySymbols.count(s))
+        fixedVMLazySymbols[s] = make<LazyObject>(file, name);
     }
   }
   return s;
