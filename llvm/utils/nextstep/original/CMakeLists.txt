@@ -5,8 +5,8 @@ cmake_minimum_required(VERSION 3.20)
 set(NEXT_TOOLCHAIN /mnt/build/llvm/metachicken-llvm CACHE PATH "LLVM toolchain")
 set(NEXT_LINKER "${NEXT_TOOLCHAIN}/bin/ld64.lld" CACHE FILEPATH
   "ld64.lld executable (defaults to NEXT_TOOLCHAIN)")
-set(NEXT_LIBC_ANSI_SYSTEM_LIBRARY "" CACHE FILEPATH
-  "Full NeXTSTEP MH_FVMLIB input for the libc/ansi guest fixture")
+set(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
+  CACHE FILEPATH "NeXTSTEP SDK libsys_s.a import archive for libc/ansi guest fixture")
 if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
   message(FATAL_ERROR "Use -G Ninja")
 endif()
@@ -44,21 +44,23 @@ foreach(input NEXT_SOURCE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN NEXT_SHARED_SOURCE)
   endif()
 endforeach()
 
-if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY)
-  if(NOT EXISTS "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY}" OR
-     IS_DIRECTORY "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY}")
-    message(FATAL_ERROR
-      "NEXT_LIBC_ANSI_SYSTEM_LIBRARY must name the full original MH_FVMLIB")
-  endif()
-  file(REAL_PATH "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY}"
-    NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
-  cmake_path(IS_PREFIX next_output "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}"
-    NORMALIZE output_contains_ansi_system_library)
-  cmake_path(IS_PREFIX NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL "${next_output}"
-    NORMALIZE ansi_system_library_contains_output)
-  if(output_contains_ansi_system_library OR ansi_system_library_contains_output)
-    message(FATAL_ERROR
-      "Build directory must not overlap NEXT_LIBC_ANSI_SYSTEM_LIBRARY")
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE)
+  if(NOT EXISTS "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE}" OR
+     IS_DIRECTORY "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE}")
+    message(STATUS
+      "SDK libsys_s.a is unavailable; the ANSI archive remains buildable, but its guest fixture target is disabled")
+    set(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE "")
+  else()
+    file(REAL_PATH "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE}"
+      NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
+    cmake_path(IS_PREFIX next_output "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}"
+      NORMALIZE output_contains_ansi_system_archive)
+    cmake_path(IS_PREFIX NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL "${next_output}"
+      NORMALIZE ansi_system_archive_contains_output)
+    if(output_contains_ansi_system_archive OR ansi_system_archive_contains_output)
+      message(FATAL_ERROR
+        "Build directory must not overlap NEXT_LIBC_ANSI_SYSTEM_ARCHIVE")
+    endif()
   endif()
 endif()
 
@@ -91,29 +93,77 @@ execute_process(COMMAND "${NEXT_RUNTIME_CLANG}" --target=m68k-next-nextstep
 if(NOT EXISTS "${NEXT_BUILTINS_ARCHIVE}")
   message(FATAL_ERROR "Build the toolchain's NeXTSTEP compiler-rt archive first")
 endif()
-if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}")
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}")
+  set(NEXT_AR "${NEXT_TOOLCHAIN}/bin/llvm-ar")
+  if(NOT EXISTS "${NEXT_AR}")
+    message(FATAL_ERROR "Missing llvm-ar from NEXT_TOOLCHAIN")
+  endif()
+  execute_process(COMMAND "${NEXT_AR}" t "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}"
+    OUTPUT_VARIABLE NEXT_LIBC_ANSI_SYSTEM_MEMBERS
+    ERROR_VARIABLE NEXT_LIBC_ANSI_SYSTEM_ERROR
+    RESULT_VARIABLE NEXT_LIBC_ANSI_SYSTEM_STATUS)
   set(NEXT_OBJDUMP "${NEXT_TOOLCHAIN}/bin/llvm-objdump")
   if(NOT EXISTS "${NEXT_OBJDUMP}")
     message(FATAL_ERROR "Missing llvm-objdump from NEXT_TOOLCHAIN")
   endif()
   execute_process(COMMAND "${NEXT_OBJDUMP}" --macho --private-headers
-      "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}"
+      "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}"
     OUTPUT_VARIABLE NEXT_LIBC_ANSI_SYSTEM_HEADERS
-    ERROR_VARIABLE NEXT_LIBC_ANSI_SYSTEM_ERROR
-    RESULT_VARIABLE NEXT_LIBC_ANSI_SYSTEM_STATUS)
-  if(NOT NEXT_LIBC_ANSI_SYSTEM_STATUS EQUAL 0 OR
-     NOT NEXT_LIBC_ANSI_SYSTEM_HEADERS MATCHES
-       "MH_MAGIC[ \t]+6[ \t]+[0-9]+[ \t]+0x[0-9A-Fa-f]+[ \t]+FVMLIB" OR
-     NOT NEXT_LIBC_ANSI_SYSTEM_HEADERS MATCHES "cmd LC_IDFVMLIB" OR
-     NOT NEXT_LIBC_ANSI_SYSTEM_HEADERS MATCHES "vmaddr 0x05000000")
-    message(FATAL_ERROR
-      "NEXT_LIBC_ANSI_SYSTEM_LIBRARY must be the full M68k NeXT MH_FVMLIB at 0x05000000: ${NEXT_LIBC_ANSI_SYSTEM_ERROR}")
+    ERROR_VARIABLE NEXT_LIBC_ANSI_OBJDUMP_ERROR
+    RESULT_VARIABLE NEXT_LIBC_ANSI_OBJDUMP_STATUS)
+  string(REPLACE "\r" "" NEXT_LIBC_ANSI_SYSTEM_MEMBERS
+    "${NEXT_LIBC_ANSI_SYSTEM_MEMBERS}")
+  if(NOT NEXT_LIBC_ANSI_SYSTEM_STATUS EQUAL 0)
+    set(NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR
+      "llvm-ar could not read ${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}: ${NEXT_LIBC_ANSI_SYSTEM_ERROR}")
+  elseif(NOT NEXT_LIBC_ANSI_SYSTEM_MEMBERS MATCHES
+      "(^|\n)__[.]FVMLIB(\n|$)")
+    set(NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR
+      "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL} has no exact __.FVMLIB member")
+  elseif(NOT NEXT_LIBC_ANSI_OBJDUMP_STATUS EQUAL 0)
+    set(NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR
+      "llvm-objdump could not read __.FVMLIB: ${NEXT_LIBC_ANSI_OBJDUMP_ERROR}")
   endif()
-  file(SHA256 "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}"
-    NEXT_LIBC_ANSI_SYSTEM_LIBRARY_SHA256)
-  message(STATUS "Using NeXT ANSI runtime ${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL} (${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_SHA256})")
+  if(NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR)
+    message(STATUS
+      "Disabling the ANSI guest fixture: ${NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR}; the 42-unit archive target remains buildable")
+    set(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL "")
+  else()
+    set(NEXT_LIBC_ANSI_FVMLIB_MARKER
+      "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}(__.FVMLIB):\n")
+    string(FIND "${NEXT_LIBC_ANSI_SYSTEM_HEADERS}"
+      "${NEXT_LIBC_ANSI_FVMLIB_MARKER}" NEXT_LIBC_ANSI_FVMLIB_OFFSET)
+    if(NEXT_LIBC_ANSI_FVMLIB_OFFSET EQUAL -1)
+      set(NEXT_LIBC_ANSI_FVMLIB_HEADER "")
+    else()
+      string(SUBSTRING "${NEXT_LIBC_ANSI_SYSTEM_HEADERS}"
+        ${NEXT_LIBC_ANSI_FVMLIB_OFFSET} -1 NEXT_LIBC_ANSI_FVMLIB_REMAINDER)
+      set(NEXT_LIBC_ANSI_FVMLIB_NEXT_MEMBER
+        "\n${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}(")
+      string(FIND "${NEXT_LIBC_ANSI_FVMLIB_REMAINDER}"
+        "${NEXT_LIBC_ANSI_FVMLIB_NEXT_MEMBER}" NEXT_LIBC_ANSI_FVMLIB_END)
+      if(NEXT_LIBC_ANSI_FVMLIB_END EQUAL -1)
+        set(NEXT_LIBC_ANSI_FVMLIB_HEADER "${NEXT_LIBC_ANSI_FVMLIB_REMAINDER}")
+      else()
+        string(SUBSTRING "${NEXT_LIBC_ANSI_FVMLIB_REMAINDER}" 0
+          ${NEXT_LIBC_ANSI_FVMLIB_END} NEXT_LIBC_ANSI_FVMLIB_HEADER)
+      endif()
+    endif()
+    if(NOT NEXT_LIBC_ANSI_FVMLIB_HEADER MATCHES
+         "MH_MAGIC[ \t]+6[ \t]+[0-9]+[ \t]+0x[0-9A-Fa-f]+[ \t]+OBJECT" OR
+       NOT NEXT_LIBC_ANSI_FVMLIB_HEADER MATCHES "cmd LC_LOADFVMLIB" OR
+       NOT NEXT_LIBC_ANSI_FVMLIB_HEADER MATCHES "vmaddr 0x05000000")
+      message(STATUS
+        "Disabling the ANSI guest fixture: SDK libsys_s.a __.FVMLIB is not M68k LC_LOADFVMLIB metadata at 0x05000000 (${NEXT_LIBC_ANSI_OBJDUMP_ERROR}); the 42-unit archive target remains buildable")
+      set(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL "")
+    else()
+      file(SHA256 "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}"
+        NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_SHA256)
+      message(STATUS "Using NeXT ANSI SDK import archive ${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL} (${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_SHA256})")
+    endif()
+  endif()
 endif()
 find_program(NEXT_RUBY ruby REQUIRED)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -214,9 +264,9 @@ include(LibraryTargets.cmake)
 include(LibcTargets.cmake)
 
 set(NEXT_RECORD_INPUT_ARGS)
-if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
   list(APPEND NEXT_RECORD_INPUT_ARGS
-    --system-library "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}")
+    --system-archive "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}")
 endif()
 list(APPEND NEXT_RECORD_INPUT_ARGS --clang "${NEXT_CLANG}"
   --linker "${NEXT_LINKER}" --builtins "${NEXT_BUILTINS_ARCHIVE}")

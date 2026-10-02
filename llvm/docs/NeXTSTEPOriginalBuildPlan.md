@@ -23,9 +23,15 @@ Only the IA16 agent uses the existing candidate compiler build.
   independent output/status checks in the existing pinned NeXTSTEP guest.
 - Attempt complete libdb and libm source lists and the original Objective-C runtime.
   Separate archive or object compilation from linking and execution acceptance.
-- Attempt the libc ANSI source group immediately; expand the historical libc
-  subdirectory lists as independent component targets, recording assembly and
-  generated-header blockers rather than importing host headers.
+- Build the libc ANSI source group as an independent component before expanding
+  other historical libc subdirectories. The original `libc-34.1/libc/ansi`
+  archive keeps its exact 42 Makefile C units; a fingerprinted output-only
+  adapter handles two obsolete private-header includes without changing the
+  archived source, SDK, or Makefiles. The pinned guest fixture links the SDK
+  `libsys_s.a` import archive and canonical compiler-rt, verifies five original
+  public functions through the link map, and passes 32 checks at both O0 and O1
+  with status 0. This accepts the bounded ANSI component only; continue treating
+  the rest of libc as separate component targets and record their own blockers.
 - Record source, SDK, toolchain, executable and build-layer hashes. Verify archived
   source and SDK hashes remain unchanged. Add maintained format gates for
   executables. Keep existing Ruby/Ninja helpers operational.

@@ -76,10 +76,10 @@ next_libc_component(ansi ansi libc/ansi
 
 # Keep the smoke caller as an explicit consumer of the original ANSI archive.
 # Function-pointer references prevent builtin/runtime substitution, and the
-# link-map checker proves which archive supplied each tested function. The full
-# fixed-VM library is a separate explicit input: the SDK libsys_s.a is only an
-# import archive and duplicates the original definitions in this component.
-if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
+# link-map checker proves which archive supplied each tested function. Use the
+# SDK import archive explicitly with -nodefaultlibs so the normal crt0 remains
+# while compiler-rt and the original runtime imports are controlled inputs.
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
   add_executable(next_libc_ansi_smoke EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_LIST_DIR}/libc-ansi-smoke.c")
   target_include_directories(next_libc_ansi_smoke PRIVATE
@@ -88,12 +88,12 @@ if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
     "-Wl,-map,${CMAKE_BINARY_DIR}/next_libc_ansi_smoke.map")
   target_link_libraries(next_libc_ansi_smoke PRIVATE
     next_libc_ansi next_original_policy
-    "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
   set(NEXT_LIBC_ANSI_LINK_MAP "${CMAKE_BINARY_DIR}/next_libc_ansi_smoke.map")
   set_property(TARGET next_libc_ansi_smoke APPEND PROPERTY LINK_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
     "${CMAKE_CURRENT_LIST_DIR}/check-libc-ansi-link.rb"
-    "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
   add_custom_command(TARGET next_libc_ansi_smoke POST_BUILD
     COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
       --allow-fvmlib "$<TARGET_FILE:next_libc_ansi_smoke>"
@@ -109,10 +109,10 @@ if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
     DEPENDS next_libc_ansi next_libc_ansi_smoke)
 else()
   message(STATUS
-    "The libc/ansi guest target needs -DNEXT_LIBC_ANSI_SYSTEM_LIBRARY=/path/to/full/libsys_s.B.shlib")
+    "The libc/ansi guest target needs -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/path/to/sdk/usr/lib/libsys_s.a")
   add_custom_target(nextstep-original-libc-ansi
     COMMAND "${NEXT_RUBY}" -e
-      "abort('Configure with -DNEXT_LIBC_ANSI_SYSTEM_LIBRARY=/path/to/full/libsys_s.B.shlib')"
+      "abort('Configure with -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/path/to/sdk/usr/lib/libsys_s.a')"
     VERBATIM)
 endif()
 
