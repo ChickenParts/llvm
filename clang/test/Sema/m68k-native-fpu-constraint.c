@@ -1,7 +1,7 @@
-// RUN: not %clang -target m68k-next-nextstep -mcpu=M68040 -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=SOFT
-// RUN: %clang -target m68k-next-nextstep -mcpu=M68040 -Xclang -target-feature -Xclang +native-fpu -fsyntax-only %s
-// RUN: not %clang -target m68k-next-nextstep -mcpu=M68000 -Xclang -target-feature -Xclang +native-fpu -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=NOFPU
-// RUN: not %clang -target m68k-next-nextstep -mcpu=M68040 -msoft-float -Xclang -target-feature -Xclang +native-fpu -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=SOFTFLAG
+// RUN: not %clang_cc1 -triple m68k-next-nextstep -target-cpu M68040 -target-feature +isa-68882 -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=SOFT
+// RUN: %clang_cc1 -triple m68k-next-nextstep -target-cpu M68040 -target-feature +isa-68882 -target-feature +native-fpu -fsyntax-only %s
+// RUN: not %clang_cc1 -triple m68k-next-nextstep -target-cpu M68000 -target-feature +native-fpu -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=NOFPU
+// RUN: not %clang_cc1 -triple m68k-next-nextstep -target-cpu M68040 -target-feature +isa-68882 -target-feature -isa-68881 -target-feature -isa-68882 -target-feature +native-fpu -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=SOFTFLAG
 
 void native_fpu_constraint(double x) {
   double result;
