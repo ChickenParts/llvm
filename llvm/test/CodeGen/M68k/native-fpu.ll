@@ -141,20 +141,20 @@ define double @ordinary_add_stays_softfloat(double %x, double %y) {
 ; Typed double spills use FMOVE.D while physical callee saves use FMOVE.X.
 ; The six physical save slots occupy distinct 12-byte ranges.
 ; CHECK-LABEL: fp_spill_pressure:
-; CHECK: fmove.x %fp2, (92,%sp)
-; CHECK-NEXT: fmove.x %fp3, (80,%sp)
-; CHECK-NEXT: fmove.x %fp4, (68,%sp)
-; CHECK-NEXT: fmove.x %fp5, (56,%sp)
-; CHECK-NEXT: fmove.x %fp6, (44,%sp)
-; CHECK-NEXT: fmove.x %fp7, (32,%sp)
+; CHECK: fmove.x %fp2, ([[#BASE:]],%sp)
+; CHECK-NEXT: fmove.x %fp3, ([[#BASE-12]],%sp)
+; CHECK-NEXT: fmove.x %fp4, ([[#BASE-24]],%sp)
+; CHECK-NEXT: fmove.x %fp5, ([[#BASE-36]],%sp)
+; CHECK-NEXT: fmove.x %fp6, ([[#BASE-48]],%sp)
+; CHECK-NEXT: fmove.x %fp7, ([[#BASE-60]],%sp)
 ; CHECK: fmove.d %fp{{[0-7]}}, ({{.*}})
 ; CHECK: fmove.d ({{.*}}), %fp{{[0-7]}}
-; CHECK: fmove.x (92,%sp), %fp2
-; CHECK-NEXT: fmove.x (80,%sp), %fp3
-; CHECK-NEXT: fmove.x (68,%sp), %fp4
-; CHECK-NEXT: fmove.x (56,%sp), %fp5
-; CHECK-NEXT: fmove.x (44,%sp), %fp6
-; CHECK-NEXT: fmove.x (32,%sp), %fp7
+; CHECK: fmove.x ([[#BASE]],%sp), %fp2
+; CHECK-NEXT: fmove.x ([[#BASE-12]],%sp), %fp3
+; CHECK-NEXT: fmove.x ([[#BASE-24]],%sp), %fp4
+; CHECK-NEXT: fmove.x ([[#BASE-36]],%sp), %fp5
+; CHECK-NEXT: fmove.x ([[#BASE-48]],%sp), %fp6
+; CHECK-NEXT: fmove.x ([[#BASE-60]],%sp), %fp7
 
 ; The native-FPU feature is limited to inline asm transfers in this slice.
 ; CHECK-LABEL: ordinary_add_stays_softfloat:
