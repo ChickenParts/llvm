@@ -3,6 +3,10 @@ cmake_minimum_required(VERSION 3.20)
 
 # This is a separate cross project, not part of the LLVM host build.
 set(NEXT_TOOLCHAIN /mnt/build/llvm/metachicken-llvm CACHE PATH "LLVM toolchain")
+set(NEXT_LINKER "${NEXT_TOOLCHAIN}/bin/ld64.lld" CACHE FILEPATH
+  "ld64.lld executable (defaults to NEXT_TOOLCHAIN)")
+set(NEXT_LIBC_ANSI_SYSTEM_LIBRARY "" CACHE FILEPATH
+  "Full NeXTSTEP MH_FVMLIB input for the libc/ansi guest fixture")
 if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
   message(FATAL_ERROR "Use -G Ninja")
 endif()
@@ -12,15 +16,20 @@ foreach(input NEXT_SOURCE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
   endif()
   file(REAL_PATH "${${input}}" ${input})
 endforeach()
-set(NEXT_LINKER "${NEXT_TOOLCHAIN}/bin/ld64.lld")
 if(NOT EXISTS "${NEXT_LINKER}" OR IS_DIRECTORY "${NEXT_LINKER}")
-  message(FATAL_ERROR "Missing ld64.lld from NEXT_TOOLCHAIN: ${NEXT_LINKER}")
+  message(FATAL_ERROR "NEXT_LINKER must name an existing ld64.lld: ${NEXT_LINKER}")
 endif()
+file(REAL_PATH "${NEXT_LINKER}" NEXT_LINKER_REAL)
 file(REAL_PATH "${CMAKE_BINARY_DIR}" next_output)
 file(REAL_PATH /mnt/build/llvm next_allowed)
 cmake_path(IS_PREFIX next_allowed "${next_output}" NORMALIZE next_allowed_output)
 if(NOT next_allowed_output OR next_output STREQUAL next_allowed)
   message(FATAL_ERROR "Use a dedicated build directory below /mnt/build/llvm")
+endif()
+cmake_path(IS_PREFIX next_output "${NEXT_LINKER_REAL}" NORMALIZE output_contains_linker)
+cmake_path(IS_PREFIX NEXT_LINKER_REAL "${next_output}" NORMALIZE linker_contains_output)
+if(output_contains_linker OR linker_contains_output)
+  message(FATAL_ERROR "Build directory must not overlap NEXT_LINKER")
 endif()
 set(NEXT_SHARED_SOURCE /mnt/build/llvm/metachicken-source)
 foreach(input NEXT_SOURCE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN NEXT_SHARED_SOURCE)
@@ -34,6 +43,24 @@ foreach(input NEXT_SOURCE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN NEXT_SHARED_SOURCE)
     message(FATAL_ERROR "Build directory overlaps read-only ${input}")
   endif()
 endforeach()
+
+if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY)
+  if(NOT EXISTS "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY}" OR
+     IS_DIRECTORY "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY}")
+    message(FATAL_ERROR
+      "NEXT_LIBC_ANSI_SYSTEM_LIBRARY must name the full original MH_FVMLIB")
+  endif()
+  file(REAL_PATH "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY}"
+    NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
+  cmake_path(IS_PREFIX next_output "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}"
+    NORMALIZE output_contains_ansi_system_library)
+  cmake_path(IS_PREFIX NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL "${next_output}"
+    NORMALIZE ansi_system_library_contains_output)
+  if(output_contains_ansi_system_library OR ansi_system_library_contains_output)
+    message(FATAL_ERROR
+      "Build directory must not overlap NEXT_LIBC_ANSI_SYSTEM_LIBRARY")
+  endif()
+endif()
 
 project(NeXTSTEPOriginalSources LANGUAGES C OBJC ASM)
 if(NOT CMAKE_C_COMPILER_TARGET STREQUAL "m68k-next-nextstep")
@@ -55,6 +82,38 @@ if(NOT NEXT_CLANG_REAL STREQUAL NEXT_RUNTIME_CLANG)
     message(FATAL_ERROR "Could not query runtime Clang resource directory from ${NEXT_RUNTIME_CLANG}")
   endif()
   set(NEXT_RUNTIME_RESOURCE_DIR_FLAG "-resource-dir=${NEXT_RUNTIME_RESOURCE_DIR}")
+endif()
+
+execute_process(COMMAND "${NEXT_RUNTIME_CLANG}" --target=m68k-next-nextstep
+  --rtlib=compiler-rt -print-libgcc-file-name
+  OUTPUT_VARIABLE NEXT_BUILTINS_ARCHIVE OUTPUT_STRIP_TRAILING_WHITESPACE
+  COMMAND_ERROR_IS_FATAL ANY)
+if(NOT EXISTS "${NEXT_BUILTINS_ARCHIVE}")
+  message(FATAL_ERROR "Build the toolchain's NeXTSTEP compiler-rt archive first")
+endif()
+if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}")
+  set(NEXT_OBJDUMP "${NEXT_TOOLCHAIN}/bin/llvm-objdump")
+  if(NOT EXISTS "${NEXT_OBJDUMP}")
+    message(FATAL_ERROR "Missing llvm-objdump from NEXT_TOOLCHAIN")
+  endif()
+  execute_process(COMMAND "${NEXT_OBJDUMP}" --macho --private-headers
+      "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}"
+    OUTPUT_VARIABLE NEXT_LIBC_ANSI_SYSTEM_HEADERS
+    ERROR_VARIABLE NEXT_LIBC_ANSI_SYSTEM_ERROR
+    RESULT_VARIABLE NEXT_LIBC_ANSI_SYSTEM_STATUS)
+  if(NOT NEXT_LIBC_ANSI_SYSTEM_STATUS EQUAL 0 OR
+     NOT NEXT_LIBC_ANSI_SYSTEM_HEADERS MATCHES
+       "MH_MAGIC[ \t]+6[ \t]+[0-9]+[ \t]+0x[0-9A-Fa-f]+[ \t]+FVMLIB" OR
+     NOT NEXT_LIBC_ANSI_SYSTEM_HEADERS MATCHES "cmd LC_IDFVMLIB" OR
+     NOT NEXT_LIBC_ANSI_SYSTEM_HEADERS MATCHES "vmaddr 0x05000000")
+    message(FATAL_ERROR
+      "NEXT_LIBC_ANSI_SYSTEM_LIBRARY must be the full M68k NeXT MH_FVMLIB at 0x05000000: ${NEXT_LIBC_ANSI_SYSTEM_ERROR}")
+  endif()
+  file(SHA256 "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}"
+    NEXT_LIBC_ANSI_SYSTEM_LIBRARY_SHA256)
+  message(STATUS "Using NeXT ANSI runtime ${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL} (${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_SHA256})")
 endif()
 find_program(NEXT_RUBY ruby REQUIRED)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -154,6 +213,14 @@ add_custom_target(nextstep-original-utilities
 include(LibraryTargets.cmake)
 include(LibcTargets.cmake)
 
+set(NEXT_RECORD_INPUT_ARGS)
+if(NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL)
+  list(APPEND NEXT_RECORD_INPUT_ARGS
+    --system-library "${NEXT_LIBC_ANSI_SYSTEM_LIBRARY_REAL}")
+endif()
+list(APPEND NEXT_RECORD_INPUT_ARGS --clang "${NEXT_CLANG}"
+  --linker "${NEXT_LINKER}" --builtins "${NEXT_BUILTINS_ARCHIVE}")
+
 # The shared compiler is updated in place. Track its executable explicitly:
 # unchanged command paths must not leave objects built by an older compiler.
 # Track the maintained libdb overlay inputs so patch/fixture/helper edits
@@ -170,13 +237,6 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/libdb-smoke.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/prepare-libdb.rb"
   ${NEXT_LIBDB_CONFIGURE_INPUTS})
-execute_process(COMMAND "${NEXT_RUNTIME_CLANG}" --target=m68k-next-nextstep
-  --rtlib=compiler-rt -print-libgcc-file-name
-  OUTPUT_VARIABLE NEXT_BUILTINS_ARCHIVE OUTPUT_STRIP_TRAILING_WHITESPACE
-  COMMAND_ERROR_IS_FATAL ANY)
-if(NOT EXISTS "${NEXT_BUILTINS_ARCHIVE}")
-  message(FATAL_ERROR "Build the toolchain's NeXTSTEP compiler-rt archive first")
-endif()
 get_property(next_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(target IN LISTS next_targets)
   get_target_property(next_sources ${target} SOURCES)
@@ -196,5 +256,6 @@ add_custom_target(nextstep-original-receipt
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/record-inputs.rb"
     --source-root "${NEXT_SOURCE_ROOT}" --sysroot "${NEXT_SYSROOT}"
     --work-dir "${CMAKE_BINARY_DIR}" --toolchain "${NEXT_TOOLCHAIN}"
+    ${NEXT_RECORD_INPUT_ARGS}
   DEPENDS nextstep-original-utilities
   VERBATIM)
