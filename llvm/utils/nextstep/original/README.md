@@ -241,6 +241,12 @@ tests `fabs(-1.5)`, and tests `rint(±2.5)` under nearest-even, toward-zero,
 downward, and upward rounding modes, including negative zero under
 nearest-even.
 
+On 2026-10-02, both the `-O0` and `-O1` mixed-profile binaries passed in the
+NeXTSTEP 3.1 guest, each reporting `LLVM-NEXTSTEP-LIBM-SMOKE-PASS checks=87`
+and exiting with status 0. The build compiles all 30 original source units;
+each final image defines the 26 required global math functions, and its link
+map records 18 pulled members from `libnext-original-m.a`.
+
 NeXTSTEP 3.1 guest execution under QEMU's M68040 model exercises QEMU's direct
 helpers for several M68040-unimplemented FPU instructions. It does not exercise
 the real 68040 F-line exception and FPSP trap-handler path. A real machine needs
