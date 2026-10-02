@@ -267,8 +267,7 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   Args.AddAllArgs(CmdArgs, options::OPT_L);
   Args.addAllArgs(CmdArgs, {options::OPT_d_Flag, options::OPT_s, options::OPT_t,
-                            options::OPT_u_Group, options::OPT_Wl_COMMA,
-                            options::OPT_Xlinker});
+                            options::OPT_u_Group});
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
 
   if (LinkRuntimeLibraries)
