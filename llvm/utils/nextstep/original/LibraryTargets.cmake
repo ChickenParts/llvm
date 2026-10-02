@@ -90,7 +90,35 @@ if(NOT TARGET nextstep-original-libdb)
 endif()
 
 if(NOT TARGET next_libm)
-  add_library(next_libm STATIC EXCLUDE_FROM_ALL
+  # Compile the original SDK math headers into a build-only compatibility
+  # overlay. The archived 1992 compiler treated __const__ on a function
+  # declaration as a declaration attribute; current compilers interpret it as
+  # a qualified scalar return type and reject several original definitions.
+  set(NEXT_LIBM_SDK_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libm-sdk-adapter")
+  set(NEXT_LIBM_SDK_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libm-sdk.rb")
+  execute_process(
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBM_SDK_ADAPTER_HELPER}"
+      --sysroot "${NEXT_SYSROOT}"
+      --work-dir "${CMAKE_BINARY_DIR}"
+      --output-dir "${NEXT_LIBM_SDK_ADAPTER_DIR}"
+    COMMAND_ERROR_IS_FATAL ANY)
+
+  add_library(next_libm_policy INTERFACE)
+  target_link_libraries(next_libm_policy INTERFACE
+    next_original_common_policy next_original_legacy_diagnostics_policy)
+  if(NEXT_LIBM_NATIVE_FPU)
+    target_compile_options(next_libm_policy INTERFACE
+      "SHELL:-Xclang -target-feature -Xclang +native-fpu")
+    if(NEXT_LIBM_FPU_EMULATION)
+      target_compile_options(next_libm_policy INTERFACE
+        "SHELL:-Xclang -target-feature -Xclang +fpu-emulation")
+    endif()
+  else()
+    target_link_libraries(next_libm_policy INTERFACE
+      next_original_soft_float_policy)
+  endif()
+
+  set(NEXT_LIBM_SOURCE_FILES
     "${NEXT_SOURCE_ROOT}/libm-11/acosh.c"
     "${NEXT_SOURCE_ROOT}/libm-11/asincos.c"
     "${NEXT_SOURCE_ROOT}/libm-11/asinh.c"
@@ -122,9 +150,55 @@ if(NOT TARGET next_libm)
     "${NEXT_SOURCE_ROOT}/libm-11/IEEE/fmod.c"
     "${NEXT_SOURCE_ROOT}/libm-11/IEEE/sqrt.c"
   )
+  add_library(next_libm STATIC EXCLUDE_FROM_ALL ${NEXT_LIBM_SOURCE_FILES})
   set_target_properties(next_libm PROPERTIES OUTPUT_NAME "next-original-m")
   target_compile_definitions(next_libm PRIVATE IEEE NeXT_MOD INLINE_MATH)
-  target_link_libraries(next_libm PRIVATE next_original_policy)
+  target_include_directories(next_libm BEFORE PRIVATE
+    "${NEXT_LIBM_SDK_ADAPTER_DIR}")
+  target_link_libraries(next_libm PRIVATE next_libm_policy)
+
+  set(NEXT_LIBM_SDK_HEADER_INPUTS
+    "${NEXT_SYSROOT}/usr/include/ansi/math.h"
+    "${NEXT_SYSROOT}/usr/include/ansi/m68k/math.h")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_C_COMPILER}"
+    "${NEXT_LIBM_SDK_ADAPTER_HELPER}"
+    "${CMAKE_CURRENT_LIST_DIR}/libm-smoke.c"
+    "${CMAKE_CURRENT_LIST_DIR}/libm-inline-smoke.c"
+    ${NEXT_LIBM_SDK_HEADER_INPUTS}
+    ${NEXT_LIBM_SOURCE_FILES})
+
+  if(NOT TARGET next_libm_smoke)
+    add_library(next_libm_inline_fixture OBJECT EXCLUDE_FROM_ALL
+      "${CMAKE_CURRENT_LIST_DIR}/libm-inline-smoke.c")
+    target_include_directories(next_libm_inline_fixture BEFORE PRIVATE
+      "${NEXT_LIBM_SDK_ADAPTER_DIR}")
+    target_link_libraries(next_libm_inline_fixture PRIVATE next_libm_policy)
+
+    add_executable(next_libm_smoke EXCLUDE_FROM_ALL
+      "${CMAKE_CURRENT_LIST_DIR}/libm-smoke.c")
+    target_include_directories(next_libm_smoke BEFORE PRIVATE
+      "${NEXT_LIBM_SDK_ADAPTER_DIR}")
+    target_link_libraries(next_libm_smoke PRIVATE
+      next_libm next_libm_policy next_libm_inline_fixture)
+    set(NEXT_LIBM_LINK_MAP "${CMAKE_BINARY_DIR}/next_libm_smoke.map")
+    target_link_options(next_libm_smoke PRIVATE
+      "LINKER:-map,${NEXT_LIBM_LINK_MAP}")
+    add_custom_command(TARGET next_libm_smoke POST_BUILD
+      COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+        --allow-fvmlib "$<TARGET_FILE:next_libm_smoke>"
+      COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/check-libm-link.rb"
+        --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+        --binary "$<TARGET_FILE:next_libm_smoke>"
+        --map "${NEXT_LIBM_LINK_MAP}"
+        --archive "$<TARGET_FILE:next_libm>"
+      VERBATIM)
+  endif()
+
+  if(NOT TARGET nextstep-original-libm)
+    add_custom_target(nextstep-original-libm
+      DEPENDS next_libm next_libm_smoke)
+  endif()
 endif()
 
 if(NOT TARGET next_objc_runtime)

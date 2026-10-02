@@ -145,7 +145,108 @@ Guest execution remains a separate acceptance gate for subsequent changes.
 
 The first larger pass exposes native FPU constraints, old GNU lvalue casts,
 source/header declaration conflicts, missing private Mach headers, and legacy
-assembler syntax. libm keeps its original INLINE_MATH/NeXT FPU branches, so its
-unsupported native instructions remain visible. See
+assembler syntax. libm keeps its original source units, `IEEE`, `NeXT_MOD`, and
+`INLINE_MATH` definitions. See
 [source acceptance #82](https://github.com/ChickenParts/llvm/issues/82) and
 [native FPU #83](https://github.com/ChickenParts/llvm/issues/83).
+
+### Original libm and native-FPU guest fixture
+
+`next_libm` contains the exact 30 C files listed by the original `libm-11` and
+`IEEE` makefiles, compiled with `IEEE`, `NeXT_MOD`, and `INLINE_MATH`. The
+common historical flags (M68040, GNU89, common symbols, writable strings, and
+no builtins) are separate from the soft-float profile. All existing original
+targets keep `-msoft-float`; libm uses it by default as well.
+
+Two explicit CMake options select the experimental libm profile:
+
+```sh
+-DNEXT_LIBM_NATIVE_FPU=ON -DNEXT_LIBM_FPU_EMULATION=ON
+```
+
+Both options default to `OFF`. The first removes soft-float for libm only and
+enables native FPU register constraints. The second permits original M68040
+instructions that require an FPU emulation runtime. It cannot be enabled
+without the first option. The archive continues to compile the original
+translation units with their original definitions; neither option removes
+functions or substitutes compiler/runtime builtins.
+
+For independent `-O0` and `-O1` builds using the private feature-branch
+compiler:
+
+```sh
+LLVM_SOURCE=/mnt/build/llvm/metachicken-source
+OVERLAY="$LLVM_SOURCE/llvm/utils/nextstep/original"
+SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc
+SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31
+TOOLCHAIN=/mnt/build/llvm/metachicken-llvm
+CLANG=/mnt/build/llvm/builds/ia16-builtins/bin/clang
+for level in 0 1; do
+  BUILD="/mnt/build/llvm/nextstep-bringup/libm-83/o$level"
+  cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
+    -DCMAKE_TOOLCHAIN_FILE="$OVERLAY/NeXTSTEPToolchain.cmake" \
+    -DNEXT_SOURCE_ROOT="$SOURCE_ROOT" -DNEXT_SYSROOT="$SYSROOT" \
+    -DNEXT_TOOLCHAIN="$TOOLCHAIN" -DNEXT_CLANG="$CLANG" \
+    -DNEXT_OPTIMIZATION_LEVEL="$level" \
+    -DNEXT_LEGACY_DIAGNOSTICS=ON \
+    -DNEXT_LIBM_NATIVE_FPU=ON -DNEXT_LIBM_FPU_EMULATION=ON
+  ninja -C "$BUILD" nextstep-original-libm
+done
+```
+
+`NEXT_CLANG` defaults to `NEXT_TOOLCHAIN/bin/clang`. An override changes only
+the compiler executable: `llvm-ar`, `llvm-ranlib`, `ld64.lld`, and the
+compiler-rt archive remain from `NEXT_TOOLCHAIN`. When the compiler differs,
+the configuration queries the runtime toolchain Clang resource directory and
+passes it explicitly to compile and link commands so a feature-branch Clang
+uses the selected runtime resources.
+
+Each `nextstep-original-libm` target builds `lib/libnext-original-m.a` and the
+guest executable `bin/next_libm_smoke`. The archive smoke translation unit
+calls through function pointers and does not define `INLINE_MATH`, so its calls
+remain link references to the archive. A separate object fixture defines
+`INLINE_MATH` to execute the SDK's inline `fabsx` and `fintx` wrappers in the
+same guest binary. A post-link check requires defined math symbols in the final
+Mach-O image and each required original archive member in
+`next_libm_smoke.map`; the symbol table is saved beside the executable. The
+archive's `IEEE/cabs.c` defines `hypot`; `IEEE/support.c` defines `drem`,
+`scalb`, and `logb`.
+
+The fixture checks basic and boundary results for square root, trigonometric
+and inverse-trigonometric functions, exponential and logarithmic functions,
+power, floor/ceiling, hyperbolic functions, `drem`, `scalb`, and hypot. The
+direct `logb` wrapper executes FGETEXP: signed zero is preserved, while
+infinity returns NaN and raises accrued OPERR without changing `errno`. It also
+checks signed zero, infinity, NaN, the source's `EDOM`/`ERANGE` behavior, and
+current and accrued OVFL after exp/cosh/sinh overflow, plus accrued IOP after
+sqrt of a negative value and logb of infinity. The archived `IEEE/fmod.c`
+has a historical sign-adjustment bug: it returns `+2.5` for
+`fmod(-5.5, 2.0)`; the fixture records that original-source result as a known
+limitation, not as compliant `fmod` behavior. The source maps overflow to
+`ERANGE` but does not map underflow, so finite `exp(-1000)` is checked as
+positive zero with `errno` unchanged. `asin`/`acos` NaN results are checked
+for `EDOM`. The archived `floor.c` comment says C `rint` follows the prevailing
+rounding mode, but its add/subtract implementation currently lowers through
+software arithmetic helpers that use round-to-nearest-even. The archive
+fixture therefore checks only that default mode, including its positive-zero
+result for `rint(-0)`. The separate SDK inline `fintx` wrapper preserves
+negative zero and follows FPCR. Its fixture saves and restores the full FPCR,
+tests `fabs(-1.5)`, and tests `rint(±2.5)` under nearest-even, toward-zero,
+downward, and upward rounding modes, including negative zero under
+nearest-even.
+
+NeXTSTEP 3.1 guest execution under QEMU's M68040 model exercises QEMU's direct
+helpers for several M68040-unimplemented FPU instructions. It does not exercise
+the real 68040 F-line exception and FPSP trap-handler path. A real machine needs
+the appropriate FPSP/emulation runtime for those instructions. Guest success
+must not be described as native 68040 hardware execution.
+
+The SDK adapter lives only under each build directory. It copies the original
+`usr/include/ansi/math.h` and `usr/include/ansi/m68k/math.h`, then removes only
+top-level `__const__` tokens immediately after `double` function return types
+(36 declarations and 17 inline definitions in this SDK). Original NeXT cc
+treated this token as a declaration attribute; current compilers interpret it
+as a qualified scalar return type, which conflicts with archived definitions.
+The helper fingerprints both original inputs and adapted outputs, and rejects
+unexpected adjustment counts. It leaves parameter and pointee qualifiers,
+function bodies, inline assembly, macros, and the archived sources untouched.
