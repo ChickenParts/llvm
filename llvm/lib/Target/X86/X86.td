@@ -64,6 +64,9 @@ def FeatureNOPL    : SubtargetFeature<"nopl", "HasNOPL", "true",
 def FeatureCMOV    : SubtargetFeature<"cmov","HasCMOV", "true",
                                       "Enable conditional move instructions">;
 
+def FeatureBSWAP   : SubtargetFeature<"bswap", "HasBSWAP", "true",
+                                      "Support the BSWAP instruction">;
+
 def FeatureCX8     : SubtargetFeature<"cx8", "HasCX8", "true",
                                       "Support CMPXCHG8B instructions">;
 
@@ -1903,12 +1906,19 @@ def ProcessorFeatures {
 
 class Proc<string Name, list<SubtargetFeature> Features,
            list<SubtargetFeature> TuneFeatures>
+ : ProcessorModel<Name, GenericModel,
+                  !listconcat(Features, [FeatureBSWAP]), TuneFeatures>;
+
+// The pre-486 CPU models do not support BSWAP.
+class ProcNoBSWAP<string Name, list<SubtargetFeature> Features,
+                  list<SubtargetFeature> TuneFeatures>
  : ProcessorModel<Name, GenericModel, Features, TuneFeatures>;
 
 class ProcModel<string Name, SchedMachineModel Model,
                 list<SubtargetFeature> Features,
                 list<SubtargetFeature> TuneFeatures>
- : ProcessorModel<Name, Model, Features, TuneFeatures>;
+ : ProcessorModel<Name, Model, !listconcat(Features, [FeatureBSWAP]),
+                  TuneFeatures>;
 
 // NOTE: CMPXCHG8B is here for legacy compatibility so that it is only disabled
 // if i386/i486 is specifically requested.
@@ -1930,22 +1940,22 @@ def : ProcModel<"generic", SandyBridgeModel,
 // IA-16 processor definitions (16-bit x86).
 // The +16bit-mode feature is set by ParseX86Triple(), not here.
 // 8086: strictest baseline — no x87, no 186+ instructions.
-def : Proc<"8086",             [],
+def : ProcNoBSWAP<"8086",      [],
                                [TuningSlowUAMem16]>;
 // 80186: adds PUSH imm, ENTER/LEAVE, PUSHA/POPA, BOUND, IMUL reg,imm, INS/OUTS.
-def : Proc<"80186",            [Feature186],
+def : ProcNoBSWAP<"80186",     [Feature186],
                                [TuningSlowUAMem16]>;
 // 80286: adds protected mode instructions (LGDT, LIDT, etc.).
-def : Proc<"80286",            [Feature286],
+def : ProcNoBSWAP<"80286",     [Feature286],
                                [TuningSlowUAMem16]>;
 // NEC V20: 8086 pin-compatible + 80186 instructions + bit manipulation.
-def : Proc<"v20",              [Feature186, FeatureNECV20],
+def : ProcNoBSWAP<"v20",       [Feature186, FeatureNECV20],
                                [TuningSlowUAMem16]>;
 // NEC V30: Same ISA as V20 (16-bit bus variant).
-def : Proc<"v30",              [Feature186, FeatureNECV20],
+def : ProcNoBSWAP<"v30",       [Feature186, FeatureNECV20],
                                [TuningSlowUAMem16]>;
 
-def : Proc<"i386",            [FeatureX87, Feature386],
+def : ProcNoBSWAP<"i386",      [FeatureX87, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 def : Proc<"i486",            [FeatureX87, Feature386],
                               [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;

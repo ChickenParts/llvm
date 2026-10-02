@@ -53,6 +53,9 @@ def PreferNoLegacySetCC : Predicate<"Subtarget->hasZU() && "
 def HasCF        : Predicate<"Subtarget->hasCF()">;
 def HasJMPABS    : Predicate<"Subtarget->hasJMPABS()">;
 def HasCMOV      : Predicate<"Subtarget->canUseCMOV()">;
+def HasBSWAP     : Predicate<"Subtarget->hasBSWAP()">,
+                    AssemblerPredicate<(all_of FeatureBSWAP),
+                                       "80486 or later">;
 def NoCMOV       : Predicate<"!Subtarget->canUseCMOV()">;
 def HasNOPL      : Predicate<"Subtarget->hasNOPL()">;
 def HasMMX       : Predicate<"Subtarget->hasMMX()">;

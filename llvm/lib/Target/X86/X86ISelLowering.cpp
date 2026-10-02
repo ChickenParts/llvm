@@ -544,6 +544,8 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
 
   if (!Subtarget.hasMOVBE())
     setOperationAction(ISD::BSWAP          , MVT::i16  , Expand);
+  if (!Subtarget.hasBSWAP())
+    setOperationAction(ISD::BSWAP, {MVT::i32, MVT::i64}, Expand);
 
   // X86 wants to expand cmov itself.
   for (auto VT : { MVT::f32, MVT::f64, MVT::f80, MVT::f128 }) {
