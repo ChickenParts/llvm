@@ -10,6 +10,8 @@
 // RUN: touch %t/runtime-priority/lib/m68k-next-nextstep3.1/libclang_rt.builtins.a %t/runtime-priority/lib/m68k-next-nextstep/libclang_rt.builtins.a
 // RUN: %clang --target=m68k-next-nextstep3.1 --rtlib=compiler-rt -resource-dir=%t/runtime-priority -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RT-PRIORITY
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -Wl,-e,wrapped_entry -e explicit_entry %s 2>&1 | FileCheck %s --check-prefix=ENTRY
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -Xlinker -map -Xlinker %t/nextstep-map-xlinker.map %s 2>&1 | FileCheck %s --check-prefix=MAP-X
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -Wl,-map,%t/nextstep-map-wl.map %s 2>&1 | FileCheck %s --check-prefix=MAP-WL
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -c %s 2>&1 | FileCheck %s --check-prefix=COMPILE
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -mcpu=68030 -c %s 2>&1 | FileCheck %s --check-prefix=MC68030
 // RUN: %clang -### --target=m68k-next-nextstep --sysroot=/nextstep-sdk -S %s 2>&1 | FileCheck %s --check-prefix=ASSEMBLY
@@ -73,6 +75,22 @@
 // ENTRY-SAME: "-e" "start"
 // ENTRY-SAME: "-e" "wrapped_entry"
 // ENTRY-SAME: "-e" "explicit_entry"
+
+// MAP-X: ld64.lld
+// MAP-X-NOT: -Xlinker
+// MAP-X-NOT: -Wl,
+// MAP-X-SAME: "-map" "{{.*}}nextstep-map-xlinker.map"
+// MAP-X-NOT: "-map"
+// MAP-X-NOT: -Xlinker
+// MAP-X-NOT: -Wl,
+
+// MAP-WL: ld64.lld
+// MAP-WL-NOT: -Xlinker
+// MAP-WL-NOT: -Wl,
+// MAP-WL-SAME: "-map" "{{.*}}nextstep-map-wl.map"
+// MAP-WL-NOT: "-map"
+// MAP-WL-NOT: -Xlinker
+// MAP-WL-NOT: -Wl,
 
 // ASSEMBLY: "-triple" "m68k-next-nextstep"
 // ASSEMBLY-SAME: "-S"
