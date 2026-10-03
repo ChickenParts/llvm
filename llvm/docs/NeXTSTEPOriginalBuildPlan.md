@@ -32,6 +32,26 @@ Only the IA16 agent uses the existing candidate compiler build.
   public functions through the link map, and passes 32 checks at both O0 and O1
   with status 0. This accepts the bounded ANSI component only; continue treating
   the rest of libc as separate component targets and record their own blockers.
+- Build the original `libc-34.1/libc/stdio` archive from all 38 `CFILES` in its
+  Makefile. Strict diagnostics first exposed a `void`/`volatile void` declaration
+  conflict for `exit` and unsupported cast-lvalue pointer updates in `fread` and
+  `fwrite`; fingerprinted output-only adapters align the exit declaration and
+  express those byte advances as ordinary pointer assignments. Strict mode also
+  rejects `findiop.c`'s implicit-int `f_prealloc` empty return; the selected
+  legacy-diagnostics build leaves its return warning visible. The Clang warning
+  for the header's qualified-void `exit` return remains visible as well.
+  Link a fixture with the SDK import archive and toolchain-queried compiler-rt,
+  verify seven original function definitions and ten original archive members,
+  and tie each symbol's link-map index to its unique defining archive member.
+  In particular, `fclose` must resolve to original `flsbuf.c.obj`; an SDK-only
+  definition is insufficient. The O0 guest run passes all nine checks with
+  status 0 and writes 1,025 bytes; its no-argument control fails with status 2.
+  The O1 guest run produced no file or pass marker before explicit interruption
+  (status 130), so O1 execution and overall acceptance remain pending. Both
+  optimization levels pass compile and link checks. The fixture round-trips
+  `BUFSIZ + 1` binary bytes through the original buffered stream functions.
+  This accepts only the bounded stdio component; other libc components keep
+  their own build and guest acceptance gates.
 - Record source, SDK, toolchain, executable and build-layer hashes. Verify archived
   source and SDK hashes remain unchanged. Add maintained format gates for
   executables. Keep existing Ruby/Ninja helpers operational.
