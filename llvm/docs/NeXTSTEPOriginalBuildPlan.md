@@ -23,6 +23,13 @@ Only the IA16 agent uses the existing candidate compiler build.
   independent output/status checks in the existing pinned NeXTSTEP guest.
 - Attempt complete libdb and libm source lists and the original Objective-C runtime.
   Separate archive or object compilation from linking and execution acceptance.
+  The objc-34 recipe is exactly 15 Objective-C files, `except.c`, and mandatory
+  `objc-msg.s`. Its historical `Makefile.lib` `.s.o` rule runs
+  `$(AS) -o $@ $*.s`; `Makefile.common` invokes `$(CC) -MD -E` on assembly only
+  for dependency generation. Do not add a preprocessing step to the runtime
+  assembly build. Translate only its explicitly recognized NeXT Motorola
+  syntax in an output-only adapter, and keep archive acceptance distinct from
+  guest runtime acceptance.
 - Build the libc ANSI source group as an independent component before expanding
   other historical libc subdirectories. The original `libc-34.1/libc/ansi`
   archive keeps its exact 42 Makefile C units; a fingerprinted output-only
