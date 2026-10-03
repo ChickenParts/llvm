@@ -78,9 +78,23 @@ if(NOT TARGET next_libdb_smoke)
     "${NEXT_LIBDB_STAGING_DIR}")
   target_link_libraries(next_libdb_smoke PRIVATE
     next_libdb next_original_policy)
+  set(NEXT_LIBDB_LINK_MAP "${CMAKE_BINARY_DIR}/next_libdb_smoke.map")
+  target_link_options(next_libdb_smoke PRIVATE
+    "LINKER:-map,${NEXT_LIBDB_LINK_MAP}")
+  set_property(TARGET next_libdb_smoke APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/check-libdb-link.rb"
+    "${NEXT_LIBDB_SOURCE_DIR}/Makefile")
   add_custom_command(TARGET next_libdb_smoke POST_BUILD
     COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
       --allow-fvmlib "$<TARGET_FILE:next_libdb_smoke>"
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/check-libdb-link.rb"
+      --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+      --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+      --binary "$<TARGET_FILE:next_libdb_smoke>"
+      --map "${NEXT_LIBDB_LINK_MAP}"
+      --archive "$<TARGET_FILE:next_libdb>"
+      --makefile "${NEXT_LIBDB_SOURCE_DIR}/Makefile"
+      --fixture "${CMAKE_CURRENT_LIST_DIR}/libdb-smoke.c"
     VERBATIM)
 endif()
 
