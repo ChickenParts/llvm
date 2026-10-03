@@ -35,6 +35,36 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_LIBC_ANSI_ADAPTER_DIR}/inputs.json"
   "${NEXT_LIBC_ANSI_ADAPTER_DIR}/.prepare-libc-ansi-fingerprint")
 
+set(NEXT_LIBC_STDIO_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/stdio")
+set(NEXT_LIBC_STDIO_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-stdio-compat")
+set(NEXT_LIBC_STDIO_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-stdio.rb")
+set(NEXT_LIBC_STDIO_CONFIGURE_INPUTS
+  "${NEXT_LIBC_STDIO_SOURCE_DIR}/Makefile"
+  "${NEXT_LIBC_STDIO_SOURCE_DIR}/exit.c"
+  "${NEXT_LIBC_STDIO_SOURCE_DIR}/fread.c"
+  "${NEXT_LIBC_STDIO_SOURCE_DIR}/fwrite.c"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/stdio.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/stdlib.h"
+  "${NEXT_LIBC_STDIO_ADAPTER_HELPER}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_STDIO_CONFIGURE_INPUTS})
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STDIO_ADAPTER_HELPER}"
+    --source-dir "${NEXT_LIBC_STDIO_SOURCE_DIR}"
+    --public-include-dir "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
+    --work-dir "${CMAKE_BINARY_DIR}"
+    --output-dir "${NEXT_LIBC_STDIO_ADAPTER_DIR}"
+  RESULT_VARIABLE NEXT_LIBC_STDIO_ADAPTER_RESULT)
+if(NOT NEXT_LIBC_STDIO_ADAPTER_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not stage original libc/stdio compatibility inputs")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${NEXT_LIBC_STDIO_ADAPTER_DIR}/exit.c"
+  "${NEXT_LIBC_STDIO_ADAPTER_DIR}/fread.c"
+  "${NEXT_LIBC_STDIO_ADAPTER_DIR}/fwrite.c"
+  "${NEXT_LIBC_STDIO_ADAPTER_DIR}/inputs.json"
+  "${NEXT_LIBC_STDIO_ADAPTER_DIR}/.prepare-libc-stdio-fingerprint")
+
 function(next_libc_component target_suffix archive_suffix source_directory)
   set(source_paths)
   foreach(source IN LISTS ARGN)
@@ -42,6 +72,10 @@ function(next_libc_component target_suffix archive_suffix source_directory)
       set(source_path "${NEXT_LIBC_ANSI_ADAPTER_DIR}/localeconv.c")
     elseif(target_suffix STREQUAL "ansi" AND source STREQUAL "strftime.c")
       set(source_path "${NEXT_LIBC_ANSI_ADAPTER_DIR}/strftime.c")
+    elseif(target_suffix STREQUAL "stdio" AND
+        (source STREQUAL "exit.c" OR source STREQUAL "fread.c" OR
+         source STREQUAL "fwrite.c"))
+      set(source_path "${NEXT_LIBC_STDIO_ADAPTER_DIR}/${source}")
     else()
       set(source_path "${NEXT_LIBC_ROOT}/${source_directory}/${source}")
     endif()
@@ -136,6 +170,47 @@ next_libc_component(stdio stdio libc/stdio
   fseek.c ftell.c fwrite.c getchar.c getw.c iob.c printf.c putchar.c putw.c
   rew.c scanf.c setbuf.c setbuffer.c sprintf.c strout.c ungetc.c vfprintf.c
   vprintf.c vsprintf.c fgets.c fputs.c gets.c puts.c)
+
+# The original stdio fixture drives enough bytes through the local buffered
+# stream implementation to exercise both archived fread/fwrite pointer paths.
+# Keep the SDK import archive and compiler-rt explicit while preserving crt0.
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
+  add_executable(next_libc_stdio_smoke EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/libc-stdio-smoke.c")
+  target_include_directories(next_libc_stdio_smoke PRIVATE
+    "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}")
+  target_link_options(next_libc_stdio_smoke PRIVATE -nodefaultlibs
+    "-Wl,-map,${CMAKE_BINARY_DIR}/next_libc_stdio_smoke.map")
+  target_link_libraries(next_libc_stdio_smoke PRIVATE
+    next_libc_stdio next_original_policy
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  set(NEXT_LIBC_STDIO_LINK_MAP "${CMAKE_BINARY_DIR}/next_libc_stdio_smoke.map")
+  set_property(TARGET next_libc_stdio_smoke APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/check-libc-stdio-link.rb"
+    "${NEXT_LIBC_STDIO_SOURCE_DIR}/Makefile"
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  add_custom_command(TARGET next_libc_stdio_smoke POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      --allow-fvmlib "$<TARGET_FILE:next_libc_stdio_smoke>"
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/check-libc-stdio-link.rb"
+      --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+      --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+      --binary "$<TARGET_FILE:next_libc_stdio_smoke>"
+      --map "${NEXT_LIBC_STDIO_LINK_MAP}"
+      --archive "$<TARGET_FILE:next_libc_stdio>"
+      --makefile "${NEXT_LIBC_STDIO_SOURCE_DIR}/Makefile"
+    VERBATIM)
+  add_custom_target(nextstep-original-libc-stdio
+    DEPENDS next_libc_stdio next_libc_stdio_smoke)
+else()
+  message(STATUS
+    "The libc/stdio guest target needs -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/path/to/sdk/usr/lib/libsys_s.a")
+  add_custom_target(nextstep-original-libc-stdio
+    COMMAND "${NEXT_RUBY}" -e
+      "abort('Configure with -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/path/to/sdk/usr/lib/libsys_s.a')"
+    VERBATIM)
+endif()
 
 # libc/next/gen/Makefile C subset; its CFLAGS also has -I../.., which is the
 # libc source directory. The Makefile's SFILES are intentionally outside this

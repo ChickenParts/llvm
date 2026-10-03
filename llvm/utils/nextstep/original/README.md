@@ -146,6 +146,66 @@ hashes were unchanged after the final linker rebuild. These results validate
 this bounded ANSI component and its selected SDK ABI, not a complete
 replacement libc.
 
+### Original libc stdio archive and fixture
+
+`next_libc_stdio` follows the exact 38 C source entries and order in the
+archived `libc-34.1/libc/stdio/Makefile`. For `exit.c` and `fread.c`/`fwrite.c`,
+strict compilation exposed two source/header issues: the original `exit.c`
+definition uses `void` while the public NeXT header declares `volatile void`,
+and the read/write sources use cast-as-lvalue pointer advances that Clang does
+not accept. The
+`prepare-libc-stdio.rb` helper stages only those three sources under
+`<build>/libc-34.1-stdio-compat`. It fingerprints the exact Makefile, affected
+sources, public headers, helper and staged outputs; it aligns `exit` with the
+header and rewrites the unsupported pointer updates with equivalent byte
+advances. Clang's qualified-void warning remains visible for the NeXT header's
+`exit` declaration. The archived sources, SDK and Makefile remain unchanged.
+
+The strict build also stops at `findiop.c`'s implicit-int `f_prealloc` with an
+empty `return`. The selected legacy-diagnostics build demotes that
+return-mismatch to a visible warning; other historical no-return and
+no-prototype warnings remain visible. These diagnostics do not change those
+functions' declarations or return behavior. Build the archive and fixture at
+independent optimization levels with the SDK import archive selected:
+
+```sh
+OVERLAY=/mnt/build/llvm/metachicken-source/llvm/utils/nextstep/original
+SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc
+SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31
+TOOLCHAIN=/mnt/build/llvm/metachicken-llvm
+for level in 0 1; do
+  BUILD="/mnt/build/llvm/nextstep-bringup/stdio-20261002/o$level"
+  cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
+    -DCMAKE_TOOLCHAIN_FILE="$OVERLAY/NeXTSTEPToolchain.cmake" \
+    -DNEXT_SOURCE_ROOT="$SOURCE_ROOT" -DNEXT_SYSROOT="$SYSROOT" \
+    -DNEXT_TOOLCHAIN="$TOOLCHAIN" \
+    -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE="$SYSROOT/usr/lib/libsys_s.a" \
+    -DNEXT_OPTIMIZATION_LEVEL="$level" -DNEXT_LEGACY_DIAGNOSTICS=ON
+  ninja -C "$BUILD" nextstep-original-libc-stdio
+done
+```
+
+`nextstep-original-libc-stdio` builds `lib/libnext-original-libc-stdio.a` and
+`bin/next_libc_stdio_smoke`. The fixture writes and reads `BUFSIZ + 1` binary
+bytes through the archived `fopen`, `fwrite`, `fclose`, `fread`, `fgetc`,
+`puts`, and `exit` paths. Its link checker verifies all 38 archive members
+against the original Makefile, seven global code definitions in the executable,
+and ten required local archive members in the link map. For every required
+definition it matches the final symbol's map index to its unique defining
+archive member; `fclose` must come from original `flsbuf.c.obj`, so an SDK-only
+definition does not pass. It links with `-nodefaultlibs`
+while preserving the SDK `crt0.o`, explicitly passes the SDK `libsys_s.a`
+import archive, and uses the compiler-rt archive selected by the toolchain
+Clang query. Run the fixture in the pinned guest with a writable path, for
+example `next_libc_stdio_smoke /tmp/next-libc-stdio.dat`; acceptance requires
+exit status 0 and `LLVM-NEXTSTEP-LIBC-STDIO-SMOKE-PASS checks=9`. O0 guest
+execution passes all nine checks with status 0; the output file is 1,025 bytes,
+and the no-argument control prints its argument failure and exits with status 2.
+The O1 guest run did not complete: it produced no output file or pass marker
+before explicit interruption (status 130). O1 execution and overall acceptance
+remain pending; both optimization levels pass their separate compile and link
+checks.
+
 ### libdb bounded compatibility recipe and guest fixture
 
 `libdb-25` keeps its exact historical eleven `CFILES` in `next_libdb`
