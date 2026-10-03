@@ -218,29 +218,60 @@ if(NOT TARGET next_libm)
 endif()
 
 if(NOT TARGET next_objc_runtime)
-  add_library(next_objc_runtime STATIC EXCLUDE_FROM_ALL
-    "${NEXT_SOURCE_ROOT}/objc-34/Object.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/HashTable.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/List.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/Storage.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/StreamTable.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/NXStringTable.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-runtime.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-class.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/hashtable.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/typedstream.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-globaltext.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-globaldata.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-utils.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-sel.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-load.m"
-    "${NEXT_SOURCE_ROOT}/objc-34/except.c"
-    "${NEXT_SOURCE_ROOT}/objc-34/objc-msg.s"
-  )
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+    message(FATAL_ERROR
+      "objc-34 selector tags require the original 32-bit M68k pointer representation")
+  endif()
+  set(NEXT_OBJC_SOURCE_DIR "${NEXT_SOURCE_ROOT}/objc-34")
+  set(NEXT_OBJC_STAGING_DIR "${CMAKE_BINARY_DIR}/original-objc/objc-34-compat")
+  set(NEXT_OBJC_SDK_HEADER "${NEXT_SYSROOT}/usr/include/objc/objc-class.h")
+  set(NEXT_OBJC_UNITS
+    Object.m HashTable.m List.m Storage.m StreamTable.m NXStringTable.m
+    objc-runtime.m objc-class.m hashtable.m typedstream.m objc-globaltext.m
+    objc-globaldata.m objc-utils.m objc-sel.m objc-load.m except.c objc-msg.s)
+  set(NEXT_OBJC_HEADERS
+    HashTable.h List.h NXStringTable.h Object.h Storage.h StreamTable.h
+    error.h hashtable.h objc-class.h objc-dispatch.h objc-load.h objc-private.h
+    objc-runtime.h objc.h typedstream.h typedstreamprivate.h vectors.h)
+  set(NEXT_OBJC_CONFIGURE_INPUTS ${NEXT_OBJC_UNITS} ${NEXT_OBJC_HEADERS} Makefile)
+  list(TRANSFORM NEXT_OBJC_CONFIGURE_INPUTS PREPEND "${NEXT_OBJC_SOURCE_DIR}/")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${NEXT_OBJC_CONFIGURE_INPUTS} "${NEXT_OBJC_SDK_HEADER}"
+    "${CMAKE_CURRENT_LIST_DIR}/prepare-objc.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/test-objc-adapter.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/check-objc-dispatch.rb")
+  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/original-objc")
+  execute_process(
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/prepare-objc.rb"
+      --source-dir "${NEXT_OBJC_SOURCE_DIR}"
+      --sdk-header "${NEXT_OBJC_SDK_HEADER}"
+      --work-dir "${CMAKE_BINARY_DIR}"
+      --staging-dir "${NEXT_OBJC_STAGING_DIR}"
+    COMMAND_ERROR_IS_FATAL ANY)
+  set(NEXT_OBJC_STAGED_SOURCES ${NEXT_OBJC_UNITS})
+  list(TRANSFORM NEXT_OBJC_STAGED_SOURCES PREPEND "${NEXT_OBJC_STAGING_DIR}/")
+  add_library(next_objc_runtime STATIC EXCLUDE_FROM_ALL ${NEXT_OBJC_STAGED_SOURCES})
   set_target_properties(next_objc_runtime PROPERTIES OUTPUT_NAME "next-original-objc")
-  # These original SDK headers moved into namespaces after this source release.
-  target_include_directories(next_objc_runtime PRIVATE
+  # Use the output-only source/header adaptations before the unchanged SDK.
+  target_include_directories(next_objc_runtime BEFORE PRIVATE
+    "${NEXT_OBJC_STAGING_DIR}"
     "${NEXT_SYSROOT}/usr/include/objc" "${NEXT_SYSROOT}/usr/include/mach"
     "${NEXT_SYSROOT}/usr/include/mach-o" "${CMAKE_BINARY_DIR}/archival-include")
   target_link_libraries(next_objc_runtime PRIVATE next_original_policy)
+  # Re-run the archive's post-build object check whenever its checker changes.
+  set_property(SOURCE "${NEXT_OBJC_STAGING_DIR}/objc-msg.s" APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/check-objc-dispatch.rb")
+  add_custom_command(TARGET next_objc_runtime POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/check-objc-dispatch.rb"
+      --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+      --objdump "${NEXT_TOOLCHAIN}/bin/llvm-objdump"
+      --archive "$<TARGET_FILE:next_objc_runtime>"
+    VERBATIM)
+  add_custom_target(nextstep-original-objc DEPENDS next_objc_runtime)
+  add_custom_target(nextstep-test-original-objc-adapter
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-objc-adapter.rb"
+      --source-dir "${NEXT_OBJC_SOURCE_DIR}"
+      --sdk-header "${NEXT_OBJC_SDK_HEADER}"
+      --work-dir "${CMAKE_BINARY_DIR}/objc-adapter-test"
+    VERBATIM)
 endif()
