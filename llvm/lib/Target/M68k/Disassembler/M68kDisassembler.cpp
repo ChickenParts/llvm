@@ -167,6 +167,11 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
                                               ArrayRef<uint8_t> Bytes,
                                               uint64_t Address,
                                               raw_ostream &CStream) const {
+  if (Bytes.size() < 2) {
+    Size = 0;
+    return DecodeStatus::Fail;
+  }
+
   DecodeStatus Result;
   auto MakeUp = [&](APInt &Insn, unsigned InstrBits) {
     unsigned Idx = Insn.getBitWidth() >> 3;
@@ -174,7 +179,11 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     if (RoundUp > Insn.getBitWidth())
       Insn = Insn.zext(RoundUp);
     RoundUp = RoundUp >> 3;
+    // Missing extension words are zero-padded for table traversal. The
+    // selected opcode's length is checked against Bytes after decoding.
     for (; Idx < RoundUp; Idx += 2) {
+      if (Idx + 1 >= Bytes.size())
+        break;
       Insn.insertBits(support::endian::read16be(&Bytes[Idx]), Idx * 8, 16);
     }
   };
@@ -185,6 +194,9 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   Size = 2;
   Result = decodeInstruction(DecoderTable80, Instr, Insn, Address, this, STI,
                              MakeUp);
+  if (Result != DecodeStatus::Fail &&
+      (InstrLenTable[Instr.getOpcode()] >> 3) > Bytes.size())
+    Result = DecodeStatus::Fail;
   if (Result == DecodeStatus::Success)
     Size = InstrLenTable[Instr.getOpcode()] >> 3;
   return Result;

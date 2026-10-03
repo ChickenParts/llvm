@@ -1,0 +1,8 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s > %t 2> %t.err
+# RUN: FileCheck --check-prefix=ASM %s < %t
+# RUN: FileCheck --check-prefix=ERR %s < %t.err
+# ASM: nop
+# ERR: warning: invalid instruction encoding
+
+0x4e 0x71
+0xff
