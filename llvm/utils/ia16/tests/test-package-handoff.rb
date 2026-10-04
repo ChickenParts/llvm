@@ -89,7 +89,12 @@ def fixture(root, omit_headers: false, source_status: '')
       File.write(File.join(tools, name), "fixture tool #{name}\n")
     end
     File.write(File.join(resource, 'lib/baremetal/libclang_rt.builtins-ia16.a'), 'fixture archive')
-    if install_targets.include?('install-clang-headers') && ENV['FAKE_OMIT_HEADERS'] != '1'
+    if install_targets.include?('install-clang-headers')
+      api_headers = File.join(prefix, 'include/clang/AST')
+      FileUtils.mkdir_p(api_headers)
+      File.write(File.join(api_headers, 'ASTContext.h'), 'fixture C++ API header\n')
+    end
+    if install_targets.include?('install-clang-resource-headers') && ENV['FAKE_OMIT_HEADERS'] != '1'
       FileUtils.mkdir_p(File.join(resource, 'include'))
       %w[ia16intrin.h stddef.h stdint.h].each do |header|
         File.write(File.join(resource, 'include', header), "fixture #{header}\n")
@@ -113,7 +118,11 @@ Dir.mktmpdir('ia16-handoff-test-') do |tmp|
   _stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, SCRIPT, build, source, prefix)
   assert(status.success?, "fresh handoff failed: #{stderr}")
   targets = File.read(File.join(tmp, 'ninja.log'))
-  assert(targets.include?('install-clang-headers'), 'handoff did not install Clang resource headers')
+  target_names = targets.lines.map(&:strip)
+  assert(target_names.include?('install-clang-resource-headers'),
+         'handoff did not request Clang resource headers')
+  assert(!target_names.include?('install-clang-headers'),
+         'handoff requested C++ API headers instead of resource headers')
   manifest = JSON.parse(File.read(File.join(prefix, 'IA16-HANDOFF.json')))
   assert(manifest.fetch('installed_prefix') == prefix, 'manifest records the pre-relocation prefix')
   assert(!File.writable?(File.join(prefix, 'IA16-HANDOFF.json')),

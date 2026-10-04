@@ -9,7 +9,7 @@ require 'open3'
 module IA16HandoffPackage
   MANIFEST = 'IA16-HANDOFF.json'
   INSTALL_TARGETS = %w[
-    install-clang install-lld install-clang-headers
+    install-clang install-lld install-clang-resource-headers
     install-llvm-ar install-llvm-nm install-llvm-objcopy
     install-llvm-objdump install-llvm-readobj install-builtins-ia16-none-elf
   ].freeze

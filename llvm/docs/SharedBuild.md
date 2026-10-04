@@ -74,12 +74,14 @@ relative symlink for existing IA-16 runtime consumers.
 The driver supports that archive for the same ABI and rejects other memory
 models until matching archives are added.
 
-Stage a compiler and IA-16 runtime together. Include `install-clang-headers`:
+Stage a compiler and IA-16 runtime together. Use
+`install-clang-resource-headers` for the resource headers; `install-clang-headers`
+installs Clang's C++ API headers instead:
 
 ```sh
 DESTDIR=/mnt/build/llvm/stages/metachicken-ia16-new \
   ninja -C /mnt/build/llvm/metachicken-llvm install-clang install-lld \
-    install-clang-headers install-builtins-ia16-none-elf
+    install-clang-resource-headers install-builtins-ia16-none-elf
 ```
 
 The staged archive is under `DESTDIR/<configured-install-prefix>/lib/clang/<version>/lib/baremetal`;
@@ -146,7 +148,7 @@ Stage the standard toolchain and target-runtime install targets with:
 ```sh
 DESTDIR=/mnt/build/llvm/stages/metachicken-nextstep \
   ninja -C /mnt/build/llvm/metachicken-llvm install-clang install-lld \
-    install-clang-headers install-builtins-m68k-next-nextstep
+    install-clang-resource-headers install-builtins-m68k-next-nextstep
 ```
 
 The query resolves to `lib/clang/<version>/lib/m68k-next-nextstep/` under the
