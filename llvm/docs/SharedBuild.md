@@ -74,16 +74,43 @@ relative symlink for existing IA-16 runtime consumers.
 The driver supports that archive for the same ABI and rejects other memory
 models until matching archives are added.
 
-Stage an install with the standard per-target install target:
+Stage a compiler and IA-16 runtime together. Include `install-clang-headers`:
 
 ```sh
-DESTDIR=/mnt/build/llvm/stages/metachicken-ia16 \
-  ninja -C /mnt/build/llvm/metachicken-llvm install-builtins-ia16-none-elf
+DESTDIR=/mnt/build/llvm/stages/metachicken-ia16-new \
+  ninja -C /mnt/build/llvm/metachicken-llvm install-clang install-lld \
+    install-clang-headers install-builtins-ia16-none-elf
 ```
 
 The staged archive is under `DESTDIR/<configured-install-prefix>/lib/clang/<version>/lib/baremetal`;
 the legacy `lib/libclang_rt.builtins-ia16.a` path is a relative symlink into
-that resource directory. Moving the staged install prefix preserves both paths.
+that resource directory. The Clang resource headers are installed under
+`lib/clang/<version>/include`, alongside the archive.
+
+For a consumer handoff, use the maintained packager. It installs the Clang,
+LLD, LLVM inspection tools, Clang resource headers, and IA-16 builtins into a
+fresh staging directory; relocates the configured install prefix; verifies
+that `ia16intrin.h`, `stddef.h`, and `stdint.h` compile from that relocated
+prefix with ambient include paths cleared; then writes hashes for the complete
+installed tree and makes it read-only.
+
+```sh
+source_revision=$(git -C /mnt/build/llvm/metachicken-source rev-parse HEAD)
+handoff_prefix="/mnt/build/llvm/stages/metachicken-ia16-${source_revision}/usr/local"
+ruby /mnt/build/llvm/metachicken-source/llvm/utils/ia16/package-handoff.rb \
+  /mnt/build/llvm/metachicken-llvm \
+  /mnt/build/llvm/metachicken-source \
+  "$handoff_prefix"
+export LLVM_IA16_ROOT="$handoff_prefix"
+```
+
+The packager refuses an existing prefix, staging path, or published
+`IA16-HANDOFF.json`; use a new prefix for every handoff. Do not point it at or
+modify the existing f09242055584 handoff. Its manifest records the source
+revision, compiler version, archive query, relocated resource-header probe,
+file hashes, and symlink targets. This packaging step does not claim DOS guest
+or application-runtime acceptance. The source checkout must have no tracked
+changes or untracked files other than a root `.ninja_log`.
 
 ## M68k NeXTSTEP compiler-rt builtins
 
