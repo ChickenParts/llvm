@@ -239,7 +239,11 @@ if(NOT TARGET next_objc_runtime)
     ${NEXT_OBJC_CONFIGURE_INPUTS} "${NEXT_OBJC_SDK_HEADER}"
     "${CMAKE_CURRENT_LIST_DIR}/prepare-objc.rb"
     "${CMAKE_CURRENT_LIST_DIR}/test-objc-adapter.rb"
-    "${CMAKE_CURRENT_LIST_DIR}/check-objc-dispatch.rb")
+    "${CMAKE_CURRENT_LIST_DIR}/check-objc-dispatch.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/objc-original-smoke.m"
+    "${CMAKE_CURRENT_LIST_DIR}/objc-link-map.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/check-objc-link.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/test-objc-link-map.rb")
   file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/original-objc")
   execute_process(
     COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/prepare-objc.rb"
@@ -274,4 +278,50 @@ if(NOT TARGET next_objc_runtime)
       --sdk-header "${NEXT_OBJC_SDK_HEADER}"
       --work-dir "${CMAKE_BINARY_DIR}/objc-adapter-test"
     VERBATIM)
+  add_custom_target(nextstep-test-original-objc-link-map
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-objc-link-map.rb"
+    VERBATIM)
+
+  if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
+    # This archive-backed candidate exercises dispatch against the exact
+    # original archive. Guest execution is an independent acceptance step.
+    add_library(next_objc_original_smoke_object OBJECT EXCLUDE_FROM_ALL
+      "${CMAKE_CURRENT_LIST_DIR}/objc-original-smoke.m")
+    target_include_directories(next_objc_original_smoke_object PRIVATE
+      "${NEXT_SYSROOT}/usr/include")
+    target_link_libraries(next_objc_original_smoke_object PRIVATE
+      next_original_policy)
+
+    add_executable(next_objc_original_smoke EXCLUDE_FROM_ALL
+      "$<TARGET_OBJECTS:next_objc_original_smoke_object>")
+    target_link_options(next_objc_original_smoke PRIVATE -nodefaultlibs
+      "LINKER:-map,${CMAKE_BINARY_DIR}/next_objc_original_smoke.map")
+    target_link_libraries(next_objc_original_smoke PRIVATE
+      next_objc_runtime next_original_policy
+      "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+    set(NEXT_OBJC_LINK_MAP "${CMAKE_BINARY_DIR}/next_objc_original_smoke.map")
+    set_property(TARGET next_objc_original_smoke APPEND PROPERTY LINK_DEPENDS
+      "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      "${CMAKE_CURRENT_LIST_DIR}/check-objc-link.rb"
+      "${CMAKE_CURRENT_LIST_DIR}/objc-link-map.rb"
+      "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+    add_custom_command(TARGET next_objc_original_smoke POST_BUILD
+      COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+        --allow-fvmlib "$<TARGET_FILE:next_objc_original_smoke>"
+      COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/check-objc-link.rb"
+        --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+        --objdump "${NEXT_TOOLCHAIN}/bin/llvm-objdump"
+        --binary "$<TARGET_FILE:next_objc_original_smoke>"
+        --object "$<TARGET_OBJECTS:next_objc_original_smoke_object>"
+        --map "${NEXT_OBJC_LINK_MAP}"
+        --archive "$<TARGET_FILE:next_objc_runtime>"
+      VERBATIM)
+    add_custom_target(nextstep-original-objc-fixture
+      DEPENDS next_objc_runtime next_objc_original_smoke)
+  else()
+    add_custom_target(nextstep-original-objc-fixture
+      COMMAND "${NEXT_RUBY}" -e
+        "abort('Configure with -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/path/to/sdk/usr/lib/libsys_s.a')"
+      VERBATIM)
+  endif()
 endif()

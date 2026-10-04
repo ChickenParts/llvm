@@ -30,6 +30,13 @@ Only the IA16 agent uses the existing candidate compiler build.
   assembly build. Translate only its explicitly recognized NeXT Motorola
   syntax in an output-only adapter, and keep archive acceptance distinct from
   guest runtime acceptance.
+  The maintained O0 `nextstep-original-objc-fixture` statically links the
+  resulting archive with the original SDK import archive and compiler-rt. Its
+  link map attributes `_objc_msgSend` and `_objc_msgSendSuper` to
+  `objc-msg.s.obj`, and the selected `Object` methods to `Object.m.o`; object
+  checks cover fragile-runtime metadata and the two-integer M68k stack ABI.
+  This establishes only a compile/link checkpoint. Guest execution against
+  the original runtime remains a separate, pending acceptance gate.
 - Build the libc ANSI source group as an independent component before expanding
   other historical libc subdirectories. The original `libc-34.1/libc/ansi`
   archive keeps its exact 42 Makefile C units; a fingerprinted output-only

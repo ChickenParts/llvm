@@ -79,6 +79,34 @@ dedicated preprocess/assemble recipe. Generated version stamps and profiling
 variants are outside this source-acceptance milestone. Component compilation
 is not acceptance of a complete or replacement runtime.
 
+### Original objc-34 archive link fixture
+
+Build the 17-unit archive and its archive-backed link candidate at O0 with
+the original SDK import archive:
+
+```sh
+ninja -C "$BUILD" nextstep-original-objc-fixture
+```
+
+The fixture uses the normal `m68k-next-nextstep` Objective-C driver default,
+which emits the fragile NeXT runtime metadata. It links `libnext-original-objc.a`
+before the SDK `libsys_s.a` import archive and compiler-rt, preserving the SDK
+`crt0.o` while disabling implicit libraries; the SDK archive imports the
+fixed-VM `libsys_s.B.shlib`. The link checker requires both dispatch definitions to
+come from the archive's `objc-msg.s.obj`, and maps `+[Object new]`,
+`+[Object alloc]`, `-[Object init]`, `-[Object self]`, `-[Object perform:]`, and
+`-[Object free]` back to its `Object.m.o`. It also checks the fixture's old-
+runtime metadata sections, dispatch call relocations, and two 32-bit integer
+arguments in the M68k stack slots. The separate archive checker verifies the
+assembly dispatch stack/register behavior.
+
+The guest oracle is exit status 0 and
+`LLVM-NEXTSTEP-ORIGINAL-OBJC-PASS checks=6`. Its six checks cover nil dispatch,
+allocation through `Object`, `self`, a runtime selector through `perform:`, an
+override calling `super`, and a two-argument method call. Building and linking
+do not validate runtime behavior; guest execution against the original SDK
+runtime remains pending.
+
 Header mappings use unchanged original SDK headers: the older diff sources'
 `sys/loader.h` name maps to `mach-o/loader.h` in a build-directory include
 overlay; Objective-C sources also search the SDK's objc/mach/mach-o namespaces.
