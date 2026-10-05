@@ -66,6 +66,20 @@ Only the IA16 agent uses the existing candidate compiler build.
   `BUFSIZ + 1` binary bytes through the original buffered stream functions.
   This accepts only the bounded stdio component; other libc components keep
   their own build and guest acceptance gates.
+- Build `libc-34.1/libc/gen` from all 71 CFILES in its archived Makefile.
+  `prepare-libc-gen.rb` fingerprints the exact Makefile/CMake recipe, every
+  source unit, selected public and SDK headers, and every staged output. It
+  stages all translation units, applies only guarded source/header repairs,
+  and maps 21 obsolete private include names to byte-identical SDK headers.
+  The repairs align the `abort` declaration, internal helper and public
+  function types, the `getpwent` token-paste macro, `qsort`'s definition with
+  its archived header, `initstate`'s old-state return, syslog string
+  qualifiers, and the `cthreads` entry-point type; one old M68k inline
+  assembly spelling is translated to equivalent GNU syntax. Strict O0 and O1
+  builds compile all 71 units, and the post-build archive gate verifies every
+  member against the Makefile list. Historical warnings remain visible and
+  no legacy-diagnostic demotions are enabled. This is a compile/archive
+  checkpoint only; no libc/gen link or guest runtime acceptance is claimed.
 - Record source, SDK, toolchain, executable and build-layer hashes. Verify archived
   source and SDK hashes remain unchanged. Add maintained format gates for
   executables. Keep existing Ruby/Ninja helpers operational.

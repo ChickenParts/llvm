@@ -234,6 +234,36 @@ before explicit interruption (status 130). O1 execution and overall acceptance
 remain pending; both optimization levels pass their separate compile and link
 checks.
 
+### Original libc/gen archive
+
+`next_libc_gen` and `nextstep-original-libc-gen` build the original
+`libc-34.1/libc/gen` CFILES recipe as a static archive. The guarded
+`prepare-libc-gen.rb` adapter checks that the CMake list exactly matches all
+71 Makefile entries, fingerprints every source unit and selected header, stages
+source copies, and verifies the archive contains one member for every recipe
+unit. `test-libc-gen-adapter.rb` checks recipe tampering, staged-output
+stability, the exact source edits, and byte-identical SDK header aliases.
+
+The gen-only overlay repairs old private Mach include names with copies of 21
+corresponding SDK headers. It also aligns the conflicting `abort` qualifier in
+a staged `libc.h`; repairs internal helper and public function declarations in
+`getenv`, `getgrent`, `getpass`, `getpwent`, `getusershell`, `qsort`, `random`,
+`syslog`, and `usleep`; matches `NXNameZone` and the cthreads callback to their
+selected declarations; and translates one Motorola-style inline assembly
+instruction in `debug_malloc.c` to the equivalent GNU M68k spelling. Only
+staged copies change. Strict diagnostics remain enabled, with historical
+warnings visible.
+
+O0 and O1 builds compiled all 71 units and passed the archive-member gate.
+These are compile/archive checkpoints only: no libc/gen link fixture or guest
+execution has been accepted, and this does not accept the full libc runtime.
+The initial strict O0 failures and later passing logs are kept under
+`/mnt/build/llvm/nextstep-bringup/libc-gen-20261005`. The O0 archive SHA-256 is
+`932525f94c67c173871f3d970a7f8df8c29daa8351926edcc2122863aa8ea9d4`; O1 is
+`98ae1bc133b51e5b5749797d7d1b7cb0159037fb1db9efe7a844f993f82a9642`. Both
+builds use the same adapter input receipt, SHA-256
+`e8e700d3210333a054587c0b2e200110c250daac626ab3d0dcfa2633b53110ce`.
+
 ### libdb bounded compatibility recipe and guest fixture
 
 `libdb-25` keeps its exact historical eleven `CFILES` in `next_libdb`

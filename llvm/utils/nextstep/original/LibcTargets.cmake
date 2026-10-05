@@ -65,6 +65,68 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_LIBC_STDIO_ADAPTER_DIR}/inputs.json"
   "${NEXT_LIBC_STDIO_ADAPTER_DIR}/.prepare-libc-stdio-fingerprint")
 
+set(NEXT_LIBC_GEN_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/gen")
+set(NEXT_LIBC_GEN_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-gen-compat")
+set(NEXT_LIBC_GEN_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-gen.rb")
+set(NEXT_LIBC_GEN_ARCHIVE_CHECKER "${CMAKE_CURRENT_LIST_DIR}/check-libc-gen-archive.rb")
+set(NEXT_LIBC_GEN_CFILES
+  abort.c alarm.c aliasdb.c atoi.c atol.c cfree.c closedir.c crypt.c ctime.c
+  ctime_data.c ctype_.c debug_malloc.c errlst.c errstrings.c execvp.c
+  exportent.c fgetpwent.c frexp.c fstab.c getenv.c getgrent.c getlogin.c
+  getpass.c getpwent.c getttyent.c getttynam.c getusershell.c getwd.c
+  initgroups.c isatty.c malloc.c malloc_server.c mkstemp.c mktemp.c mntent.c
+  ndbm.c nlist.c opendir.c perror.c popen.c port_listen.c psignal.c qsort.c
+  random.c readdir.c realpath.c regex.c scandir.c seekdir.c setgid.c
+  setegid.c setrgid.c setuid.c seteuid.c setruid.c siginterrupt.c siglist.c
+  signal.c sigstrings.c sleep.c strcasecmp.c swab.c syslog.c system.c
+  telldir.c time.c timezone.c ttyname.c ttyslot.c ualarm.c usleep.c)
+set(NEXT_LIBC_GEN_CONFIGURE_INPUTS
+  "${NEXT_LIBC_GEN_SOURCE_DIR}/Makefile"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/libc.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/stdlib.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/signal.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/sgtty.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/zone.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/cthreads.h"
+  "${NEXT_SYSROOT}/usr/include/ansi/stdlib.h"
+  "${NEXT_SYSROOT}/usr/include/bsd/sys/signal.h"
+  "${NEXT_SYSROOT}/usr/include/bsd/sys/syslog.h"
+  "${NEXT_SYSROOT}/usr/include/bsd/sys/time.h"
+  "${NEXT_SYSROOT}/usr/include/mach/cthreads.h"
+  "${NEXT_LIBC_GEN_ADAPTER_HELPER}"
+  "${NEXT_LIBC_GEN_ARCHIVE_CHECKER}")
+foreach(source IN LISTS NEXT_LIBC_GEN_CFILES)
+  list(APPEND NEXT_LIBC_GEN_CONFIGURE_INPUTS
+    "${NEXT_LIBC_GEN_SOURCE_DIR}/${source}")
+endforeach()
+foreach(sdk_header IN ITEMS
+    mach/mach.h mach/mach_error.h mach/time_stamp.h mach/mach_types.h
+    mach/thread_switch.h mach/mach_interface.h mach/mach_host.h mach/mach_init.h
+    mach/message.h mach/boolean.h mach/mig_errors.h mach/msg_type.h
+    mach/std_types.h mach/machine.h mach/machine/vm_types.h
+    mach/machine/boolean.h mach/machine/kern_return.h mach/kern_return.h
+    mach/port.h mach/cthreads.h mach-o/loader.h)
+  list(APPEND NEXT_LIBC_GEN_CONFIGURE_INPUTS
+    "${NEXT_SYSROOT}/usr/include/${sdk_header}")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_GEN_CONFIGURE_INPUTS})
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GEN_ADAPTER_HELPER}"
+    --source-dir "${NEXT_LIBC_GEN_SOURCE_DIR}"
+    --public-include-dir "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
+    --sysroot "${NEXT_SYSROOT}"
+    --work-dir "${CMAKE_BINARY_DIR}"
+    --output-dir "${NEXT_LIBC_GEN_ADAPTER_DIR}"
+    --cmake-file "${CMAKE_CURRENT_LIST_FILE}"
+  RESULT_VARIABLE NEXT_LIBC_GEN_ADAPTER_RESULT)
+if(NOT NEXT_LIBC_GEN_ADAPTER_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not stage original libc/gen compatibility inputs")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${NEXT_LIBC_GEN_ADAPTER_DIR}/inputs.json"
+  "${NEXT_LIBC_GEN_ADAPTER_DIR}/.prepare-libc-gen-fingerprint")
+
 function(next_libc_component target_suffix archive_suffix source_directory)
   set(source_paths)
   foreach(source IN LISTS ARGN)
@@ -76,6 +138,8 @@ function(next_libc_component target_suffix archive_suffix source_directory)
         (source STREQUAL "exit.c" OR source STREQUAL "fread.c" OR
          source STREQUAL "fwrite.c"))
       set(source_path "${NEXT_LIBC_STDIO_ADAPTER_DIR}/${source}")
+    elseif(target_suffix STREQUAL "gen")
+      set(source_path "${NEXT_LIBC_GEN_ADAPTER_DIR}/${source}")
     else()
       set(source_path "${NEXT_LIBC_ROOT}/${source_directory}/${source}")
     endif()
@@ -151,17 +215,20 @@ else()
 endif()
 
 # libc/gen/Makefile: CDEFS is empty; CFLAGS adds -I../../../usr.include.
-next_libc_component(gen gen libc/gen
-  abort.c alarm.c aliasdb.c atoi.c atol.c cfree.c closedir.c crypt.c ctime.c
-  ctime_data.c ctype_.c debug_malloc.c errlst.c errstrings.c execvp.c
-  exportent.c fgetpwent.c frexp.c fstab.c getenv.c getgrent.c getlogin.c
-  getpass.c getpwent.c getttyent.c getttynam.c getusershell.c getwd.c
-  initgroups.c isatty.c malloc.c malloc_server.c mkstemp.c mktemp.c mntent.c
-  ndbm.c nlist.c opendir.c perror.c popen.c port_listen.c psignal.c qsort.c
-  random.c readdir.c realpath.c regex.c scandir.c seekdir.c setgid.c
-  setegid.c setrgid.c setuid.c seteuid.c setruid.c siginterrupt.c siglist.c
-  signal.c sigstrings.c sleep.c strcasecmp.c swab.c syslog.c system.c
-  telldir.c time.c timezone.c ttyname.c ttyslot.c ualarm.c usleep.c)
+# Keep its explicit CFILES list tied to the original Makefile by the guarded
+# adapter. Compilation uses staged source copies and byte-identical SDK aliases.
+next_libc_component(gen gen libc/gen ${NEXT_LIBC_GEN_CFILES})
+target_include_directories(next_libc_gen BEFORE PRIVATE
+  "${NEXT_LIBC_GEN_ADAPTER_DIR}/include"
+  "${NEXT_LIBC_GEN_SOURCE_DIR}")
+add_custom_command(TARGET next_libc_gen POST_BUILD
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GEN_ARCHIVE_CHECKER}"
+    --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+    --archive "$<TARGET_FILE:next_libc_gen>"
+    --makefile "${NEXT_LIBC_GEN_SOURCE_DIR}/Makefile"
+    --receipt "${NEXT_LIBC_GEN_ADAPTER_DIR}/inputs.json"
+  VERBATIM)
+add_custom_target(nextstep-original-libc-gen DEPENDS next_libc_gen)
 
 # libc/stdio/Makefile: CDEFS is empty; CFLAGS adds -I../../../usr.include.
 next_libc_component(stdio stdio libc/stdio
