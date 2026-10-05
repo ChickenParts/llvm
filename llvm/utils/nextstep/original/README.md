@@ -287,6 +287,11 @@ instruction in `debug_malloc.c` to the equivalent GNU M68k spelling. Only
 staged copies change. Strict diagnostics remain enabled, with historical
 warnings visible.
 
+The staged `random.c` gives `initstate`'s undersized-state error path the
+documented old-state-pointer return. The original path has a bare `return;`
+despite its `char *` declaration; the adapter returns the already saved
+`ostate` and leaves the active generator state unchanged.
+
 O0 and O1 builds compiled all 71 units and passed the archive-member gate.
 These are compile/archive checkpoints only: no libc/gen link fixture or guest
 execution has been accepted, and this does not accept the full libc runtime.
