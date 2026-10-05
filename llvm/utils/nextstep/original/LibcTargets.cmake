@@ -213,8 +213,7 @@ else()
 endif()
 
 # libc/next/gen/Makefile C subset; its CFLAGS also has -I../.., which is the
-# libc source directory. The Makefile's SFILES are intentionally outside this
-# target and remain unbuilt pending the assembly preprocessing gate below.
+# libc source directory. This component does not include any assembly units.
 next_libc_component(next_gen next-gen libc/next/gen
   atof.c disktab.c ecvt.c isinf.c isnan.c setjmperr.c getmachhead.c
   getsecbyname.c getsegbyname.c get_end.c gmon.c modf.c fabs.c ldexp.c)
@@ -230,16 +229,83 @@ target_include_directories(next_libc_next_ansi PRIVATE
   "${NEXT_LIBC_ROOT}/libc"
   "${NEXT_LIBC_ROOT}/libc/next/sys")
 
-# libc/next/sys/Makefile C subset only. The original Makefile has four C
-# files and a separate large SFILES list; preserving all CFILES here keeps
-# source failures visible without claiming the syscall assembly is accepted.
+# libc/next/sys/Makefile C subset only. The separate compile-only check below
+# covers four of its 127 SFILES and does not add them to this component archive.
 next_libc_component(next_sys next-sys-c libc/next/sys
   sigvec.c sigcatch.c errno.c gettimeofday.c)
 
-# The archived next/sys .s.o rule first preprocesses with the target C
-# compiler, CFLAGS/COPTS and -DASSEMBLER, then invokes the target assembler:
-#   $(CC) -MD -E $(CFLAGS) $(COPTS) -DASSEMBLER $< >x.s
-#   $(AS) x.s -o $@
-# CMake's ordinary ASM rule would assemble these .s files without that CPP
-# pass. Keep them out until a dedicated output-only preprocess + llvm-mc rule
-# reproduces this sequence and has its own verified target ABI gate.
+# libc/next/sys has 127 historical SFILES. Keep its C subset separate from a
+# deliberately bounded, compile-only assembly check: the checked-in manifest
+# inventories all 127 while the fail-closed adapter currently supports 4.
+set(NEXT_LIBC_NEXT_SYS_ASM_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/next/sys")
+set(NEXT_LIBC_NEXT_SYS_ASM_HELPER
+  "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-next-sys-asm.rb")
+set(NEXT_LIBC_NEXT_SYS_ASM_MANIFEST
+  "${CMAKE_CURRENT_LIST_DIR}/libc-next-sys-sfiles.txt")
+set(NEXT_LIBC_NEXT_SYS_ASM_SOURCES accept.s syscall.s cerror.s _exit.s)
+set(NEXT_LIBC_NEXT_SYS_ASM_OUTPUT_DIR
+  "${CMAKE_BINARY_DIR}/libc-34.1-next-sys-asm-check")
+set(NEXT_LIBC_NEXT_SYS_ASM_RECEIPT
+  "${NEXT_LIBC_NEXT_SYS_ASM_OUTPUT_DIR}/receipt.json")
+set(NEXT_LIBC_NEXT_SYS_ASM_MC "${NEXT_TOOLCHAIN}/bin/llvm-mc")
+set(NEXT_LIBC_NEXT_SYS_ASM_OBJDUMP "${NEXT_TOOLCHAIN}/bin/llvm-objdump")
+foreach(tool NEXT_CLANG NEXT_LIBC_NEXT_SYS_ASM_MC NEXT_LIBC_NEXT_SYS_ASM_OBJDUMP)
+  if(NOT EXISTS "${${tool}}" OR IS_DIRECTORY "${${tool}}")
+    message(FATAL_ERROR "Missing libc/next/sys assembly tool ${tool}: ${${tool}}")
+  endif()
+endforeach()
+set(NEXT_LIBC_NEXT_SYS_ASM_INPUTS
+  "${NEXT_LIBC_NEXT_SYS_ASM_SOURCE_DIR}/Makefile"
+  "${NEXT_LIBC_NEXT_SYS_ASM_SOURCE_DIR}/SYS.h"
+  "${NEXT_LIBC_NEXT_SYS_ASM_SOURCE_DIR}/syscall.h"
+  "${NEXT_LIBC_NEXT_SYS_ASM_SOURCE_DIR}/cframe.h"
+  "${NEXT_SYSROOT}/usr/include/mach/m68k/syscall_sw.h"
+  "${NEXT_LIBC_NEXT_SYS_ASM_HELPER}"
+  "${NEXT_LIBC_NEXT_SYS_ASM_MANIFEST}")
+file(STRINGS "${NEXT_LIBC_NEXT_SYS_ASM_MANIFEST}"
+  NEXT_LIBC_NEXT_SYS_ASM_INVENTORY)
+list(LENGTH NEXT_LIBC_NEXT_SYS_ASM_INVENTORY
+  NEXT_LIBC_NEXT_SYS_ASM_INVENTORY_COUNT)
+if(NOT NEXT_LIBC_NEXT_SYS_ASM_INVENTORY_COUNT EQUAL 127)
+  message(FATAL_ERROR
+    "The libc/next/sys SFILES inventory must contain all 127 original units")
+endif()
+foreach(source IN LISTS NEXT_LIBC_NEXT_SYS_ASM_INVENTORY)
+  if(NOT source MATCHES "^[A-Za-z0-9_]+\\.s$")
+    message(FATAL_ERROR "Invalid libc/next/sys SFILES entry: ${source}")
+  endif()
+  set(source_path "${NEXT_LIBC_NEXT_SYS_ASM_SOURCE_DIR}/${source}")
+  if(NOT EXISTS "${source_path}")
+    message(FATAL_ERROR "Missing original libc/next/sys assembly source: ${source_path}")
+  endif()
+  list(APPEND NEXT_LIBC_NEXT_SYS_ASM_INPUTS "${source_path}")
+endforeach()
+set(NEXT_LIBC_NEXT_SYS_ASM_BYPRODUCTS
+  "${NEXT_LIBC_NEXT_SYS_ASM_OUTPUT_DIR}/compat/include/next/syscall_sw.h"
+  "${NEXT_LIBC_NEXT_SYS_ASM_OUTPUT_DIR}/libc-34.1/usr.include")
+foreach(source IN LISTS NEXT_LIBC_NEXT_SYS_ASM_SOURCES)
+  get_filename_component(stem "${source}" NAME_WE)
+  foreach(suffix pp.s d translated.s o disassembly.txt headers.txt)
+    list(APPEND NEXT_LIBC_NEXT_SYS_ASM_BYPRODUCTS
+      "${NEXT_LIBC_NEXT_SYS_ASM_OUTPUT_DIR}/${stem}.${suffix}")
+  endforeach()
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_NEXT_SYS_ASM_INPUTS})
+add_custom_command(OUTPUT "${NEXT_LIBC_NEXT_SYS_ASM_RECEIPT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_NEXT_SYS_ASM_HELPER}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --sysroot "${NEXT_SYSROOT}"
+    --clang "${NEXT_CLANG}"
+    --llvm-mc "${NEXT_LIBC_NEXT_SYS_ASM_MC}"
+    --llvm-objdump "${NEXT_LIBC_NEXT_SYS_ASM_OBJDUMP}"
+    --manifest "${NEXT_LIBC_NEXT_SYS_ASM_MANIFEST}"
+    --output-dir "${NEXT_LIBC_NEXT_SYS_ASM_OUTPUT_DIR}"
+  DEPENDS ${NEXT_LIBC_NEXT_SYS_ASM_INPUTS}
+    "${NEXT_CLANG}" "${NEXT_LIBC_NEXT_SYS_ASM_MC}"
+    "${NEXT_LIBC_NEXT_SYS_ASM_OBJDUMP}"
+  BYPRODUCTS ${NEXT_LIBC_NEXT_SYS_ASM_BYPRODUCTS}
+  COMMENT "Checking the bounded original libc/next/sys assembly subset"
+  VERBATIM)
+add_custom_target(nextstep-original-libc-next-sys-asm-check
+  DEPENDS "${NEXT_LIBC_NEXT_SYS_ASM_RECEIPT}")
