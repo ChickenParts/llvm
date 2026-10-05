@@ -590,7 +590,8 @@ class MxDiMuOp_DD<string MN, bits<4> CMD, bit SIGNED = false,
 }
 
 // $dreg <- $dreg op $dreg
-class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false>
+class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false,
+                       bit IS_DIVIDE = false>
     : MxInst<(outs MxDRD32:$dst), (ins MxDRD32:$src, MxDRD32:$opd), MN#"\t$opd, $dst",
              [(set i32:$dst, CCR, (NODE i32:$src, i32:$opd))]> {
   let Inst = (ascend
@@ -601,8 +602,9 @@ class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false>
       (operand "$dst", 3),
       !if(SIGNED, 0b1, 0b0),
       /*SIZE*/0b0, 0b0000000,
-      // Dr REGISTER
-      0b000)
+      // DIV.L also returns a remainder in Dr. This is quotient-only codegen,
+      // so alias Dr with Dq (dst) to avoid clobbering another live register.
+      !if(IS_DIVIDE, (operand "$dst", 3), (descend 0b000)))
   );
 }
 
@@ -633,8 +635,10 @@ multiclass MxDiMuOp<string MN, bits<4> CMD> {
 
 defm DIV : MxDiMuOp<"div", 0x8>;
 
-def SDIVd32d32 : MxDiMuOp_DD_Long<"divs.l", sdiv, 0x131, /*SIGNED*/true>;
-def UDIVd32d32 : MxDiMuOp_DD_Long<"divu.l", udiv, 0x131, /*SIGNED*/false>;
+def SDIVd32d32 : MxDiMuOp_DD_Long<"divs.l", sdiv, 0x131, /*SIGNED*/true,
+                                  /*IS_DIVIDE*/true>;
+def UDIVd32d32 : MxDiMuOp_DD_Long<"divu.l", udiv, 0x131, /*SIGNED*/false,
+                                  /*IS_DIVIDE*/true>;
 
 // This is used to cast immediates to 16-bits for operations which don't
 // support smaller immediate sizes.
