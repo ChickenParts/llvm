@@ -74,10 +74,43 @@ These archives are excluded from the default build and use distinctive
 `libnext-original-*` filenames in `lib/`. The three full-library lists cover
 11 libdb C files, 30 libm IEEE C files, and 17 Objective-C runtime units
 (including dispatch assembly). Seven libc component lists cover 171 C files.
-The next/sys target covers C support only; its syscall assembly needs a
-dedicated preprocess/assemble recipe. Generated version stamps and profiling
-variants are outside this source-acceptance milestone. Component compilation
-is not acceptance of a complete or replacement runtime.
+The next/sys archive target covers its four C support files only. The separate
+`nextstep-original-libc-next-sys-asm-check` target is a bounded compile-only
+check for four of the 127 historical assembly units. Generated version stamps
+and profiling variants are outside this source-acceptance milestone. Component
+compilation is not acceptance of a complete or replacement runtime.
+
+### Original libc/next/sys assembly compile-only subset
+
+The archived `libc-34.1/libc/next/sys/Makefile` lists exactly 127 `SFILES`;
+the complete ordered list is tracked in `libc-next-sys-sfiles.txt` and is
+compared with the read-only source archive before the check runs. The same gate
+pins the archived Makefile, four selected assembly units and their macro
+headers, and the SDK's M68k syscall macro header. It verifies the historical
+`.s.o` recipe (`$(CC) -MD -E $(CFLAGS) $(COPTS) -DASSEMBLER`, then
+`$(AS) x.s -o $@`) and its `STD_COPTS=-O -g` / `PROF_COPTS=-O -pg` profiles.
+Only STD is built: this Clang does not set the historical `PROF` preprocessor
+macro when passed `-pg`, so no profiling output is claimed.
+
+The maintained target compiles `accept.s`, `syscall.s`, `cerror.s`, and
+`_exit.s` (4/127). It uses the historical preprocessor flags and an
+output-only `<next/syscall_sw.h>` shim to the SDK's M68k-only
+`<mach/m68k/syscall_sw.h>`; the generic Mach syscall header would add unrelated
+kernel stubs. The syntax adapter joins only the archived `_ name` symbol form,
+converts only recognized Motorola operands and MOVEM masks, maps the two
+historical `+4` address-register operations to `ADDA.L #4,An`, and fails on
+unknown directives, instructions, or operands. The ADDQ-to-ADDA substitution
+preserves the address result and condition codes for these address-register
+forms: the [Motorola M68000 Family Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf)
+says ADDQ to an address register uses the full register and does not alter
+condition codes, while ADDA also leaves condition codes unchanged.
+
+The target assembles separate M68040 Mach-O objects and checks their trap-4
+sequences, error relocations, saved-register masks, and CPU subtype. It creates
+only build-tree outputs; it does not make an archive, link a runtime, or prove
+guest syscall behavior. The remaining 123 `SFILES` are explicitly still
+unsupported. Preprocessor warnings for trailing tokens in the archived
+`cframe.h` directives remain visible.
 
 ### Original objc-34 archive link fixture
 
