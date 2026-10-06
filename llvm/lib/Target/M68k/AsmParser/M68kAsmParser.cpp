@@ -1026,6 +1026,8 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
     MemOp.Op = M68kMemOp::Kind::RegPostIncrement;
   } else if (HasIndex) {
     MemOp.Op = M68kMemOp::Kind::RegIndirectDisplacementIndex;
+    if (!HasDisplacement)
+      MemOp.OuterDisp = MCConstantExpr::create(0, Parser.getContext());
   } else if (HasDisplacement) {
     MemOp.Op = M68kMemOp::Kind::RegIndirectDisplacement;
   } else {
