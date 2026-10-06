@@ -102,25 +102,26 @@ the original standalone loader instead enters at the first segment's address,
 so the boot/diagnostics gate independently requires `_entry` at that address.
 Passing this layout check will still require guest execution acceptance.
 
-The RELEASE040 keep-going build printed 34 of 35 planned actions and failed 12
-object rules. Its target-derived assym generation succeeds; the target C and
-assembly attempt still stops before monitor link. The main blockers include
-historical lvalue-cast expressions in `dev/km.c` and `subr/prf.c`, incomplete
-`struct u_char` uses, old assembler syntax in `sys/locore.s`, `subr/libc.s`,
-and POT assembly, plus inline assembly operands rejected by the maintained
-assembler. The receipt records exact failed object rules, compiler diagnostics,
-tool identities, source and configuration hashes, and whether a link stage ran.
-No `mon` output was linked, so the raw Mach-O file-size gate, S-record
-generation, CRC, PROM programming, and hardware loading were not run.
+The RELEASE040 build now compiles all seven C objects that previously failed.
+Pinned, output-only adapters translate cast-lvalue operations and inline
+assembly, including the 16-bit status-register contract. Five original assembly
+units still fail: `pot/MemoryTest.s`, `pot/POTUtils.s`, `subr/libc.s`,
+`pot/fpu_utils.s` and `sys/locore.s`. No original monitor has linked yet.
+
+`ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
+`mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original
+`srec` and `srec2crc` algorithms, M68040 MH_PRELOAD segments, reset/CRC symbols,
+and historical 65536-byte raw monitor limit. It flattens initialized text/data,
+zero-pads the PROM image, and updates the two original CRC fields only in its
+output. Its receipt records input/output hashes and explicitly leaves guest
+execution unaccepted. `ninja rom-package-probe` tests packaging on a synthetic
+cross-linked format fixture; it does not replace or accept the original monitor.
+The helper tests independently check CRC and S-record bytes/checksums.
 
 The historical `conf/config`, `conf/srec`, `conf/srec2crc`, `loadrom`, and
-`loadice` executables are Mach-O host tools from the original environment and
-are never executed or cross-run here. The configured host phase is the fixed
-RELEASE040 Ruby manifest/version generation only. S-record/CRC conversion and
-programmer operations remain explicit unsupported stages. In particular,
-the CRC routine is M68k assembly and is not presented as a native host tool.
-Even a passing raw Mach-O file-size gate would not establish the size or
-contents of a flattened PROM payload.
+`loadice` executables are never executed or cross-run here. RELEASE040 manifest
+and version generation use Ruby, as does the maintained packaging stage.
+PROM programmer operations and ROM/device boot acceptance remain outstanding.
 
 Build logs and generated manifests are under `build/`; `build/rom/RELEASE040/
 generated/assym.inputs.json` is the target-layout and input-hash receipt.
