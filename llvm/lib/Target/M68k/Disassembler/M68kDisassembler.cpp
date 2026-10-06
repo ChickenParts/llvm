@@ -120,12 +120,28 @@ static DecodeStatus DecodeSRCRegisterClass(MCInst &Inst,
   return DecodeStatus::Success;
 }
 
-static DecodeStatus DecodeVBRCRegisterClass(MCInst &Inst, uint64_t RegNo,
-                                            uint64_t Address,
-                                            const void *Decoder) {
-  if (RegNo != 0x801)
+static DecodeStatus DecodeMOVECRegCRegisterClass(MCInst &Inst,
+                                                 uint64_t RegNo,
+                                                 uint64_t Address,
+                                                 const void *Decoder) {
+  unsigned Reg;
+  switch (RegNo) {
+  case 0:
+    Reg = M68k::SFC;
+    break;
+  case 1:
+    Reg = M68k::DFC;
+    break;
+  case 2:
+    Reg = M68k::CACR;
+    break;
+  case 0x801:
+    Reg = M68k::VBR;
+    break;
+  default:
     return DecodeStatus::Fail;
-  Inst.addOperand(MCOperand::createReg(M68k::VBR));
+  }
+  Inst.addOperand(MCOperand::createReg(Reg));
   return DecodeStatus::Success;
 }
 

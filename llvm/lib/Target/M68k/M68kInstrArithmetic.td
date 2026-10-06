@@ -382,6 +382,8 @@ defm ADDQ : MxQuickOpReg<0>;
 defm ADDQ : MxQuickOpPostInc<0>;
 defm SUBQ : MxQuickOpReg<1>;
 defm SUBQ : MxQuickOpPostInc<1>;
+def SUBQ32p : MxQuickOpMem<MxSize32, 1, MxARID32,
+                           MxEncAddrMode_p<"dst">>;
 
 // SUBA.W sign-extends its immediate word to the 32-bit address register and
 // does not modify the condition codes.
@@ -623,6 +625,20 @@ class MxCmpA_RR
 
 def CMPA32rr : MxCmpA_RR;
 
+class MxCmpA_Immediate<MxSize SIZE, MxOperand IMM, bits<3> OPMODE>
+    : MxInst<(outs), (ins IMM:$imm, MxARD32:$dst),
+             "cmpa."#SIZE.Id#"\t$imm, $dst", []> {
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend 0b1011, (operand "$dst", 3), OPMODE,
+             MxEncAddrMode_i<"imm", SIZE.Num>.EA),
+    MxEncAddrMode_i<"imm", SIZE.Num>.Supplement
+  );
+}
+
+def CMPA16i : MxCmpA_Immediate<MxSize16, Mxi16imm, 0b011>;
+def CMPA32i : MxCmpA_Immediate<MxSize32, Mxi32imm, 0b111>;
+
 class MxCmpM<MxSize SIZE, MxOperand ARIPI>
     : MxInst<(outs), (ins ARIPI:$src, ARIPI:$dst),
              "cmpm."#SIZE.Id#"\t$src, $dst", []> {
@@ -658,6 +674,7 @@ class MxTstMem<MxType TYPE, MxOperand MEM, MxEncMemOp ENC>
 def TST8d  : MxTstReg<MxType8d>;
 def TST16d : MxTstReg<MxType16d>;
 def TST8o  : MxTstMem<MxType8, MxARIPI8, MxEncAddrMode_o<"mem">>;
+def TST8p  : MxTstMem<MxType8, MxARID8, MxEncAddrMode_p<"mem">>;
 
 def TST32d : MxTstReg<MxType32d>;
 def TST32j : MxTstMem<MxType32, MxType32.JOp, MxEncAddrMode_j<"mem">>;
