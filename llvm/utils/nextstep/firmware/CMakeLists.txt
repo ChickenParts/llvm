@@ -8,6 +8,7 @@ endif()
 
 set(NEXT_MACH_ROOT "" CACHE PATH "Read-only NeXTMach mk-108.1 source root")
 set(NEXT_ROM_ROOT "" CACHE PATH "Read-only NeXTROM source root")
+set(NEXT_LIBC_ROOT "" CACHE PATH "Read-only NeXTSrc libc-34.1/libc source root")
 set(NEXT_SYSROOT "" CACHE PATH "Read-only NeXTSTEP 3.1 SDK root")
 set(NEXT_TOOLCHAIN_ROOT "" CACHE PATH "Read-only maintained LLVM toolchain root")
 set(NEXT_CLANG "${NEXT_TOOLCHAIN_ROOT}/bin/clang" CACHE FILEPATH "Target Clang")
@@ -16,7 +17,7 @@ set(NEXT_LLVM_AR "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-ar" CACHE FILEPATH "LLVM archi
 set(NEXT_LLVM_NM "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-nm" CACHE FILEPATH "LLVM symbol inspector")
 set(NEXT_OPTIMIZATION_LEVEL "0" CACHE STRING "Firmware compile optimization level")
 
-foreach(variable NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
+foreach(variable NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_LIBC_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
   if(NOT IS_DIRECTORY "${${variable}}")
     message(FATAL_ERROR "${variable} must name an existing directory")
   endif()
@@ -38,7 +39,7 @@ cmake_path(IS_PREFIX NEXT_ALLOWED_OUTPUT_ROOT "${NEXT_OUTPUT}" NORMALIZE NEXT_OU
 if(NOT NEXT_OUTPUT_ALLOWED OR NEXT_OUTPUT STREQUAL NEXT_ALLOWED_OUTPUT_ROOT)
   message(FATAL_ERROR "Use a dedicated build directory below /mnt/build/llvm")
 endif()
-foreach(input NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT
+foreach(input NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_LIBC_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT
               NEXT_CLANG_REAL NEXT_LINKER_REAL NEXT_LLVM_AR_REAL NEXT_LLVM_NM_REAL)
   cmake_path(IS_PREFIX ${input} "${NEXT_OUTPUT}" NORMALIZE input_contains_output)
   cmake_path(IS_PREFIX NEXT_OUTPUT "${${input}}" NORMALIZE output_contains_input)
@@ -51,7 +52,20 @@ find_program(NEXT_RUBY ruby REQUIRED)
 set(NEXT_FIRMWARE_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/lib/firmware.rb")
 set(NEXT_STAND_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-c.rb")
 set(NEXT_STAND_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-asm.rb")
+set(NEXT_STAND_RUNTIME_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-runtime.rb")
 set(NEXT_PRELOAD_CHECKER "${CMAKE_CURRENT_SOURCE_DIR}/lib/check-preload.rb")
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_STAND_RUNTIME_ADAPTER}" compiler-rt-builtins
+          --clang "${NEXT_CLANG}" --llvm-nm "${NEXT_LLVM_NM}"
+          --toolchain-root "${NEXT_TOOLCHAIN_ROOT}"
+  RESULT_VARIABLE compiler_rt_status
+  OUTPUT_VARIABLE NEXT_COMPILER_RT_BUILTINS
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_VARIABLE compiler_rt_error)
+if(NOT compiler_rt_status EQUAL 0 OR NOT EXISTS "${NEXT_COMPILER_RT_BUILTINS}")
+  message(FATAL_ERROR "Could not resolve M68k compiler-rt builtins: ${compiler_rt_error}")
+endif()
+file(REAL_PATH "${NEXT_COMPILER_RT_BUILTINS}" NEXT_COMPILER_RT_BUILTINS)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_MACH_ROOT}/stand/Makefile"
   "${NEXT_MACH_ROOT}/stand/bootvers.c"
@@ -59,7 +73,13 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_ROM_ROOT}/conf/RELEASE040"
   "${NEXT_ROM_ROOT}/conf/files"
   "${NEXT_ROM_ROOT}/conf/files.next"
-  "${NEXT_FIRMWARE_HELPER}")
+  "${NEXT_LIBC_ROOT}/next/ansi/Makefile"
+  "${NEXT_LIBC_ROOT}/next/ansi/memcpy.s"
+  "${NEXT_STAND_RUNTIME_ADAPTER}"
+  "${NEXT_STAND_ASM_ADAPTER}"
+  "${NEXT_FIRMWARE_HELPER}"
+  "${NEXT_CLANG_REAL}"
+  "${NEXT_LLVM_NM_REAL}")
 set(NEXT_STAND_MANIFEST "${CMAKE_BINARY_DIR}/manifests/standalone.json")
 set(NEXT_ROM_MANIFEST "${CMAKE_BINARY_DIR}/manifests/RELEASE040.json")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/manifests")
@@ -241,6 +261,34 @@ add_custom_command(
   VERBATIM
   COMMENT "Archiving original standalone libsa members")
 
+set(stand_memcpy_stage_dir "${CMAKE_BINARY_DIR}/standalone/generated/libc-memcpy")
+set(stand_memcpy_preprocessed "${stand_memcpy_stage_dir}/memcpy.pp.s")
+set(stand_memcpy_depfile "${stand_memcpy_stage_dir}/memcpy.d")
+set(stand_memcpy_translated "${stand_memcpy_stage_dir}/memcpy.translated.s")
+set(stand_memcpy_provenance "${stand_memcpy_stage_dir}/memcpy.provenance.json")
+set(stand_memcpy_object "${CMAKE_BINARY_DIR}/standalone/obj/runtime/memcpy.o")
+get_filename_component(stand_memcpy_object_directory "${stand_memcpy_object}" DIRECTORY)
+add_custom_command(
+  OUTPUT "${stand_memcpy_preprocessed}" "${stand_memcpy_depfile}"
+         "${stand_memcpy_translated}" "${stand_memcpy_provenance}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_STAND_RUNTIME_ADAPTER}" prepare-memcpy
+          --libc-root "${NEXT_LIBC_ROOT}" --sysroot "${NEXT_SYSROOT}"
+          --clang "${NEXT_CLANG}" --output-dir "${stand_memcpy_stage_dir}"
+  DEPENDS "${NEXT_STAND_RUNTIME_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
+          "${NEXT_LIBC_ROOT}/next/ansi/Makefile"
+          "${NEXT_LIBC_ROOT}/next/ansi/memcpy.s"
+          "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+  VERBATIM
+  COMMENT "Preprocessing and translating original NeXTSrc memcpy.s")
+add_custom_command(
+  OUTPUT "${stand_memcpy_object}"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${stand_memcpy_object_directory}"
+  COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+          -x assembler -c "${stand_memcpy_translated}" -o "${stand_memcpy_object}"
+  DEPENDS "${stand_memcpy_translated}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+  VERBATIM
+  COMMENT "Assembling original standalone memcpy implementation")
+
 function(next_make_version out_variable program)
   set(source "${NEXT_MACH_ROOT}/stand/${program}vers.c")
   if(program STREQUAL "diag")
@@ -293,13 +341,17 @@ add_custom_command(
   COMMAND "${NEXT_CLANG}" ${NEXT_STAND_LINK_FLAGS}
           "-Wl,-segaddr,__TEXT,${NEXT_BOOT_ADDRESS}" -Wl,-e,_entry
           ${stand_startup_objects} ${stand_boot_objects}
-          "${stand_boot_version_object}" "${stand_libsa_archive}" -o "${stand_boot}"
+          "${stand_boot_version_object}"
+          "${stand_libsa_archive}"
+          "${stand_memcpy_object}"
+          "${NEXT_COMPILER_RT_BUILTINS}" -o "${stand_boot}"
   COMMAND "${NEXT_RUBY}" "${NEXT_PRELOAD_CHECKER}" --input "${stand_boot}"
           --text-address "${NEXT_BOOT_ADDRESS}" --entry _entry --nm "${NEXT_LLVM_NM}"
   DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
           "${NEXT_PRELOAD_CHECKER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
           ${stand_startup_objects} ${stand_boot_objects}
           "${stand_boot_version_object}" "${stand_libsa_archive}"
+          "${stand_memcpy_object}" "${NEXT_COMPILER_RT_BUILTINS}"
   VERBATIM
   COMMENT "Linking standalone boot at ${NEXT_BOOT_ADDRESS}")
 add_custom_command(
@@ -307,17 +359,22 @@ add_custom_command(
   COMMAND "${NEXT_CLANG}" ${NEXT_STAND_LINK_FLAGS}
           "-Wl,-segaddr,__TEXT,${NEXT_DIAG_ADDRESS}" -Wl,-e,_entry
           ${stand_startup_objects} ${stand_diagnostics_objects}
-          "${stand_diag_version_object}" "${stand_libsa_archive}" -o "${stand_diagnostics}"
+          "${stand_diag_version_object}"
+          "${stand_libsa_archive}"
+          "${stand_memcpy_object}"
+          "${NEXT_COMPILER_RT_BUILTINS}" -o "${stand_diagnostics}"
   COMMAND "${NEXT_RUBY}" "${NEXT_PRELOAD_CHECKER}" --input "${stand_diagnostics}"
           --text-address "${NEXT_DIAG_ADDRESS}" --entry _entry --nm "${NEXT_LLVM_NM}"
   DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
           "${NEXT_PRELOAD_CHECKER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
           ${stand_startup_objects} ${stand_diagnostics_objects}
           "${stand_diag_version_object}" "${stand_libsa_archive}"
+          "${stand_memcpy_object}" "${NEXT_COMPILER_RT_BUILTINS}"
   VERBATIM
   COMMENT "Linking standalone diagnostics at ${NEXT_DIAG_ADDRESS}")
 add_custom_target(boot DEPENDS "${stand_boot}")
 add_custom_target(diagnostics DEPENDS "${stand_diagnostics}")
+add_custom_target(standalone-runtime DEPENDS "${stand_memcpy_object}")
 add_custom_target(standalone-manifest DEPENDS "${NEXT_STAND_MANIFEST}")
 get_property(stand_translated_sources GLOBAL PROPERTY NEXT_STAND_TRANSLATED_SOURCES)
 add_custom_target(standalone-assembly-stage DEPENDS ${stand_translated_sources})
@@ -329,6 +386,14 @@ add_custom_target(helper-tests
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
           "NEXT_STANDALONE_C_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-c.rb"
+  COMMAND "${CMAKE_COMMAND}" -E env
+          "NEXT_LIBC_ROOT=${NEXT_LIBC_ROOT}"
+          "NEXT_SYSROOT=${NEXT_SYSROOT}"
+          "NEXT_CLANG=${NEXT_CLANG}"
+          "NEXT_LLVM_NM=${NEXT_LLVM_NM}"
+          "NEXT_TOOLCHAIN_ROOT=${NEXT_TOOLCHAIN_ROOT}"
+          "NEXT_STANDALONE_RUNTIME_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests/standalone-runtime"
+          "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/standalone-runtime_test.rb"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   VERBATIM)
 
