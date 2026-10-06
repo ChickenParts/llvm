@@ -14,6 +14,7 @@ cmake -G Ninja \
   -B /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build \
   -DNEXT_MACH_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1 \
   -DNEXT_ROM_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTROM \
+  -DNEXT_LIBC_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/libc \
   -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
   -DNEXT_OPTIMIZATION_LEVEL=0
@@ -31,6 +32,15 @@ flag is represented as `-std=gnu89`. Boot and diagnostics version C files are
 generated from the archived `bootvers.c` and `diagvers.c` contents; this keeps
 the recorded version bytes without inventing a new timestamp or invoking the
 historical `vers_string` Mach-O tool.
+
+Standalone `_memcpy` comes from the original NeXTSrc `libc/next/ansi/memcpy.s`
+and stays outside the historical 19-member `libsa.a`. Its source and original
+`.s.o` preprocessing recipe are SHA-256 pinned; the maintained adapter writes
+only preprocessed, translated, and provenance files below the selected build
+directory. Both `-nostdlib` links query the configured Clang for its
+`m68k-next-nextstep` M68040 compiler-rt archive, check that it defines
+`___modsi3` and `___umodsi3`, then pass it explicitly after `libsa.a` and the
+separate `memcpy.o`.
 
 For RELEASE040, the host-side Ruby parser reads `conf/RELEASE040`, `conf/files`,
 and `conf/files.next`. It selects `standard` rows and optional rows enabled by
