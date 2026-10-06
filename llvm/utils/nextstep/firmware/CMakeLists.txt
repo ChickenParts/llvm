@@ -13,6 +13,7 @@ set(NEXT_TOOLCHAIN_ROOT "" CACHE PATH "Read-only maintained LLVM toolchain root"
 set(NEXT_CLANG "${NEXT_TOOLCHAIN_ROOT}/bin/clang" CACHE FILEPATH "Target Clang")
 set(NEXT_LINKER "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld" CACHE FILEPATH "Mach-O linker")
 set(NEXT_LLVM_AR "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-ar" CACHE FILEPATH "LLVM archiver")
+set(NEXT_LLVM_NM "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-nm" CACHE FILEPATH "LLVM symbol inspector")
 set(NEXT_OPTIMIZATION_LEVEL "0" CACHE STRING "Firmware compile optimization level")
 
 foreach(variable NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
@@ -21,7 +22,7 @@ foreach(variable NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
   endif()
   file(REAL_PATH "${${variable}}" ${variable})
 endforeach()
-foreach(variable NEXT_CLANG NEXT_LINKER NEXT_LLVM_AR)
+foreach(variable NEXT_CLANG NEXT_LINKER NEXT_LLVM_AR NEXT_LLVM_NM)
   if(NOT EXISTS "${${variable}}" OR IS_DIRECTORY "${${variable}}")
     message(FATAL_ERROR "${variable} must name an existing executable")
   endif()
@@ -38,7 +39,7 @@ if(NOT NEXT_OUTPUT_ALLOWED OR NEXT_OUTPUT STREQUAL NEXT_ALLOWED_OUTPUT_ROOT)
   message(FATAL_ERROR "Use a dedicated build directory below /mnt/build/llvm")
 endif()
 foreach(input NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT
-              NEXT_CLANG_REAL NEXT_LINKER_REAL NEXT_LLVM_AR_REAL)
+              NEXT_CLANG_REAL NEXT_LINKER_REAL NEXT_LLVM_AR_REAL NEXT_LLVM_NM_REAL)
   cmake_path(IS_PREFIX ${input} "${NEXT_OUTPUT}" NORMALIZE input_contains_output)
   cmake_path(IS_PREFIX NEXT_OUTPUT "${${input}}" NORMALIZE output_contains_input)
   if(input_contains_output OR output_contains_input)
@@ -48,6 +49,8 @@ endforeach()
 
 find_program(NEXT_RUBY ruby REQUIRED)
 set(NEXT_FIRMWARE_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/lib/firmware.rb")
+set(NEXT_STAND_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-c.rb")
+set(NEXT_PRELOAD_CHECKER "${CMAKE_CURRENT_SOURCE_DIR}/lib/check-preload.rb")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_MACH_ROOT}/stand/Makefile"
   "${NEXT_MACH_ROOT}/stand/bootvers.c"
@@ -129,6 +132,20 @@ function(next_make_object out_variable group source_relative)
     list(APPEND compile_flags "-I${directory}")
   endforeach()
   list(APPEND compile_flags ${NEXT_STAND_DEFINES})
+  if(source_relative MATCHES "^stand/(en|sys|diagnostics)\\.c$")
+    set(original_source "${source}")
+    get_filename_component(original_directory "${original_source}" DIRECTORY)
+    set(source "${CMAKE_BINARY_DIR}/standalone/generated/${source_relative}")
+    add_custom_command(
+      OUTPUT "${source}" "${source}.provenance.json"
+      COMMAND "${NEXT_RUBY}" "${NEXT_STAND_C_ADAPTER}"
+              --mach-root "${NEXT_MACH_ROOT}" --source "${original_source}"
+              --output "${source}" --provenance "${source}.provenance.json"
+      DEPENDS "${original_source}" "${NEXT_STAND_C_ADAPTER}"
+      VERBATIM
+      COMMENT "Preparing pinned standalone C source ${source_relative}")
+    list(APPEND compile_flags "-iquote${original_directory}")
+  endif()
   if(source MATCHES "\\.s$")
     list(APPEND compile_flags -x assembler-with-cpp)
     if(NOT source_relative STREQUAL "stand/sacrt0.s")
@@ -250,10 +267,13 @@ set(NEXT_STAND_LINK_FLAGS
 add_custom_command(
   OUTPUT "${stand_boot}"
   COMMAND "${NEXT_CLANG}" ${NEXT_STAND_LINK_FLAGS}
-          "-Wl,-segaddr,__TEXT,${NEXT_BOOT_ADDRESS}"
+          "-Wl,-segaddr,__TEXT,${NEXT_BOOT_ADDRESS}" -Wl,-e,_entry
           ${stand_startup_objects} ${stand_boot_objects}
           "${stand_boot_version_object}" "${stand_libsa_archive}" -o "${stand_boot}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_PRELOAD_CHECKER}" --input "${stand_boot}"
+          --text-address "${NEXT_BOOT_ADDRESS}" --entry _entry --nm "${NEXT_LLVM_NM}"
   DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
+          "${NEXT_PRELOAD_CHECKER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
           ${stand_startup_objects} ${stand_boot_objects}
           "${stand_boot_version_object}" "${stand_libsa_archive}"
   VERBATIM
@@ -261,10 +281,13 @@ add_custom_command(
 add_custom_command(
   OUTPUT "${stand_diagnostics}"
   COMMAND "${NEXT_CLANG}" ${NEXT_STAND_LINK_FLAGS}
-          "-Wl,-segaddr,__TEXT,${NEXT_DIAG_ADDRESS}"
+          "-Wl,-segaddr,__TEXT,${NEXT_DIAG_ADDRESS}" -Wl,-e,_entry
           ${stand_startup_objects} ${stand_diagnostics_objects}
           "${stand_diag_version_object}" "${stand_libsa_archive}" -o "${stand_diagnostics}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_PRELOAD_CHECKER}" --input "${stand_diagnostics}"
+          --text-address "${NEXT_DIAG_ADDRESS}" --entry _entry --nm "${NEXT_LLVM_NM}"
   DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
+          "${NEXT_PRELOAD_CHECKER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
           ${stand_startup_objects} ${stand_diagnostics_objects}
           "${stand_diag_version_object}" "${stand_libsa_archive}"
   VERBATIM
@@ -275,6 +298,10 @@ add_custom_target(standalone-manifest DEPENDS "${NEXT_STAND_MANIFEST}")
 
 add_custom_target(helper-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/firmware_test.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/preload_test.rb"
+  COMMAND "${CMAKE_COMMAND}" -E env "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
+          "NEXT_STANDALONE_C_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests"
+          "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-c.rb"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   VERBATIM)
 

@@ -53,13 +53,24 @@ scan. The extracted header contains all 42 original macros, including
 
 The 2026-10-05 `-O0` Ninja attempts use `-ffreestanding`, which accepts the
 archived firmware entry-point signatures, and keeps historical incompatible
-pointer warnings visible without treating them as fatal. The standalone
-latest standalone keep-going invocation printed six of nine planned actions
-and reproduced six failed object rules. Remaining failures include the
-incomplete `struct u_char` in `en.c`, the
-conflicting `dlook` declaration in `sys.c`, and LLVM's rejection of the NeXT
-assembler dialect in `sacrt0.s`, `misc.s`, and `next/libc.s`. Ninja did not
-create `libsa.a` or invoke either standalone linker.
+pointer warnings visible without treating them as fatal. The maintained C
+adapter now compiles `stand/en.c`, `stand/sys.c`, and `stand/diagnostics.c`.
+It corrects the incomplete `struct u_char` declaration to match the original
+`tftp.c` definition, matches `dlook`'s static definition, and translates the
+inline register spelling and MOVEM masks without changing their registers.
+Each input is SHA-256 pinned; transformed sources and their provenance live
+only in the build tree. Original quoted-header lookup is retained. Adapter
+tests reject modified inputs and output paths overlapping the source archive.
+
+Standalone assembly still blocks `libsa.a`, boot, and diagnostics. The legacy
+syntax translation and missing M68k MC instructions are separate work; no
+successful boot or diagnostics link is claimed. LLVM issue #99 tracks the
+additional linker gap: the current `ld64.lld` accepts `-preload` and `-segaddr`
+with warnings but emits an ordinary executable. Both standalone link rules
+now request `_entry` explicitly and reject outputs unless they are big-endian
+M68040 `MH_PRELOAD` files with external headers, the recorded text address,
+contiguous text/data payload, and the entry at the first loaded instruction.
+Passing this layout check will still require guest execution acceptance.
 
 The RELEASE040 keep-going build printed 34 of 35 planned actions and failed 12
 object rules. Its target-derived assym generation succeeds; the target C and
