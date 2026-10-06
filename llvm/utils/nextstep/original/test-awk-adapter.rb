@@ -12,7 +12,7 @@ EXPECTED_CFILES = %w[
   b.c lib.c main.c parse.c freeze.c run.c token.c tran.c
 ].freeze
 INPUTS = %w[
-  Makefile awk.g.y awk.lx.l b.c lib.c proc.c token.c tokenscript
+  Makefile awk.g.y awk.lx.l awk.def b.c lib.c main.c parse.c freeze.c run.c tran.c proc.c token.c tokenscript
 ].freeze
 
 def assert(condition, message)
@@ -106,6 +106,20 @@ Dir.mktmpdir('awk-adapter-test-', work_root) do |work_dir|
     assert(staged_b.include?("void #{name}("),
            "staged b.c does not preserve #{name} as a void function")
   end
+  staged_parse = File.read(File.join(output_dir, 'parse.c'))
+  assert(staged_parse.include?('x = node0((int)a);'),
+         'cell pointer must explicitly enter the historical 32-bit node slot')
+  assert(File.read(File.join(output_dir, 'run.c')).include?('void tempfree(a) obj a;'),
+         'tempfree must retain its side-effect-only contract')
+  assert(File.read(File.join(output_dir, 'tran.c')).include?('void freesymtab(ap)'),
+         'freesymtab must retain its side-effect-only contract')
+  assert(File.read(File.join(output_dir, 'awk.def')).include?('#include <math.h>'),
+         'AWK math declarations must use the original SDK interface')
+  lexer = File.read(File.join(output_dir, 'awk.lx.c'))
+  assert(lexer.include?('switch (YY_START)'),
+         'scanner entry must retain the pending closing-brace state')
+  assert(lexer.include?('awk_lex_input()') && !lexer.include?('yysptr > yysbuf'),
+         'scanner input must use the modern generator buffer contract')
   token_source = File.read(File.join(output_dir, 'token.c'))
   assert(token_source.include?('if (n<FIRSTTOKEN || n >= LASTTOKEN)'),
          'token-name lookup does not account for Bison reserved token 257')

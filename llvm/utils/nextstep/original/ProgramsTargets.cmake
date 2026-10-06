@@ -6,7 +6,7 @@
 set(NEXT_AWK_SOURCE_DIR "${NEXT_SOURCE_ROOT}/sgcmds-18/bin/awk")
 set(NEXT_AWK_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-awk.rb")
 set(NEXT_AWK_ADAPTER_TEST "${CMAKE_CURRENT_LIST_DIR}/test-awk-adapter.rb")
-set(NEXT_AWK_GENERATED_DIR "${CMAKE_BINARY_DIR}/awk-host-stages-v2")
+set(NEXT_AWK_GENERATED_DIR "${CMAKE_BINARY_DIR}/awk-host-stages-v3")
 
 # Exact `CFILES` assignment in sgcmds-18/bin/awk/Makefile.
 set(NEXT_AWK_CFILES
@@ -28,10 +28,16 @@ foreach(tool_var NEXT_AWK_HOST_CC NEXT_AWK_HOST_BISON NEXT_AWK_HOST_FLEX
 endforeach()
 
 set(NEXT_AWK_GENERATED_OUTPUTS
+  "${NEXT_AWK_GENERATED_DIR}/awk.def"
   "${NEXT_AWK_GENERATED_DIR}/awk.h"
   "${NEXT_AWK_GENERATED_DIR}/awk.lx.c"
   "${NEXT_AWK_GENERATED_DIR}/b.c"
   "${NEXT_AWK_GENERATED_DIR}/lib.c"
+  "${NEXT_AWK_GENERATED_DIR}/main.c"
+  "${NEXT_AWK_GENERATED_DIR}/parse.c"
+  "${NEXT_AWK_GENERATED_DIR}/freeze.c"
+  "${NEXT_AWK_GENERATED_DIR}/run.c"
+  "${NEXT_AWK_GENERATED_DIR}/tran.c"
   "${NEXT_AWK_GENERATED_DIR}/proctab.c"
   "${NEXT_AWK_GENERATED_DIR}/token.c"
   "${NEXT_AWK_GENERATED_DIR}/y.tab.c"
@@ -42,6 +48,7 @@ set(NEXT_AWK_GENERATOR_INPUTS
   "${NEXT_AWK_SOURCE_DIR}/Makefile"
   "${NEXT_AWK_SOURCE_DIR}/awk.g.y"
   "${NEXT_AWK_SOURCE_DIR}/awk.lx.l"
+  "${NEXT_AWK_SOURCE_DIR}/awk.def"
   "${NEXT_AWK_SOURCE_DIR}/proc.c"
   "${NEXT_AWK_SOURCE_DIR}/token.c"
   "${NEXT_AWK_SOURCE_DIR}/tokenscript"
@@ -73,6 +80,11 @@ set_source_files_properties(
   "${NEXT_AWK_GENERATED_DIR}/awk.lx.c"
   "${NEXT_AWK_GENERATED_DIR}/b.c"
   "${NEXT_AWK_GENERATED_DIR}/lib.c"
+  "${NEXT_AWK_GENERATED_DIR}/main.c"
+  "${NEXT_AWK_GENERATED_DIR}/parse.c"
+  "${NEXT_AWK_GENERATED_DIR}/freeze.c"
+  "${NEXT_AWK_GENERATED_DIR}/run.c"
+  "${NEXT_AWK_GENERATED_DIR}/tran.c"
   "${NEXT_AWK_GENERATED_DIR}/proctab.c"
   "${NEXT_AWK_GENERATED_DIR}/token.c"
   "${NEXT_AWK_GENERATED_DIR}/y.tab.c"
@@ -80,12 +92,7 @@ set_source_files_properties(
 
 set(NEXT_AWK_OBJECT_SOURCES)
 foreach(source IN LISTS NEXT_AWK_CFILES)
-  if(source STREQUAL "token.c" OR source STREQUAL "b.c" OR
-     source STREQUAL "lib.c")
-    list(APPEND NEXT_AWK_OBJECT_SOURCES "${NEXT_AWK_GENERATED_DIR}/${source}")
-  else()
-    list(APPEND NEXT_AWK_OBJECT_SOURCES "${NEXT_AWK_SOURCE_DIR}/${source}")
-  endif()
+  list(APPEND NEXT_AWK_OBJECT_SOURCES "${NEXT_AWK_GENERATED_DIR}/${source}")
 endforeach()
 list(APPEND NEXT_AWK_OBJECT_SOURCES
   "${NEXT_AWK_GENERATED_DIR}/awk.lx.c"
@@ -102,6 +109,19 @@ target_compile_options(next_awk_objects PRIVATE -std=gnu89 -g -fwritable-strings
 target_link_libraries(next_awk_objects PRIVATE next_original_policy)
 add_custom_target(nextstep-original-awk-object-check
   DEPENDS next_awk_objects nextstep-original-awk-host-stage)
+
+if(NEXT_LINKER AND NEXT_BUILTINS_ARCHIVE)
+  add_executable(next_awk EXCLUDE_FROM_ALL $<TARGET_OBJECTS:next_awk_objects>)
+  set_target_properties(next_awk PROPERTIES OUTPUT_NAME awk)
+  # This SDK exposes exp/log/sqrt through libsys_s rather than a separate
+  # libm import archive. Keep the normal driver's original SDK runtime link.
+  target_link_libraries(next_awk PRIVATE next_original_policy)
+  add_custom_command(TARGET next_awk POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      --allow-fvmlib "$<TARGET_FILE:next_awk>"
+    VERBATIM)
+  add_custom_target(nextstep-original-awk DEPENDS next_awk)
+endif()
 
 add_custom_target(nextstep-test-original-awk-adapter
   COMMAND "${NEXT_RUBY}" "${NEXT_AWK_ADAPTER_TEST}"
