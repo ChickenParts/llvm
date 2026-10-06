@@ -1,0 +1,417 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+cmake_minimum_required(VERSION 3.20)
+
+if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
+  message(FATAL_ERROR "Use -G Ninja for the original-source overlay")
+endif()
+
+set(NEXT_SOURCE_ROOT
+  "/home/blanham/projects/NeXT/references/original-source/NeXTDPS/ps-45.8"
+  CACHE PATH "Read-only original NeXTDPS ps-45.8 source root")
+set(NEXT_STARTUP_ROOT
+  "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/libc/next/csu"
+  CACHE PATH "Read-only original NeXTSTEP startup source directory")
+set(NEXT_KERNEL_ROOT
+  "/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1"
+  CACHE PATH "Read-only original NeXT Mach kernel headers")
+set(NEXT_PUBLIC_INCLUDE_ROOT
+  "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/usr.include"
+  CACHE PATH "Read-only original NeXTSTEP public compatibility headers")
+set(NEXT_COMPILER_INCLUDE_ROOT
+  "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/cc-31.1/include"
+  CACHE PATH "Read-only original NeXT compiler interface headers")
+set(NEXT_SYSROOT "/mnt/build/llvm/nextstep-bringup/sdk-nextstep31"
+  CACHE PATH "Read-only original NeXTSTEP 3.1 SDK")
+set(NEXT_TOOLCHAIN "/mnt/build/llvm/metachicken-llvm"
+  CACHE PATH "Canonical LLVM toolchain")
+set(NEXT_SHARED_SOURCE "/mnt/build/llvm/metachicken-source"
+  CACHE PATH "Shared LLVM source checkout; build output must remain separate")
+set(NEXT_BUILD_STAGE "" CACHE STRING
+  "Original Makefile stage: DEVELOP (-O0) or EXPORT (-O1)")
+set_property(CACHE NEXT_BUILD_STAGE PROPERTY STRINGS DEVELOP EXPORT)
+
+foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
+              NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
+  if(NOT IS_DIRECTORY "${${input}}")
+    message(FATAL_ERROR "${input} must name an existing read-only input directory: ${${input}}")
+  endif()
+  file(REAL_PATH "${${input}}" ${input})
+endforeach()
+if(IS_DIRECTORY "${NEXT_SHARED_SOURCE}")
+  file(REAL_PATH "${NEXT_SHARED_SOURCE}" NEXT_SHARED_SOURCE)
+endif()
+
+file(REAL_PATH "${CMAKE_BINARY_DIR}" next_output)
+file(REAL_PATH "/mnt/build/llvm" next_allowed_root)
+cmake_path(IS_PREFIX next_allowed_root "${next_output}" NORMALIZE output_under_allowed_root)
+if(NOT output_under_allowed_root OR next_output STREQUAL next_allowed_root)
+  message(FATAL_ERROR "Use a dedicated build directory below /mnt/build/llvm")
+endif()
+
+foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
+              NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN
+              NEXT_SHARED_SOURCE CMAKE_CURRENT_SOURCE_DIR)
+  if(NOT IS_DIRECTORY "${${input}}")
+    continue()
+  endif()
+  file(REAL_PATH "${${input}}" input_real)
+  cmake_path(IS_PREFIX input_real "${next_output}" NORMALIZE input_contains_output)
+  cmake_path(IS_PREFIX next_output "${input_real}" NORMALIZE output_contains_input)
+  if(input_contains_output OR output_contains_input)
+    message(FATAL_ERROR "Build directory overlaps read-only or project input ${input}: ${input_real}")
+  endif()
+endforeach()
+
+project(NeXTWindowServerOriginalSources LANGUAGES C ASM)
+if(NOT CMAKE_C_COMPILER_TARGET STREQUAL "m68k-next-nextstep")
+  message(FATAL_ERROR "Use cmake/NeXTSTEPToolchain.cmake for m68k-next-nextstep")
+endif()
+if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
+  message(FATAL_ERROR "Use -G Ninja for the original-source overlay")
+endif()
+find_program(NEXT_RUBY ruby REQUIRED)
+find_program(NEXT_CSH_EXECUTABLE NAMES csh tcsh)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
+set(NEXT_PINNED_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/manifests/ps-45.8.json")
+set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --startup-root "${NEXT_STARTUP_ROOT}"
+    --verify "${NEXT_PINNED_MANIFEST}"
+    --output "${NEXT_BUILD_MANIFEST}"
+  RESULT_VARIABLE manifest_status
+  OUTPUT_VARIABLE manifest_output
+  ERROR_VARIABLE manifest_error)
+if(NOT manifest_status EQUAL 0)
+  message(FATAL_ERROR "Original WindowServer source manifest rejected the inputs:\n${manifest_output}${manifest_error}")
+endif()
+message(STATUS "${manifest_output}")
+
+file(READ "${NEXT_BUILD_MANIFEST}" NEXT_MANIFEST_JSON)
+string(JSON NEXT_STAGE_DEFAULT GET "${NEXT_MANIFEST_JSON}" configured_profile makefile_config STAGE)
+if(NOT NEXT_BUILD_STAGE)
+  set(NEXT_BUILD_STAGE "${NEXT_STAGE_DEFAULT}" CACHE STRING
+    "Original Makefile stage: DEVELOP (-O0) or EXPORT (-O1)" FORCE)
+endif()
+if(NOT NEXT_BUILD_STAGE MATCHES "^(DEVELOP|EXPORT)$")
+  message(FATAL_ERROR "NEXT_BUILD_STAGE must be DEVELOP or EXPORT")
+endif()
+string(JSON NEXT_ISP GET "${NEXT_MANIFEST_JSON}" configured_profile makefile_config ISP)
+string(JSON NEXT_OS GET "${NEXT_MANIFEST_JSON}" configured_profile makefile_config OS)
+string(JSON NEXT_OBJTAG GET "${NEXT_MANIFEST_JSON}" configured_profile makefile_config OBJTAG)
+string(JSON NEXT_DEVELOP_FLAGS GET "${NEXT_MANIFEST_JSON}" configured_profile makefile_config CFLAGS_DEVELOP)
+string(JSON NEXT_EXPORT_FLAGS GET "${NEXT_MANIFEST_JSON}" configured_profile makefile_config CFLAGS_EXPORT)
+if(NOT NEXT_ISP STREQUAL "mc68020" OR NOT NEXT_OS STREQUAL "mach" OR
+   NOT NEXT_OBJTAG STREQUAL "mc68020" OR
+   NOT NEXT_DEVELOP_FLAGS STREQUAL "-g -m68881" OR
+   NOT NEXT_EXPORT_FLAGS STREQUAL "-O -g -m68881")
+  message(FATAL_ERROR "The pinned project profile is not the archived MC68020/Mach/68881 configuration")
+endif()
+
+set(NEXT_PROVENANCE "${CMAKE_BINARY_DIR}/generated/provenance.json")
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
+    --manifest "${NEXT_BUILD_MANIFEST}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --startup-root "${NEXT_STARTUP_ROOT}"
+    --kernel-root "${NEXT_KERNEL_ROOT}"
+    --public-include-root "${NEXT_PUBLIC_INCLUDE_ROOT}"
+    --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
+    --sdk-root "${NEXT_SYSROOT}"
+    --toolchain "${NEXT_TOOLCHAIN}"
+    --output "${NEXT_PROVENANCE}"
+  RESULT_VARIABLE provenance_status
+  OUTPUT_VARIABLE NEXT_PROVENANCE_FINGERPRINT
+  ERROR_VARIABLE provenance_error
+  OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT provenance_status EQUAL 0)
+  message(FATAL_ERROR "Could not record WindowServer build provenance:\n${provenance_error}")
+endif()
+file(READ "${NEXT_PROVENANCE}" NEXT_PROVENANCE_JSON)
+string(JSON NEXT_COMPILER_RT GET "${NEXT_PROVENANCE_JSON}" compiler compiler_rt path)
+set(NEXT_ARCHIVAL_INCLUDE_DIR "${CMAKE_BINARY_DIR}/archival-include")
+file(MAKE_DIRECTORY "${NEXT_ARCHIVAL_INCLUDE_DIR}/sys")
+foreach(header mach.h mach_extra.h cthreads.h)
+  configure_file("${NEXT_PUBLIC_INCLUDE_ROOT}/${header}"
+    "${NEXT_ARCHIVAL_INCLUDE_DIR}/${header}" COPYONLY)
+endforeach()
+configure_file("${NEXT_COMPILER_INCLUDE_ROOT}/rld.h"
+  "${NEXT_ARCHIVAL_INCLUDE_DIR}/rld.h" COPYONLY)
+configure_file("${NEXT_SYSROOT}/usr/include/mach-o/loader.h"
+  "${NEXT_ARCHIVAL_INCLUDE_DIR}/sys/loader.h" COPYONLY)
+message(STATUS "Original profile: ${NEXT_BUILD_STAGE}, MC68020/Mach/68881, provenance ${NEXT_PROVENANCE_FINGERPRINT}")
+if(NEXT_CSH_EXECUTABLE)
+  message(STATUS "Original operator-table host generator runtime: ${NEXT_CSH_EXECUTABLE}")
+else()
+  message(STATUS "UNSUPPORTED host stage: csh is unavailable; checked-in operator-table outputs remain pinned compile inputs")
+endif()
+message(STATUS "UNSUPPORTED PS.VM stage: the original recipe runs the target DEVELOP PS executable in a NeXTSTEP guest")
+
+set(NEXT_CONFIGURE_INPUTS
+  "${NEXT_PINNED_MANIFEST}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
+  "${NEXT_TOOLCHAIN}/bin/clang"
+  "${NEXT_TOOLCHAIN}/bin/ld64.lld"
+  "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+  "${NEXT_TOOLCHAIN}/bin/llvm-ranlib"
+  "${NEXT_TOOLCHAIN}/bin/llvm-objdump"
+  "${NEXT_COMPILER_RT}"
+  "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
+  "${NEXT_PUBLIC_INCLUDE_ROOT}/mach.h"
+  "${NEXT_PUBLIC_INCLUDE_ROOT}/mach_extra.h"
+  "${NEXT_PUBLIC_INCLUDE_ROOT}/cthreads.h"
+  "${NEXT_COMPILER_INCLUDE_ROOT}/rld.h"
+  "${NEXT_SYSROOT}/usr/include/mach-o/loader.h")
+file(GLOB_RECURSE NEXT_KERNEL_FILES LIST_DIRECTORIES false "${NEXT_KERNEL_ROOT}/*")
+list(FILTER NEXT_KERNEL_FILES INCLUDE REGEX ".*\\.(h|defs)$")
+list(FILTER NEXT_KERNEL_FILES EXCLUDE REGEX ".*/\\.places$")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NEXT_KERNEL_FILES})
+string(JSON tracked_input_count LENGTH "${NEXT_MANIFEST_JSON}" tracked_inputs)
+if(tracked_input_count GREATER 0)
+  math(EXPR tracked_input_last "${tracked_input_count} - 1")
+  foreach(index RANGE 0 ${tracked_input_last})
+    string(JSON relative_path MEMBER "${NEXT_MANIFEST_JSON}" tracked_inputs ${index})
+    list(APPEND NEXT_CONFIGURE_INPUTS "${NEXT_SOURCE_ROOT}/${relative_path}")
+  endforeach()
+endif()
+string(JSON startup_file_count LENGTH "${NEXT_MANIFEST_JSON}" startup_source_manifest files)
+if(startup_file_count GREATER 0)
+  math(EXPR startup_file_last "${startup_file_count} - 1")
+  foreach(index RANGE 0 ${startup_file_last})
+    string(JSON file_name MEMBER "${NEXT_MANIFEST_JSON}" startup_source_manifest files ${index})
+    list(APPEND NEXT_CONFIGURE_INPUTS "${NEXT_STARTUP_ROOT}/${file_name}")
+  endforeach()
+endif()
+file(GLOB_RECURSE NEXT_SDK_FILES LIST_DIRECTORIES false "${NEXT_SYSROOT}/*")
+list(APPEND NEXT_CONFIGURE_INPUTS ${NEXT_SDK_FILES})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NEXT_CONFIGURE_INPUTS})
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+
+set(NEXT_STAGE_SOURCE_DIR "${CMAKE_BINARY_DIR}/staged-source")
+set(NEXT_STAGE_STATUS "${NEXT_STAGE_SOURCE_DIR}/stage-status.json")
+set(NEXT_STAGE_OUTPUTS "${NEXT_STAGE_STATUS}")
+set(NEXT_STAGE_DEPENDS ${NEXT_CONFIGURE_INPUTS})
+list(APPEND NEXT_STAGE_DEPENDS
+  "${NEXT_SOURCE_ROOT}/bin/update_registered_names"
+  "${NEXT_SOURCE_ROOT}/bin/make_register_names")
+set(NEXT_PACKAGE_COUNT 0)
+string(JSON NEXT_PACKAGE_COUNT LENGTH "${NEXT_MANIFEST_JSON}" packages)
+if(NEXT_PACKAGE_COUNT GREATER 0)
+  math(EXPR NEXT_PACKAGE_LAST "${NEXT_PACKAGE_COUNT} - 1")
+  foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
+    string(JSON package GET "${NEXT_MANIFEST_JSON}" packages ${index} package)
+    string(JSON c_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} sources ${NEXT_BUILD_STAGE})
+    if(c_count GREATER 0)
+      math(EXPR c_last "${c_count} - 1")
+      foreach(source_index RANGE 0 ${c_last})
+        string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} sources ${NEXT_BUILD_STAGE} ${source_index})
+        list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${source_name}")
+      endforeach()
+    endif()
+    string(JSON asm_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources)
+    if(asm_count GREATER 0)
+      math(EXPR asm_last "${asm_count} - 1")
+      foreach(source_index RANGE 0 ${asm_last})
+        string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources ${source_index})
+        string(REGEX REPLACE "\\.s$" ".S" staged_name "${source_name}")
+        list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${staged_name}")
+      endforeach()
+    endif()
+    string(JSON header_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} headers)
+    if(header_count GREATER 0)
+      math(EXPR header_last "${header_count} - 1")
+      foreach(header_index RANGE 0 ${header_last})
+        string(JSON header_name GET "${NEXT_MANIFEST_JSON}" packages ${index} headers ${header_index})
+        if(EXISTS "${NEXT_SOURCE_ROOT}/${package}/${header_name}")
+          list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${header_name}")
+        endif()
+      endforeach()
+    endif()
+    string(JSON generator_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} operator_generators)
+    if(generator_count GREATER 0)
+      math(EXPR generator_last "${generator_count} - 1")
+      foreach(generator_index RANGE 0 ${generator_last})
+        string(JSON generator_header GET "${NEXT_MANIFEST_JSON}" packages ${index} operator_generators ${generator_index} header)
+        get_filename_component(generator_header_name "${generator_header}" NAME)
+        list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${generator_header_name}")
+        string(JSON ps_output GET "${NEXT_MANIFEST_JSON}" packages ${index} operator_generators ${generator_index} postscript_output)
+        if(EXISTS "${NEXT_SOURCE_ROOT}/${ps_output}" OR NEXT_CSH_EXECUTABLE)
+          list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${ps_output}")
+        endif()
+        string(JSON ops_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} operator_generators ${generator_index} operator_outputs)
+        if(ops_count GREATER 0)
+          math(EXPR ops_last "${ops_count} - 1")
+          foreach(ops_index RANGE 0 ${ops_last})
+            string(JSON ops_output GET "${NEXT_MANIFEST_JSON}" packages ${index} operator_generators ${generator_index} operator_outputs ${ops_index})
+            if(EXISTS "${NEXT_SOURCE_ROOT}/${ops_output}" OR NEXT_CSH_EXECUTABLE)
+              list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${ops_output}")
+            endif()
+          endforeach()
+        endif()
+      endforeach()
+    endif()
+    string(JSON adobe_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} adobe_objects)
+    if(adobe_count GREATER 0)
+      math(EXPR adobe_last "${adobe_count} - 1")
+      foreach(adobe_index RANGE 0 ${adobe_last})
+        string(JSON adobe_name GET "${NEXT_MANIFEST_JSON}" packages ${index} adobe_objects ${adobe_index})
+        string(REGEX REPLACE "\\.o$" ".o.adobe-${NEXT_BUILD_STAGE}-${NEXT_OBJTAG}" adobe_input "${adobe_name}")
+        list(APPEND NEXT_STAGE_DEPENDS "${NEXT_SOURCE_ROOT}/${package}/${adobe_input}")
+      endforeach()
+    endif()
+  endforeach()
+endif()
+string(JSON psvm_input_count LENGTH "${NEXT_MANIFEST_JSON}" psvm inputs)
+if(psvm_input_count GREATER 0)
+  math(EXPR psvm_input_last "${psvm_input_count} - 1")
+  foreach(index RANGE 0 ${psvm_input_last})
+    string(JSON psvm_input GET "${NEXT_MANIFEST_JSON}" psvm inputs ${index})
+    list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/psvm/${psvm_input}")
+    list(APPEND NEXT_STAGE_DEPENDS "${NEXT_SOURCE_ROOT}/${psvm_input}")
+  endforeach()
+endif()
+list(REMOVE_DUPLICATES NEXT_STAGE_OUTPUTS)
+list(REMOVE_DUPLICATES NEXT_STAGE_DEPENDS)
+
+set(stage_command
+  "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
+  --source-root "${NEXT_SOURCE_ROOT}"
+  --startup-root "${NEXT_STARTUP_ROOT}"
+  --manifest "${NEXT_BUILD_MANIFEST}"
+  --pinned-manifest "${NEXT_PINNED_MANIFEST}"
+  --stage "${NEXT_BUILD_STAGE}"
+  --destination "${NEXT_STAGE_SOURCE_DIR}"
+  --allowed-output-root "/mnt/build/llvm")
+if(NEXT_CSH_EXECUTABLE)
+  list(APPEND stage_command --csh "${NEXT_CSH_EXECUTABLE}")
+endif()
+add_custom_command(
+  OUTPUT ${NEXT_STAGE_OUTPUTS}
+  COMMAND ${stage_command}
+  DEPENDS ${NEXT_STAGE_DEPENDS}
+  COMMENT "Staging pinned original C, assembly, generated tables, and PS resources"
+  VERBATIM)
+add_custom_target(nextstep-windowserver-stage DEPENDS ${NEXT_STAGE_OUTPUTS})
+
+add_library(nextws_original_policy INTERFACE)
+if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
+  set(NEXT_STAGE_OPTIMIZATION "-O0")
+else()
+  # The archived EXPORT profile uses GCC's -O; Clang's equivalent is -O1.
+  set(NEXT_STAGE_OPTIMIZATION "-O1")
+endif()
+target_compile_options(nextws_original_policy INTERFACE
+  "$<$<COMPILE_LANGUAGE:C>:-mcpu=M68020>"
+  "$<$<COMPILE_LANGUAGE:C>:-m68881>"
+  "$<$<COMPILE_LANGUAGE:C>:-g>"
+  "$<$<COMPILE_LANGUAGE:C>:${NEXT_STAGE_OPTIMIZATION}>"
+  "$<$<COMPILE_LANGUAGE:C>:-std=gnu89>"
+  "$<$<COMPILE_LANGUAGE:C>:-fcommon>"
+  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=return-mismatch>"
+  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=int-conversion>"
+  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-function-pointer-types>"
+  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>"
+  "$<$<COMPILE_LANGUAGE:ASM>:-mcpu=M68020>"
+  "$<$<COMPILE_LANGUAGE:ASM>:-m68881>"
+  "$<$<COMPILE_LANGUAGE:ASM>:-g>")
+target_compile_definitions(nextws_original_policy INTERFACE
+  "STAGE=${NEXT_BUILD_STAGE}"
+  "ISP=isp_${NEXT_ISP}"
+  "OS=os_${NEXT_OS}"
+  "PACKAGE_SPECS=\"package_specs.h\""
+  "NEXT_WS_PROVENANCE=\"${NEXT_PROVENANCE_FINGERPRINT}\"")
+
+set(NEXT_ALL_STAGE_INCLUDE_DIRS
+  "${NEXT_SOURCE_ROOT}/include"
+  "${NEXT_ARCHIVAL_INCLUDE_DIR}"
+  "${NEXT_KERNEL_ROOT}"
+  "${NEXT_SYSROOT}/usr/include/mach")
+foreach(package_index RANGE 0 ${NEXT_PACKAGE_LAST})
+  string(JSON package GET "${NEXT_MANIFEST_JSON}" packages ${package_index} package)
+  list(APPEND NEXT_ALL_STAGE_INCLUDE_DIRS
+    "${NEXT_STAGE_SOURCE_DIR}/${package}"
+    "${NEXT_SOURCE_ROOT}/${package}")
+endforeach()
+list(REMOVE_DUPLICATES NEXT_ALL_STAGE_INCLUDE_DIRS)
+
+set(NEXT_ARCHIVE_TARGETS)
+foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
+  string(JSON package GET "${NEXT_MANIFEST_JSON}" packages ${index} package)
+  set(target "nextws_${package}")
+  set(target_sources)
+  string(JSON c_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} sources ${NEXT_BUILD_STAGE})
+  if(c_count GREATER 0)
+    math(EXPR c_last "${c_count} - 1")
+    foreach(source_index RANGE 0 ${c_last})
+      string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} sources ${NEXT_BUILD_STAGE} ${source_index})
+      list(APPEND target_sources "${NEXT_STAGE_SOURCE_DIR}/${package}/${source_name}")
+    endforeach()
+  endif()
+  string(JSON asm_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources)
+  if(asm_count GREATER 0)
+    math(EXPR asm_last "${asm_count} - 1")
+    foreach(source_index RANGE 0 ${asm_last})
+      string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources ${source_index})
+      string(REGEX REPLACE "\\.s$" ".S" staged_name "${source_name}")
+      list(APPEND target_sources "${NEXT_STAGE_SOURCE_DIR}/${package}/${staged_name}")
+    endforeach()
+  endif()
+  string(JSON adobe_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} adobe_objects)
+  if(adobe_count GREATER 0)
+    math(EXPR adobe_last "${adobe_count} - 1")
+    foreach(adobe_index RANGE 0 ${adobe_last})
+      string(JSON adobe_name GET "${NEXT_MANIFEST_JSON}" packages ${index} adobe_objects ${adobe_index})
+      string(REGEX REPLACE "\\.o$" ".o.adobe-${NEXT_BUILD_STAGE}-${NEXT_OBJTAG}" adobe_input "${adobe_name}")
+      set(adobe_path "${NEXT_SOURCE_ROOT}/${package}/${adobe_input}")
+      set_source_files_properties("${adobe_path}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+      list(APPEND target_sources "${adobe_path}")
+    endforeach()
+  endif()
+  add_library(${target} STATIC ${target_sources})
+  set_target_properties(${target} PROPERTIES
+    OUTPUT_NAME "nextstep-windowserver-${package}")
+  target_link_libraries(${target} PRIVATE nextws_original_policy)
+  target_include_directories(${target} PRIVATE ${NEXT_ALL_STAGE_INCLUDE_DIRS})
+  string(JSON package_switches GET "${NEXT_MANIFEST_JSON}" packages ${index} other_switches)
+  separate_arguments(package_switch_list UNIX_COMMAND "${package_switches}")
+  foreach(package_switch IN LISTS package_switch_list)
+    if(package_switch MATCHES "^-I\\$\\(ROOT\\)/(.*)$")
+      target_include_directories(${target} PRIVATE "${NEXT_SOURCE_ROOT}/${CMAKE_MATCH_1}")
+    elseif(package_switch MATCHES "^-D")
+      target_compile_options(${target} PRIVATE "${package_switch}")
+    endif()
+  endforeach()
+  add_dependencies(${target} nextstep-windowserver-stage)
+  list(APPEND NEXT_ARCHIVE_TARGETS ${target})
+endforeach()
+
+add_custom_target(nextstep-windowserver-archives DEPENDS ${NEXT_ARCHIVE_TARGETS})
+if(NEXT_CSH_EXECUTABLE)
+  add_custom_target(nextstep-windowserver-host-generators DEPENDS nextstep-windowserver-stage)
+else()
+  add_custom_target(nextstep-windowserver-host-generators
+    COMMAND "${CMAKE_COMMAND}" -E echo
+      "UNSUPPORTED: csh host runtime is absent; staged generator outputs are source-pinned inputs. See staged-source/stage-status.json."
+    DEPENDS nextstep-windowserver-stage
+    VERBATIM)
+endif()
+add_custom_target(nextstep-windowserver-psvm
+  COMMAND "${CMAKE_COMMAND}" -E echo
+    "UNSUPPORTED: PS.VM runs the target DEVELOP PS executable and needs a linked server plus a NeXTSTEP 3.1 guest runner. See staged-source/stage-status.json."
+  DEPENDS nextstep-windowserver-stage
+  VERBATIM)
+add_custom_target(nextstep-windowserver-manifest-tests
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  COMMENT "Checking manifest and staging rejection cases"
+  VERBATIM)
+
+message(STATUS "WindowServer overlay declares ${NEXT_PACKAGE_COUNT} package/archive groups for ${NEXT_BUILD_STAGE}")

@@ -1,0 +1,1414 @@
+{
+  "manifest_version": 1,
+  "source_release": "NeXTDPS ps-45.8",
+  "source_root_name": "ps-45.8",
+  "source_tree_sha256": "58b533cc77b909b9c08eec29d3a56d56da719360be394c0a9ff4b56b8fca901a",
+  "configured_profile": {
+    "config_file": "make-config",
+    "makefile_config": {
+      "STAGE": "DEVELOP",
+      "ISP": "mc68020",
+      "OS": "mach",
+      "OBJTAG": "mc68020",
+      "CFLAGS_DEVELOP": "-g -m68881",
+      "CFLAGS_EXPORT": "-O -g -m68881",
+      "CPP": "/lib/cpp",
+      "PACKAGES": [
+        "mousekeyboard",
+        "bintree",
+        "mp",
+        "bitmap",
+        "postscript",
+        "coroutine",
+        "fonts",
+        "unix_product",
+        "graphics",
+        "device",
+        "devpattern",
+        "language",
+        "stodev",
+        "vm",
+        "stream",
+        "fp",
+        "pslib"
+      ]
+    },
+    "makefile_common": {
+      "include": "-I$(ROOT)/include",
+      "defines": [
+        "STAGE=$(STAGE)",
+        "ISP=isp_$(ISP)",
+        "OS=os_$(OS)",
+        "PACKAGE_SPECS=\\\"package_specs.h\\\""
+      ],
+      "stage_output": "$(ROOT)/$(STAGE)-$(OBJTAG)$(PROFILE)"
+    },
+    "release_configuration": {
+      "path": "config/make-config-mc68020",
+      "sha256": "347cc210dca12adc02808b25f8c8dc14f1e7aff32a374b207b93ab8c8605d7eb"
+    }
+  },
+  "packages": [
+    {
+      "package": "mousekeyboard",
+      "library": "mousekeyboard",
+      "makefile": "mousekeyboard/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "common.c",
+          "kbdroutines.c",
+          "routines.c"
+        ],
+        "EXPORT": [
+          "common.c",
+          "kbdroutines.c",
+          "routines.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "vars.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-DCONTROLLER_TYPE=cont_next1",
+      "operator_generators": []
+    },
+    {
+      "package": "bintree",
+      "library": "bintree",
+      "makefile": "bintree/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "bag.c",
+          "bitpiece.c",
+          "bounds.c",
+          "causeset.c",
+          "divpiece.c",
+          "drivers.c",
+          "extent.c",
+          "layer.c",
+          "pattern.c",
+          "windowlist.c"
+        ],
+        "EXPORT": [
+          "bag.c",
+          "bitpiece.c",
+          "bounds.c",
+          "causeset.c",
+          "divpiece.c",
+          "drivers.c",
+          "extent.c",
+          "layer.c",
+          "pattern.c",
+          "windowlist.c"
+        ]
+      },
+      "assembly_sources": [
+        "piece.030.s"
+      ],
+      "adobe_objects": [],
+      "headers": [
+        "bintreetypes.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-DCONTROLLER_TYPE=cont_next1",
+      "operator_generators": []
+    },
+    {
+      "package": "mp",
+      "library": "mp",
+      "makefile": "mp/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "copyline.c",
+          "cursor.c",
+          "funcline.c",
+          "hlrect.c",
+          "moverect.c",
+          "mp.c",
+          "soverrect.c",
+          "mp12.c",
+          "mpconv12.c"
+        ],
+        "EXPORT": [
+          "copyline.c",
+          "cursor.c",
+          "funcline.c",
+          "hlrect.c",
+          "moverect.c",
+          "mp.c",
+          "soverrect.c",
+          "mp12.c",
+          "mpconv12.c"
+        ]
+      },
+      "assembly_sources": [
+        "copyrect.030.s"
+      ],
+      "adobe_objects": [],
+      "headers": [
+        "devmark.h",
+        "mp.h",
+        "mp12.h"
+      ],
+      "misc": [
+        "Makefile",
+        "copyrect.c",
+        "hlrect.030.s"
+      ],
+      "other_switches": "-DCONTROLLER_TYPE=cont_next1",
+      "operator_generators": []
+    },
+    {
+      "package": "bitmap",
+      "library": "bitmap",
+      "makefile": "bitmap/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "bitmap.c",
+          "bmlocal.c",
+          "bmpattern.c",
+          "bm34.c",
+          "bm34comp.c",
+          "bm34conv.c",
+          "bm38.c",
+          "bm38comp.c",
+          "bm38conv.c"
+        ],
+        "EXPORT": [
+          "bitmap.c",
+          "bmlocal.c",
+          "bmpattern.c",
+          "bm34.c",
+          "bm34comp.c",
+          "bm34conv.c",
+          "bm38.c",
+          "bm38comp.c",
+          "bm38conv.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": []
+    },
+    {
+      "package": "postscript",
+      "library": "postscript",
+      "makefile": "postscript/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "contextimpl.c",
+          "control.c",
+          "customops.c",
+          "initmakevm.c",
+          "package_init.c",
+          "postscript.c",
+          "psspace.c"
+        ],
+        "EXPORT": [
+          "contextimpl.c",
+          "control.c",
+          "customops.c",
+          "initmakevm.c",
+          "package_init.c",
+          "postscript.c",
+          "psspace.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "postscriptnames.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": [
+        {
+          "header": "postscript/postscriptnames.h",
+          "postscript_output": "postscript/postscriptnames.ps",
+          "operator_outputs": [
+            "postscript/ops_postscriptDPS.c",
+            "postscript/ops_postscriptInternal.c"
+          ],
+          "generator_script": "bin/update_registered_names"
+        }
+      ]
+    },
+    {
+      "package": "coroutine",
+      "library": "coroutine",
+      "makefile": "coroutine/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "corouxfer.c"
+        ],
+        "EXPORT": [
+          "corouxfer.c"
+        ]
+      },
+      "assembly_sources": [
+        "xfersun.s"
+      ],
+      "adobe_objects": [],
+      "headers": [],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": []
+    },
+    {
+      "package": "fonts",
+      "library": "fonts",
+      "makefile": "fonts/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "cachedev.c",
+          "cacheimpl.c",
+          "cicache.c",
+          "compshow.c",
+          "fastshow.c",
+          "flex.c",
+          "fontbuild.c",
+          "fontcache.c",
+          "fontdisk.c",
+          "fontmatrix.c",
+          "fontrun.c",
+          "fontshow.c",
+          "glbclr.c",
+          "midcache.c",
+          "selectfont.c",
+          "debug.c"
+        ],
+        "EXPORT": [
+          "cachedev.c",
+          "cacheimpl.c",
+          "cicache.c",
+          "compshow.c",
+          "fastshow.c",
+          "flex.c",
+          "fontbuild.c",
+          "fontcache.c",
+          "fontdisk.c",
+          "fontmatrix.c",
+          "fontrun.c",
+          "fontshow.c",
+          "glbclr.c",
+          "midcache.c",
+          "selectfont.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "atm.h",
+        "cache.h",
+        "cacheimpl.h",
+        "diskcache.h",
+        "fontbuild.h",
+        "fontcache.h",
+        "fontdata.h",
+        "fontrun.h",
+        "fontshow.h",
+        "fontsnames.h",
+        "fontspriv.h",
+        "glbclr.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-DMERCURY=0",
+      "operator_generators": [
+        {
+          "header": "fonts/fontsnames.h",
+          "postscript_output": "fonts/fontsnames.ps",
+          "operator_outputs": [
+            "fonts/ops_fonts1.c",
+            "fonts/ops_fonts2.c",
+            "fonts/ops_fontsInternal.c"
+          ],
+          "generator_script": "bin/update_registered_names"
+        }
+      ]
+    },
+    {
+      "package": "unix_product",
+      "library": "unix_product",
+      "makefile": "unix_product/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "unix.c"
+        ],
+        "EXPORT": [
+          "unix.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": []
+    },
+    {
+      "package": "graphics",
+      "library": "graphics",
+      "makefile": "graphics/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "colorops1.c",
+          "cscan.c",
+          "euserpath.c",
+          "fastfillquad.c",
+          "fflattenpath.c",
+          "graphics.c",
+          "graphmark.c",
+          "graphpak.c",
+          "gray.c",
+          "graypriv.c",
+          "gstates.c",
+          "hitdetect.c",
+          "image.c",
+          "maketrap.c",
+          "matrix.c",
+          "nulldevice.c",
+          "pathbuild.c",
+          "pathextraops.c",
+          "pathops.c",
+          "pathpriv.c",
+          "pathreduce.c",
+          "qreducer.c",
+          "rect.c",
+          "reducer.c",
+          "stroke.c",
+          "strokeops.c",
+          "transferimpl.c",
+          "ucache.c",
+          "userpath.c",
+          "viewclip.c"
+        ],
+        "EXPORT": [
+          "colorops1.c",
+          "cscan.c",
+          "euserpath.c",
+          "fastfillquad.c",
+          "fflattenpath.c",
+          "graphics.c",
+          "graphmark.c",
+          "graphpak.c",
+          "gray.c",
+          "graypriv.c",
+          "gstates.c",
+          "hitdetect.c",
+          "image.c",
+          "maketrap.c",
+          "matrix.c",
+          "nulldevice.c",
+          "pathbuild.c",
+          "pathextraops.c",
+          "pathops.c",
+          "pathpriv.c",
+          "pathreduce.c",
+          "qreducer.c",
+          "rect.c",
+          "reducer.c",
+          "stroke.c",
+          "strokeops.c",
+          "transferimpl.c",
+          "ucache.c",
+          "userpath.c",
+          "viewclip.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "atm.h",
+        "graphdata.h",
+        "graphicsnames.h",
+        "graphicspriv.h",
+        "gray.h",
+        "gstack.h",
+        "image.h",
+        "path.h",
+        "reducer.h",
+        "stroke.h",
+        "userpath.h",
+        "viewclip.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-DDPSONLY=1 -DMERCURY=0",
+      "operator_generators": [
+        {
+          "header": "graphics/graphicsnames.h",
+          "postscript_output": "graphics/graphicsnames.ps",
+          "operator_outputs": [
+            "graphics/ops_graphicsDPS.c"
+          ],
+          "generator_script": "bin/update_registered_names"
+        }
+      ]
+    },
+    {
+      "package": "device",
+      "library": "device",
+      "makefile": "device/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "blackmask.c",
+          "blackrun.c",
+          "clippedmask.c",
+          "constantmask.c",
+          "constantrun.c",
+          "constanttrap.c",
+          "devbounds.c",
+          "devcommon.c",
+          "devinit.c",
+          "devprim.c",
+          "framedev.c",
+          "framemaskdev.c",
+          "genericdev.c",
+          "graymask.c",
+          "grayrun.c",
+          "graytrap.c",
+          "halftone.c",
+          "hostdict.c",
+          "mark.c",
+          "markimage.c",
+          "maskcache.c",
+          "nextprebuilt.c",
+          "nulldev.c",
+          "qintersect.c",
+          "tfrfcn.c",
+          "trapprecision.c",
+          "whitemask.c",
+          "whiterun.c"
+        ],
+        "EXPORT": [
+          "blackmask.c",
+          "blackrun.c",
+          "clippedmask.c",
+          "constantmask.c",
+          "constantrun.c",
+          "constanttrap.c",
+          "devbounds.c",
+          "devcommon.c",
+          "devinit.c",
+          "devprim.c",
+          "framedev.c",
+          "framemaskdev.c",
+          "genericdev.c",
+          "graymask.c",
+          "grayrun.c",
+          "graytrap.c",
+          "halftone.c",
+          "hostdict.c",
+          "mark.c",
+          "markimage.c",
+          "maskcache.c",
+          "nextprebuilt.c",
+          "nulldev.c",
+          "qintersect.c",
+          "tfrfcn.c",
+          "trapprecision.c",
+          "whitemask.c",
+          "whiterun.c"
+        ]
+      },
+      "assembly_sources": [
+        "blacktrap.030.s",
+        "whitetrap.030.s"
+      ],
+      "adobe_objects": [],
+      "headers": [
+        "devcommon.h",
+        "devmark.h",
+        "devprim.h",
+        "framedev.h",
+        "framemaskdev.h",
+        "genericdev.h",
+        "hostdict.h",
+        "maskcache.h",
+        "nextprebuilt.h",
+        "nulldev.h",
+        "prebuiltformat.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-DCONTROLLER_TYPE=cont_generic  -DSAMPLEDEVICE=1  -DMASKCOMPRESSION=0",
+      "operator_generators": []
+    },
+    {
+      "package": "devpattern",
+      "library": "devpattern",
+      "makefile": "devpattern/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "colorpattern.c",
+          "constclrpat.c",
+          "constgraypat.c",
+          "graypattern.c",
+          "grypat4of4.c",
+          "im110.c",
+          "ims11d11.c",
+          "ims11d12.c",
+          "ims11d1x.c",
+          "ims12d12notfr.c",
+          "ims1xd11.c",
+          "ims1xd12.c",
+          "imsupport.c",
+          "imsxxd11.c",
+          "imsxxd12.c",
+          "maskpattern.c",
+          "monopattern.c",
+          "patternimpl.c"
+        ],
+        "EXPORT": [
+          "colorpattern.c",
+          "constclrpat.c",
+          "constgraypat.c",
+          "graypattern.c",
+          "grypat4of4.c",
+          "im110.c",
+          "ims11d11.c",
+          "ims11d12.c",
+          "ims11d1x.c",
+          "ims12d12notfr.c",
+          "ims1xd11.c",
+          "ims1xd12.c",
+          "imsupport.c",
+          "imsxxd11.c",
+          "imsxxd12.c",
+          "maskpattern.c",
+          "monopattern.c",
+          "patternimpl.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "imagepriv.h",
+        "patternpriv.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-DCONTROLLER_TYPE=cont_generic",
+      "operator_generators": []
+    },
+    {
+      "package": "language",
+      "library": "language",
+      "makefile": "language/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "array.c",
+          "binaryobject.c",
+          "dict.c",
+          "exec.c",
+          "math.c",
+          "name.c",
+          "numstrm.c",
+          "pa_relocator.c",
+          "packedarray.c",
+          "scanner.c",
+          "stack.c",
+          "stodevedit.c",
+          "stodevsupport.c",
+          "stream.c",
+          "string.c",
+          "type.c"
+        ],
+        "EXPORT": [
+          "array.c",
+          "binaryobject.c",
+          "dict.c",
+          "exec.c",
+          "math.c",
+          "name.c",
+          "numstrm.c",
+          "pa_relocator.c",
+          "packedarray.c",
+          "scanner.c",
+          "stack.c",
+          "stodevedit.c",
+          "stodevsupport.c",
+          "stream.c",
+          "string.c",
+          "type.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "array.h",
+        "classarray.h",
+        "dict.h",
+        "exec.h",
+        "grammar.h",
+        "langdata.h",
+        "languagenames.h",
+        "name.h",
+        "opcodes.h",
+        "packedarray.h",
+        "scanner.h",
+        "stack.h",
+        "streampriv.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-DDPSONLY=1",
+      "operator_generators": [
+        {
+          "header": "language/languagenames.h",
+          "postscript_output": "language/languagenames.ps",
+          "operator_outputs": [
+            "language/ops_languageDPS.c"
+          ],
+          "generator_script": "bin/update_registered_names"
+        }
+      ]
+    },
+    {
+      "package": "stodev",
+      "library": "stodev",
+      "makefile": "stodev/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "simplematch.c",
+          "stodevfont.c",
+          "stodevimpl.c",
+          "stodevunix.c"
+        ],
+        "EXPORT": [
+          "simplematch.c",
+          "stodevfont.c",
+          "stodevimpl.c",
+          "stodevunix.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": []
+    },
+    {
+      "package": "vm",
+      "library": "vm",
+      "makefile": "vm/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "abmimpl.c",
+          "arguments.c",
+          "gcimpl.c",
+          "gcmisc.c",
+          "gcsharedimpl.c",
+          "makevm.c",
+          "recycler.c",
+          "rgstcmds.c",
+          "saverestore.c",
+          "staticdata.c",
+          "vm.c",
+          "vm_alloc.c",
+          "vm_garbage.c",
+          "vm_memory.c",
+          "vm_relocate.c",
+          "vm_segment.c",
+          "vm_space.c",
+          "vm_startfile.c"
+        ],
+        "EXPORT": [
+          "abmimpl.c",
+          "arguments.c",
+          "gcimpl.c",
+          "gcmisc.c",
+          "gcsharedimpl.c",
+          "makevm.c",
+          "recycler.c",
+          "rgstcmds.c",
+          "saverestore.c",
+          "staticdata.c",
+          "vm.c",
+          "vm_alloc.c",
+          "vm_garbage.c",
+          "vm_memory.c",
+          "vm_relocate.c",
+          "vm_segment.c",
+          "vm_space.c",
+          "vm_startfile.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "abm.h",
+        "gcinternal.h",
+        "saverestore.h",
+        "vm_memory.h",
+        "vm_relocate.h",
+        "vm_reverse.h",
+        "vm_segment.h",
+        "vm_space.h",
+        "vmnames.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": [
+        {
+          "header": "vm/vmnames.h",
+          "postscript_output": "vm/vmnames.ps",
+          "operator_outputs": [
+            "vm/ops_vmDPS.c"
+          ],
+          "generator_script": "bin/update_registered_names"
+        }
+      ]
+    },
+    {
+      "package": "stream",
+      "library": "stream",
+      "makefile": "stream/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "clrerr.c",
+          "fgetc.c",
+          "fgets.c",
+          "fputc.c",
+          "fputs.c",
+          "gets.c",
+          "printf.c",
+          "puts.c",
+          "scanf.c",
+          "sprintf.c",
+          "streamimpl.c",
+          "unixfopen.c",
+          "unixstream.c"
+        ],
+        "EXPORT": [
+          "clrerr.c",
+          "fgetc.c",
+          "fgets.c",
+          "fputc.c",
+          "fputs.c",
+          "gets.c",
+          "printf.c",
+          "puts.c",
+          "scanf.c",
+          "sprintf.c",
+          "streamimpl.c",
+          "unixfopen.c",
+          "unixstream.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [
+        "doprint.o",
+        "doscan.o"
+      ],
+      "headers": [
+        "unixstmpriv.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": []
+    },
+    {
+      "package": "fp",
+      "library": "fp",
+      "makefile": "fp/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "isinfieee.c",
+          "mtxvec.c"
+        ],
+        "EXPORT": [
+          "isinfieee.c",
+          "mtxvec.c"
+        ]
+      },
+      "assembly_sources": [
+        "dpintmach.030.s",
+        "fixedmach.030.s"
+      ],
+      "adobe_objects": [],
+      "headers": [
+        "os_math.h",
+        "DEFSmach.h",
+        "DEFSsun.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": []
+    },
+    {
+      "package": "pslib",
+      "library": "pslib",
+      "makefile": "pslib/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "clockunix.c",
+          "doublink.c",
+          "except.c",
+          "os_calloc.c",
+          "os_malloc.c",
+          "pool.c",
+          "sizes.c"
+        ],
+        "EXPORT": [
+          "clockunix.c",
+          "doublink.c",
+          "except.c",
+          "os_calloc.c",
+          "os_malloc.c",
+          "pool.c",
+          "sizes.c"
+        ]
+      },
+      "assembly_sources": [
+        "maxminsun.s",
+        "setjmpmach.s"
+      ],
+      "adobe_objects": [],
+      "headers": [],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "",
+      "operator_generators": []
+    },
+    {
+      "package": "product",
+      "library": "product",
+      "makefile": "product/Makefile",
+      "sources": {
+        "DEVELOP": [
+          "coordinates.c",
+          "event.c",
+          "init_table.c",
+          "imident.c",
+          "imstretch.c",
+          "ipcscheduler.c",
+          "ipcstream.c",
+          "listener.c",
+          "mappedstream.c",
+          "miscops.c",
+          "machportdevice.c",
+          "mouse_driver.c",
+          "nextmain.c",
+          "nscontexts.c",
+          "pscontext.c",
+          "timelog.c",
+          "windowdevice.c",
+          "windowgraphics.c",
+          "windowimage.c",
+          "windowops.c",
+          "wbcontext.c",
+          "windowbitmap.c",
+          "dynaloader.c"
+        ],
+        "EXPORT": [
+          "coordinates.c",
+          "event.c",
+          "init_table.c",
+          "imident.c",
+          "imstretch.c",
+          "ipcscheduler.c",
+          "ipcstream.c",
+          "listener.c",
+          "mappedstream.c",
+          "miscops.c",
+          "machportdevice.c",
+          "mouse_driver.c",
+          "nextmain.c",
+          "nscontexts.c",
+          "pscontext.c",
+          "timelog.c",
+          "windowdevice.c",
+          "windowgraphics.c",
+          "windowimage.c",
+          "windowops.c",
+          "wbcontext.c",
+          "windowbitmap.c",
+          "dynaloader.c"
+        ]
+      },
+      "assembly_sources": [],
+      "adobe_objects": [],
+      "headers": [
+        "ipcstream.h",
+        "ipcscheduler.h",
+        "nscontexts.h",
+        "timelog.h",
+        "timeslice.h",
+        "wbcontext.h",
+        "wberror.h",
+        "wbprotocol.h"
+      ],
+      "misc": [
+        "Makefile"
+      ],
+      "other_switches": "-I$(ROOT)/device",
+      "operator_generators": []
+    }
+  ],
+  "generated_inputs": {
+    "host_scripts": [
+      "bin/update_registered_names",
+      "bin/make_register_names"
+    ],
+    "existing_generated_outputs": [
+      "fonts/fontsnames.ps",
+      "fonts/ops_fontsDPS.c",
+      "graphics/graphicsnames.ps",
+      "graphics/ops_graphicsDPS.c",
+      "init/systemnames.ps",
+      "language/languagenames.ps",
+      "language/ops_languageDPS.c",
+      "postscript/ops_postscriptDPS.c",
+      "postscript/postscriptnames.ps",
+      "product/registernames.ps",
+      "vm/ops_vmDPS.c",
+      "vm/vmnames.ps"
+    ],
+    "required_generator_runtime": "csh"
+  },
+  "psvm": {
+    "recipe_makefile": "product/Makefile",
+    "template": "product/makevm.ps",
+    "requires_target_executable": "DEVELOP-$(OBJTAG)/PS",
+    "runs_target_postscript": true,
+    "runtime_source_root": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/libc/next/csu",
+    "runtime_startup_object": "pscrt0.o",
+    "inputs": [
+      "product/errs.ps",
+      "init/print.ps",
+      "init/flex.ps",
+      "product/frags.ps",
+      "init/unixmain.ps",
+      "product/stdencode.ps",
+      "product/nextfindfont.ps",
+      "product/service.ps",
+      "product/nextconstants.ps",
+      "product/version.ps",
+      "product/unix.ps",
+      "init/stats.ps",
+      "init/systemnames.ps",
+      "product/exec_copyright.ps",
+      "product/registernames.ps",
+      "postscript/postscriptnames.ps",
+      "fonts/fontsnames.ps",
+      "graphics/graphicsnames.ps",
+      "language/languagenames.ps",
+      "vm/vmnames.ps",
+      "product/Makefile",
+      "product/makevm.ps",
+      "include/copyright.h"
+    ]
+  },
+  "startup_source_manifest": {
+    "root": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/libc/next/csu",
+    "makefile": "Makefile",
+    "files": {
+      "Makefile": "5a59a3de791e9e23e522d11f85e7b3f35e00a5ce9dd09f9876955d802ad5cef4",
+      "crt0.s": "8b8fd0ae871e6b43fc32b11b3cfe32db775d99d5cf978faa45c0caa02f59dde1",
+      "init_shlibs.c": "4ca99888f1bee0204d18ad9f15494a992c1031da257499e2167ee43adb159c74",
+      "make_initsyms.c": "b231c88b95303607556c8905d90a77ffedea21a97dd34535f3dcab7f0785b634",
+      "pscrt0.o": "b6bddfa24c3802d73fe36c19cd312852b1269897d3cdeebd646c89f5bd77f67b"
+    }
+  },
+  "tracked_inputs": {
+    "GNUmakefile": "a25fa560ec8d7159cfcb746916e7fe07a51924c3ada50329acc3ea489944ebf3",
+    "Makefile": "a0e0552afbded0aa63403953f9032e91d3882a0f5197c8d1556fc0f294ed5bbd",
+    "bin/make_register_names": "42b5944f43bdad7aa392f220408aad9057f5bf350bbf5022be87b0462e24b7cb",
+    "bin/update_registered_names": "6a6112cb11dbdc426a53467ed974a0aa94c73835c292e7d20d5ba836f4c81429",
+    "bintree/Makefile": "965eeeb1cb7edd5312517be7f9e55a0903408ef0e4da900d5d746f502a86293e",
+    "bintree/bag.c": "c8362f76792a90c42b94e1ca7cd7b1a7d295e8e0df35e72f457de479095fe788",
+    "bintree/bintreetypes.h": "dc021792cfc2e2a892a8a1dcebb5ddedc24f09a681346f13d7483dd681ae1a21",
+    "bintree/bitpiece.c": "e61e0836c2224848de1ee8a43cc73ff5fd4bc23b97208b8c754b503a3f9b1718",
+    "bintree/bounds.c": "819d5755f640e5407e6be5f0378b8e53bca036a62071f404036a064b21e01d24",
+    "bintree/causeset.c": "307ed2e29c322e9bd18e85cd31b970fbc80d7f905712205f74774a82d2e0fb5a",
+    "bintree/divpiece.c": "f2cd9c7dc43ecb3865c5bcfe46f7c9806c12fd2515d0af358598cb706c461430",
+    "bintree/drivers.c": "b2eb788ac09bf95e1f6e9d858c5474ac37d5de770669852e63cfdd0c2f848eff",
+    "bintree/extent.c": "b64f07d5bed2f70e13b427730de1165c9098f1a1c37b8dd367ccbd7567fb1340",
+    "bintree/layer.c": "8f4041f42c1b7f0fa9624b870d848fc6c3cf6c26d995e8c646c6f603b7bbcc3b",
+    "bintree/pattern.c": "b1403fc8f90175ac12078d2c8e647f1dc014e7f878096556e230483c5acc1c00",
+    "bintree/piece.030.s": "ea8e5f03d8b8c0e8838e43293da3aef58a96ae33f950ea4bd9db8b64360e6a33",
+    "bintree/windowlist.c": "7afea04b8db53db5f2bfdb9c2f06168197df05c0e97d34478662c84135731f66",
+    "bitmap/Makefile": "f0bbc67b25e9501c2af930b59178ec07b923c4d99b9cc0fb8aecfd11f2f7ca1c",
+    "bitmap/bitmap.c": "d095227aa49ef4be7b2a217d7839c97d1e5edbd5da63ce9e15f39d2a9a887fdd",
+    "bitmap/bm34.c": "7df37847600d7b3d209ac8637cf24ad74d38f11e96dc4f59ce4b5e0789e711c6",
+    "bitmap/bm34comp.c": "56eff619ab5e4fe84a04d99031245db86d03d79f28a36c8d53704759be9a285a",
+    "bitmap/bm34conv.c": "13491509960293b7f1338c29f4fc0387dd169c43291e5758806762b120d39670",
+    "bitmap/bm38.c": "5e7462d41539e1217f27d52c8e82a14998d26b9f857ceb58b624084612770e9b",
+    "bitmap/bm38comp.c": "d6d1114395d90af2d8e748a7eeef787baaa5ed1546d2a386ccfc760f167b7c86",
+    "bitmap/bm38conv.c": "d9b8c00f5abac1ed1a4e19e01b0623c8a326310f321f640c858ce1f1df44fd8b",
+    "bitmap/bmlocal.c": "f968705afec086902607f6a2374018d2e6e376d1c3658fb6d08e6a15452b148f",
+    "bitmap/bmpattern.c": "24f6c1a74c1ad567334608c34633a32f7406660b464967d6aedcdad961c621ab",
+    "config/Makefile": "01cae66621a601e9bfa2784b4c8863a4522504b0f24f5e7b1c5540f33c84bfa3",
+    "config/make-config-mc68020": "347cc210dca12adc02808b25f8c8dc14f1e7aff32a374b207b93ab8c8605d7eb",
+    "coroutine/Makefile": "47c8723e8aac02e078d4a9ae29bfc3181bd263aca51e1cd8f2e3ea14d8ed0214",
+    "coroutine/corouxfer.c": "77ee7f67ca5f577424601ff5f226763ef041eb0c919d9458ed724f1df36d26c6",
+    "coroutine/xfersun.s": "238c4d66a1d03e6f44fddb0e642611e80833d7cc525b65337e58081120c41509",
+    "device/Makefile": "fdd3e167c4fa558b48472e5dfba8bdf641b8d96e2e7bc7f79007e944548d9aea",
+    "device/blackmask.c": "e1e732cfcd1b12d307c8c35e978c74b476e03d324648fa41a3cc547c7890f266",
+    "device/blackrun.c": "bab884393630eeb607c6dd036a9d75c6c9eebcbcd5a75c3210826068ea61da53",
+    "device/blacktrap.030.s": "842e49a82b65c908c6fed0ae4d737de1791c28cc4e3c98302fcf050cb3370ac3",
+    "device/clippedmask.c": "391219e65c0adc1765ffcf7483fe70b5ede2737d8bbf9084525e5eaf3829c327",
+    "device/constantmask.c": "24c512090a8b0046d34bac73019fb14595f0be8e8424876cd01be7a1668029b3",
+    "device/constantrun.c": "77322504a93b140a5ad0f20ab1df83cb3271d1d509e610801c935b1c8ed8c0d7",
+    "device/constanttrap.c": "8eff797075cb991c1a190a15379f2cc0b779dc14137ce6a6385905471aaf30fd",
+    "device/devbounds.c": "a8e16bed252614f5f65109abda60b9f0eebbf0a7c8b5ad1debe164be99190981",
+    "device/devcommon.c": "37185894bc175d42f1118a08847d0db4415fb7e33f04f6bf4e7bda8bd0007ec0",
+    "device/devcommon.h": "1b199423ce5060e51e772c46fed40372d8dc34da33d4c21eb0acd61e6cc2fdcb",
+    "device/devinit.c": "ee2762dd7b7d27a9a8e60ab65a5c62cde7822031f731f4f325e14f90b12ba319",
+    "device/devmark.h": "2c1bc604b9588a5bf88ccc2afc2e5e054b2276196293f012629766e5624ca74b",
+    "device/devprim.c": "10c78b81e54bd66bd84a4e41c980e745c63cd626ca371ddb97113be848f8963e",
+    "device/devprim.h": "a2d62da7df4a8945721485ffd8c727bff0f3c3b0e4d1ac7cb3b6d9ec8051f396",
+    "device/framedev.c": "807e81acce4414ce763edaec8f609fcabf4459fab1ac3ff485dc47af92817e3f",
+    "device/framedev.h": "d271e34bac8756ffa756b65d41d75849214f13f16ac66fc63170afef325a424b",
+    "device/framemaskdev.c": "16102521bedd9bf114e9f1148fd70097ee30fdf8aeedff27fa0461806ed18009",
+    "device/framemaskdev.h": "8290dc7b88fab3a58b6ded268973c1f63455952a27a2ecaca33f453cea948282",
+    "device/genericdev.c": "e8971f21c7246ef793ad3d68fa17ac50680ed779d69a554be49ddee6e9d27043",
+    "device/genericdev.h": "9531482ec3e0e76b65c10fe2d2ddd0aa19ee733868458384fa7f2bb69e46977a",
+    "device/graymask.c": "63348c581c8600e70bf9ab6ef1b8db480dd7ae94c0547945b0920083e84154c6",
+    "device/grayrun.c": "62c0eee5e86bcdc7e21d21186239e9b656f9206e080108c284a0dc1ea4633169",
+    "device/graytrap.c": "8fe3161d596a2e29d0150523072aa97e9058771d81bd79d08dee531732611b29",
+    "device/halftone.c": "0443541c96d0320d2bdad2cf41a5534f89e13647a864004940efa6b203a457b9",
+    "device/hostdict.c": "812f9997d82da8bdd5f6e800acdc5146906aaefcf54721fae7a3cc6ff443518f",
+    "device/hostdict.h": "7646d8a866280a033f7a4a8943dcd4d829573f7fa16e1548cc56d2b4eecf1429",
+    "device/mark.c": "0121d97cc322d8967e8732a6c49a970e3b4511fdcae51e4dae42c35bb18c7453",
+    "device/markimage.c": "7e09f13e7a99eb61b816cdf57e056d0a5e97a6835e81023b6afe5e8e75f51763",
+    "device/maskcache.c": "4299e16a4b118cb08ace511592156eebbbe9ef1dbdac3eaeaf0ffd41e2a27ab2",
+    "device/maskcache.h": "e5a71e73bf15cb294f20831914da593b0da15eb38b7e73749449a18a3e6bca23",
+    "device/nextprebuilt.c": "32774f5c2a17ebb9ffbc4dcdf4cf6a017bacded62ec53820bd665924bef078ba",
+    "device/nextprebuilt.h": "7ad2b054298769275b5069217d792fdf78e2b458dd78c9583d78bd3de2d7dda2",
+    "device/nulldev.c": "8b2469f0ffd7fe994a3f59c12d620e591ecdb6909ce61ce22ed15be9d939da67",
+    "device/nulldev.h": "a45132d1ec1339f4300dea22e5e32d628dc4ff713cedd31c96c59f4ab1dbaae5",
+    "device/prebuiltformat.h": "eabbf52858f451a46c3f957ff2b959e019c3ab20b24c2c2160fe857693e66c48",
+    "device/qintersect.c": "275aaab90f09fd52855d89ab3319b7dd78cc6d88fb3227c2103254f8a33b4289",
+    "device/tfrfcn.c": "7753d2916750732c6cfc177c26184b7275c9b801ab207698d34b76dd379c51eb",
+    "device/trapprecision.c": "94b1d3b2dc4bbcd5018693d19b38c818564d0ffab65d09ba37e88bef28eefc50",
+    "device/whitemask.c": "af97d0179bd5d224aa4aaebfc384ffa7297bb584407976eb594a86ab71390649",
+    "device/whiterun.c": "99fd105531646643e64eaa82254f3403491a95583c77b009e5af4abd6f170219",
+    "device/whitetrap.030.s": "57689b45fe49425daf08e98eabf6969219b11cca4c50e58c36603fc33e57bd72",
+    "devpattern/Makefile": "c2da35924ecdbe1624ed0908a4fcdd30231714cb10dc365a56c418adae233cb7",
+    "devpattern/colorpattern.c": "a7ba8fefceaaee097d2d2689c2927d793fa6f8874a81acb3d093119eb2e64f2e",
+    "devpattern/constclrpat.c": "92fe53263c78659365360b4cdca45c5c31545e517e841e705360f984609a7fa7",
+    "devpattern/constgraypat.c": "f028a6d0765521e650c7d753f4ef45e19cc7659ff6ae34967966a8d324e69cc9",
+    "devpattern/graypattern.c": "163b1dc012074f27a5f038e6528b1e7f4682d351a7805f384775ee4ab8c041b6",
+    "devpattern/grypat4of4.c": "609c91efda519dd48b2f91e370d45d16e0ceb160cd0c89eb6420156e91eff927",
+    "devpattern/im110.c": "dba63763a9fd5354984b915e6fd46d48d8b15bee088c8414316d1450c3189434",
+    "devpattern/imagepriv.h": "549abc981d2907807f66f9e683d04998582a3f58a2f2448d3bd52876393a0041",
+    "devpattern/ims11d11.c": "a6cf179de99066681d3f1f488b41820476c25179b6ee43abbbc1224fd006b4fd",
+    "devpattern/ims11d12.c": "f4c0cfb903769d1b3f49d03536fcc8edadad6cd7fcb3ac59e4cacf6c815cceae",
+    "devpattern/ims11d1x.c": "5d6090f8a7d3bf09d5f02757f708006ed52832402723e39fc54cbd804956e56e",
+    "devpattern/ims12d12notfr.c": "93a926702c9ec36f6c03a6f67e84ec0ee79a02dea0b5379d1f05b77bb339394f",
+    "devpattern/ims1xd11.c": "83a910cf90cb63b103df4378ffc35b3ef62ad12cb0ef0e3b4cfed5aa098dd9ac",
+    "devpattern/ims1xd12.c": "8a1e4f572467c41bf7b0a4d9935a103f4f81a145cea0273108700f76f00ab060",
+    "devpattern/imsupport.c": "3ff9b41bfe45a7a8019100dc17dff132b5b1b6d6ef46300d7584becb50d63383",
+    "devpattern/imsxxd11.c": "1fd90f2e6561defaccee603eb815c3de45869a45c0fb47810f04111feb78602b",
+    "devpattern/imsxxd12.c": "d59202124bc1f4c3fc4197e9ba41c3c53ae690306c36e82497e00a782d734eed",
+    "devpattern/maskpattern.c": "455e2f3d3af3adc7e8567d47da3125870744741f10c36ca794a6da188f249ee8",
+    "devpattern/monopattern.c": "d36ab5cbd8a26a6bb06e06413282a18c91111cc3767414829ccdc61d8f43920b",
+    "devpattern/patternimpl.c": "dba195cb797e8191cce029104f2eab8fd79fa8fa849e4897a6e1043defdf03ba",
+    "devpattern/patternpriv.h": "bb7900b583d1cdc967fa636566a7262143581924ed8829d6600a880461b913be",
+    "fonts/Makefile": "81deef339e028f5b6452f41c5d3b3e6f06d84f5898cc61b2523766e9c109a691",
+    "fonts/atm.h": "ebe2c74875247ed7ba207c03d2173acc2f926c34c9e35cf84d9d4fd1d1d9841a",
+    "fonts/cache.h": "60e8f2c814d2a94f81ebc6b70a3de8f8acf1a9e45b14917b39fca21e59771844",
+    "fonts/cachedev.c": "769064eb07426f0d1095745f11f64c548671754fcdd3c839ed6299a473efdf94",
+    "fonts/cacheimpl.c": "a5fbee8aa18cb77875f1e7fd336ab72ea3cc719f60c20f0d7a5235cdbd1e6d14",
+    "fonts/cacheimpl.h": "5192ec14184624095500cdef52a0c7514e8eb4a310e4b537c36b61230da6872a",
+    "fonts/cicache.c": "7ffb5d335cce2e4c751997f2c887b5c744ff0e5e56995ce8d0f4ee78dc128de8",
+    "fonts/compshow.c": "b3f163f18ab005d15edf0fb40718bfd9d7884cf03e6f66b544816443470496aa",
+    "fonts/debug.c": "0f832a0ed8ab16312411f473d40e7bb6b2043bf867f9e8a7e4edb4f36c87234d",
+    "fonts/diskcache.h": "202da9168017e28b59ce7d65411105f078b098f34b224be33918d3153af89cfd",
+    "fonts/fastshow.c": "57559675dbdd5bca4aefc638e51bb94b9a05c03c54e578a86d04cbbdde96cdfc",
+    "fonts/flex.c": "d0ecbb06d7d92dccd549e9c36e89245269d8c2ecad4fc6fe5ea4bfd0a779229f",
+    "fonts/fontbuild.c": "fd9ed758e5fe93ee96343e9eaec56fba313ebd4f74e0708a3fff4d705fe9b3ea",
+    "fonts/fontbuild.h": "62786b376cf81e669936febef863f2c57a7dcfaa689aa0d8d530fd4f2be03dc2",
+    "fonts/fontcache.c": "405aa6cfabe242f671d654d092fe72c2dad12e244c109416496f3c886688c230",
+    "fonts/fontcache.h": "121c2d27879db755f56aba617cd3497c8fc93333a6adf5df3d2eafddc5ff123f",
+    "fonts/fontdata.h": "67bb4f35a7115727e6ca8916083960a9b4e9abda18c16b041861970091092274",
+    "fonts/fontdisk.c": "5de06efcd691573bcd1481630d448de948b72f97925a89e3b045ebadd0650d3c",
+    "fonts/fontmatrix.c": "fd7f8e9bd9547b76c6d3318462bf1d92f7645414396d6b1eca997ed9b51f143d",
+    "fonts/fontrun.c": "dcf186bb28c367c659d73696660477f09913f05f82c96dda39e676260edb6ee3",
+    "fonts/fontrun.h": "bd2d4c108a06f0f3788b190853e63c58e9ce60ef55172aa486ff82810a395f32",
+    "fonts/fontshow.c": "6ff1da03ceb06efa8c80794ea3b18b6322ee23b543f88fa7eaf4ab8edc0e75ee",
+    "fonts/fontshow.h": "8cff7abe14618d59c8acc96547ed9f2f78cc5cbf7c26bfd62d4bd07b9d8ed2f5",
+    "fonts/fontsnames.h": "96e79e00fae59e64d3e6a9f794c2b3b2329bf30493193cea613878c7ca786a52",
+    "fonts/fontsnames.ps": "d2fd272748c697097c090e4dcf7cb90761c7cb3bba59b5648af5405e3bab909b",
+    "fonts/fontspriv.h": "0dc1ae1c45c5d7049487056ce49ec0bb5bf71e1a431431db1785dceed2fb08d5",
+    "fonts/glbclr.c": "11cb80a26ce41837c4fe3d0292e10d805c01a52bde9a91a8bf0c91fb63cb5e4c",
+    "fonts/glbclr.h": "1100655d9d706a48cd4f4c54c9d5bfc84796b467947576f5a12838ef86770d18",
+    "fonts/midcache.c": "1d30a61e1dcecb12a44d97aa250d19e285e7331976c0b9fbd8b64afdbbe55b1d",
+    "fonts/ops_fonts1.c": "027b97f89ff9637e68c08b3aafca96b31b3affb3a81d74a90801fa9a3ca99730",
+    "fonts/ops_fonts2.c": "ab058c81749cab77594e7598095d2e03256894caaabd10263cae9f8ded8eb195",
+    "fonts/ops_fontsDPS.c": "635c418eeb595ef2516ef4ddc3e1410ddc9a36975c76acb47b13552ad72f1838",
+    "fonts/ops_fontsInternal.c": "5ca855a9ef1d19ab8a6b57674a7111a0574162de13065505f36039d1035a7e06",
+    "fonts/selectfont.c": "e821ee9082b07e7062fe3baba41c385776f395992ef0215722d9c2facb91bc1a",
+    "fp/DEFSmach.h": "f1ee1cb04bca99169d7db720c2ba9c764b332a8dbf460db9d41a0245cf363f38",
+    "fp/DEFSsun.h": "22d6044c78fafb707da9b5a3bb9608ec089f55aefeff67a0b77cce48b22676f5",
+    "fp/Makefile": "e6df7df935874e2d3b091702935d3e356df3c13cc2bc588bdd4a97a11a04611d",
+    "fp/dpintmach.030.s": "0ff7d8b925cc6dd9070db0a2045a177c1bf73302cd501f76d5d27770d23a3582",
+    "fp/fixedmach.030.s": "6c082d101ea74f6f52288c6853d9d1b4d1cdab118b07d5e89fbeb3a7079c8989",
+    "fp/isinfieee.c": "e9d821be474adf763b3baec8d4f1ea6ccf769caa8a6f577999ca77a63c4302c7",
+    "fp/mtxvec.c": "8466b6faa181af70afa84f95aa847d040970c7e0d46e7acb2d54bd900c45b12f",
+    "fp/os_math.h": "e83aad505dcdf2536677e79e5ae52c385c9efe19afade385d0fef78356348f22",
+    "graphics/Makefile": "b9193c8478bfb22dde1b1b6ce6b3413fe7f9e4bc80b7f9c4914d2e9fb5381306",
+    "graphics/atm.h": "7236277ae5b98476c23e503d2b657035d23facbb5cb866715b8e56bda06f76b2",
+    "graphics/colorops1.c": "be05f7f9df0af023bfc1c7e6af5c745e7597ef38100c0a89b8a711bdd7f6c85c",
+    "graphics/cscan.c": "a1c5893c5c3efdbb9311ba5e8d2f1643285ce9120abc797196ad97d01f8551f1",
+    "graphics/euserpath.c": "7d8e6f616a8c00ef6c6bc38979e0af01ffa20412043f1070b2fac95456c25de8",
+    "graphics/fastfillquad.c": "adcd432c4ee2372855c8a919515b6ee0c1917bbe0b36cc16522d0d831b270e3d",
+    "graphics/fflattenpath.c": "b4d982bea1ac7035a14267bc3fc1bd1b81e93be6dc742469f844d3a457b2e80f",
+    "graphics/graphdata.h": "879fd9185ba426046e70c505d4044d500adafb8af433287b51918eff47d83dc4",
+    "graphics/graphics.c": "8c28f9661b00731317976bd750e87e2eae28e7151992e773d5e8038733869524",
+    "graphics/graphicsnames.h": "38e87a19f6a5c1ec9559150fa2470e2eb0dcd63fa7394b820e5e9c49aae76194",
+    "graphics/graphicsnames.ps": "d2fe4500e2650c92e3908510a5af864f2f2cc58d0f5c1e675a6b3804302249f5",
+    "graphics/graphicspriv.h": "a9d75d2a7d0e47756cba3fcf76d6cd235217ceb767bc7d18551bb9aaa1d0f4c5",
+    "graphics/graphmark.c": "72f95bfd9fb46022d6eb132b518cd716dac6b87621f434135bff70a9b3615e4a",
+    "graphics/graphpak.c": "1b4363828c4d811e5159cbb3c33efb040e9485ac52c7fe024a73aef029862e6a",
+    "graphics/gray.c": "120e6698d381e8f33fe28907cbd8b0e1b6e3b2039c7dac16c4d47c632d7b8d7d",
+    "graphics/gray.h": "31e46f24063a631d47d2e76b9b18a7a7779f81a76adfa9758d19c12633372820",
+    "graphics/graypriv.c": "3aff6b6835c47262ca8cadb8d3e9ede1cd5dfda593826fdbb43e4206a62ebefb",
+    "graphics/gstack.h": "81e7064211730dc40b0ebc62fb40e68b6d8ae39d8069b68100177cf335a67094",
+    "graphics/gstates.c": "18f11888d3c789e92608532b4e475a31b60cfa80f35d1e4d202cdfd206161dea",
+    "graphics/hitdetect.c": "67db0d59c4999840f6ff76d07e0b809e73a0e684e9f458b2042466596b7b7d4d",
+    "graphics/image.c": "70a30b0cb39f30a422afe7ba3e4a29d83edc8cf3a12372bee0c330859d3e5f2f",
+    "graphics/image.h": "699108c17d7f47fa2a64d2d0a38702d6af8e404e50c2a3e4a7e6557f2ce91c83",
+    "graphics/maketrap.c": "3d107610d397660e957c9b8c8d9521d19a9d609edabd16f35b405eb68e19fbb8",
+    "graphics/matrix.c": "2afcd56275a9691bdb005b8c8737bf7b423e82577120e0fd93b45c3e768a3f20",
+    "graphics/nulldevice.c": "537158a93f8c029c54274903b28acf76246b94ba120b103f8bfebdf14472f300",
+    "graphics/ops_graphicsDPS.c": "2f9b4cf5d0346ad2c5f93434db186a2fd4587b5ea35fa82fe35f1c3d4f18ad6f",
+    "graphics/path.h": "ee4e33f8f6b16fa03bee22ca2df12cf71fb99d580e137740729567aae0f6cee4",
+    "graphics/pathbuild.c": "fb7328f922f74b37cf6be5783a83ac568a5153f514b770eebb720e984806558e",
+    "graphics/pathextraops.c": "385813f4b7375c9ce43cbc6f6e9897cff65d00b41172993905f97a03427b2822",
+    "graphics/pathops.c": "9d2fea2170fdedd7f1c7711b16ab1e90ffd0eeee5c325d5521d47c12b6e67b84",
+    "graphics/pathpriv.c": "912bdd6494cd9f55765b95f8438ecd77ccf6964a77b8f80e93e257807a07c0e6",
+    "graphics/pathreduce.c": "695386be6031b79de7a7ecff340cc5afb5cae8919a2910f74d452595b79d8c3d",
+    "graphics/qreducer.c": "5af9338e6dc421ca4cd2952f3c5f0b8f55b95e49a96411d69bd4f0c9072f2159",
+    "graphics/rect.c": "55e046193ccc9faee24dc527a048ff57d14886f997979f327c1bfd60b2f18a7f",
+    "graphics/reducer.c": "5af9aa19c06be2c4b14e98deafc9bf8733e75be1005c4db46098c8e5200e3db8",
+    "graphics/reducer.h": "61c2a4b2c9eeb147aec9394bf6b30c02e6ffe0ad2877df70aff83e54bebde48f",
+    "graphics/stroke.c": "0044262fe8ff456cf0056a422a6f8b08b2d739015618ab2ac793dfb15f3eaf84",
+    "graphics/stroke.h": "79d2787fc4fe0524f95b5967a4bd7d82be24016dd47db1cecfff6367aa0c2836",
+    "graphics/strokeops.c": "62aa1d697d9102af0928a4dd2c5d36840d3460c30cd864b52dd0ba125961e2d2",
+    "graphics/transferimpl.c": "6d5985154822619b9e7ccc1d84682f513c5d5c0b0284c0f9565402859d4015db",
+    "graphics/ucache.c": "ae30fb0914ca839d348d51f0662a26153c7cfb9607c6149c4e395fa0372a1dab",
+    "graphics/userpath.c": "47ae5271405c6bf2fb19da6786a190cdbb056ebef0f360ebfc3c83f361990c08",
+    "graphics/userpath.h": "51e5a5c6421a7797bfcfd67e60566722bed84e0130453703007d5f2db3c70025",
+    "graphics/viewclip.c": "b7e7b7c562407cec7b5317bf17234d402b20c36efc1f0993de296fecd2115949",
+    "graphics/viewclip.h": "ef18c09a8225d4754c3625f2df11b4d7084cec94984637e5ce383c0e5497f591",
+    "include/copyright.h": "79faa75fe28a5837eebc4bf55bf780f2ba5f589aec03bba2e6381f56ac92ba59",
+    "include/package_specs.h": "36edf8e42d14febebd52a1d8bd6166467bd5230b1efc5cedeebc60058fc724c8",
+    "init/flex.ps": "865f4ab4a8e7bd3ff0c6660a11bc1523cbd5e8cd70838bd511239c6727c51e02",
+    "init/print.ps": "f16160b71db25190dabd362b0ba1d11fa87d98714d1f2ee72bda073fa4e36bc6",
+    "init/stats.ps": "fcda8917c62d3376ed08171fa4061f50a89b1dac50c04a5aac03b89337278ff7",
+    "init/systemnames.ps": "7f6d6520a63670f6ebcaf88078850fdadef83a4ebba422b87064a428a5da5a64",
+    "init/unixmain.ps": "fe48401720c2ae0ed77c73a507ed6a656c6247e8874e83e3701e24cc16b25f01",
+    "language/Makefile": "3af7e5e3bddc1ae53350c659fac72a094d9b5b9455479ac22fd8a8315fed77a3",
+    "language/array.c": "36f9cc0ccfb57d0f4f731fab980f5007d6e8442816a91da0ed054127b50d2574",
+    "language/array.h": "3b08bf7f07e7cf5011e20d1c85956b2cf89ea7ec5342536986f71c409075ca6f",
+    "language/binaryobject.c": "3c48deb6bb8dea0fd5033abe1fe9bde035418fb8b3db11f5987169547ae2c67f",
+    "language/classarray.h": "694bf9c52a94f1154cfa488c171f35626539d479f0753a736543d12f7de6fec6",
+    "language/dict.c": "a22514c08c311d15e70519140538623ffac1189bced12d4de827b9e186d0d077",
+    "language/dict.h": "4520c4425e67a590d59a5b267e84c7b31d487d202ebe75acc5fa172cdc4c688a",
+    "language/exec.c": "5eae3b8152f655d4de3acd9ab93921c67e81ad1508fc862065e37f50dbb1f556",
+    "language/exec.h": "6704a8ef3bcbf0ed7f526bf62301929269375b3bdda8b98123659e0bee3963dc",
+    "language/grammar.h": "0c16358636f34982b63d182ed8f2f65839012801cb0c421297c0cddea502fd22",
+    "language/langdata.h": "56ea2f94fb615d641d81367a76d9c47f805bb1e5364ab84f4add4a975654aa28",
+    "language/languagenames.h": "cf5ce4750174ed75a0dd69ae849465e181fc9985345dd4fa74bc130aaa406d85",
+    "language/languagenames.ps": "c497b876f2b884c80ddc517937545169dc62148b8e0ddbaf80b606214d73f54a",
+    "language/math.c": "ba761f3d54f959297d96cad81be20b1c16da4c0109e5290de50bd0b0905c11c0",
+    "language/name.c": "6a7cb0319481dd87a37343b21547bd27654d82b4ef9af565efd35fd3d4d47038",
+    "language/name.h": "4b77ab644081ad7b9020d1b3a71fd351f088bef63f90dbd28dff5c3ab71a5695",
+    "language/numstrm.c": "c9d83257f0df7860edb58fc2dd1b6af0db47fc337b6b6bea19ad81df6badcc7e",
+    "language/opcodes.h": "6ea10dd834390303db12bd52fe2533fb56203938975fb820abbe594cf4df5090",
+    "language/ops_languageDPS.c": "25eb9680c6a34a5435727e3669a0e9d6012092303fbe3632c663f2ec675d723c",
+    "language/pa_relocator.c": "3bc0443d83cd922716696717285a0e70c9ed9c49824ea9439916703bc7bbc9f9",
+    "language/packedarray.c": "a52de7995e879b8ef01d0c5772357720ad64050ca2ab9972795363f4d8311685",
+    "language/packedarray.h": "8249786ca94e44c0cba2bb21e7c43d924cc336dfaee28a29000f55507e47ba90",
+    "language/scanner.c": "a5ed128119ae86a7624873d8b7ca13d3f3cbd559f59038506a3fe0842285efd8",
+    "language/scanner.h": "4728de31e296c1dd8dbec2f5f3ce578cdf39d724ec9cc756128bad065f4aa239",
+    "language/stack.c": "342603b61d8d70588af42239a5d98d1898dcbdac66c707aa831b0b6137a8f904",
+    "language/stack.h": "5193335132bcb563aa2e9db3ee8cea2d53503a4e90fbaf0f83baf1cf5775b96b",
+    "language/stodevedit.c": "ef46a21dd3053c18cd416b829bb6acd39c23ba44f8f81312b26903ee04a85b60",
+    "language/stodevsupport.c": "bfe3f43be43af48a4b8656baf716eb10445509c3cd7e45b3aa9f8bbabbeb6ff0",
+    "language/stream.c": "4526e2d1cf5aa8d764bc77026d05b9de31faf2df809bcef19561a44f579e9f3a",
+    "language/streampriv.h": "cc972ba19f361c9c3449c2e940a99591d29c30d8cf8acef6a9c599280e3b5392",
+    "language/string.c": "ce1499231db3503854ed3a6321aeeaa402eef0ac67732f3b28c55f5878c6295c",
+    "language/type.c": "393e6136e216edc27bcd7561bf450dd8315fa25ed5b01bedb900c4197825aedc",
+    "make-config": "347cc210dca12adc02808b25f8c8dc14f1e7aff32a374b207b93ab8c8605d7eb",
+    "makefile.common": "9e4be96c06fd6fb3593745f2fd359c8fcc8a2e17742aa298fd3d451223eea6b9",
+    "mousekeyboard/Makefile": "efca1e4c2d0fb3311ef8abe8db63bc0df73b23b5e02f90a241b9b862060516f9",
+    "mousekeyboard/common.c": "2cfb04cca76743cdd0c659a012ab9e0bf60b8bff64ae4f5ea667c2ae0cf5651c",
+    "mousekeyboard/kbdroutines.c": "7c23c8aef3691e3410579583cacf0482a9b60faabe7c223bed22ca18fbd6b0ba",
+    "mousekeyboard/routines.c": "b31f43925225e3f4b4c47656793075cd9c0ce327f97841dad094baa86aa63e4c",
+    "mousekeyboard/vars.h": "19d63dc1d382d0b18cc6f397484fec13205ce5bb317fe0a1fbfd4b28bd724934",
+    "mp/Makefile": "9209b6652132e62a14e5936f274c735eedffba263f70bddb5874f1ffd0b12d79",
+    "mp/copyline.c": "42bc3f3f92ad6d5c3bede307d59b7871bc5807dab16b8e1188df1e63fdbc21fe",
+    "mp/copyrect.030.s": "a9491ba934a577c7255d808bece3c2d5f6a692f7a2823928fc83ad961eb8cbf2",
+    "mp/copyrect.c": "8db8423215abfdd479fc11a876b130da3fe8bb65c2f6ab206aa49744ab6f0969",
+    "mp/cursor.c": "eacf133653296bd77a0cbe03d509fe11414a523869a60b9748ad066a3d69e36c",
+    "mp/devmark.h": "2c1bc604b9588a5bf88ccc2afc2e5e054b2276196293f012629766e5624ca74b",
+    "mp/funcline.c": "de457e96bf366ee42908bbdf4275c3ee3c26fcb3945802a1e0271f96f2976ac6",
+    "mp/hlrect.030.s": "a93caaca17820be7a601d29f2f08b14da55b39d652c29679c18b8657a2c313c1",
+    "mp/hlrect.c": "aa0cc561b6e30a44ce6c31828d32c9c24bb59f1e181dd1a08dad40d228087bc7",
+    "mp/moverect.c": "9b3c4ee281a614eed101bc08a38fe8b25ba8859b1a8eb56c6e47a69766dd38a8",
+    "mp/mp.c": "49f6df4db61457a9a330ebe365cf6685a67fb26fa4d4f7a6669b043a1d6bb7ae",
+    "mp/mp.h": "deab8685ebd56c46940f002eb5755f525400a0ffa01e288641bc7ec4c8d2fd60",
+    "mp/mp12.c": "0b9373fd9ab70d0928b532480f26032386fd8ae00c1ade983fabe5ec1773d232",
+    "mp/mp12.h": "1a586d79edd3b64a66ff952c33cb8de219539b76dbc320931e81dfe6d61a55e2",
+    "mp/mpconv12.c": "f4f5b641d30bbfde3b2d31bbb5e93acb6b05ca5d1d203c6aba422eb482ae95e6",
+    "mp/soverrect.c": "561fd3324c267e3f9d172fc92b28e5c67b3b13976136ec2481c91fe3ae36caa2",
+    "postscript/Makefile": "4091233e5333354a686360164a574d21071a3ce0748e84c3c3e72e57f4cbc735",
+    "postscript/contextimpl.c": "c6797cabc835688bc06cb65e9ed7f8a3fcc66fa471de17618b9bc4564d0a6092",
+    "postscript/control.c": "16644fc15ee19658211a82751358f4724aa613187a4a499de2dd8de28687774a",
+    "postscript/customops.c": "cafa520552f9a49696f28f77852fe7b94dcf89f0f3758a82e081942996be2539",
+    "postscript/initmakevm.c": "a4834a349af34f4e84b9c4c4a25a3af4822246fd8131d5b3d73806d3232d885c",
+    "postscript/ops_postscriptDPS.c": "2b4969202c4f0407ec00ca40f060cc78de7d3fba6d1f31b13cc0bbf1d0e758fb",
+    "postscript/ops_postscriptInternal.c": "9b49f5a8828895f13cfe1b831923fc981a4d40030993624486695cbf8e1e55a6",
+    "postscript/package_init.c": "a17be6bb80d2e0f3a1f2beeff845cf502001e49bb55fd16b6777a9767a2dcd96",
+    "postscript/postscript.c": "870f9c1d86c926c6409bcbdcba9fd1a23560d9e1547c81ea151d8094f496819b",
+    "postscript/postscriptnames.h": "e16843324bbc03cbbb1f927f8fddbc06c96cf8d98db877716ed47e23abfe0b59",
+    "postscript/postscriptnames.ps": "e04d38d00c316f3a464568bd6b0a10fd3d0023e2c070be815c6a5ed9e24966b1",
+    "postscript/psspace.c": "0e203b69572085935cf78ead433f2bc8cd9a3d4476b9921344e4bf691c4e3dfb",
+    "product/Makefile": "d24057e7c9f829f50ea7cbb6ce8ec3680c46189c9e9960afed221e3fae67e92d",
+    "product/coordinates.c": "5aafa9f402fb0bfd8a7801fb4d8598543787abdad24a1bba4ff3f6443a364652",
+    "product/dynaloader.c": "c9f3fc87789feb842cca8dc32b0b7644a104970a8b1e734d50e9d2cb53a587dd",
+    "product/errs.ps": "00b9410408c29cdf0e7919888d8413b320fffe5a2b885e551a0b430b2b7124cf",
+    "product/event.c": "fe6e0762548cb573e6bf0819787af4777ce613bad76e5ef0d1d9a8f9448f8e38",
+    "product/exec_copyright.ps": "8009d0a81b0979d93fb9a639cb3770c23919a3ac0e879b65dcd0da23c6350621",
+    "product/frags.ps": "9ef3611558bfbd1bbd1bf6f8576d289066f962b2b79e2c476f949426d864cb11",
+    "product/imident.c": "f06f4058ab2b19829f122e0d4825eafee7d69af803faf835077b41a4791dedd6",
+    "product/imstretch.c": "b3d584cc85be810b3f2c68c673baaaae065b08f0de396a3e0668f72c8a87a0a4",
+    "product/init_table.c": "db054810b4bddadd05dff32504fdd0bfa0221fd97e6f21959c5046d2fe893c41",
+    "product/ipcscheduler.c": "351275d0653b6303fab3e10352553e4bcf797b974c3d719736de5c3a433bc665",
+    "product/ipcscheduler.h": "2e70d25a1545023188d8c72155660da8d26e102ae3480863e7b61176e2bc92d5",
+    "product/ipcstream.c": "a54a00bfe11a8b5ed390a920d971ecd57de32c478be3bf725a1dcdea5dc1afef",
+    "product/ipcstream.h": "987d7ee7c4cef5ee2b5233ca3d23727fb7535dfc28f2ba11fcba447dd4b3e7ff",
+    "product/listener.c": "49e840ea05128ff5cc5d3ea850b7fd59b5004b7f8e02fbea990dcb1618b25f5a",
+    "product/machportdevice.c": "72c149cb76dd98168e798dedfdd5202f289e8e43c718ca50272d0847a65512cb",
+    "product/makevm.ps": "c5f8f8af3f7321d6a8f7970be2f735c7223a14e914a5fbe1b5d92194c579aadb",
+    "product/mappedstream.c": "8cb44d3a33fcc107b11fc772a513f4987cf1f3909006cb1abe886132ef2d49b6",
+    "product/miscops.c": "9e37fe47b8fcc8477dfec3287acb04e536125abfc75526ca1dfa5e4e5296cce0",
+    "product/mouse_driver.c": "5ecb3fdd321ce39dcc112c30a1834b5c96236e850ec3590126078b26a61b52a7",
+    "product/nextconstants.ps": "6f6410c7bd1eb36bb8066914feb3650bba80bc598c2a5f58b91b15da2d12ebf3",
+    "product/nextfindfont.ps": "826a80909ac18e775805a83a7c8ba20ab5949118fa4f23e8e98555f9d697106c",
+    "product/nextmain.c": "a19ba4f0aa197b74b172267c1f16cee40c1d81fda7878b3de0ecfdee0b1f06a8",
+    "product/nscontexts.c": "28cd8646c33eb4f177db8b47be762c65d6df9576fe2f47d8d1f378caa0ac816a",
+    "product/nscontexts.h": "d84244c3a15594236dcd9d3604f0f656431f28ed979f3dbe000dedc630fcba7c",
+    "product/pscontext.c": "6fee8b06b9246c713abe87fe21775eda3d20e3a61ee549c74ff0dbb6be286d08",
+    "product/registernames.ps": "eca5543031b5851918aee158e4d274e2f1d75ceedf21971e00e2141806d0bd18",
+    "product/service.ps": "c2f5fd798f2f9dd5241dd0e080a0bc0ba24a6b9242efa40e3e62d66ecd1c8e87",
+    "product/stdencode.ps": "98c83151399f870d048c37fb986877f02767f2e44b6506260f6c85854c8ab016",
+    "product/timelog.c": "093cd837d8476a0cf074afe2b55be65be1d0c00bda9d828ccf5a1450fa53d889",
+    "product/timelog.h": "330e884783e0c9b5b62eb37858bb59f318f3f3d440ab809b36b58ffde60921d5",
+    "product/timeslice.h": "82c202f4a288fe7615af1bc0f3057d986d4a6cddc496d806104ff7e3b4c27c7d",
+    "product/unix.ps": "c9520fcba14c33de2cc235e2d68e73802fa5d185b0f055ad096500ea37928e4e",
+    "product/version.ps": "8ce3226c775bb2fd0cade2a1a27f9d32501ff2770c8a35e654d6d121aaf15466",
+    "product/wbcontext.c": "a363c8b82036fb02e861c374bb9e92ec2cd91fbdfbb0ec000025f395ffabbdc6",
+    "product/wbcontext.h": "727c26ce47c1246d654bd33b5bbde14c1976fd3297c29409a97871fdbbc0d3e3",
+    "product/wberror.h": "315236417e85a0ac9bfe580d0b8f96d79a055662c955ddbed369615f90f21554",
+    "product/wbprotocol.h": "25b8ec7b540c175d7493cb2c9a184a54bfcb791580d67cb54613ca0897644c29",
+    "product/windowbitmap.c": "76d98929069e8c645e9b44cd403a6a90d556d62236b30c339aaac5ebfb9b587b",
+    "product/windowdevice.c": "e472d58f16c2f38d687a603e881e43be816ba611cb1d85b233d7a0ced81da132",
+    "product/windowgraphics.c": "546b0eb17f822d88e74a722ebbaf86855ad9690806562bacf4f38bcc09960fff",
+    "product/windowimage.c": "b76b31f76f13f85216e4293813973b7093b279542a684df12054a4973dc9e2b3",
+    "product/windowops.c": "bff542495852a62e5ed857ea90681c9a566a66abb69de3e6df91b2a70b7eae87",
+    "pslib/Makefile": "2c5744e3c9e6ec76796f66d7068f97b473a515ae60e21e488f4ab8823b5af3d2",
+    "pslib/clockunix.c": "a563dd730ba0eaf0216b9eb2a50812adb478fc33bfb410c44ed2206c6b827e5b",
+    "pslib/doublink.c": "065e452f86cdeaa85c24957cde921c48643cddd544d0563741f90b409f55cfe8",
+    "pslib/except.c": "a75e7e959d0a42937522d63cb11756ed00bda0c8a2585cd8333be219a94b2b0d",
+    "pslib/maxminsun.s": "4dd0cea3b19027bc30e285cee33dd1405d199103c38fe7c2afb93dfe8f9f6caa",
+    "pslib/os_calloc.c": "108ef5dac02942e577f1af1b1ffda20ab1f16f02ece9735608215ee071db9313",
+    "pslib/os_malloc.c": "bd94bcbcf6292529787fa551fdc8fc82d609980977cc6bf56acb62ada28c85be",
+    "pslib/pool.c": "cdbfe87cc7ab69f6e56140d2700c5ecf8d2b04c938948a4448e409de22e4366c",
+    "pslib/setjmpmach.s": "9cb0efddfd064ebea94d0639d75c1e76145ffd20aeb03ea2c61768ba41537894",
+    "pslib/sizes.c": "88a13d64af8f4839ce498f7a5c8e5533a87054c50552f2ea7f292851b1f1a882",
+    "stodev/Makefile": "7b45919f58784f9d6e21ba5be8b2f4ff94f2323776ba8202f9cc46e02735b31a",
+    "stodev/simplematch.c": "6de16d1a53ae5916904440fbf6e6bdf0678572c8eac6dc556a898eca39c1c213",
+    "stodev/stodevfont.c": "98b462d7de0277368cc656ce7a6bb49877540b36579b25777b5328cc4bfc2c56",
+    "stodev/stodevimpl.c": "f0f0fbe9ebd67e8e38a4f2ffbb4651b81857a1076f6b550fb4c3d2378ce1c465",
+    "stodev/stodevunix.c": "00e00f4ddada3e5dacec8120ed58042932e2775e6bd33dbe4d4039011cf37d5f",
+    "stream/Makefile": "b76e7e81be8a3f1b1aa7135f07dcffb9f3b33071a096bfe7157f68daad080914",
+    "stream/clrerr.c": "f828344e0bbf38d162805c2eef2e338da959157b6ef60d99563a6cb1fe1b1b20",
+    "stream/doprint.o.adobe-DEVELOP-mc68020": "a1c837a9355d02ae56109572634c102957e5a370832823391d69dbbfd13e3b9e",
+    "stream/doprint.o.adobe-EXPORT-mc68020": "0d704986ba297c4025726fd769abbe72a2453bb17b18932c9c54e25021f1284b",
+    "stream/doscan.o.adobe-DEVELOP-mc68020": "a24df3e38f6795b23bdbcbf376d04cfe7b6a5e03e546c3ef6f0bf836acd1c88d",
+    "stream/doscan.o.adobe-EXPORT-mc68020": "b945604e98497513ff9678f11c4fb09a12bf247aee6e00e1a6ca15b299965517",
+    "stream/fgetc.c": "af2a17b3530b869ba716bf1262a0182c9cf1944a30e4dc368ecad330cb9f510b",
+    "stream/fgets.c": "96196095297c67c9d1df6840ac6761f4d9d9a7aff4da174218f09c2cf99962a2",
+    "stream/fputc.c": "b7ac467309b6de6f7065a62154774ee5d309d4231cdfc7f9b88cfaf9f99d1e83",
+    "stream/fputs.c": "dcafbb242f96b7d6bd6ff6984cc3aeeb11b3eeca7ea5a59a2c8786aae3ed209e",
+    "stream/gets.c": "27c726da2b2863177ebeb94e4c61e81a538d3827c4c4f2da74809e3631427b6e",
+    "stream/printf.c": "7e5750e32972bf5a805ab319ec2c5778ed845937d1411d7285409b24a330c3d7",
+    "stream/puts.c": "3f324480e49dd2695768d0e1734b574ca2655fb0dffd2947a2e4ee9d0917d259",
+    "stream/scanf.c": "8104e32b2a00b55ff99fdf5d00ae61b25aca0470f7fbe84a0013dd50e4781237",
+    "stream/sprintf.c": "d885fddf707b4728275885523f3d42301a63f23260cbfa48f68f0f0f80c20157",
+    "stream/streamimpl.c": "385e2538afcfb1f7f435405b4867b99546cc7a77349a94aeea0a6dbec2d87a0e",
+    "stream/unixfopen.c": "96bd4eb28099a7a2aba9aa5b757d1d36f2899043b073514368d126471f514226",
+    "stream/unixstmpriv.h": "30f35bf65036a81952802d411f2b4ca42c300aac6752aabdfb4c08f58d2e9957",
+    "stream/unixstream.c": "45af019750ddb626897ea806609814e5cecc8dd1b87820cd16692191bf42435c",
+    "unix_product/Makefile": "e1dd71149caec6500ba9d6efcb48b4c35f3aa6f7a89886f76a147cfa7059c431",
+    "unix_product/unix.c": "868895f019426967da6d5fb66fc65cd8e36ea93c88488844bab3d6414d965045",
+    "vm/Makefile": "79406ebc6671fdd5a8968c313a25deaecc79e4be859a71c67dc7e9ec67542846",
+    "vm/abm.h": "58c3366549c74eb3c27b0556b95bcd00096bbce64c93bf4d0485c8307c8246be",
+    "vm/abmimpl.c": "ea810534735117f053324dcb8d1abde42953747ef6597a276f86d2dd2295316d",
+    "vm/arguments.c": "caa389e9241a0e1ad3d313f61fd8874ecf8815bb5a16040cf7a74d8916166a4f",
+    "vm/gcimpl.c": "96f60eda43450da460231972c11c87933c63f034bd5af50f723321f4e0121669",
+    "vm/gcinternal.h": "52ded7a8c901b168aec56c3603c077519fd1676dc34d57cb71a3812618f6388c",
+    "vm/gcmisc.c": "2563b1916dada1c458af21f4136d9b5b258679e605afc860356c43176c09cbbe",
+    "vm/gcsharedimpl.c": "9cef2254940e7997591894494976ff64a72989fb7ec70ef5269b1984a30662dd",
+    "vm/makevm.c": "5eddd5a124433ec99cb950ff356134dabd0d77ba349db3ef3c8fe0a165154443",
+    "vm/ops_vmDPS.c": "2c07beaa19a9428dd0bb1d42bd3866aec8e2978d4dad954fc2ccd220a9e98484",
+    "vm/recycler.c": "fa9a603d2ac0bfdcf3118dae185afe4ec2c375fce04d107f6610d98f0faa0b8c",
+    "vm/rgstcmds.c": "1cfb6b46bc64e12dd8919b81ce8c0f1f4c469544cf034c25cef7711d5c09af4a",
+    "vm/saverestore.c": "965f9a6b18471ca26e31dc071cc47e40413ff937b950435530533a41426fca07",
+    "vm/saverestore.h": "5c6a644152323d8a1f1d6e47bf45bca9cb98c1bfb3faa11a5b0f6f5aaedd3a61",
+    "vm/staticdata.c": "1a1d058341a1da124e4f7a25e29668ba7e460d8ecf05f1f0d87966a9924e32f9",
+    "vm/vm.c": "03b8c7eadce231c56d316a38c4005a749ac101d9b988da018064dc43a4c7925b",
+    "vm/vm_alloc.c": "d7ca7d2d2cd85c2c8ed4854d931314939554720fc9731fe321e5971ed106cfad",
+    "vm/vm_garbage.c": "c02b7a1070936d0e16082500485efeef5abc13d6039567d29599bc3ea6c21830",
+    "vm/vm_memory.c": "12ee9f204a2599ae19065be5b14dadc0b2a412f1f13e7a16559cd2d8cff63c1a",
+    "vm/vm_memory.h": "cebf8c54c33a62b47c6070c4ede9264c2377e1c71df42b9f02d47e1f10d7926d",
+    "vm/vm_relocate.c": "cb748dd299c2586412af92c160028a87a63358f50533c5964a8049f79ed2ad09",
+    "vm/vm_relocate.h": "978f671dde85565da70134d651fc7cff01080719bdcc487f0f0fc45756222cfe",
+    "vm/vm_reverse.h": "40e54aa8911d5358a5655eb9712e50a704c79e41f7b06f77f0d3147d9253b122",
+    "vm/vm_segment.c": "521b05059be74c652dd350bbab1ea512d4716e0be3765201c16eda05a1d46939",
+    "vm/vm_segment.h": "0a25e9ca66c6643b4cd68f97aa84ee2e34c5fc005b24cf5cc921d8cb20a1237c",
+    "vm/vm_space.c": "5861b45a2b1f1d383bd07e15d454643ad03ed2c066e3cf5f3c825f92d7ba8586",
+    "vm/vm_space.h": "f660e7f6ba2687820d7bd2e4ba40829d5e82e45f5a4b2d2f2bb5f5a2b7f39548",
+    "vm/vm_startfile.c": "53b9c42ad66dd1099ca4e1869dfb879f40e5f1eb301e98ab6c8e4dded24f1d46",
+    "vm/vmnames.h": "4cf95cc19ea57acaf886141740191085a887df483188385671ead26dbb86f574",
+    "vm/vmnames.ps": "0620bee4fb338681e6ecfed11f18f0de7704f4d0a03ca30cb0ac2dd08e212be1"
+  }
+}
