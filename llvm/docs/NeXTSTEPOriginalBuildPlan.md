@@ -26,8 +26,11 @@ nextstep-bringup/next82-rom-20261006 and next82-rom-package-20261006 under
 Original libc/gen passes its 16-check guest fixture at O0 and O1 through the
 maintained component target. The AWK overlay now runs the archived native host
 generators and preserves its exact eight CFILES plus three generated units;
-complete object compilation still needs legacy declaration and lexer-interface
-adapters. Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB
+all eleven units now compile and link at O0 and O1 with debug information
+and no legacy diagnostic demotions. Guarded declarations and modern Flex
+input/start-state adapters preserve the original input manifest and stdin
+ownership. The maintained guest fixture passes ten checks at O0; nine pass
+at O1, where the anchored regex case faults. O1 acceptance remains open. Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB
 fix and indexed-operand fixes (#103/#104) are integrated and available in the
 shared compiler; all 403 Mach-O MC and M68k MC/CodeGen tests pass together.
 
