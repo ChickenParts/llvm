@@ -108,6 +108,7 @@ struct M68kMemOp {
   const MCExpr *OuterDisp;
   const MCExpr *InnerDisp;
   uint8_t Scale : 4;
+  uint8_t IndexLong : 1;
   const MCExpr *Expr;
   uint16_t RegMask;
   uint8_t AtLeast68020 : 1;
@@ -474,6 +475,8 @@ void M68kOperand::addARIIOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
   Inst.addOperand(MCOperand::createReg(MemOp.OuterReg));
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
+  Inst.addOperand(MCOperand::createImm(MemOp.Scale));
+  Inst.addOperand(MCOperand::createImm(MemOp.IndexLong));
 }
 
 // ARIPD
@@ -919,6 +922,7 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
 
   MemOp.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
   MemOp.Scale = 1;
+  MemOp.IndexLong = true;
 
   // Check for a plain register or register mask.
   ParseStatus Result = parseRegOrMoveMask(Operands);
@@ -987,6 +991,15 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
       return Error(getLexer().getLoc(), "expected register");
     HasIndex = true;
 
+    if (MemOp.OuterReg != M68k::PC &&
+        getM68kMCRegisterClass(M68k::XR16RegClassID)
+            .contains(MemOp.InnerReg)) {
+      MemOp.IndexLong = false;
+      MemOp.InnerReg = MRI->getMatchingSuperReg(
+          MemOp.InnerReg, M68k::MxSubRegIndex16Lo,
+          &getM68kMCRegisterClass(M68k::XR32RegClassID));
+    }
+
     // Parse the scale
     if (Parser.getTok().is(AsmToken::Star)) {
       const auto &ScaleTok = Parser.Lex();
@@ -995,6 +1008,9 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
       int64_t ScaleVal = ScaleTok.getIntVal();
       if (ScaleVal < 1 || ScaleVal > 8 || !isPowerOf2_32(ScaleVal))
         return Error(ScaleTok.getLoc(), "expected scale to be 1, 2, 4, or 8");
+      if (ScaleVal != 1 && !MemOp.AtLeast68020)
+        return Error(ScaleTok.getLoc(),
+                     "scale other than 1 requires M68020");
       MemOp.Scale = static_cast<uint8_t>(ScaleVal);
       Parser.Lex();
     }

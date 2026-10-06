@@ -57,6 +57,11 @@ protected:
     impl().printOperand(MI, OpNum + M68k::MemBase, O);
     O << ',';
     impl().printOperand(MI, OpNum + M68k::MemIndex, O);
+    if (MI->getOperand(OpNum + M68k::MemIndexSize).getImm() == 0)
+      O << ".W";
+    int64_t Scale = MI->getOperand(OpNum + M68k::MemScale).getImm();
+    if (Scale != 1)
+      O << '*' << Scale;
     O << ')';
   }
 
