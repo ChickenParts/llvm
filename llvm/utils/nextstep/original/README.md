@@ -75,45 +75,64 @@ These archives are excluded from the default build and use distinctive
 11 libdb C files, 30 libm IEEE C files, and 17 Objective-C runtime units
 (including dispatch assembly). Seven libc component lists cover 171 C files.
 The next/sys archive target covers its four C support files only. The separate
-`nextstep-original-libc-next-sys-asm-check` target is a bounded compile-only
-check for eleven of the 127 historical assembly units. Generated version stamps
-and profiling variants are outside this source-acceptance milestone. Component
-compilation is not acceptance of a complete or replacement runtime.
+`nextstep-original-libc-next-sys-asm-archives` target checks and archives all
+127 historical assembly units as independent STD and PROF Mach-O archives.
+The bounded `nextstep-original-libc-next-sys-asm-guest` target links a small
+fixture against the STD archive, the SDK import archive, and driver-queried
+compiler-rt builtins. These component archives and the fixture do not represent
+a complete or replacement libc.
 
-### Original libc/next/sys assembly compile-only subset
+### Original libc/next/sys assembly archives and guest fixture
 
 The archived `libc-34.1/libc/next/sys/Makefile` lists exactly 127 `SFILES`;
 the complete ordered list is tracked in `libc-next-sys-sfiles.txt` and is
-compared with the read-only source archive before the check runs. The same gate
-pins the archived Makefile, eleven selected assembly units and their macro
-headers, and the SDK's M68k syscall macro header. It verifies the historical
-`.s.o` recipe (`$(CC) -MD -E $(CFLAGS) $(COPTS) -DASSEMBLER`, then
-`$(AS) x.s -o $@`) and its `STD_COPTS=-O -g` / `PROF_COPTS=-O -pg` profiles.
-Only STD is built: this Clang does not set the historical `PROF` preprocessor
-macro when passed `-pg`, so no profiling output is claimed.
+compared with the read-only source archive. `libc-next-sys-source-sha256.txt`
+pins every source unit. The gate checks the historical `.s.o` recipe
+(`$(CC) -MD -E $(CFLAGS) $(COPTS) -DASSEMBLER`, then `$(AS) x.s -o $@`) and
+keeps the recipe's profiles distinct: STD uses `-O -g`; PROF uses `-O -pg` and
+also defines the archived `PROF` conditional explicitly because Clang does not
+define it merely from `-pg`. Both archives contain 127 units in manifest order;
+the original `lorder | tsort` archive sort is not claimed. Profiling counter
+paths and their local BSS symbols are checked, but PROF guest runtime behavior
+has not been exercised.
 
-The maintained target compiles `accept.s`, `syscall.s`, `cerror.s`, `_exit.s`,
-`getpid.s`, `close.s`, `kill.s`, `read.s`, `mount.s`, `select.s`, and `mmap.s`
-(11/127). The seven added wrappers use the exact standard `SYSCALL(...); rts`
-form and cover argument arities zero through six. It uses the historical
-preprocessor flags and an output-only `<next/syscall_sw.h>` shim to the SDK's M68k-only
+The fail-closed syntax adapter covers all 127 source units in both profiles.
+It uses an output-only `<next/syscall_sw.h>` shim to the SDK's M68k-only
 `<mach/m68k/syscall_sw.h>`; the generic Mach syscall header would add unrelated
-kernel stubs. The syntax adapter joins only the archived `_ name` symbol form,
-converts only recognized Motorola operands and MOVEM masks, maps the two
-historical `+4` address-register operations to `ADDA.L #4,An`, and fails on
-unknown directives, instructions, or operands. The ADDQ-to-ADDA substitution
-preserves the address result and condition codes for these address-register
-forms: the [Motorola M68000 Family Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf)
-says ADDQ to an address register uses the full register and does not alter
-condition codes, while ADDA also leaves condition codes unchanged.
+kernel stubs. It recognizes the archived `_ name` symbol form, Motorola
+operands, MOVEM masks, and the original data directives, and rejects unknown
+syntax. The two historical `+4` address-register operations are expressed as
+`ADDA.L #4,An`; this preserves their address result and condition codes because
+ADDQ to an address register operates on the full register without changing
+condition codes, as does ADDA. In the original `__GNU__` source branch,
+SIGTRAMP already spells its four 68881 save/restore operations as
+`.long 0xf227e003`, `.long 0xf227bc00`, `.long 0xf21f9c00`, and
+`.long 0xf21fd0c0`; the adapter preserves these numeric directives unchanged.
+Each profile's `llvm-objdump --macho --full-contents` output checks the exact
+bytes. The normal disassembler warns that these FPU words are invalid
+instructions, so the checker does not treat their failure to decode as an
+omitted instruction or claim native FMOVEM mnemonic support.
 
-The target assembles separate M68040 Mach-O objects and checks syscall numbers,
-argument-register loads, trap-4 carry/error paths, cerror relocations,
-arity-specific save/restore encodings, and CPU subtype. It creates
-only build-tree outputs; it does not make an archive, link a runtime, or prove
-guest syscall behavior. The remaining 116 `SFILES` are explicitly still
-unsupported. Preprocessor warnings for trailing tokens in the archived
-`cframe.h` directives remain visible.
+Each object is assembled for M68040 and checked for syscall numbers,
+argument-register loads, trap-4 carry/error paths, `cerror` relocations,
+arity-specific save/restore encodings, and CPU subtype. `STD` and `PROF`
+archives are written under `profiles/STD` and `profiles/PROF` in the build
+tree. The guest fixture calls `getpid`, `write`, `open`, `read`, and `close`
+through volatile function pointers, round-trips a file, and checks that a
+failing `open` sets `errno`. Its post-link checker verifies the link-map
+definitions came from the corresponding `getpid.o`, `write.o`, `open.o`,
+`read.o`, `close.o`, and `cerror.o` members of the STD archive, and verifies
+the archive's 127 members against the manifest. Static link acceptance does
+not claim guest execution; the expected output is
+`LLVM-NEXTSTEP-LIBC-NEXT-SYS-SMOKE-PASS checks=11`.
+
+Build the archives and the guest executable with these maintained Ninja
+targets:
+
+```sh
+ninja -C "$BUILD" nextstep-original-libc-next-sys-asm-archives
+ninja -C "$BUILD" nextstep-original-libc-next-sys-asm-guest
+```
 
 ### Original objc-34 archive link fixture
 
