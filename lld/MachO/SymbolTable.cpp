@@ -13,6 +13,7 @@
 #include "InputSection.h"
 #include "Symbols.h"
 #include "SyntheticSections.h"
+#include "Target.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"
 #include "llvm/Demangle/Demangle.h"
@@ -427,15 +428,17 @@ enum class Boundary {
   End,
 };
 
-static Defined *createBoundarySymbol(const Undefined &sym) {
-  return symtab->addSynthetic(
-      sym.getName(), /*isec=*/nullptr, /*value=*/-1, /*isPrivateExtern=*/true,
-      /*includeInSymtab=*/false, /*referencedDynamically=*/false);
+static Defined *createBoundarySymbol(const Undefined &sym, InputSection *isec,
+                                     bool externallyVisible = false) {
+  return symtab->addSynthetic(sym.getName(), isec, /*value=*/-1,
+                              /*isPrivateExtern=*/!externallyVisible,
+                              /*includeInSymtab=*/externallyVisible,
+                              /*referencedDynamically=*/false);
 }
 
-static void handleSectionBoundarySymbol(const Undefined &sym, StringRef segSect,
-                                        Boundary which) {
-  auto [segName, sectName] = segSect.split('$');
+static void handleSectionBoundarySymbol(const Undefined &sym, StringRef segName,
+                                        StringRef sectName, Boundary which,
+                                        bool externallyVisible = false) {
 
   // Attach the symbol to any InputSection that will end up in the right
   // OutputSection -- it doesn't matter which one we pick.
@@ -445,10 +448,12 @@ static void handleSectionBoundarySymbol(const Undefined &sym, StringRef segSect,
   // already have a ConcatInputSection with the right name.
 
   OutputSection *osec = nullptr;
+  InputSection *boundaryIsec = nullptr;
   // This looks for __TEXT,__cstring etc.
   for (SyntheticSection *ssec : syntheticSections)
     if (ssec->segname == segName && ssec->name == sectName) {
       osec = ssec->isec->parent;
+      boundaryIsec = ssec->isec;
       break;
     }
 
@@ -464,22 +469,73 @@ static void handleSectionBoundarySymbol(const Undefined &sym, StringRef segSect,
     // This runs after gatherInputSections(), so need to explicitly set parent
     // and add to inputSections.
     osec = isec->parent = ConcatOutputSection::getOrCreateForInput(isec);
+    boundaryIsec = isec;
     inputSections.push_back(isec);
   }
 
+  if (!externallyVisible)
+    boundaryIsec = nullptr;
   if (which == Boundary::Start)
-    osec->sectionStartSymbols.push_back(createBoundarySymbol(sym));
+    osec->sectionStartSymbols.push_back(
+        createBoundarySymbol(sym, boundaryIsec, externallyVisible));
   else
-    osec->sectionEndSymbols.push_back(createBoundarySymbol(sym));
+    osec->sectionEndSymbols.push_back(
+        createBoundarySymbol(sym, boundaryIsec, externallyVisible));
+}
+
+static void handleSectionBoundarySymbol(const Undefined &sym, StringRef segSect,
+                                        Boundary which,
+                                        bool externallyVisible = false) {
+  auto [segName, sectName] = segSect.split('$');
+  handleSectionBoundarySymbol(sym, segName, sectName, which, externallyVisible);
 }
 
 static void handleSegmentBoundarySymbol(const Undefined &sym, StringRef segName,
-                                        Boundary which) {
+                                        Boundary which,
+                                        bool externallyVisible = false) {
   OutputSegment *seg = getOrCreateOutputSegment(segName);
   if (which == Boundary::Start)
-    seg->segmentStartSymbols.push_back(createBoundarySymbol(sym));
+    seg->segmentStartSymbols.push_back(
+        createBoundarySymbol(sym, /*isec=*/nullptr, externallyVisible));
   else
-    seg->segmentEndSymbols.push_back(createBoundarySymbol(sym));
+    seg->segmentEndSymbols.push_back(
+        createBoundarySymbol(sym, /*isec=*/nullptr, externallyVisible));
+}
+
+static bool handleNeXTPreloadBoundarySymbol(const Undefined &sym,
+                                            StringRef name) {
+  if (config->outputType != llvm::MachO::MH_PRELOAD || !target->isNeXTStatic())
+    return false;
+
+  Boundary which;
+  if (name.ends_with("__begin")) {
+    name = name.drop_back(sizeof("__begin") - 1);
+    which = Boundary::Start;
+  } else if (name.ends_with("__end")) {
+    name = name.drop_back(sizeof("__end") - 1);
+    which = Boundary::End;
+  } else {
+    return false;
+  }
+
+  // The NeXT ldsyms spellings concatenate the segment name, section name,
+  // and boundary suffix. Check longer segment names first.
+  constexpr const char *segmentNames[] = {"__DATA_CONST", "__LINKEDIT",
+                                          "__TEXT", "__DATA", "__LLVM"};
+  for (const char *segment : segmentNames) {
+    StringRef segName(segment);
+    if (!name.consume_front(segName))
+      continue;
+    if (name.empty()) {
+      handleSegmentBoundarySymbol(sym, segName, which,
+                                  /*externallyVisible=*/true);
+      return true;
+    }
+    handleSectionBoundarySymbol(sym, segName, name, which,
+                                /*externallyVisible=*/true);
+    return true;
+  }
+  return false;
 }
 
 // Try to find a definition for an undefined symbol.
@@ -503,6 +559,8 @@ static bool recoverFromUndefinedSymbol(const Undefined &sym) {
     handleSegmentBoundarySymbol(sym, name, Boundary::End);
     return true;
   }
+  if (handleNeXTPreloadBoundarySymbol(sym, sym.getName()))
+    return true;
 
   // Leave dtrace symbols, since we will handle them when we do the relocation
   if (name.starts_with("___dtrace_"))

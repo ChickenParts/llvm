@@ -60,6 +60,8 @@
 #include <sys/mman.h>
 #endif
 
+#include <limits>
+
 using namespace llvm;
 using namespace llvm::MachO;
 using namespace llvm::object;
@@ -72,8 +74,9 @@ std::unique_ptr<Configuration> macho::config;
 std::unique_ptr<DependencyTracker> macho::depTracker;
 
 static HeaderFileType getOutputType(const InputArgList &args) {
-  // TODO: -r, -dylinker, -preload...
-  Arg *outputArg = args.getLastArg(OPT_bundle, OPT_dylib, OPT_execute);
+  // TODO: -r, -dylinker...
+  Arg *outputArg =
+      args.getLastArg(OPT_bundle, OPT_dylib, OPT_execute, OPT_preload);
   if (outputArg == nullptr)
     return MH_EXECUTE;
 
@@ -84,9 +87,19 @@ static HeaderFileType getOutputType(const InputArgList &args) {
     return MH_DYLIB;
   case OPT_execute:
     return MH_EXECUTE;
+  case OPT_preload:
+    return MH_PRELOAD;
   default:
     llvm_unreachable("internal error");
   }
+}
+
+static std::optional<uint64_t> parseHexAddress(StringRef value) {
+  value.consume_front_insensitive("0x");
+  uint64_t result;
+  if (value.empty() || !to_integer(value, result, 16))
+    return std::nullopt;
+  return result;
 }
 
 static DenseMap<CachedHashStringRef, StringRef> resolvedLibraries;
@@ -1100,6 +1113,13 @@ static void warnIfDeprecatedOption(const Option &opt) {
 static void warnIfUnimplementedOption(const Option &opt) {
   if (target && target->isNeXTStatic() && opt.getID() == OPT_static)
     return;
+  if (target && target->isNeXTStatic() &&
+      (opt.getID() == OPT_preload || opt.getID() == OPT_segaddr ||
+       opt.getID() == OPT_segalign))
+    return;
+  if (target && target->isNeXTStatic() && config &&
+      config->outputType == MH_PRELOAD && opt.getID() == OPT_image_base)
+    return;
   if (!opt.getGroup().isValid() || !opt.hasFlag(DriverFlag::HelpHidden))
     return;
   switch (opt.getGroup().getID()) {
@@ -1301,6 +1321,8 @@ static bool dataConstDefault(const InputArgList &args) {
   case MH_DYLIB:
     return true;
   case MH_OBJECT:
+    return false;
+  case MH_PRELOAD:
     return false;
   default:
     llvm_unreachable(
@@ -1858,6 +1880,65 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   symtab = std::make_unique<SymbolTable>();
   config->outputType = getOutputType(args);
   target = createTargetInfo(args);
+  if (!target)
+    return false;
+  bool hasPreload = args.hasArg(OPT_preload);
+  if (hasPreload && args.hasArg(OPT_bundle, OPT_dylib, OPT_execute))
+    error("-preload cannot be combined with -bundle, -dylib, or -execute");
+  if (hasPreload && !target->isNeXTStatic())
+    error("-preload is supported only for M68k NeXTSTEP output");
+  if (!hasPreload && target->isNeXTStatic() &&
+      args.hasArg(OPT_segaddr, OPT_segalign))
+    error("-segaddr and -segalign are supported only with M68k NeXTSTEP "
+          "-preload");
+
+  if (hasPreload) {
+    uint64_t alignment = target->getPageSize();
+    if (const Arg *arg = args.getLastArg(OPT_segalign)) {
+      std::optional<uint64_t> parsed = parseHexAddress(arg->getValue());
+      if (!parsed)
+        error("-segalign: number expected, but got '" +
+              StringRef(arg->getValue()) + "'");
+      else if (*parsed == 0 || (*parsed & (*parsed - 1)) != 0 ||
+               *parsed > (uint64_t{1} << 31))
+        error("-segalign must be a power of two no greater than 0x80000000");
+      else
+        alignment = *parsed;
+    }
+    config->segmentAlignment = alignment;
+
+    for (const Arg *arg : args.filtered(OPT_segaddr)) {
+      StringRef name = arg->getValue(0);
+      std::optional<uint64_t> address = parseHexAddress(arg->getValue(1));
+      if (name.empty() || name.size() > 16 || !name.starts_with("__")) {
+        error("-segaddr requires a valid Mach-O segment name, got '" + name +
+              "'");
+        continue;
+      }
+      if (!address || *address > std::numeric_limits<uint32_t>::max()) {
+        error("-segaddr " + name +
+              ": address must be a 32-bit hexadecimal value");
+        continue;
+      }
+      if (config->segmentAddresses.contains(name)) {
+        error("duplicate -segaddr for segment " + name);
+        continue;
+      }
+      config->segmentAddresses.insert({name, *address});
+    }
+
+    if (const Arg *arg = args.getLastArg(OPT_image_base)) {
+      std::optional<uint64_t> address = parseHexAddress(arg->getValue());
+      if (!address || *address > std::numeric_limits<uint32_t>::max()) {
+        error("-image_base: address must be a 32-bit hexadecimal value");
+      } else if (config->segmentAddresses.contains("__TEXT")) {
+        error("-image_base cannot be combined with -segaddr __TEXT");
+      } else {
+        // -seg1addr is an alias for -image_base and names the first segment.
+        config->segmentAddresses.insert({"__TEXT", *address});
+      }
+    }
+  }
   depTracker = std::make_unique<DependencyTracker>(
       args.getLastArgValue(OPT_dependency_info));
 
@@ -2275,7 +2356,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   config->undefinedSymbolTreatment = getUndefinedSymbolTreatment(args);
 
-  if (config->outputType == MH_EXECUTE)
+  if (config->outputType == MH_EXECUTE ||
+      (config->outputType == MH_PRELOAD && args.hasArg(OPT_e)))
     config->entry = symtab->addUndefined(args.getLastArgValue(OPT_e, "_main"),
                                          /*file=*/nullptr,
                                          /*isWeakRef=*/false);
@@ -2416,10 +2498,16 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       shouldAdhocSignByDefault(config->arch(), config->platform()));
 
   if (target->isNeXTStatic()) {
-    if (config->outputType != MH_EXECUTE)
-      error("M68k NeXTSTEP supports only static executable output");
-    if (!config->staticLink)
+    if (config->outputType != MH_EXECUTE && config->outputType != MH_PRELOAD)
+      error("M68k NeXTSTEP supports only static executable or preload output");
+    if (config->outputType == MH_PRELOAD) {
+      if (args.hasArg(OPT_dynamic))
+        error("M68k NeXTSTEP -preload does not support -dynamic");
+      // A preload has no runtime linker, so its link is inherently static.
+      config->staticLink = true;
+    } else if (!config->staticLink) {
       error("M68k NeXTSTEP executable links require -static");
+    }
     if (config->undefinedSymbolTreatment != UndefinedSymbolTreatment::error)
       error("M68k NeXTSTEP does not support non-error undefined symbol "
             "treatment");

@@ -71,9 +71,14 @@ The translated `misc.o` assembles; missing M68k MC operations still block
 `sacrt0.o`, `libc.o`, `libsa.a`, boot and diagnostics (LLVM issue #100). No
 raw-opcode substitution or source omission is used. The object checker records
 the correct `lsr.l #8` bytes despite the disassembler printing zero (#101).
-No successful boot or diagnostics link is claimed. LLVM issue #99 tracks the
-additional linker gap: the current `ld64.lld` accepts `-preload` and `-segaddr`
-with warnings but emits an ordinary executable. Both standalone link rules
+No successful boot or diagnostics link is claimed. LLVM issue #99's linker
+fix supports static M68k `MH_PRELOAD` output, named `-segaddr` addresses,
+`-seg1addr`/`-image_base`, and `-segalign`. Payload starts immediately after
+the external header; segment sizes are padded independently. The supported
+payload segments are `__TEXT` and `__DATA`, with `__LINKEDIT` metadata.
+Unsupported segments and fixed-VM library dependencies are rejected. Referenced
+legacy text/data boundary aliases are exported as section symbols when sections
+exist. Both standalone link rules
 now request `_entry` explicitly and reject outputs unless they are big-endian
 M68040 `MH_PRELOAD` files with external headers, the recorded text address,
 contiguous text/data payload, and the entry at the first loaded instruction.
@@ -82,6 +87,9 @@ segment alignment must not move the first payload outside that buffer.
 The text/data payload must cover the buffered copy and leave a positive second
 read, as required by the unmodified `copyunix` routine. This loader-specific
 gate is separate from general `MH_PRELOAD` or ROM layout validation.
+An explicit linker `-e` sets `LC_UNIXTHREAD` for consumers that honor it;
+the original standalone loader instead enters at the first segment's address,
+so the boot/diagnostics gate independently requires `_entry` at that address.
 Passing this layout check will still require guest execution acceptance.
 
 The RELEASE040 keep-going build printed 34 of 35 planned actions and failed 12

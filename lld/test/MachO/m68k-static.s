@@ -32,7 +32,7 @@
 # LINK-NEXT: lea (8,%pc), %a0
 
 # RUN: not ld64.lld -arch m68k -static -dylib -o %t/dylib %t/start.o 2>&1 | FileCheck %s --check-prefix=DYNAMIC
-# DYNAMIC: error: M68k NeXTSTEP supports only static executable output
+# DYNAMIC: error: M68k NeXTSTEP supports only static executable or preload output
 
 # RUN: not ld64.lld -arch m68k -static -undefined dynamic_lookup -e _start -o %t/dynamic-lookup %t/start.o %t/defs.o 2>&1 | FileCheck %s --check-prefix=UNDEFINED
 # UNDEFINED: error: M68k NeXTSTEP does not support non-error undefined symbol treatment
