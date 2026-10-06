@@ -910,10 +910,11 @@ void MCAssembler::relaxLEB(MCFragment &F) {
   unsigned PadTo = F.getVarSize();
   int64_t Value;
   F.clearVarFixups();
-  // Use evaluateKnownAbsolute for Mach-O as a hack: .subsections_via_symbols
-  // requires that .uleb128 A-B is foldable where A and B reside in different
-  // fragments. This is used by __gcc_except_table.
-  bool Abs = getWriter().getSubsectionsViaSymbols()
+  // Mach-O has no LEB128 relocation. Debug location lists and exception
+  // tables require same-section differences to fold even across function
+  // atoms, with or without .subsections_via_symbols. Do not change the
+  // resolution rules for ordinary relocatable expressions.
+  bool Abs = Context.isMachO()
                  ? F.getLEBValue().evaluateKnownAbsolute(Value, *this)
                  : F.getLEBValue().evaluateAsAbsolute(Value, *this);
   if (!Abs) {

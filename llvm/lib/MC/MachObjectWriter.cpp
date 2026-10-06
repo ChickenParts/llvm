@@ -764,11 +764,6 @@ bool MachObjectWriter::isSymbolRefDifferenceFullyResolvedImpl(
   if (&SecA != &SecB)
     return false;
 
-  // Without subsections-via-symbols, the linker must preserve the section
-  // layout, so differences between its atoms are also assembly-time constants.
-  if (!SubsectionsViaSymbols)
-    return true;
-
   // If the atoms are the same, they are guaranteed to have the same address.
   return SA.getFragment()->getAtom() == FB.getAtom();
 }
