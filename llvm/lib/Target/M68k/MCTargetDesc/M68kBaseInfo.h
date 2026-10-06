@@ -38,8 +38,14 @@ namespace M68k {
 /// (d,An,Xn)
 /// ([bd,An],Xn,od)
 /// ([bd,An,Xn],od)
-/// TODO Implement scaling other than 1
-enum { MemDisp = 0, MemBase = 1, MemIndex = 2, MemOuter = 3 };
+enum {
+  MemDisp = 0,
+  MemBase = 1,
+  MemIndex = 2,
+  MemScale = 3,
+  MemIndexSize = 4,
+  MemOuter = 5
+};
 
 /// Enums for pc-relative memory operand decoding. Supports these forms:
 /// (d,PC)

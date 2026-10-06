@@ -95,6 +95,23 @@ class MxEncBriefExt<string reg_opnd, string disp_opnd,
   );
 }
 
+class MxEncBriefExtDynamic<string reg_opnd, string disp_opnd,
+                           string size_w_l_opnd, string scale_opnd,
+                           string disp_encoder> {
+  dag Value = (descend
+    // D/A + REGISTER
+    (operand "$"#reg_opnd, 4),
+    // W/L
+    (operand "$"#size_w_l_opnd, 1),
+    // SCALE
+    (operand "$"#scale_opnd, 2, (encoder "encodeScale"),
+                              (decoder "DecodeScale")),
+    0b0,
+    // Displacement
+    (operand "$"#disp_opnd, 8, (encoder disp_encoder))
+  );
+}
+
 class MxEncFullExt<string reg_opnd, string bd_opnd, string scale_opnd,
                     int bd_size = 4, string bd_encoder = "",
                     string bd_decoder = "", bit size_w_l = false> {
@@ -171,9 +188,11 @@ class MxEncAddrMode_f<string opnd_name> : MxEncMemOp {
   let EA = (descend /*MODE*/0b110,
                      /*REGISTER*/(operand "$"#opnd_name#".reg", 3));
 
-  let Supplement = MxEncBriefExt<opnd_name#".index", opnd_name#".disp",
-                                 /*W/L*/true, /*SCALE*/1,
-                                 "encodeRelocImm<8>">.Value;
+  let Supplement = MxEncBriefExtDynamic<opnd_name#".index",
+                                        opnd_name#".disp",
+                                        opnd_name#".index_size",
+                                        opnd_name#".scale",
+                                        "encodeRelocImm<8>">.Value;
 }
 
 class MxEncAddrMode_j<string reg_opnd> : MxEncMemOp {
