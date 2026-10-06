@@ -54,6 +54,61 @@ is included. Source review separately identified signed-overflow and depth-zero
 shift concerns in the historical hash routine; track those as source-level
 compatibility questions if broader workloads expose them.
 
+## Original static libc and Bourne shell contract inventory
+
+The archived `libc-34.1/Makefile` visits `usr.include`, `libc`, then `libcs`.
+Inside `libc`, `MACHINE=next` and the historical static-library subdirectory
+order is `ansi des gen inet net ns stdio next/gen next/compat-4.1 next/net
+next/stdio next/sys next/ansi compat-4.1 compat-sys5 gnu rpc yp netinfo mach
+threads internat` (22 groups). The root Makefile builds STD and PROF. For each
+profile, it builds each subdirectory archive and extracts its members into the
+profile object directory (`ARFLAGS=x`). Only STD becomes `libc.a`: the historical
+`lorder | tsort` rule creates the temporary archive, `IND_LIST` drives `indr`,
+and `ranlib -s` finishes it. `IND_LIST` is derived by partially linking
+`ANSI_TEST.c`, the
+temporary archive, and `next/csu/crt0.o`. Installation renames `libc.a` to
+`libc_static.a`; `next/csu` installs the startup object separately.
+
+The maintained overlay currently covers 171 C files across seven separate
+component recipes: `libc/ansi` (42), `libc/gen` (71), `libc/stdio` (38),
+`libc/next/gen` (14), `libc/next/stdio` (1), `libc/next/ansi` (1), and
+`libc/next/sys` (4). The separate `libc/next/sys` STD and PROF archives contain
+all 127 original assembly files. Five of these seven groups have their full
+source recipe; `next/gen` still lacks 21 assembly files and `next/ansi` lacks
+nine. No maintained target yet covers the other 15 static archive groups:
+`des`, `inet`, `net`, `ns`, `next/compat-4.1`, `next/net`, `compat-4.1`,
+`compat-sys5`, `gnu`, `rpc`, `yp`, `netinfo`, `mach`, `threads`, and `internat`.
+Several have generated-source steps: `mach` uses the archived `make interface`
+rules, `netinfo` runs `rpcgen`, and `threads` passes generated assembly through
+its `inline` tool. Building and guest-testing component archives with the SDK
+import library does not establish the combined original `libc_static.a`.
+
+The archived `sgcmds-18/bin/sh/Makefile` lists 31 C files in this order:
+`setbrk.c blok.c stak.c cmd.c fault.c main.c word.c string.c name.c args.c
+xec.c service.c error.c io.c print.c macro.c expand.c ctype.c msg.c test.c
+defs.c hash.c hashserv.c pwd.c func.c jobs.c homedir.c echo.c ulimit.c malloc.c
+calloc.c`. It defines `NeXT_MOD`, `__STRICT_BSD__`, `NICE`, `NICEVAL=4`, `JOBS`,
+`BERKELEY`, `BRL`, `TILDE_SUB`, and `MACH`; uses `-O -g -fwritable-strings`;
+and links `-lcrt0.o`, the shell objects and `vers.o`, then only `-lc_static`.
+Its Makefile explicitly forbids linking the shared `libsys` because its memory
+allocation behavior is incompatible with the shell. The current SDK has
+`/usr/lib/crt0.o` and `libsys_s.a` but no `libc_static.a`; neither substitutes
+for the original static outputs.
+
+The matching original startup target preprocesses `libc/next/csu/crt0.s` with
+`-DCRT0 -DASSEMBLER`, assembles it, then relocatably combines it with
+`init_shlibs.o`. The startup initializes `environ`, `NXArgc`, and `NXArgv`, calls
+`__init_shlibs`, conditionally calls the Mach and cthread initialization hooks
+and `__objcInit`, clears errno, calls `main`, and exits with its result.
+`init_shlibs.c` walks the `__fvmlib_init0` to `__fvmlib_init1` table; `crt0.s`
+provides those boundaries as special sections. `make_initsyms.c` is present in
+the archived file inventory but is not in the current `next/csu/Makefile`
+`OBJS` or `crt0.o` recipe. The next bounded prerequisite is a maintained
+`next/csu` startup-object target with section and symbol checks. It is a
+prerequisite checkpoint only: do not call the Bourne shell native-static until
+the full ordered archive and the shell itself link against those original
+outputs with no SDK shared-library import.
+
 ## Standalone instruction completion (#100)
 
 Implement the original startup/libc instruction forms in three independent
