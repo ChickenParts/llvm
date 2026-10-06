@@ -478,15 +478,585 @@ selector = staged.fetch('objc-sel.m')
 old_selector = '++(unsigned int)_maxSelector;'
 abort 'objc-sel.m selector increment shape changed' unless selector.scan(old_selector).length == 1
 selector.sub!(old_selector, '_maxSelector = (SEL)((unsigned int)_maxSelector + 1);')
+
+old_range_state = "static SEL _sel_min = 0, _sel_max = 0;"
+abort 'objc-sel.m selector range state shape changed' unless
+  selector.scan(old_range_state).length == 1
+selector.sub!(old_range_state,
+              old_range_state + "\nstatic int _sel_has_string_range = 1;")
+
+old_is_mapped = <<'OBJC_SEL_IS_MAPPED'
+BOOL sel_isMapped(SEL sel)
+{
+	return ((sel >= _minSelector && sel <= _maxSelector) ||
+	        (sel >= _sel_min && sel <= _sel_max));
+}
+OBJC_SEL_IS_MAPPED
+new_is_mapped = <<'OBJC_SEL_IS_MAPPED'
+static BOOL _sel_is_registered_uid(SEL sel)
+{
+	PHASH target;
+	POHASH otarget;
+	int n;
+
+	for (n = 0; n < nHashLists; n++) {
+		if (opthashList)
+			for (otarget = opthashList[n]; otarget;
+			     otarget = otarget->next)
+				if ((SEL)otarget->key_uid == sel)
+					return YES;
+		if (hashList)
+			for (target = hashList[n]; target; target = target->next)
+				if (target->uid == sel)
+					return YES;
+	}
+	return NO;
+}
+
+BOOL sel_isMapped(SEL sel)
+{
+	if (sel >= _minSelector && sel <= _maxSelector)
+		return YES;
+	if (_sel_has_string_range)
+		return (sel >= _sel_min && sel <= _sel_max);
+	return _sel_is_registered_uid(sel);
+}
+OBJC_SEL_IS_MAPPED
+abort 'objc-sel.m sel_isMapped implementation shape changed' unless
+  selector.scan(old_is_mapped).length == 1
+selector.sub!(old_is_mapped, new_is_mapped)
+
+old_fast_path = 'if ((SEL)key >= _sel_min && (SEL)key <= _sel_max) {'
+new_fast_path = "if (_sel_has_string_range &&\n\t    (SEL)key >= _sel_min && (SEL)key <= _sel_max) {"
+abort 'objc-sel.m selector string-range fast path shape changed' unless
+  selector.scan(old_fast_path).length == 1
+selector.sub!(old_fast_path, new_fast_path)
+
+old_init_start = "void _sel_init(SEL min, SEL max, void *frozenHashTable)\n{"
+init_start = selector.index(old_init_start)
+init_end = selector.index("\n}\n", init_start || 0)
+abort 'objc-sel.m selector initialization shape changed' unless init_start && init_end
+new_init = <<'OBJC_SEL_INIT'
+static void _sel_init_common(void *frozenHashTable)
+{
+	int i;
+
+	freezeDriedHashList = frozenHashTable;
+	nHashLists = SIZEHASHTABLE;
+
+	hashList = (PHASH *)malloc(nHashLists * sizeof(PHASH));
+	for (i = 0; i < nHashLists; i++)
+		hashList[i] = 0;
+
+	if (freezeDriedHashList)
+		opthashList = freezeDriedHashList;
+	else {
+		opthashList = (POHASH *)malloc(nHashLists * sizeof(POHASH));
+		for (i = 0; i < nHashLists; i++)
+			opthashList[i] = 0;
+	}
+
+	if (!hashList || !opthashList)
+		perror("unable to allocate space");
+}
+
+void _sel_init(SEL min, SEL max, void *frozenHashTable)
+{
+	_sel_min = min;
+	_sel_max = max;
+	_sel_has_string_range = 1;
+	_sel_init_common(frozenHashTable);
+}
+
+void _sel_initWithoutStringRange(void *frozenHashTable)
+{
+	/* Use frozen-hash content lookup when the SDK has no selector range. */
+	_sel_has_string_range = 0;
+	_sel_init_common(frozenHashTable);
+}
+OBJC_SEL_INIT
+selector[init_start...init_end + 3] = new_init
 staged['objc-sel.m'] = selector
 transform_counts['objc-sel.m: increment selector tag in integer representation'] = 1
+transform_counts['objc-sel.m: preserve exact frozen selector membership without a range'] = 1
+transform_counts['objc-sel.m: initialize with or without a selector string range'] = 1
 
 runtime = staged.fetch('objc-runtime.m')
 old_asm = 'asm volatile ("movew %0,sp@-"'
 abort 'objc-runtime.m inline assembly shape changed' unless runtime.scan(old_asm).length == 1
 runtime.sub!(old_asm, 'asm volatile ("move.w %0,-(%%sp)"')
+
+selector_runtime_compat = <<'OBJC_FROZEN_SELECTOR_COMPAT'
+void _sel_initWithoutStringRange(void *);
+
+#define OBJC_FROZEN_SELECTOR_BUCKET_COUNT 821
+
+struct objc_frozen_selector_entry {
+	struct objc_frozen_selector_entry *next;
+	char *key_uid;
+};
+
+static int objc_frozen_node_index(unsigned long address,
+		unsigned long nodes_begin, unsigned long nodes_end,
+		unsigned long node_size, int *index)
+{
+	if (address < nodes_begin || address >= nodes_end ||
+	    ((address - nodes_begin) % node_size) != 0)
+		return 0;
+	*index = (address - nodes_begin) / node_size;
+	return 1;
+}
+
+static int objc_frozen_contains_key(void *table, int node_count,
+		unsigned long address, SEL *first_key)
+{
+	void **buckets = (void **)table;
+	struct objc_frozen_selector_entry *entry;
+	int i, index, traversed;
+	unsigned long current;
+
+	for (i = 0; i < OBJC_FROZEN_SELECTOR_BUCKET_COUNT; i++) {
+		current = (unsigned long)buckets[i];
+		for (traversed = 0; current && traversed < node_count;
+		     traversed++) {
+			entry = (struct objc_frozen_selector_entry *)current;
+			if ((unsigned long)entry->key_uid == address) {
+				if (first_key && !*first_key)
+					*first_key = (SEL)entry->key_uid;
+				return 1;
+			}
+			current = (unsigned long)entry->next;
+		}
+		if (current)
+			return 0;
+	}
+	return 0;
+}
+
+static int objc_validate_frozen_selector_setup(void *table, int table_size,
+		const struct section *setup_section,
+		const struct section *pool_section, int *node_count_out,
+		SEL *first_key_out, SEL *nonkey_out, const char **failure_out)
+{
+	unsigned long table_begin, table_end, nodes_begin, nodes_end;
+	unsigned long pool_begin, pool_end, bucket_bytes, node_size, node_count;
+	unsigned long address, key_address, next_address;
+	void **buckets;
+	struct objc_frozen_selector_entry *entry;
+	unsigned char *visited;
+	char *cursor;
+	int i, index, chain_steps, visited_count;
+
+	*failure_out = "invalid frozen selector metadata";
+	*node_count_out = 0;
+	*first_key_out = (SEL)0;
+	*nonkey_out = (SEL)0;
+	if (!table || table_size <= 0 || !setup_section || !pool_section) {
+		*failure_out = "missing __runtime_setup or __meth_var_names section";
+		return 0;
+	}
+	if (sizeof(void *) != 4 || sizeof(unsigned long) != 4 ||
+	    sizeof(struct objc_frozen_selector_entry) != 8) {
+		*failure_out = "unsupported pointer or frozen-node width";
+		return 0;
+	}
+	if ((unsigned long)table != setup_section->addr ||
+	    (unsigned long)table_size != setup_section->size) {
+		*failure_out = "runtime setup data does not match its section bounds";
+		return 0;
+	}
+	if (setup_section->addr + setup_section->size < setup_section->addr ||
+	    pool_section->addr + pool_section->size < pool_section->addr ||
+	    pool_section->size == 0) {
+		*failure_out = "section address range overflow or empty string pool";
+		return 0;
+	}
+	table_begin = (unsigned long)table;
+	table_end = table_begin + (unsigned long)table_size;
+	pool_begin = pool_section->addr;
+	pool_end = pool_begin + pool_section->size;
+	bucket_bytes = OBJC_FROZEN_SELECTOR_BUCKET_COUNT * sizeof(void *);
+	node_size = sizeof(struct objc_frozen_selector_entry);
+	if ((unsigned long)table_size < bucket_bytes ||
+	    (((unsigned long)table_size - bucket_bytes) % node_size) != 0) {
+		*failure_out = "runtime setup size does not match the 821-bucket layout";
+		return 0;
+	}
+	node_count = ((unsigned long)table_size - bucket_bytes) / node_size;
+	if (node_count == 0 || node_count > 0x7fffffffUL) {
+		*failure_out = "runtime setup has an invalid frozen-node count";
+		return 0;
+	}
+	nodes_begin = table_begin + bucket_bytes;
+	nodes_end = table_end;
+	if (nodes_begin > nodes_end) {
+		*failure_out = "runtime setup node range overflow";
+		return 0;
+	}
+	buckets = (void **)table;
+	visited = (unsigned char *)malloc((unsigned int)node_count);
+	if (!visited) {
+		*failure_out = "unable to allocate frozen-node validation bitmap";
+		return 0;
+	}
+	memset(visited, 0, (unsigned int)node_count);
+
+	/* Validate every physical node field before following any links. */
+	for (i = 0; i < (int)node_count; i++) {
+		address = nodes_begin + (unsigned long)i * node_size;
+		entry = (struct objc_frozen_selector_entry *)address;
+		next_address = (unsigned long)entry->next;
+		if (next_address &&
+		    !objc_frozen_node_index(next_address, nodes_begin, nodes_end,
+					    node_size, &index)) {
+			*failure_out = "frozen node link is outside or misaligned in __runtime_setup";
+			free(visited);
+			return 0;
+		}
+		key_address = (unsigned long)entry->key_uid;
+		if (key_address < pool_begin || key_address >= pool_end ||
+		    (key_address > pool_begin &&
+		     *((char *)key_address - 1) != '\0')) {
+			*failure_out = "frozen selector key is outside or misaligned in __meth_var_names";
+			free(visited);
+			return 0;
+		}
+		cursor = (char *)key_address;
+		while ((unsigned long)cursor < pool_end && *cursor)
+			cursor++;
+		if ((unsigned long)cursor >= pool_end) {
+			*failure_out = "frozen selector key is not terminated within __meth_var_names";
+			free(visited);
+			return 0;
+		}
+		if (!*first_key_out)
+			*first_key_out = (SEL)key_address;
+	}
+
+	/* Every bucket must be null or point to a node in the node array. */
+	visited_count = 0;
+	for (i = 0; i < OBJC_FROZEN_SELECTOR_BUCKET_COUNT; i++) {
+		address = (unsigned long)buckets[i];
+		if (address && !objc_frozen_node_index(address, nodes_begin,
+						       nodes_end, node_size, &index)) {
+			*failure_out = "bucket pointer is outside or misaligned in __runtime_setup";
+			free(visited);
+			return 0;
+		}
+		chain_steps = 0;
+		while (address) {
+			if (!objc_frozen_node_index(address, nodes_begin, nodes_end,
+						    node_size, &index) ||
+			    chain_steps++ >= (int)node_count || visited[index]) {
+				*failure_out = "frozen bucket chain cycles or shares an invalid node";
+				free(visited);
+				return 0;
+			}
+			visited[index] = 1;
+			visited_count++;
+			entry = (struct objc_frozen_selector_entry *)address;
+			address = (unsigned long)entry->next;
+		}
+	}
+	free(visited);
+	if (visited_count != (int)node_count) {
+		*failure_out = "not every frozen node is reachable from exactly one bucket";
+		return 0;
+	}
+
+	/* Choose a real non-key pool string for a negative membership check. */
+	cursor = (char *)pool_begin;
+	while ((unsigned long)cursor < pool_end) {
+		if (!*cursor) {
+			cursor++;
+			continue;
+		}
+		address = (unsigned long)cursor;
+		if (!objc_frozen_contains_key(table, (int)node_count, address, 0)) {
+			*nonkey_out = (SEL)cursor;
+			break;
+		}
+		while ((unsigned long)cursor < pool_end && *cursor)
+			cursor++;
+		if ((unsigned long)cursor >= pool_end)
+			break;
+		cursor++;
+	}
+	if (!*first_key_out || !*nonkey_out) {
+		*failure_out = "frozen pool lacks a key or a non-key string test case";
+		return 0;
+	}
+	*node_count_out = (int)node_count;
+	return 1;
+}
+OBJC_FROZEN_SELECTOR_COMPAT
+
+selector_anchor = "static void _objc_map_selectors()\n{"
+unless runtime.scan(selector_anchor).length == 1
+  abort 'objc-runtime.m selector initialization insertion point changed'
+end
+runtime.sub!(selector_anchor) do
+  selector_runtime_compat + "\n" + selector_anchor
+end
+
+selector_declarations = "\tconst struct section *strsect, *selsect, *msgsect;"
+selector_declarations_new =
+  "\tconst struct section *strsect, *selsect, *msgsect;\n" \
+  "\tconst struct section *setupsect, *methsect;\n" \
+  "\tint validated_nodes;\n" \
+  "\tconst char *validation_error;\n" \
+  "\tSEL frozen_key_test, nonkey_test;"
+unless runtime.scan(selector_declarations).length == 1
+  abort 'objc-runtime.m selector metadata declarations changed'
+end
+runtime.sub!(selector_declarations, selector_declarations_new)
+
+old_selector_init = <<'OBJC_SELECTOR_INIT'
+	strsect = getsectbynamefromheader(header_vector[0].mhdr,
+			SEG_OBJC, SECT_OBJC_STRINGS);
+
+	opthashtable = (Module)getsectdatafromheader(header_vector[0].mhdr,
+			SEG_OBJC, "__runtime_setup", &opthashtable_size);
+
+	_sel_init(strsect->addr, strsect->addr + strsect->size, opthashtable);
+OBJC_SELECTOR_INIT
+new_selector_init = <<'OBJC_SELECTOR_INIT'
+	opthashtable_size = -1;
+	strsect = getsectbynamefromheader(header_vector[0].mhdr,
+			SEG_OBJC, SECT_OBJC_STRINGS);
+
+	opthashtable = (Module)getsectdatafromheader(header_vector[0].mhdr,
+			SEG_OBJC, "__runtime_setup", &opthashtable_size);
+	setupsect = getsectbynamefromheader(header_vector[0].mhdr,
+			SEG_OBJC, "__runtime_setup");
+
+	if (strsect) {
+		_sel_init(strsect->addr, strsect->addr + strsect->size,
+			  opthashtable);
+	} else {
+		methsect = getsectbynamefromheader(header_vector[0].mhdr,
+				SEG_OBJC, "__meth_var_names");
+		if (!objc_validate_frozen_selector_setup(opthashtable,
+				opthashtable_size, setupsect, methsect,
+				&validated_nodes, &frozen_key_test, &nonkey_test,
+				&validation_error)) {
+			fprintf(stderr, "objc: frozen selector metadata rejected: %s\n",
+				validation_error);
+			_objc_fatal("incompatible frozen Objective-C selector metadata");
+		}
+		_sel_initWithoutStringRange(opthashtable);
+		if (!sel_isMapped(frozen_key_test))
+			_objc_fatal("validated frozen selector key was not recognized");
+		if (sel_isMapped(nonkey_test))
+			_objc_fatal("non-selector __meth_var_names string was accepted");
+	}
+OBJC_SELECTOR_INIT
+unless runtime.scan(old_selector_init).length == 1
+  abort 'objc-runtime.m selector initialization sequence changed'
+end
+runtime.sub!(old_selector_init) { new_selector_init }
+transform_counts['objc-runtime.m: validate frozen selector metadata and retain legacy path'] = 1
+
+classref_compat = <<'OBJC_CLASSREF_COMPAT'
+/* The objc-34 class template ends at cache: nine 32-bit words (36 bytes).
+ * The SDK header appends protocols, so sizeof(struct objc_class) is not the
+ * bound of the historical record prefix stored in old class sections. */
+#define OBJC_CLASSREF_LEGACY_PREFIX_SIZE 36UL
+
+static int objc_classref_section_bounds(struct mach_header *header,
+		char *segment, char *section, unsigned long *begin,
+		unsigned long *end)
+{
+	void *contents;
+	int size;
+
+	size = 0;
+	contents = getsectdatafromheader(header, segment, section, &size);
+	if (!contents && size == 0)
+		return 0;
+	if (!contents || size < 0)
+		return -1;
+	if (size == 0)
+		return 0;
+	*begin = (unsigned long)contents;
+	*end = *begin + (unsigned long)size;
+	if (*end < *begin)
+		return -1;
+	return 1;
+}
+
+/* Validate a class name against actual old-SDK/Clang string sections. */
+static int objc_classref_name(unsigned long address, char **name_out)
+{
+	static char *segments[] = { "__TEXT", "__OBJC" };
+	static char *sections[] = { "__cstring", "__class_names" };
+	unsigned long begin, end, cursor;
+	char *name;
+	int hidx, pool, status;
+
+	*name_out = 0;
+	for (hidx = 0; hidx < header_count; hidx++) {
+		if (!header_vector[hidx].mhdr)
+			continue;
+		for (pool = 0; pool < 2; pool++) {
+			status = objc_classref_section_bounds(
+				header_vector[hidx].mhdr, segments[pool],
+				sections[pool], &begin, &end);
+			if (status < 0)
+				return -1;
+			if (!status || address < begin || address >= end)
+				continue;
+			if (address != begin && *((char *)address - 1) != '\0')
+				return -1;
+			name = (char *)address;
+			cursor = address;
+			while (cursor < end && *name) {
+				cursor++;
+				name++;
+			}
+			if (cursor >= end)
+				return -1;
+			*name_out = (char *)address;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* Return 1 for a registered class record, 0 outside class sections, -1 bad. */
+static int objc_classref_is_registered_class(unsigned long address)
+{
+	unsigned long begin, end;
+	Module modules;
+	Symtab symtab;
+	char *name;
+	Class class_object;
+	int hidx, midx, index, status, name_status, in_class_section;
+
+	in_class_section = 0;
+	for (hidx = 0; hidx < header_count; hidx++) {
+		if (!header_vector[hidx].mhdr)
+			continue;
+		status = objc_classref_section_bounds(header_vector[hidx].mhdr,
+				"__OBJC", "__class", &begin, &end);
+		if (status < 0)
+			return -1;
+		if (!status || address < begin || address >= end)
+			continue;
+		if (end - address < OBJC_CLASSREF_LEGACY_PREFIX_SIZE ||
+		    address % __alignof__(struct objc_class))
+			return -1;
+		in_class_section = 1;
+	}
+	if (!in_class_section)
+		return 0;
+
+	/* Module definitions identify record starts; records need not have one
+	 * stride because SDK and Clang class layouts may differ. */
+	for (hidx = 0; hidx < header_count; hidx++) {
+		if (!header_vector[hidx].mhdr)
+			continue;
+		modules = header_vector[hidx].mod_ptr;
+		if (!modules && header_vector[hidx].mod_count)
+			return -1;
+		for (midx = 0; midx < header_vector[hidx].mod_count; midx++) {
+			symtab = modules[midx].symtab;
+			if (!symtab)
+				return -1;
+			for (index = 0; index < symtab->cls_def_cnt; index++) {
+				class_object = (Class)symtab->defs[index];
+				if ((unsigned long)class_object != address)
+					continue;
+				if (!CLS_GETINFO(class_object, CLS_CLASS) ||
+				    !class_object->name)
+					return -1;
+				name_status = objc_classref_name(
+					(unsigned long)class_object->name, &name);
+				if (name_status != 1 ||
+				    strcmp(name, class_object->name) != 0)
+					return -1;
+				return (Class)objc_getClassWithoutWarning(name) ==
+					class_object ? 1 : -1;
+			}
+		}
+	}
+	return -1;
+}
+
+/* Resolve class-name slots after the old runtime has populated class_hash. */
+static void objc_map_class_references(void)
+{
+	int hidx, section_size, status, count, index;
+	Class *references;
+	Class resolved_class;
+	unsigned long raw_value, section_end;
+	char *class_name;
+
+	if (!header_vector || header_count <= 0)
+		return;
+	for (hidx = 0; hidx < header_count; hidx++) {
+		if (!header_vector[hidx].mhdr)
+			continue;
+		section_size = 0;
+		references = (Class *)getsectdatafromheader(
+			header_vector[hidx].mhdr, "__OBJC", "__cls_refs",
+			&section_size);
+		if (!references && section_size == 0)
+			continue;
+		if (!references || section_size < 0 ||
+		    sizeof(Class) != 4 || sizeof(void *) != 4 ||
+		    section_size % (int)sizeof(Class) != 0 ||
+		    (unsigned long)references % __alignof__(Class) != 0 ||
+		    (unsigned long)references + (unsigned long)section_size <
+		    (unsigned long)references)
+			_objc_fatal("invalid Objective-C __cls_refs section bounds");
+		if (section_size == 0)
+			continue;
+		section_end = (unsigned long)references +
+			(unsigned long)section_size;
+		count = section_size / (int)sizeof(Class);
+		for (index = 0; index < count; index++) {
+			raw_value = (unsigned long)references[index];
+			if (!raw_value)
+				_objc_fatal("null Objective-C class reference");
+			status = objc_classref_is_registered_class(raw_value);
+			if (status == 1)
+				continue;
+			if (status < 0)
+				_objc_fatal("invalid Objective-C class-record reference");
+			status = objc_classref_name(raw_value, &class_name);
+			if (status != 1)
+				_objc_fatal("Objective-C class reference is outside known name pools");
+			resolved_class = (Class)objc_getClassWithoutWarning(class_name);
+			if (!resolved_class)
+				_objc_fatal("Objective-C class reference names an unregistered class");
+			if (objc_classref_is_registered_class(
+					(unsigned long)resolved_class) != 1)
+				_objc_fatal("class lookup returned an invalid class record");
+			if ((unsigned long)&references[index] < (unsigned long)references ||
+			    (unsigned long)&references[index] + sizeof(Class) > section_end)
+				_objc_fatal("Objective-C class reference slot exceeds section bounds");
+			references[index] = resolved_class;
+		}
+	}
+}
+OBJC_CLASSREF_COMPAT
+
+classref_anchor = "static NXHashTable *_objc_get_classes()\n{"
+unless runtime.scan(classref_anchor).length == 1
+  abort 'objc-runtime.m class-registry insertion point changed'
+end
+runtime.sub!(classref_anchor) { classref_compat + "\n" + classref_anchor }
+classref_calls = "\t_objc_map_selectors();"
+unless runtime.scan(classref_calls).length == 2
+  abort 'objc-runtime.m selector initialization call sites changed'
+end
+runtime.gsub!(classref_calls,
+              "\tobjc_map_class_references();\n" + classref_calls)
 staged['objc-runtime.m'] = runtime
 transform_counts['objc-runtime.m: supported inline stack-push syntax'] = 1
+transform_counts['objc-runtime.m: validate and map old class references'] = 1
+transform_counts['objc-runtime.m: class-reference mapping before selector initialization'] = 2
 
 object_header = staged.fetch('Object.h')
 old_isa = "{\n\tClass isa;\t/* A pointer to the instance's class structure */"

@@ -136,12 +136,62 @@ runtime metadata sections, dispatch call relocations, and two 32-bit integer
 arguments in the M68k stack slots. The separate archive checker verifies the
 assembly dispatch stack/register behavior.
 
+The output-only adapter preserves two runtime data conventions used by the
+pinned NeXTSTEP 3.1 SDK. When `__selector_strs` exists, selector initialization
+keeps the original range-based path. If it is absent, the adapter requires
+`__runtime_setup` and `__meth_var_names`, validates the 821-bucket frozen
+selector table, every node and bucket link, and every NUL-terminated key before
+initializing without a fabricated selector range. Selector membership then
+uses frozen-key identity; a real non-key string from the same pool is checked
+and must remain unmapped.
+
+Clang's `__OBJC,__cls_refs` slots contain class-name pointers, while the older
+runtime expects class records. After it builds the class registry, the adapter
+validates the `__TEXT,__cstring` or `__OBJC,__class_names` entry and replaces
+each name pointer with its registered class record before selector setup,
+categories, or `+load`. Existing class-record references stay unchanged after
+membership in module definitions and section bounds is verified. The bounds
+use objc-34's 36-byte prefix through `cache`; the SDK header's appended
+`protocols` member does not enlarge the historical minimum. Class lookup uses
+the no-warning registry function so validation cannot call an application
+class handler. Malformed, truncated, unterminated, or unresolved metadata fails
+with an Objective-C runtime diagnostic.
+
 The guest oracle is exit status 0 and
 `LLVM-NEXTSTEP-ORIGINAL-OBJC-PASS checks=6`. Its six checks cover nil dispatch,
 allocation through `Object`, `self`, a runtime selector through `perform:`, an
 override calling `super`, and a two-argument method call. Building and linking
 do not validate runtime behavior; guest execution against the original SDK
-runtime remains pending.
+runtime remains a separate acceptance step.
+
+Build a supplemental timing oracle with
+`ninja -C "$BUILD" nextstep-original-objc-load-fixture`. Its child class sends
+to its compiler-generated class reference from `+load`, prints
+`LLVM-NEXTSTEP-ORIGINAL-OBJC-LOAD-PASS before-main`, and then prints a distinct
+main marker. Guest acceptance requires status 0 and both markers in that
+order. This keeps the original six-check fixture source unchanged while
+checking that class references are mapped before load methods run.
+
+Run `ninja -C "$BUILD" nextstep-test-original-objc-adapter` to verify the
+fingerprinted staging inputs and guarded transformations. The Ruby test
+compiles and runs the extracted staged validation helpers with host Mach/runtime
+stubs and host-native class records. It exercises helper control flow and
+bounds, but does not validate target field offsets or pointer layout. The cases
+include 36-byte terminal and truncated class records, 40-byte SDK and 48-byte
+Clang records, pre-resolved references, both accepted class-name pools,
+interior, unterminated, and selector-only pointers, frozen table bounds, and
+positive/negative selector-key membership. The guest fixtures remain the
+target 32-bit M68k layout, ABI, and initialization-order gates.
+
+On 2026-10-05, the maintained `-O0` build using shared compiler 830f0598a30b
+passed both fixtures in the pinned NeXTSTEP 3.1 guest with status 0. The original
+six-check binary SHA-256 is
+`50546a87cf3ceb4aa7ee61778b456655695cacf4a89a1006e381cb6553e345aa`;
+the `+load` binary is
+`6ced789d8d4ba381052e819d088f0042f3076ddd59b743431c4ebd8c7cd3fe6b`.
+Evidence and input receipts are under
+`/mnt/build/llvm/nextstep-bringup/objc-93-maintained-20261005/`. These bounded
+fixtures do not establish acceptance of all Objective-C applications or APIs.
 
 Header mappings use unchanged original SDK headers: the older diff sources'
 `sys/loader.h` name maps to `mach-o/loader.h` in a build-directory include

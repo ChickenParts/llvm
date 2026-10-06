@@ -1,6 +1,6 @@
 # NeXT runtime and firmware implementation plan
 
-The active baseline is metachicken 6ba9afdaa6af. All generated files and builds
+The shared compiler baseline is metachicken 830f0598a30b. All generated files and builds
 belong under /mnt/build/llvm; original NeXT sources and Makefiles remain read-only.
 The shared toolchain is /mnt/build/llvm/metachicken-llvm.
 
@@ -53,3 +53,8 @@ Its helper tests pass 12 checks (32 assertions); a fresh Ninja acceptance run
 reproduces six standalone and twelve RELEASE040 failed object rules and
 generates all 42 assym constants. No archive or image is linked. Logs and receipt:
 /mnt/build/llvm/nextstep-bringup/firmware-maintained-20261005/.
+
+The maintained original Objective-C adapter now passes the unchanged six-check
+fixture and the separate +load class-send fixture in NeXTSTEP 3.1, both status 0.
+The shared compiler built all 17 original runtime units; actual staged-validator
+host tests and link-map checks also pass. Evidence: objc-93-maintained-20261005.

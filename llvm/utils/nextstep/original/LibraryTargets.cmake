@@ -241,6 +241,7 @@ if(NOT TARGET next_objc_runtime)
     "${CMAKE_CURRENT_LIST_DIR}/test-objc-adapter.rb"
     "${CMAKE_CURRENT_LIST_DIR}/check-objc-dispatch.rb"
     "${CMAKE_CURRENT_LIST_DIR}/objc-original-smoke.m"
+    "${CMAKE_CURRENT_LIST_DIR}/objc-original-load-smoke.m"
     "${CMAKE_CURRENT_LIST_DIR}/objc-link-map.rb"
     "${CMAKE_CURRENT_LIST_DIR}/check-objc-link.rb"
     "${CMAKE_CURRENT_LIST_DIR}/test-objc-link-map.rb")
@@ -318,8 +319,38 @@ if(NOT TARGET next_objc_runtime)
       VERBATIM)
     add_custom_target(nextstep-original-objc-fixture
       DEPENDS next_objc_runtime next_objc_original_smoke)
+
+    # This separate guest oracle sends to a compiler-generated class reference
+    # from +load, before main begins. Keep the six-check fixture unchanged.
+    add_library(next_objc_original_load_smoke_object OBJECT EXCLUDE_FROM_ALL
+      "${CMAKE_CURRENT_LIST_DIR}/objc-original-load-smoke.m")
+    target_include_directories(next_objc_original_load_smoke_object PRIVATE
+      "${NEXT_SYSROOT}/usr/include")
+    target_link_libraries(next_objc_original_load_smoke_object PRIVATE
+      next_original_policy)
+
+    add_executable(next_objc_original_load_smoke EXCLUDE_FROM_ALL
+      "$<TARGET_OBJECTS:next_objc_original_load_smoke_object>")
+    target_link_options(next_objc_original_load_smoke PRIVATE -nodefaultlibs
+      "LINKER:-map,${CMAKE_BINARY_DIR}/next_objc_original_load_smoke.map")
+    target_link_libraries(next_objc_original_load_smoke PRIVATE
+      next_objc_runtime next_original_policy
+      "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+    set_property(TARGET next_objc_original_load_smoke APPEND PROPERTY LINK_DEPENDS
+      "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+    add_custom_command(TARGET next_objc_original_load_smoke POST_BUILD
+      COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+        --allow-fvmlib "$<TARGET_FILE:next_objc_original_load_smoke>"
+      VERBATIM)
+    add_custom_target(nextstep-original-objc-load-fixture
+      DEPENDS next_objc_runtime next_objc_original_load_smoke)
   else()
     add_custom_target(nextstep-original-objc-fixture
+      COMMAND "${NEXT_RUBY}" -e
+        "abort('Configure with -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/path/to/sdk/usr/lib/libsys_s.a')"
+      VERBATIM)
+    add_custom_target(nextstep-original-objc-load-fixture
       COMMAND "${NEXT_RUBY}" -e
         "abort('Configure with -DNEXT_LIBC_ANSI_SYSTEM_ARCHIVE=/path/to/sdk/usr/lib/libsys_s.a')"
       VERBATIM)
