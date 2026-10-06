@@ -133,6 +133,10 @@ static DecodeStatus DecodeMOVECRegCRegisterClass(MCInst &Inst,
     Reg = M68k::DFC;
     break;
   case 2:
+    if (!static_cast<const MCDisassembler *>(Decoder)
+             ->getSubtargetInfo()
+             .hasFeature(M68k::FeatureISA20))
+      return DecodeStatus::Fail;
     Reg = M68k::CACR;
     break;
   case 0x801:

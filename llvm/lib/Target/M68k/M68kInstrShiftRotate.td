@@ -127,6 +127,7 @@ class MxROX_DI<string MN, MxType TYPE, bit RODI>
              MN#"."#TYPE.Prefix#"\t$count, $dst", []> {
   let Constraints = "$src = $dst";
   let Defs = [CCR];
+  let Uses = [CCR];
   let Inst = MxSREncoding<MxROKind_I, "count", "dst", RODI,
                           MxROOP_ROX,
                           !cast<MxEncSize>("MxEncSize"#TYPE.Size)>.Value;
