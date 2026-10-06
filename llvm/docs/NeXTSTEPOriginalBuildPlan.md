@@ -4,9 +4,10 @@
 
 Continue the established external CMake/Ninja overlays, original libc/runtime,
 and pinned, output-only adaptations. Independent work covers standalone runtime
-linkage, complete syscall assembly contracts, libc/gen linking, libdb O1 behavior,
-and larger original programs. Original archives and SDK inputs remain read-only.
-Compilation, linking and disposable-guest execution are separate acceptance gates.
+linkage, complete syscall assembly contracts, libc/gen linking, larger original
+programs, and the original static-libc contract. Original archives and SDK inputs
+remain read-only. Compilation, linking and disposable-guest execution are
+separate acceptance gates.
 
 The ROM C checkpoint now compiles all seven previously failing RELEASE040 C
 objects. Pinned adapters preserve GNU cast-lvalue pointer increments, translate
@@ -14,9 +15,11 @@ inline assembler register/mask spelling, and stage the historical spl header wit
 16-bit status-register results and explicit memory/condition-code barriers.
 The combined firmware suite passes 59 tests (278 assertions), including native copy/stride
 behavior and actual M68040 status-register object/disassembly checks. The
-keep-going release build now fails only four original assembly object rules:
-MemoryTest, POTUtils, fpu_utils and locore. The original ROM libc assembly is
-integrated, retaining all 245 source instructions and 11 global definitions.
+original ROM libc assembly is integrated, retaining all 245 source instructions
+and 11 global definitions. MemoryTest now assembles after the recent M68k MC
+work. Three original assembly units remain under investigation; a provisional
+inventory records 41 diagnostics, but some are adapter-spelling defects being
+corrected, so this is not a final count of native backend gaps.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
 a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
 and boot/device execution remain required before #82 can close. Evidence:
@@ -30,9 +33,11 @@ all eleven units now compile and link at O0 and O1 with debug information
 and no legacy diagnostic demotions. Guarded declarations and modern Flex
 input/start-state adapters preserve the original input manifest and stdin
 ownership. The maintained guest fixture passes ten checks at O0; nine pass
-at O1, where the anchored regex case faults. O1 acceptance remains open. Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB
-fix and indexed-operand fixes (#103/#104) are integrated and available in the
-shared compiler; all 403 Mach-O MC and M68k MC/CodeGen tests pass together.
+at O1, where the anchored regex case faults. O1 acceptance remains open.
+Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB fix,
+indexed-operand fixes (#103/#104), and the M68k address-register zero-extension
+fix (#106) are integrated and available in the shared compiler; the combined
+shared regression batch passes 416/416 checks.
 
 The maintained syscall targets now archive all 127 original assembly units in
 both STD and PROF profiles. The STD guest fixture passes eleven checks at O1,
@@ -40,9 +45,14 @@ including file roundtrip and errno handling, with link-map attribution to the
 original archive. PROF archive generation does not establish profiling-runtime
 acceptance. All twelve original utilities pass the maintained guest bundle at O1
 with explicit legacy diagnostic demotions; strict failures remain recorded.
-These executables retain the original SDK runtime. Full static libc, AWK objects,
-and clean libdb O1 guest acceptance remain open; #106 tracks the independently
-isolated address-register zero-extension compiler defect.
+These executables retain the original SDK runtime. Full static libc and AWK O1
+guest acceptance remain open. The maintained libdb smoke fixture passes at O0
+and O1 against the exact original eleven-member archive; this is bounded API and
+reopen/split-workload acceptance, not complete libdb validation. The clean O1
+image passes with its original signed-hash implementation, so no hash workaround
+is included. Source review separately identified signed-overflow and depth-zero
+shift concerns in the historical hash routine; track those as source-level
+compatibility questions if broader workloads expose them.
 
 ## Standalone instruction completion (#100)
 

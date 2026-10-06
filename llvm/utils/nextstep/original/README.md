@@ -428,10 +428,22 @@ with an 80-byte content buffer, closes with `dbClose(db)`, reopens with
 `dbInit(base)` using fresh key/value buffers, and fetch/compares every
 record by length plus `memcmp`.
 
-The O0 fixture passed in the pinned NeXTSTEP 3.1 M68040 guest, printing
-`LLVM-NEXTSTEP-LIBDB-SMOKE-PASS bulk=100 value_len=80` with exit status zero.
-The leaf file grew from 8192 to 16384 bytes, confirming the split workload.
-Guest execution remains a separate acceptance gate for subsequent changes.
+The maintained fixture passed at both O0 and O1 in the pinned NeXTSTEP 3.1
+M68040 guest, printing `LLVM-NEXTSTEP-LIBDB-SMOKE-PASS bulk=100 value_len=80`
+with exit status zero. Run with a fresh database base path, for example
+`next_libdb_smoke /tmp/libdb-smoke-db`. The O1 baseline was the original-compatible
+image SHA256
+`65c09fc964e3e9a7c602c80101e934f27f4996506e7fb68b07d783752dea21e8`; the
+guest run used `/tmp/libdb82-clean-db`. The leaf file grew from 8192 to 16384
+bytes, confirming the split workload. This accepts the fixture's selected
+operations and workload only, not the complete library or every database shape.
+
+The accepted baseline retains the original `db.c::_dbHashKey` implementation.
+Source review identified signed-long overflow and a depth-zero shift-width
+concern in that routine on the 32-bit target. A separate experimental output
+adaptation also passed this fixture, but is not part of the maintained recipe:
+the clean baseline already passes, and broader workloads are needed before
+changing or claiming the historical hash behavior.
 
 The first larger pass exposes native FPU constraints, old GNU lvalue casts,
 source/header declaration conflicts, missing private Mach headers, and legacy
