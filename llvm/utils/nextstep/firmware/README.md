@@ -1,0 +1,85 @@
+# External NeXT firmware build overlay
+
+This project keeps the archived NeXTMach and NeXTROM trees read-only and builds
+from their original source manifests. It requires CMake's Ninja generator,
+Ruby, the NeXTSTEP 3.1 SDK, and an explicit maintained LLVM toolchain. All
+generated files go into the selected build directory under `/mnt/build/llvm`.
+
+Configure with the explicit source roots and toolchain:
+
+```sh
+LLVM_SOURCE=/path/to/metachicken-source
+cmake -G Ninja \
+  -S "$LLVM_SOURCE/llvm/utils/nextstep/firmware" \
+  -B /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build \
+  -DNEXT_MACH_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1 \
+  -DNEXT_ROM_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTROM \
+  -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
+  -DNEXT_OPTIMIZATION_LEVEL=0
+ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build helper-tests
+ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build boot diagnostics
+ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build release040
+```
+
+The target compiler flags use `--target=m68k-next-nextstep`, `-mcpu=M68040`,
+GNU89, soft-float, common symbols, writable string literals, and `-O0`. The
+standalone rules preserve `stand/Makefile`'s fixed addresses, source groups,
+`libsa.a` member order, and startup/version/link inputs. The old `-bsd` dialect
+flag is represented as `-std=gnu89`. Boot and diagnostics version C files are
+generated from the archived `bootvers.c` and `diagvers.c` contents; this keeps
+the recorded version bytes without inventing a new timestamp or invoking the
+historical `vers_string` Mach-O tool.
+
+For RELEASE040, the host-side Ruby parser reads `conf/RELEASE040`, `conf/files`,
+and `conf/files.next`. It selects `standard` rows and optional rows enabled by
+the release, preserves source order, and deduplicates repeated files such as
+`dev/dma.c`. The target build applies its option defines and links the monitor
+at the recorded `0x01000000` text address with 16-byte segment alignment. A
+post-link guard rejects raw Mach-O files larger than the historical 65536-byte
+limit. This is a conservative file-size gate, not a flattened PROM payload
+size check.
+
+The ROM `assym.h` is derived without running a target executable. Ruby invokes
+the configured Clang to compile the unmodified `sys/genassym.c` to optimized
+LLVM IR for `m68k-next-nextstep` with the RELEASE040 defines. It accepts only
+the big-endian 32-bit M68k target layout, then extracts the constant arguments
+to the original `printf` calls. Its include search order matches ROM object
+compilation: generated headers, NeXTROM, then NeXTMach. The generated evidence
+records the target triple and data layout, Clang version, output hashes, and
+SHA-256 hashes for all 54 source/header inputs reported by Clang's dependency
+scan. The extracted header contains all 42 original macros, including
+`SIZEOFNVRAM=32` and `MG_nofault=0x1a4`.
+
+The 2026-10-05 `-O0` Ninja attempts use `-ffreestanding`, which accepts the
+archived firmware entry-point signatures, and keeps historical incompatible
+pointer warnings visible without treating them as fatal. The standalone
+latest standalone keep-going invocation printed six of nine planned actions
+and reproduced six failed object rules. Remaining failures include the
+incomplete `struct u_char` in `en.c`, the
+conflicting `dlook` declaration in `sys.c`, and LLVM's rejection of the NeXT
+assembler dialect in `sacrt0.s`, `misc.s`, and `next/libc.s`. Ninja did not
+create `libsa.a` or invoke either standalone linker.
+
+The RELEASE040 keep-going build printed 34 of 35 planned actions and failed 12
+object rules. Its target-derived assym generation succeeds; the target C and
+assembly attempt still stops before monitor link. The main blockers include
+historical lvalue-cast expressions in `dev/km.c` and `subr/prf.c`, incomplete
+`struct u_char` uses, old assembler syntax in `sys/locore.s`, `subr/libc.s`,
+and POT assembly, plus inline assembly operands rejected by the maintained
+assembler. The receipt records exact failed object rules, compiler diagnostics,
+tool identities, source and configuration hashes, and whether a link stage ran.
+No `mon` output was linked, so the raw Mach-O file-size gate, S-record
+generation, CRC, PROM programming, and hardware loading were not run.
+
+The historical `conf/config`, `conf/srec`, `conf/srec2crc`, `loadrom`, and
+`loadice` executables are Mach-O host tools from the original environment and
+are never executed or cross-run here. The configured host phase is the fixed
+RELEASE040 Ruby manifest/version generation only. S-record/CRC conversion and
+programmer operations remain explicit unsupported stages. In particular,
+the CRC routine is M68k assembly and is not presented as a native host tool.
+Even a passing raw Mach-O file-size gate would not establish the size or
+contents of a flattened PROM payload.
+
+Build logs and generated manifests are under `build/`; `build/rom/RELEASE040/
+generated/assym.inputs.json` is the target-layout and input-hash receipt.

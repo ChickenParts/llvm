@@ -47,3 +47,9 @@ reconfigure it. mlibc (#94) and Teratoma (#95) remain future tracking work.
   The target-IR generator successfully extracted all 42 assym constants. Legacy
   assembly syntax, inline assembly, and C constructs prevent reaching link steps.
   There is no linked bootloader or ROM acceptance yet.
+
+The maintained external project is now under llvm/utils/nextstep/firmware.
+Its helper tests pass 12 checks (32 assertions); a fresh Ninja acceptance run
+reproduces six standalone and twelve RELEASE040 failed object rules and
+generates all 42 assym constants. No archive or image is linked. Logs and receipt:
+/mnt/build/llvm/nextstep-bringup/firmware-maintained-20261005/.

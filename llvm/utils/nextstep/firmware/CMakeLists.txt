@@ -1,0 +1,362 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(NeXTStandaloneAndROM LANGUAGES NONE)
+
+if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
+  message(FATAL_ERROR "This external project requires -G Ninja")
+endif()
+
+set(NEXT_MACH_ROOT "" CACHE PATH "Read-only NeXTMach mk-108.1 source root")
+set(NEXT_ROM_ROOT "" CACHE PATH "Read-only NeXTROM source root")
+set(NEXT_SYSROOT "" CACHE PATH "Read-only NeXTSTEP 3.1 SDK root")
+set(NEXT_TOOLCHAIN_ROOT "" CACHE PATH "Read-only maintained LLVM toolchain root")
+set(NEXT_CLANG "${NEXT_TOOLCHAIN_ROOT}/bin/clang" CACHE FILEPATH "Target Clang")
+set(NEXT_LINKER "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld" CACHE FILEPATH "Mach-O linker")
+set(NEXT_LLVM_AR "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-ar" CACHE FILEPATH "LLVM archiver")
+set(NEXT_OPTIMIZATION_LEVEL "0" CACHE STRING "Firmware compile optimization level")
+
+foreach(variable NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
+  if(NOT IS_DIRECTORY "${${variable}}")
+    message(FATAL_ERROR "${variable} must name an existing directory")
+  endif()
+  file(REAL_PATH "${${variable}}" ${variable})
+endforeach()
+foreach(variable NEXT_CLANG NEXT_LINKER NEXT_LLVM_AR)
+  if(NOT EXISTS "${${variable}}" OR IS_DIRECTORY "${${variable}}")
+    message(FATAL_ERROR "${variable} must name an existing executable")
+  endif()
+  file(REAL_PATH "${${variable}}" ${variable}_REAL)
+endforeach()
+if(NOT NEXT_OPTIMIZATION_LEVEL STREQUAL "0")
+  message(FATAL_ERROR "This first-pass source overlay is validated at -O0; use NEXT_OPTIMIZATION_LEVEL=0")
+endif()
+
+file(REAL_PATH "${CMAKE_BINARY_DIR}" NEXT_OUTPUT)
+file(REAL_PATH "/mnt/build/llvm" NEXT_ALLOWED_OUTPUT_ROOT)
+cmake_path(IS_PREFIX NEXT_ALLOWED_OUTPUT_ROOT "${NEXT_OUTPUT}" NORMALIZE NEXT_OUTPUT_ALLOWED)
+if(NOT NEXT_OUTPUT_ALLOWED OR NEXT_OUTPUT STREQUAL NEXT_ALLOWED_OUTPUT_ROOT)
+  message(FATAL_ERROR "Use a dedicated build directory below /mnt/build/llvm")
+endif()
+foreach(input NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT
+              NEXT_CLANG_REAL NEXT_LINKER_REAL NEXT_LLVM_AR_REAL)
+  cmake_path(IS_PREFIX ${input} "${NEXT_OUTPUT}" NORMALIZE input_contains_output)
+  cmake_path(IS_PREFIX NEXT_OUTPUT "${${input}}" NORMALIZE output_contains_input)
+  if(input_contains_output OR output_contains_input)
+    message(FATAL_ERROR "Build directory overlaps read-only input ${${input}}")
+  endif()
+endforeach()
+
+find_program(NEXT_RUBY ruby REQUIRED)
+set(NEXT_FIRMWARE_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/lib/firmware.rb")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${NEXT_MACH_ROOT}/stand/Makefile"
+  "${NEXT_MACH_ROOT}/stand/bootvers.c"
+  "${NEXT_MACH_ROOT}/stand/diagvers.c"
+  "${NEXT_ROM_ROOT}/conf/RELEASE040"
+  "${NEXT_ROM_ROOT}/conf/files"
+  "${NEXT_ROM_ROOT}/conf/files.next"
+  "${NEXT_FIRMWARE_HELPER}")
+set(NEXT_STAND_MANIFEST "${CMAKE_BINARY_DIR}/manifests/standalone.json")
+set(NEXT_ROM_MANIFEST "${CMAKE_BINARY_DIR}/manifests/RELEASE040.json")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/manifests")
+
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" standalone-manifest
+          --mach-root "${NEXT_MACH_ROOT}" --output "${NEXT_STAND_MANIFEST}"
+  RESULT_VARIABLE stand_manifest_status
+  ERROR_VARIABLE stand_manifest_error)
+if(NOT stand_manifest_status EQUAL 0)
+  message(FATAL_ERROR "Could not construct standalone source manifest: ${stand_manifest_error}")
+endif()
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" release-manifest
+          --release "${NEXT_ROM_ROOT}/conf/RELEASE040"
+          --files "${NEXT_ROM_ROOT}/conf/files"
+          --files-next "${NEXT_ROM_ROOT}/conf/files.next"
+          --rom-root "${NEXT_ROM_ROOT}" --output "${NEXT_ROM_MANIFEST}"
+  RESULT_VARIABLE rom_manifest_status
+  ERROR_VARIABLE rom_manifest_error)
+if(NOT rom_manifest_status EQUAL 0)
+  message(FATAL_ERROR "Could not construct RELEASE040 source manifest: ${rom_manifest_error}")
+endif()
+file(READ "${NEXT_STAND_MANIFEST}" stand_manifest_json)
+file(READ "${NEXT_ROM_MANIFEST}" rom_manifest_json)
+string(JSON NEXT_BOOT_ADDRESS GET "${stand_manifest_json}" boot_text_address)
+string(JSON NEXT_DIAG_ADDRESS GET "${stand_manifest_json}" diagnostics_text_address)
+string(JSON NEXT_RELEASE_RELOC GET "${rom_manifest_json}" release makeoptions RELOC)
+string(JSON stand_boot_count LENGTH "${stand_manifest_json}" boot_sources)
+string(JSON stand_diag_count LENGTH "${stand_manifest_json}" diagnostics_sources)
+string(JSON stand_startup_count LENGTH "${stand_manifest_json}" startup_sources)
+string(JSON stand_libsa_count LENGTH "${stand_manifest_json}" libsa_sources)
+string(JSON stand_libsa_object_count LENGTH "${stand_manifest_json}" libsa_objects)
+string(JSON rom_source_count LENGTH "${rom_manifest_json}" sources)
+
+set(NEXT_TARGET_FLAGS
+  --target=m68k-next-nextstep
+  "--sysroot=${NEXT_SYSROOT}"
+  -mcpu=M68040
+  -std=gnu89
+  -O0
+  -ffreestanding
+  -fcommon
+  -fwritable-strings
+  -fno-builtin
+  -fno-stack-protector
+  -fno-pic
+  -fno-unwind-tables
+  -fno-asynchronous-unwind-tables
+  -msoft-float
+  -Wno-extra-tokens
+  -Wno-error=return-mismatch
+  -Wno-error=int-conversion
+  -Wno-error=incompatible-pointer-types
+  -Wno-error=incompatible-function-pointer-types)
+
+set(NEXT_STAND_DEFINES -DSUN_NFS -DSTANDALONE -DMONITOR)
+set(NEXT_STAND_INCLUDES "${NEXT_MACH_ROOT}" "${NEXT_MACH_ROOT}/mon")
+
+function(next_make_object out_variable group source_relative)
+  set(source "${NEXT_MACH_ROOT}/${source_relative}")
+  if(NOT EXISTS "${source}")
+    message(FATAL_ERROR "Missing standalone source ${source}")
+  endif()
+  get_filename_component(object_name "${source_relative}" NAME)
+  string(REGEX REPLACE "\\.[^.]+$" ".o" object_name "${object_name}")
+  set(object "${CMAKE_BINARY_DIR}/standalone/obj/${group}/${object_name}")
+  get_filename_component(object_directory "${object}" DIRECTORY)
+  set(compile_flags ${NEXT_TARGET_FLAGS})
+  foreach(directory IN LISTS NEXT_STAND_INCLUDES)
+    list(APPEND compile_flags "-I${directory}")
+  endforeach()
+  list(APPEND compile_flags ${NEXT_STAND_DEFINES})
+  if(source MATCHES "\\.s$")
+    list(APPEND compile_flags -x assembler-with-cpp)
+    if(NOT source_relative STREQUAL "stand/sacrt0.s")
+      list(APPEND compile_flags -DASSEMBLER)
+    endif()
+  endif()
+  add_custom_command(
+    OUTPUT "${object}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
+    COMMAND "${NEXT_CLANG}" ${compile_flags} -MD -MT "${object}" -MF "${object}.d"
+            -c "${source}" -o "${object}"
+    DEPENDS "${source}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+    DEPFILE "${object}.d"
+    VERBATIM
+    COMMENT "Compiling NeXTMach ${source_relative} at -O0")
+  set(${out_variable} "${object}" PARENT_SCOPE)
+endfunction()
+
+set(stand_boot_objects)
+set(stand_diagnostics_objects)
+set(stand_libsa_objects)
+set(stand_startup_objects)
+foreach(index RANGE 0 ${stand_boot_count})
+  if(index LESS stand_boot_count)
+    string(JSON source GET "${stand_manifest_json}" boot_sources ${index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEXT_MACH_ROOT}/${source}")
+    next_make_object(object boot "${source}")
+    list(APPEND stand_boot_objects "${object}")
+  endif()
+endforeach()
+foreach(index RANGE 0 ${stand_diag_count})
+  if(index LESS stand_diag_count)
+    string(JSON source GET "${stand_manifest_json}" diagnostics_sources ${index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEXT_MACH_ROOT}/${source}")
+    next_make_object(object diagnostics "${source}")
+    list(APPEND stand_diagnostics_objects "${object}")
+  endif()
+endforeach()
+foreach(index RANGE 0 ${stand_startup_count})
+  if(index LESS stand_startup_count)
+    string(JSON source GET "${stand_manifest_json}" startup_sources ${index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEXT_MACH_ROOT}/${source}")
+    next_make_object(object common "${source}")
+    list(APPEND stand_startup_objects "${object}")
+  endif()
+endforeach()
+foreach(index RANGE 0 ${stand_libsa_count})
+  if(index LESS stand_libsa_count)
+    string(JSON source GET "${stand_manifest_json}" libsa_sources ${index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEXT_MACH_ROOT}/${source}")
+    next_make_object(object libsa "${source}")
+    list(APPEND stand_libsa_objects "${object}")
+  endif()
+endforeach()
+
+set(stand_libsa_archive "${CMAKE_BINARY_DIR}/standalone/lib/libsa.a")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/standalone/lib")
+set(stand_archive_arguments)
+foreach(object IN LISTS stand_libsa_objects)
+  list(APPEND stand_archive_arguments --object "${object}")
+endforeach()
+add_custom_command(
+  OUTPUT "${stand_libsa_archive}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" archive
+          --archiver "${NEXT_LLVM_AR}" --archive "${stand_libsa_archive}"
+          ${stand_archive_arguments}
+  DEPENDS "${NEXT_FIRMWARE_HELPER}" "${NEXT_STAND_MANIFEST}"
+          "${NEXT_LLVM_AR}" "${NEXT_LLVM_AR_REAL}" ${stand_libsa_objects}
+  VERBATIM
+  COMMENT "Archiving original standalone libsa members")
+
+function(next_make_version out_variable program)
+  set(source "${NEXT_MACH_ROOT}/stand/${program}vers.c")
+  if(program STREQUAL "diag")
+    set(output_name "diagvers.c")
+  else()
+    set(output_name "${program}vers.c")
+  endif()
+  set(output "${CMAKE_BINARY_DIR}/standalone/generated/${output_name}")
+  add_custom_command(
+    OUTPUT "${output}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/standalone/generated"
+    COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" version-source
+            --program "${program}" --input "${source}" --output "${output}"
+    DEPENDS "${NEXT_FIRMWARE_HELPER}" "${source}"
+    VERBATIM
+    COMMENT "Generating archived ${program} version source")
+  set(${out_variable} "${output}" PARENT_SCOPE)
+endfunction()
+
+function(next_make_version_object out_variable program)
+  next_make_version(version_source "${program}")
+  string(REPLACE "/" "_" object_name "${program}vers.c")
+  string(REGEX REPLACE "\\.c$" ".o" object_name "${object_name}")
+  set(object "${CMAKE_BINARY_DIR}/standalone/obj/${program}/${object_name}")
+  get_filename_component(object_directory "${object}" DIRECTORY)
+  add_custom_command(
+    OUTPUT "${object}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
+    COMMAND "${NEXT_CLANG}" ${NEXT_TARGET_FLAGS} "-I${NEXT_MACH_ROOT}"
+            "-I${NEXT_MACH_ROOT}/mon" ${NEXT_STAND_DEFINES}
+            -MD -MT "${object}" -MF "${object}.d" -c "${version_source}" -o "${object}"
+    DEPENDS "${version_source}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+    DEPFILE "${object}.d"
+    VERBATIM
+    COMMENT "Compiling archived ${program} version source")
+  set(${out_variable} "${object}" PARENT_SCOPE)
+endfunction()
+
+next_make_version_object(stand_boot_version_object boot)
+next_make_version_object(stand_diag_version_object diag)
+
+set(stand_boot "${CMAKE_BINARY_DIR}/standalone/bin/boot")
+set(stand_diagnostics "${CMAKE_BINARY_DIR}/standalone/bin/diagnostics")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/standalone/bin")
+set(NEXT_STAND_LINK_FLAGS
+  --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}" -mcpu=M68040
+  -ffreestanding -msoft-float -nostdlib "-fuse-ld=${NEXT_LINKER}" -Wl,-preload)
+add_custom_command(
+  OUTPUT "${stand_boot}"
+  COMMAND "${NEXT_CLANG}" ${NEXT_STAND_LINK_FLAGS}
+          "-Wl,-segaddr,__TEXT,${NEXT_BOOT_ADDRESS}"
+          ${stand_startup_objects} ${stand_boot_objects}
+          "${stand_boot_version_object}" "${stand_libsa_archive}" -o "${stand_boot}"
+  DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
+          ${stand_startup_objects} ${stand_boot_objects}
+          "${stand_boot_version_object}" "${stand_libsa_archive}"
+  VERBATIM
+  COMMENT "Linking standalone boot at ${NEXT_BOOT_ADDRESS}")
+add_custom_command(
+  OUTPUT "${stand_diagnostics}"
+  COMMAND "${NEXT_CLANG}" ${NEXT_STAND_LINK_FLAGS}
+          "-Wl,-segaddr,__TEXT,${NEXT_DIAG_ADDRESS}"
+          ${stand_startup_objects} ${stand_diagnostics_objects}
+          "${stand_diag_version_object}" "${stand_libsa_archive}" -o "${stand_diagnostics}"
+  DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
+          ${stand_startup_objects} ${stand_diagnostics_objects}
+          "${stand_diag_version_object}" "${stand_libsa_archive}"
+  VERBATIM
+  COMMENT "Linking standalone diagnostics at ${NEXT_DIAG_ADDRESS}")
+add_custom_target(boot DEPENDS "${stand_boot}")
+add_custom_target(diagnostics DEPENDS "${stand_diagnostics}")
+add_custom_target(standalone-manifest DEPENDS "${NEXT_STAND_MANIFEST}")
+
+add_custom_target(helper-tests
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/firmware_test.rb"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  VERBATIM)
+
+set(rom_release "${NEXT_ROM_ROOT}/conf/RELEASE040")
+set(rom_assym "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/assym.h")
+set(rom_assym_provenance "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/assym.inputs.json")
+set(rom_assym_ir "${rom_assym}.ll")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated")
+add_custom_command(
+  OUTPUT "${rom_assym}" "${rom_assym_provenance}" "${rom_assym_ir}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" generate-assym
+          --clang "${NEXT_CLANG}" --sysroot "${NEXT_SYSROOT}"
+          --mach-root "${NEXT_MACH_ROOT}" --rom-root "${NEXT_ROM_ROOT}"
+          --release "${rom_release}" --output "${rom_assym}"
+          --provenance "${rom_assym_provenance}"
+  DEPENDS "${NEXT_FIRMWARE_HELPER}" "${rom_release}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+          "${NEXT_ROM_ROOT}/sys/genassym.c"
+  DEPFILE "${rom_assym}.d"
+  VERBATIM
+  COMMENT "Extracting RELEASE040 assym values from M68k LLVM IR")
+add_custom_target(rom-assym DEPENDS "${rom_assym}")
+add_custom_target(release040-host-manifest DEPENDS "${NEXT_ROM_MANIFEST}")
+
+string(JSON rom_ident GET "${rom_manifest_json}" release ident)
+string(JSON rom_cpu GET "${rom_manifest_json}" release cpu)
+string(JSON rom_define_count LENGTH "${rom_manifest_json}" defines)
+set(rom_defines)
+foreach(index RANGE 0 ${rom_define_count})
+  if(index LESS rom_define_count)
+    string(JSON define GET "${rom_manifest_json}" defines ${index})
+    list(APPEND rom_defines "${define}")
+  endif()
+endforeach()
+set(rom_objects)
+foreach(index RANGE 0 ${rom_source_count})
+  if(index LESS rom_source_count)
+    string(JSON source GET "${rom_manifest_json}" sources ${index})
+    set(full_source "${NEXT_ROM_ROOT}/${source}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${full_source}")
+    string(REPLACE "/" "_" object_name "${source}")
+    string(REGEX REPLACE "\\.[^.]+$" ".o" object_name "${object_name}")
+    set(object "${CMAKE_BINARY_DIR}/rom/RELEASE040/obj/${object_name}")
+    get_filename_component(object_directory "${object}" DIRECTORY)
+    set(compile_flags ${NEXT_TARGET_FLAGS} ${rom_defines})
+    list(APPEND compile_flags "-I${CMAKE_BINARY_DIR}/rom/RELEASE040/generated"
+         "-I${NEXT_ROM_ROOT}" "-I${NEXT_MACH_ROOT}")
+    if(full_source MATCHES "\\.s$")
+      list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
+    endif()
+    add_custom_command(
+      OUTPUT "${object}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
+      COMMAND "${NEXT_CLANG}" ${compile_flags} -MD -MT "${object}" -MF "${object}.d"
+              -c "${full_source}" -o "${object}"
+      DEPENDS "${full_source}" "${rom_assym}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+      DEPFILE "${object}.d"
+      VERBATIM
+      COMMENT "Compiling RELEASE040 ${source} at -O0")
+    list(APPEND rom_objects "${object}")
+  endif()
+endforeach()
+
+set(rom_mon "${CMAKE_BINARY_DIR}/rom/RELEASE040/bin/mon")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/rom/RELEASE040/bin")
+add_custom_command(
+  OUTPUT "${rom_mon}"
+  COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}"
+          -mcpu=M68040 -ffreestanding -nostdlib "-fuse-ld=${NEXT_LINKER}"
+          -Wl,-preload -Wl,-segalign,0x10
+  "-Wl,-segaddr,__TEXT,0x${NEXT_RELEASE_RELOC}"
+          ${rom_objects} -o "${rom_mon}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" check-rom-size
+          --input "${rom_mon}" --maximum 65536
+  DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
+          ${rom_objects} "${rom_assym}"
+  VERBATIM
+  COMMENT "Linking RELEASE040 monitor (raw Mach-O size only; PROM packaging is separate)")
+add_custom_target(release040 DEPENDS "${rom_mon}")
+add_custom_target(rom DEPENDS release040)
+
+message(STATUS "Standalone -O0 source root: ${NEXT_MACH_ROOT}")
+message(STATUS "RELEASE040 -O0 source root: ${NEXT_ROM_ROOT}")
+message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; maximum historical raw Mach-O file size: 65536 bytes (not flattened PROM payload)")
+message(STATUS "Native host: Ruby manifest/version generation only; no target config tool is run")
+message(STATUS "S-record, CRC, PROM programming, and hardware load stages are not configured")
