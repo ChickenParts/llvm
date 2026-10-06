@@ -232,6 +232,11 @@ def adapt_source(name, source)
     function = source[start...finish]
     function = replace_exactly_once(function, 'return;', 'return (ostate);',
                                     'initstate old-state return')
+    function = replace_exactly_once(
+      function,
+      'with which to do jack; ignored.\n" );',
+      'with which to do jack; ignored.\n", n );',
+      'initstate rejection diagnostic argument')
     source[0...start] + function + source[finish..]
   when 'syslog.c'
     source = replace_exactly_once(source, "static char\t*LogTag =", "static const char\t*LogTag =",

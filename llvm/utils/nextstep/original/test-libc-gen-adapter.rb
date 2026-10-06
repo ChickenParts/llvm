@@ -138,7 +138,7 @@ Dir.mktmpdir('libc-gen-adapter-test-', work_root) do |scratch|
     'malloc.c' => ['void NXNameZone(NXZone *z, const char *name)'],
     'port_listen.c' => ['static void *portSetListen (void *argument)', '(void) argument;'],
     'qsort.c' => ["void *\nqsort(base_arg, nmemb, size_arg, compar_arg)", 'return (base_arg);'],
-    'random.c' => ['return (ostate);'],
+    'random.c' => ['return (ostate);', 'with which to do jack; ignored.\\n", n );'],
     'syslog.c' => ['void syslog(int pri, const char *fmt, ...)', "static const char\t*LogTag"],
     'usleep.c' => ["void\nusleep(n)", 'static void sleepx()']
   }
