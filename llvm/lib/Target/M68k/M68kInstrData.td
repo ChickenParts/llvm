@@ -985,8 +985,9 @@ class MxFMove_FP_EA<string size, ValueType VT, bits<3> format,
 
 // MC-only transfer forms use the same FPU register encoding, but do not
 // advertise incomplete conversion semantics to code generation. Keep each
-// operand set explicit so .d/.x cannot accidentally accept Dn or immediate
-// forms.
+// operand set explicit; Dn direct and immediate sources are enabled only for
+// the formats listed below. Other architecturally valid formats are separate
+// unsupported encodings.
 class MxFMove_EA_FP_MC<string size, bits<3> format,
                        MxOpBundle EAOp, MxEncMemOp EAEnc>
     : MxFMove<size, (outs MxOp32AddrMode_fpr.Op:$dst), (ins EAOp.Op:$src), []> {
@@ -1007,8 +1008,9 @@ class MxFMove_FP_EA_MC<string size, bits<3> format,
   );
 }
 
-// Dn direct is valid only for integer long and single formats. Immediate
-// operands use those same 32-bit representations; .d/.x immediate is invalid.
+// This batch enables Dn direct only for integer-long and single formats, and
+// immediate sources only for their 32-bit encodings. The PRM also defines
+// immediate source forms for other formats, which remain unimplemented here.
 def FMOVE32d_fp_l : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_d,
                                       MxEncAddrMode_d<"src">>;
 def FMOVE32d_fp_s : MxFMove_EA_FP_MC<"s", 0b001, MxOp32AddrMode_d,

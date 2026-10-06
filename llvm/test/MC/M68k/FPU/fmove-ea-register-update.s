@@ -4,8 +4,9 @@
 
 ; Encodings follow the EA-to-register and register-to-memory FMOVE formats in
 ; Motorola's M68000 Family Programmer's Reference Manual, §§5-75–5-79.
-; Dn direct is valid only for B/W/L/S; the ROM uses L. X/D transfers remain
-; memory forms. Postincrement is valid for loads and predecrement for stores.
+; Dn direct is valid only for B/W/L/S; the ROM uses L. The X/D register-direct
+; forms are not valid. Postincrement is valid for loads and predecrement for
+; stores.
 
 ; ENC: fmove.l %d3, %fp1
 ; ENC-SAME: encoding: [0xf2,0x03,0x40,0x80]
