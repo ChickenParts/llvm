@@ -983,9 +983,51 @@ class MxFMove_FP_EA<string size, ValueType VT, bits<3> format,
   );
 }
 
+// MC-only transfer forms use the same FPU register encoding, but do not
+// advertise incomplete conversion semantics to code generation. Keep each
+// operand set explicit so .d/.x cannot accidentally accept Dn or immediate
+// forms.
+class MxFMove_EA_FP_MC<string size, bits<3> format,
+                       MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxFMove<size, (outs MxOp32AddrMode_fpr.Op:$dst), (ins EAOp.Op:$src), []> {
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b010, format, (operand "$dst", 3), 0b0000000),
+    EAEnc.Supplement
+  );
+}
+
+class MxFMove_FP_EA_MC<string size, bits<3> format,
+                       MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxFMove<size, (outs), (ins EAOp.Op:$dst, MxOp32AddrMode_fpr.Op:$src), []> {
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b011, format, (operand "$src", 3), 0b0000000),
+    EAEnc.Supplement
+  );
+}
+
+// Dn direct is valid only for integer long and single formats. Immediate
+// operands use those same 32-bit representations; .d/.x immediate is invalid.
+def FMOVE32d_fp_l : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_d,
+                                      MxEncAddrMode_d<"src">>;
+def FMOVE32d_fp_s : MxFMove_EA_FP_MC<"s", 0b001, MxOp32AddrMode_d,
+                                      MxEncAddrMode_d<"src">>;
+def FMOVE32fp_d_l : MxFMove_FP_EA_MC<"l", 0b000, MxOp32AddrMode_d,
+                                      MxEncAddrMode_d<"dst">>;
+def FMOVE32fp_d_s : MxFMove_FP_EA_MC<"s", 0b001, MxOp32AddrMode_d,
+                                      MxEncAddrMode_d<"dst">>;
+
+def FMOVE32i_fp_l
+    : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_i,
+                       MxEncAddrMode_i<"src", 32>>;
+def FMOVE32i_fp_s
+    : MxFMove_EA_FP_MC<"s", 0b001, MxOp32AddrMode_i,
+                       MxEncAddrMode_i<"src", 32>>;
+
 // PC-relative effective addresses are valid sources but are not memory
 // alterable destinations, so keep q only on the load definitions.
-foreach AM = ["j", "p", "f", "q"] in {
+foreach AM = ["j", "o", "e", "p", "f", "q"] in {
   def FMOVE32 # AM # fp : MxFMove_EA_FP<"s", f32, 0b001,
       !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
       !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM), MxOp32AddrMode_fpr>;
@@ -994,7 +1036,7 @@ foreach AM = ["j", "p", "f", "q"] in {
       !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM), MxOp64AddrMode_fpr>;
 }
 
-foreach AM = ["j", "p", "f"] in {
+foreach AM = ["j", "o", "e", "p", "f"] in {
   def FMOVE32fp_ # AM : MxFMove_FP_EA<"s", f32, 0b001,
       !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
       !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM), MxOp32AddrMode_fpr>;
@@ -1003,12 +1045,28 @@ foreach AM = ["j", "p", "f"] in {
       !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM), MxOp64AddrMode_fpr>;
 }
 
+// Long-integer memory transfers use format 000. These MC definitions cover
+// the predecrement store and postincrement load forms used by the ROM, without
+// advertising incomplete conversion patterns to code generation.
+let mayLoad = 1 in
+def FMOVE32o_fp_l
+    : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_o,
+                       MxEncAddrMode_o<"src">>;
+let mayStore = 1 in
+def FMOVE32fp_e_l
+    : MxFMove_FP_EA_MC<"l", 0b000, MxOp32AddrMode_e,
+                       MxEncAddrMode_e<"dst">>;
+
 // Full-precision transfers preserve the physical 80-bit registers across ABI
 // calls.  The memory format occupies 12 bytes; the spill slot may be padded.
 def FMOVE80p_fp : MxFMove_EA_FP<"x", f80, 0b010, MxOp32AddrMode_p,
                                  MxMoveSrcOpEnc_p, MxOp80AddrMode_fpr>;
 def FMOVE80fp_p : MxFMove_FP_EA<"x", f80, 0b010, MxOp32AddrMode_p,
                                  MxMoveDstOpEnc_p, MxOp80AddrMode_fpr>;
+def FMOVE80o_fp : MxFMove_EA_FP<"x", f80, 0b010, MxOp32AddrMode_o,
+                                 MxMoveSrcOpEnc_o, MxOp80AddrMode_fpr>;
+def FMOVE80fp_e : MxFMove_FP_EA<"x", f80, 0b010, MxOp32AddrMode_e,
+                                 MxMoveDstOpEnc_e, MxOp80AddrMode_fpr>;
 
 //===----------------------------------------------------------------------===//
 // FMOVEM and floating-point coprocessor control instructions
