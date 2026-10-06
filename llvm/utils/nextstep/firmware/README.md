@@ -79,6 +79,9 @@ M68040 `MH_PRELOAD` files with external headers, the recorded text address,
 contiguous text/data payload, and the entry at the first loaded instruction.
 The payload must begin within the original loader's initial 1024-byte read;
 segment alignment must not move the first payload outside that buffer.
+The text/data payload must cover the buffered copy and leave a positive second
+read, as required by the unmodified `copyunix` routine. This loader-specific
+gate is separate from general `MH_PRELOAD` or ROM layout validation.
 Passing this layout check will still require guest execution acceptance.
 
 The RELEASE040 keep-going build printed 34 of 35 planned actions and failed 12

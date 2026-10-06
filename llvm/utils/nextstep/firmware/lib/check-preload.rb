@@ -61,10 +61,14 @@ module NeXTPreload
     require_layout(data[:file_offset] == text[:file_offset] + text[:file_size] &&
                    data[:address] == text[:address] + text[:file_size],
                    'standalone loader requires contiguous text/data payload')
+    payload_bytes = text[:file_size] + data[:file_size]
+    initial_payload_bytes = [1024, bytes.bytesize].min - text[:file_offset]
+    require_layout(initial_payload_bytes >= 0 && payload_bytes > initial_payload_bytes,
+                   'payload must cover the initial buffered copy and leave a positive second read')
     require_layout(entry.nil? || entry == text[:address],
                    'entry symbol must be the first loaded instruction')
     {file_type: 'MH_PRELOAD', load_address: address, entry: entry,
-     payload_bytes: text[:file_size] + data[:file_size],
+     payload_bytes: payload_bytes,
      guest_execution: 'not checked'}
   end
 

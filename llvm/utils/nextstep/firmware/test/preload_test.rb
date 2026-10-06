@@ -40,6 +40,15 @@ class PreloadTest < Minitest::Test
     assert_raises(ArgumentError) { NeXTPreload.validate(image(file_offset: 8192), address: BASE) }
   end
 
+  def test_rejects_payload_smaller_than_initial_buffer_copy
+    corrupt = image
+    {56 => 32, 64 => 32, 108 => BASE + 32, 112 => 32,
+     116 => 288, 120 => 32}.each do |offset, value|
+      corrupt[offset, 4] = [value].pack('N')
+    end
+    assert_raises(ArgumentError) { NeXTPreload.validate(corrupt, address: BASE) }
+  end
+
   def test_rejects_noncontiguous_data_and_truncated_payload
     assert_raises(ArgumentError) { NeXTPreload.validate(image(data_address: BASE + 16384), address: BASE) }
     assert_raises(ArgumentError) { NeXTPreload.validate(image.byteslice(0, 300), address: BASE) }
