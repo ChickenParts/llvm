@@ -262,10 +262,12 @@ example `next_libc_stdio_smoke /tmp/next-libc-stdio.dat`; acceptance requires
 exit status 0 and `LLVM-NEXTSTEP-LIBC-STDIO-SMOKE-PASS checks=9`. O0 guest
 execution passes all nine checks with status 0; the output file is 1,025 bytes,
 and the no-argument control prints its argument failure and exits with status 2.
-The O1 guest run did not complete: it produced no output file or pass marker
-before explicit interruption (status 130). O1 execution and overall acceptance
-remain pending; both optimization levels pass their separate compile and link
-checks.
+After the M68k division encoding fix (#92), the O1 fixture rebuilt with shared
+compiler commit `c59226cbf816` and passed all nine guest checks with status 0
+on 2026-10-05. The accepted binary is 37,072 bytes with SHA-256
+`0d97ec4997ff21b9e1915f0b830bdca611eb23645ed13e2ae9521608127ec8bd`.
+Both optimization levels pass their separate compile and link checks. This is
+bounded stdio fixture acceptance, not acceptance of the complete libc.
 
 ### Original libc/gen archive
 
