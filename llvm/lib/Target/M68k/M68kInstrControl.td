@@ -139,6 +139,9 @@ class MxJMP<MxOperand LOCOp, MxEncMemOp DST_ENC>
 }
 
 def JMP32j : MxJMP<MxARI32, MxEncAddrMode_j<"dst">>;
+def JMP32b : MxJMP<MxAL32, MxEncAddrMode_abs<"dst", true>> {
+  let Pattern = [];
+}
 // Assembly displacement form, including A5-relative classic Mac veneers.
 // Keep the register-only indirect-branch selection pattern on JMP32j.
 def JMP32p : MxJMP<MxARID32, MxEncAddrMode_p<"dst">> {
