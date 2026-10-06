@@ -12,12 +12,24 @@ The ROM C checkpoint now compiles all seven previously failing RELEASE040 C
 objects. Pinned adapters preserve GNU cast-lvalue pointer increments, translate
 inline assembler register/mask spelling, and stage the historical spl header with
 16-bit status-register results and explicit memory/condition-code barriers.
-All 46 firmware helper tests (166 assertions) pass, including native copy/stride
+The combined firmware suite passes 59 tests (278 assertions), including native copy/stride
 behavior and actual M68040 status-register object/disassembly checks. The
-keep-going release build now fails only five original assembly object rules:
-MemoryTest, POTUtils, libc, fpu_utils and locore. Monitor linking, PROM packaging,
-S-record/CRC conversion and boot/device execution remain required before #82
-can close. Evidence: nextstep-bringup/next82-rom-20261006 under /mnt/build/llvm.
+keep-going release build now fails only four original assembly object rules:
+MemoryTest, POTUtils, fpu_utils and locore. The original ROM libc assembly is
+integrated, retaining all 245 source instructions and 11 global definitions.
+Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
+a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
+and boot/device execution remain required before #82 can close. Evidence:
+nextstep-bringup/next82-rom-20261006 and next82-rom-package-20261006 under
+/mnt/build/llvm.
+
+Original libc/gen passes its 16-check guest fixture at O0 and O1 through the
+maintained component target. The AWK overlay now runs the archived native host
+generators and preserves its exact eight CFILES plus three generated units;
+complete object compilation still needs legacy declaration and lexer-interface
+adapters. Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB
+fix and indexed-operand fixes (#103/#104) are integrated and available in the
+shared compiler; all 403 Mach-O MC and M68k MC/CodeGen tests pass together.
 
 ## Standalone instruction completion (#100)
 
@@ -46,10 +58,15 @@ The register-mask parser is also checked with assertions enabled: single
 VBR/USP operands bypass mask shifts, and special or reversed register ranges
 are rejected before calculating mask bits.
 
-Boot and diagnostics now reach linking. Their next #82 blockers are memcpy
-and compiler-rt's signed/unsigned remainder helpers; the current -nostdlib
-overlay does not yet supply those runtime definitions. Preserve the separate
-original-loader layout and guest boot gates when adding runtime linkage.
+Boot and diagnostics link with original memcpy and driver-queried compiler-rt
+builtins, retain fixed-address MH_PRELOAD layout, and have no undefined symbols.
+Direct ROM network loading in the pinned disposable M68040 guest independently
+matches each image's entire 81,920-byte TEXT segment. The original boot image
+prints its startup message and returns to the ROM on a handled second-stage
+read failure. Diagnostics executes its original main and trap #13 return path.
+These are bounded startup/return checks; full kernel handoff and an actual
+source-built ROM monitor remain unaccepted. Evidence: guest-runs/next82-boot-network-20261006
+and guest-runs/next82-diagnostics-network-20261006 under nextstep-bringup.
 
 The external NeXTSrc archive and original SDK remain read-only. Keep their
 historical makefiles; add an external CMake overlay under
