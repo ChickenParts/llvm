@@ -120,6 +120,21 @@ static DecodeStatus DecodeSRCRegisterClass(MCInst &Inst,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodeVBRCRegisterClass(MCInst &Inst, uint64_t RegNo,
+                                            uint64_t Address,
+                                            const void *Decoder) {
+  if (RegNo != 0x801)
+    return DecodeStatus::Fail;
+  Inst.addOperand(MCOperand::createReg(M68k::VBR));
+  return DecodeStatus::Success;
+}
+
+static DecodeStatus DecodeUSPCRegisterClass(MCInst &Inst,
+                                            const MCDisassembler *Decoder) {
+  Inst.addOperand(MCOperand::createReg(M68k::USP));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeImm32(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   Inst.addOperand(MCOperand::createImm(M68k::swapWord<uint32_t>(Imm)));

@@ -66,7 +66,7 @@ defm A3 : MxAddressRegister<3, "a3">;
 defm A4 : MxAddressRegister<4, "a4">;
 defm A5 : MxAddressRegister<5, "a5", ["bp"]>;
 defm A6 : MxAddressRegister<6, "a6", ["fp"]>;
-defm SP : MxAddressRegister<7, "sp", ["usp", "ssp", "isp", "a7"]>;
+defm SP : MxAddressRegister<7, "sp", ["ssp", "isp", "a7"]>;
 
 // Floating Point Registers
 class MxFPRegister<int INDEX, string REG_NAME, list<string> ALTNAMES = []>
@@ -81,6 +81,11 @@ foreach i = {0-7} in
 def FPC   : MxFPRegister<8,  "fpcr",  ["fpc"]>;
 def FPS   : MxFPRegister<9,  "fpsr",  ["fps"]>;
 def FPIAR : MxFPRegister<10, "fpiar", ["fpi"]>;
+
+// Privileged registers used by MC instructions. VBR's hardware encoding is
+// its 12-bit MOVEC control-register number; USP has no general-register code.
+def VBR : MxReg<"vbr", 0x801, [], [], []>;
+def USP : MxReg<"usp", 0, [], [], []>;
 
 // Pseudo Registers
 class MxPseudoReg<string N, list<Register> SUBREGS = [], list<SubRegIndex> SUBIDX = []>
@@ -144,6 +149,11 @@ let CopyCost = -1, isAllocatable = 0 in {
     def FPIC   : MxRegClass<[i32], 32, (add FPIAR)>;
     def FPCSC  : MxRegClass<[i32], 32, (add FPC, FPS)>;
     def FPSYSC : MxRegClass<[i32], 32, (add FPCSC, FPIC)>;
+
+    // These registers participate in MC encoding but are never allocated to
+    // ordinary compiler values.
+    def VBRC : MxRegClass<[i32], 32, (add VBR)>;
+    def USPC : MxRegClass<[i32], 32, (add USP)>;
   }
 }
 

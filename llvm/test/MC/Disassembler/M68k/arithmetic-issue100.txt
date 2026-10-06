@@ -1,0 +1,66 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s | FileCheck %s
+
+# Bytes follow the M68000 Family Programmer's Reference Manual instruction
+# formats: ADDQ/SUBQ 4-181, CMP 4-75, CMPA 4-77, CMPM 4-81, EXTB 4-106,
+# SUBA 4-184, and TST 4-192.
+# ADDQ/SUBQ quick field one and zero (eight), across operand sizes.
+# CHECK: addq.l #4, %d0
+0x58 0x80
+# CHECK: addq.l #1, %d0
+0x52 0x80
+# CHECK: addq.l #8, %d7
+0x50 0x87
+# CHECK: subq.b #1, %d1
+0x53 0x01
+# CHECK: subq.l #1, %d0
+0x53 0x80
+# CHECK: subq.w #8, %d2
+0x51 0x42
+# CHECK: subq.l #8, %d7
+0x51 0x87
+# CHECK: subq.w #1, %a0
+0x53 0x48
+# CHECK: subq.l #8, %sp
+0x51 0x8f
+# CHECK: subq.l #8, (%a0)+
+0x51 0x98
+
+# SUBA.W takes a signed immediate word and preserves the full address register.
+# CHECK: suba.w #1, %a0
+0x90 0xfc 0x00 0x01
+
+# CMP reads a postincrement byte source into a data register.
+# CHECK: cmp.b (%a1)+, %d0
+0xb0 0x19
+
+# CMPM always encodes postincrement for both address registers.
+# CHECK: cmpm.b (%a0)+, (%a1)+
+0xb3 0x08
+# CHECK: cmpm.w (%a2)+, (%a3)+
+0xb7 0x4a
+# CHECK: cmpm.l (%sp)+, (%a0)+
+0xb1 0x8f
+
+# TST register direct byte/word and the byte postincrement form used by libc.
+# CHECK: tst.b %d0
+0x4a 0x00
+# CHECK: tst.w %d7
+0x4a 0x47
+# CHECK: tst.b (%a0)+
+0x4a 0x18
+# CHECK: tst.b (%sp)+
+0x4a 0x1f
+
+# EXTB.L is opmode 111 and is available on M68020 and later.
+# CHECK: extb.l %d0
+0x49 0xc0
+# CHECK: extb.l %d7
+0x49 0xc7
+
+# CMPA.L uses address-register destination and the normal An EA source field.
+# CHECK: cmpa.l %a0, %a1
+0xb3 0xc8
+# CHECK: cmpa.l %sp, %a0
+0xb1 0xcf
+# CHECK: cmpa.l %d3, %sp
+0xbf 0xc3

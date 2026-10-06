@@ -1,0 +1,34 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68010 %s | FileCheck %s
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68000 %s | FileCheck %s --check-prefix=USP
+
+# These bytes are listed independently of the assembler tests. MOVEC uses VBR
+# control-register number 0x801; MOVE USP is present on the original M68000.
+# CHECK: movec %vbr, %d0
+0x4e 0x7a 0x08 0x01
+# CHECK: movec %vbr, %a0
+0x4e 0x7a 0x88 0x01
+# CHECK: movec %d0, %vbr
+0x4e 0x7b 0x08 0x01
+# CHECK: movec %a0, %vbr
+0x4e 0x7b 0x88 0x01
+
+# CHECK: move.l %usp, %a0
+0x4e 0x68
+# CHECK: move.l %a0, %usp
+0x4e 0x60
+
+# PEA supports control effective addresses.
+# CHECK: pea (%a0)
+0x48 0x50
+# CHECK: pea (8,%a1)
+0x48 0x69 0x00 0x08
+# CHECK: pea $1234
+0x48 0x79 0x00 0x00 0x12 0x34
+# CHECK: pea (0,%pc)
+0x48 0x7a 0x00 0x00
+
+# USP transfers decode with M68000 as well as M68010.
+# USP: move.l %usp, %a0
+0x4e 0x68
+# USP: move.l %a0, %usp
+0x4e 0x60

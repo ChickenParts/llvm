@@ -91,6 +91,15 @@ void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
 
   unsigned Size = 1 << getFixupKindLog2Size(Fixup.getKind());
   assert(Fixup.getOffset() + Size <= F.getSize() && "Invalid fixup offset!");
+  // Brief indexed addresses and word branch displacements are signed. They
+  // cannot use the unsigned overflow allowance of ordinary data fixups: DBcc
+  // has no longer encoding to relax to, so truncation would branch elsewhere.
+  if (IsResolved && Fixup.isPCRel() && Size < 4 &&
+      !isIntN(Size * 8, static_cast<int64_t>(Value))) {
+    Asm->getContext().reportError(Fixup.getLoc(),
+                                  "PC-relative displacement out of range");
+    return;
+  }
   // Check that uppper bits are either all zeros or all ones.
   // Specifically ignore overflow/underflow as long as the leakage is
   // limited to the lower bits. This is to remain compatible with
@@ -119,6 +128,8 @@ static unsigned getRelaxedOpcodeBranch(unsigned Op) {
   // 8 -> 16
   case M68k::BRA8:
     return M68k::BRA16;
+  case M68k::BSR8:
+    return M68k::BSR16;
   case M68k::Bcc8:
     return M68k::Bcc16;
   case M68k::Bls8:
@@ -151,6 +162,8 @@ static unsigned getRelaxedOpcodeBranch(unsigned Op) {
   // 16 -> 32
   case M68k::BRA16:
     return M68k::BRA32;
+  case M68k::BSR16:
+    return M68k::BSR32;
   case M68k::Bcc16:
     return M68k::Bcc32;
   case M68k::Bls16:
@@ -189,6 +202,11 @@ static unsigned getRelaxedOpcode(unsigned Opcode) {
 
 bool M68kAsmBackend::mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand>,
                                        const MCSubtargetInfo &STI) const {
+  // M68000/M68010 can widen BSR to a word, but have no long BSR encoding.
+  // Keep unresolved calls at the largest supported width; resolved overflow
+  // is diagnosed when applying the word fixup.
+  if (Opcode == M68k::BSR16 && !Allows32BitBranch)
+    return false;
   // Branches can always be relaxed in either mode.
   return getRelaxedOpcode(Opcode) != Opcode;
 
@@ -204,8 +222,11 @@ bool M68kAsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
     return true;
   int64_t Value = static_cast<int64_t>(UnsignedValue);
 
-  if (!isInt<32>(Value) || (!Allows32BitBranch && !isInt<16>(Value)))
-    llvm_unreachable("Cannot relax the instruction, value does not fit");
+  if (!isInt<32>(Value) || (!Allows32BitBranch && !isInt<16>(Value))) {
+    Asm->getContext().reportError(Fixup.getLoc(),
+                                 "PC-relative displacement out of range");
+    return false;
+  }
 
   // Relax if the value is too big for a (signed) i8
   // (or signed i16 if 32 bit branches can be used). This means

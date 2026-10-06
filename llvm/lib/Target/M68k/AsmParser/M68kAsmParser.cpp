@@ -155,10 +155,13 @@ public:
 
   // Reg
   bool isReg() const override;
+  bool isGeneralReg() const;
   bool isAReg() const;
   bool isDReg() const;
   bool isFPDReg() const;
   bool isFPCReg() const;
+  bool isVBRReg() const;
+  bool isUSPReg() const;
   MCRegister getReg() const override;
   void addRegOperands(MCInst &Inst, unsigned N) const;
 
@@ -173,6 +176,7 @@ public:
 
   // Imm
   bool isImm() const override;
+  bool isQuickImm() const;
   void addImmOperands(MCInst &Inst, unsigned N) const;
 
   static std::unique_ptr<M68kOperand> createImm(const MCExpr *Expr, SMLoc Start,
@@ -220,12 +224,15 @@ public:
 
   // PCI
   bool isPCI() const;
+  bool isJMPPCIBrief() const;
   void addPCIOperands(MCInst &Inst, unsigned N) const;
 
   // PCIBD
   bool isPCIBD() const;
   bool isPCIBD32() const;
   bool isPCIBD16() const;
+  bool isJMPPCIFull32() const;
+  bool isJMPPCIFull16() const;
   void addPCIBDOperands(MCInst &Inst, unsigned N) const;
 };
 
@@ -356,6 +363,10 @@ std::unique_ptr<M68kOperand> M68kOperand::createToken(StringRef Token,
 
 // Imm
 bool M68kOperand::isImm() const { return Kind == KindTy::Imm; }
+bool M68kOperand::isQuickImm() const {
+  int64_t Value;
+  return isImm() && Expr->evaluateAsAbsolute(Value) && Value >= 1 && Value <= 8;
+}
 void M68kOperand::addImmOperands(MCInst &Inst, unsigned N) const {
   assert(isImm() && "wrong operand kind");
   assert((N == 1) && "can only handle one register operand");
@@ -394,7 +405,7 @@ bool M68kOperand::isMoveMask() const {
   if (MemOp.Op == M68kMemOp::Kind::RegMask)
     return true;
 
-  if (MemOp.Op != M68kMemOp::Kind::Reg)
+  if (MemOp.Op != M68kMemOp::Kind::Reg || !isGeneralReg())
     return false;
 
   // Only regular address / data registers are allowed to be used
@@ -496,6 +507,17 @@ bool M68kOperand::isPCI() const {
          MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex &&
          MemOp.OuterReg == M68k::PC && MemOp.Scale == 1 && !MemOp.AtLeast68020;
 }
+bool M68kOperand::isJMPPCIBrief() const {
+  if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
+      MemOp.OuterReg != M68k::PC || MemOp.Scale != 1 ||
+      !getM68kMCRegisterClass(M68k::XR32RegClassID).contains(MemOp.InnerReg))
+    return false;
+
+  // JMP's brief PC-index form has an 8-bit displacement even when assembled
+  // for M68020 and later. Leave unresolved expressions for the fixup path.
+  int64_t Res;
+  return !MemOp.OuterDisp->evaluateAsAbsolute(Res) || isInt<8>(Res);
+}
 void M68kOperand::addPCIOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
@@ -521,6 +543,31 @@ bool M68kOperand::isPCIBD32() const {
 bool M68kOperand::isPCIBD16() const {
   return isPCIBD() &&
          getM68kMCRegisterClass(M68k::XR16RegClassID).contains(MemOp.InnerReg);
+}
+static bool needsFullJMPPCIndexEncoding(const M68kMemOp &MemOp) {
+  if (MemOp.Scale != 1)
+    return true;
+
+  int64_t Res;
+  return MemOp.OuterDisp && MemOp.OuterDisp->evaluateAsAbsolute(Res) &&
+         !isInt<8>(Res);
+}
+bool M68kOperand::isJMPPCIFull32() const {
+  if (!isPCIBD32())
+    return false;
+
+  // Preserve the existing full PC-displacement form when there is no index.
+  if (!MemOp.InnerReg.isValid())
+    return true;
+
+  return getM68kMCRegisterClass(M68k::XR32RegClassID)
+             .contains(MemOp.InnerReg) &&
+         needsFullJMPPCIndexEncoding(MemOp);
+}
+bool M68kOperand::isJMPPCIFull16() const {
+  // The brief JMP form is currently modeled with a 32-bit index operand.
+  // Keep all word-indexed forms on the established full-index path.
+  return isPCIBD16();
 }
 void M68kOperand::addPCIBDOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
@@ -556,6 +603,8 @@ static inline bool checkRegisterClass(unsigned RegNo, bool Data, bool Address,
 
   case M68k::SR:
   case M68k::CCR:
+  case M68k::VBR:
+  case M68k::USP:
     return false;
 
   case M68k::FP0:
@@ -577,6 +626,19 @@ static inline bool checkRegisterClass(unsigned RegNo, bool Data, bool Address,
     llvm_unreachable("unexpected register type");
     return false;
   }
+}
+
+bool M68kOperand::isGeneralReg() const {
+  if (!isReg())
+    return false;
+
+  MCRegister Reg = getReg();
+  const MCRegisterClass &XR32 = getM68kMCRegisterClass(M68k::XR32RegClassID);
+  if (XR32.contains(Reg))
+    return checkRegisterClass(Reg, /*Data=*/true, /*Address=*/true,
+                              /*SP=*/true);
+
+  return getM68kMCRegisterClass(M68k::XR16RegClassID).contains(Reg);
 }
 
 bool M68kOperand::isAReg() const {
@@ -603,6 +665,16 @@ bool M68kOperand::isFPCReg() const {
                                        /*Data=*/false,
                                        /*Address=*/false, /*SP=*/false,
                                        /*FPDR=*/false, /*FPCR=*/true);
+}
+
+bool M68kOperand::isVBRReg() const {
+  return Kind == KindTy::MemOp && MemOp.Op == M68kMemOp::Kind::Reg &&
+         MemOp.OuterReg == M68k::VBR;
+}
+
+bool M68kOperand::isUSPReg() const {
+  return Kind == KindTy::MemOp && MemOp.Op == M68kMemOp::Kind::Reg &&
+         MemOp.OuterReg == M68k::USP;
 }
 
 unsigned M68kAsmParser::validateTargetOperandClass(MCParsedAsmOperand &Op,
@@ -671,6 +743,14 @@ unsigned M68kAsmParser::validateTargetOperandClass(MCParsedAsmOperand &Op,
 bool M68kAsmParser::parseRegisterName(MCRegister &RegNo, SMLoc Loc,
                                       StringRef RegisterName) {
   auto RegisterNameLower = RegisterName.lower();
+
+  if (RegisterNameLower == "vbr") {
+    RegNo = M68k::VBR;
+    return true;
+  } else if (RegisterNameLower == "usp") {
+    RegNo = M68k::USP;
+    return true;
+  }
 
   // CCR and SR register
   if (RegisterNameLower == "ccr") {
