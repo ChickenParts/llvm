@@ -11,8 +11,8 @@ The shared toolchain is /mnt/build/llvm/metachicken-llvm.
    staged runtime adapter. Validate startup and the complete six-check fixture,
    then maintain the adapter through prepare-objc.rb with input fingerprints,
    negative metadata tests, provenance checks, and documented guest results.
-2. Fix #96 in the M68k instruction printer. Preserve MOVEM bytes while applying
-   the inverse register mask when printing predecrement forms. Add regression
+2. Fix #96 in the M68k operand decoder. Normalize predecrement masks to the
+   canonical MCInst representation while preserving assembler text and bytes. Add regression
    cases for mixed data/address masks and unchanged regular/postincrement forms.
    Validate separately with the existing private compiler build, integrate by
    rebase, and update the shared MC tools incrementally with Ninja.

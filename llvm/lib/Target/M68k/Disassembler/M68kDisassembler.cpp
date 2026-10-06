@@ -26,6 +26,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 using namespace llvm::MCD;
@@ -122,6 +123,15 @@ static DecodeStatus DecodeSRCRegisterClass(MCInst &Inst,
 static DecodeStatus DecodeImm32(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   Inst.addOperand(MCOperand::createImm(M68k::swapWord<uint32_t>(Imm)));
+  return DecodeStatus::Success;
+}
+
+static DecodeStatus DecodeInverseMoveMask(MCInst &Inst, uint64_t Mask,
+                                          int64_t Address,
+                                          const MCDisassembler *Decoder) {
+  assert(isUInt<16>(Mask));
+  Inst.addOperand(MCOperand::createImm(
+      reverseBits<uint16_t>(static_cast<uint16_t>(Mask))));
   return DecodeStatus::Success;
 }
 
