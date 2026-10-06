@@ -157,13 +157,13 @@ define void @test_force_spill_16() {
 ; consumer-call, and stack-restore checks without pinning the allocator layout.
 ; CHECK-LABEL: test_force_spill_16:
 ; CHECK:         .cfi_startproc
-; CHECK:         suba.l #{{[0-9]+}}, %sp
-; CHECK:         movem.l %d2-%d7, ({{[0-9]+}},%sp)
+; CHECK:         suba.l #[[WORD_FRAME:[0-9]+]], %sp
+; CHECK:         movem.l %d2-%d7, ([[WORD_SAVE:[0-9]+]],%sp)
 ; CHECK-COUNT-3: movem.w %d0, ({{[0-9]+}},%sp)
 ; CHECK:         movem.w ({{[0-9]+}},%sp), %d0
 ; CHECK:         jsr test_force_spill_16_consumer
-; CHECK:         movem.l ({{[0-9]+}},%sp), %d2-%d7
-; CHECK:         adda.l #{{[0-9]+}}, %sp
+; CHECK:         movem.l ([[WORD_SAVE]],%sp), %d2-%d7
+; CHECK:         adda.l #[[WORD_FRAME]], %sp
 ; CHECK:         rts
   start:
     %r0 = call i16 @get16()
@@ -279,15 +279,15 @@ define void @test_force_spill_mixed() {
 ; restoration while allowing the allocator to keep widened words in D registers.
 ; CHECK-LABEL: test_force_spill_mixed:
 ; CHECK:         .cfi_startproc
-; CHECK:         suba.l #{{[0-9]+}}, %sp
-; CHECK:         movem.l %d2-%d7/
+; CHECK:         suba.l #[[MIX_FRAME:[0-9]+]], %sp
+; CHECK:         movem.l [[MIX_REGS:%d2-%d7/[^,]+]], ([[MIX_SAVE:[0-9]+]],%sp)
 ; CHECK:         movem.w %d0, ({{[0-9]+}},%sp)
 ; CHECK:         movem.l %d0, ({{[0-9]+}},%sp)
 ; CHECK:         movem.l ({{[0-9]+}},%sp), %a1
 ; CHECK:         movem.w ({{[0-9]+}},%sp), %d0
 ; CHECK:         jsr test_force_spill_mixed_consumer
-; CHECK:         movem.l ({{[0-9]+}},%sp), %d2-%d7/
-; CHECK:         adda.l #{{[0-9]+}}, %sp
+; CHECK:         movem.l ([[MIX_SAVE]],%sp), [[MIX_REGS]]
+; CHECK:         adda.l #[[MIX_FRAME]], %sp
 ; CHECK:         rts
   start:
     %r0 = call i8 @get8()
