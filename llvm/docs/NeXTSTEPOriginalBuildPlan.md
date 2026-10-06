@@ -1,5 +1,22 @@
 # NeXTSTEP original-source build expansion
 
+## Standalone instruction completion (#100)
+
+Implement the original startup/libc instruction forms in three independent
+groups: privileged VBR/USP transfers and PEA; quick arithmetic, CMPM, CMPA,
+EXTB and TST; and DBcc plus PC-indexed JMP. Keep USP distinct from SP and
+preserve the original source inventory, including postincrement TST and
+address-register MOVEC. Each group needs independent encoding expectations,
+decoder checks and applicable operand/CPU restrictions.
+
+Validate the combined changes in the existing private compiler build first.
+Run M68k MC regression coverage, then assemble complete original sacrt0.s,
+misc.s and next/libc.s through the maintained firmware Ninja project. Attempt
+libsa, boot and diagnostics without instruction substitutions. Record any
+new link or runtime blockers separately; successful assembly is not boot
+acceptance. Review and push tested commits, integrate by rebase, then update
+the shared compiler incrementally and repeat the standalone checks.
+
 The external NeXTSrc archive and original SDK remain read-only. Keep their
 historical makefiles; add an external CMake overlay under
 `llvm/utils/nextstep/original`, generating Ninja targets under `/mnt/build/llvm`.
