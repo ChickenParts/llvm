@@ -55,6 +55,7 @@ set(NEXT_STAND_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-a
 set(NEXT_STAND_RUNTIME_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-runtime.rb")
 set(NEXT_PRELOAD_CHECKER "${CMAKE_CURRENT_SOURCE_DIR}/lib/check-preload.rb")
 set(NEXT_ROM_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-c.rb")
+set(NEXT_ROM_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-asm.rb")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${NEXT_STAND_RUNTIME_ADAPTER}" compiler-rt-builtins
           --clang "${NEXT_CLANG}" --llvm-nm "${NEXT_LLVM_NM}"
@@ -381,6 +382,11 @@ get_property(stand_translated_sources GLOBAL PROPERTY NEXT_STAND_TRANSLATED_SOUR
 add_custom_target(standalone-assembly-stage DEPENDS ${stand_translated_sources})
 
 add_custom_target(helper-tests
+  COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
+          "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}" "NEXT_CLANG=${NEXT_CLANG}"
+          "NEXT_TOOLCHAIN_ROOT=${NEXT_TOOLCHAIN_ROOT}"
+          "NEXT_ROM_ASM_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests/rom-asm"
+          "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_asm_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/firmware_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/preload_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-asm.rb"
@@ -468,6 +474,30 @@ foreach(index RANGE 0 ${rom_source_count})
       list(APPEND compile_flags "-iquote${original_directory}")
     endif()
     if(full_source MATCHES "\\.s$")
+      if(source STREQUAL "subr/libc.s")
+        set(original_source "${full_source}")
+        set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/subr/libc.s")
+        set(preprocessed "${full_source}.pp.s")
+        add_custom_command(
+          OUTPUT "${full_source}" "${full_source}.json"
+          COMMAND "${CMAKE_COMMAND}" -E make_directory
+                  "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/subr"
+          COMMAND "${NEXT_CLANG}" ${compile_flags} -DASSEMBLER -x assembler-with-cpp
+                  -E -MD -MT "${full_source}" -MF "${full_source}.d"
+                  "${original_source}" -o "${preprocessed}"
+          COMMAND "${NEXT_RUBY}" "${NEXT_ROM_ASM_ADAPTER}"
+                  --rom-root "${NEXT_ROM_ROOT}" --source "${original_source}"
+                  --mach-root "${NEXT_MACH_ROOT}"
+                  --preprocessed "${preprocessed}" --output "${full_source}"
+                  --provenance "${full_source}.json"
+          DEPENDS "${original_source}" "${rom_assym}" "${NEXT_ROM_ASM_ADAPTER}"
+                  "${NEXT_MACH_ROOT}/next/cframe.h" "${NEXT_MACH_ROOT}/sys/features.h"
+                  "${NEXT_STAND_ASM_ADAPTER}" "${NEXT_STAND_C_ADAPTER}"
+                  "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+          BYPRODUCTS "${preprocessed}"
+          DEPFILE "${full_source}.d"
+          VERBATIM)
+      endif()
       list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
     endif()
     add_custom_command(
