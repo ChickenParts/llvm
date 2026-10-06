@@ -139,6 +139,57 @@ void M68kInstPrinter::printMoveMask(const MCInst *MI, unsigned opNum,
   }
 }
 
+void M68kInstPrinter::printFPMoveMask(const MCInst *MI, unsigned opNum,
+                                      raw_ostream &O) {
+  unsigned Mask = MI->getOperand(opNum).getImm();
+  assert((Mask & 0xff) == Mask && "FPU data mask is always 8 bits");
+
+  if (Mask == 0) {
+    O << "#0";
+    return;
+  }
+
+  bool First = true;
+  for (unsigned Index = 0; Index < 8;) {
+    if (!(Mask & (1U << Index))) {
+      ++Index;
+      continue;
+    }
+
+    unsigned Last = Index;
+    while (Last + 1 < 8 && (Mask & (1U << (Last + 1))))
+      ++Last;
+    if (!First)
+      O << '/';
+    printRegName(O, M68k::FP0 + Index);
+    if (Last != Index) {
+      O << '-';
+      printRegName(O, M68k::FP0 + Last);
+    }
+    First = false;
+    Index = Last + 1;
+  }
+}
+
+void M68kInstPrinter::printFPUControlMask(const MCInst *MI, unsigned opNum,
+                                          raw_ostream &O) {
+  unsigned Mask = MI->getOperand(opNum).getImm();
+  assert((Mask & 0x7) == Mask && "FPU control mask is always 3 bits");
+
+  bool First = true;
+  for (unsigned Index = 0; Index < 3; ++Index) {
+    if (!(Mask & (1U << (2 - Index))))
+      continue;
+    if (!First)
+      O << '/';
+    MCRegister Reg = Index == 0   ? M68k::FPC
+                     : Index == 1 ? M68k::FPS
+                                  : M68k::FPIAR;
+    printRegName(O, Reg);
+    First = false;
+  }
+}
+
 void M68kInstPrinter::printDisp(const MCInst *MI, unsigned opNum,
                                 raw_ostream &O) {
   const MCOperand &Op = MI->getOperand(opNum);

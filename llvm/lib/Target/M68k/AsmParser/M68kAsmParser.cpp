@@ -55,6 +55,10 @@ class M68kAsmParser : public MCTargetAsmParser {
   ParseStatus parseImm(OperandVector &Operands);
   ParseStatus parseMemOp(OperandVector &Operands);
   ParseStatus parseRegOrMoveMask(OperandVector &Operands);
+  ParseStatus parseFPMoveMask(OperandVector &Operands);
+  ParseStatus parseFPUControlMask(OperandVector &Operands);
+  ParseStatus parseFPURegisterMask(OperandVector &Operands,
+                                   bool ControlRegisters);
 
 public:
   M68kAsmParser(const MCSubtargetInfo &STI, MCAsmParser &Parser,
@@ -191,6 +195,12 @@ public:
   // MoveMask
   bool isMoveMask() const;
   void addMoveMaskOperands(MCInst &Inst, unsigned N) const;
+
+  // Floating-point register masks.
+  bool isFPMoveMask() const;
+  void addFPMoveMaskOperands(MCInst &Inst, unsigned N) const;
+  bool isFPUControlMask() const;
+  void addFPUControlMaskOperands(MCInst &Inst, unsigned N) const;
 
   // Addr
   bool isAddr() const;
@@ -425,6 +435,28 @@ void M68kOperand::addMoveMaskOperands(MCInst &Inst, unsigned N) const {
     MoveMask = 1 << getRegisterIndex(MemOp.OuterReg);
 
   Inst.addOperand(MCOperand::createImm(MoveMask));
+}
+
+bool M68kOperand::isFPMoveMask() const {
+  return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegMask &&
+         (MemOp.RegMask & ~0xffU) == 0;
+}
+
+void M68kOperand::addFPMoveMaskOperands(MCInst &Inst, unsigned N) const {
+  assert(isFPMoveMask() && "wrong operand kind");
+  assert(N == 1 && "can only handle one immediate operand");
+  Inst.addOperand(MCOperand::createImm(MemOp.RegMask));
+}
+
+bool M68kOperand::isFPUControlMask() const {
+  return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegMask &&
+         (MemOp.RegMask & ~0x7U) == 0;
+}
+
+void M68kOperand::addFPUControlMaskOperands(MCInst &Inst, unsigned N) const {
+  assert(isFPUControlMask() && "wrong operand kind");
+  assert(N == 1 && "can only handle one immediate operand");
+  Inst.addOperand(MCOperand::createImm(MemOp.RegMask));
 }
 
 // Addr
@@ -1055,6 +1087,30 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
 }
 
 ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
+  // The generic memory-operand parser is also tried for FMOVEM's first
+  // operand. Leave FPU register lists untouched so the instruction's
+  // dedicated mask parser can handle their separate register namespace.
+  if (getLexer().is(AsmToken::Percent)) {
+    AsmToken Lookahead[2];
+    if (getLexer().peekTokens(Lookahead) == 2 &&
+        Lookahead[0].is(AsmToken::Identifier)) {
+      StringRef RegisterName = Lookahead[0].getString();
+      bool IsFPDataRegister = RegisterName.size() == 3 &&
+                              RegisterName.starts_with_insensitive("fp") &&
+                              RegisterName[2] >= '0' && RegisterName[2] <= '7';
+      bool IsFPControlRegister = RegisterName.equals_insensitive("fpc") ||
+                                 RegisterName.equals_insensitive("fpcr") ||
+                                 RegisterName.equals_insensitive("fps") ||
+                                 RegisterName.equals_insensitive("fpsr") ||
+                                 RegisterName.equals_insensitive("fpi") ||
+                                 RegisterName.equals_insensitive("fpiar");
+      if ((IsFPDataRegister || IsFPControlRegister) &&
+          (Lookahead[1].is(AsmToken::Minus) ||
+           Lookahead[1].is(AsmToken::Slash)))
+        return ParseStatus::NoMatch;
+    }
+  }
+
   SMLoc Start = getLexer().getLoc();
   M68kMemOp MemOp(M68kMemOp::Kind::RegMask);
   MemOp.RegMask = 0;
@@ -1120,6 +1176,115 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
   Operands.push_back(
       M68kOperand::createMemOp(MemOp, Start, getLexer().getLoc()));
   return ParseStatus::Success;
+}
+
+ParseStatus M68kAsmParser::parseFPURegisterMask(OperandVector &Operands,
+                                                bool ControlRegisters) {
+  SMLoc Start = getLexer().getLoc();
+  M68kMemOp MemOp(M68kMemOp::Kind::RegMask);
+  MemOp.RegMask = 0;
+
+  if (getLexer().is(AsmToken::Hash)) {
+    Parser.Lex();
+    SMLoc End;
+    const MCExpr *Expr;
+    if (Parser.parseExpression(Expr, End))
+      return ParseStatus::Failure;
+
+    int64_t Value;
+    unsigned Max = ControlRegisters ? 0x7 : 0xff;
+    if (!Expr->evaluateAsAbsolute(Value) || Value < 0 ||
+        static_cast<uint64_t>(Value) > Max || (ControlRegisters && Value == 0))
+      return Error(Start, ControlRegisters
+                              ? "expected a nonempty 3-bit FPU control mask"
+                              : "expected an 8-bit FPU register mask");
+    MemOp.RegMask = Value;
+    Operands.push_back(M68kOperand::createMemOp(MemOp, Start, End));
+    return ParseStatus::Success;
+  }
+
+  auto getIndex = [ControlRegisters](MCRegister Reg, unsigned &Index) {
+    if (!ControlRegisters) {
+      if (Reg >= M68k::FP0 && Reg <= M68k::FP7) {
+        Index = Reg - M68k::FP0;
+        return true;
+      }
+      return false;
+    }
+
+    // Use textual control-register order; the encoded mask assigns bit 2 to
+    // FPCR, bit 1 to FPSR, and bit 0 to FPIAR.
+    switch (Reg) {
+    case M68k::FPC:
+      Index = 0;
+      return true;
+    case M68k::FPS:
+      Index = 1;
+      return true;
+    case M68k::FPIAR:
+      Index = 2;
+      return true;
+    default:
+      return false;
+    }
+  };
+
+  for (;;) {
+    MCRegister FirstRegister;
+    ParseStatus Result = parseRegister(FirstRegister);
+    if (Result.isNoMatch()) {
+      if (MemOp.RegMask == 0)
+        return ParseStatus::NoMatch;
+      return Error(getLexer().getLoc(), "expected floating-point register");
+    }
+    if (!Result.isSuccess())
+      return Result;
+
+    unsigned FirstIndex;
+    if (!getIndex(FirstRegister, FirstIndex))
+      return Error(getLexer().getLoc(),
+                   ControlRegisters
+                       ? "expected FPCR, FPSR, or FPIAR register"
+                       : "expected FP data register FP0 through FP7");
+
+    unsigned LastIndex = FirstIndex;
+    if (parseOptionalToken(AsmToken::Minus)) {
+      MCRegister LastRegister;
+      Result = parseRegister(LastRegister);
+      if (!Result.isSuccess())
+        return Error(getLexer().getLoc(),
+                     "expected end register in floating-point mask");
+      if (!getIndex(LastRegister, LastIndex))
+        return Error(getLexer().getLoc(),
+                     "register range crosses floating-point register classes");
+      if (FirstIndex > LastIndex)
+        return Error(getLexer().getLoc(),
+                     "invalid floating-point register range");
+    }
+
+    for (unsigned Index = FirstIndex; Index <= LastIndex; ++Index) {
+      unsigned Bit = ControlRegisters ? 2 - Index : Index;
+      uint16_t NewBit = 1U << Bit;
+      if (MemOp.RegMask & NewBit)
+        return Error(getLexer().getLoc(), "conflicting masked registers");
+      MemOp.RegMask |= NewBit;
+    }
+
+    if (!parseOptionalToken(AsmToken::Slash))
+      break;
+  }
+
+  Operands.push_back(
+      M68kOperand::createMemOp(MemOp, Start, getLexer().getLoc()));
+  return ParseStatus::Success;
+}
+
+ParseStatus M68kAsmParser::parseFPMoveMask(OperandVector &Operands) {
+  return parseFPURegisterMask(Operands, /*ControlRegisters=*/false);
+}
+
+ParseStatus M68kAsmParser::parseFPUControlMask(OperandVector &Operands) {
+  return parseFPURegisterMask(Operands, /*ControlRegisters=*/true);
 }
 
 void M68kAsmParser::eatComma() {

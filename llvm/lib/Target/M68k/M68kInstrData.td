@@ -1011,3 +1011,146 @@ def FMOVE80p_fp : MxFMove_EA_FP<"x", f80, 0b010, MxOp32AddrMode_p,
                                  MxMoveSrcOpEnc_p, MxOp80AddrMode_fpr>;
 def FMOVE80fp_p : MxFMove_FP_EA<"x", f80, 0b010, MxOp32AddrMode_p,
                                  MxMoveDstOpEnc_p, MxOp80AddrMode_fpr>;
+
+//===----------------------------------------------------------------------===//
+// FMOVEM and floating-point coprocessor control instructions
+//===----------------------------------------------------------------------===//
+
+class MxFMovemData_MR<MxOpBundle EAOp, MxEncMemOp EAEnc,
+                      bits<2> Mode, Operand MaskOp>
+    : MxInst<(outs), (ins EAOp.Op:$dst, MaskOp:$mask),
+             "fmovem.x\t$mask, $dst", []> {
+  let Predicates = [AtLeastM68881];
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b11, 0b1, Mode, 0b000, (operand "$mask", 8)),
+    EAEnc.Supplement
+  );
+}
+
+class MxFMovemData_RM<MxOpBundle EAOp, MxEncMemOp EAEnc,
+                      bits<2> Mode, Operand MaskOp>
+    : MxInst<(outs), (ins EAOp.Op:$src, MaskOp:$mask),
+             "fmovem.x\t$src, $mask", []> {
+  let Predicates = [AtLeastM68881];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b11, 0b0, Mode, 0b000, (operand "$mask", 8)),
+    EAEnc.Supplement
+  );
+}
+
+// The NeXT ROM probes use the architecture's static masks in the two
+// auto-update modes. Control addressing modes are handled by the same FPU
+// instruction format in the next extension of this MC surface.
+def FMOVEMX_e_M
+    : MxFMovemData_MR<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">,
+                      0b00, MxFPMoveMask>;
+def FMOVEMX_o_M
+    : MxFMovemData_RM<MxOp32AddrMode_o, MxEncAddrMode_o<"src">,
+                      0b10, MxInverseFPMoveMask>;
+
+class MxFMovemControl_MR<MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxInst<(outs), (ins EAOp.Op:$dst, MxFPUControlMask:$mask),
+             "fmovem.l\t$mask, $dst", []> {
+  let Predicates = [AtLeastM68881];
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b10, 0b1, (operand "$mask", 3), 0b0000000000),
+    EAEnc.Supplement
+  );
+}
+
+class MxFMovemControl_RM<MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxInst<(outs), (ins EAOp.Op:$src, MxFPUControlMask:$mask),
+             "fmovem.l\t$src, $mask", []> {
+  let Predicates = [AtLeastM68881];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b10, 0b0, (operand "$mask", 3), 0b0000000000),
+    EAEnc.Supplement
+  );
+}
+
+def FMOVEML_e_C
+    : MxFMovemControl_MR<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">>;
+def FMOVEML_o_C
+    : MxFMovemControl_RM<MxOp32AddrMode_o, MxEncAddrMode_o<"src">>;
+
+class MxFPUCoprocessorOp<dag outs, dag ins, string asm>
+    : MxInst<outs, ins, asm, []> {
+  let Predicates = [AtLeastM68881];
+}
+
+def FNOP : MxFPUCoprocessorOp<(outs), (ins), "fnop"> {
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b010, 0b000000),
+    0b0000000000000000
+  );
+}
+
+class MxFStateOp<MxOpBundle EAOp, MxEncMemOp EAEnc,
+                 bits<3> Operation, bit Load>
+    : MxFPUCoprocessorOp<(outs), (ins EAOp.Op:$ea),
+                         !if(Load, "frestore\t$ea", "fsave\t$ea")> {
+  let mayLoad = Load;
+  let mayStore = !not(Load);
+  let Inst = (ascend
+    (descend 0b1111, 0b001, Operation, EAEnc.EA),
+    EAEnc.Supplement
+  );
+}
+
+def FSAVE_e : MxFStateOp<MxOp32AddrMode_e, MxEncAddrMode_e<"ea">,
+                         0b100, false>;
+def FSAVE_j : MxFStateOp<MxOp32AddrMode_j, MxEncAddrMode_j<"ea">,
+                         0b100, false>;
+def FSAVE_p : MxFStateOp<MxOp32AddrMode_p, MxEncAddrMode_p<"ea">,
+                         0b100, false>;
+def FSAVE_f : MxFStateOp<MxOp32AddrMode_f, MxEncAddrMode_f<"ea">,
+                         0b100, false>;
+def FSAVE_b : MxFStateOp<MxOp32AddrMode_b, MxEncAddrMode_abs<"ea", true>,
+                         0b100, false>;
+
+def FRESTORE_o : MxFStateOp<MxOp32AddrMode_o, MxEncAddrMode_o<"ea">,
+                            0b101, true>;
+def FRESTORE_j : MxFStateOp<MxOp32AddrMode_j, MxEncAddrMode_j<"ea">,
+                            0b101, true>;
+def FRESTORE_p : MxFStateOp<MxOp32AddrMode_p, MxEncAddrMode_p<"ea">,
+                            0b101, true>;
+def FRESTORE_f : MxFStateOp<MxOp32AddrMode_f, MxEncAddrMode_f<"ea">,
+                            0b101, true>;
+def FRESTORE_b : MxFStateOp<MxOp32AddrMode_b, MxEncAddrMode_abs<"ea", true>,
+                            0b101, true>;
+def FRESTORE_q : MxFStateOp<MxOp32AddrMode_q, MxEncAddrMode_q<"ea">,
+                            0b101, true>;
+def FRESTORE_k : MxFStateOp<MxOp32AddrMode_k, MxEncAddrMode_k<"ea">,
+                            0b101, true>;
+
+class MxFCmp_FF
+    : MxFPUCoprocessorOp<(outs),
+                         (ins MxOp80AddrMode_fpr.Op:$src,
+                              MxOp80AddrMode_fpr.Op:$dst),
+                         "fcmp.x\t$src, $dst"> {
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, 0b000000),
+    (descend 0b0, 0b0, 0b0,
+               (operand "$src", 3), (operand "$dst", 3), 0b0111000)
+  );
+}
+def FCMP80fp_fp : MxFCmp_FF;
+
+class MxFSNE_R
+    : MxFPUCoprocessorOp<(outs), (ins MxOp8AddrMode_d.Op:$dst),
+                         "fsne\t$dst"> {
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b001, MxEncAddrMode_d<"dst">.EA),
+    (descend 0b0000000000, 0b001110)
+  );
+}
+def FSNE8d : MxFSNE_R;

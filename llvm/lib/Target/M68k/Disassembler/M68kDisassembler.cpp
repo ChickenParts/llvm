@@ -150,6 +150,15 @@ static DecodeStatus DecodeInverseMoveMask(MCInst &Inst, uint64_t Mask,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodeInverseFPMoveMask(MCInst &Inst, uint64_t Mask,
+                                            int64_t Address,
+                                            const MCDisassembler *Decoder) {
+  assert(isUInt<8>(Mask));
+  Inst.addOperand(
+      MCOperand::createImm(reverseBits<uint8_t>(static_cast<uint8_t>(Mask))));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeScale(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   assert(isUInt<2>(Imm));
