@@ -483,6 +483,36 @@ def MxInverseMoveMask : MxMoveMaskOp {
   let DecoderMethod = "DecodeInverseMoveMask";
 }
 
+// FMOVEM uses an eight-bit floating-point register mask. The register order
+// in that mask is reversed for predecrement addressing.
+def MxFPMoveMaskClass : MxOpClass<"FPMoveMask"> {
+  let ParserMethod = "parseFPMoveMask";
+  let RenderMethod = "addFPMoveMaskOperands";
+}
+class MxFPMoveMaskOp : Operand<i8> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printFPMoveMask";
+  let ParserMatchClass = MxFPMoveMaskClass;
+}
+def MxFPMoveMask : MxFPMoveMaskOp;
+def MxInverseFPMoveMask : MxFPMoveMaskOp {
+  let EncoderMethod = "encodeInverseFPMoveMask";
+  let DecoderMethod = "DecodeInverseFPMoveMask";
+}
+
+// FMOVEM control-register masks encode FPCR, FPSR, and FPIAR in bits 2, 1,
+// and 0, respectively.
+def MxFPUControlMaskClass : MxOpClass<"FPUControlMask"> {
+  let ParserMethod = "parseFPUControlMask";
+  let RenderMethod = "addFPUControlMaskOperands";
+}
+class MxFPUControlMaskOp : Operand<i8> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printFPUControlMask";
+  let ParserMatchClass = MxFPUControlMaskClass;
+}
+def MxFPUControlMask : MxFPUControlMaskOp;
+
 //===----------------------------------------------------------------------===//
 // Predicates
 //===----------------------------------------------------------------------===//

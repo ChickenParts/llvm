@@ -73,6 +73,11 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
 
+  void encodeInverseFPMoveMask(const MCInst &MI, unsigned OpIdx,
+                               unsigned InsertPos, APInt &Value,
+                               SmallVectorImpl<MCFixup> &Fixups,
+                               const MCSubtargetInfo &STI) const;
+
   void encodeScale(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                    APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                    const MCSubtargetInfo &STI) const;
@@ -239,6 +244,13 @@ void M68kMCCodeEmitter::encodeInverseMoveMask(
     SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
   const MCOperand &Op = MI.getOperand(OpIdx);
   Value = llvm::reverseBits<uint16_t>((uint16_t)Op.getImm());
+}
+
+void M68kMCCodeEmitter::encodeInverseFPMoveMask(
+    const MCInst &MI, unsigned OpIdx, unsigned InsertPos, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
+  const MCOperand &Op = MI.getOperand(OpIdx);
+  Value = llvm::reverseBits<uint8_t>(static_cast<uint8_t>(Op.getImm()));
 }
 
 void M68kMCCodeEmitter::encodeScale(const MCInst &MI, unsigned OpIdx,
