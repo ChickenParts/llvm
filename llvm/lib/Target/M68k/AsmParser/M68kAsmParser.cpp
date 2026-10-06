@@ -274,6 +274,8 @@ static inline unsigned getRegisterIndex(unsigned Register) {
   case M68k::PC:
   case M68k::CCR:
   case M68k::SR:
+  case M68k::VBR:
+  case M68k::USP:
   case M68k::FPC:
   case M68k::FPS:
   case M68k::FPIAR:
@@ -1060,9 +1062,6 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
     unsigned FirstRegisterIndex = getRegisterIndex(FirstRegister);
     unsigned LastRegisterIndex = getRegisterIndex(LastRegister);
 
-    uint16_t NumNewBits = LastRegisterIndex - FirstRegisterIndex + 1;
-    uint16_t NewMaskBits = ((1 << NumNewBits) - 1) << FirstRegisterIndex;
-
     if (IsFirstRegister && (FirstRegister == LastRegister)) {
       // First register range is a single register, simplify to just Reg
       // so that it matches more operands.
@@ -1073,16 +1072,22 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
         // This is the second register being specified - expand the Reg operand
         // into a mask first.
         MemOp.Op = M68kMemOp::Kind::RegMask;
-        MemOp.RegMask = 1 << getRegisterIndex(MemOp.OuterReg);
-
-        if (MemOp.RegMask == 0)
+        unsigned RegisterIndex = getRegisterIndex(MemOp.OuterReg);
+        if (RegisterIndex >= 16)
           return Error(getLexer().getLoc(),
                        "special registers cannot be used in register masks");
+        MemOp.RegMask = 1U << RegisterIndex;
       }
 
       if ((FirstRegisterIndex >= 16) || (LastRegisterIndex >= 16))
         return Error(getLexer().getLoc(),
                      "special registers cannot be used in register masks");
+
+      if (FirstRegisterIndex > LastRegisterIndex)
+        return Error(getLexer().getLoc(), "invalid register range");
+
+      unsigned NumNewBits = LastRegisterIndex - FirstRegisterIndex + 1;
+      uint16_t NewMaskBits = ((1U << NumNewBits) - 1) << FirstRegisterIndex;
 
       if (NewMaskBits & MemOp.RegMask)
         return Error(getLexer().getLoc(), "conflicting masked registers");

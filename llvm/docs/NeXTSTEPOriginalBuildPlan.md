@@ -17,12 +17,15 @@ new link or runtime blockers separately; successful assembly is not boot
 acceptance. Review and push tested commits, integrate by rebase, then update
 the shared compiler incrementally and repeat the standalone checks.
 
-The completed instruction slice passes 183 M68k MC RUN checks, 210 M68k
+The completed instruction slice passes 184 M68k MC RUN checks, 210 M68k
 code-generation RUN checks, and 40 firmware helper tests. All three original
 standalone assembly units compile at M68040, and libsa contains its complete
 19-member source manifest. All three indexed copy-loop jumps retain their
 original four-byte encoding. Signed displacement checks also exposed and
 repaired BSR relaxation, including CPU limits and unresolved relocations.
+The register-mask parser is also checked with assertions enabled: single
+VBR/USP operands bypass mask shifts, and special or reversed register ranges
+are rejected before calculating mask bits.
 
 Boot and diagnostics now reach linking. Their next #82 blockers are memcpy
 and compiler-rt's signed/unsigned remainder helpers; the current -nostdlib
