@@ -1,0 +1,76 @@
+# RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 \
+# RUN:   -run-pass=m68k-expand-pseudo -verify-machineinstrs %s -o %t.mir
+# RUN: FileCheck %s < %t.mir
+# RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 \
+# RUN:   -start-after=m68k-expand-pseudo -filetype=asm %t.mir -o - \
+# RUN:   | FileCheck %s --check-prefix=ASM
+
+--- |
+  target triple = "m68k-next-nextstep"
+  define void @zext_to_data_then_address() { ret void }
+  define void @zext_same_data() { ret void }
+  define void @sext_to_data() { ret void }
+  attributes #0 = { "target-cpu"="M68040" }
+...
+---
+name:            zext_to_data_then_address
+tracksRegLiveness: true
+isSSA:           false
+body:             |
+  bb.0:
+    liveins: $wd5
+    $d4 = MOVZXd32d16 $wd5, implicit-def dead $ccr
+    $a5 = MOV32rr $d4, implicit-def dead $ccr
+    RET 0
+...
+---
+name:            zext_same_data
+tracksRegLiveness: true
+isSSA:           false
+body:             |
+  bb.0:
+    liveins: $wd5
+    $d5 = MOVZXd32d16 $wd5, implicit-def dead $ccr
+    RET 0
+...
+---
+name:            sext_to_data
+tracksRegLiveness: true
+isSSA:           false
+body:             |
+  bb.0:
+    liveins: $wd5
+    $d4 = MOVSXd32d16 $wd5, implicit-def dead $ccr
+    RET 0
+...
+
+# A zero extension must be performed in a data register. Moving its completed
+# 32-bit result to an address register is legal and remains a full-width move.
+# CHECK-LABEL: name: zext_to_data_then_address
+# CHECK:       $d4 = MOVQ 0
+# CHECK:       $wd4 = MOV16dd $wd5
+# CHECK:       $a5 = MOV32rr $d4
+# CHECK:       RTS
+
+# The overlapping-source case must remain legal when allocation chooses the
+# same data register for the 16-bit input and 32-bit result.
+# CHECK-LABEL: name: zext_same_data
+# CHECK:       $d5 = AND32di $d5, 65535
+# CHECK:       RTS
+
+# Sign extension shares the narrowed register-class contract and keeps its
+# data-register extension sequence.
+# CHECK-LABEL: name: sext_to_data
+# CHECK:       $d4 = MOV32dd $d5
+# CHECK:       EXT32 $d4
+# CHECK:       RTS
+
+# The expanded sequence encodes the address-register transfer as a full-width
+# move after the data-register extension has completed.
+# ASM-LABEL: _zext_to_data_then_address:
+# ASM:       moveq #0, %d4
+# ASM-NEXT:  move.w %d5, %d4
+# ASM-NEXT:  move.l %d4, %a5
+# ASM-LABEL: _sext_to_data:
+# ASM:       move.l %d5, %d4
+# ASM-NEXT:  ext.l %d4
