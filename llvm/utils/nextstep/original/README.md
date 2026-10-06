@@ -345,17 +345,18 @@ warnings visible.
 The staged `random.c` gives `initstate`'s undersized-state error path the
 documented old-state-pointer return. The original path has a bare `return;`
 despite its `char *` declaration; the adapter returns the already saved
-`ostate` and leaves the active generator state unchanged.
+`ostate` and leaves the active generator state unchanged. The same guarded
+adapter supplies the missing `n` argument to the original error diagnostic.
 
-O0 and O1 builds compiled all 71 units and passed the archive-member gate.
-These are compile/archive checkpoints only: no libc/gen link fixture or guest
-execution has been accepted, and this does not accept the full libc runtime.
-The initial strict O0 failures and later passing logs are kept under
-`/mnt/build/llvm/nextstep-bringup/libc-gen-20261005`. The O0 archive SHA-256 is
-`932525f94c67c173871f3d970a7f8df8c29daa8351926edcc2122863aa8ea9d4`; O1 is
-`98ae1bc133b51e5b5749797d7d1b7cb0159037fb1db9efe7a844f993f82a9642`. Both
-builds use the same adapter input receipt, SHA-256
-`e8e700d3210333a054587c0b2e200110c250daac626ab3d0dcfa2633b53110ce`.
+O0 and O1 builds compile all 71 units and pass the archive-member gate. With
+the SDK import archive configured, `nextstep-original-libc-gen` also links
+`next_libc_gen_smoke` and verifies that qsort, initstate, random, strcasecmp and
+swab come from the original archive. Both fixtures passed all 16 checks in the
+disposable NeXTSTEP 3.1 guest with exit status zero. This accepts those five
+entry points, including rejection of an undersized random-state buffer; the
+remaining libc functions and complete libc runtime require further acceptance.
+Evidence is under `/mnt/build/llvm/nextstep-bringup/next82-userland` and
+`guest-runs/next82-20261006/gen16-results.png`.
 
 ### libdb bounded compatibility recipe and guest fixture
 

@@ -131,8 +131,10 @@ compiler integration, and guest acceptance.
   assembly spelling is translated to equivalent GNU syntax. Strict O0 and O1
   builds compile all 71 units, and the post-build archive gate verifies every
   member against the Makefile list. Historical warnings remain visible and
-  no legacy-diagnostic demotions are enabled. This is a compile/archive
-  checkpoint only; no libc/gen link or guest runtime acceptance is claimed.
+  no legacy-diagnostic demotions are enabled. The maintained smoke target links
+  against this archive and proves five selected definitions in its link map.
+  O0 and O1 guest fixtures passed all 16 checks, including undersized random-state
+  rejection without changing the active buffer. Full libc acceptance remains open.
 - Record source, SDK, toolchain, executable and build-layer hashes. Verify archived
   source and SDK hashes remain unchanged. Add maintained format gates for
   executables. Keep existing Ruby/Ninja helpers operational.
