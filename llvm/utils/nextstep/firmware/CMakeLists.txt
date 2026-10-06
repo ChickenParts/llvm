@@ -50,6 +50,7 @@ endforeach()
 find_program(NEXT_RUBY ruby REQUIRED)
 set(NEXT_FIRMWARE_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/lib/firmware.rb")
 set(NEXT_STAND_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-c.rb")
+set(NEXT_STAND_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-asm.rb")
 set(NEXT_PRELOAD_CHECKER "${CMAKE_CURRENT_SOURCE_DIR}/lib/check-preload.rb")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_MACH_ROOT}/stand/Makefile"
@@ -146,11 +147,34 @@ function(next_make_object out_variable group source_relative)
       COMMENT "Preparing pinned standalone C source ${source_relative}")
     list(APPEND compile_flags "-iquote${original_directory}")
   endif()
-  if(source MATCHES "\\.s$")
-    list(APPEND compile_flags -x assembler-with-cpp)
-    if(NOT source_relative STREQUAL "stand/sacrt0.s")
-      list(APPEND compile_flags -DASSEMBLER)
-    endif()
+  if(source_relative MATCHES "\\.s$")
+    set(original_source "${source}")
+    get_filename_component(stem "${source_relative}" NAME_WE)
+    set(stage_directory "${CMAKE_BINARY_DIR}/standalone/generated/assembly/${stem}")
+    set(source "${stage_directory}/${stem}.translated.s")
+    add_custom_command(
+      OUTPUT "${source}" "${stage_directory}/stage-receipt.json"
+      COMMAND "${NEXT_RUBY}" "${NEXT_STAND_ASM_ADAPTER}" --translate-only
+              --unit "${source_relative}" --mach-root "${NEXT_MACH_ROOT}"
+              --sysroot "${NEXT_SYSROOT}" --clang "${NEXT_CLANG}"
+              --output-dir "${stage_directory}"
+      DEPENDS "${original_source}" "${NEXT_STAND_ASM_ADAPTER}"
+              "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+              "${NEXT_MACH_ROOT}/stand/Makefile" "${NEXT_MACH_ROOT}/next/trap.h"
+              "${NEXT_MACH_ROOT}/next/cframe.h" "${NEXT_MACH_ROOT}/sys/features.h"
+      VERBATIM
+      COMMENT "Translating pinned standalone assembly ${source_relative}")
+    set_property(GLOBAL APPEND PROPERTY NEXT_STAND_TRANSLATED_SOURCES "${source}")
+    add_custom_command(
+      OUTPUT "${object}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
+      COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+              -x assembler -c "${source}" -o "${object}"
+      DEPENDS "${source}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+      VERBATIM
+      COMMENT "Assembling translated NeXTMach ${source_relative}")
+    set(${out_variable} "${object}" PARENT_SCOPE)
+    return()
   endif()
   add_custom_command(
     OUTPUT "${object}"
@@ -295,10 +319,13 @@ add_custom_command(
 add_custom_target(boot DEPENDS "${stand_boot}")
 add_custom_target(diagnostics DEPENDS "${stand_diagnostics}")
 add_custom_target(standalone-manifest DEPENDS "${NEXT_STAND_MANIFEST}")
+get_property(stand_translated_sources GLOBAL PROPERTY NEXT_STAND_TRANSLATED_SOURCES)
+add_custom_target(standalone-assembly-stage DEPENDS ${stand_translated_sources})
 
 add_custom_target(helper-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/firmware_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/preload_test.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-asm.rb"
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
           "NEXT_STANDALONE_C_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-c.rb"

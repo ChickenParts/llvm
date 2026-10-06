@@ -18,6 +18,7 @@ cmake -G Ninja \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
   -DNEXT_OPTIMIZATION_LEVEL=0
 ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build helper-tests
+ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build standalone-assembly-stage
 ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build boot diagnostics
 ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build release040
 ```
@@ -62,9 +63,15 @@ Each input is SHA-256 pinned; transformed sources and their provenance live
 only in the build tree. Original quoted-header lookup is retained. Adapter
 tests reject modified inputs and output paths overlapping the source archive.
 
-Standalone assembly still blocks `libsa.a`, boot, and diagnostics. The legacy
-syntax translation and missing M68k MC instructions are separate work; no
-successful boot or diagnostics link is claimed. LLVM issue #99 tracks the
+All three standalone assembly units now preprocess and translate independently
+through `standalone-assembly-stage`, with pinned inputs, exact dependency-set
+checks, historical `ASSEMBLER` handling and instruction/data inventories. The
+original inventories remain 66/4/286 instructions and 15/0/272 data bytes.
+The translated `misc.o` assembles; missing M68k MC operations still block
+`sacrt0.o`, `libc.o`, `libsa.a`, boot and diagnostics (LLVM issue #100). No
+raw-opcode substitution or source omission is used. The object checker records
+the correct `lsr.l #8` bytes despite the disassembler printing zero (#101).
+No successful boot or diagnostics link is claimed. LLVM issue #99 tracks the
 additional linker gap: the current `ld64.lld` accepts `-preload` and `-segaddr`
 with warnings but emits an ordinary executable. Both standalone link rules
 now request `_entry` explicitly and reject outputs unless they are big-endian
