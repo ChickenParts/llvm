@@ -253,6 +253,12 @@ static bool isSafeStoreLoad(SDNode *N) {
   auto *LD = dyn_cast<LoadSDNode>(ST->getValue());
   if (!LD)
     return false;
+  // A memory-to-memory move preserves the loaded bits exactly. Do not fold an
+  // extending load (or a load/store with different memory widths) into one:
+  // the move would drop the extension or change which bytes are accessed.
+  if (LD->getExtensionType() != ISD::NON_EXTLOAD ||
+      LD->getMemoryVT() != ST->getMemoryVT())
+    return false;
   // Load and store chains can be unrelated; guard against either side
   // depending on a different call sequence boundary.
   CallSeqChainInfo LoadInfo = getCallSeqChainInfo(LD->getChain());
