@@ -6,7 +6,7 @@
 set(NEXT_AWK_SOURCE_DIR "${NEXT_SOURCE_ROOT}/sgcmds-18/bin/awk")
 set(NEXT_AWK_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-awk.rb")
 set(NEXT_AWK_ADAPTER_TEST "${CMAKE_CURRENT_LIST_DIR}/test-awk-adapter.rb")
-set(NEXT_AWK_GENERATED_DIR "${CMAKE_BINARY_DIR}/awk-host-stages")
+set(NEXT_AWK_GENERATED_DIR "${CMAKE_BINARY_DIR}/awk-host-stages-v2")
 
 # Exact `CFILES` assignment in sgcmds-18/bin/awk/Makefile.
 set(NEXT_AWK_CFILES
@@ -30,6 +30,8 @@ endforeach()
 set(NEXT_AWK_GENERATED_OUTPUTS
   "${NEXT_AWK_GENERATED_DIR}/awk.h"
   "${NEXT_AWK_GENERATED_DIR}/awk.lx.c"
+  "${NEXT_AWK_GENERATED_DIR}/b.c"
+  "${NEXT_AWK_GENERATED_DIR}/lib.c"
   "${NEXT_AWK_GENERATED_DIR}/proctab.c"
   "${NEXT_AWK_GENERATED_DIR}/token.c"
   "${NEXT_AWK_GENERATED_DIR}/y.tab.c"
@@ -69,6 +71,8 @@ add_custom_target(nextstep-original-awk-host-stage
 
 set_source_files_properties(
   "${NEXT_AWK_GENERATED_DIR}/awk.lx.c"
+  "${NEXT_AWK_GENERATED_DIR}/b.c"
+  "${NEXT_AWK_GENERATED_DIR}/lib.c"
   "${NEXT_AWK_GENERATED_DIR}/proctab.c"
   "${NEXT_AWK_GENERATED_DIR}/token.c"
   "${NEXT_AWK_GENERATED_DIR}/y.tab.c"
@@ -76,8 +80,9 @@ set_source_files_properties(
 
 set(NEXT_AWK_OBJECT_SOURCES)
 foreach(source IN LISTS NEXT_AWK_CFILES)
-  if(source STREQUAL "token.c")
-    list(APPEND NEXT_AWK_OBJECT_SOURCES "${NEXT_AWK_GENERATED_DIR}/token.c")
+  if(source STREQUAL "token.c" OR source STREQUAL "b.c" OR
+     source STREQUAL "lib.c")
+    list(APPEND NEXT_AWK_OBJECT_SOURCES "${NEXT_AWK_GENERATED_DIR}/${source}")
   else()
     list(APPEND NEXT_AWK_OBJECT_SOURCES "${NEXT_AWK_SOURCE_DIR}/${source}")
   endif()

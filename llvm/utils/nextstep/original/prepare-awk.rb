@@ -17,7 +17,7 @@ RECIPE_INPUTS = %w[
   Makefile awk.g.y awk.lx.l proc.c token.c tokenscript
 ].freeze
 OUTPUTS = %w[
-  awk.h awk.lx.c proctab.c token.c y.tab.c y.tab.h
+  awk.h awk.lx.c b.c lib.c proctab.c token.c y.tab.c y.tab.h
 ].freeze
 MANIFEST = 'inputs.json'
 STAMP = '.prepare-awk-fingerprint'
@@ -126,11 +126,21 @@ def tool_record(path)
   }
 end
 
+def replace_source_once(source, original, replacement, label)
+  count = source.scan(Regexp.new(Regexp.escape(original))).length
+  abort "unexpected historical AWK #{label} definition (matches=#{count})" unless count == 1
+  source.sub(original, replacement)
+end
+
 def check_existing_output(path)
   return false unless File.exist?(path) || File.symlink?(path)
   abort "AWK work directory is a symlink: #{path}" if File.lstat(path).symlink?
   abort "AWK work path is not a directory: #{path}" unless File.directory?(path)
   names = Dir.children(path).sort
+  # Ninja creates the parent of declared OUTPUT files before invoking this
+  # command. Accept that empty directory as an unpopulated work area; any
+  # nonempty directory must still be an exact, adapter-owned stage.
+  return :empty if names.empty?
   expected = (OUTPUTS + [MANIFEST, STAMP]).sort
   abort "AWK work directory contains unexpected entries: #{names.inspect}" unless names == expected
   names.each do |name|
@@ -142,7 +152,7 @@ def check_existing_output(path)
 end
 
 def stage_is_current?(path, input_fingerprint)
-  return false unless check_existing_output(path)
+  return false unless check_existing_output(path) == true
   manifest = JSON.parse(File.read(File.join(path, MANIFEST)))
   return false unless manifest['input_fingerprint'] == input_fingerprint
   outputs = manifest.fetch('outputs')
@@ -212,8 +222,16 @@ cfile_hashes = cfiles.to_h do |name|
          end
   [name, hash]
 end
+%w[b.c lib.c].each do |name|
+  abort "missing original AWK source required for guarded C compatibility: #{name}" unless
+    cfile_hashes.fetch(name).match?(/\A[0-9a-f]{64}\z/)
+end
 input_receipt = {
   'schema' => 1,
+  'adapter' => {
+    'path' => File.realpath(__FILE__),
+    'sha256' => Digest::SHA256.file(__FILE__).hexdigest
+  },
   'cfiles' => cfiles,
   'recipe_inputs' => source_hashes,
   'cfile_sources' => cfile_hashes,
@@ -242,7 +260,27 @@ Dir.mktmpdir('awk-host-stage-', parent) do |temporary_root|
   bison_header = File.binread(File.join(stage, 'y.tab.h'))
   macro_header = legacy_yacc_header(bison_header, grammar)
   File.binwrite(File.join(stage, 'y.tab.h'), macro_header)
-  File.binwrite(File.join(stage, 'awk.h'), macro_header)
+  compatibility_declarations = <<~HEADER
+
+    /* Side-effect-only legacy routines have explicit modern C declarations. */
+    void recbld(void);
+    struct nd;
+    void follow(struct nd *);
+    void foll_free(int);
+  HEADER
+  File.binwrite(File.join(stage, 'awk.h'), macro_header + compatibility_declarations)
+
+  lib_source = File.binread(File.join(source_dir, 'lib.c'))
+  lib_source = replace_source_once(lib_source, "recbld()\n{",
+    "void recbld()\n{", 'recbld')
+  File.binwrite(File.join(stage, 'lib.c'), lib_source)
+
+  b_source = File.binread(File.join(source_dir, 'b.c'))
+  b_source = replace_source_once(b_source, "follow(v)\nnode *v;",
+    "void follow(v)\nnode *v;", 'follow')
+  b_source = replace_source_once(b_source, "foll_free(i)\nint i;",
+    "void foll_free(i)\nint i;", 'foll_free')
+  File.binwrite(File.join(stage, 'b.c'), b_source)
 
   run_tool(tools.fetch('flex'), '-l', '-o', 'awk.lx.c', 'awk.lx.l', chdir: stage)
   run_tool(tools.fetch('ex'), '-s', chdir: stage,
