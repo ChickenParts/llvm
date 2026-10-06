@@ -6,8 +6,9 @@ historical makefiles; add an external CMake overlay under
 Do not run the historical makefiles or add sources with unreviewed directory globs.
 
 The coordinator owns original-source acceptance and the shared compiler.
-Independent agents handle LLVM #77 rollout verification and #81 IA16 size lowering.
-Only the IA16 agent uses the existing candidate compiler build.
+Current parallel work covers original WindowServer (#98), standalone C adapters,
+and standalone assembly adapters (#82). The coordinator owns shared CMake wiring,
+compiler integration, and guest acceptance.
 
 ## First implementation and acceptance
 
@@ -35,8 +36,9 @@ Only the IA16 agent uses the existing candidate compiler build.
   link map attributes `_objc_msgSend` and `_objc_msgSendSuper` to
   `objc-msg.s.obj`, and the selected `Object` methods to `Object.m.o`; object
   checks cover fragile-runtime metadata and the two-integer M68k stack ABI.
-  This establishes only a compile/link checkpoint. Guest execution against
-  the original runtime remains a separate, pending acceptance gate.
+  Both the original six-check fixture and separate +load-before-main fixture
+  now pass in the pinned NeXTSTEP 3.1 guest with status 0 (#93 closed). This
+  remains bounded runtime acceptance, not complete Objective-C/AppKit coverage.
 - Build the libc ANSI source group as an independent component before expanding
   other historical libc subdirectories. The original `libc-34.1/libc/ansi`
   archive keeps its exact 42 Makefile C units; a fingerprinted output-only
@@ -60,9 +62,9 @@ Only the IA16 agent uses the existing candidate compiler build.
   In particular, `fclose` must resolve to original `flsbuf.c.obj`; an SDK-only
   definition is insufficient. The O0 guest run passes all nine checks with
   status 0 and writes 1,025 bytes; its no-argument control fails with status 2.
-  The O1 guest run produced no file or pass marker before explicit interruption
-  (status 130), so O1 execution and overall acceptance remain pending. Both
-  optimization levels pass compile and link checks. The fixture round-trips
+  The previous O1 stall was resolved after #92; a fresh O1 fixture passes all
+  nine checks with status 0. Both optimization levels pass compile/link and
+  bounded guest execution checks. The fixture round-trips
   `BUFSIZ + 1` binary bytes through the original buffered stream functions.
   This accepts only the bounded stdio component; other libc components keep
   their own build and guest acceptance gates.
@@ -90,3 +92,22 @@ Only the IA16 agent uses the existing candidate compiler build.
 This milestone does not promise a complete replacement libc, shared-library
 creation, native FPU, AppKit, or kernel boot. Larger attempts should identify the
 next concrete compiler/platform work rather than wait for every small utility.
+
+## Full-OS direction and current implementation slice
+
+The eventual goal is a complete source-built OS (#97). Inventory release
+compatibility and missing components before claiming complete source coverage.
+WindowServer/Display PostScript is a separate workstream (#98), with AppKit,
+Mach/kernel/drivers, desktop/session, and image assembly following their own
+component acceptance. Original SDK/runtime interoperability remains supported.
+
+The next approved slice uses external CMake/Ninja projects and original read-only
+sources. WindowServer first preserves make-config/package manifests and attempts
+all selected source groups at O0; native generators and target PS.VM generation
+are separate targets. Its archived profile is MC68020/Mach/68881 and must not be
+silently replaced by a soft-float profile. Standalone fixes address C declarations
+and legacy assembly through guarded output-only adapters, then attempt genuine
+boot/diagnostics links at the original addresses. No boot/GUI acceptance is
+inferred from object or archive generation. Root reviews and pushes each tested
+checkpoint and integrates by rebase. Detailed source-derived failures belong to
+#82/#98; new compiler defects get deduplicated issues.
