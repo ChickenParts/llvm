@@ -84,6 +84,9 @@ def FPIAR : MxFPRegister<10, "fpiar", ["fpi"]>;
 
 // Privileged registers used by MC instructions. VBR's hardware encoding is
 // its 12-bit MOVEC control-register number; USP has no general-register code.
+def SFC : MxReg<"sfc", 0x000, [], [], []>;
+def DFC : MxReg<"dfc", 0x001, [], [], []>;
+def CACR : MxReg<"cacr", 0x002, [], [], []>;
 def VBR : MxReg<"vbr", 0x801, [], [], []>;
 def USP : MxReg<"usp", 0, [], [], []>;
 
@@ -152,7 +155,10 @@ let CopyCost = -1, isAllocatable = 0 in {
 
     // These registers participate in MC encoding but are never allocated to
     // ordinary compiler values.
-    def VBRC : MxRegClass<[i32], 32, (add VBR)>;
+    // MOVEC encodes its control register in the low 12 bits of the extension
+    // word. Keep the supported controls in one class so the disassembler can
+    // decode the shared MOVEC opcode using that field.
+    def MOVECRegC : MxRegClass<[i32], 32, (add SFC, DFC, CACR, VBR)>;
     def USPC : MxRegClass<[i32], 32, (add USP)>;
   }
 }

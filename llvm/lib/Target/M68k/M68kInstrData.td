@@ -401,39 +401,37 @@ def MOVM32mp_P : MxMOVEM_RM_Pseudo<MxType32r, MxType32.POp>;
 //===----------------------------------------------------------------------===//
 
 let RenderMethod = "addRegOperands" in {
-  def MxVBRRegClass : MxOpClass<"VBRReg">;
+  def MxMOVECRegClass : MxOpClass<"MOVECControlReg">;
   def MxUSPRegClass : MxOpClass<"USPReg">;
 }
 
-let ParserMatchClass = MxVBRRegClass in
-def MxVBR : MxRegOp<i32, VBRC, MxSize32, "vbr">;
+let ParserMatchClass = MxMOVECRegClass in
+def MxMOVECReg : MxRegOp<i32, MOVECRegC, MxSize32, "control">;
 let ParserMatchClass = MxUSPRegClass in
 def MxUSP : MxRegOp<i32, USPC, MxSize32, "usp">;
 
-/// MOVEC Rc,Rn — transfer the VBR control register to a general register.
-class MxMOVEC_VBR_Rn
-    : MxInst<(outs MxXRD32:$dst), (ins MxVBR:$src),
+/// MOVEC Rc,Rn — transfer a supported control register to a general register.
+class MxMOVEC_CReg_Rn
+    : MxInst<(outs MxXRD32:$dst), (ins MxMOVECReg:$src),
              "movec\t$src, $dst", []>, Requires<[AtLeastM68010]> {
-  let Uses = [VBR];
   let Inst = (ascend
     (descend 0b0100111001111010),
     (descend (operand "$dst", 4), (operand "$src", 12))
   );
 }
 
-/// MOVEC Rn,Rc — transfer a general register to the VBR control register.
-class MxMOVEC_Rn_VBR
-    : MxInst<(outs MxVBR:$dst), (ins MxXRD32:$src),
+/// MOVEC Rn,Rc — transfer a general register to a supported control register.
+class MxMOVEC_Rn_CReg
+    : MxInst<(outs MxMOVECReg:$dst), (ins MxXRD32:$src),
              "movec\t$src, $dst", []>, Requires<[AtLeastM68010]> {
-  let Defs = [VBR];
   let Inst = (ascend
     (descend 0b0100111001111011),
     (descend (operand "$src", 4), (operand "$dst", 12))
   );
 }
 
-def MOVECVBR_Rn : MxMOVEC_VBR_Rn;
-def MOVEC_Rn_VBR : MxMOVEC_Rn_VBR;
+def MOVECControl_Rn : MxMOVEC_CReg_Rn;
+def MOVEC_Rn_Control : MxMOVEC_Rn_CReg;
 
 /// MOVE USP,An — transfer USP to an address register. USP is implicit in the
 /// opcode and is materialized by the register class's decoder.

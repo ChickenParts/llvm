@@ -35,6 +35,26 @@ defvar MxROOP_LS  = 0b01;
 defvar MxROOP_ROX = 0b10;
 defvar MxROOP_RO  = 0b11;
 
+def MxShiftCountClass : AsmOperandClass {
+  let Name = "MxShiftCount";
+  let PredicateMethod = "isShiftCount";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
+def MxShiftCountImmediate : Operand<i8> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printImmediate";
+  let ParserMatchClass = MxShiftCountClass;
+  let MCOperandPredicate = [{
+    int64_t Imm;
+    if (!MCOp.evaluateAsConstantImm(Imm))
+      return false;
+    return Imm >= 1 && Imm <= 8;
+  }];
+}
+
 /// ------------+---------+---+------+---+------+---------
 ///  F  E  D  C | B  A  9 | 8 | 7  6 | 5 | 4  3 | 2  1  0
 /// ------------+---------+---+------+---+------+---------
@@ -100,6 +120,24 @@ defm ASR : MxSROp<"asr", sra, MxRODI_R, MxROOP_AS>;
 
 defm ROL : MxSROp<"rol", rotl, MxRODI_L, MxROOP_RO>;
 defm ROR : MxSROp<"ror", rotr, MxRODI_R, MxROOP_RO>;
+
+class MxROX_DI<string MN, MxType TYPE, bit RODI>
+    : MxInst<(outs TYPE.ROp:$dst),
+             (ins MxShiftCountImmediate:$count, TYPE.ROp:$src),
+             MN#"."#TYPE.Prefix#"\t$count, $dst", []> {
+  let Constraints = "$src = $dst";
+  let Defs = [CCR];
+  let Inst = MxSREncoding<MxROKind_I, "count", "dst", RODI,
+                          MxROOP_ROX,
+                          !cast<MxEncSize>("MxEncSize"#TYPE.Size)>.Value;
+}
+
+foreach SZ = [8, 32] in {
+  def ROXL#SZ#di : MxROX_DI<"roxl", !cast<MxType>("MxType"#SZ#"d"),
+                              MxRODI_L>;
+  def ROXR#SZ#di : MxROX_DI<"roxr", !cast<MxType>("MxType"#SZ#"d"),
+                              MxRODI_R>;
+}
 
 
 /// ---------------------------------------+---------
