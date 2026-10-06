@@ -52,6 +52,7 @@ set(NEXT_FIRMWARE_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/lib/firmware.rb")
 set(NEXT_STAND_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-c.rb")
 set(NEXT_STAND_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-asm.rb")
 set(NEXT_PRELOAD_CHECKER "${CMAKE_CURRENT_SOURCE_DIR}/lib/check-preload.rb")
+set(NEXT_ROM_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-c.rb")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_MACH_ROOT}/stand/Makefile"
   "${NEXT_MACH_ROOT}/stand/bootvers.c"
@@ -326,6 +327,8 @@ add_custom_target(helper-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/firmware_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/preload_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-asm.rb"
+  COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
+          "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_c_test.rb"
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
           "NEXT_STANDALONE_C_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-c.rb"
@@ -363,6 +366,15 @@ foreach(index RANGE 0 ${rom_define_count})
   endif()
 endforeach()
 set(rom_objects)
+set(rom_spl "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/next/spl.h")
+add_custom_command(
+  OUTPUT "${rom_spl}" "${rom_spl}.json"
+  COMMAND "${NEXT_RUBY}" "${NEXT_ROM_C_ADAPTER}"
+          --rom-root "${NEXT_MACH_ROOT}" --source "${NEXT_MACH_ROOT}/next/spl.h"
+          --output "${rom_spl}" --provenance "${rom_spl}.json"
+  DEPENDS "${NEXT_MACH_ROOT}/next/spl.h" "${NEXT_ROM_C_ADAPTER}"
+          "${NEXT_STAND_C_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
+  VERBATIM)
 foreach(index RANGE 0 ${rom_source_count})
   if(index LESS rom_source_count)
     string(JSON source GET "${rom_manifest_json}" sources ${index})
@@ -375,6 +387,20 @@ foreach(index RANGE 0 ${rom_source_count})
     set(compile_flags ${NEXT_TARGET_FLAGS} ${rom_defines})
     list(APPEND compile_flags "-I${CMAKE_BINARY_DIR}/rom/RELEASE040/generated"
          "-I${NEXT_ROM_ROOT}" "-I${NEXT_MACH_ROOT}")
+    if(source MATCHES "^(dev/km|subr/prf|boot/boot|dev/en|pot/POT|sys/main)\\.c$")
+      set(original_source "${full_source}")
+      get_filename_component(original_directory "${original_source}" DIRECTORY)
+      set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/${source}")
+      add_custom_command(
+        OUTPUT "${full_source}" "${full_source}.json"
+        COMMAND "${NEXT_RUBY}" "${NEXT_ROM_C_ADAPTER}"
+                --rom-root "${NEXT_ROM_ROOT}" --source "${original_source}"
+                --output "${full_source}" --provenance "${full_source}.json"
+        DEPENDS "${original_source}" "${NEXT_ROM_C_ADAPTER}"
+                "${NEXT_STAND_C_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
+        VERBATIM)
+      list(APPEND compile_flags "-iquote${original_directory}")
+    endif()
     if(full_source MATCHES "\\.s$")
       list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
     endif()
@@ -383,7 +409,7 @@ foreach(index RANGE 0 ${rom_source_count})
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
       COMMAND "${NEXT_CLANG}" ${compile_flags} -MD -MT "${object}" -MF "${object}.d"
               -c "${full_source}" -o "${object}"
-      DEPENDS "${full_source}" "${rom_assym}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+      DEPENDS "${full_source}" "${rom_assym}" "${rom_spl}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
       DEPFILE "${object}.d"
       VERBATIM
       COMMENT "Compiling RELEASE040 ${source} at -O0")

@@ -1,5 +1,24 @@
 # NeXTSTEP original-source build expansion
 
+## Remaining #82 acceptance work (2026-10-06)
+
+Continue the established external CMake/Ninja overlays, original libc/runtime,
+and pinned, output-only adaptations. Independent work covers standalone runtime
+linkage, complete syscall assembly contracts, libc/gen linking, libdb O1 behavior,
+and larger original programs. Original archives and SDK inputs remain read-only.
+Compilation, linking and disposable-guest execution are separate acceptance gates.
+
+The ROM C checkpoint now compiles all seven previously failing RELEASE040 C
+objects. Pinned adapters preserve GNU cast-lvalue pointer increments, translate
+inline assembler register/mask spelling, and stage the historical spl header with
+16-bit status-register results and explicit memory/condition-code barriers.
+All 46 firmware helper tests (166 assertions) pass, including native copy/stride
+behavior and actual M68040 status-register object/disassembly checks. The
+keep-going release build now fails only five original assembly object rules:
+MemoryTest, POTUtils, libc, fpu_utils and locore. Monitor linking, PROM packaging,
+S-record/CRC conversion and boot/device execution remain required before #82
+can close. Evidence: nextstep-bringup/next82-rom-20261006 under /mnt/build/llvm.
+
 ## Standalone instruction completion (#100)
 
 Implement the original startup/libc instruction forms in three independent
