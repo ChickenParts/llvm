@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 require 'digest'
 require 'fileutils'
+require 'json'
 require 'open3'
 require 'optparse'
 require 'rbconfig'
@@ -11,7 +12,7 @@ EXPECTED_CFILES = %w[
   b.c lib.c main.c parse.c freeze.c run.c token.c tran.c
 ].freeze
 INPUTS = %w[
-  Makefile awk.g.y awk.lx.l proc.c token.c tokenscript
+  Makefile awk.g.y awk.lx.l b.c lib.c proc.c token.c tokenscript
 ].freeze
 
 def assert(condition, message)
@@ -69,6 +70,9 @@ FileUtils.mkdir_p(options.fetch('work-dir'))
 work_root = File.realpath(options.fetch('work-dir'))
 Dir.mktmpdir('awk-adapter-test-', work_root) do |work_dir|
   output_dir = File.join(work_dir, 'generated')
+  FileUtils.mkdir_p(output_dir)
+  assert(Dir.children(output_dir).empty?,
+         'precreated host-stage directory is not empty')
   output, status = run_helper(helper, source_dir, output_dir, options)
   assert(status.success?, "host-stage helper failed: #{output}")
   warn output unless output.empty?
@@ -76,7 +80,7 @@ Dir.mktmpdir('awk-adapter-test-', work_root) do |work_dir|
          "helper omitted its completion receipt: #{output}")
 
   required = %w[
-    awk.h awk.lx.c proctab.c token.c y.tab.c y.tab.h
+    awk.h awk.lx.c b.c lib.c proctab.c token.c y.tab.c y.tab.h
     .prepare-awk-fingerprint inputs.json
   ]
   missing = required.reject { |name| File.file?(File.join(output_dir, name)) }
@@ -87,6 +91,21 @@ Dir.mktmpdir('awk-adapter-test-', work_root) do |work_dir|
          'awk.h does not expose the generated Bison token base')
   assert(awk_header.include?('# define LASTTOKEN 334'),
          'generated token range differs from the Bison parser interface')
+  {
+    'void recbld(void);' => 'recbld',
+    'void follow(struct nd *);' => 'follow',
+    'void foll_free(int);' => 'foll_free'
+  }.each do |declaration, name|
+    assert(awk_header.include?(declaration),
+           "generated interface does not declare #{name} as side-effect-only")
+  end
+  assert(File.read(File.join(output_dir, 'lib.c')).include?("void recbld()\n"),
+         'staged lib.c does not preserve recbld as a void function')
+  staged_b = File.read(File.join(output_dir, 'b.c'))
+  %w[follow foll_free].each do |name|
+    assert(staged_b.include?("void #{name}("),
+           "staged b.c does not preserve #{name} as a void function")
+  end
   token_source = File.read(File.join(output_dir, 'token.c'))
   assert(token_source.include?('if (n<FIRSTTOKEN || n >= LASTTOKEN)'),
          'token-name lookup does not account for Bison reserved token 257')
@@ -100,9 +119,13 @@ Dir.mktmpdir('awk-adapter-test-', work_root) do |work_dir|
   assert(proctab.include?('obj (*proctab[76])() = {'),
          'generated proctab has no initialized function table')
   inputs = File.read(File.join(output_dir, 'inputs.json'))
-  assert(inputs.include?('"cfiles": [') &&
-         EXPECTED_CFILES.all? { |name| inputs.include?("\"#{name}\"") },
+  receipt = JSON.parse(inputs)
+  assert(receipt.fetch('cfiles') == EXPECTED_CFILES,
          'staged input receipt does not record the exact CFILES list')
+  adapter = receipt.fetch('adapter')
+  assert(adapter.fetch('path') == helper &&
+         adapter.fetch('sha256') == Digest::SHA256.file(helper).hexdigest,
+         'staged input receipt does not fingerprint the adapter implementation')
 
   second_output, second_status = run_helper(helper, source_dir, output_dir, options)
   assert(second_status.success?, "repeat staging failed: #{second_output}")
@@ -135,7 +158,8 @@ assert(before == after, 'AWK source or historical recipe changed during staging'
 
 overlap_output, overlap_status = run_helper(
   helper, source_dir, source_dir, options)
-assert(!overlap_status.success? && overlap_output.include?('overlap'),
-       'helper accepted an output directory inside the read-only source')
+assert(!overlap_status.success? &&
+       (overlap_output.include?('overlap') || overlap_output.include?('must be below')),
+       'helper accepted an output directory inside or outside its source boundary')
 
 puts 'LLVM-NEXTSTEP-AWK-ADAPTER-TEST-PASS cfiles=8 host-generators=bison,flex,ex,cc'

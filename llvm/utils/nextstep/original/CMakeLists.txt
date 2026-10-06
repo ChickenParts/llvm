@@ -262,6 +262,7 @@ add_custom_target(nextstep-original-utilities
 
 include(LibraryTargets.cmake)
 include(LibcTargets.cmake)
+include(ProgramsTargets.cmake)
 
 set(NEXT_RECORD_INPUT_ARGS)
 if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
