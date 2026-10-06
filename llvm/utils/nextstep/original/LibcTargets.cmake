@@ -297,19 +297,21 @@ target_include_directories(next_libc_next_ansi PRIVATE
   "${NEXT_LIBC_ROOT}/libc/next/sys")
 
 # libc/next/sys/Makefile C subset only. The separate compile-only check below
-# covers four of its 127 SFILES and does not add them to this component archive.
+# covers four C units and does not add assembly to this component archive.
 next_libc_component(next_sys next-sys-c libc/next/sys
   sigvec.c sigcatch.c errno.c gettimeofday.c)
 
 # libc/next/sys has 127 historical SFILES. Keep its C subset separate from a
 # deliberately bounded, compile-only assembly check: the checked-in manifest
-# inventories all 127 while the fail-closed adapter currently supports 4.
+# inventories all 127 while the fail-closed adapter currently supports 11.
 set(NEXT_LIBC_NEXT_SYS_ASM_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/next/sys")
 set(NEXT_LIBC_NEXT_SYS_ASM_HELPER
   "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-next-sys-asm.rb")
 set(NEXT_LIBC_NEXT_SYS_ASM_MANIFEST
   "${CMAKE_CURRENT_LIST_DIR}/libc-next-sys-sfiles.txt")
-set(NEXT_LIBC_NEXT_SYS_ASM_SOURCES accept.s syscall.s cerror.s _exit.s)
+set(NEXT_LIBC_NEXT_SYS_ASM_SOURCES
+  accept.s syscall.s cerror.s _exit.s getpid.s close.s kill.s read.s
+  mount.s select.s mmap.s)
 set(NEXT_LIBC_NEXT_SYS_ASM_OUTPUT_DIR
   "${CMAKE_BINARY_DIR}/libc-34.1-next-sys-asm-check")
 set(NEXT_LIBC_NEXT_SYS_ASM_RECEIPT

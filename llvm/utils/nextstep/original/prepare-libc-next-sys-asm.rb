@@ -7,7 +7,28 @@ require 'json'
 require 'open3'
 require 'optparse'
 
-SUPPORTED_SOURCES = %w[accept.s syscall.s cerror.s _exit.s].freeze
+SUPPORTED_SOURCES = %w[
+  accept.s syscall.s cerror.s _exit.s getpid.s close.s kill.s read.s
+  mount.s select.s mmap.s
+].freeze
+SYSCALL_WRAPPERS = {
+  'getpid' => [20, 0],
+  'close' => [6, 1],
+  'kill' => [37, 2],
+  'read' => [3, 3],
+  'mount' => [167, 4],
+  'select' => [93, 5],
+  'mmap' => [71, 6]
+}.freeze
+SYSCALL_SAVE_RESTORE = {
+  0 => [],
+  1 => [],
+  2 => { 'move.l %d2, -(%sp)' => 1, 'move.l (%sp)+, %d2' => 2 },
+  3 => { '48 e7 30 00' => 1, '4c df 00 0c' => 2 },
+  4 => { '48 e7 38 00' => 1, '4c df 00 1c' => 2 },
+  5 => { '48 e7 3c 00' => 1, '4c df 00 3c' => 2 },
+  6 => { '48 e7 3e 00' => 1, '4c df 00 7c' => 2 }
+}.freeze
 SHIM_CONTENT = "#include <mach/m68k/syscall_sw.h>\n".freeze
 PINNED_INPUTS = {
   'libc/next/sys/Makefile' => '183fd055d24a3cd459053d910780f6d02225a2776af44e79f5b00fcf8f5ff32a',
@@ -18,6 +39,13 @@ PINNED_INPUTS = {
   'libc/next/sys/syscall.s' => '193c72fbc0b82d5b882fc4525ce7231cbe74f12e9df06d5d75d6a0a592af7ed0',
   'libc/next/sys/cerror.s' => 'c1f4b46986f49d55a91cc08efc0de24e2200d1c7a7ef735f1fd9ef6e8cf58ebc',
   'libc/next/sys/_exit.s' => 'a4afe66bff2fa77ce5e95bb4b4770fdaf890d97711e38c1e5a984496f4c2e7e7',
+  'libc/next/sys/getpid.s' => '76e8cb20ceb887014d2049ca2f35992a8812f3234a06480312f666dfd64bef61',
+  'libc/next/sys/close.s' => '987ae2ce2a6029457bc8dc21d1b67737638cd25bf2f68429c1549296304a979b',
+  'libc/next/sys/kill.s' => '6d87b6b3009dae93d9f9e1fbb144eec517d65fb99c011eeb0223c0be5a936a0d',
+  'libc/next/sys/read.s' => '32c132a59d891b4eb8b7b5a0236beb8499e8837eff0a6c115fbab5a46d6e3c08',
+  'libc/next/sys/mount.s' => 'be14432a5a920dccef8e6eb89700bc0637b726a93c2aae7fff31f36efff1851a',
+  'libc/next/sys/select.s' => '2bb11c3367075a076decae00a7d318cb0ba04fceed734feb77a20d61363df007',
+  'libc/next/sys/mmap.s' => '77ad573980abf311834a888b759687f40ad9f3083c0d8806f56f9d0df20ad6d2',
   'SDK:usr/include/mach/m68k/syscall_sw.h' => 'd9cf24ab22a6a4eb5176a7064c8cdf256c88a97d37acd484533fa09d27c877af'
 }.freeze
 
@@ -145,10 +173,14 @@ def translate_instruction(statement)
         "unsupported Motorola operand syntax: #{statement.inspect}")
   operands = operands.gsub(/,\s*/, ', ')
   if mnemonic == 'movem.l'
-    # These are the exact masks from syscall_sw.h's D2-D3/D2-D6 macros.
+    # Exact syscall_sw.h masks; predecrement encodings reverse the register bits.
     masks = {
       '#0x3000, -(%sp)' => '%d2-%d3, -(%sp)',
       '(%sp)+, #0xc' => '(%sp)+, %d2-%d3',
+      '#0x3800, -(%sp)' => '%d2-%d4, -(%sp)',
+      '(%sp)+, #0x1c' => '(%sp)+, %d2-%d4',
+      '#0x3c00, -(%sp)' => '%d2-%d5, -(%sp)',
+      '(%sp)+, #0x3c' => '(%sp)+, %d2-%d5',
       '#0x3e00, -(%sp)' => '%d2-%d6, -(%sp)',
       '(%sp)+, #0x7c' => '(%sp)+, %d2-%d6'
     }
@@ -171,6 +203,8 @@ end
 
 def validate_instruction!(statement)
   valid = case statement
+          when 'move.l (%sp)+, %d2'
+            true
           when /\Amove\.l (?:#{REG_OPERAND}|\##{NUMBER}|\d+\(\%a[0-7]\)|\(%a[0-7]\)), (?:#{REG_OPERAND}|#{SYMBOL}|-\(\%sp\))\z/
             true
           when /\Amovem\.l %d[0-7]-%d[0-7], -\(%sp\)\z/
@@ -231,6 +265,49 @@ def verify_dependencies!(depfile, work_dir, expected)
 end
 
 
+def verify_syscall_wrapper!(name, compact, disassembly)
+  syscall_number, nargs = SYSCALL_WRAPPERS.fetch(name)
+  check(compact.include?("_#{name}:"), "#{name} object is missing _#{name}")
+  check(compact.include?("move.l ##{syscall_number}, %d0"),
+        "#{name} object changed SYS_#{name} or its D0 setup")
+  check(compact.include?('move.l %sp, %a0'),
+        "#{name} object is missing the stack argument base")
+
+  argument_loads = disassembly.scan(/move\.l\s+\((\d+),\s*%a0\),\s*%d(\d+)/)
+    .map { |offset, reg| [offset.to_i, reg.to_i] }
+  expected_loads = (1..nargs).map { |arg| [arg * 4, arg] }
+  check(argument_loads == expected_loads,
+        "#{name} argument loads changed: #{argument_loads.inspect}")
+
+  save_restore = SYSCALL_SAVE_RESTORE.fetch(nargs)
+  save_restore.each do |expected, expected_count|
+    count = compact.scan(Regexp.new(Regexp.escape(expected))).length
+    check(count == expected_count,
+          "#{name} object expected #{expected_count} arity-#{nargs} save/restore forms #{expected.inspect}, got #{count}")
+  end
+  if nargs == 2
+    check(!compact.include?('movem.l') &&
+          compact.scan(/move\.l %d[0-7], -\(%sp\)/).length == 1 &&
+          compact.scan(/move\.l \(%sp\)\+, %d[0-7]/).length == 2,
+          "#{name} object changed its single D2 save/restore")
+  elsif nargs >= 3
+    check(compact.scan(/movem\.l/).length == 3 &&
+          !compact.match?(/move\.l %d[0-7], -\(%sp\)/) &&
+          !compact.match?(/move\.l \(%sp\)\+, %d[0-7]/),
+          "#{name} object has an extra or missing register save/restore")
+  else
+    check(!compact.include?('movem.l') && !compact.include?('-(%sp)') &&
+          !compact.include?('(%sp)+'),
+          "#{name} unexpectedly saves a register")
+  end
+  check(compact.scan(/\brts\b/).length == 2,
+        "#{name} object did not retain both historical return paths")
+  check(compact.match?(/trap #4.*bcc \$[0-9a-f]+.*jsr \$0/),
+        "#{name} object is missing its trap-4 carry/error path")
+  check(compact.include?(' cerror'),
+        "#{name} object is missing its cerror relocation")
+end
+
 def verify_object!(name, object, objdump, output_dir)
   disassembly = run_command([objdump, '--macho', '--disassemble', '--reloc', object],
                             chdir: output_dir, label: "llvm-objdump #{name}", print_stdout: false)
@@ -266,6 +343,8 @@ def verify_object!(name, object, objdump, output_dir)
           'cerror object is missing errno or thread-error relocations')
     check(compact.include?('70 ff') && compact.include?('adda.l #4, %sp'),
           'cerror object is missing the sign-extended -1 return value or stack cleanup')
+  when *SYSCALL_WRAPPERS.keys
+    verify_syscall_wrapper!(name, compact, disassembly)
   else
     raise "no ABI checks defined for #{name}"
   end
@@ -283,24 +362,55 @@ end
 
 
 def self_test!
+  arities = SYSCALL_WRAPPERS.values.map(&:last).sort
+  check(arities == (0..6).to_a,
+        "standard wrapper table must cover SYSCALL arities 0-6: #{arities.inspect}")
+  missing_sources = SYSCALL_WRAPPERS.keys.map { |name| "#{name}.s" } - SUPPORTED_SOURCES
+  check(missing_sources.empty?,
+        "standard wrappers missing from supported source list: #{missing_sources.inspect}")
+
   sample = <<~ASM
     .globl _ accept
     _ accept:
-    movl sp,a0; moveml \\#0x3000,sp@-; addql \#4,a0; addqw \#4,sp; trap \\#4; jcc 1f; jsr cerror
+    movl sp,a0; movl d2,sp@-; movl sp@+,d2; moveml \\#0x3000,sp@-; moveml sp@+,\\#0xc; moveml \\#0x3800,sp@-; moveml sp@+,\\#0x1c; moveml \\#0x3c00,sp@-; moveml sp@+,\\#0x3c; addql \#4,a0; addqw \#4,sp; trap \\#4; jcc 1f; jsr cerror
     1: moveml sp@+,\\#0xc; rts
   ASM
   translated = translate_preprocessed(sample)
   check(translated.include?(".globl _accept\n_accept:"),
         "translator did not join exact old `_ name` form: #{translated.inspect}")
-  check(translated.include?('move.l %sp, %a0') && translated.include?('adda.l #4, %a0') && translated.include?('adda.l #4, %sp') && translated.include?('bcc 1f'),
-        'translator did not normalize the expected Motorola instruction forms')
+  expected_translations = [
+    'move.l %sp, %a0',
+    'move.l %d2, -(%sp)',
+    'move.l (%sp)+, %d2',
+    'movem.l %d2-%d4, -(%sp)',
+    '(%sp)+, %d2-%d4',
+    'movem.l %d2-%d5, -(%sp)',
+    '(%sp)+, %d2-%d5',
+    'adda.l #4, %a0',
+    'adda.l #4, %sp',
+    'bcc 1f'
+  ]
+  missing_translations = expected_translations.reject do |expected|
+    translated.include?(expected)
+  end
+  check(missing_translations.empty?,
+        "translator missed Motorola forms: #{missing_translations.inspect}")
   begin
     translate_preprocessed("fmovem fp0/fp1,sp@-\n")
   rescue UnsupportedSyntax
-    puts 'translator fail-closed self-test passed'
-    return
+    # Expected: the adapter must reject unrelated FPU syntax.
+  else
+    raise 'translator accepted an unsupported FPU instruction'
   end
-  raise 'translator accepted an unsupported FPU instruction'
+
+  begin
+    translate_preprocessed("movl sp@+,d3\n")
+  rescue UnsupportedSyntax
+    # Only the exact D2 restore emitted by save_registers_2 is allowed.
+  else
+    raise 'translator accepted an unsupported stack postincrement register'
+  end
+  puts 'translator fail-closed self-test passed'
 end
 
 
