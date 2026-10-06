@@ -260,6 +260,15 @@ add_custom_target(nextstep-original-utilities
   DEPENDS next_echo next_wc next_diff next_diffh next_tbl next_dc next_compress
     next_sort next_cat next_head next_tee next_uniq)
 
+add_custom_target(nextstep-original-utilities-guest-bundle
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/prepare-utilities-guest.rb"
+    --binary-dir "${CMAKE_BINARY_DIR}/bin"
+    --output-dir "${CMAKE_BINARY_DIR}/utilities-guest"
+  DEPENDS nextstep-original-utilities
+    "${CMAKE_CURRENT_LIST_DIR}/prepare-utilities-guest.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/test-utilities-guest.sh"
+  VERBATIM)
+
 include(LibraryTargets.cmake)
 include(LibcTargets.cmake)
 include(ProgramsTargets.cmake)

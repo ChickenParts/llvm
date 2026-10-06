@@ -552,3 +552,13 @@ as a qualified scalar return type, which conflicts with archived definitions.
 The helper fingerprints both original inputs and adapted outputs, and rejects
 unexpected adjustment counts. It leaves parameter and pointee qualifiers,
 function bodies, inline assembly, macros, and the archived sources untouched.
+
+The `nextstep-original-utilities-guest-bundle` Ninja target stages the twelve
+original utility executables, binary/table inputs, and `accept.sh` under
+`utilities-guest` in the build directory. Transfer that directory to a disposable
+NeXTSTEP guest, then run `/bin/sh accept.sh /path/to/bundle`. Acceptance requires
+`LLVM-NEXTSTEP-UTILITIES-SMOKE pass=12 fail=0` and status 0. The fixture checks
+original echo, wc, diff, diffh, sort, cat, head, tee, uniq, dc, compress and tbl.
+The O1 profile passed all twelve checks on 2026-10-06 with the explicit
+`NEXT_LEGACY_DIAGNOSTICS=ON` option; strict diagnostic failures remain recorded.
+This bundle uses the SDK runtime and does not establish full static-libc acceptance.

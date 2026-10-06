@@ -31,6 +31,16 @@ adapters. Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB
 fix and indexed-operand fixes (#103/#104) are integrated and available in the
 shared compiler; all 403 Mach-O MC and M68k MC/CodeGen tests pass together.
 
+The maintained syscall targets now archive all 127 original assembly units in
+both STD and PROF profiles. The STD guest fixture passes eleven checks at O1,
+including file roundtrip and errno handling, with link-map attribution to the
+original archive. PROF archive generation does not establish profiling-runtime
+acceptance. All twelve original utilities pass the maintained guest bundle at O1
+with explicit legacy diagnostic demotions; strict failures remain recorded.
+These executables retain the original SDK runtime. Full static libc, AWK objects,
+and clean libdb O1 guest acceptance remain open; #106 tracks the independently
+isolated address-register zero-extension compiler defect.
+
 ## Standalone instruction completion (#100)
 
 Implement the original startup/libc instruction forms in three independent
