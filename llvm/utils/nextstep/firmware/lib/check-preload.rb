@@ -54,6 +54,8 @@ module NeXTPreload
     require_layout(text[:address] == address, 'wrong fixed __TEXT load address')
     require_layout(text[:file_size] > 0 && text[:file_offset] >= limit,
                    'preload headers must not be mapped into text')
+    require_layout(text[:file_offset] <= 1024,
+                   'payload must begin within the original loader initial 1024-byte read')
     require_layout(text[:size] == text[:file_size],
                    'text zero fill must not overlap contiguous data')
     require_layout(data[:file_offset] == text[:file_offset] + text[:file_size] &&

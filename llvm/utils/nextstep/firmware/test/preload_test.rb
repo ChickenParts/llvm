@@ -36,6 +36,10 @@ class PreloadTest < Minitest::Test
     assert_raises(ArgumentError) { NeXTPreload.validate(image(file_offset: 0), address: BASE) }
   end
 
+  def test_rejects_payload_beyond_original_loader_initial_read
+    assert_raises(ArgumentError) { NeXTPreload.validate(image(file_offset: 8192), address: BASE) }
+  end
+
   def test_rejects_noncontiguous_data_and_truncated_payload
     assert_raises(ArgumentError) { NeXTPreload.validate(image(data_address: BASE + 16384), address: BASE) }
     assert_raises(ArgumentError) { NeXTPreload.validate(image.byteslice(0, 300), address: BASE) }

@@ -77,6 +77,8 @@ with warnings but emits an ordinary executable. Both standalone link rules
 now request `_entry` explicitly and reject outputs unless they are big-endian
 M68040 `MH_PRELOAD` files with external headers, the recorded text address,
 contiguous text/data payload, and the entry at the first loaded instruction.
+The payload must begin within the original loader's initial 1024-byte read;
+segment alignment must not move the first payload outside that buffer.
 Passing this layout check will still require guest execution acceptance.
 
 The RELEASE040 keep-going build printed 34 of 35 planned actions and failed 12
