@@ -329,6 +329,7 @@ add_custom_target(helper-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-asm.rb"
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_c_test.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_package_test.rb"
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
           "NEXT_STANDALONE_C_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-c.rb"
@@ -435,8 +436,60 @@ add_custom_command(
 add_custom_target(release040 DEPENDS "${rom_mon}")
 add_custom_target(rom DEPENDS release040)
 
+set(rom_package_dir "${CMAKE_BINARY_DIR}/rom/RELEASE040/package")
+set(rom_packager "${CMAKE_CURRENT_SOURCE_DIR}/lib/package-rom.rb")
+add_custom_command(
+  OUTPUT "${rom_package_dir}/mon.bin" "${rom_package_dir}/mon.srec"
+         "${rom_package_dir}/mon.prom" "${rom_package_dir}/package-receipt.json"
+  COMMAND "${NEXT_RUBY}" "${rom_packager}" --input "${rom_mon}"
+          --rom-root "${NEXT_ROM_ROOT}" --output-dir "${rom_package_dir}"
+          --address "0x${NEXT_RELEASE_RELOC}" --nm "${NEXT_LLVM_NM}"
+  DEPENDS "${rom_mon}" "${rom_packager}" "${NEXT_PRELOAD_CHECKER}"
+          "${NEXT_STAND_C_ADAPTER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
+          "${NEXT_ROM_ROOT}/srec/srec.c" "${NEXT_ROM_ROOT}/srec2crc/main.c"
+          "${NEXT_ROM_ROOT}/srec2crc/calculateCRC.s"
+  VERBATIM
+  COMMENT "Packaging original monitor as 128 KB PROM, S-records and CRC receipt")
+add_custom_target(rom-package DEPENDS "${rom_package_dir}/mon.bin"
+  "${rom_package_dir}/mon.srec" "${rom_package_dir}/mon.prom"
+  "${rom_package_dir}/package-receipt.json")
+
+set(rom_probe "${CMAKE_BINARY_DIR}/tests/rom-package-probe")
+add_custom_command(
+  OUTPUT "${rom_probe}/probe.o"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${rom_probe}"
+  COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+          -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/test/rom-package-probe.s"
+          -o "${rom_probe}/probe.o"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test/rom-package-probe.s"
+          "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+  VERBATIM)
+add_custom_command(
+  OUTPUT "${rom_probe}/probe.mon"
+  COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+          -nostdlib "-fuse-ld=${NEXT_LINKER}" -Wl,-preload -Wl,-segalign,0x10
+          -Wl,-segaddr,__TEXT,0x01000000 -Wl,-e,_entry
+          "${rom_probe}/probe.o" -o "${rom_probe}/probe.mon"
+  DEPENDS "${rom_probe}/probe.o" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+          "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
+  VERBATIM)
+add_custom_command(
+  OUTPUT "${rom_probe}/package/mon.bin" "${rom_probe}/package/mon.srec"
+         "${rom_probe}/package/mon.prom" "${rom_probe}/package/package-receipt.json"
+  COMMAND "${NEXT_RUBY}" "${rom_packager}" --input "${rom_probe}/probe.mon"
+          --rom-root "${NEXT_ROM_ROOT}" --output-dir "${rom_probe}/package"
+          --address 0x01000000 --nm "${NEXT_LLVM_NM}"
+  DEPENDS "${rom_probe}/probe.mon" "${rom_packager}" "${NEXT_PRELOAD_CHECKER}"
+          "${NEXT_STAND_C_ADAPTER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
+          "${NEXT_ROM_ROOT}/srec/srec.c" "${NEXT_ROM_ROOT}/srec2crc/main.c"
+          "${NEXT_ROM_ROOT}/srec2crc/calculateCRC.s"
+  VERBATIM)
+add_custom_target(rom-package-probe DEPENDS "${rom_probe}/package/mon.bin"
+  "${rom_probe}/package/mon.srec" "${rom_probe}/package/mon.prom"
+  "${rom_probe}/package/package-receipt.json")
+
 message(STATUS "Standalone -O0 source root: ${NEXT_MACH_ROOT}")
 message(STATUS "RELEASE040 -O0 source root: ${NEXT_ROM_ROOT}")
 message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; maximum historical raw Mach-O file size: 65536 bytes (not flattened PROM payload)")
-message(STATUS "Native host: Ruby manifest/version generation only; no target config tool is run")
-message(STATUS "S-record, CRC, PROM programming, and hardware load stages are not configured")
+message(STATUS "Native host: Ruby manifest/version and ROM packaging; no target host tool is run")
+message(STATUS "rom-package supports image/S-record/CRC generation after monitor linking; hardware programming is not configured")
