@@ -659,6 +659,15 @@ def TST8d  : MxTstReg<MxType8d>;
 def TST16d : MxTstReg<MxType16d>;
 def TST8o  : MxTstMem<MxType8, MxARIPI8, MxEncAddrMode_o<"mem">>;
 
+def TST32d : MxTstReg<MxType32d>;
+def TST32j : MxTstMem<MxType32, MxType32.JOp, MxEncAddrMode_j<"mem">>;
+def TST32o : MxTstMem<MxType32, MxType32.OOp, MxEncAddrMode_o<"mem">>;
+def TST32e : MxTstMem<MxType32, MxType32.EOp, MxEncAddrMode_e<"mem">>;
+def TST32p : MxTstMem<MxType32, MxType32.POp, MxEncAddrMode_p<"mem">>;
+def TST32f : MxTstMem<MxType32, MxType32.FOp, MxEncAddrMode_f<"mem">>;
+def TST32b : MxTstMem<MxType32, MxType32.BOp,
+                      MxEncAddrMode_abs<"mem", true>>;
+
 
 //===----------------------------------------------------------------------===//
 // EXT
