@@ -14,10 +14,10 @@ EXPECTED_CFILES = %w[
   b.c lib.c main.c parse.c freeze.c run.c token.c tran.c
 ].freeze
 RECIPE_INPUTS = %w[
-  Makefile awk.g.y awk.lx.l proc.c token.c tokenscript
+  Makefile awk.g.y awk.lx.l awk.def proc.c token.c tokenscript
 ].freeze
 OUTPUTS = %w[
-  awk.h awk.lx.c b.c lib.c proctab.c token.c y.tab.c y.tab.h
+  awk.def awk.h awk.lx.c b.c lib.c main.c parse.c freeze.c run.c tran.c proctab.c token.c y.tab.c y.tab.h
 ].freeze
 MANIFEST = 'inputs.json'
 STAMP = '.prepare-awk-fingerprint'
@@ -222,7 +222,7 @@ cfile_hashes = cfiles.to_h do |name|
          end
   [name, hash]
 end
-%w[b.c lib.c].each do |name|
+EXPECTED_CFILES.each do |name|
   abort "missing original AWK source required for guarded C compatibility: #{name}" unless
     cfile_hashes.fetch(name).match?(/\A[0-9a-f]{64}\z/)
 end
@@ -255,6 +255,37 @@ Dir.mktmpdir('awk-host-stage-', parent) do |temporary_root|
   source_inputs.each do |name, content|
     File.binwrite(File.join(stage, name), content)
   end
+  cfiles.each do |name|
+    FileUtils.copy_file(File.join(source_dir, name), File.join(stage, name))
+  end
+
+  # The historical node stores cell addresses in an int slot. Make that
+  # conversion explicit, and reject targets where it would lose pointer bits.
+  parse_source = File.binread(File.join(stage, 'parse.c'))
+  parse_source = replace_source_once(parse_source, "x = node0(a);",
+    "x = node0((int)a);", 'node0 pointer slot')
+  parse_source = replace_source_once(parse_source, '#include "awk.def"',
+    "#include \"awk.def\"\ntypedef char awk_pointer_slot_width[sizeof(int) == sizeof(cell *) ? 1 : -1];",
+    'pointer-slot width guard')
+  File.binwrite(File.join(stage, 'parse.c'), parse_source)
+
+  run_source = File.binread(File.join(stage, 'run.c'))
+  run_source = replace_source_once(run_source, 'tempfree(a) obj a;',
+    'void tempfree(a) obj a;', 'tempfree')
+  File.binwrite(File.join(stage, 'run.c'), run_source)
+  tran_source = File.binread(File.join(stage, 'tran.c'))
+  tran_source = replace_source_once(tran_source, 'freesymtab(ap)',
+    'void freesymtab(ap)', 'freesymtab')
+  File.binwrite(File.join(stage, 'tran.c'), tran_source)
+
+  # SDK math declarations carry the original return attributes. Reuse that
+  # interface instead of conflicting unqualified, unprototyped declarations.
+  definition = File.binread(File.join(stage, 'awk.def'))
+  definition = replace_source_once(definition,
+    "double\tlog(), sqrt(), exp(), atof();",
+    "#include <math.h>\n#ifndef atof\ndouble atof();\n#endif", 'math declarations')
+  definition += "\nvoid tempfree(obj);\nvoid freesymtab(cell *);\n"
+  File.binwrite(File.join(stage, 'awk.def'), definition)
 
   run_tool(tools.fetch('bison'), '-y', '-d', '-o', 'y.tab.c', 'awk.g.y', chdir: stage)
   bison_header = File.binread(File.join(stage, 'y.tab.h'))
@@ -282,7 +313,75 @@ Dir.mktmpdir('awk-host-stage-', parent) do |temporary_root|
     "void foll_free(i)\nint i;", 'foll_free')
   File.binwrite(File.join(stage, 'b.c'), b_source)
 
+  # Flex owns scanner pushback; supply the original file/string input through
+  # YY_INPUT rather than accessing the old Lex private pushback stack. Read
+  # one byte at a time, preserving the original NUL/EOF contract and rules.
+  lexer = source_inputs.fetch('awk.lx.l')
+  lexer = replace_source_once(lexer, '%Start A str chc sc reg comment',
+    "%option noinput\n%Start A str chc sc reg comment", 'Flex input ownership')
+  lexer = replace_source_once(lexer, 'switch (yybgin-yysvec-1)',
+    'switch (YY_START)', 'scanner start state')
+  lexer_interface = <<~C
+    #undef input /* Flex owns scanner pushback. */
+    static int awk_lex_input(void);
+    extern char *lexprog;
+    void ptoken(int);
+    #define YY_INPUT(buf,result,max_size) do { \\
+      int awk_c = awk_lex_input(); \\
+      (result) = awk_c == 0 ? 0 : 1; \\
+      if (result) (buf)[0] = awk_c; \\
+    } while (0)
+  C
+  lexer = replace_source_once(lexer, "#undef\tinput\t/* defeat lex */\n",
+    lexer_interface, 'scanner input hook')
+  old_input = <<~C
+    input()
+    {
+    \tregister c;
+    \textern char *lexprog;
+
+    \tif (yysptr > yysbuf)
+    \t\tc = U(*--yysptr);
+    \telse if (yyin == NULL)
+    \t\tc = *lexprog++;
+    \telse
+    \t\tc = getc(yyin);
+    \tif (c == '\\n')
+    \t\tyylineno++;
+    \telse if (c == EOF)
+    \t\tc = 0;
+    \treturn(c);
+    }
+  C
+  new_input = <<~C
+    static int awk_lex_input(void)
+    {
+    \tint c;
+    \textern char *lexprog;
+    \t/* main selects either a program string or a program file. Flex may
+    \t * initialize yyin to stdin even in the program-string case. */
+    \tif (lexprog != NULL)
+    \t\tc = *lexprog++;
+    \telse
+    \t\tc = getc(yyin);
+    \treturn c == EOF ? 0 : c;
+    }
+  C
+  lexer = replace_source_once(lexer, old_input, new_input, 'legacy input function')
+  lexer = replace_source_once(lexer, "ptoken(n)\n", "void ptoken(n)\n", 'ptoken')
+  File.binwrite(File.join(stage, 'awk.lx.l'), lexer)
   run_tool(tools.fetch('flex'), '-l', '-o', 'awk.lx.c', 'awk.lx.l', chdir: stage)
+  generated_lexer = File.binread(File.join(stage, 'awk.lx.c'))
+  # Modern Flex requires ANSI allocation declarations. Restrict the NeXT SDK
+  # strict-BSD opt-out to this generated header inclusion, then restore it.
+  generated_lexer = replace_source_once(generated_lexer, '#include <stdlib.h>',
+    "#pragma push_macro(\"__STRICT_BSD__\")\n#undef __STRICT_BSD__\n#include <stdlib.h>\n#pragma pop_macro(\"__STRICT_BSD__\")",
+    'generated allocation declarations')
+  generated_lexer = replace_source_once(generated_lexer,
+    "if ( ! yyin )\n\t\t\tyyin = stdin;",
+    "if ( ! yyin && lexprog == NULL )\n\t\t\tyyin = stdin;",
+    'program-string stdin ownership')
+  File.binwrite(File.join(stage, 'awk.lx.c'), generated_lexer)
   run_tool(tools.fetch('ex'), '-s', chdir: stage,
            stdin_data: source_inputs.fetch('tokenscript'))
 

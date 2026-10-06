@@ -533,3 +533,13 @@ as a qualified scalar return type, which conflicts with archived definitions.
 The helper fingerprints both original inputs and adapted outputs, and rejects
 unexpected adjustment counts. It leaves parameter and pointee qualifiers,
 function bodies, inline assembly, macros, and the archived sources untouched.
+
+`nextstep-original-awk` builds all eight archived CFILES and the three generated
+units at the selected optimization level, retaining debug information. The
+guarded adapter stages declarations and the modern Flex input/start-state
+interface without changing original inputs. SDK math calls resolve through
+`libsys_s`; this SDK has no separate libm import archive. Transfer `bin/awk` and
+`test-awk-guest.sh` to a disposable guest and run `/bin/sh test-awk-guest.sh /path/to/awk`.
+On 2026-10-06 the O0 fixture passed all ten checks with status 0. O1 passed nine
+checks but faulted on the anchored regex case; O1 acceptance remains open. Both
+profiles compile without legacy diagnostic demotions, preserving visible warnings.
