@@ -104,8 +104,11 @@ Passing this layout check will still require guest execution acceptance.
 
 The RELEASE040 build now compiles all seven C objects that previously failed.
 Pinned, output-only adapters translate cast-lvalue operations and inline
-assembly, including the 16-bit status-register contract. Five original assembly
-units still fail: `pot/MemoryTest.s`, `pot/POTUtils.s`, `subr/libc.s`,
+assembly, including the 16-bit status-register contract.
+The original `subr/libc.s` now compiles through a pinned syntax adapter,
+preserving all 245 instructions and 11 public definitions. The adapter also pins
+its cframe/features headers and retains quoted data while removing Sun comments.
+Four original assembly units still fail: `pot/MemoryTest.s`, `pot/POTUtils.s`,
 `pot/fpu_utils.s` and `sys/locore.s`. No original monitor has linked yet.
 
 `ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
