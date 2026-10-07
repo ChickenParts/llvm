@@ -233,11 +233,48 @@ module NextFirmware
     end.join
   end
 
-  def version_source(source, program)
-    unless source.include?("PROGRAM:#{program} ") && source.match?(/\bVERS_NUM\[\d+\]\s*=\s*"\d+";/)
-      raise ArgumentError, "archived version source does not describe #{program}"
+  GIT_REVISION_PATTERN = /\A[0-9a-f]{40}\z/.freeze
+
+  def validate_git_revision(revision)
+    unless revision.is_a?(String) && revision.match?(GIT_REVISION_PATTERN)
+      raise ArgumentError, 'version-source requires a full 40-character lowercase Git revision'
     end
-    source
+    revision
+  end
+
+  def version_source(source, program, git_revision:, dirty: false)
+    validate_git_revision(git_revision)
+
+    declaration = /(\bconst\s+char\s+SGS_VERS\[160\]\s*=\s*")((?:\\.|[^"\\])*)("\s*;)/m
+    matches = []
+    source.scan(declaration) { matches << Regexp.last_match }
+    unless matches.length == 1
+      raise ArgumentError, 'archived version source must have one SGS_VERS[160] initializer'
+    end
+
+    match = matches.first
+    literal = match[2]
+    expected_prefix = "@(#)PROGRAM:#{program}  PROJECT:mk-108  DEVELOPER:root  BUILT:"
+    unless literal.start_with?(expected_prefix) && source.match?(/\bconst\s+char\s+VERS_NUM\[10\]\s*=\s*"108"\s*;/)
+      raise ArgumentError, "archived version source does not describe #{program} with VERS_NUM 108"
+    end
+
+    # These archived files use only the C newline escape. Reject unfamiliar
+    # escapes rather than risk miscounting the fixed-size historical buffer.
+    unless literal.scan(/\\n|[^\\]/m).join == literal
+      raise ArgumentError, 'archived SGS_VERS initializer has an unsupported C escape'
+    end
+
+    label = "LLVM overlay Git: #{git_revision}#{' (dirty)' if dirty}"
+    separator = literal.end_with?('\\n') ? '' : "\\n"
+    added_contents = "#{separator.gsub('\\n', "\n")}#{label}\n"
+    payload_bytes = literal.gsub('\\n', "\n").bytesize + added_contents.bytesize
+    if payload_bytes + 1 > 160
+      raise ArgumentError, 'generated version identity exceeds SGS_VERS[160] capacity'
+    end
+
+    generated = "#{match[1]}#{literal}#{separator}#{label}\\n#{match[3]}"
+    source.sub(match[0], generated)
   end
 
   def check_rom_size(path, maximum)
@@ -503,14 +540,19 @@ module NextFirmware
       }
       File.write(options[:output], JSON.pretty_generate(output) + "\n")
     when 'version-source'
-      options = {}
+      options = {dirty: false}
       OptionParser.new do |parser|
         parser.on('--program NAME') { |value| options[:program] = value }
         parser.on('--input PATH') { |value| options[:input] = value }
         parser.on('--output PATH') { |value| options[:output] = value }
+        parser.on('--git-revision HASH') { |value| options[:git_revision] = value }
+        parser.on('--dirty') { options[:dirty] = true }
       end.parse!(arguments)
-      raise ArgumentError, 'version-source requires --program, --input and --output' unless options.values_at(:program, :input, :output).all?
-      source = version_source(File.read(options[:input]), options[:program])
+      unless options.values_at(:program, :input, :output, :git_revision).all?
+        raise ArgumentError, 'version-source requires --program, --input, --output and --git-revision'
+      end
+      source = version_source(File.read(options[:input]), options[:program],
+                              git_revision: options[:git_revision], dirty: options[:dirty])
       File.write(options[:output], source)
     when 'check-rom-size'
       options = {}
