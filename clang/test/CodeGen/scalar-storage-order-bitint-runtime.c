@@ -17,6 +17,7 @@ __attribute__((noinline)) int equal(struct Values *v) {
   return v->u == 0x123456 && v->s == 0x0102030405LL;
 }
 
+#ifdef __SIZEOF_INT128__
 #define DECLARE_UNSIGNED_BITINT_WIDTH(N)                                      \
   struct REVERSE Values##N { unsigned _BitInt(N) f; };                       \
   __attribute__((noinline)) static void set##N(                               \
@@ -96,6 +97,7 @@ static int check_unsigned_bitint_widths(void) {
                ((unsigned __int128)0x4D5E6F7A << 32) | 0x0F932D5B);
   return 0;
 }
+#endif
 
 int main(void) {
   struct Values v = {0};
@@ -119,7 +121,9 @@ int main(void) {
   for (unsigned i = 0; i != sizeof(s); ++i)
     if (bytes[__builtin_offsetof(struct Values, s) + i] != 255) return 3;
   if (v.s != -1) return 3;
+#ifdef __SIZEOF_INT128__
   if (check_unsigned_bitint_widths()) return 4;
+#endif
 
   struct REVERSE SignedPadding { _BitInt(24) value; } signedPadding;
   signedPadding.value = -2;
