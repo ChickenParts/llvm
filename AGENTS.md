@@ -36,6 +36,8 @@ contributors. Work is **branch-first**, not pull-request-first.
   coordination issues, and any more-specific `AGENTS.md` in the subtree.
 - Prefer root-cause fixes over behavior-masking compatibility hacks.
 - Preserve unrelated in-progress work from other agents.
+- For native implementation subagents, use GPT-6-Luna with `xhigh` reasoning
+  unless Bryce specifies otherwise.
 
 A pull request is appropriate only when explicitly requested for upstreaming,
 external review, or a workflow that genuinely cannot run from an ordinary
