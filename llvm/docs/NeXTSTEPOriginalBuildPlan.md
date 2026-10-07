@@ -43,6 +43,10 @@ historical `-O` recipe, exact O1 section accounting, largest original object
 contributors and a bounded codegen investigation plan. It does not attribute
 the full historical gap to an unverified compiler defect or accept a monitor
 image.
+The bounded [signed remainder codegen probe](NeXTSTEPODRemainderCodegenProbe.md)
+records two `___modsi3` relocations in the frozen O1 optical-disk driver and a
+small M68040 quotient/remainder-pair lowering opportunity. It does not account
+for the full ROM size gap or change the maintained profile.
 The correction and synthetic package probe pass 91 helper tests with 476
 assertions. No actual monitor package or ROM boot is accepted.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
