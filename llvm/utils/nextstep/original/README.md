@@ -157,16 +157,15 @@ ninja -C "$BUILD" nextstep-test-original-libc-csu-adapter
 ninja -C "$BUILD" nextstep-original-libc-csu-objects
 ```
 
-`nextstep-original-libc-csu` adds the historical relocatable-combine gate.
-Current `ld64.lld` warns that `-r` is not implemented; with the actual startup
-objects it then fails on unresolved `main` and `exit`, so no combined object is
-accepted. A separate fresh-object reproduction shows that `ld64.lld` can return
-success for `-r` while emitting `MH_EXECUTE`; it is rejected as a linker
-capability result and never accepted as the startup object. True M68k Mach-O
-`-r` support is tracked in
-[#111](https://github.com/ChickenParts/llvm/issues/111). This checkpoint does
-not claim a combined startup object, complete static libc, shell link, or shell
-acceptance.
+`nextstep-original-libc-csu` performs the original relocatable combine as a
+true M68k `MH_OBJECT`, checks its retained common and unresolved symbols,
+FVMLIB boundary sections, and startup relocations, then links that object with
+small `_main` and `_exit` stubs into an ordinary static executable. This proves
+that the startup object can pass through a later final link without requiring
+those symbols during `-r`. The bounded linker implementation accepts regular
+`__TEXT` and `__DATA` object sections and explicitly rejects unsupported
+partial-link inputs. This checkpoint does not claim the complete static libc,
+shell link, or shell acceptance.
 
 ### Original objc-34 archive link fixture
 

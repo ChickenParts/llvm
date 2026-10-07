@@ -233,6 +233,19 @@ void ConcatInputSection::writeTo(uint8_t *buf) {
     uint8_t *loc = buf + r.offset;
     uint64_t referentVA = 0;
 
+    if (config->outputType == MH_OBJECT) {
+      // A relocatable link must retain every relocation. Re-encode its
+      // embedded addend at the merged section offset so a later final link
+      // reconstructs the same expression. External M68k PC-relative fields
+      // store A-P; local section relocations store S+A-P or S+A.
+      referentVA = static_cast<uint64_t>(r.addend);
+      if (!r.isExtern)
+        if (auto *referentIsec = r.referent.dyn_cast<InputSection *>())
+          referentVA = referentIsec->getVA(r.addend);
+      target->relocateOne(loc, r, referentVA, getVA() + r.offset);
+      continue;
+    }
+
     const bool needsFixup = config->emitChainedFixups &&
                             target->hasAttr(r.type, RelocAttrBits::UNSIGNED);
     if (target->hasAttr(r.type, RelocAttrBits::SUBTRAHEND)) {

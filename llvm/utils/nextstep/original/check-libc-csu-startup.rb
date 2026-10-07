@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# Validate the original next/csu startup object contract and gate ld64.lld -r.
+# Validate the original next/csu startup object contract and its relocatable link.
 require 'fileutils'
 require 'digest'
 require 'json'
@@ -24,6 +24,9 @@ module NextCSUStartupCheck
   REQUIRED_COMBINED_SYMBOL_TYPES = REQUIRED_ASM_SYMBOL_TYPES.merge(
     '__init_shlibs' => 'T'
   ).freeze
+  REQUIRED_COMMON_SYMBOLS = %w[
+    _errno _mach_init_routine __cthread_init_routine __objcInit
+  ].freeze
 
   module_function
 
@@ -120,8 +123,17 @@ module NextCSUStartupCheck
       require_condition(sections.key?(['__TEXT', name]),
                         "combined crt0 object is missing __TEXT,#{name}")
     end
-    require_symbols!(parse_symbols(symbol_output), REQUIRED_COMBINED_SYMBOL_TYPES,
+    symbols = parse_symbols(symbol_output)
+    require_symbols!(symbols, REQUIRED_COMBINED_SYMBOL_TYPES,
                      'combined crt0 object')
+    REQUIRED_COMMON_SYMBOLS.each do |name|
+      line = symbol_output.each_line.find do |candidate|
+        candidate.start_with?("#{name} ")
+      end
+      match = line&.match(/\A\S+\s+C\s+([0-9a-fA-F]+)\s+/)
+      require_condition(match && match[1].to_i(16) == 4,
+                        "combined crt0 common symbol #{name.inspect} must retain size 4 in n_value")
+    end
     true
   end
 
@@ -194,21 +206,18 @@ module NextCSUStartupCheck
     output = options.fetch(:attempt_output)
     FileUtils.rm_f(options.fetch(:stamp))
     FileUtils.rm_f(output)
-    command = [linker, '-arch', 'm68k', '-static', '-e', 'start', '-r',
-               '-o', output, options.fetch(:asm_object), options.fetch(:init_object)]
+    final_output = "#{output}.final"
+    stubs_source = "#{output}.stubs.s"
+    stubs_object = "#{output}.stubs.o"
+    FileUtils.rm_f(final_output)
+    command = [linker, '-arch', 'm68k', '-r', '-o', output,
+               options.fetch(:asm_object), options.fetch(:init_object)]
     puts "Running: #{Shellwords.join(command)}"
     stdout, stderr, status = Open3.capture3(*command)
     $stdout.write(stdout) unless stdout.empty?
     $stderr.write(stderr) unless stderr.empty?
     if !status.success?
       detail = [stdout, stderr].reject(&:empty?).join("\n").strip
-      if detail.match?(/Option.*-r.*not yet implemented/i)
-        message = "ld64.lld reports that -r is not implemented and failed the " \
-                  "original startup combine (status #{status.exitstatus}); no " \
-                  'combined object was produced. M68k Mach-O -r support is ' \
-                  "tracked by LLVM issue #111. Diagnostic: #{detail}"
-        raise CheckFailure, message
-      end
       message = "ld64.lld failed the original crt0 relocatable combine " \
                 "(status #{status.exitstatus}); #{detail}; see LLVM issue " \
                 '#111 for M68k Mach-O -r support'
@@ -220,27 +229,55 @@ module NextCSUStartupCheck
       objdump: options.fetch(:objdump), nm: options.fetch(:nm),
       object: output, label: 'ld64.lld -r combine attempt'
     )
-    begin
-      validate_combined_object!(headers, symbols)
-    rescue CheckFailure => error
-      header = parse_header(headers)
-      if header.fetch('filetype') != 'OBJECT'
-        message = "ld64.lld accepted -r but emitted " \
-                  "MH_#{header.fetch('filetype')} at #{output}; the original " \
-                  'recipe requires MH_OBJECT. The invalid attempt is preserved ' \
-                  'for inspection; M68k Mach-O -r support is tracked by LLVM ' \
-                  'issue #111.'
-        raise CheckFailure, message
-      end
-      raise
+    validate_combined_object!(headers, symbols)
+    relocations = run_tool([options.fetch(:objdump), '--macho', '--reloc', output],
+                           'combined crt0 relocation inspection')
+    %w[_main _exit __init_shlibs].each do |name|
+      require_condition(relocations.include?(name),
+                        "combined crt0 object must retain a relocation to #{name}")
+    end
+
+    File.write(stubs_source, <<~ASM)
+      .section __TEXT,__text
+      .globl _main
+      _main:
+        moveq #0, %d0
+        rts
+      .globl _exit
+      _exit:
+        rts
+    ASM
+    run_tool([options.fetch(:mc), '--triple=m68k-unknown-macho',
+              '-mcpu=M68040', '-filetype=obj', stubs_source, '-o', stubs_object],
+             'final-link stub assembly')
+    final_command = [linker, '-arch', 'm68k', '-static', '-e', 'start',
+                     '-o', final_output, output, stubs_object]
+    run_tool(final_command, 'final link of combined crt0 object')
+    final_headers = run_tool([options.fetch(:objdump), '--macho',
+                              '--private-headers', final_output],
+                             'combined crt0 final executable header inspection')
+    final_header = parse_header(final_headers)
+    require_condition(final_header.fetch('cputype') == 6 &&
+                        final_header.fetch('filetype') == 'EXECUTE',
+                      "combined crt0 final link must be an M68k executable, got #{final_header.inspect}")
+    final_disassembly = run_tool([options.fetch(:objdump), '--macho',
+                                  '--disassemble', '--symbolize-operands',
+                                  final_output],
+                                 'combined crt0 final executable disassembly')
+    %w[start _main _exit __init_shlibs].each do |name|
+      require_condition(final_disassembly.include?(name),
+                        "combined crt0 final executable is missing #{name} from disassembly")
     end
     File.write(options.fetch(:stamp), JSON.pretty_generate({
       'combined_object' => File.realpath(output),
       'combined_sha256' => Digest::SHA256.file(output).hexdigest,
+      'final_executable' => File.realpath(final_output),
+      'final_sha256' => Digest::SHA256.file(final_output).hexdigest,
       'linker' => File.realpath(linker),
-      'arguments' => command
+      'arguments' => command,
+      'final_link_arguments' => final_command
     }) + "\n")
-    puts "validated relocatable startup object: #{output}"
+    puts "validated relocatable startup object and final link: #{output}"
   end
 end
 
@@ -264,7 +301,7 @@ if $PROGRAM_NAME == __FILE__
     common = %i[objdump nm asm_object init_object stamp]
     required = case options[:mode]
               when 'objects' then common + %i[mc receipt]
-              when 'combine' then common + %i[linker attempt_output]
+              when 'combine' then common + %i[mc linker attempt_output]
               else raise NextCSUStartupCheck::CheckFailure,
                          "missing or invalid --mode: #{options[:mode].inspect}"
               end

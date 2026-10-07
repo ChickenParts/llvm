@@ -56,6 +56,10 @@ struct Relocation {
   uint8_t type = llvm::MachO::GENERIC_RELOC_INVALID;
   bool pcrel = false;
   uint8_t length = 0;
+  // Whether the input relocation refers to a symbol-table entry. Local
+  // section relocations instead encode an output section ordinal, while the
+  // local R_ABS form keeps the reserved R_ABS ordinal.
+  bool isExtern = true;
   // The offset from the start of the subsection that this relocation belongs
   // to.
   uint32_t offset = 0;

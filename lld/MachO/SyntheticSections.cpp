@@ -118,7 +118,9 @@ static bool hasNonWeakDefinition() {
 
 void MachHeaderSection::writeTo(uint8_t *buf) const {
   uint32_t flags;
-  if (target->isNeXTStatic()) {
+  if (config->outputType == MH_OBJECT) {
+    flags = 0;
+  } else if (target->isNeXTStatic()) {
     flags = MH_NOUNDEFS;
   } else {
     flags = MH_DYLDLINK;
@@ -1396,13 +1398,18 @@ void SymtabSection::finalizeContents() {
       if (!defined->includeInSymtab)
         continue;
       assert(defined->isExternal());
-      if (defined->privateExtern)
+      if (defined->privateExtern && config->outputType != MH_OBJECT)
         localSymbolsHandler(defined);
       else
         addSymbol(externalSymbols, defined);
     } else if (auto *dysym = dyn_cast<DylibSymbol>(sym)) {
       if (dysym->isReferenced())
         addSymbol(undefinedSymbols, sym);
+    } else if (config->outputType == MH_OBJECT &&
+               (isa<Undefined>(sym) || isa<CommonSymbol>(sym))) {
+      // A relocatable object retains unresolved and tentative symbols for the
+      // subsequent final link instead of resolving or allocating them here.
+      addSymbol(undefinedSymbols, sym);
     }
   }
 
@@ -1454,7 +1461,7 @@ template <class LP> void SymtabSectionImpl<LP>::writeTo(uint8_t *buf) const {
       if (defined->privateExtern) {
         // Private external -- dylib scoped symbol.
         // Promote to non-external at link time.
-        scope = N_PEXT;
+        scope = N_PEXT | (config->outputType == MH_OBJECT ? N_EXT : 0);
       } else if (defined->isExternal()) {
         // Normal global symbol.
         scope = N_EXT;
@@ -1494,6 +1501,18 @@ template <class LP> void SymtabSectionImpl<LP>::writeTo(uint8_t *buf) const {
       n_desc |= dysym->isWeakDef() ? N_WEAK_DEF : 0;
       n_desc |= dysym->isWeakRef() ? N_WEAK_REF : 0;
       nList->n_desc = n_desc;
+    } else if (auto *common = dyn_cast<CommonSymbol>(entry.sym)) {
+      nList->n_type = N_EXT | (common->privateExtern ? N_PEXT : 0) | N_UNDF;
+      nList->n_sect = NO_SECT;
+      uint16_t n_desc = 0;
+      SET_COMM_ALIGN(n_desc, Log2_32(common->align));
+      nList->n_desc = n_desc;
+      nList->n_value = common->size;
+    } else if (auto *undefined = dyn_cast<Undefined>(entry.sym)) {
+      nList->n_type = N_EXT | N_UNDF;
+      nList->n_sect = NO_SECT;
+      nList->n_desc = undefined->isWeakRef() ? N_WEAK_REF : 0;
+      nList->n_value = 0;
     }
     ++nList;
   }

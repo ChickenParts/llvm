@@ -637,6 +637,7 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
     r.type = relInfo.r_type;
     r.pcrel = relInfo.r_pcrel;
     r.length = relInfo.r_length;
+    r.isExtern = relInfo.r_extern;
     r.offset = relInfo.r_address;
     if (relInfo.r_extern) {
       r.referent = symbols[relInfo.r_symbolnum];

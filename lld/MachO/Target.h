@@ -74,6 +74,11 @@ public:
     std::memcpy(&rel, buf, sizeof(rel));
     return rel;
   }
+  virtual void
+  writeRelocationInfo(uint8_t *buf,
+                      const llvm::MachO::relocation_info &rel) const {
+    std::memcpy(buf, &rel, sizeof(rel));
+  }
   virtual void relocateOne(uint8_t *loc, const Relocation &, uint64_t va,
                            uint64_t relocVA) const = 0;
 

@@ -246,6 +246,10 @@ bool TextOutputSection::isTargetStubsAndInRange(
 }
 
 void TextOutputSection::finalize() {
+  if (config->outputType == MH_OBJECT) {
+    ConcatOutputSection::finalizeContents();
+    return;
+  }
   if (!needsThunks()) {
     for (ConcatInputSection *isec : inputs)
       finalizeOne(isec);
