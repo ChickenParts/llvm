@@ -168,10 +168,14 @@ including 14,772 bytes of `__LINKEDIT` metadata. Its PROM-loadable footprint is
 31 bytes of BSS and one alignment byte beyond its 28,912 file-backed bytes.
 The historical 65,536-byte allocation guard rejects it, so PROM packaging is
 not run and O1 ROM execution remains unaccepted. The separate 128 KB physical
-PROM image limit remains unchanged. The O1 guest check also failed before the
-second-stage request: the ROM reported a BOOTP timeout and then a bus error.
-That runtime result is tracked separately and is not accepted as a successful
-O1 boot.
+PROM image limit remains unchanged. The separate O1 standalone boot failure
+was fixed by compiler commit `9a56f351eb9d` (#112): MOVEA.W incorrectly
+sign-extended a large structure offset and corrupted the Ethernet buffer pointer.
+A fresh normal-Clang-driver O1 build passes 91 helper tests (476 assertions) and
+hands off to the unchanged Mach2.2 mk108.28 kernel. Frozen evidence is in
+`guest-runs/next112-o1-fixed-20261007` under `/mnt/build/llvm/nextstep-bringup`.
+This accepts standalone kernel handoff; it does not accept ROM execution,
+full-file EOF transfer, or userspace boot.
 
 `ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
 `mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original
