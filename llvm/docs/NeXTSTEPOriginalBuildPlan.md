@@ -38,6 +38,11 @@ The corrected gate measures PROM-loadable segment allocation, including BSS;
 known nonloaded LINKEDIT metadata is reported separately. It retains the
 65,536-byte budget and the separate 128 KB physical PROM-image bound. O0
 allocates 150,176 bytes; O1 allocates 128,688 bytes. Both remain too large.
+The checked-in [RELEASE040 ROM size audit](NeXTSTEPROMSizeAudit.md) records the
+historical `-O` recipe, exact O1 section accounting, largest original object
+contributors and a bounded codegen investigation plan. It does not attribute
+the full historical gap to an unverified compiler defect or accept a monitor
+image.
 The correction and synthetic package probe pass 91 helper tests with 476
 assertions. No actual monitor package or ROM boot is accepted.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
