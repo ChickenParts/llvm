@@ -151,15 +151,16 @@ and `ranlib -s` finishes it. `IND_LIST` is derived by partially linking
 temporary archive, and `next/csu/crt0.o`. Installation renames `libc.a` to
 `libc_static.a`; `next/csu` installs the startup object separately.
 
-The maintained overlay covers 177 C files across eight separate component
-recipes: `libc/ansi` (42), `libc/gen` (71), `libc/inet` (6), `libc/stdio` (38),
-`libc/next/gen` (14), `libc/next/stdio` (1), `libc/next/ansi` (1), and
-`libc/next/sys` (4). The separate `libc/next/sys` STD and PROF archives contain
-all 127 original assembly files. Six of these eight groups have their full
-source recipe; `next/gen` still lacks 21 assembly files and `next/ansi` lacks
-nine. No maintained target yet covers the other 14 static archive groups:
-`des`, `net`, `ns`, `next/compat-4.1`, `next/net`, `compat-4.1`, `compat-sys5`,
-`gnu`, `rpc`, `yp`, `netinfo`, `mach`, `threads`, and `internat`.
+The maintained overlay covers 181 C files across ten separate component
+recipes: `libc/ansi` (42), `libc/des` (2), `libc/gen` (71), `libc/inet` (6),
+`libc/ns` (2), `libc/stdio` (38), `libc/next/gen` (14),
+`libc/next/stdio` (1), `libc/next/ansi` (1), and `libc/next/sys` (4). The
+separate `libc/next/sys` STD and PROF archives contain all 127 original
+assembly files. Eight of these ten groups have their complete C source recipe;
+`next/gen` still lacks 21 assembly files and `next/ansi` lacks nine. No
+maintained target yet covers the other 12 static archive groups: `net`,
+`next/compat-4.1`, `next/net`, `compat-4.1`, `compat-sys5`, `gnu`, `rpc`, `yp`,
+`netinfo`, `mach`, `threads`, and `internat`.
 Several have generated-source steps: `mach` uses the archived `make interface`
 rules, `netinfo` runs `rpcgen`, and `threads` passes generated assembly through
 its `inline` tool. Building and guest-testing component archives with the SDK
@@ -170,6 +171,17 @@ SDK-linked fixtures pass all 18 parsing, formatting, invalid-input and
 classful host/network-part checks with exit status zero. Independent recipe,
 archive-order, format and six-member link-map checks also pass. Evidence:
 guest-runs/next82-inet-20261007 under /mnt/build/llvm/nextstep-bringup.
+
+The original DES (`des_crypt.c`, `des_soft.c`) and Xerox NS
+(`ns_addr.c`, `ns_ntoa.c`) components now have separate O0 and O1 archive and
+SDK-linked fixture targets. Archive checks pin each original Makefile's exact
+two-member order; the DES table include remains part of `des_soft.c`, and NS
+uses the matching original `NeXTMach/mk-108.1/netns/ns.h`. The fixtures cover
+DES key parity, ECB/CBC standard vectors, software fallback and bad lengths,
+plus NS decimal/dotted/colon parsing, socket conversion, byte layout, and
+formatting. Fresh guest execution is pending, so these are compile/link
+candidates rather than runtime acceptance. These component archives do not
+establish the combined `libc_static.a`.
 
 The archived `sgcmds-18/bin/sh/Makefile` lists 31 C files in this order:
 `setbrk.c blok.c stak.c cmd.c fault.c main.c word.c string.c name.c args.c
