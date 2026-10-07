@@ -484,6 +484,10 @@ foreach SZ = [8, 16, 32] in {
                                MxEncAddrMode_abs<"dst", true>>;
 }
 
+// ORI.W to a predecrement destination is used by the NeXT ROM startup code.
+def OR16ei : MxBiArOp_MI<"or", MxType16, MxType16.EOp, 0x0,
+                         MxEncAddrMode_e<"dst">>;
+
 class MxLogicalToSR<string MN, bits<4> CMD>
     : MxInst<(outs MxSR:$dst), (ins Mxi16imm:$imm, MxSR:$src),
              MN#".w\t$imm, $dst", []> {
