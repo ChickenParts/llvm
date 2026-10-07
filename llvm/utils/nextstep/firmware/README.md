@@ -149,3 +149,6 @@ full maintained LLVM overlay Git revision inside `SGS_VERS`; dirty worktrees
 are marked `(dirty)`. CMake rejects a missing or malformed revision and tracks
 the checked-out `HEAD` and active ref so Ninja refreshes the identity after a
 new commit.
+The dirty marker is sampled at configuration time. Changes to the maintained
+adapters also trigger configuration; edits outside those dependencies require
+reconfiguration to refresh the marker.
