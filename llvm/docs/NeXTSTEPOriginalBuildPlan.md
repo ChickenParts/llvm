@@ -19,11 +19,22 @@ original ROM libc assembly is integrated, retaining all 245 source instructions
 and 11 global definitions. MemoryTest now assembles after the recent M68k MC
 work. The four-unit pinned assembly adapter and Ninja staging are integrated. With
 hardware FPU features enabled for assembly (C retains its soft-float ABI),
-MemoryTest, POTUtils and fpu_utils now assemble with the shared compiler at
-f751c076ffc2. Only locore still reports eight native diagnostics: one immediate
-OR predecrement form, five MOVES forms and two bitfield forms. The integrated
-integer and FADD/FSUB source-format batches pass all 431 M68k MC, Mach-O MC and
-M68k CodeGen regression tests. MOVES and bitfields remain open.
+MemoryTest, POTUtils, fpu_utils and locore now assemble with the shared compiler
+at 1d5e90a8ed2e. All 34 RELEASE040 source objects compile at O0 and O1. The
+integrated integer, FADD/FSUB, OR, MOVES and bitfield batches pass all 437 M68k
+MC, Mach-O MC and M68k CodeGen regression tests. No assembly substitutions
+are used for these instruction forms.
+
+The actual monitor link now reports six missing symbols: compiler-generated
+`__modsi3` and `__umodsi3`, `memcpy`, and the original SystemTimer, SCC and
+SoundOut interrupt handlers. The first three need explicit runtime inputs in
+the monitor link, as already provided for standalone boot. The handlers are
+inline assembly in the original unreferenced static `intrSetUp` function;
+Clang omits that function, so its global assembly labels are absent from the
+object. Faithful output-only retention of the original handlers is required.
+No monitor has passed the historical 65,536-byte raw Mach-O size gate yet;
+the limit remains unchanged. An isolated O1 profile builds both standalone
+images, but monitor size and execution remain unaccepted.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
 a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
 and boot/device execution remain required before #82 can close. Evidence:
@@ -41,8 +52,9 @@ transfer acceptance.
 The second-stage standalone client sends an all-zero BOOTP vendor field, unlike
 the ROM's NeXT/version-1/opcode-0 request. The initial test peer rejects it;
 the maintained two-stage peer now accepts the standalone protocol after the
-ROM has acknowledged the first image's loadable bytes. Its nine protocol
-fixtures pass 1,425 assertions. Appending a disk path to the ROM command did
+ROM has acknowledged the first image's loadable bytes. It also handles the standalone client's empty
+filename, server-selected kernel confirmation and retransmissions. Its twelve
+protocol fixtures pass 1,483 assertions. Appending a disk path to the ROM command did
 not pass that path to the loaded standalone stage.
 
 A read-only extraction from the pinned next-old.img independently confirms that
@@ -65,6 +77,14 @@ contains initialization mutations. No debugger intervention was used. This is
 not acceptance of the installed NeXTSTEP 3.1 kernel, disk-root startup or
 userspace. Evidence: nextstep-bringup/next82-kernel-contract-20261007 and
 guest-runs/next82-two-stage-20261007 under /mnt/build/llvm/nextstep-bringup.
+A second fresh guest using the maintained peer and source-built boot at compiler
+revision 0f5b3f0dcdbf reaches the same kernel banner, device initialization and
+network-root prompt. Its capture contains 2,897 frames and records first-stage
+ACK 178 and kernel ACK 1,249. This confirms the maintained peer's live handoff;
+no fresh memory comparison or full-file EOF is claimed for this run. Evidence:
+guest-runs/next82-peer-fixed-20261007, including the immutable boot image,
+packet capture, screenshot and handoff receipt.
+
 
 Original libc/gen passes its 16-check guest fixture at O0 and O1 through the
 maintained component target. The AWK overlay now runs the archived native host
@@ -166,7 +186,7 @@ The startup text section retains the original 2-byte alignment, and the data
 section retains its natural 4-byte alignment for the 32-bit globals. The
 output-only adapter keeps `.even` at 2-byte alignment in text and emits
 `.balign 4` for data; this adds no payload bytes at the original data address.
-The shared compiler at f751c076ffc2 now assembles and disassembles the original
+The shared compiler at 1d5e90a8ed2e now assembles and disassembles the original
 `asl.l #2, %d0`. The object target passes with the shared compiler's default
 tools: 116-byte startup text, 12-byte data, FVMLIB boundaries and symbol
 contracts are checked. The six adapter/gate tests pass ten assertions. No
