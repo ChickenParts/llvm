@@ -644,11 +644,13 @@ add_custom_command(
           -mcpu=M68040 -ffreestanding -nostdlib "-fuse-ld=${NEXT_LINKER}"
           -Wl,-preload -Wl,-segalign,0x10
   "-Wl,-segaddr,__TEXT,0x${NEXT_RELEASE_RELOC}"
-          ${rom_objects} -o "${rom_mon}"
+          ${rom_objects} "${stand_memcpy_object}"
+          "${NEXT_COMPILER_RT_BUILTINS}" -o "${rom_mon}"
   COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" check-rom-size
           --input "${rom_mon}" --maximum 65536
   DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
-          ${rom_objects} "${rom_assym}"
+          ${rom_objects} "${rom_assym}" "${stand_memcpy_object}"
+          "${NEXT_COMPILER_RT_BUILTINS}"
   VERBATIM
   COMMENT "Linking RELEASE040 monitor (raw Mach-O size only; PROM packaging is separate)")
 add_custom_target(release040 DEPENDS "${rom_mon}")

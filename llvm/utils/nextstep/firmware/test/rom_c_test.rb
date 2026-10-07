@@ -1,4 +1,5 @@
 require 'minitest/autorun'
+require 'open3'
 require 'tmpdir'
 require_relative '../lib/prepare-rom-c'
 
@@ -51,6 +52,71 @@ class ROMCAdapterTest < Minitest::Test
       assert_equal 2, disassembly.scan(/move\.w\s+%sr,\s*%d[0-7]/).size, disassembly
       assert_match(/move\.w\s+#(?:9984|0x2700),\s*%sr/, disassembly)
       assert_match(/move\.w\s+%d[0-7],\s*%sr/, disassembly)
+    end
+  end
+
+  def test_original_pot_interrupt_setup_emits_handlers_and_callees_at_o1
+    mach_root = ENV.fetch('NEXT_MACH_ROOT', '/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1')
+    clang = ENV.fetch('NEXT_CLANG', '/mnt/build/llvm/metachicken-llvm/bin/clang')
+    sysroot = ENV.fetch('NEXT_SYSROOT', '/mnt/build/llvm/nextstep-bringup/sdk-nextstep31')
+    llvm_nm = File.join(ENV.fetch('NEXT_TOOLCHAIN_ROOT', '/mnt/build/llvm/metachicken-llvm'), 'bin/llvm-nm')
+    llvm_objdump = File.join(ENV.fetch('NEXT_TOOLCHAIN_ROOT', '/mnt/build/llvm/metachicken-llvm'), 'bin/llvm-objdump')
+
+    Dir.mktmpdir do |directory|
+      adapted_source = File.join(directory, 'POT.c')
+      object = File.join(directory, 'POT.o')
+      NextROMC.prepare(rom_root: ROOT, source: File.join(ROOT, 'pot/POT.c'),
+                       output: adapted_source, provenance: adapted_source + '.json')
+
+      compile_output, compile_status = Open3.capture2e(
+        clang, '--target=m68k-next-nextstep', "--sysroot=#{sysroot}", '-mcpu=M68040',
+        '-std=gnu89', '-O1', '-ffreestanding',
+        '-fcommon', '-fwritable-strings', '-fno-builtin', '-fno-stack-protector',
+        '-fno-pic', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
+        '-msoft-float', '-Wno-extra-tokens', '-DGENERIC', '-DMC68040', '-DMAJOR=2',
+        '-DMINOR=0', '-DSEQ=57', '-DMEGABIT', '-DNETBOOT', '-DSCSIBOOT', '-DODBOOT',
+        '-DFDBOOT', '-DSUN_NFS', '-DMONITOR', "-I#{ROOT}", "-I#{mach_root}",
+        '-c', adapted_source, '-o', object
+      )
+      assert compile_status.success?, compile_output
+
+      symbols, nm_status = Open3.capture2e(llvm_nm, object)
+      assert nm_status.success?, symbols
+      disassembly, disassembly_status = Open3.capture2e(
+        llvm_objdump, '-d', '--triple=m68k-next-nextstep', '--mcpu=M68040', object
+      )
+      assert disassembly_status.success?, disassembly
+
+      {
+        '_SCSIIntrHandler' => '_SCSIIntr',
+        '_SCCIntrHandler' => '_SCCIntr',
+        '_SystemTimerIntrHandler' => '_SystemTimerIntr',
+        '_SoundOutIntrHandler' => '_SoundOutIntr',
+        '_SoundOutOverRunIntrHandler' => '_SoundOutOverRunIntr'
+      }.each do |symbol, callee|
+        assert_match(/\bT #{Regexp.escape(symbol)}\b/, symbols)
+        assert_match(/[tT] #{Regexp.escape(callee)}\b/, symbols,
+                     "missing retained original handler body #{callee}")
+      end
+
+      {
+        '_SCCIntrHandler' => '_SCCIntr',
+        '_SystemTimerIntrHandler' => '_SystemTimerIntr',
+        '_SoundOutIntrHandler' => '_SoundOutIntr'
+      }.each do |symbol, callee|
+        entry = disassembly.match(
+          /^[0-9a-f]+ <#{Regexp.escape(symbol)}>:\n(?<body>.*?)(?=^[0-9a-f]+ <|\z)/m
+        )
+        assert entry, "missing disassembly entry for #{symbol}"
+        instructions = entry[:body].lines.filter_map do |line|
+          line.split("\t", 2).last&.strip if line.match?(/^\s*[0-9a-f]+:/)
+        end
+        assert_match(/\Amovem\.l\s+%d1-%d7\/%a0-%a6,\s*-\(%sp\)\z/, instructions.fetch(0))
+        assert_match(/\Ajsr\s+/, instructions.fetch(1))
+        assert_match(/\Amovem\.l\s+\(%sp\)\+,\s*%d1-%d7\/%a0-%a6\z/, instructions.fetch(2))
+        assert_equal 'rte', instructions.fetch(3)
+        refute_match(/\A(?:link|move\.l)\s+/, instructions.fetch(0))
+      end
     end
   end
 
