@@ -65,3 +65,324 @@ Mach2.2 mk108.28 kernel, device initialization, and `root on en0`. This accepts
 kernel handoff, not full-file EOF transfer or userspace boot. Frozen evidence:
 `guest-runs/next112-o1-fixed-20261007` under `/mnt/build/llvm/nextstep-bringup`.
 The original failure capture remains in `guest-runs/next82-o1-handoff-20261007`.
+
+The second-stage standalone client
+ sends an all-zero BOOTP vendor field, unlike
+the ROM's NeXT/version-1/opcode-0 request. The initial test peer rejects it;
+the maintained two-stage peer now accepts the standalone protocol after the
+ROM has acknowledged the first image's loadable bytes. It also handles the standalone client's empty
+filename, server-selected kernel confirmation and retransmissions. Its twelve
+protocol fixtures pass 1,483 assertions. Appending a disk path to the ROM command did
+not pass that path to the loaded standalone stage.
+
+A read-only extraction from the pinned next-old.img independently confirms that
+its /mach_kernel is MH_EXECUTE (SHA-256
+5e226380df0ba887f2308c3103f24199489c46d5110d568f933eddac28fc58a4),
+which the mk-108.1 standalone loader does not accept. The same disk contains
+/sdmach, an unmodified MH_PRELOAD NeXT Mach 2.2 mk-108.28 kernel (SHA-256
+77f92252faf0409bc42999ddb58af6b04512348d5949b51c960672cbb2eb274d).
+Its first two segments provide 638,544 contiguous loadable bytes at 0x04000000,
+matching that loader's format contract. This provides a genuine kernel-handoff
+candidate without changing binary headers. A fresh pinned disposable guest
+executed the source-built standalone boot, loaded that unchanged kernel and
+reached its Mach 2.2 banner, device initialization and network-root configuration
+prompt. The packet capture records kernel ACK 1,249 (639,488 file bytes), which
+covers the loadable file end at 639,136; the next server block is unacknowledged.
+The original client copies full 512-byte blocks, so this is loadable-segment
+handoff acceptance rather than full-file EOF acceptance. After kernel startup,
+TEXT matches the image exactly outside its 4,096-byte interrupt stack; DATA
+contains initialization mutations. No debugger intervention was used. This is
+not acceptance of the installed NeXTSTEP 3.1 kernel, disk-root startup or
+userspace. Evidence: nextstep-bringup/next82-kernel-contract-20261007 and
+guest-runs/next82-two-stage-20261007 under /mnt/build/llvm/nextstep-bringup.
+A second fresh guest using the maintained peer and source-built boot at compiler
+revision 0f5b3f0dcdbf reaches the same kernel banner, device initialization and
+network-root prompt. Its capture contains 2,897 frames and records first-stage
+ACK 178 and kernel ACK 1,249. This confirms the maintained peer's live handoff;
+no fresh memory comparison or full-file EOF is claimed for this run. Evidence:
+guest-runs/next82-peer-fixed-20261007, including the immutable boot image,
+packet capture, screenshot and handoff receipt.
+
+
+Original libc/gen passes its 16-check guest fixture at O0 and O1 through the
+maintained component target. The AWK overlay now runs the archived native host
+generators and preserves its exact eight CFILES plus three generated units;
+all eleven units now compile and link at O0 and O1 with debug information
+and no legacy diagnostic demotions. Guarded declarations and modern Flex
+input/start-state adapters preserve the original input manifest and stdin
+ownership. The maintained guest fixture passes all ten checks at O0 and O1.
+The former O1 anchored-regex fault is resolved by #108, which preserves byte
+extension instead of incorrectly folding it into a long memory copy.
+Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB fix,
+indexed-operand fixes (#103/#104), and the M68k address-register zero-extension
+fix (#106) are integrated and available in the shared compiler; the combined
+shared regression batch, including #105, #107 and #108, passes 425/425 checks.
+Impossible native-NOP padding now produces a diagnostic instead of hanging.
+Intentional register-allocation cutoffs preserve pending debug locations without
+weakening the complete-pipeline assertion. Broader debug validation passes 195
+checks with four unsupported cases after rebuilding the shared llvm-dwarfdump;
+44 alignment/NOP checks on other supported targets also pass. The final shared
+compiler rebuild retains all ten O1 AWK guest checks with status zero.
+
+The maintained syscall targets now archive all 127 original assembly units in
+both STD and PROF profiles. The STD guest fixture passes eleven checks at O1,
+including file roundtrip and errno handling, with link-map attribution to the
+original archive. PROF archive generation does not establish profiling-runtime
+acceptance. All twelve original utilities pass the maintained guest bundle at O1
+with explicit legacy diagnostic demotions; strict failures remain recorded.
+These executables retain the original SDK runtime. Full static libc remains
+open; the original AWK O1 fixture is now accepted. The maintained libdb smoke fixture passes at O0
+and O1 against the exact original eleven-member archive; this is bounded API and
+reopen/split-workload acceptance, not complete libdb validation. The clean O1
+image passes with its original signed-hash implementation, so no hash workaround
+is included. Source review separately identified signed-overflow and depth-zero
+shift concerns in the historical hash routine; track those as source-level
+compatibility questions if broader workloads expose them.
+
+## Original static libc and Bourne shell contract inventory
+
+The archived `libc-34.1/Makefile` visits `usr.include`, `libc`, then `libcs`.
+Inside `libc`, `MACHINE=next` and the historical static-library subdirectory
+order is `ansi des gen inet net ns stdio next/gen next/compat-4.1 next/net
+next/stdio next/sys next/ansi compat-4.1 compat-sys5 gnu rpc yp netinfo mach
+threads internat` (22 groups). The root Makefile builds STD and PROF. For each
+profile, it builds each subdirectory archive and extracts its members into the
+profile object directory (`ARFLAGS=x`). Only STD becomes `libc.a`: the historical
+`lorder | tsort` rule creates the temporary archive, `IND_LIST` drives `indr`,
+and `ranlib -s` finishes it. `IND_LIST` is derived by partially linking
+`ANSI_TEST.c`, the
+temporary archive, and `next/csu/crt0.o`. Installation renames `libc.a` to
+`libc_static.a`; `next/csu` installs the startup object separately.
+
+The maintained overlay covers 177 C files across eight separate component
+recipes: `libc/ansi` (42), `libc/gen` (71), `libc/inet` (6), `libc/stdio` (38),
+`libc/next/gen` (14), `libc/next/stdio` (1), `libc/next/ansi` (1), and
+`libc/next/sys` (4). The separate `libc/next/sys` STD and PROF archives contain
+all 127 original assembly files. Six of these eight groups have their full
+source recipe; `next/gen` still lacks 21 assembly files and `next/ansi` lacks
+nine. No maintained target yet covers the other 14 static archive groups:
+`des`, `net`, `ns`, `next/compat-4.1`, `next/net`, `compat-4.1`, `compat-sys5`,
+`gnu`, `rpc`, `yp`, `netinfo`, `mach`, `threads`, and `internat`.
+Several have generated-source steps: `mach` uses the archived `make interface`
+rules, `netinfo` runs `rpcgen`, and `threads` passes generated assembly through
+its `inline` tool. Building and guest-testing component archives with the SDK
+import library does not establish the combined original `libc_static.a`.
+
+The six original inet routines now have O0 and O1 guest acceptance. Both
+SDK-linked fixtures pass all 18 parsing, formatting, invalid-input and
+classful host/network-part checks with exit status zero. Independent recipe,
+archive-order, format and six-member link-map checks also pass. Evidence:
+guest-runs/next82-inet-20261007 under /mnt/build/llvm/nextstep-bringup.
+
+The archived `sgcmds-18/bin/sh/Makefile` lists 31 C files in this order:
+`setbrk.c blok.c stak.c cmd.c fault.c main.c word.c string.c name.c args.c
+xec.c service.c error.c io.c print.c macro.c expand.c ctype.c msg.c test.c
+defs.c hash.c hashserv.c pwd.c func.c jobs.c homedir.c echo.c ulimit.c malloc.c
+calloc.c`. It defines `NeXT_MOD`, `__STRICT_BSD__`, `NICE`, `NICEVAL=4`, `JOBS`,
+`BERKELEY`, `BRL`, `TILDE_SUB`, and `MACH`; uses `-O -g -fwritable-strings`;
+and links `-lcrt0.o`, the shell objects and `vers.o`, then only `-lc_static`.
+Its Makefile explicitly forbids linking the shared `libsys` because its memory
+allocation behavior is incompatible with the shell. The current SDK has
+`/usr/lib/crt0.o` and `libsys_s.a` but no `libc_static.a`; neither substitutes
+for the original static outputs.
+
+The matching original startup target preprocesses `libc/next/csu/crt0.s` with
+`-DCRT0 -DASSEMBLER`, assembles it, then relocatably combines it with
+`init_shlibs.o`. The startup initializes `environ`, `NXArgc`, and `NXArgv`, calls
+`__init_shlibs`, conditionally calls the Mach and cthread initialization hooks
+and `__objcInit`, clears errno, calls `main`, and exits with its result.
+`init_shlibs.c` walks the `__fvmlib_init0` to `__fvmlib_init1` table; `crt0.s`
+provides those boundaries as special sections. `make_initsyms.c` is present in
+the archived file inventory but is not in the current `next/csu/Makefile`
+`OBJS` or `crt0.o` recipe. The maintained
+`next/csu` startup-object target supplies section and symbol checks. It is a
+prerequisite checkpoint only: do not call the Bourne shell native-static until
+the full ordered archive and the shell itself link against those original
+outputs with no SDK shared-library import.
+
+The maintained overlay now has separate `nextstep-original-libc-csu-objects`
+and `nextstep-original-libc-csu` Ninja targets. The first pins the original
+Makefile and inputs, preprocesses `crt0.s` with the historical defines,
+assembles the output-only Motorola translation, compiles `init_shlibs.c` with
+the overlay's M68040 common soft-float policy, and checks the M68k object type,
+section sizes, startup globals, and FVMLIB boundaries. Its adapter tests pass.
+The startup text section retains the original 2-byte alignment, and the data
+section retains its natural 4-byte alignment for the 32-bit globals. The
+output-only adapter keeps `.even` at 2-byte alignment in text and emits
+`.balign 4` for data; this adds no payload bytes at the original data address.
+The shared compiler at 1d5e90a8ed2e now assembles and disassembles the original
+`asl.l #2, %d0`. The object target passes with the shared compiler's default
+tools: 116-byte startup text, 12-byte data, FVMLIB boundaries and symbol
+contracts are checked. The six adapter/gate tests pass ten assertions. No
+instruction substitution is used.
+
+The combine gate now passes with the shared linker at a7ee60c0b9f5. It emits
+a genuine MH_OBJECT from the two original startup inputs, preserving COMMONs,
+undefined references, local/external relocations, sections and FVMLIB
+boundaries. The gate subsequently links that combined object into a static
+executable with only generated main/exit fixture stubs. Five independent
+linker regressions cover repeated partial linking, section remapping, COMMON
+and private-extern resolution, undefined references and unsupported inputs.
+[#111](https://github.com/ChickenParts/llvm/issues/111) is closed. This accepts
+bounded regular-section M68k NeXT partial linking; historical scattered inputs
+and other architectures remain unsupported. Full static libc and shell
+acceptance remain under #82.
+
+The wider candidate Mach-O suite passed 400 tests with three unsupported cases
+and two baseline failures. Refreshing the shared opt/as/dis/readobj targets
+resolved the ThinLTO suffix failure. The remaining m68k-static test has stale
+branch-width and supported-output diagnostic expectations; its test correction
+is being validated separately. Root original-CSU combine/final-link checks
+pass with the maintained shared linker. Evidence:
+next82-kernel-contract-20261007/shared-relocatable-csu-validation.log.
+
+## Standalone instruction completion (#100)
+
+Implement the original startup/libc instruction forms in three independent
+groups: privileged VBR/USP transfers and PEA; quick arithmetic, CMPM, CMPA,
+EXTB and TST; and DBcc plus PC-indexed JMP. Keep USP distinct from SP and
+preserve the original source inventory, including postincrement TST and
+address-register MOVEC. Each group needs independent encoding expectations,
+decoder checks and applicable operand/CPU restrictions.
+
+Validate the combined changes in the existing private compiler build first.
+Run M68k MC regression coverage, then assemble complete original sacrt0.s,
+misc.s and next/libc.s through the maintained firmware Ninja project. Attempt
+libsa, boot and diagnostics without instruction substitutions. Record any
+new link or runtime blockers separately; successful assembly is not boot
+acceptance. Review and push tested commits, integrate by rebase, then update
+the shared compiler incrementally and repeat the standalone checks.
+
+The completed instruction slice passes 184 M68k MC RUN checks, 210 M68k
+code-generation RUN checks, and 40 firmware helper tests. All three original
+standalone assembly units compile at M68040, and libsa contains its complete
+19-member source manifest. All three indexed copy-loop jumps retain their
+original four-byte encoding. Signed displacement checks also exposed and
+repaired BSR relaxation, including CPU limits and unresolved relocations.
+The register-mask parser is also checked with assertions enabled: single
+VBR/USP operands bypass mask shifts, and special or reversed register ranges
+are rejected before calculating mask bits.
+
+Boot and diagnostics link with original memcpy and driver-queried compiler-rt
+builtins, retain fixed-address MH_PRELOAD layout, and have no undefined symbols.
+Direct ROM network loading in the pinned disposable M68040 guest independently
+matches each image's entire 81,920-byte TEXT segment. The original boot image
+prints its startup message and returns to the ROM on a handled second-stage
+read failure. Diagnostics executes its original main and trap #13 return path.
+These are bounded startup/return checks; full kernel handoff and an actual
+source-built ROM monitor remain unaccepted. Evidence: guest-runs/next82-boot-network-20261006
+and guest-runs/next82-diagnostics-network-20261006 under nextstep-bringup.
+
+The external NeXTSrc archive and original SDK remain read-only. Keep their
+historical makefiles; add an external CMake overlay under
+`llvm/utils/nextstep/original`, generating Ninja targets under `/mnt/build/llvm`.
+Do not run the historical makefiles or add sources with unreviewed directory globs.
+
+The coordinator owns original-source acceptance and the shared compiler.
+Current parallel work covers original WindowServer (#98), standalone C adapters,
+and standalone assembly adapters (#82). The coordinator owns shared CMake wiring,
+compiler integration, and guest acceptance.
+
+## First implementation and acceptance
+
+- Configure a cross toolchain with the canonical Clang, LLVM archive tools,
+  `m68k-next-nextstep`, original SDK, and compile-only CMake compiler checks.
+- Preserve the established M68040, GNU89, soft-float and historical common-symbol
+  policy. Use original target definitions where the historical makefiles require
+  them; do not remove unsupported source units to claim success. Record strict
+  results first. An explicit legacy-diagnostic option may demote the archived
+  GNU89 return/pointer constructs to visible warnings; guest execution remains
+  required and incompatible ABI types must still be investigated.
+- Add executable targets for echo, wc, diff/diffh, tbl, dc, and compress. Run
+  independent output/status checks in the existing pinned NeXTSTEP guest.
+- Attempt complete libdb and libm source lists and the original Objective-C runtime.
+  Separate archive or object compilation from linking and execution acceptance.
+  The objc-34 recipe is exactly 15 Objective-C files, `except.c`, and mandatory
+  `objc-msg.s`. Its historical `Makefile.lib` `.s.o` rule runs
+  `$(AS) -o $@ $*.s`; `Makefile.common` invokes `$(CC) -MD -E` on assembly only
+  for dependency generation. Do not add a preprocessing step to the runtime
+  assembly build. Translate only its explicitly recognized NeXT Motorola
+  syntax in an output-only adapter, and keep archive acceptance distinct from
+  guest runtime acceptance.
+  The maintained O0 `nextstep-original-objc-fixture` statically links the
+  resulting archive with the original SDK import archive and compiler-rt. Its
+  link map attributes `_objc_msgSend` and `_objc_msgSendSuper` to
+  `objc-msg.s.obj`, and the selected `Object` methods to `Object.m.o`; object
+  checks cover fragile-runtime metadata and the two-integer M68k stack ABI.
+  Both the original six-check fixture and separate +load-before-main fixture
+  now pass in the pinned NeXTSTEP 3.1 guest with status 0 (#93 closed). This
+  remains bounded runtime acceptance, not complete Objective-C/AppKit coverage.
+- Build the libc ANSI source group as an independent component before expanding
+  other historical libc subdirectories. The original `libc-34.1/libc/ansi`
+  archive keeps its exact 42 Makefile C units; a fingerprinted output-only
+  adapter handles two obsolete private-header includes without changing the
+  archived source, SDK, or Makefiles. The pinned guest fixture links the SDK
+  `libsys_s.a` import archive and canonical compiler-rt, verifies five original
+  public functions through the link map, and passes 32 checks at both O0 and O1
+  with status 0. This accepts the bounded ANSI component only; continue treating
+  the rest of libc as separate component targets and record their own blockers.
+- Build the original `libc-34.1/libc/stdio` archive from all 38 `CFILES` in its
+  Makefile. Strict diagnostics first exposed a `void`/`volatile void` declaration
+  conflict for `exit` and unsupported cast-lvalue pointer updates in `fread` and
+  `fwrite`; fingerprinted output-only adapters align the exit declaration and
+  express those byte advances as ordinary pointer assignments. Strict mode also
+  rejects `findiop.c`'s implicit-int `f_prealloc` empty return; the selected
+  legacy-diagnostics build leaves its return warning visible. The Clang warning
+  for the header's qualified-void `exit` return remains visible as well.
+  Link a fixture with the SDK import archive and toolchain-queried compiler-rt,
+  verify seven original function definitions and ten original archive members,
+  and tie each symbol's link-map index to its unique defining archive member.
+  In particular, `fclose` must resolve to original `flsbuf.c.obj`; an SDK-only
+  definition is insufficient. The O0 guest run passes all nine checks with
+  status 0 and writes 1,025 bytes; its no-argument control fails with status 2.
+  The previous O1 stall was resolved after #92; a fresh O1 fixture passes all
+  nine checks with status 0. Both optimization levels pass compile/link and
+  bounded guest execution checks. The fixture round-trips
+  `BUFSIZ + 1` binary bytes through the original buffered stream functions.
+  This accepts only the bounded stdio component; other libc components keep
+  their own build and guest acceptance gates.
+- Build `libc-34.1/libc/gen` from all 71 CFILES in its archived Makefile.
+  `prepare-libc-gen.rb` fingerprints the exact Makefile/CMake recipe, every
+  source unit, selected public and SDK headers, and every staged output. It
+  stages all translation units, applies only guarded source/header repairs,
+  and maps 21 obsolete private include names to byte-identical SDK headers.
+  The repairs align the `abort` declaration, internal helper and public
+  function types, the `getpwent` token-paste macro, `qsort`'s definition with
+  its archived header, `initstate`'s old-state return, syslog string
+  qualifiers, and the `cthreads` entry-point type; one old M68k inline
+  assembly spelling is translated to equivalent GNU syntax. Strict O0 and O1
+  builds compile all 71 units, and the post-build archive gate verifies every
+  member against the Makefile list. Historical warnings remain visible and
+  no legacy-diagnostic demotions are enabled. The maintained smoke target links
+  against this archive and proves five selected definitions in its link map.
+  O0 and O1 guest fixtures passed all 16 checks, including undersized random-state
+  rejection without changing the active buffer. Full libc acceptance remains open.
+- Record source, SDK, toolchain, executable and build-layer hashes. Verify archived
+  source and SDK hashes remain unchanged. Add maintained format gates for
+  executables. Keep existing Ruby/Ninja helpers operational.
+- File deduplicated issues for concrete compiler/linker failures. Commit and push
+  every completed change. Integrate by rebase only after review and appropriate
+  validation; update the shared compiler only for tested compiler changes.
+
+This milestone does not promise a complete replacement libc, shared-library
+creation, native FPU, AppKit, or kernel boot. Larger attempts should identify the
+next concrete compiler/platform work rather than wait for every small utility.
+
+## Full-OS direction and current implementation slice
+
+The eventual goal is a complete source-built OS (#97). Inventory release
+compatibility and missing components before claiming complete source coverage.
+WindowServer/Display PostScript is a separate workstream (#98), with AppKit,
+Mach/kernel/drivers, desktop/session, and image assembly following their own
+component acceptance. Original SDK/runtime interoperability remains supported.
+
+The next approved slice uses external CMake/Ninja projects and original read-only
+sources. WindowServer first preserves make-config/package manifests and attempts
+all selected source groups at O0; native generators and target PS.VM generation
+are separate targets. Its archived profile is MC68020/Mach/68881 and must not be
+silently replaced by a soft-float profile. Standalone fixes address C declarations
+and legacy assembly through guarded output-only adapters, then attempt genuine
+boot/diagnostics links at the original addresses. No boot/GUI acceptance is
+inferred from object or archive generation. Root reviews and pushes each tested
+checkpoint and integrates by rebase. Detailed source-derived failures belong to
+#82/#98; new compiler defects get deduplicated issues.
