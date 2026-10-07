@@ -35,6 +35,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstdint>
+#include <numeric>
 #include <tuple>
 #include <utility>
 
@@ -410,9 +411,12 @@ static void writeControlledNops(raw_ostream &OS, const MCAssembler &Asm,
       Size = std::min(Size, BundleSize - (Offset & (BundleSize - 1)));
     }
     assert(Size && "try to emit zero-sized NOP");
-    if (!Asm.getBackend().writeNopData(OS, Size, STI))
-      reportFatalInternalError("unable to write nop sequence of " +
-                               Twine(Size) + " bytes");
+    if (!Asm.getBackend().writeNopData(OS, Size, STI)) {
+      Asm.reportError(SMLoc(), "cannot emit " + Twine(Size) +
+                                  (Size == 1 ? " byte" : " bytes") +
+                                  " of NOP padding");
+      return;
+    }
     NumBytes -= Size;
     Offset += Size;
   }
@@ -596,7 +600,7 @@ static void writeFragment(raw_ostream &OS, const MCAssembler &Asm,
 
   }
 
-  assert(OS.tell() - Start == FragmentSize &&
+  assert((Asm.getContext().hadError() || OS.tell() - Start == FragmentSize) &&
          "The stream should advance by fragment size");
 }
 
@@ -817,9 +821,19 @@ void MCAssembler::relaxAlign(MCFragment &F) {
   bool AlignFixup = false;
   if (F.hasAlignEmitNops()) {
     AlignFixup = getBackend().relaxAlign(F, Size);
-    if (!AlignFixup)
-      while (Size % getBackend().getMinimumNopSize())
-        Size += F.getAlignment().value();
+    if (!AlignFixup) {
+      uint64_t Alignment = F.getAlignment().value();
+      uint64_t MinNopSize = getBackend().getMinimumNopSize();
+      assert(MinNopSize && "minimum NOP size must be non-zero");
+      // Increase the padding by whole alignment units until it is a legal
+      // NOP sequence. This is possible only when the alignment and minimum
+      // NOP size have a common divisor that also divides the initial size.
+      // Otherwise, keep the requested alignment padding and let the backend
+      // accept or diagnose that byte count when it is emitted.
+      if (Size % std::gcd(Alignment, MinNopSize) == 0)
+        while (Size % MinNopSize)
+          Size += Alignment;
+    }
   }
   if (!AlignFixup && Size > F.getAlignMaxBytesToEmit())
     Size = 0;
