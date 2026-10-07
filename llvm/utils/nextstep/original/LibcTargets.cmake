@@ -65,6 +65,28 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_LIBC_STDIO_ADAPTER_DIR}/inputs.json"
   "${NEXT_LIBC_STDIO_ADAPTER_DIR}/.prepare-libc-stdio-fingerprint")
 
+set(NEXT_LIBC_INET_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/inet")
+set(NEXT_LIBC_INET_CFILES
+  inet_addr.c inet_network.c inet_netof.c inet_ntoa.c inet_lnaof.c inet_makeaddr.c)
+set(NEXT_LIBC_INET_ARCHIVE_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-inet-archive.rb")
+set(NEXT_LIBC_INET_LINK_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-inet-link.rb")
+set(NEXT_LIBC_INET_ARCHIVE_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libc-inet-archive.rb")
+set(NEXT_LIBC_INET_CONFIGURE_INPUTS
+  "${NEXT_LIBC_INET_SOURCE_DIR}/Makefile"
+  "${NEXT_LIBC_INET_ARCHIVE_CHECKER}"
+  "${NEXT_LIBC_INET_LINK_CHECKER}"
+  "${NEXT_LIBC_INET_ARCHIVE_TEST}"
+  "${CMAKE_CURRENT_LIST_DIR}/libc-inet-smoke.c")
+foreach(source IN LISTS NEXT_LIBC_INET_CFILES)
+  list(APPEND NEXT_LIBC_INET_CONFIGURE_INPUTS
+    "${NEXT_LIBC_INET_SOURCE_DIR}/${source}")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_INET_CONFIGURE_INPUTS})
+
 set(NEXT_LIBC_GEN_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/gen")
 set(NEXT_LIBC_GEN_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-gen-compat")
 set(NEXT_LIBC_GEN_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-gen.rb")
@@ -270,6 +292,59 @@ next_libc_component(stdio stdio libc/stdio
   fseek.c ftell.c fwrite.c getchar.c getw.c iob.c printf.c putchar.c putw.c
   rew.c scanf.c setbuf.c setbuffer.c sprintf.c strout.c ungetc.c vfprintf.c
   vprintf.c vsprintf.c fgets.c fputs.c gets.c puts.c)
+
+# libc/inet/Makefile's CFILES order is pinned by the archive checker and test.
+next_libc_component(inet inet libc/inet ${NEXT_LIBC_INET_CFILES})
+add_custom_command(TARGET next_libc_inet POST_BUILD
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_INET_ARCHIVE_CHECKER}"
+    --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+    --archive "$<TARGET_FILE:next_libc_inet>"
+    --makefile "${NEXT_LIBC_INET_SOURCE_DIR}/Makefile"
+  VERBATIM)
+
+add_custom_target(nextstep-test-libc-inet-archive
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_INET_ARCHIVE_TEST}"
+    --checker "${NEXT_LIBC_INET_ARCHIVE_CHECKER}"
+  DEPENDS "${NEXT_LIBC_INET_ARCHIVE_CHECKER}"
+    "${NEXT_LIBC_INET_ARCHIVE_TEST}"
+  VERBATIM)
+
+# Exercise the original parse/format and classful host-part routines while
+# attributing all six referenced definitions to this exact source archive.
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
+  add_executable(next_libc_inet_smoke EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/libc-inet-smoke.c")
+  target_include_directories(next_libc_inet_smoke PRIVATE
+    "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
+    "${NEXT_SYSROOT}/usr/include"
+    "${NEXT_SYSROOT}/usr/include/ansi"
+    "${NEXT_SYSROOT}/usr/include/bsd"
+    "${NEXT_SYSROOT}/usr/include/defaults")
+  target_link_options(next_libc_inet_smoke PRIVATE -nodefaultlibs
+    "-Wl,-map,${CMAKE_BINARY_DIR}/next_libc_inet_smoke.map")
+  target_link_libraries(next_libc_inet_smoke PRIVATE
+    next_libc_inet next_original_policy
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  set(NEXT_LIBC_INET_LINK_MAP "${CMAKE_BINARY_DIR}/next_libc_inet_smoke.map")
+  set_property(TARGET next_libc_inet_smoke APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+    "${NEXT_LIBC_INET_LINK_CHECKER}"
+    "${NEXT_LIBC_INET_SOURCE_DIR}/Makefile"
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  add_custom_command(TARGET next_libc_inet_smoke POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      --allow-fvmlib "$<TARGET_FILE:next_libc_inet_smoke>"
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_INET_LINK_CHECKER}"
+      --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+      --binary "$<TARGET_FILE:next_libc_inet_smoke>"
+      --map "${NEXT_LIBC_INET_LINK_MAP}"
+      --archive "$<TARGET_FILE:next_libc_inet>"
+    VERBATIM)
+  add_custom_target(nextstep-original-libc-inet
+    DEPENDS next_libc_inet next_libc_inet_smoke)
+else()
+  add_custom_target(nextstep-original-libc-inet DEPENDS next_libc_inet)
+endif()
 
 # The original stdio fixture drives enough bytes through the local buffered
 # stream implementation to exercise both archived fread/fwrite pointer paths.

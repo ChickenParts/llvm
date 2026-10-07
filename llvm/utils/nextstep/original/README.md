@@ -66,14 +66,14 @@ Attempt all selected original units, including those that currently fail:
 
 ```sh
 ninja -C "$BUILD" -k 0 next_libdb next_libm next_objc_runtime \
-  next_libc_ansi next_libc_gen next_libc_stdio next_libc_next_gen \
+  next_libc_ansi next_libc_gen next_libc_inet next_libc_stdio next_libc_next_gen \
   next_libc_next_stdio next_libc_next_ansi next_libc_next_sys
 ```
 
 These archives are excluded from the default build and use distinctive
 `libnext-original-*` filenames in `lib/`. The three full-library lists cover
 11 libdb C files, 30 libm IEEE C files, and 17 Objective-C runtime units
-(including dispatch assembly). Seven libc component lists cover 171 C files.
+(including dispatch assembly). Eight libc component lists cover 177 C files.
 The next/sys archive target covers its four C support files only. The separate
 `nextstep-original-libc-next-sys-asm-archives` target checks and archives all
 127 historical assembly units as independent STD and PROF Mach-O archives.
@@ -311,6 +311,46 @@ O1 is 72,336 bytes with SHA-256
 hashes were unchanged after the final linker rebuild. These results validate
 this bounded ANSI component and its selected SDK ABI, not a complete
 replacement libc.
+
+### Original libc inet archive and fixture
+
+`next_libc_inet` follows the exact six `CFILES` entries and order in the
+archived `libc-34.1/libc/inet/Makefile`. The archive checker pins that recipe
+and requires generated members to remain in the same order. The original
+sources and Makefile are compiled directly from the read-only source archive;
+no source adapter or SDK replacement is used. The selected
+`NEXT_OPTIMIZATION_LEVEL` is independently tested at O0 and O1. These are
+component compiler profiles, not the root Makefile's separate STD/PROF archive
+assembly and `lorder | tsort` merge.
+
+Build the component and its bounded fixture:
+
+```sh
+ninja -C "$BUILD" nextstep-test-libc-inet-archive
+ninja -C "$BUILD" nextstep-original-libc-inet
+```
+
+The fixture calls all six original routines. It checks dotted, two-part and
+three-part address parsing, mixed hexadecimal/octal input, formatting through
+`inet_ntoa`, invalid extra components, class A/B/C network and local-host
+extraction, and construction of class A/B/C addresses. The post-link gate
+checks the six global definitions and requires all six matching `.c.obj`
+members from `libnext-original-libc-inet.a` in the SDK-linked map. The SDK
+`libsys_s.a` import archive supplies remaining runtime functions such as
+`sprintf`; compiler-rt remains an explicit link input. Archive and executable
+format/link provenance checks are not guest execution acceptance. Root
+coordinates the separate guest run for this fixture.
+
+On 2026-10-07, O0 and O1 archive and fixture links passed with shared Clang
+source revision `a7ee60c0b9f5` (Clang executable SHA-256
+`3c6e17557151a18c7329de0217021aad536d259fab2d282f7d66b51242592588`). The
+Ruby recipe/member tests pass ten cases in each build. The O0 archive and
+fixture hashes are `fdfa8e30023a9a0de160297cee5da3249d357105e1a91fda931274aec5dd8d67`
+and `1c16db8585582770863f1fde35f7e26ffa7b6a2c3caeef60378a4fbdbfab3ff1`;
+the O1 hashes are `88ec6a051762c50db33a391a0931ce3f00238d43578308a75db89fe6977de5a9`
+and `2d2317924f3e50079e9b74723674806c3da9faef2e96328a63d2751ef5366297`.
+Original K&R prototype and trailing-`#endif` warnings remain visible under the
+strict GNU89 build. Guest behavior has not yet been run.
 
 ### Original libc stdio archive and fixture
 

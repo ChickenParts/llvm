@@ -151,15 +151,15 @@ and `ranlib -s` finishes it. `IND_LIST` is derived by partially linking
 temporary archive, and `next/csu/crt0.o`. Installation renames `libc.a` to
 `libc_static.a`; `next/csu` installs the startup object separately.
 
-The maintained overlay currently covers 171 C files across seven separate
-component recipes: `libc/ansi` (42), `libc/gen` (71), `libc/stdio` (38),
+The maintained overlay covers 177 C files across eight separate component
+recipes: `libc/ansi` (42), `libc/gen` (71), `libc/inet` (6), `libc/stdio` (38),
 `libc/next/gen` (14), `libc/next/stdio` (1), `libc/next/ansi` (1), and
 `libc/next/sys` (4). The separate `libc/next/sys` STD and PROF archives contain
-all 127 original assembly files. Five of these seven groups have their full
+all 127 original assembly files. Six of these eight groups have their full
 source recipe; `next/gen` still lacks 21 assembly files and `next/ansi` lacks
-nine. No maintained target yet covers the other 15 static archive groups:
-`des`, `inet`, `net`, `ns`, `next/compat-4.1`, `next/net`, `compat-4.1`,
-`compat-sys5`, `gnu`, `rpc`, `yp`, `netinfo`, `mach`, `threads`, and `internat`.
+nine. No maintained target yet covers the other 14 static archive groups:
+`des`, `net`, `ns`, `next/compat-4.1`, `next/net`, `compat-4.1`, `compat-sys5`,
+`gnu`, `rpc`, `yp`, `netinfo`, `mach`, `threads`, and `internat`.
 Several have generated-source steps: `mach` uses the archived `make interface`
 rules, `netinfo` runs `rpcgen`, and `threads` passes generated assembly through
 its `inline` tool. Building and guest-testing component archives with the SDK
