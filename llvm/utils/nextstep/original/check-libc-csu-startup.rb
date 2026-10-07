@@ -80,7 +80,7 @@ module NextCSUStartupCheck
     sections = parse_sections(headers)
     expected_sections = {
       ['__TEXT', '__text'] => [0x74, 2],
-      ['__DATA', '__data'] => [0x0c, 2],
+      ['__DATA', '__data'] => [0x0c, 4],
       ['__TEXT', '__fvmlib_init0'] => [0, 4],
       ['__TEXT', '__fvmlib_init1'] => [0, 4]
     }

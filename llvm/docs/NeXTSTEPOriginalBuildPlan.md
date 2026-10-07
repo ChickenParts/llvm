@@ -159,6 +159,10 @@ Makefile and inputs, preprocesses `crt0.s` with the historical defines,
 assembles the output-only Motorola translation, compiles `init_shlibs.c` with
 the overlay's M68040 common soft-float policy, and checks the M68k object type,
 section sizes, startup globals, and FVMLIB boundaries. Its adapter tests pass.
+The startup text section retains the original 2-byte alignment, and the data
+section retains its natural 4-byte alignment for the 32-bit globals. The
+output-only adapter keeps `.even` at 2-byte alignment in text and emits
+`.balign 4` for data; this adds no payload bytes at the original data address.
 The shared compiler currently rejects the
 required native `asl.l #2, %d0` instruction, so the object target remains
 blocked until native MC support lands; the startup source is not rewritten as
