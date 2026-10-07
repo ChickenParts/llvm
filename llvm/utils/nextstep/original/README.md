@@ -377,33 +377,50 @@ selected `NEXT_OPTIMIZATION_LEVEL`:
 ```sh
 ninja -C "$BUILD" nextstep-test-libc-ns-des-archives
 ninja -C "$BUILD" nextstep-original-libc-ns nextstep-original-libc-des
+ninja -C "$BUILD" nextstep-test-libc-ns-des-links
 ```
 
 The NS fixture exercises decimal network notation, dotted and colon-separated
 host notation, socket parsing, network/host byte order, formatter output, and
-the all-zero address. The DES fixture checks odd-parity key normalization,
-standard ECB and CBC encrypt/decrypt vectors, the original software fallback
-when hardware is requested, and invalid block lengths. The post-link checks
-require `ns_addr` and `ns_ntoa` from both NS members, and `cbc_crypt`,
-`ecb_crypt`, and `des_setparity` from both DES members in their SDK-linked
-maps. The SDK `libsys_s.a` import archive and compiler-rt remain explicit
-runtime inputs. Archive, link-map, and file-format checks do not establish
-guest execution acceptance; guest runs for these fixtures are pending.
+the all-zero address. The DES fixture checks the original 7-bit table behavior
+of `des_setparity`, standard ECB and CBC encrypt/decrypt vectors with their
+respective keys, the software fallback when hardware is requested, and invalid
+block lengths. The post-link checks require `ns_addr` and `ns_ntoa` from their
+matching NS members, and `cbc_crypt`, `ecb_crypt`, and `des_setparity` from their
+matching DES members in the SDK-linked maps. `nextstep-test-libc-ns-des-links`
+rechecks both current maps and rejects SDK-owned symbols or symbols attributed
+to the wrong archive member. The SDK `libsys_s.a` import archive and compiler-rt
+remain explicit runtime inputs. Archive, link-map, and file-format checks do
+not establish guest execution acceptance. Root's first guest run accepted the
+NS O0 and O1 fixtures at 16 checks each; the DES fixture is being rerun after
+the test-vector correction described below.
 
 On 2026-10-07, both profiles built and linked with shared Clang source revision
 `9a56f351eb9dd2aae817faeb6cbe4cf0bac7b84a` (Clang SHA-256
-`93848077419e40e8c0bc739b456409a037dee8a773ee35bd318c338e21a211c5`). O0
-archive hashes are NS `3a0072c2d2476ea0754da40fae51b9b39a5cbd9aff76ce157464576c525f654c`
+`93848077419e40e8c0bc739b456409a037dee8a773ee35bd318c338e21a211c5`). The
+initial O0 archive hashes are NS `3a0072c2d2476ea0754da40fae51b9b39a5cbd9aff76ce157464576c525f654c`
 and DES `b60c75ebc809c3651f9dcd858a84f065add0e4889ced44bcd06be0aa6c337d7c`;
 fixture hashes are NS `1645140aba9d370b8db957758b6ef345225a28cb91b2a6d29577895aaa566f6f`
 and DES `21665e30289cf037e7c8aca2565eb78e9b56b58823ba2232baac401c372c4065`.
-O1 archive hashes are NS `cbda71a3e0074121cb5fbf35d655fab3884688ad3be06535d2d5c77609cc6848`
+The initial O1 archive hashes are NS `cbda71a3e0074121cb5fbf35d655fab3884688ad3be06535d2d5c77609cc6848`
 and DES `f7fac96703c840b170bc991342a838cc9f09fdc787ab82d23bea6b6271badac3`;
 fixture hashes are NS `6b3695b0453f2370609cc431e093c6c5dad0cfe69839521eddee86c67a39a1ec`
 and DES `78669a6b819a579749c52e88d01a82fb687f8342198840af805a01f9e695b8ba`.
-The recipe/member Ruby tests pass 14 checks. Historical K&R and header-format
-warnings remain visible; no archived source or SDK input was changed. Stable
-fixture copies and their maps are preserved under
+The corrected DES fixture hashes are O0
+`5a4e288a38376a360b4915003eedc0d40cf0e3e4b9e8e560980a658ada98aece` and O1
+`25b3638a954b90486cc88b0eff9624211508f89a48c758c297a51beaee372593`; the NS
+fixture hashes are unchanged. Archive tests pass 14 checks and the new current-map
+plus negative-attribution tests pass six checks in each profile. Historical K&R and header-format
+warnings remain visible; no archived source or SDK input was changed. The first
+DES guest fixture failed checks 2, 4, 8, 10, and 11 because the test applied
+the original 7-bit `des_setparity` table to its full-width ECB vector key, then
+used that ECB key for a CBC vector published with a distinct key. The fixture
+now keeps the vector keys intact and tests the original parity-table behavior
+separately. Ruby OpenSSL's legacy provider verifies both hardcoded ciphertexts.
+The first guest capture and screenshot remain preserved under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next82-ns-des-20261007/`; corrected
+DES guest execution is pending. Stable initial fixture copies and their maps
+are preserved under
 `/mnt/build/llvm/next82-libc-ns-des-20261007/evidence/stable/`.
 
 ### Original libc stdio archive and fixture
