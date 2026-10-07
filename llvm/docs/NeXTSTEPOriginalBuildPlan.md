@@ -34,11 +34,12 @@ preserved; no replacement handlers or original archive edits are used.
 Independent integrated helper validation passes 85 tests with 448 assertions.
 
 The monitor's raw Mach-O file is 166,440 bytes at O0 and 144,176 bytes at O1.
-Both fail the current size gate. Auditing the original README showed that its
-65,536-byte PROM constraint concerns allocated text/data/BSS, not raw file
-metadata. Correcting the gate's measurement is underway, with the same limit;
-the O1 TEXT and DATA allocations alone total 128,688 bytes, so the monitor is
-still too large. No actual monitor package or ROM boot is accepted.
+The corrected gate measures PROM-loadable segment allocation, including BSS;
+known nonloaded LINKEDIT metadata is reported separately. It retains the
+65,536-byte budget and the separate 128 KB physical PROM-image bound. O0
+allocates 150,176 bytes; O1 allocates 128,688 bytes. Both remain too large.
+The correction and synthetic package probe pass 91 helper tests with 476
+assertions. No actual monitor package or ROM boot is accepted.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
 a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
 and boot/device execution remain required before #82 can close. Evidence:
@@ -206,14 +207,25 @@ tools: 116-byte startup text, 12-byte data, FVMLIB boundaries and symbol
 contracts are checked. The six adapter/gate tests pass ten assertions. No
 instruction substitution is used.
 
-The separate combine gate invokes `ld64.lld` on these two generated objects.
-It warns that `-r` is not implemented and fails on the startup's unresolved
-`_main` and `_exit`; it produces no combined object. A dependency-free pair of
-fresh LLVM-generated objects demonstrates that the same option can also return
-an `MH_EXECUTE` image rather than `MH_OBJECT`. This true relocatable-linker gap
-is tracked by [#111](https://github.com/ChickenParts/llvm/issues/111). Neither
-result is accepted as `crt0.o`, and neither closes full static libc or shell
-acceptance.
+The combine gate now passes with the shared linker at a7ee60c0b9f5. It emits
+a genuine MH_OBJECT from the two original startup inputs, preserving COMMONs,
+undefined references, local/external relocations, sections and FVMLIB
+boundaries. The gate subsequently links that combined object into a static
+executable with only generated main/exit fixture stubs. Five independent
+linker regressions cover repeated partial linking, section remapping, COMMON
+and private-extern resolution, undefined references and unsupported inputs.
+[#111](https://github.com/ChickenParts/llvm/issues/111) is closed. This accepts
+bounded regular-section M68k NeXT partial linking; historical scattered inputs
+and other architectures remain unsupported. Full static libc and shell
+acceptance remain under #82.
+
+The wider candidate Mach-O suite passed 400 tests with three unsupported cases
+and two baseline failures. Refreshing the shared opt/as/dis/readobj targets
+resolved the ThinLTO suffix failure. The remaining m68k-static test has stale
+branch-width and supported-output diagnostic expectations; its test correction
+is being validated separately. Root original-CSU combine/final-link checks
+pass with the maintained shared linker. Evidence:
+next82-kernel-contract-20261007/shared-relocatable-csu-validation.log.
 
 ## Standalone instruction completion (#100)
 
