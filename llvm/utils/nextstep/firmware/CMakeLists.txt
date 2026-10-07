@@ -15,7 +15,7 @@ set(NEXT_CLANG "${NEXT_TOOLCHAIN_ROOT}/bin/clang" CACHE FILEPATH "Target Clang")
 set(NEXT_LINKER "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld" CACHE FILEPATH "Mach-O linker")
 set(NEXT_LLVM_AR "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-ar" CACHE FILEPATH "LLVM archiver")
 set(NEXT_LLVM_NM "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-nm" CACHE FILEPATH "LLVM symbol inspector")
-set(NEXT_OPTIMIZATION_LEVEL "0" CACHE STRING "Firmware compile optimization level")
+include(cmake/OptimizationProfile.cmake)
 
 foreach(variable NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_LIBC_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
   if(NOT IS_DIRECTORY "${${variable}}")
@@ -29,10 +29,6 @@ foreach(variable NEXT_CLANG NEXT_LINKER NEXT_LLVM_AR NEXT_LLVM_NM)
   endif()
   file(REAL_PATH "${${variable}}" ${variable}_REAL)
 endforeach()
-if(NOT NEXT_OPTIMIZATION_LEVEL STREQUAL "0")
-  message(FATAL_ERROR "This first-pass source overlay is validated at -O0; use NEXT_OPTIMIZATION_LEVEL=0")
-endif()
-
 file(REAL_PATH "${CMAKE_BINARY_DIR}" NEXT_OUTPUT)
 file(REAL_PATH "/mnt/build/llvm" NEXT_ALLOWED_OUTPUT_ROOT)
 cmake_path(IS_PREFIX NEXT_ALLOWED_OUTPUT_ROOT "${NEXT_OUTPUT}" NORMALIZE NEXT_OUTPUT_ALLOWED)
@@ -95,6 +91,7 @@ file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/manifests")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" standalone-manifest
           --mach-root "${NEXT_MACH_ROOT}" --output "${NEXT_STAND_MANIFEST}"
+          --optimization-level "${NEXT_OPTIMIZATION_LEVEL}"
   RESULT_VARIABLE stand_manifest_status
   ERROR_VARIABLE stand_manifest_error)
 if(NOT stand_manifest_status EQUAL 0)
@@ -128,7 +125,7 @@ set(NEXT_TARGET_FLAGS
   "--sysroot=${NEXT_SYSROOT}"
   -mcpu=M68040
   -std=gnu89
-  -O0
+  "${NEXT_OPTIMIZATION_FLAG}"
   -ffreestanding
   -fcommon
   -fwritable-strings
@@ -197,6 +194,7 @@ function(next_make_object out_variable group source_relative)
       OUTPUT "${object}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
       COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+              "${NEXT_OPTIMIZATION_FLAG}"
               -x assembler -c "${source}" -o "${object}"
       DEPENDS "${source}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
       VERBATIM
@@ -212,7 +210,7 @@ function(next_make_object out_variable group source_relative)
     DEPENDS "${source}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
     DEPFILE "${object}.d"
     VERBATIM
-    COMMENT "Compiling NeXTMach ${source_relative} at -O0")
+    COMMENT "Compiling NeXTMach ${source_relative} at ${NEXT_OPTIMIZATION_FLAG}")
   set(${out_variable} "${object}" PARENT_SCOPE)
 endfunction()
 
@@ -292,6 +290,7 @@ add_custom_command(
   OUTPUT "${stand_memcpy_object}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${stand_memcpy_object_directory}"
   COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+          "${NEXT_OPTIMIZATION_FLAG}"
           -x assembler -c "${stand_memcpy_translated}" -o "${stand_memcpy_object}"
   DEPENDS "${stand_memcpy_translated}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
   VERBATIM
@@ -475,6 +474,8 @@ get_property(stand_translated_sources GLOBAL PROPERTY NEXT_STAND_TRANSLATED_SOUR
 add_custom_target(standalone-assembly-stage DEPENDS ${stand_translated_sources})
 
 add_custom_target(helper-tests
+  COMMAND "${CMAKE_COMMAND}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/test/optimization-profile_test.cmake"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_asm_units_test.rb"
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
           "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}" "NEXT_CLANG=${NEXT_CLANG}"
@@ -629,7 +630,7 @@ foreach(index RANGE 0 ${rom_source_count})
       DEPENDS "${full_source}" "${rom_assym}" "${rom_spl}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
       DEPFILE "${object}.d"
       VERBATIM
-      COMMENT "Compiling RELEASE040 ${source} at -O0")
+      COMMENT "Compiling RELEASE040 ${source} at ${NEXT_OPTIMIZATION_FLAG}")
     list(APPEND rom_objects "${object}")
   endif()
 endforeach()
@@ -676,6 +677,7 @@ add_custom_command(
   OUTPUT "${rom_probe}/probe.o"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${rom_probe}"
   COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+          "${NEXT_OPTIMIZATION_FLAG}"
           -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/test/rom-package-probe.s"
           -o "${rom_probe}/probe.o"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test/rom-package-probe.s"
@@ -705,8 +707,9 @@ add_custom_target(rom-package-probe DEPENDS "${rom_probe}/package/mon.bin"
   "${rom_probe}/package/mon.srec" "${rom_probe}/package/mon.prom"
   "${rom_probe}/package/package-receipt.json")
 
-message(STATUS "Standalone -O0 source root: ${NEXT_MACH_ROOT}")
-message(STATUS "RELEASE040 -O0 source root: ${NEXT_ROM_ROOT}")
+message(STATUS "Firmware optimization profile: ${NEXT_OPTIMIZATION_FLAG}")
+message(STATUS "Standalone source root: ${NEXT_MACH_ROOT}")
+message(STATUS "RELEASE040 source root: ${NEXT_ROM_ROOT}")
 message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; maximum historical raw Mach-O file size: 65536 bytes (not flattened PROM payload)")
 message(STATUS "Native host: Ruby manifest/version and ROM packaging; no target host tool is run")
 message(STATUS "rom-package supports image/S-record/CRC generation after monitor linking; hardware programming is not configured")
