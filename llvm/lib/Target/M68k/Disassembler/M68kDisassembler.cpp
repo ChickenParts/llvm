@@ -161,6 +161,15 @@ static DecodeStatus DecodeImm32(MCInst &Inst, uint64_t Imm, uint64_t Address,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodePairDrRegisterClass(MCInst &Inst, uint64_t RegNo,
+                                              uint64_t Address,
+                                              const void *Decoder) {
+  if (Inst.getNumOperands() < 2 || !Inst.getOperand(1).isReg())
+    return DecodeStatus::Fail;
+  Inst.addOperand(MCOperand::createReg(Inst.getOperand(1).getReg()));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeInverseMoveMask(MCInst &Inst, uint64_t Mask,
                                           int64_t Address,
                                           const MCDisassembler *Decoder) {

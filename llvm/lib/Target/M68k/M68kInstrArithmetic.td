@@ -399,6 +399,18 @@ class MxSubA16Imm
 
 def SUBA16ai : MxSubA16Imm;
 
+class MxAddA16Imm
+    : MxInst<(outs MxARD32:$dst), (ins Mxi16imm:$imm, MxARD32:$src),
+             "adda.w\t$imm, $src", []> {
+  let Constraints = "$src = $dst";
+  let Inst = (ascend
+    (descend 0b1101, (operand "$src", 3), 0b011,
+             MxEncAddrMode_i<"imm", 16>.EA),
+    MxEncAddrMode_i<"imm", 16>.Supplement);
+}
+
+def ADDA16ai : MxAddA16Imm;
+
 // This pattern is used to enable the instruction selector to select ADD32ab
 // for global values that are allocated in thread-local storage, i.e.:
 //   t8: i32 = ISD::ADD GLOBAL_OFFSET_TABLE, TargetGlobalTLSAddress:i32<ptr @myvar>
@@ -460,6 +472,39 @@ defm SUBX : MxBiArOp_RFF<"subx", MxSubX, 0, 0x9>;
 
 defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2>;
 defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
+
+// Immediate logical operations also accept absolute-long destinations. These
+// are the absolute-address forms used by the NeXT ROM.
+foreach SZ = [8, 16, 32] in {
+  def AND#SZ#"bi" : MxBiArOp_MI<"and", !cast<MxType>("MxType"#SZ),
+                                MxAL32, 0x2,
+                                MxEncAddrMode_abs<"dst", true>>;
+  def OR#SZ#"bi" : MxBiArOp_MI<"or", !cast<MxType>("MxType"#SZ),
+                               MxAL32, 0x0,
+                               MxEncAddrMode_abs<"dst", true>>;
+}
+
+class MxLogicalToSR<string MN, bits<4> CMD>
+    : MxInst<(outs MxSR:$dst), (ins Mxi16imm:$imm, MxSR:$src),
+             MN#".w\t$imm, $dst", []> {
+  let Constraints = "$src = $dst";
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend 0b0000, CMD, 0b01, 0b111, 0b100),
+    (operand "$imm", 16));
+}
+
+def ANDI16sr : MxLogicalToSR<"andi", 0x2>;
+def ORI16sr : MxLogicalToSR<"ori", 0x0>;
+
+// Accept the ROM's shorter source spellings while keeping the standard
+// immediate mnemonics canonical in disassembly.
+def AND16srAsm : MxLogicalToSR<"and", 0x2> {
+  let isAsmParserOnly = 1;
+}
+def OR16srAsm : MxLogicalToSR<"or", 0x0> {
+  let isAsmParserOnly = 1;
+}
 
 multiclass MxBiArOp_DF_EAd<string MN, SDNode NODE, bits<4> CMD, bits<4> CMDI> {
   foreach SZ = [8, 16, 32] in {
@@ -576,6 +621,8 @@ multiclass MMxCmp_RM<MxType TYPE> {
   def NAME#TYPE.OOp.Letter : MxCmp_RM<TYPE, TYPE.OOp, TYPE.OPat, MxEncAddrMode_o<"mem">>;
   def NAME#TYPE.FOp.Letter : MxCmp_RM<TYPE, TYPE.FOp, TYPE.FPat, MxEncAddrMode_f<"mem">>;
   def NAME#TYPE.JOp.Letter : MxCmp_RM<TYPE, TYPE.JOp, TYPE.JPat, MxEncAddrMode_j<"mem">>;
+  def NAME#TYPE.BOp.Letter : MxCmp_RM<TYPE, TYPE.BOp, TYPE.BPat,
+                                      MxEncAddrMode_abs<"mem", true>>;
 }
 
 multiclass MMxCmp_MI<MxType TYPE> {
@@ -589,6 +636,8 @@ multiclass MMxCmp_MI<MxType TYPE> {
                                           MxEncAddrMode_f<"mem">>;
   def NAME#TYPE.JOp.Letter#"i" : MxCmp_MI<TYPE, TYPE.JOp, TYPE.JPat,
                                           MxEncAddrMode_j<"mem">>;
+  def NAME#TYPE.OOp.Letter#"i" : MxCmp_MI<TYPE, TYPE.OOp, TYPE.OPat,
+                                          MxEncAddrMode_o<"mem">>;
 }
 
 foreach S = [8, 16, 32] in {
@@ -793,6 +842,19 @@ class MxDiMuOp_DI<string MN, bits<4> CMD, bit SIGNED = false,
     ImmEnc.Supplement
   );
 }
+
+class MxDiMuOp_LongImm<string MN, MxDRegPairOperand PAIR, bits<10> CMD>
+    : MxInst<(outs PAIR:$pair), (ins Mxi32imm:$imm, MxDRD32PairDr:$src),
+             MN#"\t$imm, $pair", []>,
+      Requires<[AtLeastM68020]> {
+  let Constraints = "$src = $pair.dr";
+  let Inst = (ascend
+    (descend CMD, MxEncAddrMode_i<"imm", 32>.EA),
+    // The syntax is Dq:Dr. Bit 10 selects the full 64-bit result pair.
+    (descend 0b0, (operand "$pair.dr", 3), 0b0, 0b1, 0b0000000,
+             (operand "$pair.dq", 3)),
+    MxEncAddrMode_i<"imm", 32>.Supplement);
+}
 } // let Constraints
 } // Defs = [CCR]
 
@@ -906,6 +968,15 @@ def : Pat<(urem i16:$dst, Mxi16immSExt16:$opd),
 
 
 defm MUL : MxDiMuOp<"mul", 0xC>;
+
+// Also accept the ROM's explicit word-size spelling. The existing unsuffixed
+// instruction remains the decoder and canonical disassembly form.
+def UMULd32i16Asm
+    : MxDiMuOp_DI<"mulu.w", 0xC, /*SIGNED*/false, MxDRD32, Mxi16imm> {
+  let isAsmParserOnly = 1;
+}
+
+def UMULd32i32 : MxDiMuOp_LongImm<"mulu.l", MxDRegPair, 0x130>;
 
 def SMULd32d32 : MxDiMuOp_DD_Long<"muls.l", MxSMul, 0x130, /*SIGNED*/true>;
 def UMULd32d32 : MxDiMuOp_DD_Long<"mulu.l", MxUMul, 0x130, /*SIGNED*/false>;
