@@ -350,7 +350,13 @@ and `1c16db8585582770863f1fde35f7e26ffa7b6a2c3caeef60378a4fbdbfab3ff1`;
 the O1 hashes are `88ec6a051762c50db33a391a0931ce3f00238d43578308a75db89fe6977de5a9`
 and `2d2317924f3e50079e9b74723674806c3da9faef2e96328a63d2751ef5366297`.
 Original K&R prototype and trailing-`#endif` warnings remain visible under the
-strict GNU89 build. Guest behavior has not yet been run.
+strict GNU89 build. Root independently rebuilt both profiles and executed them
+in a fresh guest on an isolated copy-on-write disk. Both fixtures printed
+`LLVM-NEXTSTEP-LIBC-INET-SMOKE-PASS checks=18` and returned status zero.
+The original disk and ROM were unchanged, and the guest was stopped cleanly.
+Evidence: `/mnt/build/llvm/nextstep-bringup/guest-runs/next82-inet-20261007/`,
+including pinned fixture hashes, launch inputs, packet capture, screenshot,
+and `result.json`. This accepts the inet component, not the combined libc.
 
 ### Original libc stdio archive and fixture
 

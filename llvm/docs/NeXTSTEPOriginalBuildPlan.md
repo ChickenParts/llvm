@@ -165,6 +165,12 @@ rules, `netinfo` runs `rpcgen`, and `threads` passes generated assembly through
 its `inline` tool. Building and guest-testing component archives with the SDK
 import library does not establish the combined original `libc_static.a`.
 
+The six original inet routines now have O0 and O1 guest acceptance. Both
+SDK-linked fixtures pass all 18 parsing, formatting, invalid-input and
+classful host/network-part checks with exit status zero. Independent recipe,
+archive-order, format and six-member link-map checks also pass. Evidence:
+guest-runs/next82-inet-20261007 under /mnt/build/llvm/nextstep-bringup.
+
 The archived `sgcmds-18/bin/sh/Makefile` lists 31 C files in this order:
 `setbrk.c blok.c stak.c cmd.c fault.c main.c word.c string.c name.c args.c
 xec.c service.c error.c io.c print.c macro.c expand.c ctype.c msg.c test.c
