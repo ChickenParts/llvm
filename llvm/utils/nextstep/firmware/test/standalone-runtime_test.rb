@@ -114,4 +114,12 @@ class StandaloneRuntimeTest < Minitest::Test
     assert_match(/\$\{rom_objects\}\s+"\$\{stand_memcpy_object\}"\s+"\$\{NEXT_COMPILER_RT_BUILTINS\}"\s+-o\s+"\$\{rom_mon\}"/, link)
     assert_match(/DEPENDS.*?\$\{rom_objects\}.*?"\$\{stand_memcpy_object\}".*?"\$\{NEXT_COMPILER_RT_BUILTINS\}"/m, link)
   end
+
+  def test_rom_size_gate_tracks_the_helper_that_parses_the_macho
+    cmake = File.read(File.expand_path('../CMakeLists.txt', __dir__))
+    link = cmake[/add_custom_command\(\s*OUTPUT "\$\{rom_mon\}"(.*?)\n  VERBATIM/m, 1]
+
+    assert link
+    assert_match(/DEPENDS.*?"\$\{NEXT_FIRMWARE_HELPER\}"/m, link)
+  end
 end

@@ -4,6 +4,7 @@ require 'json'
 require 'open3'
 require 'optparse'
 require 'pathname'
+require_relative 'check-preload'
 
 module NextFirmware
   module_function
@@ -283,20 +284,66 @@ module NextFirmware
   def check_rom_size(path, maximum)
     raise ArgumentError, "ROM output is missing: #{path}" unless File.file?(path)
 
-    size = File.size(path)
-    raise ArgumentError, "ROM output is #{size} bytes; maximum is #{maximum}" if size > maximum
+    details = rom_allocation(path)
+    size = details.fetch('allocation_bytes')
+    if size > maximum
+      raise ArgumentError,
+            "ROM loadable allocation is #{size} bytes (text #{details.fetch('text_bytes')}, " \
+            "data #{details.fetch('data_bytes')}, other #{details.fetch('other_loadable_segment_bytes')}); " \
+            "maximum is #{maximum}; raw Mach-O file is #{details.fetch('raw_file_size_bytes')} bytes " \
+            "with #{details.fetch('linkedit_metadata_bytes')} file bytes and " \
+            "#{details.fetch('linkedit_virtual_size_bytes')} virtual bytes in __LINKEDIT"
+    end
 
     size
   end
 
+  def rom_allocation(path)
+    raise ArgumentError, "ROM output is missing: #{path}" unless File.file?(path)
+
+    bytes = File.binread(path)
+    macho = NeXTPreload.parse_macho(bytes)
+    segments = macho.fetch(:segments)
+    text, data = segments.first(2)
+    first_commands_are_segments = macho.fetch(:commands).first(2).all? do |command|
+      command.fetch(:command) == 1
+    end
+    unless first_commands_are_segments && text && data &&
+           text[:name] == '__TEXT' && data[:name] == '__DATA' &&
+           segments.count { |segment| segment[:name] == '__TEXT' } == 1 &&
+           segments.count { |segment| segment[:name] == '__DATA' } == 1
+      raise ArgumentError, 'ROM must begin with __TEXT and __DATA segments'
+    end
+
+    text_bytes = text.fetch(:size)
+    data_bytes = data.fetch(:size)
+    linkedit_segments = segments.select { |segment| segment[:name] == '__LINKEDIT' }
+    linkedit_bytes = linkedit_segments.sum { |segment| segment.fetch(:file_size) }
+    linkedit_virtual_bytes = linkedit_segments.sum { |segment| segment.fetch(:size) }
+    other_bytes = segments.reject do |segment|
+      %w[__TEXT __DATA __LINKEDIT].include?(segment[:name])
+    end.sum { |segment| segment.fetch(:size) }
+    {'raw_file_size_bytes' => bytes.bytesize,
+     'text_bytes' => text_bytes,
+     'data_bytes' => data_bytes,
+     'other_loadable_segment_bytes' => other_bytes,
+     'linkedit_metadata_bytes' => linkedit_bytes,
+     'linkedit_virtual_size_bytes' => linkedit_virtual_bytes,
+     'allocation_bytes' => text_bytes + data_bytes + other_bytes}
+  end
+
   def rom_size_gate(path, maximum)
-    return {'kind' => 'raw Mach-O file size', 'outcome' => 'not_run',
+    return {'kind' => 'PROM-loadable Mach-O segment virtual size', 'outcome' => 'not_run',
             'reason' => 'no linked mon artifact'} unless File.file?(path)
 
-    size = File.size(path)
-    {'kind' => 'raw Mach-O file size',
-     'outcome' => size <= maximum ? 'passed' : 'failed',
-     'size_bytes' => size, 'maximum_bytes' => maximum}
+    sizes = rom_allocation(path)
+    sizes.merge('kind' => 'PROM-loadable Mach-O segment virtual size',
+                'outcome' => sizes.fetch('allocation_bytes') <= maximum ? 'passed' : 'failed',
+                'maximum_bytes' => maximum)
+  rescue ArgumentError => error
+    {'kind' => 'PROM-loadable Mach-O segment virtual size', 'outcome' => 'failed',
+     'raw_file_size_bytes' => File.file?(path) ? File.size(path) : nil,
+     'maximum_bytes' => maximum, 'error' => error.message}
   end
 
   def rebuild_archive(archiver:, archive:, objects:)
@@ -397,7 +444,10 @@ module NextFirmware
       'source_roots' => {'NeXTMach' => File.realpath(mach_root), 'NeXTROM' => File.realpath(rom_root)},
       'sysroot' => File.realpath(sysroot),
       'overlay' => {
-        'files' => %w[CMakeLists.txt README.md lib/firmware.rb test/firmware_test.rb].to_h do |relative|
+        'files' => %w[CMakeLists.txt README.md lib/check-preload.rb lib/firmware.rb
+                      lib/package-rom.rb test/firmware_test.rb
+                      test/rom_macho_fixture.rb test/rom_package_test.rb
+                      test/standalone-runtime_test.rb].to_h do |relative|
           path = File.join(overlay_root, relative)
           [File.realpath(path), Digest::SHA256.file(path).hexdigest]
         end,
@@ -431,7 +481,7 @@ module NextFirmware
         'diagnostics' => File.file?(File.join(build_dir, 'standalone/bin/diagnostics')),
         'generated_version_sources' => generated_versions,
         'rom_mon' => File.file?(File.join(build_dir, 'rom/RELEASE040/bin/mon')),
-        'rom_raw_file_size_gate' => rom_size_gate(
+        'rom_historical_allocation_gate' => rom_size_gate(
           File.join(build_dir, 'rom/RELEASE040/bin/mon'), 65_536),
         'prom_payload_check' => 'not implemented; no PROM packaging was produced'
       }
@@ -567,7 +617,12 @@ module NextFirmware
       end.parse!(arguments)
       raise ArgumentError, 'check-rom-size requires --input and --maximum' unless options.values_at(:input, :maximum).all?
       size = check_rom_size(options[:input], options[:maximum])
-      puts "RELEASE040 raw Mach-O file-size gate PASS: #{size} <= #{options[:maximum]} bytes"
+      details = rom_allocation(options[:input])
+      puts "RELEASE040 loadable allocation PASS: #{size} <= #{options[:maximum]} bytes " \
+           "(text #{details.fetch('text_bytes')}, data #{details.fetch('data_bytes')}, " \
+           "other #{details.fetch('other_loadable_segment_bytes')}; " \
+           "raw file #{details.fetch('raw_file_size_bytes')}, " \
+           "__LINKEDIT metadata #{details.fetch('linkedit_metadata_bytes')})"
     when 'archive'
       options = {objects: []}
       OptionParser.new do |parser|

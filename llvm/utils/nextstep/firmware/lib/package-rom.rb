@@ -23,38 +23,32 @@ module NeXTROMPackage
   end
 
   def payload(bytes, address:, with_layout: false)
-    magic, cpu, subtype, type, count, size, flags = NeXTPreload.words(bytes, 0, 7)
-    require_format([magic, cpu, subtype, type] == [0xfeedface, 6, 2, 5], 'expected big-endian M68040 MH_PRELOAD')
-    require_format((flags & 4).zero?, 'ROM monitor must not require dyld')
-    require_format(bytes.bytesize <= 65536, 'historical raw monitor file exceeds 65536 bytes')
-    limit = 28 + size
-    require_format(limit <= bytes.bytesize && count <= size / 8, 'invalid load command extent')
-    segments = []
-    offset = 28
-    count.times do
-      command, length = NeXTPreload.words(bytes, offset, 2)
-      require_format(length >= 8 && length % 4 == 0 && offset + length <= limit, 'invalid load command size')
-      if command == 1
-        require_format(length >= 56, 'truncated segment')
-        vmaddr, vmsize, fileoff, filesize, _maxprot, _initprot, nsects = NeXTPreload.words(bytes, offset + 24, 7)
-        require_format(length == 56 + 68 * nsects && filesize <= vmsize &&
-                       fileoff + filesize <= bytes.bytesize && vmaddr + vmsize <= 0x100000000, 'invalid segment extent')
-        name = bytes.byteslice(offset + 8, 16).split("\0").first
-        segments << {name: name, address: vmaddr, file_offset: fileoff, size: filesize}
-      end
-      offset += length
-    end
-    require_format(offset == limit, 'load command count/size mismatch')
+    macho = NeXTPreload.parse_macho(bytes)
+    segments = macho.fetch(:segments)
     require_format(segments.first(2).map { |s| s[:name] } == %w[__TEXT __DATA], 'expected text/data segment order')
     text, data = segments.first(2)
-    require_format(segments.drop(2).all? { |s| s[:name] == '__LINKEDIT' }, 'unsupported ROM payload segment')
-    require_format(text[:address] == address && text[:file_offset] >= limit && text[:size] >= 30, 'invalid monitor text address/header placement')
+    require_format(segments.drop(2).all? { |s| s[:name] == '__LINKEDIT' }, 'unsupported ROM loadable segment')
+    require_format(text[:address] == address &&
+                   text[:file_offset] >= macho.fetch(:commands_end) &&
+                   text[:file_size] >= 30, 'invalid monitor text address/header placement')
+    require_format(text[:size] == text[:file_size], 'ROM text segment contains zero-fill')
     require_format(data[:address] == address + text[:size] &&
-                   data[:file_offset] == text[:file_offset] + text[:size], 'monitor text/data are not contiguous')
-    size = text[:size] + data[:size]
-    require_format(size <= ROM_BYTES, 'monitor payload exceeds 128 KB PROM')
-    result = bytes.byteslice(text[:file_offset], size)
-    with_layout ? {bytes: result, segment_sizes: [text[:size], data[:size]]} : result
+                   data[:file_offset] == text[:file_offset] + text[:file_size],
+                   'monitor text/data are not contiguous')
+    allocation_size = text[:size] + data[:size]
+    require_format(allocation_size <= 65536,
+                   'historical ROM loadable allocation exceeds 65536 bytes')
+    payload_size = text[:file_size] + data[:file_size]
+    require_format(payload_size <= ROM_BYTES, 'monitor payload exceeds 128 KB PROM')
+    result = bytes.byteslice(text[:file_offset], payload_size)
+    if with_layout
+      {bytes: result, segment_sizes: [text[:file_size], data[:file_size]],
+       allocation_bytes: allocation_size,
+       linkedit_metadata_bytes: segments.drop(2).sum { |segment| segment[:file_size] },
+       linkedit_virtual_size_bytes: segments.drop(2).sum { |segment| segment[:size] }}
+    else
+      result
+    end
   end
 
   def record(type, address, width, data = ''.b)
@@ -126,6 +120,10 @@ module NeXTROMPackage
                'mon.prom' => srecords(emitted, width: 3, entry: address & 0xffffff, segment_sizes: layout.fetch(:segment_sizes))}
     report = {schema: 'next-rom-package-v1', input: input, input_sha256: Digest::SHA256.file(input).hexdigest,
               original_host_input_sha256: pins, payload_bytes: original.bytesize,
+              raw_macho_file_bytes: File.size(input),
+              allocated_text_data_bytes: layout.fetch(:allocation_bytes),
+              linkedit_metadata_bytes: layout.fetch(:linkedit_metadata_bytes),
+              linkedit_virtual_size_bytes: layout.fetch(:linkedit_virtual_size_bytes),
               image_bytes: binary.bytesize, checksums: checksums,
               crc_fields_updated_in_generated_output_only: true, guest_execution: 'not checked',
               output_sha256: outputs.transform_values { |data| Digest::SHA256.hexdigest(data) }}

@@ -18,7 +18,7 @@ module NeXTPreload
     part.unpack('N*')
   end
 
-  def validate(bytes, address:, entry: nil)
+  def parse_macho(bytes)
     magic, cpu, subtype, type, count, size, flags = words(bytes, 0, 7)
     require_layout(magic == 0xfeedface && cpu == 6 && subtype == 2,
                    'expected big-endian M68040 Mach-O')
@@ -29,26 +29,37 @@ module NeXTPreload
                    'invalid load command extent/count')
     offset = 28
     commands = []
+    segments = []
     count.times do
       require_layout(offset + 8 <= limit, 'truncated load command')
       command, length = words(bytes, offset, 2)
       require_layout(length >= 8 && length % 4 == 0 && offset + length <= limit,
                      'invalid load command size')
-      record = {command: command}
       if command == 1
         require_layout(length >= 56, 'truncated segment command')
         vmaddr, vmsize, fileoff, filesize, _maxprot, _initprot, nsects = words(bytes, offset + 24, 7)
         require_layout(length == 56 + 68 * nsects, 'invalid segment section count')
         require_layout(filesize <= vmsize && fileoff + filesize <= bytes.bytesize &&
                        vmaddr + vmsize <= 0x100000000, 'invalid segment extent')
-        record.merge!(name: bytes.byteslice(offset + 8, 16).split("\0").first,
-                      address: vmaddr, size: vmsize, file_offset: fileoff, file_size: filesize)
+        segments << {name: bytes.byteslice(offset + 8, 16).split("\0").first,
+                     address: vmaddr, size: vmsize, file_offset: fileoff,
+                     file_size: filesize, section_count: nsects}
       end
-      commands << record
+      commands << {command: command, offset: offset, size: length}
       offset += length
     end
     require_layout(offset == limit, 'load command size/count mismatch')
-    text, data = commands.first(2)
+    {cpu: cpu, subtype: subtype, file_type: type, flags: flags,
+     commands: commands, segments: segments, commands_end: limit}
+  end
+
+  def validate(bytes, address:, entry: nil)
+    macho = parse_macho(bytes)
+    segments = macho.fetch(:segments)
+    require_layout(macho.fetch(:commands).first(2).all? { |command| command[:command] == 1 } &&
+                   segments.length >= 2, 'MH_PRELOAD has no text/data segments first')
+    text, data = segments.first(2)
+    limit = macho.fetch(:commands_end)
     require_layout(text[:name] == '__TEXT' && data[:name] == '__DATA',
                    'standalone loader requires __TEXT and __DATA as the first two commands')
     require_layout(text[:address] == address, 'wrong fixed __TEXT load address')

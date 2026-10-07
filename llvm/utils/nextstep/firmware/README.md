@@ -57,10 +57,21 @@ and `conf/files.next`. It selects `standard` rows and optional rows enabled by
 the release, preserves source order, and deduplicates repeated files such as
 `dev/dma.c`. The target build applies its option defines and links the monitor
 at the recorded `0x01000000` text address with 16-byte segment alignment. The
-65536-byte raw Mach-O limit and 128 KB PROM output size remain unchanged in
-both profiles. A post-link guard rejects raw Mach-O files larger than the
-historical 65536-byte limit. This is a conservative file-size gate, not a
-flattened PROM payload size check.
+original ROM README defines the 65,536-byte limit as text + data + BSS to fit a
+27C512; the separate PROM image remains 128 KB. The maintained guard measures
+the virtual sizes of PROM-loadable Mach-O segments (`__TEXT`, `__DATA`, and any
+other loadable segments), so `__DATA` includes zero-fill BSS. It excludes the
+Mach-O header, load commands, and the known nonloaded `__LINKEDIT` symbol/debug
+metadata, while reporting raw file and link-edit sizes separately. Other
+segments are included in the allocation total; the package flattener rejects
+segments it cannot emit.
+
+The archived generic `size` utility groups Mach-O segment virtual sizes into
+text, data, Objective-C, and other columns, then sums those columns. Its
+`others` column can include a nonzero `__LINKEDIT`; that is not ROM-resident
+memory in this build. The maintained gate therefore reports `__LINKEDIT`
+separately and measures the PROM-loadable allocation instead of claiming to
+reproduce that utility's total for files with linker metadata.
 
 The ROM `assym.h` is derived without running a target executable. Ruby invokes
 the configured Clang to compile the unmodified `sys/genassym.c` to optimized
@@ -151,23 +162,30 @@ assembly from the unused static `intrSetUp` routine at file scope and marks its
 five original static callees as used. Object tests verify that all five handler
 and callee symbols are emitted and that the three ROM-referenced handlers begin
 with the original MOVEM save, JSR, MOVEM restore, and RTE sequence, without a C
-prologue. The complete O1 ROM link now reaches the unchanged raw-size guard but
-produces a 144,176-byte Mach-O, above the historical 65,536-byte maximum. The
-guard rejects it, so PROM packaging is not run and O1 ROM execution remains
-unaccepted. The O1 guest check also failed before the second-stage request: the
-ROM reported a BOOTP timeout and then a bus error. That runtime result is being
-tracked separately; it is not accepted as a successful O1 boot. The existing
-raw 65,536-byte and 128 KB PROM limits remain unchanged.
+prologue. The complete O1 ROM link produces a 144,176-byte raw Mach-O file,
+including 14,772 bytes of `__LINKEDIT` metadata. Its PROM-loadable footprint is
+128,688 bytes: `__TEXT` is 99,744 bytes and `__DATA` is 28,944 bytes, including
+31 bytes of BSS and one alignment byte beyond its 28,912 file-backed bytes.
+The historical 65,536-byte allocation guard rejects it, so PROM packaging is
+not run and O1 ROM execution remains unaccepted. The separate 128 KB physical
+PROM image limit remains unchanged. The O1 guest check also failed before the
+second-stage request: the ROM reported a BOOTP timeout and then a bus error.
+That runtime result is tracked separately and is not accepted as a successful
+O1 boot.
 
 `ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
 `mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original
 `srec` and `srec2crc` algorithms, M68040 MH_PRELOAD segments, reset/CRC symbols,
-and historical 65536-byte raw monitor limit. It flattens initialized text/data,
-zero-pads the PROM image, and updates the two original CRC fields only in its
-output. Its receipt records input/output hashes and explicitly leaves guest
-execution unaccepted. `ninja rom-package-probe` tests packaging on a synthetic
-cross-linked format fixture; it does not replace or accept the original monitor.
-The helper tests independently check CRC and S-record bytes/checksums.
+and the historical 65,536-byte loadable allocation limit. It separately checks
+that initialized text/data fit the 128 KB physical PROM, then flattens those
+bytes, zero-pads the PROM image, and updates the two original CRC fields only in
+its output. Its receipt records raw Mach-O, loadable allocation, link-edit, and
+output sizes/hashes, and leaves guest execution unaccepted. Format tests verify
+that headers and link-edit metadata do not count toward the allocation budget,
+while BSS and other loadable segments do. `ninja rom-package-probe` tests
+packaging on a synthetic cross-linked format fixture; it does not replace or
+accept the original monitor. The helper tests independently check CRC and
+S-record bytes/checksums.
 
 The historical `conf/config`, `conf/srec`, `conf/srec2crc`, `loadrom`, and
 `loadice` executables are never executed or cross-run here. RELEASE040 manifest
