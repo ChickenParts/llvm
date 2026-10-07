@@ -72,6 +72,9 @@ class LibcCsuStartupGateTest < Minitest::Test
     __init_shlibs T 0 0
   SYMBOLS
 
+  COMBINED_SYMBOLS = ASM_SYMBOLS.sub('__init_shlibs U 0 0',
+                                     '__init_shlibs T 0 0')
+
   def test_accepts_the_crt0_macho_sections_and_symbol_contract
     receipt = { 'adapter' => {
       'stabs_removed' => 7, 'loadable_instruction_count' => 29
@@ -110,5 +113,20 @@ class LibcCsuStartupGateTest < Minitest::Test
 
   def test_accepts_init_shlibs_symbols_and_mach_o_object
     assert NextCSUStartupCheck.validate_init_object!(INIT_HEADERS, INIT_SYMBOLS)
+  end
+
+  def test_accepts_combined_object_with_unresolved_entrypoints_and_common_storage
+    assert NextCSUStartupCheck.validate_combined_object!(
+      ASM_HEADERS, COMBINED_SYMBOLS
+    )
+  end
+
+  def test_rejects_combined_object_that_allocated_common_storage_early
+    error = assert_raises(NextCSUStartupCheck::CheckFailure) do
+      NextCSUStartupCheck.validate_combined_object!(
+        ASM_HEADERS, COMBINED_SYMBOLS.sub('_errno C 4 0', '_errno C 0 0')
+      )
+    end
+    assert_match(/retain size 4 in n_value/, error.message)
   end
 end

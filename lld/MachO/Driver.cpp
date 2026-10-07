@@ -74,9 +74,8 @@ std::unique_ptr<Configuration> macho::config;
 std::unique_ptr<DependencyTracker> macho::depTracker;
 
 static HeaderFileType getOutputType(const InputArgList &args) {
-  // TODO: -r, -dylinker...
   Arg *outputArg =
-      args.getLastArg(OPT_bundle, OPT_dylib, OPT_execute, OPT_preload);
+      args.getLastArg(OPT_bundle, OPT_dylib, OPT_execute, OPT_preload, OPT_r);
   if (outputArg == nullptr)
     return MH_EXECUTE;
 
@@ -89,6 +88,8 @@ static HeaderFileType getOutputType(const InputArgList &args) {
     return MH_EXECUTE;
   case OPT_preload:
     return MH_PRELOAD;
+  case OPT_r:
+    return MH_OBJECT;
   default:
     llvm_unreachable("internal error");
   }
@@ -1112,6 +1113,9 @@ static void warnIfDeprecatedOption(const Option &opt) {
 
 static void warnIfUnimplementedOption(const Option &opt) {
   if (target && target->isNeXTStatic() && opt.getID() == OPT_static)
+    return;
+  if (target && target->isNeXTStatic() && config &&
+      config->outputType == MH_OBJECT && opt.getID() == OPT_r)
     return;
   if (target && target->isNeXTStatic() &&
       (opt.getID() == OPT_preload || opt.getID() == OPT_segaddr ||
@@ -2497,13 +2501,29 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       OPT_adhoc_codesign, OPT_no_adhoc_codesign,
       shouldAdhocSignByDefault(config->arch(), config->platform()));
 
+  if (config->outputType == MH_OBJECT && !target->isNeXTStatic())
+    error("Mach-O -r is currently supported only for static M68k NeXTSTEP "
+          "output");
+
   if (target->isNeXTStatic()) {
-    if (config->outputType != MH_EXECUTE && config->outputType != MH_PRELOAD)
-      error("M68k NeXTSTEP supports only static executable or preload output");
+    if (config->outputType != MH_EXECUTE && config->outputType != MH_PRELOAD &&
+        config->outputType != MH_OBJECT)
+      error("M68k NeXTSTEP supports only static executable, preload, or "
+            "relocatable object output");
     if (config->outputType == MH_PRELOAD) {
       if (args.hasArg(OPT_dynamic))
         error("M68k NeXTSTEP -preload does not support -dynamic");
       // A preload has no runtime linker, so its link is inherently static.
+      config->staticLink = true;
+    } else if (config->outputType == MH_OBJECT) {
+      if (args.hasArg(OPT_dynamic))
+        error("M68k NeXTSTEP -r does not support -dynamic");
+      if (args.hasArg(OPT_e))
+        error("M68k NeXTSTEP -r does not support -e");
+      if (config->deadStrip)
+        error("M68k NeXTSTEP -r does not support -dead_strip");
+      // A relocatable output is inherently static and does not need the
+      // final-image -static or -e options.
       config->staticLink = true;
     } else if (!config->staticLink) {
       error("M68k NeXTSTEP executable links require -static");
@@ -2620,7 +2640,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     // compiled any bitcode files, we must redo the symbol hiding.
     if (didCompileBitcodeFiles)
       handleExplicitExports();
-    replaceCommonSymbols();
+    if (config->outputType != MH_OBJECT)
+      replaceCommonSymbols();
 
     StringRef orderFile = args.getLastArgValue(OPT_order_file);
     if (!orderFile.empty())

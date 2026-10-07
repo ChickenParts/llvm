@@ -24,6 +24,7 @@
 
 #include "lld/Common/Arrays.h"
 #include "lld/Common/CommonLinkerContext.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/Config/llvm-config.h"
@@ -35,7 +36,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <tuple>
+#include <vector>
 
 using namespace llvm;
 using namespace llvm::MachO;
@@ -58,6 +61,8 @@ public:
   void collectFixedVMLibraries();
   void validateFixedVMReservations();
   void finalizeAddresses();
+  void validateRelocatableInput();
+  void finalizeRelocatableOutput();
   void finalizeLinkEditSegment();
   void assignAddresses(OutputSegment *);
 
@@ -85,6 +90,7 @@ public:
   LCUuid *uuidCommand = nullptr;
   OutputSegment *linkEditSegment = nullptr;
   std::vector<FixedVMLibraryInfo> fixedVMLibraries;
+  DenseMap<OutputSection *, std::vector<relocation_info>> objectRelocations;
 };
 
 // LC_DYLD_INFO_ONLY stores the offsets of symbol import/export information.
@@ -224,6 +230,36 @@ public:
   IndirectSymtabSection *indirectSymtabSection;
 };
 
+class LCObjectDysymtab final : public LoadCommand {
+public:
+  LCObjectDysymtab(SymtabSection *symtabSection,
+                   IndirectSymtabSection *indirectSymtabSection)
+      : symtabSection(symtabSection),
+        indirectSymtabSection(indirectSymtabSection) {}
+
+  uint32_t getSize() const override { return sizeof(dysymtab_command); }
+
+  void writeTo(uint8_t *buf) const override {
+    target->write32(buf + 0, LC_DYSYMTAB);
+    target->write32(buf + 4, getSize());
+    target->write32(buf + 8, 0);
+    target->write32(buf + 12, symtabSection->getNumLocalSymbols());
+    target->write32(buf + 16, symtabSection->getNumLocalSymbols());
+    target->write32(buf + 20, symtabSection->getNumExternalSymbols());
+    target->write32(buf + 24, symtabSection->getNumLocalSymbols() +
+                                  symtabSection->getNumExternalSymbols());
+    target->write32(buf + 28, symtabSection->getNumUndefinedSymbols());
+    for (size_t offset = 32; offset < getSize(); offset += 4)
+      target->write32(buf + offset, 0);
+    target->write32(buf + 56, indirectSymtabSection->fileOff);
+    target->write32(buf + 60, indirectSymtabSection->getNumSymbols());
+  }
+
+private:
+  SymtabSection *symtabSection;
+  IndirectSymtabSection *indirectSymtabSection;
+};
+
 template <class LP> class LCSegment final : public LoadCommand {
 public:
   LCSegment(StringRef name, OutputSegment *seg) : name(name), seg(seg) {}
@@ -270,12 +306,83 @@ public:
       sectHdr->size = osec->getSize();
       sectHdr->reserved1 = osec->reserved1;
       sectHdr->reserved2 = osec->reserved2;
+      sectHdr->reloff = osec->relocationFileOff;
+      sectHdr->nreloc = osec->relocationCount;
     }
   }
 
 private:
   StringRef name;
   OutputSegment *seg;
+};
+
+template <class LP> class LCObjectSegment final : public LoadCommand {
+public:
+  explicit LCObjectSegment(ArrayRef<OutputSegment *> segments)
+      : segments(segments) {}
+
+  uint32_t getSize() const override {
+    uint32_t sectionCount = 0;
+    for (const OutputSegment *seg : segments)
+      sectionCount += seg->numNonHiddenSections();
+    return sizeof(typename LP::segment_command) +
+           sectionCount * sizeof(typename LP::section);
+  }
+
+  void writeTo(uint8_t *buf) const override {
+    using SegmentCommand = typename LP::segment_command;
+    using SectionHeader = typename LP::section;
+    auto *command = reinterpret_cast<SegmentCommand *>(buf);
+    buf += sizeof(SegmentCommand);
+    memset(command, 0, sizeof(*command));
+    command->cmd = LP::segmentLCType;
+    command->cmdsize = getSize();
+    command->vmaddr = 0;
+    command->vmsize = 0;
+    command->fileoff = 0;
+    command->filesize = 0;
+    command->maxprot = VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE;
+    command->initprot = command->maxprot;
+    command->flags = 0;
+
+    const OutputSegment *first = nullptr;
+    const OutputSegment *last = nullptr;
+    uint32_t sectionCount = 0;
+    for (const OutputSegment *seg : segments) {
+      if (!seg->numNonHiddenSections())
+        continue;
+      if (!first)
+        first = seg;
+      last = seg;
+      for (const OutputSection *osec : seg->getSections()) {
+        if (osec->isHidden())
+          continue;
+        auto *section = reinterpret_cast<SectionHeader *>(buf);
+        buf += sizeof(SectionHeader);
+        memcpy(section->sectname, osec->name.data(), osec->name.size());
+        memcpy(section->segname, seg->name.data(), seg->name.size());
+        section->addr = osec->addr;
+        section->size = osec->getSize();
+        section->offset = osec->fileOff;
+        section->align = Log2_32(osec->align);
+        section->reloff = osec->relocationFileOff;
+        section->nreloc = osec->relocationCount;
+        section->flags = osec->flags;
+        section->reserved1 = osec->reserved1;
+        section->reserved2 = osec->reserved2;
+        ++sectionCount;
+      }
+    }
+    command->nsects = sectionCount;
+    if (first && last) {
+      command->fileoff = first->fileOff;
+      command->filesize = last->fileOff + last->fileSize - first->fileOff;
+      command->vmsize = last->addr + last->vmSize;
+    }
+  }
+
+private:
+  ArrayRef<OutputSegment *> segments;
 };
 
 class LCLoadFVMLib final : public LoadCommand {
@@ -751,6 +858,17 @@ static void prepareSymbolRelocation(Symbol *sym, const InputSection *isec,
 void Writer::scanRelocations() {
   TimeTraceScope timeScope("Scan relocations");
 
+  if (config->outputType == MH_OBJECT) {
+    for (ConcatInputSection *isec : inputSections) {
+      if (isec->shouldOmitFromOutput())
+        continue;
+      for (Relocation &r : isec->relocs)
+        if (auto *referentIsec = r.referent.dyn_cast<InputSection *>())
+          r.referent = referentIsec->canonical();
+    }
+    return;
+  }
+
   // This can't use a for-each loop: It calls treatUndefinedSymbol(), which can
   // add to inputSections, which invalidates inputSections's iterators.
   for (size_t i = 0; i < inputSections.size(); ++i) {
@@ -957,6 +1075,15 @@ static bool useLCBuildVersion(const PlatformInfo &platformInfo) {
 }
 
 template <class LP> void Writer::createLoadCommands() {
+  if (target->isNeXTStatic() && config->outputType == MH_OBJECT) {
+    in.header->addLoadCommand(make<LCObjectSegment<LP>>(outputSegments));
+    in.header->addLoadCommand(
+        make<LCSymtab<LP>>(symtabSection, stringTableSection));
+    in.header->addLoadCommand(
+        make<LCObjectDysymtab>(symtabSection, indirectSymtabSection));
+    return;
+  }
+
   uint8_t segIndex = 0;
   for (OutputSegment *seg : outputSegments) {
     in.header->addLoadCommand(make<LCSegment<LP>>(seg->name, seg));
@@ -1001,6 +1128,8 @@ template <class LP> void Writer::createLoadCommands() {
     in.header->addLoadCommand(make<LCRPath>(path));
 
   switch (config->outputType) {
+  case MH_OBJECT:
+    break;
   case MH_EXECUTE:
     in.header->addLoadCommand(make<LCLoadDylinker>());
     break;
@@ -1241,6 +1370,8 @@ template <class LP> void Writer::createOutputSections() {
     functionStartsSection = make<FunctionStartsSection>();
 
   switch (config->outputType) {
+  case MH_OBJECT:
+    break;
   case MH_EXECUTE:
     make<PageZeroSection>();
     break;
@@ -1285,6 +1416,8 @@ template <class LP> void Writer::createOutputSections() {
   }
 
   for (SyntheticSection *ssec : syntheticSections) {
+    if (config->outputType == MH_OBJECT)
+      continue;
     // A NeXT preload keeps its Mach-O header at file offset zero, outside all
     // loadable segments. writeSections() emits it separately below.
     if (config->outputType == MH_PRELOAD && ssec == in.header)
@@ -1314,15 +1447,18 @@ template <class LP> void Writer::createOutputSections() {
     getOrCreateOutputSegment(segment_names::data);
 
   // dyld requires __LINKEDIT segment to always exist (even if empty).
-  linkEditSegment = getOrCreateOutputSegment(segment_names::linkEdit);
+  if (config->outputType != MH_OBJECT)
+    linkEditSegment = getOrCreateOutputSegment(segment_names::linkEdit);
 }
 
 void Writer::finalizeAddresses() {
   TimeTraceScope timeScope("Finalize addresses");
   uint64_t pageSize = target->getPageSize();
   const bool isPreload = config->outputType == MH_PRELOAD;
-  const uint64_t segmentAlignment =
-      isPreload ? config->segmentAlignment : pageSize;
+  const bool isRelocatable = config->outputType == MH_OBJECT;
+  const uint64_t segmentAlignment = isPreload       ? config->segmentAlignment
+                                    : isRelocatable ? 1
+                                                    : pageSize;
   constexpr uint64_t addressSpaceSize = uint64_t{1} << 32;
 
   auto alignPreloadValue = [&](uint64_t value, uint64_t alignment,
@@ -1366,6 +1502,10 @@ void Writer::finalizeAddresses() {
     // Legacy ld starts the first payload immediately after the external
     // header and load commands (including headerpad). Segment alignment is
     // applied to payload sizes below, not to this initial file offset.
+    fileOff = in.header->getSize();
+  } else if (isRelocatable) {
+    // MH_OBJECT has no page-mapped image. Section addresses and file offsets
+    // are laid out with only their declared section alignments.
     fileOff = in.header->getSize();
   }
 
@@ -1425,6 +1565,9 @@ void Writer::finalizeAddresses() {
       else
         fileOff = seg->fileOff + payloadSize;
       addr = alignPreloadValue(addr, segmentAlignment, "segment size");
+    } else if (isRelocatable) {
+      seg->vmSize = addr - seg->addr;
+      seg->fileSize = fileOff - seg->fileOff;
     } else {
       fileOff = alignToPowerOf2(fileOff, pageSize);
       addr = alignToPowerOf2(addr, pageSize);
@@ -1460,6 +1603,160 @@ void Writer::finalizeAddresses() {
     }
     seg->assignAddressesToStartEndSymbols();
   }
+}
+
+void Writer::validateRelocatableInput() {
+  std::map<NamePair, uint32_t> sectionAttributes;
+  for (InputFile *file : inputFiles) {
+    auto *objFile = dyn_cast<ObjFile>(file);
+    if (!objFile) {
+      error("M68k NeXTSTEP -r accepts only Mach-O object files; " +
+            toString(file) + " is unsupported");
+      continue;
+    }
+    if (objFile->builtFromBitcode)
+      error(toString(objFile) + ": M68k NeXTSTEP -r does not support bitcode");
+    if (!objFile->fixedVMLibraries.empty())
+      error(toString(objFile) +
+            ": M68k NeXTSTEP -r does not support fixed-VM library metadata");
+    if (!objFile->getDataInCode().empty())
+      error(toString(objFile) +
+            ": M68k NeXTSTEP -r does not support data-in-code metadata");
+    if (!objFile->getOptimizationHints().empty())
+      error(toString(objFile) +
+            ": M68k NeXTSTEP -r does not support linker optimization hints");
+
+    for (const Section *section : objFile->sections) {
+      if (section->segname != segment_names::text &&
+          section->segname != segment_names::data)
+        error(toString(objFile) +
+              ": M68k NeXTSTEP -r does not support section " +
+              section->segname + "," + section->name);
+      if (sectionType(section->flags) != S_REGULAR)
+        error(toString(objFile) +
+              ": M68k NeXTSTEP -r does not support section " +
+              section->segname + "," + section->name + " of type " +
+              Twine(sectionType(section->flags)));
+      uint32_t attributes = section->flags & SECTION_ATTRIBUTES;
+      attributes &= ~(S_ATTR_EXT_RELOC | S_ATTR_LOC_RELOC);
+      constexpr uint32_t supportedAttributes = S_ATTR_PURE_INSTRUCTIONS |
+                                               S_ATTR_NO_DEAD_STRIP |
+                                               S_ATTR_SOME_INSTRUCTIONS;
+      if (attributes & ~supportedAttributes)
+        error(toString(objFile) +
+              ": M68k NeXTSTEP -r does not support section " +
+              section->segname + "," + section->name + " attributes 0x" +
+              Twine::utohexstr(attributes & ~supportedAttributes));
+      NamePair name{section->segname, section->name};
+      auto [it, inserted] = sectionAttributes.try_emplace(name, attributes);
+      if (!inserted && it->second != attributes)
+        error(toString(objFile) + ": M68k NeXTSTEP -r cannot combine section " +
+              section->segname + "," + section->name +
+              " with inconsistent attributes");
+    }
+  }
+}
+
+void Writer::finalizeRelocatableOutput() {
+  symtabSection->finalizeContents();
+  uint64_t nextFileOff = fileOff;
+
+  for (OutputSegment *seg : outputSegments) {
+    for (OutputSection *osec : seg->getSections()) {
+      auto *concat = dyn_cast<ConcatOutputSection>(osec);
+      if (!concat)
+        continue;
+
+      std::vector<relocation_info> &outputRelocs = objectRelocations[osec];
+      for (const ConcatInputSection *isec : concat->inputs) {
+        for (const Relocation &r : isec->relocs) {
+          const uint64_t address = isec->outSecOff + r.offset;
+          if (address >
+              static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+            error("M68k NeXTSTEP -r section relocation offset exceeds 31 bits");
+            continue;
+          }
+
+          relocation_info outReloc{};
+          outReloc.r_address = address;
+          outReloc.r_pcrel = r.pcrel;
+          outReloc.r_length = r.length;
+          outReloc.r_extern = r.isExtern;
+          outReloc.r_type = r.type;
+          if (r.isExtern) {
+            auto *sym = r.referent.dyn_cast<Symbol *>();
+            if (!sym || sym->symtabIndex == UINT32_MAX) {
+              error("M68k NeXTSTEP -r relocation at " +
+                    isec->getLocation(r.offset) +
+                    " refers to a symbol omitted from the output symbol table");
+              continue;
+            }
+            if (sym->symtabIndex > 0x00ffffff) {
+              error("M68k NeXTSTEP -r symbol index exceeds relocation format "
+                    "limit");
+              continue;
+            }
+            outReloc.r_symbolnum = sym->symtabIndex;
+          } else if (auto *referentIsec =
+                         r.referent.dyn_cast<InputSection *>()) {
+            if (!referentIsec->parent || !referentIsec->parent->index) {
+              error("M68k NeXTSTEP -r local relocation has no output section");
+              continue;
+            }
+            if (referentIsec->parent->index > 0x00ffffff) {
+              error("M68k NeXTSTEP -r section index exceeds relocation format "
+                    "limit");
+              continue;
+            }
+            outReloc.r_symbolnum = referentIsec->parent->index;
+          } else {
+            outReloc.r_symbolnum = R_ABS;
+          }
+          outputRelocs.push_back(outReloc);
+        }
+      }
+
+      llvm::stable_sort(outputRelocs,
+                        [](const relocation_info &a, const relocation_info &b) {
+                          return a.r_address < b.r_address;
+                        });
+      osec->flags &= ~(S_ATTR_EXT_RELOC | S_ATTR_LOC_RELOC);
+      for (const relocation_info &reloc : outputRelocs)
+        osec->flags |= reloc.r_extern ? S_ATTR_EXT_RELOC : S_ATTR_LOC_RELOC;
+      if (outputRelocs.size() > UINT32_MAX) {
+        error("M68k NeXTSTEP -r has too many section relocations");
+        continue;
+      }
+      osec->relocationCount = outputRelocs.size();
+      if (!outputRelocs.empty()) {
+        nextFileOff = alignTo(nextFileOff, sizeof(uint32_t));
+        if (nextFileOff > UINT32_MAX) {
+          error("M68k NeXTSTEP -r relocation offset exceeds 32 bits");
+          continue;
+        }
+        osec->relocationFileOff = nextFileOff;
+        nextFileOff += outputRelocs.size() * sizeof(relocation_info);
+      }
+    }
+  }
+
+  nextFileOff = alignTo(nextFileOff, target->wordSize);
+  if (nextFileOff > UINT32_MAX) {
+    error("M68k NeXTSTEP -r symbol table offset exceeds 32 bits");
+    return;
+  }
+  symtabSection->fileOff = nextFileOff;
+  nextFileOff += symtabSection->getFileSize();
+  nextFileOff = alignTo(nextFileOff, stringTableSection->align);
+  if (nextFileOff > UINT32_MAX) {
+    error("M68k NeXTSTEP -r string table offset exceeds 32 bits");
+    return;
+  }
+  stringTableSection->fileOff = nextFileOff;
+  nextFileOff += stringTableSection->getFileSize();
+  if (nextFileOff > UINT32_MAX)
+    error("M68k NeXTSTEP -r output exceeds 32-bit Mach-O file limits");
+  fileOff = nextFileOff;
 }
 
 void Writer::finalizeLinkEditSegment() {
@@ -1564,8 +1861,9 @@ void Writer::assignAddresses(OutputSegment *seg) {
 
 void Writer::openFile() {
   Expected<std::unique_ptr<FileOutputBuffer>> bufferOrErr =
-      FileOutputBuffer::create(config->outputFile, fileOff,
-                               FileOutputBuffer::F_executable);
+      FileOutputBuffer::create(
+          config->outputFile, fileOff,
+          config->outputType == MH_OBJECT ? 0 : FileOutputBuffer::F_executable);
 
   if (!bufferOrErr)
     fatal("failed to open " + config->outputFile + ": " +
@@ -1585,8 +1883,20 @@ void Writer::writeSections() {
   parallelForEach(osecs.begin(), osecs.end(), [&](const OutputSection *osec) {
     osec->writeTo(buf + osec->fileOff);
   });
-  if (config->outputType == MH_PRELOAD)
+  if (config->outputType == MH_PRELOAD || config->outputType == MH_OBJECT)
     in.header->writeTo(buf);
+  if (config->outputType == MH_OBJECT) {
+    for (const auto &entry : objectRelocations) {
+      const OutputSection *osec = entry.first;
+      uint8_t *relocBuf = buf + osec->relocationFileOff;
+      for (const relocation_info &reloc : entry.second) {
+        target->writeRelocationInfo(relocBuf, reloc);
+        relocBuf += sizeof(relocation_info);
+      }
+    }
+    symtabSection->writeTo(buf + symtabSection->fileOff);
+    stringTableSection->writeTo(buf + stringTableSection->fileOff);
+  }
 }
 
 void Writer::applyOptimizationHints() {
@@ -1683,7 +1993,8 @@ void Writer::writeOutputFile() {
   if (config->outputType == MH_PRELOAD && errorCount())
     return;
   openFile();
-  reportPendingUndefinedSymbols();
+  if (config->outputType != MH_OBJECT)
+    reportPendingUndefinedSymbols();
   if (errorCount())
     return;
   writeSections();
@@ -1699,32 +2010,38 @@ void Writer::writeOutputFile() {
 }
 
 template <class LP> void Writer::run() {
-  treatSpecialUndefineds();
-  if (config->entry && needsBinding(config->entry))
+  const bool isRelocatable = config->outputType == MH_OBJECT;
+  if (isRelocatable)
+    validateRelocatableInput();
+  else
+    treatSpecialUndefineds();
+  if (!isRelocatable && config->entry && needsBinding(config->entry))
     in.stubs->addEntry(config->entry);
 
   // Canonicalization of all pointers to InputSections should be handled by
   // these two scan* methods. I.e. from this point onward, for all live
   // InputSections, we should have `isec->canonical() == isec`.
-  scanSymbols();
+  if (!isRelocatable)
+    scanSymbols();
   if (in.objcStubs->isNeeded())
     in.objcStubs->setUp();
   if (in.objcMethList->isNeeded())
     in.objcMethList->setUp();
   scanRelocations();
-  if (in.initOffsets->isNeeded())
+  if (!isRelocatable && in.initOffsets->isNeeded())
     in.initOffsets->setUp();
 
   // Do not proceed if there were undefined or duplicate symbols.
-  reportPendingUndefinedSymbols();
+  if (!isRelocatable)
+    reportPendingUndefinedSymbols();
   reportPendingDuplicateSymbols();
   if (errorCount())
     return;
 
-  if (in.stubHelper && in.stubHelper->isNeeded())
+  if (!isRelocatable && in.stubHelper && in.stubHelper->isNeeded())
     in.stubHelper->setUp();
 
-  if (in.objCImageInfo->isNeeded())
+  if (!isRelocatable && in.objCImageInfo->isNeeded())
     in.objCImageInfo->finalizeContents();
 
   // At this point, we should know exactly which output sections are needed,
@@ -1739,6 +2056,8 @@ template <class LP> void Writer::run() {
   sortSegmentsAndSections();
   createLoadCommands<LP>();
   finalizeAddresses();
+  if (isRelocatable)
+    finalizeRelocatableOutput();
 
   llvm::thread mapFileWriter([&] {
     if (LLVM_ENABLE_THREADS && config->timeTraceEnabled)
@@ -1748,8 +2067,10 @@ template <class LP> void Writer::run() {
       timeTraceProfilerFinishThread();
   });
 
-  finalizeLinkEditSegment();
-  validateFixedVMReservations();
+  if (!isRelocatable) {
+    finalizeLinkEditSegment();
+    validateFixedVMReservations();
+  }
   writeOutputFile();
   mapFileWriter.join();
 }

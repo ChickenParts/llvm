@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-# The original next/csu crt0.o recipe is bounded here to its uncombined input
-# objects plus an explicit ld64.lld -r capability gate. The actual inputs
-# trigger an unsupported-option warning and unresolved main/exit errors; a
-# separate dependency-free link probe shows that -r can produce MH_EXECUTE.
-# No original source or SDK file is modified by these targets.
+# The original next/csu crt0.o recipe is bounded here to its preprocessed,
+# assembled, compiled, relocatably combined startup objects, and a small later
+# final link. No original source or SDK file is modified by these targets.
 set(NEXT_LIBC_CSU_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/next/csu")
 set(NEXT_LIBC_CSU_OUTPUT_DIR
   "${CMAKE_BINARY_DIR}/libc-34.1-next-csu-startup")
@@ -22,6 +20,8 @@ set(NEXT_LIBC_CSU_OBJECTS_STAMP
   "${NEXT_LIBC_CSU_OUTPUT_DIR}/objects-validated.json")
 set(NEXT_LIBC_CSU_COMBINE_ATTEMPT
   "${NEXT_LIBC_CSU_OUTPUT_DIR}/ld64-r-attempt.macho")
+set(NEXT_LIBC_CSU_FINAL_ATTEMPT
+  "${NEXT_LIBC_CSU_COMBINE_ATTEMPT}.final")
 set(NEXT_LIBC_CSU_COMBINE_STAMP
   "${NEXT_LIBC_CSU_OUTPUT_DIR}/combined-object-validated.json")
 set(NEXT_LIBC_CSU_ASM_ADAPTER
@@ -139,15 +139,15 @@ add_custom_command(OUTPUT "${NEXT_LIBC_CSU_OBJECTS_STAMP}"
 add_custom_target(nextstep-original-libc-csu-objects
   DEPENDS "${NEXT_LIBC_CSU_OBJECTS_STAMP}")
 
-# The actual startup inputs fail ld64.lld -r with an unsupported-option
-# warning and unresolved main/exit errors; a dependency-free probe shows that
-# -r can emit MH_EXECUTE. The checker preserves any attempt and requires
-# MH_OBJECT before accepting a combined startup object.
+# Combine the actual startup inputs as MH_OBJECT without resolving main/exit,
+# then prove that the resulting object can participate in an ordinary static
+# executable link.
 add_custom_command(OUTPUT "${NEXT_LIBC_CSU_COMBINE_STAMP}"
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_CSU_OBJECT_CHECKER}"
     --mode combine
     --objdump "${NEXT_LIBC_CSU_OBJDUMP}"
     --nm "${NEXT_LIBC_CSU_NM}"
+    --mc "${NEXT_LIBC_CSU_MC}"
     --linker "${NEXT_LINKER}"
     --asm-object "${NEXT_LIBC_CSU_ASM_OBJECT}"
     --init-object "${NEXT_LIBC_CSU_INIT_OBJECT}"
@@ -155,9 +155,10 @@ add_custom_command(OUTPUT "${NEXT_LIBC_CSU_COMBINE_STAMP}"
     --stamp "${NEXT_LIBC_CSU_COMBINE_STAMP}"
   DEPENDS "${NEXT_LIBC_CSU_OBJECTS_STAMP}" ${NEXT_LIBC_CSU_INPUTS}
     "${NEXT_LINKER}" "${NEXT_LIBC_CSU_OBJECT_CHECKER}"
-    "${NEXT_LIBC_CSU_OBJDUMP}" "${NEXT_LIBC_CSU_NM}" "${NEXT_RUBY}"
-  BYPRODUCTS "${NEXT_LIBC_CSU_COMBINE_ATTEMPT}"
-  COMMENT "Probing ld64.lld for the original crt0 relocatable combine"
+    "${NEXT_LIBC_CSU_OBJDUMP}" "${NEXT_LIBC_CSU_NM}"
+    "${NEXT_LIBC_CSU_MC}" "${NEXT_RUBY}"
+  BYPRODUCTS "${NEXT_LIBC_CSU_COMBINE_ATTEMPT}" "${NEXT_LIBC_CSU_FINAL_ATTEMPT}"
+  COMMENT "Combining original crt0 objects and checking a subsequent final link"
   VERBATIM)
 add_custom_target(nextstep-original-libc-csu-relocatable
   DEPENDS "${NEXT_LIBC_CSU_COMBINE_STAMP}")
