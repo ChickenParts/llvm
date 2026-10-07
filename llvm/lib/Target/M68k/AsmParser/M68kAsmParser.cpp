@@ -53,6 +53,7 @@ class M68kAsmParser : public MCTargetAsmParser {
 
   bool isExpr();
   ParseStatus parseImm(OperandVector &Operands);
+  ParseStatus parseBitfieldMemOp(OperandVector &Operands);
   ParseStatus parseDRegPair(OperandVector &Operands);
   ParseStatus parseMemOp(OperandVector &Operands);
   ParseStatus parseRegOrMoveMask(OperandVector &Operands);
@@ -125,6 +126,12 @@ struct M68kMemOp {
   void print(raw_ostream &OS) const;
 };
 
+struct M68kBitfieldMemOp {
+  MCRegister BaseReg;
+  MCRegister OffsetReg;
+  MCRegister WidthReg;
+};
+
 /// An parsed M68k assembly operand.
 class M68kOperand : public MCParsedAsmOperand {
   typedef MCParsedAsmOperand Base;
@@ -134,6 +141,7 @@ class M68kOperand : public MCParsedAsmOperand {
     Token,
     Imm,
     MemOp,
+    BitfieldMem,
   };
 
   KindTy Kind;
@@ -142,6 +150,7 @@ class M68kOperand : public MCParsedAsmOperand {
     StringRef Token;
     const MCExpr *Expr;
     M68kMemOp MemOp;
+    M68kBitfieldMemOp BitfieldMemOp;
   };
 
   template <unsigned N> bool isAddrN() const;
@@ -157,6 +166,7 @@ public:
 
   bool isMem() const override { return false; }
   bool isMemOp() const { return Kind == KindTy::MemOp; }
+  bool isBitfieldMem() const { return Kind == KindTy::BitfieldMem; }
 
   static void addExpr(MCInst &Inst, const MCExpr *Expr);
 
@@ -174,9 +184,12 @@ public:
   void addRegOperands(MCInst &Inst, unsigned N) const;
   bool isDRegPair() const;
   void addDRegPairOperands(MCInst &Inst, unsigned N) const;
+  void addBitfieldMemOperands(MCInst &Inst, unsigned N) const;
 
   static std::unique_ptr<M68kOperand> createMemOp(M68kMemOp MemOp, SMLoc Start,
                                                   SMLoc End);
+  static std::unique_ptr<M68kOperand>
+  createBitfieldMemOp(M68kBitfieldMemOp BitfieldMemOp, SMLoc Start, SMLoc End);
 
   // Token
   bool isToken() const override;
@@ -376,10 +389,26 @@ void M68kOperand::addDRegPairOperands(MCInst &Inst, unsigned N) const {
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
 }
 
+void M68kOperand::addBitfieldMemOperands(MCInst &Inst, unsigned N) const {
+  assert(isBitfieldMem() && "wrong operand kind");
+  assert((N == 3) && "a bit-field operand has base, offset, and width regs");
+  Inst.addOperand(MCOperand::createReg(BitfieldMemOp.BaseReg));
+  Inst.addOperand(MCOperand::createReg(BitfieldMemOp.OffsetReg));
+  Inst.addOperand(MCOperand::createReg(BitfieldMemOp.WidthReg));
+}
+
 std::unique_ptr<M68kOperand> M68kOperand::createMemOp(M68kMemOp MemOp,
                                                       SMLoc Start, SMLoc End) {
   auto Op = std::make_unique<M68kOperand>(KindTy::MemOp, Start, End);
   Op->MemOp = MemOp;
+  return Op;
+}
+
+std::unique_ptr<M68kOperand>
+M68kOperand::createBitfieldMemOp(M68kBitfieldMemOp BitfieldMemOp, SMLoc Start,
+                                 SMLoc End) {
+  auto Op = std::make_unique<M68kOperand>(KindTy::BitfieldMem, Start, End);
+  Op->BitfieldMemOp = BitfieldMemOp;
   return Op;
 }
 
@@ -1000,6 +1029,67 @@ ParseStatus M68kAsmParser::parseImm(OperandVector &Operands) {
   return ParseStatus::Success;
 }
 
+ParseStatus M68kAsmParser::parseBitfieldMemOp(OperandVector &Operands) {
+  // Only recognize the ROM's (%An){%Dn:%Dn} form. Leave other memory
+  // operands to parseMemOp without consuming any tokens.
+  if (getLexer().isNot(AsmToken::LParen))
+    return ParseStatus::NoMatch;
+  AsmToken Lookahead[4];
+  if (getLexer().peekTokens(Lookahead) != 4 ||
+      Lookahead[0].isNot(AsmToken::Percent) ||
+      Lookahead[1].isNot(AsmToken::Identifier) ||
+      Lookahead[2].isNot(AsmToken::RParen) ||
+      Lookahead[3].isNot(AsmToken::LCurly))
+    return ParseStatus::NoMatch;
+
+  SMLoc Start = getLexer().getLoc();
+  Parser.Lex(); // (
+
+  MCRegister BaseReg;
+  ParseStatus Result = parseRegister(BaseReg);
+  if (!Result.isSuccess())
+    return Error(getLexer().getLoc(),
+                 "expected address register in bit-field operand");
+  const MCRegisterClass &AR32 = getM68kMCRegisterClass(M68k::AR32RegClassID);
+  if (!AR32.contains(BaseReg))
+    return Error(Start, "bit-field memory base must be an address register");
+  if (getLexer().isNot(AsmToken::RParen))
+    return Error(getLexer().getLoc(), "expected ) after bit-field memory base");
+  Parser.Lex();
+
+  if (getLexer().isNot(AsmToken::LCurly))
+    return Error(getLexer().getLoc(), "expected { before bit-field selectors");
+  Parser.Lex();
+
+  const MCRegisterClass &DR32 = getM68kMCRegisterClass(M68k::DR32RegClassID);
+  MCRegister OffsetReg;
+  Result = parseRegister(OffsetReg);
+  if (!Result.isSuccess())
+    return Error(getLexer().getLoc(),
+                 "expected data register for bit-field offset");
+  if (!DR32.contains(OffsetReg))
+    return Error(Start, "bit-field offset register must be a data register");
+  if (getLexer().isNot(AsmToken::Colon))
+    return Error(getLexer().getLoc(), "expected : between bit-field selectors");
+  Parser.Lex();
+
+  MCRegister WidthReg;
+  Result = parseRegister(WidthReg);
+  if (!Result.isSuccess())
+    return Error(getLexer().getLoc(),
+                 "expected data register for bit-field width");
+  if (!DR32.contains(WidthReg))
+    return Error(Start, "bit-field width register must be a data register");
+  if (getLexer().isNot(AsmToken::RCurly))
+    return Error(getLexer().getLoc(), "expected } after bit-field selectors");
+  Parser.Lex();
+
+  M68kBitfieldMemOp BitfieldMemOp{BaseReg, OffsetReg, WidthReg};
+  Operands.push_back(M68kOperand::createBitfieldMemOp(BitfieldMemOp, Start,
+                                                      getLexer().getLoc()));
+  return ParseStatus::Success;
+}
+
 ParseStatus M68kAsmParser::parseDRegPair(OperandVector &Operands) {
   // This operand class is also considered for ordinary MULU.L register
   // operands. Check for the pair delimiter before consuming anything so
@@ -1507,6 +1597,11 @@ void M68kOperand::print(raw_ostream &OS, const MCAsmInfo &MAI) const {
 
   case KindTy::MemOp:
     MemOp.print(OS);
+    break;
+
+  case KindTy::BitfieldMem:
+    OS << "(%" << BitfieldMemOp.BaseReg << "){%" << BitfieldMemOp.OffsetReg
+       << ":%" << BitfieldMemOp.WidthReg << '}';
     break;
   }
 }

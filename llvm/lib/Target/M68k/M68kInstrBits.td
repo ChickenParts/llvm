@@ -128,6 +128,52 @@ defm BCLR : MxBIT<"bclr", 0b110, 0b010>;
 defm BSET : MxBIT<"bset", 0b111, 0b011>;
 defm BTST : MxBIT<"btst", 0b100, 0b000>;
 
+// The ROM uses these memory forms with register-specified offset and width.
+// Keep this initial native slice to address-register indirect memory operands;
+// other architecturally valid effective addresses and immediate fields remain
+// unsupported until they are needed by maintained source.
+class MxEncBFMem<string BFOpd> : MxEncMemOp {
+  let EA = (descend 0b010, (operand "$"#BFOpd#".base", 3));
+}
+
+class MxBFINS<MxBitfieldMemOperand BFMemOpd, MxEncMemOp EA_ENC>
+    : MxInst<(outs),
+             (ins MxType32d.ROp:$src, BFMemOpd:$bf),
+             "bfins\t$src, $bf", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1110111111, EA_ENC.EA),
+    (descend 0b0, (operand "$src", 3), 0b1, 0b00,
+             (operand "$bf.offset", 3), 0b1, 0b00,
+             (operand "$bf.width", 3)),
+    EA_ENC.Supplement
+  );
+}
+
+class MxBFEXTU<MxBitfieldMemOperand BFMemOpd, MxEncMemOp EA_ENC>
+    : MxInst<(outs MxType32d.ROp:$dst),
+             (ins BFMemOpd:$bf),
+             "bfextu\t$bf, $dst", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1110100111, EA_ENC.EA),
+    (descend 0b0, (operand "$dst", 3), 0b1, 0b00,
+             (operand "$bf.offset", 3), 0b1, 0b00,
+             (operand "$bf.width", 3)),
+    EA_ENC.Supplement
+  );
+}
+
+def BFINS32jdd : MxBFINS<MxBitfieldMem, MxEncBFMem<"bf">>;
+def BFEXTU32jdd : MxBFEXTU<MxBitfieldMem, MxEncBFMem<"bf">>;
+
 // Codegen patterns
 
 multiclass MxBITPatR<MxInst INSTd, MxInst INSTi, SDNode NODE> {

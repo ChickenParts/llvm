@@ -460,6 +460,21 @@ let MCOperandPredicate = [{ return STI.hasFeature(M68k::FeatureISA20); }] in {
 } // let MCOperandPredicate
 } // OPERAND_PCREL
 
+// A dynamic M68020 bit-field operand combines an address-register indirect
+// memory reference and its data-register offset and width selectors.
+def MxBitfieldMemClass : MxOpClass<"BitfieldMem"> {
+  let PredicateMethod = "isBitfieldMem";
+  let ParserMethod = "parseBitfieldMemOp";
+  let RenderMethod = "addBitfieldMemOperands";
+}
+class MxBitfieldMemOperand : Operand<i32> {
+  let OperandType = "OPERAND_MEMORY";
+  let PrintMethod = "printBitfieldMem";
+  let ParserMatchClass = MxBitfieldMemClass;
+  let MIOperandInfo = (ops AR32:$base, DR32:$offset, DR32:$width);
+}
+def MxBitfieldMem : MxBitfieldMemOperand;
+
 def MxImm : AsmOperandClass {
   let Name = "MxImm";
   let PredicateMethod = "isImm";
