@@ -196,7 +196,7 @@ module NextCSUAssembly
         when '.even'
           output << (current_section == '.data' ? '.balign 4' : '.balign 2')
         when '.fvmlib_init0', '.fvmlib_init1'
-          section = line.delete_prefix('.').sub('_init', '_init')
+          section = line.delete_prefix('.')
           current_section = line
           output << ".section __TEXT,__#{section}"
           output << '.balign 4'
