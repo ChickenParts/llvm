@@ -77,11 +77,15 @@ All three standalone assembly units now preprocess and translate independently
 through `standalone-assembly-stage`, with pinned inputs, exact dependency-set
 checks, historical `ASSEMBLER` handling and instruction/data inventories. The
 original inventories remain 66/4/286 instructions and 15/0/272 data bytes.
-The translated `misc.o` assembles; missing M68k MC operations still block
-`sacrt0.o`, `libc.o`, `libsa.a`, boot and diagnostics (LLVM issue #100). No
+All three translated standalone units assemble, and the complete 19-member
+`libsa.a` builds. Boot and diagnostics link with original memcpy and
+driver-queried compiler-rt builtins; neither image has undefined symbols. No
 raw-opcode substitution or source omission is used. The object checker records
 the correct `lsr.l #8` bytes despite the disassembler printing zero (#101).
-No successful boot or diagnostics link is claimed. LLVM issue #99's linker
+Pinned guest checks accept diagnostics startup and trap #13 return, and boot
+startup followed by its handled second-stage read failure. Full kernel loading
+and handoff remain open; these startup checks do not accept a complete boot.
+LLVM issue #99's linker
 fix supports static M68k `MH_PRELOAD` output, named `-segaddr` addresses,
 `-seg1addr`/`-image_base`, and `-segalign`. Payload starts immediately after
 the external header; segment sizes are padded independently. The supported
@@ -100,7 +104,8 @@ gate is separate from general `MH_PRELOAD` or ROM layout validation.
 An explicit linker `-e` sets `LC_UNIXTHREAD` for consumers that honor it;
 the original standalone loader instead enters at the first segment's address,
 so the boot/diagnostics gate independently requires `_entry` at that address.
-Passing this layout check will still require guest execution acceptance.
+The bounded guest startup checks above supplement this layout gate; complete
+kernel handoff remains a separate acceptance requirement.
 
 The RELEASE040 build now compiles all seven C objects that previously failed.
 Pinned, output-only adapters translate cast-lvalue operations and inline
