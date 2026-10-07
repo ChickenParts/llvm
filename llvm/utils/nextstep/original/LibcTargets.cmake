@@ -117,6 +117,9 @@ set(NEXT_LIBC_DES_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/des")
 set(NEXT_LIBC_DES_CFILES des_crypt.c des_soft.c)
 set(NEXT_LIBC_DES_ARCHIVE_CHECKER
   "${CMAKE_CURRENT_LIST_DIR}/check-libc-ns-des-archive.rb")
+set(NEXT_LIBC_DES_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-des-compat")
+set(NEXT_LIBC_DES_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-des.rb")
+set(NEXT_LIBC_DES_ADAPTER_TEST "${CMAKE_CURRENT_LIST_DIR}/test-libc-des-adapter.rb")
 set(NEXT_LIBC_DES_CONFIGURE_INPUTS
   "${NEXT_LIBC_DES_SOURCE_DIR}/Makefile"
   "${NEXT_LIBC_DES_SOURCE_DIR}/des.h"
@@ -124,6 +127,8 @@ set(NEXT_LIBC_DES_CONFIGURE_INPUTS
   "${NEXT_LIBC_DES_SOURCE_DIR}/des_crypt.h"
   "${NEXT_LIBC_DES_SOURCE_DIR}/softdesdata.c"
   "${NEXT_LIBC_DES_ARCHIVE_CHECKER}"
+  "${NEXT_LIBC_DES_ADAPTER_HELPER}"
+  "${NEXT_LIBC_DES_ADAPTER_TEST}"
   "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
   "${NEXT_LIBC_NS_DES_LINK_TEST}"
   "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
@@ -134,6 +139,19 @@ foreach(source IN LISTS NEXT_LIBC_DES_CFILES)
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${NEXT_LIBC_DES_CONFIGURE_INPUTS})
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_DES_ADAPTER_HELPER}"
+    --source-dir "${NEXT_LIBC_DES_SOURCE_DIR}"
+    --work-dir "${CMAKE_BINARY_DIR}"
+    --output-dir "${NEXT_LIBC_DES_ADAPTER_DIR}"
+  RESULT_VARIABLE NEXT_LIBC_DES_ADAPTER_RESULT)
+if(NOT NEXT_LIBC_DES_ADAPTER_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not stage the guarded original libc/DES adapter")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${NEXT_LIBC_DES_ADAPTER_DIR}/des_soft.c"
+  "${NEXT_LIBC_DES_ADAPTER_DIR}/inputs.json"
+  "${NEXT_LIBC_DES_ADAPTER_DIR}/.prepare-libc-des-fingerprint")
 
 set(NEXT_LIBC_GEN_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/gen")
 set(NEXT_LIBC_GEN_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-gen-compat")
@@ -208,6 +226,8 @@ function(next_libc_component target_suffix archive_suffix source_directory)
         (source STREQUAL "exit.c" OR source STREQUAL "fread.c" OR
          source STREQUAL "fwrite.c"))
       set(source_path "${NEXT_LIBC_STDIO_ADAPTER_DIR}/${source}")
+    elseif(target_suffix STREQUAL "des" AND source STREQUAL "des_soft.c")
+      set(source_path "${NEXT_LIBC_DES_ADAPTER_DIR}/${source}")
     elseif(target_suffix STREQUAL "gen")
       set(source_path "${NEXT_LIBC_GEN_ADAPTER_DIR}/${source}")
     else()
@@ -365,7 +385,8 @@ add_custom_command(TARGET next_libc_ns POST_BUILD
   VERBATIM)
 
 next_libc_component(des des libc/des ${NEXT_LIBC_DES_CFILES})
-target_include_directories(next_libc_des PRIVATE "${NEXT_LIBC_ROOT}/libc")
+target_include_directories(next_libc_des PRIVATE
+  "${NEXT_LIBC_DES_SOURCE_DIR}" "${NEXT_LIBC_ROOT}/libc")
 add_custom_command(TARGET next_libc_des POST_BUILD
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_DES_ARCHIVE_CHECKER}"
     --group des
@@ -379,6 +400,16 @@ add_custom_target(nextstep-test-libc-ns-des-archives
     --checker "${NEXT_LIBC_NS_ARCHIVE_CHECKER}"
   DEPENDS "${NEXT_LIBC_NS_ARCHIVE_CHECKER}"
     "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
+  VERBATIM)
+
+add_custom_target(nextstep-test-libc-des-adapter
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_DES_ADAPTER_TEST}"
+    --source-dir "${NEXT_LIBC_DES_SOURCE_DIR}"
+    --work-root "${CMAKE_BINARY_DIR}"
+    --helper "${NEXT_LIBC_DES_ADAPTER_HELPER}"
+  DEPENDS "${NEXT_LIBC_DES_ADAPTER_HELPER}" "${NEXT_LIBC_DES_ADAPTER_TEST}"
+    "${NEXT_LIBC_DES_SOURCE_DIR}/des_soft.c"
+    "${NEXT_LIBC_DES_SOURCE_DIR}/Makefile"
   VERBATIM)
 
 # Each fixture links its component archive before the unmodified SDK import
