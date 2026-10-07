@@ -1008,6 +1008,52 @@ class MxFMove_FP_EA_MC<string size, bits<3> format,
   );
 }
 
+// The ROM uses source-format FADD/FSUB forms without result-rounding suffixes.
+// Keep these MC-only until their floating-point code-generation semantics are
+// modeled.  This narrow batch covers Dn single sources and immediate byte,
+// word, and long sources.
+class MxFAddSub_EA_FP_MC<string mnemonic, string size, bits<3> format,
+                        bits<7> opmode, MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxInst<(outs MxOp32AddrMode_fpr.Op:$dst),
+             (ins MxOp32AddrMode_fpr.Op:$srcdst, EAOp.Op:$src),
+             "f"#mnemonic#"."#size#"\t$src, $dst", []> {
+  let Constraints = "$srcdst = $dst";
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b010, format, (operand "$dst", 3), opmode),
+    EAEnc.Supplement
+  );
+}
+
+def FADD_S_d_FP
+    : MxFAddSub_EA_FP_MC<"add", "s", 0b001, 0b0100010,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+def FADD_B_i_FP
+    : MxFAddSub_EA_FP_MC<"add", "b", 0b110, 0b0100010,
+                         MxOp8AddrMode_i, MxEncAddrMode_i<"src", 8>>;
+def FADD_W_i_FP
+    : MxFAddSub_EA_FP_MC<"add", "w", 0b100, 0b0100010,
+                         MxOp16AddrMode_i, MxEncAddrMode_i<"src", 16>>;
+def FADD_L_i_FP
+    : MxFAddSub_EA_FP_MC<"add", "l", 0b000, 0b0100010,
+                         MxOp32AddrMode_i, MxEncAddrMode_i<"src", 32>>;
+
+def FSUB_S_d_FP
+    : MxFAddSub_EA_FP_MC<"sub", "s", 0b001, 0b0101000,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+def FSUB_B_i_FP
+    : MxFAddSub_EA_FP_MC<"sub", "b", 0b110, 0b0101000,
+                         MxOp8AddrMode_i, MxEncAddrMode_i<"src", 8>>;
+def FSUB_W_i_FP
+    : MxFAddSub_EA_FP_MC<"sub", "w", 0b100, 0b0101000,
+                         MxOp16AddrMode_i, MxEncAddrMode_i<"src", 16>>;
+def FSUB_L_i_FP
+    : MxFAddSub_EA_FP_MC<"sub", "l", 0b000, 0b0101000,
+                         MxOp32AddrMode_i, MxEncAddrMode_i<"src", 32>>;
+
 // This batch enables Dn direct only for integer-long and single formats, and
 // immediate sources only for their 32-bit encodings. The PRM also defines
 // immediate source forms for other formats, which remain unimplemented here.
