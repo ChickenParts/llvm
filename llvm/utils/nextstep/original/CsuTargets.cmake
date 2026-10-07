@@ -139,8 +139,10 @@ add_custom_command(OUTPUT "${NEXT_LIBC_CSU_OBJECTS_STAMP}"
 add_custom_target(nextstep-original-libc-csu-objects
   DEPENDS "${NEXT_LIBC_CSU_OBJECTS_STAMP}")
 
-# ld64.lld currently accepts -r but writes MH_EXECUTE. The checker preserves
-# that attempt as evidence and fails unless the result is a true MH_OBJECT.
+# The actual startup inputs fail ld64.lld -r with an unsupported-option
+# warning and unresolved main/exit errors; a dependency-free probe shows that
+# -r can emit MH_EXECUTE. The checker preserves any attempt and requires
+# MH_OBJECT before accepting a combined startup object.
 add_custom_command(OUTPUT "${NEXT_LIBC_CSU_COMBINE_STAMP}"
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_CSU_OBJECT_CHECKER}"
     --mode combine
