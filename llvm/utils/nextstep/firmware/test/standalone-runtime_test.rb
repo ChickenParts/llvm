@@ -105,4 +105,13 @@ class StandaloneRuntimeTest < Minitest::Test
 
     assert_equal 2, cmake.scan(expected).length
   end
+
+  def test_rom_link_places_original_memcpy_and_compiler_rt_after_recipe_objects
+    cmake = File.read(File.expand_path('../CMakeLists.txt', __dir__))
+    link = cmake[/add_custom_command\(\s*OUTPUT "\$\{rom_mon\}"(.*?)\n  VERBATIM/m, 1]
+
+    assert link, 'ROM link custom command must remain defined'
+    assert_match(/\$\{rom_objects\}\s+"\$\{stand_memcpy_object\}"\s+"\$\{NEXT_COMPILER_RT_BUILTINS\}"\s+-o\s+"\$\{rom_mon\}"/, link)
+    assert_match(/DEPENDS.*?\$\{rom_objects\}.*?"\$\{stand_memcpy_object\}".*?"\$\{NEXT_COMPILER_RT_BUILTINS\}"/m, link)
+  end
 end

@@ -13,6 +13,13 @@ module NextROMC
     'sys/main.c' => ['6eaa07deca968ecafd5c5cb159ee512ddd18708ead7da03d7e6dc4da8dddcb72', 0, 0, 0],
     'next/spl.h' => ['eb52e89cee5c7905af1c2eca8a45b9f2af57849b5386b5dc1ae6821cc0bdda28', 0, 0, 0]
   }.freeze
+  INTERRUPT_HANDLER_CALLEES = {
+    '_SCSIIntrHandler' => '_SCSIIntr',
+    '_SCCIntrHandler' => '_SCCIntr',
+    '_SystemTimerIntrHandler' => '_SystemTimerIntr',
+    '_SoundOutIntrHandler' => '_SoundOutIntr',
+    '_SoundOutOverRunIntrHandler' => '_SoundOutOverRunIntr'
+  }.freeze
 
   # GNU cast-lvalue increments update the underlying variable by the cast
   # pointee size, even when that variable holds a byte pointer or an integer.
@@ -40,8 +47,55 @@ module NextROMC
     source
   end
 
+  def extract_interrupt_handlers(source)
+    match = source.match(
+      /^static void intrSetUp\(\)\s*\{\s*\/\* create some asm for intrs \*\/(.*?)^\}/m
+    )
+    raise ArgumentError, 'original POT interrupt setup routine changed' unless match
+
+    statements = match[1].scan(/\basm\s*\(\s*"([^"]*)"\s*\)\s*;/).flatten
+    statements.map! { |statement| statement.gsub(/\s+/, ' ').strip }
+    expected = INTERRUPT_HANDLER_CALLEES.flat_map do |handler, callee|
+      [".globl #{handler}", "#{handler}:", 'moveml #0x7ffe,sp@-',
+       "jsr #{callee}", 'moveml sp@+,#0x7ffe', 'rte']
+    end
+    raise ArgumentError, 'original POT interrupt handler assembly changed' unless statements == expected
+
+    assembly = statements.map do |statement|
+      case statement
+      when /\A(?:\.globl\s|[A-Za-z_.$][A-Za-z0-9_.$]*:\z)/
+        statement
+      when 'moveml #0x7ffe,sp@-'
+        'movem.l %d1-%d7/%a0-%a6, -(%sp)'
+      when 'moveml sp@+,#0x7ffe'
+        'movem.l (%sp)+, %d1-%d7/%a0-%a6'
+      else
+        external = statement.start_with?('jsr ') ? [statement.split.last] : []
+        NextStandaloneAssembly.translate_instruction(statement, 0, {}, [], [], external, {})
+      end
+    end
+    file_scope_assembly = assembly.map { |line| (line + "\n").dump }.join("\n")
+    source.sub(match[0]) { "__asm__(\n#{file_scope_assembly}\n);" }
+  end
+
+  def retain_interrupt_callees(source)
+    INTERRUPT_HANDLER_CALLEES.each_value do |callee|
+      name = callee.delete_prefix('_')
+      pattern = /^static\s+void\s+#{Regexp.escape(name)}\s*\(/m
+      matches = source.scan(pattern).length
+      raise ArgumentError, "original POT interrupt body #{name} changed" unless matches == 1
+
+      source = source.sub(pattern) { |definition| definition.sub('static', 'static __attribute__((used))') }
+    end
+    source
+  end
+
   def adapt(source, relative)
     source = adapt_casts(source, INPUTS.fetch(relative).drop(1))
+    if relative == 'pot/POT.c'
+      source = extract_interrupt_handlers(source)
+      source = retain_interrupt_callees(source)
+    end
     if relative == 'next/spl.h'
       # Keep the original two volatile status-register operations, using a
       # defined 16-bit result and register operands instead of fake memory
@@ -55,7 +109,7 @@ module NextROMC
       return source
     end
     source = source.sub('extern struct u_char etherbcastaddr[];', 'extern u_char etherbcastaddr[];') if relative == 'dev/en.c'
-    source.gsub(/asm\s*\(\s*"([^"\n]*)"\s*\)/) do |original|
+    source.gsub(/(?<!_)asm\s*\(\s*"([^"\n]*)"\s*\)/) do |original|
       body = Regexp.last_match[1]
       if body.match?(/\A(?:movw|moveml|movml)\s/)
         body = body.sub(/\Amovml\b/, 'moveml')

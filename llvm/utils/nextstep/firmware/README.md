@@ -143,15 +143,21 @@ objects and all 34 RELEASE040 objects compiled at O1 without omitting recipe
 units. Boot and diagnostics linked as `MH_PRELOAD` images with 73,728-byte
 loaded payloads each.
 
-The O1 RELEASE040 link still fails before the unchanged 65536-byte size check.
-It reports `___modsi3`, `___umodsi3`, `_memcpy`, `_SystemTimerIntrHandler`,
-`_SCCIntrHandler`, and `_SoundOutIntrHandler` as undefined. The arithmetic
-helpers exist in the configured compiler-rt archive, and the original memcpy
-object is built for standalone images, but neither was passed to the ROM link.
-The three interrupt labels are inline assembly inside the original unused
-static `intrSetUp` routine in `pot/POT.c`, which Clang does not emit. No ROM
-image passed the raw file-size gate, so PROM packaging and ROM execution remain
-unaccepted. The existing raw 65536-byte and 128 KB PROM limits were unchanged.
+The first O1 RELEASE040 link exposed missing target inputs and interrupt entry
+points. The ROM link now appends the same original memcpy object and compiler-rt
+archive used by standalone links, resolving `___modsi3`, `___umodsi3`, and
+`_memcpy`. The maintained adapter extracts the original interrupt entry
+assembly from the unused static `intrSetUp` routine at file scope and marks its
+five original static callees as used. Object tests verify that all five handler
+and callee symbols are emitted and that the three ROM-referenced handlers begin
+with the original MOVEM save, JSR, MOVEM restore, and RTE sequence, without a C
+prologue. The complete O1 ROM link now reaches the unchanged raw-size guard but
+produces a 144,176-byte Mach-O, above the historical 65,536-byte maximum. The
+guard rejects it, so PROM packaging is not run and O1 ROM execution remains
+unaccepted. The O1 guest check also failed before the second-stage request: the
+ROM reported a BOOTP timeout and then a bus error. That runtime result is being
+tracked separately; it is not accepted as a successful O1 boot. The existing
+raw 65,536-byte and 128 KB PROM limits remain unchanged.
 
 `ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
 `mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original
