@@ -201,9 +201,30 @@ class FirmwareReceiptTest < Minitest::Test
       end
 
       manifest = NextFirmware.standalone_manifest(root)
+      assert_equal 0, manifest.fetch('optimization')
       %w[stand/bootvers.c stand/diagvers.c].each do |source|
         assert_equal Digest::SHA256.file(File.join(root, source)).hexdigest,
                      manifest.fetch('version_source_sha256').fetch(source)
+      end
+    end
+  end
+
+  def test_standalone_manifest_records_the_selected_optimization_profile
+    require 'tmpdir'
+    require 'fileutils'
+
+    Dir.mktmpdir do |directory|
+      root = File.join(directory, 'mach')
+      (NextFirmware::STAND_REQUIRED_SOURCES + %w[stand/Makefile stand/bootvers.c stand/diagvers.c]).each do |relative|
+        path = File.join(root, relative)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, "fixture: #{relative}\n")
+      end
+
+      assert_equal 1, NextFirmware.standalone_manifest(root, optimization_level: 1)
+                          .fetch('optimization')
+      assert_raises(ArgumentError) do
+        NextFirmware.standalone_manifest(root, optimization_level: 2)
       end
     end
   end

@@ -113,7 +113,10 @@ module NextFirmware
     defines << '-DMONITOR'
   end
 
-  def standalone_manifest(mach_root)
+  def standalone_manifest(mach_root, optimization_level: 0)
+    unless %w[0 1].include?(optimization_level.to_s)
+      raise ArgumentError, 'standalone optimization level must be 0 or 1'
+    end
     root = File.realpath(mach_root)
     version_sources = %w[stand/bootvers.c stand/diagvers.c]
     (STAND_REQUIRED_SOURCES + version_sources).each do |relative|
@@ -136,7 +139,7 @@ module NextFirmware
       'libsa_objects' => STAND_LIBSA_OBJECTS,
       'boot_text_address' => '0x4380000',
       'diagnostics_text_address' => '0x4340000',
-      'optimization' => 0
+      'optimization' => optimization_level.to_i
     }
   end
 
@@ -505,13 +508,15 @@ module NextFirmware
     command = arguments.shift
     case command
     when 'standalone-manifest'
-      options = {}
+      options = {optimization_level: '0'}
       OptionParser.new do |parser|
         parser.on('--mach-root PATH') { |value| options[:mach_root] = value }
         parser.on('--output PATH') { |value| options[:output] = value }
+        parser.on('--optimization-level LEVEL') { |value| options[:optimization_level] = value }
       end.parse!(arguments)
       raise ArgumentError, 'standalone-manifest requires --mach-root and --output' unless options.values_at(:mach_root, :output).all?
-      File.write(options[:output], JSON.pretty_generate(standalone_manifest(options[:mach_root])) + "\n")
+      File.write(options[:output], JSON.pretty_generate(
+        standalone_manifest(options[:mach_root], optimization_level: options[:optimization_level])) + "\n")
     when 'release-manifest'
       options = {}
       OptionParser.new do |parser|

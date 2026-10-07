@@ -24,8 +24,18 @@ ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build boot d
 ninja -C /mnt/build/llvm/nextstep-bringup/firmware-overlay-20261005/build release040
 ```
 
+`NEXT_OPTIMIZATION_LEVEL` accepts `0` or `1` and defaults to `0`. To validate
+the original O1 profile, configure a separate build directory with the same
+source, SDK, and toolchain paths above, use `-DNEXT_OPTIMIZATION_LEVEL=1`, and
+run the same Ninja targets. Keep the O0 and O1 build directories separate.
+`helper-tests` exercises the default, both supported values, and rejection of
+unsupported values. The standalone manifest records the selected level.
+
 The target compiler flags use `--target=m68k-next-nextstep`, `-mcpu=M68040`,
-GNU89, soft-float, common symbols, writable string literals, and `-O0`. The
+GNU89, soft-float, common symbols, writable string literals, and the selected
+optimization level. C and assembly compile actions receive the selected
+`-O0` or `-O1`; generated `genassym.c` LLVM IR extraction remains at its
+existing `-O1`. The
 standalone rules preserve `stand/Makefile`'s fixed addresses, source groups,
 `libsa.a` member order, and startup/version/link inputs. The old `-bsd` dialect
 flag is represented as `-std=gnu89`. Boot and diagnostics version C files are
@@ -46,10 +56,11 @@ For RELEASE040, the host-side Ruby parser reads `conf/RELEASE040`, `conf/files`,
 and `conf/files.next`. It selects `standard` rows and optional rows enabled by
 the release, preserves source order, and deduplicates repeated files such as
 `dev/dma.c`. The target build applies its option defines and links the monitor
-at the recorded `0x01000000` text address with 16-byte segment alignment. A
-post-link guard rejects raw Mach-O files larger than the historical 65536-byte
-limit. This is a conservative file-size gate, not a flattened PROM payload
-size check.
+at the recorded `0x01000000` text address with 16-byte segment alignment. The
+65536-byte raw Mach-O limit and 128 KB PROM output size remain unchanged in
+both profiles. A post-link guard rejects raw Mach-O files larger than the
+historical 65536-byte limit. This is a conservative file-size gate, not a
+flattened PROM payload size check.
 
 The ROM `assym.h` is derived without running a target executable. Ruby invokes
 the configured Clang to compile the unmodified `sys/genassym.c` to optimized
@@ -110,12 +121,11 @@ kernel handoff remains a separate acceptance requirement.
 `rom-assembly-stage` preprocesses and translates the four remaining pinned
 RELEASE040 units without changing the archive: MemoryTest (95 instructions),
 POTUtils (76), fpu_utils (102), and locore (501). Their source and inventory
-hashes are checked before emission. MemoryTest, POTUtils and fpu_utils assemble
-with the shared compiler at f751c076ffc2. Locore retains eight diagnostics:
-immediate OR predecrement, five MOVES forms and two bitfield forms.
-The explicit ROM FPU instructions assemble
-with hardware FPU features enabled; ROM C keeps its soft-float ABI. Translation
-does not substitute unsupported instructions or accept a linked monitor.
+hashes are checked before emission. The shared compiler at `1d5e90a8ed2e`
+assembles all four units, including the original immediate OR, MOVES, bit-field,
+and FPU forms. ROM assembly keeps hardware FPU features enabled; ROM C keeps
+its soft-float ABI. Translation does not substitute original instructions or
+accept a linked monitor.
 
 The RELEASE040 build now compiles all seven C objects that previously failed.
 Pinned, output-only adapters translate cast-lvalue operations and inline
@@ -123,8 +133,25 @@ assembly, including the 16-bit status-register contract.
 The original `subr/libc.s` now compiles through a pinned syntax adapter,
 preserving all 245 instructions and 11 public definitions. The adapter also pins
 its cframe/features headers and retains quoted data while removing Sun comments.
-Only `sys/locore.s` still fails among these four original assembly units.
-No original monitor has linked yet.
+All four original assembly units now assemble with the shared compiler.
+
+The O1 profile checkpoint on 2026-10-07 used shared compiler commit
+`1d5e90a8ed2e`. Separate O1 and default-configured builds generated all 59
+firmware compile actions: every action used `-O1` in the O1 build, and every
+action used `-O0` in the build with no optimization option. All 25 standalone
+objects and all 34 RELEASE040 objects compiled at O1 without omitting recipe
+units. Boot and diagnostics linked as `MH_PRELOAD` images with 73,728-byte
+loaded payloads each.
+
+The O1 RELEASE040 link still fails before the unchanged 65536-byte size check.
+It reports `___modsi3`, `___umodsi3`, `_memcpy`, `_SystemTimerIntrHandler`,
+`_SCCIntrHandler`, and `_SoundOutIntrHandler` as undefined. The arithmetic
+helpers exist in the configured compiler-rt archive, and the original memcpy
+object is built for standalone images, but neither was passed to the ROM link.
+The three interrupt labels are inline assembly inside the original unused
+static `intrSetUp` routine in `pot/POT.c`, which Clang does not emit. No ROM
+image passed the raw file-size gate, so PROM packaging and ROM execution remain
+unaccepted. The existing raw 65536-byte and 128 KB PROM limits were unchanged.
 
 `ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
 `mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original
