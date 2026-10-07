@@ -21,6 +21,26 @@ static void check(int condition, int code)
 	}
 }
 
+static void check_bytes(const char *label, const char *actual,
+			const unsigned char *expected, unsigned int size, int code)
+{
+	unsigned int i;
+	int matches = memcmp(actual, expected, size) == 0;
+
+	++checks;
+	if (matches)
+		return;
+	++failures;
+	printf("LLVM-NEXTSTEP-LIBC-DES-SMOKE-FAIL %d\n", code);
+	printf("LLVM-NEXTSTEP-LIBC-DES-DIAG %s actual=", label);
+	for (i = 0; i < size; ++i)
+		printf("%02x", (unsigned char)actual[i]);
+	printf(" expected=");
+	for (i = 0; i < size; ++i)
+		printf("%02x", expected[i]);
+	printf("\n");
+}
+
 int main(void)
 {
 	static const unsigned char parity_expected[8] = {
@@ -69,30 +89,30 @@ int main(void)
 	memcpy(block, ecb_plain, sizeof(block));
 	result = ecb_crypt_call(key, block, sizeof(block), DES_SW | DES_ENCRYPT);
 	check(result == DESERR_NONE, 3);
-	check(memcmp(block, ecb_cipher, sizeof(block)) == 0, 4);
+	check_bytes("ecb-encrypt", block, ecb_cipher, sizeof(block), 4);
 	result = ecb_crypt_call(key, block, sizeof(block), DES_SW | DES_DECRYPT);
 	check(result == DESERR_NONE, 5);
-	check(memcmp(block, ecb_plain, sizeof(block)) == 0, 6);
+	check_bytes("ecb-decrypt", block, ecb_plain, sizeof(block), 6);
 
 	memcpy(block, ecb_plain, sizeof(block));
 	result = ecb_crypt_call(key, block, sizeof(block), DES_ENCRYPT);
 	check(result == DESERR_NOHWDEVICE && !DES_FAILED(result), 7);
-	check(memcmp(block, ecb_cipher, sizeof(block)) == 0, 8);
+	check_bytes("ecb-software-fallback", block, ecb_cipher, sizeof(block), 8);
 
 	memcpy(cbc_data, cbc_plain, sizeof(cbc_data));
 	memcpy(ivec, cbc_initial_iv, sizeof(ivec));
 	result = cbc_crypt_call(cbc_key, cbc_data, sizeof(cbc_data),
 				DES_SW | DES_ENCRYPT, ivec);
 	check(result == DESERR_NONE, 9);
-	check(memcmp(cbc_data, cbc_cipher, sizeof(cbc_data)) == 0, 10);
-	check(memcmp(ivec, cbc_cipher + 8, sizeof(ivec)) == 0, 11);
+	check_bytes("cbc-encrypt", cbc_data, cbc_cipher, sizeof(cbc_data), 10);
+	check_bytes("cbc-encrypt-iv", ivec, cbc_cipher + 8, sizeof(ivec), 11);
 
 	memcpy(ivec, cbc_initial_iv, sizeof(ivec));
 	result = cbc_crypt_call(cbc_key, cbc_data, sizeof(cbc_data),
 				DES_SW | DES_DECRYPT, ivec);
 	check(result == DESERR_NONE, 12);
-	check(memcmp(cbc_data, cbc_plain, sizeof(cbc_data)) == 0, 13);
-	check(memcmp(ivec, cbc_cipher + 8, sizeof(ivec)) == 0, 14);
+	check_bytes("cbc-decrypt", cbc_data, cbc_plain, sizeof(cbc_data), 13);
+	check_bytes("cbc-decrypt-iv", ivec, cbc_cipher + 8, sizeof(ivec), 14);
 
 	memcpy(before, block, sizeof(before));
 	result = ecb_crypt_call(key, block, 7, DES_SW | DES_ENCRYPT);
