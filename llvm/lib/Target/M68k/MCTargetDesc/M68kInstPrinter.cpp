@@ -81,6 +81,17 @@ void M68kInstPrinter::printDRegPair(const MCInst *MI, unsigned OpNo,
   printOperand(MI, OpNo + 1, O);
 }
 
+void M68kInstPrinter::printBitfieldMem(const MCInst *MI, unsigned OpNo,
+                                       raw_ostream &O) {
+  O << '(';
+  printOperand(MI, OpNo, O);
+  O << "){";
+  printOperand(MI, OpNo + 1, O);
+  O << ':';
+  printOperand(MI, OpNo + 2, O);
+  O << '}';
+}
+
 void M68kInstPrinter::printImmediate(const MCInst *MI, unsigned opNum,
                                      raw_ostream &O) {
   const MCOperand &MO = MI->getOperand(opNum);
