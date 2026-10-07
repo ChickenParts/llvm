@@ -116,6 +116,26 @@ prerequisite checkpoint only: do not call the Bourne shell native-static until
 the full ordered archive and the shell itself link against those original
 outputs with no SDK shared-library import.
 
+The maintained overlay now has separate `nextstep-original-libc-csu-objects`
+and `nextstep-original-libc-csu` Ninja targets. The first pins the original
+Makefile and inputs, preprocesses `crt0.s` with the historical defines,
+assembles the output-only Motorola translation, compiles `init_shlibs.c` with
+the overlay's M68040 common soft-float policy, and checks the M68k object type,
+section sizes, startup globals, and FVMLIB boundaries. Its adapter tests pass.
+The shared compiler currently rejects the
+required native `asl.l #2, %d0` instruction, so the object target remains
+blocked until native MC support lands; the startup source is not rewritten as
+`lsl.l`.
+
+The separate combine gate invokes `ld64.lld` on these two generated objects.
+It warns that `-r` is not implemented and fails on the startup's unresolved
+`_main` and `_exit`; it produces no combined object. A dependency-free pair of
+fresh LLVM-generated objects demonstrates that the same option can also return
+an `MH_EXECUTE` image rather than `MH_OBJECT`. This true relocatable-linker gap
+is tracked by [#111](https://github.com/ChickenParts/llvm/issues/111). Neither
+result is accepted as `crt0.o`, and neither closes full static libc or shell
+acceptance.
+
 ## Standalone instruction completion (#100)
 
 Implement the original startup/libc instruction forms in three independent

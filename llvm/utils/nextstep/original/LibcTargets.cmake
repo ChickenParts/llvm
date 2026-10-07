@@ -336,3 +336,6 @@ next_libc_component(next_sys next-sys-c libc/next/sys
 
 # Complete original syscall assembly archives and bounded STD guest fixture.
 include("${CMAKE_CURRENT_LIST_DIR}/SyscallTargets.cmake")
+
+# Original libc/next/csu startup objects and the explicit ld64.lld -r gate.
+include("${CMAKE_CURRENT_LIST_DIR}/CsuTargets.cmake")
