@@ -134,6 +134,39 @@ ninja -C "$BUILD" nextstep-original-libc-next-sys-asm-archives
 ninja -C "$BUILD" nextstep-original-libc-next-sys-asm-guest
 ```
 
+### Original libc/next/csu startup object
+
+The `nextstep-original-libc-csu-objects` target pins the archived
+`libc/next/csu/Makefile`, `crt0.s`, and `init_shlibs.c`, preprocesses `crt0.s`
+with the original `-DCRT0 -DASSEMBLER` defines, translates only its active
+Motorola syntax into build-tree LLVM MC input, assembles it, and compiles
+`init_shlibs.c` with the overlay's M68040 common soft-float compile policy. It
+strips exactly seven obsolete `.stabs` records from the
+preprocessed assembly and gates the 29 active instructions, text/data section
+sizes, `__fvmlib_init0/1` boundaries, `start`, `environ`, `NXArgc`, `NXArgv`, and
+`__init_shlibs` symbols. The original `asll` operation remains `asl.l`; the
+object disassembly gate rejects `lsl.l` in its place, so the target requires
+native ASL support in LLVM MC. The original source tree and SDK remain
+unchanged. `NEXT_LIBC_CSU_MC` and `NEXT_LIBC_CSU_OBJDUMP` default to the shared
+toolchain's binaries and can point to an isolated candidate build when testing
+new assembler/disassembler support.
+
+```sh
+ninja -C "$BUILD" nextstep-test-original-libc-csu-adapter
+ninja -C "$BUILD" nextstep-original-libc-csu-objects
+```
+
+`nextstep-original-libc-csu` adds the historical relocatable-combine gate.
+Current `ld64.lld` warns that `-r` is not implemented; with the actual startup
+objects it then fails on unresolved `main` and `exit`, so no combined object is
+accepted. A separate fresh-object reproduction shows that `ld64.lld` can return
+success for `-r` while emitting `MH_EXECUTE`; it is rejected as a linker
+capability result and never accepted as the startup object. True M68k Mach-O
+`-r` support is tracked in
+[#111](https://github.com/ChickenParts/llvm/issues/111). This checkpoint does
+not claim a combined startup object, complete static libc, shell link, or shell
+acceptance.
+
 ### Original objc-34 archive link fixture
 
 Build the 17-unit archive and its archive-backed link candidate at O0 with
