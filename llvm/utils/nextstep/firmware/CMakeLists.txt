@@ -292,6 +292,92 @@ add_custom_command(
   VERBATIM
   COMMENT "Assembling original standalone memcpy implementation")
 
+find_program(NEXT_GIT git REQUIRED)
+execute_process(
+  COMMAND "${NEXT_GIT}" -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse --verify "HEAD^{commit}"
+  RESULT_VARIABLE NEXT_OVERLAY_GIT_STATUS
+  OUTPUT_VARIABLE NEXT_LLVM_OVERLAY_GIT
+  ERROR_VARIABLE NEXT_OVERLAY_GIT_ERROR
+  OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT NEXT_OVERLAY_GIT_STATUS EQUAL 0)
+  message(FATAL_ERROR "Could not derive LLVM overlay Git revision: ${NEXT_OVERLAY_GIT_ERROR}")
+endif()
+if(NOT NEXT_LLVM_OVERLAY_GIT MATCHES "^[0-9a-f]+$")
+  message(FATAL_ERROR "Malformed LLVM overlay Git revision: ${NEXT_LLVM_OVERLAY_GIT}")
+endif()
+string(LENGTH "${NEXT_LLVM_OVERLAY_GIT}" NEXT_OVERLAY_GIT_LENGTH)
+if(NOT NEXT_OVERLAY_GIT_LENGTH EQUAL 40)
+  message(FATAL_ERROR "LLVM overlay Git revision must be a full 40-hex hash")
+endif()
+
+execute_process(
+  COMMAND "${NEXT_GIT}" -C "${CMAKE_CURRENT_SOURCE_DIR}" status --porcelain --untracked-files=normal
+  RESULT_VARIABLE NEXT_OVERLAY_STATUS_STATUS
+  OUTPUT_VARIABLE NEXT_OVERLAY_STATUS_OUTPUT
+  ERROR_VARIABLE NEXT_OVERLAY_STATUS_ERROR
+  OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT NEXT_OVERLAY_STATUS_STATUS EQUAL 0)
+  message(FATAL_ERROR "Could not determine LLVM overlay Git dirty state: ${NEXT_OVERLAY_STATUS_ERROR}")
+endif()
+if(NEXT_OVERLAY_STATUS_OUTPUT STREQUAL "")
+  set(NEXT_LLVM_OVERLAY_DIRTY_ARGS)
+else()
+  set(NEXT_LLVM_OVERLAY_DIRTY_ARGS --dirty)
+endif()
+
+# Make Ninja reconfigure when the checked-out commit or its active ref changes.
+execute_process(
+  COMMAND "${NEXT_GIT}" -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse --git-path HEAD
+  RESULT_VARIABLE NEXT_GIT_HEAD_PATH_STATUS
+  OUTPUT_VARIABLE NEXT_GIT_HEAD_PATH
+  ERROR_VARIABLE NEXT_GIT_HEAD_PATH_ERROR
+  OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT NEXT_GIT_HEAD_PATH_STATUS EQUAL 0)
+  message(FATAL_ERROR "Could not locate LLVM overlay Git HEAD: ${NEXT_GIT_HEAD_PATH_ERROR}")
+endif()
+if(NOT IS_ABSOLUTE "${NEXT_GIT_HEAD_PATH}")
+  get_filename_component(NEXT_GIT_HEAD_PATH "${NEXT_GIT_HEAD_PATH}" ABSOLUTE
+                         BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+if(NOT EXISTS "${NEXT_GIT_HEAD_PATH}")
+  message(FATAL_ERROR "LLVM overlay Git HEAD is missing: ${NEXT_GIT_HEAD_PATH}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEXT_GIT_HEAD_PATH}")
+execute_process(
+  COMMAND "${NEXT_GIT}" -C "${CMAKE_CURRENT_SOURCE_DIR}" symbolic-ref --quiet HEAD
+  RESULT_VARIABLE NEXT_GIT_HEAD_REF_STATUS
+  OUTPUT_VARIABLE NEXT_GIT_HEAD_REF
+  OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NEXT_GIT_HEAD_REF_STATUS EQUAL 0)
+  execute_process(
+    COMMAND "${NEXT_GIT}" -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse --git-path "${NEXT_GIT_HEAD_REF}"
+    RESULT_VARIABLE NEXT_GIT_REF_PATH_STATUS
+    OUTPUT_VARIABLE NEXT_GIT_REF_PATH
+    ERROR_VARIABLE NEXT_GIT_REF_PATH_ERROR
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT NEXT_GIT_REF_PATH_STATUS EQUAL 0)
+    message(FATAL_ERROR "Could not locate LLVM overlay Git ref: ${NEXT_GIT_REF_PATH_ERROR}")
+  endif()
+  if(NOT IS_ABSOLUTE "${NEXT_GIT_REF_PATH}")
+    get_filename_component(NEXT_GIT_REF_PATH "${NEXT_GIT_REF_PATH}" ABSOLUTE
+                           BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+  endif()
+  get_filename_component(NEXT_GIT_REF_DIRECTORY "${NEXT_GIT_REF_PATH}" DIRECTORY)
+  while(NOT IS_DIRECTORY "${NEXT_GIT_REF_DIRECTORY}")
+    get_filename_component(NEXT_GIT_REF_PARENT "${NEXT_GIT_REF_DIRECTORY}" DIRECTORY)
+    if(NEXT_GIT_REF_PARENT STREQUAL NEXT_GIT_REF_DIRECTORY)
+      break()
+    endif()
+    set(NEXT_GIT_REF_DIRECTORY "${NEXT_GIT_REF_PARENT}")
+  endwhile()
+  if(IS_DIRECTORY "${NEXT_GIT_REF_DIRECTORY}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEXT_GIT_REF_DIRECTORY}")
+  endif()
+  if(EXISTS "${NEXT_GIT_REF_PATH}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEXT_GIT_REF_PATH}")
+  endif()
+endif()
+
 function(next_make_version out_variable program)
   set(source "${NEXT_MACH_ROOT}/stand/${program}vers.c")
   if(program STREQUAL "diag")
@@ -305,6 +391,7 @@ function(next_make_version out_variable program)
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/standalone/generated"
     COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" version-source
             --program "${program}" --input "${source}" --output "${output}"
+            --git-revision "${NEXT_LLVM_OVERLAY_GIT}" ${NEXT_LLVM_OVERLAY_DIRTY_ARGS}
     DEPENDS "${NEXT_FIRMWARE_HELPER}" "${source}"
     VERBATIM
     COMMENT "Generating archived ${program} version source")

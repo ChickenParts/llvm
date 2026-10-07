@@ -109,11 +109,63 @@ class FirmwareAssymIRTest < Minitest::Test
 end
 
 class FirmwareVersionTest < Minitest::Test
-  def test_version_source_must_match_requested_program_and_is_copied_verbatim
-    input = "const char SGS_VERS[160] = \"@(#)PROGRAM:boot  PROJECT:mk-108  DEVELOPER:root  BUILT:Thu Nov 15 12:30:18 PST 1990\\n\";\nconst char VERS_NUM[10] = \"108\";\n"
+  BOOT_INPUT = "const char SGS_VERS[160] = \"@(#)PROGRAM:boot  PROJECT:mk-108  DEVELOPER:root  BUILT:Thu Nov 15 12:30:18 PST 1990\\n\";\nconst char VERS_NUM[10] = \"108\";\n"
+  DIAG_INPUT = "const char SGS_VERS[160] = \"@(#)PROGRAM:diag  PROJECT:mk-108  DEVELOPER:root  BUILT:Thu Nov 15 12:30:28 PST 1990\\n\";\nconst char VERS_NUM[10] = \"108\";\n"
+  FULL_HASH = '0123456789abcdef0123456789abcdef01234567'
 
-    assert_equal input, NextFirmware.version_source(input, 'boot')
-    assert_raises(ArgumentError) { NextFirmware.version_source(input, 'diag') }
+  def test_boot_keeps_historical_identity_and_appends_git_revision_in_sgs_vers
+    output = NextFirmware.version_source(BOOT_INPUT, 'boot', git_revision: FULL_HASH)
+    original_identity = BOOT_INPUT[/SGS_VERS\[160\] = "([^"]*)"/, 1]
+    generated_identity = output[/SGS_VERS\[160\] = "([^"]*)"/, 1]
+
+    expected = BOOT_INPUT.sub("\\n\";", "\\nLLVM overlay Git: #{FULL_HASH}\\n\";")
+    assert_equal expected, output
+    assert_equal "#{original_identity}LLVM overlay Git: #{FULL_HASH}\\n", generated_identity
+    assert_match(/VERS_NUM\[10\] = "108";/, output)
+    refute_includes output, '/* LLVM overlay Git:'
+    assert_operator generated_identity.gsub('\\n', "\n").bytesize + 1, :<=, 160
+  end
+
+  def test_diagnostics_keeps_historical_identity_and_appends_git_revision
+    output = NextFirmware.version_source(DIAG_INPUT, 'diag', git_revision: FULL_HASH)
+
+    assert_includes output, "LLVM overlay Git: #{FULL_HASH}\\n"
+    assert_match(/PROGRAM:diag  PROJECT:mk-108  DEVELOPER:root  BUILT:Thu Nov 15 12:30:28 PST 1990\\n/, output)
+    assert_match(/VERS_NUM\[10\] = "108";/, output)
+  end
+
+  def test_dirty_marker_follows_hash_in_sgs_vers
+    output = NextFirmware.version_source(BOOT_INPUT, 'boot', git_revision: FULL_HASH, dirty: true)
+
+    assert_includes output, "LLVM overlay Git: #{FULL_HASH} (dirty)\\n"
+    assert_match(/SGS_VERS\[160\] = "[^"]*LLVM overlay Git: #{FULL_HASH} \(dirty\)\\n";/, output)
+  end
+
+  def test_version_source_requires_a_full_lowercase_git_revision
+    assert_raises(ArgumentError) { NextFirmware.version_source(BOOT_INPUT, 'boot') }
+    [nil, 'abc123', FULL_HASH[0, 39], "#{FULL_HASH}0", 'g' * 40, FULL_HASH.upcase].each do |revision|
+      assert_raises(ArgumentError) do
+        NextFirmware.version_source(BOOT_INPUT, 'boot', git_revision: revision)
+      end
+    end
+  end
+
+  def test_version_source_must_match_requested_program_and_build_number
+    assert_raises(ArgumentError) do
+      NextFirmware.version_source(BOOT_INPUT, 'diag', git_revision: FULL_HASH)
+    end
+    wrong_build = BOOT_INPUT.sub('"108"', '"109"')
+    assert_raises(ArgumentError) do
+      NextFirmware.version_source(wrong_build, 'boot', git_revision: FULL_HASH)
+    end
+  end
+
+  def test_version_source_rejects_an_identity_that_exceeds_sgs_vers_capacity
+    oversized = BOOT_INPUT.sub('BUILT:Thu Nov 15 12:30:18 PST 1990', "BUILT:#{'x' * 120}")
+
+    assert_raises(ArgumentError) do
+      NextFirmware.version_source(oversized, 'boot', git_revision: FULL_HASH)
+    end
   end
 
   def test_release_image_size_gate_rejects_missing_or_oversized_images

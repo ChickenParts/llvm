@@ -142,3 +142,10 @@ PROM programmer operations and ROM/device boot acceptance remain outstanding.
 
 Build logs and generated manifests are under `build/`; `build/rom/RELEASE040/
 generated/assym.inputs.json` is the target-layout and input-hash receipt.
+
+Generated `standalone/generated/bootvers.c` and `diagvers.c` retain the
+archived `SGS_VERS[160]` text and `VERS_NUM` value `"108"`, then include the
+full maintained LLVM overlay Git revision inside `SGS_VERS`; dirty worktrees
+are marked `(dirty)`. CMake rejects a missing or malformed revision and tracks
+the checked-out `HEAD` and active ref so Ninja refreshes the identity after a
+new commit.
