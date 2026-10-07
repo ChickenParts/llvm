@@ -41,6 +41,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
+#include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -91,6 +92,23 @@ void LiveDebugVariablesWrapperLegacy::getAnalysisUsage(
 
 LiveDebugVariablesWrapperLegacy::LiveDebugVariablesWrapperLegacy()
     : MachineFunctionPass(ID) {}
+
+void LiveDebugVariablesWrapperLegacy::releaseMemory() {
+  if (!Impl)
+    return;
+
+  // LiveDebugVariables removes DBG_VALUE instructions while register
+  // allocation is in progress. If code generation stops after an allocator,
+  // the VirtRegRewriter that normally emits their final locations will not
+  // run. Emit them here before releasing the analysis. In a complete pipeline
+  // this fallback is disabled so the assertion in clear() still checks that
+  // the rewriter emitted them.
+  if (TargetPassConfig::hasLimitedCodeGenPipeline()) {
+    if (auto *VRM = getAnalysisIfAvailable<VirtRegMapWrapperLegacy>())
+      Impl->emitDebugValues(&VRM->getVRM());
+  }
+  Impl->releaseMemory();
+}
 
 enum : unsigned { UndefLocNo = ~0U };
 
@@ -1849,9 +1867,12 @@ void UserLabel::emitDebugLabel(LiveIntervals &LIS, const TargetInstrInfo &TII,
 }
 
 void LiveDebugVariables::LDVImpl::emitDebugValues(VirtRegMap *VRM) {
-  LLVM_DEBUG(dbgs() << "********** EMITTING LIVE DEBUG VARIABLES **********\n");
-  if (!MF)
+  // The legacy analysis wrapper can emit locations when it is released after
+  // an intentionally truncated register-allocation pipeline. The normal
+  // VirtRegRewriter may already have emitted them.
+  if (!MF || EmitDone)
     return;
+  LLVM_DEBUG(dbgs() << "********** EMITTING LIVE DEBUG VARIABLES **********\n");
 
   BlockSkipInstsMap BBSkipInstsMap;
   const TargetInstrInfo *TII = MF->getSubtarget().getInstrInfo();

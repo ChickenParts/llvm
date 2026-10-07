@@ -81,10 +81,7 @@ public:
   LiveDebugVariables &getLDV() { return *Impl; }
   const LiveDebugVariables &getLDV() const { return *Impl; }
 
-  void releaseMemory() override {
-    if (Impl)
-      Impl->releaseMemory();
-  }
+  void releaseMemory() override;
   void getAnalysisUsage(AnalysisUsage &) const override;
 
   MachineFunctionProperties getSetProperties() const override {
