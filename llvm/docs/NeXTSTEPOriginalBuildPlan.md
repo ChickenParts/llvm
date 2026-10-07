@@ -38,7 +38,13 @@ extension instead of incorrectly folding it into a long memory copy.
 Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB fix,
 indexed-operand fixes (#103/#104), and the M68k address-register zero-extension
 fix (#106) are integrated and available in the shared compiler; the combined
-shared regression batch, including #108, passes 421/421 checks.
+shared regression batch, including #105, #107 and #108, passes 425/425 checks.
+Impossible native-NOP padding now produces a diagnostic instead of hanging.
+Intentional register-allocation cutoffs preserve pending debug locations without
+weakening the complete-pipeline assertion. Broader debug validation passes 195
+checks with four unsupported cases after rebuilding the shared llvm-dwarfdump;
+44 alignment/NOP checks on other supported targets also pass. The final shared
+compiler rebuild retains all ten O1 AWK guest checks with status zero.
 
 The maintained syscall targets now archive all 127 original assembly units in
 both STD and PROF profiles. The STD guest fixture passes eleven checks at O1,
