@@ -51,6 +51,10 @@ int main(void)
 		0x13, 0x34, 0x57, 0x79, (char)0x9b, (char)0xbc,
 		(char)0xdf, (char)0xf1
 	};
+	char cbc_key[8] = {
+		0x01, 0x23, 0x45, 0x67, (char)0x89, (char)0xab,
+		(char)0xcd, (char)0xef
+	};
 	char block[8];
 	char cbc_data[16];
 	char ivec[8];
@@ -59,8 +63,8 @@ int main(void)
 
 	des_setparity_call(parity_key);
 	check(memcmp(parity_key, parity_expected, sizeof(parity_expected)) == 0, 1);
-	des_setparity_call(key);
-	check(memcmp(key, "\x13\x34\x57\x79\x9b\xbc\xdf\xf1", 8) == 0, 2);
+	des_setparity_call(parity_key);
+	check(memcmp(parity_key, parity_expected, sizeof(parity_expected)) == 0, 2);
 
 	memcpy(block, ecb_plain, sizeof(block));
 	result = ecb_crypt_call(key, block, sizeof(block), DES_SW | DES_ENCRYPT);
@@ -77,14 +81,14 @@ int main(void)
 
 	memcpy(cbc_data, cbc_plain, sizeof(cbc_data));
 	memcpy(ivec, cbc_initial_iv, sizeof(ivec));
-	result = cbc_crypt_call(key, cbc_data, sizeof(cbc_data),
+	result = cbc_crypt_call(cbc_key, cbc_data, sizeof(cbc_data),
 				DES_SW | DES_ENCRYPT, ivec);
 	check(result == DESERR_NONE, 9);
 	check(memcmp(cbc_data, cbc_cipher, sizeof(cbc_data)) == 0, 10);
 	check(memcmp(ivec, cbc_cipher + 8, sizeof(ivec)) == 0, 11);
 
 	memcpy(ivec, cbc_initial_iv, sizeof(ivec));
-	result = cbc_crypt_call(key, cbc_data, sizeof(cbc_data),
+	result = cbc_crypt_call(cbc_key, cbc_data, sizeof(cbc_data),
 				DES_SW | DES_DECRYPT, ivec);
 	check(result == DESERR_NONE, 12);
 	check(memcmp(cbc_data, cbc_plain, sizeof(cbc_data)) == 0, 13);

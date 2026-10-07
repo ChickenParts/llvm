@@ -189,11 +189,20 @@ The original DES (`des_crypt.c`, `des_soft.c`) and Xerox NS
 SDK-linked fixture targets. Archive checks pin each original Makefile's exact
 two-member order; the DES table include remains part of `des_soft.c`, and NS
 uses the matching original `NeXTMach/mk-108.1/netns/ns.h`. The fixtures cover
-DES key parity, ECB/CBC standard vectors, software fallback and bad lengths,
-plus NS decimal/dotted/colon parsing, socket conversion, byte layout, and
-formatting. Fresh guest execution is pending, so these are compile/link
-candidates rather than runtime acceptance. These component archives do not
-establish the combined `libc_static.a`.
+the original 7-bit DES parity-table behavior, standard ECB/CBC vectors with
+their respective keys, software fallback and bad lengths, plus NS
+decimal/dotted/colon parsing, socket conversion, byte layout, and formatting.
+The link checker ties each required symbol's link-map object index to its
+expected archive member; its tests accept the current maps and reject SDK
+ownership or a wrong component member. The first guest run accepted both NS
+profiles at 16 checks each. The initial DES fixture failed five checks because
+it ran the original 7-bit `des_setparity` table on the full-width ECB key and
+reused that key for a CBC vector with a different published key. The fixture
+now keeps both vector keys intact; Ruby OpenSSL's legacy provider confirms the
+hardcoded ECB and CBC outputs. Root is rerunning the corrected DES fixture, so
+its guest acceptance remains pending. Failed-run evidence remains under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next82-ns-des-20261007/`. These
+component archives do not establish the combined `libc_static.a`.
 
 The archived `sgcmds-18/bin/sh/Makefile` lists 31 C files in this order:
 `setbrk.c blok.c stak.c cmd.c fault.c main.c word.c string.c name.c args.c
