@@ -94,6 +94,8 @@ set(NEXT_LIBC_NS_ARCHIVE_CHECKER
   "${CMAKE_CURRENT_LIST_DIR}/check-libc-ns-des-archive.rb")
 set(NEXT_LIBC_NS_DES_LINK_CHECKER
   "${CMAKE_CURRENT_LIST_DIR}/check-libc-ns-des-link.rb")
+set(NEXT_LIBC_NS_DES_LINK_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libc-ns-des-link.rb")
 set(NEXT_LIBC_NS_DES_ARCHIVE_TEST
   "${CMAKE_CURRENT_LIST_DIR}/test-libc-ns-des-archive.rb")
 set(NEXT_LIBC_NS_CONFIGURE_INPUTS
@@ -101,6 +103,7 @@ set(NEXT_LIBC_NS_CONFIGURE_INPUTS
   "${NEXT_LIBC_NS_INCLUDE_DIR}/netns/ns.h"
   "${NEXT_LIBC_NS_ARCHIVE_CHECKER}"
   "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+  "${NEXT_LIBC_NS_DES_LINK_TEST}"
   "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
   "${CMAKE_CURRENT_LIST_DIR}/libc-ns-smoke.c")
 foreach(source IN LISTS NEXT_LIBC_NS_CFILES)
@@ -122,6 +125,7 @@ set(NEXT_LIBC_DES_CONFIGURE_INPUTS
   "${NEXT_LIBC_DES_SOURCE_DIR}/softdesdata.c"
   "${NEXT_LIBC_DES_ARCHIVE_CHECKER}"
   "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+  "${NEXT_LIBC_NS_DES_LINK_TEST}"
   "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
   "${CMAKE_CURRENT_LIST_DIR}/libc-des-smoke.c")
 foreach(source IN LISTS NEXT_LIBC_DES_CFILES)
@@ -444,6 +448,20 @@ if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
     VERBATIM)
   add_custom_target(nextstep-original-libc-des
     DEPENDS next_libc_des next_libc_des_smoke)
+
+  add_custom_target(nextstep-test-libc-ns-des-links
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_NS_DES_LINK_TEST}"
+      --checker "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+      --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+      --ns-binary "$<TARGET_FILE:next_libc_ns_smoke>"
+      --ns-map "${NEXT_LIBC_NS_LINK_MAP}"
+      --ns-archive "$<TARGET_FILE:next_libc_ns>"
+      --des-binary "$<TARGET_FILE:next_libc_des_smoke>"
+      --des-map "${NEXT_LIBC_DES_LINK_MAP}"
+      --des-archive "$<TARGET_FILE:next_libc_des>"
+    DEPENDS next_libc_ns_smoke next_libc_des_smoke
+      "${NEXT_LIBC_NS_DES_LINK_CHECKER}" "${NEXT_LIBC_NS_DES_LINK_TEST}"
+    VERBATIM)
 else()
   add_custom_target(nextstep-original-libc-ns DEPENDS next_libc_ns)
   add_custom_target(nextstep-original-libc-des DEPENDS next_libc_des)
