@@ -649,10 +649,10 @@ add_custom_command(
   COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" check-rom-size
           --input "${rom_mon}" --maximum 65536
   DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
-          ${rom_objects} "${rom_assym}" "${stand_memcpy_object}"
+          "${NEXT_FIRMWARE_HELPER}" ${rom_objects} "${rom_assym}" "${stand_memcpy_object}"
           "${NEXT_COMPILER_RT_BUILTINS}"
   VERBATIM
-  COMMENT "Linking RELEASE040 monitor (raw Mach-O size only; PROM packaging is separate)")
+  COMMENT "Linking RELEASE040 monitor (historical loadable allocation gate; PROM packaging is separate)")
 add_custom_target(release040 DEPENDS "${rom_mon}")
 add_custom_target(rom DEPENDS release040)
 
@@ -712,6 +712,6 @@ add_custom_target(rom-package-probe DEPENDS "${rom_probe}/package/mon.bin"
 message(STATUS "Firmware optimization profile: ${NEXT_OPTIMIZATION_FLAG}")
 message(STATUS "Standalone source root: ${NEXT_MACH_ROOT}")
 message(STATUS "RELEASE040 source root: ${NEXT_ROM_ROOT}")
-message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; maximum historical raw Mach-O file size: 65536 bytes (not flattened PROM payload)")
+message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; maximum PROM-loadable allocation: 65536 bytes (__TEXT + __DATA including BSS, other loadable segments counted; 128 KB PROM payload)")
 message(STATUS "Native host: Ruby manifest/version and ROM packaging; no target host tool is run")
 message(STATUS "rom-package supports image/S-record/CRC generation after monitor linking; hardware programming is not configured")

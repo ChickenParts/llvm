@@ -1,6 +1,7 @@
 require 'minitest/autorun'
 
 require_relative '../lib/firmware'
+require_relative 'rom_macho_fixture'
 
 class FirmwareManifestTest < Minitest::Test
   RELEASE = <<~TEXT
@@ -65,6 +66,66 @@ class FirmwareManifestTest < Minitest::Test
     assert_equal %w[-DGENERIC -DMC68040 -DMAJOR=2 -DMINOR=0 -DSEQ=57
                     -DMEGABIT -DNETBOOT -DSCSIBOOT -DODBOOT -DFDBOOT -DSUN_NFS
                     -DMONITOR], NextFirmware.release_defines(release)
+  end
+end
+
+class FirmwareROMSizeTest < Minitest::Test
+  include NeXTRomMachOFixture
+
+  def test_historical_gate_counts_loadable_virtual_sizes_not_raw_file_bytes
+    require 'tmpdir'
+
+    Dir.mktmpdir do |directory|
+      image = File.join(directory, 'mon')
+      File.binwrite(image, make_rom_macho(linkedit_vm_size: 48_000))
+      report = NextFirmware.rom_size_gate(image, 65_536)
+
+      assert_operator report.fetch('raw_file_size_bytes'), :>, 65_536
+      assert_equal 32_000, report.fetch('text_bytes')
+      assert_equal 33_536, report.fetch('data_bytes')
+      assert_equal 65_536, report.fetch('allocation_bytes')
+      assert_equal 30_000, report.fetch('linkedit_metadata_bytes')
+      assert_equal 48_000, report.fetch('linkedit_virtual_size_bytes')
+      assert_equal 'passed', report.fetch('outcome')
+      assert_equal 65_536, NextFirmware.check_rom_size(image, 65_536)
+    end
+  end
+
+  def test_historical_gate_counts_bss_and_other_loadable_segments
+    require 'tmpdir'
+
+    Dir.mktmpdir do |directory|
+      image = File.join(directory, 'mon')
+      File.binwrite(image, make_rom_macho(data_size: 33_537))
+      report = NextFirmware.rom_size_gate(image, 65_536)
+
+      assert_equal 65_537, report.fetch('allocation_bytes')
+      assert_equal 'failed', report.fetch('outcome')
+      error = assert_raises(ArgumentError) { NextFirmware.check_rom_size(image, 65_536) }
+      assert_match(/raw Mach-O file is \d+ bytes/, error.message)
+
+      File.binwrite(image, make_rom_macho(text_size: 32_000, data_size: 32_000,
+                                          data_file_size: 8_000,
+                                          other_segments: [{name: '__OTHER', size: 1_537}]))
+      report = NextFirmware.rom_size_gate(image, 65_536)
+      assert_equal 65_537, report.fetch('allocation_bytes')
+      assert_equal 'failed', report.fetch('outcome')
+      assert_equal 1_537, report.fetch('other_loadable_segment_bytes')
+    end
+  end
+
+  def test_historical_gate_rejects_non_macho_or_missing_input
+    require 'tmpdir'
+
+    Dir.mktmpdir do |directory|
+      image = File.join(directory, 'mon')
+      File.binwrite(image, 'not a Mach-O image')
+
+      assert_raises(ArgumentError) { NextFirmware.check_rom_size(image, 65_536) }
+      assert_equal 'failed', NextFirmware.rom_size_gate(image, 65_536).fetch('outcome')
+      assert_raises(ArgumentError) { NextFirmware.check_rom_size("#{image}.missing", 65_536) }
+      assert_equal 'not_run', NextFirmware.rom_size_gate("#{image}.missing", 65_536).fetch('outcome')
+    end
   end
 end
 
@@ -168,23 +229,6 @@ class FirmwareVersionTest < Minitest::Test
     end
   end
 
-  def test_release_image_size_gate_rejects_missing_or_oversized_images
-    require 'tmpdir'
-    require 'fileutils'
-
-    Dir.mktmpdir do |directory|
-      image = File.join(directory, 'mon')
-      File.binwrite(image, '1234')
-      assert_equal 4, NextFirmware.check_rom_size(image, 4)
-      assert_raises(ArgumentError) { NextFirmware.check_rom_size(image, 3) }
-      assert_raises(ArgumentError) { NextFirmware.check_rom_size("#{image}.missing", 4) }
-      assert_equal({'kind' => 'raw Mach-O file size', 'outcome' => 'passed',
-                    'size_bytes' => 4, 'maximum_bytes' => 4},
-                   NextFirmware.rom_size_gate(image, 4))
-      assert_equal 'not_run', NextFirmware.rom_size_gate("#{image}.missing", 4).fetch('outcome')
-      assert_equal 'failed', NextFirmware.rom_size_gate(image, 3).fetch('outcome')
-    end
-  end
 end
 
 class FirmwareReceiptTest < Minitest::Test

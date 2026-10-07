@@ -1,7 +1,9 @@
 require 'minitest/autorun'
 require_relative '../lib/package-rom'
+require_relative 'rom_macho_fixture'
 
 class ROMPackageTest < Minitest::Test
+  include NeXTRomMachOFixture
   ADDRESS = 0x01000000
 
   def monitor_payload
@@ -81,6 +83,34 @@ class ROMPackageTest < Minitest::Test
     assert_raises(ArgumentError) { NeXTROMPackage.payload(macho.byteslice(0, 50), address: ADDRESS) }
   end
 
+  def test_payload_gate_counts_bss_but_excludes_headers_and_linkedit_metadata
+    bytes = make_rom_macho(linkedit_vm_size: 48_000)
+    assert_operator bytes.bytesize, :>, 65_536
+
+    layout = NeXTROMPackage.payload(bytes, address: ADDRESS, with_layout: true)
+
+    assert_equal 65_536, layout.fetch(:allocation_bytes)
+    assert_equal 30_000, layout.fetch(:linkedit_metadata_bytes)
+    assert_equal 48_000, layout.fetch(:linkedit_virtual_size_bytes)
+    assert_equal 40_000, layout.fetch(:bytes).bytesize
+    assert_equal [32_000, 8_000], layout.fetch(:segment_sizes)
+
+    too_large = make_rom_macho(data_size: 33_537)
+    assert_raises(ArgumentError) do
+      NeXTROMPackage.payload(too_large, address: ADDRESS)
+    end
+  end
+
+  def test_payload_rejects_unhandled_loadable_segment
+    bytes = make_rom_macho(text_size: 32_000, data_size: 32_000,
+                           data_file_size: 8_000,
+                           other_segments: [{name: '__OTHER', size: 1_537}])
+
+    assert_raises(ArgumentError) do
+      NeXTROMPackage.payload(bytes, address: ADDRESS)
+    end
+  end
+
   def test_invalid_reset_vector_and_srecord_ranges_fail_closed
     bad = monitor_payload
     bad[4, 4] = [ADDRESS + 65].pack('N')
@@ -88,6 +118,14 @@ class ROMPackageTest < Minitest::Test
     assert_raises(ArgumentError) { NeXTROMPackage.record(2, 0x1000000, 3) }
     assert_raises(ArgumentError) { NeXTROMPackage.record(3, 0, 4, 'x' * 61) }
     assert_raises(ArgumentError) { NeXTROMPackage.image(monitor_payload, address: ADDRESS + 2) }
+  end
+
+  def test_prom_image_keeps_the_physical_128_kb_bound
+    oversized = monitor_payload.ljust(NeXTROMPackage::ROM_BYTES + 1, "\0")
+
+    assert_raises(ArgumentError) do
+      NeXTROMPackage.image(oversized, address: ADDRESS)
+    end
   end
 
   def test_srecord_chunks_restart_at_original_segment_boundary
