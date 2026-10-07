@@ -107,6 +107,15 @@ so the boot/diagnostics gate independently requires `_entry` at that address.
 The bounded guest startup checks above supplement this layout gate; complete
 kernel handoff remains a separate acceptance requirement.
 
+`rom-assembly-stage` preprocesses and translates the four remaining pinned
+RELEASE040 units without changing the archive: MemoryTest (95 instructions),
+POTUtils (76), fpu_utils (102), and locore (501). Their source and inventory
+hashes are checked before emission. MemoryTest assembles. The other three units
+still fail native assembly with 5, 9, and 18 diagnostics respectively in the
+2026-10-07 shared compiler check. The explicit ROM FPU instructions assemble
+with hardware FPU features enabled; ROM C keeps its soft-float ABI. Translation
+does not substitute unsupported instructions or accept a linked monitor.
+
 The RELEASE040 build now compiles all seven C objects that previously failed.
 Pinned, output-only adapters translate cast-lvalue operations and inline
 assembly, including the 16-bit status-register contract.

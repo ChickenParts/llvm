@@ -56,6 +56,7 @@ set(NEXT_STAND_RUNTIME_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalo
 set(NEXT_PRELOAD_CHECKER "${CMAKE_CURRENT_SOURCE_DIR}/lib/check-preload.rb")
 set(NEXT_ROM_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-c.rb")
 set(NEXT_ROM_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-asm.rb")
+set(NEXT_ROM_ASM_UNITS_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-asm-units.rb")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${NEXT_STAND_RUNTIME_ADAPTER}" compiler-rt-builtins
           --clang "${NEXT_CLANG}" --llvm-nm "${NEXT_LLVM_NM}"
@@ -382,6 +383,7 @@ get_property(stand_translated_sources GLOBAL PROPERTY NEXT_STAND_TRANSLATED_SOUR
 add_custom_target(standalone-assembly-stage DEPENDS ${stand_translated_sources})
 
 add_custom_target(helper-tests
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_asm_units_test.rb"
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
           "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}" "NEXT_CLANG=${NEXT_CLANG}"
           "NEXT_TOOLCHAIN_ROOT=${NEXT_TOOLCHAIN_ROOT}"
@@ -438,6 +440,7 @@ foreach(index RANGE 0 ${rom_define_count})
   endif()
 endforeach()
 set(rom_objects)
+set(rom_translated_units)
 set(rom_spl "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/next/spl.h")
 add_custom_command(
   OUTPUT "${rom_spl}" "${rom_spl}.json"
@@ -474,6 +477,9 @@ foreach(index RANGE 0 ${rom_source_count})
       list(APPEND compile_flags "-iquote${original_directory}")
     endif()
     if(full_source MATCHES "\\.s$")
+      # ROM assembly includes deliberate FPU instructions even though its C
+      # callers use the soft-float ABI. Do not disable the assembler's FPU.
+      list(REMOVE_ITEM compile_flags -msoft-float)
       if(source STREQUAL "subr/libc.s")
         set(original_source "${full_source}")
         set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/subr/libc.s")
@@ -497,6 +503,29 @@ foreach(index RANGE 0 ${rom_source_count})
           BYPRODUCTS "${preprocessed}"
           DEPFILE "${full_source}.d"
           VERBATIM)
+      elseif(source MATCHES "^(pot/(MemoryTest|POTUtils|fpu_utils)|sys/locore)\\.s$")
+        set(original_source "${full_source}")
+        set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/${source}")
+        get_filename_component(generated_directory "${full_source}" DIRECTORY)
+        set(preprocessed "${full_source}.pp.s")
+        add_custom_command(
+          OUTPUT "${full_source}" "${full_source}.json"
+          COMMAND "${CMAKE_COMMAND}" -E make_directory "${generated_directory}"
+          COMMAND "${NEXT_CLANG}" ${compile_flags} -DASSEMBLER -x assembler-with-cpp
+                  -E -MD -MT "${full_source}" -MF "${full_source}.d"
+                  "${original_source}" -o "${preprocessed}"
+          COMMAND "${NEXT_RUBY}" "${NEXT_ROM_ASM_UNITS_ADAPTER}"
+                  --rom-root "${NEXT_ROM_ROOT}" --source "${original_source}"
+                  --preprocessed "${preprocessed}" --output "${full_source}"
+                  --provenance "${full_source}.json"
+          DEPENDS "${original_source}" "${rom_assym}" "${NEXT_ROM_ASM_UNITS_ADAPTER}"
+                  "${NEXT_STAND_ASM_ADAPTER}" "${NEXT_STAND_C_ADAPTER}"
+                  "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+          BYPRODUCTS "${preprocessed}"
+          DEPFILE "${full_source}.d"
+          VERBATIM
+          COMMENT "Translating pinned RELEASE040 assembly ${source}")
+        list(APPEND rom_translated_units "${full_source}" "${full_source}.json")
       endif()
       list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
     endif()
@@ -512,6 +541,7 @@ foreach(index RANGE 0 ${rom_source_count})
     list(APPEND rom_objects "${object}")
   endif()
 endforeach()
+add_custom_target(rom-assembly-stage DEPENDS ${rom_translated_units})
 
 set(rom_mon "${CMAKE_BINARY_DIR}/rom/RELEASE040/bin/mon")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/rom/RELEASE040/bin")

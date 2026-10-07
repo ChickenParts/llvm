@@ -178,15 +178,15 @@ class ROMAssemblyUnitsTest < Minitest::Test
     source = <<~ASM
       .globl _probe
     _probe:
-      fadds fp0,fp1
-      fsubs fp2,fp3
+      fadds d2,fp1
+      fsubs d3,fp3
       rts
     ASM
 
     translated = translate(source).fetch(:translated)
 
-    assert_includes translated, 'fadd.s %fp0, %fp1'
-    assert_includes translated, 'fsub.s %fp2, %fp3'
+    assert_includes translated, 'fadd.s %d2, %fp1'
+    assert_includes translated, 'fsub.s %d3, %fp3'
     refute_includes translated, 'fsadd'
     refute_includes translated, 'fssub'
   end
