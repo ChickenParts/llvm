@@ -581,6 +581,11 @@ guarded adapter stages declarations and the modern Flex input/start-state
 interface without changing original inputs. SDK math calls resolve through
 `libsys_s`; this SDK has no separate libm import archive. Transfer `bin/awk` and
 `test-awk-guest.sh` to a disposable guest and run `/bin/sh test-awk-guest.sh /path/to/awk`.
-On 2026-10-06 the O0 fixture passed all ten checks with status 0. O1 passed nine
-checks but faulted on the anchored regex case; O1 acceptance remains open. Both
-profiles compile without legacy diagnostic demotions, preserving visible warnings.
+The maintained fixture passes all ten checks with status 0 at O0 and O1. The
+2026-10-06 O1 baseline faulted on the anchored regex case; #108 fixed a
+byte-extending-load miscompile. Recompiling all eleven units with the updated
+shared compiler on 2026-10-07 passes the regex and the complete fixture. The
+accepted O1 binary SHA256 is
+`df5c49ae1e6c982450f5b4d1498ae13dbcb62049c444191f734d409b3abb4976`.
+Both profiles compile without legacy diagnostic demotions, preserving visible
+warnings. This is bounded fixture acceptance, not complete AWK behavior coverage.

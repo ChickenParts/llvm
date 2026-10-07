@@ -32,12 +32,13 @@ generators and preserves its exact eight CFILES plus three generated units;
 all eleven units now compile and link at O0 and O1 with debug information
 and no legacy diagnostic demotions. Guarded declarations and modern Flex
 input/start-state adapters preserve the original input manifest and stdin
-ownership. The maintained guest fixture passes ten checks at O0; nine pass
-at O1, where the anchored regex case faults. O1 acceptance remains open.
+ownership. The maintained guest fixture passes all ten checks at O0 and O1.
+The former O1 anchored-regex fault is resolved by #108, which preserves byte
+extension instead of incorrectly folding it into a long memory copy.
 Debug-enabled AWK assembly no longer hits #102. The scoped Mach-O LEB fix,
 indexed-operand fixes (#103/#104), and the M68k address-register zero-extension
 fix (#106) are integrated and available in the shared compiler; the combined
-shared regression batch passes 416/416 checks.
+shared regression batch, including #108, passes 421/421 checks.
 
 The maintained syscall targets now archive all 127 original assembly units in
 both STD and PROF profiles. The STD guest fixture passes eleven checks at O1,
@@ -45,8 +46,8 @@ including file roundtrip and errno handling, with link-map attribution to the
 original archive. PROF archive generation does not establish profiling-runtime
 acceptance. All twelve original utilities pass the maintained guest bundle at O1
 with explicit legacy diagnostic demotions; strict failures remain recorded.
-These executables retain the original SDK runtime. Full static libc and AWK O1
-guest acceptance remain open. The maintained libdb smoke fixture passes at O0
+These executables retain the original SDK runtime. Full static libc remains
+open; the original AWK O1 fixture is now accepted. The maintained libdb smoke fixture passes at O0
 and O1 against the exact original eleven-member archive; this is bounded API and
 reopen/split-workload acceptance, not complete libdb validation. The clean O1
 image passes with its original signed-hash implementation, so no hash workaround
