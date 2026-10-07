@@ -368,14 +368,20 @@ The archive checker compares each live Makefile recipe against those pinned
 lists and verifies the resulting archive member order. `des_soft.c` includes
 the original `softdesdata.c` table data; that include is tracked as an input,
 not treated as a third archive member. NS uses the matching original
-`NeXTMach/mk-108.1/netns/ns.h` directly. Neither component changes or adapts
-archived source.
+`NeXTMach/mk-108.1/netns/ns.h` directly. NS compiles those sources unchanged.
+DES uses `prepare-libc-des.rb` to generate a build-only copy of `des_soft.c`:
+the archived round helpers pass output halves by value, and expansion table 2
+reads byte 0 instead of byte 2. The adapter makes the round outputs pointers,
+makes their caller state addressable, and corrects the table index. It pins all
+six source/recipe input hashes and preserves the original files. The maintained
+`nextstep-test-libc-des-adapter` target checks staging, source preservation,
+input mutation rejection, idempotence, and output location guards (25 checks).
 
 Build the recipe checks, component archives, and SDK-linked fixtures at each
 selected `NEXT_OPTIMIZATION_LEVEL`:
 
 ```sh
-ninja -C "$BUILD" nextstep-test-libc-ns-des-archives
+ninja -C "$BUILD" nextstep-test-libc-des-adapter nextstep-test-libc-ns-des-archives
 ninja -C "$BUILD" nextstep-original-libc-ns nextstep-original-libc-des
 ninja -C "$BUILD" nextstep-test-libc-ns-des-links
 ```
@@ -419,8 +425,17 @@ now keeps the vector keys intact and tests the original parity-table behavior
 separately. Ruby OpenSSL's legacy provider verifies both hardcoded ciphertexts.
 The first guest capture and screenshot remain preserved under
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next82-ns-des-20261007/`; corrected
-DES guest execution is pending. Stable initial fixture copies and their maps
-are preserved under
+DES vector failures persisted after correcting the keys; independent source and
+object review isolated the two archived implementation defects repaired by the
+adapter above. A fresh guest then passed all four maintained fixtures: NS 16
+checks and DES 17 checks at both O0 and O1, each with status zero. Accepted DES
+fixture hashes are O0 `3397738b9299bea07273e75f2dbf487c82a90d1cb505098ba3421db4ba3d9b72`
+and O1 `b9bd65ff2b0e04ab27fc65a91520d82dfe4dbd20ecb9e4b964e11b4c7b69af13`.
+Launch hashes, immutable binaries, screenshot, packet capture and result receipt
+are frozen under `guest-runs/next82-ns-des-adapted-20261007` in
+`/mnt/build/llvm/nextstep-bringup`; the disposable guest was stopped cleanly.
+This accepts the component fixtures, not the combined libc. Stable initial
+fixture copies and their maps are preserved under
 `/mnt/build/llvm/next82-libc-ns-des-20261007/evidence/stable/`.
 
 ### Original libc stdio archive and fixture

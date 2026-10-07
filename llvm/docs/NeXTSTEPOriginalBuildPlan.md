@@ -199,8 +199,15 @@ profiles at 16 checks each. The initial DES fixture failed five checks because
 it ran the original 7-bit `des_setparity` table on the full-width ECB key and
 reused that key for a CBC vector with a different published key. The fixture
 now keeps both vector keys intact; Ruby OpenSSL's legacy provider confirms the
-hardcoded ECB and CBC outputs. Root is rerunning the corrected DES fixture, so
-its guest acceptance remains pending. Failed-run evidence remains under
+hardcoded ECB and CBC outputs. Further guest failures isolated two archived
+`des_soft.c` defects: round outputs passed by value and table 2 indexing byte 0.
+The guarded build-output adapter repairs these while pinning all six original
+inputs and preserving them unchanged. Its 25 staging checks pass, along with
+14 archive checks and six ownership checks in both profiles. A fresh guest now
+passes NS 16 checks and DES 17 checks at O0 and O1, each with status zero.
+Accepted evidence is frozen in `guest-runs/next82-ns-des-adapted-20261007`
+under `/mnt/build/llvm/nextstep-bringup`; the guest was stopped cleanly.
+Failed-run evidence remains under
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next82-ns-des-20261007/`. These
 component archives do not establish the combined `libc_static.a`.
 
