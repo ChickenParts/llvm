@@ -87,6 +87,50 @@ endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${NEXT_LIBC_INET_CONFIGURE_INPUTS})
 
+set(NEXT_LIBC_NS_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/ns")
+set(NEXT_LIBC_NS_CFILES ns_addr.c ns_ntoa.c)
+set(NEXT_LIBC_NS_INCLUDE_DIR "${NEXT_SOURCE_ROOT}/../NeXTMach/mk-108.1")
+set(NEXT_LIBC_NS_ARCHIVE_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-ns-des-archive.rb")
+set(NEXT_LIBC_NS_DES_LINK_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-ns-des-link.rb")
+set(NEXT_LIBC_NS_DES_ARCHIVE_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libc-ns-des-archive.rb")
+set(NEXT_LIBC_NS_CONFIGURE_INPUTS
+  "${NEXT_LIBC_NS_SOURCE_DIR}/Makefile"
+  "${NEXT_LIBC_NS_INCLUDE_DIR}/netns/ns.h"
+  "${NEXT_LIBC_NS_ARCHIVE_CHECKER}"
+  "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+  "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
+  "${CMAKE_CURRENT_LIST_DIR}/libc-ns-smoke.c")
+foreach(source IN LISTS NEXT_LIBC_NS_CFILES)
+  list(APPEND NEXT_LIBC_NS_CONFIGURE_INPUTS
+    "${NEXT_LIBC_NS_SOURCE_DIR}/${source}")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_NS_CONFIGURE_INPUTS})
+
+set(NEXT_LIBC_DES_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/des")
+set(NEXT_LIBC_DES_CFILES des_crypt.c des_soft.c)
+set(NEXT_LIBC_DES_ARCHIVE_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-ns-des-archive.rb")
+set(NEXT_LIBC_DES_CONFIGURE_INPUTS
+  "${NEXT_LIBC_DES_SOURCE_DIR}/Makefile"
+  "${NEXT_LIBC_DES_SOURCE_DIR}/des.h"
+  "${NEXT_LIBC_DES_SOURCE_DIR}/softdes.h"
+  "${NEXT_LIBC_DES_SOURCE_DIR}/des_crypt.h"
+  "${NEXT_LIBC_DES_SOURCE_DIR}/softdesdata.c"
+  "${NEXT_LIBC_DES_ARCHIVE_CHECKER}"
+  "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+  "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
+  "${CMAKE_CURRENT_LIST_DIR}/libc-des-smoke.c")
+foreach(source IN LISTS NEXT_LIBC_DES_CFILES)
+  list(APPEND NEXT_LIBC_DES_CONFIGURE_INPUTS
+    "${NEXT_LIBC_DES_SOURCE_DIR}/${source}")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_DES_CONFIGURE_INPUTS})
+
 set(NEXT_LIBC_GEN_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/gen")
 set(NEXT_LIBC_GEN_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-gen-compat")
 set(NEXT_LIBC_GEN_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-gen.rb")
@@ -301,6 +345,109 @@ add_custom_command(TARGET next_libc_inet POST_BUILD
     --archive "$<TARGET_FILE:next_libc_inet>"
     --makefile "${NEXT_LIBC_INET_SOURCE_DIR}/Makefile"
   VERBATIM)
+
+# Keep the two small original network/name-service groups independent. The
+# Xerox NS header belongs to the matching NeXT Mach source tree, while DES
+# includes its original table data from des_soft.c rather than archiving it as
+# another C translation unit.
+next_libc_component(ns ns libc/ns ${NEXT_LIBC_NS_CFILES})
+target_include_directories(next_libc_ns PRIVATE "${NEXT_LIBC_NS_INCLUDE_DIR}")
+add_custom_command(TARGET next_libc_ns POST_BUILD
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_NS_ARCHIVE_CHECKER}"
+    --group ns
+    --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+    --archive "$<TARGET_FILE:next_libc_ns>"
+    --makefile "${NEXT_LIBC_NS_SOURCE_DIR}/Makefile"
+  VERBATIM)
+
+next_libc_component(des des libc/des ${NEXT_LIBC_DES_CFILES})
+target_include_directories(next_libc_des PRIVATE "${NEXT_LIBC_ROOT}/libc")
+add_custom_command(TARGET next_libc_des POST_BUILD
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_DES_ARCHIVE_CHECKER}"
+    --group des
+    --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+    --archive "$<TARGET_FILE:next_libc_des>"
+    --makefile "${NEXT_LIBC_DES_SOURCE_DIR}/Makefile"
+  VERBATIM)
+
+add_custom_target(nextstep-test-libc-ns-des-archives
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
+    --checker "${NEXT_LIBC_NS_ARCHIVE_CHECKER}"
+  DEPENDS "${NEXT_LIBC_NS_ARCHIVE_CHECKER}"
+    "${NEXT_LIBC_NS_DES_ARCHIVE_TEST}"
+  VERBATIM)
+
+# Each fixture links its component archive before the unmodified SDK import
+# archive and compiler-rt, with implicit libraries disabled and crt0 retained.
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
+  add_executable(next_libc_ns_smoke EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/libc-ns-smoke.c")
+  target_include_directories(next_libc_ns_smoke PRIVATE
+    "${NEXT_LIBC_NS_INCLUDE_DIR}"
+    "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
+    "${NEXT_SYSROOT}/usr/include"
+    "${NEXT_SYSROOT}/usr/include/ansi"
+    "${NEXT_SYSROOT}/usr/include/bsd"
+    "${NEXT_SYSROOT}/usr/include/defaults")
+  target_link_options(next_libc_ns_smoke PRIVATE -nodefaultlibs
+    "-Wl,-map,${CMAKE_BINARY_DIR}/next_libc_ns_smoke.map")
+  target_link_libraries(next_libc_ns_smoke PRIVATE
+    next_libc_ns next_original_policy
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  set(NEXT_LIBC_NS_LINK_MAP "${CMAKE_BINARY_DIR}/next_libc_ns_smoke.map")
+  set_property(TARGET next_libc_ns_smoke APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+    "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+    "${NEXT_LIBC_NS_SOURCE_DIR}/Makefile"
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  add_custom_command(TARGET next_libc_ns_smoke POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      --allow-fvmlib "$<TARGET_FILE:next_libc_ns_smoke>"
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+      --group ns
+      --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+      --binary "$<TARGET_FILE:next_libc_ns_smoke>"
+      --map "${NEXT_LIBC_NS_LINK_MAP}"
+      --archive "$<TARGET_FILE:next_libc_ns>"
+    VERBATIM)
+  add_custom_target(nextstep-original-libc-ns
+    DEPENDS next_libc_ns next_libc_ns_smoke)
+
+  add_executable(next_libc_des_smoke EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/libc-des-smoke.c")
+  target_include_directories(next_libc_des_smoke PRIVATE
+    "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
+    "${NEXT_SYSROOT}/usr/include"
+    "${NEXT_SYSROOT}/usr/include/ansi"
+    "${NEXT_SYSROOT}/usr/include/bsd"
+    "${NEXT_SYSROOT}/usr/include/defaults")
+  target_link_options(next_libc_des_smoke PRIVATE -nodefaultlibs
+    "-Wl,-map,${CMAKE_BINARY_DIR}/next_libc_des_smoke.map")
+  target_link_libraries(next_libc_des_smoke PRIVATE
+    next_libc_des next_original_policy
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  set(NEXT_LIBC_DES_LINK_MAP "${CMAKE_BINARY_DIR}/next_libc_des_smoke.map")
+  set_property(TARGET next_libc_des_smoke APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+    "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+    "${NEXT_LIBC_DES_SOURCE_DIR}/Makefile"
+    "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}" "${NEXT_BUILTINS_ARCHIVE}")
+  add_custom_command(TARGET next_libc_des_smoke POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
+      --allow-fvmlib "$<TARGET_FILE:next_libc_des_smoke>"
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_NS_DES_LINK_CHECKER}"
+      --group des
+      --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+      --binary "$<TARGET_FILE:next_libc_des_smoke>"
+      --map "${NEXT_LIBC_DES_LINK_MAP}"
+      --archive "$<TARGET_FILE:next_libc_des>"
+    VERBATIM)
+  add_custom_target(nextstep-original-libc-des
+    DEPENDS next_libc_des next_libc_des_smoke)
+else()
+  add_custom_target(nextstep-original-libc-ns DEPENDS next_libc_ns)
+  add_custom_target(nextstep-original-libc-des DEPENDS next_libc_des)
+endif()
 
 add_custom_target(nextstep-test-libc-inet-archive
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_INET_ARCHIVE_TEST}"

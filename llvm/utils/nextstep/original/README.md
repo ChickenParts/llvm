@@ -66,14 +66,15 @@ Attempt all selected original units, including those that currently fail:
 
 ```sh
 ninja -C "$BUILD" -k 0 next_libdb next_libm next_objc_runtime \
-  next_libc_ansi next_libc_gen next_libc_inet next_libc_stdio next_libc_next_gen \
-  next_libc_next_stdio next_libc_next_ansi next_libc_next_sys
+  next_libc_ansi next_libc_des next_libc_gen next_libc_inet next_libc_ns \
+  next_libc_stdio next_libc_next_gen next_libc_next_stdio \
+  next_libc_next_ansi next_libc_next_sys
 ```
 
 These archives are excluded from the default build and use distinctive
 `libnext-original-*` filenames in `lib/`. The three full-library lists cover
 11 libdb C files, 30 libm IEEE C files, and 17 Objective-C runtime units
-(including dispatch assembly). Eight libc component lists cover 177 C files.
+(including dispatch assembly). Ten libc component lists cover 181 C files.
 The next/sys archive target covers its four C support files only. The separate
 `nextstep-original-libc-next-sys-asm-archives` target checks and archives all
 127 historical assembly units as independent STD and PROF Mach-O archives.
@@ -357,6 +358,53 @@ The original disk and ROM were unchanged, and the guest was stopped cleanly.
 Evidence: `/mnt/build/llvm/nextstep-bringup/guest-runs/next82-inet-20261007/`,
 including pinned fixture hashes, launch inputs, packet capture, screenshot,
 and `result.json`. This accepts the inet component, not the combined libc.
+
+### Original libc DES and Xerox NS archives and fixtures
+
+`next_libc_des` and `next_libc_ns` are separate component archives built from
+the exact ordered `CFILES` entries in the original `libc/des/Makefile` and
+`libc/ns/Makefile`: `des_crypt.c des_soft.c` and `ns_addr.c ns_ntoa.c`.
+The archive checker compares each live Makefile recipe against those pinned
+lists and verifies the resulting archive member order. `des_soft.c` includes
+the original `softdesdata.c` table data; that include is tracked as an input,
+not treated as a third archive member. NS uses the matching original
+`NeXTMach/mk-108.1/netns/ns.h` directly. Neither component changes or adapts
+archived source.
+
+Build the recipe checks, component archives, and SDK-linked fixtures at each
+selected `NEXT_OPTIMIZATION_LEVEL`:
+
+```sh
+ninja -C "$BUILD" nextstep-test-libc-ns-des-archives
+ninja -C "$BUILD" nextstep-original-libc-ns nextstep-original-libc-des
+```
+
+The NS fixture exercises decimal network notation, dotted and colon-separated
+host notation, socket parsing, network/host byte order, formatter output, and
+the all-zero address. The DES fixture checks odd-parity key normalization,
+standard ECB and CBC encrypt/decrypt vectors, the original software fallback
+when hardware is requested, and invalid block lengths. The post-link checks
+require `ns_addr` and `ns_ntoa` from both NS members, and `cbc_crypt`,
+`ecb_crypt`, and `des_setparity` from both DES members in their SDK-linked
+maps. The SDK `libsys_s.a` import archive and compiler-rt remain explicit
+runtime inputs. Archive, link-map, and file-format checks do not establish
+guest execution acceptance; guest runs for these fixtures are pending.
+
+On 2026-10-07, both profiles built and linked with shared Clang source revision
+`9a56f351eb9dd2aae817faeb6cbe4cf0bac7b84a` (Clang SHA-256
+`93848077419e40e8c0bc739b456409a037dee8a773ee35bd318c338e21a211c5`). O0
+archive hashes are NS `3a0072c2d2476ea0754da40fae51b9b39a5cbd9aff76ce157464576c525f654c`
+and DES `b60c75ebc809c3651f9dcd858a84f065add0e4889ced44bcd06be0aa6c337d7c`;
+fixture hashes are NS `1645140aba9d370b8db957758b6ef345225a28cb91b2a6d29577895aaa566f6f`
+and DES `21665e30289cf037e7c8aca2565eb78e9b56b58823ba2232baac401c372c4065`.
+O1 archive hashes are NS `cbda71a3e0074121cb5fbf35d655fab3884688ad3be06535d2d5c77609cc6848`
+and DES `f7fac96703c840b170bc991342a838cc9f09fdc787ab82d23bea6b6271badac3`;
+fixture hashes are NS `6b3695b0453f2370609cc431e093c6c5dad0cfe69839521eddee86c67a39a1ec`
+and DES `78669a6b819a579749c52e88d01a82fb687f8342198840af805a01f9e695b8ba`.
+The recipe/member Ruby tests pass 14 checks. Historical K&R and header-format
+warnings remain visible; no archived source or SDK input was changed. Stable
+fixture copies and their maps are preserved under
+`/mnt/build/llvm/next82-libc-ns-des-20261007/evidence/stable/`.
 
 ### Original libc stdio archive and fixture
 
