@@ -96,6 +96,20 @@ class MxSR_DI<string MN, MxType TYPE, SDNode NODE, bit RODI, bits<2> ROOP>
                           !cast<MxEncSize>("MxEncSize"#TYPE.Size)>.Value;
 }
 
+// ASL has a distinct operation field from LSL because it updates V when the
+// sign bit changes during the shift. Keep it out of the generic SHL pattern
+// while still accepting its immediate MC form.
+class MxASL_DI<MxType TYPE>
+    : MxInst<(outs TYPE.ROp:$dst),
+             (ins MxShiftCountImmediate:$count, TYPE.ROp:$src),
+             "asl."#TYPE.Prefix#"\t$count, $dst", []> {
+  let Constraints = "$src = $dst";
+  let Defs = [CCR];
+  let Inst = MxSREncoding<MxROKind_I, "count", "dst", MxRODI_L,
+                          MxROOP_AS,
+                          !cast<MxEncSize>("MxEncSize"#TYPE.Size)>.Value;
+}
+
 multiclass MxSROp<string MN, SDNode NODE, bit RODI, bits<2> ROOP> {
 
   let Defs = [CCR] in {
@@ -117,6 +131,9 @@ multiclass MxSROp<string MN, SDNode NODE, bit RODI, bits<2> ROOP> {
 defm SHL : MxSROp<"lsl", shl, MxRODI_L, MxROOP_LS>;
 defm LSR : MxSROp<"lsr", srl, MxRODI_R, MxROOP_LS>;
 defm ASR : MxSROp<"asr", sra, MxRODI_R, MxROOP_AS>;
+
+foreach SZ = [8, 16, 32] in
+  def ASL#SZ#di : MxASL_DI<!cast<MxType>("MxType"#SZ#"d")>;
 
 defm ROL : MxSROp<"rol", rotl, MxRODI_L, MxROOP_RO>;
 defm ROR : MxSROp<"ror", rotr, MxRODI_R, MxROOP_RO>;

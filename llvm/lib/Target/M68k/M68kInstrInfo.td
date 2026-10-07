@@ -265,6 +265,37 @@ foreach size = [8, 16, 32] in {
 } // foreach size
 } // let ParserMatchClass
 
+// The status register is not part of the ordinary data/address register
+// matcher, but immediate logical instructions can name it directly.
+def MxSRRegClass : MxOpClass<"SRReg"> {
+  let PredicateMethod = "isSRReg";
+  let RenderMethod = "addRegOperands";
+}
+let ParserMatchClass = MxSRRegClass in
+def MxSR : MxRegOp<i16, SRC, MxSize16, "sr">;
+
+// Long multiply can return its 64-bit result in a Dq:Dr register pair. The
+// source syntax is one operand, while the encoded instruction has two
+// register fields.
+def MxDRegPairClass : MxOpClass<"DRegPair"> {
+  let PredicateMethod = "isDRegPair";
+  let ParserMethod = "parseDRegPair";
+  let RenderMethod = "addDRegPairOperands";
+}
+class MxDRegPairOperand : Operand<i32> {
+  let PrintMethod = "printDRegPair";
+  let ParserMatchClass = MxDRegPairClass;
+  let MIOperandInfo = (ops MxDRD32:$dq, MxDRD32:$dr);
+}
+def MxDRegPair : MxDRegPairOperand;
+
+// The long multiply immediate form reads the low register in the result pair
+// as its multiplicand. Its disassembler reconstructs this tied input from the
+// already decoded pair operand.
+def MxDRD32PairDr : RegisterOperand<DR32> {
+  let DecoderMethod = "DecodePairDrRegisterClass";
+}
+
 // ADDRESS REGISTER DIRECT. The operand is in the address register specified by
 // the effective address register field.
 let ParserMatchClass = MxARegClass in {

@@ -74,6 +74,13 @@ void M68kInstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
   MAI.printExpr(O, *MO.getExpr());
 }
 
+void M68kInstPrinter::printDRegPair(const MCInst *MI, unsigned OpNo,
+                                    raw_ostream &O) {
+  printOperand(MI, OpNo, O);
+  O << ':';
+  printOperand(MI, OpNo + 1, O);
+}
+
 void M68kInstPrinter::printImmediate(const MCInst *MI, unsigned opNum,
                                      raw_ostream &O) {
   const MCOperand &MO = MI->getOperand(opNum);

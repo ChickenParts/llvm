@@ -53,6 +53,7 @@ class M68kAsmParser : public MCTargetAsmParser {
 
   bool isExpr();
   ParseStatus parseImm(OperandVector &Operands);
+  ParseStatus parseDRegPair(OperandVector &Operands);
   ParseStatus parseMemOp(OperandVector &Operands);
   ParseStatus parseRegOrMoveMask(OperandVector &Operands);
   ParseStatus parseFPMoveMask(OperandVector &Operands);
@@ -91,6 +92,7 @@ struct M68kMemOp {
     RegIndirect,
     RegPostIncrement,
     RegPreDecrement,
+    RegPair,
     RegIndirectDisplacement,
     RegIndirectDisplacementIndex,
   };
@@ -161,6 +163,7 @@ public:
   // Reg
   bool isReg() const override;
   bool isGeneralReg() const;
+  bool isSRReg() const;
   bool isAReg() const;
   bool isDReg() const;
   bool isFPDReg() const;
@@ -169,6 +172,8 @@ public:
   bool isUSPReg() const;
   MCRegister getReg() const override;
   void addRegOperands(MCInst &Inst, unsigned N) const;
+  bool isDRegPair() const;
+  void addDRegPairOperands(MCInst &Inst, unsigned N) const;
 
   static std::unique_ptr<M68kOperand> createMemOp(M68kMemOp MemOp, SMLoc Start,
                                                   SMLoc End);
@@ -321,6 +326,9 @@ void M68kMemOp::print(raw_ostream &OS) const {
   case Kind::RegPreDecrement:
     OS << "-(%" << OuterReg << ")";
     break;
+  case Kind::RegPair:
+    OS << '%' << OuterReg << ":%" << InnerReg;
+    break;
   case Kind::RegIndirectDisplacement:
     OS << OuterDisp << "(%" << OuterReg << ")";
     break;
@@ -355,6 +363,17 @@ void M68kOperand::addRegOperands(MCInst &Inst, unsigned N) const {
   assert((N == 1) && "can only handle one register operand");
 
   Inst.addOperand(MCOperand::createReg(getReg()));
+}
+
+bool M68kOperand::isDRegPair() const {
+  return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegPair;
+}
+
+void M68kOperand::addDRegPairOperands(MCInst &Inst, unsigned N) const {
+  assert(isDRegPair() && "wrong operand kind");
+  assert((N == 2) && "a data-register pair has two register operands");
+  Inst.addOperand(MCOperand::createReg(MemOp.OuterReg));
+  Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
 }
 
 std::unique_ptr<M68kOperand> M68kOperand::createMemOp(M68kMemOp MemOp,
@@ -690,6 +709,10 @@ bool M68kOperand::isGeneralReg() const {
   return getM68kMCRegisterClass(M68k::XR16RegClassID).contains(Reg);
 }
 
+bool M68kOperand::isSRReg() const {
+  return isReg() && getReg() == M68k::SR;
+}
+
 bool M68kOperand::isAReg() const {
   return isReg() && checkRegisterClass(getReg(),
                                        /*Data=*/false,
@@ -974,6 +997,45 @@ ParseStatus M68kAsmParser::parseImm(OperandVector &Operands) {
     return ParseStatus::Failure;
 
   Operands.push_back(M68kOperand::createImm(Expr, Start, End));
+  return ParseStatus::Success;
+}
+
+ParseStatus M68kAsmParser::parseDRegPair(OperandVector &Operands) {
+  // This operand class is also considered for ordinary MULU.L register
+  // operands. Check for the pair delimiter before consuming anything so
+  // those operands can fall back to the normal data-register matcher.
+  if (getLexer().isNot(AsmToken::Percent))
+    return ParseStatus::NoMatch;
+  AsmToken Lookahead[2];
+  if (getLexer().peekTokens(Lookahead) != 2 ||
+      Lookahead[0].isNot(AsmToken::Identifier) ||
+      Lookahead[1].isNot(AsmToken::Colon))
+    return ParseStatus::NoMatch;
+
+  SMLoc Start = getLexer().getLoc();
+  MCRegister Dq, Dr;
+
+  ParseStatus Result = parseRegister(Dq);
+  if (!Result.isSuccess())
+    return Result;
+
+  assert(Parser.getTok().is(AsmToken::Colon) &&
+         "lookahead confirmed a register-pair delimiter");
+  Parser.Lex();
+
+  Result = parseRegister(Dr);
+  if (!Result.isSuccess())
+    return Error(getLexer().getLoc(), "expected data register after :");
+
+  const MCRegisterClass &DR32 = getM68kMCRegisterClass(M68k::DR32RegClassID);
+  if (!DR32.contains(Dq) || !DR32.contains(Dr))
+    return Error(Start, "long multiply register pair requires data registers");
+
+  M68kMemOp Pair(M68kMemOp::Kind::RegPair);
+  Pair.OuterReg = Dq;
+  Pair.InnerReg = Dr;
+  Operands.push_back(M68kOperand::createMemOp(
+      Pair, Start, getLexer().getLoc()));
   return ParseStatus::Success;
 }
 
