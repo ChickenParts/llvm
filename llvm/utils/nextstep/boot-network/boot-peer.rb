@@ -125,14 +125,18 @@ module LegacyNextBootPeer
     def read_exact(length, allow_clean_eof: false)
       result = ''.b
       while result.bytesize < length
-        chunk = @socket.read(length - result.bytesize)
-        if chunk.nil?
-          return nil if allow_clean_eof && result.empty?
-          raise EOFError, 'QEMU socket closed inside a frame'
-        end
+        chunk = @socket.readpartial(length - result.bytesize)
         result << chunk
       end
       result
+    rescue EOFError
+      return nil if allow_clean_eof && result.empty?
+
+      raise EOFError, 'QEMU socket closed inside a frame'
+    rescue Errno::ECONNRESET
+      return nil if allow_clean_eof && result.empty?
+
+      raise EOFError, 'QEMU socket reset inside a frame'
     end
   end
 
@@ -334,12 +338,18 @@ module LegacyNextBootPeer
       return [] unless request.byteslice(28, 6) == packet[:source_mac]
 
       vendor = request.byteslice(BOOTP_VENDOR_OFFSET, 64)
+      requested_filename = bootp_filename(request)
+      valid_second_stage_name = if @stage == :second
+                                  ['', @filename, @second_stage_filename].include?(requested_filename)
+                                else
+                                  ['', @filename].include?(requested_filename)
+                                end
       if vendor.byteslice(0, 4) == 'NeXT' && vendor.getbyte(4) == 1 && vendor.getbyte(5) == 0
         next_stage = :first
         next_image = @image
         next_filename = @filename
       elsif vendor == ("\0".b * 64) && @second_stage_image &&
-            bootp_filename(request) == @filename &&
+            valid_second_stage_name &&
             ((@stage == :first && @transfer &&
               @transfer.acknowledged_bytes >= @first_stage_loadable_bytes) || @stage == :second) &&
             (!@client_mac || packet[:source_mac] == @client_mac)

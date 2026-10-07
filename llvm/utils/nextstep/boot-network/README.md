@@ -9,12 +9,17 @@ names never select a filesystem path.
 
 The PROM request carries the NeXT vendor prefix, version 1, opcode 0. The
 original standalone client in `stand/tftp.c` clears the BOOTP packet before
-filling its request, so its 64-byte vendor field remains all zero. It preserves
-the requested first-stage name in `bp_file`, then uses the reply's `bp_file`
-for its TFTP RRQ. The peer accepts that second form only after the first
-image's loadable bytes have been acknowledged and only when the request names
-the selected first-stage image. It returns the configured second-stage name,
-which must match the following RRQ.
+filling its request, so its 64-byte vendor field remains all zero. It copies
+the caller's filename into `bp_file`; that name can be empty. When the caller
+name is empty, it retries BOOTP with the server-selected filename after the
+first response. The peer accepts the initial zero-vendor request only after
+the first image's loadable bytes have been acknowledged, from the same client
+MAC, and with either an empty filename or the selected first-stage filename.
+It returns the configured second-stage name. A follow-up request is accepted
+when it names that configured second-stage image, which also must match the
+next TFTP RRQ. After selection, the peer also answers retransmissions of the
+empty-name or first-stage-name query from the same client MAC; other names and
+client MACs remain rejected.
 
 The first image must be an M68040 `MH_PRELOAD`. The second must be an M68K
 `MH_PRELOAD` with the first two segment commands in the contiguous layout
@@ -30,6 +35,15 @@ The earlier one-stage probe records the PROM asking for `boot` and receiving
 `boot82`, followed by a standalone BOOTP request for `boot82` with xid
 `0000031f` and 64 zero vendor bytes. That peer did not answer the standalone
 request, so the earlier probe does not demonstrate kernel handoff.
+
+A separate regression capture, `guest-runs/next82-peer-prelisten-20261007/`,
+starts the peer listener before QEMU and enters `b en` at the ROM monitor. The
+PROM request receives a reply and the first-stage transfer reaches DATA block
+179. The standalone then sends its zero-vendor request with an empty `bp_file`
+and xid `00000245`. The pre-fix peer did not answer because it required the
+first-stage filename; the exact 342-byte request is preserved in
+`testdata/rom-second-stage-empty-file.hex`. This probe isolates the filename
+selection bug and is not itself guest handoff acceptance.
 
 The corrected two-stage capture is
 `guest-runs/next82-two-stage-20261007/tftp-fresh.pcap`. It records the first
@@ -58,6 +72,20 @@ configuration-server prompt. This demonstrates source-built first-stage to
 kernel handoff for the configured images. It does not demonstrate a complete
 `sdmach` file transfer, NeXT 3.1, or userspace acceptance.
 
+The fixed peer was then exercised in a fresh guest run at
+`guest-runs/next82-peer-fixed-20261007/` with a source-built `boot` image from
+overlay `0f5b3f0dcdbf` (SHA-256
+`8ab57eeb01ffec5b1fa3fb6102b89aeabab519d8a7b45a1e2c671d94d6bd37b6`). Its
+capture records three BOOTP replies: first-stage `boot82`, the empty-name
+selection of `sdmach`, and the client's follow-up query naming `sdmach`. The
+guest sent 179 first-stage DATA blocks and acknowledged through block 178; it
+sent 1,250 second-stage DATA blocks and acknowledged through block 1,249. The
+screenshot shows the same Mach 2.2 banner, device initialization, `root on
+en0`, and wait for a network configuration server. This confirms handoff for
+the newly pinned boot image; the pcap does not show full-file TFTP EOF, NeXT
+3.1 kernel acceptance, or userspace startup. The earlier no-incoming-reply
+probe remains unexplained and is separate from this successful run.
+
 ## Build and tests
 
 Run the Ruby protocol fixtures through the Ninja target. Keep the build outside
@@ -70,10 +98,14 @@ cmake -G Ninja \
 ninja -C /mnt/build/llvm/nextstep-bringup/next82-peer-20261007/build peer-tests
 ```
 
-The partial-load fixture rejects the zero-vendor request after ACK 177, accepts
-it after ACK 178 while DATA 179 is pending, checks the returned `sdmach` name,
-and verifies the complete second-stage byte stream when the test client requests
-the whole file.
+The partial-load fixture feeds the exact captured empty-name BOOTP frame,
+rejects it after ACK 177, and accepts it after ACK 178 while DATA 179 is
+pending. It checks duplicate empty-name requests before and after the client's
+follow-up query for `sdmach`, and rejects other names and client MACs. The test
+suite also round-trips frames through a real TCP socket and covers a reset at a
+frame boundary and a reset after a partial prefix. A separate fixture verifies
+the complete second-stage byte stream when the test client requests the whole
+file. The current Ninja target passes 12 tests and 1,475 assertions.
 
 ## Manual launch
 
