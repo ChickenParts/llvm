@@ -1,6 +1,6 @@
 # NeXTSTEP original-source build expansion
 
-## Remaining #82 acceptance work (2026-10-06)
+## Remaining #82 acceptance work (2026-10-07)
 
 Continue the established external CMake/Ninja overlays, original libc/runtime,
 and pinned, output-only adaptations. Independent work covers standalone runtime
@@ -13,18 +13,44 @@ The ROM C checkpoint now compiles all seven previously failing RELEASE040 C
 objects. Pinned adapters preserve GNU cast-lvalue pointer increments, translate
 inline assembler register/mask spelling, and stage the historical spl header with
 16-bit status-register results and explicit memory/condition-code barriers.
-The combined firmware suite passes 59 tests (278 assertions), including native copy/stride
+The combined firmware suite passes 82 tests (387 assertions), including native copy/stride
 behavior and actual M68040 status-register object/disassembly checks. The
 original ROM libc assembly is integrated, retaining all 245 source instructions
 and 11 global definitions. MemoryTest now assembles after the recent M68k MC
-work. Three original assembly units remain under investigation; a provisional
-inventory records 41 diagnostics, but some are adapter-spelling defects being
-corrected, so this is not a final count of native backend gaps.
+work. The four-unit pinned assembly adapter and Ninja staging are integrated. With
+hardware FPU features enabled for assembly (C retains its soft-float ABI), three
+units still report 32 native diagnostics: POTUtils 5, fpu_utils 9, locore 18.
+Integer and floating-point operand coverage, MOVES and bitfields remain open.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
 a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
 and boot/device execution remain required before #82 can close. Evidence:
 nextstep-bringup/next82-rom-20261006 and next82-rom-package-20261006 under
 /mnt/build/llvm.
+
+Standalone boot and diagnostics preserve the historical build number 108 and
+append the full maintained-overlay Git revision in generated version sources.
+The original archives remain unchanged. A disposable guest at overlay revision
+9a72cd6e5c2d loaded boot's version bytes exactly as linked; this accepts identity
+and startup only. The ROM's first-stage TFTP load can jump after the loadable
+segments arrive, before the file's final ACK, so it does not establish full-file
+transfer acceptance.
+
+The second-stage standalone client sends an all-zero BOOTP vendor field, unlike
+the ROM's NeXT/version-1/opcode-0 request. The initial test peer rejects it;
+protocol-specific two-stage acceptance remains open. Appending a disk path to
+the ROM command did not pass that path to the loaded standalone stage.
+
+A read-only extraction from the pinned next-old.img independently confirms that
+its /mach_kernel is MH_EXECUTE (SHA-256
+5e226380df0ba887f2308c3103f24199489c46d5110d568f933eddac28fc58a4),
+which the mk-108.1 standalone loader does not accept. The same disk contains
+/sdmach, an unmodified MH_PRELOAD NeXT Mach 2.2 mk-108.28 kernel (SHA-256
+77f92252faf0409bc42999ddb58af6b04512348d5949b51c960672cbb2eb274d).
+Its first two segments provide 638,544 contiguous loadable bytes at 0x04000000,
+matching that loader's format contract. This provides a genuine kernel-handoff
+candidate without changing binary headers. It has not yet executed in this
+acceptance run, and is not acceptance of the installed NeXTSTEP 3.1 kernel or
+userspace. Evidence: nextstep-bringup/next82-kernel-contract-20261007.
 
 Original libc/gen passes its 16-check guest fixture at O0 and O1 through the
 maintained component target. The AWK overlay now runs the archived native host
