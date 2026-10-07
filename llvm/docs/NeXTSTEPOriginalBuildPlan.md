@@ -37,8 +37,10 @@ transfer acceptance.
 
 The second-stage standalone client sends an all-zero BOOTP vendor field, unlike
 the ROM's NeXT/version-1/opcode-0 request. The initial test peer rejects it;
-protocol-specific two-stage acceptance remains open. Appending a disk path to
-the ROM command did not pass that path to the loaded standalone stage.
+the maintained two-stage peer now accepts the standalone protocol after the
+ROM has acknowledged the first image's loadable bytes. Its nine protocol
+fixtures pass 1,425 assertions. Appending a disk path to the ROM command did
+not pass that path to the loaded standalone stage.
 
 A read-only extraction from the pinned next-old.img independently confirms that
 its /mach_kernel is MH_EXECUTE (SHA-256
@@ -48,9 +50,18 @@ which the mk-108.1 standalone loader does not accept. The same disk contains
 77f92252faf0409bc42999ddb58af6b04512348d5949b51c960672cbb2eb274d).
 Its first two segments provide 638,544 contiguous loadable bytes at 0x04000000,
 matching that loader's format contract. This provides a genuine kernel-handoff
-candidate without changing binary headers. It has not yet executed in this
-acceptance run, and is not acceptance of the installed NeXTSTEP 3.1 kernel or
-userspace. Evidence: nextstep-bringup/next82-kernel-contract-20261007.
+candidate without changing binary headers. A fresh pinned disposable guest
+executed the source-built standalone boot, loaded that unchanged kernel and
+reached its Mach 2.2 banner, device initialization and network-root configuration
+prompt. The packet capture records kernel ACK 1,249 (639,488 file bytes), which
+covers the loadable file end at 639,136; the next server block is unacknowledged.
+The original client copies full 512-byte blocks, so this is loadable-segment
+handoff acceptance rather than full-file EOF acceptance. After kernel startup,
+TEXT matches the image exactly outside its 4,096-byte interrupt stack; DATA
+contains initialization mutations. No debugger intervention was used. This is
+not acceptance of the installed NeXTSTEP 3.1 kernel, disk-root startup or
+userspace. Evidence: nextstep-bringup/next82-kernel-contract-20261007 and
+guest-runs/next82-two-stage-20261007 under /mnt/build/llvm/nextstep-bringup.
 
 Original libc/gen passes its 16-check guest fixture at O0 and O1 through the
 maintained component target. The AWK overlay now runs the archived native host
