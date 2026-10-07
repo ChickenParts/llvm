@@ -143,13 +143,14 @@ Motorola syntax into build-tree LLVM MC input, assembles it, and compiles
 `init_shlibs.c` with the overlay's M68040 common soft-float compile policy. It
 strips exactly seven obsolete `.stabs` records from the
 preprocessed assembly and gates the 29 active instructions, text/data section
-sizes, `__fvmlib_init0/1` boundaries, `start`, `environ`, `NXArgc`, `NXArgv`, and
-`__init_shlibs` symbols. The original `asll` operation remains `asl.l`; the
-object disassembly gate rejects `lsl.l` in its place, so the target requires
-native ASL support in LLVM MC. The original source tree and SDK remain
-unchanged. `NEXT_LIBC_CSU_MC` and `NEXT_LIBC_CSU_OBJDUMP` default to the shared
-toolchain's binaries and can point to an isolated candidate build when testing
-new assembler/disassembler support.
+sizes and original alignments (2-byte text, 4-byte data), `__fvmlib_init0/1`
+boundaries, `start`, `environ`, `NXArgc`, `NXArgv`, and `__init_shlibs` symbols.
+The original `asll` operation remains `asl.l`, and the object disassembly gate
+rejects `lsl.l` in its place. Native ASL support in LLVM MC is required. The
+original source tree and SDK remain unchanged. `NEXT_LIBC_CSU_MC` and
+`NEXT_LIBC_CSU_OBJDUMP` default to the shared toolchain's binaries and can
+point to an isolated candidate build when testing new assembler/disassembler
+support.
 
 ```sh
 ninja -C "$BUILD" nextstep-test-original-libc-csu-adapter

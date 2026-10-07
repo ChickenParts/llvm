@@ -10,6 +10,12 @@ class LibcCsuAssemblyAdapterTest < Minitest::Test
       .text
       .even
       .stabs "crt0.s",100,0,0,L_start
+      .data
+      .even
+      .globl _environ
+      _environ:
+      .long 0
+      .text
       .globl start
       start:
       movl sp,a0 | pointer to kernel frame
@@ -32,6 +38,12 @@ class LibcCsuAssemblyAdapterTest < Minitest::Test
     assert_equal <<~'ASM', NextCSUAssembly.translate_preprocessed(source, verify_inventory: false)
       .text
       .balign 2
+      .data
+      .balign 4
+      .globl _environ
+      _environ:
+      .long 0
+      .text
       .globl start
       start:
       move.l %sp, %a0

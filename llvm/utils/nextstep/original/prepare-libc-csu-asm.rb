@@ -163,6 +163,7 @@ module NextCSUAssembly
     globals = []
     stabs_removed = 0
     output = []
+    current_section = nil
 
     contents.each_line do |original_line|
       line = original_line.sub(/\|[^\r\n]*/, '').strip
@@ -190,11 +191,13 @@ module NextCSUAssembly
         increment(directives, directive)
         case line
         when '.text', '.data'
+          current_section = line
           output << line
         when '.even'
-          output << '.balign 2'
+          output << (current_section == '.data' ? '.balign 4' : '.balign 2')
         when '.fvmlib_init0', '.fvmlib_init1'
           section = line.delete_prefix('.').sub('_init', '_init')
+          current_section = line
           output << ".section __TEXT,__#{section}"
           output << '.balign 4'
         when /\A\.globl\s+([A-Za-z_.$][A-Za-z0-9_.$]*)\z/

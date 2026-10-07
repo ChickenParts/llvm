@@ -19,7 +19,7 @@ class LibcCsuStartupGateTest < Minitest::Test
        segname __DATA
           size 0x0000000c
       offset 576
-       align 2^1 (2)
+       align 2^2 (4)
     Section
       sectname __fvmlib_init0
        segname __TEXT
