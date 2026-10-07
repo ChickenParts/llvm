@@ -25,16 +25,20 @@ integrated integer, FADD/FSUB, OR, MOVES and bitfield batches pass all 437 M68k
 MC, Mach-O MC and M68k CodeGen regression tests. No assembly substitutions
 are used for these instruction forms.
 
-The actual monitor link now reports six missing symbols: compiler-generated
-`__modsi3` and `__umodsi3`, `memcpy`, and the original SystemTimer, SCC and
-SoundOut interrupt handlers. The first three need explicit runtime inputs in
-the monitor link, as already provided for standalone boot. The handlers are
-inline assembly in the original unreferenced static `intrSetUp` function;
-Clang omits that function, so its global assembly labels are absent from the
-object. Faithful output-only retention of the original handlers is required.
-No monitor has passed the historical 65,536-byte raw Mach-O size gate yet;
-the limit remains unchanged. An isolated O1 profile builds both standalone
-images, but monitor size and execution remain unaccepted.
+The actual monitor now links with no undefined symbols at O0 and O1. The link
+explicitly consumes the source-built original memcpy object and the compiler's
+maintained compiler-rt archive. A pinned output-only adapter moves the five
+original interrupt assembly blocks from unused static `intrSetUp` to file scope
+and retains their original C callees. The MOVEM/JSR/MOVEM/RTE sequences are
+preserved; no replacement handlers or original archive edits are used.
+Independent integrated helper validation passes 85 tests with 448 assertions.
+
+The monitor's raw Mach-O file is 166,440 bytes at O0 and 144,176 bytes at O1.
+Both fail the current size gate. Auditing the original README showed that its
+65,536-byte PROM constraint concerns allocated text/data/BSS, not raw file
+metadata. Correcting the gate's measurement is underway, with the same limit;
+the O1 TEXT and DATA allocations alone total 128,688 bytes, so the monitor is
+still too large. No actual monitor package or ROM boot is accepted.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
 a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
 and boot/device execution remain required before #82 can close. Evidence:
@@ -49,7 +53,17 @@ and startup only. The ROM's first-stage TFTP load can jump after the loadable
 segments arrive, before the file's final ACK, so it does not establish full-file
 transfer acceptance.
 
-The second-stage standalone client sends an all-zero BOOTP vendor field, unlike
+The maintained firmware profile accepts O0 (default) and O1. Both compile every
+recipe unit and link the standalone images, but independent O1 guest execution
+fails after the boot banner: BOOTP timeout, read error and bus error return it
+to the ROM before a second-stage request. This optimization-sensitive failure
+is tracked in [#112](https://github.com/ChickenParts/llvm/issues/112); its root
+cause has not been isolated. O0 remains the accepted kernel-handoff profile.
+Frozen evidence: guest-runs/next82-o1-handoff-20261007, including immutable boot,
+launch hashes, screenshot, packet capture and result receipt.
+
+The second-stage standalone client
+ sends an all-zero BOOTP vendor field, unlike
 the ROM's NeXT/version-1/opcode-0 request. The initial test peer rejects it;
 the maintained two-stage peer now accepts the standalone protocol after the
 ROM has acknowledged the first image's loadable bytes. It also handles the standalone client's empty
