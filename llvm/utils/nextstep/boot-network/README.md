@@ -105,7 +105,7 @@ follow-up query for `sdmach`, and rejects other names and client MACs. The test
 suite also round-trips frames through a real TCP socket and covers a reset at a
 frame boundary and a reset after a partial prefix. A separate fixture verifies
 the complete second-stage byte stream when the test client requests the whole
-file. The current Ninja target passes 12 tests and 1,475 assertions.
+file. The current Ninja target passes 12 tests and 1,483 assertions.
 
 ## Manual launch
 
