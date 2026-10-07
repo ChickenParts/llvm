@@ -110,9 +110,10 @@ kernel handoff remains a separate acceptance requirement.
 `rom-assembly-stage` preprocesses and translates the four remaining pinned
 RELEASE040 units without changing the archive: MemoryTest (95 instructions),
 POTUtils (76), fpu_utils (102), and locore (501). Their source and inventory
-hashes are checked before emission. MemoryTest assembles. The other three units
-still fail native assembly with 5, 9, and 18 diagnostics respectively in the
-2026-10-07 shared compiler check. The explicit ROM FPU instructions assemble
+hashes are checked before emission. MemoryTest, POTUtils and fpu_utils assemble
+with the shared compiler at f751c076ffc2. Locore retains eight diagnostics:
+immediate OR predecrement, five MOVES forms and two bitfield forms.
+The explicit ROM FPU instructions assemble
 with hardware FPU features enabled; ROM C keeps its soft-float ABI. Translation
 does not substitute unsupported instructions or accept a linked monitor.
 
@@ -122,8 +123,8 @@ assembly, including the 16-bit status-register contract.
 The original `subr/libc.s` now compiles through a pinned syntax adapter,
 preserving all 245 instructions and 11 public definitions. The adapter also pins
 its cframe/features headers and retains quoted data while removing Sun comments.
-Four original assembly units still fail: `pot/MemoryTest.s`, `pot/POTUtils.s`,
-`pot/fpu_utils.s` and `sys/locore.s`. No original monitor has linked yet.
+Only `sys/locore.s` still fails among these four original assembly units.
+No original monitor has linked yet.
 
 `ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
 `mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original

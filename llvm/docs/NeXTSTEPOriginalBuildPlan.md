@@ -18,9 +18,12 @@ behavior and actual M68040 status-register object/disassembly checks. The
 original ROM libc assembly is integrated, retaining all 245 source instructions
 and 11 global definitions. MemoryTest now assembles after the recent M68k MC
 work. The four-unit pinned assembly adapter and Ninja staging are integrated. With
-hardware FPU features enabled for assembly (C retains its soft-float ABI), three
-units still report 32 native diagnostics: POTUtils 5, fpu_utils 9, locore 18.
-Integer and floating-point operand coverage, MOVES and bitfields remain open.
+hardware FPU features enabled for assembly (C retains its soft-float ABI),
+MemoryTest, POTUtils and fpu_utils now assemble with the shared compiler at
+f751c076ffc2. Only locore still reports eight native diagnostics: one immediate
+OR predecrement form, five MOVES forms and two bitfield forms. The integrated
+integer and FADD/FSUB source-format batches pass all 431 M68k MC, Mach-O MC and
+M68k CodeGen regression tests. MOVES and bitfields remain open.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
 a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
 and boot/device execution remain required before #82 can close. Evidence:
@@ -147,8 +150,8 @@ and `__objcInit`, clears errno, calls `main`, and exits with its result.
 `init_shlibs.c` walks the `__fvmlib_init0` to `__fvmlib_init1` table; `crt0.s`
 provides those boundaries as special sections. `make_initsyms.c` is present in
 the archived file inventory but is not in the current `next/csu/Makefile`
-`OBJS` or `crt0.o` recipe. The next bounded prerequisite is a maintained
-`next/csu` startup-object target with section and symbol checks. It is a
+`OBJS` or `crt0.o` recipe. The maintained
+`next/csu` startup-object target supplies section and symbol checks. It is a
 prerequisite checkpoint only: do not call the Bourne shell native-static until
 the full ordered archive and the shell itself link against those original
 outputs with no SDK shared-library import.
@@ -163,10 +166,11 @@ The startup text section retains the original 2-byte alignment, and the data
 section retains its natural 4-byte alignment for the 32-bit globals. The
 output-only adapter keeps `.even` at 2-byte alignment in text and emits
 `.balign 4` for data; this adds no payload bytes at the original data address.
-The shared compiler currently rejects the
-required native `asl.l #2, %d0` instruction, so the object target remains
-blocked until native MC support lands; the startup source is not rewritten as
-`lsl.l`.
+The shared compiler at f751c076ffc2 now assembles and disassembles the original
+`asl.l #2, %d0`. The object target passes with the shared compiler's default
+tools: 116-byte startup text, 12-byte data, FVMLIB boundaries and symbol
+contracts are checked. The six adapter/gate tests pass ten assertions. No
+instruction substitution is used.
 
 The separate combine gate invokes `ld64.lld` on these two generated objects.
 It warns that `-r` is not implemented and fails on the startup's unresolved
