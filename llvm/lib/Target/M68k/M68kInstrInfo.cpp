@@ -410,12 +410,12 @@ bool M68kInstrInfo::ExpandMOVI(MachineInstrBuilder &MIB, MVT MVTSize) const {
 
     MIB->removeFromParent();
 
-    // movea.w implicitly sign extends to the full register width,
-    // so exploit that if the immediate fits in the correct range.
+    // movea.w implicitly sign extends to the full register width, so only
+    // immediates representable as a signed 16-bit value are safe here.
     //
     // TODO: use lea imm.w, %an for further constants when 16-bit
     // absolute addressing is implemented.
-  } else if (AR32->contains(Reg) && isUInt<16>(Imm)) {
+  } else if (AR32->contains(Reg) && isInt<16>(Imm)) {
     LLVM_DEBUG(dbgs() << "MOVEA w/ implicit extend\n");
 
     unsigned SubReg = RI.getSubReg(Reg, M68k::MxSubRegIndex16Lo);
