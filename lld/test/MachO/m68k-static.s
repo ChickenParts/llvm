@@ -28,11 +28,12 @@
 # LINK-DAG:  [[#%x, ABS:]] {{.*}} _absolute
 # LINK-LABEL: _start:
 # LINK:      move.l #[[#%u, ABS + 4]], %d0
-# LINK-NEXT: bsr.w $[[#%x, CALLEE - START - 8]]
+# The long branch extension begins at START+8 and must reach CALLEE.
+# LINK-NEXT: [[#%x, START + 6]]: 61 ff 00 00 00 10 bsr.l $[[#%x, CALLEE - START - 8]]
 # LINK-NEXT: lea (8,%pc), %a0
 
 # RUN: not ld64.lld -arch m68k -static -dylib -o %t/dylib %t/start.o 2>&1 | FileCheck %s --check-prefix=DYNAMIC
-# DYNAMIC: error: M68k NeXTSTEP supports only static executable or preload output
+# DYNAMIC: error: M68k NeXTSTEP supports only static executable, preload, or relocatable object output
 
 # RUN: not ld64.lld -arch m68k -static -undefined dynamic_lookup -e _start -o %t/dynamic-lookup %t/start.o %t/defs.o 2>&1 | FileCheck %s --check-prefix=UNDEFINED
 # UNDEFINED: error: M68k NeXTSTEP does not support non-error undefined symbol treatment
