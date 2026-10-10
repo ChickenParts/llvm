@@ -257,14 +257,18 @@ archives with the SDK import library does not establish the combined original
 An integrated O0/O1 Ninja attempt configured successfully and compiled every
 component, startup input, and generated version object. Both runs stop while
 deriving `IND_LIST` with the historical `ld64.lld -r crt0.o ANSI_TEST.o
-libc.a.tmp` command. The original `threads/Makefile` requires `STD_COPTS=-O -g`,
-so `threads_data.o` carries `__DWARF` sections and a `__DATA,__common` section;
-the current M68k relocatable-link gate rejects those sections. The same link
-also rejects `__TEXT,__text` attribute differences between original C and
-assembly objects, including `errstrings.o` and `errlst.o`. The O0 and O1 shell
-object gates compile all 31 C sources plus `vers.c`, but the combined archive,
-native-static shell link, and shell guest run remain unaccepted until this
-partial-link contract handles the archived inputs.
+libc.a.tmp` command. In this selected archive set, `threads_data.o` and other
+thread objects carry `__DWARF` because the original `threads/Makefile` requires
+`STD_COPTS=-O -g`; thread and non-thread objects also contain `__DATA,__common`
+and `__DATA,__bss` zerofill sections. The current M68k relocatable-link gate
+rejects those sections. It also rejects `__TEXT,__text` attribute differences
+between original C and assembly objects; the observed set includes
+`threads_data.o`, `errstrings.o`, `errlst.o`, `ctype_.o`, `iob.o`, and
+`sigcatch.o`. The O0 and O1 shell-object gates compile all 31 C sources plus
+`vers.c`, but the combined archive, native-static shell link, and shell guest
+run remain unaccepted until this partial-link contract handles the archived
+inputs. The overlay does not rewrite or discard these sections in the final
+archive.
 
 The six original inet routines now have O0 and O1 guest acceptance. Both
 SDK-linked fixtures pass all 18 parsing, formatting, invalid-input and
