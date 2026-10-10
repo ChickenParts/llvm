@@ -6,6 +6,19 @@ require 'open3'
 require 'optparse'
 require 'rbconfig'
 
+EXPECTED_OUTPUTS = {
+  'compat-sys5/strtok.c' => '1baf7b6cba3e063159599bcfb1712ad870df768220ae685ef6c07f8e311057d1',
+  'net/getnetent.c' => '5e279128b5256032ec1a399e9c438078c57a25d2158c707b08e0255b52c80883',
+  'net/ruserpass.c' => '8dfb90dc08bbeb0d97b46e34b7631e306bb208f0e23bdffb2cc494d198c785d1',
+  'rpc/get_myaddress.c' => 'a8dfb470f64ea0dc75d66dfe10d34a212dbc271c680ea10767de9e0d8acf05f4',
+  'rpc/mcast_args.c' => '88e1d55b9f800b9ab6488f1c1f2335b1fd398f685996ba00fd4f8d1c3fbd8acf',
+  'rpc/svc_simple.c' => '760077c7a57e3f420a0d37e9f014031f68f895d2ecf9665b8b596da1db1f0299',
+  'yp/yp_bind.c' => 'dcde8b5c72c7974d3cebb97cd66c80a528fd9e5524033faa65e95d2814736532',
+  'yp/yp_master.c' => '63b25bb835f5df46650482b425615cea4ed5402aa836873e57c0e1eb567b52d4',
+  'gnu/fixdfsi.c' => '9e95a707b6f87d621b7980b8cdf75e770148e5dd317cdcdb56f9400b1b3e0d3c',
+  'gnu/fixunsdfsi.c' => 'b360983efa8c7a92d5fa465222c4e71c73b923074c1d3ce1cc79d8ba1942603c'
+}.freeze
+
 options = {}
 OptionParser.new do |parser|
   parser.on('--helper PATH') { |value| options[:helper] = value }
@@ -24,6 +37,8 @@ abort "missing staged-input manifest: #{manifest_path}" unless File.file?(manife
 manifest = JSON.parse(File.read(manifest_path))
 sources = manifest.fetch('sources')
 abort "expected ten pinned source units, found #{sources.length}" unless sources.length == 10
+abort 'independent output pins do not cover exactly the staged sources' unless
+  EXPECTED_OUTPUTS.keys.sort == sources.keys.sort
 sources.each do |relative, record|
   input_path = File.join(options[:libc_root], relative)
   output_path = File.join(options[:output_dir], relative)
@@ -32,6 +47,8 @@ sources.each do |relative, record|
   output_sha = Digest::SHA256.file(output_path).hexdigest
   abort "staged-source input hash mismatch for #{relative}" unless input_sha == record.fetch('input_sha256')
   abort "staged-source output hash mismatch for #{relative}" unless output_sha == record.fetch('output_sha256')
+  abort "staged-source output differs from independent pinned adapter for #{relative}" unless
+    output_sha == EXPECTED_OUTPUTS.fetch(relative)
   abort "adapter did not change #{relative}" if input_sha == output_sha
 end
 
