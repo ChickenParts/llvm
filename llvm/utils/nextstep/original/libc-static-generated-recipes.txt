@@ -1,0 +1,3 @@
+# Original libc generated C groups: group|Makefile SHA-256|expanded CFILES order
+netinfo|7d7d7ebc96cf201c252acbcaa8383a4063e9db112c8a2ae2ce2a2297790f1ebc|ni_prot_xdr.c ni_prot_clnt.c nb_prot_xdr.c _lu_types_xdr.c lookupUser.c ni_glue.c ni_util.c ni_error.c ni_useful.c ni_pwdomain.c ni_data.c old_printerdb.c lu_utils.c lookupUser.c _lu_types_xdr.c getent_pw.c getent_gr.c getent_h.c getent_s.c getent_r.c getent_n.c getent_p.c getent_mnt.c getent_prdb.c getent_alias.c getent_netgr.c getent_bootp.c getent_bprms.c putpwpasswd.c
+mach|a0627823eeacca0fd997e95357658ff6bd4955c28343607128bb17cd2dd7d52c|exc_u.c mach_u.c mach_host_u.c exc_server.c netname_u.c bootstrap_u.c mach_error.c mach_init.c mach_data.c exception.c exc_catcher.c msg.c sbrk.c slot_name.c ts_convert.c compat.c
