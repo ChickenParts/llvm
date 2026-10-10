@@ -298,6 +298,44 @@ function(next_libc_component target_suffix archive_suffix source_directory)
     "${NEXT_SYSROOT}/usr/include/defaults")
 endfunction()
 
+set(NEXT_LIBC_C_RECIPE_MANIFEST
+  "${CMAKE_CURRENT_LIST_DIR}/libc-static-c-recipes.txt")
+set(NEXT_LIBC_C_RECIPE_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-static-recipe.rb")
+set(NEXT_LIBC_C_RECIPE_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libc-static-recipes.rb")
+
+function(next_libc_c_recipe target_suffix group)
+  string(JOIN " " cmake_cfiles ${ARGN})
+  set(makefile "${NEXT_LIBC_ROOT}/libc/${group}/Makefile")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${makefile}" "${NEXT_LIBC_C_RECIPE_MANIFEST}"
+    "${NEXT_LIBC_C_RECIPE_CHECKER}")
+  execute_process(
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_C_RECIPE_CHECKER}"
+      --libc-root "${NEXT_LIBC_ROOT}/libc"
+      --manifest "${NEXT_LIBC_C_RECIPE_MANIFEST}"
+      --group "${group}"
+      --cmake-cfiles "${cmake_cfiles}"
+    RESULT_VARIABLE recipe_result)
+  if(NOT recipe_result EQUAL 0)
+    message(FATAL_ERROR "Original libc/${group} C recipe does not match its pinned Makefile")
+  endif()
+
+  add_custom_command(TARGET next_libc_${target_suffix} POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_C_RECIPE_CHECKER}"
+      --libc-root "${NEXT_LIBC_ROOT}/libc"
+      --manifest "${NEXT_LIBC_C_RECIPE_MANIFEST}"
+      --group "${group}"
+      --cmake-cfiles "${cmake_cfiles}"
+      --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+      --archive "$<TARGET_FILE:next_libc_${target_suffix}>"
+    VERBATIM)
+  set_property(TARGET next_libc_${target_suffix} APPEND PROPERTY LINK_DEPENDS
+    "${makefile}" "${NEXT_LIBC_C_RECIPE_MANIFEST}"
+    "${NEXT_LIBC_C_RECIPE_CHECKER}")
+endfunction()
+
 # libc/ansi/Makefile: CDEFS is empty; CFLAGS adds -I../../../usr.include.
 next_libc_component(ansi ansi libc/ansi
   atexit.c bsearch.c clock.c difftime.c div.c feof.c ferror.c fgetpos.c
@@ -659,6 +697,7 @@ set(NEXT_LIBC_NET_CFILES
   ruserpass.c res_comp.c res_debug.c res_init.c res_mkquery.c res_query.c
   res_send.c res_data.c)
 next_libc_component(net net libc/net ${NEXT_LIBC_NET_CFILES})
+next_libc_c_recipe(net net ${NEXT_LIBC_NET_CFILES})
 target_compile_definitions(next_libc_net PRIVATE RESDEBUG)
 
 set(NEXT_LIBC_COMPAT_41_CFILES
@@ -666,12 +705,14 @@ set(NEXT_LIBC_COMPAT_41_CFILES
   vlimit.c vtimes.c getpw.c)
 next_libc_component(compat_41 compat-4.1 libc/compat-4.1
   ${NEXT_LIBC_COMPAT_41_CFILES})
+next_libc_c_recipe(compat_41 compat-4.1 ${NEXT_LIBC_COMPAT_41_CFILES})
 
 set(NEXT_LIBC_COMPAT_SYS5_CFILES
   getopt.c getopt_data.c memccpy.c strcatn.c strchr.c strcmpn.c strcpyn.c
   strcspn.c strpbrk.c strrchr.c strspn.c strtok.c rstrtok.c lockf.c)
 next_libc_component(compat_sys5 compat-sys5 libc/compat-sys5
   ${NEXT_LIBC_COMPAT_SYS5_CFILES})
+next_libc_c_recipe(compat_sys5 compat-sys5 ${NEXT_LIBC_COMPAT_SYS5_CFILES})
 
 set(NEXT_LIBC_GNU_CFILES
   adddi3.c subdi3.c muldi3.c divdi3.c moddi3.c udivdi3.c umoddi3.c negdi2.c
@@ -680,6 +721,7 @@ set(NEXT_LIBC_GNU_CFILES
   floatdidf.c fixunsdfsi.c eprintf.c builtin_New.c builtin_del.c fixdfsi.c)
 set(NEXT_LIBC_GNU_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/gnu")
 next_libc_component(gnu gnu libc/gnu ${NEXT_LIBC_GNU_CFILES})
+next_libc_c_recipe(gnu gnu ${NEXT_LIBC_GNU_CFILES})
 # These historical helper routines use 68881 inline assembly while retaining
 # the NeXT soft-float calling convention used by their C callers.
 set_source_files_properties(
@@ -697,12 +739,14 @@ set(NEXT_LIBC_RPC_CFILES
   svc_raw.c svc_run.c svc_simple.c svc_tcp.c svc_udp.c svcauth_des.c xdr.c
   xdr_array.c xdr_float.c xdr_mem.c xdr_rec.c xdr_reference.c xdr_stdio.c)
 next_libc_component(rpc rpc libc/rpc ${NEXT_LIBC_RPC_CFILES})
+next_libc_c_recipe(rpc rpc ${NEXT_LIBC_RPC_CFILES})
 target_include_directories(next_libc_rpc BEFORE PRIVATE "${NEXT_LIBC_ROOT}")
 
 set(NEXT_LIBC_YP_CFILES
   ypprot_err.c yp_bind.c yperr_string.c yp_data.c yp_enum.c yp_match.c ypxdr.c
   yp_all.c yp_master.c yp_order.c ypv1_xdr.c ypmaint_xdr.c)
 next_libc_component(yp yp libc/yp ${NEXT_LIBC_YP_CFILES})
+next_libc_c_recipe(yp yp ${NEXT_LIBC_YP_CFILES})
 
 set(NEXT_LIBC_INTERNAT_CFILES
   NXCType.c NXIsAlNum.c NXIsAlpha.c NXIsAscii.c NXIsCntrl.c NXIsDigit.c
@@ -710,6 +754,14 @@ set(NEXT_LIBC_INTERNAT_CFILES
   NXIsXDigit.c NXToAscii.c NXToLower.c NXToUpper.c _NXToLower.c _NXToUpper.c)
 next_libc_component(internat internat libc/internat
   ${NEXT_LIBC_INTERNAT_CFILES})
+next_libc_c_recipe(internat internat ${NEXT_LIBC_INTERNAT_CFILES})
+
+add_custom_target(nextstep-test-original-libc-static-recipes
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_C_RECIPE_TEST}"
+    --checker "${NEXT_LIBC_C_RECIPE_CHECKER}"
+  DEPENDS "${NEXT_LIBC_C_RECIPE_MANIFEST}"
+    "${NEXT_LIBC_C_RECIPE_CHECKER}" "${NEXT_LIBC_C_RECIPE_TEST}"
+  VERBATIM)
 
 add_custom_target(nextstep-test-original-libc-static-adapters
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_ADAPTER_TEST}"
@@ -721,6 +773,90 @@ add_custom_target(nextstep-test-original-libc-static-adapters
     "${NEXT_LIBC_STATIC_ADAPTER_DIR}/inputs.json"
     "${NEXT_LIBC_STATIC_ADAPTER_DIR}/.prepare-libc-static-fingerprint"
   VERBATIM)
+
+set(NEXT_LIBC_EXTRA_ASM_HELPER
+  "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-extra-asm.rb")
+set(NEXT_LIBC_EXTRA_ASM_MANIFEST
+  "${CMAKE_CURRENT_LIST_DIR}/libc-static-extra-asm-manifest.txt")
+set(NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR
+  "${CMAKE_BINARY_DIR}/libc-34.1-extra-asm")
+set(NEXT_LIBC_EXTRA_ASM_RECEIPT
+  "${NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR}/receipt.json")
+set(NEXT_LIBC_EXTRA_ASM_INPUTS
+  "${NEXT_LIBC_EXTRA_ASM_HELPER}"
+  "${NEXT_LIBC_EXTRA_ASM_MANIFEST}"
+  "${NEXT_LIBC_ROOT}/libc/next/sys/cframe.h"
+  "${NEXT_LIBC_ROOT}/libc/next/sys/SYS.h"
+  "${NEXT_LIBC_ROOT}/libc/next/sys/syscall.h"
+  "${NEXT_SYSROOT}/usr/include/mach/m68k/syscall_sw.h")
+set(NEXT_LIBC_EXTRA_ASM_BYPRODUCTS)
+file(STRINGS "${NEXT_LIBC_EXTRA_ASM_MANIFEST}" NEXT_LIBC_EXTRA_ASM_ENTRIES)
+set(NEXT_LIBC_EXTRA_ASM_SOURCE_GROUPS)
+foreach(entry IN LISTS NEXT_LIBC_EXTRA_ASM_ENTRIES)
+  if(entry STREQUAL "" OR entry MATCHES "^#")
+    continue()
+  endif()
+  string(REPLACE "|" ";" entry_fields "${entry}")
+  list(LENGTH entry_fields entry_field_count)
+  if(NOT entry_field_count EQUAL 2)
+    message(FATAL_ERROR "Invalid original libc assembly manifest entry: ${entry}")
+  endif()
+  list(GET entry_fields 0 group)
+  list(GET entry_fields 1 source)
+  if(NOT group MATCHES "^[A-Za-z0-9_./-]+$" OR
+      NOT source MATCHES "^[A-Za-z0-9_]+\\.s$")
+    message(FATAL_ERROR "Invalid original libc assembly manifest entry: ${entry}")
+  endif()
+  if(NOT group IN_LIST NEXT_LIBC_EXTRA_ASM_SOURCE_GROUPS)
+    list(APPEND NEXT_LIBC_EXTRA_ASM_SOURCE_GROUPS "${group}")
+    list(APPEND NEXT_LIBC_EXTRA_ASM_INPUTS
+      "${NEXT_LIBC_ROOT}/libc/${group}/Makefile")
+  endif()
+  set(source_path "${NEXT_LIBC_ROOT}/libc/${group}/${source}")
+  if(NOT EXISTS "${source_path}")
+    message(FATAL_ERROR "Missing original libc assembly source: ${source_path}")
+  endif()
+  list(APPEND NEXT_LIBC_EXTRA_ASM_INPUTS "${source_path}")
+endforeach()
+foreach(profile STD)
+  foreach(group IN LISTS NEXT_LIBC_EXTRA_ASM_SOURCE_GROUPS)
+    string(REPLACE "/" "-" archive_group "${group}")
+    list(APPEND NEXT_LIBC_EXTRA_ASM_BYPRODUCTS
+      "${NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR}/profiles/${profile}/libc-${archive_group}-asm.a")
+  endforeach()
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_EXTRA_ASM_INPUTS})
+add_custom_command(OUTPUT "${NEXT_LIBC_EXTRA_ASM_RECEIPT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_EXTRA_ASM_HELPER}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --sysroot "${NEXT_SYSROOT}"
+    --clang "${NEXT_CLANG}"
+    --llvm-mc "${NEXT_TOOLCHAIN}/bin/llvm-mc"
+    --llvm-objdump "${NEXT_TOOLCHAIN}/bin/llvm-objdump"
+    --llvm-nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+    --llvm-ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+    --manifest "${NEXT_LIBC_EXTRA_ASM_MANIFEST}"
+    --output-dir "${NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR}"
+  DEPENDS ${NEXT_LIBC_EXTRA_ASM_INPUTS}
+    "${NEXT_CLANG}" "${NEXT_TOOLCHAIN}/bin/llvm-mc"
+    "${NEXT_TOOLCHAIN}/bin/llvm-objdump" "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+    "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+  BYPRODUCTS ${NEXT_LIBC_EXTRA_ASM_BYPRODUCTS}
+  COMMENT "Building original libc/next assembly missing from the syscall subset"
+  VERBATIM)
+add_custom_target(nextstep-original-libc-extra-asm
+  DEPENDS "${NEXT_LIBC_EXTRA_ASM_RECEIPT}")
+add_custom_target(nextstep-test-original-libc-extra-asm
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_EXTRA_ASM_HELPER}" --self-test
+  DEPENDS "${NEXT_LIBC_EXTRA_ASM_HELPER}" "${NEXT_LIBC_EXTRA_ASM_MANIFEST}"
+  VERBATIM)
+foreach(group IN LISTS NEXT_LIBC_EXTRA_ASM_SOURCE_GROUPS)
+  string(REPLACE "/" "_" target_group "${group}")
+  string(REPLACE "/" "-" archive_group "${group}")
+  add_custom_target(next_libc_${target_group}_asm
+    DEPENDS "${NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR}/profiles/STD/libc-${archive_group}-asm.a")
+endforeach()
 
 # Complete original syscall assembly archives and bounded STD guest fixture.
 include("${CMAKE_CURRENT_LIST_DIR}/SyscallTargets.cmake")
