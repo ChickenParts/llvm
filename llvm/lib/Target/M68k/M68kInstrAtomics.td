@@ -44,6 +44,44 @@ foreach size = [8, 16, 32] in {
   // address register.
 }
 
+// TAS is a byte-sized read-modify-write operation available on the original
+// 68000. Its memory operand is restricted to data-alterable EAs: address
+// register indirect, postincrement, predecrement, displacement, indexed, and
+// absolute. In particular, PC-relative and immediate operands are not legal.
+class MxTASReg
+    : MxInst<(outs MxType8d.ROp:$dst), (ins MxType8d.ROp:$src),
+             "tas\t$dst", []> {
+  let Constraints = "$dst = $src";
+  let Defs = [CCR];
+  let Inst = (ascend
+                (descend 0b0100101011, MxEncAddrMode_d<"dst">.EA));
+}
+
+class MxTASMem<MxOperand MEM, MxEncMemOp ENC>
+    : MxInst<(outs), (ins MEM:$mem), "tas\t$mem", []> {
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend (descend 0b0100101011, ENC.EA), ENC.Supplement);
+}
+
+// Explicit absolute widths use the same address match classes as long DIV.L
+// sources, which distinguish :w and :l without making the two parser matches
+// ambiguous.
+def MxTASAS8 : MxMemOp<(ops OtherVT), MxSize8, "B",
+                       "printDivPairAbsWMem", MxDivPairAbsWClass>;
+def MxTASAL8 : MxMemOp<(ops OtherVT), MxSize8, "b",
+                       "printDivPairAbsLMem", MxDivPairAbsLClass>;
+
+def TAS8d  : MxTASReg;
+def TAS8j  : MxTASMem<MxARI8,   MxEncAddrMode_j<"mem">>;
+def TAS8o  : MxTASMem<MxARIPI8, MxEncAddrMode_o<"mem">>;
+def TAS8e  : MxTASMem<MxARIPD8, MxEncAddrMode_e<"mem">>;
+def TAS8p  : MxTASMem<MxARID8,  MxEncAddrMode_p<"mem">>;
+def TAS8f  : MxTASMem<MxARII8,  MxEncAddrMode_f<"mem">>;
+def TAS8AS : MxTASMem<MxTASAS8, MxEncAddrMode_abs<"mem">>;
+def TAS8AL : MxTASMem<MxTASAL8, MxEncAddrMode_abs<"mem", true>>;
+
 let Predicates = [AtLeastM68020] in {
 class MxCASARIOp<bits<2> size_encoding, MxType type>
     : MxInst<(outs type.ROp:$out),
