@@ -117,6 +117,7 @@ foreach cc = [ "cc", "ls", "lt", "eq", "mi", "f", "ne", "ge",
 def SET#"d8"#cc : MxSccR<cc>;
 def SET#"j8"#cc : MxSccM<cc, MxType8.JOp, MxType8.JPat, MxEncAddrMode_j<"dst">>;
 def SET#"p8"#cc : MxSccM<cc, MxType8.POp, MxType8.PPat, MxEncAddrMode_p<"dst">>;
+def SET#"f8"#cc : MxSccM<cc, MxType8.FOp, MxType8.FPat, MxEncAddrMode_f<"dst">>;
 }
 
 //===----------------------------------------------------------------------===//
@@ -145,6 +146,9 @@ def JMP32b : MxJMP<MxAL32, MxEncAddrMode_abs<"dst", true>> {
 // Assembly displacement form, including A5-relative classic Mac veneers.
 // Keep the register-only indirect-branch selection pattern on JMP32j.
 def JMP32p : MxJMP<MxARID32, MxEncAddrMode_p<"dst">> {
+  let Pattern = [];
+}
+def JMP32f : MxJMP<MxARII32, MxEncAddrMode_f<"dst">> {
   let Pattern = [];
 }
 // Program-counter indexed JMPs are valid control addressing modes. Keep these

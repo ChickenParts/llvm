@@ -228,6 +228,20 @@ static inline bool IsSETCC(unsigned SETCC) {
   case M68k::SETp8mi:
   case M68k::SETp8vc:
   case M68k::SETp8vs:
+  case M68k::SETf8eq:
+  case M68k::SETf8ne:
+  case M68k::SETf8lt:
+  case M68k::SETf8ge:
+  case M68k::SETf8le:
+  case M68k::SETf8gt:
+  case M68k::SETf8cs:
+  case M68k::SETf8cc:
+  case M68k::SETf8ls:
+  case M68k::SETf8hi:
+  case M68k::SETf8pl:
+  case M68k::SETf8mi:
+  case M68k::SETf8vc:
+  case M68k::SETf8vs:
     return true;
   }
 }

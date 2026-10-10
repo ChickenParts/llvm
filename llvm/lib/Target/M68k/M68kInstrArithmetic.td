@@ -384,6 +384,8 @@ defm SUBQ : MxQuickOpReg<1>;
 defm SUBQ : MxQuickOpPostInc<1>;
 def SUBQ32p : MxQuickOpMem<MxSize32, 1, MxARID32,
                            MxEncAddrMode_p<"dst">>;
+def SUBQ32f : MxQuickOpMem<MxSize32, 1, MxType32.FOp,
+                           MxEncAddrMode_f<"dst">>;
 
 // SUBA.W sign-extends its immediate word to the 32-bit address register and
 // does not modify the condition codes.
@@ -728,6 +730,7 @@ def TST8d  : MxTstReg<MxType8d>;
 def TST16d : MxTstReg<MxType16d>;
 def TST8o  : MxTstMem<MxType8, MxARIPI8, MxEncAddrMode_o<"mem">>;
 def TST8p  : MxTstMem<MxType8, MxARID8, MxEncAddrMode_p<"mem">>;
+def TST8f  : MxTstMem<MxType8, MxType8.FOp, MxEncAddrMode_f<"mem">>;
 
 def TST32d : MxTstReg<MxType32d>;
 def TST32j : MxTstMem<MxType32, MxType32.JOp, MxEncAddrMode_j<"mem">>;

@@ -111,8 +111,7 @@ class MxEncDivPairBriefExt<string reg_opnd, string disp_opnd,
 }
 
 class MxEncBriefExtDynamic<string reg_opnd, string disp_opnd,
-                           string size_w_l_opnd, string scale_opnd,
-                           string disp_encoder> {
+                           string size_w_l_opnd, string scale_opnd> {
   dag Value = (descend
     // D/A + REGISTER
     (operand "$"#reg_opnd, 4),
@@ -121,9 +120,11 @@ class MxEncBriefExtDynamic<string reg_opnd, string disp_opnd,
     // SCALE
     (operand "$"#scale_opnd, 2, (encoder "encodeScale"),
                               (decoder "DecodeScale")),
-    0b0,
+    // Full-format EAs use this bit to distinguish themselves from a brief
+    // indexed EA. An invalid index register selects the index-suppressed form.
+    (operand "$"#reg_opnd, 1, (encoder "encodeARIIFormat")),
     // Displacement
-    (operand "$"#disp_opnd, 8, (encoder disp_encoder))
+    (operand "$"#disp_opnd, 8, (encoder "encodeARIIBaseDisp8"))
   );
 }
 
@@ -231,8 +232,7 @@ class MxEncAddrMode_f<string opnd_name> : MxEncMemOp {
   let Supplement = MxEncBriefExtDynamic<opnd_name#".index",
                                         opnd_name#".disp",
                                         opnd_name#".index_size",
-                                        opnd_name#".scale",
-                                        "encodeRelocImm<8>">.Value;
+                                        opnd_name#".scale">.Value;
 }
 
 class MxEncAddrMode_j<string reg_opnd> : MxEncMemOp {

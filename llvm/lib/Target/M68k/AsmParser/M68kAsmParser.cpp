@@ -17,6 +17,7 @@
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCStreamer.h"
+#include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
 
 #include <sstream>
@@ -581,11 +582,29 @@ void M68kOperand::addARIOperands(MCInst &Inst, unsigned N) const {
   Inst.addOperand(MCOperand::createReg(MemOp.OuterReg));
 }
 
+static bool hasTargetSpecifier(const MCExpr *Expr) {
+  MCValue Value;
+  return Expr->evaluateAsRelocatable(Value, nullptr) &&
+         Value.getSpecifier() != M68k::S_None;
+}
+
 // ARID
 bool M68kOperand::isARID() const {
-  return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacement &&
-         M68k::AR32RegClass.contains(MemOp.OuterReg) &&
-         (MemOp.DispSize == 0 || MemOp.DispSize == 16);
+  if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacement ||
+      !M68k::AR32RegClass.contains(MemOp.OuterReg) ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 16))
+    return false;
+
+  int64_t Value;
+  if (MemOp.OuterDisp->evaluateAsAbsolute(Value))
+    return isInt<16>(Value);
+
+  // An explicit :w keeps relocatable operands in the legacy displacement
+  // form. With no width suffix, 68020+ uses the full form for an unresolved
+  // plain symbol instead of assuming that its eventual value fits in 16 bits.
+  // Target-modified relocations retain their established relocation width.
+  return MemOp.DispSize == 16 || !MemOp.AtLeast68020 ||
+         hasTargetSpecifier(MemOp.OuterDisp);
 }
 void M68kOperand::addARIDOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
@@ -594,17 +613,54 @@ void M68kOperand::addARIDOperands(MCInst &Inst, unsigned N) const {
 
 // ARII
 bool M68kOperand::isARII() const {
-  return isMemOp() &&
-         MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex &&
-         M68k::AR32RegClass.contains(MemOp.OuterReg) &&
-         (MemOp.DispSize == 0 || MemOp.DispSize == 8);
+  if (!isMemOp() || !M68k::AR32RegClass.contains(MemOp.OuterReg))
+    return false;
+
+  if (MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex)
+    return MemOp.InnerReg.isValid() &&
+           (MemOp.DispSize == 0 || MemOp.DispSize == 8);
+
+  // Reuse the indexed-EA opcode family for a 68020 full-format EA with the
+  // index suppressed. Keep default-width displacements compact when signed
+  // 16-bit encoding is sufficient; unresolved default-width symbols require
+  // the full form on 68020 and later so their relocation cannot be truncated.
+  if (MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacement ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 32))
+    return false;
+
+  int64_t Value;
+  if (MemOp.OuterDisp->evaluateAsAbsolute(Value)) {
+    if (MemOp.DispSize == 0 && isInt<16>(Value))
+      return false;
+    return isInt<32>(Value) || isUInt<32>(Value);
+  }
+  return MemOp.DispSize == 32 || !hasTargetSpecifier(MemOp.OuterDisp);
 }
 void M68kOperand::addARIIOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
   Inst.addOperand(MCOperand::createReg(MemOp.OuterReg));
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
-  Inst.addOperand(MCOperand::createImm(MemOp.Scale));
-  Inst.addOperand(MCOperand::createImm(MemOp.IndexLong));
+  Inst.addOperand(
+      MCOperand::createImm(MemOp.InnerReg.isValid() ? MemOp.Scale : 1));
+  Inst.addOperand(
+      MCOperand::createImm(MemOp.InnerReg.isValid() ? MemOp.IndexLong : false));
+}
+
+static bool hasFullARIDisplacement(const MCInst &Inst) {
+  for (unsigned I = 0; I + 4 < Inst.getNumOperands(); ++I) {
+    const MCOperand &Disp = Inst.getOperand(I);
+    const MCOperand &Base = Inst.getOperand(I + 1);
+    const MCOperand &Index = Inst.getOperand(I + 2);
+    const MCOperand &Scale = Inst.getOperand(I + 3);
+    const MCOperand &IndexSize = Inst.getOperand(I + 4);
+    if ((!Disp.isImm() && !Disp.isExpr()) || !Base.isReg() ||
+        !M68k::AR32RegClass.contains(Base.getReg()) || !Index.isReg() ||
+        Index.getReg().isValid() || !Scale.isImm() || Scale.getImm() != 1 ||
+        !IndexSize.isImm() || IndexSize.getImm() != 0)
+      continue;
+    return true;
+  }
+  return false;
 }
 
 // ARIPD
@@ -1670,6 +1726,9 @@ bool M68kAsmParser::matchAndEmitInstruction(SMLoc Loc, unsigned &Opcode,
 
   switch (MatchResult) {
   case Match_Success:
+    if (hasFullARIDisplacement(Inst) && !STI->hasFeature(M68k::FeatureISA20))
+      return missingFeature(Loc, ErrorInfo);
+
     // CACR was added after SFC, DFC, and VBR. The shared MOVEC encoding is
     // selected by the base opcode, so enforce its later CPU requirement from
     // the control-register number after matching.

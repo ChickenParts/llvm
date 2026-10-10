@@ -55,6 +55,10 @@ protected:
     impl().printDisp(MI, OpNum + M68k::MemDisp, O);
     O << ',';
     impl().printOperand(MI, OpNum + M68k::MemBase, O);
+    if (!MI->getOperand(OpNum + M68k::MemIndex).getReg().isValid()) {
+      O << ')';
+      return;
+    }
     O << ',';
     impl().printOperand(MI, OpNum + M68k::MemIndex, O);
     if (MI->getOperand(OpNum + M68k::MemIndexSize).getImm() == 0)
