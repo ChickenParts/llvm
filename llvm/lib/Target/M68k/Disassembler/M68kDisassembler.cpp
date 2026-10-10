@@ -207,6 +207,12 @@ static DecodeStatus DecodePCRelDisp16(MCInst &Inst, uint64_t Imm,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodeARIDDisp16(MCInst &Inst, uint64_t Imm,
+                                     uint64_t Address, const void *Decoder) {
+  Inst.addOperand(MCOperand::createImm(static_cast<int16_t>(Imm)));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeScale(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   assert(isUInt<2>(Imm));

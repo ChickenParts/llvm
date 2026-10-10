@@ -23,6 +23,6 @@ jmp (32767,%a6)
 ; DIS: jmp (%a0)
 ; DIS: jmp (42,%a5)
 ; DIS: jmp (0,%a0)
-; The existing displacement decoder prints the raw unsigned 16-bit immediate.
-; DIS: jmp (32768,%a0)
+; Address-register displacements are signed 16-bit values.
+; DIS: jmp (-32768,%a0)
 ; DIS: jmp (32767,%a6)
