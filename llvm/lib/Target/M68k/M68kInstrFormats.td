@@ -76,10 +76,10 @@ class MxEncMemOp {
 
 class MxEncBriefExt<string reg_opnd, string disp_opnd,
                     bit size_w_l = false, int scale = 1,
-                    string disp_encoder, string disp_decoder> {
+                    string disp_encoder = ""> {
   dag Value = (descend
     // D/A + REGISTER
-    (operand "$"#reg_opnd, 4, (decoder "DecodeIndexRegister")),
+    (operand "$"#reg_opnd, 4),
     // W/L
     size_w_l,
     // SCALE
@@ -91,8 +91,22 @@ class MxEncBriefExt<string reg_opnd, string disp_opnd,
     ),
     0b0,
     // Displacement
-    (operand "$"#disp_opnd, 8, (encoder disp_encoder),
-                               (decoder disp_decoder))
+    (operand "$"#disp_opnd, 8, (encoder disp_encoder))
+  );
+}
+
+// DIV.L pair forms have a signed brief PC displacement. Keep their decoder
+// separate from the existing generic brief-index decoder, whose printed
+// displacement is intentionally zero-extended for compatibility.
+class MxEncDivPairBriefExt<string reg_opnd, string disp_opnd,
+                           bit size_w_l = false> {
+  dag Value = (descend
+    (operand "$"#reg_opnd, 4, (decoder "DecodeIndexRegister")),
+    size_w_l,
+    0b00,
+    0b0,
+    (operand "$"#disp_opnd, 8, (encoder "encodePCRelImm<8>"),
+                               (decoder "DecodePCRelDisp8"))
   );
 }
 
@@ -164,18 +178,23 @@ class MxEncAddrMode_k<string opnd_name> : MxEncMemOp {
 
   let Supplement = MxEncBriefExt<opnd_name#".index", opnd_name#".disp",
                                  /*W/L*/true, /*SCALE*/1,
-                                 "encodePCRelImm<8>",
-                                 "DecodePCRelDisp8">.Value;
+                                 "encodePCRelImm<8>">.Value;
 }
 
-class MxEncAddrMode_K<string opnd_name> : MxEncMemOp {
+class MxEncAddrMode_DivPairPCIndexW<string opnd_name> : MxEncMemOp {
   let EA = (descend /*MODE*/0b111,
                     /*REGISTER*/0b011);
 
-  let Supplement = MxEncBriefExt<opnd_name#".index", opnd_name#".disp",
-                                 /*W/L*/false, /*SCALE*/1,
-                                 "encodePCRelImm<8>",
-                                 "DecodePCRelDisp8">.Value;
+  let Supplement = MxEncDivPairBriefExt<opnd_name#".index", opnd_name#".disp",
+                                        /*W/L*/false>.Value;
+}
+
+class MxEncAddrMode_DivPairPCIndexL<string opnd_name> : MxEncMemOp {
+  let EA = (descend /*MODE*/0b111,
+                    /*REGISTER*/0b011);
+
+  let Supplement = MxEncDivPairBriefExt<opnd_name#".index", opnd_name#".disp",
+                                        /*W/L*/true>.Value;
 }
 
 class MxEncAddrMode_q<string opnd_name> : MxEncMemOp {
@@ -183,6 +202,14 @@ class MxEncAddrMode_q<string opnd_name> : MxEncMemOp {
                      /*REGISTER*/0b010);
 
   // 16-bit Displacement
+  let Supplement = (operand "$"#opnd_name, 16,
+                            (encoder "encodePCRelImm<16>"));
+}
+
+class MxEncAddrMode_DivPairPCD<string opnd_name> : MxEncMemOp {
+  let EA = (descend /*MODE*/0b111,
+                     /*REGISTER*/0b010);
+
   let Supplement = (operand "$"#opnd_name, 16,
                             (encoder "encodePCRelImm<16>"),
                             (decoder "DecodePCRelDisp16"));

@@ -928,11 +928,14 @@ multiclass MxDiMuOp_LongPairEA<string MN, bits<10> CMD, bit SIGNED,
   def NAME#"b" : MxDiMuOp_LongPairEAInst<MN, MxDivPairAL32,
       MxEncAddrMode_abs<"opd", true>, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
   def NAME#"q" : MxDiMuOp_LongPairEAInst<MN, MxDivPairPCD32,
-      MxEncAddrMode_q<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+      MxEncAddrMode_DivPairPCD<"opd">, CMD, SIGNED, SIZE64,
+      /*MAYLOAD*/true>;
   def NAME#"K" : MxDiMuOp_LongPairEAInst<MN, MxDivPairPCIndexW,
-      MxEncAddrMode_K<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+      MxEncAddrMode_DivPairPCIndexW<"opd">, CMD, SIGNED, SIZE64,
+      /*MAYLOAD*/true>;
   def NAME#"k" : MxDiMuOp_LongPairEAInst<MN, MxDivPairPCIndexL,
-      MxEncAddrMode_k<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+      MxEncAddrMode_DivPairPCIndexL<"opd">, CMD, SIGNED, SIZE64,
+      /*MAYLOAD*/true>;
 }
 } // Defs = [CCR]
 
