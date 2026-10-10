@@ -103,6 +103,41 @@ fail_with("LLVM MC rejected the minimal vector-3 trap: #{mc_stderr}") unless
 fail_with('LLVM MC did not encode trap #3 as the GNU-verified 0x4e43 instruction') unless
   mc_stdout.match?(/trap\s+#3\s+; encoding: \[0x4e,0x43\]/)
 
+instruction_source = <<~'ASM'
+  .text
+  move.l %sp, %a0
+  movem.l %d2-%d3, -(%sp)
+  move.l (4,%a0), %d1
+  trap #3
+  movem.l (%sp)+, %d2-%d3
+  rts
+ASM
+expected_instruction_bytes = %w[
+  20 4f 48 e7 30 00 22 28 00 04 4e 43 4c df 00 0c 4e 75
+]
+Dir.mktmpdir('next-libc-mach-traps-mc-') do |temporary_directory|
+  assembly_path = File.join(temporary_directory, 'instructions.s')
+  object_path = File.join(temporary_directory, 'instructions.o')
+  File.write(assembly_path, instruction_source)
+  _mc_stdout, mc_stderr, mc_status = Open3.capture3(
+    options.fetch(:llvm_mc), '--triple=m68k-next-nextstep', '-mcpu=M68040',
+    '-filetype=obj', assembly_path, '-o', object_path
+  )
+  fail_with("LLVM MC rejected the syscall instruction fixture: #{mc_stderr}") unless
+    mc_status.success?
+  mc_dump, mc_dump_stderr, mc_dump_status = Open3.capture3(
+    options.fetch(:llvm_objdump), '-d', '--mcpu=M68040', object_path
+  )
+  fail_with("LLVM objdump could not inspect its syscall instruction fixture: #{mc_dump_stderr}") unless
+    mc_dump_status.success?
+  mc_bytes = mc_dump.lines.filter_map do |line|
+    match = line.match(/\A\s*[0-9a-f]+:\s+((?:[0-9a-f]{2}\s+)+)/i)
+    match && match[1].split.map(&:downcase)
+  end.flatten
+  fail_with("LLVM MC syscall instruction bytes differ: #{mc_bytes.inspect}") unless
+    mc_bytes == expected_instruction_bytes
+end
+
 if options[:gnu_as] || options[:gnu_objdump]
   fail_with('GNU assembler and objdump must be passed together') unless
     options[:gnu_as] && options[:gnu_objdump]
@@ -122,6 +157,27 @@ if options[:gnu_as] || options[:gnu_objdump]
       gnu_dump_status.success?
     fail_with('GNU as did not encode trap #3 as raw word 0x4e43') unless
       gnu_dump.match?(/\b4e43\s+trap\s+#3/)
+
+    instruction_assembly_path = File.join(temporary_directory, 'instructions.s')
+    instruction_object_path = File.join(temporary_directory, 'instructions.o')
+    File.write(instruction_assembly_path, instruction_source)
+    _stdout, instruction_as_stderr, instruction_as_status = Open3.capture3(
+      options.fetch(:gnu_as), '-m68040', instruction_assembly_path,
+      '-o', instruction_object_path
+    )
+    fail_with("GNU as rejected the syscall instruction fixture: #{instruction_as_stderr}") unless
+      instruction_as_status.success?
+    instruction_dump, instruction_dump_stderr, instruction_dump_status = Open3.capture3(
+      options.fetch(:llvm_objdump), '-d', '--mcpu=M68040', instruction_object_path
+    )
+    fail_with("LLVM objdump could not inspect the GNU syscall instruction fixture: #{instruction_dump_stderr}") unless
+      instruction_dump_status.success?
+    instruction_bytes = instruction_dump.lines.filter_map do |line|
+      match = line.match(/\A\s*[0-9a-f]+:\s+((?:[0-9a-f]{2}\s+)+)/i)
+      match && match[1].split.map(&:downcase)
+    end.flatten
+    fail_with("GNU m68k instruction bytes differ: #{instruction_bytes.inspect}") unless
+      instruction_bytes == expected_instruction_bytes
   end
 end
 
