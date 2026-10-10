@@ -217,6 +217,29 @@ those symbols during `-r`. The bounded linker implementation accepts regular
 partial-link inputs. This checkpoint does not claim the complete static libc,
 shell link, or shell acceptance.
 
+### Combined original `libc_static.a`
+
+`LibcArchiveTargets.cmake` reconstructs the historical STD archive as
+`$BUILD/lib/libc_static.a` and exports it to CMake consumers as
+`next_original_libc_static`. Its manifest checks the ordered C and assembly
+recipes and archived composition tools for all 22 groups. The builder validates
+component member lists, extracts them in historical order, ports the original
+`lorder | tsort` ordering, derives `IND_LIST` through the original CRT0 and
+`ANSI_TEST.c` partial link, and emits the Mach-O indirect-symbol members before
+the final archive. It also generates `libc_vers.o`; the unavailable optional
+`libcsave/gnusoftfloat.o` input is recorded as absent.
+
+Run the recipe checks and archive build with:
+
+```sh
+ninja -C "$BUILD" nextstep-test-original-libc-static-rebuild
+ninja -C "$BUILD" nextstep-original-libc-static-archive
+```
+
+The imported target and archive are prerequisites for the native-static shell
+link. Archive construction and link checks do not replace shell guest-runtime
+acceptance.
+
 ### Original objc-34 archive link fixture
 
 Build the 17-unit archive and its archive-backed link candidate at O0 with
