@@ -19,9 +19,10 @@ divul.l %d3, %d0:%d1
 ; ENC-SAME: encoding: [0x4c,0x43,0x14,0x00]
 divu.l %d3, %d0:%d1
 
-; The data-alterable source forms supported by this target include immediate
-; and memory sources. Absolute short/long are intentionally omitted because
-; this parser cannot distinguish them and would truncate a long address.
+; The bounded pair source subset includes immediate and memory sources.
+; Absolute short/long are omitted because this parser cannot distinguish them
+; and would truncate a long address. PC-relative modes are architecturally
+; legal but are not modeled by these pair records.
 ; ENC: divsl.l #305419896, %d0:%d1
 ; ENC-SAME: encoding: [0x4c,0x7c,0x18,0x00,0x12,0x34,0x56,0x78]
 divsl.l #0x12345678, %d0:%d1

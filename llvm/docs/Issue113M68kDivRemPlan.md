@@ -28,13 +28,18 @@ currently represented by the pair operand classes: data-register direct,
 address indirect, postincrement, predecrement, displacement, brief indexed, and
 immediate. Absolute short and long are omitted because the current parser does
 not distinguish their syntax for this operand and can truncate a long address
-to 16 bits. The Motorola long-format table permits immediate sources and
-excludes address-register direct and PC-relative sources. Full 68020 memory
-indirect extensions are not represented by the current M68k operand classes.
+to 16 bits. The manual's long-format source table (§4-94) also lists
+PC-relative and PC-indexed modes, which are architecturally legal but not
+included by these pair MC records; it excludes address-register direct. The
+table lists absolute forms as well, which remain omitted for the parser reason
+above. Full 68020 memory indirect extensions are not represented by the current
+M68k pair operand classes. The table's explicit addressing-mode entries are
+used here rather than its surrounding "data alterable" wording, which does not
+describe the listed PC-relative modes clearly.
 
 References:
 
-- [Motorola M68000 Family Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf), §§4-92–4-95.
+- [Motorola M68000 Family Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf), §§4-92–4-95 (long-form addressing table §4-94).
 - [Motorola M68060 User's Manual](https://www.nxp.com/docs/en/data-sheet/MC68060UM.pdf), §3.2 and Appendix C.
 - GNU Binutils 2.45 `m68k-suse-linux-as` and `m68k-suse-linux-objdump` probe recorded during this work.
 
