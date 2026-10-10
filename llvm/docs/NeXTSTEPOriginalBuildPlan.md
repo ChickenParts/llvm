@@ -227,15 +227,32 @@ out-of-line `thread_array_t` definition. The Ninja target
 `nextstep-test-original-libc-generated` builds both components and checks the
 generated-source receipt and target ABI layout at O0 and O1.
 
+`LibcArchiveTargets.cmake` now provides `nextstep-original-libc-static-archive`
+and the imported consumer target `next_original_libc_static`. Its manifest
+pins the ordered CFILES/SFILES and Makefile hashes for all 22 original groups,
+plus the archived `lorder`, `tsort`, `indr`, and `vers_string` implementation
+sources. A staged `libc_vers.c` preserves `vers_string -l libc` and contributes
+the historical `libc_vers.o` lorder node. The builder validates each component
+archive's exact member list, applies the
+historical extraction order and overwrite behavior, ports the BSD lorder/tsort
+rules, derives `IND_LIST` through an `ld64.lld -r` link of original `crt0.o`,
+`ANSI_TEST.o`, and the temporary archive, then constructs and prepends Mach-O
+`N_INDR` aliases. The receipt records group/input hashes, collision ownership,
+the lorder graph/order, indirection list, and tool provenance. The historical
+optional `libcsave/gnusoftfloat.o` copy is explicitly reported absent. The
+combined archive and native-static shell link still require the canonical
+integration run before acceptance.
+
 The remaining source inputs for the combined archive are the 12 C and two
 assembly files in `threads`, plus `mach_traps.s`. The thread recipe runs the
 archived `cthread_inline` wrapper over compiler-generated assembly; its
-component target is being integrated separately. The root historical recipe
-also attempts to copy `../save/gnusoftfloat.o` before creating the temporary
-archive, but ignores failure; the optional `libcsave` input is absent from this
-source archive and must be recorded as absent rather than invented. Building
-separate component archives with the SDK import library does not establish the
-combined original `libc_static.a`.
+component and Mach-traps targets are maintained separately and consumed by the
+aggregate above. The root historical recipe also attempts to copy
+`../save/gnusoftfloat.o` before creating the temporary archive, but ignores
+failure; the optional `libcsave` input is absent from this source archive and
+must be recorded as absent rather than invented. Building separate component
+archives with the SDK import library does not establish the combined original
+`libc_static.a`.
 
 The six original inet routines now have O0 and O1 guest acceptance. Both
 SDK-linked fixtures pass all 18 parsing, formatting, invalid-input and
