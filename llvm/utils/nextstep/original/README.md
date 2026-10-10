@@ -55,6 +55,41 @@ tracked in [#84](https://github.com/ChickenParts/llvm/issues/84).
 Higher optimization levels have their own acceptance gate; dc failed arithmetic
 in the earlier `-O2` experiment even after disabling strict aliasing.
 
+### M68040 signed division and remainder fixture (#113)
+
+`nextstep-original-m68k-divrem` builds the bounded guest fixture in
+`bin/next_m68k_divrem_smoke`. It exercises separate signed remainder,
+quotient, combined quotient/remainder, and live-register-pressure functions
+with runtime-selected inputs. The fixture compares each result with both
+hardcoded expected vectors and explicit `__divsi3` / `__modsi3` calls. Its
+link-map checker verifies those oracle symbols come from the toolchain's
+compiler-rt archive and reports helper calls in each candidate function.
+
+Build the shared-compiler baseline at `-O1` with:
+
+```sh
+cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
+  -DCMAKE_TOOLCHAIN_FILE="$OVERLAY/NeXTSTEPToolchain.cmake" \
+  -DNEXT_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc \
+  -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  -DNEXT_TOOLCHAIN=/mnt/build/llvm/metachicken-llvm \
+  -DNEXT_OPTIMIZATION_LEVEL=1
+ninja -C "$BUILD" nextstep-original-m68k-divrem
+```
+
+Run the linked M68k executable in the NeXTSTEP guest. Success returns status 0
+and prints `LLVM-NEXTSTEP-M68K-DIVREM-PASS vectors=10 checks=110`. This
+baseline build permits candidate functions to call compiler-rt, so it can
+establish the runtime oracle before native lowering is available. For a
+candidate compiler build, configure `NEXT_CLANG` to that compiler and set
+`-DNEXT_M68K_DIVREM_REQUIRE_NATIVE=ON`; the same link-map checker then rejects
+division/remainder helper calls from any of the four candidate functions.
+
+The vectors cover all signed operand combinations, non-power-of-two divisors,
+`INT32_MIN` with divisors other than `-1`, and `INT32_MAX`. Division by zero and
+`INT32_MIN / -1` are excluded because C signed division defines neither result;
+the fixture makes no claim about those undefined cases.
+
 Ninja tracks the compiler executable for each original object and the compiler,
 linker, compiler-rt archive, and original SDK link inputs for executables. An
 in-place shared toolchain update therefore rebuilds the affected objects and

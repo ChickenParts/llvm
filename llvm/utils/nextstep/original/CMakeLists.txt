@@ -271,6 +271,7 @@ add_custom_target(nextstep-original-utilities-guest-bundle
 
 include(LibraryTargets.cmake)
 include(LibcTargets.cmake)
+include(M68kDivRemTargets.cmake)
 include(ProgramsTargets.cmake)
 
 set(NEXT_RECORD_INPUT_ARGS)
