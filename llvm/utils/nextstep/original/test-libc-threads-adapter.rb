@@ -54,13 +54,41 @@ def cmake_list(contents, variable)
   match[1].split
 end
 
+def expect_integrity_failure(label)
+  yield
+  fail_with("#{label} was not rejected")
+rescue StandardError => error
+  raise unless error.class.name == 'IntegrityError'
+
+  true
+end
+
+Dir.mktmpdir('next-libc-threads-compiler-') do |temporary_directory|
+  compiler_path = File.join(temporary_directory, 'clang')
+  File.binwrite(compiler_path, "compiler bytes v1\n")
+  File.chmod(0o700, compiler_path)
+  record = {
+    'path' => File.realpath(compiler_path),
+    'sha256' => Digest::SHA256.file(compiler_path).hexdigest
+  }
+  fail_with('unchanged compiler bytes failed provenance validation') unless
+    verify_compiler_identity!(record, compiler_path)
+
+  original_stat = File.stat(compiler_path)
+  File.binwrite(compiler_path, "compiler bytes v2\n")
+  File.utime(original_stat.atime, original_stat.mtime, compiler_path)
+  expect_integrity_failure('same-path compiler replacement with preserved mtime') do
+    verify_compiler_identity!(record, compiler_path)
+  end
+end
+
 lock_source = File.binread(File.join(source_dir, 'next/lock.s'))
 translated_lock = translate_lock_assembly(lock_source)
 [
   'move.l (4,%sp), %a0',
   'tst.b (0,%a0)',
   'clr.b (1,%a0)',
-  '.short 0x4ad0',
+  'tas (%a0)',
   'move.b #0, (0,%a0)',
   'moveq #80, %d0',
   'clr.l %d1',
@@ -70,6 +98,8 @@ translated_lock = translate_lock_assembly(lock_source)
   fail_with("lock assembly translation omitted #{instruction.inspect}") unless
     translated_lock.include?(instruction)
 end
+fail_with('lock assembly translation bypassed LLVM TAS encoding with raw data') if
+  translated_lock.match?(/^\s*\.short\s+0x4ad0\s*$/i)
 fail_with('lock assembly translation changed exported symbols') unless
   translated_lock.scan(/^\.globl _[a-z_]+$/) == [
     '.globl _spin_lock', '.globl _spin_unlock', '.globl _mutex_try_lock',
@@ -90,6 +120,13 @@ fail_with('CMake does not select the archived MACHINE=next inline recipe') unles
   cmake.include?('threads/machine/cthread_inline.awk')
 fail_with('CMake unexpectedly selected the next-specific inline AWK file') if
   cmake.include?('threads/next/cthread_inline.awk')
+fail_with('compiler integrity gate is not wired for no-op builds') unless
+  cmake.include?('--action verify-integrity') &&
+  cmake.include?('add_dependencies(next_original_libc_threads') &&
+  cmake.include?('NEXT_THREADS_COMPILER_BINARY')
+fail_with('CMake does not track the actual compiler binary for reconfigure and rebuild') unless
+  cmake.include?('CMAKE_CONFIGURE_DEPENDS') &&
+  cmake.include?('DEPENDS "${NEXT_THREADS_COMPILER_BINARY}"')
 
 Dir.mktmpdir('next-libc-threads-stage-') do |temporary_directory|
   output_dir = File.join(temporary_directory, 'stage')
@@ -107,6 +144,13 @@ Dir.mktmpdir('next-libc-threads-stage-') do |temporary_directory|
   fail_with('staging did not write inputs.json') unless File.file?(manifest_path)
 
   manifest = JSON.parse(File.binread(manifest_path))
+  fail_with('freshly staged inputs failed independent integrity validation') unless
+    verify_all_staged_inputs!(manifest, source_dir, output_dir)
+  forged_membership = JSON.parse(JSON.generate(manifest))
+  forged_membership.fetch('source_map').delete('cthreads.c')
+  expect_integrity_failure('manifest omitting an archived source') do
+    verify_all_staged_inputs!(forged_membership, source_dir, output_dir)
+  end
   expected_members = (EXPECTED_TEST_CFILES.map { |name| name.sub(/\.c\z/, '.o') } +
                       EXPECTED_TEST_SFILES.map { |name| name.sub(/\.s\z/, '.o') })
   fail_with('manifest component name is wrong') unless
@@ -173,6 +217,28 @@ Dir.mktmpdir('next-libc-threads-stage-') do |temporary_directory|
     thread_edits.map { |edit| edit.fetch('from') } == EXPECTED_THREAD_INLINE_ASM.keys &&
     thread_edits.map { |edit| edit.fetch('to') } == EXPECTED_THREAD_INLINE_ASM.values
 
+  c_source_path = File.join(output_dir, 'cthreads.c')
+  c_source_bytes = File.binread(c_source_path)
+  File.binwrite(c_source_path, c_source_bytes + "/* staged tamper */\n")
+  forged_manifest = JSON.parse(JSON.generate(manifest))
+  forged_manifest.fetch('staged_output_sha256')['cthreads.c'] =
+    Digest::SHA256.file(c_source_path).hexdigest
+  expect_integrity_failure('forged C source and matching staged hash') do
+    verify_staged_source!(forged_manifest, source_dir, output_dir, 'cthreads.c')
+  end
+  File.binwrite(c_source_path, c_source_bytes)
+
+  awk_path = File.join(output_dir, 'cthread_inline.awk')
+  awk_bytes = File.binread(awk_path)
+  File.binwrite(awk_path, awk_bytes + "# staged tamper\n")
+  forged_awk_manifest = JSON.parse(JSON.generate(manifest))
+  forged_awk_manifest.fetch('staged_output_sha256')['cthread_inline.awk'] =
+    Digest::SHA256.file(awk_path).hexdigest
+  expect_integrity_failure('staged inline AWK tampering') do
+    verify_staged_inline_awk!(forged_awk_manifest, source_dir, output_dir)
+  end
+  File.binwrite(awk_path, awk_bytes)
+
   EXPECTED_TEST_SFILES.each do |name|
     original_relative = EXPECTED_MACHINE_SOURCES.fetch(name, name)
     original = File.binread(File.join(source_dir, original_relative))
@@ -181,6 +247,28 @@ Dir.mktmpdir('next-libc-threads-stage-') do |temporary_directory|
     fail_with("manifest input hash for #{original_relative} is wrong") unless
       manifest.fetch('original_input_sha256').fetch(original_relative) ==
         Digest::SHA256.hexdigest(original)
+  end
+
+  Dir.mktmpdir('next-libc-threads-objects-') do |object_dir|
+    member_path = File.join(object_dir, 'probe.o')
+    object_bytes = "Mach-O object bytes\n"
+    File.binwrite(member_path, object_bytes)
+    compiler_record = { 'path' => '/toolchain/clang', 'sha256' => 'a' * 64 }
+    object_receipt = {
+      'compiler' => compiler_record,
+      'outputs_sha256' => { 'probe.o' => Digest::SHA256.hexdigest(object_bytes) }
+    }
+    File.write("#{member_path}.provenance.json", JSON.generate(object_receipt))
+    archive_manifest = {
+      'archive_members' => ['probe.o'],
+      'compiler' => compiler_record
+    }
+    fail_with('matching object bytes failed receipt validation') unless
+      verify_archive_objects!(archive_manifest, object_dir)
+    File.binwrite(member_path, "changed object bytes\n")
+    expect_integrity_failure('object changed after its receipt was written') do
+      verify_archive_objects!(archive_manifest, object_dir)
+    end
   end
 
   inline_input = <<~ASM

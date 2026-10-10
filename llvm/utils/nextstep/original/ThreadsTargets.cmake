@@ -67,6 +67,11 @@ foreach(input NEXT_THREADS_PUBLIC_INCLUDE_DIR NEXT_THREADS_COMPILER_INCLUDE_DIR
     message(FATAL_ERROR "Missing original libc threads include root ${input}: ${${input}}")
   endif()
 endforeach()
+get_filename_component(NEXT_THREADS_COMPILER_BINARY "${NEXT_CLANG}" REALPATH)
+if(NOT EXISTS "${NEXT_THREADS_COMPILER_BINARY}" OR
+   IS_DIRECTORY "${NEXT_THREADS_COMPILER_BINARY}")
+  message(FATAL_ERROR "Missing original libc threads compiler binary ${NEXT_THREADS_COMPILER_BINARY}")
+endif()
 
 execute_process(
   COMMAND git -C "${CMAKE_SOURCE_DIR}" rev-parse HEAD
@@ -92,7 +97,8 @@ set(NEXT_THREADS_CONFIGURE_INPUTS
   "${NEXT_THREADS_SOURCE_DIR}/next/spin.c"
   "${NEXT_THREADS_SOURCE_DIR}/next/thread.c"
   "${NEXT_THREADS_SOURCE_DIR}/next/null_csw.s"
-  "${NEXT_THREADS_SOURCE_DIR}/next/lock.s")
+  "${NEXT_THREADS_SOURCE_DIR}/next/lock.s"
+  "${NEXT_THREADS_COMPILER_BINARY}")
 foreach(source IN LISTS NEXT_THREADS_CFILES NEXT_THREADS_SFILES)
   if(source STREQUAL "spin.c" OR source STREQUAL "thread.c" OR
      source STREQUAL "csw.s" OR source STREQUAL "lock.s")
@@ -118,7 +124,7 @@ execute_process(
     --cmake-file "${CMAKE_CURRENT_LIST_FILE}"
     --output-dir "${NEXT_THREADS_STAGE_DIR}"
     --overlay-git-hash "${NEXT_THREADS_OVERLAY_GIT_HASH}"
-    --compiler "${NEXT_CLANG}"
+    --compiler "${NEXT_THREADS_COMPILER_BINARY}"
     --optimization-level "${NEXT_OPTIMIZATION_LEVEL}"
     --sysroot "${NEXT_SYSROOT}"
     --public-include-dir "${NEXT_THREADS_PUBLIC_INCLUDE_DIR}"
@@ -128,6 +134,17 @@ execute_process(
 if(NOT NEXT_THREADS_STAGE_RESULT EQUAL 0)
   message(FATAL_ERROR "Could not stage original libc/threads compatibility inputs")
 endif()
+
+add_custom_target(nextstep-verify-original-libc-threads-integrity
+  COMMAND "${NEXT_RUBY}" "${NEXT_THREADS_ADAPTER_HELPER}"
+    --action verify-integrity
+    --source-dir "${NEXT_THREADS_SOURCE_DIR}"
+    --stage-dir "${NEXT_THREADS_STAGE_DIR}"
+    --compiler "${NEXT_THREADS_COMPILER_BINARY}"
+  DEPENDS "${NEXT_THREADS_COMPILER_BINARY}" ${NEXT_THREADS_STAGE_FILES}
+    "${NEXT_THREADS_ADAPTER_HELPER}"
+  COMMENT "Verifying original libc/threads compiler and staged inputs"
+  VERBATIM)
 
 set(NEXT_THREADS_OBJECTS)
 set(NEXT_THREADS_OBJECT_RECEIPTS)
@@ -156,7 +173,7 @@ foreach(source IN LISTS NEXT_THREADS_OBJECT_SOURCES)
       --object-path "${object}"
       --depfile "${depfile}"
       --provenance-path "${provenance}"
-      --compiler "${NEXT_CLANG}"
+      --compiler "${NEXT_THREADS_COMPILER_BINARY}"
       --optimization-level "${NEXT_OPTIMIZATION_LEVEL}"
       --sysroot "${NEXT_SYSROOT}"
       --public-include-dir "${NEXT_THREADS_PUBLIC_INCLUDE_DIR}"
@@ -167,6 +184,7 @@ foreach(source IN LISTS NEXT_THREADS_OBJECT_SOURCES)
       "${NEXT_THREADS_STAGE_DIR}/inputs.json"
       "${NEXT_THREADS_STAGE_DIR}/cthread_inline.awk"
       "${NEXT_THREADS_ADAPTER_HELPER}"
+      "${NEXT_THREADS_COMPILER_BINARY}"
     DEPFILE "${depfile}"
     COMMENT "Building original libc/threads ${member}"
     VERBATIM)
@@ -196,9 +214,13 @@ add_custom_command(
 
 add_custom_target(next_original_libc_threads
   DEPENDS "${NEXT_THREADS_ARCHIVE}" "${NEXT_THREADS_BUILD_RECEIPT}")
+add_dependencies(next_original_libc_threads
+  nextstep-verify-original-libc-threads-integrity)
 add_custom_target(nextstep-original-libc-threads-object-check
   DEPENDS ${NEXT_THREADS_OBJECTS} ${NEXT_THREADS_OBJECT_RECEIPTS}
     ${NEXT_THREADS_STAGE_FILES})
+add_dependencies(nextstep-original-libc-threads-object-check
+  nextstep-verify-original-libc-threads-integrity)
 add_custom_target(nextstep-test-original-libc-threads-adapter
   COMMAND "${NEXT_RUBY}" "${NEXT_THREADS_ADAPTER_TEST}"
     --helper "${NEXT_THREADS_ADAPTER_HELPER}"

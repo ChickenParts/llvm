@@ -27,15 +27,20 @@ EXIT_DECLARATION_SOURCES = %w[cprocs.c cthreads.c mig_support.c stack.c].freeze
 BUILD_NUMBER = '34.1'.freeze
 
 class UnsupportedLockSyntax < StandardError; end
+class IntegrityError < StandardError; end
 
 def fail_with(message)
   abort "libc threads adapter: #{message}"
 end
 
-# Translate only the archived Motorola-syntax lock.s source. LLVM MC does not
-# accept its `tas` mnemonic; `.short 0x4ad0` is the exact 68000 TAS (A0)
-# encoding, confirmed with GNU m68k-as. The remaining output uses LLVM MC's
-# M68k syntax. Unknown source statements fail closed.
+def require_integrity(condition, message)
+  raise IntegrityError, message unless condition
+end
+
+# Translate only the archived Motorola-syntax lock.s source to LLVM MC's
+# M68k syntax. The TAS instruction remains a mnemonic so LLVM MC validates
+# and encodes it as a real 68000 instruction. Unknown source statements fail
+# closed.
 def translate_lock_assembly(contents)
   output = []
   contents.each_line do |line|
@@ -61,7 +66,7 @@ def translate_lock_assembly(contents)
     when /\Aclrb\s+a0@\(1\)\z/
       output << 'clr.b (1,%a0)'
     when /\Atas\s+a0@\z/
-      output << '.short 0x4ad0'
+      output << 'tas (%a0)'
     when /\Amovb\s+#0,\s*a0@\z/
       output << 'move.b #0, (0,%a0)'
     when /\Amoveq\s+#(0|1|80),\s*d0\z/
@@ -205,6 +210,142 @@ def input_source_map(recipe)
   end
 end
 
+def adapt_source(staged_name, original_bytes)
+  bytes = original_bytes.dup
+  edits = []
+  if EXIT_DECLARATION_SOURCES.include?(staged_name)
+    declaration = 'extern void exit(int);'
+    count = bytes.scan(declaration).length
+    require_integrity(count == 1,
+      "expected one pinned exit declaration in #{staged_name}, found #{count}")
+    replacement = 'extern volatile void exit(int);'
+    bytes.sub!(declaration, replacement)
+    edits << {
+      'file' => staged_name,
+      'symbol' => 'exit declaration qualifier matching original libc header',
+      'from' => declaration,
+      'to' => replacement
+    }
+  end
+  if staged_name == 'thread.c'
+    {
+      "asm(\"movl\t%1,d0\"" => "asm(\"move.l\t%1,%%d0\"",
+      "asm(\"movl\td0,%0\"" => "asm(\"move.l\t%%d0,%0\""
+    }.each do |from, to|
+      count = bytes.scan(from).length
+      require_integrity(count == 1,
+        "expected one pinned #{from.inspect} inline-assembly template in thread.c, found #{count}")
+      bytes.sub!(from, to)
+      edits << {
+        'file' => staged_name,
+        'symbol' => 'old Motorola inline-assembly spelling translated for LLVM MC',
+        'from' => from,
+        'to' => to
+      }
+    end
+  end
+  [bytes, edits]
+end
+
+def verify_compiler_identity!(compiler_record, compiler_path)
+  require_integrity(File.file?(compiler_path) && File.executable?(compiler_path),
+    "compiler is not executable: #{compiler_path}")
+  compiler = File.realpath(compiler_path)
+  require_integrity(compiler == compiler_record.fetch('path'),
+    'build compiler path differs from staged compiler provenance')
+  actual_hash = Digest::SHA256.file(compiler).hexdigest
+  require_integrity(actual_hash == compiler_record.fetch('sha256'),
+    'build compiler bytes differ from staged compiler provenance')
+  true
+end
+
+def verify_recipe_manifest!(manifest)
+  expected_source_map = input_source_map(
+    'cfiles' => EXPECTED_CFILES, 'sfiles' => EXPECTED_SFILES)
+  expected_members = (EXPECTED_CFILES + EXPECTED_SFILES)
+    .map { |name| name.sub(/\.[cs]\z/, '.o') }
+  require_integrity(manifest.fetch('source_map') == expected_source_map,
+    'manifest source map differs from the archived recipe')
+  require_integrity(manifest.fetch('archive_members') == expected_members,
+    'manifest archive members differ from the archived recipe')
+end
+
+def verify_staged_source!(manifest, source_dir, stage_dir, staged_name)
+  verify_recipe_manifest!(manifest)
+  original_relative = manifest.fetch('source_map').fetch(staged_name)
+  original_path = File.join(source_dir, original_relative)
+  require_integrity(File.file?(original_path),
+    "archived source is missing during integrity check: #{original_path}")
+  original_bytes = File.binread(original_path)
+  original_hash = Digest::SHA256.hexdigest(original_bytes)
+  require_integrity(original_hash == manifest.fetch('original_input_sha256').fetch(original_relative),
+    "original source changed after staging: #{original_relative}")
+
+  expected_bytes, expected_edits = adapt_source(staged_name, original_bytes)
+  expected_hash = Digest::SHA256.hexdigest(expected_bytes)
+  staged_path = File.join(stage_dir, staged_name)
+  require_integrity(File.file?(staged_path), "staged source is missing: #{staged_path}")
+  staged_bytes = File.binread(staged_path)
+  staged_hashes = manifest.fetch('staged_output_sha256')
+  staged_hash = staged_hashes[staged_name] if staged_hashes.is_a?(Hash)
+  require_integrity(staged_hash.is_a?(String) && !staged_hash.empty?,
+    "manifest has no staged source hash for #{staged_name}")
+  require_integrity(staged_hash == expected_hash,
+    "manifest staged hash is not the expected adapter output for #{staged_name}")
+  require_integrity(staged_bytes == expected_bytes,
+    "staged source bytes do not match the expected adapter output for #{staged_name}")
+  recorded_edits = manifest.fetch('adapter_edits').select do |edit|
+    edit.fetch('file') == staged_name
+  end
+  require_integrity(recorded_edits == expected_edits,
+    "manifest adapter edits differ from the expected source edits for #{staged_name}")
+  true
+end
+
+def verify_staged_inline_awk!(manifest, source_dir, stage_dir)
+  original_relative = 'machine/cthread_inline.awk'
+  original_path = File.join(source_dir, original_relative)
+  require_integrity(File.file?(original_path),
+    "original machine inline AWK is missing: #{original_path}")
+  original_bytes = File.binread(original_path)
+  require_integrity(Digest::SHA256.hexdigest(original_bytes) ==
+    manifest.fetch('original_input_sha256').fetch(original_relative),
+    'original machine inline AWK changed after staging')
+  replacement_count = original_bytes.scan(/\bcontinue\b/).length
+  require_integrity(replacement_count == 3,
+    "expected three legacy inline AWK continue statements, found #{replacement_count}")
+  expected_bytes = original_bytes.gsub(/\bcontinue\b/, 'next')
+  expected_hash = Digest::SHA256.hexdigest(expected_bytes)
+  staged_path = File.join(stage_dir, 'cthread_inline.awk')
+  require_integrity(File.file?(staged_path), 'staged machine inline AWK is missing')
+  staged_bytes = File.binread(staged_path)
+  staged_hashes = manifest.fetch('staged_output_sha256')
+  staged_hash = staged_hashes['cthread_inline.awk'] if staged_hashes.is_a?(Hash)
+  require_integrity(staged_hash == expected_hash && staged_bytes == expected_bytes,
+    'staged machine inline AWK does not match the expected compatibility adapter')
+  adaptation = manifest.fetch('guarded_adaptations').find do |edit|
+    edit.fetch('staged_file') == 'cthread_inline.awk'
+  end
+  require_integrity(adaptation == {
+    'file' => original_relative,
+    'staged_file' => 'cthread_inline.awk',
+    'transformation' => 'legacy AWK continue-to-next statement translation',
+    'replacement_count' => replacement_count
+  }, 'manifest inline AWK adapter provenance is incorrect')
+  true
+end
+
+def verify_all_staged_inputs!(manifest, source_dir, stage_dir)
+  verify_recipe_manifest!(manifest)
+  expected_source_map = input_source_map(
+    'cfiles' => EXPECTED_CFILES, 'sfiles' => EXPECTED_SFILES)
+  expected_source_map.each_key do |staged_name|
+    verify_staged_source!(manifest, source_dir, stage_dir, staged_name)
+  end
+  verify_staged_inline_awk!(manifest, source_dir, stage_dir)
+  true
+end
+
 def stage(options)
   source_dir = File.realpath(options.fetch(:source_dir))
   cmake_file = File.realpath(options.fetch(:cmake_file))
@@ -230,38 +371,8 @@ def stage(options)
 
     original_bytes = File.binread(original_path)
     original_hashes[original_relative] = Digest::SHA256.hexdigest(original_bytes)
-    bytes = original_bytes.dup
-    if EXIT_DECLARATION_SOURCES.include?(staged_name)
-      declaration = 'extern void exit(int);'
-      count = bytes.scan(declaration).length
-      fail_with("expected one pinned exit declaration in #{staged_name}, found #{count}") unless count == 1
-
-      bytes.sub!(declaration, 'extern volatile void exit(int);')
-      adapter_edits << {
-        'file' => staged_name,
-        'symbol' => 'exit declaration qualifier matching original libc header',
-        'from' => declaration,
-        'to' => 'extern volatile void exit(int);'
-      }
-    end
-    if staged_name == 'thread.c'
-      {
-        "asm(\"movl\t%1,d0\"" => "asm(\"move.l\t%1,%%d0\"",
-        "asm(\"movl\td0,%0\"" => "asm(\"move.l\t%%d0,%0\""
-      }.each do |from, to|
-        count = bytes.scan(from).length
-        fail_with("expected one pinned #{from.inspect} inline-assembly template in thread.c, found #{count}") unless
-          count == 1
-
-        bytes.sub!(from, to)
-        adapter_edits << {
-          'file' => staged_name,
-          'symbol' => 'old Motorola inline-assembly spelling translated for LLVM MC',
-          'from' => from,
-          'to' => to
-        }
-      end
-    end
+    bytes, edits = adapt_source(staged_name, original_bytes)
+    adapter_edits.concat(edits)
     destination = File.join(output_dir, staged_name)
     File.binwrite(destination, bytes)
     staged_hashes[staged_name] = Digest::SHA256.hexdigest(bytes)
@@ -342,21 +453,22 @@ end
 def build_one(options)
   manifest_path = File.join(options.fetch(:stage_dir), 'inputs.json')
   manifest = JSON.parse(File.binread(manifest_path))
-  compiler = File.realpath(options.fetch(:compiler))
-  fail_with('build compiler differs from staged compiler') unless
-    compiler == manifest.fetch('compiler').fetch('path')
-  level = options.fetch(:optimization_level)
-  fail_with("unsupported optimization level #{level}") unless %w[0 1 2 3 s z].include?(level)
-
   source_name = options.fetch(:source_name)
   fail_with("source #{source_name} is not in the archived recipe") unless
     manifest.fetch('source_map').key?(source_name)
+  source_dir = File.realpath(options.fetch(:source_dir))
+  stage_dir = File.realpath(options.fetch(:stage_dir))
+  compiler = File.realpath(options.fetch(:compiler))
+  verify_compiler_identity!(manifest.fetch('compiler'), compiler)
+  verify_staged_source!(manifest, source_dir, stage_dir, source_name)
+  verify_staged_inline_awk!(manifest, source_dir, stage_dir)
+  level = options.fetch(:optimization_level)
+  fail_with("unsupported optimization level #{level}") unless %w[0 1 2 3 s z].include?(level)
+
   mode = options.fetch(:mode)
   expected_mode = source_name.end_with?('.c') ? 'c' : 'asm'
   fail_with("#{source_name} must use #{expected_mode} mode") unless mode == expected_mode
 
-  source_dir = File.realpath(options.fetch(:source_dir))
-  stage_dir = File.realpath(options.fetch(:stage_dir))
   source_path = File.join(stage_dir, source_name)
   assembly_path = File.expand_path(options.fetch(:assembly_path))
   object_path = File.expand_path(options.fetch(:object_path))
@@ -443,7 +555,7 @@ def build_one(options)
     'compile_flags' => flags,
     'assembly_adapter' => source_name == 'lock.s' ? {
       'transformation' => 'pinned NeXT Motorola-syntax lock.s to LLVM M68k syntax',
-      'tas_instruction_encoding' => '0x4ad0: TAS.B (A0)',
+      'tas_instruction' => 'tas (%a0), assembled by LLVM MC as 0x4ad0 (TAS.B (A0))',
       'inline_pass_applied_before_translation' => true
     } : nil,
     'inline_awk' => {
@@ -459,6 +571,25 @@ def build_one(options)
   }) + "\n")
 end
 
+def verify_archive_objects!(manifest, object_dir)
+  object_receipts = manifest.fetch('archive_members').to_h do |member|
+    path = File.join(object_dir, member)
+    provenance_path = "#{path}.provenance.json"
+    require_integrity(File.file?(path), "missing object member #{path}")
+    require_integrity(File.file?(provenance_path),
+      "missing object provenance #{provenance_path}")
+    provenance = JSON.parse(File.binread(provenance_path))
+    require_integrity(provenance.fetch('compiler') == manifest.fetch('compiler'),
+      "object compiler provenance differs from staged compiler for #{member}")
+    expected_hash = provenance.fetch('outputs_sha256').fetch(member)
+    actual_hash = Digest::SHA256.file(path).hexdigest
+    require_integrity(actual_hash == expected_hash,
+      "object bytes differ from their provenance receipt for #{member}")
+    [member, provenance]
+  end
+  object_receipts
+end
+
 def build_archive(options)
   manifest = JSON.parse(File.binread(options.fetch(:manifest)))
   archive = File.expand_path(options.fetch(:archive))
@@ -470,13 +601,9 @@ def build_archive(options)
   ranlib = File.expand_path(options.fetch(:ranlib))
   fail_with("ranlib is not executable: #{ranlib}") unless
     File.file?(ranlib) && File.executable?(ranlib)
+  object_receipts = verify_archive_objects!(manifest, object_dir)
   object_paths = manifest.fetch('archive_members').map do |member|
     File.join(object_dir, member)
-  end
-  object_paths.each do |path|
-    fail_with("missing object member #{path}") unless File.file?(path)
-    provenance_path = "#{path}.provenance.json"
-    fail_with("missing object provenance #{provenance_path}") unless File.file?(provenance_path)
   end
   FileUtils.mkdir_p(File.dirname(archive))
   FileUtils.mkdir_p(File.dirname(receipt_path))
@@ -489,10 +616,6 @@ def build_archive(options)
   fail_with("archive members differ from original recipe: #{actual_members.inspect}") unless
     actual_members == manifest.fetch('archive_members')
 
-  object_receipts = manifest.fetch('archive_members').to_h do |member|
-    path = File.join(object_dir, "#{member}.provenance.json")
-    [member, JSON.parse(File.binread(path))]
-  end
   receipt = {
     'component' => manifest.fetch('component'),
     'source_release' => manifest.fetch('source_release'),
@@ -541,6 +664,7 @@ OptionParser.new do |parser|
   parser.on('--ranlib PATH') { |value| options[:ranlib] = value }
 end.parse!
 
+begin
 case options[:action]
 when nil, 'stage'
   %i[source_dir cmake_file output_dir overlay_git_hash].each do |key|
@@ -554,6 +678,14 @@ when 'build-one'
     fail_with("missing --#{key.to_s.tr('_', '-')}") unless options[key]
   end
   build_one(options)
+when 'verify-integrity'
+  %i[source_dir stage_dir compiler].each do |key|
+    fail_with("missing --#{key.to_s.tr('_', '-')}") unless options[key]
+  end
+  manifest = JSON.parse(File.binread(File.join(options.fetch(:stage_dir), 'inputs.json')))
+  verify_compiler_identity!(manifest.fetch('compiler'), options.fetch(:compiler))
+  verify_all_staged_inputs!(manifest, File.realpath(options.fetch(:source_dir)),
+                           File.realpath(options.fetch(:stage_dir)))
 when 'archive'
   %i[manifest archive receipt object_dir ar ranlib].each do |key|
     fail_with("missing --#{key.to_s.tr('_', '-')}") unless options[key]
@@ -561,5 +693,8 @@ when 'archive'
   build_archive(options)
 else
   fail_with("unknown action #{options[:action].inspect}")
+end
+rescue IntegrityError => error
+  fail_with(error.message)
 end
 end
