@@ -1,0 +1,27 @@
+# Pinned libc-34.1 libc/mach STD input recipe, relative to NEXT_SOURCE_ROOT.
+input|libc-34.1/libc/mach/Makefile|a0627823eeacca0fd997e95357658ff6bd4955c28343607128bb17cd2dd7d52c
+input|libc-34.1/libc/mach/mach_traps.s|bd98e8071dbbe47051edde59d16f1de7cd90c5381d0323e5a8a5d9dfc987af90
+input|../NeXTMach/mk-108.1/kern/syscall_sw.h|26c4259731d17f9af944d72d39fb592221acb918be83ba0e86e449198b0c4985
+input|../NeXTMach/mk-108.1/machine/syscall_sw.h|ba6c23502c4fe0f67046c894224a63274a147f78773d53a34f54babed5100b9f
+
+# name|kernel_trap syscall number|argument count, in archived header order.
+trap|task_self|-10|0
+trap|thread_reply|-11|0
+trap|task_notify|-12|0
+trap|thread_self|-13|0
+trap|msg_send_old|-14|3
+trap|msg_receive_old|-15|3
+trap|msg_rpc_old|-16|5
+trap|msg_send_trap|-20|4
+trap|msg_receive_trap|-21|5
+trap|msg_rpc_trap|-22|6
+trap|task_by_pid|33|1
+trap|init_process|-41|0
+trap|map_fd|-43|5
+trap|mach_swapon|-45|4
+trap|kern_timestamp|-51|1
+trap|host_self|-55|1
+trap|host_priv_self|-56|1
+trap|swtch_pri|-59|1
+trap|swtch|-60|0
+trap|thread_switch|-61|3
