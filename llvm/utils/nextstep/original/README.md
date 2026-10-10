@@ -104,14 +104,24 @@ Attempt all selected original units, including those that currently fail:
 ```sh
 ninja -C "$BUILD" -k 0 next_libdb next_libm next_objc_runtime \
   next_libc_ansi next_libc_des next_libc_gen next_libc_inet next_libc_ns \
-  next_libc_stdio next_libc_next_gen next_libc_next_stdio \
-  next_libc_next_ansi next_libc_next_sys
+  next_libc_net next_libc_stdio next_libc_next_gen next_libc_next_stdio \
+  next_libc_next_ansi next_libc_next_sys next_libc_compat_41 \
+  next_libc_compat_sys5 next_libc_gnu next_libc_rpc next_libc_yp \
+  next_libc_internat next_libc_netinfo next_libc_mach
 ```
 
 These archives are excluded from the default build and use distinctive
 `libnext-original-*` filenames in `lib/`. The three full-library lists cover
 11 libdb C files, 30 libm IEEE C files, and 17 Objective-C runtime units
-(including dispatch assembly). Ten libc component lists cover 181 C files.
+(including dispatch assembly). Nineteen libc component lists cover 372 C files.
+The NetInfo and Mach targets stage their archived RPCGEN/MIG inputs and check
+generated-output provenance and original archive order. Validate both groups
+at O0 and O1 with:
+
+```sh
+ninja -C "$BUILD" nextstep-test-original-libc-generated
+```
+
 The next/sys archive target covers its four C support files only. The separate
 `nextstep-original-libc-next-sys-asm-archives` target checks and archives all
 127 historical assembly units as independent STD and PROF Mach-O archives.

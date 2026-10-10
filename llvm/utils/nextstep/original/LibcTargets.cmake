@@ -251,6 +251,89 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_LIBC_GEN_ADAPTER_DIR}/inputs.json"
   "${NEXT_LIBC_GEN_ADAPTER_DIR}/.prepare-libc-gen-fingerprint")
 
+set(NEXT_LIBC_MACH_INCLUDE_DIR "${NEXT_SOURCE_ROOT}/../NeXTMach/mk-108.1")
+set(NEXT_LIBC_GENERATED_DIR "${CMAKE_BINARY_DIR}/libc-34.1-generated")
+set(NEXT_LIBC_GENERATED_HELPER
+  "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-generated.rb")
+set(NEXT_LIBC_GENERATED_INPUT_MANIFEST
+  "${CMAKE_CURRENT_LIST_DIR}/libc-static-generated-inputs.txt")
+set(NEXT_LIBC_GENERATED_OUTPUT_MANIFEST
+  "${CMAKE_CURRENT_LIST_DIR}/libc-static-generated-output-sha256.txt")
+set(NEXT_LIBC_GENERATED_RECIPE_MANIFEST
+  "${CMAKE_CURRENT_LIST_DIR}/libc-static-generated-recipes.txt")
+set(NEXT_LIBC_GENERATED_RECIPE_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-generated-recipe.rb")
+set(NEXT_LIBC_GENERATED_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libc-generated.rb")
+find_program(NEXT_LIBC_HOST_CC NAMES cc REQUIRED)
+find_program(NEXT_LIBC_HOST_CPP NAMES cpp REQUIRED)
+set(NEXT_LIBC_GENERATED_CONFIGURE_INPUTS
+  "${NEXT_LIBC_GENERATED_HELPER}"
+  "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+  "${NEXT_LIBC_GENERATED_OUTPUT_MANIFEST}"
+  "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+  "${NEXT_LIBC_GENERATED_RECIPE_CHECKER}"
+  "${NEXT_LIBC_GENERATED_TEST}"
+  "${NEXT_LIBC_ROOT}/libc/netinfo/Makefile"
+  "${NEXT_LIBC_ROOT}/libc/mach/Makefile"
+  "${NEXT_LIBC_ROOT}/usr.include/Makefile")
+file(STRINGS "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+  NEXT_LIBC_GENERATED_PINNED_INPUTS)
+foreach(entry IN LISTS NEXT_LIBC_GENERATED_PINNED_INPUTS)
+  if(entry STREQUAL "" OR entry MATCHES "^#")
+    continue()
+  endif()
+  string(REPLACE "|" ";" fields "${entry}")
+  list(LENGTH fields field_count)
+  if(NOT field_count EQUAL 3)
+    message(FATAL_ERROR "Invalid original generated libc input pin: ${entry}")
+  endif()
+  list(GET fields 0 input_root)
+  list(GET fields 1 input_relative)
+  if(input_root STREQUAL "source")
+    set(input_path "${NEXT_SOURCE_ROOT}/${input_relative}")
+  elseif(input_root STREQUAL "mach")
+    set(input_path "${NEXT_LIBC_MACH_INCLUDE_DIR}/${input_relative}")
+  elseif(input_root STREQUAL "sdk")
+    set(input_path "${NEXT_SYSROOT}/${input_relative}")
+  else()
+    message(FATAL_ERROR "Unknown original generated libc input root: ${input_root}")
+  endif()
+  list(APPEND NEXT_LIBC_GENERATED_CONFIGURE_INPUTS "${input_path}")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_GENERATED_CONFIGURE_INPUTS})
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GENERATED_HELPER}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --mach-root "${NEXT_LIBC_MACH_INCLUDE_DIR}"
+    --sysroot "${NEXT_SYSROOT}"
+    --output-dir "${NEXT_LIBC_GENERATED_DIR}"
+    --host-cc "${NEXT_LIBC_HOST_CC}"
+    --cpp "${NEXT_LIBC_HOST_CPP}"
+  RESULT_VARIABLE NEXT_LIBC_GENERATED_RESULT)
+if(NOT NEXT_LIBC_GENERATED_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not generate the original libc NetInfo and Mach interfaces")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${NEXT_LIBC_GENERATED_DIR}/generated/receipt.json"
+  "${NEXT_LIBC_GENERATED_DIR}/.prepare-libc-generated-fingerprint")
+
+set(NEXT_LIBC_NETINFO_CFILES
+  ni_prot_xdr.c ni_prot_clnt.c nb_prot_xdr.c _lu_types_xdr.c lookupUser.c
+  ni_glue.c ni_util.c ni_error.c ni_useful.c ni_pwdomain.c ni_data.c
+  old_printerdb.c lu_utils.c getent_pw.c getent_gr.c getent_h.c getent_s.c
+  getent_r.c getent_n.c getent_p.c getent_mnt.c getent_prdb.c
+  getent_alias.c getent_netgr.c getent_bootp.c getent_bprms.c putpwpasswd.c)
+set(NEXT_LIBC_NETINFO_GENERATED_CFILES
+  ni_prot_xdr.c ni_prot_clnt.c nb_prot_xdr.c _lu_types_xdr.c lookupUser.c)
+set(NEXT_LIBC_MACH_CFILES
+  exc_u.c mach_u.c mach_host_u.c exc_server.c netname_u.c bootstrap_u.c
+  mach_error.c mach_init.c mach_data.c exception.c exc_catcher.c msg.c
+  sbrk.c slot_name.c ts_convert.c compat.c)
+set(NEXT_LIBC_MACH_GENERATED_CFILES
+  exc_u.c mach_u.c mach_host_u.c exc_server.c netname_u.c bootstrap_u.c)
+
 function(next_libc_component target_suffix archive_suffix source_directory)
   set(source_paths)
   string(REGEX REPLACE "^libc/" "" adapter_relative_directory
@@ -268,6 +351,12 @@ function(next_libc_component target_suffix archive_suffix source_directory)
       set(source_path "${NEXT_LIBC_DES_ADAPTER_DIR}/${source}")
     elseif(target_suffix STREQUAL "gen")
       set(source_path "${NEXT_LIBC_GEN_ADAPTER_DIR}/${source}")
+    elseif(target_suffix STREQUAL "netinfo" AND
+        source IN_LIST NEXT_LIBC_NETINFO_GENERATED_CFILES)
+      set(source_path "${NEXT_LIBC_GENERATED_DIR}/generated/netinfo/${source}")
+    elseif(target_suffix STREQUAL "mach" AND
+        source IN_LIST NEXT_LIBC_MACH_GENERATED_CFILES)
+      set(source_path "${NEXT_LIBC_GENERATED_DIR}/generated/mach/${source}")
     else()
       set(source_path "${NEXT_LIBC_ROOT}/${source_directory}/${source}")
       if(EXISTS "${NEXT_LIBC_STATIC_ADAPTER_DIR}/${adapter_relative_directory}/${source}")
@@ -334,6 +423,37 @@ function(next_libc_c_recipe target_suffix group)
   set_property(TARGET next_libc_${target_suffix} APPEND PROPERTY LINK_DEPENDS
     "${makefile}" "${NEXT_LIBC_C_RECIPE_MANIFEST}"
     "${NEXT_LIBC_C_RECIPE_CHECKER}")
+endfunction()
+
+function(next_libc_generated_c_recipe target_suffix group)
+  string(JOIN " " cmake_cfiles ${ARGN})
+  set(makefile "${NEXT_LIBC_ROOT}/libc/${group}/Makefile")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${makefile}" "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+    "${NEXT_LIBC_GENERATED_RECIPE_CHECKER}")
+  execute_process(
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GENERATED_RECIPE_CHECKER}"
+      --libc-root "${NEXT_LIBC_ROOT}/libc"
+      --manifest "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+      --group "${group}"
+      --cmake-cfiles "${cmake_cfiles}"
+    RESULT_VARIABLE recipe_result)
+  if(NOT recipe_result EQUAL 0)
+    message(FATAL_ERROR "Original libc/${group} generated C recipe does not match its pinned Makefile")
+  endif()
+
+  add_custom_command(TARGET next_libc_${target_suffix} POST_BUILD
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GENERATED_RECIPE_CHECKER}"
+      --libc-root "${NEXT_LIBC_ROOT}/libc"
+      --manifest "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+      --group "${group}"
+      --cmake-cfiles "${cmake_cfiles}"
+      --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+      --archive "$<TARGET_FILE:next_libc_${target_suffix}>"
+    VERBATIM)
+  set_property(TARGET next_libc_${target_suffix} APPEND PROPERTY LINK_DEPENDS
+    "${makefile}" "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+    "${NEXT_LIBC_GENERATED_RECIPE_CHECKER}")
 endfunction()
 
 # libc/ansi/Makefile: CDEFS is empty; CFLAGS adds -I../../../usr.include.
@@ -755,6 +875,42 @@ set(NEXT_LIBC_INTERNAT_CFILES
 next_libc_component(internat internat libc/internat
   ${NEXT_LIBC_INTERNAT_CFILES})
 next_libc_c_recipe(internat internat ${NEXT_LIBC_INTERNAT_CFILES})
+
+next_libc_component(netinfo netinfo libc/netinfo ${NEXT_LIBC_NETINFO_CFILES})
+target_include_directories(next_libc_netinfo BEFORE PRIVATE
+  "${NEXT_LIBC_GENERATED_DIR}/generated/target-include"
+  "${NEXT_LIBC_GENERATED_DIR}/generated/netinfo"
+  "${NEXT_LIBC_GEN_ADAPTER_DIR}/include"
+  "${NEXT_LIBC_MACH_INCLUDE_DIR}")
+target_include_directories(next_libc_netinfo PRIVATE "${NEXT_LIBC_ROOT}/libc")
+target_compile_options(next_libc_netinfo PRIVATE -Wall)
+next_libc_generated_c_recipe(netinfo netinfo ${NEXT_LIBC_NETINFO_CFILES})
+
+next_libc_component(mach mach libc/mach ${NEXT_LIBC_MACH_CFILES})
+target_include_directories(next_libc_mach BEFORE PRIVATE
+  "${NEXT_LIBC_GENERATED_DIR}/generated/target-include"
+  "${NEXT_LIBC_GENERATED_DIR}/generated/mach"
+  "${NEXT_LIBC_GEN_ADAPTER_DIR}/include"
+  "${NEXT_LIBC_MACH_INCLUDE_DIR}")
+target_compile_options(next_libc_mach PRIVATE
+  -include "${NEXT_LIBC_GENERATED_DIR}/generated/target-include/nextstep/mach_subtype_compat.h")
+target_include_directories(next_libc_mach PRIVATE "${NEXT_LIBC_ROOT}/libc")
+next_libc_generated_c_recipe(mach mach ${NEXT_LIBC_MACH_CFILES})
+
+add_custom_target(nextstep-original-libc-netinfo DEPENDS next_libc_netinfo)
+add_custom_target(nextstep-original-libc-mach DEPENDS next_libc_mach)
+add_custom_target(nextstep-test-original-libc-generated
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GENERATED_TEST}"
+    --output-dir "${NEXT_LIBC_GENERATED_DIR}"
+    --manifest "${NEXT_LIBC_GENERATED_OUTPUT_MANIFEST}"
+    --input-manifest "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+  DEPENDS next_libc_netinfo next_libc_mach
+    "${NEXT_LIBC_GENERATED_DIR}/generated/receipt.json"
+    "${NEXT_LIBC_GENERATED_DIR}/.prepare-libc-generated-fingerprint"
+    "${NEXT_LIBC_GENERATED_OUTPUT_MANIFEST}"
+    "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+    "${NEXT_LIBC_GENERATED_TEST}"
+  VERBATIM)
 
 add_custom_target(nextstep-test-original-libc-static-recipes
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_C_RECIPE_TEST}"

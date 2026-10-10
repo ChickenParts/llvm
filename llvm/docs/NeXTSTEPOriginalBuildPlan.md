@@ -163,7 +163,7 @@ and `ranlib -s` finishes it. `IND_LIST` is derived by partially linking
 temporary archive, and `next/csu/crt0.o`. Installation renames `libc.a` to
 `libc_static.a`; `next/csu` installs the startup object separately.
 
-The maintained overlay covers 329 direct C source units across 17 separate
+The maintained overlay covers 372 direct C source units across 19 separate
 component recipes: `libc/ansi` (42), `libc/des` (2), `libc/gen` (71),
 `libc/inet` (6), `libc/net` (19), `libc/ns` (2), `libc/stdio` (38),
 `libc/next/gen` (14), `libc/next/stdio` (1), `libc/next/ansi` (1),
@@ -194,18 +194,28 @@ flags, and include search order. Every preprocessed source's compiler depfile
 inputs are hashed individually. The aggregate Ninja depfile tracks those
 archived and SDK headers for incremental rebuilds.
 
-The remaining uncovered groups are `netinfo` (29 expanded `CFILES` entries,
-27 distinct object names, generated in part by `rpcgen` and `mig`), `mach` (16
-C files, including six generated through the archived `make interface` rules,
-plus `mach_traps.s`), and `threads` (12 C files and two assembly files). The
-thread recipe runs the archived `cthread_inline` wrapper, which invokes its AWK
-program over compiler-generated assembly. The host generation stages and their
-exact original recipes still need maintained output-only adapters. The root
-historical recipe also attempts to copy `../save/gnusoftfloat.o` before creating
-the temporary archive, but ignores failure; the optional `libcsave` input is
-absent from this source archive and must be recorded as absent rather than
-invented. Building separate component archives with the SDK import library does
-not establish the combined original `libc_static.a`.
+`libc/netinfo` now builds the archived 29-entry `CFILES` recipe (27 distinct
+objects), including the original RPCGEN and MIG outputs. `libc/mach` builds all
+16 C files, including six MIG interface outputs from the archived `make
+interface` recipes. Both Makefile SHA-256 values, expanded source order and
+post-build archive member order are checked. The host RPCGEN and MIG tools are
+built in the build output tree from pinned archived inputs; receipts pin their
+source and SDK inputs, tool hashes and versions, generated commands, and 41
+generated or compatibility-header output hashes. A compile-only staged include
+overlay adapts declaration mismatches between this archived code and the
+current SDK without editing archived sources or SDK headers. The Ninja target
+`nextstep-test-original-libc-generated` builds both components and checks the
+generated-source receipt at O0 and O1.
+
+The remaining source inputs for the combined archive are the 12 C and two
+assembly files in `threads`, plus `mach_traps.s`. The thread recipe runs the
+archived `cthread_inline` wrapper over compiler-generated assembly; its
+component target is being integrated separately. The root historical recipe
+also attempts to copy `../save/gnusoftfloat.o` before creating the temporary
+archive, but ignores failure; the optional `libcsave` input is absent from this
+source archive and must be recorded as absent rather than invented. Building
+separate component archives with the SDK import library does not establish the
+combined original `libc_static.a`.
 
 The six original inet routines now have O0 and O1 guest acceptance. Both
 SDK-linked fixtures pass all 18 parsing, formatting, invalid-input and
