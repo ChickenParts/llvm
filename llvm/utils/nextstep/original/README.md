@@ -83,7 +83,9 @@ baseline build permits candidate functions to call compiler-rt, so it can
 establish the runtime oracle before native lowering is available. For a
 candidate compiler build, configure `NEXT_CLANG` to that compiler and set
 `-DNEXT_M68K_DIVREM_REQUIRE_NATIVE=ON`; the same link-map checker then rejects
-division/remainder helper calls from any of the four candidate functions.
+division/remainder helper transfers from any of the four candidate functions.
+It also rejects indirect or otherwise unresolved control transfers, so those
+cannot be mistaken for evidence of native lowering.
 
 The vectors cover all signed operand combinations, non-power-of-two divisors,
 `INT32_MIN` with divisors other than `-1`, and `INT32_MAX`. Division by zero and

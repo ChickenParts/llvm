@@ -12,7 +12,7 @@ CANDIDATE_SYMBOLS = %w[
   nextstep_m68k_srem_live_i32
 ].freeze
 DIVREM_HELPER = /(?:u?div(?:mod)?(?:si|di)[34]|u?mod(?:si|di)[34])(?:\$stub)?/i
-CALL_INSTRUCTION = /\b(?:jsr|bsr|jbsr|jmp|jra|bra(?:\.[wl])?)\b/i
+CONTROL_TRANSFER_INSTRUCTION = /\A(?:jsr|jmp|jra|bsr|bra|b(?:hi|ls|cc|cs|ne|eq|vc|vs|pl|mi|ge|lt|gt|le|t|f|hs|lo))(?:\.[bwl])?\z/i
 
 options = {}
 OptionParser.new do |parser|
@@ -160,11 +160,11 @@ def instruction_target(instruction)
   mnemonic = instruction.fetch(:mnemonic).sub(/\.[bwl]\z/, '')
   operands = instruction.fetch(:operands)
   if %w[jsr jmp].include?(mnemonic)
-    target = operands.match(/(?:\A|[,(])\s*\$([0-9A-Fa-f]+)/)
+    target = operands.match(/\A\s*(?:\$|0x)([0-9A-Fa-f]+)(?:\s+<[^>]+>)?\s*\z/i)
     return Integer(target[1], 16) if target
     return nil
   end
-  return nil unless %w[bsr bra jra].include?(mnemonic)
+  return nil unless CONTROL_TRANSFER_INSTRUCTION.match?(mnemonic)
 
   bytes = instruction.fetch(:bytes)
   return nil if bytes.length < 2
@@ -173,18 +173,44 @@ def instruction_target(instruction)
     return nil if bytes.length < 4
     displacement = (bytes[2] << 8) | bytes[3]
     displacement -= 0x10000 if displacement >= 0x8000
-    length = 4
   elsif displacement == 0xff
     return nil if bytes.length < 6
     displacement = (bytes[2] << 24) | (bytes[3] << 16) |
                    (bytes[4] << 8) | bytes[5]
     displacement -= 0x1_0000_0000 if displacement >= 0x8000_0000
-    length = 6
   else
     displacement -= 0x100 if displacement >= 0x80
-    length = 2
   end
-  instruction.fetch(:address) + length + displacement
+  instruction.fetch(:address) + 2 + displacement
+end
+
+def instruction_symbol(instruction)
+  operands = instruction.fetch(:operands).strip
+  match = operands.match(/\A<?([_A-Za-z.][_A-Za-z0-9.$]*)(?:>|\b)/)
+  match && match[1]
+end
+
+# NXP's M68000 Family Programmer's Reference Manual specifies a PC value of
+# instruction address + 2 for all Bcc/BRA/BSR displacement sizes. These known
+# encodings guard the byte decoder independently of the linked fixture.
+BRANCH_TARGET_PROBES = [
+  { name: 'byte', bytes: [0x61, 0x04], mnemonic: 'bsr', target: 0x1006 },
+  { name: 'word', bytes: [0x60, 0x00, 0xff, 0xfc], mnemonic: 'bra.w',
+    target: 0x0ffe },
+  { name: 'long', bytes: [0x61, 0xff, 0xff, 0xff, 0xff, 0xfc],
+    mnemonic: 'bsr.l', target: 0x0ffe }
+].freeze
+BRANCH_TARGET_PROBES.each do |probe|
+  instruction = {
+    address: 0x1000,
+    bytes: probe.fetch(:bytes),
+    mnemonic: probe.fetch(:mnemonic),
+    operands: ''
+  }
+  actual = instruction_target(instruction)
+  next if actual == probe.fetch(:target)
+
+  abort "#{probe.fetch(:name)}-displacement probe decoded as 0x#{actual.to_s(16)}, expected 0x#{probe.fetch(:target).to_s(16)}"
 end
 
 helper_ranges = symbol_ranges.flat_map do |name, ranges|
@@ -192,6 +218,7 @@ helper_ranges = symbol_ranges.flat_map do |name, ranges|
   ranges.map { |address, size, _index| [address, size, name] }
 end
 helper_calls = {}
+unresolved_transfers = {}
 CANDIDATE_SYMBOLS.each do |candidate|
   range = symbol_spellings(candidate).lazy.flat_map do |name|
     symbol_ranges.fetch(name, []).map { |address, size, _index| [address, size] }
@@ -204,15 +231,32 @@ CANDIDATE_SYMBOLS.each do |candidate|
   abort "llvm-objdump has no instructions for candidate #{candidate}" if body.empty?
 
   calls = body.filter_map do |instruction|
-    next unless CALL_INSTRUCTION.match?(instruction.fetch(:mnemonic))
+    next unless CONTROL_TRANSFER_INSTRUCTION.match?(instruction.fetch(:mnemonic))
     target = instruction_target(instruction)
-    next unless target
-    helper = helper_ranges.find do |address, helper_size, _name|
-      target >= address && target < address + helper_size
+    target_symbol = instruction_symbol(instruction)
+    helper = if target
+      helper_ranges.find do |address, helper_size, _name|
+        target >= address && target < address + helper_size
+      end&.last
     end
-    helper && [helper[2], "0x#{instruction.fetch(:address).to_s(16)} -> 0x#{target.to_s(16)}"]
+    helper ||= target_symbol if target_symbol && DIVREM_HELPER.match?(target_symbol)
+    if helper
+      description = if target
+        "0x#{instruction.fetch(:address).to_s(16)} -> 0x#{target.to_s(16)}"
+      else
+        "0x#{instruction.fetch(:address).to_s(16)} -> #{target_symbol}"
+      end
+      [helper, description]
+    elsif target || target_symbol
+      nil
+    else
+      [nil, "0x#{instruction.fetch(:address).to_s(16)} #{instruction.fetch(:mnemonic)} #{instruction.fetch(:operands)}".strip]
+    end
   end
-  helper_calls[candidate] = calls
+  helper_calls[candidate] = calls.reject { |name, _description| name.nil? }
+  unresolved_transfers[candidate] = calls.filter_map do |name, description|
+    description if name.nil?
+  end
 end
 
 if options[:require_native]
@@ -222,10 +266,20 @@ if options[:require_native]
   end
   abort "candidate functions still call division/remainder helpers: #{offenders.join('; ')}" unless
     offenders.empty?
+
+  unresolved = unresolved_transfers.filter_map do |candidate, transfers|
+    next if transfers.empty?
+    "#{candidate}: #{transfers.join(', ')}"
+  end
+  abort "candidate functions contain unresolved control transfers: #{unresolved.join('; ')}" unless
+    unresolved.empty?
 end
 
 call_summary = CANDIDATE_SYMBOLS.map do |candidate|
   names = helper_calls.fetch(candidate).map(&:first).uniq
   "#{candidate}=#{names.empty? ? 0 : names.join('+')}"
 end.join(',')
-puts "LLVM-NEXTSTEP-M68K-DIVREM-LINK-PASS oracles=#{ORACLE_SYMBOLS.length} compiler-rt=#{File.basename(options.fetch(:builtins))} candidates=#{CANDIDATE_SYMBOLS.length} helper-calls=#{call_summary}"
+unresolved_summary = CANDIDATE_SYMBOLS.map do |candidate|
+  "#{candidate}=#{unresolved_transfers.fetch(candidate).length}"
+end.join(',')
+puts "LLVM-NEXTSTEP-M68K-DIVREM-LINK-PASS oracles=#{ORACLE_SYMBOLS.length} compiler-rt=#{File.basename(options.fetch(:builtins))} candidates=#{CANDIDATE_SYMBOLS.length} helper-calls=#{call_summary} unresolved-transfers=#{unresolved_summary}"
