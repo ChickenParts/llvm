@@ -274,9 +274,9 @@ def MxSRRegClass : MxOpClass<"SRReg"> {
 let ParserMatchClass = MxSRRegClass in
 def MxSR : MxRegOp<i16, SRC, MxSize16, "sr">;
 
-// Long multiply can return its 64-bit result in a Dq:Dr register pair. The
-// source syntax is one operand, while the encoded instruction has two
-// register fields.
+// Long multiply uses Dq:Dr pairs, while long division uses Dr:Dq pairs. The
+// source syntax is one operand in both cases, while the encoded instruction
+// has two register fields.
 def MxDRegPairClass : MxOpClass<"DRegPair"> {
   let PredicateMethod = "isDRegPair";
   let ParserMethod = "parseDRegPair";
@@ -288,6 +288,16 @@ class MxDRegPairOperand : Operand<i32> {
   let MIOperandInfo = (ops MxDRD32:$dq, MxDRD32:$dr);
 }
 def MxDRegPair : MxDRegPairOperand;
+
+// Division's documented source order is Dr:Dq, the reverse of multiply's
+// Dq:Dr order. Keep it in a separate operand so parser, printer, and encoder
+// field names stay aligned with the ISA.
+class MxDRegPairDrDqOperand : Operand<i32> {
+  let PrintMethod = "printDRegPair";
+  let ParserMatchClass = MxDRegPairClass;
+  let MIOperandInfo = (ops MxDRD32:$dr, MxDRD32:$dq);
+}
+def MxDRegPairDrDq : MxDRegPairDrDqOperand;
 
 // The long multiply immediate form reads the low register in the result pair
 // as its multiplicand. Its disassembler reconstructs this tied input from the

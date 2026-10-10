@@ -136,14 +136,20 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
 
   setOperationAction({ISD::SREM, ISD::UREM}, MVT::i8, Legal);
   setOperationAction({ISD::SREM, ISD::UREM}, MVT::i16, Legal);
-  setOperationAction({ISD::SREM, ISD::UREM}, MVT::i32, LibCall);
+  setOperationAction(ISD::UREM, MVT::i32, LibCall);
+  setOperationAction(ISD::SREM, MVT::i32,
+                     Subtarget.atLeastM68020() ? Custom : LibCall);
 
-  for (auto OP : {ISD::UDIVREM, ISD::SDIVREM, ISD::MULHS, ISD::MULHU,
+  for (auto OP : {ISD::UDIVREM, ISD::MULHS, ISD::MULHU,
                   ISD::UMUL_LOHI, ISD::SMUL_LOHI}) {
     setOperationAction(OP, MVT::i8, Promote);
     setOperationAction(OP, MVT::i16, Legal);
     setOperationAction(OP, MVT::i32, LibCall);
   }
+  setOperationAction(ISD::SDIVREM, MVT::i8, Promote);
+  setOperationAction(ISD::SDIVREM, MVT::i16, Legal);
+  setOperationAction(ISD::SDIVREM, MVT::i32,
+                     Subtarget.atLeastM68020() ? Legal : LibCall);
 
   for (auto OP : {ISD::UMUL_LOHI, ISD::SMUL_LOHI}) {
     setOperationAction(OP, MVT::i8, Expand);
@@ -1601,6 +1607,15 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
     return LowerShiftRightParts(Op, DAG, true);
   case ISD::SRL_PARTS:
     return LowerShiftRightParts(Op, DAG, false);
+  case ISD::SREM: {
+    assert(Op.getValueType() == MVT::i32 && Subtarget.atLeastM68020() &&
+           "only i32 SREM on M68020+ is custom-lowered");
+    SDLoc DL(Op);
+    SDValue DivRem = DAG.getNode(ISD::SDIVREM, DL,
+                                 DAG.getVTList(MVT::i32, MVT::i32),
+                                 Op.getOperand(0), Op.getOperand(1));
+    return DivRem.getValue(1);
+  }
   case ISD::ATOMIC_FENCE:
     return LowerATOMICFENCE(Op, DAG);
   case ISD::GlobalTLSAddress:

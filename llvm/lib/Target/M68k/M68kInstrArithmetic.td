@@ -859,7 +859,71 @@ class MxDiMuOp_LongImm<string MN, MxDRegPairOperand PAIR, bits<10> CMD>
              (operand "$pair.dq", 3)),
     MxEncAddrMode_i<"imm", 32>.Supplement);
 }
+
+// Signed/unsigned 32-bit dividend division returns quotient in Dq and
+// remainder in Dr. The dividend is tied to Dq, and Dr is early-clobbered so
+// register allocation cannot alias the two results when the quotient is dead.
+class MxDiMuOp_LongPair32<string MN, SDNode NODE, bits<10> CMD,
+                          bit SIGNED>
+    : MxInst<(outs MxDRD32:$dq, MxDRD32:$dr),
+             (ins MxDRD32:$dividend, MxDRD32:$opd),
+             MN#"\t$opd, $dr:$dq",
+             [(set i32:$dq, i32:$dr,
+                   (NODE i32:$dividend, i32:$opd))]>,
+      Requires<[AtLeastM68020]> {
+  let isCodeGenOnly = 1;
+  let Constraints = "@earlyclobber $dr, $dividend = $dq";
+  let Inst = (ascend
+    (descend CMD,
+      /*MODE*/0b000, /*REGISTER*/(operand "$opd", 3)),
+    // Bit 11 selects signed division, bit 10 selects the dividend width.
+    // Size 0 consumes the 32-bit dividend in Dq.
+    (descend 0b0, (operand "$dq", 3), !if(SIGNED, 0b1, 0b0),
+             0b0, 0b0000000, (operand "$dr", 3))
+  );
+}
 } // let Constraints
+
+// These MC-visible pair forms cover the data-alterable sources represented by
+// the M68k operand classes below. The size bit selects a 32-bit dividend in Dq
+// or a 64-bit dividend in Dr:Dq. The M68060 implements the former natively;
+// its software package handles the latter.
+class MxDiMuOp_LongPairEAInst<string MN, MxOperand OPD, MxEncMemOp EA,
+                              bits<10> CMD, bit SIGNED, bit SIZE64,
+                              bit MAYLOAD>
+    : MxInst<(outs MxDRegPairDrDq:$pair), (ins OPD:$opd),
+             MN#"\t$opd, $pair", []>,
+      Requires<[AtLeastM68020]> {
+  let Constraints = "";
+  let mayLoad = MAYLOAD;
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend CMD, EA.EA),
+    // Size 0 consumes the 32-bit dividend in Dq; size 1 consumes Dr:Dq.
+    (descend 0b0, (operand "$pair.dq", 3), !if(SIGNED, 0b1, 0b0),
+             SIZE64, 0b0000000, (operand "$pair.dr", 3)),
+    EA.Supplement
+  );
+}
+
+multiclass MxDiMuOp_LongPairEA<string MN, bits<10> CMD, bit SIGNED,
+                               bit SIZE64, bit INCLUDE_DREG = true> {
+  if INCLUDE_DREG then
+    def NAME#"d" : MxDiMuOp_LongPairEAInst<MN, MxDRD32,
+        MxEncAddrMode_d<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/false>;
+  def NAME#"j" : MxDiMuOp_LongPairEAInst<MN, MxARI32,
+      MxEncAddrMode_j<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"o" : MxDiMuOp_LongPairEAInst<MN, MxARIPI32,
+      MxEncAddrMode_o<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"e" : MxDiMuOp_LongPairEAInst<MN, MxARIPD32,
+      MxEncAddrMode_e<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"p" : MxDiMuOp_LongPairEAInst<MN, MxARID32,
+      MxEncAddrMode_p<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"f" : MxDiMuOp_LongPairEAInst<MN, MxARII32,
+      MxEncAddrMode_f<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"i" : MxDiMuOp_LongPairEAInst<MN, Mxi32imm,
+      MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, SIZE64, /*MAYLOAD*/false>;
+}
 } // Defs = [CCR]
 
 multiclass MxDiMuOp<string MN, bits<4> CMD> {
@@ -873,9 +937,38 @@ multiclass MxDiMuOp<string MN, bits<4> CMD> {
 defm DIV : MxDiMuOp<"div", 0x8>;
 
 def SDIVd32d32 : MxDiMuOp_DD_Long<"divs.l", sdiv, 0x131, /*SIGNED*/true,
-                                  /*IS_DIVIDE*/true>;
+                                  /*IS_DIVIDE*/true> {
+  let isCodeGenOnly = 1;
+}
 def UDIVd32d32 : MxDiMuOp_DD_Long<"divu.l", udiv, 0x131, /*SIGNED*/false,
-                                  /*IS_DIVIDE*/true>;
+                                  /*IS_DIVIDE*/true> {
+  let isCodeGenOnly = 1;
+}
+
+// The scalar spelling shares the size-0 divide encoding with the result-pair
+// spelling when Dr == Dq. Keep scalar aliases for the assembler, while the
+// pair form supplies the unambiguous disassembler record.
+def SDIVd32d32Asm : MxDiMuOp_DD_Long<"divs.l", sdiv, 0x131,
+                                     /*SIGNED*/true, /*IS_DIVIDE*/true> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
+def UDIVd32d32Asm : MxDiMuOp_DD_Long<"divu.l", udiv, 0x131,
+                                     /*SIGNED*/false, /*IS_DIVIDE*/true> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
+
+def SDIVREMd32d32 : MxDiMuOp_LongPair32<"divsl.l", sdivrem, 0x131,
+                                         /*SIGNED*/true>;
+defm SDIVREM32 : MxDiMuOp_LongPairEA<"divsl.l", 0x131,
+                                     /*SIGNED*/true, /*SIZE64*/false>;
+defm SDIVREM64 : MxDiMuOp_LongPairEA<"divs.l", 0x131,
+                                     /*SIGNED*/true, /*SIZE64*/true>;
+defm UDIVREM32 : MxDiMuOp_LongPairEA<"divul.l", 0x131,
+                                     /*SIGNED*/false, /*SIZE64*/false>;
+defm UDIVREM64 : MxDiMuOp_LongPairEA<"divu.l", 0x131,
+                                     /*SIGNED*/false, /*SIZE64*/true>;
 
 // This is used to cast immediates to 16-bits for operations which don't
 // support smaller immediate sizes.

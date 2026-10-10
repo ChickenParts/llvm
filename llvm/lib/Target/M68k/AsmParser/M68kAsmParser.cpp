@@ -1119,7 +1119,7 @@ ParseStatus M68kAsmParser::parseDRegPair(OperandVector &Operands) {
 
   const MCRegisterClass &DR32 = getM68kMCRegisterClass(M68k::DR32RegClassID);
   if (!DR32.contains(Dq) || !DR32.contains(Dr))
-    return Error(Start, "long multiply register pair requires data registers");
+    return Error(Start, "register pair requires data registers");
 
   M68kMemOp Pair(M68kMemOp::Kind::RegPair);
   Pair.OuterReg = Dq;
