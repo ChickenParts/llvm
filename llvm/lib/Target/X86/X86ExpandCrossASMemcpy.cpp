@@ -115,6 +115,7 @@ public:
 
     const DataLayout &DL = F.getParent()->getDataLayout();
     bool Changed = normalizeHugePointerOperations(F, DL);
+    Changed |= restoreStackMemsetAddressSpace(F, DL);
 
     SmallVector<MemIntrinsic *, 4> ToExpand;
     for (BasicBlock &BB : F)
@@ -151,6 +152,74 @@ private:
 
   static bool isSegmentedDataAddressSpace(const DataLayout &DL, unsigned AS) {
     return isDataAddressSpace(AS) && DL.getPointerSizeInBits(AS) == 32;
+  }
+
+  // Clang may cast an alloca pointer to the generic address space before
+  // building a memory intrinsic. On IA-16 that cast drops the stack's
+  // implicit SS segment, so a large memset can become a near DS libcall.
+  // Recover only a direct cast/GEP chain rooted in an alloca in the stack
+  // address space. In particular, a generic pointer argument is never
+  // assumed to refer to SS.
+  static const AllocaInst *getStackAlloca(Value *Ptr, unsigned StackAS) {
+    while (Ptr) {
+      if (auto *AI = dyn_cast<AllocaInst>(Ptr))
+        return AI->getAddressSpace() == StackAS ? AI : nullptr;
+      if (auto *GEP = dyn_cast<GEPOperator>(Ptr)) {
+        Ptr = GEP->getPointerOperand();
+        continue;
+      }
+      if (auto *Cast = dyn_cast<AddrSpaceCastOperator>(Ptr)) {
+        unsigned SrcAS = Cast->getSrcAddressSpace();
+        unsigned DstAS = Cast->getDestAddressSpace();
+        if ((SrcAS != StackAS && SrcAS != DefaultDataAS) ||
+            (DstAS != StackAS && DstAS != DefaultDataAS))
+          return nullptr;
+        Ptr = Cast->getOperand(0);
+        continue;
+      }
+      if (auto *Cast = dyn_cast<BitCastOperator>(Ptr)) {
+        Ptr = Cast->getOperand(0);
+        continue;
+      }
+      return nullptr;
+    }
+    return nullptr;
+  }
+
+  static bool restoreStackMemsetAddressSpace(Function &F,
+                                             const DataLayout &DL) {
+    const unsigned StackAS = DL.getAllocaAddrSpace();
+    // Retyping through the generic address space is only reversible when the
+    // pointer representations have the same width. This covers tiny/small
+    // near-data models while leaving far-default models to their own lowering.
+    if (StackAS == DefaultDataAS ||
+        DL.getPointerSizeInBits(StackAS) !=
+            DL.getPointerSizeInBits(DefaultDataAS))
+      return false;
+
+    SmallVector<MemSetInst *, 4> ToRetype;
+    for (BasicBlock &BB : F)
+      for (Instruction &I : BB)
+        if (auto *MSI = dyn_cast<MemSetInst>(&I))
+          if (MSI->getDestAddressSpace() == DefaultDataAS &&
+              getStackAlloca(MSI->getRawDest(), StackAS))
+            ToRetype.push_back(MSI);
+
+    for (MemSetInst *MSI : ToRetype) {
+      IRBuilder<> Builder(MSI);
+      Builder.SetCurrentDebugLocation(MSI->getDebugLoc());
+      Value *StackDst = Builder.CreateAddrSpaceCast(
+          MSI->getRawDest(), Builder.getPtrTy(StackAS),
+          "ia16.stack.memset.dst");
+      CallInst *StackMemset = Builder.CreateMemSet(
+          StackDst, MSI->getValue(), MSI->getLength(), MSI->getDestAlign(),
+          MSI->isVolatile(), MSI->getAAMetadata());
+      StackMemset->setAttributes(MSI->getAttributes());
+      StackMemset->copyMetadata(*MSI);
+      StackMemset->setDebugLoc(MSI->getDebugLoc());
+      MSI->eraseFromParent();
+    }
+    return !ToRetype.empty();
   }
 
   static void diagnoseUnsupported(Function &F, const Instruction &I,
@@ -439,7 +508,10 @@ private:
     }
 
     const auto &MSI = cast<MemSetInst>(MI);
-    return isSegmentedDataAddressSpace(DL, MSI.getDestAddressSpace());
+    const unsigned StackAS = DL.getAllocaAddrSpace();
+    return (StackAS != DefaultDataAS &&
+            MSI.getDestAddressSpace() == StackAS) ||
+           isSegmentedDataAddressSpace(DL, MSI.getDestAddressSpace());
   }
 
   static Value *getPackedFarAddress(IRBuilder<> &Builder, Value *Ptr,
