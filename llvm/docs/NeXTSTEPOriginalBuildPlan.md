@@ -172,8 +172,22 @@ component recipes: `libc/ansi` (42), `libc/des` (2), `libc/gen` (71),
 The seven newly covered C groups pin each original Makefile SHA-256 and ordered
 `CFILES` recipe in `libc-static-c-recipes.txt`; configuration checks the CMake
 source list against that recipe, and the post-build check verifies ordered
-archive members. The ten guarded staged C compatibility outputs have separate
-fixed output hashes in their adapter test, independent of the helper's receipt.
+archive members. The twelve guarded staged C compatibility outputs have
+separate fixed output hashes in their adapter test, independent of the
+helper's receipt. The ANSI test unit has one output-only declaration repair:
+its extern volatile int errno conflicts with the earlier archived header's
+extern int errno under Clang, so the staged copy keeps the already-declared
+nonvolatile type. For `libc/next/gen`, output-only SDK include aliases cover
+the old `sys/machine.h`, `vm/vm_prot.h`, `machine/thread_status.h`,
+`nextdev/disk.h`, and `kern/mach_*` include paths. A target-local staged
+`libc.h` copy removes the conflicting `volatile` qualifier from its `abort`
+declaration, and staged `gmon.c` matches the public `getsectbyname` prototype
+and rewrites three frame-pointer loads to current M68k inline-assembly syntax.
+GNU binutils 2.45 and LLVM MC assemble those loads to identical M68040 bytes
+`2056 2068 0004 206e 0004`. The two GNU double-to-integer helpers' exact
+`fmove.l %fpcr`, `fmove.d` memory-to-`%fp0`, and `fmove.l %fp0` forms also
+assemble with GNU as 2.45 `-m68040` and LLVM MC `-mcpu=M68040`; runtime use
+still requires a 68040 FPU or the platform's FPU-emulation path.
 
 The separate `libc/next/sys` STD and PROF archives contain all 127 original
 assembly files. An additional output-only LLVM MC target builds 35 STD assembly

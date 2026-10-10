@@ -13,6 +13,7 @@ set(NEXT_LIBC_STATIC_ADAPTER_HELPER
 set(NEXT_LIBC_STATIC_ADAPTER_TEST
   "${CMAKE_CURRENT_LIST_DIR}/test-libc-static-adapter.rb")
 set(NEXT_LIBC_STATIC_ADAPTER_INPUTS
+  "${NEXT_LIBC_ROOT}/libc/ANSI_TEST.c"
   "${NEXT_LIBC_ROOT}/libc/compat-sys5/strtok.c"
   "${NEXT_LIBC_ROOT}/libc/net/getnetent.c"
   "${NEXT_LIBC_ROOT}/libc/net/ruserpass.c"
@@ -21,18 +22,27 @@ set(NEXT_LIBC_STATIC_ADAPTER_INPUTS
   "${NEXT_LIBC_ROOT}/libc/rpc/svc_simple.c"
   "${NEXT_LIBC_ROOT}/libc/yp/yp_bind.c"
   "${NEXT_LIBC_ROOT}/libc/yp/yp_master.c"
+  "${NEXT_LIBC_ROOT}/libc/next/gen/gmon.c"
   "${NEXT_LIBC_ROOT}/libc/gnu/fixdfsi.c"
   "${NEXT_LIBC_ROOT}/libc/gnu/fixunsdfsi.c"
   "${NEXT_SYSROOT}/usr/include/mach/time_stamp.h"
   "${NEXT_SYSROOT}/usr/include/mach/machine/vm_types.h"
   "${NEXT_SYSROOT}/usr/include/mach/machine/boolean.h"
   "${NEXT_SYSROOT}/usr/include/mach/machine/kern_return.h"
+  "${NEXT_SYSROOT}/usr/include/mach/machine.h"
+  "${NEXT_SYSROOT}/usr/include/mach/vm_prot.h"
+  "${NEXT_SYSROOT}/usr/include/mach/machine/thread_status.h"
+  "${NEXT_SYSROOT}/usr/include/bsd/dev/disk.h"
+  "${NEXT_SYSROOT}/usr/include/mach/mach_types.h"
+  "${NEXT_SYSROOT}/usr/include/mach/mach_interface.h"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}/libc.h"
   "${NEXT_LIBC_STATIC_ADAPTER_HELPER}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${NEXT_LIBC_STATIC_ADAPTER_INPUTS})
 execute_process(
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_ADAPTER_HELPER}"
     --libc-root "${NEXT_LIBC_ROOT}/libc"
+    --public-include-dir "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
     --output-dir "${NEXT_LIBC_STATIC_ADAPTER_DIR}"
   RESULT_VARIABLE NEXT_LIBC_STATIC_ADAPTER_RESULT)
 if(NOT NEXT_LIBC_STATIC_ADAPTER_RESULT EQUAL 0)
@@ -794,6 +804,8 @@ endif()
 next_libc_component(next_gen next-gen libc/next/gen
   atof.c disktab.c ecvt.c isinf.c isnan.c setjmperr.c getmachhead.c
   getsecbyname.c getsegbyname.c get_end.c gmon.c modf.c fabs.c ldexp.c)
+target_include_directories(next_libc_next_gen BEFORE PRIVATE
+  "${NEXT_LIBC_STATIC_ADAPTER_DIR}/next-gen-headers")
 target_include_directories(next_libc_next_gen PRIVATE "${NEXT_LIBC_ROOT}/libc")
 
 # libc/next/stdio/Makefile contains this single C source and no assembly.
@@ -943,6 +955,7 @@ add_custom_target(nextstep-test-original-libc-static-adapters
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_ADAPTER_TEST}"
     --helper "${NEXT_LIBC_STATIC_ADAPTER_HELPER}"
     --libc-root "${NEXT_LIBC_ROOT}/libc"
+    --public-include-dir "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
     --output-dir "${NEXT_LIBC_STATIC_ADAPTER_DIR}"
   DEPENDS ${NEXT_LIBC_STATIC_ADAPTER_INPUTS}
     "${NEXT_LIBC_STATIC_ADAPTER_TEST}"
