@@ -7,6 +7,7 @@ require 'optparse'
 require 'zlib'
 require_relative 'check-preload'
 require_relative 'prepare-standalone-c'
+require_relative 'firmware'
 
 module NeXTROMPackage
   module_function
@@ -22,7 +23,8 @@ module NeXTROMPackage
     raise ArgumentError, message unless condition
   end
 
-  def payload(bytes, address:, with_layout: false)
+  def payload(bytes, address:, with_layout: false, capacity: 65_536)
+    require_format([65_536, 131_072].include?(capacity), 'unsupported ROM capacity')
     macho = NeXTPreload.parse_macho(bytes)
     segments = macho.fetch(:segments)
     require_format(segments.first(2).map { |s| s[:name] } == %w[__TEXT __DATA], 'expected text/data segment order')
@@ -36,10 +38,10 @@ module NeXTROMPackage
                    data[:file_offset] == text[:file_offset] + text[:file_size],
                    'monitor text/data are not contiguous')
     allocation_size = text[:size] + data[:size]
-    require_format(allocation_size <= 65536,
-                   'historical ROM loadable allocation exceeds 65536 bytes')
+    require_format(allocation_size <= capacity,
+                   "ROM loadable allocation exceeds configured #{capacity} bytes")
     payload_size = text[:file_size] + data[:file_size]
-    require_format(payload_size <= ROM_BYTES, 'monitor payload exceeds 128 KB PROM')
+    require_format(payload_size <= capacity, 'monitor payload exceeds configured PROM capacity')
     result = bytes.byteslice(text[:file_offset], payload_size)
     if with_layout
       {bytes: result, segment_sizes: [text[:file_size], data[:file_size]],
@@ -75,24 +77,29 @@ module NeXTROMPackage
     result << record(11 - width, entry, width)
   end
 
-  def image(bytes, address:)
+  def image(bytes, address:, capacity: ROM_BYTES)
+    require_format([65_536, 131_072].include?(capacity), 'unsupported ROM capacity')
     require_format(address.is_a?(Integer) && address.between?(0, 0xffffffff) &&
                    (address & 0xffffff).zero?, 'ROM base must match the original 24-bit reset-offset contract')
-    require_format(bytes.bytesize.between?(30, ROM_BYTES), 'invalid ROM payload length')
+    require_format(bytes.bytesize.between?(30, capacity), 'invalid ROM payload length')
     reset = bytes.byteslice(4, 4).unpack1('N')
     reset_offset = reset - address
     # sys/locore.s places two CRC words directly before the reset entry.
     require_format(reset_offset >= 30 && reset_offset.even? && reset_offset < bytes.bytesize, 'reset PC is outside the monitor payload')
-    result = bytes.ljust(ROM_BYTES, "\0")
+    result = bytes.ljust(capacity, "\0")
     ethernet_crc = Zlib.crc32(result.byteslice(0, reset_offset - 8))
-    monitor_crc = Zlib.crc32(result.byteslice(reset_offset, ROM_BYTES - reset_offset))
+    monitor_crc = Zlib.crc32(result.byteslice(reset_offset, capacity - reset_offset))
     result[reset_offset - 8, 8] = [ethernet_crc, monitor_crc].pack('N2')
     [result, {reset_pc: reset, reset_offset: reset_offset, ethernet_crc: ethernet_crc,
               monitor_crc: monitor_crc, byte_sum: result.bytes.sum & 0xffffffff}]
   end
 
-  def package(input:, rom_root:, output_dir:, address:, nm:)
+  def package(input:, rom_root:, output_dir:, address:, nm:, release: nil)
     root = File.realpath(rom_root)
+    release_path = File.realpath(release || File.join(root, 'conf/RELEASE040'))
+    require_format(release_path.start_with?(root + '/'), 'release configuration is outside ROM source root')
+    configuration = NextFirmware.parse_release(File.read(release_path))
+    capacity = NextFirmware.rom_capacity(configuration)
     pins = HOST_INPUTS.to_h do |relative, expected|
       path = File.join(root, relative)
       require_format(Digest::SHA256.file(path).hexdigest == expected, "original host algorithm changed: #{relative}")
@@ -103,7 +110,7 @@ module NeXTROMPackage
     require_format(!File.exist?(destination) || File.directory?(destination), 'package output is not a directory')
     input = File.realpath(input)
     require_format(!input.start_with?(destination + '/'), 'package output must not overlap its input')
-    layout = payload(File.binread(input), address: address, with_layout: true)
+    layout = payload(File.binread(input), address: address, with_layout: true, capacity: capacity)
     original = layout.fetch(:bytes)
     symbols, status = Open3.capture2e(nm, '--format=posix', input)
     require_format(status.success?, 'could not inspect original monitor symbols')
@@ -113,12 +120,14 @@ module NeXTROMPackage
       require_format(rows.size == 1 && rows.first[1]&.match?(/\A[tT]\z/) &&
                      Integer(rows.first[2], 16) == expected, "ROM header symbol contract differs: #{name}")
     end
-    binary, checksums = image(original, address: address)
+    binary, checksums = image(original, address: address, capacity: capacity)
     emitted = binary.byteslice(0, original.bytesize)
     outputs = {'mon.bin' => binary,
                'mon.srec' => srecords(emitted, width: 4, entry: address, segment_sizes: layout.fetch(:segment_sizes)),
                'mon.prom' => srecords(emitted, width: 3, entry: address & 0xffffff, segment_sizes: layout.fetch(:segment_sizes))}
     report = {schema: 'next-rom-package-v1', input: input, input_sha256: Digest::SHA256.file(input).hexdigest,
+              release_configuration: release_path, release_sha256: Digest::SHA256.file(release_path).hexdigest,
+              release_options: configuration.fetch(:options), rom_capacity_bytes: capacity,
               original_host_input_sha256: pins, payload_bytes: original.bytesize,
               raw_macho_file_bytes: File.size(input),
               allocated_text_data_bytes: layout.fetch(:allocation_bytes),
@@ -140,7 +149,7 @@ end
 if $PROGRAM_NAME == __FILE__
   options = {}
   OptionParser.new do |parser|
-    %i[input rom_root output_dir nm].each do |name|
+    %i[input rom_root output_dir nm release].each do |name|
       parser.on("--#{name.to_s.tr('_', '-')} PATH") { |value| options[name] = value }
     end
     parser.on('--address VALUE') { |value| options[:address] = Integer(value, 0) }

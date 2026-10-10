@@ -488,6 +488,7 @@ add_custom_target(helper-tests
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_c_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_package_test.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_capacity_test.rb"
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
           "NEXT_STANDALONE_C_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-c.rb"
@@ -523,6 +524,7 @@ add_custom_target(rom-assym DEPENDS "${rom_assym}")
 add_custom_target(release040-host-manifest DEPENDS "${NEXT_ROM_MANIFEST}")
 
 string(JSON rom_ident GET "${rom_manifest_json}" release ident)
+string(JSON rom_capacity GET "${rom_manifest_json}" rom_capacity_bytes)
 string(JSON rom_cpu GET "${rom_manifest_json}" release cpu)
 string(JSON rom_define_count LENGTH "${rom_manifest_json}" defines)
 set(rom_defines)
@@ -647,12 +649,12 @@ add_custom_command(
           ${rom_objects} "${stand_memcpy_object}"
           "${NEXT_COMPILER_RT_BUILTINS}" -o "${rom_mon}"
   COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" check-rom-size
-          --input "${rom_mon}" --maximum 65536
+          --input "${rom_mon}" --maximum "${rom_capacity}"
   DEPENDS "${NEXT_CLANG}" "${NEXT_CLANG_REAL}" "${NEXT_LINKER}" "${NEXT_LINKER_REAL}"
           "${NEXT_FIRMWARE_HELPER}" ${rom_objects} "${rom_assym}" "${stand_memcpy_object}"
           "${NEXT_COMPILER_RT_BUILTINS}"
   VERBATIM
-  COMMENT "Linking RELEASE040 monitor (historical loadable allocation gate; PROM packaging is separate)")
+  COMMENT "Linking RELEASE040 monitor (${rom_capacity}-byte configured allocation gate)")
 add_custom_target(release040 DEPENDS "${rom_mon}")
 add_custom_target(rom DEPENDS release040)
 
@@ -664,8 +666,10 @@ add_custom_command(
   COMMAND "${NEXT_RUBY}" "${rom_packager}" --input "${rom_mon}"
           --rom-root "${NEXT_ROM_ROOT}" --output-dir "${rom_package_dir}"
           --address "0x${NEXT_RELEASE_RELOC}" --nm "${NEXT_LLVM_NM}"
+          --release "${rom_release}"
   DEPENDS "${rom_mon}" "${rom_packager}" "${NEXT_PRELOAD_CHECKER}"
           "${NEXT_STAND_C_ADAPTER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
+          "${NEXT_FIRMWARE_HELPER}" "${rom_release}"
           "${NEXT_ROM_ROOT}/srec/srec.c" "${NEXT_ROM_ROOT}/srec2crc/main.c"
           "${NEXT_ROM_ROOT}/srec2crc/calculateCRC.s"
   VERBATIM
@@ -712,6 +716,6 @@ add_custom_target(rom-package-probe DEPENDS "${rom_probe}/package/mon.bin"
 message(STATUS "Firmware optimization profile: ${NEXT_OPTIMIZATION_FLAG}")
 message(STATUS "Standalone source root: ${NEXT_MACH_ROOT}")
 message(STATUS "RELEASE040 source root: ${NEXT_ROM_ROOT}")
-message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; maximum PROM-loadable allocation: 65536 bytes (__TEXT + __DATA including BSS, other loadable segments counted; 128 KB PROM payload)")
+message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; configured PROM capacity: ${rom_capacity} bytes (__TEXT + __DATA including BSS; MEGABIT selects 128 KB, otherwise 64 KB)")
 message(STATUS "Native host: Ruby manifest/version and ROM packaging; no target host tool is run")
 message(STATUS "rom-package supports image/S-record/CRC generation after monitor linking; hardware programming is not configured")
