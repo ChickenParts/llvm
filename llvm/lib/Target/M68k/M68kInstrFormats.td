@@ -222,7 +222,8 @@ class MxEncAddrMode_p<string opnd_name> : MxEncMemOp {
 
   // 16-bit Displacement
   let Supplement = (operand "$"#opnd_name#".disp", 16,
-                            (encoder "encodeRelocImm<16>"));
+                            (encoder "encodeRelocImm<16>"),
+                            (decoder "DecodeARIDDisp16"));
 }
 
 class MxEncAddrMode_f<string opnd_name> : MxEncMemOp {
