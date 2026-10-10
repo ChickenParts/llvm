@@ -25,6 +25,13 @@ SOURCE_TOOL_PATHS = %w[
 class StaticLibcBuild
   class Failure < StandardError; end
 
+  def self.tool_path(path)
+    invoked_path = File.expand_path(path)
+    raise Failure, "missing executable tool: #{invoked_path}" unless
+      File.file?(invoked_path) && File.executable?(invoked_path)
+    invoked_path
+  end
+
   def self.verify_manifest(source_root, libc_root, manifest_path)
     builder = allocate
     builder.instance_variable_set(:@source_root, File.realpath(source_root))
@@ -45,8 +52,7 @@ class StaticLibcBuild
     fail "unsupported optimization level #{@optimization_level.inspect}" unless
       @optimization_level.match?(/\A(?:0|1|2|3|s|z)\z/)
     @tools = %i[ar ranlib nm objcopy mc linker compiler].to_h do |key|
-      path = File.realpath(options.fetch(key))
-      fail "missing tool #{key}: #{path}" unless File.file?(path) && File.executable?(path)
+      path = self.class.tool_path(options.fetch(key))
       [key, path]
     end
     @group_archives = parse_group_archives(options.fetch(:group_archives))
@@ -389,7 +395,8 @@ class StaticLibcBuild
 
   def tool_record(path)
     version, = capture_tool(path, '--version')
-    { 'path' => path, 'sha256' => Digest::SHA256.file(path).hexdigest,
+    { 'path' => path, 'resolved_path' => File.realpath(path),
+      'sha256' => Digest::SHA256.file(path).hexdigest,
       'version' => version.lines.first.to_s.strip }
   end
 
@@ -690,7 +697,18 @@ def self_test!
   raise 'BSD tsort cycle-break node mismatch' unless
     builder.instance_variable_get(:@tsort_cycle_breaks) == ['a.o']
   raise 'historical group order self-test mismatch' unless HISTORICAL_GROUP_ORDER.length == 22
-  puts 'original static libc lorder/tsort self-test passed'
+
+  Dir.mktmpdir('next-libc-ranlib-alias-') do |dir|
+    archive_driver = File.join(dir, 'llvm-ar')
+    ranlib_alias = File.join(dir, 'llvm-ranlib')
+    File.write(archive_driver, "#!/bin/sh\nexit 0\n")
+    File.chmod(0o755, archive_driver)
+    File.symlink(File.basename(archive_driver), ranlib_alias)
+    resolved = StaticLibcBuild.tool_path(ranlib_alias)
+    raise 'ranlib alias self-test lost the invoked program name' unless
+      resolved == ranlib_alias && File.realpath(resolved) == archive_driver
+  end
+  puts 'original static libc lorder/tsort/tool-alias self-test passed'
 end
 
 if $PROGRAM_NAME == __FILE__
