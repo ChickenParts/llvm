@@ -1,14 +1,18 @@
-; RUN: llvm-mc -triple m68k %s | FileCheck -check-prefix=INSTR %s
+; RUN: llvm-mc -triple m68k --mcpu=M68020 %s | FileCheck -check-prefix=INSTR %s
 ; RUN: llvm-mc -triple m68k --mcpu=M68020 -filetype=obj %s -o %t
 ; RUN: llvm-readelf -rs %t | FileCheck --check-prefix=READELF %s --implicit-check-not=TLS
 
 ; INSTR:      move.l  (le@TPOFF,%a0), %d0
+; INSTR-NEXT: move.l  (le@TPOFF+4,%a0), %d0
+; INSTR-NEXT: move.l  (le@TPOFF+4,%a0), %d0
 ; INSTR-NEXT: move.l  (ie@GOTTPOFF,%a0), %a2
 ; INSTR-NEXT: lea     (gd@TLSGD,%a0), %a0
 ; INSTR-NEXT: move.l  (ld@TLSLD,%a0), %d0
 ; INSTR-NEXT: lea     (ld@TLSLDM,%a2), %a1
 
 ; READELF:      R_68K_TLS_LE16         00000000   le + 0
+; READELF-NEXT: R_68K_TLS_LE16         00000000   le + 4
+; READELF-NEXT: R_68K_TLS_LE32         00000000   le + 4
 ; READELF-NEXT: R_68K_TLS_IE16         00000000   ie + 0
 ; READELF-NEXT: R_68K_TLS_GD16         00000000   gd + 0
 ; READELF-NEXT: R_68K_TLS_LDO16        00000000   ld + 0
@@ -20,6 +24,8 @@
 ; READELF-NEXT: TLS GLOBAL DEFAULT UND ld
 
 move.l  (le@TPOFF,%a0), %d0
+move.l  (le+4@TPOFF,%a0), %d0
+move.l  (le+4@TPOFF:l,%a0), %d0
 move.l  (ie@GOTTPOFF,%a0), %a2
 lea     (gd@TLSGD,%a0), %a0
 move.l  (ld@TLSLD,%a0), %d0

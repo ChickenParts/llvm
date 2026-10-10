@@ -17,6 +17,7 @@
 #include "MCTargetDesc/M68kMCTargetDesc.h"
 #include "TargetInfo/M68kTargetInfo.h"
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCDecoder.h"
@@ -242,6 +243,50 @@ static DecodeStatus DecodeIndexRegister(MCInst &Inst, uint64_t IndexReg,
 #undef DecodeFPDR80RegisterClass
 #undef DecodeFPICRegisterClass
 
+static void getARIIAddressOperands(const MCInst &Inst,
+                                   SmallVectorImpl<unsigned> &Starts) {
+  for (unsigned I = 0; I + 4 < Inst.getNumOperands(); ++I) {
+    const MCOperand &DispOp = Inst.getOperand(I);
+    const MCOperand &Base = Inst.getOperand(I + 1);
+    const MCOperand &Index = Inst.getOperand(I + 2);
+    const MCOperand &Scale = Inst.getOperand(I + 3);
+    const MCOperand &IndexSize = Inst.getOperand(I + 4);
+    if ((!DispOp.isImm() && !DispOp.isExpr()) || !Base.isReg() ||
+        !M68k::AR32RegClass.contains(Base.getReg()) || !Index.isReg() ||
+        !Scale.isImm() || !IndexSize.isImm())
+      continue;
+    Starts.push_back(I);
+  }
+}
+
+static unsigned getMoveEAExtensionSize(unsigned Mode, unsigned Reg,
+                                       unsigned MoveSize) {
+  switch (Mode) {
+  case 5:
+  case 6:
+    return 2;
+  case 7:
+    switch (Reg) {
+    case 0:
+    case 2:
+    case 3:
+      return 2;
+    case 1:
+      return 4;
+    case 4:
+      return alignTo(MoveSize, 2);
+    }
+    return 0;
+  default:
+    return 0;
+  }
+}
+
+static bool isMoveOpcode(uint16_t Opcode) {
+  unsigned TopNibble = Opcode >> 12;
+  return TopNibble >= 1 && TopNibble <= 3;
+}
+
 /// A disassembler class for M68k.
 struct M68kDisassembler : public MCDisassembler {
   M68kDisassembler(const MCSubtargetInfo &STI, MCContext &Ctx)
@@ -262,33 +307,182 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     return DecodeStatus::Fail;
   }
 
-  DecodeStatus Result;
-  auto MakeUp = [&](APInt &Insn, unsigned InstrBits) {
-    unsigned Idx = Insn.getBitWidth() >> 3;
-    unsigned RoundUp = alignTo(InstrBits, Align(16));
-    if (RoundUp > Insn.getBitWidth())
-      Insn = Insn.zext(RoundUp);
-    RoundUp = RoundUp >> 3;
-    // Missing extension words are zero-padded for table traversal. The
-    // selected opcode's length is checked against Bytes after decoding.
-    for (; Idx < RoundUp; Idx += 2) {
-      if (Idx + 1 >= Bytes.size())
-        break;
-      Insn.insertBits(support::endian::read16be(&Bytes[Idx]), Idx * 8, 16);
-    }
-  };
-  APInt Insn(16, support::endian::read16be(Bytes.data()));
-  // 2 bytes of data are consumed, so set Size to 2
-  // If we don't do this, disassembler may generate result even
-  // the encoding is invalid. We need to let it fail correctly.
-  Size = 2;
-  Result = decodeInstruction(DecoderTable80, Instr, Insn, Address, this, STI,
+  auto Decode = [&](MCInst &Decoded, ArrayRef<uint8_t> Input) {
+    auto MakeUp = [&](APInt &Insn, unsigned InstrBits) {
+      unsigned Idx = Insn.getBitWidth() >> 3;
+      unsigned RoundUp = alignTo(InstrBits, Align(16));
+      if (RoundUp > Insn.getBitWidth())
+        Insn = Insn.zext(RoundUp);
+      RoundUp = RoundUp >> 3;
+      // Missing extension words are zero-padded for table traversal. The
+      // selected opcode's length is checked against Input after decoding.
+      for (; Idx < RoundUp; Idx += 2) {
+        if (Idx + 1 >= Input.size())
+          break;
+        Insn.insertBits(support::endian::read16be(&Input[Idx]), Idx * 8, 16);
+      }
+    };
+    APInt Insn(16, support::endian::read16be(Input.data()));
+    return decodeInstruction(DecoderTable80, Decoded, Insn, Address, this, STI,
                              MakeUp);
-  if (Result != DecodeStatus::Fail &&
-      (InstrLenTable[Instr.getOpcode()] >> 3) > Bytes.size())
-    Result = DecodeStatus::Fail;
-  if (Result == DecodeStatus::Success)
-    Size = InstrLenTable[Instr.getOpcode()] >> 3;
+  };
+
+  // First decode the fixed-width skeleton to learn the normal extension
+  // length and its EA operands. Full-format index-suppressed base
+  // displacements add four bytes immediately after each EA extension word.
+  MCInst Probe;
+  DecodeStatus Result = Decode(Probe, Bytes);
+  if (Result == DecodeStatus::Fail ||
+      (InstrLenTable[Probe.getOpcode()] >> 3) > Bytes.size()) {
+    // Preserve the target's normal unknown-instruction advancement: consume
+    // one opcode word, even when decoding failed or its extensions are short.
+    Size = 2;
+    return DecodeStatus::Fail;
+  }
+  unsigned StaticSize = InstrLenTable[Probe.getOpcode()] >> 3;
+  uint16_t Opcode = support::endian::read16be(Bytes.data());
+  SmallVector<unsigned, 2> ProbeARIIOperands;
+  getARIIAddressOperands(Probe, ProbeARIIOperands);
+
+  SmallVector<unsigned, 2> ExpectedEAOffsets;
+  SmallVector<unsigned, 2> ExpectedTupleIndices;
+  if (isMoveOpcode(Opcode)) {
+    unsigned MoveSize = (Opcode >> 12) == 1 ? 1 : (Opcode >> 12) == 2 ? 4 : 2;
+    unsigned SrcMode = (Opcode >> 3) & 7;
+    unsigned SrcReg = Opcode & 7;
+    unsigned DstMode = (Opcode >> 6) & 7;
+    unsigned SrcExtension = getMoveEAExtensionSize(SrcMode, SrcReg, MoveSize);
+    if (SrcMode == 6) {
+      ExpectedEAOffsets.push_back(2);
+      ExpectedTupleIndices.push_back(DstMode == 6 ? 1 : 0);
+    }
+    if (DstMode == 6) {
+      ExpectedEAOffsets.push_back(2 + SrcExtension);
+      ExpectedTupleIndices.push_back(0);
+    }
+  } else if (ProbeARIIOperands.size() == 1 && StaticSize >= 2) {
+    ExpectedEAOffsets.push_back(StaticSize - 2);
+    ExpectedTupleIndices.push_back(0);
+  }
+
+  SmallVector<unsigned, 4> CandidateOffsets;
+  unsigned SearchEnd = std::min<unsigned>(Bytes.size(), StaticSize + 8);
+  for (unsigned Offset = 2; Offset + 2 <= SearchEnd; Offset += 2)
+    if (support::endian::read16be(Bytes.data() + Offset) == 0x0170)
+      CandidateOffsets.push_back(Offset);
+
+  bool SawFullFormat = false;
+  auto TryFullDisplacements = [&](ArrayRef<unsigned> FullOffsets) {
+    unsigned DynamicSize = StaticSize + 4 * FullOffsets.size();
+    if (FullOffsets.empty() || FullOffsets.size() > ExpectedEAOffsets.size())
+      return false;
+
+    SmallVector<unsigned, 2> StaticFullOffsets;
+    for (unsigned I = 0; I != FullOffsets.size(); ++I) {
+      if (I && FullOffsets[I] < FullOffsets[I - 1] + 6)
+        return false;
+      if (FullOffsets[I] + 6 > DynamicSize)
+        return false;
+      StaticFullOffsets.push_back(FullOffsets[I] - 4 * I);
+    }
+
+    for (unsigned StaticOffset : StaticFullOffsets)
+      if (!is_contained(ExpectedEAOffsets, StaticOffset))
+        return false;
+
+    // Before the 68020, the extension is decoded using the brief indexed form.
+    // In particular, do not make a legal 68000 instruction fail merely
+    // because following bytes happen to look like a full-format displacement.
+    if (!STI.hasFeature(M68k::FeatureISA20))
+      return false;
+    SawFullFormat = true;
+    if (Bytes.size() < DynamicSize)
+      return false;
+
+    // Only accept markers that occupy an indexed EA's extension word, and
+    // require all full-format words in those slots to have a corresponding
+    // 32-bit displacement in the expanded stream.
+    SmallVector<unsigned, 2> MatchedExpectedOffsets;
+    for (unsigned Expected : ExpectedEAOffsets) {
+      unsigned DynamicEAOffset = Expected;
+      for (unsigned FullOffset : StaticFullOffsets)
+        if (FullOffset < Expected)
+          DynamicEAOffset += 4;
+      if (DynamicEAOffset + 2 > Bytes.size())
+        return false;
+      bool IsFull =
+          support::endian::read16be(Bytes.data() + DynamicEAOffset) == 0x0170;
+      if (IsFull) {
+        if (!is_contained(StaticFullOffsets, Expected))
+          return false;
+        MatchedExpectedOffsets.push_back(Expected);
+      } else if (is_contained(StaticFullOffsets, Expected)) {
+        return false;
+      }
+    }
+    if (MatchedExpectedOffsets.size() != FullOffsets.size())
+      return false;
+    SmallVector<uint8_t, 16> Compact(Bytes.begin(),
+                                     Bytes.begin() + DynamicSize);
+    for (auto I = FullOffsets.rbegin(), E = FullOffsets.rend(); I != E; ++I)
+      Compact.erase(Compact.begin() + *I + 2, Compact.begin() + *I + 6);
+
+    MCInst Decoded;
+    if (Decode(Decoded, Compact) == DecodeStatus::Fail ||
+        Decoded.getOpcode() != Probe.getOpcode() ||
+        (InstrLenTable[Decoded.getOpcode()] >> 3) != StaticSize)
+      return false;
+
+    SmallVector<unsigned, 2> AddressOperands;
+    getARIIAddressOperands(Decoded, AddressOperands);
+    if (AddressOperands.size() != ExpectedEAOffsets.size())
+      return false;
+
+    for (unsigned I = 0; I != FullOffsets.size(); ++I) {
+      unsigned Expected = StaticFullOffsets[I];
+      auto It = llvm::find(ExpectedEAOffsets, Expected);
+      if (It == ExpectedEAOffsets.end())
+        return false;
+      unsigned ExpectedIndex = std::distance(ExpectedEAOffsets.begin(), It);
+      unsigned TupleIndex = ExpectedTupleIndices[ExpectedIndex];
+      if (TupleIndex >= AddressOperands.size())
+        return false;
+
+      unsigned OperandStart = AddressOperands[TupleIndex];
+      MCOperand &DispOp = Decoded.getOperand(OperandStart);
+      MCOperand &Index = Decoded.getOperand(OperandStart + 2);
+      MCOperand &Scale = Decoded.getOperand(OperandStart + 3);
+      MCOperand &IndexSize = Decoded.getOperand(OperandStart + 4);
+      int32_t Disp = static_cast<int32_t>(
+          support::endian::read32be(Bytes.data() + FullOffsets[I] + 2));
+      DispOp = MCOperand::createImm(Disp);
+      Index = MCOperand::createReg(MCRegister());
+      Scale = MCOperand::createImm(1);
+      IndexSize = MCOperand::createImm(0);
+    }
+
+    Instr = std::move(Decoded);
+    Size = DynamicSize;
+    return true;
+  };
+
+  for (unsigned I = 0; I != CandidateOffsets.size(); ++I) {
+    if (TryFullDisplacements(ArrayRef<unsigned>(&CandidateOffsets[I], 1)))
+      return DecodeStatus::Success;
+    for (unsigned J = I + 1; J != CandidateOffsets.size(); ++J) {
+      unsigned Both[] = {CandidateOffsets[I], CandidateOffsets[J]};
+      if (TryFullDisplacements(Both))
+        return DecodeStatus::Success;
+    }
+  }
+
+  if (SawFullFormat) {
+    Size = 2;
+    return DecodeStatus::Fail;
+  }
+
+  Instr = std::move(Probe);
+  Size = StaticSize;
   return Result;
 }
 

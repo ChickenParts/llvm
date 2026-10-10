@@ -16,6 +16,7 @@
 #include "MCTargetDesc/M68kFixupKinds.h"
 #include "MCTargetDesc/M68kMCTargetDesc.h"
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
@@ -35,10 +36,16 @@ using namespace llvm;
 
 namespace {
 class M68kMCCodeEmitter : public MCCodeEmitter {
+  struct ARIIBaseDispSite {
+    unsigned OpIdx;
+    unsigned InsertPos;
+  };
+
   M68kMCCodeEmitter(const M68kMCCodeEmitter &) = delete;
   void operator=(const M68kMCCodeEmitter &) = delete;
   const MCInstrInfo &MCII;
   MCContext &Ctx;
+  mutable SmallVector<ARIIBaseDispSite, 2> ARIIBaseDispSites;
 
   void getBinaryCodeForInstr(const MCInst &MI, SmallVectorImpl<MCFixup> &Fixups,
                              APInt &Inst, APInt &Scratch,
@@ -81,6 +88,14 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
   void encodeScale(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                    APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                    const MCSubtargetInfo &STI) const;
+
+  void encodeARIIFormat(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
+                        APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
+                        const MCSubtargetInfo &STI) const;
+
+  void encodeARIIBaseDisp8(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
+                           APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
+                           const MCSubtargetInfo &STI) const;
 
   void encodeIndexSuppress(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                            APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
@@ -264,6 +279,26 @@ void M68kMCCodeEmitter::encodeScale(const MCInst &MI, unsigned OpIdx,
   Value |= Log2_64(ScaleImm);
 }
 
+void M68kMCCodeEmitter::encodeARIIFormat(const MCInst &MI, unsigned OpIdx,
+                                         unsigned InsertPos, APInt &Value,
+                                         SmallVectorImpl<MCFixup> &Fixups,
+                                         const MCSubtargetInfo &STI) const {
+  Value = !MI.getOperand(OpIdx).getReg().isValid();
+}
+
+void M68kMCCodeEmitter::encodeARIIBaseDisp8(const MCInst &MI, unsigned OpIdx,
+                                            unsigned InsertPos, APInt &Value,
+                                            SmallVectorImpl<MCFixup> &Fixups,
+                                            const MCSubtargetInfo &STI) const {
+  if (!MI.getOperand(OpIdx + 2).getReg().isValid()) {
+    // Index-suppressed full-format EA with a 32-bit base displacement.
+    Value = 0x70;
+    ARIIBaseDispSites.push_back({OpIdx, InsertPos});
+    return;
+  }
+  encodeRelocImm<8>(MI, OpIdx, InsertPos, Value, Fixups, STI);
+}
+
 void M68kMCCodeEmitter::encodeIndexSuppress(const MCInst &MI, unsigned OpIdx,
                                             unsigned InsertPos, APInt &Value,
                                             SmallVectorImpl<MCFixup> &Fixups,
@@ -316,15 +351,56 @@ void M68kMCCodeEmitter::encodeInstruction(const MCInst &MI,
   (void)MCII;
 
   // Try using the new method first.
+  assert(ARIIBaseDispSites.empty() && "stale M68k full displacement site");
   APInt EncodedInst(16, 0U);
   APInt Scratch(64, 0U); // One APInt word is enough.
   getBinaryCodeForInstr(MI, Fixups, EncodedInst, Scratch, STI);
 
   unsigned InstSize = EncodedInst.getBitWidth();
+  SmallVector<char, 16> InstBytes;
   for (unsigned i = 0; i != InstSize; i += 16)
     support::endian::write<uint16_t>(
-        CB, static_cast<uint16_t>(EncodedInst.extractBitsAsZExtValue(16, i)),
+        InstBytes,
+        static_cast<uint16_t>(EncodedInst.extractBitsAsZExtValue(16, i)),
         llvm::endianness::big);
+
+  llvm::sort(ARIIBaseDispSites,
+             [](const ARIIBaseDispSite &L, const ARIIBaseDispSite &R) {
+               return L.InsertPos < R.InsertPos;
+             });
+  unsigned InsertedBytes = 0;
+  for (const ARIIBaseDispSite &Site : ARIIBaseDispSites) {
+    const MCOperand &Disp = MI.getOperand(Site.OpIdx);
+    uint32_t EncodedDisp = 0;
+    bool HasAbsoluteValue = Disp.isImm();
+    int64_t AbsoluteValue = Disp.isImm() ? Disp.getImm() : 0;
+    if (Disp.isExpr())
+      HasAbsoluteValue = Disp.getExpr()->evaluateAsAbsolute(AbsoluteValue);
+
+    if (HasAbsoluteValue)
+      EncodedDisp = static_cast<uint32_t>(AbsoluteValue);
+
+    unsigned InsertOffset = Site.InsertPos / 8 + 2 + InsertedBytes;
+    assert(Site.InsertPos % 8 == 0 && InsertOffset <= InstBytes.size() &&
+           "invalid M68k full displacement insertion point");
+    for (MCFixup &Fixup : Fixups)
+      if (Fixup.getOffset() >= InsertOffset)
+        Fixup.setOffset(Fixup.getOffset() + sizeof(EncodedDisp));
+
+    InstBytes.insert(InstBytes.begin() + InsertOffset, sizeof(EncodedDisp), 0);
+    for (unsigned I = 0; I != sizeof(EncodedDisp); ++I)
+      InstBytes[InsertOffset + I] =
+          static_cast<char>(EncodedDisp >> (24 - I * 8));
+
+    if (!HasAbsoluteValue)
+      Fixups.push_back(
+          MCFixup::create(InsertOffset, Disp.getExpr(),
+                          MCFixup::getDataKindForSize(sizeof(EncodedDisp))));
+    InsertedBytes += sizeof(EncodedDisp);
+  }
+
+  CB.append(InstBytes.begin(), InstBytes.end());
+  ARIIBaseDispSites.clear();
 }
 
 MCCodeEmitter *llvm::createM68kMCCodeEmitter(const MCInstrInfo &MCII,
