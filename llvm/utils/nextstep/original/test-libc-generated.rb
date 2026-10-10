@@ -15,14 +15,15 @@ OptionParser.new do |parser|
   parser.on('--output-dir DIR') { |value| options[:output_dir] = value }
   parser.on('--manifest FILE') { |value| options[:manifest] = value }
   parser.on('--input-manifest FILE') { |value| options[:input_manifest] = value }
+  parser.on('--mach-root DIR') { |value| options[:mach_root] = value }
 end.parse!
 fail 'missing generated-source test options' unless
-  %i[output_dir manifest input_manifest].all? { |key| options.key?(key) }
+  %i[output_dir manifest input_manifest mach_root].all? { |key| options.key?(key) }
 fail 'all generated-source test paths must be absolute' unless
   options.values.all? { |path| Pathname.new(path).absolute? }
 fail 'unexpected arguments' unless ARGV.empty?
 options.each do |key, path|
-  expected = key == :output_dir ? File.directory?(path) : File.file?(path)
+  expected = %i[output_dir mach_root].include?(key) ? File.directory?(path) : File.file?(path)
   fail "missing #{key}: #{path}" unless expected
 end
 
@@ -140,5 +141,43 @@ subtypes = File.read(File.join(root, 'generated/target-include/nextstep/mach_sub
 fail 'staged Mach subtype names changed from the pinned NeXTMach header' unless
   subtypes.include?('#define CPU_SUBTYPE_AT386 1') &&
   subtypes.include?('#define CPU_SUBTYPE_EXL 2')
+
+mach_root = File.realpath(options.fetch(:mach_root))
+%w[kern/mach.defs kern/mach_types.defs].each do |relative|
+  pinned = File.readlines(options.fetch(:input_manifest), chomp: true).find do |line|
+    line.start_with?("mach|#{relative}|")
+  end
+  fail "missing pinned original MIG ABI definition: #{relative}" unless pinned
+  expected = pinned.split('|', 3).fetch(2)
+  actual = Digest::SHA256.file(File.join(mach_root, relative)).hexdigest
+  fail "original MIG ABI definition changed: #{relative}" unless actual == expected
+end
+mach_types = File.read(File.join(mach_root, 'kern/mach_types.defs'))
+fail 'pinned NeXT Mach definitions do not declare thread_array_t as an OOL port array' unless
+  mach_types.match?(/type\s+thread_array_t\s*=\s*\^array\s*\[\s*\]\s*of\s+port_t\s*;/)
+mach_defs = File.read(File.join(mach_root, 'kern/mach.defs'))
+fail 'pinned NeXT Mach task_threads definition changed its OOL reply type' unless
+  mach_defs.match?(/routine\s+task_threads\s*\(\s*target_task\s*:\s*task_t\s*;\s*out\s+thread_list\s*:\s*thread_array_t\s*\)\s*;/m)
+mach_user = File.read(File.join(root, 'generated/mach/mach_u.c'))
+task_threads = mach_user.split('/* Routine task_threads */', 2)[1]&.split('/* Routine thread_terminate */', 2)&.first
+fail 'generated task_threads request does not use the pinned 24-byte message header' unless
+  task_threads&.include?('unsigned int msg_size = 24;')
+fail 'generated task_threads reply does not use the pinned 32-bit OOL pointer size' unless
+  task_threads&.include?('msg_size != 48') && !task_threads.include?('msg_size != 52')
+fail 'generated task_threads Reply layout no longer matches its pinned OOL definition' unless
+  task_threads.match?(/msg_type_long_t thread_listType;\s*thread_array_t thread_list;/)
+fail 'generated task_threads reply no longer uses the target-compiled MIG layout fixture' unless
+  File.file?(File.join(File.dirname(__FILE__), 'mig-target-layout.c'))
+
+wire_layout = mig.fetch('target_wire_layout')
+expected_wire_layout = {
+  'architecture' => 'NeXT m68k 32-bit Mach IPC ABI',
+  'pointer_size_bytes' => 4,
+  'msg_header_size_bytes' => 24,
+  'msg_type_size_bytes' => 4,
+  'msg_type_long_size_bytes' => 12
+}
+fail 'MIG host-tool receipt does not pin the target 32-bit wire layout' unless
+  wire_layout == expected_wire_layout
 
 puts "Verified #{expected_outputs.length} pinned original libc MIG/RPCGEN files and complete host-tool provenance"

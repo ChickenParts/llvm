@@ -265,6 +265,8 @@ set(NEXT_LIBC_GENERATED_RECIPE_CHECKER
   "${CMAKE_CURRENT_LIST_DIR}/check-libc-generated-recipe.rb")
 set(NEXT_LIBC_GENERATED_TEST
   "${CMAKE_CURRENT_LIST_DIR}/test-libc-generated.rb")
+set(NEXT_LIBC_MIG_TARGET_LAYOUT_SOURCE
+  "${CMAKE_CURRENT_LIST_DIR}/mig-target-layout.c")
 find_program(NEXT_LIBC_HOST_CC NAMES cc REQUIRED)
 find_program(NEXT_LIBC_HOST_CPP NAMES cpp REQUIRED)
 set(NEXT_LIBC_GENERATED_CONFIGURE_INPUTS
@@ -274,6 +276,7 @@ set(NEXT_LIBC_GENERATED_CONFIGURE_INPUTS
   "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
   "${NEXT_LIBC_GENERATED_RECIPE_CHECKER}"
   "${NEXT_LIBC_GENERATED_TEST}"
+  "${NEXT_LIBC_MIG_TARGET_LAYOUT_SOURCE}"
   "${NEXT_LIBC_ROOT}/libc/netinfo/Makefile"
   "${NEXT_LIBC_ROOT}/libc/mach/Makefile"
   "${NEXT_LIBC_ROOT}/usr.include/Makefile")
@@ -897,6 +900,21 @@ target_compile_options(next_libc_mach PRIVATE
 target_include_directories(next_libc_mach PRIVATE "${NEXT_LIBC_ROOT}/libc")
 next_libc_generated_c_recipe(mach mach ${NEXT_LIBC_MACH_CFILES})
 
+# Compile the archived OOL task_threads reply layout as 32-bit M68k and check
+# its generated msg_size literal in the provenance test below.
+add_library(next_original_libc_mig_target_layout OBJECT EXCLUDE_FROM_ALL
+  "${NEXT_LIBC_MIG_TARGET_LAYOUT_SOURCE}")
+target_link_libraries(next_original_libc_mig_target_layout PRIVATE
+  next_original_policy)
+target_compile_options(next_original_libc_mig_target_layout PRIVATE
+  -Wno-extra-tokens)
+target_include_directories(next_original_libc_mig_target_layout BEFORE PRIVATE
+  "${NEXT_LIBC_GENERATED_DIR}/generated/mach"
+  "${NEXT_LIBC_MACH_INCLUDE_DIR}"
+  "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
+  "${NEXT_LIBC_ROOT}"
+  "${NEXT_SYSROOT}/usr/include")
+
 add_custom_target(nextstep-original-libc-netinfo DEPENDS next_libc_netinfo)
 add_custom_target(nextstep-original-libc-mach DEPENDS next_libc_mach)
 add_custom_target(nextstep-test-original-libc-generated
@@ -904,7 +922,9 @@ add_custom_target(nextstep-test-original-libc-generated
     --output-dir "${NEXT_LIBC_GENERATED_DIR}"
     --manifest "${NEXT_LIBC_GENERATED_OUTPUT_MANIFEST}"
     --input-manifest "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+    --mach-root "${NEXT_LIBC_MACH_INCLUDE_DIR}"
   DEPENDS next_libc_netinfo next_libc_mach
+    next_original_libc_mig_target_layout
     "${NEXT_LIBC_GENERATED_DIR}/generated/receipt.json"
     "${NEXT_LIBC_GENERATED_DIR}/.prepare-libc-generated-fingerprint"
     "${NEXT_LIBC_GENERATED_OUTPUT_MANIFEST}"

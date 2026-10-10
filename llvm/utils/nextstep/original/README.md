@@ -115,8 +115,10 @@ These archives are excluded from the default build and use distinctive
 11 libdb C files, 30 libm IEEE C files, and 17 Objective-C runtime units
 (including dispatch assembly). Nineteen libc component lists cover 372 C files.
 The NetInfo and Mach targets stage their archived RPCGEN/MIG inputs and check
-generated-output provenance and original archive order. Validate both groups
-at O0 and O1 with:
+generated-output provenance and original archive order. The native-host MIG
+adapter fixes Mach message sizes to the 32-bit NeXT m68k ABI; its target-compiled
+layout fixture and the generated `task_threads` OOL reply literal are checked
+alongside both groups at O0 and O1 with:
 
 ```sh
 ninja -C "$BUILD" nextstep-test-original-libc-generated

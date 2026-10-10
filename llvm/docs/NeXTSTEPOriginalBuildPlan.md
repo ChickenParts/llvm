@@ -203,9 +203,15 @@ built in the build output tree from pinned archived inputs; receipts pin their
 source and SDK inputs, tool hashes and versions, generated commands, and 41
 generated or compatibility-header output hashes. A compile-only staged include
 overlay adapts declaration mismatches between this archived code and the
-current SDK without editing archived sources or SDK headers. The Ninja target
+current SDK without editing archived sources or SDK headers. Because the
+archived MIG generator runs on the native host, its guarded adapter pins Mach
+IPC wire sizes to the 32-bit NeXT m68k ABI: a 24-byte header, 4-byte short
+type, 12-byte long type, and 4-byte out-of-line pointer. A target-compiled
+layout fixture checks these structures and the 48-byte `task_threads` reply,
+while the generated-source checker validates MIG's literal against the pinned
+out-of-line `thread_array_t` definition. The Ninja target
 `nextstep-test-original-libc-generated` builds both components and checks the
-generated-source receipt at O0 and O1.
+generated-source receipt and target ABI layout at O0 and O1.
 
 The remaining source inputs for the combined archive are the 12 C and two
 assembly files in `threads`, plus `mach_traps.s`. The thread recipe runs the

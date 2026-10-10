@@ -255,6 +255,25 @@ def adapt_mig(directory)
     }
   C
   write(path, replace_pattern_once(text, pattern, replacement, 'MIG WritePackMsgType host body'))
+
+  # MIG runs as a native host program but emits messages for the archived
+  # 32-bit NeXT m68k ABI.  Make the target wire sizes explicit so LP64 host
+  # pointer width and host structure layout cannot affect generated messages.
+  path = File.join(directory, 'type.c')
+  text = File.binread(path)
+  write(path, replace_once(text, 'u_int bytes = sizeof(char *);',
+                           'u_int bytes = 4;',
+                           'MIG 32-bit NeXT out-of-line pointer wire size'))
+
+  path = File.join(directory, 'routine.c')
+  text = File.binread(path)
+  text = replace_once(text, 'u_int size = sizeof(msg_header_t);',
+                      'u_int size = 24;', 'MIG NeXT message-header wire size')
+  text = replace_once(text, 'size += sizeof(msg_type_long_t);',
+                      'size += 12;', 'MIG NeXT long message-type wire size')
+  text = replace_once(text, 'size += sizeof(msg_type_t);',
+                      'size += 4;', 'MIG NeXT short message-type wire size')
+  write(path, text)
 end
 
 def build_rpcgen(records, source_root, output, cc)
@@ -315,6 +334,13 @@ def build_mig(records, source_root, sysroot, output, cc)
                       .map { |record| record.reject { |key, _| key == '_path' } }
   { 'path' => binary, 'sha256' => Digest::SHA256.file(binary).hexdigest,
     'command' => command,
+    'target_wire_layout' => {
+      'architecture' => 'NeXT m68k 32-bit Mach IPC ABI',
+      'pointer_size_bytes' => 4,
+      'msg_header_size_bytes' => 24,
+      'msg_type_size_bytes' => 4,
+      'msg_type_long_size_bytes' => 12
+    },
     'source_hashes' => (MIG_C + MIG_H).to_h { |name| [name, Digest::SHA256.file(File.join(directory, name)).hexdigest] },
     'adapter_hashes' => adapter_hashes,
     'host_include_hashes' => include_hashes,
