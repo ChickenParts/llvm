@@ -138,6 +138,14 @@ private:
   void printAL32Mem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
     printAbsMem(MI, opNum, O);
   }
+  void printDivPairAbsWMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
+    printAbsMem(MI, opNum, O);
+    O << ":w";
+  }
+  void printDivPairAbsLMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
+    printAbsMem(MI, opNum, O);
+    O << ":l";
+  }
 
   void printPCD8Mem(const MCInst *MI, uint64_t Address, unsigned opNum,
                     raw_ostream &O) {
@@ -163,6 +171,22 @@ private:
   void printPCI32Mem(const MCInst *MI, uint64_t Address, unsigned opNum,
                      raw_ostream &O) {
     printPCIMem(MI, Address, opNum, O);
+  }
+  void printDivPairPCIndexWMem(const MCInst *MI, uint64_t Address,
+                               unsigned opNum, raw_ostream &O) {
+    O << '(';
+    printDisp(MI, opNum + M68k::PCRelDisp, O);
+    O << ",%pc,";
+    printOperand(MI, opNum + M68k::PCRelIndex, O);
+    O << ".W)";
+  }
+  void printDivPairPCIndexLMem(const MCInst *MI, uint64_t Address,
+                               unsigned opNum, raw_ostream &O) {
+    O << '(';
+    printDisp(MI, opNum + M68k::PCRelDisp, O);
+    O << ",%pc,";
+    printOperand(MI, opNum + M68k::PCRelIndex, O);
+    O << ".L)";
   }
 
   void printPCIBD16Mem(const MCInst *MI, uint64_t Address, unsigned opNum,

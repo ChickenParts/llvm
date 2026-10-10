@@ -923,6 +923,16 @@ multiclass MxDiMuOp_LongPairEA<string MN, bits<10> CMD, bit SIGNED,
       MxEncAddrMode_f<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
   def NAME#"i" : MxDiMuOp_LongPairEAInst<MN, Mxi32imm,
       MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, SIZE64, /*MAYLOAD*/false>;
+  def NAME#"B" : MxDiMuOp_LongPairEAInst<MN, MxDivPairAS32,
+      MxEncAddrMode_abs<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"b" : MxDiMuOp_LongPairEAInst<MN, MxDivPairAL32,
+      MxEncAddrMode_abs<"opd", true>, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"q" : MxDiMuOp_LongPairEAInst<MN, MxDivPairPCD32,
+      MxEncAddrMode_q<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"K" : MxDiMuOp_LongPairEAInst<MN, MxDivPairPCIndexW,
+      MxEncAddrMode_K<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
+  def NAME#"k" : MxDiMuOp_LongPairEAInst<MN, MxDivPairPCIndexL,
+      MxEncAddrMode_k<"opd">, CMD, SIGNED, SIZE64, /*MAYLOAD*/true>;
 }
 } // Defs = [CCR]
 

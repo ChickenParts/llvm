@@ -282,6 +282,30 @@ def MxDRegPairClass : MxOpClass<"DRegPair"> {
   let ParserMethod = "parseDRegPair";
   let RenderMethod = "addDRegPairOperands";
 }
+
+// Long division pair sources use explicit absolute widths and the legacy
+// short PC-relative forms. Their dedicated match classes avoid ambiguous
+// absolute short/long records and keep M68020+ PC parsing deterministic.
+let RenderMethod = "addAddrOperands" in {
+  def MxDivPairAbsWClass : MxOpClass<"DivPairAbsW"> {
+    let PredicateMethod = "isDivPairAbsW";
+  }
+  def MxDivPairAbsLClass : MxOpClass<"DivPairAbsL"> {
+    let PredicateMethod = "isDivPairAbsL";
+  }
+}
+def MxDivPairPCDClass : MxOpClass<"DivPairPCD"> {
+  let PredicateMethod = "isDivPairPCD";
+  let RenderMethod = "addPCDOperands";
+}
+def MxDivPairPCIndexWClass : MxOpClass<"DivPairPCIndexW"> {
+  let PredicateMethod = "isDivPairPCIndexW";
+  let RenderMethod = "addPCIOperands";
+}
+def MxDivPairPCIndexLClass : MxOpClass<"DivPairPCIndexL"> {
+  let PredicateMethod = "isDivPairPCIndexL";
+  let RenderMethod = "addPCIOperands";
+}
 class MxDRegPairOperand : Operand<i32> {
   let PrintMethod = "printDRegPair";
   let ParserMatchClass = MxDRegPairClass;
@@ -435,6 +459,11 @@ def MxAL8      : MxMemOp<(ops OtherVT), MxSize8,  "b", "printAL8Mem",  MxAddr8>;
 def MxAL16     : MxMemOp<(ops OtherVT), MxSize16, "b", "printAL16Mem", MxAddr16>;
 def MxAL32     : MxMemOp<(ops OtherVT), MxSize32, "b", "printAL32Mem", MxAddr32>;
 
+def MxDivPairAS32 : MxMemOp<(ops OtherVT), MxSize32, "B", "printDivPairAbsWMem",
+                           MxDivPairAbsWClass>;
+def MxDivPairAL32 : MxMemOp<(ops OtherVT), MxSize32, "b", "printDivPairAbsLMem",
+                           MxDivPairAbsLClass>;
+
 def MxPCD   : MxOpClass<"PCD">;
 def MxPCI   : MxOpClass<"PCI">;
 let RenderMethod = "addPCIBDOperands" in {
@@ -467,6 +496,15 @@ let MCOperandPredicate = [{ return STI.hasFeature(M68k::FeatureISA20); }] in {
                           "l", "printPCIBD32Mem", MxPCIBD32Class>;
   def MxPCIBD16 : MxMemOp<(ops i32imm:$disp, XR16:$index, scaleimm:$scale), ?,
                           "L", "printPCIBD16Mem", MxPCIBD16Class>;
+
+  def MxDivPairPCD32 : MxMemOp<(ops i16imm), MxSize32, "q",
+                               "printPCD32Mem", MxDivPairPCDClass>;
+  def MxDivPairPCIndexW : MxMemOp<
+      (ops i8imm:$disp, XR16:$index), MxSize32, "K",
+      "printDivPairPCIndexWMem", MxDivPairPCIndexWClass>;
+  def MxDivPairPCIndexL : MxMemOp<
+      (ops i8imm:$disp, XR32:$index), MxSize32, "k",
+      "printDivPairPCIndexLMem", MxDivPairPCIndexLClass>;
 } // let MCOperandPredicate
 } // OPERAND_PCREL
 

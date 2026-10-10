@@ -88,6 +88,8 @@ public:
 struct M68kMemOp {
   enum class Kind {
     Addr,
+    AddrShort,
+    AddrLong,
     RegMask,
     Reg,
     RegIndirect,
@@ -116,6 +118,7 @@ struct M68kMemOp {
   const MCExpr *InnerDisp;
   uint8_t Scale : 4;
   uint8_t IndexLong : 1;
+  uint8_t DispSize : 6;
   const MCExpr *Expr;
   uint16_t RegMask;
   uint8_t AtLeast68020 : 1;
@@ -227,6 +230,8 @@ public:
   bool isAddr16() const { return isAddrN<16>(); }
   bool isAddr32() const { return isAddrN<32>(); }
   void addAddrOperands(MCInst &Inst, unsigned N) const;
+  bool isDivPairAbsW() const;
+  bool isDivPairAbsL() const;
 
   // ARI
   bool isARI() const;
@@ -251,6 +256,7 @@ public:
   // PCD
   bool isPCD() const;
   void addPCDOperands(MCInst &Inst, unsigned N) const;
+  bool isDivPairPCD() const;
 
   // PCI
   bool isPCI() const;
@@ -261,6 +267,8 @@ public:
   bool isPCIBD() const;
   bool isPCIBD32() const;
   bool isPCIBD16() const;
+  bool isDivPairPCIndexW() const;
+  bool isDivPairPCIndexL() const;
   bool isJMPPCIFull32() const;
   bool isJMPPCIFull16() const;
   void addPCIBDOperands(MCInst &Inst, unsigned N) const;
@@ -324,6 +332,12 @@ void M68kMemOp::print(raw_ostream &OS) const {
   case Kind::Addr:
     OS << OuterDisp;
     break;
+  case Kind::AddrShort:
+    OS << OuterDisp << ":w";
+    break;
+  case Kind::AddrLong:
+    OS << OuterDisp << ":l";
+    break;
   case Kind::RegMask:
     OS << "RegMask(" << format("%04x", RegMask) << ")";
     break;
@@ -343,11 +357,16 @@ void M68kMemOp::print(raw_ostream &OS) const {
     OS << '%' << OuterReg << ":%" << InnerReg;
     break;
   case Kind::RegIndirectDisplacement:
-    OS << OuterDisp << "(%" << OuterReg << ")";
+    OS << OuterDisp;
+    if (DispSize)
+      OS << ':' << (DispSize == 8 ? 'b' : DispSize == 16 ? 'w' : 'l');
+    OS << "(%" << OuterReg << ")";
     break;
   case Kind::RegIndirectDisplacementIndex:
-    OS << OuterDisp << "(%" << OuterReg << ", " << InnerReg << ", " << InnerDisp
-       << ")";
+    OS << OuterDisp;
+    if (DispSize)
+      OS << ':' << (DispSize == 8 ? 'b' : DispSize == 16 ? 'w' : 'l');
+    OS << "(%" << OuterReg << ", " << InnerReg << ", " << InnerDisp << ")";
     break;
   }
 }
@@ -535,6 +554,24 @@ void M68kOperand::addAddrOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
 }
 
+bool M68kOperand::isDivPairAbsW() const {
+  if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::AddrShort)
+    return false;
+
+  int64_t Value;
+  return !MemOp.OuterDisp->evaluateAsAbsolute(Value) || isInt<16>(Value) ||
+         isUInt<16>(Value);
+}
+
+bool M68kOperand::isDivPairAbsL() const {
+  if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::AddrLong)
+    return false;
+
+  int64_t Value;
+  return !MemOp.OuterDisp->evaluateAsAbsolute(Value) || isInt<32>(Value) ||
+         isUInt<32>(Value);
+}
+
 // ARI
 bool M68kOperand::isARI() const {
   return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegIndirect &&
@@ -547,7 +584,8 @@ void M68kOperand::addARIOperands(MCInst &Inst, unsigned N) const {
 // ARID
 bool M68kOperand::isARID() const {
   return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacement &&
-         M68k::AR32RegClass.contains(MemOp.OuterReg);
+         M68k::AR32RegClass.contains(MemOp.OuterReg) &&
+         (MemOp.DispSize == 0 || MemOp.DispSize == 16);
 }
 void M68kOperand::addARIDOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
@@ -558,7 +596,8 @@ void M68kOperand::addARIDOperands(MCInst &Inst, unsigned N) const {
 bool M68kOperand::isARII() const {
   return isMemOp() &&
          MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex &&
-         M68k::AR32RegClass.contains(MemOp.OuterReg);
+         M68k::AR32RegClass.contains(MemOp.OuterReg) &&
+         (MemOp.DispSize == 0 || MemOp.DispSize == 8);
 }
 void M68kOperand::addARIIOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
@@ -589,17 +628,33 @@ void M68kOperand::addARIPIOperands(MCInst &Inst, unsigned N) const {
 // PCD
 bool M68kOperand::isPCD() const {
   return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacement &&
-         MemOp.OuterReg == M68k::PC && !MemOp.AtLeast68020;
+         MemOp.OuterReg == M68k::PC && !MemOp.AtLeast68020 &&
+         (MemOp.DispSize == 0 || MemOp.DispSize == 16);
 }
 void M68kOperand::addPCDOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
+}
+
+bool M68kOperand::isDivPairPCD() const {
+  if (!isMemOp() ||
+      MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacement ||
+      MemOp.OuterReg != M68k::PC)
+    return false;
+  if (MemOp.DispSize != 0 && MemOp.DispSize != 16)
+    return false;
+
+  int64_t Value;
+  return MemOp.OuterDisp->evaluateAsAbsolute(Value)
+             ? isInt<16>(Value)
+             : MemOp.DispSize == 16;
 }
 
 // PCI
 bool M68kOperand::isPCI() const {
   return isMemOp() &&
          MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex &&
-         MemOp.OuterReg == M68k::PC && MemOp.Scale == 1 && !MemOp.AtLeast68020;
+         MemOp.OuterReg == M68k::PC && MemOp.Scale == 1 && !MemOp.AtLeast68020 &&
+         (MemOp.DispSize == 0 || MemOp.DispSize == 8);
 }
 bool M68kOperand::isJMPPCIBrief() const {
   if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
@@ -624,7 +679,8 @@ bool M68kOperand::isPCIBD() const {
   return isMemOp() && MemOp.AtLeast68020 &&
          (MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex ||
           MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacement) &&
-         MemOp.OuterReg == M68k::PC;
+         MemOp.OuterReg == M68k::PC &&
+         (MemOp.DispSize == 0 || MemOp.DispSize == 32);
 }
 bool M68kOperand::isPCIBD32() const {
   return isPCIBD() &&
@@ -637,6 +693,25 @@ bool M68kOperand::isPCIBD32() const {
 bool M68kOperand::isPCIBD16() const {
   return isPCIBD() &&
          getM68kMCRegisterClass(M68k::XR16RegClassID).contains(MemOp.InnerReg);
+}
+static bool isDivPairPCIndex(const M68kMemOp &MemOp) {
+  if (MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
+      MemOp.OuterReg != M68k::PC || MemOp.Scale != 1 ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 8))
+    return false;
+
+  int64_t Value;
+  return MemOp.OuterDisp->evaluateAsAbsolute(Value)
+             ? isInt<8>(Value)
+             : MemOp.DispSize == 8;
+}
+bool M68kOperand::isDivPairPCIndexW() const {
+  return isMemOp() && isDivPairPCIndex(MemOp) && !MemOp.IndexLong &&
+         getM68kMCRegisterClass(M68k::XR16RegClassID).contains(MemOp.InnerReg);
+}
+bool M68kOperand::isDivPairPCIndexL() const {
+  return isMemOp() && isDivPairPCIndex(MemOp) && MemOp.IndexLong &&
+         getM68kMCRegisterClass(M68k::XR32RegClassID).contains(MemOp.InnerReg);
 }
 static bool needsFullJMPPCIndexEncoding(const M68kMemOp &MemOp) {
   if (MemOp.Scale != 1)
@@ -1137,6 +1212,30 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   MemOp.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
   MemOp.Scale = 1;
   MemOp.IndexLong = true;
+  MemOp.DispSize = 0;
+
+  // GAS-style width suffixes disambiguate absolute addresses and make short
+  // PC-relative relocations explicit.
+  auto ParseDispSize = [&]() -> ParseStatus {
+    if (getLexer().isNot(AsmToken::Colon))
+      return ParseStatus::Success;
+
+    Parser.Lex();
+    if (getLexer().isNot(AsmToken::Identifier))
+      return Error(getLexer().getLoc(), "expected b, w, or l after :");
+
+    StringRef Width = Parser.getTok().getString();
+    if (Width.equals_insensitive("b"))
+      MemOp.DispSize = 8;
+    else if (Width.equals_insensitive("w"))
+      MemOp.DispSize = 16;
+    else if (Width.equals_insensitive("l"))
+      MemOp.DispSize = 32;
+    else
+      return Error(getLexer().getLoc(), "expected b, w, or l after :");
+    Parser.Lex();
+    return ParseStatus::Success;
+  };
 
   // Check for a plain register or register mask.
   ParseStatus Result = parseRegOrMoveMask(Operands);
@@ -1145,18 +1244,27 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
 
   // Check for pre-decrement & outer displacement.
   bool HasDisplacement = false;
-  if (getLexer().is(AsmToken::Minus)) {
+  if (getLexer().is(AsmToken::Minus) &&
+      getLexer().peekTok().getKind() == AsmToken::LParen) {
     IsPD = true;
     Parser.Lex();
   } else if (isExpr()) {
     if (Parser.parseExpression(MemOp.OuterDisp))
       return ParseStatus::Failure;
+    Result = ParseDispSize();
+    if (!Result.isSuccess())
+      return Result;
     HasDisplacement = true;
   }
 
   if (getLexer().isNot(AsmToken::LParen)) {
     if (HasDisplacement) {
-      MemOp.Op = M68kMemOp::Kind::Addr;
+      if (MemOp.DispSize == 8)
+        return Error(Start, "absolute addresses require :w or :l");
+      MemOp.Op = MemOp.DispSize == 16 ? M68kMemOp::Kind::AddrShort
+                                     : MemOp.DispSize == 32
+                                           ? M68kMemOp::Kind::AddrLong
+                                           : M68kMemOp::Kind::Addr;
       Operands.push_back(
           M68kOperand::createMemOp(MemOp, Start, getLexer().getLoc()));
       return ParseStatus::Success;
@@ -1172,11 +1280,19 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   if (!HasDisplacement && isExpr()) {
     if (Parser.parseExpression(MemOp.OuterDisp))
       return ParseStatus::Failure;
+    Result = ParseDispSize();
+    if (!Result.isSuccess())
+      return Result;
     HasDisplacement = true;
 
     // If we're not followed by a comma, we're a constant dereference.
     if (getLexer().isNot(AsmToken::Comma)) {
-      MemOp.Op = M68kMemOp::Kind::Addr;
+      if (MemOp.DispSize == 8)
+        return Error(Start, "absolute addresses require :w or :l");
+      MemOp.Op = MemOp.DispSize == 16 ? M68kMemOp::Kind::AddrShort
+                                     : MemOp.DispSize == 32
+                                           ? M68kMemOp::Kind::AddrLong
+                                           : M68kMemOp::Kind::Addr;
       Operands.push_back(
           M68kOperand::createMemOp(MemOp, Start, getLexer().getLoc()));
       return ParseStatus::Success;
@@ -1205,13 +1321,13 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
       return Error(getLexer().getLoc(), "expected register");
     HasIndex = true;
 
-    if (MemOp.OuterReg != M68k::PC &&
-        getM68kMCRegisterClass(M68k::XR16RegClassID)
+    if (getM68kMCRegisterClass(M68k::XR16RegClassID)
             .contains(MemOp.InnerReg)) {
       MemOp.IndexLong = false;
-      MemOp.InnerReg = MRI->getMatchingSuperReg(
-          MemOp.InnerReg, M68k::MxSubRegIndex16Lo,
-          &getM68kMCRegisterClass(M68k::XR32RegClassID));
+      if (MemOp.OuterReg != M68k::PC)
+        MemOp.InnerReg = MRI->getMatchingSuperReg(
+            MemOp.InnerReg, M68k::MxSubRegIndex16Lo,
+            &getM68kMCRegisterClass(M68k::XR32RegClassID));
     }
 
     // Parse the scale

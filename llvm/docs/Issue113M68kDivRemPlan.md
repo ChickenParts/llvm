@@ -37,6 +37,16 @@ M68k pair operand classes. The table's explicit addressing-mode entries are
 used here rather than its surrounding "data alterable" wording, which does not
 describe the listed PC-relative modes clearly.
 
+Issue #115 extends this MC subset with explicit absolute widths using GAS-style
+`:w` and `:l` suffixes, plus the legacy PC-relative displacement and brief-index
+forms. Numeric absolute addresses are range-checked before their 16- or 32-bit
+extensions are emitted; unresolved symbols receive `R_68K_16` or `R_68K_32`
+relocations. PC-relative displacement symbols use `:w` and PC-index symbols use
+`:b` to select the 16- and 8-bit relocations, while numeric values are checked
+against those signed ranges. Address-register direct remains illegal. Full
+68020 memory-indirect and scaled PC-index extensions remain outside this pair
+operand expansion.
+
 References:
 
 - [Motorola M68000 Family Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf), §§4-92–4-95 (long-form addressing table §4-94).

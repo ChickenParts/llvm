@@ -76,10 +76,10 @@ class MxEncMemOp {
 
 class MxEncBriefExt<string reg_opnd, string disp_opnd,
                     bit size_w_l = false, int scale = 1,
-                    string disp_encoder = ""> {
+                    string disp_encoder, string disp_decoder> {
   dag Value = (descend
     // D/A + REGISTER
-    (operand "$"#reg_opnd, 4),
+    (operand "$"#reg_opnd, 4, (decoder "DecodeIndexRegister")),
     // W/L
     size_w_l,
     // SCALE
@@ -91,7 +91,8 @@ class MxEncBriefExt<string reg_opnd, string disp_opnd,
     ),
     0b0,
     // Displacement
-    (operand "$"#disp_opnd, 8, (encoder disp_encoder))
+    (operand "$"#disp_opnd, 8, (encoder disp_encoder),
+                               (decoder disp_decoder))
   );
 }
 
@@ -163,7 +164,18 @@ class MxEncAddrMode_k<string opnd_name> : MxEncMemOp {
 
   let Supplement = MxEncBriefExt<opnd_name#".index", opnd_name#".disp",
                                  /*W/L*/true, /*SCALE*/1,
-                                 "encodePCRelImm<8>">.Value;
+                                 "encodePCRelImm<8>",
+                                 "DecodePCRelDisp8">.Value;
+}
+
+class MxEncAddrMode_K<string opnd_name> : MxEncMemOp {
+  let EA = (descend /*MODE*/0b111,
+                    /*REGISTER*/0b011);
+
+  let Supplement = MxEncBriefExt<opnd_name#".index", opnd_name#".disp",
+                                 /*W/L*/false, /*SCALE*/1,
+                                 "encodePCRelImm<8>",
+                                 "DecodePCRelDisp8">.Value;
 }
 
 class MxEncAddrMode_q<string opnd_name> : MxEncMemOp {
@@ -172,7 +184,8 @@ class MxEncAddrMode_q<string opnd_name> : MxEncMemOp {
 
   // 16-bit Displacement
   let Supplement = (operand "$"#opnd_name, 16,
-                            (encoder "encodePCRelImm<16>"));
+                            (encoder "encodePCRelImm<16>"),
+                            (decoder "DecodePCRelDisp16"));
 }
 
 class MxEncAddrMode_p<string opnd_name> : MxEncMemOp {
@@ -233,7 +246,8 @@ class MxEncAddrMode_abs<string opnd_name, bit size_w_l = false> : MxEncMemOp {
     (operand "$"#opnd_name, 32, (encoder "encodeRelocImm<32>"),
                                 (decoder "DecodeImm32")),
     // abs.W
-    (operand "$"#opnd_name, 16, (encoder "encodeRelocImm<16>"))
+    (operand "$"#opnd_name, 16, (encoder "encodeRelocImm<16>"),
+                                (decoder "DecodeAbsAddr16"))
   );
 }
 

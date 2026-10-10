@@ -188,6 +188,24 @@ static DecodeStatus DecodeInverseFPMoveMask(MCInst &Inst, uint64_t Mask,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodeAbsAddr16(MCInst &Inst, uint64_t Imm,
+                                    uint64_t Address, const void *Decoder) {
+  Inst.addOperand(MCOperand::createImm(static_cast<uint16_t>(Imm)));
+  return DecodeStatus::Success;
+}
+
+static DecodeStatus DecodePCRelDisp8(MCInst &Inst, uint64_t Imm,
+                                     uint64_t Address, const void *Decoder) {
+  Inst.addOperand(MCOperand::createImm(static_cast<int8_t>(Imm)));
+  return DecodeStatus::Success;
+}
+
+static DecodeStatus DecodePCRelDisp16(MCInst &Inst, uint64_t Imm,
+                                      uint64_t Address, const void *Decoder) {
+  Inst.addOperand(MCOperand::createImm(static_cast<int16_t>(Imm)));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeScale(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   assert(isUInt<2>(Imm));
