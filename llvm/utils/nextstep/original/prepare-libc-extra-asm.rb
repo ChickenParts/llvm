@@ -239,6 +239,29 @@ def global_definitions(contents)
   contents.scan(/^\.globl\s+([A-Za-z_.$][A-Za-z0-9_.$]*)$/).flatten.sort
 end
 
+def parse_make_dependencies(contents)
+  contents = contents.gsub(/\\\r?\n/, ' ')
+  _target, dependencies = contents.split(':', 2)
+  check(dependencies, 'malformed compiler dependency file')
+  dependencies.scan(/(?:\\.|[^\s])+/).map do |token|
+    token.gsub(/\\(.)/) { Regexp.last_match(1) }
+  end
+end
+
+def make_escape(path)
+  path.gsub('$', '$$').gsub(/[\\ #:]/) { |character| "\\#{character}" }
+end
+
+def tool_record(path, version_command, work_dir)
+  real_path = File.realpath(path)
+  {
+    'path' => real_path,
+    'sha256' => Digest::SHA256.file(real_path).hexdigest,
+    'version' => run_command([real_path, *version_command], chdir: work_dir,
+                             label: "identify #{File.basename(real_path)}").strip
+  }
+end
+
 def self_test!
   cases = {
     'movl sp@(0x4),d0' => 'move.l 4(%sp), %d0',
@@ -256,6 +279,11 @@ def self_test!
   end
   check(global_definitions(".globl __setjmp\n__setjmp:\n") == ['__setjmp'],
         'assembly adapter global-definition self-test failed')
+  parsed_dependencies = parse_make_dependencies('unit.o: input.s include\\ file.h')
+  check(parsed_dependencies == ['input.s', 'include file.h'],
+        "dependency-file parser self-test failed: #{parsed_dependencies.inspect}")
+  check(make_escape('path with space/$hash#') == 'path\\ with\\ space/$$hash\\#',
+        'dependency-file escaping self-test failed')
   begin
     translate_statement('.comm unbounded,256*256*256*256')
   rescue RuntimeError
@@ -307,14 +335,39 @@ def stage(options)
     check(actual_sha == expected_sha, "archived assembly source changed: #{relative}: #{actual_sha}")
   end
 
-  tools = %i[clang llvm_mc llvm_objdump llvm_nm llvm_ar]
-  tools.each { |name| options[name] = File.realpath(options.fetch(name)) }
+  tools = {
+    'clang' => tool_record(options.fetch(:clang), ['--version'], output_dir),
+    'llvm-mc' => tool_record(options.fetch(:llvm_mc), ['--version'], output_dir),
+    'llvm-objdump' => tool_record(options.fetch(:llvm_objdump), ['--version'], output_dir),
+    'llvm-nm' => tool_record(options.fetch(:llvm_nm), ['--version'], output_dir),
+    'llvm-ar' => tool_record(options.fetch(:llvm_ar), ['--version'], output_dir)
+  }
+  options[:clang] = tools.fetch('clang').fetch('path')
+  options[:llvm_mc] = tools.fetch('llvm-mc').fetch('path')
+  options[:llvm_objdump] = tools.fetch('llvm-objdump').fetch('path')
+  options[:llvm_nm] = tools.fetch('llvm-nm').fetch('path')
+  options[:llvm_ar] = tools.fetch('llvm-ar').fetch('path')
   compatibility_include = File.join(output_dir, 'compat', 'include', 'next')
   FileUtils.mkdir_p(compatibility_include)
   syscall_shim = File.join(compatibility_include, 'syscall_sw.h')
   File.write(syscall_shim, "#include <mach/m68k/syscall_sw.h>\n")
 
   output_records = {}
+  all_dependency_paths = []
+  preprocessor_flags = ['--target=m68k-next-nextstep', "--sysroot=#{sysroot}",
+                        '-mcpu=M68040', '-MD', '-E', '-Wno-extra-tokens',
+                        '-O', '-g', '-D__GNU__', '-DASSEMBLER']
+  assembler_flags = %w[--triple=m68k-next-nextstep --mcpu=M68040 --filetype=obj]
+  include_dirs = [
+    File.join(output_dir, 'compat', 'include'),
+    File.join(libc_root, 'libc', 'next', 'sys'),
+    File.join(libc_root, 'libc'),
+    File.join(libc_root, 'usr.include'),
+    File.join(sysroot, 'usr', 'include'),
+    File.join(sysroot, 'usr', 'include', 'ansi'),
+    File.join(sysroot, 'usr', 'include', 'bsd'),
+    File.join(sysroot, 'usr', 'include', 'defaults')
+  ]
   # The root libc Makefile combines STD into libc.a; PROF remains a separate
   # profiling runtime gate and has a distinct historical cframe macro path.
   %w[STD].each do |profile|
@@ -333,23 +386,16 @@ def stage(options)
         depfile = File.join(group_dir, "#{stem}.d")
         translated = File.join(group_dir, "#{stem}.translated.s")
         object = File.join(group_dir, "#{stem}.o")
-        flags = %w[-O -g]
-        include_dirs = [
-          File.join(output_dir, 'compat', 'include'),
-          File.join(libc_root, 'libc', 'next', 'sys'),
-          File.join(libc_root, 'libc'),
-          File.join(libc_root, 'usr.include'),
-          File.join(sysroot, 'usr', 'include'),
-          File.join(sysroot, 'usr', 'include', 'ansi'),
-          File.join(sysroot, 'usr', 'include', 'bsd'),
-          File.join(sysroot, 'usr', 'include', 'defaults')
-        ]
-        command = [options[:clang], '--target=m68k-next-nextstep', "--sysroot=#{sysroot}",
-                   '-mcpu=M68040', '-MD', '-E', '-Wno-extra-tokens', *flags,
-                   '-D__GNU__', '-DASSEMBLER']
+        command = [options[:clang], *preprocessor_flags]
         include_dirs.each { |directory| command << "-I#{directory}" }
         command.concat(['-MF', depfile, '-o', preprocessed, source])
         run_command(command, chdir: group_dir, label: "preprocess #{profile} #{relative}")
+        dependencies = parse_make_dependencies(File.read(depfile)).uniq.sort
+        dependency_records = dependencies.map do |dependency|
+          check(File.file?(dependency), "missing preprocessor input: #{dependency}")
+          all_dependency_paths << dependency
+          { 'path' => dependency, 'sha256' => Digest::SHA256.file(dependency).hexdigest }
+        end
         translated_contents = translate_preprocessed(File.read(preprocessed))
         File.write(translated, translated_contents)
         run_command([options[:llvm_mc], '--triple=m68k-next-nextstep', '--mcpu=M68040',
@@ -368,6 +414,7 @@ def stage(options)
               "#{profile} #{relative} global definitions differ: #{globals.inspect} vs #{defined.inspect}")
         object_records[name] = {
           'source_sha256' => expected_inputs.fetch(relative),
+          'preprocessor_inputs' => dependency_records,
           'translated_sha256' => Digest::SHA256.file(translated).hexdigest,
           'object_sha256' => Digest::SHA256.file(object).hexdigest,
           'symbols' => defined, 'disassembly_sha256' => Digest::SHA256.hexdigest(disassembly)
@@ -391,11 +438,33 @@ def stage(options)
   receipt = {
     'architecture' => 'm68k-next-nextstep / M68040',
     'source_root' => source_root, 'sysroot' => sysroot,
+    'tools' => tools,
+    'recipe' => {
+      'preprocessor_flags' => preprocessor_flags,
+      'include_directories' => include_dirs,
+      'assembler_flags' => assembler_flags,
+      'inspection_flags' => {
+        'llvm-objdump' => %w[--macho --disassemble],
+        'llvm-nm' => %w[--extern-only --format=posix],
+        'llvm-ar-create' => %w[crsD], 'llvm-ar-list' => %w[t]
+      }
+    },
     'source_count' => expected_inputs.length, 'groups' => groups,
     'manifest_sha256' => Digest::SHA256.file(options.fetch(:manifest)).hexdigest,
     'makefiles' => PINNED_MAKEFILES, 'archives' => output_records
   }
   File.write(File.join(output_dir, 'receipt.json'), JSON.pretty_generate(receipt) + "\n")
+  # The helper creates this compatibility shim itself. Keep it in each source
+  # receipt, but omit it from Ninja's dependency edge to avoid an edge depending
+  # on one of its own byproducts.
+  ninja_dependencies = all_dependency_paths.uniq.reject do |dependency|
+    dependency.start_with?(output_dir + File::SEPARATOR)
+  end.sort
+  depfile = File.join(output_dir, 'dependencies.d')
+  depfile_contents = "#{make_escape(File.join(output_dir, 'receipt.json'))}: "
+  depfile_contents << ninja_dependencies.map { |dependency| make_escape(dependency) }.join(' ')
+  depfile_contents << "\n"
+  File.write(depfile, depfile_contents)
   puts "Built original libc STD assembly: #{expected_inputs.length} source units in #{groups.length} groups"
 end
 

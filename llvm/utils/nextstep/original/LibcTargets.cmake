@@ -842,6 +842,7 @@ add_custom_command(OUTPUT "${NEXT_LIBC_EXTRA_ASM_RECEIPT}"
     "${NEXT_CLANG}" "${NEXT_TOOLCHAIN}/bin/llvm-mc"
     "${NEXT_TOOLCHAIN}/bin/llvm-objdump" "${NEXT_TOOLCHAIN}/bin/llvm-nm"
     "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+  DEPFILE "${NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR}/dependencies.d"
   BYPRODUCTS ${NEXT_LIBC_EXTRA_ASM_BYPRODUCTS}
   COMMENT "Building original libc/next assembly missing from the syscall subset"
   VERBATIM)
