@@ -103,6 +103,16 @@ module NextFirmware
     sources
   end
 
+  def rom_capacity(release)
+    settings = release.fetch(:options).select { |option| option.split('=', 2).first == 'MEGABIT' }
+    raise ArgumentError, 'conflicting MEGABIT release settings' if settings.length > 1
+    setting = settings.first
+    enabled = setting && (setting == 'MEGABIT' || !Integer(setting.split('=', 2).last, 0).zero?)
+    enabled ? 131_072 : 65_536
+  rescue TypeError
+    raise ArgumentError, 'invalid MEGABIT release setting'
+  end
+
   def release_defines(release)
     defines = ["-D#{release.fetch(:ident)}", "-D#{release.fetch(:cpu)}"]
     release.fetch(:options).each do |option|
@@ -482,7 +492,8 @@ module NextFirmware
         'generated_version_sources' => generated_versions,
         'rom_mon' => File.file?(File.join(build_dir, 'rom/RELEASE040/bin/mon')),
         'rom_historical_allocation_gate' => rom_size_gate(
-          File.join(build_dir, 'rom/RELEASE040/bin/mon'), 65_536),
+          File.join(build_dir, 'rom/RELEASE040/bin/mon'),
+          rom_capacity(options: contents.fetch('release040').fetch('release').fetch('options'))),
         'prom_payload_check' => 'not implemented; no PROM packaging was produced'
       }
     }
@@ -584,6 +595,7 @@ module NextFirmware
       raise ArgumentError, "RELEASE040 manifest references missing source(s): #{missing.join(', ')}" unless missing.empty?
       output = {
         'release' => release,
+        'rom_capacity_bytes' => rom_capacity(release),
         'defines' => release_defines(release),
         'sources' => sources,
         'manifest_sha256' => [options[:release], options[:files], options[:files_next]].to_h do |path|

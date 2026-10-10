@@ -57,8 +57,11 @@ and `conf/files.next`. It selects `standard` rows and optional rows enabled by
 the release, preserves source order, and deduplicates repeated files such as
 `dev/dma.c`. The target build applies its option defines and links the monitor
 at the recorded `0x01000000` text address with 16-byte segment alignment. The
-original ROM README defines the 65,536-byte limit as text + data + BSS to fit a
-27C512; the separate PROM image remains 128 KB. The maintained guard measures
+1988 ROM README describes a 65,536-byte 27C512 configuration. RELEASE040
+enables `MEGABIT`: its original startup code selects a 1 Mbit EPROM and
+128 KB CRC coverage. The maintained allocation gate and PROM packaging derive
+capacity from the selected release: 128 KB with active `MEGABIT`, otherwise
+64 KB (including explicit `MEGABIT=0`). The maintained guard measures
 the virtual sizes of PROM-loadable Mach-O segments (`__TEXT`, `__DATA`, and any
 other loadable segments), so `__DATA` includes zero-fill BSS. It excludes the
 Mach-O header, load commands, and the known nonloaded `__LINKEDIT` symbol/debug
@@ -166,9 +169,12 @@ prologue. The complete O1 ROM link produces a 144,176-byte raw Mach-O file,
 including 14,772 bytes of `__LINKEDIT` metadata. Its PROM-loadable footprint is
 128,688 bytes: `__TEXT` is 99,744 bytes and `__DATA` is 28,944 bytes, including
 31 bytes of BSS and one alignment byte beyond its 28,912 file-backed bytes.
-The historical 65,536-byte allocation guard rejects it, so PROM packaging is
-not run and O1 ROM execution remains unaccepted. The separate 128 KB physical
-PROM image limit remains unchanged. The separate O1 standalone boot failure
+At that checkpoint the historical 65,536-byte allocation guard rejected it.
+That guard was subsequently corrected for RELEASE040's active `MEGABIT`
+configuration (#116); see `llvm/docs/NeXTSTEPROMCapacityAcceptance.md` for the
+new package evidence. O1 ROM execution remains unaccepted: the first actual
+source-ROM startup exposed large address-register displacement truncation
+(#117). The separate O1 standalone boot failure
 was fixed by compiler commit `9a56f351eb9d` (#112): MOVEA.W incorrectly
 sign-extended a large structure offset and corrupted the Ethernet buffer pointer.
 A fresh normal-Clang-driver O1 build passes 91 helper tests (476 assertions) and
@@ -177,11 +183,11 @@ hands off to the unchanged Mach2.2 mk108.28 kernel. Frozen evidence is in
 This accepts standalone kernel handoff; it does not accept ROM execution,
 full-file EOF transfer, or userspace boot.
 
-`ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB),
+`ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB for RELEASE040),
 `mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original
 `srec` and `srec2crc` algorithms, M68040 MH_PRELOAD segments, reset/CRC symbols,
-and the historical 65,536-byte loadable allocation limit. It separately checks
-that initialized text/data fit the 128 KB physical PROM, then flattens those
+and the release-derived loadable allocation limit. It separately checks
+that initialized text/data fit the selected 64 KB or 128 KB physical PROM, then flattens those
 bytes, zero-pads the PROM image, and updates the two original CRC fields only in
 its output. Its receipt records raw Mach-O, loadable allocation, link-edit, and
 output sizes/hashes, and leaves guest execution unaccepted. Format tests verify
