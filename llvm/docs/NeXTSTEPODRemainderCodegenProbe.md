@@ -109,3 +109,11 @@ All scratch sources, objects, and disassembly are under
 `/mnt/build/llvm/next82-od-modulo-probe-20261007`. The frozen monitor, O1
 profile, shared build configuration, and archived NeXT inputs were left
 unchanged; no new LLVM build, package, or guest run was done.
+
+## Implemented acceptance
+
+Issue #113 now uses the native 32-bit-dividend `DIVSL.L` form, which does not
+require constructing a 64-bit dividend. The exploratory assembly above was
+a syntax/size probe, not an accepted execution implementation. See
+[NeXTSTEPM68kDivRemAcceptance.md](NeXTSTEPM68kDivRemAcceptance.md) for the
+independently validated implementation, guest results and measured ROM change.
