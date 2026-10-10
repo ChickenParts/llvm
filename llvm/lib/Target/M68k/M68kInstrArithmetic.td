@@ -884,10 +884,10 @@ class MxDiMuOp_LongPair32<string MN, SDNode NODE, bits<10> CMD,
 }
 } // let Constraints
 
-// These MC-visible pair forms cover the data-alterable sources represented by
-// the M68k operand classes below. The size bit selects a 32-bit dividend in Dq
-// or a 64-bit dividend in Dr:Dq. The M68060 implements the former natively;
-// its software package handles the latter.
+// These MC-visible pair forms cover the source forms explicitly modeled below.
+// The size bit selects a 32-bit dividend in Dq or a 64-bit dividend in Dr:Dq.
+// The M68060 implements the former natively; its software package handles the
+// latter.
 class MxDiMuOp_LongPairEAInst<string MN, MxOperand OPD, MxEncMemOp EA,
                               bits<10> CMD, bit SIGNED, bit SIZE64,
                               bit MAYLOAD>
