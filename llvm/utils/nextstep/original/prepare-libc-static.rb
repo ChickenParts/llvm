@@ -7,6 +7,7 @@ require 'json'
 require 'optparse'
 
 PINNED_SOURCES = {
+  'ANSI_TEST.c' => '48ad9d55c9a99ef31f3249f39e21809a49e4bc34b0a3ee63a3fbaf5f78c21995',
   'compat-sys5/strtok.c' => '8b64850fe79b081f156610873b8b8c8da09e15c02dca99bad40d86e4d1b4fbb6',
   'net/getnetent.c' => '8dfed7439a54fc57f966337cf16aec148f3379f476572db70ec3186d5ea4d3ac',
   'net/ruserpass.c' => 'ab6d5abc6af9ff409ccd763f18638a95cb84b0944fdcbe07fa25e6f0c6ff1d8a',
@@ -16,15 +17,25 @@ PINNED_SOURCES = {
   'yp/yp_bind.c' => 'e2265bdf3b3d2b902f1481aad2298e47ff3a8914f0d8f4699ba82ddfca650a99',
   'yp/yp_master.c' => '120af396c30f913bbf7edc2198904192e62de517793b0c31a573a017f802be87',
   'gnu/fixdfsi.c' => 'a57ed58e5abf91ca1b2999f55dc1f488fdf19d64c2a95c42c0563398b87cf495',
-  'gnu/fixunsdfsi.c' => 'f36e2f44ff1c57eeda153f016390e23bba8612086136c89f8460be56065f3901'
+  'gnu/fixunsdfsi.c' => 'f36e2f44ff1c57eeda153f016390e23bba8612086136c89f8460be56065f3901',
+  'next/gen/gmon.c' => 'e96b44b148a747e0fd5930dcab2ca95d22f973d24742bc85d995303c1799e487'
 }.freeze
 
 SDK_HEADER_ALIASES = {
   'sys/time_stamp.h' => 'mach/time_stamp.h',
   'machine/vm_types.h' => 'mach/machine/vm_types.h',
   'machine/boolean.h' => 'mach/machine/boolean.h',
-  'machine/kern_return.h' => 'mach/machine/kern_return.h'
+  'machine/kern_return.h' => 'mach/machine/kern_return.h',
+  'sys/machine.h' => 'mach/machine.h',
+  'vm/vm_prot.h' => 'mach/vm_prot.h',
+  'machine/thread_status.h' => 'mach/machine/thread_status.h',
+  'nextdev/disk.h' => 'bsd/dev/disk.h',
+  'kern/mach_types.h' => 'mach/mach_types.h',
+  'kern/mach_interface.h' => 'mach/mach_interface.h'
 }.freeze
+
+PINNED_NEXT_GEN_LIBC_HEADER_SHA256 =
+  'b51be37c0a80d0a6ca042e3d7dc46c4bd9388fef9f20bb6e13e50a8765db82cf'
 
 def replace_once(text, old, new, label)
   count = text.scan(old).length
@@ -35,6 +46,8 @@ end
 
 def transform(relative, text)
   case relative
+  when 'ANSI_TEST.c'
+    replace_once(text, 'extern volatile int errno;', 'extern int errno;', relative)
   when 'compat-sys5/strtok.c'
     replace_once(text, 'char *strtok(register char *s, register char *delim)',
                  'char *strtok(register char *s, register const char *delim)',
@@ -91,6 +104,17 @@ def transform(relative, text)
                           relative)
     end
     text
+  when 'next/gen/gmon.c'
+    text = replace_once(text,
+                        'extern const struct section *getsectbyname (char *segname, char *sectname);',
+                        'extern const struct section *getsectbyname (const char *segname, const char *sectname);',
+                        relative)
+    text = replace_once(text, "asm(\"\tmovl a6@,%0\" : \"=a\" (selfpc));",
+                        "asm(\"\tmove.l (%%a6),%0\" : \"=a\" (selfpc));", relative)
+    text = replace_once(text, "asm(\"\tmovl %1@(4),%0\" : \"=a\" (frompcindex) : \"a\" (selfpc));",
+                        "asm(\"\tmove.l 4(%1),%0\" : \"=a\" (frompcindex) : \"a\" (selfpc));", relative)
+    replace_once(text, "asm(\"\tmovl a6@(4),%0\" : \"=a\" (selfpc));",
+                 "asm(\"\tmove.l 4(%%a6),%0\" : \"=a\" (selfpc));", relative)
   else
     raise "no guarded libc static adapter for #{relative}"
   end
@@ -98,6 +122,10 @@ end
 
 def self_test!
   cases = {
+    'ANSI_TEST.c' => [
+      'extern volatile int errno;',
+      'extern int errno;'
+    ],
     'compat-sys5/strtok.c' => [
       'char *strtok(register char *s, register char *delim)',
       'char *strtok(register char *s, register const char *delim)'
@@ -106,6 +134,20 @@ def self_test!
     'rpc/get_myaddress.c' => ["extern void exit(int);\n", ''],
     'yp/yp_master.c' => ["int v1domaster();\nint v2domaster();\n",
                          "static int v1domaster();\nstatic int v2domaster();\n"],
+    'next/gen/gmon.c' => [
+      [
+        'extern const struct section *getsectbyname (char *segname, char *sectname);',
+        "asm(\"\tmovl a6@,%0\" : \"=a\" (selfpc));",
+        "asm(\"\tmovl %1@(4),%0\" : \"=a\" (frompcindex) : \"a\" (selfpc));",
+        "asm(\"\tmovl a6@(4),%0\" : \"=a\" (selfpc));"
+      ].join("\n"),
+      [
+        'extern const struct section *getsectbyname (const char *segname, const char *sectname);',
+        "asm(\"\tmove.l (%%a6),%0\" : \"=a\" (selfpc));",
+        "asm(\"\tmove.l 4(%1),%0\" : \"=a\" (frompcindex) : \"a\" (selfpc));",
+        "asm(\"\tmove.l 4(%%a6),%0\" : \"=a\" (selfpc));"
+      ].join("\n")
+    ],
     'gnu/fixdfsi.c' => [
       "fmove%.l fpcr,%0\nfmove%.l %0,fpcr\nfmove%.l %0,fpcr\n" \
       'asm volatile  ("fmove%.l %1,%0" : "=d" (x) : "f" (a));',
@@ -125,6 +167,11 @@ def self_test!
     actual = transform(name, before)
     raise "#{name}: adapter self-test mismatch" unless actual == after
   end
+  header = replace_once("extern volatile void abort(void);",
+                        'extern volatile void abort(void);',
+                        'extern void abort(void);', 'usr.include/libc.h')
+  raise 'usr.include/libc.h adapter self-test mismatch' unless
+    header == 'extern void abort(void);'
   begin
     transform('net/getnetent.c', "char *any();\nchar *any();\n")
   rescue RuntimeError
@@ -133,7 +180,7 @@ def self_test!
   raise 'adapter accepted ambiguous duplicate input'
 end
 
-def stage(libc_root, output_dir)
+def stage(libc_root, public_include_dir, output_dir)
   libc_root = File.realpath(libc_root)
   FileUtils.mkdir_p(output_dir)
   records = {}
@@ -160,17 +207,37 @@ def stage(libc_root, output_dir)
     [relative, { 'content_sha256' => Digest::SHA256.hexdigest(content),
                  'maps_to' => sdk_include }]
   end
+  libc_header = File.join(public_include_dir, 'libc.h')
+  raise "missing archived public header #{libc_header}" unless File.file?(libc_header)
+  header_input = File.binread(libc_header)
+  header_sha = Digest::SHA256.hexdigest(header_input)
+  unless header_sha == PINNED_NEXT_GEN_LIBC_HEADER_SHA256
+    raise "archived public header changed: usr.include/libc.h: #{header_sha}"
+  end
+  header_output = replace_once(header_input, 'extern volatile void abort(void);',
+                               'extern void abort(void);', 'usr.include/libc.h')
+  staged_header = File.join(output_dir, 'next-gen-headers', 'libc.h')
+  FileUtils.mkdir_p(File.dirname(staged_header))
+  File.binwrite(staged_header, header_output)
   File.binwrite(File.join(output_dir, 'inputs.json'),
                 JSON.pretty_generate({ 'sources' => records,
-                                       'shims' => shims }) + "\n")
+                                       'shims' => shims,
+                                       'headers' => {
+                                         'usr.include/libc.h' => {
+                                           'input_sha256' => header_sha,
+                                           'output_sha256' => Digest::SHA256.hexdigest(header_output),
+                                           'output_path' => 'next-gen-headers/libc.h'
+                                         }
+                                       } }) + "\n")
   File.binwrite(File.join(output_dir, '.prepare-libc-static-fingerprint'),
-                Digest::SHA256.hexdigest(records.to_json + shims.to_json) + "\n")
+                Digest::SHA256.hexdigest(records.to_json + shims.to_json + header_output) + "\n")
   puts "Staged guarded libc-34.1 C compatibility inputs in #{output_dir} (#{records.length} source units)"
 end
 
 options = {}
 OptionParser.new do |parser|
   parser.on('--libc-root PATH') { |value| options[:libc_root] = value }
+  parser.on('--public-include-dir PATH') { |value| options[:public_include_dir] = value }
   parser.on('--output-dir PATH') { |value| options[:output_dir] = value }
   parser.on('--self-test') { options[:self_test] = true }
 end.parse!
@@ -179,7 +246,7 @@ if options[:self_test]
   self_test!
   puts 'libc static source adapter self-test passed'
 else
-  abort 'usage: prepare-libc-static.rb --libc-root PATH --output-dir PATH' unless
-    options[:libc_root] && options[:output_dir]
-  stage(options[:libc_root], options[:output_dir])
+  abort 'usage: prepare-libc-static.rb --libc-root PATH --public-include-dir PATH --output-dir PATH' unless
+    options[:libc_root] && options[:public_include_dir] && options[:output_dir]
+  stage(options[:libc_root], options[:public_include_dir], options[:output_dir])
 end
