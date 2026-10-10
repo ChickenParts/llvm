@@ -36,9 +36,9 @@ The O1 monitor raw link is byte-identical to the frozen #113 candidate:
 
 Raw SHA-256: `2cc44ab4c256911e3f5d442a266e9ae330967c27d461aa116b5d9dcadbc86f3b`.
 PROM SHA-256: `79c33c24bea258324757391a6e5c205f7f7e58253a332112cb5d4cb2a298470d`.
-The package receipt is `build/rom/RELEASE040/package/package-receipt.json` in the
-feature evidence directory; independent checks are in
-`package-independent-check.json`.
+The historical independent checks are in `package-independent-check.json`.
+The mutable build directory has since been rebuilt; use the frozen #113 raw
+candidate and dated reports when inspecting this earlier compiler revision.
 
 Packaging does not accept boot. The first next-cube/M68040 startup aborted
 at PC 0x01000098: LLVM encoded `or.l #128,(0x0200d000,%a5)` with a truncated
@@ -46,10 +46,43 @@ at PC 0x01000098: LLVM encoded `or.l #128,(0x0200d000,%a5)` with a truncated
 displacement. This is tracked by #117. The pinned original ROM and base disk
 were unchanged; guest evidence is in
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next82-source-rom-20261010`.
-#116 remains open until its guest-startup criterion is demonstrated.
+Subsequent guest-startup evidence is recorded below; full self-test and kernel
+boot remain separate acceptance gates under #82.
 
 Separate size experiments linked Os/Oz at 103968/100288 bytes of allocation,
 using an additional original compat-sys5 memset C object. Those profiles and
 that alternative runtime input have no guest acceptance and are not promoted
 into the maintained O0/O1 build. The corrected capacity already accommodates O1.
 Frozen historical 64 KB failures remain valid records of the gate then used.
+
+## Startup after the full-displacement compiler fix
+
+The complete maintained O1 recipe rebuilt with shared compiler 03e00cea55a9.
+The resulting raw Mach-O occupies 143908 bytes; loadable allocation is 128464,
+initialized payload is 128432, and remaining ROM capacity is 2608 bytes.
+PROM SHA-256 is
+`d50819d7f625b02c7fdea8af259c51095d74a0cad41d0cbaed855d5758f6ae52`.
+Frozen artifacts, their original package receipt, and an independent bitwise
+CRC/S-record checker are under
+`/mnt/build/llvm/issue117-root-acceptance-20261010/rom`.
+
+The pinned QEMU guest clears the earlier startup failure, initializes its
+console, displays NeXT ROM Monitor 2.0 (v57 Warp9/X15 beta), and responds to
+its help command. Evidence is in
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next117-source-rom-20261010`,
+including `interactive.png`. Original source, SDK, ROM and disk are unchanged;
+the guest uses a disposable disk overlay. This satisfies the capacity issue's
+packaging and pinned-startup checks, not complete firmware boot acceptance.
+
+Power-on self-test currently reports exception #2 at PC 0x010048c8: SCCTest
+polls SCC DMA CSR physical 0x020000c0 with a byte read. The source masks a
+nonvolatile 32-bit read with DMACSR_ENABLE (0x01000000), permitting a top-byte
+load on this big-endian target. The pinned QEMU DMA region permits only
+four-byte accesses. Record this access-width question under #82 before
+changing either the compiler or firmware; full POST and kernel boot remain
+unaccepted. The QEMU fork currently has GitHub issues disabled.
+
+Shared compiler 75bf6f6ddfb0 additionally fixes signed compact-displacement
+round trips. Its incremental Ninja build and 549 selected backend/MC/driver
+regression tests pass. That later disassembler fix does not change this
+frozen ROM's compiler provenance.
