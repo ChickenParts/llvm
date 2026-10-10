@@ -6,6 +6,42 @@
 set(NEXT_LIBC_ROOT "${NEXT_SOURCE_ROOT}/libc-34.1")
 set(NEXT_LIBC_PUBLIC_INCLUDE_DIR "${NEXT_LIBC_ROOT}/usr.include")
 set(NEXT_LIBC_COMPILER_INCLUDE_DIR "${NEXT_SOURCE_ROOT}/cc-31.1/include")
+set(NEXT_LIBC_STATIC_ADAPTER_DIR
+  "${CMAKE_BINARY_DIR}/libc-34.1-static-compat")
+set(NEXT_LIBC_STATIC_ADAPTER_HELPER
+  "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-static.rb")
+set(NEXT_LIBC_STATIC_ADAPTER_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libc-static-adapter.rb")
+set(NEXT_LIBC_STATIC_ADAPTER_INPUTS
+  "${NEXT_LIBC_ROOT}/libc/compat-sys5/strtok.c"
+  "${NEXT_LIBC_ROOT}/libc/net/getnetent.c"
+  "${NEXT_LIBC_ROOT}/libc/net/ruserpass.c"
+  "${NEXT_LIBC_ROOT}/libc/rpc/get_myaddress.c"
+  "${NEXT_LIBC_ROOT}/libc/rpc/mcast_args.c"
+  "${NEXT_LIBC_ROOT}/libc/rpc/svc_simple.c"
+  "${NEXT_LIBC_ROOT}/libc/yp/yp_bind.c"
+  "${NEXT_LIBC_ROOT}/libc/yp/yp_master.c"
+  "${NEXT_LIBC_ROOT}/libc/gnu/fixdfsi.c"
+  "${NEXT_LIBC_ROOT}/libc/gnu/fixunsdfsi.c"
+  "${NEXT_SYSROOT}/usr/include/mach/time_stamp.h"
+  "${NEXT_SYSROOT}/usr/include/mach/machine/vm_types.h"
+  "${NEXT_SYSROOT}/usr/include/mach/machine/boolean.h"
+  "${NEXT_SYSROOT}/usr/include/mach/machine/kern_return.h"
+  "${NEXT_LIBC_STATIC_ADAPTER_HELPER}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NEXT_LIBC_STATIC_ADAPTER_INPUTS})
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_ADAPTER_HELPER}"
+    --libc-root "${NEXT_LIBC_ROOT}/libc"
+    --output-dir "${NEXT_LIBC_STATIC_ADAPTER_DIR}"
+  RESULT_VARIABLE NEXT_LIBC_STATIC_ADAPTER_RESULT)
+if(NOT NEXT_LIBC_STATIC_ADAPTER_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not stage original libc compatibility inputs")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${NEXT_LIBC_STATIC_ADAPTER_DIR}/inputs.json"
+  "${NEXT_LIBC_STATIC_ADAPTER_DIR}/.prepare-libc-static-fingerprint")
+
 set(NEXT_LIBC_ANSI_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/ansi")
 set(NEXT_LIBC_ANSI_ADAPTER_DIR "${CMAKE_BINARY_DIR}/libc-34.1-ansi-compat")
 set(NEXT_LIBC_ANSI_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-ansi.rb")
@@ -217,6 +253,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 
 function(next_libc_component target_suffix archive_suffix source_directory)
   set(source_paths)
+  string(REGEX REPLACE "^libc/" "" adapter_relative_directory
+    "${source_directory}")
   foreach(source IN LISTS ARGN)
     if(target_suffix STREQUAL "ansi" AND source STREQUAL "localeconv.c")
       set(source_path "${NEXT_LIBC_ANSI_ADAPTER_DIR}/localeconv.c")
@@ -232,6 +270,10 @@ function(next_libc_component target_suffix archive_suffix source_directory)
       set(source_path "${NEXT_LIBC_GEN_ADAPTER_DIR}/${source}")
     else()
       set(source_path "${NEXT_LIBC_ROOT}/${source_directory}/${source}")
+      if(EXISTS "${NEXT_LIBC_STATIC_ADAPTER_DIR}/${adapter_relative_directory}/${source}")
+        set(source_path
+          "${NEXT_LIBC_STATIC_ADAPTER_DIR}/${adapter_relative_directory}/${source}")
+      endif()
     endif()
     if(NOT EXISTS "${source_path}")
       message(FATAL_ERROR "Missing archived libc source: ${source_path}")
@@ -244,6 +286,9 @@ function(next_libc_component target_suffix archive_suffix source_directory)
     OUTPUT_NAME "next-original-libc-${archive_suffix}"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
   target_link_libraries(next_libc_${target_suffix} PRIVATE next_original_policy)
+  target_include_directories(next_libc_${target_suffix} BEFORE PRIVATE
+    "${NEXT_LIBC_ROOT}/${source_directory}"
+    "${NEXT_LIBC_STATIC_ADAPTER_DIR}")
   target_include_directories(next_libc_${target_suffix} PRIVATE
     "${NEXT_LIBC_PUBLIC_INCLUDE_DIR}"
     "${NEXT_LIBC_COMPILER_INCLUDE_DIR}"
@@ -604,6 +649,78 @@ target_include_directories(next_libc_next_ansi PRIVATE
 # covers four C units and does not add assembly to this component archive.
 next_libc_component(next_sys next-sys-c libc/next/sys
   sigvec.c sigcatch.c errno.c gettimeofday.c)
+
+# The remaining non-generated C recipes in libc-34.1. Keep their source order
+# in step with the archived CFILES assignments; the recipe gate added by the
+# static-libc overlay checks each assignment against the checked-in manifest.
+set(NEXT_LIBC_NET_CFILES
+  ether_addr.c gethostent.c getnetent.c getnetgrent.c getprotoent.c
+  getrpcport.c getservent.c innetgr.c res_hostlook.c rcmd.c rexec.c
+  ruserpass.c res_comp.c res_debug.c res_init.c res_mkquery.c res_query.c
+  res_send.c res_data.c)
+next_libc_component(net net libc/net ${NEXT_LIBC_NET_CFILES})
+target_compile_definitions(next_libc_net PRIVATE RESDEBUG)
+
+set(NEXT_LIBC_COMPAT_41_CFILES
+  ftime.c gtty.c nice.c pause.c rand.c stty.c tell.c times.c utime.c
+  vlimit.c vtimes.c getpw.c)
+next_libc_component(compat_41 compat-4.1 libc/compat-4.1
+  ${NEXT_LIBC_COMPAT_41_CFILES})
+
+set(NEXT_LIBC_COMPAT_SYS5_CFILES
+  getopt.c getopt_data.c memccpy.c strcatn.c strchr.c strcmpn.c strcpyn.c
+  strcspn.c strpbrk.c strrchr.c strspn.c strtok.c rstrtok.c lockf.c)
+next_libc_component(compat_sys5 compat-sys5 libc/compat-sys5
+  ${NEXT_LIBC_COMPAT_SYS5_CFILES})
+
+set(NEXT_LIBC_GNU_CFILES
+  adddi3.c subdi3.c muldi3.c divdi3.c moddi3.c udivdi3.c umoddi3.c negdi2.c
+  anddi3.c iordi3.c xordi3.c lshrdi3.c lshldi3.c ashldi3.c ashrdi3.c
+  one_cmpldi2.c bdiv.c cmpdi2.c ucmpdi2.c fixunsdfdi.c fixdfdi.c
+  floatdidf.c fixunsdfsi.c eprintf.c builtin_New.c builtin_del.c fixdfsi.c)
+set(NEXT_LIBC_GNU_SOURCE_DIR "${NEXT_LIBC_ROOT}/libc/gnu")
+next_libc_component(gnu gnu libc/gnu ${NEXT_LIBC_GNU_CFILES})
+# These historical helper routines use 68881 inline assembly while retaining
+# the NeXT soft-float calling convention used by their C callers.
+set_source_files_properties(
+  "${NEXT_LIBC_STATIC_ADAPTER_DIR}/gnu/fixdfsi.c"
+  "${NEXT_LIBC_STATIC_ADAPTER_DIR}/gnu/fixunsdfsi.c"
+  PROPERTIES COMPILE_OPTIONS "-m68881")
+
+set(NEXT_LIBC_RPC_CFILES
+  auth_none.c auth_unix.c authdes_prot.c authunix_prot.c bindresvport.c
+  clnt_generic.c clnt_perror.c clnt_raw.c clnt_simple.c clnt_tcp.c clnt_udp.c
+  rpc_dtablesz.c get_myaddress.c getrpcent.c getrpcport.c key_call.c
+  key_prot.c mcast_args.c netname.c openchild.c pmap_clnt.c pmap_getmaps.c
+  pmap_getport.c pmap_prot.c pmap_prot2.c pmap_rmt.c rpc_prot.c
+  rpc_comdata.c rpc_callmsg.c rtime.c svc.c svc_auth.c svc_auth_unix.c
+  svc_raw.c svc_run.c svc_simple.c svc_tcp.c svc_udp.c svcauth_des.c xdr.c
+  xdr_array.c xdr_float.c xdr_mem.c xdr_rec.c xdr_reference.c xdr_stdio.c)
+next_libc_component(rpc rpc libc/rpc ${NEXT_LIBC_RPC_CFILES})
+target_include_directories(next_libc_rpc BEFORE PRIVATE "${NEXT_LIBC_ROOT}")
+
+set(NEXT_LIBC_YP_CFILES
+  ypprot_err.c yp_bind.c yperr_string.c yp_data.c yp_enum.c yp_match.c ypxdr.c
+  yp_all.c yp_master.c yp_order.c ypv1_xdr.c ypmaint_xdr.c)
+next_libc_component(yp yp libc/yp ${NEXT_LIBC_YP_CFILES})
+
+set(NEXT_LIBC_INTERNAT_CFILES
+  NXCType.c NXIsAlNum.c NXIsAlpha.c NXIsAscii.c NXIsCntrl.c NXIsDigit.c
+  NXIsGraph.c NXIsLower.c NXIsPrint.c NXIsPunct.c NXIsSpace.c NXIsUpper.c
+  NXIsXDigit.c NXToAscii.c NXToLower.c NXToUpper.c _NXToLower.c _NXToUpper.c)
+next_libc_component(internat internat libc/internat
+  ${NEXT_LIBC_INTERNAT_CFILES})
+
+add_custom_target(nextstep-test-original-libc-static-adapters
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_ADAPTER_TEST}"
+    --helper "${NEXT_LIBC_STATIC_ADAPTER_HELPER}"
+    --libc-root "${NEXT_LIBC_ROOT}/libc"
+    --output-dir "${NEXT_LIBC_STATIC_ADAPTER_DIR}"
+  DEPENDS ${NEXT_LIBC_STATIC_ADAPTER_INPUTS}
+    "${NEXT_LIBC_STATIC_ADAPTER_TEST}"
+    "${NEXT_LIBC_STATIC_ADAPTER_DIR}/inputs.json"
+    "${NEXT_LIBC_STATIC_ADAPTER_DIR}/.prepare-libc-static-fingerprint"
+  VERBATIM)
 
 # Complete original syscall assembly archives and bounded STD guest fixture.
 include("${CMAKE_CURRENT_LIST_DIR}/SyscallTargets.cmake")
