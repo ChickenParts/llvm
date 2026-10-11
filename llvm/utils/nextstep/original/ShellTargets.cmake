@@ -121,20 +121,33 @@ add_custom_target(nextstep-test-original-shell-adapter
   COMMENT "Checking original shell source staging, Makefile recipe and provenance"
   VERBATIM)
 
-# The completed application uses the original combined crt0 object and the
-# rebuilt full static libc archive. Never inherit the SDK dynamic runtime.
+# The completed application uses the post-IND_LIST startup object, the rebuilt
+# full static libc archive, and the compiler-queried builtins archive. Never
+# inherit the SDK dynamic runtime.
 if(TARGET next_original_libc_static AND
-   TARGET nextstep-original-libc-csu-relocatable AND
-   DEFINED NEXT_LIBC_CSU_COMBINE_ATTEMPT)
-  set_source_files_properties("${NEXT_LIBC_CSU_COMBINE_ATTEMPT}"
+   TARGET nextstep-original-libc-csu-indirected AND
+   DEFINED NEXT_LIBC_STATIC_CRT0 AND
+   DEFINED NEXT_BUILTINS_ARCHIVE)
+  if(NOT IS_ABSOLUTE "${NEXT_LIBC_STATIC_CRT0}")
+    message(FATAL_ERROR "Missing absolute post-IND_LIST startup object path")
+  endif()
+  if(NOT EXISTS "${NEXT_BUILTINS_ARCHIVE}" OR
+     IS_DIRECTORY "${NEXT_BUILTINS_ARCHIVE}")
+    message(FATAL_ERROR
+      "Missing compiler-queried builtins archive: ${NEXT_BUILTINS_ARCHIVE}")
+  endif()
+  set_source_files_properties("${NEXT_LIBC_STATIC_CRT0}"
     PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
   add_executable(next_shell EXCLUDE_FROM_ALL
-    "${NEXT_LIBC_CSU_COMBINE_ATTEMPT}" $<TARGET_OBJECTS:next_shell_objects>)
+    "${NEXT_LIBC_STATIC_CRT0}" $<TARGET_OBJECTS:next_shell_objects>)
   set_target_properties(next_shell PROPERTIES OUTPUT_NAME sh)
   set_target_properties(next_shell PROPERTIES LINKER_LANGUAGE C)
   target_link_options(next_shell PRIVATE -nostdlib)
-  target_link_libraries(next_shell PRIVATE next_original_policy next_original_libc_static)
-  add_dependencies(next_shell nextstep-original-libc-csu-relocatable)
+  target_link_libraries(next_shell PRIVATE next_original_policy
+    next_original_libc_static "${NEXT_BUILTINS_ARCHIVE}")
+  add_dependencies(next_shell nextstep-original-libc-csu-indirected)
+  set_property(TARGET next_shell APPEND PROPERTY LINK_DEPENDS
+    "${NEXT_LIBC_STATIC_CRT0}" "${NEXT_BUILTINS_ARCHIVE}")
   add_custom_command(TARGET next_shell POST_BUILD
     COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
       "$<TARGET_FILE:next_shell>"
