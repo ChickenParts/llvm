@@ -158,3 +158,26 @@ next_libc_prof_group_check(mach next_libc_prof_mach)
 next_libc_prof_clone_component(next_libc_internat next_libc_prof_internat
   "next-original-libc-prof-internat")
 next_libc_prof_group_check(internat next_libc_prof_internat)
+
+set(NEXT_LIBC_PROF_THREADS_CHECK_RECEIPT
+  "${NEXT_LIBC_PROF_GROUP_DIR}/threads-receipt.json")
+add_custom_command(OUTPUT "${NEXT_LIBC_PROF_THREADS_CHECK_RECEIPT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_PROF_GROUP_CHECKER}"
+    --group threads --archive "${NEXT_THREADS_PROF_ARCHIVE}"
+    --ar "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+    --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+    --libc-root "${NEXT_LIBC_ROOT}/libc"
+    --manifest "${NEXT_LIBC_PROF_GROUP_MANIFEST}"
+    --receipt "${NEXT_LIBC_PROF_THREADS_CHECK_RECEIPT}"
+    --threads-object-members
+  DEPENDS nextstep-original-libc-prof-threads-build
+    "${NEXT_THREADS_PROF_ARCHIVE}" "${NEXT_THREADS_PROF_BUILD_RECEIPT}"
+    "${NEXT_LIBC_PROF_GROUP_CHECKER}" "${NEXT_LIBC_PROF_GROUP_MANIFEST}"
+    "${NEXT_LIBC_ROOT}/libc/threads/Makefile"
+    "${NEXT_TOOLCHAIN}/bin/llvm-ar" "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+    "${NEXT_RUBY}"
+  COMMENT "Checking original libc/threads PROF C hooks and PROF-preprocessed assembly members"
+  VERBATIM)
+add_custom_target(nextstep-original-libc-prof-threads
+  DEPENDS nextstep-original-libc-prof-threads-build
+    "${NEXT_LIBC_PROF_THREADS_CHECK_RECEIPT}")

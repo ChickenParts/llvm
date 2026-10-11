@@ -231,3 +231,78 @@ add_custom_target(nextstep-test-original-libc-threads-adapter
     "${NEXT_THREADS_ADAPTER_HELPER}" "${NEXT_THREADS_ADAPTER_TEST}"
   COMMENT "Checking original libc/threads source recipe and inline provenance"
   VERBATIM)
+
+# The original PROF recipe recompiles C units with -pg and preprocesses
+# assembly sources with the same PROF_COPTS. Keep all PROF members separate
+# from STD and preserve the archived CFILES then SFILES order.
+set(NEXT_THREADS_PROF_OBJECT_DIR
+  "${CMAKE_BINARY_DIR}/libc-34.1-threads-prof-objects")
+set(NEXT_THREADS_PROF_ASSEMBLY_DIR
+  "${CMAKE_BINARY_DIR}/libc-34.1-threads-prof-assembly")
+set(NEXT_THREADS_PROF_OBJECTS)
+set(NEXT_THREADS_PROF_OBJECT_RECEIPTS)
+set(NEXT_THREADS_PROF_SOURCES ${NEXT_THREADS_CFILES} ${NEXT_THREADS_SFILES})
+foreach(source IN LISTS NEXT_THREADS_PROF_SOURCES)
+  if(source MATCHES "\\.c$")
+    set(mode c)
+    string(REGEX REPLACE "\\.c$" ".o" member "${source}")
+  else()
+    set(mode asm)
+    string(REGEX REPLACE "\\.s$" ".o" member "${source}")
+  endif()
+  set(object "${NEXT_THREADS_PROF_OBJECT_DIR}/${member}")
+  set(assembly "${NEXT_THREADS_PROF_ASSEMBLY_DIR}/${member}.s")
+  set(depfile "${object}.d")
+  set(provenance "${object}.provenance.json")
+  add_custom_command(
+    OUTPUT "${object}"
+    BYPRODUCTS "${assembly}" "${depfile}" "${provenance}"
+    COMMAND "${NEXT_RUBY}" "${NEXT_THREADS_ADAPTER_HELPER}"
+      --action build-one --profile
+      --source-dir "${NEXT_THREADS_SOURCE_DIR}"
+      --stage-dir "${NEXT_THREADS_STAGE_DIR}"
+      --source-name "${source}" --mode "${mode}"
+      --assembly-path "${assembly}" --object-path "${object}"
+      --depfile "${depfile}" --provenance-path "${provenance}"
+      --compiler "${NEXT_THREADS_COMPILER_BINARY}"
+      --optimization-level "${NEXT_OPTIMIZATION_LEVEL}"
+      --sysroot "${NEXT_SYSROOT}"
+      --public-include-dir "${NEXT_THREADS_PUBLIC_INCLUDE_DIR}"
+      --compiler-include-dir "${NEXT_THREADS_COMPILER_INCLUDE_DIR}"
+      --mach-include-dir "${NEXT_THREADS_MACH_INCLUDE_DIR}"
+      --resource-dir-flag "${NEXT_RUNTIME_RESOURCE_DIR_FLAG}"
+    DEPENDS "${NEXT_THREADS_STAGE_DIR}/${source}"
+      "${NEXT_THREADS_STAGE_DIR}/inputs.json"
+      "${NEXT_THREADS_STAGE_DIR}/cthread_inline.awk"
+      "${NEXT_THREADS_ADAPTER_HELPER}"
+      "${NEXT_THREADS_COMPILER_BINARY}"
+    DEPFILE "${depfile}"
+    COMMENT "Building original libc/threads PROF ${member}"
+    VERBATIM)
+  list(APPEND NEXT_THREADS_PROF_OBJECTS "${object}")
+  list(APPEND NEXT_THREADS_PROF_OBJECT_RECEIPTS "${provenance}")
+endforeach()
+
+set(NEXT_THREADS_PROF_ARCHIVE
+  "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/libnext-original-libc-prof-threads.a")
+set(NEXT_THREADS_PROF_BUILD_RECEIPT
+  "${CMAKE_BINARY_DIR}/libc-34.1-prof/threads/build-receipt.json")
+add_custom_command(
+  OUTPUT "${NEXT_THREADS_PROF_ARCHIVE}" "${NEXT_THREADS_PROF_BUILD_RECEIPT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_THREADS_ADAPTER_HELPER}"
+    --action archive
+    --manifest "${NEXT_THREADS_STAGE_DIR}/inputs.json"
+    --archive "${NEXT_THREADS_PROF_ARCHIVE}"
+    --receipt "${NEXT_THREADS_PROF_BUILD_RECEIPT}"
+    --object-dir "${NEXT_THREADS_OBJECT_DIR}"
+    --profile-object-dir "${NEXT_THREADS_PROF_OBJECT_DIR}"
+    --ar "${NEXT_THREADS_AR}" --ranlib "${NEXT_THREADS_RANLIB}"
+  DEPENDS ${NEXT_THREADS_PROF_OBJECTS} ${NEXT_THREADS_PROF_OBJECT_RECEIPTS}
+    "${NEXT_THREADS_STAGE_DIR}/inputs.json"
+    "${NEXT_THREADS_ADAPTER_HELPER}"
+  COMMENT "Archiving original libc/threads PROF C and preprocessed assembly members"
+  VERBATIM)
+add_custom_target(nextstep-original-libc-prof-threads-build
+  DEPENDS "${NEXT_THREADS_PROF_ARCHIVE}" "${NEXT_THREADS_PROF_BUILD_RECEIPT}")
+add_dependencies(nextstep-original-libc-prof-threads-build
+  nextstep-verify-original-libc-threads-integrity)

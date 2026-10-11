@@ -49,6 +49,23 @@ end
 
 source_dir = File.realpath(options.fetch(:source_dir))
 require File.expand_path(options.fetch(:helper))
+base_thread_flags = %w[-O1 -g -DMTHREAD]
+fail_with('STD thread compile flags changed by profile support') unless
+  profile_c_flags(base_thread_flags, false) == base_thread_flags
+fail_with('PROF thread compile flags omit the historical -pg contract') unless
+  profile_c_flags(base_thread_flags, true) ==
+    base_thread_flags + %w[-pg -fno-omit-frame-pointer]
+fail_with('PROF thread assembly preprocessing omits historical -pg') unless
+  profile_assembly_flags(base_thread_flags, true) == base_thread_flags + ['-pg']
+thread_archive_manifest = {
+  'source_map' => { 'thread.c' => 'next/thread.c', 'lock.s' => 'next/lock.s' }
+}
+fail_with('profile thread C object did not select the PROF output directory') unless
+  archive_member_object_path(thread_archive_manifest, 'thread.o', '/std', '/prof') ==
+    '/prof/thread.o'
+fail_with('thread assembly object did not select the PROF output directory') unless
+  archive_member_object_path(thread_archive_manifest, 'lock.o', '/std', '/prof') ==
+    '/prof/lock.o'
 thread_source = File.binread(File.join(source_dir, 'next/thread.c'))
 makefile_path = File.join(source_dir, 'Makefile')
 makefile = File.binread(makefile_path)

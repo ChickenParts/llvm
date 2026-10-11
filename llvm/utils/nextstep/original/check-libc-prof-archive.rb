@@ -12,11 +12,16 @@ require 'fileutils'
 class LibcProfileArchiveCheck
   class Failure < StandardError; end
 
-  def self.expected_members(cfiles, omitted = [])
+  def self.expected_members(cfiles, omitted = [], sfiles = [], source_object_names = false)
     omitted_set = omitted.to_h { |name| [name, true] }
     raise Failure, 'profile omission is absent from CFILES' unless
       (omitted_set.keys - cfiles).empty?
-    cfiles.uniq.reject { |name| omitted_set.key?(name) }.map { |name| "#{name}.obj" }
+    c_members = cfiles.uniq.reject { |name| omitted_set.key?(name) }.map do |name|
+      source_object_names ? name.sub(/\.c\z/, '.o') : "#{name}.obj"
+    end
+    return c_members unless source_object_names
+
+    c_members + sfiles.uniq.map { |name| name.sub(/\.s\z/, '.o') }
   end
 
   def self.profile_archive_rules(manifest_lines, group)
@@ -131,7 +136,11 @@ class LibcProfileArchiveCheck
     expected_omissions = self.expected_profile_omissions(manifest_lines, group)
     raise Failure, "libc/#{group} PROF omissions differ from archived recipe: expected=#{expected_omissions.inspect} actual=#{omitted.inspect}" unless
       omitted.sort == expected_omissions.sort
-    expected = self.expected_members(record.fetch('cfiles'), omitted)
+    thread_object_members = options.fetch(:threads_object_members, false)
+    raise Failure, '--threads-object-members requires --group threads' if
+      thread_object_members && group != 'threads'
+    expected = self.expected_members(record.fetch('cfiles'), omitted,
+      thread_object_members ? record.fetch('sfiles') : [], thread_object_members)
     ar = File.realpath(options.fetch(:ar))
     nm = File.realpath(options.fetch(:nm))
     archive = File.realpath(options.fetch(:archive))
@@ -145,6 +154,11 @@ class LibcProfileArchiveCheck
     unexpected = allowed.keys - expected
     raise Failure, "uninstrumented list names absent members: #{unexpected.inspect}" unless
       unexpected.empty?
+    thread_c_members = if thread_object_members
+                         self.expected_members(record.fetch('cfiles'), [], [], true)
+                       else
+                         []
+                       end
     member_records = actual.map do |member|
       bytes, error, extract_status = Open3.capture3(ar, 'p', archive, member)
       raise Failure, "could not extract #{archive}(#{member}): #{error}" unless
@@ -157,7 +171,13 @@ class LibcProfileArchiveCheck
         raise Failure, "llvm-nm failed for #{member}: #{nm_error}" unless nm_status.success?
         all_symbols, all_error, all_status = Open3.capture3(nm, '-a', object.path)
         raise Failure, "llvm-nm failed for #{member}: #{all_error}" unless all_status.success?
-        if allowed.key?(member)
+        member_kind = thread_object_members && !thread_c_members.include?(member) ?
+          'assembly' : 'c'
+        if member_kind == 'assembly'
+          raise Failure, "threads assembly member #{member} unexpectedly references mcount" if
+            self.undefined_mcount?(symbols) || symbols.lines.any? { |line| line.strip.split.last == '_mcount' }
+          instrumented = false
+        elsif allowed.key?(member)
           raise Failure, "declared uninstrumented member #{member} unexpectedly references mcount" if
             self.undefined_mcount?(symbols)
           instrumented = false
@@ -166,7 +186,7 @@ class LibcProfileArchiveCheck
         end
         { 'member' => member, 'sha256' => Digest::SHA256.hexdigest(bytes),
           'undefined_symbols_sha256' => Digest::SHA256.hexdigest(symbols),
-          'instrumented' => instrumented }
+          'instrumented' => instrumented, 'kind' => member_kind }
       end
     end
 
@@ -177,6 +197,10 @@ class LibcProfileArchiveCheck
                     'makefile_sha256' => makefile_sha,
                     'manifest_sha256' => Digest::SHA256.file(manifest).hexdigest,
                     'cfiles' => record.fetch('cfiles'),
+                    'sfiles' => record.fetch('sfiles'),
+                    'profile_member_style' => thread_object_members ?
+                      'threads C .o objects plus unchanged STD assembly .o objects' :
+                      'CMake C object members',
                     'profile_archive_rules' => self.profile_archive_rules(manifest_lines, group),
                     'intentional_omissions' => expected_omissions,
                     'profile_compile_flags' => ['-pg', '-fno-omit-frame-pointer'],
@@ -188,13 +212,20 @@ class LibcProfileArchiveCheck
                    'llvm-nm' => self.tool_record(nm, ['--version']) }
     }
     File.write(options.fetch(:receipt), JSON.pretty_generate(receipt) + "\n")
-    puts "Verified libc/#{group} PROF: #{actual.length} C objects, bare mcount ABI"
+    if thread_object_members
+      puts "Verified libc/threads PROF: C=#{thread_c_members.length} profiled objects, S=#{record.fetch('sfiles').length} PROF-preprocessed assembly members"
+    else
+      puts "Verified libc/#{group} PROF: #{actual.length} C objects, bare mcount ABI"
+    end
   end
 
   def self.self_test!
     actual = %w[atexit.c.obj bsearch.c.obj]
     expected = expected_members(%w[atexit.c bsearch.c])
     raise 'C archive member mapping changed' unless expected == actual
+    raise 'threads PROF object member mapping changed' unless
+      expected_members(%w[cprocs.c thread.c], [], %w[csw.s lock.s], true) ==
+        %w[cprocs.o thread.o csw.o lock.o]
     raise 'repeated CFILES generated duplicate object members' unless
       expected_members(%w[lookupUser.c _lu_types_xdr.c lookupUser.c]) ==
         %w[lookupUser.c.obj _lu_types_xdr.c.obj]
@@ -295,6 +326,7 @@ if $PROGRAM_NAME == __FILE__
       parser.on('--receipt FILE') { |value| options[:receipt] = value }
       parser.on('--omit-source FILE') { |value| options[:omit] << value }
       parser.on('--uninstrumented-member FILE') { |value| options[:uninstrumented] << value }
+      parser.on('--threads-object-members') { options[:threads_object_members] = true }
       parser.on('--self-test') { options[:self_test] = true }
     end.parse!
     abort 'unexpected arguments' unless ARGV.empty?
