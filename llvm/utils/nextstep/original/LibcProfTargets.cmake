@@ -95,6 +95,23 @@ function(next_libc_prof_group_check group target)
     add_dependencies("nextstep-original-libc-prof-${target_group}"
       nextstep-original-libc-gmon-prof-runtime)
   endif()
+  string(REPLACE "/" "_" asm_target_group "${group}")
+  set(asm_target "next_libc_${asm_target_group}_prof_asm")
+  if(TARGET "${asm_target}")
+    add_dependencies("nextstep-original-libc-prof-${target_group}"
+      "${asm_target}")
+  endif()
+  # next/sys has its own generated 127-member PROF archive rather than an
+  # extra-assembly target. Keep the C group receipt behind that recipe gate so
+  # the PROF group target cannot appear complete while its SFILES are absent.
+  if(group STREQUAL "next/sys")
+    add_dependencies("nextstep-original-libc-prof-${target_group}"
+      nextstep-original-libc-next-sys-asm-check)
+  endif()
+  if(group STREQUAL "mach")
+    add_dependencies("nextstep-original-libc-prof-${target_group}"
+      next_original_libc_prof_mach_traps)
+  endif()
 endfunction()
 
 # Each profile C archive mirrors the corresponding maintained STD component's
@@ -158,6 +175,12 @@ next_libc_prof_group_check(mach next_libc_prof_mach)
 next_libc_prof_clone_component(next_libc_internat next_libc_prof_internat
   "next-original-libc-prof-internat")
 next_libc_prof_group_check(internat next_libc_prof_internat)
+
+# These original libc groups have SFILES but no CFILES.
+add_custom_target(nextstep-original-libc-prof-next-compat-4.1
+  DEPENDS next_libc_next_compat-4.1_prof_asm)
+add_custom_target(nextstep-original-libc-prof-next-net
+  DEPENDS next_libc_next_net_prof_asm)
 
 set(NEXT_LIBC_PROF_THREADS_CHECK_RECEIPT
   "${NEXT_LIBC_PROF_GROUP_DIR}/threads-receipt.json")

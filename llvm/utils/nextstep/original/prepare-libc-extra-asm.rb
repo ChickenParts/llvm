@@ -76,6 +76,26 @@ def parse_sfiles(makefile)
   match[1].gsub(/\\\s*\n\s*/, ' ').split
 end
 
+def assembly_profile_preprocessor_flags(profile, sysroot)
+  profile_options = case profile
+                    when 'STD' then %w[-O -g]
+                    # Explicit overlay compatibility selection of archived
+                    # PROF entry macros, consistent with next/sys. The
+                    # archived tm-next.h CPP_SPEC does not predefine PROF.
+                    when 'PROF' then %w[-O -pg -DPROF]
+                    else raise "unsupported libc assembly profile #{profile.inspect}"
+                    end
+  ['--target=m68k-next-nextstep', "--sysroot=#{sysroot}", '-mcpu=M68040',
+   '-MD', '-E', '-Wno-extra-tokens', *profile_options, '-D__GNU__', '-DASSEMBLER']
+end
+
+def expected_profile_hook_names(source_text)
+  source_without_comments = source_text.gsub(%r{/\*.*?\*/}m, '')
+  source_without_comments.lines.map { |line| line.sub(/\|.*\z/, '') }.join
+    .scan(/\b(?:PROCENTRY|ASENTRY|PSEUDO|SYSCALL)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)/)
+    .flatten
+end
+
 def eval_integer(expression)
   compact = expression.gsub(/\s+/, '')
   tokens = compact.scan(/0[xX][0-9a-fA-F]+|[0-9]+|[()+*\-]/)
@@ -153,6 +173,14 @@ def translate_statement(statement)
   statement = statement.sub(/\|.*\z/, '').sub(%r{//.*\z}, '').strip
   return [] if statement.empty?
 
+  # Clang's assembler preprocessing expands the archived escaped-# token paste
+  # in PROF PROCENTRY/ASENTRY macros as `\\"name"mcountvar`. The archived
+  # `.lcomm name##mcountvar` and macro intent identify the actual immediate
+  # counter symbol; normalize only this exact operand shape.
+  statement = statement.sub(
+    /\Amovl\s+\\"([A-Za-z_][A-Za-z0-9_]*)"mcountvar\s*,\s*a0\z/i,
+    'movl #\\1mcountvar,a0')
+
   output = []
   if (match = statement.match(/\A((?:[A-Za-z_.$][A-Za-z0-9_.$]*|[0-9]+):)\s*(.*)\z/))
     output << match[1]
@@ -199,7 +227,7 @@ def translate_statement(statement)
     'jra' => 'bra', 'jeq' => 'beq', 'jne' => 'bne', 'jle' => 'ble', 'jlt' => 'blt',
     'jgt' => 'bgt', 'jge' => 'bge', 'jhi' => 'bhi', 'jls' => 'bls', 'jcc' => 'bcc',
     'jcs' => 'bcs', 'jpl' => 'bpl', 'jmi' => 'bmi', 'jvc' => 'bvc', 'jvs' => 'bvs',
-    'jbsr' => 'bsr.w'
+    'jbsr' => 'bsr.w', 'link' => 'link.w'
   }
   mnemonic = aliases.fetch(match[1].downcase, match[1].downcase)
   text = match[2].strip
@@ -263,6 +291,16 @@ def tool_record(path, version_command, work_dir)
 end
 
 def self_test!
+  std_flags = assembly_profile_preprocessor_flags('STD', '/target-sysroot')
+  prof_flags = assembly_profile_preprocessor_flags('PROF', '/target-sysroot')
+  check(std_flags.include?('-g') && !std_flags.include?('-pg'),
+        'STD assembly preprocessor flags differ from the archived recipe')
+  check(prof_flags.include?('-pg') && !prof_flags.include?('-g'),
+        'PROF assembly preprocessor flags differ from PROF_COPTS')
+  check(prof_flags.include?('-DPROF'),
+        'PROF assembly preprocessing does not select the original profiling macros')
+  check(expected_profile_hook_names("PROCENTRY(foo)\nPSEUDO(remove, unlink, 1)\nASENTRY(foo)\n") ==
+        %w[foo remove foo], 'profile-sensitive assembly entry detection changed')
   cases = {
     'movl sp@(0x4),d0' => 'move.l 4(%sp), %d0',
     'moveml #0x7cfc,a0@(6*4)' => 'movem.l %d2-%d7/%a2-%a6, 24(%a0)',
@@ -270,6 +308,8 @@ def self_test!
     'jmp pc@(0,d1)' => 'jmp 0(%pc, %d1.w)',
     'cmpml a0@+,a1@+' => 'cmpm.l (%a0)+, (%a1)+',
     'fmoved sp@(0xc),fp0' => 'fmove.d 12(%sp), %fp0',
+    'movl \\"_setjmp"mcountvar,a0' => 'move.l #_setjmpmcountvar, %a0',
+    'link a6,\#0' => 'link.w %a6, #0',
     '.lcomm setsav,13*4' => '.lcomm setsav,52'
   }
   cases.each do |input, expected|
@@ -320,6 +360,16 @@ def stage(options)
   end
   check(expected_inputs.keys.sort == PINNED_SOURCES.keys.sort,
         'assembly manifest no longer covers the pinned source inventory')
+  driver_header = File.join(source_root, 'cc-31.1/cc/config/tm-next.h')
+  driver_header_sha256 = Digest::SHA256.file(driver_header).hexdigest
+  check(driver_header_sha256 ==
+        'd6cce4b3706b8119ac8bc02b801c0e580253b4247f2929089bccd62513d5521b',
+        'archived NeXT compiler driver header changed')
+  driver_header_contents = File.read(driver_header)
+  cpp_spec = driver_header_contents[/^#define CPP_SPEC "([^"]*)"/, 1]
+  check(cpp_spec == '%{bsd:-D__STRICT_BSD__} %{MD:-MD %b.d} %{MMD:-MMD %b.d}' &&
+        !driver_header_contents.match?(/^#define CPP_PREDEFINES[^\n]*\bPROF\b/),
+        'archived NeXT driver profiling predefine contract changed')
 
   entries_by_group.each do |group, names|
     makefile = File.join(libc_root, 'libc', group, 'Makefile')
@@ -354,9 +404,10 @@ def stage(options)
 
   output_records = {}
   all_dependency_paths = []
-  preprocessor_flags = ['--target=m68k-next-nextstep', "--sysroot=#{sysroot}",
-                        '-mcpu=M68040', '-MD', '-E', '-Wno-extra-tokens',
-                        '-O', '-g', '-D__GNU__', '-DASSEMBLER']
+  profiles = %w[STD PROF]
+  preprocessor_flags_by_profile = profiles.to_h do |profile|
+    [profile, assembly_profile_preprocessor_flags(profile, sysroot)]
+  end
   assembler_flags = %w[--triple=m68k-next-nextstep --mcpu=M68040 --filetype=obj]
   include_dirs = [
     File.join(output_dir, 'compat', 'include'),
@@ -368,9 +419,8 @@ def stage(options)
     File.join(sysroot, 'usr', 'include', 'bsd'),
     File.join(sysroot, 'usr', 'include', 'defaults')
   ]
-  # The root libc Makefile combines STD into libc.a; PROF remains a separate
-  # profiling runtime gate and has a distinct historical cframe macro path.
-  %w[STD].each do |profile|
+  profiles.each do |profile|
+    preprocessor_flags = preprocessor_flags_by_profile.fetch(profile)
     profile_dir = File.join(output_dir, 'profiles', profile)
     FileUtils.mkdir_p(profile_dir)
     groups.each do |group|
@@ -382,6 +432,9 @@ def stage(options)
         relative = "#{group}/#{name}"
         stem = File.basename(name, '.s')
         source = File.join(libc_root, 'libc', relative)
+        source_contents = File.binread(source)
+        expected_hooks = profile == 'PROF' ?
+          expected_profile_hook_names(source_contents) : []
         preprocessed = File.join(group_dir, "#{stem}.pp.s")
         depfile = File.join(group_dir, "#{stem}.d")
         translated = File.join(group_dir, "#{stem}.translated.s")
@@ -390,6 +443,13 @@ def stage(options)
         include_dirs.each { |directory| command << "-I#{directory}" }
         command.concat(['-MF', depfile, '-o', preprocessed, source])
         run_command(command, chdir: group_dir, label: "preprocess #{profile} #{relative}")
+        preprocessed_contents = File.binread(preprocessed)
+        unless expected_hooks.empty?
+          expected_hook_count = expected_hooks.length
+          preprocessed_hook_count = preprocessed_contents.scan(/\b(?:jsb|jsr|jbsr)\s+mcount\b/).length
+          check(preprocessed_hook_count == expected_hook_count,
+                "#{profile} #{relative} expanded #{preprocessed_hook_count} mcount calls for #{expected_hook_count} archived entry hooks")
+        end
         dependencies = parse_make_dependencies(File.read(depfile)).uniq.sort
         dependency_records = dependencies.map do |dependency|
           check(File.file?(dependency), "missing preprocessor input: #{dependency}")
@@ -401,10 +461,37 @@ def stage(options)
         run_command([options[:llvm_mc], '--triple=m68k-next-nextstep', '--mcpu=M68040',
                      '--filetype=obj', '-o', object, translated],
                     chdir: group_dir, label: "assemble #{profile} #{relative}")
-        disassembly = run_command([options[:llvm_objdump], '--macho', '--disassemble', object],
+        disassembly = run_command([options[:llvm_objdump], '--macho', '--reloc', '--disassemble', object],
                                   chdir: group_dir, label: "inspect #{profile} #{relative}")
+        if expected_hooks.any?
+          mcount_relocation_count = disassembly.lines.count do |line|
+            line.match?(/\bmcount\s*\z/)
+          end
+          check(mcount_relocation_count == expected_hooks.length,
+                "#{profile} #{relative} has #{mcount_relocation_count} mcount relocations for #{expected_hooks.length} archived entry hooks")
+        end
         symbols = run_command([options[:llvm_nm], '--extern-only', '--format=posix', object],
                               chdir: group_dir, label: "symbols #{profile} #{relative}")
+        if expected_hooks.any?
+          undefined_symbols = run_command([options[:llvm_nm], '--undefined-only', '--format=posix', object],
+                                          chdir: group_dir, label: "undefined symbols #{profile} #{relative}")
+          undefined_names = undefined_symbols.lines.filter_map do |line|
+            fields = line.split
+            fields[0] if fields.length >= 2 && fields[1] == 'U'
+          end
+          check(undefined_names.include?('mcount') && !undefined_names.include?('_mcount'),
+                "#{profile} #{relative} must reference NeXT's bare mcount symbol")
+          all_symbols = run_command([options[:llvm_nm], '--format=posix', object],
+                                    chdir: group_dir, label: "profile counters #{profile} #{relative}")
+          defined_names = all_symbols.lines.filter_map do |line|
+            fields = line.split
+            fields[0] if fields.length >= 2 && fields[1].match?(/[Bb]/)
+          end
+          expected_counters = expected_hooks.uniq.map { |name| "#{name}mcountvar" }
+          missing_counters = expected_counters - defined_names
+          check(missing_counters.empty?,
+                "#{profile} #{relative} is missing PROF counter symbols #{missing_counters.inspect}")
+        end
         globals = global_definitions(translated_contents)
         defined = symbols.each_line.filter_map do |line|
           fields = line.split
@@ -414,6 +501,8 @@ def stage(options)
               "#{profile} #{relative} global definitions differ: #{globals.inspect} vs #{defined.inspect}")
         object_records[name] = {
           'source_sha256' => expected_inputs.fetch(relative),
+          'expected_profile_hooks' => expected_hooks,
+          'mcount_relocation_count' => expected_hooks.empty? ? 0 : mcount_relocation_count,
           'preprocessor_inputs' => dependency_records,
           'translated_sha256' => Digest::SHA256.file(translated).hexdigest,
           'object_sha256' => Digest::SHA256.file(object).hexdigest,
@@ -431,7 +520,8 @@ def stage(options)
             "#{profile} #{group} archive members changed: #{members.inspect}")
       output_records["#{profile}/#{group}"] = {
         'archive' => archive, 'archive_sha256' => Digest::SHA256.file(archive).hexdigest,
-        'members' => members, 'objects' => object_records
+        'members' => members, 'objects' => object_records,
+        'preprocessor_flags' => preprocessor_flags
       }
     end
   end
@@ -440,16 +530,22 @@ def stage(options)
     'source_root' => source_root, 'sysroot' => sysroot,
     'tools' => tools,
     'recipe' => {
-      'preprocessor_flags' => preprocessor_flags,
+      'preprocessor_flags_by_profile' => preprocessor_flags_by_profile,
       'include_directories' => include_dirs,
       'assembler_flags' => assembler_flags,
       'inspection_flags' => {
-        'llvm-objdump' => %w[--macho --disassemble],
+        'llvm-objdump' => %w[--macho --reloc --disassemble],
         'llvm-nm' => %w[--extern-only --format=posix],
         'llvm-ar-create' => %w[crsD], 'llvm-ar-list' => %w[t]
       }
     },
     'source_count' => expected_inputs.length, 'groups' => groups,
+    'profiling_macro_selection' => {
+      'define' => '-DPROF',
+      'reason' => 'Overlay compatibility selection of archived PROF entry macros; archived tm-next.h CPP_SPEC does not define PROF for -pg',
+      'driver_header' => driver_header, 'driver_header_sha256' => driver_header_sha256,
+      'cpp_spec' => cpp_spec
+    },
     'manifest_sha256' => Digest::SHA256.file(options.fetch(:manifest)).hexdigest,
     'makefiles' => PINNED_MAKEFILES, 'archives' => output_records
   }
@@ -465,7 +561,7 @@ def stage(options)
   depfile_contents << ninja_dependencies.map { |dependency| make_escape(dependency) }.join(' ')
   depfile_contents << "\n"
   File.write(depfile, depfile_contents)
-  puts "Built original libc STD assembly: #{expected_inputs.length} source units in #{groups.length} groups"
+  puts "Built original libc STD/PROF assembly: #{expected_inputs.length} source units in #{groups.length} groups"
 end
 
 options = {}

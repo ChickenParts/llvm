@@ -977,6 +977,7 @@ set(NEXT_LIBC_EXTRA_ASM_INPUTS
   "${NEXT_LIBC_ROOT}/libc/next/sys/cframe.h"
   "${NEXT_LIBC_ROOT}/libc/next/sys/SYS.h"
   "${NEXT_LIBC_ROOT}/libc/next/sys/syscall.h"
+  "${NEXT_SOURCE_ROOT}/cc-31.1/cc/config/tm-next.h"
   "${NEXT_SYSROOT}/usr/include/mach/m68k/syscall_sw.h")
 set(NEXT_LIBC_EXTRA_ASM_BYPRODUCTS)
 file(STRINGS "${NEXT_LIBC_EXTRA_ASM_MANIFEST}" NEXT_LIBC_EXTRA_ASM_ENTRIES)
@@ -1007,7 +1008,7 @@ foreach(entry IN LISTS NEXT_LIBC_EXTRA_ASM_ENTRIES)
   endif()
   list(APPEND NEXT_LIBC_EXTRA_ASM_INPUTS "${source_path}")
 endforeach()
-foreach(profile STD)
+foreach(profile STD PROF)
   foreach(group IN LISTS NEXT_LIBC_EXTRA_ASM_SOURCE_GROUPS)
     string(REPLACE "/" "-" archive_group "${group}")
     list(APPEND NEXT_LIBC_EXTRA_ASM_BYPRODUCTS
@@ -1046,6 +1047,8 @@ foreach(group IN LISTS NEXT_LIBC_EXTRA_ASM_SOURCE_GROUPS)
   string(REPLACE "/" "-" archive_group "${group}")
   add_custom_target(next_libc_${target_group}_asm
     DEPENDS "${NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR}/profiles/STD/libc-${archive_group}-asm.a")
+  add_custom_target(next_libc_${target_group}_prof_asm
+    DEPENDS "${NEXT_LIBC_EXTRA_ASM_OUTPUT_DIR}/profiles/PROF/libc-${archive_group}-asm.a")
 endforeach()
 
 # Complete original syscall assembly archives and bounded STD guest fixture.

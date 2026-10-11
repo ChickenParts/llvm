@@ -21,6 +21,19 @@ set(NEXT_MACH_TRAPS_TRANSLATED
 set(NEXT_MACH_TRAPS_DEPFILE "${NEXT_MACH_TRAPS_OUTPUT_DIR}/mach_traps.d")
 set(NEXT_MACH_TRAPS_INPUTS_JSON "${NEXT_MACH_TRAPS_OUTPUT_DIR}/inputs.json")
 set(NEXT_MACH_TRAPS_BUILD_RECEIPT "${NEXT_MACH_TRAPS_OUTPUT_DIR}/build-receipt.json")
+set(NEXT_MACH_TRAPS_PROF_OUTPUT_DIR
+  "${CMAKE_BINARY_DIR}/libc-34.1-mach-traps-prof-objects")
+set(NEXT_MACH_TRAPS_PROF_ARCHIVE
+  "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/libnext-original-libc-prof-mach-traps.a")
+set(NEXT_MACH_TRAPS_PROF_OBJECT "${NEXT_MACH_TRAPS_PROF_OUTPUT_DIR}/mach_traps.o")
+set(NEXT_MACH_TRAPS_PROF_PREPROCESSED
+  "${NEXT_MACH_TRAPS_PROF_OUTPUT_DIR}/mach_traps.preprocessed.s")
+set(NEXT_MACH_TRAPS_PROF_TRANSLATED
+  "${NEXT_MACH_TRAPS_PROF_OUTPUT_DIR}/mach_traps.translated.s")
+set(NEXT_MACH_TRAPS_PROF_DEPFILE "${NEXT_MACH_TRAPS_PROF_OUTPUT_DIR}/mach_traps.d")
+set(NEXT_MACH_TRAPS_PROF_INPUTS_JSON "${NEXT_MACH_TRAPS_PROF_OUTPUT_DIR}/inputs.json")
+set(NEXT_MACH_TRAPS_PROF_BUILD_RECEIPT
+  "${NEXT_MACH_TRAPS_PROF_OUTPUT_DIR}/build-receipt.json")
 
 get_filename_component(NEXT_MACH_TRAPS_CLANG_BINARY "${NEXT_MACH_TRAPS_CLANG}" REALPATH)
 get_filename_component(NEXT_MACH_TRAPS_MC_BINARY "${NEXT_MACH_TRAPS_MC}" REALPATH)
@@ -91,6 +104,28 @@ if(NOT NEXT_MACH_TRAPS_STAGE_RESULT EQUAL 0)
   message(FATAL_ERROR "Could not stage the pinned original libc mach_traps inputs")
 endif()
 
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${NEXT_MACH_TRAPS_HELPER}"
+    --action stage
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --mach-root "${NEXT_LIBC_MACH_INCLUDE_DIR}"
+    --sysroot "${NEXT_SYSROOT}"
+    --manifest "${NEXT_MACH_TRAPS_MANIFEST}"
+    --output-dir "${NEXT_MACH_TRAPS_PROF_OUTPUT_DIR}"
+    --archive-path "${NEXT_MACH_TRAPS_PROF_ARCHIVE}"
+    --clang "${NEXT_MACH_TRAPS_CLANG_BINARY}"
+    --llvm-mc "${NEXT_MACH_TRAPS_MC_BINARY}"
+    --llvm-objdump "${NEXT_MACH_TRAPS_OBJDUMP_BINARY}"
+    --llvm-nm "${NEXT_MACH_TRAPS_NM_BINARY}"
+    --llvm-ar "${NEXT_MACH_TRAPS_AR_BINARY}"
+    --optimization-level "${NEXT_OPTIMIZATION_LEVEL}"
+    --overlay-git-hash "${NEXT_MACH_TRAPS_OVERLAY_GIT_HASH}"
+    --profile PROF
+  RESULT_VARIABLE NEXT_MACH_TRAPS_PROF_STAGE_RESULT)
+if(NOT NEXT_MACH_TRAPS_PROF_STAGE_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not stage the pinned original PROF libc mach_traps inputs")
+endif()
+
 add_custom_target(nextstep-verify-original-libc-mach-traps-integrity
   COMMAND "${NEXT_RUBY}" "${NEXT_MACH_TRAPS_HELPER}"
     --action verify-integrity
@@ -100,6 +135,17 @@ add_custom_target(nextstep-verify-original-libc-mach-traps-integrity
     --inputs-json "${NEXT_MACH_TRAPS_INPUTS_JSON}"
   DEPENDS "${NEXT_MACH_TRAPS_INPUTS_JSON}" ${NEXT_MACH_TRAPS_CONFIGURE_INPUTS}
   COMMENT "Verifying original libc mach_traps compiler and source provenance"
+  VERBATIM)
+
+add_custom_target(nextstep-verify-original-libc-prof-mach-traps-integrity
+  COMMAND "${NEXT_RUBY}" "${NEXT_MACH_TRAPS_HELPER}"
+    --action verify-integrity
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --mach-root "${NEXT_LIBC_MACH_INCLUDE_DIR}"
+    --manifest "${NEXT_MACH_TRAPS_MANIFEST}"
+    --inputs-json "${NEXT_MACH_TRAPS_PROF_INPUTS_JSON}"
+  DEPENDS "${NEXT_MACH_TRAPS_PROF_INPUTS_JSON}" ${NEXT_MACH_TRAPS_CONFIGURE_INPUTS}
+  COMMENT "Verifying original PROF mach_traps compiler and source provenance"
   VERBATIM)
 
 add_custom_command(
@@ -121,6 +167,29 @@ add_custom_target(next_original_libc_mach_traps
   DEPENDS "${NEXT_MACH_TRAPS_ARCHIVE}" "${NEXT_MACH_TRAPS_BUILD_RECEIPT}")
 add_dependencies(next_original_libc_mach_traps
   nextstep-verify-original-libc-mach-traps-integrity)
+
+add_custom_command(
+  OUTPUT "${NEXT_MACH_TRAPS_PROF_ARCHIVE}" "${NEXT_MACH_TRAPS_PROF_BUILD_RECEIPT}"
+  BYPRODUCTS "${NEXT_MACH_TRAPS_PROF_OBJECT}"
+    "${NEXT_MACH_TRAPS_PROF_PREPROCESSED}"
+    "${NEXT_MACH_TRAPS_PROF_TRANSLATED}"
+    "${NEXT_MACH_TRAPS_PROF_DEPFILE}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_MACH_TRAPS_HELPER}"
+    --action build
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --mach-root "${NEXT_LIBC_MACH_INCLUDE_DIR}"
+    --manifest "${NEXT_MACH_TRAPS_MANIFEST}"
+    --inputs-json "${NEXT_MACH_TRAPS_PROF_INPUTS_JSON}"
+  DEPENDS "${NEXT_MACH_TRAPS_PROF_INPUTS_JSON}" ${NEXT_MACH_TRAPS_CONFIGURE_INPUTS}
+  DEPFILE "${NEXT_MACH_TRAPS_PROF_DEPFILE}"
+  COMMENT "Building the archived one-member libc mach_traps PROF archive"
+  VERBATIM)
+
+add_custom_target(next_original_libc_prof_mach_traps
+  DEPENDS "${NEXT_MACH_TRAPS_PROF_ARCHIVE}"
+    "${NEXT_MACH_TRAPS_PROF_BUILD_RECEIPT}")
+add_dependencies(next_original_libc_prof_mach_traps
+  nextstep-verify-original-libc-prof-mach-traps-integrity)
 
 find_program(NEXT_MACH_TRAPS_GNU_AS NAMES m68k-suse-linux-as)
 find_program(NEXT_MACH_TRAPS_GNU_OBJDUMP NAMES m68k-suse-linux-objdump)
