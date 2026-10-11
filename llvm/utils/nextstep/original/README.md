@@ -226,8 +226,17 @@ recipes and archived composition tools for all 22 groups. The builder validates
 component member lists, extracts them in historical order, ports the original
 `lorder | tsort` ordering, derives `IND_LIST` through the original CRT0 and
 `ANSI_TEST.c` partial link, and emits the Mach-O indirect-symbol members before
-the final archive. It also generates `libc_vers.o`; the unavailable optional
-`libcsave/gnusoftfloat.o` input is recorded as absent.
+the final archive. The bounded `indr` port rewrites only matching `N_EXT`
+symbol names in 32-bit big-endian M68k Mach-O objects; local and STAB names,
+nlist ordering, and relocation referent indices are preserved. Its synthetic
+object self-test covers a local and external symbol with the same spelling,
+STAB entries, undefined symbols, and relocation references. Valid object
+members without an `LC_SYMTAB` are kept byte-for-byte and listed in the build
+receipt because they contain no symbol names to translate. It also generates
+`libc_vers.o`. CMake tracks whether the optional `save/gnusoftfloat.o` input
+appears; it is absent in this source archive and recorded as absent. When
+present, the combined archive depends on it so the receipt is refreshed if
+that historical input is later added or changed.
 
 Run the recipe checks and archive build with:
 
