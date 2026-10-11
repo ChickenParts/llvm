@@ -142,7 +142,7 @@
 // PROFILE-LINK-NOT: "/crt0.o"
 // PROFILE-LINK-SAME: "{{.*}}sdk-profile/usr/lib/gcrt0.o"
 // PROFILE-LINK-SAME: "-e" "start"
-// PROFILE-LINK-SAME: "libclang_rt.builtins.a"
+// PROFILE-LINK-SAME: "{{.*}}libclang_rt.builtins.a"
 // PROFILE-LINK-SAME: "-lsys_p"
 // PROFILE-LINK-NOT: "-lsys_s"
 // PROFILE-NOSTART: ld64.lld
@@ -169,6 +169,7 @@
 // PROFILE-O1: link.w %a6
 // PROFILE-O1: jsr mcount
 // PROFILE-O1-NOT: jsr _mcount
+// GENERIC-MACHO-PG-LABEL: _main:
 // GENERIC-MACHO-PG-NOT: jsr mcount
 // GENERIC-MACHO-PG-NOT: jsr _mcount
 
