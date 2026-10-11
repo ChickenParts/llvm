@@ -588,6 +588,8 @@ class StaticLibcBuild
         'indr_semantics' => 'rename only matching N_EXT names _name to __name; preserve local and STAB names and nlist indices; prepend N_INDR _name -> __name members in sorted IND_LIST order',
         'indr_symbol_less_members' => symbol_less_members,
         'indr_translated_archive_sha256' => Digest::SHA256.file(translated_archive).hexdigest,
+        'indr_symbol_less_member_policy' =>
+          'modern LLVM compatibility: valid MH_OBJECT members without LC_SYMTAB are copied byte-for-byte; archived cc-31.1 indr.c rejects them',
         'alias_objects' => alias_objects.map do |path|
           { 'member' => File.basename(path),
             'sha256' => Digest::SHA256.file(path).hexdigest }

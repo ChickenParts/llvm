@@ -248,9 +248,13 @@ and offsets. The builder validates those header, command, nlist, and
 string-table fields, and `llvm-readobj` checks the format. Its synthetic
 translation self-test covers a local and external symbol with the same
 spelling, STAB entries, undefined symbols, and relocation references. Valid
-object members without an `LC_SYMTAB` are kept byte-for-byte and listed in the
-build receipt because they contain no symbol names to translate. It also
-generates `libc_vers.o`. CMake tracks whether the optional
+LLVM-generated `MH_OBJECT` members without an `LC_SYMTAB` are copied
+byte-for-byte and listed in the receipt as a modern LLVM compatibility path.
+The archived `cc-31.1` `indr.c` instead rejects an object with no symtab load
+command; this pass-through is an explicit deviation for those empty generated
+units, not a claim about historical `indr` behavior. The receipt identifies
+each such member under `indr_symbol_less_members` and records the policy. The
+builder also generates `libc_vers.o`. CMake tracks whether the optional
 `save/gnusoftfloat.o` input appears; it is absent in this source archive and
 recorded as absent. When present, the combined archive depends on it so the
 receipt is refreshed if that historical input is later added or changed.
