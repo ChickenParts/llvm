@@ -24,6 +24,8 @@ EXPECTED_CFLAGS = %w[-S $(CDEFS) -I../../../usr.include].freeze
 EXPECTED_STD_COPTS = %w[-O -g].freeze
 EXPECTED_PROF_COPTS = %w[-O -pg].freeze
 EXIT_DECLARATION_SOURCES = %w[cprocs.c cthreads.c mig_support.c stack.c].freeze
+THREAD_SOURCE_SHA256 =
+  '4b8a1ba20e778bd176988a59d65680478e4054674ae20e2681ff03b677672404'.freeze
 BUILD_NUMBER = '34.1'.freeze
 
 class UnsupportedLockSyntax < StandardError; end
@@ -228,6 +230,8 @@ def adapt_source(staged_name, original_bytes)
     }
   end
   if staged_name == 'thread.c'
+    require_integrity(Digest::SHA256.hexdigest(original_bytes) == THREAD_SOURCE_SHA256,
+      'archived next/thread.c differs from the pinned MTHREAD source')
     {
       "asm(\"movl\t%1,d0\"" => "asm(\"move.l\t%1,%%d0\"",
       "asm(\"movl\td0,%0\"" => "asm(\"move.l\t%%d0,%0\""
@@ -243,6 +247,22 @@ def adapt_source(staged_name, original_bytes)
         'to' => to
       }
     end
+
+    # This archived function stores trap #5's D0 in ret but has no C return.
+    # Clang therefore leaves the function result undefined; make the intended
+    # return explicit in the staged copy and record the exact transformation.
+    from = "asm(\"move.l\t%%d0,%0\" : \"=dm\" (ret));\n}"
+    count = bytes.scan(from).length
+    require_integrity(count == 1,
+      "expected one pinned ur_cthread_self result capture in thread.c, found #{count}")
+    replacement = "asm(\"move.l\t%%d0,%0\" : \"=dm\" (ret));\n\treturn ret;\n}"
+    bytes.sub!(from, replacement)
+    edits << {
+      'file' => staged_name,
+      'symbol' => 'ur_cthread_self returns the value captured from trap #5',
+      'from' => from,
+      'to' => replacement
+    }
   end
   [bytes, edits]
 end
