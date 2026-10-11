@@ -86,8 +86,11 @@ end
 
 patch_text = File.binread(patch_file)
 patch_headers = patch_text.lines.select { |line| line.start_with?('--- ', '+++ ') }
-unless patch_headers == ["--- a/internal.h\n", "+++ b/internal.h\n"]
-  abort 'compatibility patch must edit only a/internal.h to b/internal.h'
+unless patch_headers == [
+  "--- a/db.c\n", "+++ b/db.c\n",
+  "--- a/internal.h\n", "+++ b/internal.h\n"
+]
+  abort 'compatibility patch must edit only a/db.c and b/db.c, then a/internal.h and b/internal.h'
 end
 
 def expected_internal_header(original)
@@ -115,8 +118,24 @@ def expected_internal_header(original)
   lines.join
 end
 
+def expected_db_source(original)
+  old_accumulator = "\tregister long lo = 0L;\n"
+  new_accumulator = "\tregister unsigned long lo = 0UL;\n"
+  abort 'expected exactly one historical signed libdb hash accumulator' unless
+    original.scan(old_accumulator).length == 1
+
+  updated = original.sub(old_accumulator, new_accumulator)
+  old_loop = "\tregister unsigned long lo = 0UL;\n\t\n\tfor(i = d->k.n - 1; i >= 0; i--)"
+  new_loop = "\tregister unsigned long lo = 0UL;\n\n\tif (depth == 0)\n\t\treturn 0;\n\n\tfor(i = d->k.n - 1; i >= 0; i--)"
+  abort 'expected exactly one historical libdb hash loop entry' unless
+    updated.scan(old_loop).length == 1
+
+  updated.sub(old_loop, new_loop)
+end
+
 expected_files = source_files.dup
 expected_files['internal.h'] = expected_internal_header(source_files.fetch('internal.h'))
+expected_files['db.c'] = expected_db_source(source_files.fetch('db.c'))
 inputs_digest = Digest::SHA256.new
 source_files.keys.sort.each do |relative|
   inputs_digest.update("file\0#{relative}\0")

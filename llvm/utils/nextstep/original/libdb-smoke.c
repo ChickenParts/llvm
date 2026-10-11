@@ -26,6 +26,16 @@ static void fail_msg(const char *what, int rc)
   exit(1);
 }
 
+#ifdef NEXT_LIBDB_DIAGNOSTIC_PHASES
+static void report_phase(const char *name, int index)
+{
+  fprintf(stderr, "LLVM-NEXTSTEP-LIBDB-SMOKE-PHASE %s index=%d\n", name, index);
+}
+#define DB_PHASE(name, index) report_phase((name), (index))
+#else
+#define DB_PHASE(name, index) ((void)0)
+#endif
+
 static void check_success(int rc, const char *what)
 {
   /* Buffered stores/deletes can return a nonzero leaf-flag value, not 1. */
@@ -91,14 +101,22 @@ int main(int argc, char *argv[])
   base = argv[1];
 
   /* Create then open a fresh database at the guest-supplied base path. */
-  if (dbExists(base))
+  DB_PHASE("dbExists", 0);
+  if (dbExists(base)) {
+    DB_PHASE("dbUnlink-existing", 0);
     check_success(dbUnlink(base), "dbUnlink(existing)");
+    DB_PHASE("dbUnlink-existing-done", 0);
+  }
+  DB_PHASE("dbCreate", 0);
   check_success(dbCreate(base), "dbCreate");
+  DB_PHASE("dbCreate-done", 0);
+  DB_PHASE("dbInit-create", 0);
   db = dbInit(base);
   if (db == 0) {
     fprintf(stderr, "libdb-smoke: dbInit(create) returned null\n");
     return 1;
   }
+  DB_PHASE("dbInit-create-done", 0);
 
   /* Store an embedded-NUL key/value using explicit lengths. */
   memcpy(kbuf, bin_key, sizeof(bin_key));
@@ -107,7 +125,9 @@ int main(int argc, char *argv[])
   d.k.n = (unsigned short)sizeof(bin_key);
   d.c.s = vbuf;
   d.c.n = (unsigned short)sizeof(bin_val);
+  DB_PHASE("dbStore-binary", 0);
   check_success(dbStore(db, &d), "dbStore(binary)");
+  DB_PHASE("dbStore-binary-done", 0);
 
   /* Fetch it back with fresh adequately sized caller-owned buffers. */
   memcpy(fk, bin_key, sizeof(bin_key));
@@ -115,7 +135,9 @@ int main(int argc, char *argv[])
   f.k.n = (unsigned short)sizeof(bin_key);
   f.c.s = fv;
   f.c.n = (unsigned short)sizeof(fv);
+  DB_PHASE("dbFetch-binary", 0);
   check_success(dbFetch(db, &f), "dbFetch(binary)");
+  DB_PHASE("dbFetch-binary-done", 0);
   if (f.c.n != (unsigned short)sizeof(bin_val) ||
       memcmp(fv, bin_val, sizeof(bin_val)) != 0) {
     fprintf(stderr, "libdb-smoke: binary record mismatch\n");
@@ -129,13 +151,17 @@ int main(int argc, char *argv[])
   d.k.n = (unsigned short)sizeof(bin_key);
   d.c.s = vbuf;
   d.c.n = (unsigned short)sizeof(bin_val2);
+  DB_PHASE("dbStore-binary-overwrite", 0);
   check_success(dbStore(db, &d), "dbStore(binary-overwrite)");
+  DB_PHASE("dbStore-binary-overwrite-done", 0);
   memcpy(fk, bin_key, sizeof(bin_key));
   f.k.s = fk;
   f.k.n = (unsigned short)sizeof(bin_key);
   f.c.s = fv;
   f.c.n = (unsigned short)sizeof(fv);
+  DB_PHASE("dbFetch-binary-overwrite", 0);
   check_success(dbFetch(db, &f), "dbFetch(binary-overwrite)");
+  DB_PHASE("dbFetch-binary-overwrite-done", 0);
   if (f.c.n != (unsigned short)sizeof(bin_val2) ||
       memcmp(fv, bin_val2, sizeof(bin_val2)) != 0) {
     fprintf(stderr, "libdb-smoke: binary overwrite mismatch\n");
@@ -148,7 +174,9 @@ int main(int argc, char *argv[])
   m.k.n = (unsigned short)strlen(missing_name);
   m.c.s = fv;
   m.c.n = (unsigned short)sizeof(fv);
+  DB_PHASE("dbFetch-missing", 0);
   rc = dbFetch(db, &m);
+  DB_PHASE("dbFetch-missing-done", 0);
   check_failure(rc, "dbFetch(missing)");
 
   /* Delete behavior on a separate record; keep the binary record live. */
@@ -158,14 +186,20 @@ int main(int argc, char *argv[])
   t.k.n = (unsigned short)strlen(del_name);
   t.c.s = vbuf;
   t.c.n = (unsigned short)strlen(del_val);
+  DB_PHASE("dbStore-delete-temp", 0);
   check_success(dbStore(db, &t), "dbStore(delete-temp)");
+  DB_PHASE("dbStore-delete-temp-done", 0);
+  DB_PHASE("dbDelete", 0);
   check_success(dbDelete(db, &t), "dbDelete");
+  DB_PHASE("dbDelete-done", 0);
   memcpy(fk, del_name, sizeof(del_name));
   f.k.s = fk;
   f.k.n = (unsigned short)strlen(del_name);
   f.c.s = fv;
   f.c.n = (unsigned short)sizeof(fv);
+  DB_PHASE("dbFetch-after-delete", 0);
   rc = dbFetch(db, &f);
+  DB_PHASE("dbFetch-after-delete-done", 0);
   check_failure(rc, "dbFetch(after-delete)");
 
   /* Bulk load: 100 distinct keys each with an 80-byte content buffer. */
@@ -178,16 +212,22 @@ int main(int argc, char *argv[])
     b.k.n = key_len;
     b.c.s = vbuf;
     b.c.n = BULK_VALUE_LEN;
+    DB_PHASE("dbStore-bulk", i);
     check_success(dbStore(db, &b), "dbStore(bulk)");
+    DB_PHASE("dbStore-bulk-done", i);
   }
 
   /* Close the descriptor and reopen at the same base path. */
+  DB_PHASE("dbClose-before-reopen", 0);
   check_success(dbClose(db), "dbClose");
+  DB_PHASE("dbClose-before-reopen-done", 0);
+  DB_PHASE("dbInit-reopen", 0);
   db = dbInit(base);
   if (db == 0) {
     fprintf(stderr, "libdb-smoke: dbInit(reopen) returned null\n");
     return 1;
   }
+  DB_PHASE("dbInit-reopen-done", 0);
 
   /* Re-verify the overwritten binary record with fresh buffers. */
   memcpy(fk, bin_key, sizeof(bin_key));
@@ -195,7 +235,9 @@ int main(int argc, char *argv[])
   f.k.n = (unsigned short)sizeof(bin_key);
   f.c.s = fv;
   f.c.n = (unsigned short)sizeof(fv);
+  DB_PHASE("dbFetch-after-reopen", 0);
   check_success(dbFetch(db, &f), "dbFetch(binary-after-reopen)");
+  DB_PHASE("dbFetch-after-reopen-done", 0);
   if (f.c.n != (unsigned short)sizeof(bin_val2) ||
       memcmp(fv, bin_val2, sizeof(bin_val2)) != 0) {
     fprintf(stderr, "libdb-smoke: binary record mismatch after reopen\n");
@@ -211,7 +253,9 @@ int main(int argc, char *argv[])
     f.k.n = key_len;
     f.c.s = fv;
     f.c.n = (unsigned short)sizeof(fv);
+    DB_PHASE("dbFetch-bulk-after-reopen", i);
     check_success(dbFetch(db, &f), "dbFetch(bulk-after-reopen)");
+    DB_PHASE("dbFetch-bulk-after-reopen-done", i);
     if (f.c.n != BULK_VALUE_LEN ||
         memcmp(fv, bulk_expect, BULK_VALUE_LEN) != 0) {
       fprintf(stderr, "libdb-smoke: bulk record %d mismatch\n", i);
@@ -219,7 +263,9 @@ int main(int argc, char *argv[])
     }
   }
 
+  DB_PHASE("dbClose-final", 0);
   check_success(dbClose(db), "dbClose(final)");
+  DB_PHASE("dbClose-final-done", 0);
   printf("LLVM-NEXTSTEP-LIBDB-SMOKE-PASS bulk=%d value_len=%d\n",
          BULK_COUNT, BULK_VALUE_LEN);
   return 0;
