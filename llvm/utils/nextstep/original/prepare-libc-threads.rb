@@ -205,6 +205,29 @@ def compiler_provenance(compiler)
   }
 end
 
+def profile_c_flags(flags, profile)
+  profile ? flags + %w[-pg -fno-omit-frame-pointer] : flags.dup
+end
+
+def profile_assembly_flags(flags, profile)
+  profile ? flags + ['-pg'] : flags.dup
+end
+
+def archive_member_source(manifest, member)
+  source = manifest.fetch('source_map').keys.find do |name|
+    name.sub(/\.[cs]\z/, '.o') == member
+  end
+  require_integrity(!source.nil?, "archive member is absent from source recipe: #{member}")
+  source
+end
+
+def archive_member_object_path(manifest, member, object_dir, profile_object_dir = nil)
+  return File.join(object_dir, member) unless profile_object_dir
+
+  source = archive_member_source(manifest, member)
+  File.join(profile_object_dir, member)
+end
+
 def input_source_map(recipe)
   all = recipe.fetch('cfiles') + recipe.fetch('sfiles')
   all.to_h do |name|
@@ -486,6 +509,7 @@ def build_one(options)
   fail_with("unsupported optimization level #{level}") unless %w[0 1 2 3 s z].include?(level)
 
   mode = options.fetch(:mode)
+  profile = options.fetch(:profile, false)
   expected_mode = source_name.end_with?('.c') ? 'c' : 'asm'
   fail_with("#{source_name} must use #{expected_mode} mode") unless mode == expected_mode
 
@@ -520,6 +544,7 @@ def build_one(options)
       "-I#{sysroot}/usr/include/ansi", "-I#{sysroot}/usr/include/bsd",
       "-I#{sysroot}/usr/include/defaults", "-I#{sysroot}/usr/include/mach"
     ]
+    flags = profile_c_flags(flags, profile)
     flags << options.fetch(:resource_dir_flag) if options[:resource_dir_flag] &&
       !options.fetch(:resource_dir_flag).empty?
     compile_command = [
@@ -527,10 +552,10 @@ def build_one(options)
       source_path, '-o', raw_path
     ]
   else
-    flags = [
-      '--target=m68k-next-nextstep', "--sysroot=#{sysroot}", "-O#{level}",
-      '-g', '-DASSEMBLER'
-    ]
+    flags = ['--target=m68k-next-nextstep', "--sysroot=#{sysroot}", "-O#{level}"]
+    flags = profile_assembly_flags(flags, profile)
+    flags << '-g' unless profile
+    flags << '-DASSEMBLER'
     compile_command = [
       compiler, *flags, '-E', '-x', 'assembler-with-cpp', '-MD', '-MF',
       depfile_path, '-MT', object_path, source_path, '-o', raw_path
@@ -570,6 +595,8 @@ def build_one(options)
                   'adapter_edits' => manifest.fetch('adapter_edits').select do |edit|
                     edit.fetch('file') == source_name
                   end },
+    'profile_c_translation_unit' => profile && mode == 'c',
+    'profile_assembly_translation_unit' => profile && mode == 'asm',
     'compiler' => manifest.fetch('compiler'),
     'compile_mode' => mode,
     'compile_flags' => flags,
@@ -591,9 +618,11 @@ def build_one(options)
   }) + "\n")
 end
 
-def verify_archive_objects!(manifest, object_dir)
+def verify_archive_objects!(manifest, object_dir, profile_object_dir = nil)
   object_receipts = manifest.fetch('archive_members').to_h do |member|
-    path = File.join(object_dir, member)
+    source_name = archive_member_source(manifest, member) if profile_object_dir
+    path = archive_member_object_path(manifest, member, object_dir,
+                                      profile_object_dir)
     provenance_path = "#{path}.provenance.json"
     require_integrity(File.file?(path), "missing object member #{path}")
     require_integrity(File.file?(provenance_path),
@@ -601,6 +630,17 @@ def verify_archive_objects!(manifest, object_dir)
     provenance = JSON.parse(File.binread(provenance_path))
     require_integrity(provenance.fetch('compiler') == manifest.fetch('compiler'),
       "object compiler provenance differs from staged compiler for #{member}")
+    if profile_object_dir && source_name.end_with?('.c')
+      flags = provenance.fetch('compile_flags')
+      require_integrity(provenance.fetch('profile_c_translation_unit') == true &&
+                        flags.include?('-pg') && flags.include?('-fno-omit-frame-pointer'),
+        "PROF thread C object lacks the archived profiling flags: #{member}")
+    elsif profile_object_dir
+      flags = provenance.fetch('compile_flags')
+      require_integrity(provenance.fetch('profile_assembly_translation_unit') == true &&
+                        flags.include?('-pg') && !flags.include?('-fno-omit-frame-pointer'),
+        "PROF thread assembly member lacks the archived preprocessing flags: #{member}")
+    end
     expected_hash = provenance.fetch('outputs_sha256').fetch(member)
     actual_hash = Digest::SHA256.file(path).hexdigest
     require_integrity(actual_hash == expected_hash,
@@ -615,15 +655,19 @@ def build_archive(options)
   archive = File.expand_path(options.fetch(:archive))
   receipt_path = File.expand_path(options.fetch(:receipt))
   object_dir = File.realpath(options.fetch(:object_dir))
+  profile_object_dir = if options[:profile_object_dir]
+                         File.realpath(options.fetch(:profile_object_dir))
+                       end
   ar = File.realpath(options.fetch(:ar))
   # Keep llvm-ranlib's symlink path as argv[0]; resolving it to llvm-ar
   # makes the multicall binary parse the archive path as an ar operation.
   ranlib = File.expand_path(options.fetch(:ranlib))
   fail_with("ranlib is not executable: #{ranlib}") unless
     File.file?(ranlib) && File.executable?(ranlib)
-  object_receipts = verify_archive_objects!(manifest, object_dir)
+  object_receipts = verify_archive_objects!(manifest, object_dir,
+                                            profile_object_dir)
   object_paths = manifest.fetch('archive_members').map do |member|
-    File.join(object_dir, member)
+    archive_member_object_path(manifest, member, object_dir, profile_object_dir)
   end
   FileUtils.mkdir_p(File.dirname(archive))
   FileUtils.mkdir_p(File.dirname(receipt_path))
@@ -647,6 +691,8 @@ def build_archive(options)
       'sha256' => Digest::SHA256.file(archive).hexdigest,
       'member_order' => 'original CFILES then SFILES manifest order; llvm-ar symbol index',
       'archive_note' => 'The archived recipe uses lorder|tsort; this reproducibility build records the exact source manifest order and does not claim the historical dependency order.',
+      'profile_c_units' => !profile_object_dir.nil?,
+      'profile_s_units' => !profile_object_dir.nil?,
       'members' => actual_members
     },
     'objects' => object_receipts
@@ -669,6 +715,7 @@ OptionParser.new do |parser|
   parser.on('--compiler-include-dir PATH') { |value| options[:compiler_include_dir] = value }
   parser.on('--mach-include-dir PATH') { |value| options[:mach_include_dir] = value }
   parser.on('--resource-dir-flag FLAG') { |value| options[:resource_dir_flag] = value }
+  parser.on('--profile') { options[:profile] = true }
   parser.on('--stage-dir PATH') { |value| options[:stage_dir] = value }
   parser.on('--source-name NAME') { |value| options[:source_name] = value }
   parser.on('--mode MODE') { |value| options[:mode] = value }
@@ -679,6 +726,7 @@ OptionParser.new do |parser|
   parser.on('--archive PATH') { |value| options[:archive] = value }
   parser.on('--receipt PATH') { |value| options[:receipt] = value }
   parser.on('--object-dir PATH') { |value| options[:object_dir] = value }
+  parser.on('--profile-object-dir PATH') { |value| options[:profile_object_dir] = value }
   parser.on('--manifest PATH') { |value| options[:manifest] = value }
   parser.on('--ar PATH') { |value| options[:ar] = value }
   parser.on('--ranlib PATH') { |value| options[:ranlib] = value }
