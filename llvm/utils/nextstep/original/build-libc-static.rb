@@ -22,6 +22,309 @@ SOURCE_TOOL_PATHS = %w[
   sgcmds-18/usr.bin/vers_string/vers_string.csh
 ].freeze
 
+# Port the symbol-table part of the archived indr.c for 32-bit big-endian
+# Mach-O objects. llvm-objcopy's --redefine-syms also changes local and STAB
+# names; the original utility only translates N_EXT entries.
+class MachOIndr
+  MH_MAGIC = 0xfeedface
+  MH_OBJECT = 1
+  CPU_TYPE_MC680X0 = 6
+  LC_SEGMENT = 1
+  LC_SYMTAB = 2
+  LC_SYMSEG = 3
+  N_EXT = 0x01
+  N_STAB = 0xe0
+  NLIST_SIZE = 12
+
+  Parsed = Struct.new(:cpu_type, :file_type, :symtab_offset, :symoff, :nsyms,
+                      :stroff, :strsize, :symbols, :segoff, :segsize,
+                      :symseg_offset,
+                      keyword_init: true)
+  Symbol = Struct.new(:strx, :type, :section, :description, :value, :name,
+                      keyword_init: true)
+
+  class Failure < StandardError; end
+
+  def self.translate(bytes, aliases)
+    bytes = bytes.b
+    parsed = parse(bytes)
+    return bytes if parsed.symtab_offset.nil?
+    translate_parsed(bytes, parsed, aliases)
+  end
+
+  def self.translate_parsed(bytes, parsed, aliases)
+    bytes = bytes.b
+    unless aliases.all? { |from, to| from.is_a?(String) && to.is_a?(String) }
+      raise Failure, 'indr alias map must contain string names'
+    end
+    aliases = aliases.to_h { |from, to| [from.b, to.b] }
+    alias_conflicts = aliases.keys & aliases.values
+    raise Failure, "indr alias list contains a target/source conflict: #{alias_conflicts.inspect}" unless
+      alias_conflicts.empty?
+    target_names = aliases.values.to_h { |name| [name, true] }
+    string_table = "\0".b * 4
+    symbol_table = String.new(encoding: Encoding::BINARY)
+
+    parsed.symbols.each do |symbol|
+      name = symbol.name
+      if (symbol.type & N_EXT) != 0 && target_names.key?(name)
+        raise Failure, "external symbol #{name.inspect} conflicts with an indr target"
+      end
+      translated_name = (symbol.type & N_EXT) != 0 ? aliases.fetch(name, name) : name
+      if symbol.strx.zero?
+        new_strx = 0
+      else
+        new_strx = string_table.bytesize
+        string_table << translated_name << "\0"
+      end
+      symbol_table << [new_strx, symbol.type, symbol.section,
+                       symbol.description, symbol.value].pack('NCCnN')
+    end
+
+    string_table << "\0" * ((4 - (string_table.bytesize % 4)) % 4)
+    raise Failure, 'indr string table exceeds the Mach-O 32-bit format' if
+      string_table.bytesize > 0xffff_ffff
+    string_table[0, 4] = [string_table.bytesize].pack('N')
+
+    output = String.new(encoding: Encoding::BINARY)
+    output << bytes.byteslice(0, parsed.symoff)
+    output << symbol_table
+    output << string_table
+    output << bytes.byteslice(parsed.segoff, parsed.segsize) if parsed.segsize.positive?
+    new_stroff = parsed.symoff + symbol_table.bytesize
+    write_u32(output, parsed.symtab_offset + 16, new_stroff)
+    write_u32(output, parsed.symtab_offset + 20, string_table.bytesize)
+    if parsed.symseg_offset
+      write_u32(output, parsed.symseg_offset + 8,
+                new_stroff + string_table.bytesize)
+    end
+    output
+  end
+
+  def self.parse(bytes)
+    bytes = bytes.b
+    fail!('truncated Mach-O header') if bytes.bytesize < 28
+    fail!('indr requires a 32-bit big-endian Mach-O object') unless
+      read_u32(bytes, 0) == MH_MAGIC
+    cpu_type = read_u32(bytes, 4)
+    file_type = read_u32(bytes, 12)
+    fail!('indr requires an M68k MH_OBJECT') unless
+      cpu_type == CPU_TYPE_MC680X0 && file_type == MH_OBJECT
+    ncmds = read_u32(bytes, 16)
+    sizeofcmds = read_u32(bytes, 20)
+    commands_end = 28 + sizeofcmds
+    fail!('Mach-O load commands extend past the object') if commands_end > bytes.bytesize
+
+    cursor = 28
+    symtab_offset = nil
+    symseg_offset = nil
+    symtab = nil
+    symseg = nil
+    ncmds.times do |index|
+      fail!("truncated Mach-O load command #{index}") if cursor + 8 > commands_end
+      command = read_u32(bytes, cursor)
+      command_size = read_u32(bytes, cursor + 4)
+      fail!("invalid Mach-O load command #{index} size") if
+        command_size < 8 || (command_size % 4) != 0 || cursor + command_size > commands_end
+      if command == LC_SYMTAB
+        fail!('Mach-O has duplicate or malformed LC_SYMTAB') if
+          symtab || command_size != 24
+        symtab_offset = cursor
+        symtab = {
+          symoff: read_u32(bytes, cursor + 8),
+          nsyms: read_u32(bytes, cursor + 12),
+          stroff: read_u32(bytes, cursor + 16),
+          strsize: read_u32(bytes, cursor + 20)
+        }
+      elsif command == LC_SYMSEG
+        fail!('Mach-O has duplicate or malformed LC_SYMSEG') if
+          symseg || command_size != 16
+        symseg_offset = cursor
+        symseg = { offset: read_u32(bytes, cursor + 8),
+                   size: read_u32(bytes, cursor + 12) }
+      end
+      cursor += command_size
+    end
+    fail!('Mach-O load command sizes do not match sizeofcmds') unless cursor == commands_end
+    if symtab.nil?
+      fail!('Mach-O object has LC_SYMSEG without LC_SYMTAB') if symseg
+      return Parsed.new(cpu_type: cpu_type, file_type: file_type,
+                        symtab_offset: nil, symoff: nil, nsyms: 0,
+                        stroff: nil, strsize: 0, symbols: [],
+                        segoff: bytes.bytesize, segsize: 0,
+                        symseg_offset: nil)
+    end
+
+    symoff = symtab.fetch(:symoff)
+    nsyms = symtab.fetch(:nsyms)
+    stroff = symtab.fetch(:stroff)
+    strsize = symtab.fetch(:strsize)
+    symbols_end = symoff + nsyms * NLIST_SIZE
+    fail!('Mach-O symbol table extends past the object') if symbols_end > bytes.bytesize
+    fail!('Mach-O symbol table does not precede its string table') if symbols_end > stroff
+    fail!('Mach-O string table extends past the object') if stroff + strsize > bytes.bytesize
+    segoff = symseg ? symseg.fetch(:offset) : stroff + strsize
+    segsize = symseg ? symseg.fetch(:size) : 0
+    fail!('Mach-O symbol segment overlaps the string table') if segoff < stroff + strsize
+    fail!('Mach-O symbol segment extends past the object') if segoff + segsize > bytes.bytesize
+    string_bytes = bytes.byteslice(stroff, strsize)
+    symbols = nsyms.times.map do |index|
+      offset = symoff + index * NLIST_SIZE
+      strx = read_u32(bytes, offset)
+      type = bytes.getbyte(offset + 4)
+      section = bytes.getbyte(offset + 5)
+      description = bytes.byteslice(offset + 6, 2).unpack1('n')
+      value = read_u32(bytes, offset + 8)
+      name = nil
+      unless strx.zero?
+        fail!("bad Mach-O string-table index in symbol #{index}") if strx >= strsize
+        terminator = string_bytes.index("\0", strx)
+        fail!("unterminated Mach-O symbol name in symbol #{index}") unless terminator
+        name = string_bytes.byteslice(strx, terminator - strx)
+      end
+      Symbol.new(strx: strx, type: type, section: section,
+                 description: description, value: value, name: name)
+    end
+    Parsed.new(cpu_type: cpu_type, file_type: file_type,
+               symtab_offset: symtab_offset, symoff: symoff, nsyms: nsyms,
+               stroff: stroff, strsize: strsize, symbols: symbols,
+               segoff: segoff, segsize: segsize,
+               symseg_offset: symseg_offset)
+  end
+
+  def self.self_test!(readobj_path = nil)
+    bytes = self_test_object
+    before = parse(bytes)
+    output = translate(bytes, '_rename_me' => '__rename_me')
+    after = parse(output)
+    before_names = before.symbols.map(&:name)
+    names = after.symbols.map(&:name)
+    raise "indr fixture names mismatch: #{before_names.inspect}" unless
+      before_names == %w[_rename_me _rename_me _rename_me _keep_me].map(&:b)
+    raise "indr external/local/STAB test failed: #{names.inspect}" unless
+      names == %w[__rename_me _rename_me _rename_me _keep_me].map(&:b)
+    raise 'indr fixture does not cover external, local, STAB, and undefined symbols' unless
+      (before.symbols[0].type & N_EXT) != 0 &&
+      (before.symbols[1].type & N_EXT).zero? &&
+      (before.symbols[2].type & N_STAB) != 0 &&
+      (before.symbols[3].type & N_EXT) != 0
+    raise 'indr changed nlist attributes or symbol order' unless
+      before.symbols.map { |s| [s.type, s.section, s.description, s.value] } ==
+        after.symbols.map { |s| [s.type, s.section, s.description, s.value] }
+
+    # The two synthetic relocation records reference nlist entries 0 and 3.
+    # Translation changes entry 0's name while both referent indices and the
+    # complete relocation bytes remain unchanged.
+    relocation_offset = 184
+    relocation_bytes = 16
+    before_relocations = bytes.byteslice(relocation_offset, relocation_bytes)
+    after_relocations = output.byteslice(relocation_offset, relocation_bytes)
+    raise 'indr changed relocation records' unless before_relocations == after_relocations
+    referents = 2.times.map do |index|
+      word = after_relocations.byteslice(index * 8 + 4, 4).unpack1('N')
+      (word >> 8) & 0x00ff_ffff
+    end
+    raise "indr changed relocation referents: #{referents.inspect}" unless referents == [0, 3]
+    raise 'indr relocation aliases do not resolve through the unchanged nlist indices' unless
+      referents.map { |index| [before.symbols[index].name, after.symbols[index].name] } ==
+        [['_rename_me'.b, '__rename_me'.b], ['_keep_me'.b, '_keep_me'.b]]
+    raise 'indr did not update the Mach-O string-table size' unless after.strsize == 48
+    begin
+      translate(bytes, '_rename_me' => '_keep_me')
+      raise 'indr accepted an external symbol that conflicts with an indirect target'
+    rescue Failure
+      # The historical indr table rejects a target spelling already present
+      # as an external symbol, including an undefined reference.
+    end
+    symbol_less = self_test_symbol_less_object
+    raise 'indr did not preserve a symbol-less object byte-for-byte' unless
+      translate(symbol_less, '_rename_me' => '__rename_me') == symbol_less
+    if readobj_path
+      raise "missing llvm-readobj executable: #{readobj_path}" unless
+        File.file?(readobj_path) && File.executable?(readobj_path)
+      Dir.mktmpdir('next-libc-indr-readobj-') do |directory|
+        input_path = File.join(directory, 'indr-input.o')
+        output_path = File.join(directory, 'indr-output.o')
+        File.binwrite(input_path, bytes)
+        File.binwrite(output_path, output)
+        stdout, stderr, status = Open3.capture3(readobj_path, '--symbols', '--relocations',
+                                                input_path, output_path)
+        raise "llvm-readobj rejected the indr object fixture: #{stderr}#{stdout}" unless
+          status.success?
+        translated_output = stdout.split("File: #{output_path}\n", 2).last
+        raise 'llvm-readobj omitted the translated indr fixture' unless translated_output
+        raise 'llvm-readobj did not report preserved local and STAB spellings' unless
+          translated_output.scan('Name: _rename_me').length == 2 &&
+          translated_output.include?('Type: SymDebugTable')
+        raise 'llvm-readobj did not report the renamed external relocation referent' unless
+          translated_output.include?('GENERIC_RELOC_VANILLA 0 __rename_me')
+        raise 'llvm-readobj changed the other external relocation referent' unless
+          translated_output.include?('GENERIC_RELOC_VANILLA 0 _keep_me')
+      end
+    end
+    puts 'original indr external-symbol translation self-test passed'
+  end
+
+  def self.self_test_object
+    # One __TEXT section, two relocation records, and four nlist entries. The
+    # local and STAB entries deliberately share the external symbol spelling.
+    section_data_offset = 176
+    relocation_offset = 184
+    symoff = 200
+    names = "\0_rename_me\0_keep_me\0".b
+    symbol_records = [
+      [1, 0x0f, 1, 0, 0], # N_SECT | N_EXT _rename_me
+      [1, 0x0e, 1, 0, 4], # local N_SECT with the same spelling
+      [1, 0x24, 0, 0, 0], # N_FUN STAB with the same spelling
+      [12, 0x01, 0, 0, 0] # N_UNDF | N_EXT _keep_me
+    ].map { |record| record.pack('NCCnN') }.join.b
+    strsize = names.bytesize
+    stroff = symoff + symbol_records.bytesize
+    segment = [LC_SEGMENT, 124].pack('N2') + "__TEXT\0".b.ljust(16, "\0") +
+              [0, 8, section_data_offset, 8, 7, 7, 1, 0].pack('N8')
+    section = "__text\0".b.ljust(16, "\0") + "__TEXT\0".b.ljust(16, "\0") +
+              [0, 8, section_data_offset, 2, relocation_offset, 2,
+               0, 0, 0].pack('N9')
+    symtab_command = [LC_SYMTAB, 24, symoff, 4, stroff, strsize].pack('N6')
+    header = [MH_MAGIC, CPU_TYPE_MC680X0, 2, MH_OBJECT,
+              2, 148, 0].pack('N7')
+    section_data = "\0".b * 8
+    relocation_records = [
+      [0, (0 << 8) | (2 << 5) | (1 << 4)],
+      [4, (3 << 8) | (2 << 5) | (1 << 4)]
+    ].map { |record| record.pack('N2') }.join.b
+    object = header + segment + section + symtab_command + section_data +
+             relocation_records + symbol_records + names
+    raise 'indr synthetic object layout error' unless
+    object.bytesize == stroff + strsize && object.byteslice(0, 4).unpack1('N') == MH_MAGIC
+    object
+  end
+
+  def self.self_test_symbol_less_object
+    segment = [LC_SEGMENT, 56].pack('N2') + "__TEXT\0".b.ljust(16, "\0") +
+              [0, 0, 0, 0, 7, 7, 0, 0].pack('N8')
+    [MH_MAGIC, CPU_TYPE_MC680X0, 2, MH_OBJECT, 1, segment.bytesize, 0].pack('N7') +
+      segment
+  end
+
+  def self.read_u32(bytes, offset)
+    fail!("truncated Mach-O word at offset #{offset}") if offset < 0 || offset + 4 > bytes.bytesize
+    bytes.byteslice(offset, 4).unpack1('N')
+  end
+  private_class_method :read_u32
+
+  def self.write_u32(bytes, offset, value)
+    fail!("Mach-O word write out of bounds at offset #{offset}") if offset < 0 || offset + 4 > bytes.bytesize
+    bytes[offset, 4] = [value].pack('N')
+  end
+  private_class_method :write_u32
+
+  def self.fail!(message)
+    raise Failure, message
+  end
+  private_class_method :fail!
+end
+
 class StaticLibcBuild
   class Failure < StandardError; end
 
@@ -51,7 +354,7 @@ class StaticLibcBuild
     @optimization_level = options.fetch(:optimization_level)
     fail "unsupported optimization level #{@optimization_level.inspect}" unless
       @optimization_level.match?(/\A(?:0|1|2|3|s|z)\z/)
-    @tools = %i[ar ranlib nm objcopy mc linker compiler].to_h do |key|
+    @tools = %i[ar ranlib nm mc linker compiler].to_h do |key|
       path = self.class.tool_path(options.fetch(key))
       [key, path]
     end
@@ -92,27 +395,35 @@ class StaticLibcBuild
       run_tool([@tools.fetch(:ranlib), base_archive], 'index original lorder archive')
 
       aliases = calculate_indirections(base_archive, temporary)
-      alias_map = File.join(temporary, 'indr-symbol-map.txt')
-      File.write(alias_map, aliases.map { |name| "#{name} _#{name}" }.join("\n") +
-                            (aliases.empty? ? '' : "\n"))
-
       translated_archive = File.join(temporary, 'libc.a.translated')
-      if aliases.empty?
-        FileUtils.cp(base_archive, translated_archive)
-      else
-        run_tool([@tools.fetch(:objcopy), "--redefine-syms=#{alias_map}",
-                  base_archive, translated_archive], 'apply historical indr renames')
-      end
-      translated_names = archive_members(translated_archive)
-      fail 'indr changed the lorder archive member list' unless translated_names == order
-
       translated_dir = File.join(temporary, 'translated')
       FileUtils.mkdir_p(translated_dir)
-      run_tool([@tools.fetch(:ar), 'x', translated_archive],
-               'extract the symbol-translated original archive', chdir: translated_dir)
+      run_tool([@tools.fetch(:ar), 'x', base_archive],
+               'extract original lorder archive for historical indr', chdir: translated_dir)
       extracted_names = Dir.children(translated_dir).sort
-      fail 'translated archive extraction differs from its member list' unless
-        extracted_names == translated_names.sort
+      fail 'extracted lorder archive member list differs from its order' unless
+        extracted_names == order.sort
+      alias_map = aliases.to_h { |name| [name, "_#{name}"] }
+      symbol_less_members = []
+      order.each do |member|
+        object_path = File.join(translated_dir, member)
+        object_bytes = File.binread(object_path)
+        parsed_object = MachOIndr.parse(object_bytes)
+        if parsed_object.symtab_offset.nil?
+          symbol_less_members << member
+          translated_bytes = object_bytes
+        else
+          translated_bytes = MachOIndr.translate_parsed(object_bytes, parsed_object, alias_map)
+        end
+        temporary_path = "#{object_path}.indr"
+        File.binwrite(temporary_path, translated_bytes)
+        File.rename(temporary_path, object_path)
+      end
+      run_tool([@tools.fetch(:ar), 'cr', translated_archive, *order],
+               'archive original members after historical indr translation',
+               chdir: translated_dir)
+      translated_names = archive_members(translated_archive)
+      fail 'indr changed the lorder archive member list' unless translated_names == order
 
       alias_objects = build_alias_objects(aliases, temporary)
       final_archive = File.join(@output_dir, 'libc_static.a')
@@ -158,7 +469,9 @@ class StaticLibcBuild
         'ind_list' => aliases,
         'ind_list_sha256' => Digest::SHA256.hexdigest(aliases.join("\n") +
                                                        (aliases.empty? ? '' : "\n")),
-        'indr_semantics' => 'rename each _name to __name throughout all members; prepend N_INDR _name -> __name members in sorted IND_LIST order',
+        'indr_semantics' => 'rename only matching N_EXT names _name to __name; preserve local and STAB names and nlist indices; prepend N_INDR _name -> __name members in sorted IND_LIST order',
+        'indr_symbol_less_members' => symbol_less_members,
+        'indr_translated_archive_sha256' => Digest::SHA256.file(translated_archive).hexdigest,
         'alias_objects' => alias_objects.map do |path|
           { 'member' => File.basename(path),
             'sha256' => Digest::SHA256.file(path).hexdigest }
@@ -683,7 +996,8 @@ class StaticLibcBuild
   end
 end
 
-def self_test!
+def self_test!(readobj_path = nil)
+  MachOIndr.self_test!(readobj_path)
   builder = StaticLibcBuild.allocate
   graph = [['a.o', 'a.o'], ['b.o', 'b.o'], ['c.o', 'c.o'],
            ['a.o', 'b.o'], ['b.o', 'c.o']]
@@ -731,16 +1045,16 @@ if $PROGRAM_NAME == __FILE__
       parser.on('--ar FILE') { |value| options[:ar] = value }
       parser.on('--ranlib FILE') { |value| options[:ranlib] = value }
       parser.on('--nm FILE') { |value| options[:nm] = value }
-      parser.on('--objcopy FILE') { |value| options[:objcopy] = value }
       parser.on('--mc FILE') { |value| options[:mc] = value }
       parser.on('--linker FILE') { |value| options[:linker] = value }
       parser.on('--compiler FILE') { |value| options[:compiler] = value }
+      parser.on('--readobj FILE') { |value| options[:readobj] = value }
       parser.on('--verify-manifest') { options[:verify_manifest] = true }
       parser.on('--self-test') { options[:self_test] = true }
     end.parse!
     abort 'unexpected arguments' unless ARGV.empty?
     if options[:self_test]
-      self_test!
+      self_test!(options[:readobj])
     elsif options[:verify_manifest]
       abort 'missing required options: source_root, libc_root, manifest' unless
         options[:source_root] && options[:libc_root] && options[:manifest]
@@ -749,7 +1063,7 @@ if $PROGRAM_NAME == __FILE__
     else
       required = %i[source_root libc_root manifest output_dir optimization_level version_object
                     version_receipt ansi_object crt0_object ar ranlib
-                    nm objcopy mc linker compiler]
+                    nm mc linker compiler]
       missing = required.reject { |key| options.key?(key) }
       abort "missing required options: #{missing.join(', ')}" unless missing.empty?
       StaticLibcBuild.new(options).run!
