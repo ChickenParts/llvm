@@ -7,7 +7,7 @@
 # RUN: ld64.lld -arch m68k -r -o %t/partial2.o %t/partial.o
 # RUN: llvm-readobj --sections --section-data --relocations --symbols %t/partial2.o | FileCheck %s --check-prefix=PARTIAL
 # RUN: ld64.lld -arch m68k -static -e _start -o %t/final %t/partial2.o
-# RUN: llvm-readobj --sections --section-data --symbols %t/final | FileCheck %s --check-prefix=FINAL
+# RUN: llvm-readobj --sections --section-data --symbols %t/final | FileCheck %s --check-prefix=FINAL --implicit-check-not='ExtReloc (0x2)' --implicit-check-not='LocReloc (0x1)'
 
 # The intermediate object must retain debug payload and its relocations, while
 # assigning stable offsets to real S_ZEROFILL sections and retaining tentative
@@ -17,18 +17,24 @@
 # PARTIAL: Name: __data
 # PARTIAL: Name: __bss
 # PARTIAL: Size: 0x18
+# PARTIAL: Offset: 0
 # PARTIAL: Type: ZeroFill (0x1)
 # PARTIAL: Name: __debug_addr
 # PARTIAL: RelocationCount: 2
 # PARTIAL: Attributes [ (0x20001)
 # PARTIAL: SectionData (
-# PARTIAL: 0000: 00000000
+# PARTIAL: 0000: 00000000 00000020
+# PARTIAL: Section __debug_addr {
+# PARTIAL-NEXT: 0x0 0 2 0 GENERIC_RELOC_VANILLA 0 __text
+# PARTIAL-NEXT: 0x4 0 2 0 GENERIC_RELOC_VANILLA 0 __bss
+# PARTIAL-NEXT: }
 # PARTIAL-DAG: Name: _start
 # PARTIAL-DAG: Name: _zero_a
 # PARTIAL-DAG: Name: _zero_b
 # PARTIAL-DAG: Name: _second
 # PARTIAL-DAG: Name: _tentative
 # PARTIAL-DAG: Type: Undef (0x0)
+# PARTIAL-DAG: Flags [ (0x400)
 # PARTIAL-DAG: Value: 0x10
 # FINAL: Name: __common
 # FINAL: Size: 0x10
