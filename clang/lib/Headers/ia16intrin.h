@@ -49,8 +49,16 @@ typedef ia16_saved_registers_t __attribute__((address_space(2))) *
     ia16_saved_registers_ptr_t;
 typedef __ia16_regs ia16_regs_t;
 
-/* Only valid directly inside an interrupt handler. The compiler restores
- * edited registers on IRET; IP, CS and FLAGS are in the separate frame.
+/* Valid inside an IA-16 interrupt handler or a saved-register far callback.
+ * The pointer is a near offset qualified with address space 2, so every
+ * access is relative to SS and the image excludes both the far return address
+ * and an interrupt hardware frame. The compiler restores edited registers
+ * from this SS-relative image. An interrupt handler returns with IRET; a far
+ * callback returns with RETF. IP, CS and FLAGS are separate from this image
+ * and are not callback outputs. The callback's editable-register behavior is
+ * a foreign far-CALL entry contract; compiler-generated C calls must not keep
+ * live values across a callback invocation that edits the corresponding
+ * image fields.
  */
 #define ia16_interrupt_registers()                                             \
   ((ia16_saved_registers_ptr_t)__builtin_ia16_interrupt_registers())

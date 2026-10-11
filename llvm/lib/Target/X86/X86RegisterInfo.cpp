@@ -14,6 +14,7 @@
 
 #include "X86RegisterInfo.h"
 #include "X86FrameLowering.h"
+#include "X86IA16CallUtils.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
 #include "llvm/ADT/BitVector.h"
@@ -303,6 +304,14 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   if (MF->getFunction().hasFnAttribute("no_caller_saved_registers"))
     CC = CallingConv::X86_INTR;
 
+  // A saved-register far callback has an editable image of every incoming
+  // IA-16 register. Its body save list is separate from the callback CC's
+  // no-register call-preserved mask because the entry is reached by a foreign
+  // FAR CALL rather than an ordinary compiler-generated call.
+  if (IsIA16 &&
+      (CC == CallingConv::X86_IA16_FarCallback || isIA16FarCallback(F)))
+    return CSR_16_AllRegs_SaveList;
+
   // If atribute specified, override the CSRs normally specified by the
   // calling convention and use the empty set instead.
   if (MF->getFunction().hasFnAttribute("no_callee_saved_registers"))
@@ -382,6 +391,10 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
     if (CallsEHReturn)
       return CSR_64EHRet_SaveList;
     return CSR_64_SaveList;
+  case CallingConv::X86_IA16_FarCallback:
+    if (IsIA16)
+      return CSR_16_AllRegs_SaveList;
+    return CSR_NoRegs_SaveList;
   case CallingConv::X86_INTR:
     if (IsIA16)
       return CSR_16_AllRegs_SaveList;
@@ -533,6 +546,8 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
     return CSR_64_SwiftTail_RegMask;
   case CallingConv::X86_64_SysV:
     return CSR_64_RegMask;
+  case CallingConv::X86_IA16_FarCallback:
+    return CSR_16_FarCallback_RegMask;
   case CallingConv::X86_INTR:
     if (IsIA16)
       return CSR_16_AllRegs_RegMask;

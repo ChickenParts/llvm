@@ -2177,6 +2177,18 @@ static void DiagnoseCallingConvCast(Sema &Self, const ExprResult &SrcExpr,
   if (SrcCC == DstCC)
     return;
 
+  // The IA16 far callback convention is a foreign-entry contract. An
+  // explicit cast to or from an ordinary C function pointer cannot turn it
+  // into a compiler-callable function type, so diagnose both directions even
+  // when the source is a pointer variable rather than a named declaration.
+  if (SrcCC == CC_IA16FarCallback || DstCC == CC_IA16FarCallback) {
+    StringRef SrcCCName = FunctionType::getNameForCallConv(SrcCC);
+    StringRef DstCCName = FunctionType::getNameForCallConv(DstCC);
+    Self.Diag(OpRange.getBegin(), diag::warn_cast_calling_conv)
+        << SrcCCName << DstCCName << OpRange;
+    return;
+  }
+
   // We have a calling convention cast. Check if the source is a pointer to a
   // known, specific function that has already been defined.
   Expr *Src = SrcExpr.get()->IgnoreParenImpCasts();

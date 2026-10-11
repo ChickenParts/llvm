@@ -140,7 +140,7 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   // introduce a frame pointer after assignCalleeSavedSpillSlots has already
   // decided whether to reserve the BP save slot.
   if (IsIA16) {
-    if (MF.getFunction().getCallingConv() == CallingConv::X86_INTR)
+    if (isIA16SavedRegisterFunction(MF.getFunction()))
       return true;
     for (int FI = MFI.getObjectIndexBegin(), E = MFI.getObjectIndexEnd();
          FI != E; ++FI) {
@@ -2149,7 +2149,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // balanced CS-to-DS transfer. These instructions have implicit operands, so
   // they cannot use the GPR push/CFI loop above. IA16 always has a frame
   // pointer.
-  if (IsIA16 && Fn.getCallingConv() == CallingConv::X86_INTR) {
+  if (IsIA16 && isIA16SavedRegisterFunction(Fn)) {
     while (MBBI != MBB.end() && MBBI->getFlag(MachineInstr::FrameSetup)) {
       unsigned Opc = MBBI->getOpcode();
       if (Opc != X86::PUSHDS16 && Opc != X86::PUSHES16 &&
@@ -2489,7 +2489,8 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // TODO: We should also emit cld if we detect the use of std, but as of now,
   // the compiler does not even emit that instruction or even define it, so in
   // practice, this would only happen with inline asm, which we cover anyway.
-  if (Fn.getCallingConv() == CallingConv::X86_INTR) {
+  if (Fn.getCallingConv() == CallingConv::X86_INTR ||
+      (IsIA16 && isIA16FarCallback(Fn))) {
     bool NeedsCLD = IsIA16;
 
     for (const MachineBasicBlock &B : MF) {
@@ -3250,8 +3251,7 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
   // The manually emitted IA16 interrupt DS/ES pushes occupy fixed slots after
   // the GPRs. Account for them before placing any locals or outgoing arguments,
   // and include them in the size used to restore SP before the first pop.
-  if (STI.isIA16() &&
-      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+  if (STI.isIA16() && isIA16SavedRegisterFunction(MF.getFunction())) {
     for (unsigned I = 0; I != 2; ++I) {
       SpillSlotOffset -= SlotSize;
       CalleeSavedFrameSize += SlotSize;
@@ -3359,9 +3359,8 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
     }
   }
 
-  // IA-16 interrupt handlers: push segment registers after GPRs.
-  if (STI.isIA16() &&
-      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+  // IA-16 saved-register entries: push segment registers after GPRs.
+  if (STI.isIA16() && isIA16SavedRegisterFunction(MF.getFunction())) {
     BuildMI(MBB, MI, DL, TII.get(X86::PUSHDS16))
         .setMIFlag(MachineInstr::FrameSetup);
     BuildMI(MBB, MI, DL, TII.get(X86::PUSHES16))
@@ -3486,10 +3485,9 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
         .setMIFlag(MachineInstr::FrameDestroy);
   }
 
-  // IA-16 interrupt handlers: pop segment registers before GPRs (reverse of
+  // IA-16 saved-register entries: pop segment registers before GPRs (reverse of
   // prologue push order).
-  if (STI.isIA16() &&
-      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+  if (STI.isIA16() && isIA16SavedRegisterFunction(MF.getFunction())) {
     BuildMI(MBB, MI, DL, TII.get(X86::POPES16))
         .setMIFlag(MachineInstr::FrameDestroy);
     BuildMI(MBB, MI, DL, TII.get(X86::POPDS16))
@@ -3548,9 +3546,8 @@ void X86FrameLowering::determineCalleeSaves(MachineFunction &MF,
     }
   }
 
-  // IA-16 interrupt handlers must save all GPRs unconditionally.
-  if (STI.isIA16() &&
-      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+  // IA-16 saved-register entries must save all GPRs unconditionally.
+  if (STI.isIA16() && isIA16SavedRegisterFunction(MF.getFunction())) {
     SavedRegs.set(X86::AX);
     SavedRegs.set(X86::CX);
     SavedRegs.set(X86::DX);

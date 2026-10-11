@@ -2196,6 +2196,9 @@ static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
   case CC_X86WatCall:
     // DWARF has no standardized Watcom register convention code.
     return 0;
+  case CC_IA16FarCallback:
+    // The foreign-entry callback convention has no DWARF standard code.
+    return 0;
   case CC_Win64:
     return llvm::dwarf::DW_CC_LLVM_Win64;
   case CC_X86_64SysV:

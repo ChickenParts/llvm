@@ -99,6 +99,8 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
     return IsIA16 ? llvm::CallingConv::X86_Pascal16 : llvm::CallingConv::C;
   case CC_X86WatCall:
     return llvm::CallingConv::X86_WatCall;
+  case CC_IA16FarCallback:
+    return llvm::CallingConv::X86_IA16_FarCallback;
   // TODO: Add support for __vectorcall to LLVM.
   case CC_X86VectorCall:
     return llvm::CallingConv::X86_VectorCall;

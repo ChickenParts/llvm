@@ -3368,6 +3368,7 @@ void MicrosoftCXXNameMangler::mangleCallingConvention(CallingConv CC,
     case CC_Win64:
     case CC_X86_64SysV:
     case CC_C:
+    case CC_IA16FarCallback:
       Out << 'A';
       return;
     case CC_X86Pascal:

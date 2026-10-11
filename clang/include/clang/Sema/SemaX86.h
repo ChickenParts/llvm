@@ -35,6 +35,14 @@ public:
   bool CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                 CallExpr *TheCall);
 
+  /// Validate IA16 memory-model attributes and canonicalize an IA16 far
+  /// function declaration to the explicit far-code address space.  Previous
+  /// is the visible representative declaration, when one exists, so an
+  /// unannotated definition can inherit a far prototype before type merging.
+  bool checkIA16FunctionAttributes(FunctionDecl *FD,
+                                   const FunctionDecl *Previous = nullptr);
+  bool isIA16FarCallback(const FunctionDecl *FD) const;
+
   void handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL);
   void handleForceAlignArgPointerAttr(Decl *D, const ParsedAttr &AL);
 

@@ -1157,6 +1157,11 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_X86WatCall:
       OS << " __attribute__((watcall))";
       break;
+    case CC_IA16FarCallback:
+      // This internal convention is selected by Sema for the
+      // ia16_far+ia16_saveregs callback type. Its source spelling is carried
+      // by the ia16_far attributed type instead.
+      break;
     case CC_AAPCS:
       OS << " __attribute__((pcs(\"aapcs\")))";
       break;

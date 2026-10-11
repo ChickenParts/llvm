@@ -7562,6 +7562,11 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
       Diag(Fn->getExprLoc(), diag::err_anyx86_interrupt_called);
       return ExprError();
     }
+    if (const auto *FT = FDecl->getType()->getAs<FunctionType>();
+        FT && FT->getCallConv() == CC_IA16FarCallback) {
+      Diag(Fn->getExprLoc(), diag::err_ia16_far_callback_called);
+      return ExprError();
+    }
     if (FDecl->hasAttr<ARMInterruptAttr>()) {
       Diag(Fn->getExprLoc(), diag::err_arm_interrupt_called);
       return ExprError();
@@ -7640,6 +7645,11 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
       return ExprError(Diag(LParenLoc, diag::err_typecheck_call_not_function)
                        << Fn->getType() << Fn->getSourceRange());
     }
+  }
+
+  if (FuncT && FuncT->getCallConv() == CC_IA16FarCallback) {
+    Diag(Fn->getExprLoc(), diag::err_ia16_far_callback_called);
+    return ExprError();
   }
 
   // Get the number of parameters in the function prototype, if any.

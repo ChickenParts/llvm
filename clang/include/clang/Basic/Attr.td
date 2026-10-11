@@ -2273,9 +2273,9 @@ def IA16Near : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let SimpleHandler = 1;
 }
 
-def IA16Far : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+def IA16Far : DeclOrTypeAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_far">];
-  let Subjects = SubjectList<[Function]>;
+  let Subjects = SubjectList<[FunctionLike]>;
   let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }

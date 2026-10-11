@@ -313,6 +313,11 @@ namespace CallingConv {
     /// AX, DX, BX, CX; rest on stack. Callee cleans up stack portion.
     X86_WatCall = 131,
 
+    /// IA-16 far callback entry convention. The function is entered by a
+    /// foreign CALL FAR, exposes an editable saved-register image, and
+    /// returns with RETF. Compiler-generated calls are rejected by Clang.
+    X86_IA16_FarCallback = 132,
+
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
   };
@@ -340,6 +345,9 @@ constexpr bool isCallableCC(CallingConv::ID CC) {
   case CallingConv::AMDGPU_VS:
   case CallingConv::SPIR_KERNEL:
   case CallingConv::PTX_Kernel:
+  // IA-16 far callbacks are entered by a foreign CALL FAR, not by an LLVM
+  // call-like instruction emitted from this module.
+  case CallingConv::X86_IA16_FarCallback:
     return false;
   default:
     return true;
