@@ -14,6 +14,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "ScalarStorageOrderTypedefDecl.h"
+#include "clang/Sema/SemaX86.h"
 
 #define AddScalarStorageOrderAttrForRecord(Record)                           \
   ::clang::scalar_storage_order_detail::finishScalarStorageOrderRecord(      \
@@ -10932,6 +10933,10 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
 
   // Handle attributes.
   ProcessDeclAttributes(S, NewFD, D);
+  const FunctionDecl *PreviousFD = nullptr;
+  if (!Previous.empty())
+    PreviousFD = dyn_cast<FunctionDecl>(Previous.getRepresentativeDecl());
+  X86().checkIA16FunctionAttributes(NewFD, PreviousFD);
   addImplicitCallingConvAbiTag(NewFD);
   const auto *NewTVA = NewFD->getAttr<TargetVersionAttr>();
   if (Context.getTargetInfo().getTriple().isAArch64() && NewTVA &&

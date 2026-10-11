@@ -14,6 +14,7 @@
 
 #include "X86RegisterInfo.h"
 #include "X86FrameLowering.h"
+#include "X86IA16CallUtils.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
 #include "llvm/ADT/BitVector.h"
@@ -302,6 +303,13 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   // convention because it has the CSR list.
   if (MF->getFunction().hasFnAttribute("no_caller_saved_registers"))
     CC = CallingConv::X86_INTR;
+
+  // A saved-register far callback has an ordinary C call interface, but its
+  // entry ABI promises an editable image of every incoming IA-16 register.
+  // Keep this body CSR separate from getCallPreservedMask(): a caller may
+  // intentionally observe AX/CX/etc. as clobbered after invoking the callback.
+  if (IsIA16 && isIA16FarCallback(F))
+    return CSR_16_AllRegs_SaveList;
 
   // If atribute specified, override the CSRs normally specified by the
   // calling convention and use the empty set instead.

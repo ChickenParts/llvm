@@ -443,6 +443,16 @@ def err_anyx86_interrupt_attribute : Error<
   "a pointer as the first parameter|a %2 type as the second parameter}1">;
 def err_ia16_interrupt_context : Error<
   "saved interrupt registers are only available in an IA16 interrupt handler">;
+def err_ia16_saveregs_requires_far : Error<
+  "ia16_saveregs requires ia16_far on an IA16 function">;
+def err_ia16_loadds_requires_handler : Error<
+  "ia16_loadds requires an IA16 interrupt handler or saved-register far callback">;
+def err_ia16_far_callback_signature : Error<
+  "IA16 far callback requires a void return type and no parameters or variadic arguments">;
+def err_ia16_far_callback_method : Error<
+  "IA16 far callback cannot be a C++ instance method">;
+def err_ia16_far_address_space : Error<
+  "ia16_far cannot be combined with a non-far IA16 function address space">;
 def err_ia16_interrupt_signature : Error<
   "IA16 interrupt handler requires a void return and one SS-qualified pointer "
   "to a complete six-byte interrupt frame, without variadic arguments">;

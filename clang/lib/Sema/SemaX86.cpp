@@ -11,6 +11,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Sema/SemaX86.h"
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/Type.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
@@ -24,6 +26,75 @@
 namespace clang {
 
 SemaX86::SemaX86(Sema &S) : SemaBase(S) {}
+
+bool SemaX86::isIA16FarCallback(const FunctionDecl *FD) const {
+  return FD && !FD->hasAttr<AnyX86InterruptAttr>() &&
+         FD->hasAttr<IA16FarAttr>() && FD->hasAttr<IA16SaveRegsAttr>();
+}
+
+bool SemaX86::checkIA16FunctionAttributes(
+    FunctionDecl *FD, const FunctionDecl *Previous) {
+  if (!FD || getASTContext().getTargetInfo().getTriple().getArch() !=
+                 llvm::Triple::ia16)
+    return false;
+
+  const bool HasOwnFar = FD->hasAttr<IA16FarAttr>();
+  const bool HasPreviousFar = Previous && Previous->hasAttr<IA16FarAttr>();
+  const bool HasFar = HasOwnFar || HasPreviousFar;
+  const bool HasSaveRegs = FD->hasAttr<IA16SaveRegsAttr>() ||
+                           (Previous && Previous->hasAttr<IA16SaveRegsAttr>());
+  const bool HasLoadDS = FD->hasAttr<IA16LoadDSAttr>() ||
+                         (Previous && Previous->hasAttr<IA16LoadDSAttr>());
+  const bool IsInterrupt = FD->hasAttr<AnyX86InterruptAttr>();
+  // Interrupt entry already owns the saved-register ABI. Keep redundant
+  // ia16_saveregs spelling on that path from turning a hardware-frame handler
+  // into a callback merely because it also carries ia16_far.
+  const bool IsCallback = !IsInterrupt && HasFar && HasSaveRegs;
+
+  bool Invalid = false;
+  if (HasSaveRegs && !HasFar && !IsInterrupt) {
+    Diag(FD->getLocation(), diag::err_ia16_saveregs_requires_far);
+    Invalid = true;
+  }
+  if (HasLoadDS && !IsInterrupt && !IsCallback) {
+    Diag(FD->getLocation(), diag::err_ia16_loadds_requires_handler);
+    Invalid = true;
+  }
+
+  if (IsCallback) {
+    const FunctionProtoType *FPT = FD->getType()->getAs<FunctionProtoType>();
+    if (!FPT || !FD->getReturnType()->isVoidType() || FD->getNumParams() != 0 ||
+        FD->isVariadic()) {
+      Diag(FD->getLocation(), diag::err_ia16_far_callback_signature);
+      Invalid = true;
+    }
+    if (FD->isCXXInstanceMember()) {
+      Diag(FD->getLocation(), diag::err_ia16_far_callback_method);
+      Invalid = true;
+    }
+  }
+
+  // The declaration spelling is an attribute, but the ABI needs the same
+  // explicit far-code type used by address_space(6). Apply it to both the
+  // declaration and an unannotated definition of a far prototype before
+  // CheckFunctionDeclaration compares their types.
+  if (HasFar && FD->getType()->isFunctionType()) {
+    ASTContext &Context = getASTContext();
+    LangAS FarAS = getLangASFromTargetAS(6);
+    LangAS ExistingAS = FD->getType().getAddressSpace();
+    if (ExistingAS != LangAS::Default &&
+        Context.getTargetAddressSpace(ExistingAS) != 6) {
+      Diag(FD->getLocation(), diag::err_ia16_far_address_space);
+      Invalid = true;
+    } else if (ExistingAS != FarAS) {
+      FD->setType(Context.getAddrSpaceQualType(FD->getType(), FarAS));
+    }
+  }
+
+  if (Invalid)
+    FD->setInvalidDecl();
+  return Invalid;
+}
 
 // Check if the rounding mode is legal.
 bool SemaX86::CheckBuiltinRoundingOrSAE(unsigned BuiltinID, CallExpr *TheCall) {
@@ -542,7 +613,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
 
   if (BuiltinID == X86::BI__builtin_ia16_interrupt_registers) {
     const auto *FD = SemaRef.getCurFunctionDecl();
-    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>())
+    if (!FD || (!FD->hasAttr<AnyX86InterruptAttr>() &&
+                !isIA16FarCallback(FD)))
       return Diag(TheCall->getBeginLoc(), diag::err_ia16_interrupt_context);
     TheCall->setType(
         getASTContext().getPointerType(getASTContext().getAddrSpaceQualType(

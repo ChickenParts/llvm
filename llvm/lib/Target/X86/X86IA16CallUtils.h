@@ -46,6 +46,23 @@ inline bool isIA16FarFunction(const Function &F) {
                                         M->getDataLayout());
 }
 
+/// Return whether \p F is a compiler-managed far callback whose incoming
+/// general-purpose and segment registers are restored from the editable
+/// callback frame. The marker is deliberately gated by the far-function test:
+/// malformed IR must not make a near function use the callback entry ABI.
+inline bool isIA16FarCallback(const Function &F) {
+  return F.hasFnAttribute("ia16-far-callback") && isIA16FarFunction(F);
+}
+
+/// Return whether the IA-16 function owns the all-register save area. The
+/// callback remains an ordinary C calling convention; callers therefore keep
+/// the normal C call-preserved mask because callback code may intentionally
+/// edit output registers through its frame.
+inline bool isIA16SavedRegisterFunction(const Function &F) {
+  return F.getCallingConv() == CallingConv::X86_INTR ||
+         isIA16FarCallback(F);
+}
+
 /// Return whether \p CB must use CALL FAR.
 ///
 /// The called operand, rather than the caller's ABI or the argument calling

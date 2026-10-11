@@ -296,19 +296,28 @@ public:
     if (CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16)
       return;
     const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
-    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>())
+    if (!FD)
       return;
     auto *Fn = cast<llvm::Function>(GV);
-    Fn->setCallingConv(llvm::CallingConv::X86_INTR);
-    if (FD->hasAttr<IA16LoadDSAttr>())
-      Fn->addFnAttr("ia16-loadds");
-    // The incoming pointer denotes the real hardware frame. Do not mark it
-    // byval: optimizers may discard writes to an ordinary by-value copy, but
-    // edits to interrupt FLAGS must remain visible on IRET.
-    QualType Frame = FD->getParamDecl(0)->getType()->getPointeeType();
-    Fn->addParamAttr(0,
-                     llvm::Attribute::getWithByRefType(
-                         Fn->getContext(), CGM.getTypes().ConvertType(Frame)));
+    if (FD->hasAttr<AnyX86InterruptAttr>()) {
+      Fn->setCallingConv(llvm::CallingConv::X86_INTR);
+      if (FD->hasAttr<IA16LoadDSAttr>())
+        Fn->addFnAttr("ia16-loadds");
+      // The incoming pointer denotes the real hardware frame. Do not mark it
+      // byval: optimizers may discard writes to an ordinary by-value copy, but
+      // edits to interrupt FLAGS must remain visible on IRET.
+      QualType Frame = FD->getParamDecl(0)->getType()->getPointeeType();
+      Fn->addParamAttr(
+          0, llvm::Attribute::getWithByRefType(
+                 Fn->getContext(), CGM.getTypes().ConvertType(Frame)));
+      return;
+    }
+
+    if (FD->hasAttr<IA16FarAttr>() && FD->hasAttr<IA16SaveRegsAttr>()) {
+      Fn->addFnAttr("ia16-far-callback");
+      if (FD->hasAttr<IA16LoadDSAttr>())
+        Fn->addFnAttr("ia16-loadds");
+    }
   }
 };
 } // namespace
