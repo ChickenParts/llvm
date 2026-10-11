@@ -20,6 +20,85 @@ module LibcProfPool
     previous
   end
 
+  def self.inside?(path, root)
+    path == root || path.start_with?(root + File::SEPARATOR)
+  end
+
+  def self.reject_symlink_components!(path, label)
+    expanded = File.expand_path(path)
+    cursor = File::SEPARATOR
+    expanded.split(File::SEPARATOR).reject(&:empty?).each do |component|
+      cursor = File.join(cursor, component)
+      next unless File.exist?(cursor) || File.symlink?(cursor)
+
+      raise Failure, "#{label} path contains symlink: #{cursor}" if File.symlink?(cursor)
+    end
+  end
+
+  def self.validate_output_paths!(source_root, libc_root, output_dir, receipt_path)
+    output = File.expand_path(output_dir)
+    receipt = File.expand_path(receipt_path)
+    reject_symlink_components!(output, 'PROF pool output')
+    reject_symlink_components!(receipt, 'PROF pool receipt')
+    raise Failure, "PROF pool output parent is missing: #{File.dirname(output)}" unless
+      File.directory?(File.dirname(output))
+    raise Failure, "PROF pool receipt parent is missing: #{File.dirname(receipt)}" unless
+      File.directory?(File.dirname(receipt))
+    raise Failure, "PROF pool output is not a directory: #{output}" if
+      File.exist?(output) && !File.directory?(output)
+
+    source = File.realpath(source_root)
+    libc = File.realpath(libc_root)
+    [ ['output', output], ['receipt', receipt] ].each do |label, path|
+      if inside?(path, source) || inside?(source, path) ||
+         inside?(path, libc) || inside?(libc, path)
+        raise Failure, "PROF pool #{label} overlaps immutable libc source: #{path}"
+      end
+    end
+  end
+
+  def self.validate_prof_receipt!(receipt, archive_path, group, kind)
+    if receipt['format'] == 'NeXT libc PROF C group archive receipt v1'
+      raise Failure, "PROF C receipt has unexpected archive kind #{kind}" unless
+        %w[c mixed].include?(kind)
+      raise Failure, "PROF receipt group differs from libc/#{group}" unless
+        receipt['group'] == group
+      raise Failure, 'PROF C receipt does not record PROF compile flags' unless
+        receipt.dig('recipe', 'profile_compile_flags') == %w[-pg -fno-omit-frame-pointer]
+      return
+    end
+
+    if receipt['archives'].is_a?(Hash)
+      raise Failure, "PROF assembly receipt has unexpected archive kind #{kind}" unless
+        kind == 's'
+      key = "PROF/#{group}"
+      selected = receipt['archives'][key]
+      raise Failure, "PROF receipt is missing selected archive #{key}" unless selected
+      raise Failure, "PROF receipt #{key} does not select #{archive_path}" unless
+        File.expand_path(selected.fetch('archive')) == archive_path
+      return
+    end
+
+    if receipt['profiles'].is_a?(Hash)
+      raise Failure, "PROF assembly receipt has unexpected archive kind #{kind}" unless
+        kind == 's'
+      selected = receipt['profiles']['PROF']
+      raise Failure, "PROF receipt is missing selected profile for libc/#{group}" unless selected
+      selected_path = selected.dig('archive', 'path')
+      raise Failure, "PROF receipt libc/#{group} does not select #{archive_path}" unless
+        selected_path && File.expand_path(selected_path) == archive_path
+      return
+    end
+
+    if receipt['profile'] == 'PROF'
+      raise Failure, "PROF receipt component differs from libc/#{group}" unless
+        group == 'mach' && kind == 's'
+      return
+    end
+
+    raise Failure, "receipt is not a PROF archive for libc/#{group}"
+  end
+
   def self.expected_kinds(group, record)
     return %w[mixed] if group == 'threads'
 
@@ -162,7 +241,7 @@ module LibcProfPool
     found
   end
 
-  def self.read_archive_record(input, ar, expected_members)
+  def self.read_archive_record(input, ar, expected_members, group, kind)
     archive = input.fetch('archive')
     receipt_path = input.fetch('receipt')
     receipt = JSON.parse(File.binread(receipt_path))
@@ -170,6 +249,7 @@ module LibcProfPool
     raise Failure, "receipt does not attest exactly one archive record: #{receipt_path}" unless
       matches.length == 1
     record = matches.fetch(0)
+    validate_prof_receipt!(receipt, archive, group, kind)
     receipt_members = record.fetch('members')
     if receipt_members.nil? && receipt['archive_members'].is_a?(Array)
       receipt_members = receipt.fetch('archive_members')
@@ -397,37 +477,43 @@ module LibcProfPool
     raise Failure, 'archived next/gen CFILES no longer places gmon.c after get_end.c' unless
       next_gen_sources.index('gmon.c') == next_gen_sources.index('get_end.c') + 1
 
-    FileUtils.mkdir_p(output_dir)
-    Dir.glob(File.join(output_dir, '*.o')).each { |path| FileUtils.rm_f(path) }
     owners = {}
     member_records = []
     archive_records = []
     collisions = []
     gmon_inserted = false
+    validated_archives = []
     GROUP_ORDER.each do |group|
       record = manifest.fetch('groups').fetch(group)
       expected_map.fetch(group).each do |kind|
         input = archives.fetch(group).fetch(kind)
         expected = expected_members(group, kind, record)
-        archive_record = read_archive_record(input, ar, expected)
+        archive_record = read_archive_record(input, ar, expected, group, kind)
         archive_records << archive_record.merge('group' => group, 'kind' => kind)
-        if group == 'next/gen' && kind == 'c'
-          archive_record.fetch('members').each do |member|
-            data, stderr, status = Open3.capture3(ar, 'p', archive_record.fetch('archive'), member)
-            raise Failure, "llvm-ar could not extract #{member}: #{stderr}" unless status.success?
-            stage_object!(data, member.sub(/\.c\.obj\z/, '.o'), group, kind,
-              member, output_dir, owners, member_records, collisions)
-            if member == 'get_end.c.obj'
-              stage_object!(File.binread(gmon.fetch('path')), gmon_name,
-                group, 'unprofiled-runtime', 'gmon.ex(profiled-entry object)',
-                output_dir, owners, member_records, collisions)
-              gmon_inserted = true
-            end
+        validated_archives << [group, kind, archive_record]
+      end
+    end
+
+    validate_output_paths!(source_root, libc_root, output_dir, receipt_path)
+    FileUtils.mkdir_p(output_dir)
+    Dir.glob(File.join(output_dir, '*.o')).each { |path| FileUtils.rm_f(path) }
+    validated_archives.each do |group, kind, archive_record|
+      if group == 'next/gen' && kind == 'c'
+        archive_record.fetch('members').each do |member|
+          data, stderr, status = Open3.capture3(ar, 'p', archive_record.fetch('archive'), member)
+          raise Failure, "llvm-ar could not extract #{member}: #{stderr}" unless status.success?
+          stage_object!(data, member.sub(/\.c\.obj\z/, '.o'), group, kind,
+            member, output_dir, owners, member_records, collisions)
+          if member == 'get_end.c.obj'
+            stage_object!(File.binread(gmon.fetch('path')), gmon_name,
+              group, 'unprofiled-runtime', 'gmon.ex(profiled-entry object)',
+              output_dir, owners, member_records, collisions)
+            gmon_inserted = true
           end
-        else
-          extract_members!(ar, archive_record, group, kind, output_dir,
-            owners, member_records, collisions)
         end
+      else
+        extract_members!(ar, archive_record, group, kind, output_dir,
+          owners, member_records, collisions)
       end
     end
     raise Failure, 'next/gen PROF pool omitted the separately built gmon.o member' unless

@@ -1,9 +1,18 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 require_relative 'build-libc-prof-pool'
+require 'tmpdir'
 
 def assert(condition, message)
   raise message unless condition
+end
+
+def assert_failure(fragment)
+  yield
+  raise "expected LibcProfPool::Failure containing #{fragment.inspect}"
+rescue LibcProfPool::Failure => error
+  assert(error.message.include?(fragment),
+         "expected failure containing #{fragment.inspect}, got #{error.message.inspect}")
 end
 
 owners = {}
@@ -57,5 +66,61 @@ receipt = {
 record = LibcProfPool.archive_receipt_record(receipt, '/tmp/prof-next-gen.a')
 assert(record.length == 1 && record.first.fetch('members') == ['abs.o'],
        'extra assembly archive receipt shape is not recognized')
+
+Dir.mktmpdir('next-libc-prof-pool-test-') do |directory|
+  source = File.join(directory, 'source')
+  libc = File.join(source, 'libc')
+  FileUtils.mkdir_p(libc)
+  symlink_output = File.join(directory, 'output-link')
+  File.symlink(source, symlink_output)
+  assert_failure('symlink') do
+    LibcProfPool.validate_output_paths!(source, libc, symlink_output,
+                                        File.join(directory, 'receipt.json'))
+  end
+  assert_failure('overlaps') do
+    LibcProfPool.validate_output_paths!(source, libc, File.join(source, 'pool'),
+                                        File.join(directory, 'receipt.json'))
+  end
+  assert_failure('output parent') do
+    LibcProfPool.validate_output_paths!(source, libc,
+                                        File.join(directory, 'missing', 'output'),
+                                        File.join(directory, 'receipt.json'))
+  end
+end
+
+std_c_receipt = {
+  'format' => 'NeXT libc STD C group archive receipt v1',
+  'group' => 'ansi',
+  'recipe' => { 'profile_compile_flags' => ['-O', '-g'] },
+  'archive' => { 'path' => '/tmp/ansi.a', 'sha256' => 'a' * 64,
+                 'members' => ['atexit.c.obj'] }
+}
+prof_c_receipt = std_c_receipt.merge(
+  'format' => 'NeXT libc PROF C group archive receipt v1',
+  'recipe' => { 'profile_compile_flags' => %w[-pg -fno-omit-frame-pointer] }
+)
+assert_failure('archive kind s') do
+  LibcProfPool.validate_prof_receipt!(prof_c_receipt, '/tmp/ansi.a', 'ansi', 's')
+end
+assert_failure('PROF') do
+  LibcProfPool.validate_prof_receipt!(std_c_receipt, '/tmp/ansi.a', 'ansi', 'c')
+end
+
+std_asm_receipt = {
+  'archives' => {
+    'STD/next/gen' => {
+      'archive' => '/tmp/next-gen-asm.a', 'archive_sha256' => 'b' * 64,
+      'members' => ['abs.o']
+    }
+  }
+}
+assert_failure('archive kind c') do
+  LibcProfPool.validate_prof_receipt!(std_asm_receipt, '/tmp/next-gen-asm.a',
+                                      'next/gen', 'c')
+end
+assert_failure('PROF/next/gen') do
+  LibcProfPool.validate_prof_receipt!(std_asm_receipt, '/tmp/next-gen-asm.a',
+                                      'next/gen', 's')
+end
 
 puts 'original libc PROF pool overwrite-order tests passed'
