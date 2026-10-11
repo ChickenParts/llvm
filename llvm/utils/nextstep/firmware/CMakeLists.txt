@@ -545,6 +545,15 @@ add_custom_command(
   DEPENDS "${NEXT_MACH_ROOT}/next/spl.h" "${NEXT_ROM_C_ADAPTER}"
           "${NEXT_STAND_C_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
   VERBATIM)
+set(rom_pot_header "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/pot/POT.h")
+add_custom_command(
+  OUTPUT "${rom_pot_header}" "${rom_pot_header}.json"
+  COMMAND "${NEXT_RUBY}" "${NEXT_ROM_C_ADAPTER}"
+          --rom-root "${NEXT_ROM_ROOT}" --source "${NEXT_ROM_ROOT}/pot/POT.h"
+          --output "${rom_pot_header}" --provenance "${rom_pot_header}.json"
+  DEPENDS "${NEXT_ROM_ROOT}/pot/POT.h" "${NEXT_ROM_C_ADAPTER}"
+          "${NEXT_STAND_C_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
+  VERBATIM)
 foreach(index RANGE 0 ${rom_source_count})
   if(index LESS rom_source_count)
     string(JSON source GET "${rom_manifest_json}" sources ${index})
@@ -624,12 +633,17 @@ foreach(index RANGE 0 ${rom_source_count})
       endif()
       list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
     endif()
+    set(object_dependencies "${full_source}" "${rom_assym}" "${rom_spl}"
+        "${NEXT_CLANG}" "${NEXT_CLANG_REAL}")
+    if(source STREQUAL "pot/POT.c")
+      list(APPEND object_dependencies "${rom_pot_header}")
+    endif()
     add_custom_command(
       OUTPUT "${object}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
       COMMAND "${NEXT_CLANG}" ${compile_flags} -MD -MT "${object}" -MF "${object}.d"
               -c "${full_source}" -o "${object}"
-      DEPENDS "${full_source}" "${rom_assym}" "${rom_spl}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+      DEPENDS ${object_dependencies}
       DEPFILE "${object}.d"
       VERBATIM
       COMMENT "Compiling RELEASE040 ${source} at ${NEXT_OPTIMIZATION_FLAG}")

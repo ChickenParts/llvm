@@ -23,6 +23,46 @@ class ROMCAdapterTest < Minitest::Test
     end
   end
 
+  def test_pot_dma_csr_header_is_pinned_and_stages_volatile_longword_pointers
+    Dir.mktmpdir do |directory|
+      source = File.join(ROOT, 'pot/POT.h')
+      output = File.join(directory, 'generated/pot/POT.h')
+      receipt = output + '.json'
+      original = File.binread(source)
+      expected = original.gsub(/^([ \t]*)u_int([ \t]+\*dmacsr;)/, '\\1volatile u_int\\2')
+
+      assert_equal 2, original.scan(/^[ \t]*u_int[ \t]+\*dmacsr;/).size
+      report = NextROMC.prepare(rom_root: ROOT, source: source, output: output,
+                                provenance: receipt)
+      adapted = File.binread(output)
+
+      assert_equal expected, adapted
+      assert_equal 2, adapted.scan(/^[ \t]*volatile u_int[ \t]+\*dmacsr;/).size
+      assert_equal Digest::SHA256.hexdigest(original), report.fetch(:input_sha256)
+      assert_equal Digest::SHA256.hexdigest(adapted), report.fetch(:output_sha256)
+      assert_equal 2, report.fetch(:volatile_dma_csr_pointer_declarations)
+      assert_equal original, File.binread(source), 'the archived POT.h must stay unchanged'
+    end
+  end
+
+  def test_modified_pot_dma_csr_header_is_rejected_before_staging
+    Dir.mktmpdir do |directory|
+      root = File.join(directory, 'original')
+      output = File.join(directory, 'generated/pot/POT.h')
+      source = File.join(root, 'pot/POT.h')
+      FileUtils.mkdir_p(File.dirname(source))
+      File.binwrite(source, File.binread(File.join(ROOT, 'pot/POT.h')) + "\n/* changed */\n")
+
+      error = assert_raises(ArgumentError) do
+        NextROMC.prepare(rom_root: root, source: source, output: output,
+                         provenance: output + '.json')
+      end
+      assert_match(/SHA-256 mismatch/, error.message)
+      refute File.exist?(output)
+      refute File.exist?(output + '.json')
+    end
+  end
+
   def test_status_register_macros_preserve_reads_writes_and_barriers
     input = File.read('/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1/next/spl.h')
     result = NextROMC.adapt(input, 'next/spl.h')
@@ -64,18 +104,22 @@ class ROMCAdapterTest < Minitest::Test
 
     Dir.mktmpdir do |directory|
       adapted_source = File.join(directory, 'POT.c')
+      generated_header_root = File.join(directory, 'generated')
+      adapted_header = File.join(generated_header_root, 'pot/POT.h')
       object = File.join(directory, 'POT.o')
       NextROMC.prepare(rom_root: ROOT, source: File.join(ROOT, 'pot/POT.c'),
                        output: adapted_source, provenance: adapted_source + '.json')
+      NextROMC.prepare(rom_root: ROOT, source: File.join(ROOT, 'pot/POT.h'),
+                       output: adapted_header, provenance: adapted_header + '.json')
 
       compile_output, compile_status = Open3.capture2e(
         clang, '--target=m68k-next-nextstep', "--sysroot=#{sysroot}", '-mcpu=M68040',
         '-std=gnu89', '-O1', '-ffreestanding',
-        '-fcommon', '-fwritable-strings', '-fno-builtin', '-fno-stack-protector',
+        '-fcommon', '-fwritable-strings', '-fno-inline', '-fno-builtin', '-fno-stack-protector',
         '-fno-pic', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
         '-msoft-float', '-Wno-extra-tokens', '-DGENERIC', '-DMC68040', '-DMAJOR=2',
         '-DMINOR=0', '-DSEQ=57', '-DMEGABIT', '-DNETBOOT', '-DSCSIBOOT', '-DODBOOT',
-        '-DFDBOOT', '-DSUN_NFS', '-DMONITOR', "-I#{ROOT}", "-I#{mach_root}",
+        '-DFDBOOT', '-DSUN_NFS', '-DMONITOR', "-I#{generated_header_root}", "-I#{ROOT}", "-I#{mach_root}",
         '-c', adapted_source, '-o', object
       )
       assert compile_status.success?, compile_output
@@ -86,6 +130,26 @@ class ROMCAdapterTest < Minitest::Test
         llvm_objdump, '-d', '--triple=m68k-next-nextstep', '--mcpu=M68040', object
       )
       assert disassembly_status.success?, disassembly
+
+      scctest = disassembly.match(
+        /^[0-9a-f]+ <_SCCTest>:\n(?<body>.*?)(?=^[0-9a-f]+ <|\z)/m
+      )
+      assert scctest, 'missing the original SCC DMA test in the O1 object'
+      instructions = scctest[:body].lines.filter_map do |line|
+        line.split("\t", 2).last&.strip if line.match?(/^\s*[0-9a-f]+:/)
+      end
+      csr_poll = instructions.each_index.find do |index|
+        load = instructions[index].match(
+          /\Amove\.l\s+\([^)]*%a[0-7][^)]*\),\s*(%d[0-7])\z/
+        )
+        next false unless load
+
+        instructions[index + 1]&.match?(
+          /\Aand\.l\s+#(?:16777216|0x01000000),\s*#{Regexp.escape(load[1])}\z/
+        )
+      end
+      assert csr_poll,
+             'the SCC CSR poll must longword-read its address register and mask ENABLE bit 24 in that value'
 
       {
         '_SCSIIntrHandler' => '_SCSIIntr',

@@ -175,9 +175,15 @@ configuration (#116); see `llvm/docs/NeXTSTEPROMCapacityAcceptance.md` for the
 new package evidence. The first actual source-ROM startup exposed large
 address-register displacement truncation (#117). That compiler fix is now
 integrated, and the source-built O1 ROM reaches an interactive monitor. Full
-POST/boot remains open under #119: SCCTest narrows a nonvolatile DMA CSR read
-to one byte, while the pinned QEMU region permits only four-byte accesses.
-Hardware/reference access semantics must be established before choosing a fix.
+POST/boot remains open under #119. The original DMA header says the CSR must
+be accessed as a 32-bit device on the 68040, and vendor ROM v66 performs a
+longword read followed by a mask of `0x01000000` in the SCC wait path. The
+maintained overlay stages `pot/POT.h` with only its two SCC/disk `dmacsr`
+pointers made volatile; a pinned O1 source regression checks that the poll
+loads a longword and masks the high-byte ENABLE bit. The input header's SHA-256
+is `15f043d5b97aed676b9e6c64f2cd96a054442dbad96dd2f337811cc686a8c7fc`; the
+DMA header and vendor-ROM hashes and instruction addresses are recorded below.
+Guest POST/boot acceptance remains outstanding.
 The separate O1 standalone boot failure
 was fixed by compiler commit `9a56f351eb9d` (#112): MOVEA.W incorrectly
 sign-extended a large structure offset and corrupted the Ethernet buffer pointer.
@@ -205,6 +211,16 @@ The historical `conf/config`, `conf/srec`, `conf/srec2crc`, `loadrom`, and
 `loadice` executables are never executed or cross-run here. RELEASE040 manifest
 and version generation use Ruby, as does the maintained packaging stage.
 PROM programmer operations and ROM/device boot acceptance remain outstanding.
+
+The hardware evidence for the #119 adapter is pinned to
+`NeXTMach/mk-108.1/nextdev/dma.h` (SHA-256
+`7d8cd4656561f05d3a8b5ff34c5a26eb3e3f19ef242ac1dd51320dec67c71aae`), whose
+26-Sep-89 history says the DMA CSR responds as a 32-bit device and must be
+accessed that way on the 68040, and `Rev_2.5_v66.BIN` (SHA-256
+`1b753890b67095b73e104c939ddf62eca9e7d0aedde5108e3893b0ed9d8000a4`), whose
+SCC wait path at `0x0100416e` loads a longword through the CSR pointer and at
+`0x01004170` masks `0x01000000`. The sound-output DMA pointer is already
+volatile in the archived C source and is not part of this adapter.
 
 Build logs and generated manifests are under `build/`; `build/rom/RELEASE040/
 generated/assym.inputs.json` is the target-layout and input-hash receipt.

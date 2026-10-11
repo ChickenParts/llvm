@@ -10,6 +10,7 @@ module NextROMC
     'boot/boot.c' => ['d33d5952a306a72eeaaa10d91c2c4525e377e97c45d07cfd7035def543b186e7', 0, 0, 0],
     'dev/en.c' => ['685e911a8b5ef4e4c9ae4549c0e1b96bb6ae555e4961e6312a319303979b5338', 0, 0, 0],
     'pot/POT.c' => ['6c9f7662e77483822f2271e173ce1ecf108996f48835221d4b0ea6a8cdf7b3aa', 0, 0, 0],
+    'pot/POT.h' => ['15f043d5b97aed676b9e6c64f2cd96a054442dbad96dd2f337811cc686a8c7fc', 0, 0, 0],
     'sys/main.c' => ['6eaa07deca968ecafd5c5cb159ee512ddd18708ead7da03d7e6dc4da8dddcb72', 0, 0, 0],
     'next/spl.h' => ['eb52e89cee5c7905af1c2eca8a45b9f2af57849b5386b5dc1ae6821cc0bdda28', 0, 0, 0]
   }.freeze
@@ -92,6 +93,13 @@ module NextROMC
 
   def adapt(source, relative)
     source = adapt_casts(source, INPUTS.fetch(relative).drop(1))
+    if relative == 'pot/POT.h'
+      declaration = /^([ \t]*)u_int([ \t]+\*dmacsr;)/
+      count = source.scan(declaration).length
+      raise ArgumentError, 'original POT DMA CSR pointer inventory changed' unless count == 2
+
+      return source.gsub(declaration, '\\1volatile u_int\\2')
+    end
     if relative == 'pot/POT.c'
       source = extract_interrupt_handlers(source)
       source = retain_interrupt_callees(source)
@@ -153,6 +161,7 @@ module NextROMC
               output_sha256: Digest::SHA256.hexdigest(adapted),
               adapter_sha256: Digest::SHA256.file(__FILE__).hexdigest,
               cast_lvalue_inventory: rule.drop(1)}
+    report[:volatile_dma_csr_pointer_declarations] = 2 if relative == 'pot/POT.h'
     [destination, receipt].each { |path| FileUtils.mkdir_p(File.dirname(path)) }
     File.binwrite(destination, adapted) unless File.file?(destination) && File.binread(destination) == adapted
     File.write(receipt, JSON.pretty_generate(report) + "\n")
