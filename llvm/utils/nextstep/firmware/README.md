@@ -175,7 +175,7 @@ configuration (#116); see `llvm/docs/NeXTSTEPROMCapacityAcceptance.md` for the
 new package evidence. The first actual source-ROM startup exposed large
 address-register displacement truncation (#117). That compiler fix is now
 integrated, and the source-built O1 ROM reaches an interactive monitor. Full
-POST/boot remains open under #119. The original DMA header says the CSR must
+POST/boot was still open at that checkpoint. The original DMA header says the CSR must
 be accessed as a 32-bit device on the 68040, and vendor ROM v66 performs a
 longword read followed by a mask of `0x01000000` in the SCC wait path. The
 maintained overlay stages `pot/POT.h` with only its two SCC/disk `dmacsr`
@@ -183,7 +183,7 @@ pointers made volatile; a pinned O1 source regression checks that the poll
 loads a longword and masks the high-byte ENABLE bit. The input header's SHA-256
 is `15f043d5b97aed676b9e6c64f2cd96a054442dbad96dd2f337811cc686a8c7fc`; the
 DMA header and vendor-ROM hashes and instruction addresses are recorded below.
-Guest POST/boot acceptance remains outstanding.
+The later RTC/SCSI acceptance checkpoint below covers POST and disk-root boot.
 The RTC test failure `0x91` (#125) is an old/new-chip register selection bug in
 the ROM test: `RTC_SEC` at `0x20` is the old chip's seconds register, while the
 new MCS1850 exposes the seconds counter least-significant byte at `RTC_CNTR3`
@@ -197,7 +197,7 @@ the original poll times out on the new counter's unchanged high byte while the
 adapted poll sees its ticking low byte; it also checks the old-chip path and
 that the archived source stays unchanged. The generated source receipt records
 the input/output and adapter hashes plus both register addresses. Guest
-acceptance is still pending.
+acceptance now passes on the pinned default MCS1850 guest described below.
 The independent NeXTMach reference is `mk-108.1/next/clock.c` (SHA-256
 `67db915c80e9c79f89250a245666c72566bf3e39b0d9179c8611d2543cb3773c`): it
 stores `tv_sec`'s low byte in `cntr3` and reconstructs seconds from `cntr0`
@@ -205,6 +205,22 @@ through `cntr3`. The QEMU source tree used for this guest was at
 `cab637bf03bbf43eb458ba2116cba65473b9063b`; its `next-cube.c` defaults to
 `mcs1850`, and its `next-rtc.c` reads the new counter as a big-endian value
 (source SHA-256 `fdfe399e7a82f8840a33a6eff3476fc1f15d14cced9c96add6112c4557ce95fc`).
+The SCSI adapter stages the seven `s5rp` pointers in pinned `dev/sc.c` as
+pointers to volatile registers. Without this qualification, O1 combines the
+two completion FIFO reads and reuses CHECK CONDITION status `2` as message
+`2`, producing the reset loop in #126. Both O0/O1 object regressions require
+two distinct byte reads, and source tests verify that only those seven
+declarations change. Original sources remain untouched.
+
+On 2026-10-11, the combined O1 RELEASE040 ROM passed all 100 helper tests
+(580 assertions), full POST (`System test passed`), and disk boot of the
+unchanged Mach 2.2 mk-108.28 disk through root mount and early userspace.
+The comparison ROM reproduces `SCSI Unexpected msg:2` on the same pinned
+machine and disk. Frozen evidence and limits are recorded in
+`llvm/docs/NeXTSTEPROMRTCSCSIAcceptance.md`. Normal startup currently waits
+at `netinfod`; this checkpoint does not accept a graphical desktop, every
+device, the optional old RTC machine profile, or a source-built kernel.
+
 The separate O1 standalone boot failure
 was fixed by compiler commit `9a56f351eb9d` (#112): MOVEA.W incorrectly
 sign-extended a large structure offset and corrupted the Ethernet buffer pointer.
