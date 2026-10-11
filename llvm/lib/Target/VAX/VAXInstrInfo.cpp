@@ -27,6 +27,21 @@ void VAXInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                const DebugLoc &DL, Register DestReg,
                                Register SrcReg, bool KillSrc, bool,
                                bool) const {
+  // SP copies model the DYNAMIC_STACKALLOC update: SP is reserved and cannot
+  // be allocated, so lower SP<->GPR moves through the flags-preserving INSV
+  // family rather than unreachable GPR-only copies.
+  if (DestReg == VAX::SP) {
+    BuildMI(MBB, Position, DL, get(VAX::INSVrrSP), DestReg)
+        .addReg(SrcReg, getKillRegState(KillSrc))
+        .addImm(0)
+        .addImm(32);
+    return;
+  }
+  if (SrcReg == VAX::SP) {
+    BuildMI(MBB, Position, DL, get(VAX::INSVrr), DestReg)
+        .addReg(SrcReg, getKillRegState(KillSrc)).addImm(0).addImm(32);
+    return;
+  }
   if (!VAX::GPRRegClass.contains(DestReg, SrcReg))
     llvm_unreachable("Impossible reg-to-reg copy");
   BuildMI(MBB, Position, DL, get(VAX::INSVrr), DestReg)

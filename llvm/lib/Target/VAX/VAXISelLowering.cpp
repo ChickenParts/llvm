@@ -1029,36 +1029,46 @@ SDValue VAXTargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
 
 SDValue VAXTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
                                                      SelectionDAG &DAG) const {
+  SDLoc DL(Op);
   SDValue Chain = Op.getOperand(0);
   SDValue Size = Op.getOperand(1);
-  SDLoc DL(Op);
+  unsigned Align = Op.getConstantOperandVal(2);
+  EVT VT = Op.getValueType();
 
   Register SPReg = getStackPointerRegisterToSaveRestore();
 
+  // Fence the SP update against outgoing call arguments. VAX has no reserved
+  // call frame: each CALLSEQ lowers to its own subl2 before CALLS and the
+  // hardware RET discards it on return. Chaining the alloca between an empty
+  // call sequence keeps argument stores ordered w.r.t. the SP update while
+  // emitting no extra SP adjustment.
+  Chain = DAG.getCALLSEQ_START(Chain, 0, 0, DL);
+
   // Get a reference to the stack pointer.
-  SDValue StackPointer = DAG.getCopyFromReg(Chain, DL, SPReg, MVT::i32);
+  SDValue StackPointer = DAG.getCopyFromReg(Chain, DL, SPReg, VT);
+  Chain = StackPointer.getValue(1);
 
-  // Subtract the dynamic size from the actual stack size to
-  // obtain the new stack size.
-  SDValue Sub = DAG.getNode(ISD::SUB, DL, MVT::i32, StackPointer, Size);
+  // Subtract the runtime dynamic size to obtain the new stack pointer. Size
+  // arrives rounded to the stack alignment by the builder; it is not a
+  // constant and must stay symbolic.
+  SDValue NewSP = DAG.getNode(ISD::SUB, DL, VT, StackPointer, Size);
 
-  // For VAX, the outgoing memory arguments area should be on top of the
-  // alloca area on the stack i.e., the outgoing memory arguments should be
-  // at a lower address than the alloca area. Move the alloca area down the
-  // stack by adding back the space reserved for outgoing arguments to SP
-  // here.
-  //
-  // We do not know what the size of the outgoing args is at this point.
-  // So, we add a pseudo instruction ADJDYNALLOC that will adjust the
-  // stack pointer. We replace this instruction with on that has the correct,
-  // known offset in emitPrologue().
-  SDValue ArgAdjust = DAG.getNode(VAXISD::ADJDYNALLOC, DL, MVT::i32, Sub);
+  // Honor requested alignment beyond the 4-byte stack alignment by aligning
+  // the new SP down. Moving SP lower only grows the allocation, which remains
+  // below the FP-anchored frame and above subsequently allocated outgoing
+  // call frames, so nested calls cannot clobber it and RET restores the
+  // caller's SP on return.
+  unsigned StackAlign =
+      DAG.getSubtarget().getFrameLowering()->getStackAlign().value();
+  if (Align > StackAlign)
+    NewSP = DAG.getNode(ISD::AND, DL, VT, NewSP,
+                        DAG.getSignedConstant(-(int64_t)Align, DL, VT));
 
-  // The Sub result contains the new stack start address, so it
-  // must be placed in the stack pointer register.
-  SDValue CopyChain = DAG.getCopyToReg(Chain, DL, SPReg, Sub);
+  // Update the stack pointer and return the allocated base address.
+  Chain = DAG.getCopyToReg(Chain, DL, SPReg, NewSP);
+  Chain = DAG.getCALLSEQ_END(Chain, 0, 0, SDValue(), DL);
 
-  SDValue Ops[2] = {ArgAdjust, CopyChain};
+  SDValue Ops[2] = {NewSP, Chain};
   return DAG.getMergeValues(Ops, DL);
 }
 
