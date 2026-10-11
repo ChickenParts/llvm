@@ -1,0 +1,87 @@
+# Original libc PROF component checkpoint, 2026-10-11
+
+The maintained NeXT source overlay now builds and checks original libc PROF
+components separately from STD components. This checkpoint supplies the
+component objects needed by #82's remaining profile pool and `libsys_p`
+work; it does not accept the complete aggregate, installation or full PROF
+runtime behavior.
+
+## Component behavior
+
+The 19 C group targets mirror their maintained STD source lists, definitions,
+source-scoped options and include paths, then add `-pg` and
+`-fno-omit-frame-pointer`. The archived group recipes and manifest pin member
+order and the historical `debug_malloc` omission. `next/gen/gmon.c` remains
+the separate, original uninstrumented profiling runtime. A checker requires
+the NeXT bare `mcount` symbol for C members with text definitions and allows
+data-only members without that hook.
+
+The original thread PROF archive contains 12 profiled C members and two
+assembly members preprocessed with the original PROF flags. It builds with
+no STD object directory present; a clean-build regression guards against
+resolving that unused directory. The C and assembly recipes, compiler/source
+hashes and member order are recorded in receipts.
+
+All 35 extra assembly source units now have independent STD and PROF outputs.
+Twenty-six use archived profiling entry macros and emit exactly 29 bare
+`mcount` relocations with their matching local counter symbols. The nine
+handwritten entries retain their original behavior. The PROF preprocessor
+explicitly selects `-DPROF` as an overlay compatibility choice, consistent
+with the existing syscall adapter. It is not a historical compiler predefine:
+the pinned original `tm-next.h` CPP_SPEC does not define it for `-pg`.
+Guarded translation handles the macro's escaped counter operand and emits
+the explicit `link.w` spelling accepted by both assemblers.
+
+Mach traps also have separate STD and PROF one-member archives, with the
+original source/recipe/syscall-table and encoding checks. The 127 original
+`next/sys` assembly units continue to pass their existing STD/PROF gates.
+
+## Independent validation
+
+Root rebased the pushed implementation into its own validation branch and
+configured an independent cross build at
+`/mnt/build/llvm/next82-prof-integration-20261011/cmake-o1`, using the maintained
+`NeXTSTEPToolchain.cmake`, O1, `NEXT_LEGACY_DIAGNOSTICS=ON`, the unchanged
+original source/SDK and shared compiler `d990b84f5e5b`.
+
+The full selected Ninja component/adapter check exited zero after fixing the
+clean-build thread dependency. Its 20 C/thread group receipts contain 382 C
+members: 361 require bare `mcount`, and 21 are data-only. The thread receipt
+also includes its two assembly members. The extra-assembly receipt separately
+checks 26 macro-sensitive sources, nine handwritten sources and 29 profiling
+relocations. Both 127-member syscall variants and both Mach trap variants pass.
+No STD thread object directory was created.
+
+Evidence under `/mnt/build/llvm/next82-prof-integration-20261011/`:
+
+- `verify-o1.rb`: the exact selected Ninja target list and exit propagation.
+- `independent-o1.log`: successful independent component/adapter run.
+- `cmake-o1/libc-34.1-prof/groups/`: ordered C/thread membership, object
+  fingerprints and instrumentation checks.
+- `cmake-o1/libc-34.1-extra-asm/receipt.json`: original recipe, driver-header
+  provenance, macro selection and assembly object/relocation checks.
+- `cmake-o1/libc-34.1-next-sys-asm-check/receipt.json`: syscall variants.
+- `cmake-o1/libc-34.1-mach-traps-prof-objects/build-receipt.json`: PROF traps.
+
+Targets use `nextstep-original-libc-prof-<group>`, with `/` in a group name
+replaced by `-`. Adapter/checker targets include
+`nextstep-test-libc-prof-archive-check`,
+`nextstep-test-original-libc-extra-asm`, and the existing thread/Mach adapter
+tests. Example component targets are `nextstep-original-libc-prof-ansi`,
+`nextstep-original-libc-prof-next-gen` and
+`nextstep-original-libc-prof-threads`.
+
+## Remaining #82 work
+
+The original ordered libc `profile_obj` pool still needs aggregation with
+explicit basename overwrite receipts, its uninstrumented `gmon` exception
+and version object. Do not manufacture a standalone `libc_p.a`: the archived
+top-level libc recipe only links STD into its standalone library.
+
+The six additional libsys projects require 91 source units plus six version
+objects. Existing ordinary libm/Objective-C/libdb targets cover 58 source
+units that need profiling variants; sound (8), streams (9) and original RLD
+(16) need new targets. The original aggregate order, `IND_LIST` indirection,
+indexing, driver linking, staged installation and guest profiling behavior
+remain separate acceptance gates. No SDK archive substitution is accepted
+as a source-built `libsys_p`.
