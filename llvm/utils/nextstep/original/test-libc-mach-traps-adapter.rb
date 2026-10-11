@@ -232,6 +232,24 @@ Dir.mktmpdir('next-libc-mach-traps-provenance-') do |temporary_directory|
     stage_manifest.dig('tools', 'clang', 'sha256') ==
       Digest::SHA256.file(fake_clang).hexdigest
 
+  profile_stage_dir = File.join(temporary_directory, 'profile-stage')
+  profile_stage_command = stage_command.dup
+  profile_stage_command[profile_stage_command.index('--output-dir') + 1] =
+    profile_stage_dir
+  profile_archive_index = profile_stage_command.index('--archive-path') + 1
+  profile_stage_command[profile_archive_index] =
+    File.join(temporary_directory, 'archive/libnext-original-libc-prof-mach-traps.a')
+  profile_stage_command.insert(profile_stage_command.index('--optimization-level'),
+    '--profile', 'PROF')
+  _profile_stdout, profile_stderr, profile_status =
+    Open3.capture3(*profile_stage_command)
+  fail_with("could not stage the original PROF mach_traps recipe: #{profile_stderr}") unless
+    profile_status.success?
+  profile_manifest = JSON.parse(File.binread(File.join(profile_stage_dir, 'inputs.json')))
+  fail_with('PROF mach_traps inputs do not retain the original -O -pg recipe') unless
+    profile_manifest.fetch('profile') == 'PROF' &&
+    profile_manifest.dig('build_configuration', 'original_profile_copts') == %w[-O -pg]
+
   verify_command = [
     RbConfig.ruby, helper, '--action', 'verify-integrity',
     '--source-root', sandbox_root,

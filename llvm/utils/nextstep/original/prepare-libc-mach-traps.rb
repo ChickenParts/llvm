@@ -14,7 +14,10 @@ MACH_TRAPS_CPU = 'M68040'.freeze
 MACH_TRAPS_SOURCE = 'libc-34.1/libc/mach/mach_traps.s'.freeze
 MACH_TRAPS_MAKEFILE = 'libc-34.1/libc/mach/Makefile'.freeze
 MACH_TRAPS_ASSEMBLER_FLAGS = %w[-DASSEMBLER].freeze
-MACH_TRAPS_STD_COPTS = %w[-O -g].freeze
+MACH_TRAPS_PROFILE_COPTS = {
+  'STD' => %w[-O -g],
+  'PROF' => %w[-O -pg]
+}.freeze
 MACH_TRAPS_CFLAGS = %w[$(CDEFS) -I.. -I../../../usr.include].freeze
 MACH_TRAPS_BUILD_LEVELS = %w[0 1 2 3 s z].freeze
 
@@ -136,8 +139,10 @@ def verify_archived_recipe!(source_root)
     'archived mach CDEFS changed')
   require_integrity(assignment_tokens(makefile, 'CFLAGS') == MACH_TRAPS_CFLAGS,
     'archived mach CFLAGS changed')
-  require_integrity(assignment_tokens(makefile, 'STD_COPTS') == MACH_TRAPS_STD_COPTS,
-    'archived mach STD_COPTS changed')
+  MACH_TRAPS_PROFILE_COPTS.each do |profile, copts|
+    require_integrity(assignment_tokens(makefile, "#{profile}_COPTS") == copts,
+      "archived mach #{profile}_COPTS changed")
+  end
   require_integrity(makefile.include?('$(CC) -MD -E $(CFLAGS) $(COPTS) -DASSEMBLER $< >x.s') &&
     makefile.include?('$(AS) x.s -o $@'),
     'archived mach assembler preprocessing or assembly recipe changed')
@@ -225,6 +230,9 @@ def stage(options)
   manifest_path = File.realpath(options.fetch(:manifest))
   output_dir = File.expand_path(options.fetch(:output_dir))
   archive_path = File.expand_path(options.fetch(:archive_path))
+  profile = options.fetch(:profile, 'STD')
+  require_integrity(MACH_TRAPS_PROFILE_COPTS.key?(profile),
+    "unsupported mach_traps profile #{profile.inspect}")
   overlay_git_hash = options.fetch(:overlay_git_hash)
   optimization_level = options.fetch(:optimization_level)
   require_integrity(overlay_git_hash.match?(/\A[0-9a-f]{40}\z/),
@@ -254,6 +262,7 @@ def stage(options)
     'output_dir' => output_dir,
     'archive_path' => archive_path,
     'optimization_level' => optimization_level,
+    'profile' => profile,
     'inputs_sha256' => inputs.to_h { |entry| [entry.fetch('path'), entry.fetch('sha256')] },
     'resolved_input_paths' => source_input_paths,
     'traps' => traps,
@@ -265,10 +274,10 @@ def stage(options)
     'build_configuration' => {
       'target' => MACH_TRAPS_TRIPLE,
       'cpu' => MACH_TRAPS_CPU,
-      'mode' => 'STD',
+      'mode' => profile,
       'defines' => MACH_TRAPS_ASSEMBLER_FLAGS,
       'original_cflags' => MACH_TRAPS_CFLAGS,
-      'original_std_copts' => MACH_TRAPS_STD_COPTS,
+      'original_profile_copts' => MACH_TRAPS_PROFILE_COPTS.fetch(profile),
       'source_include_dir' => File.join(source_root, 'libc-34.1/libc/mach'),
       'public_include_dir' => File.join(source_root, 'libc-34.1/usr.include'),
       'mach_include_dir' => mach_root
@@ -313,6 +322,12 @@ def verify_staged_inputs!(options)
     'staged source hashes differ from the checked-in manifest')
   require_integrity(record.fetch('traps') == traps,
     'staged trap table differs from the checked-in manifest')
+  profile = record.fetch('profile')
+  require_integrity(MACH_TRAPS_PROFILE_COPTS.key?(profile) &&
+    record.dig('build_configuration', 'mode') == profile &&
+    record.dig('build_configuration', 'original_profile_copts') ==
+      MACH_TRAPS_PROFILE_COPTS.fetch(profile),
+    'staged mach_traps profile differs from the archived compiler recipe')
   helper = record.fetch('adapter_helper')
   require_integrity(File.realpath(helper.fetch('path')) == helper.fetch('path') &&
     Digest::SHA256.file(helper.fetch('path')).hexdigest == helper.fetch('sha256'),
@@ -474,7 +489,8 @@ def build(options)
     tools.fetch('clang').fetch('path'), "--target=#{MACH_TRAPS_TRIPLE}",
     "--sysroot=#{sysroot}", "-mcpu=#{MACH_TRAPS_CPU}", '-Wno-extra-tokens',
     '-MD', '-E', "-I#{source_dir}", "-I#{public_include_dir}", "-I#{mach_root}",
-    *MACH_TRAPS_STD_COPTS, *MACH_TRAPS_ASSEMBLER_FLAGS,
+    *MACH_TRAPS_PROFILE_COPTS.fetch(record.fetch('profile')),
+    *MACH_TRAPS_ASSEMBLER_FLAGS,
     '-x', 'assembler-with-cpp', '-MF', depfile_path, '-MT', object_path,
     File.join(source_dir, 'mach_traps.s'), '-o', preprocessed_path
   ]
@@ -530,6 +546,7 @@ def build(options)
     'source_inputs_sha256' => record.fetch('inputs_sha256'),
     'dependency_inputs_sha256' => dependency_hashes,
     'tools' => tools,
+    'profile' => record.fetch('profile'),
     'build_configuration' => record.fetch('build_configuration'),
     'optimization_level' => record.fetch('optimization_level'),
     'commands' => [clang_command, mc_command, ar_command],
@@ -554,6 +571,7 @@ OptionParser.new do |parser|
   parser.on('--inputs-json PATH') { |value| options[:inputs_json] = value }
   parser.on('--output-dir PATH') { |value| options[:output_dir] = value }
   parser.on('--archive-path PATH') { |value| options[:archive_path] = value }
+  parser.on('--profile PROFILE') { |value| options[:profile] = value }
   parser.on('--clang PATH') { |value| options[:clang] = value }
   parser.on('--llvm-mc PATH') { |value| options[:llvm_mc] = value }
   parser.on('--llvm-objdump PATH') { |value| options[:llvm_objdump] = value }
