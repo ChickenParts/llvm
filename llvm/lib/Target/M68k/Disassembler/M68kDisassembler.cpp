@@ -45,7 +45,9 @@ static const unsigned RegisterDecode[] = {
 
 static DecodeStatus DecodeRegisterClass(MCInst &Inst, uint64_t RegNo,
                                         uint64_t Address, const void *Decoder) {
-  if (RegNo >= 24)
+  constexpr unsigned RegisterCount =
+      sizeof(RegisterDecode) / sizeof(RegisterDecode[0]);
+  if (RegNo >= RegisterCount)
     return DecodeStatus::Fail;
   Inst.addOperand(MCOperand::createReg(RegisterDecode[RegNo]));
   return DecodeStatus::Success;
@@ -105,9 +107,20 @@ static DecodeStatus DecodeFPDRRegisterClass(MCInst &Inst, uint64_t RegNo,
 static DecodeStatus DecodeFPCSCRegisterClass(MCInst &Inst, uint64_t RegNo,
                                              uint64_t Address,
                                              const void *Decoder) {
+  // FPCR and FPSR occupy selector values 0b100 and 0b010. Other values are
+  // reserved in this class.
+  if (RegNo != 0b010 && RegNo != 0b100)
+    return DecodeStatus::Fail;
   return DecodeRegisterClass(Inst, (RegNo >> 1) + 24, Address, Decoder);
 }
-#define DecodeFPICRegisterClass DecodeFPCSCRegisterClass
+
+static DecodeStatus DecodeFPICRegisterClass(MCInst &Inst, uint64_t RegNo,
+                                            uint64_t Address,
+                                            const void *Decoder) {
+  if (RegNo != 0b001)
+    return DecodeStatus::Fail;
+  return DecodeRegisterClass(Inst, 24, Address, Decoder);
+}
 
 static DecodeStatus DecodeCCRCRegisterClass(MCInst &Inst,
                                             const MCDisassembler *Decoder) {
