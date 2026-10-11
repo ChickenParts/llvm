@@ -184,6 +184,27 @@ loads a longword and masks the high-byte ENABLE bit. The input header's SHA-256
 is `15f043d5b97aed676b9e6c64f2cd96a054442dbad96dd2f337811cc686a8c7fc`; the
 DMA header and vendor-ROM hashes and instruction addresses are recorded below.
 Guest POST/boot acceptance remains outstanding.
+The RTC test failure `0x91` (#125) is an old/new-chip register selection bug in
+the ROM test: `RTC_SEC` at `0x20` is the old chip's seconds register, while the
+new MCS1850 exposes the seconds counter least-significant byte at `RTC_CNTR3`
+(`0x23`). The output-only adapter for pinned `pot/POT.c` (SHA-256
+`6c9f7662e77483822f2271e173ce1ecf108996f48835221d4b0ea6a8cdf7b3aa`) uses
+`RTC_STATUS & RTC_NEW_CLOCK` to select between those registers and preserves
+the existing delay and retry limit. The register order is independently
+documented by NeXTMach `next/clock.c`, which assembles the new chip's counter
+from `CNTR0` through `CNTR3`. A maintained host regression demonstrates that
+the original poll times out on the new counter's unchanged high byte while the
+adapted poll sees its ticking low byte; it also checks the old-chip path and
+that the archived source stays unchanged. The generated source receipt records
+the input/output and adapter hashes plus both register addresses. Guest
+acceptance is still pending.
+The independent NeXTMach reference is `mk-108.1/next/clock.c` (SHA-256
+`67db915c80e9c79f89250a245666c72566bf3e39b0d9179c8611d2543cb3773c`): it
+stores `tv_sec`'s low byte in `cntr3` and reconstructs seconds from `cntr0`
+through `cntr3`. The QEMU source tree used for this guest was at
+`cab637bf03bbf43eb458ba2116cba65473b9063b`; its `next-cube.c` defaults to
+`mcs1850`, and its `next-rtc.c` reads the new counter as a big-endian value
+(source SHA-256 `fdfe399e7a82f8840a33a6eff3476fc1f15d14cced9c96add6112c4557ce95fc`).
 The separate O1 standalone boot failure
 was fixed by compiler commit `9a56f351eb9d` (#112): MOVEA.W incorrectly
 sign-extended a large structure offset and corrupted the Ethernet buffer pointer.

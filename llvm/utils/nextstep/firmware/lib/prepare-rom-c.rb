@@ -91,6 +91,28 @@ module NextROMC
     source
   end
 
+  def adapt_rtc_test_seconds_register(source)
+    function_pattern = /^static long RTCTest\(\)\s*\{.*?^\}/m
+    matches = source.scan(function_pattern)
+    raise ArgumentError, 'original POT RTC test routine changed' unless matches.length == 1
+
+    function = matches.fetch(0)
+    declaration = "    int         seconds, cnt = 0;\n"
+    raise ArgumentError, 'original POT RTC test local inventory changed' unless function.scan(declaration).length == 1
+    function = function.sub(declaration, declaration + "    u_char      seconds_register;\n")
+
+    initialization = "    rtc_init();\n"
+    raise ArgumentError, 'original POT RTC initialization changed' unless function.scan(initialization).length == 1
+    function = function.sub(initialization,
+                            initialization +
+                            "    seconds_register = (rtc_read(RTC_STATUS) & RTC_NEW_CLOCK) ? RTC_CNTR3 : RTC_SEC;\n")
+
+    old_register_reads = 'rtc_read(RTC_SEC)'
+    raise ArgumentError, 'original POT RTC seconds-read inventory changed' unless function.scan(old_register_reads).length == 2
+    function = function.gsub(old_register_reads, 'rtc_read(seconds_register)')
+    source.sub(matches.fetch(0), function)
+  end
+
   def adapt(source, relative)
     source = adapt_casts(source, INPUTS.fetch(relative).drop(1))
     if relative == 'pot/POT.h'
@@ -101,6 +123,7 @@ module NextROMC
       return source.gsub(declaration, '\\1volatile u_int\\2')
     end
     if relative == 'pot/POT.c'
+      source = adapt_rtc_test_seconds_register(source)
       source = extract_interrupt_handlers(source)
       source = retain_interrupt_callees(source)
     end
@@ -162,6 +185,13 @@ module NextROMC
               adapter_sha256: Digest::SHA256.file(__FILE__).hexdigest,
               cast_lvalue_inventory: rule.drop(1)}
     report[:volatile_dma_csr_pointer_declarations] = 2 if relative == 'pot/POT.h'
+    if relative == 'pot/POT.c'
+      report[:rtc_test_tick_register_selection] = {
+        status_register: 'RTC_STATUS', status_mask: 'RTC_NEW_CLOCK',
+        old_chip_register: 'RTC_SEC', old_chip_address: 0x20,
+        new_chip_register: 'RTC_CNTR3', new_chip_address: 0x23
+      }
+    end
     [destination, receipt].each { |path| FileUtils.mkdir_p(File.dirname(path)) }
     File.binwrite(destination, adapted) unless File.file?(destination) && File.binread(destination) == adapted
     File.write(receipt, JSON.pretty_generate(report) + "\n")

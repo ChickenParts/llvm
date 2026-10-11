@@ -45,6 +45,140 @@ class ROMCAdapterTest < Minitest::Test
     end
   end
 
+  def test_pot_rtc_self_test_selects_chip_specific_seconds_register
+    source = File.binread(File.join(ROOT, 'pot/POT.c'))
+    assert_equal '6c9f7662e77483822f2271e173ce1ecf108996f48835221d4b0ea6a8cdf7b3aa',
+                 NextROMC::INPUTS.fetch('pot/POT.c').first
+    adapted = NextROMC.adapt(source, 'pot/POT.c')
+    original_function = source.match(/^static long RTCTest\(\)\s*\{.*?^\}/m)&.[](0)
+    adapted_function = adapted.match(/^static long RTCTest\(\)\s*\{.*?^\}/m)&.[](0)
+    refute_nil original_function
+    refute_nil adapted_function
+
+    assert_match(/seconds = rtc_read\(RTC_SEC\);/, original_function)
+    assert_match(/while \(seconds == rtc_read\(RTC_SEC\)\)/, original_function)
+    assert_match(/seconds_register = \(rtc_read\(RTC_STATUS\) & RTC_NEW_CLOCK\) \? RTC_CNTR3 : RTC_SEC;/,
+                 adapted_function)
+    assert_match(/seconds = rtc_read\(seconds_register\);/, adapted_function)
+    assert_match(/while \(seconds == rtc_read\(seconds_register\)\)/, adapted_function)
+    assert_match(/delay\(1000\)/, adapted_function)
+    assert_match(/cnt > 1100/, adapted_function)
+
+    Dir.mktmpdir do |directory|
+      output_path = File.join(directory, 'generated/pot/POT.c')
+      report = NextROMC.prepare(rom_root: ROOT, source: File.join(ROOT, 'pot/POT.c'),
+                                output: output_path, provenance: output_path + '.json')
+      receipt = JSON.parse(File.read(output_path + '.json'))
+      assert_equal Digest::SHA256.hexdigest(source), report.fetch(:input_sha256)
+      assert_equal Digest::SHA256.file(output_path).hexdigest, report.fetch(:output_sha256)
+      assert_equal({
+        'status_register' => 'RTC_STATUS', 'status_mask' => 'RTC_NEW_CLOCK',
+        'old_chip_register' => 'RTC_SEC', 'old_chip_address' => 0x20,
+        'new_chip_register' => 'RTC_CNTR3', 'new_chip_address' => 0x23
+      }, receipt.fetch('rtc_test_tick_register_selection'))
+      assert_equal source, File.binread(File.join(ROOT, 'pot/POT.c')),
+                   'the archived POT.c must stay unchanged'
+    end
+
+    harness = <<~C
+      #include <assert.h>
+      typedef unsigned char u_char;
+      enum { RTC_SEC = 0x20, RTC_CNTR3 = 0x23, RTC_STATUS = 0x30,
+             RTC_NEW_CLOCK = 0x80 };
+      static int new_clock;
+      static unsigned int counter;
+      static unsigned char old_seconds;
+      static unsigned int status_reads, old_seconds_reads, new_seconds_reads;
+      static unsigned int delay_calls;
+      static void rtc_init(void) {}
+      static int rtc_read(unsigned char address) {
+        if (address == RTC_STATUS) {
+          ++status_reads;
+          return new_clock ? RTC_NEW_CLOCK : 0;
+        }
+        if (address == RTC_SEC) {
+          ++old_seconds_reads;
+          return new_clock ? (counter >> 24) : old_seconds;
+        }
+        if (address == RTC_CNTR3) {
+          ++new_seconds_reads;
+          return counter & 0xff;
+        }
+        assert(0 && "unexpected RTC register");
+        return 0;
+      }
+      static void delay(int microseconds) {
+        assert(microseconds == 1000);
+        ++delay_calls;
+        ++old_seconds;
+        ++counter;
+      }
+
+      #{original_function.sub('RTCTest', 'OriginalRTCTest')}
+      #{adapted_function.sub('RTCTest', 'AdaptedRTCTest')}
+
+      static void reset(int use_new_clock) {
+        new_clock = use_new_clock;
+        counter = 0x6a123455;
+        old_seconds = 40;
+        status_reads = old_seconds_reads = new_seconds_reads = delay_calls = 0;
+      }
+
+      int main(void) {
+        reset(1);
+        assert(OriginalRTCTest() == 1);
+        assert(status_reads == 0);
+        assert(old_seconds_reads == 1102);
+        assert(new_seconds_reads == 0);
+        assert(delay_calls == 1101);
+
+        reset(0);
+        assert(AdaptedRTCTest() == 0);
+        assert(status_reads == 1);
+        assert(old_seconds_reads == 3);
+        assert(new_seconds_reads == 0);
+        assert(delay_calls == 1);
+
+        reset(1);
+        assert(AdaptedRTCTest() == 0);
+        assert(status_reads == 1);
+        assert(old_seconds_reads == 0);
+        assert(new_seconds_reads == 3);
+        assert(delay_calls == 1);
+        return 0;
+      }
+    C
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, 'rtc-test.c')
+      binary = File.join(directory, 'rtc-test')
+      File.write(path, harness)
+      output, status = Open3.capture2e('cc', '-std=gnu89', '-O1', '-Wall', '-Wextra',
+                                       '-Werror', path, '-o', binary)
+      assert status.success?, output
+      output, status = Open3.capture2e(binary)
+      assert status.success?, output
+    end
+  end
+
+  def test_changed_rtc_self_test_is_rejected_by_the_pinned_source_guard
+    Dir.mktmpdir do |directory|
+      root = File.join(directory, 'original')
+      output = File.join(directory, 'generated/pot/POT.c')
+      source = File.join(root, 'pot/POT.c')
+      FileUtils.mkdir_p(File.dirname(source))
+      original = File.binread(File.join(ROOT, 'pot/POT.c'))
+      File.binwrite(source, original.sub('rtc_read(RTC_SEC)', 'rtc_read(RTC_CNTR3)'))
+
+      error = assert_raises(ArgumentError) do
+        NextROMC.prepare(rom_root: root, source: source, output: output,
+                         provenance: output + '.json')
+      end
+      assert_match(/SHA-256 mismatch/, error.message)
+      refute File.exist?(output)
+      refute File.exist?(output + '.json')
+    end
+  end
+
   def test_modified_pot_dma_csr_header_is_rejected_before_staging
     Dir.mktmpdir do |directory|
       root = File.join(directory, 'original')
@@ -150,6 +284,19 @@ class ROMCAdapterTest < Minitest::Test
       end
       assert csr_poll,
              'the SCC CSR poll must longword-read its address register and mask ENABLE bit 24 in that value'
+
+      rtc_test = disassembly.match(
+        /^[0-9a-f]+ <_RTCTest>:\n(?<body>.*?)(?=^[0-9a-f]+ <|\z)/m
+      )
+      assert rtc_test, 'missing the original RTC self-test in the O1 object'
+      assert_match(/move\.l\s+#(?:48|0x30),\s*\(%sp\)/, rtc_test[:body],
+                   'the ROM must read RTC_STATUS before choosing the tick register')
+      assert_match(/and\.l\s+#(?:128|0x80),\s*%d[0-7]/, rtc_test[:body],
+                   'the ROM must test RTC_NEW_CLOCK')
+      assert_match(/moveq\s+#(?:35|0x23),\s*%d[0-7]/, rtc_test[:body],
+                   'the new RTC path must pass RTC_CNTR3 to rtc_read')
+      assert_match(/moveq\s+#(?:32|0x20),\s*%d[0-7]/, rtc_test[:body],
+                   'the old RTC path must pass RTC_SEC to rtc_read')
 
       {
         '_SCSIIntrHandler' => '_SCSIIntr',
