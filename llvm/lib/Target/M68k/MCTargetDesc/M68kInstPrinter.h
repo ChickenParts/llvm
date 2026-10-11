@@ -172,6 +172,14 @@ private:
                      raw_ostream &O) {
     printPCIMem(MI, Address, opNum, O);
   }
+  void printJMPPCIWordMem(const MCInst *MI, uint64_t Address, unsigned opNum,
+                          raw_ostream &O) {
+    O << '(';
+    printDisp(MI, opNum + M68k::PCRelDisp, O);
+    O << ",%pc,";
+    printOperand(MI, opNum + M68k::PCRelIndex, O);
+    O << ".W)";
+  }
   void printDivPairPCIndexWMem(const MCInst *MI, uint64_t Address,
                                unsigned opNum, raw_ostream &O) {
     O << '(';

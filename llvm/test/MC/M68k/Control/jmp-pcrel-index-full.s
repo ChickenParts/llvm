@@ -10,10 +10,9 @@ jmp (128,%pc,%d0)
 ; CHECK: jmp (70000,%pc,%d0.L*8)
 ; CHECK-SAME: encoding: [0x4e,0xfb,0x0f,0x30,0x00,0x01,0x11,0x70]
 jmp (70000,%pc,%d0*8)
-; The current JMP brief instruction form accepts long indexes; word indexes keep
-; their existing full-format encoding.
+; A unit-scale word index with a signed-byte displacement uses the brief form.
 ; CHECK: jmp (0,%pc,%d1.W)
-; CHECK-SAME: encoding: [0x4e,0xfb,0x11,0x30,0x00,0x00,0x00,0x00]
+; CHECK-SAME: encoding: [0x4e,0xfb,0x10,0x00]
 jmp (0,%pc,%d1.w)
 ; CHECK: jmp (0,%pc,%d1.W*2)
 ; CHECK-SAME: encoding: [0x4e,0xfb,0x13,0x30,0x00,0x00,0x00,0x00]

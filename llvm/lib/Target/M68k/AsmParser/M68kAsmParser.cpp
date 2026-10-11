@@ -262,6 +262,7 @@ public:
   // PCI
   bool isPCI() const;
   bool isJMPPCIBrief() const;
+  bool isJMPPCIBriefW() const;
   void addPCIOperands(MCInst &Inst, unsigned N) const;
 
   // PCIBD
@@ -723,6 +724,19 @@ bool M68kOperand::isJMPPCIBrief() const {
   int64_t Res;
   return !MemOp.OuterDisp->evaluateAsAbsolute(Res) || isInt<8>(Res);
 }
+bool M68kOperand::isJMPPCIBriefW() const {
+  if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
+      MemOp.OuterReg != M68k::PC || MemOp.Scale != 1 ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 8) ||
+      !getM68kMCRegisterClass(M68k::XR16RegClassID).contains(MemOp.InnerReg))
+    return false;
+
+  // Word-indexed brief JMPs are valid on all CPUs. Use this form only when
+  // the displacement is known to fit; unresolved expressions need the full
+  // PC-relative fixup selected by the existing 68020+ operand.
+  int64_t Res;
+  return MemOp.OuterDisp->evaluateAsAbsolute(Res) && isInt<8>(Res);
+}
 void M68kOperand::addPCIOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
@@ -790,9 +804,7 @@ bool M68kOperand::isJMPPCIFull32() const {
          needsFullJMPPCIndexEncoding(MemOp);
 }
 bool M68kOperand::isJMPPCIFull16() const {
-  // The brief JMP form is currently modeled with a 32-bit index operand.
-  // Keep all word-indexed forms on the established full-index path.
-  return isPCIBD16();
+  return isPCIBD16() && !isJMPPCIBriefW();
 }
 void M68kOperand::addPCIBDOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);

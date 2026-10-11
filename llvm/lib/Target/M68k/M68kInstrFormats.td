@@ -95,10 +95,9 @@ class MxEncBriefExt<string reg_opnd, string disp_opnd,
   );
 }
 
-// DIV.L pair forms have a signed brief PC displacement. Keep their decoder
-// separate from the existing generic brief-index decoder, whose printed
-// displacement is intentionally zero-extended for compatibility.
-class MxEncDivPairBriefExt<string reg_opnd, string disp_opnd,
+// Word-indexed brief PC forms need a signed displacement decoder. The older
+// generic brief-index decoder zero-extends its displacement for compatibility.
+class MxEncPCIndexBriefExt<string reg_opnd, string disp_opnd,
                            bit size_w_l = false> {
   dag Value = (descend
     (operand "$"#reg_opnd, 4, (decoder "DecodeIndexRegister")),
@@ -182,11 +181,19 @@ class MxEncAddrMode_k<string opnd_name> : MxEncMemOp {
                                  "encodePCRelImm<8>">.Value;
 }
 
+class MxEncAddrMode_K<string opnd_name> : MxEncMemOp {
+  let EA = (descend /*MODE*/0b111,
+                    /*REGISTER*/0b011);
+
+  let Supplement = MxEncPCIndexBriefExt<opnd_name#".index", opnd_name#".disp",
+                                         /*W/L*/false>.Value;
+}
+
 class MxEncAddrMode_DivPairPCIndexW<string opnd_name> : MxEncMemOp {
   let EA = (descend /*MODE*/0b111,
                     /*REGISTER*/0b011);
 
-  let Supplement = MxEncDivPairBriefExt<opnd_name#".index", opnd_name#".disp",
+  let Supplement = MxEncPCIndexBriefExt<opnd_name#".index", opnd_name#".disp",
                                         /*W/L*/false>.Value;
 }
 
@@ -194,7 +201,7 @@ class MxEncAddrMode_DivPairPCIndexL<string opnd_name> : MxEncMemOp {
   let EA = (descend /*MODE*/0b111,
                     /*REGISTER*/0b011);
 
-  let Supplement = MxEncDivPairBriefExt<opnd_name#".index", opnd_name#".disp",
+  let Supplement = MxEncPCIndexBriefExt<opnd_name#".index", opnd_name#".disp",
                                         /*W/L*/true>.Value;
 }
 

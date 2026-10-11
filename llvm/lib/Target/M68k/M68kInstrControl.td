@@ -156,6 +156,7 @@ def JMP32f : MxJMP<MxARII32, MxEncAddrMode_f<"dst">> {
 // lowering is modeled explicitly.
 let RenderMethod = "addPCIOperands" in {
 def MxJMPPCIBriefClass : MxOpClass<"JMPPCIBrief">;
+def MxJMPPCIBriefWClass : MxOpClass<"JMPPCIBriefW">;
 }
 let RenderMethod = "addPCIBDOperands" in {
 def MxJMPPCIFull32Class : MxOpClass<"JMPPCIFull32">;
@@ -165,6 +166,9 @@ let OperandType = "OPERAND_PCREL" in {
 def MxJMPPCIBrief
     : MxMemOp<(ops i8imm:$disp, XR32:$index), MxSize32, "k",
               "printPCI32Mem", MxJMPPCIBriefClass>;
+def MxJMPPCIBriefW
+    : MxMemOp<(ops i8imm:$disp, XR16:$index), MxSize32, "K",
+              "printJMPPCIWordMem", MxJMPPCIBriefWClass>;
 }
 let OperandType = "OPERAND_PCREL",
     MCOperandPredicate = [{ return STI.hasFeature(M68k::FeatureISA20); }] in {
@@ -176,6 +180,9 @@ def MxJMPPCIFull16
               "printPCIBD16Mem", MxJMPPCIFull16Class>;
 }
 def JMP32k : MxJMP<MxJMPPCIBrief, MxEncAddrMode_k<"dst">> {
+  let Pattern = [];
+}
+def JMP32K : MxJMP<MxJMPPCIBriefW, MxEncAddrMode_K<"dst">> {
   let Pattern = [];
 }
 def JMP32l : MxJMP<MxJMPPCIFull32, MxEncAddrMode_l<"dst">> {
