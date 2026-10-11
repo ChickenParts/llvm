@@ -39,6 +39,7 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
   struct ARIIBaseDispSite {
     unsigned OpIdx;
     unsigned InsertPos;
+    unsigned Size;
   };
 
   M68kMCCodeEmitter(const M68kMCCodeEmitter &) = delete;
@@ -283,17 +284,30 @@ void M68kMCCodeEmitter::encodeARIIFormat(const MCInst &MI, unsigned OpIdx,
                                          unsigned InsertPos, APInt &Value,
                                          SmallVectorImpl<MCFixup> &Fixups,
                                          const MCSubtargetInfo &STI) const {
-  Value = !MI.getOperand(OpIdx).getReg().isValid();
+  const MCOperand &IndexSize = MI.getOperand(OpIdx + 2);
+  Value = !MI.getOperand(OpIdx).getReg().isValid() ||
+          (IndexSize.getImm() & M68k::ARIIBaseDispSizeMask) != 0;
 }
 
 void M68kMCCodeEmitter::encodeARIIBaseDisp8(const MCInst &MI, unsigned OpIdx,
                                             unsigned InsertPos, APInt &Value,
                                             SmallVectorImpl<MCFixup> &Fixups,
                                             const MCSubtargetInfo &STI) const {
-  if (!MI.getOperand(OpIdx + 2).getReg().isValid()) {
+  const MCOperand &Index = MI.getOperand(OpIdx + 2);
+  unsigned DispSize =
+      MI.getOperand(OpIdx + 4).getImm() & M68k::ARIIBaseDispSizeMask;
+  if (!Index.getReg().isValid()) {
     // Index-suppressed full-format EA with a 32-bit base displacement.
     Value = 0x70;
-    ARIIBaseDispSites.push_back({OpIdx, InsertPos});
+    ARIIBaseDispSites.push_back({OpIdx, InsertPos, 4});
+    return;
+  }
+
+  if (DispSize == M68k::ARIIBaseDispSizeWord ||
+      DispSize == M68k::ARIIBaseDispSizeLong) {
+    unsigned Size = DispSize == M68k::ARIIBaseDispSizeWord ? 2 : 4;
+    Value = Size == 2 ? 0x20 : 0x30;
+    ARIIBaseDispSites.push_back({OpIdx, InsertPos, Size});
     return;
   }
   encodeRelocImm<8>(MI, OpIdx, InsertPos, Value, Fixups, STI);
@@ -385,18 +399,17 @@ void M68kMCCodeEmitter::encodeInstruction(const MCInst &MI,
            "invalid M68k full displacement insertion point");
     for (MCFixup &Fixup : Fixups)
       if (Fixup.getOffset() >= InsertOffset)
-        Fixup.setOffset(Fixup.getOffset() + sizeof(EncodedDisp));
+        Fixup.setOffset(Fixup.getOffset() + Site.Size);
 
-    InstBytes.insert(InstBytes.begin() + InsertOffset, sizeof(EncodedDisp), 0);
-    for (unsigned I = 0; I != sizeof(EncodedDisp); ++I)
+    InstBytes.insert(InstBytes.begin() + InsertOffset, Site.Size, 0);
+    for (unsigned I = 0; I != Site.Size; ++I)
       InstBytes[InsertOffset + I] =
-          static_cast<char>(EncodedDisp >> (24 - I * 8));
+          static_cast<char>(EncodedDisp >> (8 * (Site.Size - I - 1)));
 
     if (!HasAbsoluteValue)
-      Fixups.push_back(
-          MCFixup::create(InsertOffset, Disp.getExpr(),
-                          MCFixup::getDataKindForSize(sizeof(EncodedDisp))));
-    InsertedBytes += sizeof(EncodedDisp);
+      Fixups.push_back(MCFixup::create(InsertOffset, Disp.getExpr(),
+                                       MCFixup::getDataKindForSize(Site.Size)));
+    InsertedBytes += Site.Size;
   }
 
   CB.append(InstBytes.begin(), InstBytes.end());

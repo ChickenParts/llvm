@@ -589,6 +589,25 @@ static bool hasTargetSpecifier(const MCExpr *Expr) {
          Value.getSpecifier() != M68k::S_None;
 }
 
+static unsigned getARIIBaseDispSize(const M68kMemOp &MemOp) {
+  if (MemOp.DispSize)
+    return MemOp.DispSize;
+
+  // Target-modified expressions such as @GOTOFF have established
+  // relocation widths that must not be widened by the full-format default.
+  if (hasTargetSpecifier(MemOp.OuterDisp))
+    return 8;
+
+  int64_t Value;
+  if (!MemOp.OuterDisp->evaluateAsAbsolute(Value))
+    return 32;
+  if (isInt<8>(Value))
+    return 8;
+  if (isInt<16>(Value))
+    return 16;
+  return 32;
+}
+
 // ARID
 bool M68kOperand::isARID() const {
   if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacement ||
@@ -618,14 +637,24 @@ bool M68kOperand::isARII() const {
     return false;
 
   if (MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex) {
-    if (!MemOp.InnerReg.isValid() ||
-        (MemOp.DispSize != 0 && MemOp.DispSize != 8))
+    if (!MemOp.InnerReg.isValid())
       return false;
 
-    // This operand has only the brief indexed format. Do not let an
-    // out-of-range constant silently wrap through its signed-byte field.
+    unsigned DispSize = getARIIBaseDispSize(MemOp);
     int64_t Value;
-    return !MemOp.OuterDisp->evaluateAsAbsolute(Value) || isInt<8>(Value);
+    bool IsAbsolute = MemOp.OuterDisp->evaluateAsAbsolute(Value);
+    if (DispSize == 8)
+      return !IsAbsolute || isInt<8>(Value);
+
+    // Full-format indexed EAs require a 68020 or later. Validate constants
+    // before selecting their variable-width base displacement field.
+    if (!MemOp.AtLeast68020)
+      return false;
+    if (!IsAbsolute)
+      return DispSize == 16 || DispSize == 32;
+    if (DispSize == 16)
+      return isInt<16>(Value);
+    return DispSize == 32 && (isInt<32>(Value) || isUInt<32>(Value));
   }
 
   // Reuse the indexed-EA opcode family for a 68020 full-format EA with the
@@ -650,8 +679,15 @@ void M68kOperand::addARIIOperands(MCInst &Inst, unsigned N) const {
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
   Inst.addOperand(
       MCOperand::createImm(MemOp.InnerReg.isValid() ? MemOp.Scale : 1));
-  Inst.addOperand(
-      MCOperand::createImm(MemOp.InnerReg.isValid() ? MemOp.IndexLong : false));
+  int64_t IndexSize = MemOp.InnerReg.isValid() ? MemOp.IndexLong : false;
+  if (MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex) {
+    unsigned DispSize = getARIIBaseDispSize(MemOp);
+    if (DispSize == 16)
+      IndexSize |= M68k::ARIIBaseDispSizeWord;
+    else if (DispSize == 32)
+      IndexSize |= M68k::ARIIBaseDispSizeLong;
+  }
+  Inst.addOperand(MCOperand::createImm(IndexSize));
 }
 
 static bool hasFullARIDisplacement(const MCInst &Inst) {

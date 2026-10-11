@@ -53,6 +53,17 @@ protected:
   void printARIIMem(const InstTy *MI, unsigned OpNum, raw_ostream &O) {
     O << '(';
     impl().printDisp(MI, OpNum + M68k::MemDisp, O);
+    int64_t IndexSize = MI->getOperand(OpNum + M68k::MemIndexSize).getImm();
+    switch (IndexSize & M68k::ARIIBaseDispSizeMask) {
+    case M68k::ARIIBaseDispSizeWord:
+      O << ":w";
+      break;
+    case M68k::ARIIBaseDispSizeLong:
+      O << ":l";
+      break;
+    default:
+      break;
+    }
     O << ',';
     impl().printOperand(MI, OpNum + M68k::MemBase, O);
     if (!MI->getOperand(OpNum + M68k::MemIndex).getReg().isValid()) {
@@ -61,7 +72,7 @@ protected:
     }
     O << ',';
     impl().printOperand(MI, OpNum + M68k::MemIndex, O);
-    if (MI->getOperand(OpNum + M68k::MemIndexSize).getImm() == 0)
+    if ((IndexSize & M68k::ARIIIndexSizeMask) == 0)
       O << ".W";
     int64_t Scale = MI->getOperand(OpNum + M68k::MemScale).getImm();
     if (Scale != 1)
