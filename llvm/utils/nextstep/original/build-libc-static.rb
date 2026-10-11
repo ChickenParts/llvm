@@ -409,6 +409,17 @@ class StaticLibcBuild
     expected.uniq - observed.uniq
   end
 
+  def self.compare_ind_lists(derived, checked_in)
+    derived_names = derived.uniq.sort
+    checked_names = checked_in.uniq.sort
+    {
+      'derived_names' => derived_names,
+      'checked_in_names' => checked_names,
+      'checked_in_only' => checked_names - derived_names,
+      'derived_only' => derived_names - checked_names
+    }
+  end
+
   def self.symmetric_difference(left, right)
     left_unique = left.uniq
     right_unique = right.uniq
@@ -511,6 +522,7 @@ class StaticLibcBuild
       run_tool([@tools.fetch(:ranlib), base_archive], 'index original lorder archive')
 
       aliases = calculate_indirections(base_archive, temporary)
+      checked_in_ind_list = checked_in_ind_list_diagnostic(aliases)
       translated_archive = File.join(temporary, 'libc.a.translated')
       translated_dir = File.join(temporary, 'translated')
       FileUtils.mkdir_p(translated_dir)
@@ -588,6 +600,7 @@ class StaticLibcBuild
         'ind_list' => aliases,
         'ind_list_sha256' => Digest::SHA256.hexdigest(aliases.join("\n") +
                                                        (aliases.empty? ? '' : "\n")),
+        'checked_in_ind_list_diagnostic' => checked_in_ind_list,
         'indr_semantics' => 'rename only matching N_EXT names _name to __name; preserve local and STAB names and nlist indices; prepend N_INDR _name -> __name members in sorted IND_LIST order',
         'indr_symbol_less_members' => symbol_less_members,
         'indr_translated_archive_sha256' => Digest::SHA256.file(translated_archive).hexdigest,
@@ -1143,6 +1156,27 @@ class StaticLibcBuild
     @partial_link_command = command
     @partial_link_sha256 = Digest::SHA256.file(partial).hexdigest
     aliases
+  end
+
+  def checked_in_ind_list_diagnostic(derived_names)
+    path = File.join(@libc_root, 'IND_LIST')
+    fail "missing checked-in original IND_LIST: #{path}" unless File.file?(path)
+    bytes = File.binread(path)
+    names = bytes.lines(chomp: true)
+    fail 'checked-in original IND_LIST contains an invalid symbol name' unless
+      names.all? { |name| name.match?(/\A_[A-Za-z0-9_]+\z/) }
+    fail 'checked-in original IND_LIST is not unique and sorted' unless
+      names == names.uniq.sort
+    comparison = self.class.compare_ind_lists(derived_names, names)
+    {
+      'path' => path,
+      'sha256' => Digest::SHA256.hexdigest(bytes),
+      'checked_in_count' => names.length,
+      'derived_count' => derived_names.length,
+      'checked_in_only' => comparison.fetch('checked_in_only'),
+      'derived_only' => comparison.fetch('derived_only'),
+      'policy' => 'diagnostic only; archive aliases remain derived from the original partial link'
+    }
   end
 
   def filter_ansi_symbols(records)
