@@ -477,6 +477,15 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       Compact.erase(Compact.begin() + I->Offset + 2,
                     Compact.begin() + I->Offset + 2 + I->Size);
 
+    // The shared brief-ARII decoder uses bit 8 as part of its synthetic
+    // index-register code. In full format this bit is the format marker, so
+    // clear it while decoding the compact instruction skeleton. The actual
+    // base displacement and suppression state are restored below.
+    for (unsigned StaticOffset : StaticFullOffsets) {
+      uint16_t Ext = support::endian::read16be(Compact.data() + StaticOffset);
+      support::endian::write16be(Compact.data() + StaticOffset, Ext & ~0x0100);
+    }
+
     MCInst Decoded;
     if (Decode(Decoded, Compact) == DecodeStatus::Fail ||
         Decoded.getOpcode() != Probe.getOpcode() ||

@@ -141,3 +141,54 @@ jmp (2147483647:l,%a0,%d1.w)
 ; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x11,0x30,0x80,0x00,0x00,0x00]
 ; ROUNDTRIP: jmp (2147483647:l,%a0,%d1.W)
 ; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x11,0x30,0x7f,0xff,0xff,0xff]
+
+; The full-format bit must not alter the decoded index register. Cover both
+; Dn and An index fields, even and odd registers, and all scale values.
+; ENC: jmp (128:w,%a0,%d0)
+; ENC-SAME: encoding: [0x4e,0xf0,0x09,0x20,0x00,0x80]
+jmp (128,%a0,%d0.l)
+; ENC: jmp (128:w,%a0,%d1.W*2)
+; ENC-SAME: encoding: [0x4e,0xf0,0x13,0x20,0x00,0x80]
+jmp (128,%a0,%d1.w*2)
+; ENC: jmp (128:w,%a0,%d6*4)
+; ENC-SAME: encoding: [0x4e,0xf0,0x6d,0x20,0x00,0x80]
+jmp (128,%a0,%d6.l*4)
+; ENC: jmp (128:w,%a0,%d7.W*8)
+; ENC-SAME: encoding: [0x4e,0xf0,0x77,0x20,0x00,0x80]
+jmp (128,%a0,%d7.w*8)
+; ENC: jmp (128:w,%a0,%a0)
+; ENC-SAME: encoding: [0x4e,0xf0,0x89,0x20,0x00,0x80]
+jmp (128,%a0,%a0.l)
+; ENC: jmp (128:w,%a0,%a1.W*2)
+; ENC-SAME: encoding: [0x4e,0xf0,0x93,0x20,0x00,0x80]
+jmp (128,%a0,%a1.w*2)
+; ENC: jmp (128:w,%a0,%a6*4)
+; ENC-SAME: encoding: [0x4e,0xf0,0xed,0x20,0x00,0x80]
+jmp (128,%a0,%a6.l*4)
+; ENC: jmp (128:w,%a0,%sp.W*8)
+; ENC-SAME: encoding: [0x4e,0xf0,0xf7,0x20,0x00,0x80]
+jmp (128,%a0,%a7.w*8)
+; DIS: jmp (128:w,%a0,%d0)
+; DIS: jmp (128:w,%a0,%d1.W*2)
+; DIS: jmp (128:w,%a0,%d6*4)
+; DIS: jmp (128:w,%a0,%d7.W*8)
+; DIS: jmp (128:w,%a0,%a0)
+; DIS: jmp (128:w,%a0,%a1.W*2)
+; DIS: jmp (128:w,%a0,%a6*4)
+; DIS: jmp (128:w,%a0,%sp.W*8)
+; ROUNDTRIP: jmp (128:w,%a0,%d0)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x09,0x20,0x00,0x80]
+; ROUNDTRIP: jmp (128:w,%a0,%d1.W*2)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x13,0x20,0x00,0x80]
+; ROUNDTRIP: jmp (128:w,%a0,%d6*4)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x6d,0x20,0x00,0x80]
+; ROUNDTRIP: jmp (128:w,%a0,%d7.W*8)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x77,0x20,0x00,0x80]
+; ROUNDTRIP: jmp (128:w,%a0,%a0)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x89,0x20,0x00,0x80]
+; ROUNDTRIP: jmp (128:w,%a0,%a1.W*2)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0x93,0x20,0x00,0x80]
+; ROUNDTRIP: jmp (128:w,%a0,%a6*4)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0xed,0x20,0x00,0x80]
+; ROUNDTRIP: jmp (128:w,%a0,%sp.W*8)
+; ROUNDTRIP-SAME: encoding: [0x4e,0xf0,0xf7,0x20,0x00,0x80]
