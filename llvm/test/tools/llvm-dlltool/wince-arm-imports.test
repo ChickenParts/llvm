@@ -1,0 +1,65 @@
+# RUN: llvm-dlltool -m arm-wince -d %S/Inputs/wince/coredll.def -l %t.coredll.lib
+# RUN: llvm-readobj --file-headers --coff-imports %t.coredll.lib > %t.coredll.txt
+# RUN: FileCheck %s --check-prefix=COREDLL < %t.coredll.txt
+# RUN: grep 'Name type: ordinal' %t.coredll.txt | count 1226
+# RUN: llvm-dlltool -m arm-wince -d %S/Inputs/wince/winsock.def -l %t.winsock.lib
+# RUN: llvm-readobj --file-headers --coff-imports %t.winsock.lib > %t.winsock.txt
+# RUN: FileCheck %s --check-prefix=WINSOCK < %t.winsock.txt
+# RUN: FileCheck %s --check-prefix=WINSOCK-NAMES < %t.winsock.txt
+# RUN: grep 'Name type: name' %t.winsock.txt | count 33
+
+# Verify the actual import directory's ordinal/name behavior and that dlltool
+# writes ARM (0x1c0) COFF members. COREDLL is imported by ordinal in the eVC
+# oracle executable; WINSOCK is imported by name, with name-table hints.
+
+# COREDLL: Machine: IMAGE_FILE_MACHINE_ARM (0x1C0)
+# COREDLL: Format: COFF-import-file-ARM
+# COREDLL: Name type: ordinal
+# COREDLL: Symbol: __imp_RegCreateKeyExW
+# COREDLL: Symbol: RegCreateKeyExW
+# COREDLL: Name type: ordinal
+# COREDLL: Symbol: __imp_GetLastError
+# COREDLL: Symbol: GetLastError
+
+# WINSOCK: Machine: IMAGE_FILE_MACHINE_ARM (0x1C0)
+# WINSOCK: Format: COFF-import-file-ARM
+# WINSOCK: Name type: name
+# WINSOCK: Export name: WSACleanup
+# WINSOCK: Symbol: __imp_WSACleanup
+# WINSOCK: Name type: name
+# WINSOCK: Export name: socket
+# WINSOCK: Symbol: __imp_socket
+
+# WINSOCK-NAMES-DAG: Export name: EnumProtocolsW
+# WINSOCK-NAMES-DAG: Export name: WSACleanup
+# WINSOCK-NAMES-DAG: Export name: WSAIoctl
+# WINSOCK-NAMES-DAG: Export name: WSAStartup
+# WINSOCK-NAMES-DAG: Export name: WsControl
+# WINSOCK-NAMES-DAG: Export name: __WSAFDIsSet
+# WINSOCK-NAMES-DAG: Export name: accept
+# WINSOCK-NAMES-DAG: Export name: bind
+# WINSOCK-NAMES-DAG: Export name: closesocket
+# WINSOCK-NAMES-DAG: Export name: connect
+# WINSOCK-NAMES-DAG: Export name: gethostbyaddr
+# WINSOCK-NAMES-DAG: Export name: gethostbyname
+# WINSOCK-NAMES-DAG: Export name: gethostname
+# WINSOCK-NAMES-DAG: Export name: getpeername
+# WINSOCK-NAMES-DAG: Export name: getsockname
+# WINSOCK-NAMES-DAG: Export name: getsockopt
+# WINSOCK-NAMES-DAG: Export name: htonl
+# WINSOCK-NAMES-DAG: Export name: htons
+# WINSOCK-NAMES-DAG: Export name: inet_addr
+# WINSOCK-NAMES-DAG: Export name: inet_ntoa
+# WINSOCK-NAMES-DAG: Export name: ioctlsocket
+# WINSOCK-NAMES-DAG: Export name: listen
+# WINSOCK-NAMES-DAG: Export name: ntohl
+# WINSOCK-NAMES-DAG: Export name: ntohs
+# WINSOCK-NAMES-DAG: Export name: recv
+# WINSOCK-NAMES-DAG: Export name: recvfrom
+# WINSOCK-NAMES-DAG: Export name: select
+# WINSOCK-NAMES-DAG: Export name: send
+# WINSOCK-NAMES-DAG: Export name: sendto
+# WINSOCK-NAMES-DAG: Export name: sethostname
+# WINSOCK-NAMES-DAG: Export name: setsockopt
+# WINSOCK-NAMES-DAG: Export name: shutdown
+# WINSOCK-NAMES-DAG: Export name: socket
