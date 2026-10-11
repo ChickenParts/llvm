@@ -66,6 +66,15 @@ fail_with('profile thread C object did not select the PROF output directory') un
 fail_with('thread assembly object did not select the PROF output directory') unless
   archive_member_object_path(thread_archive_manifest, 'lock.o', '/std', '/prof') ==
     '/prof/lock.o'
+Dir.mktmpdir('next-libc-threads-profile-dirs-') do |temporary_directory|
+  std_object_dir = File.join(temporary_directory, 'unused-std-objects')
+  profile_object_dir = File.join(temporary_directory, 'prof-objects')
+  Dir.mkdir(profile_object_dir)
+  resolved_std_dir, resolved_profile_dir = resolve_archive_object_directories(
+    std_object_dir, profile_object_dir)
+  fail_with('PROF archive selection resolved the absent STD object directory') unless
+    resolved_std_dir.nil? && resolved_profile_dir == File.realpath(profile_object_dir)
+end
 thread_source = File.binread(File.join(source_dir, 'next/thread.c'))
 makefile_path = File.join(source_dir, 'Makefile')
 makefile = File.binread(makefile_path)
