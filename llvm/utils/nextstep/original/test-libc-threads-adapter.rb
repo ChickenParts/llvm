@@ -18,6 +18,12 @@ EXPECTED_THREAD_INLINE_ASM = {
   "asm(\"movl\t%1,d0\"" => "asm(\"move.l\t%1,%%d0\"",
   "asm(\"movl\td0,%0\"" => "asm(\"move.l\t%%d0,%0\""
 }.freeze
+EXPECTED_THREAD_SOURCE_SHA256 =
+  '4b8a1ba20e778bd176988a59d65680478e4054674ae20e2681ff03b677672404'.freeze
+EXPECTED_THREAD_RETURN_ADAPTATION = {
+  'from' => "asm(\"move.l\t%%d0,%0\" : \"=dm\" (ret));\n}",
+  'to' => "asm(\"move.l\t%%d0,%0\" : \"=dm\" (ret));\n\treturn ret;\n}"
+}.freeze
 EXPECTED_MACHINE_SOURCES = {
   'spin.c' => 'next/spin.c',
   'thread.c' => 'next/thread.c',
@@ -43,6 +49,7 @@ end
 
 source_dir = File.realpath(options.fetch(:source_dir))
 require File.expand_path(options.fetch(:helper))
+thread_source = File.binread(File.join(source_dir, 'next/thread.c'))
 makefile_path = File.join(source_dir, 'Makefile')
 makefile = File.binread(makefile_path)
 cmake = File.binread(options.fetch(:cmake_file))
@@ -61,6 +68,10 @@ rescue StandardError => error
   raise unless error.class.name == 'IntegrityError'
 
   true
+end
+
+expect_integrity_failure('modified archived next/thread.c') do
+  adapt_source('thread.c', thread_source + "\n/* altered source */\n")
 end
 
 Dir.mktmpdir('next-libc-threads-compiler-') do |temporary_directory|
@@ -183,11 +194,17 @@ Dir.mktmpdir('next-libc-threads-stage-') do |temporary_directory|
       expected_staged.sub!(declaration, 'extern volatile void exit(int);')
     end
     if name == 'thread.c'
+      fail_with('archived next/thread.c differs from its pinned source') unless
+        Digest::SHA256.hexdigest(original) == EXPECTED_THREAD_SOURCE_SHA256
       EXPECTED_THREAD_INLINE_ASM.each do |from, to|
         fail_with("thread.c no longer has one pinned #{from.inspect} inline assembly template") unless
           expected_staged.scan(from).length == 1
         expected_staged.sub!(from, to)
       end
+      return_fix = EXPECTED_THREAD_RETURN_ADAPTATION
+      fail_with('thread.c no longer has one pinned ur_cthread_self result capture') unless
+        expected_staged.scan(return_fix.fetch('from')).length == 1
+      expected_staged.sub!(return_fix.fetch('from'), return_fix.fetch('to'))
     end
     staged = File.binread(File.join(output_dir, name))
     fail_with("staged #{name} differs from the guarded recipe for #{original_relative}") unless
@@ -212,10 +229,21 @@ Dir.mktmpdir('next-libc-threads-stage-') do |temporary_directory|
   thread_edits = manifest.fetch('adapter_edits').select do |edit|
     edit.fetch('file') == 'thread.c'
   end
-  fail_with('thread inline-assembly syntax adaptations are not recorded exactly') unless
-    thread_edits.length == EXPECTED_THREAD_INLINE_ASM.length &&
-    thread_edits.map { |edit| edit.fetch('from') } == EXPECTED_THREAD_INLINE_ASM.keys &&
-    thread_edits.map { |edit| edit.fetch('to') } == EXPECTED_THREAD_INLINE_ASM.values
+  expected_thread_edits = EXPECTED_THREAD_INLINE_ASM.to_a +
+    [[EXPECTED_THREAD_RETURN_ADAPTATION.fetch('from'),
+      EXPECTED_THREAD_RETURN_ADAPTATION.fetch('to')]]
+  fail_with('thread inline-assembly and return-value adaptations are not recorded exactly') unless
+    thread_edits.length == expected_thread_edits.length &&
+    thread_edits.map { |edit| [edit.fetch('from'), edit.fetch('to')] } == expected_thread_edits
+  fail_with('thread source hash in the receipt differs from the pinned original') unless
+    manifest.fetch('original_input_sha256').fetch('next/thread.c') ==
+      EXPECTED_THREAD_SOURCE_SHA256
+  expected_return_function =
+    "ur_cthread_t ur_cthread_self()\n{\n\tur_cthread_t\tret;\n\n\t" \
+    "asm(\"trap\t#5\");\n\tasm(\"move.l\t%%d0,%0\" : \"=dm\" (ret));\n" \
+    "\treturn ret;\n}"
+  fail_with('trap #5 output is not returned from ur_cthread_self') unless
+    File.binread(File.join(output_dir, 'thread.c')).include?(expected_return_function)
 
   c_source_path = File.join(output_dir, 'cthreads.c')
   c_source_bytes = File.binread(c_source_path)
