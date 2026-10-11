@@ -399,6 +399,16 @@ end
 class StaticLibcBuild
   class Failure < StandardError; end
 
+  def self.ansi_test_references(source)
+    code = source.gsub(%r{/\*.*?\*/}m, '').gsub(%r{//[^\n]*}, '')
+    code.scan(/\(([A-Za-z_][A-Za-z0-9_]*)\)\s*\(/).flatten
+        .map { |name| "_#{name}" }.uniq.sort
+  end
+
+  def self.missing_ansi_test_references(expected, observed)
+    expected.uniq - observed.uniq
+  end
+
   def self.symmetric_difference(left, right)
     left_unique = left.uniq
     right_unique = right.uniq
@@ -570,6 +580,7 @@ class StaticLibcBuild
         'lorder_order_path' => File.join(@output_dir, 'lorder-order.txt'),
         'base_archive_sha256' => Digest::SHA256.file(base_archive).hexdigest,
         'ansi_test_object_sha256' => Digest::SHA256.file(@ansi_object).hexdigest,
+        'ansi_test_reference_validation' => @ansi_reference_validation,
         'crt0_object_sha256' => Digest::SHA256.file(@crt0_object).hexdigest,
         'ind_list' => aliases,
         'ind_list_sha256' => Digest::SHA256.hexdigest(aliases.join("\n") +
@@ -594,11 +605,12 @@ class StaticLibcBuild
           'target' => 'm68k-next-nextstep', 'cpu' => 'M68040',
           'optimization_level' => @optimization_level,
           'float_abi' => 'soft-float',
+          'ansi_test_optimization_level' => '0',
+          'ansi_test_emit_all_decls' => true,
           'source_scoped_fpu_flags' => {
             'gnu/fixdfsi.c' => '-m68881',
             'gnu/fixunsdfsi.c' => '-m68881'
           },
-          'ansi_test_optimization_level' => '0',
           'version_object_flags' => ['-fkeep-static-consts']
         },
         'archive_manifest_sha256' => Digest::SHA256.file(@manifest_path).hexdigest,
@@ -1092,7 +1104,28 @@ class StaticLibcBuild
   end
 
   def calculate_indirections(base_archive, temporary)
-    ansi_symbols = filter_ansi_symbols(read_nm([@ansi_object]))
+    ansi_source_path = File.join(@libc_root, 'ANSI_TEST.c')
+    fail "missing original ANSI_TEST source: #{ansi_source_path}" unless
+      File.file?(ansi_source_path)
+    ansi_source = File.binread(ansi_source_path)
+    expected_references = self.class.ansi_test_references(ansi_source)
+    fail 'original ANSI_TEST source has no parenthesized function references' if
+      expected_references.empty?
+    ansi_records = read_nm([@ansi_object])
+    observed_references = ansi_records.select { |entry| entry.fetch(:type) == 'U' }
+                                      .map { |entry| entry.fetch(:symbol) }.uniq
+    missing_references = self.class.missing_ansi_test_references(
+      expected_references, observed_references)
+    fail "ANSI_TEST.o is missing declaration-check references: #{missing_references.join(' ')}; " \
+         'compile the archived ANSI_TEST with -femit-all-decls' unless
+      missing_references.empty?
+    @ansi_reference_validation = {
+      'source_path' => ansi_source_path,
+      'source_sha256' => Digest::SHA256.hexdigest(ansi_source),
+      'designator_count' => expected_references.length,
+      'undefined_symbols' => expected_references
+    }
+    ansi_symbols = filter_ansi_symbols(ansi_records)
     partial = File.join(temporary, 'tmp-ansi2')
     command = [@tools.fetch(:linker), '-arch', 'm68k', '-r', '-o', partial,
                @crt0_object, @ansi_object, base_archive]
@@ -1249,6 +1282,21 @@ def self_test!(readobj_path = nil)
     %w[_left _shared _left], %w[_shared _right _right])
   raise "IND_LIST symmetric-difference self-test mismatch: #{aliases.inspect}" unless
     aliases == %w[_left _right]
+
+  ansi_source = <<~'C'
+    static void declarations(void) {
+      (atexit)(callback);
+      (memcpy)(destination, source, count);
+    }
+    int main(void) { exit(0); }
+  C
+  ansi_references = StaticLibcBuild.ansi_test_references(ansi_source)
+  raise "ANSI_TEST source-reference self-test mismatch: #{ansi_references.inspect}" unless
+    ansi_references == %w[_atexit _memcpy]
+  missing_ansi_references = StaticLibcBuild.missing_ansi_test_references(
+    ansi_references, ['_atexit'])
+  raise "ANSI_TEST missing-reference self-test mismatch: #{missing_ansi_references.inspect}" unless
+    missing_ansi_references == ['_memcpy']
 
   Dir.mktmpdir('next-libc-ranlib-alias-') do |dir|
     archive_driver = File.join(dir, 'llvm-ar')
