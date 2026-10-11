@@ -5076,6 +5076,8 @@ let Attributes = [NoThrow] in {
 // non-returning machine transfer. Keep the builtin scalar so a constant
 // compound literal can select the direct constant-target form at -O0.
 let Attributes = [NoThrow, NoReturn] in {
+  def __builtin_ia16_iret_tailchain :
+      X86NoPrefixBuiltin<"void(unsigned long int)">;
   def __builtin_ia16_context_transfer :
       X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
 }

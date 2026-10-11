@@ -4064,7 +4064,17 @@ def IA16RawEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Documentation = [Undocumented];
 }
 
+def IA16PrivateStack : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_private_stack">];
+  let Args = [ExprArgument<"StackBottom">, ExprArgument<"StackTop">,
+              ExprArgument<"Scratch">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 def : MutualExclusions<[IA16RawEntry, AnyX86Interrupt]>;
+def : MutualExclusions<[IA16RawEntry, IA16PrivateStack]>;
 
 def AnyX86NoCallerSavedRegisters : InheritableAttr,
                                    TargetSpecificAttr<TargetAnyX86> {

@@ -3425,6 +3425,20 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     // ptr & 0xFFFF
     return Builder.CreateTrunc(Ops[0], Int16Ty);
 
+  case X86::BI__builtin_ia16_iret_tailchain: {
+    // Keep the source expression single-evaluation while passing legal IA16
+    // word operands to the target intrinsic before DAG type legalization.
+    Value *Offset = Builder.CreateTrunc(Ops[0], Int16Ty);
+    Value *Segment = Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty);
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_ia16_iret_tailchain), {Offset, Segment});
+    Call->setDoesNotReturn();
+    Call->setDoesNotThrow();
+    Builder.CreateUnreachable();
+    EmitBlock(createBasicBlock("ia16.tailchain.cont"));
+    return Call;
+  }
+
   case X86::BI__builtin_ia16_context_transfer:
     return EmitIA16ContextTransfer(*this, E, Ops);
 

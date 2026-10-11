@@ -56,6 +56,13 @@ let TargetPrefix = "x86" in {
                 [IntrNoReturn, IntrHasSideEffects,
                  ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>,
                  ImmArg<ArgIndex<3>>]>;
+
+  // Terminal transfer to a saved 16:16 vector.  The backend stages the
+  // packed offset/segment pair before restoring the interrupted stack and
+  // performs an indirect far jump; it never returns to this handler.
+  def int_x86_ia16_iret_tailchain :
+      Intrinsic<[], [llvm_i16_ty, llvm_i16_ty],
+                [IntrNoReturn, IntrHasSideEffects]>;
 }
 
 //===----------------------------------------------------------------------===//

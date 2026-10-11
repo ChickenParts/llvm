@@ -43,6 +43,9 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
                  llvm::Triple::ia16)
     return false;
 
+  // The full attribute list and previous declaration are both available here.
+  // Resolve inheritance before checking handler-only attributes such as loadds.
+  bool PrivateInvalid = checkIA16PrivateStackAttributes(FD, Previous);
   const bool HasOwnFar = FD->hasAttr<IA16FarAttr>();
   const auto *PreviousFT =
       Previous ? Previous->getType()->getAs<FunctionType>() : nullptr;
@@ -62,7 +65,7 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
   // into a callback merely because it also carries ia16_far.
   const bool IsCallback = !IsInterrupt && HasFar && HasSaveRegs;
 
-  bool Invalid = false;
+  bool Invalid = PrivateInvalid;
   if (HasSaveRegs && !HasFar && !IsInterrupt) {
     Diag(FD->getLocation(), diag::err_ia16_saveregs_requires_far);
     Invalid = true;
@@ -636,10 +639,24 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
+       BuiltinID == X86::BI__builtin_ia16_iret_tailchain ||
        BuiltinID == X86::BI__builtin_ia16_interrupt_registers ||
        BuiltinID == X86::BI__builtin_ia16_context_transfer) &&
       TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+  if (BuiltinID == X86::BI__builtin_ia16_iret_tailchain) {
+    const auto *FD = SemaRef.getCurFunctionDecl();
+    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>() ||
+        !FD->hasAttr<IA16PrivateStackAttr>())
+      return Diag(TheCall->getBeginLoc(), diag::err_ia16_private_tailchain_context);
+  }
+  if (BuiltinID == X86::BI__builtin_ia16_sti) {
+    const auto *FD = SemaRef.getCurFunctionDecl();
+    if (FD && FD->hasAttr<IA16PrivateStackAttr>())
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_ia16_private_stack_enable_interrupts);
+  }
 
   if (BuiltinID == X86::BI__builtin_ia16_context_transfer) {
     // The first context-transfer implementation deliberately has one
@@ -653,7 +670,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     // The driver normally supplies an explicit CPU, but cc1 permits the
     // option to be omitted. IA-16TargetInfo treats that omission as the 8086
     // baseline, so compare the effective CPU rather than the raw option.
-    StringRef EffectiveCPU = TI.getTargetOpts().CPU;
+    std::string EffectiveCPU = TI.getTargetOpts().CPU;
     if (const auto *FD = SemaRef.getCurFunctionDecl()) {
       // A function target attribute can replace the translation unit CPU.
       // Mirror ASTContext::getFunctionFeatureMap's selection here so a
@@ -1265,15 +1282,15 @@ static bool isIA16RawEntrySnapshotType(ASTContext &Context, QualType Type) {
   return FieldCount == 14;
 }
 
-static bool isIA16RawEntrySnapshotScratch(ASTContext &Context,
-                                          const VarDecl *VD) {
+static bool isIA16EntryScratch(ASTContext &Context, const VarDecl *VD,
+                                unsigned MinimumBytes) {
   if (!VD)
     return false;
   QualType Type = VD->getType();
   if (!Type->isObjectType() || Type->isIncompleteType() ||
       Type->isVariablyModifiedType() ||
       Context.getBaseElementType(Type).isConstQualified() ||
-      Context.getTypeSize(Type) < 28 * 8)
+      Context.getTypeSize(Type) < MinimumBytes * 8)
     return false;
   // getDeclAlign includes an explicit aligned attribute and the natural type
   // alignment.  It is expressed in bytes, while getTypeAlign is in bits.
@@ -1290,7 +1307,7 @@ bool SemaX86::checkIA16RawEntryTarget(const FunctionDecl *FD) {
   // cc1 permits the CPU option to be omitted, and IA-16 treats that as the
   // 8086 baseline. A function target attribute may replace the TU CPU, so
   // validate the effective value after the complete attribute list exists.
-  StringRef EffectiveCPU = TI.getTargetOpts().CPU;
+  std::string EffectiveCPU = TI.getTargetOpts().CPU;
   if (const auto *TA = FD->getAttr<TargetAttr>()) {
     ParsedTargetAttr ParsedAttr = TI.parseTargetAttr(TA->getFeaturesStr());
     if (!ParsedAttr.CPU.empty() && TI.isValidCPUName(ParsedAttr.CPU))
@@ -1404,7 +1421,7 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
   const VarDecl *Scratch =
       getIA16RawEntryLinkerDecl(AL.getArgAsExpr(6));
   if (!Scratch || Scratch == StackEnd ||
-      !isIA16RawEntrySnapshotScratch(Context, Scratch)) {
+      !isIA16EntryScratch(Context, Scratch, 28)) {
     Diag(AL.getArgAsExpr(6)->getExprLoc(),
          diag::err_ia16_raw_entry_snapshot_scratch);
     return;
@@ -1434,6 +1451,97 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
         FT, FT->getExtInfo().withCallingConv(CC_IA16Foreign));
     FD->setType(QualType(FT, 0));
   }
+}
+
+void SemaX86::handleIA16PrivateStackAttr(Decl *D, const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  if (!AL.checkExactlyNumArgs(SemaRef, 3))
+    return;
+  StringRef Model = Context.getTargetInfo().getABI();
+  if (Model != "tiny" && Model != "small") {
+    Diag(AL.getLoc(), diag::err_ia16_private_stack_model);
+    return;
+  }
+  const VarDecl *Symbols[3];
+  for (unsigned I = 0; I != 3; ++I) {
+    Symbols[I] = getIA16RawEntryLinkerDecl(AL.getArgAsExpr(I));
+    if (!Symbols[I]) {
+      Diag(AL.getArgAsExpr(I)->getExprLoc(),
+           diag::err_ia16_private_stack_linker);
+      return;
+    }
+    if (I < 2 && !isIA16RawEntryLinkerAddress(Context, Symbols[I])) {
+      Diag(AL.getArgAsExpr(I)->getExprLoc(), diag::err_ia16_private_stack_width);
+      return;
+    }
+    if (I < 2 && Context.getDeclAlign(Symbols[I]).getQuantity() < 2) {
+      Diag(AL.getArgAsExpr(I)->getExprLoc(),
+           diag::err_ia16_private_stack_alignment);
+      return;
+    }
+    for (unsigned J = 0; J < I; ++J)
+      if (Symbols[J]->getCanonicalDecl() == Symbols[I]->getCanonicalDecl()) {
+        Diag(AL.getLoc(), diag::err_ia16_private_stack_distinct);
+        return;
+      }
+  }
+  if (!isIA16EntryScratch(Context, Symbols[2], 12)) {
+    Diag(AL.getArgAsExpr(2)->getExprLoc(), diag::err_ia16_private_stack_scratch);
+    return;
+  }
+  D->addAttr(::new (Context) IA16PrivateStackAttr(
+      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), AL.getArgAsExpr(2)));
+}
+
+bool SemaX86::checkIA16PrivateStackAttributes(FunctionDecl *FD,
+                                               const FunctionDecl *Previous) {
+  ASTContext &Context = getASTContext();
+  const auto *Old = Previous ? Previous->getAttr<IA16PrivateStackAttr>() : nullptr;
+  auto *Private = FD->getAttr<IA16PrivateStackAttr>();
+  if (Old && Private) {
+    auto Same = [](const Expr *A, const Expr *B) {
+      const VarDecl *AD = getIA16RawEntryLinkerDecl(A);
+      const VarDecl *BD = getIA16RawEntryLinkerDecl(B);
+      return AD && BD && AD->getCanonicalDecl() == BD->getCanonicalDecl();
+    };
+    if (!Same(Old->getStackBottom(), Private->getStackBottom()) ||
+        !Same(Old->getStackTop(), Private->getStackTop()) ||
+        !Same(Old->getScratch(), Private->getScratch())) {
+      Diag(FD->getLocation(), diag::err_ia16_private_stack_redecl);
+      return true;
+    }
+  } else if (Old) {
+    Private = Old->clone(Context);
+    Private->setInherited(true);
+    FD->addAttr(Private);
+  }
+  if (!Private)
+    return false;
+  if (!FD->hasAttr<AnyX86InterruptAttr>() && Previous) {
+    if (const auto *IRQ = Previous->getAttr<AnyX86InterruptAttr>()) {
+      auto *Inherited = IRQ->clone(Context);
+      Inherited->setInherited(true);
+      FD->addAttr(Inherited);
+    }
+  }
+  if (!FD->hasAttr<AnyX86InterruptAttr>() || FD->hasAttr<NakedAttr>() ||
+      FD->hasAttr<ReturnsTwiceAttr>() || FD->isNoReturn() ||
+      FD->hasAttr<IA16RawEntryAttr>()) {
+    Diag(FD->getLocation(), diag::err_ia16_private_stack_handler);
+    return true;
+  }
+  const TargetInfo &TI = Context.getTargetInfo();
+  std::string CPU = TI.getTargetOpts().CPU;
+  if (const auto *TA = FD->getAttr<TargetAttr>()) {
+    ParsedTargetAttr Parsed = TI.parseTargetAttr(TA->getFeaturesStr());
+    if (!Parsed.CPU.empty() && TI.isValidCPUName(Parsed.CPU))
+      CPU = Parsed.CPU;
+  }
+  if (llvm::X86::canonicalizeIA16CPUName(CPU) != "8086") {
+    Diag(FD->getLocation(), diag::err_ia16_private_stack_cpu);
+    return true;
+  }
+  return false;
 }
 
 void SemaX86::handleForceAlignArgPointerAttr(Decl *D, const ParsedAttr &AL) {

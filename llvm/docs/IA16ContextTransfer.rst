@@ -32,7 +32,7 @@ the writable bits and default profile.
 This interface supplies the context-handoff part of issue #29. It does not
 itself supply raw entry or private-stack interrupt handling. The separate
 raw-entry attribute and incoming snapshot are documented in
-``IA16RawEntry.md``; private-stack interrupt handlers remain implementation work.
+``IA16RawEntry.md``; private-stack interrupt handlers are described in ``IA16Interrupts.md``.
 
 Execution regression instructions and the deliberately incorrect guest control
 are in ``llvm/utils/ia16/context-transfer-runtime/README.md``. Compiler tests

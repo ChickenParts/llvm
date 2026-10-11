@@ -16,6 +16,7 @@
 #include "MCTargetDesc/X86ShuffleDecode.h"
 #include "X86.h"
 #include "X86FrameLowering.h"
+#include "X86IA16CallUtils.h"
 #include "X86InstrBuilder.h"
 #include "X86IntrinsicsInfo.h"
 #include "X86MachineFunctionInfo.h"
@@ -3283,7 +3284,7 @@ bool X86::isOffsetSuitableForCodeModel(int64_t Offset, CodeModel::Model CM,
   return Offset < 16 * 1024 * 1024;
 }
 
-/// Return true if the condition is an signed comparison operation.
+/// Return true if the condition requires sign-extending integer operands.
 static bool isX86CCSigned(X86::CondCode X86CC) {
   switch (X86CC) {
   default:
@@ -3295,10 +3296,14 @@ static bool isX86CCSigned(X86::CondCode X86CC) {
   case X86::COND_BE:
   case X86::COND_AE:
     return false;
+  // Signed relations and sign-bit tests require preserving the operand sign
+  // when the comparison is widened.
   case X86::COND_G:
   case X86::COND_GE:
   case X86::COND_L:
   case X86::COND_LE:
+  case X86::COND_S:
+  case X86::COND_NS:
     return true;
   }
 }
@@ -28489,6 +28494,42 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
   const IntrinsicData *IntrData = getIntrinsicWithChain(IntNo);
   if (!IntrData) {
     switch (IntNo) {
+
+    case Intrinsic::x86_ia16_iret_tailchain: {
+      // Keep the LLVM-facing ABI in legal IA-16 words.  The public builtin
+      // accepts one packed i32 and splits it in Clang CodeGen after evaluating
+      // that expression once; leaving the packed value on this node would
+      // make the generic integer legalizer try to expand an i32 operand on an
+      // IA-16 INTRINSIC_VOID node.
+      const Function &F = DAG.getMachineFunction().getFunction();
+      if (!Subtarget.isIA16() || !isIA16PrivateStackInterrupt(F))
+        report_fatal_error(
+            "llvm.x86.ia16.iret.tailchain requires an IA16 private-stack "
+            "interrupt handler");
+
+      SDLoc DL(Op);
+      SDValue Offset = Op.getOperand(2);
+      SDValue Segment = Op.getOperand(3);
+
+      // Use fixed scratch registers for the late pseudo.  The private
+      // epilogue restores AX and DX from the copied frame.  The intrinsic
+      // chain orders both copies before the late pseudo, and the two legal
+      // i16 values avoid any target-independent i32 legalization here.
+      SDValue Chain = Op.getOperand(0);
+      SDValue Glue;
+      Chain = DAG.getCopyToReg(Chain, DL, X86::AX, Offset, Glue);
+      Glue = Chain.getValue(1);
+      Chain = DAG.getCopyToReg(Chain, DL, X86::DX, Segment, Glue);
+      Glue = Chain.getValue(1);
+      // Keep the fixed-register copies glued to the terminating pseudo.  The
+      // chain orders memory, but the glue also prevents a register-clobbering
+      // node from being scheduled between the DX copy and the pseudo.
+      SDValue Ops[] = {DAG.getRegister(X86::AX, MVT::i16),
+                       DAG.getRegister(X86::DX, MVT::i16), Chain, Glue};
+      SDNode *Tail = DAG.getMachineNode(X86::IA16_PRIVATE_INTR_TAILCHAIN, DL,
+                                        MVT::Other, Ops);
+      return SDValue(Tail, 0);
+    }
 
     case Intrinsic::swift_async_context_addr: {
       SDLoc dl(Op);
