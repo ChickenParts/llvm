@@ -399,6 +399,32 @@ end
 class StaticLibcBuild
   class Failure < StandardError; end
 
+  def self.apply_std_archive_exclusions(group, kind, members, rules)
+    matching = rules.select do |rule|
+      rule.fetch('profile') == 'STD' && rule.fetch('group') == group &&
+        rule.fetch('archive_member') != '-'
+    end
+    return [members.dup, []] if matching.empty?
+    raise Failure, "STD archive exclusions for libc/#{group} require a C archive" unless
+      kind == 'c'
+
+    excluded = matching.map { |rule| rule.fetch('archive_member') }
+    raise Failure, "duplicate STD archive exclusion for libc/#{group}" unless
+      excluded.uniq == excluded
+    missing = excluded - members
+    raise Failure, "STD archive exclusion members missing from libc/#{group}: #{missing.join(', ')}" unless
+      missing.empty?
+    [members.reject { |member| excluded.include?(member) }, excluded]
+  end
+
+  def self.archive_recipe(makefile, target)
+    escaped_target = Regexp.escape(target)
+    matches = File.binread(makefile).scan(/^#{escaped_target}:[^\n]*\n(?:\t[^\n]*\n)*/)
+    raise Failure, "expected one #{target} archive recipe in #{makefile}" unless
+      matches.length == 1
+    matches.fetch(0)
+  end
+
   def self.tool_path(path)
     invoked_path = File.expand_path(path)
     raise Failure, "missing executable tool: #{invoked_path}" unless
@@ -528,6 +554,8 @@ class StaticLibcBuild
         'version_source' => @version_receipt,
         'extraction_collisions' => provenance.fetch(:collisions),
         'optional_libcsave' => provenance.fetch(:libcsave),
+        'gen_archive_rules' => @manifest.fetch('archive_rules'),
+        'std_archive_exclusions' => provenance.fetch(:archive_exclusions),
         'object_count' => order.length,
         'tsort_cycle_breaks' => @tsort_cycle_breaks,
         'lorder_input_sha256' => Digest::SHA256.file(edges_path).hexdigest,
@@ -612,6 +640,7 @@ class StaticLibcBuild
 
     records = {}
     tool_sources = {}
+    archive_rules = []
     lines.each do |line|
       next if line.empty? || line.start_with?('#', 'root|')
       if line.start_with?('tool|')
@@ -620,6 +649,21 @@ class StaticLibcBuild
           SOURCE_TOOL_PATHS.include?(relative) && sha&.match?(/\A[0-9a-f]{64}\z/) && extra.nil?
         fail "duplicate static libc tool-source record: #{relative}" if tool_sources.key?(relative)
         tool_sources[relative] = sha
+        next
+      end
+      if line.start_with?('archive-rule|')
+        _rule, group, profile, target, source_member, archive_member, sha, extra =
+          line.split('|', -1)
+        fail "invalid static libc archive-rule manifest entry: #{line.inspect}" unless
+          group && profile && target && source_member && archive_member &&
+          sha&.match?(/\A[0-9a-f]{64}\z/) && extra.nil?
+        fail "duplicate static libc archive-rule profile: #{profile}" if
+          archive_rules.any? { |rule| rule.fetch('profile') == profile }
+        archive_rules << {
+          'group' => group, 'profile' => profile, 'target' => target,
+          'source_member' => source_member, 'archive_member' => archive_member,
+          'recipe_sha256' => sha
+        }
         next
       end
       group, sha, cfiles, sfiles, extra = line.split('|', -1)
@@ -638,8 +682,20 @@ class StaticLibcBuild
       records.keys == HISTORICAL_GROUP_ORDER
     fail 'archive manifest tool-source set differs from original recipe inputs' unless
       tool_sources.keys.sort == SOURCE_TOOL_PATHS.sort
+    expected_archive_rules = [
+      %w[gen STD genlib debug_malloc.o debug_malloc.c.obj],
+      %w[gen PROF genlib_p debug_malloc.o debug_malloc.c.obj],
+      %w[gen SHLIB genlib_s - -]
+    ]
+    actual_archive_rules = archive_rules.map do |rule|
+      %w[group profile target source_member archive_member].map do |key|
+        rule.fetch(key)
+      end
+    end
+    fail 'gen archive-rule manifest differs from original STD/PROF/SHLIB recipes' unless
+      actual_archive_rules == expected_archive_rules
     { 'root_sha256' => root_sha, 'groups' => records,
-      'tool_sources' => tool_sources }
+      'tool_sources' => tool_sources, 'archive_rules' => archive_rules }
   end
 
   def validate_inputs
@@ -709,6 +765,32 @@ class StaticLibcBuild
         actual_cfiles == record.fetch(:cfiles)
       fail "libc/#{group} expanded SFILES differ from pinned recipe" unless
         actual_sfiles == record.fetch(:sfiles)
+    end
+    validate_archive_rules(manifest.fetch('archive_rules'))
+  end
+
+  def validate_archive_rules(rules)
+    makefile = File.join(@libc_root, 'gen', 'Makefile')
+    rules.each do |rule|
+      recipe = self.class.archive_recipe(makefile, rule.fetch('target'))
+      actual_sha = Digest::SHA256.hexdigest(recipe)
+      fail "libc/gen #{rule.fetch('profile')} archive recipe SHA-256 differs from pinned manifest" unless
+        actual_sha == rule.fetch('recipe_sha256')
+
+      commands = recipe.lines.drop(1).map(&:chomp)
+      actual_removals = commands.select { |command| command.start_with?("\t-rm -f ") }
+      expected_removals = if rule.fetch('source_member') == '-'
+                            []
+                          else
+                            ["\t-rm -f #{rule.fetch('source_member')}"]
+                          end
+      fail "libc/gen #{rule.fetch('profile')} removal recipe differs" unless
+        actual_removals == expected_removals
+      archive_commands = commands.select do |command|
+        command.match?(/\A\t\$\(AR\) cr \$@ `lorder \$\(OBJS\) \| tsort`\z/)
+      end
+      fail "libc/gen #{rule.fetch('profile')} archive ordering recipe differs" unless
+        archive_commands.length == 1
     end
   end
 
@@ -790,6 +872,7 @@ class StaticLibcBuild
 
   def stage_objects(objects_dir)
     archive_records = []
+    archive_exclusions = []
     collisions = []
     owners = {}
     HISTORICAL_GROUP_ORDER.each do |group|
@@ -798,7 +881,28 @@ class StaticLibcBuild
         expected = expected_members(group, kind)
         fail "libc/#{group} #{kind} archive members differ from its Makefile recipe" unless
           members == expected
-        members.each do |member|
+        retained_members, excluded_members = self.class.apply_std_archive_exclusions(
+          group, kind, members, @manifest.fetch('archive_rules'))
+        excluded_records = excluded_members.map do |member|
+          rule = @manifest.fetch('archive_rules').find do |candidate|
+            candidate.fetch('profile') == 'STD' && candidate.fetch('group') == group &&
+              candidate.fetch('archive_member') == member
+          end
+          fail "missing fingerprinted STD exclusion rule for libc/#{group}(#{member})" unless rule
+          data, stderr, status = capture_tool(@tools.fetch(:ar), 'p', archive, member)
+          fail "could not inspect excluded #{archive}(#{member}): #{stderr}" unless status.success?
+          record = {
+            'profile' => 'STD', 'group' => group,
+            'recipe_target' => rule.fetch('target'),
+            'recipe_sha256' => rule.fetch('recipe_sha256'),
+            'source_member' => rule.fetch('source_member'),
+            'archive_member' => member, 'archive' => archive,
+            'sha256' => Digest::SHA256.hexdigest(data)
+          }
+          archive_exclusions << record
+          record
+        end
+        retained_members.each do |member|
           fail "unsafe archive member name #{member.inspect}" unless
             member.match?(/\A[A-Za-z0-9_.+-]+\z/)
           if kind == 'c'
@@ -823,7 +927,8 @@ class StaticLibcBuild
         archive_records << {
           'group' => group, 'kind' => kind, 'path' => archive,
           'sha256' => Digest::SHA256.file(archive).hexdigest,
-          'members' => members
+          'members' => members, 'retained_members' => retained_members,
+          'excluded_members' => excluded_records
         }
       end
     end
@@ -867,7 +972,7 @@ class StaticLibcBuild
     end
     { archives: archive_records, generated_objects: generated_objects,
       collisions: collisions, owners: owners,
-      libcsave: libcsave }
+      libcsave: libcsave, archive_exclusions: archive_exclusions }
   end
 
   def read_nm(paths)
@@ -1101,6 +1206,39 @@ def self_test!(readobj_path = nil)
   raise 'BSD tsort cycle-break node mismatch' unless
     builder.instance_variable_get(:@tsort_cycle_breaks) == ['a.o']
   raise 'historical group order self-test mismatch' unless HISTORICAL_GROUP_ORDER.length == 22
+
+  exclusion = {
+    'group' => 'gen', 'profile' => 'STD', 'target' => 'genlib',
+    'source_member' => 'debug_malloc.o',
+    'archive_member' => 'debug_malloc.c.obj'
+  }
+  exclusion_rules = [exclusion,
+                     exclusion.merge('profile' => 'PROF', 'target' => 'genlib_p'),
+                     exclusion.merge('profile' => 'SHLIB', 'target' => 'genlib_s',
+                                     'source_member' => '-', 'archive_member' => '-')]
+  retained, excluded = StaticLibcBuild.apply_std_archive_exclusions(
+    'gen', 'c', %w[abort.c.obj debug_malloc.c.obj malloc.c.obj], exclusion_rules)
+  raise 'STD gen archive exclusion did not omit only debug_malloc' unless
+    retained == %w[abort.c.obj malloc.c.obj] &&
+    excluded == ['debug_malloc.c.obj']
+  retained, excluded = StaticLibcBuild.apply_std_archive_exclusions(
+    'net', 'c', %w[debug_malloc.c.obj], exclusion_rules)
+  raise 'STD gen exclusion was applied to an unrelated group' unless
+    retained == ['debug_malloc.c.obj'] && excluded.empty?
+  begin
+    StaticLibcBuild.apply_std_archive_exclusions('gen', 'c', ['abort.c.obj'],
+                                                exclusion_rules)
+    raise 'STD gen exclusion accepted a missing Makefile member'
+  rescue StaticLibcBuild::Failure => error
+    raise unless error.message.include?('missing from libc/gen')
+  end
+  begin
+    StaticLibcBuild.apply_std_archive_exclusions('gen', 's',
+                                                ['debug_malloc.c.obj'], exclusion_rules)
+    raise 'STD gen exclusion accepted a non-C archive'
+  rescue StaticLibcBuild::Failure => error
+    raise unless error.message.include?('require a C archive')
+  end
 
   Dir.mktmpdir('next-libc-ranlib-alias-') do |dir|
     archive_driver = File.join(dir, 'llvm-ar')
