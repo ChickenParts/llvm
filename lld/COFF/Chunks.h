@@ -281,6 +281,8 @@ public:
                    uint64_t p, uint64_t imageBase) const;
   void applyRelARM(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                    uint64_t p, uint64_t imageBase) const;
+  void applyRelARM32(uint8_t *off, uint16_t type, OutputSection *os,
+                     uint64_t s, uint64_t p, uint64_t imageBase) const;
   void applyRelARM64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                      uint64_t p, uint64_t imageBase) const;
   void applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
@@ -552,6 +554,14 @@ static const uint8_t importThunkARM[] = {
     0xdc, 0xf8, 0x00, 0xf0, // ldr.w pc, [ip]
 };
 
+// An ARM-mode import thunk used by Windows CE. The literal following the two
+// instructions contains the address of the IAT slot.
+static const uint8_t importThunkARM32[] = {
+    0x00, 0xc0, 0x9f, 0xe5, // ldr   ip, [pc]
+    0x00, 0xf0, 0x9c, 0xe5, // ldr   pc, [ip]
+    0x00, 0x00, 0x00, 0x00, // address of the IAT slot
+};
+
 static const uint8_t importThunkARM64[] = {
     0x10, 0x00, 0x00, 0x90, // adrp x16, #0
     0x10, 0x02, 0x40, 0xf9, // ldr  x16, [x16]
@@ -611,6 +621,18 @@ public:
   void getBaserels(std::vector<Baserel> *res) override;
   void writeTo(uint8_t *buf) const override;
   MachineTypes getMachine() const override { return ARMNT; }
+};
+
+class ImportThunkChunkARM32 : public ImportThunkChunk {
+public:
+  explicit ImportThunkChunkARM32(COFFLinkerContext &ctx, Defined *s)
+      : ImportThunkChunk(ctx, s) {
+    setAlignment(4);
+  }
+  size_t getSize() const override { return sizeof(importThunkARM32); }
+  void getBaserels(std::vector<Baserel> *res) override;
+  void writeTo(uint8_t *buf) const override;
+  MachineTypes getMachine() const override { return ARM; }
 };
 
 class ImportThunkChunkARM64 : public ImportThunkChunk {

@@ -2759,6 +2759,7 @@ void Writer::sortExceptionTables() {
   case ARM64X:
     sortExceptionTable<EntryX64>(hybridPdata);
     [[fallthrough]];
+  case ARM:
   case ARMNT:
   case ARM64:
     sortExceptionTable<EntryArm>(pdata);

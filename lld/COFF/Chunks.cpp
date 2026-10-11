@@ -195,6 +195,27 @@ void applyMOV32T(uint8_t *off, uint32_t v) {
   applyMOV(off + 4, v >> 16); // set MOVT operand
 }
 
+static uint16_t readMOV32A(uint8_t *off, bool movt) {
+  uint32_t op = read32le(off);
+  if ((op & 0x0ff00000) != (movt ? 0x03400000 : 0x03000000))
+    error("unexpected instruction in " + Twine(movt ? "MOVT" : "MOVW") +
+          " instruction in MOV32A relocation");
+  return ((op >> 4) & 0xf000) | (op & 0xfff);
+}
+
+static void applyMOV32A(uint8_t *off, uint32_t v) {
+  uint16_t immW = readMOV32A(off, false);
+  uint16_t immT = readMOV32A(off + 4, true);
+  uint32_t imm = immW | (uint32_t(immT) << 16);
+  v += imm;
+  uint32_t movw = read32le(off);
+  uint32_t movt = read32le(off + 4);
+  write32le(off, (movw & 0xfff0f000) | ((v & 0xf000) << 4) |
+                       (v & 0xfff));
+  write32le(off + 4, (movt & 0xfff0f000) | ((v >> 12) & 0xf0000) |
+                             ((v >> 16) & 0xfff));
+}
+
 static void applyBranch20T(uint8_t *off, int32_t v) {
   if (!isInt<21>(v))
     error("relocation out of range");
@@ -216,6 +237,22 @@ void applyBranch24T(uint8_t *off, int32_t v) {
   write16le(off + 2, (read16le(off + 2) & 0xd000) | (j1 << 13) | (j2 << 11) | ((v >> 1) & 0x7ff));
 }
 
+static void applyBranch24(uint8_t *off, int64_t v) {
+  if ((v & 3) != 0)
+    error("relocation not aligned");
+  if (!isInt<26>(v))
+    error("relocation out of range");
+  or32(off, (v & 0x03fffffc) >> 2);
+}
+
+static void applyBLX24(uint8_t *off, int64_t v) {
+  if ((v & 1) != 0)
+    error("relocation not aligned");
+  if (!isInt<26>(v))
+    error("relocation out of range");
+  or32(off, ((v & 0x03fffffc) >> 2) | ((v & 2) << 23));
+}
+
 void SectionChunk::applyRelARM(uint8_t *off, uint16_t type, OutputSection *os,
                                uint64_t s, uint64_t p,
                                uint64_t imageBase) const {
@@ -224,6 +261,8 @@ void SectionChunk::applyRelARM(uint8_t *off, uint16_t type, OutputSection *os,
   if (os && (os->header.Characteristics & IMAGE_SCN_MEM_EXECUTE))
     sx |= 1;
   switch (type) {
+  case IMAGE_REL_ARM_ABSOLUTE:
+    break;
   case IMAGE_REL_ARM_ADDR32:
     add32(off, sx + imageBase);
     break;
@@ -239,6 +278,42 @@ void SectionChunk::applyRelARM(uint8_t *off, uint16_t type, OutputSection *os,
     break;
   case IMAGE_REL_ARM_SECREL:    applySecRel(this, off, os, s); break;
   case IMAGE_REL_ARM_REL32:     add32(off, sx - p - 4); break;
+  default:
+    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
+          toString(file));
+  }
+}
+
+void SectionChunk::applyRelARM32(uint8_t *off, uint16_t type,
+                                 OutputSection *os, uint64_t s, uint64_t p,
+                                 uint64_t imageBase) const {
+  switch (type) {
+  case IMAGE_REL_ARM_ABSOLUTE:
+    break;
+  case IMAGE_REL_ARM_ADDR32:
+    add32(off, s + imageBase);
+    break;
+  case IMAGE_REL_ARM_ADDR32NB:
+    add32(off, s);
+    break;
+  case IMAGE_REL_ARM_BRANCH24:
+    applyBranch24(off, int64_t(s) - int64_t(p) - 8);
+    break;
+  case IMAGE_REL_ARM_BLX24:
+    applyBLX24(off, int64_t(s) - int64_t(p) - 8);
+    break;
+  case IMAGE_REL_ARM_MOV32A:
+    applyMOV32A(off, s + imageBase);
+    break;
+  case IMAGE_REL_ARM_SECTION:
+    applySecIdx(off, os, file->symtab.ctx.outputSections.size());
+    break;
+  case IMAGE_REL_ARM_SECREL:
+    applySecRel(this, off, os, s);
+    break;
+  case IMAGE_REL_ARM_REL32:
+    add32(off, int64_t(s) - int64_t(p) - 4);
+    break;
   default:
     error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
           toString(file));
@@ -503,6 +578,9 @@ void SectionChunk::applyRelocation(uint8_t *off,
   case Triple::thumb:
     applyRelARM(off, rel.Type, os, s, p, imageBase);
     break;
+  case Triple::arm:
+    applyRelARM32(off, rel.Type, os, s, p, imageBase);
+    break;
   case Triple::aarch64:
     applyRelARM64(off, rel.Type, os, s, p, imageBase);
     break;
@@ -590,6 +668,12 @@ static uint8_t getBaserelType(const coff_relocation &rel,
       return IMAGE_REL_BASED_HIGHLOW;
     if (rel.Type == IMAGE_REL_ARM_MOV32T)
       return IMAGE_REL_BASED_ARM_MOV32T;
+    return IMAGE_REL_BASED_ABSOLUTE;
+  case Triple::arm:
+    if (rel.Type == IMAGE_REL_ARM_ADDR32)
+      return IMAGE_REL_BASED_HIGHLOW;
+    if (rel.Type == IMAGE_REL_ARM_MOV32A)
+      return IMAGE_REL_BASED_ARM_MOV32A;
     return IMAGE_REL_BASED_ABSOLUTE;
   case Triple::aarch64:
     if (rel.Type == IMAGE_REL_ARM64_ADDR64)
@@ -692,6 +776,13 @@ static int getRuntimePseudoRelocSize(uint16_t type, Triple::ArchType arch) {
       return 0;
     }
   case Triple::thumb:
+    switch (type) {
+    case IMAGE_REL_ARM_ADDR32:
+      return 32;
+    default:
+      return 0;
+    }
+  case Triple::arm:
     switch (type) {
     case IMAGE_REL_ARM_ADDR32:
       return 32;
@@ -878,6 +969,15 @@ void ImportThunkChunkARM::writeTo(uint8_t *buf) const {
   memcpy(buf, importThunkARM, sizeof(importThunkARM));
   // Fix mov.w and mov.t operands.
   applyMOV32T(buf, impSymbol->getRVA() + ctx.config.imageBase);
+}
+
+void ImportThunkChunkARM32::getBaserels(std::vector<Baserel> *res) {
+  res->emplace_back(getRVA() + 8, IMAGE_REL_BASED_HIGHLOW);
+}
+
+void ImportThunkChunkARM32::writeTo(uint8_t *buf) const {
+  memcpy(buf, importThunkARM32, sizeof(importThunkARM32));
+  write32le(buf + 8, impSymbol->getRVA() + ctx.config.imageBase);
 }
 
 void ImportThunkChunkARM64::writeTo(uint8_t *buf) const {

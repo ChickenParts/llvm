@@ -1252,6 +1252,8 @@ ImportThunkChunk *ImportFile::makeImportThunk() {
     return make<ImportThunkChunkARM64>(symtab.ctx, impSym, ARM64);
   case ARMNT:
     return make<ImportThunkChunkARM>(symtab.ctx, impSym);
+  case ARM:
+    return make<ImportThunkChunkARM32>(symtab.ctx, impSym);
   }
   llvm_unreachable("unknown machine type");
 }
@@ -1478,6 +1480,7 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
   case Triple::x86:
     return I386;
   case Triple::arm:
+    return t.isWindowsCE() ? ARM : ARMNT;
   case Triple::thumb:
     return ARMNT;
   case Triple::aarch64:
