@@ -1850,9 +1850,9 @@ void COFFDumper::printUnwindInfo() {
   case COFF::IMAGE_FILE_MACHINE_ARM64:
   case COFF::IMAGE_FILE_MACHINE_ARM64EC:
   case COFF::IMAGE_FILE_MACHINE_ARM64X:
+  case COFF::IMAGE_FILE_MACHINE_ARM:
   case COFF::IMAGE_FILE_MACHINE_ARMNT: {
-    ARM::WinEH::Decoder Decoder(W, Obj->getMachine() !=
-                                       COFF::IMAGE_FILE_MACHINE_ARMNT);
+    ARM::WinEH::Decoder Decoder(W, COFF::isAnyArm64(Obj->getMachine()));
     // TODO Propagate the error.
     consumeError(Decoder.dumpProcedureData(*Obj));
     break;

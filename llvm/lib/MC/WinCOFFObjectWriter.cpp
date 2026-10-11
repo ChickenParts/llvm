@@ -994,6 +994,8 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
        Reloc.Data.Type == COFF::IMAGE_REL_I386_REL32) ||
       (Header.Machine == COFF::IMAGE_FILE_MACHINE_ARMNT &&
        Reloc.Data.Type == COFF::IMAGE_REL_ARM_REL32) ||
+      (Header.Machine == COFF::IMAGE_FILE_MACHINE_ARM &&
+       Reloc.Data.Type == COFF::IMAGE_REL_ARM_REL32) ||
       (COFF::isAnyArm64(Header.Machine) &&
        Reloc.Data.Type == COFF::IMAGE_REL_ARM64_REL32))
     FixedValue += 4;
@@ -1032,6 +1034,20 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
       // offset by 4 on ARM, however, because there is no RELA relocations, all
       // branches are offset by 4.
       FixedValue = FixedValue + 4;
+      break;
+    }
+  }
+
+  if (Header.Machine == COFF::IMAGE_FILE_MACHINE_ARM) {
+    switch (Reloc.Data.Type) {
+    case COFF::IMAGE_REL_ARM_BRANCH24:
+    case COFF::IMAGE_REL_ARM_BLX24:
+      // A32 branches are relative to the PC, which points eight bytes past
+      // the instruction. Keep the implicit relocation addend at zero; the
+      // linker applies the same PC bias when resolving the relocation.
+      FixedValue += 8;
+      break;
+    default:
       break;
     }
   }

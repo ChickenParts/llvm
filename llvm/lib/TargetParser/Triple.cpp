@@ -973,6 +973,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::x86_64:
     switch (T.getOS()) {
     case Triple::Win32:
+    case Triple::WinCE:
     case Triple::UEFI:
       return Triple::COFF;
     default:
@@ -1374,7 +1375,11 @@ std::string Triple::normalize(StringRef Str, CanonicalForm Form) {
   if (Vendor == Triple::SUSE && Environment == llvm::Triple::GNUEABI)
     Components[3] = "gnueabihf";
 
-  if (OS == Triple::Win32) {
+  if (OS == Triple::WinCE) {
+    // Keep Windows CE distinct from desktop Windows. In particular, don't
+    // infer the MSVC environment for a triple that only names the OS.
+    Components[2] = "windowsce";
+  } else if (OS == Triple::Win32) {
     Components.resize(4);
     Components[2] = "windows";
     if (Environment == UnknownEnvironment) {
@@ -2558,7 +2563,8 @@ static FloatABI::ABIType getARMDefaultFloatABI(const Triple &T) {
       Env == Triple::GNUEABIHF || Env == Triple::GNUEABIHFT64 ||
       Env == Triple::MuslEABIHF || Env == Triple::EABIHF ||
       (T.isOSBinFormatMachO() && T.getSubArch() == Triple::ARMSubArch_v7em) ||
-      T.isOSWindows() || ARM::computeTargetABI(T, "") == ARM::ARM_ABI_AAPCS16;
+      (T.isOSWindows() && !T.isWindowsCE()) ||
+      ARM::computeTargetABI(T, "") == ARM::ARM_ABI_AAPCS16;
   return IsHard ? FloatABI::Hard : FloatABI::Soft;
 }
 

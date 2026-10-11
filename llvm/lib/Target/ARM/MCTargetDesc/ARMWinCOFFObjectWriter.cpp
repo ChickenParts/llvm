@@ -24,10 +24,14 @@ using namespace llvm;
 namespace {
 
 class ARMWinCOFFObjectWriter : public MCWinCOFFObjectTargetWriter {
+  bool IsWindowsCE;
+
 public:
-  ARMWinCOFFObjectWriter()
-    : MCWinCOFFObjectTargetWriter(COFF::IMAGE_FILE_MACHINE_ARMNT) {
-  }
+  explicit ARMWinCOFFObjectWriter(bool IsWindowsCE)
+      : MCWinCOFFObjectTargetWriter(IsWindowsCE
+                                        ? COFF::IMAGE_FILE_MACHINE_ARM
+                                        : COFF::IMAGE_FILE_MACHINE_ARMNT),
+        IsWindowsCE(IsWindowsCE) {}
 
   ~ARMWinCOFFObjectWriter() override = default;
 
@@ -88,18 +92,39 @@ unsigned ARMWinCOFFObjectWriter::getRelocType(MCContext &Ctx,
   case ARM::fixup_t2_movw_lo16:
   case ARM::fixup_t2_movt_hi16:
     return COFF::IMAGE_REL_ARM_MOV32T;
+  case ARM::fixup_arm_condbranch:
+  case ARM::fixup_arm_uncondbranch:
+  case ARM::fixup_arm_uncondbl:
+  case ARM::fixup_arm_condbl:
+    if (IsWindowsCE)
+      return COFF::IMAGE_REL_ARM_BRANCH24;
+    Ctx.reportError(Fixup.getLoc(), "unsupported relocation type");
+    return COFF::IMAGE_REL_ARM_ABSOLUTE;
+  case ARM::fixup_arm_blx:
+    if (IsWindowsCE)
+      return COFF::IMAGE_REL_ARM_BLX24;
+    Ctx.reportError(Fixup.getLoc(), "unsupported relocation type");
+    return COFF::IMAGE_REL_ARM_ABSOLUTE;
+  case ARM::fixup_arm_movw_lo16:
+  case ARM::fixup_arm_movt_hi16:
+    if (IsWindowsCE)
+      return COFF::IMAGE_REL_ARM_MOV32A;
+    Ctx.reportError(Fixup.getLoc(), "unsupported relocation type");
+    return COFF::IMAGE_REL_ARM_ABSOLUTE;
   }
 }
 
 bool ARMWinCOFFObjectWriter::recordRelocation(const MCFixup &Fixup) const {
-  return static_cast<unsigned>(Fixup.getKind()) != ARM::fixup_t2_movt_hi16;
+  unsigned Kind = Fixup.getKind();
+  return Kind != ARM::fixup_t2_movt_hi16 &&
+         (!IsWindowsCE || Kind != ARM::fixup_arm_movt_hi16);
 }
 
 namespace llvm {
 
 std::unique_ptr<MCObjectTargetWriter>
-createARMWinCOFFObjectWriter() {
-  return std::make_unique<ARMWinCOFFObjectWriter>();
+createARMWinCOFFObjectWriter(bool IsWindowsCE) {
+  return std::make_unique<ARMWinCOFFObjectWriter>(IsWindowsCE);
 }
 
 } // end namespace llvm

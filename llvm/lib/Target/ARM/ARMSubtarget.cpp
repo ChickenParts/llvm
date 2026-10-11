@@ -330,8 +330,7 @@ void ARMSubtarget::initSubtargetFeatures(StringRef CPU, StringRef FS) {
   // Initialize scheduling itinerary for the specified CPU.
   InstrItins = getInstrItineraryForCPU(CPUString);
 
-  // FIXME: this is invalid for WindowsCE
-  if (isTargetWindows())
+  if (isTargetWindows() && !TargetTriple.isWindowsCE())
     NoARM = true;
 
   if (isAAPCS_ABI())

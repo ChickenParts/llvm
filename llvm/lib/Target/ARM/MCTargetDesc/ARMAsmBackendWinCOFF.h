@@ -14,12 +14,14 @@
 
 namespace llvm {
 class ARMAsmBackendWinCOFF : public ARMAsmBackend {
+  bool IsWindowsCE;
+
 public:
-  ARMAsmBackendWinCOFF(const Target &T)
-      : ARMAsmBackend(T, llvm::endianness::little) {}
+  ARMAsmBackendWinCOFF(const Target &T, bool IsWindowsCE)
+      : ARMAsmBackend(T, llvm::endianness::little), IsWindowsCE(IsWindowsCE) {}
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
-    return createARMWinCOFFObjectWriter();
+    return createARMWinCOFFObjectWriter(IsWindowsCE);
   }
 };
 } // namespace llvm

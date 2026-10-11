@@ -1485,6 +1485,23 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_EQ(Triple::ChipStar, T.getOS());
 }
 
+TEST(TripleTest, WindowsCE) {
+  Triple CE("armv4-unknown-windowsce");
+  EXPECT_EQ(Triple::WinCE, CE.getOS());
+  EXPECT_TRUE(CE.isWindowsCE());
+  EXPECT_TRUE(CE.isOSWindows());
+  EXPECT_FALSE(CE.isWindowsMSVCEnvironment());
+  EXPECT_TRUE(CE.isOSBinFormatCOFF());
+  EXPECT_EQ(FloatABI::Soft, CE.getDefaultFloatABI());
+  EXPECT_EQ("armv4-unknown-windowsce", Triple::normalize(CE.str()));
+
+  Triple Desktop("armv7-unknown-windows");
+  EXPECT_EQ(Triple::Win32, Desktop.getOS());
+  EXPECT_FALSE(Desktop.isWindowsCE());
+  EXPECT_TRUE(Desktop.isWindowsMSVCEnvironment());
+  EXPECT_EQ("armv7-unknown-windows-msvc", Triple::normalize(Desktop.str()));
+}
+
 TEST(TripleTest, EnumConstructor) {
   {
     Triple T(Triple::amdgpu, Triple::NoSubArch, Triple::AMD, Triple::AMDHSA);

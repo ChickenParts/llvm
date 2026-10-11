@@ -318,6 +318,7 @@ public:
     OpenBSD,
     Solaris,
     UEFI,
+    WinCE,
     Win32,
     ZOS,
     Haiku,
@@ -783,7 +784,12 @@ public:
   bool isUEFI() const { return getOS() == Triple::UEFI; }
 
   /// Tests whether the OS is Windows.
-  bool isOSWindows() const { return getOS() == Triple::Win32; }
+  bool isOSWindows() const {
+    return getOS() == Triple::Win32 || getOS() == Triple::WinCE;
+  }
+
+  /// Tests whether the OS is Windows CE.
+  bool isWindowsCE() const { return getOS() == Triple::WinCE; }
 
   /// Tests whether the OS is Windows or UEFI. These targets generally share
   /// Windows low-level platform ABI conventions, but this does not imply
@@ -799,7 +805,8 @@ public:
   /// Checks if the environment could be MSVC.
   bool isWindowsMSVCEnvironment() const {
     return isKnownWindowsMSVCEnvironment() ||
-           (isOSWindows() && getEnvironment() == Triple::UnknownEnvironment);
+           (getOS() == Triple::Win32 &&
+            getEnvironment() == Triple::UnknownEnvironment);
   }
 
   // Checks if we're using the Windows Arm64EC ABI.

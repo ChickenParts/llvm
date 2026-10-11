@@ -2549,10 +2549,12 @@ ARMTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         assert(Subtarget->isTargetWindows() &&
                "Windows is the only supported COFF target");
         unsigned TargetFlags = ARMII::MO_NO_FLAG;
-        if (GVal->hasDLLImportStorageClass())
-          TargetFlags = ARMII::MO_DLLIMPORT;
-        else if (!TM.shouldAssumeDSOLocal(GVal))
-          TargetFlags = ARMII::MO_COFFSTUB;
+        if (!TT.isWindowsCE()) {
+          if (GVal->hasDLLImportStorageClass())
+            TargetFlags = ARMII::MO_DLLIMPORT;
+          else if (!TM.shouldAssumeDSOLocal(GVal))
+            TargetFlags = ARMII::MO_COFFSTUB;
+        }
         Callee = DAG.getTargetGlobalAddress(GVal, dl, PtrVt, /*offset=*/0,
                                             TargetFlags);
         if (TargetFlags & (ARMII::MO_DLLIMPORT | ARMII::MO_COFFSTUB))
@@ -3671,6 +3673,8 @@ SDValue ARMTargetLowering::LowerGlobalAddress(SDValue Op,
   switch (Subtarget->getTargetTriple().getObjectFormat()) {
   default: llvm_unreachable("unknown object format");
   case Triple::COFF:
+    if (Subtarget->getTargetTriple().isWindowsCE())
+      return LowerGlobalAddressELF(Op, DAG);
     return LowerGlobalAddressWindows(Op, DAG);
   case Triple::ELF:
     return LowerGlobalAddressELF(Op, DAG);
