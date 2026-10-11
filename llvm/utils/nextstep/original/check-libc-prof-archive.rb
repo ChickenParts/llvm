@@ -6,6 +6,8 @@ require 'json'
 require 'open3'
 require 'optparse'
 require 'tempfile'
+require 'tmpdir'
+require 'fileutils'
 
 class LibcProfileArchiveCheck
   class Failure < StandardError; end
@@ -30,13 +32,13 @@ class LibcProfileArchiveCheck
   end
 
   def self.undefined_mcount?(nm_output)
-    nm_output.lines.any? { |line| line.match?(/\A\s*U\s+mcount\s*\z/) }
+    nm_output.lines.any? { |line| line.strip.split.last == 'mcount' }
   end
 
   def self.require_mcount!(nm_output, member)
     return if undefined_mcount?(nm_output)
 
-    if nm_output.lines.any? { |line| line.match?(/\A\s*U\s+_mcount\s*\z/) }
+    if nm_output.lines.any? { |line| line.strip.split.last == '_mcount' }
       raise Failure, "#{member} references _mcount; NeXT gmon.ex requires bare mcount"
     end
     raise Failure, "#{member} has no undefined bare mcount profiling hook"
@@ -76,14 +78,14 @@ class LibcProfileArchiveCheck
       makefile_sha == record.fetch('makefile_sha256')
 
     omitted = options.fetch(:omit, [])
-    expected = self.class.expected_members(record.fetch('cfiles'), omitted)
+    expected = self.expected_members(record.fetch('cfiles'), omitted)
     ar = File.realpath(options.fetch(:ar))
     nm = File.realpath(options.fetch(:nm))
     archive = File.realpath(options.fetch(:archive))
     archive_members, stderr, status = Open3.capture3(ar, 't', archive)
     raise Failure, "could not list #{archive}: #{stderr}" unless status.success?
     actual = archive_members.lines.map(&:strip)
-    self.class.validate_members(actual, expected, group)
+    self.validate_members(actual, expected, group)
 
     uninstrumented = options.fetch(:uninstrumented, [])
     allowed = uninstrumented.to_h { |member| [member, true] }
@@ -102,9 +104,9 @@ class LibcProfileArchiveCheck
         raise Failure, "llvm-nm failed for #{member}: #{nm_error}" unless nm_status.success?
         if allowed.key?(member)
           raise Failure, "declared uninstrumented member #{member} unexpectedly references mcount" if
-            self.class.undefined_mcount?(symbols)
+            self.undefined_mcount?(symbols)
         else
-          self.class.require_mcount!(symbols, member)
+          self.require_mcount!(symbols, member)
         end
         { 'member' => member, 'sha256' => Digest::SHA256.hexdigest(bytes),
           'undefined_symbols_sha256' => Digest::SHA256.hexdigest(symbols) }
@@ -123,8 +125,8 @@ class LibcProfileArchiveCheck
       'archive' => { 'path' => archive,
                      'sha256' => Digest::SHA256.file(archive).hexdigest,
                      'members' => actual, 'member_objects' => member_records },
-      'tools' => { 'llvm-ar' => self.class.tool_record(ar, ['--version']),
-                   'llvm-nm' => self.class.tool_record(nm, ['--version']) }
+      'tools' => { 'llvm-ar' => self.tool_record(ar, ['--version']),
+                   'llvm-nm' => self.tool_record(nm, ['--version']) }
     }
     File.write(options.fetch(:receipt), JSON.pretty_generate(receipt) + "\n")
     puts "Verified libc/#{group} PROF: #{actual.length} C objects, bare mcount ABI"
@@ -141,9 +143,10 @@ class LibcProfileArchiveCheck
     rescue Failure => error
       raise unless error.message.include?('member order differs')
     end
+    require_mcount!("mcount\n", 'profiled.o')
     require_mcount!("         U mcount\n", 'profiled.o')
     begin
-      require_mcount!("         U _mcount\n", 'profiled.o')
+      require_mcount!("_mcount\n", 'profiled.o')
       raise 'prefixed mcount passed'
     rescue Failure => error
       raise unless error.message.include?('bare mcount')
@@ -153,6 +156,45 @@ class LibcProfileArchiveCheck
       raise 'missing mcount passed'
     rescue Failure => error
       raise unless error.message.include?('no undefined bare mcount')
+    end
+    Dir.mktmpdir('next-libc-prof-check-') do |directory|
+      root = File.join(directory, 'libc')
+      FileUtils.mkdir_p(File.join(root, 'ansi'))
+      makefile = File.join(root, 'ansi', 'Makefile')
+      File.write(makefile, "CFILES = fixture.c\n")
+      manifest = File.join(directory, 'manifest.txt')
+      File.write(manifest, "ansi|#{Digest::SHA256.file(makefile).hexdigest}|fixture.c|\n")
+      archive = File.join(directory, 'fixture.a')
+      File.write(archive, 'synthetic archive')
+      fake_ar = File.join(directory, 'llvm-ar')
+      File.write(fake_ar, <<~RUBY)
+        #!/usr/bin/env ruby
+        if ARGV == ['--version']
+          puts 'llvm-ar synthetic'
+        elsif ARGV[0] == 't'
+          puts 'fixture.c.obj'
+        elsif ARGV[0] == 'p'
+          STDOUT.write('synthetic object')
+        else
+          abort "unexpected fake ar arguments: #{ARGV.inspect}"
+        end
+      RUBY
+      File.chmod(0o755, fake_ar)
+      fake_nm = File.join(directory, 'llvm-nm')
+      File.write(fake_nm, <<~RUBY)
+        #!/usr/bin/env ruby
+        if ARGV == ['--version']
+          puts 'llvm-nm synthetic'
+        else
+          puts 'mcount'
+        end
+      RUBY
+      File.chmod(0o755, fake_nm)
+      receipt = File.join(directory, 'receipt.json')
+      run!(group: 'ansi', archive: archive, ar: fake_ar, nm: fake_nm,
+           libc_root: root, manifest: manifest, receipt: receipt,
+           omit: [], uninstrumented: [])
+      raise 'group checker runner failed to write a receipt' unless File.file?(receipt)
     end
     puts 'original libc PROF archive checker self-test passed'
   end
