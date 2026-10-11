@@ -7,6 +7,8 @@ set(NEXT_SHELL_RESOURCE_HEADER "${NEXT_SYSROOT}/usr/include/bsd/sys/resource.h")
 set(NEXT_SHELL_STAGE_DIR "${CMAKE_BINARY_DIR}/sgcmds-18-shell-stage")
 set(NEXT_SHELL_ADAPTER_HELPER "${CMAKE_CURRENT_LIST_DIR}/prepare-shell.rb")
 set(NEXT_SHELL_ADAPTER_TEST "${CMAKE_CURRENT_LIST_DIR}/test-shell-adapter.rb")
+set(NEXT_SHELL_ENTRY_CHECK "${CMAKE_CURRENT_LIST_DIR}/check-shell-entry.rb")
+set(NEXT_SHELL_NM "${NEXT_TOOLCHAIN}/bin/llvm-nm")
 
 # Exact ordered CFILES/HFILES assignments from sgcmds-18/bin/sh/Makefile.
 set(NEXT_SHELL_CFILES
@@ -20,7 +22,8 @@ set(NEXT_SHELL_HFILES
 if(NOT IS_DIRECTORY "${NEXT_SHELL_SOURCE_DIR}")
   message(FATAL_ERROR "Missing original shell source directory: ${NEXT_SHELL_SOURCE_DIR}")
 endif()
-foreach(input NEXT_SHELL_ADAPTER_HELPER NEXT_SHELL_ADAPTER_TEST NEXT_CLANG NEXT_RUBY)
+foreach(input NEXT_SHELL_ADAPTER_HELPER NEXT_SHELL_ADAPTER_TEST
+    NEXT_SHELL_ENTRY_CHECK NEXT_SHELL_NM NEXT_CLANG NEXT_RUBY)
   if(NOT EXISTS "${${input}}" OR IS_DIRECTORY "${${input}}")
     message(FATAL_ERROR "Missing original shell input ${input}: ${${input}}")
   endif()
@@ -63,7 +66,8 @@ set(NEXT_SHELL_CONFIGURE_INPUTS
   "${NEXT_SHELL_TIME_HEADER}"
   "${NEXT_SHELL_RESOURCE_HEADER}"
   "${NEXT_SHELL_ADAPTER_HELPER}"
-  "${NEXT_SHELL_ADAPTER_TEST}")
+  "${NEXT_SHELL_ADAPTER_TEST}"
+  "${NEXT_SHELL_ENTRY_CHECK}")
 foreach(input IN LISTS NEXT_SHELL_CFILES NEXT_SHELL_HFILES)
   list(APPEND NEXT_SHELL_CONFIGURE_INPUTS "${NEXT_SHELL_SOURCE_DIR}/${input}")
 endforeach()
@@ -142,15 +146,28 @@ if(TARGET next_original_libc_static AND
     "${NEXT_LIBC_STATIC_CRT0}" $<TARGET_OBJECTS:next_shell_objects>)
   set_target_properties(next_shell PROPERTIES OUTPUT_NAME sh)
   set_target_properties(next_shell PROPERTIES LINKER_LANGUAGE C)
-  target_link_options(next_shell PRIVATE -nostdlib)
+  # NeXT's kernel enters at CRT0's `start`, which consumes the kernel's
+  # argc/argv/env stack layout before calling C `main`. ld64.lld otherwise
+  # defaults MH_EXECUTE to `_main`, bypassing CRT0 entirely.
+  target_link_options(next_shell PRIVATE -nostdlib -Wl,-e,start)
   target_link_libraries(next_shell PRIVATE next_original_policy
     next_original_libc_static "${NEXT_BUILTINS_ARCHIVE}")
   add_dependencies(next_shell nextstep-original-libc-csu-indirected)
   set_property(TARGET next_shell APPEND PROPERTY LINK_DEPENDS
-    "${NEXT_LIBC_STATIC_CRT0}" "${NEXT_BUILTINS_ARCHIVE}")
+    "${NEXT_LIBC_STATIC_CRT0}" "${NEXT_BUILTINS_ARCHIVE}"
+    "${NEXT_SHELL_ENTRY_CHECK}")
   add_custom_command(TARGET next_shell POST_BUILD
     COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../check-static.rb"
       "$<TARGET_FILE:next_shell>"
+    COMMAND "${NEXT_RUBY}" "${NEXT_SHELL_ENTRY_CHECK}"
+      --binary "$<TARGET_FILE:next_shell>" --nm "${NEXT_SHELL_NM}"
     VERBATIM)
-  add_custom_target(nextstep-original-shell DEPENDS next_shell)
+  add_custom_target(nextstep-test-original-shell-entry
+    COMMAND "${NEXT_RUBY}" "${NEXT_SHELL_ENTRY_CHECK}"
+      --binary "$<TARGET_FILE:next_shell>" --nm "${NEXT_SHELL_NM}"
+    DEPENDS next_shell
+    COMMENT "Checking that the shell enters through original CRT0 start"
+    VERBATIM)
+  add_custom_target(nextstep-original-shell
+    DEPENDS nextstep-test-original-shell-entry)
 endif()
