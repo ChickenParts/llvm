@@ -20,6 +20,19 @@
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime -nostartfiles %s 2>&1 | FileCheck %s --check-prefix=NOSTARTFILES
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -nodefaultlibs %s 2>&1 | FileCheck %s --check-prefix=NODEFAULTLIBS
 // RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -resource-dir=%t/runtime -nolibc %s 2>&1 | FileCheck %s --check-prefix=NOLIBC
+// RUN: mkdir -p %t/sdk-profile/usr/lib %t/sdk-profile/lib
+// RUN: touch %t/sdk-profile/usr/lib/gcrt0.o %t/sdk-profile/usr/lib/libsys_p.a %t/sdk-profile/lib/crt0.o %t/sdk-profile/lib/libsys_s.a
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk-profile -resource-dir=%t/runtime -pg %s 2>&1 | FileCheck %s --check-prefix=PROFILE-LINK
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk-profile -resource-dir=%t/runtime -pg -nostartfiles %s 2>&1 | FileCheck %s --check-prefix=PROFILE-NOSTART
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk-profile -resource-dir=%t/runtime -pg -nodefaultlibs %s 2>&1 | FileCheck %s --check-prefix=PROFILE-NODEFAULTS
+// RUN: %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk-profile -resource-dir=%t/runtime -pg -nostdlib %s 2>&1 | FileCheck %s --check-prefix=PROFILE-NOSTDLIB
+// RUN: mkdir -p %t/sdk-no-profile/usr/lib
+// RUN: touch %t/sdk-no-profile/usr/lib/crt0.o %t/sdk-no-profile/usr/lib/libsys_s.a
+// RUN: not %clang --target=m68k-next-nextstep -fuse-ld=lld --sysroot=%t/sdk-no-profile -resource-dir=%t/runtime -pg %s -o %t/no-profile.out 2>&1 | FileCheck %s --check-prefix=PROFILE-MISSING
+// RUN: not %clang -### --target=m68k-next-nextstep -fuse-ld=lld --sysroot=/nextstep-sdk -p %s 2>&1 | FileCheck %s --check-prefix=PFLAG
+// RUN: %clang --target=m68k-next-nextstep -pg -O0 -S %s -o - 2>&1 | FileCheck %s --check-prefix=PROFILE-O0
+// RUN: %clang --target=m68k-next-nextstep -pg -O1 -S %s -o - 2>&1 | FileCheck %s --check-prefix=PROFILE-O1
+// RUN: %clang --target=m68k-unknown-unknown-macho -pg -O0 -S %s -o - 2>&1 | FileCheck %s --check-prefix=GENERIC-MACHO-PG
 // RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
 // RUN: %clang --target=m68k-next-nextstep --rtlib=platform -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY
 // RUN: %clang --target=m68k-next-nextstep --rtlib=compiler-rt -mcpu=68020 -resource-dir=%t/runtime -print-libgcc-file-name 2>&1 | FileCheck %s --check-prefix=RTQUERY-68020
@@ -121,6 +134,43 @@
 // NOLIBC: ld64.lld
 // NOLIBC: "{{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a"
 // NOLIBC-NOT: "-lsys_s"
+
+// PROFILE-LINK: "-cc1"
+// PROFILE-LINK-SAME: "-pg"
+// PROFILE-LINK: ld64.lld
+// PROFILE-LINK-SAME: "-L{{.*}}sdk-profile/usr/lib"
+// PROFILE-LINK-NOT: "/crt0.o"
+// PROFILE-LINK-SAME: "{{.*}}sdk-profile/usr/lib/gcrt0.o"
+// PROFILE-LINK-SAME: "-e" "start"
+// PROFILE-LINK-SAME: "libclang_rt.builtins.a"
+// PROFILE-LINK-SAME: "-lsys_p"
+// PROFILE-LINK-NOT: "-lsys_s"
+// PROFILE-NOSTART: ld64.lld
+// PROFILE-NOSTART-NOT: "gcrt0.o"
+// PROFILE-NOSTART-SAME: "-lsys_p"
+// PROFILE-NOSTART-NOT: "-lsys_s"
+// PROFILE-NODEFAULTS: ld64.lld
+// PROFILE-NODEFAULTS-SAME: "{{.*}}sdk-profile/usr/lib/gcrt0.o"
+// PROFILE-NODEFAULTS-NOT: "-lsys_p"
+// PROFILE-NODEFAULTS-NOT: "-lsys_s"
+// PROFILE-NOSTDLIB: "-cc1"
+// PROFILE-NOSTDLIB-SAME: "-pg"
+// PROFILE-NOSTDLIB: ld64.lld
+// PROFILE-NOSTDLIB-NOT: "gcrt0.o"
+// PROFILE-NOSTDLIB-NOT: "-lsys_p"
+// PROFILE-MISSING: gcrt0.o
+// PROFILE-MISSING: library not found for -lsys_p
+// PFLAG: error: unsupported option '-p' for target 'm68k-next-nextstep'
+// PROFILE-O0-LABEL: _main:
+// PROFILE-O0: link.w %a6
+// PROFILE-O0: jsr mcount
+// PROFILE-O0-NOT: jsr _mcount
+// PROFILE-O1-LABEL: _main:
+// PROFILE-O1: link.w %a6
+// PROFILE-O1: jsr mcount
+// PROFILE-O1-NOT: jsr _mcount
+// GENERIC-MACHO-PG-NOT: jsr mcount
+// GENERIC-MACHO-PG-NOT: jsr _mcount
 
 // RTQUERY: {{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a
 // RTQUERY-68020: {{.*}}/runtime/lib/m68k-next-nextstep/libclang_rt.builtins.a
