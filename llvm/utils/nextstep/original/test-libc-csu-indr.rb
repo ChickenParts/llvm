@@ -65,4 +65,31 @@ class LibcCsuIndrTest < Minitest::Test
     assert_equal ['_checked'], comparison.fetch('checked_in_only')
     assert_equal ['_derived'], comparison.fetch('derived_only')
   end
+
+  def test_static_receipt_binds_raw_crt0_and_archive_bytes
+    Dir.mktmpdir('libc-csu-indr-receipt-test-') do |directory|
+      archive = File.join(directory, 'libc_static.a')
+      archive_bytes = 'archive fixture'.b
+      raw_bytes = MachOIndr.self_test_object
+      File.binwrite(archive, archive_bytes)
+      receipt = {
+        'crt0_object_sha256' => Digest::SHA256.hexdigest(raw_bytes),
+        'archive' => archive,
+        'archive_sha256' => Digest::SHA256.hexdigest(archive_bytes)
+      }
+
+      assert_equal File.realpath(archive),
+                   LibcCsuIndr.validate_static_receipt!(receipt,
+                                                       raw_object_bytes: raw_bytes)
+      assert_raises(LibcCsuIndr::Failure) do
+        LibcCsuIndr.validate_static_receipt!(receipt,
+                                            raw_object_bytes: raw_bytes + 'stale')
+      end
+      File.binwrite(archive, 'changed archive')
+      assert_raises(LibcCsuIndr::Failure) do
+        LibcCsuIndr.validate_static_receipt!(receipt,
+                                            raw_object_bytes: raw_bytes)
+      end
+    end
+  end
 end

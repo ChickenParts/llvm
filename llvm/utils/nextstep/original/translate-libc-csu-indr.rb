@@ -34,6 +34,33 @@ module LibcCsuIndr
     raise Failure, "libc static receipt is missing #{error.key.inspect}"
   end
 
+  def self.validate_static_receipt!(receipt, raw_object_bytes:)
+    expected_raw_hash = receipt.fetch('crt0_object_sha256')
+    actual_raw_hash = Digest::SHA256.hexdigest(raw_object_bytes)
+    unless expected_raw_hash == actual_raw_hash
+      raise Failure, 'raw startup object hash differs from the libc IND_LIST derivation input'
+    end
+
+    archive_path = receipt.fetch('archive')
+    expected_archive_hash = receipt.fetch('archive_sha256')
+    unless archive_path.is_a?(String) && expected_archive_hash.is_a?(String) &&
+           expected_archive_hash.match?(/\A[0-9a-f]{64}\z/) &&
+           File.file?(archive_path) && !File.directory?(archive_path)
+      raise Failure, 'libc static receipt archive path or hash is invalid'
+    end
+    real_archive_path = File.realpath(archive_path)
+    unless archive_path == real_archive_path
+      raise Failure, 'libc static receipt archive path is not canonical'
+    end
+    actual_archive_hash = Digest::SHA256.file(real_archive_path).hexdigest
+    unless expected_archive_hash == actual_archive_hash
+      raise Failure, 'libc archive bytes differ from the archive recorded in its receipt'
+    end
+    real_archive_path
+  rescue KeyError => error
+    raise Failure, "libc static receipt is missing #{error.key.inspect}"
+  end
+
   def self.translate_object(bytes, ind_list:)
     unless ind_list.is_a?(Array)
       raise Failure, 'IND_LIST must be an array of symbol names'
@@ -104,6 +131,8 @@ module LibcCsuIndr
     names = validate_ind_list_receipt(libc_receipt)
     recipe_hashes = validate_original_recipe!(makefile_path, indr_path)
     raw_bytes = File.binread(raw_path)
+    archive_path = validate_static_receipt!(libc_receipt,
+                                            raw_object_bytes: raw_bytes)
     translation = translate_object(raw_bytes, ind_list: names)
     expected = ['_environ', '__environ']
     unless translation.external_renames.include?(expected)
@@ -126,6 +155,8 @@ module LibcCsuIndr
       'raw_startup_sha256' => Digest::SHA256.hexdigest(raw_bytes),
       'libc_static_receipt' => list_path,
       'libc_static_receipt_sha256' => Digest::SHA256.hexdigest(receipt_bytes),
+      'libc_static_archive' => archive_path,
+      'libc_static_archive_sha256' => libc_receipt.fetch('archive_sha256'),
       'ind_list_sha256' => libc_receipt.fetch('ind_list_sha256'),
       'ind_list_count' => names.length,
       'translated_external_symbols' => translation.external_renames,
