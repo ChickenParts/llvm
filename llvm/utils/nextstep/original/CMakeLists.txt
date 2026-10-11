@@ -271,7 +271,9 @@ add_custom_target(nextstep-original-utilities-guest-bundle
 
 include(LibraryTargets.cmake)
 include(LibcTargets.cmake)
+include(MachTrapsTargets.cmake)
 include(ThreadsTargets.cmake)
+include(LibcArchiveTargets.cmake)
 include(ShellTargets.cmake)
 include(M68kDivRemTargets.cmake)
 include(ProgramsTargets.cmake)
