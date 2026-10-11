@@ -62,6 +62,10 @@ Evidence under `/mnt/build/llvm/issue126-scsi-20261011/`:
   `SCSI Unexpected msg:2` on the correctly configured disk overlay.
 - `current-fixed.png`: candidate reaches `root on sd0`, clean filesystem,
   `syslogd`, RPC/network startup and `netinfod`.
+- `single-user-command.png`: a fresh candidate guest booted with
+  `b sd(0,0,0) -s` reaches the disk's root shell and executes
+  `echo NEXT126_ROM_SHELL_OK`, printing that marker and returning to its
+  `#` prompt. Its receipt is in `guest-runs/next126-single-user-20261011/`.
 - `runtime/check-condition.log`: the comparison ROM's status/FIFO observation;
   no debugger FIFO read was performed.
 - `rom-o1/rom/RELEASE040/package/package-receipt.json`: package hashes,
@@ -77,8 +81,16 @@ or maintained guest-helper change was required.
 
 ## Remaining gates
 
-Normal multiuser startup currently waits at `netinfod`. Interactive login,
-graphical desktop, complete device behavior, installed NeXTSTEP 3.1 kernel
+Normal multiuser startup currently waits at `netinfod`; a fresh single-user
+boot accepts a root-shell command without debugger intervention. Multiuser
+login, graphical desktop, complete device behavior, installed NeXTSTEP 3.1 kernel
 compatibility and a complete source-built OS remain separate gates. #82 also
 retains full original PROF/libsys_p work and expanded library/runtime coverage.
 The broader OS and WindowServer workstreams remain #97 and #98.
+
+After integration at `d990b84f5e5b`, the shared source was rebased to that
+revision and the maintained compiler/tool Ninja targets updated in 27
+incremental actions. `clang --version` reports that revision, the IA16
+driver still queries its maintained builtins archive in the shared resource
+directory, and a subsequent Ninja dry run reports no work to do. The log is
+`/mnt/build/llvm/issue126-scsi-20261011/shared-incremental-update.log`.

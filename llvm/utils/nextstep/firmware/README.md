@@ -218,7 +218,8 @@ unchanged Mach 2.2 mk-108.28 disk through root mount and early userspace.
 The comparison ROM reproduces `SCSI Unexpected msg:2` on the same pinned
 machine and disk. Frozen evidence and limits are recorded in
 `llvm/docs/NeXTSTEPROMRTCSCSIAcceptance.md`. Normal startup currently waits
-at `netinfod`; this checkpoint does not accept a graphical desktop, every
+at `netinfod`; a separate fresh `-s` disk boot reaches a root shell and
+executes an echo command. This checkpoint does not accept a graphical desktop, every
 device, the optional old RTC machine profile, or a source-built kernel.
 
 The separate O1 standalone boot failure
