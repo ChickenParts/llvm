@@ -948,6 +948,7 @@ def MxType32r_TC : MxType32Class<"r", MxXRD32_TC>;
 //===----------------------------------------------------------------------===//
 
 include "M68kInstrData.td"
+include "M68kInstrMoves.td"
 include "M68kInstrShiftRotate.td"
 include "M68kInstrBits.td"
 include "M68kInstrArithmetic.td"
