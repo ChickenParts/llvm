@@ -29,14 +29,18 @@ class MachOIndr
   MH_MAGIC = 0xfeedface
   MH_OBJECT = 1
   CPU_TYPE_MC680X0 = 6
+  CPU_SUBTYPE_MC68030 = 1
   LC_SEGMENT = 1
   LC_SYMTAB = 2
   LC_SYMSEG = 3
+  N_UNDF = 0x00
+  N_INDR = 0x0a
   N_EXT = 0x01
   N_STAB = 0xe0
   NLIST_SIZE = 12
 
-  Parsed = Struct.new(:cpu_type, :file_type, :symtab_offset, :symoff, :nsyms,
+  Parsed = Struct.new(:cpu_type, :cpu_subtype, :file_type, :ncmds,
+                      :sizeofcmds, :flags, :symtab_offset, :symoff, :nsyms,
                       :stroff, :strsize, :symbols, :segoff, :segsize,
                       :symseg_offset,
                       keyword_init: true)
@@ -101,17 +105,50 @@ class MachOIndr
     output
   end
 
+  # Serialize the header, `mach` fields, and string-table order defined by
+  # cc-31.1/misc/indr.c. Its object has one LC_SYMTAB, no sections, and writes
+  # N_INDR before its target N_UNDF entry. llvm-mc's .set representation has
+  # extra sections/load commands and a different symbol order.
+  def self.alias_object(alias_name, target_name)
+    [alias_name, target_name].each do |name|
+      fail!('indr alias names must be nonempty NUL-free strings') unless
+        name.is_a?(String) && !name.empty? && !name.include?("\0")
+    end
+
+    strings = "\0".b * 4
+    target_strx = strings.bytesize
+    strings << target_name.b << "\0"
+    alias_strx = strings.bytesize
+    strings << alias_name.b << "\0"
+    strings << "\0" * ((4 - (strings.bytesize % 4)) % 4)
+    strings[0, 4] = [strings.bytesize].pack('N')
+
+    header_size = 28
+    symtab_size = 24
+    symoff = header_size + symtab_size
+    stroff = symoff + 2 * NLIST_SIZE
+    header = [MH_MAGIC, CPU_TYPE_MC680X0, CPU_SUBTYPE_MC68030,
+              MH_OBJECT, 1, symtab_size, 0].pack('N7')
+    symtab = [LC_SYMTAB, symtab_size, symoff, 2, stroff,
+              strings.bytesize].pack('N6')
+    indirect = [alias_strx, N_INDR | N_EXT, 0, 0, target_strx].pack('NCCnN')
+    target = [target_strx, N_UNDF | N_EXT, 0, 0, 0].pack('NCCnN')
+    header + symtab + indirect + target + strings
+  end
+
   def self.parse(bytes)
     bytes = bytes.b
     fail!('truncated Mach-O header') if bytes.bytesize < 28
     fail!('indr requires a 32-bit big-endian Mach-O object') unless
       read_u32(bytes, 0) == MH_MAGIC
     cpu_type = read_u32(bytes, 4)
+    cpu_subtype = read_u32(bytes, 8)
     file_type = read_u32(bytes, 12)
+    ncmds = read_u32(bytes, 16)
     fail!('indr requires an M68k MH_OBJECT') unless
       cpu_type == CPU_TYPE_MC680X0 && file_type == MH_OBJECT
-    ncmds = read_u32(bytes, 16)
     sizeofcmds = read_u32(bytes, 20)
+    flags = read_u32(bytes, 24)
     commands_end = 28 + sizeofcmds
     fail!('Mach-O load commands extend past the object') if commands_end > bytes.bytesize
 
@@ -148,7 +185,9 @@ class MachOIndr
     fail!('Mach-O load command sizes do not match sizeofcmds') unless cursor == commands_end
     if symtab.nil?
       fail!('Mach-O object has LC_SYMSEG without LC_SYMTAB') if symseg
-      return Parsed.new(cpu_type: cpu_type, file_type: file_type,
+      return Parsed.new(cpu_type: cpu_type, cpu_subtype: cpu_subtype,
+                        file_type: file_type, ncmds: ncmds,
+                        sizeofcmds: sizeofcmds, flags: flags,
                         symtab_offset: nil, symoff: nil, nsyms: 0,
                         stroff: nil, strsize: 0, symbols: [],
                         segoff: bytes.bytesize, segsize: 0,
@@ -185,7 +224,9 @@ class MachOIndr
       Symbol.new(strx: strx, type: type, section: section,
                  description: description, value: value, name: name)
     end
-    Parsed.new(cpu_type: cpu_type, file_type: file_type,
+    Parsed.new(cpu_type: cpu_type, cpu_subtype: cpu_subtype,
+               file_type: file_type, ncmds: ncmds,
+               sizeofcmds: sizeofcmds, flags: flags,
                symtab_offset: symtab_offset, symoff: symoff, nsyms: nsyms,
                stroff: stroff, strsize: strsize, symbols: symbols,
                segoff: segoff, segsize: segsize,
@@ -239,16 +280,39 @@ class MachOIndr
     symbol_less = self_test_symbol_less_object
     raise 'indr did not preserve a symbol-less object byte-for-byte' unless
       translate(symbol_less, '_rename_me' => '__rename_me') == symbol_less
+
+    alias_bytes = alias_object('_example', '__example')
+    alias_parsed = parse(alias_bytes)
+    alias_symbols = alias_parsed.symbols
+    raise 'historical indr object header or command layout mismatch' unless
+      alias_parsed.cpu_type == CPU_TYPE_MC680X0 &&
+      alias_parsed.cpu_subtype == CPU_SUBTYPE_MC68030 &&
+      alias_parsed.file_type == MH_OBJECT && alias_parsed.ncmds == 1 &&
+      alias_parsed.sizeofcmds == 24 && alias_parsed.flags.zero? &&
+      alias_parsed.symtab_offset == 28 && alias_parsed.symoff == 52 &&
+      alias_parsed.nsyms == 2 && alias_parsed.stroff == 76 &&
+      alias_parsed.strsize == 24 && alias_bytes.bytesize == 100
+    raise 'historical indr N_INDR/N_UNDF order or attributes mismatch' unless
+      alias_symbols.map(&:name) == %w[_example __example].map(&:b) &&
+      alias_symbols.map(&:strx) == [14, 4] &&
+      alias_symbols.map { |symbol| [symbol.type, symbol.section,
+                                    symbol.description] } ==
+        [[N_INDR | N_EXT, 0, 0], [N_UNDF | N_EXT, 0, 0]] &&
+      alias_symbols[0].value == alias_symbols[1].strx &&
+      alias_symbols[1].value.zero?
     if readobj_path
       raise "missing llvm-readobj executable: #{readobj_path}" unless
         File.file?(readobj_path) && File.executable?(readobj_path)
       Dir.mktmpdir('next-libc-indr-readobj-') do |directory|
         input_path = File.join(directory, 'indr-input.o')
         output_path = File.join(directory, 'indr-output.o')
+        alias_path = File.join(directory, 'indr-alias.o')
         File.binwrite(input_path, bytes)
         File.binwrite(output_path, output)
-        stdout, stderr, status = Open3.capture3(readobj_path, '--symbols', '--relocations',
-                                                input_path, output_path)
+        File.binwrite(alias_path, alias_bytes)
+        stdout, stderr, status = Open3.capture3(readobj_path, '--file-headers',
+                                                '--symbols', '--relocations',
+                                                input_path, output_path, alias_path)
         raise "llvm-readobj rejected the indr object fixture: #{stderr}#{stdout}" unless
           status.success?
         translated_output = stdout.split("File: #{output_path}\n", 2).last
@@ -260,6 +324,13 @@ class MachOIndr
           translated_output.include?('GENERIC_RELOC_VANILLA 0 __rename_me')
         raise 'llvm-readobj changed the other external relocation referent' unless
           translated_output.include?('GENERIC_RELOC_VANILLA 0 _keep_me')
+        alias_output = stdout.split("File: #{alias_path}\n", 2).last
+        raise 'llvm-readobj omitted the historical indr alias object' unless alias_output
+        raise 'llvm-readobj reported an unexpected historical indr alias layout' unless
+          alias_output.include?('CPU_SUBTYPE_MC68030 (0x1)') &&
+          alias_output.include?('Name: _example') &&
+          alias_output.include?('Name: __example') &&
+          alias_output.include?('Type: Indirect (0xA)')
       end
     end
     puts 'original indr external-symbol translation self-test passed'
@@ -946,13 +1017,8 @@ class StaticLibcBuild
     FileUtils.mkdir_p(alias_dir)
     aliases.each_with_index.map do |name, index|
       member = format('INDR%05d.o', index)
-      source = File.join(alias_dir, member.sub(/\.o\z/, '.s'))
       object = File.join(alias_dir, member)
-      internal = "_#{name}"
-      File.write(source, ".globl #{name}\n.set #{name}, #{internal}\n")
-      run_tool([@tools.fetch(:mc), '--triple=m68k-next-nextstep',
-                '-mcpu=M68030', '-filetype=obj', source, '-o', object],
-               "assemble historical indr member #{member}")
+      File.binwrite(object, MachOIndr.alias_object(name, "_#{name}"))
       object
     end
   end
@@ -968,6 +1034,30 @@ class StaticLibcBuild
     end
     expected = aliases.map { |name| [name, "_#{name}"] }
     fail 'generated archive aliases differ from sorted IND_LIST' unless alias_names == expected
+    aliases.zip(paths).each do |name, path|
+      bytes = File.binread(path)
+      parsed = MachOIndr.parse(bytes)
+      symbols = parsed.symbols
+      target = "_#{name}"
+      expected_target_strx = 4
+      expected_alias_strx = expected_target_strx + target.bytesize + 1
+      expected_strings = [0].pack('N') + target.b + "\0" + name.b + "\0"
+      expected_strings << "\0" * ((4 - (expected_strings.bytesize % 4)) % 4)
+      expected_strings[0, 4] = [expected_strings.bytesize].pack('N')
+      fail "generated historical indr object layout differs for #{name}" unless
+        parsed.cpu_subtype == MachOIndr::CPU_SUBTYPE_MC68030 &&
+        parsed.ncmds == 1 && parsed.sizeofcmds == 24 && parsed.flags.zero? &&
+        parsed.symtab_offset == 28 && parsed.symoff == 52 && parsed.nsyms == 2 &&
+        parsed.stroff == 76 && symbols.map(&:name) == [name.b, target.b] &&
+        symbols.map(&:strx) == [expected_alias_strx, expected_target_strx] &&
+        symbols.map { |symbol| [symbol.type, symbol.section,
+                                symbol.description, symbol.value] } ==
+          [[MachOIndr::N_INDR | MachOIndr::N_EXT, 0, 0,
+            expected_target_strx],
+           [MachOIndr::N_UNDF | MachOIndr::N_EXT, 0, 0, 0]] &&
+        bytes.byteslice(parsed.stroff, parsed.strsize) == expected_strings &&
+        bytes.bytesize == parsed.stroff + parsed.strsize
+    end
   end
 
   def verify_indirection_link(aliases, symbols, archive, temporary)
