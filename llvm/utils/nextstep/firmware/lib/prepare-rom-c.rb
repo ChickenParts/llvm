@@ -6,6 +6,7 @@ module NextROMC
 
   INPUTS = {
     'dev/km.c' => ['ecc6d33a35a4328429dd9bb4e3e2a541d9374e9c71df5468d5ecdbfc8bc9048e', 65, 1, 6],
+    'dev/sc.c' => ['f7f87c223b7308b33505299f89e6e13e3505c8aeb69bb27364b1478c112fc4c4', 0, 0, 0],
     'subr/prf.c' => ['b720f8ff73aeecbc5043b985a47bdb1254851d4dd2be431e3e69d80a51c7fd9e', 5, 0, 0],
     'boot/boot.c' => ['d33d5952a306a72eeaaa10d91c2c4525e377e97c45d07cfd7035def543b186e7', 0, 0, 0],
     'dev/en.c' => ['685e911a8b5ef4e4c9ae4549c0e1b96bb6ae555e4961e6312a319303979b5338', 0, 0, 0],
@@ -21,6 +22,7 @@ module NextROMC
     '_SoundOutIntrHandler' => '_SoundOutIntr',
     '_SoundOutOverRunIntrHandler' => '_SoundOutOverRunIntr'
   }.freeze
+  SCSI_MMIO_POINTER_DECLARATIONS = 7
 
   # GNU cast-lvalue increments update the underlying variable by the cast
   # pointee size, even when that variable holds a byte pointer or an integer.
@@ -91,8 +93,19 @@ module NextROMC
     source
   end
 
+  def adapt_scsi_mmio_pointer(source)
+    declaration = /(?<!volatile )struct\s+scsi_5390_regs\s*\*\s*s5rp/
+    count = source.scan(declaration).length
+    unless count == SCSI_MMIO_POINTER_DECLARATIONS
+      raise ArgumentError, 'original SCSI MMIO pointer declaration inventory changed'
+    end
+
+    source.gsub(declaration, 'volatile struct scsi_5390_regs *s5rp')
+  end
+
   def adapt(source, relative)
     source = adapt_casts(source, INPUTS.fetch(relative).drop(1))
+    source = adapt_scsi_mmio_pointer(source) if relative == 'dev/sc.c'
     if relative == 'pot/POT.h'
       declaration = /^([ \t]*)u_int([ \t]+\*dmacsr;)/
       count = source.scan(declaration).length
@@ -157,10 +170,17 @@ module NextROMC
     destination = NextStandaloneC.output_path(output, root, 'adapted ROM source')
     receipt = NextStandaloneC.output_path(provenance, root, 'ROM provenance')
     raise ArgumentError, 'output and provenance must differ' if destination == receipt
+    adaptations = if relative == 'dev/sc.c'
+                    [{description: 'Make SCSI register accesses volatile so each FIFO read consumes one byte.',
+                      declarations: SCSI_MMIO_POINTER_DECLARATIONS}]
+                  else
+                    []
+                  end
     report = {source_relative: relative, input_sha256: hash,
               output_sha256: Digest::SHA256.hexdigest(adapted),
               adapter_sha256: Digest::SHA256.file(__FILE__).hexdigest,
-              cast_lvalue_inventory: rule.drop(1)}
+              cast_lvalue_inventory: rule.drop(1),
+              source_adaptations: adaptations}
     report[:volatile_dma_csr_pointer_declarations] = 2 if relative == 'pot/POT.h'
     [destination, receipt].each { |path| FileUtils.mkdir_p(File.dirname(path)) }
     File.binwrite(destination, adapted) unless File.file?(destination) && File.binread(destination) == adapted

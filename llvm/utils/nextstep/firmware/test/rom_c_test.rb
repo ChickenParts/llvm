@@ -73,6 +73,66 @@ class ROMCAdapterTest < Minitest::Test
     assert_equal 2, result.scan('unsigned short ret').size
   end
 
+  def test_scsi_fifo_accesses_remain_distinct_at_o0_and_o1
+    mach_root = ENV.fetch('NEXT_MACH_ROOT', '/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1')
+    sysroot = ENV.fetch('NEXT_SYSROOT', '/mnt/build/llvm/nextstep-bringup/sdk-nextstep31')
+    clang = ENV.fetch('NEXT_CLANG', '/mnt/build/llvm/metachicken-llvm/bin/clang')
+    llvm_objdump = File.join(ENV.fetch('NEXT_TOOLCHAIN_ROOT', '/mnt/build/llvm/metachicken-llvm'), 'bin/llvm-objdump')
+
+    Dir.mktmpdir do |directory|
+      adapted_source = File.join(directory, 'sc.c')
+      source = File.join(ROOT, 'dev/sc.c')
+      input_hash = Digest::SHA256.file(source).hexdigest
+      report = NextROMC.prepare(rom_root: ROOT, source: source,
+                                output: adapted_source,
+                                provenance: adapted_source + '.json')
+      staged = File.read(adapted_source)
+      assert_equal input_hash, report.fetch(:input_sha256)
+      assert_equal input_hash, Digest::SHA256.file(source).hexdigest
+      assert_equal 7, staged.scan(/volatile struct scsi_5390_regs \*s5rp/).size
+      refute_match(/(?<!volatile )struct scsi_5390_regs \*s5rp/, staged)
+      assert_equal 7, report.fetch(:source_adaptations).fetch(0).fetch(:declarations)
+      original = File.binread(source)
+      assert_equal 7, original.scan('struct scsi_5390_regs *s5rp').length
+      expected = original.gsub('struct scsi_5390_regs *s5rp',
+                               'volatile struct scsi_5390_regs *s5rp')
+      assert_equal expected, staged, 'staging may only qualify the pinned MMIO pointer declarations'
+
+      %w[-O0 -O1].each do |optimization|
+        object = File.join(directory, "sc-#{optimization.delete_prefix('-')}.o")
+        compile_output, compile_status = Open3.capture2e(
+          clang, '--target=m68k-next-nextstep', "--sysroot=#{sysroot}", '-mcpu=M68040',
+          '-std=gnu89', optimization, '-g', '-ffreestanding', '-fcommon', '-fwritable-strings',
+          '-fno-builtin', '-fno-stack-protector', '-fno-pic', '-fno-unwind-tables',
+          '-fno-asynchronous-unwind-tables', '-msoft-float', '-Wno-extra-tokens',
+          '-Wno-error=return-mismatch', '-Wno-error=int-conversion',
+          '-Wno-error=incompatible-pointer-types',
+          '-Wno-error=incompatible-function-pointer-types',
+          '-DGENERIC', '-DMC68040', '-DMAJOR=2', '-DMINOR=0', '-DSEQ=57',
+          '-DMEGABIT', '-DNETBOOT', '-DSCSIBOOT', '-DODBOOT', '-DFDBOOT',
+          '-DSUN_NFS', '-DMONITOR', "-iquote#{File.dirname(source)}",
+          "-I#{ROOT}", "-I#{mach_root}", '-c', adapted_source, '-o', object
+        )
+        assert compile_status.success?, "#{optimization} sc.c compile failed: #{compile_output}"
+
+        disassembly, disassembly_status = Open3.capture2e(
+          llvm_objdump, '-d', '-S', '--triple=m68k-next-nextstep', '--mcpu=M68040', object
+        )
+        assert disassembly_status.success?, "#{optimization} sc.c disassembly failed: #{disassembly}"
+        status_offset = disassembly.index(/;\s*sdp->sd_status = s5rp->s5r_fifo;/)
+        assert status_offset, "#{optimization} object lost the status source line: #{disassembly}"
+        completion_end = disassembly.index(/^;\s*break;/, status_offset)
+        assert completion_end, "#{optimization} object lost the completion branch boundary"
+        completion = disassembly[status_offset...completion_end]
+        fifo_reads = completion.scan(
+          /\bmove\.b\s+(?:\$2114002|\((?:0x)?2,%a[0-7]\)),\s*(?:%d[0-7]\b|\([^\)\n]+\))/
+        )
+        assert_equal 2, fifo_reads.length,
+                     "#{optimization} completion must read status and message separately:\n#{completion}"
+      end
+    end
+  end
+
   def test_status_register_macros_generate_real_m68040_read_and_write_instructions
     mach_root = ENV.fetch('NEXT_MACH_ROOT', '/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1')
     toolchain = ENV.fetch('NEXT_TOOLCHAIN_ROOT', '/mnt/build/llvm/metachicken-llvm')
