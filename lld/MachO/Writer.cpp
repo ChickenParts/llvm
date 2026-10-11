@@ -1603,6 +1603,15 @@ void Writer::finalizeAddresses() {
     }
     seg->assignAddressesToStartEndSymbols();
   }
+
+  // Relocation-table attributes are meaningful only in MH_OBJECT files. A
+  // NeXT final link consumes the relocations, including those preserved by a
+  // preceding -r, so do not carry those input-only bits into the image.
+  if (target->isNeXTStatic() && !isRelocatable)
+    for (OutputSegment *seg : outputSegments)
+      for (OutputSection *osec : seg->getSections())
+        if (isa<ConcatOutputSection>(osec))
+          osec->flags &= ~(S_ATTR_EXT_RELOC | S_ATTR_LOC_RELOC);
 }
 
 void Writer::validateRelocatableInput() {
