@@ -1850,11 +1850,28 @@ void COFFDumper::printUnwindInfo() {
   case COFF::IMAGE_FILE_MACHINE_ARM64:
   case COFF::IMAGE_FILE_MACHINE_ARM64EC:
   case COFF::IMAGE_FILE_MACHINE_ARM64X:
-  case COFF::IMAGE_FILE_MACHINE_ARM:
   case COFF::IMAGE_FILE_MACHINE_ARMNT: {
     ARM::WinEH::Decoder Decoder(W, COFF::isAnyArm64(Obj->getMachine()));
     // TODO Propagate the error.
     consumeError(Decoder.dumpProcedureData(*Obj));
+    break;
+  }
+  case COFF::IMAGE_FILE_MACHINE_ARM: {
+    // Legacy Windows CE ARM images use a different .pdata format from the
+    // ARMNT WinEH format.  Do not pass those records to the ARMNT decoder:
+    // their flag bits can select an invalid packed-record kind and assert.
+    for (const SectionRef &Section : Obj->sections()) {
+      Expected<StringRef> NameOrErr =
+          Obj->getSectionName(Obj->getCOFFSection(Section));
+      if (!NameOrErr) {
+        consumeError(NameOrErr.takeError());
+        continue;
+      }
+      if (NameOrErr->starts_with(".pdata")) {
+        W.printString("unsupported legacy Windows CE ARM unwind format");
+        break;
+      }
+    }
     break;
   }
   default:
