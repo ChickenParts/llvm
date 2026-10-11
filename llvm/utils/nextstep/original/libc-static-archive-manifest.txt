@@ -5,6 +5,9 @@ tool|sgcmds-18/usr.bin/lorder/lorder.sh|44cff787a27940ffe90c299ca80131c3c5ac5822
 tool|sgcmds-18/usr.bin/tsort/tsort.c|1e363f2efd1bc1fcea756eda828b791c66f0a2b633519f38502e275474bbcfbe
 tool|cc-31.1/misc/indr.c|949f2dbab16eb0fa570b57eee63b682962752546543097dd47d99fb1e27bae16
 tool|sgcmds-18/usr.bin/vers_string/vers_string.csh|60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106
+archive-rule|gen|STD|genlib|debug_malloc.o|debug_malloc.c.obj|c5dd46e6741aaf78292bfa3c824de4a4c27e0926c7c57e97d36ca514a51e3847
+archive-rule|gen|PROF|genlib_p|debug_malloc.o|debug_malloc.c.obj|3e3abd753f988020c9833288c99ad27778c8c6aa3048b922451d77373f320f36
+archive-rule|gen|SHLIB|genlib_s|-|-|f53cc8d5e327052097ea70b8084476052f66a9c8a0b13803b70d474075eea0ca
 root|be140bc8c670ec03d754f04b32c393479997cea83e530baca2fc8be13c5439f8|ansi des gen inet net ns stdio next/gen next/compat-4.1 next/net next/stdio next/sys next/ansi compat-4.1 compat-sys5 gnu rpc yp netinfo mach threads internat|
 ansi|df298b55387746c09553a177772479646bb6204951216a2974ec1630cfa45cb2|atexit.c bsearch.c clock.c difftime.c div.c feof.c ferror.c fgetpos.c fsetpos.c getc.c isalnum.c isalpha.c iscntrl.c isdigit.c isgraph.c islower.c isprint.c ispunct.c isspace.c isupper.c isxdigit.c ldiv.c localeconv.c mblen.c mbstowcs.c mbtowc.c putc.c raise.c setlocale.c setvbuf.c strcoll.c strerror.c strftime.c strstr.c strtol.c tmpfile.c tmpnam.c tolower.c toupper.c va_end.c wcstombs.c wctomb.c|
 des|7b45a7a3755e0ee51939f3a881bf390851a43b2fd85653d2508a9954ea502efd|des_crypt.c des_soft.c|
