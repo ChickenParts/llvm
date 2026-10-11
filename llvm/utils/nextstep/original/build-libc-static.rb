@@ -464,6 +464,8 @@ class StaticLibcBuild
     @libc_root = File.realpath(options.fetch(:libc_root))
     @manifest_path = File.realpath(options.fetch(:manifest))
     @output_dir = File.expand_path(options.fetch(:output_dir))
+    @archive_path = File.expand_path(
+      options.fetch(:archive_path) { File.join(@output_dir, 'libc_static.a') })
     @optimization_level = options.fetch(:optimization_level)
     fail "unsupported optimization level #{@optimization_level.inspect}" unless
       @optimization_level.match?(/\A(?:0|1|2|3|s|z)\z/)
@@ -487,6 +489,7 @@ class StaticLibcBuild
 
   def run!
     FileUtils.mkdir_p(@output_dir)
+    FileUtils.mkdir_p(File.dirname(@archive_path))
     Dir.mktmpdir('next-libc-static-', @output_dir) do |temporary|
       objects_dir = File.join(temporary, 'objects')
       FileUtils.mkdir_p(objects_dir)
@@ -539,7 +542,7 @@ class StaticLibcBuild
       fail 'indr changed the lorder archive member list' unless translated_names == order
 
       alias_objects = build_alias_objects(aliases, temporary)
-      final_archive = File.join(@output_dir, 'libc_static.a')
+      final_archive = @archive_path
       FileUtils.rm_f(final_archive)
       final_inputs = alias_objects + order.map { |name| File.join(translated_dir, name) }
       run_tool([@tools.fetch(:ar), 'cr', final_archive, *final_inputs],
@@ -1322,6 +1325,7 @@ if $PROGRAM_NAME == __FILE__
       parser.on('--source-root DIR') { |value| options[:source_root] = value }
       parser.on('--manifest FILE') { |value| options[:manifest] = value }
       parser.on('--output-dir DIR') { |value| options[:output_dir] = value }
+      parser.on('--archive-path FILE') { |value| options[:archive_path] = value }
       parser.on('--optimization-level LEVEL') { |value| options[:optimization_level] = value }
       parser.on('--version-object FILE') { |value| options[:version_object] = value }
       parser.on('--version-receipt FILE') { |value| options[:version_receipt] = value }
