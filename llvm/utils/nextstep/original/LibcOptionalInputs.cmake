@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Track optional libc recipe inputs even while they are absent at configure time.
+function(next_libc_static_optional_libcsave libc_root result_var)
+  set(candidate "${libc_root}/../save/gnusoftfloat.o")
+  file(GLOB matches CONFIGURE_DEPENDS "${candidate}")
+  if(matches)
+    list(LENGTH matches match_count)
+    if(NOT match_count EQUAL 1)
+      message(FATAL_ERROR "Expected at most one optional libc save input: ${candidate}")
+    endif()
+    if(IS_DIRECTORY "${candidate}")
+      message(FATAL_ERROR "Optional libc save input is a directory: ${candidate}")
+    endif()
+  endif()
+  set(${result_var} "${matches}" PARENT_SCOPE)
+endfunction()
