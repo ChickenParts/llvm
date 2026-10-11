@@ -47,6 +47,16 @@ enum {
   MemOuter = 5
 };
 
+// The low bit of an ARII index-size operand selects a word or long index.
+// The MC operand's otherwise-unused high bits retain the full-format base
+// displacement width for encoding and disassembly round trips.
+enum {
+  ARIIIndexSizeMask = 0x1,
+  ARIIBaseDispSizeMask = 0x6,
+  ARIIBaseDispSizeWord = 0x2,
+  ARIIBaseDispSizeLong = 0x4
+};
+
 /// Enums for pc-relative memory operand decoding. Supports these forms:
 /// (d,PC)
 /// (d,PC,Xn)

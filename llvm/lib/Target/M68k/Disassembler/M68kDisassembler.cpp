@@ -226,6 +226,12 @@ static DecodeStatus DecodeARIDDisp16(MCInst &Inst, uint64_t Imm,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodeARIIBaseDisp8(MCInst &Inst, uint64_t Imm,
+                                        uint64_t Address, const void *Decoder) {
+  Inst.addOperand(MCOperand::createImm(static_cast<int8_t>(Imm)));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeScale(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   assert(isUInt<2>(Imm));
@@ -347,8 +353,8 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   };
 
   // First decode the fixed-width skeleton to learn the normal extension
-  // length and its EA operands. Full-format index-suppressed base
-  // displacements add four bytes immediately after each EA extension word.
+  // length and its EA operands. Full-format base displacements add their
+  // encoded word or long field immediately after each EA extension word.
   MCInst Probe;
   DecodeStatus Result = Decode(Probe, Bytes);
   if (Result == DecodeStatus::Fail ||
@@ -384,67 +390,92 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     ExpectedTupleIndices.push_back(0);
   }
 
-  SmallVector<unsigned, 4> CandidateOffsets;
+  struct FullDisp {
+    unsigned Offset;
+    unsigned Size;
+    bool IndexSuppressed;
+    bool Supported;
+  };
+  auto getFullDisp = [&](unsigned Offset, FullDisp &Disp) {
+    uint16_t Ext = support::endian::read16be(Bytes.data() + Offset);
+    unsigned DispFormat = (Ext >> 4) & 0x3;
+    if (!(Ext & 0x0100))
+      return false;
+    unsigned Size = DispFormat == 0b10 ? 2U : DispFormat == 0b11 ? 4U : 0U;
+    // Keep unsupported full-format forms recognizable so they cannot be
+    // reinterpreted as brief-format EAs on 68020 and later. This decoder
+    // supports direct indexed addressing, with the index optionally
+    // suppressed, but not base suppression or memory indirect forms.
+    bool Supported = !(Ext & 0x0080) && !(Ext & 0x000f) && Size != 0;
+    Disp = {Offset, Size, bool(Ext & 0x0040), Supported};
+    return true;
+  };
+
+  SmallVector<FullDisp, 4> Candidates;
   unsigned SearchEnd = std::min<unsigned>(Bytes.size(), StaticSize + 8);
-  for (unsigned Offset = 2; Offset + 2 <= SearchEnd; Offset += 2)
-    if (support::endian::read16be(Bytes.data() + Offset) == 0x0170)
-      CandidateOffsets.push_back(Offset);
+  for (unsigned Offset = 2; Offset + 2 <= SearchEnd; Offset += 2) {
+    FullDisp Candidate;
+    if (getFullDisp(Offset, Candidate))
+      Candidates.push_back(Candidate);
+  }
 
   bool SawFullFormat = false;
-  auto TryFullDisplacements = [&](ArrayRef<unsigned> FullOffsets) {
-    unsigned DynamicSize = StaticSize + 4 * FullOffsets.size();
-    if (FullOffsets.empty() || FullOffsets.size() > ExpectedEAOffsets.size())
+  auto TryFullDisplacements = [&](ArrayRef<FullDisp> FullEAs) {
+    if (FullEAs.empty() || FullEAs.size() > ExpectedEAOffsets.size() ||
+        !STI.hasFeature(M68k::FeatureISA20))
       return false;
 
+    unsigned DynamicSize = StaticSize;
+    unsigned InsertedBytes = 0;
     SmallVector<unsigned, 2> StaticFullOffsets;
-    for (unsigned I = 0; I != FullOffsets.size(); ++I) {
-      if (I && FullOffsets[I] < FullOffsets[I - 1] + 6)
+    for (unsigned I = 0; I != FullEAs.size(); ++I) {
+      const FullDisp &EA = FullEAs[I];
+      if (EA.Offset < InsertedBytes ||
+          (I && EA.Offset < FullEAs[I - 1].Offset + 2 + FullEAs[I - 1].Size))
         return false;
-      if (FullOffsets[I] + 6 > DynamicSize)
-        return false;
-      StaticFullOffsets.push_back(FullOffsets[I] - 4 * I);
-    }
-
-    for (unsigned StaticOffset : StaticFullOffsets)
+      unsigned StaticOffset = EA.Offset - InsertedBytes;
       if (!is_contained(ExpectedEAOffsets, StaticOffset))
         return false;
+      StaticFullOffsets.push_back(StaticOffset);
+      InsertedBytes += EA.Size;
+      DynamicSize += EA.Size;
+    }
 
-    // Before the 68020, the extension is decoded using the brief indexed form.
-    // In particular, do not make a legal 68000 instruction fail merely
-    // because following bytes happen to look like a full-format displacement.
-    if (!STI.hasFeature(M68k::FeatureISA20))
-      return false;
-    SawFullFormat = true;
-    if (Bytes.size() < DynamicSize)
-      return false;
-
-    // Only accept markers that occupy an indexed EA's extension word, and
-    // require all full-format words in those slots to have a corresponding
-    // 32-bit displacement in the expanded stream.
-    SmallVector<unsigned, 2> MatchedExpectedOffsets;
+    // A full marker only counts when it occurs in an indexed EA extension
+    // slot. This avoids treating an immediate or unrelated extension word as
+    // a variable-length EA.
     for (unsigned Expected : ExpectedEAOffsets) {
-      unsigned DynamicEAOffset = Expected;
-      for (unsigned FullOffset : StaticFullOffsets)
-        if (FullOffset < Expected)
-          DynamicEAOffset += 4;
+      unsigned ExtraBeforeEA = 0;
+      for (unsigned I = 0; I != StaticFullOffsets.size(); ++I)
+        if (StaticFullOffsets[I] < Expected)
+          ExtraBeforeEA += FullEAs[I].Size;
+      unsigned DynamicEAOffset = Expected + ExtraBeforeEA;
       if (DynamicEAOffset + 2 > Bytes.size())
         return false;
-      bool IsFull =
-          support::endian::read16be(Bytes.data() + DynamicEAOffset) == 0x0170;
+      FullDisp Header;
+      bool IsFull = getFullDisp(DynamicEAOffset, Header);
+      bool IsSelected = is_contained(StaticFullOffsets, Expected);
       if (IsFull) {
-        if (!is_contained(StaticFullOffsets, Expected))
+        SawFullFormat = true;
+        if (!IsSelected || !Header.Supported)
           return false;
-        MatchedExpectedOffsets.push_back(Expected);
-      } else if (is_contained(StaticFullOffsets, Expected)) {
+        auto It = llvm::find(StaticFullOffsets, Expected);
+        unsigned SelectedIndex = std::distance(StaticFullOffsets.begin(), It);
+        if (Header.Size != FullEAs[SelectedIndex].Size ||
+            Header.IndexSuppressed != FullEAs[SelectedIndex].IndexSuppressed)
+          return false;
+      } else if (IsSelected) {
         return false;
       }
     }
-    if (MatchedExpectedOffsets.size() != FullOffsets.size())
+    if (Bytes.size() < DynamicSize)
       return false;
+
     SmallVector<uint8_t, 16> Compact(Bytes.begin(),
                                      Bytes.begin() + DynamicSize);
-    for (auto I = FullOffsets.rbegin(), E = FullOffsets.rend(); I != E; ++I)
-      Compact.erase(Compact.begin() + *I + 2, Compact.begin() + *I + 6);
+    for (auto I = FullEAs.rbegin(), E = FullEAs.rend(); I != E; ++I)
+      Compact.erase(Compact.begin() + I->Offset + 2,
+                    Compact.begin() + I->Offset + 2 + I->Size);
 
     MCInst Decoded;
     if (Decode(Decoded, Compact) == DecodeStatus::Fail ||
@@ -457,7 +488,7 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     if (AddressOperands.size() != ExpectedEAOffsets.size())
       return false;
 
-    for (unsigned I = 0; I != FullOffsets.size(); ++I) {
+    for (unsigned I = 0; I != FullEAs.size(); ++I) {
       unsigned Expected = StaticFullOffsets[I];
       auto It = llvm::find(ExpectedEAOffsets, Expected);
       if (It == ExpectedEAOffsets.end())
@@ -472,12 +503,24 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       MCOperand &Index = Decoded.getOperand(OperandStart + 2);
       MCOperand &Scale = Decoded.getOperand(OperandStart + 3);
       MCOperand &IndexSize = Decoded.getOperand(OperandStart + 4);
-      int32_t Disp = static_cast<int32_t>(
-          support::endian::read32be(Bytes.data() + FullOffsets[I] + 2));
+      int32_t Disp;
+      if (FullEAs[I].Size == 2)
+        Disp = static_cast<int16_t>(
+            support::endian::read16be(Bytes.data() + FullEAs[I].Offset + 2));
+      else
+        Disp = static_cast<int32_t>(
+            support::endian::read32be(Bytes.data() + FullEAs[I].Offset + 2));
       DispOp = MCOperand::createImm(Disp);
-      Index = MCOperand::createReg(MCRegister());
-      Scale = MCOperand::createImm(1);
-      IndexSize = MCOperand::createImm(0);
+      if (FullEAs[I].IndexSuppressed) {
+        Index = MCOperand::createReg(MCRegister());
+        Scale = MCOperand::createImm(1);
+        IndexSize = MCOperand::createImm(0);
+      } else {
+        int64_t IndexSizeValue = IndexSize.getImm() & M68k::ARIIIndexSizeMask;
+        IndexSizeValue |= FullEAs[I].Size == 2 ? M68k::ARIIBaseDispSizeWord
+                                               : M68k::ARIIBaseDispSizeLong;
+        IndexSize = MCOperand::createImm(IndexSizeValue);
+      }
     }
 
     Instr = std::move(Decoded);
@@ -485,11 +528,11 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     return true;
   };
 
-  for (unsigned I = 0; I != CandidateOffsets.size(); ++I) {
-    if (TryFullDisplacements(ArrayRef<unsigned>(&CandidateOffsets[I], 1)))
+  for (unsigned I = 0; I != Candidates.size(); ++I) {
+    if (TryFullDisplacements(ArrayRef<FullDisp>(&Candidates[I], 1)))
       return DecodeStatus::Success;
-    for (unsigned J = I + 1; J != CandidateOffsets.size(); ++J) {
-      unsigned Both[] = {CandidateOffsets[I], CandidateOffsets[J]};
+    for (unsigned J = I + 1; J != Candidates.size(); ++J) {
+      FullDisp Both[] = {Candidates[I], Candidates[J]};
       if (TryFullDisplacements(Both))
         return DecodeStatus::Success;
     }

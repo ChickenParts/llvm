@@ -123,7 +123,8 @@ class MxEncBriefExtDynamic<string reg_opnd, string disp_opnd,
     // indexed EA. An invalid index register selects the index-suppressed form.
     (operand "$"#reg_opnd, 1, (encoder "encodeARIIFormat")),
     // Displacement
-    (operand "$"#disp_opnd, 8, (encoder "encodeARIIBaseDisp8"))
+    (operand "$"#disp_opnd, 8, (encoder "encodeARIIBaseDisp8"),
+                               (decoder "DecodeARIIBaseDisp8"))
   );
 }
 
