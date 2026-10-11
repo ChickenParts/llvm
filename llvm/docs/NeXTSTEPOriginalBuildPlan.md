@@ -1,13 +1,23 @@
 # NeXTSTEP original-source build expansion
 
-## Remaining #82 acceptance work (2026-10-07)
+## Remaining #82 acceptance work (2026-10-10)
 
-Continue the established external CMake/Ninja overlays, original libc/runtime,
-and pinned, output-only adaptations. Independent work covers standalone runtime
-linkage, complete syscall assembly contracts, libc/gen linking, larger original
-programs, and the original static-libc contract. Original archives and SDK inputs
-remain read-only. Compilation, linking and disposable-guest execution are
-separate acceptance gates.
+The original STD `libc_static.a` and Bourne shell now build and link through the
+maintained CMake/Ninja overlay. On canonical/shared compiler `d4a79de91146`,
+the focused compiler suite passes 291/291 tests and the shared regression batch
+passes 457/457. Fresh O0 and O1 overlay builds each complete 462 Ninja actions
+successfully; the archive receipt records 546 object members, 204 derived
+`N_INDR` aliases, and all 141 required ANSI declaration references. The shell
+link uses translated original CRT0 and queried compiler builtins, with no
+undefined symbols, SDK `libsys_s.a` import, or FVMLIB load command; the Mach-O
+entry PC is checked against `start`. Rebuilt O0 and O1 shells each pass all 16
+guest checks with zero failures and exit status zero. Evidence is frozen under
+`guest-runs/next82-full-libc-acceptance-20261010` in
+`/mnt/build/llvm/nextstep-bringup`; its input receipt pins both candidate binary
+hashes. PROF runtime acceptance and broad component runtime coverage remain
+open. Original archives and SDK inputs remain read-only; compatibility changes
+are guarded build-tree adapters. The separate RELEASE040 ROM #119 path remains
+blocked and is not part of this libc/shell acceptance.
 
 The ROM C checkpoint now compiles all seven previously failing RELEASE040 C
 objects. Pinned adapters preserve GNU cast-lvalue pointer increments, translate
@@ -139,9 +149,11 @@ including file roundtrip and errno handling, with link-map attribution to the
 original archive. PROF archive generation does not establish profiling-runtime
 acceptance. All twelve original utilities pass the maintained guest bundle at O1
 with explicit legacy diagnostic demotions; strict failures remain recorded.
-These executables retain the original SDK runtime. Full static libc remains
-open; the original AWK O1 fixture is now accepted. The maintained libdb smoke fixture passes at O0
-and O1 against the exact original eleven-member archive; this is bounded API and
+These executables retain the original SDK runtime. The original static libc and
+O0/O1 shell guest gates now pass; PROF runtime and broader component runtime
+coverage remain open. The original AWK O1 fixture is now accepted. The
+maintained libdb smoke fixture passes at O0 and O1 against the exact original
+eleven-member archive; this is bounded API and
 reopen/split-workload acceptance, not complete libdb validation. The clean O1
 image passes with its original signed-hash implementation, so no hash workaround
 is included. Source review separately identified signed-overflow and depth-zero
@@ -163,8 +175,11 @@ and `ranlib -s` finishes it. `IND_LIST` is derived by partially linking
 temporary archive, and `next/csu/crt0.o`. Installation renames `libc.a` to
 `libc_static.a`; `next/csu` installs the startup object separately.
 
-The maintained overlay covers 372 direct C source units across 19 separate
-component recipes: `libc/ansi` (42), `libc/des` (2), `libc/gen` (71),
+The earlier component-only ledger counted 372 direct C source units in the
+listed recipes; that subtotal did not include the later NetInfo, Mach, and
+threads work. The maintained aggregate now verifies all 22 original groups
+and their exact archive membership. The original component recipes include
+`libc/ansi` (42), `libc/des` (2), `libc/gen` (71),
 `libc/inet` (6), `libc/net` (19), `libc/ns` (2), `libc/stdio` (38),
 `libc/next/gen` (14), `libc/next/stdio` (1), `libc/next/ansi` (1),
 `libc/next/sys` (4), `libc/compat-4.1` (12), `libc/compat-sys5` (14),
@@ -240,35 +255,39 @@ rules, derives `IND_LIST` through an `ld64.lld -r` link of original `crt0.o`,
 `N_INDR` aliases. The receipt records group/input hashes, collision ownership,
 the lorder graph/order, indirection list, and tool provenance. The historical
 optional `libcsave/gnusoftfloat.o` copy is explicitly reported absent. The
-combined archive and native-static shell link still require the canonical
-integration run before acceptance.
+native-static archive is built at `$BUILD/lib/libc_static.a` and consumed by
+the native-static shell link below. The fresh canonical compiler integration
+passed the O0/O1 build, link, and shell guest gates. Each guest run passes 16
+checks with status zero; evidence is frozen under
+`guest-runs/next82-full-libc-acceptance-20261010` in
+`/mnt/build/llvm/nextstep-bringup`. The corresponding O0/O1 build logs and
+shared regression log are `root-o0-compiler122-source-rebuild.log`,
+`root-o1-compiler122-source-rebuild.log`, and `shared122-regressions.log` under
+`/mnt/build/llvm/next82-batch-review-20261010`.
 
-The remaining source inputs for the combined archive are the 12 C and two
-assembly files in `threads`, plus `mach_traps.s`. The thread recipe runs the
-archived `cthread_inline` wrapper over compiler-generated assembly; its
-component and Mach-traps targets are maintained separately and consumed by the
-aggregate above. The root historical recipe also attempts to copy
+The aggregate includes the 12 C and two assembly files in `threads`, plus
+`mach_traps.s`. The thread recipe runs the archived `cthread_inline` wrapper
+over compiler-generated assembly; the thread and Mach-traps component targets
+feed the combined archive. The staged `ur_cthread_self` adapter restores the
+historical return value after its inline trap sequence, with the original source
+unchanged. The root historical recipe also attempts to copy
 `../save/gnusoftfloat.o` before creating the temporary archive, but ignores
 failure; the optional `libcsave` input is absent from this source archive and
-must be recorded as absent rather than invented. Building separate component
-archives with the SDK import library does not establish the combined original
-`libc_static.a`.
+must be recorded as absent rather than invented. The combined archive receipt
+records that optional input as absent.
 
-An integrated O0/O1 Ninja attempt configured successfully and compiled every
-component, startup input, and generated version object. Both runs stop while
-deriving `IND_LIST` with the historical `ld64.lld -r crt0.o ANSI_TEST.o
-libc.a.tmp` command. In this selected archive set, `threads_data.o` and other
-thread objects carry `__DWARF` because the original `threads/Makefile` requires
-`STD_COPTS=-O -g`; thread and non-thread objects also contain `__DATA,__common`
-and `__DATA,__bss` zerofill sections. The current M68k relocatable-link gate
-rejects those sections. It also rejects `__TEXT,__text` attribute differences
-between original C and assembly objects; the observed set includes
-`threads_data.o`, `errstrings.o`, `errlst.o`, `ctype_.o`, `iob.o`, and
-`sigcatch.o`. The O0 and O1 shell-object gates compile all 31 C sources plus
-`vers.c`, but the combined archive, native-static shell link, and shell guest
-run remain unaccepted until this partial-link contract handles the archived
-inputs. The overlay does not rewrite or discard these sections in the final
-archive.
+The complete ordered STD archive and shell link pass fresh O0 and O1 builds on
+the canonical compiler. The archive preserves the original members and
+source-derived order, with the generated aliases required by the original
+`indr` contract. The shell link uses `-nostdlib`, translated original CRT0,
+`libc_static.a`, and the selected toolchain's compiler-builtins archive; it does
+not import SDK `libsys_s.a`. Post-link checks reject undefined symbols and
+FVMLIB commands and require `LC_UNIXTHREAD` to enter at `start`. The rebuilt O0
+and O1 shells each pass 16/16 guest checks with status zero. Earlier diagnostic
+PC/loop probes are not part of this acceptance. No broader component-runtime or
+PROF-runtime acceptance is implied. The original
+source archive and SDK remain unchanged, and bounded adapters operate only on
+build-tree outputs.
 
 The six original inet routines now have O0 and O1 guest acceptance. Both
 SDK-linked fixtures pass all 18 parsing, formatting, invalid-input and
@@ -325,9 +344,8 @@ provides those boundaries as special sections. `make_initsyms.c` is present in
 the archived file inventory but is not in the current `next/csu/Makefile`
 `OBJS` or `crt0.o` recipe. The maintained
 `next/csu` startup-object target supplies section and symbol checks. It is a
-prerequisite checkpoint only: do not call the Bourne shell native-static until
-the full ordered archive and the shell itself link against those original
-outputs with no SDK shared-library import.
+prerequisite checkpoint; the combined archive and native-static shell targets
+below add the separate archive, final-link, and guest checks.
 
 The maintained overlay now has separate `nextstep-original-libc-csu-objects`
 and `nextstep-original-libc-csu` Ninja targets. The first pins the original
@@ -354,8 +372,9 @@ linker regressions cover repeated partial linking, section remapping, COMMON
 and private-extern resolution, undefined references and unsupported inputs.
 [#111](https://github.com/ChickenParts/llvm/issues/111) is closed. This accepts
 bounded regular-section M68k NeXT partial linking; historical scattered inputs
-and other architectures remain unsupported. Full static libc and shell
-acceptance remain under #82.
+and other architectures remain unsupported. The complete `libc_static.a` and
+O0 Bourne shell guest are covered by the separate #82 gates below; O1 guest and
+broader runtime acceptance remain open.
 
 The wider candidate Mach-O suite passed 400 tests with three unsupported cases
 and two baseline failures. Refreshing the shared opt/as/dis/readobj targets

@@ -214,8 +214,8 @@ small `_main` and `_exit` stubs into an ordinary static executable. This proves
 that the startup object can pass through a later final link without requiring
 those symbols during `-r`. The bounded linker implementation accepts regular
 `__TEXT` and `__DATA` object sections and explicitly rejects unsupported
-partial-link inputs. This checkpoint does not claim the complete static libc,
-shell link, or shell acceptance.
+partial-link inputs. This CSU-only checkpoint is separate from the combined
+archive and shell acceptance gates below.
 
 ### Combined original `libc_static.a`
 
@@ -282,13 +282,17 @@ compiler-builtins archive explicitly after `libc_static.a` while using
 `-nostdlib`; it does not import SDK `libsys_s.a`.
 
 The derived list is the result of the archived ANSI_TEST/CRT0/archive partial
-link. It currently has 204 names, while checked-in `libc/IND_LIST` has 219; the
-archive receipt records their sorted difference for investigation.
+link. It has 204 names, while checked-in `libc/IND_LIST` has 219; the archive
+receipt records the sorted difference. The checked-in list's additional names
+are `PORT_ENABLED`, `bcopy`, `bootstrap_port`, `condition_spin_limit`,
+`cthread_stack_base`, `cthread_stack_mask`, `initial_stack_boundary`,
+`malloc_lock`, `mutex_spin_limit`, `name_server_port`, `sigcatch`,
+`sys_errlist`, `sys_nerr`, `vm_page_size`, and `xxx_environment_port`.
 The checked-in file is diagnostic only and does not override the source-derived
-list or add unrelated names to the reconstructed archive. Archive and link
-checks do not replace shell guest-runtime acceptance.
+list or add unrelated names to the reconstructed archive. The source-derived
+204-name list is identical in the fresh O0 and O1 builds.
 
-### Original Bourne shell static link candidate
+### Original Bourne shell static link and guest acceptance
 
 `nextstep-original-shell` links the staged `sgcmds-18/bin/sh` objects against
 the rebuilt `libc_static.a` and the compiler-rt archive queried from the
@@ -312,9 +316,27 @@ ninja -C "$BUILD" nextstep-original-shell
 
 The post-link format check and entry-point check verify the built Mach-O
 metadata. Run `ninja -C "$BUILD" nextstep-test-original-shell-entry` to rerun
-the entry-point check on an existing binary. These checks and a successful
-static link do not establish shell behavior; run the shell language fixture in
-the NeXTSTEP guest for runtime acceptance.
+the entry-point check on an existing binary. On canonical/shared compiler
+`d4a79de91146`, focused compiler regressions pass 291/291 and the shared
+regression batch passes 457/457. Fresh O0 and O1 archive/shell builds each
+complete 462 Ninja actions; the full archive receipt records 546 object members,
+204 aliases, and the 141 required ANSI references. The link check finds no
+undefined symbols or FVMLIB command and verifies that `LC_UNIXTHREAD` enters at
+CRT0's `start` symbol.
+
+The rebuilt O0 and O1 shell binaries each pass all 16 guest checks with zero
+failures and exit status zero. Neither binary received a post-link adjustment.
+Evidence is under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next82-full-libc-acceptance-20261010/`,
+including the frozen compiler-input receipt and O0/O1 result captures. Earlier
+diagnostic PC/loop probes are not part of the production acceptance result.
+These checks preserve the archived source, Makefiles, and SDK; guarded
+compatibility adapters act only on build outputs.
+
+The reconstructed archive is the historical STD output. PROF runtime coverage
+remains open: the separate syscall PROF archive builds, but it is not a combined
+profiling libc or a guest-tested `mcrt0`/`gcrt0` path. Broad runtime coverage of
+the remaining libc components also remains open.
 
 ### Original objc-34 archive link fixture
 
