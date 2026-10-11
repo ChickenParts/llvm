@@ -1,0 +1,161 @@
+# REQUIRES: arm
+
+# RUN: yaml2obj --docnum=1 %s -o %t.obj
+# RUN: lld-link /machine:arm /subsystem:windowsce,3.00 /entry:main \
+# RUN:   /nodefaultlib /fixed /out:%t.exe %t.obj
+# RUN: llvm-objdump -s --section=.text %t.exe | FileCheck %s --check-prefix=VALID
+
+# RUN: yaml2obj --docnum=2 %s -o %t-align.obj
+# RUN: not lld-link /machine:arm /subsystem:windowsce,3.00 /entry:main \
+# RUN:   /nodefaultlib /fixed /out:%t-align.exe %t-align.obj 2>&1 | \
+# RUN:   FileCheck %s --check-prefix=ALIGN
+
+# RUN: yaml2obj --docnum=3 %s -o %t-range.obj
+# RUN: not lld-link /machine:arm /subsystem:windowsce,3.00 /entry:main \
+# RUN:   /nodefaultlib /fixed /out:%t-range.exe %t-range.obj 2>&1 | \
+# RUN:   FileCheck %s --check-prefix=RANGE
+
+# RUN: yaml2obj --docnum=4 %s -o %t-blx-range.obj
+# RUN: not lld-link /machine:arm /subsystem:windowsce,3.00 /entry:main \
+# RUN:   /nodefaultlib /fixed /out:%t-blx-range.exe %t-blx-range.obj 2>&1 | \
+# RUN:   FileCheck %s --check-prefix=BLX-RANGE
+
+# The instruction fields carry the implicit COFF addends. Relocation applies
+# S + A - P - 8, and must replace rather than OR the old immediate bits.
+# VALID: Contents of section .text:
+# VALID-NEXT: 401000 030000eb 000000ea 000000fb fefffffb 0000a0e1
+
+# ALIGN: relocation not aligned
+# RANGE: relocation out of range
+# BLX-RANGE: relocation out of range
+
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_ARM
+  Characteristics: [ IMAGE_FILE_EXECUTABLE_IMAGE, IMAGE_FILE_32BIT_MACHINE ]
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    Alignment: 4
+    SectionData: 010000ebffffffea000000fbfffffffb0000a0e1
+    Relocations:
+      - VirtualAddress: 0
+        SymbolName: target
+        Type: IMAGE_REL_ARM_BRANCH24
+      - VirtualAddress: 4
+        SymbolName: target
+        Type: IMAGE_REL_ARM_BRANCH24
+      - VirtualAddress: 8
+        SymbolName: target
+        Type: IMAGE_REL_ARM_BLX24
+      - VirtualAddress: 12
+        SymbolName: target
+        Type: IMAGE_REL_ARM_BLX24
+symbols:
+  - Name: main
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+  - Name: target
+    Value: 16
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...
+
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_ARM
+  Characteristics: [ IMAGE_FILE_EXECUTABLE_IMAGE, IMAGE_FILE_32BIT_MACHINE ]
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    Alignment: 4
+    SectionData: 000000fa0000a0e1
+    Relocations:
+      - VirtualAddress: 0
+        SymbolName: target
+        Type: IMAGE_REL_ARM_BLX24
+symbols:
+  - Name: main
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+  - Name: target
+    Value: 1
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...
+
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_ARM
+  Characteristics: [ IMAGE_FILE_EXECUTABLE_IMAGE, IMAGE_FILE_32BIT_MACHINE ]
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    Alignment: 4
+    SectionData: 000000ea
+    Relocations:
+      - VirtualAddress: 0
+        SymbolName: far_target
+        Type: IMAGE_REL_ARM_BRANCH24
+  - Name: .bss
+    Characteristics: [ IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE ]
+    Alignment: 4
+    VirtualSize: 0x02000010
+    SectionData: ''
+symbols:
+  - Name: main
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+  - Name: far_target
+    Value: 0x02000008
+    SectionNumber: 2
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...
+
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_ARM
+  Characteristics: [ IMAGE_FILE_EXECUTABLE_IMAGE, IMAGE_FILE_32BIT_MACHINE ]
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    Alignment: 4
+    SectionData: 000000fa
+    Relocations:
+      - VirtualAddress: 0
+        SymbolName: far_target
+        Type: IMAGE_REL_ARM_BLX24
+  - Name: .bss
+    Characteristics: [ IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE ]
+    Alignment: 4
+    VirtualSize: 0x02000010
+    SectionData: ''
+symbols:
+  - Name: main
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+  - Name: far_target
+    Value: 0x02000008
+    SectionNumber: 2
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...

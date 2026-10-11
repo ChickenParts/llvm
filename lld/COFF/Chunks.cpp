@@ -238,19 +238,38 @@ void applyBranch24T(uint8_t *off, int32_t v) {
 }
 
 static void applyBranch24(uint8_t *off, int64_t v) {
-  if ((v & 3) != 0)
+  uint32_t insn = read32le(off);
+  int64_t addend = SignExtend64(insn & 0x00ffffff, 24) * 4;
+  v += addend;
+  if (v % 4 != 0) {
     error("relocation not aligned");
-  if (!isInt<26>(v))
+    return;
+  }
+  if (!isInt<26>(v)) {
     error("relocation out of range");
-  or32(off, (v & 0x03fffffc) >> 2);
+    return;
+  }
+  uint32_t imm24 = (static_cast<uint64_t>(v) >> 2) & 0x00ffffff;
+  write32le(off, (insn & 0xff000000) | imm24);
 }
 
 static void applyBLX24(uint8_t *off, int64_t v) {
-  if ((v & 1) != 0)
+  uint32_t insn = read32le(off);
+  uint32_t imm26 = ((insn & 0x00ffffff) << 2) |
+                   ((insn & 0x01000000) >> 23);
+  int64_t addend = SignExtend64(imm26, 26);
+  v += addend;
+  if (v % 2 != 0) {
     error("relocation not aligned");
-  if (!isInt<26>(v))
+    return;
+  }
+  if (!isInt<26>(v)) {
     error("relocation out of range");
-  or32(off, ((v & 0x03fffffc) >> 2) | ((v & 2) << 23));
+    return;
+  }
+  uint32_t imm = ((static_cast<uint64_t>(v) >> 2) & 0x00ffffff) |
+                 ((static_cast<uint32_t>(v) & 2) << 23);
+  write32le(off, (insn & 0xfe000000) | imm);
 }
 
 void SectionChunk::applyRelARM(uint8_t *off, uint16_t type, OutputSection *os,
