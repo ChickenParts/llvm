@@ -15,6 +15,9 @@
 #include "ABIInfo.h"
 #include "ABIInfoImpl.h"
 #include "CodeGenFunction.h"
+#include "clang/AST/Decl.h"
+#include "clang/AST/Expr.h"
+#include "clang/AST/GlobalDecl.h"
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/CodeGen/CGFunctionInfo.h"
 #include "llvm/ADT/StringExtras.h"
@@ -286,6 +289,21 @@ void TargetCodeGenInfo::initPointerAuthFnAttributes(
 }
 
 namespace {
+
+static std::string getIA16RawEntryOperandName(CodeGenModule &CGM,
+                                              const Expr *Expression) {
+  const Expr *E = Expression ? Expression->IgnoreParenImpCasts() : nullptr;
+  if (const auto *DRE = dyn_cast_or_null<DeclRefExpr>(E)) {
+    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+      return CGM.getMangledName(GlobalDecl(VD)).str();
+  }
+
+  Expr::EvalResult Result;
+  if (E && E->EvaluateAsInt(Result, CGM.getContext()))
+    return llvm::utostr(Result.Val.getInt().getZExtValue());
+  return {};
+}
+
 class DefaultTargetCodeGenInfo : public TargetCodeGenInfo {
 public:
   DefaultTargetCodeGenInfo(CodeGen::CodeGenTypes &CGT)
@@ -296,9 +314,33 @@ public:
     if (CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16)
       return;
     const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
-    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>())
+    if (!FD)
       return;
     auto *Fn = cast<llvm::Function>(GV);
+
+    if (const auto *Raw = FD->getAttr<IA16RawEntryAttr>()) {
+      Fn->addFnAttr("ia16-raw-entry");
+      Fn->addFnAttr("ia16-raw-entry-stack-end",
+                    getIA16RawEntryOperandName(CGM, Raw->getStackEnd()));
+      Fn->addFnAttr("ia16-raw-entry-stack-segment",
+                    getIA16RawEntryOperandName(CGM, Raw->getStackSegment()));
+      Fn->addFnAttr("ia16-raw-entry-data-segment",
+                    getIA16RawEntryOperandName(CGM, Raw->getDataSegment()));
+      Fn->addFnAttr("ia16-raw-entry-direction",
+                    getIA16RawEntryOperandName(CGM, Raw->getDirectionPolicy()));
+      Fn->addFnAttr("ia16-raw-entry-interrupt",
+                    getIA16RawEntryOperandName(CGM, Raw->getInterruptPolicy()));
+      Fn->addFnAttr("ia16-raw-entry-snapshot",
+                    getIA16RawEntryOperandName(CGM, Raw->getSnapshotPolicy()));
+      if (const Expr *Scratch = Raw->getSnapshotScratch())
+        Fn->addFnAttr("ia16-raw-entry-snapshot-scratch",
+                      getIA16RawEntryOperandName(CGM, Scratch));
+      Fn->addFnAttr("disable-tail-calls", "true");
+      return;
+    }
+
+    if (!FD->hasAttr<AnyX86InterruptAttr>())
+      return;
     Fn->setCallingConv(llvm::CallingConv::X86_INTR);
     if (FD->hasAttr<IA16LoadDSAttr>())
       Fn->addFnAttr("ia16-loadds");

@@ -717,6 +717,8 @@ CXCallingConv clang_getFunctionTypeCallingConv(CXType X) {
       TCALLINGCONV(PreserveAll);
       TCALLINGCONV(M68kRTD);
       TCALLINGCONV(PreserveNone);
+      case CC_IA16Foreign:
+        return CXCallingConv_Unexposed;
       TCALLINGCONV(RISCVVectorCall);
       TCALLINGCONV(RISCVVLSCall_32);
       TCALLINGCONV(RISCVVLSCall_64);

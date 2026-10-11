@@ -36,6 +36,8 @@ public:
                                 CallExpr *TheCall);
 
   void handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL);
+  void handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL);
+  bool checkIA16RawEntryTarget(const FunctionDecl *FD);
   void handleForceAlignArgPointerAttr(Decl *D, const ParsedAttr &AL);
 
   bool checkTargetClonesAttr(const SmallVectorImpl<StringRef> &Params,

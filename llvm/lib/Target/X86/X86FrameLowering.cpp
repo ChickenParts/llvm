@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "X86FrameLowering.h"
+#include "MCTargetDesc/X86BaseInfo.h"
 #include "MCTargetDesc/X86MCTargetDesc.h"
 #include "X86.h"
 #include "X86InstrBuilder.h"
@@ -140,6 +141,11 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   // introduce a frame pointer after assignCalleeSavedSpillSlots has already
   // decided whether to reserve the BP save slot.
   if (IsIA16) {
+    // A raw entry establishes its compiler-owned parameter frame only after
+    // the incoming register snapshot has been saved. Keep BP fixed so the
+    // ordinary by-value aggregate lowering can address that frame.
+    if (MF.getFunction().hasFnAttribute("ia16-raw-entry"))
+      return true;
     if (MF.getFunction().getCallingConv() == CallingConv::X86_INTR)
       return true;
     for (int FI = MFI.getObjectIndexBegin(), E = MFI.getObjectIndexEnd();
@@ -1740,6 +1746,224 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // to determine the end of the prologue.
   DebugLoc DL;
   Register ArgBaseReg;
+
+  // A raw entry has no C return address. The initial COM loader contract must
+  // provide 22 writable bytes below the incoming SP for this temporary save;
+  // linker/startup code reserves that headroom before transferring control.
+  // Save the machine state through the incoming SS before installing the
+  // linker-supplied stack and data segments. The saved image is also the
+  // source for the by-value snapshot parameter; no ordinary C prologue may
+  // precede this sequence.
+  if (IsIA16 && Fn.hasFnAttribute("ia16-raw-entry")) {
+    MachineBasicBlock::iterator RawEntryBegin = MBBI;
+    auto GetRawAttr = [&](StringRef Name) -> StringRef {
+      return Fn.getFnAttribute(Name).getValueAsString();
+    };
+
+    auto EmitMovImm = [&](Register Dst, StringRef Value,
+                          unsigned SymbolFlag = X86II::MO_NO_FLAG) {
+      MachineInstrBuilder MIB =
+          BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ri), Dst);
+      uint64_t Immediate = 0;
+      if (!Value.getAsInteger(10, Immediate))
+        MIB.addImm(Immediate);
+      else
+        MIB.addExternalSymbol(MF.createExternalSymbolName(Value), SymbolFlag);
+    };
+
+    auto IsSegmentRegister = [](Register Reg) {
+      return Reg == X86::DS || Reg == X86::ES || Reg == X86::SS;
+    };
+    auto MoveToSegment = [&](Register Segment, Register Source) {
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), Segment)
+          .addReg(Source);
+    };
+    auto EmitSegment = [&](Register Dst, StringRef Value) {
+      uint64_t Immediate = 0;
+      if (!Value.getAsInteger(10, Immediate)) {
+        if (Immediate == 1) {
+          if (IsSegmentRegister(Dst)) {
+            // Read CS through the valid MOV16rs encoding, then copy the
+            // value into the requested segment register.  This avoids a
+            // transient push on the loader-owned incoming stack.
+            BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rs), X86::AX)
+                .addReg(X86::CS);
+            MoveToSegment(Dst, X86::AX);
+          } else {
+            // MOV r16, CS is encoded by MOV16rs (8c /r) on 8086.
+            BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rs), Dst)
+                .addReg(X86::CS);
+          }
+        } else {
+          assert(Immediate == 2 && "invalid raw-entry segment policy");
+          if (IsSegmentRegister(Dst)) {
+            EmitMovImm(X86::AX, "0");
+            MoveToSegment(Dst, X86::AX);
+          } else {
+            EmitMovImm(Dst, "0");
+          }
+        }
+      } else {
+        if (IsSegmentRegister(Dst)) {
+          EmitMovImm(X86::AX, Value, X86II::MO_IA16_SEGMENT);
+          MoveToSegment(Dst, X86::AX);
+        } else {
+          EmitMovImm(Dst, Value, X86II::MO_IA16_SEGMENT);
+        }
+      }
+    };
+
+    auto LoadIncomingWord = [&](Register Dst, int Offset) {
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rm), Dst)
+          .addReg(X86::BP)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(Offset)
+          .addReg(X86::SS);
+    };
+    auto StoreScratchWord = [&](Register Src, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16mr))
+          .addReg(X86::DI)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(Offset)
+          .addReg(X86::ES)
+          .addReg(Src);
+    };
+    auto LoadScratchWord = [&](Register Dst, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rm), Dst)
+          .addReg(X86::SI)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(Offset)
+          .addReg(X86::ES);
+    };
+    auto StoreStackWord = [&](Register Src, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16mr))
+          .addReg(X86::DI)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(Offset)
+          .addReg(X86::SS)
+          .addReg(Src);
+    };
+
+    // The first push establishes a temporary BP. The remaining saved values
+    // therefore live below it, while BP+2 still denotes the original SP.
+    for (Register Reg : {X86::BP, X86::SI, X86::AX, X86::BX, X86::CX,
+                         X86::DX, X86::DI})
+      MBB.addLiveIn(Reg);
+    for (Register Reg : {X86::CS, X86::DS, X86::ES, X86::SS})
+      MBB.addLiveIn(Reg);
+    MBB.addLiveIn(X86::EFLAGS);
+
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::BP);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rr), X86::BP)
+        .addReg(X86::SP);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::SI);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::AX);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::BX);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::CX);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::DX);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::DI);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHDS16));
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHES16));
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHSS16));
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHF16));
+
+    // The temporary save offsets relative to BP are:
+    // BP=0, SI=-2, AX=-4, BX=-6, CX=-8, DX=-10, DI=-12, DS=-14,
+    // ES=-16, SS=-18, FLAGS=-20, and the original SP is BP+2.
+    const StringRef Scratch =
+        GetRawAttr("ia16-raw-entry-snapshot-scratch");
+    const StringRef DataSegment =
+        GetRawAttr("ia16-raw-entry-data-segment");
+    EmitMovImm(X86::DI, Scratch, X86II::MO_IA16_OFFSET);
+    // The linker places snapshot_scratch in the declared data segment.  Use
+    // that segment operand rather than deriving one from the scratch symbol:
+    // a COM image is relocated as a whole at run time, so a SEG16 relocation
+    // on a data symbol would otherwise resolve to paragraph zero instead of
+    // the loader's current CS.
+    EmitSegment(X86::ES, DataSegment);
+
+    auto SaveIncoming = [&](int IncomingOffset, unsigned SnapshotOffset) {
+      LoadIncomingWord(X86::AX, IncomingOffset);
+      StoreScratchWord(X86::AX, SnapshotOffset);
+    };
+    SaveIncoming(-4, 0);   // AX
+    SaveIncoming(-6, 2);   // BX
+    SaveIncoming(-8, 4);   // CX
+    SaveIncoming(-10, 6);  // DX
+    SaveIncoming(-2, 8);   // SI
+    SaveIncoming(-12, 10); // DI
+    SaveIncoming(0, 12);   // BP
+    SaveIncoming(-14, 14); // DS
+    SaveIncoming(-16, 16); // ES
+    SaveIncoming(-18, 18); // SS
+    // BP+2 is the original SP value. Do not dereference it through SS.
+    BuildMI(MBB, MBBI, DL, TII.get(X86::LEA16r), X86::AX)
+        .addReg(X86::BP)
+        .addImm(1)
+        .addReg(X86::NoRegister)
+        .addImm(2)
+        .addReg(X86::NoRegister);
+    StoreScratchWord(X86::AX, 20); // original SP
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rs), X86::AX)
+        .addReg(X86::CS);
+    StoreScratchWord(X86::AX, 22); // CS
+    EmitMovImm(X86::AX, Fn.getName(), X86II::MO_IA16_OFFSET);
+    StoreScratchWord(X86::AX, 24); // entry IP
+    SaveIncoming(-20, 26);          // FLAGS
+
+    // The complete incoming image is now captured. Keep interrupts disabled
+    // while the image is materialized and all segment/stack state is changed.
+    BuildMI(MBB, MBBI, DL, TII.get(X86::CLI));
+
+    // Resolve all linker operands while the incoming stack is still valid.
+    // The destination scratch image remains in ES until the by-value copy is
+    // complete.
+    EmitMovImm(X86::AX, GetRawAttr("ia16-raw-entry-stack-end"),
+               X86II::MO_IA16_OFFSET);
+    EmitSegment(X86::DX, GetRawAttr("ia16-raw-entry-stack-segment"));
+    EmitSegment(X86::CX, GetRawAttr("ia16-raw-entry-data-segment"));
+
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::SS).addReg(X86::DX);
+    // Keep MOV SS and MOV SP adjacent: on the 8086 the pair is the protected
+    // stack transition, and no instruction may observe the transient stack.
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rr), X86::SP).addReg(X86::AX);
+
+    // Materialize the fourteen-word by-value argument below the requested
+    // stack end. After the ordinary prologue pushes BP, the first word is at
+    // BP+4, which is the normal IA-16 by-value argument location.
+    BuildMI(MBB, MBBI, DL, TII.get(X86::SUB16ri), X86::SP)
+        .addReg(X86::SP)
+        .addImm(28);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rr), X86::DI)
+        .addReg(X86::SP);
+    EmitMovImm(X86::SI, Scratch, X86II::MO_IA16_OFFSET);
+    EmitSegment(X86::ES, DataSegment);
+    for (unsigned Offset = 0; Offset != 28; Offset += 2) {
+      LoadScratchWord(X86::AX, Offset);
+      StoreStackWord(X86::AX, Offset);
+    }
+
+    // Reserve a synthetic return slot so that the normal frame prologue can
+    // establish BP without treating the raw entry as a callable function.
+    EmitMovImm(X86::AX, "0");
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::AX);
+
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::DS).addReg(X86::CX);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::ES).addReg(X86::CX);
+    if (GetRawAttr("ia16-raw-entry-direction") == "1")
+      BuildMI(MBB, MBBI, DL, TII.get(X86::CLD));
+    if (GetRawAttr("ia16-raw-entry-interrupt") == "1")
+      BuildMI(MBB, MBBI, DL, TII.get(X86::STI));
+
+    // Keep the whole entry transition in the prologue for frame and unwind
+    // consumers. The normal compiler-owned frame starts at MBBI.
+    for (auto RawI = RawEntryBegin; RawI != MBBI; ++RawI)
+      RawI->setFlag(MachineInstr::FrameSetup);
+  }
 
   // Emit extra prolog for argument stack slot reference.
   if (auto *MI = X86FI->getStackPtrSaveMI()) {

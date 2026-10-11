@@ -120,6 +120,11 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
     return llvm::CallingConv::M68k_RTD;
   case CC_PreserveNone:
     return llvm::CallingConv::PreserveNone;
+  case CC_IA16Foreign:
+    // The foreign identity is enforced by Sema and is not an LLVM ABI.  A
+    // valid source program cannot form a call with this type, so lower the
+    // function body and its hidden setup using the ordinary LLVM C ABI.
+    return llvm::CallingConv::C;
     // clang-format off
   case CC_RISCVVectorCall: return llvm::CallingConv::RISCV_VectorCall;
     // clang-format on

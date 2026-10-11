@@ -1202,6 +1202,12 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_PreserveNone:
       OS << " __attribute__((preserve_none))";
       break;
+    case CC_IA16Foreign:
+      // This is an internal type identity attached by an IA-16 entry
+      // contract.  It has no user-facing spelling, but printing the identity
+      // keeps AST dumps and diagnostics unambiguous.
+      OS << " __attribute__((ia16_foreign))";
+      break;
     case CC_RISCVVectorCall:
       OS << "__attribute__((riscv_vector_cc))";
       break;

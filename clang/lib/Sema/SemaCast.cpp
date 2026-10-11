@@ -2177,6 +2177,14 @@ static void DiagnoseCallingConvCast(Sema &Self, const ExprResult &SrcExpr,
   if (SrcCC == DstCC)
     return;
 
+  // An explicit cast must not erase the foreign-only identity of a raw
+  // entry.  Otherwise the resulting ordinary function pointer could be
+  // called without reaching the check in BuildResolvedCallExpr.
+  if (SrcCC == CC_IA16Foreign || DstCC == CC_IA16Foreign) {
+    Self.Diag(OpRange.getBegin(), diag::err_ia16_raw_entry_called);
+    return;
+  }
+
   // We have a calling convention cast. Check if the source is a pointer to a
   // known, specific function that has already been defined.
   Expr *Src = SrcExpr.get()->IgnoreParenImpCasts();

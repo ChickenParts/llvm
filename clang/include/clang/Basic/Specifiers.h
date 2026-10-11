@@ -313,6 +313,12 @@ namespace clang {
     CC_RISCVVLSCall_16384, // __attribute__((riscv_vls_cc(16384)))
     CC_RISCVVLSCall_32768, // __attribute__((riscv_vls_cc(32768)))
     CC_RISCVVLSCall_65536, // __attribute__((riscv_vls_cc(65536)))
+
+    // Internal IA-16 identity for function types that are entered by a
+    // foreign machine caller and must not be called through ordinary C code.
+    // This has no source spelling.  Keep it at the end so adding it does not
+    // renumber the serialized values of existing calling conventions.
+    CC_IA16Foreign,
   };
 
   /// Checks whether the given calling convention supports variadic
@@ -330,6 +336,7 @@ namespace clang {
     case CC_Swift:
     case CC_SwiftAsync:
     case CC_M68kRTD:
+    case CC_IA16Foreign:
       return false;
     default:
       return true;

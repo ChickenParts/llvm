@@ -4049,6 +4049,23 @@ def AnyX86Interrupt : InheritableAttr,
   let Documentation = [AnyX86InterruptDocs];
 }
 
+// A raw IA-16 entry point has no incoming C return address.  Keep this
+// separate from the hardware-interrupt calling convention: the entry setup
+// owns the stack and segment transition, and the C body receives a snapshot
+// of the state that was present on entry.
+def IA16RawEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_raw_entry">];
+  let Args = [ExprArgument<"StackEnd">, ExprArgument<"StackSegment">,
+              ExprArgument<"DataSegment">, ExprArgument<"DirectionPolicy">,
+              ExprArgument<"InterruptPolicy">, ExprArgument<"SnapshotPolicy">,
+              ExprArgument<"SnapshotScratch", 1>];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
+def : MutualExclusions<[IA16RawEntry, AnyX86Interrupt]>;
+
 def AnyX86NoCallerSavedRegisters : InheritableAttr,
                                    TargetSpecificAttr<TargetAnyX86> {
   let Spellings = [GCC<"no_caller_saved_registers">];
