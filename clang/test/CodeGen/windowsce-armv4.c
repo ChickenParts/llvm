@@ -12,4 +12,3 @@ extern int external(int);
 int ce_global;
 int call_external(int x) { return external(x); }
 int read_global(void) { return ce_global; }
-
