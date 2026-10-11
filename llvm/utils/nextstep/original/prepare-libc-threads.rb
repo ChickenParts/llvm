@@ -228,6 +228,14 @@ def archive_member_object_path(manifest, member, object_dir, profile_object_dir 
   File.join(profile_object_dir, member)
 end
 
+def resolve_archive_object_directories(object_dir, profile_object_dir = nil)
+  if profile_object_dir
+    [nil, File.realpath(profile_object_dir)]
+  else
+    [File.realpath(object_dir), nil]
+  end
+end
+
 def input_source_map(recipe)
   all = recipe.fetch('cfiles') + recipe.fetch('sfiles')
   all.to_h do |name|
@@ -654,10 +662,8 @@ def build_archive(options)
   manifest = JSON.parse(File.binread(options.fetch(:manifest)))
   archive = File.expand_path(options.fetch(:archive))
   receipt_path = File.expand_path(options.fetch(:receipt))
-  object_dir = File.realpath(options.fetch(:object_dir))
-  profile_object_dir = if options[:profile_object_dir]
-                         File.realpath(options.fetch(:profile_object_dir))
-                       end
+  object_dir, profile_object_dir = resolve_archive_object_directories(
+    options.fetch(:object_dir), options[:profile_object_dir])
   ar = File.realpath(options.fetch(:ar))
   # Keep llvm-ranlib's symlink path as argv[0]; resolving it to llvm-ar
   # makes the multicall binary parse the archive path as an ar operation.
