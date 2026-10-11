@@ -54,6 +54,7 @@ public:
                             bool IsFortran = false) const override;
 
   const char *getDefaultLinker() const override { return "ld64.lld"; }
+  bool SupportsProfiling() const override { return true; }
 
   // The historical SDK predates Apple's Blocks runtime.
   bool IsBlocksDefault() const override { return false; }

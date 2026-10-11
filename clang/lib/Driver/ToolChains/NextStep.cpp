@@ -41,18 +41,22 @@ static SmallString<128> getNextStepSysRoot(const ToolChain &TC,
 
 static SmallString<128> getNextStepSysrootLibraryDir(StringRef SysRoot,
                                                      bool NeedStartup,
-                                                     bool NeedSystemLibrary) {
+                                                     bool NeedSystemLibrary,
+                                                     bool IsProfiling) {
   SmallString<128> UserLibDir(SysRoot);
   llvm::sys::path::append(UserLibDir, "usr", "lib");
   SmallString<128> RootLibDir(SysRoot);
   llvm::sys::path::append(RootLibDir, "lib");
 
+  const char *StartupName = IsProfiling ? "gcrt0.o" : "crt0.o";
+  const char *SystemLibraryName = IsProfiling ? "libsys_p.a" : "libsys_s.a";
+
   // Keep the startup object and default system archive in the same directory.
   auto HasRequiredFiles = [&](StringRef LibDir) {
     SmallString<128> Startup(LibDir);
-    llvm::sys::path::append(Startup, "crt0.o");
+    llvm::sys::path::append(Startup, StartupName);
     SmallString<128> SystemLibrary(LibDir);
-    llvm::sys::path::append(SystemLibrary, "libsys_s.a");
+    llvm::sys::path::append(SystemLibrary, SystemLibraryName);
     return (!NeedStartup || llvm::sys::fs::exists(Startup)) &&
            (!NeedSystemLibrary || llvm::sys::fs::exists(SystemLibrary));
   };
@@ -235,7 +239,8 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
   SmallString<128> SysrootLibDir;
   if (!SysRoot.empty())
     SysrootLibDir = getNextStepSysrootLibraryDir(SysRoot, LinkStartFiles,
-                                                 LinkSystemLibrary);
+                                                 LinkSystemLibrary,
+                                                 Args.hasArg(options::OPT_pg));
 
   ArgStringList CmdArgs;
   CmdArgs.push_back("-static");
@@ -256,7 +261,9 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (LinkStartFiles) {
     SmallString<128> Startup(SysrootLibDir);
-    llvm::sys::path::append(Startup, "crt0.o");
+    llvm::sys::path::append(Startup,
+                            Args.hasArg(options::OPT_pg) ? "gcrt0.o"
+                                                        : "crt0.o");
     CmdArgs.push_back(Args.MakeArgString(Startup));
     // NeXT's startup object exports `start`; that entry point establishes the
     // process environment before calling main. A user-supplied -e or linker
@@ -274,7 +281,7 @@ void Linker::ConstructJob(Compilation &C, const JobAction &JA,
     AddRunTimeLibs(TC, D, CmdArgs, Args);
 
   if (LinkSystemLibrary)
-    CmdArgs.push_back("-lsys_s");
+    CmdArgs.push_back(Args.hasArg(options::OPT_pg) ? "-lsys_p" : "-lsys_s");
 
   const char *Exec = Args.MakeArgString(TC.GetLinkerPath());
   C.addCommand(std::make_unique<Command>(JA, *this,

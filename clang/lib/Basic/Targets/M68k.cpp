@@ -76,6 +76,9 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
     PtrDiffType = SignedLong;
     IntPtrType = SignedLong;
     WCharType = UnsignedShort;
+    // NeXT's gmon.ex rewrites the compiler-generated _mcount symbol to the
+    // bare symbol mcount in profiled objects.
+    MCountName = "\01mcount";
   }
 
   // Sets IntAlign/LongAlign/PointerAlign and the data layout together.  The
