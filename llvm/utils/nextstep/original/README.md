@@ -222,7 +222,14 @@ shell link, or shell acceptance.
 `LibcArchiveTargets.cmake` reconstructs the historical STD archive as
 `$BUILD/lib/libc_static.a` and exports it to CMake consumers as
 `next_original_libc_static`. Its manifest checks the ordered C and assembly
-recipes and archived composition tools for all 22 groups. The builder validates
+recipes and archived composition tools for all 22 groups. It pins the original
+`libc/gen/Makefile` `genlib`, `genlib_p`, and `genlib_s` archive recipes,
+including the two `debug_malloc.o` removals for STD/PROF and its retention for
+SHLIB. The combined STD archive verifies the full gen component archive, then
+omits only `debug_malloc.c.obj` before computing the original `lorder | tsort`
+order. It records the omitted member's hash and the recipe fingerprint; the
+component archive still contains the compiled object for other profile use.
+The builder validates
 component member lists, extracts them in historical order, ports the original
 `lorder | tsort` ordering, derives `IND_LIST` through the original CRT0 and
 `ANSI_TEST.c` partial link, and emits the Mach-O indirect-symbol members before
@@ -237,10 +244,10 @@ translation self-test covers a local and external symbol with the same
 spelling, STAB entries, undefined symbols, and relocation references. Valid
 object members without an `LC_SYMTAB` are kept byte-for-byte and listed in the
 build receipt because they contain no symbol names to translate. It also
-generates `libc_vers.o`. CMake tracks whether the optional `save/gnusoftfloat.o` input
-appears; it is absent in this source archive and recorded as absent. When
-present, the combined archive depends on it so the receipt is refreshed if
-that historical input is later added or changed.
+generates `libc_vers.o`. CMake tracks whether the optional
+`save/gnusoftfloat.o` input appears; it is absent in this source archive and
+recorded as absent. When present, the combined archive depends on it so the
+receipt is refreshed if that historical input is later added or changed.
 
 Run the recipe checks and archive build with:
 
