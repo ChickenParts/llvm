@@ -71,12 +71,32 @@ tests. Example component targets are `nextstep-original-libc-prof-ansi`,
 `nextstep-original-libc-prof-next-gen` and
 `nextstep-original-libc-prof-threads`.
 
-## Remaining #82 work
+## Ordered libc PROF pool
 
-The original ordered libc `profile_obj` pool still needs aggregation with
-explicit basename overwrite receipts, its uninstrumented `gmon` exception
-and version object. Do not manufacture a standalone `libc_p.a`: the archived
-top-level libc recipe only links STD into its standalone library.
+`nextstep-original-libc-prof-pool` reconstructs the original `PROF_OBJS`
+directory and `profile_obj` symlink from 26 checked component archives in
+the archived 22-group `SUBDIR` order. It includes the separately built,
+uninstrumented `gmon.o` at its original `next/gen` position and the generated
+`libc_vers.o`. The extraction records three basename replacements: the
+`compat-sys5` copies of `strchr.o` and `strrchr.o` replace `next/ansi`, and
+the `rpc` copy of `getrpcport.o` replaces `net`.
+
+An independent O1 Ninja run of `nextstep-test-original-libc-prof-pool` and
+`nextstep-original-libc-prof-pool` exited zero. The pool receipt contains
+546 final objects; an independent SHA-256 check of every staged object
+matched it, including the validated uninstrumented `gmon.o`. Evidence is
+`pool-independent-o1.log` and `cmake-o1/libc-34.1-prof/profile-pool-receipt.json`
+under the same independent validation directory above. The maintained
+target does not manufacture a standalone `libc_p.a`: the archived top-level
+libc recipe only links STD into its standalone library.
+
+Review added regression guards against source/output overlap, symlinked
+output or receipt paths, and accepting STD receipts as PROF. All component
+archives are checked before pool mutation. The hardened independent O1
+run also exited zero; see `pool-hardened-independent-o1.log` in the same
+validation directory.
+
+## Remaining #82 work
 
 The six additional libsys projects require 91 source units plus six version
 objects. Existing ordinary libm/Objective-C/libdb targets cover 58 source
