@@ -1607,7 +1607,12 @@ void Writer::finalizeAddresses() {
 
 void Writer::validateRelocatableInput() {
   std::map<NamePair, uint32_t> sectionAttributes;
+  std::map<NamePair, uint8_t> sectionTypes;
   for (InputFile *file : inputFiles) {
+    // Archive containers and their not-yet-extracted members are not link
+    // inputs. Validate the concrete files that archive resolution selected.
+    if (isa<ArchiveFile>(file) || file->lazy)
+      continue;
     auto *objFile = dyn_cast<ObjFile>(file);
     if (!objFile) {
       error("M68k NeXTSTEP -r accepts only Mach-O object files; " +
@@ -1628,31 +1633,53 @@ void Writer::validateRelocatableInput() {
 
     for (const Section *section : objFile->sections) {
       if (section->segname != segment_names::text &&
-          section->segname != segment_names::data)
+          section->segname != segment_names::data &&
+          section->segname != segment_names::dwarf)
         error(toString(objFile) +
               ": M68k NeXTSTEP -r does not support section " +
               section->segname + "," + section->name);
-      if (sectionType(section->flags) != S_REGULAR)
+
+      uint8_t type = sectionType(section->flags);
+      if (type != S_REGULAR &&
+          !(section->segname == segment_names::data && type == S_ZEROFILL))
         error(toString(objFile) +
               ": M68k NeXTSTEP -r does not support section " +
               section->segname + "," + section->name + " of type " +
-              Twine(sectionType(section->flags)));
+              Twine(static_cast<unsigned>(type)));
+
       uint32_t attributes = section->flags & SECTION_ATTRIBUTES;
       attributes &= ~(S_ATTR_EXT_RELOC | S_ATTR_LOC_RELOC);
       constexpr uint32_t supportedAttributes = S_ATTR_PURE_INSTRUCTIONS |
                                                S_ATTR_NO_DEAD_STRIP |
-                                               S_ATTR_SOME_INSTRUCTIONS;
+                                               S_ATTR_SOME_INSTRUCTIONS |
+                                               S_ATTR_DEBUG;
       if (attributes & ~supportedAttributes)
         error(toString(objFile) +
               ": M68k NeXTSTEP -r does not support section " +
               section->segname + "," + section->name + " attributes 0x" +
               Twine::utohexstr(attributes & ~supportedAttributes));
+
+      if ((attributes & S_ATTR_DEBUG) &&
+          section->segname != segment_names::dwarf)
+        error(toString(objFile) +
+              ": M68k NeXTSTEP -r only supports S_ATTR_DEBUG in __DWARF");
+
       NamePair name{section->segname, section->name};
+      auto [typeIt, insertedType] = sectionTypes.try_emplace(name, type);
+      if (!insertedType && typeIt->second != type)
+        error(toString(objFile) + ": M68k NeXTSTEP -r cannot combine section " +
+              section->segname + "," + section->name +
+              " with inconsistent section types");
+
       auto [it, inserted] = sectionAttributes.try_emplace(name, attributes);
-      if (!inserted && it->second != attributes)
+      constexpr uint32_t safelyMergeableAttributes =
+          S_ATTR_SOME_INSTRUCTIONS | S_ATTR_NO_DEAD_STRIP;
+      if (!inserted &&
+          ((it->second ^ attributes) & ~safelyMergeableAttributes))
         error(toString(objFile) + ": M68k NeXTSTEP -r cannot combine section " +
               section->segname + "," + section->name +
               " with inconsistent attributes");
+      it->second |= attributes;
     }
   }
 }
