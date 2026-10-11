@@ -107,9 +107,8 @@ static DecodeStatus DecodeFPDRRegisterClass(MCInst &Inst, uint64_t RegNo,
 static DecodeStatus DecodeFPCSCRegisterClass(MCInst &Inst, uint64_t RegNo,
                                              uint64_t Address,
                                              const void *Decoder) {
-  // FPCR and FPSR occupy selector values 0b100 and 0b010. Other values are
-  // reserved in this class.
-  if (RegNo != 0b010 && RegNo != 0b100)
+  // FPIAR, FPSR, and FPCR occupy selector values 0b001, 0b010, and 0b100.
+  if (RegNo != 0b001 && RegNo != 0b010 && RegNo != 0b100)
     return DecodeStatus::Fail;
   return DecodeRegisterClass(Inst, (RegNo >> 1) + 24, Address, Decoder);
 }
@@ -117,9 +116,10 @@ static DecodeStatus DecodeFPCSCRegisterClass(MCInst &Inst, uint64_t RegNo,
 static DecodeStatus DecodeFPICRegisterClass(MCInst &Inst, uint64_t RegNo,
                                             uint64_t Address,
                                             const void *Decoder) {
-  if (RegNo != 0b001)
+  // The address-register encoding uses the same three FPU system registers.
+  if (RegNo != 0b001 && RegNo != 0b010 && RegNo != 0b100)
     return DecodeStatus::Fail;
-  return DecodeRegisterClass(Inst, 24, Address, Decoder);
+  return DecodeRegisterClass(Inst, (RegNo >> 1) + 24, Address, Decoder);
 }
 
 static DecodeStatus DecodeCCRCRegisterClass(MCInst &Inst,
