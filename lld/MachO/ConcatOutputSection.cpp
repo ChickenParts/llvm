@@ -392,6 +392,16 @@ void ConcatOutputSection::finalizeFlags(InputSection *input) {
   default /*type-unspec'ed*/:
     // FIXME: Add additional logic here when supporting emitting obj files.
     break;
+  case S_REGULAR:
+    // When a relocatable link combines compatible regular sections, retain
+    // attributes present on any input. In particular, a data-only object can
+    // contribute an empty PURE_INSTRUCTIONS section while another object
+    // contributes PURE_INSTRUCTIONS|SOME_INSTRUCTIONS text.
+    if (config->outputType == MH_OBJECT)
+      flags |= input->getFlags() &
+               (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_NO_DEAD_STRIP |
+                S_ATTR_SOME_INSTRUCTIONS | S_ATTR_DEBUG);
+    break;
   case S_4BYTE_LITERALS:
   case S_8BYTE_LITERALS:
   case S_16BYTE_LITERALS:

@@ -455,9 +455,12 @@ void ObjFile::parseSections(ArrayRef<SectionHeader> sectionHeaders) {
         // object files that contain them. We filter them out early to avoid
         // parsing their relocations unnecessarily.
         debugSections.push_back(isec);
-      } else {
-        section.subsections.push_back({0, isec});
+        // A relocatable link must preserve the original debug payload and its
+        // relocations so a later final link can consume the object unchanged.
+        if (config->outputType != MH_OBJECT)
+          continue;
       }
+      section.subsections.push_back({0, isec});
     }
   }
 }
