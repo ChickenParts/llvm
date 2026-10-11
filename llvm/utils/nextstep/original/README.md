@@ -270,6 +270,28 @@ The imported target and archive are prerequisites for the native-static shell
 link. Archive construction and link checks do not replace shell guest-runtime
 acceptance.
 
+### Original Bourne shell static link candidate
+
+`nextstep-original-shell` links the staged `sgcmds-18/bin/sh` objects against
+the rebuilt `libc_static.a` and the compiler-rt archive queried from the
+selected Clang toolchain. With `-nostdlib`, the link order is the original
+startup object translated after `IND_LIST` generation, shell objects,
+`libc_static.a`, then compiler-rt; it does not add the SDK `libsys_s.a` import
+archive. The raw combined startup object remains an input to the libc archive
+recipe, which derives `IND_LIST`; the shell then uses the separate `indr -n`
+output so its startup symbol references match the aliases applied to libc
+objects.
+
+Build the candidate with:
+
+```sh
+ninja -C "$BUILD" nextstep-original-shell
+```
+
+The post-link format check and a successful static link do not establish shell
+behavior. Run the shell language fixture in the NeXTSTEP guest for runtime
+acceptance.
+
 ### Original objc-34 archive link fixture
 
 Build the 17-unit archive and its archive-backed link candidate at O0 with
