@@ -175,6 +175,7 @@ add_library(next_original_libc_ansi_test OBJECT EXCLUDE_FROM_ALL
   "${NEXT_LIBC_STATIC_ADAPTER_DIR}/ANSI_TEST.c")
 target_compile_options(next_original_libc_ansi_test PRIVATE
   -mcpu=M68040 -std=gnu89 -fcommon -fwritable-strings -fno-builtin
+  -femit-all-decls
   -fno-stack-protector -fno-pic -fno-unwind-tables
   -fno-asynchronous-unwind-tables -msoft-float -O0)
 if(NEXT_RUNTIME_RESOURCE_DIR_FLAG)
