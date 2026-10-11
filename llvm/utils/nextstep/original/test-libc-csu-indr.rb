@@ -92,4 +92,31 @@ class LibcCsuIndrTest < Minitest::Test
       end
     end
   end
+
+  def test_shared_ind_list_can_be_verified_against_its_crt0_derivation_object
+    Dir.mktmpdir('libc-csu-indr-derived-list-test-') do |directory|
+      archive = File.join(directory, 'libc_static.a')
+      archive_bytes = 'archive fixture'.b
+      derivation_bytes = MachOIndr.self_test_object
+      profiled_startup_bytes = derivation_bytes + 'profile startup'.b
+      File.binwrite(archive, archive_bytes)
+      receipt = {
+        'crt0_object_sha256' => Digest::SHA256.hexdigest(derivation_bytes),
+        'archive' => archive,
+        'archive_sha256' => Digest::SHA256.hexdigest(archive_bytes)
+      }
+
+      assert_equal File.realpath(archive),
+                   LibcCsuIndr.validate_static_receipt!(
+                     receipt, raw_object_bytes: profiled_startup_bytes,
+                     ind_list_source_bytes: derivation_bytes
+                   )
+      assert_raises(LibcCsuIndr::Failure) do
+        LibcCsuIndr.validate_static_receipt!(
+          receipt, raw_object_bytes: profiled_startup_bytes,
+          ind_list_source_bytes: profiled_startup_bytes
+        )
+      end
+    end
+  end
 end
