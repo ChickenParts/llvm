@@ -617,9 +617,16 @@ bool M68kOperand::isARII() const {
   if (!isMemOp() || !M68k::AR32RegClass.contains(MemOp.OuterReg))
     return false;
 
-  if (MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex)
-    return MemOp.InnerReg.isValid() &&
-           (MemOp.DispSize == 0 || MemOp.DispSize == 8);
+  if (MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex) {
+    if (!MemOp.InnerReg.isValid() ||
+        (MemOp.DispSize != 0 && MemOp.DispSize != 8))
+      return false;
+
+    // This operand has only the brief indexed format. Do not let an
+    // out-of-range constant silently wrap through its signed-byte field.
+    int64_t Value;
+    return !MemOp.OuterDisp->evaluateAsAbsolute(Value) || isInt<8>(Value);
+  }
 
   // Reuse the indexed-EA opcode family for a 68020 full-format EA with the
   // index suppressed. Keep default-width displacements compact when signed

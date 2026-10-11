@@ -10,6 +10,9 @@
 ; ENC: jmp (-128,%pc,%d1.W)
 ; ENC-SAME: encoding: [0x4e,0xfb,0x10,0x80]
 jmp (-128,%pc,%d1.w)
+; ENC: jmp (-1,%pc,%d1.W)
+; ENC-SAME: encoding: [0x4e,0xfb,0x10,0xff]
+jmp (-1,%pc,%d1.w)
 ; ENC: jmp (0,%pc,%d1.W)
 ; ENC-SAME: encoding: [0x4e,0xfb,0x10,0x00]
 jmp (0,%pc,%d1.w)
@@ -18,5 +21,6 @@ jmp (0,%pc,%d1.w)
 jmp (127,%pc,%d1.w)
 
 ; DIS: jmp (-128,%pc,%d1.W)
+; DIS: jmp (-1,%pc,%d1.W)
 ; DIS: jmp (0,%pc,%d1.W)
 ; DIS: jmp (127,%pc,%d1.W)
