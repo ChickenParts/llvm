@@ -50,6 +50,7 @@
 #include "ToolChains/SYCL.h"
 #include "ToolChains/Serenity.h"
 #include "ToolChains/Solaris.h"
+#include "ToolChains/Sonnet.h"
 #include "ToolChains/TCE.h"
 #include "ToolChains/UEFI.h"
 #include "ToolChains/VEToolchain.h"
@@ -6272,6 +6273,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       break;
     case llvm::Triple::Solaris:
       TC = std::make_unique<toolchains::Solaris>(*this, Target, Args);
+      break;
+    case llvm::Triple::Sonnet:
+      TC = std::make_unique<toolchains::Sonnet>(*this, Target, Args);
       break;
     case llvm::Triple::CUDA:
       TC = std::make_unique<toolchains::NVPTXToolChain>(*this, Target, Args);

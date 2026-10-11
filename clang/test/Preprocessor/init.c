@@ -1651,6 +1651,11 @@
 // RUN: %clang_cc1 -triple=x86_64-unknown-managarm-mlibc -E -dM < /dev/null | FileCheck -match-full-lines -check-prefix MANAGARM %s
 // MANAGARM: #define __managarm__ 1
 
+// RUN: %clang_cc1 -triple=x86_64-unknown-sonnet -E -dM < /dev/null | FileCheck -match-full-lines -check-prefix SONNET %s
+// SONNET-DAG: #define __mlibc__ 1
+// SONNET-DAG: #define __sonnet__ 1
+// SONNET-DAG: #define __unix__ 1
+
 // RUN: %clang_cc1 -E -dM -ffreestanding -triple=xcore-none-none < /dev/null | FileCheck -match-full-lines -check-prefix XCORE %s
 // XCORE:#define __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__
 // XCORE:#define __LITTLE_ENDIAN__ 1

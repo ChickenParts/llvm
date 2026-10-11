@@ -313,6 +313,7 @@ public:
     Lv2, // PS3
     MacOSX,
     Managarm,
+    Sonnet,
     NetBSD,
     NextStep,
     OpenBSD,
@@ -965,6 +966,7 @@ public:
   bool isOSManagarm() const { return getOS() == Triple::Managarm; }
 
   bool isOSFirmware() const { return getOS() == Triple::Firmware; }
+  bool isOSSonnet() const { return getOS() == Triple::Sonnet; }
 
   bool isShaderStageEnvironment() const {
     EnvironmentType Env = getEnvironment();
