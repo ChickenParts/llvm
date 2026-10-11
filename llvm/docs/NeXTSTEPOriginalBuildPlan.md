@@ -50,8 +50,9 @@ known nonloaded LINKEDIT metadata is reported separately. That checkpoint retain
 allocates 150,176 bytes; O1 allocates 128,688 bytes. Both exceeded that historical
 64 KB guard. RELEASE040's active MEGABIT
 configuration was subsequently established as a 128 KB capacity under #116;
-the actual O1 package and interactive monitor startup now pass. Full POST
-and boot remain blocked by the SCC DMA access fault in #119. See
+the actual O1 package and interactive monitor startup now pass. The guarded volatile DMA CSR adapter resolves the SCC fault from #119.
+Fresh O1 guest validation reaches the RTC POST failure 0x91 (#125); explicit
+disk boot reaches a SCSI message 2 reset loop (#126). Full POST and boot remain open. See
 [the current capacity and startup acceptance](NeXTSTEPROMCapacityAcceptance.md).
 The checked-in [RELEASE040 ROM size audit](NeXTSTEPROMSizeAudit.md) records the
 historical `-O` recipe, exact O1 section accounting, largest original object
@@ -545,3 +546,21 @@ boot/diagnostics links at the original addresses. No boot/GUI acceptance is
 inferred from object or archive generation. Root reviews and pushes each tested
 checkpoint and integrates by rebase. Detailed source-derived failures belong to
 #82/#98; new compiler defects get deduplicated issues.
+
+## DMA CSR guest checkpoint (2026-10-11)
+
+The original v66 ROM and mk108.1 DMA header confirm 32-bit CSR accesses. The
+output-only POT.h adapter makes the two CSR pointees volatile; adjacent O1
+32-bit loads and masks replace the unsafe narrowed byte accesses. Original
+source files and the emulator remain unchanged. The source ROM completes the
+SCC/SCSI/Enet/ECC portion, accepts interactive monitor help, then fails the RTC
+tick test with 0x91. Explicit `b sd(0,0,0)` reaches the separate SCSI message 2
+reset loop. These are tracked in #125 and #126; full boot is not accepted.
+
+Root validation used compiler d66dc5b8e499 and overlay 3ae299b044a7: 97 helper
+tests with 520 assertions, independent bitwise CRC and all S-record payload
+roundtrips. PROM SHA256 is
+`87aff46d25d9b1654bf7a8f9d1e83222f980f0143e3154392626edca386c4a76`;
+allocation is 128,464 of 131,072 bytes. Receipts and fresh screenshots are in
+`/mnt/build/llvm/next82-batch-20261011/rom-acceptance.json` and
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next119-volatile-csr-20261011`.
