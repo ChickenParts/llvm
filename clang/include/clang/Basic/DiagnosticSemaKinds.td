@@ -446,6 +446,10 @@ def err_ia16_interrupt_context : Error<
 def err_ia16_interrupt_signature : Error<
   "IA16 interrupt handler requires a void return and one SS-qualified pointer "
   "to a complete six-byte interrupt frame, without variadic arguments">;
+def err_ia16_context_transfer_model : Error<
+  "IA16 context transfer currently requires the tiny or small memory model">;
+def err_ia16_context_transfer_cpu : Error<
+  "IA16 context transfer currently requires an 8086 target">;
 def err_anyx86_interrupt_called : Error<
   "interrupt service routine cannot be called directly">;
 def warn_anyx86_excessive_regsave : Warning<

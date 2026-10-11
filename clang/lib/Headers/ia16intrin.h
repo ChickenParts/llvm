@@ -49,6 +49,98 @@ typedef ia16_saved_registers_t __attribute__((address_space(2))) *
     ia16_saved_registers_ptr_t;
 typedef __ia16_regs ia16_regs_t;
 
+/* A complete IA-16 context for a non-returning context transfer. The field
+ * order is the architectural transfer order and is also the stable source
+ * layout used by the compiler builtin. The SS-qualified pointer spelling is
+ * provided for code which needs to keep a context in the near stack segment;
+ * ia16_context_transfer() accepts the value so that the frontend can first
+ * copy it into a private SS record before changing SS:SP. */
+typedef struct ia16_context {
+  unsigned short ax, bx, cx, dx, si, di, bp;
+  unsigned short ds, es, ss, sp, cs, ip, flags;
+} ia16_context_t;
+typedef ia16_context_t __attribute__((address_space(2))) *
+    ia16_context_ss_ptr_t;
+
+_Static_assert(sizeof(ia16_context_t) == 28,
+               "IA16 context must contain fourteen 16-bit words");
+_Static_assert(__builtin_offsetof(ia16_context_t, ax) == 0, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, bx) == 2, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, cx) == 4, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, dx) == 6, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, si) == 8, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, di) == 10, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, bp) == 12, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, ds) == 14, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, es) == 16, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, ss) == 18, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, sp) == 20, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, cs) == 22, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, ip) == 24, "bad IA16 context layout");
+_Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
+               "bad IA16 context layout");
+
+/* FLAGS bits accepted by ia16_context_transfer(). On the initial 8086
+ * profile, bits 1 and 12..15 read as one and bits 3 and 5 are reserved. The
+ * compiler normalizes a requested value to that profile before constructing
+ * the IRET frame. IA16_FLAGS_DEFAULT is the normalized value for a request
+ * with no writable flags set; it is not a promise about every bit read back
+ * by later processors. */
+#define IA16_FLAGS_CF 0x0001u
+#define IA16_FLAGS_BIT1 0x0002u
+#define IA16_FLAGS_PF 0x0004u
+#define IA16_FLAGS_AF 0x0010u
+#define IA16_FLAGS_ZF 0x0040u
+#define IA16_FLAGS_SF 0x0080u
+#define IA16_FLAGS_TF 0x0100u
+#define IA16_FLAGS_IF 0x0200u
+#define IA16_FLAGS_DF 0x0400u
+#define IA16_FLAGS_OF 0x0800u
+#define IA16_FLAGS_8086_WRITABLE_MASK 0x0fd5u
+#define IA16_FLAGS_8086_FIXED_ONES 0xf002u
+#define IA16_FLAGS_8086_RESERVED 0x0028u
+#define IA16_FLAGS_DEFAULT IA16_FLAGS_8086_FIXED_ONES
+
+/* The all-fields constant test keeps a compound literal on the direct
+ * constant path at -O0. If any field may have side effects, __builtin_constant_p
+ * is false and the source expression is assigned exactly once to the private
+ * value before the generic builtin is called. The variadic form is required
+ * for compound literals whose initializer contains commas. */
+#define ia16_context_transfer(...)                                             \
+  do {                                                                         \
+    if (__builtin_constant_p((__VA_ARGS__).ax) &&                              \
+        __builtin_constant_p((__VA_ARGS__).bx) &&                             \
+        __builtin_constant_p((__VA_ARGS__).cx) &&                             \
+        __builtin_constant_p((__VA_ARGS__).dx) &&                             \
+        __builtin_constant_p((__VA_ARGS__).si) &&                             \
+        __builtin_constant_p((__VA_ARGS__).di) &&                             \
+        __builtin_constant_p((__VA_ARGS__).bp) &&                             \
+        __builtin_constant_p((__VA_ARGS__).ds) &&                             \
+        __builtin_constant_p((__VA_ARGS__).es) &&                             \
+        __builtin_constant_p((__VA_ARGS__).ss) &&                             \
+        __builtin_constant_p((__VA_ARGS__).sp) &&                             \
+        __builtin_constant_p((__VA_ARGS__).cs) &&                             \
+        __builtin_constant_p((__VA_ARGS__).ip) &&                             \
+        __builtin_constant_p((__VA_ARGS__).flags)) {                          \
+      __builtin_ia16_context_transfer(                                        \
+          (__VA_ARGS__).ax, (__VA_ARGS__).bx, (__VA_ARGS__).cx,               \
+          (__VA_ARGS__).dx, (__VA_ARGS__).si, (__VA_ARGS__).di,               \
+          (__VA_ARGS__).bp, (__VA_ARGS__).ds, (__VA_ARGS__).es,               \
+          (__VA_ARGS__).ss, (__VA_ARGS__).sp, (__VA_ARGS__).cs,               \
+          (__VA_ARGS__).ip, (__VA_ARGS__).flags);                              \
+    } else {                                                                   \
+      ia16_context_t __ia16_context_value__ = (__VA_ARGS__);                   \
+      __builtin_ia16_context_transfer(                                        \
+          __ia16_context_value__.ax, __ia16_context_value__.bx,               \
+          __ia16_context_value__.cx, __ia16_context_value__.dx,               \
+          __ia16_context_value__.si, __ia16_context_value__.di,               \
+          __ia16_context_value__.bp, __ia16_context_value__.ds,               \
+          __ia16_context_value__.es, __ia16_context_value__.ss,               \
+          __ia16_context_value__.sp, __ia16_context_value__.cs,               \
+          __ia16_context_value__.ip, __ia16_context_value__.flags);            \
+    }                                                                          \
+  } while (0)
+
 /* Only valid directly inside an interrupt handler. The compiler restores
  * edited registers on IRET; IP, CS and FLAGS are in the separate frame.
  */

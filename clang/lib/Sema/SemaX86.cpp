@@ -536,9 +536,23 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
-       BuiltinID == X86::BI__builtin_ia16_interrupt_registers) &&
+       BuiltinID == X86::BI__builtin_ia16_interrupt_registers ||
+       BuiltinID == X86::BI__builtin_ia16_context_transfer) &&
       TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+  if (BuiltinID == X86::BI__builtin_ia16_context_transfer) {
+    // The first context-transfer implementation deliberately has one
+    // architectural profile. Do not silently apply 8086 FLAGS normalization
+    // or near-data assumptions to a later CPU or a far-data memory model.
+    if (TI.getTargetOpts().IA16MemoryModel != "tiny" &&
+        TI.getTargetOpts().IA16MemoryModel != "small")
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_ia16_context_transfer_model);
+    if (TI.getTargetOpts().CPU != "8086")
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_ia16_context_transfer_cpu);
+  }
 
   if (BuiltinID == X86::BI__builtin_ia16_interrupt_registers) {
     const auto *FD = SemaRef.getCurFunctionDecl();
