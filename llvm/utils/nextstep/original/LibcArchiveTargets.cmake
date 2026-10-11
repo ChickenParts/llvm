@@ -205,6 +205,7 @@ set(NEXT_LIBC_STATIC_ARCHIVE_ARGUMENTS
   --libc-root "${NEXT_LIBC_STATIC_SOURCE_DIR}"
   --manifest "${NEXT_LIBC_STATIC_MANIFEST}"
   --output-dir "${NEXT_LIBC_STATIC_OUTPUT_DIR}"
+  --archive-path "${NEXT_LIBC_STATIC_ARCHIVE}"
   --optimization-level "${NEXT_OPTIMIZATION_LEVEL}"
   --version-object "$<TARGET_OBJECTS:next_original_libc_vers>"
   --version-receipt "${NEXT_LIBC_STATIC_VERSION_RECEIPT}"
