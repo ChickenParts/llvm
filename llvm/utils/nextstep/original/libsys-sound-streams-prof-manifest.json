@@ -1,0 +1,342 @@
+{
+  "format": "NeXT libsys sound/streams PROF pool manifest v1",
+  "archive_root": "/home/blanham/projects/NeXT/references/original-source",
+  "projects": {
+    "sound": {
+      "source_subdir": "NeXTDSP/sound-33",
+      "members": [
+        "sounderror.c",
+        "utilsound.c",
+        "filesound.c",
+        "editsound.c",
+        "sounddriver.c",
+        "accesssound.c",
+        "convertsound.c",
+        "performsound.c"
+      ],
+      "profile_flags": [
+        "-O",
+        "-pg",
+        "-Wall"
+      ],
+      "version_command": "vers_string -l sound",
+      "version_member": "sound_vers.o",
+      "version_source": "sound_vers.c",
+      "version_project": "sound-33",
+      "source_compatibility_flags": {
+        "editsound.c": [
+          "-Wno-incompatible-pointer-types"
+        ]
+      },
+      "source_adapters": [
+        {
+          "source": "snddriver_client.c",
+          "staged_path": "snddriver_client.c",
+          "replacements": [
+            {
+              "match": "((char *)data_ptr) += data_size*nread;",
+              "replacement": "data_ptr = (char *)data_ptr + data_size*nread;",
+              "expected_count": 1
+            },
+            {
+              "match": "(pointer_t *) s_dmaout.data = data;",
+              "replacement": "s_dmaout.data = data;",
+              "expected_count": 1
+            }
+          ]
+        }
+      ],
+      "sdk_inputs": [
+        {
+          "path": "usr/include/mach/mach_types.h",
+          "sha256": "91cad6e41e165191644b21b803d3fcae57f7097e7a3268e17e62655604532a60"
+        },
+        {
+          "path": "usr/include/mach/time_stamp.h",
+          "sha256": "52df361c4ef7dda02685b09bd6c1a685485687bc617426f40d0ec6c39cf10a53"
+        }
+      ],
+      "compatibility_adapters": [
+        {
+          "source_sdk_path": "usr/include/mach/mach_types.h",
+          "staged_path": "compat-include/kern/mach_types.h",
+          "contents": "#include <mach/mach_types.h>\n"
+        },
+        {
+          "source_sdk_path": "usr/include/mach/time_stamp.h",
+          "staged_path": "compat-include/sys/time_stamp.h",
+          "contents": "#include <mach/time_stamp.h>\n"
+        }
+      ],
+      "not_members": [
+        "snddriver_client.c",
+        "upsamplecodec.c",
+        "squelch.c",
+        "compress.c",
+        "resample.c",
+        "downby2.c",
+        "convertlod.c"
+      ],
+      "included_c_sources": [
+        "snddriver_client.c",
+        "upsamplecodec.c",
+        "squelch.c",
+        "compress.c",
+        "resample.c",
+        "downby2.c"
+      ],
+      "inputs": [
+        {
+          "path": "sounderror.c",
+          "sha256": "123fe2f4802356ad43a9aaad47a8146db12f0f4abeec83f7ee6f5a89e2160e64"
+        },
+        {
+          "path": "utilsound.c",
+          "sha256": "db56da8a1a1c891d692c6932e279ba19f145d611a0c9270a0570b1f227bfbb3c"
+        },
+        {
+          "path": "filesound.c",
+          "sha256": "2335afb23cd97ba82f2c01111c42c0130090e306afdb1b41abf62717947fe974"
+        },
+        {
+          "path": "editsound.c",
+          "sha256": "dcb2facb0b9fb3a83c2428451b34ad4eba842611648c753c958ebff978b66205"
+        },
+        {
+          "path": "sounddriver.c",
+          "sha256": "33ac2ecca50dbed8ce5b3cda79e552fcc2f5e0854a1c4cfad296e5eaa26e5aab"
+        },
+        {
+          "path": "accesssound.c",
+          "sha256": "2fc3d98b7d2fb3aefc5d1f90aeadeac61534d9d348b4676ab018baabb91ea580"
+        },
+        {
+          "path": "convertsound.c",
+          "sha256": "56ffe1a950adf2b7a3b1bb7677b715a311e3b43fab064a64eae2bc67a95ec7cf"
+        },
+        {
+          "path": "performsound.c",
+          "sha256": "be6dc14487352ceb32327f069a36695da2cfa7a358f2705d7c98001cc8e7bf2f"
+        },
+        {
+          "path": "snddriver_client.c",
+          "sha256": "9ad847f97725570185ef6dfacf63762fd4720ec82c76555714adc3a962172f00"
+        },
+        {
+          "path": "upsamplecodec.c",
+          "sha256": "47becd457c44375fb2f38638ed673a91184bb87279a8abfa56a06ab0bc635fee"
+        },
+        {
+          "path": "squelch.c",
+          "sha256": "943d3d3d3eb78813b8ecb43aae4b3e395ed00e93439d2b4897105ec95f407f0f"
+        },
+        {
+          "path": "compress.c",
+          "sha256": "c7a96e44fe8a3dd25e46a3abca8410d6c2e78479c6975f2a70f3972a8858bcb6"
+        },
+        {
+          "path": "resample.c",
+          "sha256": "d75be074dc5098e1c29d32ca6dea80551e53779247bd114b7d70177a2137d2c6"
+        },
+        {
+          "path": "downby2.c",
+          "sha256": "e8fd1963a25405ed3ed41b50c3d422f797a90dee1183b6bbac0184fc82a95ab7"
+        },
+        {
+          "path": "convertlod.c",
+          "sha256": "af50c15f41f96019ca2dccee1561d49e74f4b36a90c6ffe0104674cbdaf7998d"
+        },
+        {
+          "path": "sound.h",
+          "sha256": "94f51ffd490beee1ce315da482e2f664d2ffbb5d5f38040499cd2195784f6618"
+        },
+        {
+          "path": "soundstruct.h",
+          "sha256": "4b37ece855f42ed66cca49ad4641a4a7257fdef23c93df3d785b76e7ef62d869"
+        },
+        {
+          "path": "sounderror.h",
+          "sha256": "66058ca8b7432ab3257fa611350611563bfada811fc1980b84cb1ede64865b47"
+        },
+        {
+          "path": "utilsound.h",
+          "sha256": "cbb05d6b093fa8b6f0bf766b7af4cbf4fbd5143dd92a7adc5f1ddeb7be2738a2"
+        },
+        {
+          "path": "filesound.h",
+          "sha256": "1a42322bde75d6b0a23ac57fc02f3d178cd9a23778c348c0dcf754ad38f46902"
+        },
+        {
+          "path": "editsound.h",
+          "sha256": "76bfa2be52e3831e3919c3d7d5303f217064af78818be596a9378aadcf1b522e"
+        },
+        {
+          "path": "sounddriver.h",
+          "sha256": "592161ac23c0c34f1addcfef83a82d6e5d45be25bfe53c6a1cf254c4b2f7dc90"
+        },
+        {
+          "path": "accesssound.h",
+          "sha256": "ec4dc892692ebd530f81dec1dd65f1d626254ea5defb021b1638cda0a085df4b"
+        },
+        {
+          "path": "convertsound.h",
+          "sha256": "44ce577e2f127e470d30c8c15be058d79870cffa62404f95a8c4867cbfd74d0e"
+        },
+        {
+          "path": "performsound.h",
+          "sha256": "ff7a62cd0c9bd45796928ebb93c3b4484ae26c4289785a9476840b5604ccea92"
+        },
+        {
+          "path": "snddriver_client.h",
+          "sha256": "43b9f59c75e98c42deed43214d79dcc1658af289074ea494e691f67d3eeee7e7"
+        }
+      ],
+      "recipe_files": [
+        {
+          "path": "NeXTDSP/sound-33/Makefile",
+          "sha256": "40c9c353df4a0c88ac1dcc7384dfc131eda6da853d50918ae7dad24d7b2b41fd"
+        },
+        {
+          "path": "NeXTSrc/sgcmds-18/usr.bin/vers_string/vers_string.csh",
+          "sha256": "60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106"
+        }
+      ],
+      "external_inputs": [
+        {
+          "path": "NeXTMach/mk-108.1/nextdev/snd_msgs.h",
+          "sha256": "37899961ef5fa120c78720e84cb48b5e3ab7ba7beb8b8f80161e8a989d3ba618"
+        },
+        {
+          "path": "NeXTMach/mk-108.1/sys/time_stamp.h",
+          "sha256": "96c90085a0901ce5c083b0bec3606fba327c38dc16037827c5acb872e965fe58"
+        }
+      ],
+      "staged_headers": []
+    },
+    "streams": {
+      "source_subdir": "NeXTMach/streams-21",
+      "members": [
+        "streams.c",
+        "streams_internal.c",
+        "indir_ops.c",
+        "file_funcs.c",
+        "ipc_funcs.c",
+        "memory_funcs.c",
+        "streams_doscan.c",
+        "streams_doprnt.c",
+        "globals.c"
+      ],
+      "profile_flags": [
+        "-O",
+        "-pg",
+        "-I.",
+        "-Wall"
+      ],
+      "version_command": "vers_string -l libstreams_p.a",
+      "version_member": "streams_vers.o",
+      "version_source": "streams_vers.c",
+      "version_project": "streams-21",
+      "source_compatibility_flags": {},
+      "source_adapters": [],
+      "sdk_inputs": [
+        {
+          "path": "usr/include/mach/port.h",
+          "sha256": "bc0233bdaf11f5b84497f58e46190a4ed46fbb9d8abf0df5fbe333e49159b226"
+        }
+      ],
+      "compatibility_adapters": [
+        {
+          "source_sdk_path": "usr/include/mach/port.h",
+          "staged_path": "compat-include/sys/port.h",
+          "contents": "#include <mach/port.h>\n"
+        }
+      ],
+      "not_members": [],
+      "included_c_sources": [],
+      "inputs": [
+        {
+          "path": "streams.c",
+          "sha256": "9b48f6505c78f6232285fa51277633a68275356696ce0fc13bbcadcd9a584c06"
+        },
+        {
+          "path": "streams_internal.c",
+          "sha256": "82f7e5128a26aabf9efe9749a8f5470472e843d2ffbb2d7d781d61c433daa697"
+        },
+        {
+          "path": "indir_ops.c",
+          "sha256": "9044246aafdc071cb6f884ecde777496e8ee00fc3dd2605d9102a7dc9fffdee2"
+        },
+        {
+          "path": "file_funcs.c",
+          "sha256": "b3d335420e0b8b3240e6a2818f489d1505b45e52cd888f99fb48b385723d0a2d"
+        },
+        {
+          "path": "ipc_funcs.c",
+          "sha256": "89852a0ed16a6ca45a57f88572154eba7743c5dac7ed187cf7d2e66d3e59dde1"
+        },
+        {
+          "path": "memory_funcs.c",
+          "sha256": "d1b599504471dd8a4881186a1525e364686f57bfa8d81d46d0c7b605d6531852"
+        },
+        {
+          "path": "streams_doscan.c",
+          "sha256": "9acd2ad09b108bc4f02f3b294949d68020ef052f008dea3b5dd048881e9cb897"
+        },
+        {
+          "path": "streams_doprnt.c",
+          "sha256": "3a4aae3476b5dd58905db2744e86beb33533b7770b4c2abf471918e2fdc58a85"
+        },
+        {
+          "path": "globals.c",
+          "sha256": "21f83a270e43b36dc61d57a92f25143958d0bbfbf68212ac56a2b3f47c62486b"
+        },
+        {
+          "path": "defs.h",
+          "sha256": "53c204f931789d08b1617250cdf721a89efb220ec973f9859a343406e9d7ab84"
+        },
+        {
+          "path": "streams.h",
+          "sha256": "e854acb7904c76b512ce23bff140a22a55a09ea76927f16655a24e4bfe4d4c1d"
+        },
+        {
+          "path": "streamsimpl.h",
+          "sha256": "5c4ef2567c64307bab66c417ae3370401516c69b45ee054a696c06f050c4eb2e"
+        }
+      ],
+      "recipe_files": [
+        {
+          "path": "NeXTMach/streams-21/Makefile",
+          "sha256": "92ab1d96fb06549f9ccd180d8eae2548b0310105f804fa1e7b49078f200e0f3c"
+        },
+        {
+          "path": "NeXTSrc/build_files-15.0.1/Makefile.lib",
+          "sha256": "5f06d2496641f18eae9e76d3ed3c3bbfd272ececdd1f6f88903eed8dd2aa0f6b"
+        },
+        {
+          "path": "NeXTSrc/build_files-15.0.1/Makefile.common",
+          "sha256": "6a110e94454d4d10a0a460a8b5b8436fc05ebc293025264ce9c190e11f023909"
+        },
+        {
+          "path": "NeXTSrc/sgcmds-18/usr.bin/vers_string/vers_string.csh",
+          "sha256": "60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106"
+        }
+      ],
+      "external_inputs": [
+        {
+          "path": "NeXTMach/mk-108.1/sys/port.h",
+          "sha256": "0e1b03d46ab78625c6c358ccdbbbae9cc411675d1b700e7cf5276e251c3103be"
+        },
+        {
+          "path": "NeXTSrc/libc-34.1/usr.include/zone.h",
+          "sha256": "631799e2f7bd113ac8864ac2d816e38fb5043fb4a104ed4372455b13a427d9bb"
+        }
+      ],
+      "staged_headers": [
+        {
+          "source_archive_path": "NeXTSrc/libc-34.1/usr.include/zone.h",
+          "staged_path": "compat-include/zone.h"
+        }
+      ]
+    }
+  }
+}
