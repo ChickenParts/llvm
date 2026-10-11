@@ -21,7 +21,16 @@ function(next_libc_prof_clone_component source_target profile_target archive_nam
     message(FATAL_ERROR "Original libc component ${source_target} has no sources")
   endif()
 
-  add_library("${profile_target}" STATIC EXCLUDE_FROM_ALL ${sources})
+  set(omitted_sources ${ARGN})
+  set(profile_sources)
+  foreach(source IN LISTS sources)
+    get_filename_component(source_name "${source}" NAME)
+    if(NOT source_name IN_LIST omitted_sources)
+      list(APPEND profile_sources "${source}")
+    endif()
+  endforeach()
+
+  add_library("${profile_target}" STATIC EXCLUDE_FROM_ALL ${profile_sources})
   set_target_properties("${profile_target}" PROPERTIES
     OUTPUT_NAME "${archive_name}"
     ARCHIVE_OUTPUT_DIRECTORY "${NEXT_LIBC_PROF_GROUP_DIR}")
@@ -55,6 +64,12 @@ endfunction()
 
 function(next_libc_prof_group_check group target)
   set(receipt "${NEXT_LIBC_PROF_GROUP_DIR}/${group}-receipt.json")
+  set(omitted_sources ${ARGN})
+  set(omitted_args)
+  foreach(source IN LISTS omitted_sources)
+    list(APPEND omitted_args --omit-source "${source}")
+  endforeach()
+  string(REPLACE "/" "-" target_group "${group}")
   add_custom_command(OUTPUT "${receipt}"
     COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_PROF_GROUP_CHECKER}"
       --group "${group}"
@@ -64,6 +79,7 @@ function(next_libc_prof_group_check group target)
       --libc-root "${NEXT_LIBC_ROOT}/libc"
       --manifest "${NEXT_LIBC_PROF_GROUP_MANIFEST}"
       --receipt "${receipt}"
+      ${omitted_args}
     DEPENDS "${target}" "$<TARGET_FILE:${target}>"
       "${NEXT_LIBC_PROF_GROUP_CHECKER}"
       "${NEXT_LIBC_PROF_GROUP_MANIFEST}"
@@ -73,12 +89,72 @@ function(next_libc_prof_group_check group target)
       "${NEXT_RUBY}"
     COMMENT "Checking original libc/${group} PROF members and mcount hooks"
     VERBATIM)
-  add_custom_target("nextstep-original-libc-prof-${group}"
+  add_custom_target("nextstep-original-libc-prof-${target_group}"
     DEPENDS "${target}" "${receipt}")
+  if("gmon.c" IN_LIST omitted_sources)
+    add_dependencies("nextstep-original-libc-prof-${target_group}"
+      nextstep-original-libc-gmon-prof-runtime)
+  endif()
 endfunction()
 
-# First source-derived profile group. The same clone helper is shared by the
-# remaining groups as their full pool is enabled.
+# Each profile C archive mirrors the corresponding maintained STD component's
+# sources, definitions, include paths, and source-scoped options. The archived
+# Makefile's CFILES list and hash still gate every resulting member list.
 next_libc_prof_clone_component(next_libc_ansi next_libc_prof_ansi
   "next-original-libc-prof-ansi")
 next_libc_prof_group_check(ansi next_libc_prof_ansi)
+
+next_libc_prof_clone_component(next_libc_des next_libc_prof_des
+  "next-original-libc-prof-des")
+next_libc_prof_group_check(des next_libc_prof_des)
+next_libc_prof_clone_component(next_libc_gen next_libc_prof_gen
+  "next-original-libc-prof-gen" debug_malloc.c)
+next_libc_prof_group_check(gen next_libc_prof_gen debug_malloc.c)
+next_libc_prof_clone_component(next_libc_inet next_libc_prof_inet
+  "next-original-libc-prof-inet")
+next_libc_prof_group_check(inet next_libc_prof_inet)
+next_libc_prof_clone_component(next_libc_net next_libc_prof_net
+  "next-original-libc-prof-net")
+next_libc_prof_group_check(net next_libc_prof_net)
+next_libc_prof_clone_component(next_libc_ns next_libc_prof_ns
+  "next-original-libc-prof-ns")
+next_libc_prof_group_check(ns next_libc_prof_ns)
+next_libc_prof_clone_component(next_libc_stdio next_libc_prof_stdio
+  "next-original-libc-prof-stdio")
+next_libc_prof_group_check(stdio next_libc_prof_stdio)
+next_libc_prof_clone_component(next_libc_next_gen next_libc_prof_next_gen
+  "next-original-libc-prof-next-gen" gmon.c)
+next_libc_prof_group_check(next/gen next_libc_prof_next_gen gmon.c)
+next_libc_prof_clone_component(next_libc_next_stdio next_libc_prof_next_stdio
+  "next-original-libc-prof-next-stdio")
+next_libc_prof_group_check(next/stdio next_libc_prof_next_stdio)
+next_libc_prof_clone_component(next_libc_next_sys next_libc_prof_next_sys
+  "next-original-libc-prof-next-sys")
+next_libc_prof_group_check(next/sys next_libc_prof_next_sys)
+next_libc_prof_clone_component(next_libc_next_ansi next_libc_prof_next_ansi
+  "next-original-libc-prof-next-ansi")
+next_libc_prof_group_check(next/ansi next_libc_prof_next_ansi)
+next_libc_prof_clone_component(next_libc_compat_41 next_libc_prof_compat_41
+  "next-original-libc-prof-compat-4.1")
+next_libc_prof_group_check(compat-4.1 next_libc_prof_compat_41)
+next_libc_prof_clone_component(next_libc_compat_sys5 next_libc_prof_compat_sys5
+  "next-original-libc-prof-compat-sys5")
+next_libc_prof_group_check(compat-sys5 next_libc_prof_compat_sys5)
+next_libc_prof_clone_component(next_libc_gnu next_libc_prof_gnu
+  "next-original-libc-prof-gnu")
+next_libc_prof_group_check(gnu next_libc_prof_gnu)
+next_libc_prof_clone_component(next_libc_rpc next_libc_prof_rpc
+  "next-original-libc-prof-rpc")
+next_libc_prof_group_check(rpc next_libc_prof_rpc)
+next_libc_prof_clone_component(next_libc_yp next_libc_prof_yp
+  "next-original-libc-prof-yp")
+next_libc_prof_group_check(yp next_libc_prof_yp)
+next_libc_prof_clone_component(next_libc_netinfo next_libc_prof_netinfo
+  "next-original-libc-prof-netinfo")
+next_libc_prof_group_check(netinfo next_libc_prof_netinfo)
+next_libc_prof_clone_component(next_libc_mach next_libc_prof_mach
+  "next-original-libc-prof-mach")
+next_libc_prof_group_check(mach next_libc_prof_mach)
+next_libc_prof_clone_component(next_libc_internat next_libc_prof_internat
+  "next-original-libc-prof-internat")
+next_libc_prof_group_check(internat next_libc_prof_internat)
