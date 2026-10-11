@@ -333,10 +333,54 @@ diagnostic PC/loop probes are not part of the production acceptance result.
 These checks preserve the archived source, Makefiles, and SDK; guarded
 compatibility adapters act only on build outputs.
 
-The reconstructed archive is the historical STD output. PROF runtime coverage
-remains open: the separate syscall PROF archive builds, but it is not a combined
-profiling libc or a guest-tested `mcrt0`/`gcrt0` path. Broad runtime coverage of
-the remaining libc components also remains open.
+The reconstructed archive is the historical STD output. The bounded gprof
+startup/runtime path now has separate Ninja targets. `nextstep-original-libc-gcrt0-relocatable`
+stages and assembles the original `GCRT0` startup, combines it with
+`init_shlibs.o`, and applies the archived post-install `indr -n` rewrite using
+the shared `IND_LIST`. `nextstep-original-libc-gmon-prof-runtime` reproduces
+the original PROF `gmon.c` recipe without `-pg`, applies the pinned
+`gmon.ex` `_mcount` to `mcount` rewrite, and checks the runtime's A6 frame reads.
+The O1 aggregate startup/runtime target passed all 431 Ninja actions with the
+accepted legacy-diagnostic profile; this includes the post-`IND_LIST` GCRT0
+object gate. `test-libc-prof-runtime.rb` passes 14 tests with 59 assertions,
+including a host-compiled C89 test of the guest `gmon.out` verifier, alongside
+the CSU and `indr` adapter gates.
+
+The linked fixture target, `nextstep-original-libc-prof-runtime-executable`,
+uses that translated GCRT0 and uninstrumented gmon object, an instrumented
+three-function caller, the rebuilt STD `libc_static.a`, and compiler-queried
+builtins under `-nostdlib` with entry `start`. It does not link the SDK's
+`libsys_s.a` or claim the full driver-selected `libsys_p.a` package. The
+NeXTSTEP driver recipe in `cc-31.1/cc/config/tm-next.h` selects `gcrt0.o` and
+`-lsys_p` for `-pg`, while `-p` is rejected. The root libc Makefile has no
+combined `libc_p.a` recipe; the overlay does not synthesize one. On shared
+compiler checkpoint `b21ab4fb12fe`, the caller gate confirms cc1 receives
+`-pg`, emits three bare `mcount` relocations, and preserves all three A6 frame
+prologues. The O1 bounded executable links successfully and its checker
+verifies the `start` entry, no dynamic imports, and the original startup,
+gmon, caller, STD archive, and queried builtins in the link map. Its receipt is
+`/mnt/build/llvm/next82-prof-runtime-20261011/cmake-o1/libc-34.1-prof/libc-prof-runtime-validated.json`.
+`nextstep-original-libc-prof-gmon-output-probe` builds a separate verifier with
+normal translated CRT0, the STD archive, and queried compiler builtins. Run
+`libc-prof-runtime` first, then `libc-prof-gmon-output-probe` in the guest. The
+second program reads the first run's `gmon.out` without starting profiling
+again; it reports `PROF-GMON-OUT-PASS` with the text range, number of validated
+raw arcs, and the first arc's nonzero count on the serial console. Its checks
+match the Ruby `nextstep-test-original-libc-prof-gmon-output` target, which can
+also validate a copied file. The verifier's O1 executable passes its
+format/entry/map/no-mcount checks at
+`/mnt/build/llvm/next82-prof-runtime-20261011/cmake-o1/bin/libc-prof-gmon-output-probe`.
+The root-owned O1 guest run passes both programs and the saved-file recheck:
+`prof_status=0`, `gmon_status=0`, and `saved_gmon_status=0`. The verifier
+reports `low=0x0000240c`, `high=0x000129cc`, three complete nonzero in-range
+arcs, and first count 1; the gmon file is 33,552 bytes. Renaming the default
+`gmon.out` makes the no-argument verifier fail with status 1, while checking
+the saved file succeeds. Evidence is in
+`/mnt/build/llvm/next82-batch-20261011/profile-acceptance.json` and the
+`profile-result.png` / `profile-saved-result.png` captures. This accepts the
+bounded GCRT0/gmon/caller/STD-libc fixture; the full driver-selected
+`libsys_p.a`, the full PROF C pool, and broad runtime coverage of the remaining
+libc components remain open.
 
 ### Original objc-34 archive link fixture
 

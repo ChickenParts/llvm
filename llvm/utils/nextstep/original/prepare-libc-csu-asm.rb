@@ -35,7 +35,27 @@ module NextCSUAssembly
   EXPECTED_GLOBALS = %w[
     _environ _NXArgc _NXArgv start __fvmlib_init0 __fvmlib_init1
   ].freeze
-  REGISTERS = %w[d0 a0 sp].freeze
+  GCRT0_INSTRUCTIONS = {
+    'movl' => 13, 'subw' => 1, 'addql' => 1, 'asll' => 1, 'addl' => 1,
+    'beq' => 3, 'jbsr' => 9, 'jsr' => 2, 'tstl' => 3, 'clrl' => 2,
+    'nop' => 1, 'addqw' => 2, 'pea' => 1, 'link' => 1
+  }.freeze
+  GCRT0_DIRECTIVES = EXPECTED_DIRECTIVES.merge('.text' => 5, '.globl' => 7).freeze
+  GCRT0_GLOBALS = (EXPECTED_GLOBALS + ['_exit']).sort.freeze
+  GCRT0_PINNED_INPUTS = {
+    'gmon.h' => '8f878c6e5397f8f97d4cf736602b7387c43e496416ccb9ac55c5ca58708f8d81'
+  }.freeze
+  GCRT0_RECIPE = {
+    'gmoncrt0.o' => [
+      '@rm -f x.s',
+      'cc -E ${DEFS} ${DFLAGS} -DGCRT0 -DASSEMBLER crt0.s > x.s',
+      'as -o x.o x.s',
+      'ld -X -r -o gmoncrt0.o x.o',
+      'rm -f x.s x.o'
+    ],
+    'gcrt0.o' => ['ld -X -r -o gcrt0.o gmoncrt0.o init_shlibs.o']
+  }.freeze
+  REGISTERS = %w[d0 a0 a6 sp].freeze
   SYMBOLS = %w[
     _NXArgc _NXArgv _environ _mach_init_routine __cthread_init_routine
     __objcInit __init_shlibs _main _exit _errno __fvmlib_init0 __fvmlib_init1
@@ -63,10 +83,27 @@ module NextCSUAssembly
     true
   end
 
-  def verify_inputs!(source_root)
+  def verify_gcrt0_recipe!(makefile)
+    verify_makefile!(makefile)
+    GCRT0_RECIPE.each do |target, expected|
+      lines = makefile.lines
+      rule = lines.index { |line| line.match?(/\A#{Regexp.escape(target)}:\s*/) }
+      require_condition(rule, "original csu Makefile is missing the #{target} rule")
+      actual = lines.drop(rule + 1).take_while do |line|
+        line.start_with?("\t") || line.strip.empty?
+      end.map(&:strip).reject(&:empty?)
+      require_condition(actual == expected,
+                        "historical #{target} recipe changed: #{actual.inspect}")
+    end
+    true
+  end
+
+  def verify_inputs!(source_root, profile: :standard)
     root = File.realpath(source_root)
     source_dir = File.join(root, SOURCE_DIRECTORY)
-    hashes = PINNED_INPUTS.to_h do |name, expected|
+    expected_inputs = PINNED_INPUTS.dup
+    expected_inputs.merge!(GCRT0_PINNED_INPUTS) if profile == :gcrt0
+    hashes = expected_inputs.to_h do |name, expected|
       path = File.join(source_dir, name)
       require_condition(File.file?(path), "missing original csu input: #{path}")
       actual = Digest::SHA256.file(path).hexdigest
@@ -74,7 +111,8 @@ module NextCSUAssembly
                         "original csu input hash changed for #{name}: expected #{expected}, got #{actual}")
       [name, { 'path' => path, 'sha256' => actual }]
     end
-    verify_makefile!(File.read(File.join(source_dir, 'Makefile')))
+    makefile = File.read(File.join(source_dir, 'Makefile'))
+    profile == :gcrt0 ? verify_gcrt0_recipe!(makefile) : verify_makefile!(makefile)
     hashes
   end
 
@@ -82,21 +120,24 @@ module NextCSUAssembly
     counts[key] = counts.fetch(key, 0) + 1
   end
 
-  def parse_instruction(line)
+  def parse_instruction(line, profile: :standard)
     mnemonic, operand_text = line.split(/\s+/, 2)
     operands = operand_text ? operand_text.split(',').map(&:strip) : []
     aliases = {
       'movl' => 'move.l', 'subw' => 'suba.w', 'addql' => 'addq.l',
-      'asll' => 'asl.l', 'addl' => 'add.l', 'tstl' => 'tst.l',
-      'clrl' => 'clr.l', 'jbsr' => 'bsr.l'
+      'addqw' => 'addq.w', 'asll' => 'asl.l', 'addl' => 'add.l', 'tstl' => 'tst.l',
+      'clrl' => 'clr.l', 'jbsr' => 'bsr.l', 'link' => 'link.w'
     }
     translated_mnemonic = aliases.fetch(mnemonic, mnemonic)
-    require_condition(EXPECTED_INSTRUCTIONS.key?(mnemonic),
+    allowed_instructions = profile == :gcrt0 ? GCRT0_INSTRUCTIONS : EXPECTED_INSTRUCTIONS
+    require_condition(allowed_instructions.key?(mnemonic),
                       "unsupported original startup instruction: #{line.inspect}")
     operand_count = if mnemonic == 'nop'
                       0
-                    elsif %w[beq clrl jbsr jsr tstl].include?(mnemonic)
+                    elsif %w[beq clrl jbsr jsr pea tstl].include?(mnemonic)
                       1
+                    elsif mnemonic == 'link'
+                      2
                     else
                       2
                     end
@@ -109,12 +150,15 @@ module NextCSUAssembly
     end
     translated = translated_operands.empty? ? translated_mnemonic :
       "#{translated_mnemonic} #{translated_operands.join(', ')}"
-    validate_instruction!(translated)
+    validate_instruction!(translated, profile: profile)
     translated
   end
 
   def translate_operand(operand)
     value = operand.strip
+    if (match = value.match(/\A(#{REGISTERS.join('|')})@-\z/))
+      return "-(%#{match[1]})"
+    end
     if (match = value.match(/\A(#{REGISTERS.join('|')})@\+\z/))
       return "(%#{match[1]})+"
     end
@@ -130,7 +174,7 @@ module NextCSUAssembly
     value
   end
 
-  def validate_instruction!(line)
+  def validate_instruction!(line, profile: :standard)
     allowed = case line
               when 'move.l %sp, %a0',
                    'move.l (%a0)+, %d0',
@@ -140,6 +184,8 @@ module NextCSUAssembly
                    'move.l %a0, _NXArgv',
                    'move.l %a0, 8(%sp)',
                    'move.l %a0, _environ',
+                   'move.l %d0, -(%sp)',
+                   'move.l 8(%a6), -(%sp)',
                    'move.l _mach_init_routine, %a0',
                    'move.l __cthread_init_routine, %a0',
                    'move.l %d0, (%sp)'
@@ -151,13 +197,23 @@ module NextCSUAssembly
                    'tst.l _mach_init_routine', 'tst.l __cthread_init_routine',
                    'tst.l __objcInit', 'clr.l _errno', 'nop'
                 true
+              when 'addq.w #8, %sp', 'addq.w #4, %sp',
+                   'bsr.l _get_etext', 'bsr.l _monstartup',
+                   'bsr.l _monitor', 'bsr.l __cleanup', 'bsr.l __exit',
+                   'pea eprol', 'link.w %a6, #0', 'clr.l -(%sp)'
+                profile == :gcrt0
               else
                 false
               end
     require_condition(allowed, "unsupported translated startup instruction: #{line.inspect}")
   end
 
-  def translate_with_stats(contents, verify_inventory: true)
+  def translate_with_stats(contents, verify_inventory: true, profile: :standard)
+    require_condition(%i[standard gcrt0].include?(profile),
+                      "unsupported original startup profile: #{profile.inspect}")
+    expected_instructions = profile == :gcrt0 ? GCRT0_INSTRUCTIONS : EXPECTED_INSTRUCTIONS
+    expected_directives = profile == :gcrt0 ? GCRT0_DIRECTIVES : EXPECTED_DIRECTIVES
+    expected_globals = profile == :gcrt0 ? GCRT0_GLOBALS : EXPECTED_GLOBALS
     instructions = Hash.new(0)
     directives = Hash.new(0)
     globals = []
@@ -202,7 +258,7 @@ module NextCSUAssembly
           output << '.balign 4'
         when /\A\.globl\s+([A-Za-z_.$][A-Za-z0-9_.$]*)\z/
           name = Regexp.last_match(1)
-          require_condition(EXPECTED_GLOBALS.include?(name),
+          require_condition(expected_globals.include?(name),
                             "unexpected global in original startup source: #{name}")
           globals << name
           output << ".globl #{name}"
@@ -218,18 +274,18 @@ module NextCSUAssembly
 
       mnemonic = line.split(/\s+/, 2).first
       increment(instructions, mnemonic)
-      output << parse_instruction(line)
+      output << parse_instruction(line, profile: profile)
     end
 
     if verify_inventory
-      require_condition(instructions.sort.to_h == EXPECTED_INSTRUCTIONS.sort.to_h,
+      require_condition(instructions.sort.to_h == expected_instructions.sort.to_h,
                         "original startup instruction inventory changed: #{instructions.sort.to_h.inspect}")
-      require_condition(directives.sort.to_h == EXPECTED_DIRECTIVES.sort.to_h,
+      require_condition(directives.sort.to_h == expected_directives.sort.to_h,
                         "original startup directive inventory changed: #{directives.sort.to_h.inspect}")
-      require_condition(globals.sort == EXPECTED_GLOBALS.sort,
+      require_condition(globals.sort == expected_globals.sort,
                         "original startup global inventory changed: #{globals.sort.inspect}")
-      require_condition(stabs_removed == EXPECTED_DIRECTIVES.fetch('.stabs'),
-                        "expected to remove #{EXPECTED_DIRECTIVES.fetch('.stabs')} obsolete .stabs records, removed #{stabs_removed}")
+      require_condition(stabs_removed == expected_directives.fetch('.stabs'),
+                        "expected to remove #{expected_directives.fetch('.stabs')} obsolete .stabs records, removed #{stabs_removed}")
     end
 
     {
@@ -242,18 +298,20 @@ module NextCSUAssembly
     }
   end
 
-  def translate_preprocessed(contents, verify_inventory: true)
-    translate_with_stats(contents, verify_inventory: verify_inventory).fetch('translated')
+  def translate_preprocessed(contents, verify_inventory: true, profile: :standard)
+    translate_with_stats(contents, verify_inventory: verify_inventory,
+                         profile: profile).fetch('translated')
   end
 
-  def prepare!(source_root:, preprocessed:, translated:, receipt:, toolchain:)
-    source_hashes = verify_inputs!(source_root)
+  def prepare!(source_root:, preprocessed:, translated:, receipt:, toolchain:,
+               profile: :standard)
+    source_hashes = verify_inputs!(source_root, profile: profile)
     output_root = File.realpath(File.dirname(translated))
     allowed_root = File.realpath('/mnt/build/llvm')
     require_condition(output_root.start_with?("#{allowed_root}/"),
                       "translated assembly must be under #{allowed_root}: #{translated}")
     require_condition(File.file?(preprocessed), "missing preprocessed crt0.s: #{preprocessed}")
-    stats = translate_with_stats(File.read(preprocessed))
+    stats = translate_with_stats(File.read(preprocessed), profile: profile)
     File.write(translated, stats.fetch('translated'))
     File.write(receipt, JSON.pretty_generate({
       'source_directory' => File.join(File.realpath(source_root), SOURCE_DIRECTORY),
@@ -261,7 +319,7 @@ module NextCSUAssembly
       'preprocessed' => {
         'path' => File.realpath(preprocessed),
         'sha256' => Digest::SHA256.file(preprocessed).hexdigest,
-        'defines' => %w[CRT0 ASSEMBLER]
+        'defines' => profile == :gcrt0 ? %w[GCRT0 ASSEMBLER] : %w[CRT0 ASSEMBLER]
       },
       'output' => {
         'path' => File.realpath(translated),
@@ -269,6 +327,7 @@ module NextCSUAssembly
       },
       'toolchain' => File.realpath(toolchain),
       'adapter' => {
+        'profile' => profile.to_s,
         'stabs_removed' => stats.fetch('stabs_removed'),
         'loadable_instruction_count' => stats.fetch('loadable_instruction_count'),
         'instructions' => stats.fetch('instructions'),
@@ -289,6 +348,9 @@ if $PROGRAM_NAME == __FILE__
       parser.on('--translated FILE') { |value| options[:translated] = value }
       parser.on('--receipt FILE') { |value| options[:receipt] = value }
       parser.on('--toolchain DIR') { |value| options[:toolchain] = value }
+      parser.on('--profile NAME', %w[standard gcrt0]) do |value|
+        options[:profile] = value.to_sym
+      end
     end.parse!
     %i[source_root preprocessed translated receipt toolchain].each do |key|
       raise NextCSUAssembly::UnsupportedSyntax, "missing --#{key.to_s.tr('_', '-')}" unless options[key]

@@ -4,6 +4,33 @@ require 'minitest/autorun'
 require_relative 'prepare-libc-csu-asm'
 
 class LibcCsuAssemblyAdapterTest < Minitest::Test
+  def test_translates_the_profiled_gcrt0_instruction_forms
+    source = <<~'ASM'
+      .text
+      .globl start
+      start:
+      link a6,#0
+      movl d0,sp@-
+      pea eprol
+      jbsr _monstartup
+      addqw #8,sp
+    ASM
+
+    expected = <<~'ASM'
+      .text
+      .globl start
+      start:
+      link.w %a6, #0
+      move.l %d0, -(%sp)
+      pea eprol
+      bsr.l _monstartup
+      addq.w #8, %sp
+    ASM
+    assert_equal expected, NextCSUAssembly.translate_preprocessed(
+      source, verify_inventory: false, profile: :gcrt0
+    )
+  end
+
   def test_translates_preprocessed_crt0_without_editing_the_source
     source = <<~'ASM'
       # 35 "/archive/libc/next/csu/crt0.s"

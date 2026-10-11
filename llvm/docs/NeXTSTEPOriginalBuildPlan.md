@@ -1,6 +1,6 @@
 # NeXTSTEP original-source build expansion
 
-## Remaining #82 acceptance work (2026-10-10)
+## Remaining #82 acceptance work (2026-10-11)
 
 The original STD `libc_static.a` and Bourne shell now build and link through the
 maintained CMake/Ninja overlay. On canonical/shared compiler `d4a79de91146`,
@@ -14,9 +14,27 @@ entry PC is checked against `start`. Rebuilt O0 and O1 shells each pass all 16
 guest checks with zero failures and exit status zero. Evidence is frozen under
 `guest-runs/next82-full-libc-acceptance-20261010` in
 `/mnt/build/llvm/nextstep-bringup`; its input receipt pins both candidate binary
-hashes. PROF runtime acceptance and broad component runtime coverage remain
-open. Original archives and SDK inputs remain read-only; compatibility changes
-are guarded build-tree adapters. The separate RELEASE040 ROM path is not part of this libc/shell acceptance.
+hashes. A bounded gprof runtime path now has maintained GCRT0, uninstrumented
+PROF gmon, `-pg` caller, static link, and guest-output validation targets. The
+O1 startup/runtime target passed its 431 Ninja actions and the GCRT0 and gmon
+object gates preserve the post-`IND_LIST` startup and original `gmon.ex`/A6
+frame contracts. On shared compiler checkpoint `b21ab4fb12fe`, the caller gate
+confirms cc1 receives `-pg`, emits three bare `mcount` relocations, and
+preserves three A6 frame prologues. The O1 bounded static PROF executable links
+with translated GCRT0, uninstrumented gmon, the instrumented caller, the STD
+archive, and queried compiler builtins; its entry/map/no-dynamic-import gate
+passes. The separate `nextstep-original-libc-prof-gmon-output-probe` target
+uses normal translated CRT0 to read a prior guest run's `gmon.out`, report its
+text range and validated raw-arc count over serial, and leave the profiler
+output intact. The root-owned O1 guest run passes both executables
+and the saved-file recheck: `prof_status=0`, `gmon_status=0`, and
+`saved_gmon_status=0`; the missing-default-file negative probe exits 1. The
+verifier reports `low=0x0000240c`, `high=0x000129cc`, three complete nonzero
+in-range arcs, and first count 1. Evidence is pinned in
+`/mnt/build/llvm/next82-batch-20261011/profile-acceptance.json`, with captures
+in `profile-result.png` and `profile-saved-result.png`. Broad per-group PROF C
+archives and component runtime coverage remain open. Original archives and SDK inputs remain read-only;
+compatibility changes are guarded build-tree adapters. The separate RELEASE040 ROM path is not part of this libc/shell acceptance.
 
 The ROM C checkpoint now compiles all seven previously failing RELEASE040 C
 objects. Pinned adapters preserve GNU cast-lvalue pointer increments, translate
@@ -218,11 +236,18 @@ units in the original order from `next/gen` (21), `next/ansi` (9),
 `next/compat-4.1` (1), and `next/net` (4). It pins those four Makefiles and all
 35 source files, compares translated global definitions with the assembled
 objects, and checks each group archive's member order. This supplies the
-assembly units still needed by the STD static library. The PROF variants remain
-a separate profiling-runtime gate: the historical `cframe.h` macro expands
-`#name##mcountvar` into a quoted assembler operand under modern GCC-compatible
-preprocessing, and the installed GNU M68k assembler rejects that operand. The
-root Makefile combines only STD into `libc.a`.
+assembly units still needed by the STD static library. Those PROF assembly
+component archives remain distinct from the separate gprof runtime fixture.
+The historical `cframe.h` macro expands `#name##mcountvar` into a quoted
+assembler operand under modern GCC-compatible preprocessing, and the installed
+GNU M68k assembler rejects that operand. The root libc Makefile combines only
+STD into `libc.a`; the NeXTSTEP driver contract selects `gcrt0.o` and
+`-lsys_p` for `-pg`, not a synthesized `libc_p.a`. The bounded fixture uses the
+original translated GCRT0, uninstrumented PROF gmon object, rebuilt STD archive,
+and compiler builtins. Its O1 caller and static link gates pass on shared
+compiler checkpoint `b21ab4fb12fe`; the root-owned guest run and saved-file
+recheck pass with three complete nonzero in-range arcs. Full PROF archives and
+`libsys_p.a` remain outside this bounded acceptance.
 
 The extra-assembly receipt records the resolved tool paths, full version output
 and executable SHA-256 for Clang, `llvm-mc`, `llvm-objdump`, `llvm-nm`, and

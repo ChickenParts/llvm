@@ -34,9 +34,11 @@ module LibcCsuIndr
     raise Failure, "libc static receipt is missing #{error.key.inspect}"
   end
 
-  def self.validate_static_receipt!(receipt, raw_object_bytes:)
+  def self.validate_static_receipt!(receipt, raw_object_bytes:,
+                                    ind_list_source_bytes: nil)
     expected_raw_hash = receipt.fetch('crt0_object_sha256')
-    actual_raw_hash = Digest::SHA256.hexdigest(raw_object_bytes)
+    source_bytes = ind_list_source_bytes || raw_object_bytes
+    actual_raw_hash = Digest::SHA256.hexdigest(source_bytes)
     unless expected_raw_hash == actual_raw_hash
       raise Failure, 'raw startup object hash differs from the libc IND_LIST derivation input'
     end
@@ -115,6 +117,9 @@ module LibcCsuIndr
 
   def self.write!(options)
     raw_path = File.realpath(options.fetch(:raw_object))
+    ind_list_source_path = File.realpath(
+      options.fetch(:ind_list_source_object, raw_path)
+    )
     list_path = File.realpath(options.fetch(:ind_list_receipt))
     makefile_path = File.realpath(options.fetch(:csu_makefile))
     indr_path = File.realpath(options.fetch(:indr_source))
@@ -131,28 +136,36 @@ module LibcCsuIndr
     names = validate_ind_list_receipt(libc_receipt)
     recipe_hashes = validate_original_recipe!(makefile_path, indr_path)
     raw_bytes = File.binread(raw_path)
-    archive_path = validate_static_receipt!(libc_receipt,
-                                            raw_object_bytes: raw_bytes)
+    derivation_bytes = File.binread(ind_list_source_path)
+    archive_path = validate_static_receipt!(
+      libc_receipt, raw_object_bytes: raw_bytes,
+      ind_list_source_bytes: derivation_bytes
+    )
     translation = translate_object(raw_bytes, ind_list: names)
     expected = ['_environ', '__environ']
     unless translation.external_renames.include?(expected)
       raise Failure, 'original crt0 translation did not rewrite external _environ to __environ'
     end
 
+    host_command = [RbConfig.ruby, File.realpath(__FILE__),
+                    '--raw-object', raw_path,
+                    '--ind-list-receipt', list_path,
+                    '--csu-makefile', makefile_path,
+                    '--indr-source', indr_path]
+    if options.key?(:ind_list_source_object)
+      host_command.concat(['--ind-list-source-object', ind_list_source_path])
+    end
+    host_command.concat(['--output', output_path, '--receipt', receipt_path])
     output_record = {
       'format' => 'NeXT libc CSU indr -n startup receipt v1',
       'historical_command' => 'indr -n $(INDRFILE) input x.o; mv x.o input',
-      'host_command' => [RbConfig.ruby, File.realpath(__FILE__),
-                         '--raw-object', raw_path,
-                         '--ind-list-receipt', list_path,
-                         '--csu-makefile', makefile_path,
-                         '--indr-source', indr_path,
-                         '--output', output_path,
-                         '--receipt', receipt_path],
+      'host_command' => host_command,
       'translation_semantics' =>
         'apply the libc archive IND_LIST mapping to matching N_EXT entries only; -n suppresses alias-object generation',
       'raw_startup_object' => raw_path,
       'raw_startup_sha256' => Digest::SHA256.hexdigest(raw_bytes),
+      'ind_list_derivation_object' => ind_list_source_path,
+      'ind_list_derivation_object_sha256' => Digest::SHA256.hexdigest(derivation_bytes),
       'libc_static_receipt' => list_path,
       'libc_static_receipt_sha256' => Digest::SHA256.hexdigest(receipt_bytes),
       'libc_static_archive' => archive_path,
@@ -214,6 +227,9 @@ if $PROGRAM_NAME == __FILE__
     OptionParser.new do |parser|
       parser.banner = 'translate-libc-csu-indr.rb --raw-object FILE --ind-list-receipt FILE --csu-makefile FILE --indr-source FILE --output FILE --receipt FILE'
       parser.on('--raw-object FILE') { |value| options[:raw_object] = value }
+      parser.on('--ind-list-source-object FILE') do |value|
+        options[:ind_list_source_object] = value
+      end
       parser.on('--ind-list-receipt FILE') { |value| options[:ind_list_receipt] = value }
       parser.on('--csu-makefile FILE') { |value| options[:csu_makefile] = value }
       parser.on('--indr-source FILE') { |value| options[:indr_source] = value }
