@@ -373,8 +373,8 @@ and private-extern resolution, undefined references and unsupported inputs.
 [#111](https://github.com/ChickenParts/llvm/issues/111) is closed. This accepts
 bounded regular-section M68k NeXT partial linking; historical scattered inputs
 and other architectures remain unsupported. The complete `libc_static.a` and
-O0 Bourne shell guest are covered by the separate #82 gates below; O1 guest and
-broader runtime acceptance remain open.
+both O0 and O1 Bourne shell guest runs are covered by the separate #82 gates
+below; PROF and broader runtime acceptance remain open.
 
 The wider candidate Mach-O suite passed 400 tests with three unsupported cases
 and two baseline failures. Refreshing the shared opt/as/dis/readobj targets
