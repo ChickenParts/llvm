@@ -485,7 +485,12 @@ add_custom_target(helper-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/firmware_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/preload_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-asm.rb"
-  COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
+  COMMAND "${CMAKE_COMMAND}" -E env
+          "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
+          "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
+          "NEXT_SYSROOT=${NEXT_SYSROOT}"
+          "NEXT_CLANG=${NEXT_CLANG}"
+          "NEXT_TOOLCHAIN_ROOT=${NEXT_TOOLCHAIN_ROOT}"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_c_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_package_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_capacity_test.rb"
@@ -566,7 +571,7 @@ foreach(index RANGE 0 ${rom_source_count})
     set(compile_flags ${NEXT_TARGET_FLAGS} ${rom_defines})
     list(APPEND compile_flags "-I${CMAKE_BINARY_DIR}/rom/RELEASE040/generated"
          "-I${NEXT_ROM_ROOT}" "-I${NEXT_MACH_ROOT}")
-    if(source MATCHES "^(dev/km|subr/prf|boot/boot|dev/en|pot/POT|sys/main)\\.c$")
+    if(source MATCHES "^(dev/(km|sc)|subr/prf|boot/boot|dev/en|pot/POT|sys/main)\\.c$")
       set(original_source "${full_source}")
       get_filename_component(original_directory "${original_source}" DIRECTORY)
       set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/${source}")
