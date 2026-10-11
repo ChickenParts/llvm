@@ -1,0 +1,5 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s > %t 2>&1
+# RUN: FileCheck %s < %t
+# CHECK: warning: invalid instruction encoding
+
+0xff 0xf2

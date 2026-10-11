@@ -26,6 +26,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 using namespace llvm::MCD;
@@ -119,9 +120,33 @@ static DecodeStatus DecodeSRCRegisterClass(MCInst &Inst,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodeVBRCRegisterClass(MCInst &Inst, uint64_t RegNo,
+                                            uint64_t Address,
+                                            const void *Decoder) {
+  if (RegNo != 0x801)
+    return DecodeStatus::Fail;
+  Inst.addOperand(MCOperand::createReg(M68k::VBR));
+  return DecodeStatus::Success;
+}
+
+static DecodeStatus DecodeUSPCRegisterClass(MCInst &Inst,
+                                            const MCDisassembler *Decoder) {
+  Inst.addOperand(MCOperand::createReg(M68k::USP));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeImm32(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   Inst.addOperand(MCOperand::createImm(M68k::swapWord<uint32_t>(Imm)));
+  return DecodeStatus::Success;
+}
+
+static DecodeStatus DecodeInverseMoveMask(MCInst &Inst, uint64_t Mask,
+                                          int64_t Address,
+                                          const MCDisassembler *Decoder) {
+  assert(isUInt<16>(Mask));
+  Inst.addOperand(MCOperand::createImm(
+      reverseBits<uint16_t>(static_cast<uint16_t>(Mask))));
   return DecodeStatus::Success;
 }
 
@@ -129,6 +154,15 @@ static DecodeStatus DecodeScale(MCInst &Inst, uint64_t Imm, uint64_t Address,
                                 const void *Decoder) {
   assert(isUInt<2>(Imm));
   Inst.addOperand(MCOperand::createImm(1 << Imm));
+  return DecodeStatus::Success;
+}
+
+static DecodeStatus DecodeShiftCount(MCInst &Inst, uint64_t Count,
+                                     uint64_t Address, const void *Decoder) {
+  assert(isUInt<3>(Count));
+  if (Count == 0)
+    Count = 8;
+  Inst.addOperand(MCOperand::createImm(Count));
   return DecodeStatus::Success;
 }
 
@@ -167,6 +201,11 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
                                               ArrayRef<uint8_t> Bytes,
                                               uint64_t Address,
                                               raw_ostream &CStream) const {
+  if (Bytes.size() < 2) {
+    Size = 0;
+    return DecodeStatus::Fail;
+  }
+
   DecodeStatus Result;
   auto MakeUp = [&](APInt &Insn, unsigned InstrBits) {
     unsigned Idx = Insn.getBitWidth() >> 3;
@@ -174,7 +213,11 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     if (RoundUp > Insn.getBitWidth())
       Insn = Insn.zext(RoundUp);
     RoundUp = RoundUp >> 3;
+    // Missing extension words are zero-padded for table traversal. The
+    // selected opcode's length is checked against Bytes after decoding.
     for (; Idx < RoundUp; Idx += 2) {
+      if (Idx + 1 >= Bytes.size())
+        break;
       Insn.insertBits(support::endian::read16be(&Bytes[Idx]), Idx * 8, 16);
     }
   };
@@ -185,6 +228,9 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   Size = 2;
   Result = decodeInstruction(DecoderTable80, Instr, Insn, Address, this, STI,
                              MakeUp);
+  if (Result != DecodeStatus::Fail &&
+      (InstrLenTable[Instr.getOpcode()] >> 3) > Bytes.size())
+    Result = DecodeStatus::Fail;
   if (Result == DecodeStatus::Success)
     Size = InstrLenTable[Instr.getOpcode()] >> 3;
   return Result;

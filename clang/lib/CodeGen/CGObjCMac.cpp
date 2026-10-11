@@ -6081,8 +6081,11 @@ llvm::Constant *CGObjCMac::EmitModuleSymbols() {
   unsigned NumClasses = DefinedClasses.size();
   unsigned NumCategories = DefinedCategories.size();
 
-  // Return null if no symbols were defined.
-  if (!NumClasses && !NumCategories)
+  // The NeXTSTEP runtime dereferences every module's symtab, including for
+  // modules without class or category definitions. Keep an empty symtab for
+  // that runtime while preserving the null-symtab representation on Darwin.
+  if (!NumClasses && !NumCategories &&
+      !CGM.getTarget().getTriple().isOSNextStep())
     return llvm::Constant::getNullValue(ObjCTypes.SymtabPtrTy);
 
   ConstantInitBuilder builder(CGM);

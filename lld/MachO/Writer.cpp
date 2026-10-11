@@ -360,9 +360,9 @@ public:
     target->write32(buf + 8, NeXT_THREAD_STATE_REGS);
     target->write32(buf + 12, NeXT_THREAD_STATE_REGS_COUNT);
     memset(buf + 16, 0, NeXT_THREAD_STATE_REGS_COUNT * sizeof(uint32_t));
-    target->write32(buf + 16 +
-                        (NeXT_THREAD_STATE_REGS_COUNT - 1) * sizeof(uint32_t),
-                    config->entry->getVA());
+    target->write32(
+        buf + 16 + (NeXT_THREAD_STATE_REGS_COUNT - 1) * sizeof(uint32_t),
+        config->entry ? config->entry->getVA() : config->preloadEntry);
   }
 };
 
@@ -968,8 +968,14 @@ template <class LP> void Writer::createLoadCommands() {
   // state consumed by the historical loader.
   if (target->isNeXTStatic()) {
     collectFixedVMLibraries();
-    for (const FixedVMLibraryInfo &library : fixedVMLibraries)
-      in.header->addLoadCommand(make<LCLoadFVMLib>(library));
+    if (config->outputType == MH_PRELOAD) {
+      if (!fixedVMLibraries.empty())
+        error("M68k NeXTSTEP -preload does not support fixed-VM library "
+              "dependencies");
+    } else {
+      for (const FixedVMLibraryInfo &library : fixedVMLibraries)
+        in.header->addLoadCommand(make<LCLoadFVMLib>(library));
+    }
     in.header->addLoadCommand(
         make<LCSymtab<LP>>(symtabSection, stringTableSection));
     in.header->addLoadCommand(make<LCUnixThread>());
@@ -1006,6 +1012,8 @@ template <class LP> void Writer::createLoadCommands() {
       in.header->addLoadCommand(make<LCSubClient>(client));
     break;
   case MH_BUNDLE:
+    break;
+  case MH_PRELOAD:
     break;
   default:
     llvm_unreachable("unhandled output file type");
@@ -1236,6 +1244,7 @@ template <class LP> void Writer::createOutputSections() {
   case MH_EXECUTE:
     make<PageZeroSection>();
     break;
+  case MH_PRELOAD:
   case MH_DYLIB:
   case MH_BUNDLE:
     break;
@@ -1276,6 +1285,10 @@ template <class LP> void Writer::createOutputSections() {
   }
 
   for (SyntheticSection *ssec : syntheticSections) {
+    // A NeXT preload keeps its Mach-O header at file offset zero, outside all
+    // loadable segments. writeSections() emits it separately below.
+    if (config->outputType == MH_PRELOAD && ssec == in.header)
+      continue;
     auto it = concatOutputSections.find({ssec->segname, ssec->name});
     // We add all LinkEdit sections here because we don't know if they are
     // needed until their finalizeContents() methods get called later. While
@@ -1294,6 +1307,12 @@ template <class LP> void Writer::createOutputSections() {
     }
   }
 
+  // The NeXT boot loader treats the first two segment payloads as one
+  // contiguous image. Keep an empty __DATA segment in the second slot when
+  // the input has no data or BSS sections.
+  if (config->outputType == MH_PRELOAD)
+    getOrCreateOutputSegment(segment_names::data);
+
   // dyld requires __LINKEDIT segment to always exist (even if empty).
   linkEditSegment = getOrCreateOutputSegment(segment_names::linkEdit);
 }
@@ -1301,6 +1320,54 @@ template <class LP> void Writer::createOutputSections() {
 void Writer::finalizeAddresses() {
   TimeTraceScope timeScope("Finalize addresses");
   uint64_t pageSize = target->getPageSize();
+  const bool isPreload = config->outputType == MH_PRELOAD;
+  const uint64_t segmentAlignment =
+      isPreload ? config->segmentAlignment : pageSize;
+  constexpr uint64_t addressSpaceSize = uint64_t{1} << 32;
+
+  auto alignPreloadValue = [&](uint64_t value, uint64_t alignment,
+                               StringRef description) {
+    if (value > addressSpaceSize - (alignment - 1)) {
+      error("M68k NeXTSTEP -preload " + description +
+            " overflows 32-bit address space");
+      return value;
+    }
+    return alignToPowerOf2(value, alignment);
+  };
+
+  if (isPreload) {
+    // The NeXT boot loader consumes exactly the first two LC_SEGMENT payloads
+    // as one image. Keep the supported layout explicit instead of silently
+    // putting a segment such as __DATA_CONST between __TEXT and __DATA.
+    if (outputSegments.size() < 2 ||
+        outputSegments[0]->name != segment_names::text ||
+        outputSegments[1]->name != segment_names::data)
+      error("M68k NeXTSTEP -preload requires __TEXT and __DATA as its first "
+            "two segments");
+    for (OutputSegment *seg : outputSegments)
+      if (seg->name != segment_names::text &&
+          seg->name != segment_names::data &&
+          seg->name != segment_names::linkEdit)
+        error("M68k NeXTSTEP -preload does not support payload segment " +
+              seg->name);
+
+    for (const auto &entry : config->segmentAddresses) {
+      auto it = llvm::find_if(outputSegments, [&](const OutputSegment *seg) {
+        return seg->name == entry.first;
+      });
+      if (it == outputSegments.end())
+        error("-segaddr names a segment that is not present: " + entry.first);
+      if ((entry.second & (segmentAlignment - 1)) != 0)
+        error("-segaddr " + entry.first + " address 0x" +
+              Twine::utohexstr(entry.second) +
+              " is not aligned to -segalign 0x" +
+              Twine::utohexstr(segmentAlignment));
+    }
+    // Legacy ld starts the first payload immediately after the external
+    // header and load commands (including headerpad). Segment alignment is
+    // applied to payload sizes below, not to this initial file offset.
+    fileOff = in.header->getSize();
+  }
 
   // We could parallelize this loop, but local benchmarking indicates it is
   // faster to do it all in the main thread.
@@ -1325,17 +1392,72 @@ void Writer::finalizeAddresses() {
   for (OutputSegment *seg : outputSegments) {
     if (seg == linkEditSegment)
       continue;
+    if (isPreload) {
+      uint64_t nextAddress =
+          alignPreloadValue(addr, segmentAlignment, "segment start");
+      auto fixedAddress = config->segmentAddresses.find(seg->name);
+      if (fixedAddress != config->segmentAddresses.end()) {
+        if (fixedAddress->second < nextAddress) {
+          error("-segaddr " + seg->name + " overlaps the preceding segment");
+        } else if (seg->name == segment_names::data &&
+                   fixedAddress->second != nextAddress) {
+          error("M68k NeXTSTEP -preload requires __DATA to immediately follow "
+                "__TEXT");
+        }
+        nextAddress = fixedAddress->second;
+      }
+      addr = nextAddress;
+    }
     seg->addr = addr;
+    const uint64_t segmentStart = addr;
     assignAddresses(seg);
     // codesign / libstuff checks for segment ordering by verifying that
     // `fileOff + fileSize == next segment fileOff`. So we call
     // alignToPowerOf2() before (instead of after) computing fileSize to ensure
     // that the segments are contiguous. We handle addr / vmSize similarly for
     // the same reason.
-    fileOff = alignToPowerOf2(fileOff, pageSize);
-    addr = alignToPowerOf2(addr, pageSize);
+    if (isPreload) {
+      const uint64_t payloadSize = alignPreloadValue(
+          fileOff - seg->fileOff, segmentAlignment, "segment file size");
+      if (seg->fileOff > addressSpaceSize - payloadSize)
+        error("M68k NeXTSTEP -preload segment file extent overflows 32-bit "
+              "output");
+      else
+        fileOff = seg->fileOff + payloadSize;
+      addr = alignPreloadValue(addr, segmentAlignment, "segment size");
+    } else {
+      fileOff = alignToPowerOf2(fileOff, pageSize);
+      addr = alignToPowerOf2(addr, pageSize);
+    }
     seg->vmSize = addr - seg->addr;
     seg->fileSize = fileOff - seg->fileOff;
+    if (isPreload && (seg->addr > std::numeric_limits<uint32_t>::max() ||
+                      seg->vmSize > std::numeric_limits<uint32_t>::max() ||
+                      seg->fileSize > std::numeric_limits<uint32_t>::max() ||
+                      seg->fileOff > std::numeric_limits<uint32_t>::max()))
+      error("M68k NeXTSTEP -preload segment " + seg->name +
+            " exceeds 32-bit Mach-O segment limits");
+
+    if (isPreload && seg->name == segment_names::text) {
+      OutputSection *textSection = nullptr;
+      for (OutputSection *osec : seg->getSections())
+        if (osec->name == section_names::text) {
+          textSection = osec;
+          break;
+        }
+      if (!textSection || !textSection->getSize()) {
+        error(
+            "M68k NeXTSTEP -preload requires a nonempty __TEXT,__text section");
+      } else {
+        config->preloadEntry = textSection->addr;
+        if (config->preloadEntry != segmentStart)
+          error("-segaddr __TEXT must place the first instruction at the "
+                "requested address");
+      }
+      if (seg->vmSize != seg->fileSize)
+        error(
+            "M68k NeXTSTEP -preload requires __TEXT vmsize to equal filesize");
+    }
     seg->assignAddressesToStartEndSymbols();
   }
 }
@@ -1359,28 +1481,84 @@ void Writer::finalizeLinkEditSegment() {
 
   // Now that __LINKEDIT is filled out, do a proper calculation of its
   // addresses and offsets.
+  if (config->outputType == MH_PRELOAD) {
+    auto fixedAddress = config->segmentAddresses.find(linkEditSegment->name);
+    if (fixedAddress != config->segmentAddresses.end()) {
+      if (fixedAddress->second < addr)
+        error("-segaddr __LINKEDIT overlaps the preceding segment");
+      else
+        addr = fixedAddress->second;
+    }
+  }
   linkEditSegment->addr = addr;
   assignAddresses(linkEditSegment);
   // No need to page-align fileOff / addr here since this is the last segment.
   linkEditSegment->vmSize = addr - linkEditSegment->addr;
   linkEditSegment->fileSize = fileOff - linkEditSegment->fileOff;
+  if (config->outputType == MH_PRELOAD &&
+      (linkEditSegment->addr > std::numeric_limits<uint32_t>::max() ||
+       linkEditSegment->vmSize > std::numeric_limits<uint32_t>::max() ||
+       linkEditSegment->fileSize > std::numeric_limits<uint32_t>::max() ||
+       linkEditSegment->fileOff > std::numeric_limits<uint32_t>::max()))
+    error("M68k NeXTSTEP -preload __LINKEDIT exceeds 32-bit Mach-O segment "
+          "limits");
+  if (config->outputType == MH_PRELOAD)
+    linkEditSegment->assignAddressesToStartEndSymbols();
 }
 
 void Writer::assignAddresses(OutputSegment *seg) {
   seg->fileOff = fileOff;
+  const bool isPreload = config->outputType == MH_PRELOAD;
+  constexpr uint64_t addressSpaceSize = uint64_t{1} << 32;
 
   for (OutputSection *osec : seg->getSections()) {
     if (!osec->isNeeded())
       continue;
+    if (isPreload) {
+      const uint64_t mask = osec->align - 1;
+      if (addr > addressSpaceSize - mask || fileOff > addressSpaceSize - mask) {
+        error(
+            "M68k NeXTSTEP -preload section alignment overflows 32-bit output");
+        return;
+      }
+    }
     addr = alignToPowerOf2(addr, osec->align);
-    fileOff = alignToPowerOf2(fileOff, osec->align);
     osec->addr = addr;
-    osec->fileOff = isZeroFill(osec->flags) ? 0 : fileOff;
+    if (isPreload) {
+      // The boot loader copies each segment payload directly to vmaddr.
+      // Derive section file offsets from their VM offsets, as legacy ld does,
+      // so the copied image retains that mapping even when headerSize is not
+      // section-aligned.
+      const uint64_t sectionOffset = addr - seg->addr;
+      if (seg->fileOff > addressSpaceSize - sectionOffset) {
+        error("M68k NeXTSTEP -preload section file offset overflows 32-bit "
+              "output");
+        return;
+      }
+      osec->fileOff =
+          isZeroFill(osec->flags) ? 0 : seg->fileOff + sectionOffset;
+    } else {
+      fileOff = alignToPowerOf2(fileOff, osec->align);
+      osec->fileOff = isZeroFill(osec->flags) ? 0 : fileOff;
+    }
     osec->finalize();
     osec->assignAddressesToStartEndSymbols();
 
+    if (isPreload &&
+        (addr > addressSpaceSize || osec->getSize() > addressSpaceSize - addr ||
+         osec->fileOff > addressSpaceSize ||
+         osec->getFileSize() > addressSpaceSize - osec->fileOff)) {
+      error("M68k NeXTSTEP -preload section " + osec->name +
+            " exceeds 32-bit output limits");
+      return;
+    }
     addr += osec->getSize();
-    fileOff += osec->getFileSize();
+    if (isPreload) {
+      if (!isZeroFill(osec->flags))
+        fileOff = osec->fileOff + osec->getFileSize();
+    } else {
+      fileOff += osec->getFileSize();
+    }
   }
 }
 
@@ -1407,6 +1585,8 @@ void Writer::writeSections() {
   parallelForEach(osecs.begin(), osecs.end(), [&](const OutputSection *osec) {
     osec->writeTo(buf + osec->fileOff);
   });
+  if (config->outputType == MH_PRELOAD)
+    in.header->writeTo(buf);
 }
 
 void Writer::applyOptimizationHints() {
@@ -1500,6 +1680,8 @@ void Writer::writeCodeSignature() {
 
 void Writer::writeOutputFile() {
   TimeTraceScope timeScope("Write output file");
+  if (config->outputType == MH_PRELOAD && errorCount())
+    return;
   openFile();
   reportPendingUndefinedSymbols();
   if (errorCount())

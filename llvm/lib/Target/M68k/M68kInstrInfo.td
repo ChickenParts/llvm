@@ -210,7 +210,9 @@ class MxOpClass<string name,
   let SuperClasses = superClasses;
 }
 
-def MxRegClass : MxOpClass<"Reg">;
+def MxRegClass : MxOpClass<"Reg"> {
+  let PredicateMethod = "isGeneralReg";
+}
 // Splitting asm register class to avoid ambiguous on operands'
 // MatchClassKind. For instance, without this separation,
 // both ADD32dd and ADD32dr has {MCK_RegClass, MCK_RegClass} for
@@ -474,6 +476,7 @@ def MxMoveMask : MxMoveMaskOp;
 // mode of 'e', that is, pre-decrement.
 def MxInverseMoveMask : MxMoveMaskOp {
   let EncoderMethod = "encodeInverseMoveMask";
+  let DecoderMethod = "DecodeInverseMoveMask";
 }
 
 //===----------------------------------------------------------------------===//

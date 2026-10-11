@@ -312,6 +312,91 @@ defm ADD : MxBiArOp_AF<"adda", MxAdd, 0xD>;
 defm SUB : MxBiArOp_DF<"sub",  MxSub, 0, 0x9, 0x4>;
 defm SUB : MxBiArOp_AF<"suba", MxSub, 0x9>;
 
+// ADDQ/SUBQ encode the quick value in a three-bit field, where zero denotes
+// eight. Keep the source operand constrained to constants in the architectural
+// range so values outside 1..8 cannot silently truncate during encoding.
+def MxQuickImm : AsmOperandClass {
+  let Name = "MxQuickImm";
+  let PredicateMethod = "isQuickImm";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
+def MxQuickImmediate : Operand<i8> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printImmediate";
+  let ParserMatchClass = MxQuickImm;
+  let MCOperandPredicate = [{
+    int64_t Imm;
+    if (!MCOp.evaluateAsConstantImm(Imm))
+      return false;
+    return Imm >= 1 && Imm <= 8;
+  }];
+}
+
+class MxQuickOpMem<MxSize SIZE, bit IS_SUB, MxOperand DST,
+                   MxEncMemOp DST_ENC>
+    : MxInst<(outs), (ins MxQuickImmediate:$imm, DST:$dst),
+             !if(IS_SUB, "subq.", "addq.")#SIZE.Id#"\t$imm, $dst", []> {
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b0101, (operand "$imm", 3, (decoder "DecodeShiftCount")),
+             IS_SUB, !cast<MxEncSize>("MxEncSize"#SIZE.Num).Value,
+             DST_ENC.EA),
+    DST_ENC.Supplement
+  );
+}
+
+class MxQuickOpReg<MxSize SIZE, bit IS_SUB, RegisterOperand REG,
+                   MxEncMemOp REG_ENC, bit AFFECTS_CCR>
+    : MxInst<(outs REG:$dst), (ins MxQuickImmediate:$imm, REG:$src),
+             !if(IS_SUB, "subq.", "addq.")#SIZE.Id#"\t$imm, $src", []> {
+  let Constraints = "$src = $dst";
+  let Defs = !if(AFFECTS_CCR, [CCR], []);
+  let Inst = (descend 0b0101,
+    (operand "$imm", 3, (decoder "DecodeShiftCount")),
+    IS_SUB, !cast<MxEncSize>("MxEncSize"#SIZE.Num).Value,
+    REG_ENC.EA);
+}
+
+multiclass MxQuickOpReg<bit IS_SUB> {
+  foreach SZ = [8, 16, 32] in
+    def NAME#SZ#"d" : MxQuickOpReg<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      !cast<RegisterOperand>("MxDRD"#SZ), MxEncAddrMode_d<"src">, true>;
+
+  foreach SZ = [16, 32] in
+    def NAME#SZ#"a" : MxQuickOpReg<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      MxARD32, MxEncAddrMode_a<"src">, false>;
+}
+
+multiclass MxQuickOpPostInc<bit IS_SUB> {
+  foreach SZ = [8, 16, 32] in
+    def NAME#SZ#"o" : MxQuickOpMem<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      !cast<MxOperand>("MxARIPI"#SZ), MxEncAddrMode_o<"dst">>;
+}
+
+defm ADDQ : MxQuickOpReg<0>;
+defm ADDQ : MxQuickOpPostInc<0>;
+defm SUBQ : MxQuickOpReg<1>;
+defm SUBQ : MxQuickOpPostInc<1>;
+
+// SUBA.W sign-extends its immediate word to the 32-bit address register and
+// does not modify the condition codes.
+class MxSubA16Imm
+    : MxInst<(outs MxARD32:$dst), (ins Mxi16imm:$imm, MxARD32:$src),
+             "suba.w\t$imm, $src", []> {
+  let Constraints = "$src = $dst";
+  let Inst = (ascend
+    (descend 0b1001, (operand "$src", 3), 0b011,
+             MxEncAddrMode_i<"imm", 16>.EA),
+    MxEncAddrMode_i<"imm", 16>.Supplement);
+}
+
+def SUBA16ai : MxSubA16Imm;
+
 // This pattern is used to enable the instruction selector to select ADD32ab
 // for global values that are allocated in thread-local storage, i.e.:
 //   t8: i32 = ISD::ADD GLOBAL_OFFSET_TABLE, TargetGlobalTLSAddress:i32<ptr @myvar>
@@ -486,6 +571,7 @@ multiclass MMxCmp_RM<MxType TYPE> {
   def NAME#TYPE.KOp.Letter : MxCmp_RM<TYPE, TYPE.KOp, TYPE.KPat, MxEncAddrMode_k<"mem">>;
   def NAME#TYPE.QOp.Letter : MxCmp_RM<TYPE, TYPE.QOp, TYPE.QPat, MxEncAddrMode_q<"mem">>;
   def NAME#TYPE.POp.Letter : MxCmp_RM<TYPE, TYPE.POp, TYPE.PPat, MxEncAddrMode_p<"mem">>;
+  def NAME#TYPE.OOp.Letter : MxCmp_RM<TYPE, TYPE.OOp, TYPE.OPat, MxEncAddrMode_o<"mem">>;
   def NAME#TYPE.FOp.Letter : MxCmp_RM<TYPE, TYPE.FOp, TYPE.FPat, MxEncAddrMode_f<"mem">>;
   def NAME#TYPE.JOp.Letter : MxCmp_RM<TYPE, TYPE.JOp, TYPE.JPat, MxEncAddrMode_j<"mem">>;
 }
@@ -524,6 +610,55 @@ defm CMP8  : MMxCmp_MI<MxType8d>;
 defm CMP16 : MMxCmp_MI<MxType16d>;
 defm CMP32 : MMxCmp_MI<MxType32d>;
 
+// CMPA uses an address-register destination and permits either register class
+// in its effective-address source field. The mixed XR operand encodes the D/A
+// selector together with the three-bit register number.
+let Defs = [CCR] in
+class MxCmpA_RR
+    : MxInst<(outs), (ins MxXRD32:$src, MxARD32:$dst),
+             "cmpa.l\t$src, $dst", []> {
+  let Inst = (descend 0b1011, (operand "$dst", 3), 0b111, 0b00,
+                       (operand "$src", 4));
+}
+
+def CMPA32rr : MxCmpA_RR;
+
+class MxCmpM<MxSize SIZE, MxOperand ARIPI>
+    : MxInst<(outs), (ins ARIPI:$src, ARIPI:$dst),
+             "cmpm."#SIZE.Id#"\t$src, $dst", []> {
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (descend 0b1011, (operand "$dst", 3), 0b1,
+              !cast<MxEncSize>("MxEncSize"#SIZE.Num).Value, 0b001,
+              (operand "$src", 3));
+}
+
+def CMPM8oo  : MxCmpM<MxSize8, MxARIPI8>;
+def CMPM16oo : MxCmpM<MxSize16, MxARIPI16>;
+def CMPM32oo : MxCmpM<MxSize32, MxARIPI32>;
+
+class MxTstReg<MxType TYPE>
+    : MxInst<(outs), (ins TYPE.ROp:$reg), "tst."#TYPE.Prefix#"\t$reg", []> {
+  let Defs = [CCR];
+  let Inst = (descend 0b01001010,
+              !cast<MxEncSize>("MxEncSize"#TYPE.Size).Value,
+              0b000, (operand "$reg", 3));
+}
+
+class MxTstMem<MxType TYPE, MxOperand MEM, MxEncMemOp ENC>
+    : MxInst<(outs), (ins MEM:$mem), "tst."#TYPE.Prefix#"\t$mem", []> {
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b01001010,
+              !cast<MxEncSize>("MxEncSize"#TYPE.Size).Value, ENC.EA),
+    ENC.Supplement);
+}
+
+def TST8d  : MxTstReg<MxType8d>;
+def TST16d : MxTstReg<MxType16d>;
+def TST8o  : MxTstMem<MxType8, MxARIPI8, MxEncAddrMode_o<"mem">>;
+
 
 //===----------------------------------------------------------------------===//
 // EXT
@@ -558,6 +693,16 @@ class MxExt<MxType TO, MxType FROM>
 def EXT16 : MxExt<MxType16d, MxType8d>;
 def EXT32 : MxExt<MxType32d, MxType16d>;
 
+let Predicates = [AtLeastM68020], Defs = [CCR],
+    Constraints = "$src = $dst" in
+class MxExtB32
+    : MxInst<(outs MxDRD32:$dst), (ins MxDRD32:$src),
+             "extb.l\t$src", []> {
+  let Inst = (descend 0b0100100, 0b111, 0b000, (operand "$src", 3));
+}
+
+def EXTB32 : MxExtB32;
+
 def : Pat<(sext_inreg i16:$src, i8),  (EXT16 $src)>;
 def : Pat<(sext_inreg i32:$src, i16), (EXT32 $src)>;
 def : Pat<(sext_inreg i32:$src, i8),
@@ -590,7 +735,8 @@ class MxDiMuOp_DD<string MN, bits<4> CMD, bit SIGNED = false,
 }
 
 // $dreg <- $dreg op $dreg
-class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false>
+class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false,
+                       bit IS_DIVIDE = false>
     : MxInst<(outs MxDRD32:$dst), (ins MxDRD32:$src, MxDRD32:$opd), MN#"\t$opd, $dst",
              [(set i32:$dst, CCR, (NODE i32:$src, i32:$opd))]> {
   let Inst = (ascend
@@ -601,8 +747,9 @@ class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false>
       (operand "$dst", 3),
       !if(SIGNED, 0b1, 0b0),
       /*SIZE*/0b0, 0b0000000,
-      // Dr REGISTER
-      0b000)
+      // DIV.L also returns a remainder in Dr. This is quotient-only codegen,
+      // so alias Dr with Dq (dst) to avoid clobbering another live register.
+      !if(IS_DIVIDE, (operand "$dst", 3), (descend 0b000)))
   );
 }
 
@@ -633,8 +780,10 @@ multiclass MxDiMuOp<string MN, bits<4> CMD> {
 
 defm DIV : MxDiMuOp<"div", 0x8>;
 
-def SDIVd32d32 : MxDiMuOp_DD_Long<"divs.l", sdiv, 0x131, /*SIGNED*/true>;
-def UDIVd32d32 : MxDiMuOp_DD_Long<"divu.l", udiv, 0x131, /*SIGNED*/false>;
+def SDIVd32d32 : MxDiMuOp_DD_Long<"divs.l", sdiv, 0x131, /*SIGNED*/true,
+                                  /*IS_DIVIDE*/true>;
+def UDIVd32d32 : MxDiMuOp_DD_Long<"divu.l", udiv, 0x131, /*SIGNED*/false,
+                                  /*IS_DIVIDE*/true>;
 
 // This is used to cast immediates to 16-bits for operations which don't
 // support smaller immediate sizes.

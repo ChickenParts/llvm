@@ -3117,6 +3117,14 @@ Triple MachOObjectFile::getArchTriple(const char **McpuDefault) const {
   return getArchTriple(Header.cputype, Header.cpusubtype, McpuDefault);
 }
 
+std::optional<StringRef> MachOObjectFile::tryGetCPUName() const {
+  const char *McpuDefault = nullptr;
+  getArchTriple(&McpuDefault);
+  if (McpuDefault)
+    return StringRef(McpuDefault);
+  return std::nullopt;
+}
+
 relocation_iterator MachOObjectFile::section_rel_begin(unsigned Index) const {
   DataRefImpl DRI;
   DRI.d.a = Index;

@@ -12,7 +12,7 @@
 ///
 ///  Machine:
 ///
-///       BRA   [x]     BSR  [~]     Bcc [~]     DBcc [ ]     FBcc [ ]
+///       BRA   [x]     BSR  [~]     Bcc [~]     DBcc [x]     FBcc [ ]
 ///       FDBcc [ ]     FNOP [ ]     FPn [ ]     FScc [ ]     FTST [ ]
 ///       JMP   [~]     JSR  [x]     NOP [x]     RTD  [!]     RTR  [ ]
 ///       RTS   [x]     Scc  [~]     TST [ ]
@@ -144,6 +144,39 @@ def JMP32j : MxJMP<MxARI32, MxEncAddrMode_j<"dst">>;
 def JMP32p : MxJMP<MxARID32, MxEncAddrMode_p<"dst">> {
   let Pattern = [];
 }
+// Program-counter indexed JMPs are valid control addressing modes. Keep these
+// MC encodings out of instruction selection until PC-relative indirect branch
+// lowering is modeled explicitly.
+let RenderMethod = "addPCIOperands" in {
+def MxJMPPCIBriefClass : MxOpClass<"JMPPCIBrief">;
+}
+let RenderMethod = "addPCIBDOperands" in {
+def MxJMPPCIFull32Class : MxOpClass<"JMPPCIFull32">;
+def MxJMPPCIFull16Class : MxOpClass<"JMPPCIFull16">;
+}
+let OperandType = "OPERAND_PCREL" in {
+def MxJMPPCIBrief
+    : MxMemOp<(ops i8imm:$disp, XR32:$index), MxSize32, "k",
+              "printPCI32Mem", MxJMPPCIBriefClass>;
+}
+let OperandType = "OPERAND_PCREL",
+    MCOperandPredicate = [{ return STI.hasFeature(M68k::FeatureISA20); }] in {
+def MxJMPPCIFull32
+    : MxMemOp<(ops i32imm:$disp, XR32:$index, scaleimm:$scale), ?, "l",
+              "printPCIBD32Mem", MxJMPPCIFull32Class>;
+def MxJMPPCIFull16
+    : MxMemOp<(ops i32imm:$disp, XR16:$index, scaleimm:$scale), ?, "L",
+              "printPCIBD16Mem", MxJMPPCIFull16Class>;
+}
+def JMP32k : MxJMP<MxJMPPCIBrief, MxEncAddrMode_k<"dst">> {
+  let Pattern = [];
+}
+def JMP32l : MxJMP<MxJMPPCIFull32, MxEncAddrMode_l<"dst">> {
+  let Pattern = [];
+}
+def JMP32L : MxJMP<MxJMPPCIFull16, MxEncAddrMode_L<"dst">> {
+  let Pattern = [];
+}
 
 
 
@@ -242,6 +275,40 @@ def BRA32 : MxBra<MxBrTarget32, (descend 0b1111, 0b1111),
                                        (decoder "DecodeImm32"))>;
 
 def : Pat<(br bb:$target), (BRA8 MxBrTarget8:$target)>;
+
+//===----------------------------------------------------------------------===//
+// Decrement and branch on condition
+//===----------------------------------------------------------------------===//
+
+/// -------------------------------------------------
+///  F  E  D  C | B  A  9  8 | 7  6 | 5  4  3 | 2  1  0
+/// -------------------------------------------------
+///  0  1  0  1 | CONDITION  | 1  1 | 0  0  1 | REGISTER
+/// -------------------------------------------------
+///                    16-BIT DISPLACEMENT
+/// -------------------------------------------------
+/// The displacement is relative to the address of this instruction plus two,
+/// the address of the extension word.
+let isBranch = 1, isTerminator = 1, Uses = [CCR] in
+class MxDBcc<string cc>
+    : MxInst<(outs MxDRD16:$dst), (ins MxDRD16:$src, MxBrTarget16:$target),
+             "db"#cc#"\t$src, $target", []> {
+  let Constraints = "$dst = $src";
+  let Inst =
+    (ascend
+      (descend 0b0101, !cast<MxEncCondOp>("MxCC"#cc).Value, 0b11, 0b001,
+                (operand "$src", 3)),
+      (operand "$target", 16, (encoder "encodePCRelImm<16>"))
+    );
+}
+
+foreach cc = [ "t", "f", "hi", "ls", "cc", "cs", "ne", "eq",
+               "vc", "vs", "pl", "mi", "ge", "lt", "gt", "le" ] in {
+  def DB # cc # "16" : MxDBcc<cc>;
+}
+
+// DBRA is the conventional spelling of DBF.
+def : MnemonicAlias<"dbra", "dbf">;
 
 /// -------------------------------------------------
 ///  F  E  D  C  B  A  9  8 | 7  6  5  4  3  2  1  0

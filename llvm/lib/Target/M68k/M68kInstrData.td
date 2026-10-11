@@ -14,7 +14,7 @@
 ///  Machine:
 ///
 ///     EXG   [ ]     FMOVE [ ]     FSMOVE [ ]     FDMOVE [ ]     FMOVEM [ ]
-///     LEA   [~]     PEA   [ ]     MOVE   [~]     MOVE16 [ ]     MOVEA  [ ]
+///     LEA   [~]     PEA   [x]     MOVE   [~]     MOVE16 [ ]     MOVEA  [ ]
 ///     MOVEM [ ]     MOVEP [ ]     MOVEQ  [ ]     LINK   [~]     UNLK   [~]
 ///
 ///  Pseudo:
@@ -396,6 +396,69 @@ def MOVM32mp_P : MxMOVEM_RM_Pseudo<MxType32r, MxType32.POp>;
 // MOVE to/from SR/CCR
 //===----------------------------------------------------------------------===//
 
+//===----------------------------------------------------------------------===//
+// MOVEC and MOVE USP
+//===----------------------------------------------------------------------===//
+
+let RenderMethod = "addRegOperands" in {
+  def MxVBRRegClass : MxOpClass<"VBRReg">;
+  def MxUSPRegClass : MxOpClass<"USPReg">;
+}
+
+let ParserMatchClass = MxVBRRegClass in
+def MxVBR : MxRegOp<i32, VBRC, MxSize32, "vbr">;
+let ParserMatchClass = MxUSPRegClass in
+def MxUSP : MxRegOp<i32, USPC, MxSize32, "usp">;
+
+/// MOVEC Rc,Rn — transfer the VBR control register to a general register.
+class MxMOVEC_VBR_Rn
+    : MxInst<(outs MxXRD32:$dst), (ins MxVBR:$src),
+             "movec\t$src, $dst", []>, Requires<[AtLeastM68010]> {
+  let Uses = [VBR];
+  let Inst = (ascend
+    (descend 0b0100111001111010),
+    (descend (operand "$dst", 4), (operand "$src", 12))
+  );
+}
+
+/// MOVEC Rn,Rc — transfer a general register to the VBR control register.
+class MxMOVEC_Rn_VBR
+    : MxInst<(outs MxVBR:$dst), (ins MxXRD32:$src),
+             "movec\t$src, $dst", []>, Requires<[AtLeastM68010]> {
+  let Defs = [VBR];
+  let Inst = (ascend
+    (descend 0b0100111001111011),
+    (descend (operand "$src", 4), (operand "$dst", 12))
+  );
+}
+
+def MOVECVBR_Rn : MxMOVEC_VBR_Rn;
+def MOVEC_Rn_VBR : MxMOVEC_Rn_VBR;
+
+/// MOVE USP,An — transfer USP to an address register. USP is implicit in the
+/// opcode and is materialized by the register class's decoder.
+class MxMOVE_USP_An
+    : MxInst<(outs MxARD32:$dst), (ins MxUSP:$src),
+             "move.l\t$src, $dst", []> {
+  let Uses = [USP];
+  let Inst = (ascend
+    (descend 0b0100111001101, (operand "$dst", 3))
+  );
+}
+
+/// MOVE An,USP — transfer an address register to USP.
+class MxMOVE_An_USP
+    : MxInst<(outs MxUSP:$dst), (ins MxARD32:$src),
+             "move.l\t$src, $dst", []> {
+  let Defs = [USP];
+  let Inst = (ascend
+    (descend 0b0100111001100, (operand "$src", 3))
+  );
+}
+
+def MOVE_USP_An : MxMOVE_USP_An;
+def MOVE_An_USP : MxMOVE_An_USP;
+
 /// Move to CCR
 /// --------------------------------------------------
 ///  F  E  D  C  B  A  9  8  7  6 | 5  4  3 | 2  1  0
@@ -538,6 +601,24 @@ class MxLEA<MxOpBundle SRC, MxEncMemOp SRC_ENC>
 foreach AM = ["p", "f", "b", "q", "k", "l", "L"] in
 def LEA32 # AM : MxLEA<!cast<MxOpBundle>("MxOp32AddrMode_"#AM),
                        !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
+
+//===----------------------------------------------------------------------===//
+// PEA
+//===----------------------------------------------------------------------===//
+
+/// PEA <ea> — push the effective address of a control addressing mode.
+let Uses = [SP], Defs = [SP], mayStore = 1 in
+class MxPEA<MxOpBundle SRC, MxEncMemOp SRC_ENC>
+    : MxInst<(outs), (ins SRC.Op:$src), "pea\t$src", []> {
+  let Inst = (ascend
+    (descend 0b0100100001, SRC_ENC.EA),
+    SRC_ENC.Supplement
+  );
+}
+
+foreach AM = ["j", "p", "f", "b", "q", "k", "l", "L"] in
+def PEA # AM : MxPEA<!cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+                     !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
 
 //===----------------------------------------------------------------------===//
 // LINK/UNLK

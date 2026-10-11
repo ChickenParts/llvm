@@ -216,6 +216,11 @@ struct Configuration {
   // There are typically few custom sectionAlignments or segmentProtections,
   // so use a vector instead of a map.
   std::vector<SectionAlign> sectionAlignments;
+  // MH_PRELOAD segment placement is intentionally supported only for the
+  // statically linked M68k NeXTSTEP firmware path.
+  llvm::DenseMap<llvm::StringRef, uint64_t> segmentAddresses;
+  uint64_t segmentAlignment = 0;
+  uint64_t preloadEntry = 0;
   std::vector<SegmentProtection> segmentProtections;
   bool ltoDebugPassManager = false;
   bool emitLLVM = false;

@@ -44,7 +44,11 @@ class MxSREncoding<bit kind, string src_opnd, string dst_opnd,
                    bit direction, bits<2> ro_op, MxEncSize size> {
   dag Value = (descend 0b1110,
     // REG/IMM
-    (operand "$"#src_opnd, 3),
+    // A zero count field is eight only in the immediate form. In the
+    // register-count form, the same field selects D0.
+    !if(kind,
+      (operand "$"#src_opnd, 3),
+      (operand "$"#src_opnd, 3, (decoder "DecodeShiftCount"))),
     direction, size.Value, kind, ro_op,
     // REG
     (operand "$"#dst_opnd, 3)

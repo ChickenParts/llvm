@@ -185,10 +185,36 @@ void OutputSegment::sortOutputSections() {
 }
 
 void OutputSegment::assignAddressesToStartEndSymbols() {
+  auto setValue = [&](Defined *d, uint64_t value) {
+    if (config->outputType == MH_PRELOAD && target->isNeXTStatic() &&
+        d->includeInSymtab && d->isAbsolute() &&
+        (name == segment_names::text || name == segment_names::data)) {
+      // The legacy NeXT linker emits segment boundary aliases as external
+      // N_SECT symbols. Reuse the first real section as the n_sect anchor;
+      // this does not add payload or alter segment layout.
+      InputSection *anchor = nullptr;
+      for (OutputSection *osec : sections) {
+        if (!osec->isNeeded())
+          continue;
+        if (auto *concat = dyn_cast<ConcatOutputSection>(osec)) {
+          if (!concat->inputs.empty()) {
+            anchor = const_cast<ConcatInputSection *>(concat->firstSection());
+            break;
+          }
+        } else if (auto *synthetic = dyn_cast<SyntheticSection>(osec)) {
+          anchor = synthetic->isec;
+          break;
+        }
+      }
+      if (anchor)
+        d->originalIsec = anchor;
+    }
+    d->value = d->isAbsolute() ? value : value - d->isec()->getVA(0);
+  };
   for (Defined *d : segmentStartSymbols)
-    d->value = addr;
+    setValue(d, addr);
   for (Defined *d : segmentEndSymbols)
-    d->value = addr + vmSize;
+    setValue(d, addr + vmSize);
 }
 
 void macho::sortOutputSegments() {

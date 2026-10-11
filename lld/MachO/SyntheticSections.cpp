@@ -2371,6 +2371,10 @@ void macho::createSyntheticSymbols() {
   case MH_OBJECT:
     addHeaderSymbol("__mh_object_header");
     break;
+  case MH_PRELOAD:
+    // The NeXT preload header is outside all segments and has no synthetic
+    // section symbol.
+    break;
   default:
     llvm_unreachable("unexpected outputType");
     break;
@@ -2381,7 +2385,8 @@ void macho::createSyntheticSymbols() {
   // says that the pointer can point to any address in one of the dylib's
   // segments, but in practice ld64 seems to set it to point to the header,
   // so that's what's implemented here.
-  addHeaderSymbol("___dso_handle");
+  if (config->outputType != MH_PRELOAD)
+    addHeaderSymbol("___dso_handle");
 }
 
 ChainedFixupsSection::ChainedFixupsSection()
