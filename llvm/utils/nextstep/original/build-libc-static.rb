@@ -399,6 +399,12 @@ end
 class StaticLibcBuild
   class Failure < StandardError; end
 
+  def self.symmetric_difference(left, right)
+    left_unique = left.uniq
+    right_unique = right.uniq
+    ((left_unique - right_unique) + (right_unique - left_unique)).uniq.sort
+  end
+
   def self.apply_std_archive_exclusions(group, kind, members, rules)
     matching = rules.select do |rule|
       rule.fetch('profile') == 'STD' && rule.fetch('group') == group &&
@@ -1092,7 +1098,7 @@ class StaticLibcBuild
                @crt0_object, @ansi_object, base_archive]
     run_tool(command, 'derive original libc IND_LIST with relocatable link')
     linked_symbols = filter_ansi_symbols(read_nm([partial]))
-    aliases = (ansi_symbols ^ linked_symbols).sort
+    aliases = self.class.symmetric_difference(ansi_symbols, linked_symbols)
     invalid = aliases.reject { |name| name.match?(/\A_[A-Za-z0-9_]+\z/) }
     fail "IND_LIST contains unsupported historical symbol names: #{invalid.inspect}" unless
       invalid.empty?
@@ -1239,6 +1245,10 @@ def self_test!(readobj_path = nil)
   rescue StaticLibcBuild::Failure => error
     raise unless error.message.include?('require a C archive')
   end
+  aliases = StaticLibcBuild.symmetric_difference(
+    %w[_left _shared _left], %w[_shared _right _right])
+  raise "IND_LIST symmetric-difference self-test mismatch: #{aliases.inspect}" unless
+    aliases == %w[_left _right]
 
   Dir.mktmpdir('next-libc-ranlib-alias-') do |dir|
     archive_driver = File.join(dir, 'llvm-ar')
