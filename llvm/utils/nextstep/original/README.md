@@ -295,7 +295,11 @@ the rebuilt `libc_static.a` and the compiler-rt archive queried from the
 selected Clang toolchain. With `-nostdlib`, the link order is the original
 startup object translated after `IND_LIST` generation, shell objects,
 `libc_static.a`, then compiler-rt; it does not add the SDK `libsys_s.a` import
-archive. The raw combined startup object remains an input to the libc archive
+archive. The link sets the executable entry to CRT0's `start`, which processes
+NeXT's kernel argc/argv/env stack before C `main` can run. The post-link gate
+checks that the M68k `LC_UNIXTHREAD` program counter equals the linked `start`
+symbol, guarding against the linker's default `_main` entry. The raw combined
+startup object remains an input to the libc archive
 recipe, which derives `IND_LIST`; the shell then uses the separate `indr -n`
 output so its startup symbol references match the aliases applied to libc
 objects.
@@ -306,9 +310,11 @@ Build the candidate with:
 ninja -C "$BUILD" nextstep-original-shell
 ```
 
-The post-link format check and a successful static link do not establish shell
-behavior. Run the shell language fixture in the NeXTSTEP guest for runtime
-acceptance.
+The post-link format check and entry-point check verify the built Mach-O
+metadata. Run `ninja -C "$BUILD" nextstep-test-original-shell-entry` to rerun
+the entry-point check on an existing binary. These checks and a successful
+static link do not establish shell behavior; run the shell language fixture in
+the NeXTSTEP guest for runtime acceptance.
 
 ### Original objc-34 archive link fixture
 
