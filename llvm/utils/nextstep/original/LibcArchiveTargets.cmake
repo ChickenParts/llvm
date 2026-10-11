@@ -4,6 +4,8 @@ set(NEXT_LIBC_STATIC_MANIFEST
   "${CMAKE_CURRENT_LIST_DIR}/libc-static-archive-manifest.txt")
 set(NEXT_LIBC_STATIC_HELPER
   "${CMAKE_CURRENT_LIST_DIR}/build-libc-static.rb")
+set(NEXT_LIBC_STATIC_CSU_INDR_HELPER
+  "${CMAKE_CURRENT_LIST_DIR}/translate-libc-csu-indr.rb")
 set(NEXT_LIBC_STATIC_OPTIONAL_INPUT_HELPER
   "${CMAKE_CURRENT_LIST_DIR}/LibcOptionalInputs.cmake")
 include("${NEXT_LIBC_STATIC_OPTIONAL_INPUT_HELPER}")
@@ -12,6 +14,15 @@ set(NEXT_LIBC_STATIC_OUTPUT_DIR "${CMAKE_BINARY_DIR}/libc-34.1-static-libc")
 set(NEXT_LIBC_STATIC_ARCHIVE
   "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/libc_static.a")
 set(NEXT_LIBC_STATIC_RECEIPT "${NEXT_LIBC_STATIC_OUTPUT_DIR}/receipt.json")
+set(NEXT_LIBC_STATIC_CRT0
+  "${NEXT_LIBC_STATIC_OUTPUT_DIR}/crt0.indr-n.macho")
+set(NEXT_LIBC_STATIC_CRT0_RECEIPT
+  "${NEXT_LIBC_STATIC_OUTPUT_DIR}/crt0.indr-n.receipt.json")
+set(NEXT_LIBC_STATIC_CSU_MAKEFILE
+  "${NEXT_LIBC_ROOT}/libc/next/csu/Makefile")
+set(NEXT_LIBC_STATIC_INDR_LIST "${NEXT_LIBC_STATIC_SOURCE_DIR}/IND_LIST")
+set(NEXT_LIBC_STATIC_INDR_SOURCE
+  "${NEXT_SOURCE_ROOT}/cc-31.1/misc/indr.c")
 set(NEXT_LIBC_STATIC_VERSION_HELPER
   "${CMAKE_CURRENT_LIST_DIR}/prepare-libc-static-version.rb")
 set(NEXT_LIBC_STATIC_VERSION_SCRIPT
@@ -29,7 +40,10 @@ next_libc_static_optional_libcsave("${NEXT_LIBC_STATIC_SOURCE_DIR}"
 
 foreach(input NEXT_LIBC_STATIC_SOURCE_DIR NEXT_LIBC_PUBLIC_INCLUDE_DIR
     NEXT_LIBC_COMPILER_INCLUDE_DIR NEXT_LIBC_STATIC_MANIFEST
-    NEXT_LIBC_STATIC_HELPER NEXT_CLANG NEXT_LINKER NEXT_RUBY
+    NEXT_LIBC_STATIC_HELPER NEXT_LIBC_STATIC_CSU_INDR_HELPER
+    NEXT_LIBC_STATIC_CSU_MAKEFILE NEXT_LIBC_STATIC_INDR_LIST
+    NEXT_LIBC_STATIC_INDR_SOURCE
+    NEXT_CLANG NEXT_LINKER NEXT_RUBY
     NEXT_LIBC_STATIC_NM NEXT_LIBC_STATIC_AR NEXT_LIBC_STATIC_RANLIB
     NEXT_LIBC_STATIC_MC NEXT_LIBC_STATIC_READOBJ
     NEXT_LIBC_STATIC_OPTIONAL_INPUT_HELPER)
@@ -145,6 +159,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${NEXT_LIBC_STATIC_MAKEFILES}
   ${NEXT_LIBC_STATIC_RECIPE_TOOL_INPUTS}
   "${NEXT_LIBC_STATIC_MANIFEST}" "${NEXT_LIBC_STATIC_HELPER}"
+  "${NEXT_LIBC_STATIC_CSU_INDR_HELPER}"
+  "${NEXT_LIBC_STATIC_INDR_LIST}"
   "${NEXT_LIBC_STATIC_VERSION_HELPER}"
   "${NEXT_LIBC_STATIC_OPTIONAL_INPUT_HELPER}")
 
@@ -233,6 +249,7 @@ add_custom_command(OUTPUT "${NEXT_LIBC_STATIC_ARCHIVE}"
     "${NEXT_LIBC_STATIC_VERSION_RECEIPT}"
     ${NEXT_LIBC_STATIC_MAKEFILES}
     ${NEXT_LIBC_STATIC_RECIPE_TOOL_INPUTS}
+    "${NEXT_LIBC_STATIC_INDR_LIST}"
     "${NEXT_LIBC_CSU_COMBINE_ATTEMPT}"
     "${NEXT_LIBC_STATIC_AR}" "${NEXT_LIBC_STATIC_RANLIB}"
     "${NEXT_LIBC_STATIC_NM}" "${NEXT_LIBC_STATIC_MC}"
@@ -247,6 +264,33 @@ add_custom_target(nextstep-original-libc-static-archive
 add_custom_target(nextstep-original-libc-static
   DEPENDS nextstep-original-libc-static-archive)
 
+# The archived next/csu install recipe applies `indr -n $(INDRFILE)` to each
+# startup object after raw crt0.o has been combined. Preserve that raw object as
+# libc's IND_LIST input, then expose the translated startup to native consumers.
+add_custom_command(OUTPUT "${NEXT_LIBC_STATIC_CRT0}"
+    "${NEXT_LIBC_STATIC_CRT0_RECEIPT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_CSU_INDR_HELPER}"
+    --raw-object "${NEXT_LIBC_CSU_COMBINE_ATTEMPT}"
+    --ind-list-receipt "${NEXT_LIBC_STATIC_RECEIPT}"
+    --csu-makefile "${NEXT_LIBC_STATIC_CSU_MAKEFILE}"
+    --indr-source "${NEXT_LIBC_STATIC_INDR_SOURCE}"
+    --output "${NEXT_LIBC_STATIC_CRT0}"
+    --receipt "${NEXT_LIBC_STATIC_CRT0_RECEIPT}"
+  DEPENDS nextstep-original-libc-static-archive
+    nextstep-original-libc-csu-relocatable
+    "${NEXT_LIBC_STATIC_CSU_INDR_HELPER}"
+    "${NEXT_LIBC_STATIC_HELPER}"
+    "${NEXT_LIBC_STATIC_RECEIPT}"
+    "${NEXT_LIBC_CSU_COMBINE_ATTEMPT}"
+    "${NEXT_LIBC_STATIC_CSU_MAKEFILE}"
+    "${NEXT_LIBC_STATIC_INDR_SOURCE}"
+    "${NEXT_RUBY}"
+  COMMENT "Applying original CSU indr -n translation to the combined crt0 object"
+  VERBATIM)
+add_custom_target(nextstep-original-libc-csu-indirected
+  DEPENDS "${NEXT_LIBC_STATIC_CRT0}"
+    "${NEXT_LIBC_STATIC_CRT0_RECEIPT}")
+
 add_library(next_original_libc_static STATIC IMPORTED GLOBAL)
 set_target_properties(next_original_libc_static PROPERTIES
   IMPORTED_LOCATION "${NEXT_LIBC_STATIC_ARCHIVE}")
@@ -256,6 +300,9 @@ add_dependencies(next_original_libc_static
 add_custom_target(nextstep-test-original-libc-static-rebuild
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_HELPER}" --self-test
     --readobj "${NEXT_LIBC_STATIC_READOBJ}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_CSU_INDR_HELPER}" --self-test
+  COMMAND "${NEXT_RUBY}"
+    "${CMAKE_CURRENT_LIST_DIR}/test-libc-csu-indr.rb"
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_STATIC_VERSION_HELPER}" --self-test
   COMMAND "${NEXT_RUBY}"
     "${CMAKE_CURRENT_LIST_DIR}/test-libc-static-optional-input.rb"
@@ -266,10 +313,12 @@ add_custom_target(nextstep-test-original-libc-static-rebuild
     --source-root "${NEXT_SOURCE_ROOT}"
     --libc-root "${NEXT_LIBC_STATIC_SOURCE_DIR}"
     --manifest "${NEXT_LIBC_STATIC_MANIFEST}" --verify-manifest
-  DEPENDS "${NEXT_LIBC_STATIC_HELPER}" "${NEXT_LIBC_STATIC_VERSION_HELPER}"
+  DEPENDS "${NEXT_LIBC_STATIC_HELPER}" "${NEXT_LIBC_STATIC_CSU_INDR_HELPER}"
+    "${NEXT_LIBC_STATIC_VERSION_HELPER}"
     "${NEXT_LIBC_STATIC_OPTIONAL_INPUT_HELPER}"
     "${NEXT_LIBC_STATIC_READOBJ}"
     "${CMAKE_CURRENT_LIST_DIR}/test-libc-static-optional-input.rb"
+    "${CMAKE_CURRENT_LIST_DIR}/test-libc-csu-indr.rb"
     "${NEXT_LIBC_STATIC_MANIFEST}"
     ${NEXT_LIBC_STATIC_MAKEFILES} ${NEXT_LIBC_STATIC_RECIPE_TOOL_INPUTS}
   COMMENT "Testing the historical libc lorder and tsort rules"
