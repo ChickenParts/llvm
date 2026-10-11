@@ -233,7 +233,13 @@ The builder validates
 component member lists, extracts them in historical order, ports the original
 `lorder | tsort` ordering, derives `IND_LIST` through the original CRT0 and
 `ANSI_TEST.c` partial link, and emits the Mach-O indirect-symbol members before
-the final archive. The bounded `indr` port rewrites only matching `N_EXT`
+the final archive. The ANSI test is compiled at `-O0 -femit-all-decls`; before
+the partial link, the helper derives every parenthesized function designator
+from the archived source and requires its undefined symbol in `ANSI_TEST.o`.
+The receipt records the source hash and all 141 required symbols. This retains
+the declaration checks inside unused static functions, including `_atexit`, so
+their references correctly cancel against the original archive during
+`IND_LIST` generation. The bounded `indr` port rewrites only matching `N_EXT`
 symbol names in 32-bit big-endian M68k Mach-O objects; local and STAB names,
 nlist ordering, and relocation referent indices are preserved. Generated alias
 objects follow the archived `indr.c` layout: one `LC_SYMTAB`, no sections, and
