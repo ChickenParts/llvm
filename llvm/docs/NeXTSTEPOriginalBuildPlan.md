@@ -16,8 +16,7 @@ guest checks with zero failures and exit status zero. Evidence is frozen under
 `/mnt/build/llvm/nextstep-bringup`; its input receipt pins both candidate binary
 hashes. PROF runtime acceptance and broad component runtime coverage remain
 open. Original archives and SDK inputs remain read-only; compatibility changes
-are guarded build-tree adapters. The separate RELEASE040 ROM #119 path remains
-blocked and is not part of this libc/shell acceptance.
+are guarded build-tree adapters. The separate RELEASE040 ROM path is not part of this libc/shell acceptance.
 
 The ROM C checkpoint now compiles all seven previously failing RELEASE040 C
 objects. Pinned adapters preserve GNU cast-lvalue pointer increments, translate

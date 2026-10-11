@@ -74,13 +74,16 @@ including `interactive.png`. Original source, SDK, ROM and disk are unchanged;
 the guest uses a disposable disk overlay. This satisfies the capacity issue's
 packaging and pinned-startup checks, not complete firmware boot acceptance.
 
-Power-on self-test currently reports exception #2 at PC 0x010048c8: SCCTest
-polls SCC DMA CSR physical 0x020000c0 with a byte read. The source masks a
-nonvolatile 32-bit read with DMACSR_ENABLE (0x01000000), permitting a top-byte
-load on this big-endian target. The pinned QEMU DMA region permits only
-four-byte accesses. Record this access-width question under #82 before
-changing either the compiler or firmware; full POST and kernel boot remain
-unaccepted. The QEMU fork currently has GitHub issues disabled.
+The older frozen image reports exception #2 while polling the SCC DMA CSR.
+The guarded volatile CSR adapter from #119 resolves that fault in a fresh O1
+image. Hardware-reference and original ROM accesses are 32-bit; making the
+pointee volatile preserves the required access width without changing QEMU.
+The new image passes that SCC path and responds to monitor help. It reaches
+RTC tick POST failure 0x91 (#125), and explicit disk boot reaches a SCSI
+message 2 reset loop (#126). Full POST and kernel boot remain unaccepted.
+Fresh provenance and evidence are documented in
+[the original-source build plan](NeXTSTEPOriginalBuildPlan.md#dma-csr-guest-checkpoint-2026-10-11);
+they do not replace this earlier frozen image's receipt.
 
 Shared compiler 75bf6f6ddfb0 additionally fixes signed compact-displacement
 round trips. Its incremental Ninja build and 549 selected backend/MC/driver
