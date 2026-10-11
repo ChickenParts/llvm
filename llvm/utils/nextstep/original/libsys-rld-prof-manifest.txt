@@ -1,0 +1,26 @@
+# Exact original cc-31.1/ld libsys PROF recipe pins.
+# source paths are relative to cc-31.1/ld.
+recipe|Makefile|bf3e487808d8dc1420ad4acb4196f74ed366964505a0a410308b9d84a7baae7f
+version-script|sgcmds-18/usr.bin/vers_string/vers_string.csh|60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106
+profile-flags|-DRLD -pg
+cflags|-g -O -Wall -DTARGET_PAGESIZE=8192 -I.. -I../../include
+source|ld.c|C|05b33777318cac0a3db5d5583cef8c992a282a492f93388dafff5dde5fa841f3
+source|pass1.c|C|3407a06204905c397fd5ff1b3d70ab290956b44c9178eba737b2da5f2c7f6268
+source|objects.c|C|3a76ad3c443e0e2e5f886380a5dc2ffc123f845fc2392ca9ced3516178069777
+source|sections.c|C|1245d9eb55261d2132458eff7005c4d617c0a59ea4e2eb06748cf632dc71f56
+source|cstring_literals.c|C|ca3ae587d8c3f236f923591d5e94231ad245a3a8851ea53f7ea32a70b2626552
+source|symbols.c|C|c2d82c284f74a883916edca1d59f9d2037a102fb64ff50f24a24659c2101570f
+source|fvmlibs.c|C|a45978a2b983f506ac6d7c71efa83a6e4d50a5b28e6108fd49f76d9a5ba2183b
+source|layout.c|C|b6837409eafdd7bc17c0fa4cd128b223ed6ac1ec294f9df8120143d356eda023
+source|specs.c|C|a9cea016c2b45810b64492b39bb1489e7f0d49e78358b07fe26575a7daa82ee9
+source|pass2.c|C|8f0b29a0d8eab824a86e5a273fde1bb3af4d000a34b4a033160c20d2139e4895
+source|generic_reloc.c|C|2b474623cf798e6305c4647b10a0437cab781b5d6c07444254547ea8b24b2b8b
+source|rld.c|C|609d9b4cc222f2ec58dd9d83f703339c0874ae7e1c3974c606b5831a1ac7482a
+source|sets.c|C|5099236d718914692300068953e05e503dca17bed13ff3eb5acea63a95e97c0b
+source|4byte_literals.c|C|cee17f15c19a015ac8054af972583d0051433f2ce8819cfb1208e29125825ee7
+source|8byte_literals.c|C|c27bc06c6edebcfdc352b007d1e8050a81bbc22e5df898584095ab0d158a9196
+source|literal_pointers.c|C|bbc376f66a7b5809683393152fa783d2bfc7dab943cc39bfe1dc40be35a65472
+generated|ld_vers.c|C|vers_string -c ld
+exclude|alias.s|ASM|shared-library-only
+exclude|pointers.s|ASM|shared-library-only
+source-git|ff846608a76ab2fbbb86e8a14c52ac85332f9786
