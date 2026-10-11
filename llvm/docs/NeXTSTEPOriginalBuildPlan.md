@@ -45,9 +45,14 @@ Independent integrated helper validation passes 85 tests with 448 assertions.
 
 The monitor's raw Mach-O file is 166,440 bytes at O0 and 144,176 bytes at O1.
 The corrected gate measures PROM-loadable segment allocation, including BSS;
-known nonloaded LINKEDIT metadata is reported separately. It retains the
+known nonloaded LINKEDIT metadata is reported separately. That checkpoint retained the
 65,536-byte budget and the separate 128 KB physical PROM-image bound. O0
-allocates 150,176 bytes; O1 allocates 128,688 bytes. Both remain too large.
+allocates 150,176 bytes; O1 allocates 128,688 bytes. Both exceeded that historical
+64 KB guard. RELEASE040's active MEGABIT
+configuration was subsequently established as a 128 KB capacity under #116;
+the actual O1 package and interactive monitor startup now pass. Full POST
+and boot remain blocked by the SCC DMA access fault in #119. See
+[the current capacity and startup acceptance](NeXTSTEPROMCapacityAcceptance.md).
 The checked-in [RELEASE040 ROM size audit](NeXTSTEPROMSizeAudit.md) records the
 historical `-O` recipe, exact O1 section accounting, largest original object
 contributors and a bounded codegen investigation plan. It does not attribute
@@ -58,7 +63,10 @@ records two `___modsi3` relocations in the frozen O1 optical-disk driver and a
 small M68040 quotient/remainder-pair lowering opportunity. It does not account
 for the full ROM size gap or change the maintained profile.
 The correction and synthetic package probe pass 91 helper tests with 476
-assertions. No actual monitor package or ROM boot is accepted.
+assertions. At that earlier checkpoint no actual monitor package or ROM boot
+was accepted.
+The later #116/#117 package and interactive-startup results are recorded in the
+capacity acceptance above; they do not establish full POST or kernel boot.
 Native Ruby PROM packaging, S-record and CRC stages pass independent checks on
 a synthetic cross-linked fixture. Monitor linking, packaging its actual image,
 and boot/device execution remain required before #82 can close. Evidence:
@@ -417,8 +425,11 @@ Direct ROM network loading in the pinned disposable M68040 guest independently
 matches each image's entire 81,920-byte TEXT segment. The original boot image
 prints its startup message and returns to the ROM on a handled second-stage
 read failure. Diagnostics executes its original main and trap #13 return path.
-These are bounded startup/return checks; full kernel handoff and an actual
-source-built ROM monitor remain unaccepted. Evidence: guest-runs/next82-boot-network-20261006
+These were bounded startup/return checks. The later two-stage test accepts
+handoff to the unchanged Mach 2.2 kernel through network-root configuration;
+disk-root/userspace boot and the installed NeXTSTEP 3.1 kernel remain unaccepted.
+The source-built ROM subsequently reached an interactive monitor, with full
+POST/boot still open under #119. Evidence: guest-runs/next82-boot-network-20261006
 and guest-runs/next82-diagnostics-network-20261006 under nextstep-bringup.
 
 The external NeXTSrc archive and original SDK remain read-only. Keep their

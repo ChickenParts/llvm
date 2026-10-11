@@ -172,16 +172,20 @@ including 14,772 bytes of `__LINKEDIT` metadata. Its PROM-loadable footprint is
 At that checkpoint the historical 65,536-byte allocation guard rejected it.
 That guard was subsequently corrected for RELEASE040's active `MEGABIT`
 configuration (#116); see `llvm/docs/NeXTSTEPROMCapacityAcceptance.md` for the
-new package evidence. O1 ROM execution remains unaccepted: the first actual
-source-ROM startup exposed large address-register displacement truncation
-(#117). The separate O1 standalone boot failure
+new package evidence. The first actual source-ROM startup exposed large
+address-register displacement truncation (#117). That compiler fix is now
+integrated, and the source-built O1 ROM reaches an interactive monitor. Full
+POST/boot remains open under #119: SCCTest narrows a nonvolatile DMA CSR read
+to one byte, while the pinned QEMU region permits only four-byte accesses.
+Hardware/reference access semantics must be established before choosing a fix.
+The separate O1 standalone boot failure
 was fixed by compiler commit `9a56f351eb9d` (#112): MOVEA.W incorrectly
 sign-extended a large structure offset and corrupted the Ethernet buffer pointer.
 A fresh normal-Clang-driver O1 build passes 91 helper tests (476 assertions) and
 hands off to the unchanged Mach2.2 mk108.28 kernel. Frozen evidence is in
 `guest-runs/next112-o1-fixed-20261007` under `/mnt/build/llvm/nextstep-bringup`.
-This accepts standalone kernel handoff; it does not accept ROM execution,
-full-file EOF transfer, or userspace boot.
+This accepts standalone kernel handoff; it does not accept complete source-ROM
+POST/boot, full-file EOF transfer, or userspace boot.
 
 `ninja rom-package` depends on that monitor link and produces `mon.bin` (128 KB for RELEASE040),
 `mon.srec` and `mon.prom`. The native Ruby packager checks the pinned original
