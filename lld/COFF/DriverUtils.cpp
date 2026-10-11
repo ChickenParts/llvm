@@ -132,6 +132,7 @@ void LinkerDriver::parseSubsystem(StringRef arg, WindowsSubsystem *sys,
              .Case("efi_runtime_driver", IMAGE_SUBSYSTEM_EFI_RUNTIME_DRIVER)
              .Case("native", IMAGE_SUBSYSTEM_NATIVE)
              .Case("posix", IMAGE_SUBSYSTEM_POSIX_CUI)
+             .Case("windowsce", IMAGE_SUBSYSTEM_WINDOWS_CE_GUI)
              .Case("windows", IMAGE_SUBSYSTEM_WINDOWS_GUI)
              .Case("xbox", IMAGE_SUBSYSTEM_XBOX)
              .Default(IMAGE_SUBSYSTEM_UNKNOWN);

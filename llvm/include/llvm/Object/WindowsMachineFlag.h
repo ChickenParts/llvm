@@ -24,12 +24,12 @@ namespace COFF {
 enum MachineTypes : unsigned;
 }
 
-// Returns a user-readable string for ARMNT, ARM64, AMD64, I386.
+// Returns a user-readable string for ARM, ARMNT, ARM64, AMD64, I386.
 // Other MachineTypes values must not be passed in.
 LLVM_ABI StringRef machineToStr(COFF::MachineTypes MT);
 
 // Maps /machine: arguments to a MachineTypes value.
-// Only returns ARMNT, ARM64, AMD64, I386, or IMAGE_FILE_MACHINE_UNKNOWN.
+// Only returns ARM, ARMNT, ARM64, AMD64, I386, or IMAGE_FILE_MACHINE_UNKNOWN.
 LLVM_ABI COFF::MachineTypes getMachineType(StringRef S);
 
 template <typename T> Triple::ArchType getMachineArchType(T machine) {
@@ -38,6 +38,8 @@ template <typename T> Triple::ArchType getMachineArchType(T machine) {
     return llvm::Triple::ArchType::x86;
   case COFF::IMAGE_FILE_MACHINE_AMD64:
     return llvm::Triple::ArchType::x86_64;
+  case COFF::IMAGE_FILE_MACHINE_ARM:
+    return llvm::Triple::ArchType::arm;
   case COFF::IMAGE_FILE_MACHINE_ARMNT:
     return llvm::Triple::ArchType::thumb;
   case COFF::IMAGE_FILE_MACHINE_ARM64:

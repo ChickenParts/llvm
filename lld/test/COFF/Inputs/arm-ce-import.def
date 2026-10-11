@@ -1,0 +1,3 @@
+LIBRARY test.dll
+EXPORTS
+foo @ 516 NONAME
