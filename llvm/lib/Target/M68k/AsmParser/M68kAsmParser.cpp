@@ -178,6 +178,7 @@ public:
   bool isReg() const override;
   bool isGeneralReg() const;
   bool isSRReg() const;
+  bool isCCRReg() const;
   bool isAReg() const;
   bool isDReg() const;
   bool isFPDReg() const;
@@ -665,6 +666,11 @@ bool M68kOperand::isARII() const {
       (MemOp.DispSize != 0 && MemOp.DispSize != 32))
     return false;
 
+  // Index-suppressed full-format EAs are also a 68020+ feature. The brief
+  // indexed path above remains available on the 68000 family.
+  if (!MemOp.AtLeast68020)
+    return false;
+
   int64_t Value;
   if (MemOp.OuterDisp->evaluateAsAbsolute(Value)) {
     if (MemOp.DispSize == 0 && isInt<16>(Value))
@@ -926,6 +932,10 @@ bool M68kOperand::isGeneralReg() const {
 
 bool M68kOperand::isSRReg() const {
   return isReg() && getReg() == M68k::SR;
+}
+
+bool M68kOperand::isCCRReg() const {
+  return isReg() && getReg() == M68k::CCR;
 }
 
 bool M68kOperand::isAReg() const {

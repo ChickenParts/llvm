@@ -159,7 +159,10 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
   for (auto OP : {ISD::SMULO, ISD::UMULO}) {
     setOperationAction(OP, MVT::i8, Custom);
     setOperationAction(OP, MVT::i16, Custom);
-    setOperationAction(OP, MVT::i32, Custom);
+    // Only the M68020 long multiply instructions report overflow in the CCR.
+    // Earlier CPUs must expand the full-width product and test its high half.
+    setOperationAction(OP, MVT::i32,
+                       Subtarget.atLeastM68020() ? Custom : Expand);
   }
 
   for (auto OP : {ISD::SHL_PARTS, ISD::SRA_PARTS, ISD::SRL_PARTS})
@@ -2508,7 +2511,9 @@ SDValue M68kTargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
       Cond = Cmp;
       addTest = false;
     }
-  } else if (isOverflowArithmetic(CondOpcode)) {
+  } else if (isOverflowArithmetic(CondOpcode) &&
+             isOperationLegalOrCustom(CondOpcode,
+                                      Cond.getNode()->getValueType(0))) {
     // Result is unused here.
     SDValue Result;
     unsigned CCode;
@@ -2672,7 +2677,8 @@ SDValue M68kTargetLowering::LowerBRCOND(SDValue Op, SelectionDAG &DAG) const {
     }
   }
   CondOpcode = Cond.getOpcode();
-  if (isOverflowArithmetic(CondOpcode)) {
+  if (isOverflowArithmetic(CondOpcode) &&
+      isOperationLegalOrCustom(CondOpcode, Cond.getNode()->getValueType(0))) {
     SDValue Result;
     unsigned CCode;
     lowerOverflowArithmetic(Cond, DAG, Result, Cond, CCode);
