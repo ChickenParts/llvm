@@ -271,6 +271,21 @@ stream key, version, guest working directory and argv, and
 `status: staged-not-generated`. The host never executes the M68k PS image and
 does not create `PS.VM.partial`.
 
+The 2026-10-12 NeXTSTEP 3.1 guest trial ran the original DEVELOP generation
+recipe with the complete staged input tree. All scripts loaded through
+`init/systemnames.ps`, and `vmstats` reported shared use of 106236 bytes out
+of 108182 at level 0. The process then raised `stackunderflow` and exited
+with shell status 134; it did not create `PS.VM.partial`. Output-only
+diagnostics identify an empty operand-stack pop in `PSStopped`. The
+original scripts and cleanup have not been changed to bypass this failure.
+This is a generation failure checkpoint, not VM or server acceptance.
+
+The investigation also isolated compiler issue #144: MOVEM collapsing can
+reorder register/value mappings when inserting a register inside an
+accumulated mask. Its relationship to the generation failure is still under
+investigation. Keep failed-run receipts separate from the host staging
+receipt and require a fresh guest run after compiler changes.
+
 Run that staging target after the original PS link succeeds:
 
 ```sh
