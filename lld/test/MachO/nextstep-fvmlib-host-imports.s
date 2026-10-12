@@ -13,6 +13,7 @@
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-host-nonzero-marker.s -o %t/setjmp-host-nonzero-marker.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-nonzero-marker-duplicate.s -o %t/setjmp-nonzero-marker-duplicate.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-section-marker.s -o %t/setjmp-section-marker.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-local-marker-duplicate.s -o %t/setjmp-local-marker-duplicate.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local.s -o %t/local.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local-aux.s -o %t/local-aux.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/host-alias.s -o %t/host-alias.o
@@ -70,6 +71,8 @@
 # RUN: not ld64.lld -arch m68k -static -e _start -o %t/valid-nonzero-marker-nonzero-first %t/main-empty.o %t/setjmp-nonzero-marker-duplicate.o %t/setjmp-host-import.o 2>&1 | FileCheck %s --check-prefix=VALID-NONZERO-MARKER-DUPLICATE
 # RUN: not ld64.lld -arch m68k -static -e _start -o %t/valid-section-marker-host-first %t/main-empty.o %t/setjmp-host-import.o %t/setjmp-section-marker.o 2>&1 | FileCheck %s --check-prefix=VALID-SECTION-MARKER-DUPLICATE
 # RUN: not ld64.lld -arch m68k -static -e _start -o %t/valid-section-marker-section-first %t/main-empty.o %t/setjmp-section-marker.o %t/setjmp-host-import.o 2>&1 | FileCheck %s --check-prefix=VALID-SECTION-MARKER-DUPLICATE
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/local-marker-duplicate-host-first %t/main-empty.o %t/setjmp-host-import.o %t/setjmp-local.o %t/setjmp-local-marker-duplicate.o 2>&1 | FileCheck %s --check-prefix=LOCAL-MARKER-DUPLICATE
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/local-marker-duplicate-host-middle %t/main-empty.o %t/setjmp-local.o %t/setjmp-host-import.o %t/setjmp-local-marker-duplicate.o 2>&1 | FileCheck %s --check-prefix=LOCAL-MARKER-DUPLICATE
 
 # LOCAL: {{[0-9a-f]+}} T _runtime_entry
 # LOCAL-ARCHIVE-LOAD: _runtime_entry forced load of {{.*}}liblocal.a(local.o)
@@ -99,6 +102,9 @@
 # NONZERO-MARKER-DUPLICATE: error: duplicate symbol: .file_definition_libsys_s.B.shlib_setjmp.o
 # VALID-NONZERO-MARKER-DUPLICATE: error: duplicate symbol: .file_definition_libsys_s.B.shlib_setjmp.o
 # VALID-SECTION-MARKER-DUPLICATE: error: duplicate symbol: .file_definition_libsys_s.B.shlib_setjmp.o
+# LOCAL-MARKER-DUPLICATE: error: duplicate symbol: .file_definition_libsys_s.B.shlib_setjmp.o
+# LOCAL-MARKER-DUPLICATE: >>> defined in {{.*}}setjmp-local.o
+# LOCAL-MARKER-DUPLICATE: >>> defined in {{.*}}setjmp-local-marker-duplicate.o
 
 #--- main.s
 .section __TEXT,__text
@@ -205,6 +211,10 @@ _longjmp = 0x05002864
 .globl .file_definition_libsys_s.B.shlib_setjmp.o
 .file_definition_libsys_s.B.shlib_setjmp.o:
   rts
+
+#--- setjmp-local-marker-duplicate.s
+.globl .file_definition_libsys_s.B.shlib_setjmp.o
+.set .file_definition_libsys_s.B.shlib_setjmp.o, 0
 
 #--- host-alias.s
 .globl _runtime_alias

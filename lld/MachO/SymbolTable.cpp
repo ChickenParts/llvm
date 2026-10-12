@@ -129,7 +129,12 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
           (isFixedVMImportMarker &&
            (defined->isFixedVMImportMarker() || existingIsFileMarker)) ||
           (defined->isFixedVMImportMarker() && incomingIsFileMarker);
-      if (fixedVMFileMarkerPair)
+      // Once local bookkeeping replaces the validated host marker, clear the
+      // marker state so a later second local definition remains a duplicate.
+      bool replacingFixedVMFileMarker =
+          defined->isFixedVMImportMarker() && incomingIsFileMarker &&
+          !isFixedVMImportMarker;
+      if (fixedVMFileMarkerPair && !replacingFixedVMFileMarker)
         return defined;
 
       bool replacingFixedVMImport =
@@ -141,7 +146,8 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
         return defined;
       }
 
-      if (isWeakDef && !replacingFixedVMImport) {
+      if (isWeakDef && !replacingFixedVMImport &&
+          !replacingFixedVMFileMarker) {
         // See further comment in createDefined() in InputFiles.cpp
         if (defined->isWeakDef()) {
           defined->privateExtern &= isPrivateExtern;
@@ -166,7 +172,8 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
         return defined;
       }
 
-      if (!replacingFixedVMImport && !isWeakDef && defined->isWeakDef()) {
+      if (!replacingFixedVMImport && !replacingFixedVMFileMarker &&
+          !isWeakDef && defined->isWeakDef()) {
         if (auto concatIsec =
                 dyn_cast_or_null<ConcatInputSection>(defined->isec())) {
           concatIsec->wasCoalesced = true;
@@ -174,7 +181,8 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
             transplantSymbolsAtOffset(concatIsec, isec, defined, defined->value,
                                       value);
         }
-      } else if (!replacingFixedVMImport && !isWeakDef) {
+      } else if (!replacingFixedVMImport && !replacingFixedVMFileMarker &&
+                 !isWeakDef) {
         std::string srcLoc1 = defined->getSourceLocation();
         std::string srcLoc2 = isec ? isec->getSourceLocation(value) : "";
         std::string srcFile1 = toString(defined->getFile());
