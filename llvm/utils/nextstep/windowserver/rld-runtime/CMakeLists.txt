@@ -57,15 +57,29 @@ endif()
 
 find_program(NEXT_RUBY ruby REQUIRED)
 set(NEXT_LLVM_NM "${NEXT_TOOLCHAIN}/bin/llvm-nm")
+set(NEXT_LLVM_READOBJ "${NEXT_TOOLCHAIN}/bin/llvm-readobj")
+foreach(required_tool IN ITEMS "${NEXT_LLVM_NM}" "${NEXT_LLVM_READOBJ}")
+  if(NOT EXISTS "${required_tool}" OR IS_DIRECTORY "${required_tool}")
+    message(FATAL_ERROR "Required LLVM inspection tool is missing: ${required_tool}")
+  endif()
+endforeach()
+
 set(NEXT_FIXTURE_DIR "${CMAKE_BINARY_DIR}/rld-runtime")
 set(NEXT_CALLER_OBJECT "${NEXT_FIXTURE_DIR}/rld-runtime.o")
 set(NEXT_MODULE_OBJECT "${NEXT_FIXTURE_DIR}/rld-module.o")
 set(NEXT_CALLER_EXECUTABLE "${NEXT_FIXTURE_DIR}/rld-runtime")
 set(NEXT_CALLER_MAP "${NEXT_CALLER_EXECUTABLE}.map")
+set(NEXT_HELPER_OBJECT "${NEXT_FIXTURE_DIR}/rld-helper.o")
+set(NEXT_RELOC_MODULE_OBJECT "${NEXT_FIXTURE_DIR}/rld-module-reloc.o")
+set(NEXT_RELOC_EXECUTABLE "${NEXT_FIXTURE_DIR}/rld-runtime-reloc")
+set(NEXT_RELOC_MAP "${NEXT_RELOC_EXECUTABLE}.map")
 set(NEXT_INSPECTION_REPORT "${NEXT_FIXTURE_DIR}/inspection.json")
+set(NEXT_RELOC_INSPECTION_REPORT "${NEXT_FIXTURE_DIR}/relocation-inspection.json")
 set(NEXT_RLD_INSPECTOR "${CMAKE_CURRENT_SOURCE_DIR}/check_rld_runtime.rb")
 set(NEXT_RLD_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/rld-runtime.c")
 set(NEXT_MODULE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/rld-module.c")
+set(NEXT_HELPER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/rld-helper.c")
+set(NEXT_RELOC_MODULE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/rld-module-reloc.c")
 set(NEXT_PROFILE_FLAGS
   --target=m68k-next-nextstep
   "--sysroot=${NEXT_SYSROOT}"
@@ -93,6 +107,24 @@ add_custom_command(
   VERBATIM)
 
 add_custom_command(
+  OUTPUT "${NEXT_HELPER_OBJECT}"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${NEXT_FIXTURE_DIR}"
+  COMMAND "${NEXT_CLANG}" ${NEXT_PROFILE_FLAGS}
+    -c "${NEXT_HELPER_SOURCE}" -o "${NEXT_HELPER_OBJECT}"
+  DEPENDS "${NEXT_HELPER_SOURCE}" "${NEXT_CLANG}"
+  COMMENT "Compiling the base-image helper used by the relocation fixture"
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${NEXT_RELOC_MODULE_OBJECT}"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${NEXT_FIXTURE_DIR}"
+  COMMAND "${NEXT_CLANG}" ${NEXT_PROFILE_FLAGS}
+    -c "${NEXT_RELOC_MODULE_SOURCE}" -o "${NEXT_RELOC_MODULE_OBJECT}"
+  DEPENDS "${NEXT_RELOC_MODULE_SOURCE}" "${NEXT_CLANG}"
+  COMMENT "Compiling the MH_OBJECT module with an external helper call"
+  VERBATIM)
+
+add_custom_command(
   OUTPUT "${NEXT_CALLER_EXECUTABLE}" "${NEXT_CALLER_MAP}"
   COMMAND "${NEXT_LINKER}" -arch m68k -static
     -o "${NEXT_CALLER_EXECUTABLE}"
@@ -107,8 +139,28 @@ add_custom_command(
   COMMENT "Linking the caller against the pinned original SDK RLD archive"
   VERBATIM)
 
+add_custom_command(
+  OUTPUT "${NEXT_RELOC_EXECUTABLE}" "${NEXT_RELOC_MAP}"
+  COMMAND "${NEXT_LINKER}" -arch m68k -static
+    -o "${NEXT_RELOC_EXECUTABLE}"
+    -u libsys_s -alias _exit _os_exit
+    "${NEXT_SYSROOT}/usr/lib/crt0.o"
+    "${NEXT_CALLER_OBJECT}" "${NEXT_HELPER_OBJECT}"
+    -seglinkedit -segprot __LINKEDIT rwx r
+    -map "${NEXT_RELOC_MAP}"
+    "${NEXT_COMPILER_RT}" "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
+  DEPENDS "${NEXT_CALLER_OBJECT}" "${NEXT_HELPER_OBJECT}"
+    "${NEXT_SYSROOT}/usr/lib/crt0.o" "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
+    "${NEXT_COMPILER_RT}" "${NEXT_LINKER}"
+  COMMENT "Linking the helper-bearing caller against the original SDK RLD archive"
+  VERBATIM)
+
 add_custom_target(nextstep-rld-runtime-artifacts
   DEPENDS "${NEXT_CALLER_EXECUTABLE}" "${NEXT_CALLER_MAP}" "${NEXT_MODULE_OBJECT}")
+
+add_custom_target(nextstep-rld-runtime-relocation-artifacts
+  DEPENDS "${NEXT_RELOC_EXECUTABLE}" "${NEXT_RELOC_MAP}"
+    "${NEXT_RELOC_MODULE_OBJECT}")
 
 add_custom_target(nextstep-rld-runtime-inspect
   COMMAND "${NEXT_RUBY}" "${NEXT_RLD_INSPECTOR}"
@@ -120,6 +172,20 @@ add_custom_target(nextstep-rld-runtime-inspect
     --report "${NEXT_INSPECTION_REPORT}"
   DEPENDS nextstep-rld-runtime-artifacts "${NEXT_RLD_INSPECTOR}"
   COMMENT "Inspecting exact RLD fixture Mach-O section flags, alignment, and SDK link provenance"
+  VERBATIM)
+
+add_custom_target(nextstep-rld-runtime-relocation-inspect
+  COMMAND "${NEXT_RUBY}" "${NEXT_RLD_INSPECTOR}"
+    --executable "${NEXT_RELOC_EXECUTABLE}"
+    --module "${NEXT_RELOC_MODULE_OBJECT}"
+    --map "${NEXT_RELOC_MAP}"
+    --sdk-archive "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
+    --llvm-nm "${NEXT_LLVM_NM}"
+    --llvm-readobj "${NEXT_LLVM_READOBJ}"
+    --report "${NEXT_RELOC_INSPECTION_REPORT}"
+    --require-external-helper-relocation
+  DEPENDS nextstep-rld-runtime-relocation-artifacts "${NEXT_RLD_INSPECTOR}"
+  COMMENT "Checking an unresolved module call and its original RLD base-image definition"
   VERBATIM)
 
 add_custom_target(nextstep-rld-runtime-legacy-attributes

@@ -8,15 +8,17 @@ require_relative "macho"
 
 options = {}
 OptionParser.new do |parser|
-  parser.banner = "Usage: check_rld_runtime.rb --executable PATH --module PATH --map PATH --sdk-archive PATH --llvm-nm PATH --report PATH [--require-legacy-text-flags]"
+  parser.banner = "Usage: check_rld_runtime.rb --executable PATH --module PATH --map PATH --sdk-archive PATH --llvm-nm PATH --report PATH [--require-legacy-text-flags] [--require-external-helper-relocation]"
   parser.on("--executable PATH") { |value| options[:executable] = value }
   parser.on("--module PATH") { |value| options[:module] = value }
   parser.on("--map PATH") { |value| options[:map] = value }
   parser.on("--sdk-archive PATH") { |value| options[:sdk_archive] = value }
   parser.on("--llvm-nm PATH") { |value| options[:llvm_nm] = value }
+  parser.on("--llvm-readobj PATH") { |value| options[:llvm_readobj] = value }
   parser.on("--report PATH") { |value| options[:report] = value }
   parser.on("--require-legacy-text-flags") { options[:require_legacy_flags] = true }
   parser.on("--require-legacy-rld-load-commands") { options[:require_legacy_commands] = true }
+  parser.on("--require-external-helper-relocation") { options[:require_external_helper] = true }
 end.parse!
 
 %i[executable module map sdk_archive llvm_nm report].each do |key|
@@ -35,6 +37,18 @@ def defined_symbols(llvm_nm, path, archive: false)
     next unless fields.length >= 3
 
     { "type" => fields[-2], "name" => fields[-1], "line" => line.strip }
+  end
+end
+
+def undefined_symbols(llvm_nm, path)
+  output, status = Open3.capture2e(llvm_nm, "--undefined-only", path)
+  raise "llvm-nm failed for undefined symbols in #{path} (#{status.exitstatus}):\n#{output}" unless status.success?
+
+  output.lines.filter_map do |line|
+    fields = line.split
+    next if fields.empty?
+
+    { "name" => fields[-1], "line" => line.strip }
   end
 end
 
@@ -81,7 +95,7 @@ def image_report(image, required_type, llvm_nm)
                 "address" => format("0x%08x", text.address),
                 "size" => text.size },
     "debug_sections" => debug_sections.map(&:name),
-    "defined_symbols" => symbols.select { |item| item.fetch("name").match?(/\A_(main|rld_(load|load_basefile|lookup)|rld_fixture_value)\z/) }
+    "defined_symbols" => symbols.select { |item| item.fetch("name").match?(/\A_(main|rld_(load|load_basefile|lookup)|rld_fixture_(value|helper))\z/) }
                        .map { |item| item.slice("name", "type") } }
 end
 
@@ -115,6 +129,40 @@ begin
   module_symbols = report.dig("module", "defined_symbols").map { |item| item.fetch("name") }
   raise "module does not define _rld_fixture_value" unless module_symbols.include?("_rld_fixture_value")
   NextstepRldRuntime.require_pinned_rld_fvmlib(executable)
+
+  if options[:require_external_helper]
+    unless options[:llvm_readobj]
+      raise "--require-external-helper-relocation requires --llvm-readobj"
+    end
+    caller_helper = report.dig("executable", "defined_symbols").find do |item|
+      item.fetch("name") == "_rld_fixture_helper"
+    end
+    unless caller_helper && caller_helper.fetch("type") == "T"
+      raise "base executable does not define _rld_fixture_helper as code"
+    end
+
+    module_undefined = undefined_symbols(options.fetch(:llvm_nm), options.fetch(:module))
+    unless module_undefined.any? { |item| item.fetch("name") == "_rld_fixture_helper" }
+      raise "relocation module does not reference undefined _rld_fixture_helper"
+    end
+
+    relocation_output, relocation_status = Open3.capture2e(
+      options.fetch(:llvm_readobj), "--relocations", "--expand-relocs", options.fetch(:module))
+    unless relocation_status.success?
+      raise "llvm-readobj failed for #{options.fetch(:module)} (#{relocation_status.exitstatus}):\n#{relocation_output}"
+    end
+    relocation_lines = relocation_output.lines.grep(/_rld_fixture_helper/)
+    if relocation_lines.empty?
+      raise "relocation module has no relocation naming _rld_fixture_helper:\n#{relocation_output}"
+    end
+    report["external_helper_relocation"] = {
+      "base_definition" => caller_helper,
+      "module_undefined_symbol" => module_undefined.find do |item|
+        item.fetch("name") == "_rld_fixture_helper"
+      end,
+      "relocation_output" => relocation_lines.map(&:strip)
+    }
+  end
 
   link_map = File.read(options.fetch(:map))
   unless link_map.include?("/usr/lib/crt0.o") && link_map.include?("rld-runtime.o")

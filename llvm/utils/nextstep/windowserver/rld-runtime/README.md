@@ -1,8 +1,8 @@
 # Original SDK RLD runtime fixture
 
-This isolated Ninja project builds a small M68k executable with the pinned
-NeXTSTEP 3.1 SDK and a plain `MH_OBJECT` module. The executable first asks the
-original SDK `rld_load_basefile` to load itself, then calls `rld_load` on the
+This isolated Ninja project builds small M68k executables with the pinned
+NeXTSTEP 3.1 SDK and plain `MH_OBJECT` modules. Each executable asks the
+original SDK `rld_load_basefile` to load itself, then calls `rld_load` on its
 module, looks up `_rld_fixture_value`, and invokes it. Each phase prints a
 separate marker and status; a successful module call prints value `42`.
 
@@ -19,20 +19,31 @@ attributes, which is the spelling accepted by the original loader. The regular
 inspect target records the actual flags without changing them. The fixture
 intentionally contains no debug information.
 
+The separate `nextstep-rld-runtime-relocation-inspect` target checks a second
+module variant: its caller defines `_rld_fixture_helper` to return `1`, while
+the module calls that external function and adds `41`. The host check requires
+the helper definition in the caller, an undefined helper reference in the
+module, and an emitted relocation naming that symbol. This prepares a real
+base-image resolution test after the original loader's `LC_DYSYMTAB` blocker is
+fixed; no guest relocation success is claimed yet.
+
 The inspector also records Mach-O load-command compatibility. The pinned
 NeXTSTEP RLD source accepts segment/symbol-table, FVMLIB, thread, and identify
-commands, but its input-object parser has no `LC_DYSYMTAB` case. Current LLVM
-object output includes that command, so the separately named
-`nextstep-rld-runtime-legacy-load-commands` check reports this second blocker.
-The selected NeXTSTEP 3.1 guest reproduced both boundaries. With the baseline
-compiler, `rld_load_basefile` returned success, then `rld_load` rejected the
-module's `__TEXT,__text` flags (`0x80000400`, `PURE_INSTRUCTIONS` and
-`SOME_INSTRUCTIONS`). With the fixed compiler, the same base-file phase
-returned success and the module's text flags were `0x00000000`, but `rld_load`
-then rejected load command 2 as unknown. The maintained host check reports
-that command as `LC_DYSYMTAB`. The raw module was passed directly to RLD in
-both trials; no object-byte rewriting or successful module-load claim is part
-of this fixture.
+commands, but its input-object parser has no `LC_DYSYMTAB` case. The initial
+issue #145 fixed-flags guest candidate still emitted that command, so the
+original loader rejected the raw module at command 2; that blocker was tracked
+as issue #146. The current fixed-toolchain output omits `LC_DYSYMTAB`, and the
+maintained `nextstep-rld-runtime-legacy-load-commands` host check passes. No
+guest run with that newer candidate has been made yet.
+
+The selected NeXTSTEP 3.1 guest recorded the earlier boundaries. With the
+baseline compiler, `rld_load_basefile` returned success, then `rld_load`
+rejected the module's `__TEXT,__text` flags (`0x80000400`, `PURE_INSTRUCTIONS`
+and `SOME_INSTRUCTIONS`). With the issue #145 fixed-flags candidate, the same
+base-file phase returned success and the module's text flags were `0x00000000`,
+but `rld_load` rejected load command 2 as unknown. The raw module was passed
+directly to RLD in both trials; no object-byte rewriting or successful module
+load claim is part of those receipts.
 
 Configure with Ninja and the existing canonical toolchain:
 
@@ -42,7 +53,8 @@ cmake -S llvm/utils/nextstep/windowserver/rld-runtime \
   -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=llvm/utils/nextstep/windowserver/cmake/NeXTSTEPToolchain.cmake
 ninja -C /mnt/build/llvm/issue145-rld-runtime-20261012/build \
-  nextstep-rld-runtime-unit-tests nextstep-rld-runtime-inspect
+  nextstep-rld-runtime-unit-tests nextstep-rld-runtime-inspect \
+  nextstep-rld-runtime-relocation-inspect
 ```
 
 The runtime executable is a guest artifact. Building and inspecting it on the
