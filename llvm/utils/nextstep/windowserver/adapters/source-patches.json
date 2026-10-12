@@ -1,0 +1,16 @@
+{
+  "stream/unixfopen.c": {
+    "id": "stream-unixfopen-cast-lvalue-store",
+    "input_sha256": "96bd4eb28099a7a2aba9aa5b757d1d36f2899043b073514368d126471f514226",
+    "replacements": [
+      {
+        "before": "  FileFd(stm) = fd;\n",
+        "after": "  stm->data.a = (long)(int)fd;\n"
+      },
+      {
+        "before": "  stm->cnt = FileSize(stm) = statBuf.st_size;\n",
+        "after": "  stm->data.b = (long)(int)statBuf.st_size;\n  stm->cnt = (int)statBuf.st_size;\n"
+      }
+    ]
+  }
+}

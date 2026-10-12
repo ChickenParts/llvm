@@ -9,6 +9,7 @@ require "optparse"
 require "pathname"
 require "rbconfig"
 require "tmpdir"
+require_relative "source_adapters"
 
 options = {}
 OptionParser.new do |parser|
@@ -16,6 +17,7 @@ OptionParser.new do |parser|
   parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
   parser.on("--manifest PATH") { |value| options[:manifest] = value }
   parser.on("--pinned-manifest PATH") { |value| options[:pinned_manifest] = value }
+  parser.on("--source-adapters PATH") { |value| options[:source_adapters] = value }
   parser.on("--stage NAME") { |value| options[:stage] = value }
   parser.on("--destination PATH") { |value| options[:destination] = value }
   parser.on("--allowed-output-root PATH") { |value| options[:allowed_output_root] = value }
@@ -67,22 +69,30 @@ def checked_output_path(root, relative)
   output
 end
 
-def copy_if_different(source_root, source_relative, destination_root, destination_relative)
+def copy_if_different(source_root, source_relative, destination_root, destination_relative,
+                      source_adapters: {}, adapter_receipts: nil)
   source = checked_source_path(source_root, source_relative)
   destination = checked_output_path(destination_root, destination_relative)
   raise "missing source input #{source}" unless File.file?(source)
 
-  FileUtils.mkdir_p(File.dirname(destination))
-  return if File.file?(destination) && FileUtils.compare_file(source, destination)
+  original_contents = File.binread(source)
+  staged_contents, adapter_receipt = NextstepWindowServerSourceAdapters.apply(
+    source_relative, original_contents, source_adapters)
+  adapter_receipts << adapter_receipt if adapter_receipt && adapter_receipts
 
-  FileUtils.copy_file(source, destination)
+  FileUtils.mkdir_p(File.dirname(destination))
+  return if File.file?(destination) && File.binread(destination) == staged_contents
+
+  File.binwrite(destination, staged_contents)
 end
 
 source_root = File.realpath(options.fetch(:source_root))
 startup_root = File.realpath(options.fetch(:startup_root))
 manifest_path = File.realpath(options.fetch(:manifest))
 pinned_manifest_path = File.realpath(options.fetch(:pinned_manifest))
+source_adapter_path = File.realpath(options.fetch(:source_adapters))
 manifest = JSON.parse(File.read(manifest_path))
+source_adapters = JSON.parse(File.read(source_adapter_path))
 stage = options.fetch(:stage)
 abort "unknown stage #{stage}" unless %w[DEVELOP EXPORT].include?(stage)
 
@@ -128,6 +138,7 @@ generated_status = []
 staged_c = []
 staged_asm = []
 staged_files = []
+source_adapter_receipts = []
 
 manifest.fetch("packages").each do |package_record|
   package = package_record.fetch("package")
@@ -135,7 +146,9 @@ manifest.fetch("packages").each do |package_record|
 
   package_record.fetch("sources").fetch(stage).each do |source_name|
     relative_output = File.join(package, source_name)
-    copy_if_different(source_root, relative_output, destination, relative_output)
+    copy_if_different(source_root, relative_output, destination, relative_output,
+                      source_adapters: source_adapters,
+                      adapter_receipts: source_adapter_receipts)
     staged_c << relative_output
     staged_files << relative_output
   end
@@ -220,6 +233,7 @@ status = {
   "stage" => stage,
   "host_generator_runtime" => options[:csh] ? File.realpath(options[:csh]) : nil,
   "host_generators" => generated_status,
+  "output_only_source_adapters" => source_adapter_receipts,
   "staged_c_sources" => staged_c,
   "staged_assembly_sources" => staged_asm,
   "staged_file_count" => staged_files.uniq.size,
@@ -235,5 +249,6 @@ if options[:csh]
        "#{generated_status.count { |item| item.fetch("status") == "executed" }} host generators executed"
 else
   puts "UNSUPPORTED host generator runtime: csh is absent; staged #{stage} with " \
-       "#{staged_c.size} C units, #{staged_asm.size} assembly units and pinned generated inputs"
+       "#{staged_c.size} C units, #{staged_asm.size} assembly units, " \
+       "#{source_adapter_receipts.size} output-only source adapters and pinned generated inputs"
 end
