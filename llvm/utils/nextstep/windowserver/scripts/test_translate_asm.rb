@@ -138,6 +138,11 @@ class NextstepAssemblyTranslationTest < Minitest::Test
     ASM
   end
 
+  def test_translates_address_register_subtraction
+    result = translate("\tsubw #12,sp\n")
+    assert_equal "\tsuba.w #12, %sp\n", result.output
+  end
+
   def test_translates_multiple_globals_link_and_stack_movem_masks
     source = <<~ASM
       .globl _first,_second
@@ -159,6 +164,27 @@ class NextstepAssemblyTranslationTest < Minitest::Test
       \tmovem.l %d2-%d3, -(%sp)
     ASM
     assert_equal 2, result.adapter_counts.fetch('movem_masks_expanded')
+  end
+
+  def test_normalizes_common_symbol_directive
+    result = translate(".comm _mach_init_routine,4\n")
+    assert_equal ".comm _mach_init_routine, 4\n", result.output
+  end
+
+  def test_normalizes_fvmlib_startup_section_directives
+    result = translate(".fvmlib_init0\n__fvmlib_init0:\n.fvmlib_init1\n__fvmlib_init1:\n")
+    assert_equal <<~ASM, result.output
+      .section __TEXT,__fvmlib_init0
+      __fvmlib_init0:
+      .section __TEXT,__fvmlib_init1
+      __fvmlib_init1:
+    ASM
+    assert_equal 2, result.adapter_counts.fetch('fvmlib_init_sections_normalized')
+  end
+
+  def test_preserves_nop_instruction
+    result = translate("\tnop\n")
+    assert_equal "\tnop\n", result.output
   end
 
   def test_translates_even_and_numeric_macro_movem_masks
