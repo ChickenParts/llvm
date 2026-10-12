@@ -15,7 +15,8 @@
 # RUN: llvm-nm -n %t/fixedvm-alias | FileCheck %s --check-prefix=FIXEDVM-SYMS
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/main-indirect.s -o %t/main-indirect.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/indirect.s -o %t/indirect.o
-# RUN: llvm-ar rcs %t/libindirect.a %t/indirect.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/actual.s -o %t/actual.o
+# RUN: llvm-ar rcs %t/libindirect.a %t/indirect.o %t/actual.o
 # RUN: ld64.lld -arch m68k -static -e _start -alias _indirect_base _cli_alias -o %t/indirect-alias %t/main-indirect.o %t/libindirect.a -why_load | FileCheck %s --check-prefix=INDIRECT-LOAD
 # RUN: llvm-nm -n %t/indirect-alias | FileCheck %s --check-prefix=INDIRECT-SYMS
 
@@ -96,10 +97,12 @@ _start:
   rts
 
 #--- indirect.s
+.globl _indirect_base
+.set _indirect_base, _actual_function
+
+#--- actual.s
 .section __TEXT,__text
 .globl _actual_function
 _actual_function:
   moveq #73, %d0
   rts
-.globl _indirect_base
-.set _indirect_base, _actual_function
