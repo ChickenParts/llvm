@@ -119,7 +119,7 @@ def extract_psvm_template_inputs(template_path)
     command = tokens[index]
     next unless command[0] == :word && %w[run Run].include?(command[1])
 
-    token = tokens[index - 1]
+    token = tokens[index - 1] if index.positive?
     unless token && token[0] == :string
       raise "unsupported or unresolved PS.VM template run operand before #{command[1]}"
     end

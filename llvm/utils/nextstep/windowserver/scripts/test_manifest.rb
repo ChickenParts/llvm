@@ -172,6 +172,13 @@ Dir.mktmpdir("nextstep-windowserver-manifest-") do |temporary_root|
       abort "#{kind} template reference failed for the wrong reason: #{stdout}#{stderr}"
     end
   end
+
+  File.write(template_path, "run (/INIT/internalfont.ps)\n")
+  stdout, stderr, status = invoke(manifest_script, source_root, startup_root, "--print")
+  abort "leading computed run operand was accepted" if status.success?
+  unless "#{stdout}#{stderr}".include?("unsupported or unresolved PS.VM template run operand")
+    abort "leading computed run operand failed for the wrong reason: #{stdout}#{stderr}"
+  end
 end
 
 puts "manifest tests pass: active/commented template inputs, hashes, omissions, missing units, and escapes"
