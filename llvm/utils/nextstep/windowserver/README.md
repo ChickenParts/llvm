@@ -270,13 +270,14 @@ copies `PS`, `registernames.ps`, and `exec_copyright.ps` there. The derived
 template applies only the pinned Makefile substitutions for `/INIT/`,
 `/SOURCES/`, `/CUSTOMDICTNAME/`, and its `VAX ONLY`/`PRODUCT ONLY` line filters.
 The run directory includes `generate-vm.sh`, generated from the receipt's
-validated `guest_recipe.argv` with POSIX shell quoting. It clears any stale
-`PS.VM.partial`, runs the original command, propagates the PS exit status, and
-prints `LLVM-NEXT-PSVM-STATUS` markers. A zero status is reported only as
-`CANDIDATE_NOT_ACCEPTED` when the output file exists; the launcher does not
-perform VM reload or acceptance checks. Run it on the guest from the bundle's
-`DEVELOP-mc68020` directory with `/bin/sh ./generate-vm.sh`, rather than typing
-the PostScript expression through QMP. The bundle receipt records input and
+validated `guest_recipe.argv` with POSIX shell quoting. It refuses to overwrite
+an existing `PS.VM.partial`, runs the original command, propagates the PS exit
+status, and prints `LLVM-NEXT-PSVM-STATUS` markers. A zero status is reported
+only as `CANDIDATE_NOT_ACCEPTED` when the output file exists; the launcher does
+not perform VM reload or acceptance checks. Run it on the guest from the
+bundle's `DEVELOP-mc68020` directory with `/bin/sh ./generate-vm.sh`, rather
+than typing the PostScript expression through QMP. For another attempt after
+an output exists, stage a fresh bundle. The bundle receipt records input and
 output hashes, the launcher hash, exact DEVELOP VMFLAGS, stream key, version,
 guest working directory and argv, and
 `status: staged-not-generated`. The host never executes the M68k PS image and

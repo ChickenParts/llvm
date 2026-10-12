@@ -221,6 +221,7 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
     File.stat(launcher_path).mode & 0o111 == 0o111
   abort "guest launcher status marker is not documented" unless
     launcher.fetch("status_marker") == "LLVM-NEXT-PSVM-STATUS"
+  launcher_bytes = File.binread(launcher_path)
 
   # Replace the staged M68k executable with a host-only fake. This exercises
   # shell quoting and launcher status handling without running target code.
@@ -255,6 +256,21 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   abort "successful launcher claimed acceptance" unless
     launcher_output.include?("LLVM-NEXT-PSVM-STATUS: CANDIDATE_NOT_ACCEPTED")
 
+  candidate_path = File.join(run_root, "PS.VM.partial")
+  candidate_bytes = File.binread(candidate_path)
+  blocked_argv_log = File.join(valid.fetch(:allowed_root), "blocked-guest-argv.json")
+  launcher_output, launcher_status = Open3.capture2e(
+    { "PSVM_ARGV_LOG" => blocked_argv_log, "PSVM_FAKE_MODE" => "failure" },
+    "./generate-vm.sh", chdir: run_root
+  )
+  abort "guest launcher did not refuse to overwrite an existing candidate" if launcher_status.success?
+  abort "existing candidate refusal did not emit its status marker" unless
+    launcher_output.include?("LLVM-NEXT-PSVM-STATUS: FAILED_OUTPUT_EXISTS")
+  abort "existing PS.VM.partial was modified" unless File.binread(candidate_path) == candidate_bytes
+  abort "guest launcher invoked PS while an output candidate already existed" if
+    File.exist?(blocked_argv_log)
+
+  File.unlink(candidate_path)
   launcher_output, launcher_status = Open3.capture2e(
     { "PSVM_ARGV_LOG" => argv_log, "PSVM_FAKE_MODE" => "failure" },
     "./generate-vm.sh", chdir: run_root
@@ -262,7 +278,7 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   abort "guest launcher did not preserve a nonzero PS status" unless launcher_status.exitstatus == 7
   abort "failed launcher did not emit its status marker" unless
     launcher_output.include?("LLVM-NEXT-PSVM-STATUS: FAILED_EXIT_7")
-  abort "failed launcher left stale candidate output" if File.exist?(File.join(run_root, "PS.VM.partial"))
+  abort "failed launcher created candidate output" if File.exist?(candidate_path)
 
   launcher_output, launcher_status = Open3.capture2e(
     { "PSVM_ARGV_LOG" => argv_log, "PSVM_FAKE_MODE" => "missing-output" },
@@ -274,6 +290,10 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   abort "missing-output launcher claimed a candidate" if
     launcher_output.include?("CANDIDATE_NOT_ACCEPTED")
   abort "missing-output launcher left stale candidate output" if File.exist?(File.join(run_root, "PS.VM.partial"))
+  abort "guest launcher does not use original Bourne-compatible dirname quoting" unless
+    launcher_bytes.include?("launcher_dir=`dirname \"$0\"`")
+  abort "guest launcher uses non-Bourne parameter trimming for its path" if
+    launcher_bytes.include?("${0%/*}")
 
   receipt_directory = File.join(valid.fetch(:allowed_root), "receipt-collision")
   FileUtils.mkdir_p(receipt_directory)

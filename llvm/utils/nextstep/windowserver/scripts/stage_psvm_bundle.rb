@@ -177,20 +177,17 @@ module NextstepWindowServerPSVMBundle
       # Generated from the validated guest_recipe.argv in bundle-receipt.json.
       set -u
 
-      case "$0" in
-        */*) launcher_dir=${0%/*} ;;
-        *) launcher_dir=. ;;
-      esac
-      if [ -z "$launcher_dir" ]; then
-        launcher_dir=/
-      fi
+      launcher_dir=`dirname "$0"` || {
+        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_CANNOT_FIND_BUNDLE'
+        exit 125
+      }
       CDPATH= cd "$launcher_dir" || {
         printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_CANNOT_ENTER_BUNDLE'
         exit 125
       }
 
-      if ! rm -f PS.VM.partial; then
-        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_CANNOT_CLEAR_OUTPUT'
+      if [ -f PS.VM.partial ] || [ -d PS.VM.partial ]; then
+        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_OUTPUT_EXISTS'
         exit 1
       fi
 
