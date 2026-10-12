@@ -65,6 +65,14 @@ if source_root
   specifications = JSON.parse(File.read(
     File.expand_path("../adapters/source-patches.json", __dir__)))
   expected_outputs = {
+    "mp/mpconv12.c" => [
+      "#if __GNUC__ && ISP == isp_mc68020 && !defined(__clang__)\n",
+      "if (_roll_shift != 0)"
+    ],
+    "bitmap/bm34comp.c" => [
+      "#if __GNUC__ && ISP == isp_mc68020 && !defined(__clang__)\n",
+      "#define STOREIT(p,v) do { *((unsigned int *)(p)) = (v); (p) += 2; } while (0)\n"
+    ],
     "fonts/fontbuild.c" => [
       "fontCtx->fontBuild._freeGlbClr = (string)(result + 1);\n",
       "fontCtx->fontBuild._glbClrLst = (string)g;\n",
@@ -96,6 +104,8 @@ if source_root
   end
 
   legacy_forms = {
+    "mp/mpconv12.c" => ["#define RollRight(d,n) d = (d RSHIFT n) | (d LSHIFT (32-n))"],
+    "bitmap/bm34comp.c" => ["#if __GNUC__ && ISP == isp_mc68020 \n"],
     "fonts/fontbuild.c" => [
       "return freeGlbClr++;",
       "return freeGlbCntr++;",
