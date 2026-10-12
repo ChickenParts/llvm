@@ -1146,14 +1146,19 @@ class MxFMovemData_RM<MxOpBundle EAOp, MxEncMemOp EAEnc,
   );
 }
 
-// The NeXT ROM probes use the architecture's static masks in the two
-// auto-update modes. Control addressing modes are handled by the same FPU
-// instruction format in the next extension of this MC surface.
+// The static mask's bit order depends on the addressing mode: predecrement
+// uses FP7..FP0, while postincrement and control modes use FP0..FP7.
 def FMOVEMX_e_M
     : MxFMovemData_MR<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">,
                       0b00, MxFPMoveMask>;
 def FMOVEMX_o_M
     : MxFMovemData_RM<MxOp32AddrMode_o, MxEncAddrMode_o<"src">,
+                      0b10, MxInverseFPMoveMask>;
+def FMOVEMX_p_M
+    : MxFMovemData_MR<MxOp32AddrMode_p, MxEncAddrMode_p<"dst">,
+                      0b10, MxInverseFPMoveMask>;
+def FMOVEMX_p_R
+    : MxFMovemData_RM<MxOp32AddrMode_p, MxEncAddrMode_p<"src">,
                       0b10, MxInverseFPMoveMask>;
 
 class MxFMovemControl_MR<MxOpBundle EAOp, MxEncMemOp EAEnc>
@@ -1184,6 +1189,32 @@ def FMOVEML_e_C
     : MxFMovemControl_MR<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">>;
 def FMOVEML_o_C
     : MxFMovemControl_RM<MxOp32AddrMode_o, MxEncAddrMode_o<"src">>;
+def FMOVEML_p_C
+    : MxFMovemControl_MR<MxOp32AddrMode_p, MxEncAddrMode_p<"dst">>;
+def FMOVEML_p_R
+    : MxFMovemControl_RM<MxOp32AddrMode_p, MxEncAddrMode_p<"src">>;
+
+// FINT's memory form uses the source data format in the extension word and
+// the normal EA encoding. Keep the MC-only definition separate from the
+// register-to-register form so its EA semantics are explicit.
+class MxFINT_EA_FP_MC<string Size, bits<3> Format,
+                      MxOpBundle EAOp, MxEncMemOp EAEnc>
+    : MxInst<(outs MxOp32AddrMode_fpr.Op:$dst), (ins EAOp.Op:$src),
+             "fint."#Size#"\t$src, $dst", []> {
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881OrFPUEmulationOrM68060];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b010, Format, (operand "$dst", 3), 0b0000001),
+    EAEnc.Supplement
+  );
+}
+
+def FINT_D_p_FP
+    : MxFINT_EA_FP_MC<"d", 0b101, MxOp32AddrMode_p,
+                      MxEncAddrMode_p<"src">>;
 
 class MxFPUCoprocessorOp<dag outs, dag ins, string asm>
     : MxInst<outs, ins, asm, []> {
