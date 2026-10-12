@@ -122,6 +122,7 @@ execute_process(
     --toolchain "${NEXT_TOOLCHAIN}"
     --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
+    --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --output "${NEXT_PROVENANCE}"
   RESULT_VARIABLE provenance_status
   OUTPUT_VARIABLE NEXT_PROVENANCE_FINGERPRINT
@@ -165,6 +166,7 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
   "${NEXT_TOOLCHAIN}/bin/clang"
@@ -426,8 +428,21 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
+    --provenance-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
+    --manifest "${NEXT_BUILD_MANIFEST}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --startup-root "${NEXT_STARTUP_ROOT}"
+    --kernel-root "${NEXT_KERNEL_ROOT}"
+    --public-include-root "${NEXT_PUBLIC_INCLUDE_ROOT}"
+    --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
+    --sdk-root "${NEXT_SYSROOT}"
+    --toolchain "${NEXT_TOOLCHAIN}"
+    --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+    --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
+    --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-  COMMENT "Checking manifest and staging rejection cases"
+  COMMENT "Checking manifest, staging, and provenance cases"
   VERBATIM)
 
 message(STATUS "WindowServer overlay declares ${NEXT_PACKAGE_COUNT} package/archive groups for ${NEXT_BUILD_STAGE}")
