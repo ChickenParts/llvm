@@ -88,3 +88,21 @@ source. It writes direct SDK `write(1, ...)` checkpoints at main entry, around
 fault. The diagnostic run is not a runtime pass; preserve the existing
 acceptance receipt and use a new run-specific observation for any approved
 execution.
+
+The state-only follow-up avoids stdio and port calls entirely. It uses a
+separate generated startup object with markers around the optional Mach
+callback and `_compat_init`, then uses raw `write(1, ...)` calls in `main` to
+print the callback pointer, `task_self()`, `PORT_ENABLED`, and each marker as
+eight-digit hexadecimal values:
+
+```sh
+ninja -C "$BUILD" nextstep-windowserver-legacy-mach-compat-guest-state-diagnostic
+STATE="$BUILD/generated/legacy-mach/legacy-mach-port-state-diagnostic"
+sha256sum "$STATE" "$STATE.map"
+```
+
+`callback_returned=0` and `compat_entered=0` with
+`optional_mach_joined=1` mean the original conditional startup branch skipped
+the compatibility hook; a nonzero `compat_entered` records that startup
+reached the call. This separate target does not replace or modify the normal
+smoke executable.
