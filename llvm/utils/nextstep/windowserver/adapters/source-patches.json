@@ -12,5 +12,15 @@
         "after": "  stm->data.b = (long)(int)statBuf.st_size;\n  stm->cnt = (int)statBuf.st_size;\n"
       }
     ]
+  },
+  "devpattern/patternpriv.h": {
+    "id": "devpattern-patternpriv-private-declaration",
+    "input_sha256": "bb7900b583d1cdc967fa636566a7262143581924ed8829d6600a880461b913be",
+    "replacements": [
+      {
+        "before": "extern PScreenPrivate AllocScreenPrivate();\n",
+        "after": ""
+      }
+    ]
   }
 }

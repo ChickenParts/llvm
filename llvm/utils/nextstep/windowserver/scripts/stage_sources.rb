@@ -168,7 +168,9 @@ manifest.fetch("packages").each do |package_record|
   end
   copied_headers.uniq.each do |header_name|
     relative_output = File.join(package, header_name)
-    copy_if_different(source_root, relative_output, destination, relative_output)
+    copy_if_different(source_root, relative_output, destination, relative_output,
+                      source_adapters: source_adapters,
+                      adapter_receipts: source_adapter_receipts)
     staged_files << relative_output
   end
 
