@@ -15,6 +15,49 @@ def sha256(path)
   Digest::SHA256.file(path).hexdigest
 end
 
+def parse_ind_list(bytes)
+  unless bytes.valid_encoding? && bytes.ascii_only? && bytes.end_with?("\n")
+    raise CompatStartupError, "pinned IND_LIST is not newline-terminated ASCII"
+  end
+  names = bytes.lines.map(&:chomp)
+  unless names.all? { |name| name.match?(/\A_[A-Za-z0-9_]+\z/) } &&
+         names == names.uniq.sort
+    raise CompatStartupError, "pinned IND_LIST is not a unique, sorted list of symbol names"
+  end
+  names
+end
+
+def apply_indr_n_to_original_source(source, names)
+  counts = Hash.new(0)
+  rewritten = source.lines.map do |line|
+    code, separator, comment = line.partition("|")
+    names.each do |name|
+      pattern = /(?<![A-Za-z0-9_])#{Regexp.escape(name)}(?![A-Za-z0-9_])/
+      code = code.gsub(pattern) do
+        counts[name] += 1
+        "_#{name}"
+      end
+    end
+    code + (separator.empty? ? "" : separator + comment)
+  end.join
+  renamed = counts.keys.sort
+  declarations = Hash.new(0)
+  source.lines.each do |line|
+    code = line.partition("|").first
+    renamed.each do |name|
+      if code.match?(/^\s*\.globl\s+#{Regexp.escape(name)}\s*$/i) ||
+         code.match?(/^\s*\.comm\s+#{Regexp.escape(name)}\s*,/i)
+        declarations[name] += 1
+      end
+    end
+  end
+  unless declarations == renamed.to_h { |name| [name, 1] }
+    raise CompatStartupError,
+          "IND_LIST matches are not each declared exactly once as external startup globals: #{declarations.inspect}"
+  end
+  [rewritten, counts.sort.to_h]
+end
+
 def within?(path, root)
   Pathname.new(path).relative_path_from(Pathname.new(root)).to_s != ".." &&
     !Pathname.new(path).relative_path_from(Pathname.new(root)).to_s.start_with?("../")
@@ -62,6 +105,41 @@ begin
     raise CompatStartupError, "startup root differs from the checked-in startup manifest"
   end
 
+  live_indirection = manifest.fetch("startup_indirection_manifest")
+  pinned_indirection = pinned_manifest.fetch("startup_indirection_manifest")
+  unless live_indirection == pinned_indirection
+    raise CompatStartupError, "generated manifest startup IND_LIST pins differ from the checked-in manifest"
+  end
+  expected_indirection_root = File.realpath(File.join(startup_root, "../.."))
+  unless File.realpath(live_indirection.fetch("root")) == expected_indirection_root
+    raise CompatStartupError, "startup IND_LIST root differs from the pinned libc source tree"
+  end
+  ind_list_path = File.realpath(File.join(expected_indirection_root, "IND_LIST"))
+  unless ind_list_path == File.join(expected_indirection_root, "IND_LIST")
+    raise CompatStartupError, "IND_LIST resolves through an unexpected path"
+  end
+  ind_list_sha = live_indirection.fetch("files").fetch("IND_LIST")
+  actual_ind_list_sha = sha256(ind_list_path)
+  unless actual_ind_list_sha == ind_list_sha
+    raise CompatStartupError,
+          "pinned IND_LIST hash changed: expected #{ind_list_sha}, got #{actual_ind_list_sha}"
+  end
+  ind_list_bytes = File.binread(ind_list_path)
+  ind_list_names = parse_ind_list(ind_list_bytes)
+
+  makefile_path = File.realpath(File.join(startup_root, "Makefile"))
+  expected_makefile_sha = live_startup.fetch("files").fetch("Makefile")
+  unless sha256(makefile_path) == expected_makefile_sha
+    raise CompatStartupError, "pinned startup Makefile hash changed"
+  end
+  makefile = File.read(makefile_path)
+  unless makefile.match?(/^INDRFILE=\s*\.\.\/\.\.\/IND_LIST\s*$/) &&
+         makefile.match?(/^\s*indr -n \$\(INDRFILE\) \$\$i x\.o;\s*\\\s*$/) &&
+         makefile.match?(/^\s*mv x\.o \$\$i;\s*\\\s*$/) &&
+         makefile.match?(/^install:\s*DSTROOT clean indr(?:\s|$)/)
+    raise CompatStartupError, "pinned startup Makefile no longer matches the archived indr -n install step"
+  end
+
   input = File.realpath(File.join(startup_root, "crt0.s"))
   expected_input = File.join(startup_root, "crt0.s")
   unless input == expected_input
@@ -106,13 +184,22 @@ begin
     raise CompatStartupError, "preprocessing changed the seven pinned startup STABS records"
   end
 
+  namespaced_source, indirection_counts = apply_indr_n_to_original_source(
+    preprocessed_source, ind_list_names
+  )
+  expected_indirection = %w[_NXArgc _NXArgv _environ _mach_init_routine]
+  unless indirection_counts.keys.sort == expected_indirection.sort
+    raise CompatStartupError,
+          "original startup IND_LIST matches differ from the reviewed globals: #{indirection_counts.inspect}"
+  end
+
   callback = /^(\s*jsr\s+a0@\s*\|\s*\(\*mach_init_routine\)\(\)\s*)$/i
-  callback_count = preprocessed_source.lines.count { |line| line.match?(callback) }
+  callback_count = namespaced_source.lines.count { |line| line.match?(callback) }
   unless callback_count == 1
     raise CompatStartupError, "expected one preprocessed Mach initializer callback, found #{callback_count}"
   end
   hook = "\tjbsr _compat_init | restore original legacy Mach port-set initialization\n"
-  inserted_source = preprocessed_source.lines.flat_map do |line|
+  inserted_source = namespaced_source.lines.flat_map do |line|
     line.match?(callback) ? [line, hook] : [line]
   end.join
   raise CompatStartupError, "startup hook insertion did not change source bytes" if inserted_source == preprocessed_source
@@ -204,6 +291,19 @@ begin
     "translator" => {
       "path" => translator_path,
       "sha256" => sha256(translator_path)
+    },
+    "indr_n_install" => {
+      "historical_command" => "indr -n ../../IND_LIST input x.o; mv x.o input",
+      "semantics" => "rename only matching external symbol names by prepending one underscore; -n suppresses alias-object creation",
+      "list" => {
+        "path" => ind_list_path,
+        "sha256" => actual_ind_list_sha,
+        "entry_count" => ind_list_names.length
+      },
+      "renamed_original_startup_symbols" => indirection_counts.to_h do |name, count|
+        [name, { "to" => "_#{name}", "token_count" => count }]
+      end,
+      "new_compatibility_hook_excluded" => "_compat_init is inserted after the original startup's IND_LIST rewrite; the compatibility archive is not processed by indr"
     },
     "adaptation" => {
       "anchor" => "jsr a0@ (*mach_init_routine)()",

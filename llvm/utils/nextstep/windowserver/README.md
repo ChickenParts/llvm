@@ -76,18 +76,31 @@ image or claim WindowServer runtime acceptance.
 
 The original product link takes `pscrt0.o` from the NeXTSrc `csu` directory,
 not the SDK's regular `crt0.o`. Its original `crt0.s`, `init_shlibs.c`,
-`pscrt0.o`, and `csu/Makefile` remain pinned provenance inputs. The maintained
-`nextstep-windowserver-legacy-mach-compat` target preserves the original
-startup recipe by preprocessing a hash-guarded output copy of `crt0.s`,
-translating its Sun assembler syntax, compiling it with the unchanged
-`init_shlibs.c`, and combining both objects with `ld64.lld -arch m68k -r -X`.
-The translator and preprocessor hashes and command are recorded in the startup
-receipt. The seven original startup STABS records are omitted only under an
-explicit opt-in and are listed by source line; no debug-fidelity claim is made.
-LLD warns that `-X` is obsolete; the maintained object check confirms that the
-combined object retains the original non-private local `eprol` symbol. The
-command matches the historical recipe without claiming the old linker's full
-local-symbol stripping behavior.
+`pscrt0.o`, `csu/Makefile`, and libc `IND_LIST` remain pinned provenance
+inputs. The historical install recipe runs `indr -n ../../IND_LIST` on the
+combined startup object. The maintained target applies that exact list's
+external-name mapping to the original startup source before inserting the new
+hook: `_environ`, `_NXArgc`, `_NXArgv`, and `_mach_init_routine` become their
+double-underscore ABI names. The new `_compat_init` hook is inserted afterward
+and stays single-underscore because its separate compatibility archive does
+not pass through `indr`. A maintained Mach-O symbol-table check compares all
+external startup names and binding classes against the pinned original
+`pscrt0.o` plus the one new `_compat_init` import; it verifies that
+`__mach_init_routine` remains the original common symbol so the SDK Mach
+initializer can invoke compatibility initialization.
+
+The maintained `nextstep-windowserver-legacy-mach-compat` target preprocesses a
+hash-guarded output copy of `crt0.s`, translates its Sun assembler syntax,
+compiles it with the unchanged `init_shlibs.c`, and combines both objects with
+`ld64.lld -arch m68k -r -X`. The startup receipt records the pinned IND_LIST
+hash, every mapped source name and occurrence count, and the exclusion of the
+new hook from that source mapping. It also records translator and preprocessor
+hashes and the full preprocessor command. The seven original startup STABS
+records are omitted only under an explicit opt-in and are listed by source
+line; no debug-fidelity claim is made. LLD warns that `-X` is obsolete; the
+maintained object check confirms that the combined object retains the original
+non-private local `eprol` symbol. The command matches the historical recipe
+without claiming the old linker's full local-symbol stripping behavior.
 
 The same target compiles unchanged libc-34.1 `mach/compat.c` with one private
 state definition for `PORT_ENABLED`, initialized to `PORT_NULL`, in a separate

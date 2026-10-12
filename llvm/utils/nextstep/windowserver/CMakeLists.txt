@@ -82,6 +82,7 @@ set(NEXT_COMPAT_SOURCE "${NEXT_LIBC_SOURCE_ROOT}/libc/mach/compat.c")
 set(NEXT_COMPAT_PIN "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy-mach-compat.json")
 set(NEXT_COMPAT_STATE_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy_mach_port_state.c")
 set(NEXT_COMPAT_STARTUP_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/prepare_compat_startup.rb")
+set(NEXT_STARTUP_IND_LIST "${NEXT_LIBC_SOURCE_ROOT}/libc/IND_LIST")
 file(READ "${NEXT_COMPAT_PIN}" NEXT_COMPAT_PIN_JSON)
 string(JSON NEXT_COMPAT_SOURCE_RELATIVE GET "${NEXT_COMPAT_PIN_JSON}" relative_path)
 string(JSON NEXT_COMPAT_SOURCE_SHA256 GET "${NEXT_COMPAT_PIN_JSON}" sha256)
@@ -241,6 +242,15 @@ if(startup_file_count GREATER 0)
   foreach(index RANGE 0 ${startup_file_last})
     string(JSON file_name MEMBER "${NEXT_MANIFEST_JSON}" startup_source_manifest files ${index})
     list(APPEND NEXT_CONFIGURE_INPUTS "${NEXT_STARTUP_ROOT}/${file_name}")
+  endforeach()
+endif()
+string(JSON indirection_root GET "${NEXT_MANIFEST_JSON}" startup_indirection_manifest root)
+string(JSON indirection_file_count LENGTH "${NEXT_MANIFEST_JSON}" startup_indirection_manifest files)
+if(indirection_file_count GREATER 0)
+  math(EXPR indirection_file_last "${indirection_file_count} - 1")
+  foreach(index RANGE 0 ${indirection_file_last})
+    string(JSON file_name MEMBER "${NEXT_MANIFEST_JSON}" startup_indirection_manifest files ${index})
+    list(APPEND NEXT_CONFIGURE_INPUTS "${indirection_root}/${file_name}")
   endforeach()
 endif()
 file(GLOB_RECURSE NEXT_SDK_FILES LIST_DIRECTORIES false "${NEXT_SYSROOT}/*")
@@ -420,8 +430,8 @@ add_custom_command(
     --allowed-output-root "/mnt/build/llvm"
   DEPENDS "${NEXT_COMPAT_STARTUP_ADAPTER}" "${NEXT_PINNED_MANIFEST}"
     "${NEXT_ASSEMBLY_TRANSLATOR}" "${NEXT_BUILD_MANIFEST}"
-    "${NEXT_STARTUP_ROOT}/crt0.s"
-  COMMENT "Applying the pinned output-only compatibility call to original PS startup"
+    "${NEXT_STARTUP_ROOT}/crt0.s" "${NEXT_STARTUP_IND_LIST}"
+  COMMENT "Applying pinned indr -n startup symbol namespace and compatibility hook"
   VERBATIM)
 add_custom_target(nextws_compat_startup_source
   DEPENDS "${NEXT_COMPAT_ADAPTED_STARTUP}" "${NEXT_COMPAT_STARTUP_REPORT}")
