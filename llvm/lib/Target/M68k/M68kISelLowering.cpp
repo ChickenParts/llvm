@@ -159,7 +159,10 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
   for (auto OP : {ISD::SMULO, ISD::UMULO}) {
     setOperationAction(OP, MVT::i8, Custom);
     setOperationAction(OP, MVT::i16, Custom);
-    setOperationAction(OP, MVT::i32, Custom);
+    // Only the M68020 long multiply instructions report overflow in the CCR.
+    // Earlier CPUs must expand the full-width product and test its high half.
+    setOperationAction(OP, MVT::i32,
+                       Subtarget.atLeastM68020() ? Custom : Expand);
   }
 
   for (auto OP : {ISD::SHL_PARTS, ISD::SRA_PARTS, ISD::SRL_PARTS})
