@@ -175,36 +175,28 @@ module NextstepWindowServerPSVMBundle
     <<~SH
       #!/bin/sh
       # Generated from the validated guest_recipe.argv in bundle-receipt.json.
+      # Run from this bundle's DEVELOP guest working directory.
       set -u
 
-      launcher_dir=`dirname "$0"` || {
-        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_CANNOT_FIND_BUNDLE'
-        exit 125
-      }
-      CDPATH= cd "$launcher_dir" || {
-        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_CANNOT_ENTER_BUNDLE'
-        exit 125
-      }
-
       if [ -f PS.VM.partial ] || [ -d PS.VM.partial ]; then
-        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_OUTPUT_EXISTS'
+        echo 'LLVM-NEXT-PSVM-STATUS: FAILED_OUTPUT_EXISTS'
         exit 1
       fi
 
-      printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: STARTED'
+      echo 'LLVM-NEXT-PSVM-STATUS: STARTED'
       #{command}
       ps_status=$?
       if [ "$ps_status" -ne 0 ]; then
-        printf 'LLVM-NEXT-PSVM-STATUS: FAILED_EXIT_%s\\n' "$ps_status"
+        echo "LLVM-NEXT-PSVM-STATUS: FAILED_EXIT_$ps_status"
         exit "$ps_status"
       fi
 
       if [ ! -f PS.VM.partial ]; then
-        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_MISSING_OUTPUT'
+        echo 'LLVM-NEXT-PSVM-STATUS: FAILED_MISSING_OUTPUT'
         exit 1
       fi
 
-      printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: CANDIDATE_NOT_ACCEPTED'
+      echo 'LLVM-NEXT-PSVM-STATUS: CANDIDATE_NOT_ACCEPTED'
       exit 0
     SH
   end

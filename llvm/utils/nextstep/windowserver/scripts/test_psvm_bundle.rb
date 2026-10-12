@@ -222,6 +222,12 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   abort "guest launcher status marker is not documented" unless
     launcher.fetch("status_marker") == "LLVM-NEXT-PSVM-STATUS"
   launcher_bytes = File.binread(launcher_path)
+  abort "guest launcher uses dirname unavailable in the original guest shell" if
+    launcher_bytes.include?("dirname")
+  abort "guest launcher uses printf unavailable in the original guest shell" if
+    launcher_bytes.include?("printf")
+  abort "guest launcher changes cwd instead of using the recorded recipe directory" if
+    launcher_bytes.include?("cd ")
 
   # Replace the staged M68k executable with a host-only fake. This exercises
   # shell quoting and launcher status handling without running target code.
@@ -290,10 +296,6 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   abort "missing-output launcher claimed a candidate" if
     launcher_output.include?("CANDIDATE_NOT_ACCEPTED")
   abort "missing-output launcher left stale candidate output" if File.exist?(File.join(run_root, "PS.VM.partial"))
-  abort "guest launcher does not use original Bourne-compatible dirname quoting" unless
-    launcher_bytes.include?("launcher_dir=`dirname \"$0\"`")
-  abort "guest launcher uses non-Bourne parameter trimming for its path" if
-    launcher_bytes.include?("${0%/*}")
 
   receipt_directory = File.join(valid.fetch(:allowed_root), "receipt-collision")
   FileUtils.mkdir_p(receipt_directory)
