@@ -659,6 +659,16 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
         fatal(toString(this) + ": M68k scattered relocation address 0x" +
               Twine::utohexstr(fieldOffset) + " is outside " + sec.segname +
               "," + sec.sectname);
+      if (isZeroFill(sec.flags))
+        fatal(toString(this) + ": M68k scattered relocation source field is "
+              "in virtual section " +
+              sec.segname + "," + sec.sectname);
+      uint64_t bufferSize = mb.getBufferSize();
+      if (sec.offset > bufferSize ||
+          fieldOffset > bufferSize - sec.offset ||
+          fieldWidth > bufferSize - sec.offset - fieldOffset)
+        fatal(toString(this) + ": M68k scattered relocation source field "
+              "extends past file data");
     }
 
     int64_t embeddedAddend = target->getEmbeddedAddend(mb, sec.offset, relInfo);

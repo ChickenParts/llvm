@@ -10,6 +10,8 @@
 # RUN: sed 's/address: 4/address: 6/' %S/Inputs/m68k-scattered-relocations.yaml > %t.bad-field.yaml
 # RUN: yaml2obj %t.bad-field.yaml -o %t.bad-field.o
 # RUN: not ld64.lld -arch m68k -static -e _main -o %t.bad-field %t.bad-field.o 2>&1 | FileCheck %s --check-prefix=FIELD
+# RUN: yaml2obj %S/Inputs/m68k-scattered-zerofill.yaml -o %t.zerofill.o
+# RUN: not ld64.lld -arch m68k -static -o %t.zerofill %t.zerofill.o 2>&1 | FileCheck %s --check-prefix=ZEROFILL
 
 # The long PC-relative field contains (r_value + 3) - input P; the absolute
 # field contains r_value + 3. Both scattered records name the __const address
@@ -17,7 +19,8 @@
 # CHECK-DAG: [[#%x, MAIN:]] T _main
 # CHECK-DAG: [[#%x, TARGET:]] S _target
 # CHECK: Contents of section __TEXT,__text:
-# CHECK-NEXT: {{ *}}{{[0-9a-f]+}} [[#%x, TARGET + 3 - MAIN]] [[#%x, TARGET + 3]]
+# CHECK-NEXT: {{ *}}{{[0-9a-f]+}} [[#%.8x, TARGET + 3 - MAIN]] [[#%.8x, TARGET + 3]]
 
 # RANGE: error: {{.*}}M68k scattered relocation r_value 0x9999 is outside every input section
 # FIELD: error: {{.*}}M68k scattered relocation address 0x6 is outside __TEXT,__text
+# ZEROFILL: error: {{.*}}M68k scattered relocation source field is in virtual section __DATA,__bss
