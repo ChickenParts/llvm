@@ -106,9 +106,14 @@ stores its pointer state explicitly in the existing 32-bit `string` fields,
 and the graphics adapters split an extension-pointer cast-lvalue, convert
 fixed-point coordinates before sending them to the floating-point trace helper,
 export the trapezoid helper required by `product/start.order`, and remove a
-redundant block-scope declaration. Staging records each adapter's input and
-output hashes; maintained tests check hash mismatch, replacement count,
-header staging, unlisted-file passthrough, and the pinned compatibility outputs.
+redundant block-scope declaration. The M68k inline-assembly paths in
+`mp/mpconv12.c` and `bitmap/bm34comp.c` retain their original GNU compiler
+branches and select equivalent C operations under Clang; the rotate handles a
+zero count without shifting by the word width, and the bitmap store retains
+its 32-bit write and two-`pixel_t` pointer advance. Staging records each
+adapter's input and output hashes; maintained tests check hash mismatch,
+replacement count, header staging, unlisted-file passthrough, and the pinned
+compatibility outputs.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
@@ -123,10 +128,20 @@ original compatibility-header trees, SDK, canonical toolchain, shared LLVM
 source, or this project.
 
 The latest `DEVELOP` archive sweep at source-adapter and staging fingerprint
-`9aeebe009d1c94ec17d99780adfc1f2645789dfb7f2cb543e2bd3c35c739faac` tried all
-215 C and 9 assembly units with shared Clang 24.0.0. It compiled 213 C units
-and failed two C units and all 9 raw assembly units. Eleven complete package
-archives were produced as compile checkpoints: `devpattern` (18 objects),
+`432827c2a4060bfd3c136cba5ae3cd1284410e935cef6db2d99d674d7b7def4c` used
+shared Clang 24.0.0. The two new C fallback units were first built with:
+
+```sh
+ninja -C /mnt/build/llvm/next98-compile-20261012/build \
+  nextstep-windowserver-manifest-tests \
+  CMakeFiles/nextws_mp.dir/staged-source/mp/mpconv12.c.obj \
+  CMakeFiles/nextws_bitmap.dir/staged-source/bitmap/bm34comp.c.obj
+```
+
+The full archive target compiled the other 213 C units and attempted all 9 raw
+assembly units. Across these commands all 215 C units compiled and all 9 raw
+assembly units failed. Twelve complete package archives were produced as
+compile checkpoints: `bitmap` (9 objects), `devpattern` (18),
 `fonts` (16), `graphics` (30), `language` (16), `mousekeyboard` (3),
 `postscript` (7), `product` (23), `stodev` (4), `stream` (15, including two
 pinned Adobe objects), `unix_product` (1), and `vm` (18). The product archive
@@ -135,11 +150,12 @@ SHA-256 is
 archives are compile checkpoints only; they are not a linked WindowServer and
 are not runtime acceptance.
 
-The two remaining C failures are `mp/mpconv12.c` and `bitmap/bm34comp.c`. Both
-use the pinned compiler's M68k inline-assembly forms. Shared Clang emits
-`rorl %d1,%d0`, `movew %d1,%d0`, and `movel %d0, %a0@+`, which its integrated
-assembler rejects as `unexpected token parsing operands`. A standalone
-reproducer and exact command result are in
+The compiler gap remains reproducible independently: without the output-only
+Clang fallbacks, the shared integrated assembler rejects M68k inline operands
+`rorl %d1,%d0`, `movew %d1,%d0`, and `movel %d0, %a0@+` with
+`unexpected token parsing operands`. The source adapters select equivalent C
+operations for those two C files while leaving their original GNU compiler
+branches intact. A standalone reproducer and exact command result are in
 `/mnt/build/llvm/next98-compile-20261012/rollright-inline-asm-repro.c` and
 `rollright-inline-asm-repro.log`.
 
@@ -157,8 +173,9 @@ The current source, SDK, NeXTMach header tree, toolchain, adapter and staging
 script hashes, and build profile are recorded in
 `/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`.
 Full-sweep failures, archive members, and hashes are in
-`/mnt/build/llvm/next98-compile-20261012/archive-o0-c-adapters-receipt.json`,
-with its log in `archive-o0-c-adapters.log`. The original `-g` and `-m68881`
+`/mnt/build/llvm/next98-compile-20261012/archive-o0-inlineasm-fallbacks-receipt.json`,
+with the full-sweep log in `archive-o0-inlineasm-fallbacks.log` and the targeted
+compile log in `inline-asm-c-fallbacks.log`. The original `-g` and `-m68881`
 profile remains enabled. No change was made to the read-only original source or
 SDK.
 
