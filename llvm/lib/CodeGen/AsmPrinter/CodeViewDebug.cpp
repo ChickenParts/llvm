@@ -122,11 +122,11 @@ static CPUType mapArchToCVCPUType(const TargetMachine &TM) {
   case Triple::ArchType::thumb:
     // Windows Thumb targets use the ARMNT CodeView processor type.
     return CPUType::ARMNT;
-  case Triple::ArchType::arm:
+  case Triple::ArchType::arm: {
     // Windows CE uses the legacy CodeView ARM processor types. Prefer the
     // selected CPU when available, then fall back to the triple's arch name.
-    if (ARM::ArchKind CPUArch = ARM::parseCPUArch(TM.getTargetCPU());
-        CPUArch == ARM::ArchKind::INVALID)
+    ARM::ArchKind CPUArch = ARM::parseCPUArch(TM.getTargetCPU());
+    if (CPUArch == ARM::ArchKind::INVALID)
       CPUArch = ARM::parseArch(TT.getArchName());
     switch (CPUArch) {
     case ARM::ArchKind::ARMV4:
@@ -136,6 +136,7 @@ static CPUType mapArchToCVCPUType(const TargetMachine &TM) {
     default:
       report_fatal_error("ARM architecture doesn't map to a CodeView CPUType");
     }
+  }
   case Triple::ArchType::aarch64:
     return CPUType::ARM64;
   case Triple::ArchType::mipsel:
