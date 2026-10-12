@@ -78,6 +78,7 @@ file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 set(NEXT_PINNED_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/manifests/ps-45.8.json")
 set(NEXT_ASSEMBLY_TRANSLATOR "${CMAKE_CURRENT_SOURCE_DIR}/scripts/translate_asm.rb")
 set(NEXT_PS_LINK_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/link_server.rb")
+set(NEXT_PSVM_BUNDLE_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_psvm_bundle.rb")
 set(NEXT_COMPAT_SOURCE "${NEXT_LIBC_SOURCE_ROOT}/libc/mach/compat.c")
 set(NEXT_COMPAT_PIN "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy-mach-compat.json")
 set(NEXT_COMPAT_STATE_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy_mach_port_state.c")
@@ -149,6 +150,7 @@ execute_process(
     --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
+    --psvm-bundle-script "${NEXT_PSVM_BUNDLE_SCRIPT}"
     --startup-adapter-script "${NEXT_COMPAT_STARTUP_ADAPTER}"
     --compat-pin "${NEXT_COMPAT_PIN}"
     --compat-state "${NEXT_COMPAT_STATE_ADAPTER}"
@@ -198,6 +200,7 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
   "${NEXT_PS_LINK_SCRIPT}"
+  "${NEXT_PSVM_BUNDLE_SCRIPT}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
   "${NEXT_ASSEMBLY_TRANSLATOR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
@@ -207,6 +210,7 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat_semantics.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
@@ -264,6 +268,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(NEXT_STAGE_SOURCE_DIR "${CMAKE_BINARY_DIR}/staged-source")
 set(NEXT_STAGE_STATUS "${NEXT_STAGE_SOURCE_DIR}/stage-status.json")
 set(NEXT_STAGE_OUTPUTS "${NEXT_STAGE_STATUS}")
+set(NEXT_STAGE_PSVM_INPUTS)
 set(NEXT_STAGE_DEPENDS ${NEXT_CONFIGURE_INPUTS})
 list(APPEND NEXT_STAGE_DEPENDS
   "${NEXT_SOURCE_ROOT}/bin/update_registered_names"
@@ -342,6 +347,7 @@ if(psvm_input_count GREATER 0)
   foreach(index RANGE 0 ${psvm_input_last})
     string(JSON psvm_input GET "${NEXT_MANIFEST_JSON}" psvm inputs ${index})
     list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/psvm/${psvm_input}")
+    list(APPEND NEXT_STAGE_PSVM_INPUTS "${NEXT_STAGE_SOURCE_DIR}/psvm/${psvm_input}")
     list(APPEND NEXT_STAGE_DEPENDS "${NEXT_SOURCE_ROOT}/${psvm_input}")
   endforeach()
 endif()
@@ -580,6 +586,66 @@ else()
     DEPENDS nextstep-windowserver-stage
     VERBATIM)
 endif()
+if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
+  set(NEXT_PSVM_BUNDLE_DIR "${CMAKE_BINARY_DIR}/psvm-bundle")
+  set(NEXT_PSVM_BUNDLE_RUN_DIR "${NEXT_PSVM_BUNDLE_DIR}/DEVELOP-${NEXT_OBJTAG}")
+  set(NEXT_PSVM_BUNDLE_RECEIPT "${NEXT_PSVM_BUNDLE_DIR}/bundle-receipt.json")
+  set(NEXT_PSVM_BUNDLE_OUTPUTS
+    "${NEXT_PSVM_BUNDLE_RECEIPT}"
+    "${NEXT_PSVM_BUNDLE_RUN_DIR}/PS"
+    "${NEXT_PSVM_BUNDLE_RUN_DIR}/makevm.ps"
+    "${NEXT_PSVM_BUNDLE_RUN_DIR}/registernames.ps"
+    "${NEXT_PSVM_BUNDLE_RUN_DIR}/exec_copyright.ps")
+  foreach(staged_psvm_input IN LISTS NEXT_STAGE_PSVM_INPUTS)
+    file(RELATIVE_PATH psvm_relative "${NEXT_STAGE_SOURCE_DIR}/psvm" "${staged_psvm_input}")
+    list(APPEND NEXT_PSVM_BUNDLE_OUTPUTS "${NEXT_PSVM_BUNDLE_DIR}/${psvm_relative}")
+  endforeach()
+  list(REMOVE_DUPLICATES NEXT_PSVM_BUNDLE_OUTPUTS)
+  set(NEXT_PSVM_BUNDLE_FORBIDDEN_ROOTS
+    "${NEXT_STARTUP_ROOT}"
+    "${NEXT_LIBC_SOURCE_ROOT}"
+    "${NEXT_KERNEL_ROOT}"
+    "${NEXT_PUBLIC_INCLUDE_ROOT}"
+    "${NEXT_COMPILER_INCLUDE_ROOT}"
+    "${NEXT_SYSROOT}"
+    "${NEXT_TOOLCHAIN}"
+    "${CMAKE_CURRENT_SOURCE_DIR}")
+  if(IS_DIRECTORY "${NEXT_SHARED_SOURCE}")
+    list(APPEND NEXT_PSVM_BUNDLE_FORBIDDEN_ROOTS "${NEXT_SHARED_SOURCE}")
+  endif()
+  set(NEXT_PSVM_BUNDLE_COMMAND
+    "${NEXT_RUBY}" "${NEXT_PSVM_BUNDLE_SCRIPT}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --stage-dir "${NEXT_STAGE_SOURCE_DIR}"
+    --manifest "${NEXT_BUILD_MANIFEST}"
+    --pinned-manifest "${NEXT_PINNED_MANIFEST}"
+    --provenance "${NEXT_PROVENANCE}"
+    --expected-provenance-fingerprint "${NEXT_PROVENANCE_FINGERPRINT}"
+    --ps "${NEXT_DEVELOP_PS}"
+    --link-receipt "${NEXT_PS_LINK_RECEIPT}"
+    --destination "${NEXT_PSVM_BUNDLE_DIR}"
+    --allowed-output-root "/mnt/build/llvm")
+  foreach(forbidden_root IN LISTS NEXT_PSVM_BUNDLE_FORBIDDEN_ROOTS)
+    list(APPEND NEXT_PSVM_BUNDLE_COMMAND --forbidden-root "${forbidden_root}")
+  endforeach()
+  add_custom_command(
+    OUTPUT ${NEXT_PSVM_BUNDLE_OUTPUTS}
+    COMMAND ${NEXT_PSVM_BUNDLE_COMMAND}
+    DEPENDS nextstep-windowserver-stage nextstep-windowserver-develop-ps
+      ${NEXT_STAGE_PSVM_INPUTS} "${NEXT_PSVM_BUNDLE_SCRIPT}"
+      "${NEXT_BUILD_MANIFEST}" "${NEXT_PINNED_MANIFEST}" "${NEXT_PROVENANCE}"
+      "${NEXT_DEVELOP_PS}" "${NEXT_PS_LINK_RECEIPT}"
+    WORKING_DIRECTORY "${NEXT_SOURCE_ROOT}"
+    COMMENT "Staging the pinned DEVELOP PS.VM guest bundle without running target code"
+    VERBATIM)
+  add_custom_target(nextstep-windowserver-psvm-bundle
+    DEPENDS ${NEXT_PSVM_BUNDLE_OUTPUTS})
+else()
+  add_custom_target(nextstep-windowserver-psvm-bundle
+    COMMAND "${CMAKE_COMMAND}" -E echo
+      "UNSUPPORTED: PS.VM bundle staging requires NEXT_BUILD_STAGE=DEVELOP."
+    VERBATIM)
+endif()
 add_custom_target(nextstep-windowserver-psvm
   COMMAND "${CMAKE_COMMAND}" -E echo
     "NOT ACCEPTED: the NeXTSTEP 3.1 guest runner exists, but no generated PS.VM has passed independent guest acceptance. See staged-source/stage-status.json."
@@ -591,6 +657,7 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
     --startup-root "${NEXT_STARTUP_ROOT}"
     --manifest "${NEXT_BUILD_MANIFEST}"
@@ -630,6 +697,7 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
+    --psvm-bundle-script "${NEXT_PSVM_BUNDLE_SCRIPT}"
     --startup-adapter-script "${NEXT_COMPAT_STARTUP_ADAPTER}"
     --compat-pin "${NEXT_COMPAT_PIN}"
     --compat-state "${NEXT_COMPAT_STATE_ADAPTER}"

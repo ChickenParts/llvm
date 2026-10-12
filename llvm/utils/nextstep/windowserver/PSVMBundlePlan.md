@@ -8,25 +8,28 @@ executable on the host or claiming VM/runtime acceptance.
 
 ## Design
 
-The new Ruby staging helper will revalidate the generated and pinned source
-manifests, configure-time provenance fingerprint, original psvm input hashes,
-and the linked `PS` hash against the link receipt before writing outputs. It
-will copy the manifest's psvm inputs under their original package-relative
-paths, copy `PS`, `registernames.ps`, and `exec_copyright.ps` into a sibling
-`DEVELOP-mc68020` run directory, and transform only the pinned `makevm.ps`
+The new Ruby staging helper revalidates the generated and pinned source
+manifests, configure-time provenance payload and expected fingerprint, the
+helper's own provenance-pinned hash, original PS.VM input hashes, and the
+linked `PS` hash against the link receipt before writing outputs. It copies the
+current manifest's PS.VM inputs under their original relative paths, copies
+`PS`, `registernames.ps`, and `exec_copyright.ps` into a sibling
+`DEVELOP-mc68020` run directory, and transforms only the pinned `makevm.ps`
 using the original Makefile substitutions and VAX/PRODUCT line filters. The
-receipt will record input/output hashes, exact guest working directory and
-argv, and an explicit staged-not-generated status. Output path checks will
-reject overlap with source, SDK, shared compiler/source, path traversal, and
-symlinks.
+receipt records input/output hashes, exact DEVELOP VMFLAGS, stream key,
+version, guest working directory and argv, and an explicit
+`staged-not-generated` status. Output checks reject overlap with source, SDK,
+shared compiler/source, path traversal, and symlinks.
 
 ## Files and validation
 
 - Add `scripts/stage_psvm_bundle.rb` for receipt validation, safe tree staging,
-  and the output-only template transformation.
+  executable-mode preservation for `PS`, and the output-only template
+  transformation; include its hash in configure-time provenance.
 - Add `scripts/test_psvm_bundle.rb` with fixtures for preserved relative paths,
   exact recipe arguments and template substitutions, matching source/PS hashes,
-  and rejection of same-path stale source and provenance edits.
+  executable mode, and rejection of same-path stale source, manifest,
+  provenance, or PS edits plus symlink/escaped output paths.
 - Add `nextstep-windowserver-psvm-bundle` to `CMakeLists.txt`, include the
   helper in configure/provenance inputs and the maintained Ninja test target,
   and leave `nextstep-windowserver-psvm`'s NOT ACCEPTED status unchanged.

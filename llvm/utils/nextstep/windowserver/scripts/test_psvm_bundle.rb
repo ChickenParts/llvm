@@ -29,10 +29,22 @@ def fixture(root, name, bundle_script)
   allowed_root = File.join(base, "build")
   source_root = File.join(base, "source")
   stage_root = File.join(allowed_root, "staged-source")
-  FileUtils.mkdir_p([allowed_root, source_root, stage_root])
+  FileUtils.mkdir_p([allowed_root, source_root, stage_root,
+                     File.join(allowed_root, "sdk"),
+                     File.join(allowed_root, "shared-toolchain")])
 
   inputs = {
-    "product/Makefile" => "ROOT = ..\nLIBRARY = product\n",
+    "product/Makefile" => <<~MAKE,
+      ROOT = ..
+      LIBRARY = product
+      STREAMKEY = 121201
+      VERSION = 2000.6
+      ifeq "$(STAGE)" "DEVELOP"
+      VMFLAGS = -i - -S 600 -U 200 -N 60 -C 300 -T 50 -o 100000 -g 640 -G 640
+      else
+      VMFLAGS = EXPORT -i - -S 500 -U 300 -N 60 -C 300 -T 50 -o 175000 -g 640 -G 640
+      endif
+    MAKE
     "product/makevm.ps" => <<~PS,
       (registernames.ps) run
       (/SOURCES/errs.ps)run
@@ -80,6 +92,7 @@ def fixture(root, name, bundle_script)
 
   executable = File.join(allowed_root, "DEVELOP-mc68020", "PS")
   write(executable, "\x7fMach-O-fake-PS\x00fixture".b)
+  File.chmod(0o755, executable)
 
   provenance_payload = {
     "receipt_version" => 1,
@@ -100,6 +113,7 @@ def fixture(root, name, bundle_script)
   write(provenance_path, JSON.pretty_generate(provenance) + "\n")
 
   link_receipt = {
+    "stage" => "DEVELOP",
     "manifest_sha256" => sha256(manifest_path),
     "provenance_fingerprint_sha256" => fingerprint,
     "output" => { "path" => executable, "sha256" => sha256(executable) }
@@ -172,11 +186,19 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
     abort "run directory omitted #{name}" unless File.file?(staged)
     abort "run directory changed #{name}" unless sha256(original) == sha256(staged)
   end
+  abort "bundle PS lost its executable permission" unless
+    File.stat(File.join(run_root, "PS")).mode & 0o111 == 0o111
   receipt = JSON.parse(File.read(File.join(destination, "bundle-receipt.json")))
   abort "bundle receipt claims guest acceptance" unless
     receipt.fetch("accepted") == false && receipt.fetch("status") == "staged-not-generated"
   abort "receipt records wrong run cwd" unless
     receipt.dig("guest_recipe", "cwd") == "DEVELOP-mc68020"
+  abort "receipt records wrong DEVELOP VMFLAGS" unless
+    receipt.dig("guest_recipe", "vmflags") ==
+      %w[-i - -S 600 -U 200 -N 60 -C 300 -T 50 -o 100000 -g 640 -G 640]
+  abort "receipt records wrong stream key/version" unless
+    receipt.dig("guest_recipe", "stream_key") == "121201" &&
+    receipt.dig("guest_recipe", "version") == "2000.6"
   expected_argv = [
     "./PS", "-i", "-", "-S", "600", "-U", "200", "-N", "60", "-C", "300",
     "-T", "50", "-o", "100000", "-g", "640", "-G", "640", "-K", "121201",
@@ -205,7 +227,7 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   output, status = invoke_bundle(bundle_script, changed_manifest, changed_output)
   abort "same-path manifest mutation was accepted" if status.success?
   abort "same-path manifest mutation failed for an unexpected reason: #{output}" unless
-    output.include?("manifest hash differs from provenance")
+    output.include?("manifest differs from the pinned manifest")
   abort "rejected manifest mutation created a bundle" if File.exist?(changed_output)
 
   changed_provenance = fixture(temporary_root, "changed-provenance", bundle_script)
