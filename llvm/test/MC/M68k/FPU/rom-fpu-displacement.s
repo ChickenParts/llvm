@@ -32,3 +32,46 @@ fmovem.l 140(%a0), %fpcr/%fpsr/%fpiar
 ; ENC-SAME: encoding: [0xf2,0x2f,0x54,0x01,0x00,0x04]
 ; DIS: fint.d 4(%sp), %fp0
 fint.d 4(%sp), %fp0
+
+; Scalar FMOVE uses the same selector values as singleton FMOVEM control
+; masks, so the ordinary decoder must retain priority for FPCR and FPSR.
+; ENC: fmove.l %fpcr, 8(%a0)
+; ENC-SAME: encoding: [0xf2,0x28,0xb0,0x00,0x00,0x08]
+; DIS: fmove.l %fpcr, 8(%a0)
+fmove.l %fpcr, 8(%a0)
+
+; ENC: fmove.l 8(%a0), %fpcr
+; ENC-SAME: encoding: [0xf2,0x28,0x90,0x00,0x00,0x08]
+; DIS: fmove.l 8(%a0), %fpcr
+fmove.l 8(%a0), %fpcr
+
+; ENC: fmove.l %fpsr, 8(%a0)
+; ENC-SAME: encoding: [0xf2,0x28,0xa8,0x00,0x00,0x08]
+; DIS: fmove.l %fpsr, 8(%a0)
+fmove.l %fpsr, 8(%a0)
+
+; ENC: fmove.l 8(%a0), %fpsr
+; ENC-SAME: encoding: [0xf2,0x28,0x88,0x00,0x00,0x08]
+; DIS: fmove.l 8(%a0), %fpsr
+fmove.l 8(%a0), %fpsr
+
+; FPIAR and multi-register masks decode through the fallback table.
+; ENC: fmovem.l %fpiar, 140(%a0)
+; ENC-SAME: encoding: [0xf2,0x28,0xa4,0x00,0x00,0x8c]
+; DIS: fmovem.l %fpiar, 140(%a0)
+fmovem.l %fpiar, 140(%a0)
+
+; ENC: fmovem.l 140(%a0), %fpiar
+; ENC-SAME: encoding: [0xf2,0x28,0x84,0x00,0x00,0x8c]
+; DIS: fmovem.l 140(%a0), %fpiar
+fmovem.l 140(%a0), %fpiar
+
+; ENC: fmovem.l %fpcr/%fpiar, 140(%a0)
+; ENC-SAME: encoding: [0xf2,0x28,0xb4,0x00,0x00,0x8c]
+; DIS: fmovem.l %fpcr/%fpiar, 140(%a0)
+fmovem.l %fpcr/%fpiar, 140(%a0)
+
+; ENC: fmovem.l 140(%a0), %fpcr/%fpiar
+; ENC-SAME: encoding: [0xf2,0x28,0x94,0x00,0x00,0x8c]
+; DIS: fmovem.l 140(%a0), %fpcr/%fpiar
+fmovem.l 140(%a0), %fpcr/%fpiar

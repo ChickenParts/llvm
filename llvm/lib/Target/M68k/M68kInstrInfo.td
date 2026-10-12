@@ -604,6 +604,7 @@ class MxFPUControlMaskOp : Operand<i8> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printFPUControlMask";
   let ParserMatchClass = MxFPUControlMaskClass;
+  let DecoderMethod = "DecodeFPUControlMask";
 }
 def MxFPUControlMask : MxFPUControlMaskOp;
 

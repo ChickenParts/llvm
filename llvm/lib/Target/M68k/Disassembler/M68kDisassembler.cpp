@@ -202,6 +202,15 @@ static DecodeStatus DecodeInverseFPMoveMask(MCInst &Inst, uint64_t Mask,
   return DecodeStatus::Success;
 }
 
+static DecodeStatus DecodeFPUControlMask(MCInst &Inst, uint64_t Mask,
+                                         int64_t Address,
+                                         const MCDisassembler *Decoder) {
+  if (!isUInt<3>(Mask) || Mask == 0)
+    return DecodeStatus::Fail;
+  Inst.addOperand(MCOperand::createImm(Mask));
+  return DecodeStatus::Success;
+}
+
 static DecodeStatus DecodeAbsAddr16(MCInst &Inst, uint64_t Imm,
                                     uint64_t Address, const void *Decoder) {
   Inst.addOperand(MCOperand::createImm(static_cast<uint16_t>(Imm)));
@@ -332,7 +341,8 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     return DecodeStatus::Fail;
   }
 
-  auto Decode = [&](MCInst &Decoded, ArrayRef<uint8_t> Input) {
+  auto Decode = [&](MCInst &Decoded, ArrayRef<uint8_t> Input,
+                    bool FPUControl = false) {
     auto MakeUp = [&](APInt &Insn, unsigned InstrBits) {
       unsigned Idx = Insn.getBitWidth() >> 3;
       unsigned RoundUp = alignTo(InstrBits, Align(16));
@@ -348,8 +358,9 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       }
     };
     APInt Insn(16, support::endian::read16be(Input.data()));
-    return decodeInstruction(DecoderTable80, Decoded, Insn, Address, this, STI,
-                             MakeUp);
+    const uint8_t *Table = FPUControl ? DecoderTableFPUControl80
+                                      : DecoderTable80;
+    return decodeInstruction(Table, Decoded, Insn, Address, this, STI, MakeUp);
   };
 
   // First decode the fixed-width skeleton to learn the normal extension
@@ -357,6 +368,17 @@ DecodeStatus M68kDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   // encoded word or long field immediately after each EA extension word.
   MCInst Probe;
   DecodeStatus Result = Decode(Probe, Bytes);
+  if (Result == DecodeStatus::Fail) {
+    // Displacement FMOVEM control masks overlap scalar FMOVE selectors. The
+    // ordinary table decodes scalar FPCR/FPSR selectors first; use the
+    // separate table only when no ordinary instruction matched.
+    MCInst FPUControlProbe;
+    DecodeStatus FPUControlResult = Decode(FPUControlProbe, Bytes, true);
+    if (FPUControlResult != DecodeStatus::Fail) {
+      Probe = std::move(FPUControlProbe);
+      Result = FPUControlResult;
+    }
+  }
   if (Result == DecodeStatus::Fail ||
       (InstrLenTable[Probe.getOpcode()] >> 3) > Bytes.size()) {
     // Preserve the target's normal unknown-instruction advancement: consume

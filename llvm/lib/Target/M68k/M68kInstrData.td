@@ -1189,10 +1189,15 @@ def FMOVEML_e_C
     : MxFMovemControl_MR<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">>;
 def FMOVEML_o_C
     : MxFMovemControl_RM<MxOp32AddrMode_o, MxEncAddrMode_o<"src">>;
+// A memory FMOVEM control mask shares its selector bits with scalar FMOVE
+// control-register transfers. Keep displacement FMOVEM in a fallback decoder
+// table so scalar FPCR/FPSR encodings keep their canonical disassembly.
+let DecoderNamespace = "FPUControl" in {
 def FMOVEML_p_C
     : MxFMovemControl_MR<MxOp32AddrMode_p, MxEncAddrMode_p<"dst">>;
 def FMOVEML_p_R
     : MxFMovemControl_RM<MxOp32AddrMode_p, MxEncAddrMode_p<"src">>;
+}
 
 // FINT's memory form uses the source data format in the extension word and
 // the normal EA encoding. Keep the MC-only definition separate from the
