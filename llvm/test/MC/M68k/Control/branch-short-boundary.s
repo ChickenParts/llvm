@@ -6,4 +6,4 @@ beq.b 127
 bne.s -128
 rts
 
-; CHECK: 0000: 677F 6680 4E75
+; CHECK: 0000: 677F6680 4E75

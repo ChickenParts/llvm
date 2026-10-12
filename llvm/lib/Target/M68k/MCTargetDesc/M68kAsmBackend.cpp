@@ -45,13 +45,15 @@ namespace {
 
 class M68kAsmBackend : public MCAsmBackend {
   bool Allows32BitBranch;
+  bool HasLongBranchExtensionSentinel;
 
 public:
   M68kAsmBackend(const Target &T, const MCSubtargetInfo &STI)
       : MCAsmBackend(llvm::endianness::big),
         Allows32BitBranch(llvm::StringSwitch<bool>(STI.getCPU())
                               .CasesLower({"m68020", "m68030", "m68040"}, true)
-                              .Default(false)) {}
+                              .Default(false)),
+        HasLongBranchExtensionSentinel(STI.hasFeature(M68k::FeatureISA20)) {}
 
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
 
@@ -118,7 +120,7 @@ void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
           "short branch displacement uses the zero extension sentinel");
       return;
     }
-    if (Allows32BitBranch && Displacement == -1) {
+    if (HasLongBranchExtensionSentinel && Displacement == -1) {
       Asm->getContext().reportError(
           Fixup.getLoc(),
           "short branch displacement uses the long extension sentinel");
@@ -252,13 +254,13 @@ bool M68kAsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
                                                   const MCValue &,
                                                   uint64_t UnsignedValue,
                                                   bool Resolved) const {
-  if (!Resolved)
-    return true;
   // Explicit .s/.b branch opcodes are intentionally not relaxable. Their
   // dedicated fixup diagnoses overflow and CPU-specific sentinels when the
   // resolved value is applied.
   if (Fixup.getKind() == M68k::fixup_M68k_Branch8)
     return false;
+  if (!Resolved)
+    return true;
   int64_t Value = static_cast<int64_t>(UnsignedValue);
 
   if (!isInt<32>(Value) || (!Allows32BitBranch && !isInt<16>(Value))) {
