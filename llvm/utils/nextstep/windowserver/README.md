@@ -280,6 +280,9 @@ output file exists; the launcher does not perform VM reload or acceptance
 checks. Run it on the guest from the bundle's `DEVELOP-mc68020` directory with
 `/bin/sh ./generate-vm.sh`, rather than typing the PostScript expression
 through QMP. For another attempt after an output exists, stage a fresh bundle.
+For transfer to the guest's old `tar`, package the staged tree with explicit
+ustar format, for example `tar --format=ustar -C build/psvm-bundle -cf bundle.tar .`.
+PAX extended headers are not supported by the original guest extractor.
 The bundle receipt records input and
 output hashes, the launcher hash, exact DEVELOP VMFLAGS, stream key, version,
 guest working directory and argv, and
