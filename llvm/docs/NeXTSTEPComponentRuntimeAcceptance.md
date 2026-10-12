@@ -9,23 +9,23 @@ translated GCRT0, rebuilt `libsys_p.a` and toolchain-queried compiler-rt.
 The existing original sources, SDK and historical Makefiles stay unchanged.
 No GNUstep or replacement stream/runtime implementations are introduced.
 
-- [ ] Memory streams: add `streams-original-runtime-smoke.c` and
+- [x] Memory streams: add `streams-original-runtime-smoke.c` and
   `LibsysProfStreamsRuntimeTargets.cmake`. Check literal read/write results,
   position/seek behavior and supported EOF/close operations. Require a link
   map proving the selected definitions come from rebuilt stream objects.
-- [ ] Objective-C: add `objc-original-runtime-smoke.m` and
+- [x] Objective-C: add `objc-original-runtime-smoke.m` and
   `LibsysProfObjcRuntimeTargets.cmake`. Check supported inheritance/super,
   categories, repeated dispatch, selector introspection, nil messaging and
   object lifecycle through the archived runtime. Reuse the maintained
   original metadata adapter and validate the selected runtime objects.
-- [ ] Root includes both leaf modules in the existing top-level overlay,
+- [x] Root includes both leaf modules in the existing top-level overlay,
   reviews isolated implementation commits, and runs the maintained Ninja
   targets against the shared compiler. Reject undefined symbols or dynamic
   library imports; preserve original source/SDK fingerprints.
-- [ ] Run both exact executables in a fresh disposable NeXTSTEP guest.
+- [x] Run both exact executables in a fresh disposable NeXTSTEP guest.
   Require explicit fixture check counts, zero failures and shell exit zero.
   Freeze payload hashes, driver/map receipts and visible result evidence.
-- [ ] Rebase validated branch work into `metachicken`, push every commit,
+- [x] Rebase validated branch work into `metachicken`, push every commit,
   update the shared compiler incrementally, and refresh #82's evidence.
 
 All builds and guest artifacts stay under `/mnt/build/llvm/`. Each agent owns
@@ -74,3 +74,14 @@ claims were rejected with original-source evidence. No runtime bypass was
 introduced. Patty routing reproduction was added to existing Patty #524.
 
 Full OS and WindowServer acceptance remain separate #97/#98 workstreams.
+
+## Shared consumer rollout
+
+`metachicken` at `2c88e422345c` was pushed after the exact guest checks. The
+shared source was rebased to it and Ninja rebuilt Clang/LLD in 48 actions.
+The three targeted selector/module regressions pass with the shared compiler;
+IA16 and M68k builtin queries still resolve to its own runtime archives.
+Rebuilding both fixtures and the complete original PROF package with the
+shared compiler produces the same guest-tested executable hashes above.
+#82 remains open for broader original-source coverage, while this batch is
+accepted.
