@@ -22,5 +22,73 @@
         "after": ""
       }
     ]
+  },
+  "product/event.c": {
+    "id": "product-event-private-forward-declaration",
+    "input_sha256": "fe6e0762548cb573e6bf0819787af4777ce613bad76e5ef0d1d9a8f9448f8e38",
+    "replacements": [
+      {
+        "before": "extern void EventFlush();\t/* forward */\n",
+        "after": "static void EventFlush();\t/* forward */\n"
+      }
+    ]
+  },
+  "product/ipcstream.c": {
+    "id": "product-ipcstream-target-width-cast-lvalues",
+    "input_sha256": "a54a00bfe11a8b5ed390a920d971ecd57de32c478be3bf725a1dcdea5dc1afef",
+    "replacements": [
+      {
+        "before": "    stmData = (IPCData *)os_malloc(sizeof(IPCData));\n",
+        "after": "    stm->data.a = (long)os_malloc(sizeof(IPCData));\n"
+      },
+      {
+        "before": "    stmWCParams = (WCParams *)os_calloc(sizeof(WCParams), 1);\n",
+        "after": "    stm->data.b = (long)os_calloc(sizeof(WCParams), 1);\n"
+      }
+    ]
+  },
+  "product/ipcstream.h": {
+    "id": "product-ipcstream-readonly-procedure-record",
+    "input_sha256": "987d7ee7c4cef5ee2b5233ca3d23727fb7535dfc28f2ba11fcba447dd4b3e7ff",
+    "replacements": [
+      {
+        "before": "extern StmProcs ipcStmProcs;\n",
+        "after": "extern readonly StmProcs ipcStmProcs;\n"
+      }
+    ]
+  },
+  "product/machportdevice.c": {
+    "id": "product-machportdevice-port-assignment-expression",
+    "input_sha256": "72c149cb76dd98168e798dedfdd5202f289e8e43c718ca50272d0847a65512cb",
+    "replacements": [
+      {
+        "before": "    port_or_message = (void *) m->msgHeader.msg_local_port = mpd->replyPort;\n",
+        "after": "    m->msgHeader.msg_local_port = mpd->replyPort;\n    port_or_message = (void *)m->msgHeader.msg_local_port;\n"
+      }
+    ]
+  },
+  "product/pscontext.c": {
+    "id": "product-pscontext-readonly-ipc-procedure-record",
+    "input_sha256": "6fee8b06b9246c713abe87fe21775eda3d20e3a61ee549c74ff0dbb6be286d08",
+    "replacements": [
+      {
+        "before": "\textern StmProcs closedStmProcs, ipcStmProcs;\n",
+        "after": "\textern StmProcs closedStmProcs;\n\textern readonly StmProcs ipcStmProcs;\n"
+      }
+    ]
+  },
+  "product/windowops.c": {
+    "id": "product-windowops-private-forward-declarations",
+    "input_sha256": "bff542495852a62e5ed857ea90681c9a566a66abb69de3e6df91b2a70b7eae87",
+    "replacements": [
+      {
+        "before": "extern procedure ClearWdNRect();\n",
+        "after": "private procedure ClearWdNRect();\n"
+      },
+      {
+        "before": "extern procedure TermNRects();\n",
+        "after": "private procedure TermNRects();\n"
+      }
+    ]
   }
 }
