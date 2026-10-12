@@ -96,8 +96,6 @@ archives are checked before pool mutation. The hardened independent O1
 run also exited zero; see `pool-hardened-independent-o1.log` in the same
 validation directory.
 
-## Remaining #82 work
-
 ## Additional libsys component integration, 2026-10-12
 
 The root-owned `work/root-next82-prof-integration-20261012` branch rebases
@@ -115,16 +113,27 @@ suite passes eight tests/29 assertions; sound/streams manifest tests pass.
 
 Evidence lives under `/mnt/build/llvm/next82-prof-integrated-20261012/`:
 `existing-prof-o1.log` and `o1/libsys-existing-prof/archives/*-receipt.json`.
-This accepts these component archives only. Initial independent sound/streams
-and RLD builds expose header/API compatibility failures: streams `write` and
-`errno`, and RLD's legacy `mach.h`/`sys/machine.h` includes. Those remain under
-implementation review; no combined `libsys_p`, installation or new guest
-profiling acceptance is claimed.
+This accepts these component archives only.
 
-The six additional libsys projects require 91 source units plus six version
-objects. Existing ordinary libm/Objective-C/libdb targets cover 58 source
-units that need profiling variants; sound (8), streams (9) and original RLD
-(16) need new targets. The original aggregate order, `IND_LIST` indirection,
+After reviewed, pinned build-tree compatibility fixes, the independent RLD
+O1 target passes with 17 objects, 14 instrumented, and its helper suite passes
+11 tests/57 assertions. Sound and streams also pass independently with nine
+and ten objects respectively, eight instrumented in each pool. Pool names
+map CMake's `.c.obj` suffix to the original `.o` names. Additional regression
+checks cover clean staging, duplicate Ninja outputs and stale member/version
+receipts before pool mutation. Logs are `rld-fixed-o1.log` and
+`sound-streams-fixed-o1.log`; the original archives and SDK remain unchanged.
+
+The fresh libc pool and translated GCRT0 target also pass in this independent
+build. All 546 final libc pool object hashes and all 17 RLD pool object hashes
+were independently checked against their receipts. Evidence is
+`libc-prof-o1.log`. No combined `libsys_p`, installation or new guest profiling
+acceptance is claimed at this component checkpoint.
+
+## Remaining #82 work
+
+All seven original project pools now have component O1 build evidence.
+The original aggregate order, `IND_LIST` indirection,
 indexing, driver linking, staged installation and guest profiling behavior
 remain separate acceptance gates. No SDK archive substitution is accepted
 as a source-built `libsys_p`.
