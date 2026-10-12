@@ -1,4 +1,5 @@
 ; RUN: llc < %s -mtriple=m68k -mcpu=M68000 -verify-machineinstrs | FileCheck %s --check-prefix=M68000
+; RUN: llc < %s -mtriple=m68k -mcpu=M68000 -verify-machineinstrs -filetype=obj -o %t.o
 ; RUN: llc < %s -mtriple=m68k -mcpu=M68020 -verify-machineinstrs | FileCheck %s --check-prefix=M68020
 
 define i32 @smul_overflow(i32 %a, i32 %b) nounwind {
