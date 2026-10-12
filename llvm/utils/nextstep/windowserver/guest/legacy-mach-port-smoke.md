@@ -18,18 +18,26 @@ set, and observed membership before and after the operations.
 
 The maintained `guest/LegacyMachPortSmoke.cmake` fragment defines a Ninja
 target when the #140 overlay includes it after declaring the compatibility
-targets. Build the fixture only after root has completed the independent
-overlay build. For the current root acceptance layout:
+targets:
+
+```cmake
+include("${CMAKE_CURRENT_SOURCE_DIR}/guest/LegacyMachPortSmoke.cmake")
+```
+
+Build the fixture only after root has completed the independent overlay build.
+For the current root acceptance layout:
 
 ```sh
 BUILD=/mnt/build/llvm/next98-compat-issue140-20261012/build
-SDK=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31
 LLVM=/mnt/build/llvm/metachicken-llvm
 ninja -C "$BUILD" nextstep-windowserver-legacy-mach-compat-guest-smoke
 EXE="$BUILD/generated/legacy-mach/legacy-mach-port-smoke"
 MAP="$EXE.map"
 sha256sum "$EXE" "$MAP"
 "$LLVM/bin/llvm-nm" -m "$EXE" | rg 'compat_init|port_enable|port_disable|PORT_ENABLED|xxx_PORT_ENABLED'
+TFTP=/mnt/build/llvm/nextstep-bringup/guest-runs/next82-sound-runtime-20261012/tftp
+cp "$EXE" "$TFTP/issue140-legacy-mach-port-smoke"
+sha256sum "$TFTP/issue140-legacy-mach-port-smoke"
 ```
 
 Before copying the payload to a guest, inspect the map and symbol table. The
