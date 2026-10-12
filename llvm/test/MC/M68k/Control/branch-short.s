@@ -21,5 +21,5 @@ nop
 beq.s external_short
 rts
 
-; OBJ: R_68K_PC8 external_short
 ; OBJ: 0000: 67024E71 4E7166F8 4E716700 4E75
+; OBJ: R_68K_PC8 external_short
