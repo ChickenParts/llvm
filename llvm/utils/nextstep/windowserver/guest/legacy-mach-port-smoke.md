@@ -28,7 +28,7 @@ Build the fixture only after root has completed the independent overlay build.
 For the current root acceptance layout:
 
 ```sh
-BUILD=/mnt/build/llvm/next98-compat-issue140-20261012/build
+BUILD=/mnt/build/llvm/next98-root-acceptance-20261012
 LLVM=/mnt/build/llvm/metachicken-llvm
 ninja -C "$BUILD" nextstep-windowserver-legacy-mach-compat-guest-smoke
 EXE="$BUILD/generated/legacy-mach/legacy-mach-port-smoke"
@@ -69,3 +69,16 @@ Acceptance requires the
 shell status `0`. Record the marker, exit status, executable hash, link map hash,
 and screenshot in a new run-specific receipt. Keep the pre-existing guest
 disks, payload directories, and acceptance receipts unchanged.
+
+## Recorded acceptance
+
+On 2026-10-12 the root acceptance executable with SHA-256
+`962c795977d1fff90a2b2500545291edba802d1a1de33e1c66ccb835a2ae2aa5`
+passed all 11 checks in the existing NeXTSTEP 3.1 guest and returned status 0.
+The receipt and screenshot are retained under
+`/mnt/build/llvm/next98-compat-guest-acceptance-20261012/`, in
+`observation-962c795977d1fff90a2b2500545291edba802d1a1de33e1c66ccb835a2ae2aa5.json`
+and `screen-guest-20261012T121418Z.ppm`. The run used a unique TFTP name and
+scratch directory, `issue140-port-smoke-962c7959`, preserving earlier evidence.
+The linker entry fix #143 was required: execution must start at `start` to
+run the SDK and compatibility initializers before `main`.

@@ -171,7 +171,9 @@ The canonical `DEVELOP` source/archive sweep compiled all 215 C translation
 units, assembled all nine translated assembly units, and built all 18 package
 archives (224 source translation units). The dedicated #140 compatibility
 target adds the original libc port-set behavior and adapted startup object.
-The product link, generated PS.VM, and guest runtime remain unaccepted.
+The original DEVELOP product now links successfully. The focused legacy Mach
+compatibility guest smoke passes; generated PS.VM and full WindowServer guest
+acceptance remain open.
 
 The maintained staging and provenance test target checks the manifest, all
 nine staged assembly reports, source adapters, and same-path identity changes
@@ -244,13 +246,19 @@ embedded in the Ninja command. It records the full link command, input hashes,
 link map, stdout/stderr log, and status receipt under
 `build/link/DEVELOP-mc68020/`.
 
-The root acceptance build has not yet completed a final link and guest review
-with the #140 startup/compatibility integration. Earlier linker blockers for
-M68k scattered relocations and historical `__LINKEDIT` protection flags have
-maintained regression fixes, and static `MH_EXECUTE` mode is explicit in the
-link helper. No linked PS image, generated PS.VM, or guest runtime is accepted.
-A successful link will still require independent review and will not by itself
-count as guest acceptance.
+The 2026-10-12 root acceptance build links the original DEVELOP product with
+all 224 source translation units, 18 package archives, the #140 compatibility
+closure, original SDK libraries, and compiler builtins. The resulting static
+M68k `MH_EXECUTE` has no undefined symbols. Independent inspection confirms
+its `LC_UNIXTHREAD` PC selects `start`, not `_main`, after linker fix #143.
+
+The focused compatibility executable passed all 11 checks in a NeXTSTEP 3.1
+guest using the same adapted startup and original compatibility archive. Its
+SHA-256 is `962c795977d1fff90a2b2500545291edba802d1a1de33e1c66ccb835a2ae2aa5`;
+it printed `LLVM-NEXTSTEP-LEGACY-MACH-COMPAT-PASS checks=11 failures=0 exit=0`
+and returned shell status 0. This accepts the #140 legacy port closure and
+#143 startup selection, not the full WindowServer process. Generated `PS.VM`
+and full server guest acceptance remain open under #98.
 
 A focused mechanics probe ran `ld64.lld -arch m68k -r -x` on the translated
 `coroutine/xfersun.S.obj`, rebuilt a copy of the existing coroutine archive,
