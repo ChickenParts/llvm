@@ -22,6 +22,7 @@ OptionParser.new do |parser|
   parser.on("--source-adapter-script PATH") { |value| options[:source_adapter_script] = value }
   parser.on("--assembly-translator-script PATH") { |value| options[:assembly_translator_script] = value }
   parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
+  parser.on("--link-script PATH") { |value| options[:link_script] = value }
 end.parse!
 
 def run_provenance(options, stage_script, assembly_translator_script, output_path)
@@ -33,6 +34,7 @@ def run_provenance(options, stage_script, assembly_translator_script, output_pat
   end
   command.concat(["--stage-script", stage_script,
                   "--assembly-translator-script", assembly_translator_script,
+                  "--link-script", options.fetch(:link_script),
                   "--output", output_path])
   output, status = Open3.capture2e(*command)
   abort "provenance command failed (#{status.exitstatus}):\n#{output}" unless status.success?
@@ -42,10 +44,14 @@ end
 Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
   changed_script = File.join(directory, "stage_sources.rb")
   changed_translator = File.join(directory, "translate_asm.rb")
+  changed_link_script = File.join(directory, "link_server.rb")
   original_stage_bytes = File.binread(options.fetch(:stage_script))
   original_translator_bytes = File.binread(options.fetch(:assembly_translator_script))
+  original_link_bytes = File.binread(options.fetch(:link_script))
   File.binwrite(changed_script, original_stage_bytes)
   File.binwrite(changed_translator, original_translator_bytes)
+  File.binwrite(changed_link_script, original_link_bytes)
+  options[:link_script] = changed_link_script
   original = run_provenance(options, changed_script, changed_translator,
                             File.join(directory, "original.json"))
 
@@ -78,6 +84,21 @@ Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
     original_translator_hash == changed_translator_hash
   abort "translator content change did not change build identity" if
     original.fetch("fingerprint_sha256") == changed_translator_payload.fetch("fingerprint_sha256")
+
+  File.binwrite(changed_script, original_stage_bytes)
+  File.binwrite(changed_translator, original_translator_bytes)
+  File.binwrite(changed_link_script, original_link_bytes + "\n# identity mutation\n")
+  changed_link_payload = run_provenance(
+    options, changed_script, changed_translator,
+    File.join(directory, "changed-link.json")
+  )
+  original_link_hash = original.dig("product_link", "script", "sha256")
+  changed_link_hash = changed_link_payload.dig("product_link", "script", "sha256")
+  abort "provenance omitted the PS link helper hash" unless original_link_hash
+  abort "link helper content change did not change its recorded hash" if
+    original_link_hash == changed_link_hash
+  abort "link helper content change did not change build identity" if
+    original.fetch("fingerprint_sha256") == changed_link_payload.fetch("fingerprint_sha256")
 end
 
-puts "provenance identity test passes: staging and assembly translator bytes change the build fingerprint at stable paths"
+puts "provenance identity test passes: staging, assembly translator, and PS link helper bytes change the build fingerprint at stable paths"

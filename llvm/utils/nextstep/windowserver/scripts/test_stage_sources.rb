@@ -108,6 +108,12 @@ Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
   abort "staging receipt omitted the header adapter" unless
     stage_status.fetch("output_only_source_adapters").map { |item| item.fetch("source") } ==
     ["sample/sample.h"]
+  psvm_status = stage_status.fetch("psvm")
+  abort "PS.VM status does not reflect the available guest runner" unless
+    psvm_status.fetch("guest_runner") == "available"
+  abort "PS.VM status claims acceptance without an accepted generated image" unless
+    psvm_status.fetch("accepted") == false &&
+    psvm_status.fetch("status") == "not-accepted-guest-runner-available"
 
   overlap_destination = File.join(source_root, "staged-inside-source")
   stdout, status = command(*arguments, "--destination", overlap_destination)

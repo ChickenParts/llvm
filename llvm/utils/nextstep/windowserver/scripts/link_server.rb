@@ -1,0 +1,465 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "optparse"
+require "shellwords"
+require "tmpdir"
+
+module NextstepWindowServerLink
+  class LinkError < StandardError; end
+
+  class CommandError < LinkError
+    attr_reader :exit_status
+
+    def initialize(message, exit_status: nil)
+      super(message)
+      @exit_status = exit_status
+    end
+  end
+
+  module_function
+
+  def sha256(path)
+    Digest::SHA256.file(path).hexdigest
+  end
+
+  def require_hash!(path, expected, description)
+    raise LinkError, "missing #{description}: #{path}" unless File.file?(path)
+    actual = sha256(path)
+    unless actual == expected
+      raise LinkError, "#{description} hash changed: expected #{expected}, got #{actual} (#{path})"
+    end
+    actual
+  end
+
+  def parse_product_link_plan(source_root:, manifest:, stage:)
+    raise LinkError, "this target only supports the original DEVELOP link" unless stage == "DEVELOP"
+
+    profile = manifest.fetch("configured_profile").fetch("makefile_config")
+    unless profile.values_at("STAGE", "ISP", "OS", "OBJTAG", "CFLAGS_DEVELOP") ==
+           ["DEVELOP", "mc68020", "mach", "mc68020", "-g -m68881"]
+      raise LinkError, "pinned manifest is not the historical DEVELOP MC68020/Mach/68881 profile"
+    end
+
+    makefile_relative = "product/Makefile"
+    makefile_path = File.join(source_root, makefile_relative)
+    expected_makefile_sha = manifest.fetch("tracked_inputs").fetch(makefile_relative)
+    require_hash!(makefile_path, expected_makefile_sha, "pinned product Makefile")
+    makefile = File.read(makefile_path)
+
+    library_match = makefile.match(/^LIBRARY\s*=\s*([A-Za-z0-9_]+)\s*$/)
+    raise LinkError, "could not read the product library name from the pinned Makefile" unless library_match
+    product_library = library_match[1]
+
+    recipe_lines = makefile.lines
+    recipe_start = recipe_lines.index { |line| line.include?("$(LD) -o PS $(PSFLAGS)") }
+    raise LinkError, "could not locate the original PS link recipe" unless recipe_start
+    recipe_end = (recipe_start...recipe_lines.length).find do |index|
+      recipe_lines[index].include?("$(ORDER)")
+    end
+    raise LinkError, "original PS link recipe has no terminal ORDER variable" unless recipe_end
+    recipe = recipe_lines[recipe_start..recipe_end].join.gsub(/\\\n/, " ")
+
+    develop_psflags = makefile.lines.find do |line|
+      line.match?(/^\s*PSFLAGS\s*=\s*-u\s+_PrintSOP\s*$/)
+    end
+    raise LinkError, "the pinned DEVELOP recipe no longer forces _PrintSOP" unless develop_psflags
+    startup_switch_count = recipe.scan(/(?:^|\s)-lpscrt0\.o(?:\s|$)/).length
+    raise LinkError, "the original recipe must name pscrt0.o exactly once" unless startup_switch_count == 1
+
+    aliases = recipe.scan(/-i([A-Za-z_][A-Za-z0-9_]*):([A-Za-z_][A-Za-z0-9_]*)/).map do |old_name, new_name|
+      { "old" => old_name, "new" => new_name }
+    end
+    raise LinkError, "the original PS recipe contains no symbol aliases" if aliases.empty?
+    old_names = aliases.map { |item| item.fetch("old") }
+    raise LinkError, "the original PS recipe contains duplicate alias sources" unless old_names.uniq == old_names
+
+    sys_assignment = makefile.lines.find { |line| line.match?(/^\s*SYS\s*=/) }
+    raise LinkError, "could not locate the original system library recipe" unless sys_assignment
+    unless sys_assignment.include?("-u libsys_s") && sys_assignment.include?("-lsys_s")
+      raise LinkError, "the original system library recipe changed from -u libsys_s -lsys_s"
+    end
+
+    forced_symbols = []
+    [develop_psflags, recipe, sys_assignment].each do |text|
+      text.scan(/(?:^|\s)-u\s+([A-Za-z_][A-Za-z0-9_]*)/).each do |match|
+        forced_symbols << match.first
+      end
+    end
+    raise LinkError, "the original recipe has duplicate forced symbols" unless forced_symbols.uniq == forced_symbols
+
+    unless recipe.include?("-seglinkedit") &&
+           recipe.match?(/-segprot\s+__LINKEDIT\s+rwx\s+r/)
+      raise LinkError, "the original link-edit segment flags changed"
+    end
+
+    package_names = profile.fetch("PACKAGES")
+    manifest_packages = manifest.fetch("packages").to_h do |package|
+      [package.fetch("package"), package]
+    end
+    archive_order = [product_library] + package_names
+    raise LinkError, "the original package list contains duplicate libraries" unless archive_order.uniq == archive_order
+    archive_order.each do |name|
+      raise LinkError, "pinned manifest has no archive entry for #{name}" unless manifest_packages.key?(name)
+    end
+
+    {
+      "stage" => stage,
+      "profile" => {
+        "isp" => profile.fetch("ISP"),
+        "os" => profile.fetch("OS"),
+        "objtag" => profile.fetch("OBJTAG"),
+        "optimization" => "-O0",
+        "floating_point" => "-m68881"
+      },
+      "product_makefile" => {
+        "path" => makefile_path,
+        "sha256" => expected_makefile_sha
+      },
+      "archive_order" => archive_order,
+      "forced_symbols" => forced_symbols,
+      "old_to_new_aliases" => aliases,
+      "startup_switch" => "-lpscrt0.o",
+      "system_library_switches" => ["-u", "libsys_s", "-lsys_s"],
+      "segment_flags" => ["-seglinkedit", "-segprot", "__LINKEDIT", "rwx", "r"]
+    }
+  end
+
+  def run_command(command, transcript, label:, chdir: nil)
+    transcript << "\n== #{label} ==\n$ #{Shellwords.join(command)}\n"
+    options = chdir ? { chdir: chdir } : {}
+    stdout, stderr, status = Open3.capture3(*command, **options)
+    transcript << "[exit #{status.exitstatus}]\n"
+    transcript << "[stdout]\n#{stdout}" unless stdout.empty?
+    transcript << "[stderr]\n#{stderr}" unless stderr.empty?
+    unless status.success?
+      raise CommandError.new("#{label} failed with exit status #{status.exitstatus}: #{Shellwords.join(command)}",
+                             exit_status: status.exitstatus)
+    end
+    stdout
+  rescue Errno::ENOENT => error
+    transcript << "[launch error] #{error.message}\n"
+    raise CommandError, "#{label} could not start: #{error.message}"
+  end
+
+  def archive_members(archive_path, archiver, transcript, label:)
+    output = run_command([archiver, "t", archive_path], transcript, label: "list #{label}")
+    members = output.lines.map(&:strip).reject(&:empty?)
+    raise LinkError, "#{label} contains no archive members" if members.empty?
+    unless members.uniq == members && members.all? { |member| File.basename(member) == member }
+      raise LinkError, "#{label} has duplicate or non-basename archive members"
+    end
+    members
+  end
+
+  def normalized_archive(archive_path:, package:, assembly_sources:, archiver:, ranlib:,
+                         linker:, normalized_dir:, work_root:, transcript:)
+    members = archive_members(archive_path, archiver, transcript, label: package)
+    expected_assembly_members = assembly_sources.map do |source|
+      File.basename(source).sub(/\.s\z/, ".S.obj")
+    end
+    actual_assembly_members = members.grep(/\.S\.obj\z/)
+    unless actual_assembly_members.sort == expected_assembly_members.sort
+      raise LinkError,
+            "#{package} assembly members do not match the pinned list: expected #{expected_assembly_members.inspect}, got #{actual_assembly_members.inspect}"
+    end
+    return [archive_path, { "members" => members, "assembly_objects" => [] }] if expected_assembly_members.empty?
+
+    FileUtils.mkdir_p(normalized_dir)
+    package_work = Dir.mktmpdir("#{package}-", work_root)
+    begin
+      run_command([archiver, "x", archive_path], transcript,
+                  label: "extract #{package} archive", chdir: package_work)
+      assembly_receipts = []
+      expected_assembly_members.each do |member|
+        input = File.join(package_work, member)
+        raise LinkError, "#{package} archive is missing assembly member #{member}" unless File.file?(input)
+        output = File.join(package_work, "#{member}.stripped")
+        command = [linker, "-arch", "m68k", "-r", "-x", input, "-o", output]
+        run_command(command, transcript, label: "strip local symbols from #{package}/#{member}")
+        unless File.file?(output) && File.size(output).positive?
+          raise LinkError, "ld -r -x did not produce a nonempty object for #{package}/#{member}"
+        end
+        source_sha = sha256(input)
+        result_sha = sha256(output)
+        FileUtils.mv(output, input)
+        assembly_receipts << {
+          "member" => member,
+          "source_object_sha256" => source_sha,
+          "stripped_object_sha256" => result_sha,
+          "operation" => "ld64.lld -arch m68k -r -x"
+        }
+      end
+
+      destination = File.join(normalized_dir, File.basename(archive_path))
+      temporary = "#{destination}.tmp-#{Process.pid}"
+      FileUtils.rm_f(temporary)
+      ordered_paths = members.map { |member| File.join(package_work, member) }
+      run_command([archiver, "qcD", temporary, *ordered_paths], transcript,
+                  label: "rebuild output-only #{package} archive", chdir: package_work)
+      run_command([ranlib, temporary], transcript, label: "index output-only #{package} archive")
+      rebuilt_members = archive_members(temporary, archiver, transcript,
+                                        label: "normalized #{package}")
+      unless rebuilt_members == members
+        raise LinkError, "output-only #{package} archive changed the original member order"
+      end
+      File.rename(temporary, destination)
+      [destination, {
+        "members" => members,
+        "normalized_archive_sha256" => sha256(destination),
+        "assembly_objects" => assembly_receipts
+      }]
+    ensure
+      FileUtils.remove_entry(package_work) if File.directory?(package_work)
+    end
+  end
+
+  def build_link_command(linker:, output:, map:, plan:, startup:, archives:,
+                         compiler_rt:, syslib:)
+    command = [linker, "-arch", "m68k", "-o", output]
+    plan.fetch("forced_symbols").each { |symbol| command.concat(["-u", symbol]) }
+    plan.fetch("old_to_new_aliases").each do |pair|
+      # ld64.lld spells an alias as BASE ALIAS. The old NeXT -i spelling is
+      # OLD:NEW, so reverse the pair when preserving that mapping.
+      command.concat(["-alias", pair.fetch("new"), pair.fetch("old")])
+    end
+    command << startup
+    command.concat(archives)
+    command.concat(plan.fetch("segment_flags"))
+    command.concat(["-why_load", "-map", map, compiler_rt, syslib])
+    command
+  end
+
+  def verify_stage_status!(stage_status_path, manifest, stage)
+    raise LinkError, "missing staged-source status: #{stage_status_path}" unless File.file?(stage_status_path)
+    status = JSON.parse(File.read(stage_status_path))
+    raise LinkError, "staging profile is not #{stage}" unless status.fetch("stage") == stage
+    expected_sources = manifest.fetch("packages").flat_map do |package|
+      package.fetch("assembly_sources").map { |source| "#{package.fetch("package")}/#{source}" }
+    end
+    expected_staged = expected_sources.map { |source| source.sub(/\.s\z/, ".S") }
+    unless status.fetch("staged_assembly_sources") == expected_staged
+      raise LinkError, "staging receipt does not list every pinned translated assembly input"
+    end
+    unless status.fetch("assembly_translations").map { |entry| entry.fetch("source_relative") } == expected_sources
+      raise LinkError, "staging receipt lacks a translation report for a pinned assembly input"
+    end
+    [status, sha256(stage_status_path)]
+  end
+
+  def execute(options)
+    transcript = []
+    receipt = {
+      "receipt_version" => 1,
+      "purpose" => "first faithful original DEVELOP PS link attempt",
+      "acceptance" => "not-accepted-until-independent-link-and-guest-review",
+      "status" => "failed"
+    }
+    output = File.expand_path(options.fetch(:output))
+    map = File.expand_path(options.fetch(:map))
+    log = File.expand_path(options.fetch(:log))
+    receipt_path = File.expand_path(options.fetch(:receipt))
+    normalized_dir = File.expand_path(options.fetch(:normalized_dir))
+    work_root = File.dirname(normalized_dir)
+    FileUtils.mkdir_p(File.dirname(output))
+    FileUtils.mkdir_p(File.dirname(map))
+    FileUtils.mkdir_p(File.dirname(log))
+    FileUtils.mkdir_p(File.dirname(receipt_path))
+    FileUtils.mkdir_p(normalized_dir)
+    FileUtils.mkdir_p(work_root)
+    FileUtils.rm_f(output)
+    FileUtils.rm_f(map)
+    FileUtils.rm_f("#{output}.partial")
+
+    begin
+      manifest_path = File.realpath(options.fetch(:manifest))
+      source_root = File.realpath(options.fetch(:source_root))
+      startup_root = File.realpath(options.fetch(:startup_root))
+      provenance_path = File.realpath(options.fetch(:provenance))
+      manifest = JSON.parse(File.read(manifest_path))
+      provenance = JSON.parse(File.read(provenance_path))
+      plan = parse_product_link_plan(source_root: source_root, manifest: manifest,
+                                     stage: options.fetch(:stage))
+      receipt.merge!(
+        "stage" => options.fetch(:stage),
+        "manifest_sha256" => sha256(manifest_path),
+        "provenance_fingerprint_sha256" => provenance.fetch("fingerprint_sha256"),
+        "link_plan" => plan
+      )
+      link_script_path = File.realpath(__FILE__)
+      link_script_receipt = provenance.dig("product_link", "script")
+      raise LinkError, "provenance does not pin the PS link helper" unless link_script_receipt
+      require_hash!(link_script_path, link_script_receipt.fetch("sha256"), "PS link helper")
+
+      startup = File.join(startup_root, "pscrt0.o")
+      startup_sha = manifest.dig("startup_source_manifest", "files", "pscrt0.o")
+      unless startup_sha == provenance.dig("startup_source", "link_startup_object", "sha256")
+        raise LinkError, "manifest and provenance disagree about the original pscrt0.o"
+      end
+      require_hash!(startup, startup_sha, "original pscrt0.o")
+      receipt["startup"] = { "path" => startup, "sha256" => startup_sha }
+
+      syslib = File.realpath(options.fetch(:syslib))
+      syslib_record = provenance.dig("sdk", "link_inputs", "usr/lib/libsys_s.a")
+      raise LinkError, "provenance does not pin SDK libsys_s.a" unless syslib_record
+      require_hash!(syslib, syslib_record.fetch("sha256"), "SDK libsys_s.a")
+      receipt["sdk_libsys_s"] = { "path" => syslib, "sha256" => syslib_record.fetch("sha256") }
+
+      compiler_rt = File.realpath(options.fetch(:compiler_rt))
+      compiler_rt_record = provenance.dig("compiler", "compiler_rt")
+      raise LinkError, "provenance does not pin compiler-rt" unless compiler_rt_record
+      unless compiler_rt == File.realpath(compiler_rt_record.fetch("path"))
+        raise LinkError, "compiler-rt path differs from the provenance-pinned path"
+      end
+      require_hash!(compiler_rt, compiler_rt_record.fetch("sha256"), "compiler-rt archive")
+      receipt["compiler_rt"] = {
+        "path" => compiler_rt,
+        "sha256" => compiler_rt_record.fetch("sha256")
+      }
+
+      tool_receipts = provenance.dig("compiler", "tools")
+      linker = File.realpath(options.fetch(:linker))
+      archiver = File.realpath(options.fetch(:archiver))
+      ranlib = File.realpath(options.fetch(:ranlib))
+      { "ld64.lld" => linker, "llvm-ar" => archiver, "llvm-ranlib" => ranlib }.each do |name, path|
+        tool = tool_receipts.fetch(name)
+        raise LinkError, "#{name} path differs from the provenance-pinned path" unless
+          path == File.realpath(tool.fetch("path"))
+        require_hash!(path, tool.fetch("sha256"), name)
+      end
+
+      stage_status, stage_status_sha = verify_stage_status!(
+        options.fetch(:stage_status), manifest, options.fetch(:stage)
+      )
+      receipt["stage_status"] = {
+        "path" => File.expand_path(options.fetch(:stage_status)),
+        "sha256" => stage_status_sha,
+        "assembly_translation_count" => stage_status.fetch("assembly_translations").length
+      }
+      archive_dir = File.realpath(options.fetch(:archive_dir))
+      manifest_packages = manifest.fetch("packages").to_h do |package|
+        [package.fetch("package"), package]
+      end
+      archive_receipts = []
+      link_archives = []
+      plan.fetch("archive_order").each do |package_name|
+        package = manifest_packages.fetch(package_name)
+        archive_path = File.join(archive_dir, "libnextstep-windowserver-#{package_name}.a")
+        raise LinkError, "missing package archive #{package_name}: #{archive_path}" unless File.file?(archive_path)
+        original_archive_sha = sha256(archive_path)
+        normalized_path, normalized_info = normalized_archive(
+          archive_path: archive_path,
+          package: package_name,
+          assembly_sources: package.fetch("assembly_sources"),
+          archiver: archiver,
+          ranlib: ranlib,
+          linker: linker,
+          normalized_dir: normalized_dir,
+          work_root: work_root,
+          transcript: transcript
+        )
+        unless sha256(archive_path) == original_archive_sha
+          raise LinkError, "output-only assembly normalization modified original #{package_name} archive"
+        end
+        archive_receipts << {
+          "package" => package_name,
+          "original_path" => archive_path,
+          "original_sha256" => original_archive_sha,
+          "link_path" => normalized_path,
+          "link_sha256" => sha256(normalized_path),
+          "assembly_normalization" => normalized_info.fetch("assembly_objects"),
+          "member_order" => normalized_info.fetch("members")
+        }
+        receipt["archives"] = archive_receipts.dup
+        link_archives << normalized_path
+      end
+
+      partial_output = "#{output}.partial"
+      command = build_link_command(linker: linker, output: partial_output, map: map,
+                                   plan: plan, startup: startup, archives: link_archives,
+                                   compiler_rt: compiler_rt, syslib: syslib)
+      receipt["link_command"] = command
+      run_command(command, transcript, label: "DEVELOP PS link")
+      unless File.file?(partial_output) && File.size(partial_output).positive?
+        raise LinkError, "linker reported success without producing a nonempty PS executable"
+      end
+      unless File.file?(map) && File.size(map).positive?
+        raise LinkError, "linker reported success without producing the requested link map"
+      end
+      File.rename(partial_output, output)
+
+      receipt.merge!(
+        "status" => "linked-pending-independent-review",
+        "stage" => options.fetch(:stage),
+        "provenance_fingerprint_sha256" => provenance.fetch("fingerprint_sha256"),
+        "manifest_sha256" => sha256(manifest_path),
+        "stage_status" => { "path" => File.expand_path(options.fetch(:stage_status)),
+                             "sha256" => stage_status_sha,
+                             "assembly_translation_count" => stage_status.fetch("assembly_translations").length },
+        "link_plan" => plan,
+        "startup" => { "path" => startup, "sha256" => startup_sha },
+        "compiler_rt" => { "path" => compiler_rt, "sha256" => compiler_rt_record.fetch("sha256") },
+        "sdk_libsys_s" => { "path" => syslib, "sha256" => syslib_record.fetch("sha256") },
+        "archives" => archive_receipts,
+        "link_command" => command,
+        "output" => { "path" => output, "sha256" => sha256(output) },
+        "map" => { "path" => map, "sha256" => sha256(map) }
+      )
+    rescue StandardError => error
+      FileUtils.rm_f(output)
+      FileUtils.rm_f("#{output}.partial")
+      transcript << "\n== link attempt stopped ==\n#{error.class}: #{error.message}\n"
+      receipt.merge!(
+        "status" => "failed",
+        "failure" => error.message,
+        "exit_status" => error.respond_to?(:exit_status) ? error.exit_status : nil,
+        "map" => File.file?(map) ? { "path" => map, "sha256" => sha256(map) } : nil
+      )
+    ensure
+      File.write(log, transcript.join)
+      receipt["log"] = { "path" => log, "sha256" => sha256(log) }
+      File.write(receipt_path, JSON.pretty_generate(receipt) + "\n")
+    end
+
+    if receipt.fetch("status") == "linked-pending-independent-review"
+      puts "linked DEVELOP PS; pending independent linker and guest review"
+      0
+    else
+      warn "DEVELOP PS link failed; see #{log} and #{receipt_path}"
+      1
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  options = {}
+  OptionParser.new do |parser|
+    parser.on("--manifest PATH") { |value| options[:manifest] = value }
+    parser.on("--source-root PATH") { |value| options[:source_root] = value }
+    parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
+    parser.on("--stage NAME") { |value| options[:stage] = value }
+    parser.on("--provenance PATH") { |value| options[:provenance] = value }
+    parser.on("--stage-status PATH") { |value| options[:stage_status] = value }
+    parser.on("--archive-dir PATH") { |value| options[:archive_dir] = value }
+    parser.on("--linker PATH") { |value| options[:linker] = value }
+    parser.on("--archiver PATH") { |value| options[:archiver] = value }
+    parser.on("--ranlib PATH") { |value| options[:ranlib] = value }
+    parser.on("--compiler-rt PATH") { |value| options[:compiler_rt] = value }
+    parser.on("--syslib PATH") { |value| options[:syslib] = value }
+    parser.on("--normalized-dir PATH") { |value| options[:normalized_dir] = value }
+    parser.on("--output PATH") { |value| options[:output] = value }
+    parser.on("--map PATH") { |value| options[:map] = value }
+    parser.on("--log PATH") { |value| options[:log] = value }
+    parser.on("--receipt PATH") { |value| options[:receipt] = value }
+  end.parse!
+
+  begin
+    exit NextstepWindowServerLink.execute(options)
+  rescue KeyError => error
+    abort "missing link option or required manifest/provenance field: #{error.message}"
+  end
+end
