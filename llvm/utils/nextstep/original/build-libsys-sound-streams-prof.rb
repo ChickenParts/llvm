@@ -89,12 +89,21 @@ module LibsysSoundStreamsProf
       'version_source' => 'streams_vers.c',
       'version_project' => 'streams-21',
       'source_compatibility_flags' => {},
-      'source_adapters' => [],
+      'source_adapters' => [
+        { 'source' => 'file_funcs.c', 'staged_path' => 'file_funcs.c',
+          'replacements' => [
+            { 'match' => 'extern int write( int fd, void *buf, int size );',
+              'replacement' => '#include <errno.h>', 'expected_count' => 1 }
+          ] }
+      ],
       'staged_headers' => [
         { 'source_archive_path' => 'NeXTSrc/libc-34.1/usr.include/zone.h',
           'staged_path' => 'compat-include/zone.h' }
       ],
-      'sdk_input_paths' => %w[usr/include/mach/port.h],
+      'sdk_input_paths' => %w[
+        usr/include/mach/port.h usr/include/ansi/errno.h
+        usr/include/ansi/standards.h usr/include/bsd/sys/errno.h
+      ],
       'compatibility_adapters' => [
         { 'source_sdk_path' => 'usr/include/mach/port.h',
           'staged_path' => 'compat-include/sys/port.h',
@@ -301,6 +310,81 @@ module LibsysSoundStreamsProf
       "DEVELOPER:#{user}  BUILT:#{date}\\n\";\n"
   end
 
+  def validate_stage_receipt!(receipt, manifest_path:, project_name:, project:,
+                              archive_root:, source_root:, stage_dir:)
+    require_condition(receipt.fetch('format') ==
+      'NeXT libsys sound/streams staged PROF source receipt v1',
+      "#{project_name} source-stage receipt has an unexpected format")
+    require_condition(receipt.fetch('project') == project_name &&
+      receipt.fetch('source_root') == File.realpath(source_root) &&
+      receipt.fetch('manifest_path') == File.realpath(manifest_path) &&
+      receipt.fetch('manifest_sha256') == sha256(manifest_path) &&
+      receipt.fetch('recipe_files') == project.fetch('recipe_files') &&
+      receipt.fetch('external_inputs') == project.fetch('external_inputs') &&
+      receipt.fetch('sdk_inputs') == project.fetch('sdk_inputs') &&
+      receipt.fetch('profile_recipe_flags') == project.fetch('profile_flags'),
+      "#{project_name} source-stage receipt is stale for its pinned inputs")
+
+    recorded_members = receipt.fetch('staged_members')
+    expected_members = project.fetch('members')
+    require_condition(recorded_members.map { |item| item.fetch('source') } == expected_members,
+      "#{project_name} staged member receipt differs from the PROF recipe")
+    expected_members.each_with_index do |relative, index|
+      recorded = recorded_members.fetch(index)
+      source = File.join(source_root, safe_relative_path(relative,
+        "#{project_name} staged member source"))
+      canonical_file(source, "#{project_name} staged member source")
+      pinned = project.fetch('inputs').find { |item| item.fetch('path') == relative }
+      destination = File.join(stage_dir, relative)
+      require_condition(pinned && recorded.fetch('staged_path') == destination,
+        "#{project_name} staged member receipt has an invalid path: #{relative}")
+      canonical_file(destination, "#{project_name} staged member")
+      adapter = project.fetch('source_adapters').find do |item|
+        item.fetch('source') == relative
+      end
+      original = File.binread(source)
+      expected_bytes = adapter ? apply_source_adapters(original,
+        adapter.fetch('replacements'), description: "#{project_name}/#{relative}") : original
+      expected_hash = Digest::SHA256.hexdigest(expected_bytes)
+      require_condition(recorded.fetch('source_sha256') == pinned.fetch('sha256') &&
+        sha256(source) == pinned.fetch('sha256') &&
+        recorded.fetch('staged_sha256') == expected_hash &&
+        sha256(destination) == expected_hash &&
+        recorded.fetch('adapter') == adapter,
+        "#{project_name} staged member receipt is stale: #{relative}")
+    end
+
+    version = receipt.fetch('version')
+    version_script = project.fetch('recipe_files').find do |item|
+      item.fetch('path').end_with?('/vers_string/vers_string.csh')
+    end
+    require_condition(version_script,
+      "#{project_name} version source recipe is not pinned to its archive")
+    expected_script = File.join(archive_root, version_script.fetch('path'))
+    canonical_file(expected_script, "#{project_name} vers_string recipe")
+    expected_version_path = File.join(stage_dir, project.fetch('version_source'))
+    canonical_file(expected_version_path, "#{project_name} staged version source")
+    expected_command = project.fetch('version_command')
+    expected_project = project.fetch('version_project')
+    expected_version = render_version_source(
+      program: expected_command.split.last, project: expected_project,
+      user: version.fetch('user'), date: version.fetch('build_date'))
+    require_condition(version.fetch('command') == expected_command &&
+      version.fetch('project') == expected_project &&
+      version.fetch('member') == project.fetch('version_member') &&
+      version.fetch('source_path') == expected_version_path &&
+      version.fetch('source_sha256') == Digest::SHA256.hexdigest(expected_version) &&
+      sha256(expected_version_path) == Digest::SHA256.hexdigest(expected_version) &&
+      version.fetch('script_path') == expected_script &&
+      version.fetch('script_sha256') == sha256(expected_script) &&
+      version.fetch('script_sha256') == version_script.fetch('sha256') &&
+      version.fetch('compiler_compatibility_flags') == [VERSION_KEEP_FLAG],
+      "#{project_name} version source receipt is stale")
+    receipt
+  rescue KeyError => error
+    raise Failure, "invalid #{project_name} source-stage receipt: #{error.message}"
+  end
+
   def apply_source_adapters(contents, adapters, description:)
     adapters.each do |adapter|
       needle = adapter.fetch('match')
@@ -345,6 +429,9 @@ module LibsysSoundStreamsProf
   end
 
   def write_if_changed(path, contents)
+    reject_symlink_components!(path)
+    FileUtils.mkdir_p(File.dirname(path))
+    reject_symlink_components!(path)
     require_condition(!File.symlink?(path), "refusing symlinked generated file: #{path}")
     return if File.file?(path) && File.binread(path) == contents
 
@@ -376,13 +463,24 @@ module LibsysSoundStreamsProf
     staged_source_adapters = project.fetch('source_adapters').map do |adapter|
       source_relative = safe_relative_path(adapter.fetch('source'),
         "#{project_name} source adapter input")
-      require_condition(project.fetch('included_c_sources').include?(source_relative) &&
-        !project.fetch('members').include?(source_relative),
-        "#{project_name} source adapter must target an included non-member C file")
+      is_member = project.fetch('members').include?(source_relative)
+      is_included_source = project.fetch('included_c_sources').include?(source_relative)
+      pinned_input = project.fetch('inputs').any? do |input|
+        input.fetch('path') == source_relative
+      end
+      require_condition((is_member || is_included_source) && pinned_input,
+        "#{project_name} source adapter must target a pinned C member or included source")
       source = File.join(source_root, source_relative)
       canonical_file(source, "#{project_name} source adapter input")
       destination_relative = safe_relative_path(adapter.fetch('staged_path'),
         "#{project_name} staged source adapter path")
+      if is_member
+        require_condition(destination_relative == source_relative,
+          "#{project_name} member source adapter must stage over its member path")
+      else
+        require_condition(!project.fetch('members').include?(destination_relative),
+          "#{project_name} non-member source adapter cannot overwrite a C member")
+      end
       destination = File.join(output_dir, destination_relative)
       require_condition(path_within?(destination, output_dir),
         "#{project_name} source adapter destination escapes staging directory")
@@ -395,6 +493,17 @@ module LibsysSoundStreamsProf
         'staged_path' => destination,
         'staged_sha256' => sha256(destination),
         'replacements' => adapter.fetch('replacements') }
+    end
+    staged_source_adapters.each do |adapter_record|
+      member = staged_members.find do |item|
+        item.fetch('source') == adapter_record.fetch('source')
+      end
+      next unless member
+
+      member['staged_sha256'] = adapter_record.fetch('staged_sha256')
+      member['adapter'] = project.fetch('source_adapters').find do |adapter|
+        adapter.fetch('source') == member.fetch('source')
+      end
     end
 
     staged_headers = project.fetch('staged_headers').map do |header|
@@ -541,9 +650,8 @@ module LibsysSoundStreamsProf
 
   def object_member_name(path)
     basename = File.basename(path)
-    return basename.sub(/\.c\.o\z/, '.o') if basename.end_with?('.c.o')
+    basename.sub(/\.c\.(?:o|obj)\z/, '.o')
 
-    basename
   end
 
   def collect_project(manifest_path:, project_name:, build_root:, stage_dir:, output_dir:,
@@ -565,6 +673,9 @@ module LibsysSoundStreamsProf
       "#{project_name} stage receipt is stale for the manifest")
     require_condition(stage_receipt.fetch('profile_recipe_flags') == project.fetch('profile_flags'),
       "#{project_name} stage receipt records incorrect PROF flags")
+    validate_stage_receipt!(stage_receipt, manifest_path: manifest_path,
+      project_name: project_name, project: project, archive_root: archive_root,
+      source_root: source_root, stage_dir: stage_dir)
     expected_adapters = project.fetch('compatibility_adapters')
     recorded_adapters = stage_receipt.fetch('compatibility_adapters')
     require_condition(recorded_adapters.map { |item| item.fetch('staged_path') } ==
@@ -739,6 +850,13 @@ module LibsysSoundStreamsProf
     puts 'sound/streams vers_string helper checks passed'
   end
 
+  def project_option_path(options, key)
+    value = options.fetch(key)
+    return value unless value.is_a?(Hash)
+
+    value.fetch(options.fetch(:project))
+  end
+
   def cli(options)
     if options[:self_test]
       self_test!
@@ -768,7 +886,8 @@ module LibsysSoundStreamsProf
         overlay_root: options.fetch(:overlay_root))
     elsif options[:collect]
       collect_project(manifest_path: manifest_path, project_name: options.fetch(:project),
-        build_root: options.fetch(:build_root), stage_dir: options.fetch(:stage_dir),
+        build_root: options.fetch(:build_root),
+        stage_dir: project_option_path(options, :stage_dir),
         output_dir: options.fetch(:output_dir), object_list: options.fetch(:object_list),
         overlay_root: options.fetch(:overlay_root), compiler: options.fetch(:compiler),
         compiler_target: options.fetch(:compiler_target), sysroot: options.fetch(:sysroot),

@@ -237,11 +237,35 @@
       "version_source": "streams_vers.c",
       "version_project": "streams-21",
       "source_compatibility_flags": {},
-      "source_adapters": [],
+      "source_adapters": [
+        {
+          "source": "file_funcs.c",
+          "staged_path": "file_funcs.c",
+          "replacements": [
+            {
+              "match": "extern int write( int fd, void *buf, int size );",
+              "replacement": "#include <errno.h>",
+              "expected_count": 1
+            }
+          ]
+        }
+      ],
       "sdk_inputs": [
         {
           "path": "usr/include/mach/port.h",
           "sha256": "bc0233bdaf11f5b84497f58e46190a4ed46fbb9d8abf0df5fbe333e49159b226"
+        },
+        {
+          "path": "usr/include/ansi/errno.h",
+          "sha256": "f69fa4092529096f568c3c1b2fdf57c8baee0c29df049e20ba594fa7562d4211"
+        },
+        {
+          "path": "usr/include/ansi/standards.h",
+          "sha256": "8c1cfca9687b50a27553601f65646f2a9d04163d3eb6c9a288a05f363a015b67"
+        },
+        {
+          "path": "usr/include/bsd/sys/errno.h",
+          "sha256": "304f5328df39894649f6b9413d48aac97a4d0b10a4dc85a3eac60ab70a935037"
         }
       ],
       "compatibility_adapters": [

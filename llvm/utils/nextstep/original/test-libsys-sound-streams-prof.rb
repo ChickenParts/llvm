@@ -69,14 +69,26 @@ expected = {
     'version_command' => 'vers_string -l libstreams_p.a',
     'version_member' => 'streams_vers.o',
     'source_compatibility_flags' => {},
-    'source_adapters' => [],
+    'source_adapters' => [
+      { 'source' => 'file_funcs.c', 'staged_path' => 'file_funcs.c',
+        'replacements' => [
+          { 'match' => 'extern int write( int fd, void *buf, int size );',
+            'replacement' => '#include <errno.h>', 'expected_count' => 1 }
+        ] }
+    ],
     'staged_headers' => [
       { 'source_archive_path' => 'NeXTSrc/libc-34.1/usr.include/zone.h',
         'staged_path' => 'compat-include/zone.h' }
     ],
     'sdk_inputs' => [
       { 'path' => 'usr/include/mach/port.h',
-        'sha256' => 'bc0233bdaf11f5b84497f58e46190a4ed46fbb9d8abf0df5fbe333e49159b226' }
+        'sha256' => 'bc0233bdaf11f5b84497f58e46190a4ed46fbb9d8abf0df5fbe333e49159b226' },
+      { 'path' => 'usr/include/ansi/errno.h',
+        'sha256' => 'f69fa4092529096f568c3c1b2fdf57c8baee0c29df049e20ba594fa7562d4211' },
+      { 'path' => 'usr/include/ansi/standards.h',
+        'sha256' => '8c1cfca9687b50a27553601f65646f2a9d04163d3eb6c9a288a05f363a015b67' },
+      { 'path' => 'usr/include/bsd/sys/errno.h',
+        'sha256' => '304f5328df39894649f6b9413d48aac97a4d0b10a4dc85a3eac60ab70a935037' }
     ],
     'compatibility_adapters' => [
       { 'source_sdk_path' => 'usr/include/mach/port.h',
@@ -156,6 +168,23 @@ helper_path = File.join(__dir__, 'build-libsys-sound-streams-prof.rb')
 raise "missing sound/streams PROF helper: #{helper_path}" unless File.file?(helper_path)
 require helper_path
 
+project_options = {
+  project: 'streams',
+  stage_dir: { 'sound' => '/build/sound', 'streams' => '/build/streams' }
+}
+raise 'streams collector did not select its project-specific stage directory' unless
+  LibsysSoundStreamsProf.project_option_path(project_options, :stage_dir) == '/build/streams'
+{
+  '/build/streams.c.obj' => 'streams.o',
+  '/build/streams.c.o' => 'streams.o',
+  '/build/streams_vers.c.obj' => 'streams_vers.o',
+  '/build/handwritten.s.o' => 'handwritten.s.o'
+}.each do |input, expected_member|
+  actual_member = LibsysSoundStreamsProf.object_member_name(input)
+  raise "CMake object member name mismatch: #{input} => #{actual_member}" unless
+    actual_member == expected_member
+end
+
 sound_source = File.join(archive_root, 'NeXTDSP/sound-33/snddriver_client.c')
 sound_original = File.binread(sound_source)
 sound_adapted = LibsysSoundStreamsProf.apply_source_adapters(sound_original,
@@ -167,6 +196,18 @@ raise 'sound adapter left the unsupported lvalue cast assignment' if
   sound_adapted.include?('(pointer_t *) s_dmaout.data = data;')
 raise 'sound adapter lost pointer_t field assignment semantics' unless
   sound_adapted.include?('s_dmaout.data = data;')
+
+streams_source = File.join(archive_root, 'NeXTMach/streams-21/file_funcs.c')
+streams_original = File.binread(streams_source)
+streams_adapted = LibsysSoundStreamsProf.apply_source_adapters(streams_original,
+  projects.fetch('streams').fetch('source_adapters').first.fetch('replacements'),
+  description: 'streams/file_funcs.c test')
+raise 'streams adapter retained the conflicting write prototype' if
+  streams_adapted.include?('extern int write( int fd, void *buf, int size );')
+raise 'streams adapter did not include the original errno interface' unless
+  streams_adapted.include?('#include <errno.h>')
+raise 'streams adapter changed the original write call' unless
+  streams_adapted.include?('return write(fi->fd, s->buf_base, s->buf_size - s->buf_left);')
 
 sound_version = LibsysSoundStreamsProf.render_version_source(
   program: 'sound', project: 'sound-33', user: 'builder', date: 'Tue Oct 11 12:00:00 UTC 2026')
@@ -183,6 +224,89 @@ Dir.mktmpdir('next-libsys-prof-paths-', '/mnt/build/llvm') do |scratch|
   build_root = File.join(scratch, 'build')
   source_root = File.join(scratch, 'source')
   FileUtils.mkdir_p([build_root, source_root])
+
+  streams_stage = File.join(build_root, 'streams-stage')
+  LibsysSoundStreamsProf.stage_project(
+    manifest_path: manifest_path,
+    project_name: 'streams',
+    build_root: build_root,
+    output_dir: streams_stage,
+    overlay_root: File.expand_path('../../../../', __dir__))
+  raise 'streams nested compatibility include was not staged' unless
+    File.file?(File.join(streams_stage, 'compat-include/sys/port.h')) &&
+    File.file?(File.join(streams_stage, 'compat-include/zone.h'))
+  staged_file_funcs = File.binread(File.join(streams_stage, 'file_funcs.c'))
+  raise 'streams member source adapter did not stage the errno interface' unless
+    staged_file_funcs.include?('#include <errno.h>') &&
+    !staged_file_funcs.include?('extern int write( int fd, void *buf, int size );')
+  staged_receipt = JSON.parse(File.read(File.join(streams_stage,
+    'source-stage-receipt.json')))
+  LibsysSoundStreamsProf.validate_stage_receipt!(staged_receipt,
+    manifest_path: manifest_path, project_name: 'streams',
+    project: projects.fetch('streams'), archive_root: archive_root,
+    source_root: File.join(archive_root,
+      projects.fetch('streams').fetch('source_subdir')), stage_dir: streams_stage)
+  raise 'streams member source adapter is missing from the receipt' unless
+    staged_receipt.fetch('staged_source_adapters').map { |adapter| adapter.fetch('source') } ==
+      ['file_funcs.c']
+  staged_member = staged_receipt.fetch('staged_members').find do |member|
+    member.fetch('source') == 'file_funcs.c'
+  end
+  raise 'streams adapted member receipt has a stale staged hash or missing adapter' unless
+    staged_member &&
+      staged_member.fetch('staged_sha256') == Digest::SHA256.file(
+        File.join(streams_stage, 'file_funcs.c')).hexdigest &&
+      staged_member.fetch('adapter') == projects.fetch('streams').fetch('source_adapters').first
+
+  stale_member_receipt = JSON.parse(JSON.generate(staged_receipt))
+  stale_member_receipt.fetch('staged_members').first['staged_sha256'] = '0' * 64
+  stale_receipt_rejected = false
+  begin
+    LibsysSoundStreamsProf.validate_stage_receipt!(stale_member_receipt,
+      manifest_path: manifest_path, project_name: 'streams',
+      project: projects.fetch('streams'), archive_root: archive_root,
+      source_root: File.join(archive_root,
+        projects.fetch('streams').fetch('source_subdir')), stage_dir: streams_stage)
+  rescue LibsysSoundStreamsProf::Failure => error
+    stale_receipt_rejected = error.message.include?('staged member receipt')
+  end
+  raise 'collector stage receipt accepted a stale member hash' unless stale_receipt_rejected
+
+  stale_version_receipt = JSON.parse(JSON.generate(staged_receipt))
+  stale_version_receipt.fetch('version')['source_sha256'] = '0' * 64
+  stale_version_rejected = false
+  begin
+    LibsysSoundStreamsProf.validate_stage_receipt!(stale_version_receipt,
+      manifest_path: manifest_path, project_name: 'streams',
+      project: projects.fetch('streams'), archive_root: archive_root,
+      source_root: File.join(archive_root,
+        projects.fetch('streams').fetch('source_subdir')), stage_dir: streams_stage)
+  rescue LibsysSoundStreamsProf::Failure => error
+    stale_version_rejected = error.message.include?('version source receipt')
+  end
+  raise 'collector stage receipt accepted a stale version hash' unless stale_version_rejected
+
+  pool_output = File.join(build_root, 'streams/profile_obj')
+  File.write(File.join(streams_stage, 'source-stage-receipt.json'),
+    JSON.pretty_generate(stale_member_receipt) + "\n")
+  collection_rejected = false
+  begin
+    LibsysSoundStreamsProf.collect_project(
+      manifest_path: manifest_path, project_name: 'streams',
+      build_root: build_root, stage_dir: streams_stage, output_dir: pool_output,
+      object_list: File.join(build_root, 'missing-objects.txt'),
+      overlay_root: File.expand_path('../../../../', __dir__),
+      compiler: '/missing/clang', compiler_target: 'm68k-unknown-nextstep',
+      sysroot: '/mnt/build/llvm/nextstep-bringup/sdk-nextstep31',
+      optimization_level: '1', llvm_nm: '/missing/llvm-nm',
+      llvm_objdump: '/missing/llvm-objdump')
+  rescue LibsysSoundStreamsProf::Failure => error
+    collection_rejected = error.message.include?('staged member receipt')
+  end
+  raise 'stale receipt was not rejected before pool collection' unless collection_rejected
+  raise 'pool output directory was mutated before stage receipt validation' if
+    File.exist?(pool_output)
+
   accepted = File.join(build_root, 'sound/profile_obj')
   LibsysSoundStreamsProf.validate_output_path!(accepted, build_root: build_root,
                                                 source_roots: [source_root])
