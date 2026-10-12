@@ -199,6 +199,9 @@ module LibsysProfInstallBuilder
     Check.validate_output_file_path!(map_real, 'normal PROF link map')
     Check.validate_output_file_path!(trace_real, 'normal PROF driver trace')
     Check.validate_output_file_path!(receipt_real, 'normal PROF acceptance receipt')
+    [output_real, map_real, trace_real, receipt_real].each do |path|
+      FileUtils.mkdir_p(File.dirname(path))
+    end
 
     target = compiler_target.to_s
     require_condition(!target.empty?, 'normal PROF compiler target is empty')
