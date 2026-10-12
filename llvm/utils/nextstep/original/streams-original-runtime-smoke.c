@@ -110,7 +110,7 @@ int main(void)
 	NXCloseMemory(reader, NX_SAVEBUFFER);
 	check(read_seed[0] == 'N' && read_seed[1] == '\0' &&
 	      read_seed[2] == 'X' && read_seed[3] == '!',
-	      "read-close-save-buffer");
+	      "read-close-input-preserved");
 
 	writer = NXOpenMemory(0, 0, NX_WRITEONLY);
 	check(writer != 0, "write-open");
@@ -137,11 +137,12 @@ int main(void)
 	      write_buffer[1] == expected_write[1] &&
 	      write_buffer[2] == expected_write[2] &&
 	      write_buffer[3] == expected_write[3], "write-known-bytes");
-	NXCloseMemory(writer, NX_TRUNCATEBUFFER);
+	/* Save the internally allocated output buffer for caller access. */
+	NXCloseMemory(writer, NX_SAVEBUFFER);
 	check(write_buffer[0] == expected_write[0] &&
 	      write_buffer[1] == expected_write[1] &&
 	      write_buffer[2] == expected_write[2] &&
-	      write_buffer[3] == expected_write[3], "write-close-truncate-buffer");
+	      write_buffer[3] == expected_write[3], "write-close-save-buffer-content");
 
 	report_and_exit(0, 0);
 	return 0;
