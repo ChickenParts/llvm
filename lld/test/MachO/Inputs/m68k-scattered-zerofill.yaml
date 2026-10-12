@@ -5,8 +5,8 @@ FileHeader:
   cputype: 0x00000006
   cpusubtype: 0x00000002
   filetype: 0x00000001
-  ncmds: 1
-  sizeofcmds: 124
+  ncmds: 2
+  sizeofcmds: 148
   flags: 0
 LoadCommands:
   - cmd: LC_SEGMENT
@@ -14,7 +14,7 @@ LoadCommands:
     segname: __DATA
     vmaddr: 0x1000
     vmsize: 4
-    fileoff: 0x98
+    fileoff: 0xB0
     filesize: 0
     maxprot: 7
     initprot: 3
@@ -25,9 +25,9 @@ LoadCommands:
         segname: __DATA
         addr: 0x1000
         size: 4
-        offset: 0xFFFFFFF0
+        offset: 0xB0
         align: 2
-        reloff: 0x98
+        reloff: 0xB0
         nreloc: 1
         flags: 1
         reserved1: 0
@@ -41,4 +41,18 @@ LoadCommands:
             type: 0
             scattered: true
             value: 0x1000
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 0xB8
+    nsyms: 1
+    stroff: 0xC4
+    strsize: 7
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x0F
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1000
+  StringTable: ['', _main]
 ...
