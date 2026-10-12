@@ -9,10 +9,12 @@ define i1 @smulo_i8_flag(i8 %a, i8 %b) {
 ; M68000-LABEL: smulo_i8_flag:
 ; M68000: mul
 ; M68000: {{(cmp|tst)}}
+; M68000: sne
 ; M68000: rts
 ; M68020-LABEL: smulo_i8_flag:
 ; M68020: mul
 ; M68020: {{(cmp|tst)}}
+; M68020: sne
 ; M68020: rts
   %r = call { i8, i1 } @llvm.smul.with.overflow.i8(i8 %a, i8 %b)
   %overflow = extractvalue { i8, i1 } %r, 1
@@ -23,10 +25,12 @@ define i1 @umulo_i8_flag(i8 %a, i8 %b) {
 ; M68000-LABEL: umulo_i8_flag:
 ; M68000: mul
 ; M68000: {{(cmp|tst)}}
+; M68000: sne
 ; M68000: rts
 ; M68020-LABEL: umulo_i8_flag:
 ; M68020: mul
 ; M68020: {{(cmp|tst)}}
+; M68020: sne
 ; M68020: rts
   %r = call { i8, i1 } @llvm.umul.with.overflow.i8(i8 %a, i8 %b)
   %overflow = extractvalue { i8, i1 } %r, 1
@@ -37,10 +41,12 @@ define i1 @smulo_i16_flag(i16 %a, i16 %b) {
 ; M68000-LABEL: smulo_i16_flag:
 ; M68000: mul
 ; M68000: {{(cmp|tst)}}
+; M68000: sne
 ; M68000: rts
 ; M68020-LABEL: smulo_i16_flag:
 ; M68020: mul
 ; M68020: {{(cmp|tst)}}
+; M68020: sne
 ; M68020: rts
   %r = call { i16, i1 } @llvm.smul.with.overflow.i16(i16 %a, i16 %b)
   %overflow = extractvalue { i16, i1 } %r, 1
@@ -51,10 +57,12 @@ define i1 @umulo_i16_flag(i16 %a, i16 %b) {
 ; M68000-LABEL: umulo_i16_flag:
 ; M68000: mul
 ; M68000: {{(cmp|tst)}}
+; M68000: sne
 ; M68000: rts
 ; M68020-LABEL: umulo_i16_flag:
 ; M68020: mul
 ; M68020: {{(cmp|tst)}}
+; M68020: sne
 ; M68020: rts
   %r = call { i16, i1 } @llvm.umul.with.overflow.i16(i16 %a, i16 %b)
   %overflow = extractvalue { i16, i1 } %r, 1
