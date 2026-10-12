@@ -612,8 +612,27 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
     // inconvenient and more costly at link time.
 
     relocation_info relInfo = readReloc(i);
-    if (relInfo.r_address & R_SCATTERED)
-      fatal("scattered relocations are unsupported for M68k NeXTSTEP");
+    std::optional<ScatteredRelocationInfo> scattered;
+    if (static_cast<uint32_t>(relInfo.r_address) & R_SCATTERED) {
+      scattered = target->readScatteredRelocationInfo(
+          relocBytes + i * sizeof(relocation_info));
+      if (!target->isNeXTStatic() || !scattered)
+        fatal("scattered relocations are unsupported for M68k NeXTSTEP");
+
+      // M68k scattered relocation records encode the source address, type,
+      // width, and PC-relative bit in the first word. The second word is the
+      // input address of the local target, rather than an ordinary symbol
+      // number/addend pair.
+      relInfo.r_address = scattered->address;
+      relInfo.r_symbolnum = R_ABS;
+      relInfo.r_pcrel = scattered->pcrel;
+      relInfo.r_length = scattered->length;
+      relInfo.r_extern = false;
+      relInfo.r_type = scattered->type;
+      if (scattered->type != GENERIC_RELOC_VANILLA)
+        fatal("unsupported M68k scattered relocation type " +
+              Twine(scattered->type));
+    }
     if (!target->supportsRelocation(relInfo.r_type))
       fatal("unsupported M68k Mach-O relocation type " +
             Twine(relInfo.r_type));
@@ -633,6 +652,15 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
     if (!validateRelocationInfo(this, sec, relInfo))
       continue;
 
+    if (scattered) {
+      uint64_t fieldOffset = static_cast<uint32_t>(relInfo.r_address);
+      uint64_t fieldWidth = uint64_t(1) << relInfo.r_length;
+      if (fieldOffset >= sec.size || fieldWidth > sec.size - fieldOffset)
+        fatal(toString(this) + ": M68k scattered relocation address 0x" +
+              Twine::utohexstr(fieldOffset) + " is outside " + sec.segname +
+              "," + sec.sectname);
+    }
+
     int64_t embeddedAddend = target->getEmbeddedAddend(mb, sec.offset, relInfo);
     assert(!(embeddedAddend && pairedAddend));
     int64_t totalAddend = pairedAddend + embeddedAddend;
@@ -642,7 +670,45 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
     r.length = relInfo.r_length;
     r.isExtern = relInfo.r_extern;
     r.offset = relInfo.r_address;
-    if (relInfo.r_extern) {
+    if (scattered) {
+      size_t referentSectionIndex = sectionHeaders.size();
+      for (size_t sectionIndex = 0; sectionIndex != sectionHeaders.size();
+           ++sectionIndex) {
+        const SectionHeader &referentSecHead = sectionHeaders[sectionIndex];
+        if (scattered->value < referentSecHead.addr ||
+            scattered->value - referentSecHead.addr >= referentSecHead.size)
+          continue;
+        if (referentSectionIndex != sectionHeaders.size())
+          fatal(toString(this) + ": M68k scattered relocation r_value 0x" +
+                Twine::utohexstr(scattered->value) +
+                " is ambiguous between input sections");
+        referentSectionIndex = sectionIndex;
+      }
+      if (referentSectionIndex == sectionHeaders.size())
+        fatal(toString(this) + ": M68k scattered relocation r_value 0x" +
+              Twine::utohexstr(scattered->value) +
+              " is outside every input section");
+      if (!sections[referentSectionIndex])
+        fatal(toString(this) + ": M68k scattered relocation r_value 0x" +
+              Twine::utohexstr(scattered->value) +
+              " refers to an unsupported input section");
+
+      uint64_t referentOffset =
+          scattered->value - sectionHeaders[referentSectionIndex].addr;
+      r.referent = findContainingSubsection(*sections[referentSectionIndex],
+                                            &referentOffset);
+
+      // The scattered value names the base local address; any expression
+      // offset stays in the relocation field. For PC-relative fields, first
+      // add back the input PC to recover that expression before moving the
+      // target to its output subsection.
+      int64_t expressionOffset = embeddedAddend;
+      if (relInfo.r_pcrel)
+        expressionOffset +=
+            static_cast<int64_t>(sec.addr) + relInfo.r_address;
+      expressionOffset -= scattered->value;
+      r.addend = static_cast<int64_t>(referentOffset) + expressionOffset;
+    } else if (relInfo.r_extern) {
       r.referent = symbols[relInfo.r_symbolnum];
       r.addend = isSubtrahend ? 0 : totalAddend;
       // M68k stores the input-relative displacement in the relocation field.

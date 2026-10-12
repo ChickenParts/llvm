@@ -44,7 +44,7 @@
 
 # RUN: yaml2obj %t/scattered.yaml -o %t/scattered.o
 # RUN: not ld64.lld -arch m68k -static -e _start -o %t/scattered %t/scattered.o 2>&1 | FileCheck %s --check-prefix=SCATTERED
-# SCATTERED: scattered relocations are unsupported for M68k NeXTSTEP
+# SCATTERED: unsupported M68k scattered relocation type 6
 
 #--- start.s
 .section __TEXT,__text
@@ -117,6 +117,6 @@ LoadCommands:
             pcrel: false
             length: 2
             extern: false
-            type: 0
+            type: 6
             scattered: true
             value: 0
