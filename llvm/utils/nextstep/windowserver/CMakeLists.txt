@@ -73,6 +73,7 @@ find_program(NEXT_RUBY ruby REQUIRED)
 find_program(NEXT_CSH_EXECUTABLE NAMES csh tcsh)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 set(NEXT_PINNED_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/manifests/ps-45.8.json")
+set(NEXT_ASSEMBLY_TRANSLATOR "${CMAKE_CURRENT_SOURCE_DIR}/scripts/translate_asm.rb")
 set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
@@ -122,6 +123,7 @@ execute_process(
     --toolchain "${NEXT_TOOLCHAIN}"
     --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
+    --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --output "${NEXT_PROVENANCE}"
   RESULT_VARIABLE provenance_status
@@ -163,8 +165,11 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
+  "${NEXT_ASSEMBLY_TRANSLATOR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_staged_assembly.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
@@ -238,6 +243,7 @@ if(NEXT_PACKAGE_COUNT GREATER 0)
         string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources ${source_index})
         string(REGEX REPLACE "\\.s$" ".S" staged_name "${source_name}")
         list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${staged_name}")
+        list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${staged_name}.translation.json")
       endforeach()
     endif()
     string(JSON header_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} headers)
@@ -313,7 +319,7 @@ add_custom_command(
   OUTPUT ${NEXT_STAGE_OUTPUTS}
   COMMAND ${stage_command}
   DEPENDS ${NEXT_STAGE_DEPENDS}
-  COMMENT "Staging pinned original C, assembly, generated tables, and PS resources"
+  COMMENT "Staging pinned original C and translating assembly with per-file receipts"
   VERBATIM)
 add_custom_target(nextstep-windowserver-stage DEPENDS ${NEXT_STAGE_OUTPUTS})
 
@@ -429,6 +435,11 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_staged_assembly.rb"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --manifest "${NEXT_BUILD_MANIFEST}"
+    --stage-dir "${NEXT_STAGE_SOURCE_DIR}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
     --provenance-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
     --manifest "${NEXT_BUILD_MANIFEST}"
@@ -441,7 +452,9 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --toolchain "${NEXT_TOOLCHAIN}"
     --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
+    --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
+  DEPENDS nextstep-windowserver-stage
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   COMMENT "Checking manifest, staging, and provenance cases"
   VERBATIM)
