@@ -57,6 +57,9 @@ M68kMachOMCAsmInfo::M68kMachOMCAsmInfo(const Triple &T,
   SupportsDebugInformation = true;
   ExceptionsType = ExceptionHandling::DwarfCFI;
   UseMotorolaIntegers = true;
-  CommentString = ";";
+  // The NeXT assembler uses '|' for comments and ';' as a statement
+  // separator, including in macro-expanded `.globl name; name:` lines.
+  CommentString = "|";
+  SeparatorString = ";";
   initializeAtSpecifiers(atSpecifiers);
 }
