@@ -20,17 +20,20 @@ OptionParser.new do |parser|
   parser.on("--toolchain PATH") { |value| options[:toolchain] = value }
   parser.on("--source-adapters PATH") { |value| options[:source_adapters] = value }
   parser.on("--source-adapter-script PATH") { |value| options[:source_adapter_script] = value }
+  parser.on("--assembly-translator-script PATH") { |value| options[:assembly_translator_script] = value }
   parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
 end.parse!
 
-def run_provenance(options, stage_script, output_path)
+def run_provenance(options, stage_script, assembly_translator_script, output_path)
   command = [RbConfig.ruby, options.fetch(:provenance_script)]
   %i[manifest source_root startup_root kernel_root public_include_root
      compiler_include_root sdk_root toolchain source_adapters
      source_adapter_script].each do |key|
     command.concat(["--#{key.to_s.tr("_", "-")}", options.fetch(key)])
   end
-  command.concat(["--stage-script", stage_script, "--output", output_path])
+  command.concat(["--stage-script", stage_script,
+                  "--assembly-translator-script", assembly_translator_script,
+                  "--output", output_path])
   output, status = Open3.capture2e(*command)
   abort "provenance command failed (#{status.exitstatus}):\n#{output}" unless status.success?
   JSON.parse(File.read(output_path))
@@ -38,21 +41,43 @@ end
 
 Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
   changed_script = File.join(directory, "stage_sources.rb")
-  File.binwrite(changed_script, File.binread(options.fetch(:stage_script)))
-  original = run_provenance(options, changed_script,
+  changed_translator = File.join(directory, "translate_asm.rb")
+  original_stage_bytes = File.binread(options.fetch(:stage_script))
+  original_translator_bytes = File.binread(options.fetch(:assembly_translator_script))
+  File.binwrite(changed_script, original_stage_bytes)
+  File.binwrite(changed_translator, original_translator_bytes)
+  original = run_provenance(options, changed_script, changed_translator,
                             File.join(directory, "original.json"))
-  File.binwrite(changed_script,
-                File.binread(changed_script) + "\n# identity mutation\n")
-  changed = run_provenance(options, changed_script,
-                           File.join(directory, "changed.json"))
 
+  # Keep both temporary paths identical. This mutation changes only the staging
+  # script bytes, so the fingerprint check cannot pass due to path differences.
+  File.binwrite(changed_script, original_stage_bytes + "\n# identity mutation\n")
+  changed_stage = run_provenance(options, changed_script, changed_translator,
+                                 File.join(directory, "changed-stage.json"))
   original_stage_hash = original.dig("staging", "stage_script", "sha256")
-  changed_stage_hash = changed.dig("staging", "stage_script", "sha256")
+  changed_stage_hash = changed_stage.dig("staging", "stage_script", "sha256")
   abort "provenance omitted the staging script hash" unless original_stage_hash
   abort "staging script content change did not change its recorded hash" if
     original_stage_hash == changed_stage_hash
   abort "staging script content change did not change build identity" if
-    original.fetch("fingerprint_sha256") == changed.fetch("fingerprint_sha256")
+    original.fetch("fingerprint_sha256") == changed_stage.fetch("fingerprint_sha256")
+
+  File.binwrite(changed_script, original_stage_bytes)
+  File.binwrite(changed_translator,
+                original_translator_bytes + "\n# identity mutation\n")
+  changed_translator_payload = run_provenance(
+    options, changed_script, changed_translator,
+    File.join(directory, "changed-translator.json")
+  )
+  original_translator_hash = original.dig("output_only_adapters", "assembly_translator", "sha256")
+  changed_translator_hash = changed_translator_payload.dig(
+    "output_only_adapters", "assembly_translator", "sha256"
+  )
+  abort "provenance omitted the assembly translator hash" unless original_translator_hash
+  abort "translator content change did not change its recorded hash" if
+    original_translator_hash == changed_translator_hash
+  abort "translator content change did not change build identity" if
+    original.fetch("fingerprint_sha256") == changed_translator_payload.fetch("fingerprint_sha256")
 end
 
-puts "provenance identity test passes: staging script content changes the build fingerprint"
+puts "provenance identity test passes: staging and assembly translator bytes change the build fingerprint at stable paths"
