@@ -11807,18 +11807,31 @@ ARMTargetLowering::EmitLowered__dbzchk(MachineInstr &MI,
   MBB->addSuccessor(ContBB);
 
   MachineBasicBlock *TrapBB = MF->CreateMachineBasicBlock();
-  BuildMI(TrapBB, DL, TII->get(ARM::t__brkdiv0));
+  const bool IsThumb = Subtarget->isThumb();
+  BuildMI(TrapBB, DL,
+          TII->get(IsThumb ? ARM::t__brkdiv0 : ARM::a__brkdiv0));
   MF->push_back(TrapBB);
   MBB->addSuccessor(TrapBB);
 
-  BuildMI(*MBB, MI, DL, TII->get(ARM::tCMPi8))
-      .addReg(MI.getOperand(0).getReg())
-      .addImm(0)
-      .add(predOps(ARMCC::AL));
-  BuildMI(*MBB, MI, DL, TII->get(ARM::t2Bcc))
-      .addMBB(TrapBB)
-      .addImm(ARMCC::EQ)
-      .addReg(ARM::CPSR);
+  if (IsThumb) {
+    BuildMI(*MBB, MI, DL, TII->get(ARM::tCMPi8))
+        .addReg(MI.getOperand(0).getReg())
+        .addImm(0)
+        .add(predOps(ARMCC::AL));
+    BuildMI(*MBB, MI, DL, TII->get(ARM::t2Bcc))
+        .addMBB(TrapBB)
+        .addImm(ARMCC::EQ)
+        .addReg(ARM::CPSR);
+  } else {
+    BuildMI(*MBB, MI, DL, TII->get(ARM::CMPri))
+        .addReg(MI.getOperand(0).getReg())
+        .addImm(0)
+        .add(predOps(ARMCC::AL));
+    BuildMI(*MBB, MI, DL, TII->get(ARM::Bcc))
+        .addMBB(TrapBB)
+        .addImm(ARMCC::EQ)
+        .addReg(ARM::CPSR);
+  }
 
   MI.eraseFromParent();
   return ContBB;

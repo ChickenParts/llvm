@@ -2527,6 +2527,13 @@ def UDF : AInoP<(outs), (ins imm0_65535:$imm16), MiscFrm, NoItinerary,
   let Inst{3-0} = imm16{3-0};
 }
 
+// Windows' divide-by-zero trap in ARM mode, paired with t__brkdiv0.
+def a__brkdiv0 : AInoP<(outs), (ins), MiscFrm, IIC_Br, "__brkdiv0", "", []>,
+                 Requires<[IsARM, IsWindows]> {
+  let Inst = 0xe7f00ff9; // UDF #249
+  let isTerminator = 1;
+}
+
 /*
  * A5.4 Permanently UNDEFINED instructions.
  *
