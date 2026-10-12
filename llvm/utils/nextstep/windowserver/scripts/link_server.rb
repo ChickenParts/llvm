@@ -265,7 +265,7 @@ module NextstepWindowServerLink
     end
   end
 
-  def build_link_command(linker:, output:, map:, plan:, startup:, archives:,
+  def build_link_command(linker:, output:, map:, plan:, startup:, compat_archive:, archives:,
                          compiler_rt:, syslib:)
     # LLD's M68k NeXTSTEP backend requires static MH_EXECUTE mode explicitly;
     # this still preserves LC_LOADFVMLIB references from fixed-VM libraries.
@@ -277,6 +277,7 @@ module NextstepWindowServerLink
       command.concat(["-alias", pair.fetch("new"), pair.fetch("old")])
     end
     command << startup
+    command << compat_archive
     command.concat(archives)
     command.concat(plan.fetch("segment_flags"))
     command.concat(["-why_load", "-map", map, compiler_rt, syslib])
@@ -349,13 +350,110 @@ module NextstepWindowServerLink
       raise LinkError, "provenance does not pin the PS link helper" unless link_script_receipt
       require_hash!(link_script_path, link_script_receipt.fetch("sha256"), "PS link helper")
 
-      startup = File.join(startup_root, "pscrt0.o")
-      startup_sha = manifest.dig("startup_source_manifest", "files", "pscrt0.o")
-      unless startup_sha == provenance.dig("startup_source", "link_startup_object", "sha256")
-        raise LinkError, "manifest and provenance disagree about the original pscrt0.o"
+      compatibility = provenance.fetch("legacy_mach_compatibility")
+      compat_pin_path = File.realpath(options.fetch(:compat_pin))
+      compat_pin = JSON.parse(File.read(compat_pin_path))
+      compat_pin_record = compatibility.fetch("pin")
+      unless compat_pin_record.fetch("path") == compat_pin_path
+        raise LinkError, "compatibility source pin path differs from provenance"
       end
-      require_hash!(startup, startup_sha, "original pscrt0.o")
-      receipt["startup"] = { "path" => startup, "sha256" => startup_sha }
+      require_hash!(compat_pin_path, compat_pin_record.fetch("sha256"),
+                    "legacy Mach compatibility source pin")
+      compat_source = File.realpath(options.fetch(:compat_source))
+      compat_source_record = compatibility.fetch("source")
+      unless compat_source_record.fetch("path") == compat_source &&
+             compat_pin.fetch("sha256") == compat_source_record.fetch("pinned_sha256") &&
+             compat_pin.fetch("release") == compatibility.fetch("source_release")
+        raise LinkError, "legacy Mach compatibility source differs from its pinned provenance"
+      end
+      require_hash!(compat_source, compat_source_record.fetch("sha256"),
+                    "original libc compatibility source")
+
+      startup_adapter = compatibility.fetch("startup_adapter")
+      require_hash!(startup_adapter.fetch("path"), startup_adapter.fetch("sha256"),
+                    "legacy Mach startup adapter")
+      startup_state = compatibility.fetch("private_state_adapter")
+      require_hash!(startup_state.fetch("path"), startup_state.fetch("sha256"),
+                    "legacy Mach private state adapter")
+
+      startup_report_path = File.realpath(options.fetch(:startup_adapter_report))
+      startup_report = JSON.parse(File.read(startup_report_path))
+      expected_startup_source_sha = manifest.dig("startup_source_manifest", "files", "crt0.s")
+      unless startup_report.dig("source", "sha256") == expected_startup_source_sha &&
+             startup_report.dig("source", "path") == File.join(startup_root, "crt0.s")
+        raise LinkError, "adapted PS startup receipt does not match pinned original crt0.s"
+      end
+      require_hash!(startup_report.dig("source", "path"), expected_startup_source_sha,
+                    "original PS startup source")
+      expected_manifest_sha = pinned_receipts.fetch("manifest_sha256")
+      unless startup_report.dig("manifest", "sha256") == expected_manifest_sha &&
+             startup_report.dig("pinned_manifest", "path") == File.realpath(options.fetch(:pinned_manifest)) &&
+             startup_report.dig("pinned_manifest", "sha256") == sha256(options.fetch(:pinned_manifest))
+        raise LinkError, "adapted PS startup receipt does not match configured manifests"
+      end
+      adaptation = startup_report.fetch("adaptation")
+      unless adaptation.fetch("anchor_count") == 1 &&
+             adaptation.fetch("inserted_instruction") == "jbsr _compat_init" &&
+             adaptation.fetch("assembled_instruction") == "bsr.l _compat_init" &&
+             adaptation.fetch("dropped_debug_records").length == 7 &&
+             adaptation.dig("syntax_adapter_counts", "stabs_dropped") == 7 &&
+             adaptation.fetch("debug_limit").include?("no equivalent DWARF") &&
+             adaptation.fetch("ordering") == "after non-null mach_init_routine callback; before cthread initialization and main" &&
+             adaptation.fetch("null_callback_behavior") == "branch around mach callback and compatibility initializer together"
+        raise LinkError, "adapted PS startup receipt does not prove the reviewed hook placement and null-callback behavior"
+      end
+      preprocessor = startup_report.fetch("preprocessor")
+      clang_record = provenance.dig("compiler", "tools", "clang")
+      unless clang_record &&
+             File.realpath(preprocessor.fetch("path")) == File.realpath(clang_record.fetch("path")) &&
+             preprocessor.fetch("sha256") == clang_record.fetch("sha256") &&
+             preprocessor.fetch("command").include?("--target=m68k-next-nextstep") &&
+             preprocessor.fetch("command").include?("-E") &&
+             preprocessor.fetch("command").include?("-P") &&
+             preprocessor.fetch("command").include?("--sysroot=#{File.realpath(provenance.dig("sdk", "root"))}")
+        raise LinkError, "adapted PS startup receipt does not use the provenance-pinned NeXT preprocessor configuration"
+      end
+      require_hash!(preprocessor.fetch("path"), clang_record.fetch("sha256"),
+                    "provenance-pinned startup preprocessor")
+      translator_record = provenance.dig("output_only_adapters", "assembly_translator")
+      startup_translator = startup_report.fetch("translator")
+      unless translator_record &&
+             File.realpath(startup_translator.fetch("path")) ==
+               File.realpath(translator_record.fetch("path")) &&
+             startup_translator.fetch("sha256") == translator_record.fetch("sha256")
+        raise LinkError, "adapted PS startup receipt does not use the provenance-pinned assembly translator"
+      end
+      require_hash!(startup_translator.fetch("path"), translator_record.fetch("sha256"),
+                    "provenance-pinned startup assembly translator")
+      adapted_source = File.realpath(startup_report.dig("output", "path"))
+      require_hash!(adapted_source, startup_report.dig("output", "sha256"),
+                    "adapted PS startup source")
+      startup = File.realpath(options.fetch(:adapted_startup_object))
+      unless File.file?(startup) && File.size(startup).positive?
+        raise LinkError, "missing or empty adapted PS startup object: #{startup}"
+      end
+      startup_sha = sha256(startup)
+      receipt["startup"] = {
+        "path" => startup,
+        "sha256" => startup_sha,
+        "source" => startup_report.fetch("source"),
+        "adapted_source" => startup_report.fetch("output"),
+        "preprocessor" => startup_report.fetch("preprocessor"),
+        "translator" => startup_report.fetch("translator"),
+        "receipt" => { "path" => startup_report_path, "sha256" => sha256(startup_report_path) },
+        "combination" => "original init_shlibs.c with adapted crt0.s using ld64.lld -arch m68k -r -x"
+      }
+
+      compat_archive = File.realpath(options.fetch(:compat_archive))
+      unless File.file?(compat_archive) && File.size(compat_archive).positive?
+        raise LinkError, "missing or empty legacy Mach compatibility archive: #{compat_archive}"
+      end
+      compat_archive_sha = sha256(compat_archive)
+      receipt["legacy_mach_compatibility"] = {
+        "source" => compat_source_record,
+        "private_state_adapter" => startup_state,
+        "archive" => { "path" => compat_archive, "sha256" => compat_archive_sha }
+      }
 
       syslib = File.realpath(options.fetch(:syslib))
       syslib_record = provenance.dig("sdk", "link_inputs", "usr/lib/libsys_s.a")
@@ -434,7 +532,8 @@ module NextstepWindowServerLink
 
       partial_output = "#{output}.partial"
       command = build_link_command(linker: linker, output: partial_output, map: map,
-                                   plan: plan, startup: startup, archives: link_archives,
+                                   plan: plan, startup: startup,
+                                   compat_archive: compat_archive, archives: link_archives,
                                    compiler_rt: compiler_rt, syslib: syslib)
       receipt["link_command"] = command
       run_command(command, transcript, label: "DEVELOP PS link")
@@ -455,7 +554,8 @@ module NextstepWindowServerLink
                              "sha256" => stage_status_sha,
                              "assembly_translation_count" => stage_status.fetch("assembly_translations").length },
         "link_plan" => plan,
-        "startup" => { "path" => startup, "sha256" => startup_sha },
+        "startup" => receipt.fetch("startup"),
+        "legacy_mach_compatibility" => receipt.fetch("legacy_mach_compatibility"),
         "compiler_rt" => { "path" => compiler_rt, "sha256" => compiler_rt_record.fetch("sha256") },
         "sdk_libsys_s" => { "path" => syslib, "sha256" => syslib_record.fetch("sha256") },
         "archives" => archive_receipts,
@@ -495,12 +595,18 @@ if $PROGRAM_NAME == __FILE__
     parser.on("--manifest PATH") { |value| options[:manifest] = value }
     parser.on("--source-root PATH") { |value| options[:source_root] = value }
     parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
+    parser.on("--pinned-manifest PATH") { |value| options[:pinned_manifest] = value }
     parser.on("--stage NAME") { |value| options[:stage] = value }
     parser.on("--provenance PATH") { |value| options[:provenance] = value }
     parser.on("--expected-provenance-fingerprint SHA256") do |value|
       options[:expected_provenance_fingerprint] = value
     end
     parser.on("--stage-status PATH") { |value| options[:stage_status] = value }
+    parser.on("--adapted-startup-object PATH") { |value| options[:adapted_startup_object] = value }
+    parser.on("--startup-adapter-report PATH") { |value| options[:startup_adapter_report] = value }
+    parser.on("--compat-archive PATH") { |value| options[:compat_archive] = value }
+    parser.on("--compat-source PATH") { |value| options[:compat_source] = value }
+    parser.on("--compat-pin PATH") { |value| options[:compat_pin] = value }
     parser.on("--archive-dir PATH") { |value| options[:archive_dir] = value }
     parser.on("--linker PATH") { |value| options[:linker] = value }
     parser.on("--archiver PATH") { |value| options[:archiver] = value }

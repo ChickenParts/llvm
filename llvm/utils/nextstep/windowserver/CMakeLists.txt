@@ -11,6 +11,9 @@ set(NEXT_SOURCE_ROOT
 set(NEXT_STARTUP_ROOT
   "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/libc/next/csu"
   CACHE PATH "Read-only original NeXTSTEP startup source directory")
+set(NEXT_LIBC_SOURCE_ROOT
+  "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1"
+  CACHE PATH "Read-only original NeXT libc-34.1 release root")
 set(NEXT_KERNEL_ROOT
   "/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1"
   CACHE PATH "Read-only original NeXT Mach kernel headers")
@@ -30,7 +33,7 @@ set(NEXT_BUILD_STAGE "" CACHE STRING
   "Original Makefile stage: DEVELOP (-O0) or EXPORT (-O1)")
 set_property(CACHE NEXT_BUILD_STAGE PROPERTY STRINGS DEVELOP EXPORT)
 
-foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
+foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_LIBC_SOURCE_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
               NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
   if(NOT IS_DIRECTORY "${${input}}")
     message(FATAL_ERROR "${input} must name an existing read-only input directory: ${${input}}")
@@ -48,7 +51,7 @@ if(NOT output_under_allowed_root OR next_output STREQUAL next_allowed_root)
   message(FATAL_ERROR "Use a dedicated build directory below /mnt/build/llvm")
 endif()
 
-foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
+foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_LIBC_SOURCE_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
               NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN
               NEXT_SHARED_SOURCE CMAKE_CURRENT_SOURCE_DIR)
   if(NOT IS_DIRECTORY "${${input}}")
@@ -75,6 +78,25 @@ file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 set(NEXT_PINNED_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/manifests/ps-45.8.json")
 set(NEXT_ASSEMBLY_TRANSLATOR "${CMAKE_CURRENT_SOURCE_DIR}/scripts/translate_asm.rb")
 set(NEXT_PS_LINK_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/link_server.rb")
+set(NEXT_COMPAT_SOURCE "${NEXT_LIBC_SOURCE_ROOT}/libc/mach/compat.c")
+set(NEXT_COMPAT_PIN "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy-mach-compat.json")
+set(NEXT_COMPAT_STATE_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy_mach_port_state.c")
+set(NEXT_COMPAT_STARTUP_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/prepare_compat_startup.rb")
+file(READ "${NEXT_COMPAT_PIN}" NEXT_COMPAT_PIN_JSON)
+string(JSON NEXT_COMPAT_SOURCE_RELATIVE GET "${NEXT_COMPAT_PIN_JSON}" relative_path)
+string(JSON NEXT_COMPAT_SOURCE_SHA256 GET "${NEXT_COMPAT_PIN_JSON}" sha256)
+string(JSON NEXT_COMPAT_RELEASE GET "${NEXT_COMPAT_PIN_JSON}" release)
+if(NOT NEXT_COMPAT_RELEASE STREQUAL "libc-34.1" OR
+   NOT NEXT_COMPAT_SOURCE_RELATIVE STREQUAL "mach/compat.c")
+  message(FATAL_ERROR "The legacy Mach compatibility pin is not the reviewed libc-34.1 compat.c")
+endif()
+if(NOT EXISTS "${NEXT_COMPAT_SOURCE}")
+  message(FATAL_ERROR "Pinned libc compatibility source is unavailable: ${NEXT_COMPAT_SOURCE}")
+endif()
+file(SHA256 "${NEXT_COMPAT_SOURCE}" NEXT_COMPAT_SOURCE_ACTUAL_SHA256)
+if(NOT NEXT_COMPAT_SOURCE_ACTUAL_SHA256 STREQUAL NEXT_COMPAT_SOURCE_SHA256)
+  message(FATAL_ERROR "Pinned libc compatibility source hash changed: expected ${NEXT_COMPAT_SOURCE_SHA256}, got ${NEXT_COMPAT_SOURCE_ACTUAL_SHA256}")
+endif()
 set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
@@ -117,6 +139,7 @@ execute_process(
     --manifest "${NEXT_BUILD_MANIFEST}"
     --source-root "${NEXT_SOURCE_ROOT}"
     --startup-root "${NEXT_STARTUP_ROOT}"
+    --libc-source-root "${NEXT_LIBC_SOURCE_ROOT}"
     --kernel-root "${NEXT_KERNEL_ROOT}"
     --public-include-root "${NEXT_PUBLIC_INCLUDE_ROOT}"
     --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
@@ -125,6 +148,9 @@ execute_process(
     --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
+    --startup-adapter-script "${NEXT_COMPAT_STARTUP_ADAPTER}"
+    --compat-pin "${NEXT_COMPAT_PIN}"
+    --compat-state "${NEXT_COMPAT_STATE_ADAPTER}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --link-script "${NEXT_PS_LINK_SCRIPT}"
     --output "${NEXT_PROVENANCE}"
@@ -164,6 +190,10 @@ message(STATUS "PS.VM status: NOT ACCEPTED; a NeXTSTEP 3.1 guest runner exists, 
 
 set(NEXT_CONFIGURE_INPUTS
   "${NEXT_PINNED_MANIFEST}"
+  "${NEXT_COMPAT_PIN}"
+  "${NEXT_COMPAT_SOURCE}"
+  "${NEXT_COMPAT_STATE_ADAPTER}"
+  "${NEXT_COMPAT_STARTUP_ADAPTER}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
   "${NEXT_PS_LINK_SCRIPT}"
@@ -176,6 +206,8 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat_semantics.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
   "${NEXT_TOOLCHAIN}/bin/clang"
@@ -368,6 +400,66 @@ foreach(package_index RANGE 0 ${NEXT_PACKAGE_LAST})
 endforeach()
 list(REMOVE_DUPLICATES NEXT_ALL_STAGE_INCLUDE_DIRS)
 
+set(NEXT_COMPAT_ADAPTED_STARTUP "${CMAKE_BINARY_DIR}/generated/legacy-mach/crt0.compat.S")
+set(NEXT_COMPAT_STARTUP_REPORT "${NEXT_COMPAT_ADAPTED_STARTUP}.receipt.json")
+set(NEXT_COMPAT_STARTUP_OBJECT "${CMAKE_BINARY_DIR}/generated/legacy-mach/pscrt0.compat.o")
+set(NEXT_COMPAT_ARCHIVE
+  "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/libnextstep-windowserver-legacy-mach-compat.a")
+set_source_files_properties("${NEXT_COMPAT_ADAPTED_STARTUP}" PROPERTIES GENERATED TRUE)
+add_custom_command(
+  OUTPUT "${NEXT_COMPAT_ADAPTED_STARTUP}" "${NEXT_COMPAT_STARTUP_REPORT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_COMPAT_STARTUP_ADAPTER}"
+    --startup-root "${NEXT_STARTUP_ROOT}"
+    --manifest "${NEXT_BUILD_MANIFEST}"
+    --pinned-manifest "${NEXT_PINNED_MANIFEST}"
+    --clang "${NEXT_TOOLCHAIN}/bin/clang"
+    --sysroot "${NEXT_SYSROOT}"
+    --output "${NEXT_COMPAT_ADAPTED_STARTUP}"
+    --report "${NEXT_COMPAT_STARTUP_REPORT}"
+    --allow-drop-stabs
+    --allowed-output-root "/mnt/build/llvm"
+  DEPENDS "${NEXT_COMPAT_STARTUP_ADAPTER}" "${NEXT_PINNED_MANIFEST}"
+    "${NEXT_ASSEMBLY_TRANSLATOR}" "${NEXT_BUILD_MANIFEST}"
+    "${NEXT_STARTUP_ROOT}/crt0.s"
+  COMMENT "Applying the pinned output-only compatibility call to original PS startup"
+  VERBATIM)
+add_custom_target(nextws_compat_startup_source
+  DEPENDS "${NEXT_COMPAT_ADAPTED_STARTUP}" "${NEXT_COMPAT_STARTUP_REPORT}")
+
+add_library(nextws_legacy_mach_compat STATIC
+  "${NEXT_COMPAT_SOURCE}"
+  "${NEXT_COMPAT_STATE_ADAPTER}")
+set_target_properties(nextws_legacy_mach_compat PROPERTIES
+  OUTPUT_NAME "nextstep-windowserver-legacy-mach-compat")
+target_link_libraries(nextws_legacy_mach_compat PRIVATE nextws_original_policy)
+target_include_directories(nextws_legacy_mach_compat PRIVATE ${NEXT_ALL_STAGE_INCLUDE_DIRS})
+
+add_library(nextws_legacy_mach_startup_objects OBJECT
+  "${NEXT_COMPAT_ADAPTED_STARTUP}"
+  "${NEXT_STARTUP_ROOT}/init_shlibs.c")
+target_link_libraries(nextws_legacy_mach_startup_objects PRIVATE nextws_original_policy)
+target_compile_definitions(nextws_legacy_mach_startup_objects PRIVATE
+  "$<$<COMPILE_LANGUAGE:ASM>:CRT0>"
+  "$<$<COMPILE_LANGUAGE:ASM>:POSTSCRIPT>"
+  "$<$<COMPILE_LANGUAGE:ASM>:ASSEMBLER>")
+target_include_directories(nextws_legacy_mach_startup_objects PRIVATE
+  "${NEXT_PUBLIC_INCLUDE_ROOT}")
+add_dependencies(nextws_legacy_mach_startup_objects nextws_compat_startup_source)
+
+set(NEXT_COMPAT_STARTUP_OBJECT_INPUTS
+  "$<TARGET_OBJECTS:nextws_legacy_mach_startup_objects>")
+add_custom_command(
+  OUTPUT "${NEXT_COMPAT_STARTUP_OBJECT}"
+  COMMAND "${NEXT_LINKER}" -arch m68k -r -x -o "${NEXT_COMPAT_STARTUP_OBJECT}"
+    ${NEXT_COMPAT_STARTUP_OBJECT_INPUTS}
+  DEPENDS nextws_legacy_mach_startup_objects ${NEXT_COMPAT_STARTUP_OBJECT_INPUTS}
+  COMMAND_EXPAND_LISTS
+  COMMENT "Combining adapted PS crt0 and original init_shlibs with ld -X -r semantics"
+  VERBATIM)
+add_custom_target(nextstep-windowserver-legacy-mach-compat
+  DEPENDS nextws_legacy_mach_compat "${NEXT_COMPAT_STARTUP_OBJECT}"
+    "${NEXT_COMPAT_STARTUP_REPORT}")
+
 set(NEXT_ARCHIVE_TARGETS)
 foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
   string(JSON package GET "${NEXT_MANIFEST_JSON}" packages ${index} package)
@@ -434,11 +526,17 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
       --manifest "${NEXT_BUILD_MANIFEST}"
       --source-root "${NEXT_SOURCE_ROOT}"
       --startup-root "${NEXT_STARTUP_ROOT}"
+      --pinned-manifest "${NEXT_PINNED_MANIFEST}"
       --stage "${NEXT_BUILD_STAGE}"
       --provenance "${NEXT_PROVENANCE}"
       --expected-provenance-fingerprint "${NEXT_PROVENANCE_FINGERPRINT}"
       --stage-status "${NEXT_STAGE_STATUS}"
       --archive-dir "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}"
+      --adapted-startup-object "${NEXT_COMPAT_STARTUP_OBJECT}"
+      --startup-adapter-report "${NEXT_COMPAT_STARTUP_REPORT}"
+      --compat-archive "${NEXT_COMPAT_ARCHIVE}"
+      --compat-source "${NEXT_COMPAT_SOURCE}"
+      --compat-pin "${NEXT_COMPAT_PIN}"
       --linker "${NEXT_LINKER}"
       --archiver "${CMAKE_AR}"
       --ranlib "${CMAKE_RANLIB}"
@@ -449,7 +547,7 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
       --map "${NEXT_PS_LINK_MAP}"
       --log "${NEXT_PS_LINK_LOG}"
       --receipt "${NEXT_PS_LINK_RECEIPT}"
-    DEPENDS nextstep-windowserver-stage ${NEXT_ARCHIVE_TARGETS}
+    DEPENDS nextstep-windowserver-stage nextstep-windowserver-legacy-mach-compat ${NEXT_ARCHIVE_TARGETS}
       ${NEXT_CONFIGURE_INPUTS} "${NEXT_BUILD_MANIFEST}" "${NEXT_PROVENANCE}"
       "${NEXT_STAGE_STATUS}"
     COMMENT "Attempting the pinned original DEVELOP PS link"
@@ -482,9 +580,22 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
+    --startup-root "${NEXT_STARTUP_ROOT}"
+    --manifest "${NEXT_BUILD_MANIFEST}"
+    --pinned-manifest "${NEXT_PINNED_MANIFEST}"
+    --compat-source "${NEXT_COMPAT_SOURCE}"
+    --sdk-root "${NEXT_SYSROOT}"
+    --clang "${NEXT_TOOLCHAIN}/bin/clang"
+    --sysroot "${NEXT_SYSROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
     --startup-root "${NEXT_STARTUP_ROOT}"
+    --pinned-manifest "${NEXT_PINNED_MANIFEST}"
+    --compat-source "${NEXT_COMPAT_SOURCE}"
+    --compat-pin "${NEXT_COMPAT_PIN}"
+    --clang "${NEXT_TOOLCHAIN}/bin/clang"
+    --sysroot "${NEXT_SYSROOT}"
     --manifest "${NEXT_BUILD_MANIFEST}"
     --provenance "${NEXT_PROVENANCE}"
     --expected-provenance-fingerprint "${NEXT_PROVENANCE_FINGERPRINT}"
@@ -497,6 +608,7 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --manifest "${NEXT_BUILD_MANIFEST}"
     --source-root "${NEXT_SOURCE_ROOT}"
     --startup-root "${NEXT_STARTUP_ROOT}"
+    --libc-source-root "${NEXT_LIBC_SOURCE_ROOT}"
     --kernel-root "${NEXT_KERNEL_ROOT}"
     --public-include-root "${NEXT_PUBLIC_INCLUDE_ROOT}"
     --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
@@ -505,6 +617,9 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
+    --startup-adapter-script "${NEXT_COMPAT_STARTUP_ADAPTER}"
+    --compat-pin "${NEXT_COMPAT_PIN}"
+    --compat-state "${NEXT_COMPAT_STATE_ADAPTER}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --link-script "${NEXT_PS_LINK_SCRIPT}"
   DEPENDS nextstep-windowserver-stage

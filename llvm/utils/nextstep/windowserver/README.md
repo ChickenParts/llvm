@@ -74,11 +74,27 @@ runtime checks. Staging records `guest_runner: available`, while
 passed independent guest acceptance. This target does not generate a VM
 image or claim WindowServer runtime acceptance.
 
-The original product link also takes `pscrt0.o` from the NeXTSrc `csu`
-directory rather than the SDK's regular `crt0.o`. The manifest and provenance
-receipt pin that original object, its `csu/Makefile`, and `crt0.s`/
-`init_shlibs.c` recipe inputs. The DEVELOP link target passes that pinned
-object directly and does not substitute the SDK startup object.
+The original product link takes `pscrt0.o` from the NeXTSrc `csu` directory,
+not the SDK's regular `crt0.o`. Its original `crt0.s`, `init_shlibs.c`,
+`pscrt0.o`, and `csu/Makefile` remain pinned provenance inputs. The maintained
+`nextstep-windowserver-legacy-mach-compat` target preserves the original
+startup recipe by preprocessing a hash-guarded output copy of `crt0.s`,
+translating its Sun assembler syntax, compiling it with the unchanged
+`init_shlibs.c`, and combining both objects with `ld64.lld -arch m68k -r -x`.
+The translator and preprocessor hashes and command are recorded in the startup
+receipt. The seven original startup STABS records are omitted only under an
+explicit opt-in and are listed by source line; no debug-fidelity claim is made.
+
+The same target compiles unchanged libc-34.1 `mach/compat.c` with one private
+state definition for `PORT_ENABLED`, initialized to `PORT_NULL`, in a separate
+compatibility archive. Startup calls the original `compat_init()` immediately
+after a non-null Mach initialization callback and before cthread initialization
+or `main`; if the callback is null, both calls are skipped as in the original
+startup control flow. The original compatibility functions retain their
+`PORT_NULL` success behavior and translate `KERN_NOT_IN_SET` to success. No
+Mach initializer/data implementation or SDK port-state symbol is replaced.
+The adapter is a CMake/Ninja output only; the original libc and startup trees
+remain read-only.
 
 The compile includes original NeXTMach `mk-108.1` headers for the historical
 `nextdev/` and `sys/` include namespaces that the SDK no longer installs.
@@ -134,10 +150,11 @@ directories that overlap the read-only DPS source, startup and kernel sources,
 original compatibility-header trees, SDK, canonical toolchain, shared LLVM
 source, or this project.
 
-The latest canonical `DEVELOP` compiler checkpoint at `e04627ed004a` compiled
-all 215 C translation units, assembled all nine translated assembly units, and
-built all 18 package archives. This is source and archive evidence only; it is
-not a linked server or guest acceptance.
+The canonical `DEVELOP` source/archive sweep compiled all 215 C translation
+units, assembled all nine translated assembly units, and built all 18 package
+archives (224 source translation units). The dedicated #140 compatibility
+target adds the original libc port-set behavior and adapted startup object.
+The product link, generated PS.VM, and guest runtime remain unaccepted.
 
 The maintained staging and provenance test target checks the manifest, all
 nine staged assembly reports, source adapters, and same-path identity changes
@@ -150,9 +167,11 @@ ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
 
 It verifies all nine staged `.S` files against translator output, checks their
 per-file source/output hash reports and the exact two-file STABS opt-in, runs
-the translator's 11 tests (57 assertions), and verifies that staging,
-translator, and link-helper byte changes at stable paths change the build
-fingerprint.
+the translator's 15 tests (66 assertions), checks the #140 startup adapter and
+its explicit seven-record STABS receipt, exercises the unchanged compatibility
+functions against the SDK's audited 32-bit port-set ABI and return codes, and
+verifies that staging, translator, startup-adapter, and link-helper byte
+changes at stable paths change the build fingerprint.
 
 The archive target remains:
 
@@ -166,8 +185,16 @@ hashes before normalization and normalized the six archives containing
 translated assembly. This completes the package archive checkpoint, but does
 not establish that the server links or runs.
 
-The maintained `nextstep-windowserver-develop-ps` Ninja target performs a
-fresh original DEVELOP link attempt once its archive dependencies succeed:
+The maintained startup/compatibility objects can be built independently:
+
+```sh
+ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
+  nextstep-windowserver-legacy-mach-compat
+```
+
+The maintained `nextstep-windowserver-develop-ps` Ninja target performs the
+original DEVELOP link attempt after its archive and compatibility dependencies
+succeed:
 
 ```sh
 ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
@@ -175,8 +202,9 @@ ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
 ```
 
 The link helper derives the exact package order, forced symbols, and old-to-new
-aliases from the pinned `product/Makefile`. It uses the pinned `pscrt0.o`, the
-SDK's hashed `libsys_s.a`, and the provenance-pinned compiler-rt archive. To
+aliases from the pinned `product/Makefile`. It uses the adapted original PS
+startup object, the legacy Mach compatibility archive, the SDK's hashed
+`libsys_s.a`, and the provenance-pinned compiler-rt archive. To
 preserve the original per-assembly `ld -r -x` step, it creates temporary
 build-directory archive copies, strips only the translated assembly objects,
 and verifies archive member order before linking; source archives and originals
@@ -185,7 +213,8 @@ remain untouched. The LLD command supplies `-static`, which its M68k NeXTSTEP
 inputs: the maintained LLD regression `lld/test/MachO/nextstep-fvmlib.s`
 verifies a static executable can retain `LC_LOADFVMLIB` records. The helper
 preserves the pinned recipe's `-seglinkedit -segprot __LINKEDIT rwx r` flags
-which the maintained M68k NeXTSTEP linker now supports (issue #137).
+and the historical M68k NeXTSTEP relocation forms now supported by the
+maintained linker fixes.
 
 Before any linker or archive command, the helper verifies the manifest bytes
 against the provenance manifest hash, recomputes the provenance payload
@@ -194,20 +223,13 @@ embedded in the Ninja command. It records the full link command, input hashes,
 link map, stdout/stderr log, and status receipt under
 `build/link/DEVELOP-mc68020/`.
 
-The first full root link attempt normalized all six assembly-containing
-archives and verified that all 18 original archive hashes remained unchanged.
-The final LLD invocation reported three issues: it rejected the historical
-`__LINKEDIT` protection override (LLD support tracked as issue #137), required
-explicit `-static` (now added by the helper), and rejected a scattered
-relocation (LLD support tracked as issue #136). The pinned `pscrt0.o` contains
-a scattered PC-relative long relocation at `__TEXT` offset `0x2c` with value
-`0x68`, matching that last diagnostic. Root retried with explicit `-static`
-and the integrated #137 protection fix; the final link now reports only the
-scattered-relocation blocker #136. There is no linked or guest-accepted PS
-image. The latest failed command and diagnostics are recorded in
-`/mnt/build/llvm/next98-root-acceptance-20261012/link/DEVELOP-mc68020/PS.link.log`.
-A future successful link will remain pending independent review and will not
-by itself count as server or guest acceptance.
+The root acceptance build has not yet completed a final link and guest review
+with the #140 startup/compatibility integration. Earlier linker blockers for
+M68k scattered relocations and historical `__LINKEDIT` protection flags have
+maintained regression fixes, and static `MH_EXECUTE` mode is explicit in the
+link helper. No linked PS image, generated PS.VM, or guest runtime is accepted.
+A successful link will still require independent review and will not by itself
+count as guest acceptance.
 
 A focused mechanics probe ran `ld64.lld -arch m68k -r -x` on the translated
 `coroutine/xfersun.S.obj`, rebuilt a copy of the existing coroutine archive,
