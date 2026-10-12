@@ -99,9 +99,16 @@ remove contradictory private declarations for `AllocScreenPrivate`, `EventFlush`
 `ClearWdNRect`, and `TermNRects`, and retain the `readonly` qualifier on
 `ipcStmProcs` across its header and local declaration. The NeXT Mach port
 assignment is split into two statements that preserve both stored values while
-removing a cast-lvalue. Staging records each adapter's input and output hashes;
-maintained tests check hash mismatch, replacement count, header staging, and
-unlisted-file passthrough.
+removing a cast-lvalue. The bintree repairs align local prototypes with static
+definitions, match the declared `const` operator-vector argument, and preserve
+the externally referenced `WLAt` and `WLOffsetOf` symbols. The font builder
+stores its pointer state explicitly in the existing 32-bit `string` fields,
+and the graphics adapters split an extension-pointer cast-lvalue, convert
+fixed-point coordinates before sending them to the floating-point trace helper,
+export the trapezoid helper required by `product/start.order`, and remove a
+redundant block-scope declaration. Staging records each adapter's input and
+output hashes; maintained tests check hash mismatch, replacement count,
+header staging, unlisted-file passthrough, and the pinned compatibility outputs.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
@@ -115,41 +122,45 @@ directories that overlap the read-only DPS source, startup and kernel sources,
 original compatibility-header trees, SDK, canonical toolchain, shared LLVM
 source, or this project.
 
-The complete `DEVELOP` archive sweep at source-adapter and staging fingerprint
-`12e9ffa87e7889d3ee63cc1b8e50687aa6289e937cad945b9d07a8823ccd0f89` tried all
-215 C and 9 assembly units with shared Clang 24.0.0. It compiled 203 C units
-and failed 12 C units and all 9 assembly units. Nine complete package archives
-were produced as compile checkpoints: `devpattern` (18 objects), `language`
-(16), `mousekeyboard` (3), `postscript` (7), `product` (23), `stodev` (4),
-`stream` (15, including two pinned Adobe objects), `unix_product` (1), and
-`vm` (18). The product archive SHA-256 is
-`143317f9739d625dcf282158fa27c3779d74738c0aa3019f05445cb4fc51f28d`. These
-archives are not a linked WindowServer and are not runtime acceptance.
+The latest `DEVELOP` archive sweep at source-adapter and staging fingerprint
+`9aeebe009d1c94ec17d99780adfc1f2645789dfb7f2cb543e2bd3c35c739faac` tried all
+215 C and 9 assembly units with shared Clang 24.0.0. It compiled 213 C units
+and failed two C units and all 9 raw assembly units. Eleven complete package
+archives were produced as compile checkpoints: `devpattern` (18 objects),
+`fonts` (16), `graphics` (30), `language` (16), `mousekeyboard` (3),
+`postscript` (7), `product` (23), `stodev` (4), `stream` (15, including two
+pinned Adobe objects), `unix_product` (1), and `vm` (18). The product archive
+SHA-256 is
+`72117bd4c9f12678e20775f10e8c9458a1819e539d2c59c2b51a101cc4c65758`. These
+archives are compile checkpoints only; they are not a linked WindowServer and
+are not runtime acceptance.
 
-The remaining C failures are in
-`bintree/{causeset,extent,drivers,layer,windowlist}.c`, `mp/mpconv12.c`,
-`bitmap/bm34comp.c`, `fonts/fontbuild.c`, and
-`graphics/{gstates,pathreduce,pathpriv,stroke}.c`. The nine assembly failures
-are `bintree/piece.030.s`, `mp/copyrect.030.s`, `coroutine/xfersun.s`,
+The two remaining C failures are `mp/mpconv12.c` and `bitmap/bm34comp.c`. Both
+use the pinned compiler's M68k inline-assembly forms. Shared Clang emits
+`rorl %d1,%d0`, `movew %d1,%d0`, and `movel %d0, %a0@+`, which its integrated
+assembler rejects as `unexpected token parsing operands`. A standalone
+reproducer and exact command result are in
+`/mnt/build/llvm/next98-compile-20261012/rollright-inline-asm-repro.c` and
+`rollright-inline-asm-repro.log`.
+
+The nine assembly sources remain untransformed in this branch and do not
+assemble: `bintree/piece.030.s`, `mp/copyrect.030.s`, `coroutine/xfersun.s`,
 `device/{blacktrap,whitetrap}.030.s`, `fp/{dpintmach,fixedmach}.030.s`, and
-`pslib/{maxminsun,setjmpmach}.s`; they still need the separate syntax
-translation or assembler compatibility pass.
-They include old implicit-declaration/static-definition conflicts, incompatible
-function declarations, cast-lvalues, and inline assembly parsed as C. The nine
-assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
-`coroutine/xfersun.s`, `device/{blacktrap,whitetrap}.030.s`,
-`fp/{dpintmach,fixedmach}.030.s`, and `pslib/{maxminsun,setjmpmach}.s`;
-their historical Motorola syntax and `.stabs` directives need a separate
-translation or assembler compatibility pass.
+`pslib/{maxminsun,setjmpmach}.s`. A separate translator branch has a fail-closed
+adapter for their Motorola syntax; it translates all nine originals, but the
+shared assembler has accepted only two of nine translated units so far. Its
+trap-only opt-in drops exactly two `.stabs` records per trap file, reported by
+the translator; this does not claim debug fidelity or runtime acceptance. The
+translator is not wired into this branch's CMake target yet.
 
 The current source, SDK, NeXTMach header tree, toolchain, adapter and staging
 script hashes, and build profile are recorded in
 `/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`.
 Full-sweep failures, archive members, and hashes are in
-`archive-o0-product-fixed-receipt.json`, with its log in
-`archive-o0-product-fixed.log`. The isolated product package receipt is
-`product-o0-local-fixes-receipt.json`. The original `-g` and `-m68881` profile
-remains enabled. No change was made to the read-only original source or SDK.
+`/mnt/build/llvm/next98-compile-20261012/archive-o0-c-adapters-receipt.json`,
+with its log in `archive-o0-c-adapters.log`. The original `-g` and `-m68881`
+profile remains enabled. No change was made to the read-only original source or
+SDK.
 
 Run the manifest and staging-safety checks with:
 
