@@ -1703,6 +1703,9 @@ static void createAliases() {
         if (auto *alias = dyn_cast_or_null<Defined>(
                 symtab->aliasDefined(defined, pair.second, defined->getFile())))
           alias->noDeadStrip = true;
+      } else if (target->isNeXTStatic() && isa<Undefined>(sym)) {
+        warn("undefined base symbol '" + pair.first + "' for alias '" +
+             pair.second + "'\n");
       } else {
         error("TODO: support aliasing to symbols of kind " +
               Twine(sym->kind()));
@@ -2310,6 +2313,17 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     config->aliasedSymbols.push_back(
         std::make_pair(arg->getValue(0), arg->getValue(1)));
   }
+
+  // A command-line alias base is a reference for archive extraction. Add it
+  // before createFiles() scans archives so the selected member is chosen using
+  // the normal left-to-right archive rules. This matters for NeXTSTEP fixed-VM
+  // imports: loading the import first lets later local archives override it
+  // through fixedVMLazySymbols. Keep the synthetic reference weak so a missing
+  // alias base retains the existing warning behavior.
+  if (target->isNeXTStatic())
+    for (const auto &aliasPair : config->aliasedSymbols)
+      symtab->addUndefined(aliasPair.first, /*file=*/nullptr,
+                           /*isWeakRef=*/true);
 
   if (const char *zero = getenv("ZERO_AR_DATE"))
     config->zeroModTime = strcmp(zero, "0") != 0;
