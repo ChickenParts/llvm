@@ -413,6 +413,32 @@ class MxAddA16Imm
 
 def ADDA16ai : MxAddA16Imm;
 
+class MxAddA16EA<MxOperand OPD, MxEncMemOp EA>
+    : MxInst<(outs MxARD32:$dst), (ins MxARD32:$src, OPD:$opd),
+             "adda.w\t$opd, $src", []> {
+  let Constraints = "$src = $dst";
+  let Inst = (ascend
+    (descend 0b1101, (operand "$dst", 3), 0b011, EA.EA),
+    EA.Supplement
+  );
+}
+
+// ADDA.W sign-extends its source word. Keep the source EA at word width while
+// the tied destination remains a full 32-bit address register.
+def ADDA16d : MxAddA16EA<MxDRD16, MxEncAddrMode_d<"opd">>;
+def ADDA16a : MxAddA16EA<MxARD16, MxEncAddrMode_a<"opd">>;
+def ADDA16j : MxAddA16EA<MxARI16, MxEncAddrMode_j<"opd">>;
+def ADDA16o : MxAddA16EA<MxARIPI16, MxEncAddrMode_o<"opd">>;
+def ADDA16e : MxAddA16EA<MxARIPD16, MxEncAddrMode_e<"opd">>;
+def ADDA16p : MxAddA16EA<MxARID16, MxEncAddrMode_p<"opd">>;
+def ADDA16f : MxAddA16EA<MxARII16, MxEncAddrMode_f<"opd">>;
+def ADDA16B : MxAddA16EA<MxAL16, MxEncAddrMode_abs<"opd">>;
+def ADDA16b : MxAddA16EA<MxAL32, MxEncAddrMode_abs<"opd", true>>;
+def ADDA16q : MxAddA16EA<MxPCD16, MxEncAddrMode_q<"opd">>;
+def ADDA16k : MxAddA16EA<MxPCI16, MxEncAddrMode_k<"opd">>;
+def ADDA16l : MxAddA16EA<MxPCIBD32, MxEncAddrMode_l<"opd">>;
+def ADDA16L : MxAddA16EA<MxPCIBD16, MxEncAddrMode_L<"opd">>;
+
 // This pattern is used to enable the instruction selector to select ADD32ab
 // for global values that are allocated in thread-local storage, i.e.:
 //   t8: i32 = ISD::ADD GLOBAL_OFFSET_TABLE, TargetGlobalTLSAddress:i32<ptr @myvar>
@@ -475,6 +501,26 @@ defm SUBX : MxBiArOp_RFF<"subx", MxSubX, 0, 0x9>;
 defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2>;
 defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
 
+multiclass MxBiArOp_DF_PostIncPreDecAbs<string MN, bits<4> CMD> {
+  foreach SZ = [8, 16, 32] in {
+    def NAME#SZ#"od" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"),
+        !cast<MxType>("MxType"#SZ).OOp, CMD, MxEncAddrMode_o<"dst">>;
+    def NAME#SZ#"ed" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"),
+        !cast<MxType>("MxType"#SZ).EOp, CMD, MxEncAddrMode_e<"dst">>;
+    def NAME#SZ#"bW" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"), MxAL16, CMD,
+        MxEncAddrMode_abs<"dst">>;
+    def NAME#SZ#"bL" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"), MxAL32, CMD,
+        MxEncAddrMode_abs<"dst", true>>;
+  }
+}
+
+defm AND : MxBiArOp_DF_PostIncPreDecAbs<"and", 0xC>;
+defm OR : MxBiArOp_DF_PostIncPreDecAbs<"or", 0x8>;
+
 // Immediate logical operations also accept absolute-long destinations. These
 // are the absolute-address forms used by the NeXT ROM.
 foreach SZ = [8, 16, 32] in {
@@ -512,6 +558,19 @@ def OR16srAsm : MxLogicalToSR<"or", 0x0> {
   let isAsmParserOnly = 1;
 }
 
+class MxEORIToCCR
+    : MxInst<(outs MxCCR:$dst), (ins MxCCR:$src, Mxi8imm:$imm),
+             "eori.b\t$imm, $src", []> {
+  let Constraints = "$src = $dst";
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend 0b0000, 0xA, 0b00, 0b111, 0b100),
+    MxEncAddrMode_i<"imm", 8>.Supplement
+  );
+}
+
+def EORI8ccr : MxEORIToCCR;
+
 multiclass MxBiArOp_DF_EAd<string MN, SDNode NODE, bits<4> CMD, bits<4> CMDI> {
   foreach SZ = [8, 16, 32] in {
     let isCommutable = 1 in
@@ -523,6 +582,32 @@ multiclass MxBiArOp_DF_EAd<string MN, SDNode NODE, bits<4> CMD, bits<4> CMDI> {
                                       !cast<MxType>("MxType"#SZ#"d"),
                                       CMDI>;
   } // foreach SZ
+
+  // EOR's register-to-memory form uses the reverse opmode from its existing
+  // data-register form and permits only data-alterable destinations.
+  foreach SZ = [8, 16, 32] in {
+    def NAME#SZ#"jd" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"),
+        !cast<MxType>("MxType"#SZ).JOp, CMD, MxEncAddrMode_j<"dst">>;
+    def NAME#SZ#"od" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"),
+        !cast<MxType>("MxType"#SZ).OOp, CMD, MxEncAddrMode_o<"dst">>;
+    def NAME#SZ#"ed" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"),
+        !cast<MxType>("MxType"#SZ).EOp, CMD, MxEncAddrMode_e<"dst">>;
+    def NAME#SZ#"pd" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"),
+        !cast<MxType>("MxType"#SZ).POp, CMD, MxEncAddrMode_p<"dst">>;
+    def NAME#SZ#"fd" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"),
+        !cast<MxType>("MxType"#SZ).FOp, CMD, MxEncAddrMode_f<"dst">>;
+    def NAME#SZ#"bW" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"), MxAL16, CMD,
+        MxEncAddrMode_abs<"dst">>;
+    def NAME#SZ#"bL" : MxBiArOp_MR<MN,
+        !cast<MxType>("MxType"#SZ#"d"), MxAL32, CMD,
+        MxEncAddrMode_abs<"dst", true>>;
+  }
 } // MxBiArOp_DF_EAd
 
 defm XOR : MxBiArOp_DF_EAd<"eor", MxXor, 0xB, 0xA>;
@@ -741,6 +826,19 @@ def TST32f : MxTstMem<MxType32, MxType32.FOp, MxEncAddrMode_f<"mem">>;
 def TST32b : MxTstMem<MxType32, MxType32.BOp,
                       MxEncAddrMode_abs<"mem", true>>;
 
+class MxTstAReg<MxType TYPE>
+    : MxInst<(outs), (ins TYPE.ROp:$reg),
+             "tst."#TYPE.Prefix#"\t$reg", []> {
+  let Predicates = [AtLeastM68020];
+  let Defs = [CCR];
+  let Inst = (descend 0b01001010,
+              !cast<MxEncSize>("MxEncSize"#TYPE.Size).Value,
+              MxEncAddrMode_a<"reg">.EA);
+}
+
+def TST16a : MxTstAReg<MxType16a>;
+def TST32a : MxTstAReg<MxType32a>;
+
 
 //===----------------------------------------------------------------------===//
 // EXT
@@ -820,7 +918,8 @@ class MxDiMuOp_DD<string MN, bits<4> CMD, bit SIGNED = false,
 class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false,
                        bit IS_DIVIDE = false>
     : MxInst<(outs MxDRD32:$dst), (ins MxDRD32:$src, MxDRD32:$opd), MN#"\t$opd, $dst",
-             [(set i32:$dst, CCR, (NODE i32:$src, i32:$opd))]> {
+             [(set i32:$dst, CCR, (NODE i32:$src, i32:$opd))]>,
+      Requires<[AtLeastM68020]> {
   let Inst = (ascend
     (descend CMD,
       /*MODE*/0b000, /*REGISTER*/(operand "$opd", 3)),
@@ -833,6 +932,96 @@ class MxDiMuOp_DD_Long<string MN, SDNode NODE, bits<10> CMD, bit SIGNED = false,
       // so alias Dr with Dq (dst) to avoid clobbering another live register.
       !if(IS_DIVIDE, (operand "$dst", 3), (descend 0b000)))
   );
+}
+
+class MxDiMuOp_LongScalarEAInst<string MN, MxOperand OPD,
+                                MxEncMemOp EA, bits<10> CMD,
+                                bit SIGNED, bit MAYLOAD>
+    : MxInst<(outs MxDRD32:$dst), (ins MxDRD32:$src, OPD:$opd),
+             MN#"\t$opd, $dst", []>,
+      Requires<[AtLeastM68020]> {
+  let Constraints = "$src = $dst";
+  let mayLoad = MAYLOAD;
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend CMD, EA.EA),
+    (descend 0b0, (operand "$dst", 3), SIGNED, 0b0, 0b0000000, 0b000),
+    EA.Supplement
+  );
+}
+
+class MxDiMuOp_LongPairEAInst<string MN, MxOperand OPD,
+                              MxEncMemOp EA, bits<10> CMD,
+                              bit SIGNED, bit MAYLOAD>
+    : MxInst<(outs MxDRegPair:$pair),
+             (ins OPD:$opd, MxDRD32PairDr:$src),
+             MN#"\t$opd, $pair", []>,
+      Requires<[AtLeastM68020]> {
+  let Constraints = "$src = $pair.dr";
+  let mayLoad = MAYLOAD;
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend CMD, EA.EA),
+    (descend 0b0, (operand "$pair.dr", 3), SIGNED, 0b1, 0b0000000,
+             (operand "$pair.dq", 3)),
+    EA.Supplement
+  );
+}
+
+multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED> {
+  // Memory effective-address sources, in scalar and pair destination forms.
+  // The existing scalar Dn form is defined separately; An is not a data EA.
+  def NAME#"32j" : MxDiMuOp_LongScalarEAInst<MN, MxARI32,
+      MxEncAddrMode_j<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32o" : MxDiMuOp_LongScalarEAInst<MN, MxARIPI32,
+      MxEncAddrMode_o<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32e" : MxDiMuOp_LongScalarEAInst<MN, MxARIPD32,
+      MxEncAddrMode_e<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32p" : MxDiMuOp_LongScalarEAInst<MN, MxARID32,
+      MxEncAddrMode_p<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32f" : MxDiMuOp_LongScalarEAInst<MN, MxARII32,
+      MxEncAddrMode_f<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32B" : MxDiMuOp_LongScalarEAInst<MN, MxAL16,
+      MxEncAddrMode_abs<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32b" : MxDiMuOp_LongScalarEAInst<MN, MxAL32,
+      MxEncAddrMode_abs<"opd", true>, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32q" : MxDiMuOp_LongScalarEAInst<MN, MxPCD32,
+      MxEncAddrMode_q<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32k" : MxDiMuOp_LongScalarEAInst<MN, MxPCI32,
+      MxEncAddrMode_k<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32l" : MxDiMuOp_LongScalarEAInst<MN, MxPCIBD32,
+      MxEncAddrMode_l<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32L" : MxDiMuOp_LongScalarEAInst<MN, MxPCIBD16,
+      MxEncAddrMode_L<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32i" : MxDiMuOp_LongScalarEAInst<MN, Mxi32imm,
+      MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, /*MAYLOAD*/false>;
+
+  def NAME#"Pair32d" : MxDiMuOp_LongPairEAInst<MN, MxDRD32,
+      MxEncAddrMode_d<"opd">, CMD, SIGNED, /*MAYLOAD*/false>;
+  def NAME#"Pair32j" : MxDiMuOp_LongPairEAInst<MN, MxARI32,
+      MxEncAddrMode_j<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32o" : MxDiMuOp_LongPairEAInst<MN, MxARIPI32,
+      MxEncAddrMode_o<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32e" : MxDiMuOp_LongPairEAInst<MN, MxARIPD32,
+      MxEncAddrMode_e<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32p" : MxDiMuOp_LongPairEAInst<MN, MxARID32,
+      MxEncAddrMode_p<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32f" : MxDiMuOp_LongPairEAInst<MN, MxARII32,
+      MxEncAddrMode_f<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32B" : MxDiMuOp_LongPairEAInst<MN, MxAL16,
+      MxEncAddrMode_abs<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32b" : MxDiMuOp_LongPairEAInst<MN, MxAL32,
+      MxEncAddrMode_abs<"opd", true>, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32q" : MxDiMuOp_LongPairEAInst<MN, MxPCD32,
+      MxEncAddrMode_q<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32k" : MxDiMuOp_LongPairEAInst<MN, MxPCI32,
+      MxEncAddrMode_k<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32l" : MxDiMuOp_LongPairEAInst<MN, MxPCIBD32,
+      MxEncAddrMode_l<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32L" : MxDiMuOp_LongPairEAInst<MN, MxPCIBD16,
+      MxEncAddrMode_L<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32i" : MxDiMuOp_LongPairEAInst<MN, Mxi32imm,
+      MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, /*MAYLOAD*/false>;
 }
 
 // $reg <- $reg op $imm
@@ -1093,6 +1282,11 @@ def UMULd32i32 : MxDiMuOp_LongImm<"mulu.l", MxDRegPair, 0x130>;
 
 def SMULd32d32 : MxDiMuOp_DD_Long<"muls.l", MxSMul, 0x130, /*SIGNED*/true>;
 def UMULd32d32 : MxDiMuOp_DD_Long<"mulu.l", MxUMul, 0x130, /*SIGNED*/false>;
+
+// 68020 long multiply also accepts data-memory, PC-relative and immediate
+// source EAs, with either the scalar Dl or full Dh:Dl product form.
+defm SMUL : MxDiMuOp_LongEAForms<"muls.l", 0x130, /*SIGNED*/true>;
+defm UMUL : MxDiMuOp_LongEAForms<"mulu.l", 0x130, /*SIGNED*/false>;
 
 // RR
 def : Pat<(mul i16:$dst, i16:$opd),

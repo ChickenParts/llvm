@@ -178,6 +178,7 @@ public:
   bool isReg() const override;
   bool isGeneralReg() const;
   bool isSRReg() const;
+  bool isCCRReg() const;
   bool isAReg() const;
   bool isDReg() const;
   bool isFPDReg() const;
@@ -926,6 +927,10 @@ bool M68kOperand::isGeneralReg() const {
 
 bool M68kOperand::isSRReg() const {
   return isReg() && getReg() == M68k::SR;
+}
+
+bool M68kOperand::isCCRReg() const {
+  return isReg() && getReg() == M68k::CCR;
 }
 
 bool M68kOperand::isAReg() const {

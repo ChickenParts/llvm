@@ -274,6 +274,13 @@ def MxSRRegClass : MxOpClass<"SRReg"> {
 let ParserMatchClass = MxSRRegClass in
 def MxSR : MxRegOp<i16, SRC, MxSize16, "sr">;
 
+def MxCCRRegClass : MxOpClass<"CCRReg"> {
+  let PredicateMethod = "isCCRReg";
+  let RenderMethod = "addRegOperands";
+}
+let ParserMatchClass = MxCCRRegClass in
+def MxCCR : MxRegOp<i8, CCRC, MxSize8, "ccr">;
+
 // Long multiply uses Dq:Dr pairs, while long division uses Dr:Dq pairs. The
 // source syntax is one operand in both cases, while the encoded instruction
 // has two register fields.

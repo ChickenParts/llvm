@@ -11,3 +11,7 @@ and.l %d0, (%a0)+
 ; CHECK: eor.l %d0, (%a0)
 ; CHECK-SAME: encoding: [0xb1,0x90]
 eor.l %d0, (%a0)
+
+; CHECK: eor.l %d0, -(%a1)
+; CHECK-SAME: encoding: [0xb1,0xa1]
+eor.l %d0, -(%a1)
