@@ -41,6 +41,17 @@ class LibsysRldProfCheckTest < Minitest::Test
                  inputs.fetch('version_script').fetch('path')
   end
 
+  def test_manifest_rejects_a_symlinked_source_root
+    manifest = Checker.parse_manifest(File.join(__dir__, 'libsys-rld-prof-manifest.txt'))
+    Dir.mktmpdir('libsys-rld-source-', '/mnt/build/llvm') do |root|
+      link = File.join(root, 'NeXTSrc-link')
+      File.symlink('/home/blanham/projects/NeXT/references/original-source/NeXTSrc', link)
+      assert_raises(Checker::Failure) do
+        Checker.validate_manifest_inputs!(manifest, link)
+      end
+    end
+  end
+
   def test_version_source_is_the_original_c_mode
     source = Checker.render_version_source(user: 'builder', date: 'Sun Oct 11 12:00:00 UTC 2026')
     assert_includes source, 'const char SGS_VERS[160] = "@(#)PROGRAM:ld  PROJECT:cc-31.1'
