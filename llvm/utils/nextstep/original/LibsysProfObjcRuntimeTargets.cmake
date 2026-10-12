@@ -15,9 +15,7 @@ foreach(next_required NEXT_LIBSYS_PROF_INSTALL_SYSROOT
       "LibsysProfObjcRuntimeTargets.cmake requires ${next_required}")
   endif()
 endforeach()
-foreach(next_input NEXT_LIBSYS_PROF_INSTALL_SYSROOT NEXT_LIBSYS_PROF_INSTALL_RECEIPT
-    NEXT_LIBSYS_PROF_AGGREGATE_ARCHIVE NEXT_LIBC_PROF_GCRT0_OBJECT
-    NEXT_BUILTINS_ARCHIVE NEXT_TOOLCHAIN NEXT_CLANG NEXT_RUBY NEXT_LINKER)
+foreach(next_input NEXT_BUILTINS_ARCHIVE NEXT_TOOLCHAIN NEXT_CLANG NEXT_RUBY NEXT_LINKER)
   if(NOT EXISTS "${${next_input}}")
     message(FATAL_ERROR
       "LibsysProfObjcRuntimeTargets.cmake requires existing ${next_input}: ${${next_input}}")
@@ -63,7 +61,8 @@ target_include_directories(next_libsys_prof_objc_runtime_smoke_object BEFORE PRI
   "${NEXT_LIBSYS_PROF_INSTALL_SYSROOT}/usr/include")
 target_compile_options(next_libsys_prof_objc_runtime_smoke_object PRIVATE
   "--target=m68k-next-nextstep"
-  "--sysroot=${NEXT_LIBSYS_PROF_INSTALL_SYSROOT}")
+  "--sysroot=${NEXT_LIBSYS_PROF_INSTALL_SYSROOT}"
+  -pg -fno-omit-frame-pointer)
 target_link_libraries(next_libsys_prof_objc_runtime_smoke_object PRIVATE
   next_original_policy)
 

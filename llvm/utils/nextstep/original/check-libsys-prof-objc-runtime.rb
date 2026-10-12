@@ -13,11 +13,13 @@ module LibsysProfObjCRuntimeCheck
   DISPATCH_SYMBOLS = %w[_objc_msgSend _objc_msgSendSuper].freeze
   DISPATCH_MEMBER = 'objc-msg.o'
   OBJECT_MEMBER = 'Object.o'
+  MCOUNT_MEMBER = 'gmon.o'
   OBJECT_METHODS = [
     '+[Object new]', '+[Object alloc]', '-[Object init]', '-[Object free]'
   ].freeze
   OBJC_POOL_OBJECT_COUNT = 18
   PROF_ARCHIVE_MEMBER_COUNT = 862
+  MCOUNT_RELOCATION_COUNT = 7
   OBJC_SECTIONS = %w[
     __meta_class __inst_meth __class __message_refs __cls_refs __module_info
   ].freeze
@@ -46,6 +48,20 @@ module LibsysProfObjCRuntimeCheck
     end
     raise Failure, "fixture lacks fragile Objective-C ABI sections: #{missing.join(', ')}" unless
       missing.empty?
+    true
+  end
+
+  def validate_mcount_relocations!(relocations)
+    text_relocations = relocations[/^Relocation information \(__TEXT,__text\).*?(?=^Relocation information|\z)/m]
+    raise Failure, 'fixture object has no __TEXT,__text relocation table' unless text_relocations
+
+    count = text_relocations.lines.count do |line|
+      line.match?(/^\s*[0-9A-Fa-f]+\s+False\s+long\s+True\s+0\s+False\s+mcount\s*$/)
+    end
+    unless count == MCOUNT_RELOCATION_COUNT
+      raise Failure, "fixture has #{count} bare mcount relocations; expected " \
+                     "#{MCOUNT_RELOCATION_COUNT} for main and six Objective-C methods"
+    end
     true
   end
 
@@ -87,8 +103,11 @@ module LibsysProfObjCRuntimeCheck
     parsed_map = ObjCLinkMap.parse(map_contents, map_path, archive)
     require_provenance!(parsed_map, DISPATCH_SYMBOLS, DISPATCH_MEMBER, 'dispatch symbols')
     require_provenance!(parsed_map, OBJECT_METHODS, OBJECT_MEMBER, 'Object methods')
+    require_provenance!(parsed_map, ['mcount'], MCOUNT_MEMBER, 'mcount profiling function')
 
     check_object_metadata!(objdump: options.fetch(:objdump), object: options.fetch(:object))
+    validate_mcount_relocations!(capture!(options.fetch(:objdump), '--macho', '--reloc',
+                                          options.fetch(:object)))
     undefined = capture!(options.fetch(:nm), '--undefined-only', '--format=posix',
                          options.fetch(:binary))
     Check.validate_no_undefined_symbols!(undefined)
@@ -96,6 +115,7 @@ module LibsysProfObjCRuntimeCheck
     puts "PROF Objective-C link passed: objc_pool_objects=#{objc_objects} " \
          "archive_members=#{actual_members.length} dispatch=#{DISPATCH_SYMBOLS.length} " \
          "Object_methods=#{OBJECT_METHODS.length} " \
+         "mcount_relocations=#{MCOUNT_RELOCATION_COUNT} mcount_source=#{MCOUNT_MEMBER} " \
          'fragile_metadata_sections=6 undefined_symbols=0'
   rescue KeyError, Errno::ENOENT, ArgumentError => error
     raise Failure, error.message
@@ -119,6 +139,7 @@ module LibsysProfObjCRuntimeCheck
       # Object files:
       [  1] #{archive}(Object.o)
       [  2] #{archive}(objc-msg.o)
+      [  3] #{archive}(gmon.o)
       # Sections:
       # Symbols:
       0x00000001 0x00000000 [  2] _objc_msgSend
@@ -127,10 +148,13 @@ module LibsysProfObjCRuntimeCheck
       0x00000004 0x00000000 [  1] +[Object alloc]
       0x00000005 0x00000000 [  1] -[Object init]
       0x00000006 0x00000000 [  1] -[Object free]
+      0x00000007 0x00000000 [  3] mcount
     MAP
     parsed = ObjCLinkMap.parse(map_text, '/build/probe.map', archive)
     raise 'dispatch provenance self-test failed' unless
       DISPATCH_SYMBOLS.all? { |symbol| ObjCLinkMap.provenance?(parsed, symbol, DISPATCH_MEMBER) }
+    raise 'mcount provenance self-test failed' unless
+      ObjCLinkMap.provenance?(parsed, 'mcount', MCOUNT_MEMBER)
     expect_failure('a dispatch symbol attributed to an unrelated member') do
       require_provenance!(parsed, ['_objc_msgSend'], OBJECT_MEMBER, 'dispatch symbol')
     end
@@ -141,7 +165,24 @@ module LibsysProfObjCRuntimeCheck
         stage_root: stage, gcrt0_object: gcrt0, aggregate_archive: archive,
         builtins_archive: builtins)
     end
-    puts 'PROF Objective-C checker self-test passed: wrong member and SDK libsys rejected'
+    valid_relocations = <<~RELOCATIONS
+      Relocation information (__TEXT,__text) #{MCOUNT_RELOCATION_COUNT} entries
+      address  pcrel length extern type    scattered symbolnum/value
+      #{Array.new(MCOUNT_RELOCATION_COUNT) { |index|
+        format('%08x False long   True   0       False     mcount', index * 4)
+      }.join("\n")}
+      Relocation information (__OBJC,__inst_meth) 0 entries
+    RELOCATIONS
+    validate_mcount_relocations!(valid_relocations)
+    expect_failure('missing Objective-C method profiling relocations') do
+      validate_mcount_relocations!(valid_relocations.sub('mcount', '_mcount'))
+    end
+    expect_failure('an incomplete profiling relocation table') do
+      validate_mcount_relocations!(valid_relocations.lines.reject {
+        |line| line.include?('mcount')
+      }.join)
+    end
+    puts 'PROF Objective-C checker self-test passed: wrong member, SDK libsys, and incomplete mcount coverage rejected'
   end
 end
 
