@@ -16,9 +16,9 @@ compatibility functions. It covers null-port no-ops, the
 `KERN_NOT_IN_SET`-to-`KERN_SUCCESS` mapping, addition and removal from the
 set, and observed membership before and after the operations.
 
-The maintained `guest/LegacyMachPortSmoke.cmake` fragment defines a Ninja
-target when the #140 overlay includes it after declaring the compatibility
-targets:
+The #140 overlay includes the maintained
+`guest/LegacyMachPortSmoke.cmake` fragment after declaring the compatibility
+target; it defines the fixture's Ninja target:
 
 ```cmake
 include("${CMAKE_CURRENT_SOURCE_DIR}/guest/LegacyMachPortSmoke.cmake")

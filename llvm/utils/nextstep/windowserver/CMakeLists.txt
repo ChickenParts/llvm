@@ -469,6 +469,7 @@ add_custom_command(
 add_custom_target(nextstep-windowserver-legacy-mach-compat
   DEPENDS nextws_legacy_mach_compat "${NEXT_COMPAT_STARTUP_OBJECT}"
     "${NEXT_COMPAT_STARTUP_REPORT}")
+include("${CMAKE_CURRENT_SOURCE_DIR}/guest/LegacyMachPortSmoke.cmake")
 
 set(NEXT_ARCHIVE_TARGETS)
 foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})

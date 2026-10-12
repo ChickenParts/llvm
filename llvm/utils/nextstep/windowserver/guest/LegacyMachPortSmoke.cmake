@@ -9,6 +9,12 @@ set(NEXT_LEGACY_MACH_SMOKE_EXECUTABLE
   "${CMAKE_BINARY_DIR}/generated/legacy-mach/legacy-mach-port-smoke")
 set(NEXT_LEGACY_MACH_SMOKE_MAP
   "${NEXT_LEGACY_MACH_SMOKE_EXECUTABLE}.map")
+set(NEXT_LEGACY_MACH_SMOKE_INCLUDE_FLAGS)
+foreach(include_dir IN LISTS NEXT_ALL_STAGE_INCLUDE_DIRS)
+  list(APPEND NEXT_LEGACY_MACH_SMOKE_INCLUDE_FLAGS "-I${include_dir}")
+endforeach()
+list(APPEND NEXT_LEGACY_MACH_SMOKE_INCLUDE_FLAGS
+  "-I${NEXT_PUBLIC_INCLUDE_ROOT}")
 
 add_custom_command(
   OUTPUT "${NEXT_LEGACY_MACH_SMOKE_OBJECT}"
@@ -19,17 +25,14 @@ add_custom_command(
     "--sysroot=${NEXT_SYSROOT}"
     -mcpu=M68020 -m68881 -std=gnu89 -fcommon -fno-builtin
     -fno-stack-protector -fno-pic -O0
-    "-I${NEXT_ARCHIVAL_INCLUDE_DIR}"
-    "-I${NEXT_LIBC_SOURCE_ROOT}/usr.include"
-    "-I${NEXT_KERNEL_ROOT}"
-    "-I${NEXT_SYSROOT}/usr/include/mach"
+    ${NEXT_LEGACY_MACH_SMOKE_INCLUDE_FLAGS}
     -c "${NEXT_LEGACY_MACH_SMOKE_SOURCE}"
     -o "${NEXT_LEGACY_MACH_SMOKE_OBJECT}"
   DEPENDS "${NEXT_LEGACY_MACH_SMOKE_SOURCE}"
-    "${NEXT_ARCHIVAL_INCLUDE_DIR}/mach.h"
-    "${NEXT_LIBC_SOURCE_ROOT}/usr.include/stdio.h"
+    "${CMAKE_CURRENT_LIST_DIR}/../adapters/mach.h"
+    "${NEXT_PUBLIC_INCLUDE_ROOT}/stdio.h"
+    "${NEXT_PUBLIC_INCLUDE_ROOT}/mach_extra.h"
     "${NEXT_SYSROOT}/usr/include/mach/mach.h"
-    "${NEXT_KERNEL_ROOT}/mach_extra.h"
     "${NEXT_TOOLCHAIN}/bin/clang"
   COMMENT "Compiling the original Mach compatibility guest smoke"
   VERBATIM)
