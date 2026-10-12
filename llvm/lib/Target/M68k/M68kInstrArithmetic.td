@@ -954,10 +954,13 @@ class MxDiMuOp_LongMulPairEAInst<string MN, MxOperand OPD,
                                  MxEncMemOp EA, bits<10> CMD,
                                  bit SIGNED, bit MAYLOAD>
     : MxInst<(outs MxDRegPair:$pair),
-             (ins OPD:$opd, MxDRD32PairDr:$src),
+             (ins OPD:$opd),
              MN#"\t$opd, $pair", []>,
       Requires<[AtLeastM68020]> {
-  let Constraints = "$src = $pair.dr";
+  // This is an MC-only form. The pair operand carries both encoded registers;
+  // avoid a hidden scalar input tied to its suboperand because disassembler
+  // operand flattening cannot represent that tie.
+  let Constraints = "";
   let mayLoad = MAYLOAD;
   let Defs = [CCR];
   let Inst = (ascend
@@ -1076,8 +1079,10 @@ multiclass MxDiMuOp_LongPairEA<string MN, bits<10> CMD, bit SIGNED,
 } // Defs = [CCR]
 
 // Keep this multiclass outside the generic $src = $dst constraint scope above:
-// the pair form ties its source to the low destination register instead.
-multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED> {
+// scalar records define their own tie, while pair records use the compound
+// output operand directly.
+multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED,
+                               bit INCLUDE_PAIR_IMM = true> {
   // Memory effective-address sources, in scalar and pair destination forms.
   // The existing scalar Dn form is defined separately; An is not a data EA.
   def NAME#"32j" : MxDiMuOp_LongScalarEAInst<MN, MxARI32,
@@ -1129,8 +1134,9 @@ multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED> {
       MxEncAddrMode_l<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
   def NAME#"Pair32L" : MxDiMuOp_LongMulPairEAInst<MN, MxPCIBD16,
       MxEncAddrMode_L<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
-  def NAME#"Pair32i" : MxDiMuOp_LongMulPairEAInst<MN, Mxi32imm,
-      MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, /*MAYLOAD*/false>;
+  if INCLUDE_PAIR_IMM then
+    def NAME#"Pair32i" : MxDiMuOp_LongMulPairEAInst<MN, Mxi32imm,
+        MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, /*MAYLOAD*/false>;
 }
 
 multiclass MxDiMuOp<string MN, bits<4> CMD> {
@@ -1288,7 +1294,10 @@ def UMULd32d32 : MxDiMuOp_DD_Long<"mulu.l", MxUMul, 0x130, /*SIGNED*/false>;
 // 68020 long multiply also accepts data-memory, PC-relative and immediate
 // source EAs, with either the scalar Dl or full Dh:Dl product form.
 defm SMUL : MxDiMuOp_LongEAForms<"muls.l", 0x130, /*SIGNED*/true>;
-defm UMUL : MxDiMuOp_LongEAForms<"mulu.l", 0x130, /*SIGNED*/false>;
+// The existing UMULd32i32 record already covers the unsigned pair-immediate
+// encoding, so do not emit a second decoder record for that same opcode.
+defm UMUL : MxDiMuOp_LongEAForms<"mulu.l", 0x130, /*SIGNED*/false,
+                                 /*INCLUDE_PAIR_IMM*/false>;
 
 // RR
 def : Pat<(mul i16:$dst, i16:$opd),
