@@ -1,0 +1,44 @@
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 0x00000006
+  cpusubtype: 0x00000002
+  filetype: 0x00000001
+  ncmds: 1
+  sizeofcmds: 124
+  flags: 0
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 124
+    segname: __DATA
+    vmaddr: 0x1000
+    vmsize: 4
+    fileoff: 0x98
+    filesize: 0
+    maxprot: 7
+    initprot: 3
+    nsects: 1
+    flags: 0
+    Sections:
+      - sectname: __bss
+        segname: __DATA
+        addr: 0x1000
+        size: 4
+        offset: 0xFFFFFFF0
+        align: 2
+        reloff: 0x98
+        nreloc: 1
+        flags: 1
+        reserved1: 0
+        reserved2: 0
+        relocations:
+          - address: 0
+            symbolnum: 0
+            pcrel: false
+            length: 2
+            extern: false
+            type: 0
+            scattered: true
+            value: 0x1000
+...
