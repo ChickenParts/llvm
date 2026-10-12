@@ -4,6 +4,13 @@ recipe|Makefile|bf3e487808d8dc1420ad4acb4196f74ed366964505a0a410308b9d84a7baae7f
 version-script|sgcmds-18/usr.bin/vers_string/vers_string.csh|60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106
 profile-flags|-DRLD -pg
 cflags|-g -O -Wall -DTARGET_PAGESIZE=8192 -I.. -I../../include
+sdk-header|mach.h|mach/mach.h|18275815dd842903346f0215d3307edc14f6dbf48163e3c747117668385003dd
+sdk-header|mach_error.h|mach/mach_error.h|8e3a7be50014f4ff3646b2cbb7aba61ef241c20a2cd88faa50c19ff123f4e973
+sdk-header|libc.h|bsd/libc.h|2061300567c93b233b1933ebe277ae821857dc8f1b56ef8501fb3a8346f1cb4a
+sdk-header|nlist.h|mach-o/nlist.h|89464cffa5533914b867656fa269b8767fd9767bf0b6d2a13877bae50d04260c
+sdk-header|sys/machine.h|mach/machine.h|d43910000a6c3d0456fed41e6f93eda300b9bd92f4cb2d9d0bfc2ea7821d76ea
+sdk-header|vm/vm_prot.h|mach/vm_prot.h|6a5238dc6ccd3821f4689c1dab431202b29b24ee488d8628734e7966b04baaa7
+sdk-header|machine/thread_status.h|mach/machine/thread_status.h|b4eed84e6844b88e8530012b6f84b2b307ae55dd27ddc8f1aab3bbdba12ee65d
 source|ld.c|C|05b33777318cac0a3db5d5583cef8c992a282a492f93388dafff5dde5fa841f3
 source|pass1.c|C|3407a06204905c397fd5ff1b3d70ab290956b44c9178eba737b2da5f2c7f6268
 source|objects.c|C|3a76ad3c443e0e2e5f886380a5dc2ffc123f845fc2392ca9ced3516178069777
