@@ -1,9 +1,11 @@
 # REQUIRES: m68k
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %s -o %t.o
-# RUN: %lld -arch m68k -static -e _main %t.o -o %t.dedup
+# RUN: ld64.lld -arch m68k -static -e _main %t.o -o %t.dedup
 # RUN: llvm-objdump --macho --private-headers %t.dedup | FileCheck %s --check-prefix=DEDUP
-# RUN: (llvm-nm --numeric-sort %t.dedup; llvm-objdump --macho --section="__DATA,__data" %t.dedup) | FileCheck %s --check-prefix=REF
-# RUN: %lld --no-deduplicate-strings -arch m68k -static -e _main %t.o -o %t.no-dedup
+# RUN: llvm-nm --numeric-sort %t.dedup > %t.refs
+# RUN: llvm-objdump --macho --section="__DATA,__data" %t.dedup >> %t.refs
+# RUN: FileCheck %s --check-prefix=REF < %t.refs
+# RUN: ld64.lld --no-deduplicate-strings -arch m68k -static -e _main %t.o -o %t.no-dedup
 # RUN: llvm-objdump --macho --private-headers %t.no-dedup | FileCheck %s --check-prefix=NO-DEDUP
 
 # The original NeXT runtime finds selector names in the __OBJC selector pool.
