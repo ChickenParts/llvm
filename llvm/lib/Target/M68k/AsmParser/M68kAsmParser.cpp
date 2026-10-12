@@ -666,6 +666,11 @@ bool M68kOperand::isARII() const {
       (MemOp.DispSize != 0 && MemOp.DispSize != 32))
     return false;
 
+  // Index-suppressed full-format EAs are also a 68020+ feature. The brief
+  // indexed path above remains available on the 68000 family.
+  if (!MemOp.AtLeast68020)
+    return false;
+
   int64_t Value;
   if (MemOp.OuterDisp->evaluateAsAbsolute(Value)) {
     if (MemOp.DispSize == 0 && isInt<16>(Value))

@@ -564,7 +564,7 @@ class MxEORIToCCR
   let Constraints = "$src = $dst";
   let Defs = [CCR];
   let Inst = (ascend
-    (descend 0b0000, 0xA, 0b00, 0b111, 0b100),
+    (descend 0b0000, 0b1010, 0b00, 0b111, 0b100),
     MxEncAddrMode_i<"imm", 8>.Supplement
   );
 }
