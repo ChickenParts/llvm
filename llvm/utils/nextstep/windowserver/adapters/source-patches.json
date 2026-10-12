@@ -68,9 +68,13 @@
     ]
   },
   "product/pscontext.c": {
-    "id": "product-pscontext-readonly-ipc-procedure-record",
+    "id": "product-pscontext-ipc-and-stream-contracts",
     "input_sha256": "6fee8b06b9246c713abe87fe21775eda3d20e3a61ee549c74ff0dbb6be286d08",
     "replacements": [
+      {
+        "before": "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n\tStm stm;\n\textern StmProcs closedStmProcs, ipcStmProcs;\n\n\t*in = StmCreate(&closedStmProcs, 0);\n\t*out = stm = currentPSContext->out;\n\tif (stm->procs == &ipcStmProcs)\n\t    stmRef++; /* Increment ipcstreams' refcount so it won't\n\t\tclose until both contexts go away */\n}\n",
+        "after": "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n\tStm stm;\n\textern StmProcs closedStmProcs, ipcStmProcs;\n\n\t*in = StmCreate(&closedStmProcs, 0);\n\t*out = stm = currentPSContext->out;\n\tif (*in == NULL)\n\t\treturn false;\n\tif (stm->procs == &ipcStmProcs)\n\t    stmRef++; /* Increment ipcstreams' refcount so it won't\n\t\tclose until both contexts go away */\n\treturn true;\n}\n"
+      },
       {
         "before": "\textern StmProcs closedStmProcs, ipcStmProcs;\n",
         "after": "\textern StmProcs closedStmProcs;\n\textern readonly StmProcs ipcStmProcs;\n"

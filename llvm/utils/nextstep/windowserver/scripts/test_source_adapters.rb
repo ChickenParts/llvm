@@ -90,6 +90,13 @@ if source_root
     ],
     "graphics/stroke.c" => [
       "private procedure FillCurveJoin();\t/* forward, but private */\n"
+    ],
+    "product/pscontext.c" => [
+      "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n",
+      "\t*in = StmCreate(&closedStmProcs, 0);\n\t*out = stm = currentPSContext->out;\n\tif (*in == NULL)\n\t\treturn false;\n",
+      "\tif (stm->procs == &ipcStmProcs)\n\t    stmRef++;",
+      "\treturn true;\n}\n",
+      "\textern readonly StmProcs ipcStmProcs;\n"
     ]
   }
   expected_outputs.each do |relative_path, expected_fragments|
@@ -116,7 +123,10 @@ if source_root
     "graphics/gstates.c" => ["(PNextGSExt)g->extension ="],
     "graphics/pathpriv.c" => ["private procedure Trace_OFNP(cd) Cd cd;"],
     "graphics/pathreduce.c" => ["private procedure AddTrapezoidToPath("],
-    "graphics/stroke.c" => ["      private procedure FillCurveJoin();\n"]
+    "graphics/stroke.c" => ["      private procedure FillCurveJoin();\n"],
+    "product/pscontext.c" => [
+      "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n\tStm stm;\n\textern StmProcs closedStmProcs, ipcStmProcs;\n\n\t*in = StmCreate(&closedStmProcs, 0);\n\t*out = stm = currentPSContext->out;\n\tif (stm->procs == &ipcStmProcs)\n\t    stmRef++; /* Increment ipcstreams' refcount so it won't\n\t\tclose until both contexts go away */\n}\n"
+    ]
   }
   legacy_forms.each do |relative_path, fragments|
     original = File.binread(File.join(source_root, relative_path))
@@ -127,6 +137,31 @@ if source_root
              "#{relative_path} adapter retained legacy compiler-incompatible form: #{fragment.inspect}")
     end
   end
+
+  pscontext_relative = "product/pscontext.c"
+  pscontext_path = File.join(source_root, pscontext_relative)
+  pscontext_original = File.binread(pscontext_path)
+  pscontext_hash_before = Digest::SHA256.hexdigest(pscontext_original)
+  expected_pscontext_hash = specifications.fetch(pscontext_relative).fetch("input_sha256")
+  assert(pscontext_hash_before == expected_pscontext_hash,
+         "product/pscontext.c original hash differs from its pinned adapter input")
+  assert_rejected("source hash mismatch") do
+    NextstepWindowServerSourceAdapters.apply(
+      pscontext_relative, pscontext_original + "/* changed */\n", specifications)
+  end
+  pscontext_staged, pscontext_receipt = NextstepWindowServerSourceAdapters.apply(
+    pscontext_relative, pscontext_original, specifications)
+  repeated_staged, repeated_receipt = NextstepWindowServerSourceAdapters.apply(
+    pscontext_relative, pscontext_original, specifications)
+  assert(pscontext_receipt && pscontext_receipt == repeated_receipt &&
+         pscontext_staged == repeated_staged,
+         "product/pscontext.c adapter output is not reproducible")
+  assert(pscontext_receipt.fetch("input_sha256") == pscontext_hash_before &&
+         Digest::SHA256.hexdigest(pscontext_staged) ==
+           pscontext_receipt.fetch("output_sha256"),
+         "product/pscontext.c adapter receipt does not match source/output bytes")
+  assert(Digest::SHA256.file(pscontext_path).hexdigest == pscontext_hash_before,
+         "product/pscontext.c original source changed during adaptation")
 end
 
 puts "source adapter tests pass: exact hash, one replacement, unlisted passthrough, and pinned compatibility outputs"

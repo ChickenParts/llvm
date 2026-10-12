@@ -142,7 +142,12 @@ remove contradictory private declarations for `AllocScreenPrivate`, `EventFlush`
 assignment is split into two statements that preserve both stored values while
 removing a cast-lvalue. The bintree repairs align local prototypes with static
 definitions, match the declared `const` operator-vector argument, and preserve
-the externally referenced `WLAt` and `WLOffsetOf` symbols. The font builder
+the externally referenced `WLAt` and `WLOffsetOf` symbols. The product context
+adapter makes `PSNewContextStms` return false when its
+`StmCreate` allocation fails, matching the existing `PSFork` caller's
+`LimitCheck` path; it increments the shared IPC stream reference only after
+successful input-stream creation. The original source remains unchanged, and
+the adapter is pinned to its exact source hash. The font builder
 stores its pointer state explicitly in the existing 32-bit `string` fields,
 and the graphics adapters split an extension-pointer cast-lvalue, convert
 fixed-point coordinates before sending them to the floating-point trace helper,
