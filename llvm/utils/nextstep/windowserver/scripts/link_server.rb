@@ -36,6 +36,34 @@ module NextstepWindowServerLink
     actual
   end
 
+  def validate_pinned_receipts!(manifest_path:, provenance:, expected_fingerprint:)
+    manifest_sha = sha256(manifest_path)
+    pinned_manifest_sha = provenance.dig("source", "manifest_sha256")
+    unless pinned_manifest_sha == manifest_sha
+      raise LinkError,
+            "manifest hash differs from the provenance-pinned source.manifest_sha256: expected #{pinned_manifest_sha.inspect}, got #{manifest_sha}"
+    end
+
+    expected = expected_fingerprint.to_s
+    unless expected.match?(/\A[0-9a-f]{64}\z/)
+      raise LinkError, "configure-time provenance fingerprint is not a SHA256"
+    end
+    recorded_fingerprint = provenance.fetch("fingerprint_sha256")
+    payload = provenance.reject { |key, _value| key == "fingerprint_sha256" }
+    computed_fingerprint = Digest::SHA256.hexdigest(JSON.generate(payload))
+    unless recorded_fingerprint == computed_fingerprint
+      raise LinkError,
+            "provenance payload fingerprint mismatch: recorded #{recorded_fingerprint.inspect}, computed #{computed_fingerprint}"
+    end
+    unless recorded_fingerprint == expected
+      raise LinkError,
+            "provenance fingerprint differs from the configure-time pin: expected #{expected}, got #{recorded_fingerprint}"
+    end
+
+    { "manifest_sha256" => manifest_sha,
+      "provenance_fingerprint_sha256" => recorded_fingerprint }
+  end
+
   def parse_product_link_plan(source_root:, manifest:, stage:)
     raise LinkError, "this target only supports the original DEVELOP link" unless stage == "DEVELOP"
 
@@ -282,12 +310,17 @@ module NextstepWindowServerLink
       provenance_path = File.realpath(options.fetch(:provenance))
       manifest = JSON.parse(File.read(manifest_path))
       provenance = JSON.parse(File.read(provenance_path))
+      pinned_receipts = validate_pinned_receipts!(
+        manifest_path: manifest_path,
+        provenance: provenance,
+        expected_fingerprint: options.fetch(:expected_provenance_fingerprint)
+      )
       plan = parse_product_link_plan(source_root: source_root, manifest: manifest,
                                      stage: options.fetch(:stage))
       receipt.merge!(
         "stage" => options.fetch(:stage),
-        "manifest_sha256" => sha256(manifest_path),
-        "provenance_fingerprint_sha256" => provenance.fetch("fingerprint_sha256"),
+        "manifest_sha256" => pinned_receipts.fetch("manifest_sha256"),
+        "provenance_fingerprint_sha256" => pinned_receipts.fetch("provenance_fingerprint_sha256"),
         "link_plan" => plan
       )
       link_script_path = File.realpath(__FILE__)
@@ -443,6 +476,9 @@ if $PROGRAM_NAME == __FILE__
     parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
     parser.on("--stage NAME") { |value| options[:stage] = value }
     parser.on("--provenance PATH") { |value| options[:provenance] = value }
+    parser.on("--expected-provenance-fingerprint SHA256") do |value|
+      options[:expected_provenance_fingerprint] = value
+    end
     parser.on("--stage-status PATH") { |value| options[:stage_status] = value }
     parser.on("--archive-dir PATH") { |value| options[:archive_dir] = value }
     parser.on("--linker PATH") { |value| options[:linker] = value }
