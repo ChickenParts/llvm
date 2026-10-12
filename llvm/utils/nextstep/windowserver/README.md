@@ -115,31 +115,25 @@ directories that overlap the read-only DPS source, startup and kernel sources,
 original compatibility-header trees, SDK, canonical toolchain, shared LLVM
 source, or this project.
 
-The complete `DEVELOP` archive sweep at source-adapter fingerprint
-`a91a1755578a7a1d7f2216fbfc03a72563baeaa4f04b7ae95d2a6278907efc0c` tried all
-215 C and 9 assembly units with shared Clang 24.0.0. It compiled 199 C units
-and failed 16 C units and all 9 assembly units. Eight complete package
-archives were produced as compile checkpoints: `devpattern` (18 objects),
-`language` (16), `mousekeyboard` (3), `postscript` (7), `stodev` (4),
+The complete `DEVELOP` archive sweep at source-adapter and staging fingerprint
+`12e9ffa87e7889d3ee63cc1b8e50687aa6289e937cad945b9d07a8823ccd0f89` tried all
+215 C and 9 assembly units with shared Clang 24.0.0. It compiled 203 C units
+and failed 12 C units and all 9 assembly units. Nine complete package archives
+were produced as compile checkpoints: `devpattern` (18 objects), `language`
+(16), `mousekeyboard` (3), `postscript` (7), `product` (23), `stodev` (4),
 `stream` (15, including two pinned Adobe objects), `unix_product` (1), and
-`vm` (18). These archives are not a linked WindowServer and are not runtime
-acceptance.
+`vm` (18). The product archive SHA-256 is
+`143317f9739d625dcf282158fa27c3779d74738c0aa3019f05445cb4fc51f28d`. These
+archives are not a linked WindowServer and are not runtime acceptance.
 
-After that sweep, the product package's four C failures were repaired with the
-guarded adapters above. `ninja -C /mnt/build/llvm/next98-compile-20261012/build
-nextstep-windowserver-manifest-tests nextstep-windowserver-stage nextws_product`
-passed, compiling all 23 product C members into
-`libnextstep-windowserver-product.a` (SHA-256
-`143317f9739d625dcf282158fa27c3779d74738c0aa3019f05445cb4fc51f28d`). This is
-a package compile checkpoint; the next complete archive sweep is still needed
-to refresh totals for all source groups.
-
-The previous full-sweep C failures were in
+The remaining C failures are in
 `bintree/{causeset,extent,drivers,layer,windowlist}.c`, `mp/mpconv12.c`,
-`bitmap/bm34comp.c`, `fonts/fontbuild.c`,
-`graphics/{gstates,pathreduce,pathpriv,stroke}.c`, and
-`product/{event,ipcstream,machportdevice,windowops}.c`. The product group now
-compiles completely under the same target profile.
+`bitmap/bm34comp.c`, `fonts/fontbuild.c`, and
+`graphics/{gstates,pathreduce,pathpriv,stroke}.c`. The nine assembly failures
+are `bintree/piece.030.s`, `mp/copyrect.030.s`, `coroutine/xfersun.s`,
+`device/{blacktrap,whitetrap}.030.s`, `fp/{dpintmach,fixedmach}.030.s`, and
+`pslib/{maxminsun,setjmpmach}.s`; they still need the separate syntax
+translation or assembler compatibility pass.
 They include old implicit-declaration/static-definition conflicts, incompatible
 function declarations, cast-lvalues, and inline assembly parsed as C. The nine
 assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
@@ -151,12 +145,10 @@ translation or assembler compatibility pass.
 The current source, SDK, NeXTMach header tree, toolchain, adapter and staging
 script hashes, and build profile are recorded in
 `/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`.
-The product package result and its 23 archive members are in
-`product-o0-local-fixes-receipt.json`, with its build log in
-`product-o0-provenance.log`.
 Full-sweep failures, archive members, and hashes are in
-`archive-o0-sourceadapted2-receipt.json`, with its log in
-`archive-o0-sourceadapted2.log`. The original `-g` and `-m68881` profile
+`archive-o0-product-fixed-receipt.json`, with its log in
+`archive-o0-product-fixed.log`. The isolated product package receipt is
+`product-o0-local-fixes-receipt.json`. The original `-g` and `-m68881` profile
 remains enabled. No change was made to the read-only original source or SDK.
 
 Run the manifest and staging-safety checks with:
