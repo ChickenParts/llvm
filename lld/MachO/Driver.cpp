@@ -2408,12 +2408,20 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     StringRef segName = arg->getValue(0);
     uint32_t maxProt = parseProtection(arg->getValue(1));
     uint32_t initProt = parseProtection(arg->getValue(2));
+    bool isNeXTStatic = target->isNeXTStatic();
 
     // FIXME: Check if this works on more platforms.
     bool allowsDifferentInitAndMaxProt =
         config->platform() == PLATFORM_MACOS ||
         config->platform() == PLATFORM_MACCATALYST;
-    if (allowsDifferentInitAndMaxProt) {
+    if (isNeXTStatic) {
+      // NeXTSTEP's loader honors the segment's initial and maximum
+      // protections independently. Initial permissions must be a subset of
+      // the maximum permissions, including for __LINKEDIT.
+      if ((initProt & maxProt) != initProt)
+        error("invalid argument '" + arg->getAsString(args) +
+              "': init must not be more permissive than max");
+    } else if (allowsDifferentInitAndMaxProt) {
       if (initProt > maxProt)
         error("invalid argument '" + arg->getAsString(args) +
               "': init must not be more permissive than max");
@@ -2423,7 +2431,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
               "': max and init must be the same for non-macOS non-i386 archs");
     }
 
-    if (segName == segment_names::linkEdit)
+    if (segName == segment_names::linkEdit && !isNeXTStatic)
       error("-segprot cannot be used to change __LINKEDIT's protections");
     config->segmentProtections.push_back({segName, maxProt, initProt});
   }
