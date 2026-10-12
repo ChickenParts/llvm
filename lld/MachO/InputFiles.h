@@ -231,7 +231,8 @@ private:
                     bool subsectionsViaSymbols);
   template <class NList>
   Symbol *parseNonSectionSymbol(const NList &sym, const char *strtab,
-                                bool hasNeXTImportMarkers);
+                                bool hasNeXTImportMarkers,
+                                bool isFixedVMImportMarker);
   template <class SectionHeader>
   void parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
                         const SectionHeader &, Section &);

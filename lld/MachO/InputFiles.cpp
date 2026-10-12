@@ -918,7 +918,8 @@ static macho::Symbol *createDefined(const NList &sym, StringRef name,
 template <class NList>
 static macho::Symbol *createAbsolute(const NList &sym, InputFile *file,
                                      StringRef name, bool forceHidden,
-                                     bool isFixedVMImport) {
+                                     bool isFixedVMImport,
+                                     bool isFixedVMImportMarker) {
   bool isCold = sym.n_desc & N_COLD_FUNC;
   assert(!(sym.n_desc & N_ARM_THUMB_DEF) && "ARM32 arch is not supported");
 
@@ -933,7 +934,8 @@ static macho::Symbol *createAbsolute(const NList &sym, InputFile *file,
                               /*isWeakDef=*/false, isPrivateExtern,
                               /*isReferencedDynamically=*/false,
                               sym.n_desc & N_NO_DEAD_STRIP,
-                              /*isWeakDefCanBeHidden=*/false, isCold);
+                              /*isWeakDefCanBeHidden=*/false, isCold,
+                              /*isFixedVMImport=*/false, isFixedVMImportMarker);
   }
   auto *defined = make<Defined>(name, file, nullptr, sym.n_value, /*size=*/0,
                                 /*isWeakDef=*/false,
@@ -948,7 +950,8 @@ static macho::Symbol *createAbsolute(const NList &sym, InputFile *file,
 template <class NList>
 macho::Symbol *ObjFile::parseNonSectionSymbol(const NList &sym,
                                               const char *strtab,
-                                              bool hasNeXTImportMarkers) {
+                                              bool hasNeXTImportMarkers,
+                                              bool isFixedVMImportMarker) {
   StringRef name = StringRef(strtab + sym.n_strx);
   uint8_t type = sym.n_type & N_TYPE;
   bool isPrivateExtern = sym.n_type & N_PEXT || forceHidden;
@@ -962,7 +965,8 @@ macho::Symbol *ObjFile::parseNonSectionSymbol(const NList &sym,
   case N_ABS:
     return createAbsolute(sym, this, name, forceHidden,
                           hasNeXTImportMarkers &&
-                              !name.starts_with(".file_definition_"));
+                              !name.starts_with(".file_definition_"),
+                          isFixedVMImportMarker);
   case N_INDR: {
     // Not much point in making local aliases -- relocs in the current file can
     // just refer to the actual symbol itself. ld64 ignores these symbols too.
@@ -997,6 +1001,7 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
   using NList = typename LP::nlist;
 
   bool hasNeXTImportMarkers = false;
+  SmallVector<StringRef, 4> fixedVMImportMarkers;
   if (target->isNeXTStatic()) {
     // NeXTSTEP's host-library archive uses N_ABS symbols as indirections into
     // the shared library's fixed-VM branch/data slots. The object format marks
@@ -1004,7 +1009,9 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
     // .file_definition_<library>_<member>.o symbol, and an undefined
     // .shared_library_information_<library> symbol. Do not infer import
     // provenance from N_ABS alone: ordinary absolute definitions remain
-    // strong. The init section may contain initializer records.
+    // strong. Keep each validated file-definition symbol as a lazy archive
+    // key and separately track its marker status. The init section may contain
+    // initializer records.
     bool hasFvmlibInitSection = false;
     for (const Section *section : sections)
       hasFvmlibInitSection |=
@@ -1014,7 +1021,7 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
     constexpr StringLiteral SharedLibraryPrefix =
         ".shared_library_information_";
     SmallVector<StringRef, 4> sharedLibraries;
-    SmallVector<StringRef, 4> memberDefinitions;
+    SmallVector<std::pair<StringRef, StringRef>, 4> memberDefinitions;
     for (const NList &sym : nList) {
       if ((sym.n_type & N_STAB) || !(sym.n_type & N_EXT))
         continue;
@@ -1025,22 +1032,20 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
         sharedLibraries.push_back(name);
       else if (type == N_ABS && sym.n_value == 0 &&
                name.starts_with(FileDefinitionPrefix))
-        memberDefinitions.push_back(
-            name.drop_front(FileDefinitionPrefix.size()));
+        memberDefinitions.emplace_back(
+            name, name.drop_front(FileDefinitionPrefix.size()));
     }
 
     if (hasFvmlibInitSection) {
       for (StringRef library : sharedLibraries) {
-        for (StringRef member : memberDefinitions) {
-          StringRef suffix = member;
+        for (const auto &member : memberDefinitions) {
+          StringRef suffix = member.second;
           if (suffix.consume_front(library) && suffix.consume_front("_") &&
               suffix.size() > 2 && suffix.ends_with(".o")) {
             hasNeXTImportMarkers = true;
-            break;
+            fixedVMImportMarkers.push_back(member.first);
           }
         }
-        if (hasNeXTImportMarkers)
-          break;
       }
     }
   }
@@ -1077,7 +1082,12 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
     } else if (isUndef(sym)) {
       undefineds.push_back(i);
     } else {
-      symbols[i] = parseNonSectionSymbol(sym, strtab, hasNeXTImportMarkers);
+      StringRef name = strtab + sym.n_strx;
+      bool isFixedVMImportMarker = false;
+      for (StringRef marker : fixedVMImportMarkers)
+        isFixedVMImportMarker |= name == marker;
+      symbols[i] = parseNonSectionSymbol(sym, strtab, hasNeXTImportMarkers,
+                                         isFixedVMImportMarker);
     }
   }
 
@@ -1205,7 +1215,8 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
   // will all be resolved to the same file, instead of being resolved to
   // different files.
   for (unsigned i : undefineds)
-    symbols[i] = parseNonSectionSymbol(nList[i], strtab, hasNeXTImportMarkers);
+    symbols[i] = parseNonSectionSymbol(nList[i], strtab, hasNeXTImportMarkers,
+                                       /*isFixedVMImportMarker=*/false);
 }
 
 OpaqueFile::OpaqueFile(MemoryBufferRef mb, StringRef segName,

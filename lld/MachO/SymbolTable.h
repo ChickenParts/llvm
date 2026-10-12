@@ -41,7 +41,8 @@ public:
                       uint64_t value, uint64_t size, bool isWeakDef,
                       bool isPrivateExtern, bool isReferencedDynamically,
                       bool noDeadStrip, bool isWeakDefCanBeHidden,
-                      bool isCold = false, bool isFixedVMImport = false);
+                      bool isCold = false, bool isFixedVMImport = false,
+                      bool isFixedVMImportMarker = false);
 
   Symbol *addFixedVMImport(StringRef name, InputFile *, uint64_t value,
                            bool isWeakDef, bool isReferencedDynamically,

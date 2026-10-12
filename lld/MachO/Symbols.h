@@ -119,7 +119,7 @@ public:
           bool includeInSymtab, bool isReferencedDynamically, bool noDeadStrip,
           bool canOverrideWeakDef = false, bool isWeakDefCanBeHidden = false,
           bool interposable = false, bool cold = false,
-          bool isFixedVMImport = false);
+          bool isFixedVMImport = false, bool isFixedVMImportMarker = false);
 
   bool isWeakDef() const override { return weakDef; }
   bool isExternalWeakDef() const {
@@ -131,6 +131,7 @@ public:
   bool isAbsolute() const { return originalIsec == nullptr; }
   bool isCold() const { return cold; }
   bool isFixedVMImport() const { return fixedVMImport; }
+  bool isFixedVMImportMarker() const { return fixedVMImportMarker; }
 
   uint64_t getVA() const override;
 
@@ -184,6 +185,11 @@ public:
   // A fixed-VM library definition is an import fallback. A definition from a
   // regular object file takes precedence over it, as with a dylib import.
   bool fixedVMImport : 1;
+
+  // A validated zero-valued NeXT fixed-VM file-definition symbol is archive
+  // metadata. It can coalesce with another zero-valued absolute marker without
+  // treating either symbol as a runtime import.
+  bool fixedVMImportMarker : 1;
 
   // Whether this symbol has the N_COLD_FUNC nlist flag set. Populated from the
   // symbol table of input object files.

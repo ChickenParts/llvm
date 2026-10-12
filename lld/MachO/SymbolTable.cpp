@@ -106,7 +106,8 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
                                  bool isPrivateExtern,
                                  bool isReferencedDynamically, bool noDeadStrip,
                                  bool isWeakDefCanBeHidden, bool isCold,
-                                 bool isFixedVMImport) {
+                                 bool isFixedVMImport,
+                                 bool isFixedVMImportMarker) {
   bool overridesWeakDef = false;
   auto [s, wasInserted] = insert(name, file);
 
@@ -114,6 +115,23 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
 
   if (!wasInserted) {
     if (auto *defined = dyn_cast<Defined>(s)) {
+      // The marker participates in archive extraction by its exact symbol
+      // name, but matching ABS0 file-definition records are metadata rather
+      // than competing runtime definitions. Keep malformed or unrelated
+      // definitions on the normal duplicate-diagnostic path.
+      bool incomingIsFileMarker =
+          isec == nullptr && value == 0 &&
+          name.starts_with(".file_definition_");
+      bool existingIsFileMarker =
+          defined->isAbsolute() && defined->value == 0 &&
+          name.starts_with(".file_definition_");
+      bool fixedVMFileMarkerPair =
+          (isFixedVMImportMarker &&
+           (defined->isFixedVMImportMarker() || existingIsFileMarker)) ||
+          (defined->isFixedVMImportMarker() && incomingIsFileMarker);
+      if (fixedVMFileMarkerPair)
+        return defined;
+
       bool replacingFixedVMImport =
           defined->isFixedVMImport() && !isFixedVMImport;
       if (replacingFixedVMImport) {
@@ -227,7 +245,7 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
       s, name, file, isec, value, size, isWeakDef, /*isExternal=*/true,
       isPrivateExtern, /*includeInSymtab=*/true, isReferencedDynamically,
       noDeadStrip, overridesWeakDef, isWeakDefCanBeHidden, interposable, isCold,
-      isFixedVMImport);
+      isFixedVMImport, isFixedVMImportMarker);
   return defined;
 }
 
