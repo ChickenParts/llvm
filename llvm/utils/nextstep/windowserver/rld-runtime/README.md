@@ -23,9 +23,9 @@ The separate `nextstep-rld-runtime-relocation-inspect` target checks a second
 module variant: its caller defines `_rld_fixture_helper` to return `1`, while
 the module calls that external function and adds `41`. The host check requires
 the helper definition in the caller, an undefined helper reference in the
-module, and an emitted relocation naming that symbol. This prepares a real
-base-image resolution test after the original loader's `LC_DYSYMTAB` blocker is
-fixed; no guest relocation success is claimed yet.
+module, and an emitted relocation naming that symbol. The original NeXTSTEP
+3.1 loader successfully resolved and executed this callback in the acceptance
+run described below.
 
 The inspector also records Mach-O load-command compatibility. The pinned
 NeXTSTEP RLD source accepts segment/symbol-table, FVMLIB, thread, and identify
@@ -33,8 +33,7 @@ commands, but its input-object parser has no `LC_DYSYMTAB` case. The initial
 issue #145 fixed-flags guest candidate still emitted that command, so the
 original loader rejected the raw module at command 2; that blocker was tracked
 as issue #146. The current fixed-toolchain output omits `LC_DYSYMTAB`, and the
-maintained `nextstep-rld-runtime-legacy-load-commands` host check passes. No
-guest run with that newer candidate has been made yet.
+maintained `nextstep-rld-runtime-legacy-load-commands` host check passes.
 
 The selected NeXTSTEP 3.1 guest recorded the earlier boundaries. With the
 baseline compiler, `rld_load_basefile` returned success, then `rld_load`
@@ -44,6 +43,16 @@ base-file phase returned success and the module's text flags were `0x00000000`,
 but `rld_load` rejected load command 2 as unknown. The raw module was passed
 directly to RLD in both trials; no object-byte rewriting or successful module
 load claim is part of those receipts.
+
+On 2026-10-12, source revision `95858a00fc11` passed both original-guest
+trials: the constant module and the external-callback module each reported
+base-file, module-load, and symbol-lookup success, call value `42`, and process
+status `0`. Both modules were raw compiler objects; no object rewriting or
+loader modification was used. Exact-byte transferred shell wrappers captured
+the process status. Evidence, transfer checksums, and artifact pins are under
+`/mnt/build/llvm/next98-asm-20261012/rld-runtime-guest/issue145-post146-20261012/`;
+the result screenshots are `constant-result.png` and `relocation-result.png`.
+This validates the small RLD fixtures, not full WindowServer desktop readiness.
 
 Configure with Ninja and the existing canonical toolchain:
 
