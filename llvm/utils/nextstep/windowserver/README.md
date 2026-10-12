@@ -161,12 +161,13 @@ ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
   -k 0 -j 8 nextstep-windowserver-archives
 ```
 
-The canonical compiler checkpoint above is not yet a complete archive sweep.
-Each package archive remains a compile checkpoint until all 18 are built and
-recorded in a fresh receipt.
+The root acceptance build independently verified all 18 original archive
+hashes before normalization and normalized the six archives containing
+translated assembly. This completes the package archive checkpoint, but does
+not establish that the server links or runs.
 
-The maintained `nextstep-windowserver-develop-ps` Ninja target performs the
-first original DEVELOP link attempt once its archive dependencies succeed:
+The maintained `nextstep-windowserver-develop-ps` Ninja target performs a
+fresh original DEVELOP link attempt once its archive dependencies succeed:
 
 ```sh
 ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
@@ -179,15 +180,33 @@ SDK's hashed `libsys_s.a`, and the provenance-pinned compiler-rt archive. To
 preserve the original per-assembly `ld -r -x` step, it creates temporary
 build-directory archive copies, strips only the translated assembly objects,
 and verifies archive member order before linking; source archives and originals
-remain untouched. Before any linker or archive command, it verifies the
-manifest bytes against the provenance manifest hash, recomputes the provenance
-payload fingerprint, and checks that fingerprint against the configure-time
-value embedded in the Ninja command. It records the full link command, input
-hashes, link map, stdout/stderr log, and status receipt under
+remain untouched. The LLD command supplies `-static`, which its M68k NeXTSTEP
+`MH_EXECUTE` backend requires explicitly. This keeps the fixed-VM library
+inputs: the maintained LLD regression `lld/test/MachO/nextstep-fvmlib.s`
+verifies a static executable can retain `LC_LOADFVMLIB` records. The helper
+preserves the pinned recipe's `-seglinkedit -segprot __LINKEDIT rwx r` flags
+for LLD's pending segment-protection support.
+
+Before any linker or archive command, the helper verifies the manifest bytes
+against the provenance manifest hash, recomputes the provenance payload
+fingerprint, and checks that fingerprint against the configure-time value
+embedded in the Ninja command. It records the full link command, input hashes,
+link map, stdout/stderr log, and status receipt under
 `build/link/DEVELOP-mc68020/`.
-A successful link is marked pending independent review and is not server or
-guest acceptance. The first link attempt for this target is pending root's
-independent Ninja validation.
+
+The first full root link attempt normalized all six assembly-containing
+archives and verified that all 18 original archive hashes remained unchanged.
+The final LLD invocation reported three issues: it rejected the historical
+`__LINKEDIT` protection override (LLD support tracked as issue #137), required
+explicit `-static` (now added by the helper), and rejected a scattered
+relocation (LLD support tracked as issue #136). The pinned `pscrt0.o` contains
+a scattered PC-relative long relocation at `__TEXT` offset `0x2c` with value
+`0x68`, matching that last diagnostic. The full link has not been retried with
+`-static`; there is no linked or guest-accepted PS image. The failed command
+and diagnostics are recorded in
+`/mnt/build/llvm/next98-root-acceptance-20261012/link/DEVELOP-mc68020/PS.link.log`.
+A future successful link will remain pending independent review and will not
+by itself count as server or guest acceptance.
 
 A focused mechanics probe ran `ld64.lld -arch m68k -r -x` on the translated
 `coroutine/xfersun.S.obj`, rebuilt a copy of the existing coroutine archive,

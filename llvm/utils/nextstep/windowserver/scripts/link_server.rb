@@ -267,7 +267,9 @@ module NextstepWindowServerLink
 
   def build_link_command(linker:, output:, map:, plan:, startup:, archives:,
                          compiler_rt:, syslib:)
-    command = [linker, "-arch", "m68k", "-o", output]
+    # LLD's M68k NeXTSTEP backend requires static MH_EXECUTE mode explicitly;
+    # this still preserves LC_LOADFVMLIB references from fixed-VM libraries.
+    command = [linker, "-arch", "m68k", "-static", "-o", output]
     plan.fetch("forced_symbols").each { |symbol| command.concat(["-u", symbol]) }
     plan.fetch("old_to_new_aliases").each do |pair|
       # ld64.lld spells an alias as BASE ALIAS. The old NeXT -i spelling is

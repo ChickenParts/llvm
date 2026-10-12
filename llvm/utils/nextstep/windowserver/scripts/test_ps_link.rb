@@ -98,6 +98,19 @@ command = NextstepWindowServerLink.build_link_command(
   compiler_rt: "/toolchain/lib/compiler-rt.a",
   syslib: "/sdk/usr/lib/libsys_s.a"
 )
+unless command.each_cons(3).any? { |args| args == ["-arch", "m68k", "-static"] }
+  abort "M68k NeXTSTEP executable link omitted LLD's required -static mode"
+end
+unless command.each_cons(2).any? { |args| args == ["-u", "libsys_s"] } &&
+       command.include?("/sdk/usr/lib/libsys_s.a")
+  abort "static mode dropped the original fixed-VM system-library input"
+end
+abort "PS link command must keep LLD's default undefined-symbol errors" if
+  command.include?("-undefined")
+segment_flags = plan.fetch("segment_flags")
+unless command.each_cons(segment_flags.length).any? { |args| args == segment_flags }
+  abort "LLD link command did not preserve the original recipe's segment flags"
+end
 abort "LLD alias arguments do not preserve the reviewed old-to-new mapping" unless
   command.each_cons(3).any? { |args| args == ["-alias", "_NXRenderInBounds", "_LRenderInBounds"] } &&
   command.each_cons(3).any? { |args| args == ["-alias", "_ContextYield", "_PSYield"] }
