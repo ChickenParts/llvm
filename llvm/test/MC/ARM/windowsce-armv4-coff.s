@@ -1,5 +1,5 @@
 # RUN: llvm-mc -triple=armv4-unknown-windowsce -mcpu=strongarm1100 -filetype=obj -o %t.obj %s
-# RUN: llvm-readobj --file-headers --relocations %t.obj | FileCheck %s --check-prefix=OBJ
+# RUN: llvm-readobj --file-headers --relocations --expand-relocs %t.obj | FileCheck %s --check-prefix=OBJ
 # RUN: llvm-readobj --hex-dump=.text %t.obj | FileCheck %s --check-prefix=TEXT
 # RUN: llvm-readobj --unwind %t.obj | FileCheck %s --check-prefix=UNWIND
 # RUN: llvm-objdump --mcpu=strongarm1100 -d %t.obj | FileCheck %s --check-prefix=DIS

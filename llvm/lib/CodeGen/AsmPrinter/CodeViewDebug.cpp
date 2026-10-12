@@ -64,6 +64,7 @@
 #include "llvm/Support/ScopedPrinter.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
 #include "llvm/Target/TargetMachine.h"
+#include "llvm/TargetParser/ARMTargetParser.h"
 #include "llvm/TargetParser/Triple.h"
 #include <algorithm>
 #include <cassert>
@@ -111,16 +112,30 @@ private:
 };
 } // namespace
 
-static CPUType mapArchToCVCPUType(Triple::ArchType Type) {
-  switch (Type) {
+static CPUType mapArchToCVCPUType(const TargetMachine &TM) {
+  const Triple &TT = TM.getTargetTriple();
+  switch (TT.getArch()) {
   case Triple::ArchType::x86:
     return CPUType::Pentium3;
   case Triple::ArchType::x86_64:
     return CPUType::X64;
   case Triple::ArchType::thumb:
-    // LLVM currently doesn't support Windows CE and so thumb
-    // here is indiscriminately mapped to ARMNT specifically.
+    // Windows Thumb targets use the ARMNT CodeView processor type.
     return CPUType::ARMNT;
+  case Triple::ArchType::arm:
+    // Windows CE uses the legacy CodeView ARM processor types. Prefer the
+    // selected CPU when available, then fall back to the triple's arch name.
+    if (ARM::ArchKind CPUArch = ARM::parseCPUArch(TM.getTargetCPU());
+        CPUArch == ARM::ArchKind::INVALID)
+      CPUArch = ARM::parseArch(TT.getArchName());
+    switch (CPUArch) {
+    case ARM::ArchKind::ARMV4:
+      return CPUType::ARM4;
+    case ARM::ArchKind::ARMV4T:
+      return CPUType::ARM4T;
+    default:
+      report_fatal_error("ARM architecture doesn't map to a CodeView CPUType");
+    }
   case Triple::ArchType::aarch64:
     return CPUType::ARM64;
   case Triple::ArchType::mipsel:
@@ -618,7 +633,7 @@ void CodeViewDebug::beginModule(Module *M) {
   }
 
   CompilerInfoAsm = Asm;
-  TheCPU = mapArchToCVCPUType(M->getTargetTriple().getArch());
+  TheCPU = mapArchToCVCPUType(Asm->TM);
 
   // Get the current source language.
   const MDNode *Node;

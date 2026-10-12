@@ -6,6 +6,6 @@
 // CE-NOT: "-target-feature" "+thumb-mode"
 // CE-NOT: "-target-feature" "+noarm"
 
-// DESKTOP: "-cc1" "-triple" "thumbv7-unknown-windows-msvc"
+// DESKTOP: "-cc1" "-triple" "thumbv7-unknown-windows-msvc19.33.0"
 
 int ce_add(int lhs, int rhs) { return lhs + rhs; }
