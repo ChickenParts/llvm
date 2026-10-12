@@ -19,6 +19,7 @@ OptionParser.new do |parser|
   parser.on("--toolchain PATH") { |value| options[:toolchain] = value }
   parser.on("--source-adapters PATH") { |value| options[:source_adapters] = value }
   parser.on("--source-adapter-script PATH") { |value| options[:source_adapter_script] = value }
+  parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
   parser.on("--output PATH") { |value| options[:output] = value }
 end.parse!
 
@@ -84,6 +85,7 @@ mach_adapter_path = File.expand_path("../adapters/mach.h", __dir__)
 raise "missing WindowServer Mach compatibility adapter: #{mach_adapter_path}" unless File.file?(mach_adapter_path)
 source_adapters_path = File.realpath(options.fetch(:source_adapters))
 source_adapter_script_path = File.realpath(options.fetch(:source_adapter_script))
+stage_script_path = File.realpath(options.fetch(:stage_script))
 loader_path = File.join(sdk_root, "usr/include/mach-o/loader.h")
 raise "missing relocated SDK loader header: #{loader_path}" unless File.file?(loader_path)
 
@@ -135,6 +137,12 @@ payload = {
     "source_adapter_runner" => {
       "path" => source_adapter_script_path,
       "sha256" => sha256(source_adapter_script_path)
+    }
+  },
+  "staging" => {
+    "stage_script" => {
+      "path" => stage_script_path,
+      "sha256" => sha256(stage_script_path)
     }
   },
   "compiler" => {

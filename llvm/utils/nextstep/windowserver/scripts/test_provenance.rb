@@ -1,0 +1,57 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+require "json"
+require "open3"
+require "optparse"
+require "rbconfig"
+require "tmpdir"
+
+options = {}
+OptionParser.new do |parser|
+  parser.on("--provenance-script PATH") { |value| options[:provenance_script] = value }
+  parser.on("--manifest PATH") { |value| options[:manifest] = value }
+  parser.on("--source-root PATH") { |value| options[:source_root] = value }
+  parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
+  parser.on("--kernel-root PATH") { |value| options[:kernel_root] = value }
+  parser.on("--public-include-root PATH") { |value| options[:public_include_root] = value }
+  parser.on("--compiler-include-root PATH") { |value| options[:compiler_include_root] = value }
+  parser.on("--sdk-root PATH") { |value| options[:sdk_root] = value }
+  parser.on("--toolchain PATH") { |value| options[:toolchain] = value }
+  parser.on("--source-adapters PATH") { |value| options[:source_adapters] = value }
+  parser.on("--source-adapter-script PATH") { |value| options[:source_adapter_script] = value }
+  parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
+end.parse!
+
+def run_provenance(options, stage_script, output_path)
+  command = [RbConfig.ruby, options.fetch(:provenance_script)]
+  %i[manifest source_root startup_root kernel_root public_include_root
+     compiler_include_root sdk_root toolchain source_adapters
+     source_adapter_script].each do |key|
+    command.concat(["--#{key.to_s.tr("_", "-")}", options.fetch(key)])
+  end
+  command.concat(["--stage-script", stage_script, "--output", output_path])
+  output, status = Open3.capture2e(*command)
+  abort "provenance command failed (#{status.exitstatus}):\n#{output}" unless status.success?
+  JSON.parse(File.read(output_path))
+end
+
+Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
+  original = run_provenance(options, options.fetch(:stage_script),
+                            File.join(directory, "original.json"))
+  changed_script = File.join(directory, "stage_sources.rb")
+  File.write(changed_script,
+             File.read(options.fetch(:stage_script)) + "\n# identity mutation\n")
+  changed = run_provenance(options, changed_script,
+                           File.join(directory, "changed.json"))
+
+  original_stage_hash = original.dig("staging", "stage_script", "sha256")
+  changed_stage_hash = changed.dig("staging", "stage_script", "sha256")
+  abort "provenance omitted the staging script hash" unless original_stage_hash
+  abort "staging script content change did not change its recorded hash" if
+    original_stage_hash == changed_stage_hash
+  abort "staging script content change did not change build identity" if
+    original.fetch("fingerprint_sha256") == changed.fetch("fingerprint_sha256")
+end
+
+puts "provenance identity test passes: staging script content changes the build fingerprint"
