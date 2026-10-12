@@ -1,0 +1,18 @@
+# Legacy Windows CE ARM objects use IMAGE_FILE_MACHINE_ARM (0x1C0), whose
+# little-endian machine bytes must be recognized as COFF by object readers.
+
+# RUN: yaml2obj %s -o %t.obj
+# RUN: llvm-readobj --file-headers %t.obj | FileCheck %s
+
+# CHECK:      Format: COFF-ARM
+# CHECK:      Machine: IMAGE_FILE_MACHINE_ARM (0x1C0)
+
+--- !COFF
+header:
+  Machine:         IMAGE_FILE_MACHINE_ARM
+  Characteristics: [ ]
+sections:
+  - Name:            .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    SectionData:     '00000000'
+symbols: []
