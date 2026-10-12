@@ -9,6 +9,12 @@
 # RUN: llvm-nm -n %t.highbit > %t.highbit.nm
 # RUN: llvm-objdump --macho --section=__text --full-contents %t.highbit > %t.highbit.dump
 # RUN: cat %t.highbit.nm %t.highbit.dump | FileCheck %s --check-prefix=HIGH
+# RUN: yaml2obj %S/Inputs/m68k-scattered-width16.yaml -o %t.width16.o
+# RUN: ld64.lld -arch m68k -static -e _main -o %t.width16.low %t.width16.o
+# RUN: llvm-nm -n %t.width16.low > %t.width16.low.nm
+# RUN: llvm-objdump --macho --section=__text --full-contents %t.width16.low > %t.width16.low.dump
+# RUN: cat %t.width16.low.nm %t.width16.low.dump | FileCheck %s --check-prefix=LOW16
+# RUN: not ld64.lld -arch m68k -static -preload -segalign 0x10 -segaddr __TEXT 0x80000000 -e _main -o %t.width16.high %t.width16.o 2>&1 | FileCheck %s --check-prefix=HIGH16
 # RUN: sed 's/^ *value: 0x1008$/            value: 0x9999/' %S/Inputs/m68k-scattered-relocations.yaml > %t.bad.yaml
 # RUN: yaml2obj %t.bad.yaml -o %t.bad.o
 # RUN: not ld64.lld -arch m68k -static -e _main -o %t.bad %t.bad.o 2>&1 | FileCheck %s --check-prefix=RANGE
@@ -28,10 +34,16 @@
 # CHECK: Contents of section __TEXT,__text:
 # CHECK-NEXT: {{ *}}{{[0-9a-f]+}} [[#%.8x, TARGET + 3 - MAIN]] [[#%.8x, TARGET + 3]]
 
+# The HIGH fixture names the byte at target+2; its +3 addend resolves to +5.
 # HIGH-DAG: [[#%x, HIGH_MAIN:]] T _main
 # HIGH-DAG: [[#%x, HIGH_TARGET:]] S _target
 # HIGH: Contents of section __TEXT,__text:
 # HIGH-NEXT: {{ *}}{{[0-9a-f]+}} [[#%.8x, HIGH_TARGET + 5 - HIGH_MAIN]] [[#%.8x, HIGH_TARGET + 5]]
+
+# LOW16-DAG: [[#%x, LOW16_TARGET:]] S _target
+# LOW16: Contents of section __TEXT,__text:
+# LOW16-NEXT: {{ *}}{{[0-9a-f]+}} [[#%.8x, LOW16_TARGET + 5]]
+# HIGH16: error: {{.*}}relocation VANILLA is out of range: {{[0-9]+}} is not in [0, 65535]
 
 # RANGE: error: {{.*}}M68k scattered relocation r_value 0x9999 is outside every input section
 # FIELD: error: {{.*}}M68k scattered relocation address 0x6 is outside __TEXT,__text
