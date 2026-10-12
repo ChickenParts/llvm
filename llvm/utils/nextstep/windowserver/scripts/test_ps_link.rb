@@ -6,6 +6,7 @@ require "digest"
 require "json"
 require "open3"
 require "optparse"
+require "rbconfig"
 require "stringio"
 require "tmpdir"
 require_relative "link_server"
@@ -15,6 +16,11 @@ OptionParser.new do |parser|
   parser.on("--manifest PATH") { |value| options[:manifest] = value }
   parser.on("--source-root PATH") { |value| options[:source_root] = value }
   parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
+  parser.on("--pinned-manifest PATH") { |value| options[:pinned_manifest] = value }
+  parser.on("--compat-source PATH") { |value| options[:compat_source] = value }
+  parser.on("--compat-pin PATH") { |value| options[:compat_pin] = value }
+  parser.on("--clang PATH") { |value| options[:clang] = value }
+  parser.on("--sysroot PATH") { |value| options[:sysroot] = value }
   parser.on("--provenance PATH") { |value| options[:provenance] = value }
   parser.on("--expected-provenance-fingerprint SHA256") do |value|
     options[:expected_provenance_fingerprint] = value
@@ -93,7 +99,8 @@ command = NextstepWindowServerLink.build_link_command(
   output: "/build/DEVELOP-mc68020/PS.partial",
   map: "/build/link/PS.map",
   plan: plan,
-  startup: "/original/csu/pscrt0.o",
+  startup: "/build/generated/legacy-mach/pscrt0.compat.o",
+  compat_archive: "/build/lib/libnextstep-windowserver-legacy-mach-compat.a",
   archives: expected_archive_order.map { |name| "/build/lib/libnextstep-windowserver-#{name}.a" },
   compiler_rt: "/toolchain/lib/compiler-rt.a",
   syslib: "/sdk/usr/lib/libsys_s.a"
@@ -114,13 +121,14 @@ end
 abort "LLD alias arguments do not preserve the reviewed old-to-new mapping" unless
   command.each_cons(3).any? { |args| args == ["-alias", "_NXRenderInBounds", "_LRenderInBounds"] } &&
   command.each_cons(3).any? { |args| args == ["-alias", "_ContextYield", "_PSYield"] }
-startup_index = command.index("/original/csu/pscrt0.o")
+startup_index = command.index("/build/generated/legacy-mach/pscrt0.compat.o")
+compat_index = command.index("/build/lib/libnextstep-windowserver-legacy-mach-compat.a")
 first_archive_index = command.index("/build/lib/libnextstep-windowserver-product.a")
 segment_index = command.index("-seglinkedit")
 runtime_index = command.index("/toolchain/lib/compiler-rt.a")
 syslib_index = command.index("/sdk/usr/lib/libsys_s.a")
 abort "link input order does not match the original startup/archive/system sequence" unless
-  startup_index < first_archive_index && first_archive_index < segment_index &&
+  startup_index < compat_index && compat_index < first_archive_index && first_archive_index < segment_index &&
   segment_index < runtime_index && runtime_index < syslib_index
 
 Dir.mktmpdir("nextstep-tool-driver-test-") do |directory|
@@ -200,11 +208,35 @@ def assert_link_preflight_rejects!(options, expected_failure)
 end
 
 link_attempt_options = lambda do |manifest_path, provenance_path, directory|
+  startup_object = File.join(directory, "pscrt0.compat.o")
+  startup_report = File.join(directory, "crt0.compat.S.receipt.json")
+  adapted_source = File.join(directory, "crt0.compat.S")
+  compat_archive = File.join(directory, "liblegacy-mach-compat.a")
+  File.binwrite(startup_object, "fixture startup object\n")
+  File.binwrite(compat_archive, "fixture compatibility archive\n")
+  command = [RbConfig.ruby, File.expand_path("prepare_compat_startup.rb", __dir__),
+             "--startup-root", options.fetch(:startup_root),
+             "--manifest", manifest_path,
+             "--pinned-manifest", options.fetch(:pinned_manifest),
+             "--clang", options.fetch(:clang),
+             "--sysroot", options.fetch(:sysroot),
+             "--output", adapted_source,
+             "--report", startup_report,
+             "--allow-drop-stabs",
+             "--allowed-output-root", directory]
+  output, status = Open3.capture2e(*command)
+  abort "could not create PS startup fixture (#{status.exitstatus}):\n#{output}" unless status.success?
   {
     manifest: manifest_path,
     source_root: source_root,
     startup_root: File.realpath(options.fetch(:startup_root)),
+    pinned_manifest: File.realpath(options.fetch(:pinned_manifest)),
     stage: "DEVELOP",
+    adapted_startup_object: startup_object,
+    startup_adapter_report: startup_report,
+    compat_archive: compat_archive,
+    compat_source: File.realpath(options.fetch(:compat_source)),
+    compat_pin: File.realpath(options.fetch(:compat_pin)),
     provenance: provenance_path,
     expected_provenance_fingerprint: options.fetch(:expected_provenance_fingerprint),
     output: File.join(directory, "PS"),
@@ -225,6 +257,29 @@ Dir.mktmpdir("nextstep-ps-link-receipt-test-") do |directory|
   unless status == 1 && receipt.fetch("failure", "").include?("key not found: :syslib")
     abort "unchanged configured manifest did not pass receipt preflight: #{receipt["failure"]}"
   end
+
+  startup_report = JSON.parse(File.read(manifest_options.fetch(:startup_adapter_report)))
+  startup_report.fetch("translator")["sha256"] = "0" * 64
+  File.write(manifest_options.fetch(:startup_adapter_report), JSON.pretty_generate(startup_report) + "\n")
+  assert_link_preflight_rejects!(
+    manifest_options,
+    "adapted PS startup receipt does not use the provenance-pinned assembly translator"
+  )
+
+  manifest_options = link_attempt_options.call(
+    configured_manifest, options.fetch(:provenance), directory
+  )
+  startup_report = JSON.parse(File.read(manifest_options.fetch(:startup_adapter_report)))
+  startup_report.fetch("preprocessor")["sha256"] = "0" * 64
+  File.write(manifest_options.fetch(:startup_adapter_report), JSON.pretty_generate(startup_report) + "\n")
+  assert_link_preflight_rejects!(
+    manifest_options,
+    "adapted PS startup receipt does not use the provenance-pinned NeXT preprocessor configuration"
+  )
+
+  manifest_options = link_attempt_options.call(
+    configured_manifest, options.fetch(:provenance), directory
+  )
 
   File.binwrite(configured_manifest, File.binread(configured_manifest) + "\n")
   assert_link_preflight_rejects!(

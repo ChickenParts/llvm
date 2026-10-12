@@ -78,14 +78,14 @@ module NextstepAssemblyTranslation
   }.freeze
 
   NATIVE_MNEMONICS = %w[
-    add.b add.w add.l addq.w addq.l addx.l adda.w adda.l
+    add.b add.w add.l addq.w addq.l addx.l adda.w adda.l suba.w suba.l
     and.l and.w asl.l asr.l
     bcc bcs beq beq.s bge bgt bhi ble bls blt blt.s bmi bne bpl bvc bvs bra bsr.w
     clr.l clr.w cmp.b cmp.l cmp.w cmpa.l cmpi.b cmpi.l cmpi.w cmpm.l
     dbra divs.l divu divu.l eor.b eor.l ext.l extb.l
     eori.b eori.l eori.w fint.d fmove.d fmove.l fmove.s fmovem fmovem.l fmovem.x
     jmp jsr lea link.w lsl.l lsr.l move.b move.l move.w moveq movem.l muls.l mulu
-    neg.l negx.l not.l or.l or.w rol.l ror.l roxl.l roxr.l rts
+    neg.l negx.l nop not.l or.l or.w pea rol.l ror.l roxl.l roxr.l rts
     sne sub.l sub.w subq.l subq.w subx.l swap tst.l unlk
   ].freeze
 
@@ -378,6 +378,14 @@ module NextstepAssemblyTranslation
       require_condition(!values.empty?, "empty .#{directive} directive")
       values.each { |value| valid_expression!(value, ".#{directive} value") }
       [".#{directive} #{values.join(', ')}"]
+    when /\A\.comm\s+([A-Za-z_.$][A-Za-z0-9_.$]*)\s*,\s*(.+)\z/i
+      symbol = Regexp.last_match(1)
+      size = valid_expression!(Regexp.last_match(2), '.comm size')
+      [".comm #{symbol}, #{size}"]
+    when /\A\.fvmlib_init([01])\z/i
+      section = Regexp.last_match(1)
+      counts["fvmlib_init_sections_normalized"] += 1
+      [".section __TEXT,__fvmlib_init#{section}"]
     when /\A\.asciz\s+("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\z/i
       [statement]
     when /\A\.stabs?\b/i
