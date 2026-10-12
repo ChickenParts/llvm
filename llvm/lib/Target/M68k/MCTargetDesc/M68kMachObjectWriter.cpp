@@ -22,14 +22,24 @@ using namespace llvm;
 namespace {
 
 class M68kMachObjectWriter : public MCMachObjectTargetWriter {
+  bool IsNeXTStep;
+
 public:
-  explicit M68kMachObjectWriter(StringRef CPU)
+  explicit M68kMachObjectWriter(StringRef CPU, bool IsNeXTStep)
       : MCMachObjectTargetWriter(
             /*Is64Bit=*/false, MachO::CPU_TYPE_MC680x0,
             StringSwitch<uint32_t>(CPU)
                 .Cases({"M68040", "m68040", "68040"},
                        MachO::CPU_SUBTYPE_MC68040)
-                .Default(MachO::CPU_SUBTYPE_MC68030)) {}
+                .Default(MachO::CPU_SUBTYPE_MC68030)),
+        IsNeXTStep(IsNeXTStep) {}
+
+  uint32_t getSectionFlagsForOutput(uint32_t Flags) const override {
+    if (IsNeXTStep)
+      Flags &= ~(MachO::S_ATTR_PURE_INSTRUCTIONS |
+                 MachO::S_ATTR_SOME_INSTRUCTIONS);
+    return Flags;
+  }
 
   void recordRelocation(MachObjectWriter *Writer, MCAssembler &Asm,
                         const MCFragment *Fragment, const MCFixup &Fixup,
@@ -121,6 +131,6 @@ public:
 } // namespace
 
 std::unique_ptr<MCObjectTargetWriter>
-llvm::createM68kMachObjectWriter(StringRef CPU) {
-  return std::make_unique<M68kMachObjectWriter>(CPU);
+llvm::createM68kMachObjectWriter(StringRef CPU, bool IsNeXTStep) {
+  return std::make_unique<M68kMachObjectWriter>(CPU, IsNeXTStep);
 }

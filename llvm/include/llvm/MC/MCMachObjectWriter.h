@@ -72,6 +72,13 @@ public:
     return LocalDifference_RIT;
   }
 
+  /// Return the section flags to serialize in an object file. Targets may
+  /// translate internal section attributes that are not part of their object
+  /// file ABI; the default preserves all flags.
+  virtual uint32_t getSectionFlagsForOutput(uint32_t Flags) const {
+    return Flags;
+  }
+
   /// @}
 
   /// \name API

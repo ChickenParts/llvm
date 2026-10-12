@@ -302,7 +302,11 @@ public:
       sectHdr->addr = osec->addr;
       sectHdr->offset = osec->fileOff;
       sectHdr->align = Log2_32(osec->align);
-      sectHdr->flags = osec->flags;
+      sectHdr->flags = target->isNeXTStatic()
+                           ? osec->flags &
+                                 ~(S_ATTR_PURE_INSTRUCTIONS |
+                                   S_ATTR_SOME_INSTRUCTIONS)
+                           : osec->flags;
       sectHdr->size = osec->getSize();
       sectHdr->reserved1 = osec->reserved1;
       sectHdr->reserved2 = osec->reserved2;
@@ -367,7 +371,11 @@ public:
         section->align = Log2_32(osec->align);
         section->reloff = osec->relocationFileOff;
         section->nreloc = osec->relocationCount;
-        section->flags = osec->flags;
+        section->flags = target->isNeXTStatic()
+                             ? osec->flags &
+                                   ~(S_ATTR_PURE_INSTRUCTIONS |
+                                     S_ATTR_SOME_INSTRUCTIONS)
+                             : osec->flags;
         section->reserved1 = osec->reserved1;
         section->reserved2 = osec->reserved2;
         ++sectionCount;

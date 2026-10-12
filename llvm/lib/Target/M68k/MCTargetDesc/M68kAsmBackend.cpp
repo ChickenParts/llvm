@@ -327,14 +327,16 @@ public:
 
 class M68kMachOAsmBackend : public M68kAsmBackend {
   std::string CPU;
+  bool IsNeXTStep;
 
 public:
   M68kMachOAsmBackend(const Target &T, const MCSubtargetInfo &STI)
-      : M68kAsmBackend(T, STI), CPU(STI.getCPU().str()) {}
+      : M68kAsmBackend(T, STI), CPU(STI.getCPU().str()),
+        IsNeXTStep(STI.getTargetTriple().isOSNextStep()) {}
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
-    return createM68kMachObjectWriter(CPU);
+    return createM68kMachObjectWriter(CPU, IsNeXTStep);
   }
 };
 

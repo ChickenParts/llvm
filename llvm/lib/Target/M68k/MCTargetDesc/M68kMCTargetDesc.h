@@ -44,7 +44,8 @@ MCCodeEmitter *createM68kMCCodeEmitter(const MCInstrInfo &MCII,
 std::unique_ptr<MCObjectTargetWriter> createM68kELFObjectWriter(uint8_t OSABI);
 
 /// Construct an M68k Mach-O object writer.
-std::unique_ptr<MCObjectTargetWriter> createM68kMachObjectWriter(StringRef CPU);
+std::unique_ptr<MCObjectTargetWriter>
+createM68kMachObjectWriter(StringRef CPU, bool IsNeXTStep);
 
 } // namespace llvm
 
