@@ -7,6 +7,7 @@ require "json"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "stage_psvm_bundle"
 
 bundle_script = File.expand_path("stage_psvm_bundle.rb", __dir__)
 abort "PS.VM bundle staging helper is missing: #{bundle_script}" unless File.file?(bundle_script)
@@ -208,6 +209,23 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   abort "receipt does not record exact DEVELOP guest argv" unless
     receipt.dig("guest_recipe", "argv") == expected_argv
   abort "host staging created a PS.VM output" if File.exist?(File.join(run_root, "PS.VM.partial"))
+
+  receipt_directory = File.join(valid.fetch(:allowed_root), "receipt-collision")
+  FileUtils.mkdir_p(receipt_directory)
+  receipt_path = File.join(receipt_directory, "bundle-receipt.json")
+  legacy_temporary_path = "#{receipt_path}.tmp-#{Process.pid}"
+  outside_sentinel = File.join(temporary_root, "receipt-temp-target")
+  sentinel_bytes = "preserve this pre-existing external file\n"
+  File.binwrite(outside_sentinel, sentinel_bytes)
+  File.symlink(outside_sentinel, legacy_temporary_path)
+  NextstepWindowServerPSVMBundle.write_receipt!(receipt_directory, { "test" => "safe receipt" })
+  abort "receipt temp collision modified the external target" unless
+    File.binread(outside_sentinel) == sentinel_bytes
+  abort "receipt temp collision removed its pre-existing symlink" unless
+    File.symlink?(legacy_temporary_path) && File.readlink(legacy_temporary_path) == outside_sentinel
+  abort "receipt temp collision left the receipt as a symlink" if File.symlink?(receipt_path)
+  abort "receipt temp collision did not write the receipt" unless
+    JSON.parse(File.read(receipt_path)) == { "test" => "safe receipt" }
 
   changed_source = fixture(temporary_root, "changed-source", bundle_script)
   source_to_change = File.join(changed_source.fetch(:source_root), "product/errs.ps")

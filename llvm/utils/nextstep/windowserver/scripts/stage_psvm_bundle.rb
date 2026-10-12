@@ -7,6 +7,7 @@ require "json"
 require "optparse"
 require "pathname"
 require "shellwords"
+require "tempfile"
 
 module NextstepWindowServerPSVMBundle
   class BundleError < StandardError; end
@@ -469,35 +470,42 @@ module NextstepWindowServerPSVMBundle
   def write_receipt!(destination, receipt)
     receipt_path = checked_output_file(destination, "bundle-receipt.json")
     bytes = JSON.pretty_generate(receipt) + "\n"
-    temporary_path = "#{receipt_path}.tmp-#{Process.pid}"
-    File.binwrite(temporary_path, bytes)
-    File.rename(temporary_path, receipt_path)
-  ensure
-    File.delete(temporary_path) if temporary_path && File.exist?(temporary_path)
+    Tempfile.create([".bundle-receipt-", ".tmp"], destination) do |temporary_file|
+      temporary_file.binmode
+      temporary_file.write(bytes)
+      temporary_file.flush
+      temporary_file.fsync
+      File.chmod(0o644, temporary_file.path)
+      temporary_path = temporary_file.path
+      temporary_file.close
+      File.rename(temporary_path, receipt_path)
+    end
   end
 end
 
-options = { forbidden_roots: [] }
-OptionParser.new do |parser|
-  parser.on("--source-root PATH") { |value| options[:source_root] = value }
-  parser.on("--stage-dir PATH") { |value| options[:stage_dir] = value }
-  parser.on("--manifest PATH") { |value| options[:manifest] = value }
-  parser.on("--pinned-manifest PATH") { |value| options[:pinned_manifest] = value }
-  parser.on("--provenance PATH") { |value| options[:provenance] = value }
-  parser.on("--expected-provenance-fingerprint SHA256") { |value| options[:expected_fingerprint] = value }
-  parser.on("--ps PATH") { |value| options[:ps] = value }
-  parser.on("--link-receipt PATH") { |value| options[:link_receipt] = value }
-  parser.on("--destination PATH") { |value| options[:destination] = value }
-  parser.on("--allowed-output-root PATH") { |value| options[:allowed_output_root] = value }
-  parser.on("--forbidden-root PATH") { |value| options[:forbidden_roots] << value }
-end.parse!
+if $PROGRAM_NAME == __FILE__
+  options = { forbidden_roots: [] }
+  OptionParser.new do |parser|
+    parser.on("--source-root PATH") { |value| options[:source_root] = value }
+    parser.on("--stage-dir PATH") { |value| options[:stage_dir] = value }
+    parser.on("--manifest PATH") { |value| options[:manifest] = value }
+    parser.on("--pinned-manifest PATH") { |value| options[:pinned_manifest] = value }
+    parser.on("--provenance PATH") { |value| options[:provenance] = value }
+    parser.on("--expected-provenance-fingerprint SHA256") { |value| options[:expected_fingerprint] = value }
+    parser.on("--ps PATH") { |value| options[:ps] = value }
+    parser.on("--link-receipt PATH") { |value| options[:link_receipt] = value }
+    parser.on("--destination PATH") { |value| options[:destination] = value }
+    parser.on("--allowed-output-root PATH") { |value| options[:allowed_output_root] = value }
+    parser.on("--forbidden-root PATH") { |value| options[:forbidden_roots] << value }
+  end.parse!
 
-begin
-  validated = NextstepWindowServerPSVMBundle.validate_inputs!(options)
-  receipt = NextstepWindowServerPSVMBundle.stage!(validated)
-  NextstepWindowServerPSVMBundle.write_receipt!(validated.fetch("destination"), receipt)
-  puts "staged pinned DEVELOP PS.VM guest bundle at #{validated.fetch("destination")}; no target execution or acceptance"
-rescue NextstepWindowServerPSVMBundle::BundleError, Errno::EACCES, Errno::EISDIR => error
-  warn "stage_psvm_bundle.rb: #{error.message}"
-  exit 1
+  begin
+    validated = NextstepWindowServerPSVMBundle.validate_inputs!(options)
+    receipt = NextstepWindowServerPSVMBundle.stage!(validated)
+    NextstepWindowServerPSVMBundle.write_receipt!(validated.fetch("destination"), receipt)
+    puts "staged pinned DEVELOP PS.VM guest bundle at #{validated.fetch("destination")}; no target execution or acceptance"
+  rescue NextstepWindowServerPSVMBundle::BundleError, Errno::EACCES, Errno::EISDIR => error
+    warn "stage_psvm_bundle.rb: #{error.message}"
+    exit 1
+  end
 end
