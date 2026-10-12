@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 require "fileutils"
+require "digest"
 require "json"
 require "open3"
 require "rbconfig"
@@ -43,9 +44,22 @@ Dir.mktmpdir("nextstep-windowserver-manifest-") do |temporary_root|
     ROOT = ..
     LIBRARY = product
     SRCS =
-    INIT_FILES =
+    INIT_FILES = $(SOURCES)/declared.ps
   MAKE
-  write(File.join(source_root, "product/makevm.ps"))
+  template = <<~PS
+    (registernames.ps) run
+    (/SOURCES/alw.ps)Run
+    (/INIT/internalfont.ps) Run
+    (%font%) (/SOURCES/nextfindfont.ps)Run
+    % (/SOURCES/commented.ps) Run
+    % (/INIT/commented.ps)Run
+  PS
+  write(File.join(source_root, "product/makevm.ps"), template)
+  write(File.join(source_root, "product/declared.ps"))
+  write(File.join(source_root, "product/registernames.ps"))
+  write(File.join(source_root, "product/alw.ps"))
+  write(File.join(source_root, "product/nextfindfont.ps"))
+  write(File.join(source_root, "init/internalfont.ps"))
   write(File.join(source_root, "include/package_specs.h"))
   write(File.join(source_root, "include/copyright.h"))
   write(File.join(source_root, "sample/Makefile"), <<~MAKE)
@@ -70,9 +84,45 @@ Dir.mktmpdir("nextstep-windowserver-manifest-") do |temporary_root|
   expected_data = JSON.parse(File.read(expected))
   abort "fixture did not capture both original source units" unless
     expected_data.dig("packages", 0, "sources", "DEVELOP") == %w[main.c helper.c]
+  expected_template_inputs = %w[
+    product/registernames.ps
+    product/alw.ps
+    init/internalfont.ps
+    product/nextfindfont.ps
+  ]
+  actual_template_inputs = expected_data.dig("psvm", "template_inputs") || []
+  abort "active PostScript template references were not extracted exactly: #{actual_template_inputs.inspect}" unless
+    actual_template_inputs == expected_template_inputs
+  psvm_inputs = expected_data.dig("psvm", "inputs")
+  abort "manifest dropped declared or active PS.VM inputs" unless
+    (expected_template_inputs + %w[product/declared.ps]).all? { |path| psvm_inputs.include?(path) }
+  abort "commented PostScript references were included as PS.VM inputs" if
+    psvm_inputs.any? { |path| path.end_with?("commented.ps") }
+  expected_template_inputs.each do |relative|
+    expected_hash = Digest::SHA256.file(File.join(source_root, relative)).hexdigest
+    unless expected_data.dig("tracked_inputs", relative) == expected_hash
+      abort "active template input hash was omitted or incorrect: #{relative}"
+    end
+  end
 
   stdout, stderr, status = invoke(manifest_script, source_root, startup_root, "--verify", expected)
   abort "unchanged fixture did not verify: #{stdout}#{stderr}" unless status.success?
+
+  active_alw = File.join(source_root, "product/alw.ps")
+  active_alw_bytes = File.binread(active_alw)
+  FileUtils.rm(active_alw)
+  stdout, stderr, status = invoke(manifest_script, source_root, startup_root, "--verify", expected)
+  abort "missing active template input was accepted" if status.success?
+  abort "missing template input failed for the wrong reason: #{stdout}#{stderr}" unless
+    "#{stdout}#{stderr}".include?("missing package manifest input(s): product/alw.ps")
+  File.binwrite(active_alw, active_alw_bytes)
+
+  File.binwrite(active_alw, active_alw_bytes + "changed\n")
+  stdout, stderr, status = invoke(manifest_script, source_root, startup_root, "--verify", expected)
+  abort "changed active template input hash was accepted" if status.success?
+  abort "template hash mismatch failed for the wrong reason: #{stdout}#{stderr}" unless
+    "#{stdout}#{stderr}".include?("source manifest mismatch: product/alw.ps")
+  File.binwrite(active_alw, active_alw_bytes)
 
   makefile = File.join(source_root, "sample/Makefile")
   File.write(makefile, File.read(makefile).sub("main.c helper.c", "main.c"))
@@ -94,6 +144,34 @@ Dir.mktmpdir("nextstep-windowserver-manifest-") do |temporary_root|
   abort "manifest path escape was accepted" if status.success?
   abort "path escape failed for the wrong reason: #{stdout}#{stderr}" unless
     "#{stdout}#{stderr}".include?("escapes NEXT_SOURCE_ROOT")
+
+  # Restore the package fixture so the following checks isolate template
+  # reference validation rather than the earlier Makefile path failure.
+  File.write(makefile, <<~MAKE)
+    ROOT = ..
+    LIBRARY = sample
+    SRCS = main.c helper.c
+    ASRCS =
+    HDRS =
+    MISC = Makefile
+  MAKE
+  write(File.join(source_root, "sample/helper.c"), "int helper(void) { return 1; }\n")
+
+  template_path = File.join(source_root, "product/makevm.ps")
+  invalid_template_refs = {
+    "unresolved" => "(/SOURCES/$(MISSING).ps) run\n",
+    "escaping" => "(/SOURCES/../outside.ps) Run\n",
+    "unsupported prefix" => "(/OTHER/file.ps) run\n",
+    "computed operand" => "current-input run\n"
+  }
+  invalid_template_refs.each do |kind, reference|
+    File.write(template_path, template + reference)
+    stdout, stderr, status = invoke(manifest_script, source_root, startup_root, "--print")
+    abort "#{kind} template reference was accepted" if status.success?
+    unless "#{stdout}#{stderr}".match?(/unsupported, unresolved, or escaping PS\.VM template run input|unsupported or unresolved PS\.VM template run operand/)
+      abort "#{kind} template reference failed for the wrong reason: #{stdout}#{stderr}"
+    end
+  end
 end
 
-puts "manifest negative tests pass: omission, missing unit, and source-root escape rejected"
+puts "manifest tests pass: active/commented template inputs, hashes, omissions, missing units, and escapes"

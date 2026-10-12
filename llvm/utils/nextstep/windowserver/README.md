@@ -298,5 +298,11 @@ ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
 The fixtures verify that an omitted declared source, a missing source file,
 an input path escaping the source root, source-overlapping and symlinked output
 paths, and a changed source hash are all rejected before staging.
+PS.VM inputs preserve every `INIT_FILES` entry and also record active literal
+`run`/`Run` references from `product/makevm.ps`. The scanner understands
+PostScript comments and parenthesized strings so percent signs inside strings
+remain data; it is intentionally not a PostScript interpreter. Only simple
+`/INIT/<file>`, `/SOURCES/<file>`, and local `registernames.ps` references are
+accepted, and each resolved input is hash-pinned in the manifest.
 `EXPORT`/`-O1` is an independent later validation profile, not a result of
 this initial `-O0` checkpoint. No GNUstep substitute is used.

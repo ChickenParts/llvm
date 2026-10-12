@@ -48,6 +48,104 @@ def checked_source_path(root, relative)
   path
 end
 
+# Tokenize only enough PostScript to distinguish comments from literal strings
+# and find run/Run operands in the pinned makevm.ps template. This is not a
+# PostScript interpreter: active inputs must be simple /INIT or /SOURCES file
+# literals, or the local registernames.ps file.
+def postscript_tokens(source)
+  tokens = []
+  index = 0
+  whitespace = /[ \t\r\n\f\x00]/
+
+  while index < source.length
+    character = source[index]
+    if character.match?(whitespace)
+      index += 1
+    elsif character == "%"
+      newline = source.index("\n", index)
+      index = newline ? newline + 1 : source.length
+    elsif character == "("
+      start = index
+      index += 1
+      depth = 1
+      value = +""
+      while index < source.length && depth.positive?
+        character = source[index]
+        if character == "\\"
+          value << character
+          if index + 1 < source.length
+            value << source[index + 1]
+            index += 2
+          else
+            index += 1
+          end
+        elsif character == "("
+          depth += 1
+          value << character
+          index += 1
+        elsif character == ")"
+          depth -= 1
+          value << character if depth.positive?
+          index += 1
+        else
+          value << character
+          index += 1
+        end
+      end
+      raise "unterminated PostScript string in PS.VM template at byte #{start}" unless depth.zero?
+
+      tokens << [:string, value]
+    else
+      start = index
+      while index < source.length &&
+            !source[index].match?(whitespace) && !["%", "(", ")"].include?(source[index])
+        index += 1
+      end
+      if index == start
+        index += 1
+      else
+        tokens << [:word, source[start...index]]
+      end
+    end
+  end
+
+  tokens
+end
+
+def extract_psvm_template_inputs(template_path)
+  tokens = postscript_tokens(File.read(template_path))
+  inputs = []
+  tokens.each_index do |index|
+    command = tokens[index]
+    next unless command[0] == :word && %w[run Run].include?(command[1])
+
+    token = tokens[index - 1]
+    unless token && token[0] == :string
+      raise "unsupported or unresolved PS.VM template run operand before #{command[1]}"
+    end
+
+    reference = token[1]
+    if reference == "registernames.ps"
+      inputs << "product/registernames.ps"
+      next
+    end
+
+    prefix, directory = if reference.start_with?("/SOURCES/")
+                          ["/SOURCES/", "product"]
+                        elsif reference.start_with?("/INIT/")
+                          ["/INIT/", "init"]
+                        end
+    filename = reference.delete_prefix(prefix) if prefix
+    unless prefix && filename.match?(/\A[A-Za-z0-9][A-Za-z0-9._+-]*\z/) &&
+           filename != "." && filename != ".." && !filename.include?("..")
+      raise "unsupported, unresolved, or escaping PS.VM template run input: #{reference.inspect}"
+    end
+
+    inputs << "#{directory}/#{filename}"
+  end
+  inputs.uniq
+end
+
 def build_manifest(source_root, startup_root)
   root = File.realpath(source_root)
   startup = File.realpath(startup_root)
@@ -133,6 +231,8 @@ def build_manifest(source_root, startup_root)
     path = path.gsub("$(SOURCES)", "product").gsub("$(INIT)", "init")
     path.include?("/") ? path : "product/#{path}"
   end
+  psvm_template_inputs = extract_psvm_template_inputs(File.join(root, "product/makevm.ps"))
+  psvm_inputs.concat(psvm_template_inputs)
   psvm_inputs.concat(packages.filter_map do |package|
     path = "#{package}/#{package}names.ps"
     path if File.file?(File.join(root, path))
@@ -196,6 +296,7 @@ def build_manifest(source_root, startup_root)
       "runs_target_postscript" => true,
       "runtime_source_root" => startup,
       "runtime_startup_object" => "pscrt0.o",
+      "template_inputs" => psvm_template_inputs,
       "inputs" => psvm_inputs
     },
     "startup_source_manifest" => {
