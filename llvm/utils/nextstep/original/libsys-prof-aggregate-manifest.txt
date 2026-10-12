@@ -1,0 +1,16 @@
+# Exact original libsys-44.5 ordered PROF archive recipe and component inputs.
+format|NeXT original libsys PROF aggregate manifest v1
+recipe|NeXTSrc/libsys-44.5/Makefile|2ebff26c4f6deab7bee9aaef9886b9332b0f3275a2a3467e397b2002f9e40e1e
+ind-list|NeXTSrc/libc-34.1/libc/IND_LIST|124652043bad1f371728f66a7b235140bb717e0f6d273c7faeb24b3f1d516791|219
+indr-source|NeXTSrc/cc-31.1/misc/indr.c|949f2dbab16eb0fa570b57eee63b682962752546543097dd47d99fb1e27bae16
+component-manifest|libc|libc-static-archive-manifest.txt|04e09fe56d4efa83cad25d31755073221027f54c69e3fcd796a7b85e31f8fcc4
+component-manifest|existing|libsys-existing-prof-manifest.txt|f1464f9237c700f5d66f3e1581a431d15f227ffeaf0e41e4dcbb55fb3eb0878e
+component-manifest|sound-streams|libsys-sound-streams-prof-manifest.json|7c135864df5cd0b44523a138b32e9c49dc9ec37ca1e7b855af02b9a977c76f2c
+component-manifest|rld|libsys-rld-prof-manifest.txt|f744357a34c44cd23ff47f739e6b846193327a78dc3e561a111bb555ffc8c748
+project|libc|546|pool|libc
+project|libm|31|archive|libm
+project|libsound|9|pool|sound
+project|libobjc|18|archive|objc
+project|libstreams|10|pool|streams
+project|libdb|12|archive|db
+project|librld|17|pool|rld
