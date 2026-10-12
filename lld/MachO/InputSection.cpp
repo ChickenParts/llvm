@@ -63,10 +63,18 @@ void lld::macho::addInputSection(InputSection *inputSection) {
     isec->parent = osec;
     inputSections.push_back(isec);
   } else if (auto *isec = dyn_cast<CStringInputSection>(inputSection)) {
-    bool useSectionName = config->separateCstringLiteralSections ||
+    bool isNeXTSelectorStrs =
+        isec->getSegName() == segment_names::objc &&
+        isec->getName() == section_names::objcSelectorStrs;
+    bool useSectionName = isNeXTSelectorStrs ||
+                          config->separateCstringLiteralSections ||
                           isec->getName() == section_names::objcMethname;
-    auto *osec = in.getOrCreateCStringSection(
-        useSectionName ? isec->getName() : section_names::cString);
+    auto *osec =
+        isNeXTSelectorStrs
+            ? in.getOrCreateCStringSection(segment_names::objc,
+                                           section_names::objcSelectorStrs)
+            : in.getOrCreateCStringSection(
+                  useSectionName ? isec->getName() : section_names::cString);
     if (osec->inputOrder == UnspecifiedInputOrder)
       osec->inputOrder = inputSectionsOrder++;
     osec->addInput(isec);

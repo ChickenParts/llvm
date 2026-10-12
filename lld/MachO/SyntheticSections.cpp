@@ -1713,8 +1713,8 @@ void CodeSignatureSection::writeTo(uint8_t *buf) const {
   memset(id + fileName.size(), 0, fileNamePad);
 }
 
-CStringSection::CStringSection(const char *name)
-    : SyntheticSection(segment_names::text, name) {
+CStringSection::CStringSection(const char *segname, const char *name)
+    : SyntheticSection(segname, name) {
   flags = S_CSTRING_LITERALS;
 }
 

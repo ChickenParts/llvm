@@ -555,7 +555,7 @@ public:
 
 class CStringSection : public SyntheticSection {
 public:
-  CStringSection(const char *name);
+  CStringSection(const char *segname, const char *name);
   void addInput(CStringInputSection *);
   uint64_t getSize() const override { return size; }
   virtual void finalizeContents();
@@ -570,7 +570,8 @@ private:
 
 class DeduplicatedCStringSection final : public CStringSection {
 public:
-  DeduplicatedCStringSection(const char *name) : CStringSection(name){};
+  DeduplicatedCStringSection(const char *segname, const char *name)
+      : CStringSection(segname, name) {};
   uint64_t getSize() const override { return size; }
   void finalizeContents() override;
   void writeTo(uint8_t *buf) const override;
@@ -859,30 +860,38 @@ struct InStruct {
 
   CStringSection *getOrCreateCStringSection(StringRef name,
                                             bool forceDedupStrings = false) {
+    return getOrCreateCStringSection(segment_names::text, name,
+                                     forceDedupStrings);
+  }
+
+  CStringSection *getOrCreateCStringSection(StringRef segname, StringRef name,
+                                            bool forceDedupStrings = false) {
+    auto &sectionsForSegment = cStringSectionMap[segname];
     auto [it, didEmplace] =
-        cStringSectionMap.try_emplace(name, cStringSections.size());
+        sectionsForSegment.try_emplace(name, cStringSections.size());
     if (!didEmplace)
       return cStringSections[it->getValue()];
 
+    std::string &segNameData = *make<std::string>(segname);
     std::string &nameData = *make<std::string>(name);
     CStringSection *sec;
     if (config->dedupStrings || forceDedupStrings)
-      sec = make<DeduplicatedCStringSection>(nameData.c_str());
+      sec = make<DeduplicatedCStringSection>(segNameData.c_str(),
+                                             nameData.c_str());
     else
-      sec = make<CStringSection>(nameData.c_str());
+      sec = make<CStringSection>(segNameData.c_str(), nameData.c_str());
     cStringSections.push_back(sec);
     return sec;
   }
 
 private:
-  llvm::StringMap<unsigned> cStringSectionMap;
+  llvm::StringMap<llvm::StringMap<unsigned>> cStringSectionMap;
 };
 
 extern InStruct in;
 extern std::vector<SyntheticSection *> syntheticSections;
 
 void createSyntheticSymbols();
-
 } // namespace lld::macho
 
 #endif

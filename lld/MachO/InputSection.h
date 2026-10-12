@@ -360,6 +360,7 @@ constexpr const char objCImageInfo[] = "__objc_imageinfo";
 constexpr const char objcStubs[] = "__objc_stubs";
 constexpr const char objcSelrefs[] = "__objc_selrefs";
 constexpr const char objcMethname[] = "__objc_methname";
+constexpr const char objcSelectorStrs[] = "__selector_strs";
 constexpr const char objcNonLazyCatList[] = "__objc_nlcatlist";
 constexpr const char objcNonLazyClassList[] = "__objc_nlclslist";
 constexpr const char objcProtoList[] = "__objc_protolist";

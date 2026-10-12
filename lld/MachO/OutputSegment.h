@@ -29,6 +29,7 @@ constexpr const char import[] = "__IMPORT";
 constexpr const char ld[] = "__LD"; // output only with -r
 constexpr const char linkEdit[] = "__LINKEDIT";
 constexpr const char llvm[] = "__LLVM";
+constexpr const char objc[] = "__OBJC";
 constexpr const char pageZero[] = "__PAGEZERO";
 constexpr const char textExec[] = "__TEXT_EXEC";
 constexpr const char text[] = "__TEXT";
