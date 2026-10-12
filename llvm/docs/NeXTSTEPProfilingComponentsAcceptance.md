@@ -130,7 +130,7 @@ were independently checked against their receipts. Evidence is
 `libc-prof-o1.log`. No combined `libsys_p`, installation or new guest profiling
 acceptance is claimed at this component checkpoint.
 
-## Remaining #82 work
+## Ordered libsys PROF package and remaining #82 work
 
 A direct aggregate feature trial now builds all seven projects in the original
 `libsys-44.5/Makefile` order: 643 original objects and 219 indirection objects,
@@ -140,12 +140,24 @@ startup's 204-name derived list. Root independently verified the trial archive
 hash and its complete member order against its receipt. Its SHA-256 is
 `9a9c74e472ab30951e75d3b9b93f3dff20dcc0813bd10c6a36d89255dd286e3c`.
 Evidence is `/mnt/build/llvm/next82-prof-aggregate-20261012/trial/libsys-prof-aggregate/`.
-The maintained aggregate target, staged normal-driver link and guest profiling
-still require final integration acceptance; this trial alone does not accept
-them.
+The integrated maintained Ninja targets subsequently pass the aggregate,
+private installation and normal `clang -pg` driver-link gates in the independent
+O1 build. Its private sysroot contains copied original SDK headers, validated
+translated GCRT0 and rebuilt `libsys_p.a`. Driver trace/map checks select those
+runtime files and toolchain-built compiler-rt, with no SDK `libsys_s.a` or STD
+libc substitution. The executable has no undefined symbols or dynamic-library
+load commands; original `__fvmlib_init*` boundary sections remain intact.
+Installer tests pass 12 tests/31 assertions; aggregate tests pass ten tests/25
+assertions. CLI dispatch, installed executable symlinks and output retries
+have regression coverage.
+
+Reproduce with `nextstep-original-libsys-prof-driver-acceptance`,
+`nextstep-test-original-libsys-prof-install` and
+`nextstep-test-original-libsys-prof-aggregate`. Evidence is
+`aggregate-driver-fixed-o1.log` and
+`o1/libsys-prof-install/driver/libsys-prof-driver-validated.json` under the
+independent build above. Complete PROF archive execution remains a guest gate.
 
 All seven original project pools now have component O1 build evidence.
-The original aggregate order, `IND_LIST` indirection,
-indexing, driver linking, staged installation and guest profiling behavior
-remain separate acceptance gates. No SDK archive substitution is accepted
-as a source-built `libsys_p`.
+Guest profiling against the complete archive and broader library behavior
+remain open. No SDK archive substitution is accepted as source-built `libsys_p`.
