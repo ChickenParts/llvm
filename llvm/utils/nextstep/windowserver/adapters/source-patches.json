@@ -90,5 +90,273 @@
         "after": "private procedure TermNRects();\n"
       }
     ]
+  },
+  "bintree/causeset.c": {
+    "id": "bintree-causeset-private-forward-declaration",
+    "input_sha256": "307ed2e29c322e9bd18e85cd31b970fbc80d7f905712205f74774a82d2e0fb5a",
+    "replacements": [
+      {
+        "before": "CauseSet *CSExpand(CauseSet *);\n",
+        "after": "static CauseSet *CSExpand(CauseSet *);\n"
+      }
+    ]
+  },
+  "bintree/extent.c": {
+    "id": "bintree-extent-private-forward-declarations",
+    "input_sha256": "b64f07d5bed2f70e13b427730de1165c9098f1a1c37b8dd367ccbd7567fb1340",
+    "replacements": [
+      {
+        "before": "void EXAddToSubList(Layer *, SubList *);\n",
+        "after": "static void EXAddToSubList(Layer *, SubList *);\n"
+      },
+      {
+        "before": "void EXAllocDummies(BitPiece *);\n",
+        "after": "static void EXAllocDummies(BitPiece *);\n"
+      },
+      {
+        "before": "void EXDummyScreens();\n",
+        "after": "static void EXDummyScreens();\n"
+      },
+      {
+        "before": "void EXBuildExtents();\n",
+        "after": "static void EXBuildExtents();\n"
+      },
+      {
+        "before": "void EXFindHoles(BitPiece *);\n",
+        "after": "static void EXFindHoles(BitPiece *);\n"
+      }
+    ]
+  },
+  "bintree/drivers.c": {
+    "id": "bintree-drivers-readonly-operator-vector",
+    "input_sha256": "b2eb788ac09bf95e1f6e9d858c5474ac37d5de770669852e63cfdd0c2f848eff",
+    "replacements": [
+      {
+        "before": "void NXRegisterOps(NXRegOpsVector r)\n",
+        "after": "void NXRegisterOps(const NXRegOpsVector r)\n"
+      }
+    ]
+  },
+  "bintree/windowlist.c": {
+    "id": "bintree-windowlist-public-procedure-definitions",
+    "input_sha256": "7afea04b8db53db5f2bfdb9c2f06168197df05c0e97d34478662c84135731f66",
+    "replacements": [
+      {
+        "before": "static Layer *WLAt(int offset)\n",
+        "after": "Layer *WLAt(int offset)\n"
+      },
+      {
+        "before": "static int WLOffsetOf(register Layer *window)\n",
+        "after": "int WLOffsetOf(register Layer *window)\n"
+      }
+    ]
+  },
+  "bintree/layer.c": {
+    "id": "bintree-layer-static-prototypes",
+    "input_sha256": "8f4041f42c1b7f0fa9624b870d848fc6c3cf6c26d995e8c646c6f603b7bbcc3b",
+    "replacements": [
+      {
+        "before": "void CopyOffscreen(Bounds *, Piece);\n",
+        "after": "static void CopyOffscreen(Bounds *, Piece);\n"
+      },
+      {
+        "before": "void CopyOnscreen(Bounds *, Piece);\n",
+        "after": "static void CopyOnscreen(Bounds *, Piece);\n"
+      },
+      {
+        "before": "void ExpandTempCauses();\n",
+        "after": "static void ExpandTempCauses();\n"
+      },
+      {
+        "before": "void LAddToInstance(Layer *, Bounds *);\n",
+        "after": "static void LAddToInstance(Layer *, Bounds *);\n"
+      },
+      {
+        "before": "void LHideInstanceIn(Layer *, Bounds);\n",
+        "after": "static void LHideInstanceIn(Layer *, Bounds);\n"
+      },
+      {
+        "before": "void LInitialize();\n",
+        "after": "static void LInitialize();\n"
+      },
+      {
+        "before": "Layer *LNew();\n",
+        "after": "static Layer *LNew();\n"
+      },
+      {
+        "before": "void LObscureInside(Layer *, Bounds *, int);\n",
+        "after": "static void LObscureInside(Layer *, Bounds *, int);\n"
+      },
+      {
+        "before": "void LObscureSubList(Layer *, SubList);\n",
+        "after": "static void LObscureSubList(Layer *, SubList);\n"
+      },
+      {
+        "before": "void LPromoteLayer(Layer *, int);\n",
+        "after": "static void LPromoteLayer(Layer *, int);\n"
+      },
+      {
+        "before": "void LRemoveFromInstance(Layer *, Bounds *);\n",
+        "after": "static void LRemoveFromInstance(Layer *, Bounds *);\n"
+      },
+      {
+        "before": "void LRevealInside(Layer *, Bounds *, int);\n",
+        "after": "static void LRevealInside(Layer *, Bounds *, int);\n"
+      },
+      {
+        "before": "void LRevealSubList(Layer *, SubList);\n",
+        "after": "static void LRevealSubList(Layer *, SubList);\n"
+      },
+      {
+        "before": "void LSetAlphaBits(Layer *);\n",
+        "after": "static void LSetAlphaBits(Layer *);\n"
+      },
+      {
+        "before": "void LSetAlphaOpaque(Layer *layer);\n",
+        "after": "static void LSetAlphaOpaque(Layer *layer);\n"
+      },
+      {
+        "before": "void LSubListObscure(Layer *, SubList);\n",
+        "after": "static void LSubListObscure(Layer *, SubList);\n"
+      },
+      {
+        "before": "void LSubListReveal(Layer *, SubList);\n",
+        "after": "static void LSubListReveal(Layer *, SubList);\n"
+      },
+      {
+        "before": "int UniqueCause();\n",
+        "after": "static int UniqueCause();\n"
+      }
+    ]
+  },
+  "fonts/fontbuild.c": {
+    "id": "fonts-fontbuild-explicit-pointer-storage",
+    "input_sha256": "fd9ed758e5fe93ee96343e9eaec56fba313ebd4f74e0708a3fff4d705fe9b3ea",
+    "replacements": [
+      {
+        "before": "private PGlbClr NewGlbClr() {\n",
+        "after": "private PGlbClr NewGlbClr() {\n  PGlbClr result;\n"
+      },
+      {
+        "before": "freeGlbClr = newLst + (freeGlbClr - oldLst);\n",
+        "after": "fontCtx->fontBuild._freeGlbClr = (string)(newLst + (freeGlbClr - oldLst));\n"
+      },
+      {
+        "before": "g = glbClrLst = newLst + (glbClrLst - oldLst);\n",
+        "after": "g = newLst + (glbClrLst - oldLst);\n        fontCtx->fontBuild._glbClrLst = (string)g;\n"
+      },
+      {
+        "before": "endGlbClrLst = newLst + b->len/sizeof(GlbClr);\n",
+        "after": "fontCtx->fontBuild._endGlbClrLst = (string)(newLst + b->len/sizeof(GlbClr));\n"
+      },
+      {
+        "before": "  return freeGlbClr++;\n",
+        "after": "  result = freeGlbClr;\n  fontCtx->fontBuild._freeGlbClr = (string)(result + 1);\n  return result;\n"
+      },
+      {
+        "before": "  if (!prv) { g->next = glbClrLst; glbClrLst = g; }\n",
+        "after": "  if (!prv) {\n    g->next = glbClrLst;\n    fontCtx->fontBuild._glbClrLst = (string)g;\n  }\n"
+      },
+      {
+        "before": "private PGlbCntr NewGlbCntr() {\n",
+        "after": "private PGlbCntr NewGlbCntr() {\n  PGlbCntr result;\n"
+      },
+      {
+        "before": "freeGlbCntr = newLst + (freeGlbCntr - oldLst);\n",
+        "after": "fontCtx->fontBuild._freeGlbCntr = (string)(newLst + (freeGlbCntr - oldLst));\n"
+      },
+      {
+        "before": "g = glbCntrLst = newLst + (glbCntrLst - oldLst);\n",
+        "after": "g = newLst + (glbCntrLst - oldLst);\n        fontCtx->fontBuild._glbCntrLst = (string)g;\n"
+      },
+      {
+        "before": "endGlbCntrLst = newLst + b->len/sizeof(GlbCntr);\n",
+        "after": "fontCtx->fontBuild._endGlbCntrLst = (string)(newLst + b->len/sizeof(GlbCntr));\n"
+      },
+      {
+        "before": "  return freeGlbCntr++;\n",
+        "after": "  result = freeGlbCntr;\n  fontCtx->fontBuild._freeGlbCntr = (string)(result + 1);\n  return result;\n"
+      },
+      {
+        "before": "  g->next = glbCntrLst; glbCntrLst = g;\n",
+        "after": "  g->next = glbCntrLst;\n  fontCtx->fontBuild._glbCntrLst = (string)g;\n"
+      },
+      {
+        "before": "  pGblCntrBuf = &gblClrBuf1;\n",
+        "after": "  fontCtx->fontBuild._pGblCntrBuf = (string)&gblClrBuf1;\n"
+      },
+      {
+        "before": "  pGblClrBuf = &gblClrBuf2;\n",
+        "after": "  fontCtx->fontBuild._pGblClrBuf = (string)&gblClrBuf2;\n"
+      },
+      {
+        "before": "  pGblClrBuf = b2; pGblCntrBuf = b1;\n",
+        "after": "  fontCtx->fontBuild._pGblClrBuf = (string)b2;\n  fontCtx->fontBuild._pGblCntrBuf = (string)b1;\n"
+      },
+      {
+        "before": "  freeGlbClr = (PGlbClr)(pGblClrBuf->ptr);\n",
+        "after": "  fontCtx->fontBuild._freeGlbClr = pGblClrBuf->ptr;\n"
+      },
+      {
+        "before": "  endGlbClrLst = freeGlbClr + pGblClrBuf->len/sizeof(GlbClr);\n",
+        "after": "  fontCtx->fontBuild._endGlbClrLst = (string)(freeGlbClr + pGblClrBuf->len/sizeof(GlbClr));\n"
+      },
+      {
+        "before": "  glbClrLst = NULL;\n",
+        "after": "  fontCtx->fontBuild._glbClrLst = NULL;\n"
+      },
+      {
+        "before": "  freeGlbCntr = (PGlbCntr)(pGblCntrBuf->ptr);\n",
+        "after": "  fontCtx->fontBuild._freeGlbCntr = pGblCntrBuf->ptr;\n"
+      },
+      {
+        "before": "  endGlbCntrLst = freeGlbCntr + pGblCntrBuf->len/sizeof(GlbCntr);\n",
+        "after": "  fontCtx->fontBuild._endGlbCntrLst = (string)(freeGlbCntr + pGblCntrBuf->len/sizeof(GlbCntr));\n"
+      },
+      {
+        "before": "  glbCntrLst = NULL;\n",
+        "after": "  fontCtx->fontBuild._glbCntrLst = NULL;\n"
+      }
+    ]
+  },
+  "graphics/gstates.c": {
+    "id": "graphics-gstates-explicit-extension-store",
+    "input_sha256": "18f11888d3c789e92608532b4e475a31b60cfa80f35d1e4d202cdfd206161dea",
+    "replacements": [
+      {
+        "before": "\t(PNextGSExt)g->extension = ep = (PNextGSExt)os_newelement(neStorage);\n",
+        "after": "\tep = (PNextGSExt)os_newelement(neStorage);\n\tg->extension = (char *)ep;\n"
+      }
+    ]
+  },
+  "graphics/pathpriv.c": {
+    "id": "graphics-pathpriv-fixed-coordinate-debug-trace",
+    "input_sha256": "912bdd6494cd9f55765b95f8438ecd77ccf6964a77b8f80e93e257807a07c0e6",
+    "replacements": [
+      {
+        "before": "private procedure Trace_OFNP(cd) Cd cd; {\n  PushPCd(&cd);\n",
+        "after": "private procedure Trace_OFNP(fixed) FCd fixed; {\n  Cd cd;\n  fixtopflt(fixed.x, &cd.x);\n  fixtopflt(fixed.y, &cd.y);\n  PushPCd(&cd);\n"
+      }
+    ]
+  },
+  "graphics/pathreduce.c": {
+    "id": "graphics-pathreduce-export-ordered-trapezoid-helper",
+    "input_sha256": "695386be6031b79de7a7ecff340cc5afb5cae8919a2910f74d452595b79d8c3d",
+    "replacements": [
+      {
+        "before": "private procedure AddTrapezoidToPath(",
+        "after": "public procedure AddTrapezoidToPath("
+      }
+    ]
+  },
+  "graphics/stroke.c": {
+    "id": "graphics-stroke-remove-redundant-block-prototype",
+    "input_sha256": "0044262fe8ff456cf0056a422a6f8b08b2d739015618ab2ac793dfb15f3eaf84",
+    "replacements": [
+      {
+        "before": "      private procedure FillCurveJoin();\n",
+        "after": ""
+      }
+    ]
   }
 }

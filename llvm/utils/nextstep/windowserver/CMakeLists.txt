@@ -428,6 +428,7 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
+    --source-root "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
     --provenance-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
     --manifest "${NEXT_BUILD_MANIFEST}"
