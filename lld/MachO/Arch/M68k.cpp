@@ -30,6 +30,8 @@ struct M68k : TargetInfo {
                             const relocation_info) const override;
   uint64_t getPCRelocationBaseOffset(uint8_t) const override { return 0; }
   relocation_info readRelocationInfo(const uint8_t *buf) const override;
+  std::optional<ScatteredRelocationInfo>
+  readScatteredRelocationInfo(const uint8_t *buf) const override;
   void writeRelocationInfo(uint8_t *buf,
                            const relocation_info &rel) const override;
   void relocateOne(uint8_t *loc, const Relocation &, uint64_t value,
@@ -84,6 +86,18 @@ relocation_info M68k::readRelocationInfo(const uint8_t *buf) const {
   rel.r_extern = (word >> 4) & 1;
   rel.r_type = word & 0xf;
   return rel;
+}
+
+std::optional<ScatteredRelocationInfo>
+M68k::readScatteredRelocationInfo(const uint8_t *buf) const {
+  uint32_t word = read32be(buf);
+  if (!(word & R_SCATTERED))
+    return std::nullopt;
+  return ScatteredRelocationInfo{word & 0x00ffffff,
+                                 static_cast<bool>((word >> 30) & 1),
+                                 static_cast<uint8_t>((word >> 28) & 3),
+                                 static_cast<uint8_t>((word >> 24) & 0xf),
+                                 read32be(buf + sizeof(uint32_t))};
 }
 
 void M68k::writeRelocationInfo(uint8_t *buf, const relocation_info &rel) const {

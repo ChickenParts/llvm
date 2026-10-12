@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 
 #include "mach-o/compact_unwind_encoding.h"
 
@@ -31,6 +32,14 @@ class Defined;
 class DylibSymbol;
 class InputSection;
 class ObjFile;
+
+struct ScatteredRelocationInfo {
+  uint32_t address;
+  bool pcrel;
+  uint8_t length;
+  uint8_t type;
+  uint32_t value;
+};
 
 static_assert(static_cast<uint32_t>(UNWIND_X86_64_MODE_MASK) ==
                   static_cast<uint32_t>(UNWIND_X86_MODE_MASK) &&
@@ -73,6 +82,13 @@ public:
     llvm::MachO::relocation_info rel;
     std::memcpy(&rel, buf, sizeof(rel));
     return rel;
+  }
+  // Decode the legacy scattered-relocation layout when the target supports
+  // it. The default keeps architectures without a scattered representation
+  // on the existing fail-closed path.
+  virtual std::optional<ScatteredRelocationInfo>
+  readScatteredRelocationInfo(const uint8_t *) const {
+    return std::nullopt;
   }
   virtual void
   writeRelocationInfo(uint8_t *buf,
@@ -264,7 +280,6 @@ struct BEILP32 {
 };
 
 extern TargetInfo *target;
-
 } // namespace lld::macho
 
 #endif

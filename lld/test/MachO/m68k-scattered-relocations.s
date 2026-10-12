@@ -1,0 +1,23 @@
+# REQUIRES: m68k
+# RUN: yaml2obj %S/Inputs/m68k-scattered-relocations.yaml -o %t.o
+# RUN: ld64.lld -arch m68k -static -e _main -o %t %t.o
+# RUN: llvm-nm -n %t > %t.nm
+# RUN: llvm-objdump --macho --section=__text --full-contents %t > %t.dump
+# RUN: cat %t.nm %t.dump | FileCheck %s
+# RUN: sed 's/value: 0x1008/value: 0x9999/g' %S/Inputs/m68k-scattered-relocations.yaml > %t.bad.yaml
+# RUN: yaml2obj %t.bad.yaml -o %t.bad.o
+# RUN: not ld64.lld -arch m68k -static -e _main -o %t.bad %t.bad.o 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: sed 's/address: 4/address: 6/' %S/Inputs/m68k-scattered-relocations.yaml > %t.bad-field.yaml
+# RUN: yaml2obj %t.bad-field.yaml -o %t.bad-field.o
+# RUN: not ld64.lld -arch m68k -static -e _main -o %t.bad-field %t.bad-field.o 2>&1 | FileCheck %s --check-prefix=FIELD
+
+# The long PC-relative field contains (r_value + 3) - input P; the absolute
+# field contains r_value + 3. Both scattered records name the __const address
+# directly, and the linker must preserve the trailing addend after moving it.
+# CHECK-DAG: [[#%x, MAIN:]] T _main
+# CHECK-DAG: [[#%x, TARGET:]] R _target
+# CHECK: Contents of section __TEXT,__text:
+# CHECK-NEXT: {{ *}}{{[0-9a-f]+}} [[#%x, TARGET + 3 - MAIN]] [[#%x, TARGET + 3]]
+
+# RANGE: error: {{.*}}M68k scattered relocation r_value 0x9999 is outside every input section
+# FIELD: error: {{.*}}M68k scattered relocation address 0x6 is outside __TEXT,__text
