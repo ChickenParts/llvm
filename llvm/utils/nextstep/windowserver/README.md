@@ -264,10 +264,26 @@ and returned shell status 0. This accepts the #140 legacy port closure and
 #143 startup selection, not the full WindowServer process. The original
 PS.VM recipe has since generated its 154061-byte candidate, and normal startup
 reload printed `PSVM_RELOAD_OK` with status 0 in a separately cloned guest.
-Reload also emitted `rld(): PS Unknown flags (type) of section 0
-(__TEXT,__text) in load command 1`; this diagnostic and full server startup
-remain under investigation in #98. The reload probe uses an explicit `-e`
-marker and `quit`, so it does not accept the default WindowServer program.
+The initial reload emitted `rld(): PS Unknown flags (type) of section 0
+(__TEXT,__text) in load command 1`. Issues #145/#146 fixed original-RLD
+section attributes and load commands; raw module loading and external
+callback execution passed in the original guest. See `rld-runtime/README.md`.
+The reload probe uses an explicit `-e` marker and `quit`, so it does not
+accept the default WindowServer program.
+
+The shared compiler at `metachicken` revision `6de6e5a4410d` rebuilt the full
+DEVELOP PS and its staged bundle. The PS SHA-256 is
+`fedbc34b6ff847984a087cf4a7145776b0cd00d0169b24f631496578f5dd39f0`.
+A fresh isolated NeXTSTEP 3.1 guest generated the 154061-byte VM candidate
+and reloaded it with `PSVM_RELOAD_OK`; both commands returned status 0.
+The old section-attribute diagnostic disappeared. Runtime package loading
+reported undefined symbols, but the reload marker followed those diagnostics.
+Default server startup then reported the same imports and remained running
+without an observed desktop or process status. This is inconclusive server
+acceptance, not a successful desktop or a proven compiler defect. Evidence is
+in `/mnt/build/llvm/nextstep-bringup/guest-runs/next98-rld-fixed-server-20261012/`,
+including `canonical-ps-trial-receipt.json`. Installed module compatibility
+and the later event/desktop startup sequence remain under investigation in #98.
 
 The host-only `nextstep-windowserver-psvm-bundle` Ninja target stages the
 linked PS image, the current manifest's PS.VM inputs in their original relative
