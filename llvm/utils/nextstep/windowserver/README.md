@@ -114,18 +114,19 @@ kernel sources, original compatibility-header trees, SDK, canonical toolchain,
 shared LLVM source, or this project.
 
 At `ccc9f1931b3c`, the `DEVELOP` attempt with output-only adapters tried all
-215 C and 9 assembly units with shared Clang 24.0.0. It compiled 198 C units
-and failed 17 C units and all 9 assembly units. Seven complete package
-archives were produced as compile checkpoints: `language` (16 objects),
-`mousekeyboard` (3), `postscript` (7), `stodev` (4), `stream` (15, including
-two pinned Adobe objects), `unix_product` (1), and `vm` (18). These archives
-are not a linked WindowServer and are not runtime acceptance.
+215 C and 9 assembly units with shared Clang 24.0.0. It compiled 199 C units
+and failed 16 C units and all 9 assembly units. Eight complete package
+archives were produced as compile checkpoints: `devpattern` (18 objects),
+`language` (16), `mousekeyboard` (3), `postscript` (7), `stodev` (4),
+`stream` (15, including two pinned Adobe objects), `unix_product` (1), and
+`vm` (18). These archives are not a linked WindowServer and are not runtime
+acceptance.
 
-The previous full sweep's remaining C failures were in
+The remaining C failures are in
 `bintree/{causeset,extent,drivers,layer,windowlist}.c`, `mp/mpconv12.c`,
 `bitmap/bm34comp.c`, `fonts/fontbuild.c`,
-`graphics/{gstates,pathreduce,pathpriv,stroke}.c`, `devpattern/patternimpl.c`,
-and `product/{event,ipcstream,machportdevice,windowops}.c`.
+`graphics/{gstates,pathreduce,pathpriv,stroke}.c`, and
+`product/{event,ipcstream,machportdevice,windowops}.c`.
 They include old implicit-declaration/static-definition conflicts, incompatible
 function declarations, cast-lvalues, and inline assembly parsed as C. The nine
 assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
@@ -134,20 +135,13 @@ assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
 their historical Motorola syntax and `.stabs` directives need a separate
 translation or assembler compatibility pass.
 
-A follow-up `ninja -C /mnt/build/llvm/next98-compile-20261012/build -v
-nextws_devpattern` rebuilt the complete 18-object `devpattern` C package after
-the guarded header adapter. Its archive hash and source-adapter receipt are in
-`devpattern-o0-adapted-receipt.json`. A fresh all-package sweep after that
-header change is still required before updating the full compile totals.
-
 The latest source, SDK, NeXTMach header tree, toolchain, adapter hashes, and
 build profile are recorded in
 `/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`.
-The previous full-sweep failures, archive members, and hashes are in
-`archive-o0-sourceadapted-receipt.json`, with its log in
-`archive-o0-sourceadapted.log`. The latest separate package compile is in the
-`devpattern` receipt and log. The original `-g` and `-m68881` profile remains
-enabled. No change was made to the read-only original source or SDK.
+Full-sweep failures, archive members, and hashes are in
+`archive-o0-sourceadapted2-receipt.json`, with its log in
+`archive-o0-sourceadapted2.log`. The original `-g` and `-m68881` profile
+remains enabled. No change was made to the read-only original source or SDK.
 
 Run the manifest and staging-safety checks with:
 
