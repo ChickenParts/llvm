@@ -156,8 +156,41 @@ Reproduce with `nextstep-original-libsys-prof-driver-acceptance`,
 `nextstep-test-original-libsys-prof-aggregate`. Evidence is
 `aggregate-driver-fixed-o1.log` and
 `o1/libsys-prof-install/driver/libsys-prof-driver-validated.json` under the
-independent build above. Complete PROF archive execution remains a guest gate.
+independent build above. The subsequent bounded guest gate is recorded below.
 
 All seven original project pools now have component O1 build evidence.
-Guest profiling against the complete archive and broader library behavior
-remain open. No SDK archive substitution is accepted as source-built `libsys_p`.
+No SDK archive substitution is accepted as source-built `libsys_p`.
+
+## Complete PROF archive guest checkpoint, 2026-10-12
+
+The O1 normal-driver executable built with shared compiler `0f8bb3a3ce89`
+now passes in a disposable NeXTSTEP 3.1 single-user guest. It uses the staged
+rebuilt GCRT0, complete 862-member original `libsys_p.a`, and driver-queried
+compiler-rt. The executable exits zero. The independent unprofiled output
+verifier reports four complete, in-range call arcs, each with count one, and
+exits zero. A saved-output recheck also exits zero; requesting a missing file
+correctly exits one. No debugger or guest instruction patch was used.
+
+After guest `sync`, QMP paused the guest. A read-only raw export and UFS
+extraction verified both executed payloads against their staged SHA-256 hashes:
+the profiled executable is
+`bd1246119144da665f7e9485a02158045a1f514dd3b48bc6be89c6899ee889c8`,
+and the unprofiled verifier is
+`f9d9cb0a84aaf49b779c163ba3366975e66a2a163b35270fc4ede539ffde208c`.
+The current and saved `gmon.out` are identical, 34,144 bytes, with SHA-256
+`1a08a737957ab963d8af60adff9558d6514cee0d64f89607cf9dabc90b5b2062`.
+The maintained `nextstep-test-original-libc-prof-gmon-output` Ninja target
+passes on that extracted file: text range `0x240c..0x12e54`, four raw arcs.
+Symbol attribution confirms the caller-to-target and main-to-caller arcs,
+plus the original profiling runtime's monitor-to-profil syscall arc. The
+remaining main-entry arc uses the original runtime's clamped startup bucket.
+
+Evidence is under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next82-full-prof-20261012/`:
+`launch.json` pins the QEMU binary, original firmware and original disk;
+`negative-result.png` records all four shell statuses; `acceptance.json`
+binds the driver receipt, extracted payloads and output checks;
+`gmon-validated.json` contains the parsed header/arcs. Original input images
+and SDK archives remain unchanged. This accepts bounded execution and
+profiling output with the complete archive; broader libc/component API,
+Objective-C application and full-OS behavior remain separate open gates.
