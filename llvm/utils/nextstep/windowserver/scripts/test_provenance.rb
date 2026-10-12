@@ -55,21 +55,25 @@ Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
   changed_link_script = File.join(directory, "link_server.rb")
   changed_startup_adapter = File.join(directory, "prepare_compat_startup.rb")
   changed_state_adapter = File.join(directory, "legacy_mach_port_state.c")
+  changed_source_adapters = File.join(directory, "source-patches.json")
   original_stage_bytes = File.binread(options.fetch(:stage_script))
   original_translator_bytes = File.binread(options.fetch(:assembly_translator_script))
   original_bundle_script_bytes = File.binread(options.fetch(:psvm_bundle_script))
   original_link_bytes = File.binread(options.fetch(:link_script))
   original_startup_adapter_bytes = File.binread(options.fetch(:startup_adapter_script))
   original_state_adapter_bytes = File.binread(options.fetch(:compat_state))
+  original_source_adapters_bytes = File.binread(options.fetch(:source_adapters))
   File.binwrite(changed_script, original_stage_bytes)
   File.binwrite(changed_translator, original_translator_bytes)
   File.binwrite(changed_bundle_script, original_bundle_script_bytes)
   File.binwrite(changed_link_script, original_link_bytes)
   File.binwrite(changed_startup_adapter, original_startup_adapter_bytes)
   File.binwrite(changed_state_adapter, original_state_adapter_bytes)
+  File.binwrite(changed_source_adapters, original_source_adapters_bytes)
   options[:link_script] = changed_link_script
   options[:startup_adapter_script] = changed_startup_adapter
   options[:compat_state] = changed_state_adapter
+  options[:source_adapters] = changed_source_adapters
   original = run_provenance(options, changed_script, changed_translator,
                             changed_bundle_script,
                             File.join(directory, "original.json"))
@@ -105,8 +109,29 @@ Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
   abort "translator content change did not change build identity" if
     original.fetch("fingerprint_sha256") == changed_translator_payload.fetch("fingerprint_sha256")
 
-  File.binwrite(changed_script, original_stage_bytes)
   File.binwrite(changed_translator, original_translator_bytes)
+  File.binwrite(changed_source_adapters,
+                original_source_adapters_bytes + "\n/* identity mutation */\n")
+  changed_source_adapters_payload = run_provenance(
+    options, changed_script, changed_translator, changed_bundle_script,
+    File.join(directory, "changed-source-adapters.json")
+  )
+  original_source_adapters_hash = original.dig(
+    "output_only_adapters", "source_patches", "sha256"
+  )
+  changed_source_adapters_hash = changed_source_adapters_payload.dig(
+    "output_only_adapters", "source_patches", "sha256"
+  )
+  abort "provenance omitted the selected source-adapter map hash" unless
+    original_source_adapters_hash
+  abort "source-adapter map content change did not change its recorded hash" if
+    original_source_adapters_hash == changed_source_adapters_hash
+  abort "source-adapter map content change did not change build identity" if
+    original.fetch("fingerprint_sha256") ==
+      changed_source_adapters_payload.fetch("fingerprint_sha256")
+
+  File.binwrite(changed_source_adapters, original_source_adapters_bytes)
+  File.binwrite(changed_script, original_stage_bytes)
   File.binwrite(changed_link_script, original_link_bytes + "\n# identity mutation\n")
   changed_link_payload = run_provenance(
     options, changed_script, changed_translator, changed_bundle_script,
@@ -160,4 +185,4 @@ Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
     original.fetch("fingerprint_sha256") == changed_bundle_payload.fetch("fingerprint_sha256")
 end
 
-puts "provenance identity test passes: staging, assembly translator, PS link and bundle helpers, startup adapter, and private state adapter bytes change the build fingerprint at stable paths"
+puts "provenance identity test passes: staging, assembly translator, source adapters, PS link and bundle helpers, startup adapter, and private state adapter bytes change the build fingerprint at stable paths"

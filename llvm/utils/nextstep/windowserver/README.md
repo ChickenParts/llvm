@@ -161,6 +161,19 @@ adapter's input and output hashes; maintained tests check hash mismatch,
 replacement count, header staging, unlisted-file passthrough, and the pinned
 compatibility outputs.
 
+For temporary startup tracing, configure with
+`-DNEXT_STARTUP_DIAGNOSTICS=ON`. This composes the normal adapter map with a
+separate hash-guarded diagnostic specification and writes the selected map to
+`build/generated/startup-diagnostic-source-patches.json`. The markers use
+literal `write(1, ..., sizeof(literal) - 1)` calls at WindowServer startup and
+PostScript scheduler boundaries, avoiding stdio buffering. The option is OFF
+by default; the checked-in normal adapter map and original source files remain
+unchanged. Provenance hashes whichever adapter map the build selects, so an
+opt-in diagnostic build has a distinct fingerprint. The
+`nextstep-windowserver-manifest-tests` target checks disabled byte identity,
+diagnostic source hashes and replacement matches, deterministic composition,
+and selected-map provenance.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle

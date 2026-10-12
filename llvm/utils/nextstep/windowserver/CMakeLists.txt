@@ -32,6 +32,8 @@ set(NEXT_SHARED_SOURCE "/mnt/build/llvm/metachicken-source"
 set(NEXT_BUILD_STAGE "" CACHE STRING
   "Original Makefile stage: DEVELOP (-O0) or EXPORT (-O1)")
 set_property(CACHE NEXT_BUILD_STAGE PROPERTY STRINGS DEVELOP EXPORT)
+option(NEXT_STARTUP_DIAGNOSTICS
+  "Stage hash-guarded raw-write markers around WindowServer startup calls" OFF)
 
 foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_LIBC_SOURCE_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
               NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
@@ -84,6 +86,33 @@ set(NEXT_COMPAT_PIN "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy-mach-compat.jso
 set(NEXT_COMPAT_STATE_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy_mach_port_state.c")
 set(NEXT_COMPAT_STARTUP_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/prepare_compat_startup.rb")
 set(NEXT_STARTUP_IND_LIST "${NEXT_LIBC_SOURCE_ROOT}/libc/IND_LIST")
+set(NEXT_SOURCE_ADAPTERS "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json")
+set(NEXT_STARTUP_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/startup-diagnostics.json")
+set(NEXT_STARTUP_DIAGNOSTIC_COMPOSER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compose_source_adapters.rb")
+set(NEXT_STARTUP_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_startup_diagnostics.rb")
+if(NEXT_STARTUP_DIAGNOSTICS)
+  set(NEXT_SOURCE_ADAPTERS
+    "${CMAKE_BINARY_DIR}/generated/startup-diagnostic-source-patches.json")
+  execute_process(
+    COMMAND "${NEXT_RUBY}" "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
+      --base-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+      --diagnostic-patches "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
+      --output "${NEXT_SOURCE_ADAPTERS}"
+    RESULT_VARIABLE diagnostic_adapter_status
+    OUTPUT_VARIABLE diagnostic_adapter_hash
+    ERROR_VARIABLE diagnostic_adapter_error
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT diagnostic_adapter_status EQUAL 0)
+    message(FATAL_ERROR "Could not compose startup diagnostic source adapters:\n${diagnostic_adapter_error}")
+  endif()
+  message(STATUS "Temporary raw-write startup diagnostics enabled (${diagnostic_adapter_hash})")
+else()
+  message(STATUS "Temporary raw-write startup diagnostics disabled; using archival source adapters unchanged")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+  "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
+  "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}")
 file(READ "${NEXT_COMPAT_PIN}" NEXT_COMPAT_PIN_JSON)
 string(JSON NEXT_COMPAT_SOURCE_RELATIVE GET "${NEXT_COMPAT_PIN_JSON}" relative_path)
 string(JSON NEXT_COMPAT_SOURCE_SHA256 GET "${NEXT_COMPAT_PIN_JSON}" sha256)
@@ -147,7 +176,7 @@ execute_process(
     --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
     --sdk-root "${NEXT_SYSROOT}"
     --toolchain "${NEXT_TOOLCHAIN}"
-    --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+    --source-adapters "${NEXT_SOURCE_ADAPTERS}"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --psvm-bundle-script "${NEXT_PSVM_BUNDLE_SCRIPT}"
@@ -208,6 +237,9 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_staged_assembly.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
+  "${NEXT_STARTUP_DIAGNOSTIC_TEST}"
+  "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
+  "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
@@ -215,6 +247,7 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat_semantics.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+  "${NEXT_SOURCE_ADAPTERS}"
   "${NEXT_TOOLCHAIN}/bin/clang"
   "${NEXT_TOOLCHAIN}/bin/ld64.lld"
   "${NEXT_TOOLCHAIN}/bin/llvm-ar"
@@ -360,7 +393,7 @@ set(stage_command
   --startup-root "${NEXT_STARTUP_ROOT}"
   --manifest "${NEXT_BUILD_MANIFEST}"
   --pinned-manifest "${NEXT_PINNED_MANIFEST}"
-  --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+  --source-adapters "${NEXT_SOURCE_ADAPTERS}"
   --stage "${NEXT_BUILD_STAGE}"
   --destination "${NEXT_STAGE_SOURCE_DIR}"
   --allowed-output-root "/mnt/build/llvm")
@@ -657,6 +690,8 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_STARTUP_DIAGNOSTIC_TEST}"
+    --source-root "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
@@ -695,7 +730,7 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
     --sdk-root "${NEXT_SYSROOT}"
     --toolchain "${NEXT_TOOLCHAIN}"
-    --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+    --source-adapters "${NEXT_SOURCE_ADAPTERS}"
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --psvm-bundle-script "${NEXT_PSVM_BUNDLE_SCRIPT}"
