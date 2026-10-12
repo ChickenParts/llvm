@@ -13,6 +13,11 @@
 # RUN: llvm-ar rcs %t/libfixedvm.a %t/fixedvm.o
 # RUN: ld64.lld -arch m68k -static -e _start -alias _fixedvm_base _fixedvm_alias -o %t/fixedvm-alias %t/main-fixedvm.o %t/libfixedvm.a -why_load | FileCheck %s --check-prefix=FIXEDVM-LOAD
 # RUN: llvm-nm -n %t/fixedvm-alias | FileCheck %s --check-prefix=FIXEDVM-SYMS
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/main-indirect.s -o %t/main-indirect.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/indirect.s -o %t/indirect.o
+# RUN: llvm-ar rcs %t/libindirect.a %t/indirect.o
+# RUN: ld64.lld -arch m68k -static -e _start -alias _indirect_base _cli_alias -o %t/indirect-alias %t/main-indirect.o %t/libindirect.a -why_load | FileCheck %s --check-prefix=INDIRECT-LOAD
+# RUN: llvm-nm -n %t/indirect-alias | FileCheck %s --check-prefix=INDIRECT-SYMS
 
 # The alias base is a normal lazy archive symbol. The first archive must be
 # selected, and neither its unrelated member nor the later duplicate provider
@@ -29,6 +34,13 @@
 # FIXEDVM-LOAD: _fixedvm_base forced load of {{.*}}libfixedvm.a(fixedvm.o)
 # FIXEDVM-SYMS-DAG: 05002858 A _fixedvm_base
 # FIXEDVM-SYMS-DAG: 05002858 A _fixedvm_alias
+
+# The archive member defines the alias base as an object-level N_INDR symbol.
+# The command-line alias must be resolved after that object alias is created.
+# INDIRECT-LOAD: _indirect_base forced load of {{.*}}libindirect.a(indirect.o)
+# INDIRECT-SYMS-DAG: [[#%x, INDIRECT_FUNCTION:]] T _actual_function
+# INDIRECT-SYMS-DAG: [[#%x, INDIRECT_FUNCTION]] T _indirect_base
+# INDIRECT-SYMS-DAG: [[#%x, INDIRECT_FUNCTION]] T _cli_alias
 
 #--- main-archive.s
 .section __TEXT,__text
@@ -75,3 +87,19 @@ _fixedvm_base = 0x05002858
 .globl .file_definition_libsys_s.B.shlib_fixedvm.o
 .set .file_definition_libsys_s.B.shlib_fixedvm.o, 0
 .globl .shared_library_information_libsys_s.B.shlib
+
+#--- main-indirect.s
+.section __TEXT,__text
+.globl _start
+_start:
+  move.l #_cli_alias, %d0
+  rts
+
+#--- indirect.s
+.section __TEXT,__text
+.globl _actual_function
+_actual_function:
+  moveq #73, %d0
+  rts
+.globl _indirect_base
+.set _indirect_base, _actual_function
