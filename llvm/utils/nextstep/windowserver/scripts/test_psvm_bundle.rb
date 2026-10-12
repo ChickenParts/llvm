@@ -210,6 +210,71 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
     receipt.dig("guest_recipe", "argv") == expected_argv
   abort "host staging created a PS.VM output" if File.exist?(File.join(run_root, "PS.VM.partial"))
 
+  launcher_path = File.join(run_root, "generate-vm.sh")
+  launcher = receipt.fetch("guest_launcher")
+  abort "bundle omitted the exact-argv guest launcher" unless File.file?(launcher_path)
+  abort "receipt records the wrong guest launcher path" unless
+    launcher.fetch("path") == launcher_path
+  abort "guest launcher hash differs from its receipt" unless
+    launcher.fetch("sha256") == sha256(launcher_path)
+  abort "guest launcher lost executable permission" unless
+    File.stat(launcher_path).mode & 0o111 == 0o111
+  abort "guest launcher status marker is not documented" unless
+    launcher.fetch("status_marker") == "LLVM-NEXT-PSVM-STATUS"
+
+  # Replace the staged M68k executable with a host-only fake. This exercises
+  # shell quoting and launcher status handling without running target code.
+  fake_ps = <<~RUBY
+    #!/usr/bin/env ruby
+    require "json"
+    File.binwrite(ENV.fetch("PSVM_ARGV_LOG"), JSON.generate(ARGV))
+    case ENV.fetch("PSVM_FAKE_MODE")
+    when "success"
+      File.binwrite("PS.VM.partial", "host fixture only\\n")
+    when "missing-output"
+      # Exit successfully without creating the requested VM.
+    when "failure"
+      exit 7
+    else
+      abort "unknown fake PS mode"
+    end
+  RUBY
+  File.binwrite(File.join(run_root, "PS"), fake_ps)
+  File.chmod(0o755, File.join(run_root, "PS"))
+
+  argv_log = File.join(valid.fetch(:allowed_root), "captured-guest-argv.json")
+  launcher_output, launcher_status = Open3.capture2e(
+    { "PSVM_ARGV_LOG" => argv_log, "PSVM_FAKE_MODE" => "success" },
+    "./generate-vm.sh", chdir: run_root
+  )
+  fail_with(launcher_output, "guest launcher failed with a host fake PS") unless launcher_status.success?
+  abort "shell launcher changed guest argv bytes" unless
+    JSON.parse(File.read(argv_log)) == expected_argv.drop(1)
+  abort "successful launcher did not create its candidate output" unless
+    File.file?(File.join(run_root, "PS.VM.partial"))
+  abort "successful launcher claimed acceptance" unless
+    launcher_output.include?("LLVM-NEXT-PSVM-STATUS: CANDIDATE_NOT_ACCEPTED")
+
+  launcher_output, launcher_status = Open3.capture2e(
+    { "PSVM_ARGV_LOG" => argv_log, "PSVM_FAKE_MODE" => "failure" },
+    "./generate-vm.sh", chdir: run_root
+  )
+  abort "guest launcher did not preserve a nonzero PS status" unless launcher_status.exitstatus == 7
+  abort "failed launcher did not emit its status marker" unless
+    launcher_output.include?("LLVM-NEXT-PSVM-STATUS: FAILED_EXIT_7")
+  abort "failed launcher left stale candidate output" if File.exist?(File.join(run_root, "PS.VM.partial"))
+
+  launcher_output, launcher_status = Open3.capture2e(
+    { "PSVM_ARGV_LOG" => argv_log, "PSVM_FAKE_MODE" => "missing-output" },
+    "./generate-vm.sh", chdir: run_root
+  )
+  abort "success without PS.VM.partial was accepted" if launcher_status.success?
+  abort "missing-output launcher did not emit its status marker" unless
+    launcher_output.include?("LLVM-NEXT-PSVM-STATUS: FAILED_MISSING_OUTPUT")
+  abort "missing-output launcher claimed a candidate" if
+    launcher_output.include?("CANDIDATE_NOT_ACCEPTED")
+  abort "missing-output launcher left stale candidate output" if File.exist?(File.join(run_root, "PS.VM.partial"))
+
   receipt_directory = File.join(valid.fetch(:allowed_root), "receipt-collision")
   FileUtils.mkdir_p(receipt_directory)
   receipt_path = File.join(receipt_directory, "bundle-receipt.json")
@@ -286,4 +351,4 @@ Dir.mktmpdir("nextstep-windowserver-psvm-bundle-tests-") do |temporary_root|
   abort "escaped output directory was created" if File.exist?(outside_destination)
 end
 
-puts "PS.VM bundle tests pass: exact recipe/tree and hashes; stale source, manifest, provenance, PS, symlink, and escaped output rejected"
+puts "PS.VM bundle tests pass: exact recipe/tree, launcher argv/status, and hashes; stale source, manifest, provenance, PS, symlink, and escaped output rejected"

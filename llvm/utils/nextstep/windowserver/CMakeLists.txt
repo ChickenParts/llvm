@@ -189,7 +189,7 @@ if(NEXT_CSH_EXECUTABLE)
 else()
   message(STATUS "UNSUPPORTED host stage: csh is unavailable; checked-in operator-table outputs remain pinned compile inputs")
 endif()
-message(STATUS "PS.VM status: NOT ACCEPTED; a NeXTSTEP 3.1 guest runner exists, but no generated PS.VM has passed independent guest acceptance")
+message(STATUS "PS.VM status: NOT ACCEPTED; exact guest recipe generated a PS.VM, but VM reload and full-server guest acceptance remain open")
 
 set(NEXT_CONFIGURE_INPUTS
   "${NEXT_PINNED_MANIFEST}"
@@ -593,6 +593,7 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
   set(NEXT_PSVM_BUNDLE_OUTPUTS
     "${NEXT_PSVM_BUNDLE_RECEIPT}"
     "${NEXT_PSVM_BUNDLE_RUN_DIR}/PS"
+    "${NEXT_PSVM_BUNDLE_RUN_DIR}/generate-vm.sh"
     "${NEXT_PSVM_BUNDLE_RUN_DIR}/makevm.ps"
     "${NEXT_PSVM_BUNDLE_RUN_DIR}/registernames.ps"
     "${NEXT_PSVM_BUNDLE_RUN_DIR}/exec_copyright.ps")
@@ -648,7 +649,7 @@ else()
 endif()
 add_custom_target(nextstep-windowserver-psvm
   COMMAND "${CMAKE_COMMAND}" -E echo
-    "NOT ACCEPTED: the NeXTSTEP 3.1 guest runner exists, but no generated PS.VM has passed independent guest acceptance. See staged-source/stage-status.json."
+    "NOT ACCEPTED: exact guest recipe generated a PS.VM, but VM reload and full-server guest acceptance remain open. See staged-source/stage-status.json."
   DEPENDS nextstep-windowserver-stage nextstep-windowserver-develop-ps
   VERBATIM)
 add_custom_target(nextstep-windowserver-manifest-tests

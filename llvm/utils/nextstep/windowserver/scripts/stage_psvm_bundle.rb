@@ -165,6 +165,53 @@ module NextstepWindowServerPSVMBundle
     [output.b, substitution_counts, removed_lines]
   end
 
+  def render_guest_launcher(argv)
+    unless argv.is_a?(Array) && argv.all? { |argument| argument.is_a?(String) } &&
+           argv.first == "./PS" && argv.any? { |argument| argument.include?("PS.VM.partial") }
+      raise BundleError, "cannot generate guest launcher from an invalid recipe argv"
+    end
+
+    command = argv.map { |argument| Shellwords.escape(argument) }.join(" ")
+    <<~SH
+      #!/bin/sh
+      # Generated from the validated guest_recipe.argv in bundle-receipt.json.
+      set -u
+
+      case "$0" in
+        */*) launcher_dir=${0%/*} ;;
+        *) launcher_dir=. ;;
+      esac
+      if [ -z "$launcher_dir" ]; then
+        launcher_dir=/
+      fi
+      CDPATH= cd "$launcher_dir" || {
+        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_CANNOT_ENTER_BUNDLE'
+        exit 125
+      }
+
+      if ! rm -f PS.VM.partial; then
+        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_CANNOT_CLEAR_OUTPUT'
+        exit 1
+      fi
+
+      printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: STARTED'
+      #{command}
+      ps_status=$?
+      if [ "$ps_status" -ne 0 ]; then
+        printf 'LLVM-NEXT-PSVM-STATUS: FAILED_EXIT_%s\\n' "$ps_status"
+        exit "$ps_status"
+      fi
+
+      if [ ! -f PS.VM.partial ]; then
+        printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: FAILED_MISSING_OUTPUT'
+        exit 1
+      fi
+
+      printf '%s\\n' 'LLVM-NEXT-PSVM-STATUS: CANDIDATE_NOT_ACCEPTED'
+      exit 0
+    SH
+  end
+
   def validate_inputs!(options)
     source_root = checked_directory(options.fetch(:source_root), "original source root")
     stage_root = checked_directory(options.fetch(:stage_dir), "staged source root")
@@ -398,6 +445,13 @@ module NextstepWindowServerPSVMBundle
     File.binwrite(template_output, transformed)
     template_sha = sha256(template_output)
 
+    launcher_relative = File.join(run_directory, "generate-vm.sh")
+    launcher_output = checked_output_file(destination, launcher_relative)
+    launcher_bytes = render_guest_launcher(validated.fetch("guest_argv"))
+    File.binwrite(launcher_output, launcher_bytes)
+    File.chmod(0o755, launcher_output)
+    launcher_sha = sha256(launcher_output)
+
     receipt = {
       "receipt_version" => 1,
       "status" => "staged-not-generated",
@@ -452,6 +506,14 @@ module NextstepWindowServerPSVMBundle
         "relative_path" => validated.fetch("run_directory"),
         "cwd" => validated.fetch("run_directory"),
         "files" => run_files
+      },
+      "guest_launcher" => {
+        "path" => launcher_output,
+        "sha256" => launcher_sha,
+        "mode" => format("%04o", File.stat(launcher_output).mode & 0o777),
+        "status_marker" => "LLVM-NEXT-PSVM-STATUS",
+        "generated_from" => "guest_recipe.argv",
+        "success_status" => "candidate-not-accepted; independent guest validation remains required"
       },
       "guest_recipe" => {
         "stage" => "DEVELOP",

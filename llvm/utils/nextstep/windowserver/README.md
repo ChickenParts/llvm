@@ -68,9 +68,11 @@ is unavailable. Inspect `build/staged-source/stage-status.json` for details.
 
 The original `product/Makefile` makes `PS.VM` by running
 `DEVELOP-$(OBJTAG)/PS` with its `makevm.ps` program, memory flags, stream key,
-and version. The NeXTSTEP 3.1 guest runner now exists and has passed separate
-runtime checks. `nextstep-windowserver-psvm` remains `NOT ACCEPTED`: no
-generated PS.VM has passed independent guest acceptance.
+and version. The NeXTSTEP 3.1 guest runner and focused legacy Mach
+compatibility check are available. An exact-byte run of the original PS.VM
+recipe generated a 150461-byte `PS.VM.partial` and exited with status 0.
+`nextstep-windowserver-psvm` remains `NOT ACCEPTED` until that image passes a
+guest reload check and the full server passes guest acceptance.
 
 The original product link takes `pscrt0.o` from the NeXTSrc `csu` directory,
 not the SDK's regular `crt0.o`. Its original `crt0.s`, `init_shlibs.c`,
@@ -256,8 +258,9 @@ guest using the same adapted startup and original compatibility archive. Its
 SHA-256 is `962c795977d1fff90a2b2500545291edba802d1a1de33e1c66ccb835a2ae2aa5`;
 it printed `LLVM-NEXTSTEP-LEGACY-MACH-COMPAT-PASS checks=11 failures=0 exit=0`
 and returned shell status 0. This accepts the #140 legacy port closure and
-#143 startup selection, not the full WindowServer process. Generated `PS.VM`
-and full server guest acceptance remain open under #98.
+#143 startup selection, not the full WindowServer process. The original
+PS.VM recipe has since generated its 150461-byte candidate; VM reload and full
+server guest acceptance remain open under #98.
 
 The host-only `nextstep-windowserver-psvm-bundle` Ninja target stages the
 linked PS image, the current manifest's PS.VM inputs in their original relative
@@ -266,25 +269,25 @@ tree, and a derived `makevm.ps` under `build/psvm-bundle/`. It creates the
 copies `PS`, `registernames.ps`, and `exec_copyright.ps` there. The derived
 template applies only the pinned Makefile substitutions for `/INIT/`,
 `/SOURCES/`, `/CUSTOMDICTNAME/`, and its `VAX ONLY`/`PRODUCT ONLY` line filters.
-The bundle receipt records input and output hashes, the exact DEVELOP VMFLAGS,
-stream key, version, guest working directory and argv, and
+The run directory includes `generate-vm.sh`, generated from the receipt's
+validated `guest_recipe.argv` with POSIX shell quoting. It clears any stale
+`PS.VM.partial`, runs the original command, propagates the PS exit status, and
+prints `LLVM-NEXT-PSVM-STATUS` markers. A zero status is reported only as
+`CANDIDATE_NOT_ACCEPTED` when the output file exists; the launcher does not
+perform VM reload or acceptance checks. Run it on the guest from the bundle's
+`DEVELOP-mc68020` directory with `/bin/sh ./generate-vm.sh`, rather than typing
+the PostScript expression through QMP. The bundle receipt records input and
+output hashes, the launcher hash, exact DEVELOP VMFLAGS, stream key, version,
+guest working directory and argv, and
 `status: staged-not-generated`. The host never executes the M68k PS image and
 does not create `PS.VM.partial`.
 
-The 2026-10-12 NeXTSTEP 3.1 guest trial ran the original DEVELOP generation
-recipe with the complete staged input tree. All scripts loaded through
-`init/systemnames.ps`, and `vmstats` reported shared use of 106236 bytes out
-of 108182 at level 0. The process then raised `stackunderflow` and exited
-with shell status 134; it did not create `PS.VM.partial`. Output-only
-diagnostics identify an empty operand-stack pop in `PSStopped`. The
-original scripts and cleanup have not been changed to bypass this failure.
-This is a generation failure checkpoint, not VM or server acceptance.
-
-The investigation also isolated compiler issue #144: MOVEM collapsing can
-reorder register/value mappings when inserting a register inside an
-accumulated mask. Its relationship to the generation failure is still under
-investigation. Keep failed-run receipts separate from the host staging
-receipt and require a fresh guest run after compiler changes.
+An earlier interactive guest attempt typed the PostScript `-e` expression
+through QMP. The guest keyboard mapping dropped its braces, so that run did
+not execute the original recipe and its `stackunderflow` result is invalid
+evidence about PS.VM generation or the compiler. The exact-byte launcher run
+above generated the candidate successfully; VM reload and full-server guest
+acceptance remain open.
 
 Run that staging target after the original PS link succeeds:
 
