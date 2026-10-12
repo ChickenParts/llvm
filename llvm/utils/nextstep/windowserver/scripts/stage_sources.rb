@@ -297,7 +297,10 @@ status = {
   "staged_assembly_sources" => staged_asm,
   "staged_file_count" => staged_files.uniq.size,
   "psvm" => {
-    "status" => "unsupported-no-target-guest-runner",
+    "status" => "not-accepted-guest-runner-available",
+    "guest_runner" => "available",
+    "accepted" => false,
+    "reason" => "no generated PS.VM has completed independent guest acceptance",
     "target_executable" => "DEVELOP-$(OBJTAG)/PS",
     "runs_target_postscript" => true
   }

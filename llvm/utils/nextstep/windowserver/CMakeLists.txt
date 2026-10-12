@@ -74,6 +74,7 @@ find_program(NEXT_CSH_EXECUTABLE NAMES csh tcsh)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 set(NEXT_PINNED_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/manifests/ps-45.8.json")
 set(NEXT_ASSEMBLY_TRANSLATOR "${CMAKE_CURRENT_SOURCE_DIR}/scripts/translate_asm.rb")
+set(NEXT_PS_LINK_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/link_server.rb")
 set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
@@ -125,6 +126,7 @@ execute_process(
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
+    --link-script "${NEXT_PS_LINK_SCRIPT}"
     --output "${NEXT_PROVENANCE}"
   RESULT_VARIABLE provenance_status
   OUTPUT_VARIABLE NEXT_PROVENANCE_FINGERPRINT
@@ -158,12 +160,13 @@ if(NEXT_CSH_EXECUTABLE)
 else()
   message(STATUS "UNSUPPORTED host stage: csh is unavailable; checked-in operator-table outputs remain pinned compile inputs")
 endif()
-message(STATUS "UNSUPPORTED PS.VM stage: the original recipe runs the target DEVELOP PS executable in a NeXTSTEP guest")
+message(STATUS "PS.VM status: NOT ACCEPTED; a NeXTSTEP 3.1 guest runner exists, but no generated PS.VM has passed independent guest acceptance")
 
 set(NEXT_CONFIGURE_INPUTS
   "${NEXT_PINNED_MANIFEST}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
+  "${NEXT_PS_LINK_SCRIPT}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
   "${NEXT_ASSEMBLY_TRANSLATOR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
@@ -172,6 +175,7 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
   "${NEXT_TOOLCHAIN}/bin/clang"
@@ -416,6 +420,47 @@ foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
 endforeach()
 
 add_custom_target(nextstep-windowserver-archives DEPENDS ${NEXT_ARCHIVE_TARGETS})
+set(NEXT_DEVELOP_PS "${CMAKE_BINARY_DIR}/DEVELOP-${NEXT_OBJTAG}/PS")
+set(NEXT_PS_LINK_DIR "${CMAKE_BINARY_DIR}/link/DEVELOP-${NEXT_OBJTAG}")
+set(NEXT_PS_LINK_MAP "${NEXT_PS_LINK_DIR}/PS.link.map")
+set(NEXT_PS_LINK_LOG "${NEXT_PS_LINK_DIR}/PS.link.log")
+set(NEXT_PS_LINK_RECEIPT "${NEXT_PS_LINK_DIR}/PS.link.json")
+set(NEXT_PS_NORMALIZED_ARCHIVES "${CMAKE_BINARY_DIR}/link-inputs/DEVELOP-${NEXT_OBJTAG}")
+if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
+  add_custom_command(
+    OUTPUT "${NEXT_DEVELOP_PS}" "${NEXT_PS_LINK_LOG}" "${NEXT_PS_LINK_RECEIPT}"
+    BYPRODUCTS "${NEXT_PS_LINK_MAP}"
+    COMMAND "${NEXT_RUBY}" "${NEXT_PS_LINK_SCRIPT}"
+      --manifest "${NEXT_BUILD_MANIFEST}"
+      --source-root "${NEXT_SOURCE_ROOT}"
+      --startup-root "${NEXT_STARTUP_ROOT}"
+      --stage "${NEXT_BUILD_STAGE}"
+      --provenance "${NEXT_PROVENANCE}"
+      --stage-status "${NEXT_STAGE_STATUS}"
+      --archive-dir "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}"
+      --linker "${NEXT_LINKER}"
+      --archiver "${CMAKE_AR}"
+      --ranlib "${CMAKE_RANLIB}"
+      --compiler-rt "${NEXT_COMPILER_RT}"
+      --syslib "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
+      --normalized-dir "${NEXT_PS_NORMALIZED_ARCHIVES}"
+      --output "${NEXT_DEVELOP_PS}"
+      --map "${NEXT_PS_LINK_MAP}"
+      --log "${NEXT_PS_LINK_LOG}"
+      --receipt "${NEXT_PS_LINK_RECEIPT}"
+    DEPENDS nextstep-windowserver-stage ${NEXT_ARCHIVE_TARGETS}
+      ${NEXT_CONFIGURE_INPUTS} "${NEXT_BUILD_MANIFEST}" "${NEXT_PROVENANCE}"
+      "${NEXT_STAGE_STATUS}"
+    COMMENT "Attempting the pinned original DEVELOP PS link"
+    VERBATIM)
+  add_custom_target(nextstep-windowserver-develop-ps
+    DEPENDS "${NEXT_DEVELOP_PS}" "${NEXT_PS_LINK_LOG}" "${NEXT_PS_LINK_RECEIPT}")
+else()
+  add_custom_target(nextstep-windowserver-develop-ps
+    COMMAND "${CMAKE_COMMAND}" -E echo
+      "UNSUPPORTED: nextstep-windowserver-develop-ps requires NEXT_BUILD_STAGE=DEVELOP."
+    VERBATIM)
+endif()
 if(NEXT_CSH_EXECUTABLE)
   add_custom_target(nextstep-windowserver-host-generators DEPENDS nextstep-windowserver-stage)
 else()
@@ -427,8 +472,8 @@ else()
 endif()
 add_custom_target(nextstep-windowserver-psvm
   COMMAND "${CMAKE_COMMAND}" -E echo
-    "UNSUPPORTED: PS.VM runs the target DEVELOP PS executable and needs a linked server plus a NeXTSTEP 3.1 guest runner. See staged-source/stage-status.json."
-  DEPENDS nextstep-windowserver-stage
+    "NOT ACCEPTED: the NeXTSTEP 3.1 guest runner exists, but no generated PS.VM has passed independent guest acceptance. See staged-source/stage-status.json."
+  DEPENDS nextstep-windowserver-stage nextstep-windowserver-develop-ps
   VERBATIM)
 add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
@@ -436,6 +481,9 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --manifest "${NEXT_BUILD_MANIFEST}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_staged_assembly.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
     --manifest "${NEXT_BUILD_MANIFEST}"
@@ -454,6 +502,7 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
+    --link-script "${NEXT_PS_LINK_SCRIPT}"
   DEPENDS nextstep-windowserver-stage
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   COMMENT "Checking manifest, staging, and provenance cases"
