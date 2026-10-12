@@ -92,28 +92,31 @@ hashes, the original compatibility headers, and the full NeXTMach header tree;
 the kernel headers are watched for CMake regeneration. No replacement kernel
 structures are fabricated.
 
-Output-only adapters in `adapters/source-patches.json` repair two cast-lvalue
-stores in `stream/unixfopen.c` and remove one contradictory declaration from
-`devpattern/patternpriv.h`. Each requires the exact pinned input hash and one
-match for every replacement. The m68k target has 32-bit `int` and `long`, so
-the stream adapter preserves the historical conversion while storing into the
-declared `StmRec.data` fields. `AllocScreenPrivate` is `private` (`static`) in
-its only definition and has no callers outside `patternimpl.c`, so the staged
-header can omit the contradictory declaration. Staging records input and
-output hashes, and maintained tests check hash mismatch, replacement count,
-header staging, and unlisted-file passthrough.
+Output-only adapters in `adapters/source-patches.json` require exact pinned
+input hashes and unique replacement matches. They preserve the 32-bit
+`StmRec.data` representation in `stream/unixfopen.c` and `product/ipcstream.c`,
+remove contradictory private declarations for `AllocScreenPrivate`, `EventFlush`,
+`ClearWdNRect`, and `TermNRects`, and retain the `readonly` qualifier on
+`ipcStmProcs` across its header and local declaration. The NeXT Mach port
+assignment is split into two statements that preserve both stored values while
+removing a cast-lvalue. Staging records each adapter's input and output hashes;
+maintained tests check hash mismatch, replacement count, header staging, and
+unlisted-file passthrough.
 
 At configure time, `generated/provenance.json` records source tree and manifest
-hashes, the complete SDK tree, NeXTMach header tree, and compatibility-header
-hashes, compiler/linker/archive tool hashes,
-compiler-rt hash, and original startup object hash. Ninja's CMake regeneration
-dependencies include the tools and pinned build inputs; a changed tool updates
-the provenance define in compile commands so target objects rebuild. Configure
-rejects build directories that overlap the read-only DPS source, startup and
-kernel sources, original compatibility-header trees, SDK, canonical toolchain,
-shared LLVM source, or this project.
+hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
+adapter hashes, the staging script hash, compiler/linker/archive tool hashes,
+compiler-rt hash, and original startup object hash. A maintained identity test
+modifies a temporary copy of the staging script and checks that the build
+fingerprint changes. Ninja's CMake regeneration dependencies include the tools
+and pinned build inputs; a changed tool or staging input updates the provenance
+define in compile commands so target objects rebuild. Configure rejects build
+directories that overlap the read-only DPS source, startup and kernel sources,
+original compatibility-header trees, SDK, canonical toolchain, shared LLVM
+source, or this project.
 
-At `ccc9f1931b3c`, the `DEVELOP` attempt with output-only adapters tried all
+The complete `DEVELOP` archive sweep at source-adapter fingerprint
+`a91a1755578a7a1d7f2216fbfc03a72563baeaa4f04b7ae95d2a6278907efc0c` tried all
 215 C and 9 assembly units with shared Clang 24.0.0. It compiled 199 C units
 and failed 16 C units and all 9 assembly units. Eight complete package
 archives were produced as compile checkpoints: `devpattern` (18 objects),
@@ -122,11 +125,21 @@ archives were produced as compile checkpoints: `devpattern` (18 objects),
 `vm` (18). These archives are not a linked WindowServer and are not runtime
 acceptance.
 
-The remaining C failures are in
+After that sweep, the product package's four C failures were repaired with the
+guarded adapters above. `ninja -C /mnt/build/llvm/next98-compile-20261012/build
+nextstep-windowserver-manifest-tests nextstep-windowserver-stage nextws_product`
+passed, compiling all 23 product C members into
+`libnextstep-windowserver-product.a` (SHA-256
+`143317f9739d625dcf282158fa27c3779d74738c0aa3019f05445cb4fc51f28d`). This is
+a package compile checkpoint; the next complete archive sweep is still needed
+to refresh totals for all source groups.
+
+The previous full-sweep C failures were in
 `bintree/{causeset,extent,drivers,layer,windowlist}.c`, `mp/mpconv12.c`,
 `bitmap/bm34comp.c`, `fonts/fontbuild.c`,
 `graphics/{gstates,pathreduce,pathpriv,stroke}.c`, and
-`product/{event,ipcstream,machportdevice,windowops}.c`.
+`product/{event,ipcstream,machportdevice,windowops}.c`. The product group now
+compiles completely under the same target profile.
 They include old implicit-declaration/static-definition conflicts, incompatible
 function declarations, cast-lvalues, and inline assembly parsed as C. The nine
 assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
@@ -135,9 +148,12 @@ assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
 their historical Motorola syntax and `.stabs` directives need a separate
 translation or assembler compatibility pass.
 
-The latest source, SDK, NeXTMach header tree, toolchain, adapter hashes, and
-build profile are recorded in
+The current source, SDK, NeXTMach header tree, toolchain, adapter and staging
+script hashes, and build profile are recorded in
 `/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`.
+The product package result and its 23 archive members are in
+`product-o0-local-fixes-receipt.json`, with its build log in
+`product-o0-provenance.log`.
 Full-sweep failures, archive members, and hashes are in
 `archive-o0-sourceadapted2-receipt.json`, with its log in
 `archive-o0-sourceadapted2.log`. The original `-g` and `-m68881` profile
