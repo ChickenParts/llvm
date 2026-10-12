@@ -80,10 +80,14 @@ not the SDK's regular `crt0.o`. Its original `crt0.s`, `init_shlibs.c`,
 `nextstep-windowserver-legacy-mach-compat` target preserves the original
 startup recipe by preprocessing a hash-guarded output copy of `crt0.s`,
 translating its Sun assembler syntax, compiling it with the unchanged
-`init_shlibs.c`, and combining both objects with `ld64.lld -arch m68k -r -x`.
+`init_shlibs.c`, and combining both objects with `ld64.lld -arch m68k -r -X`.
 The translator and preprocessor hashes and command are recorded in the startup
 receipt. The seven original startup STABS records are omitted only under an
 explicit opt-in and are listed by source line; no debug-fidelity claim is made.
+LLD warns that `-X` is obsolete; the maintained object check confirms that the
+combined object retains the original non-private local `eprol` symbol. The
+command matches the historical recipe without claiming the old linker's full
+local-symbol stripping behavior.
 
 The same target compiles unchanged libc-34.1 `mach/compat.c` with one private
 state definition for `PORT_ENABLED`, initialized to `PORT_NULL`, in a separate
@@ -191,6 +195,10 @@ The maintained startup/compatibility objects can be built independently:
 ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
   nextstep-windowserver-legacy-mach-compat
 ```
+
+The maintained manifest-test target also checks the rebuilt startup object for
+the original local `eprol` text symbol, the combined `__init_shlibs`, and the
+unresolved `_compat_init` call that the following server link must satisfy.
 
 The maintained `nextstep-windowserver-develop-ps` Ninja target performs the
 original DEVELOP link attempt after its archive and compatibility dependencies

@@ -450,11 +450,11 @@ set(NEXT_COMPAT_STARTUP_OBJECT_INPUTS
   "$<TARGET_OBJECTS:nextws_legacy_mach_startup_objects>")
 add_custom_command(
   OUTPUT "${NEXT_COMPAT_STARTUP_OBJECT}"
-  COMMAND "${NEXT_LINKER}" -arch m68k -r -x -o "${NEXT_COMPAT_STARTUP_OBJECT}"
+  COMMAND "${NEXT_LINKER}" -arch m68k -r -X -o "${NEXT_COMPAT_STARTUP_OBJECT}"
     ${NEXT_COMPAT_STARTUP_OBJECT_INPUTS}
   DEPENDS nextws_legacy_mach_startup_objects ${NEXT_COMPAT_STARTUP_OBJECT_INPUTS}
   COMMAND_EXPAND_LISTS
-  COMMENT "Combining adapted PS crt0 and original init_shlibs with ld -X -r semantics"
+  COMMENT "Combining adapted PS crt0 and original init_shlibs with the original ld -X -r invocation"
   VERBATIM)
 add_custom_target(nextstep-windowserver-legacy-mach-compat
   DEPENDS nextws_legacy_mach_compat "${NEXT_COMPAT_STARTUP_OBJECT}"
@@ -588,6 +588,8 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --sdk-root "${NEXT_SYSROOT}"
     --clang "${NEXT_TOOLCHAIN}/bin/clang"
     --sysroot "${NEXT_SYSROOT}"
+    --startup-object "${NEXT_COMPAT_STARTUP_OBJECT}"
+    --objdump "${NEXT_TOOLCHAIN}/bin/llvm-objdump"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
     --startup-root "${NEXT_STARTUP_ROOT}"
@@ -622,7 +624,7 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --compat-state "${NEXT_COMPAT_STATE_ADAPTER}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --link-script "${NEXT_PS_LINK_SCRIPT}"
-  DEPENDS nextstep-windowserver-stage
+  DEPENDS nextstep-windowserver-stage nextstep-windowserver-legacy-mach-compat
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   COMMENT "Checking manifest, staging, and provenance cases"
   VERBATIM)
