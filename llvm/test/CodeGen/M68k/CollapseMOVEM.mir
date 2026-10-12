@@ -174,3 +174,117 @@ body: |
     MOVM32pm -4, $sp, 4
 
 ...
+# Issue #144: Do not insert a register inside the register range already
+# represented by a collapsed MOVEM, even when its address is adjacent to the
+# current range.  The first two transfers are a valid D0/D3 MOVEM; D1 at -4
+# must remain separate.
+# CHECK-LABEL: Issue144_InteriorInsertLoadDescending
+# CHECK:       movem.l (0,%sp), %d0/%d3
+# CHECK-NEXT:  movem.l (-4,%sp), %d1
+name: Issue144_InteriorInsertLoadDescending
+body: |
+  bb.0:
+    MOVM32mp 1, 0, $sp
+    MOVM32mp 8, 4, $sp
+    MOVM32mp 2, -4, $sp
+
+...
+# CHECK-LABEL: Issue144_InteriorInsertStoreDescending
+# CHECK:       movem.l %d0/%d3, (0,%sp)
+# CHECK-NEXT:  movem.l %d1, (-4,%sp)
+name: Issue144_InteriorInsertStoreDescending
+body: |
+  bb.0:
+    MOVM32pm 0, $sp, 1
+    MOVM32pm 4, $sp, 8
+    MOVM32pm -4, $sp, 2
+
+...
+# A multi-register candidate that spans the existing D0..D3 range cannot be
+# appended just because its mask is numerically larger than the current mask.
+# CHECK-LABEL: Issue144_InteriorInsertLoadAscending
+# CHECK:       movem.l (0,%sp), %d0/%d3
+# CHECK-NEXT:  movem.l (8,%sp), %d1/%d4
+name: Issue144_InteriorInsertLoadAscending
+body: |
+  bb.0:
+    MOVM32mp 1, 0, $sp
+    MOVM32mp 8, 4, $sp
+    MOVM32mp 18, 8, $sp
+
+...
+# CHECK-LABEL: Issue144_InteriorInsertStoreAscending
+# CHECK:       movem.l %d0/%d3, (0,%sp)
+# CHECK-NEXT:  movem.l %d1/%d4, (8,%sp)
+name: Issue144_InteriorInsertStoreAscending
+body: |
+  bb.0:
+    MOVM32pm 0, $sp, 1
+    MOVM32pm 4, $sp, 8
+    MOVM32pm 8, $sp, 18
+
+...
+# MOVEM pseudo masks may transfer several registers, including non-adjacent
+# register numbers.  Address spans are determined by mask population count.
+# CHECK-LABEL: Issue144_MultiMaskLoadAscending
+# CHECK:       movem.l (0,%sp), %d0/%d2-%d3
+name: Issue144_MultiMaskLoadAscending
+body: |
+  bb.0:
+    MOVM32mp 5, 0, $sp
+    MOVM32mp 8, 8, $sp
+
+...
+# CHECK-LABEL: Issue144_MultiMaskLoadDescending
+# CHECK:       movem.l (0,%sp), %d0/%d2-%d3
+name: Issue144_MultiMaskLoadDescending
+body: |
+  bb.0:
+    MOVM32mp 8, 8, $sp
+    MOVM32mp 5, 0, $sp
+
+...
+# CHECK-LABEL: Issue144_MultiMaskStoreAscending
+# CHECK:       movem.l %d0/%d2-%d3, (0,%sp)
+name: Issue144_MultiMaskStoreAscending
+body: |
+  bb.0:
+    MOVM32pm 0, $sp, 5
+    MOVM32pm 8, $sp, 8
+
+...
+# Adjacent starts do not imply adjacent transfers: the second access overlaps
+# the second word of the first two-register mask and must not be collapsed.
+# CHECK-LABEL: Issue144_MultiMaskLoadOverlappingAddress
+# CHECK:       movem.l (0,%sp), %d0-%d1
+# CHECK-NEXT:  movem.l (4,%sp), %d2
+name: Issue144_MultiMaskLoadOverlappingAddress
+body: |
+  bb.0:
+    MOVM32mp 3, 0, $sp
+    MOVM32mp 4, 4, $sp
+
+...
+# CHECK-LABEL: Issue144_MultiMaskStoreOverlappingAddress
+# CHECK:       movem.l %d0-%d1, (0,%sp)
+# CHECK-NEXT:  movem.l %d2, (4,%sp)
+name: Issue144_MultiMaskStoreOverlappingAddress
+body: |
+  bb.0:
+    MOVM32pm 0, $sp, 3
+    MOVM32pm 4, $sp, 4
+
+...
+# Exercise the lowest and highest mask bits, with A0 inside their range.  A0
+# at -4 cannot be merged into the D0/A7 transfers at 0 and +4.
+# CHECK-LABEL: Issue144_RegisterMaskBoundaries
+# CHECK:       movem.l (0,%sp), %d0/%sp
+# CHECK-NEXT:  movem.l (-4,%sp), %a0
+name: Issue144_RegisterMaskBoundaries
+body: |
+  bb.0:
+    MOVM32mp 1, 0, $sp
+    MOVM32mp 32768, 4, $sp
+    MOVM32mp 256, -4, $sp
+
+...

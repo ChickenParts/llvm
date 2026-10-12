@@ -94,9 +94,16 @@ public:
   UpdateType classifyUpdateByMask(unsigned NewMask) const {
     assert(NewMask && "Mask needs to select at least one register");
 
-    if (NewMask > Mask) {
+    if (!Mask)
       return Ascending;
-    } else if (NewMask < Mask) {
+
+    unsigned NewLow = static_cast<unsigned>(llvm::countr_zero(NewMask));
+    unsigned NewHigh = llvm::Log2_32(NewMask);
+    unsigned Low = static_cast<unsigned>(llvm::countr_zero(Mask));
+    unsigned High = llvm::Log2_32(Mask);
+    if (NewLow > High) {
+      return Ascending;
+    } else if (NewHigh < Low) {
       return Descending;
     }
 
@@ -112,16 +119,18 @@ public:
     UpdateType Type = classifyUpdateByMask(M);
     if (Type == Intermixed)
       return false;
+    int Size = 4 * llvm::popcount(static_cast<unsigned>(M));
     if (Start == INT_MIN) {
-      Start = Stop = O;
+      Start = O;
+      Stop = O + Size - 4;
       updateMask(M);
       return true;
-    } else if (Type == Descending && O == Start - 4) {
-      Start -= 4;
+    } else if (Type == Descending && O + Size == Start) {
+      Start = O;
       updateMask(M);
       return true;
     } else if (Type == Ascending && O == Stop + 4) {
-      Stop += 4;
+      Stop = O + Size - 4;
       updateMask(M);
       return true;
     }
