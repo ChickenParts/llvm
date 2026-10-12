@@ -185,7 +185,7 @@ remain untouched. The LLD command supplies `-static`, which its M68k NeXTSTEP
 inputs: the maintained LLD regression `lld/test/MachO/nextstep-fvmlib.s`
 verifies a static executable can retain `LC_LOADFVMLIB` records. The helper
 preserves the pinned recipe's `-seglinkedit -segprot __LINKEDIT rwx r` flags
-for LLD's pending segment-protection support.
+which the maintained M68k NeXTSTEP linker now supports (issue #137).
 
 Before any linker or archive command, the helper verifies the manifest bytes
 against the provenance manifest hash, recomputes the provenance payload
@@ -201,9 +201,10 @@ The final LLD invocation reported three issues: it rejected the historical
 explicit `-static` (now added by the helper), and rejected a scattered
 relocation (LLD support tracked as issue #136). The pinned `pscrt0.o` contains
 a scattered PC-relative long relocation at `__TEXT` offset `0x2c` with value
-`0x68`, matching that last diagnostic. The full link has not been retried with
-`-static`; there is no linked or guest-accepted PS image. The failed command
-and diagnostics are recorded in
+`0x68`, matching that last diagnostic. Root retried with explicit `-static`
+and the integrated #137 protection fix; the final link now reports only the
+scattered-relocation blocker #136. There is no linked or guest-accepted PS
+image. The latest failed command and diagnostics are recorded in
 `/mnt/build/llvm/next98-root-acceptance-20261012/link/DEVELOP-mc68020/PS.link.log`.
 A future successful link will remain pending independent review and will not
 by itself count as server or guest acceptance.
