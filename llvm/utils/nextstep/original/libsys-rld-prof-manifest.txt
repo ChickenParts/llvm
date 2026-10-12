@@ -7,7 +7,7 @@ cflags|-g -O -Wall -DTARGET_PAGESIZE=8192 -I.. -I../../include
 source|ld.c|C|05b33777318cac0a3db5d5583cef8c992a282a492f93388dafff5dde5fa841f3
 source|pass1.c|C|3407a06204905c397fd5ff1b3d70ab290956b44c9178eba737b2da5f2c7f6268
 source|objects.c|C|3a76ad3c443e0e2e5f886380a5dc2ffc123f845fc2392ca9ced3516178069777
-source|sections.c|C|1245d9eb55261d2132458eff7005c4d617c0a59ea4e2eb06748cf632dc71f56
+source|sections.c|C|1245d9eb55261d2132458eff7005c4d6170c0a59ea4e2eb06748cf632dc71f56
 source|cstring_literals.c|C|ca3ae587d8c3f236f923591d5e94231ad245a3a8851ea53f7ea32a70b2626552
 source|symbols.c|C|c2d82c284f74a883916edca1d59f9d2037a102fb64ff50f24a24659c2101570f
 source|fvmlibs.c|C|a45978a2b983f506ac6d7c71efa83a6e4d50a5b28e6108fd49f76d9a5ba2183b
