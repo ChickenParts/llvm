@@ -132,6 +132,18 @@ acceptance is claimed at this component checkpoint.
 
 ## Remaining #82 work
 
+A direct aggregate feature trial now builds all seven projects in the original
+`libsys-44.5/Makefile` order: 643 original objects and 219 indirection objects,
+862 final archive members. This recipe explicitly uses the checked-in
+`libc/IND_LIST`, which has 219 names; it is distinct from the static-libc
+startup's 204-name derived list. Root independently verified the trial archive
+hash and its complete member order against its receipt. Its SHA-256 is
+`9a9c74e472ab30951e75d3b9b93f3dff20dcc0813bd10c6a36d89255dd286e3c`.
+Evidence is `/mnt/build/llvm/next82-prof-aggregate-20261012/trial/libsys-prof-aggregate/`.
+The maintained aggregate target, staged normal-driver link and guest profiling
+still require final integration acceptance; this trial alone does not accept
+them.
+
 All seven original project pools now have component O1 build evidence.
 The original aggregate order, `IND_LIST` indirection,
 indexing, driver linking, staged installation and guest profiling behavior
