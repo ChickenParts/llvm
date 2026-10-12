@@ -22,7 +22,8 @@ end
 
 Dir.mktmpdir("nextstep-windowserver-manifest-") do |temporary_root|
   source_root = File.join(temporary_root, "source")
-  startup_root = File.join(temporary_root, "startup")
+  libc_root = File.join(temporary_root, "libc")
+  startup_root = File.join(libc_root, "next", "csu")
   write(File.join(source_root, "GNUmakefile"))
   write(File.join(source_root, "Makefile"))
   write(File.join(source_root, "makefile.common"))
@@ -61,6 +62,7 @@ Dir.mktmpdir("nextstep-windowserver-manifest-") do |temporary_root|
   write(File.join(startup_root, "crt0.s"))
   write(File.join(startup_root, "init_shlibs.c"))
   write(File.join(startup_root, "pscrt0.o"))
+  write(File.join(libc_root, "IND_LIST"), "_fixture_symbol\n")
 
   expected = File.join(temporary_root, "expected.json")
   stdout, stderr, status = invoke(manifest_script, source_root, startup_root, "--write", expected)
