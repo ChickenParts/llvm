@@ -285,6 +285,18 @@ in `/mnt/build/llvm/nextstep-bringup/guest-runs/next98-rld-fixed-server-20261012
 including `canonical-ps-trial-receipt.json`. Installed module compatibility
 and the later event/desktop startup sequence remain under investigation in #98.
 
+Issue #147 tracks qualification of the event ABI: this build selects mk-108.1
+headers, whose `EVIOST` request and shared-memory queue offsets differ from the
+NeXTSTEP 3.1 SDK. These differences have not been established as the startup
+cause. An isolated diagnostic places its first marker after `nextdict begin`,
+`0 setobjectformat`, and `0 vmreclaim`; none of its phase markers appeared.
+That observation does not establish that `eventscontext` was reached. The
+next diagnostic must mark entry before those setup operators. Its frozen
+receipt is `/mnt/build/llvm/next98-asm-20261012/event-stage-fedbc34b/event-stage-receipt.json`.
+The installed NeXTDimension display module is the only display `reloc` found
+by the read-only guest listing; its requested APIs are absent from PS 45.8.
+No speculative aliases, event-header rewrites, or original OS changes were made.
+
 The host-only `nextstep-windowserver-psvm-bundle` Ninja target stages the
 linked PS image, the current manifest's PS.VM inputs in their original relative
 tree, and a derived `makevm.ps` under `build/psvm-bundle/`. It creates the
