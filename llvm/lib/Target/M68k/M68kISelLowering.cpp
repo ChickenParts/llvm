@@ -157,8 +157,11 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
   }
 
   for (auto OP : {ISD::SMULO, ISD::UMULO}) {
-    setOperationAction(OP, MVT::i8, Custom);
-    setOperationAction(OP, MVT::i16, Custom);
+    // The CCR overflow after a multiply does not describe overflow at the
+    // original i8/i16 width. Let the generic expander compute the full
+    // product and compare its high half for these widths on every CPU.
+    setOperationAction(OP, MVT::i8, Expand);
+    setOperationAction(OP, MVT::i16, Expand);
     // Only the M68020 long multiply instructions report overflow in the CCR.
     // Earlier CPUs must expand the full-width product and test its high half.
     setOperationAction(OP, MVT::i32,
@@ -1753,21 +1756,6 @@ static void lowerOverflowArithmetic(SDValue Op, SelectionDAG &DAG,
   SDValue RHS = N->getOperand(1);
   SDLoc DL(Op);
 
-  unsigned TruncOp = 0;
-  auto PromoteMULO = [&](unsigned ExtOp) {
-    // We don't have 8-bit multiplications, so promote i8 version of U/SMULO
-    // to i16.
-    // Ideally this should be done by legalizer but sadly there is no promotion
-    // rule for U/SMULO at this moment.
-    if (VT == MVT::i8) {
-      LHS = DAG.getNode(ExtOp, DL, MVT::i16, LHS);
-      RHS = DAG.getNode(ExtOp, DL, MVT::i16, RHS);
-      VT = MVT::i16;
-      TruncOp = ISD::TRUNCATE;
-    }
-  };
-
-  bool NoOverflow = false;
   unsigned BaseOp = 0;
   switch (Op.getOpcode()) {
   default:
@@ -1789,36 +1777,22 @@ static void lowerOverflowArithmetic(SDValue Op, SelectionDAG &DAG,
     CC = M68k::COND_CS;
     break;
   case ISD::UMULO:
-    PromoteMULO(ISD::ZERO_EXTEND);
-    NoOverflow = VT != MVT::i32;
-    BaseOp = NoOverflow ? (unsigned)ISD::MUL : (unsigned)M68kISD::UMUL;
+    assert(VT == MVT::i32 && "Only i32 UMULO is custom lowered");
+    BaseOp = M68kISD::UMUL;
     CC = M68k::COND_VS;
     break;
   case ISD::SMULO:
-    PromoteMULO(ISD::SIGN_EXTEND);
-    NoOverflow = VT != MVT::i32;
-    BaseOp = NoOverflow ? (unsigned)ISD::MUL : (unsigned)M68kISD::SMUL;
+    assert(VT == MVT::i32 && "Only i32 SMULO is custom lowered");
+    BaseOp = M68kISD::SMUL;
     CC = M68k::COND_VS;
     break;
   }
 
-  SDVTList VTs;
-  if (NoOverflow)
-    VTs = DAG.getVTList(VT);
-  else
-    // Also sets CCR.
-    VTs = DAG.getVTList(VT, MVT::i8);
-
+  // Also sets CCR.
+  SDVTList VTs = DAG.getVTList(VT, MVT::i8);
   SDValue Arith = DAG.getNode(BaseOp, DL, VTs, LHS, RHS);
   Result = Arith.getValue(0);
-  if (TruncOp)
-    // Right now the only place to truncate is from i16 to i8.
-    Result = DAG.getNode(TruncOp, DL, MVT::i8, Arith);
-
-  if (NoOverflow)
-    CCR = DAG.getConstant(0, DL, N->getValueType(1));
-  else
-    CCR = Arith.getValue(1);
+  CCR = Arith.getValue(1);
 }
 
 SDValue M68kTargetLowering::LowerXALUO(SDValue Op, SelectionDAG &DAG) const {
