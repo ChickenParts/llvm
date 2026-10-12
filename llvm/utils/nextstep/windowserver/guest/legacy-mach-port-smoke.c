@@ -4,7 +4,10 @@
 #include <stdio.h>
 
 #ifdef NEXTSTEP_LEGACY_MACH_DIAGNOSTICS
-#include <libc.h>
+/* NeXTSTEP 3.1's public libc.h declares this exact interface. Keep the
+ * diagnostic independent of that legacy header, whose abort declaration
+ * conflicts with the ANSI stdlib declaration. */
+extern int write(int fd, const void *buffer, int count);
 #define DIAG(message) ((void)write(1, message, sizeof(message) - 1))
 #else
 #define DIAG(message) ((void)0)

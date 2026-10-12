@@ -86,7 +86,6 @@ add_custom_command(
     -o "${NEXT_LEGACY_MACH_DIAGNOSTIC_OBJECT}"
   DEPENDS "${NEXT_LEGACY_MACH_SMOKE_SOURCE}"
     "${CMAKE_CURRENT_LIST_DIR}/../adapters/mach.h"
-    "${NEXT_PUBLIC_INCLUDE_ROOT}/libc.h"
     "${NEXT_PUBLIC_INCLUDE_ROOT}/stdio.h"
     "${NEXT_PUBLIC_INCLUDE_ROOT}/mach_extra.h"
     "${NEXT_SYSROOT}/usr/include/mach/mach.h"
