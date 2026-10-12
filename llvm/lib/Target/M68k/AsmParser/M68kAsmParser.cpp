@@ -1496,13 +1496,18 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
 }
 
 ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
-  // The generic memory-operand parser is also tried for FMOVEM's first
-  // operand. Leave FPU register lists untouched so the instruction's
-  // dedicated mask parser can handle their separate register namespace.
+  // The generic memory-operand parser is also tried for FMOVEM operands.
+  // Defer FPU register lists and FMOVEM.L singleton control masks to their
+  // dedicated parsers instead of treating them as ordinary registers.
   if (getLexer().is(AsmToken::Percent)) {
     AsmToken Lookahead[2];
     if (getLexer().peekTokens(Lookahead) == 2 &&
         Lookahead[0].is(AsmToken::Identifier)) {
+      const M68kOperand &Mnemonic =
+          static_cast<const M68kOperand &>(*Operands.front());
+      bool IsFMovemControlMask = Mnemonic.isToken() &&
+                                 Mnemonic.getToken().equals_insensitive(
+                                     "fmovem.l");
       StringRef RegisterName = Lookahead[0].getString();
       bool IsFPDataRegister = RegisterName.size() == 3 &&
                               RegisterName.starts_with_insensitive("fp") &&
@@ -1513,9 +1518,11 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
                                  RegisterName.equals_insensitive("fpsr") ||
                                  RegisterName.equals_insensitive("fpi") ||
                                  RegisterName.equals_insensitive("fpiar");
-      if ((IsFPDataRegister || IsFPControlRegister) &&
-          (Lookahead[1].is(AsmToken::Minus) ||
-           Lookahead[1].is(AsmToken::Slash)))
+      bool IsFPURegister = IsFPDataRegister || IsFPControlRegister;
+      bool IsFPURegisterMask = Lookahead[1].is(AsmToken::Minus) ||
+                               Lookahead[1].is(AsmToken::Slash);
+      if ((IsFPURegister && IsFPURegisterMask) ||
+          (IsFMovemControlMask && IsFPControlRegister))
         return ParseStatus::NoMatch;
     }
   }
