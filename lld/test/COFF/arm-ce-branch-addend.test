@@ -23,7 +23,8 @@
 # The instruction fields carry the implicit COFF addends. Relocation applies
 # S + A - P - 8, and must replace rather than OR the old immediate bits.
 # VALID: Contents of section .text:
-# VALID-NEXT: 401000 030000eb 000000ea 000000fb fefffffb 0000a0e1
+# VALID-NEXT: 11000 030000eb 000000ea 000000fb fefffffb
+# VALID-NEXT: 11010 0000a0e1
 
 # ALIGN: relocation not aligned
 # RANGE: relocation out of range
@@ -111,6 +112,7 @@ sections:
     Characteristics: [ IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE ]
     Alignment: 4
     VirtualSize: 0x02000010
+    SizeOfRawData: 0x02000010
     SectionData: ''
 symbols:
   - Name: main
@@ -144,6 +146,7 @@ sections:
     Characteristics: [ IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE ]
     Alignment: 4
     VirtualSize: 0x02000010
+    SizeOfRawData: 0x02000010
     SectionData: ''
 symbols:
   - Name: main

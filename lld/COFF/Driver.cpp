@@ -926,6 +926,8 @@ void LinkerDriver::addLibSearchPaths() {
 }
 
 uint64_t LinkerDriver::getDefaultImageBase() {
+  if (ctx.config.subsystem == IMAGE_SUBSYSTEM_WINDOWS_CE_GUI)
+    return 0x10000;
   if (ctx.config.is64())
     return ctx.config.dll ? 0x180000000 : 0x140000000;
   return ctx.config.dll ? 0x10000000 : 0x400000;
@@ -1938,6 +1940,14 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     llvm::TimeTraceScope timeScope2("Machine arg");
     if (auto *arg = args.getLastArg(OPT_machine)) {
       MachineTypes machine = getMachineType(arg->getValue());
+      // Preserve the desktop /machine:arm spelling while selecting A32 for
+      // an explicitly requested Windows CE subsystem.
+      if (StringRef(arg->getValue()).equals_insensitive("arm"))
+        if (auto *subsystemArg = args.getLastArg(OPT_subsystem))
+          if (StringRef(subsystemArg->getValue())
+                  .split(',')
+                  .first.equals_insensitive("windowsce"))
+            machine = IMAGE_FILE_MACHINE_ARM;
       if (machine == IMAGE_FILE_MACHINE_UNKNOWN)
         Fatal(ctx) << "unknown /machine argument: " << arg->getValue();
       setMachine(machine);
@@ -1988,6 +1998,16 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     parseSubsystem(arg->getValue(), &config->subsystem,
                    &config->majorSubsystemVersion,
                    &config->minorSubsystemVersion);
+
+  const bool isWindowsCE =
+      config->subsystem == IMAGE_SUBSYSTEM_WINDOWS_CE_GUI;
+  if (isWindowsCE && !dynamicBaseArg &&
+      !args.hasArg(OPT_fixed, OPT_fixed_no)) {
+    // Windows CE 3.0 images are fixed by default. Preserve the explicit
+    // /fixed[:no] and /dynamicbase[:no] choices above.
+    config->relocatable = false;
+    config->dynamicBase = false;
+  }
 
   // Handle /osversion
   if (auto *arg = args.getLastArg(OPT_osversion)) {
@@ -2280,11 +2300,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       OPT_cetdynamicapisinproc, OPT_cetdynamicapisinproc_no, false);
   config->hotpatchCompat =
       args.hasFlag(OPT_hotpatchcompatible, OPT_hotpatchcompatible_no, false);
-  config->nxCompat = args.hasFlag(OPT_nxcompat, OPT_nxcompat_no, true);
+  config->nxCompat =
+      args.hasFlag(OPT_nxcompat, OPT_nxcompat_no, !isWindowsCE);
   for (auto *arg : args.filtered(OPT_swaprun))
     parseSwaprun(arg->getValue());
   config->terminalServerAware =
-      !config->dll && args.hasFlag(OPT_tsaware, OPT_tsaware_no, true);
+      !config->dll && args.hasFlag(OPT_tsaware, OPT_tsaware_no, !isWindowsCE);
   config->autoImport =
       args.hasFlag(OPT_auto_import, OPT_auto_import_no, config->mingw);
   config->pseudoRelocs = args.hasFlag(

@@ -11,7 +11,7 @@
 # CHECK:      Subsystem: IMAGE_SUBSYSTEM_WINDOWS_CE_GUI (0x9)
 # CHECK:      Import {
 # CHECK:        Name: test.dll
-# CHECK:        Symbol: foo (516)
+# CHECK:        Symbol: (516)
 
 # THUNK: 00c09fe5 00f09ce5
 

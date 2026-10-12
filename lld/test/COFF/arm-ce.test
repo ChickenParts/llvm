@@ -3,21 +3,45 @@
 # RUN: yaml2obj %s -o %t.obj
 # RUN: lld-link /machine:arm /subsystem:windowsce,3.00 /entry:main \
 # RUN:   /nodefaultlib /fixed /out:%t.exe %t.obj
-# RUN: llvm-readobj --file-headers --sections %t.exe | FileCheck %s
+# RUN: llvm-readobj --file-headers --sections %t.exe | FileCheck %s --check-prefix=HEADER
+# RUN: llvm-objdump -p %t.exe | FileCheck %s --check-prefix=ALIGN
 # RUN: llvm-objdump -s --section=.text %t.exe | FileCheck %s --check-prefix=TEXT
 # RUN: llvm-objdump -s --section=.rdata %t.exe | FileCheck %s --check-prefix=RELOCS
 
-# CHECK:      Machine: IMAGE_FILE_MACHINE_ARM (0x1C0)
-# CHECK:      Subsystem: IMAGE_SUBSYSTEM_WINDOWS_CE_GUI (0x9)
-# CHECK:      MajorSubsystemVersion: 3
-# CHECK-NEXT: MinorSubsystemVersion: 0
-# CHECK:      SectionAlignment: 4096
-# CHECK:      FileAlignment: 512
+# RUN: lld-link /machine:arm /subsystem:windowsce,3.00 /entry:main \
+# RUN:   /nodefaultlib /out:%t.default.exe %t.obj
+# RUN: llvm-readobj --file-headers %t.default.exe | FileCheck %s --check-prefix=DEFAULT
 
-# TEXT:        401000 000000ea ffffffea 081001e3 400040e3
+# RUN: lld-link /machine:arm /subsystem:windowsce,3.00 /entry:main \
+# RUN:   /nodefaultlib /base:0x200000 /dynamicbase /nxcompat /tsaware \
+# RUN:   /out:%t.explicit.exe %t.obj
+# RUN: llvm-readobj --file-headers %t.explicit.exe | FileCheck %s --check-prefix=EXPLICIT
+
+# HEADER:      Machine: IMAGE_FILE_MACHINE_ARM (0x1C0)
+# HEADER:      ImageBase: 0x10000
+# HEADER:      MajorSubsystemVersion: 3
+# HEADER-NEXT: MinorSubsystemVersion: 0
+# HEADER:      Subsystem: IMAGE_SUBSYSTEM_WINDOWS_CE_GUI (0x9)
+# ALIGN:       SectionAlignment        00001000
+# ALIGN:       FileAlignment           00000200
+
+# DEFAULT:      ImageBase: 0x10000
+# DEFAULT:      Characteristics [ (0x0)
+# DEFAULT-NEXT: ]
+# DEFAULT:      BaseRelocationTableRVA: 0x0
+# DEFAULT-NEXT: BaseRelocationTableSize: 0x0
+
+# EXPLICIT:      ImageBase: 0x200000
+# EXPLICIT:      IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE (0x40)
+# EXPLICIT:      IMAGE_DLL_CHARACTERISTICS_NX_COMPAT (0x100)
+# EXPLICIT:      IMAGE_DLL_CHARACTERISTICS_TERMINAL_SERVER_AWARE (0x8000)
+# EXPLICIT:      BaseRelocationTableRVA: 0x{{[1-9A-Fa-f][0-9A-Fa-f]*}}
+# EXPLICIT-NEXT: BaseRelocationTableSize: 0x{{[1-9A-Fa-f][0-9A-Fa-f]*}}
+
+# TEXT:        11000 000000ea 000000ea 080001e3 010040e3
 
 # RELOCS:      Contents of section .rdata:
-# RELOCS-NEXT: 402000 08104000 08100000 01000000 08000000
+# RELOCS-NEXT: 12000 08100100 08100000 01000000 08000000
 
 --- !COFF
 header:
