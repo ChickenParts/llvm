@@ -67,6 +67,11 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
                       APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                       const MCSubtargetInfo &STI) const;
 
+  void encodePCRelBranch8(const MCInst &MI, unsigned OpIdx,
+                          unsigned InsertPos, APInt &Value,
+                          SmallVectorImpl<MCFixup> &Fixups,
+                          const MCSubtargetInfo &STI) const;
+
   void encodePCRelBaseDisp32(const MCInst &MI, unsigned OpIdx,
                              unsigned InsertPos, APInt &Value,
                              SmallVectorImpl<MCFixup> &Fixups,
@@ -214,6 +219,29 @@ void M68kMCCodeEmitter::encodePCRelImm(const MCInst &MI, unsigned OpIdx,
 
     addFixup(Fixups, InsertByte, Expr, MCFixup::getDataKindForSize(Size / 8),
              true);
+  }
+}
+
+void M68kMCCodeEmitter::encodePCRelBranch8(
+    const MCInst &MI, unsigned OpIdx, unsigned InsertPos, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
+  const MCOperand &MCO = MI.getOperand(OpIdx);
+  if (MCO.isImm()) {
+    addFixup(Fixups, getBytePosition<8>(InsertPos),
+             MCConstantExpr::create(MCO.getImm(), Ctx),
+             M68k::fixup_M68k_Branch8);
+  } else if (MCO.isExpr()) {
+    const MCExpr *Expr = MCO.getExpr();
+    unsigned InsertByte = getBytePosition<8>(InsertPos);
+
+    // In a byte branch, the PC base is the next instruction word. Account for
+    // the difference between that base and the byte containing the fixup.
+    int LabelOffset = InsertPos < 16 ? static_cast<int>(InsertByte) - 2 : 1;
+    if (LabelOffset)
+      Expr = MCBinaryExpr::createAdd(
+          Expr, MCConstantExpr::create(LabelOffset, Ctx), Ctx);
+
+    addFixup(Fixups, InsertByte, Expr, M68k::fixup_M68k_Branch8, true);
   }
 }
 

@@ -110,6 +110,18 @@ class MxASL_DI<MxType TYPE>
                           !cast<MxEncSize>("MxEncSize"#TYPE.Size)>.Value;
 }
 
+// Register-count ASL has the same register ordering as the other shifts, but
+// uses the arithmetic-shift operation field and must remain distinct from LSL.
+class MxASL_DD<MxType TYPE>
+    : MxInst<(outs TYPE.ROp:$dst), (ins TYPE.ROp:$src, TYPE.ROp:$opd),
+             "asl."#TYPE.Prefix#"\t$opd, $dst", []> {
+  let Constraints = "$src = $dst";
+  let Defs = [CCR];
+  let Inst = MxSREncoding<MxROKind_R, "opd", "dst", MxRODI_L,
+                          MxROOP_AS,
+                          !cast<MxEncSize>("MxEncSize"#TYPE.Size)>.Value;
+}
+
 multiclass MxSROp<string MN, SDNode NODE, bit RODI, bits<2> ROOP> {
 
   let Defs = [CCR] in {
@@ -131,6 +143,9 @@ multiclass MxSROp<string MN, SDNode NODE, bit RODI, bits<2> ROOP> {
 defm SHL : MxSROp<"lsl", shl, MxRODI_L, MxROOP_LS>;
 defm LSR : MxSROp<"lsr", srl, MxRODI_R, MxROOP_LS>;
 defm ASR : MxSROp<"asr", sra, MxRODI_R, MxROOP_AS>;
+
+foreach SZ = [8, 16, 32] in
+  def ASL#SZ#dd : MxASL_DD<!cast<MxType>("MxType"#SZ#"d")>;
 
 foreach SZ = [8, 16, 32] in
   def ASL#SZ#di : MxASL_DI<!cast<MxType>("MxType"#SZ#"d")>;

@@ -251,6 +251,28 @@ foreach cc = [ "cc", "ls", "lt", "eq", "mi", "ne", "ge",
             (operand "$dst", 32, (encoder "encodePCRelImm<32>"))>;
 }
 
+// An explicit short suffix must retain the byte branch form even when its
+// target is out of range. Keep these assembler-only opcodes separate from the
+// relaxable Bcc8 instructions used by code generation.
+class MxBccShort<string cc, string suffix>
+    : MxInst<(outs), (ins MxBrTarget8:$dst),
+             "b"#cc#"."#suffix#"\t$dst", []> {
+  let Inst = (ascend
+    (descend 0b0110, !cast<MxEncCondOp>("MxCC"#cc).Value,
+             (operand "$dst", 8, (encoder "encodePCRelBranch8")))
+  );
+  let isAsmParserOnly = 1;
+  let isBranch = 1;
+  let isTerminator = 1;
+  let Uses = [CCR];
+}
+
+foreach cc = [ "cc", "ls", "lt", "eq", "mi", "ne", "ge",
+               "cs", "pl", "gt", "hi", "vc", "le", "vs"] in {
+  def B#cc#"8S" : MxBccShort<cc, "s">;
+  def B#cc#"8B" : MxBccShort<cc, "b">;
+}
+
 foreach cc = [ "cc", "ls", "lt", "eq", "mi", "ne", "ge",
                "cs", "pl", "gt", "hi", "vc", "le", "vs"] in {
 def : Pat<(MxBrCond bb:$target, !cast<PatLeaf>("MxCOND"#cc), CCR),

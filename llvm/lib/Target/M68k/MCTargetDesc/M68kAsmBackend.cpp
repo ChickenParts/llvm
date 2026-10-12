@@ -53,6 +53,8 @@ public:
                               .CasesLower({"m68020", "m68030", "m68040"}, true)
                               .Default(false)) {}
 
+  MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
+
   void applyFixup(const MCFragment &, const MCFixup &, const MCValue &,
                   uint8_t *Data, uint64_t Value, bool IsResolved) override;
 
@@ -78,6 +80,18 @@ public:
 };
 } // end anonymous namespace
 
+MCFixupKindInfo M68kAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
+  static const MCFixupKindInfo Infos[M68k::NumTargetFixupKinds] = {
+      {"fixup_M68k_Branch8", 0, 8, 0},
+  };
+
+  if (Kind < FirstTargetFixupKind)
+    return MCAsmBackend::getFixupKindInfo(Kind);
+  assert(unsigned(Kind - FirstTargetFixupKind) < M68k::NumTargetFixupKinds &&
+         "Invalid M68k fixup kind");
+  return Infos[Kind - FirstTargetFixupKind];
+}
+
 void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                 const MCValue &Target, uint8_t *Data,
                                 uint64_t Value, bool IsResolved) {
@@ -91,6 +105,26 @@ void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
 
   unsigned Size = 1 << getFixupKindLog2Size(Fixup.getKind());
   assert(Fixup.getOffset() + Size <= F.getSize() && "Invalid fixup offset!");
+  if (IsResolved && Fixup.getKind() == M68k::fixup_M68k_Branch8) {
+    int64_t Displacement = static_cast<int64_t>(Value);
+    if (!isInt<8>(Displacement)) {
+      Asm->getContext().reportError(Fixup.getLoc(),
+                                    "PC-relative displacement out of range");
+      return;
+    }
+    if (Displacement == 0) {
+      Asm->getContext().reportError(
+          Fixup.getLoc(),
+          "short branch displacement uses the zero extension sentinel");
+      return;
+    }
+    if (Allows32BitBranch && Displacement == -1) {
+      Asm->getContext().reportError(
+          Fixup.getLoc(),
+          "short branch displacement uses the long extension sentinel");
+      return;
+    }
+  }
   // Brief indexed addresses and word branch displacements are signed. They
   // cannot use the unsigned overflow allowance of ordinary data fixups: DBcc
   // has no longer encoding to relax to, so truncation would branch elsewhere.
@@ -220,6 +254,11 @@ bool M68kAsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
                                                   bool Resolved) const {
   if (!Resolved)
     return true;
+  // Explicit .s/.b branch opcodes are intentionally not relaxable. Their
+  // dedicated fixup diagnoses overflow and CPU-specific sentinels when the
+  // resolved value is applied.
+  if (Fixup.getKind() == M68k::fixup_M68k_Branch8)
+    return false;
   int64_t Value = static_cast<int64_t>(UnsignedValue);
 
   if (!isInt<32>(Value) || (!Allows32BitBranch && !isInt<16>(Value))) {

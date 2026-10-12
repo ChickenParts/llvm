@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "M68kMCAsmInfo.h"
+#include "M68kFixupKinds.h"
 #include "M68kMCTargetDesc.h"
 
 #include "llvm/ADT/StringSwitch.h"
@@ -36,6 +37,7 @@ public:
     unsigned Log2Size;
     switch (Fixup.getKind()) {
     case FK_Data_1:
+    case M68k::fixup_M68k_Branch8:
       Log2Size = 0;
       break;
     case FK_Data_2:
