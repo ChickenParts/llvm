@@ -234,6 +234,8 @@ public:
   void addAddrOperands(MCInst &Inst, unsigned N) const;
   bool isDivPairAbsW() const;
   bool isDivPairAbsL() const;
+  bool isMulLongAbsW() const;
+  bool isMulLongAbsL() const;
 
   // ARI
   bool isARI() const;
@@ -573,6 +575,39 @@ bool M68kOperand::isDivPairAbsL() const {
   int64_t Value;
   return !MemOp.OuterDisp->evaluateAsAbsolute(Value) || isInt<32>(Value) ||
          isUInt<32>(Value);
+}
+
+bool M68kOperand::isMulLongAbsW() const {
+  if (!isMemOp())
+    return false;
+
+  int64_t Value;
+  if (MemOp.Op == M68kMemOp::Kind::AddrShort)
+    return !MemOp.OuterDisp->evaluateAsAbsolute(Value) || isInt<16>(Value) ||
+           isUInt<16>(Value);
+
+  // Keep short constants compact, but never bind an unresolved symbol to a
+  // relocation that can only represent a 16-bit address.
+  return MemOp.Op == M68kMemOp::Kind::Addr &&
+         MemOp.OuterDisp->evaluateAsAbsolute(Value) &&
+         isInt<16>(Value);
+}
+
+bool M68kOperand::isMulLongAbsL() const {
+  if (!isMemOp())
+    return false;
+
+  int64_t Value;
+  if (MemOp.Op == M68kMemOp::Kind::AddrLong)
+    return !MemOp.OuterDisp->evaluateAsAbsolute(Value) || isInt<32>(Value) ||
+           isUInt<32>(Value);
+
+  // Long is the safe default for an unqualified unresolved absolute symbol.
+  if (MemOp.Op != M68kMemOp::Kind::Addr)
+    return false;
+  if (!MemOp.OuterDisp->evaluateAsAbsolute(Value))
+    return true;
+  return !isInt<16>(Value) && (isInt<32>(Value) || isUInt<32>(Value));
 }
 
 // ARI

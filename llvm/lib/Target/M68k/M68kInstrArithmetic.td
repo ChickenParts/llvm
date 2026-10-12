@@ -1095,9 +1095,9 @@ multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED,
       MxEncAddrMode_p<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
   def NAME#"32f" : MxDiMuOp_LongScalarEAInst<MN, MxARII32,
       MxEncAddrMode_f<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
-  def NAME#"32B" : MxDiMuOp_LongScalarEAInst<MN, MxAL16,
+  def NAME#"32B" : MxDiMuOp_LongScalarEAInst<MN, MxMulLongAbsW,
       MxEncAddrMode_abs<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
-  def NAME#"32b" : MxDiMuOp_LongScalarEAInst<MN, MxAL32,
+  def NAME#"32b" : MxDiMuOp_LongScalarEAInst<MN, MxMulLongAbsL,
       MxEncAddrMode_abs<"opd", true>, CMD, SIGNED, /*MAYLOAD*/true>;
   def NAME#"32q" : MxDiMuOp_LongScalarEAInst<MN, MxPCD32,
       MxEncAddrMode_q<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
@@ -1122,9 +1122,9 @@ multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED,
       MxEncAddrMode_p<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
   def NAME#"Pair32f" : MxDiMuOp_LongMulPairEAInst<MN, MxARII32,
       MxEncAddrMode_f<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
-  def NAME#"Pair32B" : MxDiMuOp_LongMulPairEAInst<MN, MxAL16,
+  def NAME#"Pair32B" : MxDiMuOp_LongMulPairEAInst<MN, MxMulLongAbsW,
       MxEncAddrMode_abs<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
-  def NAME#"Pair32b" : MxDiMuOp_LongMulPairEAInst<MN, MxAL32,
+  def NAME#"Pair32b" : MxDiMuOp_LongMulPairEAInst<MN, MxMulLongAbsL,
       MxEncAddrMode_abs<"opd", true>, CMD, SIGNED, /*MAYLOAD*/true>;
   def NAME#"Pair32q" : MxDiMuOp_LongMulPairEAInst<MN, MxPCD32,
       MxEncAddrMode_q<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;

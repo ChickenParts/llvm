@@ -138,13 +138,19 @@ private:
   void printAL32Mem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
     printAbsMem(MI, opNum, O);
   }
-  void printDivPairAbsWMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
+  void printAbsWMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
     printAbsMem(MI, opNum, O);
     O << ":w";
   }
-  void printDivPairAbsLMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
+  void printAbsLMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
     printAbsMem(MI, opNum, O);
     O << ":l";
+  }
+  void printDivPairAbsWMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
+    printAbsWMem(MI, opNum, O);
+  }
+  void printDivPairAbsLMem(const MCInst *MI, unsigned opNum, raw_ostream &O) {
+    printAbsLMem(MI, opNum, O);
   }
 
   void printPCD8Mem(const MCInst *MI, uint64_t Address, unsigned opNum,

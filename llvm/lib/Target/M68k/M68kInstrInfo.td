@@ -300,6 +300,12 @@ let RenderMethod = "addAddrOperands" in {
   def MxDivPairAbsLClass : MxOpClass<"DivPairAbsL"> {
     let PredicateMethod = "isDivPairAbsL";
   }
+  def MxMulLongAbsWClass : MxOpClass<"MulLongAbsW"> {
+    let PredicateMethod = "isMulLongAbsW";
+  }
+  def MxMulLongAbsLClass : MxOpClass<"MulLongAbsL"> {
+    let PredicateMethod = "isMulLongAbsL";
+  }
 }
 def MxDivPairPCDClass : MxOpClass<"DivPairPCD"> {
   let PredicateMethod = "isDivPairPCD";
@@ -465,6 +471,13 @@ def MxAS32     : MxMemOp<(ops OtherVT), MxSize32, "B", "printAS32Mem", MxAddr32>
 def MxAL8      : MxMemOp<(ops OtherVT), MxSize8,  "b", "printAL8Mem",  MxAddr8>;
 def MxAL16     : MxMemOp<(ops OtherVT), MxSize16, "b", "printAL16Mem", MxAddr16>;
 def MxAL32     : MxMemOp<(ops OtherVT), MxSize32, "b", "printAL32Mem", MxAddr32>;
+
+// Long multiply accepts unqualified symbols as absolute-long by default,
+// while preserving explicit :w/:l absolute widths.
+def MxMulLongAbsW : MxMemOp<(ops OtherVT), MxSize32, "B",
+                            "printAbsWMem", MxMulLongAbsWClass>;
+def MxMulLongAbsL : MxMemOp<(ops OtherVT), MxSize32, "b",
+                            "printAbsLMem", MxMulLongAbsLClass>;
 
 def MxDivPairAS32 : MxMemOp<(ops OtherVT), MxSize32, "B", "printDivPairAbsWMem",
                            MxDivPairAbsWClass>;
