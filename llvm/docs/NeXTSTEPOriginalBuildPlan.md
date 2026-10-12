@@ -1,6 +1,25 @@
 # NeXTSTEP original-source build expansion
 
-## Remaining #82 acceptance work (2026-10-11)
+## Current #82 checkpoint (2026-10-12)
+
+The complete original PROF package is now built, installed, driver-linked and
+accepted for bounded guest execution with shared compiler `0f8bb3a3ce89`.
+All seven project pools supply 643 original objects; the original checked-in
+219-name `IND_LIST` yields an indexed 862-member `libsys_p.a`. The normal
+`clang -pg` executable exits zero, its independent output verifier and saved
+recheck exit zero, and the missing-file negative check exits one. Read-only
+guest extraction confirms both executable hashes and identical saved/current
+profiling output. The maintained Ninja output gate passes with four valid
+count-one arcs. Details and reproducible targets are in
+`NeXTSTEPProfilingComponentsAcceptance.md`; frozen guest evidence lives in
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next82-full-prof-20261012/`.
+
+Remaining #82 work is broader original libc/component, utility/library and
+Objective-C behavior beyond the bounded fixtures. Complete API coverage is
+not inferred from archive membership or this profiling run. Source-built ROM
+and OS acceptance retain their separate gates below and in #97/#98.
+
+## Earlier libc and firmware checkpoints (2026-10-11)
 
 The original STD `libc_static.a` and Bourne shell now build and link through the
 maintained CMake/Ninja overlay. On canonical/shared compiler `d4a79de91146`,
