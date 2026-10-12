@@ -47,15 +47,25 @@ payload SHA256 is
 `8de3fc447a92b9f1891b0a0ac976dbfd581203a564e94925b8ab941261afeac5`.
 The checks cover original buffer content retention, not VM truncation extent.
 
-Objective-C acceptance remains blocked by #130. Its 32-check fixture fails
-before main because the linked image lacks the legacy selector-string section.
-An independently rebuilt Clang candidate emits the section in its object and
-passes the NeXT/Darwin regression, but the existing Mach-O linker folds that
-section into generic cstrings. Linker preservation and exact guest execution
-are required before promoting this batch to the shared compiler. The original
-empty-module regression also passes with the candidate. Initial and candidate
-failure screenshots are preserved; their stale profiling output is not
-accepted as Objective-C evidence.
+Objective-C now passes all 32 checks with shell status zero after rebuilding
+all original PROF objects with the corrected compiler and linker. Its exact
+payload SHA256 is
+`0d0df340980f10d33adc71280d879f6aa7a03fd3add7d6a8dd62290ea29d6d10`.
+Guest extraction matches that hash; its fresh profiling output is 51362 bytes.
+The screenshot `all-rebuilt-result.png` and paused `disk-frozen.raw` preserve
+both successful markers. Earlier failed runs and their stale profiling output
+are retained as diagnosis evidence, not accepted profiling results.
+
+The #130 fixes emit and preserve `__OBJC,__selector_strs`; cstring pooling keeps
+its segment/section identity and independent deduplication. The five focused
+Clang/LLD regressions pass, including NeXT/Darwin emission, legacy empty module,
+selector pool deduplication and reference resolution, and existing cstring
+alignment/deduplication. The host fixture checker rejects missing or misplaced
+selector sections. Rebuild existing Objective-C objects together to avoid
+mixing legacy cstring metadata with the corrected selector pool.
+
+The full original build also exercised a corrected resource-directory option
+forwarding path in the maintained PROF gmon CMake helper.
 
 Patty 0.122.0 reviewed the fixture packet for $0.013889 within the authorized
 $0.25 cap. Findings were checked against original implementations: labels and
