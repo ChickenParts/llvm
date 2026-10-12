@@ -18,6 +18,8 @@ OptionParser.new do |parser|
   parser.on("--sdk-root PATH") { |value| options[:sdk_root] = value }
   parser.on("--clang PATH") { |value| options[:clang] = value }
   parser.on("--sysroot PATH") { |value| options[:sysroot] = value }
+  parser.on("--startup-object PATH") { |value| options[:startup_object] = value }
+  parser.on("--objdump PATH") { |value| options[:objdump] = value }
   parser.on("--host-cc PATH") { |value| options[:host_cc] = value }
 end.parse!
 
@@ -43,6 +45,8 @@ abort "pinned startup source changed before the adapter test" unless sha256(star
 original_startup_bytes = File.binread(startup_source)
 original_compat_bytes = File.binread(compat_source)
 script = File.expand_path("prepare_compat_startup.rb", __dir__)
+startup_object = File.realpath(options.fetch(:startup_object))
+objdump = File.realpath(options.fetch(:objdump))
 
 Dir.mktmpdir("nextstep-legacy-mach-compat-test-") do |directory|
   output_root = File.join(directory, "adapted")
@@ -140,6 +144,15 @@ end
 
 abort "startup adapter modified its read-only source" unless File.binread(startup_source) == original_startup_bytes
 abort "compatibility test modified the original compat.c" unless File.binread(compat_source) == original_compat_bytes
+
+startup_symbols = run(objdump, "--macho", "--syms", startup_object)
+unless startup_symbols.lines.any? { |line| line.match?(/\sl\s+F __TEXT,__text eprol\s*\z/) }
+  abort "adapted startup object did not preserve the original local eprol text symbol (-X behavior)"
+end
+unless startup_symbols.lines.any? { |line| line.match?(/\bg\s+F __TEXT,__text __init_shlibs\s*\z/) } &&
+       startup_symbols.lines.any? { |line| line.match?(/\*UND\* _compat_init\s*\z/) }
+  abort "adapted startup object lost original init_shlibs or the compatibility call reference"
+end
 
 Dir.mktmpdir("nextstep-legacy-mach-compat-semantics-") do |directory|
   sdk_root = File.realpath(options.fetch(:sdk_root))

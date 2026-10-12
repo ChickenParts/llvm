@@ -441,7 +441,8 @@ module NextstepWindowServerLink
         "preprocessor" => startup_report.fetch("preprocessor"),
         "translator" => startup_report.fetch("translator"),
         "receipt" => { "path" => startup_report_path, "sha256" => sha256(startup_report_path) },
-        "combination" => "original init_shlibs.c with adapted crt0.s using ld64.lld -arch m68k -r -x"
+        "combination" => "original init_shlibs.c with adapted crt0.s using ld64.lld -arch m68k -r -X",
+        "local_symbol_behavior" => "LLD warns that -X is obsolete; the maintained object test confirms local eprol is retained"
       }
 
       compat_archive = File.realpath(options.fetch(:compat_archive))
