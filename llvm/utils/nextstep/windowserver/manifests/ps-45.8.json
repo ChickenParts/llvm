@@ -1044,6 +1044,12 @@
       "pscrt0.o": "b6bddfa24c3802d73fe36c19cd312852b1269897d3cdeebd646c89f5bd77f67b"
     }
   },
+  "startup_indirection_manifest": {
+    "root": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/libc",
+    "files": {
+      "IND_LIST": "124652043bad1f371728f66a7b235140bb717e0f6d273c7faeb24b3f1d516791"
+    }
+  },
   "tracked_inputs": {
     "GNUmakefile": "a25fa560ec8d7159cfcb746916e7fe07a51924c3ada50329acc3ea489944ebf3",
     "Makefile": "a0e0552afbded0aa63403953f9032e91d3882a0f5197c8d1556fc0f294ed5bbd",

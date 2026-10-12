@@ -33,6 +33,53 @@ def sha256(path)
   Digest::SHA256.file(path).hexdigest
 end
 
+def macho_external_symbols(path)
+  bytes = File.binread(path)
+  abort "#{path} is not a big-endian 32-bit Mach-O object" unless
+    bytes.byteslice(0, 4) == [0xfeedface].pack("N")
+  _magic, _cpu, _subtype, filetype, command_count, command_bytes, _flags =
+    bytes.byteslice(0, 28).unpack("N7")
+  abort "#{path} is not MH_OBJECT" unless filetype == 1
+  command_offset = 28
+  symbol_table = nil
+  command_count.times do
+    abort "#{path} has a truncated load command" if command_offset + 8 > bytes.bytesize
+    command, command_size = bytes.byteslice(command_offset, 8).unpack("N2")
+    abort "#{path} has an invalid load-command size" if command_size < 8
+    abort "#{path} has a load command outside sizeofcmds" if
+      command_offset + command_size > 28 + command_bytes
+    if command == 2 # LC_SYMTAB
+      abort "#{path} has multiple LC_SYMTAB commands" if symbol_table
+      symbol_table = bytes.byteslice(command_offset + 8, 16)&.unpack("N4")
+    end
+    command_offset += command_size
+  end
+  abort "#{path} load commands do not match sizeofcmds" unless
+    command_offset == 28 + command_bytes
+  abort "#{path} has no valid LC_SYMTAB" unless symbol_table
+  symbol_offset, symbol_count, string_offset, string_size = symbol_table
+  abort "#{path} symbol table is out of bounds" unless
+    symbol_offset + symbol_count * 12 <= bytes.bytesize &&
+    string_offset + string_size <= bytes.bytesize
+  strings = bytes.byteslice(string_offset, string_size)
+  symbols = {}
+  symbol_count.times do |index|
+    string_index, type, section, description, value =
+      bytes.byteslice(symbol_offset + index * 12, 12).unpack("NCCnN")
+    next if (type & 0x01).zero? # indr -n operates on N_EXT entries only.
+    abort "#{path} external nlist has an invalid string-table index" if
+      string_index >= strings.bytesize
+    terminator = strings.index("\0", string_index)
+    abort "#{path} external nlist name is not NUL-terminated" unless terminator
+    name = strings.byteslice(string_index, terminator - string_index)
+    next if name.empty?
+    abort "#{path} contains duplicate external symbol #{name}" if symbols.key?(name)
+    symbols[name] = { "type" => type, "section" => section,
+                      "description" => description, "value" => value }
+  end
+  symbols
+end
+
 startup_root = File.realpath(options.fetch(:startup_root))
 manifest_path = File.realpath(options.fetch(:manifest))
 pinned_manifest_path = File.realpath(options.fetch(:pinned_manifest))
@@ -40,9 +87,20 @@ manifest = JSON.parse(File.read(manifest_path))
 compat_source = File.realpath(options.fetch(:compat_source))
 startup_source = File.join(startup_root, "crt0.s")
 startup_hash = manifest.dig("startup_source_manifest", "files", "crt0.s")
+original_startup_object = File.join(startup_root, "pscrt0.o")
+original_startup_object_hash = manifest.dig("startup_source_manifest", "files", "pscrt0.o")
+ind_list_path = File.join(manifest.dig("startup_indirection_manifest", "root"), "IND_LIST")
+ind_list_hash = manifest.dig("startup_indirection_manifest", "files", "IND_LIST")
 abort "fixture manifest does not pin crt0.s" unless startup_hash
 abort "pinned startup source changed before the adapter test" unless sha256(startup_source) == startup_hash
+abort "fixture manifest does not pin the original startup object" unless original_startup_object_hash
+abort "original startup object changed before the adapter test" unless
+  sha256(original_startup_object) == original_startup_object_hash
+abort "fixture manifest does not pin IND_LIST" unless ind_list_hash
+abort "pinned IND_LIST changed before the adapter test" unless sha256(ind_list_path) == ind_list_hash
 original_startup_bytes = File.binread(startup_source)
+original_startup_object_bytes = File.binread(original_startup_object)
+original_ind_list_bytes = File.binread(ind_list_path)
 original_compat_bytes = File.binread(compat_source)
 script = File.expand_path("prepare_compat_startup.rb", __dir__)
 startup_object = File.realpath(options.fetch(:startup_object))
@@ -67,6 +125,8 @@ Dir.mktmpdir("nextstep-legacy-mach-compat-test-") do |directory|
   hook = "\tbsr.l _compat_init"
   abort "startup adapter must insert exactly one compatibility initializer" unless
     adapted.scan(hook).length == 1
+  abort "compatibility hook was incorrectly processed by the original IND_LIST install pass" unless
+    adapted.scan(/\b_compat_init\b/).length == 1 && !adapted.match?(/\b__compat_init\b/)
   lines = adapted.lines
   indirect_calls = lines.each_index.select do |index|
     lines[index].match?(/\A[ \t]*jsr \(%a0\)\s*\z/)
@@ -114,6 +174,23 @@ Dir.mktmpdir("nextstep-legacy-mach-compat-test-") do |directory|
     receipt.dig("adaptation", "long_branch_targets") == {
       "__init_shlibs" => 1, "_compat_init" => 1, "_main" => 1, "_exit" => 1
     }
+  indr_receipt = receipt.fetch("indr_n_install")
+  abort "startup receipt does not pin the exact libc IND_LIST" unless
+    indr_receipt.dig("list", "path") == ind_list_path &&
+    indr_receipt.dig("list", "sha256") == ind_list_hash &&
+    indr_receipt.dig("list", "entry_count") == original_ind_list_bytes.lines.length
+  expected_indirection = {
+    "_NXArgc" => ["__NXArgc", 3],
+    "_NXArgv" => ["__NXArgv", 3],
+    "_environ" => ["__environ", 3],
+    "_mach_init_routine" => ["__mach_init_routine", 3]
+  }
+  recorded_indirection = indr_receipt.fetch("renamed_original_startup_symbols").transform_values do |entry|
+    [entry.fetch("to"), entry.fetch("token_count")]
+  end
+  abort "startup receipt does not record the exact original startup IND_LIST rewrite" unless
+    recorded_indirection == expected_indirection &&
+    indr_receipt.fetch("new_compatibility_hook_excluded").include?("inserted after")
 
   bad_root = File.join(directory, "tampered-startup")
   FileUtils.mkdir_p(bad_root)
@@ -143,6 +220,10 @@ Dir.mktmpdir("nextstep-legacy-mach-compat-test-") do |directory|
 end
 
 abort "startup adapter modified its read-only source" unless File.binread(startup_source) == original_startup_bytes
+abort "startup adapter modified the original startup object" unless
+  File.binread(original_startup_object) == original_startup_object_bytes
+abort "startup adapter modified the pinned libc IND_LIST" unless
+  File.binread(ind_list_path) == original_ind_list_bytes
 abort "compatibility test modified the original compat.c" unless File.binread(compat_source) == original_compat_bytes
 
 startup_symbols = run(objdump, "--macho", "--syms", startup_object)
@@ -153,6 +234,28 @@ unless startup_symbols.lines.any? { |line| line.match?(/\bg\s+F __TEXT,__text __
        startup_symbols.lines.any? { |line| line.match?(/\*UND\* _compat_init\s*\z/) }
   abort "adapted startup object lost original init_shlibs or the compatibility call reference"
 end
+
+original_external = macho_external_symbols(original_startup_object)
+adapted_external = macho_external_symbols(startup_object)
+expected_adapted_names = (original_external.keys + ["_compat_init"]).sort
+abort "adapted startup external symbol names differ from pinned pscrt0.o plus the new hook" unless
+  adapted_external.keys.sort == expected_adapted_names
+original_external.each do |name, original_symbol|
+  adapted_symbol = adapted_external.fetch(name)
+  unless (adapted_symbol.fetch("type") & 0x0f) == (original_symbol.fetch("type") & 0x0f) &&
+         adapted_symbol.fetch("section") == original_symbol.fetch("section")
+    abort "adapted startup changed the external binding class for #{name}"
+  end
+end
+%w[__environ __NXArgc __NXArgv].each do |name|
+  abort "adapted startup is missing original public global #{name}" unless adapted_external.key?(name)
+end
+mach_init_symbol = adapted_external.fetch("__mach_init_routine")
+unless (mach_init_symbol.fetch("type") & 0x0e).zero? && mach_init_symbol.fetch("value") == 4
+  abort "adapted startup did not preserve the SDK Mach initializer common symbol ABI"
+end
+abort "adapted startup retained an obsolete single-underscore Mach initializer" if
+  adapted_external.key?("_mach_init_routine")
 
 Dir.mktmpdir("nextstep-legacy-mach-compat-semantics-") do |directory|
   sdk_root = File.realpath(options.fetch(:sdk_root))

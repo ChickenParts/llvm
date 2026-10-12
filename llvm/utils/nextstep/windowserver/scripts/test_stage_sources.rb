@@ -23,7 +23,8 @@ end
 
 Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
   source_root = File.join(temporary_root, "source")
-  startup_root = File.join(temporary_root, "startup")
+  libc_root = File.join(temporary_root, "libc")
+  startup_root = File.join(libc_root, "next", "csu")
   allowed_root = temporary_root
   FileUtils.mkdir_p(allowed_root)
 
@@ -65,6 +66,7 @@ Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
   write(File.join(startup_root, "crt0.s"))
   write(File.join(startup_root, "init_shlibs.c"))
   write(File.join(startup_root, "pscrt0.o"))
+  write(File.join(libc_root, "IND_LIST"), "_fixture_symbol\n")
 
   pinned_manifest = File.join(temporary_root, "pinned.json")
   source_adapters = File.join(temporary_root, "source-adapters.json")

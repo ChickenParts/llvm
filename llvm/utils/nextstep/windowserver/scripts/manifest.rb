@@ -123,6 +123,10 @@ def build_manifest(source_root, startup_root)
   startup_inputs.each do |path|
     raise "missing pinned startup input: #{path}" unless File.file?(path)
   end
+  startup_indirection_root = File.realpath(File.join(startup, "../.."))
+  startup_indirection_list = File.join(startup_indirection_root, "IND_LIST")
+  raise "missing pinned startup indirection list: #{startup_indirection_list}" unless
+    File.file?(startup_indirection_list)
 
   product_vars = make_variables(File.join(root, "product/Makefile"))
   psvm_inputs = words(product_vars.fetch("INIT_FILES")).map do |path|
@@ -200,6 +204,10 @@ def build_manifest(source_root, startup_root)
       "files" => %w[Makefile crt0.s init_shlibs.c make_initsyms.c pscrt0.o]
         .select { |file| File.file?(File.join(startup, file)) }
         .to_h { |file| [file, sha256(File.join(startup, file))] }
+    },
+    "startup_indirection_manifest" => {
+      "root" => startup_indirection_root,
+      "files" => { "IND_LIST" => sha256(startup_indirection_list) }
     },
     "tracked_inputs" => tracked_inputs.to_h do |relative|
       [relative, sha256(checked_source_path(root, relative))]
