@@ -609,6 +609,12 @@ ABIArgInfo ARMABIInfo::classifyReturnType(QualType RetTy, bool isVariadic,
     if (isEmptyRecord(getContext(), RetTy, false))
       return ABIArgInfo::getIgnore();
 
+    // Windows CE ARM uses an indirect result pointer for record returns,
+    // including integer-like records that generic APCS returns in r0.
+    if (getTarget().getTriple().isWindowsCE() && RetTy->isRecordType())
+      return getNaturalAlignIndirect(RetTy,
+                                     getDataLayout().getAllocaAddrSpace());
+
     // Complex types are all returned as packed integers.
     //
     // FIXME: Consider using 2 x vector types if the back end handles them

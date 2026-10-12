@@ -49,12 +49,19 @@ void ARMTargetInfo::setABIAPCS(bool IsAAPCS16) {
 
   if (IsAAPCS16)
     DoubleAlign = LongLongAlign = LongDoubleAlign = SuitableAlign = 64;
-  else
+  else if (getTriple().isWindowsCE()) {
+    // eVC's APCS calling convention uses eight-byte data alignment for these
+    // types, while still packing arguments into consecutive core registers.
+    DoubleAlign = LongLongAlign = LongDoubleAlign = 64;
+    SuitableAlign = 32;
+  } else
     DoubleAlign = LongLongAlign = LongDoubleAlign = SuitableAlign = 32;
   BFloat16Width = BFloat16Align = 16;
   BFloat16Format = &llvm::APFloat::BFloat();
 
-  WCharType = SignedInt;
+  // Windows CE keeps its 16-bit wchar_t type even when using an APCS ABI.
+  if (!getTriple().isWindowsCE())
+    WCharType = SignedInt;
 
   // Do not respect the alignment of bit-field types when laying out
   // structures. This corresponds to PCC_BITFIELD_TYPE_MATTERS in gcc.
@@ -272,8 +279,9 @@ ARMTargetInfo::ARMTargetInfo(const llvm::Triple &Triple,
     } else {
       setABI("apcs-gnu");
     }
+  } else if (Triple.isWindowsCE()) {
+    setABI("apcs-gnu");
   } else if (Triple.isOSWindows()) {
-    // FIXME: this is invalid for WindowsCE
     setABI("aapcs");
   } else {
     // Select the default based on the platform.

@@ -16,8 +16,14 @@
 // RUN: %clang -target thumb--darwin- -arch armv7m %s -### -o %t.o 2>&1 \
 // RUN:   | FileCheck -check-prefix=CHECK-AAPCS %s
 
-// Windows targets default to AAPCS, regardless of environment
+// Desktop Windows targets default to AAPCS, regardless of environment.
 // RUN: %clang -target arm--windows-gnueabi %s -### -o %t.o 2>&1 \
+// RUN:   | FileCheck -check-prefix=CHECK-AAPCS %s
+// Windows CE keeps its legacy ARM procedure-call standard by default.
+// RUN: %clang -target armv4-unknown-windowsce %s -### -o %t.o 2>&1 \
+// RUN:   | FileCheck -check-prefix=CHECK-APCS-GNU %s
+// An explicit ABI choice still overrides the Windows CE default.
+// RUN: %clang -target armv4-unknown-windowsce -mabi=aapcs %s -### -o %t.o 2>&1 \
 // RUN:   | FileCheck -check-prefix=CHECK-AAPCS %s
 
 // NetBSD defaults to apcs-gnu, but can also use aapcs

@@ -43,14 +43,21 @@ static std::string computeARMDataLayout(const Triple &TT, StringRef ABIName) {
   // ARM/Thumb state).
   Ret += "-Fi8";
 
-  // ABIs other than APCS have 64 bit integers with natural alignment.
-  if (ABI != ARM::ARM_ABI_APCS)
+  // ABIs other than APCS have 64 bit integers with natural alignment. Windows
+  // CE uses the APCS calling convention but retains eVC's natural data
+  // alignment for 64 bit integers.
+  if (ABI != ARM::ARM_ABI_APCS || TT.isWindowsCE())
     Ret += "-i64:64";
 
   // We have 64 bits floats. The APCS ABI requires them to be aligned to 32
-  // bits, others to 64. We always try to align to 64 bits.
-  if (ABI == ARM::ARM_ABI_APCS)
-    Ret += "-f64:32:64";
+  // bits, others to 64. Windows CE uses APCS argument passing with 64 bit
+  // data alignment, as in eVC.
+  if (ABI == ARM::ARM_ABI_APCS) {
+    if (TT.isWindowsCE())
+      Ret += "-f64:64:64";
+    else
+      Ret += "-f64:32:64";
+  }
 
   // We have 128 and 64 bit vectors. The APCS ABI aligns them to 32 bits, others
   // to 64. We always ty to give them natural alignment.

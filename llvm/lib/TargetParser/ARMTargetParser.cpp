@@ -547,9 +547,13 @@ StringRef ARM::computeDefaultTargetABI(const Triple &TT) {
     if (TT.isWatchABI())
       return "aapcs16";
     return "apcs-gnu";
-  } else if (TT.isOSWindows())
-    // FIXME: this is invalid for WindowsCE.
+  } else if (TT.isWindowsCE()) {
+    // Windows CE uses the older ARM procedure-call standard. Desktop Windows
+    // ARM uses AAPCS.
+    return "apcs-gnu";
+  } else if (TT.isOSWindows()) {
     return "aapcs";
+  }
 
   // Select the default based on the platform.
   switch (TT.getEnvironment()) {
