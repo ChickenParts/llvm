@@ -5,6 +5,13 @@
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/main-alias.s -o %t/main-alias.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/late-aux-use.s -o %t/late-aux-use.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/host-import.s -o %t/hostimport.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-main.s -o %t/setjmp-main.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-local.s -o %t/setjmp-local.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-host-import.s -o %t/setjmp-host-import.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-host-wrong-marker.s -o %t/setjmp-host-wrong-marker.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-wrong-marker-duplicate.s -o %t/setjmp-wrong-marker-duplicate.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-host-nonzero-marker.s -o %t/setjmp-host-nonzero-marker.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/setjmp-nonzero-marker-duplicate.s -o %t/setjmp-nonzero-marker-duplicate.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local.s -o %t/local.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/local-aux.s -o %t/local-aux.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/host-alias.s -o %t/host-alias.o
@@ -15,12 +22,20 @@
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/duplicate-absolute.s -o %t/duplicate-absolute.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/host-import-partial.s -o %t/hostimportpartial.o
 # RUN: llvm-ar rcs %t/libhost-imports.a %t/hostimport.o
+# RUN: llvm-ar rcs %t/libsetjmp-host-imports.a %t/setjmp-host-import.o
 # RUN: llvm-ar rcs %t/libhost-alias.a %t/host-alias.o %t/hostimport.o
 # RUN: llvm-ar rcs %t/liblocal.a %t/local.o
 # RUN: llvm-ar rcs %t/liblocal-aux.a %t/local-aux.o
 # RUN: llvm-ar rcs %t/liblocal-alias.a %t/local-alias.o
 # RUN: ld64.lld -arch m68k -static -e _start -o %t/object-host-first %t/main.o %t/hostimport.o %t/local.o
 # RUN: llvm-nm %t/object-host-first | FileCheck %s --check-prefix=LOCAL
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/setjmp-local-replacement %t/setjmp-main.o %t/setjmp-local.o %t/libsetjmp-host-imports.a -why_load | FileCheck %s --check-prefix=SETJMP-ARCHIVE-LOAD
+# RUN: llvm-nm %t/setjmp-local-replacement | FileCheck %s --check-prefix=SETJMP-LOCAL-NM
+# RUN: ld64.lld -arch m68k -static -e _start -u .file_definition_libsys_s.B.shlib_setjmp.o -o %t/setjmp-marker-forces-host %t/main-empty.o %t/libsetjmp-host-imports.a -why_load | FileCheck %s --check-prefix=SETJMP-MARKER-LOAD
+# RUN: ld64.lld -arch m68k -static -e _start -u .file_definition_libsys_s.B.shlib_setjmp.o -o %t/setjmp-local-marker-satisfies %t/main-empty.o %t/setjmp-local.o %t/libsetjmp-host-imports.a
+# RUN: llvm-nm %t/setjmp-local-marker-satisfies | FileCheck %s --check-prefix=SETJMP-LOCAL-MARKER-NM --implicit-check-not=" A _longjmp" --implicit-check-not=" A _setjmp"
+# RUN: ld64.lld -arch m68k -static -e _start -o %t/setjmp-host-first %t/setjmp-main.o %t/setjmp-host-import.o %t/setjmp-local.o
+# RUN: llvm-nm %t/setjmp-host-first | FileCheck %s --check-prefix=SETJMP-LOCAL-NM
 # RUN: ld64.lld -arch m68k -static -e _start -o %t/object-local-first %t/main.o %t/local.o %t/hostimport.o
 # RUN: llvm-nm %t/object-local-first | FileCheck %s --check-prefix=LOCAL
 # RUN: ld64.lld -arch m68k -static -e _start -o %t/archive-host-first %t/main.o %t/libhost-imports.a %t/liblocal.a -why_load | FileCheck %s --check-prefix=LOCAL-ARCHIVE-LOAD
@@ -48,6 +63,8 @@
 # RUN: llvm-nm %t/common-local-first | FileCheck %s --check-prefix=IMPORT
 # RUN: not ld64.lld -arch m68k -static -e _start -o %t/ordinary-absolute-duplicate %t/ordinary-absolute.o %t/duplicate-absolute.o 2>&1 | FileCheck %s --check-prefix=DUPLICATE-ABSOLUTE
 # RUN: not ld64.lld -arch m68k -static -e _start -o %t/partial-marker-absolute-duplicate %t/hostimportpartial.o %t/duplicate-absolute.o 2>&1 | FileCheck %s --check-prefix=PARTIAL-MARKER-DUPLICATE
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/wrong-marker-duplicate %t/main-empty.o %t/setjmp-host-wrong-marker.o %t/setjmp-wrong-marker-duplicate.o 2>&1 | FileCheck %s --check-prefix=WRONG-MARKER-DUPLICATE
+# RUN: not ld64.lld -arch m68k -static -e _start -o %t/nonzero-marker-duplicate %t/main-empty.o %t/setjmp-host-nonzero-marker.o %t/setjmp-nonzero-marker-duplicate.o 2>&1 | FileCheck %s --check-prefix=NONZERO-MARKER-DUPLICATE
 
 # LOCAL: {{[0-9a-f]+}} T _runtime_entry
 # LOCAL-ARCHIVE-LOAD: _runtime_entry forced load of {{.*}}liblocal.a(local.o)
@@ -65,6 +82,16 @@
 # DUPLICATE-ABSOLUTE: >>> defined in {{.*}}ordinary-absolute.o
 # DUPLICATE-ABSOLUTE: >>> defined in {{.*}}duplicate-absolute.o
 # PARTIAL-MARKER-DUPLICATE: error: duplicate symbol: _ordinary_absolute
+# SETJMP-ARCHIVE-LOAD: _longjmp forced load of {{.*}}libsetjmp-host-imports.a(setjmp-host-import.o)
+# SETJMP-LOCAL-NM: {{[0-9a-f]+}} T __longjmp
+# SETJMP-LOCAL-NM: {{[0-9a-f]+}} T __setjmp
+# SETJMP-LOCAL-NM: 05002864 A _longjmp
+# SETJMP-LOCAL-NM: 05002ec4 A _setjmp
+# SETJMP-MARKER-LOAD: .file_definition_libsys_s.B.shlib_setjmp.o forced load of {{.*}}libsetjmp-host-imports.a(setjmp-host-import.o)
+# SETJMP-LOCAL-MARKER-NM: {{[0-9a-f]+}} T __longjmp
+# SETJMP-LOCAL-MARKER-NM: {{[0-9a-f]+}} T __setjmp
+# WRONG-MARKER-DUPLICATE: error: duplicate symbol: .file_definition_otherlib.B.shlib_setjmp.o
+# NONZERO-MARKER-DUPLICATE: error: duplicate symbol: .file_definition_libsys_s.B.shlib_setjmp.o
 
 #--- main.s
 .section __TEXT,__text
@@ -103,6 +130,68 @@ _runtime_entry = 0x05002858
 .globl .file_definition_libsys_s.B.shlib_hostimport.o
 .set .file_definition_libsys_s.B.shlib_hostimport.o, 0
 .globl .shared_library_information_libsys_s.B.shlib
+
+#--- setjmp-main.s
+.section __TEXT,__text
+.globl _start
+_start:
+  jsr __setjmp
+  jsr __longjmp
+  jsr _setjmp
+  jsr _longjmp
+  rts
+
+#--- setjmp-local.s
+.section __TEXT,__text
+.globl __setjmp
+__setjmp:
+  moveq #42, %d0
+  rts
+.globl __longjmp
+__longjmp:
+  moveq #43, %d0
+  rts
+.globl .file_definition_libsys_s.B.shlib__setjmp.o
+.set .file_definition_libsys_s.B.shlib__setjmp.o, 0
+.globl .file_definition_libsys_s.B.shlib_setjmp.o
+.set .file_definition_libsys_s.B.shlib_setjmp.o, 0
+
+#--- setjmp-host-import.s
+.section __TEXT,__fvmlib_init0
+.long 0, 0
+.globl _setjmp
+_setjmp = 0x05002ec4
+.globl _longjmp
+_longjmp = 0x05002864
+.globl .file_definition_libsys_s.B.shlib_setjmp.o
+.set .file_definition_libsys_s.B.shlib_setjmp.o, 0
+.globl .shared_library_information_libsys_s.B.shlib
+
+#--- setjmp-host-wrong-marker.s
+.section __TEXT,__fvmlib_init0
+.long 0, 0
+.globl .file_definition_libsys_s.B.shlib_hostimport.o
+.set .file_definition_libsys_s.B.shlib_hostimport.o, 0
+.globl .file_definition_otherlib.B.shlib_setjmp.o
+.set .file_definition_otherlib.B.shlib_setjmp.o, 0
+.globl .shared_library_information_libsys_s.B.shlib
+
+#--- setjmp-wrong-marker-duplicate.s
+.globl .file_definition_otherlib.B.shlib_setjmp.o
+.set .file_definition_otherlib.B.shlib_setjmp.o, 0
+
+#--- setjmp-host-nonzero-marker.s
+.section __TEXT,__fvmlib_init0
+.long 0, 0
+.globl .file_definition_libsys_s.B.shlib_hostimport.o
+.set .file_definition_libsys_s.B.shlib_hostimport.o, 0
+.globl .file_definition_libsys_s.B.shlib_setjmp.o
+.set .file_definition_libsys_s.B.shlib_setjmp.o, 1
+.globl .shared_library_information_libsys_s.B.shlib
+
+#--- setjmp-nonzero-marker-duplicate.s
+.globl .file_definition_libsys_s.B.shlib_setjmp.o
+.set .file_definition_libsys_s.B.shlib_setjmp.o, 1
 
 #--- host-alias.s
 .globl _runtime_alias
