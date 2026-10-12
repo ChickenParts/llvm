@@ -221,7 +221,14 @@ function(next_libsys_sound_streams_prof_project name source_root stage_dir profi
   file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/libsys-prof-object-lists")
   file(GENERATE OUTPUT "${object_list}"
     CONTENT "$<JOIN:$<TARGET_OBJECTS:${object_target}>,\n>\n")
+  set(pool_outputs "${profile_dir}/profile-pool-receipt.json")
+  foreach(source IN LISTS staged_sources)
+    get_filename_component(member "${source}" NAME)
+    string(REGEX REPLACE "\\.c$" ".o" member "${member}")
+    list(APPEND pool_outputs "${profile_dir}/${member}")
+  endforeach()
   add_custom_target(${pool_target}
+    BYPRODUCTS ${pool_outputs}
     COMMAND "${NEXT_RUBY}" "${NEXT_LIBSYS_SOUND_STREAMS_HELPER}"
       --manifest "${NEXT_LIBSYS_SOUND_STREAMS_MANIFEST}"
       --project "${name}"
