@@ -159,6 +159,7 @@ class LibsysRldProfCheck
   end
 
   def self.validate_manifest_inputs!(manifest, source_root)
+    reject_symlink_components!(source_root, 'RLD source root')
     root = File.realpath(source_root)
     ld_root = File.realpath(File.join(root, SOURCE_ROOT_RELATIVE))
     recipe = manifest.fetch('recipe')
