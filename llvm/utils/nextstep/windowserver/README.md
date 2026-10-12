@@ -69,10 +69,8 @@ is unavailable. Inspect `build/staged-source/stage-status.json` for details.
 The original `product/Makefile` makes `PS.VM` by running
 `DEVELOP-$(OBJTAG)/PS` with its `makevm.ps` program, memory flags, stream key,
 and version. The NeXTSTEP 3.1 guest runner now exists and has passed separate
-runtime checks. Staging records `guest_runner: available`, while
-`nextstep-windowserver-psvm` reports `NOT ACCEPTED`: no generated PS.VM has
-passed independent guest acceptance. This target does not generate a VM
-image or claim WindowServer runtime acceptance.
+runtime checks. `nextstep-windowserver-psvm` remains `NOT ACCEPTED`: no
+generated PS.VM has passed independent guest acceptance.
 
 The original product link takes `pscrt0.o` from the NeXTSrc `csu` directory,
 not the SDK's regular `crt0.o`. Its original `crt0.s`, `init_shlibs.c`,
@@ -155,11 +153,10 @@ compatibility outputs.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
-adapter hashes, the staging, assembly-translator, and PS-link helper hashes,
-compiler/linker/archive tool hashes, compiler-rt hash, and original startup
-object hash. A maintained identity test changes the staging, translator, or
-PS-link helper bytes at the same temporary path and checks that the build
-fingerprint changes.
+adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
+helper hashes, compiler/linker/archive tool hashes, compiler-rt hash, and
+original startup object hash. A maintained identity test changes those helper
+bytes at the same temporary path and checks that the build fingerprint changes.
 Ninja's CMake regeneration dependencies include the tools and pinned build
 inputs; a changed tool or staging input updates the provenance define in
 compile commands so target objects rebuild. Configure rejects build
@@ -189,8 +186,10 @@ per-file source/output hash reports and the exact two-file STABS opt-in, runs
 the translator's 15 tests (66 assertions), checks the #140 startup adapter and
 its explicit seven-record STABS receipt, exercises the unchanged compatibility
 functions against the SDK's audited 32-bit port-set ABI and return codes, and
-verifies that staging, translator, startup-adapter, and link-helper byte
-changes at stable paths change the build fingerprint.
+verifies that staging, translator, PS.VM bundle, startup-adapter, and link
+helper byte changes at stable paths change the build fingerprint. It also
+rejects same-path stale PS.VM source, manifest, provenance, and linked-image
+inputs before creating a bundle.
 
 The archive target remains:
 
@@ -259,6 +258,33 @@ it printed `LLVM-NEXTSTEP-LEGACY-MACH-COMPAT-PASS checks=11 failures=0 exit=0`
 and returned shell status 0. This accepts the #140 legacy port closure and
 #143 startup selection, not the full WindowServer process. Generated `PS.VM`
 and full server guest acceptance remain open under #98.
+
+The host-only `nextstep-windowserver-psvm-bundle` Ninja target stages the
+linked PS image, the current manifest's PS.VM inputs in their original relative
+tree, and a derived `makevm.ps` under `build/psvm-bundle/`. It creates the
+`DEVELOP-mc68020` guest run directory beside the product/init/package tree and
+copies `PS`, `registernames.ps`, and `exec_copyright.ps` there. The derived
+template applies only the pinned Makefile substitutions for `/INIT/`,
+`/SOURCES/`, `/CUSTOMDICTNAME/`, and its `VAX ONLY`/`PRODUCT ONLY` line filters.
+The bundle receipt records input and output hashes, the exact DEVELOP VMFLAGS,
+stream key, version, guest working directory and argv, and
+`status: staged-not-generated`. The host never executes the M68k PS image and
+does not create `PS.VM.partial`.
+
+Run that staging target after the original PS link succeeds:
+
+```sh
+ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
+  nextstep-windowserver-psvm-bundle
+```
+
+The helper rechecks the source and pinned manifest, provenance payload and
+configure-time fingerprint, per-input source/staging hashes, and PS link
+receipt before writing the bundle. It rejects output overlap with source,
+SDK, toolchain, shared LLVM source, symlinked output paths, and destinations
+outside `/mnt/build/llvm/`. This prepares a reviewable guest payload; it does
+not run or transfer it and does not change the separate NOT ACCEPTED status of
+`nextstep-windowserver-psvm`.
 
 A focused mechanics probe ran `ld64.lld -arch m68k -r -x` on the translated
 `coroutine/xfersun.S.obj`, rebuilt a copy of the existing coroutine archive,

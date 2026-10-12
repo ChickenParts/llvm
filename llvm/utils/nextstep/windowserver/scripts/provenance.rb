@@ -21,6 +21,7 @@ OptionParser.new do |parser|
   parser.on("--source-adapters PATH") { |value| options[:source_adapters] = value }
   parser.on("--source-adapter-script PATH") { |value| options[:source_adapter_script] = value }
   parser.on("--assembly-translator-script PATH") { |value| options[:assembly_translator_script] = value }
+  parser.on("--psvm-bundle-script PATH") { |value| options[:psvm_bundle_script] = value }
   parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
   parser.on("--link-script PATH") { |value| options[:link_script] = value }
   parser.on("--startup-adapter-script PATH") { |value| options[:startup_adapter_script] = value }
@@ -93,6 +94,7 @@ raise "missing WindowServer Mach compatibility adapter: #{mach_adapter_path}" un
 source_adapters_path = File.realpath(options.fetch(:source_adapters))
 source_adapter_script_path = File.realpath(options.fetch(:source_adapter_script))
 assembly_translator_script_path = File.realpath(options.fetch(:assembly_translator_script))
+psvm_bundle_script_path = File.realpath(options.fetch(:psvm_bundle_script))
 stage_script_path = File.realpath(options.fetch(:stage_script))
 link_script_path = File.realpath(options.fetch(:link_script))
 startup_adapter_script_path = File.realpath(options.fetch(:startup_adapter_script))
@@ -202,6 +204,12 @@ payload = {
       "sha256" => sha256(link_script_path)
     },
     "recipe" => "pinned original product/Makefile DEVELOP PS link"
+  },
+  "psvm_bundle" => {
+    "script" => {
+      "path" => psvm_bundle_script_path,
+      "sha256" => sha256(psvm_bundle_script_path)
+    }
   },
   "compiler" => {
     "target" => target,
