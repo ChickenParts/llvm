@@ -3,6 +3,20 @@
 # RUN: llvm-mc -filetype=obj -triple=x86_64-apple-darwin %t/not-main.s -o %t/not-main.o
 # RUN: llvm-mc -filetype=obj -triple=x86_64-apple-darwin %t/libfoo.s -o %t/libfoo.o
 # RUN: %lld -lSystem -dylib %t/libfoo.o -o %t/libfoo.dylib
+# RUN: llvm-mc -filetype=obj -triple=x86_64-apple-darwin %t/default-main.s -o %t/default-main.o
+# RUN: %lld -platform_version macos 10.15 10.15 -o %t/default-main %t/default-main.o
+# RUN: llvm-objdump --macho --all-headers --syms %t/default-main | FileCheck %s --check-prefix=DEFAULT-MAIN
+
+# DEFAULT-MAIN-LABEL: SYMBOL TABLE
+# DEFAULT-MAIN:       {{0*}}[[#%x, DEFAULT_MAIN_ADDR:]] {{.*}} __TEXT,__text _main
+# DEFAULT-MAIN:      sectname __text
+# DEFAULT-MAIN-NEXT: segname __TEXT
+# DEFAULT-MAIN-NEXT: addr 0x{{0*}}[[#DEFAULT_MAIN_ADDR]]
+# DEFAULT-MAIN-NEXT: size
+# DEFAULT-MAIN-NEXT: offset [[#DEFAULT_MAIN_OFF:]]
+# DEFAULT-MAIN:      cmd  LC_MAIN
+# DEFAULT-MAIN-NEXT: cmdsize  24
+# DEFAULT-MAIN-NEXT: entryoff [[#DEFAULT_MAIN_OFF]]
 
 # RUN: %lld -lSystem -o %t/not-main %t/not-main.o -e _not_main
 # RUN: llvm-objdump --macho --all-headers --syms %t/not-main | FileCheck %s
@@ -76,4 +90,10 @@ _weak_dysym_main:
 .text
 .global _not_main
 _not_main:
+  ret
+
+#--- default-main.s
+.text
+.global _main
+_main:
   ret

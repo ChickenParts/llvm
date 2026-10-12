@@ -24,7 +24,7 @@
 # RUN: yaml2obj %S/Inputs/m68k-scattered-filtered.yaml -o %t.filtered.o
 # RUN: not ld64.lld -arch m68k -static -e _main -o %t.filtered %t.filtered.o 2>&1 | FileCheck %s --check-prefix=FILTERED
 # RUN: yaml2obj %S/Inputs/m68k-scattered-zerofill.yaml -o %t.zerofill.o
-# RUN: not ld64.lld -arch m68k -static -o %t.zerofill %t.zerofill.o 2>&1 | FileCheck %s --check-prefix=ZEROFILL
+# RUN: not ld64.lld -arch m68k -static -e _main -o %t.zerofill %t.zerofill.o 2>&1 | FileCheck %s --check-prefix=ZEROFILL
 
 # The long PC-relative field contains (r_value + 3) - input P; the absolute
 # field contains r_value + 3. Both scattered records name the __const address
