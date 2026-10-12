@@ -4,5 +4,8 @@
 or.l #128, (0x0200d000,%a5)
 or.l #128, (0x100000000,%a5)
 
-; CPU: error: instruction requires a CPU feature not currently enabled
+; The M68000 parser rejects index-suppressed full-format EAs as invalid
+; operands; the encoding is only defined on 68020 and later.
+; CPU: error: invalid operand for instruction
+; CPU: error: invalid operand for instruction
 ; RANGE: error: invalid operand for instruction
