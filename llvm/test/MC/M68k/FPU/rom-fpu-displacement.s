@@ -56,15 +56,16 @@ fmove.l %fpsr, 8(%a0)
 ; DIS: fmove.l (8,%a0), %fpsr
 fmove.l 8(%a0), %fpsr
 
-; FPIAR and multi-register masks decode through the fallback table.
+; A singleton control mask uses the same opcode as scalar FMOVE, so the
+; disassembler canonicalizes it to FMOVE. Multi-register masks use FMOVEM.
 ; ENC: fmovem.l %fpiar, (140,%a0)
 ; ENC-SAME: encoding: [0xf2,0x28,0xa4,0x00,0x00,0x8c]
-; DIS: fmovem.l %fpiar, (140,%a0)
+; DIS: fmove.l %fpiar, (140,%a0)
 fmovem.l %fpiar, 140(%a0)
 
 ; ENC: fmovem.l (140,%a0), %fpiar
 ; ENC-SAME: encoding: [0xf2,0x28,0x84,0x00,0x00,0x8c]
-; DIS: fmovem.l (140,%a0), %fpiar
+; DIS: fmove.l (140,%a0), %fpiar
 fmovem.l 140(%a0), %fpiar
 
 ; ENC: fmovem.l %fpcr/%fpiar, (140,%a0)
