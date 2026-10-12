@@ -1697,6 +1697,7 @@ static void referenceStubBinder() {
 }
 
 static void createAliases() {
+  SmallVector<std::pair<StringRef, StringRef>, 4> unresolvedAliases;
   for (const auto &pair : config->aliasedSymbols) {
     if (const auto &sym = symtab->find(pair.first)) {
       if (const auto &defined = dyn_cast<Defined>(sym)) {
@@ -1704,8 +1705,9 @@ static void createAliases() {
                 symtab->aliasDefined(defined, pair.second, defined->getFile())))
           alias->noDeadStrip = true;
       } else if (target->isNeXTStatic() && isa<Undefined>(sym)) {
-        warn("undefined base symbol '" + pair.first + "' for alias '" +
-             pair.second + "'\n");
+        // An object-level N_INDR alias may define this base below. Defer the
+        // warning and retry after those aliases have been created.
+        unresolvedAliases.push_back(pair);
       } else {
         error("TODO: support aliasing to symbols of kind " +
               Twine(sym->kind()));
@@ -1739,6 +1741,19 @@ static void createAliases() {
         }
       }
     }
+  }
+
+  for (const auto &pair : unresolvedAliases) {
+    if (const auto &sym = symtab->find(pair.first)) {
+      if (const auto &defined = dyn_cast<Defined>(sym)) {
+        if (auto *alias = dyn_cast_or_null<Defined>(
+                symtab->aliasDefined(defined, pair.second, defined->getFile())))
+          alias->noDeadStrip = true;
+        continue;
+      }
+    }
+    warn("undefined base symbol '" + pair.first + "' for alias '" +
+         pair.second + "'\n");
   }
 }
 
