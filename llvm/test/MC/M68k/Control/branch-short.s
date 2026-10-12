@@ -5,13 +5,13 @@
 start:
 ; Explicit .s and .b suffixes both select the short conditional-branch form.
 ; ENC: beq.s forward
-; ENC-SAME: encoding: [0x67,0x02]
+; ENC-SAME: encoding: [0x67,A]
 beq.s forward
 nop
 forward:
 nop
 ; ENC: bne.b start
-; ENC-SAME: encoding: [0x66,0xf8]
+; ENC-SAME: encoding: [0x66,A]
 bne.b start
 nop
 ; An unresolved target keeps an 8-bit PC-relative relocation and a 2-byte

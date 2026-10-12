@@ -4,7 +4,7 @@
 beq.s _external_short
 
 ; CHECK: Relocations [
-; CHECK: Address: 0x1
+; CHECK: Offset: 0x1
 ; CHECK: PCRel: 1
 ; CHECK: Length: 0
 ; CHECK: Type: GENERIC_RELOC_VANILLA (0)
