@@ -65,6 +65,23 @@ module LibsysProfInstallCheck
     raise Failure, "cannot resolve #{label}: #{error.message}"
   end
 
+  # Installed toolchains commonly expose versioned executables through a
+  # final symlink (for example, bin/clang -> clang-24).  Accept that final
+  # name while keeping parent-directory traversal and the resolved executable
+  # subject to the same checks as other immutable inputs.
+  def canonical_tool(path, label)
+    expanded = File.expand_path(path)
+    reject_symlink_components!(File.dirname(expanded), label)
+    raise Failure, "missing #{label}: #{path}" unless File.file?(expanded)
+
+    real = File.realpath(expanded)
+    raise Failure, "#{label} is not a regular file: #{path}" unless File.file?(real)
+    raise Failure, "#{label} has multiple hard links: #{path}" unless File.lstat(real).nlink == 1
+    real
+  rescue Errno::ENOENT => error
+    raise Failure, "cannot resolve #{label}: #{error.message}"
+  end
+
   def canonical_directory(path, label)
     reject_symlink_components!(path, label)
     raise Failure, "missing #{label}: #{path}" unless File.directory?(path)
@@ -98,6 +115,25 @@ module LibsysProfInstallCheck
     reject_symlink_components!(expanded, label)
     raise Failure, "#{label} is not a directory" if
       File.exist?(expanded) && !File.directory?(expanded)
+    raise Failure, "#{label} must be a child of the build root: #{expanded}" unless
+      inside?(expanded, build) && expanded != build
+    protected_roots.each do |protected|
+      protected_real = canonical_file(protected, 'protected install input') if File.file?(protected)
+      protected_real = canonical_directory(protected, 'protected install input') if File.directory?(protected)
+      next unless protected_real
+      if inside?(expanded, protected_real) || inside?(protected_real, expanded)
+        raise Failure, "#{label} overlaps protected input tree: #{protected_real}"
+      end
+    end
+    expanded
+  end
+
+  def validate_output_file!(path, build_root, protected_roots, label)
+    build = canonical_directory(build_root, 'install build root')
+    expanded = File.expand_path(path)
+    reject_symlink_components!(expanded, label)
+    raise Failure, "#{label} is not a regular file" if
+      File.exist?(expanded) && !File.file?(expanded)
     raise Failure, "#{label} must be a child of the build root: #{expanded}" unless
       inside?(expanded, build) && expanded != build
     protected_roots.each do |protected|
@@ -355,7 +391,7 @@ module LibsysProfInstallCheck
   end
 
   def validate_no_fvmlib!(objdump_output)
-    if objdump_output.match?(/LC_LOADFVMLIB|LC_LOAD_DYLIB|FVMLIB/i)
+    if objdump_output.match?(/\bLC_(?:LOADFVMLIB|LOAD_DYLIB|LOAD_WEAK_DYLIB|REEXPORT_DYLIB|LOAD_UPWARD_DYLIB|LAZY_LOAD_DYLIB)\b/i)
       raise Failure, 'normal PROF executable contains a dynamic/FVMLIB load command'
     end
     true

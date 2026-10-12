@@ -4,6 +4,8 @@
 require 'digest'
 require 'json'
 require 'minitest/autorun'
+require 'open3'
+require 'rbconfig'
 require 'tmpdir'
 require_relative 'check-libsys-prof-install'
 require_relative 'build-libsys-prof-install'
@@ -207,9 +209,65 @@ class LibsysProfInstallCheckTest < Minitest::Test
     end
   end
 
+  def test_stage_cli_entrypoint_invokes_builder
+    Dir.mktmpdir('libsys-prof-install-') do |root|
+      build_root = File.join(root, 'build')
+      sdk_root = File.join(root, 'sdk')
+      stage_root = File.join(build_root, 'stage')
+      archive = write(File.join(root, 'libsys_p.a'), '!archive')
+      aggregate = write(File.join(root, 'aggregate.json'),
+                        JSON.pretty_generate(aggregate_receipt(archive)) + "\n")
+      gcrt0 = write(File.join(root, 'gcrt0.o'), 'gcrt0')
+      gcrt0_receipt = write(File.join(root, 'gcrt0.json'),
+                            JSON.pretty_generate(gcrt0_validation(gcrt0)) + "\n")
+      write(File.join(sdk_root, 'usr/include/stdio.h'), 'stdio')
+      FileUtils.mkdir_p(build_root)
+      stage_receipt = File.join(stage_root, 'install-receipt.json')
+      builder = File.expand_path('build-libsys-prof-install.rb', __dir__)
+
+      stdout, stderr, status = Open3.capture3(RbConfig.ruby, builder, '--stage',
+        '--aggregate-archive', archive, '--aggregate-receipt', aggregate,
+        '--gcrt0-object', gcrt0, '--gcrt0-validation', gcrt0_receipt,
+        '--sdk-root', sdk_root, '--build-root', build_root,
+        '--stage-root', stage_root, '--stage-receipt', stage_receipt)
+      assert status.success?, "#{stdout}\n#{stderr}"
+      assert_path_exists stage_receipt
+      assert_equal '!archive', File.binread(File.join(stage_root, 'usr/lib/libsys_p.a'))
+      assert_equal 'gcrt0', File.binread(File.join(stage_root, 'usr/lib/gcrt0.o'))
+    end
+  end
+
+  def test_cli_without_mode_reports_a_controlled_error
+    builder = File.expand_path('build-libsys-prof-install.rb', __dir__)
+    _stdout, stderr, status = Open3.capture3(RbConfig.ruby, builder)
+    refute status.success?
+    assert_match(/select --self-test, --stage, or --driver-link/, stderr)
+    refute_match(/NameError|NoMethodError/, stderr)
+  end
+
+  def test_tool_input_allows_a_final_symlink
+    Dir.mktmpdir('libsys-prof-install-') do |root|
+      real = write(File.join(root, 'clang-24'), '#!/bin/sh\n')
+      File.chmod(0o755, real)
+      link = File.join(root, 'clang')
+      File.symlink(File.basename(real), link)
+      assert_equal File.realpath(real), Check.canonical_tool(link, 'Clang')
+    end
+  end
+
+  def test_existing_regular_output_is_a_valid_retry_target
+    Dir.mktmpdir('libsys-prof-install-') do |root|
+      build_root = File.join(root, 'build')
+      output = write(File.join(build_root, 'driver/probe'), 'stale output')
+      assert_equal File.expand_path(output),
+        Check.validate_output_file!(output, build_root, [], 'normal PROF output')
+    end
+  end
+
   def test_executable_checks_reject_undefined_symbols_and_dynamic_loads
     Check.validate_no_undefined_symbols!("_main T 0\n")
     Check.validate_no_fvmlib!('Load command 0: LC_SEGMENT')
+    Check.validate_no_fvmlib!('Section __fvmlib_init0')
     assert_raises(Check::Failure) do
       Check.validate_no_undefined_symbols!("_missing U 0\n")
     end
