@@ -41,6 +41,8 @@ public:
     return Flags;
   }
 
+  bool supportsDysymtab() const override { return !IsNeXTStep; }
+
   void recordRelocation(MachObjectWriter *Writer, MCAssembler &Asm,
                         const MCFragment *Fragment, const MCFixup &Fixup,
                         MCValue Target, uint64_t &FixedValue) override {

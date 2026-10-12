@@ -794,6 +794,12 @@ void MachObjectWriter::populateAddrSigSection(MCAssembler &Asm) {
 
 uint64_t MachObjectWriter::writeObject() {
   auto &Asm = *this->Asm;
+  if (!TargetObjectWriter->supportsDysymtab() && !IndirectSymbols.empty()) {
+    getContext().reportError(
+        SMLoc(), "M68k NeXTSTEP object files do not support indirect symbols");
+    return 0;
+  }
+
   uint64_t StartOffset = W.OS.tell();
   auto NumBytesWritten = [&] { return W.OS.tell() - StartOffset; };
 
@@ -874,10 +880,14 @@ uint64_t MachObjectWriter::writeObject() {
   // Add the symbol table load command sizes, if used.
   unsigned NumSymbols = LocalSymbolData.size() + ExternalSymbolData.size() +
     UndefinedSymbolData.size();
+  bool SupportsDysymtab = TargetObjectWriter->supportsDysymtab();
   if (NumSymbols) {
-    NumLoadCommands += 2;
-    LoadCommandsSize += (sizeof(MachO::symtab_command) +
-                         sizeof(MachO::dysymtab_command));
+    ++NumLoadCommands;
+    LoadCommandsSize += sizeof(MachO::symtab_command);
+    if (SupportsDysymtab) {
+      ++NumLoadCommands;
+      LoadCommandsSize += sizeof(MachO::dysymtab_command);
+    }
   }
 
   // Add the linker option load commands sizes.
@@ -1052,10 +1062,11 @@ uint64_t MachObjectWriter::writeObject() {
     writeSymtabLoadCommand(SymbolTableOffset, NumSymTabSymbols,
                            StringTableOffset, StringTable.getSize());
 
-    writeDysymtabLoadCommand(FirstLocalSymbol, NumLocalSymbols,
-                             FirstExternalSymbol, NumExternalSymbols,
-                             FirstUndefinedSymbol, NumUndefinedSymbols,
-                             IndirectSymbolOffset, NumIndirectSymbols);
+    if (SupportsDysymtab)
+      writeDysymtabLoadCommand(FirstLocalSymbol, NumLocalSymbols,
+                               FirstExternalSymbol, NumExternalSymbols,
+                               FirstUndefinedSymbol, NumUndefinedSymbols,
+                               IndirectSymbolOffset, NumIndirectSymbols);
   }
 
   // Write the linker options load commands.

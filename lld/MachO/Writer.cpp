@@ -230,36 +230,6 @@ public:
   IndirectSymtabSection *indirectSymtabSection;
 };
 
-class LCObjectDysymtab final : public LoadCommand {
-public:
-  LCObjectDysymtab(SymtabSection *symtabSection,
-                   IndirectSymtabSection *indirectSymtabSection)
-      : symtabSection(symtabSection),
-        indirectSymtabSection(indirectSymtabSection) {}
-
-  uint32_t getSize() const override { return sizeof(dysymtab_command); }
-
-  void writeTo(uint8_t *buf) const override {
-    target->write32(buf + 0, LC_DYSYMTAB);
-    target->write32(buf + 4, getSize());
-    target->write32(buf + 8, 0);
-    target->write32(buf + 12, symtabSection->getNumLocalSymbols());
-    target->write32(buf + 16, symtabSection->getNumLocalSymbols());
-    target->write32(buf + 20, symtabSection->getNumExternalSymbols());
-    target->write32(buf + 24, symtabSection->getNumLocalSymbols() +
-                                  symtabSection->getNumExternalSymbols());
-    target->write32(buf + 28, symtabSection->getNumUndefinedSymbols());
-    for (size_t offset = 32; offset < getSize(); offset += 4)
-      target->write32(buf + offset, 0);
-    target->write32(buf + 56, indirectSymtabSection->fileOff);
-    target->write32(buf + 60, indirectSymtabSection->getNumSymbols());
-  }
-
-private:
-  SymtabSection *symtabSection;
-  IndirectSymtabSection *indirectSymtabSection;
-};
-
 template <class LP> class LCSegment final : public LoadCommand {
 public:
   LCSegment(StringRef name, OutputSegment *seg) : name(name), seg(seg) {}
@@ -1087,8 +1057,6 @@ template <class LP> void Writer::createLoadCommands() {
     in.header->addLoadCommand(make<LCObjectSegment<LP>>(outputSegments));
     in.header->addLoadCommand(
         make<LCSymtab<LP>>(symtabSection, stringTableSection));
-    in.header->addLoadCommand(
-        make<LCObjectDysymtab>(symtabSection, indirectSymtabSection));
     return;
   }
 

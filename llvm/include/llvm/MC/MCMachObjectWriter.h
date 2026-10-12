@@ -79,6 +79,11 @@ public:
     return Flags;
   }
 
+  /// Whether the target object format supports LC_DYSYMTAB. The static
+  /// NeXTSTEP object loader predates this command, so targets that use that
+  /// format can omit it while retaining LC_SYMTAB.
+  virtual bool supportsDysymtab() const { return true; }
+
   /// @}
 
   /// \name API
