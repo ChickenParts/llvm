@@ -631,7 +631,7 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
       relInfo.r_type = scattered->type;
       if (scattered->type != GENERIC_RELOC_VANILLA)
         fatal("unsupported M68k scattered relocation type " +
-              Twine(scattered->type));
+              Twine(static_cast<unsigned>(scattered->type)));
     }
     if (!target->supportsRelocation(relInfo.r_type))
       fatal("unsupported M68k Mach-O relocation type " +
