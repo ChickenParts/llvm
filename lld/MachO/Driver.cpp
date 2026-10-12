@@ -2391,9 +2391,10 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   if (config->outputType == MH_EXECUTE ||
       (config->outputType == MH_PRELOAD && args.hasArg(OPT_e)))
-    config->entry = symtab->addUndefined(args.getLastArgValue(OPT_e, "_main"),
-                                         /*file=*/nullptr,
-                                         /*isWeakRef=*/false);
+    config->entry = symtab->addUndefined(
+        args.getLastArgValue(OPT_e, target->isNeXTStatic() ? "start" : "_main"),
+        /*file=*/nullptr,
+        /*isWeakRef=*/false);
 
   config->librarySearchPaths =
       getLibrarySearchPaths(args, config->systemLibraryRoots);
