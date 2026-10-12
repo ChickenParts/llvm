@@ -44,8 +44,9 @@ ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
 
 `-k 0` keeps Ninja building other files and package groups after a source
 failure. The resulting `libnextstep-windowserver-*.a` files are compile
-checkpoints only. The CMake project does not link the WindowServer executable
-or claim it can run.
+checkpoints only. The separate product link and PS.VM bundle targets described
+below build the executable and stage its guest inputs; they do not claim full
+server runtime acceptance.
 
 `cmake/NeXTSTEPToolchain.cmake` selects only the external M68k target compiler,
 assembler, SDK sysroot, and LLVM archive tools. It does not add the modern
