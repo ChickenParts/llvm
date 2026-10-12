@@ -2511,7 +2511,9 @@ SDValue M68kTargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
       Cond = Cmp;
       addTest = false;
     }
-  } else if (isOverflowArithmetic(CondOpcode)) {
+  } else if (isOverflowArithmetic(CondOpcode) &&
+             isOperationLegalOrCustom(CondOpcode,
+                                      Cond.getNode()->getValueType(0))) {
     // Result is unused here.
     SDValue Result;
     unsigned CCode;
@@ -2675,7 +2677,8 @@ SDValue M68kTargetLowering::LowerBRCOND(SDValue Op, SelectionDAG &DAG) const {
     }
   }
   CondOpcode = Cond.getOpcode();
-  if (isOverflowArithmetic(CondOpcode)) {
+  if (isOverflowArithmetic(CondOpcode) &&
+      isOperationLegalOrCustom(CondOpcode, Cond.getNode()->getValueType(0))) {
     SDValue Result;
     unsigned CCode;
     lowerOverflowArithmetic(Cond, DAG, Result, Cond, CCode);
