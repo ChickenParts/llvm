@@ -35,5 +35,32 @@ does not satisfy the runtime checkboxes or imply full library API coverage.
 
 ## Acceptance results
 
-Results will be recorded here after independent execution. Full OS and
-WindowServer acceptance remain separate #97/#98 workstreams.
+The complete source-built PROF archive (862 members) links both fixtures without
+undefined symbols or SDK dynamic-library imports. The host map checker selects
+11 original stream symbols; the Objective-C checker selects `objc-msg.o`,
+`Object.o`, and seven bare `mcount` relocations supplied by `gmon.o`.
+
+The fresh disposable guest in
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next82-component-runtime-20261012`
+passed all 34 revised memory-stream checks with shell status zero. Its exact
+payload SHA256 is
+`8de3fc447a92b9f1891b0a0ac976dbfd581203a564e94925b8ab941261afeac5`.
+The checks cover original buffer content retention, not VM truncation extent.
+
+Objective-C acceptance remains blocked by #130. Its 32-check fixture fails
+before main because the linked image lacks the legacy selector-string section.
+An independently rebuilt Clang candidate emits the section in its object and
+passes the NeXT/Darwin regression, but the existing Mach-O linker folds that
+section into generic cstrings. Linker preservation and exact guest execution
+are required before promoting this batch to the shared compiler. The original
+empty-module regression also passes with the candidate. Initial and candidate
+failure screenshots are preserved; their stale profiling output is not
+accepted as Objective-C evidence.
+
+Patty 0.122.0 reviewed the fixture packet for $0.013889 within the authorized
+$0.25 cap. Findings were checked against original implementations: labels and
+lifecycle checks were corrected, while the flush-return and stale-pointer
+claims were rejected with original-source evidence. No runtime bypass was
+introduced. Patty routing reproduction was added to existing Patty #524.
+
+Full OS and WindowServer acceptance remain separate #97/#98 workstreams.
