@@ -22,6 +22,7 @@ module LibsysProfObjCRuntimeCheck
   MCOUNT_RELOCATION_COUNT = 7
   OBJC_SECTIONS = %w[
     __meta_class __inst_meth __class __message_refs __cls_refs __module_info
+    __selector_strs
   ].freeze
 
   module_function
@@ -48,6 +49,13 @@ module LibsysProfObjCRuntimeCheck
     end
     raise Failure, "fixture lacks fragile Objective-C ABI sections: #{missing.join(', ')}" unless
       missing.empty?
+    true
+  end
+
+  def check_linked_selector_pool!(headers)
+    unless headers.match?(/sectname\s+__selector_strs\s*\n\s+segname\s+__OBJC/)
+      raise Failure, 'linked image lacks the original __OBJC,__selector_strs pool'
+    end
     true
   end
 
@@ -106,6 +114,9 @@ module LibsysProfObjCRuntimeCheck
     require_provenance!(parsed_map, ['mcount'], MCOUNT_MEMBER, 'mcount profiling function')
 
     check_object_metadata!(objdump: options.fetch(:objdump), object: options.fetch(:object))
+    linked_headers = capture!(options.fetch(:objdump), '--macho', '--private-headers',
+                              options.fetch(:binary))
+    check_linked_selector_pool!(linked_headers)
     validate_mcount_relocations!(capture!(options.fetch(:objdump), '--macho', '--reloc',
                                           options.fetch(:object)))
     undefined = capture!(options.fetch(:nm), '--undefined-only', '--format=posix',
@@ -116,7 +127,7 @@ module LibsysProfObjCRuntimeCheck
          "archive_members=#{actual_members.length} dispatch=#{DISPATCH_SYMBOLS.length} " \
          "Object_methods=#{OBJECT_METHODS.length} " \
          "mcount_relocations=#{MCOUNT_RELOCATION_COUNT} mcount_source=#{MCOUNT_MEMBER} " \
-         'fragile_metadata_sections=6 undefined_symbols=0'
+         "fragile_metadata_sections=#{OBJC_SECTIONS.length} undefined_symbols=0"
   rescue KeyError, Errno::ENOENT, ArgumentError => error
     raise Failure, error.message
   end
@@ -182,7 +193,19 @@ module LibsysProfObjCRuntimeCheck
         |line| line.include?('mcount')
       }.join)
     end
-    puts 'PROF Objective-C checker self-test passed: wrong member, SDK libsys, and incomplete mcount coverage rejected'
+    linked_selector_pool = <<~HEADERS
+      Section
+        sectname __selector_strs
+         segname __OBJC
+    HEADERS
+    check_linked_selector_pool!(linked_selector_pool)
+    expect_failure('a linked image missing the selector string pool') do
+      check_linked_selector_pool!("sectname __cstring\n segname __TEXT\n")
+    end
+    expect_failure('a selector string pool in the wrong segment') do
+      check_linked_selector_pool!("sectname __selector_strs\n segname __TEXT\n")
+    end
+    puts 'PROF Objective-C checker self-test passed: wrong member, SDK libsys, incomplete mcount coverage, and missing selector pool rejected'
   end
 end
 
