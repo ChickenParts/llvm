@@ -1,0 +1,68 @@
+# REQUIRES: x86-registered-target
+# RUN: yaml2obj %s -o %t.o
+# RUN: llvm-readobj --sections %t.o | FileCheck %s --check-prefix=SECTION
+# RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=DIS
+# RUN: llvm-objdump -t %t.o | FileCheck %s --check-prefix=SYMS
+
+# The same exact flags-zero canonical text section remains data on x86.
+# SECTION-LABEL: Name: __text (
+# SECTION-NEXT: Segment: __TEXT (
+# SECTION: Type: Regular (0x0)
+# SECTION-NEXT: Attributes [ (0x0)
+# SECTION-NEXT: ]
+
+# DIS: file format mach-o
+# DIS-NOT: Disassembly of section __TEXT,__text:
+
+# SYMS: {{[0-9a-f]+}} g     O __TEXT,__text _x86_text
+
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 7
+  cpusubtype: 3
+  filetype: 1
+  ncmds: 2
+  sizeofcmds: 148
+  flags: 0
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 124
+    segname: __TEXT
+    vmaddr: 0
+    vmsize: 2
+    fileoff: 176
+    filesize: 2
+    maxprot: 7
+    initprot: 5
+    nsects: 1
+    flags: 0
+    Sections:
+      - sectname: __text
+        segname: __TEXT
+        addr: 0
+        size: 2
+        offset: 176
+        align: 0
+        reloff: 0
+        nreloc: 0
+        flags: 0
+        reserved1: 0
+        reserved2: 0
+        content: 90c3
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 178
+    nsyms: 1
+    stroff: 190
+    strsize: 10
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x0f
+      n_sect: 1
+      n_desc: 0
+      n_value: 0
+  StringTable: ['', _x86_text]
+...

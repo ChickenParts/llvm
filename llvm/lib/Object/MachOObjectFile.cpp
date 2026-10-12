@@ -2200,15 +2200,31 @@ bool MachOObjectFile::isSectionCompressed(DataRefImpl Sec) const {
   return false;
 }
 
+static bool isLegacyM68kTextSection(
+    const MachOObjectFile &Obj, DataRefImpl Sec) {
+  if (Obj.is64Bit() || getCPUType(Obj) != MachO::CPU_TYPE_MC680x0 ||
+      getSectionFlags(Obj, Sec) != MachO::S_REGULAR ||
+      Obj.getSectionFinalSegmentName(Sec) != "__TEXT")
+    return false;
+
+  Expected<StringRef> NameOrErr = Obj.getSectionName(Sec);
+  if (!NameOrErr) {
+    consumeError(NameOrErr.takeError());
+    return false;
+  }
+  return *NameOrErr == "__text";
+}
+
 bool MachOObjectFile::isSectionText(DataRefImpl Sec) const {
   uint32_t Flags = getSectionFlags(*this, Sec);
-  return Flags & MachO::S_ATTR_PURE_INSTRUCTIONS;
+  return (Flags & MachO::S_ATTR_PURE_INSTRUCTIONS) ||
+         isLegacyM68kTextSection(*this, Sec);
 }
 
 bool MachOObjectFile::isSectionData(DataRefImpl Sec) const {
   uint32_t Flags = getSectionFlags(*this, Sec);
   unsigned SectionType = Flags & MachO::SECTION_TYPE;
-  return !(Flags & MachO::S_ATTR_PURE_INSTRUCTIONS) &&
+  return !isSectionText(Sec) &&
          !(SectionType == MachO::S_ZEROFILL ||
            SectionType == MachO::S_GB_ZEROFILL);
 }

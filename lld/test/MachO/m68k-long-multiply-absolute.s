@@ -10,7 +10,7 @@
 # Pin the data symbol past the 16-bit absolute address range. A default long
 # multiply must link with a 32-bit address field that resolves to this symbol.
 # ADDR: 00160000 D _framebytewidth
-# CODE: 15f000: 4c 39 78 00 00 16 00 00 muls.l $160000, %d7
+# CODE: 15f000: 4c 39 78 00 00 16 00 00 muls.l $160000:l, %d7
 # SHORT: error: {{.*}} relocation VANILLA is out of range: 1441792 is not in [0, 65535]
 
 #--- long.s
