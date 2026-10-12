@@ -92,6 +92,69 @@ class LibsysProfAggregateTest < Minitest::Test
     end
   end
 
+  def test_libc_pool_objects_are_bound_to_ordered_group_archive_members
+    objects = [
+      {'group' => 'ansi', 'kind' => 'c', 'source_member' => 'shared.c.obj',
+       'output_member' => 'shared.o', 'sha256' => 'a' * 64,
+       'overwrote_group' => nil},
+      {'group' => 'compat-4.1', 'kind' => 'c', 'source_member' => 'shared.c.obj',
+       'output_member' => 'shared.o', 'sha256' => 'b' * 64,
+       'overwrote_group' => 'ansi'},
+      {'group' => 'next/gen', 'kind' => 'unprofiled-runtime',
+       'source_member' => 'gmon.ex(profiled-entry object)',
+       'output_member' => 'gmon.o', 'sha256' => 'c' * 64,
+       'overwrote_group' => nil}
+    ]
+    receipt = {
+      'objects' => objects,
+      'version_object' => {'source' => 'libc_vers.o', 'sha256' => 'd' * 64},
+      'final_objects' => {
+        'shared.o' => 'b' * 64, 'gmon.o' => 'c' * 64,
+        'libc_vers.o' => 'd' * 64
+      },
+      'basename_overwrites' => [
+        {'member' => 'shared.o', 'replaced_group' => 'ansi',
+         'winning_group' => 'compat-4.1', 'sha256' => 'b' * 64}
+      ]
+    }
+    archive_objects = [
+      {'group' => 'ansi', 'kind' => 'c', 'member' => 'shared.c.obj',
+       'sha256' => 'a' * 64},
+      {'group' => 'compat-4.1', 'kind' => 'c', 'member' => 'shared.c.obj',
+       'sha256' => 'b' * 64}
+    ]
+
+    assert Aggregate.validate_libc_pool_object_provenance!(receipt,
+      archive_objects)
+
+    archive_objects.last['sha256'] = 'd' * 64
+    assert_raises(Aggregate::Failure) do
+      Aggregate.validate_libc_pool_object_provenance!(receipt, archive_objects)
+    end
+  end
+
+  def test_rld_profile_pool_uses_its_recorded_mcount_symbol_evidence
+    receipt = {
+      'member_count' => 2,
+      'profiled_code_members' => ['ld.o'],
+      'data_only_members' => ['ld_vers.o'],
+      'members' => [
+        {'member' => 'ld.o', 'profiled_code' => true,
+         'symbol_names' => ['mcount'], 'mcount_relocation_count' => 3},
+        {'member' => 'ld_vers.o', 'profiled_code' => false,
+         'symbol_names' => [], 'mcount_relocation_count' => 0}
+      ]
+    }
+
+    assert_equal receipt.fetch('members'),
+      Aggregate.validate_pool_profile_sets!(receipt, 'rld', 2)
+
+    receipt.fetch('members').first['symbol_names'] = []
+    assert_raises(Aggregate::Failure) do
+      Aggregate.validate_pool_profile_sets!(receipt, 'rld', 2)
+    end
+  end
+
   def test_output_paths_reject_source_overlap_and_symlinks
     Dir.mktmpdir('libsys-prof-aggregate-', '/mnt/build/llvm') do |root|
       source = File.join(root, 'source')
@@ -115,6 +178,30 @@ class LibsysProfAggregateTest < Minitest::Test
           File.join(root, 'linked-output', 'libsys_p_INDR.a'),
           File.join(root, 'linked-output', 'libsys_p.a'),
           File.join(root, 'linked-output', 'receipt.json'), [source])
+      end
+    end
+  end
+
+  def test_tool_record_accepts_toolchain_symlink_and_hashes_real_binary
+    Dir.mktmpdir('libsys-prof-tools-', '/mnt/build/llvm') do |root|
+      tools = File.join(root, 'bin')
+      FileUtils.mkdir_p(tools)
+      binary = File.join(tools, 'llvm-ar-real')
+      link = File.join(tools, 'llvm-ranlib')
+      File.write(binary, "#!/bin/sh\nprintf 'llvm-ranlib test\\n'\n")
+      File.chmod(0o755, binary)
+      File.symlink(File.basename(binary), link)
+
+      record = Aggregate.tool_record(link, 'llvm-ranlib')
+
+      assert_equal File.realpath(binary), record.fetch('path')
+      assert_equal Digest::SHA256.file(binary).hexdigest, record.fetch('sha256')
+      assert_equal 'llvm-ranlib test', record.fetch('version')
+
+      external = File.join(tools, 'external-tool')
+      File.symlink('/bin/sh', external)
+      assert_raises(Aggregate::Failure) do
+        Aggregate.tool_record(external, 'external tool')
       end
     end
   end

@@ -11,6 +11,7 @@ require 'pathname'
 require 'tmpdir'
 
 require_relative 'build-libc-static'
+require_relative 'build-libc-prof-pool'
 
 module LibsysProfAggregate
   class Failure < StandardError; end
@@ -54,6 +55,102 @@ module LibsysProfAggregate
     real
   rescue Errno::ENOENT => error
     raise Failure, "missing #{label}: #{error.message}"
+  end
+
+  def self.safe_build_file!(path, build_root, label)
+    real = safe_file!(path, label)
+    root = File.realpath(build_root)
+    raise Failure, "#{label} is outside its component build tree: #{real}" unless
+      inside?(real, root) && real != root
+    real
+  end
+
+  def self.safe_build_directory!(path, build_root, label)
+    real = safe_directory!(path, label)
+    root = File.realpath(build_root)
+    raise Failure, "#{label} is outside its component build tree: #{real}" unless
+      inside?(real, root) && real != root
+    real
+  end
+
+  def self.safe_tool!(path, label)
+    invocation = File.expand_path(path)
+    reject_symlink_components!(File.dirname(invocation), label)
+    raise Failure, "missing #{label}: #{invocation}" unless
+      File.file?(invocation) || File.symlink?(invocation)
+    real = File.realpath(invocation)
+    safe_file!(real, label)
+    output_root = File.realpath(OUTPUT_ROOT)
+    raise Failure, "#{label} resolves outside #{output_root}: #{real}" unless
+      inside?(real, output_root) && real != output_root
+    raise Failure, "#{label} is not executable: #{invocation}" unless
+      File.executable?(real)
+    invocation
+  rescue Errno::ENOENT => error
+    raise Failure, "missing #{label}: #{error.message}"
+  end
+
+  def self.require_profile_flag!(flags, label)
+    normalized = flags.is_a?(String) ? flags.split : Array(flags)
+    raise Failure, "#{label} does not record the original -pg profile flag" unless
+      normalized.include?('-pg')
+    normalized
+  end
+
+  def self.validate_pool_profile_sets!(receipt, project, expected_count)
+    members = receipt.fetch('members')
+    raise Failure, "#{project} PROF receipt member count is inconsistent" unless
+      receipt.fetch('member_count') == expected_count && members.length == expected_count
+    names = members.map { |record| record.fetch('member') }
+    raise Failure, "#{project} PROF receipt has duplicate members" unless
+      names.uniq == names
+
+    profiled = receipt.fetch('profiled_code_members')
+    data_only = receipt.fetch('data_only_members')
+    actual_profiled = members.select { |record| record.fetch('profiled_code') }
+      .map { |record| record.fetch('member') }
+    actual_data_only = members.reject { |record| record.fetch('profiled_code') }
+      .map { |record| record.fetch('member') }
+    raise Failure, "#{project} PROF code-member summary differs from member evidence" unless
+      profiled.sort == actual_profiled.sort
+    raise Failure, "#{project} PROF data-only summary differs from member evidence" unless
+      data_only.sort == actual_data_only.sort
+    raise Failure, "#{project} PROF member summaries overlap" unless
+      (profiled & data_only).empty? && profiled.length + data_only.length == expected_count
+
+    members.each do |record|
+      has_mcount = if record.key?('mcount_undefined')
+                     record.fetch('mcount_undefined')
+                   elsif record.fetch('symbol_names', nil).is_a?(Array)
+                     record.fetch('symbol_names').include?('mcount')
+                   else
+                     raise Failure, "#{project} member lacks mcount symbol evidence: #{record.fetch('member')}"
+                   end
+      if record.fetch('profiled_code')
+        unless has_mcount && record.fetch('mcount_relocation_count').positive?
+          raise Failure, "#{project} profiled member lacks mcount evidence: #{record.fetch('member')}"
+        end
+      else
+        if record.fetch('defined_function_symbol_count', 0).positive? || has_mcount ||
+           record.fetch('mcount_relocation_count').positive?
+          raise Failure, "#{project} data-only member contains profiled code: #{record.fetch('member')}"
+        end
+      end
+    end
+    members
+  rescue KeyError => error
+    raise Failure, "invalid #{project} PROF member evidence: #{error.message}"
+  end
+
+  def self.expected_manifest_sources(manifest_path, group)
+    rows = File.readlines(manifest_path, chomp: true).filter_map do |line|
+      fields = line.split('|', -1)
+      fields if fields[0] == 'source' && fields[1] == group
+    end
+    raise Failure, "component manifest has no pinned source rows for #{group}" if rows.empty?
+    rows.to_h do |fields|
+      [fields[2], {'language' => fields[3], 'sha256' => fields[4]}]
+    end
   end
 
   def self.sha256(path)
@@ -301,11 +398,11 @@ module LibsysProfAggregate
   end
 
   def self.tool_record(path, label)
-    tool = safe_file!(path, label)
-    raise Failure, "#{label} is not executable: #{tool}" unless File.executable?(tool)
+    tool = safe_tool!(path, label)
+    real = File.realpath(tool)
     stdout, stderr, status = Open3.capture3({'LC_ALL' => 'C'}, tool, '--version')
     raise Failure, "could not query #{label}: #{stderr}#{stdout}" unless status.success?
-    {'path' => tool, 'sha256' => sha256(tool), 'version' => stdout.lines.first.to_s.strip}
+    {'path' => real, 'sha256' => sha256(real), 'version' => stdout.lines.first.to_s.strip}
   end
 
   def self.run_tool(command, purpose, binary: false)
@@ -319,15 +416,305 @@ module LibsysProfAggregate
     stdout.lines.map(&:strip).reject(&:empty?)
   end
 
+  def self.libc_pool_output_member(source_member)
+    case source_member
+    when /\A[A-Za-z0-9_.+-]+\.(?:c|s)\.obj\z/
+      source_member.sub(/\.(?:c|s)\.obj\z/, '.o')
+    when /\A[A-Za-z0-9_.+-]+\.o\z/
+      source_member
+    else
+      raise Failure, "invalid libc PROF source archive member: #{source_member.inspect}"
+    end
+  end
+
+  def self.validate_libc_pool_object_provenance!(receipt, archive_objects)
+    objects = receipt.fetch('objects')
+    archive_projection = archive_objects.map do |record|
+      %w[group kind member sha256].map { |key| record.fetch(key) }
+    end
+    object_projection = objects.reject do |record|
+      record.fetch('kind') == 'unprofiled-runtime'
+    end.map do |record|
+      %w[group kind].map { |key| record.fetch(key) } +
+        [record.fetch('source_member'), record.fetch('sha256')]
+    end
+    raise Failure, 'libc pool object records differ from ordered PROF group archives' unless
+      object_projection == archive_projection
+
+    owners = {}
+    final_objects = {}
+    overwrites = []
+    objects.each do |record|
+      output_member = record.fetch('output_member')
+      expected_output = if record.fetch('kind') == 'unprofiled-runtime'
+                          record.fetch('source_member') == 'gmon.ex(profiled-entry object)' ?
+                            'gmon.o' : nil
+                        else
+                          libc_pool_output_member(record.fetch('source_member'))
+                        end
+      raise Failure, "libc pool output name differs for #{record.fetch('source_member')}" unless
+        output_member == expected_output
+
+      previous_group = owners[output_member]
+      raise Failure, "libc pool overwrite history differs for #{output_member}" unless
+        record.fetch('overwrote_group') == previous_group
+      if previous_group
+        overwrites << {
+          'member' => output_member,
+          'replaced_group' => previous_group,
+          'winning_group' => record.fetch('group'),
+          'sha256' => record.fetch('sha256')
+        }
+      end
+      owners[output_member] = record.fetch('group')
+      final_objects[output_member] = record.fetch('sha256')
+    end
+
+    version_object = receipt.fetch('version_object')
+    version_member = version_object.fetch('source')
+    raise Failure, 'libc PROF version object member differs from the original recipe' unless
+      version_member == 'libc_vers.o' && !owners.key?(version_member)
+    final_objects[version_member] = version_object.fetch('sha256')
+
+    raise Failure, 'libc final pool does not reflect ordered last-wins object records' unless
+      final_objects == receipt.fetch('final_objects')
+    raise Failure, 'libc basename-overwrite summary differs from ordered object records' unless
+      overwrites == receipt.fetch('basename_overwrites')
+    true
+  rescue KeyError => error
+    raise Failure, "invalid libc PROF object provenance: #{error.message}"
+  end
+
+  def self.validate_libc_prof_receipt!(receipt, receipt_path, manifest_path,
+                                       build_root, ar)
+    raise Failure, 'libc pool receipt is not for PROF objects' unless
+      receipt.fetch('profile') == 'PROF'
+    contract = receipt.fetch('recipe_contract')
+    unless contract.fetch('pool_recipe').include?('SHLIB PROF') &&
+           contract.fetch('pool_recipe').include?('STD')
+      raise Failure, 'libc pool receipt does not identify the original PROF_OBJS recipe'
+    end
+    raise Failure, 'libc pool receipt lacks the reviewed uninstrumented gmon exception' unless
+      contract.fetch('next_gen_gmon').include?('uninstrumented')
+
+    libc_manifest = LibcProfPool.parse_manifest(manifest_path)
+    expected_groups = LibcProfPool::GROUP_ORDER
+    raise Failure, 'libc pool receipt historical group order differs from the manifest' unless
+      receipt.fetch('historical_group_order') == expected_groups
+    archives = receipt.fetch('archives')
+    expected_archive_keys = expected_groups.flat_map do |group|
+      LibcProfPool.expected_kinds(group, libc_manifest.fetch('groups').fetch(group)).map do |kind|
+        [group, kind]
+      end
+    end
+    actual_archive_keys = archives.map do |record|
+      [record.fetch('group'), record.fetch('kind')]
+    end
+    raise Failure, 'libc PROF archive group/kind order differs from the original recipe' unless
+      actual_archive_keys == expected_archive_keys
+
+    archive_objects = []
+    archives.each do |record|
+      group = record.fetch('group')
+      kind = record.fetch('kind')
+      group_receipt_path = safe_build_file!(record.fetch('receipt'), build_root,
+        "libc #{group} PROF group receipt")
+      raise Failure, "libc #{group} group receipt checksum mismatch" unless
+        sha256(group_receipt_path) == record.fetch('receipt_sha256')
+      group_receipt = read_json(group_receipt_path, "libc #{group} PROF group receipt")
+      if group_receipt['format'] == 'NeXT libc PROF C group archive receipt v1' &&
+         group_receipt.dig('recipe', 'manifest_sha256') != sha256(manifest_path)
+        raise Failure, "libc #{group} receipt is not the pinned PROF group recipe"
+      end
+      group_archive_path = safe_build_file!(record.fetch('archive'), build_root,
+        "libc #{group} PROF group archive")
+      expected_members = LibcProfPool.expected_members(group, kind,
+        libc_manifest.fetch('groups').fetch(group))
+      checked_archive = LibcProfPool.read_archive_record(
+        {'archive' => group_archive_path, 'receipt' => group_receipt_path},
+        ar, expected_members, group, kind)
+      unless checked_archive.fetch('archive_sha256') == record.fetch('archive_sha256') &&
+             checked_archive.fetch('receipt_sha256') == record.fetch('receipt_sha256') &&
+             checked_archive.fetch('members') == record.fetch('members')
+        raise Failure, "libc #{group} PROF archive pool receipt differs from its source receipt"
+      end
+      checked_archive.fetch('members').each do |member|
+        bytes = run_tool([ar, 'p', group_archive_path, member],
+          "extract libc #{group} PROF group member #{member}", binary: true)
+        archive_objects << {
+          'group' => group,
+          'kind' => kind,
+          'member' => member,
+          'sha256' => Digest::SHA256.hexdigest(bytes)
+        }
+      end
+    end
+
+    validate_libc_pool_object_provenance!(receipt, archive_objects)
+    final_objects = receipt.fetch('final_objects')
+
+    version = receipt.fetch('version_object')
+    version_receipt_path = safe_build_file!(version.fetch('receipt'), build_root,
+      'libc PROF version object receipt')
+    raise Failure, 'libc PROF version receipt checksum mismatch' unless
+      sha256(version_receipt_path) == version.fetch('receipt_sha256')
+    version_receipt = read_json(version_receipt_path, 'libc PROF version object receipt')
+    version_source_path = safe_build_file!(version.fetch('source_path'), build_root,
+      'libc PROF version source')
+    raise Failure, 'libc PROF version source checksum mismatch' unless
+      sha256(version_source_path) == version.fetch('source_sha256') &&
+      version_receipt.fetch('source_path') == version_source_path &&
+      version_receipt.fetch('source_sha256') == version.fetch('source_sha256')
+    version_script_path = safe_file!(version.fetch('script_path'),
+      'original libc version script')
+    expected_script_sha = libc_manifest.fetch('tool_sources').fetch(
+      'sgcmds-18/usr.bin/vers_string/vers_string.csh')
+    unless version.fetch('script_sha256') == expected_script_sha &&
+           version_receipt.fetch('script_path') == version_script_path &&
+           version_receipt.fetch('script_sha256') == expected_script_sha &&
+           sha256(version_script_path) == expected_script_sha &&
+           version_receipt.fetch('format') == 'NeXT vers_string -l output receipt v1' &&
+           version_receipt.fetch('command') == 'vers_string -l libc' &&
+           version_receipt.fetch('project') == 'libc-34.1' &&
+           final_objects.fetch('libc_vers.o') == version.fetch('sha256')
+      raise Failure, 'libc PROF version object differs from the pinned vers_string recipe'
+    end
+
+    runtime = receipt.fetch('unprofiled_runtime_object')
+    unless runtime.fetch('mode') == 'gmon PROF runtime' &&
+           runtime.fetch('output_member') == 'gmon.o' &&
+           final_objects.fetch('gmon.o') == runtime.fetch('sha256')
+      raise Failure, 'libc pool receipt does not preserve the uninstrumented gmon PROF object'
+    end
+    runtime_path = safe_build_file!(runtime.fetch('path'), build_root,
+      'libc uninstrumented gmon PROF object')
+    raise Failure, 'libc uninstrumented gmon object checksum mismatch' unless
+      sha256(runtime_path) == runtime.fetch('sha256')
+    runtime_receipt = safe_build_file!(runtime.fetch('receipt'), build_root,
+      'libc gmon PROF runtime receipt')
+    raise Failure, 'libc gmon PROF runtime receipt checksum mismatch' unless
+      sha256(runtime_receipt) == runtime.fetch('receipt_sha256')
+    runtime_data = read_json(runtime_receipt, 'libc gmon PROF runtime receipt')
+    raise Failure, 'libc gmon receipt does not declare the expected PROF runtime mode' unless
+      runtime_data.fetch('format') == 'NeXT libc-34.1 profiling object gate v1' &&
+      runtime_data.fetch('mode') == runtime.fetch('mode')
+    true
+  rescue LibcProfPool::Failure => error
+    raise Failure, "invalid libc PROF group archive evidence: #{error.message}"
+  rescue KeyError => error
+    raise Failure, "invalid libc PROF pool evidence: #{error.message}"
+  end
+
+  def self.validate_existing_profile_evidence!(receipt, project, manifest_path,
+                                               build_root)
+    group = {'libm' => 'libm', 'libobjc' => 'objc', 'libdb' => 'db'}.fetch(project)
+    project_row = File.readlines(manifest_path, chomp: true).map do |line|
+      line.split('|', -1)
+    end.find { |fields| fields[0] == 'project' && fields[1] == group }
+    raise Failure, "#{project} component manifest lacks its project recipe" unless project_row
+    expected_archive_name = project_row.fetch(3)
+    expected_version_flag = project_row.fetch(4)
+    expected_profile_flags = project_row.fetch(5)
+    recipe = receipt.fetch('recipe')
+    raise Failure, "#{project} PROF flags differ from its pinned recipe" unless
+      recipe.fetch('profile_flags') == expected_profile_flags
+    require_profile_flag!(recipe.fetch('profile_flags'), "#{project} PROF recipe")
+    raise Failure, "#{project} generated version flags differ from its pinned recipe" unless
+      recipe.fetch('version_flags') == expected_version_flag &&
+      receipt.dig('version', 'version_flags') == expected_version_flag &&
+      receipt.dig('version', 'command') ==
+        "vers_string #{expected_version_flag} #{expected_archive_name}"
+
+    expected_sources = expected_manifest_sources(manifest_path, group)
+    recipe_sources = recipe.fetch('sources').to_h do |record|
+      [record.fetch('path'), record.fetch('sha256')]
+    end
+    expected_hashes = expected_sources.transform_values { |record| record.fetch('sha256') }
+    raise Failure, "#{project} PROF source recipe differs from its pinned source manifest" unless
+      recipe_sources == expected_hashes
+
+    compile = receipt.fetch('compile')
+    compile_path = safe_build_file!(compile.fetch('path'), build_root,
+      "#{project} PROF compile command receipt")
+    raise Failure, "#{project} PROF compile command receipt checksum mismatch" unless
+      sha256(compile_path) == compile.fetch('sha256')
+    commands = compile.fetch('commands')
+    raise Failure, "#{project} PROF receipt has no compiler commands" if commands.empty?
+    command_by_source = commands.group_by { |command| File.basename(command.fetch('source')) }
+
+    archive_members = receipt.dig('archive', 'member_objects')
+    raise Failure, "#{project} PROF receipt has no archive member provenance" unless
+      archive_members.is_a?(Array)
+    member_sources = archive_members.select do |record|
+      %w[source assembly].include?(record.fetch('kind'))
+    end
+    actual_source_names = member_sources.map { |record| File.basename(record.fetch('source')) }
+    raise Failure, "#{project} PROF archive membership differs from its source manifest" unless
+      actual_source_names.sort == expected_sources.keys.map { |source| File.basename(source) }.sort
+    version_source = receipt.dig('version', 'source')
+    version_source_path = safe_build_file!(version_source.fetch('path'), build_root,
+      "#{project} generated PROF version source")
+    raise Failure, "#{project} generated version source checksum mismatch" unless
+      sha256(version_source_path) == version_source.fetch('sha256')
+    version_source_name = File.basename(version_source_path)
+    expected_command_names = expected_sources.keys.map { |source| File.basename(source) } +
+      [version_source_name]
+    raise Failure, "#{project} PROF compiler command set differs from its source manifest" unless
+      command_by_source.keys.sort == expected_command_names.sort
+
+    member_sources.each do |record|
+      source_name = File.basename(record.fetch('source'))
+      expected = expected_sources.find { |path, _| File.basename(path) == source_name }&.last
+      raise Failure, "#{project} PROF member has no pinned source: #{source_name}" unless expected
+      if record.fetch('kind') == 'source'
+        source_record = recipe.fetch('sources').find do |candidate|
+          File.basename(candidate.fetch('path')) == source_name
+        end
+        raise Failure, "#{project} PROF source fingerprint mismatch: #{source_name}" unless
+          source_record && source_record.fetch('sha256') == expected.fetch('sha256')
+        source_commands = command_by_source.fetch(source_name, [])
+        raise Failure, "#{project} PROF source has no compile command: #{source_name}" unless
+          source_commands.length == 1
+        require_profile_flag!(source_commands.first.fetch('flags'),
+          "#{project} PROF compile command for #{source_name}")
+      elsif record.fetch('instrumented')
+        raise Failure, "#{project} PROF assembly member is unexpectedly instrumented: #{source_name}"
+      end
+      expected_pool_name = "#{File.basename(source_name, File.extname(source_name))}.o"
+      raise Failure, "#{project} PROF member mapping changed for #{source_name}" unless
+        record.fetch('profile_pool_member') == expected_pool_name
+      raise Failure, "#{project} PROF member lacks instrumentation evidence: #{source_name}" unless
+        record.key?('instrumented')
+    end
+
+    versions = archive_members.select { |record| record.fetch('kind') == 'version' }
+    expected_version_member = "#{group}_vers.o"
+    unless versions.length == 1 && versions.first.fetch('profile_pool_member') == expected_version_member &&
+           !versions.first.fetch('instrumented')
+      raise Failure, "#{project} PROF archive has unexpected version-object instrumentation evidence"
+    end
+    version_commands = command_by_source.fetch(version_source_name, [])
+    raise Failure, "#{project} PROF version source must be compiled exactly once" unless
+      version_commands.length == 1
+    require_profile_flag!(version_commands.first.fetch('flags'),
+      "#{project} PROF version command for #{version_source_name}")
+    true
+  rescue KeyError => error
+    raise Failure, "invalid #{project} PROF recipe evidence: #{error.message}"
+  end
+
   def self.collect_libc_pool(pool_dir, receipt_path, manifest_path, build_root,
-                            expected_count)
+                            ar, expected_count)
+    root = safe_build_directory!(pool_dir, build_root, 'libc PROF object pool')
+    receipt_path = safe_build_file!(receipt_path, build_root, 'libc PROF pool receipt')
     receipt = read_json(receipt_path, 'libc PROF pool receipt')
     raise Failure, 'unexpected libc PROF pool receipt format' unless
       receipt['format'] == 'NeXT libc-34.1 PROF_OBJS pool receipt v1'
     expected_manifest_sha = sha256(manifest_path)
     raise Failure, 'libc PROF receipt does not bind the original pool manifest' unless
       receipt.dig('makefile_manifest', 'sha256') == expected_manifest_sha
-    root = safe_directory!(pool_dir, 'libc PROF object pool')
+    validate_libc_prof_receipt!(receipt, receipt_path, manifest_path, build_root,
+      ar)
     final_objects = receipt.fetch('final_objects')
     raise Failure, 'libc PROF final object count differs from the aggregate manifest' unless
       final_objects.length == expected_count && receipt.fetch('object_count') == expected_count
@@ -352,17 +739,22 @@ module LibsysProfAggregate
 
   def self.collect_existing_archive(project, archive_path, receipt_path,
                                     manifest_path, ar, build_root, expected_count)
+    archive_path = safe_build_file!(archive_path, build_root, "#{project} PROF archive")
+    receipt_path = safe_build_file!(receipt_path, build_root,
+      "#{project} PROF archive receipt")
     receipt = read_json(receipt_path, "#{project} PROF archive receipt")
-    expected_group = project == 'libobjc' ? 'objc' : project
+    expected_group = {'libm' => 'libm', 'libobjc' => 'objc', 'libdb' => 'db'}.fetch(project)
     raise Failure, "unexpected #{project} PROF archive receipt format/group" unless
       receipt['format'] == 'NeXT libsys existing PROF archive receipt v1' &&
       receipt['group'] == expected_group
     validate_manifest_reference!(receipt, manifest_path, sha256(manifest_path),
       "#{project} PROF archive")
-    archive_path = safe_file!(archive_path, "#{project} PROF archive")
+    validate_existing_profile_evidence!(receipt, project, manifest_path, build_root)
     archive = receipt.fetch('archive')
+    receipt_archive_path = safe_build_file!(archive.fetch('path'), build_root,
+      "#{project} PROF receipt archive")
     raise Failure, "#{project} archive path differs from its receipt" unless
-      File.realpath(archive.fetch('path')) == archive_path
+      receipt_archive_path == archive_path
     raise Failure, "#{project} archive checksum differs from its receipt" unless
       sha256(archive_path) == archive.fetch('sha256')
     actual_members = archive_members(ar, archive_path)
@@ -399,23 +791,17 @@ module LibsysProfAggregate
 
   def self.collect_pool_receipt(project, pool_dir, receipt_path, manifest_path,
                                 expected_format, build_root, expected_count)
+    root = safe_build_directory!(pool_dir, build_root, "#{project} PROF object pool")
+    receipt_path = safe_build_file!(receipt_path, build_root, "#{project} PROF pool receipt")
     receipt = read_json(receipt_path, "#{project} PROF pool receipt")
     raise Failure, "unexpected #{project} PROF pool receipt format" unless
       receipt['format'] == expected_format
     validate_manifest_reference!(receipt, manifest_path, sha256(manifest_path),
       "#{project} PROF pool")
-    root = safe_directory!(pool_dir, "#{project} PROF object pool")
+    validate_pool_recipe_manifest!(receipt, project, manifest_path)
     members = receipt.fetch('members')
-    raise Failure, "#{project} PROF member count differs from the aggregate manifest" unless
-      members.length == expected_count
+    validate_pool_profile_sets!(receipt, project, expected_count)
     names = members.map { |record| record.fetch('member') }
-    if project == 'rld'
-      expected_names = members.map do |record|
-        rld_pool_member(record.fetch('member'))
-      end
-      raise Failure, 'RLD pool receipt members do not use original profile_obj basenames' unless
-        names == expected_names
-    end
     raise Failure, "#{project} PROF pool contains duplicate member names" unless
       names.uniq == names
     actual = Dir.children(root).sort - ['profile-pool-receipt.json']
@@ -427,6 +813,9 @@ module LibsysProfAggregate
         raise Failure, "invalid #{project} profile_obj member: #{name.inspect}"
       end
       path = safe_file!(File.join(root, name), "#{project} PROF pool object")
+      receipt_path = safe_file!(record.fetch('path'), "#{project} PROF receipt object")
+      raise Failure, "#{project} PROF object path differs from its receipt: #{name}" unless
+        receipt_path == path
       expected_sha = record.fetch('pool_object_sha256')
       raise Failure, "#{project} pool object checksum mismatch: #{name}" unless
         sha256(path) == expected_sha
@@ -439,7 +828,70 @@ module LibsysProfAggregate
     raise Failure, "invalid #{project} PROF pool receipt: #{error.message}"
   end
 
-  def self.collect_inputs(options, manifest, component_paths, ar, build_root)
+  def self.validate_pool_recipe_manifest!(receipt, project, manifest_path)
+    if %w[sound streams].include?(project)
+      manifest = JSON.parse(File.binread(manifest_path))
+      recipe = manifest.fetch('projects').fetch(project)
+      raise Failure, "#{project} pool receipt identifies the wrong project" unless
+        receipt.fetch('project') == project
+      profile_flags = recipe.fetch('profile_flags')
+      raise Failure, "#{project} PROF flags differ from the pinned component recipe" unless
+        receipt.dig('recipe_context', 'historical_profile_flags') == profile_flags
+      require_profile_flag!(profile_flags, "#{project} PROF recipe")
+      expected = recipe.fetch('members').map do |source|
+        "#{File.basename(source, File.extname(source))}.o"
+      end + [recipe.fetch('version_member')]
+      expected_source_hashes = recipe.fetch('inputs').to_h do |record|
+        [File.basename(record.fetch('path')), record.fetch('sha256')]
+      end
+      members = receipt.fetch('members')
+      raise Failure, "#{project} profile_obj membership differs from its pinned recipe" unless
+        members.map { |record| record.fetch('member') }.sort == expected.sort
+      members.each do |record|
+        source = File.basename(record.fetch('source'))
+        next if record.fetch('member') == recipe.fetch('version_member')
+        expected_sha = expected_source_hashes[source]
+        raise Failure, "#{project} source fingerprint differs from its pinned recipe: #{source}" unless
+          expected_sha && record.fetch('source_sha256') == expected_sha
+      end
+    elsif project == 'rld'
+      rows = File.readlines(manifest_path, chomp: true).map { |line| line.split('|', -1) }
+      profile_flags = rows.find { |fields| fields[0] == 'profile-flags' }&.fetch(1, '')&.split
+      require_profile_flag!(profile_flags, 'RLD PROF recipe')
+      raise Failure, 'RLD PROF flags differ from the pinned component recipe' unless
+        receipt.dig('recipe', 'profile_flags') == profile_flags
+      makefile = rows.find { |fields| fields[0] == 'recipe' }
+      unless makefile && receipt.dig('recipe', 'makefile', 'sha256') == makefile.fetch(2)
+        raise Failure, 'RLD PROF Makefile fingerprint differs from its pinned recipe'
+      end
+      expected_sources = rows.filter_map do |fields|
+        next unless %w[source generated].include?(fields[0])
+        [fields[1], fields[0] == 'source' ? fields[3] : nil]
+      end
+      expected_names = expected_sources.map do |source, _|
+        "#{File.basename(source, File.extname(source))}.o"
+      end
+      members = receipt.fetch('members')
+      raise Failure, 'RLD profile_obj membership differs from its pinned recipe' unless
+        members.map { |record| record.fetch('member') }.sort == expected_names.sort
+      expected_hashes = expected_sources.to_h do |source, hash|
+        [File.basename(source), hash]
+      end
+      members.each do |record|
+        source = File.basename(record.fetch('source'))
+        next if source == 'ld_vers.c'
+        raise Failure, "RLD source fingerprint differs from its pinned recipe: #{source}" unless
+          expected_hashes[source] == record.fetch('source_sha256')
+      end
+    else
+      raise Failure, "unsupported PROF pool project #{project}"
+    end
+    true
+  rescue JSON::ParserError, KeyError => error
+    raise Failure, "invalid #{project} PROF recipe evidence: #{error.message}"
+  end
+
+  def self.collect_inputs(options, manifest, component_paths, ar, component_build_root)
     existing_manifest = component_paths.fetch('existing')
     sound_manifest = component_paths.fetch('sound-streams')
     rld_manifest = component_paths.fetch('rld')
@@ -451,28 +903,29 @@ module LibsysProfAggregate
       records[name] = case name
                       when 'libc'
                         collect_libc_pool(options.fetch(:libc_pool_dir),
-                          options.fetch(:libc_receipt), libc_manifest, build_root, count)
+                          options.fetch(:libc_receipt), libc_manifest,
+                          options.fetch(:component_build_root), ar, count)
                       when 'libsound'
                         collect_pool_receipt('sound', options.fetch(:sound_pool_dir),
                           options.fetch(:sound_receipt), sound_manifest,
-                          'NeXT libsys sound/streams PROF pool receipt v1', build_root, count)
+                          'NeXT libsys sound/streams PROF pool receipt v1', component_build_root, count)
                       when 'libstreams'
                         collect_pool_receipt('streams', options.fetch(:streams_pool_dir),
                           options.fetch(:streams_receipt), sound_manifest,
-                          'NeXT libsys sound/streams PROF pool receipt v1', build_root, count)
+                          'NeXT libsys sound/streams PROF pool receipt v1', component_build_root, count)
                       when 'librld'
                         collect_pool_receipt('rld', options.fetch(:rld_pool_dir),
                           options.fetch(:rld_receipt), rld_manifest,
-                          'NeXT libsys RLD PROF pool receipt v1', build_root, count)
+                          'NeXT libsys RLD PROF pool receipt v1', component_build_root, count)
                       when 'libm'
                         collect_existing_archive('libm', options.fetch(:libm_archive),
-                          options.fetch(:libm_receipt), existing_manifest, ar, build_root, count)
+                          options.fetch(:libm_receipt), existing_manifest, ar, component_build_root, count)
                       when 'libobjc'
                         collect_existing_archive('libobjc', options.fetch(:objc_archive),
-                          options.fetch(:objc_receipt), existing_manifest, ar, build_root, count)
+                          options.fetch(:objc_receipt), existing_manifest, ar, component_build_root, count)
                       when 'libdb'
                         collect_existing_archive('libdb', options.fetch(:db_archive),
-                          options.fetch(:db_receipt), existing_manifest, ar, build_root, count)
+                          options.fetch(:db_receipt), existing_manifest, ar, component_build_root, count)
                       else
                         raise Failure, "unsupported aggregate project: #{name}"
                       end
@@ -512,7 +965,14 @@ module LibsysProfAggregate
       directory = File.join(translated_dir, format('%05d', index))
       FileUtils.mkdir_p(directory)
       path = File.join(directory, record.fetch('member'))
-      bytes = translate_object(record.fetch('bytes'), alias_map)
+      input_bytes = record.fetch('bytes')
+      parsed_input = MachOIndr.parse(input_bytes)
+      translation_mode = if parsed_input.symtab_offset.nil?
+                           'no LC_SYMTAB; byte-preserved compatibility case'
+                         else
+                           'N_EXT symbol names translated per historical indr behavior'
+                         end
+      bytes = translate_object(input_bytes, alias_map)
       File.binwrite(path, bytes)
       {
         'project' => record.fetch('project'),
@@ -521,6 +981,7 @@ module LibsysProfAggregate
         'input_sha256' => record.fetch('sha256'),
         'translated_sha256' => Digest::SHA256.hexdigest(bytes),
         'input_archive_member' => record['archive_member'],
+        'symbol_translation' => translation_mode,
         'component_receipt' => record.fetch('receipt_path'),
         'component_receipt_sha256' => record.fetch('receipt_sha256'),
         'path' => path
@@ -538,6 +999,8 @@ module LibsysProfAggregate
     source_root = safe_directory!(options.fetch(:source_root), 'NeXTSrc root')
     archive_root = safe_directory!(options.fetch(:archive_root), 'original archive root')
     build_root = safe_directory!(options.fetch(:build_root), 'aggregate build root')
+    component_build_root = safe_directory!(options.fetch(:component_build_root),
+      'component build root')
     component_root = File.dirname(manifest.fetch('path'))
     archive_root, component_root, component_paths = validate_pinned_inputs!(
       manifest, archive_root, component_root)
@@ -552,10 +1015,8 @@ module LibsysProfAggregate
     input_archive = File.expand_path(options.fetch(:input_archive))
     archive = File.expand_path(options.fetch(:archive))
     receipt_path = File.expand_path(options.fetch(:receipt))
-    ar = safe_file!(options.fetch(:ar), 'llvm-ar')
-    ranlib = safe_file!(options.fetch(:ranlib), 'llvm-ranlib')
-    raise Failure, 'llvm-ar is not executable' unless File.executable?(ar)
-    raise Failure, 'llvm-ranlib is not executable' unless File.executable?(ranlib)
+    ar = safe_tool!(options.fetch(:ar), 'llvm-ar')
+    ranlib = safe_tool!(options.fetch(:ranlib), 'llvm-ranlib')
 
     input_dirs = %i[libc_pool_dir sound_pool_dir streams_pool_dir rld_pool_dir].map do |key|
       safe_directory!(options.fetch(key), "#{key.to_s.tr('_', ' ')}")
@@ -569,11 +1030,10 @@ module LibsysProfAggregate
                                      File.join(archive_root, manifest.fetch('indr_source').fetch('path'))]
     validate_output_paths!(build_root, output_dir, input_archive, archive,
       receipt_path, input_dirs + input_files + [source_root, archive_root])
-    FileUtils.mkdir_p(output_dir)
-
     tool_ar = record_tool(ar, 'llvm-ar')
     tool_ranlib = record_tool(ranlib, 'llvm-ranlib')
-    input_records = collect_inputs(options, manifest, component_paths, ar, build_root)
+    input_records = collect_inputs(options, manifest, component_paths, ar,
+      component_build_root)
     member_map = input_records.transform_values do |records|
       records.map { |record| record.fetch('member') }
     end
@@ -591,6 +1051,7 @@ module LibsysProfAggregate
       raise Failure, "generated indr alias member collides with source profile object: #{collision.first}"
     end
 
+    FileUtils.mkdir_p(output_dir)
     temporary = Dir.mktmpdir('libsys-prof-aggregate-', output_dir)
     begin
       input_receipt = archive_project_objects(ar, input_archive, ordered, output_dir,
@@ -622,6 +1083,7 @@ module LibsysProfAggregate
       receipt = {
         'format' => 'NeXT ordered libsys-44.5 PROF archive receipt v1',
         'scope' => 'original libsys-44.5 profile recipe: ordered profile_obj pool and libc/IND_LIST indr aliases; no runtime claim',
+        'indr_compatibility' => 'symbol-table-free objects are byte-preserved; historical indr.c rejects those objects',
         'source_root' => source_root,
         'archive_root' => archive_root,
         'manifest' => {'path' => manifest.fetch('path'), 'sha256' => manifest.fetch('sha256')},
@@ -660,6 +1122,9 @@ module LibsysProfAggregate
         'input_archive' => input_receipt,
         'alias_objects' => alias_records,
         'objects' => object_records.map { |record| record.reject { |key, _| key == 'path' } },
+        'symbol_table_free_objects' => object_records.select do |record|
+          record.fetch('symbol_translation').start_with?('no LC_SYMTAB')
+        end.map { |record| record.slice('project', 'member', 'input_sha256') },
         'archive' => {
           'path' => archive,
           'sha256' => sha256(archive),
@@ -710,10 +1175,11 @@ if $PROGRAM_NAME == __FILE__
   begin
     options = {}
     OptionParser.new do |parser|
-      parser.banner = 'build-libsys-prof-aggregate.rb --source-root DIR --archive-root DIR --build-root DIR --manifest FILE --output-dir DIR [inputs]'
+      parser.banner = 'build-libsys-prof-aggregate.rb --source-root DIR --archive-root DIR --build-root DIR --component-build-root DIR --manifest FILE --output-dir DIR [inputs]'
       parser.on('--source-root DIR') { |value| options[:source_root] = value }
       parser.on('--archive-root DIR') { |value| options[:archive_root] = value }
       parser.on('--build-root DIR') { |value| options[:build_root] = value }
+      parser.on('--component-build-root DIR') { |value| options[:component_build_root] = value }
       parser.on('--manifest FILE') { |value| options[:manifest] = value }
       parser.on('--output-dir DIR') { |value| options[:output_dir] = value }
       parser.on('--input-archive FILE') { |value| options[:input_archive] = value }
@@ -741,7 +1207,7 @@ if $PROGRAM_NAME == __FILE__
     if options[:self_test]
       LibsysProfAggregate.self_test!
     else
-      required = %i[source_root archive_root build_root manifest output_dir
+      required = %i[source_root archive_root build_root component_build_root manifest output_dir
                     input_archive archive receipt ar ranlib libc_pool_dir libc_receipt
                     libm_archive libm_receipt objc_archive objc_receipt db_archive db_receipt
                     sound_pool_dir sound_receipt streams_pool_dir streams_receipt
