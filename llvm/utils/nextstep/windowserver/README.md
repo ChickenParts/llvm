@@ -92,6 +92,14 @@ hashes, the original compatibility headers, and the full NeXTMach header tree;
 the kernel headers are watched for CMake regeneration. No replacement kernel
 structures are fabricated.
 
+The output-only C adapter in `adapters/source-patches.json` repairs two
+cast-lvalue stores in `stream/unixfopen.c`. It requires the exact pinned input
+hash and exactly one match for each replacement. The target has 32-bit `int`
+and `long`; the adapted code preserves the historical conversion while
+storing into the declared `StmRec.data` fields. Staging records the input and
+output hashes, and the maintained source-adapter test checks hash mismatch,
+replacement-count, and unlisted-file rejection.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, and compatibility-header
 hashes, compiler/linker/archive tool hashes,
@@ -102,18 +110,19 @@ rejects build directories that overlap the read-only DPS source, startup and
 kernel sources, original compatibility-header trees, SDK, canonical toolchain,
 shared LLVM source, or this project.
 
-At `ccc9f1931b3c`, the adapted `DEVELOP` attempt tried all 215 C and 9 assembly
-units with shared Clang 24.0.0. It compiled 197 C units and failed 18 C units
-and all 9 assembly units. Six complete package archives were produced as
-compile checkpoints: `language` (16 objects), `mousekeyboard` (3), `postscript`
-(7), `stodev` (4), `unix_product` (1), and `vm` (18). These archives are not a
-linked WindowServer and are not runtime acceptance.
+At `ccc9f1931b3c`, the `DEVELOP` attempt with output-only adapters tried all
+215 C and 9 assembly units with shared Clang 24.0.0. It compiled 198 C units
+and failed 17 C units and all 9 assembly units. Seven complete package
+archives were produced as compile checkpoints: `language` (16 objects),
+`mousekeyboard` (3), `postscript` (7), `stodev` (4), `stream` (15, including
+two pinned Adobe objects), `unix_product` (1), and `vm` (18). These archives
+are not a linked WindowServer and are not runtime acceptance.
 
 The remaining C failures are in
 `bintree/{causeset,extent,drivers,layer,windowlist}.c`, `mp/mpconv12.c`,
 `bitmap/bm34comp.c`, `fonts/fontbuild.c`,
 `graphics/{gstates,pathreduce,pathpriv,stroke}.c`, `devpattern/patternimpl.c`,
-`stream/unixfopen.c`, and `product/{event,ipcstream,machportdevice,windowops}.c`.
+and `product/{event,ipcstream,machportdevice,windowops}.c`.
 They include old implicit-declaration/static-definition conflicts, incompatible
 function declarations, cast-lvalues, and inline assembly parsed as C. The nine
 assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
@@ -122,12 +131,13 @@ assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
 their historical Motorola syntax and `.stabs` directives need a separate
 translation or assembler compatibility pass.
 
-The source, SDK, NeXTMach header tree, toolchain, profile, failed units, archive
-members, and archive hashes are recorded in
-`/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`
-and `archive-o0-adapted-receipt.json`; the full attempt log is
-`archive-o0-adapted.log` in the same artifact directory. The original `-g`
-and `-m68881` profile remains enabled. No change was made to the read-only
+The source, SDK, NeXTMach header tree, toolchain, adapter hashes, and build
+profile are recorded in
+`/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`.
+Failed units, archive members, and archive hashes are in
+`archive-o0-sourceadapted-receipt.json`; the full attempt log is
+`archive-o0-sourceadapted.log` in the same artifact directory. The original
+`-g` and `-m68881` profile remains enabled. No change was made to the read-only
 original source or SDK.
 
 Run the manifest and staging-safety checks with:

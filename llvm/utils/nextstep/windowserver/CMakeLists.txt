@@ -120,6 +120,8 @@ execute_process(
     --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
     --sdk-root "${NEXT_SYSROOT}"
     --toolchain "${NEXT_TOOLCHAIN}"
+    --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+    --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
     --output "${NEXT_PROVENANCE}"
   RESULT_VARIABLE provenance_status
   OUTPUT_VARIABLE NEXT_PROVENANCE_FINGERPRINT
@@ -160,8 +162,11 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
   "${NEXT_TOOLCHAIN}/bin/clang"
   "${NEXT_TOOLCHAIN}/bin/ld64.lld"
   "${NEXT_TOOLCHAIN}/bin/llvm-ar"
@@ -295,6 +300,7 @@ set(stage_command
   --startup-root "${NEXT_STARTUP_ROOT}"
   --manifest "${NEXT_BUILD_MANIFEST}"
   --pinned-manifest "${NEXT_PINNED_MANIFEST}"
+  --source-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
   --stage "${NEXT_BUILD_STAGE}"
   --destination "${NEXT_STAGE_SOURCE_DIR}"
   --allowed-output-root "/mnt/build/llvm")
@@ -419,6 +425,7 @@ add_custom_target(nextstep-windowserver-psvm
 add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   COMMENT "Checking manifest and staging rejection cases"
   VERBATIM)

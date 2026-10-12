@@ -66,6 +66,8 @@ Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
   write(File.join(startup_root, "pscrt0.o"))
 
   pinned_manifest = File.join(temporary_root, "pinned.json")
+  source_adapters = File.join(temporary_root, "source-adapters.json")
+  File.write(source_adapters, "{}\n")
   stdout, status = command(RbConfig.ruby, manifest_script,
                            "--source-root", source_root,
                            "--startup-root", startup_root,
@@ -78,6 +80,7 @@ Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
     "--startup-root", startup_root,
     "--manifest", pinned_manifest,
     "--pinned-manifest", pinned_manifest,
+    "--source-adapters", source_adapters,
     "--stage", "DEVELOP",
     "--allowed-output-root", allowed_root
   ]
