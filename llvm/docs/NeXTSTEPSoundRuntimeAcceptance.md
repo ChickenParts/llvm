@@ -17,8 +17,13 @@ packages using its existing CMake overlay.
   checks, and runs the exact payload in a fresh disposable NeXTSTEP guest.
   Preserve explicit check count, zero failures, shell status, payload hashes,
   profiling output, and frozen evidence.
-- [ ] Rebase accepted work into metachicken, push each commit, and record #82
+- [x] Rebase accepted work into metachicken, push each commit, and record #82
   evidence. Package compilation alone does not establish runtime acceptance.
+
+The accepted implementation and WindowServer compatibility/provenance
+checkpoint were rebased into `metachicken` at `958d23319930`. The shared source
+was rebased to that revision and its existing Ninja tool targets updated
+successfully (27 actions). No LLVM build configuration was changed.
 
 Root owns integration and guest testing; each Luna xhigh implementation agent
 owns its private worktree. The shared compiler remains on tested canonical
