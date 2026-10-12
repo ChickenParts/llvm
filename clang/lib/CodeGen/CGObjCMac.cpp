@@ -5059,8 +5059,13 @@ CGObjCCommonMac::CreateCStringLiteral(StringRef Name, ObjCLabelType Type,
                          : "__TEXT,__cstring,cstring_literals";
     break;
   case ObjCLabelType::MethodVarName:
-    Section = NonFragile ? "__TEXT,__objc_methname,cstring_literals"
-                         : "__TEXT,__cstring,cstring_literals";
+    // The NeXT fragile runtime discovers selectors through __selector_strs.
+    if (NonFragile)
+      Section = "__TEXT,__objc_methname,cstring_literals";
+    else if (CGM.getTarget().getTriple().isOSNextStep())
+      Section = "__OBJC,__selector_strs,cstring_literals";
+    else
+      Section = "__TEXT,__cstring,cstring_literals";
     break;
   case ObjCLabelType::MethodVarType:
     Section = NonFragile ? "__TEXT,__objc_methtype,cstring_literals"
