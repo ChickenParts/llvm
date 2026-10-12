@@ -720,14 +720,13 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
         expressionOffset +=
             static_cast<int64_t>(sec.addr) + relInfo.r_address;
         expressionOffset -= scattered->value;
-      } else if (relInfo.r_length == 2) {
-        // An absolute long field stores a 32-bit modular address. Preserve
-        // its bit pattern when subtracting r_value, even when the top bit is
-        // set; PC-relative fields above remain signed displacements.
-        expressionOffset = SignExtend64<32>(
-            static_cast<uint32_t>(embeddedAddend) - scattered->value);
       } else {
-        expressionOffset = embeddedAddend - scattered->value;
+        // Absolute fields store a modular address at the relocation width.
+        // Preserve the field bits when subtracting r_value, even when its
+        // high bits are set; PC-relative fields above remain signed.
+        expressionOffset = SignExtend64(
+            static_cast<uint32_t>(embeddedAddend) - scattered->value,
+            8u << relInfo.r_length);
       }
       r.addend = static_cast<int64_t>(referentOffset) + expressionOffset;
     } else if (relInfo.r_extern) {
