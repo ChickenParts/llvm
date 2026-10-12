@@ -134,14 +134,10 @@ directories that overlap the read-only DPS source, startup and kernel sources,
 original compatibility-header trees, SDK, canonical toolchain, shared LLVM
 source, or this project.
 
-The latest canonical `DEVELOP` compiler checkpoint at `601f3c7b5103` compiled
-all 215 C translation units and assembled five of the nine translated
-assembly units. It includes the accepted FPU compiler change. A separate,
-unintegrated integer-compiler candidate assembled all nine units in an
-isolated check, but broader code generation exposed an M68000 overflow-lowering
-regression; that candidate is not part of the canonical result. These counts
-are compile evidence only, not a completed 18-archive receipt or a linked
-server.
+The latest canonical `DEVELOP` compiler checkpoint at `e04627ed004a` compiled
+all 215 C translation units, assembled all nine translated assembly units, and
+built all 18 package archives. This is source and archive evidence only; it is
+not a linked server or guest acceptance.
 
 The maintained staging and provenance test target checks the manifest, all
 nine staged assembly reports, source adapters, and same-path identity changes
@@ -183,8 +179,12 @@ SDK's hashed `libsys_s.a`, and the provenance-pinned compiler-rt archive. To
 preserve the original per-assembly `ld -r -x` step, it creates temporary
 build-directory archive copies, strips only the translated assembly objects,
 and verifies archive member order before linking; source archives and originals
-remain untouched. It records the full link command, input hashes, link map,
-stdout/stderr log, and status receipt under `build/link/DEVELOP-mc68020/`.
+remain untouched. Before any linker or archive command, it verifies the
+manifest bytes against the provenance manifest hash, recomputes the provenance
+payload fingerprint, and checks that fingerprint against the configure-time
+value embedded in the Ninja command. It records the full link command, input
+hashes, link map, stdout/stderr log, and status receipt under
+`build/link/DEVELOP-mc68020/`.
 A successful link is marked pending independent review and is not server or
 guest acceptance. The first link attempt for this target is pending root's
 independent Ninja validation.

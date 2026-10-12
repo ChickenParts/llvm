@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 require "fileutils"
+require "digest"
 require "json"
 require "optparse"
+require "stringio"
 require "tmpdir"
 require_relative "link_server"
 
@@ -11,6 +13,11 @@ options = {}
 OptionParser.new do |parser|
   parser.on("--manifest PATH") { |value| options[:manifest] = value }
   parser.on("--source-root PATH") { |value| options[:source_root] = value }
+  parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
+  parser.on("--provenance PATH") { |value| options[:provenance] = value }
+  parser.on("--expected-provenance-fingerprint SHA256") do |value|
+    options[:expected_provenance_fingerprint] = value
+  end
 end.parse!
 
 manifest = JSON.parse(File.read(options.fetch(:manifest)))
@@ -128,4 +135,87 @@ Dir.mktmpdir("nextstep-ps-link-pin-test-") do |directory|
   end
 end
 
-puts "PS link-plan tests pass: pinned DEVELOP profile, 18 archives, 10 forced symbols, and 36 reviewed old-to-new aliases"
+tool_commands = []
+tool_guard = Module.new do
+  define_method(:run_command) do |command, _transcript, label:, chdir: nil|
+    tool_commands << [command, label, chdir]
+    raise "link preflight regression invoked an external tool"
+  end
+end
+NextstepWindowServerLink.singleton_class.prepend(tool_guard)
+
+def run_link_preflight(options)
+  original_stderr = $stderr
+  $stderr = StringIO.new
+  status = NextstepWindowServerLink.execute(options)
+  receipt = JSON.parse(File.read(options.fetch(:receipt)))
+  [status, receipt]
+ensure
+  $stderr = original_stderr
+end
+
+def assert_link_preflight_rejects!(options, expected_failure)
+  status, receipt = run_link_preflight(options)
+  failure = receipt.fetch("failure", "")
+  unless status == 1 && failure.include?(expected_failure)
+    abort "link preflight expected #{expected_failure.inspect}, got status #{status}: #{failure}"
+  end
+end
+
+link_attempt_options = lambda do |manifest_path, provenance_path, directory|
+  {
+    manifest: manifest_path,
+    source_root: source_root,
+    startup_root: File.realpath(options.fetch(:startup_root)),
+    stage: "DEVELOP",
+    provenance: provenance_path,
+    expected_provenance_fingerprint: options.fetch(:expected_provenance_fingerprint),
+    output: File.join(directory, "PS"),
+    map: File.join(directory, "PS.map"),
+    log: File.join(directory, "PS.log"),
+    receipt: File.join(directory, "PS.json"),
+    normalized_dir: File.join(directory, "normalized")
+  }
+end
+
+Dir.mktmpdir("nextstep-ps-link-receipt-test-") do |directory|
+  configured_manifest = File.join(directory, "configured-source-manifest.json")
+  File.binwrite(configured_manifest, File.binread(options.fetch(:manifest)))
+  manifest_options = link_attempt_options.call(
+    configured_manifest, options.fetch(:provenance), directory
+  )
+  status, receipt = run_link_preflight(manifest_options)
+  unless status == 1 && receipt.fetch("failure", "").include?("key not found: :syslib")
+    abort "unchanged configured manifest did not pass receipt preflight: #{receipt["failure"]}"
+  end
+
+  File.binwrite(configured_manifest, File.binread(configured_manifest) + "\n")
+  assert_link_preflight_rejects!(
+    manifest_options,
+    "manifest hash differs from the provenance-pinned source.manifest_sha256"
+  )
+
+  tampered_provenance = File.join(directory, "tampered-provenance.json")
+  provenance = JSON.parse(File.read(options.fetch(:provenance)))
+  provenance.fetch("source")["release"] = "tampered-after-configure"
+  File.write(tampered_provenance, JSON.pretty_generate(provenance) + "\n")
+  assert_link_preflight_rejects!(
+    link_attempt_options.call(options.fetch(:manifest), tampered_provenance, directory),
+    "provenance payload fingerprint mismatch"
+  )
+
+  rewritten_provenance = File.join(directory, "rewritten-provenance.json")
+  provenance = JSON.parse(File.read(options.fetch(:provenance)))
+  provenance.fetch("source")["release"] = "rewritten-after-configure"
+  payload = provenance.reject { |key, _value| key == "fingerprint_sha256" }
+  provenance["fingerprint_sha256"] = Digest::SHA256.hexdigest(JSON.generate(payload))
+  File.write(rewritten_provenance, JSON.pretty_generate(provenance) + "\n")
+  assert_link_preflight_rejects!(
+    link_attempt_options.call(options.fetch(:manifest), rewritten_provenance, directory),
+    "provenance fingerprint differs from the configure-time pin"
+  )
+end
+
+abort "receipt tampering was rejected only after invoking external tools" unless tool_commands.empty?
+
+puts "PS link tests pass: pinned DEVELOP plan, 18 archives, 10 forced symbols, 36 aliases, and pre-tool manifest/provenance tamper rejection"
