@@ -71,8 +71,8 @@ void lld::macho::addInputSection(InputSection *inputSection) {
                           isec->getName() == section_names::objcMethname;
     auto *osec =
         isNeXTSelectorStrs
-            ? in.getOrCreateCStringSection(segment_names::objc,
-                                           section_names::objcSelectorStrs)
+            ? in.getOrCreateCStringSection(
+                  segment_names::objc, section_names::objcSelectorStrs, false)
             : in.getOrCreateCStringSection(
                   useSectionName ? isec->getName() : section_names::cString);
     if (osec->inputOrder == UnspecifiedInputOrder)

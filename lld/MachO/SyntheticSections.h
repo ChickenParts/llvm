@@ -865,7 +865,7 @@ struct InStruct {
   }
 
   CStringSection *getOrCreateCStringSection(StringRef segname, StringRef name,
-                                            bool forceDedupStrings = false) {
+                                            bool forceDedupStrings) {
     auto &sectionsForSegment = cStringSectionMap[segname];
     auto [it, didEmplace] =
         sectionsForSegment.try_emplace(name, cStringSections.size());
