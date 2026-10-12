@@ -358,5 +358,33 @@
         "after": ""
       }
     ]
+  },
+  "mp/mpconv12.c": {
+    "id": "mp-mpconv12-clang-safe-rotate-fallback",
+    "input_sha256": "f4f5b641d30bbfde3b2d31bbb5e93acb6b05ca5d1d203c6aba422eb482ae95e6",
+    "replacements": [
+      {
+        "before": "#if __GNUC__ && ISP == isp_mc68020\n",
+        "after": "#if __GNUC__ && ISP == isp_mc68020 && !defined(__clang__)\n"
+      },
+      {
+        "before": "#define RollRight(d,n) d = (d RSHIFT n) | (d LSHIFT (32-n))",
+        "after": "#define RollRight(d,n) do { \\\n        unsigned int _roll_shift = (unsigned int)(n) & 31u; \\\n        if (_roll_shift != 0) \\\n            (d) = ((d) RSHIFT _roll_shift) | ((d) LSHIFT (32 - _roll_shift)); \\\n    } while (0)"
+      }
+    ]
+  },
+  "bitmap/bm34comp.c": {
+    "id": "bitmap-bm34comp-clang-safe-word-store-fallback",
+    "input_sha256": "56eff619ab5e4fe84a04d99031245db86d03d79f28a36c8d53704759be9a285a",
+    "replacements": [
+      {
+        "before": "#if __GNUC__ && ISP == isp_mc68020 \n",
+        "after": "#if __GNUC__ && ISP == isp_mc68020 && !defined(__clang__)\n"
+      },
+      {
+        "before": "#define ASSIGNLO(a,b)  a = ((a)&0xffff0000) | ((b) & 0x0000ffff)\n#endif",
+        "after": "#define ASSIGNLO(a,b)  a = ((a)&0xffff0000) | ((b) & 0x0000ffff)\n#define STOREIT(p,v) do { *((unsigned int *)(p)) = (v); (p) += 2; } while (0)\n#endif"
+      }
+    ]
   }
 }
