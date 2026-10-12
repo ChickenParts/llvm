@@ -291,8 +291,20 @@ NeXTSTEP 3.1 SDK. These differences have not been established as the startup
 cause. An isolated diagnostic places its first marker after `nextdict begin`,
 `0 setobjectformat`, and `0 vmreclaim`; none of its phase markers appeared.
 That observation does not establish that `eventscontext` was reached. The
-next diagnostic must mark entry before those setup operators. Its frozen
+separate early-setup probe subsequently printed `ENTRY`, `DICT_OK`,
+`FORMAT_OK`, and `VM_SETUP_OK`, then returned shell status 0. This accepts
+those three setup operators independently, without event or desktop startup.
+Its receipt is
+`/mnt/build/llvm/next98-asm-20261012/early-setup-probe-fedbc34b/receipt.json`
+(SHA-256 `e0826e32f42ef4c336c741773fcf02de30e5dfe7ad35a86cc75f273444544e1e`).
+The earlier inconclusive event-stage probe remains preserved; its frozen
 receipt is `/mnt/build/llvm/next98-asm-20261012/event-stage-fedbc34b/event-stage-receipt.json`.
+A separate events-only invocation, with `ENTRY` and a marker immediately
+before `eventscontext yield`, again displayed neither entry nor phase markers.
+It remains running and is not evidence that event initialization was reached.
+Its receipt is
+`/mnt/build/llvm/next98-asm-20261012/eventscontext-probe-fedbc34b/receipt.json`
+(SHA-256 `69e01962f85eef492817154a33656550d4b8f30b0699c66d01aef29c40b511b5`).
 The installed NeXTDimension display module is the only display `reloc` found
 by the read-only guest listing; its requested APIs are absent from PS 45.8.
 No speculative aliases, event-header rewrites, or original OS changes were made.
