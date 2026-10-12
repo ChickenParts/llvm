@@ -125,6 +125,7 @@ function(next_libsys_sound_streams_prof_project name source_root stage_dir profi
   endif()
   set(stage_receipt "${stage_dir}/source-stage-receipt.json")
   list(APPEND stage_outputs "${stage_receipt}")
+  list(REMOVE_DUPLICATES stage_outputs)
 
   add_custom_command(
     OUTPUT ${stage_outputs}
