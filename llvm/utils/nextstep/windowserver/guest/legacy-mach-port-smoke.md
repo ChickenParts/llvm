@@ -101,8 +101,21 @@ STATE="$BUILD/generated/legacy-mach/legacy-mach-port-state-diagnostic"
 sha256sum "$STATE" "$STATE.map"
 ```
 
-`callback_returned=0` and `compat_entered=0` with
-`optional_mach_joined=1` mean the original conditional startup branch skipped
-the compatibility hook; a nonzero `compat_entered` records that startup
-reached the call. This separate target does not replace or modify the normal
-smoke executable.
+This target's first approved guest run printed `task_self=0x00000001`,
+`PORT_ENABLED=0x00000000`, and `mach_init_routine=0x050526fa`; all four startup
+flags were zero. It then printed its final raw marker and received `Bus error`
+with status 138. Those zero flags do not show that the Mach callback branch
+skipped `_compat_init`.
+
+Root's inspection of the executable's `LC_UNIXTHREAD` command showed that LLD
+set the initial PC to `main` at `0x24a4`, while the CRT `start` symbol is at
+`0x2398`. The guest therefore entered `main` directly and bypassed CRT startup,
+including `_compat_init`; returning from `main` also bypassed the CRT's `_exit`
+path. The initial callback hypothesis is disproven. LLD's NeXT default-entry
+selection is being corrected; after that lands, rebuild and run the normal
+11-check smoke candidate. Preserve the existing diagnostic receipts and do
+not use this state-only candidate to draw conclusions about callback or port
+allocation behavior.
+
+The state-only target remains a separate diagnostic artifact and does not
+replace or modify the normal smoke executable.
