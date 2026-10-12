@@ -64,6 +64,7 @@
 #include "llvm/LTO/LTO.h"
 #include "llvm/Support/BinaryStreamReader.h"
 #include "llvm/Support/Endian.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/TarWriter.h"
@@ -698,7 +699,8 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
         fatal(toString(this) + ": M68k scattered relocation r_value 0x" +
               Twine::utohexstr(scattered->value) +
               " is outside every input section");
-      if (!sections[referentSectionIndex])
+      if (!sections[referentSectionIndex] ||
+          sections[referentSectionIndex]->subsections.empty())
         fatal(toString(this) + ": M68k scattered relocation r_value 0x" +
               Twine::utohexstr(scattered->value) +
               " refers to an unsupported input section");
@@ -712,11 +714,21 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
       // offset stays in the relocation field. For PC-relative fields, first
       // add back the input PC to recover that expression before moving the
       // target to its output subsection.
-      int64_t expressionOffset = embeddedAddend;
-      if (relInfo.r_pcrel)
+      int64_t expressionOffset;
+      if (relInfo.r_pcrel) {
+        expressionOffset = embeddedAddend;
         expressionOffset +=
             static_cast<int64_t>(sec.addr) + relInfo.r_address;
-      expressionOffset -= scattered->value;
+        expressionOffset -= scattered->value;
+      } else if (relInfo.r_length == 2) {
+        // An absolute long field stores a 32-bit modular address. Preserve
+        // its bit pattern when subtracting r_value, even when the top bit is
+        // set; PC-relative fields above remain signed displacements.
+        expressionOffset = SignExtend64<32>(
+            static_cast<uint32_t>(embeddedAddend) - scattered->value);
+      } else {
+        expressionOffset = embeddedAddend - scattered->value;
+      }
       r.addend = static_cast<int64_t>(referentOffset) + expressionOffset;
     } else if (relInfo.r_extern) {
       r.referent = symbols[relInfo.r_symbolnum];

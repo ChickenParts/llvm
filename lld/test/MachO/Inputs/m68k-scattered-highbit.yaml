@@ -1,0 +1,84 @@
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 0x00000006
+  cpusubtype: 0x00000002
+  filetype: 0x00000001
+  ncmds: 2
+  sizeofcmds: 216
+  flags: 0
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 192
+    segname: __TEXT
+    vmaddr: 0x80000000
+    vmsize: 0x1004
+    fileoff: 0xF4
+    filesize: 12
+    maxprot: 7
+    initprot: 5
+    nsects: 2
+    flags: 0
+    Sections:
+      - sectname: __text
+        segname: __TEXT
+        addr: 0x80000000
+        size: 8
+        offset: 0xF4
+        align: 2
+        reloff: 0x100
+        nreloc: 2
+        flags: 0
+        reserved1: 0
+        reserved2: 0
+        content: 0000100380001005
+        relocations:
+          - address: 0
+            symbolnum: 0
+            pcrel: true
+            length: 2
+            extern: false
+            type: 0
+            scattered: true
+            value: -2147479550 # 0x80001002
+          - address: 4
+            symbolnum: 0
+            pcrel: false
+            length: 2
+            extern: false
+            type: 0
+            scattered: true
+            value: -2147479550 # 0x80001002
+      - sectname: __const
+        segname: __TEXT
+        addr: 0x80001000
+        size: 4
+        offset: 0xFC
+        align: 0
+        reloff: 0
+        nreloc: 0
+        flags: 0
+        reserved1: 0
+        reserved2: 0
+        content: 00000000
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 0x110
+    nsyms: 2
+    stroff: 0x128
+    strsize: 15
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x0F
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x80000000
+    - n_strx: 7
+      n_type: 0x0F
+      n_sect: 2
+      n_desc: 0
+      n_value: 0x80001000
+  StringTable: ['', _main, _target]
+...
