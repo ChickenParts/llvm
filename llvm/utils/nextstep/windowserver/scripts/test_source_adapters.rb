@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 require "digest"
+require "json"
 require_relative "source_adapters"
 
 def assert(condition, message)
@@ -53,4 +54,69 @@ assert_rejected("replacement must match exactly once") do
     "fixture/source.c", original, "fixture/source.c" => duplicate)
 end
 
-puts "source adapter tests pass: exact hash, one replacement, and unlisted passthrough"
+source_root = nil
+if ARGV.length == 2 && ARGV[0] == "--source-root"
+  source_root = ARGV[1]
+elsif !ARGV.empty?
+  abort "usage: test_source_adapters.rb [--source-root ORIGINAL_SOURCE_ROOT]"
+end
+
+if source_root
+  specifications = JSON.parse(File.read(
+    File.expand_path("../adapters/source-patches.json", __dir__)))
+  expected_outputs = {
+    "fonts/fontbuild.c" => [
+      "fontCtx->fontBuild._freeGlbClr = (string)(result + 1);\n",
+      "fontCtx->fontBuild._glbClrLst = (string)g;\n",
+      "fontCtx->fontBuild._pGblCntrBuf = (string)&gblClrBuf1;\n",
+      "fontCtx->fontBuild._endGlbCntrLst = (string)(freeGlbCntr + pGblCntrBuf->len/sizeof(GlbCntr));\n"
+    ],
+    "graphics/gstates.c" => [
+      "ep = (PNextGSExt)os_newelement(neStorage);\n\tg->extension = (char *)ep;\n"
+    ],
+    "graphics/pathpriv.c" => [
+      "private procedure Trace_OFNP(fixed) FCd fixed; {\n  Cd cd;\n  fixtopflt(fixed.x, &cd.x);\n  fixtopflt(fixed.y, &cd.y);\n  PushPCd(&cd);\n"
+    ],
+    "graphics/pathreduce.c" => [
+      "public procedure AddTrapezoidToPath("
+    ],
+    "graphics/stroke.c" => [
+      "private procedure FillCurveJoin();\t/* forward, but private */\n"
+    ]
+  }
+  expected_outputs.each do |relative_path, expected_fragments|
+    original = File.binread(File.join(source_root, relative_path))
+    adapted, receipt = NextstepWindowServerSourceAdapters.apply(
+      relative_path, original, specifications)
+    assert(receipt, "missing guarded source adapter for #{relative_path}")
+    expected_fragments.each do |fragment|
+      assert(adapted.include?(fragment),
+             "#{relative_path} adapter omitted expected compatibility output: #{fragment.inspect}")
+    end
+  end
+
+  legacy_forms = {
+    "fonts/fontbuild.c" => [
+      "return freeGlbClr++;",
+      "return freeGlbCntr++;",
+      "glbClrLst = g;",
+      "glbCntrLst = g;",
+      "pGblCntrBuf = &gblClrBuf1;"
+    ],
+    "graphics/gstates.c" => ["(PNextGSExt)g->extension ="],
+    "graphics/pathpriv.c" => ["private procedure Trace_OFNP(cd) Cd cd;"],
+    "graphics/pathreduce.c" => ["private procedure AddTrapezoidToPath("],
+    "graphics/stroke.c" => ["      private procedure FillCurveJoin();\n"]
+  }
+  legacy_forms.each do |relative_path, fragments|
+    original = File.binread(File.join(source_root, relative_path))
+    adapted, = NextstepWindowServerSourceAdapters.apply(
+      relative_path, original, specifications)
+    fragments.each do |fragment|
+      assert(!adapted.include?(fragment),
+             "#{relative_path} adapter retained legacy compiler-incompatible form: #{fragment.inspect}")
+    end
+  end
+end
+
+puts "source adapter tests pass: exact hash, one replacement, unlisted passthrough, and pinned compatibility outputs"
