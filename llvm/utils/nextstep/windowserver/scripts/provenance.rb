@@ -121,7 +121,14 @@ payload = {
       "path" => File.join(startup_root, "pscrt0.o"),
       "sha256" => manifest.dig("startup_source_manifest", "files", "pscrt0.o")
     },
-    "makefile_sha256" => manifest.dig("startup_source_manifest", "files", "Makefile")
+    "makefile_sha256" => manifest.dig("startup_source_manifest", "files", "Makefile"),
+    "indr_n_install" => {
+      "list_path" => File.join(
+        manifest.dig("startup_indirection_manifest", "root"), "IND_LIST"
+      ),
+      "list_sha256" => manifest.dig("startup_indirection_manifest", "files", "IND_LIST"),
+      "semantics" => "rename only matching external symbol names by prepending one underscore; -n suppresses alias-object creation"
+    }
   },
   "legacy_mach_compatibility" => {
     "source_release" => compat_pin.fetch("release"),
