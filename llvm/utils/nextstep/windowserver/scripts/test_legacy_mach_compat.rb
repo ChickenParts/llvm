@@ -227,12 +227,17 @@ abort "startup adapter modified the pinned libc IND_LIST" unless
 abort "compatibility test modified the original compat.c" unless File.binread(compat_source) == original_compat_bytes
 
 startup_symbols = run(objdump, "--macho", "--syms", startup_object)
-unless startup_symbols.lines.any? { |line| line.match?(/\sl\s+F __TEXT,__text eprol\s*\z/) }
-  abort "adapted startup object did not preserve the original local eprol text symbol (-X behavior)"
+# llvm-objdump's F/O label is derived from section instruction attributes, not
+# the nlist type. NeXTSTEP deliberately clears those attributes for the old
+# RLD, so check the symbol's binding and exact section independently of that
+# display classification. The nlist parser below separately checks the
+# external symbols' N_SECT type and section index against the original object.
+unless startup_symbols.lines.any? { |line| line.match?(/\sl\s+[FO] __TEXT,__text eprol\s*\z/) }
+  abort "adapted startup object did not preserve the original local eprol __TEXT,__text symbol (-X behavior)"
 end
-unless startup_symbols.lines.any? { |line| line.match?(/\bg\s+F __TEXT,__text __init_shlibs\s*\z/) } &&
+unless startup_symbols.lines.any? { |line| line.match?(/\bg\s+[FO] __TEXT,__text __init_shlibs\s*\z/) } &&
        startup_symbols.lines.any? { |line| line.match?(/\*UND\* _compat_init\s*\z/) }
-  abort "adapted startup object lost original init_shlibs or the compatibility call reference"
+  abort "adapted startup object lost original __TEXT,__text init_shlibs or the compatibility call reference"
 end
 
 original_external = macho_external_symbols(original_startup_object)
