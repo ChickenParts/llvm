@@ -72,7 +72,7 @@ static void check(int condition, const char *label)
 }
 @end
 
-/* Preserve selectors exported by objc-34 that the later SDK renamed. */
+/* Restore objc-34 Object declarations omitted from the later SDK header. */
 @interface Object (NeXTOriginalSuperClassSelectors)
 + superClass;
 - superClass;
@@ -95,10 +95,12 @@ int main(void)
 
     [NextOriginalObjCRuntimeChild setVersion:2];
     check([NextOriginalObjCRuntimeChild version] == 2,
-          "class version selects the historical new-and-init path");
-    object = [NextOriginalObjCRuntimeChild new];
-    check(object != nil, "class new allocates an instance");
-    check(initialized_count == 1, "class new initializes the allocated instance");
+          "class version returns the value set through the original API");
+    object = [NextOriginalObjCRuntimeChild alloc];
+    check(object != nil, "class alloc creates an instance");
+    object = [object init];
+    check(object != nil, "instance init returns the initialized instance");
+    check(initialized_count == 1, "instance init dispatches to the subclass");
     check([object self] == object, "self returns the same instance");
     check([object class] == [NextOriginalObjCRuntimeChild class],
           "instance class identifies the concrete class");
@@ -126,13 +128,13 @@ int main(void)
           "category method dispatches through the original runtime");
     for (index = 0; index < 4; ++index)
         check([object categoryValue] == 49,
-              "repeated category dispatch returns the cached method result");
+              "repeated category dispatch returns a stable result");
     for (index = 0; index < 3; ++index)
         check([object sum:0x1234 and:0x4321] == 0x5555,
-              "repeated inherited dispatch returns the cached method result");
+              "repeated inherited dispatch returns a stable result");
     check([object methodFor:category_selector] ==
               [object methodFor:category_selector],
-          "repeated category lookup preserves its cached implementation");
+          "repeated category lookup returns the same implementation");
 
     self_implementation = [object methodFor:@selector(self)];
     check(self_implementation != (IMP)0,
