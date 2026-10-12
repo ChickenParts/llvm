@@ -70,7 +70,7 @@ The original `product/Makefile` makes `PS.VM` by running
 `DEVELOP-$(OBJTAG)/PS` with its `makevm.ps` program, memory flags, stream key,
 and version. The NeXTSTEP 3.1 guest runner and focused legacy Mach
 compatibility check are available. An exact-byte run of the original PS.VM
-recipe generated a 150461-byte `PS.VM.partial` and exited with status 0.
+recipe generated a 154061-byte `PS.VM.partial` and exited with status 0.
 `nextstep-windowserver-psvm` remains `NOT ACCEPTED` until that image passes a
 guest reload check and the full server passes guest acceptance.
 
@@ -259,7 +259,7 @@ SHA-256 is `962c795977d1fff90a2b2500545291edba802d1a1de33e1c66ccb835a2ae2aa5`;
 it printed `LLVM-NEXTSTEP-LEGACY-MACH-COMPAT-PASS checks=11 failures=0 exit=0`
 and returned shell status 0. This accepts the #140 legacy port closure and
 #143 startup selection, not the full WindowServer process. The original
-PS.VM recipe has since generated its 150461-byte candidate; VM reload and full
+PS.VM recipe has since generated its 154061-byte candidate; VM reload and full
 server guest acceptance remain open under #98.
 
 The host-only `nextstep-windowserver-psvm-bundle` Ninja target stages the
