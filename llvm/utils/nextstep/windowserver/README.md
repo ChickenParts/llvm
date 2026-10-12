@@ -28,7 +28,7 @@ From the LLVM checkout root:
 ```sh
 cmake -G Ninja \
   -S llvm/utils/nextstep/windowserver \
-  -B /mnt/build/llvm/next98-compile-translated-20261012/build \
+  -B /mnt/build/llvm/next98-ps-link-20261012/build \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/llvm/utils/nextstep/windowserver/cmake/NeXTSTEPToolchain.cmake" \
   -DNEXT_BUILD_STAGE=DEVELOP \
   -DNEXT_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTDPS/ps-45.8 \
@@ -38,7 +38,7 @@ cmake -G Ninja \
   -DNEXT_COMPILER_INCLUDE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc/cc-31.1/include \
   -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN=/mnt/build/llvm/metachicken-llvm
-ninja -C /mnt/build/llvm/next98-compile-translated-20261012/build \
+ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
   -k 0 nextstep-windowserver-archives
 ```
 
@@ -68,16 +68,17 @@ is unavailable. Inspect `build/staged-source/stage-status.json` for details.
 
 The original `product/Makefile` makes `PS.VM` by running
 `DEVELOP-$(OBJTAG)/PS` with its `makevm.ps` program, memory flags, stream key,
-and version. This overlay stages and hashes the exact initialization inputs,
-and `nextstep-windowserver-psvm` reports the guest-runner requirement. PS.VM
-generation remains unsupported until a linked target PS executable and a
-reproducible NeXTSTEP 3.1 guest runner are available.
+and version. The NeXTSTEP 3.1 guest runner now exists and has passed separate
+runtime checks. Staging records `guest_runner: available`, while
+`nextstep-windowserver-psvm` reports `NOT ACCEPTED`: no generated PS.VM has
+passed independent guest acceptance. This target does not generate a VM
+image or claim WindowServer runtime acceptance.
 
 The original product link also takes `pscrt0.o` from the NeXTSrc `csu`
 directory rather than the SDK's regular `crt0.o`. The manifest and provenance
 receipt pin that original object, its `csu/Makefile`, and `crt0.s`/
-`init_shlibs.c` recipe inputs. This compile checkpoint does not substitute the
-SDK startup object or rebuild the historical partial link.
+`init_shlibs.c` recipe inputs. The DEVELOP link target passes that pinned
+object directly and does not substitute the SDK startup object.
 
 The compile includes original NeXTMach `mk-108.1` headers for the historical
 `nextdev/` and `sys/` include namespaces that the SDK no longer installs.
@@ -121,10 +122,11 @@ compatibility outputs.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
-adapter hashes, the staging and assembly-translator script hashes,
+adapter hashes, the staging, assembly-translator, and PS-link helper hashes,
 compiler/linker/archive tool hashes, compiler-rt hash, and original startup
-object hash. A maintained identity test changes the staging or translator
-bytes at the same temporary path and checks that the build fingerprint changes.
+object hash. A maintained identity test changes the staging, translator, or
+PS-link helper bytes at the same temporary path and checks that the build
+fingerprint changes.
 Ninja's CMake regeneration dependencies include the tools and pinned build
 inputs; a changed tool or staging input updates the provenance define in
 compile commands so target objects rebuild. Configure rejects build
@@ -132,42 +134,67 @@ directories that overlap the read-only DPS source, startup and kernel sources,
 original compatibility-header trees, SDK, canonical toolchain, shared LLVM
 source, or this project.
 
-The latest translated `DEVELOP` sweep used shared Clang 24.0.0 from compiler
-revision `ef75809fad62` and provenance fingerprint
-`617f66393d5427b0a30ac8cca17d4a10567173b5fb533db8825e3e886785f5c8`. The
-maintained staging and provenance test target passed:
+The latest canonical `DEVELOP` compiler checkpoint at `601f3c7b5103` compiled
+all 215 C translation units and assembled five of the nine translated
+assembly units. It includes the accepted FPU compiler change. A separate,
+unintegrated integer-compiler candidate assembled all nine units in an
+isolated check, but broader code generation exposed an M68000 overflow-lowering
+regression; that candidate is not part of the canonical result. These counts
+are compile evidence only, not a completed 18-archive receipt or a linked
+server.
+
+The maintained staging and provenance test target checks the manifest, all
+nine staged assembly reports, source adapters, and same-path identity changes
+for staging, translation, and PS-link helper bytes:
 
 ```sh
-ninja -C /mnt/build/llvm/next98-compile-translated-20261012/build \
+ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
   nextstep-windowserver-manifest-tests
 ```
 
 It verifies all nine staged `.S` files against translator output, checks their
 per-file source/output hash reports and the exact two-file STABS opt-in, runs
-the translator's 11 tests (57 assertions), and verifies that staging-script
-and translator byte changes at stable paths change the build fingerprint.
+the translator's 11 tests (57 assertions), and verifies that staging,
+translator, and link-helper byte changes at stable paths change the build
+fingerprint.
 
-The complete archive command was:
+The archive target remains:
 
 ```sh
-ninja -C /mnt/build/llvm/next98-compile-translated-20261012/build \
+ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
   -k 0 -j 8 nextstep-windowserver-archives
 ```
 
-All 215 C files compiled. Four of the nine translated assembly units assembled:
-`bintree/piece.030.s`, `coroutine/xfersun.s`, `mp/copyrect.030.s`, and
-`pslib/maxminsun.s`. The remaining five units have 39 native MC diagnostics:
-`device/{blacktrap,whitetrap}.030.s`, `fp/{dpintmach,fixedmach}.030.s`, and
-`pslib/setjmpmach.s`. They expose multiply-long operand forms, `tst.l` with
-address registers, logical operations to postincrement memory, condition-code
-`eori.b`, and FPU operand forms. Fifteen package archives were emitted as
-compile checkpoints: `bintree` (11 objects), `bitmap` (9), `coroutine` (2),
-`devpattern` (18), `fonts` (16), `graphics` (30), `language` (16),
-`mousekeyboard` (3), `mp` (10), `postscript` (7), `product` (23), `stodev`
-(4), `stream` (15, including two pinned Adobe objects), `unix_product` (1),
-and `vm` (18). The failed units, successful objects, archive members, and
-hashes are in the receipt below. These outputs are not a linked WindowServer
-and do not claim runtime acceptance.
+The canonical compiler checkpoint above is not yet a complete archive sweep.
+Each package archive remains a compile checkpoint until all 18 are built and
+recorded in a fresh receipt.
+
+The maintained `nextstep-windowserver-develop-ps` Ninja target performs the
+first original DEVELOP link attempt once its archive dependencies succeed:
+
+```sh
+ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
+  nextstep-windowserver-develop-ps
+```
+
+The link helper derives the exact package order, forced symbols, and old-to-new
+aliases from the pinned `product/Makefile`. It uses the pinned `pscrt0.o`, the
+SDK's hashed `libsys_s.a`, and the provenance-pinned compiler-rt archive. To
+preserve the original per-assembly `ld -r -x` step, it creates temporary
+build-directory archive copies, strips only the translated assembly objects,
+and verifies archive member order before linking; source archives and originals
+remain untouched. It records the full link command, input hashes, link map,
+stdout/stderr log, and status receipt under `build/link/DEVELOP-mc68020/`.
+A successful link is marked pending independent review and is not server or
+guest acceptance. The first link attempt for this target is pending root's
+independent Ninja validation.
+
+A focused mechanics probe ran `ld64.lld -arch m68k -r -x` on the translated
+`coroutine/xfersun.S.obj`, rebuilt a copy of the existing coroutine archive,
+and preserved its member order. The original archive SHA-256 remained
+`eeabac8030d31a4e52b37ab8b734eba220ad8fcff1e9354fd9e8a36a6b118812`. This
+checks only the output-only archive transformation; it is not the full PS link
+attempt.
 
 The compiler gap remains reproducible independently: without the output-only
 Clang fallbacks, the shared integrated assembler rejects M68k inline operands
@@ -186,20 +213,14 @@ two-file STABS opt-in. Translation success does not guarantee that the shared
 assembler implements every translated instruction, and neither translated
 assembly nor package archives constitute runtime acceptance.
 
-The current source, SDK, NeXTMach header tree, toolchain, adapter and staging
-script hashes, and build profile are recorded in
-`/mnt/build/llvm/next98-compile-translated-20261012/fresh-source-identity-receipt.json`.
-Full-sweep failures, archive members, and hashes are in
-`/mnt/build/llvm/next98-compile-translated-20261012/archive-translated-sweep-receipt.json`,
-with the full-sweep log in `archive-translated-sweep.log`. The original `-g`
-and `-m68881` profile remains enabled. No change was made to the read-only
-original source or
-SDK.
+The original `-g` and `-m68881` profile remains enabled. The new linker receipt
+is separate from compile and runtime acceptance, and no change was made to the
+read-only original source or SDK.
 
 Run the manifest and staging-safety checks with:
 
 ```sh
-ninja -C /mnt/build/llvm/next98-compile-translated-20261012/build \
+ninja -C /mnt/build/llvm/next98-ps-link-20261012/build \
   nextstep-windowserver-manifest-tests
 ```
 
