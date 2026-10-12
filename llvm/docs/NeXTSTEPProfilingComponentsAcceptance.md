@@ -98,6 +98,29 @@ validation directory.
 
 ## Remaining #82 work
 
+## Additional libsys component integration, 2026-10-12
+
+The root-owned `work/root-next82-prof-integration-20261012` branch rebases
+the existing-library, sound/streams and RLD PROF checkpoints onto tested
+`metachicken` revision `c69eea9edd2c`. Its top-level CMake overlay includes
+all three modules. Contributor branches remain unchanged.
+
+An independent Ninja O1 build using that shared compiler and the unchanged
+original sources/3.1 SDK passes the existing-library targets: libm has 31
+members, Objective-C has 18 and libdb has 12. Each archive passes recipe,
+profiling-hook and version-source provenance checks. The build enables the
+maintained native-FPU/emulation libm options and legacy diagnostics profile.
+The existing-library Ruby suite passes seven tests/42 assertions; the RLD
+suite passes eight tests/29 assertions; sound/streams manifest tests pass.
+
+Evidence lives under `/mnt/build/llvm/next82-prof-integrated-20261012/`:
+`existing-prof-o1.log` and `o1/libsys-existing-prof/archives/*-receipt.json`.
+This accepts these component archives only. Initial independent sound/streams
+and RLD builds expose header/API compatibility failures: streams `write` and
+`errno`, and RLD's legacy `mach.h`/`sys/machine.h` includes. Those remain under
+implementation review; no combined `libsys_p`, installation or new guest
+profiling acceptance is claimed.
+
 The six additional libsys projects require 91 source units plus six version
 objects. Existing ordinary libm/Objective-C/libdb targets cover 58 source
 units that need profiling variants; sound (8), streams (9) and original RLD
