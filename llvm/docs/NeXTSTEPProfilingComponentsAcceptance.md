@@ -194,3 +194,25 @@ binds the driver receipt, extracted payloads and output checks;
 and SDK archives remain unchanged. This accepts bounded execution and
 profiling output with the complete archive; broader libc/component API,
 Objective-C application and full-OS behavior remain separate open gates.
+
+## Maintained full-PROF guest bundle
+
+Run `ninja -C <original-build> nextstep-original-libsys-prof-guest-bundle`
+to produce `libsys-prof-guest-bundle/`. It contains the normal-driver executable
+and independent verifier under `bin/`, rebuilt `archive/libsys_p.a`, and
+copied sources, maps and validation receipts under `provenance/`.
+`bundle-receipt.json` binds every copied file to its accepted input.
+`nextstep-test-original-libsys-prof-guest-bundle` runs the ten-test,
+31-assertion helper suite and validates the resulting bundle.
+
+The helper rechecks exact installation/aggregate/GCRT0 receipt links, the
+seven-project 643-object/219-alias recipe, all 862 ordered archive members,
+and both executable link contracts before changing its generated output.
+Stale inputs, incomplete archives, undefined verifier symbols and output
+overlap are regression-covered. Original sources and SDK inputs are preserved.
+
+Root's independent integrated O1 Ninja run passes both targets; see
+`/mnt/build/llvm/next82-prof-integrated-20261012/bundle-independent.log`.
+Both bundled executable hashes match the guest-extracted payloads above.
+The bundle is reproducible packaging; executing it in a guest remains an
+explicit acceptance step, not an automatic consequence of target success.
