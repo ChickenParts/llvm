@@ -37,11 +37,12 @@ def run_provenance(options, stage_script, output_path)
 end
 
 Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
-  original = run_provenance(options, options.fetch(:stage_script),
-                            File.join(directory, "original.json"))
   changed_script = File.join(directory, "stage_sources.rb")
-  File.write(changed_script,
-             File.read(options.fetch(:stage_script)) + "\n# identity mutation\n")
+  File.binwrite(changed_script, File.binread(options.fetch(:stage_script)))
+  original = run_provenance(options, changed_script,
+                            File.join(directory, "original.json"))
+  File.binwrite(changed_script,
+                File.binread(changed_script) + "\n# identity mutation\n")
   changed = run_provenance(options, changed_script,
                            File.join(directory, "changed.json"))
 
