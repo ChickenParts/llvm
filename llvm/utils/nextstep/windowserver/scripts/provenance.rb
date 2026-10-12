@@ -76,6 +76,10 @@ original_headers = {
   raise "missing required original compatibility header: #{path}" unless File.file?(path)
   [name, { "path" => path, "sha256" => sha256(path) }]
 end
+mach_aggregate_path = File.join(sdk_root, "usr/include/mach/mach.h")
+raise "missing SDK public Mach aggregate header: #{mach_aggregate_path}" unless File.file?(mach_aggregate_path)
+mach_adapter_path = File.expand_path("../adapters/mach.h", __dir__)
+raise "missing WindowServer Mach compatibility adapter: #{mach_adapter_path}" unless File.file?(mach_adapter_path)
 loader_path = File.join(sdk_root, "usr/include/mach-o/loader.h")
 raise "missing relocated SDK loader header: #{loader_path}" unless File.file?(loader_path)
 
@@ -109,6 +113,16 @@ payload = {
     "relocated_loader_header" => {
       "path" => loader_path,
       "sha256" => sha256(loader_path)
+    },
+    "public_mach_aggregate_header" => {
+      "path" => mach_aggregate_path,
+      "sha256" => sha256(mach_aggregate_path)
+    }
+  },
+  "output_only_adapters" => {
+    "mach.h" => {
+      "path" => mach_adapter_path,
+      "sha256" => sha256(mach_adapter_path)
     }
   },
   "compiler" => {

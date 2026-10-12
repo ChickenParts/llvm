@@ -132,7 +132,14 @@ file(READ "${NEXT_PROVENANCE}" NEXT_PROVENANCE_JSON)
 string(JSON NEXT_COMPILER_RT GET "${NEXT_PROVENANCE_JSON}" compiler compiler_rt path)
 set(NEXT_ARCHIVAL_INCLUDE_DIR "${CMAKE_BINARY_DIR}/archival-include")
 file(MAKE_DIRECTORY "${NEXT_ARCHIVAL_INCLUDE_DIR}/sys")
-foreach(header mach.h mach_extra.h cthreads.h)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
+  "${NEXT_ARCHIVAL_INCLUDE_DIR}/mach.h" COPYONLY)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h" NEXT_MACH_ADAPTER_SOURCE_SHA256)
+file(SHA256 "${NEXT_ARCHIVAL_INCLUDE_DIR}/mach.h" NEXT_MACH_ADAPTER_STAGED_SHA256)
+if(NOT NEXT_MACH_ADAPTER_SOURCE_SHA256 STREQUAL NEXT_MACH_ADAPTER_STAGED_SHA256)
+  message(FATAL_ERROR "The output-only Mach compatibility adapter was not staged byte-for-byte")
+endif()
+foreach(header mach_extra.h cthreads.h)
   configure_file("${NEXT_PUBLIC_INCLUDE_ROOT}/${header}"
     "${NEXT_ARCHIVAL_INCLUDE_DIR}/${header}" COPYONLY)
 endforeach()
@@ -154,6 +161,7 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
   "${NEXT_TOOLCHAIN}/bin/clang"
   "${NEXT_TOOLCHAIN}/bin/ld64.lld"
   "${NEXT_TOOLCHAIN}/bin/llvm-ar"
@@ -165,6 +173,7 @@ set(NEXT_CONFIGURE_INPUTS
   "${NEXT_PUBLIC_INCLUDE_ROOT}/mach_extra.h"
   "${NEXT_PUBLIC_INCLUDE_ROOT}/cthreads.h"
   "${NEXT_COMPILER_INCLUDE_ROOT}/rld.h"
+  "${NEXT_SYSROOT}/usr/include/mach/mach.h"
   "${NEXT_SYSROOT}/usr/include/mach-o/loader.h")
 file(GLOB_RECURSE NEXT_KERNEL_FILES LIST_DIRECTORIES false "${NEXT_KERNEL_ROOT}/*")
 list(FILTER NEXT_KERNEL_FILES INCLUDE REGEX ".*\\.(h|defs)$")

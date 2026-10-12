@@ -28,8 +28,8 @@ From the LLVM checkout root:
 ```sh
 cmake -G Ninja \
   -S llvm/utils/nextstep/windowserver \
-  -B /mnt/build/llvm/nextstep-bringup/windowserver-98-20261005/build \
-  -DCMAKE_TOOLCHAIN_FILE=llvm/utils/nextstep/windowserver/cmake/NeXTSTEPToolchain.cmake \
+  -B /mnt/build/llvm/next98-compile-20261012/build \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/llvm/utils/nextstep/windowserver/cmake/NeXTSTEPToolchain.cmake" \
   -DNEXT_BUILD_STAGE=DEVELOP \
   -DNEXT_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTDPS/ps-45.8 \
   -DNEXT_STARTUP_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/libc/next/csu \
@@ -38,7 +38,7 @@ cmake -G Ninja \
   -DNEXT_COMPILER_INCLUDE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc/cc-31.1/include \
   -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN=/mnt/build/llvm/metachicken-llvm
-ninja -C /mnt/build/llvm/nextstep-bringup/windowserver-98-20261005/build \
+ninja -C /mnt/build/llvm/next98-compile-20261012/build \
   -k 0 nextstep-windowserver-archives
 ```
 
@@ -77,12 +77,20 @@ SDK startup object or rebuild the historical partial link.
 
 The compile includes original NeXTMach `mk-108.1` headers for the historical
 `nextdev/` and `sys/` include namespaces that the SDK no longer installs.
-The build-only archival include overlay copies original NeXTSrc `mach.h`,
-`mach_extra.h`, and `cthreads.h`, plus the imported `rld.h`; it also maps the
-old `<sys/loader.h>` include name to the unchanged SDK `mach-o/loader.h`.
-Those exact compatibility headers and the full NeXTMach header-source tree
-are hashed in provenance; the kernel headers are watched for CMake
-regeneration. No replacement kernel structures are fabricated.
+The build-only archival include overlay maps the old root-level `<mach.h>`
+name through `adapters/mach.h` to the SDK's public `<mach/mach.h>` aggregate,
+then includes the original NeXT `mach_extra.h` interface. The original
+NeXTSrc `mach.h` pulls in private mk-108.1 `kern/mach_types.h` definitions,
+while SDK Mach interface headers import their public counterparts; both sets
+define structures such as `vm_statistics` under different guards. The adapter
+keeps user-space declarations in the SDK's public interface and leaves the
+original kernel include root available for legacy `nextdev/` and `sys/`
+headers. The overlay also copies original `mach_extra.h` and `cthreads.h`, the
+imported `rld.h`, and maps `<sys/loader.h>` to the unchanged SDK
+`mach-o/loader.h`. Provenance records the adapter and SDK aggregate-header
+hashes, the original compatibility headers, and the full NeXTMach header tree;
+the kernel headers are watched for CMake regeneration. No replacement kernel
+structures are fabricated.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, and compatibility-header
@@ -94,18 +102,38 @@ rejects build directories that overlap the read-only DPS source, startup and
 kernel sources, original compatibility-header trees, SDK, canonical toolchain,
 shared LLVM source, or this project.
 
-The first full `DEVELOP` attempt with the refreshed shared compiler attempted
-all 215 C and 9 assembly units. It compiled 179 C units and failed 36 C units
-plus all 9 assembly units; four package archives were rebuilt. The failed unit
-list and archive hashes are recorded in `archive-o0-final-receipt.json` in the
-build directory. A representative C unit succeeds with `-g0` but the
-historical `-g` build hits non-absolute `.uleb128` expressions, so the original
-debug profile remains enabled and those failures stay visible.
+At `ccc9f1931b3c`, the adapted `DEVELOP` attempt tried all 215 C and 9 assembly
+units with shared Clang 24.0.0. It compiled 197 C units and failed 18 C units
+and all 9 assembly units. Six complete package archives were produced as
+compile checkpoints: `language` (16 objects), `mousekeyboard` (3), `postscript`
+(7), `stodev` (4), `unix_product` (1), and `vm` (18). These archives are not a
+linked WindowServer and are not runtime acceptance.
+
+The remaining C failures are in
+`bintree/{causeset,extent,drivers,layer,windowlist}.c`, `mp/mpconv12.c`,
+`bitmap/bm34comp.c`, `fonts/fontbuild.c`,
+`graphics/{gstates,pathreduce,pathpriv,stroke}.c`, `devpattern/patternimpl.c`,
+`stream/unixfopen.c`, and `product/{event,ipcstream,machportdevice,windowops}.c`.
+They include old implicit-declaration/static-definition conflicts, incompatible
+function declarations, cast-lvalues, and inline assembly parsed as C. The nine
+assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
+`coroutine/xfersun.s`, `device/{blacktrap,whitetrap}.030.s`,
+`fp/{dpintmach,fixedmach}.030.s`, and `pslib/{maxminsun,setjmpmach}.s`;
+their historical Motorola syntax and `.stabs` directives need a separate
+translation or assembler compatibility pass.
+
+The source, SDK, NeXTMach header tree, toolchain, profile, failed units, archive
+members, and archive hashes are recorded in
+`/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`
+and `archive-o0-adapted-receipt.json`; the full attempt log is
+`archive-o0-adapted.log` in the same artifact directory. The original `-g`
+and `-m68881` profile remains enabled. No change was made to the read-only
+original source or SDK.
 
 Run the manifest and staging-safety checks with:
 
 ```sh
-ninja -C /mnt/build/llvm/nextstep-bringup/windowserver-98-20261005/build \
+ninja -C /mnt/build/llvm/next98-compile-20261012/build \
   nextstep-windowserver-manifest-tests
 ```
 
