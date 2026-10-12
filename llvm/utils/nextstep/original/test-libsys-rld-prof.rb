@@ -4,6 +4,7 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative 'check-libsys-rld-prof'
+require_relative 'build-libsys-rld-prof'
 
 class LibsysRldProfCheckTest < Minitest::Test
   Checker = LibsysRldProfCheck
@@ -28,6 +29,18 @@ class LibsysRldProfCheckTest < Minitest::Test
                  Checker.expected_members(manifest)
   end
 
+  def test_manifest_source_and_recipe_fingerprints_match_the_pinned_archive
+    manifest = Checker.parse_manifest(File.join(__dir__, 'libsys-rld-prof-manifest.txt'))
+    source_root = '/home/blanham/projects/NeXT/references/original-source/NeXTSrc'
+    inputs = Checker.validate_manifest_inputs!(manifest, source_root)
+    assert_equal 16, inputs.fetch('sources').length
+    assert_equal File.realpath(File.join(source_root, 'cc-31.1/ld/Makefile')),
+                 inputs.fetch('recipe').fetch('path')
+    assert_equal File.realpath(File.join(source_root,
+      'sgcmds-18/usr.bin/vers_string/vers_string.csh')),
+                 inputs.fetch('version_script').fetch('path')
+  end
+
   def test_version_source_is_the_original_c_mode
     source = Checker.render_version_source(user: 'builder', date: 'Sun Oct 11 12:00:00 UTC 2026')
     assert_includes source, 'const char SGS_VERS[160] = "@(#)PROGRAM:ld  PROJECT:cc-31.1'
@@ -43,6 +56,25 @@ class LibsysRldProfCheckTest < Minitest::Test
       Checker.validate_profile_symbols!('ld.c.obj', "         U _mcount\n", "00000000 T main\n")
     end
     assert_match(/bare mcount/, error.message)
+
+    error = assert_raises(Checker::Failure) do
+      Checker.validate_profile_symbols!('ld.c.obj', "         U _malloc\n",
+                                        "00000000 T main\n")
+    end
+    assert_match(/no undefined bare mcount/, error.message)
+  end
+
+  def test_member_name_mapping_preserves_cmake_source_suffixes
+    assert_equal 'ld.c.obj', Checker.object_member_name('/build/CMakeFiles/x.dir/ld.c.o')
+    assert_equal 'ld_vers.c.obj',
+                 Checker.object_member_name('/build/CMakeFiles/x.dir/ld_vers.c.obj')
+  end
+
+  def test_builder_preserves_the_checker_member_contract
+    manifest = Checker.parse_manifest(File.join(__dir__, 'libsys-rld-prof-manifest.txt'))
+    assert_equal Checker.expected_members(manifest),
+                 LibsysRldProfBuilder.expected_members(manifest)
+    assert_equal %w[-DRLD -pg], LibsysRldProfBuilder.profile_flags(manifest)
   end
 
   def test_output_paths_reject_source_overlap_and_symlink_components
