@@ -15,7 +15,7 @@
 # field contains r_value + 3. Both scattered records name the __const address
 # directly, and the linker must preserve the trailing addend after moving it.
 # CHECK-DAG: [[#%x, MAIN:]] T _main
-# CHECK-DAG: [[#%x, TARGET:]] R _target
+# CHECK-DAG: [[#%x, TARGET:]] S _target
 # CHECK: Contents of section __TEXT,__text:
 # CHECK-NEXT: {{ *}}{{[0-9a-f]+}} [[#%x, TARGET + 3 - MAIN]] [[#%x, TARGET + 3]]
 
