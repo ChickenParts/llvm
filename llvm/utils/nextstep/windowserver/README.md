@@ -72,8 +72,10 @@ The original `product/Makefile` makes `PS.VM` by running
 and version. The NeXTSTEP 3.1 guest runner and focused legacy Mach
 compatibility check are available. An exact-byte run of the original PS.VM
 recipe generated a 154061-byte `PS.VM.partial` and exited with status 0.
-`nextstep-windowserver-psvm` remains `NOT ACCEPTED` until that image passes a
-guest reload check and the full server passes guest acceptance.
+The candidate also passed normal startup reload in an isolated NeXTSTEP 3.1
+guest, printing `PSVM_RELOAD_OK` and returning status 0 without `-i`.
+`nextstep-windowserver-psvm` remains `NOT ACCEPTED` until the full server passes
+guest acceptance.
 
 The original product link takes `pscrt0.o` from the NeXTSrc `csu` directory,
 not the SDK's regular `crt0.o`. Its original `crt0.s`, `init_shlibs.c`,
@@ -260,8 +262,12 @@ SHA-256 is `962c795977d1fff90a2b2500545291edba802d1a1de33e1c66ccb835a2ae2aa5`;
 it printed `LLVM-NEXTSTEP-LEGACY-MACH-COMPAT-PASS checks=11 failures=0 exit=0`
 and returned shell status 0. This accepts the #140 legacy port closure and
 #143 startup selection, not the full WindowServer process. The original
-PS.VM recipe has since generated its 154061-byte candidate; VM reload and full
-server guest acceptance remain open under #98.
+PS.VM recipe has since generated its 154061-byte candidate, and normal startup
+reload printed `PSVM_RELOAD_OK` with status 0 in a separately cloned guest.
+Reload also emitted `rld(): PS Unknown flags (type) of section 0
+(__TEXT,__text) in load command 1`; this diagnostic and full server startup
+remain under investigation in #98. The reload probe uses an explicit `-e`
+marker and `quit`, so it does not accept the default WindowServer program.
 
 The host-only `nextstep-windowserver-psvm-bundle` Ninja target stages the
 linked PS image, the current manifest's PS.VM inputs in their original relative
@@ -293,8 +299,8 @@ An earlier interactive guest attempt typed the PostScript `-e` expression
 through QMP. The guest keyboard mapping dropped its braces, so that run did
 not execute the original recipe and its `stackunderflow` result is invalid
 evidence about PS.VM generation or the compiler. The exact-byte launcher run
-above generated the candidate successfully; VM reload and full-server guest
-acceptance remain open.
+above generated the candidate successfully and the normal reload probe passed;
+full-server guest acceptance remains open.
 
 Run that staging target after the original PS link succeeds:
 

@@ -649,7 +649,7 @@ else()
 endif()
 add_custom_target(nextstep-windowserver-psvm
   COMMAND "${CMAKE_COMMAND}" -E echo
-    "NOT ACCEPTED: exact guest recipe generated a PS.VM, but VM reload and full-server guest acceptance remain open. See staged-source/stage-status.json."
+    "NOT ACCEPTED: exact guest recipe generated and reloaded PS.VM; full-server guest acceptance remains open. See staged-source/stage-status.json."
   DEPENDS nextstep-windowserver-stage nextstep-windowserver-develop-ps
   VERBATIM)
 add_custom_target(nextstep-windowserver-manifest-tests
