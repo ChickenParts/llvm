@@ -20,7 +20,9 @@ module LibsysProfInstallCheck
   STAGE_FORMAT = 'NeXT original libsys PROF staged install receipt v1'
   DRIVER_FORMAT = 'NeXT original libsys PROF normal driver acceptance receipt v1'
   GCRT0_FORMAT = 'NeXT libc-34.1 profiling object gate v1'
-  FORBIDDEN_LIBRARY_NAMES = %w[libsys_s.a libc_static.a libc_p.a].freeze
+  FORBIDDEN_LIBRARY_NAMES = %w[
+    libsys_s.a libc.a libc_static.a libc_p.a libc.dylib
+  ].freeze
 
   module_function
 
@@ -139,7 +141,9 @@ module LibsysProfInstallCheck
   end
 
   def forbidden_library?(value)
-    FORBIDDEN_LIBRARY_NAMES.any? { |name| value.to_s.include?(name) }
+    text = value.to_s
+    FORBIDDEN_LIBRARY_NAMES.any? { |name| text.include?(name) } ||
+      text.match?(%r{(?:\A|\s)-lc(?:\s|\z)})
   end
 
   def aggregate_members(receipt)
@@ -235,6 +239,7 @@ module LibsysProfInstallCheck
   def validate_stage_receipt!(stage_receipt:, stage_root:, aggregate_archive:, gcrt0_object:)
     stage_real = canonical_directory(stage_root, 'libsys PROF stage root')
     receipt_real = canonical_file(stage_receipt, 'libsys PROF stage receipt')
+    raise Failure, 'stage receipt is outside the stage root' unless inside?(receipt_real, stage_real)
     data = parse_json(receipt_real, 'libsys PROF stage receipt')
     raise Failure, 'stage receipt format changed' unless data['format'] == STAGE_FORMAT
     raise Failure, 'stage receipt is not PROF' unless data['profile'] == 'PROF'
