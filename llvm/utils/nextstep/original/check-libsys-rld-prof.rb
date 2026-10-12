@@ -26,6 +26,22 @@ class LibsysRldProfCheck
     4byte_literals.c 8byte_literals.c literal_pointers.c
   ].freeze
   EXCLUDED_SOURCES = %w[alias.s pointers.s].freeze
+  SDK_HEADER_ALIASES = [
+    { 'path' => 'mach.h', 'target' => 'mach/mach.h',
+      'sha256' => '18275815dd842903346f0215d3307edc14f6dbf48163e3c747117668385003dd' },
+    { 'path' => 'mach_error.h', 'target' => 'mach/mach_error.h',
+      'sha256' => '8e3a7be50014f4ff3646b2cbb7aba61ef241c20a2cd88faa50c19ff123f4e973' },
+    { 'path' => 'libc.h', 'target' => 'bsd/libc.h',
+      'sha256' => '2061300567c93b233b1933ebe277ae821857dc8f1b56ef8501fb3a8346f1cb4a' },
+    { 'path' => 'nlist.h', 'target' => 'mach-o/nlist.h',
+      'sha256' => '89464cffa5533914b867656fa269b8767fd9767bf0b6d2a13877bae50d04260c' },
+    { 'path' => 'sys/machine.h', 'target' => 'mach/machine.h',
+      'sha256' => 'd43910000a6c3d0456fed41e6f93eda300b9bd92f4cb2d9d0bfc2ea7821d76ea' },
+    { 'path' => 'vm/vm_prot.h', 'target' => 'mach/vm_prot.h',
+      'sha256' => '6a5238dc6ccd3821f4689c1dab431202b29b24ee488d8628734e7966b04baaa7' },
+    { 'path' => 'machine/thread_status.h', 'target' => 'mach/machine/thread_status.h',
+      'sha256' => 'b4eed84e6844b88e8530012b6f84b2b307ae55dd27ddc8f1aab3bbdba12ee65d' }
+  ].freeze
 
   def self.inside?(path, parent)
     path == parent || path.start_with?(parent + File::SEPARATOR)
@@ -59,6 +75,7 @@ class LibsysRldProfCheck
       'sources' => [],
       'generated' => nil,
       'excluded_shared_library_sources' => [],
+      'sdk_headers' => [],
       'source_git' => nil
     }
     File.readlines(path, chomp: true).each_with_index do |line, index|
@@ -110,6 +127,11 @@ class LibsysRldProfCheck
         raise Failure, "malformed source-git row #{index + 1}" unless fields.length == 2
         raise Failure, 'duplicate RLD source-git row' if manifest['source_git']
         manifest['source_git'] = fields[1]
+      when 'sdk-header'
+        raise Failure, "malformed SDK header row #{index + 1}" unless fields.length == 4
+        _tag, path, target, sha = fields
+        validate_sha!(sha, "SDK header #{target}")
+        manifest['sdk_headers'] << { 'path' => path, 'target' => target, 'sha256' => sha }
       else
         raise Failure, "unknown RLD manifest row #{fields[0].inspect} at line #{index + 1}"
       end
@@ -144,6 +166,8 @@ class LibsysRldProfCheck
     expected_excluded = EXCLUDED_SOURCES
     raise Failure, 'RLD shared-library-only source set changed' unless
       manifest['excluded_shared_library_sources'] == expected_excluded
+    raise Failure, 'RLD SDK header compatibility set changed' unless
+      manifest['sdk_headers'] == SDK_HEADER_ALIASES
     manifest
   rescue Errno::ENOENT => error
     raise Failure, "cannot read RLD PROF manifest: #{error.message}"
@@ -152,13 +176,17 @@ class LibsysRldProfCheck
   def self.expected_members(manifest = nil)
     manifest ||= parse_manifest(File.join(__dir__, 'libsys-rld-prof-manifest.txt'))
     sources = manifest.fetch('sources').map do |source|
-      "#{source.fetch('path')}.obj"
+      source_member_name(source.fetch('path'))
     end
-    sources << "#{manifest.fetch('generated').fetch('path')}.obj"
+    sources << source_member_name(manifest.fetch('generated').fetch('path'))
     sources
   end
 
-  def self.validate_manifest_inputs!(manifest, source_root)
+  def self.source_member_name(path)
+    path.sub(/\.c\z/, '.o')
+  end
+
+  def self.validate_manifest_inputs!(manifest, source_root, sysroot = nil)
     reject_symlink_components!(source_root, 'RLD source root')
     root = File.realpath(source_root)
     ld_root = File.realpath(File.join(root, SOURCE_ROOT_RELATIVE))
@@ -197,6 +225,24 @@ class LibsysRldProfCheck
         record.merge('present' => false)
       end
     end
+    sdk_headers = if manifest.fetch('sdk_headers').empty?
+                    []
+                  else
+                    raise Failure, 'RLD SDK root is required for compatibility headers' unless sysroot
+                    reject_symlink_components!(sysroot, 'RLD SDK root')
+                    raise Failure, "missing RLD SDK root #{sysroot}" unless File.directory?(sysroot)
+                    sdk_root = File.realpath(sysroot)
+                    manifest.fetch('sdk_headers').map do |header|
+                      relative = header.fetch('target')
+                      path = File.join(sdk_root, 'usr/include', relative)
+                      reject_symlink_components!(path, 'RLD SDK header')
+                      raise Failure, "missing RLD SDK header #{path}" unless File.file?(path)
+                      actual = Digest::SHA256.file(path).hexdigest
+                      raise Failure, "RLD SDK header hash changed: #{relative}" unless
+                        actual == header.fetch('sha256')
+                      header.merge('absolute_path' => File.realpath(path))
+                    end
+                  end
     {
       'source_root' => ld_root,
       'recipe' => { 'path' => File.realpath(recipe_path),
@@ -204,7 +250,9 @@ class LibsysRldProfCheck
       'version_script' => { 'path' => File.realpath(version_path),
                             'sha256' => Digest::SHA256.file(version_path).hexdigest },
       'sources' => sources,
-      'excluded' => excluded
+      'excluded' => excluded,
+      'sdk_headers' => sdk_headers,
+      'sysroot' => (File.realpath(sysroot) if sysroot)
     }
   rescue Errno::ENOENT => error
     raise Failure, "cannot resolve RLD PROF input: #{error.message}"
@@ -213,7 +261,9 @@ class LibsysRldProfCheck
   def self.undefined_symbol?(output, name)
     output.lines.any? do |line|
       fields = line.strip.split
-      next false if fields.length < 2
+      next false if fields.empty?
+
+      return true if fields.length == 1 && fields[0] == name
 
       (fields[0] == 'U' && fields[1] == name) ||
         (fields[1] == 'U' && fields[0] == name) ||
@@ -259,8 +309,7 @@ class LibsysRldProfCheck
 
   def self.object_member_name(path)
     basename = File.basename(path)
-    return basename if basename.end_with?('.obj')
-    return basename.sub(/\.o\z/, '.obj') if basename.end_with?('.o')
+    return basename.sub(/\.c\.(?:o|obj)\z/, '.o') if basename.match?(/\.c\.(?:o|obj)\z/)
 
     basename
   end
@@ -317,23 +366,25 @@ class LibsysRldProfCheck
   def self.self_test!
     manifest = parse_manifest(File.join(__dir__, 'libsys-rld-prof-manifest.txt'))
     raise 'RLD source count changed' unless manifest.fetch('sources').length == 16
-    raise 'RLD member order changed' unless expected_members(manifest).last == 'ld_vers.c.obj'
-    validate_profile_symbols!('ld.c.obj', "         U mcount\n", "00000000 T main\n")
-    validate_profile_symbols!('ld_vers.c.obj', '', "00000000 d SGS_VERS\n", version: true)
+    raise 'RLD member order changed' unless expected_members(manifest).last == 'ld_vers.o'
+    validate_profile_symbols!('ld.o', "         U mcount\n", "00000000 T main\n")
+    validate_profile_symbols!('ld_vers.o', '', "00000000 d SGS_VERS\n", version: true)
     begin
-      validate_profile_symbols!('ld.c.obj', "         U _mcount\n", "00000000 T main\n")
+      validate_profile_symbols!('ld.o', "         U _mcount\n", "00000000 T main\n")
       raise 'prefixed mcount passed'
     rescue Failure => error
       raise unless error.message.include?('bare mcount')
     end
     begin
-      validate_profile_symbols!('ld.c.obj', "         U _malloc\n", "00000000 T main\n")
+      validate_profile_symbols!('ld.o', "         U _malloc\n", "00000000 T main\n")
       raise 'unprofiled code passed'
     rescue Failure => error
       raise unless error.message.include?('no undefined bare mcount')
     end
     raise 'CMake object suffix mapping changed' unless
-      object_member_name('/build/CMakeFiles/rld.dir/ld.c.o') == 'ld.c.obj'
+      object_member_name('/build/CMakeFiles/rld.dir/ld.c.o') == 'ld.o'
+    raise 'CMake object suffix mapping changed' unless
+      object_member_name('/build/CMakeFiles/rld.dir/ld.c.obj') == 'ld.o'
     puts 'original RLD PROF checker self-test passed'
   end
 end
@@ -344,6 +395,7 @@ if $PROGRAM_NAME == __FILE__
     parser.on('--self-test') { options[:self_test] = true }
     parser.on('--manifest PATH') { |value| options[:manifest] = value }
     parser.on('--source-root DIR') { |value| options[:source_root] = value }
+    parser.on('--sysroot DIR') { |value| options[:sysroot] = value }
     parser.on('--validate-manifest') { options[:validate_manifest] = true }
     parser.on('--output-root DIR') { |value| options[:output_root] = value }
     parser.on('--archive FILE') { |value| options[:archive] = value }
@@ -356,7 +408,8 @@ if $PROGRAM_NAME == __FILE__
       LibsysRldProfCheck.self_test!
     elsif options.delete(:validate_manifest)
       manifest = LibsysRldProfCheck.parse_manifest(options.fetch(:manifest))
-      LibsysRldProfCheck.validate_manifest_inputs!(manifest, options.fetch(:source_root))
+      LibsysRldProfCheck.validate_manifest_inputs!(manifest, options.fetch(:source_root),
+                                                   options.fetch(:sysroot))
       puts 'original RLD PROF manifest and source fingerprints are valid'
     elsif options.delete(:validate_paths)
       LibsysRldProfCheck.validate_output_paths!(options.fetch(:output_root),

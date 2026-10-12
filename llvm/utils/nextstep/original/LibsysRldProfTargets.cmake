@@ -31,6 +31,9 @@ set(NEXT_LIBSYS_RLD_STAGE_RECEIPT
   "${NEXT_LIBSYS_RLD_STAGE_DIR}/source-stage-receipt.json")
 set(NEXT_LIBSYS_RLD_POOL_RECEIPT
   "${NEXT_LIBSYS_RLD_POOL_DIR}/profile-pool-receipt.json")
+set(NEXT_LIBSYS_RLD_COMPAT_HEADERS
+  mach.h mach_error.h libc.h nlist.h sys/machine.h vm/vm_prot.h
+  machine/thread_status.h)
 
 foreach(next_input NEXT_LIBSYS_RLD_MANIFEST NEXT_LIBSYS_RLD_CHECKER
     NEXT_LIBSYS_RLD_HELPER NEXT_LIBSYS_RLD_TEST NEXT_LIBSYS_RLD_SOURCE_ROOT)
@@ -48,7 +51,7 @@ endforeach()
 execute_process(
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBSYS_RLD_HELPER}"
     --manifest "${NEXT_LIBSYS_RLD_MANIFEST}"
-    --source-root "${NEXT_SOURCE_ROOT}" --list-inputs
+    --source-root "${NEXT_SOURCE_ROOT}" --sysroot "${NEXT_SYSROOT}" --list-inputs
   RESULT_VARIABLE NEXT_LIBSYS_RLD_INPUT_STATUS
   OUTPUT_VARIABLE NEXT_LIBSYS_RLD_INPUT_OUTPUT
   ERROR_VARIABLE NEXT_LIBSYS_RLD_INPUT_ERROR)
@@ -89,6 +92,10 @@ endforeach()
 foreach(header IN LISTS NEXT_LIBSYS_RLD_INCLUDE_HEADERS)
   list(APPEND NEXT_LIBSYS_RLD_STAGE_OUTPUTS "${NEXT_LIBSYS_RLD_STAGE_DIR}/include/${header}")
 endforeach()
+foreach(header IN LISTS NEXT_LIBSYS_RLD_COMPAT_HEADERS)
+  list(APPEND NEXT_LIBSYS_RLD_STAGE_OUTPUTS
+    "${NEXT_LIBSYS_RLD_STAGE_DIR}/compat/${header}")
+endforeach()
 list(REMOVE_ITEM NEXT_LIBSYS_RLD_STAGE_OUTPUTS "${NEXT_LIBSYS_RLD_STAGE_RECEIPT}")
 
 add_custom_command(OUTPUT "${NEXT_LIBSYS_RLD_STAGE_RECEIPT}"
@@ -96,6 +103,7 @@ add_custom_command(OUTPUT "${NEXT_LIBSYS_RLD_STAGE_RECEIPT}"
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBSYS_RLD_HELPER}"
     --manifest "${NEXT_LIBSYS_RLD_MANIFEST}"
     --source-root "${NEXT_SOURCE_ROOT}"
+    --sysroot "${NEXT_SYSROOT}"
     --build-root "${CMAKE_BINARY_DIR}"
     --stage-dir "${NEXT_LIBSYS_RLD_STAGE_DIR}" --stage
   DEPENDS ${NEXT_LIBSYS_RLD_INPUTS} "${NEXT_LIBSYS_RLD_MANIFEST}"
@@ -113,7 +121,8 @@ add_dependencies(next_original_libsys_rld_prof_objects
   nextstep-stage-original-libsys-rld-prof)
 target_link_libraries(next_original_libsys_rld_prof_objects PRIVATE next_original_policy)
 target_include_directories(next_original_libsys_rld_prof_objects BEFORE PRIVATE
-  "${NEXT_LIBSYS_RLD_STAGE_DIR}" "${NEXT_LIBSYS_RLD_STAGE_DIR}/include"
+  "${NEXT_LIBSYS_RLD_STAGE_DIR}/compat" "${NEXT_LIBSYS_RLD_STAGE_DIR}"
+  "${NEXT_LIBSYS_RLD_STAGE_DIR}/include"
   "${NEXT_SOURCE_ROOT}/cc-31.1/include"
   "${NEXT_SYSROOT}/usr/include" "${NEXT_SYSROOT}/usr/include/ansi"
   "${NEXT_SYSROOT}/usr/include/bsd" "${NEXT_SYSROOT}/usr/include/defaults")
@@ -130,11 +139,12 @@ file(GENERATE OUTPUT "${NEXT_LIBSYS_RLD_OBJECT_LIST}"
 
 set(NEXT_LIBSYS_RLD_POOL_BYPRODUCTS)
 foreach(source IN LISTS NEXT_LIBSYS_RLD_C_SOURCES)
+  string(REGEX REPLACE "\\.c$" ".o" object "${source}")
   list(APPEND NEXT_LIBSYS_RLD_POOL_BYPRODUCTS
-    "${NEXT_LIBSYS_RLD_POOL_DIR}/${source}.obj")
+    "${NEXT_LIBSYS_RLD_POOL_DIR}/${object}")
 endforeach()
 list(APPEND NEXT_LIBSYS_RLD_POOL_BYPRODUCTS
-  "${NEXT_LIBSYS_RLD_POOL_DIR}/ld_vers.c.obj")
+  "${NEXT_LIBSYS_RLD_POOL_DIR}/ld_vers.o")
 
 add_custom_command(OUTPUT "${NEXT_LIBSYS_RLD_POOL_RECEIPT}"
   BYPRODUCTS ${NEXT_LIBSYS_RLD_POOL_BYPRODUCTS}

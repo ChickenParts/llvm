@@ -92,13 +92,53 @@ module LibsysRldProfBuilder
     stdout.strip
   end
 
-  def self.load_inputs(manifest_path, source_root)
+  def self.load_inputs(manifest_path, source_root, sysroot)
     manifest = Checker.parse_manifest(manifest_path)
-    inputs = Checker.validate_manifest_inputs!(manifest, source_root)
+    inputs = Checker.validate_manifest_inputs!(manifest, source_root, sysroot)
     [manifest, inputs]
   end
 
-  def self.stage_headers(source_root, stage_dir)
+  # The archived sources are kept byte-for-byte in the manifest, while these
+  # two old constructs need a narrowly recorded spelling adjustment for the
+  # current Clang preprocessor/type checker.
+  def self.compatibility_source(relative, bytes)
+    case relative
+    when 'rld.c'
+      needle = "    const char *obj_addr,\n"
+      require_condition(bytes.scan(needle).length == 1,
+        'RLD rld.c object-address prototype changed unexpectedly')
+      [bytes.sub(needle, "    char *obj_addr,\n"),
+       ['rld-internal-object-address-mutability']]
+    when 'symbols.c'
+      needle = "#ifdef 0\n"
+      require_condition(bytes.scan(needle).length == 1,
+        'RLD symbols.c disabled branch spelling changed unexpectedly')
+      [bytes.sub(needle, "#if 0\n"),
+       ['symbols-disabled-branch-preprocessor']]
+    else
+      [bytes, []]
+    end
+  end
+
+  def self.compatibility_header_content(header)
+    target = header.fetch('target')
+    case header.fetch('path')
+    when 'libc.h'
+      "#define getsegbyname __next_rld_modern_getsegbyname\n" \
+        "#include <#{target}>\n" \
+        "#undef getsegbyname\n" \
+        "#include <bsd/errno.h>\n"
+    when 'machine/thread_status.h'
+      "#include <#{target}>\n" \
+        "#define NeXT_thread_state_regs m68k_thread_state_regs\n" \
+        "#define NeXT_THREAD_STATE_REGS M68K_THREAD_STATE_REGS\n" \
+        "#define NeXT_THREAD_STATE_REGS_COUNT M68K_THREAD_STATE_REGS_COUNT\n"
+    else
+      "#include <#{target}>\n"
+    end
+  end
+
+  def self.stage_headers(source_root, sysroot, stage_dir, sdk_headers)
     ld_root = File.realpath(File.join(source_root, Checker::SOURCE_ROOT_RELATIVE))
     headers = []
     LOCAL_HEADERS.each do |relative|
@@ -118,12 +158,25 @@ module LibsysRldProfBuilder
                    'source_sha256' => sha256(source), 'staged_path' => destination,
                    'staged_sha256' => sha256(destination) }
     end
+    sdk_headers.each do |header|
+      relative = safe_relative_path(header.fetch('path'), 'SDK compatibility header')
+      destination = File.join(stage_dir, 'compat', relative)
+      write_if_changed(destination, compatibility_header_content(header))
+      headers << {
+        'path' => "compat/#{relative}",
+        'target' => header.fetch('target'),
+        'source_path' => header.fetch('absolute_path'),
+        'source_sha256' => header.fetch('sha256'),
+        'staged_path' => destination,
+        'staged_sha256' => sha256(destination)
+      }
+    end
     headers
   end
 
   def self.stage_project(manifest_path:, source_root:, build_root:, output_dir:,
-                         version_user: nil, version_date: nil)
-    manifest, inputs = load_inputs(manifest_path, source_root)
+                         sysroot:, version_user: nil, version_date: nil)
+    manifest, inputs = load_inputs(manifest_path, source_root, sysroot)
     source_root = canonical_directory(source_root, 'RLD source root')
     build_root = canonical_directory(build_root, 'RLD PROF build root')
     stage_dir = validate_build_path!(output_dir, build_root,
@@ -136,9 +189,12 @@ module LibsysRldProfBuilder
     staged_sources = inputs.fetch('sources').map do |source|
       destination = File.join(stage_dir,
         safe_relative_path(source.fetch('path'), 'staged source'))
-      write_if_changed(destination, File.binread(source.fetch('absolute_path')))
+      staged_bytes, compatibility = compatibility_source(
+        source.fetch('path'), File.binread(source.fetch('absolute_path')))
+      write_if_changed(destination, staged_bytes)
       source.merge('source_sha256' => source.fetch('sha256'),
-        'staged_path' => destination, 'staged_sha256' => sha256(destination))
+        'compatibility' => compatibility, 'staged_path' => destination,
+        'staged_sha256' => sha256(destination))
     end
     generated = manifest.fetch('generated')
     user = version_user || current_user
@@ -147,7 +203,7 @@ module LibsysRldProfBuilder
     version_path = File.join(stage_dir,
       safe_relative_path(generated.fetch('path'), 'generated version source'))
     write_if_changed(version_path, version_source)
-    headers = stage_headers(source_root, stage_dir)
+    headers = stage_headers(source_root, sysroot, stage_dir, inputs.fetch('sdk_headers'))
     version_record = generated.merge(
       'staged_path' => version_path,
       'staged_sha256' => sha256(version_path),
@@ -164,6 +220,7 @@ module LibsysRldProfBuilder
       'profile_flags' => manifest.fetch('profile_flags'),
       'cflags' => manifest.fetch('cflags'),
       'source_git' => manifest.fetch('source_git'),
+      'sysroot' => inputs.fetch('sysroot'),
       'sources' => staged_sources,
       'generated' => version_record,
       'headers' => headers,
@@ -194,6 +251,7 @@ module LibsysRldProfBuilder
   def self.validate_stage_receipt!(receipt_path, manifest, inputs, stage_dir)
     receipt_real = canonical_file(receipt_path, 'RLD PROF stage receipt')
     receipt = JSON.parse(File.binread(receipt_real))
+    source_tree = File.realpath(File.join(inputs.fetch('source_root'), '..', '..'))
     require_condition(receipt.fetch('format') == STAGE_FORMAT,
       'RLD PROF stage receipt format changed')
     require_condition(receipt.fetch('manifest_path') == manifest.fetch('manifest_path') &&
@@ -201,6 +259,8 @@ module LibsysRldProfBuilder
       'RLD PROF stage receipt is stale for the manifest')
     require_condition(receipt.fetch('source_root') == inputs.fetch('source_root'),
       'RLD PROF stage receipt names a different source root')
+    require_condition(receipt.fetch('sysroot') == inputs.fetch('sysroot'),
+      'RLD PROF stage receipt names a different SDK sysroot')
     require_condition(receipt.fetch('profile_flags') == manifest.fetch('profile_flags') &&
       receipt.fetch('cflags') == manifest.fetch('cflags'),
       'RLD PROF stage receipt records incorrect recipe flags')
@@ -215,6 +275,45 @@ module LibsysRldProfBuilder
       require_condition(expected && source.fetch('source_sha256') == expected.fetch('sha256') &&
         source.fetch('staged_sha256') == sha256(staged),
         "RLD staged source is stale: #{source.fetch('path')}")
+    end
+    expected_headers = LOCAL_HEADERS +
+      INCLUDE_HEADERS.map { |header| "include/#{header}" } +
+      inputs.fetch('sdk_headers').map { |header| "compat/#{header.fetch('path')}" }
+    actual_headers = receipt.fetch('headers').map { |header| header.fetch('path') }
+    require_condition(actual_headers == expected_headers,
+      'RLD staged header membership changed')
+    receipt.fetch('headers').each do |header|
+      staged = File.join(stage_dir, safe_relative_path(header.fetch('path'), 'staged header'))
+      canonical_file(staged, 'RLD staged header')
+      relative = header.fetch('path')
+      expected = if relative.start_with?('compat/')
+                   inputs.fetch('sdk_headers').find do |item|
+                     "compat/#{item.fetch('path')}" == relative
+                   end
+                 elsif relative.start_with?('include/')
+                   header_name = relative.delete_prefix('include/')
+                   { 'sha256' => sha256(File.join(source_tree, 'cc-31.1/include', header_name)) }
+                 else
+                   { 'sha256' => sha256(File.join(inputs.fetch('source_root'),
+                                                   relative)) }
+                 end
+      require_condition(expected && header.fetch('source_sha256') == expected.fetch('sha256') &&
+        header.fetch('staged_sha256') == sha256(staged),
+        "RLD staged header is stale: #{relative}")
+      if relative.start_with?('compat/')
+        sdk_header = expected
+        require_condition(File.binread(staged) == compatibility_header_content(sdk_header),
+          "RLD SDK compatibility header changed: #{relative}")
+      end
+    end
+    receipt.fetch('sources').each do |source|
+      original = inputs.fetch('sources').find { |item| item.fetch('path') == source.fetch('path') }
+      staged = File.join(stage_dir, safe_relative_path(source.fetch('path'), 'staged source'))
+      expected_bytes, expected_compatibility = compatibility_source(
+        source.fetch('path'), File.binread(original.fetch('absolute_path')))
+      require_condition(source.fetch('compatibility') == expected_compatibility &&
+        File.binread(staged) == expected_bytes,
+        "RLD staged source compatibility changed: #{source.fetch('path')}")
     end
     generated = manifest.fetch('generated')
     staged_generated = File.join(stage_dir, generated.fetch('path'))
@@ -232,7 +331,7 @@ module LibsysRldProfBuilder
     all_symbols, = run_tool([nm, '--format=posix', object], "llvm-nm #{member}")
     undefined_symbols, = run_tool([nm, '-u', object], "llvm-nm undefined symbols for #{member}")
     info = Checker.validate_profile_symbols!(member, undefined_symbols, all_symbols,
-      version: member == 'ld_vers.c.obj')
+      version: member == 'ld_vers.o')
     names = all_symbols.lines.filter_map do |line|
       fields = line.strip.split
       next if fields.empty?
@@ -244,7 +343,7 @@ module LibsysRldProfBuilder
   def self.collect_project(manifest_path:, source_root:, build_root:, stage_dir:, output_dir:,
                            object_list:, compiler:, compiler_target:, sysroot:,
                            llvm_nm:, llvm_objdump:, optimization_level:)
-    manifest, inputs = load_inputs(manifest_path, source_root)
+    manifest, inputs = load_inputs(manifest_path, source_root, sysroot)
     build_root = canonical_directory(build_root, 'RLD PROF build root')
     stage_dir = validate_build_path!(stage_dir, build_root,
       [source_root, manifest.fetch('manifest_path')], 'RLD PROF stage directory')
@@ -289,15 +388,15 @@ module LibsysRldProfBuilder
       hook_relocations = relocations.lines.count { |line| line.match?(/\bmcount\b/) }
       require_condition(hook_relocations.positive? || !instrumented,
         "#{member} contains code but no mcount relocation")
-      if member == 'ld_vers.c.obj'
+      if member == 'ld_vers.o'
         require_condition(names.any? { |name| name.match?(/\A_?SGS_VERS\z/) },
-          'ld_vers.c.obj lost the SGS_VERS data symbol')
+          'ld_vers.o lost the SGS_VERS data symbol')
       end
-      source_record = if member == 'ld_vers.c.obj'
+      source_record = if member == 'ld_vers.o'
                         stage_receipt.fetch('generated')
                       else
                         stage_receipt.fetch('sources').find do |source|
-                          "#{source.fetch('path')}.obj" == member
+                          Checker.source_member_name(source.fetch('path')) == member
                         end
                       end
       require_condition(source_record, "RLD object has no staged source record: #{member}")
@@ -316,7 +415,7 @@ module LibsysRldProfBuilder
     end
 
     receipt_path = File.join(output_dir, 'profile-pool-receipt.json')
-    Checker.validate_output_paths!(build_root, File.join(output_dir, '.pool-output'), receipt_path,
+    Checker.validate_output_paths!(output_dir, File.join(output_dir, '.pool-output'), receipt_path,
       [source_root, manifest.fetch('manifest_path'), stage_dir])
     FileUtils.mkdir_p(output_dir)
     object_records.each do |record|
@@ -371,8 +470,8 @@ module LibsysRldProfBuilder
     puts 'original RLD PROF builder self-test passed'
   end
 
-  def self.list_inputs(manifest_path, source_root)
-    manifest, inputs = load_inputs(manifest_path, source_root)
+  def self.list_inputs(manifest_path, source_root, sysroot)
+    manifest, inputs = load_inputs(manifest_path, source_root, sysroot)
     paths = [inputs.fetch('recipe').fetch('path'), inputs.fetch('version_script').fetch('path')]
     paths.concat(inputs.fetch('sources').map { |source| source.fetch('absolute_path') })
     paths.concat(LOCAL_HEADERS.map do |header|
@@ -381,6 +480,7 @@ module LibsysRldProfBuilder
     paths.concat(INCLUDE_HEADERS.map do |header|
       File.join(File.realpath(source_root), 'cc-31.1/include', header)
     end)
+    paths.concat(inputs.fetch('sdk_headers').map { |header| header.fetch('absolute_path') })
     paths.each { |path| puts path }
   end
 end
@@ -410,11 +510,12 @@ if $PROGRAM_NAME == __FILE__
       raise Failure, 'unexpected arguments' unless ARGV.empty?
       LibsysRldProfBuilder.self_test!
     elsif options.delete(:list_inputs)
-      LibsysRldProfBuilder.list_inputs(options.fetch(:manifest), options.fetch(:source_root))
+      LibsysRldProfBuilder.list_inputs(options.fetch(:manifest), options.fetch(:source_root),
+                                       options.fetch(:sysroot))
     elsif options.delete(:stage)
       LibsysRldProfBuilder.stage_project(manifest_path: options.fetch(:manifest),
         source_root: options.fetch(:source_root), build_root: options.fetch(:build_root),
-        output_dir: options.fetch(:stage_dir))
+        output_dir: options.fetch(:stage_dir), sysroot: options.fetch(:sysroot))
     elsif options.delete(:collect)
       LibsysRldProfBuilder.collect_project(
         manifest_path: options.fetch(:manifest), source_root: options.fetch(:source_root),
@@ -430,7 +531,7 @@ if $PROGRAM_NAME == __FILE__
   rescue KeyError => error
     warn "build-libsys-rld-prof.rb: missing option #{error.message}"
     exit 1
-  rescue Failure => error
+  rescue LibsysRldProfBuilder::Failure => error
     warn "build-libsys-rld-prof.rb: #{error.message}"
     exit 1
   end
