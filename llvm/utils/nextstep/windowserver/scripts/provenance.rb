@@ -12,6 +12,7 @@ OptionParser.new do |parser|
   parser.on("--manifest PATH") { |value| options[:manifest] = value }
   parser.on("--source-root PATH") { |value| options[:source_root] = value }
   parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
+  parser.on("--libc-source-root PATH") { |value| options[:libc_source_root] = value }
   parser.on("--kernel-root PATH") { |value| options[:kernel_root] = value }
   parser.on("--public-include-root PATH") { |value| options[:public_include_root] = value }
   parser.on("--compiler-include-root PATH") { |value| options[:compiler_include_root] = value }
@@ -22,6 +23,9 @@ OptionParser.new do |parser|
   parser.on("--assembly-translator-script PATH") { |value| options[:assembly_translator_script] = value }
   parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
   parser.on("--link-script PATH") { |value| options[:link_script] = value }
+  parser.on("--startup-adapter-script PATH") { |value| options[:startup_adapter_script] = value }
+  parser.on("--compat-pin PATH") { |value| options[:compat_pin] = value }
+  parser.on("--compat-state PATH") { |value| options[:compat_state] = value }
   parser.on("--output PATH") { |value| options[:output] = value }
 end.parse!
 
@@ -48,6 +52,7 @@ manifest_path = File.realpath(options.fetch(:manifest))
 manifest = JSON.parse(File.read(manifest_path))
 source_root = File.realpath(options.fetch(:source_root))
 startup_root = File.realpath(options.fetch(:startup_root))
+libc_source_root = File.realpath(options.fetch(:libc_source_root))
 kernel_root = File.realpath(options.fetch(:kernel_root))
 public_include_root = File.realpath(options.fetch(:public_include_root))
 compiler_include_root = File.realpath(options.fetch(:compiler_include_root))
@@ -90,6 +95,14 @@ source_adapter_script_path = File.realpath(options.fetch(:source_adapter_script)
 assembly_translator_script_path = File.realpath(options.fetch(:assembly_translator_script))
 stage_script_path = File.realpath(options.fetch(:stage_script))
 link_script_path = File.realpath(options.fetch(:link_script))
+startup_adapter_script_path = File.realpath(options.fetch(:startup_adapter_script))
+compat_pin_path = File.realpath(options.fetch(:compat_pin))
+compat_pin = JSON.parse(File.read(compat_pin_path))
+compat_source_path = File.realpath(File.join(libc_source_root, "libc", compat_pin.fetch("relative_path")))
+compat_state_path = File.realpath(options.fetch(:compat_state))
+unless sha256(compat_source_path) == compat_pin.fetch("sha256")
+  raise "pinned libc compatibility source hash changed: #{compat_source_path}"
+end
 loader_path = File.join(sdk_root, "usr/include/mach-o/loader.h")
 raise "missing relocated SDK loader header: #{loader_path}" unless File.file?(loader_path)
 
@@ -109,6 +122,29 @@ payload = {
       "sha256" => manifest.dig("startup_source_manifest", "files", "pscrt0.o")
     },
     "makefile_sha256" => manifest.dig("startup_source_manifest", "files", "Makefile")
+  },
+  "legacy_mach_compatibility" => {
+    "source_release" => compat_pin.fetch("release"),
+    "source" => {
+      "path" => compat_source_path,
+      "sha256" => sha256(compat_source_path),
+      "pinned_sha256" => compat_pin.fetch("sha256")
+    },
+    "pin" => { "path" => compat_pin_path, "sha256" => sha256(compat_pin_path) },
+    "private_state_adapter" => {
+      "path" => compat_state_path,
+      "sha256" => sha256(compat_state_path),
+      "symbol" => compat_pin.fetch("state_symbol"),
+      "initial_value" => compat_pin.fetch("state_initial_value")
+    },
+    "startup_adapter" => {
+      "path" => startup_adapter_script_path,
+      "sha256" => sha256(startup_adapter_script_path),
+      "startup_source_sha256" => manifest.dig("startup_source_manifest", "files", "crt0.s"),
+      "init_shlibs_source_sha256" => manifest.dig("startup_source_manifest", "files", "init_shlibs.c"),
+      "startup_object_source_sha256" => manifest.dig("startup_source_manifest", "files", "pscrt0.o"),
+      "makefile_sha256" => manifest.dig("startup_source_manifest", "files", "Makefile")
+    }
   },
   "kernel_headers" => {
     "root" => kernel_root,
