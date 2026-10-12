@@ -29,12 +29,20 @@ module LibsysProfInstallBuilder
     Check.canonical_file(path, label)
   end
 
+  def canonical_tool(path, label)
+    Check.canonical_tool(path, label)
+  end
+
   def canonical_directory(path, label)
     Check.canonical_directory(path, label)
   end
 
-  def validate_output!(path, build_root, protected_roots, label)
-    Check.validate_build_path!(path, build_root, protected_roots, label)
+  def validate_output!(path, build_root, protected_roots, label, directory: false)
+    if directory
+      Check.validate_build_path!(path, build_root, protected_roots, label)
+    else
+      Check.validate_output_file!(path, build_root, protected_roots, label)
+    end
   end
 
   def copy_tree(source, destination)
@@ -77,7 +85,7 @@ module LibsysProfInstallBuilder
     build = canonical_directory(build_root, 'install build root')
     protected = [sdk, aggregate_archive, aggregate_receipt, gcrt0_object,
                  gcrt0_validation, __dir__]
-    stage = validate_output!(stage_root, build, protected, 'install stage root')
+    stage = validate_output!(stage_root, build, protected, 'install stage root', directory: true)
     stage_receipt = File.expand_path(stage_receipt)
     Check.reject_symlink_components!(stage_receipt, 'install stage receipt')
     require_condition(Check.inside?(stage_receipt, stage),
@@ -176,9 +184,9 @@ module LibsysProfInstallBuilder
     stage = canonical_directory(stage_root, 'libsys PROF stage root')
     source_real = canonical_file(source, 'normal PROF caller source')
     builtins_real = canonical_file(builtins_archive, 'compiler builtins archive')
-    compiler_real = canonical_file(compiler, 'normal PROF Clang compiler')
-    nm_real = canonical_file(llvm_nm, 'llvm-nm')
-    objdump_real = canonical_file(llvm_objdump, 'llvm-objdump')
+    compiler_real = canonical_tool(compiler, 'normal PROF Clang compiler')
+    nm_real = canonical_tool(llvm_nm, 'llvm-nm')
+    objdump_real = canonical_tool(llvm_objdump, 'llvm-objdump')
     Check.validate_stage_receipt!(stage_receipt: stage_receipt, stage_root: stage,
                                   aggregate_archive: aggregate_archive,
                                   gcrt0_object: gcrt0_object)
@@ -287,14 +295,14 @@ if $PROGRAM_NAME == __FILE__
     if options.delete(:self_test)
       LibsysProfInstallBuilder.self_test!
     elsif options.delete(:stage)
-      stage!(aggregate_archive: options.fetch(:aggregate_archive),
+      LibsysProfInstallBuilder.stage!(aggregate_archive: options.fetch(:aggregate_archive),
         aggregate_receipt: options.fetch(:aggregate_receipt),
         gcrt0_object: options.fetch(:gcrt0_object),
         gcrt0_validation: options.fetch(:gcrt0_validation),
         sdk_root: options.fetch(:sdk_root), build_root: options.fetch(:build_root),
         stage_root: options.fetch(:stage_root), stage_receipt: options.fetch(:stage_receipt))
     elsif options.delete(:driver_link)
-      driver_link!(compiler: options.fetch(:compiler),
+      LibsysProfInstallBuilder.driver_link!(compiler: options.fetch(:compiler),
         compiler_target: options.fetch(:compiler_target),
         stage_root: options.fetch(:stage_root), stage_receipt: options.fetch(:stage_receipt),
         aggregate_archive: options.fetch(:aggregate_archive),
@@ -305,7 +313,8 @@ if $PROGRAM_NAME == __FILE__
         receipt: options.fetch(:receipt), llvm_nm: options.fetch(:llvm_nm),
         llvm_objdump: options.fetch(:llvm_objdump))
     else
-      raise Failure, 'select --self-test, --stage, or --driver-link'
+      raise LibsysProfInstallBuilder::Failure,
+        'select --self-test, --stage, or --driver-link'
     end
   rescue KeyError => error
     warn "build-libsys-prof-install.rb: missing option #{error.message}"
