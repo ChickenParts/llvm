@@ -36,6 +36,25 @@ module NextstepWindowServerLink
     actual
   end
 
+  def pinned_tool_invocation_path!(path:, tool:, name:)
+    invocation_path = File.expand_path(path)
+    pinned_path = File.expand_path(tool.fetch("path"))
+    unless invocation_path == pinned_path
+      raise LinkError, "#{name} invocation path differs from the provenance-pinned path"
+    end
+
+    resolved_path = File.realpath(invocation_path)
+    pinned_resolved_path = File.realpath(pinned_path)
+    unless resolved_path == pinned_resolved_path
+      raise LinkError, "#{name} resolved path differs from the provenance-pinned path"
+    end
+    require_hash!(resolved_path, tool.fetch("sha256"), name)
+
+    # Preserve the configured symlink basename because lld selects its driver
+    # mode from argv[0] (for example, ld64.lld rather than generic lld).
+    invocation_path
+  end
+
   def validate_pinned_receipts!(manifest_path:, provenance:, expected_fingerprint:)
     manifest_sha = sha256(manifest_path)
     pinned_manifest_sha = provenance.dig("source", "manifest_sha256")
@@ -355,15 +374,15 @@ module NextstepWindowServerLink
       }
 
       tool_receipts = provenance.dig("compiler", "tools")
-      linker = File.realpath(options.fetch(:linker))
-      archiver = File.realpath(options.fetch(:archiver))
-      ranlib = File.realpath(options.fetch(:ranlib))
-      { "ld64.lld" => linker, "llvm-ar" => archiver, "llvm-ranlib" => ranlib }.each do |name, path|
-        tool = tool_receipts.fetch(name)
-        raise LinkError, "#{name} path differs from the provenance-pinned path" unless
-          path == File.realpath(tool.fetch("path"))
-        require_hash!(path, tool.fetch("sha256"), name)
-      end
+      linker = pinned_tool_invocation_path!(
+        path: options.fetch(:linker), tool: tool_receipts.fetch("ld64.lld"), name: "ld64.lld"
+      )
+      archiver = pinned_tool_invocation_path!(
+        path: options.fetch(:archiver), tool: tool_receipts.fetch("llvm-ar"), name: "llvm-ar"
+      )
+      ranlib = pinned_tool_invocation_path!(
+        path: options.fetch(:ranlib), tool: tool_receipts.fetch("llvm-ranlib"), name: "llvm-ranlib"
+      )
 
       stage_status, stage_status_sha = verify_stage_status!(
         options.fetch(:stage_status), manifest, options.fetch(:stage)

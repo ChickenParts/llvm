@@ -4,6 +4,7 @@
 require "fileutils"
 require "digest"
 require "json"
+require "open3"
 require "optparse"
 require "stringio"
 require "tmpdir"
@@ -108,6 +109,29 @@ syslib_index = command.index("/sdk/usr/lib/libsys_s.a")
 abort "link input order does not match the original startup/archive/system sequence" unless
   startup_index < first_archive_index && first_archive_index < segment_index &&
   segment_index < runtime_index && runtime_index < syslib_index
+
+Dir.mktmpdir("nextstep-tool-driver-test-") do |directory|
+  generic_driver = File.join(directory, "lld")
+  alias_driver = File.join(directory, "ld64.lld")
+  File.write(generic_driver, "#!/usr/bin/env ruby\nputs File.basename($0)\n")
+  FileUtils.chmod(0o755, generic_driver)
+  FileUtils.ln_s(generic_driver, alias_driver)
+  tool_record = {
+    "path" => alias_driver,
+    "sha256" => NextstepWindowServerLink.sha256(alias_driver)
+  }
+  invocation_path = NextstepWindowServerLink.pinned_tool_invocation_path!(
+    path: alias_driver, tool: tool_record, name: "ld64.lld"
+  )
+  abort "pinned linker invocation lost its ld64.lld symlink basename" unless
+    invocation_path == alias_driver
+  transcript = []
+  driver_name = NextstepWindowServerLink.run_command(
+    [invocation_path], transcript, label: "check symlink driver dispatch"
+  )
+  abort "symlink invocation did not dispatch as ld64.lld: #{driver_name.inspect}" unless
+    driver_name.strip == "ld64.lld"
+end
 
 begin
   NextstepWindowServerLink.parse_product_link_plan(
@@ -218,4 +242,4 @@ end
 
 abort "receipt tampering was rejected only after invoking external tools" unless tool_commands.empty?
 
-puts "PS link tests pass: pinned DEVELOP plan, 18 archives, 10 forced symbols, 36 aliases, and pre-tool manifest/provenance tamper rejection"
+puts "PS link tests pass: pinned DEVELOP plan, 18 archives, 10 forced symbols, 36 aliases, pre-tool receipt checks, and symlink driver dispatch"
