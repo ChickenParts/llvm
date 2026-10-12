@@ -92,13 +92,16 @@ hashes, the original compatibility headers, and the full NeXTMach header tree;
 the kernel headers are watched for CMake regeneration. No replacement kernel
 structures are fabricated.
 
-The output-only C adapter in `adapters/source-patches.json` repairs two
-cast-lvalue stores in `stream/unixfopen.c`. It requires the exact pinned input
-hash and exactly one match for each replacement. The target has 32-bit `int`
-and `long`; the adapted code preserves the historical conversion while
-storing into the declared `StmRec.data` fields. Staging records the input and
-output hashes, and the maintained source-adapter test checks hash mismatch,
-replacement-count, and unlisted-file rejection.
+Output-only adapters in `adapters/source-patches.json` repair two cast-lvalue
+stores in `stream/unixfopen.c` and remove one contradictory declaration from
+`devpattern/patternpriv.h`. Each requires the exact pinned input hash and one
+match for every replacement. The m68k target has 32-bit `int` and `long`, so
+the stream adapter preserves the historical conversion while storing into the
+declared `StmRec.data` fields. `AllocScreenPrivate` is `private` (`static`) in
+its only definition and has no callers outside `patternimpl.c`, so the staged
+header can omit the contradictory declaration. Staging records input and
+output hashes, and maintained tests check hash mismatch, replacement count,
+header staging, and unlisted-file passthrough.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, and compatibility-header
@@ -118,7 +121,7 @@ archives were produced as compile checkpoints: `language` (16 objects),
 two pinned Adobe objects), `unix_product` (1), and `vm` (18). These archives
 are not a linked WindowServer and are not runtime acceptance.
 
-The remaining C failures are in
+The previous full sweep's remaining C failures were in
 `bintree/{causeset,extent,drivers,layer,windowlist}.c`, `mp/mpconv12.c`,
 `bitmap/bm34comp.c`, `fonts/fontbuild.c`,
 `graphics/{gstates,pathreduce,pathpriv,stroke}.c`, `devpattern/patternimpl.c`,
@@ -131,14 +134,20 @@ assembly failures are `bintree/piece.030.s`, `mp/copyrect.030.s`,
 their historical Motorola syntax and `.stabs` directives need a separate
 translation or assembler compatibility pass.
 
-The source, SDK, NeXTMach header tree, toolchain, adapter hashes, and build
-profile are recorded in
+A follow-up `ninja -C /mnt/build/llvm/next98-compile-20261012/build -v
+nextws_devpattern` rebuilt the complete 18-object `devpattern` C package after
+the guarded header adapter. Its archive hash and source-adapter receipt are in
+`devpattern-o0-adapted-receipt.json`. A fresh all-package sweep after that
+header change is still required before updating the full compile totals.
+
+The latest source, SDK, NeXTMach header tree, toolchain, adapter hashes, and
+build profile are recorded in
 `/mnt/build/llvm/next98-compile-20261012/fresh-source-identity-receipt.json`.
-Failed units, archive members, and archive hashes are in
-`archive-o0-sourceadapted-receipt.json`; the full attempt log is
-`archive-o0-sourceadapted.log` in the same artifact directory. The original
-`-g` and `-m68881` profile remains enabled. No change was made to the read-only
-original source or SDK.
+The previous full-sweep failures, archive members, and hashes are in
+`archive-o0-sourceadapted-receipt.json`, with its log in
+`archive-o0-sourceadapted.log`. The latest separate package compile is in the
+`devpattern` receipt and log. The original `-g` and `-m68881` profile remains
+enabled. No change was made to the read-only original source or SDK.
 
 Run the manifest and staging-safety checks with:
 

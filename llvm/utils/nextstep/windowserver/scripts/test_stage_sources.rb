@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+require "digest"
 require "fileutils"
 require "json"
 require "open3"
@@ -67,7 +68,17 @@ Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
 
   pinned_manifest = File.join(temporary_root, "pinned.json")
   source_adapters = File.join(temporary_root, "source-adapters.json")
-  File.write(source_adapters, "{}\n")
+  sample_header = File.join(source_root, "sample/sample.h")
+  File.write(source_adapters, JSON.pretty_generate(
+    "sample/sample.h" => {
+      "id" => "fixture-header-adapter",
+      "input_sha256" => Digest::SHA256.file(sample_header).hexdigest,
+      "replacements" => [
+        { "before" => "#define SAMPLE 1\n",
+          "after" => "#define SAMPLE 2\n" }
+      ]
+    }
+  ) + "\n")
   stdout, status = command(RbConfig.ruby, manifest_script,
                            "--source-root", source_root,
                            "--startup-root", startup_root,
@@ -92,6 +103,11 @@ Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
     stage_status.key?("compiled_assembly_sources")
   abort "staged source inventory is incomplete" unless
     stage_status.fetch("staged_c_sources") == ["sample/main.c"]
+  abort "declared header source adapter was not applied" unless
+    File.read(File.join(staged_destination, "sample/sample.h")) == "#define SAMPLE 2\n"
+  abort "staging receipt omitted the header adapter" unless
+    stage_status.fetch("output_only_source_adapters").map { |item| item.fetch("source") } ==
+    ["sample/sample.h"]
 
   overlap_destination = File.join(source_root, "staged-inside-source")
   stdout, status = command(*arguments, "--destination", overlap_destination)
