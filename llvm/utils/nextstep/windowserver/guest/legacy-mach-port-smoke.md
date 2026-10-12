@@ -69,3 +69,22 @@ Acceptance requires the
 shell status `0`. Record the marker, exit status, executable hash, link map hash,
 and screenshot in a new run-specific receipt. Keep the pre-existing guest
 disks, payload directories, and acceptance receipts unchanged.
+
+## Diagnosing the floating exception
+
+Build a separate diagnostic candidate; do not replace the acceptance
+executable:
+
+```sh
+ninja -C "$BUILD" nextstep-windowserver-legacy-mach-compat-guest-diagnostic
+DIAG="$BUILD/generated/legacy-mach/legacy-mach-port-diagnostic"
+sha256sum "$DIAG" "$DIAG.map"
+```
+
+This target enables `NEXTSTEP_LEGACY_MACH_DIAGNOSTICS` in the same fixture
+source. It writes direct SDK `write(1, ...)` checkpoints at main entry, around
+`task_self`, each Mach call and `port_status`, each `printf`, and both
+`fflush` calls. The last marker locates the last boundary reached before a
+fault. The diagnostic run is not a runtime pass; preserve the existing
+acceptance receipt and use a new run-specific observation for any approved
+execution.
