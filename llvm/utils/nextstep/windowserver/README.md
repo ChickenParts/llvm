@@ -174,6 +174,22 @@ opt-in diagnostic build has a distinct fingerprint. The
 diagnostic source hashes and replacement matches, deterministic composition,
 and selected-map provenance.
 
+The opt-in diagnostic built from `867a73e4f51a` passed the maintained
+manifest and bundle checks. The default image remained byte-identical
+(SHA-256 `9eb6153f9ea63c11dee81a4d057b4ddceca0fc5485325d8619715f3ac40c1406`).
+In a fresh NeXTSTEP 3.1 clone, diagnostic PS
+`6cbc09fe720f055adfa5aca7922fcb247c597cb53d2bdc42656c49257df6ae11`
+generated its 154061-byte VM with status 0. Normal reload returned from
+driver loading, both package registrations, and context creation, then
+entered the PostScript executor. It printed `ENTRY`, all three setup
+markers, and `BEF_EVENTS` immediately before `eventscontext yield`; no
+`AFT_EVENTS` or process-status marker followed. This narrows this diagnostic
+run to the fork/yield region, without establishing event initialization,
+the cause of previous trials, or default/full-server acceptance. The process
+remains running without a signal or reset. Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-c-startup-diagnostic-20261012/startup-diagnostic-receipt.json`
+(SHA-256 `67336b8c033543e2ec4d3d0d611fe595df891d1a6fc77ddeffecde8822dd266b`).
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
