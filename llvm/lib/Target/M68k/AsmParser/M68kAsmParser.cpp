@@ -1691,19 +1691,33 @@ static bool isSunAddressRegisterName(StringRef Name) {
           Name[1] <= '7');
 }
 
+static bool isSunAddressAtIdentifier(StringRef Name) {
+  return Name.ends_with("@") &&
+         isSunAddressRegisterName(Name.drop_back());
+}
+
 ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
   const bool HasPercent = getLexer().is(AsmToken::Percent);
   AsmToken Lookahead[2];
   unsigned NumTokens = getLexer().peekTokens(Lookahead);
+  bool HasEmbeddedAt = false;
   if (HasPercent) {
-    if (NumTokens < 2 || Lookahead[0].isNot(AsmToken::Identifier) ||
-        !isSunAddressRegisterName(Lookahead[0].getString()) ||
-        Lookahead[1].isNot(AsmToken::At))
+    if (NumTokens < 1 || Lookahead[0].isNot(AsmToken::Identifier))
       return ParseStatus::NoMatch;
-  } else if (getLexer().isNot(AsmToken::Identifier) || NumTokens < 1 ||
-             !isSunAddressRegisterName(getLexer().getTok().getString()) ||
-             Lookahead[0].isNot(AsmToken::At)) {
+    HasEmbeddedAt = isSunAddressAtIdentifier(Lookahead[0].getString());
+    if (!HasEmbeddedAt &&
+        (NumTokens < 2 ||
+         !isSunAddressRegisterName(Lookahead[0].getString()) ||
+         Lookahead[1].isNot(AsmToken::At)))
+      return ParseStatus::NoMatch;
+  } else if (getLexer().isNot(AsmToken::Identifier)) {
     return ParseStatus::NoMatch;
+  } else {
+    HasEmbeddedAt = isSunAddressAtIdentifier(getLexer().getTok().getString());
+    if (!HasEmbeddedAt &&
+        (!isSunAddressRegisterName(getLexer().getTok().getString()) ||
+         NumTokens < 1 || Lookahead[0].isNot(AsmToken::At)))
+      return ParseStatus::NoMatch;
   }
 
   SMLoc Start = getLexer().getLoc();
@@ -1713,9 +1727,20 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
   MemOp.IndexLong = true;
   MemOp.DispSize = 0;
 
-  ParseStatus Result = parseRegister(MemOp.OuterReg);
-  if (!Result.isSuccess())
-    return Result;
+  ParseStatus Result = ParseStatus::Success;
+  if (HasEmbeddedAt) {
+    if (HasPercent)
+      Parser.Lex(); // %
+    StringRef RegisterName = getLexer().getTok().getString();
+    if (!parseRegisterName(MemOp.OuterReg, getLexer().getLoc(),
+                           RegisterName.drop_back()))
+      return Error(getLexer().getLoc(), "expected address register");
+    Parser.Lex(); // address register and @
+  } else {
+    Result = parseRegister(MemOp.OuterReg);
+    if (!Result.isSuccess())
+      return Result;
+  }
 
   if (!M68k::AR32RegClass.contains(MemOp.OuterReg) &&
       MemOp.OuterReg != M68k::PC)
@@ -1723,8 +1748,10 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
         Start,
         "Sun-style indirect addressing requires an address register or pc");
 
-  assert(getLexer().is(AsmToken::At));
-  Parser.Lex(); // @
+  if (!HasEmbeddedAt) {
+    assert(getLexer().is(AsmToken::At));
+    Parser.Lex(); // @
+  }
 
   bool IsPD = false;
   bool IsPI = false;
@@ -2222,11 +2249,15 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   if (getLexer().is(AsmToken::Percent)) {
     IsSunIndirectOperand = NumTokens >= 2 &&
                            Lookahead[0].is(AsmToken::Identifier) &&
-                           Lookahead[1].is(AsmToken::At);
+                           (Lookahead[1].is(AsmToken::At) ||
+                            isSunAddressAtIdentifier(
+                                Lookahead[0].getString()));
   } else if (getLexer().is(AsmToken::Identifier)) {
     StringRef BaseRegister = Parser.getTok().getString();
-    IsSunIndirectOperand = isSunAddressRegisterName(BaseRegister) &&
-                           NumTokens >= 1 && Lookahead[0].is(AsmToken::At);
+    IsSunIndirectOperand =
+        isSunAddressAtIdentifier(BaseRegister) ||
+        (isSunAddressRegisterName(BaseRegister) && NumTokens >= 1 &&
+         Lookahead[0].is(AsmToken::At));
   }
 
   StringRef LegacyMnemonic;
