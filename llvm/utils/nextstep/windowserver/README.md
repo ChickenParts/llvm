@@ -467,6 +467,28 @@ shared compiler builds; the original runtime's full `memcpy` function now
 disassembles without warnings. This improves inspection coverage while the
 child interpreter failure remains open.
 
+The independent fd-2 diagnostic then ran once in the fresh MAC70 guest with
+PS image `d652ae32594f2994e9aeb48de79a849c39e5a49d5194094c87fa4392d71f845d`.
+VM generation and copying both returned zero; both files were 154061 bytes
+with BSD checksum `2612 151`. The empty-child control reached fork and detach
+return, then reported `CHILD_ABORT_STATUS ABORT=0xFFFFFFFC WRITE=0xFFFFFFFF
+ERRNO=0x00000009`. These are `PS_STOP` (-4), a failed fd-1 write (-1), and
+`EBADF` (9), respectively. Thus the missing stdout diagnostic was caused by
+an invalid descriptor rather than a successful invisible write. The original
+abort assertion still failed at its mapped return address `0x403f6`; the
+wrapper reported status 134 and returned to the shell. `AFTER_YIELD` was absent.
+The origin of the escaped stop and the descriptor closure remain under
+investigation; this is not WindowServer acceptance or an event-ABI test.
+
+Root independently inspected the full-resolution capture and verified all
+16 immutable artifact hashes in the frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-child-abort-write-20261013/child-abort-write-result.json`
+(SHA-256 `b8bf9ed49ee0ec022c46ed9644eaf02921e6ec411da2aca72810632faa4872cc`).
+The initial direct script invocation could not execute the non-executable
+TFTP download and started no PS process. The unchanged wrapper subsequently
+ran once through `sh`; no guest input followed that run. The guest remains
+preserved alongside the previous trials.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
