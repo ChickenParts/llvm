@@ -1,5 +1,5 @@
-# Exact libsys-44.5 PROF recipe/source pins for existing maintained archives.
-# Paths are relative to NeXTSrc except adapter/helper names.
+# Exact libsys-44.5 PROF recipe/source pins retained for raw-source restoration.
+# Paths are relative to NeXTSrc; no adapter records are accepted.
 version-script|sgcmds-18/usr.bin/vers_string/vers_string.csh|60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106
 project|libm|libm-11|libm_p.a|-l|-pg -O -DIEEE -DNeXT_MOD -DINLINE_MATH
 recipe|libm|libm-11/Makefile|4446790697aefb4f8370757c360891ea571516c2bd1a0b3362189908dc1c2963
@@ -70,6 +70,3 @@ source|db|dbPrint.c|C|8c4ce3ffd7ad692ad6d08c8a90a92d65ff45ae77e0f2b84f8779856588
 source|db|dbData.c|C|75fc215e9b29caaae5d9185fc432923aec02437b3843f1f03a643862d853293c
 source|db|dbExists.c|C|c3b9ba3344ac0da49552cec54b3f0ec7b61d058955bfbb3b1241efc81fab29fa
 source|db|dbGlobals.c|C|955aa7a2946f11f473ccb0e9786b9f86529fcf7e8462589adb47b65b6d218572
-adapter|libm|prepare-libm-sdk.rb|9901111fc779ab3005e22f22e05c7e5ca815d9aacaad5595d8c3a1c6c4d2afc4
-adapter|objc|prepare-objc.rb|60caca6690b2f472e1405560123c8e656d6ff314dae7fe94e361b3afb88c272e
-adapter|db|prepare-libdb.rb|93664ec3447b11a6f132c0139cc0fbf1578f871281261764ca3e4660541916ab
