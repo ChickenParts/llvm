@@ -47,7 +47,7 @@
     "replacements": [
       {
         "before": "extern DictObj trickyUserDict;\n",
-        "after": "extern DictObj trickyUserDict;\nextern int write(int, const void *, int);\n"
+        "after": "extern DictObj trickyUserDict;\nextern int write(int, const void *, int);\nextern int errno;\n"
       },
       {
         "before": "  DebugAssert (currentPSContext != NIL);\n",
@@ -99,7 +99,7 @@
       },
       {
         "before": "  if (psExecute(ctx->kernel->startup)) {\n",
-        "after": "  if (psExecute(ctx->kernel->startup)) {\n    char abortLine[] = \"STARTUP_DIAG: CHILD_ABORT=0x00000000\\n\";\n    const char abortDigits[] = \"0123456789ABCDEF\";\n    unsigned long abortBits = (unsigned long)GetAbort();\n    int abortIndex;\n    for (abortIndex = 0; abortIndex < 8; abortIndex++)\n      abortLine[sizeof(\"STARTUP_DIAG: CHILD_ABORT=0x\") - 1 + abortIndex] =\n          abortDigits[(abortBits >> (28 - 4 * abortIndex)) & 0xf];\n    write(1, abortLine, sizeof(abortLine) - 1);\n"
+        "after": "  if (psExecute(ctx->kernel->startup)) {\n    char abortLine[] = \"STARTUP_DIAG: CHILD_ABORT=0x00000000\\n\";\n    const char abortDigits[] = \"0123456789ABCDEF\";\n    unsigned long abortBits = (unsigned long)GetAbort();\n    int abortIndex;\n    int abortWriteResult;\n    int abortWriteErrno;\n    unsigned long abortReportBits;\n    int abortReportIndex;\n    static const char abortReportPrefix[] = \"STARTUP_DIAG: CHILD_ABORT_STATUS ABORT=0x\";\n    static const char abortReportWriteField[] = \" WRITE=0x\";\n    static const char abortReportErrnoField[] = \" ERRNO=0x\";\n    static const char abortReportNewline[] = \"\\n\";\n    static const char abortReportDigits[] = \"0123456789ABCDEF\";\n    for (abortIndex = 0; abortIndex < 8; abortIndex++)\n      abortLine[sizeof(\"STARTUP_DIAG: CHILD_ABORT=0x\") - 1 + abortIndex] =\n          abortDigits[(abortBits >> (28 - 4 * abortIndex)) & 0xf];\n    errno = 0;\n    abortWriteResult = write(1, abortLine, sizeof(abortLine) - 1);\n    abortWriteErrno = errno;\n    write(2, abortReportPrefix, sizeof(abortReportPrefix) - 1);\n    abortReportBits = abortBits;\n    for (abortReportIndex = 28; abortReportIndex >= 0; abortReportIndex -= 4)\n      write(2, &abortReportDigits[(abortReportBits >> abortReportIndex) & 0xf], 1);\n    write(2, abortReportWriteField, sizeof(abortReportWriteField) - 1);\n    abortReportBits = (unsigned long)abortWriteResult;\n    for (abortReportIndex = 28; abortReportIndex >= 0; abortReportIndex -= 4)\n      write(2, &abortReportDigits[(abortReportBits >> abortReportIndex) & 0xf], 1);\n    write(2, abortReportErrnoField, sizeof(abortReportErrnoField) - 1);\n    abortReportBits = (unsigned long)abortWriteErrno;\n    for (abortReportIndex = 28; abortReportIndex >= 0; abortReportIndex -= 4)\n      write(2, &abortReportDigits[(abortReportBits >> abortReportIndex) & 0xf], 1);\n    write(2, abortReportNewline, sizeof(abortReportNewline) - 1);\n"
       },
       {
         "before": "  Begin (rootShared->vm.Shared.sysDict);\n  Begin (rootShared->vm.Shared.sharedDict);\n  Begin (trickyUserDict);\n\n  PSMakeRunnable(ctx);\n\n  if (originalCtx != NIL)\n",

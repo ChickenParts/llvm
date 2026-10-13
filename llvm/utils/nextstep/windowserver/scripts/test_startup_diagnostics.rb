@@ -20,6 +20,66 @@ rescue ArgumentError => error
     error.message.include?(message)
 end
 
+def test_child_abort_report(staged, script_dir, test_dir)
+  branch = "  if (psExecute(ctx->kernel->startup)) {\n"
+  branch_offset = staged.index(branch)
+  abort_offset = branch_offset && staged.index("    char abortLine[]", branch_offset)
+  assert(branch_offset && abort_offset,
+         "staged child-abort diagnostic block is missing")
+  assert(staged.index("    Assert(GetAbort() == PS_TERMINATE);\n" +
+                     "    StmCtxDestroy();", abort_offset),
+         "child-abort diagnostic must preserve the assertion and cleanup")
+  abort_end = staged.index("    Assert(GetAbort() == PS_TERMINATE);", abort_offset)
+  abort_block = staged.byteslice(abort_offset...abort_end)
+
+  primary_write = "    abortWriteResult = write(1, abortLine, sizeof(abortLine) - 1);\n"
+  errno_capture = "    abortWriteErrno = errno;\n"
+  assert(abort_block.include?(primary_write + errno_capture),
+         "capture errno immediately after the original fd-1 write")
+  report_offset = abort_block.index("    static const char abortReportPrefix[]")
+  assert(report_offset,
+         "child-abort status report must use static literal storage")
+  report_block = abort_block.byteslice(report_offset..)
+  assert(report_block.include?("static const char abortReportDigits[] = " +
+                               "\"0123456789ABCDEF\";"),
+         "child-abort status report needs a static hexadecimal digit table")
+  report_arguments = report_block.scan(/write\(2,\s*([^,]+)/).flatten.map(&:strip)
+  static_report_arguments = %w[abortReportPrefix abortReportWriteField
+                               abortReportErrnoField abortReportNewline]
+  assert(report_arguments.any? && report_arguments.all? { |argument|
+           static_report_arguments.include?(argument) ||
+             argument.start_with?("&abortReportDigits[")
+         },
+         "child-abort status fields must be emitted to fd 2 from static bytes")
+  ["abortReportPrefix", "abortReportWriteField", "abortReportErrnoField",
+   "abortReportNewline", "abortReportDigits"].each do |name|
+    assert(report_block.include?("static const char #{name}[]"),
+           "#{name} must have static storage duration")
+  end
+  assert(!report_block.include?("memcpy"),
+         "child-abort status report must not depend on memcpy")
+
+  template_path = File.join(script_dir, "startup_abort_report_harness.c.in")
+  template = File.binread(template_path)
+  placeholder = "/* INSERT_STAGED_CHILD_ABORT_BLOCK */"
+  assert(template.scan(placeholder).length == 1,
+         "host harness needs exactly one staged C block placeholder")
+  harness_path = File.join(test_dir, "startup_abort_report_harness.c")
+  executable_path = File.join(test_dir, "startup_abort_report_harness")
+  File.binwrite(harness_path, template.sub(placeholder, abort_block))
+
+  compiler = ENV.fetch("CC", "cc").split
+  stdout, status = Open3.capture2e(
+    *compiler, "-std=c89", "-Wall", "-Wextra", "-Werror",
+    harness_path, "-o", executable_path
+  )
+  abort "could not compile staged child-abort block as C89:\n#{stdout}" unless
+    status.success?
+  stdout, status = Open3.capture2e(executable_path)
+  abort "staged child-abort C vector checks failed (#{status.exitstatus}):\n#{stdout}" unless
+    status.success?
+end
+
 source_root = nil
 if ARGV.length == 2 && ARGV[0] == "--source-root"
   source_root = File.realpath(ARGV[1])
@@ -194,6 +254,12 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
              declaration_offset < staged.index("private procedure PSCoProc") &&
              declaration_offset < staged.index("CreatePSContext"),
              "context diagnostics need one file-scope write declaration")
+      errno_declaration = "extern int errno;"
+      errno_declaration_offset = staged.index(errno_declaration)
+      assert(staged.scan(errno_declaration).length == 1 &&
+             errno_declaration_offset &&
+             errno_declaration_offset < staged.index("private procedure PSCoProc"),
+             "context diagnostics need one file-scope errno declaration")
 
       context_fork_anchors.each do |marker, anchor|
         marker_literal = "STARTUP_DIAG: #{marker}\n".inspect
@@ -229,25 +295,34 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
       abort_marker = "STARTUP_DIAG: CHILD_ABORT=0x00000000\n"
       assert(!base_only.first.include?("STARTUP_DIAG: CHILD_ABORT="),
              "default adapters unexpectedly contain the child abort diagnostic")
-      abort_format = [
-        child_abort_anchor,
+      abort_formatter_fragments = [
         "    char abortLine[] = #{abort_marker.inspect};\n",
         "    const char abortDigits[] = \"0123456789ABCDEF\";\n",
         "    unsigned long abortBits = (unsigned long)GetAbort();\n",
         "    int abortIndex;\n",
         "    for (abortIndex = 0; abortIndex < 8; abortIndex++)\n",
         "      abortLine[sizeof(\"STARTUP_DIAG: CHILD_ABORT=0x\") - 1 + abortIndex] =\n",
-        "          abortDigits[(abortBits >> (28 - 4 * abortIndex)) & 0xf];\n",
-        "    write(1, abortLine, sizeof(abortLine) - 1);\n"
-      ].join
-      abort_diagnostic = abort_format + [
-        "    Assert(GetAbort() == PS_TERMINATE);\n",
-        "    StmCtxDestroy();\n"
-      ].join
-      assert(staged.include?(abort_diagnostic),
-             "child abort value must be written before the unchanged PS_TERMINATE assertion")
-      assert(abort_format.scan("GetAbort()").length == 1,
-             "child abort value must be captured exactly once")
+        "          abortDigits[(abortBits >> (28 - 4 * abortIndex)) & 0xf];\n"
+      ]
+      abort_branch_offset = staged.index(child_abort_anchor)
+      abort_formatter_offsets = abort_formatter_fragments.map do |fragment|
+        staged.index(fragment, abort_branch_offset)
+      end
+      assert(abort_formatter_offsets.all? &&
+             abort_formatter_offsets == abort_formatter_offsets.sort,
+             "child abort formatter must retain its original nibble conversion")
+      assert(staged.include?("    Assert(GetAbort() == PS_TERMINATE);\n" +
+                            "    StmCtxDestroy();"),
+             "child abort diagnostic must leave the assertion and cleanup unchanged")
+      abort_assertion_offset = staged.index("    Assert(GetAbort() == PS_TERMINATE);",
+                                            abort_branch_offset)
+      abort_block = staged.byteslice(abort_branch_offset...abort_assertion_offset)
+      assert(abort_block.scan("GetAbort()").length == 1,
+             "child abort value must be captured exactly once before the assertion")
+      assert(abort_block.include?("    abortWriteResult = write(1, abortLine, " +
+                                  "sizeof(abortLine) - 1);\n"),
+             "child abort line must retain its original 37-byte fd-1 write")
+      test_child_abort_report(staged, __dir__, directory)
     elsif relative_path == "graphics/gstates.c"
       declaration = "extern int write(int, const void *, int);"
       declaration_offset = staged.index(declaration)
