@@ -171,8 +171,30 @@ class MxBFEXTU<MxBitfieldMemOperand BFMemOpd, MxEncMemOp EA_ENC>
   );
 }
 
+// The static memory form stores a five-bit offset and width directly in the
+// extension word. A zero width field represents 32.
+class MxBFEXTUStatic<MxBitfieldStaticMemOperand BFMemOpd,
+                     MxEncMemOp EA_ENC>
+    : MxInst<(outs MxType32d.ROp:$dst),
+             (ins BFMemOpd:$bf),
+             "bfextu\t$bf, $dst", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1110100111, EA_ENC.EA),
+    (descend 0b0, (operand "$dst", 3), 0b0,
+             (operand "$bf.offset", 5), 0b0,
+             (operand "$bf.width", 5)),
+    EA_ENC.Supplement
+  );
+}
+
 def BFINS32jdd : MxBFINS<MxBitfieldMem, MxEncBFMem<"bf">>;
 def BFEXTU32jdd : MxBFEXTU<MxBitfieldMem, MxEncBFMem<"bf">>;
+def BFEXTU32p : MxBFEXTUStatic<MxBitfieldStaticMem,
+                                MxEncAddrMode_p<"bf">>;
 
 // Codegen patterns
 

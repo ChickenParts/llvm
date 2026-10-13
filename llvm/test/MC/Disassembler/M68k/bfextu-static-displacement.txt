@@ -1,0 +1,11 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s | FileCheck %s
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s | llvm-mc -triple=m68k -mcpu=M68020 -show-encoding | FileCheck %s --check-prefix=ROUNDTRIP
+
+# Motorola PRM 4-40: BFEXTU, EA=(d16,A0), Dn=D1, Do=0, offset=1,
+# Dw=0, width=1; the following RTS confirms the displacement extension is
+# consumed after the bit-field extension.
+# CHECK: bfextu 4(%a0){1:1}, %d1
+# CHECK-NEXT: rts
+# ROUNDTRIP: encoding: [0xe9,0xe8,0x10,0x41,0x00,0x04]
+# ROUNDTRIP-NEXT: encoding: [0x4e,0x75]
+0xe9 0xe8 0x10 0x41 0x00 0x04 0x4e 0x75

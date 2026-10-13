@@ -543,6 +543,22 @@ class MxBitfieldMemOperand : Operand<i32> {
 }
 def MxBitfieldMem : MxBitfieldMemOperand;
 
+// Static bit-field selectors with an address-register displacement use a
+// different extension-word layout from the dynamic selector form above.
+def MxBitfieldStaticMemClass : MxOpClass<"BitfieldStaticMem"> {
+  let PredicateMethod = "isBitfieldStaticMem";
+  let ParserMethod = "parseBitfieldStaticMemOp";
+  let RenderMethod = "addBitfieldStaticMemOperands";
+}
+class MxBitfieldStaticMemOperand : Operand<i32> {
+  let OperandType = "OPERAND_MEMORY";
+  let PrintMethod = "printBitfieldStaticMem";
+  let ParserMatchClass = MxBitfieldStaticMemClass;
+  let MIOperandInfo = (ops AR32:$reg, i8imm:$offset, i8imm:$width,
+                           i16imm:$disp);
+}
+def MxBitfieldStaticMem : MxBitfieldStaticMemOperand;
+
 def MxImm : AsmOperandClass {
   let Name = "MxImm";
   let PredicateMethod = "isImm";
