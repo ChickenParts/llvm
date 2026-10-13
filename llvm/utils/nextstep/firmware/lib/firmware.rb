@@ -517,7 +517,8 @@ module NextFirmware
         'files' => %w[CMakeLists.txt README.md lib/check-preload.rb lib/firmware.rb
                       lib/package-rom.rb test/firmware_test.rb
                       test/rom_macho_fixture.rb test/rom_package_test.rb
-                      test/standalone-runtime_test.rb test/source-identity.rb].to_h do |relative|
+                      test/standalone-runtime_test.rb test/source-identity.rb
+                      test/source-identity_test.rb].to_h do |relative|
           path = File.join(overlay_root, relative)
           [File.realpath(path), Digest::SHA256.file(path).hexdigest]
         end,
