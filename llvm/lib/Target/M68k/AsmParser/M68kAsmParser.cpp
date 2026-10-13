@@ -1761,7 +1761,34 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
       return ParseStatus::Success;
     };
 
-    if (isExpr()) {
+    // A scaled register index can appear without a comma or displacement in
+    // Sun syntax, as in An@(d0:w:4). Distinguish that form from a symbol
+    // displacement before isExpr(), which also accepts every identifier.
+    bool HasBareScaledIndex = false;
+    if (getLexer().is(AsmToken::Identifier)) {
+      StringRef Name = getLexer().getTok().getString();
+      bool IsGeneralRegister =
+          Name.size() == 2 && (toLower(Name[0]) == 'd' ||
+                               toLower(Name[0]) == 'a') &&
+          Name[1] >= '0' && Name[1] <= '7';
+      AsmToken IndexSuffix[4];
+      unsigned NumSuffixTokens = getLexer().peekTokens(IndexSuffix);
+      HasBareScaledIndex =
+          IsGeneralRegister && NumSuffixTokens == 4 &&
+          IndexSuffix[0].is(AsmToken::Colon) &&
+          IndexSuffix[1].is(AsmToken::Identifier) &&
+          (IndexSuffix[1].getString().equals_insensitive("w") ||
+           IndexSuffix[1].getString().equals_insensitive("l")) &&
+          IndexSuffix[2].is(AsmToken::Colon) &&
+          IndexSuffix[3].is(AsmToken::Integer);
+    }
+
+    if (HasBareScaledIndex) {
+      Result = parseRegister(MemOp.InnerReg);
+      if (!Result.isSuccess())
+        return Error(getLexer().getLoc(), "expected index register");
+      HasIndex = true;
+    } else if (isExpr()) {
       if (Parser.parseExpression(MemOp.OuterDisp))
         return ParseStatus::Failure;
       Result = ParseDispSize();
@@ -1777,7 +1804,9 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
       if (!Result.isSuccess())
         return Error(getLexer().getLoc(), "expected index register");
       HasIndex = true;
+    }
 
+    if (HasIndex) {
       if (getM68kMCRegisterClass(M68k::XR16RegClassID)
               .contains(MemOp.InnerReg)) {
         MemOp.IndexLong = false;

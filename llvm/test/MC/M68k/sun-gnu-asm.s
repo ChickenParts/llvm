@@ -42,6 +42,12 @@ movl d0,sp@-
 movl a0@,d0
 # CHECK: encoding: [0x20,0x20]
 movl a0@-,d0
+# locore.s also uses a bare register as the index in a0@(d0:w:4).
+# CHECK: encoding: [0x20,0x70,0x04,0x00]
+movel a0@(d0:w:4),a0
+# The comma form selects the same scaled brief extension.
+# CHECK: encoding: [0x20,0x70,0x04,0x00]
+movel a0@(0,d0:w:4),a0
 
 # Original code uses Sun's pc@(displacement,index) spelling. An explicit :b
 # retains the short PC-index fixup for unresolved displacements.
