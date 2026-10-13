@@ -477,8 +477,15 @@ ERRNO=0x00000009`. These are `PS_STOP` (-4), a failed fd-1 write (-1), and
 an invalid descriptor rather than a successful invisible write. The original
 abort assertion still failed at its mapped return address `0x403f6`; the
 wrapper reported status 134 and returned to the shell. `AFTER_YIELD` was absent.
-The origin of the escaped stop and the descriptor closure remain under
-investigation; this is not WindowServer acceptance or an event-ABI test.
+Despite its `CHILD_ABORT_STATUS` label, this diagnostic runs in the generic
+`PSCoProc` used by both the initial `-e` context and fork children. It does not
+identify which context returned the stop. The source permits a normal empty
+child to finish and close the shared Unix stdout, followed by the parent's
+`AFTER_YIELD` flush raising `ioerror` and then an unhandled `stop`. The next
+diagnostic must distinguish that sequence from a child failure by recording
+context identity, execution result, and teardown boundaries. The runtime
+sequence remains unproven; this is not WindowServer acceptance or an event-ABI
+test.
 
 Root independently inspected the full-resolution capture and verified all
 16 immutable artifact hashes in the frozen receipt:
