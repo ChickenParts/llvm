@@ -222,6 +222,18 @@ Status 147 means only that this bounded diagnostic reached successful
 `open`, `mmap`, and `EVIOSEP` paths still call their existing `perror` and
 `exit` after restoring the captured errno. The probe option is OFF by default.
 
+Use a fresh private guest and normal `./PS` startup without `-i` or `-e`
+for this probe. Capture stdout and stderr to a guest file and persist the
+actual shell exit status separately. Console output alone is insufficient:
+the available mk-108.1 event-driver source clears `KMF_SEE_MSGS` on open and
+does not restore it on close. This older source does not establish the newer
+guest kernel's behavior. In single-user tests, explicitly sync the transferred
+bundle and copied VM before invocation, and start the original `/usr/etc/update`
+filesystem daemon so log writes can become available to read-only disk
+inspection while PS runs. After PS exits, persist its status and sync again.
+A non-atomic observation of a live disk may omit dirty metadata; missing files
+in that observation do not prove that the guest failed to create them.
+
 The opt-in diagnostic built from `867a73e4f51a` passed the maintained
 manifest and bundle checks. The default image remained byte-identical
 (SHA-256 `9eb6153f9ea63c11dee81a4d057b4ddceca0fc5485325d8619715f3ac40c1406`).
