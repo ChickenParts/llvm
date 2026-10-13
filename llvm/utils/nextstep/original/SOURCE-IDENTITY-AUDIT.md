@@ -6,12 +6,18 @@ SDK trees remain read-only. Build-directory source inputs are required to be
 byte-identical to their pinned originals; compiler preprocessing under the
 archived Makefile flags remains part of the normal compiler invocation.
 
-The default CMake graph now stops after original utilities and the exact-byte
-libdb staging/test target. It does not include the remaining consumer target
-modules, whose configure-time helpers still rewrite C, headers, or assembly.
-Setting `NEXT_ENABLE_HISTORICAL_SOURCE_ADAPTERS` fails configuration; there is
-no supported switch that re-enables those rewrites. The other adapter files
-remain in this tree only until their identity-only replacements are reviewed.
+The supported CMake graph builds original utilities, exact-byte libdb staging,
+the independent division/remainder fixture, and a source/toolchain receipt.
+The configure-time C/header/generated-source/assembly adapters listed below
+and their direct target modules have been removed. Setting
+`NEXT_ENABLE_HISTORICAL_SOURCE_ADAPTERS` fails configuration. Declarative
+recipe manifests, original Makefile generator invocations, source/input pins,
+remain. The read-only generator-recipe target checks those records; the
+generated-libc target fails closed because the exact original RPCGEN/MIG
+executables are not pinned or provisioned. The old generated-output hash file
+is retained as a historical adapter-output fingerprint only and is excluded
+from source-faithful validation. These records do not prove that a removed
+consumer target compiles.
 
 ## Confirmed rewrite paths
 
@@ -23,7 +29,7 @@ remain in this tree only until their identity-only replacements are reviewed.
 | `prepare-libc-stdio.rb` | `ab09470b2e94` | Changes `exit` return type and replaces cast-lvalue reads/writes with pointer arithmetic. | Compile the original three units unchanged. |
 | `prepare-libc-des.rb` | `75e8db1baa49` | Changes DES pointer/value parameters and changes `R.byte0` to `R.byte2`. | Compile the original DES source unchanged. |
 | `prepare-libc-gen.rb` | `6a999fb7b112` | Changes source declarations/API behavior (including `qsort` and `random`) and emits SDK header aliases. | Stage source bytes unchanged; use no shadow headers. |
-| `prepare-libc-generated.rb` | `faac66da3288` | Mutates MIG/RPC-generated C and emits target compatibility headers after running generators. | Retain only faithful original generators; never post-edit their output or synthesize replacement headers. |
+| `prepare-libc-generated.rb` | `faac66da3288` | Mutates MIG/RPC-generated C and emits target compatibility headers after running generators. | Preserve the original Makefile rules and source/output pins; generated libc targets stay unavailable until exact original RPCGEN/MIG executables are pinned and provisioned. |
 | `prepare-libc-threads.rb` | `d67ce6607a9e` | Changes C inputs, translates `lock.s`, and rewrites AWK `continue` to `next`. | Keep C/assembly/AWK inputs exact; invoke the compiler with original preprocessing flags and report unsupported syntax. |
 | `prepare-libc-mach-traps.rb` | `ee60df838071` | Translates preprocessed Motorola trap source into LLVM assembler syntax. | Feed the original `.s` input through the compiler's normal preprocessor and assembler. |
 | `prepare-libc-next-sys-asm.rb` | `04edc10c6a1a` | Translates 127 assembly units and stages a syscall-header shim. | Remove the translator and shim; compile original units with the archived `ASSEMBLER` flags. |
@@ -37,8 +43,8 @@ remain in this tree only until their identity-only replacements are reviewed.
 
 `translate-libc-csu-indr.rb` (`97d0c6e1b4a5`) ports the archived `indr -n`
 object-generation operation. It changes Mach-O symbol records rather than
-consumer source text and is being audited separately as a build-tool
-implementation, not accepted as permission to rewrite source inputs.
+consumer source text; it remains outside the current supported target graph
+and does not authorize rewriting source inputs.
 
 ## Reproduced compiler diagnostic
 

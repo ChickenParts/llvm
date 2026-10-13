@@ -3,10 +3,10 @@
 
 require 'minitest/autorun'
 require 'tmpdir'
-require_relative 'check-libsys-existing-prof-archive'
+require_relative 'libsys-prof-manifest'
 
-class LibsysExistingProfileArchiveCheckTest < Minitest::Test
-  Checker = LibsysExistingProfileArchiveCheck
+class LibsysProfileManifestTest < Minitest::Test
+  Checker = LibsysProfManifest
 
   def test_manifest_pins_each_project_recipe_and_source_membership
     manifest = Checker.parse_manifest(File.join(__dir__, 'libsys-existing-prof-manifest.txt'))

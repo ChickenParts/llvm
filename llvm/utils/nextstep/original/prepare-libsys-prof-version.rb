@@ -6,9 +6,9 @@ require 'fileutils'
 require 'json'
 require 'open3'
 require 'optparse'
-require_relative 'check-libsys-existing-prof-archive'
+require_relative 'libsys-prof-manifest'
 
-Checker = LibsysExistingProfileArchiveCheck
+Checker = LibsysProfManifest
 
 def stage_version(group, source_root, output_root, output_dir, manifest_path)
   manifest = Checker.parse_manifest(manifest_path)

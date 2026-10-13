@@ -269,47 +269,56 @@ add_custom_target(nextstep-original-utilities-guest-bundle
   VERBATIM)
 
 include(LibraryTargets.cmake)
+include(M68kDivRemTargets.cmake)
 add_custom_target(nextstep-original-source-identity
   DEPENDS next_libdb_source_identity_test)
 message(STATUS
-  "Configuring source-identity targets only; historical consumer adapters are disabled")
-return()
+  "Configuring original utilities, libdb source identity, and M68k div/rem fixture only")
 
-# Historical consumer targets below this point are retained temporarily for
-# source archaeology only. The unconditional return above keeps their
-# configure-time staging helpers out of the supported source-identity build.
-include(LibcTargets.cmake)
-include(MachTrapsTargets.cmake)
-include(ThreadsTargets.cmake)
-include(LibcArchiveTargets.cmake)
-include(ProfilingTargets.cmake)
-include(LibcProfTargets.cmake)
-include(LibcProfPoolTargets.cmake)
-include(LibsysExistingProfTargets.cmake)
-include(LibsysSoundStreamsProfTargets.cmake)
-include(LibsysRldProfTargets.cmake)
-include(LibsysProfAggregateTargets.cmake)
-include(LibsysProfInstallTargets.cmake)
-include(LibsysProfGuestBundleTargets.cmake)
-include(LibsysProfStreamsRuntimeTargets.cmake)
-include(LibsysProfObjcRuntimeTargets.cmake)
-include(LibsysProfSoundRuntimeTargets.cmake)
-include(ShellTargets.cmake)
-include(M68kDivRemTargets.cmake)
-include(ProgramsTargets.cmake)
+# Keep the archived MIG/RPCGEN/interface recipes and input pins verifiable
+# without executing host or substitute generators. Historical adapter-output
+# fingerprints are not accepted as source-faithful generated outputs. The actual
+# generated consumer sources remain unavailable until the pinned original
+# generator executables are provided.
+set(NEXT_LIBC_GENERATED_RECIPE_CHECK
+  "${CMAKE_CURRENT_SOURCE_DIR}/check-libc-generated-recipe.rb")
+set(NEXT_LIBC_GENERATED_RECIPE_TEST
+  "${CMAKE_CURRENT_SOURCE_DIR}/test-libc-generated-recipes.rb")
+set(NEXT_LIBC_GENERATED_RECIPE_MANIFEST
+  "${CMAKE_CURRENT_SOURCE_DIR}/libc-static-generated-recipes.txt")
+set(NEXT_LIBC_GENERATED_INPUT_MANIFEST
+  "${CMAKE_CURRENT_SOURCE_DIR}/libc-static-generated-inputs.txt")
+set(NEXT_LIBC_GENERATED_RECIPE_ARGS
+  --verify-original-generator-recipes
+  --source-root "${NEXT_SOURCE_ROOT}"
+  --sysroot "${NEXT_SYSROOT}"
+  --recipe-manifest "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+  --input-manifest "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}")
+add_custom_target(nextstep-original-libc-generator-recipes
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GENERATED_RECIPE_CHECK}"
+    ${NEXT_LIBC_GENERATED_RECIPE_ARGS}
+  DEPENDS "${NEXT_LIBC_GENERATED_RECIPE_CHECK}"
+    "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+    "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+  VERBATIM)
+add_custom_target(nextstep-test-original-libc-generator-recipes
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GENERATED_RECIPE_TEST}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --sysroot "${NEXT_SYSROOT}"
+    --recipe-manifest "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+    --input-manifest "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+  DEPENDS "${NEXT_LIBC_GENERATED_RECIPE_CHECK}"
+    "${NEXT_LIBC_GENERATED_RECIPE_TEST}"
+    "${NEXT_LIBC_GENERATED_RECIPE_MANIFEST}"
+    "${NEXT_LIBC_GENERATED_INPUT_MANIFEST}"
+  VERBATIM)
+add_custom_target(nextstep-original-libc-generated
+  COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_GENERATED_RECIPE_CHECK}"
+    ${NEXT_LIBC_GENERATED_RECIPE_ARGS} --require-original-generators
+  DEPENDS nextstep-original-libc-generator-recipes
+  VERBATIM)
 
-set(NEXT_RECORD_INPUT_ARGS)
-if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
-  list(APPEND NEXT_RECORD_INPUT_ARGS
-    --system-archive "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}")
-endif()
-list(APPEND NEXT_RECORD_INPUT_ARGS --clang "${NEXT_CLANG}"
-  --linker "${NEXT_LINKER}" --builtins "${NEXT_BUILTINS_ARCHIVE}")
-
-# The shared compiler is updated in place. Track its executable explicitly:
-# unchanged command paths must not leave objects built by an older compiler.
-# Track the byte-identical libdb source stage. Archived recipe sources and
-# headers re-run its identity check when their contents change.
+# Keep outputs sensitive to an in-place compiler update and exact recipe inputs.
 set(NEXT_LIBDB_CONFIGURE_INPUTS
   db.c dbInit.c dbError.c dbCat.c defaults.c dbUnlink.c dbLock.c dbPrint.c
   dbData.c dbExists.c dbGlobals.c db.h defaults.h internal.h)
@@ -336,6 +345,13 @@ foreach(target IN LISTS next_targets)
   endif()
 endforeach()
 
+set(NEXT_RECORD_INPUT_ARGS)
+if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
+  list(APPEND NEXT_RECORD_INPUT_ARGS
+    --system-archive "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}")
+endif()
+list(APPEND NEXT_RECORD_INPUT_ARGS --clang "${NEXT_CLANG}"
+  --linker "${NEXT_LINKER}" --builtins "${NEXT_BUILTINS_ARCHIVE}")
 add_custom_target(nextstep-original-receipt
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/record-inputs.rb"
     --source-root "${NEXT_SOURCE_ROOT}" --sysroot "${NEXT_SYSROOT}"

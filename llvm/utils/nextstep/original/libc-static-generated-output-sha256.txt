@@ -1,3 +1,4 @@
+## Historical adapted-output fingerprints. Not valid for source-faithful generator validation.
 generated/mach-include/exc.h|d6213ec04a2ea650cfddc1adc064db34310fc565beac215b1814b2afd372585b
 generated/mach-include/exc_server.c|3196e88a951df2d8b5b52734c521cb4f69f7738a2ed561cc208db49ff0ffc1c2
 generated/mach-include/exc_u.c|bbdfd968e7999f0fee3f582b0694df7e9b025d75b96ff95137675017b85e4cc7
