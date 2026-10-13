@@ -25,8 +25,22 @@ staging and identity test, the independent M68k division/remainder fixture,
 and the source/toolchain receipt target. `nextstep-original-source-identity`
 checks that staged libdb C and headers match the archived bytes. `next_libdb`
 compiles the original files directly from that identity stage and currently
-reports the original `errno` and cast-lvalue compiler diagnostics. A failed
-consumer compile remains a failure; there is no source adapter option.
+reports the original `errno` diagnostics when native cast-lvalue support is
+selected. A failed consumer compile remains a failure; there is no source
+adapter option.
+
+The native Clang compatibility flag `-fgnu-lvalue-casts` is default-off.
+Select it explicitly for these historical C inputs at configuration time:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" -DCMAKE_C_FLAGS=-fgnu-lvalue-casts
+ninja -C "$BUILD" next_libdb
+```
+
+This compiles the unchanged cast expressions using the bundled GCC frontend
+semantics. It does not inject missing declarations, alter the SDK, or imply
+that the complete library passes acceptance. Without this flag, Clang keeps
+its ordinary C diagnostics for assignment to casts.
 
 The previous C, header, generated-source, assembly, and SDK compatibility
 rewriters have been removed from this overlay's supported graph. Targets that
