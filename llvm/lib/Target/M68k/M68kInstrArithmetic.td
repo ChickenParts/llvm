@@ -518,6 +518,15 @@ defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2>;
 def ANDI32di : MxBiArOp_R_RI_NoPattern<"and", MxAnd, MxType32d, 0x2>;
 defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
 
+// The data-register forms above cover address-register indirect, displacement,
+// indexed, and PC-relative sources. Keep the postincrement source form
+// assembler/disassembler-only so its address-register side effect is not
+// introduced into instruction selection without an explicit update pattern.
+def AND16do : MxBiArOp_R_RM<"and", MxAnd, MxType16d, MxARIPI16, MxCP_ARIPI,
+                            0xC, MxEncAddrMode_o<"opd">> {
+  let Pattern = [];
+}
+
 multiclass MxBiArOp_DF_PostIncPreDecAbs<string MN, bits<4> CMD> {
   foreach SZ = [8, 16, 32] in {
     def NAME#SZ#"od" : MxBiArOp_MR<MN,
@@ -1003,6 +1012,22 @@ class MxDiMuOp_DI<string MN, bits<4> CMD, bit SIGNED = false,
   );
 }
 
+// Word MULS/MULU take a data effective address as a 16-bit source. These
+// records deliberately have no SelectionDAG pattern; they complete MC
+// assembly/disassembly without changing code-generation choices.
+class MxDiMuOp_RM<string MN, MxOperand OPD, MxEncMemOp EA,
+                  bits<4> CMD, bit SIGNED>
+    : MxInst<(outs MxDRD32:$dst), (ins MxDRD32:$src, OPD:$opd),
+             MN#"\t$opd, $dst", []> {
+  let Constraints = "$src = $dst";
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend CMD, (operand "$dst", 3),
+             !if(SIGNED, 0b111, 0b011), EA.EA),
+    EA.Supplement
+  );
+}
+
 class MxDiMuOp_LongImm<string MN, MxDRegPairOperand PAIR, bits<10> CMD>
     : MxInst<(outs PAIR:$pair), (ins Mxi32imm:$imm, MxDRD32PairDr:$src),
              MN#"\t$imm, $pair", []>,
@@ -1296,6 +1321,11 @@ def : Pat<(urem i16:$dst, Mxi16immSExt16:$opd),
 
 defm MUL : MxDiMuOp<"mul", 0xC>;
 
+def SMULd32p : MxDiMuOp_RM<"muls", MxARID16, MxEncAddrMode_p<"opd">,
+                            0xC, /*SIGNED*/true>;
+def UMULd32p : MxDiMuOp_RM<"mulu", MxARID16, MxEncAddrMode_p<"opd">,
+                            0xC, /*SIGNED*/false>;
+
 // Also accept the ROM's explicit word-size spelling. The existing unsuffixed
 // instruction remains the decoder and canonical disassembly form.
 def UMULd32i16Asm
@@ -1406,6 +1436,20 @@ class MxNot_D<MxType TYPE>
   );
 }
 
+class MxNot_M<MxType TYPE, MxOperand MEM, MxEncMemOp EA>
+    : MxInst<(outs), (ins MEM:$dst), "not."#TYPE.Prefix#"\t$dst", []> {
+  let Constraints = "";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend 0b01000110,
+             !cast<MxEncSize>("MxEncSize"#TYPE.Size).Value,
+             EA.EA),
+    EA.Supplement
+  );
+}
+
 } // let Constraints
 } // let Defs = [CCR]
 
@@ -1414,6 +1458,8 @@ foreach S = [8, 16, 32] in {
   def NEGX#S#d : MxNegX_D<!cast<MxType>("MxType"#S#"d")>;
   def NOT#S#d  : MxNot_D<!cast<MxType>("MxType"#S#"d")>;
 }
+
+def NOT32p : MxNot_M<MxType32, MxARID32, MxEncAddrMode_p<"dst">>;
 
 def : Pat<(MxSub 0, i8 :$src), (NEG8d  MxDRD8 :$src)>;
 def : Pat<(MxSub 0, i16:$src), (NEG16d MxDRD16:$src)>;
