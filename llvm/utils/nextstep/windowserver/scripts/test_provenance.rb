@@ -1,6 +1,8 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+require "fileutils"
+require "digest"
 require "json"
 require "open3"
 require "optparse"
@@ -10,7 +12,6 @@ require "tmpdir"
 options = {}
 OptionParser.new do |parser|
   parser.on("--provenance-script PATH") { |value| options[:provenance_script] = value }
-  parser.on("--psvm-bundle-script PATH") { |value| options[:psvm_bundle_script] = value }
   parser.on("--manifest PATH") { |value| options[:manifest] = value }
   parser.on("--source-root PATH") { |value| options[:source_root] = value }
   parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
@@ -20,169 +21,74 @@ OptionParser.new do |parser|
   parser.on("--compiler-include-root PATH") { |value| options[:compiler_include_root] = value }
   parser.on("--sdk-root PATH") { |value| options[:sdk_root] = value }
   parser.on("--toolchain PATH") { |value| options[:toolchain] = value }
-  parser.on("--source-adapters PATH") { |value| options[:source_adapters] = value }
-  parser.on("--source-adapter-script PATH") { |value| options[:source_adapter_script] = value }
-  parser.on("--assembly-translator-script PATH") { |value| options[:assembly_translator_script] = value }
-  parser.on("--startup-adapter-script PATH") { |value| options[:startup_adapter_script] = value }
-  parser.on("--compat-pin PATH") { |value| options[:compat_pin] = value }
-  parser.on("--compat-state PATH") { |value| options[:compat_state] = value }
+  parser.on("--psvm-bundle-script PATH") { |value| options[:psvm_bundle_script] = value }
   parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
   parser.on("--link-script PATH") { |value| options[:link_script] = value }
 end.parse!
 
-def run_provenance(options, stage_script, assembly_translator_script,
-                   psvm_bundle_script, output_path)
-  command = [RbConfig.ruby, options.fetch(:provenance_script)]
-  %i[manifest source_root startup_root libc_source_root kernel_root public_include_root
-     compiler_include_root sdk_root toolchain source_adapters
-     source_adapter_script startup_adapter_script compat_pin compat_state].each do |key|
-    command.concat(["--#{key.to_s.tr("_", "-")}", options.fetch(key)])
-  end
-  command.concat(["--stage-script", stage_script,
-                  "--assembly-translator-script", assembly_translator_script,
-                  "--psvm-bundle-script", psvm_bundle_script,
-                  "--link-script", options.fetch(:link_script),
-                  "--output", output_path])
-  output, status = Open3.capture2e(*command)
-  abort "provenance command failed (#{status.exitstatus}):\n#{output}" unless status.success?
-  JSON.parse(File.read(output_path))
+def generate(options, stage_script, output)
+  command = [RbConfig.ruby, options.fetch(:provenance_script),
+             "--manifest", options.fetch(:manifest),
+             "--source-root", options.fetch(:source_root),
+             "--startup-root", options.fetch(:startup_root),
+             "--libc-source-root", options.fetch(:libc_source_root),
+             "--kernel-root", options.fetch(:kernel_root),
+             "--public-include-root", options.fetch(:public_include_root),
+             "--compiler-include-root", options.fetch(:compiler_include_root),
+             "--sdk-root", options.fetch(:sdk_root),
+             "--toolchain", options.fetch(:toolchain),
+             "--psvm-bundle-script", options.fetch(:psvm_bundle_script),
+             "--stage-script", stage_script,
+             "--link-script", options.fetch(:link_script),
+             "--output", output]
+  stdout, stderr, status = Open3.capture3(*command)
+  abort "provenance generation failed (#{status.exitstatus}):\n#{stdout}#{stderr}" unless status.success?
+
+  [JSON.parse(File.read(output)), stdout.strip]
 end
 
-Dir.mktmpdir("nextstep-windowserver-provenance-test-") do |directory|
-  changed_script = File.join(directory, "stage_sources.rb")
-  changed_translator = File.join(directory, "translate_asm.rb")
-  changed_bundle_script = File.join(directory, "stage_psvm_bundle.rb")
-  changed_link_script = File.join(directory, "link_server.rb")
-  changed_startup_adapter = File.join(directory, "prepare_compat_startup.rb")
-  changed_state_adapter = File.join(directory, "legacy_mach_port_state.c")
-  changed_source_adapters = File.join(directory, "source-patches.json")
-  original_stage_bytes = File.binread(options.fetch(:stage_script))
-  original_translator_bytes = File.binread(options.fetch(:assembly_translator_script))
-  original_bundle_script_bytes = File.binread(options.fetch(:psvm_bundle_script))
-  original_link_bytes = File.binread(options.fetch(:link_script))
-  original_startup_adapter_bytes = File.binread(options.fetch(:startup_adapter_script))
-  original_state_adapter_bytes = File.binread(options.fetch(:compat_state))
-  original_source_adapters_bytes = File.binread(options.fetch(:source_adapters))
-  File.binwrite(changed_script, original_stage_bytes)
-  File.binwrite(changed_translator, original_translator_bytes)
-  File.binwrite(changed_bundle_script, original_bundle_script_bytes)
-  File.binwrite(changed_link_script, original_link_bytes)
-  File.binwrite(changed_startup_adapter, original_startup_adapter_bytes)
-  File.binwrite(changed_state_adapter, original_state_adapter_bytes)
-  File.binwrite(changed_source_adapters, original_source_adapters_bytes)
-  options[:link_script] = changed_link_script
-  options[:startup_adapter_script] = changed_startup_adapter
-  options[:compat_state] = changed_state_adapter
-  options[:source_adapters] = changed_source_adapters
-  original = run_provenance(options, changed_script, changed_translator,
-                            changed_bundle_script,
-                            File.join(directory, "original.json"))
+Dir.mktmpdir("nextstep-provenance-test-") do |directory|
+  original, original_output = generate(
+    options, options.fetch(:stage_script), File.join(directory, "original.json")
+  )
+  payload = original.reject { |key, _value| key == "fingerprint_sha256" }
+  abort "provenance fingerprint does not cover the receipt payload" unless
+    original.fetch("fingerprint_sha256") == Digest::SHA256.hexdigest(JSON.generate(payload))
+  abort "provenance command output differs from stored fingerprint" unless
+    original_output == original.fetch("fingerprint_sha256")
+  abort "provenance still records source or startup adapters" if
+    original.key?("output_only_adapters") || original.key?("legacy_mach_compatibility")
+  abort "provenance does not state the byte-preservation policy" unless
+    original.dig("consumer_source_policy", "c_headers_assembly") ==
+      "original bytes staged unchanged; no source adapters, diagnostics, or assembly translator"
 
-  # Keep both temporary paths identical. This mutation changes only the staging
-  # script bytes, so the fingerprint check cannot pass due to path differences.
-  File.binwrite(changed_script, original_stage_bytes + "\n# identity mutation\n")
-  changed_stage = run_provenance(options, changed_script, changed_translator,
-                                 changed_bundle_script,
-                                 File.join(directory, "changed-stage.json"))
-  original_stage_hash = original.dig("staging", "stage_script", "sha256")
-  changed_stage_hash = changed_stage.dig("staging", "stage_script", "sha256")
-  abort "provenance omitted the staging script hash" unless original_stage_hash
-  abort "staging script content change did not change its recorded hash" if
-    original_stage_hash == changed_stage_hash
-  abort "staging script content change did not change build identity" if
-    original.fetch("fingerprint_sha256") == changed_stage.fetch("fingerprint_sha256")
+  startup_object = original.dig("startup_source", "pscrt0_object")
+  expected_startup = File.join(File.realpath(options.fetch(:startup_root)), "pscrt0.o")
+  manifest = JSON.parse(File.read(options.fetch(:manifest)))
+  abort "provenance does not identify the original PS startup object" unless
+    startup_object == { "path" => expected_startup,
+                        "sha256" => manifest.dig("startup_source_manifest", "files", "pscrt0.o") }
 
-  File.binwrite(changed_script, original_stage_bytes)
-  File.binwrite(changed_translator,
-                original_translator_bytes + "\n# identity mutation\n")
-  changed_translator_payload = run_provenance(
-    options, changed_script, changed_translator, changed_bundle_script,
-    File.join(directory, "changed-translator.json")
-  )
-  original_translator_hash = original.dig("output_only_adapters", "assembly_translator", "sha256")
-  changed_translator_hash = changed_translator_payload.dig(
-    "output_only_adapters", "assembly_translator", "sha256"
-  )
-  abort "provenance omitted the assembly translator hash" unless original_translator_hash
-  abort "translator content change did not change its recorded hash" if
-    original_translator_hash == changed_translator_hash
-  abort "translator content change did not change build identity" if
-    original.fetch("fingerprint_sha256") == changed_translator_payload.fetch("fingerprint_sha256")
+  include_roots = original.fetch("include_roots")
+  abort "original public headers were not provenance-pinned" unless
+    include_roots.dig("original_public_headers", "root") ==
+      File.realpath(options.fetch(:public_include_root))
+  abort "original compiler headers were not provenance-pinned" unless
+    include_roots.dig("original_compiler_headers", "root") ==
+      File.realpath(options.fetch(:compiler_include_root))
 
-  File.binwrite(changed_translator, original_translator_bytes)
-  File.binwrite(changed_source_adapters,
-                original_source_adapters_bytes + "\n/* identity mutation */\n")
-  changed_source_adapters_payload = run_provenance(
-    options, changed_script, changed_translator, changed_bundle_script,
-    File.join(directory, "changed-source-adapters.json")
+  repeated, repeated_output = generate(
+    options, options.fetch(:stage_script), File.join(directory, "repeated.json")
   )
-  original_source_adapters_hash = original.dig(
-    "output_only_adapters", "source_patches", "sha256"
-  )
-  changed_source_adapters_hash = changed_source_adapters_payload.dig(
-    "output_only_adapters", "source_patches", "sha256"
-  )
-  abort "provenance omitted the selected source-adapter map hash" unless
-    original_source_adapters_hash
-  abort "source-adapter map content change did not change its recorded hash" if
-    original_source_adapters_hash == changed_source_adapters_hash
-  abort "source-adapter map content change did not change build identity" if
-    original.fetch("fingerprint_sha256") ==
-      changed_source_adapters_payload.fetch("fingerprint_sha256")
+  abort "unchanged input receipt is not deterministic" unless
+    repeated.fetch("fingerprint_sha256") == original.fetch("fingerprint_sha256") &&
+    repeated_output == original_output
 
-  File.binwrite(changed_source_adapters, original_source_adapters_bytes)
-  File.binwrite(changed_script, original_stage_bytes)
-  File.binwrite(changed_link_script, original_link_bytes + "\n# identity mutation\n")
-  changed_link_payload = run_provenance(
-    options, changed_script, changed_translator, changed_bundle_script,
-    File.join(directory, "changed-link.json")
-  )
-  original_link_hash = original.dig("product_link", "script", "sha256")
-  changed_link_hash = changed_link_payload.dig("product_link", "script", "sha256")
-  abort "provenance omitted the PS link helper hash" unless original_link_hash
-  abort "link helper content change did not change its recorded hash" if
-    original_link_hash == changed_link_hash
-  abort "link helper content change did not change build identity" if
-    original.fetch("fingerprint_sha256") == changed_link_payload.fetch("fingerprint_sha256")
-
-  File.binwrite(changed_link_script, original_link_bytes)
-  File.binwrite(changed_startup_adapter,
-                original_startup_adapter_bytes + "\n# identity mutation\n")
-  changed_startup_payload = run_provenance(
-    options, changed_script, changed_translator, changed_bundle_script,
-    File.join(directory, "changed-startup-adapter.json")
-  )
-  abort "provenance omitted the startup adapter hash" unless
-    original.dig("legacy_mach_compatibility", "startup_adapter", "sha256")
-  abort "startup adapter content change did not change build identity" if
-    original.fetch("fingerprint_sha256") == changed_startup_payload.fetch("fingerprint_sha256")
-
-  File.binwrite(changed_startup_adapter, original_startup_adapter_bytes)
-  File.binwrite(changed_state_adapter,
-                original_state_adapter_bytes + "\n/* identity mutation */\n")
-  changed_state_payload = run_provenance(
-    options, changed_script, changed_translator, changed_bundle_script,
-    File.join(directory, "changed-state-adapter.json")
-  )
-  abort "provenance omitted the private state adapter hash" unless
-    original.dig("legacy_mach_compatibility", "private_state_adapter", "sha256")
-  abort "private state adapter content change did not change build identity" if
-    original.fetch("fingerprint_sha256") == changed_state_payload.fetch("fingerprint_sha256")
-
-  File.binwrite(changed_state_adapter, original_state_adapter_bytes)
-  File.binwrite(changed_bundle_script,
-                original_bundle_script_bytes + "\n# identity mutation\n")
-  changed_bundle_payload = run_provenance(
-    options, changed_script, changed_translator, changed_bundle_script,
-    File.join(directory, "changed-psvm-bundle.json")
-  )
-  original_bundle_hash = original.dig("psvm_bundle", "script", "sha256")
-  changed_bundle_hash = changed_bundle_payload.dig("psvm_bundle", "script", "sha256")
-  abort "provenance omitted the PS.VM bundle helper hash" unless original_bundle_hash
-  abort "bundle helper content change did not change its recorded hash" if
-    original_bundle_hash == changed_bundle_hash
-  abort "bundle helper content change did not change build identity" if
-    original.fetch("fingerprint_sha256") == changed_bundle_payload.fetch("fingerprint_sha256")
+  changed_stage = File.join(directory, "stage_sources.rb")
+  File.binwrite(changed_stage, File.binread(options.fetch(:stage_script)) + "\n# changed stage helper\n")
+  changed, = generate(options, changed_stage, File.join(directory, "changed.json"))
+  abort "staging helper bytes do not affect the receipt fingerprint" if
+    changed.fetch("fingerprint_sha256") == original.fetch("fingerprint_sha256")
 end
 
-puts "provenance identity test passes: staging, assembly translator, source adapters, PS link and bundle helpers, startup adapter, and private state adapter bytes change the build fingerprint at stable paths"
+puts "provenance tests pass: original startup/include inputs, no adapters, deterministic fingerprint"

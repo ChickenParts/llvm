@@ -9,8 +9,6 @@ require "optparse"
 require "pathname"
 require "rbconfig"
 require "tmpdir"
-require_relative "source_adapters"
-require_relative "translate_asm"
 
 options = {}
 OptionParser.new do |parser|
@@ -18,7 +16,6 @@ OptionParser.new do |parser|
   parser.on("--startup-root PATH") { |value| options[:startup_root] = value }
   parser.on("--manifest PATH") { |value| options[:manifest] = value }
   parser.on("--pinned-manifest PATH") { |value| options[:pinned_manifest] = value }
-  parser.on("--source-adapters PATH") { |value| options[:source_adapters] = value }
   parser.on("--stage NAME") { |value| options[:stage] = value }
   parser.on("--destination PATH") { |value| options[:destination] = value }
   parser.on("--allowed-output-root PATH") { |value| options[:allowed_output_root] = value }
@@ -70,81 +67,23 @@ def checked_output_path(root, relative)
   output
 end
 
-def copy_if_different(source_root, source_relative, destination_root, destination_relative,
-                      source_adapters: {}, adapter_receipts: nil)
+def copy_if_different(source_root, source_relative, destination_root, destination_relative)
   source = checked_source_path(source_root, source_relative)
   destination = checked_output_path(destination_root, destination_relative)
   raise "missing source input #{source}" unless File.file?(source)
 
   original_contents = File.binread(source)
-  staged_contents, adapter_receipt = NextstepWindowServerSourceAdapters.apply(
-    source_relative, original_contents, source_adapters)
-  adapter_receipts << adapter_receipt if adapter_receipt && adapter_receipts
-
   FileUtils.mkdir_p(File.dirname(destination))
-  return if File.file?(destination) && File.binread(destination) == staged_contents
+  return if File.file?(destination) && File.binread(destination) == original_contents
 
-  File.binwrite(destination, staged_contents)
-end
-
-def translate_assembly(source_root, source_relative, destination_root, destination_relative,
-                       manifest, translation_receipts:)
-  source = checked_source_path(source_root, source_relative)
-  output = checked_output_path(destination_root, destination_relative)
-  report_relative = "#{destination_relative}.translation.json"
-  report_path = checked_output_path(destination_root, report_relative)
-  allow_drop_stabs = NextstepAssemblyTranslation::STABS_DROP_UNITS.include?(source_relative)
-  translator = File.realpath(File.join(__dir__, "translate_asm.rb"))
-  command = [RbConfig.ruby, translator,
-             "--input", source,
-             "--output", output,
-             "--report", report_path]
-  command << "--allow-drop-stabs" if allow_drop_stabs
-  stdout, status = Open3.capture2e(*command)
-  abort "assembly translation failed for #{source_relative}:\n#{stdout}" unless status.success?
-
-  report = JSON.parse(File.read(report_path))
-  source_sha = Digest::SHA256.file(source).hexdigest
-  output_sha = Digest::SHA256.file(output).hexdigest
-  expected_source_sha = manifest.fetch("tracked_inputs").fetch(source_relative)
-  abort "assembly translator source hash mismatch for #{source_relative}" unless
-    source_sha == expected_source_sha && report.fetch("source_sha256") == expected_source_sha
-  abort "assembly translator selected unexpected source #{report.fetch("source_relative")}" unless
-    report.fetch("source_relative") == source_relative
-  abort "assembly translator output hash mismatch for #{source_relative}" unless
-    output_sha == report.fetch("output_sha256")
-  if allow_drop_stabs
-    abort "expected exactly two dropped STABS records for #{source_relative}" unless
-      report.fetch("dropped_debug_records").length == 2 &&
-      report.fetch("debug_limit").fetch("count") == 2
-  else
-    abort "unexpected debug loss for #{source_relative}" unless
-      report.fetch("dropped_debug_records").empty? && report.fetch("debug_limit").nil?
-  end
-
-  translation_receipts << {
-    "source_relative" => source_relative,
-    "staged_relative" => destination_relative,
-    "report_relative" => report_relative,
-    "allow_drop_stabs" => allow_drop_stabs,
-    "source_sha256" => source_sha,
-    "output_sha256" => output_sha,
-    "adapter_counts" => report.fetch("adapter_counts"),
-    "dropped_debug_records" => report.fetch("dropped_debug_records"),
-    "debug_limit" => report.fetch("debug_limit")
-  }
-  [destination_relative, report_relative]
-rescue JSON::ParserError, KeyError => error
-  abort "invalid assembly translation receipt for #{source_relative}: #{error.message}"
+  File.binwrite(destination, original_contents)
 end
 
 source_root = File.realpath(options.fetch(:source_root))
 startup_root = File.realpath(options.fetch(:startup_root))
 manifest_path = File.realpath(options.fetch(:manifest))
 pinned_manifest_path = File.realpath(options.fetch(:pinned_manifest))
-source_adapter_path = File.realpath(options.fetch(:source_adapters))
 manifest = JSON.parse(File.read(manifest_path))
-source_adapters = JSON.parse(File.read(source_adapter_path))
 stage = options.fetch(:stage)
 abort "unknown stage #{stage}" unless %w[DEVELOP EXPORT].include?(stage)
 
@@ -190,8 +129,21 @@ generated_status = []
 staged_c = []
 staged_asm = []
 staged_files = []
-source_adapter_receipts = []
-assembly_translation_receipts = []
+staged_original_inputs = []
+
+record_original_input = lambda do |source_relative, staged_relative|
+  source = checked_source_path(source_root, source_relative)
+  staged = checked_output_path(destination, staged_relative)
+  source_hash = sha256(source)
+  staged_hash = sha256(staged)
+  abort "staged original input differs from source: #{source_relative}" unless
+    source_hash == staged_hash
+  staged_original_inputs << {
+    "source_relative" => source_relative,
+    "staged_relative" => staged_relative,
+    "sha256" => source_hash
+  }
+end
 
 manifest.fetch("packages").each do |package_record|
   package = package_record.fetch("package")
@@ -199,22 +151,24 @@ manifest.fetch("packages").each do |package_record|
 
   package_record.fetch("sources").fetch(stage).each do |source_name|
     relative_output = File.join(package, source_name)
-    copy_if_different(source_root, relative_output, destination, relative_output,
-                      source_adapters: source_adapters,
-                      adapter_receipts: source_adapter_receipts)
+    copy_if_different(source_root, relative_output, destination, relative_output)
+    record_original_input.call(relative_output, relative_output)
     staged_c << relative_output
     staged_files << relative_output
   end
 
   package_record.fetch("assembly_sources").each do |source_name|
     source_relative = File.join(package, source_name)
-    relative_output = File.join(package, source_name.sub(/\.s\z/, ".S"))
-    output_relative, report_relative = translate_assembly(
-      source_root, source_relative, destination, relative_output, manifest,
-      translation_receipts: assembly_translation_receipts
-    )
+    relative_output = File.join(package, source_name)
+    copy_if_different(source_root, source_relative, destination, relative_output)
+    record_original_input.call(source_relative, relative_output)
+    obsolete_paths = [
+      checked_output_path(destination, "#{relative_output.sub(/\.s\z/, ".S")}"),
+      checked_output_path(destination, "#{relative_output.sub(/\.s\z/, ".S")}.translation.json")
+    ]
+    obsolete_paths.each { |path| FileUtils.rm_f(path) }
     staged_asm << relative_output
-    staged_files.concat([output_relative, report_relative])
+    staged_files << relative_output
   end
 
   copied_headers = package_record.fetch("headers").dup
@@ -224,9 +178,8 @@ manifest.fetch("packages").each do |package_record|
   end
   copied_headers.uniq.each do |header_name|
     relative_output = File.join(package, header_name)
-    copy_if_different(source_root, relative_output, destination, relative_output,
-                      source_adapters: source_adapters,
-                      adapter_receipts: source_adapter_receipts)
+    copy_if_different(source_root, relative_output, destination, relative_output)
+    record_original_input.call(relative_output, relative_output)
     staged_files << relative_output
   end
 
@@ -282,6 +235,7 @@ end
 manifest.fetch("psvm").fetch("inputs").each do |relative|
   output_relative = File.join("psvm", relative)
   copy_if_different(source_root, relative, destination, output_relative)
+  record_original_input.call(relative, output_relative)
   staged_files << output_relative
 end
 
@@ -291,10 +245,9 @@ status = {
   "stage" => stage,
   "host_generator_runtime" => options[:csh] ? File.realpath(options[:csh]) : nil,
   "host_generators" => generated_status,
-  "output_only_source_adapters" => source_adapter_receipts,
-  "assembly_translations" => assembly_translation_receipts,
   "staged_c_sources" => staged_c,
   "staged_assembly_sources" => staged_asm,
+  "staged_original_inputs" => staged_original_inputs,
   "staged_file_count" => staged_files.uniq.size,
   "psvm" => {
     "status" => "not-accepted-guest-runner-available",
@@ -311,6 +264,6 @@ if options[:csh]
        "#{generated_status.count { |item| item.fetch("status") == "executed" }} host generators executed"
 else
   puts "UNSUPPORTED host generator runtime: csh is absent; staged #{stage} with " \
-       "#{staged_c.size} C units, #{staged_asm.size} assembly units, " \
-       "#{source_adapter_receipts.size} output-only source adapters and pinned generated inputs"
+       "#{staged_c.size} C units and #{staged_asm.size} byte-identical assembly units, " \
+       "plus pinned generated inputs"
 end

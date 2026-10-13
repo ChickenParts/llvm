@@ -1,6 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 cmake_minimum_required(VERSION 3.20)
 
+# Source adapters and injected diagnostic profiles are deliberately removed.
+# Reject old cache entries before they can influence configure-time staging.
+foreach(removed_option NEXT_STARTUP_DIAGNOSTICS NEXT_EVENT_ABI_DIAGNOSTICS
+                       NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
+  if(DEFINED ${removed_option})
+    if(${removed_option})
+      message(FATAL_ERROR
+        "${removed_option} is removed; consumer source rewriting is disabled")
+    endif()
+  endif()
+endforeach()
+if(DEFINED NEXT_SOURCE_ADAPTERS AND NOT "${NEXT_SOURCE_ADAPTERS}" STREQUAL "")
+  message(FATAL_ERROR "NEXT_SOURCE_ADAPTERS is removed; consumer source rewriting is disabled")
+endif()
+
 if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
   message(FATAL_ERROR "Use -G Ninja for the original-source overlay")
 endif()
@@ -32,13 +47,6 @@ set(NEXT_SHARED_SOURCE "/mnt/build/llvm/metachicken-source"
 set(NEXT_BUILD_STAGE "" CACHE STRING
   "Original Makefile stage: DEVELOP (-O0) or EXPORT (-O1)")
 set_property(CACHE NEXT_BUILD_STAGE PROPERTY STRINGS DEVELOP EXPORT)
-option(NEXT_STARTUP_DIAGNOSTICS
-  "Stage hash-guarded raw-write markers around WindowServer startup calls" OFF)
-option(NEXT_EVENT_ABI_DIAGNOSTICS
-  "Stage an opt-in NeXTSTEP event-driver ABI probe before shared-memory aliases" OFF)
-option(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS
-  "Stage an opt-in exploratory per-screen event shared-memory negotiation probe" OFF)
-
 foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_LIBC_SOURCE_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
               NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
   if(NOT IS_DIRECTORY "${${input}}")
@@ -82,106 +90,15 @@ find_program(NEXT_RUBY ruby REQUIRED)
 find_program(NEXT_CSH_EXECUTABLE NAMES csh tcsh)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 set(NEXT_PINNED_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/manifests/ps-45.8.json")
-set(NEXT_ASSEMBLY_TRANSLATOR "${CMAKE_CURRENT_SOURCE_DIR}/scripts/translate_asm.rb")
 set(NEXT_PS_LINK_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/link_server.rb")
 set(NEXT_PSVM_BUNDLE_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_psvm_bundle.rb")
-set(NEXT_COMPAT_SOURCE "${NEXT_LIBC_SOURCE_ROOT}/libc/mach/compat.c")
-set(NEXT_COMPAT_PIN "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy-mach-compat.json")
-set(NEXT_COMPAT_STATE_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/adapters/legacy_mach_port_state.c")
-set(NEXT_COMPAT_STARTUP_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/prepare_compat_startup.rb")
 set(NEXT_STARTUP_IND_LIST "${NEXT_LIBC_SOURCE_ROOT}/libc/IND_LIST")
-set(NEXT_SOURCE_ADAPTERS "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json")
-set(NEXT_STARTUP_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/startup-diagnostics.json")
-set(NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/event-abi-diagnostics.json")
-set(NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/screen-negotiation-diagnostics.json")
-set(NEXT_STARTUP_DIAGNOSTIC_COMPOSER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compose_source_adapters.rb")
-set(NEXT_STARTUP_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_startup_diagnostics.rb")
-set(NEXT_EVENT_ABI_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_event_abi_diagnostics.rb")
-set(NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_screen_negotiation_diagnostics.rb")
 set(NEXT_SDK_EVENT_ABI_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sdk_event_abi_probe.c")
 set(NEXT_SDK_EVENT_ABI_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_sdk_event_abi_probe.rb")
 set(NEXT_SDK_EVENT_ABI_HEADER "${NEXT_SYSROOT}/usr/include/bsd/dev/m68k/evio.h")
 set(NEXT_SDK_EVENT_ABI_HEADER_SHA256
   "334bd9aec4f408bd3fd9a1259c9f448a125e3857b86bcf8d815de5efcebe40ac")
-if(NEXT_EVENT_ABI_DIAGNOSTICS AND NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
-  message(FATAL_ERROR
-    "NEXT_EVENT_ABI_DIAGNOSTICS and NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS both replace routines.c")
-endif()
-if(NEXT_STARTUP_DIAGNOSTICS OR NEXT_EVENT_ABI_DIAGNOSTICS OR
-   NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
-  if((NEXT_STARTUP_DIAGNOSTICS AND NEXT_EVENT_ABI_DIAGNOSTICS) OR
-     (NEXT_STARTUP_DIAGNOSTICS AND NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS))
-    set(NEXT_SOURCE_ADAPTERS
-      "${CMAKE_BINARY_DIR}/generated/combined-diagnostic-source-patches.json")
-  elseif(NEXT_EVENT_ABI_DIAGNOSTICS)
-    set(NEXT_SOURCE_ADAPTERS
-      "${CMAKE_BINARY_DIR}/generated/event-abi-diagnostic-source-patches.json")
-  elseif(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
-    set(NEXT_SOURCE_ADAPTERS
-      "${CMAKE_BINARY_DIR}/generated/screen-negotiation-diagnostic-source-patches.json")
-  else()
-    set(NEXT_SOURCE_ADAPTERS
-      "${CMAKE_BINARY_DIR}/generated/startup-diagnostic-source-patches.json")
-  endif()
-  set(diagnostic_adapter_command
-    "${NEXT_RUBY}" "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
-    --base-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
-    --output "${NEXT_SOURCE_ADAPTERS}")
-  if(NEXT_STARTUP_DIAGNOSTICS)
-    list(APPEND diagnostic_adapter_command
-      --diagnostic-patches "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}")
-  endif()
-  if(NEXT_EVENT_ABI_DIAGNOSTICS)
-    list(APPEND diagnostic_adapter_command
-      --diagnostic-patches "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}")
-  endif()
-  if(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
-    list(APPEND diagnostic_adapter_command
-      --diagnostic-patches "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES}")
-  endif()
-  execute_process(
-    COMMAND ${diagnostic_adapter_command}
-    RESULT_VARIABLE diagnostic_adapter_status
-    OUTPUT_VARIABLE diagnostic_adapter_hash
-    ERROR_VARIABLE diagnostic_adapter_error
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-  if(NOT diagnostic_adapter_status EQUAL 0)
-    message(FATAL_ERROR "Could not compose startup diagnostic source adapters:\n${diagnostic_adapter_error}")
-  endif()
-  message(STATUS "Temporary raw-write diagnostic adapters enabled (${diagnostic_adapter_hash})")
-  if(NEXT_STARTUP_DIAGNOSTICS)
-    message(STATUS "WindowServer startup diagnostics enabled")
-  endif()
-  if(NEXT_EVENT_ABI_DIAGNOSTICS)
-    message(STATUS "NeXTSTEP event ABI diagnostics enabled; success exit 147 means probe complete only")
-  endif()
-  if(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
-    message(STATUS "Exploratory per-screen negotiation diagnostics enabled; exit 149 means probe complete only")
-  endif()
-else()
-  message(STATUS "Temporary diagnostics disabled; using archival source adapters unchanged")
-endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
-  "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
-  "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}"
-  "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES}"
-  "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}")
-file(READ "${NEXT_COMPAT_PIN}" NEXT_COMPAT_PIN_JSON)
-string(JSON NEXT_COMPAT_SOURCE_RELATIVE GET "${NEXT_COMPAT_PIN_JSON}" relative_path)
-string(JSON NEXT_COMPAT_SOURCE_SHA256 GET "${NEXT_COMPAT_PIN_JSON}" sha256)
-string(JSON NEXT_COMPAT_RELEASE GET "${NEXT_COMPAT_PIN_JSON}" release)
-if(NOT NEXT_COMPAT_RELEASE STREQUAL "libc-34.1" OR
-   NOT NEXT_COMPAT_SOURCE_RELATIVE STREQUAL "mach/compat.c")
-  message(FATAL_ERROR "The legacy Mach compatibility pin is not the reviewed libc-34.1 compat.c")
-endif()
-if(NOT EXISTS "${NEXT_COMPAT_SOURCE}")
-  message(FATAL_ERROR "Pinned libc compatibility source is unavailable: ${NEXT_COMPAT_SOURCE}")
-endif()
-file(SHA256 "${NEXT_COMPAT_SOURCE}" NEXT_COMPAT_SOURCE_ACTUAL_SHA256)
-if(NOT NEXT_COMPAT_SOURCE_ACTUAL_SHA256 STREQUAL NEXT_COMPAT_SOURCE_SHA256)
-  message(FATAL_ERROR "Pinned libc compatibility source hash changed: expected ${NEXT_COMPAT_SOURCE_SHA256}, got ${NEXT_COMPAT_SOURCE_ACTUAL_SHA256}")
-endif()
+message(STATUS "WindowServer consumer sources are staged byte-for-byte; transformations are unsupported")
 set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
@@ -230,13 +147,7 @@ execute_process(
     --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
     --sdk-root "${NEXT_SYSROOT}"
     --toolchain "${NEXT_TOOLCHAIN}"
-    --source-adapters "${NEXT_SOURCE_ADAPTERS}"
-    --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
-    --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --psvm-bundle-script "${NEXT_PSVM_BUNDLE_SCRIPT}"
-    --startup-adapter-script "${NEXT_COMPAT_STARTUP_ADAPTER}"
-    --compat-pin "${NEXT_COMPAT_PIN}"
-    --compat-state "${NEXT_COMPAT_STATE_ADAPTER}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --link-script "${NEXT_PS_LINK_SCRIPT}"
     --output "${NEXT_PROVENANCE}"
@@ -249,67 +160,25 @@ if(NOT provenance_status EQUAL 0)
 endif()
 file(READ "${NEXT_PROVENANCE}" NEXT_PROVENANCE_JSON)
 string(JSON NEXT_COMPILER_RT GET "${NEXT_PROVENANCE_JSON}" compiler compiler_rt path)
-set(NEXT_ARCHIVAL_INCLUDE_DIR "${CMAKE_BINARY_DIR}/archival-include")
-file(MAKE_DIRECTORY "${NEXT_ARCHIVAL_INCLUDE_DIR}/sys")
-configure_file("${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
-  "${NEXT_ARCHIVAL_INCLUDE_DIR}/mach.h" COPYONLY)
-file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h" NEXT_MACH_ADAPTER_SOURCE_SHA256)
-file(SHA256 "${NEXT_ARCHIVAL_INCLUDE_DIR}/mach.h" NEXT_MACH_ADAPTER_STAGED_SHA256)
-if(NOT NEXT_MACH_ADAPTER_SOURCE_SHA256 STREQUAL NEXT_MACH_ADAPTER_STAGED_SHA256)
-  message(FATAL_ERROR "The output-only Mach compatibility adapter was not staged byte-for-byte")
-endif()
-foreach(header mach_extra.h cthreads.h)
-  configure_file("${NEXT_PUBLIC_INCLUDE_ROOT}/${header}"
-    "${NEXT_ARCHIVAL_INCLUDE_DIR}/${header}" COPYONLY)
-endforeach()
-configure_file("${NEXT_COMPILER_INCLUDE_ROOT}/rld.h"
-  "${NEXT_ARCHIVAL_INCLUDE_DIR}/rld.h" COPYONLY)
-configure_file("${NEXT_SYSROOT}/usr/include/mach-o/loader.h"
-  "${NEXT_ARCHIVAL_INCLUDE_DIR}/sys/loader.h" COPYONLY)
 message(STATUS "Original profile: ${NEXT_BUILD_STAGE}, MC68020/Mach/68881, provenance ${NEXT_PROVENANCE_FINGERPRINT}")
 if(NEXT_CSH_EXECUTABLE)
   message(STATUS "Original operator-table host generator runtime: ${NEXT_CSH_EXECUTABLE}")
 else()
   message(STATUS "UNSUPPORTED host stage: csh is unavailable; checked-in operator-table outputs remain pinned compile inputs")
 endif()
-message(STATUS "PS.VM status: NOT ACCEPTED; exact guest recipe generated a PS.VM, but VM reload and full-server guest acceptance remain open")
+message(STATUS "PS.VM status: NOT ACCEPTED; this byte-preserving source profile has no accepted guest image")
 
 set(NEXT_CONFIGURE_INPUTS
   "${NEXT_PINNED_MANIFEST}"
-  "${NEXT_COMPAT_PIN}"
-  "${NEXT_COMPAT_SOURCE}"
-  "${NEXT_COMPAT_STATE_ADAPTER}"
-  "${NEXT_COMPAT_STARTUP_ADAPTER}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
   "${NEXT_PS_LINK_SCRIPT}"
   "${NEXT_PSVM_BUNDLE_SCRIPT}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
-  "${NEXT_ASSEMBLY_TRANSLATOR}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_staged_assembly.rb"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_context_stream_ownership.rb"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_context_stream_rollback.rb"
-  "${NEXT_STARTUP_DIAGNOSTIC_TEST}"
-  "${NEXT_EVENT_ABI_DIAGNOSTIC_TEST}"
-  "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_TEST}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/event_abi_diagnostic_harness.c.in"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/screen_negotiation_diagnostic_harness.c.in"
-  "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
-  "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
-  "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}"
-  "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat_semantics.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/adapters/mach.h"
-  "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
-  "${NEXT_SOURCE_ADAPTERS}"
   "${NEXT_TOOLCHAIN}/bin/clang"
   "${NEXT_TOOLCHAIN}/bin/ld64.lld"
   "${NEXT_TOOLCHAIN}/bin/llvm-ar"
@@ -387,9 +256,7 @@ if(NEXT_PACKAGE_COUNT GREATER 0)
       math(EXPR asm_last "${asm_count} - 1")
       foreach(source_index RANGE 0 ${asm_last})
         string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources ${source_index})
-        string(REGEX REPLACE "\\.s$" ".S" staged_name "${source_name}")
-        list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${staged_name}")
-        list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${staged_name}.translation.json")
+        list(APPEND NEXT_STAGE_OUTPUTS "${NEXT_STAGE_SOURCE_DIR}/${package}/${source_name}")
       endforeach()
     endif()
     string(JSON header_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} headers)
@@ -455,7 +322,6 @@ set(stage_command
   --startup-root "${NEXT_STARTUP_ROOT}"
   --manifest "${NEXT_BUILD_MANIFEST}"
   --pinned-manifest "${NEXT_PINNED_MANIFEST}"
-  --source-adapters "${NEXT_SOURCE_ADAPTERS}"
   --stage "${NEXT_BUILD_STAGE}"
   --destination "${NEXT_STAGE_SOURCE_DIR}"
   --allowed-output-root "/mnt/build/llvm")
@@ -466,7 +332,7 @@ add_custom_command(
   OUTPUT ${NEXT_STAGE_OUTPUTS}
   COMMAND ${stage_command}
   DEPENDS ${NEXT_STAGE_DEPENDS}
-  COMMENT "Staging pinned original C and translating assembly with per-file receipts"
+  COMMENT "Staging manifest-pinned original consumer source bytes"
   VERBATIM)
 add_custom_target(nextstep-windowserver-stage DEPENDS ${NEXT_STAGE_OUTPUTS})
 
@@ -484,10 +350,6 @@ target_compile_options(nextws_original_policy INTERFACE
   "$<$<COMPILE_LANGUAGE:C>:${NEXT_STAGE_OPTIMIZATION}>"
   "$<$<COMPILE_LANGUAGE:C>:-std=gnu89>"
   "$<$<COMPILE_LANGUAGE:C>:-fcommon>"
-  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=return-mismatch>"
-  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=int-conversion>"
-  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-function-pointer-types>"
-  "$<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>"
   "$<$<COMPILE_LANGUAGE:ASM>:-mcpu=M68020>"
   "$<$<COMPILE_LANGUAGE:ASM>:-m68881>"
   "$<$<COMPILE_LANGUAGE:ASM>:-g>")
@@ -495,13 +357,14 @@ target_compile_definitions(nextws_original_policy INTERFACE
   "STAGE=${NEXT_BUILD_STAGE}"
   "ISP=isp_${NEXT_ISP}"
   "OS=os_${NEXT_OS}"
-  "PACKAGE_SPECS=\"package_specs.h\""
-  "NEXT_WS_PROVENANCE=\"${NEXT_PROVENANCE_FINGERPRINT}\"")
+  "PACKAGE_SPECS=\"package_specs.h\"")
 
 set(NEXT_ALL_STAGE_INCLUDE_DIRS
   "${NEXT_SOURCE_ROOT}/include"
-  "${NEXT_ARCHIVAL_INCLUDE_DIR}"
+  "${NEXT_PUBLIC_INCLUDE_ROOT}"
+  "${NEXT_COMPILER_INCLUDE_ROOT}"
   "${NEXT_KERNEL_ROOT}"
+  "${NEXT_SYSROOT}/usr/include"
   "${NEXT_SYSROOT}/usr/include/mach")
 foreach(package_index RANGE 0 ${NEXT_PACKAGE_LAST})
   string(JSON package GET "${NEXT_MANIFEST_JSON}" packages ${package_index} package)
@@ -510,67 +373,6 @@ foreach(package_index RANGE 0 ${NEXT_PACKAGE_LAST})
     "${NEXT_SOURCE_ROOT}/${package}")
 endforeach()
 list(REMOVE_DUPLICATES NEXT_ALL_STAGE_INCLUDE_DIRS)
-
-set(NEXT_COMPAT_ADAPTED_STARTUP "${CMAKE_BINARY_DIR}/generated/legacy-mach/crt0.compat.S")
-set(NEXT_COMPAT_STARTUP_REPORT "${NEXT_COMPAT_ADAPTED_STARTUP}.receipt.json")
-set(NEXT_COMPAT_STARTUP_OBJECT "${CMAKE_BINARY_DIR}/generated/legacy-mach/pscrt0.compat.o")
-set(NEXT_COMPAT_ARCHIVE
-  "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/libnextstep-windowserver-legacy-mach-compat.a")
-set_source_files_properties("${NEXT_COMPAT_ADAPTED_STARTUP}" PROPERTIES GENERATED TRUE)
-add_custom_command(
-  OUTPUT "${NEXT_COMPAT_ADAPTED_STARTUP}" "${NEXT_COMPAT_STARTUP_REPORT}"
-  COMMAND "${NEXT_RUBY}" "${NEXT_COMPAT_STARTUP_ADAPTER}"
-    --startup-root "${NEXT_STARTUP_ROOT}"
-    --manifest "${NEXT_BUILD_MANIFEST}"
-    --pinned-manifest "${NEXT_PINNED_MANIFEST}"
-    --clang "${NEXT_TOOLCHAIN}/bin/clang"
-    --sysroot "${NEXT_SYSROOT}"
-    --output "${NEXT_COMPAT_ADAPTED_STARTUP}"
-    --report "${NEXT_COMPAT_STARTUP_REPORT}"
-    --allow-drop-stabs
-    --allowed-output-root "/mnt/build/llvm"
-  DEPENDS "${NEXT_COMPAT_STARTUP_ADAPTER}" "${NEXT_PINNED_MANIFEST}"
-    "${NEXT_ASSEMBLY_TRANSLATOR}" "${NEXT_BUILD_MANIFEST}"
-    "${NEXT_STARTUP_ROOT}/crt0.s" "${NEXT_STARTUP_IND_LIST}"
-  COMMENT "Applying pinned indr -n startup symbol namespace and compatibility hook"
-  VERBATIM)
-add_custom_target(nextws_compat_startup_source
-  DEPENDS "${NEXT_COMPAT_ADAPTED_STARTUP}" "${NEXT_COMPAT_STARTUP_REPORT}")
-
-add_library(nextws_legacy_mach_compat STATIC
-  "${NEXT_COMPAT_SOURCE}"
-  "${NEXT_COMPAT_STATE_ADAPTER}")
-set_target_properties(nextws_legacy_mach_compat PROPERTIES
-  OUTPUT_NAME "nextstep-windowserver-legacy-mach-compat")
-target_link_libraries(nextws_legacy_mach_compat PRIVATE nextws_original_policy)
-target_include_directories(nextws_legacy_mach_compat PRIVATE ${NEXT_ALL_STAGE_INCLUDE_DIRS})
-
-add_library(nextws_legacy_mach_startup_objects OBJECT
-  "${NEXT_COMPAT_ADAPTED_STARTUP}"
-  "${NEXT_STARTUP_ROOT}/init_shlibs.c")
-target_link_libraries(nextws_legacy_mach_startup_objects PRIVATE nextws_original_policy)
-target_compile_definitions(nextws_legacy_mach_startup_objects PRIVATE
-  "$<$<COMPILE_LANGUAGE:ASM>:CRT0>"
-  "$<$<COMPILE_LANGUAGE:ASM>:POSTSCRIPT>"
-  "$<$<COMPILE_LANGUAGE:ASM>:ASSEMBLER>")
-target_include_directories(nextws_legacy_mach_startup_objects PRIVATE
-  "${NEXT_PUBLIC_INCLUDE_ROOT}")
-add_dependencies(nextws_legacy_mach_startup_objects nextws_compat_startup_source)
-
-set(NEXT_COMPAT_STARTUP_OBJECT_INPUTS
-  "$<TARGET_OBJECTS:nextws_legacy_mach_startup_objects>")
-add_custom_command(
-  OUTPUT "${NEXT_COMPAT_STARTUP_OBJECT}"
-  COMMAND "${NEXT_LINKER}" -arch m68k -r -X -o "${NEXT_COMPAT_STARTUP_OBJECT}"
-    ${NEXT_COMPAT_STARTUP_OBJECT_INPUTS}
-  DEPENDS nextws_legacy_mach_startup_objects ${NEXT_COMPAT_STARTUP_OBJECT_INPUTS}
-  COMMAND_EXPAND_LISTS
-  COMMENT "Combining adapted PS crt0 and original init_shlibs with the original ld -X -r invocation"
-  VERBATIM)
-add_custom_target(nextstep-windowserver-legacy-mach-compat
-  DEPENDS nextws_legacy_mach_compat "${NEXT_COMPAT_STARTUP_OBJECT}"
-    "${NEXT_COMPAT_STARTUP_REPORT}")
-include("${CMAKE_CURRENT_SOURCE_DIR}/guest/LegacyMachPortSmoke.cmake")
 
 set(NEXT_ARCHIVE_TARGETS)
 foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
@@ -590,8 +392,7 @@ foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
     math(EXPR asm_last "${asm_count} - 1")
     foreach(source_index RANGE 0 ${asm_last})
       string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources ${source_index})
-      string(REGEX REPLACE "\\.s$" ".S" staged_name "${source_name}")
-      list(APPEND target_sources "${NEXT_STAGE_SOURCE_DIR}/${package}/${staged_name}")
+      list(APPEND target_sources "${NEXT_STAGE_SOURCE_DIR}/${package}/${source_name}")
     endforeach()
   endif()
   string(JSON adobe_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} adobe_objects)
@@ -629,6 +430,7 @@ set(NEXT_PS_LINK_DIR "${CMAKE_BINARY_DIR}/link/DEVELOP-${NEXT_OBJTAG}")
 set(NEXT_PS_LINK_MAP "${NEXT_PS_LINK_DIR}/PS.link.map")
 set(NEXT_PS_LINK_LOG "${NEXT_PS_LINK_DIR}/PS.link.log")
 set(NEXT_PS_LINK_RECEIPT "${NEXT_PS_LINK_DIR}/PS.link.json")
+set(NEXT_PS_STARTUP_OBJECT "${NEXT_STARTUP_ROOT}/pscrt0.o")
 set(NEXT_PS_NORMALIZED_ARCHIVES "${CMAKE_BINARY_DIR}/link-inputs/DEVELOP-${NEXT_OBJTAG}")
 if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
   add_custom_command(
@@ -643,15 +445,12 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
       --provenance "${NEXT_PROVENANCE}"
       --expected-provenance-fingerprint "${NEXT_PROVENANCE_FINGERPRINT}"
       --stage-status "${NEXT_STAGE_STATUS}"
+      --stage-dir "${NEXT_STAGE_SOURCE_DIR}"
       --archive-dir "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}"
-      --adapted-startup-object "${NEXT_COMPAT_STARTUP_OBJECT}"
-      --startup-adapter-report "${NEXT_COMPAT_STARTUP_REPORT}"
-      --compat-archive "${NEXT_COMPAT_ARCHIVE}"
-      --compat-source "${NEXT_COMPAT_SOURCE}"
-      --compat-pin "${NEXT_COMPAT_PIN}"
-      --linker "${NEXT_LINKER}"
-      --archiver "${CMAKE_AR}"
-      --ranlib "${CMAKE_RANLIB}"
+      --startup-object "${NEXT_PS_STARTUP_OBJECT}"
+      --linker "${NEXT_TOOLCHAIN}/bin/ld64.lld"
+      --archiver "${NEXT_TOOLCHAIN}/bin/llvm-ar"
+      --ranlib "${NEXT_TOOLCHAIN}/bin/llvm-ranlib"
       --compiler-rt "${NEXT_COMPILER_RT}"
       --syslib "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
       --normalized-dir "${NEXT_PS_NORMALIZED_ARCHIVES}"
@@ -659,9 +458,9 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
       --map "${NEXT_PS_LINK_MAP}"
       --log "${NEXT_PS_LINK_LOG}"
       --receipt "${NEXT_PS_LINK_RECEIPT}"
-    DEPENDS nextstep-windowserver-stage nextstep-windowserver-legacy-mach-compat ${NEXT_ARCHIVE_TARGETS}
+    DEPENDS nextstep-windowserver-stage ${NEXT_ARCHIVE_TARGETS}
       ${NEXT_CONFIGURE_INPUTS} "${NEXT_BUILD_MANIFEST}" "${NEXT_PROVENANCE}"
-      "${NEXT_STAGE_STATUS}"
+      "${NEXT_STAGE_STATUS}" "${NEXT_PS_STARTUP_OBJECT}"
     COMMENT "Attempting the pinned original DEVELOP PS link"
     VERBATIM)
   add_custom_target(nextstep-windowserver-develop-ps
@@ -744,7 +543,7 @@ else()
 endif()
 add_custom_target(nextstep-windowserver-psvm
   COMMAND "${CMAKE_COMMAND}" -E echo
-    "NOT ACCEPTED: exact guest recipe generated and reloaded PS.VM; full-server guest acceptance remains open. See staged-source/stage-status.json."
+    "NOT ACCEPTED: this byte-preserving source profile has no accepted PS.VM guest image. See staged-source/stage-status.json."
   DEPENDS nextstep-windowserver-stage nextstep-windowserver-develop-ps
   VERBATIM)
 set(NEXT_SDK_EVENT_ABI_DIR "${CMAKE_BINARY_DIR}/generated/abi")
@@ -769,55 +568,21 @@ add_custom_command(
   VERBATIM)
 add_custom_target(nextstep-windowserver-sdk-event-abi
   DEPENDS "${NEXT_SDK_EVENT_ABI_OBJECT}")
-if(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
-  add_dependencies(nextstep-windowserver-stage
-    nextstep-windowserver-sdk-event-abi)
-endif()
 add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_source_adapters.rb"
-    --source-root "${NEXT_SOURCE_ROOT}"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_context_stream_ownership.rb"
-    --source-root "${NEXT_SOURCE_ROOT}"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_context_stream_rollback.rb"
-    --source-root "${NEXT_SOURCE_ROOT}"
-  COMMAND "${NEXT_RUBY}" "${NEXT_STARTUP_DIAGNOSTIC_TEST}"
-    --source-root "${NEXT_SOURCE_ROOT}"
-  COMMAND "${NEXT_RUBY}" "${NEXT_EVENT_ABI_DIAGNOSTIC_TEST}"
-    --source-root "${NEXT_SOURCE_ROOT}"
-    --test-root "${CMAKE_BINARY_DIR}/event-abi-diagnostic-test"
-  COMMAND "${NEXT_RUBY}" "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_TEST}"
-    --source-root "${NEXT_SOURCE_ROOT}"
-    --sdk-root "${NEXT_SYSROOT}"
-    --test-root "${CMAKE_BINARY_DIR}/screen-negotiation-diagnostic-test"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
+    --source-dir "${CMAKE_CURRENT_SOURCE_DIR}"
+    --cmake "${CMAKE_COMMAND}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
-    --startup-root "${NEXT_STARTUP_ROOT}"
-    --manifest "${NEXT_BUILD_MANIFEST}"
-    --pinned-manifest "${NEXT_PINNED_MANIFEST}"
-    --compat-source "${NEXT_COMPAT_SOURCE}"
-    --sdk-root "${NEXT_SYSROOT}"
-    --clang "${NEXT_TOOLCHAIN}/bin/clang"
-    --sysroot "${NEXT_SYSROOT}"
-    --startup-object "${NEXT_COMPAT_STARTUP_OBJECT}"
-    --objdump "${NEXT_TOOLCHAIN}/bin/llvm-objdump"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
     --source-root "${NEXT_SOURCE_ROOT}"
     --startup-root "${NEXT_STARTUP_ROOT}"
     --pinned-manifest "${NEXT_PINNED_MANIFEST}"
-    --compat-source "${NEXT_COMPAT_SOURCE}"
-    --compat-pin "${NEXT_COMPAT_PIN}"
-    --clang "${NEXT_TOOLCHAIN}/bin/clang"
-    --sysroot "${NEXT_SYSROOT}"
     --manifest "${NEXT_BUILD_MANIFEST}"
     --provenance "${NEXT_PROVENANCE}"
     --expected-provenance-fingerprint "${NEXT_PROVENANCE_FINGERPRINT}"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_staged_assembly.rb"
-    --source-root "${NEXT_SOURCE_ROOT}"
-    --manifest "${NEXT_BUILD_MANIFEST}"
     --stage-dir "${NEXT_STAGE_SOURCE_DIR}"
+    --test-root "${CMAKE_BINARY_DIR}/link-tests"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
     --provenance-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
     --manifest "${NEXT_BUILD_MANIFEST}"
@@ -829,16 +594,10 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --compiler-include-root "${NEXT_COMPILER_INCLUDE_ROOT}"
     --sdk-root "${NEXT_SYSROOT}"
     --toolchain "${NEXT_TOOLCHAIN}"
-    --source-adapters "${NEXT_SOURCE_ADAPTERS}"
-    --source-adapter-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source_adapters.rb"
-    --assembly-translator-script "${NEXT_ASSEMBLY_TRANSLATOR}"
     --psvm-bundle-script "${NEXT_PSVM_BUNDLE_SCRIPT}"
-    --startup-adapter-script "${NEXT_COMPAT_STARTUP_ADAPTER}"
-    --compat-pin "${NEXT_COMPAT_PIN}"
-    --compat-state "${NEXT_COMPAT_STATE_ADAPTER}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --link-script "${NEXT_PS_LINK_SCRIPT}"
-  DEPENDS nextstep-windowserver-stage nextstep-windowserver-legacy-mach-compat
+  DEPENDS nextstep-windowserver-stage
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   COMMENT "Checking manifest, staging, and provenance cases"
   VERBATIM)
