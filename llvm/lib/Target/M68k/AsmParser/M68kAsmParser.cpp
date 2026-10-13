@@ -11,6 +11,8 @@
 #include "MCTargetDesc/M68kMCAsmInfo.h"
 #include "TargetInfo/M68kTargetInfo.h"
 
+#include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
@@ -19,6 +21,8 @@
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/Alignment.h"
+#include "llvm/Support/MathExtras.h"
 
 #include <sstream>
 
@@ -37,6 +41,8 @@ class M68kAsmParser : public MCTargetAsmParser {
   MCAsmParser &Parser;
   const MCRegisterInfo *MRI;
   bool ParseLegacyFPUControl = false;
+  bool ParseSunSyntax = false;
+  SmallString<16> LegacyMnemonicStorage;
 
 #define GET_ASSEMBLER_HEADER
 #include "M68kGenAsmMatcher.inc"
@@ -58,6 +64,7 @@ class M68kAsmParser : public MCTargetAsmParser {
   ParseStatus parseBitfieldStaticMemOp(OperandVector &Operands);
   ParseStatus parseDRegPair(OperandVector &Operands);
   ParseStatus parseMemOp(OperandVector &Operands);
+  ParseStatus parseSunMemOp(OperandVector &Operands);
   ParseStatus parseRegOrMoveMask(OperandVector &Operands);
   ParseStatus parseFPMoveMask(OperandVector &Operands);
   ParseStatus parseFPUControlMask(OperandVector &Operands);
@@ -81,6 +88,7 @@ public:
                                SMLoc &EndLoc) override;
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
+  ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                                OperandVector &Operands, MCStreamer &Out,
                                uint64_t &ErrorInfo,
@@ -123,10 +131,12 @@ struct M68kMemOp {
   uint8_t DispSize : 6;
   const MCExpr *Expr;
   uint16_t RegMask;
+  uint8_t IsLiteralMask : 1;
   uint8_t AtLeast68020 : 1;
+  uint8_t SunSyntax : 1;
 
-  M68kMemOp() {}
-  M68kMemOp(Kind Op) : Op(Op) {}
+  M68kMemOp() : IsLiteralMask(false) {}
+  M68kMemOp(Kind Op) : Op(Op), IsLiteralMask(false) {}
 
   void print(raw_ostream &OS) const;
 };
@@ -244,6 +254,7 @@ public:
 
   // Addr
   bool isAddr() const;
+  bool isUnqualifiedAddr() const;
   bool isAddr8() const { return isAddrN<8>(); }
   bool isAddr16() const { return isAddrN<16>(); }
   bool isAddr32() const { return isAddrN<32>(); }
@@ -282,6 +293,7 @@ public:
   bool isPCI() const;
   bool isJMPPCIBrief() const;
   bool isJMPPCIBriefW() const;
+  void addPCIScaledOperands(MCInst &Inst, unsigned N) const;
   void addPCIOperands(MCInst &Inst, unsigned N) const;
 
   // PCIBD
@@ -548,7 +560,13 @@ void M68kOperand::addMoveMaskOperands(MCInst &Inst, unsigned N) const {
   if (MemOp.Op == M68kMemOp::Kind::Reg)
     MoveMask = 1 << getRegisterIndex(MemOp.OuterReg);
 
-  Inst.addOperand(MCOperand::createImm(MoveMask));
+  // The inverse encoder reverses logical register lists for predecrement
+  // modes. A literal mask already uses physical extension-word bit order, so
+  // tag it for the encoder to preserve its bits unchanged.
+  int64_t EncodedMask = MoveMask;
+  if (MemOp.IsLiteralMask)
+    EncodedMask |= M68k::MoveMaskLiteralMarker;
+  Inst.addOperand(MCOperand::createImm(EncodedMask));
 }
 
 bool M68kOperand::isFPMoveMask() const {
@@ -576,6 +594,9 @@ void M68kOperand::addFPUControlMaskOperands(MCInst &Inst, unsigned N) const {
 // Addr
 bool M68kOperand::isAddr() const {
   return isMemOp() && MemOp.Op == M68kMemOp::Kind::Addr;
+}
+bool M68kOperand::isUnqualifiedAddr() const {
+  return isAddr() && MemOp.DispSize == 0;
 }
 // TODO: Maybe we can also store the size of OuterDisp
 // in Size?
@@ -825,21 +846,54 @@ bool M68kOperand::isDivPairPCD() const {
 
 // PCI
 bool M68kOperand::isPCI() const {
-  return isMemOp() &&
-         MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex &&
-         MemOp.OuterReg == M68k::PC && MemOp.Scale == 1 && !MemOp.AtLeast68020 &&
-         (MemOp.DispSize == 0 || MemOp.DispSize == 8);
+  if (!isMemOp() ||
+      MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
+      MemOp.OuterReg != M68k::PC ||
+      !getM68kMCRegisterClass(M68k::XR32RegClassID).contains(MemOp.InnerReg) ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 8) ||
+      (MemOp.Scale != 1 && !MemOp.AtLeast68020))
+    return false;
+
+  // Preserve the existing M68000 PC-index behavior, including unresolved
+  // brief fixups. On M68020+, select the brief form for explicit :b or a
+  // scaled displacement known to fit. Unresolved default-width operands use
+  // the full-format PC-index path.
+  if (!MemOp.AtLeast68020)
+    return MemOp.Scale == 1;
+  if (MemOp.DispSize == 8)
+    return true;
+  if (MemOp.Scale == 1) {
+    int64_t Value;
+    return MemOp.SunSyntax &&
+           MemOp.OuterDisp->evaluateAsAbsolute(Value) && isInt<8>(Value);
+  }
+
+  int64_t Value;
+  return MemOp.SunSyntax && MemOp.OuterDisp->evaluateAsAbsolute(Value) &&
+         isInt<8>(Value);
 }
 bool M68kOperand::isJMPPCIBrief() const {
   if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
-      MemOp.OuterReg != M68k::PC || MemOp.Scale != 1 ||
+      MemOp.OuterReg != M68k::PC ||
+      (MemOp.Scale != 1 && !MemOp.AtLeast68020) ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 8) ||
       !getM68kMCRegisterClass(M68k::XR32RegClassID).contains(MemOp.InnerReg))
     return false;
 
-  // JMP's brief PC-index form has an 8-bit displacement even when assembled
-  // for M68020 and later. Leave unresolved expressions for the fixup path.
+  if (MemOp.DispSize == 8)
+    return true;
+
+  // Preserve canonical M68020 scaled JMPs in the full-format path unless
+  // the source explicitly requests a brief displacement.
+  if (MemOp.Scale != 1 && !MemOp.SunSyntax)
+    return false;
+
+  // An unresolved default-width Sun displacement uses a full extension;
+  // keep the existing canonical brief-fixup behavior.
   int64_t Res;
-  return !MemOp.OuterDisp->evaluateAsAbsolute(Res) || isInt<8>(Res);
+  if (MemOp.OuterDisp->evaluateAsAbsolute(Res))
+    return isInt<8>(Res);
+  return !MemOp.SunSyntax && MemOp.Scale == 1;
 }
 bool M68kOperand::isJMPPCIBriefW() const {
   if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
@@ -857,6 +911,12 @@ bool M68kOperand::isJMPPCIBriefW() const {
 void M68kOperand::addPCIOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
+}
+void M68kOperand::addPCIScaledOperands(MCInst &Inst, unsigned N) const {
+  M68kOperand::addExpr(Inst, MemOp.OuterDisp);
+  Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
+  Inst.addOperand(MCOperand::createImm(MemOp.IndexLong));
+  Inst.addOperand(MCOperand::createImm(MemOp.Scale));
 }
 
 // PCIBD
@@ -905,8 +965,9 @@ static bool needsFullJMPPCIndexEncoding(const M68kMemOp &MemOp) {
     return true;
 
   int64_t Res;
-  return MemOp.OuterDisp && MemOp.OuterDisp->evaluateAsAbsolute(Res) &&
-         !isInt<8>(Res);
+  if (!MemOp.OuterDisp || !MemOp.OuterDisp->evaluateAsAbsolute(Res))
+    return MemOp.SunSyntax && MemOp.DispSize == 0;
+  return !isInt<8>(Res);
 }
 bool M68kOperand::isJMPPCIFull32() const {
   if (!isPCIBD32())
@@ -1211,8 +1272,9 @@ ParseStatus M68kAsmParser::parseRegister(MCRegister &RegNo,
   if (getTok().is(AsmToken::Percent)) {
     HasPercent = true;
     PercentToken = Lex();
-  } else if (!RegisterPrefixOptional.getValue() &&
-             !(ParseLegacyFPUControl && Parser.getTok().is(AsmToken::Identifier) &&
+  } else if (!RegisterPrefixOptional.getValue() && !ParseSunSyntax &&
+             !(ParseLegacyFPUControl &&
+               Parser.getTok().is(AsmToken::Identifier) &&
                (Parser.getTok().getString().equals_insensitive("fpc") ||
                 Parser.getTok().getString().equals_insensitive("fps")))) {
     return ParseStatus::NoMatch;
@@ -1494,9 +1556,17 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   M68kMemOp MemOp;
 
   MemOp.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
+  MemOp.SunSyntax = false;
   MemOp.Scale = 1;
   MemOp.IndexLong = true;
   MemOp.DispSize = 0;
+
+  // The original Sun/GNU dialect writes register-indirect addressing as
+  // An@, An@+, An@-, and An@(disp,index). Parse that spelling before the
+  // ordinary register parser can consume the base register by itself.
+  ParseStatus SunResult = parseSunMemOp(Operands);
+  if (!SunResult.isNoMatch())
+    return SunResult;
 
   // GAS-style width suffixes disambiguate absolute addresses and make short
   // PC-relative relocations explicit.
@@ -1668,7 +1738,271 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   return ParseStatus::Success;
 }
 
+static bool isSunAddressRegisterName(StringRef Name) {
+  return Name.equals_insensitive("sp") || Name.equals_insensitive("pc") ||
+         (Name.size() == 2 && toLower(Name[0]) == 'a' && Name[1] >= '0' &&
+          Name[1] <= '7');
+}
+
+static bool isSunAddressAtIdentifier(StringRef Name) {
+  return Name.ends_with("@") &&
+         isSunAddressRegisterName(Name.drop_back());
+}
+
+ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
+  const bool HasPercent = getLexer().is(AsmToken::Percent);
+  AsmToken Lookahead[2];
+  unsigned NumTokens = getLexer().peekTokens(Lookahead);
+  bool HasEmbeddedAt = false;
+  if (HasPercent) {
+    if (NumTokens < 1 || Lookahead[0].isNot(AsmToken::Identifier))
+      return ParseStatus::NoMatch;
+    HasEmbeddedAt = isSunAddressAtIdentifier(Lookahead[0].getString());
+    if (!HasEmbeddedAt &&
+        (NumTokens < 2 ||
+         !isSunAddressRegisterName(Lookahead[0].getString()) ||
+         Lookahead[1].isNot(AsmToken::At)))
+      return ParseStatus::NoMatch;
+  } else if (getLexer().isNot(AsmToken::Identifier)) {
+    return ParseStatus::NoMatch;
+  } else {
+    HasEmbeddedAt = isSunAddressAtIdentifier(getLexer().getTok().getString());
+    if (!HasEmbeddedAt &&
+        (!isSunAddressRegisterName(getLexer().getTok().getString()) ||
+         NumTokens < 1 || Lookahead[0].isNot(AsmToken::At)))
+      return ParseStatus::NoMatch;
+  }
+
+  SMLoc Start = getLexer().getLoc();
+  M68kMemOp MemOp;
+  MemOp.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
+  MemOp.SunSyntax = true;
+  MemOp.Scale = 1;
+  MemOp.IndexLong = true;
+  MemOp.DispSize = 0;
+
+  ParseStatus Result = ParseStatus::Success;
+  if (HasEmbeddedAt) {
+    if (HasPercent)
+      Parser.Lex(); // %
+    StringRef RegisterName = getLexer().getTok().getString();
+    if (!parseRegisterName(MemOp.OuterReg, getLexer().getLoc(),
+                           RegisterName.drop_back()))
+      return Error(getLexer().getLoc(), "expected address register");
+    Parser.Lex(); // address register and @
+  } else {
+    Result = parseRegister(MemOp.OuterReg);
+    if (!Result.isSuccess())
+      return Result;
+  }
+
+  if (!M68k::AR32RegClass.contains(MemOp.OuterReg) &&
+      MemOp.OuterReg != M68k::PC)
+    return Error(
+        Start,
+        "Sun-style indirect addressing requires an address register or pc");
+
+  if (!HasEmbeddedAt) {
+    assert(getLexer().is(AsmToken::At));
+    Parser.Lex(); // @
+  }
+
+  bool IsPD = false;
+  bool IsPI = false;
+  bool HasDisplacement = false;
+  bool HasIndex = false;
+
+  if (getLexer().is(AsmToken::Minus)) {
+    Parser.Lex();
+    IsPD = true;
+  } else if (getLexer().is(AsmToken::Plus)) {
+    Parser.Lex();
+    IsPI = true;
+  } else if (getLexer().is(AsmToken::LParen)) {
+    Parser.Lex(); // (
+
+    auto ParseDispSize = [&]() -> ParseStatus {
+      if (getLexer().isNot(AsmToken::Colon))
+        return ParseStatus::Success;
+
+      Parser.Lex();
+      if (getLexer().isNot(AsmToken::Identifier))
+        return Error(getLexer().getLoc(), "expected b, w, or l after :");
+
+      StringRef Width = Parser.getTok().getString();
+      if (Width.equals_insensitive("b"))
+        MemOp.DispSize = 8;
+      else if (Width.equals_insensitive("w"))
+        MemOp.DispSize = 16;
+      else if (Width.equals_insensitive("l"))
+        MemOp.DispSize = 32;
+      else
+        return Error(getLexer().getLoc(), "expected b, w, or l after :");
+      Parser.Lex();
+      return ParseStatus::Success;
+    };
+
+    // A register index can appear without a comma or displacement in Sun
+    // syntax, as in An@(d0), An@(d0:w), or An@(d0:w:4). Distinguish those
+    // forms from a symbol displacement before isExpr(), which also accepts
+    // every identifier.
+    bool HasBareIndex = false;
+    if (getLexer().is(AsmToken::Identifier)) {
+      StringRef Name = getLexer().getTok().getString();
+      bool IsGeneralRegister =
+          Name.size() == 2 && (toLower(Name[0]) == 'd' ||
+                               toLower(Name[0]) == 'a') &&
+          Name[1] >= '0' && Name[1] <= '7';
+      AsmToken IndexSuffix[4];
+      unsigned NumSuffixTokens = getLexer().peekTokens(IndexSuffix);
+      bool HasWidth =
+          NumSuffixTokens >= 2 && IndexSuffix[0].is(AsmToken::Colon) &&
+          IndexSuffix[1].is(AsmToken::Identifier) &&
+          (IndexSuffix[1].getString().equals_insensitive("w") ||
+           IndexSuffix[1].getString().equals_insensitive("l"));
+      HasBareIndex =
+          IsGeneralRegister &&
+          ((NumSuffixTokens >= 1 && IndexSuffix[0].is(AsmToken::RParen)) ||
+           (HasWidth && NumSuffixTokens >= 3 &&
+            (IndexSuffix[2].is(AsmToken::RParen) ||
+             (NumSuffixTokens >= 4 &&
+              IndexSuffix[2].is(AsmToken::Colon) &&
+              IndexSuffix[3].is(AsmToken::Integer)))));
+    }
+
+    if (HasBareIndex) {
+      Result = parseRegister(MemOp.InnerReg);
+      if (!Result.isSuccess())
+        return Error(getLexer().getLoc(), "expected index register");
+      HasIndex = true;
+    } else if (isExpr()) {
+      if (Parser.parseExpression(MemOp.OuterDisp))
+        return ParseStatus::Failure;
+      Result = ParseDispSize();
+      if (!Result.isSuccess())
+        return Result;
+      HasDisplacement = true;
+    }
+
+    if (getLexer().is(AsmToken::Comma)) {
+      Parser.Lex();
+
+      Result = parseRegister(MemOp.InnerReg, /*WithSizeSuffix=*/true);
+      if (!Result.isSuccess())
+        return Error(getLexer().getLoc(), "expected index register");
+      HasIndex = true;
+    }
+
+    if (HasIndex) {
+      if (getM68kMCRegisterClass(M68k::XR16RegClassID)
+              .contains(MemOp.InnerReg)) {
+        MemOp.IndexLong = false;
+        if (MemOp.OuterReg != M68k::PC)
+          MemOp.InnerReg = MRI->getMatchingSuperReg(
+              MemOp.InnerReg, M68k::MxSubRegIndex16Lo,
+              &getM68kMCRegisterClass(M68k::XR32RegClassID));
+      }
+
+      // The Sun spelling uses :w/:l for index width and :2/:4/:8 for scale.
+      if (getLexer().is(AsmToken::Colon)) {
+        Parser.Lex();
+        if (getLexer().isNot(AsmToken::Identifier))
+          return Error(getLexer().getLoc(), "expected w or l after index :");
+
+        StringRef Width = Parser.getTok().getString();
+        if (Width.equals_insensitive("w")) {
+          MemOp.IndexLong = false;
+          if (getM68kMCRegisterClass(M68k::XR32RegClassID)
+                  .contains(MemOp.InnerReg) &&
+              MemOp.OuterReg != M68k::PC)
+            MemOp.InnerReg =
+                MRI->getSubReg(MemOp.InnerReg, M68k::MxSubRegIndex16Lo);
+        } else if (Width.equals_insensitive("l")) {
+          MemOp.IndexLong = true;
+          if (getM68kMCRegisterClass(M68k::XR16RegClassID)
+                  .contains(MemOp.InnerReg))
+            MemOp.InnerReg = MRI->getMatchingSuperReg(
+                MemOp.InnerReg, M68k::MxSubRegIndex16Lo,
+                &getM68kMCRegisterClass(M68k::XR32RegClassID));
+        } else {
+          return Error(getLexer().getLoc(), "expected w or l after index :");
+        }
+        Parser.Lex();
+      }
+
+      if (getLexer().is(AsmToken::Star) || getLexer().is(AsmToken::Colon)) {
+        Parser.Lex();
+        if (getLexer().isNot(AsmToken::Integer))
+          return Error(getLexer().getLoc(), "expected scale");
+        int64_t ScaleVal = Parser.getTok().getIntVal();
+        if (ScaleVal < 1 || ScaleVal > 8 || !isPowerOf2_32(ScaleVal))
+          return Error(getLexer().getLoc(),
+                       "expected scale to be 1, 2, 4, or 8");
+        if (ScaleVal != 1 && !MemOp.AtLeast68020)
+          return Error(getLexer().getLoc(),
+                       "scale other than 1 requires M68020");
+        MemOp.Scale = static_cast<uint8_t>(ScaleVal);
+        Parser.Lex();
+      }
+
+      MemOp.InnerDisp = MCConstantExpr::create(0, Parser.getContext(), true, 4);
+    }
+
+    if (getLexer().isNot(AsmToken::RParen))
+      return Error(getLexer().getLoc(), "expected ) after Sun-style operand");
+    Parser.Lex();
+  }
+
+  if (getLexer().is(AsmToken::Plus) || getLexer().is(AsmToken::Minus))
+    return Error(getLexer().getLoc(),
+                 "post-increment and pre-decrement follow @ directly");
+
+  SMLoc End = getLexer().getLoc();
+  if (IsPD) {
+    MemOp.Op = M68kMemOp::Kind::RegPreDecrement;
+  } else if (IsPI) {
+    MemOp.Op = M68kMemOp::Kind::RegPostIncrement;
+  } else if (HasIndex) {
+    MemOp.Op = M68kMemOp::Kind::RegIndirectDisplacementIndex;
+    if (!HasDisplacement)
+      MemOp.OuterDisp = MCConstantExpr::create(0, Parser.getContext());
+  } else if (HasDisplacement) {
+    MemOp.Op = M68kMemOp::Kind::RegIndirectDisplacement;
+  } else {
+    MemOp.Op = M68kMemOp::Kind::RegIndirect;
+  }
+
+  Operands.push_back(M68kOperand::createMemOp(MemOp, Start, End));
+  return ParseStatus::Success;
+}
+
 ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
+  if (getLexer().is(AsmToken::Hash)) {
+    const M68kOperand &Mnemonic =
+        static_cast<const M68kOperand &>(*Operands.front());
+    if (!Mnemonic.isToken() ||
+        !Mnemonic.getToken().starts_with_insensitive("movem."))
+      return ParseStatus::NoMatch;
+
+    SMLoc Start = getLexer().getLoc();
+    Parser.Lex();
+
+    const MCExpr *Expr;
+    SMLoc End;
+    if (Parser.parseExpression(Expr, End))
+      return ParseStatus::Failure;
+
+    int64_t Value;
+    if (!Expr->evaluateAsAbsolute(Value) || !isUInt<16>(Value))
+      return Error(Start, "expected a 16-bit MOVEM mask");
+
+    M68kMemOp MemOp(M68kMemOp::Kind::RegMask);
+    MemOp.RegMask = static_cast<uint16_t>(Value);
+    MemOp.IsLiteralMask = true;
+    Operands.push_back(M68kOperand::createMemOp(MemOp, Start, End));
+    return ParseStatus::Success;
+  }
+
   // The generic memory-operand parser is also tried for FMOVEM operands.
   // Defer FPU register lists and FMOVEM.L singleton control masks to their
   // dedicated parsers instead of treating them as ordinary registers.
@@ -1678,9 +2012,9 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
         Lookahead[0].is(AsmToken::Identifier)) {
       const M68kOperand &Mnemonic =
           static_cast<const M68kOperand &>(*Operands.front());
-      bool IsFMovemControlMask = Mnemonic.isToken() &&
-                                 Mnemonic.getToken().equals_insensitive(
-                                     "fmovem.l");
+      bool IsFMovemControlMask =
+          Mnemonic.isToken() &&
+          Mnemonic.getToken().equals_insensitive("fmovem.l");
       StringRef RegisterName = Lookahead[0].getString();
       bool IsFPDataRegister = RegisterName.size() == 3 &&
                               RegisterName.starts_with_insensitive("fp") &&
@@ -1692,8 +2026,8 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
                                  RegisterName.equals_insensitive("fpi") ||
                                  RegisterName.equals_insensitive("fpiar");
       bool IsFPURegister = IsFPDataRegister || IsFPControlRegister;
-      bool IsFPURegisterMask = Lookahead[1].is(AsmToken::Minus) ||
-                               Lookahead[1].is(AsmToken::Slash);
+      bool IsFPURegisterMask =
+          Lookahead[1].is(AsmToken::Minus) || Lookahead[1].is(AsmToken::Slash);
       if ((IsFPURegister && IsFPURegisterMask) ||
           (IsFMovemControlMask && IsFPControlRegister))
         return ParseStatus::NoMatch;
@@ -1876,6 +2210,158 @@ ParseStatus M68kAsmParser::parseFPUControlMask(OperandVector &Operands) {
   return parseFPURegisterMask(Operands, /*ControlRegisters=*/true);
 }
 
+static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
+  if (Name.equals_insensitive("link"))
+    return "link.w";
+  if (Name.equals_insensitive("movb"))
+    return "move.b";
+  if (Name.equals_insensitive("movw"))
+    return "move.w";
+  if (Name.equals_insensitive("movl"))
+    return "move.l";
+  if (Name.equals_insensitive("movq") || Name.equals_insensitive("movql") ||
+      Name.equals_insensitive("moveql"))
+    return "moveq";
+  if (Name.equals_insensitive("moval"))
+    return "movea.l";
+  if (Name.equals_insensitive("movaw"))
+    return "movea.w";
+  if (Name.equals_insensitive("movml"))
+    return "movem.l";
+  if (Name.equals_insensitive("movmw"))
+    return "movem.w";
+  if (Name.equals_insensitive("movc"))
+    return "movec";
+  if (Name.equals_insensitive("movsb"))
+    return "moves.b";
+  if (Name.equals_insensitive("movsw"))
+    return "moves.w";
+  if (Name.equals_insensitive("movsl"))
+    return "moves.l";
+  if (Name.equals_insensitive("movpl") || Name.equals_insensitive("movepl"))
+    return "movep.l";
+  if (Name.equals_insensitive("movpw") || Name.equals_insensitive("movepw"))
+    return "movep.w";
+  if (Name.equals_insensitive("fmoved"))
+    return "fmove.d";
+  if (Name.equals_insensitive("fmoveb"))
+    return "fmove.b";
+  if (Name.equals_insensitive("fmovew"))
+    return "fmove.w";
+  if (Name.equals_insensitive("fmovel"))
+    return "fmove.l";
+  if (Name.equals_insensitive("fmoves"))
+    return "fmove.s";
+  if (Name.equals_insensitive("fmovex"))
+    return "fmove.x";
+  if (Name.equals_insensitive("fmovecrx"))
+    return "fmovecr.x";
+  if (Name.equals_insensitive("bsr"))
+    return "bsr.w";
+
+  static constexpr StringLiteral BranchSuffixes[] = {
+      "cc", "cs", "eq", "ge", "gt", "hi", "le",
+      "ls", "lt", "mi", "ne", "pl", "vc", "vs"};
+  if (Name.starts_with_insensitive("j")) {
+    StringRef Suffix = Name.drop_front();
+    if (Suffix.equals_insensitive("ra") || Suffix.equals_insensitive("ras"))
+      return "bra";
+    if (Suffix.equals_insensitive("bsrs"))
+      return "bsr.w";
+    if (Suffix.ends_with_insensitive("s"))
+      Suffix = Suffix.drop_back();
+    for (StringRef BranchSuffix : BranchSuffixes) {
+      if (Suffix.equals_insensitive(BranchSuffix)) {
+        Storage = "b";
+        Storage.append(Suffix.begin(), Suffix.end());
+        return Storage;
+      }
+    }
+  }
+
+  if (Name.size() < 2)
+    return StringRef();
+
+  StringRef Stem = Name.drop_back();
+  static constexpr StringLiteral ShortBranches[] = {
+      "bcc", "bcs", "beq", "bge", "bgt", "bhi", "ble", "bls",
+      "blt", "bmi", "bne", "bpl", "bra", "bsr", "bvc", "bvs"};
+  if (Name.ends_with_insensitive("s")) {
+    for (StringRef Branch : ShortBranches) {
+      if (Stem.equals_insensitive(Branch))
+        return Branch.equals_insensitive("bsr") ? "bsr.w" : Branch;
+    }
+  }
+
+  char Size = Name.back();
+  if (Size != 'b' && Size != 'B' && Size != 'w' && Size != 'W' && Size != 'l' &&
+      Size != 'L')
+    return StringRef();
+
+  static constexpr StringLiteral SizeSuffixedMnemonics[] = {
+      "add",  "adda", "addi", "addq",  "addx",  "and",   "andi",  "asl",
+      "asr",  "cas",  "cas2", "chk",   "chk2",  "clr",   "cmp",   "cmp2",
+      "cmpa", "cmpi", "cmpm", "divs",  "divu",  "eor",   "eori",  "ext",
+      "extb", "lsl",  "lsr",  "move",  "movea", "movem", "movep", "moves",
+      "muls",
+      "mulu", "neg",  "negx", "not",   "or",    "ori",   "rol",   "ror",
+      "roxl", "roxr", "sub",  "suba",  "subi",  "subq",  "subx",  "tst"};
+  for (StringRef SupportedStem : SizeSuffixedMnemonics) {
+    if (!Stem.equals_insensitive(SupportedStem))
+      continue;
+    Storage.clear();
+    for (char C : Stem)
+      Storage.push_back(toLower(C));
+    Storage.push_back('.');
+    Storage.push_back(toLower(Size));
+    return Storage;
+  }
+  return StringRef();
+}
+
+static char getLegacySizeSuffix(StringRef Name, StringRef Stem) {
+  if (Name.size() != Stem.size() + 1 ||
+      !Name.drop_back().equals_insensitive(Stem))
+    return 0;
+
+  char Size = toLower(Name.back());
+  return Size == 'b' || Size == 'w' || Size == 'l' ? Size : 0;
+}
+
+ParseStatus M68kAsmParser::parseDirective(AsmToken DirectiveID) {
+  StringRef Name = DirectiveID.getString();
+  if (Name.equals_insensitive(".even")) {
+    if (Parser.parseEOL())
+      return ParseStatus::Failure;
+
+    getStreamer().emitValueToAlignment(Align(2), /*Fill=*/0,
+                                       /*ValueSize=*/1, /*MaxBytesToEmit=*/0);
+    return ParseStatus::Success;
+  }
+
+  if (!Name.equals_insensitive(".word"))
+    return ParseStatus::NoMatch;
+
+  bool Failed = Parser.parseMany([&]() {
+    const MCExpr *Value;
+    SMLoc ExprLoc = getLexer().getLoc();
+    if (parseDataExpr(Value))
+      return true;
+
+    if (const auto *Constant = dyn_cast<MCConstantExpr>(Value)) {
+      int64_t IntValue = Constant->getValue();
+      if (!isUIntN(16, static_cast<uint64_t>(IntValue)) &&
+          !isIntN(16, IntValue))
+        return Error(ExprLoc, "out of range literal value");
+      getStreamer().emitIntValue(static_cast<uint64_t>(IntValue), 2);
+    } else {
+      getStreamer().emitValue(Value, 2, ExprLoc);
+    }
+    return false;
+  });
+  return Failed ? ParseStatus::Failure : ParseStatus::Success;
+}
+
 void M68kAsmParser::eatComma() {
   if (Parser.getTok().is(AsmToken::Comma)) {
     Parser.Lex();
@@ -1885,9 +2371,49 @@ void M68kAsmParser::eatComma() {
 bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                                      SMLoc NameLoc, OperandVector &Operands) {
   SMLoc Start = getLexer().getLoc();
-  Operands.push_back(M68kOperand::createToken(Name, Start, Start));
   StringRef OperandMnemonic = Name;
+  LegacyMnemonicStorage.clear();
+  const bool IsLegacyJump =
+      Name.equals_insensitive("jra") || Name.equals_insensitive("jbsr");
+  const char LegacyAddSize = getLegacySizeSuffix(Name, "add");
+  const char LegacySubSize = getLegacySizeSuffix(Name, "sub");
+  const char LegacyCmpSize = getLegacySizeSuffix(Name, "cmp");
+  bool IsSunIndirectOperand = false;
+  AsmToken Lookahead[2];
+  unsigned NumTokens = getLexer().peekTokens(Lookahead);
+  if (getLexer().is(AsmToken::Percent)) {
+    IsSunIndirectOperand = NumTokens >= 2 &&
+                           Lookahead[0].is(AsmToken::Identifier) &&
+                           (Lookahead[1].is(AsmToken::At) ||
+                            isSunAddressAtIdentifier(
+                                Lookahead[0].getString()));
+  } else if (getLexer().is(AsmToken::Identifier)) {
+    StringRef BaseRegister = Parser.getTok().getString();
+    IsSunIndirectOperand =
+        isSunAddressAtIdentifier(BaseRegister) ||
+        (isSunAddressRegisterName(BaseRegister) && NumTokens >= 1 &&
+         Lookahead[0].is(AsmToken::At));
+  }
+
+  StringRef LegacyMnemonic;
+  if (Name.equals_insensitive("jra"))
+    LegacyMnemonic = "jmp";
+  else if (Name.equals_insensitive("jbsr"))
+    LegacyMnemonic = "jsr";
+  else {
+    LegacyMnemonic = getLegacyMnemonic(Name, LegacyMnemonicStorage);
+    if (LegacyCmpSize && getLexer().is(AsmToken::Hash)) {
+      LegacyMnemonicStorage = "cmpi.";
+      LegacyMnemonicStorage.push_back(LegacyCmpSize);
+      LegacyMnemonic = LegacyMnemonicStorage;
+    }
+  }
+  ParseSunSyntax =
+      !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump;
+  if (!LegacyMnemonic.empty())
+    OperandMnemonic = LegacyMnemonic;
   applyMnemonicAliases(OperandMnemonic, getAvailableFeatures(), 0);
+  Operands.push_back(M68kOperand::createToken(OperandMnemonic, Start, Start));
   ParseLegacyFPUControl = Name.equals_insensitive("fmovel");
 
   bool First = true;
@@ -1907,12 +2433,57 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     SMLoc Loc = getLexer().getLoc();
     Parser.eatToEndOfStatement();
     ParseLegacyFPUControl = false;
+    ParseSunSyntax = false;
     return Error(Loc, "unexpected token parsing operands");
+  }
+
+  if (Operands.size() == 3) {
+    const auto *Source = static_cast<M68kOperand *>(Operands[1].get());
+    const auto *Destination = static_cast<M68kOperand *>(Operands[2].get());
+    const bool IsAddressRegister =
+        Destination->isReg() &&
+        M68k::AR32RegClass.contains(Destination->getReg());
+    StringRef ReplacementStem;
+    if (IsAddressRegister) {
+      if (LegacyAddSize && LegacyAddSize != 'b')
+        ReplacementStem = "adda";
+      else if (LegacySubSize == 'l' ||
+               (LegacySubSize == 'w' && Source->isImm()))
+        ReplacementStem = "suba";
+      else if ((LegacyCmpSize == 'w' && Source->isImm()) ||
+               (LegacyCmpSize == 'l' && (Source->isImm() || Source->isReg())))
+        ReplacementStem = "cmpa";
+    }
+
+    if (!ReplacementStem.empty()) {
+      LegacyMnemonicStorage = ReplacementStem;
+      LegacyMnemonicStorage.push_back('.');
+      char LegacySize = LegacyAddSize;
+      if (!LegacySize)
+        LegacySize = LegacySubSize;
+      if (!LegacySize)
+        LegacySize = LegacyCmpSize;
+      LegacyMnemonicStorage.push_back(LegacySize);
+      OperandMnemonic = LegacyMnemonicStorage;
+      applyMnemonicAliases(OperandMnemonic, getAvailableFeatures(), 0);
+      Operands[0] = M68kOperand::createToken(OperandMnemonic, Start, Start);
+    }
+  }
+
+  if (IsLegacyJump && Operands.size() == 2) {
+    auto *Target = static_cast<M68kOperand *>(Operands[1].get());
+    bool IsBranchTarget = Target->isUnqualifiedAddr();
+    if (Name.equals_insensitive("jra"))
+      OperandMnemonic = IsBranchTarget ? "bra" : "jmp";
+    else
+      OperandMnemonic = IsBranchTarget ? "bsr.w" : "jsr";
+    Operands[0] = M68kOperand::createToken(OperandMnemonic, Start, Start);
   }
 
   // Eat EndOfStatement.
   Parser.Lex();
   ParseLegacyFPUControl = false;
+  ParseSunSyntax = false;
   return false;
 }
 

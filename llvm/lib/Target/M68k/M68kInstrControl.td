@@ -154,8 +154,10 @@ def JMP32f : MxJMP<MxARII32, MxEncAddrMode_f<"dst">> {
 // Program-counter indexed JMPs are valid control addressing modes. Keep these
 // MC encodings out of instruction selection until PC-relative indirect branch
 // lowering is modeled explicitly.
-let RenderMethod = "addPCIOperands" in {
+let RenderMethod = "addPCIScaledOperands" in {
 def MxJMPPCIBriefClass : MxOpClass<"JMPPCIBrief">;
+}
+let RenderMethod = "addPCIOperands" in {
 def MxJMPPCIBriefWClass : MxOpClass<"JMPPCIBriefW">;
 }
 let RenderMethod = "addPCIBDOperands" in {
@@ -164,8 +166,9 @@ def MxJMPPCIFull16Class : MxOpClass<"JMPPCIFull16">;
 }
 let OperandType = "OPERAND_PCREL" in {
 def MxJMPPCIBrief
-    : MxMemOp<(ops i8imm:$disp, XR32:$index), MxSize32, "k",
-              "printPCI32Mem", MxJMPPCIBriefClass>;
+    : MxMemOp<(ops i8imm:$disp, XR32:$index, i8imm:$index_size,
+                   scaleimm:$scale), MxSize32, "k", "printPCI32Mem",
+              MxJMPPCIBriefClass>;
 def MxJMPPCIBriefW
     : MxMemOp<(ops i8imm:$disp, XR16:$index), MxSize32, "K",
               "printJMPPCIWordMem", MxJMPPCIBriefWClass>;

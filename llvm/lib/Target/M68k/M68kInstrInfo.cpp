@@ -724,9 +724,14 @@ bool M68kInstrInfo::isPCRelRegisterOperandLegal(const MachineInstr &MI,
   if (OpIdx == 1)
     return Regex("[A-Z]+(8|16|32)k[a-z](_TC)?$").match(InstrName);
 
-  // If this machine operand is the last one, then check
-  // whether the instruction has source addressing mode 'k'.
-  if (OpIdx == MI.getNumExplicitOperands() - 1)
+  // A brief PC-index operand has a displacement, index register, index size,
+  // and scale. The index register is therefore two operands before the end of
+  // a source operand tuple, rather than the final operand as it was before
+  // index size and scale became explicit machine operands.
+  const unsigned SourcePCIndexDistance =
+      M68k::PCRelBriefScale - M68k::PCRelIndex + 1;
+  if (MI.getNumExplicitOperands() >= SourcePCIndexDistance &&
+      OpIdx == MI.getNumExplicitOperands() - SourcePCIndexDistance)
     return Regex("[A-Z]+(8|16|32)[a-z]k(_TC)?$").match(InstrName);
 
   return false;

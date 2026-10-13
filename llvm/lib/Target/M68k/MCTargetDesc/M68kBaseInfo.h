@@ -61,7 +61,17 @@ enum {
 /// (d,PC)
 /// (d,PC,Xn)
 /// (bd,PC,Xn.Size*SCALE)
-enum { PCRelDisp = 0, PCRelIndex = 1, PCRelScale = 2 };
+enum {
+  PCRelDisp = 0,
+  PCRelIndex = 1,
+  PCRelScale = 2,
+  PCRelBriefIndexSize = 2,
+  PCRelBriefScale = 3
+};
+
+// Internal MCOperand tag distinguishing a literal MOVEM extension mask from
+// a logical register list on predecrement forms.
+enum { MoveMaskLiteralMarker = 1 << 16 };
 
 enum class MemAddrModeKind : unsigned {
   j = 1, // (An)

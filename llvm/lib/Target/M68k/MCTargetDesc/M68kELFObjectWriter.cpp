@@ -54,6 +54,7 @@ static M68kRelType getType(unsigned Kind, M68k::Specifier &Modifier,
     return RT_16;
   case FK_Data_1:
   case M68k::fixup_M68k_Branch8:
+  case M68k::fixup_M68k_PCIndexDisp8:
     return RT_8;
   }
   llvm_unreachable("Unimplemented");

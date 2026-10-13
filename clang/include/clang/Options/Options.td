@@ -3267,6 +3267,11 @@ defm gnu_keywords : BoolFOption<"gnu-keywords",
   LangOpts<"GNUKeywords">, Default<gnu_mode.KeyPath>,
   PosFlag<SetTrue, [], [ClangOption], "Allow GNU-extension keywords regardless of language standard">,
   NegFlag<SetFalse>, BothFlags<[], [ClangOption, CC1Option]>>;
+defm gnu_lvalue_casts : BoolFOption<"gnu-lvalue-casts",
+  LangOpts<"GNULValueCasts">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Treat casts of modifiable objects as assignable GNU C lvalues">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu89_inline : BoolFOption<"gnu89-inline",
   LangOpts<"GNUInline">, Default<!strconcat("!", c99.KeyPath, " && !", cplusplus.KeyPath)>,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

@@ -119,7 +119,13 @@ void M68kInstPrinter::printImmediate(const MCInst *MI, unsigned opNum,
 
 void M68kInstPrinter::printMoveMask(const MCInst *MI, unsigned opNum,
                                     raw_ostream &O) {
-  unsigned Mask = MI->getOperand(opNum).getImm();
+  unsigned EncodedMask = MI->getOperand(opNum).getImm();
+  if (EncodedMask & M68k::MoveMaskLiteralMarker) {
+    O << "#0x" << utohexstr(EncodedMask & 0xFFFF, true);
+    return;
+  }
+
+  unsigned Mask = EncodedMask;
   assert((Mask & 0xFFFF) == Mask && "Mask is always 16 bits");
 
   // A move mask is splitted into two parts:

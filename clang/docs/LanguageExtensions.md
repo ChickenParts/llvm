@@ -20,6 +20,24 @@ to the language extensions listed here, Clang aims to support a broad range of
 GCC extensions. Please see the [GCC manual](https://gcc.gnu.org/onlinedocs/gcc/C-Extensions.html) for more information on
 these extensions.
 
+## GNU C cast expressions as lvalues
+
+The opt-in `-fgnu-lvalue-casts` flag enables the historical GNU C extension
+that allows a scalar cast of a modifiable object to be assigned, updated, or
+incremented. The cast remains a value in ordinary expression contexts.
+Simple assignment converts the right-hand value inward through the cast
+operands before the store, then converts the stored result back outward.
+Compound assignment and increment perform their arithmetic in the outer cast
+type before that writeback. Taking the address of a cast uses the address of
+its operand converted to a pointer to the cast type. This follows the GCC 1.36
+implementation; its bundled manual describes an extra initial conversion to
+the outer cast type for simple assignment.
+
+This extension is disabled by default, applies to C and Objective-C, and does
+not change C++ semantics. Assignments through casts of const objects and casts
+of non-objects remain invalid, and cast types outside the scalar types continue
+to use ordinary diagnostics.
+
 (langext-feature_check)=
 (langext-feature-check)=
 
