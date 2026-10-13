@@ -40,6 +40,65 @@ module NextFirmware
     fd_driver.o fd_subr.o fd_io.o fd_cmds.o prf.o cksum.o ctype_.o
     libc.o misc.o
   ].freeze
+  MEMCPY_SOURCE_SHA256 = '76e395f81ed384847ad745a1f6d0f6b4f5884a024200762cec3f1d07ea696432'.freeze
+  MEMCPY_MAKEFILE_SHA256 = '517da6a1cb34014b01a88f560de832d752505f5c7894828d3dc6bf18ae3bdde6'.freeze
+  REQUIRED_COMPILER_RT_SYMBOLS = %w[___modsi3 ___umodsi3].freeze
+
+  def path_within?(path, root)
+    expanded_path = File.expand_path(path)
+    expanded_root = File.expand_path(root)
+    expanded_path == expanded_root || expanded_path.start_with?("#{expanded_root}#{File::SEPARATOR}")
+  end
+
+  def output_path(path, source_root, label)
+    expanded = File.expand_path(path)
+    parent = File.dirname(expanded)
+    existing_parent = parent
+    until File.exist?(existing_parent)
+      next_parent = File.dirname(existing_parent)
+      raise ArgumentError, "cannot resolve #{label} parent directory: #{parent}" if next_parent == existing_parent
+
+      existing_parent = next_parent
+    end
+    resolved = if File.exist?(expanded)
+                 File.realpath(expanded)
+               else
+                 File.join(File.realpath(existing_parent),
+                           Pathname.new(parent).relative_path_from(Pathname.new(existing_parent)).to_s,
+                           File.basename(expanded))
+               end
+    if path_within?(resolved, source_root)
+      raise ArgumentError, "#{label} must be outside the archived source tree"
+    end
+
+    resolved
+  end
+
+  def compiler_rt_builtins(clang:, llvm_nm:, toolchain_root:)
+    clang_path = File.realpath(clang)
+    nm_path = File.realpath(llvm_nm)
+    root = File.realpath(toolchain_root)
+    command = [clang_path, '--target=m68k-next-nextstep', '-mcpu=M68040',
+               '--rtlib=compiler-rt', '-print-libgcc-file-name']
+    stdout, stderr, status = Open3.capture3(*command)
+    raise ArgumentError, "compiler-rt archive query failed: #{stderr.strip}" unless status.success?
+
+    paths = stdout.lines.map(&:strip).reject(&:empty?)
+    raise ArgumentError, "compiler-rt query returned #{paths.length} paths" unless paths.length == 1
+
+    archive = File.realpath(paths.fetch(0))
+    raise ArgumentError, "compiler-rt archive resolves outside NEXT_TOOLCHAIN_ROOT: #{archive}" unless path_within?(archive, root)
+
+    symbols, nm_stderr, nm_status = Open3.capture3(nm_path, '--defined-only', archive)
+    raise ArgumentError, "compiler-rt symbol inspection failed: #{nm_stderr.strip}" unless nm_status.success?
+
+    missing = REQUIRED_COMPILER_RT_SYMBOLS.reject do |symbol|
+      symbols.match?(/(?:^|\s)#{Regexp.escape(symbol)}\s*$/)
+    end
+    raise ArgumentError, "compiler-rt archive is missing required standalone builtins: #{missing.join(', ')}" unless missing.empty?
+
+    archive
+  end
 
   def parse_release(text)
     release = {options: [], makeoptions: {}}
@@ -449,6 +508,7 @@ module NextFirmware
       entry['sha256'] = Digest::SHA256.file(path).hexdigest if File.file?(path)
       [name, entry]
     end
+    source_identity_path = File.join(build_dir, 'source-input-identity.json')
     {
       'build_directory' => File.realpath(build_dir),
       'source_roots' => {'NeXTMach' => File.realpath(mach_root), 'NeXTROM' => File.realpath(rom_root)},
@@ -457,7 +517,7 @@ module NextFirmware
         'files' => %w[CMakeLists.txt README.md lib/check-preload.rb lib/firmware.rb
                       lib/package-rom.rb test/firmware_test.rb
                       test/rom_macho_fixture.rb test/rom_package_test.rb
-                      test/standalone-runtime_test.rb].to_h do |relative|
+                      test/standalone-runtime_test.rb test/source-identity.rb].to_h do |relative|
           path = File.join(overlay_root, relative)
           [File.realpath(path), Digest::SHA256.file(path).hexdigest]
         end,
@@ -472,6 +532,11 @@ module NextFirmware
         'archiver' => tool_identity(archiver)
       },
       'manifests' => manifest_receipts,
+      'source_input_identity' => {
+        'path' => source_identity_path,
+        'present' => File.file?(source_identity_path),
+        'sha256' => File.file?(source_identity_path) ? Digest::SHA256.file(source_identity_path).hexdigest : nil
+      },
       'assym' => {
         'path' => File.join(build_dir, 'rom/RELEASE040/generated/assym.h'),
         'sha256' => Digest::SHA256.file(File.join(build_dir, 'rom/RELEASE040/generated/assym.h')).hexdigest,
@@ -568,6 +633,18 @@ module NextFirmware
   def run_cli(arguments)
     command = arguments.shift
     case command
+    when 'compiler-rt-builtins'
+      options = {}
+      OptionParser.new do |parser|
+        parser.on('--clang PATH') { |value| options[:clang] = value }
+        parser.on('--llvm-nm PATH') { |value| options[:llvm_nm] = value }
+        parser.on('--toolchain-root PATH') { |value| options[:toolchain_root] = value }
+      end.parse!(arguments)
+      required = %i[clang llvm_nm toolchain_root]
+      missing = required.reject { |key| options[key] }
+      raise ArgumentError, "compiler-rt-builtins requires #{missing.join(', ')}" unless missing.empty?
+
+      puts compiler_rt_builtins(**options)
     when 'standalone-manifest'
       options = {optimization_level: '0'}
       OptionParser.new do |parser|
