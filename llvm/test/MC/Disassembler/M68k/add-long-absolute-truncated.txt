@@ -1,0 +1,6 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68000 %s > %t.out 2> %t.err
+# RUN: FileCheck --check-prefix=ERR %s < %t.err
+
+# An absolute-long source needs all four extension bytes.
+# ERR: warning: invalid instruction encoding
+0xd0 0xb9 0x12 0x34 0x56

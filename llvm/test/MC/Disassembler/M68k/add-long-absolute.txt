@@ -1,0 +1,7 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68000 %s | FileCheck %s
+
+# Raw ADD.L absolute-long-to-D0 followed by RTS verifies the EA extension
+# consumes exactly four bytes and preserves stream alignment.
+# CHECK: add.l $12345678:l, %d0
+# CHECK-NEXT: rts
+0xd0 0xb9 0x12 0x34 0x56 0x78 0x4e 0x75
