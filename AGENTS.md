@@ -35,6 +35,15 @@ contributors. Work is **branch-first**, not pull-request-first.
 - Before beginning work, inspect the target branch, recent commits, open
   coordination issues, and any more-specific `AGENTS.md` in the subtree.
 - Prefer root-cause fixes over behavior-masking compatibility hacks.
+- Compile original consumer sources without rewriting their contents. This
+  includes staged copies, injected diagnostic code, translated assembly, shadow
+  headers, and compatibility shims that change source or runtime semantics.
+  Implement compiler support in LLVM/Clang/MC/LLD; report genuine source defects
+  and SDK/runtime mismatches instead of silently patching around them. External
+  CMake/Ninja configuration and generators required by the original Makefiles
+  are allowed. Source changes require Bryce's explicit authorization for the
+  specific change. The previously authorized addition of a Git hash alongside
+  the original build number in NeXT version strings is a narrow exception.
 - Preserve unrelated in-progress work from other agents.
 - For native implementation subagents, use GPT-6-Luna with `xhigh` reasoning
   unless Bryce specifies otherwise.
