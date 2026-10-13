@@ -222,8 +222,20 @@ The four opt-in fork markers in `873b1ef030bc` passed independent review and
 both ON/OFF maintained Ninja validation targets. The OFF image retains the
 `9eb6153f...` hash above. The new diagnostic image is
 `c13a602f09e5cc19f6a4df65a6704e4d105cf301c8254b2525911585a1c9522a`;
-it still requires its own fork-probe acceptance. These controls and marker
-builds do not establish full WindowServer runtime acceptance.
+its one split fork probe generated and copied a new VM with status 0 in a
+separate scratch directory of the successful control guest. Both unchanged
+no-input captures show `BEF_EVENTS`, `FORK_ENTER`, `FORK_STREAMS_OK`, and
+`FORK_CONTEXT_CREATED`; no `FORK_RUNNABLE`, `FORK_RETURN`, `AFT_EVENTS`, or
+process-status marker followed. This run passed the fork local-initialization
+and stream-success gates and returned from `CreateContext`, but did not reach
+the observed final runnable-child gate. The remaining interval includes state
+copies, the exception handler, parent restoration, and final stack updates;
+the source/emitted-code audit has not confirmed a defect there. The process
+remains running untouched. Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-interpreter-controls-20261013/fork-c13a602f-result-receipt.json`
+(SHA-256 `81020782fb88a15eb4f6f528741561c0ded35ada6f585530b31e7cafcc0ec23c`).
+These controls and marker builds do not establish full WindowServer runtime
+acceptance.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
