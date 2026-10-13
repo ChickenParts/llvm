@@ -14,20 +14,20 @@ The bundled GCC 1.36 manual (`cc-31.1/cc/doc/gcc.texinfo:2485-2515`) and
 unchanged. A cast in a value context remains a normal conversion, not a memory
 load through a reinterpreted address.
 
-- [ ] Add failing Sema, driver, CodeGen, and execution regressions.
-- [ ] Require the explicit cast chain to end in a real modifiable object for
+- [x] Add failing Sema, driver, CodeGen, and execution regressions.
+- [x] Require the explicit cast chain to end in a real modifiable object for
       stores; reject non-lvalues and read-only targets. Check addressability
       separately for the documented address-of extension.
-- [ ] Implement simple assignment using the bundled GCC frontend behavior:
+- [x] Implement simple assignment using the bundled GCC frontend behavior:
       start with the original RHS, convert inward through each immediate
       operand type, store in the underlying object, then convert the stored
       result outward. The GCC manual describes a different preliminary outer
       conversion; executable `cc/c-typeck.c` is the compatibility reference. Compound assignments and increments compute at the cast
       type with the historical promotions and evaluate the designator once.
-- [ ] Check nested casts, signedness/width conversions, pointer increments,
+- [x] Check nested casts, signedness/width conversions, pointer increments,
       volatile access counts, side effects, pre/post increments, const and
       non-object errors, default-mode errors, and C++ controls.
-- [ ] Attempt original libdb, WindowServer, and firmware C inputs with this
+- [x] Attempt original libdb, WindowServer, and firmware C inputs with this
       explicit flag. Report unrelated declarations and SDK mismatches without
       adding declarations or editing source.
 
