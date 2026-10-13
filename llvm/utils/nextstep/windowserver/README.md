@@ -307,6 +307,27 @@ Frozen receipt:
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next98-shipped-control-20261013/vendor-control-result-receipt-20261013.json`
 (SHA-256 `04b197d71abec3d390f1a29f0023d86bf4849bc4da7e499f4404b643f9e26f78`).
 
+A fresh private guest ran the exact fork/yield expression once through a
+background wrapper using the archived diagnostic PS image
+`9dfa9ad60724db56cf432cf326a673977ef3bd83f9423d9fd1f2e63cab0b9b83`.
+VM generation and copying returned zero; both VM files were 154061 bytes with
+BSD checksum `54408 151`. The wrapper reported actual PS child PID 60
+(background helper PID 59). This run reached `DICTSTACK_COPIED`, immediately
+before `GStackCopy`, but no `GRAPHICS_COPIED`, child completion, or post-launch
+shell prompt was observed. A submitted `ps -l 60` produced no visible result;
+it is not treated as executed, and `ps -m` was not submitted.
+Twelve read-only CPU snapshots show kernel clock/timer, network timeout, and
+idle-thread contexts, not a saved PS task PC or a demonstrated wait channel.
+The background launch also changes shell stdin semantics, so it is a
+diagnostic boundary rather than an identical foreground control. The guest
+remains running without signals, resets, or a retry. Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-background-ps-20261013/operator-artifacts/background-ps-observation-20261013-v3.json`
+(SHA-256 `edf06f6b01f8f65cc27938038c84f5009ee680dbdcf40380a354e86253f831cd`).
+A read-only source/object audit confirms the marker ordering and finds no
+explicit wait in `GStackCopy`; its drain, allocation, reference-copy, and
+traversal substeps remain unqualified. Audit:
+`/mnt/build/llvm/next98-wait-audit-20261013/fork-graphics-audit.md`.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
