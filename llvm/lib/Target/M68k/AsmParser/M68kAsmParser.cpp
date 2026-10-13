@@ -129,6 +129,7 @@ struct M68kMemOp {
   const MCExpr *Expr;
   uint16_t RegMask;
   uint8_t AtLeast68020 : 1;
+  uint8_t SunSyntax : 1;
 
   M68kMemOp() {}
   M68kMemOp(Kind Op) : Op(Op) {}
@@ -288,6 +289,7 @@ public:
   bool isPCI() const;
   bool isJMPPCIBrief() const;
   bool isJMPPCIBriefW() const;
+  void addPCIScaledOperands(MCInst &Inst, unsigned N) const;
   void addPCIOperands(MCInst &Inst, unsigned N) const;
 
   // PCIBD
@@ -834,21 +836,48 @@ bool M68kOperand::isDivPairPCD() const {
 
 // PCI
 bool M68kOperand::isPCI() const {
-  return isMemOp() &&
-         MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex &&
-         MemOp.OuterReg == M68k::PC && MemOp.Scale == 1 && !MemOp.AtLeast68020 &&
-         (MemOp.DispSize == 0 || MemOp.DispSize == 8);
+  if (!isMemOp() ||
+      MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
+      MemOp.OuterReg != M68k::PC ||
+      !getM68kMCRegisterClass(M68k::XR32RegClassID).contains(MemOp.InnerReg) ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 8) ||
+      (MemOp.Scale != 1 && !MemOp.AtLeast68020))
+    return false;
+
+  // Preserve the existing M68000 PC-index behavior, including unresolved
+  // brief fixups. On M68020+, select the brief form for explicit :b or a
+  // scaled displacement known to fit. Unresolved default-width operands use
+  // the full-format PC-index path.
+  if (!MemOp.AtLeast68020)
+    return MemOp.Scale == 1;
+  if (MemOp.DispSize == 8)
+    return true;
+  if (MemOp.Scale == 1) {
+    int64_t Value;
+    return MemOp.SunSyntax &&
+           MemOp.OuterDisp->evaluateAsAbsolute(Value) && isInt<8>(Value);
+  }
+
+  int64_t Value;
+  return MemOp.OuterDisp->evaluateAsAbsolute(Value) && isInt<8>(Value);
 }
 bool M68kOperand::isJMPPCIBrief() const {
   if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
-      MemOp.OuterReg != M68k::PC || MemOp.Scale != 1 ||
+      MemOp.OuterReg != M68k::PC ||
+      (MemOp.Scale != 1 && !MemOp.AtLeast68020) ||
+      (MemOp.DispSize != 0 && MemOp.DispSize != 8) ||
       !getM68kMCRegisterClass(M68k::XR32RegClassID).contains(MemOp.InnerReg))
     return false;
 
-  // JMP's brief PC-index form has an 8-bit displacement even when assembled
-  // for M68020 and later. Leave unresolved expressions for the fixup path.
+  if (MemOp.DispSize == 8)
+    return true;
+
+  // An unresolved default-width Sun displacement uses a full extension;
+  // keep the existing canonical brief-fixup behavior.
   int64_t Res;
-  return !MemOp.OuterDisp->evaluateAsAbsolute(Res) || isInt<8>(Res);
+  if (MemOp.OuterDisp->evaluateAsAbsolute(Res))
+    return isInt<8>(Res);
+  return !MemOp.SunSyntax && MemOp.Scale == 1;
 }
 bool M68kOperand::isJMPPCIBriefW() const {
   if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
@@ -866,6 +895,11 @@ bool M68kOperand::isJMPPCIBriefW() const {
 void M68kOperand::addPCIOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
+}
+void M68kOperand::addPCIScaledOperands(MCInst &Inst, unsigned N) const {
+  M68kOperand::addExpr(Inst, MemOp.OuterDisp);
+  Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
+  Inst.addOperand(MCOperand::createImm(MemOp.Scale));
 }
 
 // PCIBD
@@ -914,8 +948,9 @@ static bool needsFullJMPPCIndexEncoding(const M68kMemOp &MemOp) {
     return true;
 
   int64_t Res;
-  return MemOp.OuterDisp && MemOp.OuterDisp->evaluateAsAbsolute(Res) &&
-         !isInt<8>(Res);
+  if (!MemOp.OuterDisp || !MemOp.OuterDisp->evaluateAsAbsolute(Res))
+    return MemOp.SunSyntax && MemOp.DispSize == 0;
+  return !isInt<8>(Res);
 }
 bool M68kOperand::isJMPPCIFull32() const {
   if (!isPCIBD32())
@@ -1504,6 +1539,7 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   M68kMemOp MemOp;
 
   MemOp.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
+  MemOp.SunSyntax = false;
   MemOp.Scale = 1;
   MemOp.IndexLong = true;
   MemOp.DispSize = 0;
@@ -1723,6 +1759,7 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
   SMLoc Start = getLexer().getLoc();
   M68kMemOp MemOp;
   MemOp.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
+  MemOp.SunSyntax = true;
   MemOp.Scale = 1;
   MemOp.IndexLong = true;
   MemOp.DispSize = 0;
@@ -1788,10 +1825,11 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
       return ParseStatus::Success;
     };
 
-    // A scaled register index can appear without a comma or displacement in
-    // Sun syntax, as in An@(d0:w:4). Distinguish that form from a symbol
-    // displacement before isExpr(), which also accepts every identifier.
-    bool HasBareScaledIndex = false;
+    // A register index can appear without a comma or displacement in Sun
+    // syntax, as in An@(d0), An@(d0:w), or An@(d0:w:4). Distinguish those
+    // forms from a symbol displacement before isExpr(), which also accepts
+    // every identifier.
+    bool HasBareIndex = false;
     if (getLexer().is(AsmToken::Identifier)) {
       StringRef Name = getLexer().getTok().getString();
       bool IsGeneralRegister =
@@ -1800,17 +1838,22 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
           Name[1] >= '0' && Name[1] <= '7';
       AsmToken IndexSuffix[4];
       unsigned NumSuffixTokens = getLexer().peekTokens(IndexSuffix);
-      HasBareScaledIndex =
-          IsGeneralRegister && NumSuffixTokens == 4 &&
-          IndexSuffix[0].is(AsmToken::Colon) &&
+      bool HasWidth =
+          NumSuffixTokens >= 2 && IndexSuffix[0].is(AsmToken::Colon) &&
           IndexSuffix[1].is(AsmToken::Identifier) &&
           (IndexSuffix[1].getString().equals_insensitive("w") ||
-           IndexSuffix[1].getString().equals_insensitive("l")) &&
-          IndexSuffix[2].is(AsmToken::Colon) &&
-          IndexSuffix[3].is(AsmToken::Integer);
+           IndexSuffix[1].getString().equals_insensitive("l"));
+      HasBareIndex =
+          IsGeneralRegister &&
+          ((NumSuffixTokens >= 1 && IndexSuffix[0].is(AsmToken::RParen)) ||
+           (HasWidth && NumSuffixTokens >= 3 &&
+            (IndexSuffix[2].is(AsmToken::RParen) ||
+             (NumSuffixTokens >= 4 &&
+              IndexSuffix[2].is(AsmToken::Colon) &&
+              IndexSuffix[3].is(AsmToken::Integer)))));
     }
 
-    if (HasBareScaledIndex) {
+    if (HasBareIndex) {
       Result = parseRegister(MemOp.InnerReg);
       if (!Result.isSuccess())
         return Error(getLexer().getLoc(), "expected index register");

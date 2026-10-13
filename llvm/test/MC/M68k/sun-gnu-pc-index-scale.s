@@ -9,10 +9,17 @@
 # retains its existing encoding.
 # CHECK: encoding: [0x3c,0x3b,0x1a,0x06]
 movew pc@(6:b,d1:l:2),d6
+# Default Sun widths are long with scale one. Resolved byte displacements use
+# the brief form without requiring an explicit :b.
+# CHECK: encoding: [0x3c,0x3b,0x18,0x06]
+movew pc@(6,d1),d6
 # CHECK: encoding: [0x4e,0xfb,0x08,0x00]
 jmp (0,%pc,%d0)
 # CHECK: encoding: [0x4e,0xfb,0x1a,0x06]
 jmp pc@(6:b,d1:l:2)
+# The same scaled brief encoding is available in the canonical syntax.
+# CHECK: encoding: [0x3c,0x3b,0x1a,0x06]
+move.w (6,%pc,%d1.l*2),%d6
 
 # An unresolved default-width Sun displacement uses the full long base
 # displacement; :b above is required to request a PC8 relocation.

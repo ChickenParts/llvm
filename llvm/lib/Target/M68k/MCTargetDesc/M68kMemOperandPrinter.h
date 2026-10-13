@@ -93,6 +93,7 @@ protected:
     impl().printDisp(MI, OpNum + M68k::PCRelDisp, O);
     O << ",%pc,";
     impl().printOperand(MI, OpNum + M68k::PCRelIndex, O);
+    impl().printScale(MI, OpNum + M68k::PCRelScale, O);
     O << ')';
   }
 

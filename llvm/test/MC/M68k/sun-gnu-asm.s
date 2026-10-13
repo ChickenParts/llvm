@@ -48,6 +48,18 @@ movel a0@(d0:w:4),a0
 # The comma form selects the same scaled brief extension.
 # CHECK: encoding: [0x20,0x70,0x04,0x00]
 movel a0@(0,d0:w:4),a0
+# Omitted index width and scale default to long and one; an explicit word
+# index changes only the size bit in the brief extension.
+# CHECK: encoding: [0x20,0x70,0x18,0x00]
+movel a0@(d1),a0
+# CHECK: encoding: [0x20,0x70,0x18,0x00]
+movel a0@(d1:l),a0
+# CHECK: encoding: [0x20,0x70,0x10,0x00]
+movel a0@(d1:w),a0
+# Other identifiers retain their displacement meaning.
+# CHECK: encoding: [0x20,0x28,0x00,0x00]
+# CHECK: fixup A - offset: 2, value: sun_displacement, kind: FK_Data_2
+movel a0@(sun_displacement:w),d0
 
 # Original code uses Sun's pc@(displacement,index) spelling. An explicit :b
 # retains the short PC-index fixup for unresolved displacements.

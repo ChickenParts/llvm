@@ -321,7 +321,8 @@ private:
                   SDValue &Index, SDValue &Scale, SDValue &IndexSize);
   bool SelectAL(SDNode *Parent, SDValue N, SDValue &Sym);
   bool SelectPCD(SDNode *Parent, SDValue N, SDValue &Imm);
-  bool SelectPCI(SDNode *Parent, SDValue N, SDValue &Imm, SDValue &Index);
+  bool SelectPCI(SDNode *Parent, SDValue N, SDValue &Imm, SDValue &Index,
+                 SDValue &Scale);
   bool SelectPCIBD(SDNode *Parent, SDValue N, SDValue &Imm, SDValue &Index,
                    SDValue &Scale);
 
@@ -1116,7 +1117,7 @@ bool M68kDAGToDAGISel::SelectPCD(SDNode *Parent, SDValue N, SDValue &Disp) {
 }
 
 bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
-                                 SDValue &Index) {
+                                 SDValue &Index, SDValue &Scale) {
   // A PC-relative mode is not memory alterable, so it cannot be the
   // destination of a write.  Without this the matcher happily selects
   // `move.l %d0, (sym,%pc)`, which GNU as rejects with "operands mismatch"
@@ -1142,6 +1143,7 @@ bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
   }
 
   Index = AM.IndexReg;
+  Scale = CurDAG->getTargetConstant(1, SDLoc(N), MVT::i8);
 
   if (getSymbolicDisplacement(AM, SDLoc(N), Disp)) {
     assert(!AM.Disp && "Should not be any displacement");
@@ -1157,12 +1159,8 @@ bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
 
 bool M68kDAGToDAGISel::SelectPCIBD(SDNode *Parent, SDValue N, SDValue &Disp,
                                    SDValue &Index, SDValue &Scale) {
-  // TODO: Implement the actual selection logic on SCALE. Currently this is
-  // just a placeholder.
-  if (SelectPCI(Parent, N, Disp, Index)) {
-    Scale = CurDAG->getTargetConstant(1, SDLoc(N), MVT::i8);
+  if (SelectPCI(Parent, N, Disp, Index, Scale))
     return true;
-  }
   return false;
 }
 bool M68kDAGToDAGISel::SelectARI(SDNode *Parent, SDValue N, SDValue &Base) {
@@ -1247,9 +1245,9 @@ bool M68kDAGToDAGISel::SelectInlineAsmMemoryOperand(
       return false;
     }
 
-    if (SelectPCI(nullptr, Op, Operands[1], Operands[2]) &&
+    if (SelectPCI(nullptr, Op, Operands[1], Operands[2], Operands[3]) &&
         addKind(Operands[0], AMK::k)) {
-      OutOps.insert(OutOps.end(), &Operands[0], Operands + 3);
+      OutOps.insert(OutOps.end(), &Operands[0], Operands + 4);
       return false;
     }
 

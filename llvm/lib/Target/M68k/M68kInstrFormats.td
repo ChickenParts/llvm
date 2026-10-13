@@ -109,6 +109,19 @@ class MxEncPCIndexBriefExt<string reg_opnd, string disp_opnd,
   );
 }
 
+class MxEncPCIndexBriefExtDynamic<string reg_opnd, string disp_opnd,
+                                  string scale_opnd> {
+  dag Value = (descend
+    (operand "$"#reg_opnd, 4, (decoder "DecodeIndexRegister")),
+    1,
+    (operand "$"#scale_opnd, 2, (encoder "encodeScale"),
+                                 (decoder "DecodeScale")),
+    0b0,
+    (operand "$"#disp_opnd, 8, (encoder "encodePCRelImm<8>"),
+                               (decoder "DecodePCRelDisp8"))
+  );
+}
+
 class MxEncBriefExtDynamic<string reg_opnd, string disp_opnd,
                            string size_w_l_opnd, string scale_opnd> {
   dag Value = (descend
@@ -177,9 +190,9 @@ class MxEncAddrMode_k<string opnd_name> : MxEncMemOp {
   let EA = (descend /*MODE*/0b111,
                     /*REGISTER*/0b011);
 
-  let Supplement = MxEncBriefExt<opnd_name#".index", opnd_name#".disp",
-                                 /*W/L*/true, /*SCALE*/1,
-                                 "encodePCRelImm<8>">.Value;
+  let Supplement = MxEncPCIndexBriefExtDynamic<opnd_name#".index",
+                                               opnd_name#".disp",
+                                               opnd_name#".scale">.Value;
 }
 
 class MxEncAddrMode_K<string opnd_name> : MxEncMemOp {
