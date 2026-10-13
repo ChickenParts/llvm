@@ -68,6 +68,10 @@ project(NeXTSTEPOriginalSources LANGUAGES C OBJC ASM)
 if(NOT CMAKE_C_COMPILER_TARGET STREQUAL "m68k-next-nextstep")
   message(FATAL_ERROR "Use the maintained NeXTSTEPToolchain.cmake")
 endif()
+if(NEXT_ENABLE_HISTORICAL_SOURCE_ADAPTERS)
+  message(FATAL_ERROR
+    "Historical consumer source adapters are disabled: they rewrite archived C, headers, or assembly instead of compiling original inputs. Use byte-identical source staging and native compiler support.")
+endif()
 set(NEXT_CLANG "${NEXT_TOOLCHAIN}/bin/clang" CACHE FILEPATH
   "Clang executable (runtime tools remain from NEXT_TOOLCHAIN)")
 if(NOT EXISTS "${NEXT_CLANG}" OR IS_DIRECTORY "${NEXT_CLANG}")
@@ -226,11 +230,6 @@ endfunction()
 next_command(echo cmds-42/bin/echo echo.c)
 next_command(wc cmds-42/usr.ucb/wc wc.c)
 next_command(diff cmds-42/bin/diff diff.c diffdir.c diffreg.c diff_vers.c)
-# This source predates the header's move from sys/ to mach-o/. Expose the
-# unchanged original SDK header under its old name in an output-only overlay.
-configure_file("${NEXT_SYSROOT}/usr/include/mach-o/loader.h"
-  "${CMAKE_BINARY_DIR}/archival-include/sys/loader.h" COPYONLY)
-target_include_directories(next_diff PRIVATE "${CMAKE_BINARY_DIR}/archival-include")
 target_compile_definitions(next_diff PRIVATE
   DIFF="/bin/diff" DIFFH="/usr/lib/diffh" PR="/bin/pr")
 next_command(diffh cmds-42/bin/diff diffh.c diffh_vers.c)
@@ -270,6 +269,15 @@ add_custom_target(nextstep-original-utilities-guest-bundle
   VERBATIM)
 
 include(LibraryTargets.cmake)
+add_custom_target(nextstep-original-source-identity
+  DEPENDS next_libdb_source_identity_test)
+message(STATUS
+  "Configuring source-identity targets only; historical consumer adapters are disabled")
+return()
+
+# Historical consumer targets below this point are retained temporarily for
+# source archaeology only. The unconditional return above keeps their
+# configure-time staging helpers out of the supported source-identity build.
 include(LibcTargets.cmake)
 include(MachTrapsTargets.cmake)
 include(ThreadsTargets.cmake)

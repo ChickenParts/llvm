@@ -53,9 +53,6 @@ if(NOT TARGET next_libdb)
   )
   set_target_properties(next_libdb PROPERTIES OUTPUT_NAME "next-original-db")
   target_include_directories(next_libdb PRIVATE "${NEXT_LIBDB_STAGING_DIR}")
-  # The old SDK supplied errno transitively; supply the original SDK
-  # declaration explicitly to every original libdb translation unit.
-  target_compile_options(next_libdb PRIVATE -include errno.h)
   target_link_libraries(next_libdb PRIVATE next_original_policy)
 endif()
 
@@ -101,6 +98,11 @@ if(NOT TARGET nextstep-original-libdb)
   add_custom_target(nextstep-original-libdb
     DEPENDS next_libdb next_libdb_smoke next_libdb_source_identity_test)
 endif()
+
+# The only consumer input staged by the supported default graph is pinned and
+# copied byte-for-byte. Stop before the archived libm/Objective-C adapter
+# helpers, which rewrite SDK headers and source files at configure time.
+return()
 
 if(NOT TARGET next_libm)
   # Compile the original SDK math headers into a build-only compatibility
