@@ -420,6 +420,23 @@ original handling. The stream audit is
 `/mnt/build/llvm/next98-wait-audit-20261013/parent-output-after-fork-audit.md`;
 the child-close path is `StmCtxDestroy` -> `CloseFile(..., true)` -> `UFClose`.
 
+The abort-diagnostic image
+`5c51f58200558e6a5ceffff71f6ae11b8b4390457b6558dbea69138c118a78dc`
+was then tested once on another fresh guest with the same empty-child control.
+Generation and copying returned zero; both VM files were 154061 bytes with
+BSD checksum `13115 151`. Fork and detach returned, the child entered
+`PS_COPROC_PS_EXECUTE`, and the wrapper reported status 134 after
+`Fatal system error at 0x4022c`. That address is the corresponding assertion's
+`CantHappen` return site in this image. No `CHILD_ABORT=...` line is visible,
+so the numeric abort code remains unknown. The compiled formatter passed six
+host golden-output checks, but that does not validate its target runtime
+imports or the guest write of its stack buffer. Investigation of that missing
+output remains open; neither this diagnostic nor full WindowServer execution
+is accepted. Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-child-abort-control-20261013/child-abort-result-20261013T033059Z.json`
+(SHA-256 `21f2b628653d56b747594e136037b817f1de2e3838904d435b2962b37db5f34d`).
+The guest was left untouched after the captured invocation.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
