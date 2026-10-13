@@ -21,6 +21,8 @@
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/Alignment.h"
+#include "llvm/Support/MathExtras.h"
 
 #include <sstream>
 
@@ -86,6 +88,7 @@ public:
                                SMLoc &EndLoc) override;
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
+  ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                                OperandVector &Operands, MCStreamer &Out,
                                uint64_t &ErrorInfo,
@@ -2175,6 +2178,8 @@ ParseStatus M68kAsmParser::parseFPUControlMask(OperandVector &Operands) {
 }
 
 static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
+  if (Name.equals_insensitive("link"))
+    return "link.w";
   if (Name.equals_insensitive("movb"))
     return "move.b";
   if (Name.equals_insensitive("movw"))
@@ -2262,9 +2267,10 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
 
   static constexpr StringLiteral SizeSuffixedMnemonics[] = {
       "add",  "adda", "addi", "addq",  "addx",  "and",   "andi",  "asl",
-      "asr",  "cas",  "cas2", "chk",   "chk2",  "cmp",   "cmp2",  "cmpa",
-      "cmpi", "cmpm", "divs", "divu",  "eor",   "eori",  "ext",   "extb",
-      "lsl",  "lsr",  "move", "movea", "movem", "movep", "moves", "muls",
+      "asr",  "cas",  "cas2", "chk",   "chk2",  "clr",   "cmp",   "cmp2",
+      "cmpa", "cmpi", "cmpm", "divs",  "divu",  "eor",   "eori",  "ext",
+      "extb", "lsl",  "lsr",  "move",  "movea", "movem", "movep", "moves",
+      "muls",
       "mulu", "neg",  "negx", "not",   "or",    "ori",   "rol",   "ror",
       "roxl", "roxr", "sub",  "suba",  "subi",  "subq",  "subx",  "tst"};
   for (StringRef SupportedStem : SizeSuffixedMnemonics) {
@@ -2278,6 +2284,40 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
     return Storage;
   }
   return StringRef();
+}
+
+ParseStatus M68kAsmParser::parseDirective(AsmToken DirectiveID) {
+  StringRef Name = DirectiveID.getString();
+  if (Name.equals_insensitive(".even")) {
+    if (Parser.parseEOL())
+      return ParseStatus::Failure;
+
+    getStreamer().emitValueToAlignment(Align(2), /*Fill=*/0,
+                                       /*ValueSize=*/1, /*MaxBytesToEmit=*/0);
+    return ParseStatus::Success;
+  }
+
+  if (!Name.equals_insensitive(".word"))
+    return ParseStatus::NoMatch;
+
+  bool Failed = Parser.parseMany([&]() {
+    const MCExpr *Value;
+    SMLoc ExprLoc = getLexer().getLoc();
+    if (parseDataExpr(Value))
+      return true;
+
+    if (const auto *Constant = dyn_cast<MCConstantExpr>(Value)) {
+      int64_t IntValue = Constant->getValue();
+      if (!isUIntN(16, static_cast<uint64_t>(IntValue)) &&
+          !isIntN(16, IntValue))
+        return Error(ExprLoc, "out of range literal value");
+      getStreamer().emitIntValue(static_cast<uint64_t>(IntValue), 2);
+    } else {
+      getStreamer().emitValue(Value, 2, ExprLoc);
+    }
+    return false;
+  });
+  return Failed ? ParseStatus::Failure : ParseStatus::Success;
 }
 
 void M68kAsmParser::eatComma() {
