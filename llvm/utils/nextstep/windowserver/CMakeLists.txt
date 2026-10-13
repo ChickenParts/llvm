@@ -90,6 +90,11 @@ set(NEXT_SOURCE_ADAPTERS "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.js
 set(NEXT_STARTUP_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/startup-diagnostics.json")
 set(NEXT_STARTUP_DIAGNOSTIC_COMPOSER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compose_source_adapters.rb")
 set(NEXT_STARTUP_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_startup_diagnostics.rb")
+set(NEXT_SDK_EVENT_ABI_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sdk_event_abi_probe.c")
+set(NEXT_SDK_EVENT_ABI_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_sdk_event_abi_probe.rb")
+set(NEXT_SDK_EVENT_ABI_HEADER "${NEXT_SYSROOT}/usr/include/bsd/dev/m68k/evio.h")
+set(NEXT_SDK_EVENT_ABI_HEADER_SHA256
+  "334bd9aec4f408bd3fd9a1259c9f448a125e3857b86bcf8d815de5efcebe40ac")
 if(NEXT_STARTUP_DIAGNOSTICS)
   set(NEXT_SOURCE_ADAPTERS
     "${CMAKE_BINARY_DIR}/generated/startup-diagnostic-source-patches.json")
@@ -687,6 +692,28 @@ add_custom_target(nextstep-windowserver-psvm
     "NOT ACCEPTED: exact guest recipe generated and reloaded PS.VM; full-server guest acceptance remains open. See staged-source/stage-status.json."
   DEPENDS nextstep-windowserver-stage nextstep-windowserver-develop-ps
   VERBATIM)
+set(NEXT_SDK_EVENT_ABI_DIR "${CMAKE_BINARY_DIR}/generated/abi")
+set(NEXT_SDK_EVENT_ABI_OBJECT "${NEXT_SDK_EVENT_ABI_DIR}/sdk-event-abi-probe.o")
+set(NEXT_SDK_EVENT_ABI_DEPFILE "${NEXT_SDK_EVENT_ABI_DIR}/sdk-event-abi-probe.d")
+set(NEXT_SDK_EVENT_ABI_TRACE "${NEXT_SDK_EVENT_ABI_DIR}/sdk-event-abi-include-trace.log")
+set(NEXT_SDK_EVENT_ABI_RECEIPT "${NEXT_SDK_EVENT_ABI_DIR}/sdk-event-abi-receipt.json")
+add_custom_command(
+  OUTPUT "${NEXT_SDK_EVENT_ABI_OBJECT}"
+  BYPRODUCTS "${NEXT_SDK_EVENT_ABI_DEPFILE}"
+    "${NEXT_SDK_EVENT_ABI_TRACE}" "${NEXT_SDK_EVENT_ABI_RECEIPT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_SDK_EVENT_ABI_SCRIPT}"
+    --clang "${NEXT_TOOLCHAIN}/bin/clang"
+    --source "${NEXT_SDK_EVENT_ABI_SOURCE}"
+    --sdk-include-root "${NEXT_SYSROOT}/usr/include"
+    --expected-header-sha256 "${NEXT_SDK_EVENT_ABI_HEADER_SHA256}"
+    --output-dir "${NEXT_SDK_EVENT_ABI_DIR}"
+  DEPENDS "${NEXT_SDK_EVENT_ABI_SOURCE}" "${NEXT_SDK_EVENT_ABI_SCRIPT}"
+    "${NEXT_SDK_EVENT_ABI_HEADER}" "${NEXT_TOOLCHAIN}/bin/clang"
+  DEPFILE "${NEXT_SDK_EVENT_ABI_DEPFILE}"
+  COMMENT "Compiling the pinned NeXTSTEP 3.1 event ABI assertions"
+  VERBATIM)
+add_custom_target(nextstep-windowserver-sdk-event-abi
+  DEPENDS "${NEXT_SDK_EVENT_ABI_OBJECT}")
 add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
