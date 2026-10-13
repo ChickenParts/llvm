@@ -190,6 +190,19 @@ remains running without a signal or reset. Frozen receipt:
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next98-c-startup-diagnostic-20261012/startup-diagnostic-receipt.json`
 (SHA-256 `67336b8c033543e2ec4d3d0d611fe595df891d1a6fc77ddeffecde8822dd266b`).
 
+A second fresh clone tested the same diagnostic PS with one expression change:
+`eventscontext (FORK_RETURN\n) print flush yield`. The transferred wrapper
+passed host and guest shell syntax checks and matched its recorded byte count
+and checksum. VM generation and copying returned status 0. This 251-byte
+expression reached `VM_SETUP_OK`, but neither `BEF_EVENTS` nor `FORK_RETURN`
+appeared in two unchanged no-input captures. It therefore does not separate
+fork creation from yielding and does not reproduce the first run's last
+boundary. The guest remains running and untouched. Interpreter execution
+before the event expression needs qualification before choosing deeper fork
+or scheduler instrumentation. Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-fork-yield-split-20261012/fork-yield-split-receipt.json`
+(SHA-256 `597fc43df2c4a323899edd8ddae993e95c1053cd1214ed72376ca1f57623a0de`).
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
