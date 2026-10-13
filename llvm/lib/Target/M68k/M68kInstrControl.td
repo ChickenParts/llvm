@@ -166,8 +166,9 @@ def MxJMPPCIFull16Class : MxOpClass<"JMPPCIFull16">;
 }
 let OperandType = "OPERAND_PCREL" in {
 def MxJMPPCIBrief
-    : MxMemOp<(ops i8imm:$disp, XR32:$index, scaleimm:$scale), MxSize32, "k",
-              "printPCI32Mem", MxJMPPCIBriefClass>;
+    : MxMemOp<(ops i8imm:$disp, XR32:$index, i8imm:$index_size,
+                   scaleimm:$scale), MxSize32, "k", "printPCI32Mem",
+              MxJMPPCIBriefClass>;
 def MxJMPPCIBriefW
     : MxMemOp<(ops i8imm:$disp, XR16:$index), MxSize32, "K",
               "printJMPPCIWordMem", MxJMPPCIBriefWClass>;

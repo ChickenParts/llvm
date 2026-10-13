@@ -322,7 +322,7 @@ private:
   bool SelectAL(SDNode *Parent, SDValue N, SDValue &Sym);
   bool SelectPCD(SDNode *Parent, SDValue N, SDValue &Imm);
   bool SelectPCI(SDNode *Parent, SDValue N, SDValue &Imm, SDValue &Index,
-                 SDValue &Scale);
+                 SDValue &IndexSize, SDValue &Scale);
   bool SelectPCIBD(SDNode *Parent, SDValue N, SDValue &Imm, SDValue &Index,
                    SDValue &Scale);
 
@@ -1117,7 +1117,8 @@ bool M68kDAGToDAGISel::SelectPCD(SDNode *Parent, SDValue N, SDValue &Disp) {
 }
 
 bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
-                                 SDValue &Index, SDValue &Scale) {
+                                 SDValue &Index, SDValue &IndexSize,
+                                 SDValue &Scale) {
   // A PC-relative mode is not memory alterable, so it cannot be the
   // destination of a write.  Without this the matcher happily selects
   // `move.l %d0, (sym,%pc)`, which GNU as rejects with "operands mismatch"
@@ -1143,6 +1144,7 @@ bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
   }
 
   Index = AM.IndexReg;
+  IndexSize = CurDAG->getTargetConstant(1, SDLoc(N), MVT::i8);
   Scale = CurDAG->getTargetConstant(1, SDLoc(N), MVT::i8);
 
   if (getSymbolicDisplacement(AM, SDLoc(N), Disp)) {
@@ -1159,7 +1161,8 @@ bool M68kDAGToDAGISel::SelectPCI(SDNode *Parent, SDValue N, SDValue &Disp,
 
 bool M68kDAGToDAGISel::SelectPCIBD(SDNode *Parent, SDValue N, SDValue &Disp,
                                    SDValue &Index, SDValue &Scale) {
-  if (SelectPCI(Parent, N, Disp, Index, Scale))
+  SDValue IndexSize;
+  if (SelectPCI(Parent, N, Disp, Index, IndexSize, Scale))
     return true;
   return false;
 }
@@ -1245,9 +1248,10 @@ bool M68kDAGToDAGISel::SelectInlineAsmMemoryOperand(
       return false;
     }
 
-    if (SelectPCI(nullptr, Op, Operands[1], Operands[2], Operands[3]) &&
+    if (SelectPCI(nullptr, Op, Operands[1], Operands[2], Operands[3],
+                  Operands[4]) &&
         addKind(Operands[0], AMK::k)) {
-      OutOps.insert(OutOps.end(), &Operands[0], Operands + 4);
+      OutOps.insert(OutOps.end(), &Operands[0], Operands + 5);
       return false;
     }
 

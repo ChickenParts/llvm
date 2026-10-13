@@ -509,7 +509,8 @@ def MxPCD # size : MxMemOp<(ops i16imm), ResSize,  "q", "printPCD"#size#"Mem", M
 // word, and the contents of the index register.  The value in the program
 // counter is the address of the extension word. This reference is classified as
 // a program reference.
-def MxPCI # size : MxMemOp<(ops i8imm:$disp, XR32:$index, scaleimm:$scale), ResSize,
+def MxPCI # size : MxMemOp<(ops i8imm:$disp, XR32:$index,
+                                i8imm:$index_size, scaleimm:$scale), ResSize,
                           "k", "printPCI"#size#"Mem", MxPCI>;
 } // foreach size
 
@@ -731,7 +732,7 @@ let WantsParent = true in {
   def MxCP_PCD   : ComplexPattern<iPTR, 1, "SelectPCD",
                                   [add, sub, mul, or, shl]>;
 
-  def MxCP_PCI   : ComplexPattern<iPTR, 3, "SelectPCI",
+  def MxCP_PCI   : ComplexPattern<iPTR, 4, "SelectPCI",
                                   [add, sub, mul, or, shl]>;
   def MxCP_PCIBD : ComplexPattern<iPTR, 3, "SelectPCIBD",
                                   [add, sub, mul, or, shl]>;

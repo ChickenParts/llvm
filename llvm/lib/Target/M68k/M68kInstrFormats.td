@@ -110,10 +110,10 @@ class MxEncPCIndexBriefExt<string reg_opnd, string disp_opnd,
 }
 
 class MxEncPCIndexBriefExtDynamic<string reg_opnd, string disp_opnd,
-                                  string scale_opnd> {
+                                  string size_w_l_opnd, string scale_opnd> {
   dag Value = (descend
     (operand "$"#reg_opnd, 4, (decoder "DecodeIndexRegister")),
-    0b1,
+    (operand "$"#size_w_l_opnd, 1),
     (operand "$"#scale_opnd, 2, (encoder "encodeScale"),
                                  (decoder "DecodeScale")),
     0b0,
@@ -191,6 +191,7 @@ class MxEncAddrMode_k<string opnd_name> : MxEncMemOp {
 
   let Supplement = MxEncPCIndexBriefExtDynamic<opnd_name#".index",
                                                opnd_name#".disp",
+                                               opnd_name#".index_size",
                                                opnd_name#".scale">.Value;
 }
 

@@ -2,6 +2,7 @@
 # RUN:   | FileCheck %s
 # RUN: llvm-mc -triple=m68k-unknown-linux-gnu -mcpu=M68020 -filetype=obj %s \
 # RUN:   -o %t.o
+# RUN: llvm-objdump -d --mcpu=M68020 %t.o | FileCheck %s --check-prefix=DIS
 # RUN: llvm-readobj -r %t.o | FileCheck %s --check-prefix=RELOC
 
 # NeXT Sun syntax can force the brief displacement width and encode an M68020
@@ -9,6 +10,16 @@
 # retains its existing encoding.
 # CHECK: encoding: [0x3c,0x3b,0x1a,0x06]
 movew pc@(6:b,d1:l:2),d6
+# The index width is independent of the scale.
+# CHECK: encoding: [0x3c,0x3b,0x10,0x06]
+# DIS: move.w (6,%pc,%d1.W), %d6
+movew pc@(6,d1:w),d6
+# CHECK: encoding: [0x3c,0x3b,0x10,0x06]
+# DIS: move.w (6,%pc,%d1.W), %d6
+movew pc@(6:b,d1:w),d6
+# CHECK: encoding: [0x3c,0x3b,0x12,0x06]
+# DIS: move.w (6,%pc,%d1.W*2), %d6
+movew pc@(6:b,d1:w:2),d6
 # Default Sun widths are long with scale one. Resolved byte displacements use
 # the brief form without requiring an explicit :b.
 # CHECK: encoding: [0x3c,0x3b,0x18,0x06]
@@ -17,6 +28,13 @@ movew pc@(6,d1),d6
 jmp (0,%pc,%d0)
 # CHECK: encoding: [0x4e,0xfb,0x1a,0x06]
 jmp pc@(6:b,d1:l:2)
+# JMP brief-index forms carry the same index-width and scale bits.
+# CHECK: encoding: [0x4e,0xfb,0x10,0x06]
+# DIS: jmp (6,%pc,%d1.W)
+jmp pc@(6,d1:w)
+# CHECK: encoding: [0x4e,0xfb,0x12,0x06]
+# DIS: jmp (6,%pc,%d1.W*2)
+jmp pc@(6:b,d1:w:2)
 # Canonical syntax keeps its full-format default; :b requests the same brief
 # encoding explicitly.
 # CHECK: encoding: [0x3c,0x3b,0x1a,0x06]

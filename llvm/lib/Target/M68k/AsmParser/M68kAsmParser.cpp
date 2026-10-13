@@ -905,6 +905,7 @@ void M68kOperand::addPCIOperands(MCInst &Inst, unsigned N) const {
 void M68kOperand::addPCIScaledOperands(MCInst &Inst, unsigned N) const {
   M68kOperand::addExpr(Inst, MemOp.OuterDisp);
   Inst.addOperand(MCOperand::createReg(MemOp.InnerReg));
+  Inst.addOperand(MCOperand::createImm(MemOp.IndexLong));
   Inst.addOperand(MCOperand::createImm(MemOp.Scale));
 }
 
