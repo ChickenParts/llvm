@@ -859,7 +859,8 @@ bool M68kOperand::isPCI() const {
   }
 
   int64_t Value;
-  return MemOp.OuterDisp->evaluateAsAbsolute(Value) && isInt<8>(Value);
+  return MemOp.SunSyntax && MemOp.OuterDisp->evaluateAsAbsolute(Value) &&
+         isInt<8>(Value);
 }
 bool M68kOperand::isJMPPCIBrief() const {
   if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
@@ -871,6 +872,11 @@ bool M68kOperand::isJMPPCIBrief() const {
 
   if (MemOp.DispSize == 8)
     return true;
+
+  // Preserve canonical M68020 scaled JMPs in the full-format path unless
+  // the source explicitly requests a brief displacement.
+  if (MemOp.Scale != 1 && !MemOp.SunSyntax)
+    return false;
 
   // An unresolved default-width Sun displacement uses a full extension;
   // keep the existing canonical brief-fixup behavior.

@@ -17,13 +17,14 @@ movew pc@(6,d1),d6
 jmp (0,%pc,%d0)
 # CHECK: encoding: [0x4e,0xfb,0x1a,0x06]
 jmp pc@(6:b,d1:l:2)
-# The same scaled brief encoding is available in the canonical syntax.
+# Canonical syntax keeps its full-format default; :b requests the same brief
+# encoding explicitly.
 # CHECK: encoding: [0x3c,0x3b,0x1a,0x06]
-move.w (6,%pc,%d1.l*2),%d6
+move.w (6:b,%pc,%d1.l*2),%d6
 
 # An unresolved default-width Sun displacement uses the full long base
 # displacement; :b above is required to request a PC8 relocation.
-# CHECK: encoding: [0x4e,0xfb,0x1b,0x30,0x00,0x00,0x00,0x00]
+# CHECK: encoding: [0x4e,0xfb,0x1b,0x30,A,A,A,A]
 # CHECK: fixup A - offset: 4, value: external_default+2, kind: FK_PCRel_4
 jmp pc@(external_default,d1:l:2)
 

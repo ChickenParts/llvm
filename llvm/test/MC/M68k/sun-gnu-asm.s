@@ -57,7 +57,7 @@ movel a0@(d1:l),a0
 # CHECK: encoding: [0x20,0x70,0x10,0x00]
 movel a0@(d1:w),a0
 # Other identifiers retain their displacement meaning.
-# CHECK: encoding: [0x20,0x28,0x00,0x00]
+# CHECK: encoding: [0x20,0x28,A,A]
 # CHECK: fixup A - offset: 2, value: sun_displacement, kind: FK_Data_2
 movel a0@(sun_displacement:w),d0
 
