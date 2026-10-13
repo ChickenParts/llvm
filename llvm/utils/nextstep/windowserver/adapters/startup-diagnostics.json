@@ -98,6 +98,10 @@
         "after": "  write(1, \"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\", sizeof(\"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\") - 1);\n  if (psExecute(ctx->kernel->startup)) {\n"
       },
       {
+        "before": "  if (psExecute(ctx->kernel->startup)) {\n",
+        "after": "  if (psExecute(ctx->kernel->startup)) {\n    char abortLine[] = \"STARTUP_DIAG: CHILD_ABORT=0x00000000\\n\";\n    const char abortDigits[] = \"0123456789ABCDEF\";\n    unsigned long abortBits = (unsigned long)GetAbort();\n    int abortIndex;\n    for (abortIndex = 0; abortIndex < 8; abortIndex++)\n      abortLine[sizeof(\"STARTUP_DIAG: CHILD_ABORT=0x\") - 1 + abortIndex] =\n          abortDigits[(abortBits >> (28 - 4 * abortIndex)) & 0xf];\n    write(1, abortLine, sizeof(abortLine) - 1);\n"
+      },
+      {
         "before": "  Begin (rootShared->vm.Shared.sysDict);\n  Begin (rootShared->vm.Shared.sharedDict);\n  Begin (trickyUserDict);\n\n  PSMakeRunnable(ctx);\n\n  if (originalCtx != NIL)\n",
         "after": "  Begin (rootShared->vm.Shared.sysDict);\n  Begin (rootShared->vm.Shared.sharedDict);\n  Begin (trickyUserDict);\n\n  write(1, \"STARTUP_DIAG: PSMAKE_RUNNABLE_BEFORE\\n\", sizeof(\"STARTUP_DIAG: PSMAKE_RUNNABLE_BEFORE\\n\") - 1);\n  PSMakeRunnable(ctx);\n\n  if (originalCtx != NIL)\n"
       }

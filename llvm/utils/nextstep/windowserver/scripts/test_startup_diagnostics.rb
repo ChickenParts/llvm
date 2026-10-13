@@ -116,6 +116,7 @@ context_fork_anchors = {
   "CHILD_ID_PUSHED" => "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n",
   "FORK_RUNNABLE" => "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n"
 }
+child_abort_anchor = "  if (psExecute(ctx->kernel->startup)) {\n"
 
 Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
   disabled_output = File.join(directory, "base-adapters.json")
@@ -168,6 +169,8 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
         assert(original.scan(anchor).length == 1,
                "#{relative_path} needs one unique #{marker} source anchor")
       end
+      assert(original.scan(child_abort_anchor).length == 1,
+             "#{relative_path} needs one unique child abort source anchor")
     elsif relative_path == "graphics/gstates.c"
       graphics_copy_anchors.each do |marker, anchor|
         assert(original.scan(anchor).length == 1,
@@ -221,6 +224,44 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
                    end
         assert(staged.include?(expected),
                "#{relative_path} placed #{marker} outside its audited PSFork boundary")
+      end
+
+      abort_marker = "STARTUP_DIAG: CHILD_ABORT=0x00000000\n"
+      assert(!base_only.first.include?("STARTUP_DIAG: CHILD_ABORT="),
+             "default adapters unexpectedly contain the child abort diagnostic")
+      abort_format = [
+        child_abort_anchor,
+        "    char abortLine[] = #{abort_marker.inspect};\n",
+        "    const char abortDigits[] = \"0123456789ABCDEF\";\n",
+        "    unsigned long abortBits = (unsigned long)GetAbort();\n",
+        "    int abortIndex;\n",
+        "    for (abortIndex = 0; abortIndex < 8; abortIndex++)\n",
+        "      abortLine[sizeof(\"STARTUP_DIAG: CHILD_ABORT=0x\") - 1 + abortIndex] =\n",
+        "          abortDigits[(abortBits >> (28 - 4 * abortIndex)) & 0xf];\n",
+        "    write(1, abortLine, sizeof(abortLine) - 1);\n"
+      ].join
+      abort_diagnostic = abort_format + [
+        "    Assert(GetAbort() == PS_TERMINATE);\n",
+        "    StmCtxDestroy();\n"
+      ].join
+      assert(staged.include?(abort_diagnostic),
+             "child abort value must be written before the unchanged PS_TERMINATE assertion")
+      assert(abort_format.scan("GetAbort()").length == 1,
+             "child abort value must be captured exactly once")
+
+      abort_format_vectors = {
+        0 => "00000000",
+        -10 => "FFFFFFF6",
+        0x7fff_ffff => "7FFFFFFF",
+        -0x8000_0000 => "80000000"
+      }
+      abort_format_vectors.each do |value, expected_hex|
+        bits = value & 0xffff_ffff
+        actual_hex = 8.times.map do |index|
+          ((bits >> (28 - 4 * index)) & 0xf).to_s(16)
+        end.join.upcase
+        assert(actual_hex == expected_hex,
+               "32-bit child abort formatting mismatch for #{value}: #{actual_hex}")
       end
     elsif relative_path == "graphics/gstates.c"
       declaration = "extern int write(int, const void *, int);"
