@@ -234,6 +234,30 @@ inspection while PS runs. After PS exits, persist its status and sync again.
 A non-atomic observation of a live disk may omit dirty metadata; missing files
 in that observation do not prove that the guest failed to create them.
 
+The MAC75 normal-startup trial built from `00277de4b893` established the first
+event failure. The isolated 253-action Ninja build and staged-C diagnostic
+fixtures passed. Driver initialization and package registration returned;
+the forked event context reached `PSInitEvents` and opened `/dev/ev0` as fd 7.
+Its request to map 8192 bytes at `0x0024C000` returned -1 with errno 22
+(`EINVAL`). The original `evmmap failure` error path exited, and the wrapper
+persisted actual status `255`. The nonzero errno recorded after successful
+open/allocation is stale state, not an additional failure. No raw offset
+words or `EVIOSEP` result were reached, so event mapping, port binding,
+cursor/display registration and desktop acceptance remain open in #147/#98.
+
+Root resolved and independently extracted the log and status by pathname
+and inode from a read-only QMP NBD observation of the active MAC75 disk.
+That observation exposed the staged tree which earlier direct live QCOW2
+reads missed; it remains a non-atomic observation, not a frozen guest snapshot.
+The log is 2622 bytes, SHA-256
+`ac6e86f0bbc588e65c341e7370813bee73ce4e7060b672d027ea993540fa86a4`;
+the four-byte status file contains `255\n`, SHA-256
+`ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4`.
+Evidence is `/mnt/build/llvm/next75-event-result-readonly-20261013/`, including
+`root-result-verification.json` (SHA-256
+`396cec04b44d1eed2cbda1566529474b562ee154946d4ee5b63f67fb630d2f2e`).
+No input, signal, reset or timeout followed the single wrapper invocation.
+
 The opt-in diagnostic built from `867a73e4f51a` passed the maintained
 manifest and bundle checks. The default image remained byte-identical
 (SHA-256 `9eb6153f9ea63c11dee81a4d057b4ddceca0fc5485325d8619715f3ac40c1406`).
