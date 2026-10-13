@@ -34,6 +34,8 @@ composer_path = File.join(__dir__, "compose_source_adapters.rb")
 base_bytes = File.binread(base_path)
 base_sha256 = Digest::SHA256.hexdigest(base_bytes)
 diagnostics = JSON.parse(File.read(diagnostic_path))
+assert(diagnostics.key?("graphics/gstates.c"),
+       "startup diagnostics omit pinned graphics/gstates.c GStackCopy anchors")
 
 diagnostic_markers_by_source = {
   "product/nextmain.c" => [
@@ -66,9 +68,40 @@ diagnostic_markers_by_source = {
     "STARTUP_DIAG: MARK_CLEARED\n",
     "STARTUP_DIAG: CHILD_ID_PUSHED\n",
     "STARTUP_DIAG: FORK_RUNNABLE\n"
+  ],
+  "graphics/gstates.c" => [
+    "STARTUP_DIAG: GSCOPY_ENTER\n",
+    "STARTUP_DIAG: GSCOPY_CHILD_DRAIN_BEFORE_RESTORE\n",
+    "STARTUP_DIAG: GSCOPY_CHILD_DRAIN_AFTER_RESTORE\n",
+    "STARTUP_DIAG: GSCOPY_CHILD_DRAIN_COMPLETE\n",
+    "STARTUP_DIAG: GSCOPY_STATE_ALLOC_BEFORE\n",
+    "STARTUP_DIAG: GSCOPY_STATE_ALLOC_AFTER\n",
+    "STARTUP_DIAG: GSCOPY_STATE_COPY_BEFORE\n",
+    "STARTUP_DIAG: GSCOPY_STATE_COPY_AFTER\n",
+    "STARTUP_DIAG: GSCOPY_ADD_REFS_BEFORE\n",
+    "STARTUP_DIAG: GSCOPY_ADD_REFS_AFTER\n",
+    "STARTUP_DIAG: GSCOPY_PARENT_ADVANCE_BEFORE\n",
+    "STARTUP_DIAG: GSCOPY_PARENT_ADVANCE_AFTER\n",
+    "STARTUP_DIAG: GSCOPY_FINAL_RETURN\n"
   ]
 }
 diagnostic_markers = diagnostic_markers_by_source.values.flatten
+graphics_copy_anchors = {
+  "GSCOPY_ENTER" => "public procedure GStackCopy (original)\n    PGState original;\n{\n  PGState gState, prevGState;\n",
+  "GSCOPY_CHILD_DRAIN_BEFORE_RESTORE" => "  while (gs)\n    GStackRestore(true);\n\n",
+  "GSCOPY_CHILD_DRAIN_AFTER_RESTORE" => "  while (gs)\n    GStackRestore(true);\n\n",
+  "GSCOPY_CHILD_DRAIN_COMPLETE" => "  while (gs)\n    GStackRestore(true);\n\n",
+  "GSCOPY_STATE_ALLOC_BEFORE" => "    gState = (PGState)os_newelement(gsStorage);\n",
+  "GSCOPY_STATE_ALLOC_AFTER" => "    gState = (PGState)os_newelement(gsStorage);\n",
+  "GSCOPY_STATE_COPY_BEFORE" => "    *gState = *original;\n",
+  "GSCOPY_STATE_COPY_AFTER" => "    *gState = *original;\n",
+  "GSCOPY_ADD_REFS_BEFORE" => "    GSAddRefs(gState);\n",
+  "GSCOPY_ADD_REFS_AFTER" => "    GSAddRefs(gState);\n",
+  "GSCOPY_PARENT_ADVANCE_BEFORE" => "    original = original->previous;\n",
+  "GSCOPY_PARENT_ADVANCE_AFTER" => "    original = original->previous;\n",
+  "GSCOPY_FINAL_RETURN" => "  gstack->gss = gs;\n"
+}
+graphics_copy_marker_order = graphics_copy_anchors.keys
 context_fork_anchors = {
   "FORK_ENTER" => "  DebugAssert (currentPSContext != NIL);\n",
   "FORK_STREAMS_OK" => "  if (!PSNewContextStms(&in, &out)) LimitCheck();\n",
@@ -135,6 +168,11 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
         assert(original.scan(anchor).length == 1,
                "#{relative_path} needs one unique #{marker} source anchor")
       end
+    elsif relative_path == "graphics/gstates.c"
+      graphics_copy_anchors.each do |marker, anchor|
+        assert(original.scan(anchor).length == 1,
+               "#{relative_path} needs one unique #{marker} source anchor")
+      end
     end
     diagnostic_markers.each do |marker|
       marker_literal = marker.inspect
@@ -184,6 +222,66 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
         assert(staged.include?(expected),
                "#{relative_path} placed #{marker} outside its audited PSFork boundary")
       end
+    elsif relative_path == "graphics/gstates.c"
+      declaration = "extern int write(int, const void *, int);"
+      declaration_offset = staged.index(declaration)
+      assert(staged.scan(declaration).length == 1 && declaration_offset &&
+             declaration_offset < staged.index("public procedure GStackCopy (original)"),
+             "graphics diagnostics need one file-scope write declaration before GStackCopy")
+
+      call_offsets = graphics_copy_marker_order.map do |marker|
+        marker_literal = "STARTUP_DIAG: #{marker}\n".inspect
+        call = "write(1, #{marker_literal}, sizeof(#{marker_literal}) - 1);"
+        offset = staged.index(call)
+        assert(offset, "#{relative_path} omitted the #{marker} call")
+        offset
+      end
+      assert(call_offsets == call_offsets.sort,
+             "#{relative_path} reordered the GStackCopy phase markers")
+
+      drain_markers = graphics_copy_marker_order[1, 3].map do |marker|
+        marker_literal = "STARTUP_DIAG: #{marker}\n".inspect
+        "write(1, #{marker_literal}, sizeof(#{marker_literal}) - 1);"
+      end
+      drain = "  while (gs) {\n    #{drain_markers[0]}\n    GStackRestore(true);\n    #{drain_markers[1]}\n  }\n  #{drain_markers[2]}\n"
+      assert(staged.include?(drain),
+             "#{relative_path} must bracket every child GStackRestore and mark drain completion")
+
+      operation_markers = {
+        "GSCOPY_STATE_ALLOC_BEFORE" => "    gState = (PGState)os_newelement(gsStorage);\n",
+        "GSCOPY_STATE_COPY_BEFORE" => "    *gState = *original;\n",
+        "GSCOPY_ADD_REFS_BEFORE" => "    GSAddRefs(gState);\n",
+        "GSCOPY_PARENT_ADVANCE_BEFORE" => "    original = original->previous;\n"
+      }
+      operation_markers.each do |marker, operation|
+        marker_literal = "STARTUP_DIAG: #{marker}\n".inspect
+        call = "write(1, #{marker_literal}, sizeof(#{marker_literal}) - 1);"
+        assert(staged.include?("    #{call}\n#{operation}"),
+               "#{relative_path} misplaced #{marker}")
+      end
+      operation_afters = {
+        "GSCOPY_STATE_ALLOC_AFTER" => "    gState = (PGState)os_newelement(gsStorage);",
+        "GSCOPY_STATE_COPY_AFTER" => "    *gState = *original;",
+        "GSCOPY_ADD_REFS_AFTER" => "    GSAddRefs(gState);",
+        "GSCOPY_PARENT_ADVANCE_AFTER" => "    original = original->previous;"
+      }
+      operation_afters.each do |marker, operation|
+        marker_literal = "STARTUP_DIAG: #{marker}\n".inspect
+        call = "write(1, #{marker_literal}, sizeof(#{marker_literal}) - 1);"
+        assert(staged.include?("#{operation}\n    #{call}"),
+               "#{relative_path} misplaced #{marker}")
+      end
+      copy_before = "STARTUP_DIAG: GSCOPY_STATE_COPY_BEFORE\n".inspect
+      copy_after = "STARTUP_DIAG: GSCOPY_STATE_COPY_AFTER\n".inspect
+      assert(staged.include?("    *gState = *original;\n"),
+             "#{relative_path} dropped the original GState structure copy")
+      assert(staged.index(copy_before) < staged.index("    *gState = *original;\n") &&
+             staged.index("    *gState = *original;\n") < staged.index(copy_after),
+             "#{relative_path} must bracket the original GState structure copy")
+      final_marker = "STARTUP_DIAG: GSCOPY_FINAL_RETURN\n".inspect
+      assert(staged.include?("  gstack->gss = gs;\n" +
+                            "  write(1, #{final_marker}, sizeof(#{final_marker}) - 1);\n"),
+             "#{relative_path} must mark the final gstack assignment/return boundary")
     end
     diagnostic_markers.each do |marker|
       marker_literal = marker.inspect
