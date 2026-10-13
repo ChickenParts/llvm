@@ -309,6 +309,11 @@ multiclass MxBiArOp_AF<string MN, SDNode NODE, bits<4> CMD> {
 
 defm ADD : MxBiArOp_DF<"add",  MxAdd, 1, 0xD, 0x6>;
 defm ADD : MxBiArOp_AF<"adda", MxAdd, 0xD>;
+// ADD.L absolute-long memory-to-Dn uses the same destination/opmode encoding
+// as the other source-EA forms, with a four-byte absolute address extension.
+def ADD32db : MxBiArOp_R_RM<"add", MxAdd, MxType32d, MxDivPairAL32,
+                            MxType32.BPat, 0xD,
+                            MxEncAddrMode_abs<"opd", true>>;
 defm SUB : MxBiArOp_DF<"sub",  MxSub, 0, 0x9, 0x4>;
 defm SUB : MxBiArOp_AF<"suba", MxSub, 0x9>;
 
