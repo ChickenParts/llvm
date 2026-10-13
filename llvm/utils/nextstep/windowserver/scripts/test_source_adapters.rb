@@ -93,10 +93,17 @@ if source_root
     ],
     "product/pscontext.c" => [
       "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n",
-      "\t*in = StmCreate(&closedStmProcs, 0);\n\t*out = stm = currentPSContext->out;\n\tif (*in == NULL)\n\t\treturn false;\n",
-      "\tif (stm->procs == &ipcStmProcs)\n\t    stmRef++;",
+      "\t*in = StmCreate(&closedStmProcs, 0);\n\tif (*in == NIL) return false;\n\t*out = stm = currentPSContext->out;\n",
+      "\tif (stm->procs == &ipcStmProcs) {\n\t    stmRef++;",
       "\treturn true;\n}\n",
-      "\textern readonly StmProcs ipcStmProcs;\n"
+      "\textern readonly StmProcs ipcStmProcs;\n",
+      "public procedure PSDiscardFailedUnixContextStms(Stm in, Stm out)\n"
+    ],
+    "postscript/contextimpl.c" => [
+      "public procedure PSCleanupFailedUnixContextStms(in, out, parentOut)\n",
+      "if (out == NIL || out == parentOut || out->procs != &unixStmProcs) return;\n",
+      "sb->stm = NIL;\n        sb->generation++;\n",
+      "if (ctx == NIL)\n      PSCleanupFailedUnixContextStms(in, out, old->out);\n"
     ]
   }
   expected_outputs.each do |relative_path, expected_fragments|
