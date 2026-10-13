@@ -179,6 +179,13 @@ failed. `HANDLER_ENTER` is reached only on the
 exception path. The runnable marker follows `PSMakeRunnable`; it does not show
 that the child was scheduled or executed. These markers locate boundaries
 reached in that run without establishing a cause or full-server acceptance.
+If child startup returns an interpreter abort, one additional raw write emits
+`STARTUP_DIAG: CHILD_ABORT=0x????????`, rendering the low 32 bits of `GetAbort()`
+as eight uppercase hexadecimal digits immediately before the unchanged
+`PS_TERMINATE` assertion. This classifies the value without altering error
+handling or identifying its cause. The exact formatter block was separately
+compiled as C89 and executed against six golden outputs, including negative
+values and signed 32-bit boundaries, through a Ninja target.
 The option is OFF by default; the checked-in normal adapter map and original
 source files remain unchanged. Provenance hashes whichever adapter map the
 build selects, so an opt-in diagnostic build has a distinct fingerprint. The
