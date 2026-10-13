@@ -207,6 +207,21 @@ build selects, so an opt-in diagnostic build has a distinct fingerprint. The
 diagnostic source hashes and replacement matches, deterministic composition,
 and selected-map provenance.
 
+For a separate event-driver probe, configure with
+`-DNEXT_EVENT_ABI_DIAGNOSTICS=ON`; it can be combined with
+`-DNEXT_STARTUP_DIAGNOSTICS=ON`. The probe marks entry to `PSInitEvents` and
+records `open`, `mmap`, and `EVIOSEP` results, the requested `valloc` address
+interval, and the first two raw big-endian 32-bit words from the mapped header.
+It exits before assigning or dereferencing the original shared-memory aliases.
+The interval is the requested address plus length, not proof of the kernel's
+actual mapping. The pinned mk-108.1 source models `mmap` as a 0/-1 status call;
+because the guest kernel is mk-149.22, a positive result is reported as an
+unconfirmed convention and exits with status 148 before reading the header.
+Status 147 means only that this bounded diagnostic reached successful
+`EVIOSEP`; it is not event-server or guest acceptance. Original negative
+`open`, `mmap`, and `EVIOSEP` paths still call their existing `perror` and
+`exit` after restoring the captured errno. The probe option is OFF by default.
+
 The opt-in diagnostic built from `867a73e4f51a` passed the maintained
 manifest and bundle checks. The default image remained byte-identical
 (SHA-256 `9eb6153f9ea63c11dee81a4d057b4ddceca0fc5485325d8619715f3ac40c1406`).

@@ -34,6 +34,8 @@ set(NEXT_BUILD_STAGE "" CACHE STRING
 set_property(CACHE NEXT_BUILD_STAGE PROPERTY STRINGS DEVELOP EXPORT)
 option(NEXT_STARTUP_DIAGNOSTICS
   "Stage hash-guarded raw-write markers around WindowServer startup calls" OFF)
+option(NEXT_EVENT_ABI_DIAGNOSTICS
+  "Stage an opt-in NeXTSTEP event-driver ABI probe before shared-memory aliases" OFF)
 
 foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_LIBC_SOURCE_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
               NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
@@ -88,21 +90,40 @@ set(NEXT_COMPAT_STARTUP_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/prepare_com
 set(NEXT_STARTUP_IND_LIST "${NEXT_LIBC_SOURCE_ROOT}/libc/IND_LIST")
 set(NEXT_SOURCE_ADAPTERS "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json")
 set(NEXT_STARTUP_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/startup-diagnostics.json")
+set(NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/event-abi-diagnostics.json")
 set(NEXT_STARTUP_DIAGNOSTIC_COMPOSER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compose_source_adapters.rb")
 set(NEXT_STARTUP_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_startup_diagnostics.rb")
+set(NEXT_EVENT_ABI_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_event_abi_diagnostics.rb")
 set(NEXT_SDK_EVENT_ABI_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sdk_event_abi_probe.c")
 set(NEXT_SDK_EVENT_ABI_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_sdk_event_abi_probe.rb")
 set(NEXT_SDK_EVENT_ABI_HEADER "${NEXT_SYSROOT}/usr/include/bsd/dev/m68k/evio.h")
 set(NEXT_SDK_EVENT_ABI_HEADER_SHA256
   "334bd9aec4f408bd3fd9a1259c9f448a125e3857b86bcf8d815de5efcebe40ac")
-if(NEXT_STARTUP_DIAGNOSTICS)
-  set(NEXT_SOURCE_ADAPTERS
-    "${CMAKE_BINARY_DIR}/generated/startup-diagnostic-source-patches.json")
+if(NEXT_STARTUP_DIAGNOSTICS OR NEXT_EVENT_ABI_DIAGNOSTICS)
+  if(NEXT_STARTUP_DIAGNOSTICS AND NEXT_EVENT_ABI_DIAGNOSTICS)
+    set(NEXT_SOURCE_ADAPTERS
+      "${CMAKE_BINARY_DIR}/generated/combined-diagnostic-source-patches.json")
+  elseif(NEXT_EVENT_ABI_DIAGNOSTICS)
+    set(NEXT_SOURCE_ADAPTERS
+      "${CMAKE_BINARY_DIR}/generated/event-abi-diagnostic-source-patches.json")
+  else()
+    set(NEXT_SOURCE_ADAPTERS
+      "${CMAKE_BINARY_DIR}/generated/startup-diagnostic-source-patches.json")
+  endif()
+  set(diagnostic_adapter_command
+    "${NEXT_RUBY}" "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
+    --base-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
+    --output "${NEXT_SOURCE_ADAPTERS}")
+  if(NEXT_STARTUP_DIAGNOSTICS)
+    list(APPEND diagnostic_adapter_command
+      --diagnostic-patches "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}")
+  endif()
+  if(NEXT_EVENT_ABI_DIAGNOSTICS)
+    list(APPEND diagnostic_adapter_command
+      --diagnostic-patches "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}")
+  endif()
   execute_process(
-    COMMAND "${NEXT_RUBY}" "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
-      --base-adapters "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
-      --diagnostic-patches "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
-      --output "${NEXT_SOURCE_ADAPTERS}"
+    COMMAND ${diagnostic_adapter_command}
     RESULT_VARIABLE diagnostic_adapter_status
     OUTPUT_VARIABLE diagnostic_adapter_hash
     ERROR_VARIABLE diagnostic_adapter_error
@@ -110,13 +131,20 @@ if(NEXT_STARTUP_DIAGNOSTICS)
   if(NOT diagnostic_adapter_status EQUAL 0)
     message(FATAL_ERROR "Could not compose startup diagnostic source adapters:\n${diagnostic_adapter_error}")
   endif()
-  message(STATUS "Temporary raw-write startup diagnostics enabled (${diagnostic_adapter_hash})")
+  message(STATUS "Temporary raw-write diagnostic adapters enabled (${diagnostic_adapter_hash})")
+  if(NEXT_STARTUP_DIAGNOSTICS)
+    message(STATUS "WindowServer startup diagnostics enabled")
+  endif()
+  if(NEXT_EVENT_ABI_DIAGNOSTICS)
+    message(STATUS "NeXTSTEP event ABI diagnostics enabled; success exit 147 means probe complete only")
+  endif()
 else()
-  message(STATUS "Temporary raw-write startup diagnostics disabled; using archival source adapters unchanged")
+  message(STATUS "Temporary diagnostics disabled; using archival source adapters unchanged")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
   "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
+  "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}"
   "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}")
 file(READ "${NEXT_COMPAT_PIN}" NEXT_COMPAT_PIN_JSON)
 string(JSON NEXT_COMPAT_SOURCE_RELATIVE GET "${NEXT_COMPAT_PIN_JSON}" relative_path)
@@ -245,8 +273,11 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_context_stream_ownership.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_context_stream_rollback.rb"
   "${NEXT_STARTUP_DIAGNOSTIC_TEST}"
+  "${NEXT_EVENT_ABI_DIAGNOSTIC_TEST}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/event_abi_diagnostic_harness.c.in"
   "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
   "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
+  "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
@@ -725,6 +756,9 @@ add_custom_target(nextstep-windowserver-manifest-tests
     --source-root "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${NEXT_STARTUP_DIAGNOSTIC_TEST}"
     --source-root "${NEXT_SOURCE_ROOT}"
+  COMMAND "${NEXT_RUBY}" "${NEXT_EVENT_ABI_DIAGNOSTIC_TEST}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --test-root "${CMAKE_BINARY_DIR}/event-abi-diagnostic-test"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"

@@ -1,0 +1,34 @@
+{
+  "mousekeyboard/routines.c": {
+    "id": "event-abi-runtime-probe",
+    "input_sha256": "b31f43925225e3f4b4c47656793075cd9c0ce327f97841dad094baa86aa63e4c",
+    "replacements": [
+      {
+        "before": "int evFd = -1;\nNXCursorInfo nxCursorInfo;\n",
+        "after": "extern int errno;\nextern int write(int, const void *, int);\n\nstatic void EventAbiDiagText(const char *text)\n{\n    while (*text) write(1, text++, 1);\n}\n\nstatic void EventAbiDiagNibbles(unsigned long value, int bits)\n{\n    static const char digits[] = \"0123456789ABCDEF\";\n    int shift;\n    for (shift = bits - 4; shift >= 0; shift -= 4)\n        write(1, &digits[(value >> shift) & 0xf], 1);\n}\n\nstatic void EventAbiDiagField(const char *name, unsigned long value)\n{\n    int savedErrno;\n    savedErrno = errno;\n    EventAbiDiagText(\"EVENT_ABI_DIAG: \");\n    EventAbiDiagText(name);\n    EventAbiDiagText(\"=0x\");\n    EventAbiDiagNibbles(value & 0xffffffffUL, 32);\n    EventAbiDiagText(\"\\n\");\n    errno = savedErrno;\n}\n\nstatic void EventAbiDiagPointer(const char *name, const void *value)\n{\n    int savedErrno;\n    savedErrno = errno;\n    EventAbiDiagText(\"EVENT_ABI_DIAG: \");\n    EventAbiDiagText(name);\n    EventAbiDiagText(\"=0x\");\n    EventAbiDiagNibbles((unsigned long)value, (int)(sizeof(unsigned long) * 8));\n    EventAbiDiagText(\"\\n\");\n    errno = savedErrno;\n}\n\nstatic unsigned long EventAbiDiagReadBE32(const unsigned char *bytes)\n{\n    return ((unsigned long)bytes[0] << 24) |\n           ((unsigned long)bytes[1] << 16) |\n           ((unsigned long)bytes[2] << 8) |\n           (unsigned long)bytes[3];\n}\n\nint evFd = -1;\nNXCursorInfo nxCursorInfo;\n"
+      },
+      {
+        "before": "int InitMouseEvents(port_t eventPort)\n{\n    int size, pagemask;\n    EvOffsets *evo;\n",
+        "after": "int InitMouseEvents(port_t eventPort)\n{\n    int size, pagemask;\n    EvOffsets *evo;\n    unsigned char *raw;\n    int openErrno, allocErrno, mapResult, mapErrno, portResult, portErrno;\n"
+      },
+      {
+        "before": "    /* If we can't open ev0, there is another PS running, so give up */\n    if ((evFd = open(\"/dev/ev0\", O_RDWR, 0)) < 0) {\n\tperror(\"Error: ev driver already open. Exiting PS.\");\n\texit(-1);\n    }\n",
+        "after": "    /* If we can't open ev0, there is another PS running, so give up */\n    evFd = open(\"/dev/ev0\", O_RDWR, 0);\n    openErrno = errno;\n    EventAbiDiagField(\"OPEN_RET\", (unsigned long)(unsigned int)evFd);\n    EventAbiDiagField(\"OPEN_ERRNO\", (unsigned long)(unsigned int)openErrno);\n    if (evFd < 0) {\n\terrno = openErrno;\n\tperror(\"Error: ev driver already open. Exiting PS.\");\n\texit(-1);\n    }\n"
+      },
+      {
+        "before": "    evo = (EvOffsets *) valloc((size_t) size);\n    if (mmap((char *)evo, size, PROT_READ|PROT_WRITE, MAP_SHARED, evFd, 0)<0) {\n\tperror(\"Error: evmmap failure. Exiting PS.\");\n\texit(-1);\n    }\n    evp = (EvVars *)(((char *)evo) + evo->evVarsOffset);\n    eventGlobals = (EventGlobals *)(((char *)evo) + evo->evGlobalsOffset);\n    if (ioctl(evFd, EVIOSEP, &eventPort) == -1) {\n\tperror(\"Error: Can't set event port (EVIOSEP). Exiting PS.\");\n\texit(-1);\n    }\n",
+        "after": "    evo = (EvOffsets *) valloc((size_t) size);\n    allocErrno = errno;\n    if (evo == (EvOffsets *)0) {\n\tEventAbiDiagField(\"ALLOC_NULL\", 1UL);\n\tEventAbiDiagField(\"ALLOC_ERRNO\", (unsigned long)(unsigned int)allocErrno);\n\texit(148);\n    }\n    EventAbiDiagField(\"ALLOC_NULL\", 0UL);\n    EventAbiDiagField(\"ALLOC_ERRNO\", (unsigned long)(unsigned int)allocErrno);\n    mapResult = mmap((char *)evo, size, PROT_READ|PROT_WRITE, MAP_SHARED, evFd, 0);\n    mapErrno = errno;\n    EventAbiDiagPointer(\"MAP_REQUEST_START\", evo);\n    EventAbiDiagField(\"MAP_LENGTH\", (unsigned long)(unsigned int)size);\n    EventAbiDiagPointer(\"MAP_REQUEST_END\", (char *)evo + size);\n    EventAbiDiagField(\"MMAP_RET\", (unsigned long)(unsigned int)mapResult);\n    EventAbiDiagField(\"MMAP_ERRNO\", (unsigned long)(unsigned int)mapErrno);\n    if (mapResult < 0) {\n\terrno = mapErrno;\n\tperror(\"Error: evmmap failure. Exiting PS.\");\n\texit(-1);\n    }\n    if (mapResult != 0) {\n\tEventAbiDiagField(\"MMAP_CONVENTION_UNCONFIRMED\", 1UL);\n\texit(148);\n    }\n    raw = (unsigned char *)evo;\n    EventAbiDiagField(\"EV_OFFSETS_WORD0\", EventAbiDiagReadBE32(raw));\n    EventAbiDiagField(\"EV_OFFSETS_WORD1\", EventAbiDiagReadBE32(raw + 4));\n    portResult = ioctl(evFd, EVIOSEP, &eventPort);\n    portErrno = errno;\n    EventAbiDiagField(\"EVIOSEP_RET\", (unsigned long)(unsigned int)portResult);\n    EventAbiDiagField(\"EVIOSEP_ERRNO\", (unsigned long)(unsigned int)portErrno);\n    if (portResult == -1) {\n\terrno = portErrno;\n\tperror(\"Error: Can't set event port (EVIOSEP). Exiting PS.\");\n\texit(-1);\n    }\n    EventAbiDiagField(\"COMPLETE\", 1UL);\n    exit(147);\n    evp = (EvVars *)(((char *)evo) + evo->evVarsOffset);\n    eventGlobals = (EventGlobals *)(((char *)evo) + evo->evGlobalsOffset);\n    if (ioctl(evFd, EVIOSEP, &eventPort) == -1) {\n\tperror(\"Error: Can't set event port (EVIOSEP). Exiting PS.\");\n\texit(-1);\n    }\n"
+      }
+    ]
+  },
+  "product/event.c": {
+    "id": "event-abi-entry-marker",
+    "input_sha256": "fe6e0762548cb573e6bf0819787af4777ce613bad76e5ef0d1d9a8f9448f8e38",
+    "replacements": [
+      {
+        "before": "    void (*proc)();\n    NXDevice *d;\n\n    if (port_allocate(task_self_, &eventPort) != KERN_SUCCESS)\n",
+        "after": "    void (*proc)();\n    NXDevice *d;\n    int eventDiagErrno;\n    extern int errno;\n    extern int write(int, const void *, int);\n\n    eventDiagErrno = errno;\n    write(1, \"EVENT_ABI_DIAG: PSINIT_EVENTS\\n\", sizeof(\"EVENT_ABI_DIAG: PSINIT_EVENTS\\n\") - 1);\n    errno = eventDiagErrno;\n    if (port_allocate(task_self_, &eventPort) != KERN_SUCCESS)\n"
+      }
+    ]
+  }
+}

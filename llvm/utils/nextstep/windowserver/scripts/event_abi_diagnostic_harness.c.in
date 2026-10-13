@@ -1,0 +1,273 @@
+/* SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception */
+
+#include <setjmp.h>
+
+typedef unsigned long size_t;
+typedef int port_t;
+
+typedef struct { int x, y; } Bounds;
+typedef struct {
+  Bounds cursorRect, saveRect;
+  unsigned int saveData[4], nd_cursorData[4], cursorData2W[4];
+  unsigned int cursorData2B[4], cursorAlpha2[4], cursorData8[4];
+  unsigned int cursorData16[4];
+} EvVars;
+typedef struct { int VertRetraceClock; } EventGlobals;
+typedef struct { int evVarsOffset, evGlobalsOffset; } EvOffsets;
+typedef struct {
+  Bounds *cursorRect, *saveRect;
+  unsigned int *saveData, *cursorData32, *cursorData2W, *cursorData2B;
+  unsigned int *cursorAlpha2, *cursorData8, *cursorData16;
+} NXCursorInfo;
+
+extern int open(const char *, int, int);
+extern int getpagesize(void);
+extern char *valloc(size_t);
+extern int mmap(char *, int, int, int, int, int);
+extern int ioctl(int, int, void *);
+extern void perror(const char *);
+extern void exit(int);
+
+#define O_RDWR 2
+#define PROT_READ 1
+#define PROT_WRITE 2
+#define MAP_SHARED 1
+#define EVIOSEP 0x1234
+
+static jmp_buf exit_jump;
+static int exit_status;
+static int exit_errno;
+int errno;
+static int open_result, open_error;
+static int mmap_result, mmap_error;
+static int ioctl_result, ioctl_error;
+static int valloc_error;
+static int valloc_returns_null;
+static int open_calls, mmap_calls, ioctl_calls, perror_calls;
+static int perror_errno, ioctl_request, ioctl_port;
+static int valloc_errno_seen, mmap_errno_seen, ioctl_errno_seen;
+static int mmap_requested_size, valloc_requested_size;
+static char output[8192];
+static unsigned int output_size;
+static unsigned char map_bytes[8192];
+static EvVars alias_evp;
+static EventGlobals alias_globals;
+static Bounds alias_bounds;
+
+EvVars *evp;
+EventGlobals *eventGlobals;
+
+/* INSERT_STAGED_EVENT_ABI_HELPERS */
+/* INSERT_STAGED_INIT_MOUSE_EVENTS */
+
+static int contains(const char *needle)
+{
+  unsigned int start;
+  unsigned int offset;
+  for (start = 0; start + 1 < output_size; ++start) {
+    for (offset = 0; needle[offset] &&
+                     start + offset < output_size &&
+                     output[start + offset] == needle[offset]; ++offset) {}
+    if (!needle[offset]) return 1;
+  }
+  return 0;
+}
+
+static unsigned long field_value(const char *name)
+{
+  unsigned int start, offset;
+  unsigned long value = 0;
+  int digit;
+  for (start = 0; start < output_size; ++start) {
+    for (offset = 0; name[offset] && start + offset < output_size &&
+                     output[start + offset] == name[offset]; ++offset) {}
+    if (name[offset] || start + offset + 3 >= output_size ||
+        output[start + offset] != '=' || output[start + offset + 1] != '0' ||
+        output[start + offset + 2] != 'x') continue;
+    start += offset + 3;
+    while (start < output_size) {
+      char c = output[start++];
+      if (c >= '0' && c <= '9') digit = c - '0';
+      else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+      else break;
+      value = (value << 4) | (unsigned long)digit;
+    }
+    return value;
+  }
+  return ~0UL;
+}
+
+static void clear_output(void)
+{
+  output_size = 0;
+  output[0] = '\0';
+}
+
+static void reset_case(void)
+{
+  open_result = 7;
+  open_error = 0;
+  mmap_result = 0;
+  mmap_error = 0;
+  ioctl_result = 0;
+  ioctl_error = 0;
+  valloc_error = 0;
+  valloc_returns_null = 0;
+  open_calls = mmap_calls = ioctl_calls = perror_calls = 0;
+  perror_errno = 0;
+  exit_errno = 0;
+  errno = 0;
+  ioctl_request = ioctl_port = 0;
+  valloc_errno_seen = mmap_errno_seen = ioctl_errno_seen = 0;
+  mmap_requested_size = valloc_requested_size = 0;
+  clear_output();
+  evp = &alias_evp;
+  eventGlobals = &alias_globals;
+  nxCursorInfo.cursorRect = &alias_bounds;
+  map_bytes[0] = 0x00; map_bytes[1] = 0x00;
+  map_bytes[2] = 0x00; map_bytes[3] = 0x20;
+  map_bytes[4] = 0x00; map_bytes[5] = 0x00;
+  map_bytes[6] = 0x01; map_bytes[7] = 0x00;
+}
+
+int write(int fd, const void *bytes, int length)
+{
+  const char *text = (const char *)bytes;
+  int index;
+  if (fd != 1 || length < 0 || output_size + (unsigned int)length >= sizeof(output))
+    return -1;
+  for (index = 0; index < length; ++index)
+    output[output_size++] = text[index];
+  output[output_size] = '\0';
+  errno = 777; /* Every diagnostic write deliberately clobbers errno. */
+  return length;
+}
+
+int open(const char *path, int flags, int mode)
+{
+  (void)path; (void)flags; (void)mode;
+  ++open_calls;
+  errno = open_error;
+  return open_result;
+}
+
+int getpagesize(void) { return 4096; }
+
+char *valloc(size_t size)
+{
+  valloc_requested_size = (int)size;
+  valloc_errno_seen = errno;
+  errno = valloc_error;
+  return valloc_returns_null ? (char *)0 : (char *)map_bytes;
+}
+
+int mmap(char *address, int size, int protection, int flags, int fd, int offset)
+{
+  (void)address; (void)protection; (void)flags; (void)fd; (void)offset;
+  ++mmap_calls;
+  mmap_requested_size = size;
+  mmap_errno_seen = errno;
+  errno = mmap_error;
+  return mmap_result;
+}
+
+int ioctl(int fd, int request, void *argument)
+{
+  (void)fd;
+  ++ioctl_calls;
+  ioctl_request = request;
+  ioctl_port = *(int *)argument;
+  ioctl_errno_seen = errno;
+  errno = ioctl_error;
+  return ioctl_result;
+}
+
+void perror(const char *message)
+{
+  (void)message;
+  ++perror_calls;
+  perror_errno = errno;
+}
+
+void exit(int status)
+{
+  exit_status = status;
+  exit_errno = errno;
+  longjmp(exit_jump, 1);
+}
+
+int main(void)
+{
+  unsigned long map_start, map_end;
+  int expected_size;
+
+  expected_size = (int)(sizeof(EvOffsets) + sizeof(EvVars) +
+                        sizeof(EventGlobals));
+  expected_size = (expected_size + 4095) & ~4095;
+
+  reset_case();
+  open_result = -1; open_error = 2;
+  if (setjmp(exit_jump) == 0) { (void)InitMouseEvents(42); return 10; }
+  if (exit_status != -1 || open_calls != 1 || mmap_calls || ioctl_calls ||
+      perror_calls != 1 || perror_errno != 2 ||
+      !contains("EVENT_ABI_DIAG: OPEN_RET=0xFFFFFFFF\n") ||
+      field_value("OPEN_ERRNO") != 2) return 11;
+
+  reset_case();
+  mmap_result = -1; mmap_error = 12;
+  if (setjmp(exit_jump) == 0) { (void)InitMouseEvents(42); return 20; }
+  if (exit_status != -1 || mmap_calls != 1 || ioctl_calls ||
+      perror_calls != 1 || perror_errno != 12 ||
+      mmap_requested_size != expected_size ||
+      valloc_requested_size != expected_size ||
+      field_value("MMAP_RET") != 0xffffffffUL ||
+      field_value("MMAP_ERRNO") != 12 ||
+      field_value("MAP_LENGTH") != (unsigned long)expected_size) return 21;
+  map_start = field_value("MAP_REQUEST_START");
+  map_end = field_value("MAP_REQUEST_END");
+  if (map_start == ~0UL || map_end != map_start + (unsigned long)expected_size)
+    return 22;
+
+  reset_case();
+  mmap_result = 0x1000; mmap_error = 77;
+  if (setjmp(exit_jump) == 0) { (void)InitMouseEvents(42); return 30; }
+  if (exit_status != 148 || ioctl_calls || perror_calls ||
+      contains("EV_OFFSETS_WORD0=") || field_value("MMAP_RET") != 0x1000 ||
+      !contains("EVENT_ABI_DIAG: MMAP_CONVENTION_UNCONFIRMED=0x00000001\n"))
+    return 31;
+
+  reset_case();
+  valloc_returns_null = 1;
+  if (setjmp(exit_jump) == 0) { (void)InitMouseEvents(42); return 40; }
+  if (exit_status != 148 || mmap_calls || ioctl_calls || perror_calls ||
+      !contains("EVENT_ABI_DIAG: ALLOC_NULL=0x00000001\n")) return 41;
+
+  reset_case();
+  ioctl_result = -1; ioctl_error = 5;
+  if (setjmp(exit_jump) == 0) { (void)InitMouseEvents(42); return 50; }
+  if (exit_status != -1 || ioctl_calls != 1 || ioctl_request != EVIOSEP ||
+      ioctl_port != 42 || perror_calls != 1 || perror_errno != 5 ||
+      field_value("EV_OFFSETS_WORD0") != 0x20 ||
+      field_value("EV_OFFSETS_WORD1") != 0x100 ||
+      field_value("EVIOSEP_RET") != 0xffffffffUL ||
+      field_value("EVIOSEP_ERRNO") != 5) return 51;
+
+  reset_case();
+  open_error = 13;
+  valloc_error = 23;
+  mmap_error = 29;
+  ioctl_error = 9;
+  if (setjmp(exit_jump) == 0) { (void)InitMouseEvents(42); return 60; }
+  if (exit_status != 147 || ioctl_calls != 1 || ioctl_request != EVIOSEP ||
+      ioctl_port != 42 || perror_calls || exit_errno != 9 ||
+      valloc_errno_seen != 13 || mmap_errno_seen != 23 ||
+      ioctl_errno_seen != 29 ||
+      field_value("EV_OFFSETS_WORD0") != 0x20 ||
+      field_value("EV_OFFSETS_WORD1") != 0x100 ||
+      field_value("EVIOSEP_RET") != 0 || field_value("EVIOSEP_ERRNO") != 9 ||
+      !contains("EVENT_ABI_DIAG: COMPLETE=0x00000001\n") ||
+      evp != &alias_evp || eventGlobals != &alias_globals ||
+      nxCursorInfo.cursorRect != &alias_bounds) return 61;
+
+  return 0;
+}
