@@ -158,9 +158,9 @@ class MxBiArOp_R_RI<string MN, SDNode NODE, MxType TYPE, bits<4> CMD>
   );
 }
 
-// Dedicated ADDI/ANDI data-register encodings are useful to MC clients, while
-// code generation continues to use the generic ADD/AND effective-address
-// immediate forms above.
+// Dedicated ADDI/SUBI/ANDI data-register encodings are useful to MC clients,
+// while code generation continues to use the generic arithmetic
+// effective-address immediate forms above.
 class MxBiArOp_R_RI_NoPattern<string MN, SDNode NODE, MxType TYPE,
                              bits<4> CMD>
     : MxBiArOp_R_RI<MN, NODE, TYPE, CMD> {
@@ -326,6 +326,7 @@ def ADD32db : MxBiArOp_R_RM<"add", MxAdd, MxType32d, MxDivPairAL32,
                             MxEncAddrMode_abs<"opd", true>>;
 defm SUB : MxBiArOp_DF<"sub",  MxSub, 0, 0x9, 0x4>;
 defm SUB : MxBiArOp_AF<"suba", MxSub, 0x9>;
+def SUBI32di : MxBiArOp_R_RI_NoPattern<"sub", MxSub, MxType32d, 0x4>;
 
 // ADDQ/SUBQ encode the quick value in a three-bit field, where zero denotes
 // eight. Keep the source operand constrained to constants in the architectural
