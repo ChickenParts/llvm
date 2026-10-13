@@ -182,10 +182,17 @@ reached in that run without establishing a cause or full-server acceptance.
 If child startup returns an interpreter abort, one additional raw write emits
 `STARTUP_DIAG: CHILD_ABORT=0x????????`, rendering the low 32 bits of `GetAbort()`
 as eight uppercase hexadecimal digits immediately before the unchanged
-`PS_TERMINATE` assertion. This classifies the value without altering error
-handling or identifying its cause. The exact formatter block was separately
+`PS_TERMINATE` assertion. A separate fd-2 report uses static literal fragments
+and a static digit table to emit `CHILD_ABORT_STATUS ABORT=0x????????
+WRITE=0x???????? ERRNO=0x????????`. The fd-1 write result and errno are captured
+before any reporting calls, so failed or partial writes can be distinguished
+without relying on the same stack buffer. These values aid classification
+when output succeeds; they do not identify the abort's cause. The original
+assertion and cleanup remain unchanged. The exact formatter block was separately
 compiled as C89 and executed against six golden outputs, including negative
-values and signed 32-bit boundaries, through a Ninja target.
+values and signed 32-bit boundaries, through a Ninja target. The maintained
+staged-C host harness also checks full, partial, `EFAULT`, and `EBADF` outcomes
+and proves that later reporting calls cannot overwrite the captured errno.
 The option is OFF by default; the checked-in normal adapter map and original
 source files remain unchanged. Provenance hashes whichever adapter map the
 build selects, so an opt-in diagnostic build has a distinct fingerprint. The
