@@ -523,8 +523,34 @@ capture and verified all 54 immutable artifact references in
 (SHA-256 `9fd3989069adeb775df847fef11469369285247676ce63a6f04e911aae93d965`).
 No guest input followed the single wrapper invocation. The context diagnostics
 passed maintained staged-C host checks and the isolated 253-action Ninja build.
-Unix-fork end-to-end acceptance, event ABI, and full WindowServer execution
-remain open pending their respective repairs and tests.
+Unix-fork end-to-end acceptance was still open at that diagnostic checkpoint.
+The subsequent #152 repair gives each Unix child an independent output stream
+and duplicated descriptor, flushing the parent before duplication. IPC streams
+retain their existing shared reference and finalizer behavior. If context
+construction fails before returning, the repair invalidates the child stream
+bodies before disposing of their owned streams, preserving later GC safety and
+the original exception. Original source and SDK files remain unchanged.
+
+The isolated repair build completed all 253 Ninja actions, including actual
+staged-C ownership, setup-failure, registered-body rollback, and original IPC
+finalizer fixtures. The startup diagnostic consolidation produces exactly the
+same staged diagnostics as the previous sequential replacements.
+
+The unchanged empty-child fork wrapper then passed in fresh MAC72: context
+`0x00C00003` completed normally and closed its detached streams; the initial
+context printed `AFTER_YIELD`, returned with `PS_TERMINATE` (-10), and entered
+`DoQuit`. Its diagnostic write returned 37 bytes with errno zero. The wrapper
+returned status zero and the guest displayed its shell prompt. No guest input
+followed that invocation. This accepts the Unix-fork repair; event ABI and full
+WindowServer execution remain open.
+
+The preserved MAC72 receipt is
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-unix-fork-ownership-20261013/unix-ownership-result.json`
+(SHA-256 `2b61318ea2dc02e97a63f712d79fbad2d17c90a0620cc1c6628dadc614138075`).
+Root verified 13 artifact hash references and the full-resolution captures;
+`unix-ownership-root-verification.json` in the same directory corrects two
+transcribed diagnostic labels without changing the frozen original receipt
+(SHA-256 `6e005db3834b62f6631e9187c3ed2ddf5ebfbfc0417438d386f2c13a6926a7b5`).
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
@@ -657,7 +683,11 @@ and the later event/desktop startup sequence remain under investigation in #98.
 
 Issue #147 tracks qualification of the event ABI: this build selects mk-108.1
 headers, whose `EVIOST` request and shared-memory queue offsets differ from the
-NeXTSTEP 3.1 SDK. These differences have not been established as the startup
+NeXTSTEP 3.1 SDK. The pinned SDK compile probe places `EvGlobals.lleq` at
+offset 74, correcting the earlier 76-byte assumption. Original NeXT cc-31.1
+uses 16-bit structure alignment, supporting that result. This is a static SDK
+qualification, not proof of the running kernel's ioctl or mapping behavior.
+These differences have not been established as the startup
 cause. An isolated diagnostic places its first marker after `nextdict begin`,
 `0 setobjectformat`, and `0 vmreclaim`; none of its phase markers appeared.
 That observation does not establish that `eventscontext` was reached. The
