@@ -45,16 +45,11 @@ foreach(input NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_LIBC_ROOT NEXT_SYSROOT NEXT_TOOL
 endforeach()
 
 find_program(NEXT_RUBY ruby REQUIRED)
+find_program(NEXT_NINJA ninja REQUIRED)
 set(NEXT_FIRMWARE_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/lib/firmware.rb")
-set(NEXT_STAND_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-c.rb")
-set(NEXT_STAND_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-asm.rb")
-set(NEXT_STAND_RUNTIME_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-standalone-runtime.rb")
 set(NEXT_PRELOAD_CHECKER "${CMAKE_CURRENT_SOURCE_DIR}/lib/check-preload.rb")
-set(NEXT_ROM_C_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-c.rb")
-set(NEXT_ROM_ASM_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-asm.rb")
-set(NEXT_ROM_ASM_UNITS_ADAPTER "${CMAKE_CURRENT_SOURCE_DIR}/lib/prepare-rom-asm-units.rb")
 execute_process(
-  COMMAND "${NEXT_RUBY}" "${NEXT_STAND_RUNTIME_ADAPTER}" compiler-rt-builtins
+  COMMAND "${NEXT_RUBY}" "${NEXT_FIRMWARE_HELPER}" compiler-rt-builtins
           --clang "${NEXT_CLANG}" --llvm-nm "${NEXT_LLVM_NM}"
           --toolchain-root "${NEXT_TOOLCHAIN_ROOT}"
   RESULT_VARIABLE compiler_rt_status
@@ -74,14 +69,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_ROM_ROOT}/conf/files.next"
   "${NEXT_LIBC_ROOT}/next/ansi/Makefile"
   "${NEXT_LIBC_ROOT}/next/ansi/memcpy.s"
-  "${NEXT_STAND_RUNTIME_ADAPTER}"
-  "${NEXT_STAND_C_ADAPTER}"
-  "${NEXT_STAND_ASM_ADAPTER}"
   "${NEXT_PRELOAD_CHECKER}"
-  "${NEXT_ROM_C_ADAPTER}"
-  "${NEXT_ROM_ASM_ADAPTER}"
-  "${NEXT_ROM_ASM_UNITS_ADAPTER}"
   "${NEXT_FIRMWARE_HELPER}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity.rb"
   "${NEXT_CLANG_REAL}"
   "${NEXT_LLVM_NM_REAL}")
 set(NEXT_STAND_MANIFEST "${CMAKE_BINARY_DIR}/manifests/standalone.json")
@@ -158,49 +148,8 @@ function(next_make_object out_variable group source_relative)
     list(APPEND compile_flags "-I${directory}")
   endforeach()
   list(APPEND compile_flags ${NEXT_STAND_DEFINES})
-  if(source_relative MATCHES "^stand/(en|sys|diagnostics)\\.c$")
-    set(original_source "${source}")
-    get_filename_component(original_directory "${original_source}" DIRECTORY)
-    set(source "${CMAKE_BINARY_DIR}/standalone/generated/${source_relative}")
-    add_custom_command(
-      OUTPUT "${source}" "${source}.provenance.json"
-      COMMAND "${NEXT_RUBY}" "${NEXT_STAND_C_ADAPTER}"
-              --mach-root "${NEXT_MACH_ROOT}" --source "${original_source}"
-              --output "${source}" --provenance "${source}.provenance.json"
-      DEPENDS "${original_source}" "${NEXT_STAND_C_ADAPTER}"
-      VERBATIM
-      COMMENT "Preparing pinned standalone C source ${source_relative}")
-    list(APPEND compile_flags "-iquote${original_directory}")
-  endif()
   if(source_relative MATCHES "\\.s$")
-    set(original_source "${source}")
-    get_filename_component(stem "${source_relative}" NAME_WE)
-    set(stage_directory "${CMAKE_BINARY_DIR}/standalone/generated/assembly/${stem}")
-    set(source "${stage_directory}/${stem}.translated.s")
-    add_custom_command(
-      OUTPUT "${source}" "${stage_directory}/stage-receipt.json"
-      COMMAND "${NEXT_RUBY}" "${NEXT_STAND_ASM_ADAPTER}" --translate-only
-              --unit "${source_relative}" --mach-root "${NEXT_MACH_ROOT}"
-              --sysroot "${NEXT_SYSROOT}" --clang "${NEXT_CLANG}"
-              --output-dir "${stage_directory}"
-      DEPENDS "${original_source}" "${NEXT_STAND_ASM_ADAPTER}"
-              "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
-              "${NEXT_MACH_ROOT}/stand/Makefile" "${NEXT_MACH_ROOT}/next/trap.h"
-              "${NEXT_MACH_ROOT}/next/cframe.h" "${NEXT_MACH_ROOT}/sys/features.h"
-      VERBATIM
-      COMMENT "Translating pinned standalone assembly ${source_relative}")
-    set_property(GLOBAL APPEND PROPERTY NEXT_STAND_TRANSLATED_SOURCES "${source}")
-    add_custom_command(
-      OUTPUT "${object}"
-      COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
-      COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
-              "${NEXT_OPTIMIZATION_FLAG}"
-              -x assembler -c "${source}" -o "${object}"
-      DEPENDS "${source}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
-      VERBATIM
-      COMMENT "Assembling translated NeXTMach ${source_relative}")
-    set(${out_variable} "${object}" PARENT_SCOPE)
-    return()
+    list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
   endif()
   add_custom_command(
     OUTPUT "${object}"
@@ -267,34 +216,22 @@ add_custom_command(
   VERBATIM
   COMMENT "Archiving original standalone libsa members")
 
-set(stand_memcpy_stage_dir "${CMAKE_BINARY_DIR}/standalone/generated/libc-memcpy")
-set(stand_memcpy_preprocessed "${stand_memcpy_stage_dir}/memcpy.pp.s")
-set(stand_memcpy_depfile "${stand_memcpy_stage_dir}/memcpy.d")
-set(stand_memcpy_translated "${stand_memcpy_stage_dir}/memcpy.translated.s")
-set(stand_memcpy_provenance "${stand_memcpy_stage_dir}/memcpy.provenance.json")
 set(stand_memcpy_object "${CMAKE_BINARY_DIR}/standalone/obj/runtime/memcpy.o")
 get_filename_component(stand_memcpy_object_directory "${stand_memcpy_object}" DIRECTORY)
 add_custom_command(
-  OUTPUT "${stand_memcpy_preprocessed}" "${stand_memcpy_depfile}"
-         "${stand_memcpy_translated}" "${stand_memcpy_provenance}"
-  COMMAND "${NEXT_RUBY}" "${NEXT_STAND_RUNTIME_ADAPTER}" prepare-memcpy
-          --libc-root "${NEXT_LIBC_ROOT}" --sysroot "${NEXT_SYSROOT}"
-          --clang "${NEXT_CLANG}" --output-dir "${stand_memcpy_stage_dir}"
-  DEPENDS "${NEXT_STAND_RUNTIME_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
-          "${NEXT_LIBC_ROOT}/next/ansi/Makefile"
-          "${NEXT_LIBC_ROOT}/next/ansi/memcpy.s"
-          "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
-  VERBATIM
-  COMMENT "Preprocessing and translating original NeXTSrc memcpy.s")
-add_custom_command(
   OUTPUT "${stand_memcpy_object}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${stand_memcpy_object_directory}"
-  COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
-          "${NEXT_OPTIMIZATION_FLAG}"
-          -x assembler -c "${stand_memcpy_translated}" -o "${stand_memcpy_object}"
-  DEPENDS "${stand_memcpy_translated}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+  COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}"
+          -mcpu=M68040 "-I${NEXT_LIBC_ROOT}" "-I${NEXT_LIBC_ROOT}/sys"
+          "-I${NEXT_LIBC_ROOT}/../../../usr.include" -DASSEMBLER
+          -x assembler-with-cpp -MD -MT "${stand_memcpy_object}"
+          -MF "${stand_memcpy_object}.d" -c "${NEXT_LIBC_ROOT}/next/ansi/memcpy.s"
+          -o "${stand_memcpy_object}"
+  DEPENDS "${NEXT_LIBC_ROOT}/next/ansi/Makefile"
+          "${NEXT_LIBC_ROOT}/next/ansi/memcpy.s" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
+  DEPFILE "${stand_memcpy_object}.d"
   VERBATIM
-  COMMENT "Assembling original standalone memcpy implementation")
+  COMMENT "Compiling original NeXTSrc memcpy.s through its .s.o preprocessor recipe")
 
 find_program(NEXT_GIT git REQUIRED)
 execute_process(
@@ -468,35 +405,25 @@ add_custom_command(
   COMMENT "Linking standalone diagnostics at ${NEXT_DIAG_ADDRESS}")
 add_custom_target(boot DEPENDS "${stand_boot}")
 add_custom_target(diagnostics DEPENDS "${stand_diagnostics}")
-add_custom_target(standalone-runtime DEPENDS "${stand_memcpy_object}")
 add_custom_target(standalone-manifest DEPENDS "${NEXT_STAND_MANIFEST}")
-get_property(stand_translated_sources GLOBAL PROPERTY NEXT_STAND_TRANSLATED_SOURCES)
-add_custom_target(standalone-assembly-stage DEPENDS ${stand_translated_sources})
+
+add_custom_target(original-source-identity
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity.rb"
+          --ninja "${NEXT_NINJA}" --build-dir "${CMAKE_BINARY_DIR}"
+          --mach-root "${NEXT_MACH_ROOT}" --rom-root "${NEXT_ROM_ROOT}"
+          --libc-root "${NEXT_LIBC_ROOT}"
+          --output "${CMAKE_BINARY_DIR}/source-input-identity.json"
+  DEPENDS "${NEXT_STAND_MANIFEST}" "${NEXT_ROM_MANIFEST}"
+  VERBATIM
+  COMMENT "Checking Ninja compiler inputs are archived source paths")
 
 add_custom_target(helper-tests
   COMMAND "${CMAKE_COMMAND}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/test/optimization-profile_test.cmake"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_asm_units_test.rb"
-  COMMAND "${CMAKE_COMMAND}" -E env "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
-          "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}" "NEXT_CLANG=${NEXT_CLANG}"
-          "NEXT_TOOLCHAIN_ROOT=${NEXT_TOOLCHAIN_ROOT}"
-          "NEXT_ROM_ASM_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests/rom-asm"
-          "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_asm_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/firmware_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/preload_test.rb"
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-asm.rb"
-  COMMAND "${CMAKE_COMMAND}" -E env
-          "NEXT_ROM_ROOT=${NEXT_ROM_ROOT}"
-          "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
-          "NEXT_SYSROOT=${NEXT_SYSROOT}"
-          "NEXT_CLANG=${NEXT_CLANG}"
-          "NEXT_TOOLCHAIN_ROOT=${NEXT_TOOLCHAIN_ROOT}"
-          "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_c_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_package_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_capacity_test.rb"
-  COMMAND "${CMAKE_COMMAND}" -E env "NEXT_MACH_ROOT=${NEXT_MACH_ROOT}"
-          "NEXT_STANDALONE_C_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests"
-          "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test-standalone-c.rb"
   COMMAND "${CMAKE_COMMAND}" -E env
           "NEXT_LIBC_ROOT=${NEXT_LIBC_ROOT}"
           "NEXT_SYSROOT=${NEXT_SYSROOT}"
@@ -505,6 +432,11 @@ add_custom_target(helper-tests
           "NEXT_TOOLCHAIN_ROOT=${NEXT_TOOLCHAIN_ROOT}"
           "NEXT_STANDALONE_RUNTIME_TEST_TMPDIR=${CMAKE_BINARY_DIR}/tests/standalone-runtime"
           "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/standalone-runtime_test.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity.rb"
+          --ninja "${NEXT_NINJA}" --build-dir "${CMAKE_BINARY_DIR}"
+          --mach-root "${NEXT_MACH_ROOT}" --rom-root "${NEXT_ROM_ROOT}"
+          --libc-root "${NEXT_LIBC_ROOT}"
+          --output "${CMAKE_BINARY_DIR}/source-input-identity.json"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   VERBATIM)
 
@@ -540,25 +472,6 @@ foreach(index RANGE 0 ${rom_define_count})
   endif()
 endforeach()
 set(rom_objects)
-set(rom_translated_units)
-set(rom_spl "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/next/spl.h")
-add_custom_command(
-  OUTPUT "${rom_spl}" "${rom_spl}.json"
-  COMMAND "${NEXT_RUBY}" "${NEXT_ROM_C_ADAPTER}"
-          --rom-root "${NEXT_MACH_ROOT}" --source "${NEXT_MACH_ROOT}/next/spl.h"
-          --output "${rom_spl}" --provenance "${rom_spl}.json"
-  DEPENDS "${NEXT_MACH_ROOT}/next/spl.h" "${NEXT_ROM_C_ADAPTER}"
-          "${NEXT_STAND_C_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
-  VERBATIM)
-set(rom_pot_header "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/pot/POT.h")
-add_custom_command(
-  OUTPUT "${rom_pot_header}" "${rom_pot_header}.json"
-  COMMAND "${NEXT_RUBY}" "${NEXT_ROM_C_ADAPTER}"
-          --rom-root "${NEXT_ROM_ROOT}" --source "${NEXT_ROM_ROOT}/pot/POT.h"
-          --output "${rom_pot_header}" --provenance "${rom_pot_header}.json"
-  DEPENDS "${NEXT_ROM_ROOT}/pot/POT.h" "${NEXT_ROM_C_ADAPTER}"
-          "${NEXT_STAND_C_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
-  VERBATIM)
 foreach(index RANGE 0 ${rom_source_count})
   if(index LESS rom_source_count)
     string(JSON source GET "${rom_manifest_json}" sources ${index})
@@ -571,78 +484,14 @@ foreach(index RANGE 0 ${rom_source_count})
     set(compile_flags ${NEXT_TARGET_FLAGS} ${rom_defines})
     list(APPEND compile_flags "-I${CMAKE_BINARY_DIR}/rom/RELEASE040/generated"
          "-I${NEXT_ROM_ROOT}" "-I${NEXT_MACH_ROOT}")
-    if(source MATCHES "^(dev/(km|sc)|subr/prf|boot/boot|dev/en|pot/POT|sys/main)\\.c$")
-      set(original_source "${full_source}")
-      get_filename_component(original_directory "${original_source}" DIRECTORY)
-      set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/${source}")
-      add_custom_command(
-        OUTPUT "${full_source}" "${full_source}.json"
-        COMMAND "${NEXT_RUBY}" "${NEXT_ROM_C_ADAPTER}"
-                --rom-root "${NEXT_ROM_ROOT}" --source "${original_source}"
-                --output "${full_source}" --provenance "${full_source}.json"
-        DEPENDS "${original_source}" "${NEXT_ROM_C_ADAPTER}"
-                "${NEXT_STAND_C_ADAPTER}" "${NEXT_STAND_ASM_ADAPTER}"
-        VERBATIM)
-      list(APPEND compile_flags "-iquote${original_directory}")
-    endif()
     if(full_source MATCHES "\\.s$")
       # ROM assembly includes deliberate FPU instructions even though its C
       # callers use the soft-float ABI. Do not disable the assembler's FPU.
       list(REMOVE_ITEM compile_flags -msoft-float)
-      if(source STREQUAL "subr/libc.s")
-        set(original_source "${full_source}")
-        set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/subr/libc.s")
-        set(preprocessed "${full_source}.pp.s")
-        add_custom_command(
-          OUTPUT "${full_source}" "${full_source}.json"
-          COMMAND "${CMAKE_COMMAND}" -E make_directory
-                  "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/subr"
-          COMMAND "${NEXT_CLANG}" ${compile_flags} -DASSEMBLER -x assembler-with-cpp
-                  -E -MD -MT "${full_source}" -MF "${full_source}.d"
-                  "${original_source}" -o "${preprocessed}"
-          COMMAND "${NEXT_RUBY}" "${NEXT_ROM_ASM_ADAPTER}"
-                  --rom-root "${NEXT_ROM_ROOT}" --source "${original_source}"
-                  --mach-root "${NEXT_MACH_ROOT}"
-                  --preprocessed "${preprocessed}" --output "${full_source}"
-                  --provenance "${full_source}.json"
-          DEPENDS "${original_source}" "${rom_assym}" "${NEXT_ROM_ASM_ADAPTER}"
-                  "${NEXT_MACH_ROOT}/next/cframe.h" "${NEXT_MACH_ROOT}/sys/features.h"
-                  "${NEXT_STAND_ASM_ADAPTER}" "${NEXT_STAND_C_ADAPTER}"
-                  "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
-          BYPRODUCTS "${preprocessed}"
-          DEPFILE "${full_source}.d"
-          VERBATIM)
-      elseif(source MATCHES "^(pot/(MemoryTest|POTUtils|fpu_utils)|sys/locore)\\.s$")
-        set(original_source "${full_source}")
-        set(full_source "${CMAKE_BINARY_DIR}/rom/RELEASE040/generated/${source}")
-        get_filename_component(generated_directory "${full_source}" DIRECTORY)
-        set(preprocessed "${full_source}.pp.s")
-        add_custom_command(
-          OUTPUT "${full_source}" "${full_source}.json"
-          COMMAND "${CMAKE_COMMAND}" -E make_directory "${generated_directory}"
-          COMMAND "${NEXT_CLANG}" ${compile_flags} -DASSEMBLER -x assembler-with-cpp
-                  -E -MD -MT "${full_source}" -MF "${full_source}.d"
-                  "${original_source}" -o "${preprocessed}"
-          COMMAND "${NEXT_RUBY}" "${NEXT_ROM_ASM_UNITS_ADAPTER}"
-                  --rom-root "${NEXT_ROM_ROOT}" --source "${original_source}"
-                  --preprocessed "${preprocessed}" --output "${full_source}"
-                  --provenance "${full_source}.json"
-          DEPENDS "${original_source}" "${rom_assym}" "${NEXT_ROM_ASM_UNITS_ADAPTER}"
-                  "${NEXT_STAND_ASM_ADAPTER}" "${NEXT_STAND_C_ADAPTER}"
-                  "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
-          BYPRODUCTS "${preprocessed}"
-          DEPFILE "${full_source}.d"
-          VERBATIM
-          COMMENT "Translating pinned RELEASE040 assembly ${source}")
-        list(APPEND rom_translated_units "${full_source}" "${full_source}.json")
-      endif()
       list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
     endif()
-    set(object_dependencies "${full_source}" "${rom_assym}" "${rom_spl}"
+    set(object_dependencies "${full_source}" "${rom_assym}"
         "${NEXT_CLANG}" "${NEXT_CLANG_REAL}")
-    if(source STREQUAL "pot/POT.c")
-      list(APPEND object_dependencies "${rom_pot_header}")
-    endif()
     add_custom_command(
       OUTPUT "${object}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
@@ -655,7 +504,6 @@ foreach(index RANGE 0 ${rom_source_count})
     list(APPEND rom_objects "${object}")
   endif()
 endforeach()
-add_custom_target(rom-assembly-stage DEPENDS ${rom_translated_units})
 
 set(rom_mon "${CMAKE_BINARY_DIR}/rom/RELEASE040/bin/mon")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/rom/RELEASE040/bin")
@@ -687,7 +535,7 @@ add_custom_command(
           --address "0x${NEXT_RELEASE_RELOC}" --nm "${NEXT_LLVM_NM}"
           --release "${rom_release}"
   DEPENDS "${rom_mon}" "${rom_packager}" "${NEXT_PRELOAD_CHECKER}"
-          "${NEXT_STAND_C_ADAPTER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
+          "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
           "${NEXT_FIRMWARE_HELPER}" "${rom_release}"
           "${NEXT_ROM_ROOT}/srec/srec.c" "${NEXT_ROM_ROOT}/srec2crc/main.c"
           "${NEXT_ROM_ROOT}/srec2crc/calculateCRC.s"
@@ -724,7 +572,7 @@ add_custom_command(
           --rom-root "${NEXT_ROM_ROOT}" --output-dir "${rom_probe}/package"
           --address 0x01000000 --nm "${NEXT_LLVM_NM}"
   DEPENDS "${rom_probe}/probe.mon" "${rom_packager}" "${NEXT_PRELOAD_CHECKER}"
-          "${NEXT_STAND_C_ADAPTER}" "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
+          "${NEXT_LLVM_NM}" "${NEXT_LLVM_NM_REAL}"
           "${NEXT_ROM_ROOT}/srec/srec.c" "${NEXT_ROM_ROOT}/srec2crc/main.c"
           "${NEXT_ROM_ROOT}/srec2crc/calculateCRC.s"
   VERBATIM)
@@ -737,4 +585,5 @@ message(STATUS "Standalone source root: ${NEXT_MACH_ROOT}")
 message(STATUS "RELEASE040 source root: ${NEXT_ROM_ROOT}")
 message(STATUS "ROM text address: 0x${NEXT_RELEASE_RELOC}; configured PROM capacity: ${rom_capacity} bytes (__TEXT + __DATA including BSS; MEGABIT selects 128 KB, otherwise 64 KB)")
 message(STATUS "Native host: Ruby manifest/version and ROM packaging; no target host tool is run")
+message(STATUS "Original firmware C and assembly inputs are passed directly to Clang; source adapters are not configured")
 message(STATUS "rom-package supports image/S-record/CRC generation after monitor linking; hardware programming is not configured")

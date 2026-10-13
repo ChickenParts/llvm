@@ -6,7 +6,6 @@ require 'json'
 require 'optparse'
 require 'zlib'
 require_relative 'check-preload'
-require_relative 'prepare-standalone-c'
 require_relative 'firmware'
 
 module NeXTROMPackage
@@ -105,7 +104,7 @@ module NeXTROMPackage
       require_format(Digest::SHA256.file(path).hexdigest == expected, "original host algorithm changed: #{relative}")
       [relative, expected]
     end
-    destination = NextStandaloneC.output_path(output_dir, root, 'ROM package directory')
+    destination = NextFirmware.output_path(output_dir, root, 'ROM package directory')
     require_format(destination.start_with?(File.realpath('/mnt/build/llvm') + '/'), 'ROM package output must be under /mnt/build/llvm')
     require_format(!File.exist?(destination) || File.directory?(destination), 'package output is not a directory')
     input = File.realpath(input)
