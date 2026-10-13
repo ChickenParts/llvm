@@ -50,6 +50,22 @@
         "after": "extern DictObj trickyUserDict;\nextern int write(int, const void *, int);\n"
       },
       {
+        "before": "  DebugAssert (currentPSContext != NIL);\n",
+        "after": "  write(1, \"STARTUP_DIAG: FORK_ENTER\\n\", sizeof(\"STARTUP_DIAG: FORK_ENTER\\n\") - 1);\n  DebugAssert (currentPSContext != NIL);\n"
+      },
+      {
+        "before": "  if (!PSNewContextStms(&in, &out)) LimitCheck();\n",
+        "after": "  if (!PSNewContextStms(&in, &out)) LimitCheck();\n  write(1, \"STARTUP_DIAG: FORK_STREAMS_OK\\n\", sizeof(\"STARTUP_DIAG: FORK_STREAMS_OK\\n\") - 1);\n"
+      },
+      {
+        "before": "    ctx = CreateContext(old->space, in, out, forkStartup);\n",
+        "after": "    ctx = CreateContext(old->space, in, out, forkStartup);\n    write(1, \"STARTUP_DIAG: FORK_CONTEXT_CREATED\\n\", sizeof(\"STARTUP_DIAG: FORK_CONTEXT_CREATED\\n\") - 1);\n"
+      },
+      {
+        "before": "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n",
+        "after": "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n  write(1, \"STARTUP_DIAG: FORK_RUNNABLE\\n\", sizeof(\"STARTUP_DIAG: FORK_RUNNABLE\\n\") - 1);\n"
+      },
+      {
         "before": "  if (psExecute(ctx->kernel->startup)) {\n",
         "after": "  write(1, \"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\", sizeof(\"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\") - 1);\n  if (psExecute(ctx->kernel->startup)) {\n"
       },

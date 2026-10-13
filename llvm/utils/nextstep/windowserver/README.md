@@ -166,10 +166,14 @@ For temporary startup tracing, configure with
 separate hash-guarded diagnostic specification and writes the selected map to
 `build/generated/startup-diagnostic-source-patches.json`. The markers use
 literal `write(1, ..., sizeof(literal) - 1)` calls at WindowServer startup and
-PostScript scheduler boundaries, avoiding stdio buffering. The option is OFF
-by default; the checked-in normal adapter map and original source files remain
-unchanged. Provenance hashes whichever adapter map the build selects, so an
-opt-in diagnostic build has a distinct fingerprint. The
+PostScript scheduler boundaries, avoiding stdio buffering. The opt-in map also
+marks four `PSFork` transitions: entry before its context assertion, successful
+stream creation, child-context creation, and the normal-path call that makes
+the child runnable. Those markers identify boundaries reached in that run;
+they do not establish full-server acceptance. The option is OFF by default;
+the checked-in normal adapter map and original source files remain unchanged.
+Provenance hashes whichever adapter map the build selects, so an opt-in
+diagnostic build has a distinct fingerprint. The
 `nextstep-windowserver-manifest-tests` target checks disabled byte identity,
 diagnostic source hashes and replacement matches, deterministic composition,
 and selected-map provenance.

@@ -53,10 +53,20 @@ diagnostic_markers_by_source = {
   ],
   "postscript/contextimpl.c" => [
     "STARTUP_DIAG: PSMAKE_RUNNABLE_BEFORE\n",
-    "STARTUP_DIAG: PS_COPROC_PS_EXECUTE\n"
+    "STARTUP_DIAG: PS_COPROC_PS_EXECUTE\n",
+    "STARTUP_DIAG: FORK_ENTER\n",
+    "STARTUP_DIAG: FORK_STREAMS_OK\n",
+    "STARTUP_DIAG: FORK_CONTEXT_CREATED\n",
+    "STARTUP_DIAG: FORK_RUNNABLE\n"
   ]
 }
 diagnostic_markers = diagnostic_markers_by_source.values.flatten
+context_fork_anchors = {
+  "FORK_ENTER" => "  DebugAssert (currentPSContext != NIL);\n",
+  "FORK_STREAMS_OK" => "  if (!PSNewContextStms(&in, &out)) LimitCheck();\n",
+  "FORK_CONTEXT_CREATED" => "    ctx = CreateContext(old->space, in, out, forkStartup);\n",
+  "FORK_RUNNABLE" => "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n"
+}
 
 Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
   disabled_output = File.join(directory, "base-adapters.json")
@@ -104,6 +114,12 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
     base_only = NextstepWindowServerSourceAdapters.apply(
       relative_path, original, base)
     expected_markers = diagnostic_markers_by_source.fetch(relative_path)
+    if relative_path == "postscript/contextimpl.c"
+      context_fork_anchors.each do |marker, anchor|
+        assert(original.scan(anchor).length == 1,
+               "#{relative_path} needs one unique #{marker} source anchor")
+      end
+    end
     diagnostic_markers.each do |marker|
       marker_literal = marker.inspect
       assert(!base_only.first.include?(marker_literal),
@@ -121,6 +137,23 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
              declaration_offset < staged.index("private procedure PSCoProc") &&
              declaration_offset < staged.index("CreatePSContext"),
              "context diagnostics need one file-scope write declaration")
+
+      context_fork_anchors.each do |marker, anchor|
+        marker_literal = "STARTUP_DIAG: #{marker}\n".inspect
+        call = "write(1, #{marker_literal}, sizeof(#{marker_literal}) - 1);"
+        expected = case marker
+                   when "FORK_ENTER"
+                     "  #{call}\n#{anchor}"
+                   when "FORK_STREAMS_OK"
+                     "#{anchor}  #{call}\n"
+                   when "FORK_CONTEXT_CREATED"
+                     "#{anchor}    #{call}\n"
+                   when "FORK_RUNNABLE"
+                     "#{anchor}  #{call}\n"
+                   end
+        assert(staged.include?(expected),
+               "#{relative_path} placed #{marker} outside its audited PSFork boundary")
+      end
     end
     diagnostic_markers.each do |marker|
       marker_literal = marker.inspect
