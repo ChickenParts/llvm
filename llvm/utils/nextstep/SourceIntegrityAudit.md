@@ -10,8 +10,12 @@ source or SDK APIs. External build configuration and original Makefile-generated
 products remain supported. The explicitly approved addition of Git identification
 alongside original build numbers is the only source-edit exception.
 
-The audit and rollback are in progress. This document does not certify that all
-transformations have been removed or that an unmodified build succeeds.
+The maintained overlay rollback is integrated. Source-rewriting catalogs,
+helpers, injected diagnostics, translators, and dependent build paths have been
+removed. This does not certify a successful full unmodified OS build: several
+consumer targets are unavailable, and the raw builds expose compiler, language,
+and source/SDK compatibility gaps. Historical worktrees, generated experiments,
+and immutable guest evidence remain preserved and are not the supported build.
 The [baseline inventory](SourceIntegrityInventory.md) records specific inputs,
 effects, introduction commits, and include/flag substitutions at `ea6088d3aa10`.
 
@@ -42,6 +46,31 @@ effects, introduction commits, and include/flag substitutions at `ea6088d3aa10`.
   build still fails; see its source-preservation report. Native assembler dialect
   support is tracked in #154. Original prebuilt `pscrt0.o` is supported as an
   explicit input, with no claim that its source was rebuilt.
+- `b56a31820546` removes firmware C/assembly rewriters and restores direct
+  original input paths with the original assembly preprocessing recipe.
+  `f278082b24cb` verifies that the two approved version copies differ only by
+  the exact Git suffix. Root passed the 60-input identity gate and maintained
+  helper suites, including rejection of unrelated code in a version copy.
+  The unchanged firmware build failed 19 compile actions and linked no image;
+  its full failure receipt is retained in the firmware rollback evidence.
+- `85444e1811a9` deletes the remaining original-library rewriting helpers,
+  modules, and tests. Direct utilities and the independent division/remainder
+  fixture remain. RPCGEN/MIG/interface Makefiles and raw input pins are preserved
+  in a read-only recipe target; generation fails explicitly until exact original
+  generators are provisioned. Old adapted-output hashes are historical only.
+  Root passed the source-identity and recipe tests and built/checked the native
+  div/rem fixture. This is compile/link acceptance only, with no new guest run.
+
+Independent final review found no active source adapter or semantic compatibility
+shim. The firmware Git suffix is the explicitly authorized source-edit exception,
+not a claim to run the archived `vers_string` generator. Genuine original
+Makefile operations (CPP, assym generation, archive ordering, and `indr` symbol
+mapping) remain distinct from the removed source translations.
+
+LLVM/Clang/MC/LLD code is unchanged by this rollback. Its existing regression
+fixes and the shared compiler binaries are preserved. #140 and #152 remain open;
+#153 and #154 track the exposed C dialect and assembler parser gaps. Full original
+runtime, firmware, WindowServer, and OS acceptance remain in #82/#98/#97/#147.
 
 Evidence: `/mnt/build/llvm/root-no-source-patching-audit-20261013/` and
 `/mnt/build/llvm/next98-consumer-source-identity-20261013/libdb-ninja.log`.
