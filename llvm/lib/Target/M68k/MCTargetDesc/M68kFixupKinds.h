@@ -20,6 +20,9 @@ namespace llvm {
 namespace M68k {
 enum Fixups {
   fixup_M68k_Branch8 = FirstTargetFixupKind,
+  // A resolved label difference used as a brief PC-index displacement is a
+  // literal displacement, not an address to subtract the fixup location from.
+  fixup_M68k_PCIndexDisp8,
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind
 };
@@ -29,6 +32,7 @@ static inline unsigned getFixupKindLog2Size(unsigned Kind) {
   switch (Kind) {
   case FK_Data_1:
   case M68k::fixup_M68k_Branch8:
+  case M68k::fixup_M68k_PCIndexDisp8:
     return 0;
   case FK_Data_2:
     return 1;

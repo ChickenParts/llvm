@@ -25,6 +25,7 @@
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
+#include "llvm/MC/MCValue.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/raw_ostream.h"
@@ -66,6 +67,11 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
   void encodePCRelImm(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                       APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                       const MCSubtargetInfo &STI) const;
+
+  void encodePCIndexDisp8(const MCInst &MI, unsigned OpIdx,
+                          unsigned InsertPos, APInt &Value,
+                          SmallVectorImpl<MCFixup> &Fixups,
+                          const MCSubtargetInfo &STI) const;
 
   void encodePCRelBranch8(const MCInst &MI, unsigned OpIdx,
                           unsigned InsertPos, APInt &Value,
@@ -220,6 +226,26 @@ void M68kMCCodeEmitter::encodePCRelImm(const MCInst &MI, unsigned OpIdx,
     addFixup(Fixups, InsertByte, Expr, MCFixup::getDataKindForSize(Size / 8),
              true);
   }
+}
+
+void M68kMCCodeEmitter::encodePCIndexDisp8(
+    const MCInst &MI, unsigned OpIdx, unsigned InsertPos, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
+  const MCOperand &MCO = MI.getOperand(OpIdx);
+  if (MCO.isExpr()) {
+    // A symbol difference is already a numeric displacement. Keep it separate
+    // from a single-symbol PC target, which must use the normal PC-relative
+    // fixup and its field-to-PC base adjustment.
+    MCValue Evaluated;
+    if (MCO.getExpr()->evaluateAsRelocatable(Evaluated, nullptr) &&
+        Evaluated.getSubSym()) {
+      addFixup(Fixups, getBytePosition<8>(InsertPos), MCO.getExpr(),
+               M68k::fixup_M68k_PCIndexDisp8, true);
+      return;
+    }
+  }
+
+  encodePCRelImm<8>(MI, OpIdx, InsertPos, Value, Fixups, STI);
 }
 
 void M68kMCCodeEmitter::encodePCRelBranch8(

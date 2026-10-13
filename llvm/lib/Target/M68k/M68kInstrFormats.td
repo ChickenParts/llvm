@@ -104,7 +104,7 @@ class MxEncPCIndexBriefExt<string reg_opnd, string disp_opnd,
     size_w_l,
     0b00,
     0b0,
-    (operand "$"#disp_opnd, 8, (encoder "encodePCRelImm<8>"),
+    (operand "$"#disp_opnd, 8, (encoder "encodePCIndexDisp8"),
                                (decoder "DecodePCRelDisp8"))
   );
 }
@@ -117,7 +117,7 @@ class MxEncPCIndexBriefExtDynamic<string reg_opnd, string disp_opnd,
     (operand "$"#scale_opnd, 2, (encoder "encodeScale"),
                                  (decoder "DecodeScale")),
     0b0,
-    (operand "$"#disp_opnd, 8, (encoder "encodePCRelImm<8>"))
+    (operand "$"#disp_opnd, 8, (encoder "encodePCIndexDisp8"))
   );
 }
 

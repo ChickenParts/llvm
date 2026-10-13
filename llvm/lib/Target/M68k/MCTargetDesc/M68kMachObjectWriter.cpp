@@ -50,6 +50,7 @@ public:
     switch (Fixup.getKind()) {
     case FK_Data_1:
     case M68k::fixup_M68k_Branch8:
+    case M68k::fixup_M68k_PCIndexDisp8:
       Log2Size = 0;
       break;
     case FK_Data_2:
