@@ -61,6 +61,17 @@ movel a0@(d1:w),a0
 # CHECK: fixup A - offset: 2, value: sun_displacement, kind: FK_Data_2
 movel a0@(sun_displacement:w),d0
 
+# Original bm34comp.s arithmetic forms use these unsuffixed word multiply
+# mnemonics and Sun effective-address syntax.
+# CHECK: encoding: [0xc0,0x5b]
+andw a3@+,d0
+# CHECK: encoding: [0x46,0xae,0xff,0xe6]
+notl a6@(-26)
+# CHECK: encoding: [0xc3,0xee,0xff,0xe6]
+muls a6@(-26),d1
+# CHECK: encoding: [0xc4,0xee,0xff,0xe6]
+mulu a6@(-26),d2
+
 # Original code uses Sun's pc@(displacement,index) spelling. An explicit :b
 # retains the short PC-index fixup for unresolved displacements.
 # CHECK: encoding: [0x4e,0xfb,0x18,0x00]
