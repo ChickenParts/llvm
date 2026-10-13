@@ -503,6 +503,29 @@ TFTP download and started no PS process. The unchanged wrapper subsequently
 ran once through `sh`; no guest input followed that run. The guest remains
 preserved alongside the previous trials.
 
+The context-specific diagnostic subsequently established that sequence in
+the fresh MAC71 guest. Context `0x00C00003` entered after fork/detach, returned
+from `psExecute` with result zero, completed both detached-stream teardown
+markers, and entered `DoQuit`. Context `0x00800003` then returned with result
+one and reported `PS_STOP`, failed fd-1 write, and `EBADF`; its unchanged
+assertion failed at the mapped address `0x40450`, with wrapper status 134.
+Thus the empty fork child completed normally. The initial context failed
+after the child's teardown; `AFTER_YIELD` remained absent. The source audit
+identifies shared Unix stream ownership as the repair tracked in #152:
+`PSNewContextStms` shares the output stream but increments a reference only
+for IPC streams, while detached Unix-child teardown closes the descriptor
+and destroys the shared stream. Parent output can then use invalid state.
+
+VM generation and copying both returned zero; both VM files were 154061 bytes
+with BSD checksum `07963 151`. Root independently inspected the full-resolution
+capture and verified all 54 immutable artifact references in
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-context-timeline-20261013/context-timeline-result.json`
+(SHA-256 `9fd3989069adeb775df847fef11469369285247676ce63a6f04e911aae93d965`).
+No guest input followed the single wrapper invocation. The context diagnostics
+passed maintained staged-C host checks and the isolated 253-action Ninja build.
+Unix-fork end-to-end acceptance, event ABI, and full WindowServer execution
+remain open pending their respective repairs and tests.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
