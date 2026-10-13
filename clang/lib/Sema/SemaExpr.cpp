@@ -14975,10 +14975,70 @@ static void DiagnoseRecursiveConstFields(Sema &S, const Expr *E,
     DiagnoseConstAssignment(S, E, Loc);
 }
 
+/// Collect a chain of explicit C-style casts and identify the expression
+/// whose object the casts apply to.  Cast expressions remain prvalues; the
+/// chain is interpreted as an assignable designator only at assignment-like
+/// operators when the opt-in GNU C compatibility mode is enabled.
+static bool getGNULValueCastChain(Expr *E,
+                                  SmallVectorImpl<CStyleCastExpr *> &Casts,
+                                  Expr *&Operand) {
+  E = E->IgnoreParens();
+  while (auto *Cast = dyn_cast<CStyleCastExpr>(E)) {
+    Casts.push_back(Cast);
+    E = Cast->getSubExprAsWritten()->IgnoreParens();
+  }
+  if (Casts.empty())
+    return false;
+  Operand = E;
+  return true;
+}
+
+static bool useGNULValueCasts(const LangOptions &LangOpts) {
+  return LangOpts.GNULValueCasts && !LangOpts.CPlusPlus &&
+         !LangOpts.OpenCL;
+}
+
+static bool isGNULValueCastObject(const Expr *E) {
+  return E->getObjectKind() == OK_Ordinary ||
+         E->getObjectKind() == OK_BitField;
+}
+
+static bool isGNULValueCastChain(ArrayRef<CStyleCastExpr *> Casts) {
+  return llvm::all_of(Casts, [](const CStyleCastExpr *Cast) {
+    return Cast->getTypeAsWritten()->isScalarType();
+  });
+}
+
+static ExprResult buildGNULValueCast(Sema &S, Expr *Value,
+                                    CStyleCastExpr *Cast) {
+  // GCC 1.36's build_c_cast applies TYPE_MAIN_VARIANT to the cast type, so
+  // top-level qualifiers on the cast result do not constrain writeback.
+  QualType Ty = Cast->getTypeAsWritten().getUnqualifiedType();
+  TypeSourceInfo *TypeInfo =
+      S.Context.getTrivialTypeSourceInfo(Ty, Cast->getLParenLoc());
+  return S.BuildCStyleCastExpr(Cast->getLParenLoc(), TypeInfo,
+                               Cast->getRParenLoc(), Value);
+}
+
+static ExprResult buildGNULValueCastToType(Sema &S, Expr *Value, QualType Ty,
+                                           SourceLocation Loc) {
+  TypeSourceInfo *TypeInfo = S.Context.getTrivialTypeSourceInfo(Ty, Loc);
+  return S.BuildCStyleCastExpr(Loc, TypeInfo, Loc, Value);
+}
+
 /// CheckForModifiableLvalue - Verify that E is a modifiable lvalue.  If not,
 /// emit an error and return true.  If so, return false.
 static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
   assert(!E->hasPlaceholderType(BuiltinType::PseudoObject));
+
+  if (useGNULValueCasts(S.getLangOpts())) {
+    SmallVector<CStyleCastExpr *, 4> Casts;
+    Expr *Operand = nullptr;
+    if (getGNULValueCastChain(E, Casts, Operand) &&
+        isGNULValueCastChain(Casts) &&
+        isGNULValueCastObject(Operand))
+      return CheckForModifiableLvalue(Operand, Loc, S);
+  }
 
   S.CheckShadowingDeclModification(E, Loc);
 
@@ -16224,6 +16284,102 @@ static bool needsConversionOfHalfVec(bool OpRequiresConversion, ASTContext &Ctx,
   return HasVectorOfHalfType(E0) && (!E1 || HasVectorOfHalfType(E1));
 }
 
+static ExprResult buildGNULValueCastChainValue(
+    Sema &S, Expr *Value, ArrayRef<CStyleCastExpr *> Casts) {
+  for (auto I = Casts.rbegin(), E = Casts.rend(); I != E; ++I) {
+    ExprResult Casted = buildGNULValueCast(S, Value, *I);
+    if (Casted.isInvalid())
+      return ExprError();
+    Value = Casted.get();
+  }
+  return Value;
+}
+
+/// Convert a value down through the nested cast designators before storing it
+/// in the object at the bottom of the chain. Simple assignment starts with the
+/// original RHS and converts recursively to each inner operand type. Compound
+/// operations have already performed their arithmetic using the outer cast
+/// type and its usual promotions.
+static ExprResult buildGNULValueCastWriteback(
+    Sema &S, Expr *Value, ArrayRef<CStyleCastExpr *> Casts, Expr *Operand,
+    SourceLocation Loc) {
+  for (unsigned I = 0; I != Casts.size(); ++I) {
+    ExprResult Casted;
+    if (I + 1 != Casts.size())
+      Casted = buildGNULValueCast(S, Value, Casts[I + 1]);
+    else
+      Casted = buildGNULValueCastToType(S, Value, Operand->getType(), Loc);
+    if (Casted.isInvalid())
+      return ExprError();
+    Value = Casted.get();
+  }
+  return Value;
+}
+
+static ExprResult buildGNULValueCastAssignment(
+    Sema &S, SourceLocation OpLoc, BinaryOperatorKind Opc, Expr *LHS,
+    Expr *RHS, ArrayRef<CStyleCastExpr *> Casts, Expr *Operand,
+    bool ForFoldExpression) {
+  auto *Base = new (S.Context) OpaqueValueExpr(
+      Operand->getExprLoc(), Operand->getType(), Operand->getValueKind(),
+      Operand->getObjectKind(), Operand);
+
+  Expr *Value = RHS;
+  QualType ComputationType =
+      Casts.front()->getTypeAsWritten().getUnqualifiedType();
+  bool IsSimpleAssignment = Opc == BO_Assign;
+  if (!IsSimpleAssignment) {
+    ExprResult CastValue = buildGNULValueCastChainValue(S, Base, Casts);
+    if (CastValue.isInvalid())
+      return ExprError();
+
+    ExprResult Computed = S.CreateBuiltinBinOp(
+        OpLoc, BinaryOperator::getOpForCompoundAssignment(Opc),
+        CastValue.get(), RHS, ForFoldExpression);
+    if (Computed.isInvalid())
+      return ExprError();
+    Value = Computed.get();
+    ComputationType = Computed.get()->getType();
+  }
+
+  ExprResult Writeback = buildGNULValueCastWriteback(
+      S, Value, Casts, Operand, OpLoc);
+  if (Writeback.isInvalid())
+    return ExprError();
+
+  ExprResult Store = S.CreateBuiltinBinOp(OpLoc, BO_Assign, Base,
+                                           Writeback.get(),
+                                           ForFoldExpression);
+  if (Store.isInvalid())
+    return ExprError();
+
+  auto *StoredValue = new (S.Context) OpaqueValueExpr(
+      OpLoc, Store.get()->getType(), Store.get()->getValueKind(),
+      Store.get()->getObjectKind(), Store.get());
+  ExprResult Result = buildGNULValueCastChainValue(S, StoredValue, Casts);
+  if (Result.isInvalid())
+    return ExprError();
+
+  SmallVector<Expr *, 4> Semantics;
+  Semantics.push_back(Base);
+  Semantics.push_back(StoredValue);
+  Semantics.push_back(Result.get());
+
+  Expr *Syntax;
+  QualType ResultTy = Casts.front()->getTypeAsWritten().getUnqualifiedType();
+  if (IsSimpleAssignment) {
+    Syntax = BinaryOperator::Create(S.Context, LHS, RHS, Opc, ResultTy,
+                                    VK_PRValue, OK_Ordinary, OpLoc,
+                                    S.CurFPFeatureOverrides());
+  } else {
+    Syntax = CompoundAssignOperator::Create(
+        S.Context, LHS, RHS, Opc, ResultTy, VK_PRValue, OK_Ordinary, OpLoc,
+        S.CurFPFeatureOverrides(), ComputationType, ComputationType);
+  }
+
+  return PseudoObjectExpr::Create(S.Context, Syntax, Semantics, 2);
+}
+
 ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
                                     BinaryOperatorKind Opc, Expr *LHSExpr,
                                     Expr *RHSExpr, bool ForFoldExpression) {
@@ -16279,6 +16435,26 @@ ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
         LHSTy->isBlockPointerType() || RHSTy->isBlockPointerType()) {
       ResultTy = InvalidOperands(OpLoc, LHS, RHS);
       return ExprError();
+    }
+  }
+
+  if (useGNULValueCasts(getLangOpts()) &&
+      BinaryOperator::isAssignmentOp(Opc)) {
+    SmallVector<CStyleCastExpr *, 4> Casts;
+    Expr *Operand = nullptr;
+    if (getGNULValueCastChain(LHSExpr, Casts, Operand) &&
+        isGNULValueCastChain(Casts) &&
+        isGNULValueCastObject(Operand)) {
+      if (CheckForModifiableLvalue(LHSExpr, OpLoc, *this))
+        return ExprError();
+      checkTypeSupport(LHSExpr->getType(), OpLoc, /*ValueDecl*/ nullptr);
+      checkTypeSupport(RHSExpr->getType(), OpLoc, /*ValueDecl*/ nullptr);
+      CheckArrayAccess(LHSExpr);
+      CheckArrayAccess(RHSExpr);
+      RecordModifiableNonNullParam(*this, LHSExpr);
+      return buildGNULValueCastAssignment(*this, OpLoc, Opc, LHSExpr,
+                                           RHSExpr, Casts, Operand,
+                                           ForFoldExpression);
     }
   }
 
@@ -16963,6 +17139,98 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
       return ExprError(Diag(OpLoc, diag::err_hlsl_operator_unsupported) << 0);
     if (Opc == UO_Deref)
       return ExprError(Diag(OpLoc, diag::err_hlsl_operator_unsupported) << 1);
+  }
+
+  if (useGNULValueCasts(getLangOpts()) && Opc == UO_AddrOf) {
+    SmallVector<CStyleCastExpr *, 4> Casts;
+    Expr *Operand = nullptr;
+    if (getGNULValueCastChain(InputExpr, Casts, Operand) &&
+        isGNULValueCastChain(Casts) &&
+        isGNULValueCastObject(Operand) && Operand->isLValue()) {
+      ExprResult Address =
+          CreateBuiltinUnaryOp(OpLoc, UO_AddrOf, Operand, IsAfterAmp);
+      if (Address.isInvalid())
+        return ExprError();
+
+      QualType CastTy = Casts.front()->getTypeAsWritten().getUnqualifiedType();
+      QualType PointerTy = Context.getPointerType(CastTy);
+      TypeSourceInfo *TypeInfo = Context.getTrivialTypeSourceInfo(
+          PointerTy, Casts.front()->getLParenLoc());
+      return BuildCStyleCastExpr(Casts.front()->getLParenLoc(), TypeInfo,
+                                 Casts.front()->getRParenLoc(), Address.get());
+    }
+  }
+
+  if (useGNULValueCasts(getLangOpts()) &&
+      (Opc == UO_PreInc || Opc == UO_PreDec || Opc == UO_PostInc ||
+       Opc == UO_PostDec)) {
+    SmallVector<CStyleCastExpr *, 4> Casts;
+    Expr *Operand = nullptr;
+    if (getGNULValueCastChain(InputExpr, Casts, Operand) &&
+        isGNULValueCastChain(Casts) &&
+        isGNULValueCastObject(Operand)) {
+      ExprValueKind IncVK = VK_PRValue;
+      ExprObjectKind IncOK = OK_Ordinary;
+      bool IsInc = Opc == UO_PreInc || Opc == UO_PostInc;
+      bool IsPrefix = Opc == UO_PreInc || Opc == UO_PreDec;
+      QualType IncTy = CheckIncrementDecrementOperand(
+          *this, InputExpr, IncVK, IncOK, OpLoc, IsInc, IsPrefix);
+      if (IncTy.isNull())
+        return ExprError();
+
+      auto *Base = new (Context) OpaqueValueExpr(
+          Operand->getExprLoc(), Operand->getType(), Operand->getValueKind(),
+          Operand->getObjectKind(), Operand);
+      ExprResult OldValue = buildGNULValueCastChainValue(*this, Base, Casts);
+      if (OldValue.isInvalid())
+        return ExprError();
+
+      auto *OldValueRef = new (Context) OpaqueValueExpr(
+          OpLoc, OldValue.get()->getType(), OldValue.get()->getValueKind(),
+          OldValue.get()->getObjectKind(), OldValue.get());
+
+      ExprResult One = ActOnIntegerConstant(OpLoc, 1);
+      if (One.isInvalid())
+        return ExprError();
+      BinaryOperatorKind ArithmeticOp = IsInc ? BO_Add : BO_Sub;
+      ExprResult Updated = CreateBuiltinBinOp(OpLoc, ArithmeticOp,
+          IsPrefix ? OldValue.get() : static_cast<Expr *>(OldValueRef),
+          One.get());
+      if (Updated.isInvalid())
+        return ExprError();
+
+      ExprResult Writeback = buildGNULValueCastWriteback(
+          *this, Updated.get(), Casts, Operand, OpLoc);
+      if (Writeback.isInvalid())
+        return ExprError();
+      ExprResult Store = CreateBuiltinBinOp(OpLoc, BO_Assign, Base,
+                                             Writeback.get());
+      if (Store.isInvalid())
+        return ExprError();
+
+      auto *StoredValue = new (Context) OpaqueValueExpr(
+          OpLoc, Store.get()->getType(), Store.get()->getValueKind(),
+          Store.get()->getObjectKind(), Store.get());
+      ExprResult NewValue = buildGNULValueCastChainValue(
+          *this, StoredValue, Casts);
+      if (NewValue.isInvalid())
+        return ExprError();
+
+      SmallVector<Expr *, 4> Semantics;
+      Semantics.push_back(Base);
+      if (!IsPrefix)
+        Semantics.push_back(OldValueRef);
+      Semantics.push_back(StoredValue);
+      if (IsPrefix)
+        Semantics.push_back(NewValue.get());
+
+      Expr *Syntax = UnaryOperator::Create(
+          Context, InputExpr, Opc, IncTy.getUnqualifiedType(), IncVK,
+          OK_Ordinary, OpLoc,
+          isOverflowingIntegerType(Context, IncTy), CurFPFeatureOverrides());
+      unsigned ResultIndex = IsPrefix ? 2 : 1;
+      return PseudoObjectExpr::Create(Context, Syntax, Semantics, ResultIndex);
+    }
   }
 
   if (InputExpr->isTypeDependent() &&
