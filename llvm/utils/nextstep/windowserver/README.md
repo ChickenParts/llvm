@@ -687,6 +687,14 @@ NeXTSTEP 3.1 SDK. The pinned SDK compile probe places `EvGlobals.lleq` at
 offset 74, correcting the earlier 76-byte assumption. Original NeXT cc-31.1
 uses 16-bit structure alignment, supporting that result. This is a static SDK
 qualification, not proof of the running kernel's ioctl or mapping behavior.
+The opt-in `nextstep-windowserver-sdk-event-abi` Ninja target now maintains
+that check in the overlay; see [SDKEventABI.md](SDKEventABI.md). It compiles
+only an assertion object, pins the SDK event header, excludes host headers,
+and records compiler, source, included-header, object, and depfile hashes.
+It is separate from the default/product targets and changes no event code.
+Root rebuilt the target and passed the maintained manifest/staging/adapter
+checks, verified 24 artifact/header hashes plus compiler identity, and
+confirmed wrong-pin rejection leaves no outputs.
 These differences have not been established as the startup
 cause. An isolated diagnostic places its first marker after `nextdict begin`,
 `0 setobjectformat`, and `0 vmreclaim`; none of its phase markers appeared.
