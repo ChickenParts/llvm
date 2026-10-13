@@ -73,11 +73,29 @@
     "replacements": [
       {
         "before": "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n\tStm stm;\n\textern StmProcs closedStmProcs, ipcStmProcs;\n\n\t*in = StmCreate(&closedStmProcs, 0);\n\t*out = stm = currentPSContext->out;\n\tif (stm->procs == &ipcStmProcs)\n\t    stmRef++; /* Increment ipcstreams' refcount so it won't\n\t\tclose until both contexts go away */\n}\n",
-        "after": "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n\tStm stm;\n\textern StmProcs closedStmProcs, ipcStmProcs;\n\n\t*in = StmCreate(&closedStmProcs, 0);\n\t*out = stm = currentPSContext->out;\n\tif (*in == NULL)\n\t\treturn false;\n\tif (stm->procs == &ipcStmProcs)\n\t    stmRef++; /* Increment ipcstreams' refcount so it won't\n\t\tclose until both contexts go away */\n\treturn true;\n}\n"
+        "after": "public boolean PSNewContextStms(Stm *in, Stm *out)\n{\n\tStm stm;\n\tint childFD;\n\textern int dup(int), close(int);\n\textern Stm os_fdopen(int, char *);\n\textern int os_fileno(Stm);\n\textern StmProcs closedStmProcs, ipcStmProcs;\n\textern readonly StmProcs unixStmProcs;\n\n\t*in = StmCreate(&closedStmProcs, 0);\n\tif (*in == NIL) return false;\n\t*out = stm = currentPSContext->out;\n\tif (stm->procs == &ipcStmProcs) {\n\t    stmRef++; /* Increment ipcstreams' refcount so it won't\n\t\tclose until both contexts go away */\n\t    return true;\n\t}\n\tif (stm->procs != &unixStmProcs) {\n\t    StmDestroy(*in);\n\t    *in = NIL;\n\t    return false;\n\t}\n\tif (fflush(stm) == EOF) {\n\t    StmDestroy(*in);\n\t    *in = NIL;\n\t    StreamError(stm);\n\t}\n\tchildFD = dup(os_fileno(stm));\n\tif (childFD < 0) {\n\t    StmDestroy(*in);\n\t    *in = NIL;\n\t    return false;\n\t}\n\t*out = os_fdopen(childFD, \"w\");\n\tif (*out == NIL) {\n\t    (void)close(childFD);\n\t    StmDestroy(*in);\n\t    *in = NIL;\n\t    return false;\n\t}\n\treturn true;\n}\n"
       },
       {
         "before": "\textern StmProcs closedStmProcs, ipcStmProcs;\n",
         "after": "\textern StmProcs closedStmProcs;\n\textern readonly StmProcs ipcStmProcs;\n"
+      },
+      {
+        "before": "\treturn true;\n}\n",
+        "after": "\treturn true;\n}\n\npublic procedure PSDiscardFailedUnixContextStms(Stm in, Stm out)\n{\n\tif (in != NIL) StmDestroy(in);\n\tif (out != NIL) (void)fclose(out);\n}\n"
+      }
+    ]
+  },
+  "postscript/contextimpl.c": {
+    "id": "postscript-contextimpl-unix-fork-stream-rollback",
+    "input_sha256": "c6797cabc835688bc06cb65e9ed7f8a3fcc66fa471de17618b9bc4564d0a6092",
+    "replacements": [
+      {
+        "before": "public procedure PSFork () {\n",
+        "after": "public procedure PSCleanupFailedUnixContextStms(in, out, parentOut)\n  Stm in, out, parentOut;\n{\n  PVMRoot roots[2];\n  PStmBody sb;\n  integer i;\n  extern readonly StmProcs unixStmProcs;\n  extern procedure PSDiscardFailedUnixContextStms();\n\n  /* IPC output is shared with the parent and keeps its existing ref/GC path. */\n  if (out == NIL || out == parentOut || out->procs != &unixStmProcs) return;\n\n  roots[0] = rootPrivate;\n  roots[1] = rootShared;\n  for (i = 0; i < 2; ++i) {\n    if (roots[i] == NIL) continue;\n    for (sb = roots[i]->stms; sb != NIL; sb = sb->link) {\n      if (sb->stm == in || sb->stm == out) {\n        sb->stm = NIL;\n        sb->generation++;\n      }\n    }\n  }\n  PSDiscardFailedUnixContextStms(in, out);\n}\n\npublic procedure PSFork () {\n"
+      },
+      {
+        "before": "    b = SwitchPSContext (old);\n    Assert (b);\n    RERAISE;\t/* Assert safe because Exception.{code,message} local */\n",
+        "after": "    b = SwitchPSContext (old);\n    Assert (b);\n    if (ctx == NIL)\n      PSCleanupFailedUnixContextStms(in, out, old->out);\n    RERAISE;\t/* Assert safe because Exception.{code,message} local */\n"
       }
     ]
   },
