@@ -157,6 +157,15 @@ class MxBiArOp_R_RI<string MN, SDNode NODE, MxType TYPE, bits<4> CMD>
     MxEncAddrMode_i<"opd", TYPE.Size>.Supplement
   );
 }
+
+// Dedicated ADDI/ANDI data-register encodings are useful to MC clients, while
+// code generation continues to use the generic ADD/AND effective-address
+// immediate forms above.
+class MxBiArOp_R_RI_NoPattern<string MN, SDNode NODE, MxType TYPE,
+                             bits<4> CMD>
+    : MxBiArOp_R_RI<MN, NODE, TYPE, CMD> {
+  let Pattern = [];
+}
 } // Constraints
 
 let mayLoad = 1, mayStore = 1 in {
@@ -309,6 +318,7 @@ multiclass MxBiArOp_AF<string MN, SDNode NODE, bits<4> CMD> {
 
 defm ADD : MxBiArOp_DF<"add",  MxAdd, 1, 0xD, 0x6>;
 defm ADD : MxBiArOp_AF<"adda", MxAdd, 0xD>;
+def ADDI32di : MxBiArOp_R_RI_NoPattern<"add", MxAdd, MxType32d, 0x6>;
 // ADD.L absolute-long memory-to-Dn uses the same destination/opmode encoding
 // as the other source-EA forms, with a four-byte absolute address extension.
 def ADD32db : MxBiArOp_R_RM<"add", MxAdd, MxType32d, MxDivPairAL32,
@@ -504,6 +514,7 @@ defm SUBX : MxBiArOp_RFF<"subx", MxSubX, 0, 0x9>;
 //===----------------------------------------------------------------------===//
 
 defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2>;
+def ANDI32di : MxBiArOp_R_RI_NoPattern<"and", MxAnd, MxType32d, 0x2>;
 defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
 
 multiclass MxBiArOp_DF_PostIncPreDecAbs<string MN, bits<4> CMD> {
