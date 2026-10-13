@@ -170,7 +170,12 @@ PostScript scheduler boundaries, avoiding stdio buffering. The opt-in map also
 marks `PSFork` entry, successful stream creation, child-context creation,
 operand-stack, dictionary-stack, and graphics-state copies, handler entry,
 normal restore, parent restore, mark clearing, child-ID push, and the
-normal-path `PSMakeRunnable` call. `HANDLER_ENTER` is reached only on the
+normal-path `PSMakeRunnable` call. Thirteen `GSCOPY_*` markers additionally
+bracket `GStackCopy` entry, each child-stack restore, completion of the drain,
+state allocation and structure copying, reference updates, parent-chain
+advancement, and final assignment/return. Marker writes can themselves affect
+timing or wait for output; a missing next marker does not prove which operation
+failed. `HANDLER_ENTER` is reached only on the
 exception path. The runnable marker follows `PSMakeRunnable`; it does not show
 that the child was scheduled or executed. These markers locate boundaries
 reached in that run without establishing a cause or full-server acceptance.
@@ -287,6 +292,14 @@ validation build and after incrementally rebuilding the shared toolchain.
 The shared compiler includes this fix. These MC checks do not establish PS
 runtime acceptance. Validation logs are in
 `/mnt/build/llvm/next98-pea-absolute16-20261013/`.
+The subsequent ADD.L absolute-long-to-Dn and static displaced BFEXTU gaps
+were fixed independently in #150 (`0a29e0413426`, `b5fefa125913`). The latter
+supports M68020 and later, signed d16(An) displacement, offset 0..31, and
+width 1..32; it preserves the existing dynamic selector form. Exact-byte,
+range, CPU-feature, truncation, and printer-to-parser checks pass. All 347
+M68k MC, disassembler, and CodeGen tests passed in both isolated and shared
+builds after these fixes; the shared toolchain includes them. Logs:
+`/mnt/build/llvm/next150-mc-validation-20261013/`.
 The corrected interface audit is recorded in
 `/mnt/build/llvm/next98-shipped-control-20261013/startup-interface-audit.md`.
 The vendor prefix control can therefore use `-e`, but its different ps-102
