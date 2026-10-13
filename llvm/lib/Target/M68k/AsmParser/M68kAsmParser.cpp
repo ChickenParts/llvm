@@ -2286,6 +2286,15 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
   return StringRef();
 }
 
+static char getLegacySizeSuffix(StringRef Name, StringRef Stem) {
+  if (Name.size() != Stem.size() + 1 ||
+      !Name.drop_back().equals_insensitive(Stem))
+    return 0;
+
+  char Size = toLower(Name.back());
+  return Size == 'b' || Size == 'w' || Size == 'l' ? Size : 0;
+}
+
 ParseStatus M68kAsmParser::parseDirective(AsmToken DirectiveID) {
   StringRef Name = DirectiveID.getString();
   if (Name.equals_insensitive(".even")) {
@@ -2333,6 +2342,9 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   LegacyMnemonicStorage.clear();
   const bool IsLegacyJump =
       Name.equals_insensitive("jra") || Name.equals_insensitive("jbsr");
+  const char LegacyAddSize = getLegacySizeSuffix(Name, "add");
+  const char LegacySubSize = getLegacySizeSuffix(Name, "sub");
+  const char LegacyCmpSize = getLegacySizeSuffix(Name, "cmp");
   bool IsSunIndirectOperand = false;
   AsmToken Lookahead[2];
   unsigned NumTokens = getLexer().peekTokens(Lookahead);
@@ -2355,8 +2367,14 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     LegacyMnemonic = "jmp";
   else if (Name.equals_insensitive("jbsr"))
     LegacyMnemonic = "jsr";
-  else
+  else {
     LegacyMnemonic = getLegacyMnemonic(Name, LegacyMnemonicStorage);
+    if (LegacyCmpSize && getLexer().is(AsmToken::Hash)) {
+      LegacyMnemonicStorage = "cmpi.";
+      LegacyMnemonicStorage.push_back(LegacyCmpSize);
+      LegacyMnemonic = LegacyMnemonicStorage;
+    }
+  }
   ParseSunSyntax =
       !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump;
   if (!LegacyMnemonic.empty())
@@ -2384,6 +2402,39 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     ParseLegacyFPUControl = false;
     ParseSunSyntax = false;
     return Error(Loc, "unexpected token parsing operands");
+  }
+
+  if (Operands.size() == 3) {
+    const auto *Source = static_cast<M68kOperand *>(Operands[1].get());
+    const auto *Destination = static_cast<M68kOperand *>(Operands[2].get());
+    const bool IsAddressRegister =
+        Destination->isReg() &&
+        M68k::AR32RegClass.contains(Destination->getReg());
+    StringRef ReplacementStem;
+    if (IsAddressRegister) {
+      if (LegacyAddSize && LegacyAddSize != 'b')
+        ReplacementStem = "adda";
+      else if (LegacySubSize == 'l' ||
+               (LegacySubSize == 'w' && Source->isImm()))
+        ReplacementStem = "suba";
+      else if ((LegacyCmpSize == 'w' && Source->isImm()) ||
+               (LegacyCmpSize == 'l' && (Source->isImm() || Source->isReg())))
+        ReplacementStem = "cmpa";
+    }
+
+    if (!ReplacementStem.empty()) {
+      LegacyMnemonicStorage = ReplacementStem;
+      LegacyMnemonicStorage.push_back('.');
+      char LegacySize = LegacyAddSize;
+      if (!LegacySize)
+        LegacySize = LegacySubSize;
+      if (!LegacySize)
+        LegacySize = LegacyCmpSize;
+      LegacyMnemonicStorage.push_back(LegacySize);
+      OperandMnemonic = LegacyMnemonicStorage;
+      applyMnemonicAliases(OperandMnemonic, getAvailableFeatures(), 0);
+      Operands[0] = M68kOperand::createToken(OperandMnemonic, Start, Start);
+    }
   }
 
   if (IsLegacyJump && Operands.size() == 2) {
