@@ -62,8 +62,36 @@
         "after": "    ctx = CreateContext(old->space, in, out, forkStartup);\n    write(1, \"STARTUP_DIAG: FORK_CONTEXT_CREATED\\n\", sizeof(\"STARTUP_DIAG: FORK_CONTEXT_CREATED\\n\") - 1);\n"
       },
       {
+        "before": "    CopyStack (old_opStk, opStk, (cardinal)old_opStkSize);\n",
+        "after": "    CopyStack (old_opStk, opStk, (cardinal)old_opStkSize);\n    write(1, \"STARTUP_DIAG: OPSTACK_COPIED\\n\", sizeof(\"STARTUP_DIAG: OPSTACK_COPIED\\n\") - 1);\n"
+      },
+      {
+        "before": "    CopyStack (\n      old_dictStk, dictStk, CountStack (old_dictStk, (cardinal)MAXCard16));\n",
+        "after": "    CopyStack (\n      old_dictStk, dictStk, CountStack (old_dictStk, (cardinal)MAXCard16));\n    write(1, \"STARTUP_DIAG: DICTSTACK_COPIED\\n\", sizeof(\"STARTUP_DIAG: DICTSTACK_COPIED\\n\") - 1);\n"
+      },
+      {
+        "before": "    GStackCopy (old_gs);\n",
+        "after": "    GStackCopy (old_gs);\n    write(1, \"STARTUP_DIAG: GRAPHICS_COPIED\\n\", sizeof(\"STARTUP_DIAG: GRAPHICS_COPIED\\n\") - 1);\n"
+      },
+      {
+        "before": "    SetObjFormat(objFormat);\n  } HANDLER {\n",
+        "after": "    SetObjFormat(objFormat);\n  } HANDLER {\n    write(1, \"STARTUP_DIAG: HANDLER_ENTER\\n\", sizeof(\"STARTUP_DIAG: HANDLER_ENTER\\n\") - 1);\n"
+      },
+      {
+        "before": "    RERAISE;\t/* Assert safe because Exception.{code,message} local */\n  } END_HANDLER;\n\n",
+        "after": "    RERAISE;\t/* Assert safe because Exception.{code,message} local */\n  } END_HANDLER;\n\n  write(1, \"STARTUP_DIAG: NORMAL_RESTORE\\n\", sizeof(\"STARTUP_DIAG: NORMAL_RESTORE\\n\") - 1);\n\n"
+      },
+      {
+        "before": "  Assert(b);\n",
+        "after": "  Assert(b);\n  write(1, \"STARTUP_DIAG: PARENT_RESTORED\\n\", sizeof(\"STARTUP_DIAG: PARENT_RESTORED\\n\") - 1);\n"
+      },
+      {
+        "before": "  PSClrToMrk();\n",
+        "after": "  PSClrToMrk();\n  write(1, \"STARTUP_DIAG: MARK_CLEARED\\n\", sizeof(\"STARTUP_DIAG: MARK_CLEARED\\n\") - 1);\n"
+      },
+      {
         "before": "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n",
-        "after": "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n  write(1, \"STARTUP_DIAG: FORK_RUNNABLE\\n\", sizeof(\"STARTUP_DIAG: FORK_RUNNABLE\\n\") - 1);\n"
+        "after": "  PushInteger((integer)ctx->kernel->id.stamp);\n  write(1, \"STARTUP_DIAG: CHILD_ID_PUSHED\\n\", sizeof(\"STARTUP_DIAG: CHILD_ID_PUSHED\\n\") - 1);\n  PSMakeRunnable(ctx);\n  write(1, \"STARTUP_DIAG: FORK_RUNNABLE\\n\", sizeof(\"STARTUP_DIAG: FORK_RUNNABLE\\n\") - 1);\n"
       },
       {
         "before": "  if (psExecute(ctx->kernel->startup)) {\n",

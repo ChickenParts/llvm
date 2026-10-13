@@ -57,6 +57,14 @@ diagnostic_markers_by_source = {
     "STARTUP_DIAG: FORK_ENTER\n",
     "STARTUP_DIAG: FORK_STREAMS_OK\n",
     "STARTUP_DIAG: FORK_CONTEXT_CREATED\n",
+    "STARTUP_DIAG: OPSTACK_COPIED\n",
+    "STARTUP_DIAG: DICTSTACK_COPIED\n",
+    "STARTUP_DIAG: GRAPHICS_COPIED\n",
+    "STARTUP_DIAG: HANDLER_ENTER\n",
+    "STARTUP_DIAG: NORMAL_RESTORE\n",
+    "STARTUP_DIAG: PARENT_RESTORED\n",
+    "STARTUP_DIAG: MARK_CLEARED\n",
+    "STARTUP_DIAG: CHILD_ID_PUSHED\n",
     "STARTUP_DIAG: FORK_RUNNABLE\n"
   ]
 }
@@ -65,6 +73,14 @@ context_fork_anchors = {
   "FORK_ENTER" => "  DebugAssert (currentPSContext != NIL);\n",
   "FORK_STREAMS_OK" => "  if (!PSNewContextStms(&in, &out)) LimitCheck();\n",
   "FORK_CONTEXT_CREATED" => "    ctx = CreateContext(old->space, in, out, forkStartup);\n",
+  "OPSTACK_COPIED" => "    CopyStack (old_opStk, opStk, (cardinal)old_opStkSize);\n",
+  "DICTSTACK_COPIED" => "    CopyStack (\n      old_dictStk, dictStk, CountStack (old_dictStk, (cardinal)MAXCard16));\n",
+  "GRAPHICS_COPIED" => "    GStackCopy (old_gs);\n",
+  "HANDLER_ENTER" => "    SetObjFormat(objFormat);\n  } HANDLER {\n",
+  "NORMAL_RESTORE" => "    RERAISE;\t/* Assert safe because Exception.{code,message} local */\n  } END_HANDLER;\n",
+  "PARENT_RESTORED" => "  Assert(b);\n",
+  "MARK_CLEARED" => "  PSClrToMrk();\n",
+  "CHILD_ID_PUSHED" => "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n",
   "FORK_RUNNABLE" => "  PushInteger((integer)ctx->kernel->id.stamp);\n  PSMakeRunnable(ctx);\n"
 }
 
@@ -148,8 +164,22 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
                      "#{anchor}  #{call}\n"
                    when "FORK_CONTEXT_CREATED"
                      "#{anchor}    #{call}\n"
+                   when "OPSTACK_COPIED", "DICTSTACK_COPIED", "GRAPHICS_COPIED"
+                     "#{anchor}    #{call}\n"
+                   when "HANDLER_ENTER"
+                     "#{anchor}    #{call}\n    if (ctx != NIL) {"
+                   when "NORMAL_RESTORE"
+                     "#{anchor}\n  #{call}\n\n  b = SwitchPSContext(old);"
+                   when "PARENT_RESTORED"
+                     "#{anchor}  #{call}\n  \n  PSClrToMrk();"
+                   when "MARK_CLEARED"
+                     "#{anchor}  #{call}\n\n  PushInteger((integer)ctx->kernel->id.stamp);"
+                   when "CHILD_ID_PUSHED"
+                     "  PushInteger((integer)ctx->kernel->id.stamp);\n  #{call}\n  PSMakeRunnable(ctx);"
                    when "FORK_RUNNABLE"
-                     "#{anchor}  #{call}\n"
+                     child_literal = "STARTUP_DIAG: CHILD_ID_PUSHED\n".inspect
+                     child_call = "write(1, #{child_literal}, sizeof(#{child_literal}) - 1);"
+                     "  PushInteger((integer)ctx->kernel->id.stamp);\n  #{child_call}\n  PSMakeRunnable(ctx);\n  #{call}\n"
                    end
         assert(staged.include?(expected),
                "#{relative_path} placed #{marker} outside its audited PSFork boundary")
