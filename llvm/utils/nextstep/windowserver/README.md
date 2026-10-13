@@ -444,6 +444,29 @@ is accepted. Frozen receipt:
 (SHA-256 `21f2b628653d56b747594e136037b817f1de2e3838904d435b2962b37db5f34d`).
 The guest was left untouched after the captured invocation.
 
+A standalone M68020/68881, `-O0` target probe subsequently ran the same
+formatter block against the original NeXTSTEP 3.1 SDK runtime on a fresh guest.
+It checked the buffer against six exact golden outputs before each real SDK
+write. All six lines appeared, every write returned 37, and the wrapper
+reported `FORMATTER_PROBE_PASS=1`, status zero, and a returned shell prompt.
+This qualifies the formatter and its `memcpy`/`write` imports on the normal
+process stack; the failing interpreter child's context and write remain
+unqualified. The frozen receipt is
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-child-abort-formatter-20261013/formatter-target-result.json`
+(SHA-256 `a589da2a8038eb7fb769c1c1561c590fb032a77743bd14871dfe277a3a683aa0`).
+The receipt also records a corrected host-only staging mistake from an
+inherited guest-helper path. No transfer or execution occurred in the old
+guest; subsequent helpers derive the run from their own directory and verify
+QMP and TFTP routing before input. No further guest input followed the probe.
+
+Inspection of the original runtime also exposed missing dedicated long-form
+`ANDI`, `ADDI`, and `SUBI` data-register decoding, tracked and fixed in #151.
+The MC-only records preserve generic arithmetic instruction selection.
+All 348 M68k MC, disassembler, and CodeGen tests pass in both the isolated and
+shared compiler builds; the original runtime's full `memcpy` function now
+disassembles without warnings. This improves inspection coverage while the
+child interpreter failure remains open.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
