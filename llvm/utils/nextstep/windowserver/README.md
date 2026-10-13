@@ -240,6 +240,31 @@ remains running untouched. Frozen receipt:
 These controls and marker builds do not establish full WindowServer runtime
 acceptance.
 
+The additional copy/handler/restore gates in `aa37d6f26f34` passed independent
+review and both ON/OFF maintained Ninja validation targets. The OFF image
+still has the unchanged `9eb6153f...` hash above; the diagnostic image is
+`9dfa9ad60724db56cf432cf326a673977ef3bd83f9423d9fd1f2e63cab0b9b83`.
+A fresh clone generated a 154061-byte VM with status 0 and copied it with
+status 0. Both original guest checksum invocations returned `07577 151` and
+the shell prompt. An initial operator receipt incorrectly described the second
+checksum as pending; independent full-screenshot review corrected that report
+additively, preserving the earlier receipts. Supervisor-mode idle PC samples
+were not evidence of a checksum stall.
+
+One subsequent invocation of the same 315-byte split wrapper reached startup,
+driver-loading, package-registration and interpreter-entry gates, followed by
+`ENTRY` and `DICT_OK`. Two unchanged no-input captures show no `FORMAT_OK`,
+`VM_SETUP_OK`, `BEF_EVENTS`, fork/copy markers, or process-status marker. The
+NextDimension-related undefined-symbol diagnostics precede successful return
+from driver loading; they do not establish the later stopping cause. This run
+has not reached the added fork gates and does not reproduce the previous
+post-`CreateContext` boundary. The varying boundaries need qualification
+before attributing a defect to state copying, the event ABI, or the compiler.
+The guest remains running untouched; full-server acceptance is still open.
+Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-fork-copy-diagnostics-20261013/fork-copy-probe-incomplete-receipt-v4.json`
+(SHA-256 `3e31ef2ecfd25646c89aa915e67b875cf993725bb6b45f0312a19b3e7b4515ab`).
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
