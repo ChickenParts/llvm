@@ -102,5 +102,39 @@
         "after": "  Begin (rootShared->vm.Shared.sysDict);\n  Begin (rootShared->vm.Shared.sharedDict);\n  Begin (trickyUserDict);\n\n  write(1, \"STARTUP_DIAG: PSMAKE_RUNNABLE_BEFORE\\n\", sizeof(\"STARTUP_DIAG: PSMAKE_RUNNABLE_BEFORE\\n\") - 1);\n  PSMakeRunnable(ctx);\n\n  if (originalCtx != NIL)\n"
       }
     ]
+  },
+  "graphics/gstates.c": {
+    "id": "startup-diagnostics-gstates",
+    "input_sha256": "18f11888d3c789e92608532b4e475a31b60cfa80f35d1e4d202cdfd206161dea",
+    "replacements": [
+      {
+        "before": "public procedure GStackCopy (original)\n    PGState original;\n{\n  PGState gState, prevGState;\n",
+        "after": "extern int write(int, const void *, int);\npublic procedure GStackCopy (original)\n    PGState original;\n{\n  PGState gState, prevGState;\n  write(1, \"STARTUP_DIAG: GSCOPY_ENTER\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_ENTER\\n\") - 1);\n"
+      },
+      {
+        "before": "  while (gs)\n    GStackRestore(true);\n\n",
+        "after": "  while (gs) {\n    write(1, \"STARTUP_DIAG: GSCOPY_CHILD_DRAIN_BEFORE_RESTORE\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_CHILD_DRAIN_BEFORE_RESTORE\\n\") - 1);\n    GStackRestore(true);\n    write(1, \"STARTUP_DIAG: GSCOPY_CHILD_DRAIN_AFTER_RESTORE\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_CHILD_DRAIN_AFTER_RESTORE\\n\") - 1);\n  }\n  write(1, \"STARTUP_DIAG: GSCOPY_CHILD_DRAIN_COMPLETE\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_CHILD_DRAIN_COMPLETE\\n\") - 1);\n\n"
+      },
+      {
+        "before": "    gState = (PGState)os_newelement(gsStorage);\n",
+        "after": "    write(1, \"STARTUP_DIAG: GSCOPY_STATE_ALLOC_BEFORE\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_STATE_ALLOC_BEFORE\\n\") - 1);\n    gState = (PGState)os_newelement(gsStorage);\n    write(1, \"STARTUP_DIAG: GSCOPY_STATE_ALLOC_AFTER\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_STATE_ALLOC_AFTER\\n\") - 1);\n"
+      },
+      {
+        "before": "    *gState = *original;\n",
+        "after": "    write(1, \"STARTUP_DIAG: GSCOPY_STATE_COPY_BEFORE\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_STATE_COPY_BEFORE\\n\") - 1);\n    *gState = *original;\n    write(1, \"STARTUP_DIAG: GSCOPY_STATE_COPY_AFTER\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_STATE_COPY_AFTER\\n\") - 1);\n"
+      },
+      {
+        "before": "    GSAddRefs(gState);\n",
+        "after": "    write(1, \"STARTUP_DIAG: GSCOPY_ADD_REFS_BEFORE\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_ADD_REFS_BEFORE\\n\") - 1);\n    GSAddRefs(gState);\n    write(1, \"STARTUP_DIAG: GSCOPY_ADD_REFS_AFTER\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_ADD_REFS_AFTER\\n\") - 1);\n"
+      },
+      {
+        "before": "    original = original->previous;\n",
+        "after": "    write(1, \"STARTUP_DIAG: GSCOPY_PARENT_ADVANCE_BEFORE\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_PARENT_ADVANCE_BEFORE\\n\") - 1);\n    original = original->previous;\n    write(1, \"STARTUP_DIAG: GSCOPY_PARENT_ADVANCE_AFTER\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_PARENT_ADVANCE_AFTER\\n\") - 1);\n"
+      },
+      {
+        "before": "  gstack->gss = gs;\n",
+        "after": "  gstack->gss = gs;\n  write(1, \"STARTUP_DIAG: GSCOPY_FINAL_RETURN\\n\", sizeof(\"STARTUP_DIAG: GSCOPY_FINAL_RETURN\\n\") - 1);\n"
+      }
+    ]
   }
 }
