@@ -236,28 +236,6 @@ class LibsysExistingProfileArchiveCheck
       "DEVELOPER:#{user}  BUILT:#{date}\\n\";\n"
   end
 
-  def self.expected_libdb_internal_header(original)
-    lines = original.lines
-    set_indices = lines.each_index.select { |index| lines[index].start_with?('#define _dbSetLen(x,y)') }
-    get_indices = lines.each_index.select { |index| lines[index].start_with?('#define _dbGetLen(y,x)') }
-    raise Failure, 'expected exactly one historical _dbSetLen definition' unless set_indices.length == 1
-    raise Failure, 'expected exactly one historical _dbGetLen definition' unless get_indices.length == 1
-    set_index = set_indices.first
-    get_index = get_indices.first
-    raise Failure, 'unexpected _dbSetLen assignment' unless lines[set_index].include?('*((u_short *) (x)) = ((u_short) y)')
-    raise Failure, 'unexpected _dbGetLen assignment' unless lines[get_index].include?('(((u_short) (y)) = *((u_short *) (x))')
-    [set_index + 1, get_index + 1].each do |index|
-      raise Failure, 'unexpected historical length pointer cast' unless
-        lines[index].match?(/\A\s+\(\(u_char \*\) \(x\)\) \+= SS\)\s*\z/)
-    end
-    raise Failure, 'unexpected _dbSetLen continuation' unless lines[set_index].end_with?("\\\n")
-    raise Failure, 'unexpected _dbGetLen continuation' unless lines[get_index].end_with?("\\\n")
-    lines[set_index + 1] = lines[set_index + 1].sub('((u_char *) (x)) += SS', '(x) += SS')
-    lines[get_index] = lines[get_index].sub('(((u_short) (y)) =', '((y) =')
-    lines[get_index + 1] = lines[get_index + 1].sub('((u_char *) (x)) += SS', '(x) += SS')
-    lines.join
-  end
-
   def self.safe_write(path, bytes)
     reject_symlink_components!(path, 'receipt output')
     if File.exist?(path)
@@ -509,7 +487,12 @@ class LibsysExistingProfileArchiveCheck
         'adapter_sha256' => helper_sha, 'inputs' => adapter.fetch('inputs'), 'outputs' => adapter.fetch('outputs') }
     when 'db'
       helper = File.join(__dir__, 'prepare-libdb.rb')
-      patch = File.join(__dir__, 'libdb-compat.patch')
+      helper_sha = Digest::SHA256.file(helper).hexdigest
+      pinned_helper = project.fetch('adapters').find do |entry|
+        entry.fetch('path') == 'prepare-libdb.rb'
+      end
+      raise Failure, 'libdb identity-stage helper provenance differs' unless
+        pinned_helper && pinned_helper.fetch('sha256') == helper_sha
       stage_root = File.realpath(options.fetch(:stage_root))
       reject_symlink_components!(stage_root, 'libdb stage root')
       raise Failure, 'libdb stage root is outside the build tree' unless
@@ -527,30 +510,25 @@ class LibsysExistingProfileArchiveCheck
       end
       source_root = File.join(options.fetch(:source_root), project.fetch('directory'))
       digest = Digest::SHA256.new
-      (project.fetch('sources').map { |source| source.fetch('path') } + %w[db.h defaults.h internal.h]).sort.each do |rel|
+      expected_files.sort.each do |rel|
         input_sha = Digest::SHA256.file(File.join(source_root, rel)).hexdigest
+        staged_sha = Digest::SHA256.file(File.join(stage_root, rel)).hexdigest
+        raise Failure, "libdb staged input differs from original bytes: #{rel}" unless staged_sha == input_sha
         digest.update("file\0#{rel}\0#{input_sha}\0")
       end
-      patch_sha = Digest::SHA256.file(patch).hexdigest
-      digest.update("patch\0#{patch_sha}\0")
-      raise Failure, 'libdb staging fingerprint differs from original source/patch inputs' unless File.read(stamp).strip == digest.hexdigest
+      raise Failure, 'libdb staging fingerprint differs from original source inputs' unless
+        File.read(stamp).strip == digest.hexdigest
       project.fetch('sources').each do |source|
         rel = source.fetch('path')
         raise Failure, "libdb staged source changed: #{rel}" unless
           Digest::SHA256.file(File.join(stage_root, rel)).hexdigest == source.fetch('sha256')
       end
-      %w[db.h defaults.h].each do |rel|
-        raise Failure, "libdb staged header changed: #{rel}" unless
-          Digest::SHA256.file(File.join(stage_root, rel)).hexdigest == Digest::SHA256.file(File.join(source_root, rel)).hexdigest
-      end
-      original_header = File.binread(File.join(source_root, 'internal.h'))
-      expected_header = expected_libdb_internal_header(original_header)
-      raise Failure, 'libdb staged internal.h differs from the guarded compatibility patch' unless
-        File.binread(File.join(stage_root, 'internal.h')) == expected_header
       { 'path' => stage_root, 'fingerprint' => digest.hexdigest,
-        'helper' => { 'path' => File.realpath(helper), 'sha256' => Digest::SHA256.file(helper).hexdigest },
-        'patch' => { 'path' => File.realpath(patch), 'sha256' => patch_sha },
-        'internal_header_sha256' => Digest::SHA256.file(File.join(stage_root, 'internal.h')).hexdigest }
+        'source_identity' => true,
+        'helper' => { 'path' => File.realpath(helper), 'sha256' => helper_sha },
+        'source_sha256' => expected_files.sort.to_h do |rel|
+          [rel, Digest::SHA256.file(File.join(stage_root, rel)).hexdigest]
+        end }
     end
   rescue JSON::ParserError, KeyError, Errno::ENOENT => error
     raise Failure, "could not validate #{group} adapter provenance: #{error.message}"

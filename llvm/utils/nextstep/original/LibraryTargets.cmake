@@ -12,29 +12,20 @@ if(NOT TARGET next_original_policy)
 endif()
 
 if(NOT TARGET next_libdb)
-  # Bounded original-source compatibility recipe: the archived libdb-25 tree
-  # stays read-only. Stage a build-directory copy, apply the checked-in
-  # libdb-compat.patch only to that copy (internal.h GNU lvalue-cast fix),
-  # and compile next_libdb from the staged sources.
+  # Keep build-directory staging byte-identical to the read-only archive.
+  # If LLVM cannot compile the historical GNU cast-lvalue macros in internal.h,
+  # leave that assembler/compiler limitation visible instead of editing C.
   set(NEXT_LIBDB_SOURCE_DIR "${NEXT_SOURCE_ROOT}/libdb-25")
-  set(NEXT_LIBDB_STAGING_DIR "${CMAKE_BINARY_DIR}/libdb-25-compat")
-  set(NEXT_LIBDB_COMPAT_PATCH "${CMAKE_CURRENT_LIST_DIR}/libdb-compat.patch")
+  set(NEXT_LIBDB_STAGING_DIR "${CMAKE_BINARY_DIR}/libdb-25-source")
   set(NEXT_LIBDB_PREPARE "${CMAKE_CURRENT_LIST_DIR}/prepare-libdb.rb")
-  if(NOT EXISTS "${NEXT_LIBDB_COMPAT_PATCH}")
-    message(FATAL_ERROR "Missing libdb compatibility patch: ${NEXT_LIBDB_COMPAT_PATCH}")
-  endif()
   if(NOT EXISTS "${NEXT_LIBDB_PREPARE}")
     message(FATAL_ERROR "Missing libdb staging helper: ${NEXT_LIBDB_PREPARE}")
   endif()
-  find_program(NEXT_PATCH_TOOL patch REQUIRED)
-  # Fingerprinted staging: leaves the existing staging directory in place
-  # and preserves timestamps when inputs plus patch are unchanged.
+  # Identity staging preserves timestamps when the pinned sources are unchanged.
   execute_process(
     COMMAND "${NEXT_RUBY}" "${NEXT_LIBDB_PREPARE}"
       --source-dir "${NEXT_LIBDB_SOURCE_DIR}"
       --staging-dir "${NEXT_LIBDB_STAGING_DIR}"
-      --patch "${NEXT_LIBDB_COMPAT_PATCH}"
-      --patch-tool "${NEXT_PATCH_TOOL}"
     COMMAND_ERROR_IS_FATAL ANY)
   # Exact historical libdb-25/Makefile CFILES membership (eleven C files).
   set(NEXT_LIBDB_CFILES
@@ -66,6 +57,14 @@ if(NOT TARGET next_libdb)
   # declaration explicitly to every original libdb translation unit.
   target_compile_options(next_libdb PRIVATE -include errno.h)
   target_link_libraries(next_libdb PRIVATE next_original_policy)
+endif()
+
+if(NOT TARGET next_libdb_source_identity_test)
+  add_custom_target(next_libdb_source_identity_test
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-libdb-source-identity.rb"
+    DEPENDS "${CMAKE_CURRENT_LIST_DIR}/prepare-libdb.rb"
+            "${CMAKE_CURRENT_LIST_DIR}/test-libdb-source-identity.rb"
+    VERBATIM)
 endif()
 
 if(NOT TARGET next_libdb_smoke)
@@ -100,7 +99,7 @@ endif()
 
 if(NOT TARGET nextstep-original-libdb)
   add_custom_target(nextstep-original-libdb
-    DEPENDS next_libdb next_libdb_smoke)
+    DEPENDS next_libdb next_libdb_smoke next_libdb_source_identity_test)
 endif()
 
 if(NOT TARGET next_libm)

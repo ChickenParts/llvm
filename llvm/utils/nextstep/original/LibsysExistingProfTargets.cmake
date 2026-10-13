@@ -190,12 +190,11 @@ function(next_libsys_existing_prof_clone source_target profile_target output_nam
     list(APPEND checker_depends
       "${stage_root}/inputs.json" "${CMAKE_CURRENT_LIST_DIR}/prepare-objc.rb")
   elseif(group STREQUAL "db")
-    set(stage_root "${CMAKE_BINARY_DIR}/libdb-25-compat")
+    set(stage_root "${CMAKE_BINARY_DIR}/libdb-25-source")
     list(APPEND checker_args --stage-root "${stage_root}")
     list(APPEND checker_depends
       "${stage_root}/.prepare-libdb-fingerprint"
-      "${CMAKE_CURRENT_LIST_DIR}/prepare-libdb.rb"
-      "${CMAKE_CURRENT_LIST_DIR}/libdb-compat.patch")
+      "${CMAKE_CURRENT_LIST_DIR}/prepare-libdb.rb")
   endif()
 
   add_custom_command(OUTPUT "${receipt_path}"

@@ -753,22 +753,15 @@ Evidence is under `/mnt/build/llvm/nextstep-bringup/next82-userland` and
 ### libdb bounded compatibility recipe and guest fixture
 
 `libdb-25` keeps its exact historical eleven `CFILES` in `next_libdb`
-(`EXCLUDE_FROM_ALL`, archive `lib/libnext-original-db.a`). The archived
-sources stay read-only. CMake runs the checked-in `prepare-libdb.rb` helper,
-which fingerprints those eleven source files, `db.h`, `defaults.h`,
-`internal.h`, and `libdb-compat.patch`, then stages that bounded set at
-`<build>/libdb-25-compat`. When inputs are unchanged the helper verifies the
-staged contents and returns without touching timestamps. Otherwise it applies
-the patch in a temporary directory, verifies that only the exact expected
-macro edits occurred, and updates only changed staged files. The helper
-rejects overlapping source/output paths and symlinks along input and output
-paths. The patch replaces only the exact `internal.h`
-`_dbSetLen(x,y)`/`_dbGetLen(y,x)` GNU lvalue-cast expressions with ordinary
-`(x)`/`(y)` lvalues; the 16-bit `u_short` reads/writes and `+= SS` pointer
-advances are preserved. Every libdb translation unit is compiled with an
-explicit `-include errno.h` from the original SDK, since the old SDK supplied
-`errno` transitively (previously seen as undeclared `errno` in `db.c`,
-`dbInit.c`, `dbUnlink.c`, and `dbLock.c`).
+(`EXCLUDE_FROM_ALL`, archive `lib/libnext-original-db.a`). CMake stages the
+eleven C files and three headers at `<build>/libdb-25-source` byte-for-byte;
+`test-libdb-source-identity.rb` checks that contract and rejects the removed
+`--patch` option. There is no compatibility patch or patched-header path. The
+previous libdb smoke result used a modified `internal.h` and therefore does
+not accept the original source. The current target exposes any compiler
+diagnostic for the historical cast-lvalue macros. The original SDK's `errno`
+declaration is included with `-include errno.h` as a build flag; no consumer
+source or header is changed.
 
 Build the library and fixture separately:
 
@@ -779,9 +772,8 @@ ninja -C "$BUILD" nextstep-original-libdb
 `nextstep-original-libdb` builds `next_libdb` and the guest-runnable
 `next_libdb_smoke` fixture (`bin/next_libdb_smoke`, from the maintained
 `libdb-smoke.c`, public `db.h` include path, explicitly linked to
-`next_libdb` and `next_original_policy`). The fixture passes the existing
-post-link Mach-O/FVMLIB format check. Run it in the guest with a database
-base path:
+`next_libdb` and `next_original_policy`). If the unmodified source compiles,
+the post-link Mach-O/FVMLIB check runs as before. The smoke command is:
 
 ```sh
 next_libdb_smoke /tmp/libdb-smoke-db
@@ -801,27 +793,17 @@ with an 80-byte content buffer, closes with `dbClose(db)`, reopens with
 `dbInit(base)` using fresh key/value buffers, and fetch/compares every
 record by length plus `memcmp`.
 
-The maintained fixture passed at both O0 and O1 in the pinned NeXTSTEP 3.1
-M68040 guest, printing `LLVM-NEXTSTEP-LIBDB-SMOKE-PASS bulk=100 value_len=80`
-with exit status zero. Run with a fresh database base path, for example
-`next_libdb_smoke /tmp/libdb-smoke-db`. The O1 baseline was the original-compatible
-image SHA256
-`65c09fc964e3e9a7c602c80101e934f27f4996506e7fb68b07d783752dea21e8`; the
-guest run used `/tmp/libdb82-clean-db`. The leaf file grew from 8192 to 16384
-bytes, confirming the split workload. This accepts the fixture's selected
-operations and workload only, not the complete library or every database shape.
+The earlier guest fixture passed at O0 and O1 only with the now-removed
+`internal.h` rewrite. Those results remain historical evidence for the patched
+variant and are not source-faithful libdb acceptance. Re-run the maintained
+target only after LLVM supports the unmodified source; any failure is an
+unsupported compiler case, not a pass. The fixture command remains
+`next_libdb_smoke /tmp/libdb-smoke-db` with a fresh database base path.
 
-The accepted baseline retains the original `db.c::_dbHashKey` implementation.
-Source review identified signed-long overflow and a depth-zero shift-width
-concern in that routine on the 32-bit target. A separate experimental output
-adaptation also passed this fixture, but is not part of the maintained recipe:
-the clean baseline already passes, and broader workloads are needed before
-changing or claiming the historical hash behavior.
-
-The first larger pass exposes native FPU constraints, old GNU lvalue casts,
-source/header declaration conflicts, missing private Mach headers, and legacy
-assembler syntax. libm keeps its original source units, `IEEE`, `NeXT_MOD`, and
-`INLINE_MATH` definitions. See
+The original-source work also exposes native FPU constraints, old GNU lvalue
+casts, source/header declaration conflicts, missing private Mach headers, and
+legacy assembler syntax. libm keeps its original source units, `IEEE`,
+`NeXT_MOD`, and `INLINE_MATH` definitions. See
 [source acceptance #82](https://github.com/ChickenParts/llvm/issues/82) and
 [native FPU #83](https://github.com/ChickenParts/llvm/issues/83).
 

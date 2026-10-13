@@ -300,9 +300,8 @@ list(APPEND NEXT_RECORD_INPUT_ARGS --clang "${NEXT_CLANG}"
 
 # The shared compiler is updated in place. Track its executable explicitly:
 # unchanged command paths must not leave objects built by an older compiler.
-# Track the maintained libdb overlay inputs so patch/fixture/helper edits
-# re-stage. Archived recipe sources and headers are configure dependencies so
-# content changes re-run the fingerprinted staging helper.
+# Track the byte-identical libdb source stage. Archived recipe sources and
+# headers re-run its identity check when their contents change.
 set(NEXT_LIBDB_CONFIGURE_INPUTS
   db.c dbInit.c dbError.c dbCat.c defaults.c dbUnlink.c dbLock.c dbPrint.c
   dbData.c dbExists.c dbGlobals.c db.h defaults.h internal.h)
@@ -310,8 +309,8 @@ list(TRANSFORM NEXT_LIBDB_CONFIGURE_INPUTS
   PREPEND "${NEXT_SOURCE_ROOT}/libdb-25/")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_C_COMPILER}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/libdb-compat.patch"
   "${CMAKE_CURRENT_SOURCE_DIR}/libdb-smoke.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test-libdb-source-identity.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/prepare-libdb.rb"
   ${NEXT_LIBDB_CONFIGURE_INPUTS})
 get_property(next_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
