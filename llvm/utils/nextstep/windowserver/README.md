@@ -234,6 +234,26 @@ inspection while PS runs. After PS exits, persist its status and sync again.
 A non-atomic observation of a live disk may omit dirty metadata; missing files
 in that observation do not prove that the guest failed to create them.
 
+For a narrower exploratory screen-negotiation trace, configure with
+-DNEXT_SCREEN_NEGOTIATION_DIAGNOSTICS=ON. It composes with startup tracing,
+but not the earlier event-ABI probe because both replace routines.c. The
+build first compiles the pinned SDK event-ABI assertion target; the output-only
+adapter also checks the locally copied 24-byte request layout and ioctl value.
+It walks only the active deviceList, with 32 as a diagnostic safety cap rather
+than an SDK or driver limit, then logs each EVIOSSCR request, the returned
+total, page size, rounded map length, and requested address interval. The
+request sets private bytes to zero strictly as an experiment; the archived
+sources do not provide the per-device private-size field used by the shipped
+server. A zero setting is not a compatibility fix or an acceptance claim.
+
+Only a zero mmap status with enough mapped bytes permits reading the two raw
+offset words. The probe then attempts EVIOSEP and exits with status 149 before
+assigning the original event-memory aliases or registering screens. Input
+bounds, unsupported return conventions, and malformed sizes use status 150;
+negative open, screen ioctl, map, and port ioctl errors retain their captured
+errno and original-style perror/exit path. This diagnostic isolates the
+negotiation boundary and does not continue into the WindowServer runtime.
+
 The MAC75 normal-startup trial built from `00277de4b893` established the first
 event failure. The isolated 253-action Ninja build and staged-C diagnostic
 fixtures passed. Driver initialization and package registration returned;

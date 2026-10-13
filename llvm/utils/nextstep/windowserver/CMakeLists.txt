@@ -36,6 +36,8 @@ option(NEXT_STARTUP_DIAGNOSTICS
   "Stage hash-guarded raw-write markers around WindowServer startup calls" OFF)
 option(NEXT_EVENT_ABI_DIAGNOSTICS
   "Stage an opt-in NeXTSTEP event-driver ABI probe before shared-memory aliases" OFF)
+option(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS
+  "Stage an opt-in exploratory per-screen event shared-memory negotiation probe" OFF)
 
 foreach(input NEXT_SOURCE_ROOT NEXT_STARTUP_ROOT NEXT_LIBC_SOURCE_ROOT NEXT_KERNEL_ROOT NEXT_PUBLIC_INCLUDE_ROOT
               NEXT_COMPILER_INCLUDE_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN)
@@ -91,21 +93,32 @@ set(NEXT_STARTUP_IND_LIST "${NEXT_LIBC_SOURCE_ROOT}/libc/IND_LIST")
 set(NEXT_SOURCE_ADAPTERS "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json")
 set(NEXT_STARTUP_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/startup-diagnostics.json")
 set(NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/event-abi-diagnostics.json")
+set(NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/adapters/screen-negotiation-diagnostics.json")
 set(NEXT_STARTUP_DIAGNOSTIC_COMPOSER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compose_source_adapters.rb")
 set(NEXT_STARTUP_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_startup_diagnostics.rb")
 set(NEXT_EVENT_ABI_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_event_abi_diagnostics.rb")
+set(NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_TEST "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_screen_negotiation_diagnostics.rb")
 set(NEXT_SDK_EVENT_ABI_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sdk_event_abi_probe.c")
 set(NEXT_SDK_EVENT_ABI_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_sdk_event_abi_probe.rb")
 set(NEXT_SDK_EVENT_ABI_HEADER "${NEXT_SYSROOT}/usr/include/bsd/dev/m68k/evio.h")
 set(NEXT_SDK_EVENT_ABI_HEADER_SHA256
   "334bd9aec4f408bd3fd9a1259c9f448a125e3857b86bcf8d815de5efcebe40ac")
-if(NEXT_STARTUP_DIAGNOSTICS OR NEXT_EVENT_ABI_DIAGNOSTICS)
-  if(NEXT_STARTUP_DIAGNOSTICS AND NEXT_EVENT_ABI_DIAGNOSTICS)
+if(NEXT_EVENT_ABI_DIAGNOSTICS AND NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
+  message(FATAL_ERROR
+    "NEXT_EVENT_ABI_DIAGNOSTICS and NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS both replace routines.c")
+endif()
+if(NEXT_STARTUP_DIAGNOSTICS OR NEXT_EVENT_ABI_DIAGNOSTICS OR
+   NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
+  if((NEXT_STARTUP_DIAGNOSTICS AND NEXT_EVENT_ABI_DIAGNOSTICS) OR
+     (NEXT_STARTUP_DIAGNOSTICS AND NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS))
     set(NEXT_SOURCE_ADAPTERS
       "${CMAKE_BINARY_DIR}/generated/combined-diagnostic-source-patches.json")
   elseif(NEXT_EVENT_ABI_DIAGNOSTICS)
     set(NEXT_SOURCE_ADAPTERS
       "${CMAKE_BINARY_DIR}/generated/event-abi-diagnostic-source-patches.json")
+  elseif(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
+    set(NEXT_SOURCE_ADAPTERS
+      "${CMAKE_BINARY_DIR}/generated/screen-negotiation-diagnostic-source-patches.json")
   else()
     set(NEXT_SOURCE_ADAPTERS
       "${CMAKE_BINARY_DIR}/generated/startup-diagnostic-source-patches.json")
@@ -121,6 +134,10 @@ if(NEXT_STARTUP_DIAGNOSTICS OR NEXT_EVENT_ABI_DIAGNOSTICS)
   if(NEXT_EVENT_ABI_DIAGNOSTICS)
     list(APPEND diagnostic_adapter_command
       --diagnostic-patches "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}")
+  endif()
+  if(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
+    list(APPEND diagnostic_adapter_command
+      --diagnostic-patches "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES}")
   endif()
   execute_process(
     COMMAND ${diagnostic_adapter_command}
@@ -138,6 +155,9 @@ if(NEXT_STARTUP_DIAGNOSTICS OR NEXT_EVENT_ABI_DIAGNOSTICS)
   if(NEXT_EVENT_ABI_DIAGNOSTICS)
     message(STATUS "NeXTSTEP event ABI diagnostics enabled; success exit 147 means probe complete only")
   endif()
+  if(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
+    message(STATUS "Exploratory per-screen negotiation diagnostics enabled; exit 149 means probe complete only")
+  endif()
 else()
   message(STATUS "Temporary diagnostics disabled; using archival source adapters unchanged")
 endif()
@@ -145,6 +165,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/adapters/source-patches.json"
   "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
   "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}"
+  "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES}"
   "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}")
 file(READ "${NEXT_COMPAT_PIN}" NEXT_COMPAT_PIN_JSON)
 string(JSON NEXT_COMPAT_SOURCE_RELATIVE GET "${NEXT_COMPAT_PIN_JSON}" relative_path)
@@ -274,10 +295,13 @@ set(NEXT_CONFIGURE_INPUTS
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_context_stream_rollback.rb"
   "${NEXT_STARTUP_DIAGNOSTIC_TEST}"
   "${NEXT_EVENT_ABI_DIAGNOSTIC_TEST}"
+  "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_TEST}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/event_abi_diagnostic_harness.c.in"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/screen_negotiation_diagnostic_harness.c.in"
   "${NEXT_STARTUP_DIAGNOSTIC_COMPOSER}"
   "${NEXT_STARTUP_DIAGNOSTIC_PATCHES}"
   "${NEXT_EVENT_ABI_DIAGNOSTIC_PATCHES}"
+  "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_PATCHES}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_provenance.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_ps_link.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
@@ -745,6 +769,10 @@ add_custom_command(
   VERBATIM)
 add_custom_target(nextstep-windowserver-sdk-event-abi
   DEPENDS "${NEXT_SDK_EVENT_ABI_OBJECT}")
+if(NEXT_SCREEN_NEGOTIATION_DIAGNOSTICS)
+  add_dependencies(nextstep-windowserver-stage
+    nextstep-windowserver-sdk-event-abi)
+endif()
 add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
@@ -759,6 +787,10 @@ add_custom_target(nextstep-windowserver-manifest-tests
   COMMAND "${NEXT_RUBY}" "${NEXT_EVENT_ABI_DIAGNOSTIC_TEST}"
     --source-root "${NEXT_SOURCE_ROOT}"
     --test-root "${CMAKE_BINARY_DIR}/event-abi-diagnostic-test"
+  COMMAND "${NEXT_RUBY}" "${NEXT_SCREEN_NEGOTIATION_DIAGNOSTIC_TEST}"
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --sdk-root "${NEXT_SYSROOT}"
+    --test-root "${CMAKE_BINARY_DIR}/screen-negotiation-diagnostic-test"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_translate_asm.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_psvm_bundle.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_legacy_mach_compat.rb"
