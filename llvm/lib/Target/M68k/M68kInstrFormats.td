@@ -113,7 +113,7 @@ class MxEncPCIndexBriefExtDynamic<string reg_opnd, string disp_opnd,
                                   string scale_opnd> {
   dag Value = (descend
     (operand "$"#reg_opnd, 4, (decoder "DecodeIndexRegister")),
-    1,
+    0b1,
     (operand "$"#scale_opnd, 2, (encoder "encodeScale"),
                                  (decoder "DecodeScale")),
     0b0,
