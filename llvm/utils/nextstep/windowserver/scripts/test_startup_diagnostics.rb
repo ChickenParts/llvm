@@ -5,6 +5,7 @@ require "digest"
 require "json"
 require "open3"
 require "rbconfig"
+require "shellwords"
 require "tmpdir"
 require_relative "source_adapters"
 
@@ -65,18 +66,37 @@ def test_child_abort_report(staged, script_dir, test_dir)
   assert(template.scan(placeholder).length == 1,
          "host harness needs exactly one staged C block placeholder")
   harness_path = File.join(test_dir, "startup_abort_report_harness.c")
-  executable_path = File.join(test_dir, "startup_abort_report_harness")
   File.binwrite(harness_path, template.sub(placeholder, abort_block))
 
-  compiler = ENV.fetch("CC", "cc").split
+  host_compiler = Shellwords.split(ENV.fetch("HOST_CC", "cc"))
+  abort "HOST_CC must name a compiler" if host_compiler.empty?
+  compile_command = Shellwords.join(
+    host_compiler + ["-std=c89", "-Wall", "-Wextra", "-Werror",
+                     "startup_abort_report_harness.c", "-o",
+                     "startup_abort_report_harness"]
+  ).gsub("$") { "$$" }
+  build_file = <<~NINJA
+    rule compile_child_abort_report
+      command = #{compile_command}
+      description = Compile staged child-abort host harness as C89
+
+    rule run_child_abort_report
+      command = ./startup_abort_report_harness && touch startup_abort_report_harness.passed
+      description = Run staged child-abort host vectors
+      restat = 1
+
+    build startup_abort_report_harness: compile_child_abort_report startup_abort_report_harness.c
+    build startup_abort_report_harness.passed: run_child_abort_report startup_abort_report_harness
+    build test-child-abort-report: phony startup_abort_report_harness.passed
+    default test-child-abort-report
+  NINJA
+  File.write(File.join(test_dir, "build.ninja"), build_file)
+
+  ninja = Shellwords.split(ENV.fetch("NINJA", "ninja"))
   stdout, status = Open3.capture2e(
-    *compiler, "-std=c89", "-Wall", "-Wextra", "-Werror",
-    harness_path, "-o", executable_path
+    *ninja, "-C", test_dir, "test-child-abort-report"
   )
-  abort "could not compile staged child-abort block as C89:\n#{stdout}" unless
-    status.success?
-  stdout, status = Open3.capture2e(executable_path)
-  abort "staged child-abort C vector checks failed (#{status.exitstatus}):\n#{stdout}" unless
+  abort "Ninja child-abort host target failed (#{status.exitstatus}):\n#{stdout}" unless
     status.success?
 end
 
