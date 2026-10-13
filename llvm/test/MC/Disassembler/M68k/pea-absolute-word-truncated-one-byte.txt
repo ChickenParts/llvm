@@ -1,0 +1,7 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s > %t.out 2> %t.err
+# RUN: FileCheck --check-prefix=ERR %s < %t.err
+
+# A one-byte extension is rejected instead of being treated as a complete
+# absolute-word PEA.
+# ERR: warning: invalid instruction encoding
+0x48 0x78 0x00

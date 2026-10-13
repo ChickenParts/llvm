@@ -618,6 +618,11 @@ foreach AM = ["j", "p", "f", "b", "q", "k", "l", "L"] in
 def PEA # AM : MxPEA<!cast<MxOpBundle>("MxOp32AddrMode_"#AM),
                      !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
 
+// Keep absolute-word selection explicit, like the long divide absolute-word
+// forms. Unqualified PEA operands continue to use the absolute-long record.
+def MxOp32PEAAbsW : MxOpBundle<32, MxDivPairAS32, ?>;
+def PEAB : MxPEA<MxOp32PEAAbsW, MxEncAddrMode_abs<"src">>;
+
 //===----------------------------------------------------------------------===//
 // LINK/UNLK
 //===----------------------------------------------------------------------===//

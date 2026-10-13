@@ -1,0 +1,13 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s | FileCheck %s
+
+# PEA absolute word carries one extension word. Its decoder must consume that
+# word so the following long branch remains aligned.
+# CHECK: pea $65:w
+# CHECK-NEXT: bsr.l $7fd9c
+0x48 0x78 0x00 0x65 0x61 0xff 0x00 0x07 0xfd 0x9c
+
+# Absolute-word addresses retain their full 16-bit representation.
+# CHECK: pea $8000:w
+0x48 0x78 0x80 0x00
+# CHECK: pea $ffff:w
+0x48 0x78 0xff 0xff
