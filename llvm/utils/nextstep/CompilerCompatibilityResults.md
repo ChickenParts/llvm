@@ -2,10 +2,10 @@
 
 ## Historical GNU cast-lvalues (#153)
 
-Integrated on `metachicken` as `06272ee5d580`; the shared compiler at
-`/mnt/build/llvm/metachicken-llvm` was updated incrementally with Ninja from
-that tested source. Clang SHA256 is
-`232dd0da799eec47e8cec819da9e67a1ec685c8328b9e950ae973db785e18d11`.
+Integrated on `metachicken` as `06272ee5d580`. The shared compiler at
+`/mnt/build/llvm/metachicken-llvm` now also includes the tested native assembler
+batch `8857f78dc59c`, updated incrementally with Ninja. Current Clang SHA256 is
+`20da9f46fa7384bd01df53536cbc96cce6849e6fb2ed5b8caebb654a46d4d5c8`.
 
 Select native `-fgnu-lvalue-casts` explicitly for C/Objective-C. The original
 CMake overlay accepts `-DCMAKE_C_FLAGS=-fgnu-lvalue-casts`; ordinary C and C++
@@ -46,13 +46,41 @@ not permission to edit headers or assert ABI/runtime acceptance.
 
 ## Native assembler dialect (#154)
 
-The private parser/PC-index checkpoints pass all 333 M68k MC and CodeGen
-regressions, preserving existing canonical controls and explicit Sun index
-width/scale, PC8/PC32 fixups, CPU gates and branch relaxation. They have not yet
-been integrated into the shared compiler. Numeric MOVEM masks and additional
-native legacy aliases/directives from the full original `bm34comp.s` retry are
-still in progress. Explicit indexed-PC displacement :w/:l support also has
-known gaps; no such uses were found in the current four consumer trees.
+Integrated and pushed as `8857f78dc59c`. All 342 M68k MC/CodeGen regressions
+pass; the shared compiler passes these plus the five cast-lvalue tests (347
+total). Coverage includes native Sun syntax, explicit index width/scale,
+PC8/PC32 fixups, CPU gates, branch relaxation, literal MOVEM physical masks and
+printing/reassembly, CLR/LINK/arithmetic aliases, `.even`/16-bit `.word`, and
+the required native AND/NOT/word-multiply memory encodings. Canonical controls
+remain unchanged. No assembly translators or opcode replacement patches were
+used.
+
+The complete original `bitmap/bm34comp.s` now assembles through the bounded
+`original-bm34comp` Ninja target into a 32-bit M68k Mach-O object using the
+shared compiler. Select the existing bare-register option explicitly for
+full historical standalone assembly: Clang accepts
+`-mllvm -m68k-register-prefix-optional`; llvm-mc accepts
+`-m68k-register-prefix-optional`. The default remains unchanged so canonical
+symbol names are not globally reinterpreted as registers. Original source
+SHA256 is `88c9f0e752ee705569cfbbd7e2933890b77a8179ea7a676d443b053a8847ab19`;
+object SHA256 is `e5d1607a15e2e790c3ad811cb3882462dcdb089cfb81f009d5627ba9c560403f`.
+This qualifies object assembly, not complete WindowServer or guest execution.
+
+## Fixup acceptance (#156) and remaining cases
+
+The complete assembly attempt exposed a crash and ELF misrelocation when a
+label difference already denoting an indexed-PC displacement was treated as
+an absolute PC target. The fix is included in `8857f78dc59c`: a dedicated
+indexed-displacement fixup retains displacement 6 at padded positions, with
+Mach-O/ELF byte, relocation and signed-range controls. Direct symbol targets
+and branch-expression paths retain their existing behavior.
+
+Two distinct cases remain tracked: explicit indexed-PC base-displacement
+`:w/:l` forms in #155 (no uses found in the four current consumer trees), and
+the pre-existing canonical Mach-O padded external-PC8 assertion in #157.
+The latter reproduces on the pre-batch shared toolchain; it is separate from
+the label-difference fix. Moving the direct-symbol test before the padding
+isolates these cases and does not fix or qualify the padded external case.
 
 ## Review and evidence
 
@@ -66,5 +94,9 @@ review evidence; no route or gateway-budget changes were made.
 Evidence: `/mnt/build/llvm/next-compiler-compatibility-20261013/`, including
 shared-cast-lit.log, shared-cast-receipt.json, cast-existing-lit.log,
 libdb-raw-build.log, windowserver-raw-build.log, windowserver-source-identity.json,
-review/, and evidence/review/source-profile-findings.md. Whole-library,
+assembler-final-lit.log, shared-final-lit.log, shared-final-receipt.json,
+bm34comp-shared-ninja.log, review/, and evidence/review/source-profile-findings.md.
+The committed validation snapshot is `74230ddfba30`; its current checkout was
+rebased onto `8857f78dc59c`, dropping the already-integrated duplicate patch.
+Whole-library,
 WindowServer and OS/guest acceptance remain under #82/#98/#97.

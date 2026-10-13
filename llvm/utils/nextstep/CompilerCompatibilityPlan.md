@@ -38,14 +38,15 @@ syntax. Keep canonical parsing/printing and instruction encodings unchanged.
 Any required index-form encoder change needs independent byte/fixup coverage.
 Do not introduce a text preprocessing translator.
 
-- [ ] Add failing tests for `movew`, `movel`, `movw`, `movl`, `@`, `@+`, `@-`,
+- [x] Add failing tests for `movew`, `movel`, `movw`, `movl`, `@`, `@+`, `@-`,
       displacement, register/index widths, and actual original branch aliases.
-- [ ] Preserve canonical controls: `move.w %d1,%d0` encodes `30 01`, and
+- [x] Preserve canonical controls: `move.w %d1,%d0` encodes `30 01`, and
       `move.l %d0,(%a0)+` encodes `20 c0`.
-- [ ] Validate CPU gates, invalid operands, expression/fixup behavior, and
+- [x] Validate CPU gates, invalid operands, expression/fixup behavior, and
       scaled PC-relative indexes against native canonical forms and ISA bytes.
-- [ ] Compile original standalone/ROM/WindowServer assembly and original
-      inline-assembly C callers. Record unsupported instructions/directives.
+- [x] Compile the original WindowServer bitmap standalone assembly and
+      inline-assembly C caller. Inventory standalone/ROM syntax and record
+      unsupported instructions/directives; broader firmware builds remain open.
 
 ## Build, review, and integration
 
@@ -56,14 +57,14 @@ workers may run its binaries but cannot compete for its configuration/build.
 The baseline is `fd6a3e6e9f42`; all 202 M68k MC tests pass. New feature worktrees
 belong below `/mnt/build/llvm/worktrees/`. Do not create duplicate full builds.
 
-- [ ] Review each committed worker delta, apply it to the private validation
+- [x] Review each committed worker delta, apply it to the private validation
       branch, and incrementally build `clang`, `llvm-mc`, and needed test tools
       with Ninja. Run maintained llvm-lit and independent raw-source checks.
-- [ ] Run the bounded Patty review, grade its concrete findings, and record
+- [x] Run the bounded Patty review, grade its concrete findings, and record
       actual cost/version. Implementation and tests proceed independently.
-- [ ] Rebase root-owned integration branches onto `metachicken`, preserving
+- [x] Rebase root-owned integration branches onto `metachicken`, preserving
       contributors' active branches. Commit and push every checkpoint; no PRs.
-- [ ] After regression and unchanged-input checks pass, update the shared
+- [x] After regression and unchanged-input checks pass, update the shared
       source/build incrementally with Ninja. Keep source integrity checks active.
 - [ ] Reassess original declaration/SDK/generator gaps and restore only faithful
       original build recipes. Full library, firmware, WindowServer, and guest
