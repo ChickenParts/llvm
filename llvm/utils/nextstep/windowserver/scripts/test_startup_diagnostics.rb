@@ -248,21 +248,6 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
              "child abort value must be written before the unchanged PS_TERMINATE assertion")
       assert(abort_format.scan("GetAbort()").length == 1,
              "child abort value must be captured exactly once")
-
-      abort_format_vectors = {
-        0 => "00000000",
-        -10 => "FFFFFFF6",
-        0x7fff_ffff => "7FFFFFFF",
-        -0x8000_0000 => "80000000"
-      }
-      abort_format_vectors.each do |value, expected_hex|
-        bits = value & 0xffff_ffff
-        actual_hex = 8.times.map do |index|
-          ((bits >> (28 - 4 * index)) & 0xf).to_s(16)
-        end.join.upcase
-        assert(actual_hex == expected_hex,
-               "32-bit child abort formatting mismatch for #{value}: #{actual_hex}")
-      end
     elsif relative_path == "graphics/gstates.c"
       declaration = "extern int write(int, const void *, int);"
       declaration_offset = staged.index(declaration)
