@@ -1,0 +1,6 @@
+# RUN: llvm-mc -disassemble -triple=m68k -mcpu=M68020 %s > %t.out 2> %t.err
+# RUN: FileCheck --check-prefix=ERR %s < %t.err
+
+# The d16(An) extension is incomplete and must not decode as a valid BFEXTU.
+# ERR: warning: invalid instruction encoding
+0xe9 0xe8 0x10 0x41 0x00
