@@ -193,6 +193,13 @@ compiled as C89 and executed against six golden outputs, including negative
 values and signed 32-bit boundaries, through a Ninja target. The maintained
 staged-C host harness also checks full, partial, `EFAULT`, and `EBADF` outcomes
 and proves that later reporting calls cannot overwrite the captured errno.
+The context lifecycle trace also reports the current kernel context ID at
+`PSCoProc` entry and `DoQuit`, the boolean `psExecute` result before its branch,
+and brackets `StmCtxDestroy` when a detached context returns false. These
+records go to fd 2 using static hexadecimal formatting. `PSCoProc` handles
+every context, so the historical `CHILD_ABORT` label identifies the context
+that entered that branch; it does not by itself prove that the forked child
+aborted. Correlate the context IDs and phase order before interpreting a run.
 The option is OFF by default; the checked-in normal adapter map and original
 source files remain unchanged. Provenance hashes whichever adapter map the
 build selects, so an opt-in diagnostic build has a distinct fingerprint. The

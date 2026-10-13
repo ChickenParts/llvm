@@ -22,7 +22,11 @@ rescue ArgumentError => error
 end
 
 def test_child_abort_report(staged, script_dir, test_dir)
-  branch = "  if (psExecute(ctx->kernel->startup)) {\n"
+  branch = if staged.include?("  if (startupExecResult) {\n")
+             "  if (startupExecResult) {\n"
+           else
+             "  if (psExecute(ctx->kernel->startup)) {\n"
+           end
   branch_offset = staged.index(branch)
   abort_offset = branch_offset && staged.index("    char abortLine[]", branch_offset)
   assert(branch_offset && abort_offset,
@@ -62,11 +66,27 @@ def test_child_abort_report(staged, script_dir, test_dir)
 
   template_path = File.join(script_dir, "startup_abort_report_harness.c.in")
   template = File.binread(template_path)
+  helper_start = staged.index("static void StartupDiagContextReport(")
+  helper_end = helper_start && staged.index("private procedure DoQuit()", helper_start)
+  assert(helper_start && helper_end,
+         "staged context lifecycle formatter is missing")
+  context_helper = staged.byteslice(helper_start...helper_end)
+  assert(context_helper.include?("static const char contextReportDigits[] = " +
+                                "\"0123456789ABCDEF\";") &&
+         context_helper.include?("write(2,") &&
+         !context_helper.include?("write(1,") &&
+         !context_helper.include?("memcpy") &&
+         !context_helper.include?("char contextReportBuffer["),
+         "context lifecycle formatter must use static fd-2 bytes without a stack buffer")
+  helper_placeholder = "/* INSERT_STAGED_CONTEXT_REPORT_HELPER */"
+  assert(template.scan(helper_placeholder).length == 1,
+         "host harness needs exactly one staged context formatter placeholder")
   placeholder = "/* INSERT_STAGED_CHILD_ABORT_BLOCK */"
   assert(template.scan(placeholder).length == 1,
          "host harness needs exactly one staged C block placeholder")
   harness_path = File.join(test_dir, "startup_abort_report_harness.c")
-  File.binwrite(harness_path, template.sub(placeholder, abort_block))
+  harness = template.sub(helper_placeholder, context_helper)
+  File.binwrite(harness_path, harness.sub(placeholder, abort_block))
 
   host_compiler = Shellwords.split(ENV.fetch("HOST_CC", "cc"))
   abort "HOST_CC must name a compiler" if host_compiler.empty?
@@ -324,7 +344,8 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
         "      abortLine[sizeof(\"STARTUP_DIAG: CHILD_ABORT=0x\") - 1 + abortIndex] =\n",
         "          abortDigits[(abortBits >> (28 - 4 * abortIndex)) & 0xf];\n"
       ]
-      abort_branch_offset = staged.index(child_abort_anchor)
+      abort_branch_anchor = "  if (startupExecResult) {\n"
+      abort_branch_offset = staged.index(abort_branch_anchor)
       abort_formatter_offsets = abort_formatter_fragments.map do |fragment|
         staged.index(fragment, abort_branch_offset)
       end
@@ -342,6 +363,68 @@ Dir.mktmpdir("nextstep-startup-diagnostics-test-") do |directory|
       assert(abort_block.include?("    abortWriteResult = write(1, abortLine, " +
                                   "sizeof(abortLine) - 1);\n"),
              "child abort line must retain its original 37-byte fd-1 write")
+      lifecycle_labels = ["PS_EXEC_ENTER", "PS_EXEC_RETURN",
+                          "DETACHED_CLOSE_BEFORE", "DETACHED_CLOSE_AFTER",
+                          "DOQUIT_ENTER"]
+      lifecycle_labels.each do |label|
+        call = "StartupDiagContextReport(\"#{label}\","
+        assert(!base_only.first.include?(call),
+               "default adapters unexpectedly contain #{call}")
+        assert(staged.scan(call).length == 1,
+               "diagnostic staging must emit one #{label} report")
+      end
+
+      context_id_declaration = "unsigned long startupContextID;"
+      result_declaration = "int startupExecResult;"
+      context_id_capture = "startupContextID = " +
+                           "(unsigned long)ctx->kernel->id.stamp;"
+      execute_capture = "startupExecResult = psExecute(ctx->kernel->startup);"
+      entry_report = "StartupDiagContextReport(\"PS_EXEC_ENTER\", " +
+                     "startupContextID, 0, 0UL);"
+      result_report = "StartupDiagContextReport(\"PS_EXEC_RETURN\", " +
+                      "startupContextID, 1, (unsigned long)startupExecResult);"
+      execute_marker = "write(1, \"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\", " +
+                       "sizeof(\"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\") - 1);"
+      result_branch = "if (startupExecResult) {"
+      [context_id_declaration, result_declaration, context_id_capture,
+       entry_report, execute_marker, execute_capture, result_report,
+       result_branch].each do |fragment|
+        assert(staged.scan(fragment).length == 1,
+               "context lifecycle diagnostic must contain exactly one #{fragment.inspect}")
+      end
+      assert(staged.index(context_id_capture) < staged.index(entry_report) &&
+             staged.index(entry_report) < staged.index(execute_marker) &&
+             staged.index(execute_marker) < staged.index(execute_capture) &&
+             staged.index(execute_capture) < staged.index(result_report) &&
+             staged.index(result_report) < staged.index(result_branch),
+             "context ID and psExecute result must be reported at entry/return before the original branch")
+
+      detached_branch = "  else if (ctx->kernel->detached) {\n"
+      close_before = "StartupDiagContextReport(\"DETACHED_CLOSE_BEFORE\", " +
+                     "startupContextID, 0, 0UL);"
+      destroy_call = "    StmCtxDestroy();\n"
+      close_after = "StartupDiagContextReport(\"DETACHED_CLOSE_AFTER\", " +
+                    "startupContextID, 0, 0UL);"
+      detached_offset = staged.index(detached_branch)
+      before_offset = staged.index(close_before, detached_offset)
+      destroy_offset = staged.index(destroy_call, before_offset)
+      after_offset = staged.index(close_after, destroy_offset)
+      assert(detached_offset && before_offset && destroy_offset && after_offset &&
+             detached_offset < before_offset && before_offset < destroy_offset &&
+             destroy_offset < after_offset,
+             "detached context reports must bracket StmCtxDestroy in order")
+      assert(close_after.include?("startupContextID") &&
+             !staged.byteslice(after_offset...staged.index("DoQuit();", after_offset)).include?("ctx->kernel->id"),
+             "post-destroy reports must use captured identity before DoQuit")
+
+      quit_anchor = "private procedure DoQuit() {\n  PSContext ctx = currentPSContext;\n"
+      quit_report = "StartupDiagContextReport(\"DOQUIT_ENTER\", " +
+                    "(unsigned long)ctx->kernel->id.stamp, 0, 0UL);"
+      assert(staged.scan(quit_anchor).length == 1 &&
+             staged.include?(quit_anchor + "  " + quit_report + "\n"),
+             "DoQuit must report the live context ID at its entry")
+      assert(staged.index(quit_report) < staged.index("  PSYield(yield_terminate,"),
+             "DoQuit diagnostic must precede the nonreturning scheduler transfer")
       test_child_abort_report(staged, __dir__, directory)
     elsif relative_path == "graphics/gstates.c"
       declaration = "extern int write(int, const void *, int);"
