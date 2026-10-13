@@ -30,6 +30,18 @@ effects, introduction commits, and include/flag substitutions at `ea6088d3aa10`.
   builds. Fresh direct original `echo`/`wc` Ninja compilation, linking, and format
   checks pass; no new guest acceptance was performed. The top-level original
   build generator's 12 path-safety fixtures pass through Ninja.
+- `8d0413dad153` disables all remaining original-library adapter execution
+  during configuration and rejects attempts to re-enable it. Root independently
+  configured the supported graph, built unchanged `echo`/`wc`, and passed the
+  libdb identity target. Obsolete helpers are being removed in a follow-up.
+- `ceca44ca6c2c` removes WindowServer's patch catalogs, translators, diagnostic
+  injections, startup shim, and shadow headers. Root independently configured
+  and passed the stage, manifest/provenance/link/bundle tests, and SDK ABI target.
+  All 326 staged inputs match the pinned original files byte for byte (215 C
+  and nine assembly units plus headers and bundle inputs). The unchanged archive
+  build still fails; see its source-preservation report. Native assembler dialect
+  support is tracked in #154. Original prebuilt `pscrt0.o` is supported as an
+  explicit input, with no claim that its source was rebuilt.
 
 Evidence: `/mnt/build/llvm/root-no-source-patching-audit-20261013/` and
 `/mnt/build/llvm/next98-consumer-source-identity-20261013/libdb-ninja.log`.

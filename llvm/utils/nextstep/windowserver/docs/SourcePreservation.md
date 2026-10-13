@@ -101,7 +101,7 @@ diagnostics. The material classes are:
 * **C language/target-width incompatibilities:** 12 cast-lvalue assignment
   errors in `fonts/fontbuild.c`; the removed fallback in `bitmap/bm34comp.c`
   fails on its two inline-assembly operands. The independent libdb compile
-  receipt records the cast-lvalue failure in original `stream/unixfopen.c`
+  receipt records the same cast-lvalue language gap in `db.c`/`internal.h`,
   tracked by [LLVM #153](https://github.com/ChickenParts/llvm/issues/153).
 * **Original inline assembly spelling:** `mp/mpconv12.c` has six rejected
   inline-assembly operands; the three original `.s` units `mp/copyrect.030.s`,
