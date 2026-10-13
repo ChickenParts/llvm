@@ -95,7 +95,7 @@
       },
       {
         "before": "  if (psExecute(ctx->kernel->startup)) {\n",
-        "after": "  write(1, \"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\", sizeof(\"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\") - 1);\n  if (psExecute(ctx->kernel->startup)) {\n"
+        "after": "  startupContextID = (unsigned long)ctx->kernel->id.stamp;\n  StartupDiagContextReport(\"PS_EXEC_ENTER\", startupContextID, 0, 0UL);\n  write(1, \"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\", sizeof(\"STARTUP_DIAG: PS_COPROC_PS_EXECUTE\\n\") - 1);\n  if (psExecute(ctx->kernel->startup)) {\n"
       },
       {
         "before": "  if (psExecute(ctx->kernel->startup)) {\n",
@@ -104,6 +104,26 @@
       {
         "before": "  Begin (rootShared->vm.Shared.sysDict);\n  Begin (rootShared->vm.Shared.sharedDict);\n  Begin (trickyUserDict);\n\n  PSMakeRunnable(ctx);\n\n  if (originalCtx != NIL)\n",
         "after": "  Begin (rootShared->vm.Shared.sysDict);\n  Begin (rootShared->vm.Shared.sharedDict);\n  Begin (trickyUserDict);\n\n  write(1, \"STARTUP_DIAG: PSMAKE_RUNNABLE_BEFORE\\n\", sizeof(\"STARTUP_DIAG: PSMAKE_RUNNABLE_BEFORE\\n\") - 1);\n  PSMakeRunnable(ctx);\n\n  if (originalCtx != NIL)\n"
+      },
+      {
+        "before": "private procedure DoQuit() {\n",
+        "after": "static void StartupDiagContextReport(const char *phase, unsigned long contextID, int includeResult, unsigned long result)\n{\n  static const char contextReportPrefix[] = \"STARTUP_DIAG: \";\n  static const char contextReportContextField[] = \" CTX=0x\";\n  static const char contextReportResultField[] = \" RESULT=0x\";\n  static const char contextReportNewline[] = \"\\n\";\n  static const char contextReportDigits[] = \"0123456789ABCDEF\";\n  unsigned long contextReportBits;\n  int contextReportIndex;\n\n  write(2, contextReportPrefix, sizeof(contextReportPrefix) - 1);\n  while (*phase) write(2, phase++, 1);\n  write(2, contextReportContextField, sizeof(contextReportContextField) - 1);\n  contextReportBits = contextID;\n  for (contextReportIndex = 28; contextReportIndex >= 0; contextReportIndex -= 4)\n    write(2, &contextReportDigits[(contextReportBits >> contextReportIndex) & 0xf], 1);\n  if (includeResult) {\n    write(2, contextReportResultField, sizeof(contextReportResultField) - 1);\n    contextReportBits = result;\n    for (contextReportIndex = 28; contextReportIndex >= 0; contextReportIndex -= 4)\n      write(2, &contextReportDigits[(contextReportBits >> contextReportIndex) & 0xf], 1);\n  }\n  write(2, contextReportNewline, sizeof(contextReportNewline) - 1);\n}\n\nprivate procedure DoQuit() {\n"
+      },
+      {
+        "before": "  ctx->kernel->terminating = true; /* disable notify processing */\n",
+        "after": "  StartupDiagContextReport(\"DOQUIT_ENTER\", (unsigned long)ctx->kernel->id.stamp, 0, 0UL);\n  ctx->kernel->terminating = true; /* disable notify processing */\n"
+      },
+      {
+        "before": "  PSContext ctx = currentPSContext;\n\n  os_stdin = ctx->in;\n",
+        "after": "  PSContext ctx = currentPSContext;\n  int startupExecResult;\n  unsigned long startupContextID;\n\n  os_stdin = ctx->in;\n"
+      },
+      {
+        "before": "  if (psExecute(ctx->kernel->startup)) {\n",
+        "after": "  startupExecResult = psExecute(ctx->kernel->startup);\n  StartupDiagContextReport(\"PS_EXEC_RETURN\", startupContextID, 1, (unsigned long)startupExecResult);\n  if (startupExecResult) {\n"
+      },
+      {
+        "before": "  else if (ctx->kernel->detached) {\n    StmCtxDestroy();\n    }\n",
+        "after": "  else if (ctx->kernel->detached) {\n    StartupDiagContextReport(\"DETACHED_CLOSE_BEFORE\", startupContextID, 0, 0UL);\n    StmCtxDestroy();\n    StartupDiagContextReport(\"DETACHED_CLOSE_AFTER\", startupContextID, 0, 0UL);\n    }\n"
       }
     ]
   },

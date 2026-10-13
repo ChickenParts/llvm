@@ -18,10 +18,13 @@ static char status_request[256];
 static int status_request_length;
 static int child_write_count;
 static int status_write_count;
+static int context_report_mode;
 static int unexpected_write;
 static int call_count;
 
 int write(int fd, const void *bytes, int length);
+
+/* INSERT_STAGED_CONTEXT_REPORT_HELPER */
 
 int write(int fd, const void *bytes, int length)
 {
@@ -38,7 +41,7 @@ int write(int fd, const void *bytes, int length)
     return configured_write_result;
   }
   if (fd == 2) {
-    if (child_write_count != 1 || length < 0 ||
+    if ((!context_report_mode && child_write_count != 1) || length < 0 ||
         status_request_length + length > (int)sizeof(status_request)) {
       unexpected_write = 1;
       return -1;
@@ -68,9 +71,23 @@ static void reset_case(int abort_value, int write_result, int write_errno)
   status_request_length = 0;
   child_write_count = 0;
   status_write_count = 0;
+  context_report_mode = 0;
   unexpected_write = 0;
   call_count = 0;
   errno = 0;
+}
+
+static int run_context_case(const char *phase, unsigned long context_id,
+                            int include_result, unsigned long result,
+                            const char *expected_status)
+{
+  reset_case(0, 0, 0);
+  context_report_mode = 1;
+  StartupDiagContextReport(phase, context_id, include_result, result);
+  return !unexpected_write && child_write_count == 0 && status_write_count > 0 &&
+         status_request_length == (int)strlen(expected_status) &&
+         memcmp(status_request, expected_status,
+                (unsigned int)status_request_length) == 0;
 }
 
 static int run_case(int abort_value, int write_result, int write_errno,
@@ -110,5 +127,19 @@ int main(void)
                 "STARTUP_DIAG: CHILD_ABORT_STATUS ABORT=0x00000049 "
                 "WRITE=0xFFFFFFFF ERRNO=0x00000009\n"))
     return 4;
+  if (!run_context_case("PS_EXEC_ENTER", 0x12345678UL, 0, 0UL,
+                        "STARTUP_DIAG: PS_EXEC_ENTER CTX=0x12345678\n"))
+    return 5;
+  if (!run_context_case("PS_EXEC_RETURN", 0xABCDEF12UL, 1, 0UL,
+                        "STARTUP_DIAG: PS_EXEC_RETURN CTX=0xABCDEF12 "
+                        "RESULT=0x00000000\n"))
+    return 6;
+  if (!run_context_case("DETACHED_CLOSE_AFTER", 0xABCDEF12UL, 0, 0UL,
+                        "STARTUP_DIAG: DETACHED_CLOSE_AFTER "
+                        "CTX=0xABCDEF12\n"))
+    return 7;
+  if (!run_context_case("DOQUIT_ENTER", 0xFFFFFFFCUL, 0, 0UL,
+                        "STARTUP_DIAG: DOQUIT_ENTER CTX=0xFFFFFFFC\n"))
+    return 8;
   return 0;
 }
