@@ -287,7 +287,10 @@ void M68kMCCodeEmitter::encodeInverseMoveMask(
     const MCInst &MI, unsigned OpIdx, unsigned InsertPos, APInt &Value,
     SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
   const MCOperand &Op = MI.getOperand(OpIdx);
-  Value = llvm::reverseBits<uint16_t>((uint16_t)Op.getImm());
+  uint16_t Mask = static_cast<uint16_t>(Op.getImm());
+  Value = (Op.getImm() & M68k::MoveMaskLiteralMarker)
+              ? Mask
+              : llvm::reverseBits<uint16_t>(Mask);
 }
 
 void M68kMCCodeEmitter::encodeInverseFPMoveMask(

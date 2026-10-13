@@ -69,6 +69,10 @@ enum {
   PCRelBriefScale = 3
 };
 
+// Internal MCOperand tag distinguishing a literal MOVEM extension mask from
+// a logical register list on predecrement forms.
+enum { MoveMaskLiteralMarker = 1 << 16 };
+
 enum class MemAddrModeKind : unsigned {
   j = 1, // (An)
   o,     // (An)+

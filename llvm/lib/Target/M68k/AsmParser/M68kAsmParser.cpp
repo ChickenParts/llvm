@@ -128,11 +128,12 @@ struct M68kMemOp {
   uint8_t DispSize : 6;
   const MCExpr *Expr;
   uint16_t RegMask;
+  uint8_t IsLiteralMask : 1;
   uint8_t AtLeast68020 : 1;
   uint8_t SunSyntax : 1;
 
-  M68kMemOp() {}
-  M68kMemOp(Kind Op) : Op(Op) {}
+  M68kMemOp() : IsLiteralMask(false) {}
+  M68kMemOp(Kind Op) : Op(Op), IsLiteralMask(false) {}
 
   void print(raw_ostream &OS) const;
 };
@@ -556,7 +557,13 @@ void M68kOperand::addMoveMaskOperands(MCInst &Inst, unsigned N) const {
   if (MemOp.Op == M68kMemOp::Kind::Reg)
     MoveMask = 1 << getRegisterIndex(MemOp.OuterReg);
 
-  Inst.addOperand(MCOperand::createImm(MoveMask));
+  // The inverse encoder reverses logical register lists for predecrement
+  // modes. A literal mask already uses physical extension-word bit order, so
+  // tag it for the encoder to preserve its bits unchanged.
+  int64_t EncodedMask = MoveMask;
+  if (MemOp.IsLiteralMask)
+    EncodedMask |= M68k::MoveMaskLiteralMarker;
+  Inst.addOperand(MCOperand::createImm(EncodedMask));
 }
 
 bool M68kOperand::isFPMoveMask() const {
@@ -1967,6 +1974,32 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
 }
 
 ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
+  if (getLexer().is(AsmToken::Hash)) {
+    const M68kOperand &Mnemonic =
+        static_cast<const M68kOperand &>(*Operands.front());
+    if (!Mnemonic.isToken() ||
+        !Mnemonic.getToken().starts_with_insensitive("movem."))
+      return ParseStatus::NoMatch;
+
+    SMLoc Start = getLexer().getLoc();
+    Parser.Lex();
+
+    const MCExpr *Expr;
+    SMLoc End;
+    if (Parser.parseExpression(Expr, End))
+      return ParseStatus::Failure;
+
+    int64_t Value;
+    if (!Expr->evaluateAsAbsolute(Value) || !isUInt<16>(Value))
+      return Error(Start, "expected a 16-bit MOVEM mask");
+
+    M68kMemOp MemOp(M68kMemOp::Kind::RegMask);
+    MemOp.RegMask = static_cast<uint16_t>(Value);
+    MemOp.IsLiteralMask = true;
+    Operands.push_back(M68kOperand::createMemOp(MemOp, Start, End));
+    return ParseStatus::Success;
+  }
+
   // The generic memory-operand parser is also tried for FMOVEM operands.
   // Defer FPU register lists and FMOVEM.L singleton control masks to their
   // dedicated parsers instead of treating them as ordinary registers.
