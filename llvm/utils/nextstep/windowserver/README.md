@@ -207,6 +207,24 @@ or scheduler instrumentation. Frozen receipt:
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next98-fork-yield-split-20261012/fork-yield-split-receipt.json`
 (SHA-256 `597fc43df2c4a323899edd8ddae993e95c1053cd1214ed72376ca1f57623a0de`).
 
+Same-prefix controls subsequently completed in another clone. The short
+176-byte expression prints `BEF_EVENTS` and quits without `eventscontext`;
+two variants add only trailing spaces to reach 223 and 251 bytes. A reviewed
+wrapper resets the generated VM before each case and runs the next case only
+after status 0. The final screenshot directly shows status 0 for the 223- and
+251-byte cases and the returned shell prompt. The short-case status is inferred
+from those gates because its line scrolled off. Command length alone therefore
+does not reproduce the earlier stall. Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-interpreter-controls-20261013/controls-result-receipt.json`
+(SHA-256 `88d26aa8358b720d2187c458ba0765999f48be36a26b590e6e18254f09c87c3e`).
+
+The four opt-in fork markers in `873b1ef030bc` passed independent review and
+both ON/OFF maintained Ninja validation targets. The OFF image retains the
+`9eb6153f...` hash above. The new diagnostic image is
+`c13a602f09e5cc19f6a4df65a6704e4d105cf301c8254b2525911585a1c9522a`;
+it still requires its own fork-probe acceptance. These controls and marker
+builds do not establish full WindowServer runtime acceptance.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
