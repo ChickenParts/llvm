@@ -32,6 +32,9 @@ jmp pc@(6:b,d1:l:2)
 # CHECK: encoding: [0x4e,0xfb,0x10,0x06]
 # DIS: jmp (6,%pc,%d1.W)
 jmp pc@(6,d1:w)
+# This is the exact operand shape used by the original bitmap source.
+# CHECK: encoding: [0x4e,0xfb,0x60,0x02]
+jmp pc@(2,d6:w)
 # CHECK: encoding: [0x4e,0xfb,0x12,0x06]
 # DIS: jmp (6,%pc,%d1.W*2)
 jmp pc@(6:b,d1:w:2)
