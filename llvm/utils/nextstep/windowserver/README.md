@@ -261,9 +261,9 @@ the forked event context reached `PSInitEvents` and opened `/dev/ev0` as fd 7.
 Its request to map 8192 bytes at `0x0024C000` returned -1 with errno 22
 (`EINVAL`). The original `evmmap failure` error path exited, and the wrapper
 persisted actual status `255`. The nonzero errno recorded after successful
-open/allocation is stale state, not an additional failure. No raw offset
-words or `EVIOSEP` result were reached, so event mapping, port binding,
-cursor/display registration and desktop acceptance remain open in #147/#98.
+open/allocation is stale state, not an additional failure. That trial reached
+neither raw offset words nor `EVIOSEP`, and did not qualify mapping or port
+binding. Cursor/display registration and desktop acceptance remain open.
 
 Root resolved and independently extracted the log and status by pathname
 and inode from a read-only QMP NBD observation of the active MAC75 disk.
@@ -277,6 +277,30 @@ Evidence is `/mnt/build/llvm/next75-event-result-readonly-20261013/`, including
 `root-result-verification.json` (SHA-256
 `396cec04b44d1eed2cbda1566529474b562ee154946d4ee5b63f67fb630d2f2e`).
 No input, signal, reset or timeout followed the single wrapper invocation.
+
+The MAC76 screen-negotiation probe built from `060b06a0b260` passed all 254
+Ninja actions and independent review. Actual configure/stage checks verified
+the screen-only profile, byte-identical default routines.c, the SDK gate,
+and rejection of conflicting diagnostic profiles. Normal `./PS` startup
+negotiated one 1120-by-832 screen with zero requested private bytes.
+`EVIOSSCR` returned 0 and a total of 3282 bytes. With the actual 8192-byte
+page size, mapping 8192 bytes at `0x0024E000` returned 0. The two raw header
+words were 8 and 3282, consistent with the SDK's 8-byte offsets header and
+3274-byte globals structure. `EVIOSEP` returned 0, and the persisted status
+was the expected diagnostic `149`, before aliases or screen registration.
+This qualifies negotiation, mapping and port binding for this probe only.
+
+Root independently extracted the actual log (inode 56656, 3553 bytes) and
+status (inode 56657, four bytes `149\n`) from the read-only active-disk NBD
+capture. Pre/post checks verified the executable, wrapper and archive pins
+and identical 154061-byte VM copies. The verification receipt is
+`/mnt/build/llvm/next147-screen-negotiation-audit-20261013/post-validation/root-verification.json`
+(SHA-256 `e5325b84ef0106fa30f3a186c19b1aa7665e893de0ff148d94fb736207ee5589`).
+The observations remain non-atomic; no guest input, signal, reset or timeout
+followed the single invocation. Production private-memory sizing, merged
+globals aliases, the newer screen-registration ioctl and cursor/event/display
+acceptance remain open in #147/#98. The default profile still uses the
+archival event implementation.
 
 The opt-in diagnostic built from `867a73e4f51a` passed the maintained
 manifest and bundle checks. The default image remained byte-identical
