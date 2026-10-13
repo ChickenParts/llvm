@@ -336,6 +336,13 @@ diagnostic boundary rather than an identical foreground control. The guest
 remains running without signals, resets, or a retry. Frozen receipt:
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next98-background-ps-20261013/operator-artifacts/background-ps-observation-20261013-v3.json`
 (SHA-256 `edf06f6b01f8f65cc27938038c84f5009ee680dbdcf40380a354e86253f831cd`).
+The additive `background-ps-observation-20261013-v4-hash-correction.json`
+restores the complete preboot disk hash; the subsequent
+`background-ps-observation-20261013-v5-path-correction.json` supplies the correct
+clone path from `clone.json` and the QEMU drive argv, correcting a stale path
+in launch metadata. The latter has SHA-256
+`4e80d5ea130a6ab02ac62db626fbd583445c053139bb7df2380e561942db68c3`.
+Neither correction changes the observation or hashes the modified live clone.
 A read-only source/object audit confirms the marker ordering and finds no
 explicit wait in `GStackCopy`; its drain, allocation, reference-copy, and
 traversal substeps remain unqualified. Audit:
@@ -371,6 +378,40 @@ and any demonstrated event-child execution. It does not establish that
 `eventscontext-after-fork-audit.md` in the same directory. The next control
 uses an empty forked procedure, then detach and yield, to test these boundaries
 without event-device initialization.
+
+The interpreter also checks its time-slice condition between operator calls
+and may yield before the next caller marker. Thus a missing caller marker does
+not establish that the child remained unscheduled. The source-backed
+`psfork-timeslice-addendum.md` in the audit directory corrects the stronger
+wording in the earlier `psfork-return-boundary-audit.md`; neither audit
+establishes that this condition fired in the guest.
+
+The subsequent empty-child control ran once on a fresh guest with the same
+diagnostic PS image. Generation and copying returned zero; both VM files were
+154061 bytes with BSD checksum `51544 151`. Its exact 269-byte expression used
+`mark {} fork`, a `RAW_FORK_RETURN` marker, `dup detach`, a `DETACH_RETURN`
+marker, and `yield`. Both return markers were observed, followed by child
+`PS_COPROC_PS_EXECUTE`, `Fatal system error at 0x400cc`, and the wrapper's
+actual child status 134. No `AFTER_YIELD`, PID, or returned prompt is visible.
+The fatal address maps to the return site of `CantHappen` in
+`Assert(GetAbort() == PS_TERMINATE)` after the child's `psExecute` returns
+nonzero, before stream cleanup. The trace therefore demonstrates fork return,
+detach return, and child entry, but not clean child completion; it does not
+identify the exact abort code or cause beyond excluding `PS_TERMINATE` (-10).
+No event-device operation appears in this
+control expression. Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-pure-fork-control-20261013/pure-fork-control-result-receipt.json`
+(SHA-256 `c4a1982e7c09bb655513a917301af609157821cb175544cd20409b10c0c23309`).
+
+A separate source audit also finds that finishing a forked child force-closes
+its output stream. Only the production IPC stream has the shared reference
+count; this CLI context shares a Unix stream. Consequently post-yield parent
+output is not a reliable clean-completion expectation for this probe. That
+limitation does not explain the observed assertion before cleanup. The next
+diagnostic must classify the child's interpreter abort while preserving its
+original handling. The stream audit is
+`/mnt/build/llvm/next98-wait-audit-20261013/parent-output-after-fork-audit.md`;
+the child-close path is `StmCtxDestroy` -> `CloseFile(..., true)` -> `UFClose`.
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
