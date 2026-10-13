@@ -18,9 +18,11 @@ load through a reinterpreted address.
 - [ ] Require the explicit cast chain to end in a real modifiable object for
       stores; reject non-lvalues and read-only targets. Check addressability
       separately for the documented address-of extension.
-- [ ] Implement assignment through conversions from the outer cast type to
-      the underlying object type, then convert the stored result back through
-      the cast chain. Compound assignments and increments compute at the cast
+- [ ] Implement simple assignment using the bundled GCC frontend behavior:
+      start with the original RHS, convert inward through each immediate
+      operand type, store in the underlying object, then convert the stored
+      result outward. The GCC manual describes a different preliminary outer
+      conversion; executable `cc/c-typeck.c` is the compatibility reference. Compound assignments and increments compute at the cast
       type with the historical promotions and evaluate the designator once.
 - [ ] Check nested casts, signedness/width conversions, pointer increments,
       volatile access counts, side effects, pre/post increments, const and
