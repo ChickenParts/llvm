@@ -272,14 +272,32 @@ and `/usr/lib/NextStep/PS.VM.be` (249894 bytes, SHA-256
 `cc6292e0da8fa48f6499f13c20e955235b077bba73ce8dffb20292f478341a4b`).
 Both identify as ps-102, rather than the ps-45.8 sources rebuilt here. A fresh
 guest verified their installed sizes and checksums. The executable contains
-the expected VM search path and its VM contains the setup operator names, but
-the static argument-path audit did not establish support for `-e`: its main
-path does not call the supplied generic `GetCArg` helper. The prepared
-same-prefix control was therefore not invoked. Do not assume that the
-ps-45.8 command-line recipe applies to the shipped ps-102 server or claim
-vendor-control acceptance from preparation alone. Original extraction
+the expected VM search path and its VM contains the setup operator names.
+The first static audit incorrectly missed its `-e` call and held the prepared
+control. A subsequent raw-byte audit confirms that its main pushes character
+`e` at `0x69d2a`, calls `GetCArg` at `0x69d2e`, and passes the returned string
+to `CreatePSContext`; the default server command is selected only for a null
+result. LLVM's disassembler rejected the absolute-short `PEA` instruction and
+lost alignment, hiding the following call. The independent ISA-only
+reproducer is tracked in #149. The corrected interface audit is recorded in
+`/mnt/build/llvm/next98-shipped-control-20261013/startup-interface-audit.md`.
+The vendor prefix control can therefore use `-e`, but its different ps-102
+version still limits comparison with rebuilt ps-45.8. Original extraction
 provenance is recorded in
 `/mnt/build/llvm/next98-shipped-control-20261013/original-windowserver-location-receipt.json`.
+
+The exact 176-byte setup prefix subsequently ran once on the shipped server
+with its unchanged installed VM. It printed `ENTRY`, `DICT_OK`, `FORMAT_OK`,
+`VM_SETUP_OK`, and `BEF_EVENTS`, followed by `Fatal system error at 0x4da16`,
+an abort report, and `SHIPPED_WINDOWSERVER_CONTROL_STATUS:134`; the shell
+returned. The fatal address is the return site of a `CantHappen` call in a
+path that checks `psExecute` and `GetAbort`. This confirms the observed prefix
+boundaries in ps-102, but does not accept clean termination or establish which
+subsequent operation caused the abort. It neither accepts rebuilt ps-45.8 nor
+identifies its varying stopping cause. No vendor patch or retry was made.
+Frozen receipt:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-shipped-control-20261013/vendor-control-result-receipt-20261013.json`
+(SHA-256 `04b197d71abec3d390f1a29f0023d86bf4849bc4da7e499f4404b643f9e26f78`).
 
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
