@@ -341,6 +341,37 @@ explicit wait in `GStackCopy`; its drain, allocation, reference-copy, and
 traversal substeps remain unqualified. Audit:
 `/mnt/build/llvm/next98-wait-audit-20261013/fork-graphics-audit.md`.
 
+A fresh guest using the separately built graphics-copy diagnostic PS image
+`365c01e748f1606dd23a13e73c6a35b5e1bdc1d24282ef96daa0024aed1e5a3c`
+completed VM generation and copying with status zero. Both VM files were
+154061 bytes with BSD checksum `26674 151`. The console showed all 13 distinct
+`GStackCopy` markers, two child-stack restores, two parent-state copies, and
+the subsequent fork markers through `FORK_RUNNABLE`. Three retained no-input
+captures have identical pixels. No caller `FORK_RETURN`, `AFT_EVENTS`, child
+status, or returned prompt is visible; the retained frames also do not establish
+the child PID. This is progress in diagnostic coverage, not clean runtime
+acceptance or evidence that instrumentation repaired a failure.
+Frozen observation:
+`/mnt/build/llvm/nextstep-bringup/guest-runs/next98-gstack-diagnostics-20261013/operator-artifacts/gstack-copy-diagnostic-observation-v2.json`
+(SHA-256 `6148994bcb3ff0e5e4a1b94e62e9ac0299c8f02c7aa7685e6d14caf30c1b2e5a`).
+Its additive disk-hash correction is
+`gstack-copy-diagnostic-observation-v3-hash-correction.json` in the same directory
+(SHA-256 `89e69c82bdb9f9ef9bb288b08e8cd53f8836b5b4ed337d9c4c47343f48ab2a6b`).
+The correction restores the missing final hexadecimal digit in the base and
+preboot clone hashes; it does not claim a hash for the subsequently modified
+live clone or change the runtime observation.
+
+The old and new graphics-copy object audit found matching frame layouts and
+core memory operations, with additional diagnostic writes in the new image;
+it found no concrete compiler defect in the inspected path. A separate source
+audit shows that `FORK_RUNNABLE` precedes the C return, caller-side `dup detach`,
+and any demonstrated event-child execution. It does not establish that
+`initevents` or event-device setup ran. Audits:
+`/mnt/build/llvm/next98-wait-audit-20261013/gstack-old-new-codegen-audit.md` and
+`eventscontext-after-fork-audit.md` in the same directory. The next control
+uses an empty forked procedure, then detach and yield, to test these boundaries
+without event-device initialization.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
