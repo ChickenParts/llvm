@@ -279,7 +279,15 @@ control. A subsequent raw-byte audit confirms that its main pushes character
 to `CreatePSContext`; the default server command is selected only for a null
 result. LLVM's disassembler rejected the absolute-short `PEA` instruction and
 lost alignment, hiding the following call. The independent ISA-only
-reproducer is tracked in #149. The corrected interface audit is recorded in
+reproducer was fixed in #149 (integration commit `3c7dd0692e11`). Explicit
+absolute-word PEA now assembles and decodes without consuming the following
+instruction; unqualified absolute PEA retains its absolute-long encoding.
+All 339 M68k MC, disassembler, and CodeGen tests passed both in the isolated
+validation build and after incrementally rebuilding the shared toolchain.
+The shared compiler includes this fix. These MC checks do not establish PS
+runtime acceptance. Validation logs are in
+`/mnt/build/llvm/next98-pea-absolute16-20261013/`.
+The corrected interface audit is recorded in
 `/mnt/build/llvm/next98-shipped-control-20261013/startup-interface-audit.md`.
 The vendor prefix control can therefore use `-e`, but its different ps-102
 version still limits comparison with rebuilt ps-45.8. Original extraction
