@@ -16,7 +16,30 @@ module NextFirmwareSourceIdentity
     raise ArgumentError, message unless condition
   end
 
-  def identity(ninja:, build_dir:, mach_root:, rom_root:, libc_root:, output:)
+  def verify_version_copy(path:, original_path:, program:, git_revision:, dirty:)
+    require_condition(File.file?(path), "generated version source is missing: #{path}")
+    require_condition(File.file?(original_path), "archived version source is missing: #{original_path}")
+
+    original = File.binread(original_path)
+    expected = NextFirmware.version_source(original, program,
+                                           git_revision: git_revision, dirty: dirty)
+    generated = File.binread(path)
+    require_condition(generated == expected,
+                      "generated version source does not match the authorized version-source transformation: #{path}")
+
+    {
+      'path' => File.realpath(path),
+      'original_path' => File.realpath(original_path),
+      'original_sha256' => Digest::SHA256.hexdigest(original),
+      'sha256' => Digest::SHA256.hexdigest(generated),
+      'program' => program,
+      'git_revision' => git_revision,
+      'dirty' => dirty
+    }
+  end
+
+  def identity(ninja:, build_dir:, mach_root:, rom_root:, libc_root:, output:,
+               git_revision:, dirty: false)
     build = File.realpath(build_dir)
     mach = File.realpath(mach_root)
     rom = File.realpath(rom_root)
@@ -34,6 +57,24 @@ module NextFirmwareSourceIdentity
     require_condition(commands.none? do |command|
       command.match?(/prepare-(?:standalone|rom)|translate-only|\.translated\.s|adapted source/i)
     end, 'Ninja command graph still contains a source-rewriting adapter')
+
+    target_query, query_stderr, query_status = Open3.capture3(
+      ninja, '-C', build, '-t', 'query', 'original-source-identity')
+    require_condition(query_status.success?,
+                      "ninja query for source identity target failed: #{query_stderr.strip}")
+    target_dependencies = target_query.lines
+                                      .drop_while { |line| !line.match?(/^\s+input:/) }
+                                      .drop(1)
+                                      .take_while { |line| !line.match?(/^\s+outputs:/) }
+                                      .map(&:strip)
+    expected_target_dependencies = %w[
+      CMakeFiles/original-source-identity
+      standalone/generated/bootvers.c
+      standalone/generated/diagvers.c
+    ]
+    require_condition(target_dependencies.sort == expected_target_dependencies.sort,
+                      "source identity target must depend only on generated version sources, got: " \
+                      "#{target_dependencies.join(', ')}")
 
     compile_inputs = []
     compile_commands = []
@@ -79,9 +120,21 @@ module NextFirmwareSourceIdentity
                       'original NeXTSrc libc Makefile hash changed')
     expected << File.expand_path(memcpy_source)
 
-    generated_versions = %w[bootvers.c diagvers.c].map do |name|
-      File.expand_path(File.join(build, 'standalone/generated', name))
+    version_specs = {
+      'bootvers.c' => ['boot', 'stand/bootvers.c'],
+      'diagvers.c' => ['diag', 'stand/diagvers.c']
+    }
+    generated_version_receipts = version_specs.map do |name, (program, original_relative)|
+      original = File.join(mach, original_relative)
+      expected_sha = stand.fetch('version_source_sha256').fetch(original_relative)
+      require_condition(Digest::SHA256.file(original).hexdigest == expected_sha,
+                        "archived version source changed since manifest: #{original_relative}")
+      generated = File.expand_path(File.join(build, 'standalone/generated', name))
+      [generated, verify_version_copy(path: generated, original_path: original,
+                                      program: program, git_revision: git_revision,
+                                      dirty: dirty)]
     end
+    generated_versions = generated_version_receipts.map(&:first)
     test_assembly = File.expand_path(File.join(File.dirname(__dir__), 'test/rom-package-probe.s'))
     expected.concat(generated_versions)
     expected << test_assembly
@@ -127,17 +180,15 @@ module NextFirmwareSourceIdentity
         memcpy_makefile => Digest::SHA256.file(memcpy_makefile).hexdigest
       },
       'compiled_inputs' => compile_commands.map do |entry|
-        {'path' => entry.fetch('input'),
-         'sha256' => File.file?(entry.fetch('input')) ? Digest::SHA256.file(entry.fetch('input')).hexdigest : nil,
+        path = entry.fetch('input')
+        require_condition(File.file?(path), "compiler input source is missing: #{path}")
+        {'path' => path,
+         'sha256' => Digest::SHA256.file(path).hexdigest,
          'argv' => entry.fetch('argv')}
       end,
-      'generated_source_exceptions' => generated_versions.map do |path|
-        name = File.basename(path)
-        source = File.join(mach, 'stand', name)
-        {'path' => path,
-         'original_path' => source,
-         'original_sha256' => Digest::SHA256.file(source).hexdigest,
-         'authorization' => 'approved Git revision suffix in archived firmware version string'}
+      'identity_target_dependencies' => target_dependencies,
+      'generated_source_exceptions' => generated_version_receipts.map do |_path, receipt|
+        receipt.merge('authorization' => 'approved Git revision suffix in archived firmware version string')
       end,
       'makefile_generated_header' => {
         'source' => genassym,
@@ -162,8 +213,11 @@ module NextFirmwareSourceIdentity
       parser.on('--rom-root PATH') { |value| options[:rom_root] = value }
       parser.on('--libc-root PATH') { |value| options[:libc_root] = value }
       parser.on('--output PATH') { |value| options[:output] = value }
+      parser.on('--git-revision HASH') { |value| options[:git_revision] = value }
+      parser.on('--dirty') { options[:dirty] = true }
     end.parse!(arguments)
-    required = %i[ninja build_dir mach_root rom_root libc_root output]
+    options[:dirty] = false unless options.key?(:dirty)
+    required = %i[ninja build_dir mach_root rom_root libc_root output git_revision]
     missing = required.reject { |key| options[key] }
     raise ArgumentError, "source identity requires #{missing.join(', ')}" unless missing.empty?
     raise ArgumentError, "unexpected arguments: #{arguments.join(' ')}" unless arguments.empty?

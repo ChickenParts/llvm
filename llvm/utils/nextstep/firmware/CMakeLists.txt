@@ -72,6 +72,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_PRELOAD_CHECKER}"
   "${NEXT_FIRMWARE_HELPER}"
   "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity_test.rb"
   "${NEXT_CLANG_REAL}"
   "${NEXT_LLVM_NM_REAL}")
 set(NEXT_STAND_MANIFEST "${CMAKE_BINARY_DIR}/manifests/standalone.json")
@@ -336,6 +337,7 @@ function(next_make_version out_variable program)
     DEPENDS "${NEXT_FIRMWARE_HELPER}" "${source}"
     VERBATIM
     COMMENT "Generating archived ${program} version source")
+  set_property(GLOBAL APPEND PROPERTY NEXT_STAND_VERSION_SOURCES "${output}")
   set(${out_variable} "${output}" PARENT_SCOPE)
 endfunction()
 
@@ -407,13 +409,15 @@ add_custom_target(boot DEPENDS "${stand_boot}")
 add_custom_target(diagnostics DEPENDS "${stand_diagnostics}")
 add_custom_target(standalone-manifest DEPENDS "${NEXT_STAND_MANIFEST}")
 
+get_property(stand_version_sources GLOBAL PROPERTY NEXT_STAND_VERSION_SOURCES)
 add_custom_target(original-source-identity
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity.rb"
           --ninja "${NEXT_NINJA}" --build-dir "${CMAKE_BINARY_DIR}"
           --mach-root "${NEXT_MACH_ROOT}" --rom-root "${NEXT_ROM_ROOT}"
           --libc-root "${NEXT_LIBC_ROOT}"
+          --git-revision "${NEXT_LLVM_OVERLAY_GIT}" ${NEXT_LLVM_OVERLAY_DIRTY_ARGS}
           --output "${CMAKE_BINARY_DIR}/source-input-identity.json"
-  DEPENDS "${NEXT_STAND_MANIFEST}" "${NEXT_ROM_MANIFEST}"
+  DEPENDS ${stand_version_sources}
   VERBATIM
   COMMENT "Checking Ninja compiler inputs are archived source paths")
 
@@ -436,7 +440,10 @@ add_custom_target(helper-tests
           --ninja "${NEXT_NINJA}" --build-dir "${CMAKE_BINARY_DIR}"
           --mach-root "${NEXT_MACH_ROOT}" --rom-root "${NEXT_ROM_ROOT}"
           --libc-root "${NEXT_LIBC_ROOT}"
+          --git-revision "${NEXT_LLVM_OVERLAY_GIT}" ${NEXT_LLVM_OVERLAY_DIRTY_ARGS}
           --output "${CMAKE_BINARY_DIR}/source-input-identity.json"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity_test.rb"
+  DEPENDS ${stand_version_sources}
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   VERBATIM)
 

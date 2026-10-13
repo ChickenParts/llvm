@@ -29,11 +29,15 @@ ninja -C "$BUILD" helper-tests
 ninja -C "$BUILD" -j4 -k0 boot diagnostics release040
 ```
 
-`original-source-identity` checks the Ninja compiler-input graph against the
-standalone and RELEASE040 source manifests, verifies the pinned NeXTSrc
-`memcpy.s`, and writes `source-input-identity.json` under the build directory.
-The report records source hashes, compile arguments, original Makefile hashes,
-the approved generated version-source exception, and the command-graph hash.
+`original-source-identity` first generates only `bootvers.c` and `diagvers.c`;
+it does not build their objects or any other firmware objects. It checks the
+Ninja compiler-input graph against the standalone and RELEASE040 source
+manifests, verifies the pinned NeXTSrc `memcpy.s`, and requires each generated
+version file to match the exact `NextFirmware.version_source` result for the
+archived file and configure-pinned Git revision/dirty state. The receipt records
+both original and generated hashes, compile arguments, original Makefile
+hashes, and the command-graph hash. Missing or otherwise modified generated
+files fail the gate.
 `helper-tests` runs the manifest, packaging, capacity, preload, compiler-rt
 lookup, and source-identity checks. Configure a separate build directory with
 `NEXT_OPTIMIZATION_LEVEL=1` to inspect the O1 profile; that profile has not yet
