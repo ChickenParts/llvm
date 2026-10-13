@@ -57,6 +57,10 @@ public:
 
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
 
+  std::optional<bool> evaluateFixup(const MCFragment &, MCFixup &Fixup,
+                                    MCValue &Target,
+                                    uint64_t &Value) override;
+
   void applyFixup(const MCFragment &, const MCFixup &, const MCValue &,
                   uint8_t *Data, uint64_t Value, bool IsResolved) override;
 
@@ -85,6 +89,7 @@ public:
 MCFixupKindInfo M68kAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   static const MCFixupKindInfo Infos[M68k::NumTargetFixupKinds] = {
       {"fixup_M68k_Branch8", 0, 8, 0},
+      {"fixup_M68k_PCIndexDisp8", 0, 8, 0},
   };
 
   if (Kind < FirstTargetFixupKind)
@@ -92,6 +97,19 @@ MCFixupKindInfo M68kAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   assert(unsigned(Kind - FirstTargetFixupKind) < M68k::NumTargetFixupKinds &&
          "Invalid M68k fixup kind");
   return Infos[Kind - FirstTargetFixupKind];
+}
+
+std::optional<bool>
+M68kAsmBackend::evaluateFixup(const MCFragment &, MCFixup &Fixup,
+                              MCValue &Target, uint64_t &Value) {
+  if (Fixup.getKind() != M68k::fixup_M68k_PCIndexDisp8 ||
+      !Target.isAbsolute())
+    return std::nullopt;
+
+  // The expression is a literal displacement. Do not apply MCAssembler's
+  // ordinary PC-relative subtraction of the fixup field address.
+  Value = static_cast<uint64_t>(Target.getConstant());
+  return true;
 }
 
 void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
