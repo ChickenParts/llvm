@@ -265,6 +265,22 @@ Frozen receipt:
 `/mnt/build/llvm/nextstep-bringup/guest-runs/next98-fork-copy-diagnostics-20261013/fork-copy-probe-incomplete-receipt-v4.json`
 (SHA-256 `3e31ef2ecfd25646c89aa915e67b875cf993725bb6b45f0312a19b3e7b4515ab`).
 
+A read-only UFS audit located the installed original
+`/usr/lib/NextStep/WindowServer` (1189064 bytes, SHA-256
+`ba2b0c7651f8428a9110daf584e5bb05e4b2e6417dc2d2487742d664f5f74ec2`)
+and `/usr/lib/NextStep/PS.VM.be` (249894 bytes, SHA-256
+`cc6292e0da8fa48f6499f13c20e955235b077bba73ce8dffb20292f478341a4b`).
+Both identify as ps-102, rather than the ps-45.8 sources rebuilt here. A fresh
+guest verified their installed sizes and checksums. The executable contains
+the expected VM search path and its VM contains the setup operator names, but
+the static argument-path audit did not establish support for `-e`: its main
+path does not call the supplied generic `GetCArg` helper. The prepared
+same-prefix control was therefore not invoked. Do not assume that the
+ps-45.8 command-line recipe applies to the shipped ps-102 server or claim
+vendor-control acceptance from preparation alone. Original extraction
+provenance is recorded in
+`/mnt/build/llvm/next98-shipped-control-20261013/original-windowserver-location-receipt.json`.
+
 At configure time, `generated/provenance.json` records source tree and manifest
 hashes, the complete SDK tree, NeXTMach header tree, compatibility-header and
 adapter hashes, the staging, assembly-translator, PS-link, and PS.VM bundle
