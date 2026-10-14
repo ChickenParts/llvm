@@ -12075,6 +12075,22 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
       LHSPointee = LHSPointee.getUnqualifiedType();
       RHSPointee = RHSPointee.getUnqualifiedType();
     }
+    if (LangOpts.NextPointerTargetQualifierCompat && !LangOpts.CPlusPlus &&
+        !getDiagnostics().getDiagnosticOptions().Pedantic) {
+      // NeXT GCC 1.36's non-pedantic comptypes rule compares the main
+      // variants of pointer targets. Ignore only const and volatile here;
+      // keep other qualifiers, including address spaces and restrict.
+      Qualifiers LHSPointeeQuals = LHSPointee.getLocalQualifiers();
+      Qualifiers RHSPointeeQuals = RHSPointee.getLocalQualifiers();
+      LHSPointeeQuals.removeConst();
+      LHSPointeeQuals.removeVolatile();
+      RHSPointeeQuals.removeConst();
+      RHSPointeeQuals.removeVolatile();
+      LHSPointee = getQualifiedType(LHSPointee.getUnqualifiedType(),
+                                    LHSPointeeQuals);
+      RHSPointee = getQualifiedType(RHSPointee.getUnqualifiedType(),
+                                    RHSPointeeQuals);
+    }
     QualType ResultType = mergeTypes(LHSPointee, RHSPointee, false,
                                      Unqualified);
     if (ResultType.isNull())

@@ -3651,6 +3651,14 @@ def fms_extensions : Flag<["-"], "fms-extensions">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option, CLOption]>,
   HelpText<"Accept some non-standard constructs supported by the Microsoft compiler">,
   MarshallingInfoFlag<LangOpts<"MicrosoftExt">>, ImpliedByAnyOf<[fms_compatibility.KeyPath]>;
+defm next_pointer_target_qualifier_compat
+    : BoolFOption<
+          "next-pointer-target-qualifier-compat",
+          LangOpts<"NextPointerTargetQualifierCompat">, DefaultFalse,
+          PosFlag<SetTrue, [], [ClangOption, CC1Option],
+                  "Enable historical NeXT C pointer target qualifier compatibility.">,
+          NegFlag<SetFalse, [], [ClangOption, CC1Option],
+                  "Disable historical NeXT C pointer target qualifier compatibility.">>;
 defm ms_anonymous_structs
     : BoolFOption<
           "ms-anonymous-structs", LangOpts<"MSAnonymousStructs">, DefaultFalse,
