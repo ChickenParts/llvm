@@ -140,8 +140,9 @@ compiler behaviors: ordinary include reentry after import (#158), static
 overriding non-static function linkage (#159), and NeXT non-pedantic pointer
 target qualifier compatibility (#160). Microsoft extensions accept the linkage
 fixture but emit external linkage, so they do not provide semantic parity.
-These require separately tested, explicit compatibility support; default modern
-language behavior must remain unchanged. Libdb's missing `errno` declaration
+The first two now have separately tested, explicit compatibility support
+described below; pointer-target qualification remains #160. Default modern
+language behavior remains unchanged. Libdb's missing `errno` declaration
 remains an original source/header omission, not a compiler compatibility rule.
 
 Evidence: `/mnt/build/llvm/next-compiler-compatibility-20261014/`, including
@@ -202,3 +203,9 @@ Evidence in `/mnt/build/llvm/next-compiler-compatibility-20261014/`:
 `windowserver-shared-source-identity.json`, and
 `windowserver-shared-manifest-tests.log`. The shared build stays at tested
 `009b3e37ad8e`; subsequent acceptance documentation does not require rebuilding.
+
+After integration, three completed, clean worker checkouts were removed,
+reclaiming approximately 8.09 GB. Their exact commits were verified on GitHub
+and their branch references preserved. Compiler builds, original archives,
+evidence and unrelated in-progress work remain intact. Cleanup receipt:
+`completed-worker-cleanup.json` in the evidence directory above.
