@@ -100,3 +100,30 @@ The committed validation snapshot is `74230ddfba30`; its current checkout was
 rebased onto `8857f78dc59c`, dropping the already-integrated duplicate patch.
 Whole-library,
 WindowServer and OS/guest acceptance remain under #82/#98/#97.
+
+## Matching archived Mach header profile (2026-10-14)
+
+The WindowServer overlay now resolves flat `mach_interface.h`/`mach_host.h`
+from the archived kernel's `kern` directory, alongside the archived
+`kern/mach_types.h`. Its explicit SDK flat-Mach include directory is removed;
+the ordinary SDK sysroot remains available. This corrects the mixed-generation
+include profile without modifying any consumer source or header.
+
+The maintained Ninja manifest/staging/provenance/link/bundle tests pass. The
+original archive build was rerun and still fails (37 object rules, 328 errors),
+but the duplicate Mach type errors are gone. The remaining redefinition is a
+distinct `ipcStmProcs` constness conflict. Counts describe this attempt and are
+not a build-performance or full-acceptance metric.
+
+Independent original-frontend investigation identifies three bounded historical
+compiler behaviors: ordinary include reentry after import (#158), static
+overriding non-static function linkage (#159), and NeXT non-pedantic pointer
+target qualifier compatibility (#160). Microsoft extensions accept the linkage
+fixture but emit external linkage, so they do not provide semantic parity.
+These require separately tested, explicit compatibility support; default modern
+language behavior must remain unchanged. Libdb's missing `errno` declaration
+remains an original source/header omission, not a compiler compatibility rule.
+
+Evidence: `/mnt/build/llvm/next-compiler-compatibility-20261014/`, including
+`windowserver-header-profile-manifest.log`, `windowserver-header-profile-build.log`,
+owned compatibility fixtures, and `evidence/review/source-profile-findings.md`.

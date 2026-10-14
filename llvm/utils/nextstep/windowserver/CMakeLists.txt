@@ -364,8 +364,11 @@ set(NEXT_ALL_STAGE_INCLUDE_DIRS
   "${NEXT_PUBLIC_INCLUDE_ROOT}"
   "${NEXT_COMPILER_INCLUDE_ROOT}"
   "${NEXT_KERNEL_ROOT}"
-  "${NEXT_SYSROOT}/usr/include"
-  "${NEXT_SYSROOT}/usr/include/mach")
+  # Archived mach.h imports kern/mach_types.h and then flat mach_interface.h
+  # and mach_host.h. Resolve all three from the same kernel generation.
+  # Adding the SDK's flat Mach directory here mixes incompatible type sets.
+  "${NEXT_KERNEL_ROOT}/kern"
+  "${NEXT_SYSROOT}/usr/include")
 foreach(package_index RANGE 0 ${NEXT_PACKAGE_LAST})
   string(JSON package GET "${NEXT_MANIFEST_JSON}" packages ${package_index} package)
   list(APPEND NEXT_ALL_STAGE_INCLUDE_DIRS
