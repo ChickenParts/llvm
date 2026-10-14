@@ -18,7 +18,8 @@
 # RUN: llvm-readobj --symbols %t/boundary-values.o | FileCheck %s --check-prefix=BOUNDARY
 # RUN: not llvm-mc -triple=m68k-unknown-nextstep -mcpu=M68040 -filetype=obj %t/below-minimum.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=LOW-RANGE
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/symbol-index-shift.s -o %t/symbol-index-shift.o
-# RUN: llvm-readobj --relocations --symbols --macho-dysymtab --macho-indirect-symbols %t/symbol-index-shift.o | FileCheck %s --check-prefixes=INDEX,INDEX-RELOC,INDEX-INDIRECT
+# RUN: llvm-readobj --relocations --expand-relocs --symbols --macho-dysymtab %t/symbol-index-shift.o | FileCheck %s --check-prefixes=INDEX,INDEX-RELOC
+# RUN: llvm-readobj --macho-indirect-symbols %t/symbol-index-shift.o | FileCheck %s --check-prefix=INDEX-INDIRECT
 
 # FIELDS: Name: nextstep.s
 # FIELDS-NEXT: Type: SymDebugTable (0x64)
@@ -52,7 +53,7 @@
 # RANGE: error: .stabs n_other value out of range [0, 255]
 # ALIAS: error: undefined symbol in .stabs value expression
 # VALUE-RANGE: error: .stabs value is out of range for 32-bit Mach-O n_value
-# MISSING: error: expected expression
+# MISSING: error: unknown token in expression
 # CHAIN: Name: forward-alias
 # CHAIN: Value: 0xA
 # CYCLE: error: cyclic dependency detected for symbol
@@ -61,7 +62,7 @@
 # BOUNDARY: Name: lower-bound
 # BOUNDARY: Value: 0x80000000
 # LOW-RANGE: error: .stabs value is out of range for 32-bit Mach-O n_value
-# INDEX-RELOC: GENERIC_RELOC_VANILLA 1 _external
+# INDEX-RELOC: Symbol: _external (1)
 # INDEX: Name: stab-index
 # INDEX: Name: _external
 # INDEX: nlocalsym: 1
