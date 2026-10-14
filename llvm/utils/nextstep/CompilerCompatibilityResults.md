@@ -5,9 +5,9 @@
 Integrated on `metachicken` as `06272ee5d580`. The shared compiler at
 `/mnt/build/llvm/metachicken-llvm` includes native assembler batch
 `8857f78dc59c`, fixup diagnostic repair `a5c9ccfcb86e`, and the additional
-native compatibility batch below, built from tested `009b3e37ad8e`
+native compatibility batches below, built from tested `dd721ec839ec`
 incrementally with Ninja. Current Clang SHA256 is
-`03b2999d6a8c868f293992cad57281e83066cc897c7536b1b54319e6b48abaa4`.
+`4a611aee9f3895e08a4d077ea62d187223bbadbe2481dfc19a9c2f955f642053`.
 
 Select native `-fgnu-lvalue-casts` explicitly for C/Objective-C. The original
 CMake overlay accepts `-DCMAKE_C_FLAGS=-fgnu-lvalue-casts`; ordinary C and C++
@@ -209,3 +209,47 @@ reclaiming approximately 8.09 GB. Their exact commits were verified on GitHub
 and their branch references preserved. Compiler builds, original archives,
 evidence and unrelated in-progress work remain intact. Cleanup receipt:
 `completed-worker-cleanup.json` in the evidence directory above.
+
+## Original floating-point assembly and CPU limits (#162–#165)
+
+Rebased and pushed to `metachicken`, ending at `dd721ec839ec`. The shared
+compiler was updated incrementally in 68 Ninja steps. Private and shared
+compilers each pass all 391 maintained regressions: M68k MC/CodeGen, M68k
+Mach-O LLD, and the earlier Clang cast-lvalue/import/static-linkage modes.
+No original consumer source, staged copy, or header was changed.
+
+- #162 recognizes bare data-register pairs under the existing optional-prefix
+  or contextual Sun policy. Scalar fallback, default-mode symbols, register
+  ordering, malformed/non-data operands, and CPU gates remain covered.
+- #163 matches full conditions before ignoring an extra final `s`, fixing
+  `jvs`, `jcs`, `jls` and case normalization. Archived NeXT GAS explicitly
+  ignores this extra mnemonic suffix; canonical `.b`/`.s` remain forced-byte
+  controls with PC8 relocations.
+- #164 maps immediate `eorb` to native `eori.b`, recognizes contextual `cc` as
+  CCR, and aliases `fintd` to existing `fint.d`. Default `jmp cc` remains a
+  symbol. This adds spellings for existing instruction forms, not additional
+  FINT effective-address families or an M68040 emulation runtime.
+- #165 caps every relaxable branch family at word width on M68000/M68010;
+  previously only BSR had that cap. Canonical and Sun tests check PC16 there,
+  PC32 on M68020, local encoding, resolved overflow, and forced-byte behavior.
+
+Both complete original `fp/dpintmach.030.s` and `fp/fixedmach.030.s` now build
+through their maintained WindowServer Ninja object targets using the shared
+compiler. The manifest/staging/provenance/link-recipe/bundle script tests pass.
+All 339 staged inputs remain byte-identical to the archive. This is object and
+build-recipe acceptance; no full server or guest execution is claimed.
+
+The incremental archive retry still fails 25 object rules with 100 compiler
+diagnostics. Its remaining assembly errors are four unsupported `.stabs`
+directives (#161) and four unsuffixed FMOVEM mask forms in unchanged
+`pslib/setjmpmach.s` (#166). C qualification/prototype/return and SDK/source
+mismatches remain; #160 must establish historical type semantics before any
+compatibility change. These incremental counts are not a performance metric
+against earlier fresh or differently cached build trees.
+
+Evidence and exact binary/object hashes:
+`/mnt/build/llvm/next-native-parser-20261014/shared-receipt.json`,
+`combined-private-lit.log`, `shared-lit.log`, `shared-ninja.log`,
+`shared-original-fp-and-manifest.log`, `shared-archives.log`, and
+`source-identity-final.json` in the same directory. Original floating-point
+source hashes are recorded in `original-fp-private-receipt.json`.

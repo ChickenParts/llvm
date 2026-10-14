@@ -78,19 +78,24 @@ private build above before updating the shared compiler. Both original
 targets in the WindowServer overlay; their complete, unchanged assembly is the
 consumer gate for this batch.
 
-- [ ] Recognize bare data-register pairs under the existing register-prefix
+- [x] Recognize bare data-register pairs under the existing register-prefix
       policy and contextual Sun syntax (#162). Preserve high:low ordering,
       scalar fallback, symbols in default mode, and CPU restrictions.
-- [ ] Match complete conditional jump names before removing an optional final
+- [x] Match complete conditional jump names before removing an optional final
       `s`, and normalize aliases independently of input case (#163). Original
       GAS ignores the extra mnemonic `s`; retain canonical forced-short
       `.b`/`.s` behavior separately.
-- [ ] Qualify and support original `eorb #16,cc` and `fintd` spellings (#164),
+- [x] Qualify and support original `eorb #16,cc` and `fintd` spellings (#164),
       using the existing CCR and double-format FINT encodings. Do not globally
       reinterpret symbols named `cc`.
-- [ ] Run combined maintained regressions, unchanged-input checks, both original
+- [x] Run combined maintained regressions, unchanged-input checks, both original
       object targets, and the archive attempt. Rebase and push tested code before
       incrementally updating the shared compiler.
+
+The combined batch also fixes #165: all M68000/M68010 relaxable branches stop
+at word width, while M68020+ retains long relaxation. The unchanged shared
+WindowServer retry still exposes unsuffixed FMOVEM mask spellings in
+`pslib/setjmpmach.s`, now tracked separately in #166.
 
 ## Original assembly debug records (#161)
 
