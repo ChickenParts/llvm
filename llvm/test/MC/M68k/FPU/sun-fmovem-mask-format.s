@@ -43,6 +43,21 @@ fmovem a0@(35*4),fpc/fps/fpi
 # ENC-SAME: encoding: [0xf2,0x28,0x9c,0x00,0x00,0x8c]
 fmovem.l 140(%a0), %fpcr/%fpsr/%fpiar
 
+# Adjacent instructions with opposite mask classes must each select their own
+# transfer format in both operand orders.
+# ENC: fmovem.l %fpcr/%fpsr/%fpiar, (140,%a0)
+# ENC-SAME: encoding: [0xf2,0x28,0xbc,0x00,0x00,0x8c]
+fmovem fpc/fps/fpi,a0@(35*4)
+# ENC: fmovem.x %fp2-%fp7, (68,%a0)
+# ENC-SAME: encoding: [0xf2,0x28,0xf0,0x3f,0x00,0x44]
+fmovem fp2/fp3/fp4/fp5/fp6/fp7,a0@(17*4)
+# ENC: fmovem.l (140,%a0), %fpcr/%fpsr/%fpiar
+# ENC-SAME: encoding: [0xf2,0x28,0x9c,0x00,0x00,0x8c]
+fmovem a0@(35*4),fpc/fps/fpi
+# ENC: fmovem.x (68,%a0), %fp2-%fp7
+# ENC-SAME: encoding: [0xf2,0x28,0xd0,0x3f,0x00,0x44]
+fmovem a0@(17*4),fp2/fp3/fp4/fp5/fp6/fp7
+
 # DIS: fmovem.l %fpcr/%fpsr/%fpiar, (140,%a0)
 # DIS: fmovem.l %fpcr/%fpsr/%fpiar, (140,%a0)
 # DIS: fmovem.x %fp2-%fp7, (68,%a0)
@@ -51,6 +66,10 @@ fmovem.l 140(%a0), %fpcr/%fpsr/%fpiar
 # DIS: fmovem.x (68,%a0), %fp2-%fp7
 # DIS: fmovem.l (140,%a0), %fpcr/%fpsr/%fpiar
 # DIS: fmovem.l (140,%a0), %fpcr/%fpsr/%fpiar
+# DIS: fmovem.l %fpcr/%fpsr/%fpiar, (140,%a0)
+# DIS: fmovem.x %fp2-%fp7, (68,%a0)
+# DIS: fmovem.l (140,%a0), %fpcr/%fpsr/%fpiar
+# DIS: fmovem.x (68,%a0), %fp2-%fp7
 
 # RT: encoding: [0xf2,0x28,0xbc,0x00,0x00,0x8c]
 # RT: encoding: [0xf2,0x28,0xbc,0x00,0x00,0x8c]
@@ -60,3 +79,7 @@ fmovem.l 140(%a0), %fpcr/%fpsr/%fpiar
 # RT: encoding: [0xf2,0x28,0xd0,0x3f,0x00,0x44]
 # RT: encoding: [0xf2,0x28,0x9c,0x00,0x00,0x8c]
 # RT: encoding: [0xf2,0x28,0x9c,0x00,0x00,0x8c]
+# RT: encoding: [0xf2,0x28,0xbc,0x00,0x00,0x8c]
+# RT: encoding: [0xf2,0x28,0xf0,0x3f,0x00,0x44]
+# RT: encoding: [0xf2,0x28,0x9c,0x00,0x00,0x8c]
+# RT: encoding: [0xf2,0x28,0xd0,0x3f,0x00,0x44]
