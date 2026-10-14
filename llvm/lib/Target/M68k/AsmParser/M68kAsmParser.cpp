@@ -2338,15 +2338,25 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
       return "bra";
     if (Suffix.equals_insensitive("bsrs"))
       return "bsr.w";
-    if (Suffix.ends_with_insensitive("s"))
-      Suffix = Suffix.drop_back();
-    for (StringRef BranchSuffix : BranchSuffixes) {
-      if (Suffix.equals_insensitive(BranchSuffix)) {
-        Storage = "b";
-        Storage.append(Suffix.begin(), Suffix.end());
-        return Storage;
+
+    auto IsBranchSuffix = [&](StringRef Candidate) {
+      for (StringRef BranchSuffix : BranchSuffixes) {
+        if (Candidate.equals_insensitive(BranchSuffix)) {
+          Storage = "b";
+          for (char C : Candidate)
+            Storage.push_back(toLower(C));
+          return true;
+        }
       }
-    }
+      return false;
+    };
+
+    // Conditions ending in s, such as vs, are complete aliases before the
+    // final s can also be interpreted as the legacy short-branch suffix.
+    if (IsBranchSuffix(Suffix) ||
+        (Suffix.ends_with_insensitive("s") &&
+         IsBranchSuffix(Suffix.drop_back())))
+      return Storage;
   }
 
   if (Name.size() < 2)
