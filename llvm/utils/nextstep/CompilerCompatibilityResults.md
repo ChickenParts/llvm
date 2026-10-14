@@ -3,9 +3,10 @@
 ## Historical GNU cast-lvalues (#153)
 
 Integrated on `metachicken` as `06272ee5d580`. The shared compiler at
-`/mnt/build/llvm/metachicken-llvm` now also includes the tested native assembler
-batch `8857f78dc59c`, updated incrementally with Ninja. Current Clang SHA256 is
-`20da9f46fa7384bd01df53536cbc96cce6849e6fb2ed5b8caebb654a46d4d5c8`.
+`/mnt/build/llvm/metachicken-llvm` includes native assembler batch
+`8857f78dc59c` and fixup diagnostic repair `a5c9ccfcb86e`, built from tested
+`4103ce618121` incrementally with Ninja. Current Clang SHA256 is
+`db13b4d72e4f6a1d171e0a8590ff3386c00a96d1c36873fb16ca58498627eba4`.
 
 Select native `-fgnu-lvalue-casts` explicitly for C/Objective-C. The original
 CMake overlay accepts `-DCMAKE_C_FLAGS=-fgnu-lvalue-casts`; ordinary C and C++
@@ -75,12 +76,30 @@ indexed-displacement fixup retains displacement 6 at padded positions, with
 Mach-O/ELF byte, relocation and signed-range controls. Direct symbol targets
 and branch-expression paths retain their existing behavior.
 
-Two distinct cases remain tracked: explicit indexed-PC base-displacement
-`:w/:l` forms in #155 (no uses found in the four current consumer trees), and
-the pre-existing canonical Mach-O padded external-PC8 assertion in #157.
-The latter reproduces on the pre-batch shared toolchain; it is separate from
-the label-difference fix. Moving the direct-symbol test before the padding
-isolates these cases and does not fix or qualify the padded external case.
+Explicit indexed-PC base-displacement `:w/:l` forms remain tracked in #155
+(no uses found in the four current consumer trees). The separate pre-existing
+canonical Mach-O padded external-PC8 assertion in #157 is now repaired as
+described below; it was not fixed by the #156 test-layout adjustment.
+
+## Unrepresentable Mach-O PC-relative relocation addends (#157)
+
+Integrated and pushed as `a5c9ccfcb86e`. The Mach-O writer now diagnoses an
+unrepresentable signed PC-relative relocation addend before the backend's
+field-width assertion. This is not a byte truncation repair: the linker
+sign-extends the stored field and adds the full input PC to recover the
+expression addend, so truncation would silently change the target. Both NeXT
+and generic M68k Mach-O profiles are covered; ELF's separate addend is unchanged.
+
+Independent review and private tests cover signed 8/16/32-bit boundaries,
+adjacent overflows without assertions, and linked external, defined, local,
+cross-section and representable late-position references. The shared build
+passes all 342 M68k MC/CodeGen tests, 13 M68k Mach-O linker tests and five
+cast-lvalue tests (360 total). The complete unchanged original `bm34comp.s`
+assembles again with the same source and object hashes recorded above.
+
+Evidence: `/mnt/build/llvm/next-compiler-compatibility-20261014/`, including
+`issue157-shared-ninja.log`, `issue157-shared-lit.log`,
+`issue157-shared-receipt.json`, and `issue157-original-bitmap-ninja.log`.
 
 ## Review and evidence
 
