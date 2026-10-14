@@ -1336,6 +1336,39 @@ void SymtabSection::emitStabs() {
 
   if (!stabs.empty())
     emitEndSourceStab();
+
+  // Preserve the supported N_SO/N_FUN records already present in object
+  // files. These records are metadata only: dead or coalesced input sections
+  // are omitted, and a STAB never makes its referenced code live.
+  for (InputFile *file : inputFiles) {
+    auto *objFile = dyn_cast<ObjFile>(file);
+    if (!objFile)
+      continue;
+    for (const InputStab &inputStab : objFile->inputStabs) {
+      StabsEntry stab;
+      stab.type = inputStab.type;
+      stab.desc = inputStab.desc;
+
+      if (inputStab.sectionIndex == NO_SECT) {
+        stab.sect = NO_SECT;
+        stab.value = inputStab.value;
+      } else {
+        InputSection *isec = inputStab.isec;
+        if (!isec || !isec->isLive(inputStab.offset) ||
+            shouldOmitFromOutput(isec))
+          continue;
+        isec = isec->canonical();
+        if (!isec || !isec->isLive(inputStab.offset) ||
+            shouldOmitFromOutput(isec) || !isec->parent)
+          continue;
+        stab.sect = isec->parent->index;
+        stab.value = isec->getVA(inputStab.offset);
+      }
+
+      stab.strx = stringTableSection.addString(inputStab.name);
+      stabs.emplace_back(std::move(stab));
+    }
+  }
 }
 
 void SymtabSection::finalizeContents() {
