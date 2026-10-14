@@ -156,8 +156,12 @@ void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                   "PC-relative displacement out of range");
     return;
   }
-  if (IsResolved &&
-      (Fixup.getKind() == M68k::fixup_M68k_SunPCIBD16 ||
+  // For formats that store relocation addends in the field, the object writer
+  // may adjust Value even when the symbol remains unresolved. Check the final
+  // field for these explicit-width Sun fixups in either case. RELA writers
+  // leave the addend in the relocation and clear Value, so those relocations
+  // remain deferred.
+  if ((Fixup.getKind() == M68k::fixup_M68k_SunPCIBD16 ||
        Fixup.getKind() == M68k::fixup_M68k_SunPCIBD32) &&
       !isIntN(Size * 8, static_cast<int64_t>(Value)) &&
       !isUIntN(Size * 8, Value)) {
