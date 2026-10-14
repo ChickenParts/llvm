@@ -491,6 +491,10 @@ def MxPCI : MxOpClass<"PCI"> {
 let RenderMethod = "addPCIBDOperands" in {
 def MxPCIBD32Class : MxOpClass<"PCIBD32">;
 def MxPCIBD16Class : MxOpClass<"PCIBD16", [MxPCIBD32Class]>;
+def MxPCIBD32WClass : MxOpClass<"PCIBD32W">;
+def MxPCIBD16WClass : MxOpClass<"PCIBD16W">;
+def MxPCIBD32LClass : MxOpClass<"PCIBD32L">;
+def MxPCIBD16LClass : MxOpClass<"PCIBD16L">;
 }
 
 let OperandType = "OPERAND_PCREL" in {
@@ -520,6 +524,18 @@ let MCOperandPredicate = [{ return STI.hasFeature(M68k::FeatureISA20); }] in {
                           "l", "printPCIBD32Mem", MxPCIBD32Class>;
   def MxPCIBD16 : MxMemOp<(ops i32imm:$disp, XR16:$index, scaleimm:$scale), ?,
                           "L", "printPCIBD16Mem", MxPCIBD16Class>;
+
+  // NeXT Sun syntax explicitly sizes the base displacement independently of
+  // the index register. The final number still distinguishes the index class:
+  // 32 is a long index, 16 is a word index; W/L suffixes are base width.
+  def MxPCIBD32W : MxMemOp<(ops i16imm:$disp, XR32:$index, scaleimm:$scale), ?,
+                           "l", "printSunPCIBD32WMem", MxPCIBD32WClass>;
+  def MxPCIBD16W : MxMemOp<(ops i16imm:$disp, XR16:$index, scaleimm:$scale), ?,
+                           "L", "printSunPCIBD16WMem", MxPCIBD16WClass>;
+  def MxPCIBD32L : MxMemOp<(ops i32imm:$disp, XR32:$index, scaleimm:$scale), ?,
+                           "l", "printSunPCIBD32LMem", MxPCIBD32LClass>;
+  def MxPCIBD16L : MxMemOp<(ops i32imm:$disp, XR16:$index, scaleimm:$scale), ?,
+                           "L", "printSunPCIBD16LMem", MxPCIBD16LClass>;
 
   def MxDivPairPCD32 : MxMemOp<(ops i16imm), MxSize32, "q",
                                "printPCD32Mem", MxDivPairPCDClass>;
@@ -964,6 +980,18 @@ foreach size = [8, 16, 32] in {
     : MxImmOpBundle<size, !cast<MxOperand>("Mxi"#size#"imm"),
                     !cast<PatFrag>("Mxi"#size#"immSExt"#size)>;
 } // foreach size = [8, 16, 32]
+
+// Explicit Sun full-format PC base displacement variants used by MOVE.W.
+foreach size = [16] in {
+  def MxOp#size#AddrMode_PCIBD32W
+    : MxOpBundle<size, MxPCIBD32W, MxCP_PCIBD>;
+  def MxOp#size#AddrMode_PCIBD16W
+    : MxOpBundle<size, MxPCIBD16W, MxCP_PCIBD>;
+  def MxOp#size#AddrMode_PCIBD32L
+    : MxOpBundle<size, MxPCIBD32L, MxCP_PCIBD>;
+  def MxOp#size#AddrMode_PCIBD16L
+    : MxOpBundle<size, MxPCIBD16L, MxCP_PCIBD>;
+}
 
 foreach size = [16, 32] in {
   // An

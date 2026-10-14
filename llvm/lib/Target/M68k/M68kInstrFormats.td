@@ -334,6 +334,33 @@ class MxEncAddrMode_L<string opnd_name> : MxEncMemOp {
                                 /*W/L=*/false>.Value;
 }
 
+// Explicit Sun PC-index base-displacement widths use absolute data fixups,
+// matching the original assembler's add_fix(..., pcrel = 0) behavior. Keep
+// these encodings separate from the canonical/default PC-relative full form.
+class MxEncAddrMode_PCIBD<string opnd_name, int bd_size, string bd_encoder,
+                          string bd_decoder, bit index_long>
+    : MxEncMemOp {
+  let EA = (descend /*MODE*/0b111,
+                    /*REGISTER*/0b011);
+
+  let Supplement = MxEncFullExt<opnd_name#".index", opnd_name#".disp",
+                                opnd_name#".scale", bd_size, bd_encoder,
+                                bd_decoder, index_long>.Value;
+}
+
+class MxEncAddrMode_lbdw<string opnd_name>
+    : MxEncAddrMode_PCIBD<opnd_name, 2, "encodeRelocImm<16>",
+                          "DecodePCRelDisp16", true>;
+class MxEncAddrMode_Lbdw<string opnd_name>
+    : MxEncAddrMode_PCIBD<opnd_name, 2, "encodeRelocImm<16>",
+                          "DecodePCRelDisp16", false>;
+class MxEncAddrMode_lbdl<string opnd_name>
+    : MxEncAddrMode_PCIBD<opnd_name, 4, "encodeRelocImm<32>",
+                          "DecodeImm32", true>;
+class MxEncAddrMode_Lbdl<string opnd_name>
+    : MxEncAddrMode_PCIBD<opnd_name, 4, "encodeRelocImm<32>",
+                          "DecodeImm32", false>;
+
 class MxEncSize<bits<2> value> {
   bits<2> Value = value;
 }

@@ -104,6 +104,13 @@ multiclass MxMoveOperandEncodings<string opnd_name> {
 defm Src : MxMoveOperandEncodings<"src">;
 defm Dst : MxMoveOperandEncodings<"dst">;
 
+// Sun indexed-PC forms with explicit base-displacement widths are assembled
+// through the regular MOVE source field.
+def MxMoveSrcOpEnc_lbdw : MxEncAddrMode_lbdw<"src">;
+def MxMoveSrcOpEnc_Lbdw : MxEncAddrMode_Lbdw<"src">;
+def MxMoveSrcOpEnc_lbdl : MxEncAddrMode_lbdl<"src">;
+def MxMoveSrcOpEnc_Lbdl : MxEncAddrMode_Lbdl<"src">;
+
 defvar MxMoveSrcAMs = ["o", "e", "k", "q", "f", "p", "b", "j"];
 defvar MxMoveDstAMs = ["o", "e", "f", "p", "b", "j"];
 
@@ -203,6 +210,32 @@ foreach AM = MxMoveSrcAMs in {
       : MxMove_RM<TYPE, REG, !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_"#AM),
                   !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
 } // foreach AM
+
+// Explicit Sun indexed-PC base-width records are needed because :w and :l
+// select a physical extension width and absolute fixup semantics. The long
+// records are assembler-only aliases of existing canonical full-long forms.
+def MOV16dPCIBD32W
+    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD32W,
+                MxMoveSrcOpEnc_lbdw> {
+  let Pattern = [];
+}
+def MOV16dPCIBD16W
+    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD16W,
+                MxMoveSrcOpEnc_Lbdw> {
+  let Pattern = [];
+}
+def MOV16dPCIBD32L
+    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD32L,
+                MxMoveSrcOpEnc_lbdl> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
+def MOV16dPCIBD16L
+    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD16L,
+                MxMoveSrcOpEnc_Lbdl> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
 
 // Tail call version
 let Pattern = [(null_frag)] in {

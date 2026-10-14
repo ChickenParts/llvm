@@ -117,6 +117,25 @@ protected:
     impl().printScale(MI, OpNum + M68k::PCRelScale, O);
     O << ')';
   }
+
+  template <size_t IndexSize, size_t BaseDispSize>
+  void printSunPCIBDMem(const InstTy *MI, uint64_t Address, unsigned OpNum,
+                        raw_ostream &O) {
+    static_assert(IndexSize == 16 || IndexSize == 32,
+                  "unsupported index size");
+    static_assert(BaseDispSize == 16 || BaseDispSize == 32,
+                  "unsupported base displacement size");
+
+    O << "pc@(";
+    impl().printDisp(MI, OpNum + M68k::PCRelDisp, O);
+    O << (BaseDispSize == 16 ? ":w," : ":l,");
+    impl().printOperand(MI, OpNum + M68k::PCRelIndex, O);
+    O << (IndexSize == 16 ? ":w" : ":l");
+    int64_t Scale = MI->getOperand(OpNum + M68k::PCRelScale).getImm();
+    if (Scale != 1)
+      O << ':' << Scale;
+    O << ')';
+  }
 };
 } // end namespace llvm
 #endif
