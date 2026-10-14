@@ -12,49 +12,49 @@ JVS .Llocal
 nop
 .Llocal:
 
-; The complete condition is checked before the trailing s size suffix.
+; Match the complete condition before interpreting any final s.
 ; ENC: bcc $1
 ; ENC-SAME: encoding: [0x64,0x01]
-JCC $1
+JCC 1
 ; ENC: bcs $1
 ; ENC-SAME: encoding: [0x65,0x01]
-JCS $1
+JCS 1
 ; ENC: beq $1
 ; ENC-SAME: encoding: [0x67,0x01]
-JEQ $1
+JEQ 1
 ; ENC: bge $1
 ; ENC-SAME: encoding: [0x6c,0x01]
-JGE $1
+JGE 1
 ; ENC: bgt $1
 ; ENC-SAME: encoding: [0x6e,0x01]
-JGT $1
+JGT 1
 ; ENC: bhi $1
 ; ENC-SAME: encoding: [0x62,0x01]
-JHI $1
+JHI 1
 ; ENC: ble $1
 ; ENC-SAME: encoding: [0x6f,0x01]
-JLE $1
+JLE 1
 ; ENC: bls $1
 ; ENC-SAME: encoding: [0x63,0x01]
-JLS $1
+JLS 1
 ; ENC: blt $1
 ; ENC-SAME: encoding: [0x6d,0x01]
-JLT $1
+JLT 1
 ; ENC: bmi $1
 ; ENC-SAME: encoding: [0x6b,0x01]
-JMI $1
+JMI 1
 ; ENC: bne $1
 ; ENC-SAME: encoding: [0x66,0x01]
-JNE $1
+JNE 1
 ; ENC: bpl $1
 ; ENC-SAME: encoding: [0x6a,0x01]
-JPL $1
+JPL 1
 ; ENC: bvc $1
 ; ENC-SAME: encoding: [0x68,0x01]
-JVC $1
+JVC 1
 ; ENC: bvs $1
 ; ENC-SAME: encoding: [0x69,0x01]
-JVS $1
+JVS 1
 
 ; The three aliases with a complete condition ending in s also accept symbols.
 ; ENC: bvs external_vs
@@ -67,8 +67,8 @@ jcs external_cs
 ; ENC-SAME: encoding: [0x63,A]
 jls external_ls
 
-; A trailing s on the complete Sun mnemonic is the historical relaxable alias.
-; Explicit canonical .s and .b suffixes still force an 8-bit displacement.
+; The archived NeXT GAS table lists these extra-s spellings with short offsets
+; ignored. Explicit canonical .s and .b suffixes still force 8-bit displacement.
 ; ENC: bvs external_legacy_vs
 ; ENC-SAME: encoding: [0x69,A]
 jvss external_legacy_vs
