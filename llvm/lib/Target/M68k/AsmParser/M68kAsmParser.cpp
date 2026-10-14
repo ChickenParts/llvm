@@ -1602,6 +1602,20 @@ ParseStatus M68kAsmParser::parseDRegPair(OperandVector &Operands) {
   return ParseStatus::Success;
 }
 
+static unsigned getFPURegisterMaskClass(StringRef RegisterName) {
+  if (RegisterName.size() == 3 && RegisterName.starts_with_insensitive("fp") &&
+      RegisterName[2] >= '0' && RegisterName[2] <= '7')
+    return 1;
+  if (RegisterName.equals_insensitive("fpc") ||
+      RegisterName.equals_insensitive("fpcr") ||
+      RegisterName.equals_insensitive("fps") ||
+      RegisterName.equals_insensitive("fpsr") ||
+      RegisterName.equals_insensitive("fpi") ||
+      RegisterName.equals_insensitive("fpiar"))
+    return 2;
+  return 0;
+}
+
 ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   SMLoc Start = getLexer().getLoc();
   bool IsPD = false;
@@ -1619,6 +1633,29 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   ParseStatus SunResult = parseSunMemOp(Operands);
   if (!SunResult.isNoMatch())
     return SunResult;
+
+  // Leave a leading FMOVEM mask for its dedicated parser. In Sun syntax a
+  // bare register name is also a valid expression, so allowing the generic
+  // memory parser to continue here would consume the mask as a symbol.
+  const M68kOperand &Mnemonic =
+      static_cast<const M68kOperand &>(*Operands.front());
+  const bool IsFMovem = Mnemonic.isToken() &&
+                        (Mnemonic.getToken().equals_insensitive("fmovem.l") ||
+                         Mnemonic.getToken().equals_insensitive("fmovem.x"));
+  if (IsFMovem) {
+    StringRef RegisterName;
+    if (getLexer().is(AsmToken::Percent)) {
+      AsmToken Lookahead;
+      if (getLexer().peekTokens(Lookahead) == 1 &&
+          Lookahead.is(AsmToken::Identifier))
+        RegisterName = Lookahead.getString();
+    } else if ((RegisterPrefixOptional.getValue() || ParseSunSyntax) &&
+               getLexer().is(AsmToken::Identifier)) {
+      RegisterName = Parser.getTok().getString();
+    }
+    if (getFPURegisterMaskClass(RegisterName))
+      return ParseStatus::NoMatch;
+  }
 
   // GAS-style width suffixes disambiguate absolute addresses and make short
   // PC-relative relocations explicit.
@@ -2080,14 +2117,12 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
   // inspect both the prefixed and bare forms here.
   const M68kOperand &Mnemonic =
       static_cast<const M68kOperand &>(*Operands.front());
-  const bool IsFMovem =
-      Mnemonic.isToken() &&
-      (Mnemonic.getToken().equals_insensitive("fmovem.l") ||
-       Mnemonic.getToken().equals_insensitive("fmovem.x"));
+  const bool IsFMovem = Mnemonic.isToken() &&
+                        (Mnemonic.getToken().equals_insensitive("fmovem.l") ||
+                         Mnemonic.getToken().equals_insensitive("fmovem.x"));
   const bool HasPercent = getLexer().is(AsmToken::Percent);
-  if (HasPercent ||
-      ((RegisterPrefixOptional.getValue() || ParseSunSyntax) &&
-       getLexer().is(AsmToken::Identifier))) {
+  if (HasPercent || ((RegisterPrefixOptional.getValue() || ParseSunSyntax) &&
+                     getLexer().is(AsmToken::Identifier))) {
     AsmToken Lookahead[2];
     size_t NumLookahead = getLexer().peekTokens(Lookahead);
     StringRef RegisterName;
@@ -2100,24 +2135,13 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
       }
     } else {
       RegisterName = Parser.getTok().getString();
-      IsFPURegisterMask = NumLookahead >= 1 &&
-                          (Lookahead[0].is(AsmToken::Minus) ||
-                           Lookahead[0].is(AsmToken::Slash));
+      IsFPURegisterMask =
+          NumLookahead >= 1 && (Lookahead[0].is(AsmToken::Minus) ||
+                                Lookahead[0].is(AsmToken::Slash));
     }
 
-    bool IsFPDataRegister =
-        RegisterName.size() == 3 &&
-        RegisterName.starts_with_insensitive("fp") &&
-        RegisterName[2] >= '0' && RegisterName[2] <= '7';
-    bool IsFPControlRegister = RegisterName.equals_insensitive("fpc") ||
-                               RegisterName.equals_insensitive("fpcr") ||
-                               RegisterName.equals_insensitive("fps") ||
-                               RegisterName.equals_insensitive("fpsr") ||
-                               RegisterName.equals_insensitive("fpi") ||
-                               RegisterName.equals_insensitive("fpiar");
-    bool IsFPURegister = IsFPDataRegister || IsFPControlRegister;
-    if ((IsFMovem && IsFPURegister) ||
-        (IsFPURegister && IsFPURegisterMask))
+    bool IsFPURegister = getFPURegisterMaskClass(RegisterName);
+    if ((IsFMovem && IsFPURegister) || (IsFPURegister && IsFPURegisterMask))
       return ParseStatus::NoMatch;
   }
 
@@ -2551,19 +2575,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
       if (!Token || Start >= End || Token->isNot(AsmToken::Identifier))
         return 0;
 
-      StringRef RegisterName = Token->getString();
-      if (RegisterName.size() == 3 &&
-          RegisterName.starts_with_insensitive("fp") &&
-          RegisterName[2] >= '0' && RegisterName[2] <= '7')
-        return 1;
-      if (RegisterName.equals_insensitive("fpc") ||
-          RegisterName.equals_insensitive("fpcr") ||
-          RegisterName.equals_insensitive("fps") ||
-          RegisterName.equals_insensitive("fpsr") ||
-          RegisterName.equals_insensitive("fpi") ||
-          RegisterName.equals_insensitive("fpiar"))
-        return 2;
-      return 0;
+      return getFPURegisterMaskClass(Token->getString());
     };
 
     if (FirstComma != OperandCount) {
@@ -2584,14 +2596,12 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     IsSunIndirectOperand = NumTokens >= 2 &&
                            Lookahead[0].is(AsmToken::Identifier) &&
                            (Lookahead[1].is(AsmToken::At) ||
-                            isSunAddressAtIdentifier(
-                                Lookahead[0].getString()));
+                            isSunAddressAtIdentifier(Lookahead[0].getString()));
   } else if (getLexer().is(AsmToken::Identifier)) {
     StringRef BaseRegister = Parser.getTok().getString();
-    IsSunIndirectOperand =
-        isSunAddressAtIdentifier(BaseRegister) ||
-        (isSunAddressRegisterName(BaseRegister) && NumTokens >= 1 &&
-         Lookahead[0].is(AsmToken::At));
+    IsSunIndirectOperand = isSunAddressAtIdentifier(BaseRegister) ||
+                           (isSunAddressRegisterName(BaseRegister) &&
+                            NumTokens >= 1 && Lookahead[0].is(AsmToken::At));
   }
 
   StringRef LegacyMnemonic;
