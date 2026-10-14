@@ -269,12 +269,36 @@ static unsigned getRelaxedOpcode(unsigned Opcode) {
   return getRelaxedOpcodeBranch(Opcode);
 }
 
+static bool isWordBranchOpcode(unsigned Opcode) {
+  switch (Opcode) {
+  case M68k::BRA16:
+  case M68k::BSR16:
+  case M68k::Bcc16:
+  case M68k::Bls16:
+  case M68k::Blt16:
+  case M68k::Beq16:
+  case M68k::Bmi16:
+  case M68k::Bne16:
+  case M68k::Bpl16:
+  case M68k::Bge16:
+  case M68k::Bcs16:
+  case M68k::Bgt16:
+  case M68k::Bhi16:
+  case M68k::Bvc16:
+  case M68k::Ble16:
+  case M68k::Bvs16:
+    return true;
+  default:
+    return false;
+  }
+}
+
 bool M68kAsmBackend::mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand>,
                                        const MCSubtargetInfo &STI) const {
-  // M68000/M68010 can widen BSR to a word, but have no long BSR encoding.
-  // Keep unresolved calls at the largest supported width; resolved overflow
-  // is diagnosed when applying the word fixup.
-  if (Opcode == M68k::BSR16 && !Allows32BitBranch)
+  // M68000/M68010 have no long branch encoding. Keep unresolved branches at
+  // the largest supported width; resolved overflow is diagnosed when applying
+  // the word fixup.
+  if (!Allows32BitBranch && isWordBranchOpcode(Opcode))
     return false;
   // Branches can always be relaxed in either mode.
   return getRelaxedOpcode(Opcode) != Opcode;
