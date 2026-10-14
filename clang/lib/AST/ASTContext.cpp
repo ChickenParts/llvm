@@ -11585,7 +11585,8 @@ QualType ASTContext::mergeTransparentUnionType(QualType T, QualType SubType,
 /// parameter types
 QualType ASTContext::mergeFunctionParameterTypes(QualType lhs, QualType rhs,
                                                  bool OfBlockPointer,
-                                                 bool Unqualified) {
+                                                 bool Unqualified,
+                                                 bool UseNextConditionalCommonType) {
   // GNU extension: two types are compatible if they appear as a function
   // argument, one of the types is a transparent union type and the other
   // type is compatible with a union member
@@ -11599,17 +11600,31 @@ QualType ASTContext::mergeFunctionParameterTypes(QualType lhs, QualType rhs,
   if (!rmerge.isNull())
     return rmerge;
 
-  return mergeTypes(lhs, rhs, OfBlockPointer, Unqualified);
+  return mergeTypes(lhs, rhs, OfBlockPointer, Unqualified,
+                    /*BlockReturnType=*/false,
+                    UseNextConditionalCommonType);
 }
 
 QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
                                         bool OfBlockPointer, bool Unqualified,
                                         bool AllowCXX,
                                         bool IsConditionalOperator) {
+  const bool UseNextConditionalCommonType =
+      IsConditionalOperator && getLangOpts().NextPointerTargetQualifierCompat &&
+      !getLangOpts().CPlusPlus &&
+      !getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !getDiagnostics().getDiagnosticOptions().PedanticErrors;
   const auto *lbase = lhs->castAs<FunctionType>();
   const auto *rbase = rhs->castAs<FunctionType>();
   const auto *lproto = dyn_cast<FunctionProtoType>(lbase);
   const auto *rproto = dyn_cast<FunctionProtoType>(rbase);
+
+  // GCC's commontype is called only after comptypes has accepted the function
+  // types. Recheck that precondition with the NeXT compatibility rule before
+  // selecting CV variants for their return and nested pointer types.
+  if (UseNextConditionalCommonType && !typesAreCompatible(lhs, rhs))
+    return {};
+
   bool allLTypes = true;
   bool allRTypes = true;
 
@@ -11621,11 +11636,13 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
     bool UnqualifiedResult = Unqualified;
     if (!UnqualifiedResult)
       UnqualifiedResult = (!RHS.hasQualifiers() && LHS.hasQualifiers());
-    retType = mergeTypes(LHS, RHS, true, UnqualifiedResult, true);
+    retType = mergeTypes(LHS, RHS, true, UnqualifiedResult, true,
+                         UseNextConditionalCommonType);
   }
   else
     retType = mergeTypes(lbase->getReturnType(), rbase->getReturnType(), false,
-                         Unqualified);
+                         Unqualified, /*BlockReturnType=*/false,
+                         UseNextConditionalCommonType);
   if (retType.isNull())
     return {};
 
@@ -11754,7 +11771,8 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
       QualType lParamType = lproto->getParamType(i).getUnqualifiedType();
       QualType rParamType = rproto->getParamType(i).getUnqualifiedType();
       QualType paramType = mergeFunctionParameterTypes(
-          lParamType, rParamType, OfBlockPointer, Unqualified);
+          lParamType, rParamType, OfBlockPointer, Unqualified,
+          UseNextConditionalCommonType);
       if (paramType.isNull())
         return {};
 
@@ -11919,6 +11937,12 @@ std::optional<QualType> ASTContext::tryMergeOverflowBehaviorTypes(
 QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
                                 bool Unqualified, bool BlockReturnType,
                                 bool IsConditionalOperator) {
+  const bool UseNextConditionalCommonType =
+      IsConditionalOperator && getLangOpts().NextPointerTargetQualifierCompat &&
+      !getLangOpts().CPlusPlus &&
+      !getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !getDiagnostics().getDiagnosticOptions().PedanticErrors;
+
   // For C++ we will not reach this code with reference types (see below),
   // for OpenMP variant call overloading we might.
   //
@@ -11956,7 +11980,17 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
   // If the qualifiers are different, the types aren't compatible... mostly.
   Qualifiers LQuals = LHSCan.getLocalQualifiers();
   Qualifiers RQuals = RHSCan.getLocalQualifiers();
-  if (LQuals != RQuals) {
+  Qualifiers LNonCVQuals = LQuals;
+  Qualifiers RNonCVQuals = RQuals;
+  LNonCVQuals.removeConst();
+  LNonCVQuals.removeVolatile();
+  RNonCVQuals.removeConst();
+  RNonCVQuals.removeVolatile();
+  const bool NextCVOnlyDifference =
+      UseNextConditionalCommonType && LQuals != RQuals &&
+      LQuals.getCVRQualifiers() != RQuals.getCVRQualifiers() &&
+      LNonCVQuals == RNonCVQuals;
+  if (LQuals != RQuals && !NextCVOnlyDifference) {
     // If any of these qualifiers are different, we have a type
     // mismatch.
     if (LQuals.getCVRQualifiers() != RQuals.getCVRQualifiers() ||
@@ -12075,10 +12109,38 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
       LHSPointee = LHSPointee.getUnqualifiedType();
       RHSPointee = RHSPointee.getUnqualifiedType();
     }
+    if (!UseNextConditionalCommonType &&
+        LangOpts.NextPointerTargetQualifierCompat && !LangOpts.CPlusPlus &&
+        !getDiagnostics().getDiagnosticOptions().Pedantic &&
+        !getDiagnostics().getDiagnosticOptions().PedanticErrors) {
+      // NeXT GCC 1.36's non-pedantic comptypes rule compares the main
+      // variants of pointer targets. Ignore only const and volatile here;
+      // keep other qualifiers, including address spaces and restrict.
+      Qualifiers LHSPointeeQuals = LHSPointee.getLocalQualifiers();
+      Qualifiers RHSPointeeQuals = RHSPointee.getLocalQualifiers();
+      LHSPointeeQuals.removeConst();
+      LHSPointeeQuals.removeVolatile();
+      RHSPointeeQuals.removeConst();
+      RHSPointeeQuals.removeVolatile();
+      LHSPointee = getQualifiedType(LHSPointee.getUnqualifiedType(),
+                                    LHSPointeeQuals);
+      RHSPointee = getQualifiedType(RHSPointee.getUnqualifiedType(),
+                                    RHSPointeeQuals);
+    }
     QualType ResultType = mergeTypes(LHSPointee, RHSPointee, false,
-                                     Unqualified);
+                                     Unqualified, /*BlockReturnType=*/false,
+                                     UseNextConditionalCommonType);
     if (ResultType.isNull())
       return {};
+    if (UseNextConditionalCommonType) {
+      // GCC 1.36's commontype(POINTER_TYPE) recursively merges the targets
+      // and constructs a fresh, unqualified pointer type. Retain equal
+      // non-CV qualifiers on the pointer itself.
+      Qualifiers PointerQuals = LQuals;
+      PointerQuals.removeConst();
+      PointerQuals.removeVolatile();
+      return getQualifiedType(getPointerType(ResultType), PointerQuals);
+    }
     if (getCanonicalType(LHSPointee) == getCanonicalType(ResultType))
       return LHS;
     if (getCanonicalType(RHSPointee) == getCanonicalType(ResultType))
@@ -12218,9 +12280,33 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
     return mergeFunctionTypes(LHS, RHS, OfBlockPointer, Unqualified,
                               /*AllowCXX=*/false, IsConditionalOperator);
   case Type::Record:
+    if (UseNextConditionalCommonType &&
+        LHSCan.getUnqualifiedType() == RHSCan.getUnqualifiedType())
+      return LHS;
+    return mergeTagDefinitions(LHS, RHS);
   case Type::Enum:
     return mergeTagDefinitions(LHS, RHS);
   case Type::Builtin:
+    if (UseNextConditionalCommonType &&
+        LHSCan.getUnqualifiedType() == RHSCan.getUnqualifiedType()) {
+      const BuiltinType *BT = LHSCan->castAs<BuiltinType>();
+      if (BT->isInteger() || BT->isFloatingPoint()) {
+        const bool IsLong = BT->getKind() == BuiltinType::Long ||
+                            BT->getKind() == BuiltinType::ULong;
+        // The old compiler's special long nodes were the unqualified
+        // canonical types. A qualified long variant falls through to the
+        // ordinary unsigned-left, otherwise-right rule below.
+        if (IsLong && (!LHSCan.hasLocalQualifiers() ||
+                       !RHSCan.hasLocalQualifiers()))
+          return LHSCan.getUnqualifiedType();
+        if (BT->isUnsignedInteger())
+          return LHS;
+        return RHS;
+      }
+      // The active old commontype default selects its first operand for
+      // non-arithmetic types such as void.
+      return LHS;
+    }
     // Only exactly equal builtin types are compatible, which is tested above.
     return {};
   case Type::Complex:

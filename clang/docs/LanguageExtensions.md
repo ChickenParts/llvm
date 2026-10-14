@@ -50,6 +50,24 @@ function definitions retain their ordinary linkage diagnostics.
 This extension is disabled by default and applies to C and Objective-C. Clang
 rejects the option in other language modes, including C++.
 
+## NeXT pointer-target qualifier compatibility
+
+The opt-in `-fnext-pointer-target-qualifier-compat` flag enables the NeXT C
+rule that ignores `const` and `volatile` differences recursively when comparing
+pointer target types. It is disabled by default and applies to C and
+Objective-C outside pedantic and pedantic-errors modes; it does not change C++
+semantics. Other qualifiers, including `restrict` and address spaces, remain
+significant.
+
+The option changes type compatibility, not qualifier safety for conversions:
+assignments and function arguments that discard qualifiers continue to receive
+their usual diagnostics. Conditional pointer expressions use the historical
+source-order common-type selection for supported matching types rather than
+unioning their target qualifiers. This bounded conditional rule does not claim
+to reproduce every composite-type choice of the historical compiler. It also
+retains Clang's existing function-type treatment of top-level parameter
+qualifiers rather than changing how those parameter types are canonicalized.
+
 (langext-feature_check)=
 (langext-feature-check)=
 

@@ -9086,10 +9086,24 @@ static QualType checkConditionalPointerCompatibility(Sema &S, ExprResult &LHS,
     return QualType();
   }
 
-  unsigned MergedCVRQual = lhQual.getCVRQualifiers() | rhQual.getCVRQualifiers();
+  const bool UseNextConditionalCommonType =
+      S.getLangOpts().NextPointerTargetQualifierCompat &&
+      !S.getLangOpts().CPlusPlus &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().PedanticErrors;
+  // The active NeXT GCC commontype does not union the pointer-target CV
+  // qualifiers. ASTContext::mergeTypes selects the historical common target
+  // type instead. Keep the normal C composite qualifier union in every other
+  // mode.
+  unsigned MergedCVRQual =
+      UseNextConditionalCommonType
+          ? 0
+          : lhQual.getCVRQualifiers() | rhQual.getCVRQualifiers();
   auto LHSCastKind = CK_BitCast, RHSCastKind = CK_BitCast;
-  lhQual.removeCVRQualifiers();
-  rhQual.removeCVRQualifiers();
+  if (!UseNextConditionalCommonType) {
+    lhQual.removeCVRQualifiers();
+    rhQual.removeCVRQualifiers();
+  }
 
   if (!lhQual.getPointerAuth().isEquivalent(rhQual.getPointerAuth())) {
     S.Diag(Loc, diag::err_typecheck_cond_incompatible_ptrauth)
@@ -9208,8 +9222,16 @@ checkConditionalObjectPointersCompatibility(Sema &S, ExprResult &LHS,
   QualType lhptee = LHSTy->castAs<PointerType>()->getPointeeType();
   QualType rhptee = RHSTy->castAs<PointerType>()->getPointeeType();
 
+  const bool UseNextVoidCommonType =
+      S.getLangOpts().NextPointerTargetQualifierCompat &&
+      !S.getLangOpts().CPlusPlus &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().PedanticErrors;
+  const bool BothPointToVoid = lhptee->isVoidType() && rhptee->isVoidType();
+
   // ignore qualifiers on void (C99 6.5.15p3, clause 6)
-  if (lhptee->isVoidType() && rhptee->isIncompleteOrObjectType()) {
+  if (!(UseNextVoidCommonType && BothPointToVoid) && lhptee->isVoidType() &&
+      rhptee->isIncompleteOrObjectType()) {
     // Figure out necessary qualifiers (C99 6.5.15p6)
     QualType destPointee
       = S.Context.getQualifiedType(lhptee, rhptee.getQualifiers());
@@ -9220,7 +9242,8 @@ checkConditionalObjectPointersCompatibility(Sema &S, ExprResult &LHS,
     RHS = S.ImpCastExprToType(RHS.get(), destType, CK_BitCast);
     return destType;
   }
-  if (rhptee->isVoidType() && lhptee->isIncompleteOrObjectType()) {
+  if (!(UseNextVoidCommonType && BothPointToVoid) && rhptee->isVoidType() &&
+      lhptee->isIncompleteOrObjectType()) {
     QualType destPointee
       = S.Context.getQualifiedType(rhptee, lhptee.getQualifiers());
     QualType destType = S.Context.getPointerType(destPointee);
@@ -10039,6 +10062,46 @@ static AssignConvertType checkPointerTypesForAssignment(Sema &S,
       ltrans = LUnderlying;
       rtrans = RUnderlying;
     }
+  }
+
+  // The NeXT compatibility option broadens C type compatibility recursively
+  // through pointer targets. Keep assignment and argument conversions safe:
+  // qualification changes below the immediate pointee still require a
+  // diagnostic, as they do without the option.
+  if (S.getLangOpts().NextPointerTargetQualifierCompat &&
+      !S.getLangOpts().CPlusPlus &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().PedanticErrors &&
+      ltrans->isPointerType() && rtrans->isPointerType()) {
+    QualType LNested = ltrans;
+    QualType RNested = rtrans;
+    bool HasNestedCVRDiff = false;
+    while (const auto *LPointer = LNested->getAs<PointerType>()) {
+      const auto *RPointer = RNested->getAs<PointerType>();
+      if (!RPointer)
+        break;
+
+      QualType LPointee = LPointer->getPointeeType();
+      QualType RPointee = RPointer->getPointeeType();
+      Qualifiers LQuals = LPointee.getLocalQualifiers();
+      Qualifiers RQuals = RPointee.getLocalQualifiers();
+      Qualifiers LOtherQuals = LQuals;
+      Qualifiers ROtherQuals = RQuals;
+      LOtherQuals.removeConst();
+      LOtherQuals.removeVolatile();
+      ROtherQuals.removeConst();
+      ROtherQuals.removeVolatile();
+      if (LOtherQuals != ROtherQuals)
+        break;
+      HasNestedCVRDiff |= LQuals.hasConst() != RQuals.hasConst() ||
+                          LQuals.hasVolatile() != RQuals.hasVolatile();
+      LNested = LPointee;
+      RNested = RPointee;
+    }
+    if (HasNestedCVRDiff &&
+        S.Context.hasSameType(LNested.getUnqualifiedType(),
+                              RNested.getUnqualifiedType()))
+      return AssignConvertType::IncompatibleNestedPointerQualifiers;
   }
 
   if (!S.Context.typesAreCompatible(ltrans, rtrans)) {
