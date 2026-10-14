@@ -19,6 +19,14 @@
 #error "#import after #include re-entered an imported header"
 #endif
 
+// An ordinary include also records the file for a later #import.
+#include "Inputs/gnu-import-reinclude/include-then-import.h"
+#undef INCLUDE_THEN_IMPORT_MARKER
+#import "Inputs/gnu-import-reinclude/include-then-import.h"
+#ifdef INCLUDE_THEN_IMPORT_MARKER
+#error "#import after ordinary include re-entered the header"
+#endif
+
 // Repeated #import remains include-once.
 #import "Inputs/gnu-import-reinclude/repeated-import.h"
 #undef REPEATED_IMPORT_MARKER

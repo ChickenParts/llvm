@@ -623,6 +623,15 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
     Diags.Report(diag::err_drv_argument_not_allowed_with)
         << "-fgnu89-inline" << GetInputKindName(IK);
 
+  if (LangOpts.GNUImportReinclude) {
+    if (IK.getLanguage() != Language::C && IK.getLanguage() != Language::ObjC)
+      Diags.Report(diag::err_drv_argument_not_allowed_with)
+          << "-fgnu-import-reinclude" << GetInputKindName(IK);
+    if (LangOpts.Modules)
+      Diags.Report(diag::err_drv_argument_not_allowed_with)
+          << "-fgnu-import-reinclude" << "-fmodules";
+  }
+
   if (Args.hasArg(OPT_hlsl_entrypoint) && !LangOpts.HLSL)
     Diags.Report(diag::err_drv_argument_not_allowed_with)
         << "-hlsl-entry" << GetInputKindName(IK);

@@ -6,8 +6,8 @@
 
 // ON: "-fgnu-import-reinclude"
 // OFF-NOT: "-fgnu-import-reinclude"
-// CXX: argument '-fgnu-import-reinclude' not allowed with '-x c++'
-// OBJCXX: argument '-fgnu-import-reinclude' not allowed with '-x objective-c++'
+// CXX: argument '-fgnu-import-reinclude' not allowed with 'C++'
+// OBJCXX: argument '-fgnu-import-reinclude' not allowed with 'Objective-C++'
 // MODULES: argument '-fgnu-import-reinclude' not allowed with '-fmodules'
 
 int import_reinclude_driver_test;

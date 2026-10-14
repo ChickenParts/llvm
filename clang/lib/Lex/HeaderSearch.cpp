@@ -1567,8 +1567,11 @@ bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
     // isPragmaOnce and isImport are only set after the file has been included
     // at least once. If either are set then this is a repeat #include of an
     // include-once file.
+    // Historical GNU cpp consults its import cache only for #import, so this
+    // mode lets an ordinary include re-enter an imported file.
     if (FileInfo.isPragmaOnce ||
-        (FileInfo.isImport && !MaybeReenterImportedFile()))
+        (FileInfo.isImport && !PP.getLangOpts().GNUImportReinclude &&
+         !MaybeReenterImportedFile()))
       return false;
   }
 

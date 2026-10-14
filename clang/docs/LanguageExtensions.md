@@ -2250,6 +2250,20 @@ int foo() {
 }
 ```
 
+## GNU import reentry after `#import`
+
+The opt-in `-fgnu-import-reinclude` flag enables the historical NeXT GNU C
+preprocessor rule in which a later ordinary `#include` or `#include_next` may
+re-enter a file previously seen with `#import`. This supports headers that
+define configuration-dependent macros outside an include guard. The header's
+own guard is still evaluated when it is re-entered, and `#pragma once` and
+repeated `#import` continue to suppress the file.
+
+The option is disabled by default and applies only to C and Objective-C. It is
+rejected for C++, Objective-C++, and Clang modules because Clang's usual
+include-once treatment of `#import` is part of its Objective-C framework and
+module-header visibility behavior.
+
 ## Objective-C Features
 
 ### Related result types
