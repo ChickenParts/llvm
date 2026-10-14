@@ -1,5 +1,6 @@
 // RUN: %clang_cc1 -fsyntax-only -verify=disabled -I %S/Inputs/gnu-import-reinclude/include-next/first -I %S/Inputs/gnu-import-reinclude/include-next/second %s
 // RUN: %clang_cc1 -fsyntax-only -fgnu-import-reinclude -verify=enabled -I %S/Inputs/gnu-import-reinclude/include-next/first -I %S/Inputs/gnu-import-reinclude/include-next/second %s
+// enabled-no-diagnostics
 
 #include <entry.h>
 
