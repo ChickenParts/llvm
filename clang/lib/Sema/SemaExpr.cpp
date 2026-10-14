@@ -10048,6 +10048,7 @@ static AssignConvertType checkPointerTypesForAssignment(Sema &S,
   if (S.getLangOpts().NextPointerTargetQualifierCompat &&
       !S.getLangOpts().CPlusPlus &&
       !S.Context.getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().PedanticErrors &&
       ltrans->isPointerType() && rtrans->isPointerType()) {
     QualType LNested = ltrans;
     QualType RNested = rtrans;
