@@ -16,6 +16,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCMachObjectWriter.h"
 #include "llvm/MC/MCValue.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
@@ -113,6 +114,17 @@ public:
 
     if (Fixup.isPCRel())
       FixedValue -= Writer->getSectionAddress(Fragment->getParent());
+
+    // Mach-O stores a PC-relative relocation addend in the fixup field. The
+    // linker sign-extends that field when recovering the addend, so values
+    // outside the signed field range cannot be represented without changing
+    // the relocation's meaning.
+    if (Fixup.isPCRel() &&
+        !isIntN(8u << Log2Size, static_cast<int64_t>(FixedValue))) {
+      reportError(Fixup.getLoc(),
+                  "PC-relative relocation addend out of range");
+      return;
+    }
 
     if (Index > 0x00ffffff) {
       reportError(Fixup.getLoc(),
