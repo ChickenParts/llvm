@@ -1,8 +1,9 @@
 # REQUIRES: m68k
+# RUN: mkdir -p %t
 
 # The object has no DWARF. Its N_SO and N_FUN values use a nonzero input
 # section address and big-endian Mach-O nlist fields.
-# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=1 -DFUN_ADDRESS=0x1002 -o %t/input.o
+# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=1 -DFUN_ADDRESS=0x1002 -DMAIN_ADDRESS=0x1002 -o %t/input.o
 # RUN: ld64.lld -arch m68k -static -e _main -o %t/final %t/input.o
 # RUN: dsymutil -s %t/final | FileCheck %s --check-prefix=FINAL
 
@@ -20,9 +21,18 @@
 
 # Malformed section indices and addresses are diagnosed instead of being
 # treated as output-section indices or reaching subsection lookup unchecked.
-# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=2 -DFUN_ADDRESS=0x1002 -o %t/bad-section.o
+# An end-of-section N_FUN is valid when it has a normal N_SECT symbol at the
+# same address. Exercise the terminal zero-size subsection through -r and a
+# final link.
+# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=1 -DFUN_ADDRESS=0x1004 -DMAIN_ADDRESS=0x1004 -o %t/boundary.o
+# RUN: llvm-objdump --macho --syms %t/boundary.o | FileCheck %s --check-prefix=BOUNDARY-INPUT
+# RUN: ld64.lld -arch m68k -r -o %t/boundary-partial.o %t/boundary.o
+# RUN: dsymutil -s %t/boundary-partial.o | FileCheck %s --check-prefix=BOUNDARY-PARTIAL
+# RUN: ld64.lld -arch m68k -static -e _main -o %t/boundary %t/boundary-partial.o
+# RUN: dsymutil -s %t/boundary | FileCheck %s --check-prefix=BOUNDARY
+# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=2 -DFUN_ADDRESS=0x1002 -DMAIN_ADDRESS=0x1002 -o %t/bad-section.o
 # RUN: not ld64.lld -arch m68k -r -o %t/bad-section %t/bad-section.o 2>&1 | FileCheck %s --check-prefix=BAD-SECTION
-# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=1 -DFUN_ADDRESS=0x1004 -o %t/bad-address.o
+# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=1 -DFUN_ADDRESS=0x1005 -DMAIN_ADDRESS=0x1002 -o %t/bad-address.o
 # RUN: not ld64.lld -arch m68k -r -o %t/bad-address %t/bad-address.o 2>&1 | FileCheck %s --check-prefix=BAD-ADDRESS
 
 # STABS do not keep otherwise dead code alive. They are dropped when their
@@ -35,6 +45,10 @@
 # FINAL: (N_SO         ) 01      0000   [[#%.16x,TEXT:]] 'fixture.c'
 # FINAL-NEXT: (N_FUN        ) 01      0000   [[#%.16x,TEXT + 2]] '_main:F1'
 # FINAL-NEXT: (N_FUN        ) 00      0000   0000000000000002{{$}}
+# BOUNDARY-INPUT: 00001004 g     F __TEXT,__text _main
+# BOUNDARY-PARTIAL: (N_FUN        ) 01      0000   0000000000000004 '_main:F1'
+# BOUNDARY: (N_SO         ) 01      0000   [[#%.16x,BOUNDARY_TEXT:]] 'fixture.c'
+# BOUNDARY-NEXT: (N_FUN        ) 01      0000   [[#%.16x,BOUNDARY_TEXT + 4]] '_main:F1'
 # PARTIAL: (N_SO         ) 01      0000   0000000000000000 'fixture.c'
 # PARTIAL-NEXT: (N_FUN        ) 01      0000   0000000000000002 '_main:F1'
 # PARTIAL-NEXT: (N_FUN        ) 00      0000   0000000000000002{{$}}
@@ -114,7 +128,7 @@ LinkEditData:
       n_type: 0x0F
       n_sect: 1
       n_desc: 0
-      n_value: 0x1002
+      n_value: [[MAIN_ADDRESS]]
   StringTable: ['', fixture.c, '_main:F1', _main]
 ...
 

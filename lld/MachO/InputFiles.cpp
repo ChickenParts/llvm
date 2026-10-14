@@ -1080,7 +1080,7 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
 
           const auto &sectionHeader = sectionHeaders[stab.sectionIndex - 1];
           if (stab.value < sectionHeader.addr ||
-              stab.value - sectionHeader.addr >= sectionHeader.size) {
+              stab.value - sectionHeader.addr > sectionHeader.size) {
             error(toString(this) + ": " + stabName + " STAB entry " +
                   stab.name + " has an address outside section [" +
                   Twine(static_cast<unsigned>(stab.sectionIndex)) + "]");
