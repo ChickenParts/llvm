@@ -43,6 +43,7 @@ namespace macho {
 
 struct PlatformInfo;
 class ConcatInputSection;
+class InputSection;
 class Symbol;
 class Defined;
 class AliasSymbol;
@@ -101,6 +102,18 @@ struct CallGraphEntry {
 
   CallGraphEntry(uint32_t fromIndex, uint32_t toIndex, uint64_t count)
       : fromIndex(fromIndex), toIndex(toIndex), count(count) {}
+};
+
+// Keep supported input STABS separate from regular symbols so debug records
+// never participate in symbol resolution or section liveness.
+struct InputStab {
+  uint8_t type = 0;
+  StringRef name;
+  uint8_t sectionIndex = llvm::MachO::NO_SECT;
+  uint16_t desc = 0;
+  uint64_t value = 0;
+  InputSection *isec = nullptr;
+  uint64_t offset = 0;
 };
 
 class InputFile {
@@ -220,6 +233,8 @@ public:
   std::vector<AliasSymbol *> aliases;
   // NeXTSTEP fixed-VM metadata is retained only for loaded M68k object files.
   std::vector<FixedVMLibraryInfo> fixedVMLibraries;
+  // Section-relative offsets are resolved after Mach-O subsection splitting.
+  std::vector<InputStab> inputStabs;
 
 private:
   llvm::once_flag initDwarf;

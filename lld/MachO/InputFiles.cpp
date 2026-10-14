@@ -1057,10 +1057,42 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
   for (uint32_t i = 0; i < nList.size(); ++i) {
     const NList &sym = nList[i];
 
-    // Ignore debug symbols for now.
-    // FIXME: may need special handling.
-    if (sym.n_type & N_STAB)
+    if (sym.n_type & N_STAB) {
+      // N_OSO uses n_sect for the CPU subtype, and most other STABS types are
+      // still unsupported. Only retain source and function records here.
+      uint8_t stabType = static_cast<uint8_t>(sym.n_type & ~N_EXT);
+      if (stabType == N_SO || stabType == N_FUN) {
+        InputStab stab;
+        stab.type = sym.n_type;
+        stab.name = strtab + sym.n_strx;
+        stab.sectionIndex = sym.n_sect;
+        stab.desc = sym.n_desc;
+        stab.value = sym.n_value;
+
+        if (stab.sectionIndex != NO_SECT) {
+          StringRef stabName = stabType == N_SO ? "N_SO" : "N_FUN";
+          if (stab.sectionIndex > sections.size()) {
+            error(toString(this) + ": " + stabName + " STAB entry " +
+                  stab.name + " has invalid section index [" +
+                  Twine(static_cast<unsigned>(stab.sectionIndex)) + "]");
+            continue;
+          }
+
+          const auto &sectionHeader = sectionHeaders[stab.sectionIndex - 1];
+          if (stab.value < sectionHeader.addr ||
+              stab.value - sectionHeader.addr >= sectionHeader.size) {
+            error(toString(this) + ": " + stabName + " STAB entry " +
+                  stab.name + " has an address outside section [" +
+                  Twine(static_cast<unsigned>(stab.sectionIndex)) + "]");
+            continue;
+          }
+          stab.offset = stab.value - sectionHeader.addr;
+        }
+
+        inputStabs.push_back(stab);
+      }
       continue;
+    }
 
     if ((sym.n_type & N_TYPE) == N_SECT) {
       if (sym.n_sect == 0) {
@@ -1206,6 +1238,19 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
       nextIsec->align = MinAlign(sectionAlign, sym.n_value);
       subsections.push_back({sym.n_value - sectionAddr, nextIsec});
     }
+  }
+
+  // Resolve supported STABS only after regular symbols have established all
+  // subsection boundaries. Records remain metadata and do not create symbols
+  // or make their referenced code live.
+  for (InputStab &stab : inputStabs) {
+    if (stab.sectionIndex == NO_SECT)
+      continue;
+    Section &section = *sections[stab.sectionIndex - 1];
+    if (section.subsections.empty() ||
+        stab.offset < section.subsections.front().offset)
+      continue;
+    stab.isec = findContainingSubsection(section, &stab.offset);
   }
 
   // Undefined symbols can trigger recursive fetch from Archives due to

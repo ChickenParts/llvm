@@ -1,0 +1,195 @@
+# REQUIRES: m68k
+
+# The object has no DWARF. Its N_SO and N_FUN values use a nonzero input
+# section address and big-endian Mach-O nlist fields.
+# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=1 -DFUN_ADDRESS=0x1002 -o %t/input.o
+# RUN: ld64.lld -arch m68k -static -e _main -o %t/final %t/input.o
+# RUN: dsymutil -s %t/final | FileCheck %s --check-prefix=FINAL
+
+# The records survive relocatable links and are rebased again by the final
+# static link. The N_FUN end marker is absolute (NO_SECT) and keeps value 2.
+# RUN: ld64.lld -arch m68k -r -o %t/partial.o %t/input.o
+# RUN: dsymutil -s %t/partial.o | FileCheck %s --check-prefix=PARTIAL
+# RUN: ld64.lld -arch m68k -r -o %t/partial2.o %t/partial.o
+# RUN: ld64.lld -arch m68k -static -e _main -o %t/chained %t/partial2.o
+# RUN: dsymutil -s %t/chained | FileCheck %s --check-prefix=CHAIN
+
+# -S suppresses both synthesized and preserved debug records.
+# RUN: ld64.lld -arch m68k -static -S -e _main -o %t/stripped %t/input.o
+# RUN: dsymutil -s %t/stripped | FileCheck %s --check-prefix=STRIPPED
+
+# Malformed section indices and addresses are diagnosed instead of being
+# treated as output-section indices or reaching subsection lookup unchecked.
+# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=2 -DFUN_ADDRESS=0x1002 -o %t/bad-section.o
+# RUN: not ld64.lld -arch m68k -r -o %t/bad-section %t/bad-section.o 2>&1 | FileCheck %s --check-prefix=BAD-SECTION
+# RUN: yaml2obj --docnum=1 %s -DSO_SECTION=1 -DSO_ADDRESS=0x1000 -DFUN_SECTION=1 -DFUN_ADDRESS=0x1004 -o %t/bad-address.o
+# RUN: not ld64.lld -arch m68k -r -o %t/bad-address %t/bad-address.o 2>&1 | FileCheck %s --check-prefix=BAD-ADDRESS
+
+# STABS do not keep otherwise dead code alive. They are dropped when their
+# resolved input subsection is dead.
+# RUN: yaml2obj --docnum=2 %s -o %t/dead.o
+# RUN: ld64.lld -arch m68k -dead_strip -static -e _main -o %t/dead %t/dead.o
+# RUN: llvm-nm -n %t/dead | FileCheck %s --check-prefix=DEAD-SYMS
+# RUN: dsymutil -s %t/dead | FileCheck %s --check-prefix=DEAD-STABS
+
+# FINAL: (N_SO         ) 01      0000   [[#%.16x,TEXT:]] 'fixture.c'
+# FINAL-NEXT: (N_FUN        ) 01      0000   [[#%.16x,TEXT + 2]] '_main:F1'
+# FINAL-NEXT: (N_FUN        ) 00      0000   0000000000000002{{$}}
+# PARTIAL: (N_SO         ) 01      0000   0000000000000000 'fixture.c'
+# PARTIAL-NEXT: (N_FUN        ) 01      0000   0000000000000002 '_main:F1'
+# PARTIAL-NEXT: (N_FUN        ) 00      0000   0000000000000002{{$}}
+# CHAIN: (N_SO         ) 01      0000   [[#%.16x,CHAIN_TEXT:]] 'fixture.c'
+# CHAIN-NEXT: (N_FUN        ) 01      0000   [[#%.16x,CHAIN_TEXT + 2]] '_main:F1'
+# CHAIN-NEXT: (N_FUN        ) 00      0000   0000000000000002{{$}}
+# STRIPPED: Symbol table for:
+# STRIPPED-NOT: (N_SO
+# STRIPPED-NOT: (N_FUN
+# BAD-SECTION: N_FUN STAB entry _main:F1 has invalid section index [2]
+# BAD-ADDRESS: N_FUN STAB entry _main:F1 has an address outside section [1]
+# DEAD-SYMS: _main
+# DEAD-SYMS-NOT: _dead
+# DEAD-STABS-NOT: _dead:F1
+# DEAD-STABS: _main:F1
+# DEAD-STABS-NOT: _dead:F1
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 2
+  filetype: 1
+  ncmds: 2
+  sizeofcmds: 148
+  flags: 0
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 124
+    segname: __TEXT
+    vmaddr: 0x1000
+    vmsize: 4
+    fileoff: 0xB0
+    filesize: 4
+    maxprot: 7
+    initprot: 5
+    nsects: 1
+    flags: 0
+    Sections:
+      - sectname: __text
+        segname: __TEXT
+        addr: 0x1000
+        size: 4
+        offset: 0xB0
+        align: 1
+        reloff: 0
+        nreloc: 0
+        flags: 0x80000000
+        reserved1: 0
+        reserved2: 0
+        content: 4E714E75
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 0xB4
+    nsyms: 4
+    stroff: 0xE4
+    strsize: 26
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x64
+      n_sect: [[SO_SECTION]]
+      n_desc: 0
+      n_value: [[SO_ADDRESS]]
+    - n_strx: 11
+      n_type: 0x24
+      n_sect: [[FUN_SECTION]]
+      n_desc: 0
+      n_value: [[FUN_ADDRESS]]
+    - n_strx: 0
+      n_type: 0x24
+      n_sect: 0
+      n_desc: 0
+      n_value: 2
+    - n_strx: 20
+      n_type: 0x0F
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1002
+  StringTable: ['', fixture.c, '_main:F1', _main]
+...
+
+--- !mach-o
+IsLittleEndian: false
+FileHeader:
+  magic: 0xFEEDFACE
+  cputype: 6
+  cpusubtype: 2
+  filetype: 1
+  ncmds: 2
+  sizeofcmds: 148
+  flags: 0x2000
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 124
+    segname: __TEXT
+    vmaddr: 0x1000
+    vmsize: 6
+    fileoff: 0xB0
+    filesize: 6
+    maxprot: 7
+    initprot: 5
+    nsects: 1
+    flags: 0
+    Sections:
+      - sectname: __text
+        segname: __TEXT
+        addr: 0x1000
+        size: 6
+        offset: 0xB0
+        align: 1
+        reloff: 0
+        nreloc: 0
+        flags: 0x80000000
+        reserved1: 0
+        reserved2: 0
+        content: 4E714E754E75
+  - cmd: LC_SYMTAB
+    cmdsize: 24
+    symoff: 0xB6
+    nsyms: 6
+    stroff: 0xFE
+    strsize: 42
+LinkEditData:
+  NameList:
+    - n_strx: 1
+      n_type: 0x64
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1002
+    - n_strx: 11
+      n_type: 0x24
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1002
+    - n_strx: 20
+      n_type: 0x24
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1004
+    - n_strx: 0
+      n_type: 0x24
+      n_sect: 0
+      n_desc: 0
+      n_value: 2
+    - n_strx: 29
+      n_type: 0x0F
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1002
+    - n_strx: 35
+      n_type: 0x0E
+      n_sect: 1
+      n_desc: 0
+      n_value: 0x1004
+  StringTable: ['', fixture.c, '_main:F1', '_dead:F1', _main, _dead]
+...
