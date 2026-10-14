@@ -300,6 +300,10 @@ public:
   bool isPCIBD() const;
   bool isPCIBD32() const;
   bool isPCIBD16() const;
+  bool isPCIBD32W() const;
+  bool isPCIBD16W() const;
+  bool isPCIBD32L() const;
+  bool isPCIBD16L() const;
   bool isDivPairPCIndexW() const;
   bool isDivPairPCIndexL() const;
   bool isJMPPCIFull32() const;
@@ -927,6 +931,9 @@ bool M68kOperand::isPCIBD() const {
          (MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex ||
           MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacement) &&
          MemOp.OuterReg == M68k::PC &&
+         !(MemOp.SunSyntax &&
+           MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex &&
+           MemOp.DispSize != 0) &&
          (MemOp.DispSize == 0 || MemOp.DispSize == 32);
 }
 bool M68kOperand::isPCIBD32() const {
@@ -940,6 +947,45 @@ bool M68kOperand::isPCIBD32() const {
 bool M68kOperand::isPCIBD16() const {
   return isPCIBD() &&
          getM68kMCRegisterClass(M68k::XR16RegClassID).contains(MemOp.InnerReg);
+}
+static bool isSunPCIBDWidth(const M68kMemOp &MemOp, bool IndexLong,
+                            unsigned BaseDispSize) {
+  if (!MemOp.AtLeast68020 || !MemOp.SunSyntax ||
+      MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
+      MemOp.OuterReg != M68k::PC || MemOp.DispSize != BaseDispSize ||
+      MemOp.IndexLong != IndexLong || !MemOp.InnerReg.isValid())
+    return false;
+
+  bool IndexClass =
+      IndexLong
+          ? getM68kMCRegisterClass(M68k::XR32RegClassID)
+                .contains(MemOp.InnerReg)
+          : getM68kMCRegisterClass(M68k::XR16RegClassID)
+                .contains(MemOp.InnerReg);
+  if (!IndexClass)
+    return false;
+
+  // Explicit widths describe a physical full-format displacement field.
+  // Accept signed displacements and unsigned bit patterns that fit that field;
+  // reject values that would silently wrap past its encoded width.
+  int64_t Value;
+  if (!MemOp.OuterDisp->evaluateAsAbsolute(Value))
+    return true;
+  if (BaseDispSize == 16)
+    return isInt<16>(Value) || isUInt<16>(Value);
+  return isInt<32>(Value) || isUInt<32>(Value);
+}
+bool M68kOperand::isPCIBD32W() const {
+  return isMemOp() && isSunPCIBDWidth(MemOp, /*IndexLong=*/true, 16);
+}
+bool M68kOperand::isPCIBD16W() const {
+  return isMemOp() && isSunPCIBDWidth(MemOp, /*IndexLong=*/false, 16);
+}
+bool M68kOperand::isPCIBD32L() const {
+  return isMemOp() && isSunPCIBDWidth(MemOp, /*IndexLong=*/true, 32);
+}
+bool M68kOperand::isPCIBD16L() const {
+  return isMemOp() && isSunPCIBDWidth(MemOp, /*IndexLong=*/false, 32);
 }
 static bool isDivPairPCIndex(const M68kMemOp &MemOp) {
   if (MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacementIndex ||
@@ -1970,6 +2016,25 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
     MemOp.Op = M68kMemOp::Kind::RegIndirectDisplacement;
   } else {
     MemOp.Op = M68kMemOp::Kind::RegIndirect;
+  }
+
+  // PC brief-index operands use a 32-bit MC register plus a separate size
+  // bit, while full-format operands select the word or long index through
+  // their register class. Keep the brief representation for explicit :b or
+  // a resolved signed-byte default displacement; convert a word index when
+  // the source requires the full-format path.
+  if (HasIndex && MemOp.OuterReg == M68k::PC && !MemOp.IndexLong &&
+      getM68kMCRegisterClass(M68k::XR32RegClassID)
+          .contains(MemOp.InnerReg)) {
+    bool NeedsFullFormat = MemOp.DispSize == 16 || MemOp.DispSize == 32;
+    if (!NeedsFullFormat && MemOp.AtLeast68020 && MemOp.DispSize != 8) {
+      int64_t Value;
+      NeedsFullFormat = !MemOp.OuterDisp->evaluateAsAbsolute(Value) ||
+                        !isInt<8>(Value);
+    }
+    if (NeedsFullFormat)
+      MemOp.InnerReg =
+          MRI->getSubReg(MemOp.InnerReg, M68k::MxSubRegIndex16Lo);
   }
 
   Operands.push_back(M68kOperand::createMemOp(MemOp, Start, End));

@@ -454,6 +454,18 @@ def ADDA16q : MxAddA16EA<MxPCD16, MxEncAddrMode_q<"opd">>;
 def ADDA16k : MxAddA16EA<MxPCI16, MxEncAddrMode_k<"opd">>;
 def ADDA16l : MxAddA16EA<MxPCIBD32, MxEncAddrMode_l<"opd">>;
 def ADDA16L : MxAddA16EA<MxPCIBD16, MxEncAddrMode_L<"opd">>;
+def ADDA16PCIBD32W
+    : MxAddA16EA<MxPCIBD32W, MxEncAddrMode_lbdw<"opd">>;
+def ADDA16PCIBD16W
+    : MxAddA16EA<MxPCIBD16W, MxEncAddrMode_Lbdw<"opd">>;
+def ADDA16PCIBD32L
+    : MxAddA16EA<MxPCIBD32L, MxEncAddrMode_lbdl<"opd">> {
+  let isAsmParserOnly = 1;
+}
+def ADDA16PCIBD16L
+    : MxAddA16EA<MxPCIBD16L, MxEncAddrMode_Lbdl<"opd">> {
+  let isAsmParserOnly = 1;
+}
 
 // This pattern is used to enable the instruction selector to select ADD32ab
 // for global values that are allocated in thread-local storage, i.e.:
@@ -1149,6 +1161,18 @@ multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED,
       MxEncAddrMode_l<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
   def NAME#"32L" : MxDiMuOp_LongScalarEAInst<MN, MxPCIBD16,
       MxEncAddrMode_L<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32lbdw" : MxDiMuOp_LongScalarEAInst<MN, MxPCIBD32W,
+      MxEncAddrMode_lbdw<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32Lbdw" : MxDiMuOp_LongScalarEAInst<MN, MxPCIBD16W,
+      MxEncAddrMode_Lbdw<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"32lbdl" : MxDiMuOp_LongScalarEAInst<MN, MxPCIBD32L,
+      MxEncAddrMode_lbdl<"opd">, CMD, SIGNED, /*MAYLOAD*/true> {
+    let isAsmParserOnly = 1;
+  }
+  def NAME#"32Lbdl" : MxDiMuOp_LongScalarEAInst<MN, MxPCIBD16L,
+      MxEncAddrMode_Lbdl<"opd">, CMD, SIGNED, /*MAYLOAD*/true> {
+    let isAsmParserOnly = 1;
+  }
   def NAME#"32i" : MxDiMuOp_LongScalarEAInst<MN, Mxi32imm,
       MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, /*MAYLOAD*/false>;
 
@@ -1176,6 +1200,18 @@ multiclass MxDiMuOp_LongEAForms<string MN, bits<10> CMD, bit SIGNED,
       MxEncAddrMode_l<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
   def NAME#"Pair32L" : MxDiMuOp_LongMulPairEAInst<MN, MxPCIBD16,
       MxEncAddrMode_L<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32lbdw" : MxDiMuOp_LongMulPairEAInst<MN, MxPCIBD32W,
+      MxEncAddrMode_lbdw<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32Lbdw" : MxDiMuOp_LongMulPairEAInst<MN, MxPCIBD16W,
+      MxEncAddrMode_Lbdw<"opd">, CMD, SIGNED, /*MAYLOAD*/true>;
+  def NAME#"Pair32lbdl" : MxDiMuOp_LongMulPairEAInst<MN, MxPCIBD32L,
+      MxEncAddrMode_lbdl<"opd">, CMD, SIGNED, /*MAYLOAD*/true> {
+    let isAsmParserOnly = 1;
+  }
+  def NAME#"Pair32Lbdl" : MxDiMuOp_LongMulPairEAInst<MN, MxPCIBD16L,
+      MxEncAddrMode_Lbdl<"opd">, CMD, SIGNED, /*MAYLOAD*/true> {
+    let isAsmParserOnly = 1;
+  }
   if INCLUDE_PAIR_IMM then
     def NAME#"Pair32i" : MxDiMuOp_LongMulPairEAInst<MN, Mxi32imm,
         MxEncAddrMode_i<"opd", 32>, CMD, SIGNED, /*MAYLOAD*/false>;
