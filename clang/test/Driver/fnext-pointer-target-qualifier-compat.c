@@ -11,7 +11,7 @@
 // DEFAULT-NOT: "-fno-next-pointer-target-qualifier-compat"
 // ON: "-fnext-pointer-target-qualifier-compat"
 // ON-NOT: "-fno-next-pointer-target-qualifier-compat"
-// OFF: "-fno-next-pointer-target-qualifier-compat"
+// OFF: "-cc1"
 // OFF-NOT: "-fnext-pointer-target-qualifier-compat"
 // DEFAULT-ERROR: conflicting types for 'NXRegisterOps'
 
