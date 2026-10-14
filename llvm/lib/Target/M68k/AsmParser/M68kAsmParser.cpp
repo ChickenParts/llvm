@@ -2568,7 +2568,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
         break;
     }
 
-    auto getMaskClass = [&](size_t Start, size_t End) {
+    auto getMaskClass = [&](size_t Start, size_t End) -> unsigned {
       const AsmToken *Token = getToken(Start);
       if (Token && Token->is(AsmToken::Percent))
         Token = getToken(++Start);
