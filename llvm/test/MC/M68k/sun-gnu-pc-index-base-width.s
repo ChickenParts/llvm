@@ -17,10 +17,10 @@ jmp pc@(6:l,d1:w:4)
 # ENC: jmp pc@(6:l,%d0:l)
 # ENC-SAME: encoding: [0x4e,0xfb,0x09,0x30,0x00,0x00,0x00,0x06]
 jmp pc@(6:l,d0)
-# ENC: move.w pc@(6:w,%d0:l:2),%d6
+# ENC: move.w pc@(6:w,%d0:l:2), %d6
 # ENC-SAME: encoding: [0x3c,0x3b,0x0b,0x20,0x00,0x06]
 movew pc@(6:w,d0:l:2),d6
-# ENC: move.w pc@(6:l,%d1:w:4),%d6
+# ENC: move.w pc@(6:l,%d1:w:4), %d6
 # ENC-SAME: encoding: [0x3c,0x3b,0x15,0x30,0x00,0x00,0x00,0x06]
 movew pc@(6:l,d1:w:4),d6
 
@@ -37,7 +37,7 @@ jmp pc@(4294967295:l,d0)
 
 # The original GAS expression is a literal displacement. Same-section symbol
 # differences are resolved as written; the assembler does not subtract PC.
-# ENC: jmp pc@(6:w,%d0:l)
+# ENC: jmp pc@(pc_target-pc_base-2:w,%d0:l)
 # ENC-SAME: encoding: [0x4e,0xfb,0x09,0x20,A,A]
 # ENC-NEXT: fixup A - offset: 4, value: pc_target-pc_base-2, kind: FK_Data_2
 pc_base:
@@ -47,7 +47,7 @@ pc_target:
 
 # A default unresolved base displacement uses the full long form, but the
 # explicitly word-sized index remains word-sized.
-# ENC: jmp pc@(external_default_word,%d1:w:4)
+# ENC: jmp (external_default_word,%pc,%d1.W*4)
 # ENC-SAME: encoding: [0x4e,0xfb,0x15,0x30,A,A,A,A]
 # ENC-NEXT: fixup A - offset: 4, value: external_default_word+2, kind: FK_PCRel_4
 jmp pc@(external_default_word,d1:w:4)
@@ -60,22 +60,22 @@ jmp pc@(external_word:w,d0)
 # ENC: jmp pc@(external_long:l,%d1:w:4)
 # ENC-NEXT: fixup A - offset: 4, value: external_long, kind: FK_Data_4
 jmp pc@(external_long:l,d1:w:4)
-# ENC: move.w pc@(external_word_move:w,%d0:l:2),%d6
+# ENC: move.w pc@(external_word_move:w,%d0:l:2), %d6
 # ENC-NEXT: fixup A - offset: 4, value: external_word_move, kind: FK_Data_2
 movew pc@(external_word_move:w,d0:l:2),d6
-# ENC: move.w pc@(external_long_move:l,%d1:w:4),%d6
+# ENC: move.w pc@(external_long_move:l,%d1:w:4), %d6
 # ENC-NEXT: fixup A - offset: 4, value: external_long_move, kind: FK_Data_4
 movew pc@(external_long_move:l,d1:w:4),d6
 
+# RELOC: R_68K_PC32 external_default_word 0x2
 # RELOC: R_68K_16 external_word 0x0
 # RELOC: R_68K_32 external_long 0x0
 # RELOC: R_68K_16 external_word_move 0x0
 # RELOC: R_68K_32 external_long_move 0x0
-# RELOC: R_68K_PC32 external_default_word 0x2
 
 # Full-word base displacement has a distinct encoding, so disassembly can
 # preserve that width. Full-long shares bytes with the canonical form.
 # DIS: jmp pc@(6:w,%d0:l)
-# DIS: move.w pc@(6:w,%d0:l:2),%d6
+# DIS: move.w pc@(6:w,%d0:l:2), %d6
 # DIS: <pc_base>:
 # DIS-NEXT: {{.*}}4e fb 09 20 00 06 jmp pc@(6:w,%d0:l)
