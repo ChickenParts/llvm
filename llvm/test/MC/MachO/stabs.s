@@ -17,21 +17,21 @@
 # FIELDS-NEXT: Section:  (0x1)
 # FIELDS-NEXT: RefType: ReferenceFlagPrivateUndefinedNonLazy (0x4)
 # FIELDS-NEXT: Flags [ (0x1230)
-# FIELDS-NEXT: ]
+# FIELDS: ]
 # FIELDS-NEXT: Value: 0x4
 # FIELDS: Name: _mark
 # FIELDS-NEXT: Type: SymDebugTable (0x24)
 # FIELDS-NEXT: Section:  (0x1)
 # FIELDS-NEXT: RefType: ReferenceFlagPrivateUndefinedLazy (0x5)
 # FIELDS-NEXT: Flags [ (0x0)
-# FIELDS-NEXT: ]
+# FIELDS: ]
 # FIELDS-NEXT: Value: 0x6
 # FIELDS: Name: absolute
 # FIELDS-NEXT: Type: SymDebugTable (0x64)
 # FIELDS-NEXT: Section:  (0x0)
 # FIELDS-NEXT: RefType: ReferenceFlagUndefinedLazy (0x1)
 # FIELDS-NEXT: Flags [ (0x4320)
-# FIELDS-NEXT: ]
+# FIELDS: ]
 # FIELDS-NEXT: Value: 0x12345678
 
 # DYNSYM: Dysymtab {
