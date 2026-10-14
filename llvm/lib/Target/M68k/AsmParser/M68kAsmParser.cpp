@@ -2074,34 +2074,50 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
   }
 
   // The generic memory-operand parser is also tried for FMOVEM operands.
-  // Defer FPU register lists and FMOVEM.L singleton control masks to their
-  // dedicated parsers instead of treating them as ordinary registers.
-  if (getLexer().is(AsmToken::Percent)) {
+  // Defer FPU register masks to their dedicated parsers instead of treating
+  // them as ordinary registers. Sun syntax can omit the register prefix, so
+  // inspect both the prefixed and bare forms here.
+  const M68kOperand &Mnemonic =
+      static_cast<const M68kOperand &>(*Operands.front());
+  const bool IsFMovem =
+      Mnemonic.isToken() &&
+      (Mnemonic.getToken().equals_insensitive("fmovem.l") ||
+       Mnemonic.getToken().equals_insensitive("fmovem.x"));
+  const bool HasPercent = getLexer().is(AsmToken::Percent);
+  if (HasPercent ||
+      ((RegisterPrefixOptional.getValue() || ParseSunSyntax) &&
+       getLexer().is(AsmToken::Identifier))) {
     AsmToken Lookahead[2];
-    if (getLexer().peekTokens(Lookahead) == 2 &&
-        Lookahead[0].is(AsmToken::Identifier)) {
-      const M68kOperand &Mnemonic =
-          static_cast<const M68kOperand &>(*Operands.front());
-      bool IsFMovemControlMask =
-          Mnemonic.isToken() &&
-          Mnemonic.getToken().equals_insensitive("fmovem.l");
-      StringRef RegisterName = Lookahead[0].getString();
-      bool IsFPDataRegister = RegisterName.size() == 3 &&
-                              RegisterName.starts_with_insensitive("fp") &&
-                              RegisterName[2] >= '0' && RegisterName[2] <= '7';
-      bool IsFPControlRegister = RegisterName.equals_insensitive("fpc") ||
-                                 RegisterName.equals_insensitive("fpcr") ||
-                                 RegisterName.equals_insensitive("fps") ||
-                                 RegisterName.equals_insensitive("fpsr") ||
-                                 RegisterName.equals_insensitive("fpi") ||
-                                 RegisterName.equals_insensitive("fpiar");
-      bool IsFPURegister = IsFPDataRegister || IsFPControlRegister;
-      bool IsFPURegisterMask =
-          Lookahead[1].is(AsmToken::Minus) || Lookahead[1].is(AsmToken::Slash);
-      if ((IsFPURegister && IsFPURegisterMask) ||
-          (IsFMovemControlMask && IsFPControlRegister))
-        return ParseStatus::NoMatch;
+    size_t NumLookahead = getLexer().peekTokens(Lookahead);
+    StringRef RegisterName;
+    bool IsFPURegisterMask = false;
+    if (HasPercent) {
+      if (NumLookahead >= 2 && Lookahead[0].is(AsmToken::Identifier)) {
+        RegisterName = Lookahead[0].getString();
+        IsFPURegisterMask = Lookahead[1].is(AsmToken::Minus) ||
+                            Lookahead[1].is(AsmToken::Slash);
+      }
+    } else {
+      RegisterName = Parser.getTok().getString();
+      IsFPURegisterMask = NumLookahead >= 1 &&
+                          (Lookahead[0].is(AsmToken::Minus) ||
+                           Lookahead[0].is(AsmToken::Slash));
     }
+
+    bool IsFPDataRegister =
+        RegisterName.size() == 3 &&
+        RegisterName.starts_with_insensitive("fp") &&
+        RegisterName[2] >= '0' && RegisterName[2] <= '7';
+    bool IsFPControlRegister = RegisterName.equals_insensitive("fpc") ||
+                               RegisterName.equals_insensitive("fpcr") ||
+                               RegisterName.equals_insensitive("fps") ||
+                               RegisterName.equals_insensitive("fpsr") ||
+                               RegisterName.equals_insensitive("fpi") ||
+                               RegisterName.equals_insensitive("fpiar");
+    bool IsFPURegister = IsFPDataRegister || IsFPControlRegister;
+    if ((IsFMovem && IsFPURegister) ||
+        (IsFPURegister && IsFPURegisterMask))
+      return ParseStatus::NoMatch;
   }
 
   SMLoc Start = getLexer().getLoc();
@@ -2453,6 +2469,35 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   SMLoc Start = getLexer().getLoc();
   StringRef OperandMnemonic = Name;
   LegacyMnemonicStorage.clear();
+  const bool IsLegacySunFMovem = Name.equals_insensitive("fmovem");
+  bool HasFPDataMaskRegisters = false;
+  bool HasFPControlMaskRegisters = false;
+  if (IsLegacySunFMovem) {
+    // GAS chooses FMOVEM's format from the register class in the mask.
+    // Look across both operand orders before selecting the existing native
+    // .x or .l instruction matcher.
+    AsmToken Lookahead[64];
+    size_t NumLookahead = getLexer().peekTokens(Lookahead);
+    auto TrackMaskRegister = [&](StringRef RegisterName) {
+      HasFPDataMaskRegisters |=
+          RegisterName.size() == 3 &&
+          RegisterName.starts_with_insensitive("fp") &&
+          RegisterName[2] >= '0' && RegisterName[2] <= '7';
+      HasFPControlMaskRegisters |=
+          RegisterName.equals_insensitive("fpc") ||
+          RegisterName.equals_insensitive("fpcr") ||
+          RegisterName.equals_insensitive("fps") ||
+          RegisterName.equals_insensitive("fpsr") ||
+          RegisterName.equals_insensitive("fpi") ||
+          RegisterName.equals_insensitive("fpiar");
+    };
+    if (getLexer().is(AsmToken::Identifier))
+      TrackMaskRegister(Parser.getTok().getString());
+    for (size_t I = 0; I != NumLookahead; ++I) {
+      if (Lookahead[I].is(AsmToken::Identifier))
+        TrackMaskRegister(Lookahead[I].getString());
+    }
+  }
   const bool IsLegacyJump =
       Name.equals_insensitive("jra") || Name.equals_insensitive("jbsr");
   const char LegacyAddSize = getLegacySizeSuffix(Name, "add");
@@ -2491,9 +2536,13 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     }
   }
   ParseSunSyntax =
-      !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump;
+      !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump ||
+      IsLegacySunFMovem;
   if (!LegacyMnemonic.empty())
     OperandMnemonic = LegacyMnemonic;
+  if (IsLegacySunFMovem &&
+      (HasFPDataMaskRegisters != HasFPControlMaskRegisters))
+    OperandMnemonic = HasFPControlMaskRegisters ? "fmovem.l" : "fmovem.x";
   // GAS used EORB for both EOR and EORI.  Select EORI when the first operand
   // is immediate so `eorb #imm,cc` reaches the native EORI-to-CCR form.
   if (IsLegacyEORBImmediate)
