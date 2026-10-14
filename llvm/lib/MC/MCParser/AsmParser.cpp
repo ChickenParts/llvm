@@ -22,6 +22,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/BinaryFormat/MachO.h"
 #include "llvm/DebugInfo/CodeView/SymbolRecord.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCCodeView.h"
@@ -3797,9 +3798,45 @@ bool AsmParser::parseDirectiveLocLabel(SMLoc DirectiveLoc) {
 }
 
 /// parseDirectiveStabs
-/// ::= .stabs string, number, number, number
+/// ::= .stabs string, type, other, desc, value
 bool AsmParser::parseDirectiveStabs() {
-  return TokError("unsupported directive '.stabs'");
+  std::string Name;
+  if (parseEscapedString(Name) || parseComma())
+    return true;
+
+  SMLoc TypeLoc = getTok().getLoc();
+  int64_t Type;
+  if (parseAbsoluteExpression(Type) || parseComma())
+    return true;
+  if (check(Type != MachO::N_SO && Type != MachO::N_FUN, TypeLoc,
+            Twine("unsupported .stabs type ") + Twine(Type)))
+    return true;
+
+  SMLoc OtherLoc = getTok().getLoc();
+  int64_t Other;
+  if (parseAbsoluteExpression(Other) || parseComma())
+    return true;
+  if (check(Other < 0 || Other > UINT8_MAX, OtherLoc,
+            ".stabs n_other value out of range [0, 255]"))
+    return true;
+
+  SMLoc DescLoc = getTok().getLoc();
+  int64_t Desc;
+  if (parseAbsoluteExpression(Desc) || parseComma())
+    return true;
+  if (check(Desc < 0 || Desc > UINT16_MAX, DescLoc,
+            ".stabs n_desc value out of range [0, 65535]"))
+    return true;
+
+  const MCExpr *Value;
+  if (parseExpression(Value) || parseEOL())
+    return true;
+
+  getStreamer().emitStabsDirective(Name, static_cast<uint8_t>(Type),
+                                   static_cast<uint8_t>(Other),
+                                   static_cast<uint16_t>(Desc), Value,
+                                   TypeLoc);
+  return false;
 }
 
 /// parseDirectiveCVFile

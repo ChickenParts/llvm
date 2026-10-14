@@ -86,6 +86,9 @@ public:
   void emitAssignment(MCSymbol *Symbol, const MCExpr *Value) override;
   void emitEHSymAttributes(const MCSymbol *Symbol, MCSymbol *EHSymbol) override;
   void emitSubsectionsViaSymbols() override;
+  void emitStabsDirective(StringRef Name, uint8_t Type, uint8_t Other,
+                          uint16_t Desc, const MCExpr *Value,
+                          SMLoc Loc = {}) override;
   void emitLinkerOptions(ArrayRef<std::string> Options) override;
   void emitDataRegion(MCDataRegionType Kind) override;
   void emitVersionMin(MCVersionMinType Kind, unsigned Major, unsigned Minor,
@@ -209,6 +212,13 @@ void MCMachOStreamer::emitDataRegionEnd() {
 
 void MCMachOStreamer::emitSubsectionsViaSymbols() {
   getWriter().setSubsectionsViaSymbols(true);
+}
+
+void MCMachOStreamer::emitStabsDirective(StringRef Name, uint8_t Type,
+                                         uint8_t Other, uint16_t Desc,
+                                         const MCExpr *Value, SMLoc Loc) {
+  visitUsedExpr(*Value);
+  getWriter().addStabsDirective(Name, Type, Other, Desc, Value, Loc);
 }
 
 void MCMachOStreamer::emitLinkerOptions(ArrayRef<std::string> Options) {
