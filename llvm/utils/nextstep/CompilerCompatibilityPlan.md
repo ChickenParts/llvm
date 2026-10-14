@@ -69,3 +69,43 @@ belong below `/mnt/build/llvm/worktrees/`. Do not create duplicate full builds.
 - [ ] Reassess original declaration/SDK/generator gaps and restore only faithful
       original build recipes. Full library, firmware, WindowServer, and guest
       acceptance stay open until their own gates pass.
+
+## Remaining original floating-point assembly (#162–#164)
+
+Continue with native parser fixes in isolated Luna xhigh worktrees. Reuse the
+private build above before updating the shared compiler. Both original
+`fp/dpintmach.030.s` and `fp/fixedmach.030.s` have maintained Ninja object
+targets in the WindowServer overlay; their complete, unchanged assembly is the
+consumer gate for this batch.
+
+- [ ] Recognize bare data-register pairs under the existing register-prefix
+      policy and contextual Sun syntax (#162). Preserve high:low ordering,
+      scalar fallback, symbols in default mode, and CPU restrictions.
+- [ ] Match complete conditional jump names before removing an optional final
+      `s`, and normalize aliases independently of input case (#163). Original
+      GAS ignores the extra mnemonic `s`; retain canonical forced-short
+      `.b`/`.s` behavior separately.
+- [ ] Qualify and support original `eorb #16,cc` and `fintd` spellings (#164),
+      using the existing CCR and double-format FINT encodings. Do not globally
+      reinterpret symbols named `cc`.
+- [ ] Run combined maintained regressions, unchanged-input checks, both original
+      object targets, and the archive attempt. Rebase and push tested code before
+      incrementally updating the shared compiler.
+
+## Original assembly debug records (#161)
+
+Treat object emission and final-link preservation as separate checkpoints.
+The current generic parser rejects `.stabs`; LLD drops input STABS records even
+though object readers already recognize them. Original blacktrap/whitetrap
+assembly uses forward-referenced `N_SO` and `N_FUN` values. Original GAS derives
+their section ordinal from the eventual symbolic value, despite a zero section
+operand in the directive.
+
+- [ ] Emit native big-endian Mach-O records with correct strings, section/value
+      resolution, local symbol counts, and invalid-input diagnostics.
+- [ ] Preserve supported assembly records through LLD independently of DWARF
+      compile units. Check record order, relocated live-section addresses,
+      section ordinals, absolute values, and debug omission controls.
+- [ ] Qualify dead/folded code handling and any additional record kinds before
+      claiming broader STABS support. Object-only success does not satisfy the
+      final-link gate; stripping directives or editing sources is not allowed.
