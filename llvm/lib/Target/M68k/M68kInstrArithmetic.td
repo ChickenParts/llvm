@@ -1837,6 +1837,7 @@ def : MnemonicAlias<"fetoxx", "fetox.x">;
 def : MnemonicAlias<"fetoxm1x", "fetoxm1.x">;
 def : MnemonicAlias<"fgetexpx", "fgetexp.x">;
 def : MnemonicAlias<"fintx", "fint.x">;
+def : MnemonicAlias<"fintd", "fint.d">;
 def : MnemonicAlias<"flog10x", "flog10.x">;
 def : MnemonicAlias<"flognx", "flogn.x">;
 def : MnemonicAlias<"flognp1x", "flognp1.x">;
