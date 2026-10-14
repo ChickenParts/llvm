@@ -4,9 +4,10 @@
 
 Integrated on `metachicken` as `06272ee5d580`. The shared compiler at
 `/mnt/build/llvm/metachicken-llvm` includes native assembler batch
-`8857f78dc59c` and fixup diagnostic repair `a5c9ccfcb86e`, built from tested
-`4103ce618121` incrementally with Ninja. Current Clang SHA256 is
-`db13b4d72e4f6a1d171e0a8590ff3386c00a96d1c36873fb16ca58498627eba4`.
+`8857f78dc59c`, fixup diagnostic repair `a5c9ccfcb86e`, and the additional
+native compatibility batch below, built from tested `009b3e37ad8e`
+incrementally with Ninja. Current Clang SHA256 is
+`03b2999d6a8c868f293992cad57281e83066cc897c7536b1b54319e6b48abaa4`.
 
 Select native `-fgnu-lvalue-casts` explicitly for C/Objective-C. The original
 CMake overlay accepts `-DCMAKE_C_FLAGS=-fgnu-lvalue-casts`; ordinary C and C++
@@ -76,8 +77,8 @@ indexed-displacement fixup retains displacement 6 at padded positions, with
 Mach-O/ELF byte, relocation and signed-range controls. Direct symbol targets
 and branch-expression paths retain their existing behavior.
 
-Explicit indexed-PC base-displacement `:w/:l` forms remain tracked in #155
-(no uses found in the four current consumer trees). The separate pre-existing
+Explicit indexed-PC base-displacement `:w/:l` forms are now supported by #155
+as described below (no uses found in the four current consumer trees). The separate pre-existing
 canonical Mach-O padded external-PC8 assertion in #157 is now repaired as
 described below; it was not fixed by the #156 test-layout adjustment.
 
@@ -146,3 +147,58 @@ remains an original source/header omission, not a compiler compatibility rule.
 Evidence: `/mnt/build/llvm/next-compiler-compatibility-20261014/`, including
 `windowserver-header-profile-manifest.log`, `windowserver-header-profile-build.log`,
 owned compatibility fixtures, and `evidence/review/source-profile-findings.md`.
+
+## Native width and historical compiler modes (2026-10-14)
+
+Three reviewed feature commits were rebased into `metachicken` and pushed:
+
+- `70e444e3b0f9` (#155): explicit Sun indexed-PC base `:w/:l`, independently
+  preserving index width/scale across existing MC families. These spellings
+  use the original GAS absolute relocation semantics; canonical/default
+  PC-relative behavior remains unchanged. Dedicated fixups check physical
+  widths after layout and object-writer adjustment, including forward
+  differences and unresolved Mach-O fields. ELF RELA addends remain deferred.
+- `fcf0a722cd78` (#158): default-off `-fgnu-import-reinclude` for C/Objective-C.
+  Ordinary include can re-enter an imported file; repeated imports, pragma
+  once, and controlling guards retain their behavior. C++ and modules reject
+  the option. The original guarded Mach boolean header exports TRUE/FALSE.
+- `009b3e37ad8e` (#159): default-off `-fgnu-static-redecl` for C/Objective-C.
+  A compatible static function definition overrides prior external
+  declarations, with earlier calls/addresses bound to the internal symbol.
+  Variables, prototype-only conflicts, prior definitions and incompatible
+  types retain their diagnostics. Native M68k object inspection confirms
+  local `t _f` and public `T _call`; Microsoft extensions were not substituted.
+
+The shared compiler passes all 376 selected tests: 348 M68k MC/CodeGen,
+13 M68k Mach-O linker, five cast-lvalue and ten new Clang mode tests.
+Independent review caught late fixup truncation and Mach-O overflow paths;
+both now diagnose without assertions. The original complete bitmap assembly
+still produces the recorded identical object hash. No archived or staged
+consumer source/header/assembly was modified.
+
+A fresh WindowServer output tree uses the shared compiler directly, with:
+
+```sh
+cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
+  -DCMAKE_TOOLCHAIN_FILE="$OVERLAY/cmake/NeXTSTEPToolchain.cmake" \
+  -DCMAKE_C_FLAGS="-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl" \
+  -DCMAKE_ASM_FLAGS="-mllvm -m68k-register-prefix-optional"
+ninja -C "$BUILD" nextstep-windowserver-archives
+```
+
+All 339 staged archive inputs match the originals byte for byte, and maintained
+manifest/staging/provenance/link/bundle checks pass. The full archive target
+still fails: 27 object rules and 118 compiler diagnostics, with zero remaining
+cast-lvalue, static-linkage or TRUE/FALSE errors. These counts describe this
+fresh attempt, not full acceptance. Remaining qualification is #160 plus
+native STABS (#161), bare data-register pairs (#162), and conditional jump
+aliases ending in `s` (#163), alongside source/header mismatches and return
+diagnostics. Full libraries, WindowServer, runtime/ABI and OS gates remain open.
+
+Evidence in `/mnt/build/llvm/next-compiler-compatibility-20261014/`:
+`next-compiler-combined-private-lit.log`, `next-compiler-combined-shared-lit.log`,
+`next-compiler-shared-receipt.json`, `shared-original-header-linkage-probes.log`,
+`windowserver-shared-build.log`, `windowserver-shared-summary.json`,
+`windowserver-shared-source-identity.json`, and
+`windowserver-shared-manifest-tests.log`. The shared build stays at tested
+`009b3e37ad8e`; subsequent acceptance documentation does not require rebuilding.
