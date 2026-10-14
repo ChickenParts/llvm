@@ -32,7 +32,7 @@ move.w pc@(6:w,d0),a0
 move.l pc@(6:w,d0),d0
 # CHECK: move.l pc@(6:w,%d0:l), (%a0)+
 # CHECK-SAME: encoding: [0x20,0xfb,0x09,0x20,0x00,0x06]
-move.l pc@(6:w,d0),(a0)+
+move.l pc@(6:w,d0),(%a0)+
 
 # DIS: lea pc@(6:w,%d0:l), %a0
 # DIS: pea pc@(6:w,%d0:l)
