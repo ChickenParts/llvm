@@ -23,6 +23,10 @@ enum Fixups {
   // A resolved label difference used as a brief PC-index displacement is a
   // literal displacement, not an address to subtract the fixup location from.
   fixup_M68k_PCIndexDisp8,
+  // Explicit Sun PC-index base displacements are absolute fields whose final
+  // resolved values must fit the selected width.
+  fixup_M68k_SunPCIBD16,
+  fixup_M68k_SunPCIBD32,
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind
 };
@@ -35,8 +39,10 @@ static inline unsigned getFixupKindLog2Size(unsigned Kind) {
   case M68k::fixup_M68k_PCIndexDisp8:
     return 0;
   case FK_Data_2:
+  case M68k::fixup_M68k_SunPCIBD16:
     return 1;
   case FK_Data_4:
+  case M68k::fixup_M68k_SunPCIBD32:
     return 2;
   }
   llvm_unreachable("invalid fixup kind!");

@@ -90,6 +90,8 @@ MCFixupKindInfo M68kAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   static const MCFixupKindInfo Infos[M68k::NumTargetFixupKinds] = {
       {"fixup_M68k_Branch8", 0, 8, 0},
       {"fixup_M68k_PCIndexDisp8", 0, 8, 0},
+      {"fixup_M68k_SunPCIBD16", 0, 16, 0},
+      {"fixup_M68k_SunPCIBD32", 0, 32, 0},
   };
 
   if (Kind < FirstTargetFixupKind)
@@ -152,6 +154,15 @@ void M68kAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
       !isIntN(Size * 8, static_cast<int64_t>(Value))) {
     Asm->getContext().reportError(Fixup.getLoc(),
                                   "PC-relative displacement out of range");
+    return;
+  }
+  if (IsResolved &&
+      (Fixup.getKind() == M68k::fixup_M68k_SunPCIBD16 ||
+       Fixup.getKind() == M68k::fixup_M68k_SunPCIBD32) &&
+      !isIntN(Size * 8, static_cast<int64_t>(Value)) &&
+      !isUIntN(Size * 8, Value)) {
+    Asm->getContext().reportError(
+        Fixup.getLoc(), "Sun PC base displacement out of range");
     return;
   }
   // Check that uppper bits are either all zeros or all ones.
