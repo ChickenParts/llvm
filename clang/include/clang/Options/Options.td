@@ -3277,6 +3277,11 @@ defm gnu_import_reinclude : BoolFOption<"gnu-import-reinclude",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Re-enter imported headers on ordinary include in C and Objective-C">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_static_redecl : BoolFOption<"gnu-static-redecl",
+  LangOpts<"GNUStaticRedecl">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Allow static function definitions to override prior external linkage">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu89_inline : BoolFOption<"gnu89-inline",
   LangOpts<"GNUInline">, Default<!strconcat("!", c99.KeyPath, " && !", cplusplus.KeyPath)>,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
