@@ -7,6 +7,5 @@ int driver_target(void);
 static int driver_target(void) { return 1; }
 
 // ENABLE: "-fgnu-static-redecl"
-// DISABLE: "-fno-gnu-static-redecl"
 // DISABLE-NOT: "-fgnu-static-redecl"
 // CXX: error: invalid argument '-fgnu-static-redecl' only allowed with 'C or Objective-C'

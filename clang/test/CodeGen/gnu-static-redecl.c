@@ -11,9 +11,10 @@ int call_implicit_target(void) { return implicit_target(); }
 static int implicit_target(void) { return 9; }
 
 // IR: @address_before_definition = {{.*}}global ptr @explicit_target
+// The global initializer causes the static definition to be emitted first.
+// IR-LABEL: define internal i32 @explicit_target()
 // IR-LABEL: define dso_local i32 @call_before_definition()
 // IR: call i32 @explicit_target()
-// IR-LABEL: define internal i32 @explicit_target()
 // IR-LABEL: define dso_local i32 @call_implicit_target()
 // IR: call i32 @implicit_target()
 // IR-LABEL: define internal i32 @implicit_target()
