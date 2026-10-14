@@ -66,6 +66,11 @@ jmp pc@(external_default_word,d1:w:4)
 # ENC: jmp pc@(external_word:w,%d0:l)
 # ENC-NEXT: fixup A - offset: 4, value: external_word, kind: fixup_M68k_SunPCIBD16
 jmp pc@(external_word:w,d0)
+# An unresolved ELF RELA addend remains in the relocation entry rather than
+# the field, so its value is not constrained by the object-file placeholder.
+# ENC: jmp pc@(external_word_addend+65536:w,%d0:l)
+# ENC-NEXT: fixup A - offset: 4, value: external_word_addend+65536, kind: fixup_M68k_SunPCIBD16
+jmp pc@(external_word_addend+65536:w,d0)
 # ENC: jmp pc@(external_long:l,%d1:w:4)
 # ENC-NEXT: fixup A - offset: 4, value: external_long, kind: fixup_M68k_SunPCIBD32
 jmp pc@(external_long:l,d1:w:4)
@@ -78,6 +83,7 @@ movew pc@(external_long_move:l,d1:w:4),d6
 
 # RELOC: R_68K_PC32 external_default_word 0x2
 # RELOC: R_68K_16 external_word 0x0
+# RELOC: R_68K_16 external_word_addend 0x10000
 # RELOC: R_68K_32 external_long 0x0
 # RELOC: R_68K_16 external_word_move 0x0
 # RELOC: R_68K_32 external_long_move 0x0
