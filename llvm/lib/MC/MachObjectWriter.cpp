@@ -51,6 +51,7 @@ void MachObjectWriter::reset() {
   LocalSymbolData.clear();
   ExternalSymbolData.clear();
   UndefinedSymbolData.clear();
+  Stabs.clear();
   LOHContainer.reset();
   VersionInfo.Major = 0;
   VersionInfo.SDKVersion = VersionTuple();
@@ -414,7 +415,8 @@ void MachObjectWriter::writeNlist(MachSymbolData &MSD, const MCAssembler &Asm) {
   else
     Type = MachO::N_SECT;
 
-  // FIXME: Set STAB bits.
+  // STABS records are emitted separately because their names and values do
+  // not correspond to ordinary assembler symbols.
 
   if (Data.isPrivateExtern())
     Type |= MachO::N_PEXT;
@@ -598,7 +600,146 @@ void MachObjectWriter::computeSymbolTable(
 
     StringTable.add(Symbol.getName());
   }
+  for (const StabSymbolData &Stab : Stabs)
+    StringTable.add(Stab.Name);
   StringTable.finalize();
+
+  // STABS values are expressions instead of ordinary symbols. Resolve them
+  // only after layout so forward references get their final section and
+  // address, matching the historical assembler's behavior.
+  for (StabSymbolData &Stab : Stabs) {
+    Stab.StringIndex = StringTable.getOffset(Stab.Name);
+
+    auto ReportOutOfRange = [&] {
+      getContext().reportError(Stab.Loc,
+                               Twine(".stabs value is out of range for ") +
+                                   (is64Bit() ? "64-bit" : "32-bit") +
+                                   " Mach-O n_value");
+    };
+    auto EncodeAddress = [&](uint64_t Base, int64_t Addend) {
+      const uint64_t MaxAddress = is64Bit() ? UINT64_MAX : UINT32_MAX;
+      if (Addend >= 0) {
+        uint64_t PositiveAddend = Addend;
+        if (PositiveAddend > MaxAddress || Base > MaxAddress - PositiveAddend) {
+          ReportOutOfRange();
+          return false;
+        }
+        Stab.Address = Base + PositiveAddend;
+        return true;
+      }
+
+      // Avoid negating INT64_MIN directly.
+      uint64_t NegativeAddend = uint64_t(-(Addend + 1)) + 1;
+      if (Base >= NegativeAddend) {
+        Stab.Address = Base - NegativeAddend;
+        if (Stab.Address > MaxAddress) {
+          ReportOutOfRange();
+          return false;
+        }
+        return true;
+      }
+
+      uint64_t NegativeValue = NegativeAddend - Base;
+      const uint64_t MinSignedMagnitude =
+          uint64_t(1) << (is64Bit() ? 63 : 31);
+      if (NegativeValue > MinSignedMagnitude) {
+        ReportOutOfRange();
+        return false;
+      }
+      Stab.Address = (uint64_t(0) - NegativeValue) & MaxAddress;
+      return true;
+    };
+
+    int64_t AbsoluteValue;
+    if (Stab.Value->evaluateAsAbsolute(AbsoluteValue, Asm)) {
+      Stab.SectionIndex = 0;
+      EncodeAddress(0, AbsoluteValue);
+      continue;
+    }
+
+    MCValue RelocValue;
+    if (!Stab.Value->evaluateAsRelocatable(RelocValue, &Asm)) {
+      getContext().reportError(Stab.Loc,
+                               "unable to evaluate .stabs value expression");
+      continue;
+    }
+    const MCSymbol *ValueSymbol = RelocValue.getAddSym();
+    int64_t Addend = RelocValue.getConstant();
+    bool AliasEvaluationFailed = false;
+    if (RelocValue.getSubSym() || RelocValue.getSpecifier()) {
+      getContext().reportError(
+          Stab.Loc,
+          "unsupported .stabs value expression; expected an absolute value or "
+          "a symbol plus an offset");
+      continue;
+    }
+
+    // Mach-O aliases can remain as variable symbols when they include an
+    // addend. Resolve them explicitly so getSymbolAddress never reaches its
+    // fatal unresolved-variable path for a STABS expression.
+    while (ValueSymbol && ValueSymbol->isVariable()) {
+      MCValue AliasValue;
+      if (!ValueSymbol->getVariableValue()->evaluateAsRelocatable(AliasValue,
+                                                                   &Asm) ||
+          AliasValue.getSubSym() || AliasValue.getSpecifier()) {
+        getContext().reportError(Stab.Loc,
+                                 "unable to evaluate .stabs symbol alias");
+        AliasEvaluationFailed = true;
+        break;
+      }
+      int64_t AliasAddend = AliasValue.getConstant();
+      if ((AliasAddend > 0 && Addend > INT64_MAX - AliasAddend) ||
+          (AliasAddend < 0 && Addend < INT64_MIN - AliasAddend)) {
+        getContext().reportError(
+            Stab.Loc, ".stabs value expression addend is out of range");
+        AliasEvaluationFailed = true;
+        break;
+      }
+      Addend += AliasAddend;
+      ValueSymbol = AliasValue.getAddSym();
+    }
+
+    if (AliasEvaluationFailed)
+      continue;
+    if (!ValueSymbol) {
+      Stab.SectionIndex = 0;
+      EncodeAddress(0, Addend);
+      continue;
+    }
+    if (ValueSymbol->isUndefined()) {
+      getContext().reportError(Stab.Loc,
+                               "undefined symbol in .stabs value expression");
+      continue;
+    }
+
+    if (ValueSymbol->isAbsolute()) {
+      Stab.SectionIndex = 0;
+      EncodeAddress(getSymbolAddress(*ValueSymbol), Addend);
+      continue;
+    }
+    if (!ValueSymbol->isInSection()) {
+      getContext().reportError(Stab.Loc,
+                               "invalid symbol in .stabs value expression");
+      continue;
+    }
+
+    if (!EncodeAddress(getSymbolAddress(*ValueSymbol), Addend))
+      continue;
+    const MCSymbol &SectionSymbol = findAliasedSymbol(*ValueSymbol);
+    if (SectionSymbol.isAbsolute()) {
+      Stab.SectionIndex = 0;
+      continue;
+    }
+    if (!SectionSymbol.isInSection()) {
+      getContext().reportError(Stab.Loc,
+                               "invalid symbol in .stabs value expression");
+      continue;
+    }
+    Stab.SectionIndex = SectionIndexMap.lookup(&SectionSymbol.getSection());
+    if (!Stab.SectionIndex)
+      getContext().reportError(Stab.Loc,
+                               "invalid section for .stabs value expression");
+  }
 
   // Build the symbol arrays but only for non-local symbols.
   //
@@ -662,7 +803,8 @@ void MachObjectWriter::computeSymbolTable(
   llvm::sort(UndefinedSymbolData);
 
   // Set the symbol indices.
-  Index = 0;
+  // STABS records precede regular local symbols in the local nlist range.
+  Index = Stabs.size();
   for (auto *SymbolData :
        {&LocalSymbolData, &ExternalSymbolData, &UndefinedSymbolData})
     for (MachSymbolData &Entry : *SymbolData)
@@ -682,6 +824,12 @@ void MachObjectWriter::computeSymbolTable(
         Rel.MRE.r_word1 = (Rel.MRE.r_word1 & 0xff) | Index << 8 | (1 << 4);
     }
   }
+}
+
+void MachObjectWriter::addStabsDirective(StringRef Name, uint8_t Type,
+                                         uint8_t Other, uint16_t Desc,
+                                         const MCExpr *Value, SMLoc Loc) {
+  Stabs.push_back({Name.str(), Type, Other, Desc, Value, Loc});
 }
 
 void MachObjectWriter::computeSectionAddresses(const MCAssembler &Asm) {
@@ -878,8 +1026,8 @@ uint64_t MachObjectWriter::writeObject() {
   }
 
   // Add the symbol table load command sizes, if used.
-  unsigned NumSymbols = LocalSymbolData.size() + ExternalSymbolData.size() +
-    UndefinedSymbolData.size();
+  unsigned NumSymbols = Stabs.size() + LocalSymbolData.size() +
+                        ExternalSymbolData.size() + UndefinedSymbolData.size();
   bool SupportsDysymtab = TargetObjectWriter->supportsDysymtab();
   if (NumSymbols) {
     ++NumLoadCommands;
@@ -1036,7 +1184,7 @@ uint64_t MachObjectWriter::writeObject() {
   // Write the symbol table load command, if used.
   if (NumSymbols) {
     unsigned FirstLocalSymbol = 0;
-    unsigned NumLocalSymbols = LocalSymbolData.size();
+    unsigned NumLocalSymbols = Stabs.size() + LocalSymbolData.size();
     unsigned FirstExternalSymbol = FirstLocalSymbol + NumLocalSymbols;
     unsigned NumExternalSymbols = ExternalSymbolData.size();
     unsigned FirstUndefinedSymbol = FirstExternalSymbol + NumExternalSymbols;
@@ -1150,6 +1298,16 @@ uint64_t MachObjectWriter::writeObject() {
     // FIXME: Check that offsets match computed ones.
 
     // Write the symbol table entries.
+    for (const StabSymbolData &Entry : Stabs) {
+      W.write<uint32_t>(Entry.StringIndex);
+      W.OS << char(Entry.Type);
+      W.OS << char(Entry.SectionIndex);
+      W.write<uint16_t>(Entry.Desc);
+      if (is64Bit())
+        W.write<uint64_t>(Entry.Address);
+      else
+        W.write<uint32_t>(Entry.Address);
+    }
     for (auto *SymbolData :
          {&LocalSymbolData, &ExternalSymbolData, &UndefinedSymbolData})
       for (MachSymbolData &Entry : *SymbolData)

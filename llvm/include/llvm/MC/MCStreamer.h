@@ -571,6 +571,12 @@ public:
   /// \param DescValue - The value to set into the n_desc field.
   virtual void emitSymbolDesc(MCSymbol *Symbol, unsigned DescValue);
 
+  /// Emit a Mach-O STABS record. The generic streamer reports an error; only
+  /// streamers with a native representation should override this method.
+  virtual void emitStabsDirective(StringRef Name, uint8_t Type, uint8_t Other,
+                                  uint16_t Desc, const MCExpr *Value,
+                                  SMLoc Loc = {});
+
   /// Start emitting COFF symbol definition
   ///
   /// \param Symbol - The symbol to have its External & Type fields set.
