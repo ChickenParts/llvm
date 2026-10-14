@@ -2346,8 +2346,8 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
       return false;
     };
 
-    // Conditions ending in s, such as vs, are complete aliases before the
-    // final s can also be interpreted as the legacy short-branch suffix.
+    // Conditions ending in s, such as vs, are complete aliases before another
+    // trailing s is interpreted as a legacy suffix.
     if (IsBranchSuffix(Suffix) ||
         (Suffix.ends_with_insensitive("s") &&
          IsBranchSuffix(Suffix.drop_back())))
