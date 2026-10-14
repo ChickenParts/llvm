@@ -1,6 +1,6 @@
 // RUN: %clang_cc1 -std=gnu89 -fgnu-static-redecl -Wno-implicit-function-declaration -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
 // RUN: %clang_cc1 -std=gnu89 -fgnu-static-redecl -Wno-implicit-function-declaration -emit-obj -o %t.o %s
-// RUN: %llvm-nm --defined-only %t.o | FileCheck %s --check-prefix=NM
+// RUN: llvm-nm --defined-only %t.o | FileCheck %s --check-prefix=NM
 
 int explicit_target(void);
 int (*address_before_definition)(void) = explicit_target;
