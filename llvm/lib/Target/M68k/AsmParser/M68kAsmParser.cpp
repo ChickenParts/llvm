@@ -2018,6 +2018,25 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
     MemOp.Op = M68kMemOp::Kind::RegIndirect;
   }
 
+  // PC brief-index operands use a 32-bit MC register plus a separate size
+  // bit, while full-format operands select the word or long index through
+  // their register class. Keep the brief representation for explicit :b or
+  // a resolved signed-byte default displacement; convert a word index when
+  // the source requires the full-format path.
+  if (HasIndex && MemOp.OuterReg == M68k::PC && !MemOp.IndexLong &&
+      getM68kMCRegisterClass(M68k::XR32RegClassID)
+          .contains(MemOp.InnerReg)) {
+    bool NeedsFullFormat = MemOp.DispSize == 16 || MemOp.DispSize == 32;
+    if (!NeedsFullFormat && MemOp.AtLeast68020 && MemOp.DispSize != 8) {
+      int64_t Value;
+      NeedsFullFormat = !MemOp.OuterDisp->evaluateAsAbsolute(Value) ||
+                        !isInt<8>(Value);
+    }
+    if (NeedsFullFormat)
+      MemOp.InnerReg =
+          MRI->getSubReg(MemOp.InnerReg, M68k::MxSubRegIndex16Lo);
+  }
+
   Operands.push_back(M68kOperand::createMemOp(MemOp, Start, End));
   return ParseStatus::Success;
 }
