@@ -1561,13 +1561,18 @@ ParseStatus M68kAsmParser::parseDRegPair(OperandVector &Operands) {
   // This operand class is also considered for ordinary MULU.L register
   // operands. Check for the pair delimiter before consuming anything so
   // those operands can fall back to the normal data-register matcher.
-  if (getLexer().isNot(AsmToken::Percent))
-    return ParseStatus::NoMatch;
-  AsmToken Lookahead[2];
-  if (getLexer().peekTokens(Lookahead) != 2 ||
-      Lookahead[0].isNot(AsmToken::Identifier) ||
-      Lookahead[1].isNot(AsmToken::Colon))
-    return ParseStatus::NoMatch;
+  if (getLexer().is(AsmToken::Percent)) {
+    AsmToken Lookahead[2];
+    if (getLexer().peekTokens(Lookahead) != 2 ||
+        Lookahead[0].isNot(AsmToken::Identifier) ||
+        Lookahead[1].isNot(AsmToken::Colon))
+      return ParseStatus::NoMatch;
+  } else {
+    if ((!RegisterPrefixOptional.getValue() && !ParseSunSyntax) ||
+        getLexer().isNot(AsmToken::Identifier) ||
+        getLexer().peekTok().isNot(AsmToken::Colon))
+      return ParseStatus::NoMatch;
+  }
 
   SMLoc Start = getLexer().getLoc();
   MCRegister Dq, Dr;
