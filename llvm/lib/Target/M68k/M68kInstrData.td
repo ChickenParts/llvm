@@ -214,28 +214,39 @@ foreach AM = MxMoveSrcAMs in {
 // Explicit Sun indexed-PC base-width records are needed because :w and :l
 // select a physical extension width and absolute fixup semantics. The long
 // records are assembler-only aliases of existing canonical full-long forms.
-def MOV16dPCIBD32W
-    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD32W,
-                MxMoveSrcOpEnc_lbdw> {
-  let Pattern = [];
+multiclass MxMoveSunPCIBDReg<MxType TYPE, string REG> {
+  def NAME#PCIBD32W
+      : MxMove_RM<TYPE, REG,
+                  !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD32W"),
+                  MxMoveSrcOpEnc_lbdw> {
+    let Pattern = [];
+  }
+  def NAME#PCIBD16W
+      : MxMove_RM<TYPE, REG,
+                  !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD16W"),
+                  MxMoveSrcOpEnc_Lbdw> {
+    let Pattern = [];
+  }
+  def NAME#PCIBD32L
+      : MxMove_RM<TYPE, REG,
+                  !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD32L"),
+                  MxMoveSrcOpEnc_lbdl> {
+    let Pattern = [];
+    let isAsmParserOnly = 1;
+  }
+  def NAME#PCIBD16L
+      : MxMove_RM<TYPE, REG,
+                  !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD16L"),
+                  MxMoveSrcOpEnc_Lbdl> {
+    let Pattern = [];
+    let isAsmParserOnly = 1;
+  }
 }
-def MOV16dPCIBD16W
-    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD16W,
-                MxMoveSrcOpEnc_Lbdw> {
-  let Pattern = [];
-}
-def MOV16dPCIBD32L
-    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD32L,
-                MxMoveSrcOpEnc_lbdl> {
-  let Pattern = [];
-  let isAsmParserOnly = 1;
-}
-def MOV16dPCIBD16L
-    : MxMove_RM<MxType16, "d", MxOp16AddrMode_PCIBD16L,
-                MxMoveSrcOpEnc_Lbdl> {
-  let Pattern = [];
-  let isAsmParserOnly = 1;
-}
+
+foreach REG = ["r", "a", "d"] in
+foreach TYPE = !if(!eq(REG, "d"), [MxType8, MxType16, MxType32],
+                                  [MxType16, MxType32]) in
+defm MOV#TYPE.Size#REG : MxMoveSunPCIBDReg<TYPE, REG>;
 
 // Tail call version
 let Pattern = [(null_frag)] in {
@@ -267,6 +278,53 @@ class MxMove_MM_Safe<MxType TYPE, PatFrag StoreLoad,
              [(StoreLoad DST.Pat:$dst, SRC.Pat:$src)],
              MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
                             DST_ENC, SRC_ENC>>;
+
+multiclass MxMoveSunPCIBDMemory<MxType TYPE, string DST_AM> {
+    def NAME#PCIBD32W
+        : MxMove_MM_Safe<TYPE,
+                         !cast<PatFrag>("Mxstoreloadi"#TYPE.Size#"_safe"),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_"#DST_AM),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD32W"),
+                         !cast<MxEncMemOp>("MxMoveDstOpEnc_"#DST_AM),
+                         MxMoveSrcOpEnc_lbdw> {
+      let Pattern = [];
+    }
+    def NAME#PCIBD16W
+        : MxMove_MM_Safe<TYPE,
+                         !cast<PatFrag>("Mxstoreloadi"#TYPE.Size#"_safe"),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_"#DST_AM),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD16W"),
+                         !cast<MxEncMemOp>("MxMoveDstOpEnc_"#DST_AM),
+                         MxMoveSrcOpEnc_Lbdw> {
+      let Pattern = [];
+    }
+    def NAME#PCIBD32L
+        : MxMove_MM_Safe<TYPE,
+                         !cast<PatFrag>("Mxstoreloadi"#TYPE.Size#"_safe"),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_"#DST_AM),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD32L"),
+                         !cast<MxEncMemOp>("MxMoveDstOpEnc_"#DST_AM),
+                         MxMoveSrcOpEnc_lbdl> {
+      let Pattern = [];
+      let isAsmParserOnly = 1;
+    }
+    def NAME#PCIBD16L
+        : MxMove_MM_Safe<TYPE,
+                         !cast<PatFrag>("Mxstoreloadi"#TYPE.Size#"_safe"),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_"#DST_AM),
+                         !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD16L"),
+                         !cast<MxEncMemOp>("MxMoveDstOpEnc_"#DST_AM),
+                         MxMoveSrcOpEnc_Lbdl> {
+      let Pattern = [];
+      let isAsmParserOnly = 1;
+    }
+}
+
+foreach DST_AM = MxMoveDstAMs in {
+  defm MOV8#DST_AM : MxMoveSunPCIBDMemory<MxType8, DST_AM>;
+  defm MOV16#DST_AM : MxMoveSunPCIBDMemory<MxType16, DST_AM>;
+  defm MOV32#DST_AM : MxMoveSunPCIBDMemory<MxType32, DST_AM>;
+}
 
 foreach DST_AM = MxMoveDstAMs in
 foreach SRC_AM = MxMoveSrcAMs in {
@@ -633,6 +691,25 @@ foreach AM = ["p", "f", "b", "q", "k", "l", "L"] in
 def LEA32 # AM : MxLEA<!cast<MxOpBundle>("MxOp32AddrMode_"#AM),
                        !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
 
+def LEA32PCIBD32W
+    : MxLEA<MxOp32AddrMode_PCIBD32W, MxEncAddrMode_lbdw<"src">> {
+  let Pattern = [];
+}
+def LEA32PCIBD16W
+    : MxLEA<MxOp32AddrMode_PCIBD16W, MxEncAddrMode_Lbdw<"src">> {
+  let Pattern = [];
+}
+def LEA32PCIBD32L
+    : MxLEA<MxOp32AddrMode_PCIBD32L, MxEncAddrMode_lbdl<"src">> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
+def LEA32PCIBD16L
+    : MxLEA<MxOp32AddrMode_PCIBD16L, MxEncAddrMode_Lbdl<"src">> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
+
 //===----------------------------------------------------------------------===//
 // PEA
 //===----------------------------------------------------------------------===//
@@ -650,6 +727,19 @@ class MxPEA<MxOpBundle SRC, MxEncMemOp SRC_ENC>
 foreach AM = ["j", "p", "f", "b", "q", "k", "l", "L"] in
 def PEA # AM : MxPEA<!cast<MxOpBundle>("MxOp32AddrMode_"#AM),
                      !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
+
+def PEAPCIBD32W
+    : MxPEA<MxOp32AddrMode_PCIBD32W, MxEncAddrMode_lbdw<"src">>;
+def PEAPCIBD16W
+    : MxPEA<MxOp32AddrMode_PCIBD16W, MxEncAddrMode_Lbdw<"src">>;
+def PEAPCIBD32L
+    : MxPEA<MxOp32AddrMode_PCIBD32L, MxEncAddrMode_lbdl<"src">> {
+  let isAsmParserOnly = 1;
+}
+def PEAPCIBD16L
+    : MxPEA<MxOp32AddrMode_PCIBD16L, MxEncAddrMode_Lbdl<"src">> {
+  let isAsmParserOnly = 1;
+}
 
 // Keep absolute-word selection explicit, like the long divide absolute-word
 // forms. Unqualified PEA operands continue to use the absolute-long record.

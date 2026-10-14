@@ -981,8 +981,8 @@ foreach size = [8, 16, 32] in {
                     !cast<PatFrag>("Mxi"#size#"immSExt"#size)>;
 } // foreach size = [8, 16, 32]
 
-// Explicit Sun full-format PC base displacement variants used by MOVE.W.
-foreach size = [16] in {
+// Explicit Sun full-format PC base displacement variants used by MC families.
+foreach size = [8, 16, 32] in {
   def MxOp#size#AddrMode_PCIBD32W
     : MxOpBundle<size, MxPCIBD32W, MxCP_PCIBD>;
   def MxOp#size#AddrMode_PCIBD16W
