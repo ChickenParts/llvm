@@ -136,6 +136,21 @@ private:
     MCSection *Section;
   };
 
+  struct StabSymbolData {
+    std::string Name;
+    uint8_t Type;
+    // The historical .stabs n_other operand is replaced by the resolved
+    // section number for section-relative values, or NO_SECT for absolutes.
+    uint8_t Other;
+    uint16_t Desc;
+    const MCExpr *Value;
+    SMLoc Loc;
+    uint32_t StringIndex = 0;
+    uint8_t SectionIndex = 0;
+    // Encoded as a signed-or-unsigned n_value bit pattern at the target width.
+    uint64_t Address = 0;
+  };
+
   /// The target specific Mach-O writer instance.
   std::unique_ptr<MCMachObjectTargetWriter> TargetObjectWriter;
 
@@ -169,6 +184,7 @@ private:
   std::vector<MachSymbolData> LocalSymbolData;
   std::vector<MachSymbolData> ExternalSymbolData;
   std::vector<MachSymbolData> UndefinedSymbolData;
+  std::vector<StabSymbolData> Stabs;
 
   /// @}
 
@@ -210,6 +226,8 @@ public:
     return IndirectSymbols;
   }
   std::vector<DataRegionData> &getDataRegions() { return DataRegions; }
+  void addStabsDirective(StringRef Name, uint8_t Type, uint8_t Other,
+                         uint16_t Desc, const MCExpr *Value, SMLoc Loc);
   const llvm::SmallVectorImpl<MCSection *> &getSectionOrder() const {
     return SectionOrder;
   }

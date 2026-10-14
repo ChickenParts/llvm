@@ -1460,6 +1460,12 @@ void MCStreamer::emitSubsectionsViaSymbols() {
       "emitSubsectionsViaSymbols only supported on Mach-O targets");
 }
 void MCStreamer::emitSymbolDesc(MCSymbol *Symbol, unsigned DescValue) {}
+
+void MCStreamer::emitStabsDirective(StringRef, uint8_t, uint8_t, uint16_t,
+                                    const MCExpr *, SMLoc Loc) {
+  getContext().reportError(
+      Loc, "STABS directives are only supported for Mach-O object output");
+}
 void MCStreamer::beginCOFFSymbolDef(const MCSymbol *Symbol) {
   llvm_unreachable("this directive only supported on COFF targets");
 }
