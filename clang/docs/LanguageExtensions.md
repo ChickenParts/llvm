@@ -38,6 +38,18 @@ not change C++ semantics. Assignments through casts of const objects and casts
 of non-objects remain invalid, and cast types outside the scalar types continue
 to use ordinary diagnostics.
 
+## GNU static function redeclarations
+
+The opt-in `-fgnu-static-redecl` flag enables the historical GNU C rule that a
+file-scope `static` function definition can override the external linkage of
+an earlier compatible function declaration in the same translation unit. The
+function and references made through its earlier declarations then have
+internal linkage. This rule applies to functions only; variables and prior
+function definitions retain their ordinary linkage diagnostics.
+
+This extension is disabled by default and applies to C and Objective-C. Clang
+rejects the option in other language modes, including C++.
+
 (langext-feature_check)=
 (langext-feature-check)=
 

@@ -3741,6 +3741,18 @@ static bool canRedefineFunction(const FunctionDecl *FD,
           FD->getStorageClass() == SC_Extern);
 }
 
+static bool isGNUStaticFunctionRedeclaration(const FunctionDecl *New,
+                                             const FunctionDecl *Old,
+                                             bool NewDeclIsDefn,
+                                             const LangOptions &LangOpts) {
+  return LangOpts.GNUStaticRedecl && !LangOpts.CPlusPlus && NewDeclIsDefn &&
+         New->getStorageClass() == SC_Static &&
+         Old->hasExternalFormalLinkage() && !Old->getDefinition() &&
+         !New->getTemplateSpecializationInfo() &&
+         !isa<CXXMethodDecl>(New) && !isa<CXXMethodDecl>(Old) &&
+         !canRedefineFunction(Old, LangOpts);
+}
+
 const AttributedType *Sema::getCallingConvAttributedType(QualType T) const {
   const AttributedType *AT = T->getAs<AttributedType>();
   while (AT && !AT->isCallingConv())
@@ -3951,7 +3963,9 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
       New->getStorageClass() == SC_Static &&
       Old->hasExternalFormalLinkage() &&
       !New->getTemplateSpecializationInfo() &&
-      !canRedefineFunction(Old, getLangOpts())) {
+      !canRedefineFunction(Old, getLangOpts()) &&
+      !isGNUStaticFunctionRedeclaration(New, Old, NewDeclIsDefn,
+                                         getLangOpts())) {
     if (getLangOpts().MicrosoftExt) {
       Diag(New->getLocation(), diag::ext_static_non_static) << New;
       Diag(OldLocation, PrevDiag) << Old << Old->getType();
@@ -12764,6 +12778,16 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
                           DeclIsDefn)) {
       NewFD->setInvalidDecl();
       return Redeclaration;
+    }
+
+    if (FunctionDecl *OldFD = OldDecl->getAsFunction()) {
+      if (isGNUStaticFunctionRedeclaration(NewFD, OldFD, DeclIsDefn,
+                                           getLangOpts())) {
+        FunctionDecl *CanonicalOldFD = OldFD->getCanonicalDecl();
+        CanonicalOldFD->setStorageClass(SC_Static);
+        for (FunctionDecl *Redecl : OldFD->redecls())
+          Redecl->invalidateCachedLinkage();
+      }
     }
 
     Previous.clear();

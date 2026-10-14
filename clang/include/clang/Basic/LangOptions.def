@@ -86,6 +86,8 @@ LANGOPT(AsmPreprocessor   , 1, 0, Benign, "preprocessor in asm mode")
 LANGOPT(GNUMode           , 1, 1, NotCompatible, "GNU extensions")
 LANGOPT(GNUKeywords       , 1, 1, NotCompatible, "GNU keywords")
 LANGOPT(GNULValueCasts    , 1, 0, NotCompatible, "GNU C cast expressions are assignable")
+LANGOPT(GNUStaticRedecl   , 1, 0, NotCompatible,
+        "GNU C static function redeclarations override prior external linkage")
 VALUE_LANGOPT(GNUCVersion , 32, 0, NotCompatible, "GNU C compatibility version")
 LANGOPT(DisableKNRFunctions, 1, 0, NotCompatible, "require function types to have a prototype")
 LANGOPT(Digraphs          , 1, 0, NotCompatible, "digraphs")

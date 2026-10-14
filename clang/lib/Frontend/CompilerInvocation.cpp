@@ -4143,6 +4143,13 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 #include "clang/Options/Options.inc"
 #undef LANG_OPTION_WITH_MARSHALLING
 
+  if (Opts.GNUStaticRedecl && IK.getLanguage() != Language::C &&
+      IK.getLanguage() != Language::ObjC) {
+    Diags.Report(diag::err_drv_argument_only_allowed_with)
+        << "-fgnu-static-redecl" << "C or Objective-C";
+    Opts.GNUStaticRedecl = false;
+  }
+
   // "Modules semantics" (e.g. cross-translation-unit declaration merging) are
   // needed for both Clang (header) modules and C++20 modules, so enable them
   // for either.
