@@ -64,6 +64,12 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
                       const MCSubtargetInfo &STI) const;
 
   template <unsigned Size>
+  void encodeSunPCIBDDisp(const MCInst &MI, unsigned OpIdx,
+                          unsigned InsertPos, APInt &Value,
+                          SmallVectorImpl<MCFixup> &Fixups,
+                          const MCSubtargetInfo &STI) const;
+
+  template <unsigned Size>
   void encodePCRelImm(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                       APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                       const MCSubtargetInfo &STI) const;
@@ -190,6 +196,36 @@ void M68kMCCodeEmitter::encodeRelocImm(const MCInst &MI, unsigned OpIdx,
     // Relocatable address
     unsigned InsertByte = getBytePosition<Size>(InsertPos);
     addFixup(Fixups, InsertByte, Expr, MCFixup::getDataKindForSize(Size / 8));
+  }
+}
+
+template <unsigned Size>
+void M68kMCCodeEmitter::encodeSunPCIBDDisp(
+    const MCInst &MI, unsigned OpIdx, unsigned InsertPos, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
+  static_assert(Size == 16 || Size == 32,
+                "Sun PC-index base displacements are word or long");
+  using value_t = typename select_uint_t<Size>::type;
+  const MCOperand &MCO = MI.getOperand(OpIdx);
+  if (MCO.isImm()) {
+    Value |= M68k::swapWord<value_t>(static_cast<value_t>(MCO.getImm()));
+  } else if (MCO.isExpr()) {
+    const MCExpr *Expr = MCO.getExpr();
+
+    // Absolute values are range-checked by the Sun operand matcher. Keep
+    // unresolved expressions in a target fixup so the backend can apply the
+    // same width check after forward label differences have been resolved.
+    int64_t Addr;
+    if (Expr->evaluateAsAbsolute(Addr)) {
+      Value |= M68k::swapWord<value_t>(static_cast<value_t>(Addr));
+      return;
+    }
+
+    unsigned InsertByte = getBytePosition<Size>(InsertPos);
+    constexpr unsigned Kind =
+        Size == 16 ? M68k::fixup_M68k_SunPCIBD16
+                   : M68k::fixup_M68k_SunPCIBD32;
+    addFixup(Fixups, InsertByte, Expr, Kind);
   }
 }
 

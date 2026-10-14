@@ -39,11 +39,20 @@ jmp pc@(4294967295:l,d0)
 # differences are resolved as written; the assembler does not subtract PC.
 # ENC: jmp pc@(pc_target-pc_base-2:w,%d0:l)
 # ENC-SAME: encoding: [0x4e,0xfb,0x09,0x20,A,A]
-# ENC-NEXT: fixup A - offset: 4, value: pc_target-pc_base-2, kind: FK_Data_2
+# ENC-NEXT: fixup A - offset: 4, value: pc_target-pc_base-2, kind: fixup_M68k_SunPCIBD16
 pc_base:
 jmp pc@(pc_target-pc_base-2:w,d0)
 nop
 pc_target:
+
+# Forward differences are checked after layout and accept either a signed
+# displacement or an unsigned field bit pattern at the selected width.
+word_unsigned_start:
+jmp pc@(word_unsigned_end-word_unsigned_start+65529:w,d0)
+word_unsigned_end:
+long_unsigned_start:
+jmp pc@(long_unsigned_end-long_unsigned_start+4294967287:l,d0)
+long_unsigned_end:
 
 # A default unresolved base displacement uses the full long form, but the
 # explicitly word-sized index remains word-sized.
@@ -55,16 +64,16 @@ jmp pc@(external_default_word,d1:w:4)
 # NeXT GAS uses ordinary absolute-width relocations for explicit :w/:l base
 # displacements. Unqualified unresolved Sun displacements remain PC-relative.
 # ENC: jmp pc@(external_word:w,%d0:l)
-# ENC-NEXT: fixup A - offset: 4, value: external_word, kind: FK_Data_2
+# ENC-NEXT: fixup A - offset: 4, value: external_word, kind: fixup_M68k_SunPCIBD16
 jmp pc@(external_word:w,d0)
 # ENC: jmp pc@(external_long:l,%d1:w:4)
-# ENC-NEXT: fixup A - offset: 4, value: external_long, kind: FK_Data_4
+# ENC-NEXT: fixup A - offset: 4, value: external_long, kind: fixup_M68k_SunPCIBD32
 jmp pc@(external_long:l,d1:w:4)
 # ENC: move.w pc@(external_word_move:w,%d0:l:2), %d6
-# ENC-NEXT: fixup A - offset: 4, value: external_word_move, kind: FK_Data_2
+# ENC-NEXT: fixup A - offset: 4, value: external_word_move, kind: fixup_M68k_SunPCIBD16
 movew pc@(external_word_move:w,d0:l:2),d6
 # ENC: move.w pc@(external_long_move:l,%d1:w:4), %d6
-# ENC-NEXT: fixup A - offset: 4, value: external_long_move, kind: FK_Data_4
+# ENC-NEXT: fixup A - offset: 4, value: external_long_move, kind: fixup_M68k_SunPCIBD32
 movew pc@(external_long_move:l,d1:w:4),d6
 
 # RELOC: R_68K_PC32 external_default_word 0x2

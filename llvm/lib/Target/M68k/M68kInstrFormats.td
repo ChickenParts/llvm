@@ -349,16 +349,16 @@ class MxEncAddrMode_PCIBD<string opnd_name, int bd_size, string bd_encoder,
 }
 
 class MxEncAddrMode_lbdw<string opnd_name>
-    : MxEncAddrMode_PCIBD<opnd_name, 2, "encodeRelocImm<16>",
+    : MxEncAddrMode_PCIBD<opnd_name, 2, "encodeSunPCIBDDisp<16>",
                           "DecodePCRelDisp16", true>;
 class MxEncAddrMode_Lbdw<string opnd_name>
-    : MxEncAddrMode_PCIBD<opnd_name, 2, "encodeRelocImm<16>",
+    : MxEncAddrMode_PCIBD<opnd_name, 2, "encodeSunPCIBDDisp<16>",
                           "DecodePCRelDisp16", false>;
 class MxEncAddrMode_lbdl<string opnd_name>
-    : MxEncAddrMode_PCIBD<opnd_name, 4, "encodeRelocImm<32>",
+    : MxEncAddrMode_PCIBD<opnd_name, 4, "encodeSunPCIBDDisp<32>",
                           "DecodeImm32", true>;
 class MxEncAddrMode_Lbdl<string opnd_name>
-    : MxEncAddrMode_PCIBD<opnd_name, 4, "encodeRelocImm<32>",
+    : MxEncAddrMode_PCIBD<opnd_name, 4, "encodeSunPCIBDDisp<32>",
                           "DecodeImm32", false>;
 
 class MxEncSize<bits<2> value> {
