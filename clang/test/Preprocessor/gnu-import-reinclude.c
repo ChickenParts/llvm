@@ -3,6 +3,7 @@
 // RUN: %clang_cc1 -fsyntax-only -fgnu-import-reinclude -verify=enabled %s
 // RUN: %clang_cc1 -fsyntax-only -fgnu-import-reinclude -fno-gnu-import-reinclude -verify=disabled %s
 // RUN: %clang_cc1 -x objective-c -fsyntax-only -fgnu-import-reinclude -verify=enabled %s
+// enabled-no-diagnostics
 
 #import "Inputs/gnu-import-reinclude/reenter.h"
 #undef IMPORT_REINCLUDE_MARKER
