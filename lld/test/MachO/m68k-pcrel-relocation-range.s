@@ -44,7 +44,7 @@
 
 # RANGE: error: PC-relative relocation addend out of range
 # ELF: R_68K_PC8 external 0x1
-# LATE: {{.*}}4efb08fe
+# LATE: {{.*}}4efb 08fe
 # POSITIVE: {{.*}}4efb087f
 # NEGATIVE: {{.*}}4efb0880
 # CROSS: {{.*}}4efb0802
