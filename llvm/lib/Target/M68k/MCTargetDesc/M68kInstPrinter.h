@@ -213,6 +213,22 @@ private:
                        raw_ostream &O) {
     printPCIBDMem<32>(MI, Address, opNum, O);
   }
+  void printSunPCIBD32WMem(const MCInst *MI, uint64_t Address,
+                           unsigned opNum, raw_ostream &O) {
+    printSunPCIBDMem<32, 16>(MI, Address, opNum, O);
+  }
+  void printSunPCIBD16WMem(const MCInst *MI, uint64_t Address,
+                           unsigned opNum, raw_ostream &O) {
+    printSunPCIBDMem<16, 16>(MI, Address, opNum, O);
+  }
+  void printSunPCIBD32LMem(const MCInst *MI, uint64_t Address,
+                           unsigned opNum, raw_ostream &O) {
+    printSunPCIBDMem<32, 32>(MI, Address, opNum, O);
+  }
+  void printSunPCIBD16LMem(const MCInst *MI, uint64_t Address,
+                           unsigned opNum, raw_ostream &O) {
+    printSunPCIBDMem<16, 32>(MI, Address, opNum, O);
+  }
 };
 } // end namespace llvm
 

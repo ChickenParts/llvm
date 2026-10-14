@@ -195,6 +195,28 @@ def JMP32L : MxJMP<MxJMPPCIFull16, MxEncAddrMode_L<"dst">> {
   let Pattern = [];
 }
 
+// Explicit Sun full-format base displacements use absolute fixups. The :w
+// forms have a distinct encoding and can be disassembled directly; :l aliases
+// share bytes with the canonical full-long PC-index instructions.
+def JMP32lbdw
+    : MxJMP<MxPCIBD32W, MxEncAddrMode_lbdw<"dst">> {
+  let Pattern = [];
+}
+def JMP32Lbdw
+    : MxJMP<MxPCIBD16W, MxEncAddrMode_Lbdw<"dst">> {
+  let Pattern = [];
+}
+def JMP32lbdl
+    : MxJMP<MxPCIBD32L, MxEncAddrMode_lbdl<"dst">> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
+def JMP32Lbdl
+    : MxJMP<MxPCIBD16L, MxEncAddrMode_Lbdl<"dst">> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
+
 
 
 // FIXME Support 16 bit indirect jump.
