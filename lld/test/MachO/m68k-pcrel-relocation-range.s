@@ -18,6 +18,14 @@
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/pc16-negative-fit.s -o /dev/null
 # RUN: not llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/pc16-positive-overflow.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
 # RUN: not llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/pc16-negative-overflow.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: llvm-mc -triple=m68k-next-nextstep -mcpu=M68020 -filetype=obj %t/pc32-max.s -o %t/pc32-max.o
+# RUN: llvm-readobj --sections --section-data %t/pc32-max.o | FileCheck %s --check-prefix=PC32-MAX
+# RUN: llvm-mc -triple=m68k-next-nextstep -mcpu=M68020 -filetype=obj %t/pc32-min.s -o %t/pc32-min.o
+# RUN: llvm-readobj --sections --section-data %t/pc32-min.o | FileCheck %s --check-prefix=PC32-MIN
+# RUN: not llvm-mc -triple=m68k-next-nextstep -mcpu=M68020 -filetype=obj %t/pc32-over-max.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not llvm-mc -triple=m68k-next-nextstep -mcpu=M68020 -filetype=obj %t/pc32-under-min.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not llvm-mc -triple=m68k-unknown-macho -mcpu=M68020 -filetype=obj %t/pc32-over-max.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not llvm-mc -triple=m68k-unknown-macho -mcpu=M68020 -filetype=obj %t/pc32-under-min.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
 # RUN: llvm-mc -triple=m68k-unknown-linux-gnu -mcpu=M68040 -filetype=obj %t/pc8-late-overflow.s -o %t/elf.o
 # RUN: llvm-readobj --relocations %t/elf.o | FileCheck %s --check-prefix=ELF
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/late-main.s -o %t/late-main.o
@@ -43,7 +51,11 @@
 # addend separately and is unaffected by this field-width constraint.
 
 # RANGE: error: PC-relative relocation addend out of range
+# RANGE-NOT: Assertion
+# RANGE-NOT: PLEASE submit a bug report
 # ELF: R_68K_PC8 external 0x1
+# PC32-MAX: 0000: 61FF7FFF FFFF
+# PC32-MIN: 0000: 61FF8000 0000
 # LATE: {{.*}}4efb 08fe
 # POSITIVE: {{.*}}4efb087f
 # NEGATIVE: {{.*}}4efb0880
@@ -79,6 +91,18 @@ dbra %d0, external+32770
 #--- pc16-negative-overflow.s
 .space 32767
 dbra %d0, external
+
+#--- pc32-max.s
+bsr.l external+2147483649
+
+#--- pc32-min.s
+bsr.l external-2147483646
+
+#--- pc32-over-max.s
+bsr.l external+2147483650
+
+#--- pc32-under-min.s
+bsr.l external-2147483647
 
 #--- late-main.s
 .section __TEXT,__text
