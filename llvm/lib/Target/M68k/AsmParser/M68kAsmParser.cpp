@@ -1242,8 +1242,8 @@ bool M68kAsmParser::parseRegisterName(MCRegister &RegNo, SMLoc Loc,
     return true;
   }
 
-  // CCR and SR register
-  if (RegisterNameLower == "ccr") {
+  // CCR and SR register.  GAS accepted both CC and CCR for the CCR register.
+  if (RegisterNameLower == "cc" || RegisterNameLower == "ccr") {
     RegNo = M68k::CCR;
     return true;
   } else if (RegisterNameLower == "sr") {
@@ -2476,6 +2476,8 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   }
 
   StringRef LegacyMnemonic;
+  const bool IsLegacyEORBImmediate =
+      Name.equals_insensitive("eorb") && getLexer().is(AsmToken::Hash);
   if (Name.equals_insensitive("jra"))
     LegacyMnemonic = "jmp";
   else if (Name.equals_insensitive("jbsr"))
@@ -2492,6 +2494,10 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
       !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump;
   if (!LegacyMnemonic.empty())
     OperandMnemonic = LegacyMnemonic;
+  // GAS used EORB for both EOR and EORI.  Select EORI when the first operand
+  // is immediate so `eorb #imm,cc` reaches the native EORI-to-CCR form.
+  if (IsLegacyEORBImmediate)
+    OperandMnemonic = "eori.b";
   applyMnemonicAliases(OperandMnemonic, getAvailableFeatures(), 0);
   Operands.push_back(M68kOperand::createToken(OperandMnemonic, Start, Start));
   ParseLegacyFPUControl = Name.equals_insensitive("fmovel");
