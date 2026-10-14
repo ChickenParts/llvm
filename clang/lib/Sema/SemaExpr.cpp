@@ -10041,6 +10041,45 @@ static AssignConvertType checkPointerTypesForAssignment(Sema &S,
     }
   }
 
+  // The NeXT compatibility option broadens C type compatibility recursively
+  // through pointer targets. Keep assignment and argument conversions safe:
+  // qualification changes below the immediate pointee still require a
+  // diagnostic, as they do without the option.
+  if (S.getLangOpts().NextPointerTargetQualifierCompat &&
+      !S.getLangOpts().CPlusPlus &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().Pedantic &&
+      ltrans->isPointerType() && rtrans->isPointerType()) {
+    QualType LNested = ltrans;
+    QualType RNested = rtrans;
+    bool HasNestedCVRDiff = false;
+    while (const auto *LPointer = LNested->getAs<PointerType>()) {
+      const auto *RPointer = RNested->getAs<PointerType>();
+      if (!RPointer)
+        break;
+
+      QualType LPointee = LPointer->getPointeeType();
+      QualType RPointee = RPointer->getPointeeType();
+      Qualifiers LQuals = LPointee.getLocalQualifiers();
+      Qualifiers RQuals = RPointee.getLocalQualifiers();
+      Qualifiers LOtherQuals = LQuals;
+      Qualifiers ROtherQuals = RQuals;
+      LOtherQuals.removeConst();
+      LOtherQuals.removeVolatile();
+      ROtherQuals.removeConst();
+      ROtherQuals.removeVolatile();
+      if (LOtherQuals != ROtherQuals)
+        break;
+      HasNestedCVRDiff |= LQuals.hasConst() != RQuals.hasConst() ||
+                          LQuals.hasVolatile() != RQuals.hasVolatile();
+      LNested = LPointee;
+      RNested = RPointee;
+    }
+    if (HasNestedCVRDiff &&
+        S.Context.hasSameType(LNested.getUnqualifiedType(),
+                              RNested.getUnqualifiedType()))
+      return AssignConvertType::IncompatibleNestedPointerQualifiers;
+  }
+
   if (!S.Context.typesAreCompatible(ltrans, rtrans)) {
     // Check if the pointee types are compatible ignoring the sign.
     // We explicitly check for char so that we catch "char" vs
