@@ -2386,6 +2386,22 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
     return "fmove.x";
   if (Name.equals_insensitive("fmovecrx"))
     return "fmovecr.x";
+  if (Name.equals_insensitive("fadds"))
+    return "fadd.s";
+  if (Name.equals_insensitive("faddx"))
+    return "fadd.x";
+  if (Name.equals_insensitive("fsubs"))
+    return "fsub.s";
+  if (Name.equals_insensitive("fsubx"))
+    return "fsub.x";
+  if (Name.equals_insensitive("fmulx"))
+    return "fmul.x";
+  if (Name.equals_insensitive("fdivx"))
+    return "fdiv.x";
+  if (Name.equals_insensitive("fcmpx"))
+    return "fcmp.x";
+  if (Name.equals_insensitive("fmovemx"))
+    return "fmovem.x";
   if (Name.equals_insensitive("bsr"))
     return "bsr.w";
 
@@ -2442,8 +2458,8 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
       "add",  "adda", "addi", "addq",  "addx",  "and",   "andi",  "asl",
       "asr",  "cas",  "cas2", "chk",   "chk2",  "clr",   "cmp",   "cmp2",
       "cmpa", "cmpi", "cmpm", "divs",  "divu",  "eor",   "eori",  "ext",
-      "extb", "lsl",  "lsr",  "move",  "movea", "movem", "movep", "moves",
-      "muls",
+      "extb", "fadd", "fsub", "lsl",  "lsr",  "move",  "movea", "movem",
+      "movep", "moves", "muls",
       "mulu", "neg",  "negx", "not",   "or",    "ori",   "rol",   "ror",
       "roxl", "roxr", "sub",  "suba",  "subi",  "subq",  "subx",  "tst"};
   for (StringRef SupportedStem : SizeSuffixedMnemonics) {
@@ -2514,6 +2530,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   StringRef OperandMnemonic = Name;
   LegacyMnemonicStorage.clear();
   const bool IsLegacySunFMovem = Name.equals_insensitive("fmovem");
+  const bool IsLegacyFSqrtInPlace = Name.equals_insensitive("fsqrtx");
   int FPMaskClass = 0;
   if (IsLegacySunFMovem) {
     // GAS chooses FMOVEM's format from the register class in its mask. Find
@@ -2640,7 +2657,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   }
   ParseSunSyntax =
       !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump ||
-      IsLegacySunFMovem;
+      IsLegacySunFMovem || IsLegacyFSqrtInPlace;
   if (!LegacyMnemonic.empty())
     OperandMnemonic = LegacyMnemonic;
   if (IsLegacySunFMovem && FPMaskClass)
@@ -2672,6 +2689,28 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     ParseLegacyFPUControl = false;
     ParseSunSyntax = false;
     return Error(Loc, "unexpected token parsing operands");
+  }
+
+  // The original NeXT assembler's one-register FSQRTX form encodes the
+  // register number into both the source and destination fields.
+  if (IsLegacyFSqrtInPlace && Operands.size() == 2) {
+    const auto *Source = static_cast<const M68kOperand *>(Operands[1].get());
+    if (Source->isFPDReg()) {
+      M68kMemOp Destination(M68kMemOp::Kind::Reg);
+      Destination.OuterReg = Source->getReg();
+      Destination.InnerReg = M68k::NoRegister;
+      Destination.OuterDisp = nullptr;
+      Destination.InnerDisp = nullptr;
+      Destination.Scale = 1;
+      Destination.IndexLong = true;
+      Destination.DispSize = 0;
+      Destination.Expr = nullptr;
+      Destination.RegMask = 0;
+      Destination.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
+      Destination.SunSyntax = true;
+      Operands.push_back(M68kOperand::createMemOp(
+          Destination, Source->getStartLoc(), Source->getEndLoc()));
+    }
   }
 
   if (Operands.size() == 3) {
