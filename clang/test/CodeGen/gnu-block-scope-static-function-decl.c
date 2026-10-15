@@ -19,7 +19,7 @@ static void later_static(void) {}
 
 // CHECK-LABEL: define dso_local void @calls_prior_static(
 // CHECK: call void @prior_static()
+// CHECK-LABEL: define internal void @prior_static()
 // CHECK-LABEL: define dso_local void @calls_later_static_definition()
 // CHECK: call void @later_static()
-// CHECK-LABEL: define internal void @prior_static()
 // CHECK-LABEL: define internal void @later_static()

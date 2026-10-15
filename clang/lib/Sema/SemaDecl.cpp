@@ -9831,8 +9831,8 @@ static StorageClass getFunctionStorageClass(Sema &SemaRef, Declarator &D) {
     if (SemaRef.CurContext->getRedeclContext()->isFunctionOrMethod()) {
       if (SemaRef.getLangOpts().GNUBlockScopeStaticFunctionDecl &&
           !SemaRef.getLangOpts().CPlusPlus &&
-          !SemaRef.getLangOpts().Pedantic &&
-          !SemaRef.getLangOpts().PedanticErrors)
+          !SemaRef.getDiagnostics().getDiagnosticOptions().Pedantic &&
+          !SemaRef.getDiagnostics().getDiagnosticOptions().PedanticErrors)
         return SC_Static;
 
       // C99 6.7.1p5:
