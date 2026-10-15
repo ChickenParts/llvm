@@ -1403,32 +1403,83 @@ ParseStatus M68kAsmParser::parseImm(OperandVector &Operands) {
 }
 
 ParseStatus M68kAsmParser::parseBitfieldMemOp(OperandVector &Operands) {
-  // Only recognize the ROM's (%An){%Dn:%Dn} form. Leave other memory
-  // operands to parseMemOp without consuming any tokens.
-  if (getLexer().isNot(AsmToken::LParen))
-    return ParseStatus::NoMatch;
+  // Recognize the canonical (%An){%Dn:%Dn} form and Sun's An@{Dn:Dn}
+  // spelling. Leave other memory operands unconsumed for their normal parser.
+  const bool IsSunSyntax = getLexer().isNot(AsmToken::LParen);
   AsmToken Lookahead[4];
-  if (getLexer().peekTokens(Lookahead) != 4 ||
-      Lookahead[0].isNot(AsmToken::Percent) ||
-      Lookahead[1].isNot(AsmToken::Identifier) ||
-      Lookahead[2].isNot(AsmToken::RParen) ||
-      Lookahead[3].isNot(AsmToken::LCurly))
+  unsigned NumLookahead = getLexer().peekTokens(Lookahead);
+  if (IsSunSyntax) {
+    const bool HasPercent = getLexer().is(AsmToken::Percent);
+    if ((HasPercent &&
+         (NumLookahead == 0 || Lookahead[0].isNot(AsmToken::Identifier))) ||
+        (!HasPercent && getLexer().isNot(AsmToken::Identifier)))
+      return ParseStatus::NoMatch;
+
+    StringRef BaseName = HasPercent ? Lookahead[0].getString()
+                                    : getLexer().getTok().getString();
+    const unsigned AfterBaseIndex = HasPercent ? 1 : 0;
+    const bool HasEmbeddedAt = BaseName.ends_with("@");
+    if (HasEmbeddedAt)
+      BaseName = BaseName.drop_back();
+    if (BaseName.empty())
+      return ParseStatus::NoMatch;
+    if (!HasPercent && !RegisterPrefixOptional.getValue() && !ParseSunSyntax)
+      return ParseStatus::NoMatch;
+
+    if (HasEmbeddedAt) {
+      if (NumLookahead <= AfterBaseIndex ||
+          Lookahead[AfterBaseIndex].isNot(AsmToken::LCurly))
+        return ParseStatus::NoMatch;
+    } else if (NumLookahead <= AfterBaseIndex + 1 ||
+               Lookahead[AfterBaseIndex].isNot(AsmToken::At) ||
+               Lookahead[AfterBaseIndex + 1].isNot(AsmToken::LCurly)) {
+      return ParseStatus::NoMatch;
+    }
+  } else if (NumLookahead != 4 ||
+             Lookahead[0].isNot(AsmToken::Percent) ||
+             Lookahead[1].isNot(AsmToken::Identifier) ||
+             Lookahead[2].isNot(AsmToken::RParen) ||
+             Lookahead[3].isNot(AsmToken::LCurly)) {
     return ParseStatus::NoMatch;
+  }
 
   SMLoc Start = getLexer().getLoc();
-  Parser.Lex(); // (
-
   MCRegister BaseReg;
-  ParseStatus Result = parseRegister(BaseReg);
-  if (!Result.isSuccess())
-    return Error(getLexer().getLoc(),
-                 "expected address register in bit-field operand");
   const MCRegisterClass &AR32 = getM68kMCRegisterClass(M68k::AR32RegClassID);
+  ParseStatus Result = ParseStatus::NoMatch;
+  if (IsSunSyntax) {
+    if (getLexer().is(AsmToken::Percent))
+      Parser.Lex();
+
+    if (getLexer().isNot(AsmToken::Identifier))
+      return Error(getLexer().getLoc(),
+                   "expected address register in bit-field operand");
+    StringRef RegisterName = getLexer().getTok().getString();
+    const bool HasEmbeddedAt = RegisterName.ends_with("@");
+    if (HasEmbeddedAt)
+      RegisterName = RegisterName.drop_back();
+    if (!parseRegisterName(BaseReg, getLexer().getLoc(), RegisterName))
+      return Error(getLexer().getLoc(),
+                   "expected address register in bit-field operand");
+    Parser.Lex();
+    if (!HasEmbeddedAt) {
+      if (getLexer().isNot(AsmToken::At))
+        return Error(getLexer().getLoc(), "expected @ after bit-field base");
+      Parser.Lex();
+    }
+  } else {
+    Parser.Lex(); // (
+    Result = parseRegister(BaseReg);
+    if (!Result.isSuccess())
+      return Error(getLexer().getLoc(),
+                   "expected address register in bit-field operand");
+    if (getLexer().isNot(AsmToken::RParen))
+      return Error(getLexer().getLoc(),
+                   "expected ) after bit-field memory base");
+    Parser.Lex();
+  }
   if (!AR32.contains(BaseReg))
     return Error(Start, "bit-field memory base must be an address register");
-  if (getLexer().isNot(AsmToken::RParen))
-    return Error(getLexer().getLoc(), "expected ) after bit-field memory base");
-  Parser.Lex();
 
   if (getLexer().isNot(AsmToken::LCurly))
     return Error(getLexer().getLoc(), "expected { before bit-field selectors");
