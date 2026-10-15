@@ -156,6 +156,9 @@ static DecodeStatus DecodeMOVECRegCRegisterClass(MCInst &Inst,
   case 0x801:
     Reg = M68k::VBR;
     break;
+  case 0x800:
+    Reg = M68k::USP;
+    break;
   default:
     return DecodeStatus::Fail;
   }

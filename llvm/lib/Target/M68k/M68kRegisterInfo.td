@@ -158,7 +158,7 @@ let CopyCost = -1, isAllocatable = 0 in {
     // MOVEC encodes its control register in the low 12 bits of the extension
     // word. Keep the supported controls in one class so the disassembler can
     // decode the shared MOVEC opcode using that field.
-    def MOVECRegC : MxRegClass<[i32], 32, (add SFC, DFC, CACR, VBR)>;
+    def MOVECRegC : MxRegClass<[i32], 32, (add SFC, DFC, CACR, VBR, USP)>;
     def USPC : MxRegClass<[i32], 32, (add USP)>;
   }
 }

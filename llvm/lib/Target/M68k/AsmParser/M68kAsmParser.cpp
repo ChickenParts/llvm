@@ -1148,6 +1148,7 @@ bool M68kOperand::isMOVECControlReg() const {
   case M68k::DFC:
   case M68k::CACR:
   case M68k::VBR:
+  case M68k::USP:
     return true;
   default:
     return false;

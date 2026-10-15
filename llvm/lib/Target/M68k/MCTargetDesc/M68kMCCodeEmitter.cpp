@@ -430,7 +430,15 @@ void M68kMCCodeEmitter::getMachineOpValue(const MCInst &MI, const MCOperand &Op,
     if (!Reg.isValid())
       return;
     const auto *RI = Ctx.getRegisterInfo();
-    Value |= RI->getEncodingValue(Reg);
+    unsigned RegEncoding = RI->getEncodingValue(Reg);
+    // USP has no MOVEC number in its global register encoding because MOVE
+    // USP encodes the register implicitly. MOVEC assigns USP control number
+    // 0x800, so apply that instruction-specific value here.
+    if (Reg == M68k::USP &&
+        (MI.getOpcode() == M68k::MOVECControl_Rn ||
+         MI.getOpcode() == M68k::MOVEC_Rn_Control))
+      RegEncoding = 0x800;
+    Value |= RegEncoding;
     // Setup the D/A bit
     if (M68kII::isAddressRegister(Reg))
       Value |= 0b1000;
