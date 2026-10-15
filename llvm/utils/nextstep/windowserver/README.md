@@ -14,7 +14,7 @@ cmake -S llvm/utils/nextstep/windowserver \
   -B /mnt/build/llvm/windowserver-original -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=$PWD/llvm/utils/nextstep/windowserver/cmake/NeXTSTEPToolchain.cmake \
   -DNEXT_BUILD_STAGE=DEVELOP \
-  '-DCMAKE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat' \
+  '-DCMAKE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers' \
   '-DCMAKE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional'
 ninja -C /mnt/build/llvm/windowserver-original nextstep-windowserver-stage
 ninja -C /mnt/build/llvm/windowserver-original nextstep-windowserver-archives

@@ -5,9 +5,9 @@
 Integrated on `metachicken` as `06272ee5d580`. The shared compiler at
 `/mnt/build/llvm/metachicken-llvm` includes native assembler batch
 `8857f78dc59c`, fixup diagnostic repair `a5c9ccfcb86e`, and the additional
-native compatibility batches below, built from tested `173a8ec20893`
+native compatibility batches below, built from tested `10b69cb5401b`
 incrementally with Ninja. Current Clang SHA256 is
-`1bc9fa063f235d2ce7bbb30f39bf173512e707bc3e6592fe914ba613668af33b`.
+`dc1f177a6b1531ad199dfb196de2abd1276bebfa5ff8ef95031a80e93a1e6054`.
 
 Select native `-fgnu-lvalue-casts` explicitly for C/Objective-C. The original
 CMake overlay accepts `-DCMAKE_C_FLAGS=-fgnu-lvalue-casts`; ordinary C and C++
@@ -321,3 +321,84 @@ Evidence: `/mnt/build/llvm/next-stabs-types-20261014/shared-receipt.json`,
 clean worker checkouts were removed only after their exact heads were verified
 published; branch refs, compiler builds, and evidence remain. Cleanup identities
 are in `completed-worker-cleanup.json` in the same directory.
+
+## C90 returns and bounded GNU declarations (#168–#171)
+
+Rebased and pushed to `metachicken` through `10b69cb5401b`. The shared compiler
+is updated in 999 incremental Ninja steps with its existing configuration and
+build state. All **616 maintained regressions pass**, including the earlier
+M68k MC/CodeGen/Mach-O suite, native compatibility controls, return tests, and
+scalar-storage-order redeclaration controls. Private validation passed 599 and
+skipped 17 unavailable-AArch64 tests; the shared build runs all 616.
+
+- #168 (`25f12691062f`): default-off
+  `-fgnu-block-scope-static-function-decl` permits nonpedantic C/Objective-C
+  block declarations with normal internal linkage and lexical scope. Existing
+  static/external linkage conflicts remain diagnostic; nested definitions and
+  full historical declaration-binding parity are not enabled.
+- #169 (`7bdd537b7f20`): C90/gnu89 bare returns from non-void functions produce a
+  visible warning rather than a default error. C99+/C++ errors and existing
+  warning controls remain. This is a language-version correction, not a
+  consumer suppression flag. No result is fabricated. Scalar, pointer and
+  aggregate IR tests pass; native discarded-result side effects pass at O0/O2.
+  WG14 N739 (1997), Item14, documents the proposed later constraint and earlier
+  C90 rule: <https://open-std.org/JTC1/SC22/WG14/www/docs/n739.htm>.
+- #170 (`1806d53481ef`): the existing explicit
+  `-fnext-pointer-target-qualifier-compat` also accepts CV-only void result
+  differences in otherwise-compatible callback types. Direct volatile-void
+  declarations acquire the historical nonreturning contract; indirect callbacks
+  acquire neither noreturn nor purity. Ordinary modes and incompatible
+  parameters/returns/variadic/calling-convention cases remain covered.
+  Qualified-void function definitions and wider old GNU grammar remain outside
+  this bounded declaration support.
+- #171 (`10b69cb5401b`): default-off `-fgnu-object-redecl-qualifiers` allows an
+  explicit unqualified extern declaration followed by an otherwise-identical
+  const definition/tentative definition, while retaining readonly IR storage
+  and write errors. The prior chain must contain only declarations; earlier
+  definitions, volatile/non-CV/nested differences and linkage conflicts remain
+  errors. Both new flags reject other language modes and retain pedantic and
+  pedantic-errors behavior.
+
+All 14 affected original C object targets pass through the maintained Ninja
+build with the shared compiler: `graphics/stroke.c`,
+`mousekeyboard/routines.c`, `fonts/cicache.c`, `fonts/debug.c`,
+`graphics/maketrap.c`, `language/dict.c`, `language/stack.c`,
+`product/mouse_driver.c`, `product/windowgraphics.c`, `product/wbcontext.c`,
+`mp/moverect.c`, `product/init_table.c`, `product/nscontexts.c`, and
+`product/ipcstream.c`. Manifest/staging/provenance/link/bundle checks pass. All
+339 staged inputs remain byte-identical; no source, header, diagnostic,
+assembly, or stage adapter was introduced. The external recipe stays DEVELOP/O0
+and adds the two explicit flags to its previously documented compatibility modes.
+
+The archive retry now fails **7 object rules with 16 compiler error
+diagnostics** (counted by diagnostic prefixes, excluding printed source strings):
+
+| Original unit | Remaining disposition |
+| --- | --- |
+| `fonts/cacheimpl.c` | Two calls omit a required cache argument; pointer conversion cannot supply it. |
+| `fonts/fontshow.c` | A matrix-storage pointer is passed at the wrong indirection level; the callee writes a full matrix. |
+| `graphics/pathpriv.c` | DEVELOP tracing passes fixed16.16 coordinates where floating coordinates are expected. |
+| `graphics/strokeops.c` | Declared-pointer mismatch in an address-preserving opaque callback context. |
+| `device/mark.c` | Declared-pointer mismatches in opaque callback contexts. |
+| `vm/arguments.c` | Wrong-level typed-null argument; subsequent null+1 arithmetic remains unresolved. |
+| `product/machportdevice.c` | First-member message-header pointer conversion remains a strict type mismatch. |
+
+#167 records these findings and the separate TestMouseRect path that consumes a
+missing return value. The initial blanket bare-return and callback
+classifications were refined using the standard and original frontend; compiler
+acceptance does not repair genuine runtime defects. The available GCC1.36 source
+is an oracle, not proof of which compiler built ps45.8. No blanket pointer-type
+relaxation or consumer source repair was applied. Full archives, server linking,
+PS.VM generation and guest execution remain unaccepted; #140/#147/#152 remain
+separate runtime/ABI gates.
+
+Evidence: `/mnt/build/llvm/next-source-qualification-20261014/shared-receipt.json`,
+`final-private-lit.log`, `shared-lit.log`, `shared-ninja.log`,
+`shared-original-and-manifest.log`, `shared-archives.log`,
+`source-identity-final.json`, `integration-tree-identity.txt`, and the read-only
+`source-defects.md`, `pointer-conversions/remaining-pointer-conversions.md`,
+`object-qualifiers/README.md` reports in that directory. Root independently
+reproduced the overbroad object-definition acceptance before adding the guard
+(`object-pre-guard-focused-lit.log`); guarded cases pass in the final suite.
+Four completed clean worker checkouts were removed after verifying each exact
+head was published; branches, private/shared builds and evidence remain.

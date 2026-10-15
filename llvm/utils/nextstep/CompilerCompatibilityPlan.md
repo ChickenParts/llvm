@@ -136,3 +136,25 @@ operand in the directive.
       #167 only after their own qualification and any specific source-change
       authorization. #140/#147/#152 and full WindowServer/guest acceptance stay
       separate open gates.
+
+## C90 and historical GNU declaration qualification (#168–#171)
+
+- [x] Qualify block-scope static declarations against the bundled frontend and
+      implement explicit C/Objective-C support without changing default linkage
+      diagnostics or accepting nested definitions (#168).
+- [x] Correct C90 bare-return severity using WG14 N739; retain diagnostics,
+      C99+/C++ behavior and no invented values; run IR and O0/O2 side-effect
+      checks (#169).
+- [x] Qualify old GNU function qualifiers, accept bounded void callback types
+      and preserve direct volatile-void nonreturning declarations without
+      attributing indirect purity/noreturn (#170).
+- [x] Implement narrow extern-to-const object compatibility; verify readonly
+      globals and writes, reject prior definitions and other qualifiers (#171).
+- [x] Reuse private/shared builds, independently review, rebase/push four
+      commits, run 616 shared regressions and 14 original object targets,
+      verify all 339 input hashes and retry the full archive.
+- [ ] Resolve the seven blocked archive units and TestMouseRect findings in
+      #167 through their own explicit dispositions. Preserve original inputs;
+      source fixes need specific authorization. Do not mask missing arguments,
+      wrong storage indirection, coordinate representation changes or unresolved
+      pointer contracts. Full server/guest and #140/#147/#152 gates stay open.
