@@ -14,10 +14,11 @@ void calls_prior_static(int cond) {
 static void prior_static(void) {}
 
 void block_scope_name_does_not_escape(void) {
+  int block_scope_name = 0;
   {
     static void block_scope_name(void); // disabled-error {{function declared in block scope cannot have 'static' storage class}} pedantic-error {{function declared in block scope cannot have 'static' storage class}}
   }
-  int block_scope_name = 0;
+  block_scope_name = 1;
   (void)block_scope_name;
 }
 

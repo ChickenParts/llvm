@@ -56,6 +56,8 @@ The opt-in `-fgnu-block-scope-static-function-decl` flag allows a function
 declaration with `static` storage class inside a function block. The declaration
 has internal linkage and keeps block scope, so its name is not visible after
 the enclosing block. This rule follows the default GNU C behavior in GCC 1.36.
+Existing static/external linkage conflicts remain diagnostic; the mode does not
+reproduce every historical block-declaration binding rule.
 It permits declarations only; it does not enable nested function definitions.
 
 This extension is disabled by default and in pedantic modes, applies to C and
