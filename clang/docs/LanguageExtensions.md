@@ -64,7 +64,9 @@ assignments and function arguments that discard qualifiers continue to receive
 their usual diagnostics. Conditional pointer expressions use the historical
 source-order common-type selection for supported matching types rather than
 unioning their target qualifiers. This bounded conditional rule does not claim
-to reproduce every composite-type choice of the historical compiler.
+to reproduce every composite-type choice of the historical compiler. It also
+retains Clang's existing function-type treatment of top-level parameter
+qualifiers rather than changing how those parameter types are canonicalized.
 
 (langext-feature_check)=
 (langext-feature-check)=

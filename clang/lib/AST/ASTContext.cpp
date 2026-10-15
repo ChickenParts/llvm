@@ -11625,23 +11625,6 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
   if (UseNextConditionalCommonType && !typesAreCompatible(lhs, rhs))
     return {};
 
-  // Function parameter top-level qualifiers are normally discarded while
-  // forming a composite function type. The historical comptypes check sees
-  // them first, so preserve its rejection of incompatible parameter quals.
-  if (UseNextConditionalCommonType && lproto && rproto) {
-    for (unsigned I = 0, N = lproto->getNumParams(); I != N; ++I) {
-      Qualifiers LQuals = lproto->getParamType(I).getLocalQualifiers();
-      Qualifiers RQuals = rproto->getParamType(I).getLocalQualifiers();
-      LQuals.removeConst();
-      LQuals.removeVolatile();
-      RQuals.removeConst();
-      RQuals.removeVolatile();
-      if (LQuals != RQuals ||
-          lproto->getParamType(I).getCVRQualifiers() !=
-              rproto->getParamType(I).getCVRQualifiers())
-        return {};
-    }
-  }
   bool allLTypes = true;
   bool allRTypes = true;
 
