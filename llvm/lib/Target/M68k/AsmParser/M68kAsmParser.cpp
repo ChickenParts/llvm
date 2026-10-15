@@ -1724,7 +1724,7 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   // A bare address-register name in parentheses was not accepted as an
   // absolute symbol before grouped expressions were recognized. Preserve
   // that ambiguity; use the explicit register spelling for indirect mode.
-  if (getLexer().is(AsmToken::Identifier) &&
+  if (!HasDisplacement && getLexer().is(AsmToken::Identifier) &&
       isSunAddressRegisterName(getLexer().getTok().getString())) {
     AsmToken Lookahead;
     if (getLexer().peekTokens(Lookahead) == 1 &&

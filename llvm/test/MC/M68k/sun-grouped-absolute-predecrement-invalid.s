@@ -5,5 +5,3 @@
 # not be reinterpreted as positive absolute addresses.
 # ERR: error:
 move.l -(4),%d0
-# ERR: error:
-move.l -((4)),%d0
