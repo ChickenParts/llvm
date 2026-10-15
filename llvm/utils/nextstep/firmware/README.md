@@ -97,11 +97,12 @@ interrupt labels and all five assembly-called static helpers survive at O1.
 loadable allocation exceeds the configured 131072-byte gate. The qualified
 `-fno-inline` profile reduces allocation to 104336 bytes, with 104304 payload
 bytes, and passes the unchanged gate. The maintained packager generates a
-131072-byte PROM, S-records and CRC receipt; reset-entry and original host-tool
-source identity checks pass. No original source edits or capacity changes occur.
+131072-byte raw `mon.bin`, S-record text outputs and CRC receipt; reset-entry
+and original host-tool source identity checks pass. No original source edits or capacity changes occur.
 
-This is build, image-format and packaging acceptance. No new guest execution,
-POST, disk boot or full-system acceptance is claimed. The older adapter-based
+Build, image-format and packaging checks pass. Fresh guest execution exposes
+the pre-POST fault in #181; no candidate POST, disk boot or full-system
+acceptance is claimed. The older adapter-based
 runtime claims do not establish acceptance for these unchanged-source outputs.
 
 Frozen evidence, including compiler/object/image hashes, original-source
@@ -111,9 +112,16 @@ identity, optimized symbols, build/test logs and packaging results:
 /mnt/build/llvm/next180-static-retention-20261015/shared-receipt.json
 /mnt/build/llvm/next180-static-retention-20261015/shared-noinline-firmware-build.log
 /mnt/build/llvm/next180-static-retention-20261015/shared-noinline-firmware-o1/rom/RELEASE040/package/package-receipt.json
-/mnt/build/llvm/next180-static-retention-20261015/shared-noinline-firmware-o1/rom/RELEASE040/package/mon.prom
+/mnt/build/llvm/next180-static-retention-20261015/shared-noinline-firmware-o1/rom/RELEASE040/package/mon.bin
 ```
 
 A frozen copy of the qualified boot, diagnostics and PROM files, with their
 receipts, is available at
 `/mnt/build/llvm/next180-static-retention-20261015/qualified-8baeb1833268/`.
+
+Use `mon.bin` for QEMU `-bios`. `mon.prom` and `mon.srec` are Motorola S-record
+text, not raw ROM files. The corrected candidate bundle, including the raw
+image, is `/mnt/build/llvm/next180-guest-acceptance-20261015/candidate-8baeb1833268/`.
+Fresh stock controls pass POST/disk boot; this source-built candidate fails
+before POST at the GNU asm SR restore tracked in #181. See
+`llvm/docs/NeXTSTEPOriginalROMRuntime.md` for the new evidence.

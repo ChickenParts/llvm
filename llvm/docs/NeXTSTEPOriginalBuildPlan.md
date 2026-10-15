@@ -49,8 +49,12 @@ and pass MH_PRELOAD checks with 57344-byte payloads. RELEASE040 links with a
 packages as a 131072-byte PROM with validated reset entry and generated CRCs.
 Ordinary O1 links but exceeds the same limit at 132784 bytes; its failed size
 gate is preserved as evidence. #180's retention/build qualification is complete.
-Guest POST, disk boot and full-system acceptance remain open; earlier adapted
-runtime claims remain withdrawn. Evidence:
+Fresh stock-ROM controls pass POST and boot the original disk to a single-user
+shell on both RTC models. The source-built candidate faults before POST at a
+GNU asm SR save/restore contract, tracked in #181; it has no disk-boot
+acceptance. `mon.bin` is the raw QEMU ROM; `.prom`/`.srec` are S-record text.
+See `llvm/docs/NeXTSTEPOriginalROMRuntime.md`. Full-system acceptance remains
+open; earlier adapted runtime claims remain withdrawn. Evidence:
 `/mnt/build/llvm/next180-static-retention-20261015/shared-receipt.json`.
 
 The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
