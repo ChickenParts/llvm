@@ -4265,10 +4265,6 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
           << FD << FD->isConsteval();
       FD->setInvalidDecl();
     } else {
-      // C99 6.8.6.4p1 (ext_ since GCC warns)
-      // C90 6.6.6.4p4
-      unsigned DiagID = getLangOpts().C99 ? diag::ext_return_missing_expr
-                                          : diag::warn_return_missing_expr;
       // Note that at this point one of getCurFunctionDecl() or
       // getCurMethodDecl() must be non-null (see above).
       assert((getCurFunctionDecl() || getCurMethodDecl()) &&
@@ -4276,7 +4272,18 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
       bool IsMethod = FD == nullptr;
       const NamedDecl *ND =
           IsMethod ? cast<NamedDecl>(getCurMethodDecl()) : cast<NamedDecl>(FD);
-      Diag(ReturnLoc, DiagID) << ND << IsMethod;
+      if (getLangOpts().CPlusPlus) {
+        // Preserve the existing C++ warning-as-error behavior.
+        Diag(ReturnLoc, diag::warn_return_missing_expr) << ND << IsMethod;
+      } else {
+        // C90 permits a return statement without an expression from any
+        // function. The result is undefined if the caller uses it.
+        // C99 added a constraint requiring a return expression in a
+        // non-void function.
+        unsigned DiagID = getLangOpts().C99 ? diag::ext_return_missing_expr
+                                            : diag::warn_c90_return_missing_expr;
+        Diag(ReturnLoc, DiagID) << ND << IsMethod;
+      }
     }
 
     Result = ReturnStmt::Create(Context, ReturnLoc, /* RetExpr=*/nullptr,
