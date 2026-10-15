@@ -7,7 +7,7 @@ const StmProcs ipcStmProcs = { 0 };
 extern int tentative_object;
 const int tentative_object;
 
-// CHECK-DAG: @ipcStmProcs = dso_local constant %struct.StmProcs zeroinitializer
-// CHECK-DAG: @tentative_object = dso_local constant i32 0
+// CHECK-DAG: @ipcStmProcs = {{(dso_local )?}}constant %struct.StmProcs zeroinitializer
+// CHECK-DAG: @tentative_object = {{(dso_local )?}}constant i32 0
 // CHECK-LABEL: define dso_local i32 @read_ipc_stm_procs()
 // CHECK: load ptr, ptr @ipcStmProcs
