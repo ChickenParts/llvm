@@ -12,9 +12,10 @@ Do not restore source/assembly adapters, shadow headers, injected startup code,
 or diagnostic suppression to reproduce those results. The authorized Git suffix
 in firmware build-number strings remains the sole source-edit exception.
 
-Native compiler fixes #168–#171 and #173–#181 are integrated through `69b3481426d6`.
-The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 689
-selected regression tests. Private validation passes 672 tests, with 17
+Native compiler fixes #168–#171 and #173–#181, plus native #119 pointer-volatility support,
+are integrated through `cea88abe2584`.
+The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 711
+selected regression tests. Private validation passes 694 tests, with 17
 AArch64 tests unavailable in that build. Fourteen previously blocked original
 WindowServer C units compile
 unchanged; all 339 checked staged source/header/assembly inputs match their
@@ -44,23 +45,22 @@ dependencies through optimization. No `-femit-all-decls`, source rewriting,
 attribute injection or assembly-symbol parsing is required.
 
 The qualified O1 profile adds `-fno-inline`: original boot and diagnostics link
-and pass MH_PRELOAD checks with 57344-byte payloads. RELEASE040 links with a
-104336-byte loadable allocation, within the original 131072-byte limit, and
-packages as a 131072-byte PROM with validated reset entry and generated CRCs.
-Ordinary O1 links but exceeds the same limit at 132784 bytes; its failed size
-gate is preserved as evidence. #180's retention/build qualification is complete.
-Fresh stock-ROM controls pass POST and boot the original disk to a single-user
-shell on both RTC models. The default-off `-fgnu-register-asm-outputs` mode
-qualifies the original register-declared mixed asm outputs (#181): hardware
-breakpoints record saved/restored SR 0x2710 and unchanged SP. The source-built
-candidate then reaches the SCC DMA CSR byte-read fault on both RTC profiles;
-#119 is reopened because its former header-adapter fix was removed in the audit.
-Candidate POST and disk boot remain unaccepted. `mon.bin` is the raw QEMU ROM;
-`.prom`/`.srec` are S-record text. The new shared compiler/image and runtime
-receipts are under `/mnt/build/llvm/next181-register-asm-20261015/`.
-See `llvm/docs/NeXTSTEPOriginalROMRuntime.md`. Full-system acceptance remains
-open; earlier adapted runtime claims remain withdrawn. Evidence:
-`/mnt/build/llvm/next180-static-retention-20261015/shared-receipt.json`.
+and pass MH_PRELOAD checks with 57344-byte payloads. Adding the default-off
+`-fgnu-volatile-pointer-accesses` mode qualifies original MMIO accesses (#119)
+without modifying source types, headers or ABI. RELEASE040 allocates 106064 of
+131072 bytes, packages as a raw 131072-byte `mon.bin`, and passes unchanged
+reset/CRC/capacity gates. The prior #180/#181 size evidence is preserved.
+
+Fresh stock controls pass POST and boot on both RTC models. Both shared
+source-ROM candidates boot the original disk to interactive root shells and
+execute the marker command. MC68HC68T1 also passes full POST; MCS1850 retains
+RTC error 91 in reopened #125 before successful explicit boot. Original source,
+ROM, QEMU device widths and guest state were not patched. The original disk's
+bootloader/kernel/userspace are executed; this does not accept a rebuilt OS,
+new standalone bootloader runtime, WindowServer or desktop. See
+`llvm/docs/NeXTSTEPVolatilePointerAcceptance.md`. Evidence and new frozen bundle:
+`/mnt/build/llvm/next119-volatile-pointers-20261015/` (`shared-receipt.json`,
+`RESULT.json`, `qualified-cea88abe2584/`). `.prom`/`.srec` remain S-record text.
 
 The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
 the two unused extern-array declarations in original standalone and ROM en.c.

@@ -23,7 +23,7 @@ cmake -G Ninja \
   -DNEXT_LIBC_ROOT=/path/to/NeXTSrc/libc-34.1/libc \
   -DNEXT_SYSROOT=/path/to/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
-  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays -fgnu-knr-calls -fkeep-static-functions -fgnu-register-asm-outputs -fno-inline' \
+  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays -fgnu-knr-calls -fkeep-static-functions -fgnu-register-asm-outputs -fgnu-volatile-pointer-accesses -fno-inline' \
   '-DNEXT_FIRMWARE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional' \
   -DNEXT_OPTIMIZATION_LEVEL=1
 ninja -C "$BUILD" original-source-identity
@@ -85,6 +85,31 @@ optimization inside their bodies. C++, Objective-C++ and OpenCL are rejected.
 The option is selected only for firmware qualification; defaults are unchanged.
 There is no assembly parsing, injected attribute or source-specific symbol rule.
 
+### Current native runtime checkpoint (2026-10-15)
+
+The recipe above includes default-off `-fgnu-volatile-pointer-accesses` for
+firmware qualification. It gives pointer-derived accesses volatile semantics
+without source-type/ABI changes, restoring longword SCC CSR reads and retaining
+sequenced writes. Normal compiler defaults, direct objects and explicit
+builtin/library contracts are preserved. See the user manual for full scope.
+
+The shared compiler `cea88abe2584` passes all 711 selected regressions. Original
+firmware passes 60 input identities, 52 helper tests / 243 assertions, image,
+reset/CRC and original capacity gates; ROM allocation is 106064 of 131072 bytes.
+Both fresh source-ROM RTC profiles boot the original disk to interactive root
+shells and execute the marker command. Full POST passes on MC68HC68T1; the
+MCS1850 RTC error 91 remains #125. This executes the original disk's OS and
+bootloader, not newly built replacements. No source/ROM/QEMU/guest patches.
+
+Current receipts and frozen outputs are under
+`/mnt/build/llvm/next119-volatile-pointers-20261015/` (`shared-receipt.json`,
+`RESULT.json`, `qualified-cea88abe2584/`). Use raw `mon.bin` for QEMU `-bios`;
+`.prom`/`.srec` are S-record text. See
+`llvm/docs/NeXTSTEPVolatilePointerAcceptance.md` for full evidence and limits.
+Earlier #180/#181 evidence below is retained as historical context.
+
+### Historical #180/#181 checkpoints
+
 The identity target passes for all 60 compiler commands and 60 distinct inputs;
 the maintained helper tests also pass. All original firmware C and assembly
 inputs now compile. With `-O1 -fno-inline -fkeep-static-functions`, original
@@ -114,7 +139,7 @@ Fresh guest execution then exposes the SCC DMA CSR byte-read fault in reopened
 acceptance is claimed. The older adapter-based runtime claims do not establish
 acceptance for these unchanged-source outputs.
 
-Current compiler/image receipt and frozen outputs:
+Previous #181 compiler/image receipt and frozen outputs:
 `/mnt/build/llvm/next181-register-asm-20261015/shared-receipt.json` and
 `/mnt/build/llvm/next181-register-asm-20261015/qualified-69b3481426d6/`.
 Use that directory's raw `mon.bin` for QEMU; `RESULT.json` records runtime

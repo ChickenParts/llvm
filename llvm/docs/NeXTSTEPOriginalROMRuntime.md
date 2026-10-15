@@ -1,6 +1,29 @@
 # Unchanged-source RELEASE040 runtime check (2026-10-15)
 
-## Current #181 register-output qualification
+## Current #119 pointer-volatility qualification
+
+Native compiler mode `-fgnu-volatile-pointer-accesses` is integrated as
+`cea88abe2584` and available in the shared compiler. All 711 shared regressions
+pass. Original firmware passes all 60 compiler-input identities, 52 helper
+tests / 243 assertions, image/reset/CRC and original capacity gates. ROM
+allocation is 106064 of 131072 bytes.
+
+Both fresh shared source-ROM candidates boot the original disk to an
+interactive single-user shell, execute `echo LLVM119-ROM-BOOT`, print the
+marker and return to the prompt. MC68HC68T1 passes full POST; MCS1850 still
+reports RTC error 91 before successful explicit disk boot, tracked in reopened
+#125. Both stock v66 controls pass POST and boot. No source adapter, ROM,
+QEMU device-width or guest-state patch was used. The SCC fault in #119 is
+qualified; this does not claim acceptance of a source-built OS or desktop.
+
+See `llvm/docs/NeXTSTEPVolatilePointerAcceptance.md` for exact profiles,
+limitations, image formats and evidence. Receipts and fresh frozen bundle:
+`/mnt/build/llvm/next119-volatile-pointers-20261015/` (`shared-receipt.json`,
+`RESULT.json`, `qualified-cea88abe2584/`). Raw `mon.bin` SHA-256:
+`b3edfa5182386b34c119bdcda3872d30671ce2d931074d23672270a2af5a193b`.
+All older checkpoints below remain historical evidence.
+
+## Previous #181 register-output qualification
 
 Compiler code `69b3481426d6` is integrated in `metachicken` and available in the
 shared build. All 689 selected shared regressions pass; private validation

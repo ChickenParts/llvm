@@ -90,30 +90,42 @@ focused tests from step 1. Use existing volatile-aggregate behavior as the base.
 
 ## 4. Private compiler and original firmware validation
 
-- [ ] Root builds with `ninja -C /mnt/build/llvm/ce-arm-validation-20261011 -j8 clang`,
+- [x] Root builds with `ninja -C /mnt/build/llvm/ce-arm-validation-20261011 -j8 clang`,
   then runs focused maintained llvm-lit tests. Resolve failures before claiming
   success. Repeat Ninja for edits saved during a running dependency snapshot.
-- [ ] Root extends the existing #181 regression runner with these tests and
+- [x] Root extends the existing #181 regression runner with these tests and
   meaningful neighboring volatile/aggregate/atomic tests. Run the suites once
   final edits pass; preserve exact counts and unavailable target tests.
-- [ ] Obtain independent spec review, then quality review; fix and retest issues.
-- [ ] Adapt #181 Ruby/Ninja firmware qualifier into the new evidence directory,
+- [x] Obtain independent spec review, then quality review; fix and retest issues.
+- [x] Adapt #181 Ruby/Ninja firmware qualifier into the new evidence directory,
   adding only the approved flag to O1/no-inline/native compatibility flags.
   Run source identity, helpers, boot, diagnostics, release040 and rom-package.
   Require original 60 input identities and unchanged size/reset/CRC gates.
-- [ ] Inspect the generated SCC CSR longword access. Fresh disposable candidate
+- [x] Inspect the generated SCC CSR longword access. Fresh disposable candidate
   and stock guests use pinned QEMU, both RTC profiles, raw mon.bin, no deadlines,
   patches or source edits. Record whether #119 is passed separately from POST
   and disk boot; track later genuine failures without inventing acceptance.
 
 ## 5. Commit, integrate, shared qualification
 
-- [ ] Root commits reviewed/tested work and immediately pushes the feature branch.
+- [x] Root commits reviewed/tested work and immediately pushes the feature branch.
   Rebase onto freshly fetched github/metachicken, integrate by rebase, and push
   canonical metachicken. No merge/PR/force-push or unrelated branch changes.
-- [ ] Root advances `/mnt/build/llvm/metachicken-source` only to tested code and
+- [x] Root advances `/mnt/build/llvm/metachicken-source` only to tested code and
   incrementally rebuilds shared Ninja tools. Repeat shared compiler tests and
   original firmware gates, then compare fresh guest results.
-- [ ] Freeze new receipts and immutable handoff; preserve #180/#181 bundles.
+- [x] Freeze new receipts and immutable handoff; preserve #180/#181 bundles.
   Update checked-in design/plan/runtime docs and #119/#82/#98 with actual results.
   Push every resulting commit immediately. Preserve the user's checkout branch.
+
+## Verified result (2026-10-15)
+
+Implementation `cea88abe2584` is reviewed, integrated and pushed to metachicken,
+and built in the canonical shared toolchain. Private tests: 694 pass, 17
+unavailable; shared: 711 pass. Original firmware: 60 input identities and
+52 helper tests / 243 assertions pass, as do unchanged image/CRC/capacity gates.
+ROM allocation: 106064 of 131072 bytes. Both fresh shared guests boot the
+original disk and execute the shell marker. MC68HC68T1 full POST passes;
+MCS1850 RTC error 91 remains #125. #119's SCC width/access contract is accepted.
+See `NeXTSTEPVolatilePointerAcceptance.md`; old bundles are preserved and the
+new frozen bundle is `qualified-cea88abe2584/` in the #119 evidence directory.
