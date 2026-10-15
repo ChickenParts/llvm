@@ -253,6 +253,13 @@ public:
 void AggExprEmitter::EmitAggLoadOfLValue(const Expr *E) {
   LValue LV = CGF.EmitCheckedLValue(E, CodeGenFunction::TCK_Load);
 
+  if (CGF.getLangOpts().getGC() != LangOptions::NonGC &&
+      CGF.isVolatilePointerAccess(E) && TypeRequiresGCollection(E->getType())) {
+    CGF.CGM.ErrorUnsupported(
+        E, "volatile pointer access to GC collectable aggregate");
+    return;
+  }
+
   // If the type of the l-value is atomic, then do an atomic load.
   if (LV.getType()->isAtomicType() || CGF.LValueIsSuitableForInlineAtomic(LV)) {
     CGF.EmitAtomicLoad(LV, E->getExprLoc(), Dest);
@@ -314,8 +321,11 @@ void AggExprEmitter::withReturnValueSlot(
                                 ->stripPointerCasts()
                                 ->getType()
                                 ->getPointerAddressSpace() != SRetAS;
+  bool ForceVolatileCopy =
+      CGF.CGM.getCodeGenOpts().GNUVolatilePointerAccesses && Dest.isVolatile();
   bool UseTemp = Dest.isPotentiallyAliased() || Dest.requiresGCollection() ||
-                 (RequiresDestruction && Dest.isIgnored()) || DestASMismatch;
+                 (RequiresDestruction && Dest.isIgnored()) || DestASMismatch ||
+                 ForceVolatileCopy;
 
   Address RetAddr = Address::invalid();
 
@@ -345,9 +355,12 @@ void AggExprEmitter::withReturnValueSlot(
     }
   }
 
-  RValue Src =
-      EmitCall(ReturnValueSlot(RetAddr, Dest.isVolatile(), IsResultUnused,
-                               Dest.isExternallyDestructed()));
+  // A temporary created for a volatile destination is compiler-generated
+  // storage. Keep the call's writes ordinary and make the final copy into the
+  // source-designated object volatile.
+  RValue Src = EmitCall(
+      ReturnValueSlot(RetAddr, ForceVolatileCopy ? false : Dest.isVolatile(),
+                      IsResultUnused, Dest.isExternallyDestructed()));
 
   if (!UseTemp)
     return;
@@ -999,7 +1012,8 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   case CK_LValueToRValue:
     // If we're loading from a volatile type, force the destination
     // into existence.
-    if (E->getSubExpr()->getType().isVolatileQualified()) {
+    if (E->getSubExpr()->getType().isVolatileQualified() ||
+        CGF.isVolatilePointerAccess(E->getSubExpr())) {
       bool Destruct =
           !Dest.isExternallyDestructed() &&
           E->getType().isDestructedType() == QualType::DK_nontrivial_c_struct;
@@ -1394,6 +1408,15 @@ void AggExprEmitter::VisitBinAssign(const BinaryOperator *E) {
   assert(CGF.getContext().hasSameUnqualifiedType(E->getLHS()->getType(),
                                                  E->getRHS()->getType()) &&
          "Invalid assignment");
+
+  if (CGF.getLangOpts().getGC() != LangOptions::NonGC &&
+      TypeRequiresGCollection(E->getLHS()->getType()) &&
+      (CGF.isVolatilePointerAccess(E->getLHS()) ||
+       CGF.isVolatilePointerAccess(E->getRHS()))) {
+    CGF.CGM.ErrorUnsupported(
+        E, "volatile pointer access to GC collectable aggregate");
+    return;
+  }
 
   // If the LHS might be a __block variable, and the RHS can
   // potentially cause a block copy, we need to evaluate the RHS first

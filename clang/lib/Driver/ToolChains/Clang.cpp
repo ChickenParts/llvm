@@ -8622,6 +8622,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                     options::OPT_fno_keep_static_functions);
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_register_asm_outputs,
                     options::OPT_fno_gnu_register_asm_outputs);
+  Args.addOptInFlag(CmdArgs, options::OPT_fgnu_volatile_pointer_accesses,
+                    options::OPT_fno_gnu_volatile_pointer_accesses);
   Args.addOptInFlag(CmdArgs, options::OPT_fcomplete_member_pointers,
                     options::OPT_fno_complete_member_pointers);
   if (Arg *A = Args.getLastArg(options::OPT_cxx_static_destructors_EQ))

@@ -2164,6 +2164,83 @@ bool CodeGenFunction::IsWrappedCXXThis(const Expr *Obj) {
   return true;
 }
 
+namespace {
+
+/// Strip expression wrappers which do not change the source designator being
+/// accessed. In particular, stripping an array-to-pointer decay lets us tell
+/// a direct array subscript from a pointer subscript.
+static const Expr *ignorePointerAccessWrappers(const Expr *E) {
+  while (E) {
+    if (const auto *PE = dyn_cast<ParenExpr>(E)) {
+      E = PE->getSubExpr();
+    } else if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E)) {
+      E = ICE->getSubExpr();
+    } else if (const auto *CE = dyn_cast<ConstantExpr>(E)) {
+      E = CE->getSubExpr();
+    } else if (const auto *EWC = dyn_cast<ExprWithCleanups>(E)) {
+      E = EWC->getSubExpr();
+    } else if (const auto *GSE = dyn_cast<GenericSelectionExpr>(E)) {
+      E = GSE->getResultExpr();
+    } else if (const auto *SE = dyn_cast<SubstNonTypeTemplateParmExpr>(E)) {
+      E = SE->getReplacement();
+    } else if (const auto *CTE = dyn_cast<CXXBindTemporaryExpr>(E)) {
+      E = CTE->getSubExpr();
+    } else if (const auto *CE = dyn_cast<ChooseExpr>(E)) {
+      E = CE->getChosenSubExpr();
+    } else {
+      break;
+    }
+  }
+  return E;
+}
+
+/// Determine whether an lvalue designator performs an access through a
+/// pointer. DeclRefExprs are deliberately not classified by their type: a
+/// read of a pointer variable supplies an address, but does not access the
+/// object designated by that address.
+static bool isPointerDerivedDesignator(const Expr *E) {
+  E = ignorePointerAccessWrappers(E);
+  if (!E)
+    return false;
+
+  if (const auto *UO = dyn_cast<UnaryOperator>(E))
+    return UO->getOpcode() == UO_Deref;
+
+  if (const auto *AE = dyn_cast<ArraySubscriptExpr>(E)) {
+    const Expr *Base = ignorePointerAccessWrappers(AE->getBase());
+    if (!Base)
+      return false;
+    QualType BaseType = Base->getType();
+    if (BaseType->isArrayType() || BaseType->isSubscriptableVectorType())
+      return isPointerDerivedDesignator(Base);
+    return true;
+  }
+
+  if (const auto *ME = dyn_cast<MemberExpr>(E))
+    return ME->isArrow() || isPointerDerivedDesignator(ME->getBase());
+
+  if (isa<ObjCIvarRefExpr>(E))
+    return true;
+
+  if (const auto *VE = dyn_cast<ExtVectorElementExpr>(E))
+    return isPointerDerivedDesignator(VE->getBase());
+
+  return false;
+}
+
+} // namespace
+
+bool CodeGenFunction::isVolatilePointerAccess(const Expr *E) const {
+  return CGM.getCodeGenOpts().GNUVolatilePointerAccesses &&
+         isPointerDerivedDesignator(E);
+}
+
+static void markVolatilePointerAccess(CodeGenFunction &CGF, const Expr *E,
+                                      LValue &LV) {
+  if (CGF.isVolatilePointerAccess(E))
+    LV.getQuals().addVolatile();
+}
+
 LValue CodeGenFunction::EmitCheckedLValue(const Expr *E, TypeCheckKind TCK) {
   LValue LV;
   if (SanOpts.has(SanitizerKind::ArrayBounds) && isa<ArraySubscriptExpr>(E))
@@ -2206,6 +2283,8 @@ LValue CodeGenFunction::EmitLValue(const Expr *E,
   LValue LV;
   CGM.runWithSufficientStackSpace(
       E->getExprLoc(), [&] { LV = EmitLValueHelper(E, IsKnownNonNull); });
+
+  markVolatilePointerAccess(*this, E, LV);
 
   if (IsKnownNonNull && !LV.isKnownNonNull())
     LV.setKnownNonNull();
@@ -2743,6 +2822,8 @@ llvm::Value *CodeGenFunction::EmitLoadOfScalar(Address Addr, bool Volatile,
   // Atomic operations have to be done on integral types.
   LValue AtomicLValue =
       LValue::MakeAddr(Addr, Ty, getContext(), BaseInfo, TBAAInfo);
+  if (Volatile && CGM.getCodeGenOpts().GNUVolatilePointerAccesses)
+    AtomicLValue.getQuals().addVolatile();
   if (Ty->isAtomicType() || LValueIsSuitableForInlineAtomic(AtomicLValue)) {
     return EmitAtomicLoad(AtomicLValue, Loc).getScalarVal();
   }
@@ -2975,6 +3056,8 @@ void CodeGenFunction::EmitStoreOfScalar(llvm::Value *Value, Address Addr,
 
   LValue AtomicLValue =
       LValue::MakeAddr(Addr, Ty, getContext(), BaseInfo, TBAAInfo);
+  if (Volatile && CGM.getCodeGenOpts().GNUVolatilePointerAccesses)
+    AtomicLValue.getQuals().addVolatile();
   if (Ty->isAtomicType() ||
       (!isInit && LValueIsSuitableForInlineAtomic(AtomicLValue))) {
     EmitAtomicStore(RValue::get(Value), AtomicLValue, isInit);
@@ -5617,6 +5700,13 @@ void CodeGenFunction::EmitCountedByBoundsChecking(
 
 LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
                                                bool Accessed) {
+  LValue LV = EmitArraySubscriptExprImpl(E, Accessed);
+  markVolatilePointerAccess(*this, E, LV);
+  return LV;
+}
+
+LValue CodeGenFunction::EmitArraySubscriptExprImpl(const ArraySubscriptExpr *E,
+                                                   bool Accessed) {
   // The index must always be an integer, which is not an aggregate.  Emit it
   // in lexical order (this complexity is, sadly, required by C++17).
   llvm::Value *IdxPre =
@@ -6227,6 +6317,11 @@ LValue CodeGenFunction::EmitMemberExpr(const MemberExpr *E) {
     BaseLV = MakeAddrLValue(Addr, PtrTy, BaseInfo, TBAAInfo);
   } else
     BaseLV = EmitCheckedLValue(BaseExpr, TCK_MemberAccess);
+
+  // Arrow accesses derive the object from a pointer. Apply compatibility
+  // volatility before field lowering so it reaches bitfield storage sizing as
+  // well as the final field lvalue.
+  markVolatilePointerAccess(*this, E, BaseLV);
 
   NamedDecl *ND = E->getMemberDecl();
   if (auto *Field = dyn_cast<FieldDecl>(ND)) {
@@ -7577,6 +7672,9 @@ LValue CodeGenFunction::EmitObjCIvarRefLValue(const ObjCIvarRefExpr *E) {
     ObjectTy = BaseExpr->getType();
     BaseQuals = ObjectTy.getQualifiers();
   }
+
+  if (isVolatilePointerAccess(E))
+    BaseQuals.addVolatile();
 
   LValue LV =
     EmitLValueForIvar(ObjectTy, BaseValue, E->getDecl(),

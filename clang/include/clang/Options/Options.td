@@ -2622,6 +2622,11 @@ defm gnu_register_asm_outputs : BoolFOption<"gnu-register-asm-outputs",
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option], "Disable">,
   BothFlags<[], [], " register alternatives for GNU asm outputs naming local register variables">>;
+defm gnu_volatile_pointer_accesses : BoolFOption<"gnu-volatile-pointer-accesses",
+  CodeGenOpts<"GNUVolatilePointerAccesses">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option], "Disable">,
+  BothFlags<[], [], " volatile memory accesses through pointer-derived lvalues">>;
 defm fixed_point : BoolFOption<"fixed-point",
   LangOpts<"FixedPoint">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,

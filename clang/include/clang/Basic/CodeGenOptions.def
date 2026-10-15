@@ -477,6 +477,9 @@ CODEGENOPT(KeepStaticFunctions, 1, 0, Benign)
 /// Whether GNU asm outputs on register locals prefer a register alternative.
 CODEGENOPT(GNURegisterAsmOutputs, 1, 0, Benign)
 
+/// Whether memory accesses through pointer-derived lvalues are volatile.
+CODEGENOPT(GNUVolatilePointerAccesses, 1, 0, Benign)
+
 /// Whether to follow the AAPCS enforcing at least one read before storing to a volatile bitfield
 CODEGENOPT(ForceAAPCSBitfieldLoad, 1, 0, Benign)
 

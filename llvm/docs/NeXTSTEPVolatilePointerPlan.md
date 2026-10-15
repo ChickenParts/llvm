@@ -22,7 +22,7 @@ Files: new `clang/test/Driver/gnu-volatile-pointer-accesses.c`,
 `clang/test/CodeGen/gnu-volatile-pointer-accesses.c`, and
 `clang/test/CodeGenObjC/gnu-volatile-pointer-accesses.m`.
 
-- [ ] Add a motivating masked read and repeated/sequenced access tests:
+- [x] Add a motivating masked read and repeated/sequenced access tests:
 
 ```c
 unsigned enabled(unsigned *p) { return !!(*p & 0x01000000); }
@@ -32,16 +32,16 @@ void writes(unsigned *p) { *p = 1; *p = 2; }
 
   At O1, mode IR requires volatile i32 reads/writes; M68k assembly requires
   longword read for `enabled`, while default behavior may narrow it to a byte.
-- [ ] Cover `p[i]`, `i[p]`, `p->s.f`, pointer-derived array members, complex and
+- [x] Cover `p[i]`, `i[p]`, `p->s.f`, pointer-derived array members, complex and
   vector elements, bitfields, discarded scalar/aggregate reads, aggregate copies
   in both directions and call-return destinations. Direct local/global/array/VLA
   accesses stay ordinary. Address-only `&p->field` does not read that field.
-- [ ] Cover atomics (volatile atomic, original ordering), explicit builtin calls
+- [x] Cover atomics (volatile atomic, original ordering), explicit builtin calls
   (unchanged contracts), ObjC ivars (qualified) vs runtime/property calls, and
   diagnostic behavior for unsupported collectable GC aggregate copies.
-- [ ] Driver positive/negative/last-flag-wins, C/ObjC forwarding, cc1 negation,
+- [x] Driver positive/negative/last-flag-wins, C/ObjC forwarding, cc1 negation,
   C++/ObjC++ and OpenCL guards. Keep source type-identity controls unchanged.
-- [ ] Run maintained private llvm-lit before implementation; enabled cases must
+- [x] Run maintained private llvm-lit before implementation; enabled cases must
   fail because `-fgnu-volatile-pointer-accesses` is unknown. Save the log under
   `/mnt/build/llvm/next119-volatile-pointers-20261015/`. Existing Python-based
   llvm-lit is authorized; do not write custom Python.
@@ -54,7 +54,7 @@ Files: `clang/include/clang/Basic/CodeGenOptions.def`,
 `clang/lib/Frontend/CompilerInvocation.cpp`,
 `clang/lib/CodeGen/CGExpr.cpp`, supporting `CodeGenFunction.h` if needed.
 
-- [ ] Add the same benign/default-off plumbing as GNURegisterAsmOutputs:
+- [x] Add the same benign/default-off plumbing as GNURegisterAsmOutputs:
 
 ```c++
 CODEGENOPT(GNUVolatilePointerAccesses, 1, 0, Benign)
@@ -62,12 +62,12 @@ CODEGENOPT(GNUVolatilePointerAccesses, 1, 0, Benign)
 
   Use positive/negative driver and cc1 BoolFOption forms; reject unsupported
   languages when enabled, without changing behavior when disabled.
-- [ ] Use a bounded source-designator policy covering dereference, pointer
+- [x] Use a bounded source-designator policy covering dereference, pointer
   subscript, arrow, recursively derived dot/array/vector components and explicit
   ObjC ivars. Reuse `LV.getQuals().addVolatile()`/existing qualifier APIs instead
   of rewriting source or AST types. Inspect the actual array decay operand so
   direct arrays including VLAs remain ordinary.
-- [ ] Ensure direct `EmitArraySubscriptExpr` callers cannot bypass the policy.
+- [x] Ensure direct `EmitArraySubscriptExpr` callers cannot bypass the policy.
   Preserve bitfield/nested subobject volatility through existing field lowering.
   Do not mark compiler-generated temporary accesses or all pointer-variable
   reads volatile merely because they contain an address.
@@ -77,14 +77,14 @@ CODEGENOPT(GNUVolatilePointerAccesses, 1, 0, Benign)
 Files: `clang/lib/CodeGen/CGExprAgg.cpp`, relevant existing CodeGen helpers and
 focused tests from step 1. Use existing volatile-aggregate behavior as the base.
 
-- [ ] Force materialization for discarded pointer-derived aggregate reads even
+- [x] Force materialization for discarded pointer-derived aggregate reads even
   though AST types remain unqualified; preserve volatile copy flags.
-- [ ] For aggregate call results targeting such destinations, materialize a
+- [x] For aggregate call results targeting such destinations, materialize a
   temporary then perform a volatile destination copy when direct sret would
   bypass volatile lowering. Keep function ABI and ordinary direct destinations.
-- [ ] Diagnose unsupported collectable GC aggregate paths if their runtime copy
+- [x] Diagnose unsupported collectable GC aggregate paths if their runtime copy
   cannot preserve the mode's contract. Do not silently discard the qualifier.
-- [ ] Document exact contract, limitations and cost in `clang/docs/UsersManual.md`.
+- [x] Document exact contract, limitations and cost in `clang/docs/UsersManual.md`.
   No new CPU fences, arbitrary MMIO width promises for aggregates/bitfields,
   reinterpretation of explicit builtins, or C++ behavior is authorized.
 

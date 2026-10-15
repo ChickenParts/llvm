@@ -984,6 +984,25 @@ $ make
 
 Clang options that don't fit neatly into other categories.
 
+:::{option} -f[no-]gnu-volatile-pointer-accesses
+
+Treat accesses through pointer-derived lvalues as volatile in C and
+Objective-C. The option is disabled by default. It applies to designators such
+as `*p`, `p[i]`, `i[p]`, `p->field`, and their nested members and elements,
+including explicit Objective-C ivar accesses. Direct local and global objects,
+direct array and VLA accesses, and reads of pointer variables themselves keep
+their usual behavior. Taking an address does not access the designated object.
+
+The option changes CodeGen access semantics without changing source types,
+pointer conversions, declarations, or the function ABI. It uses ordinary
+volatile accesses: explicit atomic operations remain atomic with their specified
+ordering, and explicit builtin memory or atomic operations keep their own
+contracts. The option does not add CPU fences or promise a particular access
+width for aggregate copies or bitfields. It can add memory operations and
+increase code size. Pointer-derived copies of Objective-C GC collectable
+aggregates are diagnosed when the runtime copy path cannot preserve volatility.
+:::
+
 :::{option} -f[no-]gnu-register-asm-outputs
 
 Enable target-specific register lowering for a scalar GNU asm output that

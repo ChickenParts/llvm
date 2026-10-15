@@ -4345,12 +4345,16 @@ public:
 
 private:
   LValue EmitLValueHelper(const Expr *E, KnownNonNull_t IsKnownNonNull);
+  LValue EmitArraySubscriptExprImpl(const ArraySubscriptExpr *E, bool Accessed);
 
 public:
   /// Same as EmitLValue but additionally we generate checking code to
   /// guard against undefined behavior.  This is only suitable when we know
   /// that the address will be used to access the object.
   LValue EmitCheckedLValue(const Expr *E, TypeCheckKind TCK);
+
+  /// Whether the compatibility mode makes this source lvalue volatile.
+  bool isVolatilePointerAccess(const Expr *E) const;
 
   RValue convertTempToRValue(Address addr, QualType type, SourceLocation Loc);
 
