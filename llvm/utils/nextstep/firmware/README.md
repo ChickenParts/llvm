@@ -55,33 +55,31 @@ The common compile flags keep strict return and conversion diagnostics enabled.
 The command-graph configure test checks the empty defaults and verifies C and
 assembly flags reach their respective original-source compile commands.
 
-The direct-source checkpoint on 2026-10-13 passed the identity target for 60
-compiler commands and 60 distinct inputs. The maintained helper tests passed:
-firmware 20 tests/76 assertions, preload 10/18, ROM packaging 8/78, PROM
-capacity 4/25, and standalone runtime 7/34. The O0 build command reached 62 of
-66 planned Ninja actions, produced 40 object files, and failed 19 compile
-actions with 1,221 diagnostics across 36 source/message pairs. No final boot,
-diagnostics, or RELEASE040 image linked. The complete log and grouped
-diagnostic receipt are kept outside the source tree at:
+The direct-source checkpoint on 2026-10-15 uses native compiler fixes through
+`f9c5025a7009` in `/mnt/build/llvm/metachicken-llvm`. All 640 selected compiler
+regression tests pass. Original sacrt0, MemoryTest, POTUtils, fpu_utils and
+RELEASE040 locore now assemble unchanged, including Sun expressions, FPU
+syntax, MOVEC/USP and dynamic bitfields. No assembly errors remain in the
+full firmware retry.
+
+The identity target passes for all 60 compiler commands and 60 distinct inputs;
+the maintained helper tests also pass. The O0 `boot diagnostics release040`
+attempt still fails nine C object rules with 14 error diagnostics: incomplete
+`struct u_char` arrays in the two original `en.c` files, and pointer/integer or
+incompatible pointer arguments in standalone prf/od/sd/tftp and ROM tftp/km/od.
+No final boot, diagnostics or RELEASE040 image linked, and no new guest
+acceptance is claimed. The build retains strict diagnostics and passes the
+original inputs directly to Clang. These C declarations and call contracts
+must not be hidden with source edits, shadow headers or diagnostic downgrades.
+
+Frozen evidence, including compiler/object hashes, source identity, exact
+remaining diagnostics and build/test logs:
 
 ```text
-/mnt/build/llvm/nextstep-firmware-source-rollback-20261013/build/original-source-ninja.log
-/mnt/build/llvm/nextstep-firmware-source-rollback-20261013/build/original-source-build-result.json
-/mnt/build/llvm/nextstep-firmware-source-rollback-20261013/build/source-input-identity.json
+/mnt/build/llvm/next177-final-native-asm-20261015/shared-receipt.json
+/mnt/build/llvm/next177-final-native-asm-20261015/shared-firmware-build.log
+/mnt/build/llvm/next177-final-native-asm-20261015/shared-source-input-identity.json
 ```
-
-The failures are genuine original-source/toolchain incompatibilities, not
-staging failures. The C diagnostics include incomplete `struct u_char`
-declarations in original `stand/en.c` and `dev/en.c`, a conflicting `dlook`
-declaration in `stand/sys.c`, unsupported lvalue-cast assignments in ROM
-`dev/km.c` and `subr/prf.c`, and inline assembly rejected in `sys/main.c`.
-The largest group is historical Sun/M68k assembler syntax rejected by the
-integrated assembler: ROM `sys/locore.s` (393 diagnostics), NeXTMach
-`next/libc.s` (228), ROM `subr/libc.s` (175), and additional standalone,
-NeXTSrc `memcpy.s`, and POT assembly units. The grouped receipt records every
-diagnostic. These failures must be addressed in the compiler or by using an
-assembler that accepts the original source; this build does not translate or
-rewrite those inputs.
 
 The old adapter-based object, boot, PROM, and guest results do not establish
 acceptance for this direct-source build. Firmware output, PROM packaging from

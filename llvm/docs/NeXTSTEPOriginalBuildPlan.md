@@ -1,6 +1,6 @@
 # NeXTSTEP original-source build expansion
 
-## Current unchanged-source checkpoint (2026-10-14)
+## Current unchanged-source checkpoint (2026-10-15)
 
 The source-integrity rollback through `fd6a3e6e9f42` supersedes the
 adapter-dependent acceptance claims below. Those entries describe historical
@@ -12,9 +12,11 @@ Do not restore source/assembly adapters, shadow headers, injected startup code,
 or diagnostic suppression to reproduce those results. The authorized Git suffix
 in firmware build-number strings remains the sole source-edit exception.
 
-Native compiler fixes #168–#171 are integrated through `10b69cb5401b` and
-available in `/mnt/build/llvm/metachicken-llvm`. All 616 selected regression
-tests pass. Fourteen previously blocked original WindowServer C units compile
+Native compiler fixes #168–#177 are integrated through `f9c5025a7009`.
+The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 640
+selected regression tests. Private validation passes 623 tests, with 17
+AArch64 tests unavailable in that build. Fourteen previously blocked original
+WindowServer C units compile
 unchanged; all 339 checked staged source/header/assembly inputs match their
 original bytes. The complete archive attempt still fails seven object rules
 with 16 actual error diagnostics. #167 records genuine missing arguments,
@@ -23,6 +25,17 @@ remaining declared-pointer contracts. A consumed missing return value remains
 a runtime defect even where C90 syntax is accepted with a warning. Archive,
 full server link, PS.VM generation and guest acceptance are separate gates;
 none is inferred from the fourteen successful object compilations.
+
+The native assembler now compiles all five formerly blocked original firmware
+assembly inputs: sacrt0, MemoryTest, POTUtils, fpu_utils and RELEASE040 locore.
+The final batch adds MOVEC/USP, Sun dynamic bitfields and immediate `:l`
+annotations with encoding, relocation, CPU and rejection tests. The complete
+firmware C build, final images and guest boot remain separate gates; assembly
+acceptance does not resolve the remaining nine C object failures (14 error
+diagnostics). All 60 firmware compiler inputs pass identity checks, and the
+maintained helper tests pass. No final firmware image or new guest run is
+accepted. Evidence:
+`/mnt/build/llvm/next177-final-native-asm-20261015/`.
 
 The fresh strict O0 utility attempt links echo, wc, diffh, tbl, head, sort,
 uniq and tee against the existing SDK (29 original C inputs). This is
