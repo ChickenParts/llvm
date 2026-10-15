@@ -2625,6 +2625,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   const char LegacyAddSize = getLegacySizeSuffix(Name, "add");
   const char LegacySubSize = getLegacySizeSuffix(Name, "sub");
   const char LegacyCmpSize = getLegacySizeSuffix(Name, "cmp");
+  const bool IsImmediateSource = getLexer().is(AsmToken::Hash);
   bool IsSunIndirectOperand = false;
   AsmToken Lookahead[2];
   unsigned NumTokens = getLexer().peekTokens(Lookahead);
@@ -2641,8 +2642,6 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   }
 
   StringRef LegacyMnemonic;
-  const bool IsLegacyEORBImmediate =
-      Name.equals_insensitive("eorb") && getLexer().is(AsmToken::Hash);
   if (Name.equals_insensitive("jra"))
     LegacyMnemonic = "jmp";
   else if (Name.equals_insensitive("jbsr"))
@@ -2662,10 +2661,21 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     OperandMnemonic = LegacyMnemonic;
   if (IsLegacySunFMovem && FPMaskClass)
     OperandMnemonic = FPMaskClass == 2 ? "fmovem.l" : "fmovem.x";
-  // GAS used EORB for both EOR and EORI.  Select EORI when the first operand
-  // is immediate so `eorb #imm,cc` reaches the native EORI-to-CCR form.
-  if (IsLegacyEORBImmediate)
-    OperandMnemonic = "eori.b";
+  // Assemblers use EORI when EOR's first operand is immediate. Apply this to
+  // both canonical and fused Sun spellings, while leaving register-source EOR
+  // forms on their existing instruction path.
+  const bool IsSizedEORMnemonic =
+      OperandMnemonic.size() == 5 &&
+      OperandMnemonic.starts_with_insensitive("eor.") &&
+      (toLower(OperandMnemonic.back()) == 'b' ||
+       toLower(OperandMnemonic.back()) == 'w' ||
+       toLower(OperandMnemonic.back()) == 'l');
+  if (IsImmediateSource && IsSizedEORMnemonic) {
+    const char Size = toLower(OperandMnemonic.back());
+    LegacyMnemonicStorage = "eori.";
+    LegacyMnemonicStorage.push_back(Size);
+    OperandMnemonic = LegacyMnemonicStorage;
+  }
   applyMnemonicAliases(OperandMnemonic, getAvailableFeatures(), 0);
   Operands.push_back(M68kOperand::createToken(OperandMnemonic, Start, Start));
   ParseLegacyFPUControl = Name.equals_insensitive("fmovel");

@@ -530,6 +530,12 @@ defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2>;
 def ANDI32di : MxBiArOp_R_RI_NoPattern<"and", MxAnd, MxType32d, 0x2>;
 defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
 
+// ORI uses the immediate logical opcode family, not OR's effective-address
+// source form. Keep the data-register forms separate from OR#SZdi above.
+foreach SZ = [8, 16, 32] in
+  def ORI#SZ#"di" : MxBiArOp_R_RI_NoPattern<
+      "or", MxOr, !cast<MxType>("MxType"#SZ#"d"), 0x0>;
+
 // The data-register forms above cover address-register indirect, displacement,
 // indexed, and PC-relative sources. Keep the postincrement source form
 // assembler/disassembler-only so its address-register side effect is not
