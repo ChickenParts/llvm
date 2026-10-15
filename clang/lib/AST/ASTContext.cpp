@@ -11969,8 +11969,10 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
   Qualifiers RQuals = RHSCan.getLocalQualifiers();
   Qualifiers LNonCVQuals = LQuals;
   Qualifiers RNonCVQuals = RQuals;
-  LNonCVQuals.removeCVRQualifiers();
-  RNonCVQuals.removeCVRQualifiers();
+  LNonCVQuals.removeConst();
+  LNonCVQuals.removeVolatile();
+  RNonCVQuals.removeConst();
+  RNonCVQuals.removeVolatile();
   const bool NextCVOnlyDifference =
       UseNextConditionalCommonType && LQuals != RQuals &&
       LQuals.getCVRQualifiers() != RQuals.getCVRQualifiers() &&
@@ -12122,7 +12124,8 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
       // and constructs a fresh, unqualified pointer type. Retain equal
       // non-CV qualifiers on the pointer itself.
       Qualifiers PointerQuals = LQuals;
-      PointerQuals.removeCVRQualifiers();
+      PointerQuals.removeConst();
+      PointerQuals.removeVolatile();
       return getQualifiedType(getPointerType(ResultType), PointerQuals);
     }
     if (getCanonicalType(LHSPointee) == getCanonicalType(ResultType))
