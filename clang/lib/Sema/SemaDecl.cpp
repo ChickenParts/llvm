@@ -11012,6 +11012,22 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     NewFD->addAttr(
         C11NoReturnAttr::Create(Context, D.getDeclSpec().getNoreturnSpecLoc()));
 
+  if (getLangOpts().NextPointerTargetQualifierCompat &&
+      !getLangOpts().CPlusPlus &&
+      !getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !getDiagnostics().getDiagnosticOptions().PedanticErrors &&
+      !D.isFunctionDefinition() && NewFD->getReturnType()->isVoidType() &&
+      NewFD->getReturnType().isVolatileQualified() && !NewFD->isNoReturn()) {
+    // The NeXT frontend treated volatile on a direct function declaration as
+    // its no-return property. Keep that property on the declaration, rather
+    // than propagating it to function-pointer calls.
+    Qualifiers ReturnNonCVQualifiers = NewFD->getReturnType().getQualifiers();
+    ReturnNonCVQualifiers.removeConst();
+    ReturnNonCVQualifiers.removeVolatile();
+    if (ReturnNonCVQualifiers == Qualifiers())
+      NewFD->addAttr(NoReturnAttr::CreateImplicit(Context));
+  }
+
   // Functions returning a variably modified type violate C99 6.7.5.2p2
   // because all functions have linkage.
   if (!NewFD->isInvalidDecl() &&
