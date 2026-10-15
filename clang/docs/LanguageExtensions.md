@@ -80,6 +80,15 @@ to reproduce every composite-type choice of the historical compiler. It also
 retains Clang's existing function-type treatment of top-level parameter
 qualifiers rather than changing how those parameter types are canonicalized.
 
+In this mode, function types returning `void` are also compatible when their
+return types differ only by `const` or `volatile`. This accommodates historical
+NeXT declarations such as `const void (*callback)()`; Clang represents those
+qualifiers on the return type, while the historical frontend attached them to
+the function type or direct function declaration. Direct declarations of
+`volatile void` functions retain the historical no-return contract. Qualifiers
+on indirect callback types do not make calls pure or non-returning, and
+qualified-void function definitions remain subject to Clang's C diagnostics.
+
 (langext-feature_check)=
 (langext-feature-check)=
 

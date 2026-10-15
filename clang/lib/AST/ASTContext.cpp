@@ -11614,6 +11614,11 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
       !getLangOpts().CPlusPlus &&
       !getDiagnostics().getDiagnosticOptions().Pedantic &&
       !getDiagnostics().getDiagnosticOptions().PedanticErrors;
+  const bool UseNextQualifiedVoidReturnCompat =
+      !OfBlockPointer && getLangOpts().NextPointerTargetQualifierCompat &&
+      !getLangOpts().CPlusPlus &&
+      !getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !getDiagnostics().getDiagnosticOptions().PedanticErrors;
   const auto *lbase = lhs->castAs<FunctionType>();
   const auto *rbase = rhs->castAs<FunctionType>();
   const auto *lproto = dyn_cast<FunctionProtoType>(lbase);
@@ -11630,19 +11635,42 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
 
   // Check return type
   QualType retType;
+  if (UseNextQualifiedVoidReturnCompat &&
+      lbase->getReturnType()->isVoidType() &&
+      rbase->getReturnType()->isVoidType()) {
+    Qualifiers LQuals = lbase->getReturnType().getQualifiers();
+    Qualifiers RQuals = rbase->getReturnType().getQualifiers();
+    Qualifiers LNonCVQuals = LQuals;
+    Qualifiers RNonCVQuals = RQuals;
+    LNonCVQuals.removeConst();
+    LNonCVQuals.removeVolatile();
+    RNonCVQuals.removeConst();
+    RNonCVQuals.removeVolatile();
+    if (LNonCVQuals == RNonCVQuals &&
+        (LQuals.hasConst() != RQuals.hasConst() ||
+         LQuals.hasVolatile() != RQuals.hasVolatile())) {
+      // NeXT GCC applies these declaration-specifier qualifiers to the
+      // function declarator or declaration. Clang represents them on the
+      // return type, so merge only CV differences on void results here.
+      retType = getQualifiedType(lbase->getReturnType().getUnqualifiedType(),
+                                 LNonCVQuals);
+    }
+  }
+
   if (OfBlockPointer) {
     QualType RHS = rbase->getReturnType();
     QualType LHS = lbase->getReturnType();
     bool UnqualifiedResult = Unqualified;
     if (!UnqualifiedResult)
       UnqualifiedResult = (!RHS.hasQualifiers() && LHS.hasQualifiers());
-    retType = mergeTypes(LHS, RHS, true, UnqualifiedResult, true,
-                         UseNextConditionalCommonType);
-  }
-  else
+    if (retType.isNull())
+      retType = mergeTypes(LHS, RHS, true, UnqualifiedResult, true,
+                           UseNextConditionalCommonType);
+  } else if (retType.isNull()) {
     retType = mergeTypes(lbase->getReturnType(), rbase->getReturnType(), false,
                          Unqualified, /*BlockReturnType=*/false,
                          UseNextConditionalCommonType);
+  }
   if (retType.isNull())
     return {};
 
