@@ -38,6 +38,13 @@ fcmpx fp0,fp2
 # CHECK: encoding: [0xf2,0x00,0x09,0x04]
 fsqrtx fp2
 
+# The canonical spelling and the original two-register alias keep their
+# distinct source and destination registers.
+# CHECK: encoding: [0xf2,0x00,0x08,0x84]
+fsqrt.x fp2,fp1
+# CHECK: encoding: [0xf2,0x00,0x08,0x84]
+fsqrtx fp2,fp1
+
 # Both explicit register lists and immediate masks use the native FMOVEM mask
 # parser, including its predecrement and postincrement register ordering.
 # CHECK: encoding: [0xf2,0x27,0xe0,0xff]
