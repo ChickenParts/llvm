@@ -3,7 +3,8 @@
 # RUN:   | FileCheck %s
 
 # Fused aliases keep the existing FPU feature requirement.
-# CHECK-COUNT-3: error: instruction requires a CPU feature not currently enabled
+# CHECK-COUNT-4: error: instruction requires a CPU feature not currently enabled
 faddx fp2,fp2
 fmulx fp2,fp2
 fmovemx fp0-fp7,sp@-
+fsqrtx fp2
