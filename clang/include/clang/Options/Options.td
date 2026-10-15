@@ -2617,6 +2617,11 @@ defm keep_static_functions : BoolFOption<"keep-static-functions",
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Keep">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option], "Don't keep">,
   BothFlags<[], [], " functions with internal linkage, even if unused">>;
+defm gnu_register_asm_outputs : BoolFOption<"gnu-register-asm-outputs",
+  CodeGenOpts<"GNURegisterAsmOutputs">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option], "Disable">,
+  BothFlags<[], [], " register alternatives for GNU asm outputs naming local register variables">>;
 defm fixed_point : BoolFOption<"fixed-point",
   LangOpts<"FixedPoint">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,

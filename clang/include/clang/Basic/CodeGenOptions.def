@@ -474,6 +474,9 @@ CODEGENOPT(KeepInlineFunctions, 1, 0, Benign)
 /// Whether to emit unused functions with internal linkage.
 CODEGENOPT(KeepStaticFunctions, 1, 0, Benign)
 
+/// Whether GNU asm outputs on register locals prefer a register alternative.
+CODEGENOPT(GNURegisterAsmOutputs, 1, 0, Benign)
+
 /// Whether to follow the AAPCS enforcing at least one read before storing to a volatile bitfield
 CODEGENOPT(ForceAAPCSBitfieldLoad, 1, 0, Benign)
 

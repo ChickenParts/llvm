@@ -1864,6 +1864,11 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
     Diags.Report(diag::err_drv_unsupported_opt_for_language_mode)
         << "-fkeep-static-functions" << GetInputKindName(IK);
 
+  if (Opts.GNURegisterAsmOutputs && IK.getLanguage() != Language::C &&
+      IK.getLanguage() != Language::ObjC)
+    Diags.Report(diag::err_drv_unsupported_opt_for_language_mode)
+        << "-fgnu-register-asm-outputs" << GetInputKindName(IK);
+
   // At O0 we want to fully disable inlining outside of cases marked with
   // 'alwaysinline' that are required for correctness.
   if (Opts.OptimizationLevel == 0) {

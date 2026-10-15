@@ -17,6 +17,7 @@
 #include "CodeGenPGO.h"
 #include "TargetInfo.h"
 #include "clang/AST/Attr.h"
+#include "clang/AST/Decl.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtSYCL.h"
@@ -29,6 +30,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallSet.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/Assumptions.h"
 #include "llvm/IR/DataLayout.h"
@@ -2709,6 +2711,9 @@ class AsmConstraintsInfo {
 
   std::vector<std::optional<std::pair<unsigned, unsigned>>> ResultBounds;
 
+  std::optional<std::string>
+  getRegisterOnlyOutputConstraint(StringRef Constraint, QualType OutputType);
+
   // An inline asm can be marked readonly if it meets the following
   // conditions:
   //
@@ -2934,6 +2939,115 @@ bool AsmConstraintsInfo::GetOutputAndInputConstraints() {
   return IsValidTargetAsm;
 }
 
+static bool isLocalRegisterVariable(const Expr *OutputExpr,
+                                    ASTContext &Context) {
+  OutputExpr = OutputExpr->IgnoreParenNoopCasts(Context);
+  const auto *DeclRef = dyn_cast<DeclRefExpr>(OutputExpr);
+  const auto *Variable =
+      DeclRef ? dyn_cast<VarDecl>(DeclRef->getDecl()) : nullptr;
+  return Variable && Variable->isLocalVarDecl() &&
+         Variable->getStorageClass() == SC_Register &&
+         !Variable->getAttr<AsmLabelAttr>();
+}
+
+/// Return a target-validated, register-only spelling from a simple GNU asm
+/// output constraint. The compatibility mode deliberately leaves general
+/// constraints, comma alternatives, and other forms it cannot reduce without
+/// changing their meaning untouched.
+std::optional<std::string>
+AsmConstraintsInfo::getRegisterOnlyOutputConstraint(StringRef Constraint,
+                                                    QualType OutputType) {
+  if (Constraint.empty() ||
+      (Constraint.front() != '=' && Constraint.front() != '+'))
+    return std::nullopt;
+
+  StringRef Body = Constraint.drop_front();
+  // `g` is simplified to `imr` and `X` includes both register and memory.
+  // Neither denotes an explicit register alternative to select.
+  if (Body.contains('g') || Body.contains('X') || Body.contains(','))
+    return std::nullopt;
+
+  std::string Modifiers;
+  std::string RegisterAlternative;
+  while (!Body.empty()) {
+    char C = Body.front();
+    switch (C) {
+    case '&':
+    case '?':
+    case '!':
+    case '*':
+      Modifiers += C;
+      Body = Body.drop_front();
+      continue;
+    case '%':
+    case '#':
+      // These modifiers affect alternatives outside the single register
+      // constraint being selected.
+      return std::nullopt;
+    case 'r':
+      if (RegisterAlternative.empty())
+        RegisterAlternative = "r";
+      Body = Body.drop_front();
+      continue;
+    case 'm':
+    case 'o':
+    case 'V':
+    case '<':
+    case '>':
+    case 'i':
+    case 'n':
+    case 'E':
+    case 'F':
+      Body = Body.drop_front();
+      continue;
+    default: {
+      const char *Start = Body.data();
+      const char *Name = Start;
+      TargetInfo::ConstraintInfo TokenInfo("", "");
+      if (!getTarget().validateAsmConstraint(Name, TokenInfo) || Name < Start)
+        return std::nullopt;
+
+      size_t TokenSize = static_cast<size_t>(Name - Start) + 1;
+      if (TokenSize > Body.size())
+        return std::nullopt;
+      if (RegisterAlternative.empty() && TokenInfo.allowsRegister() &&
+          !TokenInfo.allowsMemory())
+        RegisterAlternative.assign(Body.data(), TokenSize);
+      Body = Body.drop_front(TokenSize);
+      continue;
+    }
+    }
+  }
+
+  if (RegisterAlternative.empty())
+    return std::nullopt;
+
+  std::string Candidate;
+  Candidate += Constraint.front();
+  Candidate += Modifiers;
+  Candidate += RegisterAlternative;
+
+  TargetInfo::ConstraintInfo CandidateInfo(Candidate, "");
+  if (!getTarget().validateOutputConstraint(CandidateInfo) ||
+      !CandidateInfo.allowsRegister() || CandidateInfo.allowsMemory())
+    return std::nullopt;
+
+  unsigned OutputSize = getContext().getTypeSize(OutputType);
+  llvm::StringMap<bool> FeatureMap;
+  getContext().getFunctionFeatureMap(
+      FeatureMap, dyn_cast_or_null<FunctionDecl>(CGF.CurFuncDecl));
+  if (!getTarget().validateOutputSize(FeatureMap, Candidate, OutputSize))
+    return std::nullopt;
+
+  std::string Simplified = getTarget().simplifyConstraint(
+      StringRef(Candidate).drop_front(), &OutputConstraintInfos);
+  if (!getTargetHooks().adjustInlineAsmType(CGF, Simplified,
+                                            CGF.ConvertTypeForMem(OutputType)))
+    return std::nullopt;
+
+  return Simplified;
+}
+
 /// Process the output constraints of an inline assembly statement. This method
 /// handles the complexity of determining whether an output should be a
 /// register or memory operand, manages tied operands, and prepares the
@@ -2946,7 +3060,8 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
     TargetInfo::ConstraintInfo &Info = OutputConstraintInfos[I];
 
     // Simplify the output constraint.
-    std::string OutputConstraint(S.getOutputConstraint(I));
+    std::string OriginalOutputConstraint = S.getOutputConstraint(I);
+    std::string OutputConstraint(OriginalOutputConstraint);
     OutputConstraint = getTarget().simplifyConstraint(
         StringRef(OutputConstraint).substr(1), &OutputConstraintInfos);
 
@@ -2965,6 +3080,29 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
     if (!GCCReg.empty() && !PhysRegOutputs.insert(GCCReg).second)
       CGM.Error(S.getAsmLoc(), "multiple outputs to hard register: " + GCCReg);
 
+    QualType QTy = OutExpr->getType();
+    const bool IsScalarOrAggregate =
+        CodeGenFunction::hasScalarEvaluationKind(QTy) ||
+        CodeGenFunction::hasAggregateEvaluationKind(QTy);
+
+    if (CGM.getCodeGenOpts().GNURegisterAsmOutputs && isa<GCCAsmStmt>(&S) &&
+        GCCReg.empty() && Info.allowsRegister() && Info.allowsMemory() &&
+        CodeGenFunction::hasScalarEvaluationKind(QTy) &&
+        isLocalRegisterVariable(OutExpr, getContext())) {
+      if (std::optional<std::string> RegisterConstraint =
+              getRegisterOnlyOutputConstraint(OriginalOutputConstraint, QTy)) {
+        OutputConstraint = *RegisterConstraint;
+        Info.clearAllowsMemory();
+
+        // Matching input constraints copied the output flags during initial
+        // validation. Keep those tied operands by-value with the selected
+        // register output.
+        for (TargetInfo::ConstraintInfo &InputInfo : InputConstraintInfos)
+          if (InputInfo.hasTiedOperand() && InputInfo.getTiedOperand() == I)
+            InputInfo.clearAllowsMemory();
+      }
+    }
+
     OutputConstraints.push_back(OutputConstraint);
     LValue Dest = CGF.EmitLValue(OutExpr);
     if (!Constraints.empty())
@@ -2972,11 +3110,6 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
 
     // If this is a register output, then make the inline asm return it
     // by-value.  If this is a memory result, return the value by-reference.
-    QualType QTy = OutExpr->getType();
-    const bool IsScalarOrAggregate =
-        CodeGenFunction::hasScalarEvaluationKind(QTy) ||
-        CodeGenFunction::hasAggregateEvaluationKind(QTy);
-
     if (!Info.allowsMemory() && IsScalarOrAggregate) {
       Constraints += "=" + OutputConstraint;
       ResultRegQualTys.push_back(QTy);

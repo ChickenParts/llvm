@@ -984,6 +984,21 @@ $ make
 
 Clang options that don't fit neatly into other categories.
 
+:::{option} -f[no-]gnu-register-asm-outputs
+
+Enable target-specific register lowering for a scalar GNU asm output that
+names a local variable declared with `register`, when the output constraint
+contains both an explicit register alternative and a memory alternative.
+This option is disabled by default and is supported in C and Objective-C.
+
+The option uses an existing, target-valid register constraint from the output
+constraint and passes the result to the asm by value. General `g` and `X`
+constraints, comma-separated alternatives, memory-only constraints, and forms
+without a safely selectable register alternative keep their usual lowering.
+The option does not initialize bits that the assembly instruction leaves
+unwritten.
+:::
+
 :::{option} -fgnuc-version=
 
 This flag controls the value of `__GNUC__` and related macros. This flag

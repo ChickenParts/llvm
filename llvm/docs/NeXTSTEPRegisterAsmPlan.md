@@ -26,26 +26,26 @@ executable has been run and final historical selection is unproven.
 
 ## Compiler implementation
 
-- [ ] Add tests first in `clang/test/Driver/gnu-register-asm-outputs.c`,
+- [x] Add tests first in `clang/test/Driver/gnu-register-asm-outputs.c`,
   `clang/test/CodeGen/gnu-register-asm-outputs.c`, and an Objective-C test.
   Exercise `register int r; asm volatile("movw sr,%0":"=dm"(r));` under
   M68k, assert direct `=d` output with the mode, and indirect `=*dm` without.
   Check negation/last-flag-wins, C/ObjC language guards, memory-only and ordinary
   locals, hard-register variables, read/write constraints and multiple outputs.
-- [ ] Record baseline failure with the maintained llvm-lit runner using
+- [x] Record baseline failure with the maintained llvm-lit runner using
   `/mnt/build/llvm/ce-arm-validation-20261011` before implementation.
-- [ ] Add a benign default-off CodeGen option in
+- [x] Add a benign default-off CodeGen option in
   `clang/include/clang/Basic/CodeGenOptions.def`, driver/cc1 flags in
   `clang/include/clang/Options/Options.td`, forwarding in
   `clang/lib/Driver/ToolChains/Clang.cpp`, and C/ObjC language guard in
   `clang/lib/Frontend/CompilerInvocation.cpp`. Follow KeepStaticFunctions.
-- [ ] Implement constrained output selection in
+- [x] Implement constrained output selection in
   `clang/lib/CodeGen/CGStmt.cpp`, using target validation and preserving matching
   input/output semantics. Document the bounded compatibility contract in
-  `clang/docs/UsersManual.rst`. Avoid unrelated refactoring.
-- [ ] Root builds private clang with Ninja `-j8`, runs focused tests and the
+  `clang/docs/UsersManual.md`. Avoid unrelated refactoring.
+- [x] Root builds private clang with Ninja `-j8`, runs focused tests and the
   existing broad NeXT/M68k/MC/linker runner, and inspects low-word SR assembly.
-- [ ] Independent spec review, followed by quality review; fix and retest any
+- [x] Independent spec review, followed by quality review; fix and retest any
   findings. Root commits and immediately pushes the feature branch.
 
 ## Original firmware and integration acceptance
