@@ -3449,6 +3449,13 @@ static bool shouldKeepInlineFunction(llvm::GlobalValue::LinkageTypes Linkage,
          Linkage != llvm::GlobalValue::AvailableExternallyLinkage;
 }
 
+// Returns true if FD is a defined function with internal linkage and
+// -fkeep-static-functions is enabled.
+static bool shouldKeepStaticFunction(const FunctionDecl *FD) {
+  return FD->doesThisDeclarationHaveABody() &&
+         FD->getFormalLinkage() == Linkage::Internal;
+}
+
 void CodeGenModule::SetCommonAttributes(GlobalDecl GD, llvm::GlobalValue *GV) {
   const Decl *D = GD.getDecl();
   if (isa_and_nonnull<NamedDecl>(D))
@@ -3471,6 +3478,11 @@ void CodeGenModule::SetCommonAttributes(GlobalDecl GD, llvm::GlobalValue *GV) {
   if (CodeGenOpts.KeepInlineFunctions)
     if (const auto *FD = dyn_cast_if_present<FunctionDecl>(D))
       if (shouldKeepInlineFunction(getFunctionLinkage(GD), FD))
+        addUsedOrCompilerUsedGlobal(GV);
+
+  if (CodeGenOpts.KeepStaticFunctions)
+    if (const auto *FD = dyn_cast_if_present<FunctionDecl>(D))
+      if (shouldKeepStaticFunction(FD))
         addUsedOrCompilerUsedGlobal(GV);
 }
 
@@ -4595,6 +4607,11 @@ bool CodeGenModule::MustBeEmitted(const ValueDecl *Global) {
     if (const auto *FD = dyn_cast<FunctionDecl>(Global))
       if (shouldKeepInlineFunction(
               getFunctionLinkage(getGlobalDeclForLinkage(FD)), FD))
+        return true;
+
+  if (CodeGenOpts.KeepStaticFunctions)
+    if (const auto *FD = dyn_cast<FunctionDecl>(Global))
+      if (shouldKeepStaticFunction(FD))
         return true;
 
   return getContext().DeclMustBeEmitted(Global);

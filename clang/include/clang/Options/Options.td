@@ -2612,6 +2612,11 @@ defm keep_inline_functions : BoolFOption<"keep-inline-functions",
   NegFlag<SetFalse, [], [ClangOption, FlangOption], "Don't keep">,
   BothFlags<[], [],
           " inline functions whose definition is owned by this translation unit, even if they are inlined into all callers.">>;
+defm keep_static_functions : BoolFOption<"keep-static-functions",
+  CodeGenOpts<"KeepStaticFunctions">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Keep">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option], "Don't keep">,
+  BothFlags<[], [], " functions with internal linkage, even if unused">>;
 defm fixed_point : BoolFOption<"fixed-point",
   LangOpts<"FixedPoint">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,
