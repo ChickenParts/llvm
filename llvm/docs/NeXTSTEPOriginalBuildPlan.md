@@ -12,9 +12,9 @@ Do not restore source/assembly adapters, shadow headers, injected startup code,
 or diagnostic suppression to reproduce those results. The authorized Git suffix
 in firmware build-number strings remains the sole source-edit exception.
 
-Native compiler fixes #168–#171 and #173–#180 are integrated through `8baeb1833268`.
-The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 686
-selected regression tests. Private validation passes 669 tests, with 17
+Native compiler fixes #168–#171 and #173–#181 are integrated through `69b3481426d6`.
+The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 689
+selected regression tests. Private validation passes 672 tests, with 17
 AArch64 tests unavailable in that build. Fourteen previously blocked original
 WindowServer C units compile
 unchanged; all 339 checked staged source/header/assembly inputs match their
@@ -50,9 +50,14 @@ packages as a 131072-byte PROM with validated reset entry and generated CRCs.
 Ordinary O1 links but exceeds the same limit at 132784 bytes; its failed size
 gate is preserved as evidence. #180's retention/build qualification is complete.
 Fresh stock-ROM controls pass POST and boot the original disk to a single-user
-shell on both RTC models. The source-built candidate faults before POST at a
-GNU asm SR save/restore contract, tracked in #181; it has no disk-boot
-acceptance. `mon.bin` is the raw QEMU ROM; `.prom`/`.srec` are S-record text.
+shell on both RTC models. The default-off `-fgnu-register-asm-outputs` mode
+qualifies the original register-declared mixed asm outputs (#181): hardware
+breakpoints record saved/restored SR 0x2710 and unchanged SP. The source-built
+candidate then reaches the SCC DMA CSR byte-read fault on both RTC profiles;
+#119 is reopened because its former header-adapter fix was removed in the audit.
+Candidate POST and disk boot remain unaccepted. `mon.bin` is the raw QEMU ROM;
+`.prom`/`.srec` are S-record text. The new shared compiler/image and runtime
+receipts are under `/mnt/build/llvm/next181-register-asm-20261015/`.
 See `llvm/docs/NeXTSTEPOriginalROMRuntime.md`. Full-system acceptance remains
 open; earlier adapted runtime claims remain withdrawn. Evidence:
 `/mnt/build/llvm/next180-static-retention-20261015/shared-receipt.json`.

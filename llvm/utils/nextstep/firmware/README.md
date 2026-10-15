@@ -23,7 +23,7 @@ cmake -G Ninja \
   -DNEXT_LIBC_ROOT=/path/to/NeXTSrc/libc-34.1/libc \
   -DNEXT_SYSROOT=/path/to/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
-  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays -fgnu-knr-calls -fkeep-static-functions -fno-inline' \
+  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays -fgnu-knr-calls -fkeep-static-functions -fgnu-register-asm-outputs -fno-inline' \
   '-DNEXT_FIRMWARE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional' \
   -DNEXT_OPTIMIZATION_LEVEL=1
 ninja -C "$BUILD" original-source-identity
@@ -100,10 +100,26 @@ bytes, and passes the unchanged gate. The maintained packager generates a
 131072-byte raw `mon.bin`, S-record text outputs and CRC receipt; reset-entry
 and original host-tool source identity checks pass. No original source edits or capacity changes occur.
 
-Build, image-format and packaging checks pass. Fresh guest execution exposes
-the pre-POST fault in #181; no candidate POST, disk boot or full-system
-acceptance is claimed. The older adapter-based
-runtime claims do not establish acceptance for these unchanged-source outputs.
+The default-off C/Objective-C `-fgnu-register-asm-outputs` mode selects a
+target-valid register-only constraint for eligible scalar local variables
+explicitly declared `register`. This qualifies the original `=dm` SR saves;
+ordinary variables, memory-only outputs, explicit hard-register declarations,
+and unsupported general/comma-separated forms retain existing handling. It does
+not make arbitrary partially written asm outputs fully defined.
+
+Build, image-format and packaging checks pass. With this mode, hardware
+breakpoints record the original SR round trip as 0x2710 with unchanged SP.
+Fresh guest execution then exposes the SCC DMA CSR byte-read fault in reopened
+#119 on both RTC profiles; no candidate POST, disk boot or full-system
+acceptance is claimed. The older adapter-based runtime claims do not establish
+acceptance for these unchanged-source outputs.
+
+Current compiler/image receipt and frozen outputs:
+`/mnt/build/llvm/next181-register-asm-20261015/shared-receipt.json` and
+`/mnt/build/llvm/next181-register-asm-20261015/qualified-69b3481426d6/`.
+Use that directory's raw `mon.bin` for QEMU; `RESULT.json` records runtime
+qualification separately from package CRC checks. Older evidence below is
+preserved for the preceding #180 compiler checkpoint.
 
 Frozen evidence, including compiler/object/image hashes, original-source
 identity, optimized symbols, build/test logs and packaging results:
@@ -122,6 +138,7 @@ receipts, is available at
 Use `mon.bin` for QEMU `-bios`. `mon.prom` and `mon.srec` are Motorola S-record
 text, not raw ROM files. The corrected candidate bundle, including the raw
 image, is `/mnt/build/llvm/next180-guest-acceptance-20261015/candidate-8baeb1833268/`.
-Fresh stock controls pass POST/disk boot; this source-built candidate fails
-before POST at the GNU asm SR restore tracked in #181. See
-`llvm/docs/NeXTSTEPOriginalROMRuntime.md` for the new evidence.
+At that earlier checkpoint stock controls passed POST/disk boot, while the
+source-built candidate failed at the SR restore in #181. The current result
+above supersedes that runtime outcome; see
+`llvm/docs/NeXTSTEPOriginalROMRuntime.md` for both sets of evidence.

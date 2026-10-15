@@ -50,21 +50,42 @@ executable has been run and final historical selection is unproven.
 
 ## Original firmware and integration acceptance
 
-- [ ] Adapt the existing Ruby/Ninja no-inline firmware qualifier into a fresh
+- [x] Adapt the existing Ruby/Ninja no-inline firmware qualifier into a fresh
   `/mnt/build/llvm/next181-register-asm-20261015/` evidence directory. Add only
   the new compiler flag to existing qualified O1/no-inline flags. Run original
   source identity, maintained helper tests, boot, diagnostics, release040 and
   rom-package Ninja targets. Preserve all 60 compiler-input identities and
   unmodified capacity/CRC checks. Record actual sizes, not previous estimates.
-- [ ] Prepare fresh candidate and stock guest overlays with the existing Ruby
+- [x] Prepare fresh candidate and stock guest overlays with the existing Ruby
   helper and pinned QEMU. Feed raw 131072-byte `mon.bin` to `-bios`, never the
   S-record `mon.prom`. Test POST and original disk boot without guest patches
   or deadlines. Record new failures honestly; packaging is not runtime proof.
-- [ ] Rebase feature work onto current `github/metachicken`, integrate by
+- [x] Rebase feature work onto current `github/metachicken`, integrate by
   fast-forward rebase, immediately push metachicken, and incrementally update
   the shared compiler from tested integrated code. No merge or force push.
-- [ ] Repeat shared regressions and firmware qualification. Freeze a new handoff
+- [x] Repeat shared regressions and firmware qualification. Freeze a new handoff
   prefix, preserve all older bundles, update #181/#82/#98 and checked-in results.
 
 No promise that arbitrary partial asm outputs become defined or that clearing
 this compatibility gap completes all firmware correctness and runtime work.
+
+## Result (2026-10-15)
+
+Implemented in `69b3481426d6`, integrated and pushed to `metachicken` by rebase.
+Independent spec and quality reviews found no blocking issues. Private tests:
+672 passed, 17 unavailable AArch64 tests; shared tests: 689 passed. The shared
+compiler reports the implementation revision. Both toolchains build original
+boot, diagnostics and RELEASE040; all 60 input identities and 52 helper tests /
+243 assertions pass. ROM allocation is 104336 of 131072 bytes with unchanged
+CRC/capacity checks. No original source adapter was used.
+
+Hardware breakpoints on the exact shared raw image confirm SR 0x2710 and SP
+preserved through the formerly failing save/restore. Both fresh stock RTC
+controls boot to visible single-user shells. Both shared candidate RTC profiles
+then fail the SCC CSR byte access tracked in reopened #119. Running acceptance
+is complete for this batch; full ROM POST/disk boot acceptance is still false.
+
+Receipts, trace, screenshots, launches and immutable handoff:
+`/mnt/build/llvm/next181-register-asm-20261015/` (see `RESULT.json`,
+`shared-receipt.json`, `qualified-69b3481426d6/`). Do not substitute S-record
+`mon.prom` for the raw QEMU `mon.bin` or restore the previous header adapter.

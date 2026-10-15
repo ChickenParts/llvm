@@ -1,5 +1,45 @@
 # Unchanged-source RELEASE040 runtime check (2026-10-15)
 
+## Current #181 register-output qualification
+
+Compiler code `69b3481426d6` is integrated in `metachicken` and available in the
+shared build. All 689 selected shared regressions pass; private validation
+passes 672 with 17 AArch64 tests unavailable. The explicit default-off
+`-fgnu-register-asm-outputs` mode qualifies the original local-register mixed
+asm outputs without rewriting C, headers or assembly. Normal defaults and
+unsupported general/comma alternatives are unchanged.
+
+The qualified O1/no-inline firmware passes all 60 compiler-input identities,
+52 helper tests / 243 assertions, image checks, unchanged capacity and package
+CRC gates. Loadable allocation is 104336 of 131072 bytes. Raw `mon.bin` is
+131072 bytes, SHA-256
+`6e0f3158610b771fffa77ba7c26f550c511e9e46e13d01dd3e3cd35071b98312`.
+The shared image is byte-identical to the private hardware-breakpoint image.
+At `0x01002bf4` the original SR is saved in D2; the trace records 0x2710 at
+save, in the low-word restore slot, and in SR after `0x01002c2e`. SP stays
+`0x0b03f774`, and supervisor mode is preserved. No guest state was patched.
+
+Fresh stock v66 controls pass POST and boot the original disk to visible
+single-user shells on both RTC profiles. Both shared candidates pass the
+former SR failure but display exception #2 at `_SCCTest` PC `0x010037c0`:
+`move.b (%a0),%d0`, fault address `0x020000c0`. This is the existing SCC DMA
+MMIO qualification issue [#119](https://github.com/ChickenParts/llvm/issues/119),
+now reopened: its prior header-adapter fix was removed during the source audit.
+The original pointer is nonvolatile, permitting the optimizer's narrow load;
+ordinary C narrowing is not established as a compiler defect. Full candidate
+POST and disk boot remain unaccepted. No source adapter or QEMU access-width
+patch has been restored.
+
+Evidence and final QMP-paused guest states:
+`/mnt/build/llvm/next181-register-asm-20261015/RESULT.json`.
+Compiler/image receipt: `shared-receipt.json` in the same directory. The new
+frozen bundle is `qualified-69b3481426d6/`, including raw ROM, S-record text,
+boot/diagnostics and separate runtime/package receipts. All older bundles are
+preserved. Original GCC evidence and the failure below remain historical
+context, rather than the current candidate outcome.
+
+## Previous #180 checkpoint (before the register-output mode)
+
 Compiler code `8baeb1833268` passes the #180 build, image and packaging gates;
 the shared compiler passes all 686 selected regressions. Fresh guest tests do
 **not** establish candidate POST or disk-boot acceptance.
