@@ -2626,6 +2626,11 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   const char LegacySubSize = getLegacySizeSuffix(Name, "sub");
   const char LegacyCmpSize = getLegacySizeSuffix(Name, "cmp");
   const bool IsImmediateSource = getLexer().is(AsmToken::Hash);
+  // The original Sun assembler's unsuffixed immediate MULU uses the 68000
+  // word operation and accepts a bare data-register destination. The native
+  // unsuffixed MULU matcher already selects that word encoding.
+  const bool IsLegacyMULUWordImmediate =
+      Name.equals_insensitive("mulu") && IsImmediateSource;
   bool IsSunIndirectOperand = false;
   AsmToken Lookahead[2];
   unsigned NumTokens = getLexer().peekTokens(Lookahead);
@@ -2656,7 +2661,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   }
   ParseSunSyntax =
       !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump ||
-      IsLegacySunFMovem || IsLegacyFSqrtInPlace;
+      IsLegacySunFMovem || IsLegacyFSqrtInPlace || IsLegacyMULUWordImmediate;
   if (!LegacyMnemonic.empty())
     OperandMnemonic = LegacyMnemonic;
   if (IsLegacySunFMovem && FPMaskClass)
