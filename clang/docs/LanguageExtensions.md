@@ -50,6 +50,18 @@ function definitions retain their ordinary linkage diagnostics.
 This extension is disabled by default and applies to C and Objective-C. Clang
 rejects the option in other language modes, including C++.
 
+## GNU block-scope static function declarations
+
+The opt-in `-fgnu-block-scope-static-function-decl` flag allows a function
+declaration with `static` storage class inside a function block. The declaration
+has internal linkage and keeps block scope, so its name is not visible after
+the enclosing block. This rule follows the default GNU C behavior in GCC 1.36.
+It permits declarations only; it does not enable nested function definitions.
+
+This extension is disabled by default and in pedantic modes, applies to C and
+Objective-C, and does not change C++ semantics. Clang rejects the option in
+other language modes, including C++.
+
 ## NeXT pointer-target qualifier compatibility
 
 The opt-in `-fnext-pointer-target-qualifier-compat` flag enables the NeXT C
