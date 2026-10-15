@@ -17,6 +17,21 @@ const StmProcs ipcStmProcs = { 0 }; // disabled-error {{redefinition of 'ipcStmP
 extern int tentative_object; // disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
 const int tentative_object; // Tentative definitions follow the same rule. disabled-error {{redefinition of 'tentative_object' with a different type}} pedantic-error {{redefinition of 'tentative_object' with a different type}}
 
+extern int initialized_extern;
+extern int initialized_extern = 3; // enabled-note {{previous definition is here}} disabled-note {{previous definition is here}} pedantic-note {{previous definition is here}} enabled-warning {{'extern' variable has an initializer}} disabled-warning {{'extern' variable has an initializer}} pedantic-warning {{'extern' variable has an initializer}}
+const int initialized_extern; // enabled-error {{redefinition of 'initialized_extern' with a different type}} disabled-error {{redefinition of 'initialized_extern' with a different type}} pedantic-error {{redefinition of 'initialized_extern' with a different type}}
+
+int defined_before_extern = 4;
+extern int defined_before_extern; // enabled-note {{previous declaration is here}} disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
+const int defined_before_extern; // enabled-error {{redefinition of 'defined_before_extern' with a different type}} disabled-error {{redefinition of 'defined_before_extern' with a different type}} pedantic-error {{redefinition of 'defined_before_extern' with a different type}}
+
+int tentative_before_extern;
+extern int tentative_before_extern; // enabled-note {{previous declaration is here}} disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
+const int tentative_before_extern; // enabled-error {{redefinition of 'tentative_before_extern' with a different type}} disabled-error {{redefinition of 'tentative_before_extern' with a different type}} pedantic-error {{redefinition of 'tentative_before_extern' with a different type}}
+
+extern int extern_const_definition; // enabled-note {{previous declaration is here}} disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
+extern const int extern_const_definition = 5; // enabled-error {{'extern_const_definition' with a different type}} disabled-error {{'extern_const_definition' with a different type}} pedantic-error {{'extern_const_definition' with a different type}}
+
 extern int incompatible_base; // enabled-note {{previous declaration is here}} disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
 const long incompatible_base = 1; // enabled-error {{redefinition of 'incompatible_base' with a different type}} disabled-error {{redefinition of 'incompatible_base' with a different type}} pedantic-error {{redefinition of 'incompatible_base' with a different type}}
 

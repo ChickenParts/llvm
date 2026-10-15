@@ -4872,6 +4872,7 @@ void Sema::MergeVarDeclTypes(VarDecl *New, VarDecl *Old,
         New->getFormalLinkage() == Linkage::External &&
         Old->getFormalLinkage() == Linkage::External &&
         Old->getStorageClass() == SC_Extern &&
+        Old->hasDefinition() == VarDecl::DeclarationOnly &&
         New->getStorageClass() == SC_None &&
         New->isThisDeclarationADefinition() != VarDecl::DeclarationOnly &&
         NewQuals.hasOnlyConst() && OldQuals.empty() &&
