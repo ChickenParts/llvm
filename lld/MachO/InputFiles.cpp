@@ -1250,7 +1250,19 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
     if (section.subsections.empty() ||
         stab.offset < section.subsections.front().offset)
       continue;
-    stab.isec = findContainingSubsection(section, &stab.offset);
+    InputSection *isec = findContainingSubsection(section, &stab.offset);
+    // A boundary address can be represented by a zero-size terminal
+    // subsection in Concat sections. Literal sections instead index their
+    // contents while checking liveness, so their end offset is not valid.
+    if (isec->kind() != InputSection::ConcatKind &&
+        stab.offset == isec->getSize()) {
+      StringRef stabName = (stab.type & ~N_EXT) == N_SO ? "N_SO" : "N_FUN";
+      error(toString(this) + ": " + stabName + " STAB entry " + stab.name +
+            " has an address at the end of non-concat section [" +
+            Twine(static_cast<unsigned>(stab.sectionIndex)) + "]");
+      continue;
+    }
+    stab.isec = isec;
   }
 
   // Undefined symbols can trigger recursive fetch from Archives due to
