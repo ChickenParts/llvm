@@ -11510,6 +11510,9 @@ def warn_second_parameter_to_va_arg_array : Warning<
 def warn_return_missing_expr : Warning<
   "non-void %select{function|method}1 %0 should return a value">, DefaultError,
   InGroup<ReturnMismatch>;
+def warn_c90_return_missing_expr : Warning<
+  "non-void %select{function|method}1 %0 should return a value">,
+  InGroup<ReturnMismatch>;
 def ext_return_missing_expr : ExtWarn<
   "non-void %select{function|method}1 %0 should return a value">, DefaultError,
   InGroup<ReturnMismatch>;
