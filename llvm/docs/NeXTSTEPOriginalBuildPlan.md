@@ -43,6 +43,16 @@ compiler, original C inputs, eight executables and failed aggregate build log
 Unchanged runtime/SDK closure (#140), event ABI (#147), coroutine stream
 ownership (#152), and the full-system inventory (#97) remain open.
 
+The available Mach 2.2 `mk-108.28` `/sdmach` does not supply the older
+event ABI required by PS45.8. Independent disassembly confirms full-request
+`EVIOST=0x20006546` dispatch, rejection of the old `0x80046546`, a 3274-byte
+folded event-global record and queue offset 74. Both this kernel and the
+installed `mk-149.22.3` therefore conflict with the original header's queue
+offset 24 and separate event-variable record. A matching old runtime remains
+unprovisioned; changing compiler code cannot repair that boundary. Binary
+identities, dispatch/layout evidence and the bounded local-media inventory
+are preserved in `/mnt/build/llvm/next-runtime-inventory-20261015/`.
+
 ## Historical adapted-source #82 checkpoint (2026-10-12)
 
 The complete original PROF package is now built, installed, driver-linked and
