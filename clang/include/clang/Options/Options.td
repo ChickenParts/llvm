@@ -3282,6 +3282,11 @@ defm gnu_static_redecl : BoolFOption<"gnu-static-redecl",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow static function definitions to override prior external linkage">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_object_redecl_qualifiers : BoolFOption<"gnu-object-redecl-qualifiers",
+  LangOpts<"GNUObjectRedeclQualifiers">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Allow const object definitions after prior mutable extern declarations">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu89_inline : BoolFOption<"gnu89-inline",
   LangOpts<"GNUInline">, Default<!strconcat("!", c99.KeyPath, " && !", cplusplus.KeyPath)>,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

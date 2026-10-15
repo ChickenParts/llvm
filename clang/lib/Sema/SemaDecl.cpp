@@ -4861,7 +4861,26 @@ void Sema::MergeVarDeclTypes(VarDecl *New, VarDecl *Old,
     // C 6.2.7p2:
     //   All declarations that refer to the same object or function shall have
     //   compatible type.
-    MergedT = Context.mergeTypes(New->getType(), Old->getType());
+    const DiagnosticOptions &DiagOpts =
+        Context.getDiagnostics().getDiagnosticOptions();
+    Qualifiers NewQuals = New->getType().getQualifiers();
+    Qualifiers OldQuals = Old->getType().getQualifiers();
+    bool AllowConstObjectRedecl =
+        getLangOpts().GNUObjectRedeclQualifiers && !getLangOpts().CPlusPlus &&
+        !DiagOpts.Pedantic && !DiagOpts.PedanticErrors &&
+        New->isFileVarDecl() && Old->isFileVarDecl() &&
+        New->getFormalLinkage() == Linkage::External &&
+        Old->getFormalLinkage() == Linkage::External &&
+        Old->getStorageClass() == SC_Extern &&
+        New->getStorageClass() == SC_None &&
+        New->isThisDeclarationADefinition() != VarDecl::DeclarationOnly &&
+        NewQuals.hasOnlyConst() && OldQuals.empty() &&
+        Context.hasSameType(New->getType().getUnqualifiedType(),
+                            Old->getType());
+    if (AllowConstObjectRedecl)
+      MergedT = New->getType();
+    else
+      MergedT = Context.mergeTypes(New->getType(), Old->getType());
   }
   if (MergedT.isNull()) {
     // It's OK if we couldn't merge types if either type is dependent, for a

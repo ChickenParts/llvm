@@ -92,6 +92,8 @@ LANGOPT(GNUImportReinclude, 1, 0, NotCompatible,
         "ordinary include re-enters a file previously imported")
 LANGOPT(GNUStaticRedecl   , 1, 0, NotCompatible,
         "GNU C static function redeclarations override prior external linkage")
+LANGOPT(GNUObjectRedeclQualifiers, 1, 0, NotCompatible,
+        "GNU C const object definitions follow prior mutable extern declarations")
 VALUE_LANGOPT(GNUCVersion , 32, 0, NotCompatible, "GNU C compatibility version")
 LANGOPT(DisableKNRFunctions, 1, 0, NotCompatible, "require function types to have a prototype")
 LANGOPT(Digraphs          , 1, 0, NotCompatible, "digraphs")
