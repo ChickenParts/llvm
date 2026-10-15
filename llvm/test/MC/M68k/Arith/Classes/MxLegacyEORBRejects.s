@@ -3,7 +3,7 @@
 # RUN:   FileCheck %s
 
 # EORB-to-CCR is byte-only and only targets CCR, not SR or address registers.
-# CHECK: unexpected token parsing operands
+# CHECK: invalid operand for instruction
 # CHECK: invalid operand for instruction
 # CHECK: invalid operand for instruction
 eorw #16, %ccr

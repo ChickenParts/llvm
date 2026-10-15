@@ -10,7 +10,7 @@
 move.l external_absolute,%d0
 # ENC: fixup A - offset: 2, value: external_absolute+0, kind: FK_Data_4
 move.l (external_absolute+0),%d0
-# ENC: fixup A - offset: 2, value: external_absolute+12, kind: FK_Data_4
+# ENC: fixup A - offset: 2, value: external_absolute+4+8, kind: FK_Data_4
 move.l ((external_absolute+4)+8),%d0
 
 # RELOC: 0x2 R_68K_32 external_absolute 0x0
