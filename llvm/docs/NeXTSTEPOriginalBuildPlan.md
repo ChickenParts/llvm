@@ -12,9 +12,9 @@ Do not restore source/assembly adapters, shadow headers, injected startup code,
 or diagnostic suppression to reproduce those results. The authorized Git suffix
 in firmware build-number strings remains the sole source-edit exception.
 
-Native compiler fixes #168–#171 and #173–#178 are integrated through `3607cbbd8705`.
-The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 663
-selected regression tests. Private validation passes 646 tests, with 17
+Native compiler fixes #168–#171 and #173–#179 are integrated through `ec667e177615`.
+The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 675
+selected regression tests. Private validation passes 658 tests, with 17
 AArch64 tests unavailable in that build. Fourteen previously blocked original
 WindowServer C units compile
 unchanged; all 339 checked staged source/header/assembly inputs match their
@@ -30,12 +30,22 @@ The native assembler now compiles all five formerly blocked original firmware
 assembly inputs: sacrt0, MemoryTest, POTUtils, fpu_utils and RELEASE040 locore.
 The final batch adds MOVEC/USP, Sun dynamic bitfields and immediate `:l`
 annotations with encoding, relocation, CPU and rejection tests. The complete
-firmware C build, final images and guest boot remain separate gates; assembly
-acceptance does not resolve the remaining seven C object failures (12 error
-diagnostics). All 60 firmware compiler inputs pass identity checks, and the
-maintained helper tests pass. No final firmware image or new guest run is
-accepted. Evidence:
-`/mnt/build/llvm/next178-incomplete-extern-20261015/`.
+firmware C/assembly build now compiles all original inputs, including the seven
+C object failures cleared by default-off `-fgnu-knr-calls`. This firmware-only
+qualification preserves default promotions for visible K&R definitions while
+keeping real and inherited prototypes strict. It reproduces the archived
+cc-31.1 (GCC 1.36-based) frontend policy; mismatched calls remain potentially
+undefined in ISO C, and no missing argument is repaired.
+
+All 60 firmware compiler inputs pass identity checks; maintained helper tests
+pass. Original standalone boot and diagnostics link and pass MH_PRELOAD checks
+at O0 (90112-byte payload each), without new guest acceptance. The ROM requires
+existing `-femit-all-decls` at O0 to emit assembly interrupt labels inside an
+unused static function. With that flag it links, but its 149904-byte loadable
+allocation exceeds the original configured 131072-byte gate. A private O1
+retry drops the carrier despite this flag and fails the ROM link; #180 tracks
+optimized retention. ROM fit, PROM packaging and boot remain unaccepted.
+Evidence: `/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-receipt.json`.
 
 The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
 the two unused extern-array declarations in original standalone and ROM en.c.

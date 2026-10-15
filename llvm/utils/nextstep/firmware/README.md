@@ -23,7 +23,7 @@ cmake -G Ninja \
   -DNEXT_LIBC_ROOT=/path/to/NeXTSrc/libc-34.1/libc \
   -DNEXT_SYSROOT=/path/to/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
-  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays' \
+  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays -fgnu-knr-calls -femit-all-decls' \
   '-DNEXT_FIRMWARE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional' \
   -DNEXT_OPTIMIZATION_LEVEL=0
 ninja -C "$BUILD" original-source-identity
@@ -56,7 +56,7 @@ The command-graph configure test checks the empty defaults and verifies C and
 assembly flags reach their respective original-source compile commands.
 
 The direct-source checkpoint on 2026-10-15 uses native compiler fixes through
-`3607cbbd8705` in `/mnt/build/llvm/metachicken-llvm`. All 663 selected compiler
+`ec667e177615` in `/mnt/build/llvm/metachicken-llvm`. All 675 selected compiler
 regression tests pass. Original sacrt0, MemoryTest, POTUtils, fpu_utils and
 RELEASE040 locore now assemble unchanged, including Sun expressions, FPU
 syntax, MOVEC/USP and dynamic bitfields. No assembly errors remain in the
@@ -68,26 +68,41 @@ Both original files compile without modification, and neither object emits
 the unused symbol. This historical extern-declaration rule does not relax
 initializers, storage definitions or layout-dependent uses before completion.
 
+The explicit, default-off `-fgnu-knr-calls` option restores default argument
+promotions for calls through no-prototype types to visible K&R definitions.
+Written and inherited prototypes remain strict, including prior redeclaration
+chains. Arity and no-prototype deprecation warnings remain enabled. This
+matches the archived cc-31.1 frontend's GCC 1.36-based call policy; the archived
+compiler was inspected, not executed. Mismatched actual/formal types can still
+be undefined in ISO C. The mode neither supplies missing arguments nor proves
+runtime correctness; it is qualified here for firmware only, not WindowServer.
+
 The identity target passes for all 60 compiler commands and 60 distinct inputs;
-the maintained helper tests also pass. The O0 `boot diagnostics release040`
-attempt still fails seven C object rules with 12 error diagnostics:
-pointer/integer or incompatible pointer arguments in standalone prf/od/sd/tftp
-and ROM tftp/km/od.
-No final boot, diagnostics or RELEASE040 image linked, and no new guest
-acceptance is claimed. The build retains strict diagnostics and passes the
-original inputs directly to Clang. These C declarations and call contracts
-must not be hidden with source edits, shadow headers or diagnostic downgrades.
+the maintained helper tests also pass. All seven formerly failing C objects
+now compile directly from their original paths. At O0, standalone boot and
+diagnostics link as MH_PRELOAD at 0x4380000 and 0x4340000 respectively; each
+passes its image check with a 90112-byte payload. Guest execution is unchecked.
+
+The example's existing `-femit-all-decls` flag retains the unused static
+`intrSetUp()` carrier for original inline-assembly interrupt labels at O0.
+Without it, the ROM link has three undefined handler symbols. With it, the ROM
+links but the maintained 131072-byte allocation gate rejects 149904 loadable
+bytes (120640 text + 29264 data). No deployable PROM is accepted. A private O1
+retry links boot/diagnostics but drops the unused carrier despite
+`-femit-all-decls`, leaving the same ROM symbols undefined. #180 tracks native
+optimized retention; ROM fit and guest boot remain separate gates.
 
 Frozen evidence, including compiler/object hashes, source identity, exact
-remaining diagnostics and build/test logs:
+remaining failures and build/test logs:
 
 ```text
-/mnt/build/llvm/next178-incomplete-extern-20261015/shared-receipt.json
-/mnt/build/llvm/next178-incomplete-extern-20261015/shared-firmware-build.log
-/mnt/build/llvm/next178-incomplete-extern-20261015/shared-source-input-identity.json
+/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-receipt.json
+/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-firmware-build.log
+/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-retention-build.log
+/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-source-input-identity.json
 ```
 
 The old adapter-based object, boot, PROM, and guest results do not establish
-acceptance for this direct-source build. Firmware output, PROM packaging from
-the original monitor, and guest boot remain unaccepted until the original
-inputs compile and link successfully.
+acceptance for this direct-source build. PROM packaging from the original
+monitor and guest boot remain unaccepted;
+standalone image-format checks do not establish runtime acceptance.
