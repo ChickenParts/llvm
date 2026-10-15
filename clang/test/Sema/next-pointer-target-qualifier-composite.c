@@ -26,6 +26,7 @@ const int *const *nested_c;
 volatile int *volatile *nested_v;
 int *restrict *restrict_c;
 volatile int *restrict *restrict_v;
+int **unrestricted;
 typedef const int *(*ret_c_fn)(void);
 typedef volatile int *(*ret_v_fn)(void);
 ret_c_fn ret_c;
@@ -50,6 +51,7 @@ void probe(int c) {
   __typeof__(c ? void_v_reversed : void_c_reversed) void_reversed;
   __typeof__(c ? nested_c : nested_v) nested;
   __typeof__(c ? restrict_c : restrict_v) restrict_nested;
+  __typeof__(c ? restrict_c : unrestricted) restrict_mismatch;
   __typeof__(c ? ret_c : ret_v) return_function;
   __typeof__(c ? arg_c : arg_v) argument_function;
 }
@@ -68,6 +70,7 @@ void probe(int c) {
 // NEXT: void_reversed 'typeof (c ? void_v_reversed : void_c_reversed)':'volatile void **'
 // NEXT: nested 'typeof (c ? nested_c : nested_v)':'volatile int **'
 // NEXT: restrict_nested 'typeof (c ? restrict_c : restrict_v)':'volatile int *restrict *'
+// NEXT: restrict_mismatch 'typeof (c ? restrict_c : unrestricted)':'void *'
 // NEXT: return_function 'typeof (c ? ret_c : ret_v)':'volatile int *(*)(void)'
 // NEXT: argument_function 'typeof (c ? arg_c : arg_v)':'int (*)(volatile int *)'
 
