@@ -56,3 +56,15 @@ directory; existing original firmware receipts under
 5. Commit and push each change immediately, integrate by rebase, update the
    shared toolchain incrementally, repeat relevant acceptance, and publish
    exact receipts and remaining gates in #180/#82/#98 and build documentation.
+
+## Qualified result
+
+Implementation `8baeb1833268` is integrated on metachicken and the shared
+compiler is updated incrementally. Private regressions pass 669 tests with
+17 unavailable AArch64 tests; shared regressions pass all 686 tests. Independent
+specification and code-quality reviews found no blockers. All 60 firmware
+input identity checks and helper tests pass. At O1 without inlining, the
+original ROM allocates 104336 bytes and packages within the unchanged
+131072-byte gate. Standalone boot and diagnostics also pass image checks.
+No original source edits or guest execution are claimed. Full evidence:
+`/mnt/build/llvm/next180-static-retention-20261015/shared-receipt.json`.

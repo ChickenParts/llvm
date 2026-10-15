@@ -12,9 +12,9 @@ Do not restore source/assembly adapters, shadow headers, injected startup code,
 or diagnostic suppression to reproduce those results. The authorized Git suffix
 in firmware build-number strings remains the sole source-edit exception.
 
-Native compiler fixes #168–#171 and #173–#179 are integrated through `ec667e177615`.
-The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 675
-selected regression tests. Private validation passes 658 tests, with 17
+Native compiler fixes #168–#171 and #173–#180 are integrated through `8baeb1833268`.
+The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 686
+selected regression tests. Private validation passes 669 tests, with 17
 AArch64 tests unavailable in that build. Fourteen previously blocked original
 WindowServer C units compile
 unchanged; all 339 checked staged source/header/assembly inputs match their
@@ -38,14 +38,20 @@ cc-31.1 (GCC 1.36-based) frontend policy; mismatched calls remain potentially
 undefined in ISO C, and no missing argument is repaired.
 
 All 60 firmware compiler inputs pass identity checks; maintained helper tests
-pass. Original standalone boot and diagnostics link and pass MH_PRELOAD checks
-at O0 (90112-byte payload each), without new guest acceptance. The ROM requires
-existing `-femit-all-decls` at O0 to emit assembly interrupt labels inside an
-unused static function. With that flag it links, but its 149904-byte loadable
-allocation exceeds the original configured 131072-byte gate. A private O1
-retry drops the carrier despite this flag and fails the ROM link; #180 tracks
-optimized retention. ROM fit, PROM packaging and boot remain unaccepted.
-Evidence: `/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-receipt.json`.
+pass. The default-off C/Objective-C `-fkeep-static-functions` option now keeps
+the original unused static inline-assembly carrier and its assembly-only helper
+dependencies through optimization. No `-femit-all-decls`, source rewriting,
+attribute injection or assembly-symbol parsing is required.
+
+The qualified O1 profile adds `-fno-inline`: original boot and diagnostics link
+and pass MH_PRELOAD checks with 57344-byte payloads. RELEASE040 links with a
+104336-byte loadable allocation, within the original 131072-byte limit, and
+packages as a 131072-byte PROM with validated reset entry and generated CRCs.
+Ordinary O1 links but exceeds the same limit at 132784 bytes; its failed size
+gate is preserved as evidence. #180's retention/build qualification is complete.
+Guest POST, disk boot and full-system acceptance remain open; earlier adapted
+runtime claims remain withdrawn. Evidence:
+`/mnt/build/llvm/next180-static-retention-20261015/shared-receipt.json`.
 
 The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
 the two unused extern-array declarations in original standalone and ROM en.c.

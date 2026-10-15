@@ -10,7 +10,7 @@ the active build graph. The only generated C inputs are the original
 `genassym.c`-derived RELEASE040 `assym.h` and the version files carrying the
 approved Git revision suffix in the existing build-number string.
 
-Configure an isolated O0 build with the archived source roots and SDK:
+Configure an isolated O1 build without inlining with the archived source roots and SDK:
 
 ```sh
 LLVM_SOURCE=/path/to/metachicken-source
@@ -23,9 +23,9 @@ cmake -G Ninja \
   -DNEXT_LIBC_ROOT=/path/to/NeXTSrc/libc-34.1/libc \
   -DNEXT_SYSROOT=/path/to/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
-  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays -fgnu-knr-calls -femit-all-decls' \
+  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays -fgnu-knr-calls -fkeep-static-functions -fno-inline' \
   '-DNEXT_FIRMWARE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional' \
-  -DNEXT_OPTIMIZATION_LEVEL=0
+  -DNEXT_OPTIMIZATION_LEVEL=1
 ninja -C "$BUILD" original-source-identity
 ninja -C "$BUILD" helper-tests
 ninja -C "$BUILD" -j4 -k0 boot diagnostics release040
@@ -41,22 +41,22 @@ both original and generated hashes, compile arguments, original Makefile
 hashes, and the command-graph hash. Missing or otherwise modified generated
 files fail the gate.
 `helper-tests` runs the manifest, packaging, capacity, preload, compiler-rt
-lookup, and source-identity checks. Configure a separate build directory with
-`NEXT_OPTIMIZATION_LEVEL=1` to inspect the O1 profile; that profile has not yet
-been accepted with direct original-source compilation.
+lookup, and source-identity checks. The qualified O1 profile uses
+`-fno-inline` to fit the configured ROM capacity; ordinary O1 remains too large.
 
 `NEXT_FIRMWARE_C_FLAGS` and `NEXT_FIRMWARE_ASM_FLAGS` are default-empty cache
 strings. CMake parses each as a native command line and routes C flags to
 original C, generated version C, and the RELEASE040 `genassym.c` IR compile;
 assembly flags go to original `.s` inputs, including NeXTSrc `memcpy.s`. The
 example above selects the native historical C declaration and cast rules and
-the explicit Sun/M68k bare-register policy while keeping the firmware at O0.
+the explicit Sun/M68k bare-register policy, static-function retention and O1
+optimization without inlining.
 The common compile flags keep strict return and conversion diagnostics enabled.
 The command-graph configure test checks the empty defaults and verifies C and
 assembly flags reach their respective original-source compile commands.
 
 The direct-source checkpoint on 2026-10-15 uses native compiler fixes through
-`ec667e177615` in `/mnt/build/llvm/metachicken-llvm`. All 675 selected compiler
+`8baeb1833268` in `/mnt/build/llvm/metachicken-llvm`. All 686 selected compiler
 regression tests pass. Original sacrt0, MemoryTest, POTUtils, fpu_utils and
 RELEASE040 locore now assemble unchanged, including Sun expressions, FPU
 syntax, MOVEC/USP and dynamic bitfields. No assembly errors remain in the
@@ -77,32 +77,43 @@ compiler was inspected, not executed. Mismatched actual/formal types can still
 be undefined in ISO C. The mode neither supplies missing arguments nor proves
 runtime correctness; it is qualified here for firmware only, not WindowServer.
 
+The default-off `-fkeep-static-functions` option retains defined free functions
+with effective internal linkage, including static inline and inherited-static
+linkage, in C/Objective-C. It forces frontend emission and registers the
+functions in the target-appropriate LLVM used list, while preserving normal
+optimization inside their bodies. C++, Objective-C++ and OpenCL are rejected.
+The option is selected only for firmware qualification; defaults are unchanged.
+There is no assembly parsing, injected attribute or source-specific symbol rule.
+
 The identity target passes for all 60 compiler commands and 60 distinct inputs;
-the maintained helper tests also pass. All seven formerly failing C objects
-now compile directly from their original paths. At O0, standalone boot and
-diagnostics link as MH_PRELOAD at 0x4380000 and 0x4340000 respectively; each
-passes its image check with a 90112-byte payload. Guest execution is unchecked.
+the maintained helper tests also pass. All original firmware C and assembly
+inputs now compile. With `-O1 -fno-inline -fkeep-static-functions`, original
+standalone boot and diagnostics link as MH_PRELOAD at 0x4380000 and 0x4340000,
+respectively, with a 57344-byte payload each. Their image checks pass.
 
-The example's existing `-femit-all-decls` flag retains the unused static
-`intrSetUp()` carrier for original inline-assembly interrupt labels at O0.
-Without it, the ROM link has three undefined handler symbols. With it, the ROM
-links but the maintained 131072-byte allocation gate rejects 149904 loadable
-bytes (120640 text + 29264 data). No deployable PROM is accepted. A private O1
-retry links boot/diagnostics but drops the unused carrier despite
-`-femit-all-decls`, leaving the same ROM symbols undefined. #180 tracks native
-optimized retention; ROM fit and guest boot remain separate gates.
+The original ROM's unused static `intrSetUp()` carrier, its five assembly
+interrupt labels and all five assembly-called static helpers survive at O1.
+`-femit-all-decls` is no longer needed. Ordinary O1 links but its 132784-byte
+loadable allocation exceeds the configured 131072-byte gate. The qualified
+`-fno-inline` profile reduces allocation to 104336 bytes, with 104304 payload
+bytes, and passes the unchanged gate. The maintained packager generates a
+131072-byte PROM, S-records and CRC receipt; reset-entry and original host-tool
+source identity checks pass. No original source edits or capacity changes occur.
 
-Frozen evidence, including compiler/object hashes, source identity, exact
-remaining failures and build/test logs:
+This is build, image-format and packaging acceptance. No new guest execution,
+POST, disk boot or full-system acceptance is claimed. The older adapter-based
+runtime claims do not establish acceptance for these unchanged-source outputs.
+
+Frozen evidence, including compiler/object/image hashes, original-source
+identity, optimized symbols, build/test logs and packaging results:
 
 ```text
-/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-receipt.json
-/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-firmware-build.log
-/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-retention-build.log
-/mnt/build/llvm/next-firmware-knr-audit-20261015/shared-source-input-identity.json
+/mnt/build/llvm/next180-static-retention-20261015/shared-receipt.json
+/mnt/build/llvm/next180-static-retention-20261015/shared-noinline-firmware-build.log
+/mnt/build/llvm/next180-static-retention-20261015/shared-noinline-firmware-o1/rom/RELEASE040/package/package-receipt.json
+/mnt/build/llvm/next180-static-retention-20261015/shared-noinline-firmware-o1/rom/RELEASE040/package/mon.prom
 ```
 
-The old adapter-based object, boot, PROM, and guest results do not establish
-acceptance for this direct-source build. PROM packaging from the original
-monitor and guest boot remain unaccepted;
-standalone image-format checks do not establish runtime acceptance.
+A frozen copy of the qualified boot, diagnostics and PROM files, with their
+receipts, is available at
+`/mnt/build/llvm/next180-static-retention-20261015/qualified-8baeb1833268/`.
