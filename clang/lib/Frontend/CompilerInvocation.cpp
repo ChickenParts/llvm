@@ -4180,6 +4180,13 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     Opts.GNUIncompleteExternArrays = false;
   }
 
+  if (Opts.GNUKNRCalls && IK.getLanguage() != Language::C &&
+      IK.getLanguage() != Language::ObjC) {
+    Diags.Report(diag::err_drv_argument_only_allowed_with)
+        << "-fgnu-knr-calls" << "C or Objective-C";
+    Opts.GNUKNRCalls = false;
+  }
+
   // "Modules semantics" (e.g. cross-translation-unit declaration merging) are
   // needed for both Clang (header) modules and C++20 modules, so enable them
   // for either.

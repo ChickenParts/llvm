@@ -99,6 +99,8 @@ LANGOPT(GNUObjectRedeclQualifiers, 1, 0, NotCompatible,
         "GNU C const object definitions follow prior mutable extern declarations")
 LANGOPT(GNUIncompleteExternArrays, 1, 0, NotCompatible,
         "GNU C extern arrays may have incomplete record element types")
+LANGOPT(GNUKNRCalls, 1, 0, NotCompatible,
+        "GNU calls to old-style definitions use default argument promotions")
 VALUE_LANGOPT(GNUCVersion , 32, 0, NotCompatible, "GNU C compatibility version")
 LANGOPT(DisableKNRFunctions, 1, 0, NotCompatible, "require function types to have a prototype")
 LANGOPT(Digraphs          , 1, 0, NotCompatible, "digraphs")

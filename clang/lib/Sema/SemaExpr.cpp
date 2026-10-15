@@ -7891,20 +7891,42 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
   } else {
     assert(isa<FunctionNoProtoType>(FuncT) && "Unknown FunctionType!");
 
+    // GNU K&R call mode treats a call through a no-prototype type according
+    // to the default argument promotions, even when the old-style definition
+    // is visible in this translation unit. Keep prototype declarations on
+    // the normal checking path.
+    bool HasPriorPrototype = false;
+    if (getLangOpts().GNUKNRCalls && FDecl && !FDecl->hasPrototype()) {
+      for (const FunctionDecl *Previous = FDecl->getPreviousDecl(); Previous;
+           Previous = Previous->getPreviousDecl()) {
+        if (Previous->hasPrototype()) {
+          HasPriorPrototype = true;
+          break;
+        }
+      }
+    }
+    const bool UseKNRCalls = getLangOpts().GNUKNRCalls && FDecl &&
+                             !FDecl->hasPrototype() && !HasPriorPrototype;
+
     if (FDecl) {
       // Check if we have too few/too many template arguments, based
       // on our knowledge of the function definition.
       const FunctionDecl *Def = nullptr;
       if (FDecl->hasBody(Def) && Args.size() != Def->param_size()) {
-        Proto = Def->getType()->getAs<FunctionProtoType>();
-       if (!Proto || !(Proto->isVariadic() && Args.size() >= Def->param_size()))
+        const FunctionProtoType *DefProto =
+            Def->getType()->getAs<FunctionProtoType>();
+        if (!UseKNRCalls)
+          Proto = DefProto;
+        if (!DefProto ||
+            !(DefProto->isVariadic() && Args.size() >= Def->param_size()))
           Diag(RParenLoc, diag::warn_call_wrong_number_of_arguments)
-          << (Args.size() > Def->param_size()) << FDecl << Fn->getSourceRange();
+              << (Args.size() > Def->param_size()) << FDecl
+              << Fn->getSourceRange();
       }
 
       // If the function we're calling isn't a function prototype, but we have
-      // a function prototype from a prior declaratiom, use that prototype.
-      if (!FDecl->hasPrototype())
+      // a function prototype from a prior declaration, use that prototype.
+      if (!UseKNRCalls && !FDecl->hasPrototype())
         Proto = FDecl->getType()->getAs<FunctionProtoType>();
     }
 

@@ -7886,6 +7886,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                     options::OPT_fno_gnu_object_redecl_qualifiers);
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_incomplete_extern_arrays,
                     options::OPT_fno_gnu_incomplete_extern_arrays);
+  Args.addOptInFlag(CmdArgs, options::OPT_fgnu_knr_calls,
+                    options::OPT_fno_gnu_knr_calls);
   Args.addOptInFlag(CmdArgs,
                     options::OPT_fgnu_block_scope_static_function_decl,
                     options::OPT_fno_gnu_block_scope_static_function_decl);

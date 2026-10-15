@@ -3300,6 +3300,11 @@ defm gnu_incomplete_extern_arrays : BoolFOption<"gnu-incomplete-extern-arrays",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow extern arrays with incomplete record element types">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_knr_calls : BoolFOption<"gnu-knr-calls",
+  LangOpts<"GNUKNRCalls">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Use default argument promotions for calls to old-style definitions">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu89_inline : BoolFOption<"gnu89-inline",
   LangOpts<"GNUInline">, Default<!strconcat("!", c99.KeyPath, " && !", cplusplus.KeyPath)>,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
