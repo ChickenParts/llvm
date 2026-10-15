@@ -1398,6 +1398,23 @@ ParseStatus M68kAsmParser::parseImm(OperandVector &Operands) {
   if (getParser().parseExpression(Expr, End))
     return ParseStatus::Failure;
 
+  // The original Sun assembler accepts a long-size annotation on immediate
+  // expressions (for example, #_mem_timing:l). The instruction's operand
+  // format still selects the encoded immediate width and relocation kind.
+  // Other suffixes need additional historical range-checking semantics, so
+  // reject them rather than silently treating them as if they were :l.
+  if (getLexer().is(AsmToken::Colon)) {
+    SMLoc WidthLoc = getLexer().getLoc();
+    Parser.Lex();
+    if (getLexer().isNot(AsmToken::Identifier))
+      return Error(getLexer().getLoc(), "expected l after :");
+
+    if (Parser.getTok().getString() != "l")
+      return Error(WidthLoc,
+                   "only :l is supported after an immediate expression");
+    Parser.Lex();
+  }
+
   Operands.push_back(M68kOperand::createImm(Expr, Start, End));
   return ParseStatus::Success;
 }
