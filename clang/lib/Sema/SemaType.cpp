@@ -2088,7 +2088,8 @@ bool Sema::checkArrayElementAlignment(QualType EltTy, SourceLocation Loc) {
 
 QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
                               Expr *ArraySize, unsigned Quals,
-                              SourceRange Brackets, DeclarationName Entity) {
+                              SourceRange Brackets, DeclarationName Entity,
+                              bool AllowIncompleteRecordArray) {
 
   SourceLocation Loc = Brackets.getBegin();
   if (getLangOpts().CPlusPlus) {
@@ -2128,7 +2129,10 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
   } else {
     // C99 6.7.5.2p1: If the element type is an incomplete or function type,
     // reject it (e.g. void ary[7], struct foo ary[7], void ary[7]())
+    bool IsIncompleteRecord =
+        T->isIncompleteType() && T->getAs<RecordType>();
     if (!T.isWebAssemblyReferenceType() &&
+        !(AllowIncompleteRecordArray && IsIncompleteRecord) &&
         RequireCompleteSizedType(Loc, T,
                                  diag::err_array_incomplete_or_sizeless_type))
       return QualType();
@@ -4883,8 +4887,22 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
         checkNullabilityConsistency(S, SimplePointerKind::Array, DeclType.Loc);
       }
 
+      // Permit the historical GNU extern declaration form only for an
+      // unsized outermost object array with an incomplete record element.
+      // Keep this check at the declarator site so other array type contexts
+      // continue to require complete element types.
+      bool AllowIncompleteRecordArray =
+          LangOpts.GNUIncompleteExternArrays && chunkIndex == 0 &&
+          !ArraySize && ASM == ArraySizeModifier::Normal &&
+          ATI.TypeQuals == 0 &&
+          (D.getContext() == DeclaratorContext::File ||
+           D.getContext() == DeclaratorContext::Block) &&
+          D.getDeclSpec().getStorageClassSpec() == DeclSpec::SCS_extern &&
+          !D.hasInitializer() && T->isIncompleteType() &&
+          T->getAs<RecordType>();
       T = S.BuildArrayType(T, ASM, ArraySize, ATI.TypeQuals,
-                           SourceRange(DeclType.Loc, DeclType.EndLoc), Name);
+                           SourceRange(DeclType.Loc, DeclType.EndLoc), Name,
+                           AllowIncompleteRecordArray);
       break;
     }
     case DeclaratorChunk::Function: {

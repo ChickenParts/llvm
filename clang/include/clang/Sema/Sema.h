@@ -15352,7 +15352,8 @@ public:
   /// returns a NULL type.
   QualType BuildArrayType(QualType T, ArraySizeModifier ASM, Expr *ArraySize,
                           unsigned Quals, SourceRange Brackets,
-                          DeclarationName Entity);
+                          DeclarationName Entity,
+                          bool AllowIncompleteRecordArray = false);
   QualType BuildVectorType(QualType T, Expr *VecSize, SourceLocation AttrLoc);
 
   /// Build an ext-vector type.

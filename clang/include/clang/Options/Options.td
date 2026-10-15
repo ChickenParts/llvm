@@ -3295,6 +3295,11 @@ defm gnu_object_redecl_qualifiers : BoolFOption<"gnu-object-redecl-qualifiers",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow const object definitions after prior mutable extern declarations">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_incomplete_extern_arrays : BoolFOption<"gnu-incomplete-extern-arrays",
+  LangOpts<"GNUIncompleteExternArrays">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Allow extern arrays with incomplete record element types">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu89_inline : BoolFOption<"gnu89-inline",
   LangOpts<"GNUInline">, Default<!strconcat("!", c99.KeyPath, " && !", cplusplus.KeyPath)>,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
