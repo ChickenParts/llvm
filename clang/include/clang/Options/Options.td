@@ -3282,6 +3282,13 @@ defm gnu_static_redecl : BoolFOption<"gnu-static-redecl",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow static function definitions to override prior external linkage">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_block_scope_static_function_decl
+    : BoolFOption<
+          "gnu-block-scope-static-function-decl",
+          LangOpts<"GNUBlockScopeStaticFunctionDecl">, DefaultFalse,
+          PosFlag<SetTrue, [], [ClangOption, CC1Option],
+                  "Allow GNU C block-scope static function declarations">,
+          NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu89_inline : BoolFOption<"gnu89-inline",
   LangOpts<"GNUInline">, Default<!strconcat("!", c99.KeyPath, " && !", cplusplus.KeyPath)>,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

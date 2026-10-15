@@ -9829,6 +9829,12 @@ static StorageClass getFunctionStorageClass(Sema &SemaRef, Declarator &D) {
     return SC_Extern;
   case DeclSpec::SCS_static: {
     if (SemaRef.CurContext->getRedeclContext()->isFunctionOrMethod()) {
+      if (SemaRef.getLangOpts().GNUBlockScopeStaticFunctionDecl &&
+          !SemaRef.getLangOpts().CPlusPlus &&
+          !SemaRef.getLangOpts().Pedantic &&
+          !SemaRef.getLangOpts().PedanticErrors)
+        return SC_Static;
+
       // C99 6.7.1p5:
       //   The declaration of an identifier for a function that has
       //   block scope shall have no explicit storage-class specifier

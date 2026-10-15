@@ -7883,6 +7883,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_static_redecl,
                     options::OPT_fno_gnu_static_redecl);
   Args.addOptInFlag(CmdArgs,
+                    options::OPT_fgnu_block_scope_static_function_decl,
+                    options::OPT_fno_gnu_block_scope_static_function_decl);
+  Args.addOptInFlag(CmdArgs,
                     options::OPT_fnext_pointer_target_qualifier_compat,
                     options::OPT_fno_next_pointer_target_qualifier_compat);
 
