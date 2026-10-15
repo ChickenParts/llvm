@@ -108,8 +108,10 @@ void probe(int c) {
 // NEXT: return_function 'typeof (c ? ret_c : ret_v)':'volatile int *(*)(void)'
 // NEXT: argument_function 'typeof (c ? arg_c : arg_v)':'int (*)(volatile int *)'
 // NEXT: scalar_return_mismatch 'typeof (c ? scalar_return_c : scalar_return_v)':'void *'
-// NEXT: scalar_argument_mismatch 'typeof (c ? scalar_argument_c : scalar_argument_v)':'void *'
+// The parser canonicalizes top-level function parameter CV qualifiers away.
+// NEXT: scalar_argument_mismatch 'typeof (c ? scalar_argument_c : scalar_argument_v)':'void (*)(int)'
 
 // Without the opt-in, C keeps the existing incompatible-pointer fallback.
 // DEFAULT: signed_int 'typeof (c ? si_c : si_v)':'void *'
 // DEFAULT: signed_int_pointer 'typeof (c ? si_direct_c : si_direct_v)':'const volatile int *'
+// DEFAULT: void_pointer 'typeof (c ? void_direct_c : void_direct_v)':'const volatile void *'

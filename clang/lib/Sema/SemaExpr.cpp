@@ -9222,8 +9222,16 @@ checkConditionalObjectPointersCompatibility(Sema &S, ExprResult &LHS,
   QualType lhptee = LHSTy->castAs<PointerType>()->getPointeeType();
   QualType rhptee = RHSTy->castAs<PointerType>()->getPointeeType();
 
+  const bool UseNextVoidCommonType =
+      S.getLangOpts().NextPointerTargetQualifierCompat &&
+      !S.getLangOpts().CPlusPlus &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().PedanticErrors;
+  const bool BothPointToVoid = lhptee->isVoidType() && rhptee->isVoidType();
+
   // ignore qualifiers on void (C99 6.5.15p3, clause 6)
-  if (lhptee->isVoidType() && rhptee->isIncompleteOrObjectType()) {
+  if (!(UseNextVoidCommonType && BothPointToVoid) && lhptee->isVoidType() &&
+      rhptee->isIncompleteOrObjectType()) {
     // Figure out necessary qualifiers (C99 6.5.15p6)
     QualType destPointee
       = S.Context.getQualifiedType(lhptee, rhptee.getQualifiers());
@@ -9234,7 +9242,8 @@ checkConditionalObjectPointersCompatibility(Sema &S, ExprResult &LHS,
     RHS = S.ImpCastExprToType(RHS.get(), destType, CK_BitCast);
     return destType;
   }
-  if (rhptee->isVoidType() && lhptee->isIncompleteOrObjectType()) {
+  if (!(UseNextVoidCommonType && BothPointToVoid) && rhptee->isVoidType() &&
+      lhptee->isIncompleteOrObjectType()) {
     QualType destPointee
       = S.Context.getQualifiedType(rhptee, lhptee.getQualifiers());
     QualType destType = S.Context.getPointerType(destPointee);
