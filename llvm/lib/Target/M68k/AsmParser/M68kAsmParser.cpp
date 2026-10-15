@@ -1964,7 +1964,7 @@ ParseStatus M68kAsmParser::parseSunMemOp(OperandVector &Operands) {
       if (!Result.isSuccess())
         return Error(getLexer().getLoc(), "expected index register");
       HasIndex = true;
-    } else if (isExpr()) {
+    } else if (isExpr() || getLexer().is(AsmToken::LParen)) {
       if (Parser.parseExpression(MemOp.OuterDisp))
         return ParseStatus::Failure;
       Result = ParseDispSize();
