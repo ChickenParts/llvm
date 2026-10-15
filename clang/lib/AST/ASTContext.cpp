@@ -11586,7 +11586,7 @@ QualType ASTContext::mergeTransparentUnionType(QualType T, QualType SubType,
 QualType ASTContext::mergeFunctionParameterTypes(QualType lhs, QualType rhs,
                                                  bool OfBlockPointer,
                                                  bool Unqualified,
-                                                 bool IsConditionalOperator) {
+                                                 bool UseNextConditionalCommonType) {
   // GNU extension: two types are compatible if they appear as a function
   // argument, one of the types is a transparent union type and the other
   // type is compatible with a union member
@@ -11601,17 +11601,47 @@ QualType ASTContext::mergeFunctionParameterTypes(QualType lhs, QualType rhs,
     return rmerge;
 
   return mergeTypes(lhs, rhs, OfBlockPointer, Unqualified,
-                    /*BlockReturnType=*/false, IsConditionalOperator);
+                    /*BlockReturnType=*/false,
+                    UseNextConditionalCommonType);
 }
 
 QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
                                         bool OfBlockPointer, bool Unqualified,
                                         bool AllowCXX,
                                         bool IsConditionalOperator) {
+  const bool UseNextConditionalCommonType =
+      IsConditionalOperator && getLangOpts().NextPointerTargetQualifierCompat &&
+      !getLangOpts().CPlusPlus &&
+      !getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !getDiagnostics().getDiagnosticOptions().PedanticErrors;
   const auto *lbase = lhs->castAs<FunctionType>();
   const auto *rbase = rhs->castAs<FunctionType>();
   const auto *lproto = dyn_cast<FunctionProtoType>(lbase);
   const auto *rproto = dyn_cast<FunctionProtoType>(rbase);
+
+  // GCC's commontype is called only after comptypes has accepted the function
+  // types. Recheck that precondition with the NeXT compatibility rule before
+  // selecting CV variants for their return and nested pointer types.
+  if (UseNextConditionalCommonType && !typesAreCompatible(lhs, rhs))
+    return {};
+
+  // Function parameter top-level qualifiers are normally discarded while
+  // forming a composite function type. The historical comptypes check sees
+  // them first, so preserve its rejection of incompatible parameter quals.
+  if (UseNextConditionalCommonType && lproto && rproto) {
+    for (unsigned I = 0, N = lproto->getNumParams(); I != N; ++I) {
+      Qualifiers LQuals = lproto->getParamType(I).getLocalQualifiers();
+      Qualifiers RQuals = rproto->getParamType(I).getLocalQualifiers();
+      LQuals.removeConst();
+      LQuals.removeVolatile();
+      RQuals.removeConst();
+      RQuals.removeVolatile();
+      if (LQuals != RQuals ||
+          lproto->getParamType(I).getCVRQualifiers() !=
+              rproto->getParamType(I).getCVRQualifiers())
+        return {};
+    }
+  }
   bool allLTypes = true;
   bool allRTypes = true;
 
@@ -11624,12 +11654,12 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
     if (!UnqualifiedResult)
       UnqualifiedResult = (!RHS.hasQualifiers() && LHS.hasQualifiers());
     retType = mergeTypes(LHS, RHS, true, UnqualifiedResult, true,
-                         IsConditionalOperator);
+                         UseNextConditionalCommonType);
   }
   else
     retType = mergeTypes(lbase->getReturnType(), rbase->getReturnType(), false,
                          Unqualified, /*BlockReturnType=*/false,
-                         IsConditionalOperator);
+                         UseNextConditionalCommonType);
   if (retType.isNull())
     return {};
 
@@ -11759,7 +11789,7 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
       QualType rParamType = rproto->getParamType(i).getUnqualifiedType();
       QualType paramType = mergeFunctionParameterTypes(
           lParamType, rParamType, OfBlockPointer, Unqualified,
-          IsConditionalOperator);
+          UseNextConditionalCommonType);
       if (paramType.isNull())
         return {};
 
@@ -12116,7 +12146,7 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
     }
     QualType ResultType = mergeTypes(LHSPointee, RHSPointee, false,
                                      Unqualified, /*BlockReturnType=*/false,
-                                     IsConditionalOperator);
+                                     UseNextConditionalCommonType);
     if (ResultType.isNull())
       return {};
     if (UseNextConditionalCommonType) {
