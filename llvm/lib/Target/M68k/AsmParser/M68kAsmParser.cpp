@@ -1720,7 +1720,8 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   Parser.Lex();
 
   // Check for constant dereference & MIT-style displacement
-  if (!HasDisplacement && isExpr()) {
+  if (!HasDisplacement &&
+      (isExpr() || getLexer().is(AsmToken::LParen))) {
     if (Parser.parseExpression(MemOp.OuterDisp))
       return ParseStatus::Failure;
     Result = ParseDispSize();
@@ -1730,6 +1731,9 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
 
     // If we're not followed by a comma, we're a constant dereference.
     if (getLexer().isNot(AsmToken::Comma)) {
+      if (getLexer().isNot(AsmToken::RParen))
+        return Error(getLexer().getLoc(), "expected )");
+      Parser.Lex();
       if (MemOp.DispSize == 8)
         return Error(Start, "absolute addresses require :w or :l");
       MemOp.Op = MemOp.DispSize == 16 ? M68kMemOp::Kind::AddrShort
