@@ -23,7 +23,7 @@ void block_scope_name_does_not_escape(void) {
 
 extern int incompatible(int); // enabled-note {{previous declaration is here}} disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
 void incompatible_redeclaration(void) {
-  static int incompatible(void); // enabled-error {{conflicting types for 'incompatible'}} disabled-error {{function declared in block scope cannot have 'static' storage class}} disabled-error {{conflicting types for 'incompatible'}} pedantic-error {{function declared in block scope cannot have 'static' storage class}} pedantic-error {{conflicting types for 'incompatible'}}
+  static int incompatible(void); // enabled-error {{static declaration of 'incompatible' follows non-static declaration}} disabled-error {{function declared in block scope cannot have 'static' storage class}} disabled-error {{conflicting types for 'incompatible'}} pedantic-error {{function declared in block scope cannot have 'static' storage class}} pedantic-error {{conflicting types for 'incompatible'}}
 }
 
 void local_static_variable_is_unchanged(void) {
