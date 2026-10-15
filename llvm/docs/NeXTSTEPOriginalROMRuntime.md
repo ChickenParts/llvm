@@ -21,7 +21,11 @@ this is not a claim that a current clean checkout produced a fresh binary.
 The profile is next-cube/M68040, 64 MB, headless screenshot capture,
 `-icount ns-per-insn=155,align=off,sleep=on`, `-rtc clock=vm`, SCSI unit 0.
 Control boot command: `bsd mach_kernel -s`. No program deadline was imposed.
-The test-owned guests are operator-paused with their evidence preserved.
+Each test-owned guest was operator-paused after observation. At final
+verification, the MCS1850 stock-control host process had ended with status 143
+(sender not established); the other four guests remained QMP-verified paused.
+Captured POST/shell and candidate-fault evidence is preserved; a host exit
+status is not used as a guest acceptance result.
 
 ## First fault and downstream console loop (#181)
 
