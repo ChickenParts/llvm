@@ -5,9 +5,9 @@
 Integrated on `metachicken` as `06272ee5d580`. The shared compiler at
 `/mnt/build/llvm/metachicken-llvm` includes native assembler batch
 `8857f78dc59c`, fixup diagnostic repair `a5c9ccfcb86e`, and the additional
-native compatibility batches below, built from tested `dd721ec839ec`
+native compatibility batches below, built from tested `173a8ec20893`
 incrementally with Ninja. Current Clang SHA256 is
-`4a611aee9f3895e08a4d077ea62d187223bbadbe2481dfc19a9c2f955f642053`.
+`1bc9fa063f235d2ce7bbb30f39bf173512e707bc3e6592fe914ba613668af33b`.
 
 Select native `-fgnu-lvalue-casts` explicitly for C/Objective-C. The original
 CMake overlay accepts `-DCMAKE_C_FLAGS=-fgnu-lvalue-casts`; ordinary C and C++
@@ -253,3 +253,71 @@ Evidence and exact binary/object hashes:
 `shared-original-fp-and-manifest.log`, `shared-archives.log`, and
 `source-identity-final.json` in the same directory. Original floating-point
 source hashes are recorded in `original-fp-private-receipt.json`.
+
+## Native FMOVEM, STABS, and NeXT pointer qualification (#160/#161/#166)
+
+The three fixes are integrated by rebase, with no consumer source or staged
+input edits. The explicit C/Objective-C opt-in is
+`-fnext-pointer-target-qualifier-compat`; keep ordinary modes unchanged and
+combine it with the existing external recipe's GNU lvalue-cast, import, and
+static-redeclaration flags. Pedantic and pedantic-errors modes retain ordinary
+compatibility. Conversion/assignment qualifier diagnostics remain enabled.
+The maintained language-extension documentation describes conditional composite
+CV selection and the retained Clang function-parameter canonicalization limit;
+this is not a complete historical GCC type-system emulation.
+
+Unsuffixed Sun FMOVEM classifies the control/data mask and selects long/extended
+format without scanning beyond the current statement or confusing an effective
+address's symbol with a register mask. Tests cover canonical bytes, both operand
+orders, adjacent differing masks, symbols, CPU gates, malformed masks, and
+round trips. The complete original `pslib/setjmpmach.s` builds unchanged.
+
+Native Mach-O `.stabs` supports the required N_SO/N_FUN records, forward symbols,
+checked aliases/addends, target-endian nlist values, and correct ordinary symbol,
+relocation, and indirect-table indices. Unsupported record kinds, output formats,
+and malformed expressions remain diagnostic. LLD retains these records through
+relocatable and final linking, updates live section addresses, honors stripping,
+and does not use metadata to keep dead code live. Exact text-section end markers
+remain valid; end offsets into string/literal sections are diagnosed before
+liveness/address lookups. Raw records for dead/coalesced/ICF-folded sections are
+omitted; `--keep-icf-stabs` retains its existing synthesized-record behavior, not
+new raw-record ICF guarantees. This does not establish debugger parity.
+
+Original `device/blacktrap.030.s`, `device/whitetrap.030.s`, `pslib/setjmpmach.s`,
+and `bintree/drivers.c` compile in the maintained DEVELOP/O0 profile. A partial
+link of the three assembly objects retains four original N_SO/N_FUN records;
+BlackTrapsMark and WhiteTrapsMark are rebased to their linked section addresses.
+
+Remaining original declaration/representation mismatches are tracked separately
+in #167. These include non-void bare returns, callback declarations qualifying
+void return types, and Fixed-to-float tracing arguments. No source repair,
+diagnostic suppression, stage switch, or compatibility adapter is authorized.
+Full WindowServer linking, PS.VM generation, and guest execution remain open.
+
+The shared toolchain is built from `173a8ec20893` in 1,150 incremental Ninja
+steps, reusing the existing build/configuration. All **588 maintained tests
+pass** there, including M68k MC/CodeGen, Mach-O MC, M68k linking, existing modern
+STABS linking, the new STABS cases, Clang compatibility tests, and ordinary
+pointer/conditional controls. The private build passed 571 and skipped 17 tests
+requiring its unavailable AArch64 target. The shared build runs all 588.
+
+The maintained original object targets, partial link, and manifest/staging/
+provenance/link/bundle tests pass on the shared compiler. All 339 staged archive
+inputs still match the originals byte for byte. The archive retry remains
+blocked at **21 object rules and 88 emitted compiler error diagnostics**, with
+no remaining FMOVEM or `.stabs` failures. Two diagnostics are error-limit notices;
+the count is not an exhaustive defect inventory or a comparison of build speed.
+Remaining classes include the #167 findings, distinct pointer/base/depth types,
+block-scope static function declarations, `abort`/SDK declarations, and the
+`ipcStmProcs` const mismatch. These require separate historical/source/SDK
+qualification; they are not all established compiler bugs or authorized source
+repairs. #140/#147/#152 remain separate runtime/ABI gates.
+
+Evidence: `/mnt/build/llvm/next-stabs-types-20261014/shared-receipt.json`,
+`final-private-lit.log`, `shared-lit.log`, `shared-ninja.log`,
+`shared-original-and-manifest.log`, `shared-original-link.log`,
+`shared-original-link-symbols.log`, `shared-archives.log`,
+`source-identity-final.json`, and `integration-tree-identity.txt`. Nine completed
+clean worker checkouts were removed only after their exact heads were verified
+published; branch refs, compiler builds, and evidence remain. Cleanup identities
+are in `completed-worker-cleanup.json` in the same directory.

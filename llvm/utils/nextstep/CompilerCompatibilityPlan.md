@@ -100,17 +100,39 @@ WindowServer retry still exposes unsuffixed FMOVEM mask spellings in
 ## Original assembly debug records (#161)
 
 Treat object emission and final-link preservation as separate checkpoints.
-The current generic parser rejects `.stabs`; LLD drops input STABS records even
-though object readers already recognize them. Original blacktrap/whitetrap
+At the investigation baseline, the generic parser rejected `.stabs` and LLD
+dropped input STABS records even though object readers recognized them. Original blacktrap/whitetrap
 assembly uses forward-referenced `N_SO` and `N_FUN` values. Original GAS derives
 their section ordinal from the eventual symbolic value, despite a zero section
 operand in the directive.
 
-- [ ] Emit native big-endian Mach-O records with correct strings, section/value
+- [x] Emit native big-endian Mach-O records with correct strings, section/value
       resolution, local symbol counts, and invalid-input diagnostics.
-- [ ] Preserve supported assembly records through LLD independently of DWARF
+- [x] Preserve supported assembly records through LLD independently of DWARF
       compile units. Check record order, relocated live-section addresses,
       section ordinals, absolute values, and debug omission controls.
-- [ ] Qualify dead/folded code handling and any additional record kinds before
+- [x] Qualify dead/folded code handling and any additional record kinds before
       claiming broader STABS support. Object-only success does not satisfy the
       final-link gate; stripping directives or editing sources is not allowed.
+
+## FMOVEM and pointer-target compatibility follow-up (#160/#166)
+
+- [x] Infer unsuffixed Sun FMOVEM format from the control/data mask in either
+      operand order. Bound lookahead to one statement and keep EA symbols,
+      malformed masks, CPU gates, canonical bytes and round trips covered.
+- [x] Add the default-off nonpedantic C/Objective-C flag
+      `-fnext-pointer-target-qualifier-compat`, forwarded by the normal driver.
+      Check original NXRegisterOps, recursive const/volatile compatibility,
+      assignment/call/write diagnostics, pedantic-errors, default C/C++, ABI,
+      and historical conditional composite selection.
+- [x] Document the bounded type-system scope, including Clang's existing
+      erasure of top-level function-parameter qualifiers. Preserve non-CV
+      qualifiers; do not claim complete historical GCC behavior.
+- [x] Independently review and validate the root-owned batch, rebase it onto
+      `metachicken`, and push every commit. Worker branches remain preserved.
+- [x] Record the updated shared-toolchain regression run, unchanged original
+      object/partial-link acceptance, source hashes, and archive retry.
+- [ ] Resolve the genuine original declaration/representation mismatches in
+      #167 only after their own qualification and any specific source-change
+      authorization. #140/#147/#152 and full WindowServer/guest acceptance stay
+      separate open gates.

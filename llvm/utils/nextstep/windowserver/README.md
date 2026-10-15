@@ -13,11 +13,19 @@ Configure a dedicated Ninja build under `/mnt/build/llvm`:
 cmake -S llvm/utils/nextstep/windowserver \
   -B /mnt/build/llvm/windowserver-original -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=$PWD/llvm/utils/nextstep/windowserver/cmake/NeXTSTEPToolchain.cmake \
-  -DNEXT_BUILD_STAGE=DEVELOP
+  -DNEXT_BUILD_STAGE=DEVELOP \
+  '-DCMAKE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat' \
+  '-DCMAKE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional'
 ninja -C /mnt/build/llvm/windowserver-original nextstep-windowserver-stage
 ninja -C /mnt/build/llvm/windowserver-original nextstep-windowserver-archives
 ninja -C /mnt/build/llvm/windowserver-original nextstep-windowserver-manifest-tests
 ```
+
+The explicit compiler flags select the bounded historical GNU/NeXT language
+rules and bare-register assembly policy. They do not rewrite inputs or suppress
+diagnostics; genuine source/SDK mismatches still stop the archive target.
+See [CompilerCompatibilityResults.md](../CompilerCompatibilityResults.md) for
+validated objects and remaining limits.
 
 `nextstep-windowserver-stage` copies exact manifest-pinned source bytes into
 the build tree. The assembly inputs keep their original lowercase `.s` names;
