@@ -4,6 +4,7 @@ require 'json'
 require 'open3'
 require 'optparse'
 require 'pathname'
+require 'shellwords'
 require_relative 'check-preload'
 
 module NextFirmware
@@ -565,7 +566,8 @@ module NextFirmware
     }
   end
 
-  def generate_assym(clang:, sysroot:, mach_root:, rom_root:, output:, provenance:, release:)
+  def generate_assym(clang:, sysroot:, mach_root:, rom_root:, output:, provenance:, release:,
+                      c_flags: '')
     clang = File.realpath(clang)
     sysroot = File.realpath(sysroot)
     mach_root = File.realpath(mach_root)
@@ -578,9 +580,7 @@ module NextFirmware
               '-mcpu=M68040', '-std=gnu89', '-ffreestanding', '-fcommon',
               '-fwritable-strings', '-fno-builtin', '-fno-stack-protector',
               '-fno-pic', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
-              '-msoft-float', '-Wno-extra-tokens', '-Wno-error=return-mismatch',
-              '-Wno-error=int-conversion', '-Wno-error=incompatible-pointer-types',
-              '-Wno-error=incompatible-function-pointer-types',
+              '-msoft-float', '-Wno-extra-tokens', *Shellwords.split(c_flags),
               *release_defines(release), "-I#{File.dirname(output)}",
               "-I#{rom_root}", "-I#{mach_root}"]
     depout, deperr, depstatus = Open3.capture3(*common, '-M', genassym)
@@ -754,6 +754,7 @@ module NextFirmware
         parser.on('--release PATH') { |value| options[:release] = value }
         parser.on('--output PATH') { |value| options[:output] = value }
         parser.on('--provenance PATH') { |value| options[:provenance] = value }
+        parser.on('--c-flags=FLAGS') { |value| options[:c_flags] = value }
       end.parse!(arguments)
       required = %i[clang sysroot mach_root rom_root release output provenance]
       raise ArgumentError, "generate-assym requires #{required.map { |key| "--#{key.to_s.tr('_', '-')}" }.join(' ')}" unless required.all? { |key| options[key] }

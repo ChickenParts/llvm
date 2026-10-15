@@ -23,6 +23,8 @@ cmake -G Ninja \
   -DNEXT_LIBC_ROOT=/path/to/NeXTSrc/libc-34.1/libc \
   -DNEXT_SYSROOT=/path/to/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
+  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers' \
+  '-DNEXT_FIRMWARE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional' \
   -DNEXT_OPTIMIZATION_LEVEL=0
 ninja -C "$BUILD" original-source-identity
 ninja -C "$BUILD" helper-tests
@@ -42,6 +44,16 @@ files fail the gate.
 lookup, and source-identity checks. Configure a separate build directory with
 `NEXT_OPTIMIZATION_LEVEL=1` to inspect the O1 profile; that profile has not yet
 been accepted with direct original-source compilation.
+
+`NEXT_FIRMWARE_C_FLAGS` and `NEXT_FIRMWARE_ASM_FLAGS` are default-empty cache
+strings. CMake parses each as a native command line and routes C flags to
+original C, generated version C, and the RELEASE040 `genassym.c` IR compile;
+assembly flags go to original `.s` inputs, including NeXTSrc `memcpy.s`. The
+example above selects the native historical C declaration and cast rules and
+the explicit Sun/M68k bare-register policy while keeping the firmware at O0.
+The common compile flags keep strict return and conversion diagnostics enabled.
+The command-graph configure test checks the empty defaults and verifies C and
+assembly flags reach their respective original-source compile commands.
 
 The direct-source checkpoint on 2026-10-13 passed the identity target for 60
 compiler commands and 60 distinct inputs. The maintained helper tests passed:

@@ -15,6 +15,12 @@ set(NEXT_CLANG "${NEXT_TOOLCHAIN_ROOT}/bin/clang" CACHE FILEPATH "Target Clang")
 set(NEXT_LINKER "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld" CACHE FILEPATH "Mach-O linker")
 set(NEXT_LLVM_AR "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-ar" CACHE FILEPATH "LLVM archiver")
 set(NEXT_LLVM_NM "${NEXT_TOOLCHAIN_ROOT}/bin/llvm-nm" CACHE FILEPATH "LLVM symbol inspector")
+set(NEXT_FIRMWARE_C_FLAGS "" CACHE STRING
+    "Additional explicit flags for original firmware C inputs")
+set(NEXT_FIRMWARE_ASM_FLAGS "" CACHE STRING
+    "Additional explicit flags for original firmware assembly inputs")
+separate_arguments(NEXT_FIRMWARE_C_FLAG_LIST NATIVE_COMMAND "${NEXT_FIRMWARE_C_FLAGS}")
+separate_arguments(NEXT_FIRMWARE_ASM_FLAG_LIST NATIVE_COMMAND "${NEXT_FIRMWARE_ASM_FLAGS}")
 include(cmake/OptimizationProfile.cmake)
 
 foreach(variable NEXT_MACH_ROOT NEXT_ROM_ROOT NEXT_LIBC_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
@@ -73,6 +79,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_FIRMWARE_HELPER}"
   "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/test/source-identity_test.rb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test/compile-flags_test.rb"
   "${NEXT_CLANG_REAL}"
   "${NEXT_LLVM_NM_REAL}")
 set(NEXT_STAND_MANIFEST "${CMAKE_BINARY_DIR}/manifests/standalone.json")
@@ -126,11 +133,7 @@ set(NEXT_TARGET_FLAGS
   -fno-unwind-tables
   -fno-asynchronous-unwind-tables
   -msoft-float
-  -Wno-extra-tokens
-  -Wno-error=return-mismatch
-  -Wno-error=int-conversion
-  -Wno-error=incompatible-pointer-types
-  -Wno-error=incompatible-function-pointer-types)
+  -Wno-extra-tokens)
 
 set(NEXT_STAND_DEFINES -DSUN_NFS -DSTANDALONE -DMONITOR)
 set(NEXT_STAND_INCLUDES "${NEXT_MACH_ROOT}" "${NEXT_MACH_ROOT}/mon")
@@ -150,7 +153,10 @@ function(next_make_object out_variable group source_relative)
   endforeach()
   list(APPEND compile_flags ${NEXT_STAND_DEFINES})
   if(source_relative MATCHES "\\.s$")
+    list(APPEND compile_flags ${NEXT_FIRMWARE_ASM_FLAG_LIST})
     list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
+  else()
+    list(APPEND compile_flags ${NEXT_FIRMWARE_C_FLAG_LIST})
   endif()
   add_custom_command(
     OUTPUT "${object}"
@@ -224,7 +230,8 @@ add_custom_command(
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${stand_memcpy_object_directory}"
   COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}"
           -mcpu=M68040 "-I${NEXT_LIBC_ROOT}" "-I${NEXT_LIBC_ROOT}/sys"
-          "-I${NEXT_LIBC_ROOT}/../../../usr.include" -DASSEMBLER
+          "-I${NEXT_LIBC_ROOT}/../../../usr.include" ${NEXT_FIRMWARE_ASM_FLAG_LIST}
+          -DASSEMBLER
           -x assembler-with-cpp -MD -MT "${stand_memcpy_object}"
           -MF "${stand_memcpy_object}.d" -c "${NEXT_LIBC_ROOT}/next/ansi/memcpy.s"
           -o "${stand_memcpy_object}"
@@ -352,6 +359,7 @@ function(next_make_version_object out_variable program)
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_directory}"
     COMMAND "${NEXT_CLANG}" ${NEXT_TARGET_FLAGS} "-I${NEXT_MACH_ROOT}"
             "-I${NEXT_MACH_ROOT}/mon" ${NEXT_STAND_DEFINES}
+            ${NEXT_FIRMWARE_C_FLAG_LIST}
             -MD -MT "${object}" -MF "${object}.d" -c "${version_source}" -o "${object}"
     DEPENDS "${version_source}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
     DEPFILE "${object}.d"
@@ -428,6 +436,13 @@ add_custom_target(helper-tests
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/preload_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_package_test.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/rom_capacity_test.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test/compile-flags_test.rb"
+          --cmake "${CMAKE_COMMAND}" --ninja "${NEXT_NINJA}"
+          --source-dir "${CMAKE_CURRENT_SOURCE_DIR}"
+          --mach-root "${NEXT_MACH_ROOT}" --rom-root "${NEXT_ROM_ROOT}"
+          --libc-root "${NEXT_LIBC_ROOT}" --sysroot "${NEXT_SYSROOT}"
+          --toolchain-root "${NEXT_TOOLCHAIN_ROOT}"
+          --scratch-root "${CMAKE_BINARY_DIR}/tests/compile-flags"
   COMMAND "${CMAKE_COMMAND}" -E env
           "NEXT_LIBC_ROOT=${NEXT_LIBC_ROOT}"
           "NEXT_SYSROOT=${NEXT_SYSROOT}"
@@ -459,6 +474,7 @@ add_custom_command(
           --mach-root "${NEXT_MACH_ROOT}" --rom-root "${NEXT_ROM_ROOT}"
           --release "${rom_release}" --output "${rom_assym}"
           --provenance "${rom_assym_provenance}"
+          "--c-flags=${NEXT_FIRMWARE_C_FLAGS}"
   DEPENDS "${NEXT_FIRMWARE_HELPER}" "${rom_release}" "${NEXT_CLANG}" "${NEXT_CLANG_REAL}"
           "${NEXT_ROM_ROOT}/sys/genassym.c"
   DEPFILE "${rom_assym}.d"
@@ -495,7 +511,10 @@ foreach(index RANGE 0 ${rom_source_count})
       # ROM assembly includes deliberate FPU instructions even though its C
       # callers use the soft-float ABI. Do not disable the assembler's FPU.
       list(REMOVE_ITEM compile_flags -msoft-float)
+      list(APPEND compile_flags ${NEXT_FIRMWARE_ASM_FLAG_LIST})
       list(APPEND compile_flags -DASSEMBLER -x assembler-with-cpp)
+    else()
+      list(APPEND compile_flags ${NEXT_FIRMWARE_C_FLAG_LIST})
     endif()
     set(object_dependencies "${full_source}" "${rom_assym}"
         "${NEXT_CLANG}" "${NEXT_CLANG_REAL}")
@@ -557,6 +576,7 @@ add_custom_command(
   OUTPUT "${rom_probe}/probe.o"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${rom_probe}"
   COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+          ${NEXT_FIRMWARE_ASM_FLAG_LIST}
           "${NEXT_OPTIMIZATION_FLAG}"
           -x assembler -c "${CMAKE_CURRENT_SOURCE_DIR}/test/rom-package-probe.s"
           -o "${rom_probe}/probe.o"
