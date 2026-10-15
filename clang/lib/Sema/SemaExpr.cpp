@@ -9086,10 +9086,24 @@ static QualType checkConditionalPointerCompatibility(Sema &S, ExprResult &LHS,
     return QualType();
   }
 
-  unsigned MergedCVRQual = lhQual.getCVRQualifiers() | rhQual.getCVRQualifiers();
+  const bool UseNextConditionalCommonType =
+      S.getLangOpts().NextPointerTargetQualifierCompat &&
+      !S.getLangOpts().CPlusPlus &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().Pedantic &&
+      !S.Context.getDiagnostics().getDiagnosticOptions().PedanticErrors;
+  // The active NeXT GCC commontype does not union the pointer-target CV
+  // qualifiers. ASTContext::mergeTypes selects the historical common target
+  // type instead. Keep the normal C composite qualifier union in every other
+  // mode.
+  unsigned MergedCVRQual =
+      UseNextConditionalCommonType
+          ? 0
+          : lhQual.getCVRQualifiers() | rhQual.getCVRQualifiers();
   auto LHSCastKind = CK_BitCast, RHSCastKind = CK_BitCast;
-  lhQual.removeCVRQualifiers();
-  rhQual.removeCVRQualifiers();
+  if (!UseNextConditionalCommonType) {
+    lhQual.removeCVRQualifiers();
+    rhQual.removeCVRQualifiers();
+  }
 
   if (!lhQual.getPointerAuth().isEquivalent(rhQual.getPointerAuth())) {
     S.Diag(Loc, diag::err_typecheck_cond_incompatible_ptrauth)
