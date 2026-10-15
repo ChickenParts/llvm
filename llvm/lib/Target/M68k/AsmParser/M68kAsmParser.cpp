@@ -1616,6 +1616,8 @@ static unsigned getFPURegisterMaskClass(StringRef RegisterName) {
   return 0;
 }
 
+static bool isSunAddressRegisterName(StringRef Name);
+
 ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   SMLoc Start = getLexer().getLoc();
   bool IsPD = false;
@@ -1719,11 +1721,24 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   }
   Parser.Lex();
 
+  // A bare address-register name in parentheses was not accepted as an
+  // absolute symbol before grouped expressions were recognized. Preserve
+  // that ambiguity; use the explicit register spelling for indirect mode.
+  if (getLexer().is(AsmToken::Identifier) &&
+      isSunAddressRegisterName(getLexer().getTok().getString())) {
+    AsmToken Lookahead;
+    if (getLexer().peekTokens(Lookahead) == 1 &&
+        Lookahead.is(AsmToken::RParen))
+      return Error(getLexer().getLoc(), "expected register");
+  }
+
   // Check for constant dereference & MIT-style displacement
   if (!HasDisplacement &&
       (isExpr() || getLexer().is(AsmToken::LParen))) {
     if (Parser.parseExpression(MemOp.OuterDisp))
       return ParseStatus::Failure;
+    if (IsPD)
+      return Error(Start, "pre-decrement requires a register");
     Result = ParseDispSize();
     if (!Result.isSuccess())
       return Result;
