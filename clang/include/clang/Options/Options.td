@@ -3289,6 +3289,12 @@ defm gnu_block_scope_static_function_decl
           PosFlag<SetTrue, [], [ClangOption, CC1Option],
                   "Allow GNU C block-scope static function declarations">,
           NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+
+defm gnu_object_redecl_qualifiers : BoolFOption<"gnu-object-redecl-qualifiers",
+  LangOpts<"GNUObjectRedeclQualifiers">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Allow const object definitions after prior mutable extern declarations">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu89_inline : BoolFOption<"gnu89-inline",
   LangOpts<"GNUInline">, Default<!strconcat("!", c99.KeyPath, " && !", cplusplus.KeyPath)>,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

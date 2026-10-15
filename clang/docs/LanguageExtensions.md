@@ -64,6 +64,20 @@ This extension is disabled by default and in pedantic modes, applies to C and
 Objective-C, and does not change C++ semantics. Clang rejects the option in
 other language modes, including C++.
 
+## GNU const object redeclarations
+
+The opt-in `-fgnu-object-redecl-qualifiers` flag allows a file-scope `const`
+object definition (including a C tentative definition) to follow an explicit
+`extern` declaration of the same otherwise-unqualified type. The definition
+retains its `const` type, so direct writes remain invalid and code generation
+emits a read-only object. The extension does not relax linkage or storage-class
+conflicts, incompatible base types, or differences in nested or other
+qualifiers.
+
+This extension is disabled by default and applies to C and Objective-C outside
+pedantic and pedantic-errors modes. Clang rejects the option in other language
+modes, including C++.
+
 ## NeXT pointer-target qualifier compatibility
 
 The opt-in `-fnext-pointer-target-qualifier-compat` flag enables the NeXT C
