@@ -16,7 +16,7 @@ cmake -G Ninja -S "$OVERLAY" -B "$BUILD" \
   -DNEXT_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc \
   -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN=/mnt/build/llvm/metachicken-llvm \
-  -DNEXT_LEGACY_DIAGNOSTICS=ON \
+  -DNEXT_LEGACY_DIAGNOSTICS=OFF \
   -DNEXT_OPTIMIZATION_LEVEL=0
 ```
 

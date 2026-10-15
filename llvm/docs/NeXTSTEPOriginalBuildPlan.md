@@ -12,9 +12,9 @@ Do not restore source/assembly adapters, shadow headers, injected startup code,
 or diagnostic suppression to reproduce those results. The authorized Git suffix
 in firmware build-number strings remains the sole source-edit exception.
 
-Native compiler fixes #168–#177 are integrated through `f9c5025a7009`.
-The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 640
-selected regression tests. Private validation passes 623 tests, with 17
+Native compiler fixes #168–#171 and #173–#178 are integrated through `3607cbbd8705`.
+The shared compiler at `/mnt/build/llvm/metachicken-llvm` passes all 663
+selected regression tests. Private validation passes 646 tests, with 17
 AArch64 tests unavailable in that build. Fourteen previously blocked original
 WindowServer C units compile
 unchanged; all 339 checked staged source/header/assembly inputs match their
@@ -31,11 +31,20 @@ assembly inputs: sacrt0, MemoryTest, POTUtils, fpu_utils and RELEASE040 locore.
 The final batch adds MOVEC/USP, Sun dynamic bitfields and immediate `:l`
 annotations with encoding, relocation, CPU and rejection tests. The complete
 firmware C build, final images and guest boot remain separate gates; assembly
-acceptance does not resolve the remaining nine C object failures (14 error
+acceptance does not resolve the remaining seven C object failures (12 error
 diagnostics). All 60 firmware compiler inputs pass identity checks, and the
 maintained helper tests pass. No final firmware image or new guest run is
 accepted. Evidence:
-`/mnt/build/llvm/next177-final-native-asm-20261015/`.
+`/mnt/build/llvm/next178-incomplete-extern-20261015/`.
+
+The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
+the two unused extern-array declarations in original standalone and ROM en.c.
+Archived GNU frontend code establishes this historical behavior. The extension
+keeps the incomplete record identity and does not invent storage or element
+layout; initializer/storage/index/sizeof restrictions, default behavior, C++
+behavior and PCH language-option compatibility are covered by tests. Both
+original objects pass source-hash and unused-symbol checks. Shared acceptance
+evidence: `/mnt/build/llvm/next178-incomplete-extern-20261015/shared-receipt.json`.
 
 The fresh strict O0 utility attempt links echo, wc, diffh, tbl, head, sort,
 uniq and tee against the existing SDK (29 original C inputs). This is

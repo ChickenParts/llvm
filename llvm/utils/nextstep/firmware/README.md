@@ -23,7 +23,7 @@ cmake -G Ninja \
   -DNEXT_LIBC_ROOT=/path/to/NeXTSrc/libc-34.1/libc \
   -DNEXT_SYSROOT=/path/to/sdk-nextstep31 \
   -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm \
-  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers' \
+  '-DNEXT_FIRMWARE_C_FLAGS=-fgnu-lvalue-casts -fgnu-import-reinclude -fgnu-static-redecl -fnext-pointer-target-qualifier-compat -fgnu-block-scope-static-function-decl -fgnu-object-redecl-qualifiers -fgnu-incomplete-extern-arrays' \
   '-DNEXT_FIRMWARE_ASM_FLAGS=-mllvm -m68k-register-prefix-optional' \
   -DNEXT_OPTIMIZATION_LEVEL=0
 ninja -C "$BUILD" original-source-identity
@@ -56,17 +56,23 @@ The command-graph configure test checks the empty defaults and verifies C and
 assembly flags reach their respective original-source compile commands.
 
 The direct-source checkpoint on 2026-10-15 uses native compiler fixes through
-`f9c5025a7009` in `/mnt/build/llvm/metachicken-llvm`. All 640 selected compiler
+`3607cbbd8705` in `/mnt/build/llvm/metachicken-llvm`. All 663 selected compiler
 regression tests pass. Original sacrt0, MemoryTest, POTUtils, fpu_utils and
 RELEASE040 locore now assemble unchanged, including Sun expressions, FPU
 syntax, MOVEC/USP and dynamic bitfields. No assembly errors remain in the
 full firmware retry.
 
+The explicit `-fgnu-incomplete-extern-arrays` C option also accepts the two
+unused incomplete-record extern-array declarations in original `en.c` inputs.
+Both original files compile without modification, and neither object emits
+the unused symbol. This historical extern-declaration rule does not relax
+initializers, storage definitions or layout-dependent uses before completion.
+
 The identity target passes for all 60 compiler commands and 60 distinct inputs;
 the maintained helper tests also pass. The O0 `boot diagnostics release040`
-attempt still fails nine C object rules with 14 error diagnostics: incomplete
-`struct u_char` arrays in the two original `en.c` files, and pointer/integer or
-incompatible pointer arguments in standalone prf/od/sd/tftp and ROM tftp/km/od.
+attempt still fails seven C object rules with 12 error diagnostics:
+pointer/integer or incompatible pointer arguments in standalone prf/od/sd/tftp
+and ROM tftp/km/od.
 No final boot, diagnostics or RELEASE040 image linked, and no new guest
 acceptance is claimed. The build retains strict diagnostics and passes the
 original inputs directly to Clang. These C declarations and call contracts
@@ -76,9 +82,9 @@ Frozen evidence, including compiler/object hashes, source identity, exact
 remaining diagnostics and build/test logs:
 
 ```text
-/mnt/build/llvm/next177-final-native-asm-20261015/shared-receipt.json
-/mnt/build/llvm/next177-final-native-asm-20261015/shared-firmware-build.log
-/mnt/build/llvm/next177-final-native-asm-20261015/shared-source-input-identity.json
+/mnt/build/llvm/next178-incomplete-extern-20261015/shared-receipt.json
+/mnt/build/llvm/next178-incomplete-extern-20261015/shared-firmware-build.log
+/mnt/build/llvm/next178-incomplete-extern-20261015/shared-source-input-identity.json
 ```
 
 The old adapter-based object, boot, PROM, and guest results do not establish
