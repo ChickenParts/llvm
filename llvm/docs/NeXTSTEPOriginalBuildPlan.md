@@ -1,6 +1,49 @@
 # NeXTSTEP original-source build expansion
 
-## Current #82 checkpoint (2026-10-12)
+## Current unchanged-source checkpoint (2026-10-14)
+
+The source-integrity rollback through `fd6a3e6e9f42` supersedes the
+adapter-dependent acceptance claims below. Those entries describe historical
+experiments with modified compiler inputs, not acceptance of unchanged original
+sources. Preserving archived files while rewriting staged copies was insufficient.
+See `llvm/utils/nextstep/SourceIntegrityAudit.md` and
+`llvm/utils/nextstep/SourceIntegrityInventory.md` for the audit and rollback.
+Do not restore source/assembly adapters, shadow headers, injected startup code,
+or diagnostic suppression to reproduce those results. The authorized Git suffix
+in firmware build-number strings remains the sole source-edit exception.
+
+Native compiler fixes #168–#171 are integrated through `10b69cb5401b` and
+available in `/mnt/build/llvm/metachicken-llvm`. All 616 selected regression
+tests pass. Fourteen previously blocked original WindowServer C units compile
+unchanged; all 339 checked staged source/header/assembly inputs match their
+original bytes. The complete archive attempt still fails seven object rules
+with 16 actual error diagnostics. #167 records genuine missing arguments,
+wrong matrix-pointer indirection, fixed/floating coordinate mismatches, and
+remaining declared-pointer contracts. A consumed missing return value remains
+a runtime defect even where C90 syntax is accepted with a warning. Archive,
+full server link, PS.VM generation and guest acceptance are separate gates;
+none is inferred from the fourteen successful object compilations.
+
+The fresh strict O0 utility attempt links echo, wc, diffh, tbl, head, sort,
+uniq and tee against the existing SDK (29 original C inputs). This is
+build/link acceptance only; no new guest execution was performed. Diff, cat,
+compress, dc and original libdb remain blocked by missing SDK
+declarations/headers and incompatible
+declared types. Libdb staging identity and original generator-recipe checks
+pass. The exact original MIG/RPCGEN executables remain unprovisioned; the
+generated-libc target continues to fail explicitly rather than substituting
+another generator or editing its outputs.
+
+Current compiler/WindowServer evidence:
+`/mnt/build/llvm/next-source-qualification-20261014/shared-receipt.json`.
+The utility rebuild and configuration are recorded under
+`/mnt/build/llvm/next-original-followup-20261015/`; `receipt.json` pins the
+compiler, original C inputs, eight executables and failed aggregate build log
+(nine failed object rules, 33 error diagnostics).
+Unchanged runtime/SDK closure (#140), event ABI (#147), coroutine stream
+ownership (#152), and the full-system inventory (#97) remain open.
+
+## Historical adapted-source #82 checkpoint (2026-10-12)
 
 The complete original PROF package is now built, installed, driver-linked and
 accepted for bounded guest execution with shared compiler `0f8bb3a3ce89`.
