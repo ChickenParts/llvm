@@ -62,6 +62,15 @@ new standalone bootloader runtime, WindowServer or desktop. See
 `/mnt/build/llvm/next119-volatile-pointers-20261015/` (`shared-receipt.json`,
 `RESULT.json`, `qualified-cea88abe2584/`). `.prom`/`.srec` remain S-record text.
 
+Fresh unchanged-source standalone runtime acceptance now passes network
+startup and original Mach 2.2 handoff under both stock and source-built ROMs.
+Exact acknowledged image prefixes cover both loadable segments. Network-root
+configuration/userspace remains unaccepted; the source-ROM candidate reaches
+`initrootnet` failure after kernel device initialization. See
+[NeXTSTEPStandaloneNativeAcceptance.md](NeXTSTEPStandaloneNativeAcceptance.md).
+This supersedes only the earlier statement that the rebuilt standalone runtime
+was unaccepted; it does not qualify a source-built kernel or complete OS.
+
 The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
 the two unused extern-array declarations in original standalone and ROM en.c.
 Archived GNU frontend code establishes this historical behavior. The extension
