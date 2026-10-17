@@ -7878,6 +7878,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                     options::OPT_fno_gnu89_inline);
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_lvalue_casts,
                     options::OPT_fno_gnu_lvalue_casts);
+  Args.addOptInFlag(CmdArgs, options::OPT_fgnu_escaped_hash,
+                    options::OPT_fno_gnu_escaped_hash);
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_import_reinclude,
                     options::OPT_fno_gnu_import_reinclude);
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_static_redecl,

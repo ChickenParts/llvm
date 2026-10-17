@@ -72,10 +72,12 @@ add_custom_command(OUTPUT assym/locore.c
   VERBATIM)
 add_custom_target(kernel-locore-input DEPENDS assym/locore.c)
 add_custom_command(OUTPUT assym/locore.i
-  COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040 -E -x c
+  # The original .c suffix holds concatenated assembly. Select Clang's assembly
+  # preprocessor so punctuation concatenation retains assembly semantics.
+  COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040 -E -x assembler-with-cpp
     -nostdinc "-isystem${resource_dir}/include" "-I${NEXT_KERNEL_RELEASE_DIR}"
     "-I${NEXT_MACH_ROOT}" "-I${NEXT_MACH_ROOT}/next" "-I${CMAKE_BINARY_DIR}/layout/RELEASE"
-    -DLOCORE -DKERNEL -DASSEMBLER ${release_defines}
+    -DLOCORE -DKERNEL -DASSEMBLER ${release_defines} ${kernel_asm_flags}
     -MD -MF assym/locore.d assym/locore.c -o assym/locore.i
   DEPENDS assym/locore.c "${clang}" kernel-assym-identity
   DEPFILE assym/locore.d VERBATIM)

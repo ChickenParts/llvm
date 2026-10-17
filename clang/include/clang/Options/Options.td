@@ -3287,6 +3287,11 @@ defm gnu_lvalue_casts : BoolFOption<"gnu-lvalue-casts",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Treat casts of modifiable objects as assignable GNU C lvalues">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_escaped_hash : BoolFOption<"gnu-escaped-hash",
+  LangOpts<"GNUEscapedHash">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Treat \\# in macro replacement lists as a literal #">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu_import_reinclude : BoolFOption<"gnu-import-reinclude",
   LangOpts<"GNUImportReinclude">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

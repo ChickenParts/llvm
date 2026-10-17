@@ -25,6 +25,7 @@
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Lex/CodeCompletionHandler.h"
 #include "clang/Lex/HeaderSearch.h"
+#include "clang/Lex/Lexer.h"
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/LiteralSupport.h"
 #include "clang/Lex/MacroInfo.h"
@@ -3202,10 +3203,72 @@ MacroInfo *Preprocessor::ReadOptionalMacroParameterListAndBody(
 
   SmallVector<Token, 16> Tokens;
 
+  auto NormalizeEscapedHash = [&](Token &Tok, bool IsFunctionLike) {
+    if (!LangOpts.GNUEscapedHash || Tok.isNot(tok::unknown) ||
+        getSpelling(Tok) != "\\")
+      return true;
+
+    Token BackslashTok = Tok;
+    LexUnexpandedToken(Tok);
+
+    if (Tok.hasLeadingSpace()) {
+      Tokens.push_back(BackslashTok);
+      if (Tok.is(tok::eod)) {
+        LastTok = BackslashTok;
+        return false;
+      }
+      return true;
+    }
+
+    if (Tok.is(tok::hash) && getSpelling(Tok) == "#") {
+      // The backslash is removed, but preserve any whitespace before it.
+      Tok.setFlagValue(Token::LeadingSpace, BackslashTok.hasLeadingSpace());
+    } else if (Tok.is(tok::hashhash) && getSpelling(Tok) == "##") {
+      // The lexer groups adjacent hashes into '##'. Split off the escaped
+      // first hash and re-lex the remaining characters so they retain their
+      // ordinary stringification or token-pasting behavior.
+      assert(CurLexer && CurPPLexer && Tok.getLocation().isFileID() &&
+             SourceMgr.getFileID(Tok.getLocation()) == CurPPLexer->getFileID() &&
+             "Macro replacement lists must be lexed from a file buffer");
+      auto Hash = Lexer::getCharAndSizeNoWarn(
+          SourceMgr.getCharacterData(Tok.getLocation()), LangOpts);
+      assert(Hash.Char == '#' && Hash.Size < Tok.getLength() &&
+             "A hashhash token must contain a second hash");
+      // Use only the physical bytes spelling the first hash. The token-prefix
+      // helper also includes any following spliced newlines, which belong to
+      // the remaining token and must be re-lexed from the new position.
+      CurLexer->seek(SourceMgr.getFileOffset(Tok.getLocation()) + Hash.Size,
+                     /*IsAtStartOfLine=*/false);
+      Tok.setLength(Hash.Size);
+      // The original token may need cleaning only because of a splice after
+      // this hash. Once that suffix is excluded, a plain hash needs no
+      // cleaning; a trigraph hash still does.
+      if (Hash.Size == 1)
+        Tok.clearFlag(Token::NeedsCleaning);
+      Tok.setFlagValue(Token::LeadingSpace, BackslashTok.hasLeadingSpace());
+    } else {
+      Tokens.push_back(BackslashTok);
+      if (Tok.is(tok::eod)) {
+        LastTok = BackslashTok;
+        return false;
+      }
+      return true;
+    }
+
+    // In a function-like macro, ensure this hash is not stringification.
+    if (IsFunctionLike)
+      Tok.setKind(tok::unknown);
+    else
+      Tok.setKind(tok::hash);
+    return true;
+  };
+
   // Read the rest of the macro body.
   if (MI->isObjectLike()) {
     // Object-like macros are very simple, just read their body.
     while (Tok.isNot(tok::eod)) {
+      if (!NormalizeEscapedHash(Tok, /*IsFunctionLike=*/false))
+        break;
       LastTok = Tok;
       Tokens.push_back(Tok);
       // Get the next token of the macro.
@@ -3219,6 +3282,8 @@ MacroInfo *Preprocessor::ReadOptionalMacroParameterListAndBody(
     VAOptDefinitionContext VAOCtx(*this);
 
     while (Tok.isNot(tok::eod)) {
+      if (!NormalizeEscapedHash(Tok, /*IsFunctionLike=*/true))
+        break;
       LastTok = Tok;
 
       if (!Tok.isOneOf(tok::hash, tok::hashat, tok::hashhash)) {

@@ -1,4 +1,4 @@
-# Draft #185 design: original GNU escaped-hash macros
+# Approved #185 design: original GNU escaped-hash macros
 
 The original cc-31.1/cc/cccp.c collect_expansion routine (around lines 3180–3193)
 explicitly drops a backslash immediately preceding # in a macro replacement
@@ -47,5 +47,5 @@ push integration, and incrementally update the shared compiler with Ninja.
 Document #185 closure only for the proven acceptance criteria. Other kernel
 blockers (#184/#186/#187 etc.) remain explicit.
 
-Baseline reproductions: BASELINE.json in this directory. This is a draft design,
-not implemented compiler code. No paid Patty run is authorized by this draft.
+Baseline reproductions: BASELINE.json in this directory. The user approved this design on 2026-10-17. Implementation and validation
+are tracked by the adjacent plan and the acceptance report. No paid Patty run is authorized by this draft.
