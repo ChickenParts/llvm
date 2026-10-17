@@ -89,3 +89,30 @@ synced/stopped, and its temporary raw extraction image was removed afterward.
 Compiler changes are qualified in isolation before canonical integration.
 Shared-toolchain publication and final source revision are recorded in the
 follow-up below; the historical feature result is independently preserved.
+
+## Shared-toolchain publication
+
+Compiler commit `57c4beaf18d5802fb148f91c8b1cd40135129167` is pushed on
+`metachicken`. The clean shared source was rebased to that revision and the
+maintained compiler/tool targets rebuilt incrementally (915 Ninja steps).
+`/mnt/build/llvm/metachicken-llvm/bin/clang` reports that revision and has SHA256
+`b6c245622eb896c01d192af55033fd515cfb9c0067e60bdb456620f3e3b12e83`.
+
+The shared Preprocessor/new Driver/PCH/existing M68k encoding test batch passes:
+**406 passed, 10 unsupported, no failures**. The additional supported test reflects
+the shared build's target configuration. The independent macro and ordinary LINK
+encodings both remain `4e560000`; default CPP and malformed/raw MC rejection
+controls pass. Maintained `builtins-ia16-none-elf` and
+`builtins-m68k-next-nextstep` Ninja targets also complete successfully.
+
+A fresh consumer build at `/mnt/build/llvm/issue185-shared-kernel-20261017`
+compiles unchanged `kalloc.o`, `trap.o`, `libc.o` and `monitor.o` with the shared
+compiler. All four are verified MC68040 Mach-O relocatable objects. This smoke
+check does not consume or relabel the feature compiler's MIG/assym receipts.
+
+Shared evidence is `shared-build.log`, `lit-shared-final.log`,
+`shared-builtins.log`, `shared-consumer-{configure,build}.log`,
+`shared-object-headers.log` and `shared-acceptance/FRAME-RESULT.json` under the
+evidence root above. #185's preprocessing boundary is cleared. Remaining native
+Mach locore forms are tracked separately in #188; kernel linking/boot and the
+previously documented C/configuration issues remain open.

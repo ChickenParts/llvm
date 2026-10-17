@@ -31,7 +31,7 @@ hash tokens in macro replacement lists; no MC or source transformations.
   if compiler input/receipt changes require it; never edit them. Try unchanged
   kalloc/trap/libc/monitor and locore; distinguish cleared #185 symptoms from
   remaining compiler contracts or target assembly gaps. Record actual results.
-- [ ] Commit and immediately push compiler/tests/report, integrate by rebase,
+- [x] Commit and immediately push compiler/tests/report, integrate by rebase,
   push metachicken, incrementally update the shared compiler using maintained
   Ninja targets, rerun relevant checks and update #185/#97 with bounded evidence.
 
