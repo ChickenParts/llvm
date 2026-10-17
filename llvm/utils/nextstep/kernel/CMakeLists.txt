@@ -26,8 +26,11 @@ foreach(input NEXT_MACH_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
   endif()
 endforeach()
 find_program(RUBY ruby REQUIRED)
-find_program(BISON bison REQUIRED)
-find_program(FLEX flex REQUIRED)
+set(NEXT_CONFIG_GENERATED_DIR "" CACHE PATH "Verified outputs of original installed yacc/lex")
+if(NOT NEXT_CONFIG_GENERATED_DIR)
+  find_program(NEXT_YACC NAMES byacc bison REQUIRED)
+  find_program(FLEX flex REQUIRED)
+endif()
 set(clang "${NEXT_TOOLCHAIN_ROOT}/bin/clang")
 set(inventory "${CMAKE_CURRENT_SOURCE_DIR}/inventory.rb")
 set(receipt "${CMAKE_BINARY_DIR}/source-inventory.json")
@@ -47,16 +50,33 @@ add_custom_target(kernel-source-identity ALL
   VERBATIM)
 set(config_root "${NEXT_MACH_ROOT}/src/config")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/config" "${CMAKE_BINARY_DIR}/objects")
+if(NEXT_CONFIG_GENERATED_DIR)
+  set(generated_verifier "${CMAKE_CURRENT_SOURCE_DIR}/generated-config.rb")
+  execute_process(COMMAND "${RUBY}" "${generated_verifier}"
+    "${NEXT_MACH_ROOT}" "${NEXT_CONFIG_GENERATED_DIR}" RESULT_VARIABLE generated_status)
+  if(NOT generated_status EQUAL 0)
+    message(FATAL_ERROR "Original generator output verification failed")
+  endif()
+  add_custom_command(OUTPUT config/y.tab.c config/y.tab.h config/lex.yy.c
+    COMMAND "${RUBY}" "${generated_verifier}" "${NEXT_MACH_ROOT}"
+      "${NEXT_CONFIG_GENERATED_DIR}" "${CMAKE_BINARY_DIR}/config"
+    DEPENDS "${generated_verifier}" "${NEXT_CONFIG_GENERATED_DIR}/receipt.json"
+      "${NEXT_CONFIG_GENERATED_DIR}/y.tab.c" "${NEXT_CONFIG_GENERATED_DIR}/y.tab.h"
+      "${NEXT_CONFIG_GENERATED_DIR}/lex.yy.c" "${config_root}/config.y" "${config_root}/config.l"
+    VERBATIM)
+else()
 add_custom_command(OUTPUT config/y.tab.c config/y.tab.h
-  COMMAND "${BISON}" -y -d -o y.tab.c "${config_root}/config.y"
+  COMMAND "${NEXT_YACC}" -y -d -o y.tab.c "${config_root}/config.y"
   DEPENDS "${config_root}/config.y" WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/config"
   VERBATIM)
 add_custom_command(OUTPUT config/lex.yy.c
   COMMAND "${FLEX}" -o lex.yy.c "${config_root}/config.l"
   DEPENDS "${config_root}/config.l" WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/config"
   VERBATIM)
+endif()
 add_custom_target(kernel-config-parser DEPENDS config/y.tab.c config/y.tab.h config/lex.yy.c)
 set(host_objects)
+set(target_objects)
 foreach(name main mkioconf mkmakefile mkglue mkheaders mkswapconf)
   set(parser_dependency config/y.tab.h)
   if(name STREQUAL "mkswapconf")
@@ -65,13 +85,59 @@ foreach(name main mkioconf mkmakefile mkglue mkheaders mkswapconf)
   add_custom_command(OUTPUT "config/${name}.o"
     COMMAND "${clang}" -std=gnu89 -O0 -fcommon -DCMU
       "-I${CMAKE_BINARY_DIR}/config" "-I${config_root}"
+      -MD -MF "config/${name}.d"
       -c "${config_root}/${name}.c" -o "config/${name}.o"
-    DEPENDS "${config_root}/${name}.c" "${config_root}/config.h" ${parser_dependency}
+    DEPENDS "${config_root}/${name}.c" "${config_root}/config.h" ${parser_dependency} "${clang}"
+    DEPFILE "config/${name}.d"
     VERBATIM)
   list(APPEND host_objects "config/${name}.o")
+  # Original config Makefile requests -bsd. The SDK implements that environment
+  # with __STRICT_BSD__, including the genuine bsd_sprintf interface.
+  add_custom_command(OUTPUT "config/${name}.m68k.o"
+    COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040
+      "--sysroot=${NEXT_SYSROOT}" -std=gnu89 -O0 -fcommon -fno-builtin
+      -DCMU -D__STRICT_BSD__ "-I${CMAKE_BINARY_DIR}/config" "-I${config_root}"
+      "-I${NEXT_MACH_ROOT}" "-isystem${NEXT_SYSROOT}/usr/include/ansi"
+      "-isystem${NEXT_SYSROOT}/usr/include/bsd"
+      -MD -MF "config/${name}.m68k.d"
+      -c "${config_root}/${name}.c" -o "config/${name}.m68k.o"
+    DEPENDS "${config_root}/${name}.c" "${config_root}/config.h" ${parser_dependency} "${clang}"
+    DEPFILE "config/${name}.m68k.d"
+    VERBATIM)
+  list(APPEND target_objects "config/${name}.m68k.o")
 endforeach()
 # No host tool is linked or executed until native libc/API compatibility is qualified.
 add_custom_target(kernel-config-host-objects DEPENDS ${host_objects})
+foreach(name y.tab lex.yy)
+  add_custom_command(OUTPUT "config/${name}.m68k.o"
+    COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040
+      "--sysroot=${NEXT_SYSROOT}" -std=gnu89 -O0 -fcommon -fno-builtin
+      -DCMU -D__STRICT_BSD__ "-I${CMAKE_BINARY_DIR}/config" "-I${config_root}"
+      "-I${NEXT_MACH_ROOT}" "-isystem${NEXT_SYSROOT}/usr/include/ansi"
+      "-isystem${NEXT_SYSROOT}/usr/include/bsd"
+      -MD -MF "config/${name}.m68k.d"
+      -c "config/${name}.c" -o "config/${name}.m68k.o"
+    DEPENDS "config/${name}.c" config/y.tab.h "${config_root}/config.h" "${clang}"
+    DEPFILE "config/${name}.m68k.d"
+    VERBATIM)
+  list(APPEND target_objects "config/${name}.m68k.o")
+endforeach()
+add_custom_target(kernel-config-target-objects DEPENDS ${target_objects})
+set(NEXT_CONFIG_LEX_ARCHIVE "" CACHE FILEPATH "Original M68k libl.a for config tool linking")
+if(NEXT_CONFIG_LEX_ARCHIVE)
+  if(NOT EXISTS "${NEXT_CONFIG_LEX_ARCHIVE}" OR IS_DIRECTORY "${NEXT_CONFIG_LEX_ARCHIVE}")
+    message(FATAL_ERROR "NEXT_CONFIG_LEX_ARCHIVE must name the original libl.a")
+  endif()
+  add_custom_command(OUTPUT config/config.m68k
+    COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040
+      "--sysroot=${NEXT_SYSROOT}" "-fuse-ld=${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld"
+      ${target_objects} "${NEXT_CONFIG_LEX_ARCHIVE}" -o config/config.m68k
+    DEPENDS ${target_objects} "${NEXT_CONFIG_LEX_ARCHIVE}" "${clang}"
+      "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld"
+      "${NEXT_SYSROOT}/usr/lib/crt0.o" "${NEXT_SYSROOT}/usr/lib/libsys_s.a"
+    VERBATIM)
+  add_custom_target(kernel-config-target DEPENDS config/config.m68k)
+endif()
 add_custom_command(OUTPUT objects/checksum_16.o
   COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040
     "--sysroot=${NEXT_SYSROOT}" -std=gnu89 -O0 -ffreestanding -fno-builtin
@@ -81,4 +147,4 @@ add_custom_command(OUTPUT objects/checksum_16.o
   DEPENDS "${NEXT_MACH_ROOT}/next/checksum_16.c" "${clang}"
   DEPFILE objects/checksum_16.d VERBATIM)
 add_custom_target(kernel-checksum-object DEPENDS objects/checksum_16.o)
-message(STATUS "Probes only: no generated RELEASE configuration, kernel link or boot claim")
+message(STATUS "Kernel preparation targets: no kernel link or boot claim")

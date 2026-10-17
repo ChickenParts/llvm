@@ -41,3 +41,9 @@ syntax rejected by Bison and host sprintf API incompatibility. Other host
 objects were not compiled because parser generation failed. See
 `llvm/utils/nextstep/kernel/README.md` for reproducible targets and evidence.
 These completed probe tasks do not mark kernel configuration/link/boot done.
+
+Configuration follow-up: LLVM now builds the original M68k config executable
+and it emits 73 RELEASE files in the guest with untouched doconf. The faithful
+route uses original installed yacc/lex output and the SDK's existing BSD mode.
+See `NeXTSTEPMachConfigurationAcceptance.md`. Selected kernel object compilation,
+MIG, target offsets, FPSP, kernel link and boot remain separate next stages.

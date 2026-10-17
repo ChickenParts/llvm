@@ -1,5 +1,26 @@
 # Original NeXTMach kernel probes
 
+The qualified 2026-10-17 follow-up builds and executes the original M68k `config`
+tool and produces 73 RELEASE configuration files. See
+[`NeXTSTEPMachConfigurationAcceptance.md`](../../../docs/NeXTSTEPMachConfigurationAcceptance.md)
+for commands, receipts, guest execution and remaining gates. The initial probes
+below preserve the diagnostic route; their failures do not block the qualified
+original-tool route.
+
+Use `NEXT_CONFIG_GENERATED_DIR` to supply the SHA256-receipted, unchanged outputs
+of installed original yacc/lex. `generated-config.rb` checks the original grammar
+and all output bytes before the Ninja copy step. `kernel-config-target-objects`
+compiles the six original units plus parser/scanner for M68k in the SDK's existing
+BSD environment. With `NEXT_CONFIG_LEX_ARCHIVE` pointing to original M68k libl.a,
+`kernel-config-target` links the guest executable. No host config program is
+executed. Generated inputs, SDK and retained library remain external.
+
+`NEXT_YACC` selects an explicit modern generator for diagnostic experiments
+(byacc is preferred when available, otherwise Bison). Modern byacc accepts the
+old grammar, but its generated ANSI parser and the Flex scanner are not qualified
+for the historical BSD environment. Do not patch those generated files or
+invent shadow headers to force them. Original guest outputs are the tested route.
+
 This external CMake/Ninja project begins #97 kernel bringup. It reads the
 archived mk-108.1 sources directly and writes only into a dedicated build below
 `/mnt/build/llvm/`. Original Makefiles and source bytes remain untouched.
