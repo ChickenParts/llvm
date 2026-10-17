@@ -1,0 +1,74 @@
+# Original NeXTMach kernel probes
+
+This external CMake/Ninja project begins #97 kernel bringup. It reads the
+archived mk-108.1 sources directly and writes only into a dedicated build below
+`/mnt/build/llvm/`. Original Makefiles and source bytes remain untouched.
+This is not yet a complete RELEASE kernel build.
+
+```
+cmake -G Ninja -S llvm/utils/nextstep/kernel \
+  -B /mnt/build/llvm/next-kernel-20261017 \
+  -DNEXT_MACH_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1 \
+  -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  -DNEXT_TOOLCHAIN_ROOT=/mnt/build/llvm/metachicken-llvm
+ninja -C /mnt/build/llvm/next-kernel-20261017 kernel-source-identity kernel-checksum-object
+```
+
+`source-inventory.json` pins source/header/assembly/grammar inputs, Makefiles,
+configuration lists and version inputs. Reconfiguration verifies rather than
+replaces the initial receipt. The unselected `conf/files{,.NeXT}` entries include
+optional components and generated objects: they are not a selected link manifest.
+The default Ninja target checks input identities only. The checksum probe emits
+an M68040 Mach-O relocatable object at O0; successful compilation is not runtime
+or kernel configuration acceptance.
+
+Explicit generator probes:
+
+```
+ninja -C /mnt/build/llvm/next-kernel-20261017 kernel-config-parser
+ninja -C /mnt/build/llvm/next-kernel-20261017 -k 0 kernel-config-host-objects
+```
+
+The original grammar currently fails modern Bison on old `= { ... }` actions.
+Flex produces its scanner, but parser generation is incomplete. The independent
+`mkswapconf.c` host object fails on historical `char *sprintf()` versus native
+libc's `int sprintf(...)`. No host executable is linked or run. Other config
+objects remain blocked by the parser header, so they are not claimed compiled.
+Do not remove action syntax or substitute function declarations to force them.
+The parser products are permitted generated outputs from the untouched grammar;
+they are never patched after generation.
+
+The original kernel build also requires:
+
+- `doconf` and `config` outputs: RELEASE device/option selection, count/feature
+  headers, ioconf and swap configuration. The archive has MASTER inputs and a
+  generated DEBUG configuration, but no working `conf/config` binary or generated
+  RELEASE build tree. DEBUG does not establish RELEASE configuration.
+- Original MIG recipes in `kern`, `kernserv`, and `nextdev`. A matching generator
+  and output provenance must be qualified; no newer SDK interface substitution.
+- `next/genassym.c`: offsets for the **target** ABI. Its original recipe executes
+  a compiled generator, so running it as a native x86 program would be wrong.
+  Qualify target execution or an independently validated target-layout approach.
+- Original `fpsp/conv.c`, `.sa` sources and Makefile conversion/assembly/link
+  recipe. `fpsp/fpsp.o` is a generated standard entry, not a missing source.
+- Original version generation and final MH_PRELOAD link at `0x04000000`.
+
+The unselected lists also reference absent `nextdev/ldd.c` (optional `ldd`),
+`des/des_crypt.c`, `des/des_soft.c`, and `rpc/auth_des.c` (optional `secure_nfs`).
+Their absence must not be called a RELEASE blocker until actual selection is
+known. Original NeXT `.sa` conversion via its own generator is distinct from
+rewriting original assembly to work around an unsupported instruction.
+
+2026-10-17 evidence: `/mnt/build/llvm/next-kernel-20261017/`. Identity checks pass
+for 809 inputs, and `llvm-readobj --file-headers objects/checksum_16.o` reports
+Mach-O/MC68040/Relocatable. `probe.log` and `host-probe.log` preserve the failed
+configuration attempts; `qualified-probes.log` records the passing bounded pair.
+The booted original disk has directory entries for `/usr/bin/{yacc,lex,mig}`;
+`/usr/etc/config`, `/bin/cc`, `/usr/bin/cc`, `/bin/as`, `/bin/ld` were not found
+at the tested paths. These observations do not yet qualify tool versions or
+executable dependencies. The guest was paused again after the read-only inventory.
+
+Next: provision a faithful historical parser/configuration toolchain, reproduce
+RELEASE outputs without editing inputs, then add the selected object graph,
+MIG and target-offset stages. The source-built ROM/standalone boot currently
+uses retained mk-108.28; it does not validate a newly built mk-108.1 kernel.

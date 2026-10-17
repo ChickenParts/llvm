@@ -72,6 +72,15 @@ segments; peer checks pass 12 runs / 1483 assertions. See
 This accepts the rebuilt ROM/standalone with a retained kernel and userspace,
 not a source-built kernel, full userspace compatibility or complete OS.
 
+The first external Mach kernel project now inventories 809 original inputs and
+compiles unchanged `next/checksum_16.c` to an O0 MC68040 Mach-O object.
+Configuration probes fail explicitly: modern Bison rejects historical yacc
+`= { ... }` actions, and original `mkswapconf.c` conflicts with native libc's
+`sprintf` return type. Remaining config objects require the missing parser
+header. No host configuration tool was linked/run, no RELEASE headers invented,
+and no original source edited. See `llvm/utils/nextstep/kernel/README.md` and
+`llvm/docs/NeXTSTEPMachKernelBringupPlan.md`. Kernel link/boot remains open.
+
 The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
 the two unused extern-array declarations in original standalone and ROM en.c.
 Archived GNU frontend code establishes this historical behavior. The extension

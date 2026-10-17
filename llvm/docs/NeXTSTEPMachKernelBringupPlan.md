@@ -6,25 +6,25 @@ object compilation. It does not substitute for generated RELEASE configuration,
 a complete kernel link or boot acceptance. Existing original-source boot results
 execute retained mk-108.28, a different source version.
 
-- [ ] Add a small external project at `llvm/utils/nextstep/kernel/` with explicit
+- [x] Add a small external project at `llvm/utils/nextstep/kernel/` with explicit
   source/SDK/toolchain parameters, dedicated output below `/mnt/build/llvm/`,
   and no writes into the archive or shared compiler.
-- [ ] Inventory `conf/MASTER{,.next}`, `conf/DEBUG`, `conf/files{,.NeXT}`, original
+- [x] Inventory `conf/MASTER{,.next}`, `conf/DEBUG`, `conf/files{,.NeXT}`, original
   Makefiles and their generated-input recipes. Record missing paths separately
   from optional entries; an unfiltered file list is not a selected link manifest.
   Hash original source/header/assembly/grammar inputs before and after probes.
-- [ ] Reproduce parser generation from original config.y/config.l via maintained
+- [x] Reproduce parser generation from original config.y/config.l via maintained
   Ninja targets. Attempt the original configuration-tool C objects on the native
   host, with diagnostics visible. Do not inject replacement headers, change old
   sprintf semantics or execute an ABI-unsafe host tool.
-- [ ] Compile original `next/checksum_16.c`, a standard kernel source independent
+- [x] Compile original `next/checksum_16.c`, a standard kernel source independent
   of generated device headers, using shared Clang at M68040/O0 and original
   kernel includes. Validate the Mach-O object architecture. This is a bounded
   compiler smoke check, not configuration or runtime acceptance.
-- [ ] Record configuration/MIG/assembly-offset generator requirements. Original
+- [x] Record configuration/MIG/assembly-offset generator requirements. Original
   genassym computes target ABI offsets and must not be executed as an x86 host
   program. Do not invent generated headers or copy incompatible SDK interfaces.
-- [ ] Run source identity and actual Ninja targets; record failures without
+- [x] Run source identity and actual Ninja targets; record failures without
   claiming completion. Deduplicate/report new blockers on #97 or a focused issue.
   Commit and push each batch; integrate qualified work by rebase only.
 
@@ -34,3 +34,10 @@ assym generation, compile all selected sources, link native MH_PRELOAD at the
 original address and perform fresh stock/source-ROM boot controls. Genuine
 source defects and missing SDK/runtime inputs remain explicit. Broader flags
 or source edits require their own justified scope; none is authorized here.
+
+First-stage result: 809 original inputs verified and original checksum C input
+compiled to MC68040 Mach-O. Configuration remains blocked by old yacc action
+syntax rejected by Bison and host sprintf API incompatibility. Other host
+objects were not compiled because parser generation failed. See
+`llvm/utils/nextstep/kernel/README.md` for reproducible targets and evidence.
+These completed probe tasks do not mark kernel configuration/link/boot done.
