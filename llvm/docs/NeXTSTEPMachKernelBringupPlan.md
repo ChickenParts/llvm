@@ -53,3 +53,9 @@ NeXT MIG for the mach/kern_server/kern_server_reply closures. Both formerly
 missing-include consumers now compile unchanged; selected C coverage is 241/250,
 assembly 1/3. Remaining original MIG recipes, #184–#187, target offsets, FPSP,
 final link and fresh kernel boot remain open.
+
+Target-offset follow-up: `NeXTSTEPMachAssymAcceptance.md` qualifies unchanged
+M68040 genassym execution, repeated byte-identical assym.s outputs and 54 offset/
+size comparisons against target record layouts. The original locore input
+concatenation passes. Its preprocessing remains blocked by #185's escaped-hash
+macros; locore assembly, FPSP, other MIG/link stages and kernel boot remain open.

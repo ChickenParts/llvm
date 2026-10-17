@@ -127,3 +127,15 @@ mach_user_internal.o and kern_server_handler.o. See
 for the original recipes, required historical predefines, failed generator
 controls and remaining gates. The installed disk MIG is incompatible with this
 archive; do not substitute SDK headers or rewrite its emitted C.
+
+## Target assembly offsets
+
+With `NEXT_KERNEL_LIBC_HEADERS` selecting original libc-34.1 headers,
+`kernel-genassym-object` and `kernel-genassym-target` build the original M68040
+offset generator. Execute it in the original guest, preserve both repeated
+outputs and pin their receipt. `NEXT_KERNEL_ASSYM_DIR` enables
+`kernel-assym-identity`, `kernel-locore-input`, `kernel-locore-preprocess` and
+`kernel-locore-object`. The first two pass; preprocessing currently exposes #185.
+See [`NeXTSTEPMachAssymAcceptance.md`](../../../docs/NeXTSTEPMachAssymAcceptance.md)
+for commands, dependency provenance, target-layout comparisons and limits.
+No host execution, generated-offset editing or assembly translation is used.
