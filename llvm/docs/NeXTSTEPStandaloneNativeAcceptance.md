@@ -1,4 +1,53 @@
-# Native standalone bootloader acceptance (2026-10-15)
+# Native standalone bootloader acceptance (updated 2026-10-17)
+
+## Disk-root follow-up (2026-10-17)
+
+The same frozen LLVM-built ROM and standalone bootloader now reach an
+interactive original disk-root shell through the retained Mach 2.2 kernel.
+No compiler, peer, firmware or original-source changes were needed. The
+previous network-root panic is bypassed through the original documented boot
+interface, not by altering kernel state:
+
+1. Start a fresh MC68HC68T1 guest with a disposable original-disk overlay and
+   the same pinned QEMU, frozen ROM, `boot` and `sdmach` images listed below.
+2. At the ROM monitor, enter `b en -as`. The kernel prints `init arg: -as`.
+3. At `root device?`, enter `sd0`. The kernel mounts the local root and reaches
+   `Singleuser boot -- fsck not done`, then the `#` shell prompt.
+4. `echo LLVM-BOOT-DISKROOT-20261017` prints that marker; `pwd` returns `/`.
+   `uname -a` reports `uname: not found`; it is not counted as a passing test.
+
+Original `NeXTROM/boot/boot.c` preserves trailing flags as `mg_boot_arg`;
+`NeXTMach/mk-108.1/next/machargs.c` implements `-a` (ask root) and `-s`
+(single user); `next/swapgeneric.c` accepts `sd0`. The fresh observed kernel
+prompt independently confirms this path in the retained `mk-108.28` binary.
+The earlier plain `b en` run selected `en0` as root, which requires additional
+network-root configuration. Its failure does not block this local-root path;
+the all-zero displayed MAC and network-root services remain unqualified.
+
+The new packet capture again contains byte-identical acknowledged prefixes:
+boot ACK 114 covers 58368 bytes (required end 58092); kernel ACK 1249 covers
+639488 bytes (required end 639136). Neither transfer reaches full-file EOF.
+The maintained Ninja peer checks pass 12 runs / 1483 assertions with zero
+failures/errors/skips. Frozen image, emulator and base-disk pins were rechecked.
+No full LLVM rebuild or compiler regression rerun was necessary.
+
+Evidence: `/mnt/build/llvm/next-disk-root-20261017/` contains `RESULT.json`,
+`PACKETS.json`, parser, peer log and fresh test log. The owned guest directory
+is `/mnt/build/llvm/nextstep-bringup/guest-runs/next-disk-root-rom-20261017/`,
+including launch configuration, immutable ROM copy, packet capture and
+`startup.png`, `root-prompt.png`, `shell-confirmed.png`. The guest was
+operator-paused after the successful commands. There was no program deadline,
+source/header/ROM patch, diagnostic injection or guest register/data write.
+Ordinary filesystem effects remain confined to its disposable overlay.
+
+This accepts a **mixed source/binary single-user boot**: LLVM-built original
+ROM and standalone, retained original kernel and userspace. It does not accept
+a source-built Mach kernel, full userspace compatibility, multi-user startup,
+WindowServer/desktop, network root or the MCS1850 RTC profile (#125). Next is
+kernel source/configuration and generator inventory for an external CMake/Ninja
+build; original source defects and missing runtime inputs remain explicit.
+
+## Initial handoff qualification (2026-10-15)
 
 The unchanged-source LLVM-built standalone bootloader executes through its
 network loader and hands off to the original Mach 2.2 kernel under both a stock
@@ -90,9 +139,9 @@ new compiler regression run was needed for this image-only experiment.
 
 ## Remaining acceptance
 
-- Select an original-supported disk-root boot argument/profile or provision
-  network root; then qualify userspace separately. The historical kernel and
-  current disk's userspace are not assumed to be release-compatible.
+- Disk-root single-user smoke acceptance is now recorded above. Broader
+  userspace compatibility and network-root provisioning remain separate; the
+  historical kernel and current userspace are not assumed fully compatible.
 - Inventory/build the Mach kernel and drivers with the external CMake/Ninja
   overlay; this experiment executes a retained kernel.
 - Preserve #125 for the separate MCS1850 RTC POST failure; this run qualifies
