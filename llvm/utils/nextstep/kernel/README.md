@@ -104,10 +104,11 @@ and reads literal source lists without executing the generated Makefile.
 are explicit `NEXT_KERNEL_C_FLAGS` / `NEXT_KERNEL_ASM_FLAGS` cache strings.
 No SDK Mach interfaces substitute for missing original kernel inputs.
 
-The current profile compiles 239/250 C and 1/3 assembly inputs; generated ioconf.c
+The current profile compiles 243/250 C and 3/3 assembly inputs; generated ioconf.c
 fails on the original generator's argument-evaluation dependency. See
 [`NeXTSTEPMachReleaseCompileAcceptance.md`](../../../docs/NeXTSTEPMachReleaseCompileAcceptance.md)
-for exact flags, failed rules and #184–#187. These targets intentionally expose
+and [`NeXTSTEPEscapedHashAcceptance.md`](../../../docs/NeXTSTEPEscapedHashAcceptance.md)
+for exact flags, failed rules and #184/#186/#187. These targets intentionally expose
 remaining failures. No kernel executable or boot acceptance is claimed.
 
 ## Original MIG generation
@@ -121,7 +122,7 @@ The shipped parser/scanner are read unchanged and their inputs are inventoried.
 
 Set `NEXT_KERNEL_MIG_DIR` to receipted, unmodified guest outputs to enable
 `kernel-mig-identity` and the kernel consumers' generated include closure.
-The qualified profile builds 241/250 selected C objects, including
+The MIG checkpoint built 241/250 selected C objects, including
 mach_user_internal.o and kern_server_handler.o. See
 [`NeXTSTEPMachMigAcceptance.md`](../../../docs/NeXTSTEPMachMigAcceptance.md)
 for the original recipes, required historical predefines, failed generator
@@ -135,7 +136,21 @@ With `NEXT_KERNEL_LIBC_HEADERS` selecting original libc-34.1 headers,
 offset generator. Execute it in the original guest, preserve both repeated
 outputs and pin their receipt. `NEXT_KERNEL_ASSYM_DIR` enables
 `kernel-assym-identity`, `kernel-locore-input`, `kernel-locore-preprocess` and
-`kernel-locore-object`. The first two pass; preprocessing currently exposes #185.
+`kernel-locore-object`. Input preparation and preprocessing pass with the
+approved `-fgnu-escaped-hash` mode; native locore assembly still exposes #188.
 See [`NeXTSTEPMachAssymAcceptance.md`](../../../docs/NeXTSTEPMachAssymAcceptance.md)
 for commands, dependency provenance, target-layout comparisons and limits.
 No host execution, generated-offset editing or assembly translation is used.
+
+## Original FPSP converter
+
+With `NEXT_KERNEL_LIBC_HEADERS` selecting original libc-34.1 headers,
+`kernel-fpsp-source-identity`, `fpsp-converter-object` and
+`fpsp-converter-target` pin the original literal `SA` list and build the unchanged
+M68040 converter against the retained NeXT runtime. The archived Makefile is read
+as data, never executed. No host converter or replacement translator is used.
+
+Guest execution qualifies 37 original streams twice, with matching output hashes
+and all 111 conversion/comparison statuses zero. This checkpoint does not yet
+provide generated-assembly consumption targets or qualify FPSP assembly/linking.
+See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
