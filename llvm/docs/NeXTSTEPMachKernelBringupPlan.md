@@ -47,3 +47,9 @@ and it emits 73 RELEASE files in the guest with untouched doconf. The faithful
 route uses original installed yacc/lex output and the SDK's existing BSD mode.
 See `NeXTSTEPMachConfigurationAcceptance.md`. Selected kernel object compilation,
 MIG, target offsets, FPSP, kernel link and boot remain separate next stages.
+
+MIG follow-up: `NeXTSTEPMachMigAcceptance.md` qualifies the source-built original
+NeXT MIG for the mach/kern_server/kern_server_reply closures. Both formerly
+missing-include consumers now compile unchanged; selected C coverage is 241/250,
+assembly 1/3. Remaining original MIG recipes, #184–#187, target offsets, FPSP,
+final link and fresh kernel boot remain open.

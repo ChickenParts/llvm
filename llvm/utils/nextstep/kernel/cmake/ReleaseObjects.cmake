@@ -30,6 +30,7 @@ add_custom_target(kernel-release-identity
   COMMAND "${RUBY}" "${release_manifest_helper}" "${NEXT_MACH_ROOT}"
     "${NEXT_KERNEL_RELEASE_DIR}" "${NEXT_KERNEL_RELEASE_RECEIPT}" "${release_manifest}"
   VERBATIM)
+include("${CMAKE_CURRENT_LIST_DIR}/Mig.cmake")
 execute_process(COMMAND "${clang}" -print-resource-dir
   OUTPUT_VARIABLE resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE resource_status)
 if(NOT resource_status EQUAL 0 OR NOT IS_DIRECTORY "${resource_dir}/include")
@@ -75,9 +76,10 @@ function(next_release_c_object source object)
       -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -msoft-float
       -nostdinc "-isystem${resource_dir}/include" "-I${NEXT_KERNEL_RELEASE_DIR}"
       "-I${NEXT_MACH_ROOT}" "-I${CMAKE_BINARY_DIR}/layout/RELEASE"
+      ${kernel_mig_includes}
       -DKERNEL ${release_defines} ${kernel_extra_flags}
       -MD -MF "kernel/${object}.d" -c "${source}" -o "kernel/${object}"
-    DEPENDS "${source}" "${clang}" "${NEXT_KERNEL_RELEASE_RECEIPT}"
+    DEPENDS "${source}" "${clang}" "${NEXT_KERNEL_RELEASE_RECEIPT}" ${kernel_mig_dependencies}
     DEPFILE "kernel/${object}.d" VERBATIM)
 endfunction()
 set(kernel_asm_objects)

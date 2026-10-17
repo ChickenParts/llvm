@@ -109,3 +109,13 @@ Negative guard checks reject changed configuration bytes and path traversal.
 Next: qualify original MIG output, address #184/#185, decide #186's historical
 evaluation-order policy, and qualify #187's contracts. Target-ABI assembly
 offsets, FPSP, remaining object/link stages and fresh kernel boot remain open.
+
+## MIG follow-up
+
+`NeXTSTEPMachMigAcceptance.md` records the subsequent original-MIG qualification.
+The source-built NeXT generator clears the two missing-include rows above:
+`mach_user_internal.o` and `kern_server_handler.o` now compile unchanged.
+Current selected coverage is **241/250 C and 1/3 assembly**, with all 242 emitted
+objects verified MC68040 Mach-O. The initial results/logs in this document are
+preserved as the pre-MIG baseline. Current results and remaining failures are
+in `/mnt/build/llvm/next-kernel-mig-20261017/RESULT.json` and aggregate-build.log.

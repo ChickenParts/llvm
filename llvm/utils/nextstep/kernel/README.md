@@ -109,3 +109,21 @@ fails on the original generator's argument-evaluation dependency. See
 [`NeXTSTEPMachReleaseCompileAcceptance.md`](../../../docs/NeXTSTEPMachReleaseCompileAcceptance.md)
 for exact flags, failed rules and #184–#187. These targets intentionally expose
 remaining failures. No kernel executable or boot acceptance is claimed.
+
+## Original MIG generation
+
+`kernel-mig-preprocess` prepares the three original interface streams for the
+current missing-include closures. With `NEXT_MIG_SOURCE_ROOT` and
+`NEXT_MIG_LIBC_HEADERS` selecting the matching archived MIG/libc headers,
+`kernel-migcom-target-objects` builds all 13 original generator C inputs;
+`kernel-migcom-target` links the M68k guest tool when original libl.a is supplied.
+The shipped parser/scanner are read unchanged and their inputs are inventoried.
+
+Set `NEXT_KERNEL_MIG_DIR` to receipted, unmodified guest outputs to enable
+`kernel-mig-identity` and the kernel consumers' generated include closure.
+The qualified profile builds 241/250 selected C objects, including
+mach_user_internal.o and kern_server_handler.o. See
+[`NeXTSTEPMachMigAcceptance.md`](../../../docs/NeXTSTEPMachMigAcceptance.md)
+for the original recipes, required historical predefines, failed generator
+controls and remaining gates. The installed disk MIG is incompatible with this
+archive; do not substitute SDK headers or rewrite its emitted C.
