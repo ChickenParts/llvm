@@ -93,3 +93,19 @@ Next: provision a faithful historical parser/configuration toolchain, reproduce
 RELEASE outputs without editing inputs, then add the selected object graph,
 MIG and target-offset stages. The source-built ROM/standalone boot currently
 uses retained mk-108.28; it does not validate a newly built mk-108.1 kernel.
+
+## Selected RELEASE object graph
+
+Set `NEXT_KERNEL_RELEASE_DIR` and `NEXT_KERNEL_RELEASE_RECEIPT` to the previously
+verified RELEASE directory and receipt. `release-manifest.rb` verifies provenance
+and reads literal source lists without executing the generated Makefile.
+`kernel-release-c-objects`, `kernel-release-asm-objects`, and
+`kernel-release-ioconf-object` attempt the actual selected inputs. Extra flags
+are explicit `NEXT_KERNEL_C_FLAGS` / `NEXT_KERNEL_ASM_FLAGS` cache strings.
+No SDK Mach interfaces substitute for missing original kernel inputs.
+
+The current profile compiles 239/250 C and 1/3 assembly inputs; generated ioconf.c
+fails on the original generator's argument-evaluation dependency. See
+[`NeXTSTEPMachReleaseCompileAcceptance.md`](../../../docs/NeXTSTEPMachReleaseCompileAcceptance.md)
+for exact flags, failed rules and #184–#187. These targets intentionally expose
+remaining failures. No kernel executable or boot acceptance is claimed.

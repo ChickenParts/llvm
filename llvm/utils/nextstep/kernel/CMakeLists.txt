@@ -148,3 +148,4 @@ add_custom_command(OUTPUT objects/checksum_16.o
   DEPFILE objects/checksum_16.d VERBATIM)
 add_custom_target(kernel-checksum-object DEPENDS objects/checksum_16.o)
 message(STATUS "Kernel preparation targets: no kernel link or boot claim")
+include(cmake/ReleaseObjects.cmake)

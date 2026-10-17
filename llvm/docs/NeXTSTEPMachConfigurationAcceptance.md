@@ -5,6 +5,12 @@ which runs in the original M68k guest and emits RELEASE configuration outputs.
 The original `doconf` script runs unchanged. This clears the first configuration
 tool blockers; it does not establish a complete kernel build or kernel boot.
 
+The next object-build stage found that generated `ioconf.c` does **not** compile.
+#186 tracks a shared-buffer dependency on argument evaluation order in the
+original generator. This report qualifies execution/output provenance only;
+it does not qualify generated C correctness. See
+[NeXTSTEPMachReleaseCompileAcceptance.md](NeXTSTEPMachReleaseCompileAcceptance.md).
+
 ## Qualified route
 
 The native-host probe remains incompatible with the historical libc interface.

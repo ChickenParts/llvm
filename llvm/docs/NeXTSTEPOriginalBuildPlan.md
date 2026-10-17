@@ -84,6 +84,15 @@ failures are preserved as diagnostic experiments, not patched around. See
 Kernel object-graph consumption, MIG, target offsets, FPSP, full link and boot
 remain unaccepted.
 
+The actual generated RELEASE graph now compiles 239/250 original C files and
+1/3 selected assembly files at O0. All 809 source identities and configuration
+hashes match; no SDK Mach headers or source adapters fill missing inputs.
+Remaining syntax and call contracts are #184/#185/#187; two MIG include closures
+remain under #97. Generated ioconf.c also fails: #186 isolates the original
+generator's dependence on argument evaluation order. The previous configuration
+report accepts process execution/output generation only, not valid generated C.
+See [NeXTSTEPMachReleaseCompileAcceptance.md](NeXTSTEPMachReleaseCompileAcceptance.md).
+
 The explicit, default-off `-fgnu-incomplete-extern-arrays` option now accepts
 the two unused extern-array declarations in original standalone and ROM en.c.
 Archived GNU frontend code establishes this historical behavior. The extension
