@@ -371,6 +371,65 @@ foreach cc = [ "t", "f", "hi", "ls", "cc", "cs", "ne", "eq",
 // DBRA is the conventional spelling of DBF.
 def : MnemonicAlias<"dbra", "dbf">;
 
+//===----------------------------------------------------------------------===//
+// Floating-point branch conditionally
+//===----------------------------------------------------------------------===//
+
+/// -------------------------------------------------
+///  F  E  D  C | B  A  9 | 8 | 7  6  5 | 4  3  2  1  0
+/// -------------------------------------------------
+///  1  1  1  1 | 0  0  1 | 0 | 1  0  0 | FPCC (word)
+///  1  1  1  1 | 0  0  1 | 0 | 1  1  0 | FPCC (long)
+/// -------------------------------------------------
+/// A signed word or long displacement follows the opcode. Its PC base is the
+/// address of the first extension word, two bytes after the opcode.
+let isBranch = 1, isTerminator = 1, Uses = [FPS] in {
+class MxFBccW<string Mnemonic, bits<5> Condition>
+    : MxInst<(outs), (ins MxBrTarget16:$target),
+             Mnemonic#".w\t$target", []> {
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b0, 0b100, Condition),
+    (operand "$target", 16, (encoder "encodePCRelImm<16>"))
+  );
+  let Predicates = [AtLeastM68881];
+}
+
+class MxFBccL<string Mnemonic, bits<5> Condition>
+    : MxInst<(outs), (ins MxBrTarget32:$target),
+             Mnemonic#".l\t$target", []> {
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b0, 0b110, Condition),
+    (operand "$target", 32, (encoder "encodePCRelImm<32>"))
+  );
+  let Predicates = [AtLeastM68881];
+}
+
+multiclass MxFBcc<string Mnemonic, bits<5> Condition> {
+  def W : MxFBccW<Mnemonic, Condition>;
+  def L : MxFBccL<Mnemonic, Condition>;
+}
+
+defm FBEQ  : MxFBcc<"fbeq",  0b00001>;
+defm FBGE  : MxFBcc<"fbge",  0b10011>;
+defm FBGT  : MxFBcc<"fbgt",  0b10010>;
+defm FBLE  : MxFBcc<"fble",  0b10101>;
+defm FBLT  : MxFBcc<"fblt",  0b10100>;
+defm FBNE  : MxFBcc<"fbne",  0b01110>;
+defm FBOGE : MxFBcc<"fboge", 0b00011>;
+defm FBOGT : MxFBcc<"fbogt", 0b00010>;
+defm FBOLE : MxFBcc<"fbole", 0b00101>;
+defm FBOLT : MxFBcc<"fbolt", 0b00100>;
+} // isBranch, isTerminator, Uses
+
+foreach mnemonic = ["fbeq", "fbge", "fbgt", "fble", "fblt", "fbne",
+                    "fboge", "fbogt", "fbole", "fbolt"] in {
+  def : MnemonicAlias<mnemonic, mnemonic#".w">;
+  def : MnemonicAlias<mnemonic#"l", mnemonic#".l">;
+}
+
+def : MnemonicAlias<"fbneq", "fbne.w">;
+def : MnemonicAlias<"fbneql", "fbne.l">;
+
 /// -------------------------------------------------
 ///  F  E  D  C  B  A  9  8 | 7  6  5  4  3  2  1  0
 /// -------------------------------------------------
