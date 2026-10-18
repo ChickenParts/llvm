@@ -1230,6 +1230,13 @@ let mayLoad = 1 in
 def FMOVE32o_fp_l
     : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_o,
                        MxEncAddrMode_o<"src">>;
+// Original NeXT sources also load native 32-bit integers from absolute-long
+// memory. Keep this MC-only and source-only until codegen models conversion.
+def MxFMove32AbsLongOp : MxOpBundle<32, MxAbsAddrL, MxCP_AL>;
+let mayLoad = 1 in
+def FMOVE32b_fp_l
+    : MxFMove_EA_FP_MC<"l", 0b000, MxFMove32AbsLongOp,
+                       MxEncAddrMode_abs<"src", true>>;
 let mayStore = 1 in
 def FMOVE32fp_e_l
     : MxFMove_FP_EA_MC<"l", 0b000, MxOp32AddrMode_e,
