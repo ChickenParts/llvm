@@ -124,6 +124,16 @@ All 36 preprocessing steps pass. The converter is byte-identical, and all
 The original aggregate remains absent. This supersedes the earlier 1/36,
 739-diagnostic checkpoint without changing its historical evidence.
 
+## Quick-memory follow-up (2026-10-18 UTC)
+
+Native memory ADDQ support reduces FPSP diagnostics from 632 to **625**, with
+the same **2/36 objects** and zero assertions. All 36 streams preprocess and
+the original converter, generated outputs and kernel source identities remain
+verified. The aggregate remains absent. See
+[NeXTSTEPQuickMSPAcceptance.md](NeXTSTEPQuickMSPAcceptance.md) for encoding,
+relocation, review, consumer and shared-toolchain results, including the MSP
+and absolute FMOVE fixes that reduce locore to 13 diagnostics.
+
 ## Remaining gates
 
 #190 tracks native FPSP operand coverage and the aggregate relocatable link;
