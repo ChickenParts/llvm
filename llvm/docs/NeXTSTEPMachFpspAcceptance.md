@@ -155,6 +155,16 @@ The original-order FPSP aggregate remains absent. See
 [NeXTSTEPScalarFPUEAAcceptance.md](NeXTSTEPScalarFPUEAAcceptance.md) for the
 bounded native scope, encoding/feature checks, review and publication evidence.
 
+## Transfer and in-place FABS follow-up (2026-10-18 UTC)
+
+Native static FMOVEM transfer EAs, scalar control-register update EAs, legacy
+`fmoveml` parsing and documented one-register `fabsx` reduce diagnostics from
+259 to **195**, with zero assertions. **9/36 objects** assemble; all 36 streams
+preprocess. Locore remains byte-identical, and generator/source/output identity
+guards pass without changing execution receipts. The aggregate remains absent.
+See [NeXTSTEPFPSPTransferAcceptance.md](NeXTSTEPFPSPTransferAcceptance.md) for
+scope, encoding/CPU/decoder checks and publication evidence.
+
 ## Remaining gates
 
 #190 tracks native FPSP operand coverage and the aggregate relocatable link;
