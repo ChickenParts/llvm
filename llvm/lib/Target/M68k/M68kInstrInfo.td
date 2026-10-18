@@ -579,6 +579,21 @@ class MxBitfieldMemOperand : Operand<i32> {
 }
 def MxBitfieldMem : MxBitfieldMemOperand;
 
+// The NeXT bit-field clear/set form also accepts a dynamic offset with a
+// statically specified width.
+def MxBitfieldMixedMemClass : MxOpClass<"BitfieldMixedMem"> {
+  let PredicateMethod = "isBitfieldMixedMem";
+  let ParserMethod = "parseBitfieldMixedMemOp";
+  let RenderMethod = "addBitfieldMixedMemOperands";
+}
+class MxBitfieldMixedMemOperand : Operand<i32> {
+  let OperandType = "OPERAND_MEMORY";
+  let PrintMethod = "printBitfieldMixedMem";
+  let ParserMatchClass = MxBitfieldMixedMemClass;
+  let MIOperandInfo = (ops AR32:$base, DR32:$offset, i8imm:$width);
+}
+def MxBitfieldMixedMem : MxBitfieldMixedMemOperand;
+
 // Static bit-field selectors with an address-register displacement use a
 // different extension-word layout from the dynamic selector form above.
 def MxBitfieldStaticMemClass : MxOpClass<"BitfieldStaticMem"> {
@@ -594,6 +609,22 @@ class MxBitfieldStaticMemOperand : Operand<i32> {
                            i16imm:$disp);
 }
 def MxBitfieldStaticMem : MxBitfieldStaticMemOperand;
+
+// Absolute-long bit-field operands carry a relocatable address following the
+// selector extension word. Absolute-word bit-field operands are not included
+// in this native assembler slice.
+def MxBitfieldAbsMemClass : MxOpClass<"BitfieldAbsMem"> {
+  let PredicateMethod = "isBitfieldAbsMem";
+  let ParserMethod = "parseBitfieldAbsMemOp";
+  let RenderMethod = "addBitfieldAbsMemOperands";
+}
+class MxBitfieldAbsMemOperand : Operand<i32> {
+  let OperandType = "OPERAND_MEMORY";
+  let PrintMethod = "printBitfieldAbsMem";
+  let ParserMatchClass = MxBitfieldAbsMemClass;
+  let MIOperandInfo = (ops OtherVT:$addr, i8imm:$offset, i8imm:$width);
+}
+def MxBitfieldAbsMem : MxBitfieldAbsMemOperand;
 
 // A statically selected bit-field within a data register has no effective
 // address extension word. Its source register and immediate selectors share

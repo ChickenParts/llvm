@@ -92,6 +92,18 @@ void M68kInstPrinter::printBitfieldMem(const MCInst *MI, unsigned OpNo,
   O << '}';
 }
 
+void M68kInstPrinter::printBitfieldMixedMem(const MCInst *MI, unsigned OpNo,
+                                            raw_ostream &O) {
+  O << '(';
+  printOperand(MI, OpNo, O);
+  O << "){";
+  printOperand(MI, OpNo + 1, O);
+  O << ':';
+  int64_t Width = MI->getOperand(OpNo + 2).getImm();
+  O << (Width == 0 ? 32 : Width);
+  O << '}';
+}
+
 void M68kInstPrinter::printBitfieldStaticMem(const MCInst *MI, unsigned OpNo,
                                              raw_ostream &O) {
   O << MI->getOperand(OpNo + 3).getImm();
@@ -100,6 +112,15 @@ void M68kInstPrinter::printBitfieldStaticMem(const MCInst *MI, unsigned OpNo,
   O << "){";
   O << MI->getOperand(OpNo + 1).getImm();
   O << ':';
+  int64_t Width = MI->getOperand(OpNo + 2).getImm();
+  O << (Width == 0 ? 32 : Width);
+  O << '}';
+}
+
+void M68kInstPrinter::printBitfieldAbsMem(const MCInst *MI, unsigned OpNo,
+                                          raw_ostream &O) {
+  printAbsLMem(MI, OpNo, O);
+  O << '{' << MI->getOperand(OpNo + 1).getImm() << ':';
   int64_t Width = MI->getOperand(OpNo + 2).getImm();
   O << (Width == 0 ? 32 : Width);
   O << '}';

@@ -128,11 +128,12 @@ defm BCLR : MxBIT<"bclr", 0b110, 0b010>;
 defm BSET : MxBIT<"bset", 0b111, 0b011>;
 defm BTST : MxBIT<"btst", 0b100, 0b000>;
 
-// The ROM uses these memory forms with register-specified offset and width.
-// Keep this initial native slice to address-register indirect memory operands;
-// other architecturally valid effective addresses and immediate fields remain
-// unsupported until they are needed by maintained source.
+// Address-register indirect bit-field forms use a six-bit effective address.
 class MxEncBFMem<string BFOpd> : MxEncMemOp {
+  let EA = (descend 0b010, (operand "$"#BFOpd#".base", 3));
+}
+
+class MxEncBFMixedMem<string BFOpd> : MxEncMemOp {
   let EA = (descend 0b010, (operand "$"#BFOpd#".base", 3));
 }
 
@@ -171,6 +172,23 @@ class MxBFEXTU<MxBitfieldMemOperand BFMemOpd, MxEncMemOp EA_ENC>
   );
 }
 
+class MxBFMemModify<string MN, bits<10> OPCODE,
+                    MxBitfieldMixedMemOperand BFMemOpd,
+                    MxEncMemOp EA_ENC>
+    : MxInst<(outs), (ins BFMemOpd:$bf), MN#"\t$bf", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend OPCODE, EA_ENC.EA),
+    (descend 0b0, 0b000, 0b1, 0b00, (operand "$bf.offset", 3),
+             0b0, (operand "$bf.width", 5)),
+    EA_ENC.Supplement
+  );
+}
+
 // The static memory form stores a five-bit offset and width directly in the
 // extension word. A zero width field represents 32.
 class MxBFEXTUStatic<MxBitfieldStaticMemOperand BFMemOpd,
@@ -193,27 +211,56 @@ class MxBFEXTUStatic<MxBitfieldStaticMemOperand BFMemOpd,
 
 def BFINS32jdd : MxBFINS<MxBitfieldMem, MxEncBFMem<"bf">>;
 def BFEXTU32jdd : MxBFEXTU<MxBitfieldMem, MxEncBFMem<"bf">>;
+def BFCLR32j : MxBFMemModify<"bfclr", 0b1110110011,
+                              MxBitfieldMixedMem, MxEncBFMixedMem<"bf">>;
+def BFSET32j : MxBFMemModify<"bfset", 0b1110111011,
+                              MxBitfieldMixedMem, MxEncBFMixedMem<"bf">>;
 def BFEXTU32p : MxBFEXTUStatic<MxBitfieldStaticMem,
                                 MxEncAddrMode_p<"bf">>;
 
+class MxBFFFOStaticAbs<MxBitfieldAbsMemOperand BFMemOpd,
+                       MxEncMemOp EA_ENC>
+    : MxInst<(outs MxType32d.ROp:$dst),
+             (ins BFMemOpd:$bf),
+             "bfffo\t$bf, $dst", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1110110111, EA_ENC.EA),
+    (descend 0b0, (operand "$dst", 3), 0b0,
+             (operand "$bf.offset", 5), 0b0,
+             (operand "$bf.width", 5)),
+    EA_ENC.Supplement
+  );
+}
+
+def BFFFO32Abs : MxBFFFOStaticAbs<MxBitfieldAbsMem,
+                                  MxEncAddrMode_abs<"bf.addr", true>>;
+
 // Static selectors applied directly to Dn use mode 000 in the first word and
 // store offset and width in the ordinary static bit-field extension layout.
-class MxBFEXTUStaticReg<MxBitfieldStaticRegOperand BFRegOpd>
+class MxBFStaticRegOut<string MN, bits<10> OPCODE,
+                       MxBitfieldStaticRegOperand BFRegOpd>
     : MxInst<(outs MxType32d.ROp:$dst),
              (ins BFRegOpd:$bf),
-             "bfextu\t$bf, $dst", []>,
+             MN#"\t$bf, $dst", []>,
       Requires<[AtLeastM68020]> {
   let Uses = [CCR];
   let Defs = [CCR];
   let Inst = (ascend
-    (descend 0b1110100111, 0b000, (operand "$bf.reg", 3)),
+    (descend OPCODE, 0b000, (operand "$bf.reg", 3)),
     (descend 0b0, (operand "$dst", 3), 0b0,
              (operand "$bf.offset", 5), 0b0,
              (operand "$bf.width", 5))
   );
 }
 
-def BFEXTU32StaticReg : MxBFEXTUStaticReg<MxBitfieldStaticReg>;
+def BFEXTU32StaticReg : MxBFStaticRegOut<"bfextu", 0b1110100111,
+                                          MxBitfieldStaticReg>;
+def BFFFO32StaticReg : MxBFStaticRegOut<"bfffo", 0b1110110111,
+                                         MxBitfieldStaticReg>;
 
 // Codegen patterns
 

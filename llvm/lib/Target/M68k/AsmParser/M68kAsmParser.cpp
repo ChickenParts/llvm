@@ -62,7 +62,9 @@ class M68kAsmParser : public MCTargetAsmParser {
   bool isExpr();
   ParseStatus parseImm(OperandVector &Operands);
   ParseStatus parseBitfieldMemOp(OperandVector &Operands);
+  ParseStatus parseBitfieldMixedMemOp(OperandVector &Operands);
   ParseStatus parseBitfieldStaticMemOp(OperandVector &Operands);
+  ParseStatus parseBitfieldAbsMemOp(OperandVector &Operands);
   ParseStatus parseBitfieldStaticRegOp(OperandVector &Operands);
   ParseStatus parseDRegPair(OperandVector &Operands);
   ParseStatus parseMemOp(OperandVector &Operands);
@@ -149,6 +151,12 @@ struct M68kBitfieldMemOp {
   MCRegister WidthReg;
 };
 
+struct M68kBitfieldMixedMemOp {
+  MCRegister BaseReg;
+  MCRegister OffsetReg;
+  uint8_t EncodedWidth;
+};
+
 struct M68kBitfieldStaticMemOp {
   MCRegister BaseReg;
   int64_t Disp;
@@ -158,6 +166,12 @@ struct M68kBitfieldStaticMemOp {
 
 struct M68kBitfieldStaticRegOp {
   MCRegister Reg;
+  uint8_t Offset;
+  uint8_t EncodedWidth;
+};
+
+struct M68kBitfieldAbsMemOp {
+  const MCExpr *Addr;
   uint8_t Offset;
   uint8_t EncodedWidth;
 };
@@ -172,7 +186,9 @@ class M68kOperand : public MCParsedAsmOperand {
     Imm,
     MemOp,
     BitfieldMem,
+    BitfieldMixedMem,
     BitfieldStaticMem,
+    BitfieldAbsMem,
     BitfieldStaticReg,
   };
 
@@ -183,7 +199,9 @@ class M68kOperand : public MCParsedAsmOperand {
     const MCExpr *Expr;
     M68kMemOp MemOp;
     M68kBitfieldMemOp BitfieldMemOp;
+    M68kBitfieldMixedMemOp BitfieldMixedMemOp;
     M68kBitfieldStaticMemOp BitfieldStaticMemOp;
+    M68kBitfieldAbsMemOp BitfieldAbsMemOp;
     M68kBitfieldStaticRegOp BitfieldStaticRegOp;
   };
 
@@ -201,9 +219,13 @@ public:
   bool isMem() const override { return false; }
   bool isMemOp() const { return Kind == KindTy::MemOp; }
   bool isBitfieldMem() const { return Kind == KindTy::BitfieldMem; }
+  bool isBitfieldMixedMem() const {
+    return Kind == KindTy::BitfieldMixedMem;
+  }
   bool isBitfieldStaticMem() const {
     return Kind == KindTy::BitfieldStaticMem;
   }
+  bool isBitfieldAbsMem() const { return Kind == KindTy::BitfieldAbsMem; }
   bool isBitfieldStaticReg() const {
     return Kind == KindTy::BitfieldStaticReg;
   }
@@ -226,15 +248,21 @@ public:
   bool isDRegPair() const;
   void addDRegPairOperands(MCInst &Inst, unsigned N) const;
   void addBitfieldMemOperands(MCInst &Inst, unsigned N) const;
+  void addBitfieldMixedMemOperands(MCInst &Inst, unsigned N) const;
   void addBitfieldStaticMemOperands(MCInst &Inst, unsigned N) const;
+  void addBitfieldAbsMemOperands(MCInst &Inst, unsigned N) const;
   void addBitfieldStaticRegOperands(MCInst &Inst, unsigned N) const;
 
   static std::unique_ptr<M68kOperand> createMemOp(M68kMemOp MemOp, SMLoc Start,
                                                   SMLoc End);
   static std::unique_ptr<M68kOperand>
   createBitfieldMemOp(M68kBitfieldMemOp BitfieldMemOp, SMLoc Start, SMLoc End);
+  static std::unique_ptr<M68kOperand> createBitfieldMixedMemOp(
+      M68kBitfieldMixedMemOp BitfieldMixedMemOp, SMLoc Start, SMLoc End);
   static std::unique_ptr<M68kOperand> createBitfieldStaticMemOp(
       M68kBitfieldStaticMemOp BitfieldStaticMemOp, SMLoc Start, SMLoc End);
+  static std::unique_ptr<M68kOperand> createBitfieldAbsMemOp(
+      M68kBitfieldAbsMemOp BitfieldAbsMemOp, SMLoc Start, SMLoc End);
   static std::unique_ptr<M68kOperand> createBitfieldStaticRegOp(
       M68kBitfieldStaticRegOp BitfieldStaticRegOp, SMLoc Start, SMLoc End);
 
@@ -470,6 +498,14 @@ void M68kOperand::addBitfieldMemOperands(MCInst &Inst, unsigned N) const {
   Inst.addOperand(MCOperand::createReg(BitfieldMemOp.WidthReg));
 }
 
+void M68kOperand::addBitfieldMixedMemOperands(MCInst &Inst, unsigned N) const {
+  assert(isBitfieldMixedMem() && "wrong operand kind");
+  assert((N == 3) && "a mixed bit-field operand has base, offset, and width");
+  Inst.addOperand(MCOperand::createReg(BitfieldMixedMemOp.BaseReg));
+  Inst.addOperand(MCOperand::createReg(BitfieldMixedMemOp.OffsetReg));
+  Inst.addOperand(MCOperand::createImm(BitfieldMixedMemOp.EncodedWidth));
+}
+
 void M68kOperand::addBitfieldStaticMemOperands(MCInst &Inst, unsigned N) const {
   assert(isBitfieldStaticMem() && "wrong operand kind");
   assert((N == 4) &&
@@ -478,6 +514,15 @@ void M68kOperand::addBitfieldStaticMemOperands(MCInst &Inst, unsigned N) const {
   Inst.addOperand(MCOperand::createImm(BitfieldStaticMemOp.Offset));
   Inst.addOperand(MCOperand::createImm(BitfieldStaticMemOp.EncodedWidth));
   Inst.addOperand(MCOperand::createImm(BitfieldStaticMemOp.Disp));
+}
+
+void M68kOperand::addBitfieldAbsMemOperands(MCInst &Inst, unsigned N) const {
+  assert(isBitfieldAbsMem() && "wrong operand kind");
+  assert((N == 3) &&
+         "an absolute bit-field operand has address, offset, and width");
+  addExpr(Inst, BitfieldAbsMemOp.Addr);
+  Inst.addOperand(MCOperand::createImm(BitfieldAbsMemOp.Offset));
+  Inst.addOperand(MCOperand::createImm(BitfieldAbsMemOp.EncodedWidth));
 }
 
 void M68kOperand::addBitfieldStaticRegOperands(MCInst &Inst, unsigned N) const {
@@ -504,10 +549,24 @@ M68kOperand::createBitfieldMemOp(M68kBitfieldMemOp BitfieldMemOp, SMLoc Start,
   return Op;
 }
 
+std::unique_ptr<M68kOperand> M68kOperand::createBitfieldMixedMemOp(
+    M68kBitfieldMixedMemOp BitfieldMixedMemOp, SMLoc Start, SMLoc End) {
+  auto Op = std::make_unique<M68kOperand>(KindTy::BitfieldMixedMem, Start, End);
+  Op->BitfieldMixedMemOp = BitfieldMixedMemOp;
+  return Op;
+}
+
 std::unique_ptr<M68kOperand> M68kOperand::createBitfieldStaticMemOp(
     M68kBitfieldStaticMemOp BitfieldStaticMemOp, SMLoc Start, SMLoc End) {
   auto Op = std::make_unique<M68kOperand>(KindTy::BitfieldStaticMem, Start, End);
   Op->BitfieldStaticMemOp = BitfieldStaticMemOp;
+  return Op;
+}
+
+std::unique_ptr<M68kOperand> M68kOperand::createBitfieldAbsMemOp(
+    M68kBitfieldAbsMemOp BitfieldAbsMemOp, SMLoc Start, SMLoc End) {
+  auto Op = std::make_unique<M68kOperand>(KindTy::BitfieldAbsMem, Start, End);
+  Op->BitfieldAbsMemOp = BitfieldAbsMemOp;
   return Op;
 }
 
@@ -1564,6 +1623,252 @@ ParseStatus M68kAsmParser::parseBitfieldMemOp(OperandVector &Operands) {
   M68kBitfieldMemOp BitfieldMemOp{BaseReg, OffsetReg, WidthReg};
   Operands.push_back(M68kOperand::createBitfieldMemOp(BitfieldMemOp, Start,
                                                       getLexer().getLoc()));
+  return ParseStatus::Success;
+}
+
+ParseStatus M68kAsmParser::parseBitfieldMixedMemOp(OperandVector &Operands) {
+  // Recognize only an address-register indirect operand followed by mixed
+  // dynamic-offset/static-width selectors. Leave other operands untouched.
+  const bool IsSunSyntax = getLexer().isNot(AsmToken::LParen);
+  AsmToken Lookahead[4];
+  unsigned NumLookahead = getLexer().peekTokens(Lookahead);
+  if (IsSunSyntax) {
+    const bool HasPercent = getLexer().is(AsmToken::Percent);
+    if ((HasPercent &&
+         (NumLookahead == 0 || Lookahead[0].isNot(AsmToken::Identifier))) ||
+        (!HasPercent && getLexer().isNot(AsmToken::Identifier)))
+      return ParseStatus::NoMatch;
+
+    StringRef BaseName = HasPercent ? Lookahead[0].getString()
+                                    : getLexer().getTok().getString();
+    const unsigned AfterBaseIndex = HasPercent ? 1 : 0;
+    const bool HasEmbeddedAt = BaseName.ends_with("@");
+    if (HasEmbeddedAt)
+      BaseName = BaseName.drop_back();
+    if (BaseName.empty() ||
+        (!HasPercent && !RegisterPrefixOptional.getValue() && !ParseSunSyntax))
+      return ParseStatus::NoMatch;
+
+    if (HasEmbeddedAt) {
+      if (NumLookahead <= AfterBaseIndex ||
+          Lookahead[AfterBaseIndex].isNot(AsmToken::LCurly))
+        return ParseStatus::NoMatch;
+    } else if (NumLookahead <= AfterBaseIndex + 1 ||
+               Lookahead[AfterBaseIndex].isNot(AsmToken::At) ||
+               Lookahead[AfterBaseIndex + 1].isNot(AsmToken::LCurly)) {
+      return ParseStatus::NoMatch;
+    }
+  } else if (NumLookahead != 4 ||
+             Lookahead[0].isNot(AsmToken::Percent) ||
+             Lookahead[1].isNot(AsmToken::Identifier) ||
+             Lookahead[2].isNot(AsmToken::RParen) ||
+             Lookahead[3].isNot(AsmToken::LCurly)) {
+    return ParseStatus::NoMatch;
+  }
+
+  SMLoc Start = getLexer().getLoc();
+  MCRegister BaseReg;
+  const MCRegisterClass &AR32 = getM68kMCRegisterClass(M68k::AR32RegClassID);
+  ParseStatus Result = ParseStatus::NoMatch;
+  if (IsSunSyntax) {
+    if (getLexer().is(AsmToken::Percent))
+      Parser.Lex();
+    if (getLexer().isNot(AsmToken::Identifier))
+      return Error(getLexer().getLoc(),
+                   "expected address register in bit-field operand");
+    StringRef RegisterName = getLexer().getTok().getString();
+    const bool HasEmbeddedAt = RegisterName.ends_with("@");
+    if (HasEmbeddedAt)
+      RegisterName = RegisterName.drop_back();
+    if (!parseRegisterName(BaseReg, getLexer().getLoc(), RegisterName))
+      return Error(getLexer().getLoc(),
+                   "expected address register in bit-field operand");
+    Parser.Lex();
+    if (!HasEmbeddedAt) {
+      if (getLexer().isNot(AsmToken::At))
+        return Error(getLexer().getLoc(), "expected @ after bit-field base");
+      Parser.Lex();
+    }
+  } else {
+    Parser.Lex(); // (
+    Result = parseRegister(BaseReg);
+    if (!Result.isSuccess())
+      return Error(getLexer().getLoc(),
+                   "expected address register in bit-field operand");
+    if (getLexer().isNot(AsmToken::RParen))
+      return Error(getLexer().getLoc(),
+                   "expected ) after bit-field memory base");
+    Parser.Lex();
+  }
+  if (!AR32.contains(BaseReg))
+    return Error(Start, "bit-field memory base must be an address register");
+
+  if (getLexer().isNot(AsmToken::LCurly))
+    return Error(getLexer().getLoc(), "expected { before bit-field selectors");
+  Parser.Lex();
+
+  const MCRegisterClass &DR32 = getM68kMCRegisterClass(M68k::DR32RegClassID);
+  MCRegister OffsetReg;
+  Result = parseRegister(OffsetReg);
+  if (!Result.isSuccess())
+    return Error(getLexer().getLoc(),
+                 "expected data register for bit-field offset");
+  if (!DR32.contains(OffsetReg))
+    return Error(Start, "bit-field offset register must be a data register");
+  if (getLexer().isNot(AsmToken::Colon))
+    return Error(getLexer().getLoc(), "expected : between bit-field selectors");
+  Parser.Lex();
+
+  parseOptionalToken(AsmToken::Hash);
+  bool Negative = parseOptionalToken(AsmToken::Minus);
+  if (getLexer().isNot(AsmToken::Integer))
+    return Error(getLexer().getLoc(), "expected integer bit-field width");
+  int64_t Width = Parser.getTok().getIntVal();
+  Parser.Lex();
+  if (Width < 0 || Width > 32)
+    Width = Negative ? -1 : 33;
+  else if (Negative)
+    Width = -Width;
+  if (Width < 1 || Width > 32)
+    return Error(Start, "static bit-field width must be in the range 1..32");
+  if (getLexer().isNot(AsmToken::RCurly))
+    return Error(getLexer().getLoc(), "expected } after bit-field selectors");
+  Parser.Lex();
+
+  M68kBitfieldMixedMemOp BitfieldMixedMemOp{
+      BaseReg, OffsetReg, static_cast<uint8_t>(Width == 32 ? 0 : Width)};
+  Operands.push_back(M68kOperand::createBitfieldMixedMemOp(
+      BitfieldMixedMemOp, Start, getLexer().getLoc()));
+  return ParseStatus::Success;
+}
+
+ParseStatus M68kAsmParser::parseBitfieldAbsMemOp(OperandVector &Operands) {
+  // Absolute bit-field syntax is an ordinary address expression followed by
+  // selectors. Preflight for that brace before parsing so ordinary symbols
+  // and expressions remain available to other operand matchers.
+  if (getLexer().is(AsmToken::Percent) || getLexer().is(AsmToken::LParen) ||
+      getLexer().is(AsmToken::EndOfStatement) ||
+      getLexer().is(AsmToken::Eof))
+    return ParseStatus::NoMatch;
+
+  if (getLexer().is(AsmToken::Identifier)) {
+    MCRegister Reg;
+    if (parseRegisterName(Reg, getLexer().getLoc(),
+                          getLexer().getTok().getString()))
+      return ParseStatus::NoMatch;
+  }
+
+  SmallVector<AsmToken, 16> Lookahead(16);
+  SmallVector<AsmToken, 17> Tokens;
+  size_t NumLookahead = 0;
+  while (true) {
+    NumLookahead = getLexer().peekTokens(Lookahead);
+    bool AtEnd = false;
+    for (size_t I = 0; I != NumLookahead; ++I) {
+      if (Lookahead[I].is(AsmToken::EndOfStatement) ||
+          Lookahead[I].is(AsmToken::Eof)) {
+        NumLookahead = I;
+        AtEnd = true;
+        break;
+      }
+    }
+    if (AtEnd || NumLookahead < Lookahead.size())
+      break;
+    Lookahead.resize(Lookahead.size() * 2);
+  }
+  Tokens.push_back(getLexer().getTok());
+  for (size_t I = 0; I != NumLookahead; ++I)
+    Tokens.push_back(Lookahead[I]);
+
+  unsigned Nesting = 0;
+  bool HasSelectorBrace = false;
+  for (const AsmToken &Token : Tokens) {
+    if (Token.is(AsmToken::Comma) && Nesting == 0)
+      break;
+    if (Token.is(AsmToken::LCurly) && Nesting == 0) {
+      HasSelectorBrace = true;
+      break;
+    }
+    if (Token.is(AsmToken::LParen) || Token.is(AsmToken::LBrac))
+      ++Nesting;
+    else if (Token.is(AsmToken::RParen) || Token.is(AsmToken::RBrac)) {
+      if (Nesting == 0)
+        break;
+      --Nesting;
+    }
+  }
+  if (!HasSelectorBrace)
+    return ParseStatus::NoMatch;
+
+  SMLoc Start = getLexer().getLoc();
+  const MCExpr *Addr;
+  SMLoc End;
+  if (Parser.parseExpression(Addr, End))
+    return ParseStatus::Failure;
+
+  if (getLexer().is(AsmToken::Colon)) {
+    SMLoc WidthLoc = getLexer().getLoc();
+    Parser.Lex();
+    if (getLexer().isNot(AsmToken::Identifier))
+      return Error(getLexer().getLoc(), "expected l after :");
+    if (Parser.getTok().getString() != "l")
+      return Error(WidthLoc,
+                   "absolute bit-field addresses require :l");
+    Parser.Lex();
+  }
+
+  int64_t AddrValue;
+  if (Addr->evaluateAsAbsolute(AddrValue) &&
+      !isInt<32>(AddrValue) && !isUInt<32>(AddrValue))
+    return Error(Start, "absolute bit-field address does not fit in 32 bits");
+
+  if (getLexer().isNot(AsmToken::LCurly))
+    return Error(getLexer().getLoc(), "expected { before bit-field selectors");
+  Parser.Lex();
+
+  auto ParseStaticSelector = [&](bool IsWidth, uint8_t &Value) -> ParseStatus {
+    SMLoc SelectorLoc = getLexer().getLoc();
+    parseOptionalToken(AsmToken::Hash);
+    bool Negative = parseOptionalToken(AsmToken::Minus);
+    if (getLexer().isNot(AsmToken::Integer))
+      return Error(SelectorLoc, "expected integer bit-field selector");
+    int64_t Magnitude = Parser.getTok().getIntVal();
+    Parser.Lex();
+    int64_t Selector = Magnitude < 0 || Magnitude > 32
+                           ? (Negative ? -33 : 33)
+                           : (Negative ? -Magnitude : Magnitude);
+    if (IsWidth) {
+      if (Selector < 1 || Selector > 32)
+        return Error(Start,
+                     "static bit-field width must be in the range 1..32");
+      Value = static_cast<uint8_t>(Selector == 32 ? 0 : Selector);
+    } else {
+      if (Selector < 0 || Selector > 31)
+        return Error(Start,
+                     "static bit-field offset must be in the range 0..31");
+      Value = static_cast<uint8_t>(Selector);
+    }
+    return ParseStatus::Success;
+  };
+
+  uint8_t Offset;
+  ParseStatus Result = ParseStaticSelector(false, Offset);
+  if (!Result.isSuccess())
+    return Result;
+  if (getLexer().isNot(AsmToken::Colon))
+    return Error(getLexer().getLoc(), "expected : between bit-field selectors");
+  Parser.Lex();
+  uint8_t Width;
+  Result = ParseStaticSelector(true, Width);
+  if (!Result.isSuccess())
+    return Result;
+  if (getLexer().isNot(AsmToken::RCurly))
+    return Error(getLexer().getLoc(), "expected } after bit-field selectors");
+  Parser.Lex();
+
+  M68kBitfieldAbsMemOp BitfieldAbsMemOp{Addr, Offset, Width};
+  Operands.push_back(M68kOperand::createBitfieldAbsMemOp(
+      BitfieldAbsMemOp, Start, getLexer().getLoc()));
   return ParseStatus::Success;
 }
 
@@ -3155,12 +3460,30 @@ void M68kOperand::print(raw_ostream &OS, const MCAsmInfo &MAI) const {
        << ":%" << BitfieldMemOp.WidthReg << '}';
     break;
 
+  case KindTy::BitfieldMixedMem:
+    OS << "(%" << BitfieldMixedMemOp.BaseReg << "){%"
+       << BitfieldMixedMemOp.OffsetReg << ':'
+       << (BitfieldMixedMemOp.EncodedWidth == 0
+               ? 32
+               : static_cast<unsigned>(BitfieldMixedMemOp.EncodedWidth))
+       << '}';
+    break;
+
   case KindTy::BitfieldStaticMem:
     OS << BitfieldStaticMemOp.Disp << "(%" << BitfieldStaticMemOp.BaseReg
        << "){" << static_cast<unsigned>(BitfieldStaticMemOp.Offset) << ':'
        << (BitfieldStaticMemOp.EncodedWidth == 0
                ? 32
                : static_cast<unsigned>(BitfieldStaticMemOp.EncodedWidth))
+       << '}';
+    break;
+
+  case KindTy::BitfieldAbsMem:
+    MAI.printExpr(OS, *BitfieldAbsMemOp.Addr);
+    OS << "{" << static_cast<unsigned>(BitfieldAbsMemOp.Offset) << ':'
+       << (BitfieldAbsMemOp.EncodedWidth == 0
+               ? 32
+               : static_cast<unsigned>(BitfieldAbsMemOp.EncodedWidth))
        << '}';
     break;
 
