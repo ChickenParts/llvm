@@ -23,10 +23,11 @@ Continue #188 and overlapping #190 on unchanged original NeXT inputs.
   #188/#190/#97. No original-source edits, opcode injection, emitted-output
   rewriting, configuration experiments in the shared build or paid model runs.
 
-The first unchanged-consumer retry clears the new bit-field/TAS failures and
-leaves four adjacent `andl _intr_mask,d0` failures in the IPL macros. These
-were already present beside the original BFFFO diagnostics. Add a bounded
-MC-only AND absolute-short/long memory-source slice with data-width-independent
-address matching, relocation/range tests and canonical roundtrip before the
-final consumer qualification. The TAS agent owns arithmetic TD/tests; root
-retains builds and integration.
+Resolved checkpoint: the first unchanged-consumer retry cleared bit-field/TAS
+failures and left four adjacent `andl _intr_mask,d0` failures in the IPL macros,
+already present beside the original BFFFO diagnostics. Commit `8911a4350ca2`
+adds the bounded MC-only AND absolute-short/long source slice with independent
+address/data widths, relocation/range tests and roundtrip. Final maintained
+locore assembly passes; shared Clang produces the same object byte-for-byte.
+All 291 MC tests and 20 reference vectors pass in feature/shared builds. #188
+is closed; #190/#97 retain FPSP and full-kernel link/runtime acceptance.
