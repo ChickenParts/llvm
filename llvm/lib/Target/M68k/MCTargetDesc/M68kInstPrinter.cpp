@@ -105,6 +105,14 @@ void M68kInstPrinter::printBitfieldStaticMem(const MCInst *MI, unsigned OpNo,
   O << '}';
 }
 
+void M68kInstPrinter::printBitfieldStaticReg(const MCInst *MI, unsigned OpNo,
+                                             raw_ostream &O) {
+  printOperand(MI, OpNo, O);
+  O << '{' << MI->getOperand(OpNo + 1).getImm() << ':';
+  int64_t Width = MI->getOperand(OpNo + 2).getImm();
+  O << (Width == 0 ? 32 : Width) << '}';
+}
+
 void M68kInstPrinter::printImmediate(const MCInst *MI, unsigned opNum,
                                      raw_ostream &O) {
   const MCOperand &MO = MI->getOperand(opNum);

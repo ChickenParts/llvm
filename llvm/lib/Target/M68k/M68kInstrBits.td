@@ -196,6 +196,25 @@ def BFEXTU32jdd : MxBFEXTU<MxBitfieldMem, MxEncBFMem<"bf">>;
 def BFEXTU32p : MxBFEXTUStatic<MxBitfieldStaticMem,
                                 MxEncAddrMode_p<"bf">>;
 
+// Static selectors applied directly to Dn use mode 000 in the first word and
+// store offset and width in the ordinary static bit-field extension layout.
+class MxBFEXTUStaticReg<MxBitfieldStaticRegOperand BFRegOpd>
+    : MxInst<(outs MxType32d.ROp:$dst),
+             (ins BFRegOpd:$bf),
+             "bfextu\t$bf, $dst", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let Inst = (ascend
+    (descend 0b1110100111, 0b000, (operand "$bf.reg", 3)),
+    (descend 0b0, (operand "$dst", 3), 0b0,
+             (operand "$bf.offset", 5), 0b0,
+             (operand "$bf.width", 5))
+  );
+}
+
+def BFEXTU32StaticReg : MxBFEXTUStaticReg<MxBitfieldStaticReg>;
+
 // Codegen patterns
 
 multiclass MxBITPatR<MxInst INSTd, MxInst INSTi, SDNode NODE> {

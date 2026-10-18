@@ -579,6 +579,21 @@ class MxBitfieldStaticMemOperand : Operand<i32> {
 }
 def MxBitfieldStaticMem : MxBitfieldStaticMemOperand;
 
+// A statically selected bit-field within a data register has no effective
+// address extension word. Its source register and immediate selectors share
+// one assembly operand, but remain individual machine operands for encoding.
+def MxBitfieldStaticRegClass : MxOpClass<"BitfieldStaticReg"> {
+  let PredicateMethod = "isBitfieldStaticReg";
+  let ParserMethod = "parseBitfieldStaticRegOp";
+  let RenderMethod = "addBitfieldStaticRegOperands";
+}
+class MxBitfieldStaticRegOperand : Operand<i32> {
+  let PrintMethod = "printBitfieldStaticReg";
+  let ParserMatchClass = MxBitfieldStaticRegClass;
+  let MIOperandInfo = (ops DR32:$reg, i8imm:$offset, i8imm:$width);
+}
+def MxBitfieldStaticReg : MxBitfieldStaticRegOperand;
+
 def MxImm : AsmOperandClass {
   let Name = "MxImm";
   let PredicateMethod = "isImm";
