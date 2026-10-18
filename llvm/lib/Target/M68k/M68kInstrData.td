@@ -1073,6 +1073,8 @@ def FMOVE32fpcs_j
     : MxFMove_EA_FSYS<MxOp32AddrMode_j, MxEncAddrMode_j<"src">>;
 def FMOVE32fpcs_p
     : MxFMove_EA_FSYS<MxOp32AddrMode_p, MxEncAddrMode_p<"src">>;
+def FMOVE32i_fpcs
+    : MxFMove_EA_FSYS<MxOp32AddrMode_i, MxEncAddrMode_i<"src", 32>>;
 def FMOVE32j_fpcs
     : MxFMove_FSYS_EA<MxOp32AddrMode_j, MxEncAddrMode_j<"dst">>;
 def FMOVE32p_fpcs
