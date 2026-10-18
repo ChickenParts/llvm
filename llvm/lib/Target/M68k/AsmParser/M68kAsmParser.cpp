@@ -274,6 +274,7 @@ public:
 
   // Imm
   bool isImm() const override;
+  bool isFPImm32() const;
   bool isQuickImm() const;
   bool isShiftCount() const;
   void addImmOperands(MCInst &Inst, unsigned N) const;
@@ -593,6 +594,16 @@ std::unique_ptr<M68kOperand> M68kOperand::createToken(StringRef Token,
 
 // Imm
 bool M68kOperand::isImm() const { return Kind == KindTy::Imm; }
+bool M68kOperand::isFPImm32() const {
+  if (!isImm())
+    return false;
+
+  int64_t Value;
+  if (!Expr->evaluateAsAbsolute(Value))
+    return true;
+
+  return isInt<32>(Value) || isUInt<32>(Value);
+}
 bool M68kOperand::isQuickImm() const {
   int64_t Value;
   return isImm() && Expr->evaluateAsAbsolute(Value) && Value >= 1 && Value <= 8;
@@ -2976,10 +2987,14 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
     return "fmovecr.x";
   if (Name.equals_insensitive("fadds"))
     return "fadd.s";
+  if (Name.equals_insensitive("faddd"))
+    return "fadd.d";
   if (Name.equals_insensitive("faddx"))
     return "fadd.x";
   if (Name.equals_insensitive("fsubs"))
     return "fsub.s";
+  if (Name.equals_insensitive("fsubd"))
+    return "fsub.d";
   if (Name.equals_insensitive("fsubx"))
     return "fsub.x";
   if (Name.equals_insensitive("fmulx"))

@@ -1940,6 +1940,172 @@ defm FSUB : MxFBinaryOp<"sub", 0b1101000, 0b1101100, 0b0101000>;
 defm FMUL : MxFBinaryOp<"mul", 0b1100011, 0b1100111, 0b0100011>;
 defm FDIV : MxFBinaryOp<"div", 0b1100000, 0b1100100, 0b0100000>;
 
+// Scalar source-format arithmetic from an EA is kept MC-only. The normal
+// register-register arithmetic records above describe result rounding, while
+// these records encode the source data format selected by the FPU extension
+// word. Do not add patterns here until the corresponding FP semantics are
+// modeled for code generation.
+def MxFPArithAbsWOp : MxOpBundle<32, MxAbsAddrW, MxCP_AL>;
+def MxFPArithAbsLOp : MxOpBundle<32, MxAbsAddrL, MxCP_AL>;
+
+class MxFPArithEA_MC<string mnemonic, string size, bits<3> format,
+                     bits<7> opmode, MxOpBundle EAOp,
+                     MxEncMemOp EAEnc>
+    : MxInst<(outs MxOp32AddrMode_fpr.Op:$dst),
+             (ins MxOp32AddrMode_fpr.Op:$srcdst, EAOp.Op:$src),
+             "f"#mnemonic#"."#size#"\t$src, $dst", []> {
+  let Constraints = "$srcdst = $dst";
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b010, format, (operand "$dst", 3), opmode),
+    EAEnc.Supplement
+  );
+}
+
+multiclass MxFPArithEAFormat<string mnemonic, string size,
+                            bits<3> format, bits<7> opmode> {
+  def _j : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                           MxOp32AddrMode_j, MxEncAddrMode_j<"src">>;
+  def _o : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                           MxOp32AddrMode_o, MxEncAddrMode_o<"src">>;
+  def _e : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                           MxOp32AddrMode_e, MxEncAddrMode_e<"src">>;
+  def _p : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                           MxOp32AddrMode_p, MxEncAddrMode_p<"src">>;
+  def _f : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                           MxOp32AddrMode_f, MxEncAddrMode_f<"src">>;
+  def _q : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                           MxOp32AddrMode_q, MxEncAddrMode_q<"src">>;
+  def _k : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                           MxOp32AddrMode_k, MxEncAddrMode_k<"src">>;
+  def _absW : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                              MxFPArithAbsWOp, MxEncAddrMode_abs<"src">>;
+  def _absL : MxFPArithEA_MC<mnemonic, size, format, opmode,
+                              MxFPArithAbsLOp,
+                              MxEncAddrMode_abs<"src", true>>;
+}
+
+multiclass MxFPArithEAOp<string mnemonic, bits<7> opmode> {
+  defm _S : MxFPArithEAFormat<mnemonic, "s", 0b001, opmode>;
+  defm _D : MxFPArithEAFormat<mnemonic, "d", 0b101, opmode>;
+  defm _X : MxFPArithEAFormat<mnemonic, "x", 0b010, opmode>;
+}
+
+defm FADD_EA : MxFPArithEAOp<"add", 0b0100010>;
+defm FSUB_EA : MxFPArithEAOp<"sub", 0b0101000>;
+defm FMUL_EA : MxFPArithEAOp<"mul", 0b0100011>;
+defm FDIV_EA : MxFPArithEAOp<"div", 0b0100000>;
+
+// FCMP's destination register is an input and the instruction writes FPSR,
+// not an FP data register. Match the existing register form's FPU feature gate.
+class MxFCmpEA_MC<string size, bits<3> format, MxOpBundle EAOp,
+                  MxEncMemOp EAEnc>
+    : MxInst<(outs),
+             (ins EAOp.Op:$src, MxOp32AddrMode_fpr.Op:$dst),
+             "fcmp."#size#"\t$src, $dst", []> {
+  let Predicates = [AtLeastM68881];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b010, format, (operand "$dst", 3), 0b0111000),
+    EAEnc.Supplement
+  );
+}
+
+multiclass MxFCmpEAFormat<string size, bits<3> format> {
+  def _j : MxFCmpEA_MC<size, format, MxOp32AddrMode_j,
+                        MxEncAddrMode_j<"src">>;
+  def _o : MxFCmpEA_MC<size, format, MxOp32AddrMode_o,
+                        MxEncAddrMode_o<"src">>;
+  def _e : MxFCmpEA_MC<size, format, MxOp32AddrMode_e,
+                        MxEncAddrMode_e<"src">>;
+  def _p : MxFCmpEA_MC<size, format, MxOp32AddrMode_p,
+                        MxEncAddrMode_p<"src">>;
+  def _f : MxFCmpEA_MC<size, format, MxOp32AddrMode_f,
+                        MxEncAddrMode_f<"src">>;
+  def _q : MxFCmpEA_MC<size, format, MxOp32AddrMode_q,
+                        MxEncAddrMode_q<"src">>;
+  def _k : MxFCmpEA_MC<size, format, MxOp32AddrMode_k,
+                        MxEncAddrMode_k<"src">>;
+  def _absW : MxFCmpEA_MC<size, format, MxFPArithAbsWOp,
+                           MxEncAddrMode_abs<"src">>;
+  def _absL : MxFCmpEA_MC<size, format, MxFPArithAbsLOp,
+                           MxEncAddrMode_abs<"src", true>>;
+}
+
+multiclass MxFCmpEAOp {
+  defm _S : MxFCmpEAFormat<"s", 0b001>;
+  defm _D : MxFCmpEAFormat<"d", 0b101>;
+  defm _X : MxFCmpEAFormat<"x", 0b010>;
+}
+
+defm FCMP_EA : MxFCmpEAOp;
+
+// These MC-only forms carry the single-precision IEEE bit pattern verbatim.
+// Keep the operand match class distinct from general Mxi32imm so values wider
+// than the 32-bit field cannot be silently truncated by encodeRelocImm<32>.
+def MxFPArithImm32Class : AsmOperandClass {
+  let Name = "FPArithImm32";
+  let PredicateMethod = "isFPImm32";
+  let ParserMethod = "parseImm";
+  let RenderMethod = "addImmOperands";
+}
+
+def MxFPArithImm32 : Operand<i32> {
+  let PrintMethod = "printImmediate";
+  let ParserMatchClass = MxFPArithImm32Class;
+  let OperandType = "OPERAND_IMMEDIATE";
+}
+
+class MxFPArithImm32_MC<string mnemonic, bits<7> opmode>
+    : MxInst<(outs MxOp32AddrMode_fpr.Op:$dst),
+             (ins MxOp32AddrMode_fpr.Op:$srcdst,
+                  MxFPArithImm32:$src),
+             "f"#mnemonic#".s\t$src, $dst", []> {
+  let Constraints = "$srcdst = $dst";
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000,
+             MxEncAddrMode_i<"src", 32>.EA),
+    (descend 0b010, 0b001, (operand "$dst", 3), opmode),
+    MxEncAddrMode_i<"src", 32>.Supplement
+  );
+}
+
+def FADD_EA_Imm32 : MxFPArithImm32_MC<"add", 0b0100010>;
+def FSUB_EA_Imm32 : MxFPArithImm32_MC<"sub", 0b0101000>;
+def FMUL_EA_Imm32 : MxFPArithImm32_MC<"mul", 0b0100011>;
+def FDIV_EA_Imm32 : MxFPArithImm32_MC<"div", 0b0100000>;
+
+class MxFCmpImm32_MC
+    : MxInst<(outs),
+             (ins MxFPArithImm32:$src, MxOp32AddrMode_fpr.Op:$dst),
+             "fcmp.s\t$src, $dst", []> {
+  let Predicates = [AtLeastM68881];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000,
+             MxEncAddrMode_i<"src", 32>.EA),
+    (descend 0b010, 0b001, (operand "$dst", 3), 0b0111000),
+    MxEncAddrMode_i<"src", 32>.Supplement
+  );
+}
+
+def FCMP_EA_Imm32 : MxFCmpImm32_MC;
+
+// Legacy FPSP suffix spellings for source-format arithmetic and compare.
+def : MnemonicAlias<"fmuls", "fmul.s">;
+def : MnemonicAlias<"fmuld", "fmul.d">;
+def : MnemonicAlias<"fdivs", "fdiv.s">;
+def : MnemonicAlias<"fdivd", "fdiv.d">;
+def : MnemonicAlias<"fcmps", "fcmp.s">;
+def : MnemonicAlias<"fcmpd", "fcmp.d">;
+
 
 //===----------------------------------------------------------------------===//
 // CLR
