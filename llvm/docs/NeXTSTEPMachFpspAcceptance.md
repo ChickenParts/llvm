@@ -50,12 +50,73 @@ Evidence includes `source-manifest.json`, `launch.json`, `transfer/run.sh`,
 `verify.rb` and `removed-raw-receipt.json`. Compiler/linker diagnostics are in
 `/mnt/build/llvm/issue185-escaped-hash-20261017/fpsp-converter-build.log`.
 
+## Verified native assembly follow-up
+
+The optional `NEXT_KERNEL_FPSP_DIR` selects an execution root with `RESULT.json`
+and `guest-output/`. `generated-fpsp.rb` verifies the pinned source manifest,
+actual transferred original inputs and converter, both exact 37-file output sets
+and hashes, and the exact ordered 111 zero statuses. Its read-only mode makes no
+writes. Copy mode confines output beneath `/mnt/build/llvm`, rejects symlinks,
+overlapping inputs and unexpected entries, and copies bytes without rewriting.
+Matching files keep their timestamps; changed copied inputs are restored before
+any consumer can run, including direct Ninja file targets.
+
+```sh
+cmake -G Ninja \
+  -S /mnt/build/llvm/issue85-i386-bswap/llvm/utils/nextstep/kernel \
+  -B /mnt/build/llvm/issue185-kernel-20261017 \
+  -DNEXT_KERNEL_FPSP_DIR=/mnt/build/llvm/next-fpsp-regenerated-20261017
+ninja -C /mnt/build/llvm/issue185-kernel-20261017 kernel-fpsp-preprocess
+ninja -C /mnt/build/llvm/issue185-kernel-20261017 -k0 kernel-fpsp-relocatable
+```
+
+These commands reuse the existing original-source/SDK/header configuration.
+Targets `kernel-fpsp-identity` and `kernel-fpsp-inputs` guard consumption;
+`kernel-fpsp-preprocess` uses original `-g`/NeXT definitions and explicit ASM
+flags; `kernel-fpsp-objects` performs native assembly. The aggregate target uses
+the original 36-object order with `ld64.lld -arch m68k -r`; it cannot run until
+all required objects exist. No fake aggregate or substituted object is emitted.
+
+Compiler commit `dc8de6df927a319f8be1087d32a2aa2e14e99f9e` fixes #189: unknown
+FP-prefixed identifiers now follow ordinary symbol/error parsing instead of
+asserting. Explicit invalid registers remain rejected in both prefix modes;
+valid data/control registers and aliases retain their encodings. Independent
+review passed, and **all 268 M68k MC tests pass** in both isolated and shared
+builds. The shared compiler is incrementally built from this revision, with
+Clang SHA256 `55950664e42ec6cceb1cf1d72d5039bbb441b7a0212b6f0d6b91e3fcc6cd505d`;
+maintained IA16 and NeXTSTEP builtins targets also complete.
+
+The rebuilt converter is byte-identical to the earlier executable. A fresh
+guest run still repeats all 37 conversions: **all 111 statuses are zero**, with
+input/converter/output hashes verified. Its separately preserved receipt is
+`/mnt/build/llvm/next-fpsp-regenerated-20261017/RESULT.json`; it pins compiler
+dc8de6df927a and the actual isolated compiler hash. The guest was synced/stopped
+before read-only extraction, and its owned temporary raw image was removed.
+
+Maintained targets now pass **36/36 preprocessing steps**. Native assembly
+produces **1/36 objects**, `tbldo.o`, verified MC68040 Mach-O relocatable.
+The other 35 report **739 operand diagnostics with zero parser assertions**.
+Before #189, ten streams hit the parser assertion. The original-order aggregate
+does not exist and has not been qualified.
+
+Source/quality review approved the overlay. Eleven verifier checks pass,
+covering the positive read-only/copy paths, modified status/input/converter/
+first/repeat outputs, extra output, symlink output, outside-build destination,
+and copied-input restoration. A direct Ninja preprocessing target also restores
+an intentionally modified copied stream before compiler execution; all 37 copied
+input hashes match the guest receipt afterward. The 809 original kernel inputs
+retain their hashes.
+
+Evidence: `/mnt/build/llvm/next-fpsp-assembly-20261017/`, including `RESULT.json`,
+`VERIFIER-CHECKS.json`, `consumer-configure-final.log`, `consumer-preprocess.log`,
+`consumer-assembly-final.log`, `copied-input-restore.log`, `tbldo-header.log`,
+`lit-{feature,shared}-m68k.log`, `shared-build.log` and `shared-builtins.log`.
+Initial failed controls are retained separately from passing final results.
+
 ## Remaining gates
 
-This qualifies converter build and execution only. It adds no consumer targets
-for generated FPSP assembly, no replacement translator and no postprocessing.
-Next, add verified output consumption, perform original preprocessing and
-native MC assembly for all 36 generated streams, then qualify the original
-relocatable aggregate link. Unsupported instructions must receive root-cause
-compiler fixes rather than source/opcode rewriting. Kernel linking and boot of
-a source-built mk-108.1 remain open under #97.
+#190 tracks native FPSP operand coverage and the aggregate relocatable link;
+some bit-field/effective-address work overlaps kernel locore #188. Unsupported
+instructions require root-cause compiler fixes and encoding/CPU tests rather
+than source/opcode rewriting. Full FPSP runtime acceptance and kernel linking
+and boot of a source-built mk-108.1 remain open under #97.

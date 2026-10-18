@@ -151,6 +151,14 @@ M68040 converter against the retained NeXT runtime. The archived Makefile is rea
 as data, never executed. No host converter or replacement translator is used.
 
 Guest execution qualifies 37 original streams twice, with matching output hashes
-and all 111 conversion/comparison statuses zero. This checkpoint does not yet
-provide generated-assembly consumption targets or qualify FPSP assembly/linking.
+and all 111 conversion/comparison statuses zero. Set `NEXT_KERNEL_FPSP_DIR` to
+the execution root containing `RESULT.json` and `guest-output/` to enable
+`kernel-fpsp-identity`, `kernel-fpsp-inputs`, `kernel-fpsp-preprocess`,
+`kernel-fpsp-objects` and `kernel-fpsp-relocatable`. They verify the current
+converter, original inputs, both complete output sets and all statuses before
+copying unchanged bytes. Every consumer build rechecks/restores copied inputs.
+
+All 36 streams preprocess; only `tbldo.o` assembles so far. #189's FP-name parser
+crash is fixed; the remaining native operands and aggregate link are #190.
+No complete FPSP assembly, linking or runtime acceptance is claimed.
 See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
