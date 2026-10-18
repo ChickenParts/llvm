@@ -1,7 +1,7 @@
 # Scoped implicit-function compatibility for original Mach C
 
-Status: proposed, not approved or implemented. Separate from the two approved
-#184/#186 modes. The remaining #187 files are unchanged.
+Status: approved by Bryce on 2026-10-18; implementation and qualification follow
+the plan below. Separate from #184/#186. Original NeXT files remain unchanged.
 
 ## Evidence and intended result
 
