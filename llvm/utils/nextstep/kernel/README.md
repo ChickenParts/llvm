@@ -104,12 +104,16 @@ and reads literal source lists without executing the generated Makefile.
 are explicit `NEXT_KERNEL_C_FLAGS` / `NEXT_KERNEL_ASM_FLAGS` cache strings.
 No SDK Mach interfaces substitute for missing original kernel inputs.
 
-The latest profile compiles 247/250 C and 3/3 assembly inputs; a fresh original
+The latest profile compiles 250/250 C and 3/3 assembly inputs, plus generated
+`ioconf.o`, offset-driven `locore.o` and the FPSP aggregate. See
+[`NeXTSTEPScopedImplicitFunctionAcceptance.md`](../../../docs/NeXTSTEPScopedImplicitFunctionAcceptance.md)
+for #187's approved opt-in mode, fresh corrected-RELEASE generator receipts and
+remaining final link/boot gates. A fresh original
 config-generator run with explicit `NEXT_CONFIG_C_FLAGS=-fnext-argument-evaluation-order`
 also produces a compilable, correctly populated `ioconf.c`. See
 [`NeXTSTEPKernelLanguageModesAcceptance.md`](../../../docs/NeXTSTEPKernelLanguageModesAcceptance.md)
-for the approved default-off modes, exact remaining #187 failures and shared
-compiler validation. Earlier checkpoints are recorded in
+for the preceding approved default-off modes and shared compiler validation.
+Earlier checkpoints are recorded in
 [`NeXTSTEPMachReleaseCompileAcceptance.md`](../../../docs/NeXTSTEPMachReleaseCompileAcceptance.md)
 and [`NeXTSTEPEscapedHashAcceptance.md`](../../../docs/NeXTSTEPEscapedHashAcceptance.md)
 for their exact flags and failed rules. These targets intentionally expose

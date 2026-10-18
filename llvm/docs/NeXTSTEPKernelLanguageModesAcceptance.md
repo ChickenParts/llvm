@@ -86,6 +86,12 @@ and offset receipts apply to the new RELEASE path.
 
 ## Remaining gates
 
+This section records the earlier 247/250 checkpoint. The subsequent
+[#187 acceptance](NeXTSTEPScopedImplicitFunctionAcceptance.md) clears all three
+declaration failures and qualifies 250/250 C objects against the corrected
+RELEASE configuration with fresh matching MIG/offset receipts. Final kernel
+linking and boot remain separate gates.
+
 The only remaining selected C failures are `sd.c` (`checksum_16`), `st.c`
 (`st_rw`) and `vfs_syscalls.c` (`strcpy`), tracked by #187. Archived GNU C1.36
 accepts isolated versions of all three patterns in default mode, so the earlier
