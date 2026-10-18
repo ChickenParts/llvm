@@ -369,6 +369,7 @@ static inline unsigned getRegisterIndex(unsigned Register) {
   case M68k::DFC:
   case M68k::CACR:
   case M68k::VBR:
+  case M68k::MSP:
   case M68k::USP:
   case M68k::FPC:
   case M68k::FPS:
@@ -1100,6 +1101,7 @@ static inline bool checkRegisterClass(unsigned RegNo, bool Data, bool Address,
   case M68k::DFC:
   case M68k::CACR:
   case M68k::VBR:
+  case M68k::MSP:
   case M68k::USP:
     return false;
 
@@ -1179,6 +1181,7 @@ bool M68kOperand::isMOVECControlReg() const {
   case M68k::DFC:
   case M68k::CACR:
   case M68k::VBR:
+  case M68k::MSP:
   case M68k::USP:
     return true;
   default:
@@ -1269,6 +1272,9 @@ bool M68kAsmParser::parseRegisterName(MCRegister &RegNo, SMLoc Loc,
     return true;
   } else if (RegisterNameLower == "cacr") {
     RegNo = M68k::CACR;
+    return true;
+  } else if (RegisterNameLower == "msp") {
+    RegNo = M68k::MSP;
     return true;
   } else if (RegisterNameLower == "usp") {
     RegNo = M68k::USP;
@@ -3098,14 +3104,15 @@ bool M68kAsmParser::matchAndEmitInstruction(SMLoc Loc, unsigned &Opcode,
     if (hasFullARIDisplacement(Inst) && !STI->hasFeature(M68k::FeatureISA20))
       return missingFeature(Loc, ErrorInfo);
 
-    // CACR was added after SFC, DFC, and VBR. The shared MOVEC encoding is
-    // selected by the base opcode, so enforce its later CPU requirement from
-    // the control-register number after matching.
+    // CACR and MSP require M68020. The shared MOVEC encoding is selected by
+    // the base opcode, so enforce their later CPU requirement from the
+    // control-register number after matching.
     if (Inst.getOpcode() == M68k::MOVECControl_Rn ||
         Inst.getOpcode() == M68k::MOVEC_Rn_Control) {
       for (unsigned I = 0; I != Inst.getNumOperands(); ++I) {
         const MCOperand &Op = Inst.getOperand(I);
-        if (Op.isReg() && Op.getReg() == M68k::CACR &&
+        if (Op.isReg() &&
+            (Op.getReg() == M68k::CACR || Op.getReg() == M68k::MSP) &&
             !STI->hasFeature(M68k::FeatureISA20))
           return missingFeature(Loc, ErrorInfo);
       }
