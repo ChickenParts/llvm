@@ -77,6 +77,8 @@ endif()
 add_custom_target(kernel-config-parser DEPENDS config/y.tab.c config/y.tab.h config/lex.yy.c)
 set(host_objects)
 set(target_objects)
+set(NEXT_CONFIG_C_FLAGS "" CACHE STRING "Explicit extra flags for the original M68k config generator")
+separate_arguments(next_config_c_flags NATIVE_COMMAND "${NEXT_CONFIG_C_FLAGS}")
 foreach(name main mkioconf mkmakefile mkglue mkheaders mkswapconf)
   set(parser_dependency config/y.tab.h)
   if(name STREQUAL "mkswapconf")
@@ -95,7 +97,7 @@ foreach(name main mkioconf mkmakefile mkglue mkheaders mkswapconf)
   # with __STRICT_BSD__, including the genuine bsd_sprintf interface.
   add_custom_command(OUTPUT "config/${name}.m68k.o"
     COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040
-      "--sysroot=${NEXT_SYSROOT}" -std=gnu89 -O0 -fcommon -fno-builtin
+      "--sysroot=${NEXT_SYSROOT}" -std=gnu89 -O0 -fcommon -fno-builtin ${next_config_c_flags}
       -DCMU -D__STRICT_BSD__ "-I${CMAKE_BINARY_DIR}/config" "-I${config_root}"
       "-I${NEXT_MACH_ROOT}" "-isystem${NEXT_SYSROOT}/usr/include/ansi"
       "-isystem${NEXT_SYSROOT}/usr/include/bsd"
@@ -111,7 +113,7 @@ add_custom_target(kernel-config-host-objects DEPENDS ${host_objects})
 foreach(name y.tab lex.yy)
   add_custom_command(OUTPUT "config/${name}.m68k.o"
     COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040
-      "--sysroot=${NEXT_SYSROOT}" -std=gnu89 -O0 -fcommon -fno-builtin
+      "--sysroot=${NEXT_SYSROOT}" -std=gnu89 -O0 -fcommon -fno-builtin ${next_config_c_flags}
       -DCMU -D__STRICT_BSD__ "-I${CMAKE_BINARY_DIR}/config" "-I${config_root}"
       "-I${NEXT_MACH_ROOT}" "-isystem${NEXT_SYSROOT}/usr/include/ansi"
       "-isystem${NEXT_SYSROOT}/usr/include/bsd"

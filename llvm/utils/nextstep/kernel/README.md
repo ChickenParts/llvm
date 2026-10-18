@@ -170,3 +170,8 @@ gate is complete. Full kernel linking, FPSP runtime and kernel boot remain #97.
 See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
 The latest checkpoint is
 [`NeXTSTEPFPSPCompleteAssemblyAcceptance.md`](../../../docs/NeXTSTEPFPSPCompleteAssemblyAcceptance.md).
+
+The optional `NEXT_CONFIG_C_FLAGS` string applies explicit compiler compatibility
+options to the unchanged M68k config generator, including its original yacc/lex
+outputs. It defaults to empty and does not alter host tools or frozen RELEASE
+outputs. Regenerate and qualify configuration after changing this policy.
