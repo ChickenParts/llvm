@@ -5,7 +5,7 @@
 fnop
 
 ; OPERAND: invalid operand for instruction
-fmovem.x %d0, -(%sp)
+fmovem.x %a0, -(%sp)
 
 ; OPERAND: expected an 8-bit FPU register mask
 fmovem.x #0x100, -(%sp)

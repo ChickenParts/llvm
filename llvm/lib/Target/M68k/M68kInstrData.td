@@ -1409,6 +1409,59 @@ def FMOVEMXAbsL_M
     : MxFMovemData_MR<MxFMoveAbsLOp, MxEncAddrMode_abs<"dst", true>,
                       0b10, MxInverseFPMoveMask>;
 
+// Dynamic FMOVEM.X lists take their register number from Dn. The extension
+// word keeps only Dn[2:0] in bits 6:4; bit 7 and bits 3:0 are reserved zeroes.
+class MxFMovemDynamic_MR<MxOpBundle EAOp, MxEncMemOp EAEnc, bits<2> Mode>
+    : MxInst<(outs), (ins EAOp.Op:$dst, MxOp32AddrMode_d.Op:$mask),
+             "fmovem.x\t$mask, $dst", []> {
+  let Predicates = [AtLeastM68881];
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b11, 0b1, Mode, 0b0000, (operand "$mask", 3), 0b0000),
+    EAEnc.Supplement
+  );
+}
+
+class MxFMovemDynamic_RM<MxOpBundle EAOp, MxEncMemOp EAEnc,
+                        bits<2> Mode>
+    : MxInst<(outs), (ins EAOp.Op:$src, MxOp32AddrMode_d.Op:$mask),
+             "fmovem.x\t$src, $mask", []> {
+  let Predicates = [AtLeastM68881];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, EAEnc.EA),
+    (descend 0b11, 0b0, Mode, 0b0000, (operand "$mask", 3), 0b0000),
+    EAEnc.Supplement
+  );
+}
+
+// The dynamic list can use the same control EAs as the static list. Only
+// register-to-memory supports predecrement; only memory-to-register supports
+// postincrement.
+def FMOVEMX_dynamic_e_M
+    : MxFMovemDynamic_MR<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">, 0b01>;
+def FMOVEMX_dynamic_j_M
+    : MxFMovemDynamic_MR<MxOp32AddrMode_j, MxEncAddrMode_j<"dst">, 0b11>;
+def FMOVEMX_dynamic_p_M
+    : MxFMovemDynamic_MR<MxOp32AddrMode_p, MxEncAddrMode_p<"dst">, 0b11>;
+def FMOVEMX_dynamicAbsW_M
+    : MxFMovemDynamic_MR<MxFMoveAbsWOp, MxEncAddrMode_abs<"dst">, 0b11>;
+def FMOVEMX_dynamicAbsL_M
+    : MxFMovemDynamic_MR<MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"dst", true>, 0b11>;
+def FMOVEMX_dynamic_o_R
+    : MxFMovemDynamic_RM<MxOp32AddrMode_o, MxEncAddrMode_o<"src">, 0b11>;
+def FMOVEMX_dynamic_j_R
+    : MxFMovemDynamic_RM<MxOp32AddrMode_j, MxEncAddrMode_j<"src">, 0b11>;
+def FMOVEMX_dynamic_p_R
+    : MxFMovemDynamic_RM<MxOp32AddrMode_p, MxEncAddrMode_p<"src">, 0b11>;
+def FMOVEMX_dynamicAbsW_R
+    : MxFMovemDynamic_RM<MxFMoveAbsWOp, MxEncAddrMode_abs<"src">, 0b11>;
+def FMOVEMX_dynamicAbsL_R
+    : MxFMovemDynamic_RM<MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"src", true>, 0b11>;
+
 class MxFMovemControl_MR<MxOpBundle EAOp, MxEncMemOp EAEnc>
     : MxInst<(outs), (ins EAOp.Op:$dst, MxFPUControlMask:$mask),
              "fmovem.l\t$mask, $dst", []> {

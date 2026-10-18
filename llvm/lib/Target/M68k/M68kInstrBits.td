@@ -137,6 +137,10 @@ class MxEncBFMixedMem<string BFOpd> : MxEncMemOp {
   let EA = (descend 0b010, (operand "$"#BFOpd#".base", 3));
 }
 
+class MxEncBFStaticIndirectMem<string BFOpd> : MxEncMemOp {
+  let EA = (descend 0b010, (operand "$"#BFOpd#".reg", 3));
+}
+
 class MxBFINS<MxBitfieldMemOperand BFMemOpd, MxEncMemOp EA_ENC>
     : MxInst<(outs),
              (ins MxType32d.ROp:$src, BFMemOpd:$bf),
@@ -191,8 +195,27 @@ class MxBFMemModify<string MN, bits<10> OPCODE,
 
 // The static memory form stores a five-bit offset and width directly in the
 // extension word. A zero width field represents 32.
-class MxBFEXTUStatic<MxBitfieldStaticMemOperand BFMemOpd,
-                     MxEncMemOp EA_ENC>
+class MxBFEXTStatic<string MN, bits<10> OPCODE,
+                    MxBitfieldStaticMemOperand BFMemOpd,
+                    MxEncMemOp EA_ENC>
+    : MxInst<(outs MxType32d.ROp:$dst),
+             (ins BFMemOpd:$bf),
+             MN#"\t$bf, $dst", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend OPCODE, EA_ENC.EA),
+    (descend 0b0, (operand "$dst", 3), 0b0,
+             (operand "$bf.offset", 5), 0b0,
+             (operand "$bf.width", 5)),
+    EA_ENC.Supplement
+  );
+}
+
+class MxBFEXTUStaticIndirect<
+    MxBitfieldStaticIndirectMemOperand BFMemOpd, MxEncMemOp EA_ENC>
     : MxInst<(outs MxType32d.ROp:$dst),
              (ins BFMemOpd:$bf),
              "bfextu\t$bf, $dst", []>,
@@ -209,14 +232,99 @@ class MxBFEXTUStatic<MxBitfieldStaticMemOperand BFMemOpd,
   );
 }
 
+class MxBFEXTUMixedReg<MxBitfieldMixedRegOperand BFRegOpd>
+    : MxInst<(outs MxType32d.ROp:$dst),
+             (ins BFRegOpd:$bf),
+             "bfextu\t$bf, $dst", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1110100111, 0b000, (operand "$bf.reg", 3)),
+    (descend 0b0, (operand "$dst", 3), 0b1, 0b00,
+             (operand "$bf.offset", 3), 0b0,
+             (operand "$bf.width", 5))
+  );
+}
+
+class MxBFStaticMemModify<string MN, bits<10> OPCODE,
+                          MxBitfieldStaticMemOperand BFMemOpd,
+                          MxEncMemOp EA_ENC>
+    : MxInst<(outs), (ins BFMemOpd:$bf), MN#"\t$bf", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend OPCODE, EA_ENC.EA),
+    (descend 0b0, 0b000, 0b0, (operand "$bf.offset", 5), 0b0,
+             (operand "$bf.width", 5)),
+    EA_ENC.Supplement
+  );
+}
+
+class MxBFINSStatic<MxBitfieldStaticMemOperand BFMemOpd,
+                    MxEncMemOp EA_ENC>
+    : MxInst<(outs),
+             (ins MxType32d.ROp:$src, BFMemOpd:$bf),
+             "bfins\t$src, $bf", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1110111111, EA_ENC.EA),
+    (descend 0b0, (operand "$src", 3), 0b0,
+             (operand "$bf.offset", 5), 0b0,
+             (operand "$bf.width", 5)),
+    EA_ENC.Supplement
+  );
+}
+
+class MxBFINSStaticReg<MxBitfieldStaticRegOperand BFRegOpd>
+    : MxInst<(outs),
+             (ins MxType32d.ROp:$src, BFRegOpd:$bf),
+             "bfins\t$src, $bf", []>,
+      Requires<[AtLeastM68020]> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1110111111, 0b000, (operand "$bf.reg", 3)),
+    (descend 0b0, (operand "$src", 3), 0b0,
+             (operand "$bf.offset", 5), 0b0,
+             (operand "$bf.width", 5))
+  );
+}
+
 def BFINS32jdd : MxBFINS<MxBitfieldMem, MxEncBFMem<"bf">>;
 def BFEXTU32jdd : MxBFEXTU<MxBitfieldMem, MxEncBFMem<"bf">>;
 def BFCLR32j : MxBFMemModify<"bfclr", 0b1110110011,
                               MxBitfieldMixedMem, MxEncBFMixedMem<"bf">>;
 def BFSET32j : MxBFMemModify<"bfset", 0b1110111011,
                               MxBitfieldMixedMem, MxEncBFMixedMem<"bf">>;
-def BFEXTU32p : MxBFEXTUStatic<MxBitfieldStaticMem,
-                                MxEncAddrMode_p<"bf">>;
+def BFEXTU32p : MxBFEXTStatic<"bfextu", 0b1110100111,
+                               MxBitfieldStaticMem,
+                               MxEncAddrMode_p<"bf">>;
+def BFEXTU32StaticIndirect : MxBFEXTUStaticIndirect<
+    MxBitfieldStaticIndirectMem, MxEncBFStaticIndirectMem<"bf">>;
+def BFEXTU32MixedReg : MxBFEXTUMixedReg<MxBitfieldMixedReg>;
+def BFEXTS32p : MxBFEXTStatic<"bfexts", 0b1110101111,
+                               MxBitfieldStaticMem,
+                               MxEncAddrMode_p<"bf">>;
+def BFINS32pStatic : MxBFINSStatic<MxBitfieldStaticMem,
+                                    MxEncAddrMode_p<"bf">>;
+def BFCLR32pStatic : MxBFStaticMemModify<"bfclr", 0b1110110011,
+                                          MxBitfieldStaticMem,
+                                          MxEncAddrMode_p<"bf">>;
+def BFFFO32pStatic : MxBFEXTStatic<"bfffo", 0b1110110111,
+                                    MxBitfieldStaticMem,
+                                    MxEncAddrMode_p<"bf">>;
+def BFINS32StaticReg : MxBFINSStaticReg<MxBitfieldStaticReg>;
 
 class MxBFFFOStaticAbs<MxBitfieldAbsMemOperand BFMemOpd,
                        MxEncMemOp EA_ENC>
@@ -258,6 +366,8 @@ class MxBFStaticRegOut<string MN, bits<10> OPCODE,
 }
 
 def BFEXTU32StaticReg : MxBFStaticRegOut<"bfextu", 0b1110100111,
+                                          MxBitfieldStaticReg>;
+def BFEXTS32StaticReg : MxBFStaticRegOut<"bfexts", 0b1110101111,
                                           MxBitfieldStaticReg>;
 def BFFFO32StaticReg : MxBFStaticRegOut<"bfffo", 0b1110110111,
                                          MxBitfieldStaticReg>;

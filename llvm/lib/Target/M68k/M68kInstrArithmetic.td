@@ -920,6 +920,25 @@ defm CMP8  : MMxCmp_MI<MxType8d>;
 defm CMP16 : MMxCmp_MI<MxType16d>;
 defm CMP32 : MMxCmp_MI<MxType32d>;
 
+// CMP2.L compares a Dn against the bounds pair at an absolute-long address
+// and updates the condition codes. This MC-only record covers the original
+// FPSP spelling without changing instruction-selection policy.
+class MxCmp2LongAbs
+    : MxInst<(outs), (ins MxAbsAddrL:$mem, MxType32d.ROp:$reg),
+             "cmp2.l\t$mem, $reg", []> {
+  let Predicates = [AtLeastM68020];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b0000010011, MxEncAddrMode_abs<"mem", true>.EA),
+    // Extension bit 11 distinguishes CHK2 (1) from CMP2 (0).
+    (descend 0b0, (operand "$reg", 3), 0b0, 0b00000000000),
+    MxEncAddrMode_abs<"mem", true>.Supplement
+  );
+}
+
+def CMP2LAbs : MxCmp2LongAbs;
+
 // CMPA uses an address-register destination and permits either register class
 // in its effective-address source field. The mixed XR operand encodes the D/A
 // selector together with the three-bit register number.

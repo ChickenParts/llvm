@@ -172,6 +172,22 @@ foreach SZ = [8, 32] in {
                               MxRODI_R>;
 }
 
+// Memory ROXR always rotates one word by one bit. It consumes X and updates
+// the condition codes, and is available throughout the M68000 family.
+class MxROXR_Memory<MxOperand MEM, MxEncMemOp MEM_ENC>
+    : MxInst<(outs), (ins MEM:$mem), "roxr.w\t$mem", []> {
+  let Uses = [CCR];
+  let Defs = [CCR];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let Inst = (ascend
+    (descend 0b1110010011, MEM_ENC.EA),
+    MEM_ENC.Supplement
+  );
+}
+
+def ROXR16p : MxROXR_Memory<MxARID16, MxEncAddrMode_p<"mem">>;
+
 
 /// ---------------------------------------+---------
 ///  F  E  D  C  B  A  9  8  7  6  5  4  3 | 2  1  0

@@ -579,6 +579,19 @@ class MxBitfieldMemOperand : Operand<i32> {
 }
 def MxBitfieldMem : MxBitfieldMemOperand;
 
+// Dynamic-offset/static-width selectors on a Dn effective address.
+def MxBitfieldMixedRegClass : MxOpClass<"BitfieldMixedReg"> {
+  let PredicateMethod = "isBitfieldMixedReg";
+  let ParserMethod = "parseBitfieldMixedRegOp";
+  let RenderMethod = "addBitfieldMixedRegOperands";
+}
+class MxBitfieldMixedRegOperand : Operand<i32> {
+  let PrintMethod = "printBitfieldMixedReg";
+  let ParserMatchClass = MxBitfieldMixedRegClass;
+  let MIOperandInfo = (ops DR32:$reg, DR32:$offset, i8imm:$width);
+}
+def MxBitfieldMixedReg : MxBitfieldMixedRegOperand;
+
 // The NeXT bit-field clear/set form also accepts a dynamic offset with a
 // statically specified width.
 def MxBitfieldMixedMemClass : MxOpClass<"BitfieldMixedMem"> {
@@ -609,6 +622,21 @@ class MxBitfieldStaticMemOperand : Operand<i32> {
                            i16imm:$disp);
 }
 def MxBitfieldStaticMem : MxBitfieldStaticMemOperand;
+
+// Static selectors on an address-register indirect EA have no displacement
+// extension word, unlike the d16(An) form above.
+def MxBitfieldStaticIndirectMemClass : MxOpClass<"BitfieldStaticIndirectMem"> {
+  let PredicateMethod = "isBitfieldStaticIndirectMem";
+  let ParserMethod = "parseBitfieldStaticIndirectMemOp";
+  let RenderMethod = "addBitfieldStaticIndirectMemOperands";
+}
+class MxBitfieldStaticIndirectMemOperand : Operand<i32> {
+  let OperandType = "OPERAND_MEMORY";
+  let PrintMethod = "printBitfieldStaticIndirectMem";
+  let ParserMatchClass = MxBitfieldStaticIndirectMemClass;
+  let MIOperandInfo = (ops AR32:$reg, i8imm:$offset, i8imm:$width);
+}
+def MxBitfieldStaticIndirectMem : MxBitfieldStaticIndirectMemOperand;
 
 // Absolute-long bit-field operands carry a relocatable address following the
 // selector extension word. Absolute-word bit-field operands are not included

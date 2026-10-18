@@ -51,8 +51,12 @@ private:
   void printBitfieldMem(const MCInst *MI, unsigned opNum, raw_ostream &O);
   void printBitfieldMixedMem(const MCInst *MI, unsigned opNum,
                              raw_ostream &O);
+  void printBitfieldMixedReg(const MCInst *MI, unsigned opNum,
+                             raw_ostream &O);
   void printBitfieldStaticMem(const MCInst *MI, unsigned opNum,
                               raw_ostream &O);
+  void printBitfieldStaticIndirectMem(const MCInst *MI, unsigned opNum,
+                                      raw_ostream &O);
   void printBitfieldAbsMem(const MCInst *MI, unsigned opNum,
                            raw_ostream &O);
   void printBitfieldStaticReg(const MCInst *MI, unsigned opNum,
