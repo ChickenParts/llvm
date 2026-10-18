@@ -176,6 +176,16 @@ original-order aggregate remains absent. See
 for native scope, range/relocation/CPU checks and shared publication. #192 tracks
 generic immediate truncation discovered outside the new strict logical forms.
 
+## Bit-field and dynamic transfer follow-up (2026-10-18 UTC)
+
+Native bit-field operands, dynamic Dn FMOVEM.X, CMP2.L and ROXR.W reduce
+FPSP diagnostics from 128 to **53**, with **18/36 objects** and zero assertions.
+All preprocessing and source/generator/output identities pass. Locore remains
+byte-identical; the original aggregate remains absent. Generic immediate
+truncation #192 is fixed with direct and forward-definition checks. See
+[NeXTSTEPFPSPOperandClosureAcceptance.md](NeXTSTEPFPSPOperandClosureAcceptance.md)
+for scope, tests and remaining gates.
+
 ## Remaining gates
 
 #190 tracks native FPSP operand coverage and the aggregate relocatable link;
