@@ -3414,6 +3414,10 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
     return "fmove.s";
   if (Name.equals_insensitive("fmovex"))
     return "fmove.x";
+  if (Name.equals_insensitive("ftstx"))
+    return "ftst.x";
+  if (Name.equals_insensitive("fnegx"))
+    return "fneg.x";
   if (Name.equals_insensitive("fmovecrx"))
     return "fmovecr.x";
   if (Name.equals_insensitive("fadds"))
@@ -3494,7 +3498,8 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
       "add",  "adda", "addi", "addq",  "addx",  "and",   "andi",  "asl",
       "asr",  "cas",  "cas2", "chk",   "chk2",  "clr",   "cmp",   "cmp2",
       "cmpa", "cmpi", "cmpm", "divs",  "divu",  "eor",   "eori",  "ext",
-      "extb", "fadd", "fsub", "lsl",  "lsr",  "move",  "movea", "movem",
+      "extb", "fadd", "fcmp", "fsub", "lsl",   "lsr",   "move",  "movea",
+      "movem",
       "movep", "moves", "muls",
       "mulu", "neg",  "negx", "not",   "or",    "ori",   "rol",   "ror",
       "roxl", "roxr", "sub",  "suba",  "subi",  "subq",  "subx",  "tst"};
@@ -3567,7 +3572,8 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   LegacyMnemonicStorage.clear();
   const bool IsLegacySunFMovem = Name.equals_insensitive("fmovem");
   const bool IsLegacyFPUnaryInPlace = Name.equals_insensitive("fsqrtx") ||
-                                     Name.equals_insensitive("fabsx");
+                                     Name.equals_insensitive("fabsx") ||
+                                     Name.equals_insensitive("fnegx");
   int FPMaskClass = 0;
   if (IsLegacySunFMovem) {
     // GAS chooses FMOVEM's format from the register class in its mask. Find
@@ -3738,7 +3744,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     return Error(Loc, "unexpected token parsing operands");
   }
 
-  // The original NeXT assembler's one-register FSQRTX and FABSX forms encode
+  // The original NeXT assembler's one-register FSQRTX, FABSX and FNEGX forms encode
   // the register number into both the source and destination fields.
   if (IsLegacyFPUnaryInPlace && Operands.size() == 2) {
     const auto *Source = static_cast<const M68kOperand *>(Operands[1].get());

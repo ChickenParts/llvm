@@ -365,15 +365,38 @@ multiclass MxBiArOp_AF<string MN, SDNode NODE, bits<4> CMD> {
 
 defm ADD : MxBiArOp_DF<"add",  MxAdd, 1, 0xD, 0x6>;
 defm ADD : MxBiArOp_AF<"adda", MxAdd, 0xD>;
+// Keep dedicated ADDI data-register forms distinct from ADD with an immediate
+// effective-address source. Legacy ADDI spellings select the 0000 opcode
+// family, while code generation continues to use the existing ADD patterns.
+foreach SZ = [8, 16] in
+  def ADDI#SZ#"di" : MxBiArOp_R_RI_NoPattern<
+      "add", MxAdd, !cast<MxType>("MxType"#SZ#"d"), 0x6>;
 def ADDI32di : MxBiArOp_R_RI_NoPattern<"add", MxAdd, MxType32d, 0x6>;
 // ADD.L absolute-long memory-to-Dn uses the same destination/opmode encoding
 // as the other source-EA forms, with a four-byte absolute address extension.
 def ADD32db : MxBiArOp_R_RM<"add", MxAdd, MxType32d, MxDivPairAL32,
                             MxType32.BPat, 0xD,
                             MxEncAddrMode_abs<"opd", true>>;
+// Ordinary ADD absolute-long sources also accept unqualified data symbols.
+// Keep this MC-only because ADD32db retains the explicit divide-pair operand
+// class used by the existing decoder and code-generation path.
+def ADD32dbL : MxBiArOp_R_RM<"add", MxAdd, MxType32d, MxAbsAddrL, MxCP_AL,
+                             0xD, MxEncAddrMode_abs<"opd", true>> {
+  let Pattern = [];
+  let isAsmParserOnly = 1;
+}
 defm SUB : MxBiArOp_DF<"sub",  MxSub, 0, 0x9, 0x4>;
 defm SUB : MxBiArOp_AF<"suba", MxSub, 0x9>;
+foreach SZ = [8, 16] in
+  def SUBI#SZ#"di" : MxBiArOp_R_RI_NoPattern<
+      "sub", MxSub, !cast<MxType>("MxType"#SZ#"d"), 0x4>;
 def SUBI32di : MxBiArOp_R_RI_NoPattern<"sub", MxSub, MxType32d, 0x4>;
+
+// ADD to an absolute-long memory destination is data-alterable. This record
+// adds its encoding to the decoder; its empty pattern leaves code generation
+// unchanged.
+def ADD16bL : MxBiArOp_MR<"add", MxType16d, MxAbsAddrL, 0xD,
+                          MxEncAddrMode_abs<"dst", true>>;
 
 // ADDQ/SUBQ encode the quick value in a three-bit field, where zero denotes
 // eight. Keep the source operand constrained to constants in the architectural
@@ -471,6 +494,8 @@ def SUBQ32p : MxQuickOpMem<MxSize32, 1, MxARID32,
                            MxEncAddrMode_p<"dst">>;
 def SUBQ32f : MxQuickOpMem<MxSize32, 1, MxType32.FOp,
                            MxEncAddrMode_f<"dst">>;
+def SUBQ16p : MxQuickOpMem<MxSize16, 1, MxARID16,
+                           MxEncAddrMode_p<"dst">>;
 
 // SUBA.W sign-extends its immediate word to the 32-bit address register and
 // does not modify the condition codes.
@@ -698,6 +723,35 @@ foreach SZ = [8, 16, 32] in {
                                 !cast<MxOperand>("MxLogicalImm"#SZ#"Op")> {
     let isAsmParserOnly = 1;
   }
+
+  // The fused ANDI/ORI spellings also accept absolute-long destinations.
+  // Generic AND/OR records retain the existing immediate decoder selection.
+  def ANDI#SZ#"bL" : MxBiArOp_MI<"andi", !cast<MxType>("MxType"#SZ),
+                                 MxAbsAddrL, 0x2,
+                                 MxEncAddrMode_abs<"dst", true>,
+                                 !cast<MxOperand>("MxLogicalImm"#SZ#"Op")> {
+    let isAsmParserOnly = 1;
+  }
+  def ORI#SZ#"bL" : MxBiArOp_MI<"ori", !cast<MxType>("MxType"#SZ),
+                                MxAbsAddrL, 0x0,
+                                MxEncAddrMode_abs<"dst", true>,
+                                !cast<MxOperand>("MxLogicalImm"#SZ#"Op")> {
+    let isAsmParserOnly = 1;
+  }
+}
+
+// EORI immediate-to-memory is required by original FPSP code. These records
+// add the missing memory decoder forms without introducing code-generation
+// patterns, and retain width-specific validation and extension ordering.
+foreach SZ = [8, 16, 32] in {
+  def EORI#SZ#"ji" : MxBiArOp_MI<"eori", !cast<MxType>("MxType"#SZ),
+                                 !cast<MxType>("MxType"#SZ).JOp, 0xA,
+                                 MxEncAddrMode_j<"dst">,
+                                 !cast<MxOperand>("MxLogicalImm"#SZ#"Op")>;
+  def EORI#SZ#"bL" : MxBiArOp_MI<"eori", !cast<MxType>("MxType"#SZ),
+                                 MxAbsAddrL, 0xA,
+                                 MxEncAddrMode_abs<"dst", true>,
+                                 !cast<MxOperand>("MxLogicalImm"#SZ#"Op")>;
 }
 
 // ORI.W to a predecrement destination is used by the NeXT ROM startup code.
@@ -1889,6 +1943,25 @@ def : Pat<(fabs f64:$src), (FABS64fp_fp $src)>;
 def : Pat<(fsqrt f32:$src), (FSQRT32fp_fp $src)>;
 def : Pat<(fsqrt f64:$src), (FSQRT64fp_fp $src)>;
 
+// Native FPSP uses FABS.X with an indirect memory source. Add the missing
+// decoder form while leaving the existing register code-generation records
+// unchanged.
+class MxFAbsXIndirect
+    : MxInst<(outs MxOp32AddrMode_fpr.Op:$dst),
+             (ins MxOp32AddrMode_j.Op:$src),
+             "fabs.x\t$src, $dst", []> {
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881];
+  let mayLoad = 1;
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, MxEncAddrMode_j<"src">.EA),
+    (descend 0b010, 0b010, (operand "$dst", 3), 0b0011000)
+  );
+}
+
+def FABSX_EA_j : MxFAbsXIndirect;
+
 // These 68881 operations are not implemented by the M68040/M68060 FPU. They
 // are available on a discrete 68881/68882, or with an explicitly selected
 // runtime-emulation profile on CPUs that report them as unimplemented.
@@ -2201,6 +2274,26 @@ class MxFCmpImm32_MC
 }
 
 def FCMP_EA_Imm32 : MxFCmpImm32_MC;
+
+// Byte-integer FCMP still stores the source in a full immediate extension
+// word, with the byte in its low eight bits. Keep the operand width checked
+// before encoding so constants cannot be silently truncated.
+class MxFCmpImm8_MC
+    : MxInst<(outs),
+             (ins Mxi8imm:$src, MxOp32AddrMode_fpr.Op:$dst),
+             "fcmp.b\t$src, $dst", []> {
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Predicates = [AtLeastM68881];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000,
+             MxEncAddrMode_i<"src", 8>.EA),
+    (descend 0b010, 0b110, (operand "$dst", 3), 0b0111000),
+    MxEncAddrMode_i<"src", 8>.Supplement
+  );
+}
+
+def FCMP_EA_Imm8 : MxFCmpImm8_MC;
 
 // Legacy FPSP suffix spellings for source-format arithmetic and compare.
 def : MnemonicAlias<"fmuls", "fmul.s">;

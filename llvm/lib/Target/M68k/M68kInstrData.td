@@ -31,6 +31,25 @@
 //===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
+// EXG
+//===----------------------------------------------------------------------===//
+
+/// Exchange the contents of two data registers, two address registers, or a
+/// data register and an address register. EXG leaves the condition codes
+/// unchanged and is available on every supported M68k CPU.
+class MxEXG<MxOperand REG1, MxOperand REG2, bits<5> MODE>
+    : MxInst<(outs REG1:$dst1, REG2:$dst2),
+             (ins REG1:$src1, REG2:$src2), "exg\t$src1, $src2", []> {
+  let Constraints = "$dst1 = $src1, $dst2 = $src2";
+  let Inst = (descend 0b1100, (operand "$src1", 3), 0b1, MODE,
+                          (operand "$src2", 3));
+}
+
+def EXGdd : MxEXG<MxDRD32, MxDRD32, 0b01000>;
+def EXGaa : MxEXG<MxARD32, MxARD32, 0b01001>;
+def EXGda : MxEXG<MxDRD32, MxARD32, 0b10001>;
+
+//===----------------------------------------------------------------------===//
 // MOVE
 //===----------------------------------------------------------------------===//
 
@@ -362,6 +381,83 @@ def : Pat<(store   MxType32.BPat :$src, MxType32.BPat :$dst),
 
 def : Pat<(store   MxType32.BPat :$src, MxType32.JPat :$dst),
           (MOV32ji MxType32.JOp  :$dst, MxType32.IOp  :$src)>;
+
+// MOVEA shares MOVE's instruction encoding, but it has different register and
+// CCR semantics. Keep these spellings parser-only so the existing MOVE
+// code-generation and disassembly records stay unchanged.
+class MxMoveA<string size, dag outs, dag ins, MxMoveEncoding enc>
+    : MxInst<outs, ins, "movea."#size#"\t$src, $dst", []> {
+  let Inst = enc.Value;
+  let isAsmParserOnly = 1;
+}
+
+class MxMoveA_RR<MxType TYPE, MxMoveEncoding ENC,
+                 MxOpBundle SRC = !cast<MxOpBundle>(
+                     "MxOp"#TYPE.Size#"AddrMode_r")>
+    : MxMoveA<TYPE.Prefix, (outs MxARD32:$dst), (ins SRC.Op:$src), ENC>;
+
+class MxMoveA_RI<MxType TYPE, MxMoveEncoding ENC,
+                 MxImmOpBundle SRC = !cast<MxImmOpBundle>(
+                     "MxOp"#TYPE.Size#"AddrMode_i")>
+    : MxMoveA<TYPE.Prefix, (outs MxARD32:$dst), (ins SRC.Op:$src), ENC>;
+
+let mayLoad = 1 in
+class MxMoveA_RM<MxType TYPE, MxMoveEncoding ENC, MxOpBundle SRC>
+    : MxMoveA<TYPE.Prefix, (outs MxARD32:$dst), (ins SRC.Op:$src), ENC>;
+
+foreach TYPE = [MxType16, MxType32] in {
+  def MOVA # TYPE.Size # ar # TYPE.Postfix
+      : MxMoveA_RR<TYPE,
+                   MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
+                                  MxMoveDstOpEnc_a, MxMoveSrcOpEnc_r>>;
+
+  def MOVA # TYPE.Size # ai # TYPE.Postfix
+      : MxMoveA_RI<TYPE,
+                   MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
+                                  MxMoveDstOpEnc_a,
+                                  MxEncAddrMode_i<"src", TYPE.Size>>>;
+}
+
+foreach AM = MxMoveSrcAMs in
+foreach TYPE = [MxType16, MxType32] in
+def MOVA # TYPE.Size # a # AM # TYPE.Postfix
+    : MxMoveA_RM<TYPE,
+                 MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
+                                MxMoveDstOpEnc_a,
+                                !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>,
+                 !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_"#AM)>;
+
+// Preserve the Sun syntax's explicit full-format PC base-displacement widths.
+foreach TYPE = [MxType16, MxType32] in {
+  def MOVA # TYPE.Size # aPCIBD32W
+      : MxMoveA_RM<TYPE,
+                   MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
+                                  MxMoveDstOpEnc_a,
+                                  MxEncAddrMode_lbdw<"src">>,
+                   !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD32W")>;
+  def MOVA # TYPE.Size # aPCIBD16W
+      : MxMoveA_RM<TYPE,
+                   MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
+                                  MxMoveDstOpEnc_a,
+                                  MxEncAddrMode_Lbdw<"src">>,
+                   !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD16W")>;
+  def MOVA # TYPE.Size # aPCIBD32L
+      : MxMoveA_RM<TYPE,
+                   MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
+                                  MxMoveDstOpEnc_a,
+                                  MxEncAddrMode_lbdl<"src">>,
+                   !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD32L")> {
+    let isAsmParserOnly = 1;
+  }
+  def MOVA # TYPE.Size # aPCIBD16L
+      : MxMoveA_RM<TYPE,
+                   MxMoveEncoding<!cast<MxMoveSize>("MxMoveSize"#TYPE.Size),
+                                  MxMoveDstOpEnc_a,
+                                  MxEncAddrMode_Lbdl<"src">>,
+                   !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_PCIBD16L")> {
+    let isAsmParserOnly = 1;
+  }
+}
 
 //===----------------------------------------------------------------------===//
 // MOVEQ
@@ -1262,6 +1358,148 @@ def FMOVE32fp_e_l
 def MxFMoveAbsWOp : MxOpBundle<32, MxAbsAddrW, MxCP_AL>;
 def MxFMoveAbsLOp : MxOpBundle<32, MxAbsAddrL, MxCP_AL>;
 
+// Integer-format FMOVE uses the B/W/L format selector for both register and
+// memory operands.  Keep these MC-only until code generation models the
+// conversions to and from the floating-point register format.
+def FMOVEB_d_fp_MC
+    : MxFMove_EA_FP_MC<"b", 0b110, MxOp32AddrMode_d,
+                       MxEncAddrMode_d<"src">>;
+def FMOVEW_d_fp_MC
+    : MxFMove_EA_FP_MC<"w", 0b100, MxOp32AddrMode_d,
+                       MxEncAddrMode_d<"src">>;
+def FMOVEB_fp_d_MC
+    : MxFMove_FP_EA_MC<"b", 0b110, MxOp32AddrMode_d,
+                       MxEncAddrMode_d<"dst">>;
+def FMOVEW_fp_d_MC
+    : MxFMove_FP_EA_MC<"w", 0b100, MxOp32AddrMode_d,
+                       MxEncAddrMode_d<"dst">>;
+
+// FMOVE's integer format does not restrict the EA fields to memory widths:
+// the immediate extension is sized by the source data format, while absolute
+// address width remains an independent property of the address operand.
+def FMOVEB_i_fp_MC
+    : MxFMove_EA_FP_MC<"b", 0b110, MxOp8AddrMode_i,
+                       MxEncAddrMode_i<"src", 8>>;
+def FMOVEW_i_fp_MC
+    : MxFMove_EA_FP_MC<"w", 0b100, MxOp16AddrMode_i,
+                       MxEncAddrMode_i<"src", 16>>;
+
+let mayLoad = 1 in {
+foreach AM = ["j", "o", "e", "p", "f", "q"] in {
+  def FMOVEB # AM # _fp_MC
+      : MxFMove_EA_FP_MC<"b", 0b110,
+                         !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+                         !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
+  def FMOVEW # AM # _fp_MC
+      : MxFMove_EA_FP_MC<"w", 0b100,
+                         !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+                         !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
+}
+}
+
+// The preexisting postincrement load and absolute-long load records cover o
+// and absolute.L for the long-integer format.
+let mayLoad = 1 in {
+foreach AM = ["j", "e", "p", "f", "q"] in {
+  def FMOVEL # AM # _fp_MC
+      : MxFMove_EA_FP_MC<"l", 0b000,
+                         !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+                         !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
+}
+}
+
+let mayStore = 1 in {
+foreach AM = ["j", "o", "e", "p", "f"] in {
+  def FMOVEB_fp_ # AM # _MC
+      : MxFMove_FP_EA_MC<"b", 0b110,
+                         !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+                         !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM)>;
+  def FMOVEW_fp_ # AM # _MC
+      : MxFMove_FP_EA_MC<"w", 0b100,
+                         !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+                         !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM)>;
+}
+}
+
+// The existing predecrement long-integer store covers e.
+let mayStore = 1 in {
+foreach AM = ["j", "o", "p", "f"] in {
+  def FMOVEL_fp_ # AM # _MC
+      : MxFMove_FP_EA_MC<"l", 0b000,
+                         !cast<MxOpBundle>("MxOp32AddrMode_"#AM),
+                         !cast<MxEncMemOp>("MxMoveDstOpEnc_"#AM)>;
+}
+}
+
+let mayLoad = 1 in {
+  def FMOVEBAbsW_fp_MC
+      : MxFMove_EA_FP_MC<"b", 0b110, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"src">>;
+  def FMOVEBAbsL_fp_MC
+      : MxFMove_EA_FP_MC<"b", 0b110, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"src", true>>;
+  def FMOVEWAbsW_fp_MC
+      : MxFMove_EA_FP_MC<"w", 0b100, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"src">>;
+  def FMOVEWAbsL_fp_MC
+      : MxFMove_EA_FP_MC<"w", 0b100, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"src", true>>;
+  def FMOVELAbsW_fp_MC
+      : MxFMove_EA_FP_MC<"l", 0b000, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"src">>;
+}
+let mayStore = 1 in {
+  def FMOVEB_fp_AbsW_MC
+      : MxFMove_FP_EA_MC<"b", 0b110, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"dst">>;
+  def FMOVEB_fp_AbsL_MC
+      : MxFMove_FP_EA_MC<"b", 0b110, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"dst", true>>;
+  def FMOVEW_fp_AbsW_MC
+      : MxFMove_FP_EA_MC<"w", 0b100, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"dst">>;
+  def FMOVEW_fp_AbsL_MC
+      : MxFMove_FP_EA_MC<"w", 0b100, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"dst", true>>;
+  def FMOVEL_fp_AbsW_MC
+      : MxFMove_FP_EA_MC<"l", 0b000, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"dst">>;
+  def FMOVEL_fp_AbsL_MC
+      : MxFMove_FP_EA_MC<"l", 0b000, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"dst", true>>;
+}
+
+// FMOVE to and from an FPU control register also accepts absolute-long
+// memory. The selector in the coprocessor extension remains independent of
+// the effective-address field.
+let mayLoad = 1 in
+def FMOVE32AbsL_fpcs
+    : MxFMove_EA_FSYS<MxFMoveAbsLOp, MxEncAddrMode_abs<"src", true>>;
+let mayStore = 1 in
+def FMOVE32fpcs_AbsL
+    : MxFMove_FSYS_EA<MxFMoveAbsLOp, MxEncAddrMode_abs<"dst", true>>;
+
+// Source-format FADD/FSUB support Dn direct for the integer formats as well as
+// the existing immediate byte/word/long definitions below.
+def FADD_B_d_FP
+    : MxFAddSub_EA_FP_MC<"add", "b", 0b110, 0b0100010,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+def FADD_W_d_FP
+    : MxFAddSub_EA_FP_MC<"add", "w", 0b100, 0b0100010,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+def FADD_L_d_FP
+    : MxFAddSub_EA_FP_MC<"add", "l", 0b000, 0b0100010,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+def FSUB_B_d_FP
+    : MxFAddSub_EA_FP_MC<"sub", "b", 0b110, 0b0101000,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+def FSUB_W_d_FP
+    : MxFAddSub_EA_FP_MC<"sub", "w", 0b100, 0b0101000,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+def FSUB_L_d_FP
+    : MxFAddSub_EA_FP_MC<"sub", "l", 0b000, 0b0101000,
+                         MxOp32AddrMode_d, MxEncAddrMode_d<"src">>;
+
 // Absolute-word and absolute-long S/D loads and stores are legal FMOVE EAs.
 // Keep the additions MC-only; the existing patterned S/D forms above retain
 // their established code-generation behavior.
@@ -1534,6 +1772,19 @@ def FNOP : MxFPUCoprocessorOp<(outs), (ins), "fnop"> {
   let Inst = (ascend
     (descend 0b1111, 0b001, 0b010, 0b000000),
     0b0000000000000000
+  );
+}
+
+// FTST.X reads an FP register with R/M clear.  The otherwise unused
+// destination field is reserved zeroes; the operation mode is 0b0111010.
+def FTST80fp
+    : MxFPUCoprocessorOp<(outs), (ins MxOp80AddrMode_fpr.Op:$src),
+                         "ftst.x\t$src"> {
+  let Defs = [FPS];
+  let Uses = [FPC];
+  let Inst = (ascend
+    (descend 0b1111, 0b001, 0b000, 0b000000),
+    (descend 0b0, 0b0, 0b0, (operand "$src", 3), 0b000, 0b0111010)
   );
 }
 

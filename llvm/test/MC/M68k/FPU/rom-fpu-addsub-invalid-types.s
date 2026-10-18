@@ -7,7 +7,7 @@ fadd.s %fp0, %fp1
 fadd.l #9, %d2
 ; CHECK: error: invalid operand for instruction
 
-; This bounded batch supports D-register `.s` and immediate `.b/.w/.l`
-; sources; other source addressing modes remain outside its MC surface.
+; This bounded batch supports D-register and immediate integer sources;
+; byte memory sources remain outside its MC surface.
 fadd.b (%a0), %fp1
-; CHECK: error: unexpected token parsing operands
+; CHECK: error: invalid operand for instruction
