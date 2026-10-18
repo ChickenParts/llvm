@@ -549,6 +549,23 @@ defm SUBX : MxBiArOp_RFF<"subx", MxSubX, 0, 0x9>;
 //===----------------------------------------------------------------------===//
 
 defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2>;
+
+// Absolute memory sources use the same EA-to-Dn opcode family as other AND
+// sources. Keep these records assembler/disassembler-only so adding the
+// absolute-width operands does not change instruction-selection policy.
+foreach SZ = [8, 16, 32] in {
+  def AND#SZ#"dbW" : MxBiArOp_R_RM<"and", MxAnd,
+      !cast<MxType>("MxType"#SZ#"d"), MxAbsAddrW, MxCP_AL, 0xC,
+      MxEncAddrMode_abs<"opd">> {
+    let Pattern = [];
+  }
+  def AND#SZ#"dbL" : MxBiArOp_R_RM<"and", MxAnd,
+      !cast<MxType>("MxType"#SZ#"d"), MxAbsAddrL, MxCP_AL, 0xC,
+      MxEncAddrMode_abs<"opd", true>> {
+    let Pattern = [];
+  }
+}
+
 def ANDI32di : MxBiArOp_R_RI_NoPattern<"and", MxAnd, MxType32d, 0x2>;
 defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
 
