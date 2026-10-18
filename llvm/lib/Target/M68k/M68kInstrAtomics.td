@@ -65,22 +65,14 @@ class MxTASMem<MxOperand MEM, MxEncMemOp ENC>
   let Inst = (ascend (descend 0b0100101011, ENC.EA), ENC.Supplement);
 }
 
-// Explicit absolute widths use the same address match classes as long DIV.L
-// sources, which distinguish :w and :l without making the two parser matches
-// ambiguous.
-def MxTASAS8 : MxMemOp<(ops OtherVT), MxSize8, "B",
-                       "printDivPairAbsWMem", MxDivPairAbsWClass>;
-def MxTASAL8 : MxMemOp<(ops OtherVT), MxSize8, "b",
-                       "printDivPairAbsLMem", MxDivPairAbsLClass>;
-
 def TAS8d  : MxTASReg;
 def TAS8j  : MxTASMem<MxARI8,   MxEncAddrMode_j<"mem">>;
 def TAS8o  : MxTASMem<MxARIPI8, MxEncAddrMode_o<"mem">>;
 def TAS8e  : MxTASMem<MxARIPD8, MxEncAddrMode_e<"mem">>;
 def TAS8p  : MxTASMem<MxARID8,  MxEncAddrMode_p<"mem">>;
 def TAS8f  : MxTASMem<MxARII8,  MxEncAddrMode_f<"mem">>;
-def TAS8AS : MxTASMem<MxTASAS8, MxEncAddrMode_abs<"mem">>;
-def TAS8AL : MxTASMem<MxTASAL8, MxEncAddrMode_abs<"mem", true>>;
+def TAS8AS : MxTASMem<MxAbsAddrW, MxEncAddrMode_abs<"mem">>;
+def TAS8AL : MxTASMem<MxAbsAddrL, MxEncAddrMode_abs<"mem", true>>;
 
 let Predicates = [AtLeastM68020] in {
 class MxCASARIOp<bits<2> size_encoding, MxType type>
