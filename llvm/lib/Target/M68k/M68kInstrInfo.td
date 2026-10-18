@@ -306,6 +306,14 @@ let RenderMethod = "addAddrOperands" in {
   def MxMulLongAbsLClass : MxOpClass<"MulLongAbsL"> {
     let PredicateMethod = "isMulLongAbsL";
   }
+  // Width-aware absolute operands used by instructions whose data width is
+  // independent of the address-extension width.
+  def MxAbsAddrWClass : MxOpClass<"AbsAddrW"> {
+    let PredicateMethod = "isMulLongAbsW";
+  }
+  def MxAbsAddrLClass : MxOpClass<"AbsAddrL"> {
+    let PredicateMethod = "isMulLongAbsL";
+  }
 }
 def MxDivPairPCDClass : MxOpClass<"DivPairPCD"> {
   let PredicateMethod = "isDivPairPCD";
@@ -478,6 +486,14 @@ def MxMulLongAbsW : MxMemOp<(ops OtherVT), MxSize32, "B",
                             "printAbsWMem", MxMulLongAbsWClass>;
 def MxMulLongAbsL : MxMemOp<(ops OtherVT), MxSize32, "b",
                             "printAbsLMem", MxMulLongAbsLClass>;
+
+// General absolute-width operands for memory instructions. The match
+// predicates select short for in-range absolute addresses and long for
+// explicit :l, large constants, or unresolved symbols.
+def MxAbsAddrW : MxMemOp<(ops OtherVT), MxSize32, "B",
+                         "printAbsWMem", MxAbsAddrWClass>;
+def MxAbsAddrL : MxMemOp<(ops OtherVT), MxSize32, "b",
+                         "printAbsLMem", MxAbsAddrLClass>;
 
 def MxDivPairAS32 : MxMemOp<(ops OtherVT), MxSize32, "B", "printDivPairAbsWMem",
                            MxDivPairAbsWClass>;

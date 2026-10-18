@@ -394,8 +394,30 @@ multiclass MxQuickOpPostInc<bit IS_SUB> {
       !cast<MxOperand>("MxARIPI"#SZ), MxEncAddrMode_o<"dst">>;
 }
 
+// Quick arithmetic targets alterable memory EAs, but not address registers,
+// PC-relative addresses, or immediate operands. Keep the memory operand types
+// explicit so the generated parser records only those legal destination
+// classes. Postincrement is defined separately above.
+multiclass MxQuickOpAlterableMem<bit IS_SUB> {
+  foreach SZ = [8, 16, 32] in {
+    def NAME#SZ#"j" : MxQuickOpMem<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      !cast<MxType>("MxType"#SZ).JOp, MxEncAddrMode_j<"dst">>;
+    def NAME#SZ#"e" : MxQuickOpMem<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      !cast<MxType>("MxType"#SZ).EOp, MxEncAddrMode_e<"dst">>;
+    def NAME#SZ#"p" : MxQuickOpMem<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      !cast<MxType>("MxType"#SZ).POp, MxEncAddrMode_p<"dst">>;
+    def NAME#SZ#"f" : MxQuickOpMem<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      !cast<MxType>("MxType"#SZ).FOp, MxEncAddrMode_f<"dst">>;
+    def NAME#SZ#"B" : MxQuickOpMem<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      MxAbsAddrW, MxEncAddrMode_abs<"dst">>;
+    def NAME#SZ#"b" : MxQuickOpMem<!cast<MxSize>("MxSize"#SZ), IS_SUB,
+      MxAbsAddrL, MxEncAddrMode_abs<"dst", true>>;
+  }
+}
+
 defm ADDQ : MxQuickOpReg<0>;
 defm ADDQ : MxQuickOpPostInc<0>;
+defm ADDQ : MxQuickOpAlterableMem<0>;
 defm SUBQ : MxQuickOpReg<1>;
 defm SUBQ : MxQuickOpPostInc<1>;
 def SUBQ32p : MxQuickOpMem<MxSize32, 1, MxARID32,
