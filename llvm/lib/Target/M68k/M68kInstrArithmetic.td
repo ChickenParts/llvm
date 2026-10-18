@@ -48,6 +48,51 @@ def MxOpMode32_EA_d : MxOpModeEncoding<0b110>;
 def MxOpMode16_a_EA : MxOpModeEncoding<0b011>;
 def MxOpMode32_a_EA : MxOpModeEncoding<0b111>;
 
+// Logical immediates use the complete encoded field as their accepted range:
+// signed negative values and unsigned positive values are both valid. Keep
+// these parser match classes separate from the generic immediate operands,
+// which do not check that a constant fits before encoding.
+def MxLogicalImm8Class : AsmOperandClass {
+  let Name = "LogicalImm8";
+  let PredicateMethod = "isLogicalImm8";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
+def MxLogicalImm16Class : AsmOperandClass {
+  let Name = "LogicalImm16";
+  let PredicateMethod = "isLogicalImm16";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
+def MxLogicalImm32Class : AsmOperandClass {
+  let Name = "LogicalImm32";
+  let PredicateMethod = "isLogicalImm32";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
+def MxLogicalImm8Op : MxOp<i8, MxSize8, "i"> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printImmediate";
+  let ParserMatchClass = MxLogicalImm8Class;
+}
+
+def MxLogicalImm16Op : MxOp<i16, MxSize16, "i"> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printImmediate";
+  let ParserMatchClass = MxLogicalImm16Class;
+}
+
+def MxLogicalImm32Op : MxOp<i32, MxSize32, "i"> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printImmediate";
+  let ParserMatchClass = MxLogicalImm32Class;
+}
 
 //===----------------------------------------------------------------------===//
 // Encoding
@@ -142,8 +187,9 @@ class MxBiArOp_R_RI_xEA<string MN, SDNode NODE, MxType TYPE, bits<4> CMD>
 // Again, there are two ways to write an immediate to Dn register either dEA
 // opmode or using *I encoding, and again some instructions also support address
 // registers some do not.
-class MxBiArOp_R_RI<string MN, SDNode NODE, MxType TYPE, bits<4> CMD>
-    : MxInst<(outs TYPE.ROp:$dst), (ins TYPE.ROp:$src, TYPE.IOp:$opd),
+class MxBiArOp_R_RI<string MN, SDNode NODE, MxType TYPE, bits<4> CMD,
+                    MxOperand IMM = TYPE.IOp>
+    : MxInst<(outs TYPE.ROp:$dst), (ins TYPE.ROp:$src, IMM:$opd),
              MN#"i."#TYPE.Prefix#"\t$opd, $dst",
              [(set TYPE.VT:$dst, CCR, (NODE TYPE.VT:$src, TYPE.IPat:$opd))]> {
   let Inst = (ascend
@@ -162,8 +208,8 @@ class MxBiArOp_R_RI<string MN, SDNode NODE, MxType TYPE, bits<4> CMD>
 // while code generation continues to use the generic arithmetic
 // effective-address immediate forms above.
 class MxBiArOp_R_RI_NoPattern<string MN, SDNode NODE, MxType TYPE,
-                             bits<4> CMD>
-    : MxBiArOp_R_RI<MN, NODE, TYPE, CMD> {
+                             bits<4> CMD, MxOperand IMM = TYPE.IOp>
+    : MxBiArOp_R_RI<MN, NODE, TYPE, CMD, IMM> {
   let Pattern = [];
 }
 } // Constraints
@@ -185,8 +231,9 @@ class MxBiArOp_MR<string MN, MxType TYPE,
 }
 
 class MxBiArOp_MI<string MN, MxType TYPE,
-                  MxOperand MEMOpd, bits<4> CMD, MxEncMemOp DST_ENC>
-    : MxInst<(outs), (ins MEMOpd:$dst, TYPE.IOp:$opd),
+                  MxOperand MEMOpd, bits<4> CMD, MxEncMemOp DST_ENC,
+                  MxOperand IMM = TYPE.IOp>
+    : MxInst<(outs), (ins MEMOpd:$dst, IMM:$opd),
              MN#"."#TYPE.Prefix#"\t$opd, $dst", []> {
   let Inst = (ascend
     (descend 0b0000, CMD,
@@ -566,14 +613,21 @@ foreach SZ = [8, 16, 32] in {
   }
 }
 
-def ANDI32di : MxBiArOp_R_RI_NoPattern<"and", MxAnd, MxType32d, 0x2>;
+foreach SZ = [8, 16] in
+  def ANDI#SZ#"di" : MxBiArOp_R_RI_NoPattern<
+      "and", MxAnd, !cast<MxType>("MxType"#SZ#"d"), 0x2,
+      !cast<MxOperand>("MxLogicalImm"#SZ#"Op")>;
+
+def ANDI32di : MxBiArOp_R_RI_NoPattern<
+    "and", MxAnd, MxType32d, 0x2, MxLogicalImm32Op>;
 defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
 
 // ORI uses the immediate logical opcode family, not OR's effective-address
 // source form. Keep the data-register forms separate from OR#SZdi above.
 foreach SZ = [8, 16, 32] in
   def ORI#SZ#"di" : MxBiArOp_R_RI_NoPattern<
-      "or", MxOr, !cast<MxType>("MxType"#SZ#"d"), 0x0>;
+      "or", MxOr, !cast<MxType>("MxType"#SZ#"d"), 0x0,
+      !cast<MxOperand>("MxLogicalImm"#SZ#"Op")>;
 
 // The data-register forms above cover address-register indirect, displacement,
 // indexed, and PC-relative sources. Keep the postincrement source form
@@ -613,6 +667,37 @@ foreach SZ = [8, 16, 32] in {
   def OR#SZ#"bi" : MxBiArOp_MI<"or", !cast<MxType>("MxType"#SZ),
                                MxAL32, 0x0,
                                MxEncAddrMode_abs<"dst", true>>;
+}
+
+// Dedicated ANDI/ORI immediate operations also accept data-alterable
+// address-register indirect and displacement destinations. Keep these
+// assembler-only, with the existing AND/OR records retaining canonical
+// disassembly and code generation for these encodings.
+foreach SZ = [8, 16, 32] in {
+  def ANDI#SZ#"ji" : MxBiArOp_MI<"andi", !cast<MxType>("MxType"#SZ),
+                                 !cast<MxType>("MxType"#SZ).JOp, 0x2,
+                                 MxEncAddrMode_j<"dst">,
+                                 !cast<MxOperand>("MxLogicalImm"#SZ#"Op")> {
+    let isAsmParserOnly = 1;
+  }
+  def ANDI#SZ#"pi" : MxBiArOp_MI<"andi", !cast<MxType>("MxType"#SZ),
+                                 !cast<MxType>("MxType"#SZ).POp, 0x2,
+                                 MxEncAddrMode_p<"dst">,
+                                 !cast<MxOperand>("MxLogicalImm"#SZ#"Op")> {
+    let isAsmParserOnly = 1;
+  }
+  def ORI#SZ#"ji" : MxBiArOp_MI<"ori", !cast<MxType>("MxType"#SZ),
+                                !cast<MxType>("MxType"#SZ).JOp, 0x0,
+                                MxEncAddrMode_j<"dst">,
+                                !cast<MxOperand>("MxLogicalImm"#SZ#"Op")> {
+    let isAsmParserOnly = 1;
+  }
+  def ORI#SZ#"pi" : MxBiArOp_MI<"ori", !cast<MxType>("MxType"#SZ),
+                                !cast<MxType>("MxType"#SZ).POp, 0x0,
+                                MxEncAddrMode_p<"dst">,
+                                !cast<MxOperand>("MxLogicalImm"#SZ#"Op")> {
+    let isAsmParserOnly = 1;
+  }
 }
 
 // ORI.W to a predecrement destination is used by the NeXT ROM startup code.

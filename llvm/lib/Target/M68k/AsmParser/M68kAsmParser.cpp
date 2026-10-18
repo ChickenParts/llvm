@@ -275,6 +275,9 @@ public:
   // Imm
   bool isImm() const override;
   bool isFPImm32() const;
+  bool isLogicalImm8() const;
+  bool isLogicalImm16() const;
+  bool isLogicalImm32() const;
   bool isQuickImm() const;
   bool isShiftCount() const;
   void addImmOperands(MCInst &Inst, unsigned N) const;
@@ -595,6 +598,36 @@ std::unique_ptr<M68kOperand> M68kOperand::createToken(StringRef Token,
 // Imm
 bool M68kOperand::isImm() const { return Kind == KindTy::Imm; }
 bool M68kOperand::isFPImm32() const {
+  if (!isImm())
+    return false;
+
+  int64_t Value;
+  if (!Expr->evaluateAsAbsolute(Value))
+    return true;
+
+  return isInt<32>(Value) || isUInt<32>(Value);
+}
+bool M68kOperand::isLogicalImm8() const {
+  if (!isImm())
+    return false;
+
+  int64_t Value;
+  if (!Expr->evaluateAsAbsolute(Value))
+    return true;
+
+  return isInt<8>(Value) || isUInt<8>(Value);
+}
+bool M68kOperand::isLogicalImm16() const {
+  if (!isImm())
+    return false;
+
+  int64_t Value;
+  if (!Expr->evaluateAsAbsolute(Value))
+    return true;
+
+  return isInt<16>(Value) || isUInt<16>(Value);
+}
+bool M68kOperand::isLogicalImm32() const {
   if (!isImm())
     return false;
 
