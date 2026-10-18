@@ -137,7 +137,11 @@ offset generator. Execute it in the original guest, preserve both repeated
 outputs and pin their receipt. `NEXT_KERNEL_ASSYM_DIR` enables
 `kernel-assym-identity`, `kernel-locore-input`, `kernel-locore-preprocess` and
 `kernel-locore-object`. Input preparation and preprocessing pass with the
-approved `-fgnu-escaped-hash` mode; native locore assembly still exposes #188.
+approved `-fgnu-escaped-hash` mode; native MC68040 locore assembly now passes.
+The result is an inspected Mach-O relocatable, also reproduced byte-identically
+with the shared compiler. See
+[`NeXTSTEPLocoreBitOpsAcceptance.md`](../../../docs/NeXTSTEPLocoreBitOpsAcceptance.md)
+for #188 closure and remaining kernel link/runtime gates.
 See [`NeXTSTEPMachAssymAcceptance.md`](../../../docs/NeXTSTEPMachAssymAcceptance.md)
 for commands, dependency provenance, target-layout comparisons and limits.
 No host execution, generated-offset editing or assembly translation is used.
@@ -160,10 +164,11 @@ copying unchanged bytes. Every consumer build rechecks/restores copied inputs.
 
 All 36 streams preprocess; `binstr.o` and `tbldo.o` now assemble. Native static
 BFEXTU, immediate FPSYS loads and memory ADDQ reduce the remaining diagnostics
-to 625 across 34 failed files. Native MSP and absolute FMOVE loads also reduce
-locore to 13 diagnostics. #189's FP-name parser crash is fixed; the remaining native
+to 614 across 34 failed files after the native bit-field follow-up. Native TAS,
+MSP, FMOVE, AND and bit-field fixes clear locore's operand failures.
+#189's FP-name parser crash is fixed; the remaining native
 operands and aggregate link are #190.
 No complete FPSP assembly, linking or runtime acceptance is claimed.
 See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
 The latest operand checkpoint is
-[`NeXTSTEPQuickMSPAcceptance.md`](../../../docs/NeXTSTEPQuickMSPAcceptance.md).
+[`NeXTSTEPLocoreBitOpsAcceptance.md`](../../../docs/NeXTSTEPLocoreBitOpsAcceptance.md).

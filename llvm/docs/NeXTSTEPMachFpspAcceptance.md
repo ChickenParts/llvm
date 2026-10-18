@@ -134,10 +134,21 @@ verified. The aggregate remains absent. See
 relocation, review, consumer and shared-toolchain results, including the MSP
 and absolute FMOVE fixes that reduce locore to 13 diagnostics.
 
+## Locore bit-field follow-up (2026-10-18 UTC)
+
+Native BFFFO and bounded BFCLR/BFSET support reduces FPSP diagnostics from
+625 to **614**, with zero assertions and the same **2/36 objects**. All 36
+preprocessing outputs and all identity guards remain valid; the aggregate is
+still absent. Original kernel locore now assembles as MC68040 Mach-O after
+the related TAS and AND absolute-memory fixes. See
+[NeXTSTEPLocoreBitOpsAcceptance.md](NeXTSTEPLocoreBitOpsAcceptance.md) for
+the scoped native support, shared toolchain checks and #188 closure.
+
 ## Remaining gates
 
 #190 tracks native FPSP operand coverage and the aggregate relocatable link;
-some bit-field/effective-address work overlaps kernel locore #188. Unsupported
+broader bit-field/effective-address support remains beyond #188's completed
+original locore assembly gate. Unsupported
 instructions require root-cause compiler fixes and encoding/CPU tests rather
 than source/opcode rewriting. Full FPSP runtime acceptance and kernel linking
 and boot of a source-built mk-108.1 remain open under #97.
