@@ -104,11 +104,15 @@ and reads literal source lists without executing the generated Makefile.
 are explicit `NEXT_KERNEL_C_FLAGS` / `NEXT_KERNEL_ASM_FLAGS` cache strings.
 No SDK Mach interfaces substitute for missing original kernel inputs.
 
-The current profile compiles 243/250 C and 3/3 assembly inputs; generated ioconf.c
-fails on the original generator's argument-evaluation dependency. See
+The latest profile compiles 247/250 C and 3/3 assembly inputs; a fresh original
+config-generator run with explicit `NEXT_CONFIG_C_FLAGS=-fnext-argument-evaluation-order`
+also produces a compilable, correctly populated `ioconf.c`. See
+[`NeXTSTEPKernelLanguageModesAcceptance.md`](../../../docs/NeXTSTEPKernelLanguageModesAcceptance.md)
+for the approved default-off modes, exact remaining #187 failures and shared
+compiler validation. Earlier checkpoints are recorded in
 [`NeXTSTEPMachReleaseCompileAcceptance.md`](../../../docs/NeXTSTEPMachReleaseCompileAcceptance.md)
 and [`NeXTSTEPEscapedHashAcceptance.md`](../../../docs/NeXTSTEPEscapedHashAcceptance.md)
-for exact flags, failed rules and #184/#186/#187. These targets intentionally expose
+for their exact flags and failed rules. These targets intentionally expose
 remaining failures. No kernel executable or boot acceptance is claimed.
 
 ## Original MIG generation
