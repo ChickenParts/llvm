@@ -16465,6 +16465,67 @@ static ExprResult buildGNULValueCastAssignment(
   return PseudoObjectExpr::Create(S.Context, Syntax, Semantics, 2);
 }
 
+/// The ordinary C conditional operator converts its scalar arms to values.
+/// For the opt-in GNU conditional-lvalue assignment, recover the original
+/// object designator by removing only the implicit conversions surrounding
+/// that lvalue-to-rvalue conversion. Explicit casts remain prvalues.
+static Expr *getGNUConditionalLValueArm(Expr *E) {
+  E = E->IgnoreParens();
+  Expr *Original = E;
+  bool SawLValueToRValue = false;
+  while (auto *ICE = dyn_cast<ImplicitCastExpr>(E)) {
+    SawLValueToRValue |= ICE->getCastKind() == CK_LValueToRValue;
+    E = ICE->getSubExpr()->IgnoreParens();
+  }
+  return SawLValueToRValue ? E : Original;
+}
+
+static bool useGNUConditionalLValues(const LangOptions &LangOpts) {
+  return LangOpts.GNUConditionalLValues && !LangOpts.CPlusPlus &&
+         !LangOpts.OpenCL && !LangOpts.HLSL;
+}
+
+/// Build the assignment as a pseudo-object whose first semantic expression
+/// binds the RHS. The conditional then performs one ordinary assignment
+/// through the selected original arm, retaining that arm's bitfield layout.
+static ExprResult buildGNUConditionalLValueAssignment(
+    Sema &S, SourceLocation OpLoc, Expr *LHS, Expr *RHS,
+    ConditionalOperator *Conditional, Expr *TrueArm, Expr *FalseArm,
+    bool ForFoldExpression) {
+  ExprResult ConvertedRHS = S.DefaultFunctionArrayLvalueConversion(RHS);
+  if (ConvertedRHS.isInvalid())
+    return ExprError();
+
+  auto *RHSValue = new (S.Context) OpaqueValueExpr(
+      ConvertedRHS.get()->getExprLoc(), ConvertedRHS.get()->getType(),
+      ConvertedRHS.get()->getValueKind(), ConvertedRHS.get()->getObjectKind(),
+      ConvertedRHS.get());
+
+  ExprResult TrueStore = S.CreateBuiltinBinOp(
+      OpLoc, BO_Assign, TrueArm, RHSValue, ForFoldExpression);
+  if (TrueStore.isInvalid())
+    return ExprError();
+  ExprResult FalseStore = S.CreateBuiltinBinOp(
+      OpLoc, BO_Assign, FalseArm, RHSValue, ForFoldExpression);
+  if (FalseStore.isInvalid())
+    return ExprError();
+
+  QualType ResultTy = TrueStore.get()->getType().getUnqualifiedType();
+  Expr *SelectedStore = new (S.Context) ConditionalOperator(
+      Conditional->getCond(), Conditional->getQuestionLoc(), TrueStore.get(),
+      Conditional->getColonLoc(), FalseStore.get(), ResultTy, VK_PRValue,
+      OK_Ordinary);
+
+  Expr *Syntax = BinaryOperator::Create(
+      S.Context, LHS, RHS, BO_Assign, ResultTy, VK_PRValue, OK_Ordinary,
+      OpLoc, S.CurFPFeatureOverrides());
+
+  SmallVector<Expr *, 2> Semantics;
+  Semantics.push_back(RHSValue);
+  Semantics.push_back(SelectedStore);
+  return PseudoObjectExpr::Create(S.Context, Syntax, Semantics, 1);
+}
+
 ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
                                     BinaryOperatorKind Opc, Expr *LHSExpr,
                                     Expr *RHSExpr, bool ForFoldExpression) {
@@ -16497,6 +16558,41 @@ ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
 
   if (!LHS.isUsable() || !RHS.isUsable())
     return ExprError();
+
+  if (Opc == BO_Assign && useGNUConditionalLValues(getLangOpts())) {
+    if (auto *Conditional = dyn_cast<ConditionalOperator>(
+            LHSExpr->IgnoreParens())) {
+      Expr *TrueArm = getGNUConditionalLValueArm(
+          Conditional->getTrueExpr());
+      Expr *FalseArm = getGNUConditionalLValueArm(
+          Conditional->getFalseExpr());
+      auto IsObjectLValue = [](const Expr *E) {
+        return E->isLValue() && isGNULValueCastObject(E) &&
+               E->getType()->isScalarType() &&
+               !E->getType()->isAtomicType();
+      };
+
+      if (IsObjectLValue(TrueArm) && IsObjectLValue(FalseArm) &&
+          Context.hasSameType(TrueArm->getType().getCanonicalType(),
+                              FalseArm->getType().getCanonicalType())) {
+        if (CheckForModifiableLvalue(TrueArm, OpLoc, *this) ||
+            CheckForModifiableLvalue(FalseArm, OpLoc, *this))
+          return ExprError();
+
+        checkTypeSupport(TrueArm->getType(), OpLoc, /*ValueDecl*/ nullptr);
+        checkTypeSupport(FalseArm->getType(), OpLoc, /*ValueDecl*/ nullptr);
+        checkTypeSupport(RHSExpr->getType(), OpLoc, /*ValueDecl*/ nullptr);
+        CheckArrayAccess(TrueArm);
+        CheckArrayAccess(FalseArm);
+        CheckArrayAccess(RHSExpr);
+        RecordModifiableNonNullParam(*this, TrueArm);
+        RecordModifiableNonNullParam(*this, FalseArm);
+        return buildGNUConditionalLValueAssignment(
+            *this, OpLoc, LHSExpr, RHSExpr, Conditional, TrueArm, FalseArm,
+            ForFoldExpression);
+      }
+    }
+  }
 
   if (getLangOpts().OpenCL) {
     QualType LHSTy = LHSExpr->getType();

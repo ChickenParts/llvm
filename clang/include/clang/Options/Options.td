@@ -3287,6 +3287,16 @@ defm gnu_lvalue_casts : BoolFOption<"gnu-lvalue-casts",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Treat casts of modifiable objects as assignable GNU C lvalues">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_conditional_lvalues : BoolFOption<"gnu-conditional-lvalues",
+  LangOpts<"GNUConditionalLValues">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Allow simple assignment through conditional GNU C destinations">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm next_argument_evaluation_order : BoolFOption<"next-argument-evaluation-order",
+  LangOpts<"NextArgumentEvaluationOrder">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Evaluate C and Objective-C call arguments right to left">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu_escaped_hash : BoolFOption<"gnu-escaped-hash",
   LangOpts<"GNUEscapedHash">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

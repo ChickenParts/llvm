@@ -1178,6 +1178,10 @@ RValue CodeGenFunction::EmitBlockCallExpr(const CallExpr *E,
   QualType FnType = BPT->getPointeeType();
   ASTContext &Ctx = getContext();
   CallArgList Args;
+  EvaluationOrder Order = EvaluationOrder::Default;
+  if (getLangOpts().NextArgumentEvaluationOrder &&
+      !getLangOpts().CPlusPlus)
+    Order = EvaluationOrder::ForceRightToLeft;
 
   llvm::Value *FuncPtr = nullptr;
 
@@ -1194,7 +1198,8 @@ RValue CodeGenFunction::EmitBlockCallExpr(const CallExpr *E,
         Ctx.getAddrSpaceQualType(Ctx.VoidTy, LangAS::opencl_generic));
     Args.add(RValue::get(BlockDescriptor), VoidPtrQualTy);
     // And the rest of the arguments.
-    EmitCallArgs(Args, FnType->getAs<FunctionProtoType>(), E->arguments());
+    EmitCallArgs(Args, FnType->getAs<FunctionProtoType>(), E->arguments(),
+                 /*AC=*/AbstractCallee(), /*ParamsToSkip=*/0, Order);
 
     // We *can* call the block directly unless it is a function argument.
     if (!isa<ParmVarDecl>(E->getCalleeDecl()))
@@ -1215,7 +1220,8 @@ RValue CodeGenFunction::EmitBlockCallExpr(const CallExpr *E,
     BlockPtr = Builder.CreatePointerCast(BlockPtr, VoidPtrTy);
     Args.add(RValue::get(BlockPtr), Ctx.VoidPtrTy);
     // And the rest of the arguments.
-    EmitCallArgs(Args, FnType->getAs<FunctionProtoType>(), E->arguments());
+    EmitCallArgs(Args, FnType->getAs<FunctionProtoType>(), E->arguments(),
+                 /*AC=*/AbstractCallee(), /*ParamsToSkip=*/0, Order);
 
     // Load the function.
     Func = Builder.CreateAlignedLoad(VoidPtrTy, FuncPtr, getPointerAlign());

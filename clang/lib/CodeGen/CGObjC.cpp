@@ -679,7 +679,14 @@ RValue CodeGenFunction::EmitObjCMessageExpr(const ObjCMessageExpr *E,
   QualType ResultType = method ? method->getReturnType() : E->getType();
 
   CallArgList Args;
-  EmitCallArgs(Args, method, E->arguments(), /*AC*/AbstractCallee(method));
+  // Apply the C compatibility mode to message arguments, leaving the receiver
+  // evaluation above this point unchanged.
+  EvaluationOrder Order = EvaluationOrder::Default;
+  if (getLangOpts().NextArgumentEvaluationOrder &&
+      !getLangOpts().CPlusPlus)
+    Order = EvaluationOrder::ForceRightToLeft;
+  EmitCallArgs(Args, method, E->arguments(), /*AC*/AbstractCallee(method),
+               /*ParamsToSkip=*/0, Order);
 
   // For delegate init calls in ARC, do an unsafe store of null into
   // self.  This represents the call taking direct ownership of that

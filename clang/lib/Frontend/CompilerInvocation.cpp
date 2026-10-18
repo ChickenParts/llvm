@@ -4195,6 +4195,13 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     Opts.GNUIncompleteExternArrays = false;
   }
 
+  if (Opts.NextArgumentEvaluationOrder && IK.getLanguage() != Language::C &&
+      IK.getLanguage() != Language::ObjC) {
+    Diags.Report(diag::err_drv_argument_only_allowed_with)
+        << "-fnext-argument-evaluation-order" << "C or Objective-C";
+    Opts.NextArgumentEvaluationOrder = false;
+  }
+
   if (Opts.GNUKNRCalls && IK.getLanguage() != Language::C &&
       IK.getLanguage() != Language::ObjC) {
     Diags.Report(diag::err_drv_argument_only_allowed_with)

@@ -7837,6 +7837,10 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
   // destruction order is not necessarily reverse construction order.
   // FIXME: Revisit this based on C++ committee response to unimplementability.
   EvaluationOrder Order = EvaluationOrder::Default;
+  // The opt-in NeXT C mode matches the archived M68k compiler's argument order.
+  if (getLangOpts().NextArgumentEvaluationOrder &&
+      !getLangOpts().CPlusPlus)
+    Order = EvaluationOrder::ForceRightToLeft;
   bool StaticOperator = false;
   if (auto *OCE = dyn_cast<CXXOperatorCallExpr>(E)) {
     if (OCE->isAssignmentOp())

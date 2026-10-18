@@ -38,6 +38,35 @@ not change C++ semantics. Assignments through casts of const objects and casts
 of non-objects remain invalid, and cast types outside the scalar types continue
 to use ordinary diagnostics.
 
+## GNU C conditional assignment destinations
+
+The default-off `-fgnu-conditional-lvalues` option allows a direct ordinary
+conditional expression to be the destination of simple assignment in C and
+Objective-C. Its two arms must be modifiable scalar object lvalues with the
+same canonical type and top-level qualifiers. Bit-fields may have different
+widths; the selected field retains its own store and truncation behavior.
+
+The right-hand value is evaluated once before the condition. The condition
+is evaluated once and only the selected arm is evaluated and assigned. Matching
+`volatile` arms retain volatile access; const, atomic, mismatched and non-lvalue
+arms remain invalid. This bounded option does not enable compound assignment,
+increment, address-taking or GNU omitted-middle conditional destinations.
+`-fno-gnu-conditional-lvalues` disables it, and C++ behavior is unchanged.
+
+## NeXT C argument evaluation order
+
+The default-off `-fnext-argument-evaluation-order` option selects right-to-left
+evaluation of explicit call arguments in C and Objective-C, including
+Objective-C message arguments. Each argument is evaluated once. The function
+designator and message receiver keep their ordinary sequencing, and argument
+values retain their declared ABI positions, types and promotions.
+
+This reproduces the archived NeXT M68k compiler's argument evaluation policy.
+It does not change ordinary defaults, repair conflicting side effects, or alter
+calling conventions. C++ and Objective-C++ reject the option.
+`-fno-next-argument-evaluation-order` restores normal ordering; when both forms
+are present the last option wins.
+
 ## GNU static function redeclarations
 
 The opt-in `-fgnu-static-redecl` flag enables the historical GNU C rule that a
