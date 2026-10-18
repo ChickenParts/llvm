@@ -88,6 +88,8 @@ LANGOPT(GNUKeywords       , 1, 1, NotCompatible, "GNU keywords")
 LANGOPT(GNULValueCasts    , 1, 0, NotCompatible, "GNU C cast expressions are assignable")
 LANGOPT(GNUConditionalLValues, 1, 0, NotCompatible,
         "GNU C conditional destinations in simple assignments")
+LANGOPT(GNUImplicitFunctionRedeclarations, 1, 0, NotCompatible,
+        "GNU C scoped implicit function redeclarations")
 LANGOPT(NextArgumentEvaluationOrder, 1, 0, NotCompatible,
         "NeXT C right-to-left argument evaluation")
 LANGOPT(GNUEscapedHash    , 1, 0, NotCompatible,

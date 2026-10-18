@@ -7880,6 +7880,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                     options::OPT_fno_gnu_lvalue_casts);
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_conditional_lvalues,
                     options::OPT_fno_gnu_conditional_lvalues);
+  Args.addOptInFlag(CmdArgs, options::OPT_fgnu_implicit_function_redeclarations,
+                    options::OPT_fno_gnu_implicit_function_redeclarations);
   Args.addOptInFlag(CmdArgs, options::OPT_fnext_argument_evaluation_order,
                     options::OPT_fno_next_argument_evaluation_order);
   Args.addOptInFlag(CmdArgs, options::OPT_fgnu_escaped_hash,

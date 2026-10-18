@@ -53,6 +53,22 @@ arms remain invalid. This bounded option does not enable compound assignment,
 increment, address-taking or GNU omitted-middle conditional destinations.
 `-fno-gnu-conditional-lvalues` disables it, and C++ behavior is unchanged.
 
+## GNU C scoped implicit function redeclarations
+
+The default-off `-fgnu-implicit-function-redeclarations` option allows an external
+function declaration in C or Objective-C to establish a separate declaration
+chain when an earlier call implicitly declared that function in a different
+scope. The earlier call retains its implicit return type and default argument
+promotions; calls after a visible explicit declaration follow that declaration.
+The ordinary implicit-declaration warning is not disabled.
+
+This bounded historical compatibility option preserves checks between explicit
+declarations, conflicts in the same scope, builtins, and static/external linkage.
+It does not repair ABI inconsistencies in legacy source or enable traditional C
+semantics. C++ and Objective-C++ reject the positive option.
+`-fno-gnu-implicit-function-redeclarations` restores normal checking; the last
+option wins. This option is independent of `-fgnu-knr-calls`.
+
 ## NeXT C argument evaluation order
 
 The default-off `-fnext-argument-evaluation-order` option selects right-to-left

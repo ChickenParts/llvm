@@ -7359,6 +7359,105 @@ isOutOfScopePreviousDeclaration(NamedDecl *PrevDecl, DeclContext *DC,
   return true;
 }
 
+/// Determine whether FD is the implicit int/no-prototype declaration made
+/// for a call to an undeclared function. Builtin declarations are implicit as
+/// well, but must keep their existing redeclaration checks.
+static bool isCallCreatedImplicitFunction(const FunctionDecl *FD) {
+  return FD->isImplicit() && !FD->getBuiltinID() &&
+         FD->getType()->isFunctionNoProtoType() &&
+         FD->getReturnType()->isSpecificBuiltinType(BuiltinType::Int);
+}
+
+/// Whether every declaration in FD's redeclaration chain is a call-created
+/// implicit declaration. If an explicit declaration has already joined the
+/// chain, the entity must retain the ordinary redeclaration checks.
+static bool hasOnlyCallCreatedImplicitRedeclarations(const FunctionDecl *FD) {
+  for (const FunctionDecl *Redecl : FD->redecls())
+    if (!isCallCreatedImplicitFunction(Redecl))
+      return false;
+  return true;
+}
+
+/// Return the most recent explicit declaration in FD's redeclaration chain,
+/// if there is one. The locally-scoped extern lookup can return the first
+/// implicit declaration even after a compatible explicit declaration has
+/// joined its chain.
+static FunctionDecl *getMostRecentExplicitRedeclaration(FunctionDecl *FD) {
+  for (FunctionDecl *Redecl = FD->getMostRecentDecl(); Redecl;
+       Redecl = Redecl->getPreviousDecl())
+    if (!Redecl->isImplicit())
+      return Redecl;
+  return nullptr;
+}
+
+/// Avoid querying New's formal linkage before it is linked into a redeclaration
+/// chain: doing so can cache linkage too early for setPreviousDecl(). In C,
+/// static storage class and internal_linkage are the cases this mode excludes.
+static bool
+hasExternalLinkageForImplicitRedeclaration(const FunctionDecl *New) {
+  return New->getStorageClass() != SC_Static &&
+         !New->hasAttr<InternalLinkageAttr>();
+}
+
+/// Whether the GNU implicit-function redeclaration mode may separate this
+/// prior implicit declaration from a later external declaration.
+static bool
+canSeparateImplicitFunctionRedeclaration(Sema &S, const FunctionDecl *Previous,
+                                         const FunctionDecl *New) {
+  return S.getLangOpts().GNUImplicitFunctionRedeclarations &&
+         !S.getLangOpts().CPlusPlus &&
+         isCallCreatedImplicitFunction(Previous) &&
+         hasOnlyCallCreatedImplicitRedeclarations(Previous) &&
+         !New->isImplicit() && !New->getBuiltinID() &&
+         hasExternalLinkageForImplicitRedeclaration(New);
+}
+
+/// Whether Previous is a call-created implicit declaration that is outside the
+/// scope of New. Local extern declarations have translation-unit semantic
+/// contexts, so use the lexical context and scope to make this distinction.
+static bool
+isOutOfScopeCallCreatedImplicitFunction(Sema &S, const FunctionDecl *Previous,
+                                        FunctionDecl *New, Scope *ScopeForNew) {
+  if (!ScopeForNew ||
+      !canSeparateImplicitFunctionRedeclaration(S, Previous, New))
+    return false;
+
+  // A file-scope declaration has no lexical function scope to compare against;
+  // compare lexical contexts directly. For block-scope declarations, the
+  // Scope API distinguishes a declaration in this scope from one in a
+  // different function or block.
+  if (New->getLexicalDeclContext()->getRedeclContext()->isTranslationUnit())
+    return !Previous->getLexicalDeclContext()
+                ->getRedeclContext()
+                ->isTranslationUnit();
+
+  return !S.isDeclInScope(const_cast<FunctionDecl *>(Previous),
+                          New->getLexicalDeclContext(), ScopeForNew,
+                          /*AllowInlineNamespace*/ false);
+}
+
+/// Remove only out-of-scope call-created implicit declarations from the
+/// candidate set for a later external function declaration. Declarations in
+/// the current scope and all explicit declarations remain available for the
+/// ordinary redeclaration checks.
+static void filterOutScopedImplicitFunctionRedeclarations(
+    Sema &S, LookupResult &Previous, FunctionDecl *NewFD, Scope *ScopeForNew) {
+  if (!S.getLangOpts().GNUImplicitFunctionRedeclarations ||
+      S.getLangOpts().CPlusPlus ||
+      !hasExternalLinkageForImplicitRedeclaration(NewFD))
+    return;
+
+  LookupResult::Filter Filter = Previous.makeFilter();
+  while (Filter.hasNext()) {
+    auto *PreviousFD = dyn_cast<FunctionDecl>(Filter.next());
+    if (!PreviousFD || !isOutOfScopeCallCreatedImplicitFunction(
+                           S, PreviousFD, NewFD, ScopeForNew))
+      continue;
+    Filter.erase();
+  }
+  Filter.done();
+}
+
 static void SetNestedNameSpecifier(Sema &S, DeclaratorDecl *DD, Declarator &D) {
   CXXScopeSpec &SS = D.getCXXScopeSpec();
   if (!SS.isSet()) return;
@@ -9132,15 +9231,38 @@ static bool checkGlobalOrExternCConflict(
 ///   with the same name that appear in different scopes refer to the same
 ///   [entity]. An entity with C language linkage shall not be declared with
 ///   the same name as an entity in global scope.
-template<typename T>
-static bool checkForConflictWithNonVisibleExternC(Sema &S, const T *ND,
-                                                  LookupResult &Previous) {
+template <typename T>
+static bool
+checkForConflictWithNonVisibleExternC(Sema &S, const T *ND,
+                                      LookupResult &Previous,
+                                      Scope *ScopeForNew = nullptr) {
   if (!S.getLangOpts().CPlusPlus) {
     // In C, when declaring a global variable, look for a corresponding 'extern'
     // variable declared in function scope. We don't need this in C++, because
     // we find local extern decls in the surrounding file-scope DeclContext.
     if (ND->getDeclContext()->getRedeclContext()->isTranslationUnit()) {
-      if (NamedDecl *Prev = S.findLocallyScopedExternCDecl(ND->getDeclName())) {
+      DeclContext::lookup_result LocalExterns =
+          S.Context.getExternCContextDecl()->lookup(ND->getDeclName());
+      for (NamedDecl *Prev : LocalExterns) {
+        if (S.getLangOpts().GNUImplicitFunctionRedeclarations) {
+          if (auto *NewFD = dyn_cast<FunctionDecl>(ND)) {
+            if (!NewFD->isImplicit() && !NewFD->getBuiltinID() &&
+                hasExternalLinkageForImplicitRedeclaration(NewFD)) {
+              if (auto *PreviousFD = dyn_cast<FunctionDecl>(Prev)) {
+                if (isCallCreatedImplicitFunction(PreviousFD))
+                  if (FunctionDecl *Explicit =
+                          getMostRecentExplicitRedeclaration(PreviousFD))
+                    Prev = Explicit;
+                PreviousFD = dyn_cast<FunctionDecl>(Prev);
+                if (PreviousFD &&
+                    isOutOfScopeCallCreatedImplicitFunction(
+                        S, PreviousFD, const_cast<FunctionDecl *>(NewFD),
+                        ScopeForNew))
+                  continue;
+              }
+            }
+          }
+        }
         Previous.clear();
         Previous.addDecl(Prev);
         return true;
@@ -10912,6 +11034,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
                        D.getCXXScopeSpec().isNotEmpty() ||
                        isMemberSpecialization ||
                        isFunctionTemplateSpecialization);
+  filterOutScopedImplicitFunctionRedeclarations(*this, Previous, NewFD, S);
 
   LoadExternalExtnameUndeclaredIdentifiers();
 
@@ -12715,7 +12838,7 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
 
   // Check for a previous extern "C" declaration with this name.
   if (!Redeclaration &&
-      checkForConflictWithNonVisibleExternC(*this, NewFD, Previous)) {
+      checkForConflictWithNonVisibleExternC(*this, NewFD, Previous, S)) {
     if (!Previous.empty()) {
       // This is an extern "C" declaration with the same name as a previous
       // declaration, and thus redeclares that entity...

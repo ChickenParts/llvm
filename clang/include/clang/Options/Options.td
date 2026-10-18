@@ -3292,6 +3292,12 @@ defm gnu_conditional_lvalues : BoolFOption<"gnu-conditional-lvalues",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow simple assignment through conditional GNU C destinations">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_implicit_function_redeclarations
+    : BoolFOption<"gnu-implicit-function-redeclarations",
+  LangOpts<"GNUImplicitFunctionRedeclarations">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Allow different-scope GNU C redeclarations after implicit function calls">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm next_argument_evaluation_order : BoolFOption<"next-argument-evaluation-order",
   LangOpts<"NextArgumentEvaluationOrder">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
