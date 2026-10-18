@@ -162,13 +162,11 @@ the execution root containing `RESULT.json` and `guest-output/` to enable
 converter, original inputs, both complete output sets and all statuses before
 copying unchanged bytes. Every consumer build rechecks/restores copied inputs.
 
-All 36 streams preprocess; 18/36 objects now assemble. Native bit-fields,
-dynamic FMOVEM, CMP2 and ROXR reduce remaining diagnostics to 53 across
-18 failed files. Native TAS,
-MSP, FMOVE, AND and bit-field fixes clear locore's operand failures.
-#189's FP-name parser crash is fixed; the remaining native
-operands and aggregate link are #190.
-No complete FPSP assembly, linking or runtime acceptance is claimed.
+All 36 streams preprocess and **36/36 objects assemble** with zero operand
+diagnostics/assertions. The original-order `fpsp.o` relocatable aggregate links
+through the maintained target and is byte-identical with the shared compiler.
+Locore remains byte-identical. #189 and #192 are fixed; #190's assembly/link
+gate is complete. Full kernel linking, FPSP runtime and kernel boot remain #97.
 See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
-The latest operand checkpoint is
-[`NeXTSTEPFPSPOperandClosureAcceptance.md`](../../../docs/NeXTSTEPFPSPOperandClosureAcceptance.md).
+The latest checkpoint is
+[`NeXTSTEPFPSPCompleteAssemblyAcceptance.md`](../../../docs/NeXTSTEPFPSPCompleteAssemblyAcceptance.md).

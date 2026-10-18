@@ -186,11 +186,20 @@ truncation #192 is fixed with direct and forward-definition checks. See
 [NeXTSTEPFPSPOperandClosureAcceptance.md](NeXTSTEPFPSPOperandClosureAcceptance.md)
 for scope, tests and remaining gates.
 
+## Complete original FPSP assembly (2026-10-18 UTC)
+
+All **36/36 objects** and the **original-order relocatable aggregate** now
+build with zero diagnostics/assertions. Feature and shared aggregates are
+byte-identical; locore and all source/generator/output identities remain
+unchanged. Both compilers pass 477 MC/code-generation tests, 28 independent
+encoding/disassembly probes and 20 immediate checks. See
+[NeXTSTEPFPSPCompleteAssemblyAcceptance.md](NeXTSTEPFPSPCompleteAssemblyAcceptance.md).
+This completes #190's assembly/link gate, not FPSP runtime or full kernel boot.
+
 ## Remaining gates
 
-#190 tracks native FPSP operand coverage and the aggregate relocatable link;
-broader bit-field/effective-address support remains beyond #188's completed
-original locore assembly gate. Unsupported
-instructions require root-cause compiler fixes and encoding/CPU tests rather
-than source/opcode rewriting. Full FPSP runtime acceptance and kernel linking
+#190's original native assembly and relocatable-link gate is complete. Broader
+architectural operand coverage remains incremental; unsupported instructions
+require root-cause compiler fixes and encoding/CPU tests rather than source
+or opcode rewriting. Full FPSP runtime acceptance and kernel linking
 and boot of a source-built mk-108.1 remain open under #97.
