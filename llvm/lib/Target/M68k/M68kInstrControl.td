@@ -48,6 +48,17 @@ let hasSideEffects = 0 in {
   }
 }
 
+// STOP replaces the full status register and halts instruction fetching until
+// an interrupt, trace, or reset resumes execution at the following word.
+let Defs = [SR], hasSideEffects = 1 in
+def STOP : MxInst<(outs), (ins Mxi16imm:$imm), "stop\t$imm", []>,
+           Requires<[AtLeastM68000]> {
+  let Inst = (ascend
+    (descend 0b0100111001110010),
+    (operand "$imm", 16, (encoder "encodeImmediate<16>"))
+  );
+}
+
 
 //===----------------------------------------------------------------------===//
 // Conditions
