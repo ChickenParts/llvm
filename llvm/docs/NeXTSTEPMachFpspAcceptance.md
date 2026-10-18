@@ -165,6 +165,17 @@ guards pass without changing execution receipts. The aggregate remains absent.
 See [NeXTSTEPFPSPTransferAcceptance.md](NeXTSTEPFPSPTransferAcceptance.md) for
 scope, encoding/CPU/decoder checks and publication evidence.
 
+## Logical immediates and FPU branches (2026-10-18 UTC)
+
+Native dedicated logical-immediate forms and bounded FPU branch coverage reduce
+diagnostics from 195 to **128**, with zero assertions. **11/36 objects** assemble,
+adding `sasin.o` and `x_unsupp.o`; all 36 streams preprocess. Locore remains
+byte-identical, and all generator/source/output identity guards pass. The
+original-order aggregate remains absent. See
+[NeXTSTEPFPSPLogicalBranchAcceptance.md](NeXTSTEPFPSPLogicalBranchAcceptance.md)
+for native scope, range/relocation/CPU checks and shared publication. #192 tracks
+generic immediate truncation discovered outside the new strict logical forms.
+
 ## Remaining gates
 
 #190 tracks native FPSP operand coverage and the aggregate relocatable link;
