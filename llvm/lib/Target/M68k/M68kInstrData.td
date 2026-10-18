@@ -1073,12 +1073,22 @@ def FMOVE32fpcs_j
     : MxFMove_EA_FSYS<MxOp32AddrMode_j, MxEncAddrMode_j<"src">>;
 def FMOVE32fpcs_p
     : MxFMove_EA_FSYS<MxOp32AddrMode_p, MxEncAddrMode_p<"src">>;
+def FMOVE32fpcs_o
+    : MxFMove_EA_FSYS<MxOp32AddrMode_o, MxEncAddrMode_o<"src">> {
+  let Pattern = [];
+  let mayLoad = 1;
+}
 def FMOVE32i_fpcs
     : MxFMove_EA_FSYS<MxOp32AddrMode_i, MxEncAddrMode_i<"src", 32>>;
 def FMOVE32j_fpcs
     : MxFMove_FSYS_EA<MxOp32AddrMode_j, MxEncAddrMode_j<"dst">>;
 def FMOVE32p_fpcs
     : MxFMove_FSYS_EA<MxOp32AddrMode_p, MxEncAddrMode_p<"dst">>;
+def FMOVE32e_fpcs
+    : MxFMove_FSYS_EA<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">> {
+  let Pattern = [];
+  let mayStore = 1;
+}
 
 // Original cc-31.1 spells the FPU status register as bare `fps`.
 def : MnemonicAlias<"fmovel", "fmove.l">;
@@ -1377,6 +1387,28 @@ def FMOVEMX_p_R
     : MxFMovemData_RM<MxOp32AddrMode_p, MxEncAddrMode_p<"src">,
                       0b10, MxInverseFPMoveMask>;
 
+// Control effective addresses are shared by static FMOVEM.X in both
+// directions. These MC-only forms fill the indirect and absolute gaps while
+// retaining the existing displacement/update forms.
+def FMOVEMX_j_R
+    : MxFMovemData_RM<MxOp32AddrMode_j, MxEncAddrMode_j<"src">,
+                      0b10, MxInverseFPMoveMask>;
+def FMOVEMXAbsW_R
+    : MxFMovemData_RM<MxFMoveAbsWOp, MxEncAddrMode_abs<"src">,
+                      0b10, MxInverseFPMoveMask>;
+def FMOVEMXAbsL_R
+    : MxFMovemData_RM<MxFMoveAbsLOp, MxEncAddrMode_abs<"src", true>,
+                      0b10, MxInverseFPMoveMask>;
+def FMOVEMX_j_M
+    : MxFMovemData_MR<MxOp32AddrMode_j, MxEncAddrMode_j<"dst">,
+                      0b10, MxInverseFPMoveMask>;
+def FMOVEMXAbsW_M
+    : MxFMovemData_MR<MxFMoveAbsWOp, MxEncAddrMode_abs<"dst">,
+                      0b10, MxInverseFPMoveMask>;
+def FMOVEMXAbsL_M
+    : MxFMovemData_MR<MxFMoveAbsLOp, MxEncAddrMode_abs<"dst", true>,
+                      0b10, MxInverseFPMoveMask>;
+
 class MxFMovemControl_MR<MxOpBundle EAOp, MxEncMemOp EAEnc>
     : MxInst<(outs), (ins EAOp.Op:$dst, MxFPUControlMask:$mask),
              "fmovem.l\t$mask, $dst", []> {
@@ -1401,14 +1433,15 @@ class MxFMovemControl_RM<MxOpBundle EAOp, MxEncMemOp EAEnc>
   );
 }
 
+// A memory FMOVEM control mask shares its selector bits with scalar FMOVE
+// control-register transfers. Keep update and displacement FMOVEM in a
+// fallback decoder table so scalar FPCR/FPSR encodings keep their canonical
+// disassembly while multi-register masks still reach FMOVEM.
+let DecoderNamespace = "FPUControl" in {
 def FMOVEML_e_C
     : MxFMovemControl_MR<MxOp32AddrMode_e, MxEncAddrMode_e<"dst">>;
 def FMOVEML_o_C
     : MxFMovemControl_RM<MxOp32AddrMode_o, MxEncAddrMode_o<"src">>;
-// A memory FMOVEM control mask shares its selector bits with scalar FMOVE
-// control-register transfers. Keep displacement FMOVEM in a fallback decoder
-// table so scalar FPCR/FPSR encodings keep their canonical disassembly.
-let DecoderNamespace = "FPUControl" in {
 def FMOVEML_p_C
     : MxFMovemControl_MR<MxOp32AddrMode_p, MxEncAddrMode_p<"dst">>;
 def FMOVEML_p_R
