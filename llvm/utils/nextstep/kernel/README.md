@@ -162,13 +162,13 @@ the execution root containing `RESULT.json` and `guest-output/` to enable
 converter, original inputs, both complete output sets and all statuses before
 copying unchanged bytes. Every consumer build rechecks/restores copied inputs.
 
-All 36 streams preprocess; `binstr.o` and `tbldo.o` now assemble. Native static
-BFEXTU, immediate FPSYS loads and memory ADDQ reduce the remaining diagnostics
-to 614 across 34 failed files after the native bit-field follow-up. Native TAS,
+All 36 streams preprocess; `binstr.o`, `slog2.o` and `tbldo.o` now assemble.
+Native scalar FPU arithmetic/move EA coverage reduces the remaining diagnostics
+to 259 across 33 failed files. Native TAS,
 MSP, FMOVE, AND and bit-field fixes clear locore's operand failures.
 #189's FP-name parser crash is fixed; the remaining native
 operands and aggregate link are #190.
 No complete FPSP assembly, linking or runtime acceptance is claimed.
 See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
 The latest operand checkpoint is
-[`NeXTSTEPLocoreBitOpsAcceptance.md`](../../../docs/NeXTSTEPLocoreBitOpsAcceptance.md).
+[`NeXTSTEPScalarFPUEAAcceptance.md`](../../../docs/NeXTSTEPScalarFPUEAAcceptance.md).

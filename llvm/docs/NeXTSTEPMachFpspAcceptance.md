@@ -144,6 +144,17 @@ the related TAS and AND absolute-memory fixes. See
 [NeXTSTEPLocoreBitOpsAcceptance.md](NeXTSTEPLocoreBitOpsAcceptance.md) for
 the scoped native support, shared toolchain checks and #188 closure.
 
+## Scalar FPU EA follow-up (2026-10-18 UTC)
+
+Native scalar arithmetic/compare S/D/X memory sources, single-format raw
+immediates, missing extended FMOVE forms and S/D absolute transfers reduce
+diagnostics from 614 to **259**, with zero assertions. **3/36 objects** now
+assemble (`binstr.o`, `slog2.o`, `tbldo.o`); all 36 preprocessing stages and
+source/generator/output identity guards pass. Locore remains byte-identical.
+The original-order FPSP aggregate remains absent. See
+[NeXTSTEPScalarFPUEAAcceptance.md](NeXTSTEPScalarFPUEAAcceptance.md) for the
+bounded native scope, encoding/feature checks, review and publication evidence.
+
 ## Remaining gates
 
 #190 tracks native FPSP operand coverage and the aggregate relocatable link;
