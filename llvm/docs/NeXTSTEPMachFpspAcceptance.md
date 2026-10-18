@@ -113,6 +113,17 @@ Evidence: `/mnt/build/llvm/next-fpsp-assembly-20261017/`, including `RESULT.json
 `lit-{feature,shared}-m68k.log`, `shared-build.log` and `shared-builtins.log`.
 Initial failed controls are retained separately from passing final results.
 
+## Static BFEXTU and FPSYS follow-up (2026-10-18 UTC)
+
+Native static Dn/Sun-displaced BFEXTU and immediate-long FPSYS loads are now
+qualified in [NeXTSTEPStaticBFEXTUAcceptance.md](NeXTSTEPStaticBFEXTUAcceptance.md).
+Current FPSP coverage is **2/36 objects** (`binstr.o` and `tbldo.o`), with
+**632 operand diagnostics** across the remaining 34 files and zero assertions.
+All 36 preprocessing steps pass. The converter is byte-identical, and all
+37 copied inputs still match the independently qualified guest receipt.
+The original aggregate remains absent. This supersedes the earlier 1/36,
+739-diagnostic checkpoint without changing its historical evidence.
+
 ## Remaining gates
 
 #190 tracks native FPSP operand coverage and the aggregate relocatable link;

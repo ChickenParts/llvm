@@ -158,7 +158,9 @@ the execution root containing `RESULT.json` and `guest-output/` to enable
 converter, original inputs, both complete output sets and all statuses before
 copying unchanged bytes. Every consumer build rechecks/restores copied inputs.
 
-All 36 streams preprocess; only `tbldo.o` assembles so far. #189's FP-name parser
-crash is fixed; the remaining native operands and aggregate link are #190.
+All 36 streams preprocess; `binstr.o` and `tbldo.o` now assemble. Native static
+BFEXTU and immediate FPSYS loads reduce the remaining diagnostics to 632 across
+34 failed files. #189's FP-name parser crash is fixed; the remaining native
+operands and aggregate link are #190.
 No complete FPSP assembly, linking or runtime acceptance is claimed.
 See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
