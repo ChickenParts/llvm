@@ -3005,6 +3005,8 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
     return "fcmp.x";
   if (Name.equals_insensitive("fmovemx"))
     return "fmovem.x";
+  if (Name.equals_insensitive("fmoveml"))
+    return "fmovem.l";
   if (Name.equals_insensitive("bsr"))
     return "bsr.w";
 
@@ -3133,7 +3135,8 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   StringRef OperandMnemonic = Name;
   LegacyMnemonicStorage.clear();
   const bool IsLegacySunFMovem = Name.equals_insensitive("fmovem");
-  const bool IsLegacyFSqrtInPlace = Name.equals_insensitive("fsqrtx");
+  const bool IsLegacyFPUnaryInPlace = Name.equals_insensitive("fsqrtx") ||
+                                     Name.equals_insensitive("fabsx");
   int FPMaskClass = 0;
   if (IsLegacySunFMovem) {
     // GAS chooses FMOVEM's format from the register class in its mask. Find
@@ -3259,7 +3262,7 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   }
   ParseSunSyntax =
       !LegacyMnemonic.empty() || IsSunIndirectOperand || IsLegacyJump ||
-      IsLegacySunFMovem || IsLegacyFSqrtInPlace;
+      IsLegacySunFMovem || IsLegacyFPUnaryInPlace;
   if (!LegacyMnemonic.empty())
     OperandMnemonic = LegacyMnemonic;
   if (IsLegacySunFMovem && FPMaskClass)
@@ -3304,9 +3307,9 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     return Error(Loc, "unexpected token parsing operands");
   }
 
-  // The original NeXT assembler's one-register FSQRTX form encodes the
-  // register number into both the source and destination fields.
-  if (IsLegacyFSqrtInPlace && Operands.size() == 2) {
+  // The original NeXT assembler's one-register FSQRTX and FABSX forms encode
+  // the register number into both the source and destination fields.
+  if (IsLegacyFPUnaryInPlace && Operands.size() == 2) {
     const auto *Source = static_cast<const M68kOperand *>(Operands[1].get());
     if (Source->isFPDReg()) {
       M68kMemOp Destination(M68kMemOp::Kind::Reg);
