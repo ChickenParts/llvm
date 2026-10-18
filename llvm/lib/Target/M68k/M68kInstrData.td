@@ -1119,8 +1119,9 @@ class MxFMove_FP_EA<string size, ValueType VT, bits<3> format,
 // the formats listed below. Other architecturally valid formats are separate
 // unsupported encodings.
 class MxFMove_EA_FP_MC<string size, bits<3> format,
-                       MxOpBundle EAOp, MxEncMemOp EAEnc>
-    : MxFMove<size, (outs MxOp32AddrMode_fpr.Op:$dst), (ins EAOp.Op:$src), []> {
+                       MxOpBundle EAOp, MxEncMemOp EAEnc,
+                       MxOpBundle FPOp = MxOp32AddrMode_fpr>
+    : MxFMove<size, (outs FPOp.Op:$dst), (ins EAOp.Op:$src), []> {
   let Inst = (ascend
     (descend 0b1111, 0b001, 0b000, EAEnc.EA),
     (descend 0b010, format, (operand "$dst", 3), 0b0000000),
@@ -1129,8 +1130,9 @@ class MxFMove_EA_FP_MC<string size, bits<3> format,
 }
 
 class MxFMove_FP_EA_MC<string size, bits<3> format,
-                       MxOpBundle EAOp, MxEncMemOp EAEnc>
-    : MxFMove<size, (outs), (ins EAOp.Op:$dst, MxOp32AddrMode_fpr.Op:$src), []> {
+                       MxOpBundle EAOp, MxEncMemOp EAEnc,
+                       MxOpBundle FPOp = MxOp32AddrMode_fpr>
+    : MxFMove<size, (outs), (ins EAOp.Op:$dst, FPOp.Op:$src), []> {
   let Inst = (ascend
     (descend 0b1111, 0b001, 0b000, EAEnc.EA),
     (descend 0b011, format, (operand "$src", 3), 0b0000000),
@@ -1241,6 +1243,83 @@ let mayStore = 1 in
 def FMOVE32fp_e_l
     : MxFMove_FP_EA_MC<"l", 0b000, MxOp32AddrMode_e,
                        MxEncAddrMode_e<"dst">>;
+
+// Absolute address width is independent of the FPU data format. Keep these
+// width-aware operands private to FMOVE so the MC-only records do not select
+// code-generation patterns for absolute addresses.
+def MxFMoveAbsWOp : MxOpBundle<32, MxAbsAddrW, MxCP_AL>;
+def MxFMoveAbsLOp : MxOpBundle<32, MxAbsAddrL, MxCP_AL>;
+
+// Absolute-word and absolute-long S/D loads and stores are legal FMOVE EAs.
+// Keep the additions MC-only; the existing patterned S/D forms above retain
+// their established code-generation behavior.
+let mayLoad = 1 in {
+  def FMOVE32AbsW_fp_s_MC
+      : MxFMove_EA_FP_MC<"s", 0b001, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"src">, MxOp32AddrMode_fpr>;
+  def FMOVE32AbsL_fp_s_MC
+      : MxFMove_EA_FP_MC<"s", 0b001, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"src", true>, MxOp32AddrMode_fpr>;
+  def FMOVE64AbsW_fp_d_MC
+      : MxFMove_EA_FP_MC<"d", 0b101, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"src">, MxOp64AddrMode_fpr>;
+  def FMOVE64AbsL_fp_d_MC
+      : MxFMove_EA_FP_MC<"d", 0b101, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"src", true>, MxOp64AddrMode_fpr>;
+}
+let mayStore = 1 in {
+  def FMOVE32fp_s_AbsW_MC
+      : MxFMove_FP_EA_MC<"s", 0b001, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"dst">, MxOp32AddrMode_fpr>;
+  def FMOVE32fp_s_AbsL_MC
+      : MxFMove_FP_EA_MC<"s", 0b001, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"dst", true>, MxOp32AddrMode_fpr>;
+  def FMOVE64fp_d_AbsW_MC
+      : MxFMove_FP_EA_MC<"d", 0b101, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"dst">, MxOp64AddrMode_fpr>;
+  def FMOVE64fp_d_AbsL_MC
+      : MxFMove_FP_EA_MC<"d", 0b101, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"dst", true>, MxOp64AddrMode_fpr>;
+}
+
+// X-format FMOVE uses all 80 bits of the FP register and converts to or from
+// the full 12-byte memory representation. Add the missing data-alterable
+// memory EAs as MC-only records; existing displacement and update forms above
+// remain the same.
+let mayLoad = 1 in {
+  def FMOVE80j_fp_MC
+      : MxFMove_EA_FP_MC<"x", 0b010, MxOp32AddrMode_j,
+                         MxEncAddrMode_j<"src">, MxOp80AddrMode_fpr>;
+  def FMOVE80e_fp_MC
+      : MxFMove_EA_FP_MC<"x", 0b010, MxOp32AddrMode_e,
+                         MxEncAddrMode_e<"src">, MxOp80AddrMode_fpr>;
+  def FMOVE80f_fp_MC
+      : MxFMove_EA_FP_MC<"x", 0b010, MxOp32AddrMode_f,
+                         MxEncAddrMode_f<"src">, MxOp80AddrMode_fpr>;
+  def FMOVE80AbsW_fp_MC
+      : MxFMove_EA_FP_MC<"x", 0b010, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"src">, MxOp80AddrMode_fpr>;
+  def FMOVE80AbsL_fp_MC
+      : MxFMove_EA_FP_MC<"x", 0b010, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"src", true>, MxOp80AddrMode_fpr>;
+}
+let mayStore = 1 in {
+  def FMOVE80fp_j_MC
+      : MxFMove_FP_EA_MC<"x", 0b010, MxOp32AddrMode_j,
+                         MxEncAddrMode_j<"dst">, MxOp80AddrMode_fpr>;
+  def FMOVE80fp_o_MC
+      : MxFMove_FP_EA_MC<"x", 0b010, MxOp32AddrMode_o,
+                         MxEncAddrMode_o<"dst">, MxOp80AddrMode_fpr>;
+  def FMOVE80fp_f_MC
+      : MxFMove_FP_EA_MC<"x", 0b010, MxOp32AddrMode_f,
+                         MxEncAddrMode_f<"dst">, MxOp80AddrMode_fpr>;
+  def FMOVE80fp_AbsW_MC
+      : MxFMove_FP_EA_MC<"x", 0b010, MxFMoveAbsWOp,
+                         MxEncAddrMode_abs<"dst">, MxOp80AddrMode_fpr>;
+  def FMOVE80fp_AbsL_MC
+      : MxFMove_FP_EA_MC<"x", 0b010, MxFMoveAbsLOp,
+                         MxEncAddrMode_abs<"dst", true>, MxOp80AddrMode_fpr>;
+}
 
 // Full-precision transfers preserve the physical 80-bit registers across ABI
 // calls.  The memory format occupies 12 bytes; the spill slot may be padded.
