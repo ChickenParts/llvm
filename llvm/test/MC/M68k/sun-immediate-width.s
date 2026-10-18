@@ -14,18 +14,18 @@
 # MOVE opcode chooses the encoded immediate width, so this annotation must
 # produce the same bytes and relocations as canonical MOVE.L syntax.
 # ENC: move.l #external_width, %a0 {{.*}}encoding: [0x20,0x7c,A,A,A,A]
-# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: FK_Data_4
+# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: fixup_M68k_Immediate32
 movel #external_width:l,a0
 # ENC: move.l #external_width, %a0 {{.*}}encoding: [0x20,0x7c,A,A,A,A]
-# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: FK_Data_4
+# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: fixup_M68k_Immediate32
 move.l #external_width,%a0
 
 # A data-register destination has the same long immediate field width.
 # ENC: move.l #external_width, %d0 {{.*}}encoding: [0x20,0x3c,A,A,A,A]
-# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: FK_Data_4
+# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: fixup_M68k_Immediate32
 movel #external_width:l,d0
 # ENC: move.l #external_width, %d0 {{.*}}encoding: [0x20,0x3c,A,A,A,A]
-# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: FK_Data_4
+# ENC-NEXT: {{.*}}fixup A - offset: 2, value: external_width, kind: fixup_M68k_Immediate32
 move.l #external_width,%d0
 
 # Constant expressions retain MOVE.L's 32-bit encoding as well.

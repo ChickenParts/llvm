@@ -711,7 +711,7 @@ class MxLogicalToSR<string MN, bits<4> CMD>
   let Defs = [CCR];
   let Inst = (ascend
     (descend 0b0000, CMD, 0b01, 0b111, 0b100),
-    (operand "$imm", 16));
+    (operand "$imm", 16, (encoder "encodeImmediate<16>")));
 }
 
 def ANDI16sr : MxLogicalToSR<"andi", 0x2>;

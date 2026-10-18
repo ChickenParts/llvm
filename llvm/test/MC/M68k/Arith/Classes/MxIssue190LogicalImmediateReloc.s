@@ -9,17 +9,17 @@
 ; widths. An unresolved expression remains valid for the bounded match class.
 ; ENC: andi.b #_logical_imm8, %d0
 ; ENC-SAME: encoding: [0x02,0x00,0x00,A]
-; ENC-NEXT: {{.*}}fixup A - offset: 3, value: _logical_imm8, kind: FK_Data_1
+; ENC-NEXT: {{.*}}fixup A - offset: 3, value: _logical_imm8, kind: fixup_M68k_Immediate8
 andib #_logical_imm8,d0
 
 ; ENC: andi.w #_logical_imm16, %d1
 ; ENC-SAME: encoding: [0x02,0x41,A,A]
-; ENC-NEXT: {{.*}}fixup A - offset: 2, value: _logical_imm16, kind: FK_Data_2
+; ENC-NEXT: {{.*}}fixup A - offset: 2, value: _logical_imm16, kind: fixup_M68k_Immediate16
 andiw #_logical_imm16,d1
 
 ; ENC: andi.l #_logical_imm32, %d2
 ; ENC-SAME: encoding: [0x02,0x82,A,A,A,A]
-; ENC-NEXT: {{.*}}fixup A - offset: 2, value: _logical_imm32, kind: FK_Data_4
+; ENC-NEXT: {{.*}}fixup A - offset: 2, value: _logical_imm32, kind: fixup_M68k_Immediate32
 andil #_logical_imm32,d2
 
 ; The displacement fixup follows the immediate extension and remains word wide.

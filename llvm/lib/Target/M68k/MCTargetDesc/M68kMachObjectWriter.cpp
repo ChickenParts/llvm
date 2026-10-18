@@ -52,14 +52,17 @@ public:
     case FK_Data_1:
     case M68k::fixup_M68k_Branch8:
     case M68k::fixup_M68k_PCIndexDisp8:
+    case M68k::fixup_M68k_Immediate8:
       Log2Size = 0;
       break;
     case FK_Data_2:
     case M68k::fixup_M68k_SunPCIBD16:
+    case M68k::fixup_M68k_Immediate16:
       Log2Size = 1;
       break;
     case FK_Data_4:
     case M68k::fixup_M68k_SunPCIBD32:
+    case M68k::fixup_M68k_Immediate32:
       Log2Size = 2;
       break;
     default:

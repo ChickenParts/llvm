@@ -28,6 +28,7 @@
 #include "llvm/MC/MCValue.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/EndianStream.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 #include <type_traits>
 
@@ -62,6 +63,11 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
   void encodeRelocImm(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                       APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                       const MCSubtargetInfo &STI) const;
+
+  template <unsigned Size>
+  void encodeImmediate(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
+                       APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
+                       const MCSubtargetInfo &STI) const;
 
   template <unsigned Size>
   void encodeSunPCIBDDisp(const MCInst &MI, unsigned OpIdx,
@@ -197,6 +203,48 @@ void M68kMCCodeEmitter::encodeRelocImm(const MCInst &MI, unsigned OpIdx,
     unsigned InsertByte = getBytePosition<Size>(InsertPos);
     addFixup(Fixups, InsertByte, Expr, MCFixup::getDataKindForSize(Size / 8));
   }
+}
+
+template <unsigned Size>
+void M68kMCCodeEmitter::encodeImmediate(
+    const MCInst &MI, unsigned OpIdx, unsigned InsertPos, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
+  static_assert(Size == 8 || Size == 16 || Size == 32,
+                "M68k immediate fields are byte, word, or long");
+  using value_t = typename select_uint_t<Size>::type;
+  const MCOperand &MCO = MI.getOperand(OpIdx);
+
+  if (MCO.isImm()) {
+    int64_t Imm = MCO.getImm();
+    if (!isIntN(Size, Imm) && !isUIntN(Size, static_cast<uint64_t>(Imm))) {
+      Ctx.reportError(MI.getLoc(), "immediate operand out of range");
+      return;
+    }
+    Value |= M68k::swapWord<value_t>(static_cast<value_t>(Imm));
+    return;
+  }
+
+  if (!MCO.isExpr())
+    return;
+
+  const MCExpr *Expr = MCO.getExpr();
+  int64_t Absolute;
+  if (Expr->evaluateAsAbsolute(Absolute)) {
+    if (!isIntN(Size, Absolute) &&
+        !isUIntN(Size, static_cast<uint64_t>(Absolute))) {
+      Ctx.reportError(Expr->getLoc(), "immediate operand out of range");
+      return;
+    }
+    Value |= M68k::swapWord<value_t>(static_cast<value_t>(Absolute));
+    return;
+  }
+
+  unsigned InsertByte = getBytePosition<Size>(InsertPos);
+  constexpr unsigned Kind =
+      Size == 8    ? M68k::fixup_M68k_Immediate8
+      : Size == 16 ? M68k::fixup_M68k_Immediate16
+                   : M68k::fixup_M68k_Immediate32;
+  addFixup(Fixups, InsertByte, Expr, Kind);
 }
 
 template <unsigned Size>

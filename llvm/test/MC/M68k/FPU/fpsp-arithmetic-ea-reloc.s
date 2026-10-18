@@ -22,7 +22,7 @@ faddd fpsp_abs_addend+4,fp2
 
 # ELF-ENC: fsub.s #fpsp_imm_addend+8, %fp1
 # ELF-ENC-SAME: encoding: [0xf2,0x3c,0x44,0xa8,A,A,A,A]
-# ELF-ENC-NEXT: fixup A - offset: 4, value: fpsp_imm_addend+8, kind: FK_Data_4
+# ELF-ENC-NEXT: fixup A - offset: 4, value: fpsp_imm_addend+8, kind: fixup_M68k_Immediate32
 fsub.s #fpsp_imm_addend+8, %fp1
 
 # FCMP accepts a symbolic single-format source with the legacy spelling.
@@ -40,7 +40,7 @@ fcmps fpsp_cmp_addend+12,fp0
 # MACHO-ENC-NEXT: fixup A - offset: 4, value: fpsp_abs_addend+4, kind: FK_Data_4
 # MACHO-ENC: fsub.s #fpsp_imm_addend+8, %fp1
 # MACHO-ENC-SAME: encoding: [0xf2,0x3c,0x44,0xa8,A,A,A,A]
-# MACHO-ENC-NEXT: fixup A - offset: 4, value: fpsp_imm_addend+8, kind: FK_Data_4
+# MACHO-ENC-NEXT: fixup A - offset: 4, value: fpsp_imm_addend+8, kind: fixup_M68k_Immediate32
 # MACHO-ENC: fcmp.s fpsp_cmp_addend+12:l, %fp0
 # MACHO-ENC-SAME: encoding: [0xf2,0x39,0x44,0x38,A,A,A,A]
 # MACHO-ENC-NEXT: fixup A - offset: 4, value: fpsp_cmp_addend+12, kind: FK_Data_4

@@ -676,6 +676,34 @@ def MxImm : AsmOperandClass {
   let ParserMethod = "parseImm";
 }
 
+// Generic immediate fields accept the signed range and the unsigned range for
+// their encoded width. Reuse the existing predicates shared with the logical
+// immediate forms so constants are rejected before the encoder can truncate
+// them, while unresolved expressions remain available for relocation.
+def MxImmediate8Class : AsmOperandClass {
+  let Name = "Immediate8";
+  let PredicateMethod = "isLogicalImm8";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
+def MxImmediate16Class : AsmOperandClass {
+  let Name = "Immediate16";
+  let PredicateMethod = "isLogicalImm16";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
+def MxImmediate32Class : AsmOperandClass {
+  let Name = "Immediate32";
+  let PredicateMethod = "isLogicalImm32";
+  let RenderMethod = "addImmOperands";
+  let ParserMethod = "parseImm";
+  let SuperClasses = [MxImm];
+}
+
 class MxOp<ValueType vt, MxSize size, string letter>
     : Operand<vt>,
       MxOperand<vt, size, letter, ?> {
@@ -692,9 +720,15 @@ let OperandType = "OPERAND_IMMEDIATE",
 //                           high order 16 bits are in the first
 //                           extension word, low order 16 bits are
 //                           in the second extension word.
-def Mxi8imm  : MxOp<i8,  MxSize8,  "i">;
-def Mxi16imm : MxOp<i16, MxSize16, "i">;
-def Mxi32imm : MxOp<i32, MxSize32, "i">;
+def Mxi8imm  : MxOp<i8,  MxSize8,  "i"> {
+  let ParserMatchClass = MxImmediate8Class;
+}
+def Mxi16imm : MxOp<i16, MxSize16, "i"> {
+  let ParserMatchClass = MxImmediate16Class;
+}
+def Mxi32imm : MxOp<i32, MxSize32, "i"> {
+  let ParserMatchClass = MxImmediate32Class;
+}
 } // OPERAND_IMMEDIATE
 
 class MxBrTargetOperand<int N> : Operand<OtherVT> {

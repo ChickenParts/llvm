@@ -270,11 +270,11 @@ class MxEncAddrMode_i<string opnd_name, int size> : MxEncMemOp {
   let Supplement =
     !cond(
       !eq(size, 8)  : (descend 0b00000000, (operand "$"#opnd_name, 8,
-	                   (encoder "encodeRelocImm<8>"))),
+                           (encoder "encodeImmediate<8>"))),
       !eq(size, 16) : (operand "$"#opnd_name, 16,
-                           (encoder "encodeRelocImm<16>")),
+                           (encoder "encodeImmediate<16>")),
       !eq(size, 32) : (operand "$"#opnd_name, 32,
-                           (encoder "encodeRelocImm<32>"),
+                           (encoder "encodeImmediate<32>"),
                            (decoder "DecodeImm32"))
     );
 }

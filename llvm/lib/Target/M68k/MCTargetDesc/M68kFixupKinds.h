@@ -27,6 +27,9 @@ enum Fixups {
   // resolved values must fit the selected width.
   fixup_M68k_SunPCIBD16,
   fixup_M68k_SunPCIBD32,
+  fixup_M68k_Immediate8,
+  fixup_M68k_Immediate16,
+  fixup_M68k_Immediate32,
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind
 };
@@ -37,12 +40,15 @@ static inline unsigned getFixupKindLog2Size(unsigned Kind) {
   case FK_Data_1:
   case M68k::fixup_M68k_Branch8:
   case M68k::fixup_M68k_PCIndexDisp8:
+  case M68k::fixup_M68k_Immediate8:
     return 0;
   case FK_Data_2:
   case M68k::fixup_M68k_SunPCIBD16:
+  case M68k::fixup_M68k_Immediate16:
     return 1;
   case FK_Data_4:
   case M68k::fixup_M68k_SunPCIBD32:
+  case M68k::fixup_M68k_Immediate32:
     return 2;
   }
   llvm_unreachable("invalid fixup kind!");

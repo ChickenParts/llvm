@@ -378,7 +378,9 @@ let Defs = [CCR] in
 def MOVQ : MxInst<(outs MxDRD32:$dst), (ins Mxi8imm:$imm),
                   "moveq\t$imm, $dst",
                   [(null_frag)]> {
-  let Inst = (descend 0b0111, (operand "$dst", 3), 0b0, (operand "$imm", 8));
+  let Inst = (descend 0b0111, (operand "$dst", 3), 0b0,
+                       (operand "$imm", 8,
+                        (encoder "encodeImmediate<8>")));
 }
 
 //===----------------------------------------------------------------------===//
@@ -756,15 +758,15 @@ let mayStore = 1 in {
 def LINK16 : MxInst<(outs), (ins MxARD16:$src, Mxi16imm:$disp), "link.w\t$src, $disp", []> {
   let Inst = (ascend
     (descend 0b0100111001010, (operand "$src", 3)),
-    (operand "$disp", 16)
+    (operand "$disp", 16, (encoder "encodeImmediate<16>"))
   );
 }
 
 def LINK32 : MxInst<(outs), (ins MxARD16:$src, Mxi32imm:$disp), "link.l\t$src, $disp", []> {
   let Inst = (ascend
     (descend 0b0100100000001, (operand "$src", 3)),
-    (slice "$disp", 31, 16),
-    (slice "$disp", 15, 0)
+    (operand "$disp", 32, (encoder "encodeImmediate<32>"),
+                      (decoder "DecodeImm32"))
   );
 }
 
