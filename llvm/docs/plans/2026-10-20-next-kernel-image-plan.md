@@ -69,3 +69,33 @@ an empirically qualified compatibility policy.
 The shared compiler has since advanced incrementally to `b15a374c1b83` with
 623/623 regression tests passing and maintained IA16/M68k builtins targets
 successful. That rollout does not change the image's recorded b9 provenance.
+
+## Register-output qualification and second boot
+
+The existing default-off `-fgnu-register-asm-outputs` mode fixes the RTC/SR
+failure when included in this kernel's explicit `NEXT_KERNEL_C_FLAGS` profile.
+No compiler semantic extension or original-source edit was needed. Archived
+GNU probes show why the storage specifier matters: register-declared `int`
+outputs with `=dm` select data registers at O0/O1; ordinary locals can select
+memory. The existing mode deliberately applies only to its documented
+register-local cases. Its three maintained tests pass.
+
+With shared compiler `b15a374c1b83`, freshly target-executed original generators
+again return six zero statuses; receipts verify 107 offset inputs and 64 MIG
+outputs. The rebuilt RELEASE image is 1,447,132 bytes, SHA256
+`32d88fce0df26847a25169f8304ebfaaf51e05924b118c1007c021c725e72689`.
+It passes strict image validation and the staged `/mach.reg` file hash matches.
+
+ROM command `bsd mach.reg -s` now visibly prints the source kernel's NeXT Mach
+2.0 version with `+b15a374c1b83`, initializes memory, SCSI and Ethernet, and
+selects root sd0. It subsequently panics with an MMU invalid descriptor at
+address `0x18`, PC `0x040b1c36` in `bcopy_common`, called from early Mach IPC.
+[#211](https://github.com/ChickenParts/llvm/issues/211) is closed; this distinct
+runtime gate is tracked in [#212](https://github.com/ChickenParts/llvm/issues/212).
+Full kernel/root acceptance remains open.
+
+The paused guest and screenshot are under
+`/mnt/build/llvm/nextstep-bringup/guest-runs/kernel-register-20261020/`;
+`register-kernel-first.png` records the source version and complete visible
+panic. The earlier b9 image and receipts are preserved under
+`/mnt/build/llvm/next-batch-20261020/kernel-b9-first-boot/`.
