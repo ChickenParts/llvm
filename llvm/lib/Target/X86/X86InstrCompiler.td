@@ -395,6 +395,7 @@ let Uses = [EFLAGS], Defs = [EFLAGS], isPseudo = 1, SchedRW = [WriteADC],
 // result.
 def SETB_C32r : I<0, Pseudo, (outs GR32:$dst), (ins), "", []>;
 def SETB_C64r : I<0, Pseudo, (outs GR64:$dst), (ins), "", []>;
+def SETB_C16r : I<0, Pseudo, (outs GR16:$dst), (ins), "", []>;
 } // isCodeGenOnly
 
 //===----------------------------------------------------------------------===//

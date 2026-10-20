@@ -6939,7 +6939,17 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
   case X86ISD::SETCC_CARRY: {
     MVT VT = Node->getSimpleValueType(0);
     SDValue Result;
-    if (Subtarget->hasSBBDepBreaking() && !Subtarget->isIA16()) {
+    if (Subtarget->isIA16() && VT == MVT::i16) {
+      // Keep the result in a word register and let post-RA expansion tie the
+      // two SBB inputs to that same register. This avoids materializing zero
+      // and works on the 8086 baseline.
+      SDValue EFLAGS =
+          CurDAG->getCopyToReg(CurDAG->getEntryNode(), dl, X86::EFLAGS,
+                               Node->getOperand(1), SDValue());
+      Result = SDValue(CurDAG->getMachineNode(X86::SETB_C16r, dl, MVT::i16,
+                                              EFLAGS, EFLAGS.getValue(1)),
+                       0);
+    } else if (Subtarget->hasSBBDepBreaking() && !Subtarget->isIA16()) {
       // We have to do this manually because tblgen will put the eflags copy in
       // the wrong place if we use an extract_subreg in the pattern.
       // Copy flags to the EFLAGS register and glue it to next node.

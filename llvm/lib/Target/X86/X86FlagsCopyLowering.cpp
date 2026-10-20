@@ -144,7 +144,8 @@ void X86FlagsCopyLoweringLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
 
 static bool isArithmeticOp(unsigned Opc) {
   return X86::isADC(Opc) || X86::isSBB(Opc) || X86::isRCL(Opc) ||
-         X86::isRCR(Opc) || (Opc == X86::SETB_C32r || Opc == X86::SETB_C64r);
+         X86::isRCR(Opc) || (Opc == X86::SETB_C16r || Opc == X86::SETB_C32r ||
+                             Opc == X86::SETB_C64r);
 }
 
 static MachineBasicBlock &splitBlock(MachineBasicBlock &MBB,

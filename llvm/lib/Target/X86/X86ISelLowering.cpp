@@ -59428,6 +59428,46 @@ static SDValue combineZext(SDNode *N, SelectionDAG &DAG,
   SDValue N0 = N->getOperand(0);
   EVT VT = N->getValueType(0);
 
+  // On pre-386 IA-16, widen a single-use i16 comparison directly into a word
+  // result.  SETCC_IA16 otherwise branches to materialize an i8, which then
+  // needs a separate zero-extension to i16.  Use the carry flag for only the
+  // conditions whose boolean value is directly recoverable from CF.
+  if (!DCI.isBeforeLegalize() && DCI.isBeforeLegalizeOps() &&
+      Subtarget.isIA16() &&
+      !Subtarget.hasISA386() && VT == MVT::i16 &&
+      N0.getOpcode() == ISD::SETCC &&
+      (N0.getSimpleValueType() == MVT::i1 ||
+       N0.getSimpleValueType() == MVT::i8) &&
+      N0.hasOneUse() && N0.getOperand(0).getSimpleValueType() == MVT::i16 &&
+      N0.getOperand(1).getSimpleValueType() == MVT::i16) {
+    ISD::CondCode CC = cast<CondCodeSDNode>(N0.getOperand(2))->get();
+    SDValue LHS = N0.getOperand(0);
+    SDValue RHS = N0.getOperand(1);
+    bool IsNonZero = CC == ISD::SETNE && isNullConstant(RHS);
+    if (CC == ISD::SETULT || IsNonZero) {
+      if (IsNonZero)
+        RHS = DAG.getConstant(1, dl, MVT::i16);
+
+      // For x != 0, CMP x, 1 sets CF exactly when x is zero. For unsigned
+      // less-than, the original comparison already sets CF when true. Build
+      // flags after type legalization: native IA-16 splits i32 values and has
+      // no custom type legalization for these X86 multi-result nodes.
+      SDValue EFLAGS = DAG.getNode(X86ISD::CMP, dl, MVT::i32, LHS, RHS);
+
+      // Materialize -CF as a mask. IA16 selects this as a post-RA tied-register
+      // SBB pseudo, avoiding a zero materialization and preventing the
+      // arithmetic from being reassociated before instruction selection.
+      SDValue Mask = DAG.getNode(
+          X86ISD::SETCC_CARRY, dl, MVT::i16,
+          DAG.getTargetConstant(X86::COND_B, dl, MVT::i8), EFLAGS);
+      if (IsNonZero)
+        return DAG.getNode(ISD::ADD, dl, MVT::i16, Mask,
+                           DAG.getConstant(1, dl, MVT::i16));
+      return DAG.getNode(ISD::SUB, dl, MVT::i16,
+                         DAG.getConstant(0, dl, MVT::i16), Mask);
+    }
+  }
+
   // (i32 (aext (i8 (x86isd::setcc_carry)))) -> (i32 (x86isd::setcc_carry))
   // FIXME: Is this needed? We don't seem to have any tests for it.
   if (!DCI.isBeforeLegalizeOps() && N->getOpcode() == ISD::ANY_EXTEND &&

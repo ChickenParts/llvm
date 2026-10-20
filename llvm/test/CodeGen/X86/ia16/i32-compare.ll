@@ -13,13 +13,17 @@ define i16 @cmp_eq(i32 %a, i32 %b) #0 {
   ret i16 %z
 }
 
-; i32 inequality — expanded via XOR+OR into i16 operations, then branch-based setcc
+; i32 inequality — combine the two word compares, then materialize the boolean
+; from carry: CF is set only for zero, so SBB followed by INC gives 1 for != 0.
 define i16 @cmp_ne(i32 %a, i32 %b) #0 {
 ; CHECK-LABEL: cmp_ne:
 ; CHECK: xorw
 ; CHECK: xorw
 ; CHECK: orw
-; CHECK: jne
+; CHECK: cmpw $1,
+; CHECK: sbbw %ax, %ax
+; CHECK-NEXT: incw %ax
+; CHECK-NOT: jne
 ; CHECK: retw
   %r = icmp ne i32 %a, %b
   %z = zext i1 %r to i16
