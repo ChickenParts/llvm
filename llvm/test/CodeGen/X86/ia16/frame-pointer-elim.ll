@@ -115,39 +115,32 @@ define i16 @spill_required() nounwind {
   ret i16 %result
 }
 
-; Callee-saved PUSH/POP slots are added after the frame-pointer decision. They
-; must not turn a frameless function into a framed one after BP's slot has
-; already been omitted, or the resulting negative allocation discards the SI
-; save and the next CALL overwrites it.
+; Callee-saved PUSH/POP slots are added after the frame-pointer decision. The
+; caller keeps its incoming pointer in BX across this WatCall; the callee
+; preserves unused argument registers, so BX needs a function save. That
+; save must not turn a frameless function into a framed one after BP's slot has
+; already been omitted, or the resulting negative allocation discards BX.
 declare x86_watcallcc i16 @query_register()
 define x86_watcallcc i16 @save_across_call(ptr %out) nounwind {
 ; OMIT-LABEL: save_across_call:
 ; OMIT-NOT: %bp
-; OMIT: pushw %si
-; OMIT-NEXT: pushw %bx
-; OMIT-NEXT: pushw %dx
-; OMIT-NEXT: pushw %cx
-; OMIT-NEXT: movw %ax, %si
+; OMIT: pushw %bx
+; OMIT-NEXT: movw %ax, %bx
 ; OMIT-NEXT: callw query_register
-; OMIT: popw %cx
-; OMIT-NEXT: popw %dx
+; OMIT: movw %ax, (%bx)
+; OMIT-NEXT: xorw %ax, %ax
 ; OMIT-NEXT: popw %bx
-; OMIT-NEXT: popw %si
 ; OMIT-NEXT: retw
 ;
 ; KEEP-LABEL: save_across_call:
 ; KEEP: pushw %bp
 ; KEEP-NEXT: movw %sp, %bp
-; KEEP-NEXT: pushw %si
 ; KEEP-NEXT: pushw %bx
-; KEEP-NEXT: pushw %dx
-; KEEP-NEXT: pushw %cx
-; KEEP-NEXT: movw %ax, %si
+; KEEP-NEXT: movw %ax, %bx
 ; KEEP-NEXT: callw query_register
-; KEEP: popw %cx
-; KEEP-NEXT: popw %dx
+; KEEP: movw %ax, (%bx)
+; KEEP-NEXT: xorw %ax, %ax
 ; KEEP-NEXT: popw %bx
-; KEEP-NEXT: popw %si
 ; KEEP-NEXT: popw %bp
 ; KEEP-NEXT: retw
   %r = call x86_watcallcc i16 @query_register()

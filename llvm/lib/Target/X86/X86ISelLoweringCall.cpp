@@ -2448,6 +2448,14 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   X86MachineFunctionInfo *X86Info = MF.getInfo<X86MachineFunctionInfo>();
   bool HasNCSR = (CB && isa<CallInst>(CB) &&
                   CB->hasFnAttr("no_caller_saved_registers"));
+  // IA-16 WatCall callees preserve unused argument registers. SelectionDAG
+  // can use the full WatCall callee-save set and remove the registers actually
+  // used by this call below. FastISel does not lower WatCall calls and falls
+  // back here. Keep varargs on the conservative mask because their
+  // argument-register use is not bounded by the call's fixed signature.
+  bool UseDynamicWatCallMask = Subtarget.isIA16() &&
+                               CallConv == CallingConv::X86_WatCall &&
+                               !isVarArg;
   bool IsIndirectCall = (CB && isa<CallInst>(CB) && CB->isIndirectCall());
   bool IsCFICall = IsIndirectCall && CLI.CFIType;
   const Module *M = MF.getFunction().getParent();
@@ -3029,7 +3037,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     // If HasNCSR is asserted (attribute NoCallerSavedRegisters exists),
     // use X86_INTR calling convention because it has the same CSR mask
     // (same preserved registers).
-    if (HasNCSR)
+    if (HasNCSR || UseDynamicWatCallMask)
       AdaptedCC = (CallingConv::ID)CallingConv::X86_INTR;
     // If NoCalleeSavedRegisters is requested, than use GHC since it happens
     // to use the CSR_NoRegs_RegMask.
@@ -3072,7 +3080,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // from the reg mask. Create a new RegMask for such calling conventions.
   // RegMask for calling conventions that disable only return registers (e.g.
   // preserve_most) will be modified later in LowerCallResult.
-  bool ShouldDisableArgRegs = shouldDisableArgRegFromCSR(CallConv) || HasNCSR;
+  bool ShouldDisableArgRegs = shouldDisableArgRegFromCSR(CallConv) || HasNCSR ||
+                              UseDynamicWatCallMask;
   if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv) ||
       Subtarget.isIA16()) {
     const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
