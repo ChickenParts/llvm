@@ -1,7 +1,7 @@
 # GNU static-prototype definition linkage (#196)
 
-Status: proposed bounded extension, pending user review. No frontend change has
-been made. The original kernel and generated sources remain untouched.
+Status: user approved extending the existing opt-in mode on 2026-10-20.
+Implementation and qualification are in progress. The original kernel and generated sources remain untouched.
 
 ## Empirical contract
 

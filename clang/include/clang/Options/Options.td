@@ -3316,7 +3316,7 @@ defm gnu_import_reinclude : BoolFOption<"gnu-import-reinclude",
 defm gnu_static_redecl : BoolFOption<"gnu-static-redecl",
   LangOpts<"GNUStaticRedecl">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Allow static function definitions to override prior external linkage">,
+          "Allow static definitions to override prior external linkage and unqualified definitions to override prior static linkage">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu_block_scope_static_function_decl
     : BoolFOption<

@@ -3753,6 +3753,21 @@ static bool isGNUStaticFunctionRedeclaration(const FunctionDecl *New,
          !canRedefineFunction(Old, LangOpts);
 }
 
+/// Whether an unqualified file-scope function definition may give external
+/// linkage to a function previously declared static under -fgnu-static-redecl.
+/// This must be checked before MergeFunctionDecl can propagate storage class
+/// from the prior declaration to the new one.
+static bool isGNUStaticPrototypeFunctionDefinition(
+    const FunctionDecl *New, const FunctionDecl *Old, bool NewDeclIsDefn,
+    const LangOptions &LangOpts) {
+  return LangOpts.GNUStaticRedecl && !LangOpts.CPlusPlus && NewDeclIsDefn &&
+         !New->isInvalidDecl() && New->getStorageClass() == SC_None &&
+         New->getDeclContext()->getRedeclContext()->isTranslationUnit() &&
+         Old->getCanonicalDecl()->getStorageClass() == SC_Static &&
+         !Old->getDefinition() && !New->getTemplateSpecializationInfo() &&
+         !isa<CXXMethodDecl>(New) && !isa<CXXMethodDecl>(Old);
+}
+
 const AttributedType *Sema::getCallingConvAttributedType(QualType T) const {
   const AttributedType *AT = T->getAs<AttributedType>();
   while (AT && !AT->isCallingConv())
@@ -12939,17 +12954,29 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
   if (Redeclaration) {
     // NewFD and OldDecl represent declarations that need to be
     // merged.
+    FunctionDecl *OldFD = OldDecl->getAsFunction();
+    // Capture this before MergeFunctionDecl can inherit the old storage class
+    // onto NewFD. The linkage change itself is only applied after a successful
+    // ordinary merge below.
+    const bool IsGNUStaticPrototypeDefinition =
+        OldFD && isGNUStaticPrototypeFunctionDefinition(
+                     NewFD, OldFD, DeclIsDefn, getLangOpts());
     if (MergeFunctionDecl(NewFD, OldDecl, S, MergeTypeWithPrevious,
                           DeclIsDefn)) {
       NewFD->setInvalidDecl();
       return Redeclaration;
     }
 
-    if (FunctionDecl *OldFD = OldDecl->getAsFunction()) {
+    if (OldFD) {
       if (isGNUStaticFunctionRedeclaration(NewFD, OldFD, DeclIsDefn,
                                            getLangOpts())) {
         FunctionDecl *CanonicalOldFD = OldFD->getCanonicalDecl();
         CanonicalOldFD->setStorageClass(SC_Static);
+        for (FunctionDecl *Redecl : OldFD->redecls())
+          Redecl->invalidateCachedLinkage();
+      } else if (IsGNUStaticPrototypeDefinition) {
+        FunctionDecl *CanonicalOldFD = OldFD->getCanonicalDecl();
+        CanonicalOldFD->setStorageClass(SC_None);
         for (FunctionDecl *Redecl : OldFD->redecls())
           Redecl->invalidateCachedLinkage();
       }
