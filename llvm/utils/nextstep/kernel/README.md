@@ -106,6 +106,15 @@ and reads literal source lists without executing the generated Makefile.
 are explicit `NEXT_KERNEL_C_FLAGS` / `NEXT_KERNEL_ASM_FLAGS` cache strings.
 No SDK Mach interfaces substitute for missing original kernel inputs.
 
+For the qualified O0 RELEASE kernel, include `-fgnu-register-asm-outputs` in
+`NEXT_KERNEL_C_FLAGS`. Original `next/spl.h` declares register-local `int`
+outputs for word-sized SR saves; this existing default-off mode selects their
+explicit register alternative, matching archived GNU output, and preserves the
+low word used for SR restoration. Without it, a permitted memory alternative
+writes only half of the 32-bit output slot. This does not define the untouched
+upper bits, change ordinary locals, or relax memory-only constraints. Leave
+configuration-generator flags independent. Do not rewrite the original headers.
+
 The latest profile compiles 250/250 C and 3/3 assembly inputs, plus generated
 `ioconf.o`, offset-driven `locore.o` and the FPSP aggregate. See
 [`NeXTSTEPScopedImplicitFunctionAcceptance.md`](../../../docs/NeXTSTEPScopedImplicitFunctionAcceptance.md)
@@ -119,7 +128,8 @@ Earlier checkpoints are recorded in
 [`NeXTSTEPMachReleaseCompileAcceptance.md`](../../../docs/NeXTSTEPMachReleaseCompileAcceptance.md)
 and [`NeXTSTEPEscapedHashAcceptance.md`](../../../docs/NeXTSTEPEscapedHashAcceptance.md)
 for their exact flags and failed rules. These targets intentionally expose
-remaining failures. No kernel executable or boot acceptance is claimed.
+remaining failures. The full original RELEASE executable now passes static image
+validation; guest boot acceptance remains separate (see #211).
 
 When the verified RELEASE, MIG, assym and FPSP inputs are configured,
 `kernel-release-image` runs the original `conf/newvers.sh` in the build-owned
