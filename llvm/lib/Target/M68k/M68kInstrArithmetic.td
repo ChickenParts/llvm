@@ -249,7 +249,8 @@ class MxBiArOp_MI<string MN, MxType TYPE,
 } // Defs = [CCR]
 
 multiclass MxBiArOp_DF<string MN, SDNode NODE, bit isComm,
-                       bits<4> CMD, bits<4> CMDI> {
+                       bits<4> CMD, bits<4> CMDI,
+                       bit isARSourceLegal = 1> {
 
   foreach SZ = [8, 16, 32] in {
     // op $mem, $reg
@@ -324,11 +325,12 @@ multiclass MxBiArOp_DF<string MN, SDNode NODE, bit isComm,
                                          CMD>;
   } // foreach SZ
 
-  foreach SZ = [16, 32] in
-  def NAME#SZ#"dr" : MxBiArOp_R_RR_xEA<MN, NODE,
-                                       !cast<MxType>("MxType"#SZ#"d"),
-                                       !cast<MxType>("MxType"#SZ#"r"),
-                                       CMD>;
+  if isARSourceLegal then
+    foreach SZ = [16, 32] in
+    def NAME#SZ#"dr" : MxBiArOp_R_RR_xEA<MN, NODE,
+                                         !cast<MxType>("MxType"#SZ#"d"),
+                                         !cast<MxType>("MxType"#SZ#"r"),
+                                         CMD>;
 
 } // MxBiArOp_DF
 
@@ -620,7 +622,9 @@ defm SUBX : MxBiArOp_RFF<"subx", MxSubX, 0, 0x9>;
 // And/Xor/Or
 //===----------------------------------------------------------------------===//
 
-defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2>;
+// Logical EA-to-Dn sources do not permit address-register direct. The `dd`
+// forms above still provide their legal data-register direct encodings.
+defm AND : MxBiArOp_DF<"and", MxAnd, 1, 0xC, 0x2, /*isARSourceLegal=*/0>;
 
 // Absolute memory sources use the same EA-to-Dn opcode family as other AND
 // sources. Keep these records assembler/disassembler-only so adding the
@@ -645,7 +649,7 @@ foreach SZ = [8, 16] in
 
 def ANDI32di : MxBiArOp_R_RI_NoPattern<
     "and", MxAnd, MxType32d, 0x2, MxLogicalImm32Op>;
-defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0>;
+defm OR  : MxBiArOp_DF<"or",  MxOr,  1, 0x8, 0x0, /*isARSourceLegal=*/0>;
 
 // ORI uses the immediate logical opcode family, not OR's effective-address
 // source form. Keep the data-register forms separate from OR#SZdi above.
