@@ -4088,6 +4088,31 @@ X86TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
       match(Rhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())))
     return {-1, -1, -1};
 
+  // For IA16, also split nested OR trees of equality comparisons into
+  // branches. The two-operand special case above does not recognize trees
+  // such as (a == 0 || b == 0) || c == 0, so the default cost model keeps the
+  // tree together and materializes each i1 result. Leave shared OR values on
+  // the normal path so their non-branch users still get a computed value.
+  if (Subtarget.isIA16() && Opc == Instruction::Or &&
+      !Subtarget.hasCCMP()) {
+    auto IsEqualityOrTree = [&](const auto &Self, const Value *V,
+                                unsigned Depth) -> bool {
+      if (Depth >= SelectionDAG::MaxRecursionDepth)
+        return false;
+      if (const auto *IC = dyn_cast<ICmpInst>(V))
+        return IC->getPredicate() == ICmpInst::ICMP_EQ;
+      const auto *BO = dyn_cast<BinaryOperator>(V);
+      return BO && BO->getOpcode() == Instruction::Or &&
+             BO->getType()->isIntegerTy(1) && BO->hasOneUse() &&
+             Self(Self, BO->getOperand(0), Depth + 1) &&
+             Self(Self, BO->getOperand(1), Depth + 1);
+    };
+
+    if (IsEqualityOrTree(IsEqualityOrTree, Lhs, 0) &&
+        IsEqualityOrTree(IsEqualityOrTree, Rhs, 0))
+      return {-1, -1, -1};
+  }
+
   return {BaseCost, BrMergingLikelyBias.getValue(),
           BrMergingUnlikelyBias.getValue()};
 }
