@@ -22,15 +22,17 @@ M68kSelectionDAGInfo::M68kSelectionDAGInfo()
 SDValue M68kSelectionDAGInfo::EmitTargetCodeForMemcpy(
     SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst,
     SDValue Src, SDValue Size, Align DstAlign, Align SrcAlign,
-    bool IsVolatile, bool AlwaysInline, MachinePointerInfo DstPtrInfo,
+    bool /*IsVolatile*/, bool AlwaysInline, MachinePointerInfo DstPtrInfo,
     MachinePointerInfo SrcPtrInfo) const {
   const M68kSubtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<M68kSubtarget>();
-  // AlwaysInline forbids calls, and a library call cannot preserve volatile
-  // access semantics. bcopy's ordinary pointer arguments cannot represent a
-  // non-default address space, so leave those cases to generic lowering's
-  // address-space validation.
-  if (!Subtarget.isOSNextStep() || IsVolatile || AlwaysInline ||
+  // Generic lowering permits a library call for volatile memcpy when it is
+  // not forced inline; follow the same policy with NeXT's historical bcopy
+  // fallback. This does not promise stronger volatile semantics than the
+  // generic memcpy libcall. AlwaysInline forbids calls. bcopy's ordinary
+  // pointer arguments cannot represent a non-default address space, so leave
+  // those cases to generic lowering's address-space validation.
+  if (!Subtarget.isOSNextStep() || AlwaysInline ||
       DstPtrInfo.getAddrSpace() != 0 || SrcPtrInfo.getAddrSpace() != 0)
     return SDValue();
 

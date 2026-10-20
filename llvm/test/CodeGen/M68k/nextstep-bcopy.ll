@@ -23,6 +23,42 @@ entry:
 ; ELF: jsr memcpy
 ; ELF-NOT: jsr bcopy
 
+define void @volatile_copy_36() {
+entry:
+  call void @llvm.memcpy.p0.p0.i32(ptr align 2 @destination,
+                                   ptr align 2 @source, i32 36, i1 true)
+  ret void
+}
+
+; Generic lowering allows a volatile memcpy libcall when it is not forced
+; inline. NeXT's implicit fallback uses the historical bcopy argument order.
+; NEXT-LABEL: _volatile_copy_36:
+; NEXT: move.l %sp, [[BASE36:%a[0-7]]]
+; NEXT-DAG: move.l #_source, ([[BASE36]])
+; NEXT-DAG: move.l #_destination, (4,[[BASE36]])
+; NEXT-DAG: move.l #36, (8,[[BASE36]])
+; NEXT: jsr _bcopy
+; ELF-LABEL: volatile_copy_36:
+; ELF: jsr memcpy
+; ELF-NOT: jsr bcopy
+
+define void @volatile_copy_62() {
+entry:
+  call void @llvm.memcpy.p0.p0.i32(ptr align 2 @destination,
+                                   ptr align 2 @source, i32 62, i1 true)
+  ret void
+}
+
+; NEXT-LABEL: _volatile_copy_62:
+; NEXT: move.l %sp, [[BASE62:%a[0-7]]]
+; NEXT-DAG: move.l #_source, ([[BASE62]])
+; NEXT-DAG: move.l #_destination, (4,[[BASE62]])
+; NEXT-DAG: move.l #62, (8,[[BASE62]])
+; NEXT: jsr _bcopy
+; ELF-LABEL: volatile_copy_62:
+; ELF: jsr memcpy
+; ELF-NOT: jsr bcopy
+
 define void @inline_copy() {
 entry:
   call void @llvm.memcpy.inline.p0.p0.i32(ptr align 2 @destination,
@@ -35,6 +71,24 @@ entry:
 ; NEXT-LABEL: _inline_copy:
 ; NEXT-NOT: jsr _bcopy
 ; NEXT-NOT: jsr _memcpy
+
+define void @volatile_inline_copy() {
+entry:
+  call void @llvm.memcpy.inline.p0.p0.i32(ptr align 2 @destination,
+                                          ptr align 2 @source, i32 36,
+                                          i1 true)
+  ret void
+}
+
+; Even with volatile accesses, memcpy.inline must not be converted to a call.
+; NEXT-LABEL: _volatile_inline_copy:
+; NEXT-NOT: jsr _bcopy
+; NEXT-NOT: jsr _memcpy
+; ELF-LABEL: volatile_inline_copy:
+; ELF-NOT: jsr bcopy
+; ELF-NOT: jsr memcpy
+; ELF-LABEL: explicit_memcpy:
+; ELF: jsr memcpy
 
 define void @explicit_memcpy(ptr %dst, ptr %src, i32 %size) {
 entry:
