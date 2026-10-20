@@ -2,8 +2,7 @@
 
 Continue #82/#97 after completing #183. The qualified checkpoint contains
 250 selected C objects, three assembly objects, generated ioconf, locore, and
-the original-order FPSP relocatable aggregate. No executable or source-built
-kernel boot has been accepted yet.
+the original-order FPSP relocatable aggregate. The acceptance checkpoint below records the subsequent executable and boot results.
 
 1. Extend the external CMake/Ninja kernel overlay with the original
    `conf/newvers.sh` recipe, executed only in an owned RELEASE output directory.
@@ -37,3 +36,36 @@ The original recipe audit is retained at
 Reuse `/mnt/build/llvm/kernel-scoped-20261018/consumer`; its current compiler
 identity is intentionally pinned by MIG/offset receipts. Do not switch that
 consumer's compiler merely because the canonical shared compiler is newer.
+
+## Acceptance checkpoint (2026-10-20)
+
+The complete original RELEASE image now builds through the maintained external
+CMake/Ninja targets. With compiler `b9c53d2f426b`, `mach.sys` is a 1,444,524-byte
+M68040 MH_PRELOAD at the original `0x04000000` entry, with zero undefined symbols,
+original object order, and no substitute libraries. All 809 inventoried original
+inputs match their source hashes. The version preserves the original build text
+and appends `+b9c53d2f426b`.
+
+Image SHA256: `97fa9b285029e671dddf49138b69894aa2fbba909666739eee1b864011834c0c`.
+Static receipt and build log:
+`/mnt/build/llvm/next-batch-20261020/k/kernel/RELEASE/mach.sys.receipt.json` and
+`/mnt/build/llvm/next-batch-20261020/canonical-kernel-image-build.log`.
+
+The image was staged as `/mach.llvm` in an owned disk overlay and extracted again
+to verify its hash. ROM command `bsd mach.llvm -s` enters the source-built kernel
+but QEMU aborts in `_rtc_real_blkread` at `0x040b09a8`: SR `0x32e0`, MSP zero,
+fault address `0xfffffffc`. Visible source-kernel startup and root acceptance
+remain open under [#211](https://github.com/ChickenParts/llvm/issues/211).
+The retained original disk kernel boots to a shell with the same emulator;
+that establishes a baseline only.
+
+Investigation traces a 16-bit SR inline-assembly output into a 32-bit `int`
+memory slot, followed by restoration from its untouched halfword. Archived
+compiler probes distinguish register-declared outputs from ordinary locals.
+Do not infer a general compiler fix from the asm template or change the
+original sources. Preserve this image and its provenance while investigating
+an empirically qualified compatibility policy.
+
+The shared compiler has since advanced incrementally to `b15a374c1b83` with
+623/623 regression tests passing and maintained IA16/M68k builtins targets
+successful. That rollout does not change the image's recorded b9 provenance.
