@@ -542,8 +542,8 @@ def ADDA16o : MxAddA16EA<MxARIPI16, MxEncAddrMode_o<"opd">>;
 def ADDA16e : MxAddA16EA<MxARIPD16, MxEncAddrMode_e<"opd">>;
 def ADDA16p : MxAddA16EA<MxARID16, MxEncAddrMode_p<"opd">>;
 def ADDA16f : MxAddA16EA<MxARII16, MxEncAddrMode_f<"opd">>;
-def ADDA16B : MxAddA16EA<MxAL16, MxEncAddrMode_abs<"opd">>;
-def ADDA16b : MxAddA16EA<MxAL32, MxEncAddrMode_abs<"opd", true>>;
+def ADDA16B : MxAddA16EA<MxAbsAddrW, MxEncAddrMode_abs<"opd">>;
+def ADDA16b : MxAddA16EA<MxAbsAddrL, MxEncAddrMode_abs<"opd", true>>;
 def ADDA16q : MxAddA16EA<MxPCD16, MxEncAddrMode_q<"opd">>;
 def ADDA16k : MxAddA16EA<MxPCI16, MxEncAddrMode_k<"opd">>;
 def ADDA16l : MxAddA16EA<MxPCIBD32, MxEncAddrMode_l<"opd">>;
@@ -672,10 +672,10 @@ multiclass MxBiArOp_DF_PostIncPreDecAbs<string MN, bits<4> CMD> {
         !cast<MxType>("MxType"#SZ#"d"),
         !cast<MxType>("MxType"#SZ).EOp, CMD, MxEncAddrMode_e<"dst">>;
     def NAME#SZ#"bW" : MxBiArOp_MR<MN,
-        !cast<MxType>("MxType"#SZ#"d"), MxAL16, CMD,
+        !cast<MxType>("MxType"#SZ#"d"), MxAbsAddrW, CMD,
         MxEncAddrMode_abs<"dst">>;
     def NAME#SZ#"bL" : MxBiArOp_MR<MN,
-        !cast<MxType>("MxType"#SZ#"d"), MxAL32, CMD,
+        !cast<MxType>("MxType"#SZ#"d"), MxAbsAddrL, CMD,
         MxEncAddrMode_abs<"dst", true>>;
   }
 }
@@ -824,10 +824,10 @@ multiclass MxBiArOp_DF_EAd<string MN, SDNode NODE, bits<4> CMD, bits<4> CMDI> {
         !cast<MxType>("MxType"#SZ#"d"),
         !cast<MxType>("MxType"#SZ).FOp, CMD, MxEncAddrMode_f<"dst">>;
     def NAME#SZ#"bW" : MxBiArOp_MR<MN,
-        !cast<MxType>("MxType"#SZ#"d"), MxAL16, CMD,
+        !cast<MxType>("MxType"#SZ#"d"), MxAbsAddrW, CMD,
         MxEncAddrMode_abs<"dst">>;
     def NAME#SZ#"bL" : MxBiArOp_MR<MN,
-        !cast<MxType>("MxType"#SZ#"d"), MxAL32, CMD,
+        !cast<MxType>("MxType"#SZ#"d"), MxAbsAddrL, CMD,
         MxEncAddrMode_abs<"dst", true>>;
   }
 } // MxBiArOp_DF_EAd
