@@ -83,6 +83,17 @@ function(next_release_c_object source object)
     DEPFILE "kernel/${object}.d" VERBATIM)
 endfunction()
 set(kernel_asm_objects)
+option(NEXT_KERNEL_KMSG_RETURN_FIX "Apply Bryce-approved one-line allocator return correction (#212)" OFF)
+if(NEXT_KERNEL_KMSG_RETURN_FIX)
+  set(kernel_kmsg_source "${CMAKE_BINARY_DIR}/source-fixes/ipc_basics.c")
+  set(kernel_kmsg_receipt "${kernel_kmsg_source}.receipt.json")
+  add_custom_command(OUTPUT "${kernel_kmsg_source}" "${kernel_kmsg_receipt}"
+    COMMAND "${RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../kmsg-return-fix.rb"
+      "${NEXT_MACH_ROOT}/kern/ipc_basics.c" "${kernel_kmsg_source}"
+    DEPENDS "${NEXT_MACH_ROOT}/kern/ipc_basics.c"
+      "${CMAKE_CURRENT_LIST_DIR}/../kmsg-return-fix.rb"
+    VERBATIM)
+endif()
 foreach(index RANGE 0 ${entry_last})
   string(JSON language GET "${release_json}" entries ${index} language)
   string(JSON present GET "${release_json}" entries ${index} present)
@@ -92,6 +103,9 @@ foreach(index RANGE 0 ${entry_last})
   string(JSON source GET "${release_json}" entries ${index} source)
   string(JSON object GET "${release_json}" entries ${index} object)
   if(language STREQUAL "c")
+    if(NEXT_KERNEL_KMSG_RETURN_FIX AND object STREQUAL "ipc_basics.o")
+      set(source "${kernel_kmsg_source}")
+    endif()
     next_release_c_object("${source}" "${object}")
     list(APPEND kernel_objects "kernel/${object}")
   else()

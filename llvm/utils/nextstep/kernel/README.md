@@ -106,6 +106,14 @@ and reads literal source lists without executing the generated Makefile.
 are explicit `NEXT_KERNEL_C_FLAGS` / `NEXT_KERNEL_ASM_FLAGS` cache strings.
 No SDK Mach interfaces substitute for missing original kernel inputs.
 
+`NEXT_KERNEL_KMSG_RETURN_FIX=ON` enables the specific source correction Bryce
+authorized for #212: add `return kmsg;` to `kern_msg_allocate`. The default is
+OFF. A helper verifies the archived `ipc_basics.c` hash and creates a corrected
+copy in the build directory; the archive stays unchanged. The final image
+receipt records the corrected source and a receipt containing both hashes and
+the authorization. This is a source-corrected kernel, rather than acceptance
+of completely unmodified sources. No other source correction is implied.
+
 For the qualified O0 RELEASE kernel, include `-fgnu-register-asm-outputs` in
 `NEXT_KERNEL_C_FLAGS`. Original `next/spl.h` declares register-local `int`
 outputs for word-sized SR saves; this existing default-off mode selects their
