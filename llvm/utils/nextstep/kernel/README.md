@@ -24,7 +24,9 @@ invent shadow headers to force them. Original guest outputs are the tested route
 This external CMake/Ninja project begins #97 kernel bringup. It reads the
 archived mk-108.1 sources directly and writes only into a dedicated build below
 `/mnt/build/llvm/`. Original Makefiles and source bytes remain untouched.
-This is not yet a complete RELEASE kernel build.
+The maintained RELEASE image stages now connect the verified object closure to
+version and swap generation and a strict final-link attempt; a validated image
+has not yet been produced.
 
 ```
 cmake -G Ninja -S llvm/utils/nextstep/kernel \
@@ -119,6 +121,33 @@ and [`NeXTSTEPEscapedHashAcceptance.md`](../../../docs/NeXTSTEPEscapedHashAccept
 for their exact flags and failed rules. These targets intentionally expose
 remaining failures. No kernel executable or boot acceptance is claimed.
 
+When the verified RELEASE, MIG, assym and FPSP inputs are configured,
+`kernel-release-image` runs the original `conf/newvers.sh` in the build-owned
+`kernel/RELEASE` directory, compiles its generated `vers.c`, compiles the
+unchanged `next/swapgeneric.c`, and copies `swapgeneric.o` byte-for-byte to
+`mach.swap`. The generated version string keeps the original build identifier
+and adds the first 12 hex digits of the maintained overlay revision; generation
+fails if the resulting string and NUL exceed the original 128-byte array. The
+full revision and source/input hashes go in the image receipt.
+
+The final link uses the literal generated RELEASE `OBJS` order, with `locore.o`
+before it, then `ioconf.o`, `vers.o` and `mach.swap`. It invokes static M68K
+`MH_PRELOAD` linking at `0x04000000`; it adds no libraries and omits no selected
+object. Unresolved symbols remain hard linker errors. The receipt is written
+only after validation confirms the M68040 image, allowed load commands, adjacent
+TEXT/DATA VM and file payloads, section containment, `_start` and the
+`LC_UNIXTHREAD` PC, no undefined symbols, and the exact `mach.swap` copy. This
+does not test guest boot. The link and validation run as one transaction: stale
+image/receipt files are cleared before linking, and both outputs are removed if
+linking or validation fails. Linker diagnostics are streamed unchanged.
+
+Run `ninja -C <consumer-build> kernel-image-validation-test` to exercise the
+maintained validator against a synthetic passing MH_PRELOAD and mutations for
+entry-PC mismatch, a dynamic-link command, VM and file gaps, and a section file
+range outside its segment. Run `ninja -C <consumer-build> kernel-release-image`
+for the original-object link attempt and receipt. A failed final link leaves no
+image validation receipt.
+
 ## Original MIG generation
 
 `kernel-mig-preprocess` prepares the three original interface streams for the
@@ -174,7 +203,8 @@ All 36 streams preprocess and **36/36 objects assemble** with zero operand
 diagnostics/assertions. The original-order `fpsp.o` relocatable aggregate links
 through the maintained target and is byte-identical with the shared compiler.
 Locore remains byte-identical. #189 and #192 are fixed; #190's assembly/link
-gate is complete. Full kernel linking, FPSP runtime and kernel boot remain #97.
+gate is complete. The final kernel link still exposes unresolved runtime/source
+symbols; FPSP runtime and kernel boot remain #97.
 See [`NeXTSTEPMachFpspAcceptance.md`](../../../docs/NeXTSTEPMachFpspAcceptance.md).
 The latest checkpoint is
 [`NeXTSTEPFPSPCompleteAssemblyAcceptance.md`](../../../docs/NeXTSTEPFPSPCompleteAssemblyAcceptance.md).

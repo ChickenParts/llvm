@@ -26,6 +26,10 @@ end
 objects = assignment.call('OBJS')
 defines = assignment.call('IDENT')
 abort 'nonliteral IDENT flags' unless defines.all? { |s| s.match?(/\A-D[A-Za-z_][A-Za-z0-9_]*(?:=[A-Za-z0-9_]+)?\z/) }
+abort 'unsafe OBJS entry' unless objects.all? do |object|
+  object.match?(%r{\A(?:\.\./[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+\.o\z})
+end
+abort 'duplicate OBJS entry' unless objects.uniq.size == objects.size
 entries = %w[CFILES SFILES].flat_map do |list|
   assignment.call(list).map do |relative|
     abort "unsafe source path: #{relative}" unless relative.match?(%r{\A\.\./(?:\./)?[A-Za-z_][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+\.[cs]\z})
@@ -39,7 +43,10 @@ entries = %w[CFILES SFILES].flat_map do |list|
 end
 abort 'duplicate selected object names' unless entries.map { |e| e.fetch(:object) }.uniq.size == entries.size
 extras = objects - entries.map { |e| e.fetch(:object) }
+abort 'OBJS does not contain each selected source object exactly once' unless
+  objects.sort == (entries.map { |entry| entry.fetch(:object) } + extras).sort
 result = {profile: 'RELEASE', defines: defines, entries: entries,
+  object_order: objects,
   special_objects: extras, additional_link_inputs: %w[locore.o ioconf.o vers.o swapgeneric.o],
   warning: 'Archived generated MIG C is not proof of current interface regeneration.'}
 File.write(output, JSON.pretty_generate(result) + "\n")
