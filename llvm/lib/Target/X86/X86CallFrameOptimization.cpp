@@ -555,8 +555,11 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
           Reg = WordImmediates.lookup(static_cast<uint16_t>(PushOp.getImm()));
         if (!Reg) {
           Reg = MRI->createVirtualRegister(&X86::GR16RegClass);
-          BuildMI(MBB, Context.Call, DL, TII->get(X86::MOV16ri), Reg)
-              .add(PushOp);
+          if (PushOp.isImm() && PushOp.getImm() == 0)
+            BuildMI(MBB, Context.Call, DL, TII->get(X86::MOV16r0), Reg);
+          else
+            BuildMI(MBB, Context.Call, DL, TII->get(X86::MOV16ri), Reg)
+                .add(PushOp);
           if (PushOp.isImm())
             WordImmediates[static_cast<uint16_t>(PushOp.getImm())] = Reg;
         }
