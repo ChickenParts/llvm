@@ -70,11 +70,32 @@ static std::optional<uint64_t> getSyntheticSegmentBase(const Symbol &sym) {
   return std::nullopt;
 }
 
+static bool isMZSectionCompanion(const Symbol &sym) {
+  if (!sym.isSection() || !sym.isDefined())
+    return false;
+  const auto *defined = cast<Defined>(&sym);
+  return defined->section && defined->section->name.ends_with("!");
+}
+
+static bool isMZSegmentCompanion(const Symbol &sym) {
+  return sym.getName().ends_with("!") || isMZSectionCompanion(sym);
+}
+
 // In an MZ image a section-backed `foo!` companion identifies foo's segment.
 // Its SEG16 value is the physical segment origin, while foo's VMA is already
 // the 16-bit near offset. Absolute companions retain ordinary GNU arithmetic.
 static std::optional<uint64_t>
 getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
+  // A relocation against an anonymous STT_SECTION symbol names the companion
+  // input section directly. Unlike a named `foo!` symbol, it does not need a
+  // target symbol lookup or a paired offset relocation.
+  if (isMZSectionCompanion(aux)) {
+    OutputSection *osec = aux.getOutputSection();
+    if (!osec || osec->getLMA() < osec->addr)
+      return std::nullopt;
+    return osec->getLMA() - osec->addr;
+  }
+
   if (!aux.getName().ends_with("!") ||
       (!aux.isUndefined() && !aux.getOutputSection()))
     return std::nullopt;
@@ -371,8 +392,8 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
 
     if (ctx.arg.oFormatMZ && rel.sym &&
         (rel.type == R_386_SUB16 || rel.type == R_386_SUB32) &&
-        rel.sym->getName().ends_with("!") && rel.sym->isDefined() &&
-        rel.sym->getOutputSection()) {
+        isMZSegmentCompanion(*rel.sym) && rel.sym->isDefined() &&
+        (isMZSectionCompanion(*rel.sym) || rel.sym->getOutputSection())) {
       Err(ctx) << getErrorLoc(ctx, loc)
                << "cannot derive MZ segment origin for IA-16 companion "
                << rel.sym;
@@ -386,8 +407,9 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
         relocate(loc, rel, *origin + rel.addend);
         continue;
       }
-      if (ctx.arg.oFormatMZ && rel.sym->getName().ends_with("!") &&
-          rel.sym->isDefined() && rel.sym->getOutputSection()) {
+      if (ctx.arg.oFormatMZ && isMZSegmentCompanion(*rel.sym) &&
+          rel.sym->isDefined() &&
+          (isMZSectionCompanion(*rel.sym) || rel.sym->getOutputSection())) {
         Err(ctx) << getErrorLoc(ctx, loc)
                  << "cannot derive MZ segment origin for IA-16 companion "
                  << rel.sym;

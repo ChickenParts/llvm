@@ -52,6 +52,14 @@ symbol remains a literal GNU relocation value; it cannot describe an
 independent VMA/LMA mapping and should not be used as a segment companion for
 such a layout. Non-MZ ELF links retain the ordinary GNU companion arithmetic.
 
+Clang can emit a segment-word relocation against an anonymous ELF `STT_SECTION`
+symbol for a `!` input section, independently of the named companion used by the
+near-word relocation pair. That section reference identifies the marker section
+directly; its output section supplies the physical segment origin. Place these
+zero-sized marker sections with the corresponding code or DGROUP output section.
+Resolution preserves the input section's identity and does not search the global
+symbol table for a same-named local symbol.
+
 LMAs are offsets from the start of the DOS load module. Initial physical gaps
 are preserved. The entry IP remains its linked near offset, and CS identifies
 the containing code segment; LLD does not normalize a nonzero entry to a
