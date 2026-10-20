@@ -1,7 +1,11 @@
 # GNU static-prototype definition linkage (#196)
 
 Status: user approved extending the existing opt-in mode on 2026-10-20.
-Implementation and qualification are in progress. The original kernel and generated sources remain untouched.
+Implemented in 9083d826d0a0. Sema, CodeGen, PCH, default-language controls,
+and separate-object NeXT guest execution pass. The rebuilt original kernel
+exports both providers and its strict link has no remaining linkage failures
+for them. Image relocation and boot acceptance remain separate gates under
+#82/#97/#210. The original kernel and generated sources remain untouched.
 
 ## Empirical contract
 
