@@ -22,6 +22,12 @@ public:
 
   ~M68kSelectionDAGInfo() override;
 
+  SDValue EmitTargetCodeForMemcpy(
+      SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst,
+      SDValue Src, SDValue Size, Align DstAlign, Align SrcAlign,
+      bool IsVolatile, bool AlwaysInline, MachinePointerInfo DstPtrInfo,
+      MachinePointerInfo SrcPtrInfo) const override;
+
   void verifyTargetNode(const SelectionDAG &DAG,
                         const SDNode *N) const override;
 };

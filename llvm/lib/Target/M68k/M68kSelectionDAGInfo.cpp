@@ -7,6 +7,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "M68kSelectionDAGInfo.h"
+#include "M68kSubtarget.h"
+#include "llvm/CodeGen/SelectionDAG.h"
+#include "llvm/CodeGen/TargetLowering.h"
 
 #define GET_SDNODE_DESC
 #include "M68kGenSDNodeInfo.inc"
@@ -15,6 +18,44 @@ using namespace llvm;
 
 M68kSelectionDAGInfo::M68kSelectionDAGInfo()
     : SelectionDAGGenTargetInfo(M68kGenSDNodeInfo) {}
+
+SDValue M68kSelectionDAGInfo::EmitTargetCodeForMemcpy(
+    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst,
+    SDValue Src, SDValue Size, Align DstAlign, Align SrcAlign,
+    bool IsVolatile, bool AlwaysInline, MachinePointerInfo DstPtrInfo,
+    MachinePointerInfo SrcPtrInfo) const {
+  const M68kSubtarget &Subtarget =
+      DAG.getMachineFunction().getSubtarget<M68kSubtarget>();
+  // AlwaysInline forbids calls, and a library call cannot preserve volatile
+  // access semantics. bcopy's ordinary pointer arguments cannot represent a
+  // non-default address space, so leave those cases to generic lowering's
+  // address-space validation.
+  if (!Subtarget.isOSNextStep() || IsVolatile || AlwaysInline ||
+      DstPtrInfo.getAddrSpace() != 0 || SrcPtrInfo.getAddrSpace() != 0)
+    return SDValue();
+
+  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+  Type *PointerTy = PointerType::getUnqual(*DAG.getContext());
+  Type *SizeTy = DAG.getDataLayout().getIntPtrType(*DAG.getContext());
+
+  // NeXT's implicit block-copy fallback uses bcopy(src, dst, size), unlike
+  // memcpy's destination-first argument order.
+  TargetLowering::ArgListTy Args;
+  Args.emplace_back(Src, PointerTy);
+  Args.emplace_back(Dst, PointerTy);
+  Args.emplace_back(Size, SizeTy);
+
+  TargetLowering::CallLoweringInfo CLI(DAG);
+  CLI.setDebugLoc(DL)
+      .setChain(Chain)
+      .setCallee(CallingConv::C, Type::getVoidTy(*DAG.getContext()),
+                 DAG.getExternalSymbol("bcopy",
+                                       TLI.getPointerTy(DAG.getDataLayout())),
+                 std::move(Args))
+      .setDiscardResult();
+
+  return TLI.LowerCallTo(CLI).second;
+}
 
 void M68kSelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,
                                             const SDNode *N) const {
