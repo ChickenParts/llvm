@@ -1455,6 +1455,8 @@ def UDIVd32d32Asm : MxDiMuOp_DD_Long<"divu.l", udiv, 0x131,
 
 def SDIVREMd32d32 : MxDiMuOp_LongPair32<"divsl.l", sdivrem, 0x131,
                                          /*SIGNED*/true>;
+def UDIVREMd32d32 : MxDiMuOp_LongPair32<"divul.l", udivrem, 0x131,
+                                         /*SIGNED*/false>;
 defm SDIVREM32 : MxDiMuOp_LongPairEA<"divsl.l", 0x131,
                                      /*SIGNED*/true, /*SIZE64*/false>;
 defm SDIVREM64 : MxDiMuOp_LongPairEA<"divs.l", 0x131,
