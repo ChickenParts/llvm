@@ -99,3 +99,32 @@ The paused guest and screenshot are under
 `register-kernel-first.png` records the source version and complete visible
 panic. The earlier b9 image and receipts are preserved under
 `/mnt/build/llvm/next-batch-20261020/kernel-b9-first-boot/`.
+
+## Approved source correction and single-user acceptance (#212)
+
+Bryce explicitly authorized the one-line `return kmsg;` correction in original
+`kern_msg_allocate`. It is available as the default-off
+`NEXT_KERNEL_KMSG_RETURN_FIX=ON` option, committed in `62f0e5b55385`. The
+hash-pinned helper creates a build-owned corrected copy; all 809 archived
+inputs stay unchanged. The image receipt includes the corrected source and its
+original/corrected hash and authorization receipt. No other source correction
+or compiler compatibility policy is introduced.
+
+The rebuilt image (overlay `62f0e5b55385`, compiler `6ff49993d610`) is
+1,447,132 bytes, SHA256
+`81f49bb723a2a27f63a6d70111d877669c8b3dc0ff6611f64a81275d8e87ff26`.
+It passes strict MH_PRELOAD checks with zero unresolved symbols. Fresh
+original generator execution has six zero statuses, 107 offset inputs and 64
+MIG outputs. The extracted guest `/mach.fix` file matches the image hash.
+
+Named boot `bsd mach.fix -s` now reaches a working single-user shell. The
+screen shows the source kernel's NeXT Mach 2.0 version and `+62f0e5b55385`;
+`echo NEXT-SOURCE-KERNEL-PASS`, `ls /`, and `sync` execute successfully.
+The owned guest is paused at this checkpoint. Its host audio backend is disabled
+with `QEMU_AUDIO_DRV=none`; the retained-kernel baseline also booted successfully
+with that setting. CPU/ROM/disk/timing arguments are recorded in `launch.json`.
+
+Evidence: `/mnt/build/llvm/next-batch-20261020/issue212/ACCEPTANCE.json` and
+`/mnt/build/llvm/nextstep-bringup/guest-runs/kernel-kmsg-20261020/corrected-kernel-shell-pass.png`.
+This closes the specific #212 kernel boot gate. The disk userland is retained;
+complete source-built OS and graphical acceptance remain under #82/#97.
