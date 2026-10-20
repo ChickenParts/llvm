@@ -26,6 +26,7 @@
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
@@ -656,11 +657,19 @@ private:
   }
 
   static void expandMemSet(MemSetInst *MSI) {
+    Value *Len = MSI->getLength();
+    auto *LenCI = dyn_cast<ConstantInt>(Len);
+
+    // A non-volatile zero-length memset has no memory effects.
+    if (LenCI && LenCI->isZero() && !MSI->isVolatile()) {
+      MSI->eraseFromParent();
+      return;
+    }
+
     IRBuilder<> Builder(MSI);
     Builder.SetCurrentDebugLocation(MSI->getDebugLoc());
     Value *Dst = MSI->getRawDest();
     Value *Byte = MSI->getValue();
-    Value *Len = MSI->getLength();
 
     Function *F = MSI->getFunction();
     BasicBlock *PreBB = MSI->getParent();
@@ -669,9 +678,12 @@ private:
         BasicBlock::Create(F->getContext(), "memset.loop", F, ExitBB);
     PreBB->getTerminator()->eraseFromParent();
     Builder.SetInsertPoint(PreBB);
-    Builder.CreateCondBr(
-        Builder.CreateICmpEQ(Len, ConstantInt::get(Len->getType(), 0)),
-        ExitBB, LoopBB);
+    if (LenCI && !LenCI->isZero())
+      Builder.CreateBr(LoopBB);
+    else
+      Builder.CreateCondBr(
+          Builder.CreateICmpEQ(Len, ConstantInt::get(Len->getType(), 0)),
+          ExitBB, LoopBB);
 
     Builder.SetInsertPoint(LoopBB);
     PHINode *Idx = Builder.CreatePHI(Len->getType(), 2, "memset.idx");
