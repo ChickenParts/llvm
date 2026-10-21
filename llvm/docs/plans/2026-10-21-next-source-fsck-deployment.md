@@ -59,6 +59,13 @@ original-source component. It does not establish a login prompt, desktop,
 general disk-write persistence, or a complete source-built userspace. NetInfo
 startup is the next observed stage, not a diagnosed compiler fault.
 
+A subsequent configured-layout process capture identifies the foreground
+child as `lookupd` (PID 84, parent startup shell PID 17). `netinfod`, `nibindd`,
+`portmap` and `syslogd` are already running. Thus the last visible `netinfo`
+label must not be described as proof that NetInfo itself is blocked. No cause
+for the pending lookupd startup has been established. The capture is
+`next-sourcefsck-deployment-20261021/coldboot-processes.json`.
+
 Deployment receipt and screenshots:
 `/mnt/build/llvm/next-sourcefsck-deployment-20261021/RESULT.json`.
 Guest directories are under `/mnt/build/llvm/nextstep-bringup/guest-runs/`.
