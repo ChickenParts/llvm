@@ -145,6 +145,7 @@ inline ExprResult arraySubscriptImpCastExprToType(Sema &S, Expr *E,
 struct CallArgumentConversionState {
   const Sema *SemaInstance = nullptr;
   const FunctionDecl *Callee = nullptr;
+  const ParmVarDecl *Parameter = nullptr;
 };
 
 inline CallArgumentConversionState &callArgumentConversionState() {
@@ -156,9 +157,10 @@ class ScopedCallArgumentConversion {
   CallArgumentConversionState Previous;
 
 public:
-  ScopedCallArgumentConversion(Sema &S, const FunctionDecl *Callee)
+  ScopedCallArgumentConversion(Sema &S, const FunctionDecl *Callee,
+                               const ParmVarDecl *Parameter)
       : Previous(callArgumentConversionState()) {
-    callArgumentConversionState() = {&S, Callee};
+    callArgumentConversionState() = {&S, Callee, Parameter};
   }
 
   ~ScopedCallArgumentConversion() {
@@ -174,6 +176,25 @@ inline bool isScalarStorageOrderBuiltin(const FunctionDecl *Callee) {
 
 inline bool isScalarStorageOrderMallocLike(const FunctionDecl *Callee) {
   return Callee && Callee->hasAttr<RestrictAttr>();
+}
+
+/// Only the annotated ownership-taking parameter erases representation; other
+/// parameters of the same function retain ordinary pointer-order diagnostics.
+inline bool isScalarStorageOrderDeallocationArgument(
+    const CallArgumentConversionState &State) {
+  if (!State.Callee || !State.Parameter ||
+      !State.Parameter->getType()->isVoidPointerType())
+    return false;
+  const unsigned Index = State.Parameter->getFunctionScopeIndex();
+  for (const auto *Attr : State.Callee->specific_attrs<OwnershipAttr>()) {
+    if (Attr->getOwnKind() != OwnershipAttr::Takes ||
+        Attr->getModule()->getName() != "malloc")
+      continue;
+    for (const auto &Argument : Attr->args())
+      if (Argument.getASTIndex() == Index)
+        return true;
+  }
+  return false;
 }
 
 inline const FunctionDecl *getScalarStorageOrderDirectCallee(const Expr *E) {
@@ -194,7 +215,8 @@ inline bool suppressSemanticPointerOrderDiagnostic(Sema &S, const Expr *RHS,
 
   const CallArgumentConversionState &State = callArgumentConversionState();
   if (State.SemaInstance == &S)
-    return isScalarStorageOrderBuiltin(State.Callee);
+    return isScalarStorageOrderBuiltin(State.Callee) ||
+           isScalarStorageOrderDeallocationArgument(State);
 
   const FunctionDecl *Callee = getScalarStorageOrderDirectCallee(RHS);
   if (isScalarStorageOrderBuiltin(Callee))
@@ -234,9 +256,12 @@ inline ExprResult performScalarStorageOrderCopyInitialization(
     Sema &S, const FunctionDecl *Callee, const InitializedEntity &Entity,
     SourceLocation EqualLoc, Expr *Init, bool TopLevelOfInitList,
     bool AllowExplicit) {
-  ScopedCallArgumentConversion Scope(S, Callee);
-  return S.PerformCopyInitialization(Entity, EqualLoc, Init,
-                                     TopLevelOfInitList, AllowExplicit);
+  const auto *Parameter = Entity.isParameterKind()
+                              ? dyn_cast_or_null<ParmVarDecl>(Entity.getDecl())
+                              : nullptr;
+  ScopedCallArgumentConversion Scope(S, Callee, Parameter);
+  return S.PerformCopyInitialization(Entity, EqualLoc, Init, TopLevelOfInitList,
+                                     AllowExplicit);
 }
 
 } // namespace clang::scalar_storage_order_detail
