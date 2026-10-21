@@ -14,9 +14,12 @@
 #include "Symbols.h"
 #include "SyntheticSections.h"
 #include "Target.h"
+#include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"
 #include "llvm/Demangle/Demangle.h"
+#include "llvm/Object/ObjectFile.h"
+#include <optional>
 
 using namespace llvm;
 using namespace lld;
@@ -45,6 +48,48 @@ std::pair<Symbol *, bool> SymbolTable::insert(StringRef name,
 
   sym->isUsedInRegularObj |= !file || isa<ObjFile>(file);
   return {sym, p.second};
+}
+
+static std::optional<bool> isDirectSymbol(MemoryBufferRef mb,
+                                          StringRef name) {
+  if (identify_magic(mb.getBuffer()) == file_magic::bitcode)
+    return true;
+  auto objectFile = object::ObjectFile::createObjectFile(mb);
+  if (!objectFile) {
+    consumeError(objectFile.takeError());
+    return std::nullopt;
+  }
+  for (const object::SymbolRef &symbol : (*objectFile)->symbols()) {
+    auto symbolName = symbol.getName();
+    if (!symbolName) {
+      consumeError(symbolName.takeError());
+      return std::nullopt;
+    }
+    if (*symbolName != name)
+      continue;
+    auto flags = symbol.getFlags();
+    if (!flags) {
+      consumeError(flags.takeError());
+      return std::nullopt;
+    }
+    return !(*flags & object::SymbolRef::SF_Indirect);
+  }
+  return std::nullopt;
+}
+
+static std::optional<bool>
+isDirectArchiveSymbol(const object::Archive::Symbol &sym, StringRef name) {
+  auto child = sym.getMember();
+  if (!child) {
+    consumeError(child.takeError());
+    return std::nullopt;
+  }
+  auto mb = child->getMemoryBufferRef();
+  if (!mb) {
+    consumeError(mb.takeError());
+    return std::nullopt;
+  }
+  return isDirectSymbol(*mb, name);
 }
 
 namespace {
@@ -290,6 +335,122 @@ Symbol *SymbolTable::aliasDefined(Defined *src, StringRef target,
                     src->weakDefCanBeHidden, src->cold);
 }
 
+void SymbolTable::addPendingAlias(StringRef name, StringRef target,
+                                  InputFile *file, bool isPrivateExtern) {
+  StringRef savedName = saver().save(name);
+  StringRef savedTarget = saver().save(target);
+  auto [s, wasInserted] = insert(savedName, file);
+
+  // The first N_INDR owns the public name. Keep every input alias record so
+  // createAliases() can still diagnose real duplicate definitions.
+  pendingAliases.try_emplace(savedName, savedTarget);
+  if (wasInserted) {
+    replaceSymbol<AliasSymbol>(s, file, savedName, savedTarget,
+                               isPrivateExtern);
+    return;
+  }
+
+  if (auto *undefined = dyn_cast<Undefined>(s))
+    pendingAliasReferences[savedName] = undefined->refState;
+  else if (auto *dylib = dyn_cast<DylibSymbol>(s)) {
+    pendingAliasReferences[savedName] = dylib->getRefState();
+    dylib->unreference();
+  }
+
+  if (isa<Defined>(s) || isa<AliasSymbol>(s))
+    return;
+
+  auto saveDirectProvider = [&](Symbol *provider) {
+    if (pendingAliasDirectProviders.try_emplace(savedName, provider).second)
+      pendingAliasProviderOrder.push_back(savedName);
+  };
+
+  // A lazy archive entry may already occupy the name when the N_INDR is
+  // parsed. Preserve an ordinary local provider for the fixed-VM override
+  // decision below, but leave a previous N_INDR archive member unselected.
+  if (auto *lazy = dyn_cast<LazyArchive>(s)) {
+    auto isDirect = isDirectArchiveSymbol(lazy->getSymbol(), savedName);
+    if (isDirect && *isDirect)
+      saveDirectProvider(
+          make<LazyArchive>(lazy->getFile(), lazy->getSymbol()));
+    else if (!isDirect) {
+      lazy->fetchArchiveMember();
+      s = find(savedName);
+      if (isa<Defined>(s))
+        return;
+    }
+  } else if (auto *lazy = dyn_cast<LazyObject>(s)) {
+    auto isDirect = isDirectSymbol(lazy->getFile()->mb, savedName);
+    if (isDirect && *isDirect)
+      saveDirectProvider(make<LazyObject>(*lazy->getFile(), savedName));
+    else if (!isDirect) {
+      extract(*lazy->getFile(), savedName);
+      s = find(savedName);
+      if (isa<Defined>(s))
+        return;
+    }
+  }
+
+  replaceSymbol<AliasSymbol>(s, file, savedName, savedTarget,
+                             isPrivateExtern);
+}
+
+bool SymbolTable::resolvePendingAliasProviders() {
+  bool fetchedAny = false;
+  bool fetchedThisPass;
+  do {
+    fetchedThisPass = false;
+    // Preserve lazy registration order. Fetching one provider may make an
+    // earlier provider eligible, so repeat until the ordered scan is stable.
+    for (size_t i = 0; i < pendingAliasProviderOrder.size(); ++i) {
+      StringRef name = pendingAliasProviderOrder[i];
+      auto providerIt = pendingAliasDirectProviders.find(name);
+      auto alias = pendingAliases.find(name);
+      if (providerIt == pendingAliasDirectProviders.end() ||
+          alias == pendingAliases.end() ||
+          !pendingAliasReferences.contains(name))
+        continue;
+
+      // A direct definition parsed after the lazy candidate already owns the
+      // public name. Do not fetch the queued archive member over it.
+      if (auto *publicDefinition = dyn_cast_or_null<Defined>(find(name));
+          publicDefinition && !publicDefinition->isFixedVMImport()) {
+        pendingAliasDirectProviders.erase(providerIt);
+        continue;
+      }
+
+      StringRef targetName = alias->second;
+      DenseSet<StringRef> seenAliases;
+      Defined *target = nullptr;
+      while (true) {
+        Symbol *targetSymbol = find(targetName);
+        if (auto *defined = dyn_cast_or_null<Defined>(targetSymbol)) {
+          target = defined;
+          break;
+        }
+        if (!isa_and_nonnull<AliasSymbol>(targetSymbol) ||
+            !seenAliases.insert(targetName).second)
+          break;
+        auto nextAlias = pendingAliases.find(targetName);
+        if (nextAlias == pendingAliases.end())
+          break;
+        targetName = nextAlias->second;
+      }
+      if (!target || !target->isFixedVMImport())
+        continue;
+
+      Symbol *provider = providerIt->second;
+      pendingAliasDirectProviders.erase(providerIt);
+      if (auto *lazy = dyn_cast<LazyArchive>(provider))
+        lazy->fetchArchiveMember();
+      else if (auto *lazy = dyn_cast<LazyObject>(provider))
+        extract(*lazy->getFile(), name);
+      fetchedAny = fetchedThisPass = true;
+    }
+  } while (fetchedThisPass);
+  return fetchedAny;
+}
+
 Symbol *SymbolTable::addUndefined(StringRef name, InputFile *file,
                                   bool isWeakRef) {
   auto [s, wasInserted] = insert(name, file);
@@ -308,20 +469,32 @@ Symbol *SymbolTable::addUndefined(StringRef name, InputFile *file,
   };
 
   RefState refState = isWeakRef ? RefState::Weak : RefState::Strong;
+  auto markPendingAliasReferenced = [&](Symbol *sym) {
+    auto *alias = dyn_cast<AliasSymbol>(sym);
+    if (!alias)
+      return false;
+    RefState &oldRefState = pendingAliasReferences[alias->getName()];
+    oldRefState = std::max(oldRefState, refState);
+    return true;
+  };
 
   if (wasInserted)
     replaceSymbol<Undefined>(s, name, file, refState,
                              /*wasBitcodeSymbol=*/false);
+  else if (isa<AliasSymbol>(s))
+    markPendingAliasReferenced(s);
   else if (auto *lazy = dyn_cast<LazyArchive>(s)) {
     lazy->fetchArchiveMember();
-    if (auto *defined = dyn_cast<Defined>(s);
-        defined && defined->isFixedVMImport())
-      markFixedVMImportReferenced(s);
-  } else if (isa<LazyObject>(s)) {
+    if (!markPendingAliasReferenced(s))
+      if (auto *defined = dyn_cast<Defined>(s);
+          defined && defined->isFixedVMImport())
+        markFixedVMImportReferenced(s);
+  } else if (auto *lazy = dyn_cast<LazyObject>(s)) {
     extract(*s->getFile(), s->getName());
-    if (auto *defined = dyn_cast<Defined>(s);
-        defined && defined->isFixedVMImport())
-      markFixedVMImportReferenced(s);
+    if (!markPendingAliasReferenced(s))
+      if (auto *defined = dyn_cast<Defined>(s);
+          defined && defined->isFixedVMImport())
+        markFixedVMImportReferenced(s);
   } else if (auto *dynsym = dyn_cast<DylibSymbol>(s))
     dynsym->reference(refState);
   else if (auto *undefined = dyn_cast<Undefined>(s))
@@ -341,7 +514,7 @@ Symbol *SymbolTable::addCommon(StringRef name, InputFile *file, uint64_t size,
     if (auto *common = dyn_cast<CommonSymbol>(s)) {
       if (size < common->size)
         return s;
-    } else if (isa<Defined>(s)) {
+    } else if (isa<Defined>(s) || isa<AliasSymbol>(s)) {
       return s;
     }
     // Common symbols take priority over all non-Defined symbols, so in case of
@@ -387,6 +560,22 @@ Symbol *SymbolTable::addDynamicLookup(StringRef name) {
 
 Symbol *SymbolTable::addLazyArchive(StringRef name, ArchiveFile *file,
                                     const object::Archive::Symbol &sym) {
+  if (auto *alias = dyn_cast_or_null<AliasSymbol>(find(name))) {
+    auto isDirect = isDirectArchiveSymbol(sym, name);
+    if (!isDirect) {
+      // If inspection fails, load the member through the normal path so the
+      // object reader can report the underlying error.
+      file->fetch(sym);
+      return find(name);
+    }
+    if (*isDirect)
+      if (pendingAliasDirectProviders
+              .try_emplace(saver().save(name), make<LazyArchive>(file, sym))
+              .second)
+        pendingAliasProviderOrder.push_back(saver().save(name));
+    return alias;
+  }
+
   auto [s, wasInserted] = insert(name, file);
 
   if (wasInserted) {
@@ -411,7 +600,17 @@ Symbol *SymbolTable::addLazyArchive(StringRef name, ArchiveFile *file,
   return s;
 }
 
-Symbol *SymbolTable::addLazyObject(StringRef name, InputFile &file) {
+Symbol *SymbolTable::addLazyObject(StringRef name, InputFile &file,
+                                   bool isIndirectAlias) {
+  if (auto *alias = dyn_cast_or_null<AliasSymbol>(find(name))) {
+    if (!isIndirectAlias)
+      if (pendingAliasDirectProviders
+              .try_emplace(saver().save(name), make<LazyObject>(file, name))
+              .second)
+        pendingAliasProviderOrder.push_back(saver().save(name));
+    return alias;
+  }
+
   auto [s, wasInserted] = insert(name, &file);
 
   if (wasInserted) {

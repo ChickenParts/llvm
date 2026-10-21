@@ -1704,7 +1704,8 @@ static void createAliases() {
         if (auto *alias = dyn_cast_or_null<Defined>(
                 symtab->aliasDefined(defined, pair.second, defined->getFile())))
           alias->noDeadStrip = true;
-      } else if (target->isNeXTStatic() && isa<Undefined>(sym)) {
+      } else if (target->isNeXTStatic() &&
+                 (isa<Undefined>(sym) || isa<AliasSymbol>(sym))) {
         // An object-level N_INDR alias may define this base below. Defer the
         // warning and retry after those aliases have been created.
         unresolvedAliases.push_back(pair);
@@ -1717,6 +1718,10 @@ static void createAliases() {
            pair.second + "'\n");
     }
   }
+
+  // Resolve local providers before copying alias target values. Fetching a
+  // provider can append input files, so finish all such extraction first.
+  symtab->resolvePendingAliasProviders();
 
   for (const InputFile *file : inputFiles) {
     if (auto *objFile = dyn_cast<ObjFile>(file)) {

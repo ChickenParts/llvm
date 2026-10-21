@@ -52,6 +52,9 @@ public:
                        bool makePrivateExtern = false);
 
   Symbol *addUndefined(StringRef name, InputFile *, bool isWeakRef);
+  void addPendingAlias(StringRef name, StringRef target, InputFile *file,
+                       bool isPrivateExtern);
+  bool resolvePendingAliasProviders();
 
   Symbol *addCommon(StringRef name, InputFile *, uint64_t size, uint32_t align,
                     bool isPrivateExtern);
@@ -61,7 +64,7 @@ public:
 
   Symbol *addLazyArchive(StringRef name, ArchiveFile *file,
                          const llvm::object::Archive::Symbol &sym);
-  Symbol *addLazyObject(StringRef name, InputFile &file);
+  Symbol *addLazyObject(StringRef name, InputFile &file, bool isIndirectAlias);
 
   Defined *addSynthetic(StringRef name, InputSection *, uint64_t value,
                         bool isPrivateExtern, bool includeInSymtab,
@@ -75,6 +78,10 @@ private:
   std::pair<Symbol *, bool> insert(StringRef name, const InputFile *);
   llvm::DenseMap<llvm::CachedHashStringRef, int> symMap;
   std::vector<Symbol *> symVector;
+  llvm::DenseMap<StringRef, StringRef> pendingAliases;
+  llvm::DenseMap<StringRef, Symbol *> pendingAliasDirectProviders;
+  std::vector<StringRef> pendingAliasProviderOrder;
+  llvm::DenseMap<StringRef, RefState> pendingAliasReferences;
   llvm::DenseSet<Symbol *> fixedVMReferences;
   llvm::DenseMap<Symbol *, Symbol *> fixedVMLazySymbols;
 };

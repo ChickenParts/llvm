@@ -330,6 +330,7 @@ public:
       : Symbol(LazyArchiveKind, sym.getName(), file), sym(sym) {}
 
   ArchiveFile *getFile() const { return cast<ArchiveFile>(file); }
+  const llvm::object::Archive::Symbol &getSymbol() const { return sym; }
   bool isFrom(const ObjFile &obj) const;
   void fetchArchiveMember();
 

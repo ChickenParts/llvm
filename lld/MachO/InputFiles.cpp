@@ -975,6 +975,8 @@ macho::Symbol *ObjFile::parseNonSectionSymbol(const NList &sym,
     StringRef aliasedName = StringRef(strtab + sym.n_value);
     // isPrivateExtern is the only symbol flag that has an impact on the final
     // aliased symbol.
+    if (target->isNeXTStatic())
+      symtab->addPendingAlias(name, aliasedName, this, isPrivateExtern);
     auto *alias = make<AliasSymbol>(this, name, aliasedName, isPrivateExtern);
     aliases.push_back(alias);
     return alias;
@@ -1844,7 +1846,8 @@ template <class LP> void ObjFile::parseLazy() {
     if ((sym.n_type & N_EXT) && !isUndef(sym)) {
       // TODO: Bound checking
       StringRef name = strtab + sym.n_strx;
-      symbols[i] = symtab->addLazyObject(name, *this);
+      symbols[i] = symtab->addLazyObject(
+          name, *this, (sym.n_type & N_TYPE) == N_INDR);
       if (!lazy)
         break;
     }
@@ -3207,7 +3210,8 @@ void BitcodeFile::parseLazy() {
   symbols.resize(obj->symbols().size());
   for (const auto &[i, objSym] : llvm::enumerate(obj->symbols())) {
     if (!objSym.isUndefined()) {
-      symbols[i] = symtab->addLazyObject(saver().save(objSym.getName()), *this);
+      symbols[i] = symtab->addLazyObject(saver().save(objSym.getName()), *this,
+                                         /*isIndirectAlias=*/false);
       if (!lazy)
         break;
     }

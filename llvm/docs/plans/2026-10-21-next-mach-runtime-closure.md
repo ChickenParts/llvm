@@ -158,3 +158,24 @@ by the capture. `arithmetic-capture.json`, extracted `guest-libsys_s.B.shlib`,
 and `EXTRACTED.json` retain the evidence. User-virtual code bytes read through
 the debugger at the kernel stop are not used for instruction attribution;
 that attribution comes from the independently extracted loaded library.
+
+## Alias archive selection qualified separately
+
+The #216 linker fix claims NeXT N_INDR names during input processing and
+retains eligible local archive providers until fixed-VM ownership is known.
+Provider selection finishes before alias values are copied. Actual duplicate
+loaded aliases remain errors; local definitions still override physical
+fixed-VM imports. References that trigger loading an alias retain their state
+through both archive and `--start-lib` paths.
+
+All 19 selected NeXTSTEP/alias regression files pass, including the reduced
+original duplicate, late import/reference orderings, the former zero-address
+relocation, forced duplicates, and queued-provider cases. The maintained
+original Mach fixture now links with the original generated archive and no
+undefineds. Its bytes remain exactly the captured failing guest executable
+(`8c3f77a7fc6e5b39250bba97c51be5d34de1ed1a9294c432887bbfadedcb4169`).
+Thus #216 removes the link blocker; the integer divide-by-zero and full
+runtime closure remain open under #140. Test and link logs are
+`final-qualified-lit.log` and `final-qualified-link.log` in the evidence
+directory above. Independent review reproduced the late-reference defect
+before its correction and confirmed reference preservation afterward.
