@@ -109,3 +109,31 @@ utility and independent fixture targets. Build directories must remain below
 `/mnt/build/llvm` and must not overlap the source archive, SDK, toolchain, or
 shared LLVM source tree. See `SOURCE-IDENTITY-AUDIT.md` for the removed rewrite
 classes and their known compiler barriers.
+
+## Original Mach compatibility acceptance
+
+An optional `nextstep-original-mach-compat-fixture` target tests an external
+archive produced by the original libc `IND_LIST`/`indr` recipe. Configure with
+`-DNEXT_LIBC_MACH_INDIRECT_ARCHIVE=/path/to/original-mach.a`, then build with
+`ninja -C "$BUILD" nextstep-original-mach-compat-fixture`. The target is not
+part of the default build. It uses the SDK startup and import archive plus the
+supplied original runtime; it does not call `compat_init` manually or create
+linker aliases. Original source/header inputs remain read-only.
+
+The fixture requires startup to establish nonzero `PORT_ENABLED`, verifies an
+initially empty port set, exercises original null-port enable/disable behavior,
+allocates a receive port, enables it, verifies actual membership, disables it,
+verifies removal, repeats disable, and deallocates the port. A guest exit status
+of zero means all those checks passed. Exit codes 1–11 identify the failed
+step in `libc-mach-compat-smoke.c`. Link success alone is not acceptance: inspect
+the link map/startup disassembly for the original initializer and data owner,
+and run the fixture on the pinned source-kernel guest.
+
+This is a bounded acceptance fixture, not a supported complete libc or shared
+runtime. The current four-object investigation archive contains original
+`compat.c`, `mach_data.c`, `mach_init.c`, and `next/gen/bcopy.s`, transformed by
+original `indr` with the complete original `IND_LIST`. Generation of that
+archive and guest execution remain separate acceptance steps; the overlay
+never substitutes a hand-written Mach compatibility adapter. See
+[the closure report](../../../docs/plans/2026-10-21-next-mach-runtime-closure.md)
+for provenance and remaining gates.

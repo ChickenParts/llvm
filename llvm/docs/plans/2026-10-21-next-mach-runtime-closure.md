@@ -70,3 +70,51 @@ Adding emission and qualifying a complete original shared-runtime/import
 pair are distinct gates. This finding does not prove a faithful original
 static-runtime closure is impossible; that smaller route remains under
 investigation before choosing the larger shared-runtime rebuild.
+
+## Original archive recipe: guest qualification
+
+The unchanged original `cc-31.1/misc/{indr,ar,ranlib}.c` now compile as
+M68040 executables. The build uses coherent original cc/libc/mk headers,
+`EXPORT_BOOLEAN`, GNU89, and the existing approved implicit-function
+redeclaration mode for ranlib. It omits the original generated `vers.o`
+identification string; this is a documented probe limit, not a complete
+reproduction of the misc Makefile. No consumer source/header was edited.
+
+In a disposable child using frozen experimental QEMU
+`1f0731494eab842e1ce47afe4bf599a70b2847a1c695cdc3d7331056f97c5efa`
+and the pinned source kernel, original indr's no-argument and missing-file
+paths returned 1 with correct diagnostics. Its three individual translations
+returned 0. Original ar, ranlib, and full-IND_LIST archive generation each
+returned 0. The guest was restarted from its pinned launch receipt after its
+previous process/socket were absent; the successful first-run screenshot was
+preserved and the archive procedure was freshly executed.
+
+The three-object archive was incomplete: the original `IND_LIST` redirects
+`_bcopy` to `__bcopy`, while the SDK supplies `_bcopy`. Adding the unchanged
+original `next/gen/bcopy.s`, assembled natively with the existing
+`-m68k-register-prefix-optional` mode, supplies the original recipe dependency.
+No made-up alias or duplicate-symbol suppression was used. The original tools
+then regenerated the four-object archive successfully in the guest.
+
+That archive links the small startup probe with no undefineds. Its output has
+`_PORT_ENABLED == __PORT_ENABLED == 0x4034`, local
+`__mach_init_routine == 0x4018`, and local `__mach_init == 0x262e`.
+CRT0's `tst.l` and pointer load now read `0x4018`, not SDK `0x040102b0`.
+The guest returned `ORIGINAL-MACH-STARTUP-STATUS=0`: startup established a
+nonzero original port set without consumer initialization injection.
+This is not a complete WindowServer or event-port acceptance claim.
+
+The expanded port-state fixture initially exposed linker issue #216:
+N_INDR names remain undefined until LLD's final alias pass, causing duplicate
+alias members to be extracted from the later SDK archive. Original ld enters
+aliases during input processing and avoids the second extraction. Actually
+loaded strong duplicate aliases must still fail; coalescing them would mask
+the bug. The maintained optional Ninja fixture and reduced archive regression
+keep this next gate reproducible.
+
+Evidence: `/mnt/build/llvm/next140-indr-acceptance-20261021/`, including
+`STAGED-INPUTS.json`, `EXTRACTED.json`, original/generated archive bytes,
+link argv/maps/disassembly, baseline failure logs, and source-backed
+`alias-contract.md`. Guest screenshots and pinned launch receipt are under
+`nextstep-bringup/guest-runs/original-indr-20261021/`. Extraction scratch was
+removed after retaining results; the disposable QCOW2 remains preserved.
