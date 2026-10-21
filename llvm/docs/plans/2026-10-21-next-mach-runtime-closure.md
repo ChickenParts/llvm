@@ -100,9 +100,14 @@ That archive links the small startup probe with no undefineds. Its output has
 `_PORT_ENABLED == __PORT_ENABLED == 0x4034`, local
 `__mach_init_routine == 0x4018`, and local `__mach_init == 0x262e`.
 CRT0's `tst.l` and pointer load now read `0x4018`, not SDK `0x040102b0`.
-The guest returned `ORIGINAL-MACH-STARTUP-STATUS=0`: startup established a
-nonzero original port set without consumer initialization injection.
-This is not a complete WindowServer or event-port acceptance claim.
+Correction to the initial report: the screenshot was misread. The guest
+printed `Floating exception` and `ORIGINAL-MACH-STARTUP-STATUS=136`, not zero.
+The expanded port-state fixture likewise exits 136. Thus the link map proves
+initializer ownership, but neither original port-set initialization nor
+runtime compatibility has passed. The initial success claim in commit
+fcf15d54cf8c and the corresponding #140 comment is withdrawn. Preserve the
+screenshots as failure evidence; do not treat symbol resolution as runtime
+acceptance. No complete WindowServer or event-port acceptance is claimed.
 
 The expanded port-state fixture initially exposed linker issue #216:
 N_INDR names remain undefined until LLD's final alias pass, causing duplicate
