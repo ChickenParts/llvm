@@ -123,3 +123,38 @@ link argv/maps/disassembly, baseline failure logs, and source-backed
 `alias-contract.md`. Guest screenshots and pinned launch receipt are under
 `nextstep-bringup/guest-runs/original-indr-20261021/`. Extraction scratch was
 removed after retaining results; the disposable QCOW2 remains preserved.
+
+## Arithmetic failure isolated in the retained shared runtime
+
+Read-only hardware breakpoints caught the expanded fixture at original kernel
+`zerodiv` (`0x040017ea`). The 68040 exception frame records instruction address
+`0x05013d46` and next PC `0x05013d4e`. The actual shared library was extracted
+from the stopped guest, rather than assuming it matched an SDK file. Its
+symbol table and disassembly identify:
+
+```text
+_NXCreateZone:
+05013d40  add.l   0x040102a0, d0
+05013d46  divul.l 0x040102a0, d0:d0
+05013d4e  muls.l  0x040102a0, d0
+040102a0  _vm_page_size  (retained shared-library data)
+```
+
+This is an integer divide-by-zero using the retained runtime's page-size
+global, not evidence of a generated FPU instruction failure. The four-object
+original archive has a separate `__vm_page_size` at `0x4030`; successfully
+redirecting CRT0's initializer does not establish coherent ownership of all
+the shared runtime's cached state. The exact earlier initialization path
+remains to be traced. Do not repair this by injecting page-size assignments,
+calling a second initializer from the consumer, or rewriting original code.
+A matching original runtime closure is still required.
+
+Both guest executables were independently extracted and verified byte-for-byte
+against their host link outputs. The expanded fixture SHA-256 is
+`8c3f77a7fc6e5b39250bba97c51be5d34de1ed1a9294c432887bbfadedcb4169`.
+The original generated archive and all inputs remain preserved. The stopped
+guest has no remaining hardware breakpoints; no guest code or data was changed
+by the capture. `arithmetic-capture.json`, extracted `guest-libsys_s.B.shlib`,
+and `EXTRACTED.json` retain the evidence. User-virtual code bytes read through
+the debugger at the kernel stop are not used for instruction attribution;
+that attribution comes from the independently extracted loaded library.
