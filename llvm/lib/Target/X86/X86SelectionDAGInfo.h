@@ -75,6 +75,9 @@ public:
 
   bool isTargetMemoryOpcode(unsigned Opcode) const override;
 
+  bool shouldEmitTargetCodeForMemcpyBeforeGeneric(
+      const SelectionDAG &DAG, SDValue Size, bool isVolatile) const override;
+
   void verifyTargetNode(const SelectionDAG &DAG,
                         const SDNode *N) const override;
 

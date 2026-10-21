@@ -14,9 +14,13 @@
 #include "X86InstrInfo.h"
 #include "X86RegisterInfo.h"
 #include "X86Subtarget.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/TargetLowering.h"
+#include "llvm/IR/Instructions.h"
 
 #define GET_SDNODE_DESC
 #include "X86GenSDNodeInfo.inc"
@@ -63,6 +67,16 @@ bool X86SelectionDAGInfo::isTargetMemoryOpcode(unsigned Opcode) const {
     return true;
 
   return SelectionDAGGenTargetInfo::isTargetMemoryOpcode(Opcode);
+}
+
+bool X86SelectionDAGInfo::shouldEmitTargetCodeForMemcpyBeforeGeneric(
+    const SelectionDAG &DAG, SDValue Size, bool isVolatile) const {
+  const X86Subtarget &Subtarget =
+      DAG.getMachineFunction().getSubtarget<X86Subtarget>();
+  const ConstantSDNode *ConstantSize = dyn_cast<ConstantSDNode>(Size);
+  return Subtarget.isIA16() && !isVolatile &&
+         DAG.getMachineFunction().getFunction().hasMinSize() && ConstantSize &&
+         ConstantSize->getZExtValue() >= 20;
 }
 
 void X86SelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,
@@ -300,13 +314,19 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
 /// Emit a single REP MOVS{B,W,D,Q} instruction.
 static SDValue emitRepmovs(const X86Subtarget &Subtarget, SelectionDAG &DAG,
                            const SDLoc &dl, SDValue Chain, SDValue Dst,
-                           SDValue Src, SDValue Size, MVT AVT) {
+                           SDValue Src, SDValue Size, MVT AVT,
+                           SDValue InGlue = SDValue()) {
   const bool Use64BitRegs = Subtarget.isTarget64BitLP64();
-  const unsigned CX = Use64BitRegs ? X86::RCX : X86::ECX;
-  const unsigned DI = Use64BitRegs ? X86::RDI : X86::EDI;
-  const unsigned SI = Use64BitRegs ? X86::RSI : X86::ESI;
+  const unsigned CX = Subtarget.isIA16()
+                          ? X86::CX
+                          : (Use64BitRegs ? X86::RCX : X86::ECX);
+  const unsigned DI = Subtarget.isIA16()
+                          ? X86::DI
+                          : (Use64BitRegs ? X86::RDI : X86::EDI);
+  const unsigned SI = Subtarget.isIA16()
+                          ? X86::SI
+                          : (Use64BitRegs ? X86::RSI : X86::ESI);
 
-  SDValue InGlue;
   Chain = DAG.getCopyToReg(Chain, dl, CX, Size, InGlue);
   InGlue = Chain.getValue(1);
   Chain = DAG.getCopyToReg(Chain, dl, DI, Dst, InGlue);
@@ -317,6 +337,140 @@ static SDValue emitRepmovs(const X86Subtarget &Subtarget, SelectionDAG &DAG,
   SDVTList Tys = DAG.getVTList(MVT::Other, MVT::Glue);
   SDValue Ops[] = {Chain, DAG.getValueType(AVT), InGlue};
   return DAG.getNode(X86ISD::REP_MOVS, dl, Tys, Ops);
+}
+
+/// Return the segment used by a near IA-16 pointer. Generic pointers normally
+/// address DS, but Clang casts automatic objects from their SS address space to
+/// the generic pointer type when forming a memcpy. Preserve that provenance so
+/// REP MOVSW reads and writes the same segments as ordinary loads and stores.
+static bool getIA16PointerSegment(const MachinePointerInfo &PtrInfo,
+                                  unsigned &Segment) {
+  if (PtrInfo.getAddrSpace() == 2) {
+    Segment = X86::SS;
+    return true;
+  }
+  if (PtrInfo.getAddrSpace() != 0)
+    return false;
+
+  if (const PseudoSourceValue *PSV =
+          dyn_cast_if_present<const PseudoSourceValue *>(PtrInfo.V)) {
+    if (PSV->isStack() || PSV->kind() == PseudoSourceValue::FixedStack) {
+      Segment = X86::SS;
+      return true;
+    }
+  }
+
+  bool HasStackObject = false;
+  bool HasDataObject = false;
+  if (const Value *V = dyn_cast_if_present<const Value *>(PtrInfo.V)) {
+    SmallVector<const Value *, 4> Objects;
+    getUnderlyingObjects(V, Objects);
+    for (const Value *Object : Objects) {
+      if (!Object->getType()->isPointerTy())
+        return false;
+      unsigned AddrSpace = Object->getType()->getPointerAddressSpace();
+      if (const auto *AI = dyn_cast<AllocaInst>(Object))
+        AddrSpace = AI->getAddressSpace();
+      if (AddrSpace == 2)
+        HasStackObject = true;
+      else if (AddrSpace == 0)
+        HasDataObject = true;
+      else
+        return false;
+    }
+  } else {
+    // A pointer argument or unknown generic pointer follows the near data
+    // pointer convention and therefore addresses DS.
+    HasDataObject = true;
+  }
+
+  // A select or PHI can combine a generic data pointer with a stack pointer
+  // that was cast to the generic type. Its segment cannot be represented by a
+  // single REP MOVS setup, so leave that copy to the ordinary expander.
+  if (HasStackObject == HasDataObject)
+    return false;
+
+  Segment = HasStackObject ? X86::SS : X86::DS;
+  return true;
+}
+
+/// Lower a constant, non-volatile, minimum-size IA-16 memcpy to word string
+/// moves. MOVS always reads DS:SI and writes ES:DI; temporarily set those
+/// segments to match the pointer provenance and restore their original values.
+static SDValue emitIA16ConstantSizeRepmov(
+    SelectionDAG &DAG, const X86Subtarget &Subtarget, const SDLoc &dl,
+    SDValue Chain, SDValue Dst, SDValue Src, uint64_t Size, EVT SizeVT,
+    Align DstAlign, Align SrcAlign, bool isVolatile,
+    MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo) {
+  if (!DAG.getMachineFunction().getFunction().hasMinSize() || isVolatile ||
+      Size < 20 || Dst.getValueType() != MVT::i16 ||
+      Src.getValueType() != MVT::i16 || SizeVT != MVT::i16)
+    return SDValue();
+
+  unsigned DstSegment;
+  unsigned SrcSegment;
+  if (!getIA16PointerSegment(DstPtrInfo, DstSegment) ||
+      !getIA16PointerSegment(SrcPtrInfo, SrcSegment))
+    return SDValue();
+
+  // The segment values must stay live across the string instruction, which
+  // clobbers CX, DI, and SI. The X86 register info lowers segment-to-segment
+  // copies through balanced pushes and pops on 8086, without borrowing a GPR.
+  SDValue SavedES = DAG.getCopyFromReg(Chain, dl, X86::ES, MVT::i16);
+  Chain = SavedES.getValue(1);
+  SDValue SavedDS;
+  if (SrcSegment == X86::SS) {
+    SavedDS = DAG.getCopyFromReg(Chain, dl, X86::DS, MVT::i16);
+    Chain = SavedDS.getValue(1);
+  }
+
+  // Set ES before changing DS so a stack-to-data copy still targets the
+  // original data segment. For a stack source, temporarily make DS equal SS;
+  // this avoids a segment-override prefix on the 8086 string instruction.
+  Chain = DAG.getCopyToReg(Chain, dl, X86::ES,
+                           DAG.getRegister(DstSegment, MVT::i16));
+  if (SrcSegment == X86::SS)
+    Chain = DAG.getCopyToReg(Chain, dl, X86::DS,
+                             DAG.getRegister(X86::SS, MVT::i16));
+
+  // The IA-16 C ABI does not promise DF is clear on entry. Make REP MOVSW's
+  // forward direction explicit and visible in the chain.
+  SDVTList CLDTys = DAG.getVTList(MVT::Other, MVT::Glue);
+  SDValue CLDOps[] = {Chain};
+  SDNode *CLD = DAG.getMachineNode(X86::CLD, dl, CLDTys, CLDOps);
+  Chain = SDValue(CLD, 0);
+
+  const uint64_t WordCount = Size / 2;
+  SDValue RepMovs = emitRepmovs(Subtarget, DAG, dl, Chain, Dst, Src,
+                                DAG.getIntPtrConstant(WordCount, dl), MVT::i16,
+                                SDValue(CLD, 1));
+  Chain = RepMovs;
+
+  if (SrcSegment == X86::SS)
+    Chain = DAG.getCopyToReg(Chain, dl, X86::DS, SavedDS);
+  Chain = DAG.getCopyToReg(Chain, dl, X86::ES, SavedES);
+
+  const uint64_t BytesLeft = Size % 2;
+  if (!BytesLeft)
+    return Chain;
+
+  // Keep the final odd byte in the generic expander. Restore DS and ES first
+  // so the tail uses the same segment-qualified memory accesses as before.
+  unsigned Offset = Size - BytesLeft;
+  Align DstTailAlign = commonAlignment(DstAlign, Offset);
+  Align SrcTailAlign = commonAlignment(SrcAlign, Offset);
+  EVT DstVT = Dst.getValueType();
+  EVT SrcVT = Src.getValueType();
+  return DAG.getMemcpy(
+      Chain, dl,
+      DAG.getNode(ISD::ADD, dl, DstVT, Dst,
+                  DAG.getConstant(Offset, dl, DstVT)),
+      DAG.getNode(ISD::ADD, dl, SrcVT, Src,
+                  DAG.getConstant(Offset, dl, SrcVT)),
+      DAG.getConstant(BytesLeft, dl, SizeVT), DstTailAlign, SrcTailAlign,
+      isVolatile,
+      /*AlwaysInline=*/true, /*CI=*/nullptr, std::nullopt,
+      DstPtrInfo.getWithOffset(Offset), SrcPtrInfo.getWithOffset(Offset));
 }
 
 /// Emit a single REP MOVSB instruction for a particular constant size.
@@ -393,6 +547,22 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
     MachinePointerInfo SrcPtrInfo) const {
   const X86Subtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<X86Subtarget>();
+  if (Subtarget.isIA16()) {
+    ConstantSDNode *ConstantSize = dyn_cast<ConstantSDNode>(Size);
+    if (!ConstantSize)
+      return SDValue();
+    const MCPhysReg ClobberSet[] = {X86::CX, X86::DI, X86::SI};
+    if (Subtarget.isRegisterReservedByUser(X86::CX) ||
+        Subtarget.isRegisterReservedByUser(X86::DI) ||
+        Subtarget.isRegisterReservedByUser(X86::SI) ||
+        isBaseRegConflictPossible(DAG, ClobberSet))
+      return SDValue();
+    return emitIA16ConstantSizeRepmov(
+        DAG, Subtarget, dl, Chain, Dst, Src, ConstantSize->getZExtValue(),
+        Size.getValueType(), DstAlign, SrcAlign, isVolatile, DstPtrInfo,
+        SrcPtrInfo);
+  }
+
   // REP lowering below uses ECX/EDI (and ESI for memcpy), with only
   // address-size 32/64 instruction patterns. In IA-16 even the count and
   // near pointers are i16: copying them to those registers is invalid.

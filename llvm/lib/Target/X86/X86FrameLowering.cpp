@@ -1796,6 +1796,7 @@ static bool isOpcodeRep(unsigned Opcode) {
   case X86::REPNE_PREFIX:
   case X86::REP_MOVSB_32:
   case X86::REP_MOVSB_64:
+  case X86::REP_MOVSW_16:
   case X86::REP_MOVSD_32:
   case X86::REP_MOVSD_64:
   case X86::REP_MOVSQ_32:

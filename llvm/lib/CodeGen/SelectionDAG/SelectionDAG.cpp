@@ -10165,10 +10165,24 @@ SDValue SelectionDAG::getMemcpy(
       CI ? getMemCacheHintMetadata(*CI, /*OperandNo=*/1) : nullptr;
 
   ConstantSDNode *ConstantSize = dyn_cast<ConstantSDNode>(Size);
+  bool TargetCodeAttempted = false;
   if (ConstantSize) {
     // Memcpy with size zero? Just return the original chain.
     if (ConstantSize->isZero())
       return Chain;
+
+    // A target may have an efficient inline sequence for selected cases that
+    // the generic load/store expansion would otherwise consume first. If the
+    // target declines, continue through normal generic lowering.
+    if (TSI && !Src.isUndef() &&
+        TSI->shouldEmitTargetCodeForMemcpyBeforeGeneric(*this, Size, isVol)) {
+      TargetCodeAttempted = true;
+      SDValue Result = TSI->EmitTargetCodeForMemcpy(
+          *this, dl, Chain, Dst, Src, Size, DstAlign, SrcAlign, isVol,
+          AlwaysInline, DstPtrInfo, SrcPtrInfo);
+      if (Result.getNode())
+        return Result;
+    }
 
     SDValue Result = getMemcpyLoadsAndStores(
         *this, dl, Chain, Dst, Src, ConstantSize->getZExtValue(), DstAlign,
@@ -10180,7 +10194,7 @@ SDValue SelectionDAG::getMemcpy(
 
   // Then check to see if we should lower the memcpy with target-specific
   // code. If the target chooses to do this, this is the next best.
-  if (TSI) {
+  if (TSI && !TargetCodeAttempted) {
     SDValue Result = TSI->EmitTargetCodeForMemcpy(
         *this, dl, Chain, Dst, Src, Size, DstAlign, SrcAlign, isVol,
         AlwaysInline, DstPtrInfo, SrcPtrInfo);

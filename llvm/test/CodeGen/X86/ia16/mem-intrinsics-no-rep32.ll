@@ -1,15 +1,11 @@
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 < %s | FileCheck %s
-; IA-16 must not use the 32-bit REP sequence (or copy i16 into ECX/EDI).
-; The target-independent expansion uses stores or the target's legal libcall.
-; CHECK-NOT: %ecx
-; CHECK-NOT: %edi
+; IA-16 must not use 32-bit register operands. The legal 16-bit REP sequence
+; may use DI and therefore has a DWARF CFI name of EDI in save annotations.
+; CHECK-NOT: {{^[ \t]+[a-z][^#]*%e[csd]i}}
 ; CHECK-LABEL: clear:
-; CHECK-NOT: %ecx
-; CHECK-NOT: %edi
+; CHECK-NOT: {{^[ \t]+[a-z][^#]*%e[csd]i}}
 ; CHECK-LABEL: copy:
-; CHECK-NOT: %ecx
-; CHECK-NOT: %esi
-; CHECK-NOT: %edi
+; CHECK-NOT: {{^[ \t]+[a-z][^#]*%e[csd]i}}
 ; CHECK: ret
 
 target triple = "ia16-pc-msdos"

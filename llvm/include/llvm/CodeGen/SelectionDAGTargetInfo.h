@@ -73,6 +73,10 @@ public:
   /// expanded in a place where calls are not feasible (e.g. within the prologue
   /// for another call). If the target chooses to decline an AlwaysInline
   /// request here, legalize will resort to using simple loads and stores.
+  ///
+  /// Targets may override shouldEmitTargetCodeForMemcpyBeforeGeneric to move
+  /// this attempt ahead of the generic load/store expansion for selected
+  /// cases. If the target declines, generic lowering still runs as usual.
   virtual SDValue EmitTargetCodeForMemcpy(SelectionDAG &DAG, const SDLoc &dl,
                                           SDValue Chain, SDValue Op1,
                                           SDValue Op2, SDValue Op3,
@@ -81,6 +85,15 @@ public:
                                           MachinePointerInfo DstPtrInfo,
                                           MachinePointerInfo SrcPtrInfo) const {
     return SDValue();
+  }
+
+  /// Return true when the target-specific memcpy hook should be tried before
+  /// SelectionDAG expands the copy into generic loads and stores. This is
+  /// useful when a target sequence is more efficient for selected cases, but
+  /// the target hook can still decline and preserve the generic fallback.
+  virtual bool shouldEmitTargetCodeForMemcpyBeforeGeneric(
+      const SelectionDAG &DAG, SDValue Size, bool isVolatile) const {
+    return false;
   }
 
   /// Emit target-specific code that performs a memmove.

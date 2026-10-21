@@ -402,6 +402,17 @@ def SETB_C16r : I<0, Pseudo, (outs GR16:$dst), (ins), "", []>;
 // String Pseudo Instructions
 //
 let SchedRW = [WriteMicrocoded] in {
+// Native IA-16 string copies use the 16-bit count and index registers.  MOVS
+// always reads through DS:SI and writes through ES:DI; the SelectionDAG
+// lowering establishes those segment values around this instruction.
+let Defs = [CX,DI,SI], Uses = [CX,DI,SI,DS,ES,DF], mayLoad = 1,
+    mayStore = 1, isCodeGenOnly = 1 in {
+def REP_MOVSW_16 : I<0xA5, RawFrm, (outs), (ins),
+                    "{rep;movsw (%si), %es:(%di)|rep movsw es:[di], [si]}",
+                    [(X86rep_movs i16)]>, REP, AdSize16, OpSize16,
+                   Requires<[In16BitMode, IsIA16Target]>;
+}
+
 let Defs = [ECX,EDI,ESI], Uses = [ECX,EDI,ESI], isCodeGenOnly = 1 in {
 def REP_MOVSB_32 : I<0xA4, RawFrm, (outs), (ins),
                     "{rep;movsb (%esi), %es:(%edi)|rep movsb es:[edi], [esi]}",
@@ -410,7 +421,7 @@ def REP_MOVSB_32 : I<0xA4, RawFrm, (outs), (ins),
 def REP_MOVSW_32 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsw (%esi), %es:(%edi)|rep movsw es:[edi], [esi]}",
                     [(X86rep_movs i16)]>, REP, AdSize32, OpSize16,
-                   Requires<[NotLP64]>;
+                   Requires<[NotLP64, Not16BitMode]>;
 def REP_MOVSD_32 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsl (%esi), %es:(%edi)|rep movsd es:[edi], [esi]}",
                     [(X86rep_movs i32)]>, REP, AdSize32, OpSize32,
