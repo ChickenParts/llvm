@@ -128,12 +128,12 @@ _Static_assert(__builtin_offsetof(ia16_context_t, ip) == 24,
 _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
                "bad IA16 context layout");
 
-/* FLAGS bits accepted by ia16_context_transfer(). On the initial 8086
- * profile, bits 1 and 12..15 read as one and bits 3 and 5 are reserved. The
- * compiler normalizes a requested value to that profile before constructing
- * the IRET frame. IA16_FLAGS_DEFAULT is the normalized value for a request
- * with no writable flags set; it is not a promise about every bit read back
- * by later processors. */
+/* FLAGS bits accepted by ia16_context_transfer(). On an 8086, bits 1 and
+ * 12..15 read as one and bits 3 and 5 are reserved. Later processors assign
+ * control meaning to some of bits 12..15 (IOPL and NT), so the compiler
+ * clears them in the frame. It preserves writable bits and sets bit 1.
+ * IA16_FLAGS_8086_FIXED_ONES describes 8086 readback only; use
+ * IA16_FLAGS_DEFAULT for a transfer with no writable flags set. */
 #define IA16_FLAGS_CF 0x0001u
 #define IA16_FLAGS_BIT1 0x0002u
 #define IA16_FLAGS_PF 0x0004u
@@ -147,7 +147,7 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define IA16_FLAGS_8086_WRITABLE_MASK 0x0fd5u
 #define IA16_FLAGS_8086_FIXED_ONES 0xf002u
 #define IA16_FLAGS_8086_RESERVED 0x0028u
-#define IA16_FLAGS_DEFAULT IA16_FLAGS_8086_FIXED_ONES
+#define IA16_FLAGS_DEFAULT IA16_FLAGS_BIT1
 
 /* The all-fields constant test keeps a compound literal on the direct
  * constant path at -O0. If any field may have side effects,

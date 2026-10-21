@@ -23,11 +23,15 @@ alias the executing compiler frame or its private context record. The caller
 must also provide the stack capacity needed by its destination and interrupts.
 Near offsets wrap modulo 65536; the caller owns segment and destination validity.
 
-FLAGS are normalized as ``(value & 0x0fd5) | 0xf002`` for the initial 8086
-profile. Later processors need not read back the same reserved bits. Other
-CPU profiles and far-data memory models are diagnosed, rather than silently
-receiving this normalization. The named ``IA16_FLAGS_*`` constants describe
-the writable bits and default profile.
+FLAGS are normalized as ``(value & 0x0fd5) | 0x0002`` for the initial 8086
+profile. Bit 1 is fixed to one. Bits 12..15 read as one on an 8086, but the
+frame clears them because later processors assign control meaning to some of
+those positions (IOPL and NT). The ``IA16_FLAGS_8086_FIXED_ONES`` constant
+describes 8086 readback only; ``IA16_FLAGS_DEFAULT`` is the safe frame value
+for a request with no writable flags set. Other CPU profiles and far-data
+memory models are diagnosed, rather than silently receiving this
+normalization. The named ``IA16_FLAGS_*`` constants describe the writable bits
+and default profile.
 
 This interface supplies the context-handoff part of issue #29. It does not
 itself supply raw entry or private-stack interrupt handling. The separate

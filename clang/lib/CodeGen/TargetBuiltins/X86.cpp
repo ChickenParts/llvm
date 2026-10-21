@@ -803,13 +803,15 @@ static Value *EmitIA16ContextTransfer(CodeGenFunction &CGF, const CallExpr *E,
                            CharUnits::fromQuantity(2), "ia16.context");
   Value *Stack = Frame.getPointer();
 
-  // The initial implementation targets the 8086 FLAGS profile. Bits 1 and
-  // 12..15 read as one on that processor; bits 3 and 5 are reserved. Keeping
-  // this normalization in the frontend makes both IRET and POPF receive the
-  // same documented value.
+  // The initial implementation targets the 8086 FLAGS profile. Bit 1 is
+  // fixed to one and bits 3 and 5 are reserved. Bits 12..15 read as one on an
+  // 8086, but later processors assign control meaning to some of those
+  // positions (IOPL and NT), so keep them clear in the frame. Keeping this
+  // normalization in the frontend makes both IRET and POPF receive the same
+  // safe value.
   Value *Flags =
       Builder.CreateOr(Builder.CreateAnd(Ops[13], Builder.getInt16(0x0fd5)),
-                       Builder.getInt16(0xf002));
+                       Builder.getInt16(0x0002));
 
   for (unsigned I = 0; I != 14; ++I) {
     Value *ValueToStore = I == 13 ? Flags : Ops[I];
