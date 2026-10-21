@@ -292,6 +292,17 @@ public:
 
 FunctionPass *createX86IA16OptimizeESLoadsLegacyPass();
 
+/// Place local copies of simple IA-16 return tails when this removes long
+/// conditional-branch relaxations in minsize functions.
+class X86IA16ReturnIslandsPass
+    : public OptionalPassInfoMixin<X86IA16ReturnIslandsPass> {
+public:
+  PreservedAnalyses run(MachineFunction &MF,
+                        MachineFunctionAnalysisManager &MFAM);
+};
+
+FunctionPass *createX86IA16ReturnIslandsLegacyPass();
+
 /// This pass converts X86 cmov instructions into branch when profitable.
 class X86CmovConversionPass
     : public OptionalPassInfoMixin<X86CmovConversionPass> {
@@ -515,6 +526,7 @@ void initializeX86DynAllocaExpanderLegacyPass(PassRegistry &);
 void initializeX86ExecutionDomainFixPass(PassRegistry &);
 void initializeX86ExpandPseudoLegacyPass(PassRegistry &);
 void initializeX86IA16OptimizeESLoadsLegacyPass(PassRegistry &);
+void initializeX86IA16ReturnIslandsLegacyPass(PassRegistry &);
 void initializeX86FPStackifierLegacyPass(PassRegistry &);
 void initializeX86FastPreTileConfigLegacyPass(PassRegistry &);
 void initializeX86FastTileConfigLegacyPass(PassRegistry &);

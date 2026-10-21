@@ -89,6 +89,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86LowerTileCopyLegacyPass(PR);
   initializeX86ExpandPseudoLegacyPass(PR);
   initializeX86IA16OptimizeESLoadsLegacyPass(PR);
+  initializeX86IA16ReturnIslandsLegacyPass(PR);
   initializeX86ExecutionDomainFixPass(PR);
   initializeX86DomainReassignmentLegacyPass(PR);
   initializeX86AvoidSFBLegacyPass(PR);
@@ -649,6 +650,10 @@ void X86PassConfig::addPreEmitPass2() {
     addPass(createX86WinEHUnwindV2LegacyPass());
     addPass(createX86WinEHUnwindV3Pass());
   }
+
+  // This CFG-changing IA-16 size pass must run after block placement and CFI
+  // insertion. It independently rejects functions carrying CFI or EH state.
+  addPass(createX86IA16ReturnIslandsLegacyPass());
 }
 
 bool X86PassConfig::addPostFastRegAllocRewrite() {
