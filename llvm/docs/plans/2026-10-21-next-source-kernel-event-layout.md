@@ -18,8 +18,9 @@ desktop acceptance remains open.
   It includes only the previously approved allocator return correction.
 - Diagnostic build: shared compiler, M68040, soft float, O0. The standalone
   build was updated while the shared toolchain was advancing; a per-object
-  compiler revision was not captured. The executable hash below identifies
-  this trial, but compiler provenance needs a subsequent pinned rebuild.
+  compiler revision was not captured for the initial build. After the trial,
+  a fresh Ninja rebuild of both translation units with recorded, unchanged
+  shared compiler `89418f755512` reproduced the executable byte-for-byte.
 - Diagnostic SHA256:
   `8dc39d68da8fe6117e024e21764241ee693507be45f3ca0f171439454e60ba6c`.
   Sources and Ninja build are under
@@ -60,6 +61,9 @@ The 1036-byte extracted log is
 `/mnt/build/llvm/next-event-abi-20261021/guest-final.log`, SHA256
 `dbcfbcecf00af0615502d019545c698aa680aec9628404436e37e615b0e8c6e3`.
 Two snapshots separated by resumed execution contain the same records.
+The subsequent reproducibility evidence is in `pinned-rebuild.log` and
+`pinned-compiler-{before,after}.txt` beside the extracted log. The tested
+executable is also preserved as `trial-next-event-abi`.
 
 ## Qualification limits and next gate
 
