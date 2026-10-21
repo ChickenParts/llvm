@@ -1,4 +1,60 @@
-# Native standalone bootloader acceptance (updated 2026-10-17)
+# Native standalone bootloader acceptance (updated 2026-10-21)
+
+## Three source-built stages (2026-10-21)
+
+A fresh disposable guest now boots the original LLVM-built RELEASE040 ROM,
+the LLVM-built standalone loader, and the approved-corrected source-built
+mk-108.1 kernel together. `b en -as`, followed by `sd0` at `root device?`,
+reaches a visible single-user shell. `echo NEXT-SOURCE-TRIPLE-PASS`, `ls /`,
+and `sync` execute and return to the prompt. The root filesystem and userland
+are retained originals; this is not a complete source-built OS.
+
+The frozen ROM and standalone are the same inputs qualified below, built
+with compiler `cea88abe2584`. The kernel is the source-built NeXT Mach 2.0
+image qualified under #212: compiler `6ff49993d610`, overlay `62f0e5b55385`,
+SHA256 `81f49bb723a2a27f63a6d70111d877669c8b3dc0ff6611f64a81275d8e87ff26`.
+Its sole semantic source exception is Bryce's explicitly approved one-line
+`return kmsg;` correction. No new source, header, ROM, or guest-state patch
+was made for this replay.
+
+The peer previously rejected the 1,447,132-byte kernel against its 1 MB
+image cap. The maintained helper now permits second-stage images up to
+2 MB, retaining the 1 MB first-stage cap and all Mach-O, filename, explicit
+input, and loopback restrictions. A new regression first reproduced the
+rejection, then passed a byte-identical 2 MB transfer through its empty
+4097th EOF block. Oversized-second-stage and unchanged-first-stage-bound
+controls pass. The Ninja peer suite passes **14 runs / 30185 assertions**,
+zero failures, errors, or skips.
+
+Fresh packet validation establishes byte-identical acknowledged prefixes:
+
+| Source-built stage | Last DATA sent | Last ACK | Acknowledged bytes | Required loadable file end |
+| --- | ---: | ---: | ---: | ---: |
+| Standalone `boot82` | 115 | 114 | 58368 | 58092 |
+| Kernel requested as `sdmach` | 2449 | 2448 | 1253376 | 1253080 |
+
+The actual second-stage payload is the unchanged `mach.sys` above. Neither
+transfer reaches whole-file EOF; each acknowledged prefix covers the native
+loader's required TEXT/DATA ranges. The visible kernel version includes
+`+62f0e5b55385` and reports source-ROM monitor 2.0 v57. The guest is paused
+after the successful shell commands. No program deadline or signal was used.
+Fresh POST visibility is not qualified by this replay.
+
+Evidence: `/mnt/build/llvm/next-source-triple-20261021/` contains frozen
+inputs, peer logs/tests and `PACKETS.json`. The guest directory is
+`/mnt/build/llvm/nextstep-bringup/guest-runs/source-triple-chain-20261021/`,
+with its pinned launch, packet capture, root prompt and shell-marker images.
+An independent disk-boot trial also reaches a shell with the same source ROM
+and source kernel but a retained disk bootloader; its receipt is
+`/mnt/build/llvm/nextstep-bringup/guest-runs/rom-kernel-chain-20261021/ACCEPTANCE.json`.
+
+This advances the older retained-kernel milestone below. Multiuser startup,
+disk-write persistence, source-built userspace, event/WindowServer behavior,
+network root and the separate MCS1850 RTC issue #125 remain open. #214 tracks
+the pinned QEMU model's raw-read DMA progress defect; successful aligned
+loader transfers do not resolve it. At this replay the shared consumer compiler
+was the validated `e6c809279524`; no LLVM rebuild was needed for these frozen
+inputs.
 
 ## Disk-root follow-up (2026-10-17)
 

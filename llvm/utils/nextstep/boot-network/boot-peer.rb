@@ -19,6 +19,9 @@ module LegacyNextBootPeer
   TFTP_SERVER_PORT = 49_152
   MAX_FRAME_BYTES = 65_535
   MAX_IMAGE_BYTES = 1024 * 1024
+  # O0 source-built kernels exceed this peer's first-stage image budget.
+  # 2 MB still requires only 4097 TFTP blocks, including an empty EOF block.
+  MAX_SECOND_STAGE_IMAGE_BYTES = 2 * 1024 * 1024
 
   module_function
 
@@ -220,7 +223,7 @@ module LegacyNextBootPeer
       end
       if second_stage_image
         raise ArgumentError, 'second-stage image must be a String' unless second_stage_image.is_a?(String)
-        raise ArgumentError, 'second-stage image is empty or too large' unless second_stage_image.bytesize.between?(28, MAX_IMAGE_BYTES)
+        raise ArgumentError, 'second-stage image is empty or too large' unless second_stage_image.bytesize.between?(28, MAX_SECOND_STAGE_IMAGE_BYTES)
         validate_preload(second_stage_image, allowed_cpu_subtypes: [1, 2])
         validate_filename(second_stage_filename)
       end

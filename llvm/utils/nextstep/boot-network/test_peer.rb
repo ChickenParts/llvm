@@ -155,6 +155,31 @@ class LegacyNextBootPeerTest < Minitest::Test
     assert_includes peer.pop_events.join("\n"), 'stage=second'
   end
 
+  def test_two_megabyte_second_stage_preserves_payload_and_empty_eof
+    second_image = valid_preload('K'.b * (2 * 1024 * 1024))
+    peer = protocol(@image, second_stage_image: second_image,
+                    second_stage_filename: 'sdmach')
+    peer.handle_frame(bootp_request)
+    complete_transfer(peer, peer.handle_frame(rrq_frame).fetch(0))
+    peer.handle_frame(bootp_request(vendor: :zero, file: 'boot82', xid: SECOND_XID))
+    first = peer.handle_frame(rrq_frame(filename: 'sdmach')).fetch(0)
+    received, blocks = complete_transfer(peer, first)
+    assert_equal second_image, received
+    assert_equal [4097, 0], blocks.last
+    assert_equal (1..4097).to_a, blocks.map(&:first)
+  end
+
+  def test_larger_second_stage_does_not_widen_first_stage_or_remove_bounds
+    oversized_second = valid_preload('K'.b * (2 * 1024 * 1024 + 1))
+    assert_raises(ArgumentError) do
+      protocol(@image, second_stage_image: oversized_second,
+               second_stage_filename: 'sdmach')
+    end
+    assert_raises(ArgumentError) do
+      protocol(valid_preload('B'.b * (1024 * 1024 + 1)))
+    end
+  end
+
   def test_second_stage_requires_explicit_selection_loadable_first_stage_and_matching_request
     assert_empty @peer.handle_frame(bootp_request(vendor: :zero, file: 'boot82'))
 

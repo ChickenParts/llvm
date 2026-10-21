@@ -5,6 +5,10 @@ This loopback-only QEMU socket peer serves one explicit first-stage standalone
 image. Each TFTP name maps to the image selected by its BOOTP exchange; incoming
 names never select a filesystem path.
 
+The first-stage image is limited to 1 MB; the optional second stage allows
+up to 2 MB for O0 source-built kernels. Both retain the same Mach-O validation.
+At the second-stage limit, TFTP uses 4096 full blocks and one empty EOF block.
+
 ## Protocol behavior
 
 The PROM request carries the NeXT vendor prefix, version 1, opcode 0. The
