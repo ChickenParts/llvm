@@ -18,7 +18,7 @@ void mixed(unsigned short a) { sink(a, 0x1234, 0xffff); }
 // I86-LABEL: constants:
 // I86-NOT: pushl
 // I86-NOT: pushw $
-// I86: movw $0, %[[ZERO:[a-z]+]]
+// I86: xorw %[[ZERO:[a-z]+]], %[[ZERO]]
 // I86-NEXT: pushw %[[ZERO]]
 // I86-NEXT: pushw %[[ZERO]]
 // I86-NEXT: pushw %[[ZERO]]
