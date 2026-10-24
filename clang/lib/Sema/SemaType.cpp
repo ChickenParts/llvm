@@ -6703,6 +6703,13 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
         return;
       }
       ASIdx = *FunctionAS;
+    } else if (!ASArgExpr->isValueDependent() &&
+               !S.Context.getTargetInfo().isValidDataAddressSpace(ASIdx)) {
+      const TargetInfo &Target = S.Context.getTargetInfo();
+      S.Diag(Attr.getLoc(), diag::err_attribute_address_space_not_supported)
+          << Target.getTargetAddressSpace(ASIdx) << Target.getTriple().str();
+      Attr.setInvalid();
+      return;
     }
 
     ASTContext &Ctx = S.Context;

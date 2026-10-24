@@ -142,6 +142,24 @@ public:
     }
   }
 
+  bool isValidDataAddressSpace(LangAS AS) const override {
+    if (!isTargetAddressSpace(AS))
+      return false;
+
+    // AS0 is the model's default data space. AS2, AS3, and AS4 are the
+    // explicit near-stack, far, and huge data representations. The other
+    // documented IA-16 spaces describe code pointers, not object data.
+    switch (toTargetAddressSpace(AS)) {
+    case 0:
+    case 2:
+    case 3:
+    case 4:
+      return true;
+    default:
+      return false;
+    }
+  }
+
   // The generic X86 implementation lowers these builtins through the GCC
   // runtime's __cpu_indicator_init/__cpu_model ABI.  IA-16 neither ships that
   // runtime contract nor has CPUID on most supported processors, so accepting
