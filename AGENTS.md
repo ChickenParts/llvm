@@ -7,6 +7,11 @@ contributors. Work is **branch-first**, not pull-request-first.
 
 - Put new LLVM builds, worktrees, and experiment artifacts under
   `/mnt/build/llvm/`, not directly under `/mnt/build/`.
+- Run QEMU acceptance guests headless with explicit `-display none`. Use QMP
+  screenshots and input for guest GUI tests; do not open SDL or GTK windows.
+  Record ownership of each guest and stop it when its test is finished. Verify
+  cleanup against the host-visible process list (an isolated tool namespace may
+  hide lingering guests); preserve guests owned by other projects or sessions.
 - The shared consumer toolchain is `/mnt/build/llvm/metachicken-llvm`;
   its source checkout is `/mnt/build/llvm/metachicken-source`.
   Keep this build on tested `metachicken` code and update it incrementally
