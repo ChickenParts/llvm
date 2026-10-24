@@ -192,6 +192,30 @@ The output is `lib/libnext-original-libc-mach-traps.a` containing only
 acceptance, without a claim of PROF behavior, kernel wire/API compatibility or
 a complete linked static runtime.
 
+The optional `NEXT_ENABLE_ORIGINAL_LIBC_THREADS=ON` enables the original
+MTHREAD thread objects and archive. Configure it with the same qualified
+kernel, release-header, and MIG profile used for the Mach C archive:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_THREADS=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=/path/to/mk-108.1 \
+  -DNEXT_LIBC_MACH_RELEASE_DIR=/path/to/qualified-release \
+  -DNEXT_LIBC_MACH_MIG_DIR=/path/to/qualified-mig-outputs \
+  -DNEXT_LIBC_MACH_MIG_RECEIPT=/path/to/qualified-mig-receipt.json
+ninja -C "$BUILD" nextstep-original-libc-threads-c-objects
+```
+
+The MIG identity check rejects unqualified inputs at configure time and runs
+before the standalone C/S object targets use those headers. Build
+`nextstep-original-libc-threads-c-objects` for the twelve unchanged C objects,
+`nextstep-original-libc-threads-s-objects` for the original `csw.s`/`lock.s`
+assembly objects, or `nextstep-original-libc-threads` for the checked archive.
+Archive acceptance requires native MC support for the original `lock.s`
+`tstb a0@` operand. The historical `cthread_inline` call-optimization pass is
+not applied, `ur_cthread_self` retains its original missing-return warning, and
+these objects are not runtime-qualified or a complete libc.
+
 The optional `NEXT_LIBC_BUILD_MEMORY_CORE=ON` adds
 `nextstep-original-libc-memory-core`, producing
 `lib/libnext-original-libc-memory-core.a` from original `next/gen/{bcopy,bzero,strncpy,_setjmp}.s`

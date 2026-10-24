@@ -112,6 +112,8 @@ foreach(cfile IN LISTS next_threads_cfiles)
 endforeach()
 add_custom_target(next_original_libc_threads_c_objects
   DEPENDS ${next_threads_c_objects})
+add_dependencies(next_original_libc_threads_c_objects
+  nextstep-original-libc-mach-mig-identity)
 add_custom_target(nextstep-original-libc-threads-c-objects
   DEPENDS next_original_libc_threads_c_objects)
 
@@ -149,6 +151,8 @@ endforeach()
 add_custom_target(next_original_libc_threads_s_objects
   DEPENDS "${next_threads_build_dir}/csw.o"
     "${next_threads_build_dir}/lock.o")
+add_dependencies(next_original_libc_threads_s_objects
+  nextstep-original-libc-mach-mig-identity)
 add_custom_target(nextstep-original-libc-threads-s-objects
   DEPENDS next_original_libc_threads_s_objects)
 
