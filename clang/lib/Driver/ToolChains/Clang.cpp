@@ -5282,6 +5282,20 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   const InputInfo &Input =
       IsExtractAPI ? ExtractAPIPlaceholderInput : Inputs[0];
 
+  if (const Arg *A = Args.getLastArg(options::OPT_fmsvc2_eh)) {
+    A->claim();
+    if (RawTriple.getArch() != llvm::Triple::x86 ||
+        !RawTriple.isWindowsMSVCEnvironment())
+      D.Diag(diag::err_drv_unsupported_opt_for_target)
+          << A->getAsString(Args) << RawTriple.str();
+    if (!types::isCXX(Input.getType()))
+      D.Diag(diag::err_drv_unsupported_opt_for_language_mode)
+          << A->getAsString(Args) << types::getTypeName(Input.getType());
+    if (Args.hasArg(options::OPT_frtti))
+      D.Diag(diag::err_drv_argument_not_allowed_with)
+          << A->getAsString(Args) << "-frtti";
+  }
+
   InputInfoList ExtractAPIInputs;
   InputInfoList HostOffloadingInputs;
   const InputInfo *OpenMPDeviceInput = nullptr;
@@ -7595,8 +7609,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   ToolChain::RTTIMode RTTIMode = TC.getRTTIMode();
 
-  if (KernelOrKext || (types::isCXX(InputType) &&
-                       (RTTIMode == ToolChain::RM_Disabled)))
+  if (Args.hasArg(options::OPT_fmsvc2_eh)) {
+    CmdArgs.push_back("-fmsvc2-eh");
+    CmdArgs.push_back("-fno-rtti");
+    Args.ClaimAllArgs(options::OPT_frtti, options::OPT_fno_rtti);
+  } else if (KernelOrKext ||
+             (types::isCXX(InputType) && (RTTIMode == ToolChain::RM_Disabled)))
     CmdArgs.push_back("-fno-rtti");
 
   // -fshort-enums=0 is default for all architectures except Hexagon and z/OS.

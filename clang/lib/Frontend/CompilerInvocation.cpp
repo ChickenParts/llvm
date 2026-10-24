@@ -4167,6 +4167,21 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 #include "clang/Options/Options.inc"
 #undef LANG_OPTION_WITH_MARSHALLING
 
+  if (Opts.MSVC2EH) {
+    if (IK.getLanguage() != Language::CXX &&
+        IK.getLanguage() != Language::ObjCXX)
+      Diags.Report(diag::err_drv_unsupported_opt_for_language_mode)
+          << "-fmsvc2-eh" << GetInputKindName(IK);
+    if (T.getArch() != llvm::Triple::x86 || !T.isWindowsMSVCEnvironment())
+      Diags.Report(diag::err_drv_unsupported_opt_for_target)
+          << "-fmsvc2-eh" << T.str();
+    if (Args.hasArg(OPT_frtti))
+      Diags.Report(diag::err_drv_argument_not_allowed_with)
+          << "-fmsvc2-eh" << "-frtti";
+    Opts.RTTI = false;
+    Opts.RTTIData = false;
+  }
+
   if (Opts.GNUStaticRedecl && IK.getLanguage() != Language::C &&
       IK.getLanguage() != Language::ObjC) {
     Diags.Report(diag::err_drv_argument_only_allowed_with)
