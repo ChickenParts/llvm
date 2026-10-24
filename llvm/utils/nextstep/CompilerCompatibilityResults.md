@@ -402,3 +402,21 @@ reproduced the overbroad object-definition acceptance before adding the guard
 (`object-pre-guard-focused-lit.log`); guarded cases pass in the final suite.
 Four completed clean worker checkouts were removed after verifying each exact
 head was published; branches, private/shared builds and evidence remain.
+
+## Targeted block-scope volatile object redeclaration
+
+The existing default-off `-fgnu-object-redecl-qualifiers` mode now also covers
+the unchanged `ANSI_TEST.c` case: file-scope `extern int errno;`, followed by
+block-scope `extern volatile int errno;` in `kludge`. The pinned GCC 1.36-derived
+m68k `cc1` (SHA256
+`498cd83c165bdc7d6e72bb10e3019b315c252972c5a884b88f7d6a36881bbcdb`) accepts
+the normalized case at O0 and O1. Its optimized reduced read/write/read probe
+retains a load, store, and load through the volatile declaration. The
+compatibility rule is intentionally limited to that declaration shape and
+preserves the unqualified file-scope type. The broader oracle probes are
+boundary evidence, not a claim of complete GNU 1.36 redeclaration parity.
+
+Oracle assembly and statuses are under
+`/mnt/build/llvm/next217-archive-20261024/qualifier-oracle-final/results/`.
+This records the targeted compiler behavior; it does not claim full archive or
+guest-runtime acceptance.
