@@ -68,19 +68,35 @@ The `IA16-HANDOFF.json` SHA-256 is
 Evidence lives under `/mnt/build/llvm/issue242-flags-20261024/`:
 
 - 82 selected IA16 compiler tests pass on the feature and shared builds.
-- Six real-mode QEMU runs and six protected-CPL3 runs pass at O0/O2/Oz on
-  486 and Pentium models. CPL3 checks show writable arithmetic flags and
-  restricted IF/IOPL changes, not permission escalation or V86 safety.
+- Eighteen QEMU runs pass at O0/O2/Oz on 486 and Pentium models: six real-mode,
+  six protected-CPL3, and six targeted DF/IF control-write runs. CPL3 checks
+  show writable arithmetic flags and restricted IF/IOPL changes, not
+  permission escalation or V86 safety. The control tests capture DF and clear
+  it before ordinary C resumes, briefly test IF with both PICs masked, and
+  restore control state and PIC masks. NMI is outside that fixture's scope.
 - The independent 86Box PC1512/8086 run has an extracted 96-byte receipt with
   `LIMITED-NO-386`, no harness failures, and unchanged stack/segment state.
-- All nine handoff-built runtime images are byte-identical to the tested
-  feature images (`HANDOFF-IMAGE-COMPARISON.json`).
-- `dosbox-matrix.json` records the separate old-CPU matrix and its completion
-  status. Do not interpret an unfinished matrix as acceptance of missing
-  CPU/optimization lanes.
+- All twelve handoff-built runtime images are byte-identical to the tested
+  images; seven installed-header CPU cases also pass with ambient include
+  paths cleared, including x87-enabled old CPU rejection.
+- `dosbox-matrix.json` records all eighteen completed old-CPU cases. Each row
+  below passed at O0, O2 and Oz using the normal interpreter core.
 
-The maintained real-mode and protected-mode fixtures are in
-`llvm/utils/ia16/flags-runtime/` and `flags-restricted-runtime/`. Their Ruby
+| DOSBox-X CPU model | Expected result |
+|---|---|
+| 8086, 80186, 286 | `LIMITED-NO-386` |
+| 386 | `LIMITED-NO-AC` |
+| 486old | `LIMITED-NO-CPUID` |
+| Pentium | `PASS` |
+
+`QUALIFIED.json` independently verifies matrix coverage, exact guest markers,
+exit statuses, signal absence, image/config/receipt hashes, the 8086 RAM
+receipt, and handoff image equivalence. These are emulator results, not
+physical-processor certification. All owned test emulators were stopped and
+host-visible process inspection confirmed cleanup.
+
+The maintained fixtures are in `llvm/utils/ia16/flags-runtime/`,
+`flags-restricted-runtime/` and `flags-control-runtime/`. Their Ruby
 helpers generate Ninja builds and do not launch guests. Source preservation,
 ownership and remaining qualification gates are tracked in
 [LLVM #242](https://github.com/ChickenParts/llvm/issues/242).
