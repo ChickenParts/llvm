@@ -281,6 +281,73 @@ Owned temporary raw extraction scratch was removed after retaining the archive
 and hashes. The full static-runtime and original startup failure remain #217
 and #140 acceptance gates.
 
+## 2026-10-23 original libc/threads object prerequisite
+
+The maintained CMake project has an explicit opt-in thread build gated by the
+matching original kernel headers, generated MIG receipt/output directory, and
+release headers:
+
+```sh
+cmake -S ORIGINAL_SOURCE/llvm/utils/nextstep/original -B ORIGINAL_BUILD -G Ninja \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_THREADS=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=ORIGINAL_MK \
+  -DNEXT_LIBC_MACH_RELEASE_DIR=ORIGINAL_RELEASE \
+  -DNEXT_LIBC_MACH_MIG_DIR=QUALIFIED_MIG_OUTPUTS \
+  -DNEXT_LIBC_MACH_MIG_RECEIPT=QUALIFIED_MIG_RECEIPT
+ninja -C ORIGINAL_BUILD nextstep-original-libc-threads-c-objects
+ninja -C ORIGINAL_BUILD nextstep-original-libc-threads
+```
+
+The C object target compiles the unchanged twelve `CFILES` in the original
+`libc/threads/Makefile` with MTHREAD and `EXPORT_BOOLEAN`, GNU89, M68040,
+soft-float, and the existing narrowly scoped pointer-qualifier compatibility
+mode. `spin.c` and `thread.c` come directly from `threads/next/`. Their twelve
+Mach-O objects match byte-for-byte the independent qualified direct-compile
+audit under `/mnt/build/llvm/next217-native-startup-20261023/thread-audit/`.
+The original `next/null_csw.s` preprocesses and assembles to the expected
+symbol-empty `csw.o`; the C sources `ipc.c`, `spin.c`, and `unix.c` also produce
+symbol-empty objects in this profile.
+
+The archive target also preprocesses and assembles the actual `next/lock.s`
+with native MC, retaining the original lock definitions without rewriting its
+assembly. The current shared `llvm-mc` rejects `tstb a0@` at original lines 15
+and 43 with `invalid operand for instruction`. Consequently the full thread
+archive is not produced: this is an explicit MC support gate, not a successful
+archive or a reason to replace the lock implementation. The original Makefile's
+`cthread_inline` AWK call optimization is not part of this direct-object target;
+its historical call-rewrite behavior remains an outstanding recipe-parity
+gate. No assembly or consumer source is adapted.
+
+The recorded MC failure is in
+`/mnt/build/llvm/issue217-libc-threads-archive-20261023/thread-s-build.log`
+for the shared `llvm-mc` binary with SHA-256
+`1aa11d7bf2ba997a08d9ddca1842f0698ff9d50dc6b4c9bb143d2497da18c85c`. The
+twelve C object digests match the qualified direct-compile audit, whose full
+command and diagnostics are retained in `thread-audit/qualified-build.log`.
+
+The direct MTHREAD objects leave no undefined `_cthread_sp`; the original
+`stack.c` defines that function. This removes the suspected missing-external
+blocker for this object set, but does not qualify stack semantics. The original
+`next/thread.c` `ur_cthread_self` still falls off its non-void function after
+`trap #5`; the visible `-Wreturn-type` warning and generated undefined local
+slot are retained, with no source patch. Do not use these objects for runtime
+acceptance. The companion symbol inventory at
+`/mnt/build/llvm/next217-native-startup-20261023/CURRENT-UNDEFINED.json` is
+explicitly not a final link, archive-ordering result, or runtime qualification;
+it still lists external libc, allocator/fork, stdio, setjmp, memory, syscall,
+lock, and fixture-main dependencies.
+
+Separately, original `indr -n IND_LIST` now passed in the owned guest against
+the native raw CSU object. It created and extracted `crt0.o`; all three guest
+inputs match their host bytes. It redirected `_NXArgc` to `__NXArgc`, `_environ`
+to `__environ`, and `_mach_init_routine` to `__mach_init_routine`, preserving
+the STABS records. Receipt, symbol listing, and screenshot:
+`/mnt/build/llvm/next217-native-startup-20261023/CSU-INDR.json`,
+`csu-indr-symbols.txt`, and `csu-indr-20261023.png`. This is a bounded genuine
+`indr` result, not installed CSU, an automated maintained handoff, a complete
+static runtime, or runtime execution. Original CSU install variants/profiling
+and automated `indr` handoff remain open.
+
 The separate STD Mach-trap SFILES prerequisite now also builds natively via
 `nextstep-original-libc-mach-traps`. It preprocesses original `mach_traps.s`
 and original `kern/syscall_sw.h`/`machine/syscall_sw.h` with the previously
