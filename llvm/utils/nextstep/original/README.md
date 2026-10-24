@@ -333,9 +333,13 @@ test `nextstep-test-original-libc-threads-machine-o1-abi` checks those
 disassembly contracts and rejects changed pinned inputs. The fixture
 `libc-threads-allocation-port-smoke.c` covers thread-self roundtrip, allocation,
 and port allocate/deallocate calls when linked into a runtime test. A direct O1
-object replacement passed that fixture in the pinned guest. The separate full
-port-state fixture remains unqualified; passing this bounded fixture does not
-qualify the maintained archive as a complete libc or runtime.
+object replacement passed that fixture in the pinned guest. Original-resolution
+review of `port-state-result.png` indicates status 0; its machine-readable
+receipt and binary hashes are pending, so that result is not yet marked
+qualified. The screenshot is in
+`/mnt/build/llvm/nextstep-bringup/guest-runs/thread-profile-20261024/`.
+Passing the bounded fixture does not qualify the maintained archive as a
+complete libc or runtime.
 
 Add `-DNEXT_LIBC_THREADS_MACHINE_STD_OPTIMIZATION=ON` to the configure command
 above to select this profile. Its target remains

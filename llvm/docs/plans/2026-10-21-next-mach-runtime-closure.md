@@ -561,8 +561,12 @@ The persisted fixture `libc-threads-allocation-port-smoke.c` checks nonnull
 thread self, `cthread_set_self` roundtrip, malloc/fill/verify/free, and port
 allocate/deallocate. A direct O1 `thread.o` replacement passed this fixture in
 a fresh pinned guest: it wrote `NEXT-STATIC-ALLOC-PORT-OK` and exited 0. This
-does not yet qualify the maintained archive as a complete runtime. A separate
-full port-state fixture still returns status 1; full port-set runtime
-qualification remains open. No initialization shim or source patch was added.
-Guest evidence is at
-`/mnt/build/llvm/nextstep-bringup/guest-runs/thread-profile-20261024/`.
+does not yet qualify the maintained archive as a complete runtime. Correction:
+the earlier report that a separate full port-state fixture returned status 1
+misread its screenshot. Original-resolution review indicates
+`PORT-STATE-STATUS=0`. Root is collecting a machine-readable guest receipt and
+binary hashes before promoting that result to full port-state runtime
+qualification. The original-resolution screenshots are
+`/mnt/build/llvm/nextstep-bringup/guest-runs/thread-profile-20261024/port-state-result.png`
+and `port-init-result.png`. No initialization shim or source patch was added.
+The bounded direct-object fixture evidence is in the same guest-runs directory.
