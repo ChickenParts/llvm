@@ -64,4 +64,8 @@ bypass the maintained LLVM declaration probe. Keeping current compiler
 behavior is valid but leaves this original archive gate blocked. The proposed
 opt-in extension retains source identity and checks the intended accesses.
 
-This document is a proposal, not an implementation or approval record.
+## Approval
+
+Bryce approved “Extend existing mode (Recommended)” on 2026-10-24 after reviewing
+this scoped proposal. Implementation and regression/runtime validation remain
+required; approval does not broaden the rule to the other legacy oracle cases.
