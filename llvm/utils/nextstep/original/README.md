@@ -110,6 +110,38 @@ utility and independent fixture targets. Build directories must remain below
 shared LLVM source tree. See `SOURCE-IDENTITY-AUDIT.md` for the removed rewrite
 classes and their known compiler barriers.
 
+## Original libc stdio source groups
+
+The default-off `NEXT_ENABLE_ORIGINAL_LIBC_STDIO=ON` option adds two explicitly
+bounded archives: `lib/libnext-original-libc-stdio-group.a` from the 38
+unchanged `libc/stdio/Makefile` CFILES and
+`lib/libnext-original-libc-next-stdio-machine.a` from the single unchanged
+`libc/next/stdio/Makefile` CFILE, `doprnt.c`. These are source groups, not the
+historical complete libc archive or a runtime package.
+
+Configure with the same qualified original kernel, release headers and MIG
+receipt used by the Mach C archive:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_STDIO=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=/path/to/mk-108.1 \
+  -DNEXT_LIBC_MACH_RELEASE_DIR=/path/to/qualified-release \
+  -DNEXT_LIBC_MACH_MIG_DIR=/path/to/qualified-mig-outputs \
+  -DNEXT_LIBC_MACH_MIG_RECEIPT=/path/to/qualified-mig-receipt.json
+ninja -C "$BUILD" nextstep-original-libc-stdio-groups
+```
+
+The qualified MIG identity check is a prerequisite to the stdio source identity
+check and every compile. The checked-in manifest pins all 39 original C source
+hashes and is verified against both original Makefiles. The archives use
+`next_original_policy` and the existing
+`-fnext-pointer-target-qualifier-compat` mode. The already-qualified
+`-fgnu-lvalue-casts` mode is scoped only to `fread.c` and `fwrite.c`; all other
+stdio sources compile without it. Historical header, declaration, and source
+warnings remain visible. Archive acceptance does not establish link closure,
+stdio semantics, guest execution, or a complete libc/runtime.
+
 ## Original Mach compatibility acceptance
 
 An optional `nextstep-original-mach-compat-fixture` target tests an external

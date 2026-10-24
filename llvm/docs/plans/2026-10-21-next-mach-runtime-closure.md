@@ -124,6 +124,41 @@ link argv/maps/disassembly, baseline failure logs, and source-backed
 `nextstep-bringup/guest-runs/original-indr-20261021/`. Extraction scratch was
 removed after retaining results; the disposable QCOW2 remains preserved.
 
+## 2026-10-24 original libc stdio source groups
+
+The read-only probe under
+`/mnt/build/llvm/next217-next-20261024/stdio-probe/` derives 38 original
+`libc/stdio` CFILES from its Makefile plus the one original
+`libc/next/stdio/doprnt.c` CFILE. With the already-qualified
+`-fnext-pointer-target-qualifier-compat` mode, 37 of the 39 files compiled;
+only `fread.c` and `fwrite.c` required the existing
+`-fgnu-lvalue-casts` mode. The qualified probe passed all 39 without changing
+source bytes.
+
+The new default-off `NEXT_ENABLE_ORIGINAL_LIBC_STDIO` option builds the two
+groups independently under `next_original_policy`. The maintained Ninja run in
+`/mnt/build/llvm/next217-next-20261024/maintained-stdio/` ran the qualified MIG
+identity check first, then the stdio source membership/hash check, then all 39
+compiler commands and both archive commands. The stdio checker fixture also
+passes its valid-source, changed-Makefile-membership and changed-source-hash
+cases. Command inspection confirms `-fgnu-lvalue-casts` appears only for
+`fread.c` and `fwrite.c`. All 39 CMake object files byte-match the qualified
+direct-source probe objects.
+
+`libnext-original-libc-stdio-group.a` contains exactly the 38 Makefile CFILES
+in their original order and has SHA-256
+`36fe64bccd280efdd4766827efdca1002e46e34f63fe36c012dbcc61ea31adcf`.
+`libnext-original-libc-next-stdio-machine.a` contains only `doprnt.c` and has
+SHA-256 `20dcb66b34e4d54808840c2c6f94f95a0cfd0ea573615064dbb29a171c2c1fb8`.
+The checked-in source manifest pins all 39 original C inputs and the checker
+compares each group against its original Makefile. Original SDK trailing-token
+warnings, old non-prototype calls/definitions, `doprnt.c` assignment-in-condition
+warnings and the `exit.c` noreturn warning remain visible.
+
+This is original object/archive group acceptance only. Neither archive was
+linked into a runtime or guest fixture; the result does not establish stdio
+semantics, full libc closure, or a complete static runtime.
+
 ## Arithmetic failure isolated in the retained shared runtime
 
 Read-only hardware breakpoints caught the expanded fixture at original kernel
