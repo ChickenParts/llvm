@@ -7207,3 +7207,31 @@ constexpr int x = sizeof(x);
 // diagnostic.
 auto x = x;
 ```
+
+## IA-16 FLAGS and EFLAGS intrinsics
+
+The IA-16 `<ia16intrin.h>` header provides `__ia16_read_flags` and
+`__ia16_write_flags` for the 16-bit FLAGS register image, and
+`__ia16_read_eflags` and `__ia16_write_eflags` for the 32-bit EFLAGS image.
+The 16-bit functions use `unsigned short`; the 32-bit functions use
+`__ia16_u32`. These functions expose raw register images. They do not mask,
+normalize, validate, or emulate individual bits.
+
+The 32-bit functions require an i386-or-later target. In an IA-16 translation
+unit, call them from a function annotated with a suitable function target, for
+example `__attribute__((target("arch=i386")))`. This is a compile-time target
+requirement; it does not detect the processor at runtime. Code that can run on
+an earlier processor must guard the call using its own runtime capability
+policy.
+
+Writing FLAGS or EFLAGS has the processor's `POPF`/`POPFD` semantics. The
+processor may ignore or restrict bits according to the current execution mode
+and privilege level, and changing IF, TF, DF, or IOPL can affect execution or
+be restricted; some execution modes can fault on such writes. The functions
+provide no privilege check or safety filtering. Callers must supply an
+appropriate writable value for their environment.
+
+The compiler also provides `__ia16_cpuid` and `__ia16_cpuid_count`, whose
+function target requires i486 instructions. That target requirement does not
+establish that the running processor implements CPUID: callers must perform
+their own runtime CPUID-availability check before executing either function.

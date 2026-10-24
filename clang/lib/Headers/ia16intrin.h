@@ -269,6 +269,54 @@ typedef union {
   __attribute__((__always_inline__, __nodebug__, __target__("arch=i486")))
 #define __IA16_PENTIUM_FN_ATTRS \
   __attribute__((__always_inline__, __nodebug__, __target__("arch=pentium")))
+#define __IA16_FLAGS_FN_ATTRS \
+  __attribute__((__always_inline__, __nodebug__))
+#define __IA16_EFLAGS_FN_ATTRS \
+  __attribute__((__always_inline__, __nodebug__, __target__("arch=i386")))
+
+/* Return and replace the raw 16-bit FLAGS image. These operations do not
+ * normalize reserved bits or check whether a requested bit is writable. */
+static __inline__ unsigned short __IA16_FLAGS_FN_ATTRS
+__ia16_read_flags(void) {
+  unsigned short __flags;
+  __asm__ volatile("pushfw\n\tpopw %0"
+                   : "=r"(__flags)
+                   :
+                   : "cc", "memory");
+  return __flags;
+}
+
+static __inline__ void __IA16_FLAGS_FN_ATTRS
+__ia16_write_flags(unsigned short __flags) {
+  __asm__ volatile("pushw %0\n\tpopfw"
+                   :
+                   : "r"(__flags)
+                   : "cc", "dirflag", "memory");
+}
+
+/* The 32-bit forms require an i386-or-later function target. Values cross the
+ * inline-assembly boundary through memory so the 16-bit register allocator
+ * never has to allocate a 32-bit general-purpose register. The memory
+ * operands are accessed before (write) or after (read) the balanced stack
+ * adjustment; none is SP-relative while SP is displaced. */
+static __inline__ __ia16_u32 __IA16_EFLAGS_FN_ATTRS
+__ia16_read_eflags(void) {
+  __ia16_u32 __flags;
+  __asm__ volatile("pushfl\n\tpopl %%eax\n\tmovl %%eax, %0"
+                   : "=m"(__flags)
+                   :
+                   : "eax", "cc", "memory");
+  return __flags;
+}
+
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_write_eflags(__ia16_u32 __flags) {
+  __ia16_u32 __copy = __flags;
+  __asm__ volatile("movl %0, %%eax\n\tpushl %%eax\n\tpopfl"
+                   :
+                   : "m"(__copy)
+                   : "eax", "cc", "dirflag", "memory");
+}
 
 static __inline__ void __IA16_I486_FN_ATTRS
 __ia16_cpuid(__ia16_u32 __leaf, __ia16_u32 *__eax, __ia16_u32 *__ebx,
@@ -480,5 +528,7 @@ __ia16_cmpxchg8b(volatile unsigned long long *__address,
 
 #undef __IA16_PENTIUM_FN_ATTRS
 #undef __IA16_I486_FN_ATTRS
+#undef __IA16_EFLAGS_FN_ATTRS
+#undef __IA16_FLAGS_FN_ATTRS
 
 #endif
