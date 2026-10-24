@@ -358,7 +358,7 @@ body:             |
     %7:gr32 = MOV32rm %stack.3.exp.i, 1, $noreg, 0, $noreg :: (dereferenceable load (s32) from %ir.exp.i)
     %8:gr32 = MOV32rm killed %7, 1, $noreg, 0, $noreg :: (load (s32) from %ir.18)
     MOV32mr $noreg, 1, $noreg, @v__3HC, $noreg, killed %8 :: (volatile store release (s32) into @v__3HC)
-    CATCHRET %bb.4, %bb.0
+    CATCHRET %bb.4, %bb.0, implicit-def $eflags
 
   bb.4.catch.i (landing-pad):
     successors: %bb.5(0x80000000)

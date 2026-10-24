@@ -220,6 +220,6 @@ body:             |
     $rsp = frame-destroy ADD64ri8 $rsp, 32, implicit-def dead $eflags
     $rbp = frame-destroy POP64r implicit-def $rsp, implicit $rsp
     SEH_EndEpilogue
-    CATCHRET %bb.8, %bb.0
+    CATCHRET %bb.8, %bb.0, implicit-def $eflags
 
 ...
