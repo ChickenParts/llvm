@@ -105,14 +105,18 @@ align 8
 idt:
 %assign vector 0
 %rep 256
+%if vector = 0x80
+    dw int80_entry, 0x08
+%else
     dw fault_entry, 0x08
+%endif
     db 0
 %if vector = 0x80
     db 0xe6                    ; Present 16-bit interrupt gate, DPL3.
-    dw int80_entry
+    dw 0                       ; 16-bit gate leaves the high offset word zero.
 %else
     db 0x86                    ; Present 16-bit interrupt gate, DPL0.
-    dw fault_entry
+    dw 0                       ; 16-bit gate leaves the high offset word zero.
 %endif
     %assign vector vector + 1
 %endrep
