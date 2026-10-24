@@ -4,7 +4,76 @@ The maintained near-pointer DOS runtime is the ChickenParts IA16 newlib port.
 Consumers use its target headers, startup objects, libraries and complete
 compiler-rt builtins together. Preen uses this runtime rather than a private libc.
 
-## Pinned inputs
+## Current CPU-classifier repair (#241)
+
+The replacement runtime is
+`/mnt/build/llvm/handoffs/ia16-dos-b850f444af6b-cpu241-20261024`.
+Its maintained source is
+[ChickenParts/ia16-newlib, b850f444af6b](https://github.com/ChickenParts/ia16-newlib/commit/b850f444af6bfa0d28cfeddef34e9fb10b475627),
+pushed on `work/root-issue241-integration-20261024`. The profile binds the
+qualified LLVM/header/builtins handoff
+`/mnt/build/llvm/handoffs/ia16-7c0a6c568bd6-flags-20261024`.
+
+```sh
+. /mnt/build/llvm/handoffs/ia16-dos-b850f444af6b-cpu241-20261024/profile.sh
+ia16_clang_tiny -Oz -c hello.c -o hello.o
+ia16_link_tiny hello.o -o HELLO.COM
+ia16_clang_small -Oz -c hello.c -o hello-small.o
+ia16_link_small hello-small.o -o HELLO.EXE
+```
+
+This is an incremental runtime repair. The maintained Ruby helper
+`libgloss/ia16/tools/rebuild-clang-cpu-classifier.rb` generates Ninja targets
+`stage-candidate` and `seal`. It compiles `dos-uname-impl.S` from source,
+rebuilds each 46-member DOS archive from the new object and 45 independently
+verified baseline objects, stages the current queried compiler-rt builtins,
+and regenerates the absolute-path consumer profile. It preserves the baseline
+libc, headers and startup objects; this is not a complete newlib rebuild or
+repeat of every historical runtime acceptance test. The original f0add85
+prefix and source checkout remain unchanged.
+
+The real-mode `__ia16_get_hw_cpu` repair selects the computed stack-alias
+segment, restores the modified probe byte, and preserves entry DS and FLAGS
+on every return path. It also makes the NEC stack-byte probe use SS while
+saving the caller's DS. The protected-mode constant-result path is unchanged.
+The existing declaration is `unsigned __ia16_get_hw_cpu(void)`; results remain
+0 = 8086/8088, 1 = 80186/80188, 2 = NEC V20/V30, 3 = 286 or newer. It does not
+identify individual 386+ processors or establish CPUID availability. See
+[IA16Flags.md](IA16Flags.md) for the separate qualified FLAGS interface.
+
+Qualification records under `/mnt/build/llvm/issue241-runtime-20261024` include:
+
+- The original source reproduces data corruption on 86Box's Intel 8086:
+  a separate DS:0000 canary changes from `0x5aa5` to `0x5aa4`.
+- The repaired helper passes all 16 stack-alignment residues on the Intel
+  8086, NEC V20 and NEC V30 profiles, checking the class and DS,
+  IF/DF and data preservation. Fourteen residues additionally check the probe
+  scratch-byte marker; the other two overlap legitimate earlier stack writes.
+  Actual emulator CPU identity and RAM receipts are retained. V30 uses an
+  8086-package-compatible board profile, not original PC1512 hardware.
+- DOSBox-X 80186 and 286 runs return classes 1 and 3. Normal C tiny COM and
+  small MZ consumers use the staged profile, CRT and complete libraries on
+  its 8086 model. All four DOS runs record the expected marker and zero guest
+  exit status separately from emulator shutdown.
+- The staged object is byte-identical to the qualified regression object.
+  The packaging helper's six tests pass with 42 assertions. Its `seal` target
+  checks the unchanged candidate tree against the external VM receipt.
+
+These are emulator results, not physical-hardware or NMI qualification. CLI
+protects the temporary segment/probe state against maskable interrupts.
+The immutable prefix has a companion manifest at
+`/mnt/build/llvm/handoffs/ia16-dos-b850f444af6b-cpu241-20261024.json`;
+it retains the candidate, acceptance and seal records (SHA-256
+`d2a62ec68e0aaa8fe5d6929a375b3ee699e78d265858213471342ddd35e09f08`).
+Small and tiny archive
+SHA-256 values are, respectively:
+
+```text
+bae062bc32e4557024774131a1c4428d0f8cbd61ffcfd81c558cfb20e01b8fea
+359b0f39d865e2ea761108cee9a0ea5f391200225d2dcb11f65d1a8bb9f990b7
+```
+
+## Historical baseline inputs
 
 - LLVM integration: `9e816ba3c1a92ac3d906c35abe5fc69ab9543e82` (`metachicken`).
 - Runtime source: [ChickenParts/ia16-newlib, f0add85](https://github.com/ChickenParts/ia16-newlib/commit/f0add853331c830ecf0d14d107f6b51e4a0abb13).
@@ -79,7 +148,7 @@ this package validation; they do not establish far-code ABI support.
 
 ## Limits
 
-Tiny/small near-code and near-data spaces are each bounded by 64 KiB; the near
+Tiny/small near-code and near-data spaces are each bounded by 64 KB; the near
 heap shares its data segment with static data and the stack. Minimum-size
 optimization matters for substantial consumers. This profile does not establish
 medium/far-code, DOS extender, C++ runtime, native ELF TLS, or multithreaded TLS
@@ -88,7 +157,7 @@ process termination reclaims its storage. The validated format/service subset
 above is not a claim of complete POSIX or every printf-format combination.
 
 ChickenDOS's existing [loader issue #12](https://github.com/ChickenParts/ChickenDOS/issues/12)
-truncates MZ modules above 64 KiB. The larger initial preen binary reproduced
+truncates MZ modules above 64 KB. The larger initial preen binary reproduced
 that exact cutoff even with a rebuilt compiler; this is separate from the
 runtime. The smaller profile retains ordinary linker size checks and provides
 a standalone consumer below that loader threshold. Full larger-module support
