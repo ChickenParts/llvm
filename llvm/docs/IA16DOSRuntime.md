@@ -59,6 +59,11 @@ Qualification records under `/mnt/build/llvm/issue241-runtime-20261024` include:
   The packaging helper's six tests pass with 42 assertions. Its `seal` target
   checks the unchanged candidate tree against the external VM receipt.
 
+The small MZ log includes DOSBox-X's `stack underflow/wrap at EXEC` message:
+the preserved linker script intentionally sets initial SP to zero for a
+full-segment stack, and DOSBox-X logs this when the MZ header's SP is below
+four. The guest's output and zero-exit receipts are checked independently.
+
 These are emulator results, not physical-hardware or NMI qualification. CLI
 protects the temporary segment/probe state against maskable interrupts.
 The immutable prefix has a companion manifest at
