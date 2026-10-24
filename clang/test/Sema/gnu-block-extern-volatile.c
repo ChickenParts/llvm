@@ -83,6 +83,15 @@ void repeated_block_mismatch(void) {
   extern volatile int repeated_object; // expected-note {{previous declaration is here}}
   extern int repeated_object; // expected-error {{redeclaration of 'repeated_object' with a different type}}
 }
+
+// A same-block predecessor cannot borrow the file-scope declaration to
+// activate the exception a second time.
+extern int block_predecessor_object;
+void block_predecessor_blocks_exception(void) {
+  extern int block_predecessor_object; // expected-note {{previous declaration is here}}
+  extern volatile int block_predecessor_object; // expected-error {{redeclaration of 'block_predecessor_object' with a different type}}
+}
+
 extern int repeated_volatile_object;
 void repeated_compatible_block_declarations(void) {
   extern volatile int repeated_volatile_object;
