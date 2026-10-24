@@ -112,6 +112,8 @@ EHPersonality::MSVC_C_specific_handler = { "__C_specific_handler", nullptr };
 const EHPersonality
 EHPersonality::MSVC_CxxFrameHandler3 = { "__CxxFrameHandler3", nullptr };
 const EHPersonality
+EHPersonality::MSVC_CxxFrameHandler = { "__CxxFrameHandler", nullptr };
+const EHPersonality
 EHPersonality::GNU_Wasm_CPlusPlus = { "__gxx_wasm_personality_v0", nullptr };
 const EHPersonality EHPersonality::XL_CPlusPlus = {"__xlcxx_personality_v1",
                                                    nullptr};
@@ -166,10 +168,12 @@ static const EHPersonality &getObjCPersonality(const TargetInfo &Target,
 }
 
 static const EHPersonality &getCXXPersonality(const TargetInfo &Target,
-                                              const CodeGenOptions &CGOpts) {
+                                              const CodeGenOptions &CGOpts,
+                                              const LangOptions &L) {
   const llvm::Triple &T = Target.getTriple();
   if (T.isWindowsMSVCEnvironment())
-    return EHPersonality::MSVC_CxxFrameHandler3;
+    return L.MSVC2EH ? EHPersonality::MSVC_CxxFrameHandler
+                     : EHPersonality::MSVC_CxxFrameHandler3;
   if (T.isOSAIX())
     return EHPersonality::XL_CPlusPlus;
   if (CGOpts.hasSjLjExceptions())
@@ -192,7 +196,8 @@ static const EHPersonality &getObjCXXPersonality(const TargetInfo &Target,
                                                  const LangOptions &L) {
   auto Triple = Target.getTriple();
   if (Triple.isWindowsMSVCEnvironment())
-    return EHPersonality::MSVC_CxxFrameHandler3;
+    return L.MSVC2EH ? EHPersonality::MSVC_CxxFrameHandler
+                     : EHPersonality::MSVC_CxxFrameHandler3;
   if (Triple.isWasm())
     return EHPersonality::GNU_Wasm_CPlusPlus;
 
@@ -200,7 +205,7 @@ static const EHPersonality &getObjCXXPersonality(const TargetInfo &Target,
   // In the fragile ABI, just use C++ exception handling and hope
   // they're not doing crazy exception mixing.
   case ObjCRuntime::FragileMacOSX:
-    return getCXXPersonality(Target, CGOpts);
+    return getCXXPersonality(Target, CGOpts, L);
 
   // The ObjC personality defers to the C++ personality for non-ObjC
   // handlers.  Unlike the C++ case, we use the same personality
@@ -244,7 +249,7 @@ const EHPersonality &EHPersonality::get(CodeGenModule &CGM,
   if (L.ObjC)
     return L.CPlusPlus ? getObjCXXPersonality(Target, CGOpts, L)
                        : getObjCPersonality(Target, CGOpts, L);
-  return L.CPlusPlus ? getCXXPersonality(Target, CGOpts)
+  return L.CPlusPlus ? getCXXPersonality(Target, CGOpts, L)
                      : getCPersonality(Target, CGOpts);
 }
 
@@ -347,7 +352,8 @@ void CodeGenModule::SimplifyPersonality() {
     return;
 
   const EHPersonality &ObjCXX = EHPersonality::get(*this, /*FD=*/nullptr);
-  const EHPersonality &CXX = getCXXPersonality(getTarget(), CodeGenOpts);
+  const EHPersonality &CXX =
+      getCXXPersonality(getTarget(), CodeGenOpts, LangOpts);
   if (&ObjCXX == &CXX)
     return;
 

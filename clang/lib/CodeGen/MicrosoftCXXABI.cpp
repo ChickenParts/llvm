@@ -4055,8 +4055,11 @@ llvm::Constant *MicrosoftCXXABI::getAddrOfRTTIDescriptor(QualType Type) {
   }
 
   // Declare and initialize the TypeDescriptor.
+  llvm::Constant *VFPtr = CGM.getLangOpts().MSVC2EH
+                              ? llvm::ConstantPointerNull::get(CGM.Int8PtrTy)
+                              : getTypeInfoVTable(CGM);
   llvm::Constant *Fields[] = {
-    getTypeInfoVTable(CGM),                        // VFPtr
+    VFPtr,                                          // VFPtr
     llvm::ConstantPointerNull::get(CGM.Int8PtrTy), // Runtime data
     llvm::ConstantDataArray::getString(CGM.getLLVMContext(), TypeInfoString)};
   llvm::StructType *TypeDescriptorType =
