@@ -7224,6 +7224,9 @@ requirement; it does not detect the processor at runtime. Code that can run on
 an earlier processor must guard the call using its own runtime capability
 policy.
 
+Code that sets DF must restore it to clear before resuming ordinary C code,
+as required by the IA-16 C ABI.
+
 Writing FLAGS or EFLAGS has the processor's `POPF`/`POPFD` semantics. The
 processor may ignore or restrict bits according to the current execution mode
 and privilege level, and changing IF, TF, DF, or IOPL can affect execution or

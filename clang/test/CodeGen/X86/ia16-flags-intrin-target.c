@@ -8,6 +8,9 @@
 // RUN: %clang -target ia16-none-elf -march=80286 -m80387 -std=gnu23 -I %S/../../../lib/Headers -DTEST_READ -O0 -S -o /dev/null -Xclang -verify=FLOOR %s
 // RUN: %clang -target ia16-none-elf -march=80286 -m80387 -std=gnu23 -I %S/../../../lib/Headers -DTEST_WRITE -O0 -S -o /dev/null -Xclang -verify=FLOOR %s
 // RUN: %clang -target ia16-none-elf -march=generic -std=gnu23 -I %S/../../../lib/Headers -DTEST_READ -O0 -S -o /dev/null -Xclang -verify=FLOOR %s
+// RUN: %clang -target ia16-none-elf -march=80186 -m80387 -std=gnu23 -I %S/../../../lib/Headers -DTEST_READ -O0 -S -o /dev/null -Xclang -verify=FLOOR %s
+// RUN: %clang -target ia16-none-elf -march=v20 -m80387 -std=gnu23 -I %S/../../../lib/Headers -DTEST_READ -O0 -S -o /dev/null -Xclang -verify=FLOOR %s
+// RUN: %clang -target ia16-none-elf -march=v30 -m80387 -std=gnu23 -I %S/../../../lib/Headers -DTEST_READ -O0 -S -o /dev/null -Xclang -verify=FLOOR %s
 // RUN: %clang -target ia16-none-elf -march=8086 -mno-80387 -std=gnu23 -I %S/../../../lib/Headers -DTEST_TARGET -O0 -c -o /dev/null %s
 // RUN: %clang -target ia16-none-elf -march=80386 -std=gnu23 -I %S/../../../lib/Headers -DTEST_READ -O0 -c -o /dev/null %s
 // RUN: %clang -target ia16-none-elf -march=80486 -std=gnu23 -I %S/../../../lib/Headers -DTEST_WRITE -O0 -c -o /dev/null %s
