@@ -3702,6 +3702,10 @@ def fms_compatibility : Flag<["-"], "fms-compatibility">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option, CLOption]>,
   HelpText<"Enable full Microsoft Visual C++ compatibility">,
   MarshallingInfoFlag<LangOpts<"MSVCCompat">>;
+def fmsvc2_eh : Flag<["-"], "fmsvc2-eh">, Group<f_Group>,
+  Visibility<[ClangOption, CC1Option]>,
+  HelpText<"Use the VC++ 2.x x86 exception handling ABI">,
+  MarshallingInfoFlag<LangOpts<"MSVC2EH">>;
 def fms_define_stdc : Flag<["-"], "fms-define-stdc">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option, CLOption]>,
   HelpText<"Define '__STDC__' to '1' in MSVC Compatibility mode">,
