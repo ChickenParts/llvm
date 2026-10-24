@@ -1,6 +1,6 @@
 # VC++ 2.x x86 exception ABI plan
 
-**Status:** ABI evidence is measured; implementation is pending user approval.
+**Status:** User approved the measured design; implementation and runtime qualification are in progress.
 
 This plan covers C++ exception metadata for the 32-bit Windows MSVC target. It
 does not promise general VC++ 2.2 language, library, or object-file
@@ -131,8 +131,7 @@ For RTTI semantics, make `-fmsvc2-eh` imply no standard RTTI and reject an
 explicit conflicting `-frtti`. Use Clang's existing `-fno-rtti` diagnostics
 for operations requiring runtime RTTI, such as polymorphic `typeid` and
 `dynamic_cast`. EH TypeDescriptors still emit for typed catches, but both
-leading pointer fields stay null. Confirm this behavior against the pending
-user approval before implementation.
+leading pointer fields stay null. This behavior is part of the approved design.
 
 ## Required tests after approval
 
