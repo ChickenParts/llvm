@@ -189,7 +189,11 @@ let isTerminator = 1, hasSideEffects = 1, isBarrier = 1, hasCtrlDep = 1,
                      [(cleanupret bb)]>;
 
   // CATCHRET needs a custom inserter for SEH.
-  let usesCustomInserter = 1 in
+  // The funclet handler returns through the personality routine before the
+  // catchret destination resumes. Treat EFLAGS as clobbered across that
+  // runtime boundary so condition codes from the catchpad are not reused by
+  // instructions in the parent funclet.
+  let usesCustomInserter = 1, Defs = [EFLAGS] in
     def CATCHRET : I<0, Pseudo, (outs), (ins brtarget32:$dst, brtarget32:$from),
                      "# CATCHRET",
                      [(catchret bb:$dst, bb:$from)]>;
