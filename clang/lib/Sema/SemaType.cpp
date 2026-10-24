@@ -6592,9 +6592,40 @@ static bool BuildAddressSpaceIndex(Sema &S, LangAS &ASIdx,
   return true;
 }
 
+/// Validate and canonicalize an address space once its expression is no
+/// longer dependent. Function address spaces are target-specific code-space
+/// representations; object address spaces are checked separately so code-only
+/// spaces cannot silently reach data access lowering.
+static bool ValidateAddressSpaceAttr(Sema &S, QualType T, LangAS &ASIdx,
+                                     Expr *AddrSpace,
+                                     SourceLocation AttrLoc) {
+  if (AddrSpace->isValueDependent())
+    return true;
+
+  const TargetInfo &Target = S.Context.getTargetInfo();
+  if (T->isFunctionType()) {
+    std::optional<LangAS> FunctionAS =
+        Target.getFunctionTypeAddressSpace(ASIdx);
+    if (!FunctionAS) {
+      S.Diag(AttrLoc, diag::err_attribute_address_function_type);
+      return false;
+    }
+    ASIdx = *FunctionAS;
+  } else if (!Target.isValidDataAddressSpace(ASIdx)) {
+    S.Diag(AttrLoc, diag::err_attribute_address_space_not_supported)
+        << Target.getTargetAddressSpace(ASIdx) << Target.getTriple().str();
+    return false;
+  }
+
+  return true;
+}
+
 QualType Sema::BuildAddressSpaceAttr(QualType &T, LangAS ASIdx, Expr *AddrSpace,
                                      SourceLocation AttrLoc) {
   if (!AddrSpace->isValueDependent()) {
+    if (!ValidateAddressSpaceAttr(*this, T, ASIdx, AddrSpace, AttrLoc))
+      return QualType();
+
     if (DiagnoseMultipleAddrSpaceAttributes(*this, T.getAddressSpace(), ASIdx,
                                             AttrLoc))
       return QualType();
@@ -6694,28 +6725,6 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
       return;
     }
 
-    if (IsFunctionType) {
-      std::optional<LangAS> FunctionAS =
-          S.Context.getTargetInfo().getFunctionTypeAddressSpace(ASIdx);
-      if (!FunctionAS) {
-        S.Diag(Attr.getLoc(), diag::err_attribute_address_function_type);
-        Attr.setInvalid();
-        return;
-      }
-      ASIdx = *FunctionAS;
-    } else if (!ASArgExpr->isValueDependent() &&
-               !S.Context.getTargetInfo().isValidDataAddressSpace(ASIdx)) {
-      const TargetInfo &Target = S.Context.getTargetInfo();
-      S.Diag(Attr.getLoc(), diag::err_attribute_address_space_not_supported)
-          << Target.getTargetAddressSpace(ASIdx) << Target.getTriple().str();
-      Attr.setInvalid();
-      return;
-    }
-
-    ASTContext &Ctx = S.Context;
-    auto *ASAttr =
-        ::new (Ctx) AddressSpaceAttr(Ctx, Attr, static_cast<unsigned>(ASIdx));
-
     // If the expression is not value dependent (not templated), then we can
     // apply the address space qualifiers just to the equivalent type.
     // Otherwise, we make an AttributedType with the modified and equivalent
@@ -6730,8 +6739,14 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
         Attr.setInvalid();
         return;
       }
+      ASTContext &Ctx = S.Context;
+      auto *ASAttr = ::new (Ctx)
+          AddressSpaceAttr(Ctx, Attr, static_cast<unsigned>(ASIdx));
       T = State.getAttributedType(ASAttr, Type, EquivType);
     } else {
+      ASTContext &Ctx = S.Context;
+      auto *ASAttr = ::new (Ctx)
+          AddressSpaceAttr(Ctx, Attr, static_cast<unsigned>(ASIdx));
       T = State.getAttributedType(ASAttr, Type, Type);
       T = S.BuildAddressSpaceAttr(T, ASIdx, ASArgExpr, Attr.getLoc());
     }
