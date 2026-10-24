@@ -217,10 +217,12 @@ original archives, the five syscall providers, these 30 provider objects, and
 shared compiler-rt `___nedf2`. The raw relocatable CSU object has no undefined
 symbols, and the startup-diagnostic static executable links. This path does not
 use a borrowed `IND_LIST` or the original `indr` archive recipe; guest and
-runtime acceptance remain open. The latest minimal raw guest startup attempt
-faults with bus error 138 before its `main` marker. The missing
-`ur_cthread_self` return value has not been established as the cause; runtime
-acceptance remains red pending diagnosis.
+runtime acceptance remained open at this stage, before the measured O1
+machine-thread profile below. The then-current minimal raw guest startup
+attempt faulted with bus error 138 before its `main` marker. The missing
+`ur_cthread_self` return value had not been established as the cause. The
+receipt-backed O1 closure result below qualifies a bounded later run, not the
+historical `IND_LIST`/`indr` archive or full #217 runtime.
 
 ## Arithmetic failure isolated in the retained shared runtime
 
@@ -561,12 +563,40 @@ The persisted fixture `libc-threads-allocation-port-smoke.c` checks nonnull
 thread self, `cthread_set_self` roundtrip, malloc/fill/verify/free, and port
 allocate/deallocate. A direct O1 `thread.o` replacement passed this fixture in
 a fresh pinned guest: it wrote `NEXT-STATIC-ALLOC-PORT-OK` and exited 0. This
-does not yet qualify the maintained archive as a complete runtime. Correction:
-the earlier report that a separate full port-state fixture returned status 1
-misread its screenshot. Original-resolution review indicates
-`PORT-STATE-STATUS=0`. Root is collecting a machine-readable guest receipt and
-binary hashes before promoting that result to full port-state runtime
-qualification. The original-resolution screenshots are
-`/mnt/build/llvm/nextstep-bringup/guest-runs/thread-profile-20261024/port-state-result.png`
-and `port-init-result.png`. No initialization shim or source patch was added.
-The bounded direct-object fixture evidence is in the same guest-runs directory.
+was followed by a receipt-backed run using the maintained fourteen-member
+original thread archive, its opt-in O1 `thread.o`, measured component archives,
+and the raw CSU/static diagnostic closure. The test set passed startup,
+allocation/port, and full port-state fixtures, each with status 0. The full
+port-state fixture checks nonzero `vm_page_size`, nonzero startup
+`PORT_ENABLED`, initial empty membership, null-port enable/disable, allocated
+port membership, removal, repeated disable, and cleanup. The repository fixture
+`libc-mach-compat-smoke.c` now retains the `vm_page_size` check as exit code 12.
+
+The machine-readable receipt is
+`/mnt/build/llvm/next217-closure-20261024/MAINTAINED-O1-RUNTIME.json`; extracted
+guest output is in
+`/mnt/build/llvm/next217-closure-20261024/maintained-extracted/maintained-results.txt`.
+The three guest binaries match their host link products byte-for-byte:
+
+| Fixture | SHA-256 |
+| --- | --- |
+| startup/thread | `6b3060268b536ca0aadfa49e94c382b877a1c907a0deb3bb3e3955a505733fd8` |
+| allocation/port | `3688c167149bffaf096b6fa709335f4c1c98858851d21998023c03b0291e5cb0` |
+| port state | `2407c270896aa378706aca2fea0b37d443a441eda6bec68c59ac31b3dcd7c90e` |
+
+The extracted result is `MAIN-STATUS=0`/`MAIN-PASS`,
+`ALLOCATION-STATUS=0`/`ALLOCATION-PASS`, and `PORT-STATUS=0`/`PORT-PASS`.
+The full port-state binary was built from the separate
+`/mnt/build/llvm/next217-closure-20261024/port-state-runtime.c`; its tested
+nonzero-page-size check is now preserved in `libc-mach-compat-smoke.c` as code
+12. This runtime did not use the optional original `IND_LIST`/`indr` target.
+
+The maintained thread archive SHA-256 is
+`f54c22a6f4f141432e2687ef68981808bcf7de636cdd133202fbe19fd9a3a9f5`; its O1
+machine object SHA-256 is
+`6ef1f5f6259e57cab0ab387a6031f8b15cbe7b1db13e78878d37b79e410b6603`. The
+tested compiler source is `382b3da4738cbd4bf601838a6c382686a21a426b`. This
+qualifies the bounded maintained component/raw-CSU closure only. It does not
+qualify the historical final libc archive, original `IND_LIST`/`indr` recipe,
+or the complete #217 runtime. No original-source patch or injected
+initialization was used.

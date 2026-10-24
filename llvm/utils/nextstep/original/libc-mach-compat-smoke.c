@@ -17,8 +17,11 @@ static int check_members(task_t task, port_name_t port, unsigned int expected) {
   return bad;
 }
 int main(void) {
-  task_t task = task_self();
-  port_name_t port = PORT_NULL;
+  task_t task;
+  port_name_t port;
+  if (!vm_page_size) return 12;
+  task = task_self();
+  port = PORT_NULL;
   if (!task || !PORT_ENABLED) return 1;
   if (check_members(task, 0, 0)) return 2;
   if (port_enable(task, PORT_NULL) != KERN_SUCCESS) return 3;

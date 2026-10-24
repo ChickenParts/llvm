@@ -224,8 +224,9 @@ The fixture requires startup to establish nonzero `PORT_ENABLED`, verifies an
 initially empty port set, exercises original null-port enable/disable behavior,
 allocates a receive port, enables it, verifies actual membership, disables it,
 verifies removal, repeats disable, and deallocates the port. A guest exit status
-of zero means all those checks passed. Exit codes 1–11 identify the failed
-step in `libc-mach-compat-smoke.c`. Link success alone is not acceptance: inspect
+of zero means all those checks passed. Exit codes 1–12 identify the failed
+step in `libc-mach-compat-smoke.c`; code 12 means `vm_page_size` was zero.
+Link success alone is not acceptance: inspect
 the link map/startup disassembly for the original initializer and data owner,
 and run the fixture on the pinned source-kernel guest.
 
@@ -333,13 +334,21 @@ test `nextstep-test-original-libc-threads-machine-o1-abi` checks those
 disassembly contracts and rejects changed pinned inputs. The fixture
 `libc-threads-allocation-port-smoke.c` covers thread-self roundtrip, allocation,
 and port allocate/deallocate calls when linked into a runtime test. A direct O1
-object replacement passed that fixture in the pinned guest. Original-resolution
-review of `port-state-result.png` indicates status 0; its machine-readable
-receipt and binary hashes are pending, so that result is not yet marked
-qualified. The screenshot is in
-`/mnt/build/llvm/nextstep-bringup/guest-runs/thread-profile-20261024/`.
-Passing the bounded fixture does not qualify the maintained archive as a
-complete libc or runtime.
+object replacement passed that fixture in the pinned guest. A later
+receipt-backed run passed startup/thread, allocation/port, and full port-state
+fixtures with the maintained fourteen-member thread archive, measured component
+archives, and raw CSU/static diagnostic closure. The full port-state test checks
+nonzero `vm_page_size` and port-set membership/enable/disable/cleanup. Its
+runtime source was the separate
+`/mnt/build/llvm/next217-closure-20261024/port-state-runtime.c` scratch fixture,
+not the optional original `IND_LIST`/`indr` target above; the repository fixture
+now preserves its page-size precondition as exit code 12. The machine-readable
+receipt is
+`/mnt/build/llvm/next217-closure-20261024/MAINTAINED-O1-RUNTIME.json`; all three
+guest binaries matched their host link products. The guest output and hashes
+are recorded in the closure ledger. This bounded result does not qualify the
+historical final libc archive, original `IND_LIST`/`indr` recipe, or complete
+#217 runtime.
 
 Add `-DNEXT_LIBC_THREADS_MACHINE_STD_OPTIMIZATION=ON` to the configure command
 above to select this profile. Its target remains
