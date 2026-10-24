@@ -57,6 +57,15 @@ level, and operating-system permission remain the caller's responsibility:
 CPUID is not universal on every early 486-class implementation, and MSR/CR4
 access is privileged.
 
+The generic `__builtin_ia32_readeflags_u32` and
+`__builtin_ia32_writeeflags_u32` are 32-bit-target builtins. IA-16 diagnoses
+their use, including with `-march=i386`: selecting a later CPU does not change
+the 16-bit C `unsigned int` signature to match their 32-bit LLVM intrinsics.
+`__has_builtin` alone is not evidence that an operation is valid for this data
+model or available on the running CPU. The qualified IA-16 FLAGS and automatic
+CPU/CPUID discovery interface is tracked separately in
+[issue #242](https://github.com/ChickenParts/llvm/issues/242).
+
 ## Current MMX contract
 
 MMX register allocation and instructions are available through the X86 MMX
