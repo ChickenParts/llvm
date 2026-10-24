@@ -49,7 +49,7 @@
 
 # ELF: error: STABS directives are only supported for Mach-O object output
 # ASM: error: STABS directives are only supported for Mach-O object output
-# TYPE: error: unsupported .stabs type 128
+# TYPE: error: unsupported .stabs type 129
 # RANGE: error: .stabs n_other value out of range [0, 255]
 # ALIAS: error: undefined symbol in .stabs value expression
 # VALUE-RANGE: error: .stabs value is out of range for 32-bit Mach-O n_value
@@ -81,7 +81,7 @@ _mark:
 .byte 0
 
 #--- unsupported-type.s
-.stabs "unsupported",128,0,0,0
+.stabs "unsupported",129,0,0,0
 
 #--- out-of-range.s
 .stabs "out-of-range",100,256,0,0

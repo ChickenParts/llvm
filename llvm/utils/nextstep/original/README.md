@@ -137,3 +137,14 @@ archive and guest execution remain separate acceptance steps; the overlay
 never substitutes a hand-written Mach compatibility adapter. See
 [the closure report](../../../docs/plans/2026-10-21-next-mach-runtime-closure.md)
 for provenance and remaining gates.
+
+The original CSU prerequisite can be built directly with
+`nextstep-original-libc-csu-objects` and
+`nextstep-original-libc-csu-relocatable`. These targets preprocess unchanged
+`libc-34.1/libc/next/csu/crt0.s`, assemble its native syntax and STABS, compile
+unchanged `init_shlibs.c`, and combine the objects using `ld -r`. Output is
+`libc-34.1-native-csu/crt0.raw.o`, **before** the original `indr -n` installation
+step. This is not a complete installed startup/runtime or guest acceptance.
+`NEXT_CSU_MC` defaults to the toolchain's `llvm-mc`; an isolated feature
+assembler may be selected for compiler qualification. See #217/#229 and
+`llvm/docs/plans/2026-10-21-next-mach-runtime-closure.md` for remaining gates.

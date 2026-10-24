@@ -272,10 +272,11 @@ include(LibraryTargets.cmake)
 include(M68kDivRemTargets.cmake)
 include(FsckTargets.cmake)
 include(MachCompatTargets.cmake)
+include(CSUTargets.cmake)
 add_custom_target(nextstep-original-source-identity
   DEPENDS next_libdb_source_identity_test)
 message(STATUS
-  "Configuring original utilities, libdb source identity, and M68k div/rem fixture only")
+  "Configuring original utilities, libdb source identity, native CSU, and M68k div/rem fixture")
 
 # Keep the archived MIG/RPCGEN/interface recipes and input pins verifiable
 # without executing host or substitute generators. Historical adapter-output

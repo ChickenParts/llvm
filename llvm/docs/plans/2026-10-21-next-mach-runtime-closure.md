@@ -179,3 +179,58 @@ runtime closure remain open under #140. Test and link logs are
 `final-qualified-lit.log` and `final-qualified-link.log` in the evidence
 directory above. Independent review reproduced the late-reference defect
 before its correction and confirmed reference preservation afterward.
+
+## 2026-10-23 retained-runtime audit and native CSU prerequisite
+
+The bounded first-stage audit does not yield a faithful unchanged-source recipe
+for the selected retained 3.1 runtime. Original `compat.c` needs `PORT_ENABLED`
+and must have `compat_init()` called to allocate that port set. The original
+owner is `mach_data.c`; its initializer hook points to original `mach_init`,
+which calls `compat_init`. The actual extracted retained library instead has
+`_xxx_PORT_ENABLED` and no `_compat_init`/legacy port wrapper exports. Its
+`_mach_init_doit` (0x0502e4a2..0x0502e528) initializes retained `_vm_page_size`
+at 0x040102a0 and returns without initializing the original compatibility set.
+Neither keeping that hook nor replacing it with the four-object archive gives
+one coherent initialized state. Do not add a private port variable, alias the
+obsolete slot, insert a compatibility initializer or patch the consumer.
+This is a conclusion about this selected source/runtime combination, not proof
+that no historical matching binary library exists elsewhere.
+
+Proceed with coherent original static runtime/startup #217. The later matched
+original shared-runtime/import pair is #218, requiring emitter #215. These are
+staged routes, not simultaneous prerequisites for the immediate #140 consumer.
+
+Fresh native compilation of unchanged `next/csu/crt0.s` exposed #229: the
+existing bounded #161 parser accepted N_SO/N_FUN but rejected the two N_LSYM
+type strings and three N_GSYM global declarations. Native support now retains
+these record types and their supplied values through object, relocatable and
+final links. Constant-valued declarations stay NO_SECT/value zero: their
+embedded global names are not converted into addresses. Unsupported kinds and
+malformed values remain errors; `-S` still strips the records.
+
+The maintained original project now offers:
+
+```sh
+ninja -C ORIGINAL_BUILD nextstep-original-libc-csu-objects
+ninja -C ORIGINAL_BUILD nextstep-original-libc-csu-relocatable
+```
+
+The targets apply the original CPP definitions to the original `crt0.s`,
+assemble it natively with optional register prefixes, compile original
+`init_shlibs.c` and combine the objects with `ld -r`. No translator or inserted
+initialization is used. LLD supplies the FVMLIB boundary symbols natively.
+The result is a **raw, pre-indr CSU object**, not installed startup, a full
+static libc, or a runtime acceptance result. Existing archived full-libc
+modules remain inactive; activating them blindly would restore obsolete
+adapter dependencies. Original archive ordering, genuine `indr -n` startup
+processing and complete runtime dependencies remain #217 work.
+
+Evidence: `/mnt/build/llvm/next217-native-startup-20261023/`. Both new focused
+regressions failed against the old assembler as expected. Nine selected
+MC/LLD STABS regressions pass with the candidate feature tools. Direct original
+CSU preprocessing reports the six historical `#endif` trailing-token warnings;
+assembly and relocatable combination succeed without removing debug records.
+Independent read-only review found no correctness issue for the constant-valued
+records and requested the real-original-input build, which now passes through
+the maintained targets. This checkpoint performs no guest run and does not
+claim the page-size runtime failure is fixed.

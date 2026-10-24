@@ -3808,7 +3808,8 @@ bool AsmParser::parseDirectiveStabs() {
   int64_t Type;
   if (parseAbsoluteExpression(Type) || parseComma())
     return true;
-  if (check(Type != MachO::N_SO && Type != MachO::N_FUN, TypeLoc,
+  if (check(Type != MachO::N_SO && Type != MachO::N_FUN &&
+                Type != MachO::N_LSYM && Type != MachO::N_GSYM, TypeLoc,
             Twine("unsupported .stabs type ") + Twine(Type)))
     return true;
 

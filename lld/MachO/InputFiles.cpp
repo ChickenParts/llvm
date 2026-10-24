@@ -1061,9 +1061,10 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
 
     if (sym.n_type & N_STAB) {
       // N_OSO uses n_sect for the CPU subtype, and most other STABS types are
-      // still unsupported. Only retain source and function records here.
+      // still unsupported. Retain source, function, and CSU type/global records.
       uint8_t stabType = static_cast<uint8_t>(sym.n_type & ~N_EXT);
-      if (stabType == N_SO || stabType == N_FUN) {
+      if (stabType == N_SO || stabType == N_FUN || stabType == N_LSYM ||
+          stabType == N_GSYM) {
         InputStab stab;
         stab.type = sym.n_type;
         stab.name = strtab + sym.n_strx;
@@ -1072,7 +1073,10 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
         stab.value = sym.n_value;
 
         if (stab.sectionIndex != NO_SECT) {
-          StringRef stabName = stabType == N_SO ? "N_SO" : "N_FUN";
+          StringRef stabName = stabType == N_SO     ? "N_SO"
+                               : stabType == N_FUN ? "N_FUN"
+                               : stabType == N_LSYM ? "N_LSYM"
+                                                    : "N_GSYM";
           if (stab.sectionIndex > sections.size()) {
             error(toString(this) + ": " + stabName + " STAB entry " +
                   stab.name + " has invalid section index [" +
@@ -1258,7 +1262,11 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
     // contents while checking liveness, so their end offset is not valid.
     if (isec->kind() != InputSection::ConcatKind &&
         stab.offset == isec->getSize()) {
-      StringRef stabName = (stab.type & ~N_EXT) == N_SO ? "N_SO" : "N_FUN";
+      uint8_t stabType = stab.type & ~N_EXT;
+      StringRef stabName = stabType == N_SO     ? "N_SO"
+                           : stabType == N_FUN ? "N_FUN"
+                           : stabType == N_LSYM ? "N_LSYM"
+                                                : "N_GSYM";
       error(toString(this) + ": " + stabName + " STAB entry " + stab.name +
             " has an address at the end of non-concat section [" +
             Twine(static_cast<unsigned>(stab.sectionIndex)) + "]");

@@ -1337,7 +1337,7 @@ void SymtabSection::emitStabs() {
   if (!stabs.empty())
     emitEndSourceStab();
 
-  // Preserve the supported N_SO/N_FUN records already present in object
+  // Preserve the supported STABS records already present in object
   // files. These records are metadata only: dead or coalesced input sections
   // are omitted, and a STAB never makes its referenced code live.
   for (InputFile *file : inputFiles) {
