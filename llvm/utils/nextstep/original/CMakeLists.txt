@@ -278,6 +278,7 @@ include(MachTargets.cmake)
 include(MachTrapTargets.cmake)
 include(MemoryCoreTargets.cmake)
 include(ThreadTargets.cmake)
+include(AllocatorSubsetTargets.cmake)
 add_custom_target(nextstep-original-source-identity
   DEPENDS next_libdb_source_identity_test)
 message(STATUS

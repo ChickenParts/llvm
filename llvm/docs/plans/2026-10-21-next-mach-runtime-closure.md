@@ -395,3 +395,36 @@ contract, omitted historical inline optimizer and full coherent runtime remain
 open as described above. Evidence under the current #217 artifact root:
 `m68k-tst-feature-build.log`, `m68k-tst-arithmetic-lit.log`,
 `threads-feature-archive.log`, and `original-thread-lock-disassembly.txt`.
+
+## 2026-10-24 source-preserving allocator subset
+
+The read-only symbol audit at
+`/mnt/build/llvm/next217-next-20261024/next-step-audit.md` identified the
+three unchanged `libc/gen` sources `malloc.c`, `cfree.c`, and
+`malloc_server.c` as a bounded allocator subset. The maintained
+`NEXT_ENABLE_ORIGINAL_LIBC_ALLOCATOR_SUBSET` option is default-off. When enabled,
+`nextstep-original-libc-allocator-subset` builds exactly those three original
+sources under `next_original_policy` and the already qualified
+`-fnext-pointer-target-qualifier-compat` mode. The qualified MIG identity
+target is a prerequisite to the C compile commands; the module guards the
+output directory against the original kernel, MIG, receipt, and release inputs.
+
+The fresh Ninja build under
+`/mnt/build/llvm/next217-next-20261024/maintained-allocator/` passed the MIG
+identity command first, compiled the three original C files, archived exactly
+`malloc.c.obj`, `cfree.c.obj`, and `malloc_server.c.obj`, then passed the Ruby
+membership/symbol checker. Direct `llvm-nm` inspection confirmed `_malloc`,
+`_free`, the three `__malloc_fork_*` hooks, `_cfree`, and
+`_mallocProtocol_server`. Source and object hashes match the coordinator's
+direct-source probe. The objects still leave ten unique names unresolved after
+accounting for `_free` within the archive and the eight providers present in
+the accepted Mach/memory/thread input set; `malloc_server.o` retains all four
+callback references. The exact archive hash, symbols, and paths are recorded
+in `symbol-inventory.json` in the artifact directory.
+
+This is a source-subset object/archive result, not the seventy-member historical
+STD `genlib`, a closed link, or allocator/fork runtime qualification. The
+independent attempt to compile original `port_listen.c` still fails at line 67
+on its `void (*)()` versus `cthread_fn_t` function-pointer mismatch; that
+diagnostic remains visible and unmodified. The original `malloc.c` missing
+return warning and historical header warnings also remain visible.

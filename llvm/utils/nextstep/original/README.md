@@ -227,3 +227,17 @@ translation is used. `_setjmp.s` contains the non-signal `_setjmp`/`_longjmp`
 entries; signal-saving `setjmp.s`, profiling variants and guest semantic
 acceptance are separate gates. This target does not install or replace a
 consumer runtime.
+
+The optional `NEXT_ENABLE_ORIGINAL_LIBC_ALLOCATOR_SUBSET=ON` adds
+`nextstep-original-libc-allocator-subset`, producing
+`lib/libnext-original-libc-allocator-subset.a` from the unchanged original
+`libc/gen/{malloc,cfree,malloc_server}.c` sources. Configure it with the same
+qualified original kernel, release-header, and MIG inputs used by the Mach C
+archive. The MIG identity target is a prerequisite to allocator compilation.
+The archive checker confirms these three source names occur in the original
+`libc/gen/Makefile` CFILES and checks the expected malloc, fork-hook, cfree and
+server definitions. This is a named source subset, not the historical
+seventy-member STD `genlib`; original `port_listen.c` still has a function
+pointer ABI diagnostic and is not included. The objects retain unresolved
+dependencies, including the four malloc server callbacks, and this target does
+not qualify allocator or process-fork runtime behavior.
