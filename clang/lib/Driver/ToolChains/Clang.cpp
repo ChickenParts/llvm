@@ -7612,7 +7612,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasArg(options::OPT_fmsvc2_eh)) {
     CmdArgs.push_back("-fmsvc2-eh");
     CmdArgs.push_back("-fno-rtti");
-    Args.ClaimAllArgs(options::OPT_frtti, options::OPT_fno_rtti);
+    Args.claimAllArgs(options::OPT_frtti, options::OPT_fno_rtti);
   } else if (KernelOrKext ||
              (types::isCXX(InputType) && (RTTIMode == ToolChain::RM_Disabled)))
     CmdArgs.push_back("-fno-rtti");
