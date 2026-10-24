@@ -65584,7 +65584,7 @@ SDValue X86TargetLowering::LowerAsmOutputForConstraint(
         Subtarget.hasISA386() ? X86::SETCCr : X86::SETCC_IA16;
     SDNode *SetCC = DAG.getMachineNode(
         SetCCOpcode, DL, DAG.getVTList(MVT::i8, MVT::Glue), Ops);
-    Glue = SetCC->getValue(1);
+    Glue = SDValue(SetCC, 1);
     SDValue CC(SetCC, 0);
     return DAG.getZExtOrTrunc(CC, DL, OpInfo.ConstraintVT);
   }

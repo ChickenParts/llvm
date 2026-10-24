@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -verify-machineinstrs < %s | FileCheck %s --check-prefix=IA16
+; RUN: llc -mtriple=ia16-none-elf -mcpu=80386 -verify-machineinstrs < %s | FileCheck %s --check-prefix=IA16-386
 ; RUN: llc -mtriple=i386-none-elf -verify-machineinstrs < %s | FileCheck %s --check-prefix=X86
 
 ; IA16-LABEL: carry:
@@ -7,6 +8,10 @@
 ; IA16:       jb
 ; IA16:       movb $0, %al
 ; IA16:       retw
+; IA16-386-LABEL: carry:
+; IA16-386:       cmpw $1,
+; IA16-386:       setb
+; IA16-386:       retw
 ;
 ; X86-LABEL: carry:
 ; X86:       cmpw $1,
@@ -23,6 +28,10 @@ entry:
 ; IA16-LABEL: flags_i16:
 ; IA16:       cmpw $1,
 ; IA16:       {{(ja|jae|jb|jbe)}}
+; IA16:       {{(ja|jae|jb|jbe)}}
+; IA16-386-LABEL: flags_i16:
+; IA16-386:       seta
+; IA16-386:       setae
 ;
 ; X86-LABEL: flags_i16:
 ; X86:       cmpw $1,
@@ -41,6 +50,10 @@ entry:
 ; IA16-LABEL: flags_i32:
 ; IA16:       cmpw $1,
 ; IA16:       {{(ja|jae|jb|jbe)}}
+; IA16:       {{(ja|jae|jb|jbe)}}
+; IA16-386-LABEL: flags_i32:
+; IA16-386:       seta
+; IA16-386:       setae
 ;
 ; X86-LABEL: flags_i32:
 ; X86:       cmpw $1,
