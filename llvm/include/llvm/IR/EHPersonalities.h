@@ -30,6 +30,7 @@ enum class EHPersonality {
   MSVC_X86SEH,
   MSVC_TableSEH,
   MSVC_CXX,
+  MSVC_CXX_V1,
   CoreCLR,
   Rust,
   Wasm_CXX,
@@ -45,6 +46,12 @@ LLVM_ABI EHPersonality classifyEHPersonality(const Value *Pers);
 LLVM_ABI StringRef getEHPersonalityName(EHPersonality Pers);
 
 LLVM_ABI EHPersonality getDefaultEHPersonality(const Triple &T);
+
+/// Returns true for the MSVC C++ exception personalities.
+inline bool isMSVCCXXPersonality(EHPersonality Pers) {
+  return Pers == EHPersonality::MSVC_CXX ||
+         Pers == EHPersonality::MSVC_CXX_V1;
+}
 
 /// Returns true if this personality function catches asynchronous
 /// exceptions.
@@ -66,6 +73,7 @@ inline bool isAsynchronousEHPersonality(EHPersonality Pers) {
 inline bool isFuncletEHPersonality(EHPersonality Pers) {
   switch (Pers) {
   case EHPersonality::MSVC_CXX:
+  case EHPersonality::MSVC_CXX_V1:
   case EHPersonality::MSVC_X86SEH:
   case EHPersonality::MSVC_TableSEH:
   case EHPersonality::CoreCLR:
@@ -81,6 +89,7 @@ inline bool isFuncletEHPersonality(EHPersonality Pers) {
 inline bool isScopedEHPersonality(EHPersonality Pers) {
   switch (Pers) {
   case EHPersonality::MSVC_CXX:
+  case EHPersonality::MSVC_CXX_V1:
   case EHPersonality::MSVC_X86SEH:
   case EHPersonality::MSVC_TableSEH:
   case EHPersonality::CoreCLR:

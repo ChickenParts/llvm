@@ -57,9 +57,9 @@ class LLVM_LIBRARY_VISIBILITY WinException : public EHStreamer {
                               const MCSymbol *BeginLabel,
                               const MCSymbol *EndLabel, int State);
 
-  /// Emit the EH table data for 32-bit and 64-bit functions using
-  /// the __CxxFrameHandler3 personality.
-  void emitCXXFrameHandler3Table(const MachineFunction *MF);
+  /// Emit the EH table data for an MSVC C++ exception personality.
+  void emitCXXFrameHandlerTable(const MachineFunction *MF,
+                                bool IsMSVCXXV1);
 
   /// Emit the EH table data for _except_handler3 and _except_handler4
   /// personality functions. These are only used on 32-bit and do not use CFI
