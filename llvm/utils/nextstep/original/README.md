@@ -380,3 +380,55 @@ seventy-member STD `genlib`; original `port_listen.c` still has a function
 pointer ABI diagnostic and is not included. The objects retain unresolved
 dependencies, including the four malloc server callbacks, and this target does
 not qualify allocator or process-fork runtime behavior.
+
+The default-off `NEXT_ENABLE_ORIGINAL_LIBC_ARCHIVE_TOOLS=ON` exposes the
+unchanged original `ar`, `ranlib`, `indr`, `nm`, and `tsort` executables through
+`nextstep-original-libc-archive-tools`. Their source identity target pins eight
+original C inputs, `mlist.h`, six original Makefiles, and the original
+`lorder.sh` and `vers_string.csh` scripts before any compile command. The Ruby
+mutation tests cover changed and missing source, header, Makefile, and script
+inputs. The five-tool target does not depend on the separate ANSI declaration
+object.
+
+The `ANSI_TEST.c` object remains explicitly available as
+`nextstep-original-libc-archive-ansi-test` and is not part of the five-tool
+build. The unchanged source currently fails because it redeclares `errno` as
+`volatile int` after the pinned `usr.include/errno.h` declaration of `int`.
+`-femit-all-decls` remains enabled so a future approved compile can check that
+the parenthesized declaration references survived; this target has not compiled
+and no `IND_LIST` declaration check or runtime result is claimed.
+
+The tool binaries use `next_original_policy`, `EXPORT_BOOLEAN`, and the
+original include order `cc-31.1/include`, `libc-34.1/usr.include`, matching
+`mk-108.1`, then `mk-108.1/kern`. The matching kernel root supplies the
+historical `sys/machine.h` imported by `sys/loader.h`. `tsort` also uses the
+original `NeXT_MOD`, `__STRICT_BSD__`, and `-lsys_s` recipe inputs. The normal
+cross driver links against the retained NeXTSTEP 3.1 bootstrap SDK
+(`NEXT_SYSROOT`; for example,
+`/mnt/build/llvm/nextstep-bringup/sdk-nextstep31`). This SDK is a build-time
+dependency of these bootstrap tools and is not the runtime archive under test.
+Ninja's compiler dependency records include the original source and kernel
+headers and, for `nm`, the SDK Objective-C runtime headers.
+
+Although `mlist.c` and `getobjcseg.c` retain their original `.c` names, they
+include SDK `objc/objc-runtime.h`, which contains Objective-C declarations;
+only those two inputs use the Objective-C frontend. The already-qualified
+`-fnext-pointer-target-qualifier-compat` mode is scoped to `mlist.c` for its
+original pointer-target qualifier mismatch. `ranlib` alone uses the already
+qualified `-fgnu-implicit-function-redeclarations` mode for its original
+implicit `time()` call followed by the later `long time()` declaration. Other
+warnings remain visible; no warning demotions or source adapters are used.
+
+The successful five-tool build used maintained Clang/LLD revision
+`dcdf3a4783fcc15459e2f34106ac757bb2b5710d` with the retained SDK 3.1. Ninja's
+dependency records for the nm helpers identify SDK headers including
+`objc/objc-runtime.h` (SHA-256
+`85692c63ec31dd3458e8047e785bd5a2555f02bacf3d4f1c05f95b57c1b2a244`),
+`objc/objc-class.h` (`93cb2b014f673e9874f4fe78a4cc32649684255666757647c8fea44ab37afee1`),
+`objc/Object.h` (`d315d60ff6af489c871a6395cc28b7516dff5f99aa8eff0addb5d02dfa55ca94`),
+and `objc/zone.h` (`631799e2f7bd113ac8864ac2d816e38fb5043fb4a104ed4372455b13a427d9bb`).
+The build wrote outputs under the dedicated Ninja build directory. It
+establishes host-side object/link and input-identity checks only;
+the tools have not been executed in the guest, and the standalone ANSI object,
+historical ordering, final `indr`, complete archive, and runtime remain separate
+acceptance gates.
