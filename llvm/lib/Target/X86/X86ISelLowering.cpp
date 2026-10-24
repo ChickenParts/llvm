@@ -39413,12 +39413,35 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     FalseMBB->setCallFrameSize(CallFrameSize);
     SinkMBB->setCallFrameSize(CallFrameSize);
 
+    // Flag outputs in an asm-goto indirect target consume EFLAGS defined by
+    // INLINEASM_BR in their predecessor.
+    if (BB->isInlineAsmBrIndirectTarget() && !BB->isLiveIn(X86::EFLAGS))
+      BB->addLiveIn(X86::EFLAGS);
+
     // If another instruction reads EFLAGS after this pseudo, the branch
     // sequence must preserve the flags along both paths into SinkMBB.
     if (isPhysRegUsedAfter(X86::EFLAGS, MI)) {
       FalseMBB->addLiveIn(X86::EFLAGS);
       SinkMBB->addLiveIn(X86::EFLAGS);
     }
+
+    // INLINEASM_BR remains in BB, so keep its indirect-target edges there.
+    // Removing them before transferring successors leaves their PHI operands
+    // attached to BB while the fallthrough successors move to SinkMBB.
+    SmallVector<MachineBasicBlock *, 2> InlineAsmBrTargets;
+    if (BB->mayHaveInlineAsmBr()) {
+      for (MachineInstr &ParentMI : *BB) {
+        if (ParentMI.getOpcode() != TargetOpcode::INLINEASM_BR)
+          continue;
+        for (MachineOperand &MO : ParentMI.operands())
+          if (MO.isMBB() &&
+              !is_contained(InlineAsmBrTargets, MO.getMBB()))
+            InlineAsmBrTargets.push_back(MO.getMBB());
+      }
+    }
+    for (MachineBasicBlock *Target : InlineAsmBrTargets)
+      if (BB->isSuccessor(Target))
+        BB->removeSuccessor(Target);
 
     // Transfer the remainder of BB and its successor edges to SinkMBB.
     SinkMBB->splice(SinkMBB->end(), BB,
@@ -39427,6 +39450,9 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
 
     BB->addSuccessor(SinkMBB);
     BB->addSuccessor(FalseMBB);
+    for (MachineBasicBlock *Target : InlineAsmBrTargets)
+      if (!BB->isSuccessor(Target))
+        BB->addSuccessor(Target, BranchProbability::getZero());
     FalseMBB->addSuccessor(SinkMBB);
 
     X86::CondCode CC = X86::CondCode(MI.getOperand(1).getImm());
