@@ -17,3 +17,41 @@ entry:
   %flag = call i8 asm sideeffect "cmpw $$1, $1", "={@ccc},r,~{cc},~{dirflag},~{fpsr},~{flags}"(i16 %x)
   ret i8 %flag
 }
+
+; Both flag outputs must be extracted independently from the same INLINEASM.
+; Exercise narrow and wide result types so output conversion remains correct.
+; IA16-LABEL: flags_i16:
+; IA16:       cmpw $1,
+; IA16:       {{(ja|jae|jb|jbe)}}
+;
+; X86-LABEL: flags_i16:
+; X86:       cmpw $1,
+; X86:       {{(seta|setb|setae|setbe)}}
+; X86:       retl
+declare void @use_i16(i16, i16)
+define void @flags_i16(i16 %x) {
+entry:
+  %flags = call { i16, i16 } asm sideeffect "cmpw $$1, $2", "={@cca},={@ccae},r,~{cc},~{dirflag},~{fpsr},~{flags}"(i16 %x)
+  %carry = extractvalue { i16, i16 } %flags, 0
+  %no_carry = extractvalue { i16, i16 } %flags, 1
+  call void @use_i16(i16 %carry, i16 %no_carry)
+  ret void
+}
+
+; IA16-LABEL: flags_i32:
+; IA16:       cmpw $1,
+; IA16:       {{(ja|jae|jb|jbe)}}
+;
+; X86-LABEL: flags_i32:
+; X86:       cmpw $1,
+; X86:       {{(seta|setb|setae|setbe)}}
+; X86:       retl
+declare void @use_i32(i32, i32)
+define void @flags_i32(i16 %x) {
+entry:
+  %flags = call { i32, i32 } asm sideeffect "cmpw $$1, $2", "={@cca},={@ccae},r,~{cc},~{dirflag},~{fpsr},~{flags}"(i16 %x)
+  %carry = extractvalue { i32, i32 } %flags, 0
+  %no_carry = extractvalue { i32, i32 } %flags, 1
+  call void @use_i32(i32 %carry, i32 %no_carry)
+  ret void
+}
