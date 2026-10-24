@@ -142,6 +142,38 @@ stdio sources compile without it. Historical header, declaration, and source
 warnings remain visible. Archive acceptance does not establish link closure,
 stdio semantics, guest execution, or a complete libc/runtime.
 
+## Original libc syscall provider subset
+
+The default-off `NEXT_ENABLE_ORIGINAL_LIBC_SYSCALL_PROVIDERS=ON` option adds
+`lib/libnext-original-libc-syscall-providers.a` from five unchanged members of
+the original `libc/next/sys` recipe: `gettimeofday.c` and `_exit.s`,
+`getrlimit.s`, `write.s`, and `cerror.s`. This named prerequisite subset is not
+the full `syslib` or a runtime package.
+
+Configure it with the same qualified kernel, release headers, and MIG receipt
+used by the original Mach C targets, then build with:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_SYSCALL_PROVIDERS=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=/path/to/mk-108.1 \
+  -DNEXT_LIBC_MACH_RELEASE_DIR=/path/to/qualified-release \
+  -DNEXT_LIBC_MACH_MIG_DIR=/path/to/qualified-mig-outputs \
+  -DNEXT_LIBC_MACH_MIG_RECEIPT=/path/to/qualified-mig-receipt.json
+ninja -C "$BUILD" nextstep-original-libc-syscall-providers
+```
+
+The MIG identity check runs before the pinned source membership/hash check and
+before each standalone compilation. The C member uses `next_original_policy`
+and the already-qualified `-fnext-pointer-target-qualifier-compat` mode. The
+assembly members use the original `ASSEMBLER`/`__GNU__` profile, the existing
+`-fgnu-escaped-hash` mode, and native MC. The checker requires exactly these
+five archive members and their measured definitions; it records unresolved
+providers including `_cthread_set_errno_self`, `_errno`, `_localtime`, and
+`_syscall`. Historical header warnings remain visible. This target establishes
+object/archive construction only; it does not qualify syscall behavior, full
+libc closure, guest execution, or a complete runtime.
+
 ## Original Mach compatibility acceptance
 
 An optional `nextstep-original-mach-compat-fixture` target tests an external

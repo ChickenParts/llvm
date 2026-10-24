@@ -159,6 +159,40 @@ This is original object/archive group acceptance only. Neither archive was
 linked into a runtime or guest fixture; the result does not establish stdio
 semantics, full libc closure, or a complete static runtime.
 
+## 2026-10-24 original libc syscall-provider subset
+
+The read-only prerequisite probe at
+`/mnt/build/llvm/next217-next-20261024/syscall-probe/` compiled the unchanged
+original `libc/next/sys/{_exit.s,getrlimit.s,write.s,cerror.s,gettimeofday.c}`
+with native CPP, MC, and Clang. All five outputs match the probe objects
+byte-for-byte in the maintained Ninja target under
+`/mnt/build/llvm/next217-closure-20261024/syscall-providers/`. The maintained
+build ran qualified MIG identity validation, then source membership/hash
+validation, before preprocessing or compiling these members. The checked-in
+manifest also pins the original `next/sys/Makefile` hash.
+
+`libnext-original-libc-syscall-providers.a` contains exactly the five selected
+members and exports `__exit`, `_getrlimit`, `_write`, `cerror`, and
+`_gettimeofday`. Its measured unresolved providers are
+`_cthread_set_errno_self`, `_errno`, `_localtime`, and `_syscall` (plus the
+assembly calls to `cerror`). The original source groups contain the corresponding
+thread errno, `errno.c`, `ctime.c`, and `syscall.s` providers. This archive is a
+bounded object prerequisite, not the historical complete `syslib` or runtime;
+no syscall semantic or guest execution claim is made.
+
+The archive SHA-256 is
+`b67ff3050045987d4a879fe1e1c98eb46f895af0c768bd6ef51b42ded66dfdce`.
+Original SDK/MK trailing-token warnings remain visible. The original sources
+and headers were not rewritten or staged.
+
+A separate raw-CSU reachability check under
+`/mnt/build/llvm/next217-closure-20261024/` now combines these five providers,
+30 additional unchanged providers, the original available archives, and the
+shared compiler-rt `___nedf2` provider. Its raw relocatable CSU object has no
+undefined symbols, and the startup-diagnostic static executable links. This
+does not use the original `IND_LIST`/`indr` archive recipe and is not guest or
+runtime acceptance; those gates remain separate.
+
 ## Arithmetic failure isolated in the retained shared runtime
 
 Read-only hardware breakpoints caught the expanded fixture at original kernel
