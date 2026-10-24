@@ -432,3 +432,17 @@ establishes host-side object/link and input-identity checks only;
 the tools have not been executed in the guest, and the standalone ANSI object,
 historical ordering, final `indr`, complete archive, and runtime remain separate
 acceptance gates.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_PREPARE=ON` adds
+`nextstep-original-libc-runtime-prepare`. Enable the accepted allocator, stdio,
+memory-core, syscall, startup-provider and thread components, including the
+explicit machine-thread O1 option, and provide the qualified original MIG
+inputs. The target verifies nine archive hashes, original source/Makefile
+membership and 113 member mappings, then stages unchanged object bytes under
+`libc-runtime-archive-prepare/objects` with historical basename filenames.
+Its receipt records the 22-group ordering and actual coverage. These hashes
+identify the measured source/compiler profile; different compiler outputs
+require requalification rather than silently replacing it. Preparation does
+not assemble or index a combined archive or emulate `indr`.
+`nextstep-test-original-libc-runtime-archive-prepare` runs synthetic identity,
+ordering and byte-preservation checks.
