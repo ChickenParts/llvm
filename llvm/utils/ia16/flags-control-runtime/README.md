@@ -38,6 +38,12 @@ in AL; the expected process status for a full pass is 1. `receipt.json`
 records image and input hashes, build optimization, and the no-emulator-run
 status.
 
+The O0, O2, and Oz images passed on both QEMU `486` and `pentium` profiles.
+Each run exited with status 1 and no signal. The six receipts are under
+`/mnt/build/llvm/issue242-flags-20261024/control-{486,pentium}-{O0,O2,Oz}/result.json`;
+each records the image hash and full headless QEMU command. These runs qualify
+the fixture on those profiles only.
+
 | AL | Meaning |
 |---:|---|
 | `0x00` | 16-bit FLAGS and guarded 32-bit EFLAGS checks pass |
