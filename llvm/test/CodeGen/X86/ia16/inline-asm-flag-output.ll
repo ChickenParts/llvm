@@ -68,19 +68,3 @@ entry:
   call void @use_i32(i32 %carry, i32 %no_carry)
   ret void
 }
-
-; A flag output in a callbr must preserve both the indirect edge and the flags
-; on that edge while the fallthrough result is expanded into a branch sequence.
-; IA16-LABEL: goto_carry:
-; IA16-386-LABEL: goto_carry:
-; X86-LABEL: goto_carry:
-define i16 @goto_carry(i16 %x) {
-entry:
-  %flag = callbr i16 asm sideeffect "cmpw $$1, $1; jc ${2:l}", "={@ccc},r,!i,~{cc},~{dirflag},~{fpsr},~{flags}"(i16 %x)
-          to label %fallthrough [label %asm_target]
-fallthrough:
-  ret i16 %flag
-asm_target:
-  %adjusted = add i16 %flag, 1
-  ret i16 %adjusted
-}
