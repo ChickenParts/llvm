@@ -37,3 +37,18 @@ AL=0x7f. The guest process code for each value follows
 
 This is a protected-mode CPL3 acceptance fixture, not an 8086/286/386 runtime
 lane. Its bootstrap uses CR0 and a 32-bit TSS, so it requires at least a 386.
+
+## Execution evidence
+
+Root ran these images headlessly under QEMU's `486` and `pentium` CPU profiles.
+All six runs returned the expected process status 1 for guest AL=0, with no
+signal. The machine-readable receipts, exact QEMU arguments, and guest logs
+are under `/mnt/build/llvm/issue242-flags-20261024/cpl3-{486,pentium}-{O0,O2,Oz}-r2/`.
+The images used were the O0/O2/Oz builds under
+`/mnt/build/llvm/issue242-flags-restricted-runtime-20261024/build/`; their
+SHA256 values are recorded in that directory's `results.json` and each run's
+`result.json`.
+
+This evidence covers emulated protected CPL3 on those two CPU profiles. It
+does not qualify physical processors, 8086/286 execution, V86 behavior, or a
+general-purpose privilege-detection policy.
