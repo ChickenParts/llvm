@@ -39394,9 +39394,16 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case X86::CMOV_VK64:
     return EmitLoweredSelect(MI, BB);
 
-  case X86::SETCC_IA16:
   case X86::SETCC_CALLBR: {
-    // Expand SETcc pseudos into a branch sequence:
+    // The callbr landing-pad output uses flags from INLINEASM_BR.
+    if (BB->isInlineAsmBrIndirectTarget() && !BB->isLiveIn(X86::EFLAGS))
+      BB->addLiveIn(X86::EFLAGS);
+    MI.setDesc(TII->get(X86::SETCCr));
+    return BB;
+  }
+
+  case X86::SETCC_IA16: {
+    // Expand SETcc pseudo for pre-386 16-bit mode into a branch sequence:
     //   ThisMBB:
     //     JCC_1 SinkMBB, CC
     //   FalseMBB:
