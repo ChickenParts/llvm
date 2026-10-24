@@ -1,6 +1,7 @@
 {
   "format": "nextstep-original-libc-runtime-prepare-v1",
   "scope": "Nine previously qualified component archives; 113 mapped members from accepted groups only. Preparation staging only; no original lorder/tsort/ranlib/indr or complete libc claim.",
+  "qualification_note": "Archive SHA-256 pins identify the exact accepted component bytes for this qualified source/compiler profile; preparation does not qualify arbitrary or future compiler output.",
   "historical_recipe": {
     "machine": "next",
     "machine_dirs_in_order": [

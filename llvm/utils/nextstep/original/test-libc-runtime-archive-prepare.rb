@@ -59,6 +59,16 @@ class RuntimeArchivePrepareTest < Minitest::Test
       'empty archive members must remain present as zero-byte staged files'
   end
 
+  def test_accepts_ninja_precreated_empty_output_and_objects_directories
+    FileUtils.mkdir_p(File.join(@output_dir, 'objects'))
+
+    result = run_helper
+    assert result.success?, result.stderr
+    assert File.file?(File.join(@output_dir, 'receipt.json'))
+    assert_equal 9, JSON.parse(File.read(File.join(@output_dir, 'receipt.json')))
+      .fetch('member_count')
+  end
+
   def test_rejects_missing_archive_member_even_when_archive_hash_is_pinned
     archive = @archive_paths.fetch('archive0')
     member = @archives.fetch('archive0').fetch(:members).first
@@ -249,6 +259,7 @@ class RuntimeArchivePrepareTest < Minitest::Test
     manifest = {
       'format' => 'nextstep-original-libc-runtime-prepare-v1',
       'scope' => 'Synthetic unit fixture only.',
+      'qualification_note' => 'Synthetic fixture only.',
       'source_count' => clean_entries.length,
       'libc_makefile' => makefiles.shift,
       'subdir_order' => @groups,
