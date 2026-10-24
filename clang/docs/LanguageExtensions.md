@@ -113,15 +113,24 @@ This extension is disabled by default and in pedantic modes, applies to C and
 Objective-C, and does not change C++ semantics. Clang rejects the option in
 other language modes, including C++.
 
-## GNU const object redeclarations
+## GNU object redeclarations with qualifiers
 
 The opt-in `-fgnu-object-redecl-qualifiers` flag allows a file-scope `const`
 object definition (including a C tentative definition) to follow an explicit
 `extern` declaration of the same otherwise-unqualified type. The definition
 retains its `const` type, so direct writes remain invalid and code generation
-emits a read-only object. The extension does not relax linkage or storage-class
-conflicts, incompatible base types, or differences in nested or other
-qualifiers.
+emits a read-only object.
+
+The flag also allows a block-scope `extern volatile T` declaration when a
+visible file-scope `extern T` declaration of the same object has an
+otherwise-unqualified type and no definition. The block declaration retains
+`volatile`, so accesses through it remain volatile; references through the
+file-scope declaration retain their original type.
+
+These exceptions do not relax linkage or storage-class conflicts, incompatible
+base types, prior definitions for the block-scope case, or differences in
+nested or other qualifiers. Reverse qualifier changes and const-only
+block-scope redeclarations remain incompatible.
 
 This extension is disabled by default and applies to C and Objective-C outside
 pedantic and pedantic-errors modes. Clang rejects the option in other language

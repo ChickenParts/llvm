@@ -3329,7 +3329,7 @@ defm gnu_block_scope_static_function_decl
 defm gnu_object_redecl_qualifiers : BoolFOption<"gnu-object-redecl-qualifiers",
   LangOpts<"GNUObjectRedeclQualifiers">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Allow const object definitions after prior mutable extern declarations">,
+          "Allow selected const and block-scope volatile object redeclarations">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu_incomplete_extern_arrays : BoolFOption<"gnu-incomplete-extern-arrays",
   LangOpts<"GNUIncompleteExternArrays">, DefaultFalse,

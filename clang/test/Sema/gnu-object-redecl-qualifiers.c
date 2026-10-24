@@ -43,3 +43,9 @@ volatile int volatile_mismatch = 0; // enabled-error {{redefinition of 'volatile
 
 extern const int linkage_conflict; // enabled-note {{previous declaration is here}} disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
 static const int linkage_conflict = 1; // enabled-error {{static declaration of 'linkage_conflict' follows non-static declaration}} disabled-error {{static declaration of 'linkage_conflict' follows non-static declaration}} pedantic-error {{static declaration of 'linkage_conflict' follows non-static declaration}}
+
+extern int errno; // disabled-note {{previous declaration is here}} pedantic-note {{previous declaration is here}}
+void kludge(void) {
+  extern volatile int errno; // disabled-error {{redeclaration of 'errno' with a different type}} pedantic-error {{redeclaration of 'errno' with a different type}}
+  errno = 0;
+}

@@ -4893,7 +4893,23 @@ void Sema::MergeVarDeclTypes(VarDecl *New, VarDecl *Old,
         NewQuals.hasOnlyConst() && OldQuals.empty() &&
         Context.hasSameType(New->getType().getUnqualifiedType(),
                             Old->getType());
-    if (AllowConstObjectRedecl)
+    // Keep volatile on the block declaration without changing the
+    // unqualified file-scope declaration.
+    bool AllowBlockScopeVolatileRedecl =
+        getLangOpts().GNUObjectRedeclQualifiers && !getLangOpts().CPlusPlus &&
+        !DiagOpts.Pedantic && !DiagOpts.PedanticErrors && MergeTypeWithOld &&
+        New->isLocalExternDecl() &&
+        New->getLexicalDeclContext()->isFunctionOrMethod() &&
+        New->getStorageClass() == SC_Extern &&
+        New->isThisDeclarationADefinition() == VarDecl::DeclarationOnly &&
+        New->getFormalLinkage() == Linkage::External && Old->isFileVarDecl() &&
+        Old->getStorageClass() == SC_Extern &&
+        Old->hasDefinition() == VarDecl::DeclarationOnly &&
+        Old->getFormalLinkage() == Linkage::External &&
+        NewQuals.hasOnlyVolatile() && OldQuals.empty() &&
+        Context.hasSameType(New->getType().getUnqualifiedType(),
+                            Old->getType());
+    if (AllowConstObjectRedecl || AllowBlockScopeVolatileRedecl)
       MergedT = New->getType();
     else
       MergedT = Context.mergeTypes(New->getType(), Old->getType());
