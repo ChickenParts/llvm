@@ -20,6 +20,20 @@ scripts can be supplied to the link normally. Runtime libraries remain the
 consumer's responsibility for direct `ld.lld` invocation; obtain the shared
 toolchain's builtins path as described in [SharedBuild.md](SharedBuild.md).
 
+### Emulated TLS
+
+For IA16 bitcode compiled with `-femulated-tls`, keep that option on a
+Clang-driven LTO link. The DOS linker forwards the selected TLS model to LLD's
+LTO backend. When invoking `ld.lld` directly, pass the backend option yourself:
+
+```sh
+"$LLVM_ROOT/bin/ld.lld" -m elf_ia16 -plugin-opt=-emulated-tls \
+  -o plain.elf plain.bc
+```
+
+Without the option, direct LLD invocation uses the target's native TLS model;
+IA16 cannot lower that model for an LTO `thread_local` global.
+
 Interrupt bitcode retains the explicit `byref` frame argument in address
 space 2 through `llvm-dis`, `llvm-as`, and LTO. The historical x86 interrupt
 bitcode upgrade still applies to old functions without explicit `byref` or
