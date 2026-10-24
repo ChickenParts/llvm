@@ -138,4 +138,3 @@ void write_between_stores(unsigned short flags) {
 // ASM: popl %eax
 // ASM-NEXT: movl %eax, {{.*}}
 // ASM-NEXT: #NO_APP
-
