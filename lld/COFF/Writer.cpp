@@ -892,7 +892,10 @@ void Writer::fixPartialSectionChars(StringRef name, uint32_t chars) {
 // grouped by library, with the descriptor/header contributions first and the
 // null descriptor/trailer contributions last. Member-name ordering handles
 // GNU libraries, while the section roles handle archives such as old MSVC
-// libraries whose members all have the same basename.
+// libraries whose members all have the same basename. Old MSVC import
+// libraries also put the lookup/address table terminators in a separate
+// *_NULL_THUNK_DATA member without an .idata$3 section, so that symbol's
+// defining member must be ordered with the trailers as well.
 static unsigned getImportChunkSortOrder(ObjFile *file) {
   bool hasDescriptor = false;
   bool hasNullDescriptor = false;
@@ -908,15 +911,28 @@ static unsigned getImportChunkSortOrder(ObjFile *file) {
 
   // GNU import-library trailers may not have an .idata$3 section. Their
   // exported DLL-name symbol identifies the final .idata$7 contribution.
+  // Older MSVC libraries have a separate *_NULL_THUNK_DATA member containing
+  // the zero terminators for the lookup and address tables, but no .idata$3
+  // section in that member. Keep both kinds of trailer after the import
+  // entries.
   for (Symbol *sym : file->getSymbols()) {
     auto *def = dyn_cast_or_null<DefinedRegular>(sym);
     // An undefined symbol slot may resolve to a definition in another member.
     if (!def || def->getFile() != file ||
-        !def->getCOFFSymbol().isExternal() ||
-        !def->getName().ends_with("_iname"))
+        !def->getCOFFSymbol().isExternal())
       continue;
+
+    StringRef name = def->getName();
+    if (!name.ends_with("_iname") && !name.ends_with("_NULL_THUNK_DATA"))
+      continue;
+
     SectionChunk *section = def->getChunk();
-    if (section && section->getSectionName() == ".idata$7")
+    if (!section)
+      continue;
+    StringRef sectionName = section->getSectionName();
+    if ((name.ends_with("_iname") && sectionName == ".idata$7") ||
+        (name.ends_with("_NULL_THUNK_DATA") &&
+         (sectionName == ".idata$4" || sectionName == ".idata$5")))
       return 2;
   }
   return 1;
