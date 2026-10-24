@@ -1629,6 +1629,12 @@ def SETCC_IA16 : PseudoI<(outs GR8:$dst), (ins ccode:$cond),
     [(set GR8:$dst, (X86setcc timm:$cond, EFLAGS))]>,
     Requires<[In16BitMode, No386]>;
 
+// SETcc pseudo for callbr flag outputs in indirect targets. The custom
+// inserter records EFLAGS as a live-in on the target before materializing the
+// boolean with a branch sequence.
+let usesCustomInserter = 1, hasNoSchedulingInfo = 1, Uses = [EFLAGS] in
+def SETCC_CALLBR : PseudoI<(outs GR8:$dst), (ins ccode:$cond), []>;
+
 // IA-16 system programming intrinsic patterns.
 def : Pat<(int_x86_cli), (CLI)>;
 def : Pat<(int_x86_sti), (STI)>;
