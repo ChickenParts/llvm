@@ -65569,6 +65569,17 @@ SDValue X86TargetLowering::LowerAsmOutputForConstraint(
       OpInfo.ConstraintVT.getSizeInBits() < 8)
     report_fatal_error("Glue output operand is of invalid type");
 
+  if (Subtarget.isIA16()) {
+    // EFLAGS is an i32 register class, but IA-16 does not support a general
+    // i32 CopyFromReg. Consume the INLINEASM glue directly with SETcc instead
+    // of materializing EFLAGS as an integer value.
+    SDValue CC(DAG.getMachineNode(
+                   X86::SETCCr, DL, MVT::i8,
+                   DAG.getTargetConstant(Cond, DL, MVT::i8), Glue),
+               0);
+    return DAG.getZExtOrTrunc(CC, DL, OpInfo.ConstraintVT);
+  }
+
   // Get EFLAGS register. Only update chain when copyfrom is glued.
   if (Glue.getNode()) {
     Glue = DAG.getCopyFromReg(Chain, DL, X86::EFLAGS, MVT::i32, Glue);
