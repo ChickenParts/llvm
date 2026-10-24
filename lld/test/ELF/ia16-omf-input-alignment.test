@@ -1,5 +1,6 @@
 # REQUIRES: x86
 # RUN: split-file %s %t.dir
+# RUN: mkdir -p %t
 # RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/main.s -o %t/main.obj
 # RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/dword.s -o %t/dword.obj
 # RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/page.s -o %t/page.obj
