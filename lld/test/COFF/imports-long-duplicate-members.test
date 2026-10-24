@@ -15,8 +15,9 @@
 # RUN: llvm-objdump -s -j .rdata %t.exe | FileCheck %s --check-prefix=TABLES
 
 # The null descriptor is forced in first, followed by the function object; the
-# function's reference then loads the descriptor/header last. With duplicate
-# member names, preserve the header and trailer roles when breaking sort ties.
+# function's references then load the descriptor/header last. It also refers
+# to the trailer's external *_iname symbol. Do not infer this object's role
+# from a global symbol definition that belongs to another archive member.
 
 # CHECK:      Import {
 # CHECK-NEXT:   Name: MSVCRT20.dll

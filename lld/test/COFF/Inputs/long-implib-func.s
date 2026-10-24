@@ -17,3 +17,4 @@ __imp_func:
 
         .section .idata$7
         .rva MSVCRT20_IMPORT_DESCRIPTOR
+        .rva __MSVCRT20_iname
