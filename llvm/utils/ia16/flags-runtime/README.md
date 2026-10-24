@@ -57,7 +57,7 @@ the COM image, DOS errorlevel and the printed marker identify the same result:
 
 | Result byte | Floppy status | COM errorlevel | Meaning |
 |---|---:|---:|---|
-| `0x10` | 33 | 0 | Full FLAGS, EFLAGS, and CPUID leaf-0 pass |
+| `0x00` | 1 | 0 | Full FLAGS, EFLAGS, and CPUID leaf-0 pass |
 | `0x11` | 35 | 1 | Limited: 386 FLAGS challenge did not pass |
 | `0x12` | 37 | 2 | Limited: AC bit did not toggle |
 | `0x13` | 39 | 3 | Limited: ID bit did not toggle; CPUID was not called |
@@ -86,8 +86,8 @@ guest's memory. Fields:
 
 `eflags_probe_bits` uses bit 0 for AC readback change, bit 1 for ID readback
 change, and bit 2 for a preservation/restoration failure. `harness_checks` uses
-bits 0/1/2 for TF/IF/DF, segment, and stack/canary failures. Statuses below
-`0x20` are capability-limited results, not failures; a 486 is not assumed to
-support CPUID. This fixture does not claim actual 8086/286/386 execution until
-the corresponding DOSBox-X runs pass, and it does not claim restricted-mode
-qualification.
+bits 0/1/2 for TF/IF/DF, segment, and stack/canary failures. Status `0x00` is a
+full pass; `0x11`–`0x13` are capability-limited results. A 486 is not assumed
+to support CPUID. This fixture does not claim actual 8086/286/386 execution
+until the corresponding DOSBox-X runs pass, and it does not claim qualification
+in restricted mode.

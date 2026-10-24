@@ -256,7 +256,7 @@ receipt = {
   'images' => rows,
   'status_codes' => {
     'floppy_out_f4_al' => {
-      '0x10' => { 'meaning' => 'full pass', 'qemu_debug_exit' => 33 },
+      '0x00' => { 'meaning' => 'full pass', 'qemu_debug_exit' => 1 },
       '0x11' => { 'meaning' => 'limited: no 386 FLAGS support', 'qemu_debug_exit' => 35 },
       '0x12' => { 'meaning' => 'limited: AC bit not writable', 'qemu_debug_exit' => 37 },
       '0x13' => { 'meaning' => 'limited: ID/CPUID not available', 'qemu_debug_exit' => 39 },
