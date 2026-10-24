@@ -36,6 +36,18 @@ class PackFlagsFloppyTest < Minitest::Test
     assert_equal payload, image.byteslice(512, payload.bytesize)
   end
 
+  def test_packs_empty_payload_and_zero_fills_floppy_image
+    File.binwrite(@payload, '')
+
+    stdout, stderr, status = run_packer
+
+    assert status.success?, stdout + stderr
+    image = File.binread(@image)
+    assert_equal 1_474_560, image.bytesize
+    assert_equal File.binread(@boot), image.byteslice(0, 512)
+    assert image.byteslice(512..).bytes.all?(&:zero?)
+  end
+
   def test_rejects_payload_that_would_cross_a_nine_sector_track
     File.binwrite(@payload, "\0" * 4097)
 
