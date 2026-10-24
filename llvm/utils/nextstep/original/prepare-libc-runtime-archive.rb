@@ -279,6 +279,8 @@ def validate_output!(output_dir, input_paths)
   receipt = File.join(output, 'receipt.json')
   fail_check("existing preparation output contains a symlink: #{output}") if
     [marker, objects, receipt].any? { |path| File.symlink?(path) }
+  return output if Dir.children(output) == ['objects'] &&
+    File.directory?(objects) && Dir.empty?(objects)
   fail_check("existing preparation output is not owned by this helper: #{output}") unless
     File.file?(marker) && File.binread(marker) == PREPARED_MARKER
   fail_check("existing preparation objects path is not a directory: #{objects}") if
@@ -349,6 +351,7 @@ def write_stage!(output, manifest, manifest_path, archive_records, archive_paths
   receipt = {
     'format' => RECEIPT_FORMAT,
     'scope' => manifest.fetch('scope'),
+    'qualification_note' => manifest.fetch('qualification_note'),
     'manifest_sha256' => sha256(manifest_path),
     'subdir_order' => manifest.fetch('subdir_order'),
     'group_coverage' => group_coverage,

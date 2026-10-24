@@ -103,7 +103,7 @@ set(next_runtime_prepare_dependencies
   next_original_libc_syscall_providers
   next_libc_mach
   next_original_libc_mach_traps
-  next_original_libc_allocator_subset
+  next_libc_allocator_subset
   next_original_libc_stdio_group
   next_original_libc_next_stdio_machine
   "${NEXT_LIBC_RUNTIME_PREPARE_MANIFEST}"
