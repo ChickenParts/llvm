@@ -1,0 +1,18 @@
+# Original archive/order tool identity pins: kind|relative source path|SHA-256
+source|cc-31.1/misc/ar.c|810990e5517450ab1ef6f81fa9425efe1820ba6dfa55b9a352add7117d2d74eb
+source|cc-31.1/misc/ranlib.c|86f9778f8d5d5b4f1afd253e055c1660005d38d521835e46a7488c4c00272d06
+source|cc-31.1/misc/indr.c|949f2dbab16eb0fa570b57eee63b682962752546543097dd47d99fb1e27bae16
+source|cc-31.1/misc/nm.c|f2494342bc51f848bbc55684fd0538c5755daa9cef221a0a1af1256ea58e7953
+source|cc-31.1/misc/mlist.c|c258cbebdf47ba3838e38551d471dfddfe500cf87567d6fd3ae8c560bc3fb913
+source|cc-31.1/misc/getobjcseg.c|3b5ca0cf7ddc5fc77ba1aef7230adf7eab02d5e68de46b7463aa53d19b7e8969
+header|cc-31.1/misc/mlist.h|3a466f51713121d4666ca08bc0fb469d01a8fea5aee327b4fac7ee38aa7199da
+source|sgcmds-18/usr.bin/tsort/tsort.c|1e363f2efd1bc1fcea756eda828b791c66f0a2b633519f38502e275474bbcfbe
+source|libc-34.1/libc/ANSI_TEST.c|48ad9d55c9a99ef31f3249f39e21809a49e4bc34b0a3ee63a3fbaf5f78c21995
+makefile|cc-31.1/misc/Makefile|dddcdbab7d5dffe9d2c96f3353aaa92d8fef325ae80595b9bee24bb7930f4718
+makefile|sgcmds-18/usr.bin/tsort/Makefile|2e9cd1e1e80f06368740839562b6fd44bf3c73dae0208c15ca481568ea1cd1c1
+makefile|libc-34.1/libc/Makefile|be140bc8c670ec03d754f04b32c393479997cea83e530baca2fc8be13c5439f8
+makefile|libc-34.1/libc/ansi/Makefile|df298b55387746c09553a177772479646bb6204951216a2974ec1630cfa45cb2
+makefile|sgcmds-18/usr.bin/lorder/Makefile|d7b4fc69999eb50637115f2c7ea5a36fe0971303f145b7cc7c476019e2cb5958
+makefile|sgcmds-18/usr.bin/vers_string/Makefile|f5a13d8839c319e33b6a48cdefc7846f8679919822bdc82f306394c1a3e29245
+script|sgcmds-18/usr.bin/lorder/lorder.sh|44cff787a27940ffe90c299ca80131c3c5ac582202d21c8c9ee1529010826ec2
+script|sgcmds-18/usr.bin/vers_string/vers_string.csh|60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106

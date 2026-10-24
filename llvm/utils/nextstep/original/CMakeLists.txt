@@ -282,6 +282,7 @@ include(ThreadTargets.cmake)
 include(AllocatorSubsetTargets.cmake)
 include(SyscallProviderTargets.cmake)
 include(StartupProviderTargets.cmake)
+include(ArchiveToolsTargets.cmake)
 add_custom_target(nextstep-original-source-identity
   DEPENDS next_libdb_source_identity_test)
 message(STATUS
