@@ -53,9 +53,9 @@
 # OMFDWORD-NEXT: Length: 0x2
 # OMFDWORD-NEXT: Alignment: 5
 # ELFDWORD: Name: .bss
-# ELFDWORD: Address: 0x110
+# ELFDWORD: Address: 0x10C
 # ELFDWORD: AddressAlignment: 4
-# SYMDWORD: dword4 D 110 0
+# SYMDWORD: dword4 D 10c 0
 
 # OMFPAGE: Name: .bss.page
 # OMFPAGE-NEXT: Class: BSS
