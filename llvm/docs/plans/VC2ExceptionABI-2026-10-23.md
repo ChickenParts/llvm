@@ -1,6 +1,6 @@
 # VC++ 2.x x86 exception ABI plan
 
-**Status:** User approved the measured design; implementation and runtime qualification are in progress.
+**Status:** Implemented and tested at O0/O1 under Wine with the supplied native MSVCRT20 runtime. Windows 95 guest and MFC acceptance remain separate under #228.
 
 This plan covers C++ exception metadata for the 32-bit Windows MSVC target. It
 does not promise general VC++ 2.2 language, library, or object-file
@@ -157,3 +157,60 @@ a loader log proving the native DLL path alongside a SHA-256 receipt for the
 loaded file. Keep all historical Microsoft assets and binaries outside the
 repository. This remains a host runtime test; Windows 95 guest acceptance is
 separate.
+
+## Supported consumer configuration
+
+`-fmsvc2-eh` selects the measured VC++ 2.x exception ABI for 32-bit x86 Windows
+MSVC C++ targets. It implies `-fno-rtti`, diagnoses `-frtti`, and leaves exception
+enablement, the C++ language standard and `-fms-compatibility-version` independent.
+Use `-fexceptions`/`-fcxx-exceptions` when exceptions are required. Standard RTTI
+operations remain unavailable; typed exception catches still have descriptors.
+Without this mode, modern Handler3 metadata and type-info vftable references
+remain the default.
+
+For the checked-in header-free acceptance fixture, with explicit entry and no
+CRT startup, provide the original import library as an external input:
+
+```sh
+clang --target=i686-pc-windows-msvc -std=c++98 \
+  -fms-compatibility-version=9.0 -fexceptions -fcxx-exceptions -fmsvc2-eh \
+  -O1 -c "$LLVM_SOURCE_ROOT/clang/test/CodeGenCXX/Inputs/msvc2-eh-runtime.cpp" \
+  -o runtime.obj
+lld-link /nodefaultlib /machine:x86 /entry:entry /subsystem:console,4.0 \
+  /osversion:4.0 /safeseh:no /dynamicbase:no /nxcompat:no \
+  /out:runtime.exe runtime.obj "$MSVCRT20_LIB"
+```
+
+Supply the matching `MSVCRT20.DLL` at execution time. This fixture recipe does
+not supply application startup, a C++ library or general historical SDK binary
+compatibility. Compiler flags and library/startup selection for a full consumer
+remain its separate integration work.
+
+## Implementation and actual runtime results
+
+Clang selects `__CxxFrameHandler`, emits null leading exception-TypeDescriptor
+pointers and rejects unsupported target/language/RTTI combinations. LLVM treats
+V1 as a distinct scoped/funclet personality and emits its eight-word FuncInfo
+with magic `0x19930520`, without EHFlags. No Handler3 forwarding alias is used.
+
+The stronger runtime fixture checks nested scalar catches and rethrow, inner
+and outer destructor order during unwinding, a typed class payload, and exactly
+one exception-object destruction after the catch. The authentic VC++ 9.10
+oracle and Clang O0/O1 runs returned zero with native DLL loader receipts.
+Both Clang optimization levels link directly with the original unmodified
+MSVCRT20.LIB using LLD; no SDK-derived import bridge is needed for that path.
+
+Qualification exposed two independent compiler/toolchain defects, fixed with
+license-free regressions: #233 orders old long-format import headers/entries/
+trailers correctly when archive member basenames collide, including auxiliary
+symbol slots and cross-member symbol resolution; #234 models the EFLAGS clobber
+at X86 CATCHRET so peephole optimization retains a required resumed comparison.
+The latter reproduces with the modern Handler3 personality as well.
+
+Modern default IR and O0 assembly for the same fixture match the preserved
+baseline after normalizing only compiler version identity and holding the
+compilation directory constant. Source/PE/object/DLL hashes, actual exit statuses,
+commands and native loader logs are under
+`/mnt/build/llvm/issue230-acceptance-20261024/`. The supplied DLL/import-library
+pins are listed above. These are Wine host results, not Windows 95 guest,
+interactive desktop or full MFC qualification.

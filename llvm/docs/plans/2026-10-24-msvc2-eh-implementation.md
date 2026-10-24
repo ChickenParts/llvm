@@ -7,14 +7,14 @@ Architecture: distinct scoped/funclet MSVC_CXX_V1 personality for __CxxFrameHand
 Tech stack: Clang/LLVM C++, TableGen, maintained Ninja/llvm-lit, Ruby receipts, isolated Wine with authentic Microsoft runtime assets kept external.
 
 - [x] User approves measured design (2026-10-24 continuation); WSL restart removes stuck process.
-- [ ] Frontend: LangOpts/driver/cc1 target+RTTI diagnostics, personality and EH TypeDescriptor codegen, positive/negative/default controls.
-- [ ] Backend: classify V1 everywhere required, preserve registration and funclet state, selected handler thunk, old FuncInfo/map emission tests and modern controls.
-- [ ] Root replays authentic oracle baseline under scoped Wine prefix; verify native DLL/import-library hashes and loader receipt.
-- [ ] Combine coordinator-owned rebased copies of both branches; preserve all feature branches. Push each commit, no PR/merge/force-push.
-- [ ] Root incrementally builds isolated feature clang,llc,lld,llvm-readobj; no shared experiments.
-- [ ] Run new tests plus relevant modern Windows EH regressions. Review enum classification coverage and emitted tables before integration.
-- [ ] Build same scalar/class/rethrow/destructor fixture with candidate, link authentic MSVCRT20 import library without CRT startup, require process exit0 and native loader receipt. Check imports forbid Handler3/type_info dependencies.
-- [ ] Distinguish Wine host runtime evidence from Win95 guest/MFC acceptance; do not overclaim coverage.
+- [x] Frontend: LangOpts/driver/cc1 target+RTTI diagnostics, personality and EH TypeDescriptor codegen, positive/negative/default controls.
+- [x] Backend: classify V1 everywhere required, preserve registration and funclet state, selected handler thunk, old FuncInfo/map emission tests and modern controls.
+- [x] Root replays authentic oracle baseline under scoped Wine prefix; verify native DLL/import-library hashes and loader receipt.
+- [x] Combine coordinator-owned rebased copies of both branches; preserve all feature branches. Push each commit, no PR/merge/force-push.
+- [x] Root incrementally builds isolated feature clang,llc,lld,llvm-readobj; no shared experiments.
+- [x] Run new tests plus relevant modern Windows EH regressions. Review enum classification coverage and emitted tables before integration.
+- [x] Build same scalar/class/rethrow/destructor fixture with candidate, link authentic MSVCRT20 import library without CRT startup, require process exit0 and native loader receipt. Check imports forbid Handler3/type_info dependencies.
+- [x] Distinguish Wine host runtime evidence from Win95 guest/MFC acceptance; do not overclaim coverage.
 - [ ] Rebase accepted branch work onto canonical, push, then update shared source/build incrementally and rerun focused checks.
 - [ ] Update #230/#228 with exact source/tool hashes, configuration and remaining consumer acceptance.
 
