@@ -174,6 +174,39 @@ providers including `_cthread_set_errno_self`, `_errno`, `_localtime`, and
 object/archive construction only; it does not qualify syscall behavior, full
 libc closure, guest execution, or a complete runtime.
 
+## Original libc startup-closure provider subset
+
+The default-off `NEXT_ENABLE_ORIGINAL_LIBC_STARTUP_PROVIDERS=ON` option adds
+`lib/libnext-original-libc-startup-providers.a` from the exact 30 unchanged
+sources selected by the measured startup-reachability profile. They span
+selected `ansi`, `gen`, `next/ansi`, `next/gen`, and `next/sys` Makefile
+members. This subset does not activate any complete original libc group.
+
+Configure it with the same qualified kernel, release headers, and MIG receipt
+used by the original Mach C targets, then build with:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_STARTUP_PROVIDERS=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=/path/to/mk-108.1 \
+  -DNEXT_LIBC_MACH_RELEASE_DIR=/path/to/qualified-release \
+  -DNEXT_LIBC_MACH_MIG_DIR=/path/to/qualified-mig-outputs \
+  -DNEXT_LIBC_MACH_MIG_RECEIPT=/path/to/qualified-mig-receipt.json
+ninja -C "$BUILD" nextstep-original-libc-startup-providers
+```
+
+The MIG identity check precedes the source identity check and every standalone
+compile. The checked-in manifest pins all 30 source hashes, five original
+Makefiles, 20 measured header dependencies, and 116 expected global
+definitions. C sources use `next_original_policy` and the already-qualified
+`-fnext-pointer-target-qualifier-compat` mode. Assembly uses the original
+`ASSEMBLER`/`__GNU__` profile, `-fgnu-escaped-hash`, and native MC. Historical
+header and source warnings remain visible. The archive retains external
+references, including `___nedf2`, supplied by shared compiler-rt in the
+separately measured closure link. This is an object/archive prerequisite only;
+it does not qualify the original `IND_LIST`/`indr` recipe, runtime
+initialization, guest behavior, or a complete libc/runtime.
+
 ## Original Mach compatibility acceptance
 
 An optional `nextstep-original-mach-compat-fixture` target tests an external

@@ -193,6 +193,33 @@ undefined symbols, and the startup-diagnostic static executable links. This
 does not use the original `IND_LIST`/`indr` archive recipe and is not guest or
 runtime acceptance; those gates remain separate.
 
+## 2026-10-24 original startup-closure provider subset
+
+The source-preserving default-off target builds exactly 30 unchanged C and
+assembly members from the original `ansi`, `gen`, `next/ansi`, `next/gen`, and
+`next/sys` Makefiles. Its manifest pins all 30 source hashes, five Makefile
+hashes, and 20 headers found in the measured dependency scan. The maintained
+Ninja run checked qualified MIG identity first, then source, recipe, and header
+identity before any standalone compile. The archive checker verifies exactly
+these 30 members and the 116 measured global definitions.
+
+All 30 maintained objects are byte-identical to the direct native probe under
+`/mnt/build/llvm/next217-closure-20261024/`. The archive
+`libnext-original-libc-startup-providers.a` has SHA-256
+`62eb67ee4b9f147c5c3c0bbbe5f944ecae3f1b35dcede5eb3f46778afdd90479`.
+Historical SDK/MK header and old source warnings remain visible (234 warnings,
+no compile errors).
+
+Separately, raw-CSU startup reachability linked the startup main, the available
+original archives, the five syscall providers, these 30 provider objects, and
+shared compiler-rt `___nedf2`. The raw relocatable CSU object has no undefined
+symbols, and the startup-diagnostic static executable links. This path does not
+use a borrowed `IND_LIST` or the original `indr` archive recipe; guest and
+runtime acceptance remain open. The latest minimal raw guest startup attempt
+faults with bus error 138 before its `main` marker. The missing
+`ur_cthread_self` return value has not been established as the cause; runtime
+acceptance remains red pending diagnosis.
+
 ## Arithmetic failure isolated in the retained shared runtime
 
 Read-only hardware breakpoints caught the expanded fixture at original kernel
