@@ -1,0 +1,169 @@
+# REQUIRES: x86
+# Verify old MSVC-style long import libraries keep the null thunk after every
+# imported entry, even when the NULL_THUNK_DATA member is loaded before a later
+# entry. This mirrors CRT startup imports that call through __imp_* addresses.
+#
+# RUN: split-file %s %t.dir
+# RUN: mkdir -p %t/kernel-head %t/kernel-first %t/kernel-null %t/kernel-last %t/kernel-tail
+# RUN: mkdir -p %t/crt-head %t/crt-first %t/crt-null %t/crt-last %t/crt-tail
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/kernel-head.s -filetype=obj -o %t/kernel-head/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/kernel-first.s -filetype=obj -o %t/kernel-first/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/kernel-null.s -filetype=obj -o %t/kernel-null/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/kernel-last.s -filetype=obj -o %t/kernel-last/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/kernel-tail.s -filetype=obj -o %t/kernel-tail/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/crt-head.s -filetype=obj -o %t/crt-head/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/crt-first.s -filetype=obj -o %t/crt-first/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/crt-null.s -filetype=obj -o %t/crt-null/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/crt-last.s -filetype=obj -o %t/crt-last/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/crt-tail.s -filetype=obj -o %t/crt-tail/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/main.s -filetype=obj -o %t/main.obj
+# RUN: llvm-ar qcs %t-kernel32.lib %t/kernel-head/member.obj %t/kernel-first/member.obj %t/kernel-null/member.obj %t/kernel-last/member.obj %t/kernel-tail/member.obj
+# RUN: llvm-ar qcs %t-msvcrt20.lib %t/crt-head/member.obj %t/crt-first/member.obj %t/crt-null/member.obj %t/crt-last/member.obj %t/crt-tail/member.obj
+# RUN: lld-link /nologo /out:%t.exe /entry:main /subsystem:console /machine:x86 /safeseh:no /wholearchive:%t-kernel32.lib /wholearchive:%t-msvcrt20.lib %t/main.obj
+# RUN: llvm-readobj --coff-imports %t.exe | FileCheck %s
+
+# The two imports in each descriptor must remain visible after the null thunk
+# member is sorted behind the entries. The names correspond to CRT startup
+# imports in KERNEL32 and MSVCRT20.
+# CHECK: Import {
+# CHECK-NEXT:   Name: KERNEL32.dll
+# CHECK-NEXT:   ImportLookupTableRVA:
+# CHECK-NEXT:   ImportAddressTableRVA:
+# CHECK-NEXT:   Symbol: GetStartupInfoA (0)
+# CHECK-NEXT:   Symbol: GetModuleHandleA (0)
+# CHECK-NEXT: }
+# CHECK: Import {
+# CHECK-NEXT:   Name: MSVCRT20.dll
+# CHECK-NEXT:   ImportLookupTableRVA:
+# CHECK-NEXT:   ImportAddressTableRVA:
+# CHECK-NEXT:   Symbol: __getmainargs (0)
+# CHECK-NEXT:   Symbol: _initterm (0)
+# CHECK-NEXT: }
+
+#--- main.s
+        .text
+        .globl _main
+_main:
+        calll *__imp_GetStartupInfoA
+        calll *__imp_GetModuleHandleA
+        calll *__imp_getmainargs
+        calll *__imp_initterm
+        retl
+
+#--- kernel-head.s
+        .section .idata$2
+        .globl KERNEL32_IMPORT_DESCRIPTOR
+KERNEL32_IMPORT_DESCRIPTOR:
+        .rva .Lkernel_lookup
+        .long 0
+        .long 0
+        .rva .Lkernel_name
+        .rva .Lkernel_iat
+        .section .idata$4
+.Lkernel_lookup:
+        .section .idata$5
+.Lkernel_iat:
+        .section .idata$6
+.Lkernel_name:
+        .asciz "KERNEL32.dll"
+
+#--- kernel-first.s
+        .section .idata$5
+        .globl __imp_GetStartupInfoA
+__imp_GetStartupInfoA:
+        .rva .Lstartup_name
+        .section .idata$4
+        .rva .Lstartup_name
+        .section .idata$6
+.Lstartup_name:
+        .short 0
+        .asciz "GetStartupInfoA"
+
+#--- kernel-null.s
+        .section .idata$5
+        .globl "\177KERNEL32_NULL_THUNK_DATA"
+"\177KERNEL32_NULL_THUNK_DATA":
+        .long 0
+        .section .idata$4
+        .long 0
+
+#--- kernel-last.s
+        .section .idata$5
+        .globl __imp_GetModuleHandleA
+__imp_GetModuleHandleA:
+        .rva .Lmodule_name
+        .section .idata$4
+        .rva .Lmodule_name
+        .section .idata$6
+.Lmodule_name:
+        .short 0
+        .asciz "GetModuleHandleA"
+
+#--- kernel-tail.s
+        .section .idata$3
+        .globl KERNEL32_NULL_IMPORT_DESCRIPTOR
+KERNEL32_NULL_IMPORT_DESCRIPTOR:
+        .long 0
+        .long 0
+        .long 0
+        .long 0
+        .long 0
+
+#--- crt-head.s
+        .section .idata$2
+        .globl MSVCRT20_IMPORT_DESCRIPTOR
+MSVCRT20_IMPORT_DESCRIPTOR:
+        .rva .Lcrt_lookup
+        .long 0
+        .long 0
+        .rva .Lcrt_name
+        .rva .Lcrt_iat
+        .section .idata$4
+.Lcrt_lookup:
+        .section .idata$5
+.Lcrt_iat:
+        .section .idata$6
+.Lcrt_name:
+        .asciz "MSVCRT20.dll"
+
+#--- crt-first.s
+        .section .idata$5
+        .globl __imp_getmainargs
+__imp_getmainargs:
+        .rva .Lgetmainargs_name
+        .section .idata$4
+        .rva .Lgetmainargs_name
+        .section .idata$6
+.Lgetmainargs_name:
+        .short 0
+        .asciz "__getmainargs"
+
+#--- crt-null.s
+        .section .idata$5
+        .globl "\177MSVCRT20_NULL_THUNK_DATA"
+"\177MSVCRT20_NULL_THUNK_DATA":
+        .long 0
+        .section .idata$4
+        .long 0
+
+#--- crt-last.s
+        .section .idata$5
+        .globl __imp_initterm
+__imp_initterm:
+        .rva .Linitterm_name
+        .section .idata$4
+        .rva .Linitterm_name
+        .section .idata$6
+.Linitterm_name:
+        .short 0
+        .asciz "_initterm"
+
+#--- crt-tail.s
+        .section .idata$3
+        .globl MSVCRT20_NULL_IMPORT_DESCRIPTOR
+MSVCRT20_NULL_IMPORT_DESCRIPTOR:
+        .long 0
+        .long 0
+        .long 0
+        .long 0
+        .long 0
