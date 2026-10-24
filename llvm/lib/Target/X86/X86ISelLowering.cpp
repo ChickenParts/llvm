@@ -39394,8 +39394,9 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case X86::CMOV_VK64:
     return EmitLoweredSelect(MI, BB);
 
-  case X86::SETCC_IA16: {
-    // Expand SETcc pseudo for pre-386 16-bit mode into a branch sequence:
+  case X86::SETCC_IA16:
+  case X86::SETCC_CALLBR: {
+    // Expand SETcc pseudos into a branch sequence:
     //   ThisMBB:
     //     JCC_1 SinkMBB, CC
     //   FalseMBB:
@@ -65627,6 +65628,16 @@ SDValue X86TargetLowering::LowerAsmOutputForConstraint(
     Glue = SDValue(SetCC, 1);
     SDValue CC(SetCC, 0);
     return DAG.getZExtOrTrunc(CC, DL, OpInfo.ConstraintVT);
+  }
+
+  // Callbr landing-pad outputs are rebuilt without glue. Use a custom pseudo
+  // so its inserter can mark EFLAGS live-in on the indirect target.
+  if (!Glue.getNode()) {
+    SmallVector<SDValue, 1> Ops = {DAG.getTargetConstant(Cond, DL, MVT::i8)};
+    SDNode *SetCC = DAG.getMachineNode(
+        X86::SETCC_CALLBR, DL, DAG.getVTList(MVT::i8, MVT::Glue), Ops);
+    Glue = SDValue(SetCC, 1);
+    return DAG.getZExtOrTrunc(SDValue(SetCC, 0), DL, OpInfo.ConstraintVT);
   }
 
   // Get EFLAGS register. Only update chain when copyfrom is glued.
