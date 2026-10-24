@@ -65613,8 +65613,12 @@ SDValue X86TargetLowering::LowerAsmOutputForConstraint(
         DAG.getTargetConstant(Cond, DL, MVT::i8)};
     if (Glue.getNode())
       Ops.push_back(Glue);
+    // Callbr landing-pad outputs are rebuilt without an input glue. Keep them
+    // on the IA16 pseudo path so its custom inserter records EFLAGS as a
+    // live-in on the indirect target. Ordinary IA16 outputs can use hardware
+    // SETcc on 386+.
     unsigned SetCCOpcode =
-        Subtarget.hasISA386() ? X86::SETCCr : X86::SETCC_IA16;
+        Subtarget.hasISA386() && Glue.getNode() ? X86::SETCCr : X86::SETCC_IA16;
     SDNode *SetCC = DAG.getMachineNode(
         SetCCOpcode, DL, DAG.getVTList(MVT::i8, MVT::Glue), Ops);
     Glue = SDValue(SetCC, 1);
