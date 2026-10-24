@@ -918,8 +918,7 @@ static unsigned getImportChunkSortOrder(ObjFile *file) {
   for (Symbol *sym : file->getSymbols()) {
     auto *def = dyn_cast_or_null<DefinedRegular>(sym);
     // An undefined symbol slot may resolve to a definition in another member.
-    if (!def || def->getFile() != file ||
-        !def->getCOFFSymbol().isExternal())
+    if (!def || def->getFile() != file || !def->getCOFFSymbol().isExternal())
       continue;
 
     StringRef name = def->getName();
