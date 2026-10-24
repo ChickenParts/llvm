@@ -273,6 +273,8 @@ include(M68kDivRemTargets.cmake)
 include(FsckTargets.cmake)
 include(MachCompatTargets.cmake)
 include(CSUTargets.cmake)
+include(MachMigInputs.cmake)
+include(MachTargets.cmake)
 add_custom_target(nextstep-original-source-identity
   DEPENDS next_libdb_source_identity_test)
 message(STATUS
