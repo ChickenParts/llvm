@@ -910,7 +910,9 @@ static unsigned getImportChunkSortOrder(ObjFile *file) {
   // exported DLL-name symbol identifies the final .idata$7 contribution.
   for (Symbol *sym : file->getSymbols()) {
     auto *def = dyn_cast_or_null<DefinedRegular>(sym);
-    if (!def || !def->getCOFFSymbol().isExternal() ||
+    // An undefined symbol slot may resolve to a definition in another member.
+    if (!def || def->getFile() != file ||
+        !def->getCOFFSymbol().isExternal() ||
         !def->getName().ends_with("_iname"))
       continue;
     SectionChunk *section = def->getChunk();
