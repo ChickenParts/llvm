@@ -1712,6 +1712,11 @@ public:
     return std::nullopt;
   }
 
+  /// Return whether the target supports objects in the specified address
+  /// space. Targets with a bounded set of data spaces can reject unknown
+  /// qualifiers before they reach code generation.
+  virtual bool isValidDataAddressSpace(LangAS AS) const { return true; }
+
   /// Determine whether the given pointer-authentication key is valid.
   ///
   /// The value has been coerced to type 'int'.

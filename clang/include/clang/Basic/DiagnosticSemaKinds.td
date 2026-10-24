@@ -3758,6 +3758,8 @@ def err_attribute_address_space_negative : Error<
   "address space is negative">;
 def err_attribute_address_space_too_high : Error<
   "address space is larger than the maximum supported (%0)">;
+def err_attribute_address_space_not_supported : Error<
+  "address space %0 is not supported for data on target %1">;
 def err_attribute_address_multiple_qualifiers : Error<
   "multiple address spaces specified for type">;
 def warn_attribute_address_multiple_identical_qualifiers : Warning<
