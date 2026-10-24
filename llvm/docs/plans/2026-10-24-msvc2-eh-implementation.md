@@ -15,7 +15,9 @@ Tech stack: Clang/LLVM C++, TableGen, maintained Ninja/llvm-lit, Ruby receipts, 
 - [x] Run new tests plus relevant modern Windows EH regressions. Review enum classification coverage and emitted tables before integration.
 - [x] Build same scalar/class/rethrow/destructor fixture with candidate, link authentic MSVCRT20 import library without CRT startup, require process exit0 and native loader receipt. Check imports forbid Handler3/type_info dependencies.
 - [x] Distinguish Wine host runtime evidence from Win95 guest/MFC acceptance; do not overclaim coverage.
-- [ ] Rebase accepted branch work onto canonical, push, then update shared source/build incrementally and rerun focused checks.
-- [ ] Update #230/#228 with exact source/tool hashes, configuration and remaining consumer acceptance.
+- [x] Rebase accepted branch work onto canonical, push, then update shared source/build incrementally and rerun focused checks.
+- [x] Update #230/#228 with exact source/tool hashes, configuration and remaining consumer acceptance.
 
 Parallel NeXT #217: read-only closure audit followed by bounded unchanged-source builds as independent work allows. No consumer/source/assembly/AWK patches, aliases, initialization shims or adapters are authorized by this approval.
+
+Completed validation at canonical/shared implementation revision `22edb4ce5899`: 7 focused tests pass; 71 modern EH tests pass and 1 is expected to fail; all 65 import tests pass. The strengthened native-runtime fixture passes at O0/O1 using the original import library and native DLL. Issues #230/#233/#234 are closed; #228 retains guest/MFC acceptance. Shared original NeXT allocator/stdio targets also pass for 42 unchanged C inputs. Full tool/fixture/runtime provenance is retained under `/mnt/build/llvm/issue230-acceptance-20261024/`.
