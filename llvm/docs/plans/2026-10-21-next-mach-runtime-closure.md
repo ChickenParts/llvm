@@ -280,3 +280,13 @@ screenshot `mig-generation-20261023.png` in the owned original-indr guest.
 Owned temporary raw extraction scratch was removed after retaining the archive
 and hashes. The full static-runtime and original startup failure remain #217
 and #140 acceptance gates.
+
+The separate STD Mach-trap SFILES prerequisite now also builds natively via
+`nextstep-original-libc-mach-traps`. It preprocesses original `mach_traps.s`
+and original `kern/syscall_sw.h`/`machine/syscall_sw.h` with the previously
+qualified escaped-hash CPP mode, then assembles with native MC. The resulting
+single-member archive retains the expected task/thread/message trap entry
+symbols; disassembly shows original trap #3 sequences and supplied immediate
+numbers. Four historical CPP trailing-token warnings remain visible. No source
+or assembly was rewritten. This accepts the original STD trap object/archive
+prerequisite only; PROF behavior and actual kernel/runtime calls remain to test.

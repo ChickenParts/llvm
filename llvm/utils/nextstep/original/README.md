@@ -182,3 +182,12 @@ archived header/definition mismatch. No source/header/assembly edits or
 inserted initializers are used. The archive excludes the separate Mach-trap
 assembly, is not the final `indr`-processed libc, and has no new runtime or
 WindowServer acceptance claim.
+
+With the matching kernel/release roots selected,
+`nextstep-original-libc-mach-traps` also builds the separate original STD
+`mach_traps.s` archive. The original CPP step uses the already-qualified
+`-fgnu-escaped-hash` mode for its header macros, followed by native MC assembly.
+The output is `lib/libnext-original-libc-mach-traps.a` containing only
+`mach_traps.o`. No assembly translation is involved. This remains object/archive
+acceptance, without a claim of PROF behavior, kernel wire/API compatibility or
+a complete linked static runtime.
