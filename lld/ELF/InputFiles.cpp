@@ -2066,6 +2066,28 @@ void BinaryFile::parse() {
                    STT_OBJECT, data.size(), 0, nullptr});
 }
 
+static uint64_t getOMFSegmentAlignment(uint8_t alignment) {
+  // OMF SEGDEF alignment values are not exponents. Values 3 through 6 mean
+  // paragraph (16), page (256), dword (4), and 4K-page (4096) alignment.
+  switch (alignment) {
+  case 0: // Absolute frame placement is not modeled by the ELF linker.
+  case 2:
+    return 2;
+  case 1:
+    return 1;
+  case 3:
+    return 16;
+  case 4:
+    return 256;
+  case 5:
+    return 4;
+  case 6:
+    return 4096;
+  default:
+    return 2;
+  }
+}
+
 void OMFFile::parse() {
   using namespace llvm::object::omf;
   const auto &lnames = omfObj->getLNames();
@@ -2135,7 +2157,7 @@ void OMFFile::parse() {
 
     auto *section = make<InputSection>(
         this, ctx.saver.save(secName), SHT_PROGBITS, flags,
-        /*addralign=*/2, /*entsize=*/0, dataRef);
+        getOMFSegmentAlignment(segdefs[i].alignment), /*entsize=*/0, dataRef);
     sections.push_back(section);
     seg.section = section;
   }

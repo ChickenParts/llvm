@@ -1,0 +1,208 @@
+# REQUIRES: x86
+# RUN: split-file %s %t.dir
+# RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/main.s -o %t/main.obj
+# RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/dword.s -o %t/dword.obj
+# RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/page.s -o %t/page.obj
+# RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/4k.s -o %t/4k-input.obj
+# RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t.dir/absolute.s -o %t/absolute-input.obj
+# RUN: ruby %t.dir/patch-segdef.rb %t/4k-input.obj %t/4k.obj 6
+# RUN: ruby %t.dir/patch-segdef.rb %t/absolute-input.obj %t/absolute.obj 0
+# RUN: llvm-readobj --sections %t/main.obj | FileCheck %s --check-prefix=OMF16
+# RUN: llvm-readobj --sections %t/dword.obj | FileCheck %s --check-prefix=OMFDWORD
+# RUN: llvm-readobj --sections %t/page.obj | FileCheck %s --check-prefix=OMFPAGE
+# RUN: llvm-readobj --sections %t/4k.obj | FileCheck %s --check-prefix=OMF4K
+# RUN: llvm-readobj --sections %t/absolute.obj | FileCheck %s --check-prefix=OMFABS
+# RUN: ld.lld -m elf_ia16 -T %t.dir/com.ld %t/main.obj -o %t/main.elf
+# RUN: ld.lld -m elf_ia16 -T %t.dir/com.ld %t/dword.obj -o %t/dword.elf
+# RUN: ld.lld -m elf_ia16 -T %t.dir/com.ld %t/page.obj -o %t/page.elf
+# RUN: ld.lld -m elf_ia16 -T %t.dir/com.ld %t/4k.obj -o %t/4k.elf
+# RUN: ld.lld -m elf_ia16 -T %t.dir/com.ld %t/absolute.obj -o %t/absolute.elf
+# RUN: llvm-readobj --sections %t/main.elf | FileCheck %s --check-prefix=ELF16
+# RUN: llvm-readobj --sections %t/dword.elf | FileCheck %s --check-prefix=ELFDWORD
+# RUN: llvm-readobj --sections %t/page.elf | FileCheck %s --check-prefix=ELFPAGE
+# RUN: llvm-readobj --sections %t/4k.elf | FileCheck %s --check-prefix=ELF4K
+# RUN: llvm-readobj --sections %t/absolute.elf | FileCheck %s --check-prefix=ELFABS
+# RUN: llvm-nm -n --format=posix --defined-only %t/main.elf | FileCheck %s --check-prefix=SYM16
+# RUN: llvm-nm -n --format=posix --defined-only %t/dword.elf | FileCheck %s --check-prefix=SYMDWORD
+# RUN: llvm-nm -n --format=posix --defined-only %t/page.elf | FileCheck %s --check-prefix=SYMPAGE
+# RUN: llvm-nm -n --format=posix --defined-only %t/4k.elf | FileCheck %s --check-prefix=SYM4K
+# RUN: llvm-nm -n --format=posix --defined-only %t/absolute.elf | FileCheck %s --check-prefix=SYMABS
+
+# OMF16: Name: .bss.aligned8
+# OMF16-NEXT: Class: BSS
+# OMF16-NEXT: Length: 0x8
+# OMF16-NEXT: Alignment: 3
+# OMF16: Name: .bss.aligned16
+# OMF16-NEXT: Class: BSS
+# OMF16-NEXT: Length: 0x2
+# OMF16-NEXT: Alignment: 3
+# OMF16: Name: .bss.default
+# OMF16-NEXT: Class: BSS
+# OMF16-NEXT: Length: 0x2
+# OMF16-NEXT: Alignment: 2
+# ELF16: Name: .bss
+# ELF16: Address: 0x110
+# ELF16: AddressAlignment: 16
+# SYM16-DAG: aligned8 D 110 0
+# SYM16-DAG: aligned16 D 120 0
+# SYM16-DAG: default2 D 122 0
+
+# OMFDWORD: Name: .bss.dword
+# OMFDWORD-NEXT: Class: BSS
+# OMFDWORD-NEXT: Length: 0x2
+# OMFDWORD-NEXT: Alignment: 5
+# ELFDWORD: Name: .bss
+# ELFDWORD: Address: 0x110
+# ELFDWORD: AddressAlignment: 4
+# SYMDWORD: dword4 D 110 0
+
+# OMFPAGE: Name: .bss.page
+# OMFPAGE-NEXT: Class: BSS
+# OMFPAGE-NEXT: Length: 0x2
+# OMFPAGE-NEXT: Alignment: 4
+# ELFPAGE: Name: .bss
+# ELFPAGE: Address: 0x200
+# ELFPAGE: AddressAlignment: 256
+# SYMPAGE: page256 D 200 0
+
+# OMF4K: Name: .bss.4k
+# OMF4K-NEXT: Class: BSS
+# OMF4K-NEXT: Length: 0x2
+# OMF4K-NEXT: Alignment: 6
+# ELF4K: Name: .bss
+# ELF4K: Address: 0x1000
+# ELF4K: AddressAlignment: 4096
+# SYM4K: page4096 D 1000 0
+
+# The linker does not model OMF absolute-frame placement. Preserve its prior
+# word-aligned fallback for absolute SEGDEF records (alignment 0).
+# OMFABS: Name: .bss.absolute
+# OMFABS-NEXT: Class: BSS
+# OMFABS-NEXT: Length: 0x2
+# OMFABS-NEXT: Alignment: 0
+# ELFABS: Name: .bss
+# ELFABS: Address: 0x10C
+# ELFABS: AddressAlignment: 2
+# SYMABS: absolute2 D 10c 0
+
+#--- com.ld
+ENTRY(_start)
+SECTIONS {
+  . = 0x100;
+  .text : { *(.text.entry) *(.text .text.*) }
+  .rodata : { *(.rodata .rodata.*) }
+  .data : { *(.data .data.*) }
+  .bss : { *(.bss .bss.* COMMON) }
+  ASSERT(_start == 0x100, "COM probe entry must be at offset 0x100")
+  /DISCARD/ : { *(.comment .note.* .llvm_addrsig) }
+}
+
+#--- main.s
+.section .text.entry,"ax",@progbits
+.globl _start
+_start:
+  .space 12,0x90
+
+.section .bss.aligned8,"aw",@nobits
+.p2align 3
+.globl aligned8
+aligned8:
+  .space 8
+
+.section .bss.aligned16,"aw",@nobits
+.p2align 4
+.globl aligned16
+aligned16:
+  .space 2
+
+.section .bss.default,"aw",@nobits
+.p2align 1
+.globl default2
+default2:
+  .space 2
+
+#--- dword.s
+.section .text.entry,"ax",@progbits
+.globl _start
+_start:
+  .space 12,0x90
+.section .bss.dword,"aw",@nobits
+.p2align 2
+.globl dword4
+dword4:
+  .space 2
+
+#--- page.s
+.section .text.entry,"ax",@progbits
+.globl _start
+_start:
+  .space 12,0x90
+.section .bss.page,"aw",@nobits
+.p2align 8
+.globl page256
+page256:
+  .space 2
+
+#--- 4k.s
+.section .text.entry,"ax",@progbits
+.globl _start
+_start:
+  .space 12,0x90
+.section .bss.4k,"aw",@nobits
+.p2align 1
+.globl page4096
+page4096:
+  .space 2
+
+#--- absolute.s
+.section .text.entry,"ax",@progbits
+.globl _start
+_start:
+  .space 12,0x90
+.section .bss.absolute,"aw",@nobits
+.p2align 1
+.globl absolute2
+absolute2:
+  .space 2
+
+#--- patch-segdef.rb
+input, output, alignment = ARGV
+abort 'usage: patch-segdef.rb INPUT OUTPUT ALIGNMENT' unless
+  input && output && alignment && ARGV.size == 3
+alignment = Integer(alignment)
+abort 'alignment must fit in three bits' unless alignment.between?(0, 7)
+bytes = File.binread(input)
+offset = 0
+segdefs = 0
+patched = false
+
+while offset < bytes.bytesize
+  type = bytes.getbyte(offset)
+  length = bytes.byteslice(offset + 1, 2).unpack1('v')
+  total_size = 3 + length
+  if type == 0x98 || type == 0x99
+    segdefs += 1
+    if segdefs == 2
+      content = offset + 3
+      acbp = bytes.getbyte(content)
+      old_alignment = (acbp >> 5) & 7
+      abort "expected word-aligned SEGDEF, got alignment #{old_alignment}" unless old_alignment == 2
+
+      bytes.setbyte(content, (alignment << 5) | (acbp & 0x1f))
+      if alignment == 0
+        bytes.insert(content + 1, "\0\0\0".b)
+        length += 3
+        bytes[offset + 1, 2] = [length].pack('v')
+      end
+      checksum = offset + 2 + length
+      sum = bytes.byteslice(offset, checksum - offset).bytes.sum
+      bytes.setbyte(checksum, (-sum) & 0xff)
+      patched = true
+      break
+    end
+  end
+  offset += total_size
+end
+
+abort 'input has fewer than two SEGDEF records' unless patched
+File.binwrite(output, bytes)
