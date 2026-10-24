@@ -13,6 +13,10 @@ set(NEXT_ARCHIVE_TOOLS_INPUT_TEST
   "${CMAKE_CURRENT_LIST_DIR}/test-libc-archive-tools-inputs.rb")
 set(NEXT_ARCHIVE_TOOLS_GRAPH_TEST
   "${CMAKE_CURRENT_LIST_DIR}/test-libc-archive-tools-graph.rb")
+set(NEXT_ARCHIVE_ANSI_REFERENCE_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libc-ansi-test-references.rb")
+set(NEXT_ARCHIVE_ANSI_REFERENCE_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libc-ansi-test-references.rb")
 set(NEXT_ARCHIVE_TOOLS_SOURCES
   "${NEXT_SOURCE_ROOT}/cc-31.1/misc/ar.c"
   "${NEXT_SOURCE_ROOT}/cc-31.1/misc/ranlib.c"
@@ -40,7 +44,9 @@ foreach(input IN ITEMS
     "${NEXT_ARCHIVE_TOOLS_INPUT_MANIFEST}"
     "${NEXT_ARCHIVE_TOOLS_INPUT_CHECKER}"
     "${NEXT_ARCHIVE_TOOLS_INPUT_TEST}"
-    "${NEXT_ARCHIVE_TOOLS_GRAPH_TEST}")
+    "${NEXT_ARCHIVE_TOOLS_GRAPH_TEST}"
+    "${NEXT_ARCHIVE_ANSI_REFERENCE_CHECKER}"
+    "${NEXT_ARCHIVE_ANSI_REFERENCE_TEST}")
   if(NOT EXISTS "${input}" OR IS_DIRECTORY "${input}")
     message(FATAL_ERROR "Missing maintained archive-tools policy input: ${input}")
   endif()
@@ -55,7 +61,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_ARCHIVE_TOOLS_INPUT_MANIFEST}"
   "${NEXT_ARCHIVE_TOOLS_INPUT_CHECKER}"
   "${NEXT_ARCHIVE_TOOLS_INPUT_TEST}"
-  "${NEXT_ARCHIVE_TOOLS_GRAPH_TEST}")
+  "${NEXT_ARCHIVE_TOOLS_GRAPH_TEST}"
+  "${NEXT_ARCHIVE_ANSI_REFERENCE_CHECKER}"
+  "${NEXT_ARCHIVE_ANSI_REFERENCE_TEST}")
 
 add_custom_target(nextstep-original-libc-archive-tools-source-identity
   COMMAND "${NEXT_RUBY}" "${NEXT_ARCHIVE_TOOLS_INPUT_CHECKER}"
@@ -137,6 +145,23 @@ add_custom_target(nextstep-original-libc-archive-tools
 # it is not needed by the five bootstrap tools.
 add_custom_target(nextstep-original-libc-archive-ansi-test
   DEPENDS next_original_archive_ansi_test)
+add_custom_target(nextstep-check-original-libc-archive-ansi-test
+  COMMAND "${NEXT_RUBY}" "${NEXT_ARCHIVE_ANSI_REFERENCE_CHECKER}"
+    --source "${NEXT_SOURCE_ROOT}/libc-34.1/libc/ANSI_TEST.c"
+    --object "$<TARGET_OBJECTS:next_original_archive_ansi_test>"
+    --nm "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+  DEPENDS next_original_archive_ansi_test
+    "${NEXT_ARCHIVE_ANSI_REFERENCE_CHECKER}"
+    "${NEXT_SOURCE_ROOT}/libc-34.1/libc/ANSI_TEST.c"
+    "${NEXT_TOOLCHAIN}/bin/llvm-nm"
+  COMMENT "Checking original ANSI_TEST undefined declaration references"
+  VERBATIM)
+add_custom_target(nextstep-test-original-libc-archive-ansi-references
+  COMMAND "${NEXT_RUBY}" "${NEXT_ARCHIVE_ANSI_REFERENCE_TEST}"
+  DEPENDS "${NEXT_ARCHIVE_ANSI_REFERENCE_CHECKER}"
+    "${NEXT_ARCHIVE_ANSI_REFERENCE_TEST}"
+  COMMENT "Testing original ANSI_TEST reference checker fixtures"
+  VERBATIM)
 add_custom_target(nextstep-test-original-libc-archive-tools
   COMMAND "${NEXT_RUBY}" "${NEXT_ARCHIVE_TOOLS_INPUT_TEST}"
   DEPENDS nextstep-original-libc-archive-tools-source-identity
