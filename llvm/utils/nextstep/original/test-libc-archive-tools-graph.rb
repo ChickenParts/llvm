@@ -37,7 +37,7 @@ tool_dependencies, status = Open3.capture2('ninja', '-C', enabled_build, '-t', '
   'nextstep-original-libc-archive-tools')
 abort "could not inspect archive-tools dependencies: #{tool_dependencies}" unless status.success?
 if tool_dependencies.include?('next_original_archive_ansi_test')
-  abort 'five-tool target must not depend on the separately blocked ANSI declaration object'
+  abort 'five-tool target must not depend on the separate ANSI declaration object'
 end
 
 unexpected = required & disabled_targets

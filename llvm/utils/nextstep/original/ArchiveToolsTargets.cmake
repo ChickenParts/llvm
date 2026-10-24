@@ -121,7 +121,8 @@ target_link_libraries(next_original_archive_tsort PRIVATE sys_s)
 
 add_library(next_original_archive_ansi_test OBJECT EXCLUDE_FROM_ALL
   "${NEXT_SOURCE_ROOT}/libc-34.1/libc/ANSI_TEST.c")
-target_compile_options(next_original_archive_ansi_test PRIVATE -femit-all-decls)
+target_compile_options(next_original_archive_ansi_test PRIVATE
+  -femit-all-decls -fgnu-object-redecl-qualifiers)
 target_compile_definitions(next_original_archive_ansi_test PRIVATE NeXT_MOD)
 target_link_libraries(next_original_archive_ansi_test PRIVATE next_original_policy)
 target_include_directories(next_original_archive_ansi_test BEFORE PRIVATE
@@ -132,9 +133,8 @@ add_dependencies(next_original_archive_ansi_test
 add_custom_target(nextstep-original-libc-archive-tools
   DEPENDS next_original_archive_ar next_original_archive_ranlib
     next_original_archive_indr next_original_archive_nm next_original_archive_tsort)
-# ANSI_TEST currently exposes a volatile errno redeclaration rejected by the
-# compiler. Keep its original-source object explicit and separate until an
-# approved compatibility mode exists; it is not a prerequisite of the tools.
+# The approved qualifier mode is scoped to the original declaration checker;
+# it is not needed by the five bootstrap tools.
 add_custom_target(nextstep-original-libc-archive-ansi-test
   DEPENDS next_original_archive_ansi_test)
 add_custom_target(nextstep-test-original-libc-archive-tools
