@@ -155,8 +155,8 @@ void WinException::endFunction(const MachineFunction *MF) {
       emitCSpecificHandlerTable(MF);
     else if (Per == EHPersonality::MSVC_X86SEH)
       emitExceptHandlerTable(MF);
-    else if (Per == EHPersonality::MSVC_CXX)
-      emitCXXFrameHandler3Table(MF);
+    else if (isMSVCCXXPersonality(Per))
+      emitCXXFrameHandlerTable(MF, Per == EHPersonality::MSVC_CXX_V1);
     else if (Per == EHPersonality::CoreCLR)
       emitCLRExceptionTable(MF);
     else
@@ -263,7 +263,7 @@ void WinException::endFuncletImpl() {
     if (F.hasPersonalityFn())
       Per = classifyEHPersonality(F.getPersonalityFn()->stripPointerCasts());
 
-    if (Per == EHPersonality::MSVC_CXX && shouldEmitPersonality &&
+    if (isMSVCCXXPersonality(Per) && shouldEmitPersonality &&
         !CurrentFuncletEntry->isCleanupFuncletEntry()) {
       // Emit an UNWIND_INFO struct describing the prologue.
       Asm->OutStreamer->emitWinEHHandlerData();
@@ -666,7 +666,8 @@ void WinException::emitSEHActionsForRange(const WinEHFuncInfo &FuncInfo,
   }
 }
 
-void WinException::emitCXXFrameHandler3Table(const MachineFunction *MF) {
+void WinException::emitCXXFrameHandlerTable(const MachineFunction *MF,
+                                            bool IsMSVCXXV1) {
   const Function &F = MF->getFunction();
   auto &OS = *Asm->OutStreamer;
   const WinEHFuncInfo &FuncInfo = *MF->getWinEHFuncInfo();
@@ -690,7 +691,7 @@ void WinException::emitCXXFrameHandler3Table(const MachineFunction *MF) {
   // second check further below) can be removed if MS C++ unwinding is
   // implemented for ARM, when test/CodeGen/ARM/Windows/wineh-basic.ll
   // passes without the check.
-  if (Asm->MAI.usesWindowsCFI() &&
+  if (!IsMSVCXXV1 && Asm->MAI.usesWindowsCFI() &&
       FuncInfo.UnwindHelpFrameIdx != std::numeric_limits<int>::max())
     UnwindHelpOffset =
         getFrameIndexOffset(FuncInfo.UnwindHelpFrameIdx, FuncInfo);
@@ -714,6 +715,8 @@ void WinException::emitCXXFrameHandler3Table(const MachineFunction *MF) {
       OS.AddComment(Comment);
   };
 
+  // The Handler1 FuncInfo ends after ESTypeList. Handler3 adds EHFlags and, on
+  // non-x86 targets, UnwindHelp.
   // FuncInfo {
   //   uint32_t           MagicNumber
   //   int32_t            MaxState;
@@ -722,7 +725,7 @@ void WinException::emitCXXFrameHandler3Table(const MachineFunction *MF) {
   //   TryBlockMapEntry  *TryBlockMap;
   //   uint32_t           IPMapEntries; // always 0 for x86
   //   IPToStateMapEntry *IPToStateMap; // always 0 for x86
-  //   uint32_t           UnwindHelp;   // non-x86 only
+  //   uint32_t           UnwindHelp;   // non-x86 only, Handler3 only
   //   ESTypeList        *ESTypeList;
   //   int32_t            EHFlags;
   // }
@@ -733,7 +736,7 @@ void WinException::emitCXXFrameHandler3Table(const MachineFunction *MF) {
   OS.emitLabel(FuncInfoXData);
 
   AddComment("MagicNumber");
-  OS.emitInt32(0x19930522);
+  OS.emitInt32(IsMSVCXXV1 ? 0x19930520 : 0x19930522);
 
   AddComment("MaxState");
   OS.emitInt32(FuncInfo.CxxUnwindMap.size());
@@ -753,7 +756,7 @@ void WinException::emitCXXFrameHandler3Table(const MachineFunction *MF) {
   AddComment("IPToStateXData");
   OS.emitValue(create32bitRef(IPToStateXData), 4);
 
-  if (Asm->MAI.usesWindowsCFI() &&
+  if (!IsMSVCXXV1 && Asm->MAI.usesWindowsCFI() &&
       FuncInfo.UnwindHelpFrameIdx != std::numeric_limits<int>::max()) {
     AddComment("UnwindHelp");
     OS.emitInt32(UnwindHelpOffset);
@@ -762,11 +765,13 @@ void WinException::emitCXXFrameHandler3Table(const MachineFunction *MF) {
   AddComment("ESTypeList");
   OS.emitInt32(0);
 
-  AddComment("EHFlags");
-  if (MMI->getModule()->getModuleFlag("eh-asynch")) {
-    OS.emitInt32(0);
-  } else {
-    OS.emitInt32(1);
+  if (!IsMSVCXXV1) {
+    AddComment("EHFlags");
+    if (MMI->getModule()->getModuleFlag("eh-asynch")) {
+      OS.emitInt32(0);
+    } else {
+      OS.emitInt32(1);
+    }
   }
 
   // UnwindMapEntry {
