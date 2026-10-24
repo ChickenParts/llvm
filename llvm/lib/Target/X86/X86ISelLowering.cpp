@@ -39425,12 +39425,14 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
       SinkMBB->addLiveIn(X86::EFLAGS);
     }
 
-    // INLINEASM_BR remains in BB, so keep its indirect-target edges there.
-    // Removing them before transferring successors leaves their PHI operands
-    // attached to BB while the fallthrough successors move to SinkMBB.
+    // INLINEASM_BR instructions before this pseudo remain in BB, so keep their
+    // indirect-target edges there. Later INLINEASM_BR instructions move to
+    // SinkMBB with their successors.
     SmallVector<MachineBasicBlock *, 2> InlineAsmBrTargets;
     if (BB->mayHaveInlineAsmBr()) {
       for (MachineInstr &ParentMI : *BB) {
+        if (&ParentMI == &MI)
+          break;
         if (ParentMI.getOpcode() != TargetOpcode::INLINEASM_BR)
           continue;
         for (MachineOperand &MO : ParentMI.operands())
@@ -39452,7 +39454,7 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     BB->addSuccessor(FalseMBB);
     for (MachineBasicBlock *Target : InlineAsmBrTargets)
       if (!BB->isSuccessor(Target))
-        BB->addSuccessor(Target, BranchProbability::getZero());
+        BB->addSuccessor(Target);
     FalseMBB->addSuccessor(SinkMBB);
 
     X86::CondCode CC = X86::CondCode(MI.getOperand(1).getImm());
