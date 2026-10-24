@@ -168,11 +168,14 @@ before each standalone compilation. The C member uses `next_original_policy`
 and the already-qualified `-fnext-pointer-target-qualifier-compat` mode. The
 assembly members use the original `ASSEMBLER`/`__GNU__` profile, the existing
 `-fgnu-escaped-hash` mode, and native MC. The checker requires exactly these
-five archive members and their measured definitions; it records unresolved
-providers including `_cthread_set_errno_self`, `_errno`, `_localtime`, and
-`_syscall`. Historical header warnings remain visible. This target establishes
-object/archive construction only; it does not qualify syscall behavior, full
-libc closure, guest execution, or a complete runtime.
+five archive members and their measured definitions; in isolation, the archive
+has unresolved providers including `_cthread_set_errno_self`, `_errno`,
+`_localtime`, and `_syscall`. The separate startup-closure subset below includes
+`next/sys/syscall.s` and defines `_syscall`; `_localtime` remains outside that
+exact subset and is not currently pulled into startup reachability. Historical
+header warnings remain visible. This target establishes object/archive
+construction only; it does not qualify syscall behavior, full libc closure,
+guest execution, or a complete runtime.
 
 ## Original libc startup-closure provider subset
 

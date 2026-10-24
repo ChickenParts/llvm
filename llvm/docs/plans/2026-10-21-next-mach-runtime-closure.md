@@ -173,7 +173,7 @@ manifest also pins the original `next/sys/Makefile` hash.
 
 `libnext-original-libc-syscall-providers.a` contains exactly the five selected
 members and exports `__exit`, `_getrlimit`, `_write`, `cerror`, and
-`_gettimeofday`. Its measured unresolved providers are
+`_gettimeofday`. In this archive's isolated inventory, unresolved providers are
 `_cthread_set_errno_self`, `_errno`, `_localtime`, and `_syscall` (plus the
 assembly calls to `cerror`). The original source groups contain the corresponding
 thread errno, `errno.c`, `ctime.c`, and `syscall.s` providers. This archive is a
@@ -201,7 +201,9 @@ assembly members from the original `ansi`, `gen`, `next/ansi`, `next/gen`, and
 hashes, and 20 headers found in the measured dependency scan. The maintained
 Ninja run checked qualified MIG identity first, then source, recipe, and header
 identity before any standalone compile. The archive checker verifies exactly
-these 30 members and the 116 measured global definitions.
+these 30 members and the 116 measured global definitions. This set includes
+`next/sys/syscall.s` and defines `_syscall`; `_localtime` is outside the exact
+30 sources and is not currently pulled into the startup closure.
 
 All 30 maintained objects are byte-identical to the direct native probe under
 `/mnt/build/llvm/next217-closure-20261024/`. The archive
