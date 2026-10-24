@@ -65571,12 +65571,21 @@ SDValue X86TargetLowering::LowerAsmOutputForConstraint(
 
   if (Subtarget.isIA16()) {
     // EFLAGS is an i32 register class, but IA-16 does not support a general
-    // i32 CopyFromReg. Consume the INLINEASM glue directly with SETcc instead
-    // of materializing EFLAGS as an integer value.
-    SDValue CC(DAG.getMachineNode(
-                   X86::SETCCr, DL, MVT::i8,
-                   DAG.getTargetConstant(Cond, DL, MVT::i8), Glue),
-               0);
+    // i32 CopyFromReg. Use the selected SETcc instruction directly instead of
+    // materializing EFLAGS as an integer value. The 8086 pseudo expands to a
+    // branch sequence, while 386+ targets use the hardware SETcc instruction.
+    // Return glue to chain each flag-output extraction: an INLINEASM's glue
+    // result may only have one user.
+    SmallVector<SDValue, 2> Ops = {
+        DAG.getTargetConstant(Cond, DL, MVT::i8)};
+    if (Glue.getNode())
+      Ops.push_back(Glue);
+    unsigned SetCCOpcode =
+        Subtarget.hasISA386() ? X86::SETCCr : X86::SETCC_IA16;
+    SDNode *SetCC = DAG.getMachineNode(
+        SetCCOpcode, DL, DAG.getVTList(MVT::i8, MVT::Glue), Ops);
+    Glue = SetCC->getValue(1);
+    SDValue CC(SetCC, 0);
     return DAG.getZExtOrTrunc(CC, DL, OpInfo.ConstraintVT);
   }
 
@@ -66168,8 +66177,12 @@ X86TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
     }
   }
 
-  if (parseConstraintCode(Constraint) != X86::COND_INVALID)
+  if (parseConstraintCode(Constraint) != X86::COND_INVALID) {
+    if (Subtarget.isIA16())
+      return {0U, VT == MVT::i8 || VT == MVT::i1 ? &X86::GR8RegClass
+                                                : &X86::GR16RegClass};
     return std::make_pair(0U, &X86::GR32RegClass);
+  }
 
   // Use the default implementation in TargetLowering to convert the register
   // constraint into a member of a register class.
