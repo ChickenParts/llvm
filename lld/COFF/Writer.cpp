@@ -883,18 +883,54 @@ void Writer::fixPartialSectionChars(StringRef name, uint32_t chars) {
   }
 }
 
-// Sort concrete section chunks from GNU import libraries.
+// Sort concrete section chunks from long-format import libraries.
 //
-// GNU binutils doesn't use short import files, but instead produces import
-// libraries that consist of object files, with section chunks for the .idata$*
-// sections. These are linked just as regular static libraries. Each import
-// library consists of one header object, one object file for every imported
-// symbol, and one trailer object. In order for the .idata tables/lists to
-// be formed correctly, the section chunks within each .idata$* section need
-// to be grouped by library, and sorted alphabetically within each library
-// (which makes sure the header comes first and the trailer last).
+// GNU binutils and older Microsoft linkers produce import libraries that
+// consist of object files with .idata$* sections. These are linked just as
+// regular static libraries. In order for the .idata tables/lists to be formed
+// correctly, the section chunks within each .idata$* section need to be
+// grouped by library, with the descriptor/header contributions first and the
+// null descriptor/trailer contributions last. Member-name ordering handles
+// GNU libraries, while the section roles handle archives such as old MSVC
+// libraries whose members all have the same basename.
+static unsigned getImportChunkSortOrder(ObjFile *file) {
+  bool hasDescriptor = false;
+  bool hasNullDescriptor = false;
+  for (Chunk *chunk : file->getChunks()) {
+    StringRef sectionName = chunk->getSectionName();
+    hasDescriptor |= sectionName == ".idata$2";
+    hasNullDescriptor |= sectionName == ".idata$3";
+  }
+  if (hasDescriptor)
+    return 0;
+  if (hasNullDescriptor)
+    return 2;
+
+  // GNU import-library trailers may not have an .idata$3 section. Their
+  // exported DLL-name symbol identifies the final .idata$7 contribution.
+  for (Symbol *sym : file->getSymbols()) {
+    auto *def = dyn_cast<DefinedRegular>(sym);
+    if (!def || !def->getCOFFSymbol().isExternal() ||
+        !def->getName().ends_with("_iname"))
+      continue;
+    SectionChunk *section = def->getChunk();
+    if (section && section->getSectionName() == ".idata$7")
+      return 2;
+  }
+  return 1;
+}
+
 bool Writer::fixGnuImportChunks() {
   uint32_t rdata = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ;
+  DenseMap<ObjFile *, unsigned> importChunkSortOrder;
+  auto getSortOrder = [&](ObjFile *file) {
+    auto it = importChunkSortOrder.find(file);
+    if (it != importChunkSortOrder.end())
+      return it->second;
+    unsigned order = getImportChunkSortOrder(file);
+    importChunkSortOrder[file] = order;
+    return order;
+  };
 
   // Make sure all .idata$* section chunks are mapped as RDATA in order to
   // be sorted into the same sections as our own synthesized .idata chunks.
@@ -918,14 +954,16 @@ bool Writer::fixGnuImportChunks() {
         // S is not less than T.
         return sc1 != nullptr;
       }
-      // Make a string with "libraryname/objectfile" for sorting, achieving
-      // both grouping by library and sorting of objects within a library,
-      // at once.
+      // Preserve the established archive/member ordering. If member names
+      // collide, use section roles to keep the descriptor/header and
+      // null-descriptor/trailer contributions around the imported entries.
       std::string key1 =
           (sc1->file->parentName + "/" + sc1->file->getName()).str();
       std::string key2 =
           (sc2->file->parentName + "/" + sc2->file->getName()).str();
-      return key1 < key2;
+      if (key1 != key2)
+        return key1 < key2;
+      return getSortOrder(sc1->file) < getSortOrder(sc2->file);
     });
   }
   return hasIdata;

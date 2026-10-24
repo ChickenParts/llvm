@@ -1,0 +1,26 @@
+# REQUIRES: x86
+# Verify that long-format import libraries with duplicate member filenames
+# still place their descriptor's ILT pointer at the start of the table.
+#
+# RUN: mkdir -p %t/head %t/func %t/tail
+# RUN: llvm-mc -triple=x86_64-windows-gnu %p/Inputs/gnu-implib-head.s -filetype=obj -o %t/head/member.obj
+# RUN: llvm-mc -triple=x86_64-windows-gnu %p/Inputs/gnu-implib-func.s -filetype=obj -o %t/func/member.obj
+# RUN: llvm-mc -triple=x86_64-windows-gnu %p/Inputs/gnu-implib-tail.s -filetype=obj -o %t/tail/member.obj
+# RUN: llvm-ar qcs %t-implib.a %t/head/member.obj %t/func/member.obj %t/tail/member.obj
+# RUN: lld-link -out:%t.exe -entry:main -subsystem:console \
+# RUN:   %p/Inputs/hello64.obj %p/Inputs/std64.lib %t-implib.a \
+# RUN:   -include:func -include:__test_lib_iname
+# RUN: llvm-readobj --coff-imports %t.exe | FileCheck %s
+
+# The archive is in header/function/trailer order, but archive extraction first
+# selects the trailer and function objects, then follows the function's
+# references to the header. All three members have the same basename, so the
+# linker must use their section roles to keep the header's table-start symbols
+# first and the trailer's zero terminators last.
+
+# CHECK:      Import {
+# CHECK-NEXT:   Name: foo.dll
+# CHECK-NEXT:   ImportLookupTableRVA: {{0x[0-9A-Fa-f]+}}
+# CHECK-NEXT:   ImportAddressTableRVA: {{0x[0-9A-Fa-f]+}}
+# CHECK-NEXT:   Symbol: func (0)
+# CHECK-NEXT: }
