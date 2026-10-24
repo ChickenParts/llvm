@@ -372,3 +372,26 @@ not the final historically ordered libc, profiling qualification or guest tests.
 `_setjmp.o` supplies the non-signal jump pair; do not describe it as acceptance
 of signal-saving `setjmp.s`. Evidence lives in `memory-audit/` and
 `memory-maintained-{configure,build}.log` under the current #217 artifact root.
+
+### Native thread archive checkpoint after the TST fix
+
+The recorded lock.s failure was a native MC gap: TableGen lacked the byte TST
+address-indirect form while providing its operand class and long counterpart.
+Adding `TST8j` clears both original `tstb a0@` sites without source changes.
+The feature compiler/MC build succeeds; all 113 M68k arithmetic MC regressions
+pass, including exact Sun syntax encoding `[0x4a,0x10]` and rejection of a bare
+address register. Actual original lock.o disassembly confirms both byte tests,
+real spin/mutex entry points, TAS and CAS sequences.
+
+The maintained full `nextstep-original-libc-threads` target now passes with
+native feature MC, producing exactly fourteen members and passing the archive
+symbol checker. The MIG identity checker runs first. A coordinator reconfigure
+initially used the wrong source-directory path for the existing CMake cache;
+rerunning with the existing source location and explicit feature MC clears
+that host configuration error. No build cache or original input was deleted.
+
+This is object/archive qualification only. The original missing-return trap
+contract, omitted historical inline optimizer and full coherent runtime remain
+open as described above. Evidence under the current #217 artifact root:
+`m68k-tst-feature-build.log`, `m68k-tst-arithmetic-lit.log`,
+`threads-feature-archive.log`, and `original-thread-lock-disassembly.txt`.
