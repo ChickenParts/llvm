@@ -191,3 +191,15 @@ The output is `lib/libnext-original-libc-mach-traps.a` containing only
 `mach_traps.o`. No assembly translation is involved. This remains object/archive
 acceptance, without a claim of PROF behavior, kernel wire/API compatibility or
 a complete linked static runtime.
+
+The optional `NEXT_LIBC_BUILD_MEMORY_CORE=ON` adds
+`nextstep-original-libc-memory-core`, producing
+`lib/libnext-original-libc-memory-core.a` from original `next/gen/{bcopy,bzero,strncpy,_setjmp}.s`
+and `next/ansi/memmove.s`. This is a five-member prerequisite archive, not the
+historical complete ordered libc. It uses native CPP/MC with the original
+`__GNU__` assembly profile documented in `cc-31.1/cc/gcc.c`, selecting
+`cframe.h`'s native `##` branch. No comment-pasting emulation or assembly
+translation is used. `_setjmp.s` contains the non-signal `_setjmp`/`_longjmp`
+entries; signal-saving `setjmp.s`, profiling variants and guest semantic
+acceptance are separate gates. This target does not install or replace a
+consumer runtime.

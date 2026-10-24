@@ -290,3 +290,18 @@ symbols; disassembly shows original trap #3 sequences and supplied immediate
 numbers. Four historical CPP trailing-token warnings remain visible. No source
 or assembly was rewritten. This accepts the original STD trap object/archive
 prerequisite only; PROF behavior and actual kernel/runtime calls remain to test.
+
+## Native memory and jump assembly prerequisites
+
+A fresh isolated Ninja audit of the original memory/jump inputs initially
+selected the non-GNU `cframe.h` branch and rejected split `_ name` labels.
+Original `cc-31.1/cc/gcc.c` lines 243/261 explicitly supply `__GNU__` for assembly.
+Selecting that existing source profile, alongside the already-qualified escaped
+hash mode, allows all five original inputs to assemble natively without edits.
+The maintained optional `NEXT_LIBC_BUILD_MEMORY_CORE=ON` /
+`nextstep-original-libc-memory-core` target now builds exact members `bcopy.o`,
+`bzero.o`, `strncpy.o`, `_setjmp.o`, `memmove.o`. These are bounded STD prerequisites,
+not the final historically ordered libc, profiling qualification or guest tests.
+`_setjmp.o` supplies the non-signal jump pair; do not describe it as acceptance
+of signal-saving `setjmp.s`. Evidence lives in `memory-audit/` and
+`memory-maintained-{configure,build}.log` under the current #217 artifact root.
