@@ -30,12 +30,14 @@ int checks() {
   }
   if (!rethrowCaught) return 13;
   int classCaught = 0;
+  int destructionsInCatch = -1;
   try { throw Marker(23); }
   catch (const Marker &value) {
     if (value.value != 23) return 20;
     classCaught = 1;
+    destructionsInCatch = markerDestructions;
   } catch (...) { return 21; }
-  if (!classCaught || markerDestructions < 1) return 22;
+  if (!classCaught || markerDestructions != destructionsInCatch + 1) return 22;
   return 0;
 }
 extern "C" int entry() { return checks(); }
