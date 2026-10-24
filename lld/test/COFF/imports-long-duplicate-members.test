@@ -1,0 +1,39 @@
+# REQUIRES: x86
+# Verify long-format COFF import tables when all archive members have the
+# same basename and lazy extraction loads the descriptor last.
+#
+# RUN: split-file %s %t.dir
+# RUN: mkdir -p %t/head %t/func %t/tail
+# RUN: llvm-mc -triple=i686-windows-msvc %p/Inputs/long-implib-head.s -filetype=obj -o %t/head/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %p/Inputs/long-implib-func.s -filetype=obj -o %t/func/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %p/Inputs/long-implib-tail.s -filetype=obj -o %t/tail/member.obj
+# RUN: llvm-mc -triple=i686-windows-msvc %t.dir/main.s -filetype=obj -o %t/main.obj
+# RUN: llvm-ar qcs %t-implib.lib %t/head/member.obj %t/func/member.obj %t/tail/member.obj
+# RUN: lld-link /nologo /out:%t.exe /entry:main /subsystem:console /machine:x86 /safeseh:no \
+# RUN:   /include:func /include:NULL_IMPORT_DESCRIPTOR %t/main.obj %t-implib.lib
+# RUN: llvm-readobj --coff-imports %t.exe | FileCheck %s
+# RUN: llvm-objdump -s -j .rdata %t.exe | FileCheck %s --check-prefix=TABLES
+
+# The null descriptor is forced in first, followed by the function object; the
+# function's reference then loads the descriptor/header last. With duplicate
+# member names, preserve the header and trailer roles when breaking sort ties.
+
+# CHECK:      Import {
+# CHECK-NEXT:   Name: MSVCRT20.dll
+# CHECK-NEXT:   ImportLookupTableRVA: {{0x[0-9A-Fa-f]+}}
+# CHECK-NEXT:   ImportAddressTableRVA: {{0x[0-9A-Fa-f]+}}
+# CHECK-NEXT:   Symbol: func (0)
+# CHECK-NEXT: }
+
+# Both descriptor pointers address their first table entries, and the IAT
+# entry contains the function's hint/name RVA after the lookup terminator.
+# TABLES: 402000 3c200000
+# TABLES: 402010 44200000
+# TABLES: 402040 00000000 4c200000
+
+#--- main.s
+        .text
+        .globl _main
+_main:
+        call func
+        ret
