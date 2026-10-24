@@ -39413,6 +39413,13 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     FalseMBB->setCallFrameSize(CallFrameSize);
     SinkMBB->setCallFrameSize(CallFrameSize);
 
+    // If another instruction reads EFLAGS after this pseudo, the branch
+    // sequence must preserve the flags along both paths into SinkMBB.
+    if (isPhysRegUsedAfter(X86::EFLAGS, MI)) {
+      FalseMBB->addLiveIn(X86::EFLAGS);
+      SinkMBB->addLiveIn(X86::EFLAGS);
+    }
+
     // Transfer the remainder of BB and its successor edges to SinkMBB.
     SinkMBB->splice(SinkMBB->end(), BB,
                     std::next(MachineBasicBlock::iterator(MI)), BB->end());
