@@ -100,6 +100,9 @@ void MSDOS::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddAllArgs(CmdArgs, options::OPT_L);
   TC.AddFilePathLibArgs(Args, CmdArgs);
 
+  if (auto LTO = TC.getLTOMode(Args); LTO != LTOK_None)
+    addLTOOptions(TC, Args, CmdArgs, Output, Inputs, LTO == LTOK_Thin);
+
   // Add the relocatable inputs.
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
 
