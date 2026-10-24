@@ -1266,14 +1266,31 @@ public:
                       StringRef CPU,
                       const std::vector<std::string> &FeaturesVec)
       const override {
+    StringRef EffectiveCPU = llvm::X86::canonicalizeIA16CPUName(CPU);
+    // The backend's isa-386 feature is the CPU-floor bit for 32-bit state.
+    // Seed it from the canonical IA-16 CPU so +x87 alone cannot make an 8086
+    // caller appear compatible with an i386-targeted always-inline helper.
+    // Keep explicit feature flags after this default so an intentional
+    // low-level target-feature override retains its usual precedence.
+    const llvm::X86::CPUKind EffectiveKind =
+        llvm::X86::parseArchX86(EffectiveCPU);
+    const bool HasISA386 =
+        EffectiveKind != llvm::X86::CK_None &&
+        EffectiveKind != llvm::X86::CK_8086 &&
+        EffectiveKind != llvm::X86::CK_80186 &&
+        EffectiveKind != llvm::X86::CK_80286 &&
+        EffectiveKind != llvm::X86::CK_V20 &&
+        EffectiveKind != llvm::X86::CK_V30;
+    std::vector<std::string> UpdatedFeatures;
+    UpdatedFeatures.reserve(FeaturesVec.size() + 4);
+    UpdatedFeatures.push_back(HasISA386 ? "+isa-386" : "-isa-386");
+    UpdatedFeatures.insert(UpdatedFeatures.end(), FeaturesVec.begin(),
+                           FeaturesVec.end());
     // Always inject 16-bit mode features for IA-16 targets so that
     // per-function subtargets get the correct mode.
-    std::vector<std::string> UpdatedFeatures(FeaturesVec.begin(),
-                                             FeaturesVec.end());
     UpdatedFeatures.push_back("+16bit-mode");
     UpdatedFeatures.push_back("-32bit-mode");
     UpdatedFeatures.push_back("-64bit-mode");
-    StringRef EffectiveCPU = llvm::X86::canonicalizeIA16CPUName(CPU);
     return X86TargetInfo::initFeatureMap(Features, Diags, EffectiveCPU,
                                          UpdatedFeatures);
   }
