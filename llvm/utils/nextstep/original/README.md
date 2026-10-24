@@ -392,11 +392,27 @@ object.
 
 The `ANSI_TEST.c` object remains explicitly available as
 `nextstep-original-libc-archive-ansi-test` and is not part of the five-tool
-build. The unchanged source currently fails because it redeclares `errno` as
-`volatile int` after the pinned `usr.include/errno.h` declaration of `int`.
-`-femit-all-decls` remains enabled so a future approved compile can check that
-the parenthesized declaration references survived; this target has not compiled
-and no `IND_LIST` declaration check or runtime result is claimed.
+build. Its scoped, approved `-fgnu-object-redecl-qualifiers` mode preserves the
+block-local `volatile int errno` after the file-scope `extern int errno` without
+changing either original declaration. `-femit-all-decls` retains all 141
+parenthesized ANSI function references in the qualified object. This compile
+check alone does not qualify the derived `IND_LIST` or archive runtime.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_VERSION=ON` exposes
+`nextstep-original-libc-runtime-version`. Set
+`NEXT_LIBC_RUNTIME_VERSION_RECEIPT_DIR` to the extracted original
+`vers_string.csh`, `libc_vers.raw.c`, `version-results.txt`, and `version.stderr`
+receipt. The target verifies the original generator and successful receipt,
+preserves the generated historical version declaration byte for byte, then adds
+the authorized separate `LLVM_GIT` and `OVERLAY_GIT` metadata strings.
+`NEXT_LIBC_RUNTIME_OVERLAY_GIT_HASH` can pin the overlay revision explicitly;
+otherwise the current checkout revision is recorded. The compiler revision
+comes from `clang --version`. The historical timestamp is guest metadata,
+not the current host build time. `-fkeep-static-consts` retains all three
+strings; source and object hashes are recorded in the final receipt. The
+license-free mutation tests are available as
+`nextstep-test-original-libc-runtime-version`. This unit imports and compiles
+the version member; it does not assemble or qualify the runtime archive.
 
 The tool binaries use `next_original_policy`, `EXPORT_BOOLEAN`, and the
 original include order `cc-31.1/include`, `libc-34.1/usr.include`, matching
