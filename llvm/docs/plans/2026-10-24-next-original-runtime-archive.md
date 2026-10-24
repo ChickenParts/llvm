@@ -75,6 +75,15 @@ archive parsing and all member-byte comparisons pass. This listing caveat
 does not justify editing original source or treating that text as an archive
 identity check.
 
+Independent structural review finds 424 entries in the raw sorted archive
+index and 613 in the final index, with valid string starts, actual archive
+member offsets, sorted names and no trailing archive bytes. The final archive
+contains 299 object members, including 189 genuine `INDRxxxxx.o` members.
+`llvm-nm --print-armap` reports an unexpected EOF on these original sorted
+indexes, although it continues listing member symbols. That inspection path
+is not used as index validation; structural checks and the actual LLD links
+are the evidence. Track the tool compatibility failure separately.
+
 The unchanged ANSI_TEST has all 141 required parenthesized function references
 among 146 undefined symbols. Native original `nm -g`, the exact Makefile's
 TUDCB/name filter, and sorted symmetric difference yield 189 IND_LIST names.
