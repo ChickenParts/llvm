@@ -34776,10 +34776,10 @@ static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
   // AS3 = far data, AS4 = huge data, AS6 = far code.
   if (Src.getValueType() == MVT::i16 && DstVT == MVT::i32 &&
       (DstAS == 3 || DstAS == 4 || DstAS == 6)) {
-    // Prefer CS for code pointers; data pointers use SS only for an explicit
-    // near-stack source, and DS otherwise.
+    // Near-code sources use CS; far-code destinations retain their historical
+    // CS selection. Near-stack sources use SS, and other data uses DS.
     unsigned SegReg = X86::DS;
-    if (DstAS == 6)
+    if (SrcAS == 1 || SrcAS == 5 || DstAS == 6)
       SegReg = X86::CS;
     else if (SrcAS == 2)
       SegReg = X86::SS;
