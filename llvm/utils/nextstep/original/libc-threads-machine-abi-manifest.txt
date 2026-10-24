@@ -1,0 +1,5 @@
+# Original next/thread.c machine-thread ABI inputs for the STD O1 object profile.
+INPUT libc-34.1/libc/threads/Makefile 3b9cdab017c6ada14b8ee2f48563015dec8b2183ca4b8da355f767303f768ce8
+INPUT libc-34.1/libc/threads/next/thread.c 4b8a1ba20e778bd176988a59d65680478e4054674ae20e2681ff03b677672404
+INPUT libc-34.1/libc/threads/cthread_internals.h e591700ae0e1aeed75d14bf5e424481aceca808892527f1b651fe803500fd400
+INPUT libc-34.1/usr.include/cthreads.h 2482d17814906593436487f83002523e06c463451b427d91eab214bb40e103b5

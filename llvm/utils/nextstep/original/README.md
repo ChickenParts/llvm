@@ -314,7 +314,33 @@ assembly objects, or `nextstep-original-libc-threads` for the checked archive.
 Archive acceptance requires native MC support for the original `lock.s`
 `tstb a0@` operand. The historical `cthread_inline` call-optimization pass is
 not applied, `ur_cthread_self` retains its original missing-return warning, and
-these objects are not runtime-qualified or a complete libc.
+the default O0 objects are not runtime-qualified or a complete libc.
+
+The default-off `NEXT_LIBC_THREADS_MACHINE_STD_OPTIMIZATION=ON` option enables
+a measured optimization profile for only `libc/threads/next/thread.c`. It
+requires `NEXT_ENABLE_ORIGINAL_LIBC_THREADS=ON`; the other thirteen archive
+members retain the configured `NEXT_OPTIMIZATION_LEVEL`. This maps the original
+threads Makefile's `STD_COPTS=-O -g` to Clang `-O1` for this one source. It does
+not claim the historical debug-info flags or `cthread_inline` AWK recipe. The
+original source and its missing-return warning remain unchanged, so this is a
+compiler profile rather than a C semantic fix.
+
+When enabled, the qualified MIG check and pinned source/header identity check
+run before the standalone C object builds. The archive waits for a code-level
+object check: `cthread_set_self` must pass its first argument in D0 to trap #6,
+and `ur_cthread_self` must preserve D0 from trap #5 through RTS. The standalone
+test `nextstep-test-original-libc-threads-machine-o1-abi` checks those
+disassembly contracts and rejects changed pinned inputs. The fixture
+`libc-threads-allocation-port-smoke.c` covers thread-self roundtrip, allocation,
+and port allocate/deallocate calls when linked into a runtime test. A direct O1
+object replacement passed that fixture in the pinned guest. The separate full
+port-state fixture remains unqualified; passing this bounded fixture does not
+qualify the maintained archive as a complete libc or runtime.
+
+Add `-DNEXT_LIBC_THREADS_MACHINE_STD_OPTIMIZATION=ON` to the configure command
+above to select this profile. Its target remains
+`nextstep-original-libc-threads`; the default-off configuration retains the
+existing O0 build behavior.
 
 The optional `NEXT_LIBC_BUILD_MEMORY_CORE=ON` adds
 `nextstep-original-libc-memory-core`, producing

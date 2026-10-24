@@ -526,3 +526,43 @@ independent attempt to compile original `port_listen.c` still fails at line 67
 on its `void (*)()` versus `cthread_fn_t` function-pointer mismatch; that
 diagnostic remains visible and unmodified. The original `malloc.c` missing
 return warning and historical header warnings also remain visible.
+
+## Bounded machine-thread O1 profile
+
+The default-off `NEXT_LIBC_THREADS_MACHINE_STD_OPTIMIZATION=ON` option adds a
+measured profile for only original `libc/threads/next/thread.c`. It requires
+`NEXT_ENABLE_ORIGINAL_LIBC_THREADS=ON`; the other thirteen thread archive
+members keep the configured optimization level. The profile maps the original
+threads Makefile `STD_COPTS=-O -g` optimization selection to Clang `-O1`. It
+does not claim historical debug information or the `cthread_inline` AWK pass.
+The original source remains unchanged, including the visible missing-return
+warning in `ur_cthread_self`; this is a compiler-profile workaround, not a C
+semantic fix.
+
+The new `check-libc-threads-machine-abi.rb` pins the original Makefile,
+`next/thread.c`, and the two relevant headers. Its code-level object check
+requires `_cthread_set_self` to pass the first stack argument in D0 to trap #6
+and `_ur_cthread_self` to retain D0 from trap #5 through RTS. The default-off
+profile does not run this O1-specific guard. A negative check against the O0
+object rejected its trap #5 return code, confirming the guard distinguishes the
+measured compiler profile.
+
+Fresh Ninja builds with the profile disabled and enabled produced archives with
+the same fourteen-member order. Thirteen members were byte-identical; only
+`thread.o` differed. Its O0 SHA-256 was
+`7de1044b30ecdfeecd61fb5e1439742300ae3a9ed26828d4e44c9aa2983421f5`, and its
+O1 SHA-256 was
+`6ef1f5f6259e57cab0ab387a6031f8b15cbe7b1db13e78878d37b79e410b6603`. The O1
+archive build passed the archive membership/symbol checker and the machine ABI
+guard; the Ruby guard test also passed. Build logs are in
+`/mnt/build/llvm/next217-closure-20261024/thread-o1-maintained-{off,on}/`.
+
+The persisted fixture `libc-threads-allocation-port-smoke.c` checks nonnull
+thread self, `cthread_set_self` roundtrip, malloc/fill/verify/free, and port
+allocate/deallocate. A direct O1 `thread.o` replacement passed this fixture in
+a fresh pinned guest: it wrote `NEXT-STATIC-ALLOC-PORT-OK` and exited 0. This
+does not yet qualify the maintained archive as a complete runtime. A separate
+full port-state fixture still returns status 1; full port-set runtime
+qualification remains open. No initialization shim or source patch was added.
+Guest evidence is at
+`/mnt/build/llvm/nextstep-bringup/guest-runs/thread-profile-20261024/`.
