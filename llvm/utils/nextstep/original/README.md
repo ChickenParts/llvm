@@ -148,3 +148,37 @@ step. This is not a complete installed startup/runtime or guest acceptance.
 `NEXT_CSU_MC` defaults to the toolchain's `llvm-mc`; an isolated feature
 assembler may be selected for compiler qualification. See #217/#229 and
 `llvm/docs/plans/2026-10-21-next-mach-runtime-closure.md` for remaining gates.
+
+Original libc Mach interfaces and C archive are optional staged targets:
+
+```sh
+# With NEXT_LIBC_MACH_KERNEL_ROOT selecting matching original mk headers:
+ninja -C BUILD nextstep-original-libc-mach-mig-inputs
+# After qualifying original migcom execution and supplying its output handoff:
+ninja -C BUILD nextstep-original-libc-mach
+ninja -C BUILD nextstep-test-original-libc-mach-mig
+```
+
+Configure the archive with `NEXT_LIBC_MACH_MIG_DIR`,
+`NEXT_LIBC_MACH_MIG_RECEIPT`, `NEXT_LIBC_MACH_KERNEL_ROOT` and
+`NEXT_LIBC_MACH_RELEASE_DIR`. The input directory is an external, qualified
+original-generator handoff, not edited staging. The receipt format
+`next-libc-mach-mig-v1` contains SHA-256 `files` entries for the six generated
+C files, five headers and original `migcom`; zero `observed_exit_codes` for
+mach/exc/mach_host/bootstrap/netname; and source-relative SHA-256 maps named
+`source_inputs`, `generator_source_inputs`, `kernel_inputs`, `release_inputs`.
+The source map includes the actual interface definitions and original recipes;
+the generator map pins the original MIG sources. Kernel and release maps pin
+the selected interface/header profile. The verifier checks current bytes and
+path containment before compilation and on every build. The externally
+qualified receipt is a trust boundary; hash consistency does not authenticate
+its historical generation claims. Guest execution/provenance must be qualified
+separately, as recorded for #217.
+
+The target compiles all sixteen original Mach C members. `EXPORT_BOOLEAN`
+selects the original header's public constants; the existing opt-in
+`-fnext-pointer-target-qualifier-compat` is scoped to `exception.c` for its
+archived header/definition mismatch. No source/header/assembly edits or
+inserted initializers are used. The archive excludes the separate Mach-trap
+assembly, is not the final `indr`-processed libc, and has no new runtime or
+WindowServer acceptance claim.
