@@ -44,7 +44,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <iterator>
-#include <optional>
+#include <memory>
 #include <utility>
 
 using namespace llvm;
@@ -530,13 +530,13 @@ bool MachineCSEImpl::ProcessBlockCSE(MachineBasicBlock *MBB) {
   SmallVector<std::pair<Register, Register>, 8> CSEPairs;
   SmallVector<unsigned, 2> ImplicitDefsToUpdate;
   SmallVector<Register, 2> ImplicitDefs;
-  std::optional<ScopeType> InlineAsmBrScope;
+  std::unique_ptr<ScopeType> InlineAsmBrScope;
   for (MachineInstr &MI : llvm::make_early_inc_range(*MBB)) {
     if (MI.getOpcode() == TargetOpcode::INLINEASM_BR && !InlineAsmBrScope) {
       // Instructions after INLINEASM_BR only execute on its fallthrough path.
       // Keep their CSE results in a nested scope so they aren't made available
       // to the indirect target's dominator-tree successors.
-      InlineAsmBrScope.emplace(VNT);
+      InlineAsmBrScope = std::make_unique<ScopeType>(VNT);
     }
 
     if (!isCSECandidate(&MI))
