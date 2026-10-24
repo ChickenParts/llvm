@@ -1058,6 +1058,7 @@ class MxTstMem<MxType TYPE, MxOperand MEM, MxEncMemOp ENC>
 
 def TST8d  : MxTstReg<MxType8d>;
 def TST16d : MxTstReg<MxType16d>;
+def TST8j  : MxTstMem<MxType8, MxType8.JOp, MxEncAddrMode_j<"mem">>;
 def TST8o  : MxTstMem<MxType8, MxARIPI8, MxEncAddrMode_o<"mem">>;
 def TST8p  : MxTstMem<MxType8, MxARID8, MxEncAddrMode_p<"mem">>;
 def TST8f  : MxTstMem<MxType8, MxType8.FOp, MxEncAddrMode_f<"mem">>;
