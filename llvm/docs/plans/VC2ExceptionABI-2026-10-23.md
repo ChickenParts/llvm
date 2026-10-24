@@ -100,7 +100,7 @@ environment target (the i386-family triples), and diagnose non-MSVC, 64-bit,
 non-Windows, and non-C++ targets. The option selects an ABI only; it must not
 enable EH in a translation unit where C++ exceptions are disabled.
 
-Plumb the option through `clang/include/clang/Driver/Options.td`, the Clang
+Plumb the option through `clang/include/clang/Options/Options.td`, the Clang
 driver's cc1 argument construction and target validation, and a new
 `LangOptions::MSVC2EH` field in `clang/include/clang/Basic/LangOptions.def`.
 Parse and preserve the field through `CompilerInvocation`. In Clang CodeGen,
@@ -112,8 +112,10 @@ Add a distinct LLVM personality classification, provisionally
 `llvm/lib/IR/EHPersonalities.cpp`. Recognize the exact `__CxxFrameHandler`
 symbol as V1, while keeping `__CxxFrameHandler3` classified as the existing
 modern `MSVC_CXX`; do not alias V1 to the Handler3 personality. Treat both as
-scoped and funclet-based. Update the x86 WinEH lowering checks that currently
-special-case `EHPersonality::MSVC_CXX` in
+scoped and funclet-based by including both in the existing
+`isScopedEHPersonality` and `isFuncletEHPersonality` predicates. Update the
+x86 WinEH lowering checks that currently special-case
+`EHPersonality::MSVC_CXX` in
 `llvm/lib/Target/X86/X86WinEHState.cpp` to accept both classifications and
 reuse the existing C++ registration-node layout and funclet behavior. Make the
 personality thunk call the function's selected personality symbol.
