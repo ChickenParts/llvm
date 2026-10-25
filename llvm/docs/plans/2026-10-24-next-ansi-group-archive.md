@@ -46,7 +46,7 @@ receipt and an explicit remaining gate on #217.
 - [x] Audit original lorder/tsort ordering and qualify an archive through the
   historical recipe with preserved source/object/tool hashes. Keep original
   tool execution distinct from source-derived reimplementation evidence.
-- [ ] Review spec compliance and implementation quality, fix blockers, commit
+- [x] Review spec compliance and implementation quality, fix blockers, commit
   and immediately push feature work, integrate using rebasing, and update #217
   and the coverage audit. This stage does not close #217 or establish full
   libc ownership, indirection/indexing, linking or runtime behavior by itself.
@@ -164,3 +164,10 @@ This is a provider inventory, not a failed combined link or proof these
 providers are absent from every original library. Trace them to their original
 source groups and evaluate transitive dependencies before replacing the accepted
 runtime; do not manufacture aliases, globals or stubs to close the list.
+
+The reviewed source-group and acceptance commits were integrated through a
+root-owned branch using rebasing and pushed to `metachicken` at `02f27724b824`.
+#217 now records the supported targets, archive acceptance and next provider
+gate. The guest launch retains prior bootstrap compiler/package metadata;
+the new source-group compilation is independently pinned by its object hashes,
+compile-gate receipts and the tested shared compiler `98f228e887b5`.
