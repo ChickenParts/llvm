@@ -4967,6 +4967,33 @@ static bool mergeTypeWithPrevious(Sema &S, VarDecl *NewVD, VarDecl *OldVD,
   }
 }
 
+// The archived NeXT frontend also lets a later file-scope static array adopt
+// internal linkage after explicit extern declarations. Keep this independent
+// of type compatibility, which is checked by the ordinary merge below.
+static bool isGNUStaticArrayRedeclaration(const VarDecl *New, const VarDecl *Old,
+                                         ASTContext &Context,
+                                         const DiagnosticOptions &DiagOpts) {
+  if (!Context.getLangOpts().GNUStaticRedecl ||
+      Context.getLangOpts().CPlusPlus || DiagOpts.Pedantic ||
+      DiagOpts.PedanticErrors || !New->isFileVarDecl() ||
+      !Old->isFileVarDecl() || New->getDeclContext() != Old->getDeclContext() ||
+      New->getStorageClass() != SC_Static ||
+      Old->getStorageClass() != SC_Extern ||
+      !Old->hasExternalFormalLinkage() || New->getTLSKind() || Old->getTLSKind())
+    return false;
+
+  const auto *NewArray = Context.getAsConstantArrayType(New->getType());
+  const auto *OldArray = Context.getAsConstantArrayType(Old->getType());
+  if (!NewArray || !OldArray || NewArray->getSize() != OldArray->getSize())
+    return false;
+
+  for (const VarDecl *D : Old->redecls())
+    if (D->getStorageClass() != SC_Extern ||
+        D->isThisDeclarationADefinition() != VarDecl::DeclarationOnly)
+      return false;
+  return true;
+}
+
 void Sema::MergeVarDecl(VarDecl *New, LookupResult &Previous) {
   // If the new decl is already invalid, don't do any other checking.
   if (New->isInvalidDecl())
@@ -5054,6 +5081,10 @@ void Sema::MergeVarDecl(VarDecl *New, LookupResult &Previous) {
       New->dropAttr<InternalLinkageAttr>();
     }
 
+  // Capture the original bounds before type merging can complete an array.
+  const bool IsGNUStaticArrayRedecl = isGNUStaticArrayRedeclaration(
+      New, Old, Context, getDiagnostics().getDiagnosticOptions());
+
   // Merge the types.
   VarDecl *MostRecent = Old->getMostRecentDecl();
   if (MostRecent != Old) {
@@ -5075,7 +5106,7 @@ void Sema::MergeVarDecl(VarDecl *New, LookupResult &Previous) {
   // [dcl.stc]p8: Check if we have a non-static decl followed by a static.
   if (New->getStorageClass() == SC_Static &&
       !New->isStaticDataMember() &&
-      Old->hasExternalFormalLinkage()) {
+      Old->hasExternalFormalLinkage() && !IsGNUStaticArrayRedecl) {
     if (getLangOpts().MicrosoftExt) {
       Diag(New->getLocation(), diag::ext_static_non_static)
           << New->getDeclName();
@@ -5239,6 +5270,12 @@ void Sema::MergeVarDecl(VarDecl *New, LookupResult &Previous) {
   New->setPreviousDecl(Old);
   if (NewTemplate)
     NewTemplate->setPreviousDecl(OldTemplate);
+
+  if (IsGNUStaticArrayRedecl) {
+    Old->getCanonicalDecl()->setStorageClass(SC_Static);
+    for (VarDecl *Redecl : New->redecls())
+      Redecl->invalidateCachedLinkage();
+  }
 
   // Inherit access appropriately.
   New->setAccess(Old->getAccess());

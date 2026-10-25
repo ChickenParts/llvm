@@ -83,7 +83,7 @@ calling conventions. C++ and Objective-C++ reject the option.
 `-fno-next-argument-evaluation-order` restores normal ordering; when both forms
 are present the last option wins.
 
-## GNU static function redeclarations
+## GNU static redeclarations
 
 The opt-in `-fgnu-static-redecl` flag enables the historical GNU C rule that a
 file-scope `static` function definition can override the external linkage of
@@ -92,9 +92,20 @@ function and references made through its earlier declarations then have
 internal linkage. Conversely, an unqualified file-scope function definition
 after compatible `static` prototypes gives the function and earlier references
 external linkage, following the archived NeXT GNU C compiler. An explicitly
-`static` or `extern` definition retains its ordinary linkage behavior. These
-rules apply to functions only; variables, conflicting types, and prior function
-definitions retain their ordinary diagnostics.
+`static` or `extern` definition retains its ordinary linkage behavior.
+
+The flag also accepts a later file-scope `static` fixed-bound array after an
+explicit `extern`-only declaration chain with the same bound and compatible
+element types. The array and references through earlier declarations acquire
+internal linkage. Both initialized and tentative definitions are supported,
+following the archived NeXT GNU C object-storage merge rule. This bounded array
+extension is disabled by `-pedantic` and `-pedantic-errors`. Scalars,
+incomplete bounds, prior
+definitions, block-scope linkage conflicts and thread-local arrays retain their
+ordinary diagnostics. Type compatibility is checked independently; for example,
+the historical array-of-pointer qualifier difference still requires the
+separate `-fnext-pointer-target-qualifier-compat` flag. Neither flag implies the
+other. Conflicting types and prior function definitions remain errors.
 
 This extension is disabled by default and applies to C and Objective-C. Clang
 rejects the option in other language modes, including C++.
