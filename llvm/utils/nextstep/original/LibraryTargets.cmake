@@ -36,6 +36,7 @@ set(NEXT_LIBDB_SOURCE_CHECKER
 set(NEXT_LIBDB_SOURCE_PROFILE_TEST
   "${CMAKE_CURRENT_LIST_DIR}/test-libdb-source-profile.rb")
 if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
+  set(NEXT_LIBDB_STAGING_DIR "${CMAKE_BINARY_DIR}/libdb-25-source")
   set(NEXT_LIBDB_ORIGINAL_INCLUDE_DIR
     "${NEXT_SOURCE_ROOT}/libc-34.1/usr.include")
   if(NOT IS_DIRECTORY "${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}")
@@ -73,6 +74,9 @@ if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
   set(next_libdb_profile_check_args
     --source-root "${NEXT_SOURCE_ROOT}"
     --manifest "${NEXT_LIBDB_SOURCE_MANIFEST}")
+  set(next_libdb_profile_build_check_args
+    ${next_libdb_profile_check_args}
+    --staging-dir "${NEXT_LIBDB_STAGING_DIR}")
   execute_process(
     COMMAND "${NEXT_RUBY}" "${NEXT_LIBDB_SOURCE_CHECKER}"
       ${next_libdb_profile_check_args}
@@ -106,7 +110,7 @@ if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
 
   add_custom_target(nextstep-original-libdb-source-identity
     COMMAND "${NEXT_RUBY}" "${NEXT_LIBDB_SOURCE_CHECKER}"
-      ${next_libdb_profile_check_args}
+      ${next_libdb_profile_build_check_args}
     DEPENDS "${NEXT_LIBDB_SOURCE_CHECKER}"
       "${NEXT_LIBDB_SOURCE_MANIFEST}"
     VERBATIM)
