@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# kind|root|path|details; hashes pin unchanged original recipe/source/header inputs.
+# Filtered object order follows libc SUBDIR: gen, next/gen, then next/sys.
+makefile|source|libc-34.1/Makefile|298aea0f99ea2260b6dc91b17fe058fbb521676c7ec23d3b32d8881d7755a5d1
+makefile|source|libc-34.1/libc/Makefile|be140bc8c670ec03d754f04b32c393479997cea83e530baca2fc8be13c5439f8
+makefile|source|libc-34.1/libc/gen/Makefile|e7c16e3e479cbc4080745ebcdc069dd34f106d6120305b2758e48d31ccf0628d
+makefile|source|libc-34.1/libc/next/gen/Makefile|1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939
+makefile|source|libc-34.1/libc/next/sys/Makefile|183fd055d24a3cd459053d910780f6d02225a2776af44e79f5b00fcf8f5ff32a
+selection|source|libc-34.1/Makefile|SUBDIRS|libc
+selection|source|libc-34.1/libc/Makefile|SUBDIR|gen
+selection|source|libc-34.1/libc/Makefile|SUBDIR|next/gen
+selection|source|libc-34.1/libc/Makefile|SUBDIR|next/sys
+selection|source|libc-34.1/libc/gen/Makefile|CFILES|timezone.c
+selection|source|libc-34.1/libc/next/gen/Makefile|SFILES|index.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|fcntl.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|getdirentries.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|lstat.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|sendto.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|setitimer.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|socket.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|wait.s
+selection|source|libc-34.1/libc/next/sys/Makefile|SFILES|fork.s
+ordering|source|libc-34.1/libc/Makefile|SUBDIR|gen|next/gen
+ordering|source|libc-34.1/libc/Makefile|SUBDIR|next/gen|next/sys
+recipe|source|libc-34.1/libc/gen/Makefile|CFLAGS|-I../../../usr.include
+recipe|source|libc-34.1/libc/gen/Makefile|STD_COPTS|-O -g
+recipe|source|libc-34.1/libc/next/gen/Makefile|CFLAGS|-I../.. -I../../../../usr.include
+recipe|source|libc-34.1/libc/next/gen/Makefile|STD_COPTS|-O -g
+recipe|source|libc-34.1/libc/next/sys/Makefile|CFLAGS|-I../../../../usr.include
+recipe|source|libc-34.1/libc/next/sys/Makefile|STD_COPTS|-O -g
+source|source|libc-34.1/libc/gen/timezone.c|CFILES|libc-34.1/libc/gen/Makefile|613040439c4b4d94afc7ddd9b3bba9e1163c0f8f7b89a85dc2a984013105cbca
+source|source|libc-34.1/libc/next/gen/index.s|SFILES|libc-34.1/libc/next/gen/Makefile|fcc3913eb2ce7697764c731fc401e60519d70a1f647c1d32e4b3d5aa033ea243
+source|source|libc-34.1/libc/next/sys/fcntl.s|SFILES|libc-34.1/libc/next/sys/Makefile|12575c75ed32ab7a9ccfda571f260f9e1b667966f10051924c3a9abd0f2f5bee
+source|source|libc-34.1/libc/next/sys/getdirentries.s|SFILES|libc-34.1/libc/next/sys/Makefile|136d74c528c23dd0e68b520e7d1adec88067536c83c4cdb9278fb338764201c6
+source|source|libc-34.1/libc/next/sys/lstat.s|SFILES|libc-34.1/libc/next/sys/Makefile|a9b0163729580f503cf72c3b1c4fda787e75700a6c49da088eb2158cd3e88b26
+source|source|libc-34.1/libc/next/sys/sendto.s|SFILES|libc-34.1/libc/next/sys/Makefile|92d1a52d60ac8c4c7a52ee2b12037d532e80508c1891983ebf9852c2015ca3fd
+source|source|libc-34.1/libc/next/sys/setitimer.s|SFILES|libc-34.1/libc/next/sys/Makefile|8a14f65d6d5b701e5e6dd91023b403980f0b59c47a4b978e8715f1eb3181da32
+source|source|libc-34.1/libc/next/sys/socket.s|SFILES|libc-34.1/libc/next/sys/Makefile|365eeea559aa04ee061b50c895d554e1744218397913e73d25d4079a75bea046
+source|source|libc-34.1/libc/next/sys/wait.s|SFILES|libc-34.1/libc/next/sys/Makefile|4ed52eb37482a670c70ae440204feb68c75ec3354ef129fd4575185b7ffb707e
+source|source|libc-34.1/libc/next/sys/fork.s|SFILES|libc-34.1/libc/next/sys/Makefile|368c64a7da05c31747db24ba8ee8f32429cc98c83569e3964f7156b50337d659
+# These are the exact transitive dependencies from the native O0 Ninja depfiles.
+# Ninja keeps C object dependencies in .ninja_deps; the checker reads them with
+# `ninja -t deps`. Assembly preprocessing retains its generated .pp.s.d files.
+header|source|libc-34.1/usr.include/stdarg.h|86fc0e894ead4c9343abc161895868a1cfb60bea8ebb11fd3207f0c456e00445
+header|source|libc-34.1/usr.include/stddef.h|95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732
+header|source|libc-34.1/usr.include/stdio.h|ac45b2a6c9ee94d752609cc514a23f0d3ca84edb56af78b534f1a967ef401813
+header|source|libc-34.1/usr.include/string.h|fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893
+header|source|libc-34.1/usr.include/time.h|2d6710c3847ebaadecf12a16e969b0b402dace084651b74ebe4482c9e58f6164
+header|source|libc-34.1/usr.include/tzfile.h|5d2b84d394b42a35d344954c3ce1930fd76a22dd0eba6385a089277a52c691e9
+header|source|libc-34.1/libc/next/cframe.h|26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0
+header|source|libc-34.1/libc/next/sys/SYS.h|190e331b751b1e27a517dd7d93c8bd9e757cf896eb8fbebc5bada7428fb42ecf
+header|source|libc-34.1/libc/next/sys/cframe.h|26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0
+header|source|libc-34.1/libc/next/sys/syscall.h|f21b4f651ac2564d1eb4d625e7b7604e7993d7f96237beeb923c4d151783eaa7
+header|kernel|sys/time.h|2d3f08816484c19051ef8bc2d75f02c40469fc2886fd08c117c35fd19df8de1b
+header|kernel|sys/types.h|986c63d5ed18893e5a18831bfdebd8eb1fe74c30b7b7c32ddd688f211083ebad
+header|kernel|next/syscall_sw.h|ba6c23502c4fe0f67046c894224a63274a147f78773d53a34f54babed5100b9f
+dependency|timezone|kernel|sys/time.h
+dependency|timezone|kernel|sys/types.h
+dependency|timezone|source|libc-34.1/libc/gen/timezone.c
+dependency|timezone|source|libc-34.1/usr.include/stdarg.h
+dependency|timezone|source|libc-34.1/usr.include/stddef.h
+dependency|timezone|source|libc-34.1/usr.include/stdio.h
+dependency|timezone|source|libc-34.1/usr.include/string.h
+dependency|timezone|source|libc-34.1/usr.include/time.h
+dependency|timezone|source|libc-34.1/usr.include/tzfile.h
+dependency|index|source|libc-34.1/libc/next/cframe.h
+dependency|index|source|libc-34.1/libc/next/gen/index.s
+dependency|fcntl|source|libc-34.1/libc/next/sys/SYS.h
+dependency|fcntl|source|libc-34.1/libc/next/sys/cframe.h
+dependency|fcntl|source|libc-34.1/libc/next/sys/fcntl.s
+dependency|fcntl|source|libc-34.1/libc/next/sys/syscall.h
+dependency|fcntl|kernel|next/syscall_sw.h
+dependency|getdirentries|source|libc-34.1/libc/next/sys/SYS.h
+dependency|getdirentries|source|libc-34.1/libc/next/sys/cframe.h
+dependency|getdirentries|source|libc-34.1/libc/next/sys/getdirentries.s
+dependency|getdirentries|source|libc-34.1/libc/next/sys/syscall.h
+dependency|getdirentries|kernel|next/syscall_sw.h
+dependency|lstat|source|libc-34.1/libc/next/sys/SYS.h
+dependency|lstat|source|libc-34.1/libc/next/sys/cframe.h
+dependency|lstat|source|libc-34.1/libc/next/sys/lstat.s
+dependency|lstat|source|libc-34.1/libc/next/sys/syscall.h
+dependency|lstat|kernel|next/syscall_sw.h
+dependency|sendto|source|libc-34.1/libc/next/sys/SYS.h
+dependency|sendto|source|libc-34.1/libc/next/sys/cframe.h
+dependency|sendto|source|libc-34.1/libc/next/sys/sendto.s
+dependency|sendto|source|libc-34.1/libc/next/sys/syscall.h
+dependency|sendto|kernel|next/syscall_sw.h
+dependency|setitimer|source|libc-34.1/libc/next/sys/SYS.h
+dependency|setitimer|source|libc-34.1/libc/next/sys/cframe.h
+dependency|setitimer|source|libc-34.1/libc/next/sys/setitimer.s
+dependency|setitimer|source|libc-34.1/libc/next/sys/syscall.h
+dependency|setitimer|kernel|next/syscall_sw.h
+dependency|socket|source|libc-34.1/libc/next/sys/SYS.h
+dependency|socket|source|libc-34.1/libc/next/sys/cframe.h
+dependency|socket|source|libc-34.1/libc/next/sys/socket.s
+dependency|socket|source|libc-34.1/libc/next/sys/syscall.h
+dependency|socket|kernel|next/syscall_sw.h
+dependency|wait|source|libc-34.1/libc/next/sys/SYS.h
+dependency|wait|source|libc-34.1/libc/next/sys/cframe.h
+dependency|wait|source|libc-34.1/libc/next/sys/syscall.h
+dependency|wait|source|libc-34.1/libc/next/sys/wait.s
+dependency|wait|kernel|next/syscall_sw.h
+dependency|fork|source|libc-34.1/libc/next/sys/SYS.h
+dependency|fork|source|libc-34.1/libc/next/sys/cframe.h
+dependency|fork|source|libc-34.1/libc/next/sys/fork.s
+dependency|fork|source|libc-34.1/libc/next/sys/syscall.h
+dependency|fork|kernel|next/syscall_sw.h
