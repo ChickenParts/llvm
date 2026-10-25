@@ -54,3 +54,37 @@ separate NetInfo/generated-source gate. No full defaults/libc, final historical
 ordering/indirection or WindowServer runtime acceptance follows from these
 bounded groups alone. All experiments stay under `/mnt/build/llvm/`, using Ruby
 and Ninja. No paid-agent allowance is assumed for this batch.
+
+## Linker dependency #246
+
+The unchanged C group compiles with matched original MIG headers; mixing SDK
+Mach typedef headers with mk-108 instead fails with duplicate definitions, and
+that negative header-profile evidence is retained. Existing compatibility modes
+are needed only for getenv's static redeclaration and syslog/closedir's historical
+qualifier mismatches. The root O0/O1 replay passes the 14-object source/MIG/symbol
+checks and 19-test / 62-assertion mutation suite.
+
+The authored bounded gen fixture then exposed a genuine linker limitation:
+`ld64.lld -arch m68k -r` rejects its valid `__TEXT,__cstring` literal section,
+even under the original writable-string profile. Clang may legitimately emit
+such a section for constant data backing a local array initializer. This is
+LLVM #246, not a reason to rewrite original or fixture sources.
+
+The fix is scoped to NeXT M68k relocatable output: retain valid literal-section
+bytes as noncoalescing input sections, preserving type flags, alignment, symbol
+and interior-label offsets and relocation mappings. Ordinary final-link string
+merging and other architectures retain their existing paths. Reject malformed
+literal data and deliberately unsupported metadata rather than dropping it.
+Native MC regressions must first reproduce failure, then cover duplicate/suffix
+strings, local/external references, multiple objects/archive selection, repeated
+partial links and final static consumption, with unchanged rejection controls.
+A private Ninja harness may compile only changed LLD objects against the existing
+shared headers/libraries and relink a private LLD archive/binary; it must not run
+or reconfigure a competing shared build. After review and qualification, integrate
+by root-owned rebase and update the shared linker incrementally with Ninja.
+
+Failure evidence: `/mnt/build/llvm/next217-c-string-hash-20261025/gen-probe-link.log`
+and `gen-probe-inputs.json`; private candidate artifacts belong under
+`/mnt/build/llvm/issue246-m68k-cstrings-20261025`. No new full LLVM build or source
+checkout is needed. The first attempted delegation checkout was removed after
+it exhausted remaining space; the existing sparse checkout is reused instead.
