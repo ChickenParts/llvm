@@ -118,14 +118,38 @@ inline QualType getScalarStorageOrderObjectType(const ASTContext &Ctx,
   return QualType();
 }
 
+/// A scalar array whose elements occupy one target byte has no byte order to
+/// reverse. Keep the array check here, rather than changing the shared type
+/// classifier, so CodeGen continues to use the existing SSO type categories.
+inline bool hasSingleByteScalarArrayElements(const ASTContext &Ctx,
+                                            QualType Ty) {
+  bool IsArray = false;
+  while (const auto *AT = Ctx.getAsArrayType(Ty)) {
+    IsArray = true;
+    Ty = AT->getElementType();
+  }
+
+  if (!IsArray)
+    return false;
+
+  if (const auto *AT = Ty->getAs<AtomicType>())
+    Ty = AT->getValueType();
+
+  return isScalarStorageOrderScalarType(Ty) &&
+         Ctx.getTypeSizeInChars(Ty).getQuantity() == 1;
+}
+
 /// Classify storage denoted by an expression reached through a field of a
 /// reverse-order aggregate. Array subscripts retain the association with the
 /// originating field while their current result type identifies a subarray or
 /// scalar leaf.
 inline ScalarStorageOrderTypeClass
 classifyAddressOperand(const ASTContext &Ctx, const Expr *E) {
+  const FieldDecl *FD = getScalarStorageOrderField(E);
   QualType ObjectType = getScalarStorageOrderObjectType(Ctx, E);
   if (ObjectType.isNull() || !hasReverseScalarStorageOrder(Ctx, ObjectType))
+    return ScalarStorageOrderTypeClass::Unaffected;
+  if (FD && hasSingleByteScalarArrayElements(Ctx, FD->getType()))
     return ScalarStorageOrderTypeClass::Unaffected;
   return classifyScalarStorageOrderType(E->IgnoreParenImpCasts()->getType());
 }
