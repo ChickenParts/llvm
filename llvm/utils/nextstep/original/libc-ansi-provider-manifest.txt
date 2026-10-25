@@ -1,0 +1,31 @@
+# SHA-256 pins original Makefiles, selected sources, the excluded compat-sys5
+# source, and the exact headers used by original assembly preprocessing.
+# makefile|root|path|sha256
+# selection|root|Makefile path|variable|required selected paths, in recipe order
+# source|root|source path|CFILES or SFILES|Makefile path|sha256
+# excluded|root|source path|Makefile path|CFILES|sha256
+# header|source or kernel|header path|sha256
+makefile|source|libc-34.1/Makefile|298aea0f99ea2260b6dc91b17fe058fbb521676c7ec23d3b32d8881d7755a5d1
+makefile|source|libc-34.1/libc/Makefile|be140bc8c670ec03d754f04b32c393479997cea83e530baca2fc8be13c5439f8
+makefile|source|libc-34.1/libc/gen/Makefile|e7c16e3e479cbc4080745ebcdc069dd34f106d6120305b2758e48d31ccf0628d
+makefile|source|libc-34.1/libc/next/Makefile|b67747b31e1b5b138921d430ed9a91fd0e9a8b7876460fb9f71db978eead7a27
+makefile|source|libc-34.1/libc/next/gen/Makefile|1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939
+makefile|source|libc-34.1/libc/next/ansi/Makefile|517da6a1cb34014b01a88f560de832d752505f5c7894828d3dc6bf18ae3bdde6
+makefile|source|libc-34.1/libc/next/sys/Makefile|183fd055d24a3cd459053d910780f6d02225a2776af44e79f5b00fcf8f5ff32a
+makefile|source|libc-34.1/libc/compat-sys5/Makefile|13ed552af4f2b5c3f048b7e4b4d46ba5dca5b57093593bff165abcf491697f4f
+selection|source|libc-34.1/Makefile|SUBDIRS|libc
+selection|source|libc-34.1/libc/Makefile|SUBDIR|gen,next/gen,next/sys,next/ansi,compat-sys5
+selection|source|libc-34.1/libc/next/Makefile|ALL|ansi,gen,sys
+source|source|libc-34.1/libc/gen/atoi.c|CFILES|libc-34.1/libc/gen/Makefile|5da7a0bab26357346b2da5f180933f47777e6684ab7d29b12df2d782a9f9feb5
+source|source|libc-34.1/libc/next/gen/strcmp.s|SFILES|libc-34.1/libc/next/gen/Makefile|8c4bf5d989c1cb2800edc614b69fe48d71bf39700975cc92201243295b08ba90
+source|source|libc-34.1/libc/next/ansi/memcpy.s|SFILES|libc-34.1/libc/next/ansi/Makefile|76e395f81ed384847ad745a1f6d0f6b4f5884a024200762cec3f1d07ea696432
+source|source|libc-34.1/libc/next/ansi/remove.s|SFILES|libc-34.1/libc/next/ansi/Makefile|9f72944d2ea02b51387ddc41558f1b36b05eb6a330e60205ed67ae895fcabb41
+source|source|libc-34.1/libc/next/sys/access.s|SFILES|libc-34.1/libc/next/sys/Makefile|ea44b99ba2abb2e3d27c2313d7760ace7aa572994a32b574aeebdccd0cc78d2e
+source|source|libc-34.1/libc/next/sys/getrusage.s|SFILES|libc-34.1/libc/next/sys/Makefile|bba08f718d9fd44df9b65c4a5abfc46193c175def5e6d26ee8c9913f79960808
+source|source|libc-34.1/libc/next/sys/open.s|SFILES|libc-34.1/libc/next/sys/Makefile|87243de9744e865a015ef43eeea8dcc385a88541ab24ebbcae2c8a02d6e238d5
+excluded|source|libc-34.1/libc/compat-sys5/memcpy.c|libc-34.1/libc/compat-sys5/Makefile|CFILES|ff37f82952209ae99964a328cf4c0db40f535c1b08d0f703ad5d47c2272d405d
+header|source|libc-34.1/libc/next/cframe.h|26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0
+header|source|libc-34.1/libc/next/sys/cframe.h|26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0
+header|source|libc-34.1/libc/next/sys/SYS.h|190e331b751b1e27a517dd7d93c8bd9e757cf896eb8fbebc5bada7428fb42ecf
+header|source|libc-34.1/libc/next/sys/syscall.h|f21b4f651ac2564d1eb4d625e7b7604e7993d7f96237beeb923c4d151783eaa7
+header|kernel|next/syscall_sw.h|ba6c23502c4fe0f67046c894224a63274a147f78773d53a34f54babed5100b9f
