@@ -1,7 +1,7 @@
 /* Authored fixture for the original C hashtable APIs and global prototypes. */
 #import "hashtable.h"
 extern void free(void *);
-extern int write(int, const void *, unsigned int);
+extern int write(int, const void *, int);
 extern int sprintf(char *, const char *, ...);
 
 static int equal(const char *a, const char *b) {
