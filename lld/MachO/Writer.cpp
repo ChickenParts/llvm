@@ -79,6 +79,7 @@ public:
   std::unique_ptr<FileOutputBuffer> &buffer;
   uint64_t addr = 0;
   uint64_t fileOff = 0;
+  uint64_t objectFileOffBase = 0;
   MachHeaderSection *header = nullptr;
   StringTableSection *stringTableSection = nullptr;
   SymtabSection *symtabSection = nullptr;
@@ -1483,6 +1484,8 @@ void Writer::finalizeAddresses() {
     // MH_OBJECT has no page-mapped image. Section addresses and file offsets
     // are laid out with only their declared section alignments.
     fileOff = in.header->getSize();
+    if (target->isNeXTStatic())
+      objectFileOffBase = fileOff;
   }
 
   // We could parallelize this loop, but local benchmarking indicates it is
@@ -1821,6 +1824,8 @@ void Writer::finalizeLinkEditSegment() {
 void Writer::assignAddresses(OutputSegment *seg) {
   seg->fileOff = fileOff;
   const bool isPreload = config->outputType == MH_PRELOAD;
+  const bool isNeXTObject =
+      target->isNeXTStatic() && config->outputType == MH_OBJECT;
   constexpr uint64_t addressSpaceSize = uint64_t{1} << 32;
 
   for (OutputSection *osec : seg->getSections()) {
@@ -1834,7 +1839,18 @@ void Writer::assignAddresses(OutputSegment *seg) {
         return;
       }
     }
+    uint64_t sectionFileOff = fileOff;
+    if (!isPreload)
+      sectionFileOff = alignToPowerOf2(fileOff, osec->align);
     addr = alignToPowerOf2(addr, osec->align);
+    if (isNeXTObject) {
+      // The single LC_SEGMENT command for an MH_OBJECT file describes section
+      // addresses from zero but spans file offsets after the header. Account
+      // for file alignment padding in section addresses too, or independent
+      // alignment can make the file extent exceed the virtual extent.
+      uint64_t fileOffset = sectionFileOff - objectFileOffBase;
+      addr = std::max(addr, alignToPowerOf2(fileOffset, osec->align));
+    }
     osec->addr = addr;
     if (isPreload) {
       // The boot loader copies each segment payload directly to vmaddr.
@@ -1850,7 +1866,7 @@ void Writer::assignAddresses(OutputSegment *seg) {
       osec->fileOff =
           isZeroFill(osec->flags) ? 0 : seg->fileOff + sectionOffset;
     } else {
-      fileOff = alignToPowerOf2(fileOff, osec->align);
+      fileOff = sectionFileOff;
       osec->fileOff = isZeroFill(osec->flags) ? 0 : fileOff;
     }
     osec->finalize();
