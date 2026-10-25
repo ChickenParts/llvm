@@ -73,8 +73,10 @@ This profile builds the unchanged library at O0/O1 without injecting
 declarations, altering the SDK, or demoting diagnostics. The original public
 `stddef.h` supplies the expected `errno` declaration, and the qualified
 pointer/void mode accepts the original `abort` redeclarations. The library
-still needs its genuine libc, Objective-C hashtable and zone dependencies for
-static runtime closure. Source identity and compilation are distinct from
+still needs its genuine libc, account-lookup and Objective-C hashtable
+dependencies for static runtime closure. The measured raw runtime already
+provides the allocator zone entry points; this does not establish a full
+Objective-C runtime requirement. Source identity and compilation are distinct from
 linking and runtime acceptance. Without the profile, existing target behavior
 and ordinary Clang diagnostics remain unchanged.
 
@@ -87,6 +89,31 @@ objects, not a replacement full libc. The original source's missing `atexit`
 return and high-bit strcmp ordering remain explicit diagnostics under
 [#244](https://github.com/ChickenParts/llvm/issues/244) and
 [#245](https://github.com/ChickenParts/llvm/issues/245).
+
+Bryce specifically approved those two repairs. The separate, default-off
+`NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS=ON` profile selects hash-verified derived
+`atexit.c` (return zero after successful registration) and `strcmp.s` (unsigned
+byte ordering). Archived originals remain untouched; all other ANSI/provider
+objects are unchanged. It requires both ANSI options:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_ANSI_GROUP=ON \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_ANSI_PROVIDERS=ON \
+  -DNEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1
+ninja -C "$BUILD" nextstep-test-approved-libc-source-repairs \
+  nextstep-approved-libc-source-repairs-identity \
+  nextstep-original-libc-ansi-group nextstep-original-libc-ansi-providers
+```
+
+Configure the toolchain, SDK and source root as above. The profile verifies the
+exact original, approved patch and derived hashes at configure/build time. It
+rejects modified staged files instead of overwriting them, extra files, and
+symlinked output paths. Derived sources live in `$BUILD/libc-source-repairs/`;
+the normal object-path JSONs identify their compiled objects. Disable the option
+to select archived source behavior. This profile does not repair allocation
+failure, generate a complete historical runtime, or replace the frozen libc.
 
 The previous C, header, generated-source, assembly, and SDK compatibility
 rewriters have been removed from this overlay's supported graph. Targets that

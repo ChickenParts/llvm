@@ -128,4 +128,51 @@ patches and original/output hashes are retained in `source-proposals/`.
 The authored high-bit fixture now checks all 256-by-256 byte pairs, both directly
 and after a common prefix (131,072 comparisons). The earlier one-pair failure
 binaries and outputs remain preserved. Guest acceptance of the repaired profile
-is still pending; approval alone does not close #244/#245 or #217.
+passed as recorded below; #217 remains open for the larger runtime closure.
+
+### Approved repair qualification result
+
+Implementation `21697f4a9e0c` adds default-off
+`NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS`. It requires both original ANSI group
+and direct-provider options. The exact readable approved patches, original
+hashes and derived hashes are checked in. Configure stages only the two named
+files outside the source archive; configure/build checks reject wrong originals,
+patches, profile records, changed/extra staged files and symlinked output paths.
+Existing changed outputs are rejected without repair. The mutation suite passes
+8 tests / 33 assertions, including rejection without overwrite and a symlinked
+output-parent regression. Independent quality review found no blockers.
+
+Root rebuilt the combined graph at O0/O1 and ran all four suites: ANSI group
+6/19, direct providers 13/43, repair profile 8/33, libdb profile 10/31. Altering
+either staged repaired file and invoking only the identity target fails before
+compilation; exact restoration passes. Across all 49 ANSI/direct objects at
+each optimization level, only `atexit.c.obj` and `strcmp.o` differ from the
+unmodified profile. Archived original hashes remain unchanged.
+
+One owned headless child booted the same pinned source kernel and ran thirteen
+checks: baseline, and bounded providers / exhaustive byte ordering / atexit status
+and callback for each unmodified and repaired O0/O1 executable. The unmodified
+controls retain high-bit exit 23 and atexit exit 10; all repaired cases exit zero
+with the expected PASS markers. Both callbacks execute. Every stderr file is
+empty. All six transferred payload files were extracted and rehashed; executable
+bytes match the linked host candidates. Static format checks pass with no
+undefined symbols or fixed-VM shared-library dependencies. Read-only NBD extraction
+also revalidates the running kernel hash. The guest exited and host-visible
+process checks found no remaining M68k QEMU; its pinned parent is unchanged.
+
+Receipt:
+`/mnt/build/llvm/next217-ansi-providers-20261024/approved-repairs-20261025/ACCEPTANCE.json`,
+SHA-256 `b7c47cf8015e02bc35f477069eba5fa528aa9d0b027a6f42645c57d1bf66cadd`.
+Extracted result tar SHA-256:
+`f67f8f8dfc6136c761138d9adfe6992a491b28b76e11e3dc22af39f15dc52fdc`.
+The receipt binds tested source revision, configuration/Ninja commands, the
+approved source profile, exact program hashes, transfer hashes and guest statuses.
+Original-source failure receipts remain intact. The shared compiler binary stays
+at `98f228e887b5`; this changes build overlays, not LLVM compiler code.
+
+This closes the specific repaired-profile behavior in #244/#245. It does not
+establish allocation-failure handling, complete libc/ANSI compliance, final
+historical ordering/indirection of the 157-member raw candidate, full defaults
+closure, or WindowServer startup. Continue #217 with genuine missing providers
+and the final original archive pipeline; preserve the frozen runtime until that
+larger acceptance gate passes.
