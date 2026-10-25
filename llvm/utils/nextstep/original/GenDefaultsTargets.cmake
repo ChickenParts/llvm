@@ -94,11 +94,13 @@ set(next_defaults_gen_checker
   "${CMAKE_CURRENT_LIST_DIR}/check-libc-defaults-gen.rb")
 set(next_defaults_gen_test
   "${CMAKE_CURRENT_LIST_DIR}/test-libc-defaults-gen.rb")
+set(next_defaults_gen_output_validator
+  "${CMAKE_CURRENT_LIST_DIR}/validate-provider-outputs.rb")
 set(next_defaults_gen_mig_checker
   "${CMAKE_CURRENT_LIST_DIR}/check-libc-mach-mig.rb")
 foreach(input "${CMAKE_CURRENT_LIST_FILE}" "${next_defaults_gen_manifest}"
     "${next_defaults_gen_checker}" "${next_defaults_gen_test}"
-    "${next_defaults_gen_mig_checker}")
+    "${next_defaults_gen_mig_checker}" "${next_defaults_gen_output_validator}")
   if(NOT EXISTS "${input}" OR IS_DIRECTORY "${input}")
     message(FATAL_ERROR "Missing original libc gen input: ${input}")
   endif()
@@ -192,6 +194,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${next_defaults_gen_mig_checker}"
   "${next_defaults_gen_manifest}"
   "${next_defaults_gen_mig_receipt}"
+  "${next_defaults_gen_output_validator}"
   "${NEXT_CLANG}" "${NEXT_LIBC_DEFAULTS_GEN_NM}" "${NEXT_RUBY}"
   ${next_defaults_gen_sources} ${next_defaults_gen_identity_inputs})
 
@@ -245,9 +248,21 @@ add_dependencies(next_original_libc_defaults_gen
 
 set(next_defaults_gen_build_dir
   "${CMAKE_BINARY_DIR}/libc-defaults-gen")
-file(MAKE_DIRECTORY "${next_defaults_gen_build_dir}")
 set(next_defaults_gen_objects_json
   "${next_defaults_gen_build_dir}/objects.json")
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${next_defaults_gen_output_validator}"
+    --root "${next_defaults_gen_output_root}"
+    --directory "${next_defaults_gen_build_dir}"
+    --path "${next_defaults_gen_objects_json}"
+  RESULT_VARIABLE next_defaults_gen_output_status
+  OUTPUT_VARIABLE next_defaults_gen_output_output
+  ERROR_VARIABLE next_defaults_gen_output_error)
+if(NOT next_defaults_gen_output_status EQUAL 0)
+  message(FATAL_ERROR
+    "Original libc gen output validation failed:\n${next_defaults_gen_output_output}${next_defaults_gen_output_error}")
+endif()
+file(MAKE_DIRECTORY "${next_defaults_gen_build_dir}")
 set(next_defaults_gen_objects_content [=[
 {
   "object_paths": [
@@ -258,6 +273,16 @@ set(next_defaults_gen_objects_content [=[
 ]=])
 file(GENERATE OUTPUT "${next_defaults_gen_objects_json}"
   CONTENT "${next_defaults_gen_objects_content}")
+
+add_custom_target(nextstep-original-libc-defaults-gen-output-path-identity
+  COMMAND "${NEXT_RUBY}" "${next_defaults_gen_output_validator}"
+    --root "${next_defaults_gen_output_root}"
+    --objects-json "${next_defaults_gen_objects_json}"
+  DEPENDS "${next_defaults_gen_output_validator}"
+    "${next_defaults_gen_objects_json}"
+  VERBATIM)
+add_dependencies(next_original_libc_defaults_gen
+  nextstep-original-libc-defaults-gen-output-path-identity)
 
 add_custom_target(nextstep-original-libc-defaults-gen
   COMMAND "${NEXT_RUBY}" "${next_defaults_gen_checker}"
