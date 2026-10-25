@@ -1226,6 +1226,8 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
               : isec->data.size() - symbolOffset;
       const bool isInteriorAltEntry =
           (sym.n_desc & N_ALT_ENTRY) && !sameAddrHasRegularSymbol;
+      const bool isCString =
+          sectionType(isec->getFlags()) == S_CSTRING_LITERALS;
       // There are 4 cases where we do not need to create a new subsection:
       //   1. If the input file does not use subsections-via-symbols.
       //   2. Multiple symbols at the same address only induce one subsection.
@@ -1233,9 +1235,9 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
       //      the first loop iteration.)
       //   3. Alternative entry points without a coincident ordinary symbol do
       //      not induce new subsections.
-      //   4. If we have a literal section (e.g. __cstring and __literal4).
+      //   4. Literal sections are already divided by their literal boundaries.
       if (!subsectionsViaSymbols || symbolOffset == 0 || isInteriorAltEntry ||
-          !isa<ConcatInputSection>(isec)) {
+          !isa<ConcatInputSection>(isec) || isCString) {
         isec->hasAltEntry = symbolOffset != 0;
         symbols[symIndex] = createDefined(sym, name, isec, symbolOffset,
                                           symbolSize, forceHidden);

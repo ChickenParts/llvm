@@ -24,6 +24,10 @@
 # RUN: not ld64.lld -arch m68k -r -o %t/malformed-partial.o %t/malformed.o 2>&1 | FileCheck %s --check-prefix=MALFORMED
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/category-check.s -o %t/category-check.o
 # RUN: ld64.lld -arch m68k -r -no_objc_relative_method_lists --check-category-conflicts -o %t/category-partial.o %t/category-check.o
+# RUN: ld64.lld -arch m68k -r -no_objc_relative_method_lists -o %t/category-partial2.o %t/category-partial.o
+# RUN: llvm-readobj --sections --section-data --relocations --symbols %t/category-partial2.o | FileCheck %s --check-prefix=CATEGORY-PARTIAL
+# RUN: llvm-nm --format=posix -n %t/category-partial.o | FileCheck %s --check-prefix=CATEGORY-NM
+# RUN: llvm-nm --format=posix -n %t/category-partial2.o | FileCheck %s --check-prefix=CATEGORY-NM
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/category-check.s --defsym BAD_CSTRING_OFFSET=1 -o %t/category-bad-offset.o
 # RUN: not ld64.lld -arch m68k -r -no_objc_relative_method_lists --check-category-conflicts -o %t/category-bad-offset-partial.o %t/category-bad-offset.o 2>&1 | FileCheck %s --check-prefix=CATEGORY-BOUNDS
 # RUN: not ld64.lld -arch m68k -r -no_objc_relative_method_lists -objc_category_merging -o %t/category-merged.o %t/category-check.o 2>&1 | FileCheck %s --check-prefix=CATEGORY-MERGE
@@ -88,6 +92,21 @@
 # TYPE: M68k NeXTSTEP -r cannot combine section __TEXT,__cstring with inconsistent section types
 # CATEGORY-MERGE: M68k NeXTSTEP -r does not support Objective-C category merging
 # CATEGORY-BOUNDS: offset is outside the section
+# CATEGORY-PARTIAL: Name: __objc_methname
+# CATEGORY-PARTIAL: Segment: __TEXT
+# CATEGORY-PARTIAL: SectionData (
+# CATEGORY-PARTIAL-NEXT: 0000: 70726566 69786669 7800
+# CATEGORY-PARTIAL: Name: __objc_const
+# CATEGORY-PARTIAL: SectionData (
+# CATEGORY-PARTIAL-NEXT: 0000: 00000000 00000000 0000003C 00000000
+# CATEGORY-PARTIAL-NEXT: 0010: 00000000 00000000 00000000 00000020
+# CATEGORY-PARTIAL-NEXT: 0020: 0000000C 00000002 0000000E 00000000
+# CATEGORY-PARTIAL-NEXT: 0030: 00000000 00000014 00000000 00000000
+# CATEGORY-PARTIAL: Section __objc_const {
+# CATEGORY-PARTIAL-DAG: 0x28 0 2 0 GENERIC_RELOC_VANILLA 0 __objc_methname
+# CATEGORY-PARTIAL-DAG: 0x34 0 2 0 GENERIC_RELOC_VANILLA 0 __objc_methname
+# CATEGORY-NM-DAG: .Lprefix_name s [[#%x,PREFIX:]] 0
+# CATEGORY-NM-DAG: .Lsuffix_name s [[#%x,PREFIX+6]] 0
 
 #--- main.s
 .section __TEXT,__text,regular,pure_instructions
@@ -147,12 +166,15 @@ _test_category:
 .globl _test_methods
 _test_methods:
 .long 12
-.long 1
+.long 2
 .ifdef BAD_CSTRING_OFFSET
-.long .Lmethod_name + 100
+.long .Lprefix_name + 100
 .else
-.long .Lmethod_name
+.long .Lprefix_name
 .endif
+.long 0
+.long 0
+.long .Lsuffix_name
 .long 0
 .long 0
 
@@ -160,8 +182,10 @@ _test_methods:
 .Lcategory_name:
 .asciz "LocalCategory"
 .section __TEXT,__objc_methname,cstring_literals
-.Lmethod_name:
-.asciz "instanceMethod"
+.Lprefix_name:
+.ascii "prefix"
+.Lsuffix_name:
+.asciz "fix"
 
 .subsections_via_symbols
 
