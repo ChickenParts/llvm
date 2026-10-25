@@ -56,7 +56,7 @@ its bytes to a larger runtime requires the original ordering/override rules,
 fresh genuine indr processing, and new runtime receipts rather than changing
 the frozen profile's pins.
 
-Canonical `original/CMakeLists.txt` currently exposes neither `next_libc_ansi`
+At the initial audit, canonical `original/CMakeLists.txt` exposed neither `next_libc_ansi`
 nor `nextstep-original-libc-ansi`; the default-off Ninja graph confirms this.
 The old configure text saying that a 42-unit archive remained buildable was
 stale and has been corrected. A cached SDK import archive does not itself
@@ -171,3 +171,24 @@ ANSI targets, historical ordering/indexing/indirection and coherent O0/O1 guest
 acceptance remain open. See
 [the implementation and acceptance plan](2026-10-24-next-static-array-redeclaration.md)
 and `/mnt/build/llvm/next217-static-array-20261024/` for exact commands and hashes.
+
+## Follow-up: maintained ANSI group and original archive order
+
+The new default-off `NEXT_ENABLE_ORIGINAL_LIBC_ANSI_GROUP` exposes
+`nextstep-original-libc-ansi-group` and its identity/mutation test targets.
+It compiles all 42 pinned original CFILES at O0/O1 through separate 40/1/1 object
+libraries, with the two files' compatibility options isolated. The objects match
+the prior compile gate byte for byte; original source/SDK hashes remain intact.
+
+A fresh headless source-kernel guest executed the original lorder/tsort/ar
+recipe for each profile. Both archives contain all 42 unchanged objects in the
+actual historical tool order, which differs from the diagnostic source-list
+order. Separate supplemental original-ranlib indexing passes independent
+45-entry symbol/offset/member-byte checks. The guest is stopped and its parent
+overlay unchanged. Source-contract tests pass 6/19 assertions, and independent
+spec/quality reviews found no blockers.
+
+See [the maintained-group and archive acceptance record](2026-10-24-next-ansi-group-archive.md).
+This clears this group's ordering gate; the frozen 113-member runtime remains
+unchanged. Combining the larger ANSI group into a coherent runtime, final
+indirection/index processing and program guest acceptance remain open under #217.
