@@ -31,6 +31,42 @@ foreach(input NEXT_SOURCE_ROOT NEXT_LIBC_MACH_KERNEL_ROOT NEXT_SYSROOT
   endif()
 endforeach()
 
+function(next_objc_hash_reject_symlink_components path description)
+  get_filename_component(path_absolute "${path}" ABSOLUTE)
+  cmake_path(IS_PREFIX next_objc_hash_output
+    "${path_absolute}" NORMALIZE inside_output)
+  if(NOT inside_output)
+    message(FATAL_ERROR
+      "Objective-C hash ${description} is outside its managed output root: ${path_absolute}")
+  endif()
+  set(cursor "${path_absolute}")
+  while(TRUE)
+    if(IS_SYMLINK "${cursor}")
+      message(FATAL_ERROR
+        "Objective-C hash ${description} contains symlink component: ${cursor}")
+    endif()
+    if(cursor STREQUAL next_objc_hash_output)
+      break()
+    endif()
+    get_filename_component(parent "${cursor}" DIRECTORY)
+    if(parent STREQUAL cursor)
+      message(FATAL_ERROR
+        "Objective-C hash ${description} does not reach the managed output root")
+    endif()
+    set(cursor "${parent}")
+  endwhile()
+endfunction()
+
+set(next_objc_hash_build_dir "${next_objc_hash_output}/objc-hash-providers")
+set(next_objc_hash_objects_json "${next_objc_hash_build_dir}/objects.json")
+set(next_objc_hash_symbols_json "${next_objc_hash_build_dir}/symbols.json")
+next_objc_hash_reject_symlink_components(
+  "${next_objc_hash_build_dir}" "build directory")
+foreach(managed_file objects.json symbols.json)
+  next_objc_hash_reject_symlink_components(
+    "${next_objc_hash_build_dir}/${managed_file}" "output file")
+endforeach()
+
 if(NOT TARGET next_original_common_policy OR
    NOT TARGET next_original_soft_float_policy)
   message(FATAL_ERROR
@@ -163,16 +199,14 @@ foreach(source "${next_objc_hash_hashtable}" "${next_objc_hash_globaltext}")
   # O0/O1 are qualification levels, and the historical -pg -O profile recipe
   # is pinned in the manifest but is deliberately not used here.
   target_compile_options("next_original_objc_hash_${target_stem}" PRIVATE
-    -Wimplicit -fgnu-lvalue-casts -fnext-pointer-target-qualifier-compat)
+    -Wimplicit)
   target_link_libraries("next_original_objc_hash_${target_stem}" PRIVATE
     next_original_common_policy next_original_soft_float_policy)
   add_dependencies("next_original_objc_hash_${target_stem}"
     nextstep-original-objc-hash-providers-source-identity)
 endforeach()
 
-set(next_objc_hash_objects_json
-  "${CMAKE_BINARY_DIR}/objc-hash-providers/objects.json")
-file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/objc-hash-providers")
+file(MAKE_DIRECTORY "${next_objc_hash_build_dir}")
 set(next_objc_hash_object_items
   "$<TARGET_OBJECTS:next_original_objc_hash_hashtable>"
   "$<TARGET_OBJECTS:next_original_objc_hash_objc-globaltext>")
@@ -200,7 +234,7 @@ add_custom_target(nextstep-original-objc-hash-providers
     --nm "${NEXT_OBJC_HASH_NM}"
     --readobj "${NEXT_OBJC_HASH_READOBJ}"
     --ninja "${CMAKE_MAKE_PROGRAM}"
-    --symbol-report "${CMAKE_BINARY_DIR}/objc-hash-providers/symbols.json"
+    --symbol-report "${next_objc_hash_symbols_json}"
   DEPENDS next_original_objc_hash_hashtable
     next_original_objc_hash_objc-globaltext
     nextstep-original-objc-hash-providers-source-identity
