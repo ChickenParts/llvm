@@ -45,10 +45,10 @@ not execution of an old compiler binary.
 - [x] Compile original `libc/ansi/strftime.c` at O0/O1 using the existing pinned
   sysroot/include/profile plus the two independent flags. Hash original inputs
   before/after and inspect all eight cache symbols for local linkage.
-- [ ] Document the extension in `clang/docs/LanguageExtensions.md`, then review,
+- [x] Document the extension in `clang/docs/LanguageExtensions.md`, then review,
   commit and immediately push the feature branch. Integrate by rebasing a
   root-owned copy onto metachicken only after tests and original-source checks.
-- [ ] Update the shared source/build incrementally with Ninja and recheck the
+- [x] Update the shared source/build incrementally with Ninja and recheck the
   focused regression. Building/qualifying a complete 42-member ANSI archive
   remains a separate next milestone; no runtime claim follows from compilation.
 
@@ -96,3 +96,29 @@ indirection processing, coherent full-libc ownership, a maintained ANSI source
 target in the canonical overlay, linking or guest behavior. Those are the next
 archive/runtime acceptance gates under #217. Receipts:
 `original-receipt.json` and `ansi-candidate/receipt.json` in the evidence root.
+
+## Integration and shared compiler
+
+Independent review found no compiler correctness blockers. It additionally
+checked earlier function and later block-extern references to the internal
+array. Documentation now explicitly distinguishes `-pedantic` and
+`-pedantic-errors` from merely enabling a pedantic warning group.
+
+The feature commit `98f228e887b581c16a1cb871ee00957b752733e7` was pushed on
+`work/root-next-extern-static-array-20261024`, integrated by rebase onto
+`metachicken` and pushed there. The shared source/build was updated incrementally
+in 16 Ninja steps, with no configuration change. Its compiler reports that
+revision. All 20 related tests pass on the shared compiler as well.
+
+Fresh shared-compiler original-source checks reproduce both `strftime` object
+hashes and both 42-member diagnostic archive hashes above. All eight cache
+symbols remain local, and 11/96 measured inputs respectively retain their
+before/after hashes at each optimization level. No guest was launched for this
+compile milestone. Shared receipts:
+
+```text
+shared-original/original-receipt.json
+23eb1c5ba99cdce69ab161b85fedd9df8135ef685cbd4091443db2f6900e31dc
+shared-ansi/receipt.json
+0f1706d31a3cf88005797990002ef6b3be3b466567692333bd8bb7918ba10839
+```

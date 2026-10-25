@@ -143,3 +143,31 @@ Original header/source SHA-256 values are respectively:
 Acceptance still requires an approved bounded compiler contract, default/C++
 negative controls, internal-linkage IR checks and unchanged original O0/O1
 compilation before constructing and qualifying a complete ANSI archive.
+
+## Follow-up: original ANSI compile gate cleared
+
+LLVM `98f228e887b5` extends the existing default-off `-fgnu-static-redecl` mode
+to compatible file-scope fixed-bound arrays following an explicit extern-only
+declaration chain. Review of the earlier local draft removed unnecessary
+initializer/character-type restrictions and the proposed separate flag.
+The archived storage rule also accepts tentative definitions; type compatibility
+remains an independent ordinary merge, controlled separately by the existing
+NeXT pointer-target option where needed. Defaults, scalar conflicts, prior
+definitions, incomplete bounds, TLS, C++ and pedantic controls remain strict.
+
+All 20 related regression tests pass on both the candidate and the updated
+shared compiler at `98f228e887b5`. Original `strftime.c`
+compiles at O0/O1 with eleven measured inputs unchanged; all eight cache symbols
+are local. LLVM scalarizes three single-element caches at O1 and adds `.0`
+symbol suffixes. The complete 42-file ANSI candidate then compiles at both
+optimization levels, with 96 measured inputs unchanged in each profile. Options
+are selected only for the two affected files; no source/header adapter, rewrite
+or diagnostic demotion was used.
+
+This supersedes the earlier 41-file compile boundary, but does not alter the
+frozen 113-member runtime profile. The candidate archives use CMake source-list
+order, whereas the original Makefile uses `lorder | tsort`. Maintained canonical
+ANSI targets, historical ordering/indexing/indirection and coherent O0/O1 guest
+acceptance remain open. See
+[the implementation and acceptance plan](2026-10-24-next-static-array-redeclaration.md)
+and `/mnt/build/llvm/next217-static-array-20261024/` for exact commands and hashes.
