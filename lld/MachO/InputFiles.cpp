@@ -415,13 +415,33 @@ void ObjFile::parseSections(ArrayRef<SectionHeader> sectionHeaders) {
       if (sec.nreloc)
         fatal(toString(this) + ": " + sec.segname + "," + sec.sectname +
               " contains relocations, which is unsupported");
-      bool dedupLiterals =
-          name == section_names::objcMethname || config->dedupStrings;
-      InputSection *isec =
-          make<CStringInputSection>(section, data, align, dedupLiterals);
-      // FIXME: parallelize this?
-      cast<CStringInputSection>(isec)->splitIntoPieces();
-      section.subsections.push_back({0, isec});
+      if (target->isNeXTStatic() && config->outputType == MH_OBJECT) {
+        // A relocatable link must preserve the literal section byte-for-byte.
+        // CStringInputSection routes strings through synthetic sections that
+        // may deduplicate or tail-merge them, changing symbol and relocation
+        // offsets before a later link. Keep the literal flags on a regular
+        // input section so -r can concatenate the section without coalescing.
+        auto *isec = make<ConcatInputSection>(section, data, align);
+        StringRef strings = toStringRef(data);
+        size_t off = 0;
+        while (!strings.empty()) {
+          size_t end = strings.find(0);
+          if (end == StringRef::npos)
+            fatal(isec->getLocation(off) + ": string is not null terminated");
+          size_t size = end + 1; // include null terminator
+          strings = strings.drop_front(size);
+          off += size;
+        }
+        section.subsections.push_back({0, isec});
+      } else {
+        bool dedupLiterals =
+            name == section_names::objcMethname || config->dedupStrings;
+        InputSection *isec =
+            make<CStringInputSection>(section, data, align, dedupLiterals);
+        // FIXME: parallelize this?
+        cast<CStringInputSection>(isec)->splitIntoPieces();
+        section.subsections.push_back({0, isec});
+      }
     } else if (isWordLiteralSection(sec.flags)) {
       if (sec.nreloc)
         fatal(toString(this) + ": " + sec.segname + "," + sec.sectname +
