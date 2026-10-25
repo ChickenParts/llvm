@@ -586,3 +586,21 @@ Use `nextstep-approved-strchr-char-repair-identity` for identity checks and
 O0/O1 guest qualification preserves unmodified failing wide-integer controls.
 See `llvm/docs/plans/2026-10-25-next-defaults-c-string-hash.md` for evidence and
 remaining closure; these groups do not establish complete libc/libdb support.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_RESIDUAL=ON` adds ten further original
+objects: timezone, index, fcntl, getdirentries, lstat, sendto, setitimer, socket,
+wait and fork (which also exports vfork). It is default-off and requires the
+matching source, SDK, kernel headers and maintained toolchain; it does not
+require generated MIG inputs. Build/check with
+`nextstep-original-libc-defaults-residual` and run the mutation suite with
+`nextstep-test-original-libc-defaults-residual`. The build writes actual paths
+to `libc-defaults-residual/objects.json`; both source and output identities are
+checked before compiling/assembling. No system runtime is installed or replaced.
+
+The bounded O0/O1 fixture covers original directory/descriptor/timer/socket-send,
+fork/vfork/wait and timezone/index behavior. Its public libc.h include uses the
+existing #170 compatibility flag for qualified-void declarations. Unmodified
+wide-index failure controls and the audited fork failure-path concern remain
+tracked in #252 and #251; these targets do not promise full API conformance.
+See `llvm/docs/plans/2026-10-25-next-residual-provider-closure.md` for actual
+receipts, profile limits and remaining historical archive/NetInfo work.
