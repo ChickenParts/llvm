@@ -1,4 +1,4 @@
-/* Authored acceptance fixture; original provider sources stay unchanged. */
+/* Authored acceptance fixture; source repair selection belongs to the profile. */
 #include <errno.h>
 #include <sys/time.h>
 #include <sys/resource.h>
@@ -28,13 +28,28 @@ int main(int argc, char **argv) {
   int descriptor;
   static const char success[] = "NEXT-ANSI-PROVIDERS-PASS\n";
 
-  /* This diagnostic is separate from the bounded ASCII/string acceptance. */
+  /* Exhaustive byte ordering, including NUL and a shared prefix. */
   if (argc > 1 && argv[1][0] == 'h') {
-    static const unsigned char high[] = {255, 0}, low[] = {127, 0};
-    int result = strcmp((const char *)high, (const char *)low);
+    unsigned int left, right, prefix;
+    unsigned char a[3], b[3];
+    int failed = 0;
+    for (prefix = 0; prefix < 2; ++prefix)
+      for (left = 0; left < 256; ++left)
+        for (right = 0; right < 256; ++right) {
+          int result;
+          a[0] = b[0] = 'p';
+          a[prefix] = (unsigned char)left;
+          b[prefix] = (unsigned char)right;
+          a[prefix + 1] = b[prefix + 1] = 0;
+          result = strcmp((const char *)a, (const char *)b);
+          if ((left < right && result >= 0) ||
+              (left > right && result <= 0) ||
+              (left == right && result != 0))
+            failed = 1;
+        }
     static const char pass[] = "NEXT-ANSI-HIGHBIT-PASS\n";
     static const char fail[] = "NEXT-ANSI-HIGHBIT-FAIL\n";
-    if (result > 0) {
+    if (!failed) {
       write(1, pass, sizeof(pass) - 1);
       return 0;
     }
