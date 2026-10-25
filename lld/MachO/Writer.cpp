@@ -1831,6 +1831,8 @@ void Writer::assignAddresses(OutputSegment *seg) {
   for (OutputSection *osec : seg->getSections()) {
     if (!osec->isNeeded())
       continue;
+    const bool zeroFill = isZeroFill(osec->flags);
+    const bool isNeXTObjectZeroFill = isNeXTObject && zeroFill;
     if (isPreload) {
       const uint64_t mask = osec->align - 1;
       if (addr > addressSpaceSize - mask || fileOff > addressSpaceSize - mask) {
@@ -1840,10 +1842,10 @@ void Writer::assignAddresses(OutputSegment *seg) {
       }
     }
     uint64_t sectionFileOff = fileOff;
-    if (!isPreload)
+    if (!isPreload && !isNeXTObjectZeroFill)
       sectionFileOff = alignToPowerOf2(fileOff, osec->align);
     addr = alignToPowerOf2(addr, osec->align);
-    if (isNeXTObject) {
+    if (isNeXTObject && !zeroFill) {
       // The single LC_SEGMENT command for an MH_OBJECT file describes section
       // addresses from zero but spans file offsets after the header. Account
       // for file alignment padding in section addresses too, or independent
@@ -1851,6 +1853,9 @@ void Writer::assignAddresses(OutputSegment *seg) {
       uint64_t fileOffset = sectionFileOff - objectFileOffBase;
       addr = std::max(addr, alignToPowerOf2(fileOffset, osec->align));
     }
+    // M68k NeXTSTEP MH_OBJECT zero-fill sections have no file extent. Their
+    // declared alignment applies to their VM address, but must not add
+    // hypothetical file padding to either that address or the file cursor.
     osec->addr = addr;
     if (isPreload) {
       // The boot loader copies each segment payload directly to vmaddr.
@@ -1864,10 +1869,11 @@ void Writer::assignAddresses(OutputSegment *seg) {
         return;
       }
       osec->fileOff =
-          isZeroFill(osec->flags) ? 0 : seg->fileOff + sectionOffset;
+          zeroFill ? 0 : seg->fileOff + sectionOffset;
     } else {
-      fileOff = sectionFileOff;
-      osec->fileOff = isZeroFill(osec->flags) ? 0 : fileOff;
+      if (!isNeXTObjectZeroFill)
+        fileOff = sectionFileOff;
+      osec->fileOff = zeroFill ? 0 : fileOff;
     }
     osec->finalize();
     osec->assignAddressesToStartEndSymbols();
@@ -1884,7 +1890,7 @@ void Writer::assignAddresses(OutputSegment *seg) {
     if (isPreload) {
       if (!isZeroFill(osec->flags))
         fileOff = osec->fileOff + osec->getFileSize();
-    } else {
+    } else if (!isNeXTObjectZeroFill) {
       fileOff += osec->getFileSize();
     }
   }
