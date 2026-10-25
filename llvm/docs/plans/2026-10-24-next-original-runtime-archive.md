@@ -36,7 +36,7 @@ normal generated outputs; original C, shell, headers and assembly stay intact.
   genuine library `indr`, and matching CSU `indr -n`. Extract the generated
   archive/startup and text exit-status receipts, verifying staged object bytes
   and the generator/recipe identity. Stop the guest after its work.
-- [ ] Add default-off maintained Ninja preparation/import/check targets for
+- [x] Add default-off maintained Ninja preparation/import/check targets for
   this source profile. Test identity, coverage and override checks with
   license-free synthetic inputs, including stale/mismatched generated receipts.
   No input adapter, invented alias/global, ignored undefined or duplicate
@@ -127,3 +127,50 @@ shared compiler. These are bounded acceptance results, not full libc coverage.
 Remaining: maintained final archive bundle/import/check targets, broader source
 groups, then WindowServer link/startup/event ABI and runtime acceptance. Keep
 #217 open; #218's fixed-VM shared-runtime pair remains a separate gate.
+
+## Maintained frozen import gate, 2026-10-24
+
+The default-off `NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT` option now
+exposes maintained import and repeatable-check Ninja targets. Explicit inputs
+are the accepted `ORIGINAL-ARCHIVE-RUNTIME.json`, the returned `archive217`
+directory, and the returned `runtime217` guest-receipt directory. The package
+contains the exact final archive, matching CSU, IND_LIST and provenance under
+`libc-runtime-archive-import` in the chosen build tree. It neither installs a
+system library nor changes another consumer's runtime.
+
+The checked-in profile binds all 123 original/tool inputs, the derived outputs,
+110 raw and 299 final members, 189 IND_LIST names, and the three guest binary
+receipts. Independent BSD-index parsing checks 424/613 sorted entries, string
+starts, ordering and valid member offsets. Raw objects match their staged
+inputs; genuine indr intentionally rewrites retained final objects' symbol
+tables, so raw-to-final byte equality is not an appropriate check.
+
+Root independently configured the complete original-source overlay with the
+option omitted: the synthetic test target is available, while the import
+product target is absent. The opt-in configure, real import and repeatable
+check pass; the license-free suite passes **13 tests / 53 assertions**,
+including stale receipts/artifacts and output-overlap/symlink mutations.
+A second code review found no semantic blocker. None of the original source
+or guest input files were changed.
+
+All three static fixtures relink against the imported package with zero
+undefineds and no retained shared-runtime load commands. Each resulting file
+is **byte-identical** to its previously guest-qualified executable above.
+This is reuse of that exact acceptance, not a fresh guest run. Root evidence:
+`/mnt/build/llvm/next217-return-20261024/NEXT217-IMPORT-ACCEPTANCE.json`.
+The package is available at
+`/mnt/build/llvm/next217-return-20261024/runtime-import/libc-runtime-archive-import`.
+
+Fresh shared-tool inspection also finds `llvm-nm --print-armap` exits zero and
+lists all 424/613 entries on these same archives. The earlier unexpected-EOF
+observation does not reproduce with current tool revision `70edf71a07f3`;
+no intervening-commit attribution is established. Independent index checks
+remain the maintained validator.
+
+The original guest recipe still needs a maintained re-execution/bundle path
+before changed component or version bytes can be qualified automatically.
+This frozen import rejects such changes. Full original libc coverage remains
+open. The unchanged WindowServer cannot yet reach the new-runtime link:
+its seven strict call-contract failures, and the isolated existing K&R-mode
+probe, are recorded in `2026-10-24-windowserver-runtime-return.md`. Broader
+WindowServer/event/desktop gates and #218 remain independent and open.

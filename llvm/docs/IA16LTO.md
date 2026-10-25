@@ -35,8 +35,7 @@ options yourself:
 Without `-plugin-opt=-emulated-tls`, direct LLD invocation uses the target's
 native TLS model; IA16 cannot lower that model for an LTO `thread_local` global.
 
-### Pinned Preen consumer check for
-[ChickenParts/llvm#238](https://github.com/ChickenParts/llvm/issues/238)
+### Pinned Preen consumer check (#238)
 
 The pinned upstream Preen source at `eeb2243eee6556311d17677d0fbe95ffda595892`
 defines `static _Thread_local char error_message[256]` in `src/preen.c`
