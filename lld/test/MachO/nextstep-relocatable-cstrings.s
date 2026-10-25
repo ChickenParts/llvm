@@ -12,6 +12,8 @@
 # RUN: llvm-nm --format=posix -n %t/partial2.o | FileCheck %s --check-prefix=PARTIAL-NM
 # RUN: ld64.lld -arch m68k -static -e _start -o %t/direct %t/main.o %t/libstrings.a
 # RUN: ld64.lld -arch m68k -static -e _start -o %t/chained %t/partial2.o
+# RUN: llvm-nm --format=posix -n %t/direct | FileCheck %s --check-prefix=DIRECT-NM
+# RUN: llvm-nm --format=posix -n %t/chained | FileCheck %s --check-prefix=CHAINED-NM
 # RUN: llvm-objdump --macho --syms --section=__TEXT,__text %t/direct > %t/direct.out
 # RUN: llvm-objdump --macho --section=__TEXT,__cstring %t/direct >> %t/direct.out
 # RUN: FileCheck %s --check-prefix=DIRECT < %t/direct.out
@@ -42,7 +44,7 @@
 # PARTIAL-DAG: GENERIC_RELOC_VANILLA {{.*}} __cstring
 # PARTIAL-DAG: GENERIC_RELOC_VANILLA {{.*}} __cstring
 # PARTIAL-DAG: GENERIC_RELOC_VANILLA {{.*}} __cstring
-# PARTIAL-DAG: GENERIC_RELOC_VANILLA {{.*}} _archive_literal
+# PARTIAL-DAG: 0xC 0 2 1 GENERIC_RELOC_VANILLA 0 _archive_literal
 # PARTIAL: Name: _main_public
 # PARTIAL: Name: _archive_literal
 # PARTIAL-NM-DAG: .Lliteral s [[#%x,LITERAL:]] 0
@@ -51,6 +53,10 @@
 # PARTIAL-NM-DAG: .Lduplicate0 s [[#%x,LITERAL+17]] 0
 # PARTIAL-NM-DAG: .Lduplicate1 s [[#%x,LITERAL+27]] 0
 # PARTIAL-NM-DAG: _archive_literal S [[#%x,LITERAL+40]] 0
+# DIRECT-NM-DAG: .Lliteral s [[#%x,DIRECT_LITERAL:]] 0
+# DIRECT-NM-DAG: .Lsuffix s [[#%x,DIRECT_LITERAL+6]] 0
+# CHAINED-NM-DAG: .Lliteral s [[#%x,CHAINED_LITERAL:]] 0
+# CHAINED-NM-DAG: .Lsuffix s [[#%x,CHAINED_LITERAL+6]] 0
 # DIRECT: Contents of (__TEXT,__text) section
 # DIRECT: {{[0-9a-f]+[ 	]+}}[[#%x,LITREF:]] [[#%x,SFXREF:]] [[#%x,PUBREF:]] [[#%x,ARCHREF:]]
 # DIRECT: SYMBOL TABLE:
