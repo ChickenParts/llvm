@@ -4,7 +4,60 @@ The maintained near-pointer DOS runtime is the ChickenParts IA16 newlib port.
 Consumers use its target headers, startup objects, libraries and complete
 compiler-rt builtins together. Preen uses this runtime rather than a private libc.
 
-## Current CPU-classifier repair (#241)
+## Current small-model LTO handoff (#243)
+
+The sealed, read-only replacement prefix is
+`/mnt/build/llvm/issue243-runtime-script-candidate` (the staging name is retained
+after qualification). Its companion is
+`/mnt/build/llvm/issue243-runtime-script-candidate.json`, SHA-256
+`b3bfa0cc8b2c901912519917a9eb3e7050bd48bccd2051124f4eb6418a3e83aa`.
+It binds ia16-newlib source
+`8b2d91364334e4180bff5a76f965d434b579540e` on
+`work/issue243-mz-lto-20261024` and the existing frozen compiler/header/builtins
+prefix `/mnt/build/llvm/handoffs/ia16-7c0a6c568bd6-flags-20261024`.
+The previous #241 prefix remains unchanged and usable for ordinary native
+builds; it does not gain this LTO-capable script.
+
+```sh
+. /mnt/build/llvm/issue243-runtime-script-candidate/profile.sh
+ia16_clang_small -Oz -ffunction-sections -fdata-sections -flto \
+  -c application.c -o application.o
+ia16_link_small -plugin-opt=mcpu=8086 -plugin-opt=-emulated-tls \
+  --gc-sections application.o -o APPLICATION.EXE
+```
+
+For ThinLTO use `-flto=thin`. The helper invokes LLD directly; pass both backend
+options explicitly as shown. Native compile/link and tiny helpers remain
+available; the tiny script is unchanged, and this release does not qualify
+tiny LTO. Existing profile users change only the sourced prefix when adopting
+the replacement, plus the explicit LTO compile/link options if desired.
+
+This incremental release preserves all #241 CPU-helper object bytes and archive
+membership/order, baseline libc/CRT/headers and compiler-rt builtins. It
+regenerates the small linker script from maintained source through the Ruby
+helper's `--regenerate-small-linker-script` option and Ninja `stage-candidate`
+target. `seal` verifies the staged tree and external acceptance receipt.
+Archive container hashes change while all 46 member contents remain identical
+to #241; use the new recorded archive hashes when updating consumer locks.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Small script | `f3515935e5d8eab3c0499c3784c1f6ac8eef408ad8c3099f1033250353d84b10` |
+| `libdos-s.a` | `e57049a25db6cb0e9587ee177788fbfee300f92838f851bc3c1cce28b749d8ff` |
+| `libdos-t.a` | `88fdad0009714da535339b66f132606f392a81813658b71c3ddc248ac576190f` |
+| Candidate manifest | `ed7d38e3297b82059c59409225d0c663b3a7b03c0a4ea7529ceecaa357504918` |
+
+Headless DOS acceptance covers 8086 near small-model native/FullLTO/ThinLTO
+fixtures with TLS, constructors/destructors, file I/O, cleanup and DOS exits
+0/23. Actual eight-unit Preen FullLTO/ThinLTO clears its code-segment overflow
+and passes help/report/invalid-option checks with DOS exits 0/0/2. Rebuilds
+using the sealed prefix's installed script reproduce those guest-tested EXEs
+exactly. See [IA16LTO.md](IA16LTO.md) and the
+[acceptance record](plans/2026-10-24-ia16-mz-lto-acceptance.md) for evidence and
+limits, including the binary script's handling of arbitrary SEGELF companions.
+This does not claim full Watcom parity, far-model runtime or graphical output.
+
+## Previous CPU-classifier repair (#241)
 
 The replacement runtime is
 `/mnt/build/llvm/handoffs/ia16-dos-b850f444af6b-cpu241-20261024`.

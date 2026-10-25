@@ -65,16 +65,52 @@ output, pass `-Wl,--oformat,elf32-i386 -Wl,-r`; the DOS driver otherwise
 selects MZ output. The maintained driver regression is
 `clang/test/Driver/ia16/emulated-tls-lto.c`.
 
-This verifies relocatable LTO lowering and option forwarding. It does not
-establish a final DOS/MZ LTO executable. The small-model MZ link rejects this
-TLS LTO case and a no-TLS LTO control with its `segelf` guard; the no-TLS
-control also fails with the previous LLD. This pre-existing full-image limit
-is tracked separately in
-[ChickenParts/llvm#243](https://github.com/ChickenParts/llvm/issues/243).
+This #238 check verifies relocatable LTO lowering and option forwarding.
+The old `b850f444af6b` runtime script rejects the final MZ link for both TLS
+and no-TLS LTO inputs. The #243 replacement below qualifies the final image
+with a separately maintained runtime script.
 
 The bitcode, lowered objects, command records, and object inspection logs from
 this consumer check are retained under
 `/mnt/build/llvm/issue238-validation-20261024/preen/`.
+
+### Small-model DOS MZ executables (#243)
+
+Use the sealed runtime and compiler pair documented in
+[IA16DOSRuntime.md](IA16DOSRuntime.md). The runtime's maintained script excludes
+zero-sized `!`/`&` companion sections from its broad `.text.*` match and keeps
+startup, initialization and exit fragments needed by fall-through control flow.
+It retains the existing binary MZ layout and code/data segment bounds.
+
+For example, FullLTO with the pinned profile:
+
+```sh
+. /mnt/build/llvm/issue243-runtime-script-candidate/profile.sh
+ia16_clang_small -Oz -ffunction-sections -fdata-sections -flto \
+  -c application.c -o application.o
+ia16_link_small -plugin-opt=mcpu=8086 -plugin-opt=-emulated-tls \
+  --gc-sections application.o -o APPLICATION.EXE
+```
+
+Use `-flto=thin` for ThinLTO. The profile's link helper invokes LLD directly;
+the two backend options must be supplied explicitly. Compile every LTO input
+with the same small memory model. Current Clang also records that model in a
+`target-abi` module flag; the pinned older compiler remains qualified for the
+tested homogeneous small-model recipes.
+
+Qualification covers 8086 near small-model compiler-generated inputs, the
+existing CRT/libc/libdos, emulated TLS, constructors/destructors, DOS file I/O,
+zero/nonzero exits and useful cross-unit code elimination. Actual Preen's
+eight-unit CPU presentation draft also passes FullLTO/ThinLTO CLI checks.
+Details, source revisions and byte-identity receipts are recorded in
+[the acceptance plan](plans/2026-10-24-ia16-mz-lto-acceptance.md).
+
+This custom `OUTPUT_FORMAT(binary)` script does not reject arbitrary
+positive-sized companion sections: unmatched sections can reach its existing
+`/DISCARD/`. Do not treat it as arbitrary SEGELF support. Separate LLD true-MZ
+tests verify code/data segment origins and malformed companion rejection.
+Mixed-memory-model ThinLTO diagnostics, far runtimes and graphical output are
+outside this qualification.
 
 Interrupt bitcode retains the explicit `byref` frame argument in address
 space 2 through `llvm-dis`, `llvm-as`, and LTO. The historical x86 interrupt
