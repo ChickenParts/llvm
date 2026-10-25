@@ -109,9 +109,12 @@ set(next_defaults_strings_checker
   "${CMAKE_CURRENT_LIST_DIR}/check-libc-defaults-strings.rb")
 set(next_defaults_strings_test
   "${CMAKE_CURRENT_LIST_DIR}/test-libc-defaults-strings.rb")
+set(next_defaults_strings_output_validator
+  "${CMAKE_CURRENT_LIST_DIR}/validate-provider-outputs.rb")
 foreach(input "${CMAKE_CURRENT_LIST_FILE}"
     "${next_defaults_strings_manifest}"
-    "${next_defaults_strings_checker}" "${next_defaults_strings_test}")
+    "${next_defaults_strings_checker}" "${next_defaults_strings_test}"
+    "${next_defaults_strings_output_validator}")
   if(NOT EXISTS "${input}" OR IS_DIRECTORY "${input}")
     message(FATAL_ERROR "Missing original defaults string input: ${input}")
   endif()
@@ -150,6 +153,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${next_defaults_strings_manifest}"
   "${next_defaults_strings_checker}"
   "${next_defaults_strings_test}"
+  "${next_defaults_strings_output_validator}"
   "${NEXT_CLANG}" "${NEXT_LIBC_DEFAULTS_STRINGS_MC}"
   "${NEXT_LIBC_DEFAULTS_STRINGS_NM}" "${NEXT_LIBC_DEFAULTS_STRINGS_READOBJ}"
   "${NEXT_RUBY}" "${CMAKE_MAKE_PROGRAM}"
@@ -206,7 +210,44 @@ foreach(include_dir IN LISTS next_defaults_strings_gen_include_dirs
   endif()
 endforeach()
 
+set(next_defaults_strings_objects_json
+  "${next_defaults_strings_build_dir}/objects.json")
+set(next_defaults_strings_declared_output_args
+  --root "${next_defaults_strings_output}"
+  --directory "${next_defaults_strings_build_dir}")
+foreach(managed_file objects.json symbols.json
+    strcat.pp.s strcat.pp.s.d strcat.o
+    strncat.pp.s strncat.pp.s.d strncat.o
+    strchr.pp.s strchr.pp.s.d strchr.o)
+  list(APPEND next_defaults_strings_declared_output_args
+    --path "${next_defaults_strings_build_dir}/${managed_file}")
+endforeach()
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${next_defaults_strings_output_validator}"
+    ${next_defaults_strings_declared_output_args}
+  RESULT_VARIABLE next_defaults_strings_output_status
+  OUTPUT_VARIABLE next_defaults_strings_output_output
+  ERROR_VARIABLE next_defaults_strings_output_error)
+if(NOT next_defaults_strings_output_status EQUAL 0)
+  message(FATAL_ERROR
+    "Original defaults string output path validation failed:\n${next_defaults_strings_output_output}${next_defaults_strings_output_error}")
+endif()
+
 file(MAKE_DIRECTORY "${next_defaults_strings_build_dir}")
+add_custom_target(nextstep-original-libc-defaults-strings-output-path-identity
+  COMMAND "${NEXT_RUBY}" "${next_defaults_strings_output_validator}"
+    --root "${next_defaults_strings_output}"
+    --objects-json "${next_defaults_strings_objects_json}"
+    --path "${next_defaults_strings_build_dir}/strcat.pp.s"
+    --path "${next_defaults_strings_build_dir}/strcat.pp.s.d"
+    --path "${next_defaults_strings_build_dir}/strncat.pp.s"
+    --path "${next_defaults_strings_build_dir}/strncat.pp.s.d"
+    --path "${next_defaults_strings_build_dir}/strchr.pp.s"
+    --path "${next_defaults_strings_build_dir}/strchr.pp.s.d"
+  DEPENDS "${next_defaults_strings_output_validator}"
+    "${next_defaults_strings_objects_json}"
+  VERBATIM)
+
 set(next_defaults_strings_asm_sources
   "${next_defaults_strings_asm_dir}/strcat.s"
   "${next_defaults_strings_asm_dir}/strncat.s"
@@ -234,6 +275,15 @@ foreach(source IN LISTS next_defaults_strings_asm_sources)
   next_defaults_strings_reject_symlink_components(
     "${object}" "assembler output")
   add_custom_command(OUTPUT "${preprocessed}"
+    COMMAND "${NEXT_RUBY}" "${next_defaults_strings_output_validator}"
+      --root "${next_defaults_strings_output}"
+      --objects-json "${next_defaults_strings_objects_json}"
+      --path "${next_defaults_strings_build_dir}/strcat.pp.s"
+      --path "${next_defaults_strings_build_dir}/strcat.pp.s.d"
+      --path "${next_defaults_strings_build_dir}/strncat.pp.s"
+      --path "${next_defaults_strings_build_dir}/strncat.pp.s.d"
+      --path "${next_defaults_strings_build_dir}/strchr.pp.s"
+      --path "${next_defaults_strings_build_dir}/strchr.pp.s.d"
     COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep
       "--sysroot=${NEXT_SYSROOT_REAL}"
       -E -x assembler-with-cpp -DASSEMBLER -D__GNU__=1
@@ -244,6 +294,15 @@ foreach(source IN LISTS next_defaults_strings_asm_sources)
       nextstep-original-libc-defaults-strings-source-identity
     DEPFILE "${preprocessed}.d" VERBATIM)
   add_custom_command(OUTPUT "${object}"
+    COMMAND "${NEXT_RUBY}" "${next_defaults_strings_output_validator}"
+      --root "${next_defaults_strings_output}"
+      --objects-json "${next_defaults_strings_objects_json}"
+      --path "${next_defaults_strings_build_dir}/strcat.pp.s"
+      --path "${next_defaults_strings_build_dir}/strcat.pp.s.d"
+      --path "${next_defaults_strings_build_dir}/strncat.pp.s"
+      --path "${next_defaults_strings_build_dir}/strncat.pp.s.d"
+      --path "${next_defaults_strings_build_dir}/strchr.pp.s"
+      --path "${next_defaults_strings_build_dir}/strchr.pp.s.d"
     COMMAND "${NEXT_LIBC_DEFAULTS_STRINGS_MC}"
       -triple=m68k-next-nextstep -mcpu=M68040
       -m68k-register-prefix-optional -filetype=obj
@@ -265,6 +324,7 @@ target_compile_options(next_original_libc_defaults_strings_strrchr PRIVATE -g)
 target_link_libraries(next_original_libc_defaults_strings_strrchr PRIVATE
   next_original_common_policy next_original_soft_float_policy)
 add_dependencies(next_original_libc_defaults_strings_strrchr
+  nextstep-original-libc-defaults-strings-output-path-identity
   nextstep-original-libc-defaults-strings-source-identity)
 
 set(next_defaults_strings_strtok
@@ -282,10 +342,9 @@ target_compile_options(next_original_libc_defaults_strings_strtok PRIVATE
 target_link_libraries(next_original_libc_defaults_strings_strtok PRIVATE
   next_original_common_policy next_original_soft_float_policy)
 add_dependencies(next_original_libc_defaults_strings_strtok
+  nextstep-original-libc-defaults-strings-output-path-identity
   nextstep-original-libc-defaults-strings-source-identity)
 
-set(next_defaults_strings_objects_json
-  "${next_defaults_strings_build_dir}/objects.json")
 set(next_defaults_strings_object_items
   ${next_defaults_strings_asm_objects}
   "$<TARGET_OBJECTS:next_original_libc_defaults_strings_strrchr>"
