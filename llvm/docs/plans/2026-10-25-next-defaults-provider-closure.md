@@ -35,7 +35,7 @@ No source staging, transformation, duplicate suppression or invented glue.
   raw CSU/runtime/compiler-rt and execute bounded file/identity/error tests on
   one owned headless pinned source-kernel guest. Preserve the parent and stop
   the guest after semantic completion. This is not final full-library ordering.
-- [ ] Commit and push every commit; integrate by root-owned rebase; update
+- [x] Commit and push every commit; integrate by root-owned rebase; update
   shared source and #217 with measured remaining dependencies and clear limits.
 
 ## Parallel read-only audit
@@ -135,3 +135,19 @@ NetInfo account lookup remains a separate original generated-source closure.
 The detailed read-only report is
 `/mnt/build/llvm/next217-ansi-providers-20261024/defaults-audit/dependency-closure/remaining-provider-audit.md`.
 No fresh compile, link or runtime acceptance is claimed for these next groups.
+
+## Integration checkpoint
+
+The tested provider batch is rebased into and pushed to canonical `metachicken`
+through `0cec80116a24`; the shared source is updated to that tested code. Issue
+#217 comment `6394697755` records acceptance and remaining gates. This checkpoint
+changes documentation only. Shared compiler `98f228e887b5`, its configuration,
+and the frozen runtime remain unchanged. No LLVM rebuild was required.
+
+Space cleanup reclaimed 456,667,136 bytes (about 436 MB) from four unused private
+LLVM tools and five obsolete Kaleidoscope tutorial executables in the idle
+`next82-byte-sext-build` tree. They remain rebuildable through Ninja. Source,
+object inputs, build configuration, compiler/linker binaries, shared toolchain,
+and acceptance evidence were preserved. Exact output/hash manifests are
+`/mnt/build/llvm/cleanup-unused-next82-tools-20261025.json` and
+`/mnt/build/llvm/cleanup-unused-next82-examples-20261025.json`.
