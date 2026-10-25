@@ -48,7 +48,7 @@ if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE)
   if(NOT EXISTS "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE}" OR
      IS_DIRECTORY "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE}")
     message(STATUS
-      "SDK libsys_s.a is unavailable; the ANSI archive remains buildable, but its guest fixture target is disabled")
+      "SDK libsys_s.a is unavailable for guest fixture imports")
     set(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE "")
   else()
     file(REAL_PATH "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE}"
@@ -132,7 +132,7 @@ if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
   endif()
   if(NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR)
     message(STATUS
-      "Disabling the ANSI guest fixture: ${NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR}; the 42-unit archive target remains buildable")
+      "Skipping invalid SDK import archive: ${NEXT_LIBC_ANSI_SYSTEM_INPUT_ERROR}")
     set(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL "")
   else()
     set(NEXT_LIBC_ANSI_FVMLIB_MARKER
@@ -160,7 +160,7 @@ if(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL)
        NOT NEXT_LIBC_ANSI_FVMLIB_HEADER MATCHES "cmd LC_LOADFVMLIB" OR
        NOT NEXT_LIBC_ANSI_FVMLIB_HEADER MATCHES "vmaddr 0x05000000")
       message(STATUS
-        "Disabling the ANSI guest fixture: SDK libsys_s.a __.FVMLIB is not M68k LC_LOADFVMLIB metadata at 0x05000000 (${NEXT_LIBC_ANSI_OBJDUMP_ERROR}); the 42-unit archive target remains buildable")
+        "Skipping invalid SDK import archive: SDK libsys_s.a __.FVMLIB is not M68k LC_LOADFVMLIB metadata at 0x05000000 (${NEXT_LIBC_ANSI_OBJDUMP_ERROR})")
       set(NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL "")
     else()
       file(SHA256 "${NEXT_LIBC_ANSI_SYSTEM_ARCHIVE_REAL}"
