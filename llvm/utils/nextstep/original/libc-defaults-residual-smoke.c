@@ -221,7 +221,11 @@ int main(int argc, char **argv) {
   int fd = -1, result = 0, cleanup = 0;
   if (argc > 1 && equal(argv[1], "indexwide")) {
     char text[] = "abc";
-    if ((index)(text, 256) != text + 3 || (index)(text, -256) != text + 3) {
+    char *positive = (index)(text, 256);
+    char *negative = (index)(text, -256);
+    if (!emit(positive == text + 3 ? "NEXT-INDEX-POS256-PASS\n" : "NEXT-INDEX-POS256-FAIL\n") ||
+        !emit(negative == text + 3 ? "NEXT-INDEX-NEG256-PASS\n" : "NEXT-INDEX-NEG256-FAIL\n")) return 90;
+    if (positive != text + 3 || negative != text + 3) {
       emit("NEXT-INDEX-WIDE-FAIL\n"); return 32;
     }
     return emit("NEXT-INDEX-WIDE-PASS\n") ? 0 : 90;
