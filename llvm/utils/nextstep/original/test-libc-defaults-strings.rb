@@ -175,6 +175,28 @@ class LibcDefaultsStringsTest < Minitest::Test
     assert_equal original, File.binread(target)
   end
 
+  def test_hardlinked_managed_outputs_are_rejected_without_touching_target
+    validator = File.join(__dir__, 'validate-provider-outputs.rb')
+    build_root = File.join(@directory, 'output-guard-build')
+    output_root = File.join(build_root, 'libc-defaults-strings')
+    FileUtils.mkdir_p(output_root)
+    target = source_path('libc-34.1/libc/compat-sys5/strtok.c')
+    original = File.binread(target)
+
+    %w[strcat.pp.s strcat.pp.s.d strcat.o objects.json symbols.json].each do |name|
+      output = File.join(output_root, name)
+      File.link(target, output)
+      stdout, stderr, status = Open3.capture3(
+        RbConfig.ruby, validator, '--root', build_root, '--path', output)
+
+      refute status.success?, stdout + stderr
+      assert_match(/provider output is hard-linked/, stdout + stderr)
+      assert_equal original, File.binread(target)
+      assert_equal original, File.binread(output)
+      File.unlink(output)
+    end
+  end
+
   def test_missing_provider_object_is_rejected
     object_json, fake_nm, fake_readobj, fake_ninja, build_root =
       object_fixture(stems: EXPECTED_OBJECTS.drop(1))

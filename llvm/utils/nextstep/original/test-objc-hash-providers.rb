@@ -184,6 +184,33 @@ class ObjcHashProvidersTest < Minitest::Test
     assert_equal original, File.binread(target)
   end
 
+  def test_precompile_guard_rejects_symlinked_cmake_object_parent
+    validator = File.join(__dir__, 'validate-provider-outputs.rb')
+    build_root = File.join(@directory, 'output-guard-build')
+    object_parent = File.join(build_root,
+      'CMakeFiles/next_original_objc_hash_hashtable.dir')
+    protected_directory = File.join(@directory, 'protected-object-directory')
+    FileUtils.mkdir_p(File.dirname(object_parent))
+    FileUtils.mkdir_p(protected_directory)
+    protected_object = File.join(protected_directory, 'hashtable.m.o')
+    File.write(protected_object, "preserve protected object bytes\n")
+    original = File.binread(protected_object)
+    File.symlink(protected_directory, object_parent)
+    object_json = File.join(build_root, 'objects.json')
+    File.write(object_json, JSON.pretty_generate(
+      object_paths: [File.join(object_parent, 'hashtable.m.o')]))
+
+    stdout, stderr, status = Open3.capture3(
+      RbConfig.ruby, validator, '--root', build_root,
+      '--objects-json', object_json)
+
+    refute status.success?, stdout + stderr
+    assert_match(/provider output contains symlink component/, stdout + stderr)
+    assert_equal original, File.binread(protected_object)
+    assert File.symlink?(object_parent)
+    assert_equal ['hashtable.m.o'], Dir.children(protected_directory)
+  end
+
   def test_nonprofile_compile_flags_are_checked
     object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
     stdout, stderr, status = run_checker(
