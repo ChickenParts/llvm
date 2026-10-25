@@ -8,12 +8,14 @@ options = {}
 OptionParser.new do |parser|
   parser.on('--source-root DIR') { |value| options[:source_root] = value }
   parser.on('--manifest FILE') { |value| options[:manifest] = value }
+  parser.on('--staging-dir DIR') { |value| options[:staging_dir] = value }
 end.parse!
 abort 'missing source root or libdb manifest' unless
   %i[source_root manifest].all? { |key| options[key] }
 
 source_root = File.expand_path(options.fetch(:source_root))
 manifest_path = File.expand_path(options.fetch(:manifest))
+staging_dir = File.expand_path(options[:staging_dir]) if options[:staging_dir]
 abort "source root does not exist: #{source_root}" unless
   File.directory?(source_root)
 abort "manifest does not exist: #{manifest_path}" unless
@@ -90,3 +92,35 @@ rows.each do |_kind, relative_path, expected_digest|
 end
 
 puts 'Verified original libdb sources: 11 CFILES, Makefile, internal.h, db.h, defaults.h'
+
+if staging_dir
+  abort "staging directory does not exist: #{staging_dir}" unless
+    File.directory?(staging_dir) && !File.symlink?(staging_dir)
+
+  staged_rows = rows.reject { |kind, _path, _digest| kind == 'makefile' }
+  unless staged_rows.length == 14
+    abort "manifest must contain fourteen staged C/header inputs, got #{staged_rows.length}"
+  end
+  staged_names = staged_rows.map { |_kind, path, _digest| File.basename(path) }
+  unless staged_names.uniq.length == staged_names.length
+    abort 'manifest has duplicate staged input basenames'
+  end
+
+  staged_rows.each do |_kind, relative_path, expected_digest|
+    staged_name = File.basename(relative_path)
+    staged_path = File.join(staging_dir, staged_name)
+    if File.symlink?(staged_path)
+      abort "staged input is a symlink: #{staged_name}"
+    end
+    unless File.file?(staged_path)
+      abort "missing staged pinned input #{staged_name}"
+    end
+
+    actual_digest = Digest::SHA256.file(staged_path).hexdigest
+    next if actual_digest == expected_digest
+
+    abort "SHA-256 differs for staged input #{staged_name}: expected #{expected_digest}, got #{actual_digest}"
+  end
+
+  puts 'Verified staged libdb inputs: 14 (11 CFILES, internal.h, db.h, defaults.h)'
+end
