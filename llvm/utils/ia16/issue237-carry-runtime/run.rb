@@ -112,6 +112,8 @@ options[:optimizations].each do |optimization|
     '-debugcon', "file:#{debug}", '-global', 'isa-debugcon.iobase=0xe9',
     '-drive', "file=#{image},format=raw,if=floppy", '-boot', 'order=a'
   ]
+  # A failed launch must not reuse a previous run's successful guest receipt.
+  FileUtils.rm_f(debug)
   stdout, stderr, status = Open3.capture3(*command)
   File.write(host_log, "$ #{command.join(' ')}\n#{stdout}#{stderr}\n[exit #{status.exitstatus.inspect}]\n")
   debug_output = File.file?(debug) ? File.binread(debug) : ''
