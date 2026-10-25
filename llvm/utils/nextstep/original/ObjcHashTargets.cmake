@@ -104,8 +104,11 @@ set(next_objc_hash_checker
   "${CMAKE_CURRENT_LIST_DIR}/check-objc-hash-providers.rb")
 set(next_objc_hash_test
   "${CMAKE_CURRENT_LIST_DIR}/test-objc-hash-providers.rb")
+set(next_objc_hash_output_validator
+  "${CMAKE_CURRENT_LIST_DIR}/validate-provider-outputs.rb")
 foreach(input "${CMAKE_CURRENT_LIST_FILE}" "${next_objc_hash_manifest}"
-    "${next_objc_hash_checker}" "${next_objc_hash_test}")
+    "${next_objc_hash_checker}" "${next_objc_hash_test}"
+    "${next_objc_hash_output_validator}")
   if(NOT EXISTS "${input}" OR IS_DIRECTORY "${input}")
     message(FATAL_ERROR "Missing original Objective-C hash input: ${input}")
   endif()
@@ -140,6 +143,7 @@ endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_LIST_FILE}" "${next_objc_hash_manifest}"
   "${next_objc_hash_checker}" "${next_objc_hash_test}"
+  "${next_objc_hash_output_validator}"
   "${NEXT_CLANG}" "${NEXT_OBJC_HASH_NM}" "${NEXT_OBJC_HASH_READOBJ}"
   "${NEXT_RUBY}" "${CMAKE_MAKE_PROGRAM}"
   ${next_objc_hash_identity_inputs})
@@ -206,7 +210,6 @@ foreach(source "${next_objc_hash_hashtable}" "${next_objc_hash_globaltext}")
     nextstep-original-objc-hash-providers-source-identity)
 endforeach()
 
-file(MAKE_DIRECTORY "${next_objc_hash_build_dir}")
 set(next_objc_hash_object_items
   "$<TARGET_OBJECTS:next_original_objc_hash_hashtable>"
   "$<TARGET_OBJECTS:next_original_objc_hash_objc-globaltext>")
@@ -223,6 +226,37 @@ foreach(object IN LISTS next_objc_hash_object_items)
   endif()
 endforeach()
 string(APPEND next_objc_hash_objects_content "\n  ]\n}\n")
+
+set(next_objc_hash_declared_output_args
+  --root "${next_objc_hash_output}"
+  --directory "${next_objc_hash_build_dir}"
+  --path "${next_objc_hash_objects_json}"
+  --path "${next_objc_hash_symbols_json}")
+execute_process(
+  COMMAND "${NEXT_RUBY}" "${next_objc_hash_output_validator}"
+    ${next_objc_hash_declared_output_args}
+  RESULT_VARIABLE next_objc_hash_output_status
+  OUTPUT_VARIABLE next_objc_hash_output_output
+  ERROR_VARIABLE next_objc_hash_output_error)
+if(NOT next_objc_hash_output_status EQUAL 0)
+  message(FATAL_ERROR
+    "Original Objective-C hash output path validation failed:\n${next_objc_hash_output_output}${next_objc_hash_output_error}")
+endif()
+
+file(MAKE_DIRECTORY "${next_objc_hash_build_dir}")
+add_custom_target(nextstep-original-objc-hash-providers-output-path-identity
+  COMMAND "${NEXT_RUBY}" "${next_objc_hash_output_validator}"
+    --root "${next_objc_hash_output}"
+    --objects-json "${next_objc_hash_objects_json}"
+  DEPENDS "${next_objc_hash_output_validator}"
+    "${next_objc_hash_objects_json}"
+  VERBATIM)
+foreach(object_target next_original_objc_hash_hashtable
+    next_original_objc_hash_objc-globaltext)
+  add_dependencies(${object_target}
+    nextstep-original-objc-hash-providers-output-path-identity)
+endforeach()
+
 file(GENERATE OUTPUT "${next_objc_hash_objects_json}"
   CONTENT "${next_objc_hash_objects_content}")
 
