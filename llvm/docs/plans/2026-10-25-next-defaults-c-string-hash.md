@@ -48,7 +48,7 @@ output overlap guards in both directions and default-off isolation.
   hashtable/allocator fixtures on one owned headless pinned source-kernel guest;
   retain negative evidence, extract/hash results, stop the guest, verify parent
   and host process cleanup. Compile-only gen measurements need separate labels.
-- [ ] Push every commit, integrate tested work by root-owned rebase only, update
+- [x] Push every commit, integrate tested work by root-owned rebase only, update
   shared source and #217. A full compiler rebuild is unnecessary for overlays.
 
 Record actual transitive dependencies from objects. Directory/signal/socket
