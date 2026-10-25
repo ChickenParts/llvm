@@ -1,0 +1,130 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/input.yaml -o %t/input.o
+# RUN: yaml2obj %t/bad-bang.yaml -o %t/bad-bang.o
+# RUN: yaml2obj %t/bad-amp.yaml -o %t/bad-amp.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz --no-check-sections -T %t/layout.ld %t/input.o -o %t/output.exe
+# RUN: od -An -v -t x2 -j 8 -N 2 %t/output.exe | FileCheck %s --check-prefix=HEADER
+# RUN: od -An -v -t x2 -j 0x251 -N 4 %t/output.exe | FileCheck %s --check-prefix=SEG16
+# RUN: not ld.lld -m elf_ia16 --oformat=mz %t/bad-bang.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BAD-BANG
+# RUN: not ld.lld -m elf_ia16 --oformat=mz %t/bad-amp.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BAD-AMP
+#
+# Anonymous section-symbol SEG16 relocations use the physical origin of the
+# output section containing each companion. Keep code and DGROUP origins
+# distinct so moving both anchors to one zero-origin sink fails this check.
+# The MZ header is three paragraphs, then .text.refs starts at image offset 0x221.
+# HEADER: 0003
+# SEG16: 0022 0043
+# BAD-BANG: IA-16 SEGELF ! companions must be zero-sized
+# BAD-AMP: IA-16 SEGELF & companions must be zero-sized
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .text.refs
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: '00000000'
+  - Name: .text.code_anchor
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .text.code_anchor!
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+  - Name: .data.payload
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: 'A5'
+  - Name: .data.payload!
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+  - Name: .rel.text.refs
+    Type: SHT_REL
+    Info: .text.refs
+    Relocations:
+      - Offset: 0
+        Symbol: 1
+        Type: R_386_SEG16
+      - Offset: 2
+        Symbol: 2
+        Type: R_386_SEG16
+Symbols:
+  - Type: STT_SECTION
+    Section: .text.code_anchor!
+    Binding: STB_LOCAL
+  - Type: STT_SECTION
+    Section: .data.payload!
+    Binding: STB_LOCAL
+  - Name: _start
+    Section: .text
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+
+#--- layout.ld
+ENTRY(_start)
+SECTIONS {
+  .text 0 : AT(0x220) {
+    *(.text)
+    *(.text.refs)
+    *(.text.code_anchor!)
+    *(.text.code_anchor)
+  }
+  .data 0 : AT(0x430) {
+    *(.data.payload!)
+    *(.data.payload)
+  }
+}
+
+#--- bad-bang.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .text.bad!
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: '90'
+Symbols:
+  - Name: _start
+    Section: .text
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+
+#--- bad-amp.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: 'C3'
+  - Name: .data.bad&
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: '5A'
+Symbols:
+  - Name: _start
+    Section: .text
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
