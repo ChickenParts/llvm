@@ -1,0 +1,31 @@
+# Original next/sys unchanged assembly provider inputs, pinned by SHA-256.
+# makefile|source or kernel|relative path|sha256
+# selection|source|Makefile path|variable|required member
+# recipe|source|Makefile path|variable|expected expanded value
+# source|source|source path|SFILES|Makefile path|sha256
+# header|source or kernel|relative path|sha256
+makefile|source|libc-34.1/Makefile|298aea0f99ea2260b6dc91b17fe058fbb521676c7ec23d3b32d8881d7755a5d1
+makefile|source|libc-34.1/libc/Makefile|be140bc8c670ec03d754f04b32c393479997cea83e530baca2fc8be13c5439f8
+makefile|source|libc-34.1/libc/next/Makefile|b67747b31e1b5b138921d430ed9a91fd0e9a8b7876460fb9f71db978eead7a27
+makefile|source|libc-34.1/libc/next/sys/Makefile|183fd055d24a3cd459053d910780f6d02225a2776af44e79f5b00fcf8f5ff32a
+selection|source|libc-34.1/Makefile|SUBDIRS|libc
+selection|source|libc-34.1/libc/Makefile|SUBDIR|next/sys
+selection|source|libc-34.1/libc/next/Makefile|ALL|sys
+recipe|source|libc-34.1/libc/next/sys/Makefile|CFLAGS|-I../../../../usr.include
+source|source|libc-34.1/libc/next/sys/chown.s|SFILES|libc-34.1/libc/next/sys/Makefile|20cbf8e54ef5516cdc19d1249c31eda1add84450360a556fde5b246942f60583
+source|source|libc-34.1/libc/next/sys/fchmod.s|SFILES|libc-34.1/libc/next/sys/Makefile|988a37dd52eb451c9c2162409b61d7fa77258385025301df7cca50d666a78b6d
+source|source|libc-34.1/libc/next/sys/flock.s|SFILES|libc-34.1/libc/next/sys/Makefile|42e1926232de06c71bee8c694d6ab95076d04962d9c33ac517a41a7dc18c8507
+source|source|libc-34.1/libc/next/sys/getgid.s|SFILES|libc-34.1/libc/next/sys/Makefile|95a9bed81181c9e261959d6ca85950878d8ed287dfac1abe23d3de3a7b74ba2e
+source|source|libc-34.1/libc/next/sys/getuid.s|SFILES|libc-34.1/libc/next/sys/Makefile|5556b7e7d6f8f59883b5caf03968ea8ff6f57b001cd7e671bcbe3ae881bee034
+source|source|libc-34.1/libc/next/sys/lseek.s|SFILES|libc-34.1/libc/next/sys/Makefile|a7d7283898ae5165e880eb24b4e18c935b51c28a44a41b0194c9d16202b210e0
+source|source|libc-34.1/libc/next/sys/mkdir.s|SFILES|libc-34.1/libc/next/sys/Makefile|a4cb4cf0408273809f978935ce736f2744ddf1766bec30ff15751675f3944903
+source|source|libc-34.1/libc/next/sys/read.s|SFILES|libc-34.1/libc/next/sys/Makefile|32c132a59d891b4eb8b7b5a0236beb8499e8837eff0a6c115fbab5a46d6e3c08
+source|source|libc-34.1/libc/next/sys/rename.s|SFILES|libc-34.1/libc/next/sys/Makefile|7685b8d7c4dc14a621e623e444977c98560453e3c1fd73051c2993581617ec5d
+source|source|libc-34.1/libc/next/sys/stat.s|SFILES|libc-34.1/libc/next/sys/Makefile|0076c8ddac01e03b162028e7af325b017008b40101f0824f9b54a0ad5e4ef331
+source|source|libc-34.1/libc/next/sys/unlink.s|SFILES|libc-34.1/libc/next/sys/Makefile|48971d17397234e0e4893051db79c99f26235dc52cc371376e00d4d2796071f4
+source|source|libc-34.1/libc/next/sys/getegid.s|SFILES|libc-34.1/libc/next/sys/Makefile|6cde984882c2e788939c7fc4757d86750118a9da979c46061bb92c167fdb3975
+source|source|libc-34.1/libc/next/sys/geteuid.s|SFILES|libc-34.1/libc/next/sys/Makefile|ef468862eb81887cb9af6ec960a6f68ec587d4b8d873d44b0a4e4a5a79c1314b
+header|source|libc-34.1/libc/next/sys/SYS.h|190e331b751b1e27a517dd7d93c8bd9e757cf896eb8fbebc5bada7428fb42ecf
+header|source|libc-34.1/libc/next/sys/syscall.h|f21b4f651ac2564d1eb4d625e7b7604e7993d7f96237beeb923c4d151783eaa7
+header|source|libc-34.1/libc/next/sys/cframe.h|26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0
+header|kernel|next/syscall_sw.h|ba6c23502c4fe0f67046c894224a63274a147f78773d53a34f54babed5100b9f
