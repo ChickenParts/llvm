@@ -22,6 +22,11 @@
 # RUN: FileCheck %s --check-prefix=CHAINED < %t/chained.out
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/malformed.s -o %t/malformed.o
 # RUN: not ld64.lld -arch m68k -r -o %t/malformed-partial.o %t/malformed.o 2>&1 | FileCheck %s --check-prefix=MALFORMED
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/category-check.s -o %t/category-check.o
+# RUN: ld64.lld -arch m68k -r -no_objc_relative_method_lists --check-category-conflicts -o %t/category-partial.o %t/category-check.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/category-check.s --defsym BAD_CSTRING_OFFSET=1 -o %t/category-bad-offset.o
+# RUN: not ld64.lld -arch m68k -r -no_objc_relative_method_lists --check-category-conflicts -o %t/category-bad-offset-partial.o %t/category-bad-offset.o 2>&1 | FileCheck %s --check-prefix=CATEGORY-BOUNDS
+# RUN: not ld64.lld -arch m68k -r -no_objc_relative_method_lists -objc_category_merging -o %t/category-merged.o %t/category-check.o 2>&1 | FileCheck %s --check-prefix=CATEGORY-MERGE
 # RUN: yaml2obj %t/regular-cstring.yaml -o %t/regular-cstring.o
 # RUN: not ld64.lld -arch m68k -r -o %t/mismatched.o %t/main.o %t/regular-cstring.o 2>&1 | FileCheck %s --check-prefix=TYPE
 
@@ -81,6 +86,8 @@
 # CHAINED: [[#%x,ARCHREF]] archive
 # MALFORMED: string is not null terminated
 # TYPE: M68k NeXTSTEP -r cannot combine section __TEXT,__cstring with inconsistent section types
+# CATEGORY-MERGE: M68k NeXTSTEP -r does not support Objective-C category merging
+# CATEGORY-BOUNDS: offset is outside the section
 
 #--- main.s
 .section __TEXT,__text,regular,pure_instructions
@@ -120,6 +127,43 @@ _unused_archive_symbol:
 #--- malformed.s
 .section __TEXT,__cstring,cstring_literals
 .ascii "unterminated"
+
+#--- category-check.s
+.section __DATA,__objc_catlist,regular,no_dead_strip
+.long _test_category
+
+.section __DATA,__objc_const
+.globl _test_category
+_test_category:
+.long .Lcategory_name
+.long _OBJC_CLASS_$_Missing
+.long _test_methods
+.long 0
+.long 0
+.long 0
+.long 0
+.long 32
+
+.globl _test_methods
+_test_methods:
+.long 12
+.long 1
+.ifdef BAD_CSTRING_OFFSET
+.long .Lmethod_name + 100
+.else
+.long .Lmethod_name
+.endif
+.long 0
+.long 0
+
+.section __TEXT,__objc_classname,cstring_literals
+.Lcategory_name:
+.asciz "LocalCategory"
+.section __TEXT,__objc_methname,cstring_literals
+.Lmethod_name:
+.asciz "instanceMethod"
+
+.subsections_via_symbols
 
 #--- regular-cstring.yaml
 --- !mach-o

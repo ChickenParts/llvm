@@ -2734,8 +2734,13 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     // Category merging uses "->live = false" to erase old category data, so
     // it has to run after dead-stripping (markLive).
     if (args.hasFlag(OPT_objc_category_merging, OPT_no_objc_category_merging,
-                     false))
-      objc::mergeCategories();
+                     false)) {
+      if (target->isNeXTStatic() && config->outputType == MH_OBJECT)
+        error("M68k NeXTSTEP -r does not support Objective-C category "
+              "merging");
+      else
+        objc::mergeCategories();
+    }
 
     computeColdness();
 
