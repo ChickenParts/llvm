@@ -560,3 +560,29 @@ system libc, establish full libc source coverage, or claim desktop acceptance.
 `nextstep-test-original-libc-runtime-archive-import` runs license-free
 synthetic identity, archive-index, receipt mutation, and output-check cases;
 it does not need the receipt or source archive directories.
+
+### Additional original defaults providers
+
+Three independent, default-off options build the next bounded #217 groups:
+`NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_GEN` (14 gen C objects),
+`NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_STRINGS` (five string objects), and
+`NEXT_ENABLE_ORIGINAL_OBJC_HASH_PROVIDERS` (hashtable.m and objc-globaltext.m).
+Their Ninja targets are `nextstep-original-libc-defaults-gen`,
+`nextstep-original-libc-defaults-strings`, and
+`nextstep-original-objc-hash-providers`; corresponding `nextstep-test-original-*`
+targets run the Ruby mutation suites. These are source/recipe/header-pinned
+object providers with actual object paths in each group's `objects.json`.
+They do not replace the frozen runtime import or build the full Objective-C
+runtime. The gen group requires the matched original Mach/MIG inputs described
+by the existing Mach provider configuration.
+
+`NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR=ON` additionally requires the strings
+group and stages the explicitly approved #249 one-instruction repair under
+`libc-defaults-strings/approved-strchr-char-repair`. It is default-off and separate
+from `NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS`. The archived strchr.s remains
+unchanged; original, patch and derived hashes are verified before CPP/assembly.
+Use `nextstep-approved-strchr-char-repair-identity` for identity checks and
+`nextstep-test-approved-strchr-char-repair` for the profile's mutation suite.
+O0/O1 guest qualification preserves unmodified failing wide-integer controls.
+See `llvm/docs/plans/2026-10-25-next-defaults-c-string-hash.md` for evidence and
+remaining closure; these groups do not establish complete libc/libdb support.

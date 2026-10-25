@@ -4,7 +4,9 @@ Continue #217's approved source-preserving provider plan after canonical
 `2fff7a0d74ff`. Use the shared tested compiler read-only and three independent
 object groups; do not rebuild LLVM or change the frozen runtime. Only the two
 previously approved atexit/strcmp source exceptions may be inherited from prior
-qualified raw inputs; no new source exception is authorized.
+qualified raw inputs. The initial plan authorized no new source exception;
+Bryce subsequently explicitly approved the exact #249 strchr repair described
+below, in its own opt-in profile.
 
 ## Implementation units
 
@@ -26,22 +28,23 @@ qualified raw inputs; no new source exception is authorized.
 Root owns top-level module integration, authored fixtures, final dependency
 inventory, review, guest acceptance and canonical integration. Implementers use
 separate existing checkouts/branches and own only their modules/manifests/checks.
-Source files, headers and assembly remain unchanged, including staged inputs.
+Source files, headers and assembly remain unchanged, including staged inputs,
+except for that explicitly approved, verified derived strchr profile.
 No injected declarations, shadow headers, adapters, invented aliases/globals,
 ignored undefineds or duplicate suppression. Preserve source/kernel/toolchain
 output overlap guards in both directions and default-off isolation.
 
 ## Acceptance sequence
 
-- [ ] Pin selected recipes/sources/actual header inputs, run meaningful negative
+- [x] Pin selected recipes/sources/actual header inputs, run meaningful negative
   identity/membership/order/object/symbol tests and O0/O1 object builds.
-- [ ] Review spec compliance, then quality; resolve blockers before publication.
-- [ ] Integrate modules in the root feature branch, independently rerun supported
+- [x] Review spec compliance, then quality; resolve blockers before publication.
+- [x] Integrate modules in the root feature branch, independently rerun supported
   configurations, source identity and symbol checks; record unqualified inputs
   or compiler/source failures precisely instead of declaring a whole library.
-- [ ] Compare provider definitions/undefineds with the accepted raw/CSU/builtins
+- [x] Compare provider definitions/undefineds with the accepted raw/CSU/builtins
   pools at O0/O1. Respect genuine original basename replacement ownership.
-- [ ] Where a bounded closure links, execute representative string/buffer and
+- [x] Where a bounded closure links, execute representative string/buffer and
   hashtable/allocator fixtures on one owned headless pinned source-kernel guest;
   retain negative evidence, extract/hash results, stop the guest, verify parent
   and host process cleanup. Compile-only gen measurements need separate labels.
@@ -88,3 +91,58 @@ and `gen-probe-inputs.json`; private candidate artifacts belong under
 `/mnt/build/llvm/issue246-m68k-cstrings-20261025`. No new full LLVM build or source
 checkout is needed. The first attempted delegation checkout was removed after
 it exhausted remaining space; the existing sparse checkout is reused instead.
+
+## Qualification checkpoint, 2026-10-25
+
+The 21 original provider objects are implemented and independently reviewed:
+14 gen C objects, five string objects, and the two objc-34 hashtable/table
+providers. Root O0/O1 checks pass 19/62 gen, 27/145 strings and 25/124 hash
+mutation tests/assertions, plus 14/57 for the approved strchr profile.
+The generic output guards reject symlinks and hardlinks before generated
+configuration, compilation or assembly writes; original inputs remain pinned.
+
+Qualification exposed and fixed #246 (CString partial links), #247 (legacy
+__OBJC regular sections), and #248 (high-alignment MH_OBJECT extents, with
+zero-fill controls). Spec/quality review and root 34-test replays pass on both
+private and incrementally updated shared LLD. Canonical linker revision is
+`ad2b34e62a89`. Raw CString symbol reads now reject signed-addend underflow,
+overflow and unterminated/out-of-range strings; category merging remains an
+explicitly unsupported M68k -r option, while conflict checking is supported.
+
+For #249, Bryce approved only the proposed `andl #255,d0` normalization in
+original strchr.s, staged by default-off
+`NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR`. The archived original SHA-256 stays
+`b949707da3743578508a4a1afbc452918de4f1a0cc3913c99ffea6f209875dbe`;
+the derived file is
+`0c635758e9a2c121ee0f47508097bcd1beda71d6c295326f978d45f85bb98e16`.
+Same-root OFF-to-ON comparisons at O0/O1 change only strchr.o among 21 objects;
+the two 190-member diagnostic raw archives likewise differ only in that member.
+The profile has separate spec/quality approval and is independent of the older
+atexit/strcmp option.
+
+One owned headless source-kernel guest executed 13 checks: retained baseline,
+O0/O1 gen, strings and hash, repaired wide strchr, and unmodified byte/wide
+controls. All ordinary and repaired executions exit 0; both original wide
+controls exit 32 as expected. The stronger wide fixture checks 768 byte aliases,
+the original zero-byte cases and integer extrema. Ordinary strings retain 1,008
+strcat and 8,064 strncat guard/alignment cases. Transferred executable hashes
+were verified after read-only NBD extraction. The guest is stopped, host process
+inspection finds no QEMU, and the parent overlay is unchanged.
+
+Evidence root: `/mnt/build/llvm/next217-c-string-hash-20261025/`.
+`results/root-strchr-profile-acceptance/` contains same-root comparisons;
+`results-fix249/` holds the extracted results and validation. Result tar SHA-256
+is `fadf7adb41cead26512c2657cec0b6a2d9a4994629f895dc3ec64a88f03e277a`;
+source-kernel SHA-256 is
+`81f49bb723a2a27f63a6d70111d877669c8b3dc0ff6611f64a81275d8e87ff26`.
+The shared fixture compiler reports `380159f0ce0e`; #250's separate SSO
+diagnostic fix passed 45 tests before and after shared rollout.
+
+This is a diagnostic raw composite, not a new frozen runtime or the historical
+archive/index/indr pipeline. Independent O0/O1 symbol inventories cover 48 of
+libdb's 50 direct external names: getpwnam/getpwuid still require genuine
+NetInfo/generated-source closure. Whole-provider bodies retain fcntl,
+getdirentries, lstat, sendto, setitimer, socket, tztab, vfork and wait. A read-only
+audit identifies ten original objects for that next bounded qualification:
+seven syscall wrappers, fork.s, timezone.c and index.s. No substitutes or aliases
+are authorized. #217 stays open.
