@@ -1,0 +1,37 @@
+# kind|root|path|details; hashes bind the unchanged source/header/recipe inputs
+# The original strtok definition uses a mutable delimiter pointer while the
+# original string.h declaration adds const to that pointer target. The
+# already-qualified NeXT target-qualifier compatibility mode is scoped only to
+# strtok.c; a Ninja O0 compile probe accepted this unchanged pair with its
+# existing extra-tokens #endif warning still visible.
+makefile|source|libc-34.1/libc/Makefile|be140bc8c670ec03d754f04b32c393479997cea83e530baca2fc8be13c5439f8
+makefile|source|libc-34.1/libc/next/gen/Makefile|1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939
+makefile|source|libc-34.1/libc/next/ansi/Makefile|517da6a1cb34014b01a88f560de832d752505f5c7894828d3dc6bf18ae3bdde6
+makefile|source|libc-34.1/libc/compat-sys5/Makefile|13ed552af4f2b5c3f048b7e4b4d46ba5dca5b57093593bff165abcf491697f4f
+recipe|source|libc-34.1/libc/Makefile|ARFLAGS|x
+recipe|source|libc-34.1/libc/next/gen/Makefile|CFLAGS|-I../.. -I../../../../usr.include
+recipe|source|libc-34.1/libc/next/gen/Makefile|STD_COPTS|-O -g
+recipe|source|libc-34.1/libc/next/ansi/Makefile|CFLAGS|-I../.. -I../../sys -I../../../../usr.include
+recipe|source|libc-34.1/libc/next/ansi/Makefile|STD_COPTS|-O -g
+recipe|source|libc-34.1/libc/compat-sys5/Makefile|CFLAGS|-I../../../usr.include
+recipe|source|libc-34.1/libc/compat-sys5/Makefile|STD_COPTS|-O -g
+compatibility|source|libc-34.1/libc/compat-sys5/strtok.c|compiler-mode|-fnext-pointer-target-qualifier-compat|const-only delimiter pointer target mismatch
+selection|source|libc-34.1/libc/Makefile|SUBDIR|next/gen
+selection|source|libc-34.1/libc/Makefile|SUBDIR|next/ansi
+selection|source|libc-34.1/libc/Makefile|SUBDIR|compat-sys5
+ordering|source|libc-34.1/libc/Makefile|SUBDIR|next/gen|next/ansi
+ordering|source|libc-34.1/libc/Makefile|SUBDIR|next/ansi|compat-sys5
+selection|source|libc-34.1/libc/next/gen/Makefile|SFILES|strcat.s
+selection|source|libc-34.1/libc/next/gen/Makefile|SFILES|strncat.s
+selection|source|libc-34.1/libc/next/ansi/Makefile|SFILES|strchr.s
+selection|source|libc-34.1/libc/next/ansi/Makefile|SFILES|strrchr.s
+selection|source|libc-34.1/libc/compat-sys5/Makefile|CFILES|strrchr.c
+selection|source|libc-34.1/libc/compat-sys5/Makefile|CFILES|strtok.c
+source|source|libc-34.1/libc/next/gen/strcat.s|SFILES|libc-34.1/libc/next/gen/Makefile|10ee0031177047f28345f1e304bf2a9920d0e9039005528090a2c05c770b3612
+source|source|libc-34.1/libc/next/gen/strncat.s|SFILES|libc-34.1/libc/next/gen/Makefile|8b67f661874a448da5a22c8fe9ff5890091d08ffeb72ecd9471771fdc0012ab5
+source|source|libc-34.1/libc/next/ansi/strchr.s|SFILES|libc-34.1/libc/next/ansi/Makefile|b949707da3743578508a4a1afbc452918de4f1a0cc3913c99ffea6f209875dbe
+source|source|libc-34.1/libc/compat-sys5/strrchr.c|CFILES|libc-34.1/libc/compat-sys5/Makefile|3ada6a65b10b3eb6f2576353b7bf7cdcee71e9355493f92c68fce4d72c269ac5
+source|source|libc-34.1/libc/compat-sys5/strtok.c|CFILES|libc-34.1/libc/compat-sys5/Makefile|8b64850fe79b081f156610873b8b8c8da09e15c02dca99bad40d86e4d1b4fbb6
+header|source|libc-34.1/libc/next/cframe.h|26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0
+header|source|libc-34.1/usr.include/stddef.h|95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732
+header|source|libc-34.1/usr.include/string.h|fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893
