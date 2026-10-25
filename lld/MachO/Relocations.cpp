@@ -34,8 +34,24 @@ InputSection *Relocation::getReferentInputSection() const {
 StringRef Relocation::getReferentString() const {
   if (auto *isec = dyn_cast<InputSection *>(referent)) {
     const auto *cisec = dyn_cast<CStringInputSection>(isec);
-    assert(cisec && "referent must be a CStringInputSection");
-    return cisec->getStringRefAtOffset(addend);
+    if (cisec)
+      return cisec->getStringRefAtOffset(addend);
+
+    // M68k NeXTSTEP -r keeps cstring sections as raw ConcatInputSections so
+    // relocatable output preserves their bytes and offsets. Metadata readers
+    // may still reference those strings directly through section relocations.
+    if (!isa<ConcatInputSection>(isec) ||
+        sectionType(isec->getFlags()) != llvm::MachO::S_CSTRING_LITERALS)
+      llvm_unreachable("section-based string referent must be a cstring");
+    if (addend < 0 || static_cast<uint64_t>(addend) >= isec->data.size())
+      fatal(toString(isec) + ": offset is outside the section");
+    ArrayRef<uint8_t> strData = isec->data.drop_front(
+        static_cast<size_t>(addend));
+    const char *pszData = reinterpret_cast<const char *>(strData.data());
+    size_t size = strnlen(pszData, strData.size());
+    if (size == strData.size())
+      fatal(isec->getLocation(addend) + ": string is not null terminated");
+    return StringRef(pszData, size);
   }
 
   auto *sym = dyn_cast<Defined>(cast<Symbol *>(referent));
