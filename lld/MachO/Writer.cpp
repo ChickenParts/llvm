@@ -1619,6 +1619,7 @@ void Writer::validateRelocatableInput() {
     for (const Section *section : objFile->sections) {
       if (section->segname != segment_names::text &&
           section->segname != segment_names::data &&
+          section->segname != segment_names::objc &&
           section->segname != segment_names::dwarf)
         error(toString(objFile) +
               ": M68k NeXTSTEP -r does not support section " +
