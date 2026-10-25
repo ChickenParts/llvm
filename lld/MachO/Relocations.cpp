@@ -14,6 +14,8 @@
 
 #include "lld/Common/ErrorHandler.h"
 
+#include <limits>
+
 using namespace llvm;
 using namespace lld;
 using namespace lld::macho;
@@ -31,6 +33,36 @@ InputSection *Relocation::getReferentInputSection() const {
   }
 }
 
+static StringRef getRawCStringRef(const InputSection *isec, uint64_t offset) {
+  if (offset >= isec->data.size())
+    fatal(toString(isec) + ": offset is outside the section");
+
+  ArrayRef<uint8_t> strData =
+      isec->data.drop_front(static_cast<size_t>(offset));
+  const char *pszData = reinterpret_cast<const char *>(strData.data());
+  size_t size = strnlen(pszData, strData.size());
+  if (size == strData.size())
+    fatal(isec->getLocation(offset) + ": string is not null terminated");
+  return StringRef(pszData, size);
+}
+
+static bool addSignedOffset(uint64_t base, int64_t addend, uint64_t &offset) {
+  if (addend < 0) {
+    // Avoid negating INT64_MIN directly.
+    uint64_t magnitude = static_cast<uint64_t>(-(addend + 1)) + 1;
+    if (base < magnitude)
+      return false;
+    offset = base - magnitude;
+    return true;
+  }
+
+  uint64_t magnitude = static_cast<uint64_t>(addend);
+  if (base > std::numeric_limits<uint64_t>::max() - magnitude)
+    return false;
+  offset = base + magnitude;
+  return true;
+}
+
 StringRef Relocation::getReferentString() const {
   if (auto *isec = dyn_cast<InputSection *>(referent)) {
     const auto *cisec = dyn_cast<CStringInputSection>(isec);
@@ -45,24 +77,31 @@ StringRef Relocation::getReferentString() const {
       llvm_unreachable("section-based string referent must be a cstring");
     if (addend < 0 || static_cast<uint64_t>(addend) >= isec->data.size())
       fatal(toString(isec) + ": offset is outside the section");
-    ArrayRef<uint8_t> strData = isec->data.drop_front(
-        static_cast<size_t>(addend));
-    const char *pszData = reinterpret_cast<const char *>(strData.data());
-    size_t size = strnlen(pszData, strData.size());
-    if (size == strData.size())
-      fatal(isec->getLocation(addend) + ": string is not null terminated");
-    return StringRef(pszData, size);
+    return getRawCStringRef(isec, static_cast<uint64_t>(addend));
   }
 
   auto *sym = dyn_cast<Defined>(cast<Symbol *>(referent));
   assert(sym && "referent must be a Defined symbol");
 
   auto *symIsec = sym->isec();
-  auto symOffset = sym->value + addend;
-
-  if (auto *s = dyn_cast_or_null<CStringInputSection>(symIsec))
+  if (auto *s = dyn_cast_or_null<CStringInputSection>(symIsec)) {
+    auto symOffset = sym->value + addend;
     return s->getStringRefAtOffset(symOffset);
+  }
 
+  // M68k NeXTSTEP -r keeps cstring sections as raw ConcatInputSections so
+  // relocatable output preserves their bytes and offsets. Metadata readers
+  // can refer to a defined symbol in one of those sections via an external
+  // relocation, so validate the signed addend before forming the byte offset.
+  if (isa<ConcatInputSection>(symIsec) &&
+      sectionType(symIsec->getFlags()) == llvm::MachO::S_CSTRING_LITERALS) {
+    uint64_t symOffset;
+    if (!addSignedOffset(sym->value, addend, symOffset))
+      fatal(toString(symIsec) + ": offset is outside the section");
+    return getRawCStringRef(symIsec, symOffset);
+  }
+
+  auto symOffset = sym->value + addend;
   if (isa<ConcatInputSection>(symIsec)) {
     auto strData = symIsec->data.slice(symOffset);
     const char *pszData = reinterpret_cast<const char *>(strData.data());
