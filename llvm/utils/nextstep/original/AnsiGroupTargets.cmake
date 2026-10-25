@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# Maintained, source-preserving build targets for the original ANSI CFILES.
+# Maintained build targets for the original ANSI CFILES; the opt-in repair
+# profile can select only its hash-verified staged atexit.c input.
 option(NEXT_ENABLE_ORIGINAL_LIBC_ANSI_GROUP
   "Expose the original libc ANSI CFILES as an object group" OFF)
+include("${CMAKE_CURRENT_LIST_DIR}/LibcSourceRepairProfile.cmake")
 if(NOT NEXT_ENABLE_ORIGINAL_LIBC_ANSI_GROUP)
   return()
 endif()
@@ -84,6 +86,11 @@ set(next_libc_ansi_post_strftime_sources)
 set(next_libc_ansi_order_segment pre_localeconv)
 foreach(source IN LISTS next_libc_ansi_sources)
   get_filename_component(name "${source}" NAME)
+  set(build_source "${source}")
+  if(NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS AND
+     source STREQUAL "${NEXT_SOURCE_ROOT}/libc-34.1/libc/ansi/atexit.c")
+    set(build_source "${NEXT_APPROVED_LIBC_REPAIR_ATEXIT_SOURCE}")
+  endif()
   if(name STREQUAL "localeconv.c")
     set(next_libc_ansi_localeconv_source "${source}")
     set(next_libc_ansi_order_segment between_localeconv_strftime)
@@ -91,9 +98,9 @@ foreach(source IN LISTS next_libc_ansi_sources)
     set(next_libc_ansi_strftime_source "${source}")
     set(next_libc_ansi_order_segment post_strftime)
   else()
-    list(APPEND next_libc_ansi_base_sources "${source}")
+    list(APPEND next_libc_ansi_base_sources "${build_source}")
     list(APPEND next_libc_ansi_${next_libc_ansi_order_segment}_sources
-      "${source}")
+      "${build_source}")
   endif()
 endforeach()
 list(LENGTH next_libc_ansi_base_sources next_libc_ansi_base_count)
@@ -144,6 +151,10 @@ foreach(target IN ITEMS next_original_libc_ansi_base
     next_original_common_policy next_original_soft_float_policy)
   add_dependencies(${target}
     nextstep-original-libc-ansi-source-identity)
+  if(NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS)
+    add_dependencies(${target}
+      nextstep-approved-libc-source-repairs-identity)
+  endif()
 endforeach()
 target_compile_options(next_original_libc_ansi_localeconv PRIVATE
   -fnext-pointer-target-qualifier-compat
@@ -191,5 +202,10 @@ file(GENERATE
   OUTPUT "${CMAKE_BINARY_DIR}/libc-ansi-group/objects.json"
   CONTENT "${next_libc_ansi_objects_json}")
 
-message(STATUS
-  "Configuring original libc ANSI source group: 42 CFILES (40 base, localeconv, strftime); source-preserving object targets only")
+if(NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS)
+  message(STATUS
+    "Configuring original libc ANSI source group: 42 CFILES; approved atexit repair staged as an object input")
+else()
+  message(STATUS
+    "Configuring original libc ANSI source group: 42 CFILES (40 base, localeconv, strftime); original source objects only")
+endif()

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# A bounded, source-preserving group of seven original libc providers.
+# A bounded group of seven original libc providers; the opt-in repair profile
+# can select only its hash-verified staged strcmp.s input.
 option(NEXT_ENABLE_ORIGINAL_LIBC_ANSI_PROVIDERS
   "Build the selected original libc ANSI and machine-provider objects" OFF)
+include("${CMAKE_CURRENT_LIST_DIR}/LibcSourceRepairProfile.cmake")
 if(NOT NEXT_ENABLE_ORIGINAL_LIBC_ANSI_PROVIDERS)
   return()
 endif()
@@ -123,6 +125,13 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${NEXT_CLANG}" "${NEXT_LIBC_ANSI_PROVIDER_MC}"
   "${NEXT_LIBC_ANSI_PROVIDER_NM}" "${NEXT_RUBY}"
   ${next_libc_ansi_provider_inputs})
+set(next_libc_ansi_provider_repair_dependency)
+if(NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${NEXT_APPROVED_LIBC_REPAIR_STRCMP_SOURCE}")
+  list(APPEND next_libc_ansi_provider_repair_dependency
+    nextstep-approved-libc-source-repairs-identity)
+endif()
 
 add_custom_target(nextstep-original-libc-ansi-provider-source-identity
   COMMAND "${NEXT_RUBY}" "${next_libc_ansi_provider_checker}"
@@ -164,6 +173,11 @@ foreach(source IN LISTS next_libc_ansi_provider_sources)
   if(NOT source MATCHES "[.]s$")
     continue()
   endif()
+  set(assembly_source "${source}")
+  if(NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS AND
+     source STREQUAL "${next_libc_ansi_provider_source_dir}/next/gen/strcmp.s")
+    set(assembly_source "${NEXT_APPROVED_LIBC_REPAIR_STRCMP_SOURCE}")
+  endif()
   if(source MATCHES "/next/gen/")
     # next/gen/Makefile: -I../.. then -I../../../../usr.include.
     set(source_asm_include_dirs
@@ -199,9 +213,10 @@ foreach(source IN LISTS next_libc_ansi_provider_sources)
     COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep
       -E -x assembler-with-cpp -DASSEMBLER -D__GNU__=1
       -fgnu-escaped-hash ${include_flags}
-      -MD -MF "${preprocessed}.d" "${source}" -o "${preprocessed}"
-    DEPENDS "${source}" "${NEXT_CLANG}"
+      -MD -MF "${preprocessed}.d" "${assembly_source}" -o "${preprocessed}"
+    DEPENDS "${source}" "${assembly_source}" "${NEXT_CLANG}"
       nextstep-original-libc-ansi-provider-source-identity
+      ${next_libc_ansi_provider_repair_dependency}
     DEPFILE "${preprocessed}.d" VERBATIM)
   add_custom_command(OUTPUT "${object}"
     COMMAND "${NEXT_LIBC_ANSI_PROVIDER_MC}"
@@ -235,6 +250,7 @@ add_custom_target(nextstep-original-libc-ansi-providers
   DEPENDS next_original_libc_ansi_provider_atoi
     ${next_libc_ansi_provider_asm_objects}
     nextstep-original-libc-ansi-provider-source-identity
+    ${next_libc_ansi_provider_repair_dependency}
     "${next_libc_ansi_provider_checker}"
     "${next_libc_ansi_provider_manifest}"
     "${NEXT_LIBC_ANSI_PROVIDER_NM}"
@@ -247,5 +263,10 @@ add_custom_target(nextstep-test-original-libc-ansi-providers
     "${next_libc_ansi_provider_manifest}"
   VERBATIM)
 
-message(STATUS
-  "Configuring seven original libc ANSI provider objects only; no complete ANSI archive or runtime claim")
+if(NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS)
+  message(STATUS
+    "Configuring seven original libc ANSI provider objects with approved strcmp repair; no complete ANSI archive or runtime claim")
+else()
+  message(STATUS
+    "Configuring seven original libc ANSI provider objects only; no complete ANSI archive or runtime claim")
+endif()
