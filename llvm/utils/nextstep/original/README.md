@@ -57,18 +57,36 @@ CMake checks both hashes against the supplied `vers.c` and the archived
 source and SDK `libsys_s.a`; it is not exposed without a verified version
 directory.
 
-The native Clang compatibility flag `-fgnu-lvalue-casts` is default-off.
-Select it explicitly for these historical C inputs at configuration time:
+The opt-in libdb source profile reuses `next_libdb`, pins its original
+11-file recipe and headers, and selects matching libc/mk headers. It enables
+the already-qualified `-fgnu-lvalue-casts` and
+`-fnext-pointer-target-qualifier-compat` modes on that target only:
 
 ```sh
-cmake -S "$OVERLAY" -B "$BUILD" -DCMAKE_C_FLAGS=-fgnu-lvalue-casts
-ninja -C "$BUILD" next_libdb
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBDB_PROFILE=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1
+ninja -C "$BUILD" nextstep-test-original-libdb-profile next_libdb
 ```
 
-This compiles the unchanged cast expressions using the bundled GCC frontend
-semantics. It does not inject missing declarations, alter the SDK, or imply
-that the complete library passes acceptance. Without this flag, Clang keeps
-its ordinary C diagnostics for assignment to casts.
+This profile builds the unchanged library at O0/O1 without injecting
+declarations, altering the SDK, or demoting diagnostics. The original public
+`stddef.h` supplies the expected `errno` declaration, and the qualified
+pointer/void mode accepts the original `abort` redeclarations. The library
+still needs its genuine libc, Objective-C hashtable and zone dependencies for
+static runtime closure. Source identity and compilation are distinct from
+linking and runtime acceptance. Without the profile, existing target behavior
+and ordinary Clang diagnostics remain unchanged.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_ANSI_PROVIDERS=ON` separately enables
+`nextstep-original-libc-ansi-providers` and its mutation-test target. It builds
+the seven selected original atoi, machine strcmp/memcpy/remove and
+access/getrusage/open objects with native CPP/MC and original per-group include
+order. Actual paths are in `libc-ansi-providers/objects.json`; these are provider
+objects, not a replacement full libc. The original source's missing `atexit`
+return and high-bit strcmp ordering remain explicit diagnostics under
+[#244](https://github.com/ChickenParts/llvm/issues/244) and
+[#245](https://github.com/ChickenParts/llvm/issues/245).
 
 The previous C, header, generated-source, assembly, and SDK compatibility
 rewriters have been removed from this overlay's supported graph. Targets that
