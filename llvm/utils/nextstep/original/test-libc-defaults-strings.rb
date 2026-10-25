@@ -16,10 +16,12 @@ OptionParser.new do |parser|
   parser.on('--kernel-root DIR') { |value| options[:kernel_root] = value }
   parser.on('--sysroot DIR') { |value| options[:sysroot] = value }
   parser.on('--manifest FILE') { |value| options[:manifest] = value }
+  parser.on('--test-root DIR') { |value| options[:test_root] = value }
 end.parse!
 abort 'expected --source-root, --kernel-root, --sysroot, and --manifest' unless
-  %i[source_root kernel_root sysroot manifest].all? { |key| options[key] }
+  %i[source_root kernel_root sysroot manifest test_root].all? { |key| options[key] }
 abort 'unexpected arguments' unless ARGV.empty?
+FileUtils.mkdir_p(options.fetch(:test_root))
 
 $libc_defaults_strings_test_options = options.transform_values do |value|
   File.expand_path(value)
@@ -32,7 +34,8 @@ class LibcDefaultsStringsTest < Minitest::Test
     @options = $libc_defaults_strings_test_options
     @checker = File.join(__dir__, 'check-libc-defaults-strings.rb')
     @module = File.join(__dir__, 'StringDefaultsTargets.cmake')
-    @directory = Dir.mktmpdir('next-libc-defaults-strings-', '/mnt/build/llvm')
+    @directory = Dir.mktmpdir('next-libc-defaults-strings-',
+      @options.fetch(:test_root))
     @source_root = File.join(@directory, 'source')
     @kernel_root = File.join(@directory, 'kernel')
     @sysroot = File.join(@directory, 'sdk')
@@ -142,6 +145,69 @@ class LibcDefaultsStringsTest < Minitest::Test
     assert_equal %w[_strcat _strchr _strncat _strrchr _strtok],
       inventory.fetch('defined_symbols')
     assert_empty inventory.fetch('undefined_symbols')
+  end
+
+  def test_approved_strchr_repair_source_is_profile_pinned_in_object_mode
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    output_dir = File.join(build_root,
+      'libc-defaults-strings/approved-strchr-char-repair')
+    profile = File.join(__dir__, 'strchr-char-repair-profile.json')
+    patch_dir = File.join(__dir__, 'approved-strchr-char-repair')
+    helper = File.join(__dir__, 'check-strchr-char-repair.rb')
+    stdout, stderr, status = Open3.capture3(RbConfig.ruby, helper,
+      '--source-root', @source_root,
+      '--profile', profile,
+      '--patch-dir', patch_dir,
+      '--output-dir', output_dir,
+      '--stage')
+    assert status.success?, stderr + stdout
+    staged_source = File.join(output_dir, 'strchr.s')
+
+    stdout, stderr, status = run_checker(*checker_object_args(
+      object_json, fake_nm, fake_readobj, fake_ninja, build_root),
+      '--approved-strchr-char-repair-profile', profile,
+      '--approved-strchr-char-repair-output-dir', output_dir,
+      env: { 'FAKE_STRCHR_SOURCE' => staged_source,
+             'FAKE_STRCHR_VALIDATOR_PATH' => staged_source })
+
+    assert status.success?, stderr + stdout
+    assert_match(/5 original string objects, 5 definitions, 0 unresolved symbols/, stdout)
+  end
+
+  def test_approved_strchr_profile_rejects_an_arbitrary_source_path
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    source = source_path('libc-34.1/libc/next/ansi/strchr.s')
+    stdout, stderr, status = run_checker(*checker_object_args(
+      object_json, fake_nm, fake_readobj, fake_ninja, build_root),
+      '--strchr-source', source)
+
+    refute status.success?
+    assert_match(/invalid option: --strchr-source/, stderr + stdout)
+  end
+
+  def test_approved_strchr_profile_rejects_an_unmaintained_profile_file
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    output_dir = File.join(build_root,
+      'libc-defaults-strings/approved-strchr-char-repair')
+    stdout, stderr, status = run_checker(*checker_object_args(
+      object_json, fake_nm, fake_readobj, fake_ninja, build_root),
+      '--approved-strchr-char-repair-profile', @manifest,
+      '--approved-strchr-char-repair-output-dir', output_dir)
+
+    refute status.success?
+    assert_match(/profile path must be the maintained strchr repair profile/, stderr + stdout)
+  end
+
+  def test_approved_strchr_profile_rejects_an_unmanaged_output_directory
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    profile = File.join(__dir__, 'strchr-char-repair-profile.json')
+    stdout, stderr, status = run_checker(*checker_object_args(
+      object_json, fake_nm, fake_readobj, fake_ninja, build_root),
+      '--approved-strchr-char-repair-profile', profile,
+      '--approved-strchr-char-repair-output-dir', File.join(build_root, 'unmanaged'))
+
+    refute status.success?
+    assert_match(/output directory must be the managed strchr repair directory/, stderr + stdout)
   end
 
   def test_symbol_report_symlink_is_rejected_without_touching_target
@@ -284,6 +350,25 @@ class LibcDefaultsStringsTest < Minitest::Test
       'ninja', '-C', build, '-t', 'targets')
     assert target_status.success?, target_error + targets
     refute_match(/nextstep-original-libc-defaults-strings/, targets)
+    refute_match(/nextstep-approved-strchr-char-repair/, targets)
+  end
+
+  def test_strchr_repair_requires_original_defaults_strings_toggle
+    overlay = File.join(@directory, 'repair-dependency-overlay')
+    build = File.join(@directory, 'repair-dependency-build')
+    FileUtils.mkdir_p(overlay)
+    File.write(File.join(overlay, 'CMakeLists.txt'), <<~CMAKE)
+      cmake_minimum_required(VERSION 3.20)
+      project(StrchrRepairDependency NONE)
+      include("#{@module}")
+    CMAKE
+    stdout, stderr, status = Open3.capture3(
+      'cmake', '-G', 'Ninja', '-S', overlay, '-B', build,
+      '-DNEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR=ON')
+
+    refute status.success?, stdout + stderr
+    assert_match(/requires\s+NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_STRINGS=ON/,
+      stdout + stderr)
   end
 
   def test_output_and_canonical_input_overlaps_are_rejected_in_both_directions
@@ -427,7 +512,11 @@ class LibcDefaultsStringsTest < Minitest::Test
       puts "clang #{strtok} -c #{libc}/compat-sys5/strtok.c -o strtok.c.obj"
       puts "clang --target=m68k-next-nextstep --sysroot=/sdk -E -x assembler-with-cpp -DASSEMBLER -D__GNU__=1 -fgnu-escaped-hash -I#{libc}/next -I#{usr} #{libc}/next/gen/strcat.s -o strcat.pp.s"
       puts "clang --target=m68k-next-nextstep --sysroot=/sdk -E -x assembler-with-cpp -DASSEMBLER -D__GNU__=1 -fgnu-escaped-hash -I#{libc}/next -I#{usr} #{libc}/next/gen/strncat.s -o strncat.pp.s"
-      puts "clang --target=m68k-next-nextstep --sysroot=/sdk -E -x assembler-with-cpp -DASSEMBLER -D__GNU__=1 -fgnu-escaped-hash -I#{libc}/next -I#{libc}/next/sys -I#{usr} #{libc}/next/ansi/strchr.s -o strchr.pp.s"
+      if ENV['FAKE_STRCHR_VALIDATOR_PATH']
+        puts "ruby validate --path #{ENV.fetch('FAKE_STRCHR_VALIDATOR_PATH')} && clang --target=m68k-next-nextstep -E -x assembler-with-cpp -I#{libc}/next -I#{usr} #{libc}/next/gen/strcat.s -o validated-strcat.pp.s"
+      end
+      strchr_source = ENV.fetch('FAKE_STRCHR_SOURCE', "#{libc}/next/ansi/strchr.s")
+      puts "clang --target=m68k-next-nextstep --sysroot=/sdk -E -x assembler-with-cpp -DASSEMBLER -D__GNU__=1 -fgnu-escaped-hash -I#{libc}/next -I#{libc}/next/sys -I#{usr} #{strchr_source} -o strchr.pp.s"
       %w[strcat strncat strchr].each do |stem|
         puts "llvm-mc -triple=m68k-next-nextstep -mcpu=M68040 -m68k-register-prefix-optional -filetype=obj #{stem}.pp.s -o #{stem}.o"
       end

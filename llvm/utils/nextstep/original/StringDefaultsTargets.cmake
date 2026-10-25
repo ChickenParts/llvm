@@ -2,6 +2,13 @@
 # Focused native object providers for the original NeXTSTEP string routines.
 option(NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_STRINGS
   "Build selected unchanged original NeXTSTEP libc string providers" OFF)
+option(NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR
+  "Use the hash-verified approved derived strchr source" OFF)
+if(NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR AND
+   NOT NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_STRINGS)
+  message(FATAL_ERROR
+    "NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR requires NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_STRINGS=ON")
+endif()
 if(NOT NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_STRINGS)
   return()
 endif()
@@ -175,6 +182,14 @@ if(NOT next_defaults_strings_identity_status EQUAL 0)
     "Original defaults string source identity check failed:\n${next_defaults_strings_identity_output}${next_defaults_strings_identity_error}")
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/StrchrCharRepairProfile.cmake")
+if(NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR)
+  next_defaults_strings_reject_symlink_components(
+    "${NEXT_STRCHR_CHAR_REPAIR_OUTPUT_DIR}" "approved strchr repair directory")
+  next_defaults_strings_reject_symlink_components(
+    "${NEXT_APPROVED_STRCHR_CHAR_REPAIR_SOURCE}" "approved strchr repair source")
+endif()
+
 add_custom_target(nextstep-original-libc-defaults-strings-source-identity
   COMMAND "${NEXT_RUBY}" "${next_defaults_strings_checker}"
     ${next_defaults_strings_check_args}
@@ -222,6 +237,8 @@ foreach(managed_file objects.json symbols.json
   list(APPEND next_defaults_strings_declared_output_args
     --path "${next_defaults_strings_build_dir}/${managed_file}")
 endforeach()
+list(APPEND next_defaults_strings_declared_output_args
+  ${next_defaults_strings_strchr_repair_output_args})
 execute_process(
   COMMAND "${NEXT_RUBY}" "${next_defaults_strings_output_validator}"
     ${next_defaults_strings_declared_output_args}
@@ -244,14 +261,26 @@ add_custom_target(nextstep-original-libc-defaults-strings-output-path-identity
     --path "${next_defaults_strings_build_dir}/strncat.pp.s.d"
     --path "${next_defaults_strings_build_dir}/strchr.pp.s"
     --path "${next_defaults_strings_build_dir}/strchr.pp.s.d"
+    ${next_defaults_strings_strchr_repair_output_args}
   DEPENDS "${next_defaults_strings_output_validator}"
     "${next_defaults_strings_objects_json}"
   VERBATIM)
 
 set(next_defaults_strings_asm_sources
   "${next_defaults_strings_asm_dir}/strcat.s"
-  "${next_defaults_strings_asm_dir}/strncat.s"
-  "${next_defaults_strings_ansi_dir}/strchr.s")
+  "${next_defaults_strings_asm_dir}/strncat.s")
+if(NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR)
+  list(APPEND next_defaults_strings_asm_sources
+    "${NEXT_APPROVED_STRCHR_CHAR_REPAIR_SOURCE}")
+  set(next_defaults_strings_source_identity_targets
+    nextstep-original-libc-defaults-strings-source-identity
+    nextstep-approved-strchr-char-repair-identity)
+else()
+  list(APPEND next_defaults_strings_asm_sources
+    "${next_defaults_strings_ansi_dir}/strchr.s")
+  set(next_defaults_strings_source_identity_targets
+    nextstep-original-libc-defaults-strings-source-identity)
+endif()
 set(next_defaults_strings_asm_objects)
 foreach(source IN LISTS next_defaults_strings_asm_sources)
   if(source MATCHES "/next/gen/")
@@ -284,6 +313,7 @@ foreach(source IN LISTS next_defaults_strings_asm_sources)
       --path "${next_defaults_strings_build_dir}/strncat.pp.s.d"
       --path "${next_defaults_strings_build_dir}/strchr.pp.s"
       --path "${next_defaults_strings_build_dir}/strchr.pp.s.d"
+      ${next_defaults_strings_strchr_repair_output_args}
     COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep
       "--sysroot=${NEXT_SYSROOT_REAL}"
       -E -x assembler-with-cpp -DASSEMBLER -D__GNU__=1
@@ -291,7 +321,7 @@ foreach(source IN LISTS next_defaults_strings_asm_sources)
       -MD -MF "${preprocessed}.d" -MT "${stem}.pp.s"
       "${source}" -o "${preprocessed}"
     DEPENDS "${source}" "${NEXT_CLANG}"
-      nextstep-original-libc-defaults-strings-source-identity
+      ${next_defaults_strings_source_identity_targets}
     DEPFILE "${preprocessed}.d" VERBATIM)
   add_custom_command(OUTPUT "${object}"
     COMMAND "${NEXT_RUBY}" "${next_defaults_strings_output_validator}"
@@ -303,6 +333,7 @@ foreach(source IN LISTS next_defaults_strings_asm_sources)
       --path "${next_defaults_strings_build_dir}/strncat.pp.s.d"
       --path "${next_defaults_strings_build_dir}/strchr.pp.s"
       --path "${next_defaults_strings_build_dir}/strchr.pp.s.d"
+      ${next_defaults_strings_strchr_repair_output_args}
     COMMAND "${NEXT_LIBC_DEFAULTS_STRINGS_MC}"
       -triple=m68k-next-nextstep -mcpu=M68040
       -m68k-register-prefix-optional -filetype=obj
@@ -370,6 +401,7 @@ file(GENERATE OUTPUT "${next_defaults_strings_objects_json}"
 add_custom_target(nextstep-original-libc-defaults-strings
   COMMAND "${NEXT_RUBY}" "${next_defaults_strings_checker}"
     ${next_defaults_strings_check_args}
+    ${next_defaults_strings_strchr_repair_check_args}
     --objects-json "${next_defaults_strings_objects_json}"
     --build-root "${CMAKE_BINARY_DIR}"
     --nm "${NEXT_LIBC_DEFAULTS_STRINGS_NM}"
@@ -379,7 +411,7 @@ add_custom_target(nextstep-original-libc-defaults-strings
   DEPENDS ${next_defaults_strings_asm_objects}
     next_original_libc_defaults_strings_strrchr
     next_original_libc_defaults_strings_strtok
-    nextstep-original-libc-defaults-strings-source-identity
+    ${next_defaults_strings_source_identity_targets}
     "${next_defaults_strings_checker}" "${next_defaults_strings_manifest}"
     "${NEXT_LIBC_DEFAULTS_STRINGS_NM}"
     "${NEXT_LIBC_DEFAULTS_STRINGS_READOBJ}" "${CMAKE_MAKE_PROGRAM}"
@@ -390,6 +422,7 @@ add_custom_target(nextstep-test-original-libc-defaults-strings
     --kernel-root "${NEXT_LIBC_MACH_KERNEL_ROOT_REAL}"
     --sysroot "${NEXT_SYSROOT_REAL}"
     --manifest "${next_defaults_strings_manifest}"
+    --test-root "${next_defaults_strings_build_dir}"
   DEPENDS "${next_defaults_strings_checker}"
     "${next_defaults_strings_test}" "${next_defaults_strings_manifest}"
     ${next_defaults_strings_identity_inputs}

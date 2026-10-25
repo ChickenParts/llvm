@@ -1,0 +1,12 @@
+{
+  "profile": "approved-strchr-char-repair-v1",
+  "repair": {
+    "name": "strchr-char-argument",
+    "source": "libc-34.1/libc/next/ansi/strchr.s",
+    "staged": "strchr.s",
+    "original_sha256": "b949707da3743578508a4a1afbc452918de4f1a0cc3913c99ffea6f209875dbe",
+    "result_sha256": "0c635758e9a2c121ee0f47508097bcd1beda71d6c295326f978d45f85bb98e16",
+    "patch": "strchr-char-argument.patch",
+    "patch_sha256": "346f13cbcece68b858cb17a5b881b693d9219846c554369abed7ff2f4374c23a"
+  }
+}

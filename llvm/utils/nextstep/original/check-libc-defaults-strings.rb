@@ -6,10 +6,11 @@ require 'json'
 require 'open3'
 require 'optparse'
 require 'pathname'
+require 'rbconfig'
 
 options = {}
 OptionParser.new do |parser|
-  parser.banner = 'Usage: check-libc-defaults-strings.rb --source-root DIR --kernel-root DIR --sysroot DIR --manifest FILE [--objects-json FILE --build-root DIR --nm FILE --symbol-report FILE]'
+  parser.banner = 'Usage: check-libc-defaults-strings.rb --source-root DIR --kernel-root DIR --sysroot DIR --manifest FILE [--objects-json FILE --build-root DIR --nm FILE --symbol-report FILE] [--approved-strchr-char-repair-profile FILE --approved-strchr-char-repair-output-dir DIR]'
   parser.on('--source-root DIR') { |value| options[:source_root] = value }
   parser.on('--kernel-root DIR') { |value| options[:kernel_root] = value }
   parser.on('--sysroot DIR') { |value| options[:sysroot] = value }
@@ -20,6 +21,12 @@ OptionParser.new do |parser|
   parser.on('--readobj FILE') { |value| options[:readobj] = value }
   parser.on('--ninja FILE') { |value| options[:ninja] = value }
   parser.on('--symbol-report FILE') { |value| options[:symbol_report] = value }
+  parser.on('--approved-strchr-char-repair-profile FILE') do |value|
+    options[:approved_strchr_char_repair_profile] = value
+  end
+  parser.on('--approved-strchr-char-repair-output-dir DIR') do |value|
+    options[:approved_strchr_char_repair_output_dir] = value
+  end
 end.parse!
 abort 'expected --source-root, --kernel-root, --sysroot, and --manifest' unless
   %i[source_root kernel_root sysroot manifest].all? { |key| options[key] }
@@ -32,6 +39,14 @@ elsif %i[build_root nm readobj ninja symbol_report].any? { |key| options.key?(ke
 end
 if options.key?(:symbol_report) && !options.key?(:objects_json)
   abort '--symbol-report requires --objects-json'
+end
+repair_profile_option = options.key?(:approved_strchr_char_repair_profile)
+repair_output_option = options.key?(:approved_strchr_char_repair_output_dir)
+if repair_profile_option != repair_output_option
+  abort 'approved strchr repair mode requires both --approved-strchr-char-repair-profile and --approved-strchr-char-repair-output-dir'
+end
+if repair_profile_option && !options.key?(:objects_json)
+  abort 'approved strchr repair mode requires --objects-json'
 end
 
 ROOT_OPTIONS = {
@@ -377,7 +392,7 @@ def safe_symbol_report_path(report_path, build_root)
   expanded
 end
 
-def check_compile_commands(ninja, build_root, source_root)
+def check_compile_commands(ninja, build_root, source_root, strchr_source: nil)
   commands = run!(ninja, '-C', build_root, '-t', 'commands',
     'nextstep-original-libc-defaults-strings').lines.map(&:strip)
   source_dir = File.join(source_root, 'libc-34.1/libc')
@@ -424,11 +439,19 @@ def check_compile_commands(ninja, build_root, source_root)
                    File.join(source_dir, 'next/sys'), usr_include]
   }
   assembly_sources.each do |name, includes|
-    source_path = File.join(source_dir, name == 'strchr.s' ? 'next/ansi' : 'next/gen', name)
-    preprocess = commands.find do |command|
+    source_path = if name == 'strchr.s' && strchr_source
+                    strchr_source
+                  else
+                    File.join(source_dir, name == 'strchr.s' ? 'next/ansi' : 'next/gen', name)
+                  end
+    preprocess = commands.flat_map { |command| command.split(' && ') }.find do |command|
       command.include?(source_path) && command.split.include?('-E')
     end
-    abort "missing original #{name} preprocessing command" unless preprocess
+    if !preprocess
+      source_description = name == 'strchr.s' && strchr_source ?
+        'approved repaired strchr.s' : "original #{name}"
+      abort "missing #{source_description} preprocessing command"
+    end
     unless preprocess.include?('--target=m68k-next-nextstep') &&
            preprocess.include?('-DASSEMBLER') &&
            preprocess.include?('-D__GNU__=1') &&
@@ -492,7 +515,38 @@ readobj = File.realpath(options.fetch(:readobj))
 abort "missing native llvm-readobj: #{readobj}" unless File.file?(readobj)
 ninja = File.realpath(options.fetch(:ninja))
 abort "missing Ninja executable: #{ninja}" unless File.file?(ninja)
-check_compile_commands(ninja, build_root, roots.fetch('source'))
+strchr_repair_source = nil
+if repair_profile_option
+  expected_profile = File.realpath(
+    File.join(__dir__, 'strchr-char-repair-profile.json'))
+  profile_path = File.expand_path(options.fetch(:approved_strchr_char_repair_profile))
+  unless profile_path == expected_profile && File.file?(profile_path) &&
+         !File.symlink?(profile_path) && File.realpath(profile_path) == expected_profile
+    abort "profile path must be the maintained strchr repair profile: #{expected_profile}"
+  end
+  expected_output_dir = File.join(build_root,
+    'libc-defaults-strings/approved-strchr-char-repair')
+  output_dir = File.expand_path(
+    options.fetch(:approved_strchr_char_repair_output_dir))
+  unless output_dir == expected_output_dir
+    abort "output directory must be the managed strchr repair directory: #{expected_output_dir}"
+  end
+  repair_checker = File.join(__dir__, 'check-strchr-char-repair.rb')
+  repair_patch_dir = File.join(__dir__, 'approved-strchr-char-repair')
+  repair_stdout, repair_stderr, repair_status = Open3.capture3(
+    RbConfig.ruby, repair_checker,
+    '--source-root', roots.fetch('source'),
+    '--profile', expected_profile,
+    '--patch-dir', repair_patch_dir,
+    '--output-dir', expected_output_dir,
+    '--verify')
+  unless repair_status.success?
+    abort "approved strchr repair validation failed:\n#{repair_stdout}#{repair_stderr}"
+  end
+  strchr_repair_source = File.join(expected_output_dir, 'strchr.s')
+end
+check_compile_commands(ninja, build_root, roots.fetch('source'),
+  strchr_source: strchr_repair_source)
 
 object_results = real_paths.map do |path|
   expected = expected_objects.fetch(File.basename(path))

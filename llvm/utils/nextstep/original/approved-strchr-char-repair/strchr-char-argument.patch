@@ -1,0 +1,10 @@
+--- a/libc-34.1/libc/next/ansi/strchr.s
++++ b/libc-34.1/libc/next/ansi/strchr.s
+@@ -19,6 +19,7 @@
+ PROCENTRY(strchr)
+ 	movl	a_p0,a0		| cp
+ 	movl	a_p1,d0		| c
++	andl	#255,d0		| convert c to char before testing for NUL
+ 	beq	3f		| c == 0 special cased
+ 1:	movb	a0@+,d1		| *cp++
+ 	beq	2f		| end of string
