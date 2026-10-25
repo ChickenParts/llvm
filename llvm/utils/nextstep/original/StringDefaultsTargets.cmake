@@ -31,6 +31,44 @@ foreach(input NEXT_SOURCE_ROOT NEXT_LIBC_MACH_KERNEL_ROOT NEXT_SYSROOT
   endif()
 endforeach()
 
+function(next_defaults_strings_reject_symlink_components path description)
+  get_filename_component(path_absolute "${path}" ABSOLUTE)
+  cmake_path(IS_PREFIX next_defaults_strings_output
+    "${path_absolute}" NORMALIZE inside_output)
+  if(NOT inside_output)
+    message(FATAL_ERROR
+      "Original defaults strings ${description} is outside its managed output root: ${path_absolute}")
+  endif()
+  set(cursor "${path_absolute}")
+  while(TRUE)
+    if(IS_SYMLINK "${cursor}")
+      message(FATAL_ERROR
+        "Original defaults strings ${description} contains symlink component: ${cursor}")
+    endif()
+    if(cursor STREQUAL next_defaults_strings_output)
+      break()
+    endif()
+    get_filename_component(parent "${cursor}" DIRECTORY)
+    if(parent STREQUAL cursor)
+      message(FATAL_ERROR
+        "Original defaults strings ${description} does not reach the managed output root")
+    endif()
+    set(cursor "${parent}")
+  endwhile()
+endfunction()
+
+set(next_defaults_strings_build_dir
+  "${next_defaults_strings_output}/libc-defaults-strings")
+next_defaults_strings_reject_symlink_components(
+  "${next_defaults_strings_build_dir}" "build directory")
+foreach(managed_file objects.json symbols.json
+    strcat.pp.s strcat.pp.s.d strcat.o
+    strncat.pp.s strncat.pp.s.d strncat.o
+    strchr.pp.s strchr.pp.s.d strchr.o)
+  next_defaults_strings_reject_symlink_components(
+    "${next_defaults_strings_build_dir}/${managed_file}" "output file")
+endforeach()
+
 if(NOT TARGET next_original_common_policy OR
    NOT TARGET next_original_soft_float_policy)
   message(FATAL_ERROR
@@ -168,8 +206,6 @@ foreach(include_dir IN LISTS next_defaults_strings_gen_include_dirs
   endif()
 endforeach()
 
-set(next_defaults_strings_build_dir
-  "${CMAKE_BINARY_DIR}/libc-defaults-strings")
 file(MAKE_DIRECTORY "${next_defaults_strings_build_dir}")
 set(next_defaults_strings_asm_sources
   "${next_defaults_strings_asm_dir}/strcat.s"
@@ -191,6 +227,12 @@ foreach(source IN LISTS next_defaults_strings_asm_sources)
   get_filename_component(stem "${source}" NAME_WE)
   set(preprocessed "${next_defaults_strings_build_dir}/${stem}.pp.s")
   set(object "${next_defaults_strings_build_dir}/${stem}.o")
+  next_defaults_strings_reject_symlink_components(
+    "${preprocessed}" "preprocessor output")
+  next_defaults_strings_reject_symlink_components(
+    "${preprocessed}.d" "preprocessor depfile")
+  next_defaults_strings_reject_symlink_components(
+    "${object}" "assembler output")
   add_custom_command(OUTPUT "${preprocessed}"
     COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep
       "--sysroot=${NEXT_SYSROOT_REAL}"
