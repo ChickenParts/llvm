@@ -27,8 +27,20 @@ int main(int argc, char **argv) {
     static const char widepass[] = "NEXT-STRCHR-WIDE-PASS\n";
     static const char widefail[] = "NEXT-STRCHR-WIDE-FAIL\n";
     const char *s = "abc";
-    if (strchr(s, 256) == s + 3 && strchr(s, -256) == s + 3)
-      return write(1, widepass, sizeof(widepass) - 1) < 0 ? 33 : 0;
+    int correct = strchr(s, 256) == s + 3 && strchr(s, -256) == s + 3;
+    for (i = 0; i < 255; ++i) search[i] = (unsigned char)(i + 1);
+    search[255] = 0;
+    for (c = 0; c < 256; ++c) {
+      char *expected = (char *)search + (c ? c - 1 : 255);
+      if (strchr((char *)search, (int)c + 256) != expected ||
+          strchr((char *)search, (int)c - 256) != expected ||
+          strchr((char *)search, (int)c + 0x123400) != expected)
+        correct = 0;
+    }
+    if (strchr((char *)search, -2147483647 - 1) != (char *)search + 255 ||
+        strchr((char *)search, 2147483647) != (char *)search + 254)
+      correct = 0;
+    if (correct) return write(1, widepass, sizeof(widepass) - 1) < 0 ? 33 : 0;
     write(1, widefail, sizeof(widefail) - 1);
     return 32;
   }
