@@ -22,6 +22,12 @@ if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE AND
   message(FATAL_ERROR
     "NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE requires NEXT_RUBY to name Ruby")
 endif()
+if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE AND
+   (NOT NEXT_LIBC_MACH_KERNEL_ROOT OR
+    NOT IS_DIRECTORY "${NEXT_LIBC_MACH_KERNEL_ROOT}"))
+  message(FATAL_ERROR
+    "NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE requires matching headers via NEXT_LIBC_MACH_KERNEL_ROOT")
+endif()
 
 set(NEXT_LIBDB_SOURCE_MANIFEST
   "${CMAKE_CURRENT_LIST_DIR}/libdb-source-manifest.txt")
@@ -30,6 +36,33 @@ set(NEXT_LIBDB_SOURCE_CHECKER
 set(NEXT_LIBDB_SOURCE_PROFILE_TEST
   "${CMAKE_CURRENT_LIST_DIR}/test-libdb-source-profile.rb")
 if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
+  set(NEXT_LIBDB_ORIGINAL_INCLUDE_DIR
+    "${NEXT_SOURCE_ROOT}/libc-34.1/usr.include")
+  if(NOT IS_DIRECTORY "${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}")
+    message(FATAL_ERROR
+      "Missing original libc public headers: ${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}")
+  endif()
+  file(REAL_PATH "${NEXT_LIBC_MACH_KERNEL_ROOT}"
+    NEXT_LIBDB_MACH_KERNEL_ROOT)
+  set(next_libdb_profile_header_inputs)
+  foreach(relative_path IN ITEMS sys/time_stamp.h machine/time_stamp.h)
+    if(NOT EXISTS "${NEXT_LIBDB_MACH_KERNEL_ROOT}/${relative_path}" OR
+       IS_DIRECTORY "${NEXT_LIBDB_MACH_KERNEL_ROOT}/${relative_path}")
+      message(FATAL_ERROR
+        "Missing matching kernel header ${relative_path} under ${NEXT_LIBDB_MACH_KERNEL_ROOT}")
+    endif()
+    list(APPEND next_libdb_profile_header_inputs
+      "${NEXT_LIBDB_MACH_KERNEL_ROOT}/${relative_path}")
+  endforeach()
+  foreach(relative_path IN ITEMS stdio.h stddef.h stdlib.h libc.h arpa/inet.h)
+    if(NOT EXISTS "${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}/${relative_path}" OR
+       IS_DIRECTORY "${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}/${relative_path}")
+      message(FATAL_ERROR
+        "Missing original libc header ${relative_path} under ${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}")
+    endif()
+    list(APPEND next_libdb_profile_header_inputs
+      "${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}/${relative_path}")
+  endforeach()
   foreach(input NEXT_LIBDB_SOURCE_MANIFEST NEXT_LIBDB_SOURCE_CHECKER
       NEXT_LIBDB_SOURCE_PROFILE_TEST)
     if(NOT EXISTS "${${input}}" OR IS_DIRECTORY "${${input}}")
@@ -68,6 +101,7 @@ if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
     "${NEXT_LIBDB_SOURCE_CHECKER}"
     "${NEXT_LIBDB_SOURCE_PROFILE_TEST}"
     "${NEXT_LIBDB_SOURCE_MANIFEST}"
+    ${next_libdb_profile_header_inputs}
     ${next_libdb_profile_source_inputs})
 
   add_custom_target(nextstep-original-libdb-source-identity
@@ -121,9 +155,13 @@ if(NOT TARGET next_libdb)
   set_target_properties(next_libdb PROPERTIES OUTPUT_NAME "next-original-db")
   target_include_directories(next_libdb PRIVATE "${NEXT_LIBDB_STAGING_DIR}")
   if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
+    target_include_directories(next_libdb BEFORE PRIVATE
+      "${NEXT_LIBDB_ORIGINAL_INCLUDE_DIR}")
     target_link_libraries(next_libdb PRIVATE
       next_original_common_policy next_original_soft_float_policy)
-    target_compile_options(next_libdb PRIVATE -fgnu-lvalue-casts)
+    target_compile_options(next_libdb PRIVATE
+      -fgnu-lvalue-casts -fnext-pointer-target-qualifier-compat
+      -idirafter "${NEXT_LIBDB_MACH_KERNEL_ROOT}")
     add_dependencies(next_libdb nextstep-original-libdb-source-identity)
   else()
     target_link_libraries(next_libdb PRIVATE next_original_policy)
