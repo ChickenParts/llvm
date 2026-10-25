@@ -1,7 +1,7 @@
 // REQUIRES: x86-registered-target || aarch64-registered-target
 // RUN: %if x86-registered-target %{ %clang_cc1 -triple x86_64-unknown-linux-gnu -debug-info-kind=standalone -dwarf-version=5 -emit-obj -o %t.le %s %}
 // RUN: %if x86-registered-target %{ llvm-dwarfdump --debug-info %t.le | FileCheck %s --check-prefix=LE %}
-// RUN: %if aarch64-registered-target %{ %clang_cc1 -triple aarch64_be-unknown-elf -debug-info-kind=standalone -dwarf-version=5 -emit-obj -o %t.be %}
+// RUN: %if aarch64-registered-target %{ %clang_cc1 -triple aarch64_be-unknown-elf -debug-info-kind=standalone -dwarf-version=5 -emit-obj -o %t.be %s %}
 // RUN: %if aarch64-registered-target %{ llvm-dwarfdump --debug-info %t.be | FileCheck %s --check-prefix=BE %}
 
 enum WireKind { Kind0, Kind1 };
