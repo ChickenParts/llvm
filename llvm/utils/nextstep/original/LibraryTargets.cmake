@@ -5,8 +5,77 @@
 if(NOT DEFINED NEXT_SOURCE_ROOT)
   message(FATAL_ERROR "LibraryTargets.cmake requires parent-defined NEXT_SOURCE_ROOT (external NeXTSrc archive root).")
 endif()
-if(NOT TARGET next_original_policy)
+option(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE
+  "Build libdb-25 with the pinned source profile and original compiler policy" OFF)
+if(NOT NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE AND NOT TARGET next_original_policy)
   message(FATAL_ERROR "LibraryTargets.cmake requires parent-defined INTERFACE target next_original_policy.")
+endif()
+if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE AND
+   (NOT TARGET next_original_common_policy OR
+    NOT TARGET next_original_soft_float_policy))
+  message(FATAL_ERROR
+    "NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE requires next_original_common_policy and next_original_soft_float_policy")
+endif()
+if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE AND
+   (NOT DEFINED NEXT_RUBY OR NOT EXISTS "${NEXT_RUBY}" OR
+    IS_DIRECTORY "${NEXT_RUBY}"))
+  message(FATAL_ERROR
+    "NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE requires NEXT_RUBY to name Ruby")
+endif()
+
+set(NEXT_LIBDB_SOURCE_MANIFEST
+  "${CMAKE_CURRENT_LIST_DIR}/libdb-source-manifest.txt")
+set(NEXT_LIBDB_SOURCE_CHECKER
+  "${CMAKE_CURRENT_LIST_DIR}/check-libdb-source-identity.rb")
+set(NEXT_LIBDB_SOURCE_PROFILE_TEST
+  "${CMAKE_CURRENT_LIST_DIR}/test-libdb-source-profile.rb")
+if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
+  foreach(input NEXT_LIBDB_SOURCE_MANIFEST NEXT_LIBDB_SOURCE_CHECKER
+      NEXT_LIBDB_SOURCE_PROFILE_TEST)
+    if(NOT EXISTS "${${input}}" OR IS_DIRECTORY "${${input}}")
+      message(FATAL_ERROR "Missing original libdb profile input ${input}: ${${input}}")
+    endif()
+  endforeach()
+
+  set(next_libdb_profile_check_args
+    --source-root "${NEXT_SOURCE_ROOT}"
+    --manifest "${NEXT_LIBDB_SOURCE_MANIFEST}")
+  execute_process(
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBDB_SOURCE_CHECKER}"
+      ${next_libdb_profile_check_args}
+    RESULT_VARIABLE next_libdb_profile_identity_status
+    OUTPUT_VARIABLE next_libdb_profile_identity_output
+    ERROR_VARIABLE next_libdb_profile_identity_error)
+  if(NOT next_libdb_profile_identity_status EQUAL 0)
+    message(FATAL_ERROR
+      "Original libdb source identity check failed:\n${next_libdb_profile_identity_output}${next_libdb_profile_identity_error}")
+  endif()
+
+  file(STRINGS "${NEXT_LIBDB_SOURCE_MANIFEST}"
+    next_libdb_profile_manifest_lines)
+  set(next_libdb_profile_source_inputs)
+  foreach(line IN LISTS next_libdb_profile_manifest_lines)
+    if(line STREQUAL "" OR line MATCHES "^#")
+      continue()
+    endif()
+    string(REPLACE "|" ";" fields "${line}")
+    list(GET fields 1 relative_path)
+    list(APPEND next_libdb_profile_source_inputs
+      "${NEXT_SOURCE_ROOT}/${relative_path}")
+  endforeach()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_FILE}"
+    "${NEXT_LIBDB_SOURCE_CHECKER}"
+    "${NEXT_LIBDB_SOURCE_PROFILE_TEST}"
+    "${NEXT_LIBDB_SOURCE_MANIFEST}"
+    ${next_libdb_profile_source_inputs})
+
+  add_custom_target(nextstep-original-libdb-source-identity
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBDB_SOURCE_CHECKER}"
+      ${next_libdb_profile_check_args}
+    DEPENDS "${NEXT_LIBDB_SOURCE_CHECKER}"
+      "${NEXT_LIBDB_SOURCE_MANIFEST}"
+    VERBATIM)
 endif()
 
 if(NOT TARGET next_libdb)
@@ -51,7 +120,29 @@ if(NOT TARGET next_libdb)
   )
   set_target_properties(next_libdb PROPERTIES OUTPUT_NAME "next-original-db")
   target_include_directories(next_libdb PRIVATE "${NEXT_LIBDB_STAGING_DIR}")
-  target_link_libraries(next_libdb PRIVATE next_original_policy)
+  if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
+    target_link_libraries(next_libdb PRIVATE
+      next_original_common_policy next_original_soft_float_policy)
+    target_compile_options(next_libdb PRIVATE -fgnu-lvalue-casts)
+    add_dependencies(next_libdb nextstep-original-libdb-source-identity)
+  else()
+    target_link_libraries(next_libdb PRIVATE next_original_policy)
+  endif()
+endif()
+
+if(NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE)
+  add_custom_target(nextstep-test-original-libdb-profile
+    COMMAND "${NEXT_RUBY}" "${NEXT_LIBDB_SOURCE_PROFILE_TEST}"
+      ${next_libdb_profile_check_args}
+    DEPENDS "${NEXT_LIBDB_SOURCE_CHECKER}"
+      "${NEXT_LIBDB_SOURCE_PROFILE_TEST}"
+      "${NEXT_LIBDB_SOURCE_MANIFEST}"
+    VERBATIM)
+
+  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/libdb-profile")
+  file(GENERATE
+    OUTPUT "${CMAKE_BINARY_DIR}/libdb-profile/archive.json"
+    CONTENT "{\n  \"archive_path\": \"$<TARGET_FILE:next_libdb>\"\n}\n")
 endif()
 
 if(NOT TARGET next_libdb_source_identity_test)
