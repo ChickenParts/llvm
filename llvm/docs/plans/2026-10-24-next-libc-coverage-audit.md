@@ -65,3 +65,33 @@ define an ANSI source-build target.
 The WindowServer compile boundary remains #167; these inventory findings do
 not establish a missing libc provider as its immediate blocker. #217 remains
 open for broader original coverage and maintained guest recipe re-execution.
+
+## Fresh ANSI compile probes
+
+The disposable Ninja probe attempted all 42 original CFILES at O0 and O1 with
+the current shared compiler. Forty compile in each base profile; no complete
+archive was produced. `localeconv.c` initially lacked `sys/time_stamp.h`, while
+`strftime.c` reports eight conflicting declarations for the string-cache arrays
+(`char *[...]` definitions versus `const char *[...]` declarations).
+
+The matching original `mk-108.1/sys/time_stamp.h` is available. A separate
+`-idirafter` kernel-header profile resolves that include without replacing SDK
+or original headers. It exposes the original `void abort(void)` / `volatile
+void abort(void)` pair already qualified under #170. Selecting the existing
+`-fnext-pointer-target-qualifier-compat` mode then compiles original
+`localeconv.c` at O0 and O1; all thirty original warnings remain visible.
+Root independently replayed both compiles. Each profile's fifty inputs retain
+their before/after hashes.
+
+Thus there are **41 distinct compile candidates per optimization level across
+these explicit profiles**, not a complete 42-member archive or group runtime
+acceptance. No array-type relaxation, source/header edit, adapter, generated
+shadow header, or guest run was introduced. The remaining `strftime.c` object
+redeclares pointer-target constness in arrays; do not silently expand the
+separately bounded object-redeclaration mode to make it compile.
+
+Receipts and reproducible Ninja inputs are under
+`/mnt/build/llvm/next217-return-20261024/ansi-original-probe/` and
+`ansi-qualified-void-probe/`; the matching-header-only failure is preserved in
+`ansi-kernel-header-probe/`. These probes identify the next source/compiler
+contract gate; they do not alter the frozen 113-member runtime profile.
