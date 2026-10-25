@@ -1626,7 +1626,9 @@ void Writer::validateRelocatableInput() {
 
       uint8_t type = sectionType(section->flags);
       if (type != S_REGULAR &&
-          !(section->segname == segment_names::data && type == S_ZEROFILL))
+          !(section->segname == segment_names::data && type == S_ZEROFILL) &&
+          !(section->segname == segment_names::text &&
+            type == S_CSTRING_LITERALS))
         error(toString(objFile) +
               ": M68k NeXTSTEP -r does not support section " +
               section->segname + "," + section->name + " of type " +
