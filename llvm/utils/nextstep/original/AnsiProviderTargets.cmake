@@ -143,19 +143,18 @@ target_link_libraries(next_original_libc_ansi_provider_atoi PRIVATE
 add_dependencies(next_original_libc_ansi_provider_atoi
   nextstep-original-libc-ansi-provider-source-identity)
 
-# Match the original group -I paths, then add matching mk headers for the
-# actual <next/syscall_sw.h> recipe input. CPP and MC consume unchanged .s.
-set(next_libc_ansi_provider_asm_include_dirs
-  "${next_libc_ansi_provider_source_root}/libc-34.1/usr.include"
+# Resolve each group's original CFLAGS relative to its STD_OBJS working
+# directory. The matching mk root follows those original paths only where
+# the source includes <next/syscall_sw.h>.
+set(next_libc_ansi_provider_next_gen_include_dirs
+  "${next_libc_ansi_provider_source_dir}/next"
+  "${next_libc_ansi_provider_source_root}/libc-34.1/usr.include")
+set(next_libc_ansi_provider_next_ansi_include_dirs
   "${next_libc_ansi_provider_source_dir}/next"
   "${next_libc_ansi_provider_source_dir}/next/sys"
-  "${next_libc_ansi_provider_kernel_root}")
-foreach(include_dir IN LISTS next_libc_ansi_provider_asm_include_dirs)
-  if(NOT IS_DIRECTORY "${include_dir}")
-    message(FATAL_ERROR
-      "Missing original ANSI provider include directory: ${include_dir}")
-  endif()
-endforeach()
+  "${next_libc_ansi_provider_source_root}/libc-34.1/usr.include")
+set(next_libc_ansi_provider_next_sys_include_dirs
+  "${next_libc_ansi_provider_source_root}/libc-34.1/usr.include")
 
 set(next_libc_ansi_provider_build_dir
   "${CMAKE_BINARY_DIR}/libc-ansi-providers")
@@ -165,11 +164,35 @@ foreach(source IN LISTS next_libc_ansi_provider_sources)
   if(NOT source MATCHES "[.]s$")
     continue()
   endif()
+  if(source MATCHES "/next/gen/")
+    # next/gen/Makefile: -I../.. then -I../../../../usr.include.
+    set(source_asm_include_dirs
+      ${next_libc_ansi_provider_next_gen_include_dirs})
+  elseif(source MATCHES "/next/ansi/")
+    # next/ansi/Makefile: -I../.., -I../../sys, then usr.include.
+    set(source_asm_include_dirs
+      ${next_libc_ansi_provider_next_ansi_include_dirs})
+  elseif(source MATCHES "/next/sys/")
+    # next/sys/Makefile: -I../../../../usr.include only.
+    set(source_asm_include_dirs
+      ${next_libc_ansi_provider_next_sys_include_dirs})
+  else()
+    message(FATAL_ERROR "No original ANSI provider assembly recipe for ${source}")
+  endif()
+  if(source MATCHES "/next/ansi/remove[.]s$" OR
+     source MATCHES "/next/sys/")
+    list(APPEND source_asm_include_dirs
+      "${next_libc_ansi_provider_kernel_root}")
+  endif()
   get_filename_component(stem "${source}" NAME_WE)
   set(preprocessed "${next_libc_ansi_provider_build_dir}/${stem}.pp.s")
   set(object "${next_libc_ansi_provider_build_dir}/${stem}.o")
   set(include_flags)
-  foreach(include_dir IN LISTS next_libc_ansi_provider_asm_include_dirs)
+  foreach(include_dir IN LISTS source_asm_include_dirs)
+    if(NOT IS_DIRECTORY "${include_dir}")
+      message(FATAL_ERROR
+        "Missing original ANSI provider include directory: ${include_dir}")
+    endif()
     list(APPEND include_flags "-I${include_dir}")
   endforeach()
   add_custom_command(OUTPUT "${preprocessed}"
