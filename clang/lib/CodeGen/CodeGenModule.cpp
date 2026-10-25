@@ -1531,8 +1531,11 @@ void CodeGenModule::Release() {
   // TODO: This should probably be just generally emitted for non-empty ABI
   // names. Other targets have no apparent need for the ABI name, but set a
   // non-empty value.
-  if (StringRef ABIStr = Target.getABI();
-      !ABIStr.empty() && (T.isARM() || T.isThumb() || T.isRISCV() ||
+  StringRef ABIStr = Target.getABI();
+  const bool IsIA16 = T.getArch() == llvm::Triple::ia16;
+  if (IsIA16 && ABIStr.empty())
+    ABIStr = Target.getTargetOpts().IA16MemoryModel;
+  if (!ABIStr.empty() && (IsIA16 || T.isARM() || T.isThumb() || T.isRISCV() ||
                           T.isPPC() || T.isLoongArch())) {
     getModule().addModuleFlag(llvm::Module::Error, "target-abi",
                               llvm::MDString::get(VMContext, ABIStr));
