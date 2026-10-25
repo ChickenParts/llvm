@@ -349,6 +349,34 @@ def read_object_abi(readobj, object)
   actual
 end
 
+def safe_symbol_report_path(report_path, build_root)
+  expanded = File.expand_path(report_path)
+  unless expanded.start_with?(build_root + File::SEPARATOR)
+    abort "symbol report is outside defaults strings build root: #{expanded}"
+  end
+  components = expanded.delete_prefix(build_root + File::SEPARATOR)
+                      .split(File::SEPARATOR)
+  cursor = build_root
+  components.each_with_index do |component, index|
+    cursor = File.join(cursor, component)
+    final_component = index == components.length - 1
+    begin
+      stat = File.lstat(cursor)
+    rescue Errno::ENOENT
+      abort "symbol report parent component is missing: #{cursor}" unless final_component
+      next
+    end
+    abort "symbol report contains symlink component: #{cursor}" if stat.symlink?
+    if final_component
+      abort "symbol report is not a regular file: #{cursor}" unless stat.file?
+      abort "symbol report is hard-linked (link count #{stat.nlink}): #{cursor}" if stat.nlink > 1
+    elsif !stat.directory?
+      abort "symbol report parent component is not a directory: #{cursor}"
+    end
+  end
+  expanded
+end
+
 def check_compile_commands(ninja, build_root, source_root)
   commands = run!(ninja, '-C', build_root, '-t', 'commands',
     'nextstep-original-libc-defaults-strings').lines.map(&:strip)
@@ -496,10 +524,7 @@ unless undefined_symbols.empty?
 end
 
 if options[:symbol_report]
-  report_path = File.expand_path(options.fetch(:symbol_report))
-  unless report_path.start_with?(build_root + File::SEPARATOR)
-    abort "symbol report is outside defaults strings build root: #{report_path}"
-  end
+  report_path = safe_symbol_report_path(options.fetch(:symbol_report), build_root)
   report = {
     'scope' => 'direct original string provider objects only; no archive or runtime closure claim',
     'scoped_qualifier_compatibility_source' => 'libc-34.1/libc/compat-sys5/strtok.c',

@@ -144,6 +144,37 @@ class LibcDefaultsStringsTest < Minitest::Test
     assert_empty inventory.fetch('undefined_symbols')
   end
 
+  def test_symbol_report_symlink_is_rejected_without_touching_target
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    report = File.join(build_root, 'symbols.json')
+    target = source_path('libc-34.1/libc/compat-sys5/strtok.c')
+    original = File.binread(target)
+    File.symlink(target, report)
+    stdout, stderr, status = run_checker(*checker_object_args(
+      object_json, fake_nm, fake_readobj, fake_ninja, build_root,
+      symbol_report: report))
+
+    refute status.success?
+    assert_match(/symbol report contains symlink component/, stderr + stdout)
+    assert_equal original, File.binread(target)
+    assert File.symlink?(report)
+  end
+
+  def test_hard_linked_symbol_report_is_rejected_without_touching_target
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    report = File.join(build_root, 'symbols.json')
+    target = source_path('libc-34.1/libc/compat-sys5/strtok.c')
+    original = File.binread(target)
+    File.link(target, report)
+    stdout, stderr, status = run_checker(*checker_object_args(
+      object_json, fake_nm, fake_readobj, fake_ninja, build_root,
+      symbol_report: report))
+
+    refute status.success?
+    assert_match(/symbol report is hard-linked/, stderr + stdout)
+    assert_equal original, File.binread(target)
+  end
+
   def test_missing_provider_object_is_rejected
     object_json, fake_nm, fake_readobj, fake_ninja, build_root =
       object_fixture(stems: EXPECTED_OBJECTS.drop(1))
@@ -242,6 +273,14 @@ class LibcDefaultsStringsTest < Minitest::Test
         assert_match(/defaults strings build directory overlaps/i, stdout + stderr)
       end
     end
+  end
+
+  def test_managed_output_directory_symlink_is_rejected_without_touching_target
+    assert_managed_symlink_rejected('directory')
+  end
+
+  def test_managed_objects_json_symlink_is_rejected_without_touching_target
+    assert_managed_symlink_rejected('objects.json')
   end
 
   private
@@ -414,5 +453,49 @@ class LibcDefaultsStringsTest < Minitest::Test
       "-DNEXT_LIBC_MACH_KERNEL_ROOT=#{roots.fetch('kernel')}",
       "-DNEXT_SYSROOT=#{roots.fetch('sdk')}",
       "-DNEXT_TOOLCHAIN=#{roots.fetch('toolchain')}")
+  end
+
+  def assert_managed_symlink_rejected(output_kind)
+    overlay = File.join(@directory, 'managed-symlink-overlay')
+    FileUtils.mkdir_p(overlay)
+    File.write(File.join(overlay, 'CMakeLists.txt'), <<~CMAKE)
+      cmake_minimum_required(VERSION 3.20)
+      project(DefaultsStringsSymlink NONE)
+      include("#{@module}")
+    CMAKE
+    scenario = File.join(@directory, "managed-#{output_kind}")
+    build = File.join(scenario, 'build')
+    protected = File.join(scenario, 'protected')
+    roots = %w[source kernel sdk toolchain].to_h do |name|
+      [name, File.join(scenario, name)]
+    end
+    roots.each_value { |path| FileUtils.mkdir_p(path) }
+    FileUtils.mkdir_p(build)
+    FileUtils.mkdir_p(protected)
+    sentinel = File.join(protected, 'input-sentinel')
+    File.write(sentinel, "preserve this input\n")
+    managed_dir = File.join(build, 'libc-defaults-strings')
+    if output_kind == 'directory'
+      File.symlink(protected, managed_dir)
+      managed_path = managed_dir
+    else
+      FileUtils.mkdir_p(managed_dir)
+      managed_path = File.join(managed_dir, output_kind)
+      File.symlink(sentinel, managed_path)
+    end
+    stdout, stderr, status = Open3.capture3(
+      'cmake', '-G', 'Ninja', '-S', overlay, '-B', build,
+      '-DNEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_STRINGS=ON',
+      "-DNEXT_SOURCE_ROOT=#{roots.fetch('source')}",
+      "-DNEXT_LIBC_MACH_KERNEL_ROOT=#{roots.fetch('kernel')}",
+      "-DNEXT_SYSROOT=#{roots.fetch('sdk')}",
+      "-DNEXT_TOOLCHAIN=#{roots.fetch('toolchain')}")
+
+    refute status.success?, stdout + stderr
+    assert_match(/Original defaults strings .*contains symlink component/i,
+      stdout + stderr)
+    assert_equal "preserve this input\n", File.read(sentinel)
+    assert File.symlink?(managed_path)
+    assert_equal ['input-sentinel'], Dir.children(protected)
   end
 end

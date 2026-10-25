@@ -151,6 +151,39 @@ class ObjcHashProvidersTest < Minitest::Test
       inventory.fetch('objects_json_sha256')
   end
 
+  def test_symbol_report_symlink_is_rejected_without_touching_target
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    report = File.join(build_root, 'symbols.json')
+    target = source_path('objc-34/hashtable.m')
+    original = File.binread(target)
+    File.symlink(target, report)
+    stdout, stderr, status = run_checker(
+      '--objects-json', object_json, '--build-root', build_root,
+      '--nm', fake_nm, '--readobj', fake_readobj, '--ninja', fake_ninja,
+      '--symbol-report', report)
+
+    refute status.success?
+    assert_match(/symbol report contains symlink component/, stderr + stdout)
+    assert_equal original, File.binread(target)
+    assert File.symlink?(report)
+  end
+
+  def test_hard_linked_symbol_report_is_rejected_without_touching_target
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    report = File.join(build_root, 'symbols.json')
+    target = source_path('objc-34/hashtable.m')
+    original = File.binread(target)
+    File.link(target, report)
+    stdout, stderr, status = run_checker(
+      '--objects-json', object_json, '--build-root', build_root,
+      '--nm', fake_nm, '--readobj', fake_readobj, '--ninja', fake_ninja,
+      '--symbol-report', report)
+
+    refute status.success?
+    assert_match(/symbol report is hard-linked/, stderr + stdout)
+    assert_equal original, File.binread(target)
+  end
+
   def test_nonprofile_compile_flags_are_checked
     object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
     stdout, stderr, status = run_checker(
@@ -160,6 +193,17 @@ class ObjcHashProvidersTest < Minitest::Test
 
     refute status.success?
     assert_match(/profile optimization flag/, stderr + stdout)
+  end
+
+  def test_unneeded_compatibility_flags_are_rejected
+    object_json, fake_nm, fake_readobj, fake_ninja, build_root = object_fixture
+    stdout, stderr, status = run_checker(
+      '--objects-json', object_json, '--build-root', build_root,
+      '--nm', fake_nm, '--readobj', fake_readobj, '--ninja', fake_ninja,
+      env: { 'FAKE_NINJA_MUTATION' => 'compatibility' })
+
+    refute status.success?
+    assert_match(/unneeded compatibility flag/, stderr + stdout)
   end
 
   def test_original_include_order_is_checked
@@ -289,6 +333,14 @@ class ObjcHashProvidersTest < Minitest::Test
         assert_match(/Objective-C hash build directory overlaps/i, stdout + stderr)
       end
     end
+  end
+
+  def test_managed_output_directory_symlink_is_rejected_without_touching_target
+    assert_managed_symlink_rejected('directory')
+  end
+
+  def test_managed_objects_json_symlink_is_rejected_without_touching_target
+    assert_managed_symlink_rejected('objects.json')
   end
 
   private
@@ -444,8 +496,7 @@ class ObjcHashProvidersTest < Minitest::Test
       tokens = [
         '/toolchain/bin/clang', '--target=m68k-next-nextstep',
         "--sysroot=#{@sysroot}", *expected_includes.map { |path| "-I#{path}" },
-        '-Wimplicit', '-fgnu-lvalue-casts',
-        '-fnext-pointer-target-qualifier-compat', '-mcpu=M68040',
+        '-Wimplicit', '-mcpu=M68040',
         '-std=gnu89', '-fcommon', '-fwritable-strings', '-fno-builtin',
         '-fno-stack-protector', '-fno-pic', '-fno-unwind-tables',
         '-fno-asynchronous-unwind-tables', '-O0', '-msoft-float',
@@ -462,6 +513,8 @@ class ObjcHashProvidersTest < Minitest::Test
       case ENV['FAKE_NINJA_MUTATION']
       when 'profile'
         commands.gsub!(' -Wimplicit ', ' -pg -Wimplicit ')
+      when 'compatibility'
+        commands.gsub!(' -Wimplicit ', ' -Wimplicit -fgnu-lvalue-casts -fnext-pointer-target-qualifier-compat ')
       when 'include-order'
         commands.gsub!(/(-I\S+) (-I\S+) (-I\S+) (-I\S+)/, '\\2 \\1 \\3 \\4')
       when 'extra-source'
@@ -507,5 +560,48 @@ class ObjcHashProvidersTest < Minitest::Test
       "-DNEXT_LIBC_MACH_KERNEL_ROOT=#{roots.fetch('kernel')}",
       "-DNEXT_SYSROOT=#{roots.fetch('sdk')}",
       "-DNEXT_TOOLCHAIN=#{roots.fetch('toolchain')}")
+  end
+
+  def assert_managed_symlink_rejected(output_kind)
+    overlay = File.join(@directory, 'managed-symlink-overlay')
+    FileUtils.mkdir_p(overlay)
+    File.write(File.join(overlay, 'CMakeLists.txt'), <<~CMAKE)
+      cmake_minimum_required(VERSION 3.20)
+      project(ObjcHashSymlink NONE)
+      include("#{@module}")
+    CMAKE
+    scenario = File.join(@directory, "managed-#{output_kind}")
+    build = File.join(scenario, 'build')
+    protected = File.join(scenario, 'protected')
+    roots = %w[source kernel sdk toolchain].to_h do |name|
+      [name, File.join(scenario, name)]
+    end
+    roots.each_value { |path| FileUtils.mkdir_p(path) }
+    FileUtils.mkdir_p(build)
+    FileUtils.mkdir_p(protected)
+    sentinel = File.join(protected, 'input-sentinel')
+    File.write(sentinel, "preserve this input\n")
+    managed_dir = File.join(build, 'objc-hash-providers')
+    if output_kind == 'directory'
+      File.symlink(protected, managed_dir)
+      managed_path = managed_dir
+    else
+      FileUtils.mkdir_p(managed_dir)
+      managed_path = File.join(managed_dir, output_kind)
+      File.symlink(sentinel, managed_path)
+    end
+    stdout, stderr, status = Open3.capture3(
+      'cmake', '-G', 'Ninja', '-S', overlay, '-B', build,
+      '-DNEXT_ENABLE_ORIGINAL_OBJC_HASH_PROVIDERS=ON',
+      "-DNEXT_SOURCE_ROOT=#{roots.fetch('source')}",
+      "-DNEXT_LIBC_MACH_KERNEL_ROOT=#{roots.fetch('kernel')}",
+      "-DNEXT_SYSROOT=#{roots.fetch('sdk')}",
+      "-DNEXT_TOOLCHAIN=#{roots.fetch('toolchain')}")
+
+    refute status.success?, stdout + stderr
+    assert_match(/Objective-C hash .*contains symlink component/i, stdout + stderr)
+    assert_equal "preserve this input\n", File.read(sentinel)
+    assert File.symlink?(managed_path)
+    assert_equal ['input-sentinel'], Dir.children(protected)
   end
 end

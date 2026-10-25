@@ -280,6 +280,34 @@ def nm_symbols(nm, object, mode)
   end
 end
 
+def safe_symbol_report_path(report_path, build_root)
+  expanded = File.expand_path(report_path)
+  unless expanded.start_with?(build_root + File::SEPARATOR)
+    abort "symbol report is outside Objective-C hash build root: #{expanded}"
+  end
+  components = expanded.delete_prefix(build_root + File::SEPARATOR)
+                      .split(File::SEPARATOR)
+  cursor = build_root
+  components.each_with_index do |component, index|
+    cursor = File.join(cursor, component)
+    final_component = index == components.length - 1
+    begin
+      stat = File.lstat(cursor)
+    rescue Errno::ENOENT
+      abort "symbol report parent component is missing: #{cursor}" unless final_component
+      next
+    end
+    abort "symbol report contains symlink component: #{cursor}" if stat.symlink?
+    if final_component
+      abort "symbol report is not a regular file: #{cursor}" unless stat.file?
+      abort "symbol report is hard-linked (link count #{stat.nlink}): #{cursor}" if stat.nlink > 1
+    elsif !stat.directory?
+      abort "symbol report parent component is not a directory: #{cursor}"
+    end
+  end
+  expanded
+end
+
 build_root = File.realpath(options.fetch(:build_root))
 object_json_path = File.realpath(options.fetch(:objects_json))
 unless object_json_path.start_with?(build_root + File::SEPARATOR) && File.file?(object_json_path)
@@ -350,14 +378,17 @@ compile_commands.each do |source, tokens|
     abort "Objective-C hash include order mismatch for #{File.basename(source)}: expected=#{expected_include_dirs.inspect} actual=#{includes.inspect}"
   end
   required_flags = %w[
-    --target=m68k-next-nextstep -Wimplicit -fgnu-lvalue-casts
-    -fnext-pointer-target-qualifier-compat -mcpu=M68040 -std=gnu89
+    --target=m68k-next-nextstep -Wimplicit -mcpu=M68040 -std=gnu89
     -fcommon -fwritable-strings -fno-builtin -fno-stack-protector -fno-pic
     -fno-unwind-tables -fno-asynchronous-unwind-tables -msoft-float
   ]
   missing_flags = required_flags.reject { |flag| tokens.count(flag) == 1 }
   unless missing_flags.empty?
     abort "Objective-C hash default recipe flags mismatch for #{File.basename(source)}: missing/duplicated=#{missing_flags.inspect}"
+  end
+  compatibility_flags = %w[-fgnu-lvalue-casts -fnext-pointer-target-qualifier-compat]
+  if compatibility_flags.any? { |flag| tokens.include?(flag) }
+    abort "Objective-C hash compile command has an unneeded compatibility flag for #{File.basename(source)}"
   end
   if tokens.any? { |token| token == '-pg' || token.start_with?('-O') && !%w[-O0 -O1].include?(token) }
     abort "Objective-C hash command used an unqualified/profile optimization flag for #{File.basename(source)}"
@@ -420,10 +451,7 @@ unless undefined_symbols == expected_undefined.sort
 end
 
 if options[:symbol_report]
-  report_path = File.expand_path(options.fetch(:symbol_report))
-  unless report_path.start_with?(build_root + File::SEPARATOR)
-    abort "symbol report is outside Objective-C hash build root: #{report_path}"
-  end
+  report_path = safe_symbol_report_path(options.fetch(:symbol_report), build_root)
   report = {
     'scope' => 'direct hashtable/globaltext objects only; not the Objective-C runtime or a combined link',
     'manifest_sha256' => Digest::SHA256.file(manifest_path).hexdigest,
