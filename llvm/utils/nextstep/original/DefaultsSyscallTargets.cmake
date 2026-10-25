@@ -35,9 +35,12 @@ endforeach()
 file(REAL_PATH "${NEXT_SOURCE_ROOT}" next_defaults_syscall_source_root)
 file(REAL_PATH "${NEXT_LIBC_MACH_KERNEL_ROOT}"
   next_defaults_syscall_kernel_root)
+file(REAL_PATH "${NEXT_TOOLCHAIN}"
+  next_defaults_syscall_toolchain_root)
 file(REAL_PATH "${CMAKE_BINARY_DIR}" next_defaults_syscall_output_root)
 foreach(input next_defaults_syscall_source_root
-    next_defaults_syscall_kernel_root)
+    next_defaults_syscall_kernel_root
+    next_defaults_syscall_toolchain_root)
   cmake_path(IS_PREFIX ${input} "${next_defaults_syscall_output_root}"
     NORMALIZE output_inside_syscall_input)
   cmake_path(IS_PREFIX next_defaults_syscall_output_root "${${input}}"
