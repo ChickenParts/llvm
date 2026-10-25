@@ -1278,9 +1278,11 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
       continue;
     InputSection *isec = findContainingSubsection(section, &stab.offset);
     // A boundary address can be represented by a zero-size terminal
-    // subsection in Concat sections. Literal sections instead index their
-    // contents while checking liveness, so their end offset is not valid.
-    if (isec->kind() != InputSection::ConcatKind &&
+    // subsection in Concat sections. Literal sections must refer to an actual
+    // byte, even when M68k -r temporarily carries a CString section as a raw
+    // ConcatInputSection to preserve its contents.
+    if ((isec->kind() != InputSection::ConcatKind ||
+         sectionType(section.flags) == S_CSTRING_LITERALS) &&
         stab.offset == isec->getSize()) {
       uint8_t stabType = stab.type & ~N_EXT;
       StringRef stabName = stabType == N_SO     ? "N_SO"
