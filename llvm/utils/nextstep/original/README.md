@@ -462,3 +462,34 @@ require requalification rather than silently replacing it. Preparation does
 not assemble or index a combined archive or emulate `indr`.
 `nextstep-test-original-libc-runtime-archive-prepare` runs synthetic identity,
 ordering and byte-preservation checks.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT=ON` exposes
+`nextstep-original-libc-runtime-archive-import` and
+`nextstep-check-original-libc-runtime-archive-import`. The import option is
+default-off. Provide the accepted receipt with
+`NEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT`, its extracted original archive inputs and
+artifacts with `NEXT_LIBC_RUNTIME_ARCHIVE_INPUT_DIR`, and the already-extracted
+guest binaries/results with `NEXT_LIBC_RUNTIME_ARCHIVE_GUEST_DIR`. The package
+is written under `NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR`, which defaults to
+`libc-runtime-archive-import` inside the build tree.
+
+The checked-in `libc-runtime-archive-import-profile.json` pins the receipt
+SHA-256, input and artifact hashes, 110 raw members, 189 derived `IND_LIST`
+names, 299 final members, and sorted archive-index counts. The Ruby checker
+revalidates the 123 receipt inputs and all extracted artifacts, re-derives
+`IND_LIST` from the recorded symbol sets, checks raw member bytes against their
+staged objects, and validates both BSD sorted index tables, their member
+offsets, and member order. The final archive is checked against its accepted
+hash and genuine `indr` layout. Original `indr` rewrites retained objects'
+symbol tables, so the final members are not required to byte-match the raw
+archive members.
+
+The import copies the accepted final archive, matching CSU, and `IND_LIST`
+without changing their bytes, then writes provenance. It verifies the three
+guest executable hashes and exact status receipt without launching a guest.
+This is a frozen accepted runtime subset import. It does not rerun the guest
+archive recipe, rebuild the runtime from current component objects, install a
+system libc, establish full libc source coverage, or claim desktop acceptance.
+`nextstep-test-original-libc-runtime-archive-import` runs license-free
+synthetic identity, archive-index, receipt mutation, and output-check cases;
+it does not need the receipt or source archive directories.

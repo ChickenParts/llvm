@@ -284,6 +284,7 @@ include(SyscallProviderTargets.cmake)
 include(StartupProviderTargets.cmake)
 include(RuntimeArchivePrepareTargets.cmake)
 include(RuntimeArchiveVersionTargets.cmake)
+include(RuntimeArchiveImportTargets.cmake)
 include(ArchiveToolsTargets.cmake)
 add_custom_target(nextstep-original-source-identity
   DEPENDS next_libdb_source_identity_test)
