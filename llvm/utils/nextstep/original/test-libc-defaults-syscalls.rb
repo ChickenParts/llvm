@@ -52,6 +52,32 @@ class LibcDefaultsSyscallsTest < Minitest::Test
     assert_match(/Verified thirteen original next\/sys syscall providers/, stdout)
   end
 
+  def test_cmake_rejects_build_output_nested_inside_toolchain_root
+    toolchain = File.join(@directory, 'fake-toolchain')
+    make_fake_toolchain(toolchain)
+    build_dir = File.join(toolchain, 'nested-output')
+    stdout, stderr, status = configure_fake_toolchain(toolchain, build_dir)
+
+    refute status.success?, stdout + stderr
+    assert_match(
+      /Original defaults syscall build directory overlaps\s+#{Regexp.escape(File.realpath(toolchain))}/,
+      stdout + stderr)
+  end
+
+  def test_cmake_rejects_toolchain_root_nested_inside_build_output
+    build_dir = File.join(@directory, 'output-containing-toolchain')
+    toolchain = File.join(build_dir, 'fake-toolchain')
+    external_tools = File.join(@directory, 'external-fake-tool-files')
+    make_fake_toolchain(external_tools)
+    make_fake_toolchain(toolchain, symlink_tools_to: external_tools)
+    stdout, stderr, status = configure_fake_toolchain(toolchain, build_dir)
+
+    refute status.success?, stdout + stderr
+    assert_match(
+      /Original defaults syscall build directory overlaps\s+#{Regexp.escape(File.realpath(toolchain))}/,
+      stdout + stderr)
+  end
+
   def test_changed_original_source_is_rejected
     File.open(source_path('libc-34.1/libc/next/sys/read.s'), 'ab') do |file|
       file.write("\n")
@@ -212,6 +238,37 @@ class LibcDefaultsSyscallsTest < Minitest::Test
       '--source-root', @source_root,
       '--kernel-root', @kernel_root,
       '--manifest', @manifest, *extra)
+  end
+
+  def make_fake_toolchain(root, symlink_tools_to: nil)
+    bin = File.join(root, 'bin')
+    FileUtils.mkdir_p(bin)
+    %w[clang llvm-mc llvm-nm].each do |name|
+      path = File.join(bin, name)
+      if symlink_tools_to
+        File.symlink(File.join(symlink_tools_to, 'bin', name), path)
+      else
+        File.write(path, "disposable fake tool #{name}\n")
+      end
+    end
+  end
+
+  def configure_fake_toolchain(toolchain, build_dir)
+    overlay = File.join(@directory, 'cmake-overlay')
+    FileUtils.mkdir_p(overlay)
+    File.write(File.join(overlay, 'CMakeLists.txt'), <<~CMAKE)
+      cmake_minimum_required(VERSION 3.20)
+      project(DefaultsSyscallOverlapTest NONE)
+      include("#{@checker.sub('check-libc-defaults-syscalls.rb', 'DefaultsSyscallTargets.cmake')}")
+    CMAKE
+    Open3.capture3(
+      'cmake', '-G', 'Ninja', '-S', overlay, '-B', build_dir,
+      '-DNEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_SYSCALLS=ON',
+      "-DNEXT_SOURCE_ROOT=#{@options.fetch(:source_root)}",
+      "-DNEXT_LIBC_MACH_KERNEL_ROOT=#{@options.fetch(:kernel_root)}",
+      "-DNEXT_TOOLCHAIN=#{toolchain}",
+      "-DNEXT_CLANG=#{File.join(toolchain, 'bin', 'clang')}",
+      "-DNEXT_RUBY=#{RbConfig.ruby}")
   end
 
   def refresh_makefile_hash(relative)
