@@ -115,6 +115,28 @@ the normal object-path JSONs identify their compiled objects. Disable the option
 to select archived source behavior. This profile does not repair allocation
 failure, generate a complete historical runtime, or replace the frozen libc.
 
+`NEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_SYSCALLS=ON` independently exposes thirteen
+original next/sys objects needed by libdb/defaults: chown, fchmod, flock, getgid,
+getuid, lseek, mkdir, read, rename, stat, unlink, getegid and geteuid. It uses
+original CPP/header recipes and native MC, requires matching kernel headers,
+and needs no MIG-generated files:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_DEFAULTS_SYSCALLS=ON \
+  -DNEXT_LIBC_MACH_KERNEL_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1
+ninja -C "$BUILD" nextstep-test-original-libc-defaults-syscalls \
+  nextstep-original-libc-defaults-syscalls
+```
+
+Object paths are in `libc-defaults-syscalls/objects.json`. The targets verify
+pinned sources/recipes/headers, exact object definitions and the sole `cerror`
+reference. This profile defaults off and does not alter the existing syscall
+archive or ANSI provider set. O0/O1 source-kernel fixtures pass bounded file,
+locking, identity, stat-layout and errno checks; full defaults closure and final
+historical archive/indirection remain open. See
+[the measured closure plan](../../../docs/plans/2026-10-25-next-defaults-provider-closure.md).
+
 The previous C, header, generated-source, assembly, and SDK compatibility
 rewriters have been removed from this overlay's supported graph. Targets that
 depended on those transformations are unavailable until the compiler, SDK, or
