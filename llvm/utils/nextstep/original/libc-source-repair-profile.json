@@ -1,0 +1,23 @@
+{
+  "profile": "approved-libc-source-repairs-v1",
+  "repairs": [
+    {
+      "name": "atexit-return-zero",
+      "source": "libc-34.1/libc/ansi/atexit.c",
+      "staged": "atexit.c",
+      "original_sha256": "854f22e79e22e96d291b66e042483cfa36e0e9a492e6fba1af61f91f359a4287",
+      "result_sha256": "2135bbd7154dc1906c2890bc0c8dde1ecd234c8d07e1820f93280038d7c55502",
+      "patch": "atexit-return.patch",
+      "patch_sha256": "db931d2c32bbae35202d0dc075e18abdcbd588eb4439ef45d12b532619f7c5b5"
+    },
+    {
+      "name": "strcmp-unsigned",
+      "source": "libc-34.1/libc/next/gen/strcmp.s",
+      "staged": "strcmp.s",
+      "original_sha256": "8c4bf5d989c1cb2800edc614b69fe48d71bf39700975cc92201243295b08ba90",
+      "result_sha256": "e8bc177893360a9983b422575462bda7281faf0bc30c7fee67d1fb64a7e49553",
+      "patch": "strcmp-unsigned.patch",
+      "patch_sha256": "946781f95c3d9f067e3a13c2f136fb72dcfc2c45dba3491ebb69902e367843c5"
+    }
+  ]
+}

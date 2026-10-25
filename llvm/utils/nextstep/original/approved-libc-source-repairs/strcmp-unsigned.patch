@@ -1,0 +1,14 @@
+--- a/libc-34.1/libc/next/gen/strcmp.s
++++ b/libc-34.1/libc/next/gen/strcmp.s
+@@ -30,9 +30,9 @@
+ 	cmpb	a1@+,d0
+ 	beq	1b
+ 
+-2:	extbl	d0
++2:	andl	#255,d0
+ 	movb	a1@-,d1
+-	extbl	d1
++	andl	#255,d1
+ 	subl	d1,d0
+ 	rts
+ 
