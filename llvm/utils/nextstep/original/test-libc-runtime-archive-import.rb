@@ -176,6 +176,38 @@ class RuntimeArchiveImportTest < Minitest::Test
     assert_match(/receipt SHA-256/i, error.message)
   end
 
+  def test_rejects_package_output_inside_read_only_inputs_without_touching_them
+    before = file_snapshot(@input)
+    overlapping_output = File.join(@input, 'runtime-package')
+
+    error = assert_raises(NextstepRuntimeArchiveImport::Failure) do
+      importer.import!(receipt_path: @receipt_path, input_dir: @input,
+        guest_dir: @guest, output_dir: overlapping_output, build_root: @tmp)
+    end
+
+    assert_match(/overlaps a read-only archive input/i, error.message)
+    assert_equal before, file_snapshot(@input)
+    refute File.exist?(overlapping_output)
+  end
+
+  def test_rejects_symlink_output_redirection_without_touching_the_destination
+    before = file_snapshot(@input)
+    redirected_directory = File.join(@build_root, 'redirected-output')
+    FileUtils.mkdir_p(redirected_directory)
+    symlink_output = File.join(@build_root, 'runtime-package-link')
+    File.symlink(redirected_directory, symlink_output)
+
+    error = assert_raises(NextstepRuntimeArchiveImport::Failure) do
+      importer.import!(receipt_path: @receipt_path, input_dir: @input,
+        guest_dir: @guest, output_dir: symlink_output, build_root: @build_root)
+    end
+
+    assert_match(/symlink/i, error.message)
+    assert File.symlink?(symlink_output)
+    assert_empty Dir.children(redirected_directory)
+    assert_equal before, file_snapshot(@input)
+  end
+
   def test_rejects_a_swapped_final_archive_even_when_receipt_is_unchanged
     File.binwrite(File.join(@input, FINAL), @raw)
 
@@ -288,6 +320,13 @@ class RuntimeArchiveImportTest < Minitest::Test
   def repin_receipt!
     File.write(@receipt_path, JSON.pretty_generate(@receipt) + "\n")
     @profile['receipt_sha256'] = Digest::SHA256.file(@receipt_path).hexdigest
+  end
+
+  def file_snapshot(root)
+    Dir.glob(File.join(root, '**', '*')).select { |path| File.file?(path) }
+      .sort.to_h do |path|
+        [path.delete_prefix(root + File::SEPARATOR), Digest::SHA256.file(path).hexdigest]
+      end
   end
 
   def make_archive(members, symbol_records, sort_index: true)
