@@ -4,9 +4,9 @@ extern char **environ;
 extern char *getenv(const char *);
 extern int mkstemp(char *), close(int), unlink(const char *);
 extern int write(int, const void *, int);
-extern int read(int, void *, unsigned int);
+extern int read(int, void *, int);
 extern long lseek(int, long, int), random(void);
-extern int srandom(unsigned int);
+extern void srandom(int);
 extern char *initstate(unsigned int, char *, int), *setstate(char *);
 
 static int equal(const char *a, const char *b) {
@@ -25,14 +25,14 @@ int main(void) {
   unsigned long state[2], expected;
   long sequence[32];
   unsigned int i;
-  int first, second;
+  int first = -1, second = -1, result = 0, cleanup_failed = 0, environment_ok;
   static const char pass[] = "NEXT-DEFAULTS-GEN-BOUNDED-PASS\n";
 
   environ = environment;
-  if (!equal(getenv("A"), "one") || !equal(getenv("AB"), "two") ||
-      !equal(getenv("EMPTY"), "") || getenv("ABSENT") || getenv("ABC"))
-    return 1;
+  environment_ok = equal(getenv("A"), "one") && equal(getenv("AB"), "two") &&
+      equal(getenv("EMPTY"), "") && !getenv("ABSENT") && !getenv("ABC");
   environ = saved;
+  if (!environment_ok) return 1;
   srandom(12345);
   for (i = 0; i < 32; ++i) {
     sequence[i] = random();
@@ -46,16 +46,32 @@ int main(void) {
   expected = 123;
   for (i = 0; i < 32; ++i) {
     expected = (expected * 1103515245UL + 12345UL) & 0x7fffffffUL;
-    if ((unsigned long)random() != expected) return 5;
+    if ((unsigned long)random() != expected) {
+      setstate(previous);
+      return 5;
+    }
   }
   if (setstate(previous) != (char *)state) return 6;
   first = mkstemp(template1);
+  if (first < 0) { result = 7; goto cleanup; }
   second = mkstemp(template2);
-  if (first < 0 || second < 0 || equal(template1, template2)) return 7;
+  if (second < 0 || equal(template1, template2)) { result = 7; goto cleanup; }
   if (write(first, "one", 3) != 3 || write(second, "two", 3) != 3 ||
       lseek(first, 0L, L_SET) || read(first, buffer, 3) != 3 ||
-      buffer[0] != 'o' || buffer[1] != 'n' || buffer[2] != 'e') return 8;
-  if (close(first) || close(second) || unlink(template1) || unlink(template2))
-    return 9;
+      buffer[0] != 'o' || buffer[1] != 'n' || buffer[2] != 'e') {
+    result = 8;
+    goto cleanup;
+  }
+cleanup:
+  if (first >= 0) {
+    if (close(first)) cleanup_failed = 1;
+    if (unlink(template1)) cleanup_failed = 1;
+  }
+  if (second >= 0) {
+    if (close(second)) cleanup_failed = 1;
+    if (unlink(template2)) cleanup_failed = 1;
+  }
+  if (result) return result;
+  if (cleanup_failed) return 9;
   return write(1, pass, sizeof(pass) - 1) == sizeof(pass) - 1 ? 0 : 10;
 }
