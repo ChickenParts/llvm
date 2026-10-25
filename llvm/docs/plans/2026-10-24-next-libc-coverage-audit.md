@@ -95,3 +95,51 @@ Receipts and reproducible Ninja inputs are under
 `ansi-qualified-void-probe/`; the matching-header-only failure is preserved in
 `ansi-kernel-header-probe/`. These probes identify the next source/compiler
 contract gate; they do not alter the frozen 113-member runtime profile.
+
+## Remaining strftime declaration gate: independent source audit
+
+The original `strftime.c:7` includes `strftimeprivate.h`. Its eight declarations
+at header lines 9–16 are `extern const char *[N]`; the matching definitions at
+`strftime.c:39–46` are initialized `static char *[N]` arrays. This has two
+independent compatibility requirements: pointer-target qualifiers nested in
+array elements, and external declaration followed by an internal definition.
+The existing pointer-target compatibility mode handles the authored type-only
+array control; it does not authorize changing object linkage. The existing
+`-fgnu-static-redecl` mode handles functions, and the independently bounded
+object-qualifier mode does not admit this nested-type/storage pattern.
+
+Read-only analysis of `cc-31.1/cc/` identifies the historical behavior:
+
+- `config/tm-next.h:42` predefines `NeXT`; `version.c:1` identifies GCC 1.36.
+  `toplev.c:300` defaults `pedantic` to zero; the original ANSI Makefile uses
+  `-O -g` without `-pedantic`.
+- `c-typeck.c:352–360` strips pointed-to main variants for nonpedantic NeXT
+  pointer compatibility. Its array comparison at lines 371–395 recurses to
+  elements and accepts matching bounds.
+- `c-decl.c:1261–1275` permits a top-level object redeclaration when either
+  declaration is external. For the initialized static definition,
+  `start_decl:1898–1916` clears external storage before `pushdecl`.
+  `duplicate_decls:899–924` adopts that definition's static/nonpublic storage,
+  and lines 946–948 copy its declaration fields over the earlier declaration.
+- The identifier node can retain historical public state, but emitted linkage
+  follows declaration-level `TREE_PUBLIC`: `varasm.c:516–519,523–527` emits
+  local/common storage or globalizes an initialized definition accordingly.
+  These eight initialized definitions therefore remain internal.
+
+An independent agent audited that path, and root separately inspected the
+storage merge and emission code. This is **source-path inference**, not a run
+of the archived compiler. No compatibility extension is approved or implemented
+by this audit. A design draft is local at
+`strftime-oracle/DESIGN.md`; its proposed mode and type restrictions still need
+review before any implementation or promotion to a supported build profile.
+Current authored probes and hashes remain in `strftime-oracle/receipt.json`.
+Original header/source SHA-256 values are respectively:
+
+```text
+794dc0d866c56aebead581d397acc531fdca71dcf0545a346a885b448869aa38
+566480db19a9e58cd7ab72abbf87b7afae8a8955215831f5e2c1dde87184655b
+```
+
+Acceptance still requires an approved bounded compiler contract, default/C++
+negative controls, internal-linkage IR checks and unchanged original O0/O1
+compilation before constructing and qualifying a complete ANSI archive.
