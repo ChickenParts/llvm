@@ -60,7 +60,7 @@ and mk-108.1 headers. Base canonical revision: `2ac1f1d7c114`.
   verify kernel and parent disk identities, stop the guest and inspect host
   processes. Preserve any negative result and file genuine compiler/source bugs
   without masking them.
-- [ ] Record supported targets and actual results in README/this plan and #217.
+- [x] Record supported targets and actual results in README/this plan and #217.
   Push commits, integrate by rebase to metachicken, and update the shared source.
   Compiler rebuilding is only needed if actual compiler code changes.
 
