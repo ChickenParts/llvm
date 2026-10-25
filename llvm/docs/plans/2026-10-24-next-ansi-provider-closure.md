@@ -36,18 +36,18 @@ Ruby helpers and Ninja targets only; no new LLVM compiler build is needed.
 
 ## Root integration and acceptance
 
-- [ ] Independently verify original recipe selection, per-input before/after
+- [x] Independently verify original recipe selection, per-input before/after
   hashes, O0/O1 compilation, expected definitions, true unresolved references,
   and default-off isolation for each provider unit.
 - [ ] Respect original group extraction/filename override rules when replacing
   the existing ANSI atexit/raise objects. Preserve original CSU/init/global
   ownership, and use genuine original indirection processing for a new final
   library rather than mixing raw symbols into the frozen final archive.
-- [ ] Create a separate raw-runtime candidate and link representative fixtures
+- [x] Create a separate raw-runtime candidate and link representative fixtures
   with explicit providers and maintained compiler-rt. Report remaining link
   dependencies precisely; no forced undefineds, duplicate suppression, invented
   aliases/globals/stubs or retained-libc dependency in a claimed static closure.
-- [ ] Qualify meaningful memory/string, file/error/errno and resource/time
+- [x] Qualify meaningful memory/string, file/error/errno and resource/time
   behavior in an owned headless pinned source-kernel guest. Distinguish limited
   API coverage from full ANSI/libc compliance, especially historical source
   behavior. Stop the guest and verify cleanup against host-visible processes.
@@ -60,3 +60,72 @@ that only nine functions remain for a complete library. Whole-provider objects
 may expose additional dependencies. No source patch, compiler semantic change,
 paid-agent allowance or full-library/runtime completion is authorized or claimed
 by this plan.
+
+## Bounded provider acceptance and defaults inventory (2026-10-25)
+
+The combined maintained overlay builds 42 ANSI C translation units, seven direct
+providers, and all eleven original libdb-25 CFILES at both O0 and O1, using shared
+compiler `98f228e887b5`. The compiler itself was not changed or rebuilt. The
+original libdb public headers, followed by the matching kernel headers, supply
+the declarations expected by the sources. Libdb's two compatibility options stay
+scoped to that library. No injected declarations or diagnostic demotion is used.
+
+The default-off `NEXT_ENABLE_ORIGINAL_LIBDB_PROFILE=ON` selects the existing
+`next_libdb` target. Its manifest pins the ordered CFILES, Makefile and three
+headers. Configure validates originals before staging; the build guard validates
+all fourteen staged C/header files, rejecting missing, changed or symlinked inputs
+before compilation. Root reproduced the previous altered-stage acceptance, then
+confirmed rejection after the fix and acceptance after exact restoration. The
+Ruby suite passes 10 tests / 31 assertions; an independent review also rejected
+all 42 missing/modified/symlink mutations across the fourteen staged files. The
+direct-provider suite passes 13 tests / 43 assertions. Original input bytes remain
+unchanged.
+
+A separate **157-member diagnostic raw archive** replaces the original `atexit.o`
+and `raise.o` once each and adds the other ANSI/direct objects. It links with
+accepted raw CSU and maintained compiler-rt, without undefined symbols or retained
+shared-library load commands. It is in LLVM source-list order: it is not the final
+historically ordered/indirected runtime and does not replace the frozen library.
+
+One pinned headless source-kernel guest ran both O0/O1 programs. Both passed 1,056
+memcpy alignment/length/guard cases, bounded ASCII strcmp and atoi checks, file
+creation/write/removal/access with ENOENT/errno, and getrusage checks. The baseline
+also exits zero. Separate diagnostics preserve two genuine original-source
+failures: high-bit strcmp exits 23; atexit's return check exits 10 while its
+registered callback still executes. These are #245 and #244 respectively, not
+LLVM miscompiles. The guest was stopped and its parent overlay stayed unchanged.
+
+Unmodified-source acceptance receipt:
+`/mnt/build/llvm/next217-ansi-providers-20261024/ACCEPTANCE.json`, SHA-256
+`ef9d1942021ca419714a817a8a22122c0df83173567609d87ea70bbeac5438bb`.
+Round-one and round-two negative guest evidence is retained alongside that receipt.
+The subsequent guard rebuilds and root rejection/restoration logs are in the same
+artifact directory; they do not replace those executed program bytes.
+
+Libdb compiles; its full dependency/runtime closure remains open. Of fifty unique
+external references, the measured raw/CSU/ANSI/direct provider pools cover 24.
+The remaining 26 include thirteen original syscall veneers, six gen C providers,
+the selected original strcat/strncat/strrchr/strtok providers, NetInfo account
+lookup, and NXCopyStringBuffer. Inventory is not a combined-link failure.
+Original `objc-34/hashtable.m` compiles unchanged at O0/O1; its sole reference outside
+the measured pools is NXStrPrototype, defined by original objc-globaltext.m. Its
+allocator entry points already exist in the raw runtime: this observation does
+not establish a need to build the entire Objective-C runtime. NetInfo/RPC and
+other transitive dependencies still require source/recipe audit and qualification.
+The detailed inventory is under `defaults-audit/dependency-closure/` in the artifact
+directory.
+
+## Specifically approved source repair profile
+
+Bryce approved two exact repairs on 2026-10-25: return zero after successful atexit
+registration, and zero-extend both strcmp mismatch bytes before subtraction.
+Original archive files remain untouched. The implementation must use a separate,
+default-off profile with pinned original and derived bytes, reject altered staged
+inputs, preserve the unmodified comparison profile, and qualify O0/O1 behavior.
+No allocation-failure repair or general source adapter is authorized. Review
+patches and original/output hashes are retained in `source-proposals/`.
+
+The authored high-bit fixture now checks all 256-by-256 byte pairs, both directly
+and after a common prefix (131,072 comparisons). The earlier one-pair failure
+binaries and outputs remain preserved. Guest acceptance of the repaired profile
+is still pending; approval alone does not close #244/#245 or #217.
