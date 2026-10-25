@@ -1,9 +1,9 @@
 /* Authored fixture; original string providers remain unchanged. */
 extern char *strcat(char *, const char *);
-extern char *strncat(char *, const char *, unsigned int);
+extern char *strncat(char *, const char *, unsigned long);
 extern char *strchr(const char *, int), *strrchr(const char *, int);
 extern char *strtok(char *, const char *);
-extern int write(int, const void *, unsigned int);
+extern int write(int, const void *, int);
 
 static int equal(const char *a, const char *b) {
   if (!a || !b) return a == b;
