@@ -604,3 +604,11 @@ wide-index failure controls and the audited fork failure-path concern remain
 tracked in #252 and #251; these targets do not promise full API conformance.
 See `llvm/docs/plans/2026-10-25-next-residual-provider-closure.md` for actual
 receipts, profile limits and remaining historical archive/NetInfo work.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_ATOF=ON` adds `nextstep-original-libc-atof` for the
+unchanged `libc/next/gen/atof.c` and `_pdfptodbl.s` objects. The target follows
+the selected `NEXT_OPTIMIZATION_LEVEL` with the common and soft-float policies,
+and records the two object paths in `libc-atof/objects.json`. Run
+`nextstep-test-original-libc-atof` for its source, recipe, output-guard, and
+symbol-ownership mutation checks. This target does not create an archive or
+qualify runtime behavior.

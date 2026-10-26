@@ -1,0 +1,17 @@
+# Original NeXT atof provider inputs. Hashes are for unmodified archived bytes.
+# kind|root|relative-path|...|sha256
+makefile|source|libc-34.1/libc/next/gen/Makefile|1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939
+source|source|libc-34.1/libc/next/gen/atof.c|CFILES|libc-34.1/libc/next/gen/Makefile|553570684244e2dc16a0acc28b5f586dceedddfe4760534e6d179036cb52c519
+source|source|libc-34.1/libc/next/gen/_pdfptodbl.s|SFILES|libc-34.1/libc/next/gen/Makefile|a27e8906740747568653d45d2991f97699333bb03df0d9aed78b86838502a9b4
+selection|source|libc-34.1/libc/next/gen/Makefile|CFILES|atof.c
+selection|source|libc-34.1/libc/next/gen/Makefile|SFILES|_pdfptodbl.s
+recipe|source|libc-34.1/libc/next/gen/Makefile|CFLAGS|-I../.. -I../../../../usr.include
+recipe|source|libc-34.1/libc/next/gen/Makefile|STD_COPTS|-O -g
+header|source|libc-34.1/usr.include/ctype.h|87cc1011ea5b62c208d7bc3afec60dfac800ee898736651b1f67cb57d3c4bf33
+header|source|libc-34.1/usr.include/stddef.h|95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732
+header|kernel|sys/errno.h|05a0c73e9d51a7a7dc17513c8610077a22e979dde037499baa75931941a48610
+dependency|atof|source|libc-34.1/libc/next/gen/atof.c
+dependency|atof|source|libc-34.1/usr.include/ctype.h
+dependency|atof|kernel|sys/errno.h
+dependency|atof|source|libc-34.1/usr.include/stddef.h
+dependency|_pdfptodbl|source|libc-34.1/libc/next/gen/_pdfptodbl.s
