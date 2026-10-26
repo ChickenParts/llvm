@@ -612,3 +612,12 @@ and records the two object paths in `libc-atof/objects.json`. Run
 `nextstep-test-original-libc-atof` for its source, recipe, output-guard, and
 symbol-ownership mutation checks. This target does not create an archive or
 qualify runtime behavior.
+
+The separate `libc-atof-smoke.c` fixture calls exported `(atof)` rather than the
+header's strtod macro. The pinned source-kernel guest passes its twelve ordinary
+bit-pattern/errno checks at both O0 and O1, including the original packed-decimal
+conversion path. Its separate `overflow` invocation reproduces #254's reversed
+infinity signs at both levels (exit 32); no source repair is applied. This is
+bounded numeric acceptance, not complete conversion/rounding conformance or a
+final static-runtime installation. Exact commands, program hashes and receipts:
+`llvm/docs/plans/2026-10-26-next-atof-runtime-plan.md`.
