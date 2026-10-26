@@ -603,7 +603,7 @@ static void dumpMachOUniversalBinary(const MachOUniversalBinary *UBinary,
     if (ObjOrErr)
       dumpObject(*ObjOrErr.get(), Writer);
     else if (auto E = isNotObjectErrorInvalidFileType(ObjOrErr.takeError()))
-      reportError(ObjOrErr.takeError(), UBinary->getFileName());
+      reportError(std::move(E), UBinary->getFileName());
     else if (Expected<std::unique_ptr<Archive>> AOrErr = Obj.getAsArchive())
       dumpArchive(&*AOrErr.get(), Writer);
   }

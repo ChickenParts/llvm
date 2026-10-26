@@ -1,0 +1,44 @@
+# RUN: yaml2obj %s -o %t
+# RUN: not llvm-readobj --file-headers %t 2>&1 | FileCheck %s
+
+# CHECK: error: '{{.*}}': truncated or malformed object (load command 0 unknown flavor (4) for flavor number 0 in LC_UNIXTHREAD command)
+
+--- !fat-mach-o
+FatHeader:
+  magic: 0xCAFEBABE
+  nfat_arch: 2
+FatArchs:
+  - cputype: 0x00000007
+    cpusubtype: 0x00000003
+    offset: 0x30
+    size: 28
+    align: 0
+  - cputype: 0x00000006
+    cpusubtype: 0x00000001
+    offset: 0x4C
+    size: 48
+    align: 0
+Slices:
+  - FileHeader:
+      magic: 0xFEEDFACE
+      cputype: 0x00000007
+      cpusubtype: 0x00000003
+      filetype: 0x00000002
+      ncmds: 0
+      sizeofcmds: 0
+      flags: 0x00000000
+  - IsLittleEndian: false
+    FileHeader:
+      magic: 0xFEEDFACE
+      cputype: 0x00000006
+      cpusubtype: 0x00000001
+      filetype: 0x00000002
+      ncmds: 1
+      sizeofcmds: 20
+      flags: 0x00000000
+    LoadCommands:
+      - cmd: LC_UNIXTHREAD
+        cmdsize: 20
+        PayloadBytes: [0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01,
+                       0x00, 0x00, 0x00, 0x00]
+...
