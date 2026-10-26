@@ -46,7 +46,7 @@ root review and tests precede committing the implementation. Push every commit.
   rehash programs/results; verify kernel/parent identities and stop the guest.
   If packed-decimal execution fails, preserve evidence and investigate the
   compiler/emulator boundary without substituting strtod or changing sources.
-- [ ] Review the module independently, record exact build and guest outcomes
+- [x] Review the module independently, record exact build and guest outcomes
   in overlay README and qualification ledger, and update #217/#254. Integrate
   tested work by rebasing to metachicken, coordinating with the shared-build
   PowerPC owner. This overlay change alone needs no compiler rebuild.
@@ -110,3 +110,16 @@ The owned headless guest stopped after extraction; the host-visible process
 check found no QEMU left running. Archived sources remain unchanged. Compiler
 and emulator were not rebuilt. The larger #217 passwd and historical archive
 profile/ordering/index/indr work remains open.
+
+Canonical integration was rebased and pushed at `0748b30eed0f`. The shared-source
+overlay update was handed to the PowerPC coordinator for its next quiescent
+window; no compiler binary rebuild is required for these changes. This handoff
+does not claim that the shared-source checkout has already advanced.
+
+The four debug-server callback names in the force-loaded diagnostic pool all
+come from malloc_server.o. Historical STD/PROF gen recipes remove debug_malloc.o
+but retain the dispatcher member; ordinary archive extraction need not pull it.
+Both numeric executable link traces omit malloc_server.o and resolve fully.
+Keep the optional debug-server qualification separate rather than treating the
+force-load inventory as proof that ordinary static programs need four stubs or
+that the original archive recipe should be changed.

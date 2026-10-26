@@ -45,8 +45,14 @@ The second link leaves exactly these undefined names in both profiles:
 
 The exported atof and packed-decimal helper resolve, as do their ctype, bzero,
 errno and floating-point builtin dependencies. The four malloc-debug callbacks
-are an existing optional-profile selection gap; they must not be replaced with
-stubs. The passwd providers still need their genuine NetInfo/MIG/XDR/fallback
+belong to the optional debug-server closure; they must not be replaced with
+stubs. Follow-up archive inspection locates all four references exclusively in
+malloc_server.o. The historical STD/PROF gen Makefile excludes debug_malloc.o
+but retains malloc_server.o; do not remove that member contrary to the recipe.
+The callbacks remaining under diagnostic force-loading are not by themselves
+an ordinary archive-link blocker: the bounded numeric executables extract the
+normal allocator without malloc_server.o and link with no undefined symbols.
+The passwd providers still need their genuine NetInfo/MIG/XDR/fallback
 closure. These diagnostic links do not certify historical member selection,
 ordering/index/indr processing, a final executable or guest runtime acceptance.
 
