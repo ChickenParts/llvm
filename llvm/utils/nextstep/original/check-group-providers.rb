@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-require 'tmpdir'; require 'json'; require 'digest'; require 'optparse'; require 'pathname'; require 'open3'
+require 'rbconfig'; require 'tmpdir'; require 'json'; require 'digest'; require 'optparse'; require 'pathname'; require 'open3'
 o={}; OptionParser.new{|p|p.on('--manifest PATH'){|v|o[:manifest]=v};p.on('--source-root PATH'){|v|o[:source]=v};p.on('--kernel-root PATH'){|v|o[:kernel]=v};p.on('--sdk-root PATH'){|v|o[:sdk]=v};p.on('--mach-root PATH'){|v|o[:mach]=v};p.on('--netinfo-root PATH'){|v|o[:netinfo]=v};p.on('--objects-json PATH'){|v|o[:objects]=v};p.on('--nm PATH'){|v|o[:nm]=v};p.on('--ar PATH'){|v|o[:ar]=v};p.on('--clang PATH'){|v|o[:clang]=v};p.on('--receipt PATH'){|v|o[:receipt]=v}}.parse!
 abort 'unexpected arguments' unless ARGV.empty?
 hash=->p{Digest::SHA256.file(p).hexdigest}; m=JSON.parse(File.read(o.fetch(:manifest)));roots={};%w[source kernel sdk mach netinfo].each{|k|roots[k]=File.realpath(o[k.to_sym]) if o[k.to_sym]}
@@ -40,6 +40,7 @@ abort "compile evidence identity mismatch #{name}" unless sidecar.fetch('manifes
    {'source'=>s.fetch('path'),'group'=>s.fetch('group'),'object'=>path,'sha256'=>hash.call(path),'defined'=>defined.lines.map(&:strip),'undefined'=>undefined.lines.map(&:strip).reject(&:empty?),'compile'=>sidecar}
   end
   archives=data.fetch('archives');abort 'archive count mismatch' unless archives.keys.sort==sources.map{|x|x.fetch('group')}.uniq.sort
+  archive_evidence = {}
   archives.each do |group,path|
    output,e,st=Open3.capture3(o[:ar],'t',path);abort e unless st.success?;expected=objects.select{|x|x['group']==group}.map{|x|File.basename(x['object'])};abort "archive membership mismatch #{group}" unless output.lines.map(&:strip).sort==expected.sort
 Dir.mktmpdir('direct-c-canonical-archive') do |tmp|
@@ -47,8 +48,13 @@ Dir.mktmpdir('direct-c-canonical-archive') do |tmp|
  out,e,st=Open3.capture3(o[:ar],'crsD',canonical,*members);abort "canonical archive failed #{out}#{e}" unless st.success?
  abort "archive canonical mismatch #{group}" unless File.binread(path)==File.binread(canonical)
 end
+   record=JSON.parse(File.read(path+".json")); tool=File.realpath(o[:ar]); ruby=File.realpath(RbConfig.ruby); wrapper=File.realpath(File.join(__dir__,"archive-group-providers.rb")); members=objects.select{|x|x["group"]==group}.map{|x|x["object"]}
+   expected_members=members.map{|member|{"path"=>member,"sha256"=>hash.call(member)}}
+   expected_argv=[tool,"crsD",path,*members]
+   abort "archive producer identity mismatch #{group}" unless record.fetch("archive")==path && record.fetch("archive_sha256")==hash.call(path) && record.fetch("tool")==tool && record.fetch("tool_sha256")==hash.call(tool) && record.fetch("ruby")==ruby && record.fetch("ruby_sha256")==hash.call(ruby) && record.fetch("wrapper")==wrapper && record.fetch("wrapper_sha256")==hash.call(wrapper) && record.fetch("argv")==expected_argv && record.fetch("members")==expected_members
+   archive_evidence[group]={"path"=>path,"sha256"=>hash.call(path),"producer"=>record}
   end
-  File.write(o[:receipt],JSON.pretty_generate({'scope'=>'original source component compile and archive qualification only','manifest_sha256'=>hash.call(o[:manifest]),'inputs'=>inputs,'objects'=>objects,'archives'=>archives.transform_values{|p|{'path'=>p,'sha256'=>hash.call(p)}},'tools'=>[o[:nm],o[:ar],o[:clang]].to_h{|p|[File.realpath(p),hash.call(p)]}})+"\n")
+  File.write(o[:receipt],JSON.pretty_generate({'scope'=>'original source component compile and archive qualification only','manifest_sha256'=>hash.call(o[:manifest]),'inputs'=>inputs,'objects'=>objects,'archives'=>archive_evidence,'tools'=>[o[:nm],o[:ar],o[:clang]].to_h{|p|[File.realpath(p),hash.call(p)]}})+"\n")
  end
 end
 puts "validated #{inputs.size} pinned inputs"
