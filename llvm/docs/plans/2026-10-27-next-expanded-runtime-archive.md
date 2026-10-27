@@ -126,3 +126,37 @@ static-audit/FINDINGS.md and static-audit/pinned-pageout-disassembly.txt.
 The debugger detached and the owned headless guest exited; a host-visible
 process check found no remaining QEMU, NBD server or debugger. Shared LLVM,
 original sources and the pinned QEMU executable remain unchanged.
+
+### Matched public QEMU baseline reproduces the failure
+
+The QEMU session supplied a separate frozen baseline built from public
+metachicken 0b388c9927e3c5150f6a71c1ad30b4250a1d7ade, binary SHA256
+631f4edfce3125934c9acca1fe7eaf61bf190f5d016f8e11dac02e674fa1f8eb.
+Its MMU helper source matches the previously pinned emulator's source exactly.
+The planned candidate will use the same build configuration; no candidate
+result is available at this checkpoint.
+
+Root booted that baseline on a freshly created child of the same pinned parent,
+with identical source kernel, ROM, CPU, memory and timing. The unchanged probe
+was fetched directly through TFTP. The console records exit0, 25 cached reads,
+25 fsync calls returning0 and zero cached failures. After two sync commands,
+QMP exit and launcher termination, a stopped immutable disk copy was read
+through a separate read-only NBD server. Kernel and probe hashes match their
+pins. All five 260/512/1416-byte files have length0; all five 8192-byte files
+match; all five 10240-byte files have only8192 bytes; the log is empty. Thus
+the matched public baseline independently reproduces the same 5/25 result.
+
+Evidence: /mnt/build/llvm/next256-diagnosis-20261027/baseline/
+launch.json, frozen.json, results-frozen/validation.json and probe-02.png.
+The immutable copy SHA256 is
+67692ef12cc852706e39f1d76435902bf2e32431fcd8c71f6439731ed8da86ce.
+The parent disk hash is unchanged. The standalone stopped-image checker was
+first negatively qualified against the earlier immutable failing fixture;
+it rejects both failures rather than treating a successful probe exit as
+durability acceptance.
+
+Cold boot of that child independently reports lengths0/8192/8192 for the
+representative260/8192/10240-byte files and length0 for the log
+(baseline/cold-result.png). The frozen evidence copy remains byte-identical.
+The cold-boot guest and one-shot NBD server exited, and the host-visible
+process check found no remaining QEMU, NBD server or debugger.
