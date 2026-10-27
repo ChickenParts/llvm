@@ -84,3 +84,45 @@ Screenshots fsync-counts.png and durability-cold-result.png are under
 /mnt/build/llvm/next217-passwd-20261026/guest/. All owned guests/NBD servers are
 stopped and the original parent disk hash remains unchanged. No original
 sources, shared compiler or QEMU code were changed.
+
+## Runtime attribution checkpoint: QEMU MMU candidate
+
+Read-only source/disassembly review found no definite LLVM miscompile in the
+MFS, page deactivation, pmap, vnode pager or UFS pageout path. A hardware
+breakpoint trace of the pinned kernel then localized a missing hardware
+modified bit before file readback:
+
+- Immediately after a successful 260-byte write-side uiomove, destination VA
+  0x10836000 contains the expected bytes. Its PTE at 0x041471ec is 0x04a0e429:
+  USED is set, but MODIFIED (bit 4) is clear. This capture precedes the probe's
+  subsequent cached read, so that read cannot explain the missing bit.
+- At fsync the same PTE is unchanged. The file mapping has dirty/mapped flags
+  0x48, but the resident page is clean. In a separately traced 260-byte case,
+  pmap_is_modified returns zero. The compiled reference-bit clearing operation
+  preserves the modified bit, as the original source requires.
+- An 8192-byte control also has a clean resident page at the initial lookup.
+  That observation alone does not establish why complete pages persist;
+  avoid inferring a complete pageout explanation from the partial-page trace.
+
+The pinned QEMU target/m68k/helper.c grants PAGE_WRITE on read translations
+of writable pages even when their architectural MODIFIED bit is clear. A
+later cached store can bypass the page-table walk that would set that bit.
+This is a concrete candidate mechanism, not yet a validated fix or proof of
+the complete persistence failure. The NeXT/QEMU session owns an isolated MMU
+patch, a failing/passing read-then-write regression and independent reviews.
+It will supply frozen matching baseline/candidate binaries; no replacement of
+the pinned emulator or consumer source edits are authorized by this diagnosis.
+
+Root retains guest acceptance: fresh child per binary from the same pinned
+parent, identical kernel/ROM/CPU/timing, direct transfer of the unchanged
+probe, all 25 cached-write/read and explicit-fsync observations, followed by
+stopped-image byte validation and cold boot. Requalify every staged archive
+input before resuming historical archive commands. Do not close #256 on a
+QEMU unit test alone.
+
+Trace and disassembly evidence:
+/mnt/build/llvm/next256-diagnosis-20261027/gdb-trace.log,
+static-audit/FINDINGS.md and static-audit/pinned-pageout-disassembly.txt.
+The debugger detached and the owned headless guest exited; a host-visible
+process check found no remaining QEMU, NBD server or debugger. Shared LLVM,
+original sources and the pinned QEMU executable remain unchanged.
