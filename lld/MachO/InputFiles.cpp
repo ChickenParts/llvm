@@ -1222,7 +1222,7 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
       for (uint32_t symIndex : symbolIndices) {
         const NList &sym = nList[symIndex];
         StringRef name = getSymName(sym);
-        if (!isPrivateLabel(name) &&
+        if (((sym.n_type & N_EXT) || !isPrivateLabel(name)) &&
             (sym.n_value < sectionAddr ||
              sym.n_value - sectionAddr >= sectionHeaders[i].size))
           fatal(toString(this) + ": symbol " + name +

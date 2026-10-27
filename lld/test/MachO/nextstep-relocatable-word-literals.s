@@ -33,6 +33,18 @@
 # RUN: not ld64.lld -arch m68k -r %t/end8.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=END8
 # RUN: not ld64.lld -arch m68k -r %t/end-ref.o %t/end4.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=END4
 # RUN: not ld64.lld -arch m68k -static -e _start %t/end-ref.o %t/end4.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=FINAL-END
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/private-end4.s -o %t/private-end4.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/private-end8.s -o %t/private-end8.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/private-end-ref.s -o %t/private-end-ref.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/private-end-ref8.s -o %t/private-end-ref8.o
+# RUN: not ld64.lld -arch m68k -r %t/private-end4.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=PRIVATE-END4
+# RUN: not ld64.lld -arch m68k -r %t/private-end8.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=PRIVATE-END8
+# RUN: not ld64.lld -arch m68k -r %t/private-end-ref.o %t/private-end4.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=PRIVATE-END4
+# RUN: not ld64.lld -arch m68k -r %t/private-end-ref8.o %t/private-end8.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=PRIVATE-END8
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/private-local.s -o %t/private-local.o
+# RUN: llvm-readobj --symbols %t/private-local.o | FileCheck %s --check-prefix=PRIVATE-LOCAL-INPUT
+# RUN: ld64.lld -arch m68k -r %t/private-local.o -o %t/private-local-partial.o
+# RUN: llvm-nm %t/private-local-partial.o | FileCheck %s --check-prefix=PRIVATE-LOCAL-OUTPUT --allow-empty
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/low.s -o %t/low.o
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/low-main.s -o %t/low-main.o
 # RUN: ld64.lld -arch m68k -r %t/low-main.o %t/low.o -o %t/low-partial.o
@@ -87,6 +99,10 @@
 # END4: symbol _end_literal has an offset outside literal section __TEXT,__literal4
 # END8: symbol _end_literal8 has an offset outside literal section __TEXT,__literal8
 # FINAL-END: offset is outside the section
+# PRIVATE-END4: symbol l_end4 has an offset outside literal section __TEXT,__literal4
+# PRIVATE-END8: symbol l_end8 has an offset outside literal section __TEXT,__literal8
+# PRIVATE-LOCAL-INPUT: Name: l_local_end
+# PRIVATE-LOCAL-OUTPUT-NOT: l_local_end
 # LOW-ALIGN: Name: __literal4
 # LOW-ALIGN: Alignment: 1
 # LOW-FINAL: Contents of (__TEXT,__text) section
@@ -172,6 +188,32 @@ _end_literal8:
 _start:
 .long _end_literal
 rts
+#--- private-end4.s
+.section __TEXT,__literal4,4byte_literals
+.long 1
+.globl l_end4
+l_end4:
+#--- private-end8.s
+.section __TEXT,__literal8,8byte_literals
+.long 1, 2
+.globl l_end8
+l_end8:
+#--- private-end-ref.s
+.text
+.globl _start
+_start:
+.long l_end4
+rts
+#--- private-end-ref8.s
+.text
+.globl _start
+_start:
+.long l_end8
+rts
+#--- private-local.s
+.section __TEXT,__literal4,4byte_literals
+.long 1
+l_local_end:
 #--- low.s
 .section __TEXT,__literal4,4byte_literals
 .p2align 1
