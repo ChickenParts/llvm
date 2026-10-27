@@ -269,6 +269,7 @@ add_custom_target(nextstep-original-utilities-guest-bundle
   VERBATIM)
 
 include(LibraryTargets.cmake)
+include(LibmProviderTargets.cmake)
 include(M68kDivRemTargets.cmake)
 include(FsckTargets.cmake)
 include(MachCompatTargets.cmake)
