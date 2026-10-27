@@ -25,8 +25,6 @@ $libc_server_syscall_test_options = options.transform_values do |value|
 end
 
 class LibcServerSyscallsTest < Minitest::Test
-  EXPECTED_STEMS = %w[chdir chmod creat dup dup2 getgroups getpagesize mmap setgroups setrlimit umask pipe].freeze
-
   def setup
     @options = $libc_server_syscall_test_options
     @checker = File.join(__dir__, 'check-libc-server-syscalls.rb')
@@ -74,6 +72,36 @@ class LibcServerSyscallsTest < Minitest::Test
       /Server syscall build directory overlaps\s+NEXT_TOOLCHAIN/,
       stdout + stderr)
   end
+
+def test_cmake_rejects_symlinked_output_directory_before_removing_receipt
+  toolchain = File.join(@directory, 'fake-toolchain')
+  make_fake_toolchain(toolchain)
+  build_dir = File.join(@directory, 'build')
+  victim = File.join(@directory, 'victim')
+  FileUtils.mkdir_p([build_dir, victim])
+  File.write(File.join(victim, 'receipt.json'), 'keep')
+  File.symlink(victim, File.join(build_dir, 'libc-server-syscalls'))
+  stdout, stderr, status = configure_fake_toolchain(toolchain, build_dir)
+  refute status.success?, stdout + stderr
+  assert_match(/symlink/, stdout + stderr)
+  assert_equal 'keep', File.read(File.join(victim, 'receipt.json'))
+end
+
+def test_compile_rejects_source_changed_during_cpp
+  clang = File.join(@directory, 'fake-clang')
+  mc = File.join(@directory, 'fake-mc')
+  source = source_path('libc-34.1/libc/next/sys/chdir.s')
+  File.write(clang, "#!/bin/sh\nprintf '\\n' >> '#{source}'\nexit 0\n")
+  File.write(mc, "#!/bin/sh\nexit 0\n")
+  FileUtils.chmod(0o755, [clang, mc])
+  helper = File.join(__dir__, 'compile-libc-server-syscall.rb')
+  stdout, stderr, status = Open3.capture3(RbConfig.ruby, helper, clang, mc,
+    @source_root, @kernel_root, source, File.join(@directory, 'chdir.o'),
+    @manifest, @checker, RbConfig.ruby,
+      File.join(__dir__, 'validate-provider-outputs.rb'), @directory)
+  refute status.success?, stdout + stderr
+  assert_match(/changed during/, stdout + stderr)
+end
 
   def test_changed_original_source_is_rejected
     File.open(source_path('libc-34.1/libc/next/sys/chdir.s'), 'ab') do |file|
@@ -215,41 +243,4 @@ class LibcServerSyscallsTest < Minitest::Test
     File.write(@manifest, rows.join("\n") + "\n")
   end
 
-  def object_fixture(stems: EXPECTED_STEMS, duplicate_object: false)
-    object_root = File.join(@directory, 'objects')
-    FileUtils.mkdir_p(object_root)
-    paths = stems.map do |stem|
-      path = File.join(object_root, "#{stem}.o")
-      File.write(path, 'synthetic original object identity fixture\n')
-      path
-    end
-    if duplicate_object && paths.length == EXPECTED_STEMS.length
-      File.unlink(paths.last)
-      File.symlink(paths.first, paths.last)
-    end
-    object_json = File.join(@directory, 'objects.json')
-    File.write(object_json, JSON.pretty_generate(object_paths: paths))
-    fake_nm = File.join(@directory, 'fake-nm.rb')
-    File.write(fake_nm, <<~'FAKE_NM')
-      #!/usr/bin/env ruby
-      stem = File.basename(ARGV.fetch(-1)).sub(/\.o\z/, '')
-      symbols = {
-        'chown' => '_chown', 'fchmod' => '_fchmod', 'flock' => '_flock',
-        'getgid' => '_getgid', 'getuid' => '_getuid', 'lseek' => '_lseek',
-        'mkdir' => '_mkdir', 'read' => '_read', 'rename' => '_rename',
-        'stat' => '_stat', 'unlink' => '_unlink', 'getegid' => '_getegid',
-        'geteuid' => '_geteuid'
-      }
-      if ARGV.include?('--defined-only')
-        symbol = symbols.fetch(stem)
-        print "00000000 T #{symbol}\n" unless ENV['FAKE_OMIT_DEFINED'] == symbol
-        print "00000004 T #{ENV.fetch('FAKE_EXTRA_DEFINED')}\n" if ENV['FAKE_EXTRA_DEFINED']
-      elsif ARGV.include?('--undefined-only')
-        print "         U cerror\n" unless ENV['FAKE_OMIT_CERROR']
-        print "         U #{ENV.fetch('FAKE_EXTRA_UNDEFINED')}\n" if ENV['FAKE_EXTRA_UNDEFINED']
-      end
-    FAKE_NM
-    FileUtils.chmod(0o755, fake_nm)
-    [object_json, fake_nm]
-  end
 end

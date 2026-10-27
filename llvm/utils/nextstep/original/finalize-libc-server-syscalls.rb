@@ -3,14 +3,21 @@
 require 'digest'
 require 'json'
 require 'open3'
+require 'rbconfig'
+verify = ARGV.delete('--verify')
 archive, receipt, ar, nm, objects_json, manifest, clang, mc, source, kernel = ARGV
 abort 'expected archive receipt ar nm objects-json manifest clang mc source kernel' unless kernel && ARGV.length == 10
-File.unlink(receipt) if File.exist?(receipt)
+File.unlink(receipt) if !verify && File.exist?(receipt)
 hash = ->(path) { Digest::SHA256.file(path).hexdigest }
 run = lambda do |*argv|
   out, err, status = Open3.capture3(*argv)
   abort "command failed #{argv.inspect}: #{err}" unless status.success?
   out.b
+end
+if verify
+  checker = File.join(__dir__, 'check-libc-server-syscalls.rb')
+  run.call(RbConfig.ruby, checker, '--source-root', source, '--kernel-root', kernel,
+           '--manifest', manifest, '--objects-json', objects_json, '--nm', nm)
 end
 objects = JSON.parse(File.read(objects_json)).fetch('object_paths')
 members = run.call(ar, 't', archive).lines.map(&:strip)
@@ -18,20 +25,20 @@ abort 'archive membership mismatch' unless members == objects.map { |p| File.bas
 records = objects.map do |object|
   record = JSON.parse(File.read("#{object}.json"))
   abort "object changed: #{object}" unless record.fetch('object') == hash.call(object)
-pp = object.sub(/\.o\z/, '.pp.s')
-input = File.join(source, 'libc-34.1/libc/next/sys', File.basename(object, '.o') + '.s')
-expected_commands = [
-  [clang, '--target=m68k-next-nextstep', '-E', '-x', 'assembler-with-cpp', '-DASSEMBLER', '-D__GNU__=1', '-fgnu-escaped-hash', "-I#{source}/libc-34.1/usr.include", "-I#{kernel}", '-MD', '-MF', "#{pp}.d", input, '-o', pp],
-  [mc, '-triple=m68k-next-nextstep', '-mcpu=M68040', '-m68k-register-prefix-optional', '-filetype=obj', pp, '-o', object]
-]
-abort "command provenance differs: #{object}" unless record.fetch('commands') == expected_commands
-abort "tool provenance differs: #{object}" unless record.fetch('tools').keys.sort == [File.realpath(clang), File.realpath(mc)].sort
-pinned = File.readlines(manifest).filter_map do |line|
-  kind, root, relative = line.strip.split('|')
-  next unless kind == 'header' || (kind == 'source' && relative == input.delete_prefix(source + '/'))
-  File.realpath(File.join(root == 'source' ? source : kernel, relative))
-end
-abort "dependency provenance differs: #{object}" unless record.fetch('dependencies').keys.sort == pinned.sort
+  pp = object.sub(/\.o\z/, '.pp.s')
+  input = File.join(source, 'libc-34.1/libc/next/sys', File.basename(object, '.o') + '.s')
+  expected_commands = [
+    [clang, '--target=m68k-next-nextstep', '-E', '-x', 'assembler-with-cpp', '-DASSEMBLER', '-D__GNU__=1', '-fgnu-escaped-hash', "-I#{source}/libc-34.1/usr.include", "-I#{kernel}", '-MD', '-MT', object, '-MF', "#{pp}.d", input, '-o', pp],
+    [mc, '-triple=m68k-next-nextstep', '-mcpu=M68040', '-m68k-register-prefix-optional', '-filetype=obj', pp, '-o', object]
+  ]
+  abort "command provenance differs: #{object}" unless record.fetch('commands') == expected_commands
+  abort "tool provenance differs: #{object}" unless record.fetch('tools').keys.sort == [File.realpath(clang), File.realpath(mc)].sort
+  pinned = File.readlines(manifest).filter_map do |line|
+    kind, root, relative = line.strip.split('|')
+    next unless kind == 'header' || (kind == 'source' && relative == input.delete_prefix(source + '/'))
+    File.realpath(File.join(root == 'source' ? source : kernel, relative))
+  end
+  abort "dependency provenance differs: #{object}" unless record.fetch('dependencies').keys.sort == pinned.sort
   abort "preprocessed input changed: #{pp}" unless record.fetch('preprocessed') == hash.call(pp)
   %w[tools dependencies].each do |key|
     record.fetch(key).each do |path, digest|
@@ -48,5 +55,9 @@ end
 result = { 'archive' => File.realpath(archive), 'archive_sha256' => hash.call(archive),
   'manifest_sha256' => hash.call(manifest), 'ar' => [File.realpath(ar), hash.call(ar)],
   'nm' => [File.realpath(nm), hash.call(nm)], 'objects' => records }
-File.write(receipt, JSON.pretty_generate(result) + "\n")
+if verify
+  abort 'receipt differs from current archive and provenance' unless JSON.parse(File.read(receipt)) == result
+else
+  File.write(receipt, JSON.pretty_generate(result) + "\n")
+end
 puts "Verified #{objects.length} original server syscall objects and archive; receipt #{receipt}"
