@@ -10,7 +10,10 @@
       "defines": [
         "_getgrent",
         "_setgrent",
-        "_endgrent"
+        "_endgrent",
+        "_getgrgid",
+        "_getgrnam",
+        "_setgrfile"
       ]
     },
     {
@@ -25,7 +28,9 @@
         "__old_endgrent",
         "__old_getgrgid",
         "__old_getgrnam",
-        "__old_setgrfile"
+        "__old_setgrfile",
+        "__old_fgetgrent",
+        "_setgrjunk"
       ]
     }
   ],

@@ -4,6 +4,9 @@
 # byte-pinned original generated inputs accepted by PasswdProviderTargets.
 # The archives still require the existing lookup, XDR, Mach and YP closure;
 # building them does not qualify a complete runtime or guest execution.
+# In the original fallback, _old_setgrfile stores a path but file open uses
+# GROUP, and _old_getgrgid calls the public getgrent. These behaviors are
+# retained unchanged and require runtime qualification.
 # Receipts are as-built attestations: consumers must run live qualification.
 # Ninja can reject a missing prerequisite before receipt invalidation executes;
 # the presence of an earlier receipt alone is never current acceptance.
@@ -100,6 +103,8 @@ set(group_checker "${CMAKE_CURRENT_LIST_DIR}/check-group-providers.rb")
 set(group_test "${CMAKE_CURRENT_LIST_DIR}/test-group-provider-inputs.rb")
 set(group_nm "${NEXT_TOOLCHAIN}/bin/llvm-nm")
 set(group_ar "${NEXT_TOOLCHAIN}/bin/llvm-ar")
+file(REAL_PATH "${group_ar}" group_ar_real)
+file(REAL_PATH "${group_nm}" group_nm_real)
 foreach(path "${group_manifest}" "${group_checker}" "${group_test}" "${group_nm}" "${group_ar}" "${group_validator}")
   if(NOT EXISTS "${path}" OR IS_DIRECTORY "${path}")
     message(FATAL_ERROR "Missing Group input ${path}")
@@ -162,6 +167,18 @@ set(group_base "${NEXT_SOURCE_ROOT_GROUP_REAL}/libc-34.1/libc")
 set(group_object_paths)
 set(group_plan_pairs)
 set(group_output_checks --path "${group_receipt}")
+set(group_archiver "${CMAKE_CURRENT_LIST_DIR}/archive-group-providers.rb")
+execute_process(COMMAND "${NEXT_RUBY}" -rrbconfig -e "print File.realpath(RbConfig.ruby)"
+  OUTPUT_VARIABLE group_ruby_real RESULT_VARIABLE group_ruby_status)
+if(NOT group_ruby_status EQUAL 0 OR NOT EXISTS "${group_archiver}")
+  message(FATAL_ERROR "Missing Group archiver or real Ruby")
+endif()
+if(CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
+  set(group_archive_dir "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}")
+else()
+  set(group_archive_dir "${CMAKE_BINARY_DIR}")
+endif()
+
 foreach(group netinfo gen)
   set(subdir "${group}")
   if(group STREQUAL "netinfo")
@@ -189,32 +206,31 @@ foreach(group netinfo gen)
     file(GENERATE OUTPUT "${plan}" CONTENT "{\"ruby\":\"${NEXT_RUBY}\",\"checker\":\"${group_checker}\",\"manifest\":\"${group_manifest}\",\"source_root\":\"${NEXT_SOURCE_ROOT_GROUP_REAL}\",\"kernel_root\":\"${NEXT_LIBC_MACH_KERNEL_ROOT_GROUP_REAL}\",\"sdk_root\":\"${NEXT_SYSROOT_GROUP_REAL}\",\"mach_root\":\"${NEXT_LIBC_PASSWD_MACH_DIR_GROUP_REAL}\",\"netinfo_root\":\"${NEXT_LIBC_PASSWD_NETINFO_DIR_GROUP_REAL}\",\"compiler\":\"${NEXT_CLANG}\",\"target\":\"m68k-next-nextstep\",\"profile\":\"${NEXT_OPTIMIZATION_LEVEL}\",\"source\":\"${source}\",\"object\":\"${object}\",\"sidecar\":\"${sidecar}\",\"depfile\":\"${depfile}\",\"include_dirs\":[\"${includes_json}\"],\"flags\":[\"$<JOIN:$<TARGET_PROPERTY:next_original_common_policy,INTERFACE_COMPILE_OPTIONS>,\",\">\",\"$<JOIN:$<TARGET_PROPERTY:next_original_soft_float_policy,INTERFACE_COMPILE_OPTIONS>,\",\">\",\"$<JOIN:$<TARGET_PROPERTY:next_original_legacy_diagnostics_policy,INTERFACE_COMPILE_OPTIONS>,\",\">\"]}\n")
     add_custom_command(OUTPUT "${object}" "${sidecar}" BYPRODUCTS "${depfile}"
       COMMAND "${NEXT_RUBY}" "${group_compile}" "${plan}"
-      DEPENDS nextstep-original-group-invalidate-receipt "${source}" "${plan}" "${group_compile}" "${group_checker}" "${group_manifest}" "${NEXT_CLANG}" ${group_inputs}
+      DEPENDS nextstep-original-group-invalidate-receipt "${source}" "${plan}" "${group_compile}" "${group_checker}" "${group_manifest}" "${NEXT_CLANG}" "${group_clang_real}" "${group_ruby_real}" "${NEXT_RUBY}" ${group_inputs}
       DEPFILE "${depfile}" VERBATIM)
     list(APPEND group_objects "${object}")
     list(APPEND group_object_paths "${object}")
     list(APPEND group_plan_pairs "\"${object}\":\"${plan}\"")
     list(APPEND group_output_checks --path "${plan}" --path "${object}" --path "${sidecar}" --path "${depfile}")
   endforeach()
-  set_source_files_properties(${group_objects} PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
   add_custom_target(next_group_${id}_compile DEPENDS ${group_objects})
-  add_library(next_group_${id} STATIC EXCLUDE_FROM_ALL ${group_objects})
-  set_target_properties(next_group_${id} PROPERTIES OUTPUT_NAME "next-original-group-${group}" LINKER_LANGUAGE C)
-  add_dependencies(next_group_${id} next_group_${id}_compile)
+  set(archive "${group_archive_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}next-original-group-${group}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+  add_custom_command(OUTPUT "${archive}" "${archive}.json"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${group_archive_dir}"
+    COMMAND "${NEXT_RUBY}" "${group_archiver}" "${group_ar}" "${archive}" "${archive}.json" ${group_objects}
+    DEPENDS nextstep-original-group-invalidate-receipt next_group_${id}_compile
+      ${group_objects} "${group_archiver}" "${group_ar}" "${group_ar_real}" "${group_ruby_real}" "${NEXT_RUBY}" VERBATIM)
+  add_custom_target(next_group_${id} DEPENDS "${archive}" "${archive}.json")
+  list(APPEND group_archive_pairs "\"${group}\":\"${archive}\"")
+  list(APPEND group_output_checks --path "${archive}" --path "${archive}.json")
 endforeach()
 string(JOIN "\",\"" object_json ${group_object_paths})
 string(JOIN "," plans_json ${group_plan_pairs})
-file(GENERATE OUTPUT "${group_objects_json}" CONTENT "{\"object_paths\":[\"${object_json}\"],\"plans\":{${plans_json}},\"archives\":{\"gen\":\"$<TARGET_FILE:next_group_gen>\",\"netinfo\":\"$<TARGET_FILE:next_group_netinfo>\"}}\n")
-if(CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
-  set(group_archive_dir "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}")
-else()
-  set(group_archive_dir "${CMAKE_BINARY_DIR}")
-endif()
+string(JOIN "," archives_json ${group_archive_pairs})
+file(GENERATE OUTPUT "${group_objects_json}" CONTENT "{\"object_paths\":[\"${object_json}\"],\"plans\":{${plans_json}},\"archives\":{${archives_json}}}\n")
 add_custom_target(nextstep-original-group-output-identity
   COMMAND "${NEXT_RUBY}" "${group_validator}" --root "${group_build_root}"
     --objects-json "${group_objects_json}" --directory "${group_archive_dir}" ${group_output_checks}
-    --path "${group_archive_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}next-original-group-gen${CMAKE_STATIC_LIBRARY_SUFFIX}"
-    --path "${group_archive_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}next-original-group-netinfo${CMAKE_STATIC_LIBRARY_SUFFIX}"
   DEPENDS "${group_objects_json}" "${group_validator}" VERBATIM)
 add_dependencies(nextstep-original-group-output-identity nextstep-original-group-invalidate-receipt)
 foreach(id gen netinfo)
@@ -225,7 +241,7 @@ add_custom_target(nextstep-original-group-providers
   COMMAND "${NEXT_RUBY}" "${group_validator}" --root "${group_build_root}" --objects-json "${group_objects_json}" --path "${group_receipt}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${group_receipt}"
   COMMAND "${NEXT_RUBY}" ${group_check} --objects-json "${group_objects_json}" --nm "${group_nm}" --ar "${group_ar}" --clang "${NEXT_CLANG}" --receipt "${group_receipt}"
-  DEPENDS next_group_gen next_group_netinfo "${group_objects_json}" "${group_checker}" ${group_inputs} VERBATIM)
+  DEPENDS next_group_gen next_group_netinfo "${group_objects_json}" "${group_checker}" "${group_nm}" "${group_nm_real}" "${group_ar}" "${group_ar_real}" "${group_ruby_real}" "${NEXT_RUBY}" ${group_inputs} VERBATIM)
 add_custom_target(nextstep-test-original-group-providers
   COMMAND "${NEXT_RUBY}" "${group_test}" "${group_checker}" "${group_manifest}"
     "${NEXT_SOURCE_ROOT_GROUP_REAL}" "${NEXT_LIBC_MACH_KERNEL_ROOT_GROUP_REAL}"
@@ -248,5 +264,14 @@ add_custom_target(nextstep-test-original-group-receipt-invalidation
 add_custom_target(nextstep-test-original-group-provenance
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-group-provenance.rb"
     "${group_output_dir}/gen-getgrent-plan.json" "${group_manifest}"
-    "${group_ar}" "${group_nm}" "${group_compile}"
+    "${group_ar}" "${group_nm}" "${group_compile}" "${group_archiver}"
   DEPENDS nextstep-original-group-providers "${CMAKE_CURRENT_LIST_DIR}/test-group-provenance.rb" VERBATIM)
+
+add_custom_target(nextstep-test-original-group-archive-evidence
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-group-archive-evidence.rb"
+    "${group_manifest}" "${group_objects_json}" "${group_checker}" "${group_ar}" "${group_archiver}"
+    --manifest "${group_manifest}" --source-root "${NEXT_SOURCE_ROOT_GROUP_REAL}"
+    --kernel-root "${NEXT_LIBC_MACH_KERNEL_ROOT_GROUP_REAL}" --sdk-root "${NEXT_SYSROOT_GROUP_REAL}"
+    --mach-root "${NEXT_LIBC_PASSWD_MACH_DIR_GROUP_REAL}" --netinfo-root "${NEXT_LIBC_PASSWD_NETINFO_DIR_GROUP_REAL}"
+    --nm "${group_nm}" --clang "${NEXT_CLANG}"
+  DEPENDS nextstep-original-group-providers "${CMAKE_CURRENT_LIST_DIR}/test-group-archive-evidence.rb" VERBATIM)

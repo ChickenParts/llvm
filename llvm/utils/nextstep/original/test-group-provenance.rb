@@ -1,8 +1,8 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 require 'json'; require 'tmpdir'; require 'open3'; require 'shellwords'; require 'rbconfig'
-abort 'expected plan, manifest, ar, nm, wrapper' unless ARGV.size==5
-original_plan,manifest,ar,nm,wrapper=ARGV
+abort 'expected plan, manifest, ar, nm, wrapper' unless ARGV.size==6
+original_plan,manifest,ar,nm,wrapper,archiver=ARGV
 Dir.mktmpdir('group-provenance') do |dir|
  p=JSON.parse(File.read(original_plan)); m=JSON.parse(File.read(manifest))
  m['sources'].select!{|s|File.basename(s.fetch('path'))=='getgrent.c'}
@@ -11,7 +11,7 @@ Dir.mktmpdir('group-provenance') do |dir|
  object=File.join(dir,'getgrent.c.o'); p.merge!('manifest'=>mp,'compiler'=>compiler,'object'=>object,'sidecar'=>object+'.json','depfile'=>object+'.d')
  plan=File.join(dir,'plan.json');File.write(plan,JSON.generate(p))
  out,err,status=Open3.capture3(RbConfig.ruby,wrapper,plan);abort "compile failed #{out}#{err}" unless status.success?
- archive=File.join(dir,'gen.a');out,err,status=Open3.capture3(ar,'crsD',archive,object);abort "archive failed #{out}#{err}" unless status.success?
+ archive=File.join(dir,'gen.a');out,err,status=Open3.capture3(RbConfig.ruby,archiver,ar,archive,archive+'.json',object);abort "archive failed #{out}#{err}" unless status.success?
  objects=File.join(dir,'objects.json');File.write(objects,JSON.generate({'object_paths'=>[object],'plans'=>{object=>plan},'archives'=>{'gen'=>archive}}))
  args=[RbConfig.ruby,p.fetch('checker'),'--manifest',mp,*%w[source kernel sdk mach netinfo].flat_map{|x|["--#{x}-root",p.fetch("#{x}_root")]},'--objects-json',objects,'--nm',nm,'--ar',ar,'--clang',compiler,'--receipt',File.join(dir,'receipt.json')]
  out,err,status=Open3.capture3(*args);abort "baseline failed #{out}#{err}" unless status.success?
