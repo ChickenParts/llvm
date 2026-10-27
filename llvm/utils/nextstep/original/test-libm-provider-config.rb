@@ -4,6 +4,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require 'fileutils'
+require 'json'
 
 class LibmProviderConfigurationTest < Minitest::Test
   def test_opt_in_profile_and_incremental_sidecar_recovery
@@ -11,10 +12,18 @@ class LibmProviderConfigurationTest < Minitest::Test
       source = File.join(tmp, 'source')
       FileUtils.mkdir_p(source)
       module_path = File.join(__dir__, 'LibmProviderTargets.cmake')
+      source_root = File.join(tmp, 'original')
+      manifest = JSON.parse(File.read(File.join(__dir__, 'libm-provider-manifest.json')))
+      manifest.fetch('files').select { |f| f.fetch('root') == 'source' }.each do |f|
+        path = f.fetch('path')
+        destination = File.join(source_root, path)
+        FileUtils.mkdir_p(File.dirname(destination))
+        FileUtils.cp(File.join(ENV.fetch('NEXT_SOURCE_ROOT'), path), destination)
+      end
       File.write(File.join(source, 'CMakeLists.txt'), <<~CMAKE)
         cmake_minimum_required(VERSION 3.20)
         project(libm NONE)
-        set(NEXT_SOURCE_ROOT [==[#{ENV.fetch('NEXT_SOURCE_ROOT')}]==])
+        set(NEXT_SOURCE_ROOT [==[#{source_root}]==])
         set(NEXT_SYSROOT [==[#{ENV.fetch('NEXT_SYSROOT')}]==])
         set(NEXT_TOOLCHAIN [==[#{ENV.fetch('NEXT_TOOLCHAIN')}]==])
         if(NOT DEFINED NEXT_CLANG)
@@ -53,6 +62,21 @@ class LibmProviderConfigurationTest < Minitest::Test
       assert status.success?, out + err
       out, err, status = Open3.capture3(ninja, '-C', build, 'nextstep-original-libm-providers')
       assert status.success?, out + err
+      receipt = File.join(build, 'libm-providers/receipt.json')
+      assert File.file?(receipt)
+      input = File.join(source_root, 'libm-11/acosh.c')
+      original_input = File.binread(input)
+      File.open(input, 'ab') { |f| f.write("\nchanged\n") }
+      # Force Ninja's configure dependency to notice even on coarse filesystems.
+      File.utime(Time.now + 2, Time.now + 2, input)
+      out, err, status = Open3.capture3(ninja, '-C', build, 'nextstep-original-libm-providers')
+      refute status.success?
+      assert_includes(out + err, 'identity check failed')
+      refute File.exist?(receipt), 'failed prerequisite must invalidate the previous receipt'
+      File.binwrite(input, original_input)
+      out, err, status = Open3.capture3(ninja, '-C', build, 'nextstep-original-libm-providers')
+      assert status.success?, out + err
+      assert File.file?(receipt)
       dep = File.join(build, 'libm-providers/acosh.o.d')
       provenance = File.join(build, 'libm-providers/asincos.o.provenance.json')
       FileUtils.rm([dep, provenance])

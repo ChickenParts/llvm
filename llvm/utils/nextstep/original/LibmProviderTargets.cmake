@@ -4,9 +4,6 @@ option(NEXT_ENABLE_ORIGINAL_LIBM_PROVIDERS "Build original libm C providers" OFF
 if(NOT NEXT_ENABLE_ORIGINAL_LIBM_PROVIDERS)
   return()
 endif()
-if(NOT NEXT_OPTIMIZATION_LEVEL STREQUAL "0")
-  message(FATAL_ERROR "Original libm providers are qualified only at O0")
-endif()
 if(NOT TARGET next_original_common_policy)
   message(FATAL_ERROR "Original libm providers require next_original_common_policy")
 endif()
@@ -39,11 +36,6 @@ if(NEXT_RUNTIME_RESOURCE_DIR_FLAG)
   list(APPEND next_libm_resource_arg --resource-flag "${NEXT_RUNTIME_RESOURCE_DIR_FLAG}")
 endif()
 set(next_libm_check --source-root "${NEXT_SOURCE_ROOT}" --sdk "${NEXT_SYSROOT}" --manifest "${next_libm_manifest}")
-execute_process(COMMAND "${NEXT_RUBY}" "${next_libm_checker}" ${next_libm_check}
-  RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
-if(NOT status EQUAL 0)
-  message(FATAL_ERROR "Original libm identity check failed: ${output}${error}")
-endif()
 file(READ "${next_libm_manifest}" manifest)
 string(JSON count LENGTH "${manifest}" files)
 math(EXPR last "${count} - 1")
@@ -75,12 +67,22 @@ execute_process(COMMAND "${NEXT_RUBY}" "${next_libm_validator}" ${guard}
 if(NOT status EQUAL 0)
   message(FATAL_ERROR "Original libm output check failed: ${output}${error}")
 endif()
+file(REMOVE "${receipt}")
+if(NOT NEXT_OPTIMIZATION_LEVEL STREQUAL "0")
+  message(FATAL_ERROR "Original libm providers are qualified only at O0")
+endif()
+execute_process(COMMAND "${NEXT_RUBY}" "${next_libm_checker}" ${next_libm_check}
+  RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "Original libm identity check failed: ${output}${error}")
+endif()
 file(MAKE_DIRECTORY "${dir}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_LIST_FILE}" "${next_libm_manifest}" "${next_libm_checker}" ${inputs})
 add_custom_target(nextstep-original-libm-provider-inputs
-  COMMAND "${NEXT_RUBY}" "${next_libm_checker}" ${next_libm_check}
-  COMMAND "${NEXT_RUBY}" "${next_libm_validator}" ${guard} VERBATIM)
+  COMMAND "${NEXT_RUBY}" "${next_libm_validator}" ${guard}
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${receipt}"
+  COMMAND "${NEXT_RUBY}" "${next_libm_checker}" ${next_libm_check} VERBATIM)
 foreach(index RANGE 0 29)
   string(JSON name GET "${manifest}" sources ${index} name)
   string(JSON path GET "${manifest}" sources ${index} path)
