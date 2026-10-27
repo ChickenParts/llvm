@@ -33,6 +33,18 @@ PostScript import profiles retain real pscrt0.o and the complete positive/negati
 startup ledger. No full server startup, PS.VM, graphics, input or client/IPC
 acceptance is claimed. #167, #217 and #82 remain broader work.
 
-The reviewed mode, repairs and #258 were pushed to metachicken at 578f75168966.
-Shared incremental Clang/LLD build completion and deployment must be recorded
-separately; compilation evidence above used private feature binaries.
+The reviewed mode, repairs and #258 were pushed at 578f75168966; #260 followed
+at a528fd16de44 after SPEC and QUALITY approval. Shared Clang and LLD now report
+a528fd16de44. The unchanged-config incremental builds completed successfully;
+shared validation passed 44 mode RUN commands, four PCH cases, the unchanged
+consumer, 19 direct-alias commands and 51 word-literal commands. Actual shared
+full-server partial linking succeeds and final linking rejects 51 missing names.
+Deployment receipt: next217-shared-rollout-20261027/ACCEPTANCE.json. The 224-object
+compilation receipt above used the independently validated private compiler.
+
+A separate syscall replay selects the exact 12 missing wrappers when placed
+after the runtime, but stops at mixed LLVM-generation text-section attributes.
+This is tracked as #261, with native standalone and both-order controls in
+next217-server-direct-provider-replay-20261027. Other O0 C candidates built for
+M68040/soft-float were withheld pending compatibility proof with the server
+M68020/68881 profile; no provider closure is inferred from archive existence.
