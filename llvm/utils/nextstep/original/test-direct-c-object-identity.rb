@@ -9,6 +9,15 @@ Dir.mktmpdir('direct-c-object-identity') do |dir|
  new_plan=File.join(dir,'plan.json');File.write(new_plan,JSON.generate(plan));sidecar['object']=copy;sidecar['object_sha256']=Digest::SHA256.file(copy).hexdigest;sidecar['plan_sha256']=Digest::SHA256.file(new_plan).hexdigest;sidecar['argv'].map!{|v|v==object ? copy : v};File.write(new_sidecar,JSON.generate(sidecar))
  original['object_paths'].map!{|p|p==object ? copy : p};original['plans'][copy]=new_plan;modified=File.join(dir,'objects.json');File.write(modified,JSON.generate(original));receipt=File.join(dir,'receipt.json')
  out,err,status=Open3.capture3('ruby',checker,*args,'--objects-json',modified,'--receipt',receipt)
- abort "object tampering was not rejected as an archive identity mismatch: #{out}#{err}" if status.success? || !err.include?('archive member identity mismatch')
+ abort "object tampering was not rejected as an archive identity mismatch: #{out}#{err}" if status.success? || !err.include?('archive canonical mismatch')
  puts 'tampered object rejected by archive member identity check'
+original=JSON.parse(File.read(objects));gen_objects=original.fetch('object_paths').select{|p|original.fetch('plans').fetch(p).include?('/gen-')};abort 'gen members missing' if gen_objects.empty?
+gen_copies=gen_objects.map do |p|
+ dst=File.join(dir,File.basename(p));content=File.binread(p);content << "\n" * 9 if File.basename(p)=='qsort.c.o';File.binwrite(dst,content);dst
+end
+ar=args[args.index('--ar')+1];tampered_archive=File.join(dir,'tampered.a');out,err,status=Open3.capture3(ar,'crsD',tampered_archive,*gen_copies);abort "tampered archive creation failed #{out}#{err}" unless status.success?
+original['archives']['gen']=tampered_archive;bad_archive=File.join(dir,'bad-archive.json');File.write(bad_archive,JSON.generate(original))
+out,err,status=Open3.capture3('ruby',checker,*args,'--objects-json',bad_archive,'--receipt',receipt)
+abort "newline archive tampering was not rejected: #{out}#{err}" if status.success? || !err.include?('archive canonical mismatch')
+puts 'newline archive-member tampering rejected'
 end
