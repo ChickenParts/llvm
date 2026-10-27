@@ -39,7 +39,7 @@ include the module after RuntimeArchiveVersionTargets.cmake and update README.
   Independently compare every staged member with its current inventory object
   or extracted archive member. Check changed-input and output-overlap rejection,
   default-off behavior and retained legacy target behavior.
-- [ ] Obtain separate specification and quality reviews, fix findings, commit
+- [x] Obtain separate specification and quality reviews, fix findings, commit
   and push every commit, integrate metachicken by rebase and update #217.
 
 Investigation evidence: /mnt/build/llvm/next217-expanded-prepare-20261027/.
@@ -69,4 +69,4 @@ The Linux/Fiddle host requirement is documented.
 /mnt/build/llvm/next217-expanded-prepare-20261027/ACCEPTANCE.json pins code,
 commands/logs, independent audit, incremental/negative probes and source maps.
 Current-object preparation is qualified; combined archive replay and fresh
-guest/runtime acceptance remain pending. Integration and issue update follow.
+guest/runtime acceptance remain pending. Implementation 41768d6ddbe0 is pushed\nand integrated into metachicken by rebase; GitHub #217 records this completed\npreparation checkpoint and its supported configuration.
