@@ -35,7 +35,7 @@ No source compilation or shared toolchain rebuild is needed.
   stale input and an output-overlap negative through real CMake/Ninja.
 - [x] Update README with explicit supported inputs, selectors, Ninja commands
   and scope. Obtain separate specification and quality reviews; fix findings.
-- [ ] Commit and immediately push implementation, integrate metachicken by
+- [x] Commit and immediately push implementation, integrate metachicken by
   rebase, update #217 with actual validation. Leave broader libc, guest replay,
   shared runtime and complete OS acceptance open. Do not update shared LLVM
   for a packaging-only change.
@@ -53,5 +53,9 @@ Separate specification and quality reviews approve with no findings.
 
 Evidence: /mnt/build/llvm/next217-expanded-import-20261027/ACCEPTANCE.json
 pins configure/build logs, exact command/exit receipts, normalization recipe
-and validation harness. No guest or compiler rebuild was needed. Integration
-and issue update follow the reviewed implementation commit.
+and validation harness. No guest or compiler rebuild was needed.
+
+Implementation a988b3cf2687 is pushed on the feature branch and integrated by
+rebase into metachicken; GitHub#217 records the configuration and validation.
+This bounded import plan is complete. Historical recipe replay, broader libc
+coverage and full OS/runtime acceptance remain open.
