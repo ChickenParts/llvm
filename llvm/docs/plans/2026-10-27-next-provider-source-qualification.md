@@ -57,3 +57,30 @@ receipts and logs are under next217-maintained-providers-20261027/ACCEPTANCE.jso
 The shared compiler remains tested code b9f30b61ae19; these are utility targets,
 not a replacement installed libc. Native twelve-wrapper and actual combined
 server/guest qualification remain separate under #263/#217.
+
+## Native syscall checkpoint and combined graph
+
+The twelve-wrapper native target has independent review approval and passes the
+full parent overlay: ten tests and 34 assertions, plus real object, archive and
+receipt tampering controls. All three provider profiles are default off. The
+combined O0 graph builds 55 objects/five archives; direct C also compiles and
+archives successfully at O1 in a separate profile. No guest execution is claimed.
+
+Root's actual server replay uses the fresh maintained math, direct C and native
+syscall archives, retains original product roots/aliases/archive order, and
+contains no historical translated syscall archive. Partial linking succeeds;
+final linking fails with 26 undefined names. All math alias bases now resolve.
+Remaining ownership groups are fourteen NetInfo client APIs plus three group
+APIs, three dynamic-loader APIs/two stream APIs, sound, and execv/setreuid/setregid
+newly selected by the C providers. Original execv.s also references execve and
+environ, so adding wrappers requires an actual dependency/indirection replay,
+not invented aliases. The partial object has 27 undefined names; the extra
+__mh_execute_header is synthesized in the final link.
+
+Exact arguments, input/receipt hashes, maps and complete failure logs are in
+/mnt/build/llvm/next217-native-server-replay-20261027/{INPUTS.json,RESULT.json}.
+Full target/configuration/test evidence is under
+/mnt/build/llvm/next217-maintained-providers-20261027/ACCEPTANCE.json. #263 remains
+open for additional wrappers and source-kernel syscall acceptance. #217, #98,
+#82 and full OS acceptance remain open. Source and runtime ABI execution,
+PS.VM/graphics/input/client qualification are not implied by successful builds.

@@ -856,3 +856,13 @@ alone is never acceptance. Guards remove receipts before module-controlled
 validation/build failures. Parent configuration failures before module inclusion
 or Ninja graph rejection of a missing explicit tool can prevent that guard from
 running and leave an older receipt, which must not be treated as current.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_SERVER_SYSCALLS=ON` adds twelve original next/sys
+wrappers using archived CPP recipes and native MC, without translated assembly.
+Build `nextstep-original-libc-server-syscalls`; the archive and as-built receipt
+are under `$BUILD/libc-server-syscalls/`. Run that target before consumption to
+recheck live inputs, tools, object definitions and archive identity. Unit and
+artifact targets are `nextstep-test-original-libc-server-syscalls` and
+`nextstep-test-original-libc-server-syscall-artifacts`. These twelve wrappers
+are a bounded provider set. Group/process transitive dependencies, syscall
+guest behavior and complete original runtime ownership remain #263/#217 work.
