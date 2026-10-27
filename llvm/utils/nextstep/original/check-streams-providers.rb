@@ -6,6 +6,7 @@ require 'open3'
 require 'optparse'
 require 'pathname'
 require 'shellwords'
+require 'tmpdir'
 o = {}
 OptionParser.new { |p| %w[manifest source-root kernel-root streams-root sdk-root build-root compiler ar nm receipt].each { |k| p.on("--#{k} VALUE") { |v| o[k] = v } } }.parse!
 abort 'unexpected arguments' unless ARGV.empty?
@@ -33,6 +34,18 @@ begin
     objects = names.map { |name| File.join(dir, "#{name}.o") }
     listing, err, st = Open3.capture3(ar, 't', archive)
     abort "archive listing failed: #{err}" unless st.success? && listing.lines.map(&:strip) == objects.map { |p| File.basename(p) }
+    Dir.mktmpdir('streams-canonical-') do |tmp|
+      canonical = File.join(tmp, 'canonical.a')
+      _, err, st = Open3.capture3(ar, 'qc', canonical, *objects)
+      abort "canonical archive creation failed: #{err}" unless st.success?
+      abort 'canonical archive mismatch' unless File.binread(archive) == File.binread(canonical)
+    end
+    archive_record = JSON.parse(File.read(archive + '.provenance.json'))
+    expected_tool = {'path'=>File.realpath(ar), 'sha256'=>Digest::SHA256.file(ar).hexdigest}
+    helper_paths = [RbConfig.ruby, File.join(File.dirname(__FILE__), 'archive-streams-providers.rb')]
+    helpers = helper_paths.to_h { |path| [File.realpath(path), Digest::SHA256.file(path).hexdigest] }
+    expected_archive_inputs = objects.flat_map { |p| [p, p + '.provenance.json'] }.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }
+    abort 'archive provenance mismatch' unless archive_record == {'format'=>'next-streams-archive-v1', 'tool'=>expected_tool, 'helpers'=>helpers, 'argv'=>[ar, 'qc', archive, *objects], 'inputs'=>expected_archive_inputs, 'archive_sha256'=>Digest::SHA256.file(archive).hexdigest}
     records = {}
     objects.zip(names).each do |object, name|
       data, err, st = Open3.capture3(ar, 'p', archive, File.basename(object), binmode: true)
@@ -53,7 +66,7 @@ begin
       records[object] = record
     end
     tools = %w[compiler ar nm].to_h { |k| [k, {'path'=>File.realpath(o.fetch(k)), 'sha256'=>Digest::SHA256.file(o.fetch(k)).hexdigest}] }
-    File.write(o.fetch('receipt'), JSON.pretty_generate({'format'=>'next-original-streams-provider-receipt-v1', 'inputs'=>pins, 'tools'=>tools, 'objects'=>records, 'archive'=>{'path'=>archive, 'sha256'=>Digest::SHA256.file(archive).hexdigest}})+"\n")
+    File.write(o.fetch('receipt'), JSON.pretty_generate({'format'=>'next-original-streams-provider-receipt-v1', 'inputs'=>pins, 'tools'=>tools, 'archive_provenance'=>archive_record, 'objects'=>records, 'archive'=>{'path'=>archive, 'sha256'=>Digest::SHA256.file(archive).hexdigest}})+"\n")
   end
   puts "Verified #{names.size} streams sources and #{pins.size} inputs"
 rescue KeyError, TypeError, Errno::ENOENT, JSON::ParserError => e
