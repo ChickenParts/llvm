@@ -6780,6 +6780,7 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
   SmallVector<Expr *, 8> AllArgs;
   VariadicCallType CallType = getVariadicCallType(FDecl, Proto, Fn);
 
+  llvm::SaveAndRestore PrototypeArgumentScope(InGNUPrototypeCallArgument, true);
   Invalid = GatherArgumentsForCall(Call->getExprLoc(), FDecl, Proto, 0, Args,
                                    AllArgs, CallType);
   if (Invalid)
@@ -18837,10 +18838,29 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
       DiagKind = diag::err_typecheck_convert_incompatible_pointer;
       isInvalid = true;
     } else {
-      DiagKind = diag::ext_typecheck_convert_incompatible_pointer;
+      QualType Source = SrcType;
+      if (Source->canDecayToPointerType())
+        Source = Context.getDecayedType(Source);
+      const auto *DstPtr = DstType->getAs<PointerType>();
+      const auto *SrcPtr = Source->getAs<PointerType>();
+      bool GNUPrototype =
+          getLangOpts().GNUPrototypePointerConversion &&
+          getLangOpts().GNUMode && !getLangOpts().C99 &&
+          !getLangOpts().CPlusPlus && !getLangOpts().ObjC &&
+          InGNUPrototypeCallArgument && Action == AssignmentAction::Passing &&
+          DstPtr && SrcPtr &&
+          DstPtr->getPointeeType()->isIncompleteOrObjectType() &&
+          SrcPtr->getPointeeType()->isIncompleteOrObjectType() &&
+          !DstPtr->getPointeeType()->isPointerType() &&
+          !SrcPtr->getPointeeType()->isPointerType() &&
+          DstPtr->getPointeeType().getQualifiers() ==
+              SrcPtr->getPointeeType().getQualifiers();
+      DiagKind = GNUPrototype
+                     ? diag::warn_gnu_prototype_incompatible_pointer
+                     : diag::ext_typecheck_convert_incompatible_pointer;
     }
     CheckInferredResultType = DstType->isObjCObjectPointerType() &&
-      SrcType->isObjCObjectPointerType();
+                              SrcType->isObjCObjectPointerType();
     if (CheckInferredResultType) {
       SrcType = SrcType.getUnqualifiedType();
       DstType = DstType.getUnqualifiedType();
