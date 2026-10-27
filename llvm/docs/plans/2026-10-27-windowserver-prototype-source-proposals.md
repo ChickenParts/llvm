@@ -1,9 +1,10 @@
-# WindowServer proposals awaiting explicit approval
+# Approved WindowServer compiler mode and two source repairs
 
-No new compiler policy or original/staged source repair is authorized by this
-document. PostScript packaging and runtime closure investigations remain
-independent. Existing source-integrity rules require approval for each repair;
-earlier GNU-mode and atexit/strcmp/strchr approvals do not cover these changes.
+Bryce explicitly selected "Approve mode and two repairs" on 2026-10-27 after
+reviewing this design and the exact patches. This authorizes the bounded
+default-off mode and exactly the two verified derived-source profiles below.
+PostScript packaging and runtime closure investigations remain independent.
+The mouse-return and trace-coordinate candidates remain unapproved.
 
 ## Default-off prototype argument mode
 
@@ -49,4 +50,5 @@ Only these exact edits would be authorized. TestMouseRect's consumed missing
 return and DEVELOP trace coordinate conversions remain unresolved behavioral
 choices and are excluded. Full source/caller reasoning and in-memory derived
 hashes: /mnt/build/llvm/next167-source-proposals-20261027/{REPORT.md,manifest.json}.
-No proposed patch has been applied, staged or compiled.
+Archived originals remain unchanged. Approved derived implementations and
+compiler work are in progress and require independent review and acceptance.
