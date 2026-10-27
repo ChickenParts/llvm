@@ -577,6 +577,13 @@ inputs for original lorder/tsort/ar/ranlib/indr replay; it does not create a
 combined archive or qualify these fresh objects at runtime. No additional
 original-source repairs are introduced.
 
+The current-component O0/O1 pool has also passed an experimental original-tool
+archive replay and eight static guest probes (startup, allocation, port-state
+and passwd in each profile). See the [current runtime replay acceptance](../../../docs/plans/2026-10-27-next-current-runtime-replay.md)
+for scope, outputs and evidence. The preparation target itself remains a staging
+operation; this acceptance does not automatically qualify future compiler
+outputs or replace the immutable importer profiles below.
+
 `NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT=ON` exposes
 `nextstep-original-libc-runtime-archive-import` and
 `nextstep-check-original-libc-runtime-archive-import`. The import option is
