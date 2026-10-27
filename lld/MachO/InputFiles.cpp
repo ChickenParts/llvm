@@ -446,7 +446,22 @@ void ObjFile::parseSections(ArrayRef<SectionHeader> sectionHeaders) {
       if (sec.nreloc)
         fatal(toString(this) + ": " + sec.segname + "," + sec.sectname +
               " contains relocations, which is unsupported");
-      InputSection *isec = make<WordLiteralInputSection>(section, data, align);
+      uint8_t type = sectionType(sec.flags);
+      bool preserveRaw = target->isNeXTStatic() &&
+                         config->outputType == MH_OBJECT &&
+                         (type == S_4BYTE_LITERALS || type == S_8BYTE_LITERALS);
+      InputSection *isec;
+      if (preserveRaw) {
+        unsigned width = type == S_4BYTE_LITERALS ? 4 : 8;
+        if (data.size() % width)
+          fatal(toString(this) + ": literal section " + segname + "," + name +
+                " size is not a multiple of " + Twine(width));
+        // A partial link must preserve literal bytes and offsets without the
+        // coalescing performed by WordLiteralSection in a final link.
+        isec = make<ConcatInputSection>(section, data, align);
+      } else {
+        isec = make<WordLiteralInputSection>(section, data, align);
+      }
       section.subsections.push_back({0, isec});
     } else if (auto recordSize = getRecordSize(segname, name)) {
       splitRecords(*recordSize);
@@ -796,6 +811,17 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
                                             &referentOffset);
       r.addend = referentOffset;
     }
+
+    // Final links validate literal offsets through WordLiteralInputSection.
+    // Preserve that check while -r carries these sections as raw concats.
+    if (target->isNeXTStatic() && config->outputType == MH_OBJECT &&
+        !r.isExtern)
+      if (auto *referent = r.referent.dyn_cast<InputSection *>())
+        if (isa<ConcatInputSection>(referent) &&
+            isWordLiteralSection(referent->getFlags()) &&
+            (r.addend < 0 || static_cast<uint64_t>(r.addend) >=
+                                 referent->getSize()))
+          fatal(toString(referent) + ": offset is outside the section");
 
     // Find the subsection that this relocation belongs to.
     // Though not required by the Mach-O format, clang and gcc seem to emit
@@ -1228,8 +1254,9 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
               : isec->data.size() - symbolOffset;
       const bool isInteriorAltEntry =
           (sym.n_desc & N_ALT_ENTRY) && !sameAddrHasRegularSymbol;
-      const bool isCString =
-          sectionType(isec->getFlags()) == S_CSTRING_LITERALS;
+      const bool isLiteral =
+          sectionType(isec->getFlags()) == S_CSTRING_LITERALS ||
+          isWordLiteralSection(isec->getFlags());
       // There are 4 cases where we do not need to create a new subsection:
       //   1. If the input file does not use subsections-via-symbols.
       //   2. Multiple symbols at the same address only induce one subsection.
@@ -1237,9 +1264,10 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
       //      the first loop iteration.)
       //   3. Alternative entry points without a coincident ordinary symbol do
       //      not induce new subsections.
-      //   4. Literal sections are already divided by their literal boundaries.
+      //   4. Literal sections retain their own layout rather than splitting
+      //      at symbol boundaries.
       if (!subsectionsViaSymbols || symbolOffset == 0 || isInteriorAltEntry ||
-          !isa<ConcatInputSection>(isec) || isCString) {
+          !isa<ConcatInputSection>(isec) || isLiteral) {
         isec->hasAltEntry = symbolOffset != 0;
         symbols[symIndex] = createDefined(sym, name, isec, symbolOffset,
                                           symbolSize, forceHidden);
@@ -1283,10 +1311,11 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
     InputSection *isec = findContainingSubsection(section, &stab.offset);
     // A boundary address can be represented by a zero-size terminal
     // subsection in Concat sections. Literal sections must refer to an actual
-    // byte, even when M68k -r temporarily carries a CString section as a raw
+    // byte, even when M68k -r temporarily carries a literal section as a raw
     // ConcatInputSection to preserve its contents.
     if ((isec->kind() != InputSection::ConcatKind ||
-         sectionType(section.flags) == S_CSTRING_LITERALS) &&
+         sectionType(section.flags) == S_CSTRING_LITERALS ||
+         isWordLiteralSection(section.flags)) &&
         stab.offset == isec->getSize()) {
       uint8_t stabType = stab.type & ~N_EXT;
       StringRef stabName = stabType == N_SO     ? "N_SO"
