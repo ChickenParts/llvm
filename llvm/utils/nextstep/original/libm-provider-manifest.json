@@ -1,0 +1,342 @@
+{
+  "format": "next-original-libm-providers-v1",
+  "sources": [
+    {
+      "name": "acosh",
+      "path": "libm-11/acosh.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "asincos",
+      "path": "libm-11/asincos.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "asinh",
+      "path": "libm-11/asinh.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "atan",
+      "path": "libm-11/atan.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "atanh",
+      "path": "libm-11/atanh.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "cosh",
+      "path": "libm-11/cosh.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "erf",
+      "path": "libm-11/erf.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "exp",
+      "path": "libm-11/exp.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "exp__E",
+      "path": "libm-11/exp__E.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "expm1",
+      "path": "libm-11/expm1.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "floor",
+      "path": "libm-11/floor.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "lgamma",
+      "path": "libm-11/lgamma.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "j0",
+      "path": "libm-11/j0.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "j1",
+      "path": "libm-11/j1.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "jn",
+      "path": "libm-11/jn.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "log",
+      "path": "libm-11/log.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "log10",
+      "path": "libm-11/log10.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "log1p",
+      "path": "libm-11/log1p.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "log__L",
+      "path": "libm-11/log__L.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "pow",
+      "path": "libm-11/pow.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "sinh",
+      "path": "libm-11/sinh.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "signgam",
+      "path": "libm-11/signgam.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "tanh",
+      "path": "libm-11/tanh.c",
+      "recipe": "libm-11/Makefile"
+    },
+    {
+      "name": "atan2",
+      "path": "libm-11/IEEE/atan2.c",
+      "recipe": "libm-11/IEEE/Makefile"
+    },
+    {
+      "name": "cbrt",
+      "path": "libm-11/IEEE/cbrt.c",
+      "recipe": "libm-11/IEEE/Makefile"
+    },
+    {
+      "name": "trig",
+      "path": "libm-11/IEEE/trig.c",
+      "recipe": "libm-11/IEEE/Makefile"
+    },
+    {
+      "name": "cabs",
+      "path": "libm-11/IEEE/cabs.c",
+      "recipe": "libm-11/IEEE/Makefile"
+    },
+    {
+      "name": "support",
+      "path": "libm-11/IEEE/support.c",
+      "recipe": "libm-11/IEEE/Makefile"
+    },
+    {
+      "name": "fmod",
+      "path": "libm-11/IEEE/fmod.c",
+      "recipe": "libm-11/IEEE/Makefile"
+    },
+    {
+      "name": "sqrt",
+      "path": "libm-11/IEEE/sqrt.c",
+      "recipe": "libm-11/IEEE/Makefile"
+    }
+  ],
+  "files": [
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/errno.h",
+      "sha256": "46f2cf00491f34a2ee28c447ab4f43a8954a9d60124a8945bed428e6e30c28b1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/math.h",
+      "sha256": "3ee666f67229b7618af588ec1ee765616741bf169fc2727cc65e8e142cef710b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stddef.h",
+      "sha256": "95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/Makefile",
+      "sha256": "0cb1c092ccfb7b94ff046c670b133b1caf1453925658208a83b52d3966a49c29"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/atan2.c",
+      "sha256": "f374a6ea0c0de47ac5ffb76f4145abcb8c73dffe9eddbf777b2116022a61c376"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/cabs.c",
+      "sha256": "848306af31c1c1a441fc3321d21c0c8126e75ab98b95400f7e12730d18f5c396"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/cbrt.c",
+      "sha256": "c2b8e44b282dcda110865b7c68437a25640b763e4c4a129a10721efda39c490f"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/fmod.c",
+      "sha256": "adbe9dfb965b14cb9d3c4cbbcd0ed50545f5e1fd03a992a59d788bf1c9f9b069"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/sqrt.c",
+      "sha256": "1ddefdb02a788fc413d4f3be2481bb95ed95127ae214ac9a46cde7a28ac33f77"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/support.c",
+      "sha256": "b2199cb41b91a1b224fafb15b477319f8a66d473f24e1b0158fb04c598e36f49"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/IEEE/trig.c",
+      "sha256": "56064e8f654701a3595b5c625e908d4978689e88d52c26dbcb95cef737993639"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/Makefile",
+      "sha256": "4446790697aefb4f8370757c360891ea571516c2bd1a0b3362189908dc1c2963"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/acosh.c",
+      "sha256": "4d5ccfb1ad2b3d0f627c84c5ee51e6fdee1632ac3168c86f2d281cd5a0138477"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/asincos.c",
+      "sha256": "649cc261f7150e05d1ff48b3c1adab05151d4a9bf71ebbe468de1c643260714c"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/asinh.c",
+      "sha256": "2e464b8574757b1fa538ab6c63362c3f973b9d4f1382880a46883d1c3c6c7239"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/atan.c",
+      "sha256": "cedfc7bfca047cf2f09d9d32b5d8e54e3375bea8fb3c3e1800973745939918c1"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/atanh.c",
+      "sha256": "5ffc3b0d59f62841d7d3fa2313da3896aaffb16cb49d2c91070721a91b779c65"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/cosh.c",
+      "sha256": "2905aa1918765ff5c9f06e6ca97d4dd5dfe5d61d41cdaed3363404ad0bac8269"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/erf.c",
+      "sha256": "bc8a0e16f688bac5c8b60e6fe3631c891a4fe17f760239add5c2c0f7f3fbf870"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/exp.c",
+      "sha256": "d03cfeaeda0ee5b8aa0a9748011d1aaeac881ea7063d962be3a7f2466b0279b3"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/exp__E.c",
+      "sha256": "09a9e6d2409f1a95ba2a137dc548e185988cbada313e06c42eca0c5266f93baa"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/expm1.c",
+      "sha256": "a5926d46988178451bb678c353be755e84b9421f49713a3156433ab648f2616b"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/floor.c",
+      "sha256": "29eda3dc665840e798f0a87b40656c87b8988d31e4aa84eaf53b4fc126d205f6"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/j0.c",
+      "sha256": "352d6e238d5e7e874d024fcb1bc6523116bb09960f3413380b92f307a9eff66e"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/j1.c",
+      "sha256": "ba634c739b76710df4191560f57a963e66babb26b5b635f12e6af7cd520f5a51"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/jn.c",
+      "sha256": "1d2a25e98a3b5a7f24ee8544f77789a1961452da66bc73a74f157765f7b4aa2d"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/lgamma.c",
+      "sha256": "c3cd80c35240c9e865b6a0f02ce4bfca6eb157e95325dca6db423a4d04e47e28"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/log.c",
+      "sha256": "e74f13bbca1eb4324b11f3925309ce329df0ab92e08ffe23523068dfee089a6d"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/log10.c",
+      "sha256": "8435adfa8f69cb52a9211deb72a22d7817dd69106a12a906af3316b44b3dc83f"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/log1p.c",
+      "sha256": "2eaaf6437d5c425d2843a0d002ab81c6e13f69c246e03b135f98e5a97fd679b5"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/log__L.c",
+      "sha256": "595df1100fc3b66b882a42c4fa37922e536d29c9bcd69e0e6bfb863b33554988"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/pow.c",
+      "sha256": "c22cea15b316adb2ca6124bf3c3afa7042a399fc8017517eb3e3b958cdfcf943"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/signgam.c",
+      "sha256": "89e1bb57200c06f5c17f502fdd82a41e203c8d1c9d3cb8af139034c9cfa2b8aa"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/sinh.c",
+      "sha256": "8f0307c74023c52efe0aa35484af3863222dfa2a1fe91eb2aa490294d4d418bb"
+    },
+    {
+      "root": "source",
+      "path": "libm-11/tanh.c",
+      "sha256": "9b94683e684a3d17623a30953502d79bb410cfb302b5192eaf87313a111a9411"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/ansi/standards.h",
+      "sha256": "8c1cfca9687b50a27553601f65646f2a9d04163d3eb6c9a288a05f363a015b67"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/sys/errno.h",
+      "sha256": "304f5328df39894649f6b9413d48aac97a4d0b10a4dc85a3eac60ab70a935037"
+    }
+  ]
+}
