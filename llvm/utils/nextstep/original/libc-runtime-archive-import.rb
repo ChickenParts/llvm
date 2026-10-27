@@ -9,7 +9,12 @@ require 'set'
 require 'tmpdir'
 
 module NextstepRuntimeArchiveImport
-  PROFILE_PATH = File.join(__dir__, 'libc-runtime-archive-import-profile.json')
+  PROFILE_PATHS = {
+    'legacy' => File.join(__dir__, 'libc-runtime-archive-import-profile.json'),
+    'expanded-o0' => File.join(__dir__, 'libc-runtime-archive-import-expanded-o0-profile.json'),
+    'expanded-o1' => File.join(__dir__, 'libc-runtime-archive-import-expanded-o1-profile.json')
+  }.freeze
+  DEFAULT_PROFILE_NAME = 'legacy'
   PROFILE_FORMAT = 'nextstep-original-libc-runtime-import-profile-v1'
   IMPORT_FORMAT = 'nextstep-original-libc-runtime-import-v1'
   IMPORT_MARKER = "nextstep-original-libc-runtime-import-v1\n"
@@ -22,6 +27,12 @@ module NextstepRuntimeArchiveImport
   GUEST_BINARIES = %w[archive-startup archive-allocation archive-port].freeze
 
   class Failure < StandardError; end
+
+  def self.profile_path_for_name(name)
+    path = PROFILE_PATHS[name]
+    fail_check("unknown runtime import profile name #{name.inspect}") unless path
+    path
+  end
 
   def self.fail_check(message)
     raise Failure, message
@@ -280,6 +291,14 @@ module NextstepRuntimeArchiveImport
       check_package!(inputs, output, build)
     end
 
+    def guest_binary_names
+      @guest_binary_names
+    end
+
+    def guest_binary_count
+      @guest_binary_names.length
+    end
+
     private
 
     def validate_profile!
@@ -299,12 +318,25 @@ module NextstepRuntimeArchiveImport
       %w[artifact_sha256 guest_artifact_sha256 omitted_members].each do |field|
         fail_check("invalid profile map #{field}") unless @profile[field].is_a?(Hash)
       end
+      if @profile.key?('guest_binaries')
+        guest_binaries = @profile['guest_binaries']
+        fail_check('invalid profile guest_binaries: expected a non-empty array of safe leaf names') unless
+          guest_binaries.is_a?(Array) && !guest_binaries.empty? &&
+          guest_binaries.all? { |name|
+            name.is_a?(String) && name.match?(/\A[A-Za-z0-9][A-Za-z0-9._+-]*\z/)
+          }
+        fail_check('invalid profile guest_binaries: names must be unique') unless
+          guest_binaries.uniq.length == guest_binaries.length
+        @guest_binary_names = guest_binaries.dup.freeze
+      else
+        @guest_binary_names = GUEST_BINARIES
+      end
       %w[libc.tmp libnext-original-libc-runtime.a crt0.o IND_LIST order.txt
         order-results.txt indr-results.txt ansi-symbols.txt partial-symbols.txt].each do |name|
         fail_check("profile omits required archive artifact #{name}") unless
           @profile.fetch('artifact_sha256').key?(name)
       end
-      GUEST_BINARIES.each do |name|
+      @guest_binary_names.each do |name|
         fail_check("profile omits guest runtime binary #{name}") unless
           @profile.fetch('guest_artifact_sha256').key?(name)
       end
@@ -374,8 +406,10 @@ module NextstepRuntimeArchiveImport
       fail_check('runtime receipt is not a string') unless guest_receipt.is_a?(String)
       binaries = receipt.fetch('binaries')
       fail_check('acceptance receipt guest binary map is invalid') unless
-        binaries.is_a?(Hash) && binaries.keys.sort == GUEST_BINARIES.sort
-      GUEST_BINARIES.each do |name|
+        binaries.is_a?(Hash)
+      fail_check('acceptance receipt guest binary map is invalid') unless
+        binaries.keys.sort == @guest_binary_names.sort
+      @guest_binary_names.each do |name|
         binary = binaries.fetch(name)
         fail_check("acceptance receipt does not record zero guest exit for #{name}") unless
           binary.is_a?(Hash) && binary.fetch('guest_exit_status') == 0
@@ -593,10 +627,13 @@ module NextstepRuntimeArchiveImport
   end
 
   def self.run_cli(argv)
-    options = {}
+    options = { profile_name: DEFAULT_PROFILE_NAME }
     OptionParser.new do |parser|
-      parser.banner = 'Usage: libc-runtime-archive-import.rb --mode verify|import|check --receipt FILE --input-dir DIR --guest-dir DIR [--output-dir DIR --build-root DIR]'
+      parser.banner = 'Usage: libc-runtime-archive-import.rb --mode verify|import|check [--profile-name legacy|expanded-o0|expanded-o1] --receipt FILE --input-dir DIR --guest-dir DIR [--output-dir DIR --build-root DIR]'
       parser.on('--mode MODE', %w[verify import check]) { |value| options[:mode] = value }
+      parser.on('--profile-name NAME', 'Select a checked-in runtime import profile') do |value|
+        options[:profile_name] = value
+      end
       parser.on('--receipt FILE') { |value| options[:receipt] = value }
       parser.on('--input-dir DIR') { |value| options[:input_dir] = value }
       parser.on('--guest-dir DIR') { |value| options[:guest_dir] = value }
@@ -604,6 +641,7 @@ module NextstepRuntimeArchiveImport
       parser.on('--build-root DIR') { |value| options[:build_root] = value }
     end.parse!(argv)
     fail_check('unexpected arguments') unless argv.empty?
+    profile_path = profile_path_for_name(options.fetch(:profile_name))
     %i[mode receipt input_dir guest_dir].each do |key|
       fail_check("missing --#{key.to_s.tr('_', '-')}") unless options[key]
     end
@@ -612,13 +650,13 @@ module NextstepRuntimeArchiveImport
         fail_check("missing --#{key.to_s.tr('_', '-')}") unless options[key]
       end
     end
-    profile = JSON.parse(File.binread(PROFILE_PATH))
+    profile = JSON.parse(File.binread(profile_path))
     importer = Importer.new(profile: profile)
     case options.fetch(:mode)
     when 'verify'
       importer.verify_inputs!(receipt_path: options.fetch(:receipt),
         input_dir: options.fetch(:input_dir), guest_dir: options.fetch(:guest_dir))
-      puts "Verified #{profile.fetch('input_file_count')} frozen original inputs, #{profile.fetch('raw_member_count')} raw members, #{profile.fetch('ind_list_count')} IND_LIST names, #{profile.fetch('final_member_count')} final members, and three guest binary receipts."
+      puts "Verified #{profile.fetch('input_file_count')} frozen original inputs, #{profile.fetch('raw_member_count')} raw members, #{profile.fetch('ind_list_count')} IND_LIST names, #{profile.fetch('final_member_count')} final members, and #{importer.guest_binary_count} guest binary receipts."
     when 'import'
       importer.import!(receipt_path: options.fetch(:receipt),
         input_dir: options.fetch(:input_dir), guest_dir: options.fetch(:guest_dir),

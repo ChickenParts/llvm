@@ -17,6 +17,12 @@ class RuntimeArchiveImportTest < Minitest::Test
   INDR_RECEIPT = 'indr-results.txt'
   ANSI_SYMBOLS = 'ansi-symbols.txt'
   PARTIAL_SYMBOLS = 'partial-symbols.txt'
+  LEGACY_GUEST_BINARIES = %w[
+    archive-startup archive-allocation archive-port
+  ].freeze
+  EXPANDED_GUEST_BINARIES = %w[
+    archive-startup archive-allocation archive-port archive-passwd
+  ].freeze
 
   def setup
     @tmp = Dir.mktmpdir('next-runtime-import-test-')
@@ -259,6 +265,90 @@ class RuntimeArchiveImportTest < Minitest::Test
     assert_match(/guest.*SHA-256|guest.*binary|runtime.*binary/i, error.message)
   end
 
+  def test_legacy_profile_without_guest_binaries_preserves_three_receipt_names
+    refute @profile.key?('guest_binaries')
+    assert_equal LEGACY_GUEST_BINARIES.sort, @receipt.fetch('binaries').keys.sort
+
+    assert importer.verify_inputs!(receipt_path: @receipt_path, input_dir: @input,
+      guest_dir: @guest)
+    assert_equal 3, importer.guest_binary_count
+  end
+
+  def test_expanded_profile_accepts_four_pinned_guest_binaries
+    add_expanded_guest_binary
+
+    assert_equal EXPANDED_GUEST_BINARIES, importer.guest_binary_names
+    assert importer.verify_inputs!(receipt_path: @receipt_path, input_dir: @input,
+      guest_dir: @guest)
+    assert_equal 4, importer.guest_binary_count
+  end
+
+  def test_expanded_profile_requires_the_exact_guest_binary_receipt_set
+    add_expanded_guest_binary
+    @receipt.fetch('binaries').delete('archive-passwd')
+    repin_receipt!
+
+    error = assert_raises(NextstepRuntimeArchiveImport::Failure) do
+      importer.verify_inputs!(receipt_path: @receipt_path, input_dir: @input,
+        guest_dir: @guest)
+    end
+    assert_match(/guest binary map is invalid/i, error.message)
+  end
+
+  def test_expanded_profile_rejects_a_corrupted_fourth_guest_binary
+    add_expanded_guest_binary
+    File.open(File.join(@guest, 'archive-passwd'), 'ab') { |file| file.write('changed') }
+
+    error = assert_raises(NextstepRuntimeArchiveImport::Failure) do
+      importer.verify_inputs!(receipt_path: @receipt_path, input_dir: @input,
+        guest_dir: @guest)
+    end
+    assert_match(/guest runtime artifact SHA-256 mismatch for archive-passwd/i,
+      error.message)
+  end
+
+  def test_rejects_unknown_profile_name_before_creating_package
+    _stdout, stderr = capture_io do
+      @cli_status = NextstepRuntimeArchiveImport.run_cli([
+        '--mode', 'import', '--profile-name', 'expanded-o2',
+        '--receipt', @receipt_path, '--input-dir', @input,
+        '--guest-dir', @guest, '--output-dir', @output,
+        '--build-root', @build_root
+      ])
+    end
+
+    assert_equal 1, @cli_status
+    assert_match(/unknown runtime import profile name.*expanded-o2/i, stderr)
+    refute File.exist?(@output)
+  end
+
+  def test_rejects_malformed_expanded_guest_binary_lists
+    malformed_lists = [
+      nil,
+      [],
+      [*LEGACY_GUEST_BINARIES, 'archive-passwd', 'archive-passwd'],
+      [*LEGACY_GUEST_BINARIES, '../archive-passwd'],
+      [*LEGACY_GUEST_BINARIES, 4]
+    ]
+
+    malformed_lists.each do |guest_binaries|
+      profile = @profile.merge('guest_binaries' => guest_binaries)
+      error = assert_raises(NextstepRuntimeArchiveImport::Failure) do
+        NextstepRuntimeArchiveImport::Importer.new(profile: profile)
+      end
+      assert_match(/profile guest_binaries/i, error.message)
+    end
+  end
+
+  def test_profile_requires_a_pin_for_every_selected_guest_binary
+    profile = @profile.merge('guest_binaries' => EXPANDED_GUEST_BINARIES)
+
+    error = assert_raises(NextstepRuntimeArchiveImport::Failure) do
+      NextstepRuntimeArchiveImport::Importer.new(profile: profile)
+    end
+    assert_match(/profile omits guest runtime binary archive-passwd/i, error.message)
+  end
+
   def test_rederives_ind_list_from_the_recorded_ansi_symbol_sets
     File.binwrite(File.join(@input, IND_LIST), "_alpha\n_gamma\n")
     @artifacts[IND_LIST] = "_alpha\n_gamma\n"
@@ -320,6 +410,26 @@ class RuntimeArchiveImportTest < Minitest::Test
   def repin_receipt!
     File.write(@receipt_path, JSON.pretty_generate(@receipt) + "\n")
     @profile['receipt_sha256'] = Digest::SHA256.file(@receipt_path).hexdigest
+  end
+
+  def add_expanded_guest_binary
+    @profile['guest_binaries'] = EXPANDED_GUEST_BINARIES
+    passwd_bytes = "passwd executable\0".b
+    @guest_artifacts['archive-passwd'] = passwd_bytes
+    @guest_artifacts['runtime-results.txt'] += "PASSWD-STATUS=0\n"
+    @guest_artifacts.each do |name, bytes|
+      File.binwrite(File.join(@guest, name), bytes)
+    end
+    @profile['guest_artifact_sha256'] = @guest_artifacts.to_h do |name, bytes|
+      [name, Digest::SHA256.hexdigest(bytes)]
+    end
+    @receipt['runtime_receipt'] = @guest_artifacts.fetch('runtime-results.txt')
+    @receipt['binaries']['archive-passwd'] = {
+      'sha256' => Digest::SHA256.hexdigest(passwd_bytes),
+      'guest_exit_status' => 0,
+      'retained_shared_library_load_commands' => false
+    }
+    repin_receipt!
   end
 
   def file_snapshot(root)

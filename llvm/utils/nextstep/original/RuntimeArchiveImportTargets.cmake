@@ -3,6 +3,23 @@
 # This does not run the historical archive recipe or rebuild libc sources.
 option(NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT
   "Import the frozen accepted original libc runtime subset and matching CSU" OFF)
+set(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE "legacy" CACHE STRING
+  "Checked-in original libc runtime import profile (legacy, expanded-o0, expanded-o1)")
+set_property(CACHE NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE PROPERTY STRINGS
+  legacy expanded-o0 expanded-o1)
+if(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "legacy")
+  set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
+    "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-profile.json")
+elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "expanded-o0")
+  set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
+    "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-expanded-o0-profile.json")
+elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "expanded-o1")
+  set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
+    "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-expanded-o1-profile.json")
+else()
+  message(FATAL_ERROR
+    "Unknown NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE '${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}'; choose legacy, expanded-o0, or expanded-o1")
+endif()
 set(NEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT "" CACHE FILEPATH
   "Acceptance JSON for the frozen original libc runtime archive profile")
 set(NEXT_LIBC_RUNTIME_ARCHIVE_INPUT_DIR "" CACHE PATH
@@ -12,8 +29,6 @@ set(NEXT_LIBC_RUNTIME_ARCHIVE_GUEST_DIR "" CACHE PATH
 set(NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR
   "${CMAKE_BINARY_DIR}/libc-runtime-archive-import" CACHE PATH
   "Build-tree directory for the frozen original libc runtime import")
-set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
-  "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-profile.json")
 set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_HELPER
   "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import.rb")
 set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_TEST
@@ -104,6 +119,7 @@ endforeach()
 execute_process(
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_HELPER}"
     --mode verify
+    --profile-name "${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}"
     --receipt "${NEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT_REAL}"
     --input-dir "${NEXT_LIBC_RUNTIME_ARCHIVE_INPUT_DIR_REAL}"
     --guest-dir "${NEXT_LIBC_RUNTIME_ARCHIVE_GUEST_DIR_REAL}"
@@ -163,6 +179,7 @@ set(next_runtime_import_package_outputs
 add_custom_command(OUTPUT ${next_runtime_import_package_outputs}
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_HELPER}"
     --mode import
+    --profile-name "${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}"
     --receipt "${NEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT_REAL}"
     --input-dir "${NEXT_LIBC_RUNTIME_ARCHIVE_INPUT_DIR_REAL}"
     --guest-dir "${NEXT_LIBC_RUNTIME_ARCHIVE_GUEST_DIR_REAL}"
@@ -177,6 +194,7 @@ add_custom_target(nextstep-original-libc-runtime-archive-import
 add_custom_target(nextstep-check-original-libc-runtime-archive-import
   COMMAND "${NEXT_RUBY}" "${NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_HELPER}"
     --mode check
+    --profile-name "${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}"
     --receipt "${NEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT_REAL}"
     --input-dir "${NEXT_LIBC_RUNTIME_ARCHIVE_INPUT_DIR_REAL}"
     --guest-dir "${NEXT_LIBC_RUNTIME_ARCHIVE_GUEST_DIR_REAL}"

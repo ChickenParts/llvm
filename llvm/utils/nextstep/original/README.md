@@ -540,7 +540,17 @@ guest binaries/results with `NEXT_LIBC_RUNTIME_ARCHIVE_GUEST_DIR`. The package
 is written under `NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR`, which defaults to
 `libc-runtime-archive-import` inside the build tree.
 
-The checked-in `libc-runtime-archive-import-profile.json` pins the receipt
+`NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE` selects a checked-in profile. Its default,
+`legacy`, preserves existing configurations. Unknown names are rejected; an
+external profile file cannot replace the maintained byte identities.
+
+| Profile | Original inputs | Raw members | Indirections | Final members | Guest programs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `legacy` | 123 | 110 | 189 | 299 | 3 |
+| `expanded-o0` | 251 | 241 | 198 | 439 | 4 |
+| `expanded-o1` | 251 | 241 | 198 | 439 | 4 |
+
+The legacy `libc-runtime-archive-import-profile.json` pins the receipt
 SHA-256, input and artifact hashes, 110 raw members, 189 derived `IND_LIST`
 names, 299 final members, and sorted archive-index counts. The Ruby checker
 revalidates the 123 receipt inputs and all extracted artifacts, re-derives
@@ -552,14 +562,46 @@ symbol tables, so the final members are not required to byte-match the raw
 archive members.
 
 The import copies the accepted final archive, matching CSU, and `IND_LIST`
-without changing their bytes, then writes provenance. It verifies the three
-guest executable hashes and exact status receipt without launching a guest.
+without changing their bytes, then writes provenance. It verifies the selected
+profile's guest executable hashes and exact status receipt without launching
+a guest. Expanded profiles add passwd name/UID lookup to startup, allocation
+and port-state acceptance. They retain the actual eight-status ledger from
+the two-profile guest run, rather than generating substitute test results.
 This is a frozen accepted runtime subset import. It does not rerun the guest
 archive recipe, rebuild the runtime from current component objects, install a
 system libc, establish full libc source coverage, or claim desktop acceptance.
 `nextstep-test-original-libc-runtime-archive-import` runs license-free
 synthetic identity, archive-index, receipt mutation, and output-check cases;
 it does not need the receipt or source archive directories.
+
+The accepted expanded evidence is staged locally under
+`/mnt/build/llvm/next217-expanded-import-20261027/o0/` and `o1/`, each containing
+`acceptance.json`, `input/` and `guest/`. Only directory and artifact filenames
+were normalized for this importer; input, archive, CSU and executable bytes
+are unchanged. The JSON profiles pin these receipts and all artifacts. Use a
+separate build tree per selected profile, for example from the LLVM checkout:
+
+```sh
+cmake -G Ninja -S llvm/utils/nextstep/original \
+  -B /mnt/build/llvm/next217-expanded-import-20261027/build-o0 \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/llvm/utils/nextstep/original/NeXTSTEPToolchain.cmake" \
+  -DNEXT_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTSrc \
+  -DNEXT_SYSROOT=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31 \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT=ON \
+  -DNEXT_LIBC_RUNTIME_ARCHIVE_PROFILE=expanded-o0 \
+  -DNEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT=/mnt/build/llvm/next217-expanded-import-20261027/o0/acceptance.json \
+  -DNEXT_LIBC_RUNTIME_ARCHIVE_INPUT_DIR=/mnt/build/llvm/next217-expanded-import-20261027/o0/input \
+  -DNEXT_LIBC_RUNTIME_ARCHIVE_GUEST_DIR=/mnt/build/llvm/next217-expanded-import-20261027/o0/guest
+ninja -C /mnt/build/llvm/next217-expanded-import-20261027/build-o0 \
+  nextstep-check-original-libc-runtime-archive-import \
+  nextstep-test-original-libc-runtime-archive-import
+```
+
+For O1, select `expanded-o1` and use the `o1/` evidence and a distinct build
+directory. The direct Ruby interface uses `--profile-name` with the same
+three choices and defaults to `legacy`. These are frozen accepted profiles,
+not a facility for importing unqualified archives or replaying the original
+archive recipe against newly compiled objects.
 
 ### Additional original defaults providers
 
