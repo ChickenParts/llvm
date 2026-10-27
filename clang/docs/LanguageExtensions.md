@@ -53,6 +53,21 @@ arms remain invalid. This bounded option does not enable compound assignment,
 increment, address-taking or GNU omitted-middle conditional destinations.
 `-fno-gnu-conditional-lvalues` disables it, and C++ behavior is unchanged.
 
+## GNU89 prototype pointer arguments
+
+The default-off `-fgnu-prototype-pointer-conversion` option permits a call to
+an actual function prototype in GNU89 C to convert an incompatible object
+pointer argument to the parameter's pointer type. The conversion emits an
+`-Wincompatible-pointer-types` warning, which `-Werror` and
+`-Werror=incompatible-pointer-types` promote to an error. The option is also
+available through `-cc1`; `-fno-gnu-prototype-pointer-conversion` disables it.
+
+The option applies only when both immediate pointee qualifiers match and
+neither pointee is itself a pointer. Function pointers, other conversion
+contexts, non-prototype calls, C99 and later, C++, and Objective-C retain their
+ordinary behavior. It does not change argument counts or establish ABI or
+runtime safety for incompatible types.
+
 ## GNU C scoped implicit function redeclarations
 
 The default-off `-fgnu-implicit-function-redeclarations` option allows an external

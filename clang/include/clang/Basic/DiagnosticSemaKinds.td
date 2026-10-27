@@ -9411,6 +9411,9 @@ def ext_typecheck_convert_incompatible_pointer : ExtWarn<
   "; remove *|"
   "; remove &}3">,
   InGroup<IncompatiblePointerTypes>, DefaultError;
+def warn_gnu_prototype_incompatible_pointer :
+  Warning<ext_typecheck_convert_incompatible_pointer.Summary>,
+  InGroup<IncompatiblePointerTypes>;
 def err_typecheck_convert_incompatible_pointer : Error<
   "incompatible pointer types "
   "%select{%diff{assigning to $ from $|assigning to different types}0,1"

@@ -3336,6 +3336,11 @@ defm gnu_incomplete_extern_arrays : BoolFOption<"gnu-incomplete-extern-arrays",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow extern arrays with incomplete record element types">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_prototype_pointer_conversion : BoolFOption<"gnu-prototype-pointer-conversion",
+  LangOpts<"GNUPrototypePointerConversion">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Allow incompatible object pointer arguments to GNU89 prototypes">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu_knr_calls : BoolFOption<"gnu-knr-calls",
   LangOpts<"GNUKNRCalls">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

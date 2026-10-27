@@ -8157,6 +8157,9 @@ public:
     llvm_unreachable("impossible");
   }
 
+  // Set only while converting arguments of an actual function prototype.
+  bool InGNUPrototypeCallArgument = false;
+
   /// DiagnoseAssignmentResult - Emit a diagnostic, if required, for the
   /// assignment conversion type specified by ConvTy.  This returns true if the
   /// conversion was invalid or false if the conversion was accepted.
