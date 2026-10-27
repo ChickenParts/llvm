@@ -3,6 +3,7 @@
 require 'minitest/autorun'
 require 'open3'
 require 'json'
+require 'digest'
 require 'tmpdir'
 require 'fileutils'
 
@@ -53,6 +54,82 @@ class LibmProvidersTest < Minitest::Test
       _, err, status = Open3.capture3(*args)
       refute status.success?
       assert_includes err, "archive members differ"
+    end
+  end
+  def test_receipt_records_actual_compile_provenance
+    build = ENV.fetch('NEXT_LIBM_BUILD')
+    dir = File.join(build, 'libm-providers')
+    receipt = JSON.parse(File.read(File.join(dir, 'receipt.json')))
+    provenance = JSON.parse(File.read(File.join(dir, 'acosh.o.provenance.json')))
+    assert_equal provenance, receipt.fetch('objects').fetch(File.join(dir, 'acosh.o'))
+    assert_equal File.realpath(File.join(ENV.fetch('NEXT_TOOLCHAIN'), 'bin/clang')), provenance.fetch('compiler').fetch('path')
+    assert_includes provenance.fetch('argv'), '-O0'
+    assert provenance.fetch('inputs').keys.any? { |p| p.end_with?('/math.h') }
+  end
+  def test_rejects_changed_provenance_and_unpinned_dependencies
+    build = ENV.fetch('NEXT_LIBM_BUILD')
+    dir = File.join(build, 'libm-providers')
+    object = File.join(dir, 'acosh.o')
+    sidecar = object + '.provenance.json'
+    depfile = object + '.d'
+    toolchain = ENV.fetch('NEXT_TOOLCHAIN')
+    original_record = File.binread(sidecar)
+    original_deps = File.binread(depfile)
+    args = ['ruby', File.join(__dir__, 'check-libm-providers.rb'),
+      '--source-root', ENV.fetch('NEXT_SOURCE_ROOT'), '--sdk', ENV.fetch('NEXT_SYSROOT'),
+      '--manifest', File.join(__dir__, 'libm-provider-manifest.json'), '--build-root', build,
+      '--archive', File.join(dir, 'libnext-original-libm-providers.a'),
+      '--compiler', File.join(toolchain, 'bin/clang'), '--ar', File.join(toolchain, 'bin/llvm-ar'),
+      '--nm', File.join(toolchain, 'bin/llvm-nm'), '--receipt', File.join(dir, 'receipt.json')]
+    begin
+      {'compiler' => 'compiler identity changed', 'argv' => 'compile argv mismatch',
+       'inputs' => 'compile input identities mismatch', 'object' => 'compile object identity mismatch'}.each do |kind, error|
+        record = JSON.parse(original_record)
+        case kind
+        when 'compiler' then record['compiler']['sha256'] = '0' * 64
+        when 'argv' then record['argv'] << '-pg'
+        when 'inputs' then record['inputs'][record['inputs'].keys.first] = '0' * 64
+        when 'object' then record['object_sha256'] = '0' * 64
+        end
+        File.write(sidecar, JSON.generate(record))
+        _, stderr, status = Open3.capture3(*args)
+        refute status.success?, kind
+        assert_includes stderr, error
+      end
+      Dir.mktmpdir('libm-compiler-') do |tmp|
+        fake = File.join(tmp, 'clang')
+        File.binwrite(fake, 'compiler before')
+        record = JSON.parse(original_record)
+        record['compiler'] = {'path' => File.realpath(fake), 'sha256' => Digest::SHA256.file(fake).hexdigest}
+        record['argv'][0] = fake
+        File.write(sidecar, JSON.generate(record))
+        fake_args = args.dup
+        fake_args[fake_args.index('--compiler') + 1] = fake
+        # Other objects retain the original compiler, so a successful forged
+        # first record reaches the second object before detecting the mismatch.
+        _, stderr, status = Open3.capture3(*fake_args)
+        refute status.success?
+        assert_includes stderr, 'asincos.o'
+        timestamp = File.mtime(fake)
+        File.binwrite(fake, 'compiler after!')
+        File.utime(timestamp, timestamp, fake)
+        _, stderr, status = Open3.capture3(*fake_args)
+        refute status.success?
+        assert_includes stderr, 'compiler identity changed'
+        assert_includes stderr, 'acosh.o'
+      end
+      File.binwrite(sidecar, original_record)
+      Dir.mktmpdir('libm-header-') do |tmp|
+        header = File.join(tmp, 'unexpected.h')
+        File.write(header, '/* unpinned header */')
+        File.open(depfile, 'ab') { |f| f.write(" #{header}\n") }
+        _, stderr, status = Open3.capture3(*args)
+        refute status.success?
+        assert_includes stderr, 'unpinned dependency'
+      end
+    ensure
+      File.binwrite(sidecar, original_record)
+      File.binwrite(depfile, original_deps)
     end
   end
 
