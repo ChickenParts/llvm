@@ -13,6 +13,7 @@ OptionParser.new do |parser|
   parser.on('--source-root DIR') { |value| options[:source_root] = value }
   parser.on('--kernel-root DIR') { |value| options[:kernel_root] = value }
   parser.on('--manifest FILE') { |value| options[:manifest] = value }
+  parser.on('--hostname') { options[:hostname] = true }
   parser.on('--extended') { options[:extended] = true }
   parser.on('--objects-json FILE') { |value| options[:objects_json] = value }
   parser.on('--nm FILE') { |value| options[:nm] = value }
@@ -25,6 +26,8 @@ if options.key?(:objects_json)
 elsif options.key?(:nm)
   abort '--nm requires --objects-json' if options.key?(:nm)
 end
+
+abort 'choose one syscall profile' if options[:extended] && options[:hostname]
 
 roots = {}
 { source_root: 'source', kernel_root: 'kernel' }.each do |option, name|
@@ -166,7 +169,8 @@ expected_sources = %w[
 if options[:extended]
   expected_sources = %w[chdir chmod creat dup dup2 execve getgroups getpagesize mmap setgroups setregid setreuid setrlimit umask execv pipe].map { |stem| "libc-34.1/libc/next/sys/#{stem}.s" }
 end
-provider_count = options[:extended] ? 'sixteen' : 'twelve'
+expected_sources = ['libc-34.1/libc/next/sys/gethostname.s'] if options[:hostname]
+provider_count = options[:hostname] ? 'one' : options[:extended] ? 'sixteen' : 'twelve'
 sources = records.select { |record| record[:kind] == 'source' }
 unless sources.map { |record| [record[:root], record[:path], record[:group], record[:makefile]] } ==
        expected_sources.map do |path|
@@ -335,7 +339,9 @@ unless unresolved == expected_unresolved
   abort "original server syscall unresolved-symbol contract mismatch: expected=#{expected_unresolved.inspect} actual=#{unresolved.inspect}"
 end
 
-if options[:extended]
+if options[:hostname]
+  puts "Validated one original RPC hostname syscall object, 1 definition, and 1 unresolved symbol: #{unresolved.join(', ')}"
+elsif options[:extended]
   puts "Validated sixteen original server syscall objects, 16 definitions, and 2 unresolved symbols: #{unresolved.join(', ')}"
 else
   puts "Validated twelve original server syscall objects, 12 definitions, and 1 unresolved symbol: #{unresolved.join(', ')}"
