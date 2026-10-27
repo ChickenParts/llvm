@@ -29,10 +29,15 @@ if(NOT CMAKE_BINARY_DIR STREQUAL next_libm_build)
 endif()
 set(next_libm_manifest "${CMAKE_CURRENT_LIST_DIR}/libm-provider-manifest.json")
 set(next_libm_checker "${CMAKE_CURRENT_LIST_DIR}/check-libm-providers.rb")
+set(next_libm_compile "${CMAKE_CURRENT_LIST_DIR}/compile-libm-provider.rb")
 set(next_libm_test "${CMAKE_CURRENT_LIST_DIR}/test-libm-providers.rb")
 set(next_libm_validator "${CMAKE_CURRENT_LIST_DIR}/validate-provider-outputs.rb")
 set(next_libm_ar "${NEXT_TOOLCHAIN}/bin/llvm-ar")
 set(next_libm_nm "${NEXT_TOOLCHAIN}/bin/llvm-nm")
+set(next_libm_resource_arg)
+if(NEXT_RUNTIME_RESOURCE_DIR_FLAG)
+  list(APPEND next_libm_resource_arg --resource-flag "${NEXT_RUNTIME_RESOURCE_DIR_FLAG}")
+endif()
 set(next_libm_check --source-root "${NEXT_SOURCE_ROOT}" --sdk "${NEXT_SYSROOT}" --manifest "${next_libm_manifest}")
 execute_process(COMMAND "${NEXT_RUBY}" "${next_libm_checker}" ${next_libm_check}
   RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
@@ -62,7 +67,8 @@ set(guard --root "${next_libm_build}" --directory "${dir}" --path "${archive}" -
 foreach(index RANGE 0 29)
   string(JSON name GET "${manifest}" sources ${index} name)
   list(APPEND objects "${dir}/${name}.o")
-  list(APPEND guard --path "${dir}/${name}.o" --path "${dir}/${name}.o.d")
+  list(APPEND next_libm_sidecars "${dir}/${name}.o.d" "${dir}/${name}.o.provenance.json")
+  list(APPEND guard --path "${dir}/${name}.o" --path "${dir}/${name}.o.d" --path "${dir}/${name}.o.provenance.json")
 endforeach()
 execute_process(COMMAND "${NEXT_RUBY}" "${next_libm_validator}" ${guard}
   RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
@@ -79,29 +85,31 @@ foreach(index RANGE 0 29)
   string(JSON name GET "${manifest}" sources ${index} name)
   string(JSON path GET "${manifest}" sources ${index} path)
   set(object "${dir}/${name}.o")
-  add_custom_command(OUTPUT "${object}"
-    COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}"
+  add_custom_command(OUTPUT "${object}" "${object}.d" "${object}.provenance.json"
+    COMMAND "${NEXT_RUBY}" "${next_libm_compile}" "${object}.provenance.json" "${object}" "${NEXT_CLANG}" --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}"
       "-I${NEXT_SOURCE_ROOT}/libc-34.1/usr.include" "-I${NEXT_SOURCE_ROOT}/cc-31.1/include"
       -DIEEE -DINLINE_MATH -DNeXT_MOD
       -Xclang -target-feature -Xclang +native-fpu -Xclang -target-feature -Xclang +fpu-emulation
       $<TARGET_PROPERTY:next_original_common_policy,INTERFACE_COMPILE_OPTIONS>
       -MD -MF "${object}.d" -c "${NEXT_SOURCE_ROOT}/${path}" -o "${object}"
-    DEPENDS ${inputs} "${NEXT_CLANG}" nextstep-original-libm-provider-inputs
+    DEPENDS ${inputs} "${NEXT_CLANG}" "${next_libm_compile}" nextstep-original-libm-provider-inputs
     COMMAND_EXPAND_LISTS VERBATIM)
 endforeach()
 add_custom_command(OUTPUT "${archive}"
   COMMAND "${NEXT_RUBY}" "${next_libm_validator}" ${guard}
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${archive}"
   COMMAND "${next_libm_ar}" qc "${archive}" ${objects}
-  DEPENDS ${objects} "${next_libm_ar}" VERBATIM)
+  DEPENDS ${objects} ${next_libm_sidecars} "${next_libm_ar}" VERBATIM)
 add_custom_target(nextstep-original-libm-provider-archive DEPENDS "${archive}")
 add_custom_target(nextstep-original-libm-providers
   COMMAND "${NEXT_RUBY}" "${next_libm_validator}" ${guard}
   COMMAND "${NEXT_RUBY}" "${next_libm_checker}" ${next_libm_check}
     --build-root "${next_libm_build}" --archive "${archive}" --compiler "${NEXT_CLANG}"
-    --ar "${next_libm_ar}" --nm "${next_libm_nm}" --receipt "${receipt}"
+    --ar "${next_libm_ar}" --nm "${next_libm_nm}" --receipt "${receipt}" ${next_libm_resource_arg}
   DEPENDS nextstep-original-libm-provider-archive VERBATIM)
 add_custom_target(nextstep-test-original-libm-providers
   COMMAND "${CMAKE_COMMAND}" -E env "NEXT_SOURCE_ROOT=${NEXT_SOURCE_ROOT}" "NEXT_SYSROOT=${NEXT_SYSROOT}" "NEXT_LIBM_BUILD=${next_libm_build}" "NEXT_TOOLCHAIN=${NEXT_TOOLCHAIN}"
     "${NEXT_RUBY}" "${next_libm_test}"
+  COMMAND "${CMAKE_COMMAND}" -E env "NEXT_SOURCE_ROOT=${NEXT_SOURCE_ROOT}" "NEXT_SYSROOT=${NEXT_SYSROOT}" "NEXT_TOOLCHAIN=${NEXT_TOOLCHAIN}" "NEXT_CMAKE=${CMAKE_COMMAND}" "NEXT_NINJA=${CMAKE_MAKE_PROGRAM}"
+    "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-libm-provider-config.rb"
   DEPENDS nextstep-original-libm-providers VERBATIM)
