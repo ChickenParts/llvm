@@ -4,6 +4,9 @@
 # byte-pinned original generated inputs accepted by PasswdProviderTargets.
 # The archives still require the existing lookup, XDR, Mach and YP closure;
 # building them does not qualify a complete runtime or guest execution.
+# Receipts are as-built attestations: consumers must run live qualification.
+# Ninja can reject a missing prerequisite before receipt invalidation executes;
+# the presence of an earlier receipt alone is never current acceptance.
 option(NEXT_ENABLE_ORIGINAL_GROUP_PROVIDERS
   "Build selected original libc group provider archives" OFF)
 if(NOT NEXT_ENABLE_ORIGINAL_GROUP_PROVIDERS)
