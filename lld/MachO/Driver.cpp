@@ -1723,6 +1723,15 @@ static void createAliases() {
   // provider can append input files, so finish all such extraction first.
   symtab->resolvePendingAliasProviders();
 
+  // An unresolved alias is still a definition of its public name. Count
+  // input records before resolving any aliases so that retaining one for -r
+  // cannot hide a conflicting definition.
+  DenseMap<StringRef, unsigned> aliasCounts;
+  for (const InputFile *file : inputFiles)
+    if (auto *objFile = dyn_cast<ObjFile>(file))
+      for (const AliasSymbol *alias : objFile->aliases)
+        ++aliasCounts[alias->getName()];
+
   for (const InputFile *file : inputFiles) {
     if (auto *objFile = dyn_cast<ObjFile>(file)) {
       for (const AliasSymbol *alias : objFile->aliases) {
@@ -1730,6 +1739,12 @@ static void createAliases() {
           if (const auto &defined = dyn_cast<Defined>(aliased)) {
             symtab->aliasDefined(defined, alias->getName(), alias->getFile(),
                                  alias->privateExtern);
+          } else if (target->isNeXTStatic() && isa<Undefined>(aliased)) {
+            if (aliasCounts.lookup(alias->getName()) != 1 ||
+                !isa_and_nonnull<AliasSymbol>(symtab->find(alias->getName()))) {
+              error("duplicate symbol: " + alias->getName());
+            } else if (config->outputType != MH_OBJECT)
+              error("undefined symbol: " + alias->getAliasedName());
           } else {
             // Common, dylib, and undefined symbols are all valid alias
             // referents (undefineds can become valid Defined symbols later on

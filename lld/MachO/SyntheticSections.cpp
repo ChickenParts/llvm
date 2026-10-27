@@ -1374,7 +1374,10 @@ void SymtabSection::emitStabs() {
 void SymtabSection::finalizeContents() {
   auto addSymbol = [&](std::vector<SymtabEntry> &symbols, Symbol *sym) {
     uint32_t strx = stringTableSection.addString(sym->getName());
-    symbols.push_back({sym, strx});
+    size_t indirectStrx = 0;
+    if (auto *alias = dyn_cast<AliasSymbol>(sym))
+      indirectStrx = stringTableSection.addString(alias->getAliasedName());
+    symbols.push_back({sym, strx, indirectStrx});
   };
 
   std::function<void(Symbol *)> localSymbolsHandler;
@@ -1435,6 +1438,8 @@ void SymtabSection::finalizeContents() {
         localSymbolsHandler(defined);
       else
         addSymbol(externalSymbols, defined);
+    } else if (config->outputType == MH_OBJECT && isa<AliasSymbol>(sym)) {
+      addSymbol(externalSymbols, sym);
     } else if (auto *dysym = dyn_cast<DylibSymbol>(sym)) {
       if (dysym->isReferenced())
         addSymbol(undefinedSymbols, sym);
@@ -1518,6 +1523,11 @@ template <class LP> void SymtabSectionImpl<LP>::writeTo(uint8_t *buf) const {
           defined->referencedDynamically ? REFERENCED_DYNAMICALLY : 0;
       if (config->outputType == MH_OBJECT)
         nList->n_desc |= defined->isCold() ? N_COLD_FUNC : 0;
+    } else if (auto *alias = dyn_cast<AliasSymbol>(entry.sym)) {
+      nList->n_type = N_EXT | N_INDR | (alias->privateExtern ? N_PEXT : 0);
+      nList->n_sect = NO_SECT;
+      nList->n_desc = 0;
+      nList->n_value = entry.indirectStrx;
     } else if (auto *dysym = dyn_cast<DylibSymbol>(entry.sym)) {
       uint16_t n_desc = nList->n_desc;
       int16_t ordinal = ordinalForDylibSymbol(*dysym);
