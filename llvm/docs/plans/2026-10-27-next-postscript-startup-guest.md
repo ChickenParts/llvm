@@ -21,7 +21,7 @@ separate prototype or original-source defects.
   plus hook positive/negative controls. Require no undefineds or retained shared
   loads. Execute in the owned source-kernel child and independently verify the
   stopped disk's statuses and exact executable/controller bytes.
-- [ ] Root: stop all owned guests/NBD processes, verify parent/compiler/source
+- [x] Root: stop all owned guests/NBD processes, verify parent/compiler/source
   identities, commit/push results, integrate by rebase and update #217.
 
 Artifacts: /mnt/build/llvm/next217-postscript-guest-20261027/.
