@@ -1,6 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 cmake_minimum_required(VERSION 3.20)
 
+get_cmake_property(next_all_variables VARIABLES)
+foreach(variable IN LISTS next_all_variables)
+  if(variable MATCHES "^NEXT_ENABLE_APPROVED_.*_REPAIR$" AND
+     NOT variable STREQUAL "NEXT_ENABLE_APPROVED_CACHEIMPL_REPAIR" AND
+     NOT variable STREQUAL "NEXT_ENABLE_APPROVED_FONTSHOW_REPAIR")
+    message(FATAL_ERROR "Unknown WindowServer source repair option: ${variable}")
+  endif()
+endforeach()
+
 # Source adapters and injected diagnostic profiles are deliberately removed.
 # Reject old cache entries before they can influence configure-time staging.
 foreach(removed_option NEXT_STARTUP_DIAGNOSTICS NEXT_EVENT_ABI_DIAGNOSTICS
@@ -189,10 +198,11 @@ if(NEXT_CSH_EXECUTABLE)
 else()
   message(STATUS "UNSUPPORTED host stage: csh is unavailable; checked-in operator-table outputs remain pinned compile inputs")
 endif()
-message(STATUS "PS.VM status: NOT ACCEPTED; this byte-preserving source profile has no accepted guest image")
+message(STATUS "PS.VM status: NOT ACCEPTED; this source profile has no accepted guest image")
 
 set(NEXT_CONFIGURE_INPUTS
   "${NEXT_APPROVED_REPAIR_HELPER}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/approved_repair_metadata.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/approved-repairs/cacheimpl.patch"
   "${CMAKE_CURRENT_SOURCE_DIR}/approved-repairs/fontshow.patch"
   "${NEXT_PINNED_MANIFEST}"
@@ -487,7 +497,7 @@ set(NEXT_PS_LINK_LOG "${NEXT_PS_LINK_DIR}/PS.link.log")
 set(NEXT_PS_LINK_RECEIPT "${NEXT_PS_LINK_DIR}/PS.link.json")
 set(NEXT_PS_STARTUP_OBJECT "${NEXT_STARTUP_ROOT}/pscrt0.o")
 set(NEXT_PS_NORMALIZED_ARCHIVES "${CMAKE_BINARY_DIR}/link-inputs/DEVELOP-${NEXT_OBJTAG}")
-if(NEXT_BUILD_STAGE STREQUAL "DEVELOP" AND NOT NEXT_APPROVED_REPAIR_PROFILES)
+if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
   add_custom_command(
     OUTPUT "${NEXT_DEVELOP_PS}" "${NEXT_PS_LINK_LOG}" "${NEXT_PS_LINK_RECEIPT}"
     BYPRODUCTS "${NEXT_PS_LINK_MAP}"
@@ -501,6 +511,8 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP" AND NOT NEXT_APPROVED_REPAIR_PROFILES)
       --expected-provenance-fingerprint "${NEXT_PROVENANCE_FINGERPRINT}"
       --stage-status "${NEXT_STAGE_STATUS}"
       --stage-dir "${NEXT_STAGE_SOURCE_DIR}"
+      --approved-repair-dir "${NEXT_APPROVED_REPAIR_DIR}"
+      ${NEXT_REPAIR_PROVENANCE_ARGS}
       --archive-dir "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}"
       --startup-object "${NEXT_PS_STARTUP_OBJECT}"
       --linker "${NEXT_TOOLCHAIN}/bin/ld64.lld"
@@ -520,12 +532,6 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP" AND NOT NEXT_APPROVED_REPAIR_PROFILES)
     VERBATIM)
   add_custom_target(nextstep-windowserver-develop-ps
     DEPENDS "${NEXT_DEVELOP_PS}" "${NEXT_PS_LINK_LOG}" "${NEXT_PS_LINK_RECEIPT}")
-elseif(NEXT_APPROVED_REPAIR_PROFILES)
-  add_custom_target(nextstep-windowserver-develop-ps
-    COMMAND "${CMAKE_COMMAND}" -E echo
-      "UNSUPPORTED: repair-aware link receipt validation is required."
-    COMMAND "${CMAKE_COMMAND}" -E false
-    VERBATIM)
 else()
   add_custom_target(nextstep-windowserver-develop-ps
     COMMAND "${CMAKE_COMMAND}" -E echo
@@ -630,7 +636,8 @@ add_custom_command(
 add_custom_target(nextstep-windowserver-sdk-event-abi
   DEPENDS "${NEXT_SDK_EVENT_ABI_OBJECT}")
 add_custom_target(nextstep-windowserver-manifest-tests
-  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_approved_repairs.rb"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_repair_link.rb" "${CMAKE_BINARY_DIR}" "${NEXT_SOURCE_ROOT}"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_approved_repairs.rb" "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
     --source-dir "${CMAKE_CURRENT_SOURCE_DIR}"

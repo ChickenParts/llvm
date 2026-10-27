@@ -26,7 +26,7 @@ OptionParser.new do |parser|
   parser.on("--link-script PATH") { |value| options[:link_script] = value }
 end.parse!
 
-def generate(options, stage_script, output)
+def generate(options, stage_script, output, repairs = [])
   command = [RbConfig.ruby, options.fetch(:provenance_script),
              "--manifest", options.fetch(:manifest),
              "--source-root", options.fetch(:source_root),
@@ -41,6 +41,7 @@ def generate(options, stage_script, output)
              "--stage-script", stage_script,
              "--link-script", options.fetch(:link_script),
              "--output", output]
+  repairs.each { |name| command.concat(["--approved-repair", name]) }
   stdout, stderr, status = Open3.capture3(*command)
   abort "provenance generation failed (#{status.exitstatus}):\n#{stdout}#{stderr}" unless status.success?
 
@@ -76,6 +77,15 @@ Dir.mktmpdir("nextstep-provenance-test-") do |directory|
   abort "original compiler headers were not provenance-pinned" unless
     include_roots.dig("original_compiler_headers", "root") ==
       File.realpath(options.fetch(:compiler_include_root))
+
+  selected, = generate(options, options.fetch(:stage_script), File.join(directory, 'selected.json'), %w[cacheimpl fontshow])
+  mappings = selected.fetch('approved_source_repairs').fetch('profiles')
+  abort 'selected repairs missing from provenance' unless mappings.keys.sort == %w[cacheimpl fontshow]
+  mappings.each do |name, mapping|
+    abort "repair original is not manifest-pinned: #{name}" unless
+      mapping.fetch('original_sha256') == manifest.fetch('tracked_inputs').fetch(mapping.fetch('source'))
+  end
+  abort 'repair selection did not change provenance fingerprint' if selected.fetch('fingerprint_sha256') == original.fetch('fingerprint_sha256')
 
   repeated, repeated_output = generate(
     options, options.fetch(:stage_script), File.join(directory, "repeated.json")

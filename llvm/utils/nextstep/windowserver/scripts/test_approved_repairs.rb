@@ -6,7 +6,7 @@ require 'open3'
 require 'tmpdir'
 require 'rbconfig'
 
-root = '/home/blanham/projects/NeXT/references/original-source/NeXTDPS/ps-45.8'
+root = File.realpath(ARGV.fetch(0, '/home/blanham/projects/NeXT/references/original-source/NeXTDPS/ps-45.8'))
 helper = File.join(__dir__, 'approved_repairs.rb')
 Dir.mktmpdir('windowserver-repairs-', '/mnt/build/llvm') do |tmp|
   source = File.join(tmp, 'source')

@@ -182,6 +182,13 @@ Dir.mktmpdir("nextstep-windowserver-stage-tests-") do |temporary_root|
         stdout.include?("#{option} is removed")
       abort "removed cached option #{option} created a build graph" if File.exist?(File.join(build_dir, "build.ninja"))
     end
+    build_dir = File.join(allowed_root, "unknown-repair")
+    stdout, status = command(options.fetch(:cmake), "-S", source_dir, "-B", build_dir,
+                             "-G", "Ninja", "-DNEXT_ENABLE_APPROVED_MOUSE_REPAIR=ON")
+    abort "unknown source repair option configured successfully" if status.success?
+    abort "unknown source repair option failed for wrong reason: #{stdout}" unless
+      stdout.include?("Unknown WindowServer source repair option")
+    abort "unknown source repair option created a build graph" if File.exist?(File.join(build_dir, "build.ninja"))
     build_dir = File.join(allowed_root, "stale-source-adapters")
     stdout, status = command(options.fetch(:cmake), "-S", source_dir, "-B", build_dir,
                              "-G", "Ninja", "-DNEXT_SOURCE_ADAPTERS=#{patch_path}")
