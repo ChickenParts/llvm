@@ -88,4 +88,45 @@ class LibmProviderConfigurationTest < Minitest::Test
       assert_includes out, 'Generating libm-providers/asincos.o'
     end
   end
+  def test_reconfigure_invalidates_receipt_before_input_validation
+    Dir.mktmpdir('libm-reconfigure-', '/mnt/build/llvm') do |tmp|
+      module_dir = File.join(tmp, 'module')
+      source = File.join(tmp, 'source')
+      build = File.join(tmp, 'build')
+      FileUtils.mkdir_p([module_dir, source])
+      %w[LibmProviderTargets.cmake libm-provider-manifest.json check-libm-providers.rb validate-provider-outputs.rb].each do |name|
+        FileUtils.cp(File.join(__dir__, name), module_dir)
+      end
+      File.write(File.join(source, 'CMakeLists.txt'), <<~CMAKE)
+        cmake_minimum_required(VERSION 3.20)
+        project(libm NONE)
+        set(NEXT_SOURCE_ROOT [==[#{ENV.fetch('NEXT_SOURCE_ROOT')}]==] CACHE PATH "")
+        set(NEXT_SYSROOT [==[#{ENV.fetch('NEXT_SYSROOT')}]==])
+        set(NEXT_TOOLCHAIN [==[#{ENV.fetch('NEXT_TOOLCHAIN')}]==])
+        set(NEXT_CLANG [==[#{ENV.fetch('NEXT_CLANG')}]==])
+        set(NEXT_RUBY [==[#{RbConfig.ruby}]==])
+        set(NEXT_OPTIMIZATION_LEVEL 0)
+        add_library(next_original_common_policy INTERFACE)
+        include([==[#{File.join(module_dir, 'LibmProviderTargets.cmake')}]==])
+      CMAKE
+      cmake = ENV.fetch('NEXT_CMAKE')
+      base = [cmake, '-G', 'Ninja', '-S', source, '-B', build, '-DNEXT_ENABLE_ORIGINAL_LIBM_PROVIDERS=ON']
+      out, err, status = Open3.capture3(*base)
+      assert status.success?, out + err
+      receipt = File.join(build, 'libm-providers/receipt.json')
+      File.write(receipt, 'existing receipt')
+      out, err, status = Open3.capture3(*base, "-DNEXT_SOURCE_ROOT=#{File.join(tmp, 'missing')}")
+      refute status.success?
+      assert_includes out + err, 'require NEXT_SOURCE_ROOT'
+      refute File.exist?(receipt), 'missing root must invalidate receipt'
+      out, err, status = Open3.capture3(*base, "-DNEXT_SOURCE_ROOT=#{ENV.fetch('NEXT_SOURCE_ROOT')}")
+      assert status.success?, out + err
+      File.write(receipt, 'existing receipt')
+      File.write(File.join(module_dir, 'libm-provider-manifest.json'), '{ malformed')
+      out, err, status = Open3.capture3(*base)
+      refute status.success?
+      refute File.exist?(receipt), 'malformed manifest must invalidate receipt'
+    end
+  end
+
 end
