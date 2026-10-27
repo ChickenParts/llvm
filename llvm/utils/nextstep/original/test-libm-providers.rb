@@ -52,6 +52,23 @@ class LibmProvidersTest < Minitest::Test
       refute status.success?
       assert_includes err, "archive object differs"
       FileUtils.cp(File.join(original, "libm-providers/acosh.o"), dir)
+      # Add one member byte and the required ar alignment byte directly. The
+      # old checker accepted any small run of newline bytes as padding.
+      bytes = File.binread(archive)
+      # Locate the member by its BSD extended-name payload instead of assuming
+      # the archive's symbol table size.
+      member_name = bytes.index("acosh.o" + 0.chr)
+      header = member_name - 60
+      size = bytes.byteslice(header + 48, 10).to_i
+      finish = header + 60 + size
+      bytes[header + 48, 10] = (size + 1).to_s.ljust(10)
+      bytes.insert(finish, "\n\n")
+      File.binwrite(archive, bytes)
+      _, err, status = Open3.capture3(*args)
+      refute status.success?
+      assert_includes err, 'archive object differs'
+      FileUtils.cp(File.join(original, "libm-providers/libnext-original-libm-providers.a"), archive)
+
       assert Open3.capture3(ar, "d", archive, "acosh.o").last.success?
       _, err, status = Open3.capture3(*args)
       refute status.success?

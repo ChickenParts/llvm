@@ -45,7 +45,7 @@ begin
     objects.zip(sources).each do |object, source|
       abort "missing object: #{object}" unless File.file?(object)
       contents, err, status = Open3.capture3(opt['ar'], 'p', opt['archive'], File.basename(object), binmode: true)
-      abort "archive object differs: #{object}: #{err}" unless status.success? && contents.start_with?(File.binread(object)) && contents.byteslice(File.size(object)..).match?(/\A\n{0,7}\z/)
+      abort "archive object differs: #{object}: #{err}" unless status.success? && contents == File.binread(object) + "\n" * (-File.size(object) % 8)
       _, err, status = Open3.capture3(opt['nm'], object)
       abort "invalid object: #{object}: #{err}" unless status.success?
       deps = Shellwords.split(File.read(object + '.d').gsub("\\\n", ' ').sub(/\A.*?:/, ''))
