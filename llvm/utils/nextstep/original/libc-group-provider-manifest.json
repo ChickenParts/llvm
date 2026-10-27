@@ -1,0 +1,309 @@
+{
+  "scope": "two original group lookup members; compile/archive only",
+  "sources": [
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/getent_gr.c",
+      "makefile": "libc-34.1/libc/netinfo/Makefile",
+      "variable": "CFILES",
+      "group": "netinfo",
+      "defines": [
+        "_getgrent",
+        "_setgrent",
+        "_endgrent"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/getgrent.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "__old_getgrent",
+        "__old_setgrent",
+        "__old_endgrent",
+        "__old_getgrgid",
+        "__old_getgrnam",
+        "__old_setgrfile"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "root": "kernel",
+      "path": "kern/mach_host.h",
+      "sha256": "0c98f7a4363185ac8f6ae507016678ea6100c13fd269fce45a0249fc523b2f8a"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/mach_types.h",
+      "sha256": "96c43ef9b5fd45479cfccb9c119e95084fdc172e4186316a1e9024c071432258"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/std_types.h",
+      "sha256": "23fa3d0f23ff8213b3460586a16936eae6bd988f463ab67c2ef0e91cadd5110d"
+    },
+    {
+      "root": "kernel",
+      "path": "next/boolean.h",
+      "sha256": "c9d59224bd05e02bcc93177a3b0c879fb62c31d743f8811d983909bb51a8e5fc"
+    },
+    {
+      "root": "kernel",
+      "path": "next/kern_return.h",
+      "sha256": "7960e97cd68701219bcfca139287ff7ea5f3820604d4c44811d420863adf594e"
+    },
+    {
+      "root": "kernel",
+      "path": "next/reg.h",
+      "sha256": "c2e5920e02027d6fe1de1381fcd8c19f73fa635b4b7068ac7dbe4a74ad8e58b2"
+    },
+    {
+      "root": "kernel",
+      "path": "next/thread_status.h",
+      "sha256": "f21956320badbc4fa829f31c283aa2ccbe4eec3c5462b5b7bf520a13e7e0609e"
+    },
+    {
+      "root": "kernel",
+      "path": "next/vm_types.h",
+      "sha256": "31cc9d322c4c45edcc1b8d66cbfc64fc2aeed2974df243622f1b24c019592bbb"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/boolean.h",
+      "sha256": "c2fa2ed3392e444ca7e141660c81e3fcdfbead19705d0a63b3643b97c6c4a288"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/features.h",
+      "sha256": "9352588df7ab97e4f46e6d3177f39edf401b9524e4845365f7595a193349be4f"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/host_info.h",
+      "sha256": "910f0989e983a985cd4a2fc12af8a285452aa65e8431ee98b661d9dcf5c2a701"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/kern_return.h",
+      "sha256": "ab408647c121b023f10bd0a9634ed1b25256feeb45acd959513e260e59899a30"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/mach_extra.h",
+      "sha256": "24127e21d03bda72513d2a8badbeff2fbf93c06ae0eaa009a55aebf911ae877d"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/machine.h",
+      "sha256": "4c58eba289a8ecbeed9d2e8416aa371c557921a57fe19e30581f6a4b99c50c41"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/message.h",
+      "sha256": "ed7e5ac885bf5d2f9862f413478fd8d1ebfd0115d7564cde3e644b002064bd1d"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/netport.h",
+      "sha256": "82f8f2cc6aebceba74f201d35551b5844fb61507a2d3f28ed180d5cc9d3d5dde"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/policy.h",
+      "sha256": "60eb0e12848c82506cf9a7d22950ae458e8e29c8696be68849012c55f9bbf473"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/port.h",
+      "sha256": "0e1b03d46ab78625c6c358ccdbbbae9cc411675d1b700e7cf5276e251c3103be"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/processor_info.h",
+      "sha256": "4fac8804ac62600d118558357dad5b7b104d1be85058e6229ce2fcb970779b75"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/task_info.h",
+      "sha256": "9d7521c0f5359d8a4e343eb92eeb7f9dcfcc58ea6c35e7dcd0630d7f957c2525"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/task_special_ports.h",
+      "sha256": "6c5fc281466b06693b3589609faae13124e767b0a904d66563b810a1986c7473"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_info.h",
+      "sha256": "5571820a80b2e41617dfcbea3cba75d039e3dd629a07ee58f5ffb9bb3f5dae6a"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_special_ports.h",
+      "sha256": "5bfb1978e2b633c0324163ea8085653a085ca4a633bb3d95a481733ae32031d9"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_status.h",
+      "sha256": "6ee2b1ff709a3596d72fda5c9a3612863f24c8249753bc5119bd43d6d18fa029"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_switch.h",
+      "sha256": "67702b55c4867cd65be72681151e04b81d05eb36fd57517b0803590dac297f5e"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time.h",
+      "sha256": "2d3f08816484c19051ef8bc2d75f02c40469fc2886fd08c117c35fd19df8de1b"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time_value.h",
+      "sha256": "e568c943aad42803fd93b7fc38f1d3fc05dcf931109e4f2e1b51b340afd15177"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/types.h",
+      "sha256": "986c63d5ed18893e5a18831bfdebd8eb1fe74c30b7b7c32ddd688f211083ebad"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/memory_object.h",
+      "sha256": "9a0bcdc64f65f83fd7f22d52ea8607488c5303309ebaff882d38ca24870e0785"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_inherit.h",
+      "sha256": "5be4a4c1e09752544521ed0079666fde76452c99c3e6107c26d0bdbd11ade868"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_prot.h",
+      "sha256": "fb32022169fc77848d465b2d010d647b67032a10da3a0daf9067dd093725d590"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_statistics.h",
+      "sha256": "ab71cc21c543aa707d334ca0819f3af8ed37f96bef5ee9b311030ca46ac63f39"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/Makefile",
+      "sha256": "e7c16e3e479cbc4080745ebcdc069dd34f106d6120305b2758e48d31ccf0628d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/getgrent.c",
+      "sha256": "64c114f08fde575dcc0f5a4052df452bdda684a20723836a0e6ef9f77bffce89"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/Makefile",
+      "sha256": "7d7d7ebc96cf201c252acbcaa8383a4063e9db112c8a2ae2ce2a2297790f1ebc"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/getent_gr.c",
+      "sha256": "3b6a6ee7e91dc0aa4d74fae9844583a27e85bbcec67cfe092497c259e484f567"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/lu_utils.h",
+      "sha256": "885a4fa54579978c47a331e4eb54984c5f93c54e9b90523781da710446b572d3"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/grp.h",
+      "sha256": "58a8f315ad2b2946f52739aa9e056f502f96a740422f148fe35e3109481629ac"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach.h",
+      "sha256": "2823bb99d2f3a478567d6f8576d304278cae8454ee3da978103cf85cecb1259b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach_extra.h",
+      "sha256": "0679b99d023ed568885bb4c9d855a89bd3780681fa8bf5ae018651bba3d9323f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach_init.h",
+      "sha256": "e77b9476a77bb947e20413a6336d00eab7bfedb981c2bb3f817446c0a1925d0d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/netinfo/lookup_types.h",
+      "sha256": "262dc8ca92c0c10fa45e18fb270407bebc6a61f4ce94fa7e10242130b041d5bb"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/types.h",
+      "sha256": "9efca003b2a6bde8952cc55a625d4d18cfb1cb2412eb9ae5c7c6d254cc7bc6f3"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/xdr.h",
+      "sha256": "8fec7230110e0463e61b39c64f4401bf84aae171503222082c87e832e8f6d16c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpcsvc/ypclnt.h",
+      "sha256": "8f012a2a5ae0ea96cb305306971a209eab4c57657e06086d87b85a8feef5c2e6"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdarg.h",
+      "sha256": "86fc0e894ead4c9343abc161895868a1cfb60bea8ebb11fd3207f0c456e00445"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stddef.h",
+      "sha256": "95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdio.h",
+      "sha256": "ac45b2a6c9ee94d752609cc514a23f0d3ca84edb56af78b534f1a967ef401813"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdlib.h",
+      "sha256": "983cc1e2eef0c329dadf3a9775f5cfe78e48e7637e741e2d0e381238a7175c61"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/string.h",
+      "sha256": "fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/time.h",
+      "sha256": "2d6710c3847ebaadecf12a16e969b0b402dace084651b74ebe4482c9e58f6164"
+    },
+    {
+      "root": "mach",
+      "path": "mach_host.h",
+      "sha256": "658234da7e81c2e1089ab49cf55af393d5b4950068408b1adcc1ddd04aab8cbd"
+    },
+    {
+      "root": "mach",
+      "path": "mach_interface.h",
+      "sha256": "a96362d6df68e64af927a570c916925f2a06685e84c5bd86d4158d576cab940f"
+    },
+    {
+      "root": "netinfo",
+      "path": "_lu_types.h",
+      "sha256": "01d8ef6fd37ad888a7d8e93617d9c297426eb67f33b20b3a9c104bd51468ce09"
+    },
+    {
+      "root": "netinfo",
+      "path": "lookup.h",
+      "sha256": "76624a59d08f6b4da37fc8639d2d2c6380dc2bf2337dc680fafb9211319563fa"
+    }
+  ]
+}
