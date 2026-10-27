@@ -307,6 +307,14 @@ class RuntimeArchiveImportTest < Minitest::Test
       error.message)
   end
 
+  def test_current_profile_selectors_resolve_to_distinct_checked_in_profiles
+    paths = %w[current-o0 current-o1].map do |name|
+      NextstepRuntimeArchiveImport.profile_path_for_name(name)
+    end
+    assert_equal 2, paths.uniq.length
+    paths.each { |path| assert File.file?(path), path }
+  end
+
   def test_rejects_unknown_profile_name_before_creating_package
     _stdout, stderr = capture_io do
       @cli_status = NextstepRuntimeArchiveImport.run_cli([

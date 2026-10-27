@@ -12,7 +12,9 @@ module NextstepRuntimeArchiveImport
   PROFILE_PATHS = {
     'legacy' => File.join(__dir__, 'libc-runtime-archive-import-profile.json'),
     'expanded-o0' => File.join(__dir__, 'libc-runtime-archive-import-expanded-o0-profile.json'),
-    'expanded-o1' => File.join(__dir__, 'libc-runtime-archive-import-expanded-o1-profile.json')
+    'expanded-o1' => File.join(__dir__, 'libc-runtime-archive-import-expanded-o1-profile.json'),
+    'current-o0' => File.join(__dir__, 'libc-runtime-archive-import-current-o0-profile.json'),
+    'current-o1' => File.join(__dir__, 'libc-runtime-archive-import-current-o1-profile.json')
   }.freeze
   DEFAULT_PROFILE_NAME = 'legacy'
   PROFILE_FORMAT = 'nextstep-original-libc-runtime-import-profile-v1'
@@ -629,7 +631,7 @@ module NextstepRuntimeArchiveImport
   def self.run_cli(argv)
     options = { profile_name: DEFAULT_PROFILE_NAME }
     OptionParser.new do |parser|
-      parser.banner = 'Usage: libc-runtime-archive-import.rb --mode verify|import|check [--profile-name legacy|expanded-o0|expanded-o1] --receipt FILE --input-dir DIR --guest-dir DIR [--output-dir DIR --build-root DIR]'
+      parser.banner = 'Usage: libc-runtime-archive-import.rb --mode verify|import|check [--profile-name legacy|expanded-o0|expanded-o1|current-o0|current-o1] --receipt FILE --input-dir DIR --guest-dir DIR [--output-dir DIR --build-root DIR]'
       parser.on('--mode MODE', %w[verify import check]) { |value| options[:mode] = value }
       parser.on('--profile-name NAME', 'Select a checked-in runtime import profile') do |value|
         options[:profile_name] = value
