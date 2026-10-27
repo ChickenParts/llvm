@@ -382,7 +382,7 @@ endforeach()
 if(NEXT_ENABLE_APPROVED_CACHEIMPL_REPAIR AND NEXT_ENABLE_APPROVED_FONTSHOW_REPAIR)
   add_custom_target(nextstep-windowserver-repair-behavior-tests
     COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_repair_behavior.rb"
-      "${NEXT_APPROVED_REPAIR_DIR}"
+      "${NEXT_APPROVED_REPAIR_DIR}" "${NEXT_SOURCE_ROOT}/fonts"
     DEPENDS nextstep-windowserver-approved-repair-identity
       "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_repair_behavior.rb"
     VERBATIM)

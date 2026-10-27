@@ -29,6 +29,23 @@ Dir.mktmpdir('windowserver-repairs-', '/mnt/build/llvm') do |tmp|
     text, status = run.call(profile, '--verify')
     abort "#{profile} verify: #{text}" unless status.success?
   end
+  %w[cacheimpl fontshow].each do |selected|
+    other = selected == 'cacheimpl' ? 'fontshow' : 'cacheimpl'
+    path = File.join(output, "#{other}.c")
+    bytes = File.binread(path)
+    File.binwrite(path, 'tampered')
+    %w[--verify --stage].each do |mode|
+      text, status = run.call(selected, mode)
+      abort "#{selected} #{mode} accepted tampered #{other}" if status.success?
+    end
+    File.binwrite(path, bytes)
+    File.unlink(path)
+    File.symlink(File.join(source, 'fonts', "#{other}.c"), path)
+    text, status = run.call(selected, '--verify')
+    abort "#{selected} accepted symlinked #{other}" if status.success?
+    File.unlink(path)
+    File.binwrite(path, bytes)
+  end
   text, status = run.call('unknown')
   abort 'unknown profile accepted' if status.success?
   text, status = run.call('cacheimpl', '--stage', source, File.join(source, 'derived'))
