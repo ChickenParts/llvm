@@ -457,6 +457,7 @@ private:
 struct SymtabEntry {
   Symbol *sym;
   size_t strx;
+  size_t indirectStrx = 0;
 };
 
 struct StabsEntry {

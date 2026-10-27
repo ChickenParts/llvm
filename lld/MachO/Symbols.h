@@ -353,8 +353,8 @@ public:
 };
 
 // Represents N_INDR symbols. Note that if we are given valid, linkable inputs,
-// then all AliasSymbol instances will be converted into one of the other Symbol
-// types after `createAliases()` runs.
+// then AliasSymbol instances are converted into other Symbol types after
+// `createAliases()` runs, except unresolved aliases retained in MH_OBJECT.
 class AliasSymbol final : public Symbol {
 public:
   AliasSymbol(InputFile *file, StringRef name, StringRef aliasedName,

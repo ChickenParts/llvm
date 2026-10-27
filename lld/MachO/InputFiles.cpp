@@ -999,7 +999,9 @@ macho::Symbol *ObjFile::parseNonSectionSymbol(const NList &sym,
       symtab->addPendingAlias(name, aliasedName, this, isPrivateExtern);
     auto *alias = make<AliasSymbol>(this, name, aliasedName, isPrivateExtern);
     aliases.push_back(alias);
-    return alias;
+    // Relocations must follow the prevailing symbol as it is resolved in
+    // place, including when an indirect symbol survives a relocatable link.
+    return target->isNeXTStatic() ? symtab->find(name) : alias;
   }
   case N_PBUD:
     error("TODO: support symbols of type N_PBUD");
