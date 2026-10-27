@@ -1,0 +1,14 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+require 'json';require 'tmpdir';require 'digest';require 'open3'
+abort 'expected checker, objects JSON and checker arguments' if ARGV.size < 3
+checker,objects,*args=ARGV;original=JSON.parse(File.read(objects)); object=original.fetch('object_paths').find{|p|File.basename(p)=='qsort.c.o'};abort 'qsort object missing' unless object
+Dir.mktmpdir('direct-c-object-identity') do |dir|
+ copy=File.join(dir,'qsort.c.o'); bytes=File.binread(object); bytes.setbyte(bytes.size-1,bytes.getbyte(bytes.size-1)^1); File.binwrite(copy,bytes)
+ old_plan=original.fetch('plans').delete(object);plan=JSON.parse(File.read(old_plan)); old_sidecar=plan.fetch('sidecar'); sidecar=JSON.parse(File.read(old_sidecar));new_sidecar=File.join(dir,'qsort.c.o.json');plan['object']=copy;plan['sidecar']=new_sidecar
+ new_plan=File.join(dir,'plan.json');File.write(new_plan,JSON.generate(plan));sidecar['object']=copy;sidecar['object_sha256']=Digest::SHA256.file(copy).hexdigest;sidecar['plan_sha256']=Digest::SHA256.file(new_plan).hexdigest;sidecar['argv'].map!{|v|v==object ? copy : v};File.write(new_sidecar,JSON.generate(sidecar))
+ original['object_paths'].map!{|p|p==object ? copy : p};original['plans'][copy]=new_plan;modified=File.join(dir,'objects.json');File.write(modified,JSON.generate(original));receipt=File.join(dir,'receipt.json')
+ out,err,status=Open3.capture3('ruby',checker,*args,'--objects-json',modified,'--receipt',receipt)
+ abort "object tampering was not rejected as an archive identity mismatch: #{out}#{err}" if status.success? || !err.include?('archive member identity mismatch')
+ puts 'tampered object rejected by archive member identity check'
+end
