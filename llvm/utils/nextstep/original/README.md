@@ -357,6 +357,12 @@ installed `pscrt0.o`. Qualification still requires the genuine original `indr`
 and runtime/guest checks. The common `__objcInit` declaration remains, but
 POSTSCRIPT removes its startup call.
 
+Measured O0/O1 startup objects have passed genuine original `indr -n`
+processing and [bounded static guest qualification](../../../docs/plans/2026-10-27-next-postscript-startup-guest.md),
+including ordinary/PostScript hook contrasts and crossed negative controls.
+That evidence qualifies the pinned outputs only. The raw target does not run
+`indr`, install `pscrt0.o`, or establish WindowServer/Objective-C runtime support.
+
 Original libc Mach interfaces and C archive are optional staged targets:
 
 ```sh
