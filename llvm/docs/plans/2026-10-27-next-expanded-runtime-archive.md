@@ -160,3 +160,34 @@ representative260/8192/10240-byte files and length0 for the log
 (baseline/cold-result.png). The frozen evidence copy remains byte-identical.
 The cold-boot guest and one-shot NBD server exited, and the host-visible
 process check found no remaining QEMU, NBD server or debugger.
+
+### Preliminary candidate passes the matched durability control
+
+The QEMU session froze a preliminary binary SHA256
+78ee4a777203a4654a4d0ed11bb40b7796f23e8f761bebcdec1eb329bed1d1c9,
+using the same public base/configuration plus only the eight-line MMU patch
+(SHA256 47f4090c8b778911aab23b644358100dba7e5642626b56a4469c1a6e1d7a77b4).
+For non-store translations with MODIFIED clear, the patch withholds cached
+write permission so the first store must walk the page tables and set the bit.
+
+On a fresh child with the same kernel, ROM, CPU, memory, timing and unchanged
+probe, cached exit0 and all25 fsync0 results are followed by exact25/25 byte
+matches after sync, QMP exit and immutable-image extraction. The log persists
+with all25 fsync0 lines and failures0. Kernel and probe hashes match their
+pins. Independent cold boot reports correct260/8192/10240-byte representative
+lengths and the2504-byte log, with25 fsync0 lines and failures0. This contrasts
+with the matched baseline's5/25 matches and empty log.
+
+Evidence: /mnt/build/llvm/next256-diagnosis-20261027/candidate/
+launch.json, frozen.json, results-frozen/validation.json, probe-01.png and
+cold-result.png. The immutable evidence copy SHA256 is
+97a30fc6396d3a39add131747c7d41ce0cf7a5ee5a5ca3199203d889a4a4f450.
+
+This establishes a positive matched guest control, not final QEMU integration
+or complete archive acceptance. CPU regression corrections, independent
+reviews and QEMU integration remain owned by the NeXT/QEMU session; #256 stays
+open pending those gates. Root is retrying archive staging experimentally in
+/mnt/build/llvm/next217-expanded-fixed-mmu-20261027/, preserving all previous
+failure artifacts. Before running archive tools, verify every extracted input
+from a stopped image against the unchanged492-file manifest. No original
+sources or shared compiler changes are involved.
