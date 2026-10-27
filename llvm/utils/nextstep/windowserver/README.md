@@ -63,4 +63,5 @@ or guest runtime acceptance is claimed. The unrelated mouse and trace proposals 
 With both profiles enabled, `ninja -C BUILD nextstep-windowserver-repair-behavior-tests`
 compiles extracted source functions into a host fixture with bounded stubs. It
 checks displaced-entry cleanup, oversized-entry data ownership, and full matrix
-storage through the flush call. It does not execute the target server.
+storage through the flush call. Separate runs substitute each original call as
+a negative control. The fixture does not execute the target server.

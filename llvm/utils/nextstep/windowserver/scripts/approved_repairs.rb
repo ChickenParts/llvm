@@ -47,6 +47,13 @@ abort 'derived SHA-256 mismatch' unless Digest::SHA256.hexdigest(result) == resu
 if File.directory?(output)
   unexpected = Dir.children(output) - %w[cacheimpl.c fontshow.c]
   abort "unexpected derived output: #{unexpected.join(', ')}" unless unexpected.empty?
+  Dir.children(output).each do |name|
+    existing = File.join(output, name)
+    expected = REPAIRS.fetch(name.delete_suffix('.c'))[2]
+    unless !File.symlink?(existing) && File.file?(existing) && Digest::SHA256.file(existing).hexdigest == expected
+      abort "existing derived output mismatch: #{name}"
+    end
+  end
 end
 path = File.join(output, "#{profile}.c")
 abort 'output is symlink' if File.symlink?(path)
