@@ -315,6 +315,34 @@ class RuntimeArchiveImportTest < Minitest::Test
     paths.each { |path| assert File.file?(path), path }
   end
 
+  def test_postscript_startup_name_selects_only_pscrt0_output
+    @profile["startup_object_name"] = "pscrt0.o"
+    @artifacts["pscrt0.o"] = @artifacts.delete(CSU)
+    File.rename(File.join(@input, CSU), File.join(@input, "pscrt0.o"))
+    @profile["artifact_sha256"]["pscrt0.o"] = @profile["artifact_sha256"].delete(CSU)
+    importer.import!(receipt_path: @receipt_path, input_dir: @input,
+      guest_dir: @guest, output_dir: @output, build_root: @build_root)
+    assert_equal @artifacts.fetch("pscrt0.o"), File.binread(File.join(@output, "pscrt0.o"))
+    refute File.exist?(File.join(@output, CSU))
+    assert importer.check!(receipt_path: @receipt_path, input_dir: @input,
+      guest_dir: @guest, output_dir: @output, build_root: @build_root)
+  end
+
+  def test_rejects_invalid_startup_object_names
+    [nil, "", "../crt0.o", "other.o", 4].each do |name|
+      error = assert_raises(NextstepRuntimeArchiveImport::Failure) do
+        NextstepRuntimeArchiveImport::Importer.new(profile: @profile.merge("startup_object_name" => name))
+      end
+      assert_match(/startup_object_name/, error.message)
+    end
+  end
+
+  def test_postscript_profile_selectors_are_checked_in
+    %w[current-ps-o0 current-ps-o1].each do |name|
+      assert File.file?(NextstepRuntimeArchiveImport.profile_path_for_name(name))
+    end
+  end
+
   def test_rejects_unknown_profile_name_before_creating_package
     _stdout, stderr = capture_io do
       @cli_status = NextstepRuntimeArchiveImport.run_cli([

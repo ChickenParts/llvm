@@ -651,6 +651,8 @@ external profile file cannot replace the maintained byte identities.
 | `expanded-o1` | 251 | 241 | 198 | 439 | 4 |
 | `current-o0` | 251 | 241 | 198 | 439 | 4 |
 | `current-o1` | 251 | 241 | 198 | 439 | 4 |
+| `current-ps-o0` | 252 | 241 | 198 | 439 | 4 |
+| `current-ps-o1` | 252 | 241 | 198 | 439 | 4 |
 
 The legacy `libc-runtime-archive-import-profile.json` pins the receipt
 SHA-256, input and artifact hashes, 110 raw members, 189 derived `IND_LIST`
@@ -684,6 +686,18 @@ CSU is profile-specific. Original archive and guest evidence bytes are
 preserved, including the real eight-status ledger. These selectors import only
 the measured frozen outputs; they do not perform a new build or installation.
 
+The `current-ps-o0` and `current-ps-o1` selectors import the same current
+archives with the qualified PostScript startup object named `pscrt0.o`. Their
+normalized receipts and inputs are under
+`/mnt/build/llvm/next217-postscript-import-20261027/o0/` and `o1/`. The
+ordinary `crt0.raw.o` remains an archive derivation input; the additional
+`pscrt0.raw.o` and final `pscrt0.o` come from the genuine PostScript `indr`
+qualification. Guest evidence retains the original controller and all sixteen
+statuses, including four expected negative controls. The four selected guest
+binaries are the positive PostScript startup, allocation, port and passwd
+probes. The receipt pins the PostScript acceptance alongside the existing
+archive preparation and version provenance. This imports frozen bytes only.
+
 The accepted expanded evidence is staged locally under
 `/mnt/build/llvm/next217-expanded-import-20261027/o0/` and `o1/`, each containing
 `acceptance.json`, `input/` and `guest/`. Only directory and artifact filenames
@@ -709,7 +723,7 @@ ninja -C /mnt/build/llvm/next217-expanded-import-20261027/build-o0 \
 
 For O1, select `expanded-o1` and use the `o1/` evidence and a distinct build
 directory. The direct Ruby interface uses `--profile-name` with the same
-five choices and defaults to `legacy`. These are frozen accepted profiles,
+seven choices and defaults to `legacy`. These are frozen accepted profiles,
 not a facility for importing unqualified archives or replaying the original
 archive recipe against newly compiled objects.
 
