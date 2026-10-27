@@ -8,7 +8,7 @@ require 'pathname'
 require 'shellwords'
 opt = {}
 OptionParser.new do |p|
-  %w[source-root sdk manifest build-root archive compiler ar nm receipt].each { |name| p.on("--#{name} VALUE") { |v| opt[name] = v } }
+  %w[source-root sdk manifest build-root archive compiler ar nm receipt resource-flag].each { |name| p.on("--#{name} VALUE") { |v| opt[name] = v } }
 end.parse!
 abort 'unexpected arguments' unless ARGV.empty?
 begin
@@ -41,7 +41,8 @@ begin
     members, err, status = Open3.capture3(opt['ar'], 't', opt['archive'])
     abort "archive read failed: #{err}" unless status.success?
     abort 'archive members differ from recipe' unless members.lines.map(&:strip) == objects.map { |o| File.basename(o) }
-    objects.each do |object|
+    records = {}
+    objects.zip(sources).each do |object, source|
       abort "missing object: #{object}" unless File.file?(object)
       contents, err, status = Open3.capture3(opt['ar'], 'p', opt['archive'], File.basename(object), binmode: true)
       abort "archive object differs: #{object}: #{err}" unless status.success? && contents.start_with?(File.binread(object)) && contents.byteslice(File.size(object)..).match?(/\A\n{0,7}\z/)
@@ -50,10 +51,26 @@ begin
       deps = Shellwords.split(File.read(object + '.d').gsub("\\\n", ' ').sub(/\A.*?:/, ''))
       abort "empty dependency list: #{object}" if deps.empty?
       deps.each { |d| abort "unpinned dependency: #{d}" unless pins.key?(File.expand_path(d, build)) }
+      record = JSON.parse(File.read(object + '.provenance.json'))
+      abort "invalid provenance format: #{object}" unless record.fetch('format') == 'next-libm-compile-v1'
+      expected_compiler = {'path' => File.realpath(opt['compiler']), 'sha256' => Digest::SHA256.file(opt['compiler']).hexdigest}
+      abort "compiler identity changed: #{object}" unless record.fetch('compiler') == expected_compiler
+      expected_argv = [opt['compiler'], '--target=m68k-next-nextstep', "--sysroot=#{roots['sdk']}",
+        "-I#{roots['source']}/libc-34.1/usr.include", "-I#{roots['source']}/cc-31.1/include",
+        '-DIEEE', '-DINLINE_MATH', '-DNeXT_MOD', '-Xclang', '-target-feature', '-Xclang', '+native-fpu',
+        '-Xclang', '-target-feature', '-Xclang', '+fpu-emulation', '-mcpu=M68040', '-std=gnu89',
+        '-fcommon', '-fwritable-strings', '-fno-builtin', '-fno-stack-protector', '-fno-pic',
+        '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-O0']
+      expected_argv << opt['resource-flag'] if opt['resource-flag']
+      expected_argv.concat(['-MD', '-MF', object + '.d', '-c', File.join(roots['source'], source.fetch('path')), '-o', object])
+      abort "compile argv mismatch: #{object}" unless record.fetch('argv') == expected_argv
+      actual_inputs = deps.map { |d| File.expand_path(d, build) }.uniq.sort.to_h { |d| [d, pins.fetch(d)] }
+      abort "compile input identities mismatch: #{object}" unless record.fetch('inputs') == actual_inputs
+      abort "compile object identity mismatch: #{object}" unless record.fetch('object_sha256') == Digest::SHA256.file(object).hexdigest
+      records[object] = record
     end
-    commands, err, status = Open3.capture3('ninja', '-C', build, '-t', 'commands', 'nextstep-original-libm-provider-archive')
-    abort "cannot read Ninja commands: #{err}" unless status.success?
-    receipt = {'format'=>'next-original-libm-provider-receipt-v1', 'compiler'=>{'path'=>File.realpath(opt['compiler']), 'sha256'=>Digest::SHA256.file(opt['compiler']).hexdigest}, 'inputs'=>pins, 'objects'=>objects.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }, 'archive'=>{'path'=>opt['archive'], 'sha256'=>Digest::SHA256.file(opt['archive']).hexdigest}, 'commands'=>commands.lines.map(&:chomp)}
+    receipt = {'format'=>'next-original-libm-provider-receipt-v2', 'inputs'=>pins,
+      'objects'=>records, 'archive'=>{'path'=>opt['archive'], 'sha256'=>Digest::SHA256.file(opt['archive']).hexdigest}}
     File.write(opt['receipt'], JSON.pretty_generate(receipt) + "\n")
   end
   puts "Verified #{sources.size} original libm providers and #{pins.size} pinned inputs"
