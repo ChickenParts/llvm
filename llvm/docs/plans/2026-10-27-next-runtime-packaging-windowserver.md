@@ -28,14 +28,14 @@ Independent work assignments:
   actual missing historical libc membership/functionality, separately from
   intentional duplicates, variant objects and libdb/ObjC companions. Map the
   #217 acceptance checklist to measured evidence and remaining limits.
-- [ ] Startup agent: build the original POSTSCRIPT-specific raw CSU through
+- [x] Startup agent: build the original POSTSCRIPT-specific raw CSU through
   a separate opt-in native target. Review ordinary-CSU independence, startup
   relocations and maintained Ninja checks. Genuine indr and guest execution
   remain later gates; ordinary crt0 is not a replacement for pscrt0.
-- [ ] Root: review specification compliance, then implementation quality;
+- [x] Root: review specification compliance, then implementation quality;
   independently run maintained packaging acceptance. Coordinate any guest
   execution centrally using owned headless children and stopped-image checks.
-- [ ] Root: integrate reviewed commits by rebase, push each commit, record
+- [x] Root: integrate reviewed commits by rebase, push each commit, record
   exact results and update #217/#167 as warranted.
 
 All implementation/review agents use gpt-6.1-terra with high reasoning for this
@@ -99,3 +99,33 @@ group. Generated version metadata adds the 241st archive member. These are
 source declarations, not a count of missing APIs or a prerequisite to build
 WindowServer. Inventory and report:
 /mnt/build/llvm/next217-current-coverage-20261027/{inventory.json,REPORT.md}.
+
+## Original PostScript startup prerequisite
+
+The separate opt-in nextstep-original-libc-postscript-csu-relocatable target
+builds pscrt0.raw.o with the original POSTSCRIPT preprocessing selection and
+source-built init_shlibs.o. Its native raw pipeline does not translate assembly
+or substitute for genuine indr. Independent SPEC and QUALITY reviews approve
+after adding maintained Ninja checks for transitive default/ordinary target
+isolation, the initializer file dependency and ordinary versus PostScript
+Objective-C startup semantics. The ordinary CSU target remains unchanged.
+
+Actual initializer deletion/rebuild triggers PostScript relinking, restores
+identical initializer/PostScript bytes and leaves the ordinary baseline hash
+unchanged. The PostScript raw object is 4e15c53f03d9; ordinary raw object is
+32fee2748bc1 in the dedicated minimal configuration. Root independently builds
+and checks the same bytes. This is raw-object acceptance only: no transformed
+pscrt0, WindowServer link, PS.VM or guest qualification is claimed.
+
+Agent commits through 5072d1add9d3 are rebased onto packaging as 3e7e82aaed6f,
+c5d547c6a87f and a14c7e054060. Agent source/hash/rebuild evidence is under
+/mnt/build/llvm/next217-postscript-csu-20261027/; root acceptance is under
+/mnt/build/llvm/next217-postscript-csu-root-acceptance-20261027/.
+
+Fresh combined integration configuration also passes the maintained PostScript
+check, current-o0 package import/check and importer tests (21/91, no failures).
+/mnt/build/llvm/next217-parallel-integrated-20261027/ACCEPTANCE.json pins logs,
+combined artifacts and unchanged shared compiler. No guest was launched in this
+batch. Next acceptance steps are genuine original indr processing and a bounded
+startup guest check, followed by a source-faithful WindowServer link when its
+separate source/prototype contracts are resolved.
