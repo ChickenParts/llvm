@@ -146,7 +146,7 @@ The earlier generator-only `ACCEPTANCE.json` is retained separately.
 
 Remaining #217 acceptance work:
 
-- [ ] Promote the qualified passwd/network provider recipe into guarded,
+- [x] Promote the qualified passwd/network provider recipe into guarded,
   default-off maintained CMake/Ninja targets, including generated-input pins.
 - [ ] Reconstruct the historical combined source-built archive selection,
   ordering, index and IND_LIST indirections, rather than promoting the raw
@@ -154,3 +154,6 @@ Remaining #217 acceptance work:
 - [ ] Broaden local passwd/XDR tests, then separately qualify real NetInfo/YP
   service behavior. This checkpoint proves the bounded single-user root
   lookups, not network-server interoperability or the whole OS.
+
+Maintained-target implementation/validation: `2026-10-27-next-passwd-provider-targets.md`.
+The new target's actual objects also pass the bounded static guest lookups at O0/O1.

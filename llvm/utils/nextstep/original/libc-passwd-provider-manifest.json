@@ -1,0 +1,1611 @@
+{
+  "format": "next-original-passwd-providers-v1",
+  "sources": [
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/getpwent.c",
+      "name": "getpwent",
+      "language": "c",
+      "recipe": "libc-34.1/libc/gen/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__old_endpwent", "T"],
+        ["__old_getpwent", "T"],
+        ["__old_getpwnam", "T"],
+        ["__old_getpwuid", "T"],
+        ["__old_setpwent", "T"],
+        ["__old_setpwfile", "T"],
+        ["_calloc", "U"],
+        ["_dbm_close", "U"],
+        ["_dbm_fetch", "U"],
+        ["_dbm_open", "U"],
+        ["_endnetgrent", "U"],
+        ["_fclose", "U"],
+        ["_fgets", "U"],
+        ["_flock", "U"],
+        ["_fopen", "U"],
+        ["_free", "U"],
+        ["_getnetgrent", "U"],
+        ["_innetgr", "U"],
+        ["_malloc", "U"],
+        ["_memmove", "U"],
+        ["_rewind", "U"],
+        ["_setnetgrent", "U"],
+        ["_setpwent", "U"],
+        ["_sprintf", "U"],
+        ["_strcmp", "U"],
+        ["_strcpy", "U"],
+        ["_strlen", "U"],
+        ["_strncpy", "U"],
+        ["_strtol", "U"],
+        ["_usingypmap", "U"],
+        ["_yp_bind", "U"],
+        ["_yp_first", "U"],
+        ["_yp_match", "U"],
+        ["_yp_next", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/lu_utils.c",
+      "name": "lu_utils",
+      "language": "c",
+      "recipe": "libc-34.1/libc/netinfo/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__lu_port", "S"],
+        ["__lu_running", "T"],
+        ["__lu_setport", "T"],
+        ["_bootstrap_look_up", "U"],
+        ["_bootstrap_port", "U"],
+        ["_port_deallocate", "U"],
+        ["_port_status", "U"],
+        ["_task_self_", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/getent_pw.c",
+      "name": "getent_pw",
+      "language": "c",
+      "recipe": "libc-34.1/libc/netinfo/Makefile",
+      "flags": [
+        "-fnext-pointer-target-qualifier-compat",
+        "-DEXPORT_BOOLEAN"
+      ],
+      "symbols": [
+        ["__lookup_all", "U"],
+        ["__lookup_link", "U"],
+        ["__lookup_one", "U"],
+        ["__lu_port", "U"],
+        ["__lu_running", "U"],
+        ["__old_endpwent", "U"],
+        ["__old_getpwent", "U"],
+        ["__old_getpwnam", "U"],
+        ["__old_getpwuid", "U"],
+        ["__old_setpwent", "U"],
+        ["__old_setpwfile", "U"],
+        ["_bzero", "U"],
+        ["_endpwent", "T"],
+        ["_free", "U"],
+        ["_getpwent", "T"],
+        ["_getpwnam", "T"],
+        ["_getpwuid", "T"],
+        ["_htonl", "U"],
+        ["_setpwent", "T"],
+        ["_setpwfile", "T"],
+        ["_task_self_", "U"],
+        ["_vm_deallocate", "U"],
+        ["_xdr__lu_passwd", "U"],
+        ["_xdr__lu_passwd_ptr", "U"],
+        ["_xdr__lu_string", "U"],
+        ["_xdr_free", "U"],
+        ["_xdr_int", "U"],
+        ["_xdrmem_create", "U"]
+      ]
+    },
+    {
+      "root": "netinfo",
+      "path": "_lu_types_xdr.c",
+      "name": "_lu_types_xdr",
+      "language": "c",
+      "recipe": "libc-34.1/libc/netinfo/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_xdr__lu_aliasent", "T"],
+        ["_xdr__lu_aliasent_ptr", "T"],
+        ["_xdr__lu_bootp_ent", "T"],
+        ["_xdr__lu_bootp_ent_ptr", "T"],
+        ["_xdr__lu_bootparams_ent", "T"],
+        ["_xdr__lu_bootparams_ent_ptr", "T"],
+        ["_xdr__lu_group", "T"],
+        ["_xdr__lu_group_ptr", "T"],
+        ["_xdr__lu_hostent", "T"],
+        ["_xdr__lu_hostent_ptr", "T"],
+        ["_xdr__lu_innetgr_args", "T"],
+        ["_xdr__lu_mntent", "T"],
+        ["_xdr__lu_mntent_ptr", "T"],
+        ["_xdr__lu_netent", "T"],
+        ["_xdr__lu_netent_ptr", "T"],
+        ["_xdr__lu_netgrent", "T"],
+        ["_xdr__lu_passwd", "T"],
+        ["_xdr__lu_passwd_ptr", "T"],
+        ["_xdr__lu_prdb_ent", "T"],
+        ["_xdr__lu_prdb_ent_ptr", "T"],
+        ["_xdr__lu_prdb_property", "T"],
+        ["_xdr__lu_protoent", "T"],
+        ["_xdr__lu_protoent_ptr", "T"],
+        ["_xdr__lu_rpcent", "T"],
+        ["_xdr__lu_rpcent_ptr", "T"],
+        ["_xdr__lu_servent", "T"],
+        ["_xdr__lu_servent_ptr", "T"],
+        ["_xdr__lu_string", "T"],
+        ["_xdr_array", "U"],
+        ["_xdr_int", "U"],
+        ["_xdr_opaque", "U"],
+        ["_xdr_pointer", "U"],
+        ["_xdr_string", "U"],
+        ["_xdr_u_long", "U"]
+      ]
+    },
+    {
+      "root": "netinfo",
+      "path": "lookupUser.c",
+      "name": "lookupUser",
+      "language": "c",
+      "recipe": "libc-34.1/libc/netinfo/Makefile",
+      "flags": [
+        "-DEXPORT_BOOLEAN"
+      ],
+      "symbols": [
+        ["__lookup_all", "T"],
+        ["__lookup_link", "T"],
+        ["__lookup_one", "T"],
+        ["__lookup_ooall", "T"],
+        ["_memmove", "U"],
+        ["_mig_dealloc_reply_port", "U"],
+        ["_mig_get_reply_port", "U"],
+        ["_msg_rpc", "U"],
+        ["_strncpy", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr.c",
+      "name": "xdr",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_free", "U"],
+        ["_malloc", "U"],
+        ["_strlen", "U"],
+        ["_syslog", "U"],
+        ["_xdr_bool", "T"],
+        ["_xdr_bytes", "T"],
+        ["_xdr_char", "T"],
+        ["_xdr_enum", "T"],
+        ["_xdr_free", "T"],
+        ["_xdr_int", "T"],
+        ["_xdr_long", "T"],
+        ["_xdr_netobj", "T"],
+        ["_xdr_opaque", "T"],
+        ["_xdr_short", "T"],
+        ["_xdr_string", "T"],
+        ["_xdr_u_char", "T"],
+        ["_xdr_u_int", "T"],
+        ["_xdr_u_long", "T"],
+        ["_xdr_u_short", "T"],
+        ["_xdr_union", "T"],
+        ["_xdr_void", "T"],
+        ["_xdr_wrapstring", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_array.c",
+      "name": "xdr_array",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_bzero", "U"],
+        ["_free", "U"],
+        ["_malloc", "U"],
+        ["_syslog", "U"],
+        ["_xdr_array", "T"],
+        ["_xdr_u_int", "U"],
+        ["_xdr_vector", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_mem.c",
+      "name": "xdr_mem",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_bcopy", "U"],
+        ["_htonl", "U"],
+        ["_ntohl", "U"],
+        ["_xdrmem_create", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_reference.c",
+      "name": "xdr_reference",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_bzero", "U"],
+        ["_free", "U"],
+        ["_malloc", "U"],
+        ["_syslog", "U"],
+        ["_xdr_bool", "U"],
+        ["_xdr_pointer", "T"],
+        ["_xdr_reference", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/net/htonl.s",
+      "name": "htonl",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/net/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_htonl", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/net/ntohl.s",
+      "name": "ntohl",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/net/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_ntohl", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/ndbm.c",
+      "name": "ndbm",
+      "language": "c",
+      "recipe": "libc-34.1/libc/gen/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__iob", "U"],
+        ["_close", "U"],
+        ["_dbm_close", "T"],
+        ["_dbm_delete", "T"],
+        ["_dbm_fetch", "T"],
+        ["_dbm_firstkey", "T"],
+        ["_dbm_forder", "T"],
+        ["_dbm_nextkey", "T"],
+        ["_dbm_open", "T"],
+        ["_dbm_store", "T"],
+        ["_errno", "U"],
+        ["_fprintf", "U"],
+        ["_free", "U"],
+        ["_fstat", "U"],
+        ["_lseek", "U"],
+        ["_malloc", "U"],
+        ["_memcmp", "U"],
+        ["_memmove", "U"],
+        ["_memset", "U"],
+        ["_open", "U"],
+        ["_read", "U"],
+        ["_strcat", "U"],
+        ["_strcpy", "U"],
+        ["_write", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/net/getnetgrent.c",
+      "name": "getnetgrent",
+      "language": "c",
+      "recipe": "libc-34.1/libc/net/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__iob", "U"],
+        ["__old_endnetgrent", "T"],
+        ["__old_getnetgrent", "T"],
+        ["__old_setnetgrent", "T"],
+        ["_calloc", "U"],
+        ["_endnetgrent", "U"],
+        ["_fprintf", "U"],
+        ["_free", "U"],
+        ["_malloc", "U"],
+        ["_strchr", "U"],
+        ["_strcmp", "U"],
+        ["_strcpy", "U"],
+        ["_strlen", "U"],
+        ["_strncpy", "U"],
+        ["_strpbrk", "U"],
+        ["_usingypmap", "U"],
+        ["_yp_match", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/net/innetgr.c",
+      "name": "innetgr",
+      "language": "c",
+      "recipe": "libc-34.1/libc/net/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__iob", "U"],
+        ["__old_innetgr", "T"],
+        ["_calloc", "U"],
+        ["_fprintf", "U"],
+        ["_free", "U"],
+        ["_malloc", "U"],
+        ["_strchr", "U"],
+        ["_strcmp", "U"],
+        ["_strlen", "U"],
+        ["_strncmp", "U"],
+        ["_strpbrk", "U"],
+        ["_usingypmap", "U"],
+        ["_yp_match", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_bind.c",
+      "name": "yp_bind",
+      "language": "c",
+      "recipe": "libc-34.1/libc/yp/Makefile",
+      "flags": [
+        "-fgnu-static-redecl"
+      ],
+      "symbols": [
+        ["__iob", "U"],
+        ["__yp_dobind", "T"],
+        ["__ypserv_timeout", "U"],
+        ["__ypsleeptime", "U"],
+        ["_bind", "U"],
+        ["_clntudp_bufcreate", "U"],
+        ["_close", "U"],
+        ["_connect", "U"],
+        ["_errno", "U"],
+        ["_fcntl", "U"],
+        ["_flock", "U"],
+        ["_fprintf", "U"],
+        ["_free", "U"],
+        ["_getdomainname", "U"],
+        ["_geteuid", "U"],
+        ["_getpid", "U"],
+        ["_getsockname", "U"],
+        ["_htonl", "U"],
+        ["_htons", "U"],
+        ["_lseek", "U"],
+        ["_malloc", "U"],
+        ["_memset", "U"],
+        ["_open", "U"],
+        ["_read", "U"],
+        ["_sleep", "U"],
+        ["_socket", "U"],
+        ["_strcat", "U"],
+        ["_strcmp", "U"],
+        ["_strcpy", "U"],
+        ["_strlen", "U"],
+        ["_usingypmap", "T"],
+        ["_xdr_pmap", "U"],
+        ["_xdr_u_long", "U"],
+        ["_xdr_void", "U"],
+        ["_xdr_ypbind_resp", "U"],
+        ["_xdr_ypdomain_wrap_string", "U"],
+        ["_yp_bind", "T"],
+        ["_yp_get_default_domain", "T"],
+        ["_yp_match", "U"],
+        ["_yp_unbind", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_match.c",
+      "name": "yp_match",
+      "language": "c",
+      "recipe": "libc-34.1/libc/yp/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__xdr_yprequest", "U"],
+        ["__xdr_ypresponse", "U"],
+        ["__yp_dobind", "U"],
+        ["__ypserv_timeout", "U"],
+        ["__ypsleeptime", "U"],
+        ["_free", "U"],
+        ["_gettimeofday", "U"],
+        ["_malloc", "U"],
+        ["_memcmp", "U"],
+        ["_memmove", "U"],
+        ["_memset", "U"],
+        ["_sleep", "U"],
+        ["_strcmp", "U"],
+        ["_strcpy", "U"],
+        ["_strlen", "U"],
+        ["_xdr_ypreq_key", "U"],
+        ["_xdr_ypresp_val", "U"],
+        ["_yp_match", "T"],
+        ["_yp_unbind", "U"],
+        ["_ypprot_err", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_enum.c",
+      "name": "yp_enum",
+      "language": "c",
+      "recipe": "libc-34.1/libc/yp/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__xdr_yprequest", "U"],
+        ["__xdr_ypresponse", "U"],
+        ["__yp_dobind", "U"],
+        ["__ypserv_timeout", "U"],
+        ["__ypsleeptime", "U"],
+        ["_bcmp", "U"],
+        ["_bcopy", "U"],
+        ["_free", "U"],
+        ["_malloc", "U"],
+        ["_sleep", "U"],
+        ["_strlen", "U"],
+        ["_v1prot_dofirst", "T"],
+        ["_v1prot_donext", "T"],
+        ["_xdr_ypreq_key", "U"],
+        ["_xdr_ypreq_nokey", "U"],
+        ["_xdr_ypresp_key_val", "U"],
+        ["_yp_first", "T"],
+        ["_yp_next", "T"],
+        ["_yp_unbind", "U"],
+        ["_ypprot_err", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_data.c",
+      "name": "yp_data",
+      "language": "c",
+      "recipe": "libc-34.1/libc/yp/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__yp_data_padding", "S"],
+        ["__ypserv_timeout", "D"],
+        ["__ypsleeptime", "D"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/getent_netgr.c",
+      "name": "getent_netgr",
+      "language": "c",
+      "recipe": "libc-34.1/libc/netinfo/Makefile",
+      "flags": [
+        "-DEXPORT_BOOLEAN"
+      ],
+      "symbols": [
+        ["__lookup_all", "U"],
+        ["__lookup_link", "U"],
+        ["__lookup_one", "U"],
+        ["__lu_port", "U"],
+        ["__lu_running", "U"],
+        ["__old_endnetgrent", "U"],
+        ["__old_getnetgrent", "U"],
+        ["__old_innetgr", "U"],
+        ["__old_setnetgrent", "U"],
+        ["_bzero", "U"],
+        ["_endnetgrent", "T"],
+        ["_getnetgrent", "T"],
+        ["_innetgr", "T"],
+        ["_lu_getnetgrent", "T"],
+        ["_setnetgrent", "T"],
+        ["_task_self_", "U"],
+        ["_vm_deallocate", "U"],
+        ["_xdr__lu_innetgr_args", "U"],
+        ["_xdr__lu_netgrent", "U"],
+        ["_xdr_free", "U"],
+        ["_xdr_int", "U"],
+        ["_xdrmem_create", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/ypxdr.c",
+      "name": "ypxdr",
+      "language": "c",
+      "recipe": "libc-34.1/libc/yp/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_xdr_bytes", "U"],
+        ["_xdr_datum", "T"],
+        ["_xdr_opaque", "U"],
+        ["_xdr_string", "U"],
+        ["_xdr_u_long", "U"],
+        ["_xdr_union", "U"],
+        ["_xdr_yp_binding", "T"],
+        ["_xdr_yp_inaddr", "T"],
+        ["_xdr_ypbind_resp", "T"],
+        ["_xdr_ypdomain_wrap_string", "T"],
+        ["_xdr_ypmap_parms", "T"],
+        ["_xdr_ypmap_wrap_string", "T"],
+        ["_xdr_ypowner_wrap_string", "T"],
+        ["_xdr_ypreq_key", "T"],
+        ["_xdr_ypreq_nokey", "T"],
+        ["_xdr_ypresp_key_val", "T"],
+        ["_xdr_ypresp_val", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/ypv1_xdr.c",
+      "name": "ypv1_xdr",
+      "language": "c",
+      "recipe": "libc-34.1/libc/yp/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__xdr_ypbind_oldsetdom", "T"],
+        ["__xdr_yprequest", "T"],
+        ["__xdr_ypresponse", "T"],
+        ["_xdr_union", "U"],
+        ["_xdr_yp_binding", "U"],
+        ["_xdr_ypdomain_wrap_string", "U"],
+        ["_xdr_ypmap_parms", "U"],
+        ["_xdr_ypreq_key", "U"],
+        ["_xdr_ypreq_nokey", "U"],
+        ["_xdr_ypresp_key_val", "U"],
+        ["_xdr_ypresp_val", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/ypprot_err.c",
+      "name": "ypprot_err",
+      "language": "c",
+      "recipe": "libc-34.1/libc/yp/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_ypprot_err", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/clnt_udp.c",
+      "name": "clnt_udp",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__null_auth", "U"],
+        ["__rpc_dtablesize", "U"],
+        ["__seterr_reply", "U"],
+        ["_authnone_create", "U"],
+        ["_bindresvport", "U"],
+        ["_clntudp_bufcreate", "T"],
+        ["_clntudp_create", "T"],
+        ["_close", "U"],
+        ["_errno", "U"],
+        ["_free", "U"],
+        ["_getpid", "U"],
+        ["_gettimeofday", "U"],
+        ["_htons", "U"],
+        ["_ioctl", "U"],
+        ["_malloc", "U"],
+        ["_memset", "U"],
+        ["_pmap_getport", "U"],
+        ["_recvfrom", "U"],
+        ["_rpc_createerr", "U"],
+        ["_select", "U"],
+        ["_sendto", "U"],
+        ["_socket", "U"],
+        ["_syslog", "U"],
+        ["_xdr_callhdr", "U"],
+        ["_xdr_opaque_auth", "U"],
+        ["_xdr_replymsg", "U"],
+        ["_xdrmem_create", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/pmap_prot.c",
+      "name": "pmap_prot",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_xdr_pmap", "T"],
+        ["_xdr_u_long", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/compat-sys5/strpbrk.c",
+      "name": "strpbrk",
+      "language": "c",
+      "recipe": "libc-34.1/libc/compat-sys5/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_strpbrk", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/net/htons.s",
+      "name": "htons",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/net/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_htons", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/bcmp.s",
+      "name": "bcmp",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/gen/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_bcmp", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/strncmp.s",
+      "name": "strncmp",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/gen/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_strncmp", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/ansi/memcmp.s",
+      "name": "memcmp",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/ansi/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_memcmp", "T"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/bind.s",
+      "name": "bind",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/sys/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_bind", "T"],
+        ["cerror", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/connect.s",
+      "name": "connect",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/sys/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_connect", "T"],
+        ["cerror", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/getsockname.s",
+      "name": "getsockname",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/sys/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_getsockname", "T"],
+        ["cerror", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/getdomainname.s",
+      "name": "getdomainname",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/sys/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_getdomainname", "T"],
+        ["cerror", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/auth_none.c",
+      "name": "auth_none",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__null_auth", "U"],
+        ["_authnone_create", "T"],
+        ["_calloc", "U"],
+        ["_xdr_opaque_auth", "U"],
+        ["_xdrmem_create", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/bindresvport.c",
+      "name": "bindresvport",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_bind", "U"],
+        ["_bindresvport", "T"],
+        ["_bzero", "U"],
+        ["_errno", "U"],
+        ["_getpid", "U"],
+        ["_htons", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/pmap_getport.c",
+      "name": "pmap_getport",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_clntudp_bufcreate", "U"],
+        ["_close", "U"],
+        ["_htons", "U"],
+        ["_pmap_getport", "T"],
+        ["_rpc_createerr", "U"],
+        ["_xdr_pmap", "U"],
+        ["_xdr_u_short", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_prot.c",
+      "name": "rpc_prot",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__seterr_reply", "T"],
+        ["_xdr_accepted_reply", "T"],
+        ["_xdr_bytes", "U"],
+        ["_xdr_callhdr", "T"],
+        ["_xdr_des_block", "T"],
+        ["_xdr_enum", "U"],
+        ["_xdr_opaque", "U"],
+        ["_xdr_opaque_auth", "T"],
+        ["_xdr_rejected_reply", "T"],
+        ["_xdr_replymsg", "T"],
+        ["_xdr_u_long", "U"],
+        ["_xdr_union", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_comdata.c",
+      "name": "rpc_comdata",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__null_auth", "S"],
+        ["__rpc_comdata_padding", "S"],
+        ["_rpc_createerr", "S"],
+        ["_svc_fdset", "S"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_dtablesz.c",
+      "name": "rpc_dtablesz",
+      "language": "c",
+      "recipe": "libc-34.1/libc/rpc/Makefile",
+      "flags": [],
+      "symbols": [
+        ["__rpc_dtablesize", "T"],
+        ["_getdtablesize", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/recvfrom.s",
+      "name": "recvfrom",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/sys/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_recvfrom", "T"],
+        ["cerror", "U"]
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/select.s",
+      "name": "select",
+      "language": "asm",
+      "recipe": "libc-34.1/libc/next/sys/Makefile",
+      "flags": [],
+      "symbols": [
+        ["_select", "T"],
+        ["cerror", "U"]
+      ]
+    }
+  ],
+  "files": [
+    {
+      "root": "kernel",
+      "path": "kern/assert.h",
+      "sha256": "c5795d0ce35bb04a7b5bebc94d15ac68efc211e6f6a497c42454af97b5965e5e"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/mach_host.h",
+      "sha256": "0c98f7a4363185ac8f6ae507016678ea6100c13fd269fce45a0249fc523b2f8a"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/mach_types.h",
+      "sha256": "96c43ef9b5fd45479cfccb9c119e95084fdc172e4186316a1e9024c071432258"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/std_types.h",
+      "sha256": "23fa3d0f23ff8213b3460586a16936eae6bd988f463ab67c2ef0e91cadd5110d"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/boolean.h",
+      "sha256": "c9d59224bd05e02bcc93177a3b0c879fb62c31d743f8811d983909bb51a8e5fc"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/kern_return.h",
+      "sha256": "7960e97cd68701219bcfca139287ff7ea5f3820604d4c44811d420863adf594e"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/machparam.h",
+      "sha256": "5930ba01cebb849c018ac2497206a28d761ce62aaec4527382e8617e96ccd629"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/signal.h",
+      "sha256": "92784a22233cd49ff3607233658383bbfaa30fef49d7795879adcba3674d6701"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/thread_status.h",
+      "sha256": "f21956320badbc4fa829f31c283aa2ccbe4eec3c5462b5b7bf520a13e7e0609e"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/vm_types.h",
+      "sha256": "31cc9d322c4c45edcc1b8d66cbfc64fc2aeed2974df243622f1b24c019592bbb"
+    },
+    {
+      "root": "kernel",
+      "path": "net/if.h",
+      "sha256": "e3dd08d1bfe530f3c19431f8c7c8e949b6c80430c177af7b24109fc4e1d1df3e"
+    },
+    {
+      "root": "kernel",
+      "path": "net/if_arp.h",
+      "sha256": "32788f882993ae9f775bc771212b50115a17969c6e40c6239f7c09fc70e9ab9b"
+    },
+    {
+      "root": "kernel",
+      "path": "net/netbuf.h",
+      "sha256": "16ef51e987b10d89b47af39c2ec34dbeda75a2709984b277f1e1125c25702b4b"
+    },
+    {
+      "root": "kernel",
+      "path": "net/netif.h",
+      "sha256": "00d166017f46164f81a9ca566ead21ba5216fb0cd4f7c2ab6c0c3fe4710ccd82"
+    },
+    {
+      "root": "kernel",
+      "path": "netinet/in.h",
+      "sha256": "d47ffc0418e91ce40d151ac49408dbb62079cf477f9a9c138d66df21bc4bd1ec"
+    },
+    {
+      "root": "kernel",
+      "path": "next/eventc.h",
+      "sha256": "325685ba4bdb4c239ee77f838456a2b743b5f940d6792c873206aae0589ef567"
+    },
+    {
+      "root": "kernel",
+      "path": "next/reg.h",
+      "sha256": "c2e5920e02027d6fe1de1381fcd8c19f73fa635b4b7068ac7dbe4a74ad8e58b2"
+    },
+    {
+      "root": "kernel",
+      "path": "next/syscall_sw.h",
+      "sha256": "ba6c23502c4fe0f67046c894224a63274a147f78773d53a34f54babed5100b9f"
+    },
+    {
+      "root": "kernel",
+      "path": "next/vm_param.h",
+      "sha256": "7c84d843eda87f2bd92688c37486fa2056c4ff7a67ac2dc8c3d813205eb9e7fe"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/boolean.h",
+      "sha256": "c2fa2ed3392e444ca7e141660c81e3fcdfbead19705d0a63b3643b97c6c4a288"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/errno.h",
+      "sha256": "05a0c73e9d51a7a7dc17513c8610077a22e979dde037499baa75931941a48610"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/fcntl.h",
+      "sha256": "b734203bb5f083ee9a00213d76bea02643addae03ecd3c1e2f1b44f6fa7c1455"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/features.h",
+      "sha256": "9352588df7ab97e4f46e6d3177f39edf401b9524e4845365f7595a193349be4f"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/file.h",
+      "sha256": "f75df65ff3caea022ae306a4df1ac1eae8f8dfd92e05c9bff4dba7a1b41d8e58"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/host_info.h",
+      "sha256": "910f0989e983a985cd4a2fc12af8a285452aa65e8431ee98b661d9dcf5c2a701"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ioctl.h",
+      "sha256": "8f4f9b47b496cb867ea8d8fcbc2e098d63ecbacfd7aae1109821efffa7244402"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/kern_return.h",
+      "sha256": "ab408647c121b023f10bd0a9634ed1b25256feeb45acd959513e260e59899a30"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/mach_extra.h",
+      "sha256": "24127e21d03bda72513d2a8badbeff2fbf93c06ae0eaa009a55aebf911ae877d"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/machine.h",
+      "sha256": "4c58eba289a8ecbeed9d2e8416aa371c557921a57fe19e30581f6a4b99c50c41"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/message.h",
+      "sha256": "ed7e5ac885bf5d2f9862f413478fd8d1ebfd0115d7564cde3e644b002064bd1d"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/mig_errors.h",
+      "sha256": "23bdaaef05eb167319fdb192f6a0ab8aa818f5a8e6dfdd5c27ab0c7deca618e2"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/msg_type.h",
+      "sha256": "955ef77588f5001f6233929e2195e6efdbc86abbc6127742d3e0f1f6fb888b2f"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/netport.h",
+      "sha256": "82f8f2cc6aebceba74f201d35551b5844fb61507a2d3f28ed180d5cc9d3d5dde"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/param.h",
+      "sha256": "53f75d83194544eba00d6c23597e15acb814d29e2376a79bb3a143bd93918a78"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/policy.h",
+      "sha256": "60eb0e12848c82506cf9a7d22950ae458e8e29c8696be68849012c55f9bbf473"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/port.h",
+      "sha256": "0e1b03d46ab78625c6c358ccdbbbae9cc411675d1b700e7cf5276e251c3103be"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/processor_info.h",
+      "sha256": "4fac8804ac62600d118558357dad5b7b104d1be85058e6229ce2fcb970779b75"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/signal.h",
+      "sha256": "2dd427b0448c2794a51a7dc35e039ab35041043d6d3b24f5bac1a4d1b4ef78a5"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/socket.h",
+      "sha256": "b2dfa08a86e98cc09e0f056caffdace8365712b87e3dcff6f68f1ab1e5ff0a56"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/stat.h",
+      "sha256": "05cba3342b97903246ec89883ebb46b78e9f6c9d7def6923f4e868e6c3f9e290"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/syslog.h",
+      "sha256": "cd60e40054cf00256e2f0aac699424240c82170846dd18208af4145890c4c6d4"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/task_info.h",
+      "sha256": "9d7521c0f5359d8a4e343eb92eeb7f9dcfcc58ea6c35e7dcd0630d7f957c2525"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/task_special_ports.h",
+      "sha256": "6c5fc281466b06693b3589609faae13124e767b0a904d66563b810a1986c7473"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_info.h",
+      "sha256": "5571820a80b2e41617dfcbea3cba75d039e3dd629a07ee58f5ffb9bb3f5dae6a"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_special_ports.h",
+      "sha256": "5bfb1978e2b633c0324163ea8085653a085ca4a633bb3d95a481733ae32031d9"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_status.h",
+      "sha256": "6ee2b1ff709a3596d72fda5c9a3612863f24c8249753bc5119bd43d6d18fa029"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_switch.h",
+      "sha256": "67702b55c4867cd65be72681151e04b81d05eb36fd57517b0803590dac297f5e"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time.h",
+      "sha256": "2d3f08816484c19051ef8bc2d75f02c40469fc2886fd08c117c35fd19df8de1b"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time_value.h",
+      "sha256": "e568c943aad42803fd93b7fc38f1d3fc05dcf931109e4f2e1b51b340afd15177"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ttychars.h",
+      "sha256": "a2a8aa8ef4e780505308cb385cf35a309ed23b4cfdbafa0ee11d7d7a4200b24e"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ttydev.h",
+      "sha256": "d62957c4be8ce8a51327d4a148b74c870f50af6a903ae02c759106cc853279b4"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/types.h",
+      "sha256": "986c63d5ed18893e5a18831bfdebd8eb1fe74c30b7b7c32ddd688f211083ebad"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/memory_object.h",
+      "sha256": "9a0bcdc64f65f83fd7f22d52ea8607488c5303309ebaff882d38ca24870e0785"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_inherit.h",
+      "sha256": "5be4a4c1e09752544521ed0079666fde76452c99c3e6107c26d0bdbd11ade868"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_prot.h",
+      "sha256": "fb32022169fc77848d465b2d010d647b67032a10da3a0daf9067dd093725d590"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_statistics.h",
+      "sha256": "ab71cc21c543aa707d334ca0819f3af8ed37f96bef5ee9b311030ca46ac63f39"
+    },
+    {
+      "root": "mach",
+      "path": "mach_host.h",
+      "sha256": "658234da7e81c2e1089ab49cf55af393d5b4950068408b1adcc1ddd04aab8cbd"
+    },
+    {
+      "root": "mach",
+      "path": "mach_interface.h",
+      "sha256": "a96362d6df68e64af927a570c916925f2a06685e84c5bd86d4158d576cab940f"
+    },
+    {
+      "root": "mach",
+      "path": "servers/bootstrap.h",
+      "sha256": "fb763159d6c9a7a938c510254bc14980d2cb8c7e0ca73dc85760d166bbc1d9c6"
+    },
+    {
+      "root": "netinfo",
+      "path": "_lu_types.h",
+      "sha256": "01d8ef6fd37ad888a7d8e93617d9c297426eb67f33b20b3a9c104bd51468ce09"
+    },
+    {
+      "root": "netinfo",
+      "path": "_lu_types_xdr.c",
+      "sha256": "adbb538665e0bc8136654cbe6783eeeda74a5ae5f46272ffe8358c4e25655798"
+    },
+    {
+      "root": "netinfo",
+      "path": "lookup.h",
+      "sha256": "76624a59d08f6b4da37fc8639d2d2c6380dc2bf2337dc680fafb9211319563fa"
+    },
+    {
+      "root": "netinfo",
+      "path": "lookupUser.c",
+      "sha256": "902a9a1044c7815d5d96a34a9300c2510421a944320bfaeae40a3cc1c370a278"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/compat-sys5/Makefile",
+      "sha256": "13ed552af4f2b5c3f048b7e4b4d46ba5dca5b57093593bff165abcf491697f4f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/compat-sys5/strpbrk.c",
+      "sha256": "4e8dc37cbee6c6c63302ce74a16eccfcb411b6cebbd67872b8d63713c4081212"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/Makefile",
+      "sha256": "e7c16e3e479cbc4080745ebcdc069dd34f106d6120305b2758e48d31ccf0628d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/getpwent.c",
+      "sha256": "ee5f713537389d9db0a2d02ac26cb8925d50c7d5d671ce684a10919674c6beb2"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/ndbm.c",
+      "sha256": "a8bfcd70de41b3263fdf954662851d6383608f61e5403118b6aec7ce1903026c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/net/Makefile",
+      "sha256": "efb26152ada678a4f5108b5dca857a8f3402af0a754090041d49ef448aa57c24"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/net/getnetgrent.c",
+      "sha256": "e29e21e0e5b10fc7ca90af06bd41e4a39ad942991e6677e1b1e199c3ce77bc82"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/net/innetgr.c",
+      "sha256": "29d76e9d636dbd83242d08a30898ab20fb55f008bfe7360b65ff2f3b5f310aba"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/Makefile",
+      "sha256": "7d7d7ebc96cf201c252acbcaa8383a4063e9db112c8a2ae2ce2a2297790f1ebc"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/getent_netgr.c",
+      "sha256": "c063183e4ea6db61df7d3212b20002a61553c0826c39154a58c934bee1aeb832"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/getent_pw.c",
+      "sha256": "144d4beb3589b8af41328303b0097679825dd0d4beec0a29a31c5d7fd8859847"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/lu_utils.c",
+      "sha256": "da4b345be15645f19e26e020df872b4e9e0851689a13efbf63b7b60dfcb6261b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/netinfo/lu_utils.h",
+      "sha256": "885a4fa54579978c47a331e4eb54984c5f93c54e9b90523781da710446b572d3"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/ansi/Makefile",
+      "sha256": "517da6a1cb34014b01a88f560de832d752505f5c7894828d3dc6bf18ae3bdde6"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/ansi/memcmp.s",
+      "sha256": "e325c1f194804a1338fd2a10aac2207898703ce37661a6c4719cafc96cc4bf52"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/cframe.h",
+      "sha256": "26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/Makefile",
+      "sha256": "1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/bcmp.s",
+      "sha256": "6617a3e48d3d3ed82e3a0bec7e28ba3ff19a6190fddbe0a89b1bb7dbd3c19f0e"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/strncmp.s",
+      "sha256": "7a5ad9e56395ffc366bdd314b4558585883a60228cf3ad06e40b4b38c14b16ea"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/net/Makefile",
+      "sha256": "475273d856df31953552d113302dc0ad986cbea946d4b279d81b5e1bab0a139b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/net/htonl.s",
+      "sha256": "b36b528c9e9097f86cccf16a3e907dc24edf38a16552c2e27deada4f5e0b967d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/net/htons.s",
+      "sha256": "e66912cf6618e4aa9f2431c0821e5bb41cb46b1ca27871deb9a72b118484d6bd"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/net/ntohl.s",
+      "sha256": "15714cf760c6d9f3031ed07593edd40f16f246c73365544b2430c228186c2204"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/Makefile",
+      "sha256": "183fd055d24a3cd459053d910780f6d02225a2776af44e79f5b00fcf8f5ff32a"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/SYS.h",
+      "sha256": "190e331b751b1e27a517dd7d93c8bd9e757cf896eb8fbebc5bada7428fb42ecf"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/bind.s",
+      "sha256": "6e54d67579896f59b9a707ecd45cce453559511d1200ea5c8e162fa0c7cd627e"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/cframe.h",
+      "sha256": "26fb074f251d979ea631ef2922134f696df736c96e04e4e1dbad7643abdbe0d0"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/connect.s",
+      "sha256": "9f32fa1df65aae380dab49a2197e59f5cbeb1a7a70c35678f42eb3b031e7e006"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/getdomainname.s",
+      "sha256": "9170c1d86c98965a8a752dbbd9df27063836714bb4314635918eab7c933b50ee"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/getsockname.s",
+      "sha256": "4b4c1719986000d408dec19c6e2044adc51910fba53544fd48c3f5f4b6241148"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/recvfrom.s",
+      "sha256": "3bd948fd157c370f50bb2b5b6ada47f358ff125f605da111813ea149c615a15e"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/select.s",
+      "sha256": "2bb11c3367075a076decae00a7d318cb0ba04fceed734feb77a20d61363df007"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/sys/syscall.h",
+      "sha256": "f21b4f651ac2564d1eb4d625e7b7604e7993d7f96237beeb923c4d151783eaa7"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/Makefile",
+      "sha256": "c0c959084c31d047e6e75017b2b6ab6f48e1a910f2d12d9b8383d1635ac2bdb6"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/auth_none.c",
+      "sha256": "55e5017072c0f1e34e729310839e4a4a5091f052e07c18dd7f3b766b51fc1c39"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/bindresvport.c",
+      "sha256": "8f7e4d6fea12210d5a1f7b4a0e574bb69cdd0da3f4c5e04a26bea57788586f4d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/clnt_udp.c",
+      "sha256": "b23ff2bf0d29849cfbf4b51c3db7b68aef22e93a78d8b165a5d5099f2f428d80"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/pmap_getport.c",
+      "sha256": "e07cef474995457ebea6bea68014a5044053a866dbf407c89ae27ace99d74df2"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/pmap_prot.c",
+      "sha256": "fbb65d044ad13ad93c83852dda425308c279cd20179e2ccdf14b3680e7ece09f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_comdata.c",
+      "sha256": "639a83b29dcad039c823e08469575a0a215d9e4442415bf8d918e1ca3673e6ce"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_dtablesz.c",
+      "sha256": "c77538e3ecd1f892b5f2eab252d84799777a057939420797aa1d540422d627ab"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_prot.c",
+      "sha256": "f4124b6f46112a584682b3d7dbdc26550c11fc275d4b2b64c2be22eb68de09a1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr.c",
+      "sha256": "8c5551963510194c5add71ec4367fa1ed521a03b27a5fb42eb3cfbc1020d23e2"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_array.c",
+      "sha256": "48d6420f51436fefd8addefaaea1f243be809d6136dde55ab37bc34857dac005"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_mem.c",
+      "sha256": "e60a30045a4461c9a9d396b90791b62357bd87160401c708e62a188ed508a21c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_reference.c",
+      "sha256": "6c3085c5b2549b6dc3a571245e86404116fe23220b273b319a13cc8f6f6fd7b5"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/Makefile",
+      "sha256": "4eb784ee2d1da3e06be67ba48e178d14d727925c751d3930a0d7a81db17b69b2"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_bind.c",
+      "sha256": "e2265bdf3b3d2b902f1481aad2298e47ff3a8914f0d8f4699ba82ddfca650a99"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_data.c",
+      "sha256": "9fe6f5471bdf7da0a5332a246bcb3ba97f3e066b410489ce9021052e7c0398d8"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_enum.c",
+      "sha256": "adac2379926c991e2aca51186a51a179f2296b319a387803ef2efdf0f6917be1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/yp_match.c",
+      "sha256": "96b5f9c0bf5ea66943b34d2e0a95e05bb382be381ab11a87272b345eaeaf9dd3"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/ypprot_err.c",
+      "sha256": "a098f43827340d108ea120156f6f9a601bead701fa811f529899d2fe85c18ef5"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/ypv1_xdr.c",
+      "sha256": "15f41deac166788a60bf6094a88751211560a3f81c91728dae65956b29b47dfc"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/yp/ypxdr.c",
+      "sha256": "310bc95a8bc2e695efe2f77d7ca644527daaf6e02731f2348ab7d6c5d031c9e2"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/ctype.h",
+      "sha256": "87cc1011ea5b62c208d7bc3afec60dfac800ee898736651b1f67cb57d3c4bf33"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/errno.h",
+      "sha256": "46f2cf00491f34a2ee28c447ab4f43a8954a9d60124a8945bed428e6e30c28b1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/fcntl.h",
+      "sha256": "f115a2a4faa95455f20359ed8c50e5887db7b50088ffeae4a3d8846a554ebffe"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach.h",
+      "sha256": "2823bb99d2f3a478567d6f8576d304278cae8454ee3da978103cf85cecb1259b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach_extra.h",
+      "sha256": "0679b99d023ed568885bb4c9d855a89bd3780681fa8bf5ae018651bba3d9323f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach_init.h",
+      "sha256": "e77b9476a77bb947e20413a6336d00eab7bfedb981c2bb3f817446c0a1925d0d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/ndbm.h",
+      "sha256": "fc8ea006509de543b5f509311efc3eb48f1b3a89feb9bd5a082449d9b555ddb4"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/netdb.h",
+      "sha256": "7492f635cc885a917150f0dee2bcf766e3728cb987ab500757b646e5881b4d00"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/netinfo/_lu_types.x",
+      "sha256": "d5652e02c1f6c0b7a94fcfade0811df7ed27a45dc4cc2b84cf9712d41d5feca0"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/netinfo/lookup.defs",
+      "sha256": "a288607c27548aa04322af7a92d2d1440808c371b717d9c6e94923b3b02bcbfb"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/netinfo/lookup_types.h",
+      "sha256": "262dc8ca92c0c10fa45e18fb270407bebc6a61f4ce94fa7e10242130b041d5bb"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/pwd.h",
+      "sha256": "8a5f2e82c9d3db1123ab61157f03fa5f078a76d2b9516f208e0ead2efa03de39"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/auth.h",
+      "sha256": "3a40181ced4e669c2e62d3e6c022d48bb95ec84118cd87438073beb78e84fcd5"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/auth_des.h",
+      "sha256": "28f6f9b8a23161ec6dace59bc2bf142ac915c4b5fc38ee82cb5d7f351cd18d18"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/auth_unix.h",
+      "sha256": "4bb9fbcdd33a89db7437fd8b6e29f5bc03690b81e5921a0543b09b82bf891917"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/clnt.h",
+      "sha256": "14ad0edb18571c791bebd04b4150e238eeb243274dd07d4363fe6ab518ca6440"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/pmap_clnt.h",
+      "sha256": "a893e3c8946f7b4670d277472632f94188e75368ee5fb297959ce54c29e9219f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/pmap_prot.h",
+      "sha256": "e4a717fc378c4fe16ec7179ef9eeb7e0f776ed7a39000fb7103c18f53e7717f4"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/rpc.h",
+      "sha256": "fcf20dd6e08f9e26c1e86dafef4daabe04836868ecc1aea2ac74acbf449ff8c9"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/rpc_msg.h",
+      "sha256": "1ca9e9fa3e9e561cd78fd364921f6906e168640a7fd3b849b87380e861615917"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/svc.h",
+      "sha256": "c1c494650197727a374b1706b4634cf5fece8bff742fbb6853a1216d42f5b08a"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/svc_auth.h",
+      "sha256": "d8782b1e6c0927009f0fd88f8d45413f491ef1efd842bb1f875a81b5cf831613"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/types.h",
+      "sha256": "9efca003b2a6bde8952cc55a625d4d18cfb1cb2412eb9ae5c7c6d254cc7bc6f3"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/xdr.h",
+      "sha256": "8fec7230110e0463e61b39c64f4401bf84aae171503222082c87e832e8f6d16c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpcsvc/yp_prot.h",
+      "sha256": "1a528e88fe76dd48c4fec6172adaa767b2ebf96c61b7e47c861f94fb2aae213f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpcsvc/ypclnt.h",
+      "sha256": "8f012a2a5ae0ea96cb305306971a209eab4c57657e06086d87b85a8feef5c2e6"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpcsvc/ypv1_prot.h",
+      "sha256": "d9dd21210353ee46127b301a79f1d9450da48ea8a389733c1cdd5ad8cf87c497"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/servers/bootstrap_defs.h",
+      "sha256": "7a48403e6c7521c83938415b25a423c930c7065719669e9aad9ca7e68d731e6a"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdarg.h",
+      "sha256": "86fc0e894ead4c9343abc161895868a1cfb60bea8ebb11fd3207f0c456e00445"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stddef.h",
+      "sha256": "95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdio.h",
+      "sha256": "ac45b2a6c9ee94d752609cc514a23f0d3ca84edb56af78b534f1a967ef401813"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdlib.h",
+      "sha256": "983cc1e2eef0c329dadf3a9775f5cfe78e48e7637e741e2d0e381238a7175c61"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/string.h",
+      "sha256": "fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/strings.h",
+      "sha256": "6b54a27cc144d864d70ba8b0a1c12f0efed9596782178e488b1315aed3554266"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/time.h",
+      "sha256": "2d6710c3847ebaadecf12a16e969b0b402dace084651b74ebe4482c9e58f6164"
+    }
+  ]
+}

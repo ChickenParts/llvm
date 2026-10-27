@@ -635,3 +635,25 @@ command, status, project and revision are checked before compilation. Set
 the guest dependency `/usr/shlib/libsys_s.B.shlib`; it does not bundle that
 runtime. `nextstep-test-original-rpcgen` runs the pinned source, recipe, version
 receipt and output-path mutation checks.
+
+`NEXT_ENABLE_ORIGINAL_LIBC_PASSWD_PROVIDERS=ON` enables the separately qualified
+41-object public passwd closure, including its original XDR, NDBM, netgroup, YP
+and RPC dependencies. It is OFF by default and accepts qualification levels
+`NEXT_OPTIMIZATION_LEVEL=0` or `1`. In addition to the normal project inputs, set:
+
+- `NEXT_LIBC_MACH_KERNEL_ROOT`: matching original mk-108.1 headers.
+- `NEXT_LIBC_PASSWD_MACH_DIR`: qualified original Mach MIG headers.
+- `NEXT_LIBC_PASSWD_NETINFO_DIR`: a directory containing byte-identical qualified
+  `lookup.h`, `lookupUser.c`, `_lu_types.h` and `_lu_types_xdr.c` outputs.
+
+Build `nextstep-original-libc-passwd-providers` with Ninja. The exact original
+source/recipe/header and generated-input pins are checked before compilation;
+the target checks all 41 object symbol sets and compiler dependency files.
+`libc-passwd-providers/objects.json` inventories the resulting objects.
+`nextstep-test-original-libc-passwd-providers` additionally runs the input,
+symbol, header-dependency and output-path mutation tests. No source rewriting,
+replacement generator or SDK import is introduced by these provider targets.
+They do not create the final historical archive or install a finished runtime.
+The authored `libc-passwd-smoke.c` fixture exercises public root name/UID lookups;
+bounded static guest results and archive/service acceptance still outstanding
+are recorded in `llvm/docs/plans/2026-10-26-next-passwd-generation.md`.
