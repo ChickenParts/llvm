@@ -330,6 +330,22 @@ ordinary targets and default build. Run the focused check with:
 ninja -C BUILD nextstep-test-original-libc-postscript-csu
 ```
 
+The independent authored startup fixture provides a test-only `_objcInit`
+function that counts calls, and checks the original argument and environment
+globals. Build its two opt-in objects with:
+
+```sh
+ninja -C BUILD nextstep-original-csu-hook-fixtures
+```
+
+Objects reside under `CMakeFiles/next_csu_hook_expect_0.dir/` and
+`CMakeFiles/next_csu_hook_expect_1.dir/`. Link the expected-zero object with
+the installed PostScript CSU, and expected-one with ordinary CSU; crossing
+them supplies negative controls. A count mismatch exits 1, a startup argument
+or environment mismatch exits 2, and success exits 0. This fixture is not an
+Objective-C runtime and does not qualify one. CSU installation, runtime archive
+selection, linking and guest execution are separate steps.
+
 For the libc-34.1 source examined here, SHA-256 hashes are:
 
 - `next/csu/Makefile`: `5a59a3de791e9e23e522d11f85e7b3f35e00a5ce9dd09f9876955d802ad5cef4`
