@@ -4,7 +4,7 @@ Goal: qualify the expanded original libc subset with historical ordering,
 indirection and sorted indexing, preserving the accepted 110-member package.
 This is an expanded subset, not full original libc or OS completion.
 
-- [ ] Audit the 200-member diagnostic pool and its frozen provenance chain,
+- [x] Audit the 200-member diagnostic pool and its frozen provenance chain,
   two atof providers and 41 maintained passwd providers against original
   libc/Makefile SUBDIR extraction order. Record approved repairs explicitly.
   Exclude the two objc-34 hash providers and the separate 11-member libdb
@@ -13,7 +13,7 @@ This is an expanded subset, not full original libc or OS completion.
   qualifier mode using the shared compiler. Compile a receipt-backed library
   version member through the maintained Ninja target, preserving historical
   version metadata and recording current compiler/overlay Git identities.
-- [ ] Stage only verified member bytes and original source-built archive tools,
+- [x] Stage only verified member bytes and original source-built archive tools,
   original lorder.sh, raw CSU and ANSI_TEST. Record hashes, group membership,
   exclusions, overrides and original tool bootstrap dependencies.
 - [ ] In one owned headless guest, run original lorder/tsort/ar/ranlib for each
@@ -32,3 +32,55 @@ This is an expanded subset, not full original libc or OS completion.
 Artifacts: /mnt/build/llvm/next217-expanded-archive-20261027/. Existing fixed
 archive-import targets remain pinned to their earlier accepted package. No
 original source repairs beyond the previously authorized profiles are allowed.
+
+## Staging checkpoint and #256 acceptance blocker
+
+Luna xhigh's member audit resolves all 244 pinned source records, including six
+qualified Mach MIG outputs and two NetInfo sources. Each profile has 240
+SUBDIR-owned members plus one top-level generated version member. There are no
+same-basename collisions in this selected subset. Two objc-34 hash objects are
+excluded as separately linked companions; libdb remains separate. The inherited
+approved atexit/strcmp/strchr repairs are explicitly recorded; index and atof
+repairs are not applied. The current version member preserves the original
+vers_string metadata and records compiler380159f0ce0e / overlay31099e7c4d72.
+
+Both 241-member pools were staged with original archive tools/scripts. The
+1873920-byte tar transferred byte-identically (SHA256
+7b2530e7efb550b1fdd757d6c47af5291e327e94821b886e00aad0b8304caa1f).
+Ordering/indexing scripts returned zero, but byte validation rejected the
+results: 238 of 492 staged input files differ in the returned bundle. No raw
+archive, fresh IND_LIST, final archive or new-runtime acceptance is claimed.
+The old accepted package is unchanged.
+
+The authored `libc-file-durability-probe.c` isolates the write boundary using the
+retained SDK runtime, independently of the new static runtime. All 25 writes
+and immediate cached readbacks pass for sizes260/512/1416/8192/10240 at five
+source-buffer offsets. All25 explicit fsync(fd) calls return0. After
+fflush/fsync(stdout), sync twice, QMP exit, and extraction from an immutable
+stopped-disk copy through a separate read-only NBD server, only the five
+8192-byte files match. Smaller files have on-disk size0; 10240-byte files have
+only the correct8192-byte prefix; the redirected log is empty.
+
+A cold boot independently confirms size0/8192/8192 for representative
+260/8192/10240-byte files and an empty log. Live-NBD observations alone were
+inconclusive; the immutable image plus cold-boot checks establish the reported
+durability failure. No attribution to LLVM, QEMU, original kernel source or
+disk-image state is established. Source/kernel/emulator controls remain needed.
+Tracked separately in ChickenParts/llvm#256 and sent to the NeXT/QEMU session.
+
+The checked-in probe deliberately treats exit status as cached-write/read
+status only: inspect the fsync output separately and compare persisted bytes
+after a durable checkpoint/cold boot. It creates `/private/tmp/fsync217-*` in a
+disposable guest. Executed source, target Ninja recipe and exact binary remain
+in the artifact root as fsync-probe.c, fsync-probe.ninja and fsync-probe.
+The checked-in source adds explanatory/license comments to that same body.
+
+Evidence: CHECKPOINT.json, member-audit/{README.md,member-map.json,audit.rb},
+expanded-inputs.json, results-transfer/validation.json,
+results-order/input-drift.json and results-fsync-frozen/validation.json.
+The immutable fsync-control disk SHA256 is
+3036a91535134576fc9c681a0fbd572cd6b7242ddd708cb5287dc18e384c6621.
+Screenshots fsync-counts.png and durability-cold-result.png are under
+/mnt/build/llvm/next217-passwd-20261026/guest/. All owned guests/NBD servers are
+stopped and the original parent disk hash remains unchanged. No original
+sources, shared compiler or QEMU code were changed.
