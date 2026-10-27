@@ -13,11 +13,14 @@ def extract(text, from, to)
 end
 Dir.mktmpdir('windowserver-behavior-', '/mnt/build/llvm') do |dir|
   variants = {
-    'derived' => [source, source, true],
-    'original-cache' => [original, source, false],
-    'original-font' => [source, original, false]
+    'derived-displacement' => [source, source, 'd', true],
+    'original-displacement' => [original, source, 'd', false],
+    'derived-oversized' => [source, source, 'o', true],
+    'original-oversized' => [original, source, 'o', false],
+    'derived-matrix' => [source, source, 'm', true],
+    'original-matrix' => [source, original, 'm', false]
   }
-  variants.each do |name, (cache_root, font_root, expected_success)|
+  variants.each do |name, (cache_root, font_root, scenario, expected_success)|
     cache = File.binread(File.join(cache_root, 'cacheimpl.c'))
     font = File.binread(File.join(font_root, 'fontshow.c'))
     cache_functions = extract(cache, 'private procedure FreeHdr(', 'private procedure UnlinkEntry(') +
@@ -61,25 +64,29 @@ Dir.mktmpdir('windowserver-behavior-', '/mnt/build/llvm') do |dir|
         for (i = 0; i < 6; ++i) matrix->value[i] = (float)(i + 1);
       }
     C
-      int main(void) {
+      int main(int argc, char **argv) {
         Procs procs = { free_entry }; Cache cache = {0}; int payload = 7;
         Mtx matrix = {{0}}; DevFlushMaskArgs args = {0}; Object object = {0}; int i;
-        cache.procs = &procs; cache.limit = 10; cache.curSize = 10;
-        displaced.data = &displaced;
-        if (!CacheAddEntry(&cache, 1, &payload, 5) || freed != 1 || cache.availHdrs != &displaced) return 1;
-        cache.availHdrs = NULL; cache.curSize = 0; freed = 0;
-        if (CacheAddEntry(&cache, 2, &payload, 11) || freed != 0 || cache.tooBig != NULL || cache.availHdrs != &fresh) return 2;
-        args.matrix = &matrix; GetShowFlushArgs(&object, &args);
-        if (args.matrix != &matrix || args.horizMetrics != &state.hMetrics || args.vertMetrics != &state.vMetrics) return 3;
-        for (i = 0; i < 6; ++i) if (matrix.value[i] != i + 1) return 4;
+        if (argc != 2) return 5;
+        cache.procs = &procs; cache.limit = 10;
+        if (argv[1][0] == 'd') {
+          cache.curSize = 10; displaced.data = &displaced;
+          if (!CacheAddEntry(&cache, 1, &payload, 5) || freed != 1 || cache.availHdrs != &displaced) return 1;
+        } else if (argv[1][0] == 'o') {
+          if (CacheAddEntry(&cache, 2, &payload, 11) || freed != 0 || cache.tooBig != NULL || cache.availHdrs != &fresh) return 2;
+        } else if (argv[1][0] == 'm') {
+          args.matrix = &matrix; GetShowFlushArgs(&object, &args);
+          if (args.matrix != &matrix || args.horizMetrics != &state.hMetrics || args.vertMetrics != &state.vMetrics) return 3;
+          for (i = 0; i < 6; ++i) if (matrix.value[i] != i + 1) return 4;
+        } else return 5;
         return 0;
       }
     C
     compiler = ENV.fetch('CC', 'cc')
     output, status = Open3.capture2e(compiler, '-std=gnu89', path, '-o', File.join(dir, 'fixture'))
     abort "fixture compile failed:\n#{output}" unless status.success?
-    output, status = Open3.capture2e(File.join(dir, 'fixture'))
-    unless status.success? == expected_success
+    output, status = Open3.capture2e(File.join(dir, 'fixture'), scenario, chdir: dir, rlimit_core: 0)
+    unless expected_success ? status.success? : !status.success?
       abort "#{name} fixture had unexpected status (#{status.exitstatus || status.termsig}): #{output}"
     end
   end
