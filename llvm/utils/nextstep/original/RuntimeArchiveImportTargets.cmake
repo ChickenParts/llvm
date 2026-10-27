@@ -4,9 +4,9 @@
 option(NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT
   "Import the frozen accepted original libc runtime subset and matching CSU" OFF)
 set(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE "legacy" CACHE STRING
-  "Checked-in original libc runtime import profile (legacy, expanded-o0, expanded-o1, current-o0, current-o1)")
+  "Checked-in original libc runtime import profile (legacy, expanded-o0, expanded-o1, current-o0, current-o1, current-ps-o0, current-ps-o1)")
 set_property(CACHE NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE PROPERTY STRINGS
-  legacy expanded-o0 expanded-o1 current-o0 current-o1)
+  legacy expanded-o0 expanded-o1 current-o0 current-o1 current-ps-o0 current-ps-o1)
 if(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "legacy")
   set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
     "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-profile.json")
@@ -22,9 +22,12 @@ elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "current-o0")
 elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "current-o1")
   set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
     "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-current-o1-profile.json")
+elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "current-ps-o0" OR NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "current-ps-o1")
+  set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
+    "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}-profile.json")
 else()
   message(FATAL_ERROR
-    "Unknown NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE '${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}'; choose legacy, expanded-o0, expanded-o1, current-o0, or current-o1")
+    "Unknown NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE '${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}'; choose legacy, expanded-o0, expanded-o1, current-o0, current-o1, current-ps-o0, or current-ps-o1")
 endif()
 set(NEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT "" CACHE FILEPATH
   "Acceptance JSON for the frozen original libc runtime archive profile")
@@ -177,9 +180,13 @@ foreach(map_name artifact_sha256 guest_artifact_sha256)
 endforeach()
 list(REMOVE_DUPLICATES next_runtime_import_inputs)
 
+set(next_runtime_import_startup "crt0.o")
+if(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE MATCHES "^current-ps-o[01]$")
+  set(next_runtime_import_startup "pscrt0.o")
+endif()
 set(next_runtime_import_package_outputs
   "${NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR}/libnext-original-libc-runtime.a"
-  "${NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR}/crt0.o"
+  "${NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR}/${next_runtime_import_startup}"
   "${NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR}/IND_LIST"
   "${NEXT_LIBC_RUNTIME_ARCHIVE_OUTPUT_DIR}/provenance.json")
 add_custom_command(OUTPUT ${next_runtime_import_package_outputs}

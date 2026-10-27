@@ -14,7 +14,9 @@ module NextstepRuntimeArchiveImport
     'expanded-o0' => File.join(__dir__, 'libc-runtime-archive-import-expanded-o0-profile.json'),
     'expanded-o1' => File.join(__dir__, 'libc-runtime-archive-import-expanded-o1-profile.json'),
     'current-o0' => File.join(__dir__, 'libc-runtime-archive-import-current-o0-profile.json'),
-    'current-o1' => File.join(__dir__, 'libc-runtime-archive-import-current-o1-profile.json')
+    'current-o1' => File.join(__dir__, 'libc-runtime-archive-import-current-o1-profile.json'),
+    'current-ps-o0' => File.join(__dir__, 'libc-runtime-archive-import-current-ps-o0-profile.json'),
+    'current-ps-o1' => File.join(__dir__, 'libc-runtime-archive-import-current-ps-o1-profile.json')
   }.freeze
   DEFAULT_PROFILE_NAME = 'legacy'
   PROFILE_FORMAT = 'nextstep-original-libc-runtime-import-profile-v1'
@@ -271,7 +273,7 @@ module NextstepRuntimeArchiveImport
         source = inputs.fetch(:input_dir)
         File.binwrite(File.join(stage, 'libnext-original-libc-runtime.a'),
           File.binread(File.join(source, 'libnext-original-libc-runtime.a')))
-        File.binwrite(File.join(stage, 'crt0.o'), File.binread(File.join(source, 'crt0.o')))
+        File.binwrite(File.join(stage, @startup_object_name), File.binread(File.join(source, @startup_object_name)))
         File.binwrite(File.join(stage, 'IND_LIST'), File.binread(File.join(source, 'IND_LIST')))
         File.binwrite(File.join(stage, 'provenance.json'),
           JSON.pretty_generate(provenance(inputs)) + "\n")
@@ -333,8 +335,10 @@ module NextstepRuntimeArchiveImport
       else
         @guest_binary_names = GUEST_BINARIES
       end
-      %w[libc.tmp libnext-original-libc-runtime.a crt0.o IND_LIST order.txt
-        order-results.txt indr-results.txt ansi-symbols.txt partial-symbols.txt].each do |name|
+      @startup_object_name = @profile.fetch('startup_object_name', 'crt0.o')
+      fail_check('invalid profile startup_object_name') unless %w[crt0.o pscrt0.o].include?(@startup_object_name)
+      (%w[libc.tmp libnext-original-libc-runtime.a IND_LIST order.txt
+        order-results.txt indr-results.txt ansi-symbols.txt partial-symbols.txt] + [@startup_object_name]).each do |name|
         fail_check("profile omits required archive artifact #{name}") unless
           @profile.fetch('artifact_sha256').key?(name)
       end
@@ -395,7 +399,7 @@ module NextstepRuntimeArchiveImport
       fail_check('acceptance receipt final archive hash differs from the checked-in profile') unless
         receipt.fetch('final_archive_sha256') == @profile.fetch('artifact_sha256').fetch('libnext-original-libc-runtime.a')
       fail_check('acceptance receipt matching CSU hash differs from the checked-in profile') unless
-        receipt.fetch('final_csu_sha256') == @profile.fetch('artifact_sha256').fetch('crt0.o')
+        receipt.fetch('final_csu_sha256') == @profile.fetch('artifact_sha256').fetch(@startup_object_name)
       fail_check('acceptance receipt IND_LIST hash differs from the checked-in profile') unless
         receipt.fetch('ind_list_sha256') == @profile.fetch('artifact_sha256').fetch('IND_LIST')
 
@@ -513,7 +517,7 @@ module NextstepRuntimeArchiveImport
       expected_final_names = alias_names + order
       fail_check('final runtime archive members differ from the genuine indr order') unless
         final.members.map(&:name) == expected_final_names
-      fail_check('matching CSU has no bytes') if File.zero?(File.join(input_dir, 'crt0.o'))
+      fail_check('matching CSU has no bytes') if File.zero?(File.join(input_dir, @startup_object_name))
       true
     rescue KeyError => error
       fail_check("acceptance receipt is missing #{error.key}")
@@ -576,7 +580,7 @@ module NextstepRuntimeArchiveImport
         'final_sorted_index_entries' => @profile.fetch('final_index_entry_count'),
         'raw_archive_sha256' => artifacts.fetch('libc.tmp'),
         'final_archive_sha256' => artifacts.fetch('libnext-original-libc-runtime.a'),
-        'matching_csu_sha256' => artifacts.fetch('crt0.o'),
+        'matching_csu_sha256' => artifacts.fetch(@startup_object_name),
         'ind_list_sha256' => artifacts.fetch('IND_LIST'),
         'runtime_receipt' => receipt.fetch('runtime_receipt'),
         'guest_binaries' => receipt.fetch('binaries'),
@@ -584,7 +588,7 @@ module NextstepRuntimeArchiveImport
         'complete_source_coverage' => false,
         'final_system_libc_install' => false,
         'desktop_acceptance' => false,
-        'imported_files' => %w[libnext-original-libc-runtime.a crt0.o IND_LIST].map do |name|
+        'imported_files' => ['libnext-original-libc-runtime.a', @startup_object_name, 'IND_LIST'].map do |name|
           {
             'name' => name,
             'sha256' => artifacts.fetch(name),
@@ -600,13 +604,13 @@ module NextstepRuntimeArchiveImport
       marker = File.join(output, '.nextstep-original-runtime-import-owner')
       fail_check('package output is not owned by the runtime import target') unless
         File.file?(marker) && !File.symlink?(marker) && File.binread(marker) == IMPORT_MARKER
-      expected_names = OUTPUT_FILES + ['.nextstep-original-runtime-import-owner']
+      expected_names = OUTPUT_FILES.map { |name| name == 'crt0.o' ? @startup_object_name : name } + ['.nextstep-original-runtime-import-owner']
       actual_names = Dir.children(output).sort
       fail_check("package output contents differ from the runtime import profile: #{actual_names.join(', ')}") unless
         actual_names == expected_names.sort
       expected_sources = {
         'libnext-original-libc-runtime.a' => File.join(inputs.fetch(:input_dir), 'libnext-original-libc-runtime.a'),
-        'crt0.o' => File.join(inputs.fetch(:input_dir), 'crt0.o'),
+        @startup_object_name => File.join(inputs.fetch(:input_dir), @startup_object_name),
         'IND_LIST' => File.join(inputs.fetch(:input_dir), 'IND_LIST')
       }
       expected_sources.each do |name, source|
@@ -631,7 +635,7 @@ module NextstepRuntimeArchiveImport
   def self.run_cli(argv)
     options = { profile_name: DEFAULT_PROFILE_NAME }
     OptionParser.new do |parser|
-      parser.banner = 'Usage: libc-runtime-archive-import.rb --mode verify|import|check [--profile-name legacy|expanded-o0|expanded-o1|current-o0|current-o1] --receipt FILE --input-dir DIR --guest-dir DIR [--output-dir DIR --build-root DIR]'
+      parser.banner = 'Usage: libc-runtime-archive-import.rb --mode verify|import|check [--profile-name legacy|expanded-o0|expanded-o1|current-o0|current-o1|current-ps-o0|current-ps-o1] --receipt FILE --input-dir DIR --guest-dir DIR [--output-dir DIR --build-root DIR]'
       parser.on('--mode MODE', %w[verify import check]) { |value| options[:mode] = value }
       parser.on('--profile-name NAME', 'Select a checked-in runtime import profile') do |value|
         options[:profile_name] = value
