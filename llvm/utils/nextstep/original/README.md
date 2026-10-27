@@ -866,3 +866,81 @@ artifact targets are `nextstep-test-original-libc-server-syscalls` and
 `nextstep-test-original-libc-server-syscall-artifacts`. These twelve wrappers
 are a bounded provider set. Group/process transitive dependencies, syscall
 guest behavior and complete original runtime ownership remain #263/#217 work.
+
+## Additional static WindowServer runtime providers
+
+The following independent default-off profiles extend the bounded native
+provider graph. Configure the same source, SDK, toolchain and matching
+`NEXT_LIBC_MACH_KERNEL_ROOT` as above. These targets build archives and qualify
+their live inputs and producing tools; they do not install a complete libc or
+establish WindowServer runtime acceptance.
+
+| Option suffix (prefix `NEXT_ENABLE_ORIGINAL_`) | Ninja target suffix (prefix `nextstep-original-`) | Members | Output directory |
+| --- | --- | ---: | --- |
+| `LIBC_SERVER_SYSCALLS_EXTENDED` | `libc-server-syscalls-extended` | 16 | `libc-server-syscalls-extended` |
+| `LIBC_RPC_HOSTNAME` | `libc-rpc-hostname` | 1 | `libc-rpc-hostname` |
+| `GROUP_PROVIDERS` | `group-providers` | 2 | `group-providers` |
+| `NETINFO_CLIENT` | `netinfo-client` | 6 | `netinfo-client` |
+| `RPC_SUPPORT` | `rpc-support` | 9 | `rpc-support` |
+| `STREAMS_PROVIDERS` | `streams-providers` | 9 | `streams-providers` |
+| `RUNTIME_TAIL_PROVIDERS` | `runtime-tail-providers` | 2 | `runtime-tail-providers` |
+
+Each output directory contains `receipt.json`. Group, NetInfo and RPC archive
+paths are recorded in their `objects.json`; the other archives are in the
+listed directory. Always run the corresponding producing/qualification target
+before consuming an archive. The receipt lifecycle caveats above also apply
+to these profiles. All source, recipe and header pins, actual compiler and
+archive producer identities, object definitions, archive members and canonical
+archive/index bytes are checked. Mutation tests cover these contracts.
+
+The sixteen-syscall profile is separate from the existing twelve-wrapper
+profile and leaves that profile unchanged. Select one archive in a consumer
+link. The original runtime's existing `INDR00055.o` supplies `_environ` as an
+indirect reference to startup's `__environ`; no new alias is needed for `execv`.
+The hostname profile adds only the original `gethostname.s` syscall wrapper.
+
+Group needs the separately qualified original lookup/MIG/NetInfo header roots:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_GROUP_PROVIDERS=ON \
+  -DNEXT_LIBC_PASSWD_MACH_DIR=/mnt/build/llvm/next217-native-startup-20261023/original-mig-outputs \
+  -DNEXT_LIBC_PASSWD_NETINFO_DIR=/mnt/build/llvm/next217-passwd-20261026/maintained-netinfo
+ninja -C "$BUILD" nextstep-original-group-providers
+```
+
+NetInfo builds three original client C files and three genuinely generated C
+files. Its default-off profile requires a verified original guest RPCgen run:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_NETINFO_CLIENT=ON \
+  -DNEXT_NETINFO_GENERATED_DIR=/mnt/build/llvm/next217-ni-rpcgen-20261027/results/extracted/ni217 \
+  -DNEXT_NETINFO_GENERATION_RECEIPT=/mnt/build/llvm/next217-ni-rpcgen-20261027/GENERATION-ACCEPTANCE.json
+ninja -C "$BUILD" nextstep-original-netinfo-client
+```
+
+The receipt records source-built original RPCgen, the original CPP's exact
+M68k slice, the archived `.x` inputs and original Makefile commands, including
+the archived client initializer `sed` step. SDK copies and former adapted
+generated-output fingerprints are not substitutes. The checker rehashes the
+receipt's fixed absolute producer/source paths: this is a local private
+qualification prerequisite, not a relocatable SDK handoff. Copying the output
+bytes alone does not preserve qualification if those prerequisite paths vanish.
+The earlier intentionally unavailable broad libc-generation target remains
+unavailable; this bounded profile does not make all generators available.
+
+Streams requires `NEXT_OPTIMIZATION_LEVEL=1` and
+`NEXT_STREAMS_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTMach/streams-21`.
+Its `EXPORT_BOOLEAN` setting selects the original header's export interface;
+the original external `Makefile.lib` setting has not been recovered, so this is
+an explicit modern profile choice rather than historical recipe equivalence.
+The other profiles support O0/O1. The existing qualifier compatibility mode is
+scoped to `ni_glue.c`, RPC `mcast_args.c`, exception `except.c` and the streams
+profile where needed. No new compiler mode or source/header repair is added.
+
+The tail archive contains unchanged `objc-34/except.c` and original libc
+`strtod.c`. Existing group fallback behavior, the original `strtod` end-pointer
+scan and the original `atof` sign defect (#254) remain unqualified source
+behavior. Successful compilation or fewer undefined names does not repair or
+validate them. See [the measured closure and acceptance limits](../../../docs/plans/2026-10-27-next-static-provider-closure.md).
