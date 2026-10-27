@@ -43,8 +43,10 @@ class LibmProvidersTest < Minitest::Test
       ar = File.join(toolchain, "bin/llvm-ar")
       args = ["ruby", checker, "--source-root", source, "--sdk", sdk,
               "--manifest", manifest, "--build-root", build, "--archive", archive,
-              "--compiler", File.join(toolchain, "bin/clang"), "--ar", ar,
+              "--compiler", ENV.fetch("NEXT_CLANG"), "--ar", ar,
               "--nm", File.join(toolchain, "bin/llvm-nm"), "--receipt", File.join(dir, "receipt.json")]
+      resource = ENV.fetch("NEXT_RUNTIME_RESOURCE_DIR_FLAG")
+      args.concat(["--resource-flag", resource]) unless resource.empty?
       File.open(File.join(dir, "acosh.o"), "ab") { |f| f.write("tamper") }
       _, err, status = Open3.capture3(*args)
       refute status.success?
@@ -62,7 +64,9 @@ class LibmProvidersTest < Minitest::Test
     receipt = JSON.parse(File.read(File.join(dir, 'receipt.json')))
     provenance = JSON.parse(File.read(File.join(dir, 'acosh.o.provenance.json')))
     assert_equal provenance, receipt.fetch('objects').fetch(File.join(dir, 'acosh.o'))
-    assert_equal File.realpath(File.join(ENV.fetch('NEXT_TOOLCHAIN'), 'bin/clang')), provenance.fetch('compiler').fetch('path')
+    assert_equal File.realpath(ENV.fetch('NEXT_CLANG')), provenance.fetch('compiler').fetch('path')
+    resource = ENV.fetch('NEXT_RUNTIME_RESOURCE_DIR_FLAG')
+    assert_includes provenance.fetch('argv'), resource unless resource.empty?
     assert_includes provenance.fetch('argv'), '-O0'
     assert provenance.fetch('inputs').keys.any? { |p| p.end_with?('/math.h') }
   end
@@ -79,8 +83,10 @@ class LibmProvidersTest < Minitest::Test
       '--source-root', ENV.fetch('NEXT_SOURCE_ROOT'), '--sdk', ENV.fetch('NEXT_SYSROOT'),
       '--manifest', File.join(__dir__, 'libm-provider-manifest.json'), '--build-root', build,
       '--archive', File.join(dir, 'libnext-original-libm-providers.a'),
-      '--compiler', File.join(toolchain, 'bin/clang'), '--ar', File.join(toolchain, 'bin/llvm-ar'),
+      '--compiler', ENV.fetch('NEXT_CLANG'), '--ar', File.join(toolchain, 'bin/llvm-ar'),
       '--nm', File.join(toolchain, 'bin/llvm-nm'), '--receipt', File.join(dir, 'receipt.json')]
+    resource = ENV.fetch('NEXT_RUNTIME_RESOURCE_DIR_FLAG')
+    args.concat(['--resource-flag', resource]) unless resource.empty?
     begin
       {'compiler' => 'compiler identity changed', 'argv' => 'compile argv mismatch',
        'inputs' => 'compile input identities mismatch', 'object' => 'compile object identity mismatch'}.each do |kind, error|
