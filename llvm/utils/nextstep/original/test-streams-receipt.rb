@@ -1,24 +1,53 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+require 'digest'
 require 'fileutils'
+require 'json'
 require 'open3'
 require 'tmpdir'
 checker, manifest, source, kernel, streams, sdk, original, compiler, ar, nm = ARGV
 abort 'missing arguments' unless nm
-# Archive and sidecar mutation are tested on a private copy, never on the build.
 Dir.mktmpdir('streams-receipt-') do |build|
   FileUtils.cp_r(File.join(original, 'streams-providers'), build)
-  # Object provenance records intentionally contain absolute original paths;
-  # mutate the live test copy's archive and demand failure before argv checking.
-  archive = File.join(build, 'streams-providers', 'libnext-original-streams-providers.a')
-  object = File.binread(File.join(build, 'streams-providers', 'streams.o'))
+  dir = File.join(build, 'streams-providers')
+  archive = File.join(dir, 'libnext-original-streams-providers.a')
+  # Relocate only output paths. Source input identities remain unchanged.
+  Dir.glob(File.join(dir, '*.o.provenance.json')).each do |path|
+    File.write(path, File.read(path).gsub(original, build))
+  end
+  ap = archive + '.provenance.json'
+  archive_record = JSON.parse(File.read(ap).gsub(original, build))
+  archive_record['inputs'].keys.each { |path| archive_record['inputs'][path] = Digest::SHA256.file(path).hexdigest }
+  File.write(ap, JSON.pretty_generate(archive_record)+"\n")
+  cmd = [RbConfig.ruby, checker, '--manifest', manifest, '--source-root', source, '--kernel-root', kernel, '--streams-root', streams, '--sdk-root', sdk, '--build-root', build, '--compiler', compiler, '--ar', ar, '--nm', nm, '--receipt', File.join(dir, 'receipt.json')]
+  run = -> { Open3.capture3(*cmd) }
+  _, err, status = run.call
+  abort "valid relocated receipt rejected: #{err}" unless status.success?
   bytes = File.binread(archive)
-  offset = bytes.index(object) or abort 'archive lacks object bytes'
-  bytes.setbyte(offset + object.bytesize - 1, bytes.getbyte(offset + object.bytesize - 1) ^ 1)
+  abort 'unexpected archive index' unless bytes.byteslice(68, 12).include?('SYMDEF')
+  bad = bytes.dup; bad.setbyte(88, bad.getbyte(88) ^ 1); File.binwrite(archive, bad)
+  _, err, status = run.call
+  abort "index tamper not rejected: #{err}" if status.success? || !err.include?('canonical archive mismatch')
   File.binwrite(archive, bytes)
-  cmd = ['ruby', checker, '--manifest', manifest, '--source-root', source, '--kernel-root', kernel, '--streams-root', streams, '--sdk-root', sdk, '--build-root', build, '--compiler', compiler, '--ar', ar, '--nm', nm, '--receipt', File.join(build, 'streams-providers', 'receipt.json')]
-  _, err, status = Open3.capture3(*cmd)
-  abort 'corrupt archive accepted' if status.success?
-  abort "wrong failure: #{err}" unless err.include?('archive member mismatch')
+  object = File.join(dir, 'streams.o'); sidecar = object + '.provenance.json'
+  original_sidecar = File.read(sidecar); original_archive_record = File.read(ap)
+  {
+    'argv mismatch' => ->(j) { j['argv'][1] = '--target=bogus' },
+    'compiler mismatch' => ->(j) { j['compiler']['sha256'] = '0' * 64 },
+    'input mismatch' => ->(j) { j['inputs'][j['inputs'].keys.first] = '0' * 64 },
+    'object mismatch' => ->(j) { j['object_sha256'] = '0' * 64 }
+  }.each do |expected, mutate|
+    record = JSON.parse(original_sidecar); mutate.call(record); File.write(sidecar, JSON.pretty_generate(record)+"\n")
+    archive_record = JSON.parse(original_archive_record)
+    archive_record['inputs'][sidecar] = Digest::SHA256.file(sidecar).hexdigest
+    File.write(ap, JSON.pretty_generate(archive_record)+"\n")
+    _, err, status = run.call
+    abort "#{expected} not rejected: #{err}" if status.success? || !err.include?(expected)
+  end
+  File.write(sidecar, original_sidecar); File.write(ap, original_archive_record)
+  record = JSON.parse(original_archive_record); record['tool']['sha256'] = '0' * 64
+  File.write(ap, JSON.pretty_generate(record)+"\n")
+  _, err, status = run.call
+  abort "archive producer mismatch not rejected: #{err}" if status.success? || !err.include?('archive provenance mismatch')
 end
-puts 'streams corrupted archive rejected'
+puts 'streams archive index and provenance mutations rejected'

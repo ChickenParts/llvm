@@ -29,14 +29,17 @@ set(streams_validator "${CMAKE_CURRENT_LIST_DIR}/validate-provider-outputs.rb")
 set(streams_checker "${CMAKE_CURRENT_LIST_DIR}/check-streams-providers.rb")
 set(streams_manifest "${CMAKE_CURRENT_LIST_DIR}/streams-provider-manifest.json")
 set(streams_compile "${CMAKE_CURRENT_LIST_DIR}/compile-libm-provider.rb")
+set(streams_archive_helper "${CMAKE_CURRENT_LIST_DIR}/archive-streams-providers.rb")
 set(streams_ar "${NEXT_TOOLCHAIN_STREAMS_REAL}/bin/llvm-ar")
 set(streams_nm "${NEXT_TOOLCHAIN_STREAMS_REAL}/bin/llvm-nm")
 set(streams_names streams streams_internal indir_ops file_funcs ipc_funcs memory_funcs streams_doscan streams_doprnt globals)
-set(streams_guard --root "${streams_build}" --directory "${streams_dir}" --path "${streams_archive}" --path "${streams_receipt}")
+set(streams_guard --root "${streams_build}" --directory "${streams_dir}" --path "${streams_archive}" --path "${streams_archive}.provenance.json" --path "${streams_receipt}")
 set(streams_objects)
+set(streams_sidecars)
 foreach(name IN LISTS streams_names)
   set(object "${streams_dir}/${name}.o")
   list(APPEND streams_objects "${object}")
+  list(APPEND streams_sidecars "${object}.provenance.json")
   list(APPEND streams_guard --path "${object}" --path "${object}.d" --path "${object}.provenance.json")
 endforeach()
 execute_process(COMMAND "${NEXT_RUBY}" "${streams_validator}" ${streams_guard}
@@ -96,19 +99,20 @@ foreach(name IN LISTS streams_names)
     COMMAND "${NEXT_RUBY}" "${streams_compile}" "${object}.provenance.json" "${object}" "${NEXT_CLANG}" --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT_STREAMS_REAL}"
       "-I${NEXT_STREAMS_SOURCE_ROOT_STREAMS_REAL}" "-I${NEXT_SOURCE_ROOT_STREAMS_REAL}/libc-34.1/usr.include" "-I${NEXT_SOURCE_ROOT_STREAMS_REAL}/cc-31.1/include" "-I${NEXT_LIBC_MACH_KERNEL_ROOT_STREAMS_REAL}" "-I${NEXT_LIBC_MACH_KERNEL_ROOT_STREAMS_REAL}/kern"
       -DEXPORT_BOOLEAN -fnext-pointer-target-qualifier-compat -mcpu=M68040 -std=gnu89 -fcommon -fwritable-strings -fno-builtin -fno-stack-protector -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -msoft-float -O1 -MD -MF "${object}.d" -c "${NEXT_STREAMS_SOURCE_ROOT_STREAMS_REAL}/${name}.c" -o "${object}"
-    DEPENDS nextstep-original-streams-provider-inputs ${streams_inputs} "${NEXT_CLANG}" "${streams_compile}"
+    DEPENDS nextstep-original-streams-provider-inputs ${streams_inputs} "${NEXT_CLANG}" "${NEXT_RUBY}" "${streams_compile}" "${streams_validator}" "${streams_checker}"
     DEPFILE "${object}.d" VERBATIM)
 endforeach()
-add_custom_command(OUTPUT "${streams_archive}"
+add_custom_command(OUTPUT "${streams_archive}" "${streams_archive}.provenance.json"
   COMMAND "${NEXT_RUBY}" "${streams_validator}" ${streams_guard}
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${streams_archive}"
-  COMMAND "${streams_ar}" qc "${streams_archive}" ${streams_objects}
-  DEPENDS ${streams_objects} "${streams_ar}" VERBATIM)
+  COMMAND "${NEXT_RUBY}" "${streams_archive_helper}" "${streams_archive}.provenance.json" "${streams_archive}" "${streams_ar}" ${streams_objects}
+  DEPENDS ${streams_objects} ${streams_sidecars} "${streams_ar}" "${NEXT_RUBY}" "${streams_archive_helper}" "${streams_validator}" VERBATIM)
 add_custom_target(nextstep-original-streams-providers
   COMMAND "${NEXT_RUBY}" "${streams_validator}" ${streams_guard}
   COMMAND "${NEXT_RUBY}" "${streams_checker}" ${streams_check} --build-root "${streams_build}" --compiler "${NEXT_CLANG}" --ar "${streams_ar}" --nm "${streams_nm}" --receipt "${streams_receipt}"
-  DEPENDS "${streams_archive}" VERBATIM)
+  DEPENDS "${streams_archive}" "${streams_archive}.provenance.json" "${streams_checker}" "${streams_nm}" "${streams_ar}" "${streams_validator}" "${NEXT_RUBY}" VERBATIM)
 add_custom_target(nextstep-test-original-streams-providers
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-streams-providers.rb" "${streams_checker}" "${streams_manifest}" "${NEXT_SOURCE_ROOT_STREAMS_REAL}" "${NEXT_LIBC_MACH_KERNEL_ROOT_STREAMS_REAL}" "${NEXT_STREAMS_SOURCE_ROOT_STREAMS_REAL}" "${NEXT_SYSROOT_STREAMS_REAL}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-streams-receipt.rb" "${streams_checker}" "${streams_manifest}" "${NEXT_SOURCE_ROOT_STREAMS_REAL}" "${NEXT_LIBC_MACH_KERNEL_ROOT_STREAMS_REAL}" "${NEXT_STREAMS_SOURCE_ROOT_STREAMS_REAL}" "${NEXT_SYSROOT_STREAMS_REAL}" "${streams_build}" "${NEXT_CLANG}" "${streams_ar}" "${streams_nm}"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-streams-config.rb" "${CMAKE_CURRENT_LIST_FILE}" "${NEXT_SOURCE_ROOT_STREAMS_REAL}" "${NEXT_LIBC_MACH_KERNEL_ROOT_STREAMS_REAL}" "${NEXT_STREAMS_SOURCE_ROOT_STREAMS_REAL}" "${NEXT_SYSROOT_STREAMS_REAL}" "${NEXT_TOOLCHAIN_STREAMS_REAL}" "${NEXT_CLANG}" "${CMAKE_COMMAND}" "${CMAKE_MAKE_PROGRAM}" "${streams_build}"
   DEPENDS nextstep-original-streams-providers VERBATIM)
