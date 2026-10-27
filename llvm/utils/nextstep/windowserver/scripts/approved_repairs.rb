@@ -23,6 +23,10 @@ source_root = File.realpath(options.fetch(:source))
 output = File.expand_path(options.fetch(:output))
 inside = ->(a, b) { a == b || a.start_with?(b + '/') }
 abort 'output overlaps original source' if inside.call(output, source_root) || inside.call(source_root, output)
+project_root = File.realpath(File.join(__dir__, '..'))
+abort 'output overlaps repair inputs' if inside.call(output, project_root) || inside.call(project_root, output)
+allowed_root = File.realpath('/mnt/build/llvm')
+abort 'output must be a dedicated directory below /mnt/build/llvm' unless inside.call(output, allowed_root) && output != allowed_root
 cursor = '/'
 output.split('/').reject(&:empty?).each do |part|
   cursor = File.join(cursor, part)
@@ -40,6 +44,10 @@ replacements.each do |before, after|
   result = result.sub(before, after)
 end
 abort 'derived SHA-256 mismatch' unless Digest::SHA256.hexdigest(result) == result_hash
+if File.directory?(output)
+  unexpected = Dir.children(output) - %w[cacheimpl.c fontshow.c]
+  abort "unexpected derived output: #{unexpected.join(', ')}" unless unexpected.empty?
+end
 path = File.join(output, "#{profile}.c")
 abort 'output is symlink' if File.symlink?(path)
 if options[:mode] == :stage
