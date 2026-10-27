@@ -294,6 +294,7 @@ include(SyscallProviderTargets.cmake)
 include(StartupProviderTargets.cmake)
 include(RuntimeArchivePrepareTargets.cmake)
 include(RuntimeArchiveVersionTargets.cmake)
+include(ExpandedRuntimePrepareTargets.cmake)
 include(RuntimeArchiveImportTargets.cmake)
 include(ArchiveToolsTargets.cmake)
 add_custom_target(nextstep-original-source-identity

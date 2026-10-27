@@ -530,6 +530,53 @@ not assemble or index a combined archive or emulate `indr`.
 `nextstep-test-original-libc-runtime-archive-prepare` runs synthetic identity,
 ordering and byte-preservation checks.
 
+### Fresh expanded runtime preparation
+
+`NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_EXPANDED_PREPARE=ON` exposes
+`nextstep-original-libc-runtime-expanded-prepare`. This stages the selected
+241-member pool from current component outputs and records fresh object
+hashes. The older pinned 113-object preparation and frozen import profiles
+remain unchanged.
+
+Publication requires Linux `renameat2` support and Ruby's Fiddle library.
+Replacing an existing stage uses an atomic directory exchange; a failed or
+unsupported exchange preserves the old stage rather than falling back to a
+replacement with a visibility gap.
+
+Use this checkout's overlay and a dedicated O0 or O1 build. Enable the existing
+`NEXT_ENABLE_ORIGINAL_LIBC_` options with suffixes `ANSI_GROUP`, `ANSI_PROVIDERS`,
+`DEFAULTS_SYSCALLS`, `DEFAULTS_GEN`, `DEFAULTS_STRINGS`, `DEFAULTS_RESIDUAL`,
+`ATOF`, `PASSWD_PROVIDERS`, `STARTUP_PROVIDERS`, `SYSCALL_PROVIDERS`, `THREADS`,
+`ALLOCATOR_SUBSET`, `STDIO` and `RUNTIME_VERSION`. Also explicitly enable
+`NEXT_LIBC_BUILD_MEMORY_CORE`, `NEXT_LIBC_THREADS_MACHINE_STD_OPTIMIZATION`,
+`NEXT_ENABLE_APPROVED_LIBC_SOURCE_REPAIRS` and
+`NEXT_ENABLE_APPROVED_STRCHR_CHAR_REPAIR`. Provide the existing qualified
+Mach MIG/kernel/release roots, passwd Mach/NetInfo roots and original
+version-generator receipt. The new option rejects missing prerequisites
+rather than silently enabling source repairs or changing component policies.
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_EXPANDED_PREPARE=ON
+ninja -C "$BUILD" nextstep-original-libc-runtime-expanded-prepare \
+  nextstep-test-original-libc-runtime-expanded-prepare
+```
+
+The target selects 134 objects from eight object inventories, 106 members from
+nine current archives and one generated version object. Its manifest pins the
+240 original/generated sources and all 22 group Makefiles. Explicit providers
+select the approved atexit/strcmp/strchr repairs and canonical raise/signal
+objects; startup duplicates and four symbol-free thread members are excluded.
+Libdb and Objective-C hash providers remain separate. Existing per-file
+historical optimization choices remain in force.
+
+Output is `libc-runtime-expanded-prepare/objects/*.o` and `receipt.json` inside
+the build tree. The receipt records sources, current providers, O0/O1 profile,
+approved repairs and actual object hashes. Bytes are unchanged. This prepares
+inputs for original lorder/tsort/ar/ranlib/indr replay; it does not create a
+combined archive or qualify these fresh objects at runtime. No additional
+original-source repairs are introduced.
+
 `NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT=ON` exposes
 `nextstep-original-libc-runtime-archive-import` and
 `nextstep-check-original-libc-runtime-archive-import`. The import option is

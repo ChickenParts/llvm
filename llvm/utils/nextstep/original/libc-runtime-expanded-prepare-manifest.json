@@ -1,0 +1,3301 @@
+{
+  "format": "nextstep-original-libc-expanded-prepare-v1",
+  "source_count": 241,
+  "scope": "Fresh selected original libc subset only; no combined archive, runtime acceptance or complete source-coverage claim",
+  "libc_makefile": {
+    "path": "libc-34.1/libc/Makefile",
+    "sha256": "be140bc8c670ec03d754f04b32c393479997cea83e530baca2fc8be13c5439f8"
+  },
+  "subdir_order": [
+    "ansi",
+    "des",
+    "gen",
+    "inet",
+    "net",
+    "ns",
+    "stdio",
+    "next/gen",
+    "next/compat-4.1",
+    "next/net",
+    "next/stdio",
+    "next/sys",
+    "next/ansi",
+    "compat-4.1",
+    "compat-sys5",
+    "gnu",
+    "rpc",
+    "yp",
+    "netinfo",
+    "mach",
+    "threads",
+    "internat"
+  ],
+  "group_makefiles": [
+    {
+      "path": "libc-34.1/libc/ansi/Makefile",
+      "sha256": "df298b55387746c09553a177772479646bb6204951216a2974ec1630cfa45cb2",
+      "group": "ansi"
+    },
+    {
+      "path": "libc-34.1/libc/des/Makefile",
+      "sha256": "7b45a7a3755e0ee51939f3a881bf390851a43b2fd85653d2508a9954ea502efd",
+      "group": "des"
+    },
+    {
+      "path": "libc-34.1/libc/gen/Makefile",
+      "sha256": "e7c16e3e479cbc4080745ebcdc069dd34f106d6120305b2758e48d31ccf0628d",
+      "group": "gen"
+    },
+    {
+      "path": "libc-34.1/libc/inet/Makefile",
+      "sha256": "e0aa5ee5ae91f3ce290002b4f442f9b7f03032842b84513893ffab84ff01f2b1",
+      "group": "inet"
+    },
+    {
+      "path": "libc-34.1/libc/net/Makefile",
+      "sha256": "efb26152ada678a4f5108b5dca857a8f3402af0a754090041d49ef448aa57c24",
+      "group": "net"
+    },
+    {
+      "path": "libc-34.1/libc/ns/Makefile",
+      "sha256": "9d2747d18f528cac90af173b0b3687d92764d3429fca044d365a223708dd4aa8",
+      "group": "ns"
+    },
+    {
+      "path": "libc-34.1/libc/stdio/Makefile",
+      "sha256": "fce407ffcdd524cb568cab65dc2e6f94595b4274490447b68d9cd3569080fd6b",
+      "group": "stdio"
+    },
+    {
+      "path": "libc-34.1/libc/next/gen/Makefile",
+      "sha256": "1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939",
+      "group": "next/gen"
+    },
+    {
+      "path": "libc-34.1/libc/next/compat-4.1/Makefile",
+      "sha256": "1340c1f07e6091f88be0348823e3123677eb025d459937e84c8e6b4dd970ac92",
+      "group": "next/compat-4.1"
+    },
+    {
+      "path": "libc-34.1/libc/next/net/Makefile",
+      "sha256": "475273d856df31953552d113302dc0ad986cbea946d4b279d81b5e1bab0a139b",
+      "group": "next/net"
+    },
+    {
+      "path": "libc-34.1/libc/next/stdio/Makefile",
+      "sha256": "c772b589a294bf3291a4271ed7008262b8e9b56828f9adbc80644e8bd7137d19",
+      "group": "next/stdio"
+    },
+    {
+      "path": "libc-34.1/libc/next/sys/Makefile",
+      "sha256": "183fd055d24a3cd459053d910780f6d02225a2776af44e79f5b00fcf8f5ff32a",
+      "group": "next/sys"
+    },
+    {
+      "path": "libc-34.1/libc/next/ansi/Makefile",
+      "sha256": "517da6a1cb34014b01a88f560de832d752505f5c7894828d3dc6bf18ae3bdde6",
+      "group": "next/ansi"
+    },
+    {
+      "path": "libc-34.1/libc/compat-4.1/Makefile",
+      "sha256": "cb5e8b0198f7970a38db95977bdc931b5774ebdba515538e0eb7f60da6764041",
+      "group": "compat-4.1"
+    },
+    {
+      "path": "libc-34.1/libc/compat-sys5/Makefile",
+      "sha256": "13ed552af4f2b5c3f048b7e4b4d46ba5dca5b57093593bff165abcf491697f4f",
+      "group": "compat-sys5"
+    },
+    {
+      "path": "libc-34.1/libc/gnu/Makefile",
+      "sha256": "f2843cd1eff850f2cfc250dddbe9287dce3c0e806e166b4e157a7acc811bc72c",
+      "group": "gnu"
+    },
+    {
+      "path": "libc-34.1/libc/rpc/Makefile",
+      "sha256": "c0c959084c31d047e6e75017b2b6ab6f48e1a910f2d12d9b8383d1635ac2bdb6",
+      "group": "rpc"
+    },
+    {
+      "path": "libc-34.1/libc/yp/Makefile",
+      "sha256": "4eb784ee2d1da3e06be67ba48e178d14d727925c751d3930a0d7a81db17b69b2",
+      "group": "yp"
+    },
+    {
+      "path": "libc-34.1/libc/netinfo/Makefile",
+      "sha256": "7d7d7ebc96cf201c252acbcaa8383a4063e9db112c8a2ae2ce2a2297790f1ebc",
+      "group": "netinfo"
+    },
+    {
+      "path": "libc-34.1/libc/mach/Makefile",
+      "sha256": "a0627823eeacca0fd997e95357658ff6bd4955c28343607128bb17cd2dd7d52c",
+      "group": "mach"
+    },
+    {
+      "path": "libc-34.1/libc/threads/Makefile",
+      "sha256": "3b9cdab017c6ada14b8ee2f48563015dec8b2183ca4b8da355f767303f768ce8",
+      "group": "threads"
+    },
+    {
+      "path": "libc-34.1/libc/internat/Makefile",
+      "sha256": "15365605ebbe11ea43f1a1059dc4828f79802fc5d2702eefbd22c88d5d07caad",
+      "group": "internat"
+    }
+  ],
+  "members": [
+    {
+      "name": "atexit.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/atexit.c",
+      "source_sha256": "854f22e79e22e96d291b66e042483cfa36e0e9a492e6fba1af61f91f359a4287",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "atexit.c.obj"
+      },
+      "approved_repair": "atexit-return-zero"
+    },
+    {
+      "name": "bsearch.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/bsearch.c",
+      "source_sha256": "217433f1e0407a856157ee868124f734b32deff76809998e59533b53b0215d21",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "bsearch.c.obj"
+      }
+    },
+    {
+      "name": "clock.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/clock.c",
+      "source_sha256": "43a5992a3069e4d31f275582e96785871472cd96410454e9874cd0d141efa5bb",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "clock.c.obj"
+      }
+    },
+    {
+      "name": "difftime.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/difftime.c",
+      "source_sha256": "45102d788777c4bb41fa4c0e7af9dd15015390e5bbe69b42ff5d9bf000505c28",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "difftime.c.obj"
+      }
+    },
+    {
+      "name": "div.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/div.c",
+      "source_sha256": "168d00866ff5894c8fb01a19ac374ecbe982d2de90ebf50970842ab068c50783",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "div.c.obj"
+      }
+    },
+    {
+      "name": "feof.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/feof.c",
+      "source_sha256": "6d19e598db35390edfd8386e1e3bc77761383984a3a5613cf5df1c344751efeb",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "feof.c.obj"
+      }
+    },
+    {
+      "name": "ferror.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/ferror.c",
+      "source_sha256": "ad903e18e2890c6095fbd61009d8e90369b6c71f80f49bd876b88d46111c9126",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "ferror.c.obj"
+      }
+    },
+    {
+      "name": "fgetpos.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/fgetpos.c",
+      "source_sha256": "cf46f5328e475bb7b8db880499b8ef315665ac8144770d341cca2bc1c1bc6ba0",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "fgetpos.c.obj"
+      }
+    },
+    {
+      "name": "fsetpos.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/fsetpos.c",
+      "source_sha256": "c487eebb661ee3cb7215f69ec88f19b43168cadd2d2f970e8bbcb0fed93d380b",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "fsetpos.c.obj"
+      }
+    },
+    {
+      "name": "getc.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/getc.c",
+      "source_sha256": "2927280589e1f221bc8d958a40657ff53596d0a449cdc2724f79d3eb27a4ede7",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "getc.c.obj"
+      }
+    },
+    {
+      "name": "isalnum.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isalnum.c",
+      "source_sha256": "1b1f70aef3cd2c35e6cb19ff7e7e99199b3d581428dae2c1b569c8977e56dd55",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isalnum.c.obj"
+      }
+    },
+    {
+      "name": "isalpha.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isalpha.c",
+      "source_sha256": "00fa34467200ba7b0889f4c75c1bd0d984fcc58679efa85443ab35f2781405c0",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isalpha.c.obj"
+      }
+    },
+    {
+      "name": "iscntrl.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/iscntrl.c",
+      "source_sha256": "cde767923961816a9f19902fc44f71bd4656f94e9f76971467c9a5c4e3ce20a5",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "iscntrl.c.obj"
+      }
+    },
+    {
+      "name": "isdigit.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isdigit.c",
+      "source_sha256": "3be3497927af02218d0eb6225d101ef73b29d688b020e25e696f451553ddf1c9",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isdigit.c.obj"
+      }
+    },
+    {
+      "name": "isgraph.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isgraph.c",
+      "source_sha256": "c765fa33b8e3597872bdb8482387881e8bc82f5f1c2f2cad21bfae155d11f21a",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isgraph.c.obj"
+      }
+    },
+    {
+      "name": "islower.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/islower.c",
+      "source_sha256": "85f9fbee56bef8e6399407c58f7c49408e2152c84fce7b965caea0c0e49e9c56",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "islower.c.obj"
+      }
+    },
+    {
+      "name": "isprint.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isprint.c",
+      "source_sha256": "709dd31ef30251b7bf3b3146888c89a6916117d8db6b28eddebe3ebb4d6c4a80",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isprint.c.obj"
+      }
+    },
+    {
+      "name": "ispunct.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/ispunct.c",
+      "source_sha256": "fec3c23b447c9601f77309a8e1f5e341b556463bf0cda210217d2debee1e0d19",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "ispunct.c.obj"
+      }
+    },
+    {
+      "name": "isspace.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isspace.c",
+      "source_sha256": "0a3517cfb26bde220b2165c8a251cd1eaa969b32665e086dc8813d00e566c8a9",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isspace.c.obj"
+      }
+    },
+    {
+      "name": "isupper.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isupper.c",
+      "source_sha256": "eba65e7f1fd45e0b42eb66abb1bb49c7c8fed7bbb8b24c4d57402d7bc5f7a150",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isupper.c.obj"
+      }
+    },
+    {
+      "name": "isxdigit.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/isxdigit.c",
+      "source_sha256": "e0c2115771a0eb00de38bef1fb604c78277f10cc1ec5460e6806be57c1ae49e6",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "isxdigit.c.obj"
+      }
+    },
+    {
+      "name": "ldiv.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/ldiv.c",
+      "source_sha256": "1a3ad7ef946cd5c60f6faca41ca1940cba66ee154ccc7b00792487caa698515e",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "ldiv.c.obj"
+      }
+    },
+    {
+      "name": "localeconv.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/localeconv.c",
+      "source_sha256": "76140dfec006b6e8082e271ff47ea7f9656d587580cf7017cdb36632cccd46ad",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "localeconv.c.obj"
+      }
+    },
+    {
+      "name": "mblen.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/mblen.c",
+      "source_sha256": "4d6ae53dcba289f92d2541bd99b9215e46baf024001ecc56a4d545986d566876",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "mblen.c.obj"
+      }
+    },
+    {
+      "name": "mbstowcs.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/mbstowcs.c",
+      "source_sha256": "82dd64461be095e8b8c9bff9b3841202775b60d6f3bb923ff82115eb9b536f63",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "mbstowcs.c.obj"
+      }
+    },
+    {
+      "name": "mbtowc.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/mbtowc.c",
+      "source_sha256": "1c04c31cd1ee568daa4873958b829a67cb09f6ef6905b41379d16402923933d6",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "mbtowc.c.obj"
+      }
+    },
+    {
+      "name": "putc.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/putc.c",
+      "source_sha256": "a433d5d60fa87b8e9a902430e7da72639c6bf208185a6cad352300804e7763de",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "putc.c.obj"
+      }
+    },
+    {
+      "name": "raise.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/raise.c",
+      "source_sha256": "e17b98635f36d042e7d8ee438c1c31b88152a95b761a00655c9d747107c94efd",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "raise.c.obj"
+      }
+    },
+    {
+      "name": "setlocale.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/setlocale.c",
+      "source_sha256": "7f58d6bd4b329ededda7577086578bda109248424457b5fdb7e550780f31a6ad",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "setlocale.c.obj"
+      }
+    },
+    {
+      "name": "setvbuf.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/setvbuf.c",
+      "source_sha256": "972512595232e5f9b0cccbec8bc8a5080b65962935068699b7976bb94302f7a3",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "setvbuf.c.obj"
+      }
+    },
+    {
+      "name": "strcoll.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/strcoll.c",
+      "source_sha256": "51b9814c7e04abbe60bf1cde5d845efa45983a8f34f07d0a312554561277ce04",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "strcoll.c.obj"
+      }
+    },
+    {
+      "name": "strerror.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/strerror.c",
+      "source_sha256": "9f4f64fc2743cf5bd8d2126b1cd30dcb01eb1df18783efb2bcf2e6d85083dacd",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "strerror.c.obj"
+      }
+    },
+    {
+      "name": "strftime.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/strftime.c",
+      "source_sha256": "566480db19a9e58cd7ab72abbf87b7afae8a8955215831f5e2c1dde87184655b",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "strftime.c.obj"
+      }
+    },
+    {
+      "name": "strstr.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/strstr.c",
+      "source_sha256": "8eb1ce20468c10c90d5f191c5b37dc537221bd8d9f41044c413e1dce58c44a60",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "strstr.c.obj"
+      }
+    },
+    {
+      "name": "strtol.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/strtol.c",
+      "source_sha256": "a976755c66dda2f950e11792f947e03fcdec3a485609a72e9e46797405101f42",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "strtol.c.obj"
+      }
+    },
+    {
+      "name": "tmpfile.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/tmpfile.c",
+      "source_sha256": "4c86d3c25413005019fe244a2e665902ae0dc6860b2a49ed7fd3f90717bcab8e",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "tmpfile.c.obj"
+      }
+    },
+    {
+      "name": "tmpnam.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/tmpnam.c",
+      "source_sha256": "c5d3335d03da35ab9cd2dfa0ed5ae07880121ca7c758b0709a364763de19c720",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "tmpnam.c.obj"
+      }
+    },
+    {
+      "name": "tolower.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/tolower.c",
+      "source_sha256": "d8ce31ba9f760fb12db69a81911563d5886bf4fafa7ccc3cf2715106c380a193",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "tolower.c.obj"
+      }
+    },
+    {
+      "name": "toupper.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/toupper.c",
+      "source_sha256": "860e59726a2c90f9897cfb0e57e2d8391da33e713833997c9df4d5848f58f7d9",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "toupper.c.obj"
+      }
+    },
+    {
+      "name": "va_end.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/va_end.c",
+      "source_sha256": "4ae33293da55a24a4690a8dc844d89f43ae7f07b0dae7f9b16dd07031560e1de",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "va_end.c.obj"
+      }
+    },
+    {
+      "name": "wcstombs.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/wcstombs.c",
+      "source_sha256": "2e14308c816e10855b64acedbcfa6337514adf9f1232a520d59997b60ac1bea4",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "wcstombs.c.obj"
+      }
+    },
+    {
+      "name": "wctomb.o",
+      "source_group": "ansi",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/ansi/wctomb.c",
+      "source_sha256": "3ac0324cf46b0e5a79e9e4394072201cd6b47adb8cd3128b37d29c30bcfbfa3c",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_group",
+        "member": "wctomb.c.obj"
+      }
+    },
+    {
+      "name": "abort.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/abort.c",
+      "source_sha256": "9e557f8c1d3a23748182973c05cf8636be43187db97c21aa2f2ce9b80017f746",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "abort.c.obj"
+      }
+    },
+    {
+      "name": "alarm.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/alarm.c",
+      "source_sha256": "b86fb02a39707ebf7736b771e63af38fe6081d1e22a7f528fc17038d8fe4fc51",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "alarm.c.obj"
+      }
+    },
+    {
+      "name": "atoi.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/atoi.c",
+      "source_sha256": "5da7a0bab26357346b2da5f180933f47777e6684ab7d29b12df2d782a9f9feb5",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_providers",
+        "member": "atoi.c.obj"
+      }
+    },
+    {
+      "name": "cfree.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/cfree.c",
+      "source_sha256": "46b4f2a2692f2e5e0dcaf10827f86a048ca709838df6b01ef6bf2c2a1f70949b",
+      "provider": {
+        "kind": "archive",
+        "id": "allocator_subset",
+        "member": "cfree.c.obj"
+      }
+    },
+    {
+      "name": "closedir.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/closedir.c",
+      "source_sha256": "0723bd4c9e5c98b5c53244e0bb9c9787be5abdfb22b5fe4c47244e35d84a3a41",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "closedir.c.obj"
+      }
+    },
+    {
+      "name": "ctime.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/ctime.c",
+      "source_sha256": "16c8eb3d2c5d9f164573989c69872297fffdf8fab1b2d9a14b639ced2c93284a",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "ctime.c.obj"
+      }
+    },
+    {
+      "name": "ctime_data.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/ctime_data.c",
+      "source_sha256": "b063d251e7f0234a817d8bc65d22ddd9c93216177ee65c68bc9c5c28cb0713da",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "ctime_data.c.obj"
+      }
+    },
+    {
+      "name": "ctype_.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/ctype_.c",
+      "source_sha256": "d1891d8c4ae12c5b1ebed7113023783b6896d5f20cc94bc1e842c934533c36ca",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "ctype_.c.obj"
+      }
+    },
+    {
+      "name": "errlst.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/errlst.c",
+      "source_sha256": "55e49e27a41d8d49c8c95bf74d444b2d92703614698fc29bccd236c5e032a411",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "errlst.c.obj"
+      }
+    },
+    {
+      "name": "errstrings.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/errstrings.c",
+      "source_sha256": "c13e215d56048b4757270d2844e5b982be9a130ebd63629e5cbb083ed6c0e475",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "errstrings.c.obj"
+      }
+    },
+    {
+      "name": "getenv.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/getenv.c",
+      "source_sha256": "d75c4c473aec52c0b0a46a17e12af517e111b4c7f7503d7ba5bc61f022072a5d",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "getenv.c.obj"
+      }
+    },
+    {
+      "name": "getpwent.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/getpwent.c",
+      "source_sha256": "ee5f713537389d9db0a2d02ac26cb8925d50c7d5d671ce684a10919674c6beb2",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "getpwent.o"
+      }
+    },
+    {
+      "name": "getwd.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/getwd.c",
+      "source_sha256": "0f6cdc45c19276f3cef87646242e7e41b5009961f5e307927a93a4d1a0e2ba7b",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "getwd.c.obj"
+      }
+    },
+    {
+      "name": "isatty.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/isatty.c",
+      "source_sha256": "a035ff4d8a8f93d5c1e4d88c965a7c0bd64cada023f4474694e501f15a9c5142",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "isatty.c.obj"
+      }
+    },
+    {
+      "name": "malloc.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/malloc.c",
+      "source_sha256": "8064124ce468ad5b66aec1a5b92ebd297e85cfc986df3bdd46867e61e6a2fcbb",
+      "provider": {
+        "kind": "archive",
+        "id": "allocator_subset",
+        "member": "malloc.c.obj"
+      }
+    },
+    {
+      "name": "malloc_server.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/malloc_server.c",
+      "source_sha256": "99818b84f9930d1514578018ce6823dac35627c3f882a64f8df384e35de4b2fb",
+      "provider": {
+        "kind": "archive",
+        "id": "allocator_subset",
+        "member": "malloc_server.c.obj"
+      }
+    },
+    {
+      "name": "mkstemp.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/mkstemp.c",
+      "source_sha256": "b7cf8482590681dbf0f0f34db03891b7202a9f2100f5335d70d9fd77708000b8",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "mkstemp.c.obj"
+      }
+    },
+    {
+      "name": "ndbm.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/ndbm.c",
+      "source_sha256": "a8bfcd70de41b3263fdf954662851d6383608f61e5403118b6aec7ce1903026c",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "ndbm.o"
+      }
+    },
+    {
+      "name": "opendir.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/opendir.c",
+      "source_sha256": "d1dc200eebc0db4aff269ec8c12244b09fc1c9c02d7c86a587e4ba9cc8728b31",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "opendir.c.obj"
+      }
+    },
+    {
+      "name": "perror.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/perror.c",
+      "source_sha256": "e91bb041e4c6ea631a99acec4dbb04fcc08927fe2188a63ba620964d232142f3",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "perror.c.obj"
+      }
+    },
+    {
+      "name": "random.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/random.c",
+      "source_sha256": "4ee8cd4845688550ece41238b76d281c8d3828874eb5255af7c9f4b995455150",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "random.c.obj"
+      }
+    },
+    {
+      "name": "readdir.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/readdir.c",
+      "source_sha256": "907fee1f4414b534092d46e334110587653453e06f44f1bf44ee7fd35b9dfae1",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "readdir.c.obj"
+      }
+    },
+    {
+      "name": "signal.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/signal.c",
+      "source_sha256": "5a7b9d46037232d1f9ac0f697a5fbc93036f11d32f025971d1c9f1b20c95163c",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "signal.c.obj"
+      }
+    },
+    {
+      "name": "sleep.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/sleep.c",
+      "source_sha256": "2939988f27e3ef3229e1656637d47447fffe46bb72ae39e1ca8f5f5f44dc3a38",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "sleep.c.obj"
+      }
+    },
+    {
+      "name": "syslog.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/syslog.c",
+      "source_sha256": "9159209a9a7df081497101bd1324e99d2c6aa11c3eb2006b45666213eb3280bd",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "syslog.c.obj"
+      }
+    },
+    {
+      "name": "time.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/time.c",
+      "source_sha256": "00b2b9b7768d97a70aa86a2a1a25a9058b5baecc6b69851c0368b16d8b22679f",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_gen",
+        "member": "time.c.obj"
+      }
+    },
+    {
+      "name": "timezone.o",
+      "source_group": "gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/gen/timezone.c",
+      "source_sha256": "613040439c4b4d94afc7ddd9b3bba9e1163c0f8f7b89a85dc2a984013105cbca",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "timezone.c.obj"
+      }
+    },
+    {
+      "name": "getnetgrent.o",
+      "source_group": "net",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/net/getnetgrent.c",
+      "source_sha256": "e29e21e0e5b10fc7ca90af06bd41e4a39ad942991e6677e1b1e199c3ce77bc82",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "getnetgrent.o"
+      }
+    },
+    {
+      "name": "innetgr.o",
+      "source_group": "net",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/net/innetgr.c",
+      "source_sha256": "29d76e9d636dbd83242d08a30898ab20fb55f008bfe7360b65ff2f3b5f310aba",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "innetgr.o"
+      }
+    },
+    {
+      "name": "bsd_sprintf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/bsd_sprintf.c",
+      "source_sha256": "4a540510456d842ee0fa6326e90755e7884b9ae867b86535835b6913cd6eb3f5",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "bsd_sprintf.c.obj"
+      }
+    },
+    {
+      "name": "bsd_vsprintf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/bsd_vsprintf.c",
+      "source_sha256": "d6beb87db5e2d1152235087db33f740e50060aabd63de9c4e3c5c89f16e26f69",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "bsd_vsprintf.c.obj"
+      }
+    },
+    {
+      "name": "clrerr.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/clrerr.c",
+      "source_sha256": "857cc7459c5959672abbd15c6c1a6dc402aaec2a026fde4fcb82358434c26223",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "clrerr.c.obj"
+      }
+    },
+    {
+      "name": "doscan.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/doscan.c",
+      "source_sha256": "91a73a027ec17d38c788898a02ead6e328df749aa94672745b3972c218a963cd",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "doscan.c.obj"
+      }
+    },
+    {
+      "name": "exit.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/exit.c",
+      "source_sha256": "0ff9841d0d04614ac96755b26e5df4a34cb7f5c29becb33201d55c1e0f03af6f",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "exit.c.obj"
+      }
+    },
+    {
+      "name": "fdopen.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fdopen.c",
+      "source_sha256": "731975eb82d11aaa3f0bac3967b0035586d86f082f31a8595ed070d9bfa50260",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fdopen.c.obj"
+      }
+    },
+    {
+      "name": "fgetc.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fgetc.c",
+      "source_sha256": "b1387a31c2a641b136af159d510806364ed081626fd6ccb8c869c995e0462aa2",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fgetc.c.obj"
+      }
+    },
+    {
+      "name": "fgets.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fgets.c",
+      "source_sha256": "3f123ccf42b790b014b89495b1764e92fe9b224824821df8e493c2a76867fd48",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fgets.c.obj"
+      }
+    },
+    {
+      "name": "filbuf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/filbuf.c",
+      "source_sha256": "e94df78268f50d040284b496ee8bb522c66b5f45a559fcec0eea9999e8107014",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "filbuf.c.obj"
+      }
+    },
+    {
+      "name": "findiop.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/findiop.c",
+      "source_sha256": "69a8db21a29c7c0af1b36dab8bc3622cc4c078257b5261ca943068352e23db65",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "findiop.c.obj"
+      }
+    },
+    {
+      "name": "flsbuf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/flsbuf.c",
+      "source_sha256": "e838c320bad85208ee3202c2c8bcaa60864aba9855fdb4a0fde7856bae893bf0",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "flsbuf.c.obj"
+      }
+    },
+    {
+      "name": "fopen.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fopen.c",
+      "source_sha256": "823b5b8798c92d5cf732e20c6105a65f2b0f9f0c2351db57cdc42afff970c948",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fopen.c.obj"
+      }
+    },
+    {
+      "name": "fprintf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fprintf.c",
+      "source_sha256": "116a9b290e73c8cb20b3505758dc79f023af0c2b1ee58e6de1291d754fa143c6",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fprintf.c.obj"
+      }
+    },
+    {
+      "name": "fputc.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fputc.c",
+      "source_sha256": "2d676accbb835ff8c1b42ec572969bdff1fb2a7b7e96519edaed8a263d96d917",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fputc.c.obj"
+      }
+    },
+    {
+      "name": "fputs.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fputs.c",
+      "source_sha256": "92634a995595cea83320bdcd2a88a90c7dda41025e7adf0bba91d5bd62ee7324",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fputs.c.obj"
+      }
+    },
+    {
+      "name": "fread.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fread.c",
+      "source_sha256": "8aab6f0e3c3527d7db220f5600efb05aa1c7d5ec854995144e42ca658989884d",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fread.c.obj"
+      }
+    },
+    {
+      "name": "freopen.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/freopen.c",
+      "source_sha256": "8670ac95e0eb9d32df7dc8ae9469674b29ca66e5b5812a5374a9b6b8fb0b404d",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "freopen.c.obj"
+      }
+    },
+    {
+      "name": "fseek.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fseek.c",
+      "source_sha256": "b29bcc6802cf66bb8be666d5ba38c07adb0c124c791c4ada0240ad6c71d955b6",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fseek.c.obj"
+      }
+    },
+    {
+      "name": "ftell.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/ftell.c",
+      "source_sha256": "eea68a4125afe27a4a0825c45566ceadf23cf32732367ec66120921d44db4344",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "ftell.c.obj"
+      }
+    },
+    {
+      "name": "fwrite.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/fwrite.c",
+      "source_sha256": "eb6b598355afc7954d1867d9e072c37fe2f7b50a3c7029a27b15a130a6270fbd",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "fwrite.c.obj"
+      }
+    },
+    {
+      "name": "getchar.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/getchar.c",
+      "source_sha256": "0c9d2c3a372e57100b5c66caee4b3631955e5816744b106168583799bbce2564",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "getchar.c.obj"
+      }
+    },
+    {
+      "name": "gets.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/gets.c",
+      "source_sha256": "d9e5fe31afef5d909d81a7544ee9c817d3fa38ba0b526e045dc59a010dfa1392",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "gets.c.obj"
+      }
+    },
+    {
+      "name": "getw.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/getw.c",
+      "source_sha256": "7acc0d4d0d30ea54fc3c2c3cedbbf70f9b7dce4e00a92082ccaadd91ceacd1b7",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "getw.c.obj"
+      }
+    },
+    {
+      "name": "iob.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/iob.c",
+      "source_sha256": "01ab9608195517f6f591944d1905abb9e036869404b34ef6a4cdae346b72c2e3",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "iob.c.obj"
+      }
+    },
+    {
+      "name": "printf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/printf.c",
+      "source_sha256": "66aa16639999681b09ae4a1ed75e5e703445976e8857e3738c882b495b15466a",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "printf.c.obj"
+      }
+    },
+    {
+      "name": "putchar.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/putchar.c",
+      "source_sha256": "8be36632b8ad6ce93d54943327943436feb3e9013b9750d06f02c606960c6b27",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "putchar.c.obj"
+      }
+    },
+    {
+      "name": "puts.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/puts.c",
+      "source_sha256": "d5ac9c88a49de429fb95c8a047f83a751de322a07f31833e6774fa7466967716",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "puts.c.obj"
+      }
+    },
+    {
+      "name": "putw.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/putw.c",
+      "source_sha256": "616621547bd6004c0b842026a982b07b1197d30d86e1796d70fd8feb2085206e",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "putw.c.obj"
+      }
+    },
+    {
+      "name": "rew.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/rew.c",
+      "source_sha256": "8fda7db216b0127b8add857aeeace8ee8713c05078c736c8b54f0f2e12b41e53",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "rew.c.obj"
+      }
+    },
+    {
+      "name": "scanf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/scanf.c",
+      "source_sha256": "94764578935a30ccb040121bff2cb22aca7a98c66d02738d8e087a62bb167d24",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "scanf.c.obj"
+      }
+    },
+    {
+      "name": "setbuf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/setbuf.c",
+      "source_sha256": "2bc89eccc2b47eb59d6e10415fd4f91d25f7c4361750f4aedbcdecf2c077ae94",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "setbuf.c.obj"
+      }
+    },
+    {
+      "name": "setbuffer.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/setbuffer.c",
+      "source_sha256": "efb5843bc8ff5fcbb7c3dbda4f029409c1a827af1a626c255f058de085569db9",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "setbuffer.c.obj"
+      }
+    },
+    {
+      "name": "sprintf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/sprintf.c",
+      "source_sha256": "adb982fbd18f40cee46ecf8347e2c07bc2de5cef51e2aad4a3683084cc4ca6ee",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "sprintf.c.obj"
+      }
+    },
+    {
+      "name": "strout.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/strout.c",
+      "source_sha256": "da893b80a8076c6dd10701ee61968de459275e40bc58d43934d6ce96ec2267d2",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "strout.c.obj"
+      }
+    },
+    {
+      "name": "ungetc.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/ungetc.c",
+      "source_sha256": "589c561b0c237e3075dd7d7f259b0004088aa09d535e0db16bb4f9fb0f5f7d51",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "ungetc.c.obj"
+      }
+    },
+    {
+      "name": "vfprintf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/vfprintf.c",
+      "source_sha256": "15814ce9d93748d43d3952b313671e033bcfb244eb5a4987e0c9fa507af85fb3",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "vfprintf.c.obj"
+      }
+    },
+    {
+      "name": "vprintf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/vprintf.c",
+      "source_sha256": "86f9655714632ed1a4d3cbe4cfab87662442cfc25fa57128bd49ed271b502ff7",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "vprintf.c.obj"
+      }
+    },
+    {
+      "name": "vsprintf.o",
+      "source_group": "stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/stdio/vsprintf.c",
+      "source_sha256": "9fe593cbed98505d8d9612b9b0ffff63effc7a86772021ba633b10e03dff1c24",
+      "provider": {
+        "kind": "archive",
+        "id": "stdio_group",
+        "member": "vsprintf.c.obj"
+      }
+    },
+    {
+      "name": "_dbltopdfp.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/_dbltopdfp.s",
+      "source_sha256": "0957927f77f7b966e1b438523270a8df94a3a0369cb97bfad8430a8ada23ce31",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-gen-_dbltopdfp.o"
+      }
+    },
+    {
+      "name": "_pdfptodbl.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/_pdfptodbl.s",
+      "source_sha256": "a27e8906740747568653d45d2991f97699333bb03df0d9aed78b86838502a9b4",
+      "provider": {
+        "kind": "inventory",
+        "id": "atof",
+        "member": "_pdfptodbl.o"
+      }
+    },
+    {
+      "name": "_setjmp.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/_setjmp.s",
+      "source_sha256": "425e93c193d9ca5d5aa4771d86ddad8fc3baedd6731db9ca01a5d3bf9fbe2cc3",
+      "provider": {
+        "kind": "archive",
+        "id": "memory_core",
+        "member": "_setjmp.o"
+      }
+    },
+    {
+      "name": "atof.o",
+      "source_group": "next/gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/atof.c",
+      "source_sha256": "553570684244e2dc16a0acc28b5f586dceedddfe4760534e6d179036cb52c519",
+      "provider": {
+        "kind": "inventory",
+        "id": "atof",
+        "member": "atof.c.obj"
+      }
+    },
+    {
+      "name": "bcmp.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/bcmp.s",
+      "source_sha256": "6617a3e48d3d3ed82e3a0bec7e28ba3ff19a6190fddbe0a89b1bb7dbd3c19f0e",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "bcmp.o"
+      }
+    },
+    {
+      "name": "bcopy.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/bcopy.s",
+      "source_sha256": "ddad971192ddcdb2b2421f23f00d8c4704e6349d557fbb356320b57e81c28c72",
+      "provider": {
+        "kind": "archive",
+        "id": "memory_core",
+        "member": "bcopy.o"
+      }
+    },
+    {
+      "name": "bzero.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/bzero.s",
+      "source_sha256": "7150dc8b423e59f13dd41a060829ef3d9fffc692f5e72e301c27a5bf226da61b",
+      "provider": {
+        "kind": "archive",
+        "id": "memory_core",
+        "member": "bzero.o"
+      }
+    },
+    {
+      "name": "ecvt.o",
+      "source_group": "next/gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/ecvt.c",
+      "source_sha256": "58354a1ad8a4c14747317b9a75a9e768dd62b1cd955d4e876e9cc9398a802159",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "ecvt.c.obj"
+      }
+    },
+    {
+      "name": "index.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/index.s",
+      "source_sha256": "fcc3913eb2ce7697764c731fc401e60519d70a1f647c1d32e4b3d5aa033ea243",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "index.o"
+      }
+    },
+    {
+      "name": "isinf.o",
+      "source_group": "next/gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/isinf.c",
+      "source_sha256": "96d78b0859f4ae4b1cc10b902639dc74f9e94bee8ced885c7aa8da78441f6207",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "isinf.c.obj"
+      }
+    },
+    {
+      "name": "isnan.o",
+      "source_group": "next/gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/isnan.c",
+      "source_sha256": "b1e3aa36d274da0026c92fe19aed8f3f6a22b5b4af65e0f4f318a9a02856d395",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "isnan.c.obj"
+      }
+    },
+    {
+      "name": "setjmperr.o",
+      "source_group": "next/gen",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/setjmperr.c",
+      "source_sha256": "ba95f27a1a3a82fa267f5ae6ca060ec38b4515dc631e9b3a5dd78c2f87da2e62",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "setjmperr.c.obj"
+      }
+    },
+    {
+      "name": "strcat.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/strcat.s",
+      "source_sha256": "10ee0031177047f28345f1e304bf2a9920d0e9039005528090a2c05c770b3612",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_strings",
+        "member": "strcat.o"
+      }
+    },
+    {
+      "name": "strcmp.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/strcmp.s",
+      "source_sha256": "8c4bf5d989c1cb2800edc614b69fe48d71bf39700975cc92201243295b08ba90",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_providers",
+        "member": "strcmp.o"
+      },
+      "approved_repair": "strcmp-unsigned"
+    },
+    {
+      "name": "strcpy.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/strcpy.s",
+      "source_sha256": "626a9edbc205646af93f852003d3aa0002fae69210696069d9e9b4e1f0586c57",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-gen-strcpy.o"
+      }
+    },
+    {
+      "name": "strlen.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/strlen.s",
+      "source_sha256": "c6eaea43b9bea755ebc4db4368f8bd3d84881a4ade0ce531b72401c9e6b1ae63",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-gen-strlen.o"
+      }
+    },
+    {
+      "name": "strncat.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/strncat.s",
+      "source_sha256": "8b67f661874a448da5a22c8fe9ff5890091d08ffeb72ecd9471771fdc0012ab5",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_strings",
+        "member": "strncat.o"
+      }
+    },
+    {
+      "name": "strncmp.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/strncmp.s",
+      "source_sha256": "7a5ad9e56395ffc366bdd314b4558585883a60228cf3ad06e40b4b38c14b16ea",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "strncmp.o"
+      }
+    },
+    {
+      "name": "strncpy.o",
+      "source_group": "next/gen",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/gen/strncpy.s",
+      "source_sha256": "7ba61f9ba241183f8c83928f1ce22d18b112cb39365930c0f224c4176dee655a",
+      "provider": {
+        "kind": "archive",
+        "id": "memory_core",
+        "member": "strncpy.o"
+      }
+    },
+    {
+      "name": "htonl.o",
+      "source_group": "next/net",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/net/htonl.s",
+      "source_sha256": "b36b528c9e9097f86cccf16a3e907dc24edf38a16552c2e27deada4f5e0b967d",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "htonl.o"
+      }
+    },
+    {
+      "name": "htons.o",
+      "source_group": "next/net",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/net/htons.s",
+      "source_sha256": "e66912cf6618e4aa9f2431c0821e5bb41cb46b1ca27871deb9a72b118484d6bd",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "htons.o"
+      }
+    },
+    {
+      "name": "ntohl.o",
+      "source_group": "next/net",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/net/ntohl.s",
+      "source_sha256": "15714cf760c6d9f3031ed07593edd40f16f246c73365544b2430c228186c2204",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "ntohl.o"
+      }
+    },
+    {
+      "name": "doprnt.o",
+      "source_group": "next/stdio",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/stdio/doprnt.c",
+      "source_sha256": "86e3071063973c314ea95274c7411474da7551fd0ee76a2eb29cd6862eb9dd10",
+      "provider": {
+        "kind": "archive",
+        "id": "next_stdio_machine",
+        "member": "doprnt.c.obj"
+      }
+    },
+    {
+      "name": "_exit.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/_exit.s",
+      "source_sha256": "a4afe66bff2fa77ce5e95bb4b4770fdaf890d97711e38c1e5a984496f4c2e7e7",
+      "provider": {
+        "kind": "archive",
+        "id": "syscall_providers",
+        "member": "_exit.o"
+      }
+    },
+    {
+      "name": "access.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/access.s",
+      "source_sha256": "ea44b99ba2abb2e3d27c2313d7760ace7aa572994a32b574aeebdccd0cc78d2e",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_providers",
+        "member": "access.o"
+      }
+    },
+    {
+      "name": "bind.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/bind.s",
+      "source_sha256": "6e54d67579896f59b9a707ecd45cce453559511d1200ea5c8e162fa0c7cd627e",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "bind.o"
+      }
+    },
+    {
+      "name": "cerror.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/cerror.s",
+      "source_sha256": "c1f4b46986f49d55a91cc08efc0de24e2200d1c7a7ef735f1fd9ef6e8cf58ebc",
+      "provider": {
+        "kind": "archive",
+        "id": "syscall_providers",
+        "member": "cerror.o"
+      }
+    },
+    {
+      "name": "chown.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/chown.s",
+      "source_sha256": "20cbf8e54ef5516cdc19d1249c31eda1add84450360a556fde5b246942f60583",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "chown.o"
+      }
+    },
+    {
+      "name": "close.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/close.s",
+      "source_sha256": "987ae2ce2a6029457bc8dc21d1b67737638cd25bf2f68429c1549296304a979b",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-close.o"
+      }
+    },
+    {
+      "name": "connect.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/connect.s",
+      "source_sha256": "9f32fa1df65aae380dab49a2197e59f5cbeb1a7a70c35678f42eb3b031e7e006",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "connect.o"
+      }
+    },
+    {
+      "name": "fchmod.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/fchmod.s",
+      "source_sha256": "988a37dd52eb451c9c2162409b61d7fa77258385025301df7cca50d666a78b6d",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "fchmod.o"
+      }
+    },
+    {
+      "name": "fcntl.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/fcntl.s",
+      "source_sha256": "12575c75ed32ab7a9ccfda571f260f9e1b667966f10051924c3a9abd0f2f5bee",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "fcntl.o"
+      }
+    },
+    {
+      "name": "flock.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/flock.s",
+      "source_sha256": "42e1926232de06c71bee8c694d6ab95076d04962d9c33ac517a41a7dc18c8507",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "flock.o"
+      }
+    },
+    {
+      "name": "fork.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/fork.s",
+      "source_sha256": "368c64a7da05c31747db24ba8ee8f32429cc98c83569e3964f7156b50337d659",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "fork.o"
+      }
+    },
+    {
+      "name": "fstat.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/fstat.s",
+      "source_sha256": "fb92cbf3865a85766b27cea15acc6eb2f2ae77b40ad8c982d4fdf8496a3dcc4e",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-fstat.o"
+      }
+    },
+    {
+      "name": "getdirentries.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getdirentries.s",
+      "source_sha256": "136d74c528c23dd0e68b520e7d1adec88067536c83c4cdb9278fb338764201c6",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "getdirentries.o"
+      }
+    },
+    {
+      "name": "getdomainname.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getdomainname.s",
+      "source_sha256": "9170c1d86c98965a8a752dbbd9df27063836714bb4314635918eab7c933b50ee",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "getdomainname.o"
+      }
+    },
+    {
+      "name": "getdtablesize.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getdtablesize.s",
+      "source_sha256": "b8b338dc5aee39d6ebe5e1a1e505ec3faa99af5b3d21bc1c2f96b7a37378ed66",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-getdtablesize.o"
+      }
+    },
+    {
+      "name": "getegid.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getegid.s",
+      "source_sha256": "6cde984882c2e788939c7fc4757d86750118a9da979c46061bb92c167fdb3975",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "getegid.o"
+      }
+    },
+    {
+      "name": "geteuid.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/geteuid.s",
+      "source_sha256": "ef468862eb81887cb9af6ec960a6f68ec587d4b8d873d44b0a4e4a5a79c1314b",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "geteuid.o"
+      }
+    },
+    {
+      "name": "getgid.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getgid.s",
+      "source_sha256": "95a9bed81181c9e261959d6ca85950878d8ed287dfac1abe23d3de3a7b74ba2e",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "getgid.o"
+      }
+    },
+    {
+      "name": "getpid.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getpid.s",
+      "source_sha256": "76e8cb20ceb887014d2049ca2f35992a8812f3234a06480312f666dfd64bef61",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-getpid.o"
+      }
+    },
+    {
+      "name": "getrlimit.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getrlimit.s",
+      "source_sha256": "e41975fd69f329faa94e665153edc34e2776674ce25af52b2e84b9015117c75d",
+      "provider": {
+        "kind": "archive",
+        "id": "syscall_providers",
+        "member": "getrlimit.o"
+      }
+    },
+    {
+      "name": "getrusage.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getrusage.s",
+      "source_sha256": "bba08f718d9fd44df9b65c4a5abfc46193c175def5e6d26ee8c9913f79960808",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_providers",
+        "member": "getrusage.o"
+      }
+    },
+    {
+      "name": "getsockname.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getsockname.s",
+      "source_sha256": "4b4c1719986000d408dec19c6e2044adc51910fba53544fd48c3f5f4b6241148",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "getsockname.o"
+      }
+    },
+    {
+      "name": "gettimeofday.o",
+      "source_group": "next/sys",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/gettimeofday.c",
+      "source_sha256": "a3ab7d05f3aa917af2f43dbf11244bd4cf687c4523f9916f5cc97982e89784be",
+      "provider": {
+        "kind": "archive",
+        "id": "syscall_providers",
+        "member": "gettimeofday.c.obj"
+      }
+    },
+    {
+      "name": "getuid.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/getuid.s",
+      "source_sha256": "5556b7e7d6f8f59883b5caf03968ea8ff6f57b001cd7e671bcbe3ae881bee034",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "getuid.o"
+      }
+    },
+    {
+      "name": "ioctl.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/ioctl.s",
+      "source_sha256": "d3e7148d1de1ab77ccca87e535e99baf2dc780b2c36952e1ad0d7488b68ad506",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-ioctl.o"
+      }
+    },
+    {
+      "name": "kill.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/kill.s",
+      "source_sha256": "6d87b6b3009dae93d9f9e1fbb144eec517d65fb99c011eeb0223c0be5a936a0d",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-kill.o"
+      }
+    },
+    {
+      "name": "lseek.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/lseek.s",
+      "source_sha256": "a7d7283898ae5165e880eb24b4e18c935b51c28a44a41b0194c9d16202b210e0",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "lseek.o"
+      }
+    },
+    {
+      "name": "lstat.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/lstat.s",
+      "source_sha256": "a9b0163729580f503cf72c3b1c4fda787e75700a6c49da088eb2158cd3e88b26",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "lstat.o"
+      }
+    },
+    {
+      "name": "mkdir.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/mkdir.s",
+      "source_sha256": "a4cb4cf0408273809f978935ce736f2744ddf1766bec30ff15751675f3944903",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "mkdir.o"
+      }
+    },
+    {
+      "name": "open.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/open.s",
+      "source_sha256": "87243de9744e865a015ef43eeea8dcc385a88541ab24ebbcae2c8a02d6e238d5",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_providers",
+        "member": "open.o"
+      }
+    },
+    {
+      "name": "read.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/read.s",
+      "source_sha256": "32c132a59d891b4eb8b7b5a0236beb8499e8837eff0a6c115fbab5a46d6e3c08",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "read.o"
+      }
+    },
+    {
+      "name": "recvfrom.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/recvfrom.s",
+      "source_sha256": "3bd948fd157c370f50bb2b5b6ada47f358ff125f605da111813ea149c615a15e",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "recvfrom.o"
+      }
+    },
+    {
+      "name": "rename.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/rename.s",
+      "source_sha256": "7685b8d7c4dc14a621e623e444977c98560453e3c1fd73051c2993581617ec5d",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "rename.o"
+      }
+    },
+    {
+      "name": "select.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/select.s",
+      "source_sha256": "2bb11c3367075a076decae00a7d318cb0ba04fceed734feb77a20d61363df007",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "select.o"
+      }
+    },
+    {
+      "name": "sendto.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/sendto.s",
+      "source_sha256": "92d1a52d60ac8c4c7a52ee2b12037d532e80508c1891983ebf9852c2015ca3fd",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "sendto.o"
+      }
+    },
+    {
+      "name": "setitimer.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/setitimer.s",
+      "source_sha256": "8a14f65d6d5b701e5e6dd91023b403980f0b59c47a4b978e8715f1eb3181da32",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "setitimer.o"
+      }
+    },
+    {
+      "name": "sigblock.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/sigblock.s",
+      "source_sha256": "d946861508d7e99d574ac95e9deaf2f203c2acb34856f06582a9b9d85cc18ff9",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-sigblock.o"
+      }
+    },
+    {
+      "name": "sigcatch.o",
+      "source_group": "next/sys",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/sigcatch.c",
+      "source_sha256": "667b4317c76e145040c76fb1119db0a438036d4b1591d2601cc53d3d94dd96d4",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "sigcatch.c.obj"
+      }
+    },
+    {
+      "name": "sigsetmask.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/sigsetmask.s",
+      "source_sha256": "7141dbc8792dc9c75bd8e93b34e0238ccf7ca71ce1c06180a46152901f027249",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-sigsetmask.o"
+      }
+    },
+    {
+      "name": "sigtramp.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/sigtramp.s",
+      "source_sha256": "f557ea715d60765bdd6eb249950a83edeb17bac8fe3c0e22d60a54c02d12bbbf",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-sigtramp.o"
+      }
+    },
+    {
+      "name": "sigvec.o",
+      "source_group": "next/sys",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/sigvec.c",
+      "source_sha256": "a6bc6737585cc4d8d11f123ce084e26e3eba736c79e5f19df9cf734ad47457cf",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "sigvec.c.obj"
+      }
+    },
+    {
+      "name": "socket.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/socket.s",
+      "source_sha256": "365eeea559aa04ee061b50c895d554e1744218397913e73d25d4079a75bea046",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "socket.o"
+      }
+    },
+    {
+      "name": "stat.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/stat.s",
+      "source_sha256": "0076c8ddac01e03b162028e7af325b017008b40101f0824f9b54a0ad5e4ef331",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "stat.o"
+      }
+    },
+    {
+      "name": "syscall.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/syscall.s",
+      "source_sha256": "193c72fbc0b82d5b882fc4525ce7231cbe74f12e9df06d5d75d6a0a592af7ed0",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-syscall.o"
+      }
+    },
+    {
+      "name": "unlink.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/unlink.s",
+      "source_sha256": "48971d17397234e0e4893051db79c99f26235dc52cc371376e00d4d2796071f4",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_syscalls",
+        "member": "unlink.o"
+      }
+    },
+    {
+      "name": "wait.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/wait.s",
+      "source_sha256": "4ed52eb37482a670c70ae440204feb68c75ec3354ef129fd4575185b7ffb707e",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_residual",
+        "member": "wait.o"
+      }
+    },
+    {
+      "name": "write.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/write.s",
+      "source_sha256": "b11e016dd6ef6e5bfc60f0afa5eaeba20dda72f2bd28dedac51a66156162cddd",
+      "provider": {
+        "kind": "archive",
+        "id": "syscall_providers",
+        "member": "write.o"
+      }
+    },
+    {
+      "name": "writev.o",
+      "source_group": "next/sys",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/sys/writev.s",
+      "source_sha256": "5cf4a989b64e1a64224f5041a113edd9e9e8cb6994f8d422086d3d9b950f850b",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-sys-writev.o"
+      }
+    },
+    {
+      "name": "memcmp.o",
+      "source_group": "next/ansi",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/ansi/memcmp.s",
+      "source_sha256": "e325c1f194804a1338fd2a10aac2207898703ce37661a6c4719cafc96cc4bf52",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "memcmp.o"
+      }
+    },
+    {
+      "name": "memcpy.o",
+      "source_group": "next/ansi",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/ansi/memcpy.s",
+      "source_sha256": "76e395f81ed384847ad745a1f6d0f6b4f5884a024200762cec3f1d07ea696432",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_providers",
+        "member": "memcpy.o"
+      }
+    },
+    {
+      "name": "memmove.o",
+      "source_group": "next/ansi",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/ansi/memmove.s",
+      "source_sha256": "6f5b1b7ee576b709c06f63544d5c936acba1a50ea4737d9a523abc11ef05fb83",
+      "provider": {
+        "kind": "archive",
+        "id": "memory_core",
+        "member": "memmove.o"
+      }
+    },
+    {
+      "name": "memset.o",
+      "source_group": "next/ansi",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/ansi/memset.s",
+      "source_sha256": "600e46c001e45a02b02bb3beb47be707ae1def7f42e44b8fc69efab41aa477d9",
+      "provider": {
+        "kind": "archive",
+        "id": "startup_providers",
+        "member": "next-ansi-memset.o"
+      }
+    },
+    {
+      "name": "remove.o",
+      "source_group": "next/ansi",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/ansi/remove.s",
+      "source_sha256": "9f72944d2ea02b51387ddc41558f1b36b05eb6a330e60205ed67ae895fcabb41",
+      "provider": {
+        "kind": "inventory",
+        "id": "ansi_providers",
+        "member": "remove.o"
+      }
+    },
+    {
+      "name": "strchr.o",
+      "source_group": "next/ansi",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/next/ansi/strchr.s",
+      "source_sha256": "b949707da3743578508a4a1afbc452918de4f1a0cc3913c99ffea6f209875dbe",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_strings",
+        "member": "strchr.o"
+      },
+      "approved_repair": "strchr-char-argument"
+    },
+    {
+      "name": "strpbrk.o",
+      "source_group": "compat-sys5",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/compat-sys5/strpbrk.c",
+      "source_sha256": "4e8dc37cbee6c6c63302ce74a16eccfcb411b6cebbd67872b8d63713c4081212",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "strpbrk.o"
+      }
+    },
+    {
+      "name": "strrchr.o",
+      "source_group": "compat-sys5",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/compat-sys5/strrchr.c",
+      "source_sha256": "3ada6a65b10b3eb6f2576353b7bf7cdcee71e9355493f92c68fce4d72c269ac5",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_strings",
+        "member": "strrchr.c.obj"
+      }
+    },
+    {
+      "name": "strtok.o",
+      "source_group": "compat-sys5",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/compat-sys5/strtok.c",
+      "source_sha256": "8b64850fe79b081f156610873b8b8c8da09e15c02dca99bad40d86e4d1b4fbb6",
+      "provider": {
+        "kind": "inventory",
+        "id": "defaults_strings",
+        "member": "strtok.c.obj"
+      }
+    },
+    {
+      "name": "auth_none.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/auth_none.c",
+      "source_sha256": "55e5017072c0f1e34e729310839e4a4a5091f052e07c18dd7f3b766b51fc1c39",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "auth_none.o"
+      }
+    },
+    {
+      "name": "bindresvport.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/bindresvport.c",
+      "source_sha256": "8f7e4d6fea12210d5a1f7b4a0e574bb69cdd0da3f4c5e04a26bea57788586f4d",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "bindresvport.o"
+      }
+    },
+    {
+      "name": "clnt_udp.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/clnt_udp.c",
+      "source_sha256": "b23ff2bf0d29849cfbf4b51c3db7b68aef22e93a78d8b165a5d5099f2f428d80",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "clnt_udp.o"
+      }
+    },
+    {
+      "name": "pmap_getport.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/pmap_getport.c",
+      "source_sha256": "e07cef474995457ebea6bea68014a5044053a866dbf407c89ae27ace99d74df2",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "pmap_getport.o"
+      }
+    },
+    {
+      "name": "pmap_prot.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/pmap_prot.c",
+      "source_sha256": "fbb65d044ad13ad93c83852dda425308c279cd20179e2ccdf14b3680e7ece09f",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "pmap_prot.o"
+      }
+    },
+    {
+      "name": "rpc_comdata.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/rpc_comdata.c",
+      "source_sha256": "639a83b29dcad039c823e08469575a0a215d9e4442415bf8d918e1ca3673e6ce",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "rpc_comdata.o"
+      }
+    },
+    {
+      "name": "rpc_dtablesz.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/rpc_dtablesz.c",
+      "source_sha256": "c77538e3ecd1f892b5f2eab252d84799777a057939420797aa1d540422d627ab",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "rpc_dtablesz.o"
+      }
+    },
+    {
+      "name": "rpc_prot.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/rpc_prot.c",
+      "source_sha256": "f4124b6f46112a584682b3d7dbdc26550c11fc275d4b2b64c2be22eb68de09a1",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "rpc_prot.o"
+      }
+    },
+    {
+      "name": "xdr.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/xdr.c",
+      "source_sha256": "8c5551963510194c5add71ec4367fa1ed521a03b27a5fb42eb3cfbc1020d23e2",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "xdr.o"
+      }
+    },
+    {
+      "name": "xdr_array.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/xdr_array.c",
+      "source_sha256": "48d6420f51436fefd8addefaaea1f243be809d6136dde55ab37bc34857dac005",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "xdr_array.o"
+      }
+    },
+    {
+      "name": "xdr_mem.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/xdr_mem.c",
+      "source_sha256": "e60a30045a4461c9a9d396b90791b62357bd87160401c708e62a188ed508a21c",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "xdr_mem.o"
+      }
+    },
+    {
+      "name": "xdr_reference.o",
+      "source_group": "rpc",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/rpc/xdr_reference.c",
+      "source_sha256": "6c3085c5b2549b6dc3a571245e86404116fe23220b273b319a13cc8f6f6fd7b5",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "xdr_reference.o"
+      }
+    },
+    {
+      "name": "yp_bind.o",
+      "source_group": "yp",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/yp/yp_bind.c",
+      "source_sha256": "e2265bdf3b3d2b902f1481aad2298e47ff3a8914f0d8f4699ba82ddfca650a99",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "yp_bind.o"
+      }
+    },
+    {
+      "name": "yp_data.o",
+      "source_group": "yp",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/yp/yp_data.c",
+      "source_sha256": "9fe6f5471bdf7da0a5332a246bcb3ba97f3e066b410489ce9021052e7c0398d8",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "yp_data.o"
+      }
+    },
+    {
+      "name": "yp_enum.o",
+      "source_group": "yp",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/yp/yp_enum.c",
+      "source_sha256": "adac2379926c991e2aca51186a51a179f2296b319a387803ef2efdf0f6917be1",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "yp_enum.o"
+      }
+    },
+    {
+      "name": "yp_match.o",
+      "source_group": "yp",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/yp/yp_match.c",
+      "source_sha256": "96b5f9c0bf5ea66943b34d2e0a95e05bb382be381ab11a87272b345eaeaf9dd3",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "yp_match.o"
+      }
+    },
+    {
+      "name": "ypprot_err.o",
+      "source_group": "yp",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/yp/ypprot_err.c",
+      "source_sha256": "a098f43827340d108ea120156f6f9a601bead701fa811f529899d2fe85c18ef5",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "ypprot_err.o"
+      }
+    },
+    {
+      "name": "ypv1_xdr.o",
+      "source_group": "yp",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/yp/ypv1_xdr.c",
+      "source_sha256": "15f41deac166788a60bf6094a88751211560a3f81c91728dae65956b29b47dfc",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "ypv1_xdr.o"
+      }
+    },
+    {
+      "name": "ypxdr.o",
+      "source_group": "yp",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/yp/ypxdr.c",
+      "source_sha256": "310bc95a8bc2e695efe2f77d7ca644527daaf6e02731f2348ab7d6c5d031c9e2",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "ypxdr.o"
+      }
+    },
+    {
+      "name": "_lu_types_xdr.o",
+      "source_group": "netinfo",
+      "makefile_category": "CFILES",
+      "source_root": "netinfo",
+      "source_path": "_lu_types_xdr.c",
+      "source_sha256": "adbb538665e0bc8136654cbe6783eeeda74a5ae5f46272ffe8358c4e25655798",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "_lu_types_xdr.o"
+      }
+    },
+    {
+      "name": "getent_netgr.o",
+      "source_group": "netinfo",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/netinfo/getent_netgr.c",
+      "source_sha256": "c063183e4ea6db61df7d3212b20002a61553c0826c39154a58c934bee1aeb832",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "getent_netgr.o"
+      }
+    },
+    {
+      "name": "getent_pw.o",
+      "source_group": "netinfo",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/netinfo/getent_pw.c",
+      "source_sha256": "144d4beb3589b8af41328303b0097679825dd0d4beec0a29a31c5d7fd8859847",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "getent_pw.o"
+      }
+    },
+    {
+      "name": "lookupUser.o",
+      "source_group": "netinfo",
+      "makefile_category": "CFILES",
+      "source_root": "netinfo",
+      "source_path": "lookupUser.c",
+      "source_sha256": "902a9a1044c7815d5d96a34a9300c2510421a944320bfaeae40a3cc1c370a278",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "lookupUser.o"
+      }
+    },
+    {
+      "name": "lu_utils.o",
+      "source_group": "netinfo",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/netinfo/lu_utils.c",
+      "source_sha256": "da4b345be15645f19e26e020df872b4e9e0851689a13efbf63b7b60dfcb6261b",
+      "provider": {
+        "kind": "inventory",
+        "id": "passwd",
+        "member": "lu_utils.o"
+      }
+    },
+    {
+      "name": "bootstrap_u.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "mig",
+      "source_path": "servers/bootstrap_u.c",
+      "source_sha256": "9d6655ac14e4935c9a48be6c7e655912a88da806752e6c18c847cc7e293d6617",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "bootstrap_u.c.obj"
+      }
+    },
+    {
+      "name": "compat.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/compat.c",
+      "source_sha256": "64e951734062d19e4304a87c5792cbe624d59d27f568b84453eb6ac442e28b3c",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "compat.c.obj"
+      }
+    },
+    {
+      "name": "exc_catcher.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/exc_catcher.c",
+      "source_sha256": "139cdfc736508bcd77bcbc1b26b5867431f42e1400229d7a5f60a70d64309a18",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "exc_catcher.c.obj"
+      }
+    },
+    {
+      "name": "exc_server.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "mig",
+      "source_path": "exc_server.c",
+      "source_sha256": "3196e88a951df2d8b5b52734c521cb4f69f7738a2ed561cc208db49ff0ffc1c2",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "exc_server.c.obj"
+      }
+    },
+    {
+      "name": "exc_u.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "mig",
+      "source_path": "exc_u.c",
+      "source_sha256": "bbdfd968e7999f0fee3f582b0694df7e9b025d75b96ff95137675017b85e4cc7",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "exc_u.c.obj"
+      }
+    },
+    {
+      "name": "exception.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/exception.c",
+      "source_sha256": "52fb28171f90c5d20258edc75543cfcd34fc4e2b2baccca5c78d31156c8196e4",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "exception.c.obj"
+      }
+    },
+    {
+      "name": "mach_data.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/mach_data.c",
+      "source_sha256": "9333ee5d3850411048a8e275d7fb756518e964842fd15210ef42a41c1e4da493",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "mach_data.c.obj"
+      }
+    },
+    {
+      "name": "mach_error.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/mach_error.c",
+      "source_sha256": "42f45cbd3c32b529e2b4969eaef3cf4000a60db7fa808624a3383ce6edad5408",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "mach_error.c.obj"
+      }
+    },
+    {
+      "name": "mach_host_u.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "mig",
+      "source_path": "mach_host_u.c",
+      "source_sha256": "a03b6d15eb993f3cdbbaf4b4c24b73293eef26076b1d7a8df8edef32d2872e79",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "mach_host_u.c.obj"
+      }
+    },
+    {
+      "name": "mach_init.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/mach_init.c",
+      "source_sha256": "c80fe82060ed9de96178adaffed70ba57653fb77e18d774e399ec8cafc424b3c",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "mach_init.c.obj"
+      }
+    },
+    {
+      "name": "mach_traps.o",
+      "source_group": "mach",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/mach_traps.s",
+      "source_sha256": "bd98e8071dbbe47051edde59d16f1de7cd90c5381d0323e5a8a5d9dfc987af90",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_traps",
+        "member": "mach_traps.o"
+      }
+    },
+    {
+      "name": "mach_u.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "mig",
+      "source_path": "mach_u.c",
+      "source_sha256": "b6c2c3113809ea5943657e37e569ff395ddb68314a78c3a80e1cbbc82af3df90",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "mach_u.c.obj"
+      }
+    },
+    {
+      "name": "msg.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/msg.c",
+      "source_sha256": "9e6c15b466f062a2b947da7b1f3a5c2f4d12d2038f678a69d662ede100f1fe6e",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "msg.c.obj"
+      }
+    },
+    {
+      "name": "netname_u.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "mig",
+      "source_path": "servers/netname_u.c",
+      "source_sha256": "ae1d5c6dc8ef643732d4a1c700e2136383d327cd842c5fee5ed4533c02d1aa06",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "netname_u.c.obj"
+      }
+    },
+    {
+      "name": "sbrk.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/sbrk.c",
+      "source_sha256": "126b84f363e5d691dcfb8fcd3ad5831c87d3f91585cfa1b5a3d980ff236861ca",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "sbrk.c.obj"
+      }
+    },
+    {
+      "name": "slot_name.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/slot_name.c",
+      "source_sha256": "4f2f56bcac45ed4b911dcd6835da8cbb54cfcae3b1732e8f4cedbf99ab0cdeb0",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "slot_name.c.obj"
+      }
+    },
+    {
+      "name": "ts_convert.o",
+      "source_group": "mach",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/mach/ts_convert.c",
+      "source_sha256": "a3ba491a33562279d245951e473c19ed3cf5e22bf1681de147c56aafa02b8b99",
+      "provider": {
+        "kind": "archive",
+        "id": "mach_c",
+        "member": "ts_convert.c.obj"
+      }
+    },
+    {
+      "name": "cprocs.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/cprocs.c",
+      "source_sha256": "93207395f32d3cb06c4c08461235f1595a933ec21ba66b955daaeb57d8e33c0d",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "cprocs.o"
+      }
+    },
+    {
+      "name": "cthreads.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/cthreads.c",
+      "source_sha256": "fad38a5661a5a4ea581ed3d6f9405d407e66e4efded29f6ba712285e1247de59",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "cthreads.o"
+      }
+    },
+    {
+      "name": "cthreads_sync.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/cthreads_sync.c",
+      "source_sha256": "bcb9c918b562b7dd7568b22e09eaab5c720da6a344aecc8e10077089eb157de2",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "cthreads_sync.o"
+      }
+    },
+    {
+      "name": "cthreads_time.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/cthreads_time.c",
+      "source_sha256": "6e481d7dc2d3dca2d6c14e45b835a72e4482000657d17e752fad5fe7f11b8563",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "cthreads_time.o"
+      }
+    },
+    {
+      "name": "lock.o",
+      "source_group": "threads",
+      "makefile_category": "SFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/next/lock.s",
+      "source_sha256": "7d4bfadcb75182ec45579b525a3d0bfdf88b1e731179a8cc3632d3be32f5e164",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "lock.o"
+      }
+    },
+    {
+      "name": "mig_support.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/mig_support.c",
+      "source_sha256": "b4762924218a0fb6d6fc3a2f77e0277e03ece08991ea39cf89dc2a1e684d22c4",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "mig_support.o"
+      }
+    },
+    {
+      "name": "sched.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/sched.c",
+      "source_sha256": "8d0a07ad18eca2f145a44be0346f278d85aee8cf29aeed14c9f32bba62fc5b01",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "sched.o"
+      }
+    },
+    {
+      "name": "stack.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/stack.c",
+      "source_sha256": "3c96b49f3796392d2857e186fd605af1657ecd56d31bb77b6c0ebcd1fe5d3948",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "stack.o"
+      }
+    },
+    {
+      "name": "thread.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/next/thread.c",
+      "source_sha256": "4b8a1ba20e778bd176988a59d65680478e4054674ae20e2681ff03b677672404",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "thread.o"
+      }
+    },
+    {
+      "name": "threads_data.o",
+      "source_group": "threads",
+      "makefile_category": "CFILES",
+      "source_root": "source",
+      "source_path": "libc-34.1/libc/threads/threads_data.c",
+      "source_sha256": "38eb7096cb7e0e97ca30ceb1112e1c9584bf7c1d5ced14337666a35c69362dea",
+      "provider": {
+        "kind": "archive",
+        "id": "threads_o1",
+        "member": "threads_data.o"
+      }
+    },
+    {
+      "name": "libc_vers.o",
+      "source_group": null,
+      "makefile_category": "top_level_generated_version_member",
+      "source_root": null,
+      "source_path": null,
+      "source_sha256": null,
+      "provider": {
+        "kind": "version",
+        "id": "version",
+        "member": null
+      }
+    }
+  ],
+  "excluded_providers": {
+    "threads_symbol_free_members": [
+      "csw.o",
+      "ipc.o",
+      "spin.o",
+      "unix.o"
+    ],
+    "startup_alternate_members": [
+      "atexit.c.obj",
+      "raise.c.obj",
+      "signal.c.obj"
+    ]
+  },
+  "separate_companions": [
+    "libdb",
+    "objc-hash"
+  ],
+  "origin_audit_sha256": "89ae4a821de12126e5c7d5abe78c17f8d7682b3a77667a75ecda3dc2bfaddeb3"
+}
