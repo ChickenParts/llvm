@@ -26,6 +26,19 @@
 # RUN: not ld64.lld -arch m68k -r %t/main.o %t/conflict.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CONFLICT
 # RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/unsupported.s -o %t/unsupported.o
 # RUN: not ld64.lld -arch m68k -r %t/unsupported.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNSUPPORTED
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/end4.s -o %t/end4.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/end8.s -o %t/end8.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/end-ref.s -o %t/end-ref.o
+# RUN: not ld64.lld -arch m68k -r %t/end4.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=END4
+# RUN: not ld64.lld -arch m68k -r %t/end8.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=END8
+# RUN: not ld64.lld -arch m68k -r %t/end-ref.o %t/end4.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=END4
+# RUN: not ld64.lld -arch m68k -static -e _start %t/end-ref.o %t/end4.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=FINAL-END
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/low.s -o %t/low.o
+# RUN: llvm-mc -triple=m68k-unknown-macho -mcpu=M68040 -filetype=obj %t/low-main.s -o %t/low-main.o
+# RUN: ld64.lld -arch m68k -r %t/low-main.o %t/low.o -o %t/low-partial.o
+# RUN: llvm-readobj --sections %t/low-partial.o | FileCheck %s --check-prefix=LOW-ALIGN
+# RUN: ld64.lld -arch m68k -static -e _start %t/low-partial.o -o %t/low-final
+# RUN: llvm-objdump --macho --syms --section=__TEXT,__text %t/low-final | FileCheck %s --check-prefix=LOW-FINAL
 
 # PARTIAL: Name: __literal4
 # PARTIAL: Segment: __TEXT
@@ -71,6 +84,15 @@
 # BAD-OFFSET: offset is outside the section
 # CONFLICT: cannot combine section __TEXT,__literal4 with inconsistent section types
 # UNSUPPORTED: does not support section __TEXT,__literal16 of type 14
+# END4: symbol _end_literal has an offset outside literal section __TEXT,__literal4
+# END8: symbol _end_literal8 has an offset outside literal section __TEXT,__literal8
+# FINAL-END: offset is outside the section
+# LOW-ALIGN: Name: __literal4
+# LOW-ALIGN: Alignment: 1
+# LOW-FINAL: Contents of (__TEXT,__text) section
+# LOW-FINAL: {{[0-9a-f]+[ \t]+}}[[#%x,LOWREF:]]
+# LOW-FINAL: SYMBOL TABLE:
+# LOW-FINAL: [[#%x,LOWREF-1]] g {{.*}} _low_literal
 
 #--- main.s
 .text
@@ -134,6 +156,34 @@ L_literal:
 #--- unsupported.s
 .section __TEXT,__literal16,16byte_literals
 .long 1, 2, 3, 4
+#--- end4.s
+.section __TEXT,__literal4,4byte_literals
+.long 0x12345678
+.globl _end_literal
+_end_literal:
+#--- end8.s
+.section __TEXT,__literal8,8byte_literals
+.long 1, 2
+.globl _end_literal8
+_end_literal8:
+#--- end-ref.s
+.text
+.globl _start
+_start:
+.long _end_literal
+rts
+#--- low.s
+.section __TEXT,__literal4,4byte_literals
+.p2align 1
+.globl _low_literal
+_low_literal:
+.long 0x12345678
+#--- low-main.s
+.text
+.globl _start
+_start:
+.long _low_literal + 1
+rts
 #--- conflict.yaml
 --- !mach-o
 IsLittleEndian: false
