@@ -26,7 +26,7 @@ Earlier frozen archive/import profiles remain unchanged.
   Require no undefineds/shared loads, eight real zero statuses and persisted
   executable hashes matching the linked bytes. Diagnose any failure without
   changing original sources or weakening acceptance.
-- [ ] Stop every owned guest/NBD process; verify parent identity. Commit/push
+- [x] Stop every owned guest/NBD process; verify parent identity. Commit/push
   exact scope, evidence and remaining work, integrate by rebase, update #217.
 
 Artifacts: /mnt/build/llvm/next217-current-replay-20261027/.
