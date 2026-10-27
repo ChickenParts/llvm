@@ -47,3 +47,33 @@ add_custom_command(OUTPUT "${NEXT_LIBC_CSU_RAW_OBJECT}"
   COMMAND_EXPAND_LISTS VERBATIM)
 add_custom_target(nextstep-original-libc-csu-relocatable
   DEPENDS "${NEXT_LIBC_CSU_RAW_OBJECT}")
+
+# The original pscrt0.o recipe uses the same source and init_shlibs object,
+# with POSTSCRIPT suppressing the Objective-C startup call. Keep it opt-in.
+set(NEXT_LIBC_POSTSCRIPT_CSU_RAW_OBJECT "${NEXT_LIBC_CSU_OUTPUT_DIR}/pscrt0.raw.o")
+set(next_ps_csu_preprocessed "${NEXT_LIBC_CSU_OUTPUT_DIR}/pscrt0.pp.s")
+set(next_ps_csu_asm_object "${NEXT_LIBC_CSU_OUTPUT_DIR}/pscrt0.asm.o")
+add_custom_command(OUTPUT "${next_ps_csu_preprocessed}"
+  COMMAND "${NEXT_CLANG}" --target=m68k-next-nextstep -mcpu=M68040
+    "--sysroot=${NEXT_SYSROOT}" -E -x assembler-with-cpp
+    -DCRT0 -DPOSTSCRIPT -DASSEMBLER -MD -MF "${next_ps_csu_preprocessed}.d"
+    "${next_csu_source}/crt0.s" -o "${next_ps_csu_preprocessed}"
+  DEPENDS "${next_csu_source}/crt0.s" "${NEXT_CLANG}"
+  DEPFILE "${next_ps_csu_preprocessed}.d"
+  VERBATIM)
+add_custom_command(OUTPUT "${next_ps_csu_asm_object}"
+  COMMAND "${NEXT_CSU_MC}" -triple=m68k-next-nextstep -mcpu=M68040
+    -m68k-register-prefix-optional -filetype=obj
+    "${next_ps_csu_preprocessed}" -o "${next_ps_csu_asm_object}"
+  DEPENDS "${next_ps_csu_preprocessed}" "${NEXT_CSU_MC}"
+  VERBATIM)
+add_custom_command(OUTPUT "${NEXT_LIBC_POSTSCRIPT_CSU_RAW_OBJECT}"
+  COMMAND "${NEXT_LINKER}" -arch m68k -r
+    -o "${NEXT_LIBC_POSTSCRIPT_CSU_RAW_OBJECT}"
+    "${next_ps_csu_asm_object}" $<TARGET_OBJECTS:next_original_libc_init_shlibs>
+  DEPENDS "${next_ps_csu_asm_object}" next_original_libc_init_shlibs
+    $<TARGET_OBJECTS:next_original_libc_init_shlibs>
+    "${NEXT_LINKER}"
+  COMMAND_EXPAND_LISTS VERBATIM)
+add_custom_target(nextstep-original-libc-postscript-csu-relocatable
+  DEPENDS "${NEXT_LIBC_POSTSCRIPT_CSU_RAW_OBJECT}")

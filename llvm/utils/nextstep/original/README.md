@@ -317,6 +317,30 @@ step. This is not a complete installed startup/runtime or guest acceptance.
 assembler may be selected for compiler qualification. See #217/#229 and
 `llvm/docs/plans/2026-10-21-next-mach-runtime-closure.md` for remaining gates.
 
+### PostScript CSU
+
+The opt-in `nextstep-original-libc-postscript-csu-relocatable` target builds
+`libc-34.1-native-csu/pscrt0.raw.o`. It follows the original `pscrt0.o`
+recipe: preprocess unchanged `crt0.s` with `CRT0`, `POSTSCRIPT`, and
+`ASSEMBLER`, assemble with native `llvm-mc`, and link with the same
+source-built `init_shlibs.o` using `ld64.lld -r`. It is excluded from the
+ordinary targets and default build. Run the focused check with:
+
+```sh
+ruby llvm/utils/nextstep/original/test-libc-postscript-csu.rb BUILD TOOLCHAIN
+```
+
+For the libc-34.1 source examined here, SHA-256 hashes are:
+
+- `next/csu/Makefile`: `5a59a3de791e9e23e522d11f85e7b3f35e00a5ce9dd09f9876955d802ad5cef4`
+- `next/csu/crt0.s`: `8b8fd0ae871e6b43fc32b11b3cfe32db775d99d5cf978faa45c0caa02f59dde1`
+- `next/csu/init_shlibs.c`: `4ca99888f1bee0204d18ad9f15494a992c1031da257499e2167ee43adb159c74`
+
+The raw object precedes the historical `indr -n` step and is not a qualified
+installed `pscrt0.o`. Qualification still requires the genuine original `indr`
+and runtime/guest checks. The common `__objcInit` declaration remains, but
+POSTSCRIPT removes its startup call.
+
 Original libc Mach interfaces and C archive are optional staged targets:
 
 ```sh
