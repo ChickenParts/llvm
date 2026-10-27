@@ -621,3 +621,17 @@ infinity signs at both levels (exit 32); no source repair is applied. This is
 bounded numeric acceptance, not complete conversion/rounding conformance or a
 final static-runtime installation. Exact commands, program hashes and receipts:
 `llvm/docs/plans/2026-10-26-next-atof-runtime-plan.md`.
+
+`NEXT_ENABLE_ORIGINAL_RPCGEN=ON` enables the eight unchanged `sgcmds-18`
+rpcgen CFILES with the original GNU89, writable-string and definition flags.
+Without `NEXT_RPCGEN_VERSION_DIR`, only
+`nextstep-original-rpcgen-objects` is available for diagnosis. Linking requires
+genuine `vers.c` and `receipt.json` produced by the original
+`vers_string -c rpcgen` recipe; the receipt's source and generator hashes,
+command, status, project and revision are checked before compilation. Set
+`NEXT_RPCGEN_VERSION_DIR` to that receipt directory to build
+`nextstep-original-rpcgen`. The maintained Clang target driver links the SDK
+`crt0.o`, `-lsys_s` FVMLIB import, and compiler builtins. The executable retains
+the guest dependency `/usr/shlib/libsys_s.B.shlib`; it does not bundle that
+runtime. `nextstep-test-original-rpcgen` runs the pinned source, recipe, version
+receipt and output-path mutation checks.

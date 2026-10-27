@@ -1,0 +1,32 @@
+# Pinned original sgcmds-18 rpcgen inputs; hashes are SHA-256 of preserved bytes.
+# kind|root|relative-path|...
+format|nextstep-original-rpcgen-source-v1
+makefile|source|sgcmds-18/usr.bin/rpcgen/Makefile|91506be6d30afa8633d5b80d136a59be189c6bfb42563af032933929c2fe172b
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_clntout.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|f8d65e868561e27b93e74053d8ae4fe641c3915a34274c2b7d5bae748d7ccdc2
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_cout.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|b747f33c77c72381bed7bcd3b20808b065f5748bbcb6bfe0927d249318145c3f
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_hout.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|673bfca42a9b9676c3125bedba5c30575741fde4518b10f4024c38af577f324d
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_main.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|96e2fbb2ffac575a34d7ca85ff6cd7b01439dd70d4c80e7ea0c7cf150ee218a7
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_parse.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|2d444be474c12509d1e585db204001d785a52c925f50d897b0293057c3033588
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_scan.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|87c979aacc85a6e26cc3aceef353f8f5a63f8faf5dcca651e44b51d9b3795a5b
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_svcout.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|d63844d4756bf9fd78f62ddae674ed8a0167cfffa0a84e14b85e7a6df1a87598
+source|source|sgcmds-18/usr.bin/rpcgen/rpc_util.c|CFILES|sgcmds-18/usr.bin/rpcgen/Makefile|f899d9644f48d37546faa8bc4dd17a1140372e93f135481b5792f4b5f36a8b04
+header|source|sgcmds-18/usr.bin/rpcgen/rpc_parse.h|a0095f52a4618cd1daa8cc9fd047f6ab721c6d83575fb890039d0800974e275d
+header|source|sgcmds-18/usr.bin/rpcgen/rpc_scan.h|bfcdcc4561d3750c885c57f23410a3d13d592b664ec022e4502a73745a480074
+header|source|sgcmds-18/usr.bin/rpcgen/rpc_util.h|7052641724142df5888d3359d94812c363550f08614e91a2b6387e490a3149a9
+header|sdk|usr/include/ansi/ctype.h|a51e071fcbeac0ec0dd7cf21dec1c40ce62ef02336e669faba9c1b5c9dd1203e
+header|sdk|usr/include/ansi/standards.h|8c1cfca9687b50a27553601f65646f2a9d04163d3eb6c9a288a05f363a015b67
+header|sdk|usr/include/ansi/stdio.h|6cfcec3873bd534496355561f54104483bf7d94b2e4431f32281958761288075
+header|sdk|usr/include/bsd/strings.h|015210f3664e18f72c2fc9cb1374374dd912f3013c110f263854cadef1e54918
+header|sdk|usr/include/bsd/sys/fcntl.h|df762d17225ed96abe699c20f977c4afa95f833c2c6ed8eac7be62d1693ca043
+header|sdk|usr/include/bsd/sys/file.h|5f2a7e6614db4c2ebc7c4d31edfe664dca1093463c80d10286b7da9ce6de4860
+sdkfile|sdk|usr/lib/crt0.o|a2e7cb2003269cac5a81abd7916f4b2306a5e10b61d09a690601e84735d060f4
+sdkfile|sdk|usr/lib/libsys_s.a|eb1633fe1680453f0051982faff0430b4abff0c76ab5b2f4b578a6e74a15d9ad
+generator|source|sgcmds-18/usr.bin/vers_string/vers_string.csh|60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106
+toolfile|toolchain|lib/clang/24/lib/m68k-next-nextstep/libclang_rt.builtins.a|d00c0e008eedc857bd3aeed3eda83961ee566daacef9256b1639fac29e371523
+recipe|PRODUCT|rpcgen
+recipe|CFILES|rpc_clntout.c rpc_cout.c rpc_hout.c rpc_main.c rpc_parse.c rpc_scan.c rpc_svcout.c rpc_util.c
+recipe|HFILES|rpc_parse.h rpc_scan.h rpc_util.h
+recipe|CDEFS|-DNeXT_MOD -D__STRICT_BSD__
+recipe|CFLAGS|-O -g -fwritable-strings -DNeXT_MOD -D__STRICT_BSD__
+recipe|LIBS|-lsys_s
+recipe|VERSION_COMMAND|vers_string -c rpcgen
