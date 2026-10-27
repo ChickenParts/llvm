@@ -56,6 +56,11 @@ approved repairs. Both default to OFF. The original staging remains unchanged;
 selected derived C files are verified against pinned original, patch, and result
 SHA-256 values and compiled separately. The archive sources are never modified.
 This is an incomplete qualification: repair-aware product-link receipts and
-bounded runtime behavior fixtures are still required. The DEVELOP product link
+target runtime qualification are still required. The DEVELOP product link
 fails closed when either profile is selected; no server or guest runtime
 acceptance is claimed. The unrelated mouse and trace proposals are not selected.
+
+With both profiles enabled, `ninja -C BUILD nextstep-windowserver-repair-behavior-tests`
+compiles extracted source functions into a host fixture with bounded stubs. It
+checks displaced-entry cleanup, oversized-entry data ownership, and full matrix
+storage through the flush call. It does not execute the target server.

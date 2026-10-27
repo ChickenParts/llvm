@@ -369,7 +369,16 @@ foreach(profile IN LISTS NEXT_APPROVED_REPAIR_PROFILES)
       --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_APPROVED_REPAIR_DIR}"
       --profile "${profile}" --verify VERBATIM)
 endforeach()
+if(NEXT_ENABLE_APPROVED_CACHEIMPL_REPAIR AND NEXT_ENABLE_APPROVED_FONTSHOW_REPAIR)
+  add_custom_target(nextstep-windowserver-repair-behavior-tests
+    COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_repair_behavior.rb"
+      "${NEXT_APPROVED_REPAIR_DIR}"
+    DEPENDS nextstep-windowserver-approved-repair-identity
+      "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_repair_behavior.rb"
+    VERBATIM)
+endif()
 add_library(nextws_original_policy INTERFACE)
+
 
 if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
   set(NEXT_STAGE_OPTIMIZATION "-O0")
