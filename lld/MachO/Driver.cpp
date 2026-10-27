@@ -1696,6 +1696,89 @@ static void referenceStubBinder() {
   symtab->addUndefined("dyld_stub_binder", /*file=*/nullptr, /*isWeak=*/false);
 }
 
+// Resolve NeXT N_INDR chains in dependency order. Keep unresolved edges in
+// relocatable output, rather than flattening away their original names.
+static void createNeXTAliases() {
+  SmallVector<const AliasSymbol *, 0> aliases;
+  DenseMap<StringRef, const AliasSymbol *> firstAlias;
+  DenseMap<StringRef, unsigned> aliasCounts;
+  for (const InputFile *file : inputFiles)
+    if (auto *objFile = dyn_cast<ObjFile>(file))
+      for (const AliasSymbol *alias : objFile->aliases) {
+        aliases.push_back(alias);
+        firstAlias.try_emplace(alias->getName(), alias);
+        ++aliasCounts[alias->getName()];
+      }
+
+  // State 1 is on the current path; state 2 has been processed. Store the
+  // terminal undefined name or cycle status so each edge is visited once.
+  DenseMap<const AliasSymbol *, unsigned> state;
+  DenseMap<const AliasSymbol *, StringRef> missing;
+  DenseSet<const AliasSymbol *> cyclic;
+  SmallVector<const AliasSymbol *, 8> path;
+  for (const AliasSymbol *root : aliases) {
+    if (state.lookup(root))
+      continue;
+    path.push_back(root);
+    state[root] = 1;
+    while (!path.empty()) {
+      const AliasSymbol *alias = path.back();
+      Symbol *referent = symtab->find(alias->getAliasedName());
+      if (!referent)
+        fatal("unable to find alias referent " + alias->getAliasedName() +
+              " for " + alias->getName());
+
+      const AliasSymbol *dependency = nullptr;
+      if (isa<AliasSymbol>(referent)) {
+        auto it = firstAlias.find(referent->getName());
+        if (it == firstAlias.end())
+          fatal("unable to find indirect symbol record " + referent->getName());
+        dependency = it->second;
+        unsigned depState = state.lookup(dependency);
+        if (!depState) {
+          path.push_back(dependency);
+          state[dependency] = 1;
+          continue;
+        }
+        if (depState == 1) {
+          error("cycle in indirect symbols involving " + dependency->getName());
+          for (const AliasSymbol *entry : path) {
+            cyclic.insert(entry);
+            state[entry] = 2;
+          }
+          path.clear();
+          break;
+        }
+        if (cyclic.contains(dependency)) {
+          cyclic.insert(alias);
+          state[alias] = 2;
+          path.pop_back();
+          continue;
+        }
+      }
+
+      if (auto *defined = dyn_cast<Defined>(referent)) {
+        symtab->aliasDefined(defined, alias->getName(), alias->getFile(),
+                             alias->privateExtern);
+      } else if (isa<Undefined>(referent) || dependency) {
+        StringRef missingName = dependency ? missing.lookup(dependency)
+                                           : referent->getName();
+        missing[alias] = missingName;
+        if (aliasCounts.lookup(alias->getName()) != 1 ||
+            !isa_and_nonnull<AliasSymbol>(symtab->find(alias->getName())))
+          error("duplicate symbol: " + alias->getName());
+        else if (config->outputType != MH_OBJECT)
+          error("undefined symbol: " + missingName);
+      } else {
+        error("TODO: support aliasing to symbols of kind " +
+              Twine(referent->kind()));
+      }
+      state[alias] = 2;
+      path.pop_back();
+    }
+  }
+}
+
 static void createAliases() {
   SmallVector<std::pair<StringRef, StringRef>, 4> unresolvedAliases;
   for (const auto &pair : config->aliasedSymbols) {
@@ -1723,41 +1806,25 @@ static void createAliases() {
   // provider can append input files, so finish all such extraction first.
   symtab->resolvePendingAliasProviders();
 
-  // An unresolved alias is still a definition of its public name. Count
-  // input records before resolving any aliases so that retaining one for -r
-  // cannot hide a conflicting definition.
-  DenseMap<StringRef, unsigned> aliasCounts;
-  for (const InputFile *file : inputFiles)
-    if (auto *objFile = dyn_cast<ObjFile>(file))
-      for (const AliasSymbol *alias : objFile->aliases)
-        ++aliasCounts[alias->getName()];
-
-  for (const InputFile *file : inputFiles) {
-    if (auto *objFile = dyn_cast<ObjFile>(file)) {
-      for (const AliasSymbol *alias : objFile->aliases) {
-        if (const auto &aliased = symtab->find(alias->getAliasedName())) {
-          if (const auto &defined = dyn_cast<Defined>(aliased)) {
-            symtab->aliasDefined(defined, alias->getName(), alias->getFile(),
-                                 alias->privateExtern);
-          } else if (target->isNeXTStatic() && isa<Undefined>(aliased)) {
-            if (aliasCounts.lookup(alias->getName()) != 1 ||
-                !isa_and_nonnull<AliasSymbol>(symtab->find(alias->getName()))) {
-              error("duplicate symbol: " + alias->getName());
-            } else if (config->outputType != MH_OBJECT)
-              error("undefined symbol: " + alias->getAliasedName());
+  if (target->isNeXTStatic()) {
+    createNeXTAliases();
+  } else {
+    for (const InputFile *file : inputFiles) {
+      if (auto *objFile = dyn_cast<ObjFile>(file)) {
+        for (const AliasSymbol *alias : objFile->aliases) {
+          if (const auto &aliased = symtab->find(alias->getAliasedName())) {
+            if (const auto &defined = dyn_cast<Defined>(aliased)) {
+              symtab->aliasDefined(defined, alias->getName(), alias->getFile(),
+                                   alias->privateExtern);
+            } else {
+              // Common, dylib, and undefined symbols are valid referents too.
+              error("TODO: support aliasing to symbols of kind " +
+                    Twine(aliased->kind()));
+            }
           } else {
-            // Common, dylib, and undefined symbols are all valid alias
-            // referents (undefineds can become valid Defined symbols later on
-            // in the link.)
-            error("TODO: support aliasing to symbols of kind " +
-                  Twine(aliased->kind()));
+            fatal("unable to find alias referent " + alias->getAliasedName() +
+                  " for " + alias->getName());
           }
-        } else {
-          // This shouldn't happen since MC generates undefined symbols to
-          // represent the alias referents. Thus we fatal() instead of just
-          // warning here.
-          fatal("unable to find alias referent " + alias->getAliasedName() +
-                " for " + alias->getName());
         }
       }
     }
