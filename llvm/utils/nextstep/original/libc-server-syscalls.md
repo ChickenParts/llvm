@@ -38,3 +38,15 @@ by the imported `pscrt0.o`. The raw `execv.o` triggers that existing member;
 no new alias or global is supplied by this profile. The four added providers
 are selected from the new archive. The replay's final link still has 23 unrelated
 undefined symbols, so this observation is not a runtime qualification.
+
+`RpcHostnameSyscallTargets.cmake` is a separate default-off one-wrapper profile
+for the RPC closure, enabled with `NEXT_ENABLE_ORIGINAL_LIBC_RPC_HOSTNAME`.
+It builds the unchanged `gethostname.s` using the same CPP and native MC recipe,
+in `libc-rpc-hostname`, with an independent pinned manifest, archive and
+receipt. Its only definition is `_gethostname` and its external dependency is
+`cerror`. Live receipt verification uses the finalizer's `--hostname` option.
+The finalizer also reconstructs the deterministic archive with the recorded
+archiver and compares every byte, including the Darwin symbol index. This
+profile makes no claim about the remaining RPC closure or guest behavior.
+Run `test-libc-rpc-hostname-recovery.rb BUILD_DIR` outside Ninja against a
+disposable configured build to test regeneration after evidence is removed.

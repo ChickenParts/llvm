@@ -4,8 +4,11 @@ require 'digest'
 require 'json'
 require 'open3'
 require 'rbconfig'
+require 'tmpdir'
 verify = ARGV.delete('--verify')
 extended = ARGV.delete('--extended')
+hostname = ARGV.delete('--hostname')
+abort 'choose one syscall profile' if extended && hostname
 archive, receipt, ar, nm, objects_json, manifest, clang, mc, source, kernel = ARGV
 abort 'expected archive receipt ar nm objects-json manifest clang mc source kernel' unless kernel && ARGV.length == 10
 File.unlink(receipt) if !verify && File.exist?(receipt)
@@ -20,6 +23,7 @@ if verify
   args = [RbConfig.ruby, checker, '--source-root', source, '--kernel-root', kernel,
           '--manifest', manifest, '--objects-json', objects_json, '--nm', nm]
   args << '--extended' if extended
+  args << '--hostname' if hostname
   run.call(*args)
 end
 objects = JSON.parse(File.read(objects_json)).fetch('object_paths')
@@ -54,6 +58,17 @@ records = objects.map do |object|
   valid = bytes == original + ("\n" * ((-original.bytesize) % 8))
   abort "archive member differs: #{object}" unless valid
   record.merge('path' => File.realpath(object), 'evidence' => hash.call("#{object}.json"))
+end
+if hostname
+  # Recreate the complete deterministic Darwin archive, including its index.
+  # Comparing only `ar t` and member payloads does not validate the index.
+  before_ar = hash.call(ar)
+  Dir.mktmpdir('rpc-hostname-canonical-', '/mnt/build/llvm') do |tmp|
+    canonical = File.join(tmp, 'canonical.a')
+    run.call(ar, 'rcD', canonical, *objects)
+    abort 'archiver changed during canonical reconstruction' unless hash.call(ar) == before_ar
+    abort 'archive is not canonical, including its index' unless File.binread(archive) == File.binread(canonical)
+  end
 end
 result = { 'archive' => File.realpath(archive), 'archive_sha256' => hash.call(archive),
   'manifest_sha256' => hash.call(manifest), 'ar' => [File.realpath(ar), hash.call(ar)],
