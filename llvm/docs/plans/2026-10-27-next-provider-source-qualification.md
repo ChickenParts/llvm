@@ -1,0 +1,41 @@
+# Original provider qualification and linker follow-ups
+
+Shared Clang/LLD code b9f30b61ae19 contains the reviewed #259 native indirect-chain
+and #262 sixteen-byte literal fixes. Incremental Ninja completed without config
+changes. Root shared checks passed 47 chain, 39 literal16, 19 direct-alias,
+51 four/eight-byte literal and 26 text-attribute RUN commands. Private chain
+stress also retained 300 original indirect edges and resolved a real provider.
+Evidence: /mnt/build/llvm/next217-shared-rollout2-20261027/ACCEPTANCE.json.
+
+Thirty original libm C files compile at O0 with matching archived libc headers,
+native FPU and explicit emulation on M68040. The historical PROF math archive
+uses rewritten SDK headers and profiling; it is excluded as source-clean proof.
+The bounded provider archive omits the historical version object and processing
+steps and must not be represented as complete libm or installed runtime.
+
+Thirteen selected gen/next-gen/compat C providers likewise compile unchanged.
+The historical gen archive contains a derived qsort and is excluded as complete
+source-clean evidence. A separate original qsort diagnostic avoids selecting
+that derived member. Maintained feature targets are being independently reviewed
+for source, recipe, actual compile and dependency identities, archive bytes,
+receipt failures and incremental evidence recovery before canonical acceptance.
+
+The static layout audit compares 27 sizes/offsets in direct, DIR, stat, rusage,
+timeval, tms and group types using SDK versus matching archived kernel headers.
+All compared values agree. Exact commands, dependencies and hashes are under
+/mnt/build/llvm/next217-layout-audit-20261027. This does not qualify functions,
+callbacks, syscalls, arithmetic or real M68020 hardware.
+
+The current diagnostic syscall archive is explicitly unqualified: its historical
+Ninja graph creates .translated.s and the source integrity inventory identifies
+its old assembly translator. The 39/32/31 remaining-symbol replay counts are
+therefore diagnostic results, not full source-clean runtime acceptance. #263
+tracks replacement of the twelve selected wrappers with original CPP and native
+MC, followed by real extraction and source-kernel guest qualification. New C
+providers may require further syscalls; actual combined extraction must decide.
+
+No original or staged source/header/assembly edits are authorized by this plan.
+Existing exact approved repair profiles remain separate. No new fake providers,
+indirection passes over processed libc, ignored undefineds, SDK header adapters
+or assembly translators may be introduced. Static server, PS.VM, graphics,
+input, client and full OS acceptance remain open under #217/#98/#82/#97.
