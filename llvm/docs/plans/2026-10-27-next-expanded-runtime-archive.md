@@ -4,8 +4,8 @@ Goal: qualify the expanded original libc subset with historical ordering,
 indirection and sorted indexing, preserving the accepted 110-member package.
 This is an expanded subset, not full original libc or OS completion.
 
-Status: this bounded plan is complete. QEMU fixed#256; the final checkpoint
-below records archive and guest acceptance. Broader#217 remains open.
+Status: this bounded plan is complete. QEMU fixed #256; the final checkpoint
+below records archive and guest acceptance. Broader #217 remains open.
 
 - [x] Audit the 200-member diagnostic pool and its frozen provenance chain,
   two atof providers and 41 maintained passwd providers against original
@@ -202,23 +202,23 @@ repository's metachicken; its committed MMU source matches the tested frozen
 binary. The same CPU fixture fails on the old pinned and matched baseline
 binaries and passes on the fix, covering read/fetch-filled TLB stores on both
 4 KB and 8 KB pages. Separate specification and quality reviews approve the
-patch with no findings, and 58 SCSI/MMIO plus27 Ethernet checks pass. Root
+patch with no findings, and 58 SCSI/MMIO plus 27 Ethernet checks pass. Root
 independently verified the published branch/source identity. With the matched
 25/25 durability and cold-boot controls, LLVM#256 is closed. No original kernel
 repair or LLVM compiler change was needed.
 
-On the fixed emulator, all492 staged input files match their hashes after
+On the fixed emulator, all 492 staged input files match their hashes after
 shutdown and read-only extraction from an immutable disk copy. Historical
-lorder/tsort/ar/ranlib produces241-member raw archives for both O0 and O1.
-Independent parsing verifies every member's bytes/order and all677 raw index
+lorder/tsort/ar/ranlib produces 241-member raw archives for both O0 and O1.
+Independent parsing verifies every member's bytes/order and all 677 raw index
 symbol/member pairs. Original tsort cycle diagnostics are preserved; its
 successful complete ordering covers every selected member.
 
 Maintained native ld64.lld forms fresh ANSI partial links from each actual raw
 archive, raw CSU and the freshly compiled original ANSI_TEST. Original native
-nm/filter/symmetric-difference yields198 indirections per profile, independently
-rederived on the host. Genuine indr and ranlib -s produce439-member final
-archives with875 correctly indexed symbol/member pairs and matching CSU.
+nm/filter/symmetric-difference yields 198 indirections per profile, independently
+rederived on the host. Genuine indr and ranlib -s produce 439-member final
+archives with 875 correctly indexed symbol/member pairs and matching CSU.
 All492 inputs, raw archives and transferred partial objects remain byte exact.
 Original indr clears its environment; the source-built ar/ranlib were installed
 in /usr/bin of this disposable child only, as in the prior accepted workflow.
@@ -226,7 +226,7 @@ No fabricated aliases or additional original-source repairs were introduced.
 
 Eight static executables (startup, allocation, port state and passwd name/UID
 lookup against both profiles) have no undefined symbols or retained shared
-library loads. All eight execute with status0 in the source-kernel guest.
+library loads. All eight execute with status 0 in the source-kernel guest.
 The stopped-image result bundle preserves their exact linked hashes and the
 eight zero-status ledger entries. Separate libdb and compiler-rt remain link
 inputs; they are not folded into libc membership.
@@ -239,9 +239,8 @@ RUNTIME-GUEST-ACCEPTANCE.json. Prior failed artifacts and the earlier accepted
 package remain preserved. The parent disk hash is unchanged. Final host-visible
 process inspection confirms all owned guests, NBD servers and debuggers exited.
 
-This completes the bounded plan, not all of#217. Next: maintained expanded
+This completes the bounded plan, not all of #217. Next: maintained expanded
 profile import/replay targets, full original libc source coverage and broader
 runtime acceptance. Current maintained import targets retain their earlier
 accepted profile. Complete OS, WindowServer and desktop acceptance remain
 separate work; shared LLVM and archived sources are unchanged.
-
