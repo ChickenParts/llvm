@@ -69,4 +69,6 @@ The Linux/Fiddle host requirement is documented.
 /mnt/build/llvm/next217-expanded-prepare-20261027/ACCEPTANCE.json pins code,
 commands/logs, independent audit, incremental/negative probes and source maps.
 Current-object preparation is qualified; combined archive replay and fresh
-guest/runtime acceptance remain pending. Implementation 41768d6ddbe0 is pushed\nand integrated into metachicken by rebase; GitHub #217 records this completed\npreparation checkpoint and its supported configuration.
+guest/runtime acceptance remain pending. Implementation 41768d6ddbe0 is pushed
+and integrated into metachicken by rebase; GitHub #217 records this completed
+preparation checkpoint and its supported configuration.
