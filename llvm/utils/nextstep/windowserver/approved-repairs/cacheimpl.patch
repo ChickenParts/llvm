@@ -1,0 +1,8 @@
+--- a/fonts/cacheimpl.c
++++ b/fonts/cacheimpl.c
+@@ -182,1 +182,1 @@
+-	DisposeEntry(displaced);
++	DisposeEntry(cache, displaced);
+@@ -245,1 +245,1 @@
+-      FreeHdr(cache->tooBig);
++      FreeHdr(cache, cache->tooBig);

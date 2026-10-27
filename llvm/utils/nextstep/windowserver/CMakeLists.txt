@@ -98,7 +98,29 @@ set(NEXT_SDK_EVENT_ABI_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_sdk_eve
 set(NEXT_SDK_EVENT_ABI_HEADER "${NEXT_SYSROOT}/usr/include/bsd/dev/m68k/evio.h")
 set(NEXT_SDK_EVENT_ABI_HEADER_SHA256
   "334bd9aec4f408bd3fd9a1259c9f448a125e3857b86bcf8d815de5efcebe40ac")
-message(STATUS "WindowServer consumer sources are staged byte-for-byte; transformations are unsupported")
+option(NEXT_ENABLE_APPROVED_CACHEIMPL_REPAIR "Use the exact approved cacheimpl repair" OFF)
+option(NEXT_ENABLE_APPROVED_FONTSHOW_REPAIR "Use the exact approved fontshow repair" OFF)
+set(NEXT_APPROVED_REPAIR_PROFILES)
+foreach(profile cacheimpl fontshow)
+  string(TOUPPER "${profile}" upper_profile)
+  if(NEXT_ENABLE_APPROVED_${upper_profile}_REPAIR)
+    list(APPEND NEXT_APPROVED_REPAIR_PROFILES "${profile}")
+  endif()
+endforeach()
+set(NEXT_APPROVED_REPAIR_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/approved_repairs.rb")
+set(NEXT_APPROVED_REPAIR_DIR "${CMAKE_BINARY_DIR}/approved-repairs")
+set(NEXT_REPAIR_PROVENANCE_ARGS)
+foreach(profile IN LISTS NEXT_APPROVED_REPAIR_PROFILES)
+  list(APPEND NEXT_REPAIR_PROVENANCE_ARGS --approved-repair "${profile}")
+  execute_process(COMMAND "${NEXT_RUBY}" "${NEXT_APPROVED_REPAIR_HELPER}"
+    --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_APPROVED_REPAIR_DIR}"
+    --profile "${profile}" --stage RESULT_VARIABLE repair_status
+    OUTPUT_VARIABLE repair_output ERROR_VARIABLE repair_error)
+  if(NOT repair_status EQUAL 0)
+    message(FATAL_ERROR "Approved repair rejected: ${repair_output}${repair_error}")
+  endif()
+endforeach()
+message(STATUS "Original staging remains byte-for-byte; approved derived profiles: ${NEXT_APPROVED_REPAIR_PROFILES}")
 set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
@@ -150,6 +172,7 @@ execute_process(
     --psvm-bundle-script "${NEXT_PSVM_BUNDLE_SCRIPT}"
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --link-script "${NEXT_PS_LINK_SCRIPT}"
+    ${NEXT_REPAIR_PROVENANCE_ARGS}
     --output "${NEXT_PROVENANCE}"
   RESULT_VARIABLE provenance_status
   OUTPUT_VARIABLE NEXT_PROVENANCE_FINGERPRINT
@@ -169,6 +192,9 @@ endif()
 message(STATUS "PS.VM status: NOT ACCEPTED; this byte-preserving source profile has no accepted guest image")
 
 set(NEXT_CONFIGURE_INPUTS
+  "${NEXT_APPROVED_REPAIR_HELPER}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/approved-repairs/cacheimpl.patch"
+  "${CMAKE_CURRENT_SOURCE_DIR}/approved-repairs/fontshow.patch"
   "${NEXT_PINNED_MANIFEST}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.rb"
@@ -336,7 +362,15 @@ add_custom_command(
   VERBATIM)
 add_custom_target(nextstep-windowserver-stage DEPENDS ${NEXT_STAGE_OUTPUTS})
 
+add_custom_target(nextstep-windowserver-approved-repair-identity)
+foreach(profile IN LISTS NEXT_APPROVED_REPAIR_PROFILES)
+  add_custom_command(TARGET nextstep-windowserver-approved-repair-identity PRE_BUILD
+    COMMAND "${NEXT_RUBY}" "${NEXT_APPROVED_REPAIR_HELPER}"
+      --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_APPROVED_REPAIR_DIR}"
+      --profile "${profile}" --verify VERBATIM)
+endforeach()
 add_library(nextws_original_policy INTERFACE)
+
 if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
   set(NEXT_STAGE_OPTIMIZATION "-O0")
 else()
@@ -387,7 +421,16 @@ foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
     math(EXPR c_last "${c_count} - 1")
     foreach(source_index RANGE 0 ${c_last})
       string(JSON source_name GET "${NEXT_MANIFEST_JSON}" packages ${index} sources ${NEXT_BUILD_STAGE} ${source_index})
-      list(APPEND target_sources "${NEXT_STAGE_SOURCE_DIR}/${package}/${source_name}")
+if(package STREQUAL "fonts" AND source_name MATCHES "^(cacheimpl|fontshow)\.c$")
+  set(repair_profile "${CMAKE_MATCH_1}")
+else()
+  set(repair_profile "")
+endif()
+if(repair_profile IN_LIST NEXT_APPROVED_REPAIR_PROFILES)
+  list(APPEND target_sources "${NEXT_APPROVED_REPAIR_DIR}/${source_name}")
+else()
+  list(APPEND target_sources "${NEXT_STAGE_SOURCE_DIR}/${package}/${source_name}")
+endif()
     endforeach()
   endif()
   string(JSON asm_count LENGTH "${NEXT_MANIFEST_JSON}" packages ${index} assembly_sources)
@@ -423,7 +466,7 @@ foreach(index RANGE 0 ${NEXT_PACKAGE_LAST})
       target_compile_options(${target} PRIVATE "${package_switch}")
     endif()
   endforeach()
-  add_dependencies(${target} nextstep-windowserver-stage)
+  add_dependencies(${target} nextstep-windowserver-stage nextstep-windowserver-approved-repair-identity)
   list(APPEND NEXT_ARCHIVE_TARGETS ${target})
 endforeach()
 
@@ -435,7 +478,7 @@ set(NEXT_PS_LINK_LOG "${NEXT_PS_LINK_DIR}/PS.link.log")
 set(NEXT_PS_LINK_RECEIPT "${NEXT_PS_LINK_DIR}/PS.link.json")
 set(NEXT_PS_STARTUP_OBJECT "${NEXT_STARTUP_ROOT}/pscrt0.o")
 set(NEXT_PS_NORMALIZED_ARCHIVES "${CMAKE_BINARY_DIR}/link-inputs/DEVELOP-${NEXT_OBJTAG}")
-if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
+if(NEXT_BUILD_STAGE STREQUAL "DEVELOP" AND NOT NEXT_APPROVED_REPAIR_PROFILES)
   add_custom_command(
     OUTPUT "${NEXT_DEVELOP_PS}" "${NEXT_PS_LINK_LOG}" "${NEXT_PS_LINK_RECEIPT}"
     BYPRODUCTS "${NEXT_PS_LINK_MAP}"
@@ -471,7 +514,8 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP")
 else()
   add_custom_target(nextstep-windowserver-develop-ps
     COMMAND "${CMAKE_COMMAND}" -E echo
-      "UNSUPPORTED: nextstep-windowserver-develop-ps requires NEXT_BUILD_STAGE=DEVELOP."
+      "UNSUPPORTED: DEVELOP without approved repairs is required until repair-aware link receipt validation exists."
+    COMMAND "${CMAKE_COMMAND}" -E false
     VERBATIM)
 endif()
 if(NEXT_CSH_EXECUTABLE)
@@ -572,6 +616,7 @@ add_custom_command(
 add_custom_target(nextstep-windowserver-sdk-event-abi
   DEPENDS "${NEXT_SDK_EVENT_ABI_OBJECT}")
 add_custom_target(nextstep-windowserver-manifest-tests
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_approved_repairs.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stage_sources.rb"
     --source-dir "${CMAKE_CURRENT_SOURCE_DIR}"
