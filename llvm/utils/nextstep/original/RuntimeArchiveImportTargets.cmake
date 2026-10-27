@@ -4,9 +4,9 @@
 option(NEXT_ENABLE_ORIGINAL_LIBC_RUNTIME_ARCHIVE_IMPORT
   "Import the frozen accepted original libc runtime subset and matching CSU" OFF)
 set(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE "legacy" CACHE STRING
-  "Checked-in original libc runtime import profile (legacy, expanded-o0, expanded-o1)")
+  "Checked-in original libc runtime import profile (legacy, expanded-o0, expanded-o1, current-o0, current-o1)")
 set_property(CACHE NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE PROPERTY STRINGS
-  legacy expanded-o0 expanded-o1)
+  legacy expanded-o0 expanded-o1 current-o0 current-o1)
 if(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "legacy")
   set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
     "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-profile.json")
@@ -16,9 +16,15 @@ elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "expanded-o0")
 elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "expanded-o1")
   set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
     "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-expanded-o1-profile.json")
+elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "current-o0")
+  set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
+    "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-current-o0-profile.json")
+elseif(NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE STREQUAL "current-o1")
+  set(NEXT_LIBC_RUNTIME_ARCHIVE_IMPORT_PROFILE
+    "${CMAKE_CURRENT_LIST_DIR}/libc-runtime-archive-import-current-o1-profile.json")
 else()
   message(FATAL_ERROR
-    "Unknown NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE '${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}'; choose legacy, expanded-o0, or expanded-o1")
+    "Unknown NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE '${NEXT_LIBC_RUNTIME_ARCHIVE_PROFILE}'; choose legacy, expanded-o0, expanded-o1, current-o0, or current-o1")
 endif()
 set(NEXT_LIBC_RUNTIME_ARCHIVE_RECEIPT "" CACHE FILEPATH
   "Acceptance JSON for the frozen original libc runtime archive profile")

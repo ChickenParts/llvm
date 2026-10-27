@@ -603,6 +603,8 @@ external profile file cannot replace the maintained byte identities.
 | `legacy` | 123 | 110 | 189 | 299 | 3 |
 | `expanded-o0` | 251 | 241 | 198 | 439 | 4 |
 | `expanded-o1` | 251 | 241 | 198 | 439 | 4 |
+| `current-o0` | 251 | 241 | 198 | 439 | 4 |
+| `current-o1` | 251 | 241 | 198 | 439 | 4 |
 
 The legacy `libc-runtime-archive-import-profile.json` pins the receipt
 SHA-256, input and artifact hashes, 110 raw members, 189 derived `IND_LIST`
@@ -627,6 +629,14 @@ system libc, establish full libc source coverage, or claim desktop acceptance.
 `nextstep-test-original-libc-runtime-archive-import` runs license-free
 synthetic identity, archive-index, receipt mutation, and output-check cases;
 it does not need the receipt or source archive directories.
+
+The `current-o0` and `current-o1` profiles pin the freshly built O0/O1
+runtime replay from `/mnt/build/llvm/next217-current-replay-20261027/ACCEPTANCE.json`.
+Their normalized receipts, input and guest directories are under
+`/mnt/build/llvm/next217-current-import-20261027/o0/` and `o1/`. The raw
+CSU is profile-specific. Original archive and guest evidence bytes are
+preserved, including the real eight-status ledger. These selectors import only
+the measured frozen outputs; they do not perform a new build or installation.
 
 The accepted expanded evidence is staged locally under
 `/mnt/build/llvm/next217-expanded-import-20261027/o0/` and `o1/`, each containing
@@ -653,7 +663,7 @@ ninja -C /mnt/build/llvm/next217-expanded-import-20261027/build-o0 \
 
 For O1, select `expanded-o1` and use the `o1/` evidence and a distinct build
 directory. The direct Ruby interface uses `--profile-name` with the same
-three choices and defaults to `legacy`. These are frozen accepted profiles,
+five choices and defaults to `legacy`. These are frozen accepted profiles,
 not a facility for importing unqualified archives or replaying the original
 archive recipe against newly compiled objects.
 
