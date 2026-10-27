@@ -4,6 +4,9 @@ Goal: qualify the expanded original libc subset with historical ordering,
 indirection and sorted indexing, preserving the accepted 110-member package.
 This is an expanded subset, not full original libc or OS completion.
 
+Status: this bounded plan is complete. QEMU fixed#256; the final checkpoint
+below records archive and guest acceptance. Broader#217 remains open.
+
 - [x] Audit the 200-member diagnostic pool and its frozen provenance chain,
   two atof providers and 41 maintained passwd providers against original
   libc/Makefile SUBDIR extraction order. Record approved repairs explicitly.
@@ -16,17 +19,17 @@ This is an expanded subset, not full original libc or OS completion.
 - [x] Stage only verified member bytes and original source-built archive tools,
   original lorder.sh, raw CSU and ANSI_TEST. Record hashes, group membership,
   exclusions, overrides and original tool bootstrap dependencies.
-- [ ] In one owned headless guest, run original lorder/tsort/ar/ranlib for each
+- [x] In one owned headless guest, run original lorder/tsort/ar/ranlib for each
   profile. Extract raw archives and verify member order and bytes independently.
-- [ ] Form the original ANSI partial link through maintained ld64.lld; run
+- [x] Form the original ANSI partial link through maintained ld64.lld; run
   original nm/filter/symmetric-difference, genuine indr and ranlib -s in the
   guest. Derive a fresh IND_LIST for each actual archive, and transform matching
   CSU with indr -n. Do not borrow a previous package's list or invent aliases.
-- [ ] Relink startup, port-state, allocation and passwd probes with this new
+- [x] Relink startup, port-state, allocation and passwd probes with this new
   archive/CSU, separate compiler-rt and appropriate companion libraries.
   Require no undefineds or retained shared-library loads. Run bounded guest
   acceptance, rehash extracted programs, stop the guest, verify parent pins.
-- [ ] Record exact supported scope and next maintained replay/import work in
+- [x] Record exact supported scope and next maintained replay/import work in
   #217. Commit/push evidence docs and integrate by rebase after validation.
 
 Artifacts: /mnt/build/llvm/next217-expanded-archive-20261027/. Existing fixed
@@ -191,3 +194,54 @@ open pending those gates. Root is retrying archive staging experimentally in
 failure artifacts. Before running archive tools, verify every extracted input
 from a stopped image against the unchanged492-file manifest. No original
 sources or shared compiler changes are involved.
+
+## Completed expanded-subset checkpoint
+
+QEMU fix e87b8437a8eb54f4b18105d03d5ffe6c67946fab is published on that
+repository's metachicken; its committed MMU source matches the tested frozen
+binary. The same CPU fixture fails on the old pinned and matched baseline
+binaries and passes on the fix, covering read/fetch-filled TLB stores on both
+4 KB and 8 KB pages. Separate specification and quality reviews approve the
+patch with no findings, and 58 SCSI/MMIO plus27 Ethernet checks pass. Root
+independently verified the published branch/source identity. With the matched
+25/25 durability and cold-boot controls, LLVM#256 is closed. No original kernel
+repair or LLVM compiler change was needed.
+
+On the fixed emulator, all492 staged input files match their hashes after
+shutdown and read-only extraction from an immutable disk copy. Historical
+lorder/tsort/ar/ranlib produces241-member raw archives for both O0 and O1.
+Independent parsing verifies every member's bytes/order and all677 raw index
+symbol/member pairs. Original tsort cycle diagnostics are preserved; its
+successful complete ordering covers every selected member.
+
+Maintained native ld64.lld forms fresh ANSI partial links from each actual raw
+archive, raw CSU and the freshly compiled original ANSI_TEST. Original native
+nm/filter/symmetric-difference yields198 indirections per profile, independently
+rederived on the host. Genuine indr and ranlib -s produce439-member final
+archives with875 correctly indexed symbol/member pairs and matching CSU.
+All492 inputs, raw archives and transferred partial objects remain byte exact.
+Original indr clears its environment; the source-built ar/ranlib were installed
+in /usr/bin of this disposable child only, as in the prior accepted workflow.
+No fabricated aliases or additional original-source repairs were introduced.
+
+Eight static executables (startup, allocation, port state and passwd name/UID
+lookup against both profiles) have no undefined symbols or retained shared
+library loads. All eight execute with status0 in the source-kernel guest.
+The stopped-image result bundle preserves their exact linked hashes and the
+eight zero-status ledger entries. Separate libdb and compiler-rt remain link
+inputs; they are not folded into libc membership.
+
+Evidence root: /mnt/build/llvm/next217-expanded-fixed-mmu-20261027/.
+ACCEPTANCE.json pins the input manifest, validators, Ninja recipes, immutable
+snapshot receipts and RAW-ARCHIVE-ACCEPTANCE.json,
+INDR-ARCHIVE-ACCEPTANCE.json, RUNTIME-LINK-ACCEPTANCE.json and
+RUNTIME-GUEST-ACCEPTANCE.json. Prior failed artifacts and the earlier accepted
+package remain preserved. The parent disk hash is unchanged. Final host-visible
+process inspection confirms all owned guests, NBD servers and debuggers exited.
+
+This completes the bounded plan, not all of#217. Next: maintained expanded
+profile import/replay targets, full original libc source coverage and broader
+runtime acceptance. Current maintained import targets retain their earlier
+accepted profile. Complete OS, WindowServer and desktop acceptance remain
+separate work; shared LLVM and archived sources are unchanged.
+
