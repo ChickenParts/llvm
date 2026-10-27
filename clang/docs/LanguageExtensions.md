@@ -63,7 +63,7 @@ pointer argument to the parameter's pointer type. The conversion emits an
 available through `-cc1`; `-fno-gnu-prototype-pointer-conversion` disables it.
 
 The option applies only when both immediate pointee qualifiers match and
-neither pointee is itself a pointer. Function pointers, other conversion
+neither pointee is itself a pointer or an array. Function pointers, other conversion
 contexts, non-prototype calls, C99 and later, C++, and Objective-C retain their
 ordinary behavior. It does not change argument counts or establish ABI or
 runtime safety for incompatible types.
