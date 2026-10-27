@@ -1,0 +1,462 @@
+{
+  "scope": "nine selected original RPC and inet members; compile/archive only",
+  "sources": [
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/auth_unix.c",
+      "makefile": "libc-34.1/libc/rpc/Makefile",
+      "variable": "CFILES",
+      "group": "rpc",
+      "defines": [
+        "_authunix_create",
+        "_authunix_create_default"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/authunix_prot.c",
+      "makefile": "libc-34.1/libc/rpc/Makefile",
+      "variable": "CFILES",
+      "group": "rpc",
+      "defines": [
+        "_xdr_authunix_parms"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/clnt_perror.c",
+      "makefile": "libc-34.1/libc/rpc/Makefile",
+      "variable": "CFILES",
+      "group": "rpc",
+      "defines": [
+        "_clnt_pcreateerror",
+        "_clnt_perrno",
+        "_clnt_perror",
+        "_clnt_spcreateerror",
+        "_clnt_sperrno",
+        "_clnt_sperror",
+        "_clnt_syslog"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/clnt_tcp.c",
+      "makefile": "libc-34.1/libc/rpc/Makefile",
+      "variable": "CFILES",
+      "group": "rpc",
+      "defines": [
+        "_clnttcp_create"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/mcast_args.c",
+      "makefile": "libc-34.1/libc/rpc/Makefile",
+      "variable": "CFILES",
+      "group": "rpc",
+      "defines": [
+        "_many_cast_args"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_callmsg.c",
+      "makefile": "libc-34.1/libc/rpc/Makefile",
+      "variable": "CFILES",
+      "group": "rpc",
+      "defines": [
+        "_xdr_callmsg"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_rec.c",
+      "makefile": "libc-34.1/libc/rpc/Makefile",
+      "variable": "CFILES",
+      "group": "rpc",
+      "defines": [
+        "_xdrrec_create",
+        "_xdrrec_endofrecord",
+        "_xdrrec_eof",
+        "_xdrrec_skiprecord"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/inet/inet_addr.c",
+      "makefile": "libc-34.1/libc/inet/Makefile",
+      "variable": "CFILES",
+      "group": "inet",
+      "defines": [
+        "_inet_addr"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/inet/inet_ntoa.c",
+      "makefile": "libc-34.1/libc/inet/Makefile",
+      "variable": "CFILES",
+      "group": "inet",
+      "defines": [
+        "_inet_ntoa"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "root": "kernel",
+      "path": "kern/assert.h",
+      "sha256": "c5795d0ce35bb04a7b5bebc94d15ac68efc211e6f6a497c42454af97b5965e5e"
+    },
+    {
+      "root": "kernel",
+      "path": "net/if.h",
+      "sha256": "e3dd08d1bfe530f3c19431f8c7c8e949b6c80430c177af7b24109fc4e1d1df3e"
+    },
+    {
+      "root": "kernel",
+      "path": "net/if_arp.h",
+      "sha256": "32788f882993ae9f775bc771212b50115a17969c6e40c6239f7c09fc70e9ab9b"
+    },
+    {
+      "root": "kernel",
+      "path": "net/netbuf.h",
+      "sha256": "16ef51e987b10d89b47af39c2ec34dbeda75a2709984b277f1e1125c25702b4b"
+    },
+    {
+      "root": "kernel",
+      "path": "net/netif.h",
+      "sha256": "00d166017f46164f81a9ca566ead21ba5216fb0cd4f7c2ab6c0c3fe4710ccd82"
+    },
+    {
+      "root": "kernel",
+      "path": "netinet/in.h",
+      "sha256": "d47ffc0418e91ce40d151ac49408dbb62079cf477f9a9c138d66df21bc4bd1ec"
+    },
+    {
+      "root": "kernel",
+      "path": "next/boolean.h",
+      "sha256": "c9d59224bd05e02bcc93177a3b0c879fb62c31d743f8811d983909bb51a8e5fc"
+    },
+    {
+      "root": "kernel",
+      "path": "next/eventc.h",
+      "sha256": "325685ba4bdb4c239ee77f838456a2b743b5f940d6792c873206aae0589ef567"
+    },
+    {
+      "root": "kernel",
+      "path": "next/kern_return.h",
+      "sha256": "7960e97cd68701219bcfca139287ff7ea5f3820604d4c44811d420863adf594e"
+    },
+    {
+      "root": "kernel",
+      "path": "next/machparam.h",
+      "sha256": "5930ba01cebb849c018ac2497206a28d761ce62aaec4527382e8617e96ccd629"
+    },
+    {
+      "root": "kernel",
+      "path": "next/signal.h",
+      "sha256": "92784a22233cd49ff3607233658383bbfaa30fef49d7795879adcba3674d6701"
+    },
+    {
+      "root": "kernel",
+      "path": "next/time_stamp.h",
+      "sha256": "76a98970e14282056f9eae83cf0752f7d9f457bdb5014162986413fde43312ea"
+    },
+    {
+      "root": "kernel",
+      "path": "next/vm_param.h",
+      "sha256": "7c84d843eda87f2bd92688c37486fa2056c4ff7a67ac2dc8c3d813205eb9e7fe"
+    },
+    {
+      "root": "kernel",
+      "path": "next/vm_types.h",
+      "sha256": "31cc9d322c4c45edcc1b8d66cbfc64fc2aeed2974df243622f1b24c019592bbb"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/errno.h",
+      "sha256": "05a0c73e9d51a7a7dc17513c8610077a22e979dde037499baa75931941a48610"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/fcntl.h",
+      "sha256": "b734203bb5f083ee9a00213d76bea02643addae03ecd3c1e2f1b44f6fa7c1455"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/features.h",
+      "sha256": "9352588df7ab97e4f46e6d3177f39edf401b9524e4845365f7595a193349be4f"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/file.h",
+      "sha256": "f75df65ff3caea022ae306a4df1ac1eae8f8dfd92e05c9bff4dba7a1b41d8e58"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ioctl.h",
+      "sha256": "8f4f9b47b496cb867ea8d8fcbc2e098d63ecbacfd7aae1109821efffa7244402"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/kern_return.h",
+      "sha256": "ab408647c121b023f10bd0a9634ed1b25256feeb45acd959513e260e59899a30"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/param.h",
+      "sha256": "53f75d83194544eba00d6c23597e15acb814d29e2376a79bb3a143bd93918a78"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/resource.h",
+      "sha256": "9243d0f20f9fbdec602cc6ca2d8c5790efa43c15762f98c923da0fb6ecf13706"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/signal.h",
+      "sha256": "2dd427b0448c2794a51a7dc35e039ab35041043d6d3b24f5bac1a4d1b4ef78a5"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/socket.h",
+      "sha256": "b2dfa08a86e98cc09e0f056caffdace8365712b87e3dcff6f68f1ab1e5ff0a56"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/stat.h",
+      "sha256": "05cba3342b97903246ec89883ebb46b78e9f6c9d7def6923f4e868e6c3f9e290"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/syslog.h",
+      "sha256": "cd60e40054cf00256e2f0aac699424240c82170846dd18208af4145890c4c6d4"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time.h",
+      "sha256": "2d3f08816484c19051ef8bc2d75f02c40469fc2886fd08c117c35fd19df8de1b"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time_stamp.h",
+      "sha256": "96c90085a0901ce5c083b0bec3606fba327c38dc16037827c5acb872e965fe58"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/times.h",
+      "sha256": "ae01754af41b3bf64eb3bf06df19353473908e90daa887619772340611577248"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ttychars.h",
+      "sha256": "a2a8aa8ef4e780505308cb385cf35a309ed23b4cfdbafa0ee11d7d7a4200b24e"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ttydev.h",
+      "sha256": "d62957c4be8ce8a51327d4a148b74c870f50af6a903ae02c759106cc853279b4"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/types.h",
+      "sha256": "986c63d5ed18893e5a18831bfdebd8eb1fe74c30b7b7c32ddd688f211083ebad"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/vfs.h",
+      "sha256": "f08f0f5422268a2949fd858202edd0f82998c60b01e32d5500e82638cdf6b3b6"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/wait.h",
+      "sha256": "3f885429acf0a0a199c57bd4802561ba2ddb7c52bc0384308248517ee40a68a0"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/inet/Makefile",
+      "sha256": "e0aa5ee5ae91f3ce290002b4f442f9b7f03032842b84513893ffab84ff01f2b1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/inet/inet_addr.c",
+      "sha256": "cc7beebaa5f8e33b598942d4476573518ce9bc8cdeee72c49cf0b0071cc204c0"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/inet/inet_ntoa.c",
+      "sha256": "643d3db15b7951efafaa28274e9ee2251f3302d408dc16300ff41f3289fbb4d7"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/Makefile",
+      "sha256": "c0c959084c31d047e6e75017b2b6ab6f48e1a910f2d12d9b8383d1635ac2bdb6"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/auth_unix.c",
+      "sha256": "18165c578c9ad8038a28d93bd89df601e2cbb42bb41073573e258b794c5be764"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/authunix_prot.c",
+      "sha256": "78271a623f589bd6d9fdb472adafdbe809b431c458754e8a239be3b5fa3f2ecb"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/clib.h",
+      "sha256": "5b0eb6ada0d99aad215a895ff09dc602fdf95814de1b8f380b267bba19778a87"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/clnt_perror.c",
+      "sha256": "6f832e615ed21e7e3979d5f4090b1e3dd514a587f672bd758b547e9915eff8bc"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/clnt_tcp.c",
+      "sha256": "2a4d34e9754054ddcea3b5be92c94b3ba3453cc1a4d7df3bca19801eeba54101"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/mcast_args.c",
+      "sha256": "c1fbec1896ac0213092413b66a7126b08ffc7aa80bf28619cd718bf174ce9b31"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/rpc_callmsg.c",
+      "sha256": "cfab1048615fbcaa961be5fc0e4db333fab7a22c3a3f63225ad6408b8edc33f1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/rpc/xdr_rec.c",
+      "sha256": "81e19c74758df2e89e8e0bbec989e9cf8986c862215e81ef03fea646dac7d041"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/arpa/inet.h",
+      "sha256": "ab92318048378b04f157e8140dca5fa54a09fae76d2e4ba64be2b217b69b47c9"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/ctype.h",
+      "sha256": "87cc1011ea5b62c208d7bc3afec60dfac800ee898736651b1f67cb57d3c4bf33"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/errno.h",
+      "sha256": "46f2cf00491f34a2ee28c447ab4f43a8954a9d60124a8945bed428e6e30c28b1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/libc.h",
+      "sha256": "b51be37c0a80d0a6ca042e3d7dc46c4bd9388fef9f20bb6e13e50a8765db82cf"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/netdb.h",
+      "sha256": "7492f635cc885a917150f0dee2bcf766e3728cb987ab500757b646e5881b4d00"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/auth.h",
+      "sha256": "3a40181ced4e669c2e62d3e6c022d48bb95ec84118cd87438073beb78e84fcd5"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/auth_des.h",
+      "sha256": "28f6f9b8a23161ec6dace59bc2bf142ac915c4b5fc38ee82cb5d7f351cd18d18"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/auth_unix.h",
+      "sha256": "4bb9fbcdd33a89db7437fd8b6e29f5bc03690b81e5921a0543b09b82bf891917"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/clnt.h",
+      "sha256": "14ad0edb18571c791bebd04b4150e238eeb243274dd07d4363fe6ab518ca6440"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/pmap_clnt.h",
+      "sha256": "a893e3c8946f7b4670d277472632f94188e75368ee5fb297959ce54c29e9219f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/pmap_prot.h",
+      "sha256": "e4a717fc378c4fe16ec7179ef9eeb7e0f776ed7a39000fb7103c18f53e7717f4"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/rpc.h",
+      "sha256": "fcf20dd6e08f9e26c1e86dafef4daabe04836868ecc1aea2ac74acbf449ff8c9"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/rpc_msg.h",
+      "sha256": "1ca9e9fa3e9e561cd78fd364921f6906e168640a7fd3b849b87380e861615917"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/svc.h",
+      "sha256": "c1c494650197727a374b1706b4634cf5fece8bff742fbb6853a1216d42f5b08a"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/svc_auth.h",
+      "sha256": "d8782b1e6c0927009f0fd88f8d45413f491ef1efd842bb1f875a81b5cf831613"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/types.h",
+      "sha256": "9efca003b2a6bde8952cc55a625d4d18cfb1cb2412eb9ae5c7c6d254cc7bc6f3"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/rpc/xdr.h",
+      "sha256": "8fec7230110e0463e61b39c64f4401bf84aae171503222082c87e832e8f6d16c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/signal.h",
+      "sha256": "c847aa05fece53c94c643a6a68a86f21abcef80ad2687197ee5d619565822799"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdarg.h",
+      "sha256": "86fc0e894ead4c9343abc161895868a1cfb60bea8ebb11fd3207f0c456e00445"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stddef.h",
+      "sha256": "95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdio.h",
+      "sha256": "ac45b2a6c9ee94d752609cc514a23f0d3ca84edb56af78b534f1a967ef401813"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdlib.h",
+      "sha256": "983cc1e2eef0c329dadf3a9775f5cfe78e48e7637e741e2d0e381238a7175c61"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/string.h",
+      "sha256": "fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/syslog.h",
+      "sha256": "244bce1b9986bd9387ddd7d3afef2c71cfd7e85cd2be7c394040ec88ea40eb96"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/time.h",
+      "sha256": "2d6710c3847ebaadecf12a16e969b0b402dace084651b74ebe4482c9e58f6164"
+    }
+  ]
+}
