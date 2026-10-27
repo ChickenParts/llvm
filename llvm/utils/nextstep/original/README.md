@@ -327,7 +327,7 @@ source-built `init_shlibs.o` using `ld64.lld -r`. It is excluded from the
 ordinary targets and default build. Run the focused check with:
 
 ```sh
-ruby llvm/utils/nextstep/original/test-libc-postscript-csu.rb BUILD TOOLCHAIN
+ninja -C BUILD nextstep-test-original-libc-postscript-csu
 ```
 
 For the libc-34.1 source examined here, SHA-256 hashes are:

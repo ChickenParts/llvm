@@ -77,3 +77,10 @@ add_custom_command(OUTPUT "${NEXT_LIBC_POSTSCRIPT_CSU_RAW_OBJECT}"
   COMMAND_EXPAND_LISTS VERBATIM)
 add_custom_target(nextstep-original-libc-postscript-csu-relocatable
   DEPENDS "${NEXT_LIBC_POSTSCRIPT_CSU_RAW_OBJECT}")
+
+add_custom_target(nextstep-test-original-libc-postscript-csu
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-libc-postscript-csu.rb"
+    "${CMAKE_BINARY_DIR}" "${NEXT_TOOLCHAIN}"
+  DEPENDS "${NEXT_LIBC_POSTSCRIPT_CSU_RAW_OBJECT}"
+    "${CMAKE_CURRENT_LIST_DIR}/test-libc-postscript-csu.rb"
+  VERBATIM)
