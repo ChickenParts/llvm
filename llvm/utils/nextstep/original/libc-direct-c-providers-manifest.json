@@ -1,0 +1,398 @@
+{
+  "scope": "13 selected direct C members; no runtime qualification",
+  "sources": [
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/execvp.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_execvp"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/frexp.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_frexp"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/initgroups.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_initgroups"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/mktemp.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_mktemp"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/qsort.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_qsort"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/scandir.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_scandir",
+        "_alphasort"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/setegid.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_setegid"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/seteuid.c",
+      "makefile": "libc-34.1/libc/gen/Makefile",
+      "variable": "CFILES",
+      "group": "gen",
+      "defines": [
+        "_seteuid"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/getsecbyname.c",
+      "makefile": "libc-34.1/libc/next/gen/Makefile",
+      "variable": "CFILES",
+      "group": "next-gen",
+      "defines": [
+        "_getsectbynamefromheader"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/modf.c",
+      "makefile": "libc-34.1/libc/next/gen/Makefile",
+      "variable": "CFILES",
+      "group": "next-gen",
+      "defines": [
+        "_modf"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/fabs.c",
+      "makefile": "libc-34.1/libc/next/gen/Makefile",
+      "variable": "CFILES",
+      "group": "next-gen",
+      "defines": [
+        "_fabs"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/ldexp.c",
+      "makefile": "libc-34.1/libc/next/gen/Makefile",
+      "variable": "CFILES",
+      "group": "next-gen",
+      "defines": [
+        "_ldexp"
+      ]
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/compat-4.1/times.c",
+      "makefile": "libc-34.1/libc/compat-4.1/Makefile",
+      "variable": "CFILES",
+      "group": "compat-4.1",
+      "defines": [
+        "_times"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "root": "kernel",
+      "path": "next/boolean.h",
+      "sha256": "c9d59224bd05e02bcc93177a3b0c879fb62c31d743f8811d983909bb51a8e5fc"
+    },
+    {
+      "root": "kernel",
+      "path": "next/reg.h",
+      "sha256": "c2e5920e02027d6fe1de1381fcd8c19f73fa635b4b7068ac7dbe4a74ad8e58b2"
+    },
+    {
+      "root": "kernel",
+      "path": "next/thread_status.h",
+      "sha256": "f21956320badbc4fa829f31c283aa2ccbe4eec3c5462b5b7bf520a13e7e0609e"
+    },
+    {
+      "root": "kernel",
+      "path": "next/vm_types.h",
+      "sha256": "31cc9d322c4c45edcc1b8d66cbfc64fc2aeed2974df243622f1b24c019592bbb"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/boolean.h",
+      "sha256": "c2fa2ed3392e444ca7e141660c81e3fcdfbead19705d0a63b3643b97c6c4a288"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/features.h",
+      "sha256": "9352588df7ab97e4f46e6d3177f39edf401b9524e4845365f7595a193349be4f"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/machine.h",
+      "sha256": "4c58eba289a8ecbeed9d2e8416aa371c557921a57fe19e30581f6a4b99c50c41"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/resource.h",
+      "sha256": "9243d0f20f9fbdec602cc6ca2d8c5790efa43c15762f98c923da0fb6ecf13706"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time.h",
+      "sha256": "2d3f08816484c19051ef8bc2d75f02c40469fc2886fd08c117c35fd19df8de1b"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/types.h",
+      "sha256": "986c63d5ed18893e5a18831bfdebd8eb1fe74c30b7b7c32ddd688f211083ebad"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_prot.h",
+      "sha256": "fb32022169fc77848d465b2d010d647b67032a10da3a0daf9067dd093725d590"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/ansi/standards.h",
+      "sha256": "8c1cfca9687b50a27553601f65646f2a9d04163d3eb6c9a288a05f363a015b67"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/architecture/ARCH_INCLUDE.h",
+      "sha256": "d04c444c8a31adc74ec2d987ff2f2689ddf8a88382699cf53e403df170daeaf7"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/m68k/label_t.h",
+      "sha256": "9d041c4c9257f6e8e6c096f16722cc191633da1dddc760913867abee2e2a6a8d"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/m68k/machparam.h",
+      "sha256": "fb939bcaa2312a3f22a052db980cde2f482f230c5722a3aec9c525767bb3f320"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/m68k/signal.h",
+      "sha256": "a1da1897b08f31a782c77dbff058e55f4e09f386af070fdd1169a102b30fc2a3"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/machine/label_t.h",
+      "sha256": "198221abaac77f57d1281109ea26ff59dfd9d5ef59cf42147eb99d5d33c785c9"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/machine/machparam.h",
+      "sha256": "20de1cec79c2a7a7d2c7a4fa97cbfd44b8e059ec71848ae3882a952af9e8a738"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/machine/signal.h",
+      "sha256": "32d550d36662b01aefda284bc50f639ea006316b574f8aa03f40286b80c2e00e"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/sys/dir.h",
+      "sha256": "14e0c34d9a66b08a78d282300d753c02bacd5ec523b9dbf2d96ee49d4cadc861"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/sys/errno.h",
+      "sha256": "304f5328df39894649f6b9413d48aac97a4d0b10a4dc85a3eac60ab70a935037"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/sys/param.h",
+      "sha256": "5dd5d4215a28026da47f3395dac0e1d8ec62941c2ac11ae77ec5004fc48d866a"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/sys/signal.h",
+      "sha256": "9e919ff2dcbfe61ad63f03d70b935d50094287a9442379f22c3e0201c0601ce3"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/sys/stat.h",
+      "sha256": "20e23b43a80d4e03f50110f337b17ec849a2885728a602cc7bf90aa2fd8233c3"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/bsd/sys/types.h",
+      "sha256": "2f47c0018cc4edf6db20d2039cd3d96f4c883acb9c97b7ab6f776a256f86565d"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/mach/m68k/vm_param.h",
+      "sha256": "c2f502d52f194271c6904e898f6aa507159062d354f40a9c304c430bea626ebc"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/ldsyms.h",
+      "sha256": "0bb903e94e25ab00720957f4a07be135b62e6f5ecc22e80d63eaf1a25c8ea778"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/sys/loader.h",
+      "sha256": "f74090d05ef7b675c95963a09339d4076f7833bdd6b47262ae382ec1ba655e2c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/compat-4.1/Makefile",
+      "sha256": "cb5e8b0198f7970a38db95977bdc931b5774ebdba515538e0eb7f60da6764041"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/compat-4.1/times.c",
+      "sha256": "054c4fd28c13e56c5dda243bf43dafd57f9d44ad167a9bc6a5b5bf154532b7e6"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/Makefile",
+      "sha256": "e7c16e3e479cbc4080745ebcdc069dd34f106d6120305b2758e48d31ccf0628d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/execvp.c",
+      "sha256": "569e8528893e50632e692743791964ad38c1e2989ee3453a86a0778a24705386"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/frexp.c",
+      "sha256": "f398764a912dcdc768d000b5d7c5de3c08bab2a9aff9e1687cb8e44565262c25"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/initgroups.c",
+      "sha256": "26fe9a389a2cdd2f9188a5ea835b436ffa54ffa1bcff46b31003827ceda4d0b7"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/mktemp.c",
+      "sha256": "3ff833e66d1efe3277552ead6dfb5d0b72b055a8df7517b5ddf3172269628114"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/qsort.c",
+      "sha256": "2bae5aecc3fea339355ce9f5f882f5a6721d60840760137c7960003b60f96fbd"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/scandir.c",
+      "sha256": "da3464608b0fc6949bd2b9bee47d77c13533b7f201740a7d5ce45c2e527abb4f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/setegid.c",
+      "sha256": "33f9753a8ad7719246830639505d78a9d832938e1e02579aad35a7196585e63a"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/gen/seteuid.c",
+      "sha256": "c8c46fa2f91a02059e1273a1c66d51cadcbb24afc0bfde039268df00dd0708ff"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/Makefile",
+      "sha256": "1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/fabs.c",
+      "sha256": "b515643ac9e7f56e540e73a9e3ca2cfd30c3fefe5a507a14c1b7ebb9b67fc3bc"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/getsecbyname.c",
+      "sha256": "5a69924253c7d00ff73bb2e2d1c50f2bc26b9b56f29614db3ce15972eeb76923"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/ldexp.c",
+      "sha256": "7859ba738f6b9de00fc82f89a74874976a27045bcf2f14669d6361d6cd1356e0"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/modf.c",
+      "sha256": "d124a8a4b26d344cffc5fb3927d62d0f30aa70a218759fcb284193b990b7197f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/errno.h",
+      "sha256": "46f2cf00491f34a2ee28c447ab4f43a8954a9d60124a8945bed428e6e30c28b1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/grp.h",
+      "sha256": "58a8f315ad2b2946f52739aa9e056f502f96a740422f148fe35e3109481629ac"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdarg.h",
+      "sha256": "86fc0e894ead4c9343abc161895868a1cfb60bea8ebb11fd3207f0c456e00445"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stddef.h",
+      "sha256": "95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdio.h",
+      "sha256": "ac45b2a6c9ee94d752609cc514a23f0d3ca84edb56af78b534f1a967ef401813"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdlib.h",
+      "sha256": "983cc1e2eef0c329dadf3a9775f5cfe78e48e7637e741e2d0e381238a7175c61"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/string.h",
+      "sha256": "fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/time.h",
+      "sha256": "2d6710c3847ebaadecf12a16e969b0b402dace084651b74ebe4482c9e58f6164"
+    }
+  ]
+}
