@@ -6,8 +6,10 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require "rbconfig"
 require "shellwords"
 require "tmpdir"
+require_relative "approved_repair_metadata"
 
 module NextstepWindowServerLink
   class LinkError < StandardError; end
@@ -283,6 +285,33 @@ module NextstepWindowServerLink
     command
   end
 
+  def verify_approved_repairs!(record, source_root:, derived_dir:, selection: [])
+    unless record.is_a?(Hash) && record.keys.sort == %w[helper_sha256 metadata_sha256 profiles] && record['profiles'].is_a?(Hash)
+      raise LinkError, 'invalid approved repair provenance'
+    end
+    profiles = record.fetch('profiles')
+    unless selection.uniq == selection && selection.sort == profiles.keys.sort
+      raise LinkError, 'repair selection differs from provenance'
+    end
+    raise LinkError, 'unsupported approved repair profile' unless (profiles.keys - %w[cacheimpl fontshow]).empty?
+    return {} if profiles.empty?
+    require_hash!(File.join(__dir__, 'approved_repair_metadata.rb'), record.fetch('metadata_sha256'), 'approved repair metadata')
+    helper = File.join(__dir__, 'approved_repairs.rb')
+    require_hash!(helper, record.fetch('helper_sha256'), 'approved repair helper')
+    raise LinkError, 'missing approved repair output directory' unless derived_dir
+    profiles.to_h do |name, profile|
+      raise LinkError, 'approved repair mapping differs from pinned identity' unless profile == APPROVED_WINDOWSERVER_REPAIRS.fetch(name)
+      patch = File.join(__dir__, '..', 'approved-repairs', "#{name}.patch")
+      require_hash!(patch, profile.fetch('patch_sha256'), 'approved repair patch')
+      output, status = Open3.capture2e(RbConfig.ruby, helper, '--source-root', source_root,
+        '--output-dir', derived_dir, '--profile', name, '--verify')
+      raise LinkError, "approved repair verification failed: #{output}" unless status.success?
+      path = File.join(derived_dir, "#{name}.c")
+      raise LinkError, 'derived receipt mismatch' unless sha256(path) == profile.fetch('derived_sha256')
+      [name, profile]
+    end
+  end
+
   def verify_stage_status!(stage_status_path, manifest, stage, source_root:, stage_dir:)
     raise LinkError, "missing staged-source status: #{stage_status_path}" unless File.file?(stage_status_path)
     status = JSON.parse(File.read(stage_status_path))
@@ -373,11 +402,22 @@ module NextstepWindowServerLink
       provenance_path = File.realpath(options.fetch(:provenance))
       manifest = JSON.parse(File.read(manifest_path))
       provenance = JSON.parse(File.read(provenance_path))
+      unless source_root == provenance.dig("source", "root")
+        raise LinkError, "source root differs from provenance"
+      end
       pinned_receipts = validate_pinned_receipts!(
         manifest_path: manifest_path,
         provenance: provenance,
         expected_fingerprint: options.fetch(:expected_provenance_fingerprint)
       )
+      provenance.fetch('approved_source_repairs').fetch('profiles').each_value do |profile|
+        unless manifest.fetch('tracked_inputs').fetch(profile.fetch('source')) == profile.fetch('original_sha256')
+          raise LinkError, 'approved repair original does not match source manifest'
+        end
+      end
+      receipt['approved_source_repairs'] = verify_approved_repairs!(
+        provenance.fetch('approved_source_repairs'), source_root: source_root,
+        derived_dir: options[:approved_repair_dir], selection: options.fetch(:approved_repairs, []))
       plan = parse_product_link_plan(source_root: source_root, manifest: manifest,
                                      stage: options.fetch(:stage))
       receipt.merge!(
@@ -387,7 +427,7 @@ module NextstepWindowServerLink
         "link_plan" => plan
       )
       link_script_path = File.realpath(__FILE__)
-      link_script_receipt = provenance.dig("product_link", "script")
+      link_script_receipt = provenance.dig("scripts", "product_link")
       raise LinkError, "provenance does not pin the PS link helper" unless link_script_receipt
       require_hash!(link_script_path, link_script_receipt.fetch("sha256"), "PS link helper")
 
@@ -556,6 +596,8 @@ if $PROGRAM_NAME == __FILE__
       options[:expected_provenance_fingerprint] = value
     end
     parser.on("--stage-status PATH") { |value| options[:stage_status] = value }
+    parser.on("--approved-repair NAME") { |value| (options[:approved_repairs] ||= []) << value }
+    parser.on("--approved-repair-dir PATH") { |value| options[:approved_repair_dir] = value }
     parser.on("--stage-dir PATH") { |value| options[:stage_dir] = value }
     parser.on("--startup-object PATH") { |value| options[:startup_object] = value }
     parser.on("--archive-dir PATH") { |value| options[:archive_dir] = value }

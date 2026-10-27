@@ -6,6 +6,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require_relative "approved_repair_metadata"
 
 options = { approved_repairs: [] }
 OptionParser.new do |parser|
@@ -111,15 +112,19 @@ end
 repairs = options.fetch(:approved_repairs)
 raise 'invalid approved repair selection' unless repairs.uniq == repairs && (repairs - %w[cacheimpl fontshow]).empty?
 repair_inputs = repairs.to_h do |name|
-  patch = File.realpath(File.join(__dir__, '..', 'approved-repairs', "#{name}.patch"))
-  [name, { 'patch_sha256' => sha256(patch) }]
+  expected = APPROVED_WINDOWSERVER_REPAIRS.fetch(name)
+  source = File.join(source_root, expected.fetch('source'))
+  patch = File.join(__dir__, '..', 'approved-repairs', expected.fetch('patch'))
+  raise "approved original source changed: #{name}" unless sha256(source) == expected.fetch('original_sha256')
+  raise "approved patch changed: #{name}" unless sha256(patch) == expected.fetch('patch_sha256')
+  [name, expected]
 end
 repair_helper = File.realpath(File.join(__dir__, 'approved_repairs.rb'))
 
 payload = {
 
   "receipt_version" => 2,
-  "approved_source_repairs" => { "profiles" => repair_inputs, "helper_sha256" => sha256(repair_helper) },
+  "approved_source_repairs" => { "profiles" => repair_inputs, "helper_sha256" => sha256(repair_helper), "metadata_sha256" => sha256(File.join(__dir__, "approved_repair_metadata.rb")) },
   "consumer_source_policy" => {
     "c_headers_assembly" => repairs.empty? ? "original bytes staged unchanged; no source adapters, diagnostics, or assembly translator" : "original bytes staged unchanged; selected approved C repairs compiled separately",
     "startup_object" => "original manifest-pinned pscrt0.o"
