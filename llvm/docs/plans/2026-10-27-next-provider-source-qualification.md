@@ -39,3 +39,21 @@ Existing exact approved repair profiles remain separate. No new fake providers,
 indirection passes over processed libc, ignored undefineds, SDK header adapters
 or assembly translators may be introduced. Static server, PS.VM, graphics,
 input, client and full OS acceptance remain open under #217/#98/#82/#97.
+
+## Maintained C provider checkpoint
+
+The original math target has final independent approval. The direct C review
+findings on failed-prerequisite receipts and exact archive identity are fixed;
+the remaining pre-module/graph-failure limitation is explicitly documented as
+an as-built receipt contract in original/README.md. Consumers must requalify
+live inputs and must not treat an old receipt file as current acceptance.
+
+Root's full parent overlay builds 30 math plus 13 direct C objects and four
+archives at O0 with unchanged original inputs. Math tests pass six runs and
+73 assertions. Direct unit tests pass three runs and ten assertions; independent
+object, preserved-mtime compiler provenance, archive newline and receipt-failure
+controls also pass. Both profiles remain default off. Configuration, commands,
+receipts and logs are under next217-maintained-providers-20261027/ACCEPTANCE.json.
+The shared compiler remains tested code b9f30b61ae19; these are utility targets,
+not a replacement installed libc. Native twelve-wrapper and actual combined
+server/guest qualification remain separate under #263/#217.

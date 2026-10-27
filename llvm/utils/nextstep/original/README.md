@@ -823,3 +823,36 @@ They do not create the final historical archive or install a finished runtime.
 The authored `libc-passwd-smoke.c` fixture exercises public root name/UID lookups;
 bounded static guest results and archive/service acceptance still outstanding
 are recorded in `llvm/docs/plans/2026-10-26-next-passwd-generation.md`.
+
+## Original math and direct C providers
+
+The default-off options `NEXT_ENABLE_ORIGINAL_LIBM_PROVIDERS=ON` and
+`NEXT_ENABLE_ORIGINAL_DIRECT_C_PROVIDERS=ON` build bounded provider archives
+from unchanged original sources. Use the normal toolchain/source/SDK/kernel
+configuration above, `NEXT_OPTIMIZATION_LEVEL=0`, and
+`NEXT_LEGACY_DIAGNOSTICS=ON` for the original C return diagnostics. The math
+profile explicitly enables native FPU registers and M68040 FPU emulation.
+Direct C also supports O1 separately with math disabled; its runtime behavior
+has not been qualified by these compile checks.
+
+Build and verify with Ninja:
+
+```sh
+ninja -C "$BUILD" nextstep-original-libm-providers \
+  nextstep-original-direct-c-providers
+```
+
+Math produces 30 objects and `libm-providers/libnext-original-libm-providers.a`.
+The 13 direct C objects produce `lib/libnext-original-direct-gen.a`,
+`lib/libnext-original-direct-next-gen.a`, and
+`lib/libnext-original-direct-compat-4.1.a`. Receipts are under `libm-providers/`
+and `direct-c-providers/`. Neither profile creates a full historical library,
+performs indirection over libc, installs a runtime, or establishes server/guest
+acceptance. Archived originals and SDK headers remain untouched.
+
+Receipts attest as-built identities. Consumers must run the qualification target
+and validate live inputs, objects, archive and tool hashes; receipt existence
+alone is never acceptance. Guards remove receipts before module-controlled
+validation/build failures. Parent configuration failures before module inclusion
+or Ninja graph rejection of a missing explicit tool can prevent that guard from
+running and leave an older receipt, which must not be treated as current.
