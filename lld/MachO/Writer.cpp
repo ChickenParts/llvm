@@ -1664,8 +1664,16 @@ void Writer::validateRelocatableInput() {
               " with inconsistent section types");
 
       auto [it, inserted] = sectionAttributes.try_emplace(name, attributes);
-      constexpr uint32_t safelyMergeableAttributes =
+      uint32_t safelyMergeableAttributes =
           S_ATTR_SOME_INSTRUCTIONS | S_ATTR_NO_DEAD_STRIP;
+      // Older LLVM M68k objects can mark __text PURE while current NeXT MC
+      // leaves it unspecified. NeXT output drops both instruction bits, so a
+      // mixed partial link need not assert that all its bytes are code. Keep
+      // mismatches in other sections and attributes on the strict path.
+      if (target->isNeXTStatic() && type == S_REGULAR &&
+          section->segname == segment_names::text &&
+          section->name == section_names::text)
+        safelyMergeableAttributes |= S_ATTR_PURE_INSTRUCTIONS;
       if (!inserted &&
           ((it->second ^ attributes) & ~safelyMergeableAttributes))
         error(toString(objFile) + ": M68k NeXTSTEP -r cannot combine section " +
