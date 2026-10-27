@@ -1212,6 +1212,25 @@ void ObjFile::parseSymbols(ArrayRef<typename LP::section> sectionHeaders,
       return StringRef(strtab + sym.n_strx);
     };
 
+    // A final link emits named word-literal symbols through getOffset(),
+    // which requires their addresses to identify a byte in the section. A
+    // relocatable link uses a raw concat section, so enforce the same bound
+    // before calculating symbol offsets and sizes.
+    if (target->isNeXTStatic() && config->outputType == MH_OBJECT &&
+        isWordLiteralSection(sections[i]->flags) &&
+        isa<ConcatInputSection>(subsections.front().isec)) {
+      for (uint32_t symIndex : symbolIndices) {
+        const NList &sym = nList[symIndex];
+        StringRef name = getSymName(sym);
+        if (!isPrivateLabel(name) &&
+            (sym.n_value < sectionAddr ||
+             sym.n_value - sectionAddr >= sectionHeaders[i].size))
+          fatal(toString(this) + ": symbol " + name +
+                " has an offset outside literal section " +
+                sections[i]->segname + "," + sections[i]->name);
+      }
+    }
+
     // Calculate symbol sizes and create subsections by splitting the sections
     // along symbol boundaries.
     // We populate subsections by repeatedly splitting the last (highest
