@@ -1,0 +1,97 @@
+{
+  "format": "next-runtime-tail-providers-v1",
+  "sources": [
+    {
+      "name": "except",
+      "path": "objc-34/except.c",
+      "recipe": "objc-34/Makefile"
+    },
+    {
+      "name": "strtod",
+      "path": "libc-34.1/libc/next/ansi/strtod.c",
+      "recipe": "libc-34.1/libc/next/ansi/Makefile"
+    }
+  ],
+  "inputs": [
+    {
+      "root": "kernel",
+      "path": "sys/errno.h",
+      "sha256": "05a0c73e9d51a7a7dc17513c8610077a22e979dde037499baa75931941a48610"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/syslog.h",
+      "sha256": "cd60e40054cf00256e2f0aac699424240c82170846dd18208af4145890c4c6d4"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/ansi/Makefile",
+      "sha256": "517da6a1cb34014b01a88f560de832d752505f5c7894828d3dc6bf18ae3bdde6"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/ansi/strtod.c",
+      "sha256": "517c3054088ff2fd907fd9aa0403a02af74dbb3a8f21059a7aef90a26645612f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/ctype.h",
+      "sha256": "87cc1011ea5b62c208d7bc3afec60dfac800ee898736651b1f67cb57d3c4bf33"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/errno.h",
+      "sha256": "46f2cf00491f34a2ee28c447ab4f43a8954a9d60124a8945bed428e6e30c28b1"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/math.h",
+      "sha256": "3ee666f67229b7618af588ec1ee765616741bf169fc2727cc65e8e142cef710b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/setjmp.h",
+      "sha256": "088e595d4d23cfcbbc4d354560a9e2e170d07467448233bf05228c16babb0920"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdarg.h",
+      "sha256": "86fc0e894ead4c9343abc161895868a1cfb60bea8ebb11fd3207f0c456e00445"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stddef.h",
+      "sha256": "95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdio.h",
+      "sha256": "ac45b2a6c9ee94d752609cc514a23f0d3ca84edb56af78b534f1a967ef401813"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdlib.h",
+      "sha256": "983cc1e2eef0c329dadf3a9775f5cfe78e48e7637e741e2d0e381238a7175c61"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/string.h",
+      "sha256": "fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893"
+    },
+    {
+      "root": "source",
+      "path": "objc-34/Makefile",
+      "sha256": "51b7c46445e470851a55918a6104e0e0e4db7905cda8c6c32fb332d568377d8d"
+    },
+    {
+      "root": "source",
+      "path": "objc-34/error.h",
+      "sha256": "4d2e085d5d127cf1ed19653278f4b164ede3b14382035678a6919abed878f9e6"
+    },
+    {
+      "root": "source",
+      "path": "objc-34/except.c",
+      "sha256": "87dbef34aecf92202398adc3128b355944b11ba350001f4363395b219db93c31"
+    }
+  ]
+}
