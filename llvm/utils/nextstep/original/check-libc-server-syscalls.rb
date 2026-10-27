@@ -13,6 +13,7 @@ OptionParser.new do |parser|
   parser.on('--source-root DIR') { |value| options[:source_root] = value }
   parser.on('--kernel-root DIR') { |value| options[:kernel_root] = value }
   parser.on('--manifest FILE') { |value| options[:manifest] = value }
+  parser.on('--extended') { options[:extended] = true }
   parser.on('--objects-json FILE') { |value| options[:objects_json] = value }
   parser.on('--nm FILE') { |value| options[:nm] = value }
 end.parse!
@@ -162,12 +163,16 @@ expected_sources = %w[
   libc-34.1/libc/next/sys/umask.s
   libc-34.1/libc/next/sys/pipe.s
 ]
+if options[:extended]
+  expected_sources = %w[chdir chmod creat dup dup2 execve getgroups getpagesize mmap setgroups setregid setreuid setrlimit umask execv pipe].map { |stem| "libc-34.1/libc/next/sys/#{stem}.s" }
+end
+provider_count = options[:extended] ? 'sixteen' : 'twelve'
 sources = records.select { |record| record[:kind] == 'source' }
 unless sources.map { |record| [record[:root], record[:path], record[:group], record[:makefile]] } ==
        expected_sources.map do |path|
          ['source', path, 'SFILES', 'libc-34.1/libc/next/sys/Makefile']
        end
-  abort 'server syscall manifest must contain exactly the twelve unchanged next/sys veneers in filtered SFILES order'
+  abort "server syscall manifest must contain exactly the #{provider_count} unchanged next/sys veneers in filtered SFILES order"
 end
 
 expected_recipes = [
@@ -253,7 +258,7 @@ recipes.each do |record|
   end
 end
 
-puts 'Verified twelve original next/sys syscall providers, Makefile selection/order, source paths, recipe, and pinned headers'
+puts "Verified #{provider_count} original next/sys syscall providers, Makefile selection/order, source paths, recipe, and pinned headers"
 exit 0 unless options.key?(:objects_json)
 
 object_json_path = File.expand_path(options.fetch(:objects_json))
@@ -268,7 +273,7 @@ end
 abort 'original server syscall object JSON must be an object' unless object_data.is_a?(Hash)
 object_paths = object_data['object_paths']
 abort 'original server syscall object JSON must contain object_paths' unless object_paths.is_a?(Array)
-abort 'original server syscall object JSON must contain exactly twelve object paths' unless
+abort "original server syscall object JSON must contain exactly #{provider_count} object paths" unless
   object_paths.length == expected_sources.length
 unless object_paths.all? { |path| path.is_a?(String) && !path.empty? }
   abort 'original server syscall object paths must be nonempty strings'
@@ -318,14 +323,20 @@ object_paths.zip(real_objects).each do |path, object|
   end
   all_defined.concat(defined)
   undefined = nm_symbols(nm, object, 'undefined')
-  abort "original server syscall undefined mismatch for #{stem}: #{undefined.inspect}" unless undefined == ['cerror']
+  expected_undefined = stem == 'execv' ? %w[_environ _execve] : ['cerror']
+  abort "original server syscall undefined mismatch for #{stem}: #{undefined.inspect}" unless undefined.sort == expected_undefined.sort
   all_undefined.concat(undefined)
 end
 abort 'original server syscall objects define duplicate providers' unless
   all_defined.uniq.length == expected_symbols.length
 unresolved = (all_undefined.uniq - all_defined).sort
-unless unresolved == ['cerror']
-  abort "original server syscall unresolved-symbol contract mismatch: expected=['cerror'] actual=#{unresolved.inspect}"
+expected_unresolved = options[:extended] ? %w[_environ cerror] : ['cerror']
+unless unresolved == expected_unresolved
+  abort "original server syscall unresolved-symbol contract mismatch: expected=#{expected_unresolved.inspect} actual=#{unresolved.inspect}"
 end
 
-puts "Validated twelve original server syscall objects, 12 definitions, and 1 unresolved symbol: #{unresolved.join(', ')}"
+if options[:extended]
+  puts "Validated sixteen original server syscall objects, 16 definitions, and 2 unresolved symbols: #{unresolved.join(', ')}"
+else
+  puts "Validated twelve original server syscall objects, 12 definitions, and 1 unresolved symbol: #{unresolved.join(', ')}"
+end

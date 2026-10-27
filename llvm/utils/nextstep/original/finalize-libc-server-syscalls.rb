@@ -5,6 +5,7 @@ require 'json'
 require 'open3'
 require 'rbconfig'
 verify = ARGV.delete('--verify')
+extended = ARGV.delete('--extended')
 archive, receipt, ar, nm, objects_json, manifest, clang, mc, source, kernel = ARGV
 abort 'expected archive receipt ar nm objects-json manifest clang mc source kernel' unless kernel && ARGV.length == 10
 File.unlink(receipt) if !verify && File.exist?(receipt)
@@ -16,8 +17,10 @@ run = lambda do |*argv|
 end
 if verify
   checker = File.join(__dir__, 'check-libc-server-syscalls.rb')
-  run.call(RbConfig.ruby, checker, '--source-root', source, '--kernel-root', kernel,
-           '--manifest', manifest, '--objects-json', objects_json, '--nm', nm)
+  args = [RbConfig.ruby, checker, '--source-root', source, '--kernel-root', kernel,
+          '--manifest', manifest, '--objects-json', objects_json, '--nm', nm]
+  args << '--extended' if extended
+  run.call(*args)
 end
 objects = JSON.parse(File.read(objects_json)).fetch('object_paths')
 members = run.call(ar, 't', archive).lines.map(&:strip)

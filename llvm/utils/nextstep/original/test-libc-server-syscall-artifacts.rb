@@ -6,6 +6,7 @@ require 'open3'
 require 'rbconfig'
 require 'tmpdir'
 
+extended = ARGV.delete('--extended')
 build, ar, nm, manifest, clang, mc, source, kernel = ARGV
 abort 'expected build ar nm manifest clang mc source kernel' unless kernel && ARGV.size == 8
 finalizer = File.join(__dir__, 'finalize-libc-server-syscalls.rb')
@@ -21,9 +22,10 @@ Dir.mktmpdir('server-syscall-artifact-test-', '/mnt/build/llvm') do |tmp|
     record['commands'].each { |argv| argv.map! { |arg| arg.sub(origin, tmp) } }
     File.write(path, JSON.pretty_generate(record))
   end
-  archive = File.join(tmp, 'libnext-original-libc-server-syscalls.a')
+  archive = File.join(tmp, extended ? 'libnext-original-libc-server-syscalls-extended.a' : 'libnext-original-libc-server-syscalls.a')
   receipt = File.join(tmp, 'receipt.json')
   args = [RbConfig.ruby, finalizer, archive, receipt, ar, nm, objects_json, manifest, clang, mc, source, kernel]
+  args << '--extended' if extended
   run = lambda do |expected, *extra|
     out, err, status = Open3.capture3(*args, *extra)
     abort "unexpected finalizer result: #{out}#{err}" unless status.success? == expected

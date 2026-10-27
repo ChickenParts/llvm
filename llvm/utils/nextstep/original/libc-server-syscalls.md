@@ -20,3 +20,21 @@ an as-built record, and a live verification is required before use.
 The test targets are `nextstep-test-original-libc-server-syscalls` and
 `nextstep-test-original-libc-server-syscall-artifacts`. The latter exercises
 real object, archive padding, and receipt tampering in a temporary copy.
+
+`ServerSyscallExtendedTargets.cmake` independently enables the sixteen-wrapper
+profile with `NEXT_ENABLE_ORIGINAL_LIBC_SERVER_SYSCALLS_EXTENDED`. It writes to
+`libc-server-syscalls-extended` and uses its own archive, receipt and pinned
+manifest. It does not enable or replace the twelve-wrapper profile. The added
+original sources are `execv.s`, `execve.s`, `setreuid.s` and `setregid.s`.
+The raw objects define sixteen providers; their external closure is `cerror`
+and `_environ`. `execv.o` additionally references `_execve`, which the same
+archive supplies. Pass `--extended` to the finalizer for a live verification.
+
+The original `libc/next/csu/Makefile` applies `indr -n` with `libc/IND_LIST`
+to startup objects, and the original `libc/Makefile` applies `indr` to the
+library. In the diagnostic server replay against the existing imported runtime,
+its `INDR00055.o` supplies the `_environ` indirection to the `__environ` defined
+by the imported `pscrt0.o`. The raw `execv.o` triggers that existing member;
+no new alias or global is supplied by this profile. The four added providers
+are selected from the new archive. The replay's final link still has 23 unrelated
+undefined symbols, so this observation is not a runtime qualification.

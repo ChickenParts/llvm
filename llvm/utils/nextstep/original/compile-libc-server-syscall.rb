@@ -4,6 +4,7 @@ require 'digest'
 require 'json'
 require 'shellwords'
 
+extended = ARGV.delete('--extended')
 clang, mc, source, kernel, input, output, manifest, checker, ruby, validator, output_root = ARGV
 abort 'expected clang mc source-root kernel-root input output manifest checker ruby validator output-root' unless output_root && ARGV.length == 11
 pp = output.sub(/\.o\z/, '.pp.s')
@@ -11,6 +12,7 @@ dep = "#{pp}.d"
 guard = [ruby, validator, '--root', output_root, '--directory', File.dirname(output),
          '--path', output, '--path', "#{output}.json", '--path', pp, '--path', dep]
 check = [ruby, checker, '--source-root', source, '--kernel-root', kernel, '--manifest', manifest]
+check << '--extended' if extended
 abort 'output path validation failed' unless system(*guard)
 abort 'source identity failed' unless system(*check)
 hash = ->(path) { Digest::SHA256.file(path).hexdigest }
