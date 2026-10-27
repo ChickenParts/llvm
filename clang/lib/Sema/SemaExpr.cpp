@@ -18853,6 +18853,8 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
           SrcPtr->getPointeeType()->isIncompleteOrObjectType() &&
           !DstPtr->getPointeeType()->isPointerType() &&
           !SrcPtr->getPointeeType()->isPointerType() &&
+          !DstPtr->getPointeeType()->isArrayType() &&
+          !SrcPtr->getPointeeType()->isArrayType() &&
           DstPtr->getPointeeType().getQualifiers() ==
               SrcPtr->getPointeeType().getQualifiers();
       DiagKind = GNUPrototype
