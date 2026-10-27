@@ -270,6 +270,7 @@ add_custom_target(nextstep-original-utilities-guest-bundle
 
 include(LibraryTargets.cmake)
 include(LibmProviderTargets.cmake)
+include(DirectCProviderTargets.cmake)
 include(M68kDivRemTargets.cmake)
 include(FsckTargets.cmake)
 include(MachCompatTargets.cmake)
