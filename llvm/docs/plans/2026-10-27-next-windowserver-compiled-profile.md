@@ -48,3 +48,28 @@ This is tracked as #261, with native standalone and both-order controls in
 next217-server-direct-provider-replay-20261027. Other O0 C candidates built for
 M68040/soft-float were withheld pending compatibility proof with the server
 M68020/68881 profile; no provider closure is inferred from archive existence.
+
+## Text metadata follow-up and final deployment
+
+#261 is fixed and integrated at 68e58794b1ca. The NeXT relocatable validator
+permits differing PURE flags only for regular __TEXT,__text; output already
+clears modern instruction flags. Other attribute/type/section checks stay strict.
+Independent SPEC and QUALITY reviews approved; root ran 26 focused commands
+with the earlier shared-linker rejection retained as a red control.
+
+Shared Clang and LLD now report 68e58794b1ca after another successful unchanged-
+configuration incremental Ninja build. Final shared validation passed all 44
+mode, four PCH, 19 direct-alias, 51 literal and 26 text-attribute commands, plus
+the unchanged consumer/dependency checks. The syscall diagnostic partial link
+now succeeds, selecting exactly 12 wrappers and cerror from the existing runtime;
+final linking still rejects 39 undefined names. No server execution is claimed.
+The final rollout receipt is next217-shared-rollout-20261027/ACCEPTANCE.json;
+syscall replay evidence is its syscall261 subdirectory.
+
+The bounded profile audit corrects the earlier categorical withholding of O0
+M68040 soft-float C providers: inspected integer/pointer call boundaries agree,
+and eight candidate archive members match source/build receipts. They can be
+considered for diagnostic replay and targeted 68040 guest qualification. Shared
+structure layouts, callbacks, dependencies and emitted division instructions
+still require tests; this does not establish real 68020 hardware support.
+Evidence: next217-server-direct-provider-replay-20261027/profile-audit/REPORT.md.
