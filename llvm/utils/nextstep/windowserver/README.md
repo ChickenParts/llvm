@@ -47,3 +47,15 @@ guest receipts are retained outside this build contract and are not evidence
 that these unmodified inputs compile or run. See
 [`docs/SourcePreservation.md`](docs/SourcePreservation.md) for the removed
 transformations and current compile blockers.
+
+### Experimental approved font source repairs
+
+`NEXT_ENABLE_APPROVED_CACHEIMPL_REPAIR` and
+`NEXT_ENABLE_APPROVED_FONTSHOW_REPAIR` independently select the two exact
+approved repairs. Both default to OFF. The original staging remains unchanged;
+selected derived C files are verified against pinned original, patch, and result
+SHA-256 values and compiled separately. The archive sources are never modified.
+This is an incomplete qualification: repair-aware product-link receipts and
+bounded runtime behavior fixtures are still required. The DEVELOP product link
+fails closed when either profile is selected; no server or guest runtime
+acceptance is claimed. The unrelated mouse and trace proposals are not selected.

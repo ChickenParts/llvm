@@ -1,0 +1,5 @@
+--- a/fonts/fontshow.c
++++ b/fonts/fontshow.c
+@@ -973,1 +973,1 @@
+-    pcn, &args->name, &args->nameLength, &args->font, &args->matrix);
++    pcn, &args->name, &args->nameLength, &args->font, args->matrix);

@@ -7,7 +7,7 @@ require "json"
 require "open3"
 require "optparse"
 
-options = {}
+options = { approved_repairs: [] }
 OptionParser.new do |parser|
   parser.on("--manifest PATH") { |value| options[:manifest] = value }
   parser.on("--source-root PATH") { |value| options[:source_root] = value }
@@ -21,6 +21,7 @@ OptionParser.new do |parser|
   parser.on("--psvm-bundle-script PATH") { |value| options[:psvm_bundle_script] = value }
   parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
   parser.on("--link-script PATH") { |value| options[:link_script] = value }
+  parser.on("--approved-repair NAME") { |value| options[:approved_repairs] << value }
   parser.on("--output PATH") { |value| options[:output] = value }
 end.parse!
 
@@ -107,10 +108,20 @@ scripts = script_paths.to_h do |name, path|
   [name, { "path" => path, "sha256" => sha256(path) }]
 end
 
+repairs = options.fetch(:approved_repairs)
+raise 'invalid approved repair selection' unless repairs.uniq == repairs && (repairs - %w[cacheimpl fontshow]).empty?
+repair_inputs = repairs.to_h do |name|
+  patch = File.realpath(File.join(__dir__, '..', 'approved-repairs', "#{name}.patch"))
+  [name, { 'patch_sha256' => sha256(patch) }]
+end
+repair_helper = File.realpath(File.join(__dir__, 'approved_repairs.rb'))
+
 payload = {
+
   "receipt_version" => 2,
+  "approved_source_repairs" => { "profiles" => repair_inputs, "helper_sha256" => sha256(repair_helper) },
   "consumer_source_policy" => {
-    "c_headers_assembly" => "original bytes staged unchanged; no source adapters, diagnostics, or assembly translator",
+    "c_headers_assembly" => repairs.empty? ? "original bytes staged unchanged; no source adapters, diagnostics, or assembly translator" : "original bytes staged unchanged; selected approved C repairs compiled separately",
     "startup_object" => "original manifest-pinned pscrt0.o"
   },
   "source" => {
