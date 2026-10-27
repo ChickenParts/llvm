@@ -520,11 +520,16 @@ if(NEXT_BUILD_STAGE STREQUAL "DEVELOP" AND NOT NEXT_APPROVED_REPAIR_PROFILES)
     VERBATIM)
   add_custom_target(nextstep-windowserver-develop-ps
     DEPENDS "${NEXT_DEVELOP_PS}" "${NEXT_PS_LINK_LOG}" "${NEXT_PS_LINK_RECEIPT}")
+elseif(NEXT_APPROVED_REPAIR_PROFILES)
+  add_custom_target(nextstep-windowserver-develop-ps
+    COMMAND "${CMAKE_COMMAND}" -E echo
+      "UNSUPPORTED: repair-aware link receipt validation is required."
+    COMMAND "${CMAKE_COMMAND}" -E false
+    VERBATIM)
 else()
   add_custom_target(nextstep-windowserver-develop-ps
     COMMAND "${CMAKE_COMMAND}" -E echo
-      "UNSUPPORTED: DEVELOP without approved repairs is required until repair-aware link receipt validation exists."
-    COMMAND "${CMAKE_COMMAND}" -E false
+      "UNSUPPORTED: nextstep-windowserver-develop-ps requires NEXT_BUILD_STAGE=DEVELOP."
     VERBATIM)
 endif()
 if(NEXT_CSH_EXECUTABLE)
