@@ -14,6 +14,8 @@ begin
   roots=%w[source kernel sdk].to_h { |k| [k,File.realpath(o.fetch("#{k}-root"))] }
   m=JSON.parse(File.read(o.fetch('manifest')))
   sources=[{'name'=>'except','path'=>'objc-34/except.c','recipe'=>'objc-34/Makefile'},{'name'=>'strtod','path'=>'libc-34.1/libc/next/ansi/strtod.c','recipe'=>'libc-34.1/libc/next/ansi/Makefile'}]
+  exports={'except'=>%w[_NXAllocErrorData _NXDefaultExceptionRaiser _NXGetExceptionRaiser _NXResetErrorData _NXSetExceptionRaiser __NXAddAltHandler __NXAddHandler __NXRaiseError __NXRemoveAltHandler __NXRemoveHandler].sort, 'strtod'=>%w[_strtod]}
+  sources.each { |source| source['exports'] = exports.fetch(source['name']).map { |name| {'name'=>name, 'kind'=>'T'} } }
   abort 'unexpected manifest or membership' unless m.fetch('format')=='next-runtime-tail-providers-v1' && m.fetch('sources')==sources
   pins={}
   m.fetch('inputs').each do |i|
@@ -43,13 +45,16 @@ begin
     ar_inputs=objects.flat_map { |p| [p,p+'.provenance.json'] }.to_h { |p| [p,Digest::SHA256.file(p).hexdigest] }
     expected={'format'=>'next-runtime-tail-archive-v1','tool'=>{'path'=>File.realpath(ar),'sha256'=>Digest::SHA256.file(ar).hexdigest},'helpers'=>helpers,'argv'=>[ar,'qc',archive,*objects],'inputs'=>ar_inputs,'archive_sha256'=>Digest::SHA256.file(archive).hexdigest}
     abort 'archive provenance mismatch' unless a==expected
-    exports={'except'=>%w[_NXAllocErrorData _NXDefaultExceptionRaiser _NXGetExceptionRaiser _NXResetErrorData _NXSetExceptionRaiser __NXAddAltHandler __NXAddHandler __NXRaiseError __NXRemoveAltHandler __NXRemoveHandler].sort,'strtod'=>%w[_strtod]}
     records={}
     objects.zip(sources).each do |obj,s|
-      nm_out,err,st=Open3.capture3(nm,'-g',obj)
+      nm_out,err,st=Open3.capture3(nm,'--defined-only','--extern-only','--format=posix',obj)
       abort "invalid object #{obj}: #{err}" unless st.success?
-      actual=nm_out.lines.filter_map { |l| l[/\bT (\S+)$/,1] }.sort
-      abort "exports mismatch: #{obj}" unless actual==exports.fetch(s['name'])
+      actual=nm_out.lines.map do |line|
+        fields=line.split
+        abort "unrecognized nm output: #{line}" unless fields.size >= 2 && fields[1].match?(/\A[A-Za-z?]\z/)
+        {'name'=>fields[0], 'kind'=>fields[1]}
+      end.sort_by { |entry| [entry.fetch('name'), entry.fetch('kind')] }
+      abort "exports mismatch: #{obj}" unless actual==s.fetch('exports')
       deps=Shellwords.split(File.read(obj+'.d').gsub("\\\n",' ').sub(/\A.*?:/, '')).map { |d| File.expand_path(d,build) }.uniq.sort
       abort "unpinned dependency: #{obj}" if deps.empty? || deps.any? { |d| !pins.key?(d) }
       record=JSON.parse(File.read(obj+'.provenance.json'))

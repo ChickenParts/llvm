@@ -4,12 +4,60 @@
     {
       "name": "except",
       "path": "objc-34/except.c",
-      "recipe": "objc-34/Makefile"
+      "recipe": "objc-34/Makefile",
+      "exports": [
+        {
+          "name": "_NXAllocErrorData",
+          "kind": "T"
+        },
+        {
+          "name": "_NXDefaultExceptionRaiser",
+          "kind": "T"
+        },
+        {
+          "name": "_NXGetExceptionRaiser",
+          "kind": "T"
+        },
+        {
+          "name": "_NXResetErrorData",
+          "kind": "T"
+        },
+        {
+          "name": "_NXSetExceptionRaiser",
+          "kind": "T"
+        },
+        {
+          "name": "__NXAddAltHandler",
+          "kind": "T"
+        },
+        {
+          "name": "__NXAddHandler",
+          "kind": "T"
+        },
+        {
+          "name": "__NXRaiseError",
+          "kind": "T"
+        },
+        {
+          "name": "__NXRemoveAltHandler",
+          "kind": "T"
+        },
+        {
+          "name": "__NXRemoveHandler",
+          "kind": "T"
+        }
+      ]
     },
     {
       "name": "strtod",
       "path": "libc-34.1/libc/next/ansi/strtod.c",
-      "recipe": "libc-34.1/libc/next/ansi/Makefile"
+      "recipe": "libc-34.1/libc/next/ansi/Makefile",
+      "exports": [
+        {
+          "name": "_strtod",
+          "kind": "T"
+        }
+      ]
     }
   ],
   "inputs": [

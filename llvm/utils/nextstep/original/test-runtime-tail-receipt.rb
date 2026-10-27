@@ -49,5 +49,24 @@ Dir.mktmpdir('tail-receipt-') do |build|
   File.write(ap, JSON.pretty_generate(record)+"\n")
   _, err, status = run.call
   abort "archive producer mismatch not rejected: #{err}" if status.success? || !err.include?('archive provenance mismatch')
+  File.write(ap, original_archive_record)
+  asm = File.join(build, 'extra.s'); extra = File.join(build, 'extra.o'); combined = File.join(build, 'combined.o')
+  File.write(asm, ".data\n.globl _runtime_tail_unexpected_data\n_runtime_tail_unexpected_data:\n.long 1\n")
+  _, err, status = Open3.capture3(compiler, '--target=m68k-next-nextstep', '-c', asm, '-o', extra)
+  abort "test assembly failed: #{err}" unless status.success?
+  ld = File.join(File.dirname(compiler), 'ld64.lld')
+  _, err, status = Open3.capture3(ld, '-arch', 'm68k', '-r', '-o', combined, object, extra)
+  abort "test object link failed: #{err}" unless status.success?
+  File.rename(combined, object)
+  File.unlink(archive)
+  members = [object, File.join(dir, 'strtod.o')]
+  _, err, status = Open3.capture3(ar, 'qc', archive, *members)
+  abort "test archive failed: #{err}" unless status.success?
+  record = JSON.parse(original_archive_record)
+  record['inputs'][object] = Digest::SHA256.file(object).hexdigest
+  record['archive_sha256'] = Digest::SHA256.file(archive).hexdigest
+  File.write(ap, JSON.pretty_generate(record)+"\n")
+  _, err, status = run.call
+  abort "unexpected data export not rejected by export check: #{err}" if status.success? || !err.include?('exports mismatch')
 end
-puts 'runtime tail archive index and provenance mutations rejected'
+puts 'runtime tail archive index, provenance and extra data export rejected'
