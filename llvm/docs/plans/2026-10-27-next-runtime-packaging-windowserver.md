@@ -14,20 +14,24 @@ of this change. Acceptance remains the measured 241-object runtime subset.
 
 Independent work assignments:
 
-- [ ] Packaging agent: add fresh immutable selectors/profiles, meaningful
+- [x] Packaging agent: add fresh immutable selectors/profiles, meaningful
   positive/negative tests and consumer documentation in an isolated sparse
   worktree. Validate real O0/O1 and legacy imports, default-off behavior,
   receipt mismatches and post-configure mutation through maintained Ninja
   targets. Preserve earlier frozen profiles byte-for-byte.
-- [ ] WindowServer agent: verify original/staged input hashes and retry the
+- [x] WindowServer agent: verify original/staged input hashes and retry the
   strict seven-object boundary with current shared Clang. Compare the existing
   GNU K&R mode separately, retaining genuine prototype and missing-argument
   diagnostics. Attempt linking only if honestly built unchanged objects exist;
   otherwise return exact blockers and historical-oracle evidence.
-- [ ] Audit agent: independently verify archive/CSU/probe evidence and enumerate
+- [x] Audit agent: independently verify archive/CSU/probe evidence and enumerate
   actual missing historical libc membership/functionality, separately from
   intentional duplicates, variant objects and libdb/ObjC companions. Map the
   #217 acceptance checklist to measured evidence and remaining limits.
+- [ ] Startup agent: build the original POSTSCRIPT-specific raw CSU through
+  a separate opt-in native target. Review ordinary-CSU independence, startup
+  relocations and maintained Ninja checks. Genuine indr and guest execution
+  remain later gates; ordinary crt0 is not a replacement for pscrt0.
 - [ ] Root: review specification compliance, then implementation quality;
   independently run maintained packaging acceptance. Coordinate any guest
   execution centrally using owned headless children and stopped-image checks.
@@ -45,3 +49,53 @@ Input acceptance: /mnt/build/llvm/next217-current-replay-20261027/ACCEPTANCE.jso
 Earlier source contracts: #167 and
 2026-10-24-windowserver-runtime-return.md. Full shared-runtime, installation,
 WindowServer execution and desktop acceptance remain distinct gates.
+
+## Packaging and boundary checkpoint
+
+The current-o0/current-o1 importer change passed independent SPEC and QUALITY
+reviews and independent fresh CMake/Ninja import/check/test runs. Each test
+target passes 21 tests/91 assertions. Root verifies normalized startup objects,
+raw/final archives, guest binaries/controller/ledger and version provenance
+against the current replay, and verifies all three previous profile files
+remain byte-identical. Agent validation also covers legacy, unknown selector,
+receipt mismatch, overlap, post-configure mutation and disabled import.
+
+Agent implementation 9d6ba0290ed7 is rebased as 772047dd04c1 onto the root plan.
+Evidence: /mnt/build/llvm/next217-current-import-20261027/ACCEPTANCE.json and
+/mnt/build/llvm/next217-current-import-root-acceptance-20261027/ACCEPTANCE.json.
+This packages measured fresh outputs; it does not rebuild or install libc.
+
+Current Clang reproduces seven strict WindowServer object failures/16 errors.
+Existing K&R mode compiles six units but preserves the typed msg_send mismatch.
+All 339 staged original-backed inputs match before/after compilation: 314 main
+paths and 25 PS.VM copies. This broader check supersedes the earlier 326 count;
+the staged sources were not changed. Commands/logs/hashes and source-oracle
+evidence: /mnt/build/llvm/next217-windowserver-current-20261027/REPORT.md.
+
+NXPrintPageMessage starts with msg_header_t, so the intended conversion preserves
+the first-member address, but the original call violates the visible prototype
+and requires a C diagnostic. Archived cc-31.1 source warns and converts; that
+is source-oracle evidence, not historical compiler execution. Current K&R mode
+intentionally leaves real prototypes strict. No new mode, diagnostic downgrade
+or maintained server flag change is introduced. Missing cache arguments, wrong
+matrix indirection, fixed/floating structure arguments and a consumed missing
+return remain separate original-source contracts under #167.
+
+The current server helper selects original pscrt0.o and fixed-VM libsys_s.a;
+its -static flag does not establish a static libc closure. The original CSU
+Makefile builds pscrt0 with POSTSCRIPT, omitting the Objective-C startup call,
+and applies original indr processing. Before an honest static server link,
+build/process that matching CSU and verify a new link plan using the fresh
+libc plus separate libdb/compiler-rt, original package order/forced symbols
+and aliases where applicable. Account for fixed-VM-only assumptions explicitly;
+require actual symbol ownership, no undefineds and no shared-runtime loads.
+No stale/adapted archive link or guest execution is claimed.
+
+Independent coverage audit rehashes all 2546 replay evidence files and all eight
+companion inputs. It identifies 549 distinct historical group/source rows:
+240 selected, 303 without a selected basename, four intentionally omitted
+symbol-free thread objects and two selections owned by another canonical
+group. Generated version metadata adds the 241st archive member. These are
+source declarations, not a count of missing APIs or a prerequisite to build
+WindowServer. Inventory and report:
+/mnt/build/llvm/next217-current-coverage-20261027/{inventory.json,REPORT.md}.
