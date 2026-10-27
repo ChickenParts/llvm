@@ -447,12 +447,13 @@ void ObjFile::parseSections(ArrayRef<SectionHeader> sectionHeaders) {
         fatal(toString(this) + ": " + sec.segname + "," + sec.sectname +
               " contains relocations, which is unsupported");
       uint8_t type = sectionType(sec.flags);
-      bool preserveRaw = target->isNeXTStatic() &&
-                         config->outputType == MH_OBJECT &&
-                         (type == S_4BYTE_LITERALS || type == S_8BYTE_LITERALS);
+      bool preserveRaw =
+          target->isNeXTStatic() && config->outputType == MH_OBJECT;
       InputSection *isec;
       if (preserveRaw) {
-        unsigned width = type == S_4BYTE_LITERALS ? 4 : 8;
+        unsigned width = type == S_4BYTE_LITERALS ? 4
+                         : type == S_8BYTE_LITERALS ? 8
+                                                    : 16;
         if (data.size() % width)
           fatal(toString(this) + ": literal section " + segname + "," + name +
                 " size is not a multiple of " + Twine(width));

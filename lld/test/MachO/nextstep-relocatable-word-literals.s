@@ -95,7 +95,7 @@
 # BAD-RELOC: contains relocations, which is unsupported
 # BAD-OFFSET: offset is outside the section
 # CONFLICT: cannot combine section __TEXT,__literal4 with inconsistent section types
-# UNSUPPORTED: does not support section __TEXT,__literal16 of type 14
+# UNSUPPORTED: does not support section __TEXT,__unsupported of type 5
 # END4: symbol _end_literal has an offset outside literal section __TEXT,__literal4
 # END8: symbol _end_literal8 has an offset outside literal section __TEXT,__literal8
 # FINAL-END: offset is outside the section
@@ -170,8 +170,8 @@ L_literal:
 .text
 .long L_literal + 4
 #--- unsupported.s
-.section __TEXT,__literal16,16byte_literals
-.long 1, 2, 3, 4
+.section __TEXT,__unsupported,literal_pointers
+.long 0
 #--- end4.s
 .section __TEXT,__literal4,4byte_literals
 .long 0x12345678
