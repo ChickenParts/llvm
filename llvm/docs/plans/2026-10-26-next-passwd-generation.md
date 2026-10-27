@@ -96,3 +96,61 @@ The controller's unsupported mkdir -p warnings and the initial fat-container
 execution failure are retained; all actual generator exit statuses are zero
 and generator stderr is empty. Next: original XDR/byte-order provider closure,
 then NDBM/YP/netgroup dependencies and bounded passwd guest tests.
+
+## Public passwd static-link and guest checkpoint
+
+The previous 21 provider-name worklist is now resolved at O0 and O1 without
+editing original sources. Added 36 original provider objects per profile:
+
+- RPC/XDR core: xdr, xdr_array, xdr_mem, xdr_reference; original next/net
+  htonl and ntohl assembly.
+- NDBM and fallback lookup: gen/ndbm, net/getnetgrent, net/innetgr,
+  yp/yp_bind, yp_match, yp_enum and yp_data.
+- Netgroup/protocol/client closure: netinfo/getent_netgr, yp/ypxdr,
+  ypv1_xdr, ypprot_err, rpc/clnt_udp, pmap_prot, auth_none, bindresvport,
+  pmap_getport, rpc_prot, rpc_comdata, rpc_dtablesz and compat-sys5/strpbrk.
+- Original assembly: next/net/htons, next/gen/bcmp and strncmp,
+  next/ansi/memcmp, and next/sys bind, connect, getsockname,
+  getdomainname, recvfrom and select.
+
+Initial yp_bind static-redeclaration errors are preserved. Its successful
+build uses existing `-fgnu-static-redecl` only for that file. The initial
+Clang assembly invocation rejected unprefixed registers in btst/moveq;
+the established native assembly recipe, llvm-mc with
+`-m68k-register-prefix-optional`, assembles the original files unchanged.
+These were missing recipe options, not new compiler defects.
+
+The authored `libc-passwd-smoke.c` calls the real public getpwnam("root")
+and getpwuid(0), checking both results' UID and name. Both optimization
+profiles link statically with no undefined symbols and no FVMLIB imports.
+The normal link trace does not extract malloc_server.o or unused unwinder
+providers. The complete diagnostic union still reports the same four optional
+malloc-server callbacks, five force-loaded builtins unwinder references,
+and the application's main; no further runtime-provider names remain.
+
+The baseline and both candidate executables returned zero in the owned
+headless source-kernel guest. Each candidate printed
+`PASSWD217 name and uid lookup passed`; all three stderr files were empty.
+Transferred programs/controller were extracted via read-only NBD/UFS and
+rehash identically. Result archive SHA256:
+`49dd0e2026d1902e76f93406e2fbaa7a1ac7ecaab34a642fe244185b7d44477e`.
+Guest kernel matches the existing pin. The owned guest exited and the
+host-visible process check found no owned QEMU remaining. Parent disk SHA
+is unchanged. No shared compiler configuration or binary was changed.
+
+Evidence under the artifact root: `PASSWD-ACCEPTANCE.json`,
+`passwd-programs.json`, `passwd-network-tail-union-inventory.json`,
+`xdr/commands.json`, `passwd-next/qualified-commands.json`,
+`network-tail/qualified-commands.json`, and `results-passwd/validation.json`.
+The earlier generator-only `ACCEPTANCE.json` is retained separately.
+
+Remaining #217 acceptance work:
+
+- [ ] Promote the qualified passwd/network provider recipe into guarded,
+  default-off maintained CMake/Ninja targets, including generated-input pins.
+- [ ] Reconstruct the historical combined source-built archive selection,
+  ordering, index and IND_LIST indirections, rather than promoting the raw
+  diagnostic object union as the finished runtime.
+- [ ] Broaden local passwd/XDR tests, then separately qualify real NetInfo/YP
+  service behavior. This checkpoint proves the bounded single-user root
+  lookups, not network-server interoperability or the whole OS.
