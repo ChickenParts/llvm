@@ -67,3 +67,32 @@ the O1 archive SHA256 is
 `afafd0576c09ef6a1901bea1011f5e83efe600a70a8c074ddee2b4a0f200daef`.
 These results use a standalone include of the module; they do not assert
 that the parent project or downstream WindowServer has accepted it.
+
+## Host-crash recovery, 2026-10-28
+
+Recovered clean integration branch at `fe922fa65520`; verified this tip and
+native-fixture/completion branches against GitHub. Shared compiler remains at
+built revision `b9f30b61ae19`; it has not been replaced with the feature compiler.
+The private feature compiler retains SHA256
+`3ecbce844a4fbdcb9ee58674250c1c51381fc028a46bfc55f861600992770902`.
+
+Fresh Ninja provider qualification passed at O0 and O1 for both RLD and the
+Mach-O segment provider. Logs are under
+`/mnt/build/llvm/next264-parent-coexistence-20261027/post-crash-o{0,1}.log`.
+
+The preserved WindowServer graph, with those qualified original providers,
+now completes both partial and final static linking. Post-link inspection
+finds zero undefined symbols, real text definitions for `_rld_load`,
+`_rld_lookup`, `_rld_unload_all`, and `_getsegbyname`, and no fixed-VM library
+load command. No new aliases or source changes were added by this replay.
+Evidence: `/mnt/build/llvm/next264-complete-server-replay-20261028/` contains
+`INPUTS.json`, `RESULT.json`, Ninja commands, maps, logs, and inspected headers.
+Executable SHA256:
+`a03de839a0b690f7874808b431266e180cd285aeec9e5e6c613b8c2b668501fe`.
+This establishes static-link closure only: native RLD guest execution and
+WindowServer startup/desktop acceptance remain open.
+
+Cleanup receipts also survived: 59 idle clean source worktrees were thinned,
+reclaiming approximately 39.4 GB without deleting branch history. Restore with
+`git -C WORKTREE_PATH sparse-checkout disable`. Full receipts are under
+`/mnt/build/llvm/cleanup-20261027-large-worktrees/`.
