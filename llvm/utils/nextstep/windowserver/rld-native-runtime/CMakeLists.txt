@@ -82,7 +82,17 @@ add_custom_target(nextstep-test-native-rld-plan
 add_custom_target(nextstep-test-native-rld-link-guard
   COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test-link-guard.rb" "${helper}" "${build}" "${NEXT_SYSROOT_REAL}" "${linker}" "${nm}" "${readobj}"
   DEPENDS nextstep-native-rld-objects "${helper}" "${parser}" "${CMAKE_CURRENT_SOURCE_DIR}/test-link-guard.rb" VERBATIM)
+add_custom_target(nextstep-test-native-rld-config
+  COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test-config.rb" "${CMAKE_CURRENT_SOURCE_DIR}" "${build}" "${CMAKE_COMMAND}" "${NEXT_SYSROOT_REAL}" "${NEXT_TOOLCHAIN_REAL}" "${NEXT_CLANG}"
+  DEPENDS "${helper}" "${parser}" "${CMAKE_CURRENT_SOURCE_DIR}/test-config.rb" VERBATIM)
 if(NEXT_NATIVE_RLD_LINK_PLAN)
+  set(executable "${dir}/rld-native")
+  foreach(output "${executable}" "${executable}.json")
+    if(IS_SYMLINK "${output}" OR IS_DIRECTORY "${output}")
+      message(FATAL_ERROR "Unsafe native RLD output: ${output}")
+    endif()
+  endforeach()
+  file(REMOVE "${executable}.json")
   file(REAL_PATH "${NEXT_NATIVE_RLD_LINK_PLAN}" plan)
   if(NOT EXISTS "${plan}" OR IS_DIRECTORY "${plan}")
     message(FATAL_ERROR "Missing native RLD link plan")
@@ -96,7 +106,6 @@ if(NEXT_NATIVE_RLD_LINK_PLAN)
     message(FATAL_ERROR "Invalid native RLD link plan: ${error}")
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${plan}")
-  set(executable "${dir}/rld-native")
   add_custom_target(nextstep-native-rld-runtime
     COMMAND "${NEXT_RUBY}" "${helper}" --link "${build}" "${executable}" "${plan}" "${NEXT_SYSROOT_REAL}" "${linker}" "${nm}" "${readobj}" "${caller}" "${module}"
     DEPENDS nextstep-native-rld-objects "${plan}" "${linker}" "${helper}" "${parser}" VERBATIM)
