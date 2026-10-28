@@ -106,3 +106,41 @@ numeric definition/undefinition under ordinary and pedantic settings. The guest
 binary is the m68k slice of the Developer 3.1 media `cpp`, SHA-256
 `809deaff1e46ac451dcc15686764cae0484cb3627504cab10e47e6cccbeb3674`;
 its relationship to this archived source is not established by matching hashes.
+
+### Shipped preprocessor guest observations
+
+The separately sourced NeXTSTEP 3.1 m68k `cpp` was run on the pinned fixture in
+both normal and `-pedantic` modes. Both selected the false branch for absent
+`#ifdef 0` and the true branch for absent `#ifndef 0`. The other tested
+undefined digit-leading operands, punctuation and missing operands also acted as
+absent; trailing operands did not alter the selected branch. Normal mode warned
+for punctuation, missing operands and trailing text; pedantic mode warned for
+digit-leading operands instead of the trailing-text warning, as well as for
+punctuation and missing operands.
+
+Both runs exited 33: unlike the archived `cccp.c` source's warning in
+`do_define`, this shipped binary diagnosed `#define 0` and `#undef 0` as invalid
+macro names. Nevertheless, the output selected the defined branches after the
+invalid definition and the undefined branch after the invalid undefinition. The
+result therefore confirms the selected conditional behavior while explicitly
+showing a source/binary diagnostic difference; neither failing run is a clean
+acceptance of numeric macro definitions.
+
+The extracted outputs are under
+`/mnt/build/llvm/next264-265-version-generation-20261027/results/extracted/vers217`:
+
+| File | SHA-256 |
+| --- | --- |
+| `cpp-normal.out` | `8e78074acdf5f1fb794cb7ae5f2b4e7c2a96ce475dfc695821ccca4313657bd5` |
+| `cpp-normal.err` | `7a97458ec1e659c943ae63fa2b88a9790ac7446f9bc5086b93ec9ebc697f3abe` |
+| `cpp-pedantic.out` | `8e78074acdf5f1fb794cb7ae5f2b4e7c2a96ce475dfc695821ccca4313657bd5` |
+| `cpp-pedantic.err` | `dab4479e53513e371b8a15080c0b857e30354c108249e5f97dc53b6f9d684235` |
+| `cpp-status.txt` | `3d0e3b012a62c7323f43310b6d4e5d9b884ea15bfbadd108f549c5c58e165c11` |
+
+The same stopped guest produced original `vers_string -c ld` output with status
+0 and empty stderr. `ld_vers.c` SHA-256 is
+`d37549ff9417e2a21285acdd70d99dc577e89b0cd82fce8f0a51ac4f76ab3162`.
+Generation provenance, working directory, environment and extracted output path
+are recorded in
+`/mnt/build/llvm/next264-265-version-generation-20261027/GENERATION-ACCEPTANCE.json`.
+This generated source has not yet been incorporated into a qualified RLD build.
