@@ -122,7 +122,7 @@ built, or runtime test performed by this investigation.
 members at O0 or O1 with the K&R and lvalue-cast modes restricted to the two
 files above. With a separately supplied, SHA-pinned guest-generation acceptance
 receipt and generated C source, it adds `sound_vers.o` and checks a canonical
-nine-member archive and index. The maintained manifest pins original source,
+nine-member archive and index. The version member alone uses\n`-fkeep-static-consts`; its local `SGS_VERS` and exact generated stamp are\nverified in the object. The maintained manifest pins original source,
 recipe, consumed headers, included C files and shipped DSP images. The receipt
 records the shipped `.snd` asset hashes separately: they were not regenerated
 or installed by this profile. The original `vers_string -l sound` output and

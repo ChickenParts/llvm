@@ -56,7 +56,10 @@ begin
     abort 'version generation failed' unless File.binread(results) == "LD=0\nSOUND=0\n" && File.binread(errors).empty?
     abort 'version generation cwd mismatch' unless File.binread(cwd) == "/private/tmp/vers217/sound-33\n"
     bytes = File.binread(generated)
-    abort 'invalid version source' unless bytes.match?(/\Astatic const char SGS_VERS\[160\] = "@\(#\)LIBRARY:sound  PROJECT:sound-33  DEVELOPER:[^"\n]*  BUILT:[^"\n]*\\n";\n\z/n)
+    match = bytes.match(/\Astatic const char SGS_VERS\[160\] = "(@\(#\)LIBRARY:sound  PROJECT:sound-33  DEVELOPER:[^"\\\n]*  BUILT:[^"\\\n]*\\n)";\n\z/n)
+    abort 'invalid version source' unless match
+    stamp = match[1].sub(/\\n\z/, "\n") + "\0"
+    abort 'version source exceeds SGS_VERS array' unless stamp.bytesize <= 160
     sha = o.fetch('version-sha256')
     abort 'version source SHA mismatch' unless sha.match?(/\A[0-9a-f]{64}\z/) && Digest::SHA256.hexdigest(bytes) == sha
     acceptance_path = File.realpath(o.fetch('version-acceptance'))
@@ -72,7 +75,7 @@ begin
     abort 'version environment mismatch' unless acceptance.fetch('environment').fetch('path') == env && Digest::SHA256.file(env).hexdigest == acceptance.fetch('environment').fetch('sha256')
     extraction = acceptance.fetch('extraction'); tar = File.join(File.dirname(acceptance_path), 'results', extraction.fetch('path'))
     abort 'version extraction mismatch' unless extraction.fetch('path') == 'vers217-results.tar' && extraction.fetch('method') == 'read-only stopped image' && File.size(tar) == extraction.fetch('bytes') && Digest::SHA256.file(tar).hexdigest == extraction.fetch('sha256')
-    version = {'source'=>generated, 'inputs'=>[script, results, cwd, errors, generated, acceptance_path, controller, env, tar].to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }}
+    version = {'source'=>generated, 'stamp'=>stamp, 'inputs'=>[script, results, cwd, errors, generated, acceptance_path, controller, env, tar].to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }}
     pins[generated] = sha
   end
   if o['build-root']
@@ -106,13 +109,16 @@ begin
       deps = Shellwords.split(File.read(object + '.d').gsub("\\\n", ' ').sub(/\A.*?:/, '')).map { |d| File.expand_path(d, build) }.uniq.sort
       abort 'version dependency mismatch' unless deps == [version.fetch('source')]
       record = JSON.parse(File.read(object + '.provenance.json'))
-      expected = [compiler, '--target=m68k-next-nextstep', "--sysroot=#{roots['sdk']}", "-I#{roots['sound']}", "-I#{roots['source']}/libc-34.1/usr.include", "-I#{roots['source']}/cc-31.1/include", "-I#{roots['kernel']}", "-I#{roots['kernel']}/kern", '-DEXPORT_BOOLEAN', '-fnext-pointer-target-qualifier-compat', '-mcpu=M68040', '-std=gnu89', '-fcommon', '-fwritable-strings', '-fno-builtin', '-fno-stack-protector', '-fno-pic', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-msoft-float', "-O#{profile}", '-MD', '-MF', object+'.d', '-c', version.fetch('source'), '-o', object]
+      expected = [compiler, '--target=m68k-next-nextstep', "--sysroot=#{roots['sdk']}", "-I#{roots['sound']}", "-I#{roots['source']}/libc-34.1/usr.include", "-I#{roots['source']}/cc-31.1/include", "-I#{roots['kernel']}", "-I#{roots['kernel']}/kern", '-DEXPORT_BOOLEAN', '-fnext-pointer-target-qualifier-compat', '-fkeep-static-consts', '-mcpu=M68040', '-std=gnu89', '-fcommon', '-fwritable-strings', '-fno-builtin', '-fno-stack-protector', '-fno-pic', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-msoft-float', "-O#{profile}", '-MD', '-MF', object+'.d', '-c', version.fetch('source'), '-o', object]
       abort 'version argv mismatch' unless record.fetch('argv') == expected
       abort 'version compiler mismatch' unless record.fetch('compiler') == {'path'=>File.realpath(compiler), 'sha256'=>Digest::SHA256.file(compiler).hexdigest}
       helper_paths = [RbConfig.ruby, File.join(File.dirname(__FILE__), 'compile-sound-provider.rb')]
       helpers = helper_paths.to_h { |p| [File.realpath(p), Digest::SHA256.file(p).hexdigest] }
       abort 'version compile producer mismatch' unless record.fetch('format') == 'next-sound-compile-v1' && record.fetch('helpers') == helpers
       abort 'version source mismatch' unless record.fetch('inputs') == deps.to_h { |d| [d, pins.fetch(d)] }
+      local_symbols, err, st = Open3.capture3(nm, '--defined-only', object)
+      abort "version local symbol missing: #{err}" unless st.success? && local_symbols.lines.any? { |line| line.match?(/\bs _SGS_VERS$/) }
+      abort 'version stamp mismatch' unless File.binread(object).include?(version.fetch('stamp'))
       abort 'version object mismatch' unless record.fetch('object_sha256') == Digest::SHA256.file(object).hexdigest
       symbols, err, st = Open3.capture3(nm, '--defined-only', '--extern-only', object)
       abort "version external definitions mismatch: #{err}" unless st.success? && symbols.strip.empty?
