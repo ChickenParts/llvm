@@ -96,3 +96,36 @@ Cleanup receipts also survived: 59 idle clean source worktrees were thinned,
 reclaiming approximately 39.4 GB without deleting branch history. Restore with
 `git -C WORKTREE_PATH sparse-checkout disable`. Full receipts are under
 `/mnt/build/llvm/cleanup-20261027-large-worktrees/`.
+
+## Native source-linked runtime acceptance, 2026-10-28
+
+The maintained parent runtime-completion profile and its input/artifact/config
+negative tests passed after integration. It builds four untouched original
+assembly sources: standard setjmp/longjmp, sigstack, fsync, and ftruncate.
+No additional aliases, runtime source edits or SDK libraries were used in the
+standalone native RLD fixture link. SDK headers compile the new test itself.
+The fixture project plan, configuration and forged-producer/stale-output checks
+also passed. Evidence is under
+`/mnt/build/llvm/next264-native-acceptance-20261028/`.
+
+The resulting native executable SHA256 is
+`2f880dec26b30abf40e07869f463bce45235442507346e22c98c245f608916df`.
+It ran successfully under the pinned source-built mk-108.1 kernel and reviewed
+M68k QEMU. Both cycles loaded the actual executable base, rejected a missing
+lookup and missing module, appended error-stream bytes, loaded a genuine
+MH_OBJECT with an external helper relocation, resolved/called its entry point
+and returned 42, then unloaded with deallocate=1. Stale lookup and repeated
+empty unload checks passed. Guest result: `NATIVE_RESULT=0` and
+`RLD_NATIVE_PASS cycles=2`.
+
+The stopped guest disk was exported read-only. Extracted executable, module,
+and script bytes match the host payload hashes. The exact result archive has
+SHA256 `7e073bccfd85a38c02a4e898a7b70ed9c462d82817e2baaf437e61fa5bde0cd3`.
+`GUEST-ACCEPTANCE.json`, `verify-results.rb`, the extracted logs and link plan
+record evidence and limits. The screenshot is
+`/mnt/build/llvm/next264-native-runtime-20261027/guest/native-run-20261028.png`.
+Owned QEMU and NBD processes were stopped and host-visible cleanup verified.
+
+This qualifies the fixture's exercised paths, not direct proof of VM unmapping,
+full ISO longjmp(env,0) behavior, all RLD relocation formats, or WindowServer
+startup/desktop operation. Those remain separate acceptance work.
