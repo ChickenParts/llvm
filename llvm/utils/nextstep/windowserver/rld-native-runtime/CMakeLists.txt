@@ -79,6 +79,9 @@ add_custom_target(nextstep-native-rld-objects ALL
 add_custom_target(nextstep-test-native-rld-plan
   COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test-plan.rb" "${helper}"
   DEPENDS "${helper}" "${parser}" VERBATIM)
+add_custom_target(nextstep-test-native-rld-link-guard
+  COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test-link-guard.rb" "${helper}" "${build}" "${NEXT_SYSROOT_REAL}" "${linker}" "${nm}" "${readobj}"
+  DEPENDS nextstep-native-rld-objects "${helper}" "${parser}" "${CMAKE_CURRENT_SOURCE_DIR}/test-link-guard.rb" VERBATIM)
 if(NEXT_NATIVE_RLD_LINK_PLAN)
   file(REAL_PATH "${NEXT_NATIVE_RLD_LINK_PLAN}" plan)
   if(NOT EXISTS "${plan}" OR IS_DIRECTORY "${plan}")

@@ -112,8 +112,18 @@ begin
     root = File.realpath(build)
     raise "plan input overlaps output" if (plan.fetch("inputs").keys + plan.fetch("receipts").keys).any? { |p| p == root || p.start_with?(root + "/") }
     plan_hash = sha(plan_path); linker_hash = sha(linker)
+    expected_sources = {File.join(root, "rld-native-runtime/rld-native.o")=>File.realpath(File.join(__dir__, "rld-native.c")), File.join(root, "rld-native-runtime/rld-module-reloc.o")=>File.realpath(File.join(__dir__, "../rld-runtime/rld-module-reloc.c"))}
+    raise "unexpected object paths" unless [caller, mod] == expected_sources.keys
+    inspector_tools = [nm, readobj].to_h { |tool| [File.realpath(tool), sha(tool)] }
+    parser_path = File.realpath(File.join(__dir__, "../rld-runtime/macho.rb")); parser_hash = sha(parser_path)
     records = [caller, mod].to_h do |object|
       record = JSON.parse(File.read(object+'.json'))
+      compiler = record.fetch("argv").first
+      flags = ["--target=m68k-next-nextstep", "--sysroot=#{File.realpath(sdk)}", "-mcpu=M68040", "-msoft-float", "-std=gnu89", "-O0", "-fno-builtin", "-fno-pic", "-fno-stack-protector", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
+      expected = [compiler, *flags, "-MD", "-MF", object+".d", "-c", expected_sources.fetch(object), "-o", object]
+      raise "compile argv mismatch: #{object}" unless record.fetch("argv") == expected && File.realpath(compiler) == record.fetch("compiler").fetch("path")
+      deps = dependencies(File.read(object+".d"))
+      raise "compile dependency mismatch: #{object}" unless deps == record.fetch("inputs").keys.sort && deps.include?(expected_sources.fetch(object))
       raise "object changed: #{object}" unless record.fetch('object_sha256') == sha(object) && record.fetch('helper_sha256') == sha(__FILE__)
       raise "compiler changed: #{object}" unless sha(record.fetch('compiler').fetch('path')) == record.fetch('compiler').fetch('sha256')
       raise "compile input changed: #{object}" unless record.fetch('inputs').all? { |p,h| sha(p)==h }
@@ -126,8 +136,9 @@ begin
     records.each do |object, record|
       raise "object or compile inputs changed during link: #{object}" unless sha(object) == record.fetch("object_sha256") && sha(record.fetch("compiler").fetch("path")) == record.fetch("compiler").fetch("sha256") && record.fetch("inputs").all? { |p,h| sha(p)==h } && record.fetch("helper_sha256") == sha(__FILE__)
     end
+    raise "inspector changed during link" unless inspector_tools.all? { |p,h| sha(p)==h } && sha(parser_path)==parser_hash
     executable_report = inspect_executable(output, nm)
-    record = {'format'=>'next-original-rld-native-result-v1', 'plan'=>{'path'=>File.realpath(plan_path),'sha256'=>plan_hash}, 'linker'=>{'path'=>File.realpath(linker),'sha256'=>linker_hash}, 'argv'=>argv, 'objects'=>records, 'module'=>module_report, 'executable'=>executable_report, 'plan_inputs'=>plan.fetch('inputs'), 'receipts'=>plan.fetch('receipts')}
+    record = {'format'=>'next-original-rld-native-result-v1', 'plan'=>{'path'=>File.realpath(plan_path),'sha256'=>plan_hash}, 'linker'=>{'path'=>File.realpath(linker),'sha256'=>linker_hash}, 'argv'=>argv, 'inspectors'=>inspector_tools, 'parser'=>{'path'=>parser_path, 'sha256'=>parser_hash}, 'objects'=>records, 'module'=>module_report, 'executable'=>executable_report, 'plan_inputs'=>plan.fetch('inputs'), 'receipts'=>plan.fetch('receipts')}
     File.write(output+'.json', JSON.pretty_generate(record)+"\n")
   else
     raise 'invalid mode'
