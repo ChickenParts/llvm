@@ -1,0 +1,91 @@
+{
+  "format": "next-libc-macho-provider-v1",
+  "sources": [
+    {
+      "name": "getsegbyname",
+      "path": "libc-34.1/libc/next/gen/getsegbyname.c",
+      "recipe": "libc-34.1/libc/next/gen/Makefile",
+      "symbols": [
+        {
+          "name": "__mh_execute_header",
+          "kind": "U"
+        },
+        {
+          "name": "_getsegbyname",
+          "kind": "T"
+        },
+        {
+          "name": "_strncmp",
+          "kind": "U"
+        }
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "root": "kernel",
+      "path": "machine/boolean.h",
+      "sha256": "c9d59224bd05e02bcc93177a3b0c879fb62c31d743f8811d983909bb51a8e5fc"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/thread_status.h",
+      "sha256": "f21956320badbc4fa829f31c283aa2ccbe4eec3c5462b5b7bf520a13e7e0609e"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/vm_types.h",
+      "sha256": "31cc9d322c4c45edcc1b8d66cbfc64fc2aeed2974df243622f1b24c019592bbb"
+    },
+    {
+      "root": "kernel",
+      "path": "next/reg.h",
+      "sha256": "c2e5920e02027d6fe1de1381fcd8c19f73fa635b4b7068ac7dbe4a74ad8e58b2"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/boolean.h",
+      "sha256": "c2fa2ed3392e444ca7e141660c81e3fcdfbead19705d0a63b3643b97c6c4a288"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/features.h",
+      "sha256": "9352588df7ab97e4f46e6d3177f39edf401b9524e4845365f7595a193349be4f"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/machine.h",
+      "sha256": "4c58eba289a8ecbeed9d2e8416aa371c557921a57fe19e30581f6a4b99c50c41"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/types.h",
+      "sha256": "986c63d5ed18893e5a18831bfdebd8eb1fe74c30b7b7c32ddd688f211083ebad"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_prot.h",
+      "sha256": "fb32022169fc77848d465b2d010d647b67032a10da3a0daf9067dd093725d590"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/ldsyms.h",
+      "sha256": "0bb903e94e25ab00720957f4a07be135b62e6f5ecc22e80d63eaf1a25c8ea778"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/sys/loader.h",
+      "sha256": "f74090d05ef7b675c95963a09339d4076f7833bdd6b47262ae382ec1ba655e2c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/Makefile",
+      "sha256": "1a5768addd10f38e68159fbc946544f60d162708bf858318c4aeed904efa6939"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/libc/next/gen/getsegbyname.c",
+      "sha256": "97e3551bc757fd9fde71c4c4a6ba02ade70b4385b507a57a9ef1b7b685f91559"
+    }
+  ]
+}
